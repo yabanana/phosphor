@@ -32,6 +32,8 @@ Controlla i casi selezionati e quelli saltati. Per un filtro doctest verifica il
 
 ## Ruoli e risorse della macchina
 
+Nel nuovo slot segui la [procedura writer](controlli.md#writer-solo-cpu). Verifica cache, grafo Ninja, sorgente della guardia e binari già presenti prima di eseguire test. Un export in shell può bloccare la CLI ma non configura CMake. In caso di discordanza isola una nuova build nel tuo slot e conserva quella altrui.
+
 - Lo slot writer usa solo i comandi e preset del brief, incluso `tools/f16_build.sh` quando previsto. Il codice 97 della protezione `PHOSPHOR_NO_GPU_RUN` indica un avvio GPU rifiutato. Un risultato CPU lascia pendenti i gate su dispositivo.
 - Sul ramo con `tools/heavy_lock.py` controlla `python3 -I tools/heavy_lock.py status`. Per una build ordinaria senza wrapper usa `python3 -I tools/heavy_lock.py run --weight 1 --holder portable -- cmake --build build/portable --parallel 4` in sostituzione del comando di build diretto. Per una prova GPU o una finestra di timing il coordinatore usa peso 2. Un solo processo di verifica GPU per volta. Controlla quali lock prende già il runner e acquisiscili una sola volta. Se il ramo precedente è privo dei wrapper, coordina l’esclusività prima di eseguire.
 - Se il lock risulta occupato attendi il turno. Evita override manuali, terminazione di processi altrui e sovrapposizione con misure in corso. Per una finestra invalidata segui il protocollo di ripartenza del runner. In particolare i costi F16 richiedono una cartella nuova.

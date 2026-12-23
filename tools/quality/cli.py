@@ -10,6 +10,7 @@ import compare
 import duplicates
 import formal
 import snapshot
+import tickets
 
 STATIC = {
     "inspect": "profile this checkout or a commit, including architecture and MSL",
@@ -48,6 +49,7 @@ def parser():
         if name in ("diff", "review"):
             sub.add_argument("--base", default="HEAD", help="Git ref (default HEAD)")
         if name == "review":
+            tickets.add_arguments(command, sub)
             sub.add_argument("--formal", action="store_true", help="also require the built-in Z3 obligations on the candidate")
         if name in ("inspect", "duplication", "review", "diff"):
             sub.add_argument("--min-tokens", type=positive, default=100)
@@ -56,12 +58,20 @@ def parser():
     import integrations
     import equivalence
     import mutation
+    import identity
+    import writer_guard
+    identity.add_arguments(command("identity", "audit a refactor manifest and archived captures offline"))
+    writer_guard.add_arguments(command("writer", "plan a guarded writer build or inspect its cache and link graph"))
     command("doctor", "check tool discovery and available project drivers")
     formal.add_arguments(command("prove", "refute source-linked and model contracts with Z3"),
                          command("states", "minimize or compare finite deterministic state machines"), positive)
-    integrations.add_arguments(command("run", "plan a native check, or run it with --execute"))
+    runner = command("run", "plan a native check, or run it with --execute")
+    integrations.add_arguments(runner)
     equivalence.add_arguments(command("equivalence", "compare recorded reports, images or sequences offline"))
-    mutation.add_arguments(command("mutation", "try one isolated, deterministic CPU mutation"))
+    mutant = command("mutation", "try one isolated, deterministic CPU mutation")
+    mutation.add_arguments(mutant)
+    for sub in (runner, mutant):
+        sub.add_argument("--ticket", help="attach actual evidence to the exact ticket commit")
     return main
 
 
@@ -119,11 +129,27 @@ def scan(args):
                 result["reason"] = f"New parser recovery in {len(lost)} files: " + ", ".join(sorted(lost)[:args.limit])
     if args.command == "review":
         compare.review(result)
+        import policy
+        result["protected_changes"] = policy.protection([p for group in result["changes"].values() for p in group])
+        if "tools/quality/formal.py" in result["protected_changes"]:
+            previous_cases, current_cases = policy.cases(base), policy.cases(files)
+            result["proof_cases"] = dict(added=sorted(current_cases - previous_cases),
+                                         removed=sorted(previous_cases - current_cases))
         formal.attach_review(result, files, args.formal)
     return result
 
 
 def dispatch(args):
+    if args.command in tickets.COMMANDS or args.command == "review" and args.ticket:
+        return tickets.run(args, scan)
+    if args.command == "review" and any((args.reviewer, args.axis, args.verdict, args.note)):
+        raise ValueError("A review verdict needs --ticket")
+    if args.command == "identity":
+        import identity
+        return identity.run(args)
+    if args.command == "writer":
+        import writer_guard
+        return writer_guard.run(args)
     if args.command in STATIC:
         return scan(args)
     if args.command == "prove":
@@ -135,12 +161,16 @@ def dispatch(args):
         return equivalence.run(args)
     if args.command == "mutation":
         import mutation
-        return mutation.run(args)
+        return tickets.execute(args, mutation.run)
     import integrations
-    return integrations.doctor() if args.command == "doctor" else integrations.run(args)
+    return integrations.doctor() if args.command == "doctor" else tickets.execute(args, integrations.run)
 
 
 def show_diff(result, limit):
+    if "proof_cases" in result:
+        print("Declared proof case changes:", result["proof_cases"])
+    if result.get("protected_changes"):
+        print("Review changed guarantees and replacement evidence:", ", ".join(result["protected_changes"]))
     print("Files:", ", ".join(f"{len(v)} {k}" for k, v in result["changes"].items()))
     print("Baseline diagnostics:", result["baseline_findings"], "resolved:", len(result["resolved"]))
     print(f"Paired and unique decisions: +{result['added_decisions']} / -{result['removed_decisions']}")
@@ -187,6 +217,11 @@ def show_findings(findings, limit):
 
 
 def show_measurements(result, limit):
+    if "ticket" in result:
+        print("Base:", result["base"], "candidate:", result.get("candidate", {}).get("commit", "pending"))
+        for key, value in result["metrics"].items():
+            print(f"  {key}: {value}")
+        return
     for side in ("base", "head"):
         if side in result:
             rev = result[side]
