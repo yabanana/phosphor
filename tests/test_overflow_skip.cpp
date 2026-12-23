@@ -13,6 +13,7 @@
 #include "testbench/transparency_validation.h"
 
 #include "null_texture_manager.h"
+#include "support/source_text.h"
 
 #include <algorithm>
 #include <array>
@@ -24,6 +25,7 @@
 #include <vector>
 
 using namespace phosphor;
+using namespace phosphor::test::source;
 
 namespace {
 
@@ -184,7 +186,7 @@ IdentityParts identityParts(std::unique_ptr<TestBench> bench) {
         }
         const TransparentListFacts facts = transparentListFacts(true, true, w.store);
         parts.kernelsFalse               = parts.kernelsFalse && !transparentKernelsWanted(facts);
-        parts.runsFalse                  = parts.runsFalse && overflowSkipBits(transparentListRuns(facts, 1), false, transparentListBits(facts)) == 0u;
+        parts.runsFalse                  = parts.runsFalse && !transparentListRuns(facts, 1);
         parts.drawnEqual                 = parts.drawnEqual && drawnOf(w.store, TRANSPARENT_LIST_BITS) == drawnOf(w.store, 0u);
         if (f > 0) w.ecs.endFrame();
     }
@@ -194,11 +196,46 @@ IdentityParts identityParts(std::unique_ptr<TestBench> bench) {
 
 } // namespace
 
+// The mask is the bits of the kernels that wrote the frame's transparent list, 0 when they did not run (nothing left the opaque
+// lists) and under overflow-opaque (the overflow passes draw the transparent instances).
 TEST_CASE("rf.60b.skip-bits") {
-    constexpr u32 bits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
-    CHECK(overflowSkipBits(true, false, bits) == bits);
-    CHECK(overflowSkipBits(false, false, bits) == 0u); // the list did not run: nothing left the opaque lists
-    CHECK(overflowSkipBits(true, true, bits) == 0u);   // overflow-opaque: the passes draw the transparent instances
+    const std::string engine   = compactCode("src/app/engine.cpp");
+    const std::string mesh     = compactCode("src/platform/metal/mesh_renderer.h");
+    const std::string list     = "mesh_->prepareFrame(*store_,*gpuScene_,mp);";
+    const std::string mask     = "temporal.overflowSkipBits=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE?0u:"
+                                 "mesh_->transparentFrameBits();";
+    const std::string upload   = "visibility_->prepareFrame(";
+    const std::string accessor = "u32transparentFrameBits()const{returnframe_.transparentList?tKernelBits_:0u;}";
+    const auto handedOver = [&](const std::string& code) {
+        return inOrderOnce(code, {list, mask, upload}) && countOf(code, "overflowSkipBits") == 1;
+    };
+    CHECK(handedOver(engine));
+    CHECK(countOf(mesh, accessor) == 1);
+    // Canaries: no assignment, one before the list is known, one after the upload, one that ignores the control, a second one.
+    const std::string without = replaceOnce(engine, mask, "");
+    CHECK_FALSE(handedOver(without));
+    CHECK_FALSE(handedOver(replaceOnce(without, list, mask + list)));
+    CHECK_FALSE(handedOver(replaceOnce(without, upload, upload + mask)));
+    CHECK_FALSE(handedOver(replaceOnce(engine, "TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE?0u:mesh_", "TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE?mesh_")));
+    CHECK_FALSE(handedOver(replaceOnce(engine, upload, "temporal.overflowSkipBits=0u;" + upload)));
+}
+
+TEST_CASE("forward_surface_vs ends by dropping the instances of the mask, whatever the file is compiled for") {
+    const std::string file = read("shaders/forward_surface.inc");
+    const std::string test = "if (candidateTransparent(materials[gi.materialIndex].flags, temporal.overflowSkipBits))";
+    const auto drops = [&](const std::string& source) {
+        const std::string stage = source.substr(source.find("vertex SFV_OUT SFV_NAME(forward_surface_vs)("));
+        const std::string body  = withoutSpaces(bodyAfter(stripNonCode(stage), "{"));
+        const std::string end   = withoutSpaces(test) + "out.position=float4(2.0f,2.0f,2.0f,1.0f);returnout;";
+        const std::string above = stage.substr(0, stage.find(test));
+        return body.size() > end.size() && body.substr(body.size() - end.size()) == end && countOf(above, "#if") == countOf(above, "#endif");
+    };
+    CHECK(drops(file));
+    // Canaries: no test, the slot in place of the material, a pipeline constant in place of the frame's mask, one instantiation only.
+    CHECK_FALSE(drops(damage(file, test, "")));
+    CHECK_FALSE(drops(damage(file, test, "if (candidateTransparent(materials[visible[instanceId]].flags, temporal.overflowSkipBits))")));
+    CHECK_FALSE(drops(damage(file, test, "if (candidateTransparent(materials[gi.materialIndex].flags, kTransparency))")));
+    CHECK_FALSE(drops(damage(file, test, "#if SFV_VC\n    " + test)));
 }
 
 TEST_CASE("F16 13a S5: the drawn list loses exactly the blended entries, order kept") {
@@ -277,7 +314,7 @@ TEST_CASE("F16 13a S6: the 04 rigs through the real store draw exactly their /bg
     }
 }
 
-TEST_CASE("F16 13a S7: identity, no bench runs the list, sets a mask bit or loses a slot") {
+TEST_CASE("F16 13a S7: identity, no bench runs the list or loses a slot") {
     for (int i = 0; i < testBenchCount(); ++i) {
         const auto type = static_cast<TestBenchType>(i);
         CAPTURE(testBenchName(type));
@@ -290,7 +327,7 @@ TEST_CASE("F16 13a S7: identity, no bench runs the list, sets a mask bit or lose
         CHECK(parts.runsFalse);
         CHECK(parts.drawnEqual);
     }
-    // Control, each part on its own: one referenced blended plane wants the kernels, sets the mask and loses its slot.
+    // Control, each part on its own: one referenced blended plane wants the kernels, runs the list and loses its slot.
     const IdentityParts plane = identityParts(std::make_unique<TransparencyValidation>("oit-planes-1"));
     CHECK_FALSE(plane.kernelsFalse);
     CHECK_FALSE(plane.runsFalse);

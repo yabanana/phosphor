@@ -257,8 +257,4 @@ bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u6
     return (allocated || listRuns) && differs;
 }
 
-u32 overflowSkipBits(bool listRan, bool control, u32 listBits) {
-    return listRan && !control ? listBits : 0u;
-}
-
 } // namespace phosphor

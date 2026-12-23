@@ -499,7 +499,7 @@ TEST_CASE("F16 13b I1: the indexed pipeline descriptor and its request") {
 
 // ===== I2: the unstaging through the real rules and SceneStore ====================================================================
 
-TEST_CASE("F16 13b I2: the overflow skip runs on product and self-check frames of the blended rigs and nowhere else") {
+TEST_CASE("F16 13b I2: the transparent list runs on product and self-check frames of the blended rigs and nowhere else") {
     SUBCASE("rigs with an applied blended instance") {
         for (const char* scenario : {"oit-planes-1", "oit-planes-4", "oit-quads", "oit-occluded"}) {
             CAPTURE(scenario);
@@ -508,8 +508,8 @@ TEST_CASE("F16 13b I2: the overflow skip runs on product and self-check frames o
             bench.setup(w.ecs, w.scene, w.textures);
             w.store.sync(w.ecs, w.scene);
             const TransparentListFacts f = transparentListFacts(true, true, w.store);
-            CHECK(overflowSkipBits(transparentListRuns(f, 0), false, transparentListBits(f)) != 0u);
-            CHECK(overflowSkipBits(transparentListRuns(f, 1), false, transparentListBits(f)) != 0u);
+            CHECK(transparentListRuns(f, 0));
+            CHECK(transparentListRuns(f, 1));
         }
     }
     SUBCASE("identity half: no applied blended instance, the list does not run") {
@@ -520,18 +520,9 @@ TEST_CASE("F16 13b I2: the overflow skip runs on product and self-check frames o
             bench.setup(w.ecs, w.scene, w.textures);
             w.store.sync(w.ecs, w.scene);
             const TransparentListFacts f = transparentListFacts(true, true, w.store);
-            CHECK(overflowSkipBits(transparentListRuns(f, 0), false, transparentListBits(f)) == 0u);
-            CHECK(overflowSkipBits(transparentListRuns(f, 1), false, transparentListBits(f)) == 0u);
+            CHECK_FALSE(transparentListRuns(f, 0));
+            CHECK_FALSE(transparentListRuns(f, 1));
         }
-    }
-    SUBCASE("control: transparency off gives a zero mask") {
-        World w;
-        TransparencyValidation bench("oit-planes-4");
-        bench.setup(w.ecs, w.scene, w.textures);
-        w.store.sync(w.ecs, w.scene);
-        const TransparentListFacts off = transparentListFacts(true, false, w.store);
-        CHECK(overflowSkipBits(transparentListRuns(off, 0), false, transparentListBits(off)) == 0u);
-        CHECK(overflowSkipBits(transparentListRuns(off, 1), false, transparentListBits(off)) == 0u);
     }
 }
 

@@ -227,9 +227,4 @@ inline constexpr u32 TRANSPARENT_ORDER_MIN_COMMANDS = 64;
 [[nodiscard]] bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap,
                                            bool listRuns);
 
-/// GPUTemporalParams::overflowSkipBits of a frame: the instances forward_surface_vs drops, so that the transparent pass draws
-/// them once.  `listRan` = MeshRenderer::transparentListEnabled(), `listBits` = the bits of the frame's transparent kernels,
-/// `control` = --debug-transparency-corrupt overflow-opaque.
-[[nodiscard]] u32 overflowSkipBits(bool listRan, bool control, u32 listBits);
-
 } // namespace phosphor

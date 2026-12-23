@@ -1687,9 +1687,8 @@ bool Engine::frame(float dt) {
         mesh_->requestCheckReadback(meshletCheckFrame);
         mesh_->prepareFrame(*store_, *gpuScene_, mp);
         if (visibility_) prewarmF16UnionOwners(); // the compiles start on the frame that holds the delta
-        temporal.overflowSkipBits = overflowSkipBits(
-            mesh_->transparentListEnabled(), options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE,
-            transparentListBits(transparentListFacts(options_.visibility, options_.transparency, *store_)));
+        temporal.overflowSkipBits =
+            options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE ? 0u : mesh_->transparentFrameBits();
         if (mesh_->usingFallbackPipeline()) recorder_.frameFlags |= FrameFallbackDraw;
     }
     if (visibility_) {

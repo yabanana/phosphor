@@ -215,7 +215,7 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight, float mip
     facts.forcePresent = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT; // F16 ticket 22: the absence control
     facts.particleEmitters = particles_ && particles_->present(); // F16 ticket 33b: the presence set gains "emitter" (the particle passes are in this graph)
     // Ticket 08's list this frame (since ticket 09b it runs on product frames too: the pass follows the product list).
-    facts.listRuns = mesh_ && mesh_->transparentListEnabled();
+    facts.listRuns = mesh_ && mesh_->transparentFrameBits() != 0u;
     TransparencyFrameParams params;
     params.width = renderBackingWidth_;
     params.height = renderBackingHeight_;
