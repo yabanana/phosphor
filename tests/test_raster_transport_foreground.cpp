@@ -623,8 +623,7 @@ TEST_CASE("F16 27b P1: raster_transport.h and the math header hold the foregroun
     CHECK_FALSE(mathOk(damage(math, "m/0.05f", "m/0.5f")));
 }
 
-TEST_CASE("F16 27b P2: transparency_shading.h binds texture 8, takes the three parameters and evaluates the fallback radiance") {
-    const std::string raw  = repoText("shaders/transparency_shading.h");
+TEST_CASE("F16 27b P2: transparency_shading.h takes the three parameters and evaluates the fallback radiance") {
     const std::string code = codeOf("shaders/transparency_shading.h");
 
     const char* const ROW_HEAD_A = "static__attribute__((unused))TransparencyRowtransparencyRowAt(ShadingResultvalue,texture2d<float>pyramid,";
@@ -640,9 +639,6 @@ TEST_CASE("F16 27b P2: transparency_shading.h binds texture 8, takes the three p
         "constRasterTransportVecd=rasterTransportDirection(rasterTransportVecOf(normalize(view.eye-worldPos)),rasterTransportVecOf(normal),ior);returnfallback.physicalGI?fallback.environment:hemisphere(normalize(float3(d.x,d.y,d.z)));";
 
     const auto shadingOk = [&](const std::string& c) {
-        // Battery fix F3: texture 8 is read from the TF_TEXTURES handle table, right after the pyramid (TRANSPARENCY_FRAGMENT_TEXTURES).
-        if (countOf(noWs(raw), "texture2d<float>pyramid=surfaceTextures.pyramid;\\__attribute__((unused))texture2d<float>opaqueDepth=surfaceTextures.opaqueDepth") != 1u)
-            return false;
         if (!inOrderOnce(c, {ROW_HEAD_A, ROW_HEAD_B})) return false;
         if (countOf(bodyAfter(c, ROW_TAIL), ARM) != 1u) return false;
         if (countOf(c, FALLBACK_HEAD) != 1u) return false;

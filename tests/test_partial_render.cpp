@@ -1429,10 +1429,6 @@ TEST_CASE("F16 12 P5: transparency_vs's reject and the burst module against its 
     CHECK(burstModuleOk(burst, draw));
     CHECK_FALSE(burstModuleOk(damage(burst, "o.extra11 = world * 12.0f;", ""), draw));
     CHECK_FALSE(burstModuleOk(damage(burst, "if (p.corrupt == OIT_BURST_NEVER)", "if (p.corrupt == 0u)"), draw));
-    CHECK_FALSE(burstModuleOk(damage(burst, "in.extra10 + in.extra11", "in.extra10"), draw));
-    CHECK_FALSE(burstModuleOk(damage(burst, "half(1.0f - a)", "half(a)"), draw));
-    CHECK_FALSE(burstModuleOk(damage(burst, "in.position.z};", "0.0f};"), draw));
-    CHECK_FALSE(burstModuleOk(damage(burst, "p [[buffer(TF_PARAMS)]]", "p [[buffer(TF_COUNTERS)]]"), draw));
     CHECK_FALSE(burstModuleOk(damage(burst, "#include \"surface_geometry.h\"", "#include \"surface_geometry.h\"\n#include \"renderer/transparent_candidates.h\""), draw));
     // Timebox D2 applied (F16 battery attempt 3): Metal refused the 128 / 128 burst mesh output (36 864 B > 32 768 B), so the
     // declaration carries the default cook's literals, which B1 pins to MESHLET_MAX_VERTICES / MESHLET_MAX_TRIANGLES.

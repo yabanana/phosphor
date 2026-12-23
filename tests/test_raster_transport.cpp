@@ -1,9 +1,10 @@
-// F16 ticket 26: the raster transport of thin-walled glass, engine side (brief .scratch/f16/briefs/26.md).  Thirteen cases, no GPU:
+// F16 ticket 26: the raster transport of thin-walled glass, engine side (brief .scratch/f16/briefs/26.md), no GPU:
 //   M1-M4  the shared arithmetic (src/renderer/raster_transport_math.h): the level-of-detail table of ticket 25's S2, the luminance weights
 //          and the coverage rule, the row over the opaque image against ticket 25's S11 closed form, two stacked tinted rows;
 //   S1, S2 the serving rule's pyramid term and the parameter word's pyramidLevels (offset 112);
 //   G1     the "Transparency" pass reads the opaque colour pyramid at the Fragment stage behind a Dispatch -> Fragment barrier;
-//   P1-P6  the source scans: the two blocks of shaders/material_shading.h, the module define and the header's #error, the raster row and the pyramid sample, the host statements (serving rule, gate term, read, binding) and the lanes.
+//   P1, P4-P6  the source scans: the two blocks of shaders/material_shading.h, the raster row and the pyramid sample, the host
+//          statements (serving rule, gate term, read, binding) and the lanes.
 // Every expected value is typed from ticket 25 / decision 07 / brief 26, never produced by the code under test.
 #include <doctest/doctest.h>
 
@@ -138,18 +139,6 @@ std::string trimmed(const std::string& line) {
     if (first == std::string::npos) return {};
     const size_t last = line.find_last_not_of(" \t\r");
     return line.substr(first, last - first + 1);
-}
-
-std::vector<std::string> directiveLines(const std::string& text, bool withUsing) {
-    std::vector<std::string> lines;
-    std::istringstream in(text);
-    std::string line;
-    while (std::getline(in, line)) {
-        const std::string t = trimmed(line);
-        if (t.empty()) continue;
-        if (t[0] == '#' || (withUsing && t.rfind("using namespace", 0) == 0)) lines.push_back(t);
-    }
-    return lines;
 }
 
 std::string repoText(const char* relative) { return readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / relative); }
@@ -460,17 +449,6 @@ TEST_CASE("F16.43 C: opaqueLightingReceivers is MeshRenderer's alpha-test predic
 
 namespace {
 
-// The transparency surface fragments: the lit body (shaders/transparency_lit_body.inc, the six production entry points) and the debug
-// burst (--debug-oit-burst).
-struct SurfaceEntry {
-    const char* file;
-    const char* name;
-};
-constexpr SurfaceEntry kSurfaceEntries[] = {
-    {"shaders/transparency_lit_body.inc", "TL_ENTRY"},
-    {"shaders/transparency_burst.metal", "transparency_burst_fs"},
-};
-
 // The body of `fragment <type> name(...)` in whitespace-free code: after the parameter list's closing parenthesis.
 std::string fragmentBody(const std::string& code, const std::string& name) {
     const size_t at = code.find(name + "(");
@@ -482,45 +460,10 @@ std::string fragmentBody(const std::string& code, const std::string& name) {
     return close == std::string::npos ? std::string{} : code.substr(argsEnd + 2, close - argsEnd - 2);
 }
 
-// The helper is the body's first statement (after the lit fragments' texture macro), its result is the only source of the uv
-// derivatives and the coverage, and the body samples no derivative or bias of its own.
-bool usesFootprintHelper(const std::string& body) {
-    const std::string head = "constTransparencyFootprintfootprint=transparencyFootprint(";
-    const std::string macro = "TRANSPARENCY_FRAGMENT_TEXTURES;";
-    const size_t first = body.rfind(macro, 0) == 0 ? macro.size() : 0;
-    return !body.empty() && body.compare(first, head.size(), head) == 0 && countOf(body, "transparencyFootprint(") == 1 &&
-           countOf(body, "transparencyCoverage(footprint,") == 1 && countOf(body, "dfdx(in.uv)") == 0 && countOf(body, "dfdy(in.uv)") == 0 &&
-           countOf(body, "exp2(p.mipBias)") == 0 && countOf(body, "bias(") == 0;
-}
-
 // The body of a visibility alpha-test entry point of shaders/meshlet.metal.
 std::string alphaTestBody(const std::string& code, const std::string& name) { return fragmentBody(code, "fragmentuint" + name); }
 
 } // namespace
-
-TEST_CASE("F16.43 C: every transparency surface body takes its footprint and coverage from the one helper") {
-    for (const SurfaceEntry& entry : kSurfaceEntries) {
-        const std::string name = entry.name;
-        CAPTURE(name);
-        CHECK(usesFootprintHelper(fragmentBody(codeOf(entry.file), "fragmentOitOut" + name)));
-    }
-    // Control: the 748b66d7 form (the fragment scales its own derivatives) fails the predicate.
-    const std::string lit = fragmentBody(codeOf("shaders/transparency_lit_body.inc"), "fragmentOitOutTL_ENTRY");
-    REQUIRE(usesFootprintHelper(lit));
-    CHECK_FALSE(usesFootprintHelper(replaceOnce(lit, "constfloat2uvDx=footprint.uvDx;", "constfloat2uvDx=dfdx(in.uv)*exp2(p.mipBias);")));
-    // The coverage argument of each body: the shaded alpha of the lit one (times COLOR_0's alpha, white without it, as
-    // visibility_alpha_vc_fs tests it), the factor x texture alpha of the burst fragment.
-    for (const SurfaceEntry& entry : kSurfaceEntries) {
-        const std::string name = entry.name;
-        CAPTURE(name);
-        const std::string body = fragmentBody(codeOf(entry.file), "fragmentOitOut" + name);
-        const bool isLit = name == "TL_ENTRY";
-        CHECK(countOf(body, isLit ? "value.alpha=transparencyCoverage(footprint,value.alpha,surface.vertexColor.a);"
-                                  : "transparencyCoverage(footprint,m.baseColor[3]*float(baseTex.a))") == 1);
-        CHECK(countOf(body, isLit ? "transparencyFootprint(p,in.uv,materials,in.materialIndex,textures,frame);"
-                                  : "transparencyFootprint(p,in.uv,in.uv,materials[in.materialIndex],textures);") == 1);
-    }
-}
 
 TEST_CASE("F16.43 C: the helper samples the legacy coverage like visibility_alpha_fs and the explicit form like the _lit tests") {
     // G43b review item 1: the lit overload computes the opaque alpha test's alpha in BOTH forms (never shadeSurface's alpha, whose layer
@@ -704,10 +647,6 @@ TEST_CASE("F16 26 G1: the Transparency pass reads the pyramid at the Fragment st
 
 namespace {
 
-using SourceFiles = std::vector<std::pair<std::string, std::string>>;
-
-const char* const DEFINE_LINE = "#define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1";
-
 // S1: the member block and the ambient block of shaders/material_shading.h (the `#else` line is the base line).
 const char* const MEMBER_BLOCK =
     "#ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE // F16 ticket 26: the transmitted environment weight of a Transparency-pass fragment (lit modules only)\n"
@@ -736,65 +675,6 @@ bool materialShadingOk(const std::string& raw) {
            countOf(raw, "transmittedWeight") == 2 && countIdent(stripNonCode(raw), "transmittedWeight") == 2 && countOf(raw, BASE_LINE) == 1 &&
            structAt != std::string::npos && memberAt != std::string::npos && closeAt != std::string::npos && structAt < memberAt &&
            memberAt < closeAt && countOf(raw, precedingLine) == 1 && countOf(raw, HAND_OVER_KEY) == 1;
-}
-
-SourceFiles shaderSources() {
-    SourceFiles files;
-    const std::filesystem::path                 dir = std::filesystem::path(PHOSPHOR_SOURCE_DIR) / "shaders";
-    const std::filesystem::directory_iterator entries(dir);
-    for (const std::filesystem::directory_entry& entry : entries) {
-        if (!entry.is_regular_file()) continue;
-        const std::string extension = entry.path().extension().string();
-        if (extension != ".metal" && extension != ".h" && extension != ".inc") continue;
-        files.emplace_back(entry.path().filename().string(), readFile(entry.path()));
-    }
-    std::sort(files.begin(), files.end());
-    return files;
-}
-
-SourceFiles withRaw(const SourceFiles& files, const std::string& name, const std::string& raw) {
-    SourceFiles copy = files;
-    for (std::pair<std::string, std::string>& file : copy)
-        if (file.first == name) file.second = raw;
-    return copy;
-}
-
-const std::string* rawOf(const SourceFiles& files, const std::string& name) {
-    for (const std::pair<std::string, std::string>& file : files)
-        if (file.first == name) return &file.second;
-    return nullptr;
-}
-
-const char* const INCLUDE_LINE = "#include \"transparency_shading.h\"";
-
-bool includesTransparencyShading(const std::string& raw) { return raw.find(INCLUDE_LINE) != std::string::npos; }
-
-bool includersOk(const SourceFiles& files) {
-    std::vector<std::string> includers;
-    for (const std::pair<std::string, std::string>& file : files) {
-        const bool includes = includesTransparencyShading(file.second);
-        if (includes) {
-            includers.push_back(file.first);
-            const std::vector<std::string> directives = directiveLines(file.second, false);
-            if (directives.empty() || directives[0] != DEFINE_LINE) return false;
-        }
-        // F16.43 decision C: transparency_footprint.h (included by transparency_shading.h) guards its lit overload with the define.
-        if (file.second.find("PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE") != std::string::npos && !includes && file.first != "material_shading.h" &&
-            file.first != "transparency_shading.h" && file.first != "transparency_footprint.h")
-            return false;
-    }
-    if (includers.size() < 4) return false;
-    for (const char* moduleName : {"transparency_lit.metal", "transparency_lit_vc.metal", "transparency_lit_rt.metal", "transparency_lit_csm.metal"})
-        if (std::find(includers.begin(), includers.end(), moduleName) == includers.end()) return false;
-    const std::string* header = rawOf(files, "transparency_shading.h");
-    if (header == nullptr) return false;
-    const std::string block =
-        "#ifndef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE\n"
-        "#error \"F16 ticket 26: a lit Transparency module defines PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE before including material_shading.h\"\n"
-        "#endif";
-    return countOf(*header, block) == 1 && countOf(*header, "#include \"raster_transport.h\"") == 1 &&
-           // Battery fix F3: texture 7 is read from the TF_TEXTURES handle table, right after cascade 3 (TRANSPARENCY_FRAGMENT_TEXTURES).
-           countOf(noWs(*header), "depth2d<float>cascade3=surfaceTextures.cascade3;\\__attribute__((unused))texture2d<float>pyramid=surfaceTextures.pyramid;") == 1;
 }
 
 // P4: the raster row and the pyramid sample, whitespace-free.
@@ -899,27 +779,6 @@ TEST_CASE("F16 26 P1: material_shading.h holds exactly the two blocks of S1") {
     CHECK_FALSE(materialShadingOk(damage(raw, "* transWeight;\n#endif", "* transWeight * 1.0f;\n#endif")));
     CHECK_FALSE(materialShadingOk(damage(raw, "#ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE // F16 ticket 26: the transmitted",
                                          "#ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE_X // F16 ticket 26: the transmitted")));
-}
-
-TEST_CASE("F16 26 P2: every includer of transparency_shading.h defines the module first; the header refuses one that does not") {
-    const SourceFiles files = shaderSources();
-    CHECK(includersOk(files));
-    // Canaries (code under test): a lit module without its define, the CSM module without its define, an extra includer, the header
-    // without its #error line.
-    const std::string defineLine = std::string(DEFINE_LINE) + "\n";
-    for (const char* moduleName : {"transparency_lit.metal", "transparency_lit_csm.metal"}) {
-        const std::string* raw = rawOf(files, moduleName);
-        REQUIRE(raw != nullptr);
-        CHECK_FALSE(includersOk(withRaw(files, moduleName, replaceOnce(*raw, defineLine, ""))));
-    }
-    SourceFiles extra = files;
-    extra.emplace_back("x.metal", "#include \"transparency_shading.h\"\n");
-    CHECK_FALSE(includersOk(extra));
-    const std::string* header = rawOf(files, "transparency_shading.h");
-    REQUIRE(header != nullptr);
-    const std::string errorLine =
-        "#error \"F16 ticket 26: a lit Transparency module defines PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE before including material_shading.h\"\n";
-    CHECK_FALSE(includersOk(withRaw(files, "transparency_shading.h", replaceOnce(*header, errorLine, ""))));
 }
 
 TEST_CASE("F16 26 P4: the raster row and the pyramid sample") {

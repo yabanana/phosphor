@@ -1,6 +1,6 @@
 // F16 ticket 17: fog on transparent fragments, engine side.  F1-F3 the portable pieces (the parameter word's fog bit and its control, the
 // froxel reads of the "Transparency" pass at the Fragment stage and of the composite under the fog-opaque-depth control, the --export-fog
-// file writer), P1-P6 the source scans of the shared lookup header and the fog kernels, the shared row header, the
+// file writer), P1 and P3-P6 the source scans of the shared lookup header and the fog kernels, the shared row header, the
 // composite, the host code, the lane, the build list, the atmosphere accessor and the export hooks (shaders/fog_lookup.h,
 // shaders/fog.metal, shaders/transparency_shading.h, shaders/transparency.metal,
 // transparency_pass_rules.h, transparency_passes{,_fog}.cpp, transparency_passes.h, engine_f16_oit.cpp, cmake/App.cmake,

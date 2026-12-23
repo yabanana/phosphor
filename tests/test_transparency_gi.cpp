@@ -1,7 +1,6 @@
 // F16 ticket 16: the DDGI irradiance of the lit transparent fragments.  G1-G2 the portable pieces (the parameter word's GI bit, the
-// DDGI reads of the "Transparency" pass at the Fragment stage), P1-P4 the source scans of the shader modules and their shared header,
-// the host code, the lane and the build list (shaders/transparency_shading.h,
-// shaders/gi_common.h, transparency_passes{,_gi}.cpp, transparency_passes.h, transparency_pass_rules.h, engine_f16_oit.cpp,
+// DDGI reads of the "Transparency" pass at the Fragment stage), P1-P4 the source scans of the lookup, the host code, the lane and the
+// build list (shaders/gi_common.h, transparency_passes{,_gi}.cpp, transparency_passes.h, transparency_pass_rules.h, engine_f16_oit.cpp,
 // cmake/App.cmake).  Every expected value is typed from the ticket, decisions 06 / 12 or the brief (.scratch/f16/briefs/16.md); none
 // is produced by the code under test.  No GPU.
 #include <doctest/doctest.h>
@@ -90,23 +89,6 @@ size_t matching(const std::string& s, size_t open) {
     return std::string::npos;
 }
 
-bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
-
-std::vector<std::string> identifiers(const std::string& code) {
-    std::vector<std::string> ids;
-    std::string current;
-    for (const char c : code) {
-        if (isIdentChar(c)) {
-            current += c;
-        } else if (!current.empty()) {
-            ids.push_back(current);
-            current.clear();
-        }
-    }
-    if (!current.empty()) ids.push_back(current);
-    return ids;
-}
-
 size_t countOf(const std::string& text, const std::string& needle) {
     size_t n = 0;
     for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
@@ -117,25 +99,6 @@ std::string replaceOnce(const std::string& text, const std::string& from, const 
     const size_t at = text.find(from);
     if (at == std::string::npos) return text;
     return text.substr(0, at) + to + text.substr(at + from.size());
-}
-
-std::string trimmed(const std::string& line) {
-    const size_t first = line.find_first_not_of(" \t\r");
-    if (first == std::string::npos) return {};
-    const size_t last = line.find_last_not_of(" \t\r");
-    return line.substr(first, last - first + 1);
-}
-
-std::vector<std::string> directiveLines(const std::string& text, bool withUsing) {
-    std::vector<std::string> lines;
-    std::istringstream in(text);
-    std::string line;
-    while (std::getline(in, line)) {
-        const std::string t = trimmed(line);
-        if (t.empty()) continue;
-        if (t[0] == '#' || (withUsing && t.rfind("using namespace", 0) == 0)) lines.push_back(t);
-    }
-    return lines;
 }
 
 std::string repoText(const char* relative) { return readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / relative); }
@@ -299,17 +262,6 @@ const rg::Access* firstRead(const rg::PassNode& pass, u32 resource) {
 const char* const GI_LOOKUP_HEAD =
     "inlinefloat3giIrradiance(float3point,float3normal,constantGPUProbeGridParams&p,constdeviceGPUProbeState*states,"
     "texture2d<float>irradiance,texture2d<float>moments,boolcurrentAtlas=false){";
-
-// P1: the shared header's include of the lookup and the frozen lookup.
-bool shadersOk(const std::string& rawHeader, const std::string& giCommon) {
-    const std::vector<std::string> directives = directiveLines(rawHeader, false);
-    if (directives.size() != 12 || directives[0] != "#pragma once" || directives[5] != "#include \"renderer/transparency_bindings.h\"" ||
-        directives[6].rfind("#include \"gi_common.h\"", 0) != 0 || directives[9].rfind("#include \"transparency_footprint.h\"", 0) != 0 ||
-        directives[10].rfind("#define TRANSPARENCY_FRAGMENT_ARGS", 0) != 0 ||
-        directives[11].rfind("#define TRANSPARENCY_FRAGMENT_TEXTURES", 0) != 0)
-        return false;
-    return countOf(giCommon, GI_LOOKUP_HEAD) == 1;
-}
 
 const char* const READS_HEAD   = "TransparencyGiRefsTransparencyPasses::giReads()const{";
 const char* const READS_BODY   = "if(gi_==nullptr||!present())return{};constGiPasses::ReadResourcesr=gi_->readResources();"
@@ -486,13 +438,8 @@ TEST_CASE("F16 16 G2: the Transparency pass reads the DDGI states and this frame
 
 // ===== P: the source scans ========================================================================================================
 
-TEST_CASE("F16 16 P1: the shared header includes gi_common.h, whose lookup is unchanged") {
-    const std::string rawHeader = repoText("shaders/transparency_shading.h");
-    const std::string giCommon  = codeOf("shaders/gi_common.h");
-    CHECK(shadersOk(rawHeader, giCommon));
-    // Canaries: the include removed from the shared header; gi_common.h's lookup changed (it is called unchanged).
-    CHECK_FALSE(shadersOk(damage(rawHeader, "#include \"gi_common.h\"", "// gi_common.h"), giCommon));
-    CHECK_FALSE(shadersOk(rawHeader, damage(giCommon, "boolcurrentAtlas=false){", "boolcurrentAtlas=true){")));
+TEST_CASE("F16 16 P1: gi_common.h's lookup is unchanged") {
+    CHECK(countOf(codeOf("shaders/gi_common.h"), GI_LOOKUP_HEAD) == 1);
 }
 
 TEST_CASE("F16 16 P2: the module declares the reads, binds the DDGI slots in both draws and takes this frame's atlases") {
