@@ -358,8 +358,7 @@ TEST_CASE("rf.40.minimal_group") {
     addPass(g, "reuse", PassType::Compute, [&](PassBuilder& b) {
         b.write(b.createTexture("U", kTexture), Usage::ShaderWrite, StageDispatch);
     });
-    static const Sizer sizer;
-    const CompiledGraph c = compile(g, {.sizer = &sizer, .barrierPolicy = BarrierPolicy::Minimal});
+    const CompiledGraph c = compileForOracle(g, {.barrierPolicy = BarrierPolicy::Minimal});
     REQUIRE(c.ok);
     REQUIRE(c.groupOfPosition[1] == c.groupOfPosition[2]);
     REQUIRE(std::ranges::count(c.aliasing.placements, u64{0}, &Placement::offset) >= 2); // U reuses the bytes of T
