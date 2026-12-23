@@ -2,8 +2,9 @@
 
 Twelve `script` keys, one per rig of the ticket's path matrix plus the activation run without `--pipeline-sync`; the backend is
 tools/decal_check.sh, which runs ONE renderer process of the `DecalValidation` rig with `--debug-decals 1` and judges its
-`DECALS check frame` lines and the `decals` object, `gpu_allocations` and `passes[]` of the report.  The key `decal-mask-64` carries the control `mask` (the ticket's `--debug-decals-corrupt mask`: every check must print
-FAIL with outside-band > 0).  No number appears here: the backend owns the frame counts, tile counts and the allocation rule.
+`DECALS check frame` lines and the `decals` object, `gpu_allocations` and `passes[]` of the report.  The key `decal-mask-64` carries
+the control `mask` (the ticket's `--debug-decals-corrupt mask`: every check must print FAIL with outside-band > 0).  No number appears
+here: the backend owns the frame counts, tile counts and the allocation rule.
 """
 
 # f16-keys begin

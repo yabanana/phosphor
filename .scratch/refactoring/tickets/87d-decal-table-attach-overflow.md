@@ -14,7 +14,7 @@ The command lines are identical. A verdict differs only where the old tools acce
 | input | old | new | reason |
 |---|---|---|---|
 | a normal that is not a number in a DEC-6 normal case | 0 | 1 | the gate is `not worst <= limit`, so NaN fails it |
-| a capture that is not finite in a control | 1 in most controls | 3 | NaN fails any gate, so it would stand in for the planted difference |
+| a capture that is not finite in a control | 0 or 1 | 3 | NaN fails any gate, so it would stand in for the planted difference |
 | a `FAIL` line of the lobe guide check with exit 0 | 1 | 3 | the engine exits 1 on a failed check, so the log contradicts the exit status |
 | a `DECALS rows` `FAIL` line with exit 0 in a tile case | 0 | 3 | same rule for every check line |
 | a tile case that writes no report over the one of an earlier run | verdict of the old report | 3 | the report is removed before the run |
