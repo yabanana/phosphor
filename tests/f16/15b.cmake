@@ -3,8 +3,8 @@
 # Included by the glob at the end of tests/CMakeLists.txt, after phosphor_tests exists.
 target_sources(phosphor_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../test_transparency_lit_csm.cpp)
 
-# The CSM module (with shaders/shadow_csm_lookup.h) as one translation unit, warnings are errors (its own pragma silences only
-# material_shading.h's unused static helpers); both builds generate the variants header (add_dependencies(phosphor_core phosphor_variants),
+# The CSM module (with shaders/shadow_csm_lookup.h) as one translation unit, warnings are errors (transparency_shading.h silences
+# only material_shading.h's unused static helpers); both builds generate the variants header (add_dependencies(phosphor_core phosphor_variants),
 # CMakeLists.txt).
 find_program(PHOSPHOR_XCRUN xcrun)
 if(APPLE AND PHOSPHOR_XCRUN)

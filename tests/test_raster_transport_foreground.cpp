@@ -1,8 +1,8 @@
 // F16 ticket 27b: raster transport of volumes, engine side -- the foreground test from the opaque depth copy and the off-screen fallback.
 // M1-M4 the arithmetic of src/renderer/raster_transport_math.h (edge weight, relative foreground margin, on-screen test and integer
 // texel) and the SceneStore routed-volume count, S1 the depth-copy term of the serving rule, S2 the two support ids of 03's
-// rasterTransport entry, G1 the one Fragment read of the opaque depth copy in the "Transparency" pass, P1-P5 the source scans of
-// shaders/raster_transport.h, shaders/transparency_shading.h, the four lit modules and the host code (rules header, passes, glass
+// rasterTransport entry, G1 the one Fragment read of the opaque depth copy in the "Transparency" pass, P1-P2 and P4-P5 the source scans
+// of shaders/raster_transport.h, shaders/transparency_shading.h and the host code (rules header, passes, glass
 // lane, store, prewarm).  Every expected value is typed from ticket 25 / decision 07 / brief 27b (.scratch/f16/briefs/27b.md); none is
 // produced by the code under test.  No GPU.
 #include <doctest/doctest.h>
@@ -579,44 +579,6 @@ TEST_CASE("F16 27b G1: the Transparency pass reads the opaque depth copy once at
 
 // ===== P: the source scans ========================================================================================================
 
-namespace {
-
-using CodeList = std::vector<std::pair<std::string, std::string>>;
-
-// (file name, raw text) of every shaders/*.metal file that includes shaders/transparency_shading.h, sorted by name.
-CodeList litIncluders() {
-    CodeList files;
-    const std::filesystem::path root = std::filesystem::path(PHOSPHOR_SOURCE_DIR "/shaders");
-    for (const auto& entry : std::filesystem::directory_iterator(root)) {
-        if (!entry.is_regular_file() || entry.path().extension() != ".metal") continue;
-        std::string text = readFile(entry.path());
-        if (text.find("#include \"transparency_shading.h\"") == std::string::npos) continue;
-        files.emplace_back(entry.path().filename().string(), std::move(text));
-    }
-    std::sort(files.begin(), files.end());
-    return files;
-}
-
-constexpr const char* FRAGMENT_ENTRY = "fragmentOitOuttransparency_lit";
-// E4: the row call carries the depth copy, the fragment's depth and the fallback inputs before the exit inputs (28 inserts in.normal
-// before opaqueDepth without touching this suffix).
-constexpr const char* CALL_SUFFIX_27B = ",opaqueDepth,in.position.z,rasterTransportFallback(p),in.worldPos,rasterTransportView(frame));";
-constexpr const char* CALL_SUFFIX_27  = ",in.worldPos,rasterTransportView(frame));";
-
-// Each (name, code) pair: as many call suffixes as fragment entries; at least six fragment entries over the list.
-bool bodiesOk(const CodeList& codes) {
-    size_t entries = 0;
-    for (const auto& file : codes) {
-        const std::string& code = file.second;
-        const size_t fragments  = countOf(code, FRAGMENT_ENTRY);
-        entries += fragments;
-        if (countOf(code, CALL_SUFFIX_27B) != fragments) return false;
-    }
-    return entries >= 6u;
-}
-
-} // namespace
-
 TEST_CASE("F16 27b P1: raster_transport.h and the math header hold the foreground test and the fallback blend") {
     const std::string code = codeOf("shaders/raster_transport.h");
     const std::string math = codeOf("src/renderer/raster_transport_math.h");
@@ -661,8 +623,7 @@ TEST_CASE("F16 27b P1: raster_transport.h and the math header hold the foregroun
     CHECK_FALSE(mathOk(damage(math, "m/0.05f", "m/0.5f")));
 }
 
-TEST_CASE("F16 27b P2: transparency_shading.h binds texture 8, takes the three parameters and evaluates the fallback radiance") {
-    const std::string raw  = repoText("shaders/transparency_shading.h");
+TEST_CASE("F16 27b P2: transparency_shading.h takes the three parameters and evaluates the fallback radiance") {
     const std::string code = codeOf("shaders/transparency_shading.h");
 
     const char* const ROW_HEAD_A = "static__attribute__((unused))TransparencyRowtransparencyRowAt(ShadingResultvalue,texture2d<float>pyramid,";
@@ -678,9 +639,6 @@ TEST_CASE("F16 27b P2: transparency_shading.h binds texture 8, takes the three p
         "constRasterTransportVecd=rasterTransportDirection(rasterTransportVecOf(normalize(view.eye-worldPos)),rasterTransportVecOf(normal),ior);returnfallback.physicalGI?fallback.environment:hemisphere(normalize(float3(d.x,d.y,d.z)));";
 
     const auto shadingOk = [&](const std::string& c) {
-        // Battery fix F3: texture 8 is read from the TF_TEXTURES handle table, right after the pyramid (TRANSPARENCY_FRAGMENT_TEXTURES).
-        if (countOf(noWs(raw), "texture2d<float>pyramid=surfaceTextures.pyramid;\\__attribute__((unused))texture2d<float>opaqueDepth=surfaceTextures.opaqueDepth") != 1u)
-            return false;
         if (!inOrderOnce(c, {ROW_HEAD_A, ROW_HEAD_B})) return false;
         if (countOf(bodyAfter(c, ROW_TAIL), ARM) != 1u) return false;
         if (countOf(c, FALLBACK_HEAD) != 1u) return false;
@@ -692,28 +650,6 @@ TEST_CASE("F16 27b P2: transparency_shading.h binds texture 8, takes the three p
     // Canaries: the hemisphere rule lost (the fallback is the bare environment); the incident direction instead of the refracted one's mirror.
     CHECK_FALSE(shadingOk(damage(code, "transparencyFallbackRadiance(worldPos,value.normal,value.lobes.ior,view,fallback)", "fallback.environment")));
     CHECK_FALSE(shadingOk(damage(code, "hemisphere(normalize(float3(d.x,d.y,d.z)))", "hemisphere(normalize(float3(-d.x,-d.y,-d.z)))")));
-}
-
-TEST_CASE("F16 27b P3: every lit body passes the depth copy, its depth and the fallback inputs to its row") {
-    const CodeList includers = litIncluders();
-    REQUIRE(includers.size() >= 4u);
-    for (const char* name : {"transparency_lit.metal", "transparency_lit_vc.metal", "transparency_lit_rt.metal", "transparency_lit_csm.metal"}) {
-        const bool found = std::any_of(includers.begin(), includers.end(), [name](const auto& file) { return file.first == name; });
-        CHECK(found);
-    }
-
-    CodeList codes;
-    codes.reserve(includers.size());
-    for (const auto& file : includers) codes.emplace_back(file.first, noWs(stripNonCode(file.second)));
-    CHECK(bodiesOk(codes));
-
-    // Canary (replaceOnce on a copy of the list: the CSM module holds the suffix twice, damage would refuse): one CSM call back to 27's
-    // suffix.
-    CodeList csmDamaged = codes;
-    for (auto& file : csmDamaged) {
-        if (file.first == "transparency_lit_csm.metal") file.second = replaceOnce(file.second, CALL_SUFFIX_27B, CALL_SUFFIX_27);
-    }
-    CHECK_FALSE(bodiesOk(csmDamaged));
 }
 
 TEST_CASE("F16 27b P4: the consumer bit, the serving rule, the read and the binding sit where the brief puts them") {

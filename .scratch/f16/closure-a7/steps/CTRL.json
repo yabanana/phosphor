@@ -80,7 +80,7 @@
   "row": 18,
   "type": "patch-run",
   "patch": "tools/f16_battery/patches/09b1.d3-fixture.patch",
-  "patch_sha256": "64f0d38d2f6fc9802ce1591a59aec8c5c4e264a46b77fc2483e32ba9983ae643",
+  "patch_sha256": "c04b5632f570e50b71a1b10fb511e581fc9a89e322788979d1d10a5d810697b5",
   "base": "root",
   "run": {
    "type": "command",
@@ -108,7 +108,7 @@
   "row": 18,
   "type": "patch-run",
   "patch": "tools/f16_battery/patches/09b1.d3.patch",
-  "patch_sha256": "1aec7b18b1a8e81cd5bed3b9861993541f2ad3e178442b21663abfe542ac82a6",
+  "patch_sha256": "358c450f568f257291e79b21eda1f5cce98a0ddcd698204649103b5e056a2029",
   "base": "root",
   "run": {
    "type": "command",
@@ -544,7 +544,7 @@
   "row": 18,
   "type": "patch-run",
   "patch": "tools/f16_battery/patches/27.e1.patch",
-  "patch_sha256": "74051545439e4c880b39046cc38ed7877b5deacc7ef52df50cff2b2c5c5fa09c",
+  "patch_sha256": "b7fdd91c12a21943d7349d87206ab797000a25767c4957ee5324cb5d418882bc",
   "base": "root",
   "run": {
    "type": "f16-run",
@@ -579,7 +579,7 @@
   "row": 18,
   "type": "patch-run",
   "patch": "tools/f16_battery/patches/27b.f1.patch",
-  "patch_sha256": "e770a4f4678aea3cb6d1d0df5dd47da5de5e645f7dc60923e84bf842de27b2ad",
+  "patch_sha256": "7dc29401f8746fc5c1886ff2da94270baf5e2731b3fd9efd2c53ca8c49d60b18",
   "base": "root",
   "run": {
    "type": "f16-run",
@@ -684,7 +684,7 @@
   "row": 18,
   "type": "patch-run",
   "patch": "tools/f16_battery/patches/29.e1.patch",
-  "patch_sha256": "44eb5b65f49551ed620b46ed8420074b05a00af7cc16b143c5beebfb3de04222",
+  "patch_sha256": "011471d167c47da95906f50f0ee3b5f64e77061586abaed2072efd2251c85a66",
   "base": "root",
   "run": {
    "type": "f16-run",
@@ -720,7 +720,7 @@
   "row": 18,
   "type": "patch-run",
   "patch": "tools/f16_battery/patches/29.e1.patch",
-  "patch_sha256": "44eb5b65f49551ed620b46ed8420074b05a00af7cc16b143c5beebfb3de04222",
+  "patch_sha256": "011471d167c47da95906f50f0ee3b5f64e77061586abaed2072efd2251c85a66",
   "base": "root",
   "run": {
    "type": "command",
@@ -996,7 +996,7 @@
    "29.h1"
   ],
   "patch": "tools/f16_battery/patches/29.e1.patch",
-  "patch_sha256": "44eb5b65f49551ed620b46ed8420074b05a00af7cc16b143c5beebfb3de04222",
+  "patch_sha256": "011471d167c47da95906f50f0ee3b5f64e77061586abaed2072efd2251c85a66",
   "base": "root",
   "expect": "green",
   "run": {

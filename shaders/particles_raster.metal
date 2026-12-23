@@ -185,7 +185,7 @@ fragment ParticleOitOut particle_fs(ParticleVertexOut in [[stage_in]], OitBlendi
                                : coverage;
     if (tint.a * w == 0.0f) discard_fragment(); // 09b's a == 0 rule (ticket 33a item 11 d): an identity row is never inserted
     const ParticleRow row = particleRow(tint, w, in.flags);
-    // The fragment's row in the row format: colour and transmittance rounded to half, depth float (09b's transparency_unlit_fs).
+    // The fragment's row in the row format: colour and transmittance rounded to half, depth float (as the lit transparency fragment).
     const OitRow f = OitRow{float(half(oitHalfRange(row.r))), float(half(oitHalfRange(row.g))), float(half(oitHalfRange(row.b))),
                             float(half(row.t)), in.position.z};
     OitRows rows;

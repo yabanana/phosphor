@@ -128,10 +128,10 @@ std::string replaceExactlyOnce(const std::string& text, const std::string& from,
 }
 
 // --- the predicates of D6: each takes the texts; the canaries call the same predicate on a damaged copy ----------------------------
-// (a) the whole-text pin: from `constant uint OIT_SKEW_MAX` to the end.
+// (a) the whole-text pin: from `struct MeshletPayload` to the end.
 bool wholeTextOk(const std::string& module, const std::string& expected) {
     const std::string stripped = stripNonCode(module);
-    const size_t at            = stripped.find("constant uint OIT_SKEW_MAX");
+    const size_t at            = stripped.find("struct MeshletPayload");
     if (at == std::string::npos) return false;
     return normalise(stripped.substr(at)) == normalise(stripNonCode(expected));
 }
@@ -211,32 +211,6 @@ bool vsOk(const std::string& module, const std::string& base) {
     return !b.params.empty() && !b.body.empty() && m.params == b.params && m.body == b.body;
 }
 
-// (g) the emulated statements of the fragment, each once and in order.
-bool fragmentStatementsOk(const std::string& module) {
-    const std::string code = normalise(stripNonCode(module));
-    const std::vector<std::string> statements = {
-        "const TransparencyFootprint footprint = transparencyFootprint(p, in.uv, in.uv, materials[in.materialIndex], textures);", // F16.43 C
-        "const float2 uvDx = footprint.uvDx;",
-        "const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);",
-        "if ((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();",
-        "const float a = saturate(transparencyCoverage(footprint, m.baseColor[3] * float(baseTex.a)));", // F16.43 decision C
-        "if (a == 0.0f) discard_fragment();",
-        "for (uint i = 0u; i < n; ++i)",
-        "if (skew < 0.0f) discard_fragment();",
-        "float(half(1.0f - a))",
-        "rows.r0 = OitRow{float(ib.c0.r)",
-        "rows = oitInsert(rows, f);",
-        "out.ib.z3 = rows.r3.z;"};
-    size_t previous = 0;
-    for (const std::string& s : statements) {
-        if (countOf(code, s) != 1) return false;
-        const size_t at = code.find(s);
-        if (at < previous) return false;
-        previous = at;
-    }
-    return true;
-}
-
 // (h) preprocessor lines, include order and the counted tokens of the module.
 bool moduleScanOk(const std::string& module) {
     const std::vector<std::string> expected = {
@@ -244,33 +218,19 @@ bool moduleScanOk(const std::string& module) {
         "#include \"renderer/gpu_types.h\"",
         "#include \"renderer/meshlet_layout.h\"",
         "#include \"renderer/meshlet_cull_math.h\"",
-        "#include \"renderer/oit_layout.h\"",
         "#include \"renderer/transparency_bindings.h\"",
         "#include \"renderer/transparent_candidates.h\"",
-        "#include \"renderer/oit_rows.h\"",
         "#include \"pipeline/forward_variants.generated.metal.h\" // kTransparency (function constant 28)",
         "using namespace metal;",
         "using namespace phosphor;",
-        "#include \"surface_geometry.h\"",
-        "#include \"transparency_footprint.h\" // F16.43 decision C: the footprint and coverage of the opaque alpha test"};
+        "#include \"surface_geometry.h\""};
     if (directiveLines(module, true) != expected) return false;
     const std::string stripped = stripNonCode(module);
     if (countOf(stripped, "[[object]]") != 1 || countOf(stripped, "[[mesh]]") != 1) return false;
-    if (countIdent(stripped, "vertex") != 1 || countIdent(stripped, "fragment") != 1 || countIdent(stripped, "kernel") != 0) return false;
-    if (countOf(stripped, "for (") != 3) return false;
+    if (countIdent(stripped, "vertex") != 1 || countIdent(stripped, "fragment") != 0 || countIdent(stripped, "kernel") != 0) return false;
+    if (countOf(stripped, "for (") != 2) return false;
     if (stripped.find("threadgroup_barrier") != std::string::npos || stripped.find("raster_order_group") != std::string::npos) return false;
     return module.find("MATERIAL_FLAG_BLEND") == std::string::npos && module.find("TRANSPARENCY_BLEND") == std::string::npos;
-}
-
-// The half conversions of the fragment: every colour channel goes through oitHalfRange (3 for the fragment row, 12 for the write-back),
-// the four transmittances do not.
-bool halfRangeOk(const std::string& module) {
-    const std::string stripped = stripNonCode(module);
-    if (countOf(stripped, "half(oitHalfRange(") != 15 || countOf(stripped, "half(premul") != 0) return false;
-    if (countOf(stripped, "half(rows.r") != 4) return false;
-    for (int k = 0; k < 4; ++k)
-        if (countOf(stripped, "half(rows.r" + std::to_string(k) + ".t)") != 1) return false;
-    return true;
 }
 
 // The row-maths header: no loop, no array, one comparison, the nine preprocessor lines, no blend token.
@@ -293,10 +253,8 @@ bool rowsHeaderOk(const std::string& header) {
     return header.find("MATERIAL_FLAG_BLEND") == std::string::npos && header.find("TRANSPARENCY_BLEND") == std::string::npos;
 }
 
-// The module text of the brief's item 2, from `constant uint OIT_SKEW_MAX` to the end.
-const char* const kExpectedFromSkew = R"msl(constant uint OIT_SKEW_MAX = 100000u; // --debug-oit-skew range of ticket 03 (the loop's hard bound)
-
-struct MeshletPayload {
+// The module text of the brief's item 2, from `struct MeshletPayload` to the end.
+const char* const kExpectedModule = R"msl(struct MeshletPayload {
     uint slot[MESHLET_OBJECT_GROUP];
     uint meshlet[MESHLET_OBJECT_GROUP];
     uint decision[MESHLET_OBJECT_GROUP];
@@ -460,72 +418,6 @@ vertex TransparencyVertexOut transparency_vs(uint vertexId                      
     // scene-store slot, is 0), so the cap also holds when the transparent instances are drawn indexed.
     else if (admitted[visible[instanceId]] == 0u)
         out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);
-    return out;
-}
-
-struct TransparencyTextureHandle {
-    texture2d<float> tex;
-};
-
-struct OitOut {
-    OitBlendingArray ib [[imageblock_data]];
-};
-
-constexpr sampler kTransparencySampler(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
-
-fragment OitOut transparency_unlit_fs(TransparencyVertexOut in [[stage_in]], bool frontFacing [[front_facing]],
-                                      OitBlendingArray ib [[imageblock_data]],
-                                      const device GPUMaterial* materials [[buffer(3)]],
-                                      const device TransparencyTextureHandle* textures [[buffer(5)]],
-                                      constant GPUTransparencyParams& p [[buffer(17)]]) {
-    // Raster derivatives first, in uniform control flow: both samples below use them.  F16.43 decision C: the footprint and coverage
-    // of this frame's opaque alpha test (shaders/transparency_footprint.h), before any discard.
-    const TransparencyFootprint footprint = transparencyFootprint(p, in.uv, in.uv, materials[in.materialIndex], textures);
-    const float2 uvDx = footprint.uvDx;
-    const float2 uvDy = footprint.uvDy;
-    // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
-    const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
-    const device GPUMaterial& m = materials[in.materialIndex];
-    if ((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
-    const half4 baseTex =
-        m.baseColorTex == INVALID_TEXTURE_INDEX
-            ? half4(1.0h)
-            : half4(textures[m.baseColorTex].tex.sample(kTransparencySampler, in.uv, gradient2d(uvDx, uvDy)));
-    const float a = saturate(transparencyCoverage(footprint, m.baseColor[3] * float(baseTex.a))); // F16.43 decision C
-    if (a == 0.0f) discard_fragment();
-    const half4 emTex =
-        m.emissiveTex == INVALID_TEXTURE_INDEX
-            ? half4(1.0h)
-            : half4(textures[m.emissiveTex].tex.sample(kTransparencySampler, in.uv, gradient2d(uvDx, uvDy)));
-    const float3 colour = float3(m.emissive[0], m.emissive[1], m.emissive[2]) * float3(emTex.rgb);
-    // --debug-oit-skew N (decision 02 answer 2): N dummy iterations before the imageblock access, on materials of even
-    // index.
-    float skew = in.position.x;
-    if ((in.materialIndex & 1u) == 0u) {
-        const uint n = min(p.skewIterations, OIT_SKEW_MAX);
-        for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
-    }
-    if (skew < 0.0f) discard_fragment(); // never true (skew >= position.x >= 0): keeps the dummy loop alive
-    // The fragment's row in the row format: colour and transmittance rounded to half, depth float.
-    const float3 premul = a * colour;
-    const OitRow f =
-        OitRow{float(half(oitHalfRange(premul.r))), float(half(oitHalfRange(premul.g))), float(half(oitHalfRange(premul.b))),
-               float(half(1.0f - a)), in.position.z};
-    OitRows rows;
-    rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
-    rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
-    rows.r2 = OitRow{float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a), ib.z2};
-    rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
-    rows = oitInsert(rows, f);
-    OitOut out;
-    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
-    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
-    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
-    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
-    out.ib.z0 = rows.r0.z;
-    out.ib.z1 = rows.r1.z;
-    out.ib.z2 = rows.r2.z;
-    out.ib.z3 = rows.r3.z;
     return out;
 }
 )msl";
@@ -739,11 +631,11 @@ TEST_CASE("F16 09b D4: the Transparency pass reads the scene data, the lists and
 
 // ===== D6: the source scans =======================================================================================================
 
-TEST_CASE("F16 09b D6 a: the module equals the brief's text from OIT_SKEW_MAX on") {
+TEST_CASE("F16 09b D6 a: the module equals the brief's text from the payload on") {
     const std::string text = read("shaders/transparency_draw.metal");
-    const std::string expected = kExpectedFromSkew;
+    const std::string expected = kExpectedModule;
     CHECK(wholeTextOk(text, expected));
-    CHECK_FALSE(wholeTextOk(replaceOnce(text, "skew * 1.0001f", "skew * 1.0002f"), expected));
+    CHECK_FALSE(wholeTextOk(replaceOnce(text, "range.first + idx", "idx"), expected));
 }
 
 TEST_CASE("F16 09b D6 b-d: the vertex interface, the payload and the helpers equal their bases") {
@@ -780,26 +672,10 @@ TEST_CASE("F16 09b D6 f: transparency_vs equals forward_vs with materials, the v
     CHECK_FALSE(vsOk(replaceOnce(text, "instances[visible[instanceId]]", "instances[instanceId]"), base));
 }
 
-TEST_CASE("F16 09b D6 g: the fragment's emulated statements, each once and in order") {
-    const std::string text = read("shaders/transparency_draw.metal");
-    CHECK(fragmentStatementsOk(text));
-    const std::string loop  = "for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;";
-    const std::string moved = replaceOnce(replaceOnce(text, loop, ""), "rows = oitInsert(rows, f);", "rows = oitInsert(rows, f); " + loop);
-    CHECK_FALSE(fragmentStatementsOk(moved));
-}
-
-TEST_CASE("F16 09b D6 i: every colour channel the fragment converts to half is clamped to the half range") {
-    const std::string text = read("shaders/transparency_draw.metal");
-    CHECK(halfRangeOk(text));
-    CHECK_FALSE(halfRangeOk(replaceOnce(text, "half(oitHalfRange(rows.r3.b))", "half(rows.r3.b)")));
-    CHECK_FALSE(halfRangeOk(replaceOnce(text, "half(oitHalfRange(premul.r))", "half(premul.r)")));
-}
-
 TEST_CASE("F16 09b D6 h: preprocessor lines, token counts and the row-maths header") {
     const std::string text = read("shaders/transparency_draw.metal");
     CHECK(moduleScanOk(text));
-    CHECK_FALSE(moduleScanOk(
-        replaceOnce(text, "rows = oitInsert(rows, f);", "#ifdef SKEW_GUARD\nrows = oitInsert(rows, f);\n#endif")));
+    CHECK_FALSE(moduleScanOk(replaceOnce(text, "using namespace metal;", "#ifdef GUARD\nusing namespace metal;\n#endif")));
     CHECK_FALSE(moduleScanOk(text + "\n// TRANSPARENCY_BLEND\n"));
 
     const std::string header = read("src/renderer/oit_rows.h");

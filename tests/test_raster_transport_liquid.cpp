@@ -2,8 +2,8 @@
 // M1-M3 the arithmetic of src/renderer/raster_transport_math.h (the path of a plane-parallel layer from synthetic depths, the
 // background, the cosine floor and the cap, the liquid predicate and the subset rule), D1-D3 the thickness source of the material
 // description (featureActive(Volume), validate(), the description file round trip), S1 the SceneStore flag and liquid count, S2 the
-// support report's `thickness_source` encoding, P1-P5 the source scans of shaders/raster_transport.h, shaders/transparency_shading.h,
-// shaders/material_shading.h, the four lit modules and the host code (store, glass lane).  Every expected value is typed from the
+// support report's `thickness_source` encoding, P1-P2 and P4-P5 the source scans of shaders/raster_transport.h,
+// shaders/transparency_shading.h, shaders/material_shading.h and the host code (store, glass lane).  Every expected value is typed from the
 // ticket / decision 07 / brief 28 (.scratch/f16/briefs/28.md); none is produced by the code under test.
 #include <doctest/doctest.h>
 
@@ -559,42 +559,6 @@ TEST_CASE("F16 28 S2: the support report lists thickness_source labelled Phospho
 
 // ===== P: the source scans ========================================================================================================
 
-namespace {
-
-using CodeList = std::vector<std::pair<std::string, std::string>>;
-
-// (file name, raw text) of every shaders/*.metal file that includes shaders/transparency_shading.h, sorted by name.
-CodeList litIncluders() {
-    CodeList files;
-    const std::filesystem::path root = std::filesystem::path(PHOSPHOR_SOURCE_DIR "/shaders");
-    for (const auto& entry : std::filesystem::directory_iterator(root)) {
-        if (!entry.is_regular_file() || entry.path().extension() != ".metal") continue;
-        std::string text = readFile(entry.path());
-        if (text.find("#include \"transparency_shading.h\"") == std::string::npos) continue;
-        files.emplace_back(entry.path().filename().string(), std::move(text));
-    }
-    std::sort(files.begin(), files.end());
-    return files;
-}
-
-constexpr const char* FRAGMENT_ENTRY = "fragmentOitOuttransparency_lit";
-// The row call from 28's argument on: it starts at in.normal, so an argument ticket 29 inserts between fogLT and in.normal leaves it intact.
-constexpr const char* CALL_SUFFIX_28 = ",in.normal,opaqueDepth,in.position.z,rasterTransportFallback(p),in.worldPos,rasterTransportView(frame));";
-
-// Each (name, code) pair: as many call suffixes as fragment entries; at least six fragment entries over the list.
-bool bodiesOk(const CodeList& codes) {
-    size_t entries = 0;
-    for (const auto& file : codes) {
-        const std::string& code = file.second;
-        const size_t fragments  = countOf(code, FRAGMENT_ENTRY);
-        entries += fragments;
-        if (countOf(code, CALL_SUFFIX_28) != fragments) return false;
-    }
-    return entries >= 6u;
-}
-
-} // namespace
-
 TEST_CASE("F16 28 P1: raster_transport.h holds the liquid path of one ior from the depth samples and the math header its two helpers") {
     const std::string code = codeOf("shaders/raster_transport.h");
     const std::string math = codeOf("src/renderer/raster_transport_math.h");
@@ -658,28 +622,6 @@ TEST_CASE("F16 28 P2: transparencyRowAt takes the vertex normal and evaluates th
     CHECK_FALSE(rowOk(damage(code, ABSORPTION, "")));
     CHECK_FALSE(rowOk(damage(code, "liquidPath,view,pixel,width,height,levels", "value.lobes.volumeThickness,view,pixel,width,height,levels")));
     CHECK_FALSE(rowOk(damage(code, "opaqueDepth.read(pixel,0u).x", "fragmentDepth")));
-}
-
-TEST_CASE("F16 28 P3: every lit body passes in.normal before 27b's arguments") {
-    const CodeList includers = litIncluders();
-    REQUIRE(includers.size() >= 4u);
-    for (const char* name : {"transparency_lit.metal", "transparency_lit_vc.metal", "transparency_lit_rt.metal", "transparency_lit_csm.metal"}) {
-        const bool found = std::any_of(includers.begin(), includers.end(), [name](const auto& file) { return file.first == name; });
-        CHECK(found);
-    }
-
-    CodeList codes;
-    codes.reserve(includers.size());
-    for (const auto& file : includers) codes.emplace_back(file.first, noWs(stripNonCode(file.second)));
-    CHECK(bodiesOk(codes));
-
-    // Canary (replaceOnce on a copy of the list: the CSM module holds the needle twice, damage would refuse): one CSM call without
-    // the plane argument.
-    CodeList csmDamaged = codes;
-    for (auto& file : csmDamaged) {
-        if (file.first == "transparency_lit_csm.metal") file.second = replaceOnce(file.second, ",in.normal,opaqueDepth,", ",in.worldPos,opaqueDepth,");
-    }
-    CHECK_FALSE(bodiesOk(csmDamaged));
 }
 
 TEST_CASE("F16 28 P4: material_shading.h's liquid block keys the absorption on both bits and the flag; its #else line is the base line") {

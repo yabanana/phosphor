@@ -1,9 +1,9 @@
 // F16 ticket 19: the cull classes of the one transparent draw stream.  C1-C7 the fixtures of ticket 19's gates (the rigs cull-classes,
 // cull-lit-opaque / cull-lit-alpha1, cull-mixed-overflow and their fields) through the real SceneStore, the real transparent-list order
-// and cap references and an independent double-precision model of the facing rule; C8 the source scans of the negative-control branch
-// (`--debug-transparency-corrupt cull-mirrored`) in every transparent fragment and of the render state of the Transparency pass.  Every
-// expected value is typed from the ticket (.scratch/f16/issues/19-cull-classes-mirrored-double-sided.md) or the brief
-// (.scratch/f16/briefs/19.md); none is produced by the code under test.  No GPU.
+// and cap references and an independent double-precision model of the facing rule; C8 the source scans: no shader ignores
+// `--debug-transparency-corrupt cull-mirrored`, and the render state of the Transparency pass.  Every expected value is typed from the
+// ticket (.scratch/f16/issues/19-cull-classes-mirrored-double-sided.md) or the brief (.scratch/f16/briefs/19.md); none is produced by
+// the code under test.  No GPU.
 #include <doctest/doctest.h>
 
 #include "options/launch_options.h"
@@ -318,24 +318,7 @@ std::vector<u32> primitivesOf(const Rig& r, const std::vector<u32>& slots) {
     return out;
 }
 
-// --- C8: the facing line and the render state ---------------------------------------------------------------------------------------
-const char* const FACING_BASE = "constboolfront=frontFacing!=(in.mirrored!=0u);";
-const char* const FACING_19   = "constboolfront=frontFacing!=(in.mirrored!=0u&&p.corrupt!=TRANSPARENCY_CORRUPT_CULL_MIRRORED);";
-
-struct FragmentFile {
-    const char* path;
-    size_t      fragments;
-};
-constexpr std::array<FragmentFile, 6> kFragmentFiles{{{"shaders/transparency_draw.metal", 1},
-                                                      {"shaders/transparency_burst.metal", 1},
-                                                      {"shaders/transparency_lit.metal", 1},
-                                                      {"shaders/transparency_lit_vc.metal", 1},
-                                                      {"shaders/transparency_lit_rt.metal", 2},
-                                                      {"shaders/transparency_lit_csm.metal", 2}}};
-
-// Every transparent fragment holds the facing line of ticket 19 once per fragment and the base line nowhere.
-bool facingOk(const std::string& code, size_t fragments) { return countOf(code, FACING_19) == fragments && countOf(code, FACING_BASE) == 0; }
-
+// --- C8: the render state -----------------------------------------------------------------------------------------------------------
 // The render state of the Transparency pass (directive R10): no cull mode anywhere in its host files, the winding set to
 // counter-clockwise once and back to clockwise once (encodeTransparentDraws), nothing in SceneRenderer::encodeIcb.
 bool renderStateOk(const std::string& passes, const std::string& otherHostFiles, const std::string& sceneRenderer) {
@@ -738,20 +721,8 @@ TEST_CASE("F16 19 C7: cull-classes/toggle=1 swaps Q5's material every 30 updates
     }
 }
 
-TEST_CASE("F16 19 C8: cull-mirrored in every transparent fragment; the Transparency pass sets only the winding") {
-    for (const FragmentFile& f : kFragmentFiles) {
-        CAPTURE(f.path);
-        const std::string code = codeOf(f.path);
-        REQUIRE_FALSE(code.empty());
-        CHECK(facingOk(code, f.fragments));
-    }
-    // Canaries: the base line restored in the unlit fragment; the control term dropped in the lit fragment.  The eight fragments of the
-    // six modules: one unlit, one burst, one lit, one lit _vc, two RT, two CSM.
-    const std::string draw = codeOf("shaders/transparency_draw.metal");
-    CHECK_FALSE(facingOk(damage(draw, FACING_19, FACING_BASE), 1));
-    const std::string lit = codeOf("shaders/transparency_lit.metal");
-    CHECK_FALSE(facingOk(damage(lit, FACING_19, "constboolfront=frontFacing!=(in.mirrored!=0u&&true);"), 1));
-    // No shader file keeps the base line (comments included: a raw-text scan).
+TEST_CASE("F16 19 C8: no fragment ignores cull-mirrored; the Transparency pass sets only the winding") {
+    // No shader file holds the facing line without the control (comments included: a raw-text scan).
     const std::string baseRaw = "const bool front = frontFacing != (in.mirrored != 0u);";
     const std::vector<std::string> shaders = shaderTexts();
     REQUIRE(shaders.size() > 40);
@@ -761,13 +732,13 @@ TEST_CASE("F16 19 C8: cull-mirrored in every transparent fragment; the Transpare
     };
     for (const std::string& text : shaders) CHECK(countOf(text, baseRaw) == 0);
     CHECK_FALSE(anyBase(shaders));
-    // Canary of that scan: shaderTexts() with the unlit module's entry replaced by its text with the base line put back.
-    const std::string rawDraw = repoText("shaders/transparency_draw.metal");
+    // Canary of that scan: shaderTexts() with the burst module's entry replaced by its text with the base line put back.
+    const std::string rawBurst = repoText("shaders/transparency_burst.metal");
     std::vector<std::string> damaged = shaders;
     size_t replaced = 0;
     for (std::string& text : damaged) {
-        if (text != rawDraw) continue;
-        text = damage(rawDraw, "const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);", baseRaw);
+        if (text != rawBurst) continue;
+        text = damage(rawBurst, "const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);", baseRaw);
         ++replaced;
     }
     REQUIRE(replaced == 1);

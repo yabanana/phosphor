@@ -1,29 +1,25 @@
-// F16 ticket 12: the debug burst pipeline of the partial-render fixture (--debug-oit-burst; decision 03's "4 M triangles of
-// 16-varying geometry").  transparency_mesh_burst is 09b's transparency_mesh (shaders/transparency_draw.metal) with twelve more
-// float4 outputs extra0..extra11 = world * (k + 1); transparency_burst_fs is 09b's transparency_unlit_fs that adds the sum of
-// the twelve to the colour when p.corrupt == 0xFFFFFFFF, a run-time value the engine never writes (the parameter word's
-// corrupt field carries --debug-transparency-corrupt, a small TRANSPARENCY_CORRUPT_* value), which keeps every output live.  The object stage is 09b's
-// transparency_object: the payload below is its struct member for member.  Requested only with --debug-oit-burst, never
-// archived.  Pinned against its bases by tests/test_partial_render.cpp.  No barrier, no wait; the only loop is 09b's skew
-// loop (bounded by OIT_SKEW_MAX).
+// The debug burst pipeline of the partial-render fixture (--debug-oit-burst): 16-varying transparent geometry.
+// transparency_mesh_burst is transparency_mesh (shaders/transparency_draw.metal) with twelve more float4 outputs
+// extra0..extra11 = world * (k + 1); transparency_burst_fs inserts the emission of the surface and adds the sum of the
+// twelve to the colour only for a run-time value of p.corrupt the engine never writes, which keeps every output live.
+// The object stage is transparency_object: the payload below is its struct member for member.  Never archived.
+// tests/test_partial_render.cpp pins the mesh stage against transparency_mesh and the fragment body in full.
 #include <metal_stdlib>
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_layout.h"
-#include "renderer/oit_layout.h"
-#include "renderer/oit_rows.h"
-#include "pipeline/forward_variants.generated.metal.h" // the function constants (the burst pipeline sets constant 28, as 09b's)
+#include "renderer/transparency_bindings.h"
+#include "pipeline/forward_variants.generated.metal.h" // the function constants (the burst pipeline sets constant 28)
 
 using namespace metal;
 using namespace phosphor;
+#include "oit_imageblock.h"
 #include "surface_geometry.h"
-#include "transparency_footprint.h" // F16.43 decision C: the footprint and coverage of the opaque alpha test
 
 static_assert(MESHLET_OBJECT_GROUP == 32 && MESHLET_MESH_GROUP == 128 && MESHLET_PAYLOAD_BYTES == 384,
               "written for these sizes");
 static_assert(sizeof(OitBlendingArray) == 48 && sizeof(GPUTransparencyParams) == 144 && sizeof(GPUMaterial) == 80,
               "layouts (PHOSPHOR_STATIC_ASSERT is empty in MSL)");
 
-constant uint OIT_SKEW_MAX = 100000u; // --debug-oit-skew range of ticket 03 (the loop's hard bound), as transparency_draw.metal
 constant uint OIT_BURST_NEVER = 0xFFFFFFFFu; // a GPUTransparencyParams::corrupt value the engine never writes
 
 struct MeshletPayload {
@@ -55,11 +51,11 @@ struct TransparencyBurstVertexOut {
     float4 extra11;
 };
 
-// Brief 12 timebox D2 (pre-fixed amendment, F16 battery attempt 3, 2026-12-03): the device refused the 128 / 128 declaration
-// ("Total mesh size (36864) exceeds the maximum mesh size allowed (32768)": 128 x 276 B vertices + 128 x 12 B indices), so
-// the output is capped at MESHLET_MAX_VERTICES / MESHLET_MAX_TRIANGLES of core/types.h (64 / 124, the default cook; the C++
-// constants do not exist in MSL, tests/test_partial_render.cpp pins both values): 64 x 276 + 124 x 12 = 19 152 B.  The
-// burst pipeline therefore serves meshlets of the default cook only (the fixture's commands pass no --meshlet-max-* option).
+// The device refuses a 128 / 128 declaration ("Total mesh size (36864) exceeds the maximum mesh size allowed (32768)":
+// 128 x 276 B vertices + 128 x 12 B indices), so the output is capped at MESHLET_MAX_VERTICES / MESHLET_MAX_TRIANGLES
+// of core/types.h (64 / 124, the default cook; the C++ constants do not exist in MSL, tests/test_partial_render.cpp
+// pins both values): 64 x 276 + 124 x 12 = 19 152 B.  The burst pipeline therefore serves meshlets of the default cook
+// only (the fixture's commands pass no --meshlet-max-* option).
 using TransparencyBurstMesh =
     metal::mesh<TransparencyBurstVertexOut, void, 64, 124, topology::triangle>;
 
@@ -128,31 +124,29 @@ struct TransparencyTextureHandle {
     texture2d<float> tex;
 };
 
-struct OitOut {
-    OitBlendingArray ib [[imageblock_data]];
-};
-
 constexpr sampler kTransparencySampler(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
 
 fragment OitOut transparency_burst_fs(TransparencyBurstVertexOut in [[stage_in]], bool frontFacing [[front_facing]],
                                       OitBlendingArray ib [[imageblock_data]],
-                                      const device GPUMaterial* materials [[buffer(3)]],
-                                      const device TransparencyTextureHandle* textures [[buffer(5)]],
-                                      constant GPUTransparencyParams& p [[buffer(17)]]) {
-    // Raster derivatives first, in uniform control flow: both samples below use them.  F16.43 decision C: the footprint and coverage
-    // of this frame's opaque alpha test (shaders/transparency_footprint.h), before any discard.
-    const TransparencyFootprint footprint = transparencyFootprint(p, in.uv, in.uv, materials[in.materialIndex], textures);
-    const float2 uvDx = footprint.uvDx;
-    const float2 uvDy = footprint.uvDy;
-    // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
-    const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
+                                      const device GPUMaterial* materials [[buffer(MR_MATERIALS)]],
+                                      const device TransparencyTextureHandle* textures [[buffer(MR_TEXTURES)]],
+                                      constant GPUTransparencyParams& p [[buffer(TF_PARAMS)]]) {
+    // Raster derivatives first, in uniform control flow and before any discard: the samples below use them.
+    const float scale = exp2(p.mipBias);
+    const float2 uvDx = dfdx(in.uv) * scale;
+    const float2 uvDy = dfdy(in.uv) * scale;
+    // The opaque alpha test's alpha, in the form that test samples it (shaders/transparency_footprint.h).
     const device GPUMaterial& m = materials[in.materialIndex];
+    float alpha = m.baseColor[3];
+    if (m.baseColorTex != INVALID_TEXTURE_INDEX)
+        alpha *= float(half(((p.flags & TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT) == 0u
+                                 ? textures[m.baseColorTex].tex.sample(kTransparencySampler, in.uv, bias(p.mipBias))
+                                 : textures[m.baseColorTex].tex.sample(kTransparencySampler, in.uv,
+                                                                       gradient2d(uvDx, uvDy))).a));
+    // The mirrored rule decides the back face of a single-sided material.
+    const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
     if ((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
-    const half4 baseTex =
-        m.baseColorTex == INVALID_TEXTURE_INDEX
-            ? half4(1.0h)
-            : half4(textures[m.baseColorTex].tex.sample(kTransparencySampler, in.uv, gradient2d(uvDx, uvDy)));
-    const float a = saturate(transparencyCoverage(footprint, m.baseColor[3] * float(baseTex.a))); // F16.43 decision C
+    const float a = saturate(alpha);
     if (a == 0.0f) discard_fragment();
     const half4 emTex =
         m.emissiveTex == INVALID_TEXTURE_INDEX
@@ -162,33 +156,11 @@ fragment OitOut transparency_burst_fs(TransparencyBurstVertexOut in [[stage_in]]
     if (p.corrupt == OIT_BURST_NEVER)
         colour += (in.extra0 + in.extra1 + in.extra2 + in.extra3 + in.extra4 + in.extra5 + in.extra6 + in.extra7 + in.extra8 +
                    in.extra9 + in.extra10 + in.extra11).xyz;
-    // --debug-oit-skew N (decision 02 answer 2): N dummy iterations before the imageblock access, on materials of even
-    // index.
-    float skew = in.position.x;
-    if ((in.materialIndex & 1u) == 0u) {
-        const uint n = min(p.skewIterations, OIT_SKEW_MAX);
-        for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
-    }
-    if (skew < 0.0f) discard_fragment(); // never true (skew >= position.x >= 0): keeps the dummy loop alive
+    oitSkewDelay(in.position.x, in.materialIndex, p.skewIterations);
     // The fragment's row in the row format: colour and transmittance rounded to half, depth float.
     const float3 premul = a * colour;
     const OitRow f =
         OitRow{float(half(oitHalfRange(premul.r))), float(half(oitHalfRange(premul.g))), float(half(oitHalfRange(premul.b))),
                float(half(1.0f - a)), in.position.z};
-    OitRows rows;
-    rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
-    rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
-    rows.r2 = OitRow{float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a), ib.z2};
-    rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
-    rows = oitInsert(rows, f);
-    OitOut out;
-    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
-    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
-    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
-    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
-    out.ib.z0 = rows.r0.z;
-    out.ib.z1 = rows.r1.z;
-    out.ib.z2 = rows.r2.z;
-    out.ib.z3 = rows.r3.z;
-    return out;
+    return oitStoreRows(oitInsert(oitLoadRows(ib), f));
 }

@@ -787,9 +787,9 @@ class AlphaZeroOverrideTest(unittest.TestCase):
         for key in ('r.get("path")', 'r.get("transform")', 'v.tex("metallicRoughnessTexture"', 'v.arr("emissive"', 'r.get("layers")',
                     'lr.get("material")', 'lr.e("maskChannel"', 'CHANNEL_NAMES[] = {"R", "G", "B", "A"}'):
             self.assertTrue(any(key in line for line in lines), key)
-        draw = self.source_lines("shaders/transparency_draw.metal")
-        self.assertTrue(any("if (a == 0.0f) discard_fragment();" in line for line in draw))
-        self.assertFalse(any("if (a == 0.5f) discard_fragment();" in line for line in draw))
+        draw = self.source_lines("shaders/transparency_shading.h")
+        self.assertTrue(any("return saturate(alpha) == 0.0f;" in line for line in draw))
+        self.assertFalse(any("return saturate(alpha) <= 0.5f;" in line for line in draw))
         forward = self.source_lines("shaders/forward_surface.inc")
         self.assertTrue(any("if (alpha < material.alphaCutoff) discard_fragment();" in line for line in forward))
         self.assertFalse(any("if (a == 0.5f) discard_fragment();" in line for line in forward))

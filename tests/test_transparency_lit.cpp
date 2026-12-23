@@ -126,25 +126,6 @@ std::string replaceOnce(const std::string& text, const std::string& from, const 
     return text.substr(0, at) + to + text.substr(at + from.size());
 }
 
-std::string trimmed(const std::string& line) {
-    const size_t first = line.find_first_not_of(" \t\r");
-    if (first == std::string::npos) return {};
-    const size_t last = line.find_last_not_of(" \t\r");
-    return line.substr(first, last - first + 1);
-}
-
-std::vector<std::string> directiveLines(const std::string& text, bool withUsing) {
-    std::vector<std::string> lines;
-    std::istringstream in(text);
-    std::string line;
-    while (std::getline(in, line)) {
-        const std::string t = trimmed(line);
-        if (t.empty()) continue;
-        if (t[0] == '#' || (withUsing && t.rfind("using namespace", 0) == 0)) lines.push_back(t);
-    }
-    return lines;
-}
-
 std::string repoText(const char* relative) { return readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / relative); }
 
 std::string noWs(const std::string& s) {
@@ -190,24 +171,15 @@ std::string damage(const std::string& code, const std::string& from, const std::
     return replaceOnce(code, from, to);
 }
 
-// The whitespace-free text of the `#define NAME` line and its backslash continuations; empty when absent.
-std::string macroText(const std::string& raw, const std::string& name) {
-    const size_t at = raw.find("#define " + name);
-    if (at == std::string::npos) return {};
-    size_t end = at;
-    std::string joined;
-    while (end < raw.size()) {
-        const size_t nl   = raw.find('\n', end);
-        const size_t stop = nl == std::string::npos ? raw.size() : nl;
-        std::string line  = raw.substr(end, stop - end);
-        const std::string t = trimmed(line);
-        const bool more = !t.empty() && t.back() == '\\';
-        if (more) line = line.substr(0, line.rfind('\\'));
-        joined += line;
-        end = stop + 1;
-        if (!more) break;
+// The text without comments and whitespace, each preprocessor line on a line of its own: moving one across code changes the text.
+std::string withDirectives(const std::string& raw) {
+    std::string out;
+    std::istringstream in(raw);
+    for (std::string line; std::getline(in, line);) {
+        const std::string code = noWs(line.substr(0, line.find("//")));
+        out += code.starts_with('#') ? '\n' + code + '\n' : code;
     }
-    return noWs(joined);
+    return out;
 }
 
 } // namespace
@@ -366,71 +338,139 @@ TEST_CASE("F16 14a L4: the FrameConstants copy differs from the scene renderer's
 
 namespace {
 
-const char* const LIT_FS_HEAD = "fragmentOitOuttransparency_lit_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut)){";
+// The TF_TEXTURES handle table in TF_TEX_* slot order (renderer/transparency_bindings.h).
+const char* const EXPECTED_HANDLES =
+    "texture2d<float>hiz;texture2d<float>irradiance;texture2d<float>moments;depth2d<float>cascade0;depth2d<float>cascade1;"
+    "depth2d<float>cascade2;depth2d<float>cascade3;texture2d<float>pyramid;texture2d<float>opaqueDepth;texture2d<float>reserved;";
 
-// The frozen signature, whitespace-free (shaders/transparency_shading.h; the brief's item S1).
-const char* const EXPECTED_ARGS =
-    "#defineTRANSPARENCY_FRAGMENT_ARGS(StageIn)StageInin[[stage_in]],boolfrontFacing[[front_facing]],"
-    "OitBlendingArrayib[[imageblock_data]],constantFrameConstants&frame[[buffer(MR_FRAME)]],"
+// The lit modules without a stage of their own, whole: the sun visibility the module provides and the inclusions of the body.
+const char* const EXPECTED_MODULE =
+    "\n#include\"transparency_shading.h\"\n"
+    "\n#defineTL_ENTRYtransparency_lit_fs\n"
+    "\n#include\"transparency_lit_body.inc\"\n";
+
+// The ray: the opaque kernel's origin rule (shadowSunRt), the sun centre, the lite any-hit ray.
+const char* const EXPECTED_RT_MODULE =
+    "\n#include\"transparency_shading.h\"\n"
+    "\n#include\"rt_common.h\"\n"
+    "staticfloattransparencySunVisibility(float3worldPos,float3normal,constantGPUShadowParams&shadow,"
+    "instance_acceleration_structuretlas,intersection_function_table<triangle_data,instancing>ift,constdeviceGPUInstance*instances){"
+    "if((shadow.flags&SHADOW_FLAG_LIGHT_VALID)==0u)return1.0f;"
+    "constfloat3towardSun=normalize(float3(shadow.lightDirection[0],shadow.lightDirection[1],shadow.lightDirection[2]));"
+    "if(dot(normal,towardSun)<0.0f)normal=-normal;constfloat3origin=rtOffsetRay(worldPos,normal);GPURtRayray{};"
+    "ray.ox=origin.x;ray.oy=origin.y;ray.oz=origin.z;ray.tmin=0.0f;ray.dx=towardSun.x;ray.dy=towardSun.y;ray.dz=towardSun.z;"
+    "ray.tmax=shadow.maxTraceDistance;ray.mask=RT_MASK_SHADOW;ray.type=RT_PROBE_SHADOW;ray.coneWidth=0.0f;RtPayloadLitepayload{};"
+    "constGPURtHithit=rtTrace(ray,tlas,ift,instances,shadow.slotCount,payload);returnhit.hit!=0u?0.0f:1.0f;}"
+    "\n#defineTL_SUN_RT\n"
+    "\n#defineTL_ENTRYtransparency_lit_rt_fs\n"
+    "\n#include\"transparency_lit_body.inc\"\n"
+    "\n#defineTL_SUN_RT\n"
+    "\n#defineTL_VERTEX_COLOR\n"
+    "\n#defineTL_ENTRYtransparency_lit_rt_fs_vc\n"
+    "\n#include\"transparency_lit_body.inc\"\n";
+
+const char* const EXPECTED_CSM_MODULE =
+    "\n#include\"transparency_shading.h\"\n"
+    "\n#include\"shadow_csm_lookup.h\"\n"
+    "\n#defineTL_SUN_CSM\n"
+    "\n#defineTL_ENTRYtransparency_lit_csm_fs\n"
+    "\n#include\"transparency_lit_body.inc\"\n"
+    "\n#defineTL_SUN_CSM\n"
+    "\n#defineTL_VERTEX_COLOR\n"
+    "\n#defineTL_ENTRYtransparency_lit_csm_fs_vc\n"
+    "\n#include\"transparency_lit_body.inc\"\n";
+
+// The first lines of the shared header: the define that shadeSurface reads, and unused functions allowed in material_shading.h only.
+const char* const EXPECTED_HEADER_START =
+    "\n#pragmaonce\n"
+    "\n#definePHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE1\n"
+    "\n#pragmaclangdiagnosticpush\n"
+    "\n#pragmaclangdiagnosticignored\"-Wunused-function\"\n"
+    "\n#include\"material_shading.h\"\n"
+    "\n#pragmaclangdiagnosticpop\n";
+
+// The one lit fragment (shaders/transparency_lit_body.inc).  Every parameter and statement is on the right side of its switch: only
+// the RT entry points declare an acceleration structure and an intersection table.
+const char* const EXPECTED_LIT_FRAGMENT =
+    "\n#ifdefined(TL_SUN_RT)&&defined(TL_SUN_CSM)\n"
+    "\n#error\"onesunsourceperentrypoint\"\n"
+    "\n#endif\n"
+    "fragmentOitOutTL_ENTRY("
+    "\n#ifdefTL_VERTEX_COLOR\n"
+    "TransparencyVertexOutVCin[[stage_in]],"
+    "\n#else\n"
+    "TransparencyVertexOutin[[stage_in]],"
+    "\n#endif\n"
+    "boolfrontFacing[[front_facing]],OitBlendingArrayib[[imageblock_data]],constantFrameConstants&frame[[buffer(MR_FRAME)]],"
     "constdeviceGPUMaterial*materials[[buffer(MR_MATERIALS)]],constdeviceGPULight*lights[[buffer(MR_LIGHTS)]],"
     "constdeviceTextureHandle*textures[[buffer(MR_TEXTURES)]],constantGPUTransparencyParams&p[[buffer(TF_PARAMS)]],"
     "constantGPUShadowParams&shadow[[buffer(TF_SHADOW)]],constantGPUProbeGridParams&probeGrid[[buffer(TF_PROBE_GRID)]],"
     "constdeviceGPUProbeState*probeStates[[buffer(TF_PROBE_STATES)]],constantGPUFogParams&fog[[buffer(TF_FOG_PARAMS)]],"
-    "constdeviceGPUFogIntegrated*fogIntegrated[[buffer(TF_FOG_INTEGRATED)]],constdeviceGPUFogCell*fogCells[[buffer(TF_FOG_CELLS)]],"
-    "constdeviceTransparencySurfaceTextures&surfaceTextures[[buffer(TF_TEXTURES)]]"; // battery fix F3: textures 1..8 through the handle table
-
-// Battery fix F3: the handle table in TF_TEX_* slot order (renderer/transparency_bindings.h) and the body prologue that gives its
-// textures the frozen signature's names (tickets 14a / 26 / 27b: textures 1..8).
-const char* const EXPECTED_HANDLES =
-    "texture2d<float>hiz;texture2d<float>irradiance;texture2d<float>moments;depth2d<float>cascade0;depth2d<float>cascade1;"
-    "depth2d<float>cascade2;depth2d<float>cascade3;texture2d<float>pyramid;texture2d<float>opaqueDepth;texture2d<float>reserved;";
-const char* const EXPECTED_TEXTURES =
-    "#defineTRANSPARENCY_FRAGMENT_TEXTURES"
-    "__attribute__((unused))texture2d<float>irradiance=surfaceTextures.irradiance;"
-    "__attribute__((unused))texture2d<float>moments=surfaceTextures.moments;"
-    "__attribute__((unused))depth2d<float>cascade0=surfaceTextures.cascade0;__attribute__((unused))depth2d<float>cascade1=surfaceTextures.cascade1;"
-    "__attribute__((unused))depth2d<float>cascade2=surfaceTextures.cascade2;__attribute__((unused))depth2d<float>cascade3=surfaceTextures.cascade3;"
-    "__attribute__((unused))texture2d<float>pyramid=surfaceTextures.pyramid;"
-    "__attribute__((unused))texture2d<float>opaqueDepth=surfaceTextures.opaqueDepth";
-
-// The body of transparency_lit_fs, whitespace-free (the brief's item S2).
-const char* const EXPECTED_BODY =
-    "TRANSPARENCY_FRAGMENT_TEXTURES;" // battery fix F3: the handle table's textures under the signature's names
-    "constTransparencyFootprintfootprint=transparencyFootprint(p,in.uv,materials,in.materialIndex,textures,frame);" // F16.43 decision C
-    "constfloat2uvDx=footprint.uvDx;constfloat2uvDy=footprint.uvDy;"
-    "constfloat3giGeometric=cross(dfdx(in.worldPos),dfdy(in.worldPos));"
+    "constdeviceGPUFogIntegrated*fogIntegrated[[buffer(TF_FOG_INTEGRATED)]],"
+    "constdeviceGPUFogCell*fogCells[[buffer(TF_FOG_CELLS)]],"
+    "constdeviceTransparencySurfaceTextures&surfaceTextures[[buffer(TF_TEXTURES)]]"
+    "\n#ifdefTL_SUN_RT\n"
+    ",constdeviceGPUInstance*instances[[buffer(MR_INSTANCES)]],instance_acceleration_structuretlas[[buffer(TF_TLAS)]],"
+    "intersection_function_table<triangle_data,instancing>ift[[buffer(TF_IFT)]]"
+    "\n#endif\n"
+    "){constTransparencyFootprintfootprint=transparencyFootprint(p,in.uv,materials,in.materialIndex,textures,frame);"
+    "constfloat3geometric=cross(dfdx(in.worldPos),dfdy(in.worldPos));"
+    "constdeviceGPUMaterial&material=materials[in.materialIndex];"
     "constboolfront=frontFacing!=(in.mirrored!=0u&&p.corrupt!=TRANSPARENCY_CORRUPT_CULL_MIRRORED);"
-    "if(((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u||"
-    "transparencyVolumeBoundary(materials[in.materialIndex].flags))&&!front)discard_fragment();" // F16 ticket 27: the volume boundary
-    "constboolgi=(p.flags&TRANSPARENCY_PARAM_GI)!=0u;float3giE=float3(0.0f);"
-    "if(gi){constfloat3eye(frame.cameraPosition[0],frame.cameraPosition[1],frame.cameraPosition[2]);float3giNormal=giGeometric;"
-    "if(dot(giNormal,eye-in.worldPos)<0.0f)giNormal=-giNormal;if(p.corrupt==TRANSPARENCY_CORRUPT_GI_NORMAL)giNormal=-giNormal;"
-    "giE=giIrradiance(in.worldPos,giNormal,probeGrid,probeStates,irradiance,moments,true);}"
-    "constSurfaceInputsurface{in.worldPos,in.normal,in.tangent,in.uv,uvDx,uvDy,in.materialIndex,in.mirrored,frontFacing,"
-    "in.volumeScale};"
-    "ShadingResultvalue=shadeSurface(surface,frame,materials,lights,textures,false,float3(1.0f),p.sunIndex,false,"
-    "float3(0.0f),gi,giE,false,(p.flags&TRANSPARENCY_PARAM_PHYSICAL_GI)!=0u,false,"
-    "float3(p.environment[0],p.environment[1],p.environment[2]),p.sunAngularRadius);"
-    "value.alpha=transparencyCoverage(footprint,value.alpha);" // F16.43 decision C: the opaque alpha test's coverage
-    "if(transparencyCutOut(value.alpha,materials[in.materialIndex].alphaCutoff,materials[in.materialIndex].flags))discard_fragment();constboolfogOn=(p.flags&TRANSPARENCY_PARAM_FOG)!=0u;"
-    "constfloat4fogLT=fogOn?fogLookup(uint2(in.position.xy),min(fog.farDistance,1.0f/in.position.w),fog,fogIntegrated,fogCells)"
-    ":float4(0.0f,0.0f,0.0f,1.0f);"
-    "constTransparencyRowrow=transparencyRowAt(value,pyramid,uint2(in.position.xy),"
-    "p.regionWidth,p.regionHeight,p.pyramidLevels,materials[in.materialIndex].flags,fogOn,fogLT," // F16 ticket 17: the fogged row
-    "rasterTransportDispersion(frame,materials[in.materialIndex])," // F16 ticket 29: the dispersion
-    "in.normal,opaqueDepth,in.position.z,rasterTransportFallback(p),in.worldPos,rasterTransportView(frame));" // F16 tickets 27 / 27b / 28: the exit, foreground and plane inputs
-    "floatskew=in.position.x;if((in.materialIndex&1u)==0u){constuintn=min(p.skewIterations,OIT_SKEW_MAX);"
-    "for(uinti=0u;i<n;++i)skew=skew*1.0001f+0.25f;}if(skew<0.0f)discard_fragment();"
-    "constOitRowf=OitRow{float(row.premul.r),float(row.premul.g),float(row.premul.b),float(row.transmittance),in.position.z};"
-    "OitRowsrows;rows.r0=OitRow{float(ib.c0.r),float(ib.c0.g),float(ib.c0.b),float(ib.c0.a),ib.z0};"
-    "rows.r1=OitRow{float(ib.c1.r),float(ib.c1.g),float(ib.c1.b),float(ib.c1.a),ib.z1};"
-    "rows.r2=OitRow{float(ib.c2.r),float(ib.c2.g),float(ib.c2.b),float(ib.c2.a),ib.z2};"
-    "rows.r3=OitRow{float(ib.c3.r),float(ib.c3.g),float(ib.c3.b),float(ib.c3.a),ib.z3};rows=oitInsert(rows,f);OitOutout;"
-    "out.ib.c0=half4(half(oitHalfRange(rows.r0.r)),half(oitHalfRange(rows.r0.g)),half(oitHalfRange(rows.r0.b)),half(rows.r0.t));"
-    "out.ib.c1=half4(half(oitHalfRange(rows.r1.r)),half(oitHalfRange(rows.r1.g)),half(oitHalfRange(rows.r1.b)),half(rows.r1.t));"
-    "out.ib.c2=half4(half(oitHalfRange(rows.r2.r)),half(oitHalfRange(rows.r2.g)),half(oitHalfRange(rows.r2.b)),half(rows.r2.t));"
-    "out.ib.c3=half4(half(oitHalfRange(rows.r3.r)),half(oitHalfRange(rows.r3.g)),half(oitHalfRange(rows.r3.b)),half(rows.r3.t));"
-    "out.ib.z0=rows.r0.z;out.ib.z1=rows.r1.z;out.ib.z2=rows.r2.z;out.ib.z3=rows.r3.z;returnout;";
+    "if(((material.flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u||transparencyVolumeBoundary(material.flags))&&!front)discard_fragment();"
+    "constfloatviewDepth=1.0f/in.position.w;floatsunVisibility=1.0f;"
+    "\n#ifdefined(TL_SUN_RT)\n"
+    "if((p.flags&TRANSPARENCY_PARAM_SUN_RT)!=0u)sunVisibility=transparencySunVisibility(in.worldPos,"
+    "transparencySunNormal(geometric,in.normal),shadow,tlas,ift,instances);"
+    "\n#elifdefined(TL_SUN_CSM)\n"
+    "if((p.flags&TRANSPARENCY_PARAM_SUN_CSM)!=0u)sunVisibility=csmSurfaceVisibility(in.worldPos,"
+    "transparencySunNormal(geometric,in.normal),viewDepth,shadow,surfaceTextures.cascade0,surfaceTextures.cascade1,"
+    "surfaceTextures.cascade2,surfaceTextures.cascade3);"
+    "\n#endif\n"
+    "constboolgi=(p.flags&TRANSPARENCY_PARAM_GI)!=0u;float3giE=float3(0.0f);if(gi){"
+    "constfloat3eye(frame.cameraPosition[0],frame.cameraPosition[1],frame.cameraPosition[2]);"
+    "float3giNormal=dot(geometric,eye-in.worldPos)<0.0f?-geometric:geometric;"
+    "if(p.corrupt==TRANSPARENCY_CORRUPT_GI_NORMAL)giNormal=-giNormal;"
+    "giE=giIrradiance(in.worldPos,giNormal,probeGrid,probeStates,surfaceTextures.irradiance,surfaceTextures.moments,true);}"
+    "SurfaceInputsurface{"
+    "in.worldPos,in.normal,in.tangent,in.uv,footprint.uvDx,footprint.uvDy,in.materialIndex,in.mirrored,frontFacing,in.volumeScale};"
+    "\n#ifdefTL_VERTEX_COLOR\n"
+    "surface.vertexColor=in.color;"
+    "\n#endif\n"
+    "ShadingResultvalue=shadeSurface(surface,frame,materials,lights,textures,false,float3(sunVisibility),p.sunIndex,false,"
+    "float3(0.0f),gi,giE,false,(p.flags&TRANSPARENCY_PARAM_PHYSICAL_GI)!=0u,false,float3(p.environment[0],p.environment[1],"
+    "p.environment[2]),p.sunAngularRadius);"
+    "if(p.corrupt!=TRANSPARENCY_CORRUPT_STACK_RASTER)value.alpha=footprint.coverage*surface.vertexColor.a;"
+    "if(transparencyCutOut(value.alpha,material.alphaCutoff,material.flags))discard_fragment();"
+    "constboolfogOn=(p.flags&TRANSPARENCY_PARAM_FOG)!=0u;"
+    "constfloat4fogLT=fogOn?fogLookup(uint2(in.position.xy),min(fog.farDistance,viewDepth),fog,fogIntegrated,"
+    "fogCells):float4(0.0f,0.0f,0.0f,1.0f);"
+    "constTransparencyRowrow=transparencyRowAt(value,surfaceTextures.pyramid,uint2(in.position.xy),p.regionWidth,p.regionHeight,"
+    "p.pyramidLevels,material.flags,fogOn,fogLT,rasterTransportDispersion(frame,material),"
+    "in.normal,surfaceTextures.opaqueDepth,in.position.z,rasterTransportFallback(p),in.worldPos,rasterTransportView(frame));"
+    "oitSkewDelay(in.position.x,in.materialIndex,p.skewIterations);constOitRowf=OitRow{"
+    "float(row.premul.r),float(row.premul.g),float(row.premul.b),float(row.transmittance),in.position.z};"
+    "returnoitStoreRows(oitInsert(oitLoadRows(ib),f));}"
+    "\n#undefTL_ENTRY\n"
+    "\n#undefTL_SUN_RT\n"
+    "\n#undefTL_SUN_CSM\n"
+    "\n#undefTL_VERTEX_COLOR\n";
+
+// The row conversion the fragment ends with (shaders/oit_imageblock.h).
+const char* const EXPECTED_IMAGEBLOCK =
+    "structOitOut{phosphor::OitBlendingArrayib[[imageblock_data]];};"
+    "staticvoidoitSkewDelay(floatpositionX,uintmaterialIndex,uintiterations){constexpruintMAX_ITERATIONS=100000u;floatskew=positionX;"
+    "if((materialIndex&1u)==0u){constuintn=min(iterations,MAX_ITERATIONS);for(uinti=0u;i<n;++i)skew=skew*1.0001f+0.25f;}"
+    "if(skew<0.0f)discard_fragment();}staticphosphor::OitRowsoitLoadRows(phosphor::OitBlendingArrayib){"
+    "usingphosphor::OitRow;phosphor::OitRowsrows;rows.r0=OitRow{float(ib.c0.r),float(ib.c0.g),float(ib.c0.b),float(ib.c0.a),ib.z0};"
+    "rows.r1=OitRow{float(ib.c1.r),float(ib.c1.g),float(ib.c1.b),float(ib.c1.a),ib.z1};rows.r2=OitRow{"
+    "float(ib.c2.r),float(ib.c2.g),float(ib.c2.b),float(ib.c2.a),ib.z2};rows.r3=OitRow{"
+    "float(ib.c3.r),float(ib.c3.g),float(ib.c3.b),float(ib.c3.a),ib.z3};returnrows;}statichalf4oitStoreColour(phosphor::OitRowrow){"
+    "usingphosphor::oitHalfRange;"
+    "returnhalf4(half(oitHalfRange(row.r)),half(oitHalfRange(row.g)),half(oitHalfRange(row.b)),half(row.t));}"
+    "staticOitOutoitStoreRows(phosphor::OitRowsrows){OitOutout;out.ib.c0=oitStoreColour(rows.r0);out.ib.c1=oitStoreColour(rows.r1);"
+    "out.ib.c2=oitStoreColour(rows.r2);out.ib.c3=oitStoreColour(rows.r3);out.ib.z0=rows.r0.z;out.ib.z1=rows.r1.z;out.ib.z2=rows.r2.z;"
+    "out.ib.z3=rows.r3.z;returnout;}";
 
 const char* const ROW_HEAD = "static__attribute__((unused))TransparencyRowtransparencyRow(ShadingResultvalue){";
 const char* const EXPECTED_ROW =
@@ -438,10 +478,9 @@ const char* const EXPECTED_ROW =
     "returnTransparencyRow{half3(half(oitHalfRange(premul.r)),half(oitHalfRange(premul.g)),half(oitHalfRange(premul.b))),"
     "half(1.0f-a)};";
 
-// 09b's skew statements (the mesh-path raster-order gate), the same text in both fragments.
-const char* const SKEW =
-    "floatskew=in.position.x;if((in.materialIndex&1u)==0u){constuintn=min(p.skewIterations,OIT_SKEW_MAX);"
-    "for(uinti=0u;i<n;++i)skew=skew*1.0001f+0.25f;}if(skew<0.0f)discard_fragment();";
+const char* const SUN_NORMAL_HEAD =
+    "static__attribute__((unused))float3transparencySunNormal(float3geometric,float3interpolated){";
+const char* const EXPECTED_SUN_NORMAL = "returnnormalize(dot(geometric,geometric)<1e-20f?interpolated:geometric);";
 
 // P1: the lit stage-in equals the transparent stages' struct member for member.
 bool stageInOk(const std::string& header, const std::string& drawModule) {
@@ -450,41 +489,13 @@ bool stageInOk(const std::string& header, const std::string& drawModule) {
     return !lit.empty() && noWs(lit) == noWs(bodyAfter(stripNonCode(drawModule), head));
 }
 
-// P2: the frozen fragment signature (raw header: the macro is a preprocessor line).
-bool signatureOk(const std::string& rawHeader) {
-    const std::string args = macroText(rawHeader, "TRANSPARENCY_FRAGMENT_ARGS");
-    // Battery fix F3: no argument-table texture (an ICB-capable pipeline refuses one), the twelfth buffer is the handle table.
-    return args == EXPECTED_ARGS && countOf(args, "[[buffer(") == 12 && countOf(args, "[[texture(") == 0 &&
-           countOf(rawHeader, "#define TRANSPARENCY_FRAGMENT_ARGS") == 1 &&
-           macroText(rawHeader, "TRANSPARENCY_FRAGMENT_TEXTURES") == EXPECTED_TEXTURES &&
-           countOf(rawHeader, "#define TRANSPARENCY_FRAGMENT_TEXTURES") == 1 &&
-           noWs(bodyAfter(stripNonCode(rawHeader), "struct TransparencySurfaceTextures {")) == EXPECTED_HANDLES;
-}
-
-// P3: the fragment's body, the row of the shared header, the skew statements of both fragments.
-bool fragmentOk(const std::string& module, const std::string& header, const std::string& drawModule) {
-    return countOf(module, LIT_FS_HEAD) == 1 && bodyAfter(module, LIT_FS_HEAD) == EXPECTED_BODY &&
-           bodyAfter(header, ROW_HEAD) == EXPECTED_ROW && countOf(module, SKEW) == 1 && countOf(drawModule, SKEW) == 1;
-}
-
-// P4: preprocessor lines and counted tokens of the module; no program-scope constant array in the module or the header.
-bool moduleScanOk(const std::string& rawModule, const std::string& rawHeader) {
-    const std::vector<std::string> expected = {"#define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1", // F16 ticket 26
-                                               "#pragma clang diagnostic push", "#pragma clang diagnostic ignored \"-Wunused-function\"",
-                                               "#include \"material_shading.h\"", "#pragma clang diagnostic pop",
-                                               "#include \"transparency_shading.h\""};
-    if (directiveLines(rawModule, false) != expected) return false;
-    const std::string stripped = stripNonCode(rawModule);
-    if (countIdent(stripped, "fragment") != 1 || countIdent(stripped, "vertex") != 0 || countIdent(stripped, "kernel") != 0) return false;
-    if (countOf(stripped, "[[object]]") != 0 || countOf(stripped, "[[mesh]]") != 0) return false;
-    if (countIdent(stripped, "for") != 1 || countIdent(stripped, "while") != 0 || countIdent(stripped, "do") != 0) return false;
-    if (countOf(stripped, "discard_fragment()") != 3 || countOf(stripped, "oitInsert(") != 1) return false;
-    if (countIdent(stripped, "constant") != 1 || countOf(noWs(stripped), "constantuintOIT_SKEW_MAX=100000u;") != 1) return false;
+// P4: the shared header names no address space (shader validation corrupts the reads of a program-scope constant array), no
+// argument-table texture and no rule of another pass.
+bool headerScanOk(const std::string& rawHeader) {
     if (countIdent(stripNonCode(rawHeader), "constant") != 0) return false;
-    for (const char* token : {"MATERIAL_FLAG_BLEND", "TRANSPARENCY_BLEND", "PHOSPHOR_ANISO_TABLE_DATA", "PHOSPHOR_EXACT_MODULE",
-                              "PHOSPHOR_DECAL_MODULE", "raster_order_group", "threadgroup_barrier"})
-        if (rawModule.find(token) != std::string::npos || rawHeader.find(token) != std::string::npos) return false;
-    return true;
+    const std::vector<const char*> banned{"MATERIAL_FLAG_BLEND", "TRANSPARENCY_BLEND", "PHOSPHOR_ANISO_TABLE_DATA", "PHOSPHOR_EXACT_MODULE",
+                                          "PHOSPHOR_DECAL_MODULE", "raster_order_group", "threadgroup_barrier", "[[texture("};
+    return std::none_of(banned.begin(), banned.end(), [&](const char* token) { return rawHeader.find(token) != std::string::npos; });
 }
 
 // P5: the cache appends SPECULAR_MS to the lit fragment's pipelines (raw text: the names are string literals).
@@ -605,58 +616,41 @@ TEST_CASE("F16 14a P1: the lit stage-in equals the transparent stages' struct") 
     REQUIRE_FALSE(header.empty());
     REQUIRE_FALSE(draw.empty());
     CHECK(stageInOk(header, draw));
-    REQUIRE(countOf(header, "float volumeScale [[flat]];") == 1);
+    REQUIRE(countOf(header, "float volumeScale [[flat]];") == 2);
     CHECK_FALSE(stageInOk(replaceOnce(header, "float volumeScale [[flat]];", ""), draw));
-    REQUIRE(countOf(header, "uint   mirrored [[flat]];") == 1);
+    REQUIRE(countOf(header, "uint   mirrored [[flat]];") == 2);
     CHECK_FALSE(stageInOk(replaceOnce(header, "uint   mirrored [[flat]];", "uint   mirrored;"), draw));
 }
 
-TEST_CASE("F16 14a P2: TRANSPARENCY_FRAGMENT_ARGS declares 02's slots of a transparent-surface fragment") {
-    const std::string header = repoText("shaders/transparency_shading.h");
-    REQUIRE_FALSE(header.empty());
-    CHECK(signatureOk(header));
-    REQUIRE(countOf(header, "[[buffer(TF_FOG_CELLS)]]") == 1);
-    CHECK_FALSE(signatureOk(replaceOnce(header, "[[buffer(TF_FOG_CELLS)]]", "[[buffer(TF_FOG_INTEGRATED)]]")));
-    // Battery fix F3 canaries: a handle out of slot order; a body name bound to another handle; an argument-table texture back.
-    REQUIRE(countOf(header, "depth2d<float>   cascade3;") == 1);
-    CHECK_FALSE(signatureOk(replaceOnce(header, "depth2d<float>   cascade3;", "texture2d<float> cascade3;")));
-    REQUIRE(countOf(header, "= surfaceTextures.moments;") == 1);
-    CHECK_FALSE(signatureOk(replaceOnce(header, "= surfaceTextures.moments;", "= surfaceTextures.irradiance;")));
-    REQUIRE(countOf(header, "[[buffer(TF_TEXTURES)]]") == 1);
-    CHECK_FALSE(signatureOk(replaceOnce(header, "[[buffer(TF_TEXTURES)]]", "[[buffer(TF_TEXTURES)]], texture2d<float> extra [[texture(9)]]")));
+TEST_CASE("F16 14a P2: the lit textures are one handle table in slot order") {
+    CHECK(bodyAfter(codeOf("shaders/transparency_shading.h"), "structTransparencySurfaceTextures{") == EXPECTED_HANDLES);
 }
 
-TEST_CASE("F16 14a P3: transparency_lit_fs shades with shadeSurface, inserts one row and keeps 09b's skew") {
-    const std::string module = codeOf("shaders/transparency_lit.metal");
-    const std::string header = codeOf("shaders/transparency_shading.h");
-    const std::string draw   = codeOf("shaders/transparency_draw.metal");
-    REQUIRE(module.find(LIT_FS_HEAD) != std::string::npos);
-    CHECK(fragmentOk(module, header, draw));
-    // Canary: defect D07's form (the sun's angular radius not passed).
-    CHECK_FALSE(fragmentOk(damage(module, ",p.sunAngularRadius);", ",0.0f);"), header, draw));
-    // Canary: the facing discard removed.
-    CHECK_FALSE(fragmentOk(damage(module, "if(((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u||transparencyVolumeBoundary(materials[in.materialIndex].flags))&&!front)discard_fragment();", ""),
-                           header, draw));
-    // Canary: the row inserted at depth 0.
-    CHECK_FALSE(fragmentOk(damage(module, "in.position.z};", "0.0f};"), header, draw));
-    // Canary: the row's transmittance.
-    CHECK_FALSE(fragmentOk(module, damage(header, "half(1.0f-a)", "half(a)"), draw));
-    // Canary: 09b's skew changed in the unlit fragment (the two fragments must keep one skew).
-    CHECK_FALSE(fragmentOk(module, header, damage(draw, "skew=skew*1.0001f+0.25f;", "skew=skew*1.0002f+0.25f;")));
+TEST_CASE("F16 14a P3: the one lit fragment, its sun normal, its row and the row conversion") {
+    const std::string raw = repoText("shaders/transparency_lit_body.inc");
+    CHECK(withDirectives(raw) == EXPECTED_LIT_FRAGMENT);
+    const std::string shading = codeOf("shaders/transparency_shading.h");
+    CHECK(bodyAfter(shading, SUN_NORMAL_HEAD) == EXPECTED_SUN_NORMAL);
+    CHECK(bodyAfter(shading, ROW_HEAD) == EXPECTED_ROW);
+    CHECK(codeOf("shaders/oit_imageblock.h") == EXPECTED_IMAGEBLOCK);
+    // Canary: the RT parameters outside their switch, in every module.  It still compiles: the types are visible everywhere.
+    const std::string rtParams = "    , const device GPUInstance* instances [[buffer(MR_INSTANCES)]],\n"
+                                 "    instance_acceleration_structure tlas [[buffer(TF_TLAS)]],\n"
+                                 "    intersection_function_table<triangle_data, instancing> ift [[buffer(TF_IFT)]]\n";
+    CHECK(withDirectives(damage(raw, "#ifdef TL_SUN_RT\n" + rtParams + "#endif\n", "#ifdef TL_SUN_RT\n#endif\n" + rtParams)) !=
+          EXPECTED_LIT_FRAGMENT);
 }
 
-TEST_CASE("F16 14a P4: the module's preprocessor lines and counted tokens") {
-    const std::string module = repoText("shaders/transparency_lit.metal");
+TEST_CASE("F16 14a P4: the lit modules are inclusions of the body; the shared header holds no table and no rule of another pass") {
+    CHECK(withDirectives(repoText("shaders/transparency_lit.metal")) == EXPECTED_MODULE);
+    CHECK(withDirectives(repoText("shaders/transparency_lit_rt.metal")) == EXPECTED_RT_MODULE);
+    CHECK(withDirectives(repoText("shaders/transparency_lit_csm.metal")) == EXPECTED_CSM_MODULE);
     const std::string header = repoText("shaders/transparency_shading.h");
-    REQUIRE_FALSE(module.empty());
-    REQUIRE_FALSE(header.empty());
-    CHECK(moduleScanOk(module, header));
-    REQUIRE(countOf(module, "    rows = oitInsert(rows, f);") == 1);
-    CHECK_FALSE(moduleScanOk(replaceOnce(module, "    rows = oitInsert(rows, f);", "#ifdef LIT_GUARD\n    rows = oitInsert(rows, f);\n#endif"),
-                             header));
-    CHECK_FALSE(moduleScanOk(replaceOnce(module, "    rows = oitInsert(rows, f);", "    for (uint j = 0u; j < 2u; ++j) {}\n    rows = oitInsert(rows, f);"),
-                             header));
-    CHECK_FALSE(moduleScanOk(module, header + "\nconstant float kLitTable[2] = {0.0f, 1.0f};\n"));
+    CHECK(withDirectives(header).starts_with(EXPECTED_HEADER_START));
+    // Canary: without the pop the lit modules compile with unused functions of their own.
+    CHECK_FALSE(withDirectives(damage(header, "#pragma clang diagnostic pop\n", "")).starts_with(EXPECTED_HEADER_START));
+    CHECK(headerScanOk(header));
+    CHECK_FALSE(headerScanOk(header + "\nconstant float kLitTable[2] = {0.0f, 1.0f};\n"));
 }
 
 TEST_CASE("F16 14a P5: runsShadeSurface names transparency_lit_fs (SPECULAR_MS reaches the lit pipelines)") {
@@ -723,18 +717,12 @@ TEST_CASE("F16 14a P8: the lane hands the union, the scene renderer's record and
 namespace {
 
 struct IcbTextureCode {
-    std::vector<std::string> modules; // the four lit modules, code only
-    std::string header;               // shaders/transparency_shading.h, code only
     std::string passes;               // transparency_passes.cpp
     std::vector<std::string> binders; // transparency_passes_{lit,gi,csm,raster}.cpp
 };
 
 IcbTextureCode icbTextureCode() {
     IcbTextureCode c;
-    for (const char* m : {"shaders/transparency_lit.metal", "shaders/transparency_lit_vc.metal", "shaders/transparency_lit_rt.metal",
-                          "shaders/transparency_lit_csm.metal"})
-        c.modules.push_back(codeOf(m));
-    c.header = codeOf("shaders/transparency_shading.h");
     c.passes = codeOf("src/platform/metal/transparency_passes.cpp");
     for (const char* b : {"src/platform/metal/transparency_passes_lit.cpp", "src/platform/metal/transparency_passes_gi.cpp",
                           "src/platform/metal/transparency_passes_csm.cpp", "src/platform/metal/transparency_passes_raster.cpp"})
@@ -743,15 +731,6 @@ IcbTextureCode icbTextureCode() {
 }
 
 bool icbTexturesOk(const IcbTextureCode& c) {
-    // No argument-table texture in a lit module or the shared header; every lit fragment opens with the handle prologue.
-    if (c.header.find("[[texture(") != std::string::npos) return false;
-    for (const std::string& m : c.modules) {
-        if (m.find("[[texture(") != std::string::npos) return false;
-        const size_t fragments = countOf(m, "fragmentOitOut");
-        if (fragments == 0 || countOf(m, "TRANSPARENCY_FRAGMENT_ARGS(") != fragments ||
-            countOf(m, "{TRANSPARENCY_FRAGMENT_TEXTURES;") != fragments)
-            return false;
-    }
     // The surface binders write handles only; the upload runs after every binding of its table and before its draw.
     for (const std::string& b : c.binders)
         if (countOf(b, "setTexture(") != 0) return false;
@@ -774,18 +753,11 @@ bool icbTexturesOk(const IcbTextureCode& c) {
 
 } // namespace
 
-TEST_CASE("F16 battery fix F3: the lit fragments read their textures through TF_TEXTURES, uploaded before both surface draws") {
+TEST_CASE("F16 battery fix F3: the host writes the lit textures as TF_TEXTURES handles, uploaded before both surface draws") {
     const IcbTextureCode c = icbTextureCode();
     CHECK(icbTexturesOk(c));
-    // Canaries: an argument-table texture back in the RT module; a fragment without the prologue; a binder writing the table again;
-    // the indexed upload dropped; the mesh upload after its draw; the unbound-handle check removed.
-    IcbTextureCode texture = c;
-    texture.modules[2]     = replaceOnce(c.modules[2], "intersection_function_table<triangle_data,instancing>ift[[buffer(TF_IFT)]]){",
-                                         "intersection_function_table<triangle_data,instancing>ift[[buffer(TF_IFT)]],texture2d<float>x[[texture(9)]]){");
-    CHECK_FALSE(icbTexturesOk(texture));
-    IcbTextureCode prologue = c;
-    prologue.modules[3]     = replaceOnce(c.modules[3], "{TRANSPARENCY_FRAGMENT_TEXTURES;", "{");
-    CHECK_FALSE(icbTexturesOk(prologue));
+    // Canaries: a binder writing the table again; the indexed upload dropped; the mesh upload after its draw; the unbound-handle
+    // check removed.
     IcbTextureCode table = c;
     table.binders[1]     = damage(c.binders[1], "bindSurfaceTexture(table,giMoments_,TF_TEX_MOMENTS);",
                                   "table->setTexture(giMoments_->gpuResourceID(),TF_TEX_MOMENTS);");

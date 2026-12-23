@@ -810,6 +810,33 @@ std::string extraMembers() {
     return out;
 }
 
+// The slots are the ones the host binds by name.
+const char* const EXPECTED_BURST_PARAMS =
+    "TransparencyBurstVertexOutin[[stage_in]],boolfrontFacing[[front_facing]],OitBlendingArrayib[[imageblock_data]],"
+    "constdeviceGPUMaterial*materials[[buffer(MR_MATERIALS)]],"
+    "constdeviceTransparencyTextureHandle*textures[[buffer(MR_TEXTURES)]],"
+    "constantGPUTransparencyParams&p[[buffer(TF_PARAMS)]]";
+
+const char* const EXPECTED_BURST_FRAGMENT =
+    "constfloatscale=exp2(p.mipBias);constfloat2uvDx=dfdx(in.uv)*scale;constfloat2uvDy=dfdy(in.uv)*scale;"
+    "constdeviceGPUMaterial&m=materials[in.materialIndex];floatalpha=m.baseColor[3];"
+    "if(m.baseColorTex!=INVALID_TEXTURE_INDEX)alpha*=float(half(((p.flags&TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT)==0u"
+    "?textures[m.baseColorTex].tex.sample(kTransparencySampler,in.uv,bias(p.mipBias))"
+    ":textures[m.baseColorTex].tex.sample(kTransparencySampler,in.uv,gradient2d(uvDx,uvDy))).a));"
+    "constboolfront=frontFacing!=(in.mirrored!=0u&&p.corrupt!=TRANSPARENCY_CORRUPT_CULL_MIRRORED);"
+    "if((m.flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u&&!front)discard_fragment();"
+    "constfloata=saturate(alpha);"
+    "if(a==0.0f)discard_fragment();"
+    "consthalf4emTex=m.emissiveTex==INVALID_TEXTURE_INDEX?half4(1.0h)"
+    ":half4(textures[m.emissiveTex].tex.sample(kTransparencySampler,in.uv,gradient2d(uvDx,uvDy)));"
+    "float3colour=float3(m.emissive[0],m.emissive[1],m.emissive[2])*float3(emTex.rgb);"
+    "if(p.corrupt==OIT_BURST_NEVER)colour+=(in.extra0+in.extra1+in.extra2+in.extra3+in.extra4+in.extra5+in.extra6+in.extra7+"
+    "in.extra8+in.extra9+in.extra10+in.extra11).xyz;"
+    "oitSkewDelay(in.position.x,in.materialIndex,p.skewIterations);"
+    "constfloat3premul=a*colour;constOitRowf=OitRow{float(half(oitHalfRange(premul.r))),float(half(oitHalfRange(premul.g))),"
+    "float(half(oitHalfRange(premul.b))),float(half(1.0f-a)),in.position.z};"
+    "returnoitStoreRows(oitInsert(oitLoadRows(ib),f));";
+
 bool burstModuleOk(const std::string& burst, const std::string& draw) {
     const std::string bs = stripNonCode(burst);
     const std::string ds = stripNonCode(draw);
@@ -829,33 +856,25 @@ bool burstModuleOk(const std::string& burst, const std::string& draw) {
     baseMesh.body   = replaceExactlyOnce(baseMesh.body, "TransparencyVertexOut o;", "TransparencyBurstVertexOut o;");
     baseMesh.body   = replaceExactlyOnce(baseMesh.body, "out.set_vertex(tid, o);", extraStatements() + "out.set_vertex(tid, o);");
     if (baseMesh.params.empty() || baseMesh.body.empty() || burstMesh.params != baseMesh.params || burstMesh.body != baseMesh.body) return false;
-    // The fragment: two replacements.
+    // The fragment: its emission row, plus the twelve extras only for a parameter value the engine never writes.  A varying that
+    // is not read is one the compiler may drop, which would weaken the fixture.
     const FnParts burstFs = functionParts(bs, "fragment OitOut transparency_burst_fs(");
-    FnParts baseFs        = functionParts(ds, "fragment OitOut transparency_unlit_fs(");
-    if (burstFs.params.empty() || burstFs.body.empty() || baseFs.params.empty() || baseFs.body.empty()) return false;
-    baseFs.params = replaceExactlyOnce(baseFs.params, "TransparencyVertexOut in [[stage_in]]", "TransparencyBurstVertexOut in [[stage_in]]");
-    baseFs.body   = replaceExactlyOnce(
-        baseFs.body, "const float3 colour = float3(m.emissive[0], m.emissive[1], m.emissive[2]) * float3(emTex.rgb);",
-        "float3 colour = float3(m.emissive[0], m.emissive[1], m.emissive[2]) * float3(emTex.rgb); "
-        "if (p.corrupt == OIT_BURST_NEVER) colour += (in.extra0 + in.extra1 + in.extra2 + in.extra3 + in.extra4 + in.extra5 + in.extra6 + "
-        "in.extra7 + in.extra8 + in.extra9 + in.extra10 + in.extra11).xyz;");
-    if (baseFs.params.empty() || baseFs.body.empty() || burstFs.params != baseFs.params || burstFs.body != baseFs.body) return false;
+    if (noWs(burstFs.params) != EXPECTED_BURST_PARAMS || noWs(burstFs.body) != EXPECTED_BURST_FRAGMENT) return false;
     // The module's directives, counted tokens and forbidden words.
     const std::vector<std::string> directives = {
         "#include <metal_stdlib>",
         "#include \"renderer/gpu_types.h\"",
         "#include \"renderer/meshlet_layout.h\"",
-        "#include \"renderer/oit_layout.h\"",
-        "#include \"renderer/oit_rows.h\"",
-        "#include \"pipeline/forward_variants.generated.metal.h\" // the function constants (the burst pipeline sets constant 28, as 09b's)",
+        "#include \"renderer/transparency_bindings.h\"",
+        "#include \"pipeline/forward_variants.generated.metal.h\" // the function constants (the burst pipeline sets constant 28)",
         "using namespace metal;",
         "using namespace phosphor;",
-        "#include \"surface_geometry.h\"",
-        "#include \"transparency_footprint.h\" // F16.43 decision C: the footprint and coverage of the opaque alpha test"};
+        "#include \"oit_imageblock.h\"",
+        "#include \"surface_geometry.h\""};
     if (directiveLines(burst, true) != directives) return false;
     if (countOf(bs, "[[mesh]]") != 1u || countOf(bs, "[[object]]") != 0u) return false;
     if (countIdent(bs, "fragment") != 1u || countIdent(bs, "vertex") != 0u || countIdent(bs, "kernel") != 0u) return false;
-    if (countOf(bs, "for (") != 1u) return false;
+    if (countOf(bs, "for (") != 0u) return false;
     if (bs.find("threadgroup_barrier") != std::string::npos || bs.find("raster_order_group") != std::string::npos) return false;
     return burst.find("transparent_candidates.h") == std::string::npos && burst.find("MATERIAL_FLAG_BLEND") == std::string::npos &&
            burst.find("TRANSPARENCY_BLEND") == std::string::npos;

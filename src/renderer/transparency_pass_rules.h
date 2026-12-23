@@ -183,7 +183,7 @@ struct TransparencyLitDescs {
 
 /// F16 ticket 12 (--debug-oit-burst; decision 03's 16-varying geometry): the transparent stream with the burst stages of
 /// shaders/transparency_burst.metal -- 09b's object stage, transparency_mesh_burst (transparency_mesh plus twelve float4 outputs)
-/// and transparency_burst_fs (09b's unlit row insertion that keeps them live) -- with 09b's meshlet limits, the accumulation output,
+/// and transparency_burst_fs (an emission row insertion that keeps them live) -- with 09b's meshlet limits, the accumulation output,
 /// the explicit imageblock (final-only, R20) and constant 28 = listBits | TRANSPARENCY_FRAGMENT.  Debug only: never archived.
 [[nodiscard]] inline pipe::PipelineDesc transparencyBurstMeshDesc(u32 listBits = TRANSPARENCY_BLEND) {
     pipe::PipelineDesc d;
