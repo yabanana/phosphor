@@ -16,9 +16,10 @@ namespace phosphor::rg {
 //   * different encoders     -> Queue-scope barrier before the consumer; for
 //     a raster consumer it is hoisted to the first position of its group
 //     (encoded at render-encoder start).
-// afterStages = the producer's stages for that resource (for WAR: the
-// reader's stages), beforeStages = the consumer's stages.  Dependencies
-// across queues become QueueSync events instead (buildQueueSyncs).
+// afterStages = the stages of the producer's accesses to that resource (only
+// of its writes when the consumer just reads), beforeStages = the consumer's
+// stages.  Dependencies across queues become QueueSync events instead
+// (buildQueueSyncs).
 //
 // The first use of a placed transient (AliasingPlan) whose memory another
 // resource held earlier in the frame gets a Queue-scope barrier whose

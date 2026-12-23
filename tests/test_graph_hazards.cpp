@@ -271,6 +271,21 @@ TEST_CASE("rf.05.witnesses") {
         CHECK(conflictsOrdered(threeFrames(g, c)));
     }
 
+    SUBCASE("a pass reads a buffer at a later stage than it writes it, then another pass rewrites it") {
+        RenderGraph g;
+        BufferRef   x = g.importBuffer("X", {256}, kPersistent);
+        addPass(g, "draw", PassType::Raster, [&](PassBuilder& b) {
+            b.read(x, Usage::ShaderRead, StageMesh);
+            x = b.write(x, Usage::ShaderWrite, StageObject);
+            clearDummy(b);
+        });
+        addPass(g, "rewrite", PassType::Compute,
+                [&](PassBuilder& b) { b.write(x, Usage::ShaderWrite, StageDispatch); });
+        const CompiledGraph c = compileForOracle(g);
+        REQUIRE(c.ok);
+        CHECK(conflictsOrdered(threeFrames(g, c)));
+    }
+
     SUBCASE("W5 the heap outlives a graph change") {
         RenderGraph x;
         TextureRef  t;

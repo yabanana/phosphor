@@ -60,7 +60,7 @@ Snapshot 81d38a9ce6b9.
 - Proofs in `../proofs/`: `L13-graph-exhaustive.cpp`, `L04-hazard-enumeration.cpp` (random graphs, second queue, graph change), `L11-pool-barrier.cpp`, prototype `L04-frame-barrier.patch`.
 
 ## Contracts
-- Pass order, dependencies, fusion of attachment-only groups, queue events, split fences and every barrier for a dependency inside a frame stay as they are.
+- Pass order, dependencies, fusion of attachment-only groups, queue events, split fences and every barrier for a dependency inside a frame stay as they are, with one exception: a pass that writes a resource again waits for every access of its previous writer, not only for the writes. The barriers between frames used to hide some of these pairs. A search of the declarations in `src` finds one such pair: `mesh_renderer.cpp`, where phase A reads the meshlet lists at Object and Mesh and writes them at Object. "Meshlet B" now waits for `object|mesh` instead of `object`.
 - SDK text of `barrierAfterQueueStages(after, before)`: `after` covers the earlier encoders of the queue, `before` the current encoder and the later ones. The two queues are ordered by events at the frame boundary (`metal_graph_executor.cpp:637-639` and `663-667`).
 - One frame can be several graphics commits: async compute, split encoding and isolated MetalFX cut the submission. The frame barrier is in the first encoder of the queue, so it must also hold for encoders of later commits.
 - A resource touched by the async queue is placed for the whole frame (`aliasing.cpp:77-80`): it never shares bytes with another resource.

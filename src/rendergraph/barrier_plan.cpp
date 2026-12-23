@@ -163,8 +163,8 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const B
         const u32 gp = groupOf(pp), gc = groupOf(cp);
         if (gp != kNone && gp == gc) continue; // fused: tile memory keeps the order
 
-        Stages after = (d.kind == DepKind::WAR) ? stagesOf(producer, d.resource, false, true)
-                                                : stagesOf(producer, d.resource, true, false);
+        // Only a reader can start before the producer's own reads end.
+        Stages after = stagesOf(producer, d.resource, true, d.kind != DepKind::RAW);
         Stages before = stagesOf(consumer, d.resource, true, true);
 
         const u32 ep = encoderOf(pp), ec = encoderOf(cp);
