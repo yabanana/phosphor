@@ -118,12 +118,10 @@ void SceneViewer::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) 
     EntityID lightEntity = ecs.createEntity();
     entities_.push_back(lightEntity);
 
-    TransformComponent lightXform{};
-    lightXform.position = glm::vec3(10.0f, 20.0f, 10.0f);
     const glm::vec3 travel = rig_.enabled ? -rigView_.towardSun : glm::normalize(glm::vec3(-0.4f, -1.0f, -0.4f));
-    lightXform.rotation = glm::quatLookAt(travel, std::abs(travel.y) > 0.999f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f));
-    lightXform.updateMatrix();
-    ecs.addComponent(lightEntity, std::move(lightXform));
+    const glm::vec3 up = std::abs(travel.y) > 0.999f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+    ecs.addComponent(lightEntity, TransformComponent{
+        .worldMatrix = Trs{{10.0f, 20.0f, 10.0f}, glm::quatLookAt(travel, up)}.matrix()});
 
     LightComponent dirLight{};
     dirLight.type      = LightType::Directional;
@@ -188,9 +186,7 @@ void SceneViewer::setupProceduralFallback(ECS& ecs, GpuScene& gpuScene, TextureM
     {
         EntityID e = ecs.createEntity();
         entities_.push_back(e);
-        TransformComponent xform{};
-        xform.updateMatrix();
-        ecs.addComponent(e, std::move(xform));
+        ecs.addComponent(e, TransformComponent{});
         MeshInstanceComponent inst{};
         inst.meshHandle = planeHandle;
         inst.materialIndex = 0;
@@ -221,10 +217,7 @@ void SceneViewer::setupProceduralFallback(ECS& ecs, GpuScene& gpuScene, TextureM
     for (int i = 0; i < 3; ++i) {
         EntityID e = ecs.createEntity();
         entities_.push_back(e);
-        TransformComponent xform{};
-        xform.position = cubePositions[i];
-        xform.updateMatrix();
-        ecs.addComponent(e, std::move(xform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = cubePositions[i]}.matrix()});
         MeshInstanceComponent inst{};
         inst.meshHandle = cubeHandle;
         inst.materialIndex = static_cast<u32>(i + 1);
@@ -250,10 +243,7 @@ void SceneViewer::setupProceduralFallback(ECS& ecs, GpuScene& gpuScene, TextureM
     for (int i = 0; i < 2; ++i) {
         EntityID e = ecs.createEntity();
         entities_.push_back(e);
-        TransformComponent xform{};
-        xform.position = spherePositions[i];
-        xform.updateMatrix();
-        ecs.addComponent(e, std::move(xform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = spherePositions[i]}.matrix()});
         MeshInstanceComponent inst{};
         inst.meshHandle = sphereHandle;
         inst.materialIndex = static_cast<u32>(i + 4);

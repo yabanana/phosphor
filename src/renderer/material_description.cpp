@@ -63,7 +63,6 @@ void lowerUnlit(MaterialDescription& d) {
             b.baseColor[i] = 0.0f;
         }
         b.emissiveTexture = b.baseColorTexture;
-        b.emissiveTexture.channel = TextureChannel::Rgb;
         b.emissiveTexture.colorSpace = TextureColorSpace::SRGB;
     }
     b.metallic = 0.0f;

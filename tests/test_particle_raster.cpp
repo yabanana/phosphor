@@ -1,12 +1,12 @@
 // F16 ticket 33b: the particle raster of the Transparency pass (mesh shaders), on the CPU.
 // L1-L5 the portable contract (grid, region offset, pipeline descriptor, view words, constants and the drawn import), S1-S5 the
 // presence accounting with the particle term, G1-G4 the graph accesses of the particle draw, C1-C3 the CPU twin of the particle fragment's
-// composite, M1-M3 the CPU twin of the mesh stage's count, O1-O2 the unstaging of ticket 32's order, R1-R3 the two rigs, P1-P5 source
+// composite, M1-M3 the CPU twin of the mesh stage's count, O1-O2 the particle order, R1-R3 the two rigs, P1-P5 source
 // scans of the shader, the host code and the lanes.  Every expected value is typed from the ticket, decisions 02 / 12, ticket 33a's
 // contract or the brief (.scratch/f16/briefs/33b.md); none is produced by the code under test.  No GPU, no shader compile.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "pipeline/pipeline_desc.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
@@ -936,27 +936,16 @@ TEST_CASE("F16 33b M3: nothing drawn counts nothing") {
     CHECK(twinDrawn(100u, particleGridArgs(100u), false, [](u32) { return false; }) == 0u);
 }
 
-// ===== O: the unstaging of ticket 32's order ============================================================================================
+// ===== O: the particle order ============================================================================================================
 
-namespace {
-bool orderModeBodyOk(const std::string& body) {
-    return body == "returno.particleSort?ParticleOrderMode::Sorted:ParticleOrderMode::Identity;";
-}
-} // namespace
-
-TEST_CASE("F16 33b O1: particleOrderMode has no staging line") {
-    const std::string code = codeOf("src/renderer/particle_order_reference.cpp");
-    const std::string body = bodyAfter(code, "ParticleOrderModeparticleOrderMode(constLaunchOptions&o){");
-    REQUIRE_FALSE(body.empty());
-    CHECK(orderModeBodyOk(body));
-    CHECK_FALSE(orderModeBodyOk("if(!o.particleSortGiven)returnParticleOrderMode::Sorted;" + body));
+TEST_CASE("particles are sorted unless --particle-sort off") {
     LaunchOptions options;
     std::string   error;
     REQUIRE_MESSAGE(parseArgs(finish(rigBase("particles-pool", "600", "0", "600", false), {}), options, error), error);
-    CHECK(particleOrderMode(options) == ParticleOrderMode::Sorted);
+    CHECK(particleOrderMode(options.particleSort) == ParticleOrderMode::Sorted);
     LaunchOptions off;
     REQUIRE_MESSAGE(parseArgs(finish(rigBase("particles-pool", "600", "0", "600", false), {"--particle-sort", "off"}), off, error), error);
-    CHECK(particleOrderMode(off) == ParticleOrderMode::Identity);
+    CHECK(particleOrderMode(off.particleSort) == ParticleOrderMode::Identity);
 }
 
 TEST_CASE("F16 33b O2: the particle passes have no side effect") {
@@ -1002,7 +991,7 @@ TEST_CASE("F16 33b R2: the particles-cap rig creates the budget emitter") {
         CHECK(c.colorStart == glm::vec4(1.0f, 1.0f, 1.0f, 0.3f));
         CHECK(c.seed == 61u);
         CHECK(c.flags == 0u);
-        CHECK(cecs.getComponent<TransformComponent>(emitters.entities()[0]).position == glm::vec3(0.0f, 1.5f, -4.0f));
+        CHECK(glm::vec3(cecs.getComponent<TransformComponent>(emitters.entities()[0]).worldMatrix[3]) == glm::vec3(0.0f, 1.5f, -4.0f));
         bench.teardown(w.ecs, w.scene);
         CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
     }

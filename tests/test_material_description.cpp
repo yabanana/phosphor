@@ -202,7 +202,7 @@ TEST_CASE("material description: layer stack is bounded and validated") {
     CHECK(validate(d, 8).empty());
     CHECK(mentions(validate(d, 5), "out of range"));
 
-    d.layers->mask = textureSlot(TextureColorSpace::Linear, TextureChannel::Rgba);
+    d.layers->mask = textureSlot(TextureColorSpace::Linear);
     CHECK(mentions(validate(d), "mask texture"));
 }
 
@@ -284,7 +284,6 @@ TEST_CASE("material description: forEachTexture visits feature slots") {
 
 TEST_CASE("material description: subsurface radius scale texture is a colour3 sRGB slot") {
     SubsurfaceBlock s;
-    CHECK(s.radiusScaleTexture.channel == TextureChannel::Rgb);
     CHECK(s.radiusScaleTexture.colorSpace == TextureColorSpace::SRGB);
     CHECK_FALSE(s.radiusScaleTexture.present());
     MaterialDescription d;

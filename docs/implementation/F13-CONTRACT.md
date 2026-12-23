@@ -12,7 +12,7 @@ F14 belongs to another writer and no F15/OPT work is authorized here.
 
 F13.1: `reflection_settings.*`, `reflection_common.h`, `reflections.metal`:
 GGX solid-angle estimator, RT low-roughness selection, integer-pixel SSR,
-directional outgoing-radiance cache lookup at an actual secondary surface,
+outgoing-radiance cache lookup at an actual secondary surface,
 explicit probe/environment fallback, hit/path/secondary incarnation metadata.
 F13.2: WORLD-radius cosine RTAO and numerical GTAO horizon baseline in `ao.metal`.
 F13.4: `denoise_settings.*`/`denoise.metal`: per-signal temporal accumulation,
@@ -91,9 +91,9 @@ normals/tangents retain mirrored handedness. A true miss uses probe/environment.
 SSR quadratically spaces bounded world-distance steps, brackets a positive
 view-distance crossing and refines it before thickness validation. Background,
 invalid/offscreen depth and failed brackets become explicit misses. A reached
-SSR pixel may use the F12 cache ONLY with its secondary world point, geometric
-normal and outgoing direction toward the receiver. Lookup checks full key,
-age/generation/revisions through gi_cache_common.h. Cache RGB is outgoing
+SSR pixel may use the F12 cache ONLY with its secondary world point and
+geometric normal. Lookup checks full key, age and cache epoch through
+gi_cache_common.h. Cache RGB is outgoing
 RADIANCE, never DDGI irradiance masquerading as it. A cache miss uses the
 pre-reflection screen image; missing geometry goes to probe/environment.
 

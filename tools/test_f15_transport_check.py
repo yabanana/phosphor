@@ -135,12 +135,11 @@ class MaskedArms(unittest.TestCase):
                   "--capture-linear-accumulate", "16", "--capture-linear-signal", "hdr", "--shadow-map-size", "8192"]
 
     def test_arm_table(self):
-        self.assertEqual(list(check.MASKED_ARMS), ["rt", "csm", "csm-cache", "csm-mirrored", "csm-apple9", "csm-legacy"])
+        self.assertEqual(list(check.MASKED_ARMS), ["rt", "csm", "csm-mirrored", "csm-apple9", "csm-legacy"])
         csm = {"--shadows": "csm", "--reflections": "off"}
         expected = {
             "rt": ({"--shadows": "rt", "--reflections": "off"}, []),
             "csm": (csm, self.CSM_MAP),
-            "csm-cache": (csm, self.CSM_MAP + ["--shadow-cache", "on"]),
             "csm-mirrored": (csm, self.CSM_MAP),
             "csm-apple9": (csm, self.CSM_MAP + ["--force-family", "apple9"]),
             "csm-legacy": ({"--rt": "off", "--lighting": "legacy", "--shadows": "csm", "--reflections": "off"}, self.CSM_MAP),
@@ -156,11 +155,11 @@ class MaskedArms(unittest.TestCase):
         csm = {"--shadows": "csm", "--reflections": "off"}
         self.assertEqual(check.masked_plan(True), [("csm", "M", csm, self.CSM_MAP, False), ("csm", "O", csm, self.CSM_MAP, False)])
         plan = check.masked_plan(False)
-        self.assertEqual(len(plan), 14)
-        arms = ["rt", "csm", "csm-cache", "csm-mirrored", "csm-apple9", "csm-legacy"]
-        self.assertEqual([(p[0], p[1]) for p in plan[:12]], [(arm, twin) for arm in arms for twin in ("M", "O")])
-        self.assertEqual((plan[12][0], plan[12][1], plan[12][3]), ("csm-async", "M", ["--shadow-map-size", "8192", "--debug-async-compute"]))
-        self.assertEqual((plan[13][0], plan[13][1], plan[13][3]), ("csm-transients", "M", ["--shadow-map-size", "8192", "--debug-graph-transients"]))
+        self.assertEqual(len(plan), 12)
+        arms = ["rt", "csm", "csm-mirrored", "csm-apple9", "csm-legacy"]
+        self.assertEqual([(p[0], p[1]) for p in plan[:10]], [(arm, twin) for arm in arms for twin in ("M", "O")])
+        self.assertEqual((plan[10][0], plan[10][1], plan[10][3]), ("csm-async", "M", ["--shadow-map-size", "8192", "--debug-async-compute"]))
+        self.assertEqual((plan[11][0], plan[11][1], plan[11][3]), ("csm-transients", "M", ["--shadow-map-size", "8192", "--debug-graph-transients"]))
         self.assertEqual([p[0] for p in plan if p[4]], ["csm-mirrored", "csm-mirrored"])
         plan[1][3].append("--mutated")
         plan[1][2]["--shadows"] = "mutated"

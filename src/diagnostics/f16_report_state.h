@@ -4,10 +4,10 @@
 // parsed options.  Counters stay at zero here (each belongs to the ticket named in the report table of ticket 03), except the two
 // presence counters of ticket 06 (`blended_instances_last`, `held_blend_materials_last`), which come from F16SceneFacts.
 
-#include "core/launch_options.h"
 #include "core/memory/memory_budget.h"
 #include "core/types.h"
 #include "diagnostics/bench_report.h"
+#include "options/launch_options.h"
 
 #include <array>
 #include <string>

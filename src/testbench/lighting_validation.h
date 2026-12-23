@@ -7,6 +7,7 @@
 #include <vector>
 
 namespace phosphor {
+struct Trs;
 
 // F10/F12 analytic scene corpus. SOURCE ONLY / NON VERIFIED: these are test
 // fixtures, not GPU references or acceptance evidence. World units = metres,
@@ -54,19 +55,19 @@ private:
     EntityID directional(ECS&, glm::vec3 towardLight, float intensity);
     void room(ECS&);
     void exterior(ECS&);
+    void motionRest(ECS&);
     void polarPanel(ECS&);
-    void move(ECS&, EntityID entity, glm::vec3 position, glm::quat rotation);
+    void move(ECS&, EntityID entity, const Trs& pose);
 
     std::string scenario_, name_;
-    std::vector<EntityID> entities_, cacheCasters_;
-    std::vector<glm::vec3> cacheOrigins_;
+    std::vector<EntityID> entities_;
     u32 plane_ = ~0u, cube_ = ~0u;
     EntityID panel_ = INVALID_ENTITY, sun_ = INVALID_ENTITY, mover_ = INVALID_ENTITY;
     EntityID alphaReceiver_ = INVALID_ENTITY;
     EntityID thinWall_ = INVALID_ENTITY, embeddedSolid_ = INVALID_ENTITY;
     double time_ = 0;
     mutable u32 cameraSegment_ = ~0u;
-    u32 materialStep_ = 0, positiveStepUpdates_ = 0;
+    u32 positiveStepUpdates_ = 0;
 };
 
 } // namespace phosphor

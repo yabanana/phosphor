@@ -9,6 +9,10 @@
 
 namespace phosphor {
 
+namespace {
+const glm::vec3 TorusPosition{0.0f, 1.5f, 0.0f};
+} // namespace
+
 void TorusDemo::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     textures.createDefaultTextures();
 
@@ -25,10 +29,8 @@ void TorusDemo::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     torusEntity_ = ecs.createEntity();
     entities_.push_back(torusEntity_);
 
-    TransformComponent torusXform{};
-    torusXform.position = glm::vec3(0.0f, 1.5f, 0.0f);
-    torusXform.updateMatrix();
-    ecs.addComponent(torusEntity_, std::move(torusXform));
+    ecs.addComponent(torusEntity_, TransformComponent{
+        .worldMatrix = Trs{.position = TorusPosition}.matrix()});
 
     MeshInstanceComponent torusInst{};
     torusInst.meshHandle    = torusHandle;
@@ -55,10 +57,7 @@ void TorusDemo::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     EntityID planeEntity = ecs.createEntity();
     entities_.push_back(planeEntity);
 
-    TransformComponent planeXform{};
-    planeXform.position = glm::vec3(0.0f, 0.0f, 0.0f);
-    planeXform.updateMatrix();
-    ecs.addComponent(planeEntity, std::move(planeXform));
+    ecs.addComponent(planeEntity, TransformComponent{});
 
     MeshInstanceComponent planeInst{};
     planeInst.meshHandle    = planeHandle;
@@ -81,13 +80,10 @@ void TorusDemo::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     EntityID lightEntity = ecs.createEntity();
     entities_.push_back(lightEntity);
 
-    TransformComponent lightXform{};
-    lightXform.position = glm::vec3(5.0f, 10.0f, 5.0f);
-    lightXform.rotation = glm::quatLookAt(
-        glm::normalize(glm::vec3(-0.5f, -1.0f, -0.5f)),
-        glm::vec3(0.0f, 1.0f, 0.0f));
-    lightXform.updateMatrix();
-    ecs.addComponent(lightEntity, std::move(lightXform));
+    ecs.addComponent(lightEntity, TransformComponent{
+        .worldMatrix = Trs{
+            glm::vec3(5.0f, 10.0f, 5.0f),
+            glm::quatLookAt(glm::normalize(glm::vec3(-0.5f, -1.0f, -0.5f)), glm::vec3(0.0f, 1.0f, 0.0f))}.matrix()});
 
     LightComponent dirLight{};
     dirLight.type      = LightType::Directional;
@@ -102,9 +98,8 @@ void TorusDemo::update(float dt, ECS& ecs) {
     if (torusEntity_ == INVALID_ENTITY) return;
 
     rotationAngle_ += dt * 0.5f; // radians per second
-    auto& xform = ecs.getComponent<TransformComponent>(torusEntity_);
-    xform.rotation = glm::angleAxis(rotationAngle_, glm::vec3(0.0f, 1.0f, 0.0f));
-    xform.updateMatrix();
+    ecs.getComponent<TransformComponent>(torusEntity_).worldMatrix =
+        Trs{TorusPosition, glm::angleAxis(rotationAngle_, glm::vec3(0.0f, 1.0f, 0.0f))}.matrix();
 }
 
 void TorusDemo::teardown(ECS& ecs, [[maybe_unused]] GpuScene& gpuScene) {

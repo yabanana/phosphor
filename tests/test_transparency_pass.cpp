@@ -5,7 +5,7 @@
 // brief (.scratch/f16/briefs/09a.md), never produced by the code under test.  No GPU.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "pipeline/forward_variants.generated.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"

@@ -1213,7 +1213,7 @@ TEST_CASE("F16 13a S9: the three owners serve the skip twin between their own ch
     }
     // The engine hook wraps the meshlet check call.
     {
-        const std::string engine = withoutSpaces(readFile(root / "src/app/engine.cpp"));
-        CHECK(countOf(engine, "constMeshletCheckResultr=checkF16OverflowSkip(meshletChecker_->check(") == 1);
+        const std::string checks = withoutSpaces(readFile(root / "src/app/self_checks.cpp"));
+        CHECK(countOf(checks, "constMeshletCheckResultr=checkOverflowSkip(meshletChecker_->check(") == 1);
     }
 }

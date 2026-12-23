@@ -132,7 +132,7 @@ enum class LoadIntent : u8 {
 };
 
 struct ClearValue {
-    float color[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    double color[4] = {0.0, 0.0, 0.0, 0.0}; // double holds every 32-bit uint exactly, float does not
     float depth    = 0.0f; // reverse-Z: far plane is 0
     u8    stencil  = 0;
 };

@@ -8,7 +8,7 @@ that must fail):
   rt-shadow     an alpha-masked quad (MASK, cut-out pattern in the alpha channel of the base colour texture, a per-slot transform on that slot and
                 DIFFERENT transforms on two decoy slots) casts the sun's shadow on a floor behind it with --shadows rt (the RT any-hit alpha test);
   csm-shadow    the same scene with --shadows csm (the shadow-map alpha test, shadow_depth_fragment);
-  cache-shadow  the same with --shadows csm --shadow-cache on (shadow_cache_depth_fragment);
+
   reflection    a palette-textured quad (base colour slot transformed, decoys on two other slots) seen in a mirror floor with --reflections rt
                 (the RT hit surface, reflectionMaterial).
 
@@ -18,7 +18,7 @@ pixel shows the palette cell the reflected camera ray hits.  Cells encode a 3-bi
 midpoint of that channel's range over the valid pixels; shadows: dark / lit against the midpoint of the luminance range).
 
 Thresholds, fixed here before any comparison (a wrong transform maps a pixel to a random cell: agreement about 0.5 for a bit, 0.1-0.2 for a
-3-bit code): agreement of the correct reference >= 0.99 (rt-shadow), >= 0.97 (csm-shadow, cache-shadow: the shadow-map texel and the PCF
+3-bit code): agreement of the correct reference >= 0.99 (rt-shadow), >= 0.97 (csm-shadow: the shadow-map texel and the PCF
 footprint are wider than the edge margin of the other cases), >= 0.95 (reflection: the RT reflection is denoised); every negative control
 (the same pixels against the transform of another slot = the uniform-bake result, against the identity) must stay below 0.90, otherwise the
 fixture does not discriminate and the run exits 3.  Valid pixels keep >= 0.15 cell from a cell edge and the caster / reflection borders; the shadow cases count only floor pixels whose sun ray
@@ -57,7 +57,6 @@ CASES = {
     "glass-csm": {"shadows": ["--shadows", "csm"], "kind": "glass", "pitch": 0.0, "th": 0.03, "model_min": 0.3},
     "rt-shadow": {"shadows": ["--shadows", "rt"], "agreement": 0.99, "kind": "shadow"},
     "csm-shadow": {"shadows": ["--shadows", "csm"], "agreement": 0.97, "kind": "shadow"},
-    "cache-shadow": {"shadows": ["--shadows", "csm", "--shadow-cache", "on"], "agreement": 0.97, "kind": "shadow"},
     "reflection": {"shadows": ["--shadows", "rt"], "agreement": 0.95, "kind": "reflection", "pitch": 30.0},
 }
 EDGE = 0.15

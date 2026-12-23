@@ -18,7 +18,7 @@ Three checks, each with its negative control (a control must FAIL, otherwise the
             shadow of the right half the tint (T = tint: a texel above the cutoff accumulates transmittance, it does not block).  Arm O has
             the same pane OPAQUE (ordinary opaque material): the sun is fully blocked, so T_k = (M_k - O_k) / (lit - O_k) (ambient cancels).
             Controls: `opaque-model` (right half T = 0, what the masked-opaque rule gives) and `ignored-model` (T = 1 everywhere).
-            F16 ticket 44a (inherited defect D01): the same pair with CSM sun shadows (MASKED_ARMS: csm, csm-cache, csm-mirrored, csm-apple9,
+            F16 ticket 44a (inherited defect D01): the same pair with CSM sun shadows (MASKED_ARMS: csm, csm-mirrored, csm-apple9,
             csm-legacy, each with its O twin), every arm gated with the same bound and controls, CSM against RT (|T_csm - T_rt| / T_rt <= 5 %
             per channel and ROI), csm-async / csm-transients byte-identical to csm, no fallback draw, the effective Apple9 family of csm-apple9;
             with --control-binary only the csm pair is captured and its gate must fail.
@@ -498,7 +498,6 @@ MASK_CSM = ["--shadow-map-size", "8192"]   # the map size of the F15 CSM rigs (t
 MASKED_ARMS = {
     "rt": ({"--shadows": "rt", "--reflections": "off"}, []),
     "csm": ({"--shadows": "csm", "--reflections": "off"}, MASK_CSM),
-    "csm-cache": ({"--shadows": "csm", "--reflections": "off"}, MASK_CSM + ["--shadow-cache", "on"]),
     "csm-mirrored": ({"--shadows": "csm", "--reflections": "off"}, MASK_CSM),
     "csm-apple9": ({"--shadows": "csm", "--reflections": "off"}, MASK_CSM + ["--force-family", "apple9"]),
     "csm-legacy": ({"--rt": "off", "--lighting": "legacy", "--shadows": "csm", "--reflections": "off"}, MASK_CSM),

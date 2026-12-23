@@ -199,11 +199,10 @@ struct Fuzz {
 
     EntityID spawn() {
         const EntityID e = ecs.createEntity();
-        TransformComponent xf{};
-        xf.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f);
-        if (rng.coin(0.2)) xf.scale.x = -1.0f;
-        xf.updateMatrix();
-        ecs.addComponent(e, TransformComponent(xf));
+        Trs pose;
+        pose.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f);
+        if (rng.coin(0.2)) pose.scale.x = -1.0f;
+        ecs.addComponent(e, TransformComponent{.worldMatrix = pose.matrix()});
         MeshInstanceComponent mi{};
         mi.meshHandle    = meshes[rng.below(static_cast<u32>(meshes.size()))];
         mi.materialIndex = rng.below(static_cast<u32>(scene->materials().size()));
@@ -301,8 +300,7 @@ struct Fuzz {
             if (live.empty()) return;
             const EntityID e = pick();
             TransformComponent& xf = ecs.getComponent<TransformComponent>(e);
-            xf.scale.x = -xf.scale.x;
-            xf.updateMatrix();
+            xf.worldMatrix[0] = -xf.worldMatrix[0]; // mirrors along the local x axis
             note("entity " + std::to_string(e) + " mirrored");
         } else if (w < 760) { // visibility
             if (live.empty()) return;

@@ -218,14 +218,15 @@ TEST_CASE("support report: ior/specular, clearcoat and sheen are approximated wi
     CHECK(std::string(vo.approximation).find("beer_lambert_along_real_inside_segment_with_rt") != std::string::npos);
     const FeatureSupportEntry& ss = t.features[static_cast<u32>(MaterialFeature::Subsurface)];
     CHECK(ss.level == SupportLevel::Approximated); // the thin mode (ticket 16); the volumetric mode has its own entry
-    CHECK(std::string(ss.approximation) == "thin_mode_only;gi_at_minus_n_probe_grid_lookup_in_every_gi_mode;secondary_rt_hits_ignore_transmission;thin_composed_with_clearcoat_only");
+    CHECK(std::string(ss.approximation) == "thin_mode_only;gi_at_minus_n_probe_grid_lookup_in_every_gi_mode;secondary_rt_hits_ignore_transmission");
     CHECK(t.subsurfaceVolumetric.level == SupportLevel::Approximated); // ticket 17: screen-space Burley diffusion
     CHECK(std::string(t.subsurfaceVolumetric.approximation).find("screen_space_burley_diffusion") != std::string::npos);
     CHECK(std::string(t.subsurfaceVolumetric.approximation).find("resolve_lights_only_di_gi_composite_terms_not_diffused") != std::string::npos);
     const FeatureSupportEntry& an = t.features[static_cast<u32>(MaterialFeature::Anisotropy)];
     CHECK(an.level == SupportLevel::Approximated);
     CHECK(std::string(an.approximation) ==
-          "environment_split_sum_at_effective_roughness;secondary_rt_hits_ignore_anisotropy;no_tangents_means_isotropic");
+          "environment_albedo_table_in_resolve_and_composite;probe_split_sum_at_effective_roughness;"
+          "secondary_rt_hits_ignore_anisotropy;no_tangents_means_isotropic");
     const FeatureSupportEntry& ir = t.features[static_cast<u32>(MaterialFeature::Iridescence)];
     CHECK(ir.level == SupportLevel::Approximated);
     CHECK(std::string(ir.approximation) ==

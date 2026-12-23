@@ -125,12 +125,12 @@ void GlassReceiverValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& t
     for (const GlassReceiverPane& pane : s.panes) {
         const EntityID e = ecs.createEntity();
         panes_.push_back(e);
-        TransformComponent transform;
-        transform.position = pane.center;
-        transform.rotation = pane.horizontal ? glm::quat(1, 0, 0, 0) : glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)); // +Y turned to +Z
-        transform.scale = {pane.size.x, 1.0f, pane.size.y};
-        transform.updateMatrix();
-        ecs.addComponent(e, std::move(transform));
+        // +Y turned to +Z
+        ecs.addComponent(e, TransformComponent{
+            .worldMatrix = Trs{
+                pane.center,
+                pane.horizontal ? glm::quat(1, 0, 0, 0) : glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)),
+                {pane.size.x, 1.0f, pane.size.y}}.matrix()});
         MeshInstanceComponent instance;
         instance.meshHandle = planeMesh;
         instance.materialIndex = materialIndex++;
@@ -157,10 +157,7 @@ void GlassReceiverValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& t
         const MeshData cube = ProceduralMeshes::generateCube(AnchorHalfExtent);
         const u32 cubeMesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
         anchor_ = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = AnchorCenter;
-        transform.updateMatrix();
-        ecs.addComponent(anchor_, std::move(transform));
+        ecs.addComponent(anchor_, TransformComponent{.worldMatrix = Trs{.position = AnchorCenter}.matrix()});
         MeshInstanceComponent instance;
         instance.meshHandle = cubeMesh;
         instance.materialIndex = materialIndex++;
@@ -176,21 +173,20 @@ void GlassReceiverValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& t
     }
     if (s.sun || s.point) {
         light_ = ecs.createEntity();
-        TransformComponent transform;
+        Trs pose;
         LightComponent light;
         light.color = glm::vec3(1.0f);
         if (s.sun) {
-            transform.rotation = orientLight(s.towardSun);
+            pose.rotation = orientLight(s.towardSun);
             light.type = LightType::Directional;
             light.intensity = s.sunIrradiance;
         } else {
-            transform.position = s.pointPosition;
+            pose.position = s.pointPosition;
             light.type = LightType::Point;
             light.intensity = s.pointIntensity;
             light.range = 100.0f;
         }
-        transform.updateMatrix();
-        ecs.addComponent(light_, std::move(transform));
+        ecs.addComponent(light_, TransformComponent{.worldMatrix = pose.matrix()});
         ecs.addComponent(light_, std::move(light));
     }
 }
