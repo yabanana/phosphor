@@ -1037,6 +1037,7 @@ void Engine::injectSyntheticInput() {
         e.key.windowID = SDL_GetWindowID(host_.window);
         e.key.scancode = key;
         e.key.down = true;
+        e.key.repeat = input_->isKeyDown(key);
         SDL_PushEvent(&e);
     }
     SDL_Event motion{};

@@ -6,19 +6,15 @@
 
 namespace phosphor {
 
-// ---------------------------------------------------------------------------
-// GPU memory categories, tracked by the backend's single allocation point
-// (GpuMemory) and budgeted per hardware tier (F1.4).
-// ---------------------------------------------------------------------------
-
+/// What a GPU allocation is for. GpuMemory, the only place that allocates, counts the bytes of each category.
 enum class MemoryCategory : u8 {
     Geometry,      // vertex / index / meshlet data
     Textures,      // material textures and texture tables
     Upload,        // CPU-written rings (per-frame data, staging)
-    Transient,     // render-graph transient heap (F2.2)
+    Transient,     // render-graph transient heap
     RenderTargets, // persistent attachments (depth, history buffers)
-    Scene,         // F5 persistent GPU scene: instances, materials, nodes, lists, ICBs
-    RayTracing,    // F9 acceleration structures, scratch and RT scene tables
+    Scene,         // persistent GPU scene: instances, materials, nodes, lists, ICBs
+    RayTracing,    // acceleration structures, scratch and RT scene tables
     Other,         // diagnostics, capture readback, ...
     COUNT
 };

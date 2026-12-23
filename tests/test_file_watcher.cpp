@@ -43,18 +43,16 @@ using Names = std::vector<std::string>;
 
 } // namespace
 
-TEST_CASE("FileWatcher: first poll is a baseline") {
+TEST_CASE("FileWatcher: the files present at the start are no change") {
     TempDir d;
     writeFile(d.path / "a.metal", "x");
     FileWatcher w(d.str(), {".metal"});
-    CHECK(w.poll().empty());
     CHECK(w.poll().empty());
 }
 
 TEST_CASE("FileWatcher: added, modified (size), modified (mtime), removed") {
     TempDir d;
     FileWatcher w(d.str(), {".metal", ".h"});
-    CHECK(w.poll().empty());
 
     writeFile(d.path / "b.metal", "1");
     writeFile(d.path / "a.h", "1");
@@ -79,7 +77,6 @@ TEST_CASE("FileWatcher: added, modified (size), modified (mtime), removed") {
 TEST_CASE("FileWatcher: extension filter, only regular files") {
     TempDir d;
     FileWatcher w(d.str(), {".metal"});
-    CHECK(w.poll().empty());
 
     writeFile(d.path / "x.txt", "1");
     writeFile(d.path / "y.METAL", "1"); // case-sensitive
@@ -95,7 +92,6 @@ TEST_CASE("rf.62.watcher_sees_subdirectories") {
     TempDir d;
     fs::create_directories(d.path / "sub");
     FileWatcher w(d.str(), {".metal"});
-    CHECK(w.poll().empty());
 
     writeFile(d.path / "sub" / "z.metal", "1");
     CHECK(w.poll() == Names{"sub/z.metal"});
@@ -113,18 +109,18 @@ TEST_CASE("FileWatcher: an unreadable subdirectory is no change") {
     writeFile(d.path / "a.metal", "1");
     writeFile(d.path / "sub" / "b.metal", "1");
     FileWatcher w(d.str(), {".metal"});
-    CHECK(w.poll().empty());
 
     fs::permissions(d.path / "sub", fs::perms::none);
     CHECK(w.poll().empty());
+    FileWatcher late(d.str(), {".metal"}); // no baseline: the files count as added when they can be read
     fs::permissions(d.path / "sub", fs::perms::owner_all);
     CHECK(w.poll().empty());
+    CHECK(late.poll() == Names{"a.metal", "sub/b.metal"});
 }
 
 TEST_CASE("FileWatcher: missing directory") {
     TempDir d(false); // not created
     FileWatcher w(d.str(), {".metal"});
-    CHECK(w.poll().empty());
     CHECK(w.poll().empty());
 
     fs::create_directories(d.path);

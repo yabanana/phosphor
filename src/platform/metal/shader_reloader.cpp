@@ -106,8 +106,6 @@ void ShaderReloader::threadMain() {
     // The two source include directories of the shaders; the third, generated, changes only with a build.
     FileWatcher shaders(shaderDir_, {".metal", ".h", ".inc"});
     FileWatcher types(PHOSPHOR_SRC_DIR, {".h"});
-    shaders.poll(); // baselines
-    types.poll();
     std::unique_lock<std::mutex> lock(mutex_);
     while (!stop_) {
         cv_.wait_for(lock, std::chrono::milliseconds(250), [this] { return stop_; });

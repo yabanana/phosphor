@@ -10,18 +10,14 @@ namespace phosphor {
 namespace fs = std::filesystem;
 
 FileWatcher::FileWatcher(std::string directory, std::vector<std::string> extensions)
-    : directory_(std::move(directory)), extensions_(std::move(extensions)) {}
+    : directory_(std::move(directory)), extensions_(std::move(extensions)) {
+    (void)poll();
+}
 
 std::vector<std::string> FileWatcher::poll() {
     std::error_code ec;
     fs::recursive_directory_iterator it(directory_, ec);
-    if (ec) {
-        // Missing / unreadable directory: no change, keep the previous state.
-        // A first poll on a missing directory still primes an empty baseline
-        // so files that appear later count as added.
-        primed_ = true;
-        return {};
-    }
+    if (ec) return {}; // missing or unreadable now: no news about the files
 
     std::vector<FileState> now;
     for (const fs::recursive_directory_iterator end; it != end; it.increment(ec)) {
@@ -46,24 +42,20 @@ std::vector<std::string> FileWatcher::poll() {
               [](const FileState& a, const FileState& b) { return a.name < b.name; });
 
     std::vector<std::string> changed;
-    if (primed_) {
-        // Merge the two sorted lists.
-        std::size_t i = 0, j = 0;
-        while (i < files_.size() || j < now.size()) {
-            if (j == now.size() || (i < files_.size() && files_[i].name < now[j].name)) {
-                changed.push_back(files_[i++].name); // removed
-            } else if (i == files_.size() || now[j].name < files_[i].name) {
-                changed.push_back(now[j++].name); // added
-            } else {
-                if (files_[i].size != now[j].size || files_[i].mtime != now[j].mtime)
-                    changed.push_back(now[j].name);
-                ++i;
-                ++j;
-            }
+    std::size_t i = 0, j = 0; // merge of the two sorted lists
+    while (i < files_.size() || j < now.size()) {
+        if (j == now.size() || (i < files_.size() && files_[i].name < now[j].name)) {
+            changed.push_back(files_[i++].name); // removed
+        } else if (i == files_.size() || now[j].name < files_[i].name) {
+            changed.push_back(now[j++].name); // added
+        } else {
+            if (files_[i].size != now[j].size || files_[i].mtime != now[j].mtime)
+                changed.push_back(now[j].name);
+            ++i;
+            ++j;
         }
     }
-    files_  = std::move(now);
-    primed_ = true;
+    files_ = std::move(now);
     return changed;
 }
 

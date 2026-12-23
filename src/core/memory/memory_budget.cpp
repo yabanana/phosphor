@@ -6,7 +6,7 @@
 namespace phosphor {
 
 MemoryCategoryInfo memoryCategoryInfo(MemoryCategory category) {
-    // Shares (F1.4): textures dominate a game's footprint, geometry follows; rings and diagnostics are small.
+    // Textures dominate a game's footprint, geometry follows; rings and diagnostics are small.
     switch (category) {
     case MemoryCategory::Geometry:      return {"Geometry", "Geometry", "GPU Geometry", "GPU heap Geometry", 0.20f};
     case MemoryCategory::Textures:      return {"Textures", "Textures", "GPU Textures", "GPU heap Textures", 0.35f};

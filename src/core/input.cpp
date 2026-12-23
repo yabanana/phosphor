@@ -1,14 +1,13 @@
 #include "core/input.h"
 
-#include <utility>
-
 namespace phosphor {
 
 bool Input::processEvent(const SDL_Event& event, bool captured) {
     switch (event.type) {
     case SDL_EVENT_KEY_DOWN:
-        if (captured || event.key.scancode >= SDL_SCANCODE_COUNT) break;
-        return !std::exchange(keys_[event.key.scancode], true);
+        if (captured || event.key.repeat || event.key.scancode >= SDL_SCANCODE_COUNT) break;
+        keys_[event.key.scancode] = true;
+        return true;
     case SDL_EVENT_KEY_UP:
         if (event.key.scancode < SDL_SCANCODE_COUNT) keys_[event.key.scancode] = false;
         break;
@@ -34,8 +33,6 @@ void Input::resetMotion() {
     mouseDelta_  = {0.0f, 0.0f};
     scrollDelta_ = 0.0f;
 }
-
-bool Input::isKeyDown(SDL_Scancode key) const { return key < SDL_SCANCODE_COUNT && keys_[key]; }
 
 bool Input::isMouseButtonDown(u32 button) const { return (mouseButtons_ & (1u << button)) != 0; }
 
