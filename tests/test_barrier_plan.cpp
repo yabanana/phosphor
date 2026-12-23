@@ -53,11 +53,11 @@ void assignEncoders(const RenderGraph& graph, CompiledGraph& c, const std::vecto
     }
 }
 
-CompiledGraph plan(const RenderGraph& graph, const std::vector<EncSpec>& specs, const BarrierRules& rules = defaultBarrierRules()) {
+CompiledGraph plan(const RenderGraph& graph, const std::vector<EncSpec>& specs) {
     CompiledGraph c = compileOrder(graph);
     REQUIRE(c.ok);
     assignEncoders(graph, c, specs);
-    buildBarrierPlan(graph, c, rules);
+    buildBarrierPlan(graph, c);
     return c;
 }
 
@@ -80,16 +80,6 @@ TEST_CASE("barriers: stagesName") {
                      StageFragment | StageVertex) ==
           "vertex|fragment|tile|object|mesh|dispatch|blit|accel");
     CHECK(stagesName(StageGeometry) == "vertex|object|mesh");
-}
-
-TEST_CASE("barriers: default rules") {
-    const BarrierRules r = defaultBarrierRules();
-    // Measured by the F2.3 spike: Fragment synchronises on the consumer side,
-    // Tile is accepted but synchronises nothing.
-    CHECK(r.rasterUnsupportedBefore == StageTile);
-    CHECK(r.rasterPromoteTo == StageGeometry);
-    CHECK(r.unsupportedAfter == StageTile);
-    CHECK(r.afterPromoteTo == StageFragment);
 }
 
 TEST_CASE("barriers: compute to compute in one encoder is an encoder-scope barrier") {
@@ -173,24 +163,6 @@ TEST_CASE("barriers: render to render shadow map sampled in fragment") {
     CHECK(b.afterStages == StageFragment);
     CHECK(b.beforeStages == StageFragment);
     CHECK(c.ok);
-}
-
-TEST_CASE("barriers: custom rules keep the consumer stages") {
-    RenderGraph g;
-    TextureRef shadow;
-    TextureRef target = g.importTexture("target", colorDesc(), ImportOutput | ImportPerFrame);
-    g.addPass("shadow", PassType::Raster, [&](PassBuilder& b) {
-        shadow = b.writeDepth(b.createTexture("shadow", depthDesc()), LoadIntent::Clear);
-    }, {});
-    g.addPass("lit", PassType::Raster, [&](PassBuilder& b) {
-        b.read(shadow, Usage::ShaderRead, StageFragment);
-        b.writeColor(target, 0, LoadIntent::Clear);
-    }, {});
-    BarrierRules rules;
-    rules.rasterUnsupportedBefore = StageNone;
-    const CompiledGraph c = plan(g, {{PassType::Raster, 0, 0}, {PassType::Raster, 1, 1}}, rules);
-    REQUIRE(c.barriers.size() == 1);
-    CHECK(c.barriers[0].barriers[0].beforeStages == StageFragment);
 }
 
 TEST_CASE("barriers: blit upload then fragment sampling") {
@@ -335,7 +307,7 @@ TEST_CASE("barriers: aliased first use gets an aliasing barrier with the union o
     assignEncoders(g, c, {{PassType::Compute, 0, 1}, {PassType::Raster, 2, 2}});
     // resource ids: out = 0, t1 = 1, t2 = 2
     c.aliasing.placements = {{1, 0, 1024, false}, {2, 0, 1024, true}};
-    buildBarrierPlan(g, c, defaultBarrierRules());
+    buildBarrierPlan(g, c);
 
     // Position 2: aliasing barrier before the render encoder.
     const PassBarriers* pb = at(c, 2);
@@ -366,7 +338,7 @@ TEST_CASE("barriers: a first use of bytes nothing held gets no barrier") {
     REQUIRE(c.ok);
     assignEncoders(g, c, {{PassType::Raster, 0, 0}, {PassType::Compute, 1, 1}});
     c.aliasing.placements = {{0, 4096, 1024, false}};
-    buildBarrierPlan(g, c, defaultBarrierRules());
+    buildBarrierPlan(g, c);
     CHECK_FALSE(at(c, 0));
     // Only the dependency barrier at position 1.
     REQUIRE(at(c, 1));
@@ -393,7 +365,7 @@ TEST_CASE("barriers: aliasing inside a compute encoder needs no queue barrier") 
     assignEncoders(g, c, {{PassType::Compute, 0, 2}});
     // resource ids: out = 0, t1 = 1, t3 = 2
     c.aliasing.placements = {{1, 0, 1024, false}, {2, 0, 1024, true}};
-    buildBarrierPlan(g, c, defaultBarrierRules());
+    buildBarrierPlan(g, c);
     const PassBarriers* pb = at(c, 2);
     REQUIRE(pb);
     REQUIRE(pb->barriers.size() == 1); // a queue barrier does not wait for its own encoder
@@ -422,7 +394,7 @@ TEST_CASE("barriers: a barrier inside a render encoder is an error, even after a
     c.groupOfPosition = {0, 1};
     c.encoders = {EncoderPlan{PassType::Raster, Queue::Graphics, 0, 1, 0}};
     c.encoderOfPosition = {0, 0};
-    buildBarrierPlan(g, c, defaultBarrierRules());
+    buildBarrierPlan(g, c);
     CHECK_FALSE(c.ok);
     REQUIRE_FALSE(c.errors.empty());
     CHECK(c.errors[0].find("vertex") != std::string::npos);
@@ -662,8 +634,8 @@ Pair planBoth(const RenderGraph& g, const std::vector<EncSpec>& specs, const std
     assignEncoders(g, r.conservative, specs);
     r.conservative.aliasing.placements = placements;
     r.minimal = r.conservative;
-    buildBarrierPlan(g, r.conservative, defaultBarrierRules(), BarrierPolicy::Conservative);
-    buildBarrierPlan(g, r.minimal, defaultBarrierRules(), BarrierPolicy::Minimal);
+    buildBarrierPlan(g, r.conservative, BarrierPolicy::Conservative);
+    buildBarrierPlan(g, r.minimal, BarrierPolicy::Minimal);
     return r;
 }
 

@@ -31,8 +31,8 @@ namespace phosphor::rg {
 // Barriers at one position with the same scope and aliasing flag are merged
 // (stages OR-ed, resources concatenated): one barrier per kind (S-SYNC-1).
 //
-// Legalisation (BarrierRules): stages that Metal accepts but that do not
-// synchronise, from the spike below.
+// A barrier never names Tile, which Metal accepts but which synchronises
+// nothing (spike below).
 //
 // F2.3 spike (bench/barrier_spike, README has the full 110-row table):
 // Apple M5 Max (Apple10), macOS 27.2 (26B5091g), 2026-09-29, Debug build,
@@ -65,7 +65,7 @@ namespace phosphor::rg {
 //
 // Costs (GPU, medians): encoder barrier ~1 us, queue barrier ~6 us; for
 // render->render, waiting in Fragment is ~16% cheaper than in Vertex
-// (10.0 vs 11.9 ms over 200 pairs).  Conclusions used by the rules:
+// (10.0 vs 11.9 ms over 200 pairs).  Conclusions:
 //   * Fragment IS legal and effective on the consumer side of a queue
 //     barrier into a render encoder (contrary to the reading of the Feature
 //     Set Tables in S-TBDR-5), and cheaper: consumer stages are kept exact.
@@ -80,24 +80,11 @@ namespace phosphor::rg {
 //     effect on M5 Max; required by the API contract on other GPUs).
 // ---------------------------------------------------------------------------
 
-struct BarrierRules {
-    /// Consumer-side stages of a render encoder that do not synchronise;
-    /// replaced by `rasterPromoteTo`.
-    Stages rasterUnsupportedBefore = StageNone;
-    Stages rasterPromoteTo         = StageGeometry;
-    /// Producer-side stages that do not synchronise; replaced by `afterPromoteTo`.
-    Stages unsupportedAfter        = StageNone;
-    Stages afterPromoteTo          = StageFragment;
-};
-
-/// Rules measured by the F2.3 spike on Apple9/Apple10.
-[[nodiscard]] BarrierRules defaultBarrierRules();
-
 /// Fills compiled.barriers (sorted by position, only positions with at least
 /// one barrier).  Needs renderGroups/encoders (buildRenderGroups) and, for
 /// aliasing barriers, compiled.aliasing.  Adds an error for a barrier inside a
 /// render encoder; the fusion rules and the placements exclude it.
-void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const BarrierRules& rules,
+void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled,
                       BarrierPolicy policy = BarrierPolicy::Conservative);
 
 /// Fills compiled.queueSyncs for dependencies whose passes run on different

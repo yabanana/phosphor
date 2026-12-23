@@ -424,7 +424,7 @@ enum class BarrierScope : u8 {
 struct Barrier {
     BarrierScope scope          = BarrierScope::Queue;
     Stages       afterStages    = StageNone; // producer side
-    Stages       beforeStages   = StageNone; // consumer side (legalised)
+    Stages       beforeStages   = StageNone; // consumer side
     bool         aliasing       = false;     // VisibilityOptionResourceAlias
     std::vector<u32> resources;              // resources that caused it (debug/dump)
 };

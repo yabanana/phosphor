@@ -17,30 +17,17 @@ Stages stagesOf(const std::vector<Access>& accesses, u32 resource) {
     return s;
 }
 
-void promote(Stages& stages, Stages from, Stages to) {
-    if (stages & from) stages = (stages & ~from) | to;
+// Metal accepts Tile in a barrier, but there it synchronises nothing.
+Stages replaceTile(Stages stages, Stages by) {
+    return (stages & StageTile) ? (stages & ~StageTile) | by : stages;
 }
 
 } // namespace
 
-BarrierRules defaultBarrierRules() {
-    // Measured by the F2.3 spike (table in barrier_plan.h).
-    BarrierRules rules;
-    rules.rasterUnsupportedBefore = StageTile;
-    rules.rasterPromoteTo         = StageGeometry;
-    rules.unsupportedAfter        = StageTile;
-    rules.afterPromoteTo          = StageFragment;
-    return rules;
-}
-
-void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const BarrierRules& rules,
-                      BarrierPolicy policy) {
+void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, BarrierPolicy policy) {
     compiled.barriers.clear();
     const auto& passes = graph.passes();
 
-    auto isRasterAt = [&](u32 pos) {
-        return compiled.encoders[compiled.encoderOfPosition[pos]].type == PassType::Raster;
-    };
     // The stages of every access of the pass at `pos` to `resource`.
     auto stagesAt = [&](u32 pos, u32 resource) {
         const PassNode& pass = passes[compiled.order[pos]];
@@ -60,7 +47,8 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const B
     // The accesses of `to` to `resource` wait for the stages `after` of `from`.
     auto add = [&](u32 from, u32 to, bool aliasing, Stages after, u32 resource) {
         const Key key = keyOf(from, to, aliasing);
-        if (std::get<BarrierScope>(key) == BarrierScope::Encoder && isRasterAt(to)) {
+        if (std::get<BarrierScope>(key) == BarrierScope::Encoder &&
+            compiled.encoders[compiled.encoderOfPosition[to]].type == PassType::Raster) {
             compiled.errors.push_back("barrier '" + passes[compiled.order[from]].name + "' -> '" +
                                       passes[compiled.order[to]].name + "' on resource " + std::to_string(resource) +
                                       ": inside a render encoder, after stages " + stagesName(after));
@@ -137,8 +125,8 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const B
     for (auto& [key, barrier] : merged) {
         u32 pos;
         std::tie(pos, barrier.scope, barrier.aliasing) = key;
-        promote(barrier.afterStages, rules.unsupportedAfter, rules.afterPromoteTo);
-        if (isRasterAt(pos)) promote(barrier.beforeStages, rules.rasterUnsupportedBefore, rules.rasterPromoteTo);
+        barrier.afterStages  = replaceTile(barrier.afterStages, StageFragment);
+        barrier.beforeStages = replaceTile(barrier.beforeStages, StageGeometry);
         std::sort(barrier.resources.begin(), barrier.resources.end());
         barrier.resources.erase(std::unique(barrier.resources.begin(), barrier.resources.end()),
                                 barrier.resources.end());
