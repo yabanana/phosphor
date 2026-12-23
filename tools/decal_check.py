@@ -1462,6 +1462,9 @@ def judge(rig, data, summary):
 
 
 def judge_control(rig, control, runs, data, summary):
+    for run in runs:  # NaN fails a gate, so it would pass for the planted difference
+        if not np.isfinite(data[run.name]["pfm"]).all():
+            raise InvalidRun(f"{run.name}: a pixel of a control's capture is not finite")
     reasons = []
     if control == "no-overflow":
         forced = [run for run in runs if run.name.endswith("-noov")]
@@ -1673,10 +1676,11 @@ def run_tile_case(binary, outdir, name, control, summary):
     command = build_tile_command(binary, outdir, name, control)
     record = {"command": command, "returncode": None}
     summary["runs"].append(record)
-    log = pathlib.Path(outdir) / "engine.log"
+    log, report_path = pathlib.Path(outdir) / "engine.log", pathlib.Path(outdir) / "report.json"
+    report_path.unlink(missing_ok=True)  # a stale one would stand in for the report of this run
     record["returncode"] = start_renderer(name, command, log, TILE_TIMEOUT_SECONDS)
     text = log.read_text(errors="replace")
-    report = read_report_file(pathlib.Path(outdir) / "report.json")
+    report = read_report_file(report_path)
     lines = parse_decals(text)
     summary.update(tile_metrics(lines, report or {}, f16_check.fallback_draws(text)))
     problems = process_problems(command, record["returncode"], text, report, case.cold)

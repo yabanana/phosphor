@@ -259,6 +259,14 @@ class DecalCheck(unittest.TestCase):
             self.assert_verdict(self.run_case(MASK), 3)
         self.assertIn("timed out", self.summary()["reason"])
 
+    def test_a_stale_report_never_stands_in_for_the_one_of_a_run(self):
+        def stale(run):
+            self.outdir.mkdir()
+            (self.outdir / "report.json").write_text(json.dumps(run.report))
+            run.report = None
+
+        self.assert_verdict(self.run_case(MASK, stale), 3)
+
     def test_a_busy_gpu_starts_nothing(self):
         self.ps.write_text("999 1 phosphor\n")
         self.assert_verdict(self.run_case(MASK), 3)
@@ -927,6 +935,9 @@ CAPTURE_MUTANTS = [
     ("lerp: the reference", "normal:normal-lerp", lambda runs: None, 0),
     ("lerp: no control line", "normal:normal-lerp", log_of("S-guide-normal-lerp"), 3),
     ("lerp: the control line twice", "normal:normal-lerp", log_of("S-guide-normal-lerp", LERP_LINE, LERP_LINE), 3),
+    ("lerp: not a number", "normal:normal-lerp", turn("S-guide-normal-lerp", "normal-sphere", math.nan), 3),
+    ("a normal that is not a number", "normal", paint("G-guide-normal", ("normal roi",), math.nan), 1),
+    ("a guide normal that is not a number", "normal-resolve", paint("G-guide-normal", ("normal roi",), math.nan), 1),
     ("native differs from Apple9", "normal-apple9", turn("S-guide-normal", "normal-sphere", 0.01), 1),
     ("resolve 2^-9 from the guide", "normal-resolve", add("G-resolve-normal", ("normal roi", 0), 2.0 ** -9), 1),  # 0.11 degrees: within DEC-4, over 2^-10
     *[(f"one bit in {name}", rig, next_float(name, ("normal roi", 0)), 1) for rig, name in (
@@ -1076,6 +1087,7 @@ CAPTURE_MUTANTS = [
      patch("O-guide-albedo-noov", decals={"unapplied_overflow_frames_total": 0}), 3),
     ("no-overflow textured", "decal-textured:no-overflow", add("M-guide-albedo", (slice(0, 4), slice(0, 4)), 0.4), 1),
     ("no-overflow normal", "decal-normal-plane:no-overflow", paint("O-guide-normal-noov", (2, 2), (0.6, 0.8, 0.0)), 1),
+    ("no-overflow normal: not a number", "decal-normal-plane:no-overflow", paint("O-guide-normal-noov", (2, 2), math.nan), 3),
     # DEC-6 textured: mean abs per channel and footprint
     ("textured: one channel of one decal", "decal-textured", add("O-guide-material", (slice(0, 4), slice(0, 4), 1), 3e-3), 1),
     ("textured: half the error on both", "decal-textured",
