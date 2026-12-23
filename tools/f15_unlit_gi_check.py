@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F15 closure (loader-misc): KHR_materials_unlit seen by the GI rays (shaders/gi_common.h `giMaterial`: an unlit surface has no hit emission).
+"""F15 closure (loader-misc): KHR_materials_unlit seen by the GI rays (no hit emission enters the GI rays, and src/renderer/local_light_scene.cpp makes no emitter of an unlit surface).
 
 Scene: a diffuse wall (albedo 0.8, facing +Z) and a floor panel (6 x 6 m, facing up, in front of the wall) of one of three kinds, under the declared
 corpus rig (sun 3 W/m2, constant environment 0.5) with DDGI (`--gi ddgi`): `unlit` (KHR_materials_unlit, colour 1), `emissive` (a lit black material

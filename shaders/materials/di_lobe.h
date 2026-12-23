@@ -178,7 +178,7 @@ inline float3 DI_FN(diBRDFLobe)(GPUDISurface surface, DISample s, float specular
             // emitter share of the sheen lobe is 1 (DI owns it), the material keeps its own emitter weights; the albedo
             // scaling is the min form of the notes.
             if ((kMaterialFeatures & MATERIAL_FEATURE_SHEEN) != 0u && lobe.sheen)
-                result = sheenLayerLight(result, n, v, s.wi, {lobe.sheenColor, lobe.sheenRoughness}, phosphor::SheenTable, incident);
+                result = sheenLayer(result, {lobe.sheenColor, lobe.sheenRoughness}, nl, nv, nh, incident, phosphor::SheenTable);
             // F15 closure (--specular-ms): the multiple-scattering lobe of the material under the sheen (same scaling), before the coat attenuation.
             if (lobe.specularMs && !((kMaterialFeatures & MATERIAL_FEATURE_ANISOTROPY) != 0u && lobe.aniso)) { // anisotropic lobes carry none (ADR-0007)
                 const float msRoughness = surface.roughness;

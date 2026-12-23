@@ -10,10 +10,8 @@ struct ReflectionSettings {
     u32 ssrSteps = 64, ssrBinarySteps = 5, flags = REFLECTION_ENABLE_RT|REFLECTION_ENABLE_SSR|REFLECTION_ENABLE_CACHE|REFLECTION_ENABLE_PROBES;
 };
 [[nodiscard]] bool validReflectionSettings(const ReflectionSettings&);
-// Outside diagnostics DDGI leaves the radiance cache empty, so its reflections must not look it up.
 [[nodiscard]] constexpr u32 reflectionGiFlags(GiMode gi) {
-    if(gi==GiMode::Off)return 0u;
-    return gi==GiMode::DDGI?REFLECTION_ENABLE_GI:REFLECTION_ENABLE_GI|REFLECTION_ENABLE_CACHE;
+    return (gi==GiMode::Off?0u:REFLECTION_ENABLE_GI)|(usesRadianceCache(gi)?REFLECTION_ENABLE_CACHE:0u);
 }
 // The optional work of a reflection frame: the passes whose output somebody reads. `flags` are the ones the kernels test.
 struct ReflectionWork { bool probe, preComposite, clear; };
