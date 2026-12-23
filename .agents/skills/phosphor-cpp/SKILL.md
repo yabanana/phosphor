@@ -9,6 +9,8 @@ Applica lo [stile del progetto](../../../engineering-style.md). Parti da una ver
 
 ## Confini e firme
 
+Segui il [ticket](../../../runbooks/controlli.md) se assegnato. Per un campo segnalato come solo scritto cerca anche `operator==` sintetizzato, hash, serializzazione e layout condiviso. Dimostra la lettura con due valori che cambiano l’esito. Per un controllo che cerca testo nel sorgente conserva il difetto con una prova sul chiamante prima di rimuoverlo.
+
 Parti da una funzione pura sui dati già disponibili. Per ogni stato persistente indica il seguito che renderebbe osservabile la sua perdita. Per bit, maschere e indici usa i tipi e le promozioni effettive. Dimostra i limiti prima di restringere o sommare. Distingui intervalli inclusivi di pass e intervalli semiaperti di byte con [le prove collegate ai sorgenti](../../../runbooks/dimostrazioni.md#cosa-viene-provato).
 
 Usa [la CLI](../../../runbooks/qualita.md) sul percorso concreto. `architecture` mostra quali header propagano una modifica. `dead-code` suggerisce candidati da verificare, comprese scritture che possono avere un lettore in MSL. Per overload, macro e ownership conferma con `run query`, `run tidy` o `run analyzer` sulla vera unità di compilazione.
