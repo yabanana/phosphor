@@ -8,6 +8,8 @@ Usa strumenti senza privilegi e percorsi reversibili. Proteggi file locali, proc
 
 ## Prima della consegna
 
+Per i [ticket](controlli.md) verifica `gate` sul ramo di arrivo ancora alla base concordata, poi registra l’integrazione reale. Allega l’export di `audit` e i riferimenti alle prove secondo il mandato. Una soglia mancata o un esito intermittente rimangono aperti. Il coordinatore registra separatamente i residui autorizzati e aggiorna la mappa dopo `close`. La CLI non concede permessi di pubblicazione.
+
 1. Verifica `git status --short`, diff completo, indice, nuovi file, link e `git diff --check`. Controlla l’effetto delle esclusioni locali. Per i soli link delle skill in `.claude/skills/` eventualmente ignorati aggiungi esplicitamente il singolo percorso previsto. Mantieni i testi originali delle skill vendorizzate e la loro licenza.
 2. Confronta richiesta, base e risultato. Ricontrolla tutte le configurazioni e gli artefatti accoppiati. Distingui scritto, verificato su CPU, verificato su dispositivo, integrato e accettato. Usa i nomi di stato del tracker effettivo. Una build verde copre solo i target eseguiti.
 3. Raccogli il [collaudo](collaudo.md), i limiti e i due esiti della [review](sviluppo.md#review-indipendente) dove dovuti. Nel ticket o dossier indica base, candidata, eventuale patch, revisore, comportamento, progetto, rilievi ed evidenza di chiusura. Riesamina delta e interazioni dopo ogni correzione o cambio di base.

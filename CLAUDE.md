@@ -137,6 +137,11 @@ phase wrapper when present. CPU-only writers follow their brief even when a
 generic example includes a renderer invocation. For historical measurements
 check the handoff and the binary revision before drawing conclusions.
 
+For new substantial changes follow the [ticket workflow](runbooks/controlli.md).
+Pass the frozen brief and required skills to each writer. Use a separate CPU
+worktree and check its actual cache and link graph with `./phosphor quality writer check`.
+Only the coordinator may run device checks or record integration.
+
 - macOS (real target): `cmake -S . -B build -G Ninja && cmake --build build && ./build/phosphor`
 - Linux / cloud sessions (no Mac, no GPU):
   ```bash
