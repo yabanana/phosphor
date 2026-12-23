@@ -39,9 +39,9 @@ MetalContext::MetalContext(CA::MetalLayer* layer, const std::string& libraryPath
     }
     apple9_  = device_->supportsFamily(MTL::GPUFamilyApple9);
     apple10_ = device_->supportsFamily(MTL::GPUFamilyApple10);
-    budget_  = MemoryBudget(device_->recommendedMaxWorkingSetSize(), detectTier(gpuName(), apple10_));
+    budget_  = MemoryBudget(device_->recommendedMaxWorkingSetSize());
     LOG_INFO("Metal device: %s (Apple9+: %s, Apple10+: %s), tier %s, working set %.1f GiB, engine budget %.1f GiB",
-             gpuName(), apple9_ ? "yes" : "no", apple10_ ? "yes" : "no", tierName(budget_.tier()),
+             gpuName(), apple9_ ? "yes" : "no", apple10_ ? "yes" : "no", hardwareTierName(gpuName(), apple10_),
              static_cast<double>(budget_.workingSet()) / (1ull << 30),
              static_cast<double>(budget_.engineLimit()) / (1ull << 30));
     if (!apple9_) {

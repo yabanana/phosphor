@@ -47,7 +47,7 @@ GpuMemory::~GpuMemory() {
     for (u32 c = 0; c < MEMORY_CATEGORY_COUNT; ++c) {
         if (stats_[c].count != 0) {
             LOG_WARN("GpuMemory: %u %s allocations (%llu bytes) still alive at shutdown", stats_[c].count,
-                     memoryCategoryName(static_cast<MemoryCategory>(c)),
+                     memoryCategoryInfo(static_cast<MemoryCategory>(c)).name,
                      static_cast<unsigned long long>(stats_[c].bytes));
         }
     }
@@ -116,45 +116,9 @@ bool GpuMemory::place(u64 size, u64 align, ResidencyClass cls, Placement& out) {
     return true;
 }
 
-namespace {
-
-// Tracy pool names (static strings, one per MemoryCategory).  Every resource
-// (standalone or placed in a heap page) is reported by its pointer and size
-// in its category pool.  Heaps themselves are reported in separate pools
-// (caller-owned heaps per category, internal pages in "GPU heap pages"), so
-// a page and the resources placed in it are never counted in one pool.
-[[maybe_unused]] const char* tracyPool(MemoryCategory category) {
-    switch (category) {
-    case MemoryCategory::Geometry:      return "GPU Geometry";
-    case MemoryCategory::Textures:      return "GPU Textures";
-    case MemoryCategory::Upload:        return "GPU Upload";
-    case MemoryCategory::Transient:     return "GPU Transient";
-    case MemoryCategory::RenderTargets: return "GPU Render targets";
-    case MemoryCategory::Scene:         return "GPU Scene";
-    case MemoryCategory::RayTracing:    return "GPU Ray tracing";
-    case MemoryCategory::Other:         return "GPU Other";
-    case MemoryCategory::COUNT:         break;
-    }
-    return "GPU ?";
-}
-
-[[maybe_unused]] const char* tracyHeapPool(MemoryCategory category) {
-    switch (category) {
-    case MemoryCategory::Geometry:      return "GPU heap Geometry";
-    case MemoryCategory::Textures:      return "GPU heap Textures";
-    case MemoryCategory::Upload:        return "GPU heap Upload";
-    case MemoryCategory::Transient:     return "GPU heap Transient";
-    case MemoryCategory::RenderTargets: return "GPU heap Render targets";
-    case MemoryCategory::Scene:         return "GPU heap Scene";
-    case MemoryCategory::RayTracing:    return "GPU heap Ray tracing";
-    case MemoryCategory::Other:         return "GPU heap Other";
-    case MemoryCategory::COUNT:         break;
-    }
-    return "GPU heap ?";
-}
-
-} // namespace
-
+// Tracy: every resource (standalone or placed in a heap page) is reported by its pointer and size in its category pool. Heaps are
+// reported in separate pools (caller-owned heaps per category, internal pages in "GPU heap pages"), so a page and the resources
+// placed in it are never counted in one pool.
 void GpuMemory::account(MTL::Resource* resource, MemoryCategory category) {
     const u32 c = static_cast<u32>(category);
     CategoryStats& s = stats_[c];
@@ -165,15 +129,15 @@ void GpuMemory::account(MTL::Resource* resource, MemoryCategory category) {
     if (traceGpuAllocations()) {
         const NS::String* label = resource->label();
         LOG_INFO("GPU allocation %llu (frame %llu): %s '%s' %llu bytes", static_cast<unsigned long long>(allocationCount_),
-                 static_cast<unsigned long long>(context_.frameIndex()), memoryCategoryName(category),
+                 static_cast<unsigned long long>(context_.frameIndex()), memoryCategoryInfo(category).name,
                  label ? label->utf8String() : "(no label)", static_cast<unsigned long long>(bytes));
     }
-    PH_ALLOC(resource, bytes, tracyPool(category));
+    PH_ALLOC(resource, bytes, memoryCategoryInfo(category).tracyPool);
 
     // Log when a category crosses into Warning or Over (once per crossing).
     const MemoryBudget::Level level = context_.budget().level(category, s.bytes);
     if (level > reportedLevel_[c]) {
-        LOG_WARN("GPU memory budget: %s at %.1f of %.1f MiB (%s)", memoryCategoryName(category),
+        LOG_WARN("GPU memory budget: %s at %.1f of %.1f MiB (%s)", memoryCategoryInfo(category).name,
                  static_cast<double>(s.bytes) / (1 << 20),
                  static_cast<double>(context_.budget().limit(category)) / (1 << 20),
                  level == MemoryBudget::Level::Over ? "over budget" : "warning");
@@ -186,7 +150,7 @@ void GpuMemory::unaccount(MTL::Resource* resource, MemoryCategory category) {
     CategoryStats& s = stats_[c];
     s.bytes -= viewParents_.contains(resource)?0:resource->allocatedSize();
     --s.count;
-    PH_FREE(resource, tracyPool(category));
+    PH_FREE(resource, memoryCategoryInfo(category).tracyPool);
     reportedLevel_[c] = std::min(reportedLevel_[c], context_.budget().level(category, s.bytes));
 }
 
@@ -369,9 +333,9 @@ MTL::Heap* GpuMemory::newPlacementHeap(u64 size, MemoryCategory category, const 
     ++allocationCount_;
     if (traceGpuAllocations())
         LOG_INFO("GPU allocation %llu (frame %llu): %s heap '%s' %llu bytes", static_cast<unsigned long long>(allocationCount_),
-                 static_cast<unsigned long long>(context_.frameIndex()), memoryCategoryName(category), label,
+                 static_cast<unsigned long long>(context_.frameIndex()), memoryCategoryInfo(category).name, label,
                  static_cast<unsigned long long>(heap->size()));
-    PH_ALLOC(heap, heap->size(), tracyHeapPool(category));
+    PH_ALLOC(heap, heap->size(), memoryCategoryInfo(category).tracyHeapPool);
     return heap;
 }
 
@@ -380,7 +344,7 @@ void GpuMemory::releaseHeap(MTL::Heap* heap, MemoryCategory category) {
     CategoryStats& s = stats_[static_cast<u32>(category)];
     s.bytes -= heap->size();
     --s.count;
-    PH_FREE(heap, tracyHeapPool(category));
+    PH_FREE(heap, memoryCategoryInfo(category).tracyHeapPool);
     context_.deferRelease(heap, heap);
 }
 

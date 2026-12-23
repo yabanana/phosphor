@@ -1298,7 +1298,7 @@ void Engine::fillMemoryInfo() {
     const GpuMemory& memory = context_->memory();
     const MemoryBudget& budget = context_->budget();
     MemoryPanelInfo& m = memoryInfo_;
-    m.tier            = tierName(budget.tier());
+    m.tier            = hardwareTierName(context_->gpuName(), context_->isApple10OrLater());
     m.workingSet      = budget.workingSet();
     m.engineLimit     = budget.engineLimit();
     m.deviceAllocated = context_->device()->currentAllocatedSize();

@@ -1,6 +1,5 @@
 #include "diagnostics/bench_report.h"
 
-#include "diagnostics/f16_report_state.h"
 #include "renderer/scene_upload_route.h"
 
 #include <algorithm>
@@ -271,7 +270,7 @@ static std::string memoryToJson(const MemoryReport& m) {
     for (u32 i = 0; i < MEMORY_CATEGORY_COUNT; ++i) {
         const MemoryCategoryReport& c = m.categories[i];
         if (i != 0) out += ", ";
-        out += std::string("\"") + f16MemoryCategoryKey(static_cast<MemoryCategory>(i)) + "\": {\"bytes_last\": " + jsonNum(c.bytesLast) +
+        out += std::string("\"") + memoryCategoryInfo(static_cast<MemoryCategory>(i)).key + "\": {\"bytes_last\": " + jsonNum(c.bytesLast) +
                ", \"count_last\": " + jsonNum(c.countLast) + ", \"bytes_max\": " + jsonNum(c.bytesMax) + "}";
     }
     return out + "}}";

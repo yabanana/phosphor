@@ -42,10 +42,6 @@ void fillF16ReportState(const LaunchOptions& options, const F16SceneFacts& facts
 /// `legacy forward path` for reason "forward path" (the option wins when both hold, as in fillF16ReportState).
 [[nodiscard]] std::string f16OpaqueBlendWarning(const LaunchOptions& options, bool visibilityPath, u32 instances);
 
-/// JSON key of a memory category in the report (`memory.categories.<key>`): the enum's identifier, not the display name of
-/// `memoryCategoryName` (which has spaces).
-[[nodiscard]] const char* f16MemoryCategoryKey(MemoryCategory category);
-
 /// Last value and maximum of GpuMemory per category over the measured frames (one `sample` per category per measured frame).
 struct F16MemorySamples {
     std::array<MemoryCategoryReport, MEMORY_CATEGORY_COUNT> categories{};
