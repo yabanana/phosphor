@@ -80,7 +80,7 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
     // bound (B-19), 1 - overlapDifferent otherwise (OPT-1 spike 5).
     std::vector<double> begin(n, 0.0), end(n, 0.0);
     double issued[2] = {0.0, 0.0};
-    double finished[2] = {0.0, 0.0};
+    double finished = 0;
     auto unitAt = [&](u32 position) -> size_t {
         return position < plan.unitOfPosition.size() ? plan.unitOfPosition[position] : ~size_t{0};
     };
@@ -99,27 +99,24 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
             if (producer == ~size_t{0} || producer >= n) continue;
             start = std::max(start, end[producer] + P.eventLatencyMs);
         }
-        double penalty = 0, concurrent = 0, latest = start;
+        double penalty = 0, latest = start;
         for (size_t j = 0; j < i; ++j) {
             if (out.units[j].queue != u.queue || end[j] <= start) continue;
             const double len = std::min(end[j] - start, u.ms);
             const UnitCost& o = out.units[j];
             const bool different = o.bound != u.bound && o.bound != Bound::Fixed && u.bound != Bound::Fixed;
             penalty += len * (1.0 - (different ? P.overlapDifferent : P.overlapSame));
-            concurrent += len;
             latest = std::max(latest, end[j]);
         }
-        u.overlapMs = std::min(concurrent, u.ms);
-        begin[i]    = start;
+        begin[i]  = start;
         // The penalties add up per concurrent unit; capped so that running beside them is never worse than waiting.
-        end[i]      = start + u.ms + std::min(penalty, latest - start);
-        issued[q]   = start;
-        finished[q] = std::max(finished[q], end[i]);
+        end[i]    = start + u.ms + std::min(penalty, latest - start);
+        issued[q] = start;
+        finished  = std::max(finished, end[i]);
     }
     // Cross-queue sharing: an instant in which both queues run is charged
-    // once, at the largest share among the pairs running.  Shares are below 1,
-    // so the frame never exceeds the sum of the units plus one event latency
-    // per cross-queue wait.
+    // once, at the largest share among the pairs running.  Every share is
+    // below 1: the frame stays within the bound of the header.
     std::vector<double> edges(begin);
     edges.insert(edges.end(), end.begin(), end.end());
     std::sort(edges.begin(), edges.end());
@@ -141,7 +138,7 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
         }
         shared += largest * (edges[k] - edges[k - 1]);
     }
-    out.frameMs      = std::max(finished[0], finished[1]) + shared;
+    out.frameMs      = finished + shared;
     out.heapBytes    = static_cast<double>(c.aliasing.heapSize);
     out.maxLiveBytes = static_cast<double>(c.aliasing.maxLiveSize);
     out.renderPasses = static_cast<u32>(c.renderGroups.size());

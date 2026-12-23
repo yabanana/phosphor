@@ -147,7 +147,6 @@ TEST_CASE("graph cost model: bytes, fixed costs and the frame") {
     for (const UnitCost& u : e.cost.units) {
         CHECK(u.ms >= u.memMs);                 // never below the bandwidth bound
         CHECK(u.ms >= u.fixedMs);
-        CHECK(u.overlapMs <= u.ms);
         sum += u.ms;
     }
     CHECK(e.cost.sumMs == doctest::Approx(sum));

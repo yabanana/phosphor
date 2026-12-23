@@ -70,7 +70,6 @@ struct UnitCost {
     double bytes = 0;
     double memMs = 0, aluMs = 0, geoMs = 0, fixedMs = 0;
     double ms    = 0;         // standalone: max(mem, alu + geo) + fixed
-    double overlapMs = 0;     // time run beside earlier units still running
     Bound  bound = Bound::Fixed;
 };
 
