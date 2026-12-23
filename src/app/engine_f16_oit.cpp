@@ -156,7 +156,7 @@ void Engine::loadF16TransparentList() {
     // Prewarm: the scene load waits for the final kernels.
     if (transparentKernelsWanted(facts)) mesh_->requestTransparentKernels(true);
     if (transparentKernelsWanted(facts)) mesh_->retargetTransparentKernels(transparentListBits(facts), true); // F16 ticket 24: the kernels of the scene's list bits, waited for
-    if (visibility_ && transparentKernelsWanted(facts)) visibility_->prewarmOverflowFallback(*store_);
+    if (transparentKernelsWanted(facts)) visibility_->prewarmOverflowFallback(*store_); // wanted only on the visibility path
     if (transparency_) transparency_->setListBits(transparentListBits(facts)); // F16 ticket 24: before requestAll / requestLit (14a: the lit pair carries the bits)
     if (transparency_ && (transparentKernelsWanted(facts) || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT)) transparency_->requestAll(true); // F16 ticket 09a: prewarm, a declared scene never defers (decision 11, R7); ticket 22: the always-present control requests 09a's three
     if (transparency_ && transparentKernelsWanted(facts)) transparency_->requestLit(true, store_->pipelineFeatureUnion()); // F16 ticket 14a: the lit pair of the scene's union and bits and the dummies, loading requests waited for (decision 11, R7); ticket 14b: the pipeline union (COLOR_0 / KHR_texture_transform markers)
