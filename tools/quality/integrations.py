@@ -171,18 +171,19 @@ def recorded_run(args, build, out):
            "--bench", str(args.bench or 5), "--scene", "procedural", "--render-path", "visibility",
            "--resolution", "1280x720", "--offscreen", "--fixed-timestep", "--no-vsync", "--no-ui",
            "--report", str(out / "report.json")]
+    # The first frame creates resources and a report must count none, so every recipe warms up.
     if name == "timing":
         require_file("tools/quiet_gate.py")
         cmd += ["--frames", "256", "--warmup", "128", "--gpu-timing-serial"]
         cmd = [*PY, "tools/quiet_gate.py", "--tag", str(out / "quiet.json"), "--require-quiet", "--", *cmd]
     elif name == "gputrace":
-        cmd += ["--frames", "16", "--warmup", "0", "--no-pipeline-archive",
+        cmd += ["--frames", "16", "--warmup", "1", "--no-pipeline-archive",
                 "--gpu-capture-frame", "10", "--gpu-capture-dir", str(out)]
         cmd = ["env", "MTL_CAPTURE_ENABLED=1", *cmd]
     elif name == "capture":
-        cmd += ["--frames", "16", "--warmup", "0", "--capture-sequence", str(out)]
+        cmd += ["--frames", "16", "--warmup", "1", "--capture-sequence", str(out)]
     else:
-        cmd += ["--frames", "8", "--warmup", "0", "--no-pipeline-archive"]
+        cmd += ["--frames", "8", "--warmup", "1", "--no-pipeline-archive"]
         cmd = ["env", "MTL_DEBUG_LAYER=1", "MTL_SHADER_VALIDATION=1", *cmd]
     return cmd
 

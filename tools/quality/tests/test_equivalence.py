@@ -208,6 +208,18 @@ class Equivalence(unittest.TestCase):
             (folder / "frame-000150.png").unlink()
         self.compare(status="incomplete", reason="Expected 2 captures")
 
+    def test_run_outside_a_named_preset(self):
+        for preset, status in (("", "pass"), (0, "incomplete"), (None, "incomplete")):
+            report = self.reports()
+            report["hardware"]["preset"] = preset
+            for folder in (self.a, self.b):
+                (folder / "report.json").write_text(json.dumps(report))
+            self.compare(status=status, reason="hardware.preset" if status != "pass" else "")
+        report["hardware"].update(preset="", physical_family="")
+        for folder in (self.a, self.b):
+            (folder / "report.json").write_text(json.dumps(report))
+        self.compare(status="incomplete", reason="hardware.physical_family")
+
     def test_single_run_validation(self):
         self.reports()
         with self.assertRaises(ValueError):
