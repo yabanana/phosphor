@@ -84,13 +84,14 @@ public:
 private:
     struct Record {
         EntityID entity = INVALID_ENTITY;
+        Trs pose; // the local transform; update() derives the next matrix from it
     };
 
     // mesh / ownMaterial: overrides applied after the random draws (the draw sequence never changes; ~0u / -1 = keep the draw).
-    EntityID createInstance(ECS& ecs, std::mt19937& rng, TransformComponent xf, const MotionComponent* motion,
-                            EntityID parent, u32 mesh = ~0u, int ownMaterial = -1);
-    EntityID createLeafRoot(ECS& ecs, std::mt19937& rng, u32 mesh = ~0u, int ownMaterial = -1);
-    void     mirrorSome(std::mt19937& rng, TransformComponent& xf) const;
+    Record createInstance(ECS& ecs, std::mt19937& rng, const Trs& pose, const MotionComponent* motion,
+                          EntityID parent, u32 mesh = ~0u, int ownMaterial = -1);
+    Record createLeafRoot(ECS& ecs, std::mt19937& rng, u32 mesh = ~0u, int ownMaterial = -1);
+    void     mirrorSome(std::mt19937& rng, Trs& pose) const;
 
     u32   instances_       = DEFAULT_INSTANCES;
     u32   meshes_          = DEFAULT_MESHES;

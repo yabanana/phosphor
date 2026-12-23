@@ -357,6 +357,12 @@ glm::quat orientation(const GlassObject& g) {
     if (g.shape == GlassObject::Shape::Pane) q = q * glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)); // the plane faces +Y: turn it to +Z
     return q;
 }
+
+Trs movingPanelPose(glm::vec3 centre) {
+    constexpr float size = TransmissionValidation::PanelSize;
+    return {centre, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)), {size, 1.0f, size}};
+}
+
 } // namespace
 
 TransmissionValidation::TransmissionValidation(std::string scenario, bool motion) : scenario_(std::move(scenario)), motion_(motion) {
@@ -388,12 +394,7 @@ void TransmissionValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     for (const GlassObject& g : s.glass) {
         const EntityID e = ecs.createEntity();
         glass_.push_back(e);
-        TransformComponent transform;
-        transform.position = g.center;
-        transform.rotation = orientation(g);
-        transform.scale = g.scale;
-        transform.updateMatrix();
-        ecs.addComponent(e, std::move(transform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{g.center, orientation(g), g.scale}.matrix()});
         MeshInstanceComponent instance;
         instance.meshHandle = g.shape == GlassObject::Shape::Sphere ? sphereMesh : g.shape == GlassObject::Shape::Cube ? cubeMesh : planeMesh;
         instance.materialIndex = materialIndex++;
@@ -443,12 +444,9 @@ void TransmissionValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     auto emitter = [&](glm::vec3 centre, float width, float height) {
         const EntityID e = ecs.createEntity();
         emitters_.push_back(e);
-        TransformComponent transform;
-        transform.position = centre;
-        transform.rotation = glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)); // faces +Z, towards the camera
-        transform.scale = {width, 1.0f, height};
-        transform.updateMatrix();
-        ecs.addComponent(e, std::move(transform));
+        // faces +Z, towards the camera
+        ecs.addComponent(e, TransformComponent{
+            .worldMatrix = Trs{centre, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)), {width, 1.0f, height}}.matrix()});
         MeshInstanceComponent instance;
         instance.meshHandle = planeMesh;
         instance.materialIndex = materialIndex++;
@@ -467,12 +465,8 @@ void TransmissionValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         // The moving light: one extra purely emissive panel, dynamic, not part of emitters() (the static backdrop).
         const EntityID e = ecs.createEntity();
         movingPanel_ = e;
-        TransformComponent transform;
-        transform.position = movingPanelCenter(0.0);
-        transform.rotation = glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0));
-        transform.scale = {PanelSize, 1.0f, PanelSize};
-        transform.updateMatrix();
-        ecs.addComponent(e, std::move(transform));
+        ecs.addComponent(e, TransformComponent{
+            .worldMatrix = movingPanelPose(movingPanelCenter(0.0)).matrix()});
         MeshInstanceComponent instance;
         instance.meshHandle = planeMesh;
         instance.materialIndex = materialIndex++;
@@ -517,12 +511,11 @@ glm::vec3 TransmissionValidation::movingPanelCenter(double t) {
 void TransmissionValidation::update(float dt, ECS& ecs) {
     if (!std::isfinite(dt) || dt < 0.0f) throw std::invalid_argument("Transmission fixture dt must be finite nonnegative");
     if (!motion_ || dt == 0.0f || movingPanel_ == INVALID_ENTITY) return;
+    const glm::vec3 old = movingPanelCenter(time_);
     time_ += dt;
     const glm::vec3 p = movingPanelCenter(time_);
-    if (std::as_const(ecs).getComponent<TransformComponent>(movingPanel_).position == p) return;
-    auto& t = ecs.getComponent<TransformComponent>(movingPanel_);
-    t.position = p;
-    t.updateMatrix();
+    if (p == old) return; // an unwritten transform keeps the pixel history
+    ecs.getComponent<TransformComponent>(movingPanel_).worldMatrix = movingPanelPose(p).matrix();
 }
 bool TransmissionValidation::scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const {
     cut = false; // a continuous orbit: never a camera cut

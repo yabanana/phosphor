@@ -87,8 +87,6 @@ add_executable(phosphor_tests
     test_atmosphere.cpp
     test_volume_oracle.cpp
     test_volumes.cpp
-    test_metalfx_denoise_contract.cpp
-    test_metalfx_fixture_oracle.cpp
     test_scene_check.cpp
     test_scene_extract.cpp
     test_scene_store.cpp
@@ -178,6 +176,8 @@ if(PYTHON3_EXECUTABLE)
         COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_pfm.py)
     add_test(NAME rf_07_python
         COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_refactor_identity.py)
+    add_test(NAME rf_07a_python
+        COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_temporal_reference.py)
     add_test(NAME f15_shadowed_hit_check_python
         COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_f15_shadowed_hit_check.py)
     add_test(NAME f13_reference_mirror_python

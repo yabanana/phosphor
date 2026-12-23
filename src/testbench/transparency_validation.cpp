@@ -1716,12 +1716,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
 
     auto instance = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
         const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = position;
-        transform.rotation = rotation;
-        transform.scale = scale;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation, scale}.matrix()});
         MeshInstanceComponent mi;
         mi.meshHandle = mesh_;
         mi.materialIndex = material;
@@ -1773,10 +1768,8 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                                         {PaneBSide, PaneBSide, 1.0f}, paneB));
         }
         const EntityID sun = ecs.createEntity();
-        TransformComponent sunTransform;
-        sunTransform.rotation = orientLight(glm::vec3(PaneRoomSunX, PaneRoomSunY, PaneRoomSunZ));
-        sunTransform.updateMatrix();
-        ecs.addComponent(sun, TransformComponent(sunTransform));
+        ecs.addComponent(sun, TransformComponent{
+            .worldMatrix = Trs{.rotation = orientLight(glm::vec3(PaneRoomSunX, PaneRoomSunY, PaneRoomSunZ))}.matrix()});
         LightComponent sunLight;
         sunLight.type      = LightType::Directional;
         sunLight.color     = glm::vec3(1.0f);
@@ -1784,10 +1777,8 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         ecs.addComponent(sun, LightComponent(sunLight));
         lit_.push_back(sun);
         const EntityID point = ecs.createEntity();
-        TransformComponent pointTransform;
-        pointTransform.position = {PaneRoomPointX, PaneRoomPointY, PaneRoomPointZ};
-        pointTransform.updateMatrix();
-        ecs.addComponent(point, TransformComponent(pointTransform));
+        ecs.addComponent(point, TransformComponent{
+            .worldMatrix = Trs{.position = {PaneRoomPointX, PaneRoomPointY, PaneRoomPointZ}}.matrix()});
         LightComponent pointLight;
         pointLight.type      = LightType::Point;
         pointLight.color     = glm::vec3(1.0f);
@@ -1861,12 +1852,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
 
         auto routeInstance = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
             const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = rotation;
-            transform.scale = scale;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+            ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation, scale}.matrix()});
             MeshInstanceComponent mi;
             mi.meshHandle = mesh;
             mi.materialIndex = material;
@@ -2027,12 +2013,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
         auto cubeInstance = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
             const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = rotation;
-            transform.scale = scale;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+            ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation, scale}.matrix()});
             MeshInstanceComponent mi;
             mi.meshHandle = cube;
             mi.materialIndex = material;
@@ -2097,12 +2078,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
         auto cubeInstance = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
             const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = rotation;
-            transform.scale = scale;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+            ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation, scale}.matrix()});
             MeshInstanceComponent mi;
             mi.meshHandle = cube;
             mi.materialIndex = material;
@@ -2145,11 +2121,8 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                 emitter.component.sizeEnd     = ForegroundEmitterRadius;
                 if (s.rasterEmitterSoft) emitter.component.softDistance = ForegroundEmitterSoftDistance; // F16 closure (27c case iv)
                 const EntityID e = ecs.createEntity();
-                TransformComponent transform;
-                transform.position = emitter.position;
-                transform.rotation = emitter.rotation;
-                transform.updateMatrix();
-                ecs.addComponent(e, TransformComponent(transform));
+                ecs.addComponent(e, TransformComponent{
+                    .worldMatrix = Trs{emitter.position, emitter.rotation}.matrix()});
                 ecs.addComponent(e, ParticleEmitterComponent(emitter.component));
                 lit_.push_back(e);
             }
@@ -2190,12 +2163,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         const u32 plane = scene.uploadMesh(planeMesh.positions, planeMesh.normals, planeMesh.tangents, planeMesh.uvs, planeMesh.indices);
         auto liquidInstance = [&](u32 mesh, glm::vec3 position, glm::vec3 scale, u32 material) {
             const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-            transform.scale = scale;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+            ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = position, .scale = scale}.matrix()});
             MeshInstanceComponent mi;
             mi.meshHandle = mesh;
             mi.materialIndex = material;
@@ -2232,12 +2200,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         // F16 ticket 14a: the lit rigs.  Instances first (no light takes a SceneStore slot), then the lights, in the brief's order.
         auto litInstance = [&](u32 mesh, glm::vec3 position, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
             const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-            transform.scale = scale;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+            ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = position, .scale = scale}.matrix()});
             MeshInstanceComponent mi;
             mi.meshHandle = mesh;
             mi.materialIndex = material;
@@ -2250,11 +2213,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         auto litLight = [&](LightType type, glm::vec3 position, glm::quat rotation, glm::vec3 colour, float intensity, float range, float inner,
                             float outer) {
             const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = rotation;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform));
+            ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation}.matrix()});
             LightComponent light;
             light.type = type;
             light.color = colour;
@@ -2270,12 +2229,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             // F16 ticket 15a: floor, pane (blended unless lit-shadow-opaque; none with /bg=1), a bar, a plate and a sphere (opaque casters), the sun.
             auto litPlaced = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
                 const EntityID e = ecs.createEntity();
-                TransformComponent transform;
-                transform.position = position;
-                transform.rotation = rotation;
-                transform.scale = scale;
-                transform.updateMatrix();
-                ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+                ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation, scale}.matrix()});
                 MeshInstanceComponent mi;
                 mi.meshHandle = mesh;
                 mi.materialIndex = material;
@@ -2307,12 +2261,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             // F16 ticket 16: ticket 18a's room (five opaque walls), three patches (blended unless gi-room-opaque; none with /bg=1), the sun.
             auto roomPlaced = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
                 const EntityID e = ecs.createEntity();
-                TransformComponent transform;
-                transform.position = position;
-                transform.rotation = rotation;
-                transform.scale = scale;
-                transform.updateMatrix();
-                ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+                ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation, scale}.matrix()});
                 MeshInstanceComponent mi;
                 mi.meshHandle = mesh;
                 mi.materialIndex = material;
@@ -2444,12 +2393,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                 for (glm::vec3& p : glass.positions) p = glm::vec3(p.x * r.size.x, p.y * r.size.y, 0.0f);
                 const u32 glassMesh = scene.uploadMesh(glass.positions, glass.normals, glass.tangents, glass.uvs, glass.indices);
                 const EntityID e = ecs.createEntity();
-                TransformComponent transform;
-                transform.position = r.centre;
-                transform.rotation = identity;
-                transform.scale    = glm::vec3(1.0f);
-                transform.updateMatrix();
-                ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+                ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{r.centre, identity}.matrix()});
                 MeshInstanceComponent mi;
                 mi.meshHandle    = glassMesh;
                 mi.materialIndex = addCostGlass(scene, s.costVolume);
@@ -2462,21 +2406,16 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             if (s.cost == CostParticles) {
                 for (const ParticleRigEmitter& emitter : costEmitters(s.costBigPool)) {
                     const EntityID e = ecs.createEntity();
-                    TransformComponent transform;
-                    transform.position = emitter.position;
-                    transform.rotation = emitter.rotation;
-                    transform.updateMatrix();
-                    ecs.addComponent(e, TransformComponent(transform));
+                    ecs.addComponent(e, TransformComponent{
+                        .worldMatrix = Trs{emitter.position, emitter.rotation}.matrix()});
                     ecs.addComponent(e, ParticleEmitterComponent(emitter.component));
                     lit_.push_back(e);
                 }
             }
         }
         sun_ = ecs.createEntity();
-        TransformComponent sunTransform;
-        sunTransform.rotation = orientLight(glm::vec3(CostSunX, CostSunY, CostSunZ));
-        sunTransform.updateMatrix();
-        ecs.addComponent(sun_, TransformComponent(sunTransform));
+        ecs.addComponent(sun_, TransformComponent{
+            .worldMatrix = Trs{.rotation = orientLight(glm::vec3(CostSunX, CostSunY, CostSunZ))}.matrix()});
         LightComponent sun;
         sun.type      = LightType::Directional;
         sun.color     = glm::vec3(1.0f);
@@ -2495,12 +2434,11 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         for (u32 row = 0; row < ActivationRows; ++row)
             for (u32 column = 0; column < ActivationColumns; ++column) {
                 const EntityID e = ecs.createEntity();
-                TransformComponent transform;
-                transform.position = {ActivationGridX0 + float(column) * ActivationSpacing, ActivationGridY0 + float(row) * ActivationSpacing, ActivationSphereZ};
-                transform.rotation = identity;
-                transform.scale    = glm::vec3(1.0f);
-                transform.updateMatrix();
-                ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+                ecs.addComponent(e, TransformComponent{
+                    .worldMatrix = Trs{
+                        {ActivationGridX0 + float(column) * ActivationSpacing,
+                         ActivationGridY0 + float(row) * ActivationSpacing, ActivationSphereZ},
+                        identity}.matrix()});
                 MeshInstanceComponent mi;
                 mi.meshHandle    = sphere;
                 mi.materialIndex = sphereMaterial;
@@ -2534,10 +2472,9 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             quad_ = instance({0.0f, ActivationCameraY, 0.0f}, identity, {TinyQuadSize, TinyQuadSize, 1.0f}, quadMaterial);
         }
         sun_ = ecs.createEntity();
-        TransformComponent sunTransform;
-        sunTransform.rotation = orientLight(glm::vec3(ActivationSunX, ActivationSunY, ActivationSunZ));
-        sunTransform.updateMatrix();
-        ecs.addComponent(sun_, TransformComponent(sunTransform));
+        ecs.addComponent(sun_, TransformComponent{
+            .worldMatrix = Trs{
+                .rotation = orientLight(glm::vec3(ActivationSunX, ActivationSunY, ActivationSunZ))}.matrix()});
         LightComponent sun;
         sun.type      = LightType::Directional;
         sun.color     = glm::vec3(1.0f);
@@ -2550,12 +2487,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         // cull-lit-*, the sun and the point light (a light entity takes no SceneStore slot).
         auto place = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
             const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = rotation;
-            transform.scale    = scale;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+            ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation, scale}.matrix()});
             MeshInstanceComponent mi;
             mi.meshHandle    = mesh;
             mi.materialIndex = material;
@@ -2567,11 +2499,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         };
         auto light = [&](LightType type, glm::vec3 position, glm::quat rotation, float intensity, float range) {
             const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = rotation;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform));
+            ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation}.matrix()});
             LightComponent component;
             component.type      = type;
             component.color     = glm::vec3(1.0f);
@@ -2670,11 +2598,8 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             const WorldRect r     = quadWorldRect(q);
             for (u32 k = 0; k < s.partialBursts; ++k) {
                 const EntityID e = ecs.createEntity();
-                TransformComponent transform;
-                transform.position = r.centre;
-                transform.scale    = {r.size.x, r.size.y, 1.0f};
-                transform.updateMatrix();
-                ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+                ecs.addComponent(e, TransformComponent{
+                    .worldMatrix = Trs{.position = r.centre, .scale = {r.size.x, r.size.y, 1.0f}}.matrix()});
                 MeshInstanceComponent mi;
                 mi.meshHandle    = gridMesh;
                 mi.materialIndex = material;
@@ -2694,11 +2619,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             // no SceneStore slot); teardown destroys lit_ (every entity outside blended_).
             const ParticleRigEmitter budget = ParticleValidation::spec("particles-budget").emitters.at(0);
             const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = budget.position;
-            transform.rotation = budget.rotation;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform));
+            ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{budget.position, budget.rotation}.matrix()});
             ecs.addComponent(e, ParticleEmitterComponent(budget.component));
             lit_.push_back(e);
         }
@@ -2739,10 +2660,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     // The lit variant's point light is created after every instance (a light entity takes no SceneStore slot).
     for (const MaterialPointLight& point : s.pointLights) {
         light_ = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = point.position;
-        transform.updateMatrix();
-        ecs.addComponent(light_, TransformComponent(transform));
+        ecs.addComponent(light_, TransformComponent{.worldMatrix = Trs{.position = point.position}.matrix()});
         LightComponent light;
         light.type = LightType::Point;
         light.color = glm::vec3(1.0f);
@@ -2921,12 +2839,7 @@ void TransparencyValidation::applyRouteHoldEdit(ECS& ecs, std::string_view kind)
     };
     const auto sphereEntity = [&](u32 material) {
         const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = {0.0f, RouteMixedPaneY, 0.0f};
-        transform.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-        transform.scale    = glm::vec3(1.0f);
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = {0.0f, RouteMixedPaneY, 0.0f}}.matrix()});
         MeshInstanceComponent mi;
         mi.meshHandle    = holdSphereMesh_;
         mi.materialIndex = material;
@@ -3011,13 +2924,11 @@ void TransparencyValidation::flipHoldVolumeSides() {
 EntityID TransparencyValidation::spawnGrowSphere(ECS& ecs, u32 index, bool blend) {
     // F16 closure (OIT5, second review 1(e)): small sphere `index` of activation-toggle/grow=1 (row by row), its own entity material.
     const EntityID e = ecs.createEntity();
-    TransformComponent transform;
-    transform.position = {ActivationGrowX0 + float(index % ActivationGrowColumns) * ActivationGrowSpacing,
-                          ActivationGrowY0 + float(index / ActivationGrowColumns) * ActivationGrowSpacing, ActivationGrowZ};
-    transform.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-    transform.scale    = glm::vec3(ActivationGrowScale);
-    transform.updateMatrix();
-    ecs.addComponent(e, TransformComponent(transform));
+    ecs.addComponent(e, TransformComponent{
+        .worldMatrix = Trs{
+            .position = {ActivationGrowX0 + float(index % ActivationGrowColumns) * ActivationGrowSpacing,
+                         ActivationGrowY0 + float(index / ActivationGrowColumns) * ActivationGrowSpacing, ActivationGrowZ},
+            .scale = glm::vec3(ActivationGrowScale)}.matrix()});
     MeshInstanceComponent mi;
     mi.meshHandle    = growMesh_;
     mi.materialIndex = 0;

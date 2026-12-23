@@ -104,9 +104,7 @@ inline bool giMerge(GPUGiReservoir& dst, const GPUGiReservoir& src, float receiv
 }
 inline bool giHistoryCompatible(const GPUGiReservoir& r, const GPUProbeGridParams& p,
                                 const GiReceiver& receiver, float positionTolerance, float normalCos=0.95f) {
-    return (r.flags&(GI_SAMPLE_VALID|GI_PROPOSAL_VALID)) && r.M && r.geometryRevision==p.geometryRevision &&
-        r.lightRevision==p.lightRevision && r.materialRevision==p.materialRevision &&
-        r.viewRevision==p.viewRevision && giFinite(receiver.position)&&giFinite(receiver.normal)&&
+    return (r.flags&(GI_SAMPLE_VALID|GI_PROPOSAL_VALID)) && r.M && r.viewRevision==p.viewRevision && giFinite(receiver.position)&&giFinite(receiver.normal)&&
         glm::length(giVector(r.sourcePosition)-receiver.position)<=positionTolerance &&
         glm::dot(giVector(r.sourceNormal),receiver.normal)>=normalCos;
 }

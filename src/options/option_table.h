@@ -2,8 +2,8 @@
 
 // What one command-line option is, and the readers that rows of the option table are built from.
 
-#include "core/launch_options.h"
 #include "core/types.h"
+#include "options/launch_options.h"
 
 #include <array>
 #include <charconv>

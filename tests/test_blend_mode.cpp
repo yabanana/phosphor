@@ -1,10 +1,10 @@
 // F16 ticket 06: blend mode end to end (description, file, glTF loader, GPU flag).  Expected values come from the glTF 2.0
 // alphaMode rules (cutoff only for MASK, BLEND has no cutoff), from the spec's version rule (version-1 files load unchanged)
 // and from the flag bit numbering of gpu_types.h, not from the code under test.
-#include "core/launch_options.h"
 #include "diagnostics/bench_report.h"
 #include "diagnostics/f16_report_state.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/material_description.h"
 #include "renderer/material_description_io.h"

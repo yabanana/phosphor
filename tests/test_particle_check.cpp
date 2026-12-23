@@ -4,7 +4,7 @@
 
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
 #include "renderer/emitter_table.h"
@@ -448,9 +448,7 @@ namespace {
 
 EntityID addPlain(ECS& ecs, float rate, u32 seed) {
     const EntityID e = ecs.createEntity();
-    TransformComponent t;
-    t.updateMatrix();
-    ecs.addComponent(e, TransformComponent(t));
+    ecs.addComponent(e, TransformComponent{});
     ParticleEmitterComponent c;
     c.rate = rate;
     c.seed = seed;

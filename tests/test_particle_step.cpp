@@ -2,8 +2,8 @@
 
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/emitter_table.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/particle_layout.h"
@@ -206,9 +206,7 @@ ParticleEmitterComponent plainSpec(float rate = 60.0f, u32 seed = 1) {
 
 EntityID addPlain(ECS& ecs, const ParticleEmitterComponent& c) {
     const EntityID e = ecs.createEntity();
-    TransformComponent t;
-    t.updateMatrix();
-    ecs.addComponent(e, TransformComponent(t));
+    ecs.addComponent(e, TransformComponent{});
     ecs.addComponent(e, ParticleEmitterComponent(c));
     return e;
 }

@@ -229,7 +229,7 @@ def capture(binary, folder, path, name, gltf, pitch=0, shadows="rt"):
                "--resolution", f"{RES[0]}x{RES[1]}", "--warmup", "16", "--frames", "2", "--fixed-timestep", "--offscreen", "--no-ui", "--no-vsync", "--no-gpu-timing",
                "--pipeline-sync", "--report", str(out) + ".json", "--capture", str(out) + ".png", *spec["extra"]]
     else:
-        cmd = [str(binary), "--bench", "4", "--scene", str(gltf), "--corpus-rig", f"0,{pitch}", "--rt", "on", *(["--shadows", "csm", "--shadow-cache", "on"] if shadows == "cache" else ["--shadows", shadows]), "--lighting", "restir", "--gi", "off",
+        cmd = [str(binary), "--bench", "4", "--scene", str(gltf), "--corpus-rig", f"0,{pitch}", "--rt", "on", "--shadows", shadows, "--lighting", "restir", "--gi", "off",
                "--reflections", "rt", "--ao", "off", "--lighting-denoise", "custom", "--tonemap", "aces", "--post", "--upscaler", "native",
                "--render-path", "visibility", "--geometry-path", "mesh", "--resolution", f"{RES[0]}x{RES[1]}", "--warmup", "48", "--frames", "1",
                "--fixed-timestep", "--offscreen", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--capture-linear", str(out) + ".pfm", *spec["extra"]]
@@ -484,7 +484,7 @@ def verify(out):
         good = a >= 0.995 and ca < 0.9
         lines.append(f"{path} CUTOUT: mask agreement {a * 100:.2f} % of {n} pixels (>= 99.5), control {ca * 100:.2f} % (must be < 90) -> {'PASS' if good else 'FAIL'}")
         ok = ok and good
-    for mode in ("rt", "csm", "cache") if "mesh" in PATHS else ():
+    for mode in ("rt", "csm") if "mesh" in PATHS else ():
         if not (out / f"mesh-shadow-{mode}.pfm").exists():
             lines.append(f"mesh SHADOW {mode}: captures missing"); ok = False; continue
         cut, vis, lit, ccut = shadow_scores(out, mode)
@@ -588,7 +588,7 @@ def main():
                     continue
                 code = capture(args.binary, out, path, name, out / f"{name}.gltf", pitch=30 if name.startswith("mirror") else 0)
                 print(f"{path}-{name}: exit {code}", flush=True)
-        for mode in ("rt", "csm", "cache") if "mesh" in PATHS else ():
+        for mode in ("rt", "csm") if "mesh" in PATHS else ():
             for control in (False, True):
                 name = f"shadow-{mode}" + ("-control" if control else "")
                 (out / f"{name}.gltf").write_text(json.dumps(scene_shadow(not control)))

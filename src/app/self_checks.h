@@ -22,8 +22,6 @@ class GpuSceneChecker;
 class MeshRenderer;
 class MeshletChecker;
 class MetalTextureManager;
-class MetalfxDenoise;
-class MetalfxDenoiseFixture;
 class OpaqueDepthCopy;
 class ParticlePasses;
 class PostProcessor;
@@ -55,8 +53,6 @@ struct CheckedModules {
     GiPasses*               gi = nullptr;
     ReflectionPasses*       reflections = nullptr;
     AtmospherePasses*       atmosphere = nullptr;
-    MetalfxDenoise*         denoised = nullptr;
-    MetalfxDenoiseFixture*  denoisedFixture = nullptr;
     ParticlePasses*         particles = nullptr;
     DecalPasses*            decals = nullptr;
     OpaqueDepthCopy*        depthCopy = nullptr;

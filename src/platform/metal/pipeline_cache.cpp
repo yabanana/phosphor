@@ -1,9 +1,6 @@
 #include "platform/metal/temporal_worker.h"
 #include <MetalFX/MetalFX.hpp>
 #include "platform/metal/pipeline_cache.h"
-#ifdef PHOSPHOR_METALFX_DENOISED_GATEWAY_AVAILABLE
-#include <MetalFX/MTL4FXTemporalDenoisedScaler.hpp>
-#endif
 
 #include "core/log.h"
 #include "core/profile.h"
@@ -407,36 +404,6 @@ void PipelineCache::retireTemporalScaler(std::shared_ptr<MTL4FX::TemporalScaler>
         pool->release();
     });
 }
-
-#ifdef PHOSPHOR_METALFX_DENOISED_GATEWAY_AVAILABLE
-std::future<std::shared_ptr<MTL4FX::TemporalDenoisedScaler>>
-PipelineCache::requestTemporalDenoisedScaler(MTLFX::TemporalDenoisedScalerDescriptor* descriptor) {
-    auto promise=std::make_shared<std::promise<std::shared_ptr<MTL4FX::TemporalDenoisedScaler>>>();
-    auto future=promise->get_future();
-    // Copy synchronously: the caller releases its descriptor after this returns.
-    auto copy=std::shared_ptr<MTLFX::TemporalDenoisedScalerDescriptor>(descriptor->copy(),[](auto* p){p->release();});
-    queue_->submit(pipe::CompilePriority::Urgent,[this,promise,copy]{
-        auto* pool=NS::AutoreleasePool::alloc()->init();
-        MTL4FX::TemporalDenoisedScaler* raw=nullptr;
-        try {std::lock_guard sdkFactoryLock(sdkFactoryMutex_);raw=copy->newTemporalDenoisedScaler(context_.device(),compiler_);}
-        catch(...) {pool->release();promise->set_exception(std::current_exception());return;}
-        pool->release();
-        // F13 uses its separately verified POD timing-record retirement.
-        // This is not the F8 temporal scaler self-reference workaround.
-        try {
-            promise->set_value(metalfx::adoptTemporalDenoisedScaler(raw));
-        } catch(...) {promise->set_exception(std::current_exception());}
-    });
-    return future;
-}
-void PipelineCache::retireTemporalDenoisedScaler(std::shared_ptr<MTL4FX::TemporalDenoisedScaler> scaler) {
-    if(!scaler)return;
-    // Adapter deferred this until all GPU consumers completed.
-    queue_->submit(pipe::CompilePriority::Prewarm,[scaler=std::move(scaler)]()mutable{
-        auto* pool=NS::AutoreleasePool::alloc()->init();scaler.reset();pool->release();
-    });
-}
-#endif
 
 std::future<std::shared_ptr<TemporalWorker>>
 PipelineCache::requestTemporalWorker(std::shared_ptr<TemporalWorker> worker) {

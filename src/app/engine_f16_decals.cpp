@@ -1,6 +1,5 @@
 // F16 decal lane: the Engine members of the decal tile mask (ticket 37 first: the "Decal tile mask" pass; 38b1 / 38c / 41 extend it).
 #include "app/engine.h"
-#include "core/launch_options_f16.h"
 #include "core/log.h"
 #include "diagnostics/bench_report.h"
 #include "pipeline/forward_variants.h"
@@ -49,8 +48,10 @@ bool requestDecalSites(bool requestGuides, VisibilityRenderer& visibility, Direc
 void Engine::initF16Decals() {
     // Only on the visibility path without a graph scenario, with `--decals on` and neither option that owns the shading of the
     // surface (03's report reasons "forward path", "off", "tile resolve", "adaptive shading"); nothing is allocated or requested here.
-    const bool classNoMarker = decalClassNoMarker(std::getenv(kDecalClassNoMarkerDiagnostic), options_); // F16 ticket 38b2: test-only control; a misuse throws before anything is built (main prints the [ERROR] Fatal line)
-    if (!visibility_ || scenario_ || !options_.decals || options_.tileResolve || options_.adaptiveShading) return;
+    // Test-only control; a misuse throws before anything is built (main prints the [ERROR] Fatal line).
+    const bool available = visibility_ && !scenario_ && options_.decals && !options_.tileResolve && !options_.adaptiveShading;
+    const bool classNoMarker = decalClassNoMarker(std::getenv(kDecalClassNoMarkerDiagnostic), available, options_.materialBinning);
+    if (!available) return;
     DecalPasses::Config config;
     config.debugDecals = options_.debugDecals;
     config.corruptMask = options_.debugDecalsCorrupt == DECAL_CORRUPT_MASK;
@@ -87,7 +88,7 @@ void Engine::loadF16Decals() {
     if (activeBench_ && activeBench_->createsDecalsLate()) decals_->reserve(width, height);
     // F16 ticket 38b1: prewarm the DECALS site handles (requested, never waited for); prepareF16Decals asks isFinal every frame.
     if (decals_->hasRows() && visibility_) {
-        (void)requestDecalSites(decalGuidesRequested(directLighting_ != nullptr, options_), *visibility_, directLighting_.get(), *pipelines_, *store_);
+        (void)requestDecalSites(decalGuidesRequested(directLighting_ != nullptr, options_.debugDecalsCorrupt), *visibility_, directLighting_.get(), *pipelines_, *store_);
         // F16 R7 (second review, finding 4): a routed-only scene whose guide appears at run time serves the full-union DECALS producers.
         if (directLighting_) directLighting_->prewarmDecalActivation(*store_);
     }
@@ -106,7 +107,7 @@ void Engine::prepareF16Decals(FrameConstants& constants, u32 slot, u32 renderWid
     constants.decalFrame = 0; // the value of every frame without the pass: the uploaded constants stay byte-identical
     if (!decals_) return;
     // F16 ticket 38b1: the DECALS site handles of the frame (requested, never served here) decide the presence together with 37's kernels.
-    const bool requestGuides = decalGuidesRequested(directLighting_ != nullptr, options_);
+    const bool requestGuides = decalGuidesRequested(directLighting_ != nullptr, options_.debugDecalsCorrupt);
     bool sitesReady = false;
     if (decals_->hasRows() && visibility_) sitesReady = requestDecalSites(requestGuides, *visibility_, directLighting_.get(), *pipelines_, *store_);
     decals_->setSitesReady(sitesReady);

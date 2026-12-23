@@ -1,5 +1,5 @@
 #pragma once
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "platform/metal/rt_consumer.h"
 #include "renderer/history_registry.h"
 #include "renderer/overflow_skip.h"
@@ -31,11 +31,6 @@ public:
         GPUShadowParams parameters{};
     };
     [[nodiscard]] ReadResources readResources() const;
-    struct CacheState {
-        bool enabled=false;
-        u32 readyTiles=0, currentTiles=0, updates=0, updateBudget=0;
-        u32 staticCasters=0, dynamicCasters=0;
-    }; // CPU admission state, not a GPU time or completion measurement
     ShadowPasses(MetalContext&, PipelineCache&, SceneRenderer&, MeshRenderer&, VisibilityRenderer&,
                  AccelerationStructures*, const LaunchOptions&);
     ~ShadowPasses();
@@ -54,7 +49,6 @@ public:
     [[nodiscard]] u64 version() const;
     [[nodiscard]] bool check(u32 slot) const;
     [[nodiscard]] GPUShadowCounters counters(u32 slot) const;
-    [[nodiscard]] CacheState cacheState(u32 view) const;
     // F16 ticket 13a: the skip twin of the "Indexed overflow receiver prepass" pipeline (transparent instances are not rasterised by this pass).
     /// Arms the twin request of whatever this pass serves; `loading` also requests and waits for the twin of the base receiver pipeline (scene load).
     /// `listBits`: the frame's transparentListBits (ticket 24).

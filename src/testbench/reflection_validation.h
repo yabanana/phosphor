@@ -6,6 +6,7 @@
 #include <vector>
 
 namespace phosphor {
+struct Trs;
 // F13 analytic corpus, WRITTEN / NON VERIFIED. Root registers this subclass
 // for --reflection-scene NAME on bench6. All distances are WORLD metres; RGB
 // factors/emission are linear. Every mesh is visible AND casts shadows so the
@@ -40,7 +41,7 @@ public:
 private:
     EntityID mesh(ECS&,u32,glm::vec3 position,glm::vec3 fullSize,glm::quat rotation,
                   glm::vec3 color,float metallic,float roughness,glm::vec3 emission=glm::vec3(0),bool isStatic=true);
-    void move(ECS&,EntityID,glm::vec3,glm::quat);
+    void move(ECS&,EntityID,const Trs& pose);
     std::string scenario_,name_;
     std::vector<EntityID> entities_,roughness_;
     u32 plane_=~0u,cube_=~0u,sphere_=~0u;

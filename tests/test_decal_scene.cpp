@@ -42,12 +42,7 @@ std::mt19937 seededRng(u32 seed) { return std::mt19937(seed); }
 // A decal with an integer translation and unit scale: its inverse is exact in float, so expected rows can be built by hand.
 EntityID createTransformed(ECS& ecs, const glm::vec3& position, const glm::quat& rotation, const glm::vec3& scale) {
     const EntityID e = ecs.createEntity();
-    TransformComponent t;
-    t.position = position;
-    t.rotation = rotation;
-    t.scale = scale;
-    t.updateMatrix();
-    ecs.addComponent(e, TransformComponent(t));
+    ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation, scale}.matrix()});
     return e;
 }
 

@@ -132,7 +132,7 @@ const MaterialSupportTable& currentSupportTable() {
         // order independent; non-transmissive casters (opaque or alpha-masked) stop the ray; the shadow is NOT shifted by refraction (a planar
         // slab shifts it by centimetres) and focuses no light (caustics).  F15.1 (ticket 15): the CSM path draws transmissive casters into a
         // per-cascade transmittance map (one layer per texel, resolution of the cascade), alpha-masked ones too with their cut-out texels
-        // discarded (F16 ticket 44a); the map is drawn every frame also with --shadow-cache on (F15 closure, ticket 44b).  Ticket 20 measured
+        // discarded (F16 ticket 44a).  Ticket 20 measured
         // it on 2 cm curved glass: the default 2048 map loses the shadow (T = 1.03), an 8192 map gives T = 0.47 against 0.39 for RT.
         // The froxel fog without RT (fogCsm, shaders/fog.metal) reads only the opaque depth maps: glass drawn into the map casts no fog shadow.
         FeatureSupportEntry& transmission = t.features[static_cast<u32>(MaterialFeature::Transmission)];
@@ -174,7 +174,6 @@ const MaterialSupportTable& currentSupportTable() {
             "no_decals_on_blended_surfaces;"
             "no_depth_or_motion_written;"
             "lit_blended_surfaces_not_under_metalfx_temporal;"
-            "metalfx_temporal_denoised_composited_with_reactive_1;"
             "runtime_blend_edit_held_until_pipelines_final_counted;"
             "legacy_forward_path_renders_opaque;"
             "csm_lookup_on_transparent_fragments_single_cascade_no_blend";
@@ -194,7 +193,6 @@ const MaterialSupportTable& currentSupportTable() {
             "liquid_thickness_from_one_scene_depth_lookup_exact_for_plane_parallel_layer;"
             "liquid_depth_lookup_at_own_pixel_not_refracted_texel;"
             "glass_opaque_to_ao_gi_fog_reflection_rays;"
-            "refused_with_metalfx_temporal_denoised;"
             "not_validated_under_metalfx_temporal;"
             "raster_transport_under_fog_measured_not_validated";
         t.dispersion.level = SupportLevel::Approximated;
