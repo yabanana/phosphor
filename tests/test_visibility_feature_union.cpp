@@ -3113,6 +3113,29 @@ TEST_CASE("F16 R7 residual review 4: the held deltas apply all at once or none, 
         CHECK(h.w.store.heldEditCount() == 0u);
         CHECK(h.w.store.pipelineFeatureUnion() == post);
     }
+    SUBCASE("a delta the gate covers applies alone while a volume of the same sync waits for the depth copy") {
+        World w;
+        const u32 volume = w.library({"volume", false, false, false, 0u});
+        const u32 pane   = w.library({"pane", false, false, false, 0u});
+        w.instance(volume);
+        w.instance(pane);
+        w.store.setTransmissionRouting(true, true);
+        syncChecked(w);
+        w.store.setRoutedBlendGate(true, ~0u, false);
+        editLibrary(w, volume, [](MaterialDescription& d) {
+            d.transmission = TransmissionBlock{1.0f};
+            d.volume       = VolumeBlock{1.0f};
+        });
+        editLibrary(w, pane, [](MaterialDescription& d) { d.transmission = TransmissionBlock{1.0f}; });
+        syncChecked(w);
+        CHECK(w.store.materialHeld(volume));
+        CHECK_FALSE(w.store.materialHeld(pane));
+        CHECK(w.store.rasterTransportInstances() == 1u);
+        w.store.setRoutedBlendGate(true, ~0u, true);
+        syncChecked(w);
+        CHECK(w.store.heldEditCount() == 0u);
+        CHECK(w.store.rasterTransportInstances() == 2u);
+    }
 }
 
 TEST_CASE("F16 R7 residual review 2: a scene without a blended material -- no BLEND forms waited for, nothing drawn is re-held") {

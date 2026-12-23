@@ -34,6 +34,11 @@ Drawn library(std::initializer_list<u32> flags) {
 const Gates OPEN{.routing = true};
 const Gates CLOSED{.blendOpen = false, .routedOpen = false, .routing = true};
 
+// Rebuilds of a scene that drew routed instances, volumes among them or not, under the union of a liquid.
+constexpr u32 LIQUID_UNION = MATERIAL_FEATURE_TRANSMISSION | MATERIAL_FEATURE_VOLUME;
+const Rebuild DREW_VOLUME{.active = true, .hasDrawn = true, .routed = true, .volume = true, .unionBits = LIQUID_UNION};
+const Rebuild DREW_NO_VOLUME{.active = true, .hasDrawn = true, .routed = true, .unionBits = LIQUID_UNION};
+
 } // namespace
 
 TEST_CASE("rf.79.material_rule") {
@@ -44,6 +49,8 @@ TEST_CASE("rf.79.material_rule") {
         u32  applied, desired;
         bool used;
         bool hold, routeHold, keepForm;
+        Rebuild rebuild{};
+        u32 drawnBefore = 0; // during a rebuild, the own record of an entity
     };
     Drawn drawsLiquid           = library({LIQUID});
     drawsLiquid.routedInstances = drawsLiquid.volumeInstances = 1;
@@ -64,13 +71,21 @@ TEST_CASE("rf.79.material_rule") {
         {"the gate covers this union", exactUnion, library({COAT, COAT}), COAT, COAT | BLEND, true, false, false, false},
         {"a routed form added waits whole", CLOSED, library({0}), 0, LIQUID, true, false, true, true},
         {"a routed form already drawn applies", CLOSED, drawsLiquid, 0, LIQUID, true, false, false, false},
+        {"a routed form the open half covers applies", OPEN, library({0}), 0, LIQUID, true, false, false, false},
         {"unused material, routed form added", CLOSED, library({LIQUID, 0}), 0, LIQUID, false, false, false, false},
         {"unused material that would move the union", CLOSED, library({0}), 0, LIQUID, false, false, true, true},
+        {"a rebuild: a volume waits when none was drawn", CLOSED, {}, 0, LIQUID, false, false, true, true, DREW_NO_VOLUME, TRANS | THICK},
+        {"a rebuild: a volume applies when one was drawn", CLOSED, {}, 0, LIQUID, false, false, false, false, DREW_VOLUME, TRANS | THICK},
+        {"a rebuild: a drawn BLEND bit is not new", CLOSED, {}, 0, BLEND, false, false, false, false, DREW_VOLUME, BLEND},
     };
     for (const Row& r : rows) {
         INFO(std::string(r.name));
-        const GPUMaterial  applied = record(r.applied), desired = record(r.desired);
-        const MaterialHold h = materialEdit(r.gates, r.drawn, {}, {.applied = applied, .desired = desired, .used = r.used});
+        const GPUMaterial  applied = record(r.applied), desired = record(r.desired), before = record(r.drawnBefore);
+        const bool         rebuilt = r.rebuild.active;
+        const MaterialHold h = materialEdit(r.gates, r.drawn, r.rebuild,
+                                            {.applied = applied, .desired = desired, .used = r.used, .ownSlot = rebuilt,
+                                             .freshSlot = rebuilt, .drawnBlended = rebuilt && (r.drawnBefore & BLEND) != 0u,
+                                             .drawnBefore = rebuilt ? &before : nullptr});
         CHECK(h.hold == r.hold);
         CHECK(h.routeHold == r.routeHold);
         CHECK(h.keepForm == r.keepForm);
@@ -85,6 +100,7 @@ TEST_CASE("rf.79.placement_rule") {
         u32  flags;
         bool own, unchanged;
         bool hold;
+        Rebuild rebuild{};
     };
     Drawn drawsLiquid           = library({LIQUID});
     drawsLiquid.routedInstances = drawsLiquid.volumeInstances = 1;
@@ -93,15 +109,18 @@ TEST_CASE("rf.79.placement_rule") {
         {"an opaque library material is placed", CLOSED, library({0}), 0, false, false, false},
         {"a routed material waits for the routed half", CLOSED, library({LIQUID}), LIQUID, false, false, true},
         {"a routed material already drawn is placed", CLOSED, drawsLiquid, LIQUID, false, false, false},
+        {"a routed material the open half covers is placed", OPEN, library({LIQUID}), LIQUID, false, false, false},
         {"an entity keeps what it draws", CLOSED, library({LIQUID}), LIQUID, false, true, false},
         {"an own blended record that moves the union waits", CLOSED, library({0}), BLEND | COAT, true, false, true},
         {"an own blended record under open gates is placed", OPEN, library({0}), BLEND | COAT, true, false, false},
+        {"a rebuild: a volume waits when none was drawn", CLOSED, {}, LIQUID, false, false, true, DREW_NO_VOLUME},
+        {"a rebuild: a volume is placed when one was drawn", CLOSED, {}, LIQUID, false, false, false, DREW_VOLUME},
     };
     for (const Row& r : rows) {
         INFO(std::string(r.name));
         const GPUMaterial   m = record(r.flags);
         const PlacementHold h =
-            placement(r.gates, r.drawn, {}, {.record = m, .ownRecord = r.own, .freshSlot = r.own, .unchanged = r.unchanged});
+            placement(r.gates, r.drawn, r.rebuild, {.record = m, .ownRecord = r.own, .freshSlot = r.own, .unchanged = r.unchanged});
         CHECK(h.hold == r.hold);
         CHECK_FALSE(h.kept);
     }
