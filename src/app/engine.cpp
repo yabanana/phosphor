@@ -645,7 +645,7 @@ bool Engine::step() {
     const float measuredDt = timer_->getDeltaTime();
     const float simDt = options_.fixedTimestep ? 1.0f / 60.0f : measuredDt;
     const bool presented = frame(simDt);
-    input_->resetFrameState();
+    input_->resetMotion();
     if (presented && options_.simulatePressure) {
         ++simulatedFrames_;
         if (simulatedFrames_ == 10) pressure_->simulate(MemoryPressureMonitor::Level::Warning);
@@ -1084,30 +1084,26 @@ void Engine::processEvents() {
             break;
         }
 
-        if ((keyboardEvent && io.WantCaptureKeyboard) || (mouseEvent && io.WantCaptureMouse)) {
-            continue;
-        }
-        input_->processEvent(event);
+        const bool captured = (keyboardEvent && io.WantCaptureKeyboard) || (mouseEvent && io.WantCaptureMouse);
+        if (input_->processEvent(event, captured)) handleShortcut(event.key.scancode);
     }
-    handleShortcuts();
 }
 
-void Engine::handleShortcuts() {
-    if (input_->isKeyPressed(SDL_SCANCODE_ESCAPE)) {
+void Engine::handleShortcut(SDL_Scancode key) {
+    const int bench = key - SDL_SCANCODE_1;
+    if (bench >= 0 && bench < testBenchCount()) {
+        const auto type = static_cast<TestBenchType>(bench);
+        if (type != currentBench_) pendingBench_ = type;
+    } else if (key == SDL_SCANCODE_ESCAPE) {
         running_ = false;
-    }
-    for (int i = 0; i < testBenchCount(); ++i) {
-        if (input_->isKeyPressed(static_cast<SDL_Scancode>(SDL_SCANCODE_1 + i))) {
-            const auto type = static_cast<TestBenchType>(i);
-            if (type != currentBench_) pendingBench_ = type;
-        }
-    }
-    if (input_->isKeyPressed(SDL_SCANCODE_F1)) settings_.debugMode = 0;
-    if (input_->isKeyPressed(SDL_SCANCODE_F2)) settings_.debugMode = 1;
-    if (input_->isKeyPressed(SDL_SCANCODE_F3)) settings_.debugMode = 2;
-    if (input_->isKeyPressed(SDL_SCANCODE_F12)) {
-        if (!captures_->requestGpuCapture("key"))
-            LOG_WARN("F12: GPU capture needs --gpu-capture (the capture layer is inserted at launch)");
+    } else if (key == SDL_SCANCODE_F1) {
+        settings_.debugMode = 0;
+    } else if (key == SDL_SCANCODE_F2) {
+        settings_.debugMode = 1;
+    } else if (key == SDL_SCANCODE_F3) {
+        settings_.debugMode = 2;
+    } else if (key == SDL_SCANCODE_F12 && !captures_->requestGpuCapture("key")) {
+        LOG_WARN("F12: GPU capture needs --gpu-capture (the capture layer is inserted at launch)");
     }
 }
 

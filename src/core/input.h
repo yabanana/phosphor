@@ -8,28 +8,24 @@
 
 namespace phosphor {
 
+/// What the user holds down now, and what the mouse did since the last resetMotion().
 class Input {
 public:
-    void processEvent(const SDL_Event& event);
-    void resetFrameState();
+    /// Returns true when a key goes down, once for a held key. `captured`: the UI owns this event. A release always counts, or a key
+    /// held when the UI takes the focus would stay down.
+    bool processEvent(const SDL_Event& event, bool captured);
+    void resetMotion();
 
     bool      isKeyDown(SDL_Scancode key) const;
-    bool      isKeyPressed(SDL_Scancode key) const;
-    glm::vec2 getMouseDelta() const;
-    glm::vec2 getMousePosition() const;
     bool      isMouseButtonDown(u32 button) const;
-    f32       getScrollDelta() const;
+    glm::vec2 getMouseDelta() const { return mouseDelta_; }
+    f32       getScrollDelta() const { return scrollDelta_; }
 
 private:
-    static constexpr u32 KEY_COUNT = SDL_SCANCODE_COUNT;
-
-    std::array<bool, KEY_COUNT> currentKeys_{};
-    std::array<bool, KEY_COUNT> previousKeys_{};
-
-    glm::vec2 mousePosition_{0.0f, 0.0f};
+    std::array<bool, SDL_SCANCODE_COUNT> keys_{};
+    u32       mouseButtons_ = 0;
     glm::vec2 mouseDelta_{0.0f, 0.0f};
     f32       scrollDelta_ = 0.0f;
-    u32       mouseButtons_ = 0;
 };
 
 } // namespace phosphor
