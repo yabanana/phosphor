@@ -468,10 +468,7 @@ struct Placement {
     u32  resource = 0;
     u64  offset   = 0;
     u64  size     = 0;
-    /// First use reuses memory of a resource that died earlier in the frame:
-    /// the first pass using it needs an aliasing barrier and must not read
-    /// before writing.
-    bool aliased  = false;
+    bool aliased  = false;             // shares bytes with another placement
 };
 
 struct AliasingPlan {
@@ -494,12 +491,10 @@ enum class AliasPolicy : u8 {
     ColoringStageClass,
 };
 
-// OPT-1.4: which stages barriers wait for.
+// Which earlier accesses of its bytes the first use of a transient waits for.
 enum class BarrierPolicy : u8 {
-    Conservative, // F2.3: first use of reused memory waits for every stage that
-                  // touched it earlier in the frame
-    Minimal,      // OPT-1.4: only the stages of the accesses that are not
-                  // already ordered before another of them
+    Conservative, // all those of the frame
+    Minimal,      // those that no other of them is ordered after by the plan's own barriers
 };
 
 // OPT-1.6: store/memoryless lint of the compiled graph.
@@ -549,7 +544,6 @@ struct CompileOptions {
     /// compilation fails with an error naming the violation.  Empty: stable
     /// Kahn order (declaration order with the S-TBDR-6 hint).
     std::vector<u32> order;
-    /// OPT-1.3 / OPT-1.4 / OPT-1.6 (defaults = end-of-F4 behaviour).
     AliasPolicy   aliasPolicy   = AliasPolicy::Greedy;
     BarrierPolicy barrierPolicy = BarrierPolicy::Conservative;
     LintMode      lint          = LintMode::Off;

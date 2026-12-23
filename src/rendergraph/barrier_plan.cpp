@@ -1,4 +1,5 @@
 #include "rendergraph/barrier_plan.h"
+#include "rendergraph/aliasing.h"
 
 #include <algorithm>
 #include <map>
@@ -17,12 +18,6 @@ Stages stagesOf(const PassNode& pass, u32 resource, bool writes, bool reads) {
     if (writes) for (const Access& a : pass.writes) if (a.resource == resource) s |= a.stages;
     if (reads)  for (const Access& a : pass.reads)  if (a.resource == resource) s |= a.stages;
     return s;
-}
-
-bool touches(const PassNode& pass, u32 resource) {
-    for (const Access& a : pass.writes) if (a.resource == resource) return true;
-    for (const Access& a : pass.reads)  if (a.resource == resource) return true;
-    return false;
 }
 
 using Key = std::tuple<u32, u8, bool>; // position, scope, aliasing
@@ -69,10 +64,8 @@ BarrierRules defaultBarrierRules() {
 
 void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const BarrierRules& rules,
                       BarrierPolicy policy) {
-    const bool minimal = policy == BarrierPolicy::Minimal;
     compiled.barriers.clear();
     const auto& passes = graph.passes();
-    const u32   count  = static_cast<u32>(compiled.order.size());
 
     auto groupOf = [&](u32 pos) { return pos < compiled.groupOfPosition.size() ? compiled.groupOfPosition[pos] : kNone; };
     auto encoderOf = [&](u32 pos) { return pos < compiled.encoderOfPosition.size() ? compiled.encoderOfPosition[pos] : kNone; };
@@ -89,18 +82,15 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const B
 
     Collector out;
 
-    // --- OPT-1.4: maximal accesses ------------------------------------------
-    // One record per (pass position, resource) touching a memory region.
+    // All the accesses of one pass to one resource.
     struct Rec {
         u32    pos;
-        u32    resource;
         Stages after;  // producer-side stages (legalised)
         Stages before; // consumer-side stages (legalised for raster)
     };
     auto makeRec = [&](u32 pos, u32 resource) {
-        const PassNode& pass = passes[compiled.order[pos]];
-        const Stages raw = stagesOf(pass, resource, true, true);
-        Rec r{pos, resource, raw, raw};
+        const Stages raw = stagesOf(passes[compiled.order[pos]], resource, true, true);
+        Rec r{pos, raw, raw};
         legaliseAfter(r.after, rules);
         if (isRasterAt(pos)) legalise(r.before, rules);
         return r;
@@ -128,28 +118,6 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const B
         if (ea != kNone && ea == eb) return covered(b.pos, BarrierScope::Encoder, a.after, b.before);
         return covered(queuePosition(b.pos), BarrierScope::Queue, a.after, b.before);
     };
-    // OR of the stages of the records no other record is ordered after.
-    //
-    // Soundness: a first use must start after every earlier access to its
-    // memory has completed.  If a is ordered before b, b starts only when a's
-    // stages have completed (the barrier above), and b's own stages complete
-    // after b started; waiting for b's stages therefore also waits for a
-    // (transitivity, by induction along the chain of barriers, each of which
-    // is part of the same plan on the same queue).  The barrier the first use
-    // receives waits for all earlier work in the stages it names, so naming the
-    // stages of the maximal accesses is enough.  Accesses without evidence stay
-    // maximal, so a missing or partial ordering only widens the barrier.
-    auto maximalStages = [&](const std::vector<Rec>& recs) {
-        Stages s = StageNone;
-        for (const Rec& a : recs) {
-            bool dominated = false;
-            for (const Rec& b : recs) {
-                if (&a != &b && ordered(a, b)) { dominated = true; break; }
-            }
-            if (!dominated) s |= a.after;
-        }
-        return s;
-    };
 
     // --- Dependencies -------------------------------------------------------
     for (const Dependency& d : compiled.dependencies) {
@@ -165,17 +133,12 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const B
 
         // Only a reader can start before the producer's own reads end.
         Stages after = stagesOf(producer, d.resource, true, d.kind != DepKind::RAW);
-        Stages before = stagesOf(consumer, d.resource, true, true);
+        legaliseAfter(after, rules);
+        const Stages before = makeRec(cp, d.resource).before;
 
         const u32 ep = encoderOf(pp), ec = encoderOf(cp);
-        const bool sameEncoder = ep != kNone && ep == ec;
-        const bool raster = isRasterAt(cp);
-
-        if (raster) legalise(before, rules);
-        legaliseAfter(after, rules);
-
-        if (sameEncoder) {
-            if (raster && (after & rules.rasterForbiddenEncoderAfter)) {
+        if (ep != kNone && ep == ec) {
+            if (isRasterAt(cp) && (after & rules.rasterForbiddenEncoderAfter)) {
                 compiled.errors.push_back("barrier '" + producer.name + "' -> '" + consumer.name +
                                           "' on resource " + std::to_string(d.resource) +
                                           ": encoder-scope barrier inside a render encoder after stages " +
@@ -190,54 +153,39 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const B
     }
 
     // --- Transient first use ------------------------------------------------
+    // A first use must start after every earlier access to its bytes has
+    // completed.  Minimal leaves out an access a that another one, b, is
+    // ordered after: b starts only when a's stages have completed (the barrier
+    // that orders them), so waiting for b's stages also waits for a, by
+    // induction along the chain of barriers, each of which is part of the same
+    // plan on the same queue.  Accesses without evidence are waited for, so a
+    // missing or partial ordering only widens the barrier.
+    //
     // Processed in first-use order so that the first-use barriers of earlier
-    // accesses can serve as ordering evidence for later ones (Minimal).
-    std::vector<const Placement*> byFirstUse;
-    for (const Placement& p : compiled.aliasing.placements) {
-        if (p.resource >= compiled.lifetimes.size()) continue;
-        const Lifetime& life = compiled.lifetimes[p.resource];
-        if (!life.used() || life.first >= count) continue;
-        byFirstUse.push_back(&p);
-    }
-    std::stable_sort(byFirstUse.begin(), byFirstUse.end(), [&](const Placement* x, const Placement* y) {
-        return compiled.lifetimes[x->resource].first < compiled.lifetimes[y->resource].first;
-    });
-    for (const Placement* pp : byFirstUse) {
-        const Placement& p = *pp;
-        const Lifetime& life = compiled.lifetimes[p.resource];
-        const u32 firstPos = life.first;
-        const PassNode& firstPass = passes[compiled.order[firstPos]];
-
-        Stages before         = stagesOf(firstPass, p.resource, true, true);
-        Stages afterQueue     = StageNone;
-        Stages afterEncoder   = StageNone;
-        bool   encoderBarrier = false;
-        const u32  enc = encoderOf(firstPos);
-        const bool inCompute = enc != kNone && enc < compiled.encoders.size() &&
-                               compiled.encoders[enc].type == PassType::Compute;
-
+    // accesses can serve as ordering evidence for later ones.
+    std::vector<Placement> placements = compiled.aliasing.placements;
+    std::ranges::stable_sort(placements, {}, [&](const Placement& p) { return compiled.lifetimes[p.resource].first; });
+    for (const Placement& p : placements) {
+        const Rec first = makeRec(compiled.lifetimes[p.resource].first, p.resource);
         std::vector<Rec> earlier; // the accesses of the earlier occupants of its bytes
-        for (const Placement& q : compiled.aliasing.placements) {
-            if (q.resource == p.resource || q.offset >= p.offset + p.size || p.offset >= q.offset + q.size) continue;
-            for (u32 pos = 0; pos < firstPos; ++pos) {
-                const PassNode& other = passes[compiled.order[pos]];
-                if (!touches(other, q.resource)) continue;
-                const Stages s = stagesOf(other, q.resource, true, true);
-                afterQueue |= s;
-                if (minimal) earlier.push_back(makeRec(pos, q.resource));
-                if (inCompute && encoderOf(pos) == enc) {
-                    afterEncoder |= s;
-                    encoderBarrier = true;
-                }
+        for (const Placement& q : placements) {
+            if (!rangesIntersect(p, q)) continue;
+            for (u32 pos = 0; pos < first.pos; ++pos) {
+                const Rec r = makeRec(pos, q.resource);
+                if (r.after != StageNone) earlier.push_back(r);
             }
         }
-        if (afterQueue == StageNone) continue; // nothing of this frame used these bytes before
-        if (minimal) afterQueue = maximalStages(earlier);
-        else legaliseAfter(afterQueue, rules);
-
-        if (isRasterAt(firstPos)) legalise(before, rules);
-        out.add(queuePosition(firstPos), BarrierScope::Queue, p.aliased, afterQueue, before, p.resource);
-        if (encoderBarrier) out.add(firstPos, BarrierScope::Encoder, p.aliased, afterEncoder, before, p.resource);
+        Stages afterQueue = StageNone, afterEncoder = StageNone;
+        for (const Rec& a : earlier) {
+            if (encoderOf(a.pos) == encoderOf(first.pos)) afterEncoder |= a.after;
+            const bool implied = policy == BarrierPolicy::Minimal &&
+                                 std::ranges::any_of(earlier, [&](const Rec& b) { return ordered(a, b); });
+            if (!implied) afterQueue |= a.after;
+        }
+        if (afterQueue)
+            out.add(queuePosition(first.pos), BarrierScope::Queue, true, afterQueue, first.before, p.resource);
+        if (afterEncoder)
+            out.add(first.pos, BarrierScope::Encoder, true, afterEncoder, first.before, p.resource);
     }
 
     // --- Output ---------------------------------------------------------------

@@ -22,11 +22,9 @@ namespace phosphor::rg {
 // (buildQueueSyncs).
 //
 // The first use of a placed transient (AliasingPlan) whose memory another
-// resource held earlier in the frame gets a Queue-scope barrier whose
-// afterStages are the stages of those earlier accesses, with `aliasing` set.
-// BarrierPolicy::Minimal (OPT-1.4) keeps only the stages of the accesses that
-// no other of them is ordered after by the plan's own barriers; the others
-// are waited for transitively.
+// resource held earlier in the frame gets a Queue-scope barrier, with
+// `aliasing` set, that waits for those earlier accesses (BarrierPolicy), and
+// an Encoder-scope one for those in its own compute encoder.
 //
 // Nothing is planned between frames: the barrier at the head of each queue
 // (firstOnQueue) orders a frame after everything before it.
@@ -102,10 +100,6 @@ struct BarrierRules {
 /// Fills compiled.barriers (sorted by position, only positions with at least
 /// one barrier).  Needs renderGroups/encoders (buildRenderGroups) and, for
 /// aliasing barriers, compiled.aliasing.  Adds errors on forbidden barriers.
-/// OPT-1.4: `policy` Minimal narrows the afterStages of first-use barriers from
-/// every earlier access to that memory to the accesses that are maximal in the
-/// happens-before order of the plan (see maximalStages in the .cpp for the
-/// soundness argument).  Dependency barriers are identical under both policies.
 void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const BarrierRules& rules,
                       BarrierPolicy policy = BarrierPolicy::Conservative);
 
