@@ -26,7 +26,7 @@ struct Fixture {
 }
 
 TEST_CASE("lighting fixture: all named scenarios are explicit and invalid choices fail") {
-    CHECK(LightingValidation::scenarios().size() == 12);
+    CHECK(LightingValidation::scenarios().size() == 13);
     for (std::string_view name : LightingValidation::scenarios()) {
         CHECK(LightingValidation::validScenario(name));
         LightingValidation scene{std::string(name)};
@@ -340,4 +340,41 @@ TEST_CASE("F12 emissive step: only radiance changes before render frame256 and s
     f.bench.setup(f.ecs, f.scene, f.textures);
     f.bench.update(0, f.ecs); f.bench.update(1.0f / 60.0f, f.ecs);
     CHECK(f.read().getComponent<MaterialComponent>(f.bench.emissivePanel()).emissiveFactor == glm::vec3(12));
+}
+
+TEST_CASE("rf.07a.rest_has_no_change: motion-rest writes a transform only when the pose changes") {
+    Fixture f("motion-rest");
+    const glm::vec3 start(f.read().getComponent<TransformComponent>(f.bench.movingCaster()).worldMatrix[3]);
+    glm::vec3 previous = start;
+    f.ecs.endFrame();
+    for (u32 frame = 0; frame < 160; ++frame) {
+        CAPTURE(frame);
+        f.bench.update(1.0f / 60.0f, f.ecs);
+        f.bench.update(0, f.ecs); // a repeated instant of a settled reference
+        const bool moving = frame >= 32 && frame < 64;
+        const auto changes = f.read().getArray<TransformComponent>().changes();
+        CHECK_FALSE(changes.all);
+        CHECK(changes.changed.size() == (moving || frame == 96 ? 1 : 0));
+        CHECK(f.read().getArray<MaterialComponent>().changes().empty());
+        const glm::vec3 position(f.read().getComponent<TransformComponent>(f.bench.movingCaster()).worldMatrix[3]);
+        if (moving) CHECK(position.x - previous.x == doctest::Approx(0.075));
+        previous = position;
+        f.ecs.endFrame();
+    }
+    CHECK(previous.x == doctest::Approx(start.x + 0.8f));
+}
+
+TEST_CASE("lighting fixture: motion-rest cuts the camera once, at frame 128") {
+    LightingValidation bench("motion-rest");
+    double time = 0;
+    glm::vec3 position, target, rest;
+    bool cut = false;
+    for (u32 frame = 0; frame < 160; ++frame) {
+        CAPTURE(frame);
+        time += 1.0f / 60.0f; // the engine asks for the time of the frame it is about to draw
+        REQUIRE(bench.scriptedCamera(time, position, target, cut));
+        if (frame == 0) rest = position;
+        CHECK(cut == (frame == 128));
+        CHECK((position == rest) == (frame < 128));
+    }
 }

@@ -55,6 +55,7 @@ private:
     EntityID directional(ECS&, glm::vec3 towardLight, float intensity);
     void room(ECS&);
     void exterior(ECS&);
+    void motionRest(ECS&);
     void polarPanel(ECS&);
     void move(ECS&, EntityID entity, const Trs& pose);
 

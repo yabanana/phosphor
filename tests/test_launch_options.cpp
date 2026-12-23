@@ -1890,3 +1890,25 @@ TEST_CASE("F16-B0 --debug-shader-log refuses shader hot reload") {
     CHECK(parseLaunchOptions(2, alone, 8, o3, err));
 }
 
+
+TEST_CASE("launch options: a settled reference takes native reconstruction, one view, no warm-up") {
+    const std::vector<const char*> base{"--lighting", "restir", "--rt", "on", "--upscaler", "native",
+                                        "--settled-reference", "64", "--fixed-timestep", "--warmup", "0",
+                                        "--frames", "128"};
+    LaunchOptions o;
+    std::string   error;
+    CHECK(parse(base, o, error));
+    CHECK_MESSAGE(o.settledReference == 64, error);
+    for (const std::vector<const char*>& extra : {std::vector<const char*>{"--temporal-views", "2"},
+                                                  {"--warmup", "1"},
+                                                  {"--dynamic-resolution"}}) {
+        auto args = base;
+        args.insert(args.end(), extra.begin(), extra.end());
+        CAPTURE(extra.front());
+        CHECK_FALSE(parse(args, o, error));
+        CHECK(error.starts_with("Settled reference requires"));
+    }
+    const std::vector<const char*> endless(base.begin(), base.end() - 2);
+    CHECK_FALSE(parse(endless, o, error));
+    CHECK(error.starts_with("Settled reference requires"));
+}
