@@ -79,6 +79,7 @@ Initial: 128 and 64 bytes, 8 pipeline requests, 6 dead items. Target: 104 and 44
 
 ## Steps
 ### Step 1 — Direction bin
+- **Outcome (2026-12-23): RF56A-2 failed on the integrated change, and the cause was not the bin.** RMSE of `--gi cache` against the path reference, build before the ticket, build without the bin, spread of three seeds: cornell 1.434, 4.299, 0.036; thin-walls 1.674, 4.468, 0.175. Block error of `--gi restir`: cornell 0.167, 0.300, 0.002; thin-walls 0.183, 0.336, 0.023. An entry stored the emission of the hit, so a cell with a lamp and the ceiling next to it averaged the two; the bin only made that rare. Ticket `cache-reflected-radiance` stores reflected radiance and keeps the bin out. The planned control (no normal bin) did not discriminate; the control is the build 8f0f3872.
 - **Do:** remove the direction from key, record, callers and checker.
 - **Green:** one key per cell and face; the checker finds each entry inside its probe window.
 - **Stop if:** RF56A-2 fails.

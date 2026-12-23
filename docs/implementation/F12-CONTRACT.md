@@ -17,11 +17,11 @@ analytic ambient/specular environment, primary visible emissive and total HDR
 are independent signals and are never scaled by GI.
 
 DDGI ray payload irradiance integrates secondary REFLECTED radiance: secondary
-Le is removed at the first segment because F11 already samples direct emissive.
+Le is left out at the first segment because F11 already samples direct emissive.
 Emissive energy reaches indirect transport via shadow-tested NEE at secondary
-surfaces and their diffuse bounce. Cache entries retain FULL outgoing radiance
-(Le + reflected) so a future reflection consumer can use their radiometric
-meaning. The GI candidate removes secondary Le before forming its target.
+surfaces and their diffuse bounce. Cache entries hold the same reflected
+radiance: a cell can contain a lamp and the surface next to it, and an entry
+with Le averages the two. Reflections add the emission of the surface they hit.
 Direct environment misses likewise contribute zero to the indirect signal;
 configured sky lights SECONDARY surfaces through a visibility-tested cosine ray.
 The engine's analytic hemisphere is not a physical exported sky; root must
@@ -142,8 +142,8 @@ intensity toggles, transforms and structure changes.
 
 ## Bounded radiance cache
 
-Key: floor(WORLD point / cellSize) and oct16 normal bin (the value is emission
-plus Lambert, the same in every outgoing direction), plus the cache epoch,
+Key: floor(WORLD point / cellSize) and oct16 normal bin (the value is
+Lambertian, the same in every outgoing direction), plus the cache epoch,
 which advances on every geometry/light/material change. The shader
 uses cellSize=min(spacing)/4 (0.5m in the baseline); CPU config exposes the same
 value. Compare full keys after hashing. Open addressing examines at most
@@ -158,10 +158,9 @@ claim and must be included in GI budgets. Graph writer/reader ordering gives
 complete values without RGB atomics, lock publication races or spin loops.
 Performance experiments can parallelize it later, after functional evidence.
 
-Cache values are outgoing radiance at the SECONDARY hit toward the primary
-receiver, never primary radiance added as GI. A miss computes secondary
-Le+shadowed direct Lambertian+DDGI indirect diffuse. A lookup hit subtracts
-current Le before GI shading. Quantized spatial/normal filtering is
+Cache values are radiance reflected at the SECONDARY hit toward the primary
+receiver, never primary radiance added as GI. A miss computes shadowed direct
+Lambertian+DDGI indirect diffuse. Quantized spatial/normal filtering is
 an approximation: nearby materials/thin surfaces can share a key and require
 leak/error validation. DDGI remains selectable even if cache is rejected.
 

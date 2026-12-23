@@ -123,7 +123,7 @@ inline bool layerStackSurface(const device GPUMaterial& m,GPUMaterialExtPtr exte
     return true;
 }
 
-struct GiMaterial { float3 diffuse,emissive; bool doubleSided; };
+struct GiMaterial { float3 diffuse; bool doubleSided; };
 inline bool giMaterial(GPURtHit hit,constant GPUProbeGridParams& p,const device GPUInstance* instances,
                        const device GPURtMesh* meshes,const device GPUVertex* vertices,const device uint* indices,
                        const device GPUMaterial* materials,const device DITextureHandle* textures,
@@ -145,20 +145,15 @@ inline bool giMaterial(GPURtHit hit,constant GPUProbeGridParams& p,const device 
     float metallic=m.metallic;
     if(m.metallicRoughnessTex!=INVALID_TEXTURE_INDEX) metallic*=float(half(textures[m.metallicRoughnessTex].tex.sample(kGiMaterialSampler,texXfSlotUv(p.materialExtensions,m.flags,m.textureTransformIndex,TT_SLOT_METAL_ROUGH,uv),level(0.0f)).b));
     out.diffuse=max(base,0.0f)*(1.0f-saturate(metallic));
-    out.emissive=float3(m.emissive[0],m.emissive[1],m.emissive[2]);
-    if(m.emissiveTex!=INVALID_TEXTURE_INDEX) out.emissive*=float3(half3(textures[m.emissiveTex].tex.sample(kGiMaterialSampler,texXfSlotUv(p.materialExtensions,m.flags,m.textureTransformIndex,TT_SLOT_EMISSIVE,uv),level(0.0f)).rgb));
     LayerSurface layered;
     if(layerStackSurface<DITextureHandle,LayerLod0Samples>(m,p.materialExtensions,materials,textures,uv,float2(0.0f),float2(0.0f),layered)) {
         out.diffuse=max(layered.baseColor,0.0f)*(1.0f-saturate(layered.metallic));
-        out.emissive+=layered.emission;
     }
-    out.emissive=max(out.emissive,0.0f);
-    if(m.flags&MATERIAL_FLAG_UNLIT)out.emissive=float3(0.0f);
     // F12.1 residue found in F15: the atlas ignores transmission (declared: secondary_gi_and_probe_hits_ignore_transmission), so a glass pane is a
     // white diffuse surface seen from either side.  Its BACK face must not read as the inside of a solid: a probe in the gap between a single-sided
     // pane and the wall behind it counted > 25 % back faces, went INACTIVE, and the lookups of everything behind the glass found no probe (0).
     out.doubleSided=(m.flags&(MATERIAL_FLAG_DOUBLE_SIDED|(MATERIAL_FEATURE_TRANSMISSION<<MATERIAL_FEATURE_SHIFT)))!=0u;
-    return all(isfinite(out.diffuse)) && all(isfinite(out.emissive));
+    return all(isfinite(out.diffuse));
 }
 // F15.1 (ticket 14): the RGB transmittance of the shadow segment (0 = blocked by an opaque caster, product of the crossed glass factors otherwise).
 inline float3 giShadowTransmittance(float3 point,float3 geometricNormal,float3 wi,float distance,
@@ -170,8 +165,9 @@ inline float3 giShadowTransmittance(float3 point,float3 geometricNormal,float3 w
     RtPayload payload{};
     return rtTrace(ray,as,ift,instances,p.slotCount,payload).hit==0u?rtShadowTransmittance(payload,ray.tmax):float3(0);
 }
-// Secondary diffuse radiance. Area integrals include both emitter cosine and
-// the 1/(selection-PMF * area-PDF). Emissive hit contributes Le directly once.
+// Radiance reflected by a secondary diffuse hit. Area integrals include both
+// emitter cosine and the 1/(selection-PMF * area-PDF). The emission of the hit
+// itself is left out: direct lighting samples the emitters.
 inline float3 giSecondaryRadiance(float3 point,float3 normal,GiMaterial material,
                                   instance_acceleration_structure as,intersection_function_table<triangle_data,instancing> ift,
                                   const device GPUInstance* instances,constant GPUProbeGridParams& p,
@@ -222,5 +218,5 @@ inline float3 giSecondaryRadiance(float3 point,float3 normal,GiMaterial material
             if(any(transmittance>0.0f)) E+=diIncident(sample)*cosN*inversePdf*transmittance;
         }
     }
-    return material.emissive+material.diffuse*max(E,0.0f)/M_PI_F;
+    return material.diffuse*max(E,0.0f)/M_PI_F;
 }

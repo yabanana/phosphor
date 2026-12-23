@@ -1135,7 +1135,8 @@ struct GPUProbeRay {
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUProbeRay) == 32, "GPUProbeRay layout");
 
-// Full key comparison after hashing; outgoing RADIANCE of a Lambertian surface, not irradiance.
+// Full key comparison after hashing; REFLECTED radiance of a Lambertian surface, the same in every direction.
+// Emission stays out: a cell can hold a lamp and the surface next to it, and their mean is wrong for both.
 // Single-writer resolve pass owns each table lane (no races/partially published RGB).
 struct GPURadianceCacheEntry {
     u32 cellX, cellY, cellZ, normalBin;

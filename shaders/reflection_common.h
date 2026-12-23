@@ -286,12 +286,11 @@ inline GPUSpecularSample reflectionFallback(GPUDISurface surface,ReflectionDirec
     const auto hit=reflectionSSR(diVec(surface.position),direction.direction,p,depth,surface.roughness);
     if(hit.valid&&surfaces[hit.pixel].valid){const GPUDISurface secondary=surfaces[hit.pixel];out.path=REFLECTION_PATH_SSR;out.hitDistance=hit.distance;
         out.secondarySlot=secondary.instanceSlot;out.secondaryGeneration=secondary.instanceGeneration;
-        // The SSR source omits emission when DI integrates emitters (pre-
-        // compose) and the cached outgoing radiance includes it: both keep
-        // exactly the fallback's share of the hit receiver's emission.
+        // The cache holds reflected radiance, and the SSR source omits emission
+        // when DI integrates emitters: both add the fallback's share of the
+        // emission of the hit receiver.
         const float share=reflectionFallbackEmissionShare(p,surface.roughness);const float3 emission=unpackEmission3(secondary.pad[1]);
-        if((p.flags&REFLECTION_ENABLE_CACHE)&&giCacheLookup(hit.point,diVec(secondary.geometricNormal),gi,cache,L)){out.path=REFLECTION_PATH_CACHE;
-            if(p.flags&REFLECTION_EXCLUDE_DI_EMISSION)L=max(L-(1.0f-share)*emission,0.0f);}
+        if((p.flags&REFLECTION_ENABLE_CACHE)&&giCacheLookup(hit.point,diVec(secondary.geometricNormal),gi,cache,L)){out.path=REFLECTION_PATH_CACHE;L+=share*emission;}
         else{L=baseRadiance.read(uint2(hit.pixel%p.width,hit.pixel/p.width)).rgb;if(p.flags&REFLECTION_EXCLUDE_DI_EMISSION)L+=share*emission;}
     }else L=reflectionProbeRadiance(diVec(surface.position),direction.direction,surface.roughness,false,p,probes,probeAtlas,out.path);
     float3 result=L*direction.weight;if(!all(isfinite(L))||any(L<0)||!all(isfinite(result))||any(result<0)){out.flags|=SPECULAR_SAMPLE_ERROR;result=0;}
