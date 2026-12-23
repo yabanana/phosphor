@@ -1,12 +1,6 @@
 // transparency_lit_csm_fs and its COLOR_0 twin, the lit fragments when the shadow mode is CSM without RT: the sun term takes the
 // hard comparison with the cascade depth maps, under the opaque receiver's cascade choice, normal offset and bias (no PCSS
-// filter, no cascade blend, no transmittance map).  Loops: the lit body's and the lookup's four-cascade search, both bounded.
-// shadeSurface hands the transmitted weight of a Transparency-pass fragment to the row (material_shading.h).
-#define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-function"
-#include "material_shading.h"
-#pragma clang diagnostic pop
+// filter, no cascade blend, no transmittance map).
 #include "transparency_shading.h"
 #include "shadow_csm_lookup.h"
 

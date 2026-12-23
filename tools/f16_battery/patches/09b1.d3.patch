@@ -42,10 +42,10 @@ index 35f90cb..17d4299 100644
      return o;
  }
 diff --git a/shaders/oit_imageblock.h b/shaders/oit_imageblock.h
-index b2b84f3..10fd0ba 100644
+index e7f05f8..632429c 100644
 --- a/shaders/oit_imageblock.h
 +++ b/shaders/oit_imageblock.h
-@@ -13,10 +13,10 @@ struct OitOut {
+@@ -22,10 +22,10 @@ static void oitSkewDelay(float positionX, uint materialIndex, uint iterations) {
  static phosphor::OitRows oitLoadRows(phosphor::OitBlendingArray ib) {
      using phosphor::OitRow;
      phosphor::OitRows rows;
@@ -60,7 +60,7 @@ index b2b84f3..10fd0ba 100644
      return rows;
  }
  
-@@ -28,13 +28,13 @@ static half4 oitStoreColour(phosphor::OitRow row) {
+@@ -37,13 +37,13 @@ static half4 oitStoreColour(phosphor::OitRow row) {
  
  static OitOut oitStoreRows(phosphor::OitRows rows) {
      OitOut out;
@@ -119,7 +119,7 @@ index 1fbccc5..69a2559 100644
      return out;
  }
 diff --git a/shaders/transparency.metal b/shaders/transparency.metal
-index ff86fa9..4cb7ce0 100644
+index 610ded7..07fa63b 100644
 --- a/shaders/transparency.metal
 +++ b/shaders/transparency.metal
 @@ -39,14 +39,14 @@ struct TransparencyFullscreenOut {
@@ -182,31 +182,31 @@ index ff86fa9..4cb7ce0 100644
  }
  
 diff --git a/shaders/transparency_burst.metal b/shaders/transparency_burst.metal
-index 5112db5..3e31d22 100644
+index ea10478..e66ce8d 100644
 --- a/shaders/transparency_burst.metal
 +++ b/shaders/transparency_burst.metal
-@@ -156,7 +156,7 @@ fragment OitOut transparency_burst_fs(TransparencyBurstVertexOut in [[stage_in]]
+@@ -154,7 +154,7 @@ fragment OitOut transparency_burst_fs(TransparencyBurstVertexOut in [[stage_in]]
+     if (p.corrupt == OIT_BURST_NEVER)
+         colour += (in.extra0 + in.extra1 + in.extra2 + in.extra3 + in.extra4 + in.extra5 + in.extra6 + in.extra7 + in.extra8 +
                     in.extra9 + in.extra10 + in.extra11).xyz;
-     // --debug-oit-skew N (decision 02 answer 2): N dummy iterations before the imageblock access, on materials of even
-     // index.
--    float skew = in.position.x;
-+    float skew = in.position.x + float(as_type<uint>(ib.n.z[0]) >> 31u); // 09b1.d3 fixture: the delay starts after the imageblock read
-     if ((in.materialIndex & 1u) == 0u) {
-         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
-         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+-    oitSkewDelay(in.position.x, in.materialIndex, p.skewIterations);
++    oitSkewDelay(in.position.x + float(as_type<uint>(ib.n.z[0]) >> 31u), in.materialIndex, p.skewIterations); // 09b1.d3 fixture: the delay starts after the imageblock read
+     // The fragment's row in the row format: colour and transmittance rounded to half, depth float.
+     const float3 premul = a * colour;
+     const OitRow f =
 diff --git a/shaders/transparency_lit_body.inc b/shaders/transparency_lit_body.inc
-index d4cadae..4545708 100644
+index 103335a..32c0043 100644
 --- a/shaders/transparency_lit_body.inc
 +++ b/shaders/transparency_lit_body.inc
-@@ -74,7 +74,7 @@ fragment OitOut TL_ENTRY(
-                                                   in.normal, opaqueDepth, in.position.z,
+@@ -89,7 +89,7 @@ fragment OitOut TL_ENTRY(
+                                                   rasterTransportDispersion(frame, materials[in.materialIndex]),
+                                                   in.normal, surfaceTextures.opaqueDepth, in.position.z,
                                                    rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
-     // --debug-oit-skew N: N dummy iterations before the imageblock access, on materials of even index.
--    float skew = in.position.x;
-+    float skew = in.position.x + float(as_type<uint>(ib.n.z[0]) >> 31u); // 09b1.d3 fixture: the delay starts after the imageblock read
-     if ((in.materialIndex & 1u) == 0u) {
-         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
-         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+-    oitSkewDelay(in.position.x, in.materialIndex, p.skewIterations);
++    oitSkewDelay(in.position.x + float(as_type<uint>(ib.n.z[0]) >> 31u), in.materialIndex, p.skewIterations); // 09b1.d3 fixture: the delay starts after the imageblock read
+     const OitRow f =
+         OitRow{float(row.premul.r), float(row.premul.g), float(row.premul.b), float(row.transmittance), in.position.z};
+     return oitStoreRows(oitInsert(oitLoadRows(ib), f));
 diff --git a/src/renderer/oit_layout.h b/src/renderer/oit_layout.h
 index d6b6679..d7f5008 100644
 --- a/src/renderer/oit_layout.h

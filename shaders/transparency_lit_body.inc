@@ -4,23 +4,36 @@
 //   TL_ENTRY                the function name
 //   TL_SUN_RT, TL_SUN_CSM   at most one: the sun term's visibility, from a function of the including module (neither: 1)
 //   TL_VERTEX_COLOR         the COLOR_0 stage-in
+#if defined(TL_SUN_RT) && defined(TL_SUN_CSM)
+#error "one sun source per entry point"
+#endif
 fragment OitOut TL_ENTRY(
 #ifdef TL_VERTEX_COLOR
-    TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC)
+    TransparencyVertexOutVC in [[stage_in]],
 #else
-    TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut)
+    TransparencyVertexOut in [[stage_in]],
 #endif
+    bool frontFacing [[front_facing]], OitBlendingArray ib [[imageblock_data]],
+    constant FrameConstants& frame [[buffer(MR_FRAME)]],
+    const device GPUMaterial* materials [[buffer(MR_MATERIALS)]],
+    const device GPULight* lights [[buffer(MR_LIGHTS)]],
+    const device TextureHandle* textures [[buffer(MR_TEXTURES)]],
+    constant GPUTransparencyParams& p [[buffer(TF_PARAMS)]],
+    constant GPUShadowParams& shadow [[buffer(TF_SHADOW)]],
+    constant GPUProbeGridParams& probeGrid [[buffer(TF_PROBE_GRID)]],
+    const device GPUProbeState* probeStates [[buffer(TF_PROBE_STATES)]],
+    constant GPUFogParams& fog [[buffer(TF_FOG_PARAMS)]],
+    const device GPUFogIntegrated* fogIntegrated [[buffer(TF_FOG_INTEGRATED)]],
+    const device GPUFogCell* fogCells [[buffer(TF_FOG_CELLS)]],
+    const device TransparencySurfaceTextures& surfaceTextures [[buffer(TF_TEXTURES)]]
 #ifdef TL_SUN_RT
     , const device GPUInstance* instances [[buffer(MR_INSTANCES)]],
     instance_acceleration_structure tlas [[buffer(TF_TLAS)]],
     intersection_function_table<triangle_data, instancing> ift [[buffer(TF_IFT)]]
 #endif
 ) {
-    TRANSPARENCY_FRAGMENT_TEXTURES;
     // Every derivative is taken here, in uniform control flow, before any discard.
     const TransparencyFootprint footprint = transparencyFootprint(p, in.uv, materials, in.materialIndex, textures, frame);
-    const float2 uvDx = footprint.uvDx;
-    const float2 uvDy = footprint.uvDy;
     const float3 dpdx = dfdx(in.worldPos);
     const float3 dpdy = dfdy(in.worldPos);
     // The mirrored rule decides which face of a single-sided material is the back one.
@@ -36,7 +49,8 @@ fragment OitOut TL_ENTRY(
 #elif defined(TL_SUN_CSM)
     const float sunVisibility = (p.flags & TRANSPARENCY_PARAM_SUN_CSM) != 0u
                                     ? transparencyCsmVisibility(in.worldPos, dpdx, dpdy, in.normal, 1.0f / in.position.w, shadow,
-                                                                cascade0, cascade1, cascade2, cascade3)
+                                                                surfaceTextures.cascade0, surfaceTextures.cascade1,
+                                                                surfaceTextures.cascade2, surfaceTextures.cascade3)
                                     : 1.0f;
 #else
     const float sunVisibility = 1.0f;
@@ -49,9 +63,9 @@ fragment OitOut TL_ENTRY(
         float3 giNormal = cross(dpdx, dpdy);
         if (dot(giNormal, eye - in.worldPos) < 0.0f) giNormal = -giNormal;
         if (p.corrupt == TRANSPARENCY_CORRUPT_GI_NORMAL) giNormal = -giNormal;
-        giE = giIrradiance(in.worldPos, giNormal, probeGrid, probeStates, irradiance, moments, true);
+        giE = giIrradiance(in.worldPos, giNormal, probeGrid, probeStates, surfaceTextures.irradiance, surfaceTextures.moments, true);
     }
-    SurfaceInput surface{in.worldPos, in.normal, in.tangent, in.uv, uvDx, uvDy,
+    SurfaceInput surface{in.worldPos, in.normal, in.tangent, in.uv, footprint.uvDx, footprint.uvDy,
                          in.materialIndex, in.mirrored, frontFacing, in.volumeScale};
 #ifdef TL_VERTEX_COLOR
     surface.vertexColor = in.color;
@@ -68,18 +82,12 @@ fragment OitOut TL_ENTRY(
     const float4 fogLT =
         fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
               : float4(0.0f, 0.0f, 0.0f, 1.0f);
-    const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
-                                                  materials[in.materialIndex].flags, fogOn, fogLT,
+    const TransparencyRow row = transparencyRowAt(value, surfaceTextures.pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight,
+                                                  p.pyramidLevels, materials[in.materialIndex].flags, fogOn, fogLT,
                                                   rasterTransportDispersion(frame, materials[in.materialIndex]),
-                                                  in.normal, opaqueDepth, in.position.z,
+                                                  in.normal, surfaceTextures.opaqueDepth, in.position.z,
                                                   rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
-    // --debug-oit-skew N: N dummy iterations before the imageblock access, on materials of even index.
-    float skew = in.position.x;
-    if ((in.materialIndex & 1u) == 0u) {
-        const uint n = min(p.skewIterations, OIT_SKEW_MAX);
-        for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
-    }
-    if (skew < 0.0f) discard_fragment(); // never true (skew >= position.x >= 0): keeps the dummy loop alive
+    oitSkewDelay(in.position.x, in.materialIndex, p.skewIterations);
     const OitRow f =
         OitRow{float(row.premul.r), float(row.premul.g), float(row.premul.b), float(row.transmittance), in.position.z};
     return oitStoreRows(oitInsert(oitLoadRows(ib), f));

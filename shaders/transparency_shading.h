@@ -1,48 +1,21 @@
 #pragma once
-// F16 ticket 14a: the shared pieces of the lit fragments of the "Transparency" pass (shaders/transparency_lit_body.inc).
-// MSL only; include after material_shading.h (ShadingResult, TextureHandle).
-//   TransparencyVertexOut       the stage-in of the transparent stages: shaders/transparency_draw.metal's struct, member for
-//                               member (a stage interface is matched by member: the meshlet.metal / forward_fs precedent);
-//                               pinned by tests/test_transparency_lit.cpp.
-//   TRANSPARENCY_FRAGMENT_ARGS  the frozen fragment signature (ticket 14a): every slot ticket 02 declares for a transparent-
-//                               surface fragment (renderer/transparency_bindings.h), in 02's names; later tickets bind the
-//                               dummies' slots to real resources and change bodies, never this list.  The stage-in type is
-//                               the parameter (14b's COLOR_0 twin passes its own).
-//                               F16 ticket 26 appended texture 7 (TF_TEX_PYRAMID, the opaque colour pyramid).
-//                               F16 ticket 27b appended texture 8 (TF_TEX_OPAQUE_DEPTH, the opaque depth copy of ticket 23b).
-//                               F16 battery fix F3: the textures moved into the TF_TEXTURES handle table (an ICB-capable
-//                               pipeline refuses a fragment that reads an argument-table texture); the lit body opens with
-//                               TRANSPARENCY_FRAGMENT_TEXTURES, which declares the same names.
-//   transparencyRow             the row of a shaded fragment: a = saturate(alpha), colour a * C (emission included), each
-//                               colour channel clamped to the half range and rounded to half.
-//   transparencyRowAt           F16 ticket 26: the row the lit body inserts -- the raster-transport row of a transmissive
-//                               fragment on a pipeline with TRANSPARENCY_RASTER_TRANSPORT, transparencyRow otherwise.
-//                               F16 ticket 27: its two trailing parameters, worldPos and a RasterTransportView (shaders/
-//                               raster_transport.h), let a volume fragment with a thickness sample the pyramid at its exit point.
-//                               F16 ticket 27b: opaqueDepth, fragmentDepth and a RasterTransportFallback go before them (foreground, fallback).
-//                               F16 ticket 28: a liquid fragment (rasterTransportLiquid) takes its path from the opaque depth
-//                               copy at its own pixel; parameter vertexNormal (the plane of the surface) goes before opaqueDepth.
-//   transparencyFog             F16 ticket 17: the premultiplied colour of a fogged row, a (C T + (1 - transmittedWeight) I)
-//                               (decision 05); transparencyRowFog is transparencyRow with it, and transparencyRowAt takes the
-//                               body's fog switch and (I, T) (shaders/fog_lookup.h, included below).
-//   transparencyCutOut          F16 ticket 26c: the alpha cut-out of the lit body -- 14a's a == 0 on a pipeline without
-//                               TRANSPARENCY_RASTER_TRANSPORT, the glTF alpha mode (renderer/raster_transport_math.h) with it.
-//   transparencyVolumeBoundary  F16 ticket 27: the back face of a volume boundary is discarded on a raster-transport pipeline whatever
-//                               its doubleSided flag (decision 07 item 5b); the lit body ORs it into its facing discard.
-//   transparencyFallbackRadiance  F16 ticket 27b: L_env of the off-screen fallback (the environment term shadeSurface gives).
-//   transparencyLiquidBackground  F16 ticket 28: bgR of a liquid -- 27b's volume sample at the liquid path's exit point.
-//   transparencyDispersiveBackground  F16 ticket 29: bgR of a dispersive volume -- one pyramid tap per colour channel at its own exit
-//                               point (KHR_materials_dispersion); transparencyRowAt's parameter `dispersion` (rasterTransportDispersion).
-#ifndef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE
-#error "F16 ticket 26: a lit Transparency module defines PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE before including material_shading.h"
-#endif
+// The declarations shared by the lit fragments of the "Transparency" pass: the stage-ins and textures of their one body
+// (shaders/transparency_lit_body.inc) and the row it inserts.  MSL only.  Include it instead of material_shading.h: the define below
+// makes shadeSurface hand over the transmitted weight, and the row functions do not compile without it.
+#define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-function"
+#include "material_shading.h"
+#pragma clang diagnostic pop
 #include "oit_imageblock.h"
 #include "renderer/transparency_bindings.h"
-#include "gi_common.h" // F16 ticket 16: giIrradiance (called unchanged), the DDGI lookup of the lit fragments
+#include "gi_common.h"
 #include "raster_transport.h"
 #include "fog_lookup.h"
-#include "transparency_footprint.h" // F16.43 decision C: the footprint and coverage of the opaque alpha test
+#include "transparency_footprint.h"
 
+// The outputs of transparency_mesh and transparency_vs (shaders/transparency_draw.metal), member for member: a stage interface is
+// matched by member.
 struct TransparencyVertexOut {
     float4 position [[position, invariant]];
     float3 worldPos;
@@ -67,22 +40,9 @@ struct TransparencyVertexOutVC {
     float4 color;
 };
 
-#define TRANSPARENCY_FRAGMENT_ARGS(StageIn)                                                                                  \
-    StageIn in [[stage_in]], bool frontFacing [[front_facing]], OitBlendingArray ib [[imageblock_data]],                    \
-        constant FrameConstants& frame [[buffer(MR_FRAME)]], const device GPUMaterial* materials [[buffer(MR_MATERIALS)]],  \
-        const device GPULight* lights [[buffer(MR_LIGHTS)]], const device TextureHandle* textures [[buffer(MR_TEXTURES)]],  \
-        constant GPUTransparencyParams& p [[buffer(TF_PARAMS)]], constant GPUShadowParams& shadow [[buffer(TF_SHADOW)]],    \
-        constant GPUProbeGridParams& probeGrid [[buffer(TF_PROBE_GRID)]],                                                   \
-        const device GPUProbeState* probeStates [[buffer(TF_PROBE_STATES)]],                                                \
-        constant GPUFogParams& fog [[buffer(TF_FOG_PARAMS)]],                                                               \
-        const device GPUFogIntegrated* fogIntegrated [[buffer(TF_FOG_INTEGRATED)]],                                         \
-        const device GPUFogCell* fogCells [[buffer(TF_FOG_CELLS)]],                                                         \
-        const device TransparencySurfaceTextures& surfaceTextures [[buffer(TF_TEXTURES)]]
-
-// F16 battery fix F3 (2026-12-02): the TF_TEXTURES handle table, one MTLResourceID per texture slot of
-// renderer/transparency_bindings.h in slot order (the host writes TF_TEXTURE_BIND_COUNT handles).  Metal refuses an
-// ICB-capable render pipeline whose fragment reads an argument-table texture ("Fragment shader cannot be used with indirect
-// command buffers"; 13b's indexed lit pipelines failed with every texture-reading specialisation), not one that reads a handle.
+// The TF_TEXTURES handle table, one MTLResourceID per texture slot of renderer/transparency_bindings.h in slot order (the host writes
+// TF_TEXTURE_BIND_COUNT handles).  Metal refuses an ICB-capable render pipeline whose fragment reads an argument-table texture
+// ("Fragment shader cannot be used with indirect command buffers"), not one that reads a handle.
 struct TransparencySurfaceTextures {
     texture2d<float> hiz;         // MR_TEX_HIZ: never read by a surface fragment
     texture2d<float> irradiance;  // TF_TEX_IRRADIANCE
@@ -95,18 +55,6 @@ struct TransparencySurfaceTextures {
     texture2d<float> opaqueDepth; // TF_TEX_OPAQUE_DEPTH
     texture2d<float> reserved;    // TF_TEX_RESERVED: never read
 };
-
-// The first statement of the lit body: the frozen signature's texture names, read from the handle table (an entry point that
-// does not read one of them leaves it unused).
-#define TRANSPARENCY_FRAGMENT_TEXTURES                                                                                       \
-    __attribute__((unused)) texture2d<float> irradiance  = surfaceTextures.irradiance;                                        \
-    __attribute__((unused)) texture2d<float> moments     = surfaceTextures.moments;                                           \
-    __attribute__((unused)) depth2d<float>   cascade0    = surfaceTextures.cascade0;                                          \
-    __attribute__((unused)) depth2d<float>   cascade1    = surfaceTextures.cascade1;                                          \
-    __attribute__((unused)) depth2d<float>   cascade2    = surfaceTextures.cascade2;                                          \
-    __attribute__((unused)) depth2d<float>   cascade3    = surfaceTextures.cascade3;                                          \
-    __attribute__((unused)) texture2d<float> pyramid     = surfaceTextures.pyramid;                                           \
-    __attribute__((unused)) texture2d<float> opaqueDepth = surfaceTextures.opaqueDepth
 
 struct TransparencyRow {
     half3 premul;        // a * C, each channel clamped to the half range (oitHalfRange) before the rounding

@@ -473,7 +473,7 @@ TEST_CASE("F16.43 C: the helper samples the legacy coverage like visibility_alph
     const std::string sampler = "constexprsamplersampling(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));";
     // Legacy: the base colour's alpha with the implicit LOD and bias(mipBias), half-rounded, times the factor (visibility_alpha_fs).
     const std::string legacy = "m.baseColor[3]*(m.baseColorTex==INVALID_TEXTURE_INDEX?1.0f:float(half(textures[m.baseColorTex].tex.sample("
-                               "sampling,baseUv,bias(p.mipBias)).a)))";
+                               "sampling,uv,bias(p.mipBias)).a)))";
     const std::string opaque = "material.baseColor[3]*(material.baseColorTex==INVALID_TEXTURE_INDEX?1.0f:float(half(textures[material."
                                "baseColorTex].tex.sample(sampling,in.vert.uv,bias(temporal.mipBias)).a)))";
     CHECK(countOf(helper, sampler) == 2); // the burst overload's legacy sample and the lit overload's two forms
@@ -484,11 +484,11 @@ TEST_CASE("F16.43 C: the helper samples the legacy coverage like visibility_alph
     CHECK(countOf(helper, "f.uvDx=dfdx(uv)*scale;") == 2);
     CHECK(countOf(helper, "f.uvDy=dfdy(uv)*scale;") == 2);
     CHECK(countOf(helper, "returnf.own?f.coverage*vertexAlpha:shaded;") == 1);
-    CHECK(countOf(helper, "f.own=f.legacy;") == 1);                                           // burst: legacy only
-    CHECK(countOf(helper, "f.own=f.legacy||p.corrupt!=TRANSPARENCY_CORRUPT_STACK_RASTER;") == 1); // lit: always, but the control
+    CHECK(countOf(helper, "f.own=(p.flags&TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT)==0u;") == 1);  // burst: legacy only
+    CHECK(countOf(helper, "f.own=legacy||p.corrupt!=TRANSPARENCY_CORRUPT_STACK_RASTER;") == 1); // lit: always, but the control
     // The lit overload's base alpha: the legacy sample (visibility_alpha_tt_fs) or the transformed explicit gradients
     // (visibility_alpha_lit_tt_fs), half-rounded, times the factor.
-    CHECK(countOf(helper, "alpha=float(half((f.legacy?textures[m.baseColorTex].tex.sample(sampling,baseUv,bias(p.mipBias)):textures[m."
+    CHECK(countOf(helper, "alpha=float(half((legacy?textures[m.baseColorTex].tex.sample(sampling,baseUv,bias(p.mipBias)):textures[m."
                           "baseColorTex].tex.sample(sampling,baseUv,gradient2d(baseDx,baseDy))).a));") == 1);
     CHECK(countOf(helper, "f.coverage=m.baseColor[3]*alpha;") == 1);
     // The lit overload: the base colour slot through its texture transform (visibility_alpha_tt_fs's statement) and the layer-stack

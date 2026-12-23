@@ -1,14 +1,23 @@
 #pragma once
-// The blending rows of a transparent-surface fragment: the imageblock it returns and the conversion to the float rows of
-// renderer/oit_rows.h, which the insertion works on.
+// The blending rows of a transparent-surface fragment: the imageblock it returns, the conversion to the float rows of
+// renderer/oit_rows.h, which the insertion works on, and the delay that tests the order of their accesses.
 #include "renderer/oit_layout.h"
 #include "renderer/oit_rows.h"
-
-constant uint OIT_SKEW_MAX = 100000u; // the range of --debug-oit-skew: the skew loop's hard bound
 
 struct OitOut {
     phosphor::OitBlendingArray ib [[imageblock_data]];
 };
+
+// --debug-oit-skew N: on materials of even index, N dummy iterations before the fragment reads its rows.
+static void oitSkewDelay(float positionX, uint materialIndex, uint iterations) {
+    constexpr uint MAX_ITERATIONS = 100000u; // the option's range
+    float skew = positionX;
+    if ((materialIndex & 1u) == 0u) {
+        const uint n = min(iterations, MAX_ITERATIONS);
+        for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+    }
+    if (skew < 0.0f) discard_fragment(); // never true (positionX >= 0): keeps the loop alive
+}
 
 static phosphor::OitRows oitLoadRows(phosphor::OitBlendingArray ib) {
     using phosphor::OitRow;

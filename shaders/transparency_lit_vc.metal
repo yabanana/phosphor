@@ -1,23 +1,8 @@
-// F16 ticket 14b: the COLOR_0 (vertex-colour) twins of the lit Transparency pipelines.  A scene whose assets carry COLOR_0
-// (SceneStore::vertexColorInUse) specialises the lit pair with the reserved constant VERTEX_COLOR (withVertexColor), which renames
-// both stages of each pipeline to the twins below (pipeline/forward_variants.cpp, applyVertexColorTwins):
-//   transparency_mesh_vc    09b's transparency_mesh (shaders/transparency_draw.metal) that also emits the vertex colour
-//                           (FrameConstants::vertexColors, the pattern of meshlet_mesh_vc in shaders/meshlet.metal);
-//   transparency_vs_vc      09b's transparency_vs that also emits it (the pattern of forward_vs_vc, shaders/forward_plain.inc);
-//   transparency_lit_fs_vc  the lit body (shaders/transparency_lit_body.inc) on the _vc stage-in, which hands the colour to
-//                           shadeSurface (SurfaceInput::vertexColor, multiplied only under kVertexColor).
-// The copied stages are pinned to their bases by tests/test_transparency_lit_vc.cpp (the base plus the stated changes only).  Its own
-// module: every existing module keeps its AIR byte for byte.  The mesh pipeline takes transparency_object from
-// transparency_draw.metal (the payload below is that module's struct, member for member); the indexed pipeline takes both stages
-// from this module.  No barrier, no wait; the only loop is the lit body's skew loop.
-// The pragma below silences only the static helpers of material_shading.h this module does not call (the precedent of
-// forward_overflow_skip.metal and transparency_lit.metal).
-// F16 ticket 26: shadeSurface hands the transmitted weight of a Transparency-pass fragment to the row (material_shading.h).
-#define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-function"
-#include "material_shading.h"
-#pragma clang diagnostic pop
+// The COLOR_0 twins of the lit Transparency stages: a scene whose assets carry COLOR_0 draws with them (applyVertexColorTwins,
+// pipeline/forward_variants.cpp).  transparency_mesh_vc and transparency_vs_vc copy transparency_mesh and transparency_vs
+// (shaders/transparency_draw.metal) and also emit the vertex colour (FrameConstants::vertexColors); transparency_lit_fs_vc hands it to
+// shadeSurface.  tests/test_transparency_lit_vc.cpp pins each copy to its base.  The mesh pipeline takes transparency_object from
+// transparency_draw.metal: the payload below is that module's struct, member for member.
 #include "transparency_shading.h"
 #include "renderer/transparent_candidates.h"
 

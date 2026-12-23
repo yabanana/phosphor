@@ -497,13 +497,10 @@ bool lookupOk(const std::string& header, const std::string& opaque) {
 }
 
 // P3: preprocessor lines and counted tokens of the module and of the header (raw text for the directives, code for the tokens): two
-// fragments, one struct, 09b's two skew loops and the lookup's one search loop, four taps in the header (one per cascade, one per
-// lookup), no transmittance map, no PCSS filter, no fog rule, no ray.
+// inclusions of the lit body, no fragment, struct or loop beside them; in the header the search loop and four taps (one per cascade, one
+// per lookup), no transmittance map, no PCSS filter, no fog rule, no ray.
 bool csmScanOk(const std::string& rawModule, const std::string& rawHeader) {
-    const std::vector<std::string> moduleLines = {"#define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1", // F16 ticket 26
-                                                  "#pragma clang diagnostic push", "#pragma clang diagnostic ignored \"-Wunused-function\"",
-                                                  "#include \"material_shading.h\"", "#pragma clang diagnostic pop",
-                                                  "#include \"transparency_shading.h\"", "#include \"shadow_csm_lookup.h\"",
+    const std::vector<std::string> moduleLines = {"#include \"transparency_shading.h\"", "#include \"shadow_csm_lookup.h\"",
                                                   "#define TL_SUN_CSM", "#define TL_ENTRY transparency_lit_csm_fs",
                                                   "#include \"transparency_lit_body.inc\"", "#define TL_SUN_CSM", "#define TL_VERTEX_COLOR",
                                                   "#define TL_ENTRY transparency_lit_csm_fs_vc", "#include \"transparency_lit_body.inc\""};

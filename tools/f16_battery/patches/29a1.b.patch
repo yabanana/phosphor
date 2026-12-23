@@ -54,25 +54,26 @@ index bb3e27b..68274e7 100644
 -    return w < 1.0f ? w * sampled + (1.0f - w) * fallback : sampled;
 -}
 diff --git a/shaders/transparency_lit_body.inc b/shaders/transparency_lit_body.inc
-index d4cadae..185f9a5 100644
+index 103335a..124bb1b 100644
 --- a/shaders/transparency_lit_body.inc
 +++ b/shaders/transparency_lit_body.inc
-@@ -69,9 +69,7 @@ fragment OitOut TL_ENTRY(
+@@ -85,9 +85,8 @@ fragment OitOut TL_ENTRY(
          fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
                : float4(0.0f, 0.0f, 0.0f, 1.0f);
-     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
--                                                  materials[in.materialIndex].flags, fogOn, fogLT,
+     const TransparencyRow row = transparencyRowAt(value, surfaceTextures.pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight,
+-                                                  p.pyramidLevels, materials[in.materialIndex].flags, fogOn, fogLT,
 -                                                  rasterTransportDispersion(frame, materials[in.materialIndex]),
--                                                  in.normal, opaqueDepth, in.position.z,
-+                                                  materials[in.materialIndex].flags, fogOn, fogLT, in.normal, opaqueDepth, in.position.z,
+-                                                  in.normal, surfaceTextures.opaqueDepth, in.position.z,
++                                                  p.pyramidLevels, materials[in.materialIndex].flags, fogOn, fogLT, in.normal,
++                                                  surfaceTextures.opaqueDepth, in.position.z,
                                                    rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
-     // --debug-oit-skew N: N dummy iterations before the imageblock access, on materials of even index.
-     float skew = in.position.x;
+     oitSkewDelay(in.position.x, in.materialIndex, p.skewIterations);
+     const OitRow f =
 diff --git a/shaders/transparency_lit_vc.metal b/shaders/transparency_lit_vc.metal
-index f2608d7..0082c1e 100644
+index df415e8..5b0df7f 100644
 --- a/shaders/transparency_lit_vc.metal
 +++ b/shaders/transparency_lit_vc.metal
-@@ -100,10 +100,7 @@ vertex TransparencyVertexOutVC transparency_vs_vc(uint vertexId
+@@ -85,10 +85,7 @@ vertex TransparencyVertexOutVC transparency_vs_vc(uint vertexId
      const float4 world = model * float4(v.px, v.py, v.pz, 1.0);
  
      TransparencyVertexOutVC out;
@@ -85,19 +86,10 @@ index f2608d7..0082c1e 100644
      // Inverse-transpose direction, normalized after interpolation in the FS.
      out.normal = surfaceNormal(model, float3(v.nx, v.ny, v.nz));
 diff --git a/shaders/transparency_shading.h b/shaders/transparency_shading.h
-index bb36448..4753665 100644
+index f23118f..9e7ab96 100644
 --- a/shaders/transparency_shading.h
 +++ b/shaders/transparency_shading.h
-@@ -31,8 +31,6 @@
- //                               its doubleSided flag (decision 07 item 5b); the lit body ORs it into its facing discard.
- //   transparencyFallbackRadiance  F16 ticket 27b: L_env of the off-screen fallback (the environment term shadeSurface gives).
- //   transparencyLiquidBackground  F16 ticket 28: bgR of a liquid -- 27b's volume sample at the liquid path's exit point.
--//   transparencyDispersiveBackground  F16 ticket 29: bgR of a dispersive volume -- one pyramid tap per colour channel at its own exit
--//                               point (KHR_materials_dispersion); transparencyRowAt's parameter `dispersion` (rasterTransportDispersion).
- #ifndef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE
- #error "F16 ticket 26: a lit Transparency module defines PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE before including material_shading.h"
- #endif
-@@ -157,18 +155,6 @@ static __attribute__((unused)) float3 transparencyLiquidBackground(texture2d<flo
+@@ -105,18 +105,6 @@ static __attribute__((unused)) float3 transparencyLiquidBackground(texture2d<flo
                                   pixel, width, height, fragmentDepth, transparencyFallbackRadiance(worldPos, normal, ior, view, fallback));
  }
  
@@ -116,7 +108,7 @@ index bb36448..4753665 100644
  // F16 ticket 26: the row of the lit body.  On a pipeline whose constant 28 carries TRANSPARENCY_RASTER_TRANSPORT, a transmissive fragment
  // whose shadeSurface handed over a transmitted weight (material_shading.h, keyed on both bits of constant 28) is a raster-transport fragment:
  // bg0 = level 0 of the opaque colour pyramid at its pixel, bgR = rasterTransportThin at the roughness level of detail for a thin-walled
-@@ -180,7 +166,6 @@ static __attribute__((unused)) float3 transparencyDispersiveBackground(texture2d
+@@ -128,7 +116,6 @@ static __attribute__((unused)) float3 transparencyDispersiveBackground(texture2d
  // metallic surface) takes transparencyRow at the coverage above: a routed material that is not blended keeps coverage 1.
  static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult value, texture2d<float> pyramid, uint2 pixel, uint width,
                                                                  uint height, uint levels, uint materialFlags, bool fogOn, float4 fog,
@@ -124,7 +116,7 @@ index bb36448..4753665 100644
                                                                  float3 vertexNormal,
                                                                  texture2d<float> opaqueDepth, float fragmentDepth,
                                                                  RasterTransportFallback fallback,
-@@ -199,8 +184,7 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
+@@ -147,8 +134,7 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
      const float3 bg0 = levels != 0u ? pyramid.read(pixel, 0u).rgb : float3(0.0f);
      // F16 ticket 28 (decision 07 "Liquids"): a liquid fragment takes its path length from ONE read of the opaque depth copy at its own
      // pixel and its absorption over that path (shadeSurface handed the weight over without the hint's, material_shading.h); tested before
@@ -134,7 +126,7 @@ index bb36448..4753665 100644
      const bool liquid = levels != 0u && rasterTransportLiquid(materialFlags);
      const float liquidDepth = liquid ? opaqueDepth.read(pixel, 0u).x : 0.0f;
      const float liquidPath =
-@@ -210,23 +194,7 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
+@@ -158,23 +144,7 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
              float3(value.lobes.attenuationColor[0], value.lobes.attenuationColor[1], value.lobes.attenuationColor[2]),
              value.lobes.attenuationDistance, liquidPath);
      const bool thick = lobeHas(value.lobes.features, MATERIAL_FEATURE_VOLUME) && value.lobes.volumeThickness > 0.0f;

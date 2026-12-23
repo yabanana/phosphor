@@ -132,37 +132,27 @@ fragment OitOut transparency_burst_fs(TransparencyBurstVertexOut in [[stage_in]]
                                       const device GPUMaterial* materials [[buffer(MR_MATERIALS)]],
                                       const device TransparencyTextureHandle* textures [[buffer(MR_TEXTURES)]],
                                       constant GPUTransparencyParams& p [[buffer(TF_PARAMS)]]) {
-    // Raster derivatives first, in uniform control flow: both samples below use them.  F16.43 decision C: the footprint and coverage
-    // of this frame's opaque alpha test (shaders/transparency_footprint.h), before any discard.
-    const TransparencyFootprint footprint = transparencyFootprint(p, in.uv, in.uv, materials[in.materialIndex], textures);
-    const float2 uvDx = footprint.uvDx;
-    const float2 uvDy = footprint.uvDy;
-    // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
+    // Raster derivatives first, in uniform control flow and before any discard: both samples below use them.
+    const TransparencyFootprint footprint = transparencyFootprint(p, in.uv, materials[in.materialIndex], textures);
+    // The mirrored rule decides the back face of a single-sided material.
     const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
     const device GPUMaterial& m = materials[in.materialIndex];
     if ((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
     const half4 baseTex =
         m.baseColorTex == INVALID_TEXTURE_INDEX
             ? half4(1.0h)
-            : half4(textures[m.baseColorTex].tex.sample(kTransparencySampler, in.uv, gradient2d(uvDx, uvDy)));
-    const float a = saturate(transparencyCoverage(footprint, m.baseColor[3] * float(baseTex.a))); // F16.43 decision C
+            : half4(textures[m.baseColorTex].tex.sample(kTransparencySampler, in.uv, gradient2d(footprint.uvDx, footprint.uvDy)));
+    const float a = saturate(transparencyCoverage(footprint, m.baseColor[3] * float(baseTex.a)));
     if (a == 0.0f) discard_fragment();
     const half4 emTex =
         m.emissiveTex == INVALID_TEXTURE_INDEX
             ? half4(1.0h)
-            : half4(textures[m.emissiveTex].tex.sample(kTransparencySampler, in.uv, gradient2d(uvDx, uvDy)));
+            : half4(textures[m.emissiveTex].tex.sample(kTransparencySampler, in.uv, gradient2d(footprint.uvDx, footprint.uvDy)));
     float3 colour = float3(m.emissive[0], m.emissive[1], m.emissive[2]) * float3(emTex.rgb);
     if (p.corrupt == OIT_BURST_NEVER)
         colour += (in.extra0 + in.extra1 + in.extra2 + in.extra3 + in.extra4 + in.extra5 + in.extra6 + in.extra7 + in.extra8 +
                    in.extra9 + in.extra10 + in.extra11).xyz;
-    // --debug-oit-skew N (decision 02 answer 2): N dummy iterations before the imageblock access, on materials of even
-    // index.
-    float skew = in.position.x;
-    if ((in.materialIndex & 1u) == 0u) {
-        const uint n = min(p.skewIterations, OIT_SKEW_MAX);
-        for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
-    }
-    if (skew < 0.0f) discard_fragment(); // never true (skew >= position.x >= 0): keeps the dummy loop alive
+    oitSkewDelay(in.position.x, in.materialIndex, p.skewIterations);
     // The fragment's row in the row format: colour and transmittance rounded to half, depth float.
     const float3 premul = a * colour;
     const OitRow f =

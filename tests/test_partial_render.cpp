@@ -818,22 +818,20 @@ const char* const EXPECTED_BURST_PARAMS =
     "constantGPUTransparencyParams&p[[buffer(TF_PARAMS)]]";
 
 const char* const EXPECTED_BURST_FRAGMENT =
-    "constTransparencyFootprintfootprint=transparencyFootprint(p,in.uv,in.uv,materials[in.materialIndex],textures);"
-    "constfloat2uvDx=footprint.uvDx;constfloat2uvDy=footprint.uvDy;"
+    "constTransparencyFootprintfootprint=transparencyFootprint(p,in.uv,materials[in.materialIndex],textures);"
     "constboolfront=frontFacing!=(in.mirrored!=0u&&p.corrupt!=TRANSPARENCY_CORRUPT_CULL_MIRRORED);"
     "constdeviceGPUMaterial&m=materials[in.materialIndex];"
     "if((m.flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u&&!front)discard_fragment();"
     "consthalf4baseTex=m.baseColorTex==INVALID_TEXTURE_INDEX?half4(1.0h)"
-    ":half4(textures[m.baseColorTex].tex.sample(kTransparencySampler,in.uv,gradient2d(uvDx,uvDy)));"
+    ":half4(textures[m.baseColorTex].tex.sample(kTransparencySampler,in.uv,gradient2d(footprint.uvDx,footprint.uvDy)));"
     "constfloata=saturate(transparencyCoverage(footprint,m.baseColor[3]*float(baseTex.a)));"
     "if(a==0.0f)discard_fragment();"
     "consthalf4emTex=m.emissiveTex==INVALID_TEXTURE_INDEX?half4(1.0h)"
-    ":half4(textures[m.emissiveTex].tex.sample(kTransparencySampler,in.uv,gradient2d(uvDx,uvDy)));"
+    ":half4(textures[m.emissiveTex].tex.sample(kTransparencySampler,in.uv,gradient2d(footprint.uvDx,footprint.uvDy)));"
     "float3colour=float3(m.emissive[0],m.emissive[1],m.emissive[2])*float3(emTex.rgb);"
     "if(p.corrupt==OIT_BURST_NEVER)colour+=(in.extra0+in.extra1+in.extra2+in.extra3+in.extra4+in.extra5+in.extra6+in.extra7+"
     "in.extra8+in.extra9+in.extra10+in.extra11).xyz;"
-    "floatskew=in.position.x;if((in.materialIndex&1u)==0u){constuintn=min(p.skewIterations,OIT_SKEW_MAX);"
-    "for(uinti=0u;i<n;++i)skew=skew*1.0001f+0.25f;}if(skew<0.0f)discard_fragment();"
+    "oitSkewDelay(in.position.x,in.materialIndex,p.skewIterations);"
     "constfloat3premul=a*colour;constOitRowf=OitRow{float(half(oitHalfRange(premul.r))),float(half(oitHalfRange(premul.g))),"
     "float(half(oitHalfRange(premul.b))),float(half(1.0f-a)),in.position.z};"
     "returnoitStoreRows(oitInsert(oitLoadRows(ib),f));";
@@ -876,7 +874,7 @@ bool burstModuleOk(const std::string& burst, const std::string& draw) {
     if (directiveLines(burst, true) != directives) return false;
     if (countOf(bs, "[[mesh]]") != 1u || countOf(bs, "[[object]]") != 0u) return false;
     if (countIdent(bs, "fragment") != 1u || countIdent(bs, "vertex") != 0u || countIdent(bs, "kernel") != 0u) return false;
-    if (countOf(bs, "for (") != 1u) return false;
+    if (countOf(bs, "for (") != 0u) return false;
     if (bs.find("threadgroup_barrier") != std::string::npos || bs.find("raster_order_group") != std::string::npos) return false;
     return burst.find("transparent_candidates.h") == std::string::npos && burst.find("MATERIAL_FLAG_BLEND") == std::string::npos &&
            burst.find("TRANSPARENCY_BLEND") == std::string::npos;
