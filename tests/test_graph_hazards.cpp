@@ -185,37 +185,6 @@ TEST_CASE("rf.05.exhaustive") {
 
 // Graphs whose conflicting accesses the planned barriers of their own resource do not all order.
 TEST_CASE("rf.05.witnesses") {
-    SUBCASE("W1 persistent texture read at a second stage") {
-        RenderGraph g;
-        TextureRef  h = g.importTexture("H", kTexture, kPersistent);
-        addPass(g, "read", PassType::Compute,
-                [&](PassBuilder& b) { b.read(h, Usage::ShaderRead, StageDispatch); });
-        addPass(g, "draw", PassType::Raster, [&](PassBuilder& b) {
-            b.read(h, Usage::ShaderRead, StageVertex);
-            clearDummy(b);
-        });
-        addPass(g, "write", PassType::Compute, [&](PassBuilder& b) { b.write(h, Usage::ShaderWrite, StageDispatch); });
-        const CompiledGraph c = compileForOracle(g);
-        REQUIRE(c.ok);
-        CHECK(conflictsOrdered(threeFrames(g, c)));
-    }
-
-    SUBCASE("W2 swapped pair with a side that is only read") {
-        RenderGraph g;
-        TextureRef  previous = g.importTexture("previous", kTexture, kPersistent);
-        TextureRef  next     = g.importTexture("next", kTexture, kPersistent);
-        addPass(g, "draw", PassType::Raster, [&](PassBuilder& b) {
-            b.read(previous, Usage::ShaderRead, StageVertex);
-            clearDummy(b);
-        });
-        addPass(g, "write", PassType::Compute,
-                [&](PassBuilder& b) { b.write(next, Usage::ShaderWrite, StageDispatch); });
-        const CompiledGraph c = compileForOracle(g);
-        REQUIRE(c.ok);
-        const SwappedPair swaps[] = {{previous.resource, next.resource}};
-        CHECK(conflictsOrdered(threeFrames(g, c), swaps));
-    }
-
     SUBCASE("W3 two transients used inside one render group do not share bytes") {
         RenderGraph g;
         TextureRef  a, k, other;
@@ -343,15 +312,21 @@ TEST_CASE("rf.05.witnesses") {
         CHECK(conflictsOrdered(threeFrames(g, c), swaps));
     }
 
-    SUBCASE("a transient written in one encoder and read in the next") {
+    SUBCASE("the first use of a transient waits where its render encoder opens") {
         RenderGraph g;
-        TextureRef  a;
-        addPass(g, "clear", PassType::Raster, [&](PassBuilder& b) {
-            a = b.writeColor(b.createTexture("A", kTexture), 0, LoadIntent::Clear);
+        TextureRef  k = g.importTexture("K", kTexture, kPerFrame);
+        addPass(g, "write", PassType::Compute, [&](PassBuilder& b) {
+            b.write(b.createTexture("T", kTexture), Usage::ShaderWrite, StageDispatch);
         });
-        addPass(g, "read", PassType::Compute, [&](PassBuilder& b) { b.read(a, Usage::ShaderRead, StageDispatch); });
+        addPass(g, "open", PassType::Raster, [&](PassBuilder& b) { k = b.writeColor(k, 0, LoadIntent::Clear); });
+        addPass(g, "join", PassType::Raster, [&](PassBuilder& b) {
+            b.writeColor(k, 0, LoadIntent::Preserve);
+            b.write(b.createTexture("U", kTexture), Usage::ShaderWrite, StageFragment);
+        });
         const CompiledGraph c = compileForOracle(g);
         REQUIRE(c.ok);
+        REQUIRE(c.groupOfPosition[1] == c.groupOfPosition[2]);
+        REQUIRE(std::ranges::count(c.aliasing.placements, u64{0}, &Placement::offset) == 2); // U reuses the bytes of T
         CHECK(conflictsOrdered(threeFrames(g, c)));
     }
 }

@@ -10,7 +10,7 @@
 #include <vector>
 
 // Is every conflicting pair of accesses of consecutive frames ordered?  The compiled graph says which barriers are
-// encoded and where; what they order comes from the Metal 4 SDK (barrierAfterQueueStages), never from barrier_plan.h,
+// planned and where; what they order comes from the Metal 4 SDK (barrierAfterQueueStages), never from barrier_plan.h,
 // so that the answer can contradict the planner.
 // Graphics queue only: queueSyncs are not read.
 
@@ -74,7 +74,10 @@ inline bool conflictsOrdered(std::span<const FrameGraph> frames, std::span<const
                 barriers.push_back({pos, {Barrier{.afterStages = StageExternal, .beforeStages = StageExternal}}});
         }
         for (const PassBarriers& at : barriers) {
-            const u32 encoder = compiled.encoderOfPosition[at.position];
+            const u32          encoder = compiled.encoderOfPosition[at.position];
+            const EncoderPlan& plan    = compiled.encoders[encoder];
+            // The executor encodes the barriers of a render encoder where it opens, and no others.
+            if (plan.type == PassType::Raster && at.position != plan.firstPosition) continue;
             for (const Barrier& barrier : at.barriers) {
                 const bool local  = barrier.scope == BarrierScope::Encoder;
                 Stages     before = barrier.beforeStages;
