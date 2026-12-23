@@ -1,4 +1,4 @@
-// class_manifest -- exports the feature-class manifests of the F15 fixtures (F15.2, ticket 21).
+// class_manifest -- exports the feature-class manifests of the fixture benches.
 //
 //   class_manifest export <output-dir>      writes <family>.json for every fixture family
 //                                           (only when the content changed)
