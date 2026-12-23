@@ -21,6 +21,8 @@ Prima di ridurre uno stato separa l’informazione osservabile dalla replica fis
 
 ## Prova decisiva
 
+Nel ruolo writer segui la [protezione CPU](../../../runbooks/controlli.md#writer-solo-cpu) e lascia le catture al coordinatore. Per il coordinatore verifica commit eseguito, binario e metallib. Traccia ogni scarto, anche di un pixel. Una ripetizione favorevole lascia da spiegare lo scarto precedente. Se cambia l’ABI porta in review il controllo sostitutivo e il suo caso negativo.
+
 Esegui [`./phosphor quality shaders`](../../../runbooks/qualita.md) se il ruolo lo consente. Verifica quali layout, binding, moduli, funzioni e varianti sono stati riconosciuti. Per un pass nuovo aggiungi una prova del contratto dal primo consumatore. Se cambia la grafia dello shader, ricontrolla la copertura con una mutazione nota. Il coordinatore sceglie fra `run graph`, `run validation`, `run variants` e `run capture` secondo il rischio.
 
 Segui [collaudo](../../../runbooks/collaudo.md) e il ruolo assegnato. Per un effetto opzionale prova spento, assente, primo uso e uso stabile. Verifica la risorsa o il segnale prima della composizione, poi l’immagine finale e la sequenza. Mostra quale controllo negativo discrimina l’errore. Dichiara le prove che richiedono il dispositivo. Una misura di costo segue [il protocollo prestazionale](../../../runbooks/misure.md#prestazioni).

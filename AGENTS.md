@@ -12,6 +12,6 @@ Rispondi in italiano. Codice, commenti e commit in inglese. Phosphor è un rende
 
 ## Verifica e consegna
 
-Usa [`./phosphor quality`](runbooks/qualita.md) entro il mandato. Per modifiche sostanziali [misura](runbooks/misure.md) base, primo verde e risultato finale inclusi i chiamanti. Scegli il [collaudo](runbooks/collaudo.md) dal rischio. Un solo processo GPU per volta, gestito dal coordinatore.
+Usa [`./phosphor quality`](runbooks/qualita.md) entro il mandato. Per modifiche sostanziali segui il [ticket](runbooks/controlli.md) e [misura](runbooks/misure.md) base, primo verde e risultato finale inclusi i chiamanti. [Writer solo CPU](runbooks/collaudo.md). Il coordinatore gestisce un processo GPU per volta.
 
 Per cambi critici o trasversali segui la [review indipendente](runbooks/sviluppo.md#review-indipendente). Alla [consegna](runbooks/rilascio.md) indica garanzie, ipotesi, limiti e prima prova mancante. Solo il coordinatore gestisce pubblicazioni autorizzate.
