@@ -29,7 +29,10 @@ struct Cache {
         p.cacheGeneration = 7;
         p.frameIndex = 1000;
     }
-    void store(float x, float value, float3 normal = kUp) { giCacheStore(float3(x, 0.5f, 0.5f), normal, float3(value), p, lanes.data()); }
+    void store(float x, float value, float3 normal = kUp, int samples = 8) {
+        for (int i = 0; i < samples; ++i) giCacheStore(float3(x, 0.5f, 0.5f), normal, float3(value), p, lanes.data());
+    }
+    void sample(float x, float value, float3 normal = kUp) { store(x, value, normal, 1); }
     std::optional<float> read(float x, float3 normal = kUp) {
         float3 L;
         if (!giCacheLookup(float3(x, 0.5f, 0.5f), normal, p, lanes.data(), L)) return std::nullopt;
@@ -39,6 +42,11 @@ struct Cache {
         u32 n = 0;
         for (const auto& e : lanes) n += giCacheCurrent(e, p);
         return n;
+    }
+    const GPURadianceCacheEntry* find(const GPURadianceCacheEntry& key) {
+        for (const auto& e : lanes)
+            if (giCacheCurrent(e, p) && giCacheSame(e, key)) return &e;
+        return nullptr;
     }
 };
 
@@ -75,12 +83,15 @@ TEST_CASE("radiance cache: an entry lives for cacheMaxAge frames of its own gene
     CHECK(c.read(0.5f) == 5.0f);
 }
 
-TEST_CASE("radiance cache: the value is the mean of its samples, the last 64 of them once it is old") {
+TEST_CASE("radiance cache: the value is the mean of its samples, from the eighth on, the last 64 of them once it is old") {
     Cache c(8, 8);
-    for (float v : {1.0f, 2.0f, 6.0f}) c.store(0.5f, v);
-    CHECK(*c.read(0.5f) == doctest::Approx(3.0f));
-    for (int i = 0; i < 500; ++i) c.store(1.5f, 1.0f);
-    c.store(1.5f, 0.0f);
+    for (int v = 1; v <= 8; ++v) {
+        CHECK_FALSE(c.read(0.5f));
+        c.sample(0.5f, float(v));
+    }
+    CHECK(*c.read(0.5f) == doctest::Approx(4.5f));
+    c.store(1.5f, 1.0f, kUp, 500);
+    c.sample(1.5f, 0.0f);
     CHECK(*c.read(1.5f) == doctest::Approx(1.0f - 1.0f / 64));
 }
 
@@ -126,14 +137,14 @@ TEST_CASE("radiance cache: random traffic never mixes keys, duplicates a key or 
         u32 samples = 0, lastFrame = 0;
     };
     std::map<std::array<u32, 4>, Mean> model;
-    u32 hits = 0, evicted = 0;
+    u32 hits = 0, young = 0, evicted = 0;
     for (int step = 0; step < 200000; ++step) {
         if (rng() % 8 == 0) c.p.frameIndex += rng() % 40;
         if (rng() % 2000 == 0) {
             ++c.p.cacheGeneration;
             model.clear();
         }
-        const float x = float(rng() % 24) - 11.5f;
+        const float x = float(rng() % 8) - 3.5f;
         const float3 normal = rng() % 2 ? kUp : -kUp;
         GPURadianceCacheEntry key;
         REQUIRE(giCacheKey(float3(x, 0.5f, 0.5f), normal, c.p, key));
@@ -143,17 +154,21 @@ TEST_CASE("radiance cache: random traffic never mixes keys, duplicates a key or 
             model.erase(known);
             known = model.end();
         }
+        const auto* const found = c.find(key);
         const auto got = c.read(x, normal);
-        if (got) {
+        REQUIRE(got.has_value() == (found && found->samples >= 8u));
+        if (found) {
             REQUIRE(known != model.end());
-            REQUIRE(*got == doctest::Approx(known->second.value).epsilon(1e-4));
-            ++hits;
+            REQUIRE(found->samples == known->second.samples);
+            REQUIRE(found->radiance[0] == doctest::Approx(known->second.value).epsilon(1e-4));
+            if (got) REQUIRE(*got == found->radiance[0]);
+            ++(got ? hits : young);
         } else if (known != model.end()) {
             model.erase(known); // another key of the window took the lane
             ++evicted;
         }
         const float value = float(rng() % 1000);
-        c.store(x, value, normal);
+        c.sample(x, value, normal);
         Mean& m = model[id];
         m.samples = std::min(m.samples + 1, 64u);
         m.value += (double(value) - m.value) / m.samples;
@@ -166,11 +181,12 @@ TEST_CASE("radiance cache: random traffic never mixes keys, duplicates a key or 
             REQUIRE(++live[{e.cellX, e.cellY, e.cellZ, e.normalBin}] == 1u);
             const u32 start = giCacheHash(e) % 16, offset = (lane + 16 - start) % 16;
             REQUIRE(offset < 4u);
-            if (!got && giCacheSame(e, key)) // a new entry takes the nearest free lane
+            if (!found && giCacheSame(e, key)) // a new entry takes the nearest free lane
                 for (u32 i = 0; i < offset; ++i) REQUIRE(giCacheCurrent(c.lanes[(start + i) % 16], c.p));
         }
         REQUIRE(live[id] == 1u);
     }
     CHECK(hits > 10000);
+    CHECK(young > 10000);
     CHECK(evicted > 1000);
 }

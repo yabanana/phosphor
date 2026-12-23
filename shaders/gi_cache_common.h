@@ -37,7 +37,8 @@ inline bool giCacheLookup(float3 point,float3 normal,constant GPUProbeGridParams
     uint start=giCacheHash(key)%p.cacheCapacity;
     for(uint i=0;i<min(p.cacheProbeLimit,p.cacheCapacity);++i) {
         GPURadianceCacheEntry e=cache[(start+i)%p.cacheCapacity];
-        if(giCacheCurrent(e,p) && giCacheSame(e,key)) {
+        // The mean of a few samples is noise that all the pixels of the cell would share.
+        if(giCacheCurrent(e,p) && giCacheSame(e,key) && e.samples>=8u) {
             L=float3(e.radiance[0],e.radiance[1],e.radiance[2]);
             return true;
         }
