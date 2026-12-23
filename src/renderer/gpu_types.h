@@ -1528,8 +1528,8 @@ PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_EXCLUDE_EMISSION = 32u;
 PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_LOBE_GUIDE_VALID = 64u;
 // F15.1 (ticket 19): texture 8 of the composite holds E(-N) for the thin subsurface pixels (every GI mode); without it the pixel's own GI stands for it.
 PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_GI_BACK = 128u;
-// The specular signal comes from the probe kernel (--reflections probes).  It answers for every pixel, also where N.V <= 0, and it holds the sheen and
-// the multiple-scattering terms with the PROBE radiance at N (without GI), so the composite does not add them with the declared environment.
+// The specular signal comes from the probe kernel (--reflections probes).  It returns E also where N.V <= 0, and it holds the sheen and the
+// multiple-scattering terms with the PROBE radiance at N (without GI), so the composite does not add them with the declared environment.
 PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_PROBES = 256u;
 // F15.1 (ticket 17, RT tier): the composite's diffuse ambient / GI factor of a walk pixel comes from the walk's gain target (rgb = w (1 - metallic)
 // x the exiting radiance per unit uniform dome radiance, a = w): factor = base (1 - a) + rgb.  Lobe variant only.
