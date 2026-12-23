@@ -70,14 +70,7 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
         out.dramBytes += u.bytes;
     }
 
-    // Queue simulation.  Units are issued in order on their queue: a unit
-    // starts no earlier than the one before it started, and after the end of
-    // every earlier unit of its queue whose stages one of its barriers waits
-    // for (the barrier is stage-wide: it cannot tell passes apart), and after
-    // the producers of its cross-queue waits (+ event latency).  Running
-    // beside earlier units that did not finish costs a sharing penalty
-    // proportional to the concurrent time: 1 - overlapSame for the same
-    // bound (B-19), 1 - overlapDifferent otherwise (OPT-1 spike 5).
+    // Queue simulation, by the rules in the header.
     std::vector<double> begin(n, 0.0), end(n, 0.0);
     double issued[2] = {0.0, 0.0};
     double finished = 0;
