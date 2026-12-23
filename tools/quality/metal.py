@@ -223,7 +223,7 @@ def _history(files, shaders, metrics, report):
     # Scope the check to the named function. A comparison in a diagnostic kernel proves nothing here.
     denoise = ("viewID", "historyEpoch", "instanceGeneration", "materialRevision")
     di = ("instanceGeneration", "materialRevision")
-    gi = ("materialRevision", "viewRevision")
+    gi = ("viewRevision",)
     for path, name, op, keys in (
         ("shaders/denoise.metal", "denoiseCompatible", "!=", denoise),
         ("src/renderer/denoise_settings.cpp", "denoiseCompatible", "!=", denoise),

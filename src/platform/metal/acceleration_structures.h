@@ -71,7 +71,6 @@ public:
 
     [[nodiscard]] u64 version() const;
     [[nodiscard]] bool active() const;
-    [[nodiscard]] bool hasTrace() const;
     [[nodiscard]] rg::AccelerationStructureRef tlasRef() const;
     [[nodiscard]] rg::BufferRef geometryBufferRef() const;
     [[nodiscard]] Readback readback(u32 slot) const;

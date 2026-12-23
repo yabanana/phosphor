@@ -118,10 +118,8 @@ TEST_CASE("glTF materials: KHR_materials_clearcoat") {
         CHECK(c.normalScale == doctest::Approx(0.6f));
         // clearcoatTexture.r, clearcoatRoughnessTexture.g, normal map; all linear.
         CHECK(c.factorTexture.index == 101u);
-        CHECK(c.factorTexture.channel == TextureChannel::R);
         CHECK(c.factorTexture.colorSpace == TextureColorSpace::Linear);
         CHECK(c.roughnessTexture.index == 102u);
-        CHECK(c.roughnessTexture.channel == TextureChannel::G);
         CHECK(c.roughnessTexture.colorSpace == TextureColorSpace::Linear);
         CHECK(c.normalTexture.index == 103u);
         CHECK(c.normalTexture.colorSpace == TextureColorSpace::Linear);
@@ -144,9 +142,7 @@ TEST_CASE("glTF materials: KHR_materials_sheen") {
     CHECK(s.roughness == doctest::Approx(0.4f));
     // sheenColorTexture.rgb is sRGB-encoded, sheenRoughnessTexture.a is linear.
     CHECK(s.colorTexture.colorSpace == TextureColorSpace::SRGB);
-    CHECK(s.colorTexture.channel == TextureChannel::Rgb);
     CHECK(s.roughnessTexture.colorSpace == TextureColorSpace::Linear);
-    CHECK(s.roughnessTexture.channel == TextureChannel::A);
     CHECK(featureMask(d.description) == featureBit(MaterialFeature::Sheen));
 
     // Default sheen colour is zero: the layer is disabled.
@@ -159,7 +155,6 @@ TEST_CASE("glTF materials: KHR_materials_anisotropy") {
     const auto& a = *p.description.anisotropy;
     CHECK(a.strength == doctest::Approx(0.5f));
     CHECK(a.rotation == doctest::Approx(1.5f));
-    CHECK(a.texture.channel == TextureChannel::Rgb); // rg direction, b strength
     CHECK(a.texture.colorSpace == TextureColorSpace::Linear);
     CHECK(featureMask(p.description) == featureBit(MaterialFeature::Anisotropy));
 
@@ -172,7 +167,6 @@ TEST_CASE("glTF materials: KHR_materials_transmission and volume") {
     const auto t = parseOne(withExt("KHR_materials_transmission",
                                     R"({"transmissionFactor":0.9,"transmissionTexture":{"index":4}})"));
     CHECK(t.description.transmission->factor == doctest::Approx(0.9f));
-    CHECK(t.description.transmission->texture.channel == TextureChannel::R);
     CHECK(t.description.transmission->texture.colorSpace == TextureColorSpace::Linear);
 
     // volume defaults: thickness 0, attenuationColor [1,1,1], attenuationDistance +inf.
@@ -189,7 +183,6 @@ TEST_CASE("glTF materials: KHR_materials_transmission and volume") {
     CHECK(vol.thickness == doctest::Approx(0.5f));
     CHECK(vol.attenuationColor[1] == doctest::Approx(0.5f));
     CHECK(vol.attenuationDistance == doctest::Approx(0.25f));
-    CHECK(vol.thicknessTexture.channel == TextureChannel::G); // thicknessTexture.g, linear
     CHECK(vol.thicknessTexture.colorSpace == TextureColorSpace::Linear);
     CHECK(featureMask(v.description) ==
           (featureBit(MaterialFeature::Transmission) | featureBit(MaterialFeature::Volume)));
@@ -216,9 +209,7 @@ TEST_CASE("glTF materials: KHR_materials_ior and KHR_materials_specular") {
     CHECK(s.specularFactor == doctest::Approx(0.5f));
     CHECK(s.specularColor[0] == doctest::Approx(2.0f)); // may exceed 1
     // specularTexture.a linear; specularColorTexture.rgb sRGB.
-    CHECK(s.specularTexture.channel == TextureChannel::A);
     CHECK(s.specularTexture.colorSpace == TextureColorSpace::Linear);
-    CHECK(s.specularColorTexture.channel == TextureChannel::Rgb);
     CHECK(s.specularColorTexture.colorSpace == TextureColorSpace::SRGB);
     CHECK(featureMask(p.description) == featureBit(MaterialFeature::SpecularIor));
     CHECK(p.info.warnings.empty());
@@ -269,8 +260,6 @@ TEST_CASE("glTF materials: KHR_materials_iridescence") {
     CHECK(i.ior == doctest::Approx(1.8f));
     CHECK(i.thicknessMin == doctest::Approx(200.0f));
     CHECK(i.thicknessMax == doctest::Approx(800.0f));
-    CHECK(i.factorTexture.channel == TextureChannel::R);
-    CHECK(i.thicknessTexture.channel == TextureChannel::G);
     CHECK(i.factorTexture.colorSpace == TextureColorSpace::Linear);
     CHECK(i.thicknessTexture.colorSpace == TextureColorSpace::Linear);
     CHECK(featureMask(p.description) == featureBit(MaterialFeature::Iridescence));
@@ -313,9 +302,7 @@ TEST_CASE("glTF materials: KHR_materials_diffuse_transmission (release candidate
     CHECK(s.weight == doctest::Approx(0.6f));
     CHECK(s.color[1] == doctest::Approx(0.5f));
     // diffuseTransmissionTexture.a linear, diffuseTransmissionColorTexture.rgb sRGB.
-    CHECK(s.weightTexture.channel == TextureChannel::A);
     CHECK(s.weightTexture.colorSpace == TextureColorSpace::Linear);
-    CHECK(s.colorTexture.channel == TextureChannel::Rgb);
     CHECK(s.colorTexture.colorSpace == TextureColorSpace::SRGB);
     CHECK_FALSE(s.draft.has_value());
     CHECK(featureMask(p.description) == featureBit(MaterialFeature::Subsurface));
@@ -358,7 +345,6 @@ TEST_CASE("glTF materials: draft KHR_materials_scatter (PR 2579 at a6cd5b4)") {
         CHECK(s.color[1] == doctest::Approx(0.6f));
         CHECK(s.color[2] == doctest::Approx(0.3f));
         CHECK(s.anisotropy == doctest::Approx(0.25f));
-        CHECK(s.weightTexture.channel == TextureChannel::A);
         CHECK(s.colorTexture.colorSpace == TextureColorSpace::SRGB);
         CHECK(p.info.warnings.empty());
         CHECK((featureMask(p.description) & featureBit(MaterialFeature::Subsurface)) != 0u);

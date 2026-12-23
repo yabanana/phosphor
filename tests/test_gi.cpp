@@ -299,19 +299,16 @@ TEST_CASE("F12 zero-proposal history preserves the IID two-sample Bernoulli mean
     GPUGiReservoir destination{};
     CHECK_FALSE(giMerge(destination,corrupt,0,false,0));CHECK(destination.M==0);
 }
-TEST_CASE("F12 reservoir zero-contribution paths count and bounded history rejects revisions") {
+TEST_CASE("F12 reservoir zero-contribution paths count and bounded history rejects a foreign view epoch") {
     GiReceiver x;auto sample=secondary();auto c=giConnection(x,sample,true);
     GPUGiReservoir r{};giAddCandidate(r,sample,c.target,c.proposalArea,0);
     giAddCandidate(r,sample,0,c.proposalArea,0);giFinalize(r);
     CHECK(r.M==2);CHECK(giShade(r,c).x==doctest::Approx(0.5));
     GPUGiReservoir merged{};giMerge(merged,r,0,false,0,2);CHECK(merged.M==2);CHECK(merged.weightSum==0);
     giMerge(merged,r,c.target,true,0,1);giFinalize(merged);CHECK(merged.M==3);
-    GPUProbeGridParams p{};r.geometryRevision=1;p.geometryRevision=1;
+    GPUProbeGridParams p{};
     REQUIRE(giHistoryCompatible(r,p,x,0.1f));
-    ++p.geometryRevision;CHECK_FALSE(giHistoryCompatible(r,p,x,0.1f));
-    --p.geometryRevision;++p.materialRevision;CHECK_FALSE(giHistoryCompatible(r,p,x,0.1f));
-    --p.materialRevision;++p.lightRevision;CHECK_FALSE(giHistoryCompatible(r,p,x,0.1f));
-    --p.lightRevision;++p.viewRevision;CHECK_FALSE(giHistoryCompatible(r,p,x,0.1f));
+    ++p.viewRevision;CHECK_FALSE(giHistoryCompatible(r,p,x,0.1f));
 }
 TEST_CASE("F12 exact reference validation rejects missing texture or local singular world") {
     const std::array<GPUVertex,3> vertices{};

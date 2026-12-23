@@ -43,8 +43,8 @@ Shared layouts appended to gpu_types.h:
 | GPUProbeState | 32 B | bounded WORLD offset, state, generation, active age |
 | GPUProbeRay | 32 B | unit direction, signed distance, reflected linear radiance |
 | GPUProbeTraceExtra | 32 B | sampledLightCount, cacheUpdateCount, cacheCandidateCount, frameSeed, sunAngularRadius+pad |
-| GPURadianceCacheEntry | 64 B | full spatial/normal/direction key, RGB radiance, age/revisions |
-| GPUGiReservoir | 128 B | secondary area sample, source guides, sum/M/W, revisions |
+| GPURadianceCacheEntry | 44 B | full spatial/normal key, RGB radiance, age/cache epoch |
+| GPUGiReservoir | 104 B | secondary area sample, source guides, sum/M/W, view epoch |
 
 All textures and buffers originate in GpuMemory. No shader allocates storage.
 Use original/full geometry for quality validation; F9 proxy manifests are
@@ -142,8 +142,9 @@ intensity toggles, transforms and structure changes.
 
 ## Bounded radiance cache
 
-Key: floor(WORLD point / cellSize), oct16 normal bin, oct16 outgoing direction
-bin, plus exact geometry/light/material revisions and cache epoch. The shader
+Key: floor(WORLD point / cellSize) and oct16 normal bin (the value is emission
+plus Lambert, the same in every outgoing direction), plus the cache epoch,
+which advances on every geometry/light/material change. The shader
 uses cellSize=min(spacing)/4 (0.5m in the baseline); CPU config exposes the same
 value. Compare full keys after hashing. Open addressing examines at most
 probeLimit entries and chooses stale/empty lanes first, otherwise oldest
@@ -160,7 +161,7 @@ Performance experiments can parallelize it later, after functional evidence.
 Cache values are outgoing radiance at the SECONDARY hit toward the primary
 receiver, never primary radiance added as GI. A miss computes secondary
 Le+shadowed direct Lambertian+DDGI indirect diffuse. A lookup hit subtracts
-current Le before GI shading. Quantized spatial/normal/direction filtering is
+current Le before GI shading. Quantized spatial/normal filtering is
 an approximation: nearby materials/thin surfaces can share a key and require
 leak/error validation. DDGI remains selectable even if cache is rejected.
 
@@ -181,8 +182,8 @@ conditional positive-path estimator. A candidate with M>0 but no weight shades
 zero; it does not fall back to a nonzero DDGI result to hide the rejected path.
 
 Reconnection preserves a fixed WORLD-space secondary endpoint and AREA measure,
-so area->area Jacobian J=1. Dynamic geometry/light/material/global revisions
-and secondary instance generations invalidate reused paths; no unsupported
+so area->area Jacobian J=1. Dynamic geometry/light/material/global changes
+reset the history and secondary instance generations invalidate reused paths; no unsupported
 deformation Jacobian is invented. Each shift re-traces RT_MASK_INDIRECT with
 any-hit alphaLOD0 and WORLD W&B endpoint bias. Temporal reprojection uses the
 existing current->previous PIXEL motion; stored source WORLD point/normal
@@ -318,7 +319,7 @@ The current task-by-task ledger is
 F12.1–F12.5 table. **The phase remains open and ROADMAP is unchanged.**
 
 DDGI/cache/ReSTIR/emissive/export are connected. F13 rough-reflection fallback
-reads the same directional cache at its reconstructed secondary SSR hit; this
+reads the same cache at its reconstructed secondary SSR hit; this
 is a real consumer, while its independent physical qualification remains a
 separate open item. Geometry epochs preserve learned probe offsets across
 radiometric changes; the corresponding source correction is integrated even
