@@ -91,7 +91,9 @@ MillionInstances::Record MillionInstances::createInstance(ECS& ecs, std::mt19937
         const glm::vec4 color(0.1f + 0.9f * unit(rng), 0.1f + 0.9f * unit(rng), 0.1f + 0.9f * unit(rng), 1.0f);
         const float metallic  = unit(rng);
         const float roughness = 0.1f + 0.9f * unit(rng);
-        object.material = defaultTexturedMaterial(*textures_, color, metallic, roughness);
+        object.material = withDefaultTextures(*textures_, {.baseColorFactor = color,
+                                                           .metallicFactor  = metallic,
+                                                           .roughnessFactor = roughness});
     }
     const EntityID e = spawn(ecs, *scene_, std::move(object));
 

@@ -7,6 +7,7 @@ void PBRGrid::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     textures.createDefaultTextures();
     const MeshHandle sphere = addMesh(gpuScene, ProceduralMeshes::generateSphere(0.4f, 32, 16));
 
+    const glm::vec4 red(0.9f, 0.2f, 0.2f, 1.0f);
     const float spacing = 1.2f;
     const float gridOffset = spacing * static_cast<float>(GRID_SIZE - 1) * 0.5f;
     for (u32 row = 0; row < GRID_SIZE; ++row) {
@@ -18,7 +19,9 @@ void PBRGrid::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
             const EntityID entity =
                 spawn(ecs, gpuScene, {.mesh     = sphere,
                                       .local    = Trs{.position = position}.matrix(),
-                                      .material = defaultTexturedMaterial(textures, {0.9f, 0.2f, 0.2f, 1.0f}, metallic, roughness)});
+                                      .material = withDefaultTextures(textures, {.baseColorFactor = red,
+                                                                                 .metallicFactor  = metallic,
+                                                                                 .roughnessFactor = roughness})});
             spheres_.push_back({entity, position});
         }
     }

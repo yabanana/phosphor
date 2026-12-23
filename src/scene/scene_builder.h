@@ -29,18 +29,16 @@ inline MeshHandle addMesh(GpuScene& scene, const MeshData& mesh) {
     return scene.uploadMesh(mesh.positions, mesh.normals, mesh.tangents, mesh.uvs, mesh.indices);
 }
 
-// A material that samples the 1x1 default textures: the scene must have called TextureManager::createDefaultTextures.
-inline MaterialComponent defaultTexturedMaterial(const TextureManager& textures, const glm::vec4& baseColor, float metallic,
-                                                 float roughness) {
-    return {.baseColorFactor           = baseColor,
-            .metallicFactor            = metallic,
-            .roughnessFactor           = roughness,
-            .baseColorTexIndex         = textures.getDefaultWhite(),
-            .normalTexIndex            = textures.getDefaultNormal(),
-            .metallicRoughnessTexIndex = textures.getDefaultMR()};
+// `material` sampling the 1x1 default textures: the scene must have called TextureManager::createDefaultTextures.
+inline MaterialComponent withDefaultTextures(const TextureManager& textures, MaterialComponent material) {
+    material.baseColorTexIndex         = textures.getDefaultWhite();
+    material.normalTexIndex            = textures.getDefaultNormal();
+    material.metallicRoughnessTexIndex = textures.getDefaultMR();
+    return material;
 }
 
-// Creates a visible instance.  Throws std::invalid_argument, creating nothing, when the mesh or the library material is not in `scene`.
+// Creates a visible instance.  Throws std::invalid_argument, creating nothing, when the mesh or the library material is
+// not in `scene`.
 inline EntityID spawn(ECS& ecs, const GpuScene& scene, MeshObject object) {
     if (object.mesh >= scene.getMeshCount()) {
         throw std::invalid_argument("spawn: unknown mesh; upload it with addMesh first");

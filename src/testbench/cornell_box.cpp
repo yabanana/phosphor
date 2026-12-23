@@ -22,19 +22,18 @@ void CornellBox::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     const auto turned = [](float degrees, glm::vec3 axis) { return glm::angleAxis(glm::radians(degrees), axis); };
     const float S = 2.5f; // half-extent of the box
     const glm::vec3 x(1.0f, 0.0f, 0.0f), z(0.0f, 0.0f, 1.0f);
-    const MaterialComponent white = defaultTexturedMaterial(textures, {0.73f, 0.73f, 0.73f, 1.0f}, 0.0f, 0.95f);
-    const MaterialComponent red   = defaultTexturedMaterial(textures, {0.65f, 0.05f, 0.05f, 1.0f}, 0.0f, 0.95f);
-    const MaterialComponent green = defaultTexturedMaterial(textures, {0.12f, 0.45f, 0.15f, 1.0f}, 0.0f, 0.95f);
-    wall({}, white);                                         // floor
-    wall({{0.0f, S * 2.0f, 0.0f}, turned(180.0f, z)}, white); // ceiling
-    wall({{0.0f, S, -S}, turned(90.0f, x)}, white);          // back, facing +Z
-    wall({{-S, S, 0.0f}, turned(-90.0f, z)}, red);           // left, facing +X
-    wall({{S, S, 0.0f}, turned(90.0f, z)}, green);           // right, facing -X
+    const auto matte = [&](glm::vec3 color, float roughness) {
+        return withDefaultTextures(textures, {.baseColorFactor = glm::vec4(color, 1.0f), .roughnessFactor = roughness});
+    };
+    const glm::vec3 white(0.73f), red(0.65f, 0.05f, 0.05f), green(0.12f, 0.45f, 0.15f);
+    wall({}, matte(white, 0.95f));                                          // floor
+    wall({{0.0f, S * 2.0f, 0.0f}, turned(180.0f, z)}, matte(white, 0.95f)); // ceiling
+    wall({{0.0f, S, -S}, turned(90.0f, x)}, matte(white, 0.95f));           // back, facing +Z
+    wall({{-S, S, 0.0f}, turned(-90.0f, z)}, matte(red, 0.95f));            // left, facing +X
+    wall({{S, S, 0.0f}, turned(90.0f, z)}, matte(green, 0.95f));            // right, facing -X
 
     const auto box = [&](const Trs& pose) {
-        return spawn(ecs, gpuScene, {.mesh     = cube,
-                                     .local    = pose.matrix(),
-                                     .material = defaultTexturedMaterial(textures, {0.73f, 0.73f, 0.73f, 1.0f}, 0.0f, 0.7f)});
+        return spawn(ecs, gpuScene, {.mesh = cube, .local = pose.matrix(), .material = matte(white, 0.7f)});
     };
     tallBoxEntity_ = box(tallBoxPose(glm::radians(18.0f)));
     box({glm::vec3(-1.0f, 0.75f, 0.5f), turned(-15.0f, {0.0f, 1.0f, 0.0f}), glm::vec3(0.75f)});
@@ -43,7 +42,7 @@ void CornellBox::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     // box, 1.25 x 1.0 of the 5 x 5 plane just below the ceiling (no depth
     // fighting).  The only emissive material of the benches: it exercises the
     // EMISSIVE axis of the forward variants.
-    MaterialComponent glow = defaultTexturedMaterial(textures, {0.78f, 0.78f, 0.78f, 1.0f}, 0.0f, 0.9f);
+    MaterialComponent glow = matte(glm::vec3(0.78f), 0.9f);
     glow.emissiveFactor    = glm::vec3(1.0f, 0.93f, 0.78f) * 4.0f;
     glow.emissiveTexIndex  = textures.getDefaultWhite();
     wall({{0.0f, S * 2.0f - 0.01f, 0.0f}, turned(180.0f, z), {0.25f, 1.0f, 0.2f}}, glow);

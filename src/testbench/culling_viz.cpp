@@ -186,7 +186,8 @@ void CullingViz::setupCity(ECS& ecs, GpuScene& gpuScene, const TextureManager& t
     const MeshHandle cube   = addMesh(gpuScene, ProceduralMeshes::generateCube(1.0f));
     const MeshHandle ground = addMesh(gpuScene, ProceduralMeshes::generatePlane(gridTotalSize, gridTotalSize, 1, 1));
     spawn(ecs, gpuScene, {.mesh         = ground,
-                          .material     = defaultTexturedMaterial(textures, {0.3f, 0.3f, 0.32f, 1.0f}, 0.0f, 0.95f),
+                          .material     = withDefaultTextures(textures, {.baseColorFactor = {0.3f, 0.3f, 0.32f, 1.0f},
+                                                                         .roughnessFactor = 0.95f}),
                           .castsShadows = false,
                           .isStatic     = true});
 
@@ -201,11 +202,13 @@ void CullingViz::setupCity(ECS& ecs, GpuScene& gpuScene, const TextureManager& t
             const float x = ix * cellSize - halfGrid + BLOCK_SIZE * 0.5f;
             const float z = iz * cellSize - halfGrid + BLOCK_SIZE * 0.5f;
             const float c = colorVal(rng);
+            const glm::vec4 color(c * 0.8f, c * 0.85f, c, 1.0f);
             const float roughness = 0.6f + colorVal(rng) * 0.3f;
             spawn(ecs, gpuScene, {.mesh     = cube,
                                   .local    = Trs{.position = glm::vec3(x, height * 0.5f, z),
                                                   .scale    = glm::vec3(BLOCK_SIZE * 0.45f, height * 0.5f, BLOCK_SIZE * 0.45f)}.matrix(),
-                                  .material = defaultTexturedMaterial(textures, {c * 0.8f, c * 0.85f, c, 1.0f}, 0.0f, roughness),
+                                  .material = withDefaultTextures(textures, {.baseColorFactor = color,
+                                                                             .roughnessFactor = roughness}),
                                   .isStatic = true});
         }
     }

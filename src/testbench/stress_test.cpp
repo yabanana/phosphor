@@ -29,7 +29,9 @@ void StressTest::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
         const float roughness = roughDist(rng);
         spawn(ecs, gpuScene, {.mesh         = sphere,
                               .local        = local,
-                              .material     = defaultTexturedMaterial(textures, color, metallic, roughness),
+                              .material     = withDefaultTextures(textures, {.baseColorFactor = color,
+                                                                             .metallicFactor  = metallic,
+                                                                             .roughnessFactor = roughness}),
                               .castsShadows = false, // skip shadows for performance
                               .isStatic     = true});
     }

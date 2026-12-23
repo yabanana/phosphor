@@ -144,14 +144,17 @@ void SceneViewer::setupProceduralFallback(ECS& ecs, GpuScene& gpuScene, TextureM
     const MeshHandle ground = addMesh(gpuScene, ProceduralMeshes::generatePlane(30.0f, 30.0f, 1, 1));
 
     spawn(ecs, gpuScene, {.mesh         = ground,
-                          .material     = defaultTexturedMaterial(textures, {0.5f, 0.5f, 0.5f, 1.0f}, 0.0f, 0.9f),
+                          .material     = withDefaultTextures(textures, {.baseColorFactor = {0.5f, 0.5f, 0.5f, 1.0f},
+                                                                         .roughnessFactor = 0.9f}),
                           .castsShadows = false,
                           .isStatic     = true});
 
     const auto place = [&](MeshHandle mesh, glm::vec3 position, glm::vec3 color, float metallic, float roughness) {
         spawn(ecs, gpuScene, {.mesh     = mesh,
                               .local    = Trs{.position = position}.matrix(),
-                              .material = defaultTexturedMaterial(textures, glm::vec4(color, 1.0f), metallic, roughness)});
+                              .material = withDefaultTextures(textures, {.baseColorFactor = glm::vec4(color, 1.0f),
+                                                                         .metallicFactor  = metallic,
+                                                                         .roughnessFactor = roughness})});
     };
     place(cube, {-3.0f, 1.0f, 0.0f}, {0.8f, 0.2f, 0.2f}, 0.1f, 0.5f);
     place(cube, {0.0f, 1.0f, -3.0f}, {0.2f, 0.8f, 0.2f}, 0.1f, 0.5f);

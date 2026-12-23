@@ -10,13 +10,14 @@ const glm::vec3 TorusPosition{0.0f, 1.5f, 0.0f};
 void TorusDemo::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     textures.createDefaultTextures();
     const MeshHandle torus = addMesh(gpuScene, ProceduralMeshes::generateTorus(1.5f, 0.5f, 64, 32));
-    torusEntity_ = spawn(ecs, gpuScene, {.mesh     = torus,
-                                         .local    = Trs{.position = TorusPosition}.matrix(),
-                                         .material = defaultTexturedMaterial(textures, {1.0f, 0.766f, 0.336f, 1.0f}, 1.0f, 0.3f)}); // gold
+    const MaterialComponent gold = withDefaultTextures(
+        textures, {.baseColorFactor = {1.0f, 0.766f, 0.336f, 1.0f}, .metallicFactor = 1.0f, .roughnessFactor = 0.3f});
+    torusEntity_ = spawn(ecs, gpuScene, {.mesh = torus, .local = Trs{.position = TorusPosition}.matrix(), .material = gold});
 
     const MeshHandle ground = addMesh(gpuScene, ProceduralMeshes::generatePlane(20.0f, 20.0f, 1, 1));
     spawn(ecs, gpuScene, {.mesh         = ground,
-                          .material     = defaultTexturedMaterial(textures, {0.4f, 0.4f, 0.4f, 1.0f}, 0.0f, 0.8f),
+                          .material     = withDefaultTextures(textures, {.baseColorFactor = {0.4f, 0.4f, 0.4f, 1.0f},
+                                                                         .roughnessFactor = 0.8f}),
                           .castsShadows = false,
                           .isStatic     = true});
 

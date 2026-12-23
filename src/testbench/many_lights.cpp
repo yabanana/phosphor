@@ -15,25 +15,29 @@ void ManyLights::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
 
     // Floor
     spawn(ecs, gpuScene, {.mesh         = plane,
-                          .material     = defaultTexturedMaterial(textures, {0.6f, 0.6f, 0.6f, 1.0f}, 0.0f, 0.7f),
+                          .material     = withDefaultTextures(textures, {.baseColorFactor = {0.6f, 0.6f, 0.6f, 1.0f},
+                                                                         .roughnessFactor = 0.7f}),
                           .castsShadows = false,
                           .isStatic     = true});
 
     // Ceiling, mirrored so that its normal points down
     spawn(ecs, gpuScene, {.mesh         = plane,
                           .local        = Trs{.position = {0.0f, ROOM_HEIGHT, 0.0f}, .scale = {1.0f, -1.0f, 1.0f}}.matrix(),
-                          .material     = defaultTexturedMaterial(textures, {0.8f, 0.8f, 0.8f, 1.0f}, 0.0f, 0.9f),
+                          .material     = withDefaultTextures(textures, {.baseColorFactor = {0.8f, 0.8f, 0.8f, 1.0f},
+                                                                         .roughnessFactor = 0.9f}),
                           .castsShadows = false,
                           .isStatic     = true});
 
     // Some pillars for visual interest
+    const MaterialComponent stone =
+        withDefaultTextures(textures, {.baseColorFactor = {0.7f, 0.65f, 0.6f, 1.0f}, .roughnessFactor = 0.5f});
     for (int ix = -2; ix <= 2; ix += 2) {
         for (int iz = -2; iz <= 2; iz += 2) {
             if (ix == 0 && iz == 0) continue;
             spawn(ecs, gpuScene, {.mesh     = cube,
                                   .local    = Trs{.position = glm::vec3(ix * 8.0f, ROOM_HEIGHT * 0.5f, iz * 8.0f),
                                                   .scale    = glm::vec3(0.5f, ROOM_HEIGHT * 0.5f, 0.5f)}.matrix(),
-                                  .material = defaultTexturedMaterial(textures, {0.7f, 0.65f, 0.6f, 1.0f}, 0.0f, 0.5f),
+                                  .material = stone,
                                   .isStatic = true});
         }
     }
