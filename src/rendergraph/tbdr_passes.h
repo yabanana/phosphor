@@ -14,10 +14,9 @@ namespace phosphor::rg {
 //   * no slot is bound to two different resources (and no resource to two
 //     slots) across the group;
 //   * the later pass depends on the group only through attachments
-//     (per-pixel): a ShaderRead/CopySrc/IndirectArgs of anything written in
-//     the group, or any write that a group member reads outside an
-//     attachment, breaks the group (it would need a fragment barrier,
-//     S-TBDR-5).
+//     (per-pixel): two accesses of one resource, at least one of them a write
+//     and at least one outside an attachment, break the group (they would
+//     need a fragment barrier, S-TBDR-5).
 //
 // Per attachment of a group (in the group's first-use order):
 //   load  = Clear if the first access clears, Load if it preserves (or is

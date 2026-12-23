@@ -255,6 +255,23 @@ TEST_CASE("rf.05.witnesses") {
         CHECK(findHazards(threeFrames(g, c)).empty());
     }
 
+    SUBCASE("a shader write does not join a group that has the resource attached") {
+        RenderGraph g;
+        TextureRef  a = g.importTexture("A", kTexture, kPerFrame | ImportContentsDefined), k;
+        addPass(g, "read", PassType::Raster, [&](PassBuilder& b) {
+            k = b.writeColor(b.createTexture("K", kTexture), 0, LoadIntent::Clear);
+            b.readColor(a, 1);
+        });
+        addPass(g, "write", PassType::Raster, [&](PassBuilder& b) {
+            k = b.writeColor(k, 0, LoadIntent::Preserve);
+            a = b.write(a, Usage::ShaderWrite, StageFragment);
+        });
+        const CompiledGraph c = compileForOracle(g);
+        REQUIRE(c.ok);
+        CHECK(c.groupOfPosition[0] != c.groupOfPosition[1]);
+        CHECK(findHazards(threeFrames(g, c)).empty());
+    }
+
     SUBCASE("W5 the heap outlives a graph change") {
         RenderGraph x;
         TextureRef  t;

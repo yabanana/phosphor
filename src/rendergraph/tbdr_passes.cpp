@@ -128,6 +128,10 @@ struct GroupState {
     void reset() { *this = GroupState{}; }
 };
 
+bool attached(const GroupState& g, u32 resource) {
+    return std::ranges::find(g.attachments, resource, &PassAttachment::resource) != g.attachments.end();
+}
+
 bool canJoin(const GroupState& g, const PassNode& pass, const PassAttachments& pa) {
     if (g.standalone || pass.standalone) return false; // F15.1 (ticket 15): PassBuilder::setStandalone
     // F16 (ticket 07): already implied by standalone; asserted again so a future non-standalone use cannot fuse two layouts.
@@ -157,16 +161,9 @@ bool canJoin(const GroupState& g, const PassNode& pass, const PassAttachments& p
         }
     }
     for (const Access& w : pass.writes) {
-        if (contains(g.readNonAttachment, w.resource)) return false;
-        // Writes of one resource stay ordered in a render pass only when both are attachment writes.
-        if (contains(isAttachment(w.usage) ? g.writtenNonAttachment : g.written, w.resource)) return false;
-        // A Clear in the middle of a render pass cannot be honoured: clears
-        // are load actions of the whole group.
-        if (isAttachment(w.usage) && w.load == LoadIntent::Clear) {
-            for (const PassAttachment& b : g.attachments) {
-                if (b.resource == w.resource) return false;
-            }
-        }
+        if (contains(g.readNonAttachment, w.resource) || contains(g.writtenNonAttachment, w.resource)) return false;
+        // Tile memory orders attachment accesses only, and a clear is a load action of the whole group.
+        if (attached(g, w.resource) && (!isAttachment(w.usage) || w.load == LoadIntent::Clear)) return false;
     }
     return true;
 }
@@ -185,9 +182,7 @@ void absorb(GroupState& g, const PassNode& pass, const PassAttachments& pa) {
         g.sampleCount = pa.sampleCount;
     }
     for (const PassAttachment& a : pa.list) {
-        const bool known = std::any_of(g.attachments.begin(), g.attachments.end(),
-                                       [&](const PassAttachment& b) { return b.resource == a.resource; });
-        if (!known) g.attachments.push_back(a);
+        if (!attached(g, a.resource)) g.attachments.push_back(a);
     }
     for (const Access& r : pass.reads) {
         if (!isAttachment(r.usage)) addUnique(g.readNonAttachment, r.resource);
