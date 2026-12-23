@@ -403,15 +403,16 @@ TEST_CASE("barriers: aliasing inside a compute encoder needs no queue barrier") 
     CHECK(pb->barriers[0].beforeStages == StageBlit);
 }
 
-TEST_CASE("barriers: encoder-scope barrier after fragment inside a render encoder is an error") {
+TEST_CASE("barriers: a barrier inside a render encoder is an error, even after a stage that Metal accepts") {
     RenderGraph g;
-    TextureRef tex;
+    BufferRef  list;
     TextureRef target = g.importTexture("target", colorDesc(), ImportOutput | ImportPerFrame);
-    g.addPass("gbuf", PassType::Raster, [&](PassBuilder& b) {
-        tex = b.writeColor(b.createTexture("tex", colorDesc()), 0, LoadIntent::Clear);
+    g.addPass("write", PassType::Raster, [&](PassBuilder& b) {
+        list = b.write(b.createBuffer("list", bufDesc()), Usage::ShaderWrite, StageVertex);
+        b.writeColor(b.createTexture("other", colorDesc()), 0, LoadIntent::Clear);
     }, {});
-    g.addPass("light", PassType::Raster, [&](PassBuilder& b) {
-        b.read(tex, Usage::ShaderRead, StageFragment);
+    g.addPass("read", PassType::Raster, [&](PassBuilder& b) {
+        b.read(list, Usage::ShaderRead, StageFragment);
         b.writeColor(target, 0, LoadIntent::Clear);
     }, {});
     CompiledGraph c = compileOrder(g);
@@ -424,7 +425,7 @@ TEST_CASE("barriers: encoder-scope barrier after fragment inside a render encode
     buildBarrierPlan(g, c, defaultBarrierRules());
     CHECK_FALSE(c.ok);
     REQUIRE_FALSE(c.errors.empty());
-    CHECK(c.errors[0].find("fragment") != std::string::npos);
+    CHECK(c.errors[0].find("vertex") != std::string::npos);
     CHECK(c.barriers.empty());
 }
 

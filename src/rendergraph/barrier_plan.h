@@ -32,7 +32,7 @@ namespace phosphor::rg {
 // (stages OR-ed, resources concatenated): one barrier per kind (S-SYNC-1).
 //
 // Legalisation (BarrierRules): stages that Metal accepts but that do not
-// synchronise, and illegal encoder-scope combinations, from the spike below.
+// synchronise, from the spike below.
 //
 // F2.3 spike (bench/barrier_spike, README has the full 110-row table):
 // Apple M5 Max (Apple10), macOS 27.2 (26B5091g), 2026-09-29, Debug build,
