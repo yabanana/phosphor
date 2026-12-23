@@ -2435,14 +2435,14 @@ u32 SceneStore::maxDepth() const {
 }
 bool SceneStore::hasEmissive() const { return impl_->emissiveCount_ > 0; }
 void SceneStore::setBlendGate(bool open, u32 coveredUnion) {
-    impl_->gates_.blendOpen = open;
-    impl_->gates_.blendUnion    = coveredUnion; // R7 residual review 4
+    impl_->gates_.blendOpen  = open;
+    impl_->gates_.blendUnion = coveredUnion; // R7 residual review 4
 }
 u32 SceneStore::releasedPipelineUnion() const { return impl_->heldSet().after.unionBits(); } // R7 residual review 4
 void SceneStore::setRoutedBlendGate(bool open, u32 coveredUnion, bool coveredDepthCopy) { // F16 R7 (third closing review, item 4; residual)
     impl_->gates_.routedOpen  = open;
-    impl_->gates_.routedUnion     = coveredUnion;
-    impl_->gates_.depthCopy = coveredDepthCopy;
+    impl_->gates_.routedUnion = coveredUnion;
+    impl_->gates_.depthCopy   = coveredDepthCopy;
 }
 bool SceneStore::transmissionRoutingEnabled() const { return impl_->gates_.routing; }
 void SceneStore::setTextureTransformDebug(u32 bits) { impl_->ttDebugBits_ = bits; }
@@ -2557,8 +2557,8 @@ void SceneStore::requestFullUpload() { impl_->fullRequested_ = true; } // F16 cl
 bool SceneStore::fullUploadRequested() const { return impl_->fullRequested_; } // fifth review item 4
 void SceneStore::setTransmissionRouting(bool enabled, bool routeAll) {
     if (impl_->gates_.routing == enabled && impl_->gates_.routeAll == routeAll) return;
-    impl_->gates_.routing = enabled;
-    impl_->gates_.routeAll       = routeAll;
+    impl_->gates_.routing  = enabled;
+    impl_->gates_.routeAll = routeAll;
     impl_->recountRouting(); // F16 closure (OIT5, third review item 2): a change after a build recounts B and the routed counts
 }
 u32 SceneStore::rasterTransportInstances() const { return impl_->rtInstances_; }
@@ -2587,9 +2587,7 @@ u32 SceneStore::pendingRasterTransportInstances() const {
 }
 bool SceneStore::textureTransformInUse() const { return impl_->features_.transforms > 0; }
 bool SceneStore::vertexColorInUse() const { return impl_->features_.vertexColors; }
-u32 SceneStore::featureUnion() const {
-    return impl_->features_.featureBits();
-}
+u32 SceneStore::featureUnion() const { return impl_->features_.featureBits(); }
 u32 SceneStore::visibilityFeatureUnion() const {
     u32 u = 0;
     for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
