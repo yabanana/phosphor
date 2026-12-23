@@ -250,7 +250,7 @@ Only the coordinator may run device checks or record integration.
 
 ## Architecture rules
 
-- `phosphor_core` (src/core, scene, renderer, testbench, diagnostics) must stay
+- `phosphor_core` (src/core, options, scene, renderer, testbench, diagnostics) must stay
   free of Metal/Apple headers so it builds and is unit-tested on Linux.
 - GPU struct layouts live once in `src/renderer/gpu_types.h`, shared with MSL:
   scalars only (MSL `float3` is 16-byte aligned), keep the `static_assert`s.
@@ -279,10 +279,12 @@ Only the coordinator may run device checks or record integration.
   capture, debug flags). Barrier rules come from the F2.3 spike
   (`barrier_plan.h`): Fragment is fine on the consumer side of a queue
   barrier, Tile synchronises nothing, no fragment/tile producer inside a
-  render encoder. Import resources that change every frame (drawable,
-  per-slot buffers) with `ImportPerFrame`; any other import written by the
-  graph is treated as persistent and its first access waits for the previous
-  frame. Passes fused in one render encoder share its state: leave
+  render encoder. The planner orders nothing between frames: the
+  first encoder of each queue carries one barrier behind all earlier work of
+  that queue (`rg::firstOnQueue`), and the two queues are ordered by events.
+  `ImportPerFrame` marks an import that is a different resource every frame
+  (drawable, per-slot buffers); it changes the plan key and the dump, not the
+  barriers. Passes fused in one render encoder share its state: leave
   Metal's defaults (cull none, clockwise winding) when you change them, the
   validation layer rejects redundant state.
 - Graph optimiser (OPT-1, `src/rendergraph/optimizer/`, portable): a plan is
