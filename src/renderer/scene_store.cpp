@@ -1367,9 +1367,9 @@ struct SceneStore::Impl {
             writeRecords(e);
             syncLists(e);
         }
-        rebuild_    = {};
-        libBefore_  = {};
-        ownBefore_  = {};
+        rebuild_ = {};
+        libBefore_ = std::vector<DrawnBefore>{}; // (= {} would keep the memory)
+        ownBefore_ = std::vector<DrawnBefore>{};
         built_   = true;
         fullAll_ = true;
         structure_ = true;
