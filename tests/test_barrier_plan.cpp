@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -373,7 +374,7 @@ TEST_CASE("barriers: a first use of bytes nothing held gets no barrier") {
     CHECK(c.barriers.size() == 1);
 }
 
-TEST_CASE("barriers: aliasing inside a compute encoder adds an encoder-scope barrier first") {
+TEST_CASE("barriers: aliasing inside a compute encoder needs no queue barrier") {
     RenderGraph g;
     BufferRef t1, t3;
     BufferRef out = g.importBuffer("out", bufDesc(), ImportOutput | ImportPerFrame);
@@ -396,15 +397,11 @@ TEST_CASE("barriers: aliasing inside a compute encoder adds an encoder-scope bar
     buildBarrierPlan(g, c, defaultBarrierRules());
     const PassBarriers* pb = at(c, 2);
     REQUIRE(pb);
-    REQUIRE(pb->barriers.size() == 2);
+    REQUIRE(pb->barriers.size() == 1); // a queue barrier does not wait for its own encoder
     CHECK(pb->barriers[0].scope == BarrierScope::Encoder);
     CHECK(pb->barriers[0].aliasing);
-    CHECK(pb->barriers[0].afterStages == StageDispatch); // only earlier accesses in this encoder
+    CHECK(pb->barriers[0].afterStages == StageDispatch);
     CHECK(pb->barriers[0].beforeStages == StageBlit);
-    CHECK(pb->barriers[1].scope == BarrierScope::Queue);
-    CHECK(pb->barriers[1].aliasing);
-    CHECK(pb->barriers[1].afterStages == StageDispatch);
-    CHECK(c.barriers.front().position <= c.barriers.back().position);
 }
 
 TEST_CASE("barriers: encoder-scope barrier after fragment inside a render encoder is an error") {
@@ -670,37 +667,33 @@ Pair planBoth(const RenderGraph& g, const std::vector<EncSpec>& specs, const std
     return r;
 }
 
-// Same barriers at the same places; Minimal waits for a subset of the stages.
-// Returns the number of barriers whose afterStages changed.
+// Minimal plans no barrier that Conservative does not, and none that waits for more.
+// Returns the number of barriers it narrows or leaves out.
 u32 compareBarriers(const CompiledGraph& cons, const CompiledGraph& mini, std::vector<std::string>* changes = nullptr,
                     const RenderGraph* g = nullptr) {
-    REQUIRE(cons.barriers.size() == mini.barriers.size());
-    u32 changed = 0;
-    for (size_t i = 0; i < cons.barriers.size(); ++i) {
-        const PassBarriers& a = cons.barriers[i];
-        const PassBarriers& b = mini.barriers[i];
-        REQUIRE(a.position == b.position);
-        REQUIRE(a.barriers.size() == b.barriers.size());
-        for (size_t k = 0; k < a.barriers.size(); ++k) {
-            const Barrier& x = a.barriers[k];
-            const Barrier& y = b.barriers[k];
-            CHECK(x.scope == y.scope);
-            CHECK(x.aliasing == y.aliasing);
-            CHECK(x.beforeStages == y.beforeStages);
-            CHECK(x.resources == y.resources);
-            CHECK((y.afterStages & ~x.afterStages) == 0);
-            if (y.afterStages != x.afterStages) {
-                ++changed;
-                if (changes) {
-                    std::string name = "pos " + std::to_string(a.position);
-                    if (g && a.position < cons.order.size()) name += " (" + g->passes()[cons.order[a.position]].name + ")";
-                    changes->push_back(name + (x.scope == BarrierScope::Queue ? " queue " : " encoder ") +
-                                       (x.aliasing ? "alias " : "") + stagesName(x.afterStages) + " -> " +
-                                       stagesName(y.afterStages));
-                }
+    u32 changed = 0, common = 0, planned = 0;
+    for (const PassBarriers& pb : mini.barriers) planned += static_cast<u32>(pb.barriers.size());
+    for (const PassBarriers& pb : cons.barriers) {
+        for (const Barrier& x : pb.barriers) {
+            const Barrier* y = findBarrier(mini, pb.position, x.scope, x.aliasing);
+            if (y) {
+                ++common;
+                CHECK((y->afterStages & ~x.afterStages) == 0);
+                CHECK((y->beforeStages & ~x.beforeStages) == 0);
+                CHECK(std::ranges::includes(x.resources, y->resources));
+                if (y->afterStages == x.afterStages) continue;
+            }
+            ++changed;
+            if (changes) {
+                changes->push_back("pos " + std::to_string(pb.position) + " (" +
+                                   g->passes()[cons.order[pb.position]].name + ")" +
+                                   (x.scope == BarrierScope::Queue ? " queue " : " encoder ") +
+                                   (x.aliasing ? "alias " : "") + stagesName(x.afterStages) + " -> " +
+                                   stagesName(y ? y->afterStages : StageNone));
             }
         }
     }
+    CHECK(common == planned);
     return changed;
 }
 
@@ -773,6 +766,23 @@ TEST_CASE("barriers minimal: unordered accesses of the same memory stay wide") {
     REQUIRE(c);
     CHECK(m->afterStages == (StageFragment | StageDispatch));
     CHECK(m->afterStages == c->afterStages);
+}
+
+TEST_CASE("barriers minimal: first uses are planned in the order of the frame, not of the resources") {
+    RenderGraph g;
+    for (const Stage stage : {StageDispatch, StageDispatch, StageBlit}) {
+        g.addPass("write", stage == StageBlit ? PassType::Blit : PassType::Compute, [&](PassBuilder& b) {
+            b.write(b.createBuffer("t", bufDesc()), stage == StageBlit ? Usage::CopyDst : Usage::ShaderWrite, stage);
+            b.setSideEffect();
+        }, {});
+    }
+    const EstimatedSizer sizer;
+    const CompiledGraph  c = compile(g, {.sizer = &sizer, .order = {0, 2, 1}, .barrierPolicy = BarrierPolicy::Minimal});
+    REQUIRE(c.ok);
+    // The copy already waits for the first dispatch: the last pass needs to wait for the copy alone.
+    const Barrier* last = findBarrier(c, 2, BarrierScope::Encoder, true);
+    REQUIRE(last);
+    CHECK(last->afterStages == StageBlit);
 }
 
 namespace {

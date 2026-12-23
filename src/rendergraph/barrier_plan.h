@@ -21,10 +21,9 @@ namespace phosphor::rg {
 // stages.  Dependencies across queues become QueueSync events instead
 // (buildQueueSyncs).
 //
-// The first use of a placed transient (AliasingPlan) whose memory another
-// resource held earlier in the frame gets a Queue-scope barrier, with
-// `aliasing` set, that waits for those earlier accesses (BarrierPolicy), and
-// an Encoder-scope one for those in its own compute encoder.
+// The first use of a placed transient (AliasingPlan) waits in the same way,
+// with `aliasing` set, for the accesses of the resources that held its memory
+// earlier in the frame (BarrierPolicy).
 //
 // Nothing is planned between frames: the barrier at the head of each queue
 // (firstOnQueue) orders a frame after everything before it.
@@ -120,6 +119,8 @@ void splitEncodersAtQueueSyncs(CompiledGraph& compiled);
 /// True when `position` opens the first encoder of its queue in the frame.  The executor puts a queue barrier with
 /// every stage on both sides there: the frame starts after all earlier work of that queue, whatever an earlier
 /// graph or frame left in the same memory.  The barrier is constant and not part of compiled.barriers.
+/// That encoder must record work: the driver drops an empty one, and whether its barriers then still hold was not
+/// measured.
 [[nodiscard]] bool firstOnQueue(const CompiledGraph& compiled, u32 position);
 
 /// "vertex|fragment", "none" for 0.

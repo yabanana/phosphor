@@ -11,42 +11,14 @@ namespace {
 
 constexpr u32 kNone = ~0u;
 
-// OR of the stages of `pass`'s accesses to `resource`.  `writes`/`reads`
-// select which lists to look at.
-Stages stagesOf(const PassNode& pass, u32 resource, bool writes, bool reads) {
+Stages stagesOf(const std::vector<Access>& accesses, u32 resource) {
     Stages s = StageNone;
-    if (writes) for (const Access& a : pass.writes) if (a.resource == resource) s |= a.stages;
-    if (reads)  for (const Access& a : pass.reads)  if (a.resource == resource) s |= a.stages;
+    for (const Access& a : accesses) if (a.resource == resource) s |= a.stages;
     return s;
 }
 
-using Key = std::tuple<u32, u8, bool>; // position, scope, aliasing
-
-struct Collector {
-    std::map<Key, Barrier> merged;
-
-    void add(u32 position, BarrierScope scope, bool aliasing, Stages after, Stages before, u32 resource) {
-        Barrier& b = merged[Key{position, static_cast<u8>(scope), aliasing}];
-        b.scope         = scope;
-        b.aliasing      = aliasing;
-        b.afterStages  |= after;
-        b.beforeStages |= before;
-        b.resources.push_back(resource);
-    }
-};
-
-void legalise(Stages& before, const BarrierRules& rules) {
-    if (before & rules.rasterUnsupportedBefore) {
-        before &= ~rules.rasterUnsupportedBefore;
-        before |= rules.rasterPromoteTo;
-    }
-}
-
-void legaliseAfter(Stages& after, const BarrierRules& rules) {
-    if (after & rules.unsupportedAfter) {
-        after &= ~rules.unsupportedAfter;
-        after |= rules.afterPromoteTo;
-    }
+void promote(Stages& stages, Stages from, Stages to) {
+    if (stages & from) stages = (stages & ~from) | to;
 }
 
 } // namespace
@@ -67,86 +39,54 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const B
     compiled.barriers.clear();
     const auto& passes = graph.passes();
 
-    auto groupOf = [&](u32 pos) { return pos < compiled.groupOfPosition.size() ? compiled.groupOfPosition[pos] : kNone; };
-    auto encoderOf = [&](u32 pos) { return pos < compiled.encoderOfPosition.size() ? compiled.encoderOfPosition[pos] : kNone; };
     auto isRasterAt = [&](u32 pos) {
-        const u32 e = encoderOf(pos);
-        if (e != kNone && e < compiled.encoders.size()) return compiled.encoders[e].type == PassType::Raster;
-        return groupOf(pos) != kNone;
+        return compiled.encoders[compiled.encoderOfPosition[pos]].type == PassType::Raster;
     };
-    // Position at which a Queue barrier for a consumer at `pos` is encoded.
-    auto queuePosition = [&](u32 pos) { return compiled.groupSpan(pos).first; };
+    // The stages of every access of the pass at `pos` to `resource`.
+    auto stagesAt = [&](u32 pos, u32 resource) {
+        const PassNode& pass = passes[compiled.order[pos]];
+        return stagesOf(pass.reads, resource) | stagesOf(pass.writes, resource);
+    };
 
-    Collector out;
-
-    // All the accesses of one pass to one resource.
-    struct Rec {
-        u32    pos;
-        Stages after;  // producer-side stages (legalised)
-        Stages before; // consumer-side stages (legalised for raster)
+    using Key = std::tuple<u32, BarrierScope, bool>; // position, scope, aliasing
+    std::map<Key, Barrier> merged;
+    // The barrier that makes position `to` wait for the earlier position
+    // `from`.  Encoder scope waits for work of its own encoder only, Queue
+    // scope only for the encoders before it.
+    auto keyOf = [&](u32 from, u32 to, bool aliasing) {
+        const bool sameEncoder = compiled.encoderOfPosition[from] == compiled.encoderOfPosition[to];
+        return sameEncoder ? Key{to, BarrierScope::Encoder, aliasing}
+                           : Key{compiled.groupSpan(to).first, BarrierScope::Queue, aliasing};
     };
-    auto makeRec = [&](u32 pos, u32 resource) {
-        const Stages raw = stagesOf(passes[compiled.order[pos]], resource, true, true);
-        Rec r{pos, raw, raw};
-        legaliseAfter(r.after, rules);
-        if (isRasterAt(pos)) legalise(r.before, rules);
-        return r;
-    };
-    // Does a barrier already collected at `position` (scope `scope`) make every
-    // stage in `after` of earlier work complete before `before` starts?
-    auto covered = [&](u32 position, BarrierScope scope, Stages after, Stages before) {
-        for (auto it = out.merged.lower_bound(Key{position, 0, false});
-             it != out.merged.end() && std::get<0>(it->first) == position; ++it) {
-            const Barrier& e = it->second;
-            if (e.scope != scope) continue;
-            if ((e.afterStages & after) == after && (e.beforeStages & before) == before) return true;
+    // The accesses of `to` to `resource` wait for the stages `after` of `from`.
+    auto add = [&](u32 from, u32 to, bool aliasing, Stages after, u32 resource) {
+        const Key key = keyOf(from, to, aliasing);
+        if (std::get<BarrierScope>(key) == BarrierScope::Encoder && isRasterAt(to) &&
+            (after & rules.rasterForbiddenEncoderAfter)) {
+            compiled.errors.push_back("barrier '" + passes[compiled.order[from]].name + "' -> '" +
+                                      passes[compiled.order[to]].name + "' on resource " + std::to_string(resource) +
+                                      ": inside a render encoder, after stages " + stagesName(after));
+            compiled.ok = false;
+            return;
         }
-        return false;
-    };
-    // Is access a (earlier) known to complete before access b starts?  Only
-    // evidence that the plan really encodes counts:
-    //  - same compute encoder: an Encoder-scope barrier at b covering both;
-    //  - different encoders: a Queue-scope barrier at b's encoding position
-    //    covering both (dependency barrier, or the aliasing/first-use barrier
-    //    of an access already planned).
-    auto ordered = [&](const Rec& a, const Rec& b) {
-        if (a.pos >= b.pos) return false;
-        const u32 ea = encoderOf(a.pos), eb = encoderOf(b.pos);
-        if (ea != kNone && ea == eb) return covered(b.pos, BarrierScope::Encoder, a.after, b.before);
-        return covered(queuePosition(b.pos), BarrierScope::Queue, a.after, b.before);
+        Barrier& b = merged[key];
+        b.afterStages  |= after;
+        b.beforeStages |= stagesAt(to, resource);
+        b.resources.push_back(resource);
     };
 
     // --- Dependencies -------------------------------------------------------
     for (const Dependency& d : compiled.dependencies) {
         const u32 pp = compiled.position(d.from);
         const u32 cp = compiled.position(d.to);
-        if (pp == kNone || cp == kNone) continue;
         const PassNode& producer = passes[d.from];
-        const PassNode& consumer = passes[d.to];
-        if (producer.queue != consumer.queue) continue; // buildQueueSyncs
+        if (producer.queue != passes[d.to].queue) continue; // buildQueueSyncs
+        if (compiled.groupSpan(cp).first <= pp) continue;   // fused: tile memory keeps the order
 
-        const u32 gp = groupOf(pp), gc = groupOf(cp);
-        if (gp != kNone && gp == gc) continue; // fused: tile memory keeps the order
-
+        Stages after = stagesOf(producer.writes, d.resource);
         // Only a reader can start before the producer's own reads end.
-        Stages after = stagesOf(producer, d.resource, true, d.kind != DepKind::RAW);
-        legaliseAfter(after, rules);
-        const Stages before = makeRec(cp, d.resource).before;
-
-        const u32 ep = encoderOf(pp), ec = encoderOf(cp);
-        if (ep != kNone && ep == ec) {
-            if (isRasterAt(cp) && (after & rules.rasterForbiddenEncoderAfter)) {
-                compiled.errors.push_back("barrier '" + producer.name + "' -> '" + consumer.name +
-                                          "' on resource " + std::to_string(d.resource) +
-                                          ": encoder-scope barrier inside a render encoder after stages " +
-                                          stagesName(after & rules.rasterForbiddenEncoderAfter));
-                compiled.ok = false;
-                continue;
-            }
-            out.add(cp, BarrierScope::Encoder, false, after, before, d.resource);
-        } else {
-            out.add(queuePosition(cp), BarrierScope::Queue, false, after, before, d.resource);
-        }
+        if (d.kind != DepKind::RAW) after |= stagesOf(producer.reads, d.resource);
+        add(pp, cp, false, after, d.resource);
     }
 
     // --- Transient first use ------------------------------------------------
@@ -155,42 +95,55 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const B
     // ordered after: b starts only when a's stages have completed (the barrier
     // that orders them), so waiting for b's stages also waits for a, by
     // induction along the chain of barriers, each of which is part of the same
-    // plan on the same queue.  Accesses without evidence are waited for, so a
-    // missing or partial ordering only widens the barrier.
+    // plan on the same queue.  Metal chains two barriers only through work that
+    // runs between them: b must record some in every stage it declares.
+    // Accesses without evidence are waited for, so a missing or partial
+    // ordering only widens the barrier.
     //
     // Processed in first-use order so that the first-use barriers of earlier
     // accesses can serve as ordering evidence for later ones.
+    struct Use {
+        u32    pos;
+        Stages stages;
+    };
+    // Does a barrier of the plan make every stage of b wait for every stage of a?
+    auto ordered = [&](const Use& a, const Use& b) {
+        if (a.pos >= b.pos) return false;
+        for (const bool aliasing : {false, true}) {
+            const auto it = merged.find(keyOf(a.pos, b.pos, aliasing));
+            if (it == merged.end()) continue;
+            const Barrier& e = it->second;
+            if ((e.afterStages & a.stages) == a.stages && (e.beforeStages & b.stages) == b.stages) return true;
+        }
+        return false;
+    };
     std::vector<Placement> placements = compiled.aliasing.placements;
     std::ranges::stable_sort(placements, {}, [&](const Placement& p) { return compiled.lifetimes[p.resource].first; });
     for (const Placement& p : placements) {
-        const Rec first = makeRec(compiled.lifetimes[p.resource].first, p.resource);
-        std::vector<Rec> earlier; // the accesses of the earlier occupants of its bytes
+        const u32        first = compiled.lifetimes[p.resource].first;
+        std::vector<Use> earlier; // of the bytes of p, by the resources that held them
         for (const Placement& q : placements) {
             if (!rangesIntersect(p, q)) continue;
-            for (u32 pos = 0; pos < first.pos; ++pos) {
-                const Rec r = makeRec(pos, q.resource);
-                if (r.after != StageNone) earlier.push_back(r);
+            for (u32 pos = 0; pos < first; ++pos) {
+                if (const Stages stages = stagesAt(pos, q.resource)) earlier.push_back({pos, stages});
             }
         }
-        Stages afterQueue = StageNone, afterEncoder = StageNone;
-        for (const Rec& a : earlier) {
-            if (encoderOf(a.pos) == encoderOf(first.pos)) afterEncoder |= a.after;
+        for (const Use& a : earlier) {
             const bool implied = policy == BarrierPolicy::Minimal &&
-                                 std::ranges::any_of(earlier, [&](const Rec& b) { return ordered(a, b); });
-            if (!implied) afterQueue |= a.after;
+                                 std::ranges::any_of(earlier, [&](const Use& b) { return ordered(a, b); });
+            if (!implied) add(a.pos, first, true, a.stages, p.resource);
         }
-        if (afterQueue)
-            out.add(queuePosition(first.pos), BarrierScope::Queue, true, afterQueue, first.before, p.resource);
-        if (afterEncoder)
-            out.add(first.pos, BarrierScope::Encoder, true, afterEncoder, first.before, p.resource);
     }
 
     // --- Output ---------------------------------------------------------------
-    for (auto& [key, barrier] : out.merged) {
+    for (auto& [key, barrier] : merged) {
+        u32 pos;
+        std::tie(pos, barrier.scope, barrier.aliasing) = key;
+        promote(barrier.afterStages, rules.unsupportedAfter, rules.afterPromoteTo);
+        if (isRasterAt(pos)) promote(barrier.beforeStages, rules.rasterUnsupportedBefore, rules.rasterPromoteTo);
         std::sort(barrier.resources.begin(), barrier.resources.end());
         barrier.resources.erase(std::unique(barrier.resources.begin(), barrier.resources.end()),
                                 barrier.resources.end());
-        const u32 pos = std::get<0>(key);
         if (compiled.barriers.empty() || compiled.barriers.back().position != pos) {
             compiled.barriers.push_back(PassBarriers{pos, {}});
         }
