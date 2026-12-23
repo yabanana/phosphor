@@ -11,7 +11,7 @@
 
 namespace phosphor::matclass {
 
-/// The fixture families of the F15 benches: "material" (MaterialValidation::scenarios()), "transmission", "shadow" and "terrain".
+/// The fixture families: "material" (MaterialValidation::scenarios()), "transmission", "shadow" and "terrain".
 [[nodiscard]] std::vector<std::string> fixtureFamilies();
 /// Scenarios of a family, in declaration order.
 [[nodiscard]] std::vector<std::string> fixtureScenarios(std::string_view family);
