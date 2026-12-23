@@ -178,8 +178,6 @@ public:
 
     [[nodiscard]] std::string_view scenario() const { return scenario_; }
     [[nodiscard]] std::span<const EntityID> spheres() const { return spheres_; } // row-major: row * columns + column
-    [[nodiscard]] EntityID sun() const { return sun_; }
-    [[nodiscard]] std::span<const EntityID> pointLights() const { return pointLights_; }
 
     // Probe spheres of the toggle test (row-major index): the neutral sphere whose feature bit flips
     // and the sphere whose specularFactor alternates.
@@ -199,8 +197,6 @@ private:
     u32 toggleEvery_ = 0, updates_ = 0;
     bool toggleEvent_ = false;
     std::vector<EntityID> spheres_;
-    EntityID sun_ = INVALID_ENTITY;
-    std::vector<EntityID> pointLights_;
 };
 
 } // namespace phosphor

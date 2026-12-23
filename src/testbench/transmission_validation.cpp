@@ -424,7 +424,7 @@ void TransmissionValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                                                                           .extension       = std::move(description)},
                                             .isStatic = true}));
     }
-    auto panel = [&](const Trs& pose, float emission, bool isStatic) { // purely emissive: no diffuse base to light through the glass
+    auto lightPanel = [&](const Trs& pose, float emission, bool isStatic) { // purely emissive: no diffuse base to light through the glass
         return spawn(ecs, scene, {.mesh     = planeMesh,
                                   .local    = pose.matrix(),
                                   .material = MaterialComponent{.baseColorFactor = {0.0f, 0.0f, 0.0f, 1.0f},
@@ -433,10 +433,10 @@ void TransmissionValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                                   .isStatic = isStatic});
     };
     auto emitter = [&](glm::vec3 centre, float width, float height) { // faces +Z, towards the camera
-        emitters_.push_back(panel({centre, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)), {width, 1.0f, height}}, s.emission, true));
+        emitters_.push_back(lightPanel({centre, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)), {width, 1.0f, height}}, s.emission, true));
     };
     // The moving light: one extra panel, not part of emitters() (the static backdrop).
-    if (motion_) movingPanel_ = panel(movingPanelPose(movingPanelCenter(0.0)), s.emission * PanelEmissionScale, false);
+    if (motion_) movingPanel_ = lightPanel(movingPanelPose(movingPanelCenter(0.0)), s.emission * PanelEmissionScale, false);
     if (s.backdrop == TransmissionScenarioSpec::Backdrop::Checker) {
         for (int row = 0; row < CheckerRows; ++row)
             for (int column = 0; column < CheckerColumns; ++column)

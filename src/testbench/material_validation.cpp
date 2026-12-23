@@ -1,5 +1,6 @@
 #include "testbench/material_validation.h"
 #include "scene/scene_builder.h"
+#include "testbench/sun.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -45,16 +46,6 @@ constexpr std::array<std::string_view, 95> kScenarios{"base-grid-sun",  "base-gr
                                                       "texture-sheen-sun", "texture-sheen-env-resolve", "texture-thin-sun",
                                                       "texture-thin-env-resolve", "combo-aniso-panel-sun", "combo-aniso-panel-env", "aniso-narrow-sun", "sheen-probe-env", "combo-thin-lobes-sun", "combo-thin-lobes-env", "aniso-bent-env"};
 constexpr float pi = 3.14159265358979323846f;
-
-glm::quat orientLight(glm::vec3 towardLight) {
-    // Same convention as the lighting fixtures: local -Z through the entity
-    // matrix is the direction the light travels; the renderer negates it.
-    const glm::vec3 direction = -glm::normalize(towardLight), forward(0, 0, -1);
-    const float cosine = std::clamp(glm::dot(forward, direction), -1.0f, 1.0f);
-    if (cosine > 0.999999f) return glm::quat(1, 0, 0, 0);
-    if (cosine < -0.999999f) return glm::angleAxis(pi, glm::vec3(0, 1, 0));
-    return glm::angleAxis(std::acos(cosine), glm::normalize(glm::cross(forward, direction)));
-}
 
 // F15.3 (ticket 19): the critical lobe combinations (tools/f15_reference.py composes them from the layering text of
 // research/khr-materials.md section 12).  Every combination is a grid of texture-free spheres whose cells carry the lobes in play and
@@ -1098,10 +1089,10 @@ void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
         addPlane(8.0f, glm::vec3(0.0f, 0.0f, -0.6f), glm::vec3(s.giWallAlbedo));
         addPlane(0.02f, glm::vec3(-6.5f, -4.0f, 1.2f), glm::vec3(0.0f));
     }
-    if (s.sun) sun_ = spawn(ecs, Trs{.rotation = orientLight(s.towardSun)}.matrix(), LightComponent{.intensity = s.sunIrradiance});
+    if (s.sun) spawnSun(ecs, s.towardSun, s.sunIrradiance);
     for (const MaterialPointLight& point : s.pointLights)
-        pointLights_.push_back(spawn(ecs, Trs{.position = point.position}.matrix(),
-                                     LightComponent{.type = LightType::Point, .intensity = point.intensity, .range = point.range}));
+        spawn(ecs, Trs{.position = point.position}.matrix(),
+              LightComponent{.type = LightType::Point, .intensity = point.intensity, .range = point.range});
 }
 
 void MaterialValidation::update(float, ECS& ecs) {

@@ -4,6 +4,7 @@
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
 #include "scene/scene_builder.h"
+#include "testbench/sun.h"
 #include <cstdio>
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
@@ -285,16 +286,6 @@ std::string_view fogStable(std::string_view base) {
     for (const std::string_view name : kFogPane)
         if (name == base) return name;
     return {};
-}
-
-// F16 ticket 14a: the direction a directional or spot light travels is local -Z of its transform (glass_receiver_validation.cpp's helper).
-glm::quat orientLight(glm::vec3 towardLight) {
-    const glm::vec3 direction = -glm::normalize(towardLight);
-    const glm::vec3 forward(0.0f, 0.0f, -1.0f);
-    const float cosine = std::clamp(glm::dot(forward, direction), -1.0f, 1.0f);
-    if (cosine > 0.999999f) return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-    if (cosine < -0.999999f) return glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
-    return glm::angleAxis(std::acos(cosine), glm::normalize(glm::cross(forward, direction)));
 }
 
 // F16 ticket 11: the N of /n=N -- decimal digits without a leading zero, 1 ... TransparencyValidation::LatticeQuadMax.
@@ -1701,9 +1692,6 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     };
     auto instance = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) { return placed(mesh_, position, rotation, scale, material); };
     // The lights and the emitters come after every instance of a rig: they take no SceneStore slot.
-    auto sun = [&](glm::vec3 towardSun, float irradiance) {
-        return spawn(ecs, Trs{.rotation = orientLight(towardSun)}.matrix(), LightComponent{.intensity = irradiance});
-    };
     auto pointLight = [&](glm::vec3 position, glm::vec3 colour, float intensity, float range) {
         return spawn(ecs, Trs{.position = position}.matrix(), LightComponent{.type = LightType::Point, .color = colour, .intensity = intensity, .range = range});
     };
@@ -1749,7 +1737,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             blended_.push_back(instance({PaneBX, PaneBY, PaneBZ}, glm::angleAxis(glm::radians(PaneBYawDegrees), glm::vec3(0.0f, 1.0f, 0.0f)),
                                         {PaneBSide, PaneBSide, 1.0f}, paneB));
         }
-        sun(glm::vec3(PaneRoomSunX, PaneRoomSunY, PaneRoomSunZ), PaneRoomSunIrradiance);
+        spawnSun(ecs, glm::vec3(PaneRoomSunX, PaneRoomSunY, PaneRoomSunZ), PaneRoomSunIrradiance);
         pointLight({PaneRoomPointX, PaneRoomPointY, PaneRoomPointZ}, glm::vec3(1.0f), PaneRoomPointIntensity, PaneRoomPointRange);
         return;
     }
@@ -2116,7 +2104,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             placed(cube, {-0.6f, 0.85f, 0.0f}, identity, {0.2f, 0.2f, 3.0f}, casterMaterial);
             placed(cube, {-1.4f, 0.76f, 0.8f}, identity, {1.0f, 0.02f, 1.0f}, casterMaterial);
             placed(sphere, {1.2f, 1.1f, 0.3f}, identity, glm::vec3(1.0f), casterMaterial);
-            sun(glm::normalize(glm::vec3(0.35f, 0.85f, 0.4f)), LitShadowSunIntensity);
+            spawnSun(ecs, glm::normalize(glm::vec3(0.35f, 0.85f, 0.4f)), LitShadowSunIntensity);
             return;
         }
         if (s.lit == TransparencyScenarioSpec::Lit::GiRoom) {
@@ -2140,7 +2128,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                     if (s.litBlend) blended_.push_back(patch);
                 }
             }
-            sun(glm::normalize(glm::vec3(0.0f, 0.35f, 0.94f)), GiRoomSunIntensity);
+            spawnSun(ecs, glm::normalize(glm::vec3(0.0f, 0.35f, 0.94f)), GiRoomSunIntensity);
             return;
         }
         if (s.lit == TransparencyScenarioSpec::Lit::Grid) {
@@ -2194,7 +2182,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             }
             const u32 backPlane = addLitMaterial(scene, "lit-back-plane", glm::vec3(LitBackPlaneAlbedo), 1.0f, 0.0f, 1.0f, false);
             instance({0.0f, LitGridCameraY, LitBackPlaneZ}, identity, {LitBackPlaneWidth, LitBackPlaneHeight, 1.0f}, backPlane);
-            sun(glm::normalize(glm::vec3(-0.8f, 0.35f, -0.3f)), 3.0f);
+            spawnSun(ecs, glm::normalize(glm::vec3(-0.8f, 0.35f, -0.3f)), 3.0f);
             pointLight({-2.0f, 2.0f, 3.0f}, {1.0f, 0.8f, 0.6f}, 20.0f, 12.0f);
             pointLight({2.5f, 3.5f, 2.5f}, {0.6f, 0.8f, 1.0f}, 20.0f, 12.0f);
             spawn(ecs, Trs{{0.0f, 5.0f, 3.0f}, orientLight({0.0f, 3.0f, 3.0f})}.matrix(),
@@ -2243,7 +2231,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             if (s.cost == CostParticles)
                 for (const ParticleRigEmitter& e : costEmitters(s.costBigPool)) emitter(e);
         }
-        sun_ = sun(glm::vec3(CostSunX, CostSunY, CostSunZ), CostSunIrradiance);
+        sun_ = spawnSun(ecs, glm::vec3(CostSunX, CostSunY, CostSunZ), CostSunIrradiance);
         return;
     }
     if (!s.activation.empty()) {
@@ -2278,7 +2266,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             const u32 quadMaterial = addLibraryMaterial(scene, "tiny-quad", glm::vec3(ActivationPaneR, ActivationPaneG, ActivationPaneB), ActivationPaneAlpha, false, true);
             quad_ = instance({0.0f, ActivationCameraY, 0.0f}, identity, {TinyQuadSize, TinyQuadSize, 1.0f}, quadMaterial);
         }
-        sun_ = sun(glm::vec3(ActivationSunX, ActivationSunY, ActivationSunZ), ActivationSunIrradiance);
+        sun_ = spawnSun(ecs, glm::vec3(ActivationSunX, ActivationSunY, ActivationSunZ), ActivationSunIrradiance);
         return;
     }
     if (s.cull != TransparencyScenarioSpec::Cull::None) {
@@ -2336,7 +2324,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         cullPrimitives_.push_back(instance({-2.0f, CullQuadY, 0.0f}, identity, {CullLitSide, CullLitSide, 1.0f}, single));
         cullPrimitives_.push_back(instance({0.0f, CullQuadY, 0.0f}, identity, {-CullLitSide, CullLitSide, 1.0f}, single));
         cullPrimitives_.push_back(instance({2.0f, CullQuadY, 0.0f}, away, {CullLitSide, CullLitSide, 1.0f}, twoSided));
-        sun(glm::vec3(CullLitSunX, CullLitSunY, CullLitSunZ), CullLitSunIrradiance);
+        spawnSun(ecs, glm::vec3(CullLitSunX, CullLitSunY, CullLitSunZ), CullLitSunIrradiance);
         pointLight({CullLitPointX, CullLitPointY, CullLitPointZ}, glm::vec3(1.0f), CullLitPointIntensity, CullLitPointRange);
         return;
     }
@@ -2583,10 +2571,10 @@ void TransparencyValidation::applyRouteHoldEdit(ECS& ecs, std::string_view kind)
         if (!scene_->setMaterialDescription(holdSlabMaterial_, d)) throw std::logic_error("route-toggle/hold: the slab edit failed");
     };
     const auto spawnSphere = [&](std::variant<MaterialComponent, LibraryMaterial> material) {
-        route_.push_back(spawn(ecs, *scene_, {.mesh     = holdSphereMesh_,
-                                              .local    = Trs{.position = {0.0f, RouteMixedPaneY, 0.0f}}.matrix(),
-                                              .material = std::move(material),
-                                              .isStatic = true}));
+        spawn(ecs, *scene_, {.mesh     = holdSphereMesh_,
+                             .local    = Trs{.position = {0.0f, RouteMixedPaneY, 0.0f}}.matrix(),
+                             .material = std::move(material),
+                             .isStatic = true});
     };
     if (kind == "trans" || kind == "trans-new") slabEdit(false, 0.0f, false); // review round 2 (D2): trans-new, the same edit
     else if (kind == "liquid") slabEdit(false, RouteSlabThickness, true);
@@ -2600,8 +2588,8 @@ void TransparencyValidation::applyRouteHoldEdit(ECS& ecs, std::string_view kind)
     else if (kind == "own") {
         spawnSphere(MaterialComponent{.baseColorFactor = glm::vec4(RouteBaseR, RouteBaseG, RouteBaseB, RouteMixedAlpha),
                                       .roughnessFactor = 0.0f,
-                                      .doubleSided     = true,
                                       .blend           = true,
+                                      .doubleSided     = true,
                                       .extension       = std::make_shared<MaterialDescription>(routeDescription(true, true, RouteMixedAlpha, true, 0.0f))});
     } else if (kind == "move") {
         ecs.getComponent<MeshInstanceComponent>(route_[2]).materialIndex = holdGlassMaterial_; // the sphere (mutable access marks the change)
