@@ -90,7 +90,6 @@ TEST_CASE("barriers: default rules") {
     CHECK(r.rasterPromoteTo == StageGeometry);
     CHECK(r.unsupportedAfter == StageTile);
     CHECK(r.afterPromoteTo == StageFragment);
-    CHECK(r.rasterForbiddenEncoderAfter == (StageFragment | StageTile));
 }
 
 TEST_CASE("barriers: compute to compute in one encoder is an encoder-scope barrier") {

@@ -73,7 +73,8 @@ namespace phosphor::rg {
 //     geometry stages (Vertex covers everything after it), after -> Fragment.
 //     Tile-shader data flow itself was not measured.
 //   * Inside a render encoder the producer side may only be geometry
-//     stages; fusion never creates such barriers, a violation is an error.
+//     stages.  The plan uses none: the executor encodes the barriers of a
+//     render encoder where it opens, so one inside it is an error.
 //   * Inside a compute encoder only Dispatch/Blit/AccelerationStructure.
 //   * Aliasing barriers keep VisibilityOptionResourceAlias (no observable
 //     effect on M5 Max; required by the API contract on other GPUs).
@@ -87,10 +88,6 @@ struct BarrierRules {
     /// Producer-side stages that do not synchronise; replaced by `afterPromoteTo`.
     Stages unsupportedAfter        = StageNone;
     Stages afterPromoteTo          = StageFragment;
-    /// Stages that may never appear on the producer side of an Encoder-scope
-    /// barrier inside a render encoder (fragment/tile, S-TBDR-5).  The
-    /// fusion rules make such barriers impossible; a violation is an error.
-    Stages rasterForbiddenEncoderAfter = StageFragment | StageTile;
 };
 
 /// Rules measured by the F2.3 spike on Apple9/Apple10.
@@ -98,7 +95,8 @@ struct BarrierRules {
 
 /// Fills compiled.barriers (sorted by position, only positions with at least
 /// one barrier).  Needs renderGroups/encoders (buildRenderGroups) and, for
-/// aliasing barriers, compiled.aliasing.  Adds errors on forbidden barriers.
+/// aliasing barriers, compiled.aliasing.  Adds an error for a barrier inside a
+/// render encoder; the fusion rules and the placements exclude it.
 void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const BarrierRules& rules,
                       BarrierPolicy policy = BarrierPolicy::Conservative);
 

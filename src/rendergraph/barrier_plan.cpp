@@ -26,11 +26,10 @@ void promote(Stages& stages, Stages from, Stages to) {
 BarrierRules defaultBarrierRules() {
     // Measured by the F2.3 spike (table in barrier_plan.h).
     BarrierRules rules;
-    rules.rasterUnsupportedBefore     = StageTile;
-    rules.rasterPromoteTo             = StageGeometry;
-    rules.unsupportedAfter            = StageTile;
-    rules.afterPromoteTo              = StageFragment;
-    rules.rasterForbiddenEncoderAfter = StageFragment | StageTile;
+    rules.rasterUnsupportedBefore = StageTile;
+    rules.rasterPromoteTo         = StageGeometry;
+    rules.unsupportedAfter        = StageTile;
+    rules.afterPromoteTo          = StageFragment;
     return rules;
 }
 
@@ -61,8 +60,7 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const B
     // The accesses of `to` to `resource` wait for the stages `after` of `from`.
     auto add = [&](u32 from, u32 to, bool aliasing, Stages after, u32 resource) {
         const Key key = keyOf(from, to, aliasing);
-        if (std::get<BarrierScope>(key) == BarrierScope::Encoder && isRasterAt(to) &&
-            (after & rules.rasterForbiddenEncoderAfter)) {
+        if (std::get<BarrierScope>(key) == BarrierScope::Encoder && isRasterAt(to)) {
             compiled.errors.push_back("barrier '" + passes[compiled.order[from]].name + "' -> '" +
                                       passes[compiled.order[to]].name + "' on resource " + std::to_string(resource) +
                                       ": inside a render encoder, after stages " + stagesName(after));
