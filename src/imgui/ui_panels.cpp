@@ -100,7 +100,7 @@ void UIPanels::drawMemoryPanel(const MemoryPanelInfo& info) {
                 const auto& cat = info.categories[c];
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                ImGui::TextUnformatted(memoryCategoryName(static_cast<MemoryCategory>(c)));
+                ImGui::TextUnformatted(memoryCategoryInfo(static_cast<MemoryCategory>(c)).name);
                 ImGui::TableNextColumn();
                 ImGui::TextColored(levelColor(cat.level), "%.2f", mib(cat.bytes));
                 ImGui::TableNextColumn();

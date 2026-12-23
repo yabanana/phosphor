@@ -19,6 +19,7 @@ add_executable(phosphor_tests
     test_cull_math.cpp
     test_ecs_changes.cpp
     test_file_watcher.cpp
+    test_input.cpp
     test_forward_variants.cpp
     test_frame_trace.cpp
     test_gltf_loader.cpp
