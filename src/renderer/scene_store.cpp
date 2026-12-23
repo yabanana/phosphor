@@ -172,7 +172,7 @@ struct SceneStore::Impl {
     std::vector<u32>              extDirty_;
     u32 extHigh_ = 0, extCap_ = 0;            // groups handed out / capacity (groups)
     hold::FeatureCounts features_; // live materials per pipeline-union bit
-    // F16 R7 (cost row 7): the feature counts over the APPLIED records that are not routed to the raster transport (visibilityFeatureUnion).
+    // The feature counts over the APPLIED records that are not routed to the raster transport (visibilityFeatureUnion).
     u32 visFeatureCount_[MATERIAL_FEATURE_COUNT] = {};
     u64 editVersion_ = 0;                     // GpuScene::materialEditVersion mirrored
     bool extCapChanged_ = false;
@@ -452,7 +452,7 @@ struct SceneStore::Impl {
     void countFeatures(const GPUMaterial& m, int delta) {
         features_.count(m, delta);
         const u32 bits = materialFeatureBits(m);
-        // F16 R7: a routed record never reaches the visibility buffer.  gates_.routed() reads the record itself (flags and extension group),
+        // A routed record never reaches the visibility buffer.  gates_.routed() reads the record itself (flags and extension group),
         // so the -1 of the old record and the +1 of the new one each see their own routing.
         if (gates_.routed(m)) return;
         for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
@@ -1170,7 +1170,7 @@ struct SceneStore::Impl {
             if (fresh) en.matSlot = allocMaterial();
             matIdx = libRegion_ + en.matSlot;
             releasing_   = en.release; // R7 residual review 4: a released placement's own record applies with the whole held set
-            buildEntity_ = rebuild_.active ? e : NONE; // R7 residual review 2: its BLEND state before a rebuild
+            buildEntity_ = rebuild_.active ? e : NONE; // its BLEND state before a rebuild
             freshOwn_    = fresh; // F16.46 (WP UNION)
             applyMaterial(matIdx, toGPUMaterial(*mc), mc->extension.get()); // (may grow materials_; no Ent reference is invalidated)
             releasing_   = false;
@@ -1278,7 +1278,7 @@ struct SceneStore::Impl {
         en.heldFeatures = hold ? pipelineFeatures(rec) : 0u;
         en.heldTarget   = hold && !own ? want : NONE;
         en.heldOwn      = hold && own;
-        en.heldRouted   = hold && gates_.routed(rec); // F16.46 (WP UNION)
+        en.heldRouted   = hold && gates_.routed(rec);
         en.keptBuild    = kept;                // review round 2 (writeRecords sets heldMat)
         if (hold && prevMat == NONE && !kept) nd.want = false;
     }
@@ -2436,9 +2436,9 @@ u32 SceneStore::maxDepth() const {
 bool SceneStore::hasEmissive() const { return impl_->emissiveCount_ > 0; }
 void SceneStore::setBlendGate(bool open, u32 coveredUnion) {
     impl_->gates_.blendOpen  = open;
-    impl_->gates_.blendUnion = coveredUnion; // R7 residual review 4
+    impl_->gates_.blendUnion = coveredUnion;
 }
-u32 SceneStore::releasedPipelineUnion() const { return impl_->heldSet().after.unionBits(); } // R7 residual review 4
+u32 SceneStore::releasedPipelineUnion() const { return impl_->heldSet().after.unionBits(); }
 void SceneStore::setRoutedBlendGate(bool open, u32 coveredUnion, bool coveredDepthCopy) { // F16 R7 (third closing review, item 4; residual)
     impl_->gates_.routedOpen  = open;
     impl_->gates_.routedUnion = coveredUnion;
@@ -2512,9 +2512,9 @@ std::string SceneStore::verifyPools() const { // R7 final review 2 (TEST): group
 }
 u64 SceneStore::routeHoldEdits() const { return impl_->routeHoldEdits_; }
 u64 SceneStore::heldAppliedCount() const { return impl_->heldApplied_; } // R7 residual review 7
-void SceneStore::setDebugIgnoreDrawn(bool ignore) { impl_->gates_.ignoreDrawn = ignore; } // R7 residual review 2's control
-void SceneStore::setDebugUnrouteHeld(bool unroute) { impl_->gates_.unrouteHeld = unroute; } // R7 residual review N1's control
-void SceneStore::setDebugRebuildUnroute(bool unroute) { impl_->gates_.rebuildUnroute = unroute; } // R7 final review 2's control
+void SceneStore::setDebugIgnoreDrawn(bool ignore) { impl_->gates_.ignoreDrawn = ignore; }
+void SceneStore::setDebugUnrouteHeld(bool unroute) { impl_->gates_.unrouteHeld = unroute; }
+void SceneStore::setDebugRebuildUnroute(bool unroute) { impl_->gates_.rebuildUnroute = unroute; }
 u64 SceneStore::routeHoldPlacements() const { return impl_->routeHoldPlacements_; }
 u32 SceneStore::heldFeatureUnion() const {
     const Impl& m = *impl_;
