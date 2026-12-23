@@ -13,6 +13,7 @@
 #include "renderer/local_light_scene.h"
 #include "renderer/emissive_domain.h"
 #include "renderer/transform_reference.h"
+#include "renderer/transparent_list.h"
 #include "renderer/stochastic_sampling.h"
 #include "renderer/scene_store.h"
 #include "renderer/reflection_settings.h"
@@ -173,13 +174,11 @@ struct DirectLightingPasses::Impl {
     ~Impl(){c.waitIdle();for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias,f.surface,f.fresh,f.spatial,f.cells,f.indices,f.check,f.signalErrors,f.motionTrace,f.lobeGuide,f.lobeReadback})c.memory().release(b,MemoryCategory::RayTracing);for(auto* t:f.tables)if(t)t->release();}releaseViews();c.memory().release(ranks,MemoryCategory::RayTracing);if(equalDepth)equalDepth->release();}
     void load(const GpuScene& g,const SceneStore& s){
         guideLatch.update(++loadEpoch,lobeUnion(s),s.featureUnion());preparedSinceLoad=false; // F16 R7 (review finding 2): a new latch epoch
-        // F16 R7 (review finding 2): a scene whose featured materials are all routed (no guide at load) prewarms the full-union producers,
-        // so a run-time flip that brings a featured material back to the visibility buffer (0 -> non-zero) serves them final at once.
-        if(s.featureUnion()!=0u&&lobeUnion(s)==0u){const u32 mask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
+        // Until the producers of the full union are final a frame serves those without lobes.  The load waits for them when every featured
+        // material is routed (an edit can bring one back to the visibility buffer) and when a transparent material can make a frame overflow.
+        if(s.featureUnion()!=0u&&(lobeUnion(s)==0u||transparentKernelsWanted(transparentListFacts(options.visibility,options.transparency,s)))){const u32 mask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
             p.waitReady(requestGuides(mask));
-            const pipe::PipelineHandle fullReceiver=requestReceiver(mask);
-            // F16 R7 (second closing review, item 6): final, not a flexible object of the run-time load's request.
-            p.waitFinal(fullReceiver);}
+            p.waitFinal(requestReceiver(mask));} // not waitReady: guideValid needs the final object, not a flexible one
         lightScene.rebuild(g,s,{});for(u32 v=0;v<4;++v)history.invalidate(v,"scene load");reserve(std::max<size_t>(1,lightScene.lights.size()),pixelCapacity);++graphVersion;}
     void reserve(u64 lights,u64 pixels){
         if(lights>lightCapacity){lightCapacity=std::max<u64>(lights,lightCapacity+lightCapacity/2);for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias})c.memory().release(b,MemoryCategory::RayTracing);f.source=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local source lights",true);f.lights=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local world lights");f.emitters=lighting::buffer(c,lightCapacity*sizeof(GPUEmissiveSurface),"Full scene emitter records",true);f.alias=lighting::buffer(c,lightCapacity*sizeof(GPUAliasEntry),"Light proposal aliases",true);}++graphVersion;}

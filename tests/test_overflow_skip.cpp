@@ -238,6 +238,27 @@ TEST_CASE("forward_surface_vs ends by dropping the instances of the mask, whatev
     CHECK_FALSE(drops(damage(file, test, "#if SFV_VC\n    " + test)));
 }
 
+// While a pipeline of the feature union compiles its owner serves the base, which has no lobes: the first frames of a scene with
+// transparent materials must not draw an overflow with it.
+TEST_CASE("The load of a scene with transparent materials waits for the overflow pipelines of its feature union") {
+    const std::string lane       = bodyAfter(compactCode("src/app/engine_f16_oit.cpp"), "voidEngine::loadF16TransparentList(){");
+    const std::string visibility = bodyAfter(compactCode("src/platform/metal/visibility_renderer.cpp"),
+                                             "voidVisibilityRenderer::prewarmOverflowFallback(constSceneStore&store){");
+    const std::string direct     = bodyAfter(compactCode("src/platform/metal/direct_lighting_passes.cpp"), "voidload(constGpuScene&g,constSceneStore&s){");
+    const std::vector<std::string> fallbackForms{
+        "pipelines_.waitFinal(pipelines_.request(pipe::forward::servedDesc(fallbackDesc(sss),masks.shade),true));",
+        "prewarm(volumetric?1u:0u);", "if(volumetric&&walkWanted_)prewarm(2u);"};
+    const std::vector<std::string> guideAndReceiver{
+        "if(s.featureUnion()!=0u&&(lobeUnion(s)==0u||transparentKernelsWanted(transparentListFacts(options.visibility,options.transparency,s)))){",
+        "p.waitReady(requestGuides(mask));", "p.waitFinal(requestReceiver(mask));"};
+    CHECK(countOf(lane, "if(visibility_&&transparentKernelsWanted(facts))visibility_->prewarmOverflowFallback(*store_);") == 1);
+    CHECK(inOrderOnce(visibility, fallbackForms));
+    CHECK(inOrderOnce(direct, guideAndReceiver));
+    // Canaries: a request nobody waits for; the guide and the receiver of routed-only scenes alone.
+    CHECK_FALSE(inOrderOnce(damage(visibility, "pipelines_.waitFinal(", "(void)("), fallbackForms));
+    CHECK_FALSE(inOrderOnce(damage(direct, "||transparentKernelsWanted(transparentListFacts(options.visibility,options.transparency,s))", ""), guideAndReceiver));
+}
+
 TEST_CASE("F16 13a S5: the drawn list loses exactly the blended entries, order kept") {
     std::mt19937 rng = seededRng(13);
     bool bits0Equal = true, listEqual = true, countMatches = true, rasterEqual = true;

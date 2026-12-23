@@ -136,6 +136,8 @@ class VisibilityRenderer {
     /// F16.46 (WP UNION): requests (never serves) the union-keyed pipelines prepareFrame serves for the pipeline union `target` (a held
     /// delta's, Engine::f16UnionOwnersReady) and answers whether each is ready (renderer/feature_serve.h unionPipelineReady).
     bool unionPipelinesReady(const SceneStore &store, u32 target, u32 *transmissionWaiting = nullptr); // review round 2 (D2): the mask
+    /// At a scene load: waits for the overflow fallback of the scene's feature union in every SSS_OUTPUT form its first frames can serve.
+    void prewarmOverflowFallback(const SceneStore &store);
   private:
     [[nodiscard]] union_owners::VisibilityMaskRules maskRules() const;
     void bind(rg::PassContext &ctx, MTL4::ArgumentTable *table, bool withSss = false);

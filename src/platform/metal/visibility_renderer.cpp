@@ -908,6 +908,16 @@ rg::TextureRef VisibilityRenderer::addPresent(rg::RenderGraph &graph, rg::Textur
         });
     return drawable;
 }
+void VisibilityRenderer::prewarmOverflowFallback(const SceneStore &store) {
+    // Without DECALS: a frame that applies decals requests its own pipelines and waits for them.
+    const union_owners::VisibilityMasks masks = union_owners::visibilityMasks(maskRules(), store.pipelineFeatureUnion());
+    const bool volumetric = !tileResolve_ && store.volumetricSubsurface();
+    const auto prewarm = [&](u32 sss) {
+        pipelines_.waitFinal(pipelines_.request(pipe::forward::servedDesc(fallbackDesc(sss), masks.shade), true));
+    };
+    prewarm(volumetric ? 1u : 0u);
+    if (volumetric && walkWanted_) prewarm(2u);
+}
 union_owners::VisibilityMaskRules VisibilityRenderer::maskRules() const {
     return {.forceAllLobes = forceAllLobes_, .decalsApplied = decalsApplied_, .binning = binning_,
             .decalClassNoMarker = decalClassNoMarker_, .decalOverflowNoMarker = decalOverflowNoMarker_};

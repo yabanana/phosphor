@@ -921,7 +921,6 @@ TEST_CASE("F16 R7 second closing review 6: the load prewarms wait for the final 
     // Control: waitReady's predicate (usable) is not waitFinal's.
     CHECK(countOf(cache, "returnregistry_.get(handle)!=nullptr||registry_.state(handle)==pipe::PipelineState::Failed;") == 1u);
     CHECK(countOf(direct, "p.waitFinal(decalReceiver);") == 1u);
-    CHECK(countOf(direct, "p.waitFinal(fullReceiver);}") == 1u);
 }
 
 // ---------------------------------------------------------------------------
