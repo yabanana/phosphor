@@ -745,7 +745,7 @@ TEST_CASE("F16 R7 second review 1: a latched guide grows with the backing, also 
     CHECK(lobeGuideAction(0u, true, 100u, 200u) == A::Grow);    // ... and grown with the backing: it stays bound with the frame's width
     CHECK(lobeGuideAction(0u, true, 0u, 200u) == A::Keep);      // latched at the load, the union gone before the first allocation: none
     // The sequence of the finding through the latch: the guide is latched, a toggle removes the last feature bit, the backing grows
-    // (a resize), the frame has meshlet overflow (the receiver pack and a held full-union twin index lobeGuide[y * width + x]).
+    // (a resize), the frame has meshlet overflow (the receiver pack and the full-union receiver index lobeGuide[y * width + x]).
     LobeGuideLatch latch;
     u64 capacity = 0;
     const auto frame = [&](u64 epoch, u32 lobe, u32 full, u64 pixels) {
@@ -928,25 +928,22 @@ TEST_CASE("F16 R7 second closing review 6: the load prewarms wait for the final 
 // ---------------------------------------------------------------------------
 
 TEST_CASE("F16 R7 third closing review 2: --debug-pipeline-delay publishes the chosen entries N frame drains late, waits at once") {
-    // The chosen descriptors: constant 28 (TRANSPARENT_LIST_BITS) with TRANSPARENCY_BLEND -- the raster forms, the kernels,
+    // The chosen descriptors: constant 28 (TRANSPARENT_LIST_BITS) with TRANSPARENCY_BLEND -- the kernels and
     // the lit pair (listBits | TRANSPARENCY_FRAGMENT); not the pass pipelines (TRANSPARENCY_FRAGMENT alone) nor a pipeline without it.
     const pipe::PipelineDesc blendKernel  = transparentCandidateKernelDesc(KERNEL_MESHLET_TCAND_COUNT, TRANSPARENCY_BLEND);
     const pipe::PipelineDesc routedKernel = transparentCandidateKernelDesc(KERNEL_MESHLET_TCAND_SCAN, TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT);
     const pipe::PipelineDesc litPair      = transparentCandidateKernelDesc(KERNEL_MESHLET_TCAND_WRITE, TRANSPARENCY_BLEND | TRANSPARENCY_FRAGMENT);
     const pipe::PipelineDesc passOnly     = transparentCandidateKernelDesc(KERNEL_TRANSPARENT_ORDER_SORT, TRANSPARENCY_FRAGMENT);
-    pipe::PipelineDesc blendRaster = receiverBase(TRANS);
-    blendRaster.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, TRANSPARENCY_BLEND);
     CHECK(transparencyBlendFormDesc(blendKernel));
     CHECK(transparencyBlendFormDesc(routedKernel));
     CHECK(transparencyBlendFormDesc(litPair));
-    CHECK(transparencyBlendFormDesc(blendRaster));
     CHECK_FALSE(transparencyBlendFormDesc(passOnly));
     CHECK_FALSE(transparencyBlendFormDesc(receiverBase(TRANS))); // the base: no constant 28
 
     int objects[8] = {};
     pipe::PipelineRegistry reg(16);
     reg.setPublishDelay(3u, &transparencyBlendFormDesc);
-    const pipe::PipelineHandle chosen = reg.add(pipe::pipelineKey(blendRaster), blendRaster), other = reg.add(pipe::pipelineKey(passOnly), passOnly);
+    const pipe::PipelineHandle chosen = reg.add(pipe::pipelineKey(litPair), litPair), other = reg.add(pipe::pipelineKey(passOnly), passOnly);
     const pipe::PipelineHandle waited = reg.add(pipe::pipelineKey(blendKernel), blendKernel);
     const auto post = [&](pipe::PipelineHandle h, int i) {
         pipe::Completion c;
@@ -984,7 +981,7 @@ TEST_CASE("F16 R7 third closing review 2: --debug-pipeline-delay publishes the c
     CHECK(reg.delayedPending() == 0u);
     // Off: published by the first drain.
     pipe::PipelineRegistry plain(4);
-    const pipe::PipelineHandle h = plain.add(pipe::pipelineKey(blendRaster), blendRaster);
+    const pipe::PipelineHandle h = plain.add(pipe::pipelineKey(litPair), litPair);
     pipe::Completion c;
     c.handle = h;
     c.object = &objects[3];

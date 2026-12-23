@@ -314,7 +314,6 @@ private:
     const SceneRenderer*               scene_ = nullptr;           // F16 ticket 13b: the F5 ICB of the indexed draw
     MTL4::ArgumentTable*               indexedTable_ = nullptr;    // F16 ticket 13b: "Transparency indexed arguments"
     bool                               indexedEveryFrame_ = false; // F16 ticket 13b (directive S7)
-
     u32                                listBits_ = TRANSPARENCY_BLEND; // F16 ticket 24
     std::vector<LitPipelines>          lit_;                      // F16 ticket 14a: one pair per requested (union, bits)
     u32                                litMask_ = 0;              // F16 ticket 14a: the union of the last requestLit (drawn)

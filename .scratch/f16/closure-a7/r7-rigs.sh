@@ -13,7 +13,7 @@
 # Controls (every value of --debug-transparency-corrupt the rigs use, and the delay):
 #   blend-gate-off     gate only: the BLEND gate is always open (a held edit applies at once); every request stays (third closing review,
 #                      item 2: the request-dropping variant of 1d is gone, the delay makes this control deterministic).
-#   --debug-pipeline-delay 3   host only: the pipelines whose constant 28 carries TRANSPARENCY_BLEND (raster forms, kernels, lit pair)
+#   --debug-pipeline-delay 3   host only: the pipelines whose constant 28 carries TRANSPARENCY_BLEND (kernels, lit pair)
 #                      publish their results 3 frames late; waits (scene loads) are exempt.  The fixed gate must still pass with it,
 #                      blend-gate-off must fail with it.
 #
@@ -36,7 +36,7 @@
 #   late-control                  late-identity's late=1 + blend-gate-off + delay 3: must miss or skip.
 #   hold-K / hold-K-d3            (R7 residual review) route-toggle/hold=K, K in trans liquid thick spawn own move rebuild: a BLEND-only
 #                                 load (blend-only's lit preset), one routed delta at update 30 that the generalised routed half holds
-#                                 until its routed kernels, lit pair at the target union, twins, BLEND forms (and, for liquid, the
+#                                 until its routed kernels, lit pair at the target union, BLEND forms (and, for liquid, the
 #                                 opaque depth copy) are final; API + shader validation, forced overflow, delay 0 / 3: the hold kind's
 #                                 checks (applies 1, held-frames >= 1 / >= 3, ROUTE-HOLD applied line, TRANSPARENCY-ROUTE-HOLD count, no
 #                                 skipped draw, no list-deferred fallback use, solo pass checks).
