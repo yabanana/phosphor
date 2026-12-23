@@ -1,9 +1,9 @@
 // F16 ticket 15b: the CSM pair of the lit Transparency fragment (the hard comparison of each transparent fragment with the CSM cascade
 // depth maps, --shadows csm without RT).  R1-R3 the portable pieces (the CSM descriptors, the CSM bit of the parameter word, the cascade
-// reads of the "Transparency" pass), P1-P5 the source scans of the shader module, the lookup header against the live opaque kernel, the
-// host code (transparency_passes{,_lit,_csm}.cpp, the module header, pipeline_cache.cpp) and the lane.  Every expected value is typed
-// from the ticket, decisions 06 / 12, brief 15a's interface or this brief (.scratch/f16/briefs/15b.md); none is produced by the code
-// under test.  No GPU.
+// reads of the "Transparency" pass), P2-P5 the source scans of the lookup header against the live opaque kernel, of the host code
+// (transparency_passes{,_lit,_csm}.cpp, the module header, pipeline_cache.cpp) and of the lane; tests/test_transparency_lit.cpp pins the
+// shader module.  Every expected value is typed from the ticket, decisions 06 / 12, brief 15a's interface or this brief
+// (.scratch/f16/briefs/15b.md); none is produced by the code under test.  No GPU.
 #include <doctest/doctest.h>
 
 #include "pipeline/pipeline_desc.h"
@@ -437,18 +437,6 @@ TEST_CASE("F16 15b R3: the CSM pair reads the four cascade maps at the Fragment 
 
 namespace {
 
-const char* const HELPER_HEAD =
-    "staticfloattransparencyCsmVisibility(float3worldPos,float3dpdx,float3dpdy,float3shadingNormal,floatviewDepth,"
-    "constantGPUShadowParams&shadow,depth2d<float>map0,depth2d<float>map1,depth2d<float>map2,depth2d<float>map3){";
-// The module's helper (the brief's item S1): the derivative normal with the degenerate fallback, then the header's lookup.
-const char* const HELPER_BODY =
-    "float3normal=cross(dpdx,dpdy);if(dot(normal,normal)<1e-20f)normal=shadingNormal;"
-    "returncsmSurfaceVisibility(worldPos,normalize(normal),viewDepth,shadow,map0,map1,map2,map3);";
-// P1: the module's helper (its caller is the lit body, pinned by tests/test_transparency_lit.cpp).
-bool csmHelperOk(const std::string& csmModule) {
-    return countOf(csmModule, HELPER_HEAD) == 1 && bodyAfter(csmModule, HELPER_HEAD) == HELPER_BODY;
-}
-
 std::string replaceAll(std::string text, const std::string& from, const std::string& to) {
     for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) text.replace(at, from.size(), to);
     return text;
@@ -496,34 +484,18 @@ bool lookupOk(const std::string& header, const std::string& opaque) {
            countOf(header, SURFACE_HEAD) == 1 && bodyAfter(header, SURFACE_HEAD) == search;
 }
 
-// P3: preprocessor lines and counted tokens of the module and of the header (raw text for the directives, code for the tokens): two
-// inclusions of the lit body, no fragment, struct or loop beside them; in the header the search loop and four taps (one per cascade, one
+// P3: preprocessor lines (raw text) and counted tokens (code) of the lookup header: the search loop and four taps (one per cascade, one
 // per lookup), no transmittance map, no PCSS filter, no fog rule, no ray.
-bool csmScanOk(const std::string& rawModule, const std::string& rawHeader) {
-    const std::vector<std::string> moduleLines = {"#include \"transparency_shading.h\"", "#include \"shadow_csm_lookup.h\"",
-                                                  "#define TL_SUN_CSM", "#define TL_ENTRY transparency_lit_csm_fs",
-                                                  "#include \"transparency_lit_body.inc\"", "#define TL_SUN_CSM", "#define TL_VERTEX_COLOR",
-                                                  "#define TL_ENTRY transparency_lit_csm_fs_vc", "#include \"transparency_lit_body.inc\""};
-    const std::vector<std::string> headerLines = {"#pragma once", "#include \"renderer/shadow_math.h\""};
-    if (directiveLines(rawModule, false) != moduleLines || directiveLines(rawHeader, false) != headerLines) return false;
-    const std::string m = stripNonCode(rawModule);
-    const std::string h = stripNonCode(rawHeader);
-    if (countIdent(m, "fragment") != 0 || countIdent(m, "vertex") != 0 || countIdent(m, "kernel") != 0 || countIdent(m, "struct") != 0)
-        return false;
-    if (countIdent(m, "for") != 0 || countIdent(m, "while") != 0 || countIdent(m, "do") != 0 || countOf(m, "discard_fragment()") != 0)
-        return false;
+bool lookupScanOk(const std::string& raw) {
+    const std::vector<std::string> expected = {"#pragma once", "#include \"renderer/shadow_math.h\""};
+    if (directiveLines(raw, false) != expected) return false;
+    const std::string h = stripNonCode(raw);
     if (countIdent(h, "for") != 1 || countIdent(h, "while") != 0 || countIdent(h, "do") != 0 || countIdent(h, "inline") != 4 ||
         countOf(h, ".sample(") != 4 || countIdent(h, "static") != 0)
         return false;
-    const std::array<const char*, 9> moduleTokens = {"texture2d", "receiverOwn", "shadowPcss", "shadowDisk", "fogCsm", "rtTrace",
-                                                     "TRANSPARENCY_PARAM_SUN_RT", "raster_order_group", "threadgroup_barrier"};
-    for (const char* token : moduleTokens)
-        if (m.find(token) != std::string::npos) return false;
-    const std::array<const char*, 10> headerTokens = {"ransmit", "texture2d", "receiverOwn", "shadowPcss", "shadowDisk", "pcssFilterSamples",
-                                                      "pcssSearchSamples", "fogCsm", "mix(", "rtTrace"};
-    for (const char* token : headerTokens)
-        if (h.find(token) != std::string::npos) return false;
-    return true;
+    const std::array<const char*, 10> banned = {"ransmit", "texture2d", "receiverOwn", "shadowPcss", "shadowDisk", "pcssFilterSamples",
+                                                "pcssSearchSamples", "fogCsm", "mix(", "rtTrace"};
+    return std::none_of(banned.begin(), banned.end(), [&](const char* token) { return h.find(token) != std::string::npos; });
 }
 
 // P4: the module's statements, each a needle of its own in order after brief 15a's statement of the same role (the trio rule of the
@@ -596,13 +568,6 @@ bool hostOk(const std::string& lit, const std::string& header, const std::string
 
 } // namespace
 
-TEST_CASE("F16 15b P1: the CSM module's one hard cascade lookup") {
-    const std::string csm = codeOf("shaders/transparency_lit_csm.metal");
-    CHECK(csmHelperOk(csm));
-    // Canary: the interpolated normal always (no derivative normal).
-    CHECK_FALSE(csmHelperOk(damage(csm, "float3normal=cross(dpdx,dpdy);", "float3normal=shadingNormal;")));
-}
-
 TEST_CASE("F16 15b P2: the lookup header is the opaque CSM receiver's rule with one hard tap (live shaders/shadows.metal)") {
     const std::string header = codeOf("shaders/shadow_csm_lookup.h");
     const std::string opaque = codeOf("shaders/shadows.metal");
@@ -625,21 +590,13 @@ TEST_CASE("F16 15b P2: the lookup header is the opaque CSM receiver's rule with 
     CHECK_FALSE(lookupOk(header, damage(opaque, firstFrom, firstTo)));
 }
 
-TEST_CASE("F16 15b P3: the CSM module's and the lookup header's preprocessor lines and counted tokens") {
-    const std::string module = repoText("shaders/transparency_lit_csm.metal");
+TEST_CASE("F16 15b P3: the lookup header's preprocessor lines and counted tokens") {
     const std::string header = repoText("shaders/shadow_csm_lookup.h");
-    REQUIRE_FALSE(module.empty());
     REQUIRE_FALSE(header.empty());
-    CHECK(csmScanOk(module, header));
-    // Canary: the COLOR_0 entry built without its sun switch.
-    const std::string vcSwitches = "#define TL_SUN_CSM\n#define TL_VERTEX_COLOR\n";
-    REQUIRE(countOf(module, vcSwitches) == 1);
-    CHECK_FALSE(csmScanOk(replaceOnce(module, vcSwitches, "#define TL_VERTEX_COLOR\n"), header));
-    // Canaries: a transmittance-map read (decision 06 excludes it); a second tap (a filter).
-    const std::string transmit = header + "\ninline float csmTransmit(texture2d<float> t) { return t.read(uint2(0)).x; }\n";
-    const std::string second   = header + "\ninline float csmSecond(depth2d<float> m) { constexpr sampler s; return m.sample(s, float2(0.5f)); }\n";
-    CHECK_FALSE(csmScanOk(module, transmit));
-    CHECK_FALSE(csmScanOk(module, second));
+    CHECK(lookupScanOk(header));
+    // Canaries: a transmittance-map read; a second tap (a filter).
+    CHECK_FALSE(lookupScanOk(header + "\ninline float csmTransmit(texture2d<float> t) { return t.read(uint2(0)).x; }\n"));
+    CHECK_FALSE(lookupScanOk(header + "\ninline float csmSecond(depth2d<float> m) { constexpr sampler s; return m.sample(s, float2(0.5f)); }\n"));
 }
 
 TEST_CASE("F16 15b P4: the module binds the CSM slots after 15a's, resolves the maps in bindFrame and declares their reads") {

@@ -1,20 +1,19 @@
 // The debug burst pipeline of the partial-render fixture (--debug-oit-burst): 16-varying transparent geometry.
 // transparency_mesh_burst is transparency_mesh (shaders/transparency_draw.metal) with twelve more float4 outputs
-// extra0..extra11 = world * (k + 1); transparency_burst_fs inserts the emission of the surface and adds the sum of the twelve to
-// the colour only for a run-time value of p.corrupt the engine never writes, which keeps every output live.  The object stage is
-// transparency_object: the payload below is its struct member for member.  Never archived.  tests/test_partial_render.cpp pins
-// the mesh stage against transparency_mesh and the fragment body in full.
+// extra0..extra11 = world * (k + 1); transparency_burst_fs inserts the emission of the surface and adds the sum of the
+// twelve to the colour only for a run-time value of p.corrupt the engine never writes, which keeps every output live.
+// The object stage is transparency_object: the payload below is its struct member for member.  Never archived.
+// tests/test_partial_render.cpp pins the mesh stage against transparency_mesh and the fragment body in full.
 #include <metal_stdlib>
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_layout.h"
 #include "renderer/transparency_bindings.h"
-#include "pipeline/forward_variants.generated.metal.h" // the function constants (the burst pipeline sets constant 28, as 09b's)
+#include "pipeline/forward_variants.generated.metal.h" // the function constants (the burst pipeline sets constant 28)
 
 using namespace metal;
 using namespace phosphor;
 #include "oit_imageblock.h"
 #include "surface_geometry.h"
-#include "transparency_footprint.h" // F16.43 decision C: the footprint and coverage of the opaque alpha test
 
 static_assert(MESHLET_OBJECT_GROUP == 32 && MESHLET_MESH_GROUP == 128 && MESHLET_PAYLOAD_BYTES == 384,
               "written for these sizes");
@@ -52,11 +51,11 @@ struct TransparencyBurstVertexOut {
     float4 extra11;
 };
 
-// Brief 12 timebox D2 (pre-fixed amendment, F16 battery attempt 3, 2026-12-03): the device refused the 128 / 128 declaration
-// ("Total mesh size (36864) exceeds the maximum mesh size allowed (32768)": 128 x 276 B vertices + 128 x 12 B indices), so
-// the output is capped at MESHLET_MAX_VERTICES / MESHLET_MAX_TRIANGLES of core/types.h (64 / 124, the default cook; the C++
-// constants do not exist in MSL, tests/test_partial_render.cpp pins both values): 64 x 276 + 124 x 12 = 19 152 B.  The
-// burst pipeline therefore serves meshlets of the default cook only (the fixture's commands pass no --meshlet-max-* option).
+// The device refuses a 128 / 128 declaration ("Total mesh size (36864) exceeds the maximum mesh size allowed (32768)":
+// 128 x 276 B vertices + 128 x 12 B indices), so the output is capped at MESHLET_MAX_VERTICES / MESHLET_MAX_TRIANGLES
+// of core/types.h (64 / 124, the default cook; the C++ constants do not exist in MSL, tests/test_partial_render.cpp
+// pins both values): 64 x 276 + 124 x 12 = 19 152 B.  The burst pipeline therefore serves meshlets of the default cook
+// only (the fixture's commands pass no --meshlet-max-* option).
 using TransparencyBurstMesh =
     metal::mesh<TransparencyBurstVertexOut, void, 64, 124, topology::triangle>;
 
@@ -132,22 +131,27 @@ fragment OitOut transparency_burst_fs(TransparencyBurstVertexOut in [[stage_in]]
                                       const device GPUMaterial* materials [[buffer(MR_MATERIALS)]],
                                       const device TransparencyTextureHandle* textures [[buffer(MR_TEXTURES)]],
                                       constant GPUTransparencyParams& p [[buffer(TF_PARAMS)]]) {
-    // Raster derivatives first, in uniform control flow and before any discard: both samples below use them.
-    const TransparencyFootprint footprint = transparencyFootprint(p, in.uv, materials[in.materialIndex], textures);
+    // Raster derivatives first, in uniform control flow and before any discard: the samples below use them.
+    const float scale = exp2(p.mipBias);
+    const float2 uvDx = dfdx(in.uv) * scale;
+    const float2 uvDy = dfdy(in.uv) * scale;
+    // The opaque alpha test's alpha, in the form that test samples it (shaders/transparency_footprint.h).
+    const device GPUMaterial& m = materials[in.materialIndex];
+    float alpha = m.baseColor[3];
+    if (m.baseColorTex != INVALID_TEXTURE_INDEX)
+        alpha *= float(half(((p.flags & TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT) == 0u
+                                 ? textures[m.baseColorTex].tex.sample(kTransparencySampler, in.uv, bias(p.mipBias))
+                                 : textures[m.baseColorTex].tex.sample(kTransparencySampler, in.uv,
+                                                                       gradient2d(uvDx, uvDy))).a));
     // The mirrored rule decides the back face of a single-sided material.
     const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
-    const device GPUMaterial& m = materials[in.materialIndex];
     if ((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
-    const half4 baseTex =
-        m.baseColorTex == INVALID_TEXTURE_INDEX
-            ? half4(1.0h)
-            : half4(textures[m.baseColorTex].tex.sample(kTransparencySampler, in.uv, gradient2d(footprint.uvDx, footprint.uvDy)));
-    const float a = saturate(transparencyCoverage(footprint, m.baseColor[3] * float(baseTex.a)));
+    const float a = saturate(alpha);
     if (a == 0.0f) discard_fragment();
     const half4 emTex =
         m.emissiveTex == INVALID_TEXTURE_INDEX
             ? half4(1.0h)
-            : half4(textures[m.emissiveTex].tex.sample(kTransparencySampler, in.uv, gradient2d(footprint.uvDx, footprint.uvDy)));
+            : half4(textures[m.emissiveTex].tex.sample(kTransparencySampler, in.uv, gradient2d(uvDx, uvDy)));
     float3 colour = float3(m.emissive[0], m.emissive[1], m.emissive[2]) * float3(emTex.rgb);
     if (p.corrupt == OIT_BURST_NEVER)
         colour += (in.extra0 + in.extra1 + in.extra2 + in.extra3 + in.extra4 + in.extra5 + in.extra6 + in.extra7 + in.extra8 +

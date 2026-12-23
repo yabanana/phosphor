@@ -1,8 +1,8 @@
 diff --git a/shaders/transparency_burst.metal b/shaders/transparency_burst.metal
-index ea10478..d49c7ec 100644
+index 1a039cb..6fff47e 100644
 --- a/shaders/transparency_burst.metal
 +++ b/shaders/transparency_burst.metal
-@@ -154,7 +154,7 @@ fragment OitOut transparency_burst_fs(TransparencyBurstVertexOut in [[stage_in]]
+@@ -156,7 +156,7 @@ fragment OitOut transparency_burst_fs(TransparencyBurstVertexOut in [[stage_in]]
      if (p.corrupt == OIT_BURST_NEVER)
          colour += (in.extra0 + in.extra1 + in.extra2 + in.extra3 + in.extra4 + in.extra5 + in.extra6 + in.extra7 + in.extra8 +
                     in.extra9 + in.extra10 + in.extra11).xyz;
@@ -12,11 +12,11 @@ index ea10478..d49c7ec 100644
      const float3 premul = a * colour;
      const OitRow f =
 diff --git a/shaders/transparency_lit_body.inc b/shaders/transparency_lit_body.inc
-index 103335a..4d3cdb6 100644
+index 7e68b03..01ef8d4 100644
 --- a/shaders/transparency_lit_body.inc
 +++ b/shaders/transparency_lit_body.inc
-@@ -89,7 +89,7 @@ fragment OitOut TL_ENTRY(
-                                                   rasterTransportDispersion(frame, materials[in.materialIndex]),
+@@ -86,7 +86,7 @@ fragment OitOut TL_ENTRY(
+                                                   rasterTransportDispersion(frame, material),
                                                    in.normal, surfaceTextures.opaqueDepth, in.position.z,
                                                    rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
 -    oitSkewDelay(in.position.x, in.materialIndex, p.skewIterations);

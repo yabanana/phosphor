@@ -1,19 +1,18 @@
-// transparency_lit_rt_fs and its COLOR_0 twin, the lit fragments when RT is active and --shadows is not off (rt_alpha_lite
-// statically linked; it rejects blended hits): the sun term takes one lite any-hit ray towards the sun centre, from the origin rule
-// of the opaque kernel (shadowSunRt, shaders/shadows.metal).
+// transparency_lit_rt_fs and its COLOR_0 twin, the lit fragments when RT is active and --shadows is not off
+// (rt_alpha_lite statically linked; it rejects blended hits): the sun term takes one lite any-hit ray towards the sun
+// centre, from the origin rule of the opaque kernel (shadowSunRt, shaders/shadows.metal).
 #include "transparency_shading.h"
 #include "rt_common.h"
 
-// One deterministic lite any-hit ray from the fragment towards the sun centre: 1 lit, 0 shadowed; 1 without a valid sun.
-static float transparencySunVisibility(float3 worldPos, float3 dpdx, float3 dpdy, float3 shadingNormal, constant GPUShadowParams& shadow,
+// One deterministic lite any-hit ray from the fragment towards the sun centre: 1 lit, 0 shadowed; 1 without a valid
+// sun.
+static float transparencySunVisibility(float3 worldPos, float3 normal, constant GPUShadowParams& shadow,
                                        instance_acceleration_structure tlas,
                                        intersection_function_table<triangle_data, instancing> ift,
                                        const device GPUInstance* instances) {
     if ((shadow.flags & SHADOW_FLAG_LIGHT_VALID) == 0u) return 1.0f;
-    const float3 towardSun = normalize(float3(shadow.lightDirection[0], shadow.lightDirection[1], shadow.lightDirection[2]));
-    float3 normal = cross(dpdx, dpdy);
-    if (dot(normal, normal) < 1e-20f) normal = shadingNormal; // a degenerate derivative (the opaque receiver discards those)
-    normal = normalize(normal);
+    const float3 towardSun =
+        normalize(float3(shadow.lightDirection[0], shadow.lightDirection[1], shadow.lightDirection[2]));
     if (dot(normal, towardSun) < 0.0f) normal = -normal;
     const float3 origin = rtOffsetRay(worldPos, normal);
     GPURtRay ray{};

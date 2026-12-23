@@ -818,16 +818,17 @@ const char* const EXPECTED_BURST_PARAMS =
     "constantGPUTransparencyParams&p[[buffer(TF_PARAMS)]]";
 
 const char* const EXPECTED_BURST_FRAGMENT =
-    "constTransparencyFootprintfootprint=transparencyFootprint(p,in.uv,materials[in.materialIndex],textures);"
+    "constfloatscale=exp2(p.mipBias);constfloat2uvDx=dfdx(in.uv)*scale;constfloat2uvDy=dfdy(in.uv)*scale;"
+    "constdeviceGPUMaterial&m=materials[in.materialIndex];floatalpha=m.baseColor[3];"
+    "if(m.baseColorTex!=INVALID_TEXTURE_INDEX)alpha*=float(half(((p.flags&TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT)==0u"
+    "?textures[m.baseColorTex].tex.sample(kTransparencySampler,in.uv,bias(p.mipBias))"
+    ":textures[m.baseColorTex].tex.sample(kTransparencySampler,in.uv,gradient2d(uvDx,uvDy))).a));"
     "constboolfront=frontFacing!=(in.mirrored!=0u&&p.corrupt!=TRANSPARENCY_CORRUPT_CULL_MIRRORED);"
-    "constdeviceGPUMaterial&m=materials[in.materialIndex];"
     "if((m.flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u&&!front)discard_fragment();"
-    "consthalf4baseTex=m.baseColorTex==INVALID_TEXTURE_INDEX?half4(1.0h)"
-    ":half4(textures[m.baseColorTex].tex.sample(kTransparencySampler,in.uv,gradient2d(footprint.uvDx,footprint.uvDy)));"
-    "constfloata=saturate(transparencyCoverage(footprint,m.baseColor[3]*float(baseTex.a)));"
+    "constfloata=saturate(alpha);"
     "if(a==0.0f)discard_fragment();"
     "consthalf4emTex=m.emissiveTex==INVALID_TEXTURE_INDEX?half4(1.0h)"
-    ":half4(textures[m.emissiveTex].tex.sample(kTransparencySampler,in.uv,gradient2d(footprint.uvDx,footprint.uvDy)));"
+    ":half4(textures[m.emissiveTex].tex.sample(kTransparencySampler,in.uv,gradient2d(uvDx,uvDy)));"
     "float3colour=float3(m.emissive[0],m.emissive[1],m.emissive[2])*float3(emTex.rgb);"
     "if(p.corrupt==OIT_BURST_NEVER)colour+=(in.extra0+in.extra1+in.extra2+in.extra3+in.extra4+in.extra5+in.extra6+in.extra7+"
     "in.extra8+in.extra9+in.extra10+in.extra11).xyz;"
@@ -865,12 +866,11 @@ bool burstModuleOk(const std::string& burst, const std::string& draw) {
         "#include \"renderer/gpu_types.h\"",
         "#include \"renderer/meshlet_layout.h\"",
         "#include \"renderer/transparency_bindings.h\"",
-        "#include \"pipeline/forward_variants.generated.metal.h\" // the function constants (the burst pipeline sets constant 28, as 09b's)",
+        "#include \"pipeline/forward_variants.generated.metal.h\" // the function constants (the burst pipeline sets constant 28)",
         "using namespace metal;",
         "using namespace phosphor;",
         "#include \"oit_imageblock.h\"",
-        "#include \"surface_geometry.h\"",
-        "#include \"transparency_footprint.h\" // F16.43 decision C: the footprint and coverage of the opaque alpha test"};
+        "#include \"surface_geometry.h\""};
     if (directiveLines(burst, true) != directives) return false;
     if (countOf(bs, "[[mesh]]") != 1u || countOf(bs, "[[object]]") != 0u) return false;
     if (countIdent(bs, "fragment") != 1u || countIdent(bs, "vertex") != 0u || countIdent(bs, "kernel") != 0u) return false;

@@ -1,8 +1,9 @@
-// The COLOR_0 twins of the lit Transparency stages: a scene whose assets carry COLOR_0 draws with them (applyVertexColorTwins,
-// pipeline/forward_variants.cpp).  transparency_mesh_vc and transparency_vs_vc copy transparency_mesh and transparency_vs
-// (shaders/transparency_draw.metal) and also emit the vertex colour (FrameConstants::vertexColors); transparency_lit_fs_vc hands it to
-// shadeSurface.  tests/test_transparency_lit_vc.cpp pins each copy to its base.  The mesh pipeline takes transparency_object from
-// transparency_draw.metal: the payload below is that module's struct, member for member.
+// The COLOR_0 twins of the lit Transparency stages: a scene whose assets carry COLOR_0 draws with them
+// (applyVertexColorTwins, pipeline/forward_variants.cpp).  transparency_mesh_vc and transparency_vs_vc copy
+// transparency_mesh and transparency_vs (shaders/transparency_draw.metal) and also emit the vertex colour
+// (FrameConstants::vertexColors); transparency_lit_fs_vc hands it to shadeSurface.  tests/test_transparency_lit_vc.cpp
+// pins each copy to its base.  The mesh pipeline takes transparency_object from transparency_draw.metal: the payload
+// below is that module's struct, member for member.
 #include "transparency_shading.h"
 #include "renderer/transparent_candidates.h"
 
@@ -54,7 +55,7 @@ static float4x4 loadMatrix(constant float* m) {
         o.materialIndex = gi.materialIndex;
         o.mirrored      = (gi.flags & INSTANCE_FLAG_MIRRORED) != 0 ? 1u : 0u;
         o.volumeScale = min(length(model[0].xyz), min(length(model[1].xyz), length(model[2].xyz)));
-        o.color = frame.vertexColors[meshletVertices[m.vertexOffset + tid]]; // F16 ticket 14b (COLOR_0)
+        o.color = frame.vertexColors[meshletVertices[m.vertexOffset + tid]]; // COLOR_0
         out.set_vertex(tid, o);
     }
     if (tid < m.triangleCount) {
@@ -71,7 +72,7 @@ vertex TransparencyVertexOutVC transparency_vs_vc(uint vertexId                 
                             const device GPUVertex* vertices       [[buffer(1)]],
                             const device GPUInstance* instances    [[buffer(2)]],
                             const device GPUMaterial* materials    [[buffer(3)]],
-                            const device uint* admitted            [[buffer(8)]], // F16 ticket 12: TF_INDEXED_ADMITTED
+                            const device uint* admitted            [[buffer(8)]], // TF_INDEXED_ADMITTED
                             const device uint* visible             [[buffer(6)]])
 {
     // vertex_id includes the draw's base vertex and instance_id includes the
@@ -85,9 +86,8 @@ vertex TransparencyVertexOutVC transparency_vs_vc(uint vertexId                 
     const float4 world = model * float4(v.px, v.py, v.pz, 1.0);
 
     TransparencyVertexOutVC out;
-    // F16 battery triage 2026-12-03 (OVF-1, 18.16.b3: 21 px differed by one half-float step between this path and the meshlet path
-    // on gi-room-alpha1@gi): the clip position is the meshlet twin's expression, (viewProjection * model) * vertex, not
-    // viewProjection * world; both round differently, so the rasteriser's interpolants differed.  worldPos stays model * vertex.
+    // The clip position is the meshlet twin's expression, (viewProjection * model) * vertex: viewProjection * world
+    // rounds differently, and the interpolants of the two paths would differ.  worldPos stays model * vertex.
     out.position      = loadMatrix(frame.viewProjection) * model * float4(v.px, v.py, v.pz, 1.0);
     out.worldPos      = world.xyz;
     // Inverse-transpose direction, normalized after interpolation in the FS.
@@ -98,13 +98,13 @@ vertex TransparencyVertexOutVC transparency_vs_vc(uint vertexId                 
     out.materialIndex = gi.materialIndex;
     out.mirrored      = (gi.flags & INSTANCE_FLAG_MIRRORED) != 0 ? 1u : 0u;
     out.volumeScale = min(length(model[0].xyz), min(length(model[1].xyz), length(model[2].xyz)));
-    out.color         = frame.vertexColors[vertexId]; // F16 ticket 14b (COLOR_0)
-    // Every vertex of an instance that is NOT transparent lands on one point outside the clip volume (x > w): its triangles
-    // are rejected before rasterisation (the inverse of 13a's opaque skip).
+    out.color         = frame.vertexColors[vertexId]; // COLOR_0
+    // Every vertex of an instance that is NOT transparent lands on one point outside the clip volume (x > w): its
+    // triangles are rejected before rasterisation (the inverse of the opaque stream's skip).
     if (!candidateTransparent(materials[gi.materialIndex].flags, kTransparency))
         out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);
-    // F16 ticket 12: so does every vertex of a transparent instance the counted cap skipped this frame (its admission word, by
-    // scene-store slot, is 0), so the cap also holds when the transparent instances are drawn indexed.
+    // So does every vertex of a transparent instance the counted cap skipped this frame (its admission word, by
+    // scene-store slot, is 0): the cap also holds when the transparent instances are drawn indexed.
     else if (admitted[visible[instanceId]] == 0u)
         out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);
     return out;

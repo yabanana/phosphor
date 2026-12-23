@@ -1,7 +1,7 @@
 #pragma once
 // The declarations shared by the lit fragments of the "Transparency" pass: the stage-ins and textures of their one body
-// (shaders/transparency_lit_body.inc) and the row it inserts.  MSL only.  Include it instead of material_shading.h: the define below
-// makes shadeSurface hand over the transmitted weight, and the row functions do not compile without it.
+// (shaders/transparency_lit_body.inc) and the row it inserts.  MSL only.  Include it instead of material_shading.h: the
+// define below makes shadeSurface hand over the transmitted weight, and the row functions do not compile without it.
 #define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-function"
@@ -14,8 +14,8 @@
 #include "fog_lookup.h"
 #include "transparency_footprint.h"
 
-// The outputs of transparency_mesh and transparency_vs (shaders/transparency_draw.metal), member for member: a stage interface is
-// matched by member.
+// The outputs of transparency_mesh and transparency_vs (shaders/transparency_draw.metal), member for member: a stage
+// interface is matched by member.
 struct TransparencyVertexOut {
     float4 position [[position, invariant]];
     float3 worldPos;
@@ -40,9 +40,9 @@ struct TransparencyVertexOutVC {
     float4 color;
 };
 
-// The TF_TEXTURES handle table, one MTLResourceID per texture slot of renderer/transparency_bindings.h in slot order (the host writes
-// TF_TEXTURE_BIND_COUNT handles).  Metal refuses an ICB-capable render pipeline whose fragment reads an argument-table texture
-// ("Fragment shader cannot be used with indirect command buffers"), not one that reads a handle.
+// The TF_TEXTURES handle table, one MTLResourceID per texture slot of renderer/transparency_bindings.h in slot order (the
+// host writes TF_TEXTURE_BIND_COUNT handles).  Metal refuses an ICB-capable render pipeline whose fragment reads an
+// argument-table texture ("Fragment shader cannot be used with indirect command buffers"), not one that reads a handle.
 struct TransparencySurfaceTextures {
     texture2d<float> hiz;         // MR_TEX_HIZ: never read by a surface fragment
     texture2d<float> irradiance;  // TF_TEX_IRRADIANCE
@@ -68,26 +68,31 @@ static __attribute__((unused)) TransparencyRow transparencyRow(ShadingResult val
                            half(1.0f - a)};
 }
 
-// F16 ticket 17: the premultiplied colour of a fogged row (decision 05): a (C T + (1 - transmittedWeight) I) with fog = (I, T), the
-// four-column prefix of fogLookup at the fragment's view depth.  A row without a transmitted weight (14a's blended row, ticket 26c's
-// zero-weight row) passes transmittedWeight 0 (a (C T + I)); ticket 26's raster row passes the luminance of its transmitted weight and
-// adds its refraction terms outside.  The caller clamps and rounds.
+// The unit normal of the sun term's visibility: the geometric one, or the interpolated one where the derivatives are
+// degenerate (the opaque receivers discard those fragments).
+static __attribute__((unused)) float3 transparencySunNormal(float3 geometric, float3 interpolated) {
+    return normalize(dot(geometric, geometric) < 1e-20f ? interpolated : geometric);
+}
+
+// The premultiplied colour of a fogged row: a (C T + (1 - transmittedWeight) I) with fog = (I, T), the four-column
+// prefix of fogLookup at the fragment's view depth.  A row without a transmitted weight passes 0; the raster-transport
+// row passes the luminance of its transmitted weight and adds its refraction terms outside.  The caller clamps and
+// rounds.
 static __attribute__((unused)) float3 transparencyFog(float3 C, float a, float transmittedWeight, float4 fog) {
     return a * (C * fog.w + (1.0f - transmittedWeight) * fog.xyz);
 }
 
-// F16 ticket 17: transparencyRow with the fog (TRANSPARENCY_PARAM_FOG): colour transparencyFog(C, a, 0, fog) clamped to the half range
-// and rounded per channel as transparencyRow does; the transmittance is transparencyRow's (the fog does not change it, decision 05).
-// a = saturate(value.alpha) as in transparencyRow: transparencyRowAt passes `value` (14a's row) or ticket 26c's `covered`.
+// transparencyRow with the fog: colour transparencyFog(C, a, 0, fog), clamped and rounded as transparencyRow does; the
+// fog does not change the transmittance.
 static __attribute__((unused)) TransparencyRow transparencyRowFog(ShadingResult value, float4 fog) {
     const float3 premul = transparencyFog(value.color, saturate(value.alpha), 0.0f, fog);
     return TransparencyRow{half3(half(oitHalfRange(premul.r)), half(oitHalfRange(premul.g)), half(oitHalfRange(premul.b))),
                            transparencyRow(value).transmittance};
 }
 
-// F16 ticket 27b: L_env of the raster transport's off-screen fallback (decision 07 item 5) -- the radiance shadeSurface gives the
-// transmitted environment term (material_shading.h: physicalGI ? environment : hemisphere(transDirection)), along the refracted
-// direction of rasterTransportExitUv (refract(-V, N, 1 / max(ior, 1)), -V when zero), normalised as transDirection is.
+// The radiance of the raster transport's off-screen fallback: the one shadeSurface gives the transmitted environment
+// term (material_shading.h: physicalGI ? environment : hemisphere(transDirection)), along the refracted direction of
+// rasterTransportExitUv (refract(-V, N, 1 / max(ior, 1)), -V when zero), normalised as transDirection is.
 static __attribute__((unused)) float3 transparencyFallbackRadiance(float3 worldPos, float3 normal, float ior, RasterTransportView view,
                                                                   RasterTransportFallback fallback) {
     const RasterTransportVec d =
@@ -95,8 +100,9 @@ static __attribute__((unused)) float3 transparencyFallbackRadiance(float3 worldP
     return fallback.physicalGI ? fallback.environment : hemisphere(normalize(float3(d.x, d.y, d.z)));
 }
 
-// F16 ticket 28: bgR of a liquid fragment -- 27b's volume sample (foreground test, edge fade, fallback radiance) at the exit point of the
-// liquid's scene path `path` (rasterTransportLiquidThickness) instead of the thickness hint; level of detail and fallback as a volume's.
+// The refracted background of a liquid fragment: a volume's sample (rasterTransportVolume: foreground test, edge fade,
+// fallback radiance) at the exit point of the liquid's path through the scene (rasterTransportLiquidThickness) instead
+// of the thickness hint.
 static __attribute__((unused)) float3 transparencyLiquidBackground(texture2d<float> pyramid, texture2d<float> opaqueDepth, float3 worldPos,
                                                                    float3 normal, float ior, float roughness, float path,
                                                                    RasterTransportView view, uint2 pixel, uint width, uint height,
@@ -105,7 +111,7 @@ static __attribute__((unused)) float3 transparencyLiquidBackground(texture2d<flo
                                  pixel, width, height, fragmentDepth, transparencyFallbackRadiance(worldPos, normal, ior, view, fallback));
 }
 
-// F16 ticket 29: bgR of a dispersive volume fragment (a liquid's too, ticket 28) -- rasterTransportDispersive with the off-screen
+// The refracted background of a dispersive volume or liquid fragment: rasterTransportDispersive with the off-screen
 // fallback radiance of the green channel (transparencyFallbackRadiance at the material's ior).
 static __attribute__((unused)) float3 transparencyDispersiveBackground(texture2d<float> pyramid, texture2d<float> opaqueDepth,
                                                                       float3 worldPos, float3 normal, float greenIor, float dispersion,
@@ -117,15 +123,16 @@ static __attribute__((unused)) float3 transparencyDispersiveBackground(texture2d
                                      transparencyFallbackRadiance(worldPos, normal, greenIor, view, fallback));
 }
 
-// F16 ticket 26: the row of the lit body.  On a pipeline whose constant 28 carries TRANSPARENCY_RASTER_TRANSPORT, a transmissive fragment
-// whose shadeSurface handed over a transmitted weight (material_shading.h, keyed on both bits of constant 28) is a raster-transport fragment:
-// bg0 = level 0 of the opaque colour pyramid at its pixel, bgR = rasterTransportThin at the roughness level of detail for a thin-walled
-// fragment (no volume feature, or a volume of thickness 0), rasterTransportVolume at the exit point for a volume fragment with a thickness (ticket 27); coverage rasterTransportCoverage, signed colour
-// rasterTransportRow, each colour channel clamped to the half range above.  Every other fragment: transparencyRow, unchanged.
-// Review F4 (i): with levels 0 (no pyramid in the parameter word) neither bg0 nor bgR reads the texture (both 0): the untinted,
-// unblurred scalar row, colour a C and transmittance 1 - a (1 - t_l).
-// F16 ticket 26c (residue R10): on a pipeline with the bit, a fragment without a transmitted weight (a transmission texel of 0, a
-// metallic surface) takes transparencyRow at the coverage above: a routed material that is not blended keeps coverage 1.
+// The row of the lit body.  On a pipeline whose constant 28 carries TRANSPARENCY_RASTER_TRANSPORT, a transmissive
+// fragment whose shadeSurface handed over a transmitted weight (material_shading.h, keyed on both bits of constant 28)
+// is a raster-transport fragment, with coverage rasterTransportCoverage and signed colour rasterTransportRow:
+//   bg0  level 0 of the opaque colour pyramid at the fragment's pixel;
+//   bgR  the refracted background: the dispersive, liquid or volume sample at its exit point, or rasterTransportThin at
+//        the roughness level of detail for a thin-walled fragment (no volume feature, or a volume of thickness 0).
+// With levels 0 (no pyramid in the parameter word) neither reads the texture (both 0): the untinted, unblurred scalar
+// row, colour a C and transmittance 1 - a (1 - t_l).  On such a pipeline a fragment without a transmitted weight (a
+// transmission texel of 0, a metallic surface) takes the blended row at the same coverage: a routed material that is
+// not blended keeps coverage 1.
 static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult value, texture2d<float> pyramid, uint2 pixel, uint width,
                                                                 uint height, uint levels, uint materialFlags, bool fogOn, float4 fog,
                                                                 float dispersion,
@@ -134,21 +141,21 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
                                                                 RasterTransportFallback fallback,
                                                                 float3 worldPos, RasterTransportView view) {
     if ((kTransparency & TRANSPARENCY_RASTER_TRANSPORT) == 0u) {
-        if (fogOn) return transparencyRowFog(value, fog); // F16 ticket 17: the fogged blended row
+        if (fogOn) return transparencyRowFog(value, fog);
         return transparencyRow(value);
     }
     const float a = rasterTransportCoverage(value.alpha, materialFlags);
     if (!lobeHas(value.lobes.features, MATERIAL_FEATURE_TRANSMISSION) || all(value.transmittedWeight == float3(0.0f))) {
         ShadingResult covered = value;
         covered.alpha = a; // saturate(a) == saturate(alpha) for a blended material, 1 for any other
-        if (fogOn) return transparencyRowFog(covered, fog); // F16 ticket 17: the fogged row at the alpha mode's coverage
+        if (fogOn) return transparencyRowFog(covered, fog);
         return transparencyRow(covered);
     }
     const float3 bg0 = levels != 0u ? pyramid.read(pixel, 0u).rgb : float3(0.0f);
-    // F16 ticket 28 (decision 07 "Liquids"): a liquid fragment takes its path length from ONE read of the opaque depth copy at its own
-    // pixel and its absorption over that path (shadeSurface handed the weight over without the hint's, material_shading.h); tested before
-    // 27's thick predicate, so a thickness hint of 0 never makes a liquid's bgR thin-walled (bgR only: shadeSurface's analytic lights
-    // keep the hint's thin-walled rule, transThin in material_shading.h, brief 28 R14).  No read without the pyramid (review F4 (i)).
+    // A liquid fragment takes its path length from ONE read of the opaque depth copy at its own pixel and its
+    // absorption over that path (shadeSurface handed the weight over without the hint's, material_shading.h).  It is
+    // tested before `thick`, so a thickness hint of 0 never makes a liquid's bgR thin-walled (bgR only: shadeSurface's
+    // analytic lights keep the hint's thin-walled rule, transThin in material_shading.h).
     const bool liquid = levels != 0u && rasterTransportLiquid(materialFlags);
     const float liquidDepth = liquid ? opaqueDepth.read(pixel, 0u).x : 0.0f;
     const float liquidPath =
@@ -158,9 +165,9 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
             float3(value.lobes.attenuationColor[0], value.lobes.attenuationColor[1], value.lobes.attenuationColor[2]),
             value.lobes.attenuationDistance, liquidPath);
     const bool thick = lobeHas(value.lobes.features, MATERIAL_FEATURE_VOLUME) && value.lobes.volumeThickness > 0.0f;
-    // F16 ticket 29 (KHR_materials_dispersion; ticket 28's "three x, three exit points"): a volume or liquid fragment with dispersion > 0
-    // takes one pyramid tap per colour channel; channel c travels dispersiveThickness[c] -- the volume's hint, or the liquid's scene path
-    // for the channel's ior from the ONE depth sample ticket 28 read (green: liquidPath).  Dispersion 0 keeps the arms below (brief 29 R4).
+    // KHR_materials_dispersion: a volume or liquid fragment with dispersion > 0 takes one pyramid tap per colour
+    // channel, each at its own exit point; channel c travels dispersiveThickness[c], the volume's hint or the liquid's
+    // scene path for the channel's ior from the ONE depth sample above (green: liquidPath).
     const bool dispersive = (thick || liquid) && dispersion > 0.0f;
     const float3 dispersiveThickness =
         dispersive && liquid
@@ -190,8 +197,8 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
         rasterTransportRow(RasterTransportRgb{value.color.r, value.color.g, value.color.b},
                            RasterTransportRgb{value.transmittedWeight.r, value.transmittedWeight.g, value.transmittedWeight.b},
                            RasterTransportRgb{bgR.r, bgR.g, bgR.b}, RasterTransportRgb{bg0.r, bg0.g, bg0.b}, a);
-    // F16 ticket 17 (ticket 26's fog rule): with the fog the colour is transparencyFog(C, a, t_l, fog) + a (T_rgb bgR - t_l bg0), t_l the
-    // luminance of the transmitted weight T_rgb; the transmittance stays the raster row's.
+    // With the fog the colour is transparencyFog(C, a, t_l, fog) + a (T_rgb bgR - t_l bg0), t_l the luminance of the
+    // transmitted weight T_rgb; the transmittance stays the raster row's.
     const float tl =
         rasterTransportLuminance(RasterTransportRgb{value.transmittedWeight.r, value.transmittedWeight.g, value.transmittedWeight.b});
     const float3 colour = fogOn ? transparencyFog(value.color, a, tl, fog) + a * (value.transmittedWeight * bgR - tl * bg0)
@@ -199,17 +206,15 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
     return TransparencyRow{half3(half(oitHalfRange(colour.r)), half(oitHalfRange(colour.g)), half(oitHalfRange(colour.b))), half(row.t)};
 }
 
-// F16 ticket 26c: the alpha cut-out of the lit body (which discards on it right after shadeSurface, before its row).  On a
-// pipeline without TRANSPARENCY_RASTER_TRANSPORT every fragment is blended: 14a's rule a == 0 (no coverage, no row) in 14a's own
-// expression, so those pipelines keep 14a's code; with the bit, the glTF alpha mode (renderer/raster_transport_math.h).
+// The alpha cut-out of the lit body.  Without TRANSPARENCY_RASTER_TRANSPORT every fragment is blended: no coverage, no
+// row.  With the bit, the rule follows the glTF alpha mode (renderer/raster_transport_math.h).
 static __attribute__((unused)) bool transparencyCutOut(float alpha, float alphaCutoff, uint materialFlags) {
     if ((kTransparency & TRANSPARENCY_RASTER_TRANSPORT) == 0u) return saturate(alpha) == 0.0f;
     return rasterTransportDiscard(alpha, alphaCutoff, materialFlags);
 }
 
-// F16 ticket 27 (decision 07 item 5b): the back face of a volume boundary is discarded on a raster-transport pipeline whatever its
-// doubleSided flag (KHR_materials_volume); the lit body ORs it into its facing discard.  Constant 28 without
-// TRANSPARENCY_RASTER_TRANSPORT specialises it to false (frames without a routed instance keep 14a's single-sided rule exactly).
+// The back face of a volume boundary is discarded on a raster-transport pipeline whatever its doubleSided flag
+// (KHR_materials_volume).  Without TRANSPARENCY_RASTER_TRANSPORT constant 28 specialises this to false.
 static __attribute__((unused)) bool transparencyVolumeBoundary(uint materialFlags) {
     return (kTransparency & TRANSPARENCY_RASTER_TRANSPORT) != 0u && rasterTransportVolumeBoundary(materialFlags);
 }

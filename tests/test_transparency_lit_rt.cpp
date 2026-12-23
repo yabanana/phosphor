@@ -1,8 +1,8 @@
 // F16 ticket 15a: the RT pair of the lit Transparency fragment (one lite any-hit shadow ray towards the sun centre per transparent
 // fragment).  R1-R3 the portable pieces (the RT descriptors, the sun-ray bit of the parameter word, the trace reads of the
-// "Transparency" pass), P1-P8 the source scans of the shader module and the host code (shaders/transparency_lit_rt.metal,
-// pipeline_cache.cpp, rt_consumer, gpu_memory, transparency_passes{,_lit,_rt}.cpp, acceleration_structures, the lane).  Every
-// expected value is typed from the ticket, decision 06 / 12, 14b's report or the brief (.scratch/f16/briefs/15a.md); none is
+// "Transparency" pass), P4-P8 the source scans of the host code (pipeline_cache.cpp, rt_consumer, gpu_memory,
+// transparency_passes{,_lit,_rt}.cpp, acceleration_structures, the lane); tests/test_transparency_lit.cpp pins the shader module.
+// Every expected value is typed from the ticket, decision 06 / 12, 14b's report or the brief (.scratch/f16/briefs/15a.md); none is
 // produced by the code under test.  No GPU.
 #include <doctest/doctest.h>
 
@@ -92,32 +92,10 @@ size_t matching(const std::string& s, size_t open) {
     return std::string::npos;
 }
 
-bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
-
-std::vector<std::string> identifiers(const std::string& code) {
-    std::vector<std::string> ids;
-    std::string current;
-    for (const char c : code) {
-        if (isIdentChar(c)) {
-            current += c;
-        } else if (!current.empty()) {
-            ids.push_back(current);
-            current.clear();
-        }
-    }
-    if (!current.empty()) ids.push_back(current);
-    return ids;
-}
-
 size_t countOf(const std::string& text, const std::string& needle) {
     size_t n = 0;
     for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
     return n;
-}
-
-size_t countIdent(const std::string& code, const std::string& name) {
-    const std::vector<std::string> ids = identifiers(code);
-    return static_cast<size_t>(std::count(ids.begin(), ids.end(), name));
 }
 
 std::string replaceOnce(const std::string& text, const std::string& from, const std::string& to) {
@@ -434,42 +412,6 @@ TEST_CASE("F16 15a R3: the trace reads of the RT pair are declared at the Fragme
 
 namespace {
 
-const char* const RAY_HEAD =
-    "staticfloattransparencySunVisibility(float3worldPos,float3dpdx,float3dpdy,float3shadingNormal,constantGPUShadowParams&shadow,"
-    "instance_acceleration_structuretlas,intersection_function_table<triangle_data,instancing>ift,constdeviceGPUInstance*instances){";
-// The ray (the brief's item S1): the opaque kernel's origin rule (shadow_sun_rt), the sun centre, the lite any-hit ray.
-const char* const RAY_BODY =
-    "if((shadow.flags&SHADOW_FLAG_LIGHT_VALID)==0u)return1.0f;"
-    "constfloat3towardSun=normalize(float3(shadow.lightDirection[0],shadow.lightDirection[1],shadow.lightDirection[2]));"
-    "float3normal=cross(dpdx,dpdy);if(dot(normal,normal)<1e-20f)normal=shadingNormal;normal=normalize(normal);"
-    "if(dot(normal,towardSun)<0.0f)normal=-normal;constfloat3origin=rtOffsetRay(worldPos,normal);GPURtRayray{};"
-    "ray.ox=origin.x;ray.oy=origin.y;ray.oz=origin.z;ray.tmin=0.0f;ray.dx=towardSun.x;ray.dy=towardSun.y;ray.dz=towardSun.z;"
-    "ray.tmax=shadow.maxTraceDistance;ray.mask=RT_MASK_SHADOW;ray.type=RT_PROBE_SHADOW;ray.coneWidth=0.0f;RtPayloadLitepayload{};"
-    "constGPURtHithit=rtTrace(ray,tlas,ift,instances,shadow.slotCount,payload);returnhit.hit!=0u?0.0f:1.0f;";
-// P1: the ray function's body (its caller is the lit body, pinned by tests/test_transparency_lit.cpp).
-bool rtRayOk(const std::string& rtModule) {
-    return countOf(rtModule, RAY_HEAD) == 1 && bodyAfter(rtModule, RAY_HEAD) == RAY_BODY;
-}
-
-// P3: preprocessor lines and counted tokens of the module (raw text).
-bool rtModuleScanOk(const std::string& raw) {
-    const std::vector<std::string> expected = {"#include \"transparency_shading.h\"", "#include \"rt_common.h\"",
-                                               "#define TL_SUN_RT", "#define TL_ENTRY transparency_lit_rt_fs",
-                                               "#include \"transparency_lit_body.inc\"", "#define TL_SUN_RT", "#define TL_VERTEX_COLOR",
-                                               "#define TL_ENTRY transparency_lit_rt_fs_vc", "#include \"transparency_lit_body.inc\""};
-    if (directiveLines(raw, false) != expected) return false;
-    const std::string s = stripNonCode(raw);
-    if (countIdent(s, "fragment") != 0 || countIdent(s, "vertex") != 0 || countIdent(s, "kernel") != 0) return false;
-    if (countIdent(s, "struct") != 0 || countOf(s, "[[mesh]]") != 0 || countOf(s, "[[object]]") != 0) return false;
-    if (countIdent(s, "for") != 0 || countIdent(s, "while") != 0 || countIdent(s, "do") != 0) return false;
-    if (countOf(s, "discard_fragment()") != 0 || countIdent(s, "constant") != 1) return false;
-    if (countIdent(s, "RtPayloadLite") != 1 || countIdent(s, "RtPayload") != 0) return false;
-    for (const char* token : {"RT_PROBE_SHADOW_TRANSMITTED", "shadowSolarSample", "shadowUniform", "lightDirection[3]", "raster_order_group",
-                              "threadgroup_barrier", "PHOSPHOR_EXACT_MODULE", "PHOSPHOR_DECAL_MODULE", "PHOSPHOR_ANISO_TABLE_DATA"})
-        if (raw.find(token) != std::string::npos) return false;
-    return true;
-}
-
 const char* const LINK_HEAD = "MTL4::StaticLinkingDescriptor*fragmentLinking(constpipe::PipelineDesc&desc,MTL::Library*library){";
 const char* const LINK_BODY =
     "if(desc.linkedFunctions.empty())returnnullptr;std::vector<NS::Object*>functions;functions.reserve(desc.linkedFunctions.size());"
@@ -634,28 +576,6 @@ bool traceAndLaneOk(const std::string& rtCode, const std::string& rtHeader, cons
 }
 
 } // namespace
-
-TEST_CASE("F16 15a P1: the RT module's one lite sun ray") {
-    const std::string rt = codeOf("shaders/transparency_lit_rt.metal");
-    CHECK(rtRayOk(rt));
-    // Canaries: the origin not turned towards the sun (acne); no offset; a primary ray (no any-hit).
-    CHECK_FALSE(rtRayOk(damage(rt, "if(dot(normal,towardSun)<0.0f)normal=-normal;", "")));
-    CHECK_FALSE(rtRayOk(damage(rt, "rtOffsetRay(worldPos,normal)", "worldPos")));
-    CHECK_FALSE(rtRayOk(damage(rt, "ray.type=RT_PROBE_SHADOW;", "ray.type=RT_PROBE_PRIMARY;")));
-}
-
-TEST_CASE("F16 15a P3: the RT module's preprocessor lines and counted tokens") {
-    const std::string raw = repoText("shaders/transparency_lit_rt.metal");
-    REQUIRE_FALSE(raw.empty());
-    CHECK(rtModuleScanOk(raw));
-    // Canary: the COLOR_0 entry built without its sun switch.
-    const std::string vcSwitches = "#define TL_SUN_RT\n#define TL_VERTEX_COLOR\n";
-    REQUIRE(countOf(raw, vcSwitches) == 1);
-    CHECK_FALSE(rtModuleScanOk(replaceOnce(raw, vcSwitches, "#define TL_VERTEX_COLOR\n")));
-    REQUIRE(countOf(raw, "    RtPayloadLite payload{};") == 1);
-    CHECK_FALSE(rtModuleScanOk(replaceOnce(raw, "    RtPayloadLite payload{};", "    RtPayload payload{};")));
-    CHECK_FALSE(rtModuleScanOk(raw + "\nconstant float kRtTable[2] = {0.0f, 1.0f};\n"));
-}
 
 TEST_CASE("F16 15a P4: the cache links the fragment stage of mesh and render pipelines and never archives a linked pipeline") {
     const std::string raw  = repoText("src/platform/metal/pipeline_cache.cpp");

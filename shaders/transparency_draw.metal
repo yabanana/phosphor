@@ -1,13 +1,13 @@
-// F16 ticket 09b: the transparent stream of the "Transparency" pass (shaders/transparency.metal holds 09a's clear, resolve
-// and composite).  One indirect mesh draw over ticket 08's transparent candidate list, culling off: transparency_object
-// tests every listed meshlet once against the frame's view (frustum; cone for single-sided materials, the class derived per
-// candidate; size; with two-phase culling the FINAL Hi-Z pyramid under the current view) and writes no B flag, no decision
-// and no counter; transparency_mesh emits it (meshlet_mesh of shaders/meshlet.metal plus volumeScale).
-// transparency_vs is the indexed twin (forward_vs of shaders/forward_plain.inc plus materials and volumeScale, keeping only
-// transparent instances); ticket 13b draws it.  Every copied text is pinned to its base by
-// tests/test_transparency_draw.cpp. The pipelines carry function constant 28 = 9 (blended surfaces, Transparency-pass
-// fragment: renderer/transparency_pass_rules.h); only transparency_vs reads it.  No barrier, no wait; the only loop is
-// hizMin's (bounded by HIZ_TEST_SPAN).
+// The transparent stream of the "Transparency" pass (shaders/transparency.metal holds its clear, resolve and
+// composite).  One indirect mesh draw over the transparent candidate list, culling off: transparency_object tests every
+// listed meshlet once against the frame's view (frustum; cone for single-sided materials, the class derived per
+// candidate; size; with two-phase culling the FINAL Hi-Z pyramid under the current view) and writes no B flag, no
+// decision and no counter; transparency_mesh emits it (meshlet_mesh of shaders/meshlet.metal plus volumeScale).
+// transparency_vs is the indexed twin (forward_vs of shaders/forward_plain.inc plus materials and volumeScale, keeping
+// only transparent instances).  Every copied text is pinned to its base by tests/test_transparency_draw.cpp.  Of the
+// pipelines' function constant 28 (blended surfaces, Transparency-pass fragment: renderer/transparency_pass_rules.h)
+// only transparency_vs reads the value here.  No barrier, no wait; the only loop is hizMin's (bounded by
+// HIZ_TEST_SPAN).
 #include <metal_stdlib>
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_layout.h"
@@ -157,7 +157,7 @@ vertex TransparencyVertexOut transparency_vs(uint vertexId                      
                             const device GPUVertex* vertices       [[buffer(1)]],
                             const device GPUInstance* instances    [[buffer(2)]],
                             const device GPUMaterial* materials    [[buffer(3)]],
-                            const device uint* admitted            [[buffer(8)]], // F16 ticket 12: TF_INDEXED_ADMITTED
+                            const device uint* admitted            [[buffer(8)]], // TF_INDEXED_ADMITTED
                             const device uint* visible             [[buffer(6)]])
 {
     // vertex_id includes the draw's base vertex and instance_id includes the
@@ -171,9 +171,8 @@ vertex TransparencyVertexOut transparency_vs(uint vertexId                      
     const float4 world = model * float4(v.px, v.py, v.pz, 1.0);
 
     TransparencyVertexOut out;
-    // F16 battery triage 2026-12-03 (OVF-1, 18.16.b3: 21 px differed by one half-float step between this path and the meshlet path
-    // on gi-room-alpha1@gi): the clip position is the meshlet twin's expression, (viewProjection * model) * vertex, not
-    // viewProjection * world; both round differently, so the rasteriser's interpolants differed.  worldPos stays model * vertex.
+    // The clip position is the meshlet twin's expression, (viewProjection * model) * vertex: viewProjection * world
+    // rounds differently, and the interpolants of the two paths would differ.  worldPos stays model * vertex.
     out.position      = loadMatrix(frame.viewProjection) * model * float4(v.px, v.py, v.pz, 1.0);
     out.worldPos      = world.xyz;
     // Inverse-transpose direction, normalized after interpolation in the FS.
@@ -184,12 +183,12 @@ vertex TransparencyVertexOut transparency_vs(uint vertexId                      
     out.materialIndex = gi.materialIndex;
     out.mirrored      = (gi.flags & INSTANCE_FLAG_MIRRORED) != 0 ? 1u : 0u;
     out.volumeScale = min(length(model[0].xyz), min(length(model[1].xyz), length(model[2].xyz)));
-    // Every vertex of an instance that is NOT transparent lands on one point outside the clip volume (x > w): its triangles
-    // are rejected before rasterisation (the inverse of 13a's opaque skip).
+    // Every vertex of an instance that is NOT transparent lands on one point outside the clip volume (x > w): its
+    // triangles are rejected before rasterisation (the inverse of the opaque stream's skip).
     if (!candidateTransparent(materials[gi.materialIndex].flags, kTransparency))
         out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);
-    // F16 ticket 12: so does every vertex of a transparent instance the counted cap skipped this frame (its admission word, by
-    // scene-store slot, is 0), so the cap also holds when the transparent instances are drawn indexed.
+    // So does every vertex of a transparent instance the counted cap skipped this frame (its admission word, by
+    // scene-store slot, is 0): the cap also holds when the transparent instances are drawn indexed.
     else if (admitted[visible[instanceId]] == 0u)
         out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);
     return out;

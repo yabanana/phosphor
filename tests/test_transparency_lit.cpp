@@ -343,9 +343,41 @@ const char* const EXPECTED_HANDLES =
     "texture2d<float>hiz;texture2d<float>irradiance;texture2d<float>moments;depth2d<float>cascade0;depth2d<float>cascade1;"
     "depth2d<float>cascade2;depth2d<float>cascade3;texture2d<float>pyramid;texture2d<float>opaqueDepth;texture2d<float>reserved;";
 
+// The lit modules without a stage of their own, whole: the sun visibility the module provides and the inclusions of the body.
 const char* const EXPECTED_MODULE =
     "\n#include\"transparency_shading.h\"\n"
     "\n#defineTL_ENTRYtransparency_lit_fs\n"
+    "\n#include\"transparency_lit_body.inc\"\n";
+
+// The ray: the opaque kernel's origin rule (shadowSunRt), the sun centre, the lite any-hit ray.
+const char* const EXPECTED_RT_MODULE =
+    "\n#include\"transparency_shading.h\"\n"
+    "\n#include\"rt_common.h\"\n"
+    "staticfloattransparencySunVisibility(float3worldPos,float3normal,constantGPUShadowParams&shadow,"
+    "instance_acceleration_structuretlas,intersection_function_table<triangle_data,instancing>ift,constdeviceGPUInstance*instances){"
+    "if((shadow.flags&SHADOW_FLAG_LIGHT_VALID)==0u)return1.0f;"
+    "constfloat3towardSun=normalize(float3(shadow.lightDirection[0],shadow.lightDirection[1],shadow.lightDirection[2]));"
+    "if(dot(normal,towardSun)<0.0f)normal=-normal;constfloat3origin=rtOffsetRay(worldPos,normal);GPURtRayray{};"
+    "ray.ox=origin.x;ray.oy=origin.y;ray.oz=origin.z;ray.tmin=0.0f;ray.dx=towardSun.x;ray.dy=towardSun.y;ray.dz=towardSun.z;"
+    "ray.tmax=shadow.maxTraceDistance;ray.mask=RT_MASK_SHADOW;ray.type=RT_PROBE_SHADOW;ray.coneWidth=0.0f;RtPayloadLitepayload{};"
+    "constGPURtHithit=rtTrace(ray,tlas,ift,instances,shadow.slotCount,payload);returnhit.hit!=0u?0.0f:1.0f;}"
+    "\n#defineTL_SUN_RT\n"
+    "\n#defineTL_ENTRYtransparency_lit_rt_fs\n"
+    "\n#include\"transparency_lit_body.inc\"\n"
+    "\n#defineTL_SUN_RT\n"
+    "\n#defineTL_VERTEX_COLOR\n"
+    "\n#defineTL_ENTRYtransparency_lit_rt_fs_vc\n"
+    "\n#include\"transparency_lit_body.inc\"\n";
+
+const char* const EXPECTED_CSM_MODULE =
+    "\n#include\"transparency_shading.h\"\n"
+    "\n#include\"shadow_csm_lookup.h\"\n"
+    "\n#defineTL_SUN_CSM\n"
+    "\n#defineTL_ENTRYtransparency_lit_csm_fs\n"
+    "\n#include\"transparency_lit_body.inc\"\n"
+    "\n#defineTL_SUN_CSM\n"
+    "\n#defineTL_VERTEX_COLOR\n"
+    "\n#defineTL_ENTRYtransparency_lit_csm_fs_vc\n"
     "\n#include\"transparency_lit_body.inc\"\n";
 
 // The first lines of the shared header: the define that shadeSurface reads, and unused functions allowed in material_shading.h only.
@@ -382,24 +414,23 @@ const char* const EXPECTED_LIT_FRAGMENT =
     "intersection_function_table<triangle_data,instancing>ift[[buffer(TF_IFT)]]"
     "\n#endif\n"
     "){constTransparencyFootprintfootprint=transparencyFootprint(p,in.uv,materials,in.materialIndex,textures,frame);"
-    "constfloat3dpdx=dfdx(in.worldPos);"
-    "constfloat3dpdy=dfdy(in.worldPos);"
+    "constfloat3geometric=cross(dfdx(in.worldPos),dfdy(in.worldPos));"
+    "constdeviceGPUMaterial&material=materials[in.materialIndex];"
     "constboolfront=frontFacing!=(in.mirrored!=0u&&p.corrupt!=TRANSPARENCY_CORRUPT_CULL_MIRRORED);"
-    "if(((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u||transparencyVolumeBoundary(materials[in.materialInd"
-    "ex].flags))&&!front)discard_fragment();"
+    "if(((material.flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u||transparencyVolumeBoundary(material.flags))&&!front)discard_fragment();"
+    "constfloatviewDepth=1.0f/in.position.w;floatsunVisibility=1.0f;"
     "\n#ifdefined(TL_SUN_RT)\n"
-    "constfloatsunVisibility=(p.flags&TRANSPARENCY_PARAM_SUN_RT)!=0u?transparencySunVisibility(in.worldPos,dpdx,dpdy,in.normal,"
-    "shadow,tlas,ift,instances):1.0f;"
+    "if((p.flags&TRANSPARENCY_PARAM_SUN_RT)!=0u)sunVisibility=transparencySunVisibility(in.worldPos,"
+    "transparencySunNormal(geometric,in.normal),shadow,tlas,ift,instances);"
     "\n#elifdefined(TL_SUN_CSM)\n"
-    "constfloatsunVisibility=(p.flags&TRANSPARENCY_PARAM_SUN_CSM)!=0u?transparencyCsmVisibility(in.worldPos,dpdx,dpdy,in.normal,"
-    "1.0f/in.position.w,shadow,surfaceTextures.cascade0,surfaceTextures.cascade1,surfaceTextures.cascade2,"
-    "surfaceTextures.cascade3):1.0f;"
-    "\n#else\n"
-    "constfloatsunVisibility=1.0f;"
+    "if((p.flags&TRANSPARENCY_PARAM_SUN_CSM)!=0u)sunVisibility=csmSurfaceVisibility(in.worldPos,"
+    "transparencySunNormal(geometric,in.normal),viewDepth,shadow,surfaceTextures.cascade0,surfaceTextures.cascade1,"
+    "surfaceTextures.cascade2,surfaceTextures.cascade3);"
     "\n#endif\n"
     "constboolgi=(p.flags&TRANSPARENCY_PARAM_GI)!=0u;float3giE=float3(0.0f);if(gi){"
-    "constfloat3eye(frame.cameraPosition[0],frame.cameraPosition[1],frame.cameraPosition[2]);float3giNormal=cross(dpdx,dpdy);"
-    "if(dot(giNormal,eye-in.worldPos)<0.0f)giNormal=-giNormal;if(p.corrupt==TRANSPARENCY_CORRUPT_GI_NORMAL)giNormal=-giNormal;"
+    "constfloat3eye(frame.cameraPosition[0],frame.cameraPosition[1],frame.cameraPosition[2]);"
+    "float3giNormal=dot(geometric,eye-in.worldPos)<0.0f?-geometric:geometric;"
+    "if(p.corrupt==TRANSPARENCY_CORRUPT_GI_NORMAL)giNormal=-giNormal;"
     "giE=giIrradiance(in.worldPos,giNormal,probeGrid,probeStates,surfaceTextures.irradiance,surfaceTextures.moments,true);}"
     "SurfaceInputsurface{"
     "in.worldPos,in.normal,in.tangent,in.uv,footprint.uvDx,footprint.uvDy,in.materialIndex,in.mirrored,frontFacing,in.volumeScale};"
@@ -408,13 +439,14 @@ const char* const EXPECTED_LIT_FRAGMENT =
     "\n#endif\n"
     "ShadingResultvalue=shadeSurface(surface,frame,materials,lights,textures,false,float3(sunVisibility),p.sunIndex,false,"
     "float3(0.0f),gi,giE,false,(p.flags&TRANSPARENCY_PARAM_PHYSICAL_GI)!=0u,false,float3(p.environment[0],p.environment[1],"
-    "p.environment[2]),p.sunAngularRadius);value.alpha=transparencyCoverage(footprint,value.alpha,surface.vertexColor.a);"
-    "if(transparencyCutOut(value.alpha,materials[in.materialIndex].alphaCutoff,"
-    "materials[in.materialIndex].flags))discard_fragment();constboolfogOn=(p.flags&TRANSPARENCY_PARAM_FOG)!=0u;"
-    "constfloat4fogLT=fogOn?fogLookup(uint2(in.position.xy),min(fog.farDistance,1.0f/in.position.w),fog,fogIntegrated,"
+    "p.environment[2]),p.sunAngularRadius);"
+    "if(p.corrupt!=TRANSPARENCY_CORRUPT_STACK_RASTER)value.alpha=footprint.coverage*surface.vertexColor.a;"
+    "if(transparencyCutOut(value.alpha,material.alphaCutoff,material.flags))discard_fragment();"
+    "constboolfogOn=(p.flags&TRANSPARENCY_PARAM_FOG)!=0u;"
+    "constfloat4fogLT=fogOn?fogLookup(uint2(in.position.xy),min(fog.farDistance,viewDepth),fog,fogIntegrated,"
     "fogCells):float4(0.0f,0.0f,0.0f,1.0f);"
     "constTransparencyRowrow=transparencyRowAt(value,surfaceTextures.pyramid,uint2(in.position.xy),p.regionWidth,p.regionHeight,"
-    "p.pyramidLevels,materials[in.materialIndex].flags,fogOn,fogLT,rasterTransportDispersion(frame,materials[in.materialIndex]),"
+    "p.pyramidLevels,material.flags,fogOn,fogLT,rasterTransportDispersion(frame,material),"
     "in.normal,surfaceTextures.opaqueDepth,in.position.z,rasterTransportFallback(p),in.worldPos,rasterTransportView(frame));"
     "oitSkewDelay(in.position.x,in.materialIndex,p.skewIterations);constOitRowf=OitRow{"
     "float(row.premul.r),float(row.premul.g),float(row.premul.b),float(row.transmittance),in.position.z};"
@@ -445,6 +477,10 @@ const char* const EXPECTED_ROW =
     "constfloata=saturate(value.alpha);constfloat3premul=a*value.color;"
     "returnTransparencyRow{half3(half(oitHalfRange(premul.r)),half(oitHalfRange(premul.g)),half(oitHalfRange(premul.b))),"
     "half(1.0f-a)};";
+
+const char* const SUN_NORMAL_HEAD =
+    "static__attribute__((unused))float3transparencySunNormal(float3geometric,float3interpolated){";
+const char* const EXPECTED_SUN_NORMAL = "returnnormalize(dot(geometric,geometric)<1e-20f?interpolated:geometric);";
 
 // P1: the lit stage-in equals the transparent stages' struct member for member.
 bool stageInOk(const std::string& header, const std::string& drawModule) {
@@ -590,10 +626,12 @@ TEST_CASE("F16 14a P2: the lit textures are one handle table in slot order") {
     CHECK(bodyAfter(codeOf("shaders/transparency_shading.h"), "structTransparencySurfaceTextures{") == EXPECTED_HANDLES);
 }
 
-TEST_CASE("F16 14a P3: the one lit fragment, its row and the row conversion") {
+TEST_CASE("F16 14a P3: the one lit fragment, its sun normal, its row and the row conversion") {
     const std::string raw = repoText("shaders/transparency_lit_body.inc");
     CHECK(withDirectives(raw) == EXPECTED_LIT_FRAGMENT);
-    CHECK(bodyAfter(codeOf("shaders/transparency_shading.h"), ROW_HEAD) == EXPECTED_ROW);
+    const std::string shading = codeOf("shaders/transparency_shading.h");
+    CHECK(bodyAfter(shading, SUN_NORMAL_HEAD) == EXPECTED_SUN_NORMAL);
+    CHECK(bodyAfter(shading, ROW_HEAD) == EXPECTED_ROW);
     CHECK(codeOf("shaders/oit_imageblock.h") == EXPECTED_IMAGEBLOCK);
     // Canary: the RT parameters outside their switch, in every module.  It still compiles: the types are visible everywhere.
     const std::string rtParams = "    , const device GPUInstance* instances [[buffer(MR_INSTANCES)]],\n"
@@ -603,8 +641,10 @@ TEST_CASE("F16 14a P3: the one lit fragment, its row and the row conversion") {
           EXPECTED_LIT_FRAGMENT);
 }
 
-TEST_CASE("F16 14a P4: the lit module is one inclusion of the body; the shared header holds no table and no rule of another pass") {
+TEST_CASE("F16 14a P4: the lit modules are inclusions of the body; the shared header holds no table and no rule of another pass") {
     CHECK(withDirectives(repoText("shaders/transparency_lit.metal")) == EXPECTED_MODULE);
+    CHECK(withDirectives(repoText("shaders/transparency_lit_rt.metal")) == EXPECTED_RT_MODULE);
+    CHECK(withDirectives(repoText("shaders/transparency_lit_csm.metal")) == EXPECTED_CSM_MODULE);
     const std::string header = repoText("shaders/transparency_shading.h");
     CHECK(withDirectives(header).starts_with(EXPECTED_HEADER_START));
     // Canary: without the pop the lit modules compile with unused functions of their own.

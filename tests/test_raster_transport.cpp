@@ -394,7 +394,8 @@ TEST_CASE("F16.43: Engine::frame hands the frame's temporal.mipBias to prepareF1
 // ----- F16.43 decision C (G43b): the transparency fragments' sampling footprint follows the lighting configuration -----------------
 // The opaque alpha test is visibility_alpha_lit_* (explicit gradient2d(dfdx(uv) * exp2(mipBias), ...)) with lighting receivers and
 // visibility_alpha_* (implicit LOD + bias(mipBias), the F7/F8 forward-reference contract) without; the transparency fragments read
-// TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT, set by the CPU from the same predicate, through one helper (shaders/transparency_footprint.h).
+// TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT, set by the CPU from the same predicate: the lit body through shaders/transparency_footprint.h,
+// the burst fragment in its own text (tests/test_partial_render.cpp pins it whole).
 
 TEST_CASE("F16.43 C: the parameter word's explicit-footprint bit follows the lighting configuration; footprint-lit forces it") {
     CHECK(TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT == 1024u); // typed: the next free bit of GPUTransparencyParams::flags
@@ -466,32 +467,25 @@ std::string alphaTestBody(const std::string& code, const std::string& name) { re
 } // namespace
 
 TEST_CASE("F16.43 C: the helper samples the legacy coverage like visibility_alpha_fs and the explicit form like the _lit tests") {
-    // G43b review item 1: the lit overload computes the opaque alpha test's alpha in BOTH forms (never shadeSurface's alpha, whose layer
-    // stack resolves with LayerRasterSamples); the burst overload keeps the shaded alpha in the explicit form (no stack there).
+    // The helper computes the opaque alpha test's alpha in BOTH forms; the lit body (tests/test_transparency_lit.cpp pins it) cuts and
+    // blends with it, never with shadeSurface's alpha, whose layer stack resolves with LayerRasterSamples.
     const std::string helper = codeOf("shaders/transparency_footprint.h");
     const std::string meshlet = codeOf("shaders/meshlet.metal");
     const std::string sampler = "constexprsamplersampling(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));";
-    // Legacy: the base colour's alpha with the implicit LOD and bias(mipBias), half-rounded, times the factor (visibility_alpha_fs).
-    const std::string legacy = "m.baseColor[3]*(m.baseColorTex==INVALID_TEXTURE_INDEX?1.0f:float(half(textures[m.baseColorTex].tex.sample("
-                               "sampling,uv,bias(p.mipBias)).a)))";
     const std::string opaque = "material.baseColor[3]*(material.baseColorTex==INVALID_TEXTURE_INDEX?1.0f:float(half(textures[material."
                                "baseColorTex].tex.sample(sampling,in.vert.uv,bias(temporal.mipBias)).a)))";
-    CHECK(countOf(helper, sampler) == 2); // the burst overload's legacy sample and the lit overload's two forms
-    CHECK(countOf(helper, legacy) == 1);
-    CHECK(countOf(helper, "(p.flags&TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT)==0u") == 2);
+    CHECK(countOf(helper, sampler) == 1);
+    CHECK(countOf(helper, "constboollegacy=(p.flags&TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT)==0u;") == 1);
     // Both configurations shade with the derivatives scaled by exp2(mipBias) (the _lit tests' footprint and 748b66d7's form).
-    CHECK(countOf(helper, "constfloatscale=exp2(p.mipBias);") == 2);
-    CHECK(countOf(helper, "f.uvDx=dfdx(uv)*scale;") == 2);
-    CHECK(countOf(helper, "f.uvDy=dfdy(uv)*scale;") == 2);
-    CHECK(countOf(helper, "returnf.own?f.coverage*vertexAlpha:shaded;") == 1);
-    CHECK(countOf(helper, "f.own=(p.flags&TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT)==0u;") == 1);  // burst: legacy only
-    CHECK(countOf(helper, "f.own=legacy||p.corrupt!=TRANSPARENCY_CORRUPT_STACK_RASTER;") == 1); // lit: always, but the control
-    // The lit overload's base alpha: the legacy sample (visibility_alpha_tt_fs) or the transformed explicit gradients
-    // (visibility_alpha_lit_tt_fs), half-rounded, times the factor.
-    CHECK(countOf(helper, "alpha=float(half((legacy?textures[m.baseColorTex].tex.sample(sampling,baseUv,bias(p.mipBias)):textures[m."
-                          "baseColorTex].tex.sample(sampling,baseUv,gradient2d(baseDx,baseDy))).a));") == 1);
-    CHECK(countOf(helper, "f.coverage=m.baseColor[3]*alpha;") == 1);
-    // The lit overload: the base colour slot through its texture transform (visibility_alpha_tt_fs's statement) and the layer-stack
+    CHECK(countOf(helper, "constfloatscale=exp2(p.mipBias);") == 1);
+    CHECK(countOf(helper, "f.uvDx=dfdx(uv)*scale;") == 1);
+    CHECK(countOf(helper, "f.uvDy=dfdy(uv)*scale;") == 1);
+    // The base alpha: 1 without a base colour texture (INVALID_TEXTURE_INDEX is no slot of the table), else the legacy sample
+    // (visibility_alpha_tt_fs) or the transformed explicit gradients (visibility_alpha_lit_tt_fs), half-rounded; times the factor.
+    CHECK(countOf(helper, "floatalpha=1.0f;if(m.baseColorTex!=INVALID_TEXTURE_INDEX)alpha=float(half((legacy?textures[m.baseColorTex].tex."
+                          "sample(sampling,baseUv,bias(p.mipBias)):textures[m.baseColorTex].tex.sample(sampling,baseUv,gradient2d(baseDx,"
+                          "baseDy))).a));f.coverage=m.baseColor[3]*alpha;") == 1);
+    // The base colour slot through its texture transform (visibility_alpha_tt_fs's statement) and the layer-stack
     // factor of visibilityStackAlpha (LayerAlphaGrad at the scaled derivatives of the interpolated uv).
     CHECK(countOf(helper, "constTexXfbaseXf=texXfForOn(frame.materialExtensions,m.flags,m.textureTransformIndex);") == 1);
     CHECK(countOf(helper, "texXfUvOn(baseXf,TT_SLOT_BASE_COLOR,baseUv,baseDx,baseDy);") == 1);
