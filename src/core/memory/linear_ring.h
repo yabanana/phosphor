@@ -29,10 +29,12 @@ public:
         u32 overflows      = 0; // allocations that did not fit
     };
 
+    /// `framesInFlight` is at least 1.
     LinearRing(u64 capacity, u32 framesInFlight);
 
     /// Start the next frame: recycles the bytes of the frame
-    /// `framesInFlight` frames before it.
+    /// `framesInFlight` frames before it.  Close it with endFrame() before
+    /// starting another one.
     void beginFrame();
 
     /// Offset of `size` bytes aligned to `alignment` (a power of two), or
@@ -53,16 +55,11 @@ public:
     [[nodiscard]] Stats stats() const;
 
 private:
-    /// Position where the frame `back` frames before the current one ended.
-    [[nodiscard]] u64 endOf(size_t back) const { return ends_[(current_ + ends_.size() - back) % ends_.size()]; }
-    /// First byte still reserved: the end of the last frame known to be finished.
-    [[nodiscard]] u64 tail() const { return endOf(ends_.size() - 1); }
-
     u64 capacity_ = 0;
     // Monotonic byte positions: physical offset = position % capacity.
     u64 head_ = 0;
-    std::vector<u64> ends_; // head at endFrame() of the current frame and of the framesInFlight before it
-    size_t current_ = 0;    // index of the current frame in ends_
+    // Head at endFrame(), newest first: [0] is the current frame, back() the last one known to be finished.
+    std::vector<u64> ends_;
     u64 peakFrameBytes_ = 0;
     u32 overflows_ = 0;
 };

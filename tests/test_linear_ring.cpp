@@ -20,7 +20,7 @@ TEST_CASE("linear ring: bump allocation with alignment") {
     CHECK(r.stats().overflows == 0);
 }
 
-TEST_CASE("linear ring: frames in flight are protected until their slot comes back") {
+TEST_CASE("linear ring: frames in flight are protected until they are recycled") {
     LinearRing r(300, 2);
     r.beginFrame();
     REQUIRE(r.allocate(100, 1));
@@ -28,7 +28,7 @@ TEST_CASE("linear ring: frames in flight are protected until their slot comes ba
     r.beginFrame();
     REQUIRE(r.allocate(100, 1));
     r.endFrame();
-    // Frame 2 reuses slot 0: frame 0 is done, frame 1 still in flight.
+    // Frame 0 is done, frame 1 is still in flight.
     r.beginFrame();
     CHECK(r.stats().inFlightBytes == 100u);
     CHECK(r.allocate(100, 1) == 200u);
@@ -118,6 +118,7 @@ TEST_CASE("linear ring: randomized frames never overlap live data") {
             held += taken;
             REQUIRE(r.stats().inFlightBytes == held);
             REQUIRE(r.stats().frameBytes == current.bytes);
+            REQUIRE(r.stats().peakFrameBytes == std::max(peak, current.bytes)); // the open frame counts too
         }
         r.endFrame();
         peak = std::max(peak, current.bytes);
@@ -134,7 +135,12 @@ TEST_CASE("linear ring: resize resets") {
     REQUIRE(r.allocate(80, 1));
     r.endFrame();
     r.resize(1000);
+    // The ends recorded before the resize must not come back as the tail of a later frame.
     r.beginFrame();
     CHECK(r.stats().inFlightBytes == 0u);
-    CHECK(r.allocate(900, 1) == 0u);
+    CHECK(r.allocate(100, 1) == 0u);
+    r.endFrame();
+    r.beginFrame();
+    CHECK(r.stats().inFlightBytes == 100u);
+    CHECK(r.allocate(900, 1) == 100u);
 }

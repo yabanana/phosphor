@@ -18,7 +18,7 @@ void LinearRing::resize(u64 capacity) {
 }
 
 void LinearRing::beginFrame() {
-    current_ = (current_ + 1) % ends_.size();
+    std::shift_right(ends_.begin(), ends_.end(), 1);
 }
 
 std::optional<u64> LinearRing::allocate(u64 size, u64 alignment) {
@@ -36,7 +36,7 @@ std::optional<u64> LinearRing::allocate(u64 size, u64 alignment) {
         offset = 0;
     }
     const u64 pos = lapStart + offset;
-    if (pos + size - tail() > capacity_) {
+    if (pos + size - ends_.back() > capacity_) {
         ++overflows_;
         return std::nullopt;
     }
@@ -45,15 +45,15 @@ std::optional<u64> LinearRing::allocate(u64 size, u64 alignment) {
 }
 
 void LinearRing::endFrame() {
-    ends_[current_] = head_;
-    peakFrameBytes_ = std::max(peakFrameBytes_, head_ - endOf(1));
+    ends_[0] = head_;
+    peakFrameBytes_ = std::max(peakFrameBytes_, head_ - ends_[1]);
 }
 
 LinearRing::Stats LinearRing::stats() const {
     Stats s;
     s.capacity       = capacity_;
-    s.inFlightBytes  = head_ - tail();
-    s.frameBytes     = head_ - endOf(1);
+    s.inFlightBytes  = head_ - ends_.back();
+    s.frameBytes     = head_ - ends_[1];
     s.peakFrameBytes = std::max(peakFrameBytes_, s.frameBytes);
     s.overflows      = overflows_;
     return s;
