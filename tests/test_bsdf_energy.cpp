@@ -8,6 +8,7 @@
 #include <random>
 #include <thread>
 
+#include <glm/glm.hpp>
 #include <metal_stdlib>
 
 #include "materials/bsdf.h"
