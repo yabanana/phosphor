@@ -59,9 +59,9 @@ def make_textures(root, omit_levels=(), third=False, lone=False):
     return pathlib.Path(root)
 
 
-# --- P1 textures ----------------------------------------------------------------------------------------------------------------------
+# --- textures -------------------------------------------------------------------------------------------------------------------------
 class TextureCases(TempCase):
-    def test_p1_the_two_large_textures_are_read_row_zero_first(self):
+    def test_the_two_large_textures_are_read_row_zero_first(self):
         root = make_textures(self.tmp / "ok")
         textures = ref.decal_textured_textures(root)
         self.assertEqual(len(textures), 2)
@@ -80,7 +80,7 @@ class TextureCases(TempCase):
                 ref.decal_textured_textures(folder)
 
 
-# --- P2 surfaces ----------------------------------------------------------------------------------------------------------------------
+# --- surfaces -------------------------------------------------------------------------------------------------------------------------
 # Plane ids: 0 floor, 1 wall, 2 box top, 3 box x = 1.7, 4 box x = 2.7, 5 box z = -0.2, 6 box z = 0.8 (the box x 1.7..2.7, y 0..0.5, z -0.2..0.8).
 ON_PLANES = [((1.0, 0.0, 1.0), 0), ((0.0, 1.0, -2.0), 1), ((2.2, 0.5, 0.3), 2), ((1.7, 0.25, 0.3), 3), ((2.7, 0.25, 0.3), 4),
              ((2.2, 0.25, -0.2), 5), ((2.2, 0.25, 0.8), 6)]
@@ -95,7 +95,7 @@ class SurfaceCases(unittest.TestCase):
         plane, depth = ref.decal_surfaces(positions, ok, STAGE_CAMERA)
         return plane[0].tolist(), depth[0]
 
-    def test_p2_each_plane_has_its_id_and_the_tolerance_is_enforced(self):
+    def test_each_plane_has_its_id_and_the_tolerance_is_enforced(self):
         planes, depth = self.classify([p for p, _ in ON_PLANES])
         self.assertEqual(planes, [k for _, k in ON_PLANES])
         planes, _ = self.classify(OFF_PLANES)
@@ -104,7 +104,7 @@ class SurfaceCases(unittest.TestCase):
         planes, depth = self.classify([(0.0, 0.0, 0.0)])
         self.assertAlmostEqual(float(depth[0]), 4.69574275, places=6)
 
-    def test_p2_a_box_face_is_a_rectangle_widened_by_the_tolerance(self):
+    def test_a_box_face_is_a_rectangle_widened_by_the_tolerance(self):
         planes, _ = self.classify([(1.7, 0.25, 0.8 + 3e-3), (1.7, 0.25, 0.8 + 1e-3), (1.7, 0.25, -0.2 - 3e-3), (1.7, 0.25, -0.2 - 1e-3),
                                    (1.7, 0.5 + 3e-3, 0.3)])
         self.assertEqual(planes, [-1, 3, -1, 3, -1])  # off the floor and the wall: outside the rectangle is no plane at all
@@ -112,7 +112,7 @@ class SurfaceCases(unittest.TestCase):
         self.assertEqual(planes, [-1])  # an invalid record has no plane either
 
 
-# --- P3 gradients ---------------------------------------------------------------------------------------------------------------------
+# --- gradients ------------------------------------------------------------------------------------------------------------------------
 EYE = np.array([0.0, 2.5, 4.0])
 
 
@@ -122,7 +122,7 @@ class GradientCases(unittest.TestCase):
         minus = ref._decal_plane_hit(eye, d - 0.5 * ray, normal, offset)[1]
         return plus - minus
 
-    def test_p3_the_closed_form_agrees_with_central_differences_of_the_hits(self):
+    def test_the_closed_form_agrees_with_central_differences_of_the_hits(self):
         ray_dx, ray_dy = np.array([1.0e-3, 2.0e-4, 0.0]), np.array([0.0, -1.0e-3, 3.0e-4])
         cases = ((EYE, np.array([[0.1, -0.5, -1.0]]), np.array([0.0, 1.0, 0.0]), 0.0),  # the floor
                  (np.zeros(3), np.array([[1.0, 1.0, -0.2]]), np.array([0.6, 0.8, 0.0]), 1.0))  # a tilted plane n . P = 1
@@ -139,7 +139,7 @@ class GradientCases(unittest.TestCase):
         dpdx, _, _ = ref._decal_position_gradients(EYE, ray_dx, ray_dy, np.array([0.0, 1.0, 0.0]), t, point)
         np.testing.assert_allclose(dpdx[0], [5.2e-3, 0.0, -2.0e-3], atol=1e-9)
 
-    def test_p3_grazing_below_1e_minus_4_replaces_the_gradients_by_the_unit_ones(self):
+    def test_grazing_below_1e_minus_4_replaces_the_gradients_by_the_unit_ones(self):
         eye, normal = np.array([0.0, 1.0, 0.0]), np.array([0.0, 1.0, 0.0])
         ray = np.array([1.0e-3, 0.0, 0.0])
         flags = []
@@ -164,7 +164,7 @@ class GradientCases(unittest.TestCase):
         self.assertAlmostEqual(float(ref._decal_lod(unit, 256, 256, 2.0, np.array([True]))[0]), 8.0, places=12)
 
 
-# --- P4 filtering ---------------------------------------------------------------------------------------------------------------------
+# --- filtering ------------------------------------------------------------------------------------------------------------------------
 def chain_4x4():
     """Channel 0 = (4 y + x) / 16 on the 4 x 4 level; the 2 x 2 level 0.1 0.2 / 0.3 0.4; the 1 x 1 level 0.8 (channels 1-3: 0, 0, alpha 1)."""
     level0 = np.zeros((4, 4, 4))
@@ -185,20 +185,20 @@ class FilterCases(unittest.TestCase):
     def sample(self, u, v, lod):
         return float(ref._decal_sample(chain_4x4(), np.array([u]), np.array([v]), np.array([lod]))[0][0])
 
-    def test_p4_a_magnified_sample_is_the_bilinear_level_zero_value(self):
+    def test_a_magnified_sample_is_the_bilinear_level_zero_value(self):
         # u = 0.3, v = 0.6: texel coordinates (0.7, 1.9): fx = 0.7 between columns 0 and 1, fy = 0.9 between rows 1 and 2
         # top = 0.25 + 0.0625 * 0.7, bottom = 0.5 + 0.0625 * 0.7, value = top + (bottom - top) * 0.9 = 0.51875
         self.assertAlmostEqual(self.sample(0.3, 0.6, -2.0), 0.51875, places=12)  # LOD < 0 is level 0
         self.assertAlmostEqual(self.sample(0.3, 0.6, 0.0), 0.51875, places=12)
 
-    def test_p4_a_fractional_lod_is_the_lerp_of_two_levels(self):
+    def test_a_fractional_lod_is_the_lerp_of_two_levels(self):
         # level 1 at (0.3, 0.6): coordinates (0.1, 0.7): top 0.1 + 0.1 * 0.1 = 0.11, bottom 0.3 + 0.01 = 0.31, value 0.11 + 0.2 * 0.7 = 0.25
         # level 2 is 0.8 everywhere; LOD 1.5 is the mean of the two bilinear values
         self.assertAlmostEqual(self.sample(0.3, 0.6, 1.0), 0.25, places=12)
         self.assertAlmostEqual(self.sample(0.3, 0.6, 1.5), (0.25 + 0.8) / 2.0, places=12)
         self.assertAlmostEqual(self.sample(0.3, 0.6, 2.0), 0.8, places=12)
 
-    def test_p4_clamp_to_edge_does_not_wrap(self):
+    def test_clamp_to_edge_does_not_wrap(self):
         # u = 0.999: x = 3.496, the second column clamps to column 3; v = 0.1: y = -0.1, both rows clamp to row 0: value = texel (3, 0) = 0.1875
         got = self.sample(0.999, 0.1, 0.0)
         self.assertAlmostEqual(got, 0.1875, places=12)
@@ -206,7 +206,7 @@ class FilterCases(unittest.TestCase):
         self.assertGreater(abs(got - wrapped), 0.09)
 
 
-# --- P5 validation (b): white textures reproduce 38b3's blending array ---------------------------------------------------------------
+# --- validation (b): white textures reproduce the blending array of the untextured reference ------------------------------------------------------------------
 def white_chain(sizes=(4, 2, 1)):
     return [np.ones((size, size, 4)) for size in sizes]
 
@@ -215,7 +215,7 @@ class WhiteTextureCases(TempCase):
     def setUp(self):
         super().setUp()
         self.root = write_scene(self.tmp / "snapshot", STAGE_CAMERA)
-        plane, point = ref._decal_hits(ref.decal_read_camera(self.root))  # 38b3's own plane hits
+        plane, point = ref._decal_hits(ref.decal_read_camera(self.root))  # the plane hits of the untextured reference
         self.positions, self.valid = point, plane >= 0
         self.expected = ref.decal_reference(self.root, "footprint")
 
@@ -223,7 +223,7 @@ class WhiteTextureCases(TempCase):
         return ref.decal_textured_reference(self.root, self.positions, self.valid, "textured", 1.0, table=ref.DECAL_TABLE,
                                             textures=[t1, white_chain()])
 
-    def test_p5_white_textures_reproduce_the_blending_array_exactly(self):
+    def test_white_textures_reproduce_the_blending_array_exactly(self):
         out = self.textured(white_chain())
         footprint = np.asarray(self.expected["inside"]) != 0
         self.assertGreater(int(footprint.sum()), 20)
@@ -232,7 +232,7 @@ class WhiteTextureCases(TempCase):
         self.assertTrue(np.array_equal(out["albedo"], self.expected["albedo"]))
         self.assertTrue(np.array_equal(out["material"], self.expected["material"]))
 
-    def test_p5_control_a_darker_level_zero_differs_on_the_footprint(self):
+    def test_control_a_darker_level_zero_differs_on_the_footprint(self):
         t1 = white_chain()
         t1[0][..., :3] *= 0.5
         out = self.textured(t1)
@@ -242,7 +242,7 @@ class WhiteTextureCases(TempCase):
         self.assertEqual(int((differs & ~footprint).sum()), 0)
 
 
-# --- P6 ROI_edge ----------------------------------------------------------------------------------------------------------------------
+# --- ROI_edge -------------------------------------------------------------------------------------------------------------------------
 class EdgeCases(unittest.TestCase):
     def edges(self, far_z):
         camera = make_camera((0.0, 2.0, 5.0), (0.0, 0.0, -1.0), 60.0, 30, 12)
@@ -253,12 +253,12 @@ class EdgeCases(unittest.TestCase):
         self.assertTrue((plane == 0).all())
         return ref._decal_depth_edges(depth, plane >= 0)
 
-    def test_p6_a_12_percent_step_marks_the_pixels_within_two_pixels_of_it(self):
+    def test_a_12_percent_step_marks_the_pixels_within_two_pixels_of_it(self):
         expected = np.zeros((12, 30), dtype=bool)
         expected[:, 12:18] = True  # the step lies between columns 14 and 15, radius 2 on both sides
         np.testing.assert_array_equal(self.edges(-0.6), expected)  # depth 5.0 -> 5.6
 
-    def test_p6_a_0_3_percent_step_marks_nothing(self):
+    def test_a_0_3_percent_step_marks_nothing(self):
         self.assertFalse(self.edges(-0.015).any())  # depth 5.0 -> 5.015
 
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of the normal decal reference of tools/f16_reference.py (`decal --normal`).
 
-Every expected value is typed here from the drafter's double computation of the engine maths (gradients and bends) or from hand arithmetic (the
+Every expected value is typed here from an independent double-precision computation of the engine maths (gradients and bends) or from hand arithmetic (the
 projection of a typed point through the stage camera), never produced by the code under test.  The synthetic snapshots are `scene.json` files of
 schema 1 with the stage camera of 64 x 32; captures are PFMs written with the bottom row first (src/renderer/offline_reference.cpp:115-124).
 
@@ -69,22 +69,22 @@ def project(point):
 
 class TempCase(unittest.TestCase):
     def setUp(self):
-        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-decal-shade-test-"))
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="decal-reference-test-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
 
 
-# --- P1 gradient and bend --------------------------------------------------------------------------------------------------------------
+# --- gradient and bend -----------------------------------------------------------------------------------------------------------------
 class GradientCases(unittest.TestCase):
-    def test_p1_the_gradient_of_the_typed_rigs(self):  # brief 40's drafter values (double computation)
+    def test_the_gradient_of_the_typed_rigs(self):
         np.testing.assert_allclose(ref.decal_normal_gradient("normal-plane"), (0.3628446, 0.0, 0.0175866), atol=1e-6, rtol=0)
         np.testing.assert_allclose(ref.decal_normal_gradient("normal-plane-half"), (0.1814223, 0.0, 0.0087933), atol=1e-6, rtol=0)
         np.testing.assert_allclose(ref.decal_normal_gradient("normal-sphere"), (0.3054393, -0.1966527, 0.0), atol=1e-6, rtol=0)
 
-    def test_p1_a_gradient_of_a_rig_that_is_not_a_normal_rig_is_refused(self):
+    def test_a_gradient_of_a_rig_that_is_not_a_normal_rig_is_refused(self):
         with self.assertRaisesRegex(ref.ReferenceRefused, "unknown normal decal rig 'footprint'"):
             ref.decal_normal_gradient("footprint")
 
-    def test_p1_the_bend_of_the_three_typed_points(self):
+    def test_the_bend_of_the_three_typed_points(self):
         up = (0.0, 1.0, 0.0)
         plane = (0.3628446, 0.0, 0.0175866)
         np.testing.assert_allclose(ref._decal_normal_bend(np.array(up), np.array(up), np.array(plane)), (0.3410390, 0.9399038, 0.0165297),
@@ -96,35 +96,35 @@ class GradientCases(unittest.TestCase):
         np.testing.assert_allclose(ref._decal_normal_bend(slanted, slanted, np.array((0.3054393, -0.1966527, 0.0))),
                                    (0.6924353, -0.1867688, 0.6968865), atol=1e-6, rtol=0)
 
-    def test_p1_a_zero_gradient_returns_the_unit_normal(self):
+    def test_a_zero_gradient_returns_the_unit_normal(self):
         unit = np.array((0.6, 0.8, 0.0))
         np.testing.assert_allclose(ref._decal_normal_bend(unit, np.array((0.0, 1.0, 0.0)), np.zeros(3)), (0.6, 0.8, 0.0), atol=1e-12, rtol=0)
 
-    def test_p1_the_bend_broadcasts_over_an_image(self):
+    def test_the_bend_broadcasts_over_an_image(self):
         normals = np.array([[(0.0, 1.0, 0.0), (0.6, 0.8, 0.0)]])
         bent = ref._decal_normal_bend(normals, normals, np.array((0.3628446, 0.0, 0.0175866)))
         self.assertEqual(bent.shape, (1, 2, 3))
         np.testing.assert_allclose(bent[0, 0], (0.3410390, 0.9399038, 0.0165297), atol=1e-6, rtol=0)
 
 
-# --- P2 surfaces -----------------------------------------------------------------------------------------------------------------------
+# --- surfaces --------------------------------------------------------------------------------------------------------------------------
 class SurfaceCases(TempCase):
     def setUp(self):
         super().setUp()
         self.snap = write_scene(self.tmp / "snap", STAGE_CAMERA)
 
-    def test_p2_the_plane_rig_surfaces_follow_the_plane_hits_of_38b3(self):
+    def test_the_plane_rig_surfaces_follow_the_plane_hits(self):
         surfaces = ref.decal_normal_surfaces(self.snap, "normal-plane")
-        plane, _ = ref._decal_hits(ref.decal_read_camera(self.snap))  # 38b3's code, not the code under test
+        plane, _ = ref._decal_hits(ref.decal_read_camera(self.snap))  # the untextured reference, not the code under test
         np.testing.assert_array_equal(surfaces["surface"], plane)
-        self.assertEqual(int((plane < 0).sum()), 514)  # the reviewer's replica of `_decal_hits` of the brief: 514 of 2048 pixels hit no plane
+        self.assertEqual(int((plane < 0).sum()), 514)  # 514 of the 2048 pixels hit no plane
         self.assertEqual(int(surfaces["surface"][0, 0]), -1)
         self.assertEqual(int(surfaces["surface"][31, 32]), 0)
         self.assertEqual(int(surfaces["surface"][0, 32]), 1)
         np.testing.assert_allclose(surfaces["n0"][31, 32], (0.0, 1.0, 0.0), atol=1e-12, rtol=0)
         np.testing.assert_allclose(surfaces["n0"][0, 32], (0.0, 0.0, 1.0), atol=1e-12, rtol=0)
 
-    def test_p2_inside_is_the_rotated_box_and_the_patch_follows_x(self):
+    def test_inside_is_the_rotated_box_and_the_patch_follows_x(self):
         surfaces = ref.decal_normal_surfaces(self.snap, "normal-plane")
         centre, aside, left = project((0.0, 0.0, 0.5)), project((2.5, 0.0, 0.5)), project((-2.5, 0.0, 0.5))
         self.assertTrue(bool(surfaces["inside"][centre]))
@@ -133,7 +133,7 @@ class SurfaceCases(TempCase):
         self.assertEqual([int(surfaces["patch"][p]) for p in (left, centre, aside)], [0, 1, 2])
         self.assertEqual(int(surfaces["patch"][0, 32]), -1)  # a wall pixel has no patch
 
-    def test_p2_the_sphere_rig_adds_the_sphere_surface(self):
+    def test_the_sphere_rig_adds_the_sphere_surface(self):
         surfaces = ref.decal_normal_surfaces(self.snap, "normal-sphere")
         front = project((0.0, 1.2, 1.0))
         self.assertEqual(int(surfaces["surface"][front]), 2)
@@ -143,11 +143,11 @@ class SurfaceCases(TempCase):
         self.assertGreater(float(surfaces["facing"][front]), 0.9)
         self.assertIn(int(surfaces["surface"][0, 32]), (0, 1))  # above the sphere's top: wall (or floor)
 
-    def test_p2_a_rig_name_that_is_not_a_normal_rig_is_refused(self):
+    def test_a_rig_name_that_is_not_a_normal_rig_is_refused(self):
         with self.assertRaisesRegex(ref.ReferenceRefused, "unknown normal decal rig 'footprint'"):
             ref.decal_normal_surfaces(self.snap, "footprint")
 
-    def test_p2_the_band_marks_the_pixels_with_a_differing_neighbour_class(self):
+    def test_the_band_marks_the_pixels_with_a_differing_neighbour_class(self):
         centre = np.zeros((5, 5), dtype=np.int64)
         centre[2, 2] = 1
         expected = np.zeros((5, 5), dtype=bool)
@@ -177,7 +177,7 @@ class NormalReferenceCases(TempCase):
         image[surfaces["surface"] == 1] = (0.0, 0.0, 1.0)
         return image
 
-    def test_p1_the_reference_bends_the_analytic_normal_inside_the_footprint_only(self):
+    def test_the_reference_bends_the_analytic_normal_inside_the_footprint_only(self):
         reference = ref.decal_normal_reference(self.snap, "normal-plane")
         centre = project((0.0, 0.0, 0.5))
         self.assertTrue(bool(reference["roi"][centre]))
@@ -187,7 +187,7 @@ class NormalReferenceCases(TempCase):
         np.testing.assert_allclose(reference["normal"][outside], (0.0, 1.0, 0.0), atol=1e-12, rtol=0)
         np.testing.assert_allclose(reference["normal"][0, 0], (0.0, 0.0, 0.0), atol=0, rtol=0)  # no surface: zero
 
-    def test_p1_the_away_capture_is_the_receiver_and_a_zero_pixel_leaves_the_roi(self):
+    def test_the_away_capture_is_the_receiver_and_a_zero_pixel_leaves_the_roi(self):
         away = self.away_image()
         reference = ref.decal_normal_reference(self.snap, "normal-plane", away)
         free = ref.decal_normal_reference(self.snap, "normal-plane")
@@ -199,7 +199,7 @@ class NormalReferenceCases(TempCase):
         self.assertFalse(bool(ref.decal_normal_reference(self.snap, "normal-plane", away)["roi"][y, x]))
         self.assertTrue(bool(free["roi"][y, x]))
 
-    def test_p1_on_the_sphere_n0_is_the_away_capture(self):
+    def test_on_the_sphere_n0_is_the_away_capture(self):
         surfaces = ref.decal_normal_surfaces(self.snap, "normal-sphere")
         tilted = np.zeros((HEIGHT, WIDTH, 3), dtype=np.float32)
         tilted[surfaces["surface"] == 2] = (0.0, 0.0, 1.0)  # not the radial direction: the engine's N0 is whatever the capture says
@@ -210,7 +210,7 @@ class NormalReferenceCases(TempCase):
         np.testing.assert_allclose(reference["normal"][front], (0.28708, -0.18485, 0.93990), atol=1e-4, rtol=0)
         self.assertTrue(bool((reference["roi"][surfaces["facing"] < 0.3]).sum() == 0))
 
-    def test_p1_the_validations_of_a_perfect_away_capture_are_zero_and_the_mirrored_rig_skips_the_frame(self):
+    def test_the_validations_of_a_perfect_away_capture_are_zero_and_the_mirrored_rig_skips_the_frame(self):
         validation = ref.decal_normal_validate(self.snap, "normal-plane", self.away_image())
         for item in ("plain", "mapped", "rotated"):
             self.assertGreater(validation[item]["pixels"], 0, item)
@@ -224,7 +224,7 @@ class NormalReferenceCases(TempCase):
         wrong[...] = (0.0, 1.0, 0.0)
         self.assertGreater(ref.decal_normal_validate(self.snap, "normal-plane", wrong)["mapped"]["degrees"], 5.0)  # tm tilts by 5.8 degrees
 
-    def test_p1_the_command_line(self):
+    def test_the_command_line(self):
         away = self.tmp / "away.pfm"
         write_pfm(away, self.away_image())
         out = self.tmp / "out"

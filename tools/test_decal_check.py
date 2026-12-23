@@ -388,7 +388,6 @@ def textured_image(scene, signal):
     return fixture[signal.removeprefix("guide-")]
 
 
-PATCH_NORMALS = {0: (0.0, 1.0, 0.0), 1: (0.1015129, 0.9948259, -0.0040605), 2: (-0.0040605, 0.9948259, -0.1015129)}  # plain, map, map turned
 EMISSIVE = np.array([2.0, 1.0, 0.5], dtype=np.float32)  # D1's emissive
 FLAT = np.array([0.25, 0.5, 0.125], dtype=np.float32)  # exactly representable: decorated = parked + emissive is exact in float32
 
@@ -411,7 +410,7 @@ def normal_images(rig_name):
     receiver = np.zeros((*surfaces["surface"].shape, 3), dtype=np.float32)
     receiver[surfaces["surface"] == 0] = (0.0, 1.0, 0.0)
     if rig_name != "normal-sphere":
-        for patch_index, normal in PATCH_NORMALS.items():
+        for patch_index, normal in stage.PATCH_NORMALS.items():
             receiver[(surfaces["surface"] == 0) & (surfaces["patch"] == patch_index)] = normal
     receiver[surfaces["surface"] == 1] = (0.0, 0.0, 1.0)
     receiver[surfaces["surface"] == 2] = surfaces["n0"][surfaces["surface"] == 2]
@@ -457,7 +456,18 @@ def first_pixel(mask):
 
 
 def pixel_in(region):
-    """(row, column) of one pixel of a region of the footprint reference."""
+    """(row, column) of one pixel of a region: of the footprint reference, the stage camera or the textured fixture."""
+    if region in ("alpha zero", "covered"):
+        return first_pixel(textured_fixture()[region])
+    if region.startswith(("d1", "clear")):
+        return first_pixel(emission_regions()[region])
+    if region == "normal roi":
+        found = f16_reference.decal_normal_reference(stage_snapshot(), "normal-plane", normal_images("normal-plane")[0])
+        return first_pixel(found["roi"])
+    if region.endswith(("floor outside", "floor band")):
+        surfaces = f16_reference.decal_normal_surfaces(stage_snapshot(), "normal-sphere" if "sphere" in region else "normal-plane")
+        band = surfaces["band"] if region.endswith("floor band") else ~surfaces["band"]
+        return first_pixel((surfaces["surface"] == 0) & ~surfaces["inside"] & band)
     masks = reference("footprint")
     band, inside, plane = masks["band"] != 0, masks["inside"] != 0, masks["plane"] >= 0
     return {"centre": lambda: snapshots.pixel_of((0.3, 0.0, 0.4)), "band": lambda: first_pixel(band),
@@ -565,33 +575,27 @@ class CannedRun:
 
 # --- the mutations: each takes the canned runs of a case by name ----------------------------------------------------------------------
 
-def paint(name, at, value):
-    """`name`'s capture holds `value` at `at` (row, column, channel), or in the region of the footprint reference `at` names."""
+def change(name, at, value_of):
+    """`name`'s capture holds `value_of(old)` at `at`: an array index, or a region of `pixel_in` followed by the rest of the index."""
     def mutate(runs):
         index = pixel_in(at[0]) + at[1:] if isinstance(at[0], str) else at
-        image = runs[name].image.copy()
-        image[index] = value
+        image = np.array(runs[name].image)
+        image[index] = value_of(image[index])
         runs[name].image = image
     return mutate
+
+
+def paint(name, at, value):
+    return change(name, at, lambda old: value)
 
 
 def add(name, at, amount):
-    def mutate(runs):
-        index = pixel_in(at[0]) + at[1:]
-        image = runs[name].image.copy()
-        image[index] += np.float32(amount)
-        runs[name].image = image
-    return mutate
+    return change(name, at, lambda old: old + np.float32(amount))
 
 
 def next_float(name, at=(2, 3, 1)):
     """One value of `name`'s capture moved to the next representable float."""
-    def mutate(runs):
-        index = pixel_in(at[0]) + at[1:] if isinstance(at[0], str) else at
-        image = runs[name].image.copy()
-        image[index] = np.nextafter(image[index], np.float32(np.inf))
-        runs[name].image = image
-    return mutate
+    return change(name, at, lambda old: np.nextafter(old, np.float32(np.inf)))
 
 
 def set_run(name, **values):
@@ -635,14 +639,6 @@ def scaled_box(runs):
     runs["FP-guide-albedo"].image = reference("footprint", 1.05)["albedo"].astype(np.float32)
 
 
-def add_at(name, index, amount):
-    def mutate(runs):
-        image = np.array(runs[name].image)
-        image[index] += np.float32(amount)
-        runs[name].image = image
-    return mutate
-
-
 def turn(name, rig_name, degrees, everywhere=False):
     """The unit normals of `name`'s capture turned by exactly `degrees`: the first pixel of the reference roi, or all of it."""
     def mutate(runs):
@@ -656,34 +652,6 @@ def turn(name, rig_name, degrees, everywhere=False):
                 axis = np.cross(n, (1.0, 0.0, 0.0))
             axis /= np.linalg.norm(axis)
             image[y, x] = n * math.cos(math.radians(degrees)) + np.cross(axis, n) * math.sin(math.radians(degrees))
-        runs[name].image = image
-    return mutate
-
-
-def pixel_of_region(rig_name, region):
-    """(row, column) of one pixel of an emission region, or of the floor outside a normal rig's footprint or in its band."""
-    if region in ("floor outside", "floor band"):
-        surfaces = f16_reference.decal_normal_surfaces(stage_snapshot(), rig_name)
-        band = surfaces["band"] if region == "floor band" else ~surfaces["band"]
-        return first_pixel((surfaces["surface"] == 0) & ~surfaces["inside"] & band)
-    if region == "normal roi":
-        return first_pixel(f16_reference.decal_normal_reference(stage_snapshot(), rig_name, normal_images(rig_name)[0])["roi"])
-    return first_pixel(emission_regions()[region])
-
-
-def stage_add(name, region, channel, amount):
-    def mutate(runs):
-        image = np.array(runs[name].image)
-        image[pixel_of_region(None, region) + (channel,)] += np.float32(amount)
-        runs[name].image = image
-    return mutate
-
-
-def stage_next_float(name, region, rig_name=None):
-    def mutate(runs):
-        image = np.array(runs[name].image)
-        index = pixel_of_region(rig_name, region) + (0,)
-        image[index] = np.nextafter(image[index], np.float32(np.inf))
         runs[name].image = image
     return mutate
 
@@ -720,15 +688,6 @@ def scaled_part(name, factor):
     return mutate
 
 
-def textured_next_float(name, region):
-    def mutate(runs):
-        image = np.array(runs[name].image)
-        index = first_pixel(textured_fixture()[region]) + (0,)
-        image[index] = np.nextafter(image[index], np.float32(np.inf))
-        runs[name].image = image
-    return mutate
-
-
 def lift_undecorated(runs):
     """Three undecorated pixels leave their plane: only the no-plane rule of the fixture sees it."""
     fixture = textured_fixture()
@@ -736,12 +695,6 @@ def lift_undecorated(runs):
     image = np.array(runs["G-shadow-position"].image)
     image[tuple(chosen.T)] += np.array([0, 0.01, 0], np.float32)
     runs["G-shadow-position"].image = image
-
-
-def resolve_drift(runs):
-    image = np.array(runs["G-resolve-normal"].image)
-    image[pixel_of_region("normal-plane", "normal roi") + (0,)] += np.float32(2.0 ** -9)
-    runs["G-resolve-normal"].image = image
 
 
 PASS63, PASS127 = LOBE_PASS.format(frame=63), LOBE_PASS.format(frame=127)
@@ -869,26 +822,33 @@ CAPTURE_MUTANTS = [
     ("lerp: no control line", "normal:normal-lerp", log_of("S-guide-normal-lerp"), 3),
     ("lerp: the control line twice", "normal:normal-lerp", log_of("S-guide-normal-lerp", LERP_LINE, LERP_LINE), 3),
     ("native differs from Apple9", "normal-apple9", turn("S-guide-normal", "normal-sphere", 0.01), 1),
-    ("resolve 2^-9 from the guide", "normal-resolve", resolve_drift, 1),  # 0.11 degrees: DEC-4 holds, the 2^-10 bound does not
-    *[(f"one bit in {name}", rig, stage_next_float(name, "normal roi", "normal-plane"), 1) for rig, name in (
+    ("resolve 2^-9 from the guide", "normal-resolve", add("G-resolve-normal", ("normal roi", 0), 2.0 ** -9), 1),  # 0.11 degrees: within DEC-4, over 2^-10
+    *[(f"one bit in {name}", rig, next_float(name, ("normal roi", 0)), 1) for rig, name in (
         ("normal-rtrefl", "X-guide-normal"), ("normal-async", "G-guide-normal-async"),
         ("normal-transients", "G-guide-normal-transients"))],
-    ("a bit outside the footprint", "outside-normal", stage_next_float("G-resolve-normal", "floor outside", "normal-plane"), 1),
-    ("a bit inside the footprint", "outside-normal", stage_next_float("G-resolve-normal", "normal roi", "normal-plane"), 0),
-    ("a bit in the floor band", "outside-normal", stage_next_float("G-guide-normal", "floor band", "normal-plane"), 0),
-    ("a bit anywhere in the whole image", "outside-shade", stage_next_float("K-guide-normal", "clear"), 1),
+    ("a bit outside the footprint", "outside-normal", next_float("G-resolve-normal", ("floor outside", 0)), 1),
+    *[(f"a bit outside the footprint, {name}", "outside-normal", next_float(name, (region, 0)), 1) for name, region in (
+        ("G-guide-normal", "floor outside"), ("S-guide-normal", "sphere floor outside"),
+        ("S-resolve-normal", "sphere floor outside"))],
+    ("a bit inside the footprint", "outside-normal", next_float("G-resolve-normal", ("normal roi", 0)), 0),
+    ("a bit in the floor band", "outside-normal", next_float("G-guide-normal", ("floor band", 0)), 0),
+    *[(f"a bit anywhere in the whole image, {name}", "outside-shade", next_float(name, ("clear", 0)), 1)
+      for name in ("E-guide-normal", "E-resolve-normal", "K-guide-normal")],
     # decal emission
-    ("2e-5 more in D1", "emission", stage_add("E-hdr", "d1 core", 2, 2e-5), 1),
-    ("a bit outside every footprint", "emission", stage_next_float("E-hdr", "clear"), 1),
-    ("1 more in D1's band", "emission", stage_add("E-hdr", "d1 band", 0, 1.0), 0),
-    ("a bit in the band outside every footprint", "emission", stage_next_float("E-hdr", "clear band"), 0),
-    ("a bit in the emission guide", "emission-guide", stage_next_float("E-guide-emission-ssr", "clear"), 1),
-    ("planted emission guide seen", "emission-guide:emission-guide", stage_add("E-guide-emission-control", "clear", 0, 0.1), 1),
+    ("2e-5 more in D1", "emission", add("E-hdr", ("d1 core", 2), 2e-5), 1),
+    ("a bit outside every footprint", "emission", next_float("E-hdr", ("clear", 0)), 1),
+    ("1 more in D1's band", "emission", add("E-hdr", ("d1 band", 0), 1.0), 0),
+    ("a bit in the band outside every footprint", "emission", next_float("E-hdr", ("clear band", 0)), 0),
+    ("a bit in the emission guide", "emission-guide", next_float("E-guide-emission-ssr", ("clear", 0)), 1),
+    ("a bit in the emission guide without SSR", "emission-guide", next_float("E-guide-emission", ("clear", 0)), 1),
+    ("planted emission guide seen", "emission-guide:emission-guide", add("E-guide-emission-control", ("clear", 0), 0.1), 1),
     ("planted emission guide unseen", "emission-guide:emission-guide", lambda runs: None, 0),
     ("planted emission guide without its line", "emission-guide:emission-guide", log_of("E-guide-emission-control"), 3),
-    ("5e-5 in D1 under SSR", "emission-ssr", stage_add("E-hdr-ssr", "d1 core", 0, 5e-5), 0),
-    ("1.5e-4 in D1 under SSR", "emission-ssr", stage_add("E-hdr-ssr", "d1 core", 0, 1.5e-4), 1),
+    ("5e-5 in D1 under SSR", "emission-ssr", add("E-hdr-ssr", ("d1 core", 0), 5e-5), 0),
+    ("1.5e-4 in D1 under SSR", "emission-ssr", add("E-hdr-ssr", ("d1 core", 0), 1.5e-4), 1),
     ("unapplied overflow frames", "emission-overflow", patch("O-hdr", decals={"unapplied_overflow_frames_total": 128}), 1),
+    ("unapplied overflow frames when parked", "emission-overflow",
+     patch("P-hdr", decals={"unapplied_overflow_frames_total": 128}), 1),
     ("a parked run that fails", "emission", set_run("F-hdr", status=1, log=PIPELINES + "EXIT 1\n"), 3),
     # textured decals
     *[(f"10 % over a twentieth of the roi, {rig}", rig, scaled_part("G-guide-albedo", 1.10), 1)
@@ -900,10 +860,11 @@ CAPTURE_MUTANTS = [
     *[(f"one bit, {rig}", rig, next_float(name), 1) for rig, name in (
         ("textured-clustered", "C-guide-albedo"), ("textured-async", "G-guide-albedo-async"),
         ("textured-transients", "G-guide-albedo-transients"), ("textured-apple9", "G-guide-albedo"))],
-    ("the 1x1 pair differs, unlit", "textured-1x1-unlit", add_at("B-hdr", (3, 3, 0), 0.2), 1),
-    ("the 1x1 pair differs, restir", "textured-1x1-restir", add_at("B-guide-albedo", (3, 3, 0), 0.2), 1),
-    ("a bit where alpha is 0", "textured-alpha-edge", textured_next_float("G-guide-albedo", "alpha zero"), 1),
-    ("a bit where alpha is not 0", "textured-alpha-edge", textured_next_float("G-guide-albedo", "covered"), 0),
+    ("the 1x1 pair differs, unlit", "textured-1x1-unlit", add("B-hdr", (3, 3, 0), 0.2), 1),
+    ("the 1x1 pair differs, restir", "textured-1x1-restir", add("B-guide-albedo", (3, 3, 0), 0.2), 1),
+    ("a bit where alpha is 0", "textured-alpha-edge", next_float("G-guide-albedo", ("alpha zero", 0)), 1),
+    ("a material bit where alpha is 0", "textured-alpha-edge", next_float("G-guide-material", ("alpha zero", 0)), 1),
+    ("a bit where alpha is not 0", "textured-alpha-edge", next_float("G-guide-albedo", ("covered", 0)), 0),
     ("quad: 30 % at the depth edges", "textured:quad-derivatives", scaled("G-guide-albedo-quad", "edges", 1.30), 1),
     ("quad: the reference", "textured:quad-derivatives", lambda runs: None, 0),
     ("quad: validation (a) broken", "textured:quad-derivatives",
@@ -1047,9 +1008,9 @@ class CaptureCases(unittest.TestCase):
         self.assertEqual((dec5["no_plane"], len(dec5["material_p99"])), (0, 3))
         self.run_case("textured:quad-derivatives", scaled("G-guide-albedo-quad", "edges", 1.30))
         self.assertGreater(self.summary()["dec5"]["p99_roi_edge_control"], 0.02)
-        self.run_case("textured-alpha-edge", textured_next_float("G-guide-albedo", "alpha zero"))
+        self.run_case("textured-alpha-edge", next_float("G-guide-albedo", ("alpha zero", 0)))
         self.assertEqual(self.summary()["alpha_edge"]["differing"]["G-guide-albedo"], 1)
-        self.assert_verdict(self.run_case("textured-unlit-temporal", add_at("T-hdr", slice(None), 0.01)), 0)
+        self.assert_verdict(self.run_case("textured-unlit-temporal", add("T-hdr", (slice(None),), 0.01)), 0)
         self.assertAlmostEqual(self.summary()["temporal"]["mean_abs"], 0.01, places=6)
         self.assertEqual(self.summary()["temporal"]["mip_bias_last"], {"U-hdr": 0.0, "T-hdr": 0.0})
 
@@ -1146,7 +1107,6 @@ class CaptureCases(unittest.TestCase):
                 judged |= {name for pair in spec.get("sets", []) for name in pair}
                 judged |= {name for case in spec.get("cases", []) for name in case[1:] if name}
                 judged |= set(spec.get("names", ()))
-                judged |= {spec["planted"]} if "planted" in spec else set()
                 self.assertNotIn(None, judged)  # a footprint set without its material run
                 if spec.get("away"):
                     judged.add(spec["away"])
@@ -1182,6 +1142,7 @@ class Keys(unittest.TestCase):
         keys = {name: spec for name, spec in registry.keys.items() if spec.get("script") == "tools/decal_check.sh"}
         self.assertLessEqual({*keys, "dec-overflow-normal", "dec-overflow-textured"}, registry.activated)
         self.assertEqual(sorted(spec["rig"] for spec in keys.values()), sorted(decal_check.CASES))
+        self.assertEqual([name for name in registry.keys if name.startswith("pending:DEC-") and name not in registry.retired], [])
         for name, spec in keys.items():
             controls = [control for control, rigs in decal_check.CONTROLS.items() if spec["rig"] in rigs]
             self.assertEqual(spec["controls"], controls, name)
