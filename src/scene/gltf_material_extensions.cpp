@@ -3,9 +3,7 @@
 #include <tiny_gltf.h> // declarations only; the implementation lives in gltf_loader.cpp
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
-#include <filesystem>
 #include <limits>
 
 namespace phosphor {
@@ -493,78 +491,6 @@ void bakeTangentFrame(const UvTransform& transform, const std::vector<glm::vec3>
         const double     w2 = glm::dot(glm::cross(N, Tn), B2) < 0.0 ? -1.0 : 1.0;
         tangents[i] = glm::vec4(glm::vec3(Tn), float(w2));
     }
-}
-
-bool isContainedRelativePath(const std::string& baseDir, const std::string& path, std::string& error) {
-    namespace fs = std::filesystem;
-    if (path.empty()) {
-        error = "empty URI";
-        return false;
-    }
-    if (path.find('\0') != std::string::npos) {
-        error = "URI '" + path + "' contains a NUL byte";
-        return false;
-    }
-    if (path[0] == '/' || path[0] == '\\' || (path.size() >= 2 && path[1] == ':') ||
-        path.find("://") != std::string::npos || path.rfind("file:", 0) == 0) {
-        error = "URI '" + path + "' is absolute or has a scheme";
-        return false;
-    }
-    // ".." segments, on both separators.
-    size_t start = 0;
-    while (start <= path.size()) {
-        size_t end = path.find_first_of("/\\", start);
-        if (end == std::string::npos) end = path.size();
-        if (path.compare(start, end - start, "..") == 0) {
-            error = "URI '" + path + "' contains a '..' segment";
-            return false;
-        }
-        start = end + 1;
-    }
-
-    std::error_code ec;
-    const fs::path base = fs::weakly_canonical(baseDir.empty() ? fs::path(".") : fs::path(baseDir), ec);
-    if (ec) {
-        error = "cannot resolve asset directory '" + baseDir + "'";
-        return false;
-    }
-    const fs::path resolved = fs::weakly_canonical(base / path, ec);
-    if (ec) {
-        error = "cannot resolve URI '" + path + "'";
-        return false;
-    }
-    // Component-wise prefix comparison of the canonical (symlink-resolved) paths.
-    auto b = base.begin();
-    auto r = resolved.begin();
-    for (; b != base.end(); ++b, ++r) {
-        if (b->empty()) continue; // trailing separator
-        if (r == resolved.end() || *r != *b) {
-            error = "URI '" + path + "' resolves outside the asset directory";
-            return false;
-        }
-    }
-    return true;
-}
-
-bool isImageUriContained(const std::string& baseDir, const std::string& uri, std::string& error) {
-    if (uri.empty()) {
-        error = "empty image URI";
-        return false;
-    }
-    if (uri.rfind("data:", 0) == 0) return true;
-
-    // Percent-decode (glTF URIs are URI-encoded paths).
-    std::string path;
-    for (size_t i = 0; i < uri.size(); ++i) {
-        if (uri[i] == '%' && i + 2 < uri.size() && std::isxdigit(static_cast<unsigned char>(uri[i + 1])) &&
-            std::isxdigit(static_cast<unsigned char>(uri[i + 2]))) {
-            path += static_cast<char>(std::stoi(uri.substr(i + 1, 2), nullptr, 16));
-            i += 2;
-        } else {
-            path += uri[i];
-        }
-    }
-    return isContainedRelativePath(baseDir, path, error);
 }
 
 } // namespace phosphor

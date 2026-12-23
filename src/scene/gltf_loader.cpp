@@ -199,16 +199,7 @@ bool GltfLoader::loadFromFile(const std::string& path) {
     tinygltf::TinyGLTF loader;
     std::string err, warn;
 
-    // Every external image and buffer URI resolves inside the asset directory
-    // and is checked before anything is opened (review: the containment check
-    // used to run after tinygltf had already read the files).
-    ContainedFileSystem files(path);
-    std::string fsError;
-    if (!files.install(loader, fsError)) {
-        lastError_ = "cannot install file-system callbacks: " + fsError;
-        LOG_ERROR("glTF %s: %s", path.c_str(), lastError_.c_str());
-        return false;
-    }
+    containFileSystem(loader, path, lastError_);
 
     bool ok = false;
     if (path.size() >= 4 && path.substr(path.size() - 4) == ".glb") {
@@ -220,8 +211,7 @@ bool GltfLoader::loadFromFile(const std::string& path) {
     if (!warn.empty()) {
         LOG_WARN("glTF warning (%s): %s", path.c_str(), warn.c_str());
     }
-    if (!files.refusals().empty()) {
-        lastError_ = files.refusals().front();
+    if (!lastError_.empty()) {
         LOG_ERROR("glTF %s: %s; refusing to load", path.c_str(), lastError_.c_str());
         return false;
     }
@@ -231,9 +221,6 @@ bool GltfLoader::loadFromFile(const std::string& path) {
         return false;
     }
 
-    const size_t slash = path.find_last_of("/\\");
-    baseDir_ = slash == std::string::npos ? std::string{} : path.substr(0, slash + 1);
-
     // glTF 2.0 section 3.2: an asset requiring an extension we do not support
     // SHOULD NOT be loaded.
     if (const auto required = unsupportedRequiredExtensions(model); !required.empty()) {
@@ -242,15 +229,6 @@ bool GltfLoader::loadFromFile(const std::string& path) {
         lastError_ = "requires extension(s) that cannot be honoured: " + names;
         LOG_ERROR("glTF %s %s; refusing to load", path.c_str(), lastError_.c_str());
         return false;
-    }
-    // Image URIs resolve only inside the asset directory.
-    for (const auto& image : model.images) {
-        std::string uriError;
-        if (!image.uri.empty() && !isImageUriContained(baseDir_, image.uri, uriError)) {
-            lastError_ = uriError;
-            LOG_ERROR("glTF %s: %s; refusing to load", path.c_str(), uriError.c_str());
-            return false;
-        }
     }
     const int sceneIdx = model.defaultScene >= 0 ? model.defaultScene : 0;
     if (sceneIdx >= static_cast<int>(model.scenes.size())) {
@@ -576,7 +554,7 @@ static std::vector<u8> toUnorm8(const std::vector<u8>& bytes) {
 
 u32 GltfLoader::processTexture(const tinygltf::Model& model, int textureIndex,
                                 bool sRGB) {
-    // Unresolvable textures (index out of range, no source image) are "no texture".
+    // Unresolvable textures (index out of range, no image that tinygltf could decode) are "no texture".
     if (textureIndex < 0 || textureIndex >= static_cast<int>(model.textures.size())) {
         return INVALID_TEXTURE_INDEX;
     }
@@ -594,28 +572,13 @@ u32 GltfLoader::processTexture(const tinygltf::Model& model, int textureIndex,
 
     const auto& image = model.images[static_cast<size_t>(tex.source)];
 
-    u32 bindlessIndex = INVALID_TEXTURE_INDEX;
-    if (!image.image.empty()) {
-        // tinygltf has decoded it, to 8 or 16 bits per component.
-        std::vector<u8> narrowed;
-        const u8* texels = image.image.data();
-        if (image.bits == 16) {
-            narrowed = toUnorm8(image.image);
-            texels = narrowed.data();
-        }
-        bindlessIndex = textures_.loadTextureFromMemory(
-            texels,
-            static_cast<u32>(image.width),
-            static_cast<u32>(image.height),
-            static_cast<u32>(image.component),
-            sRGB);
-    } else if (!image.uri.empty()) {
-        // External file reference, relative to the glTF file
-        bindlessIndex = textures_.loadTexture(baseDir_ + image.uri, sRGB);
-    }
+    if (image.image.empty()) return INVALID_TEXTURE_INDEX;
 
-    textureCache_[key] = bindlessIndex;
-    return bindlessIndex;
+    const auto upload = [&](const std::vector<u8>& texels) {
+        return textures_.loadTextureFromMemory(texels.data(), static_cast<u32>(image.width),
+                                               static_cast<u32>(image.height), static_cast<u32>(image.component), sRGB);
+    };
+    return textureCache_[key] = image.bits == 16 ? upload(toUnorm8(image.image)) : upload(image.image);
 }
 
 } // namespace phosphor

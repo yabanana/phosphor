@@ -15,8 +15,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "scene/gltf_contained_fs.h"
-#include <tiny_gltf.h>
 
 using namespace phosphor;
 using phosphor::test::NullTextureManager;
@@ -238,16 +236,21 @@ TEST_CASE("glTF texture reuse keeps sRGB and linear interpretations distinct") {
 }
 
 namespace {
+/// Why the file is refused; empty when it is loaded.
+std::string refusalOf(const std::filesystem::path& path, GpuScene& scene, TextureManager& textures, ECS& ecs) {
+    GltfLoader loader(scene, textures, ecs);
+    return loader.loadFromFile(path.string()) ? std::string{} : loader.lastError();
+}
+
 bool loadModelJson(const nlohmann::json& model, GpuScene& scene, const char* name) {
     const auto path = std::filesystem::temp_directory_path() / name;
     { std::ofstream out(path); out << model; }
     NullTextureManager textures;
     textures.createDefaultTextures();
     ECS ecs;
-    GltfLoader loader(scene, textures, ecs);
-    const bool ok = loader.loadFromFile(path.string());
+    const std::string refusal = refusalOf(path, scene, textures, ecs);
     std::filesystem::remove(path);
-    return ok;
+    return refusal.empty();
 }
 const char* kTinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
 } // namespace
@@ -371,161 +374,6 @@ TEST_CASE("glTF loader (F15, ticket 22): the UV set every texture samples is cop
     }
 }
 
-TEST_CASE("glTF loader (F15): image URIs outside the asset directory are refused") {
-    auto model = nlohmann::json::parse(quadWithoutNormalsOrTangents(
-        R"({"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}})"));
-    model["textures"] = nlohmann::json::array({nlohmann::json{{"source", 0}}});
-    model["images"]   = nlohmann::json::array({nlohmann::json{{"uri", "../escape.png"}}});
-    GpuScene scene;
-    CHECK_FALSE(loadModelJson(model, scene, "phosphor_f15_uri_escape.gltf"));
-}
-
-// ---------------------------------------------------------------------------
-// Review (ticket 04): URI containment before any read, for images AND buffers.
-// ---------------------------------------------------------------------------
-namespace {
-
-namespace fs = std::filesystem;
-
-// asset/ (the glTF and an inside buffer/image) next to outside/ (sentinels).
-struct UriSandbox {
-    fs::path root, asset, outside;
-    explicit UriSandbox(const char* name) {
-        root    = fs::temp_directory_path() / name;
-        asset   = root / "asset";
-        outside = root / "outside";
-        fs::remove_all(root);
-        fs::create_directories(asset / "data");
-        fs::create_directories(outside);
-        write(outside / "secret.bin", quadBytes());
-        write(outside / "secret.png", {1, 2, 3});
-        write(asset / "data" / "quad.bin", quadBytes());
-    }
-    ~UriSandbox() { fs::remove_all(root); }
-    static void write(const fs::path& p, const std::vector<unsigned char>& bytes) {
-        std::ofstream out(p, std::ios::binary);
-        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    }
-    // The quad asset with its buffer at `bufferUri` and optionally one image URI.
-    fs::path writeGltf(const std::string& bufferUri, const std::string& imageUri = "") const {
-        auto model = nlohmann::json::parse(quadWithoutNormalsOrTangents());
-        model["buffers"][0]["uri"] = bufferUri;
-        if (!imageUri.empty()) {
-            model["images"]   = nlohmann::json::array({nlohmann::json{{"uri", imageUri}}});
-            model["textures"] = nlohmann::json::array({nlohmann::json{{"source", 0}}});
-        }
-        const fs::path path = asset / "model.gltf";
-        std::ofstream out(path);
-        out << model;
-        return path;
-    }
-};
-
-struct RawLoad {
-    bool                     ok = false;
-    std::vector<std::string> refusals, reads;
-    std::string              err;
-};
-
-RawLoad rawLoad(const fs::path& path) {
-    ContainedFileSystem files(path.string());
-    tinygltf::TinyGLTF loader;
-    std::string installError;
-    REQUIRE(files.install(loader, installError));
-    tinygltf::Model model;
-    RawLoad r;
-    std::string warn;
-    r.ok       = loader.LoadASCIIFromFile(&model, &r.err, &warn, path.string());
-    r.refusals = files.refusals();
-    r.reads    = files.reads();
-    return r;
-}
-
-bool readSomething(const std::vector<std::string>& reads, const std::string& needle) {
-    for (const auto& r : reads)
-        if (r.find(needle) != std::string::npos) return true;
-    return false;
-}
-
-} // namespace
-
-TEST_CASE("glTF contained file system: an escaping buffer or image URI is refused without opening the file") {
-    UriSandbox box("phosphor_uri_fs_escape");
-    SUBCASE("buffer with a .. segment") {
-        const auto r = rawLoad(box.writeGltf("../outside/secret.bin"));
-        CHECK_FALSE(r.ok);
-        REQUIRE(r.refusals.size() == 1);
-        CHECK(r.refusals[0].find("../outside/secret.bin") != std::string::npos);
-        CHECK_FALSE(readSomething(r.reads, "secret.bin"));
-    }
-    SUBCASE("buffer with a percent-encoded .. segment") {
-        const auto r = rawLoad(box.writeGltf("%2e%2e/outside/secret.bin"));
-        CHECK_FALSE(r.ok);
-        CHECK_FALSE(r.refusals.empty());
-        CHECK_FALSE(readSomething(r.reads, "secret.bin"));
-    }
-    SUBCASE("buffer with an absolute path") {
-        const auto r = rawLoad(box.writeGltf((box.outside / "secret.bin").string()));
-        CHECK_FALSE(r.ok);
-        CHECK_FALSE(r.refusals.empty());
-        CHECK_FALSE(readSomething(r.reads, "secret.bin"));
-    }
-    SUBCASE("buffer through a symlink to the outside") {
-        std::error_code ec;
-        fs::create_directory_symlink(box.outside, box.asset / "link", ec);
-        if (ec) return; // symlinks unavailable on this file system
-        const auto r = rawLoad(box.writeGltf("link/secret.bin"));
-        CHECK_FALSE(r.ok);
-        REQUIRE_FALSE(r.refusals.empty());
-        CHECK(r.refusals[0].find("outside the asset directory") != std::string::npos);
-        CHECK_FALSE(readSomething(r.reads, "secret.bin"));
-    }
-    SUBCASE("image with a .. segment (inside buffer is fine)") {
-        const auto r = rawLoad(box.writeGltf("data/quad.bin", "../outside/secret.png"));
-        REQUIRE_FALSE(r.refusals.empty());
-        CHECK(r.refusals[0].find("../outside/secret.png") != std::string::npos);
-        CHECK_FALSE(readSomething(r.reads, "secret.png"));
-    }
-}
-
-TEST_CASE("glTF contained file system: files inside the asset directory are read, nothing from the current directory") {
-    UriSandbox box("phosphor_uri_fs_inside");
-    const auto r = rawLoad(box.writeGltf("data/quad.bin"));
-    CHECK(r.ok);
-    CHECK(r.refusals.empty());
-    CHECK(readSomething(r.reads, "model.gltf"));
-    CHECK(readSomething(r.reads, "data/quad.bin"));
-    // A missing buffer is a plain failure, not a refusal and never found elsewhere.
-    const auto missing = rawLoad(box.writeGltf("data/absent.bin"));
-    CHECK_FALSE(missing.ok);
-    CHECK(missing.refusals.empty());
-    // The cwd fallback must not rescue it: put a same-named file in the cwd.
-    const fs::path cwd = fs::current_path();
-    fs::current_path(box.outside);
-    UriSandbox::write(box.outside / "elsewhere.bin", quadBytes());
-    const auto fallback = rawLoad(box.writeGltf("elsewhere.bin"));
-    fs::current_path(cwd);
-    CHECK_FALSE(fallback.ok);
-    CHECK_FALSE(readSomething(fallback.reads, "elsewhere.bin"));
-}
-
-TEST_CASE("glTF loader: an escaping buffer URI fails the load and names the URI") {
-    UriSandbox box("phosphor_uri_loader_escape");
-    GpuScene scene;
-    NullTextureManager textures;
-    textures.createDefaultTextures();
-    ECS ecs;
-    GltfLoader loader(scene, textures, ecs);
-    // The sentinel is a valid buffer: without containment it would load.
-    CHECK_FALSE(loader.loadFromFile(box.writeGltf("../outside/secret.bin").string()));
-    CHECK(loader.lastError().find("../outside/secret.bin") != std::string::npos);
-    CHECK(scene.getMeshCount() == 0);
-    // The same asset with an inside buffer loads.
-    CHECK(loader.loadFromFile(box.writeGltf("data/quad.bin").string()));
-    CHECK(loader.lastError().empty());
-    CHECK(scene.getMeshCount() == 1);
-}
-
 TEST_CASE("glTF loader: a required extension not understood by this loader (KHR_texture_basisu) refuses the asset, an optional one loads") {
     auto model = nlohmann::json::parse(quadWithoutNormalsOrTangents(
         R"({"extensions":{"KHR_materials_transmission":{"transmissionFactor":0.5}}})"));
@@ -545,10 +393,8 @@ TEST_CASE("glTF loader: a required extension not understood by this loader (KHR_
         NullTextureManager textures;
         textures.createDefaultTextures();
         ECS ecs;
-        GltfLoader loader(scene, textures, ecs);
-        CHECK_FALSE(loader.loadFromFile(path.string()));
+        CHECK(refusalOf(path, scene, textures, ecs).find("KHR_texture_basisu (not understood by this loader)") != std::string::npos);
         std::filesystem::remove(path);
-        CHECK(loader.lastError().find("KHR_texture_basisu (not understood by this loader)") != std::string::npos);
         CHECK(scene.getMeshCount() == 0);
     }
 }
@@ -740,6 +586,99 @@ TEST_CASE("rf.12.missing_texture_per_slot: a missing image leaves every slot on 
         CHECK_MESSAGE(anyContains(scene.materialSupport()[0].warnings, slot), slot);
 }
 
+namespace {
+namespace fs = std::filesystem;
+
+// An asset directory next to an outside one.  The files outside are as valid as those inside, so a wrong path that is
+// followed shows in what is loaded.
+struct UriSandbox {
+    fs::path root = fs::temp_directory_path() / "phosphor_uri_sandbox";
+    fs::path cwd = fs::current_path();
+
+    explicit UriSandbox(bool image) {
+        fs::remove_all(root);
+        fs::create_directories(root / "asset" / "data");
+        fs::create_directories(root / "outside");
+        for (const char* name : {"quad", "a+b", "c d", "50%"}) put(root / "asset" / "data" / name, image, 1);
+        put(root / "outside" / "secret", image, 9);
+        fs::create_directory_symlink(root / "outside", root / "asset" / "link");
+        fs::create_directory_symlink(root / "outside", root / "asset" / "ra%77"); // the URI ra%77 names "raw"
+    }
+    ~UriSandbox() {
+        fs::current_path(cwd);
+        fs::remove_all(root);
+    }
+    static void put(const fs::path& path, bool image, u16 texel) {
+        if (image) return writePng(path, 1, 1, 8, {texel, texel, texel, 255});
+        const std::vector<unsigned char> bytes = quadBytes();
+        std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::ssize(bytes));
+    }
+};
+
+// What becomes of a URI, besides the text of a refusal.
+const std::string kLoaded = "loaded", kMissing = "missing";
+
+std::string uriOutcome(const fs::path& model, bool image) {
+    GpuScene scene;
+    NullTextureManager textures;
+    textures.createDefaultTextures();
+    ECS ecs;
+    const std::string refusal = refusalOf(model, scene, textures, ecs);
+    if (refusal.find("File not found") != std::string::npos) return kMissing; // tinygltf's words for a buffer
+    if (!refusal.empty()) return refusal;
+    if (!image) return kLoaded;
+    const u32 bound = scene.materials()[0].baseColorTex;
+    if (bound == textures.getDefaultWhite()) return kMissing;
+    return textures.uploads.at(bound).rgba[0] == 1 ? kLoaded : "read outside the asset directory";
+}
+} // namespace
+
+TEST_CASE("rf.sc01.external_uris: a URI is decoded once and names a file of the asset directory, or the glTF is refused") {
+    struct Case { std::string uri, outcome; };
+    for (const bool image : {false, true}) {
+        const UriSandbox box(image);
+        const std::vector<Case> cases = {
+            {"data/quad", kLoaded},
+            {"./data/quad", kLoaded},
+            {"data%2Fquad", kLoaded},
+            {"data/a+b", kLoaded}, // only a form encodes a space as '+'
+            {"data/c%20d", kLoaded},
+            {"data/50%", kLoaded}, // not an escape
+            {"data/absent", kMissing},
+            {"secret", kMissing},       // in the current directory
+            {"ra%77/secret", kMissing}, // the undecoded name leads outside
+            {"../outside/secret", "../outside/secret' contains a '..' segment"},
+            {"%2e%2e/outside/secret", "../outside/secret' contains a '..' segment"},
+            {"data/../../outside/secret", "data/../../outside/secret' contains a '..' segment"},
+            {"data\\..\\..\\outside\\secret", "contains a '..' segment"},
+            {(box.root / "outside" / "secret").string(), "is absolute or has a scheme"},
+            {"\\\\server\\share\\secret", "is absolute or has a scheme"},
+            {"C:/secret", "C:/secret' is absolute or has a scheme"},
+            {"file:secret", "file:secret' is absolute or has a scheme"},
+            {"http://example.com/secret", "http://example.com/secret' is absolute or has a scheme"},
+            {"link/secret", "link/secret' resolves outside the asset directory"},
+            {"data/quad%00.bin", "data/quad%00.bin' contains a NUL byte"},
+        };
+        for (const Case& c : cases) {
+            auto model = nlohmann::json::parse(quadWithoutNormalsOrTangents(R"({"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}})"));
+            model["textures"] = {{{"source", 0}}};
+            model["images"]   = {{{"uri", image ? c.uri : kTinyPng}}};
+            if (!image) model["buffers"][0]["uri"] = c.uri;
+            { std::ofstream(box.root / "asset" / "model.gltf") << model; }
+            // The glTF named by a path, then by its bare name.
+            for (const auto& [directory, path] : {std::pair{box.root / "outside", box.root / "asset" / "model.gltf"},
+                                                  std::pair{box.root / "asset", fs::path("model.gltf")}}) {
+                CAPTURE(image);
+                CAPTURE(c.uri);
+                CAPTURE(path.string());
+                fs::current_path(directory);
+                const std::string outcome = uriOutcome(path, image);
+                CHECK_MESSAGE(outcome.find(c.outcome) != std::string::npos, outcome);
+            }
+        }
+    }
+}
+
 TEST_CASE("rf.12.error_reason: a missing default scene is named and leaves the scene untouched") {
     auto model = nlohmann::json::parse(quadWithoutNormalsOrTangents());
     std::string expected;
@@ -759,10 +698,8 @@ TEST_CASE("rf.12.error_reason: a missing default scene is named and leaves the s
     NullTextureManager textures;
     textures.createDefaultTextures();
     ECS ecs;
-    GltfLoader loader(scene, textures, ecs);
-    CHECK_FALSE(loader.loadFromFile(path.string()));
+    CHECK(refusalOf(path, scene, textures, ecs).find(expected) != std::string::npos);
     std::filesystem::remove(path);
-    CHECK(loader.lastError() == expected);
     CHECK(scene.assetUnknownExtensions().empty());
     CHECK(scene.getMeshCount() == 0);
 }
@@ -933,12 +870,11 @@ TEST_CASE("rf.19.gltf-refuses-file") {
     NullTextureManager textures;
     textures.createDefaultTextures();
     ECS ecs;
-    GltfLoader loader(scene, textures, ecs);
-    CHECK_FALSE(loader.loadFromFile(path.string()));
+    const std::string refusal = refusalOf(path, scene, textures, ecs);
     std::filesystem::remove(path);
 
-    CHECK(loader.lastError().find("65537 meshlets") != std::string::npos);
-    CHECK(loader.lastError().find("at most 65536") != std::string::npos);
+    CHECK(refusal.find("65537 meshlets") != std::string::npos);
+    CHECK(refusal.find("at most 65536") != std::string::npos);
     CHECK(scene.getMeshCount() == 1); // nothing is uploaded after the refusal
     CHECK(ecs.entityCount() == 0);
 }

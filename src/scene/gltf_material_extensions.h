@@ -86,15 +86,4 @@ void bakeUvTransform(const UvTransform& transform, std::vector<glm::vec2>& uvs);
 /// side of B'.  A singular M, or a degenerate frame, leaves the tangent unchanged.  `normals` and `tangents` have the same size.
 void bakeTangentFrame(const UvTransform& transform, const std::vector<glm::vec3>& normals, std::vector<glm::vec4>& tangents);
 
-/// Image URI containment (decision: image URIs resolve only inside the asset
-/// directory).  `data:` URIs are always accepted.  Rejects absolute paths,
-/// URL schemes, `..` segments and symlink escapes (canonical prefix check).
-/// On failure `error` explains why.
-[[nodiscard]] bool isImageUriContained(const std::string& baseDir, const std::string& uri, std::string& error);
-
-/// The same checks for an already percent-decoded path relative to `baseDir`
-/// (what tinygltf hands to its file-system callbacks).  Refuses empty, NUL,
-/// absolute, scheme, `..` and symlink-escaping paths.
-[[nodiscard]] bool isContainedRelativePath(const std::string& baseDir, const std::string& path, std::string& error);
-
 } // namespace phosphor

@@ -57,7 +57,6 @@ private:
     TextureManager& textures_;
     ECS&            ecs_;
     std::string     lastError_;
-    std::string     baseDir_; // directory of the file being loaded, with trailing slash
 
     // Caches to avoid reprocessing the same glTF object twice within a single file
     std::unordered_map<u64, MeshHandle> meshCache_;

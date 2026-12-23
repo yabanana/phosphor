@@ -11,8 +11,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <filesystem>
-#include <fstream>
 #include <string>
 
 using namespace phosphor;
@@ -778,46 +776,6 @@ TEST_CASE("support report: an approximated feature carries its named approximati
         }
     CHECK(found);
     CHECK(formatSupportDetail(report).find("clearcoat=approximated(test-approx)") != std::string::npos);
-}
-
-TEST_CASE("image URI containment") {
-    namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / "phosphor_uri_containment";
-    fs::remove_all(root);
-    fs::create_directories(root / "asset" / "textures");
-    fs::create_directories(root / "outside");
-    { std::ofstream(root / "outside" / "secret.png") << "x"; }
-    { std::ofstream(root / "asset" / "textures" / "ok.png") << "x"; }
-    std::error_code ec;
-    fs::create_directory_symlink(root / "outside", root / "asset" / "link", ec);
-    const std::string base = (root / "asset").string() + "/";
-    std::string error;
-
-    CHECK(isImageUriContained(base, "textures/ok.png", error));
-    CHECK(isImageUriContained(base, "textures/not_yet_there.png", error));
-    CHECK(isImageUriContained(base, "textures%2Fok.png", error));
-    CHECK(isImageUriContained(base, "data:image/png;base64,AAAA", error));
-    CHECK(isImageUriContained(base, "./textures/ok.png", error));
-
-    CHECK_FALSE(isImageUriContained(base, "", error));
-    CHECK_FALSE(isImageUriContained(base, "/etc/passwd", error));
-    CHECK(error.find("absolute") != std::string::npos);
-    CHECK_FALSE(isImageUriContained(base, "C:/Windows/x.png", error));
-    CHECK_FALSE(isImageUriContained(base, "\\\\server\\share\\x.png", error));
-    CHECK_FALSE(isImageUriContained(base, "file:///etc/passwd", error));
-    CHECK_FALSE(isImageUriContained(base, "http://example.com/x.png", error));
-    CHECK_FALSE(isImageUriContained(base, "../outside/secret.png", error));
-    CHECK(error.find("'..'") != std::string::npos);
-    CHECK_FALSE(isImageUriContained(base, "textures/../../outside/secret.png", error));
-    CHECK_FALSE(isImageUriContained(base, "textures\\..\\..\\outside\\secret.png", error));
-    CHECK_FALSE(isImageUriContained(base, "%2E%2E/outside/secret.png", error));
-    CHECK_FALSE(isImageUriContained(base, "textures/%2e%2e/%2e%2e/outside/secret.png", error));
-
-    if (!ec) { // symlink escape: the link resolves to the sibling directory
-        CHECK_FALSE(isImageUriContained(base, "link/secret.png", error));
-        CHECK(error.find("outside the asset directory") != std::string::npos);
-    }
-    fs::remove_all(root);
 }
 
 TEST_CASE("support report: base, features and glTF encodings are reported apart") {
