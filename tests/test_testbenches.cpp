@@ -159,9 +159,11 @@ TEST_CASE("rf.91.clear_restarts_ids_not_incarnations") {
         newest = ecs.incarnation(entity);
     }
     ecs.destroyEntity(1);
+    ecs.endFrame();
 
     ecs.clear();
     CHECK(ecs.entityCount() == 0);
+    CHECK(std::as_const(ecs).getArray<TransformComponent>().changes().removed.size() == 2);
     CHECK(std::as_const(ecs).getArray<TransformComponent>().size() == 0);
     for (EntityID expected = 0; expected < 4; ++expected) {
         const EntityID entity = ecs.createEntity();
