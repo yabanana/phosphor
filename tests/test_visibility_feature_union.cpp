@@ -2920,6 +2920,61 @@ TEST_CASE("F16.46 (WP UNION): an own blended record that moves the union is held
     CHECK((h.w.store.materials()[m].flags & (SHEEN << MATERIAL_FEATURE_SHIFT)) != 0u);
 }
 
+TEST_CASE("scene store: a held placement stays held when another material brings its bits to the union") {
+    World w;
+    const u32 drawn = w.library({"drawn", false, false, false, 0u});
+    const u32 other = w.library({"other", false, false, false, 0u});
+    const EntityID e = w.instance(drawn);
+    w.store.setTransmissionRouting(true, false);
+    syncChecked(w);
+    w.store.setBlendGate(false);
+    w.store.setRoutedBlendGate(false);
+    MaterialComponent mc{};
+    mc.blend     = true;
+    mc.extension = std::make_shared<MaterialDescription>(describe(Row{"own", true, false, false, COAT}));
+    w.ecs.addComponent(e, std::move(mc));
+    syncChecked(w);
+    REQUIRE(w.store.placementHeld(e));
+
+    editLibrary(w, other, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.5f}; }); // opaque: never held
+    syncChecked(w);
+    CHECK(w.store.pipelineFeatureUnion() == COAT);
+    CHECK(w.store.placementHeld(e));
+    CHECK(w.store.materialIndexOf(e) == drawn); // not its own record with BLEND stripped
+}
+
+TEST_CASE("scene store: the released union frees the desired record of a kept own slot, not the drawn one") {
+    World w;
+    const u32 plain = w.library({"plain", false, false, false, 0u});
+    const u32 glass = w.library({"glass", true, true, false, 0u});
+    const EntityID e = w.instance(plain);
+    MaterialComponent mc{};
+    mc.extension = std::make_shared<MaterialDescription>(describe(Row{"own", false, false, false, SHEEN}));
+    w.ecs.addComponent(e, std::move(mc));
+    w.store.setTransmissionRouting(true, false);
+    syncChecked(w);
+    w.store.setBlendGate(false);
+    w.store.setRoutedBlendGate(false);
+    MaterialComponent& own = w.ecs.getComponent<MaterialComponent>(e);
+    own.blend     = true;
+    own.extension = std::make_shared<MaterialDescription>(describe(Row{"own", true, false, false, COAT}));
+    syncChecked(w);
+    REQUIRE(w.store.materialHeld(w.store.materialIndexOf(e))); // still drawn with SHEEN
+
+    w.ecs.getArray<MaterialComponent>().remove(e);
+    w.ecs.getComponent<MeshInstanceComponent>(e).materialIndex = glass;
+    syncChecked(w);
+    REQUIRE(w.store.placementHeld(e));
+    CHECK(w.store.pipelineFeatureUnion() == (TRANS | SHEEN));
+    CHECK(w.store.releasedPipelineUnion() == TRANS); // neither the drawn SHEEN nor the desired COAT
+    w.store.setBlendGate(true, TRANS);
+    w.store.setRoutedBlendGate(true, TRANS, true);
+    syncChecked(w);
+    CHECK(w.store.heldEditCount() == 0u);
+    CHECK(w.store.materialIndexOf(e) == glass);
+    CHECK(w.store.pipelineFeatureUnion() == TRANS);
+}
+
 TEST_CASE("F16 R7 residual review 3: a texture-transform-only edit of a used routed material is held whole, marker included") {
     HoldScene h;
     h.w.instance(h.glass); // blended and transmissive: routed

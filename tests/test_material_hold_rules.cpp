@@ -3,6 +3,7 @@
 #include "renderer/material_hold_rules.h"
 
 #include <initializer_list>
+#include <optional>
 
 using namespace phosphor;
 using namespace phosphor::hold;
@@ -98,35 +99,63 @@ TEST_CASE("rf.79.material_rule") {
 }
 
 TEST_CASE("rf.79.placement_rule") {
+    using enum PlacementHold;
     struct Row {
-        const char* name;
+        const char* name = "";
         Gates gates;
-        Drawn drawn;
-        u32  flags;
-        bool own, unchanged;
-        bool hold;
+        Drawn drawn{};
         Rebuild rebuild{};
+        u32  flags = 0;
+        bool own = false, unchanged = false, held = false;
+        std::optional<u32> freed{}, drawnOwn{};
+        bool keptBefore = false;
+        PlacementHold expected = Place;
     };
     Drawn drawsLiquid           = library({LIQUID});
     drawsLiquid.routedInstances = drawsLiquid.volumeInstances = 1;
 
     const Row rows[] = {
-        {"an opaque library material is placed", CLOSED, library({0}), 0, false, false, false},
-        {"a routed material waits for the routed half", CLOSED, library({LIQUID}), LIQUID, false, false, true},
-        {"a routed material already drawn is placed", CLOSED, drawsLiquid, LIQUID, false, false, false},
-        {"a routed material the open half covers is placed", OPEN, library({LIQUID}), LIQUID, false, false, false},
-        {"an entity keeps what it draws", CLOSED, library({LIQUID}), LIQUID, false, true, false},
-        {"an own blended record that moves the union waits", CLOSED, library({0}), BLEND | COAT, true, false, true},
-        {"an own blended record under open gates is placed", OPEN, library({0}), BLEND | COAT, true, false, false},
-        {"a rebuild: a volume waits when none was drawn", CLOSED, {}, LIQUID, false, false, true, DREW_NO_VOLUME},
-        {"a rebuild: a volume is placed when one was drawn", CLOSED, {}, LIQUID, false, false, false, DREW_VOLUME},
+        {.name = "an opaque library material", .gates = CLOSED, .drawn = library({0}), .expected = Place},
+        {.name = "a routed material waits for the routed half", .gates = CLOSED, .drawn = library({LIQUID}),
+         .flags = LIQUID, .expected = Hold},
+        {.name = "a routed material already drawn", .gates = CLOSED, .drawn = drawsLiquid, .flags = LIQUID,
+         .expected = Place},
+        {.name = "a routed material the open half covers", .gates = OPEN, .drawn = library({LIQUID}), .flags = LIQUID,
+         .expected = Place},
+        {.name = "an entity keeps what it draws", .gates = CLOSED, .drawn = library({LIQUID}), .flags = LIQUID,
+         .unchanged = true, .expected = Place},
+        {.name = "an own blended record that moves the union waits", .gates = CLOSED, .drawn = library({0}),
+         .flags = BLEND | COAT, .own = true, .expected = Hold},
+        {.name = "an own blended record that leaves the union as it is", .gates = CLOSED, .drawn = library({COAT}),
+         .flags = BLEND | COAT, .own = true, .expected = Place},
+        {.name = "once held it stays held", .gates = CLOSED, .drawn = library({COAT}), .flags = BLEND | COAT,
+         .own = true, .held = true, .expected = Hold},
+        {.name = "an own blended record under open gates", .gates = OPEN, .drawn = library({0}), .flags = BLEND | COAT,
+         .own = true, .expected = Place},
+        {.name = "a move that frees the last carrier of a bit", .gates = CLOSED, .drawn = library({COAT}),
+         .freed = COAT, .expected = Place},
+        {.name = "the same move, once held, waits", .gates = CLOSED, .drawn = library({COAT}), .held = true,
+         .freed = COAT, .expected = Hold},
+        {.name = "a held move that frees one of two carriers", .gates = CLOSED, .drawn = library({COAT, COAT}),
+         .held = true, .freed = COAT, .expected = Place},
+        {.name = "a rebuild: a volume waits when none was drawn", .gates = CLOSED, .rebuild = DREW_NO_VOLUME,
+         .flags = LIQUID, .expected = Hold},
+        {.name = "a rebuild: a volume when one was drawn", .gates = CLOSED, .rebuild = DREW_VOLUME, .flags = LIQUID,
+         .expected = Place},
+        {.name = "a rebuild: an own record drawn before is placed, its edit waits", .gates = CLOSED,
+         .rebuild = DREW_NO_VOLUME, .flags = LIQUID, .own = true, .drawnOwn = TRANS | THICK, .expected = Place},
+        {.name = "a rebuild: a kept own record stays", .gates = CLOSED, .rebuild = DREW_VOLUME, .drawnOwn = TRANS,
+         .keptBefore = true, .expected = HoldOnKeptRecord},
+        {.name = "a rebuild: a kept own record is left once every union is final", .gates = OPEN,
+         .rebuild = DREW_VOLUME, .drawnOwn = TRANS, .keptBefore = true, .expected = Place},
     };
     for (const Row& r : rows) {
         INFO(std::string(r.name));
-        const GPUMaterial   m = record(r.flags);
-        const PlacementHold h =
-            placement(r.gates, r.drawn, r.rebuild, {.record = m, .ownRecord = r.own, .unchanged = r.unchanged});
-        CHECK(h == (r.hold ? PlacementHold::Hold : PlacementHold::Place));
+        const GPUMaterial m = record(r.flags), freed = record(r.freed.value_or(0)), own = record(r.drawnOwn.value_or(0));
+        CHECK(placement(r.gates, r.drawn, r.rebuild,
+                        {.record = m, .ownRecord = r.own, .freed = r.freed ? &freed : nullptr, .unchanged = r.unchanged,
+                         .held = r.held, .drawnOwn = r.drawnOwn ? &own : nullptr, .keptBefore = r.keptBefore}) ==
+              r.expected);
     }
 }
 
