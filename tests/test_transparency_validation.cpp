@@ -715,6 +715,18 @@ TEST_CASE("transparency bench: teardown destroys every entity") {
     }
 }
 
+TEST_CASE("transparency bench: a held edit is watched up to the bound") {
+    World w;
+    TransparencyValidation bench("route-toggle/hold=trans", {}, 2, 8); // the edit at update 2, 5 more updates to apply it
+    bench.setup(w.ecs, w.scene, w.textures);
+    for (u32 frame = 1; frame <= 12; ++frame) {
+        bench.observeBlendGate(frame, frame > 2 ? 1 : 0);
+        bench.update(0.0f, w.ecs);
+    }
+    CHECK(bench.lateBound() == 5);
+    CHECK(bench.holdRouteChecks() == 5);
+}
+
 TEST_CASE("transparency bench: a bench is set up once") {
     World w;
     TransparencyValidation bench("oit-occluded");
@@ -1077,24 +1089,12 @@ TEST_CASE("F16 14b1 R4: the lit variant rigs are bench scenes outside the ten an
         CHECK(std::find(ten.begin(), ten.end(), variants[i]) == ten.end());
         CHECK(std::find(lit.begin(), lit.end(), variants[i]) == lit.end());
     }
-    CHECK(TransparencyValidation::validScenario("lit-textured-alpha1/tt-twin=1"));
-    const TransparencyScenarioSpec twin = TransparencyValidation::spec("lit-textured-alpha1/tt-twin=1");
-    CHECK(twin.litTtTwin);
-    CHECK_FALSE(twin.litTtPlain);
-    CHECK(TransparencyValidation::validScenario("lit-textured-alpha1/tt-plain=1"));
-    const TransparencyScenarioSpec plain = TransparencyValidation::spec("lit-textured-alpha1/tt-plain=1");
-    CHECK(plain.litTtPlain);
-    CHECK_FALSE(plain.litTtTwin);
-    // D10 (closure round): the two scenes of the transformed-gradient twin.
-    CHECK(TransparencyValidation::validScenario("lit-textured-alpha1/xf-candidate=1"));
-    CHECK(TransparencyValidation::validScenario("lit-textured-alpha1/xf-twin=1"));
-    const TransparencyScenarioSpec xfc = TransparencyValidation::spec("lit-textured-alpha1/xf-candidate=1");
-    CHECK(xfc.litXfCandidate);
-    CHECK_FALSE(xfc.litXfTwin);
-    CHECK_FALSE(xfc.litTtTwin);
-    const TransparencyScenarioSpec xft = TransparencyValidation::spec("lit-textured-alpha1/xf-twin=1");
-    CHECK(xft.litXfTwin);
-    CHECK_FALSE(xft.litXfCandidate);
+    using Column0 = TransparencyScenarioSpec::LitColumn0;
+    CHECK(TransparencyValidation::spec("lit-textured-alpha1").litColumn0 == Column0::Offset);
+    CHECK(TransparencyValidation::spec("lit-textured-alpha1/tt-twin=1").litColumn0 == Column0::TtTwin);
+    CHECK(TransparencyValidation::spec("lit-textured-alpha1/tt-plain=1").litColumn0 == Column0::TtPlain);
+    CHECK(TransparencyValidation::spec("lit-textured-alpha1/xf-candidate=1").litColumn0 == Column0::XfCandidate);
+    CHECK(TransparencyValidation::spec("lit-textured-alpha1/xf-twin=1").litColumn0 == Column0::XfTwin);
     for (const char* bad : {"lit-textured-opaque/tt-twin=1", "lit-features-alpha1/tt-twin=1", "lit-textured-alpha1/tt-twin=1/tt-plain=1",
                             "lit-textured-alpha1/tt-twin=0", "lit-textured-alpha1/bg=1", "lit-features", "lit-textured-half",
                             "lit-textured-opaque/xf-candidate=1", "lit-features-alpha1/xf-twin=1", "lit-textured-alpha1/xf-twin=0",

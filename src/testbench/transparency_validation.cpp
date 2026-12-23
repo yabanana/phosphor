@@ -271,8 +271,6 @@ std::optional<TransparencyScenarioSpec> parseScenario(std::string_view scenario)
         const bool fields = takeFields(scenario, [&](std::string_view field) {
             if (field == "mirror=1") return (rig == T::RouteGlass || rig == T::RouteTwinBlend) && (s.mirror = true);
             if (rig != T::RouteToggle) return false;
-            // /routed=1: the slab and the sphere blended and the cells lit, so the pane is the last featured material that can
-            // reach the visibility buffer.  /blend=1: the pane blended at the load.  /thin=1: a thin subsurface lobe on it.
             if (field == "routed=1") return s.routeRouted = true;
             if (field == "blend=1") return s.routeBlend = true;
             if (field == "thin=1") return s.routeThin = true;
@@ -307,10 +305,10 @@ std::optional<TransparencyScenarioSpec> parseScenario(std::string_view scenario)
     if (const std::string_view rig = stableName(base, kLitVariants); !rig.empty()) { // grid rigs with other materials
         if (!bare) {
             if (rig != "lit-textured-alpha1") return std::nullopt;
-            if (rest == "tt-twin=1") s.litTtTwin = true;
-            else if (rest == "tt-plain=1") s.litTtPlain = true;
-            else if (rest == "xf-candidate=1") s.litXfCandidate = true;
-            else if (rest == "xf-twin=1") s.litXfTwin = true;
+            if (rest == "tt-twin=1") s.litColumn0 = Spec::LitColumn0::TtTwin;
+            else if (rest == "tt-plain=1") s.litColumn0 = Spec::LitColumn0::TtPlain;
+            else if (rest == "xf-candidate=1") s.litColumn0 = Spec::LitColumn0::XfCandidate;
+            else if (rest == "xf-twin=1") s.litColumn0 = Spec::LitColumn0::XfTwin;
             else return std::nullopt;
         }
         s.lit          = Spec::Lit::Grid;
@@ -1332,6 +1330,7 @@ void TransparencyValidation::setupRasterVolume(ECS& ecs, GpuScene& scene) {
     const TransparencyScenarioSpec& s = spec_;
     // The slabs are instances of one cube, in rest_.  ras-absorption: one emissive quad (backdrop_), then the six slabs row by row.  The
     // other rigs: the narrow checker (backdrop_), then two yawed slabs; /mirror=1 mirrors slab 0 in its local space, the position kept.
+    // ras-volume-toggle is ras-volume-slab with an entity material on slab 0 (/state=absent: no slab 0).
     const u32 cube = upload(scene, ProceduralMeshes::generateCube(VolumeCubeHalfExtent));
     const float mirror = s.mirror ? -1.0f : 1.0f;
     if (s.rasterVolume == RasterAbsorption) {
@@ -1369,7 +1368,7 @@ void TransparencyValidation::setupRasterVolume(ECS& ecs, GpuScene& scene) {
         const bool toggle  = s.rasterExit == RasterVolumeToggle;
         rest_.push_back(addInstance(ecs, cube, {{-VolumeSlabX, VolumeSlabY, 0.0f}, aboutY(VolumeSlabYaw0), {mirror, 1.0f, VolumeSlabDepth}},
                                     toggle ? 0u : material));
-        if (toggle) // the material is the entity's own: update() edits it
+        if (toggle)
             ecs.addComponent(rest_.front(), MaterialComponent{.roughnessFactor = 0.0f, .blend = s.toggleState == "blend",
                                                               .extension = std::make_shared<MaterialDescription>(glass0)});
     }
@@ -1480,19 +1479,28 @@ void TransparencyValidation::setupLitGrid(ECS& ecs, GpuScene& scene, TextureMana
                                                                           MaterialValidation::SphereStacks));
         const bool features = s.litMaterials == TransparencyScenarioSpec::LitMaterials::Features;
         const bool textured = s.litMaterials == TransparencyScenarioSpec::LitMaterials::Textured;
-        // lit-textured registers its checkers after the four default textures.  Its column 0 has the offset LitTtOffset (one check), or
-        // what the scenario field asks for.
+        // lit-textured registers its checkers after the four default textures.
         const auto load = [&](const std::vector<u8>& texels) {
             return textures.loadTextureFromMemory(texels.data(), LitCheckerSide, LitCheckerSide, 4, false);
         };
         const u32 checker = textured ? load(litChecker(false)) : INVALID_TEXTURE_INDEX;
         MaterialTextureRef column0 = textureSlot(TextureColorSpace::SRGB);
-        column0.index     = s.litTtTwin ? load(litChecker(true)) : s.litXfTwin ? load(litXfTwinChecker()) : checker;
-        column0.transform = UvTransform{.offset = {LitTtOffset, 0.0f}};
-        if (s.litTtTwin) column0.transform = UvTransform{.offset = {LitTtTwinPeriod, 0.0f}};
-        else if (s.litTtPlain) column0.transform.reset();
-        else if (s.litXfCandidate) column0.transform = UvTransform{{LitXfCandidateOffset, 0.0f}, LitXfRotation, {LitXfScale, LitXfScale}};
-        else if (s.litXfTwin) column0.transform = UvTransform{.offset = {0.0f, LitXfTwinOffsetV}};
+        column0.index = checker;
+        switch (s.litColumn0) {
+        case TransparencyScenarioSpec::LitColumn0::Offset: column0.transform = UvTransform{.offset = {LitTtOffset, 0.0f}}; break;
+        case TransparencyScenarioSpec::LitColumn0::TtTwin:
+            column0.index     = load(litChecker(true));
+            column0.transform = UvTransform{.offset = {LitTtTwinPeriod, 0.0f}};
+            break;
+        case TransparencyScenarioSpec::LitColumn0::TtPlain: break;
+        case TransparencyScenarioSpec::LitColumn0::XfCandidate:
+            column0.transform = UvTransform{{LitXfCandidateOffset, 0.0f}, LitXfRotation, {LitXfScale, LitXfScale}};
+            break;
+        case TransparencyScenarioSpec::LitColumn0::XfTwin:
+            column0.index     = load(litXfTwinChecker());
+            column0.transform = UvTransform{.offset = {0.0f, LitXfTwinOffsetV}};
+            break;
+        }
         for (u32 row = 0; row < 5; ++row)
             for (u32 column = 0; column < 7; ++column) {
                 if (features && (column == 0 || column == 6)) continue; // specular-grid-sun's five columns sit at x = -2 .. 2
@@ -1693,7 +1701,7 @@ void TransparencyValidation::update(float, ECS& ecs) {
         if (updates_ == toggleEvery_) {
             holdRoutedAtEdit_ = observedRouted_; // the route and the union before the edit (the previous frame's sync)
             holdUnionAtEdit_  = observedUnion_;
-            applyRouteHoldEdit(ecs, kind);
+            applyRouteHoldEdit(ecs);
             toggleEvent_  = true;
             lateAddFrame_ = observedFrame_;
             lateAwaiting_ = true;
@@ -1797,7 +1805,8 @@ void TransparencyValidation::update(float, ECS& ecs) {
     toggleEvent_ = true;
 }
 
-void TransparencyValidation::applyRouteHoldEdit(ECS& ecs, std::string_view kind) {
+void TransparencyValidation::applyRouteHoldEdit(ECS& ecs) {
+    const std::string_view kind = spec_.routeHold;
     // Library edits go through GpuScene::setMaterialDescription (SceneStore re-derives the library on the next sync); entity edits through
     // mutable ECS access.
     const u32 slabMaterial = std::as_const(ecs).getComponent<MeshInstanceComponent>(route_[1]).materialIndex;

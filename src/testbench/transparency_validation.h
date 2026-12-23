@@ -168,10 +168,15 @@ struct TransparencyScenarioSpec {
     bool costBigPool = false;    // cost-particles/n=1048576 (rate CostBigRate per emitter)
     enum class LitMaterials { Base, Features, Textured };
     LitMaterials litMaterials = LitMaterials::Base; // lit-features-* (specular-grid-sun's materials), lit-textured-*
-    bool litTtTwin  = false;     // lit-textured-alpha1/tt-twin=1: column 0 on the inverted checker through a whole-period offset
-    bool litTtPlain = false;     // lit-textured-alpha1/tt-plain=1: column 0 untransformed, on the checker (control)
-    bool litXfCandidate = false; // lit-textured-alpha1/xf-candidate=1: column 0 on the checker through scale 2, a quarter turn and an offset
-    bool litXfTwin  = false;     // lit-textured-alpha1/xf-twin=1: column 0 on the checker pre-baked through that matrix, under an offset-only transform
+    /// Column 0 of lit-textured-*: the checker through an offset of one check, or what the field of lit-textured-alpha1 names.
+    enum class LitColumn0 {
+        Offset,
+        TtTwin,      // /tt-twin=1: the inverted checker through a whole-period offset
+        TtPlain,     // /tt-plain=1: the checker, untransformed (control)
+        XfCandidate, // /xf-candidate=1: the checker through scale 2, a quarter turn and an offset
+        XfTwin,      // /xf-twin=1: the checker pre-baked through that matrix, under an offset-only transform
+    };
+    LitColumn0 litColumn0 = LitColumn0::Offset;
     enum class Cull { None, Classes, Lit, Mixed };
     Cull cull = Cull::None;      // cull-classes | cull-lit-opaque, cull-lit-alpha1 | cull-mixed-overflow
     bool cullLitBlend = false;   // cull-lit-alpha1 (L1..L3 blended, alpha 1); false for cull-lit-opaque
@@ -706,7 +711,7 @@ private:
     GpuScene* holdScene_ = nullptr;
     u32 holdGlassMaterial_ = ~0u, holdVolumeMaterial_ = ~0u, holdTexture_ = ~0u;
     u32 holdCarrierMaterial_ = ~0u; // route-hold-carrier (hold=shrink edits it)
-    void applyRouteHoldEdit(ECS& ecs, std::string_view kind);
+    void applyRouteHoldEdit(ECS& ecs);
     void editHoldMaterial(u32 material, const MaterialDescription& description);
     bool lateAwaiting_ = false;
     ActivationToggleSchedule paneSchedule_; // activation-toggle's flips (toggleEvery_; inert for the other rigs)
