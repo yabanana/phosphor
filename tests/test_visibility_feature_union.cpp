@@ -2696,7 +2696,7 @@ TEST_CASE("F16.46 (WP UNION): the engine asks every union-keyed owner, both halv
     CHECK(countOf(oit, "f16UnionCover_=f16UnionCover();") == 1u);
     // The prewarm after the sync, skipped under the control.
     CHECK(countOf(oit, "if(!transparency_||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_UNION_UNWAITED)return;") == 1u);
-    CHECK(countOf(engine, "if(visibility_)prewarmF16UnionOwners();") == 1u);
+    CHECK(countOf(engine, "prewarmF16UnionOwners();") == 1u);
     // The control also drops the last final serve (PipelineCache::Options::featureLastFinal), and nothing else reads it.
     CHECK(countOf(engine, "pipelineOptions.featureLastFinal=options_.debugTransparencyCorrupt!=TRANSPARENCY_CORRUPT_UNION_UNWAITED;") == 1u);
     CHECK(countOf(serve, "state.lastFinalServes=cache.featureLastFinal()&&") == 1u);

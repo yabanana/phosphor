@@ -1686,7 +1686,7 @@ bool Engine::frame(float dt) {
         mp.transparentUnsorted = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNSORTED; // F16 ticket 11: OIT-5's control
         mesh_->requestCheckReadback(meshletCheckFrame);
         mesh_->prepareFrame(*store_, *gpuScene_, mp);
-        if (visibility_) prewarmF16UnionOwners(); // the compiles start on the frame that holds the delta
+        prewarmF16UnionOwners(); // the compiles start on the frame that holds the delta
         temporal.overflowSkipBits =
             options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE ? 0u : mesh_->transparentFrameBits();
         if (mesh_->usingFallbackPipeline()) recorder_.frameFlags |= FrameFallbackDraw;
