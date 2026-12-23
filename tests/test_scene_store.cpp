@@ -22,6 +22,9 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#if defined(__APPLE__)
+#include <malloc/malloc.h>
+#endif
 
 using namespace phosphor;
 
@@ -1521,6 +1524,30 @@ TEST_CASE("scene store: a library or geometry change rebuilds the store; clear()
     REQUIRE(before.size() == w.store.instances().size());
     CHECK(std::memcmp(before.data(), w.store.instances().data(), before.size() * sizeof(GPUInstance)) == 0);
 }
+
+#if defined(__APPLE__)                // the heap in use comes from the system allocator
+#if !__has_feature(address_sanitizer) // which this one replaces, keeping freed blocks
+TEST_CASE("scene store: a run-time rebuild frees the drawn records it compared with") {
+    World w;
+    constexpr size_t ENTITIES = 20000;
+    for (size_t i = 0; i < ENTITIES; ++i) w.add(0);
+    w.padMaterials(1); // one own record is enough: the rebuild then copies a record per entity id
+    w.frame();
+    const auto heapInUse = [] {
+        malloc_statistics_t s{};
+        malloc_zone_statistics(nullptr, &s);
+        return s.size_in_use;
+    };
+    const size_t before = heapInUse();
+    w.scene.addMaterial(GPUMaterial{});
+    w.frame();
+    const size_t after = heapInUse();
+    CAPTURE(before);
+    CAPTURE(after);
+    CHECK(after < before + ENTITIES * sizeof(GPUMaterial));
+}
+#endif
+#endif
 
 // ===========================================================================
 // (g) hierarchy

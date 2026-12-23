@@ -213,8 +213,9 @@ public:
     /// R7 residual review 4: the exact pipeline feature union once every held delta applies (held records' desired records, held
     /// placements' own records, the own slots a held placement keeps until it applies): the union both halves are given as covered.
     /// pipelineFeatureUnion() while nothing is held.  A sync applies the held deltas all at once (when both halves cover this union, the
-    /// depth copy is final for a routed volume and the BLEND gate is open for a newly blended record) or none of them at its end; a
-    /// single held delta is also re-decided at the start of a sync, applied only when the exact union it leaves is covered.
+    /// depth copy is final for a routed volume and the BLEND gate is open for a newly blended record) or none of them at its end;
+    /// before that, and after the sync's own changes, every held delta is also re-decided alone, applied only when the exact union it
+    /// leaves is covered.
     [[nodiscard]] u32 releasedPipelineUnion() const;
     /// F16 R7 (third closing review, item 4; residual review: generalised): the routed half of the gate, open and covering everything by
     /// default.  `open`: the routed gate value's forms (kernels, lit pair, pyramid) and the TRANSPARENCY_BLEND ones are final
@@ -403,10 +404,9 @@ public:
     /// F15.1 (ticket 22): a live material carries per-slot KHR_texture_transform data (MATERIAL_FLAG_TEXTURE_TRANSFORM): the scene's
     /// shading pipelines compile the transform (reserved constant TEXTURE_TRANSFORM); false for Sponza and every featureless scene.
     [[nodiscard]] bool textureTransformInUse() const;
-    /// featureUnion() with FEATURE_UNION_TEXTURE_TRANSFORM or-ed in when textureTransformInUse(): what FeaturePipelines::serve takes.
-    [[nodiscard]] u32 pipelineFeatureUnion() const {
-        return featureUnion() | (textureTransformInUse() ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u) | (vertexColorInUse() ? FEATURE_UNION_VERTEX_COLOR : 0u);
-    }
+    /// featureUnion() with FEATURE_UNION_TEXTURE_TRANSFORM or-ed in when textureTransformInUse(), FEATURE_UNION_VERTEX_COLOR when
+    /// vertexColorInUse(): what FeaturePipelines::serve takes.
+    [[nodiscard]] u32 pipelineFeatureUnion() const;
     /// F15 closure (COLOR_0): the synced GpuScene has a per-vertex colour stream.
     [[nodiscard]] bool vertexColorInUse() const;
     /// F15.1 (ticket 17): a live material carries the subsurface feature in VOLUMETRIC mode (record 2 mode 1) with a weight above 0 (or a

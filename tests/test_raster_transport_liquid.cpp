@@ -654,32 +654,16 @@ TEST_CASE("F16 28 P4: material_shading.h's liquid block keys the absorption on b
     CHECK_FALSE(blockOk(damage(raw, "#else\n        const float3 absorption = volThickness > 0.0f ?", "#else\n        const float3 absorption = volThickness >= 0.0f ?")));
 }
 
-TEST_CASE("F16 28 P5: the store counts the liquid, the glass lane sets the Liquid bit") {
-    const std::string storeCpp = codeOf("src/renderer/scene_store.cpp");
-    const std::string storeH   = codeOf("src/renderer/scene_store.h");
+TEST_CASE("F16 28 P5: the glass lane sets the Liquid bit") {
     const std::string glass    = codeOf("src/app/engine_f16_glass.cpp");
 
-    const auto eachOnce = [](const std::string& hay, const std::vector<std::string>& needles) {
-        for (const std::string& n : needles) {
-            if (countOf(hay, n) != 1u) return false;
-        }
-        return true;
-    };
-    const auto storeOk = [&eachOnce](const std::string& cpp, const std::string& h) {
-        return eachOnce(cpp, {"[[nodiscard]]boolroutedLiquid(constGPUMaterial&m)const{returnrouted(m)&&rasterTransportLiquid(m.flags);}",
-                              "if(routedLiquid(materials_[m]))++lqInstances_;", "if(routedLiquid(materials_[m]))--lqInstances_;",
-                              "if(lqInstances!=lqInstances_)return;", "u32SceneStore::liquidInstances()const{returnimpl_->lqInstances_;}"}) &&
-               countOf(h, "u32liquidInstances()const;") == 1u;
-    };
     const auto glassOk = [](const std::string& c) {
         return inOrderOnce(bodyAfter(c, "voidEngine::prepareF16Glass(u32renderWidth,u32renderHeight){"),
                            {"if(store_&&store_->rasterVolumeInstances()>0u)consumers|=OpaqueDepthCopy::RasterVolume;",
                             "if(store_&&store_->liquidInstances()>0u)consumers|=OpaqueDepthCopy::Liquid;", "depthCopy_->setConsumers(consumers);"});
     };
-    CHECK(storeOk(storeCpp, storeH));
     CHECK(glassOk(glass));
 
-    // Canaries: the wrong consumer bit; the count not maintained.  (The flag itself is checked by rf.78.flag_table.)
+    // Canary: the wrong consumer bit.  (The flag itself is checked by rf.78.flag_table.)
     CHECK_FALSE(glassOk(damage(glass, "consumers|=OpaqueDepthCopy::Liquid;", "consumers|=OpaqueDepthCopy::RasterVolume;")));
-    CHECK_FALSE(storeOk(damage(storeCpp, "if(routedLiquid(materials_[m]))++lqInstances_;", ""), storeH));
 }

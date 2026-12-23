@@ -30,6 +30,7 @@ add_executable(phosphor_tests
     test_gltf_materials.cpp
     test_material_description_io.cpp
     test_material_extension_pack.cpp
+    test_material_hold_rules.cpp
     test_material_record.cpp
     test_texture_transform.cpp
     test_async_probe_reference.cpp
