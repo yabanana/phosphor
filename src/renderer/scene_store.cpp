@@ -2118,10 +2118,9 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
             }
             if (want.flags != ent_[e].heldFlags)
                 return fmt("held placement %u: desired record differs", e);
-            // R7 residual review 4: coverage is decided against the exact union of the moment (the release of the whole set at the end of
-            // the sync re-checks it); the held record is routed.
-            // F16.46 (WP UNION): or an own blended record that moves the union (hold::placement).  Review round 2: or a
-            // library placement held on the entity's own slot, whose freeing would move the union.
+            // Coverage is decided against the exact union of the moment, and the release of the whole set at the end of the
+            // sync re-checks it.  Here only what may be held: a routed record, an own blended one that moves the union, or
+            // a library placement held on the entity's own slot, whose freeing would move the union.
             const bool ownRecord = ent_[e].heldTarget == NONE;
             if (!gates_.routed(want) && !(ownRecord && hold::isBlended(want)) && !heldOnOwnSlot(ent_[e]))
                 return fmt("held placement %u: neither a routed record, an own blended one nor one held on its own slot", e);

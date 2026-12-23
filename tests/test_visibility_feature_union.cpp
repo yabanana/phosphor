@@ -2829,7 +2829,7 @@ TEST_CASE("F16 R7 residual review 1: BLEND gate closed, routed half open -- a he
         // Ticket 22 stripped BLEND alone here and removed COAT, the union unchanged at the moment of the edit -- through another record's
         // COAT, which may leave later in the same sync (the second 100k soak, seed 109135: a held own slot applied by the re-apply, then
         // freed by its entity's hide), so the strip's removal moved the union under closed halves.  The rule is the build's
-        // (hold::materialEdit): a removed bit holds the edit whole (review round 3, V: an added bit the union has does not, above).
+        // (hold::materialEdit): a removed bit holds the edit whole (an added bit the union has does not, above).
         HoldScene h;
         h.w.edit(h.slab, MaterialAlphaMode::Opaque);
         editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.25f}; });
