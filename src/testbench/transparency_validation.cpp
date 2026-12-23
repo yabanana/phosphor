@@ -9,11 +9,14 @@
 #include "scene/ecs.h"
 #include "scene/procedural.h"
 #include "scene/texture_manager.h"
-#include <cstdio>
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdio>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -55,16 +58,16 @@ constexpr std::array<const char*, 5> kGiRoomWalls{"gi-room-floor", "gi-room-ceil
 // The cost rigs (driven by tools/f16_costs.py).
 constexpr std::array<std::string_view, 6> kCost{"cost-quad64", "cost-pane-1", "cost-pane-2", "cost-four-panes", "cost-glass-pane", "cost-particles"};
 // A pixel rectangle [x0, x1) x [y0, y1) at a view distance.
-struct CostRect {
+struct PixelRect {
     i32 x0, y0, x1, y1;
     float distance;
 };
-constexpr std::array<CostRect, 1> kCostQuad64{{{928, 508, 992, 572, 3.0f}}};
-constexpr std::array<CostRect, 1> kCostPane1{{{0, 0, 1920, 1080, 3.0f}}};
-constexpr std::array<CostRect, 2> kCostPane2{{{0, 0, 1920, 1080, 3.0f}, {0, 0, 1920, 1080, 3.5f}}};
+constexpr std::array<PixelRect, 1> kCostQuad64{{{928, 508, 992, 572, 3.0f}}};
+constexpr std::array<PixelRect, 1> kCostPane1{{{0, 0, 1920, 1080, 3.0f}}};
+constexpr std::array<PixelRect, 2> kCostPane2{{{0, 0, 1920, 1080, 3.0f}, {0, 0, 1920, 1080, 3.5f}}};
 // left, right, top, bottom: every pixel has exactly two fragments.
-constexpr std::array<CostRect, 4> kCostFourPanes{{{0, 0, 960, 1080, 3.0f}, {960, 0, 1920, 1080, 3.2f}, {0, 0, 1920, 540, 3.4f}, {0, 540, 1920, 1080, 3.6f}}};
-constexpr CostRect kCostGlass{0, 0, 960, 1080, 3.0f}; // the left half
+constexpr std::array<PixelRect, 4> kCostFourPanes{{{0, 0, 960, 1080, 3.0f}, {960, 0, 1920, 1080, 3.2f}, {0, 0, 1920, 540, 3.4f}, {0, 540, 1920, 1080, 3.6f}}};
+constexpr PixelRect kCostGlass{0, 0, 960, 1080, 3.0f}; // the left half
 // The raster-transport rigs.  tools/f16_raster_compare.py duplicates the pane geometry below.
 constexpr std::array<std::string_view, 4> kRaster{"ras-thin-smooth", "ras-thin-rough", "ras-blended-pane", "ras-budget-pane"};
 // One glass pane (unit quad scaled to width x height at (x, y, 0)); T = the tint RasterTint*.
@@ -121,18 +124,50 @@ bool  g_testEnvironment = false;
 float g_testEnvironmentRadiance = 0.0f;
 
 // The frozen plane table (colours and alphas dyadic: exact in float32 and half).
-struct PlaneRow {
-    float r, g, b, alpha, yawDegrees, pitchDegrees;
+constexpr std::array<TransparencyPlane, 8> kPlanes{{
+    {{4.0f, 0.5f, 0.25f}, 0.25f, +25.0f, 0.0f},
+    {{0.25f, 3.0f, 0.5f}, 0.5f, -25.0f, 0.0f},
+    {{0.5f, 0.25f, 2.0f}, 0.75f, 0.0f, +20.0f},
+    {{1.0f, 1.0f, 1.0f}, 0.375f, 0.0f, -20.0f},
+    {{2.0f, 2.0f, 0.125f}, 0.3125f, +12.0f, +12.0f},
+    {{0.125f, 2.0f, 2.0f}, 0.625f, -12.0f, -12.0f},
+    {{3.0f, 0.125f, 3.0f}, 0.1875f, +30.0f, -8.0f},
+    {{0.625f, 0.625f, 0.625f}, 0.875f, -30.0f, +8.0f},
+}};
+
+// The screen-filling quads of oit-partial-render: P_far, the bursts (alpha 0: every fragment discarded, every triangle binned), P_near.
+constexpr TransparencyQuad kPartialFar{0, 0, 1280, 720, {2.0f, 0.5f, 0.25f}, 0.5f, 4.0f};
+constexpr TransparencyQuad kPartialBurst{0, 0, 1280, 720, {1.0f, 1.0f, 1.0f}, 0.0f, 3.0f};
+constexpr TransparencyQuad kPartialNear{0, 0, 1280, 720, {0.25f, 1.5f, 3.0f}, 0.25f, 2.0f};
+
+// One quad of the cull-class rigs: the unit quad scaled to `side` metres (x scale -side when `mirrored`: a negative determinant,
+// INSTANCE_FLAG_MIRRORED), facing +z (`facesCamera`) or -z.
+struct CullQuad {
+    glm::vec3 centre;
+    float     side = 1.0f;
+    bool      facesCamera = true, mirrored = false, doubleSided = false;
+    glm::vec3 colour{1.0f};
 };
-constexpr std::array<PlaneRow, 8> kPlaneRows{{
-    {4.0f, 0.5f, 0.25f, 0.25f, +25.0f, 0.0f},
-    {0.25f, 3.0f, 0.5f, 0.5f, -25.0f, 0.0f},
-    {0.5f, 0.25f, 2.0f, 0.75f, 0.0f, +20.0f},
-    {1.0f, 1.0f, 1.0f, 0.375f, 0.0f, -20.0f},
-    {2.0f, 2.0f, 0.125f, 0.3125f, +12.0f, +12.0f},
-    {0.125f, 2.0f, 2.0f, 0.625f, -12.0f, -12.0f},
-    {3.0f, 0.125f, 3.0f, 0.1875f, +30.0f, -8.0f},
-    {0.625f, 0.625f, 0.625f, 0.875f, -30.0f, +8.0f},
+constexpr float kCullY = TransparencyValidation::CullQuadY;
+// Q1..Q6, then Q7 / Q8, the submission-order pair (Q7 in front, created first: slot order the reverse of the depth order).
+constexpr std::array<CullQuad, 8> kCullClassQuads{{
+    {.centre = {-3.75f, kCullY, 0.0f}, .colour = {0.9f, 0.2f, 0.1f}},
+    {.centre = {-2.25f, kCullY, 0.0f}, .facesCamera = false, .colour = {0.1f, 0.9f, 0.2f}},
+    {.centre = {-0.75f, kCullY, 0.0f}, .mirrored = true, .colour = {0.1f, 0.3f, 0.9f}},
+    {.centre = {0.75f, kCullY, 0.0f}, .facesCamera = false, .mirrored = true, .colour = {0.9f, 0.8f, 0.1f}},
+    {.centre = {2.25f, kCullY, 0.0f}, .facesCamera = false, .doubleSided = true, .colour = {0.8f, 0.1f, 0.8f}},
+    {.centre = {3.75f, kCullY, 0.0f}, .doubleSided = true, .colour = {0.1f, 0.8f, 0.8f}},
+    {.centre = {-2.5f, 4.2f, 0.5f}, .colour = {0.9f, 0.9f, 0.1f}},
+    {.centre = {-2.2f, 4.2f, -0.5f}, .colour = {0.1f, 0.1f, 0.9f}},
+}};
+// M0..M5, front to back: the three cull classes interleaved in depth.
+constexpr std::array<CullQuad, 6> kCullMixedQuads{{
+    {.centre = {0.0f, kCullY, 0.0f}, .side = 2.0f, .colour = {0.9f, 0.2f, 0.1f}},
+    {.centre = {0.0f, kCullY, -0.1f}, .side = 2.0f, .doubleSided = true, .colour = {0.1f, 0.9f, 0.2f}},
+    {.centre = {0.0f, kCullY, -0.2f}, .side = 2.0f, .mirrored = true, .colour = {0.1f, 0.3f, 0.9f}},
+    {.centre = {0.0f, kCullY, -0.3f}, .side = 2.0f, .doubleSided = true, .colour = {0.9f, 0.8f, 0.1f}},
+    {.centre = {0.0f, kCullY, -0.4f}, .side = 2.0f, .colour = {0.8f, 0.1f, 0.8f}},
+    {.centre = {0.0f, kCullY, -0.5f}, .side = 2.0f, .doubleSided = true, .colour = {0.1f, 0.8f, 0.8f}},
 }};
 
 // The integer generator of the quads: s <- (1664525 s + 1013904223) mod 2^32, r(n) = (s >> 16) mod n.
@@ -146,9 +181,31 @@ struct Stream {
 
 std::vector<u32> fisherYates(u32 count, Stream& stream) {
     std::vector<u32> permutation(count);
-    for (u32 i = 0; i < count; ++i) permutation[i] = i;
+    std::iota(permutation.begin(), permutation.end(), 0u);
     for (u32 i = count; i-- > 1;) std::swap(permutation[i], permutation[stream.r(i + 1)]);
     return permutation;
+}
+
+// The creation order of --debug-oit-order for a listing of `count` entries, as indices into the listing.
+std::vector<u32> creationOrder(u32 count, OitOrder order) {
+    Stream stream{order.seed};
+    if (order.kind == OitOrderKind::Shuffle) return fisherYates(count, stream);
+    std::vector<u32> out(count);
+    std::iota(out.begin(), out.end(), 0u);
+    if (order.kind == OitOrderKind::Reversed) std::reverse(out.begin(), out.end());
+    return out;
+}
+
+// World placement of a pixel rectangle of a width x height image under the camera (0, CameraY, CameraZ) -> (0, CameraY, 0).
+TransparencyValidation::WorldRect worldRect(const PixelRect& r, u32 width, u32 height) {
+    using T = TransparencyValidation;
+    // m = 2 d tan(fov / 2) / height metres per pixel at the distance d; X = (x - width / 2) m, Y = CameraY - (y - height / 2) m,
+    // Z = CameraZ - d.
+    const double m  = 2.0 * double(r.distance) * std::tan(double(T::FovDegrees) * 0.5 * 3.14159265358979323846 / 180.0) / double(height);
+    const double cx = 0.5 * double(width), cy = 0.5 * double(height);
+    const double xa = (double(r.x0) - cx) * m, xb = (double(r.x1) - cx) * m;
+    const double ya = double(T::CameraY) - (double(r.y0) - cy) * m, yb = double(T::CameraY) - (double(r.y1) - cy) * m;
+    return {{float(0.5 * (xa + xb)), float(0.5 * (ya + yb)), T::CameraZ - r.distance}, {float(xb - xa), float(ya - yb)}};
 }
 
 // The view in `names` equal to `name`, or an empty view: a specification holds no view of the caller's string.
@@ -168,7 +225,7 @@ std::span<const RasterPane> rasterPanes(std::string_view raster) {
 }
 
 // The pane rectangles of a cost rig, in table order (empty for the glass and particle rigs).
-std::span<const CostRect> costPaneRects(std::string_view cost) {
+std::span<const PixelRect> costPaneRects(std::string_view cost) {
     if (cost == TransparencyValidation::CostQuad64) return kCostQuad64;
     if (cost == TransparencyValidation::CostPane1) return kCostPane1;
     if (cost == TransparencyValidation::CostPane2) return kCostPane2;
@@ -426,7 +483,6 @@ std::optional<TransparencyScenarioSpec> parseScenario(std::string_view scenario)
         s.partialRender = true;
         s.partialBursts = s.bg || variant == "bursts=0" ? 0u : variant == "over=1" ? T::BurstCount + 1u : T::BurstCount;
         s.partialFar    = !s.bg && variant != "no-far=1";
-        s.partialNear   = !s.bg;
         return s;
     }
     if (const std::string_view rig = stableName(base, kCost); !rig.empty()) {
@@ -572,32 +628,36 @@ VolumeBlock liquidVolume(float hint, float dispersion = 0.0f) {
             .attenuationDistance = T::LiquidAttenuationDistance, .thicknessSource = ThicknessSource::SceneDepth, .dispersion = dispersion};
 }
 
-// The bed's LiquidBedTextureSide^2 RGBA8 texels, row j outer: texel (i, j) at x = LiquidBedSide (i + 0.5) / side - LiquidBedSide / 2,
-// z = LiquidBedSide (j + 0.5) / side + (LiquidBedZ - LiquidBedSide / 2) (u = (x + 6) / 12, v = (z + 8) / 12 of the bed's plane), holding
-// f = mean + amplitude sin(2 pi x / period) sin(2 pi z / period) on R = G = B, sRGB-encoded (f >= 0.3 > 0.0031308), alpha 255.
-// Computed in double.
-std::vector<u8> liquidBedTexels() {
-    const u32    side      = TransparencyValidation::LiquidBedTextureSide;
-    const double span      = static_cast<double>(TransparencyValidation::LiquidBedSide);
-    const double half      = 0.5 * span;
-    const double originZ   = static_cast<double>(TransparencyValidation::LiquidBedZ) - half;
-    const double mean      = static_cast<double>(TransparencyValidation::LiquidBedMean);
-    const double amplitude = static_cast<double>(TransparencyValidation::LiquidBedAmplitude);
-    const double period    = static_cast<double>(TransparencyValidation::LiquidBedPeriod);
-    const double twoPi     = 2.0 * glm::pi<double>();
+// RGBA8 texels of a width x height image, rows top first: `level(x, y)` on R = G = B, alpha 255.
+template <typename Level>
+std::vector<u8> greyTexels(u32 width, u32 height, Level&& level) {
     std::vector<u8> rgba;
-    rgba.reserve(static_cast<size_t>(side) * side * 4u);
-    for (u32 j = 0; j < side; ++j) {
-        const double z = span * (static_cast<double>(j) + 0.5) / static_cast<double>(side) + originZ;
-        for (u32 i = 0; i < side; ++i) {
-            const double x = span * (static_cast<double>(i) + 0.5) / static_cast<double>(side) - half;
-            const double f = mean + amplitude * std::sin(twoPi * x / period) * std::sin(twoPi * z / period);
-            const double s = 1.055 * std::pow(f, 1.0 / 2.4) - 0.055;
-            const u8     v = static_cast<u8>(std::lround(255.0 * s));
+    rgba.reserve(static_cast<size_t>(width) * height * 4u);
+    for (u32 y = 0; y < height; ++y)
+        for (u32 x = 0; x < width; ++x) {
+            const u8 v = level(x, y);
             rgba.insert(rgba.end(), {v, v, v, u8{255}});
         }
-    }
     return rgba;
+}
+
+// The texel (x, y) of a checker of square cells whose first cell is `dark`.
+u8 checkerLevel(u32 x, u32 y, u32 cell, u8 dark, u8 bright) { return (x / cell + y / cell) % 2u == 0u ? dark : bright; }
+
+// The bed's LiquidBedTextureSide^2 texels: texel (i, j) at x = LiquidBedSide (i + 0.5) / side - LiquidBedSide / 2,
+// z = LiquidBedSide (j + 0.5) / side + (LiquidBedZ - LiquidBedSide / 2) (u = (x + 6) / 12, v = (z + 8) / 12 of the bed's plane), holding
+// f = mean + amplitude sin(2 pi x / period) sin(2 pi z / period), sRGB-encoded (f >= 0.3 > 0.0031308).  Computed in double.
+std::vector<u8> liquidBedTexels() {
+    using T = TransparencyValidation;
+    constexpr double side = double(T::LiquidBedTextureSide), span = double(T::LiquidBedSide), half = 0.5 * span;
+    constexpr double originZ = double(T::LiquidBedZ) - half, twoPi = 2.0 * glm::pi<double>();
+    constexpr double mean = double(T::LiquidBedMean), amplitude = double(T::LiquidBedAmplitude), period = double(T::LiquidBedPeriod);
+    return greyTexels(T::LiquidBedTextureSide, T::LiquidBedTextureSide, [&](u32 i, u32 j) {
+        const double z = span * (static_cast<double>(j) + 0.5) / side + originZ;
+        const double x = span * (static_cast<double>(i) + 0.5) / side - half;
+        const double f = mean + amplitude * std::sin(twoPi * x / period) * std::sin(twoPi * z / period);
+        return static_cast<u8>(std::lround(255.0 * (1.055 * std::pow(f, 1.0 / 2.4) - 0.055)));
+    });
 }
 
 glm::quat aboutX(float degrees) { return glm::angleAxis(glm::radians(degrees), glm::vec3(1.0f, 0.0f, 0.0f)); }
@@ -718,37 +778,19 @@ std::span<const std::string_view> TransparencyValidation::rasterScenarios() { re
 std::span<const std::string_view> TransparencyValidation::fogScenarios() { return kFogPane; }
 
 std::vector<u8> TransparencyValidation::litChecker(bool inverted) {
-    std::vector<u8> rgba(static_cast<size_t>(LitCheckerSide) * LitCheckerSide * 4u);
-    for (u32 y = 0; y < LitCheckerSide; ++y)
-        for (u32 x = 0; x < LitCheckerSide; ++x) {
-            const bool dark = ((x / LitCheckerCell + y / LitCheckerCell) % 2u == 0u) != inverted;
-            const u8   v    = dark ? LitCheckerDark : LitCheckerBright;
-            const size_t at = (static_cast<size_t>(y) * LitCheckerSide + x) * 4u;
-            rgba[at] = v;
-            rgba[at + 1] = v;
-            rgba[at + 2] = v;
-            rgba[at + 3] = 255;
-        }
-    return rgba;
+    return greyTexels(LitCheckerSide, LitCheckerSide, [&](u32 x, u32 y) {
+        return inverted ? checkerLevel(x, y, LitCheckerCell, LitCheckerBright, LitCheckerDark)
+                        : checkerLevel(x, y, LitCheckerCell, LitCheckerDark, LitCheckerBright);
+    });
 }
 
 std::vector<u8> TransparencyValidation::litXfTwinChecker() {
     // T'(z) = T(M z), M = [[0, -2], [2, 0]]: texel (x, y) of T' covers u' in [-(2y + 2), -2y) and v' in [2x, 2x + 2) texels of T
     // (repeat), a 2 x 2 block that lies inside one cell of 32 texels, so its value is the cell's.
-    std::vector<u8> rgba(static_cast<size_t>(LitCheckerSide) * LitCheckerSide * 4u);
-    for (u32 y = 0; y < LitCheckerSide; ++y)
-        for (u32 x = 0; x < LitCheckerSide; ++x) {
-            const u32    tx   = (LitCheckerSide - ((2u * y + 2u) % LitCheckerSide)) % LitCheckerSide;
-            const u32    ty   = (2u * x) % LitCheckerSide;
-            const bool   dark = ((tx / LitCheckerCell + ty / LitCheckerCell) % 2u) == 0u;
-            const u8     v    = dark ? LitCheckerDark : LitCheckerBright;
-            const size_t at   = (static_cast<size_t>(y) * LitCheckerSide + x) * 4u;
-            rgba[at] = v;
-            rgba[at + 1] = v;
-            rgba[at + 2] = v;
-            rgba[at + 3] = 255;
-        }
-    return rgba;
+    return greyTexels(LitCheckerSide, LitCheckerSide, [](u32 x, u32 y) {
+        return checkerLevel((2u * LitCheckerSide - 2u * y - 2u) % LitCheckerSide, 2u * x % LitCheckerSide, LitCheckerCell, LitCheckerDark,
+                            LitCheckerBright);
+    });
 }
 
 std::span<const std::string_view> TransparencyValidation::rasterVolumeScenarios() { return kRasterVolume; }
@@ -757,17 +799,8 @@ std::span<const std::string_view> TransparencyValidation::rasterLiquidScenarios(
 std::span<const std::string_view> TransparencyValidation::rasterDispersionScenarios() { return kRasterDispersion; }
 
 std::vector<u8> TransparencyValidation::clipChecker() {
-    std::vector<u8> rgba(static_cast<size_t>(ClipCheckerWidth) * ClipCheckerHeight * 4u);
-    for (u32 y = 0; y < ClipCheckerHeight; ++y)
-        for (u32 x = 0; x < ClipCheckerWidth; ++x) {
-            const u8     v  = ((x / ClipCheckerCell + y / ClipCheckerCell) % 2u == 0u) ? ClipCheckerDark : ClipCheckerBright;
-            const size_t at = (static_cast<size_t>(y) * ClipCheckerWidth + x) * 4u;
-            rgba[at]     = v;
-            rgba[at + 1] = v;
-            rgba[at + 2] = v;
-            rgba[at + 3] = 255;
-        }
-    return rgba;
+    return greyTexels(ClipCheckerWidth, ClipCheckerHeight,
+                      [](u32 x, u32 y) { return checkerLevel(x, y, ClipCheckerCell, ClipCheckerDark, ClipCheckerBright); });
 }
 
 void TransparencyValidation::clipOrbitCamera(double t, glm::vec3& position, glm::vec3& target) {
@@ -793,12 +826,7 @@ std::string_view TransparencyValidation::toggleTarget(std::string_view scenario)
     return s ? s->toggleTarget : std::string_view{};
 }
 
-std::vector<TransparencyPlane> TransparencyValidation::planeTable() {
-    std::vector<TransparencyPlane> table;
-    table.reserve(kPlaneRows.size());
-    for (const PlaneRow& row : kPlaneRows) table.push_back({{row.r, row.g, row.b}, row.alpha, row.yawDegrees, row.pitchDegrees});
-    return table;
-}
+std::vector<TransparencyPlane> TransparencyValidation::planeTable() { return {kPlanes.begin(), kPlanes.end()}; }
 
 std::vector<TransparencyQuad> TransparencyValidation::generateQuads(u32 seed) {
     Stream g{seed};
@@ -842,47 +870,7 @@ std::vector<TransparencyQuad> TransparencyValidation::latticeQuads(u32 count) {
     return quads;
 }
 
-TransparencyQuad TransparencyValidation::occluderQuad() {
-    TransparencyQuad q;
-    q.x0 = 320;
-    q.y0 = 160;
-    q.x1 = 960;
-    q.y1 = 560;
-    q.colour = {0.5f, 0.5f, 0.5f};
-    q.alpha = 1.0f;
-    q.distance = 4.5f;
-    return q;
-}
-
-TransparencyQuad TransparencyValidation::partialFarQuad() {
-    TransparencyQuad q;
-    q.x1       = static_cast<i32>(ImageWidth);
-    q.y1       = static_cast<i32>(ImageHeight);
-    q.colour   = {2.0f, 0.5f, 0.25f};
-    q.alpha    = 0.5f;
-    q.distance = 4.0f;
-    return q;
-}
-
-TransparencyQuad TransparencyValidation::partialBurstQuad() {
-    TransparencyQuad q;
-    q.x1       = static_cast<i32>(ImageWidth);
-    q.y1       = static_cast<i32>(ImageHeight);
-    q.colour   = {1.0f, 1.0f, 1.0f};
-    q.alpha    = 0.0f;
-    q.distance = 3.0f;
-    return q;
-}
-
-TransparencyQuad TransparencyValidation::partialNearQuad() {
-    TransparencyQuad q;
-    q.x1       = static_cast<i32>(ImageWidth);
-    q.y1       = static_cast<i32>(ImageHeight);
-    q.colour   = {0.25f, 1.5f, 3.0f};
-    q.alpha    = 0.25f;
-    q.distance = 2.0f;
-    return q;
-}
+TransparencyQuad TransparencyValidation::occluderQuad() { return {320, 160, 960, 560, {0.5f, 0.5f, 0.5f}, 1.0f, 4.5f}; }
 
 MeshData TransparencyValidation::burstGrid() {
     MeshData m;
@@ -919,7 +907,7 @@ std::vector<u32> TransparencyValidation::listing(const TransparencyScenarioSpec&
     if (s.partialRender) { // 0 = P_far, 1 + k = burst k, 1 + partialBursts = P_near, in creation order
         if (s.partialFar) out.push_back(0);
         for (u32 k = 0; k < s.partialBursts; ++k) out.push_back(1u + k);
-        if (s.partialNear) out.push_back(1u + s.partialBursts);
+        out.push_back(1u + s.partialBursts);
         return out;
     }
     for (u32 i = 0; i < s.planes; ++i) out.push_back(i);
@@ -935,107 +923,35 @@ std::vector<u32> TransparencyValidation::listing(const TransparencyScenarioSpec&
     return out;
 }
 
-std::vector<u32> TransparencyValidation::creationOrder(u32 count, OitOrder order) {
-    std::vector<u32> out(count);
-    for (u32 i = 0; i < count; ++i) out[i] = i;
-    if (order.kind == OitOrderKind::Reversed) std::reverse(out.begin(), out.end());
-    if (order.kind == OitOrderKind::Shuffle) {
-        Stream stream{order.seed};
-        out = fisherYates(count, stream);
-    }
-    return out;
-}
-
 TransparencyValidation::WorldRect TransparencyValidation::quadWorldRect(const TransparencyQuad& q) {
-    // m = 2 d tan(fov / 2) / 720 metres per pixel at the distance d; X = (x - 640) m, Y = 1 - (y - 360) m, Z = 5 - d.
-    const double m = 2.0 * double(q.distance) * std::tan(double(FovDegrees) * 0.5 * 3.14159265358979323846 / 180.0) / double(ImageHeight);
-    const double xa = (double(q.x0) - 640.0) * m, xb = (double(q.x1) - 640.0) * m;
-    const double ya = double(CameraY) - (double(q.y0) - 360.0) * m, yb = double(CameraY) - (double(q.y1) - 360.0) * m;
-    return {{float(0.5 * (xa + xb)), float(0.5 * (ya + yb)), CameraZ - q.distance}, {float(xb - xa), float(ya - yb)}};
-}
-
-TransparencyValidation::WorldRect TransparencyValidation::costQuadRect(i32 x0, i32 y0, i32 x1, i32 y1, float distance) {
-    // m = 2 d tan(fov / 2) / CostImageHeight metres per pixel at the distance d; X = (x - W / 2) m, Y = CameraY - (y - H / 2) m, Z = CameraZ - d.
-    const double m  = 2.0 * double(distance) * std::tan(double(FovDegrees) * 0.5 * 3.14159265358979323846 / 180.0) / double(CostImageHeight);
-    const double cx = 0.5 * double(CostImageWidth), cy = 0.5 * double(CostImageHeight);
-    const double xa = (double(x0) - cx) * m, xb = (double(x1) - cx) * m;
-    const double ya = double(CameraY) - (double(y0) - cy) * m, yb = double(CameraY) - (double(y1) - cy) * m;
-    return {{float(0.5 * (xa + xb)), float(0.5 * (ya + yb)), CameraZ - distance}, {float(xb - xa), float(ya - yb)}};
+    return worldRect({q.x0, q.y0, q.x1, q.y1, q.distance}, ImageWidth, ImageHeight);
 }
 
 std::vector<ParticleRigEmitter> TransparencyValidation::costEmitters(bool bigPool) {
+    constexpr glm::vec4 colour{CostParticleAlbedo, CostParticleAlbedo, CostParticleAlbedo, CostParticleAlpha};
     std::vector<ParticleRigEmitter> emitters;
-    emitters.reserve(static_cast<size_t>(CostEmitterColumns) * CostEmitterRows);
     for (u32 row = 0; row < CostEmitterRows; ++row)
-        for (u32 column = 0; column < CostEmitterColumns; ++column) {
-            ParticleRigEmitter e;
-            e.position = {CostEmitterX0 + static_cast<float>(column) * CostEmitterSpacingX, CostEmitterY0 + static_cast<float>(row) * CostEmitterSpacingY,
-                          0.0f};
-            e.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-            ParticleEmitterComponent& c = e.component;
-            c.shape              = EMITTER_SHAPE_BOX;
-            c.shapeExtent        = {CostEmitterHalfX, CostEmitterHalfY, CostEmitterHalfZ};
-            c.velocity           = {0.0f, 0.0f, 0.0f};
-            c.spreadAngle        = 0.0f;
-            c.rate               = bigPool ? CostBigRate : CostParticleRate;
-            c.lifetimeMin        = CostParticleLifetime;
-            c.lifetimeMax        = CostParticleLifetime;
-            c.gravityScale       = 0.0f;
-            c.drag               = 0.0f;
-            c.sizeStart          = CostParticleRadius;
-            c.sizeEnd            = CostParticleRadius;
-            c.restitution        = 0.0f;
-            c.collisionThickness = 0.0f;
-            c.colorStart         = {CostParticleAlbedo, CostParticleAlbedo, CostParticleAlbedo, CostParticleAlpha};
-            c.colorEnd           = c.colorStart;
-            c.emissiveStrength   = 0.0f;
-            c.speedJitter        = 0.0f;
-            c.sizeJitter         = 0.0f;
-            c.softDistance       = 0.0f;
-            c.seed               = CostEmitterSeed + row * CostEmitterColumns + column;
-            c.flags              = EMITTER_FLAG_LIT;
-            emitters.push_back(e);
-        }
+        for (u32 column = 0; column < CostEmitterColumns; ++column)
+            emitters.push_back({.component = {.shape = EMITTER_SHAPE_BOX,
+                                              .shapeExtent = {CostEmitterHalfX, CostEmitterHalfY, CostEmitterHalfZ},
+                                              .velocity = glm::vec3(0.0f),
+                                              .rate = bigPool ? CostBigRate : CostParticleRate,
+                                              .lifetimeMin = CostParticleLifetime,
+                                              .lifetimeMax = CostParticleLifetime,
+                                              .gravityScale = 0.0f,
+                                              .sizeStart = CostParticleRadius,
+                                              .sizeEnd = CostParticleRadius,
+                                              .colorStart = colour,
+                                              .colorEnd = colour,
+                                              .seed = CostEmitterSeed + row * CostEmitterColumns + column,
+                                              .flags = EMITTER_FLAG_LIT},
+                                .position = {CostEmitterX0 + static_cast<float>(column) * CostEmitterSpacingX,
+                                             CostEmitterY0 + static_cast<float>(row) * CostEmitterSpacingY, 0.0f}});
     return emitters;
-}
-
-glm::quat TransparencyValidation::planeRotation(const TransparencyPlane& p) {
-    return aboutY(p.yawDegrees) * aboutX(p.pitchDegrees);
 }
 
 glm::vec3 TransparencyValidation::backdropColour(u32 column, u32 row) {
     return (column + row) % 2 == 0 ? glm::vec3(0.75f, 0.25f, 0.125f) : glm::vec3(0.125f, 0.25f, 1.0f);
-}
-
-std::array<CullQuad, 8> TransparencyValidation::cullClassQuads() {
-    // {centre, side, facesCamera, mirrored, doubleSided, colour}: Q1..Q6 at y = CullQuadY, z = 0; Q7 / Q8 the submission-order pair (Q7 in
-    // front, created first, slot order the reverse of the depth order).
-    return {{{{-3.75f, CullQuadY, 0.0f}, 1.0f, true, false, false, {0.9f, 0.2f, 0.1f}},
-             {{-2.25f, CullQuadY, 0.0f}, 1.0f, false, false, false, {0.1f, 0.9f, 0.2f}},
-             {{-0.75f, CullQuadY, 0.0f}, 1.0f, true, true, false, {0.1f, 0.3f, 0.9f}},
-             {{0.75f, CullQuadY, 0.0f}, 1.0f, false, true, false, {0.9f, 0.8f, 0.1f}},
-             {{2.25f, CullQuadY, 0.0f}, 1.0f, false, false, true, {0.8f, 0.1f, 0.8f}},
-             {{3.75f, CullQuadY, 0.0f}, 1.0f, true, false, true, {0.1f, 0.8f, 0.8f}},
-             {{-2.5f, 4.2f, 0.5f}, 1.0f, true, false, false, {0.9f, 0.9f, 0.1f}},
-             {{-2.2f, 4.2f, -0.5f}, 1.0f, true, false, false, {0.1f, 0.1f, 0.9f}}}};
-}
-
-std::array<CullQuad, 6> TransparencyValidation::cullMixedQuads() {
-    // M0..M5: 2 m quads centred on (0, CullQuadY) at z = 0, -0.1, ..., -0.5, all facing the camera, Q1..Q6's colours in that order; single-sided,
-    // double-sided, single-sided mirrored, double-sided, single-sided, double-sided (three classes interleaved in depth).
-    return {{{{0.0f, CullQuadY, 0.0f}, 2.0f, true, false, false, {0.9f, 0.2f, 0.1f}},
-             {{0.0f, CullQuadY, -0.1f}, 2.0f, true, false, true, {0.1f, 0.9f, 0.2f}},
-             {{0.0f, CullQuadY, -0.2f}, 2.0f, true, true, false, {0.1f, 0.3f, 0.9f}},
-             {{0.0f, CullQuadY, -0.3f}, 2.0f, true, false, true, {0.9f, 0.8f, 0.1f}},
-             {{0.0f, CullQuadY, -0.4f}, 2.0f, true, false, false, {0.8f, 0.1f, 0.8f}},
-             {{0.0f, CullQuadY, -0.5f}, 2.0f, true, false, true, {0.1f, 0.8f, 0.8f}}}};
-}
-
-std::vector<u8> TransparencyValidation::cullNormalTexels() {
-    std::vector<u8> rgba;
-    rgba.reserve(static_cast<size_t>(CullNormalSide) * CullNormalSide * 4u);
-    for (u32 i = 0; i < CullNormalSide * CullNormalSide; ++i) rgba.insert(rgba.end(), {CullNormalR, CullNormalG, CullNormalB, u8{255}});
-    return rgba;
 }
 
 void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
@@ -1087,21 +1003,14 @@ void TransparencyValidation::setupPlanes(ECS& ecs, GpuScene& scene) {
     if (s.partialRender) {
         // P_far, the bursts (ONE grid mesh, identical transforms: equal sort keys, ties by slot), P_near, created in that order (the
         // submission order after the sort); /bg=1 creates none of them.
+        const auto blend = [&](const char* name, const TransparencyQuad& q) { return material(name, q.colour, q.alpha, Blend); };
         listing_ = order;
-        if (s.partialFar) {
-            const TransparencyQuad q = partialFarQuad();
-            blended_.push_back(placeQuad(q, mesh_, material("oit-partial-far", q.colour, q.alpha, Blend)));
-        }
+        if (s.partialFar) blended_.push_back(placeQuad(kPartialFar, mesh_, blend("oit-partial-far", kPartialFar)));
         if (s.partialBursts > 0) {
-            const u32 gridMesh = upload(scene, burstGrid());
-            const TransparencyQuad q = partialBurstQuad();
-            const u32 burst = material("oit-partial-burst", q.colour, q.alpha, Blend);
-            for (u32 k = 0; k < s.partialBursts; ++k) blended_.push_back(placeQuad(q, gridMesh, burst));
+            const u32 grid = upload(scene, burstGrid()), burst = blend("oit-partial-burst", kPartialBurst);
+            for (u32 k = 0; k < s.partialBursts; ++k) blended_.push_back(placeQuad(kPartialBurst, grid, burst));
         }
-        if (s.partialNear) {
-            const TransparencyQuad q = partialNearQuad();
-            blended_.push_back(placeQuad(q, mesh_, material("oit-partial-near", q.colour, q.alpha, Blend)));
-        }
+        if (!s.bg) blended_.push_back(placeQuad(kPartialNear, mesh_, blend("oit-partial-near", kPartialNear)));
         // The particles-budget emitter, created after every instance (an emitter entity takes no SceneStore slot).
         if (s.partialParticles) rest_.push_back(addEmitter(ecs, ParticleValidation::spec("particles-budget").emitters.at(0)));
         return;
@@ -1110,13 +1019,12 @@ void TransparencyValidation::setupPlanes(ECS& ecs, GpuScene& scene) {
     // Blended primitives: one library material per plane or quad, created in the order of the listing, instantiated in the
     // creation order of --debug-oit-order (one shared mesh and one bucket: the slot order, the tie order of the transparent sort).
     const std::vector<TransparencyQuad> quads = s.latticeQuads ? latticeQuads(s.quads) : generateQuads(QuadSeed);
-    const std::vector<TransparencyPlane> planes = planeTable();
-    std::vector<u32> materials(std::max(planes.size(), quads.size()), ~0u); // by plane or quad index
+    std::vector<u32> materials(std::max(kPlanes.size(), quads.size()), ~0u); // by plane or quad index
     for (const u32 index : order) {
         if (materials[index] != ~0u) continue; // P0 again
         const std::string suffix = std::to_string(index);
         if (s.planes > 0) {
-            const TransparencyPlane& p = planes[index];
+            const TransparencyPlane& p = kPlanes[index];
             materials[index] = material("oit-plane-" + suffix, s.light ? p.colour * LitColourScale : p.colour, p.alpha, Blend);
         } else {
             const TransparencyQuad& q = quads[index];
@@ -1124,15 +1032,16 @@ void TransparencyValidation::setupPlanes(ECS& ecs, GpuScene& scene) {
         }
     }
     const float edge = 2.0f * (s.light ? LitPlaneHalfExtent : PlaneHalfExtent);
+    const auto rotation = [](const TransparencyPlane& p) { return aboutY(p.yawDegrees) * aboutX(p.pitchDegrees); };
     for (const u32 position : creationOrder(static_cast<u32>(order.size()), order_)) {
         const u32 index = order[position];
         listing_.push_back(index);
         blended_.push_back(s.planes == 0 ? placeQuad(quads[index], mesh_, materials[index])
-                                         : addInstance(ecs, mesh_, {{0.0f, CameraY, 0.0f}, planeRotation(planes[index]), {edge, edge, 1.0f}},
+                                         : addInstance(ecs, mesh_, {{0.0f, CameraY, 0.0f}, rotation(kPlanes[index]), {edge, edge, 1.0f}},
                                                        materials[index]));
     }
     if (s.light)
-        light_ = addLight(ecs, {.position = lightPosition()}, {.type = LightType::Point, .intensity = LightIntensity, .range = LightRange});
+        light_ = addLight(ecs, {.position = {0.0f, CameraY, LightZ}}, {.type = LightType::Point, .intensity = LightIntensity, .range = LightRange});
 }
 
 void TransparencyValidation::setupPaneRoom(ECS& ecs, GpuScene& scene, TextureManager& textures) {
@@ -1559,18 +1468,18 @@ void TransparencyValidation::setupCost(ECS& ecs, GpuScene& scene) {
                          {{CostRoomHalfWidth, wallY, midZ}, aboutY(-90.0f), {depth, CostWallHeight, 1.0f}}};
     for (const Trs& surface : surfaces) backdrop_.push_back(addInstance(ecs, mesh_, surface, room));
     if (!s.bg) {
-        const std::span<const CostRect> rects = costPaneRects(s.cost);
+        const std::span<const PixelRect> rects = costPaneRects(s.cost);
         if (!rects.empty()) {
             const u32 pane = addMaterial(scene, "cost-pane", {.baseColor = grey(CostPaneAlbedo, CostPaneAlpha), .metallic = 0.0f,
                                                               .roughness = CostPaneRoughness, .alphaMode = Blend});
-            for (const CostRect& rect : rects) {
-                const WorldRect r = costQuadRect(rect.x0, rect.y0, rect.x1, rect.y1, rect.distance);
+            for (const PixelRect& rect : rects) {
+                const WorldRect r = worldRect(rect, CostImageWidth, CostImageHeight);
                 blended_.push_back(addInstance(ecs, mesh_, {.position = r.centre, .scale = {r.size.x, r.size.y, 1.0f}}, pane));
             }
         }
         if (s.cost == CostGlassPane) {
             // A mesh of its own at world size (object scale 1, so thickness_w = thickness x 1).
-            const WorldRect r = costQuadRect(kCostGlass.x0, kCostGlass.y0, kCostGlass.x1, kCostGlass.y1, kCostGlass.distance);
+            const WorldRect r = worldRect(kCostGlass, CostImageWidth, CostImageHeight);
             MeshData quad = unitQuad();
             for (glm::vec3& p : quad.positions) p = glm::vec3(p.x * r.size.x, p.y * r.size.y, 0.0f);
             MaterialDescription d = glass({.roughness = CostGlassRoughness, .doubleSided = true}, CostGlassIor);
@@ -1633,7 +1542,7 @@ void TransparencyValidation::setupCull(ECS& ecs, GpuScene& scene, TextureManager
         return addMaterial(scene, name, {.baseColor = rgba(colour, CullAlpha), .alphaMode = Blend, .doubleSided = doubleSided, .unlit = true});
     };
     if (s.cull == TransparencyScenarioSpec::Cull::Classes) {
-        const std::array<CullQuad, 8> quads = cullClassQuads();
+        const std::array<CullQuad, 8>& quads = kCullClassQuads;
         q5Double_ = pane("cull-q5", quads[4].colour, true);
         q5Single_ = pane("cull-q5-single", quads[4].colour, false);
         const u32 cube = upload(scene, ProceduralMeshes::generateCube(0.5f));
@@ -1648,14 +1557,18 @@ void TransparencyValidation::setupCull(ECS& ecs, GpuScene& scene, TextureManager
         return;
     }
     if (s.cull == TransparencyScenarioSpec::Cull::Mixed) {
-        const std::array<CullQuad, 6> quads = cullMixedQuads();
-        for (u32 k = 0; k < 6; ++k) placeQuad(quads[k], pane("cull-m" + std::to_string(k), quads[k].colour, quads[k].doubleSided));
+        for (u32 k = 0; k < kCullMixedQuads.size(); ++k)
+            placeQuad(kCullMixedQuads[k], pane("cull-m" + std::to_string(k), kCullMixedQuads[k].colour, kCullMixedQuads[k].doubleSided));
         return;
     }
     BaseMaterial base{.baseColor = grey(CullLitBase), .metallic = 0.0f, .roughness = CullLitRoughness,
                       .alphaMode = s.cullLitBlend ? Blend : Opaque};
-    if (s.cullNormalTex)
-        base.normalTexture.index = textures.loadTextureFromMemory(cullNormalTexels().data(), CullNormalSide, CullNormalSide, 4, false);
+    if (s.cullNormalTex) { // every texel the same normal
+        std::vector<u8> texels;
+        for (u32 i = 0; i < CullNormalSide * CullNormalSide; ++i)
+            texels.insert(texels.end(), {CullNormalR, CullNormalG, CullNormalB, u8{255}});
+        base.normalTexture.index = textures.loadTextureFromMemory(texels.data(), CullNormalSide, CullNormalSide, 4, false);
+    }
     const u32 single = addMaterial(scene, "cull-lit-single", base);
     base.doubleSided = true;
     const u32 twoSided = addMaterial(scene, "cull-lit-double", base);

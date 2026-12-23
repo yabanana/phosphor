@@ -7,8 +7,6 @@
 #include "testbench/testbench.h"
 #include "testbench/toggle_schedule.h"
 #include <glm/glm.hpp>
-#include <glm/gtc/quaternion.hpp>
-#include <array>
 #include <span>
 #include <string>
 #include <string_view>
@@ -41,18 +39,6 @@ struct TransparencyQuad {
     glm::vec3 colour{1.0f};
     float     alpha = 1.0f;
     float     distance = 3.0f;
-};
-
-/// one quad of the cull-class rigs: the unit quad scaled to `side` metres (x scale -side when `mirrored`: a negative
-/// determinant, INSTANCE_FLAG_MIRRORED), centred on `centre`, facing +z (`facesCamera`) or turned 180 degrees about +y (facing -z), with a
-/// double-sided material when `doubleSided`.
-struct CullQuad {
-    glm::vec3 centre{0.0f};
-    float     side = 1.0f;
-    bool      facesCamera = true;
-    bool      mirrored = false;
-    bool      doubleSided = false;
-    glm::vec3 colour{1.0f};
 };
 
 /// A rig with its `/key=value` fields resolved.
@@ -185,11 +171,10 @@ struct TransparencyScenarioSpec {
     bool cullNormalTex = false;  // cull-lit-*/normal-tex=1: L1..L3 carry the constant normal texture
     float environment = 0.0f;    // constant isotropic radiance of the declared environment
     std::string_view toggleTarget; // empty: the rig has no toggle target
-    // oit-partial-render (TransparencyValidation::PartialRenderRig): P_far, `partialBursts` burst instances, P_near.
+    // oit-partial-render (TransparencyValidation::PartialRenderRig): P_far, `partialBursts` burst instances, P_near (none with /bg=1).
     bool partialRender = false;
     u32  partialBursts = 0;  // BurstCount; 0 with /bursts=0 or /bg=1; BurstCount + 1 with /over=1
     bool partialFar = false; // false with /no-far=1 or /bg=1
-    bool partialNear = false; // false with /bg=1
     bool partialParticles = false; // /particles=1 adds the particles-budget emitter (the particles-cap rig)
 };
 
@@ -224,13 +209,6 @@ public:
     /// rigs (valid scenarios, not among the ten nor in the other lists).  Fields, at most one: cull-classes /bg=1, /toggle=1 or
     /// /q5-single=1; cull-mixed-overflow /bg=1; cull-lit-opaque and cull-lit-alpha1 /normal-tex=1.
     [[nodiscard]] static std::span<const std::string_view> cullScenarios();
-    /// Q1..Q8 of cull-classes (in creation order; the cube is created between Q6 and Q7).
-    [[nodiscard]] static std::array<CullQuad, 8> cullClassQuads();
-    /// M0..M5 of cull-mixed-overflow, front to back (their creation order).
-    [[nodiscard]] static std::array<CullQuad, 6> cullMixedQuads();
-    /// the CullNormalSide x CullNormalSide RGBA8 texels of cull-lit-*/normal-tex=1: every texel (CullNormalR, CullNormalG,
-    /// CullNormalB, 255), registered linear (not sRGB).
-    [[nodiscard]] static std::vector<u8> cullNormalTexels();
     /// the three lit-shadow rigs (lit-shadow-opaque, lit-shadow-alpha1, lit-shadow-half), bases like the lit rigs (valid
     /// scenarios, not among the ten, not in litScenarios()); lit-shadow-half takes /bg=1 (no pane).
     [[nodiscard]] static std::span<const std::string_view> litShadowScenarios();
@@ -339,17 +317,11 @@ public:
     [[nodiscard]] static std::vector<TransparencyQuad> latticeQuads(u32 count);
     /// The blended listing of a spec as plane or quad indices: P0..Pn-1 (P0 again for /dup=1), or the quads in the declared order.
     [[nodiscard]] static std::vector<u32> listing(const TransparencyScenarioSpec& spec);
-    /// The creation order of a listing of `count` entries: indices into the listing (identity, reversed, or the Fisher-Yates
-    /// permutation of the generator seeded `order.seed`).
-    [[nodiscard]] static std::vector<u32> creationOrder(u32 count, OitOrder order);
     /// World placement of a quad rectangle: centre and size (the unit quad is scaled by size.xy).
     struct WorldRect { glm::vec3 centre; glm::vec2 size; };
     [[nodiscard]] static WorldRect quadWorldRect(const TransparencyQuad& quad);
-    /// quadWorldRect at CostImageWidth x CostImageHeight: pixel rectangle [x0, x1) x [y0, y1) at the view distance `distance`.
-    [[nodiscard]] static WorldRect costQuadRect(i32 x0, i32 y0, i32 x1, i32 y1, float distance);
     /// the 16 emitters of cost-particles (row-major from the lower left; bigPool: /n=1048576).
     [[nodiscard]] static std::vector<ParticleRigEmitter> costEmitters(bool bigPool);
-    [[nodiscard]] static glm::quat planeRotation(const TransparencyPlane& plane);
     [[nodiscard]] static glm::vec3 backdropColour(u32 column, u32 row); // the two checker colours alternate
 
     static constexpr u32 ImageWidth = 1280, ImageHeight = 720;
@@ -365,9 +337,8 @@ public:
     static constexpr u32 LatticeQuadMax = 4096, LatticeCell = 16, LatticeQuadSize = 8, LatticeColumns = 80, LatticeRows = 45;
     /// The opaque quad of oit-occluded: pixels (320, 160)-(960, 560) at view distance 4.5 m, colour (0.5, 0.5, 0.5).
     [[nodiscard]] static TransparencyQuad occluderQuad();
-    // The lit variant: one white point light, 20 W/sr, range 100 m, at (0, 1, -1.5); the planes' colours are divided by 4.
-    [[nodiscard]] static glm::vec3 lightPosition() { return {0.0f, 1.0f, -1.5f}; }
-    static constexpr float LightIntensity = 20.0f, LightRange = 100.0f, LitColourScale = 0.25f;
+    // The lit variant: one white point light (W/sr, range in metres) at (0, CameraY, LightZ); the planes' colours are divided by 4.
+    static constexpr float LightZ = -1.5f, LightIntensity = 20.0f, LightRange = 100.0f, LitColourScale = 0.25f;
     // The fixture pyr-checker: camera (0, 1, 4) -> (0, 1, 0), cells of CellSize at BackdropZ (unlit, opaque), colour 2.0 when
     // column + row is even, else 1.0; PyramidColumns x PyramidRows cells from (PyramidX0, PyramidY0).  Not one of the ten OIT names.
     static constexpr std::string_view PyramidRig = "pyr-checker";
@@ -389,8 +360,8 @@ public:
     static constexpr float RoutePaneX = -1.2f, RouteSphereX = 1.2f, RouteY = 1.0f;
     static constexpr float RouteSlabYawDegrees = 25.0f, RouteSlabDepth = 0.2f;
     // route-toggle/late=1 un-routes once the BLEND add is applied; an add still held this many
-    // updates after it is a failure ("ROUTE-LATE FAIL").  Above the cold-cache activation (the gate applied the add near frame 180 of
-    // the 500-frame lit rig after a shader change) and below that rig's length.
+    // updates after it is a failure ("ROUTE-LATE FAIL").  Above the frames a cold pipeline cache needs to apply the add (about 180) and
+    // below the 500 frames of the rig's run.
     static constexpr u32 LateApplyBound = 400;
     static constexpr float RouteSphereRadius = 0.4f;
     static constexpr u32 RouteSphereSlices = 48, RouteSphereStacks = 24;
@@ -495,7 +466,6 @@ public:
     // z = LiquidBedZ, LiquidBedTextureSide^2 texels of LiquidBedMean + LiquidBedAmplitude sin sin with period LiquidBedPeriod).  /hint=0:
     // the water is the closed box of height LiquidBoxHeight centred at y = LiquidBoxY.  Camera (0, LiquidCameraY, LiquidCameraZ) towards
     // (0, 0, LiquidTargetZ).
-    static constexpr std::string_view RasterLiquidFlatBed = "ras-liquid-flat-bed";
     static constexpr float LiquidWaterZ = -1.75f, LiquidWaterWidth = 4.8f, LiquidWaterDepth = 4.5f, LiquidBoxHeight = 0.45f, LiquidBoxY = -0.225f;
     static constexpr float LiquidBedY = -0.5f, LiquidBedZ = -2.0f, LiquidBedSide = 12.0f;
     static constexpr float LiquidIor = 1.33f, LiquidHint = 0.05f, LiquidAttenuationDistance = 1.0f;
@@ -513,8 +483,8 @@ public:
     static constexpr float DispersionIor = 1.5f, Dispersion0 = 20.0f, Dispersion1 = 1.0f, BudgetDispersion = 1.0f, LiquidDispersion = 20.0f;
 
     // the partial-render fixture (not one of the ten names), the camera and backdrop of the ten rigs.  P_far:
-    // a screen-filling quad (partialFarQuad) at view distance 4 m, colour (2, 0.5, 0.25), alpha 0.5; the burst: partialBursts instances
-    // of ONE grid mesh (burstGrid) covering the screen at 3 m (partialBurstQuad), identical transforms, alpha 0 (every fragment
+    // a screen-filling quad at view distance 4 m, colour (2, 0.5, 0.25), alpha 0.5; the burst: partialBursts instances
+    // of ONE grid mesh (burstGrid) covering the screen at 3 m, identical transforms, alpha 0 (every fragment
     // discarded, every triangle binned); P_near: a screen-filling quad at 2 m, colour (0.25, 1.5, 3), alpha 0.25.  Every material
     // lowered unlit, blended, double-sided; created in the order P_far, bursts, P_near (--debug-oit-order does not apply).
     // `/bursts=0`, `/no-far=1`, `/over=1` (BurstCount + 1 bursts): at most one of them; `/bg=1`: the backdrop only.
@@ -522,9 +492,6 @@ public:
     static constexpr u32 BurstColumns = 1024, BurstRows = 512, BurstCount = 4;
     static constexpr u32 BurstTriangles = 2u * BurstColumns * BurstRows - 1u;    // 1 048 575
     static constexpr u32 BurstVertices  = (BurstColumns + 1u) * (BurstRows + 1u); // 525 825
-    [[nodiscard]] static TransparencyQuad partialFarQuad();
-    [[nodiscard]] static TransparencyQuad partialBurstQuad();
-    [[nodiscard]] static TransparencyQuad partialNearQuad();
     /// The burst grid: the unit square (-0.5..0.5 in x and y, z = 0, normal +Z, tangent (1, 0, 0, 1), V = 0 at the top, as the rigs'
     /// unit quad) cut into BurstColumns x BurstRows quads; quad (i, j) (j upwards, row-major) is the two counter-clockwise triangles
     /// (a, b, c), (a, c, d) of a = j (BurstColumns + 1) + i, b = a + 1, c = a + BurstColumns + 2, d = a + BurstColumns + 1; the very
@@ -534,9 +501,9 @@ public:
     // the cost rigs at CostImageWidth x CostImageHeight under the camera of the ten rigs.
     // A lit room: floor y = 0 over x in [-CostRoomHalfWidth, CostRoomHalfWidth], z in [BackdropZ, CostFloorNearZ]; back wall at z = BackdropZ;
     // side walls at x = +-CostRoomHalfWidth over the floor's depth; walls CostWallHeight high; albedo CostRoomAlbedo, roughness
-    // CostRoomRoughness (37's cost room, its floor and side walls ending at CostFloorNearZ); a sun towards normalize(CostSunX, CostSunY,
+    // CostRoomRoughness; a sun towards normalize(CostSunX, CostSunY,
     // CostSunZ) of CostSunIrradiance; declared environment CostEnvironment (0 with /env=0).  Blended panes lit (CostPaneAlbedo,
-    // CostPaneAlpha, CostPaneRoughness) on pixel rectangles (costQuadRect); /bg=1 omits the feature's primitives and keeps the rest.
+    // CostPaneAlpha, CostPaneRoughness) on pixel rectangles; /bg=1 omits the feature's primitives and keeps the rest.
     static constexpr std::string_view CostQuad64 = "cost-quad64", CostPane1 = "cost-pane-1", CostPane2 = "cost-pane-2",
                                       CostFourPanes = "cost-four-panes", CostGlassPane = "cost-glass-pane", CostParticles = "cost-particles";
     static constexpr u32   CostImageWidth = 1920, CostImageHeight = 1080;
@@ -585,13 +552,12 @@ public:
     // the cull-class rigs (not among the ten names).  cull-classes and cull-mixed-overflow: camera (0, CullCameraY, CullCameraZ)
     // -> (0, CullCameraY, 0), vertical field of view 60 degrees, environment 0, no light; an opaque floor (y = 0, CullFloorSide m square)
     // and back wall (z = CullWallZ, CullWallWidth x CullWallHeight m standing on the floor), lowered unlit and double-sided; the blended
-    // unlit quads of cullClassQuads() / cullMixedQuads() (alpha CullAlpha) and, in cull-classes, the double-sided unit cube centred on
+    // unlit quads Q1..Q8 / M0..M5 (alpha CullAlpha) and, in cull-classes, the double-sided unit cube centred on
     // (0, CullCubeY, 0) rotated Ry(CullCubeYaw) Rx(CullCubePitch).  cull-lit-*: camera (0, CullLitCameraY, CullLitCameraZ) ->
     // (0, CullLitCameraY, 0); the same floor and wall lit (single-sided, roughness 1, metallic 0), L1..L3 (CullLitSide m quads at y =
     // CullQuadY, z = 0, x = -2, 0, 2: L1 single-sided facing +z, L2 the same mirrored, L3 double-sided facing -z; base CullLitBase,
     // roughness CullLitRoughness, metallic 0; blended alpha 1 in cull-lit-alpha1, opaque in cull-lit-opaque), a sun and one point light.
-    static constexpr std::string_view CullClasses = "cull-classes", CullLitOpaque = "cull-lit-opaque", CullLitAlpha1 = "cull-lit-alpha1",
-                                      CullMixedOverflow = "cull-mixed-overflow";
+    static constexpr std::string_view CullClasses = "cull-classes", CullLitAlpha1 = "cull-lit-alpha1", CullMixedOverflow = "cull-mixed-overflow";
     static constexpr float CullCameraY = 1.8f, CullCameraZ = 7.0f;
     static constexpr float CullFloorSide = 16.0f, CullWallZ = -3.0f, CullWallWidth = 16.0f, CullWallHeight = 6.0f;
     static constexpr float CullFloorColour = 0.5f, CullWallColour = 0.4f;
@@ -685,40 +651,40 @@ private:
     void setupActivation(ECS& ecs, GpuScene& scene);
     void setupCull(ECS& ecs, GpuScene& scene, TextureManager& textures);
     void setupPlanes(ECS& ecs, GpuScene& scene); // the plane, quad and partial-render scenes
+    void spawnGrowSpheres(ECS& ecs, bool blend); // row by row, one entity material each
+    void applyRouteHoldEdit(ECS& ecs);
+    void editHoldMaterial(u32 material, const MaterialDescription& description);
+    void flipHoldVolumeSides();
 
     const TransparencyScenarioSpec spec_;
     std::string name_;
     OitOrder order_;
+    u32 mesh_ = ~0u; // the unit quad; ~0u before setup()
     std::vector<EntityID> blended_, backdrop_, route_, cullPrimitives_, spheres_, grow_; // behind the accessors above
     std::vector<EntityID> rest_; // every other entity of a rig: opaque instances, glass, lights, emitters
-    void spawnGrowSpheres(ECS& ecs, bool blend); // row by row, one entity material each
-    EntityID pane_ = INVALID_ENTITY, quad_ = INVALID_ENTITY, sun_ = INVALID_ENTITY;
-    MaterialDescriptionPtr routeStripped_;  // route-toggle/strip=1, the pane's extension while it is removed
+    EntityID pane_ = INVALID_ENTITY, quad_ = INVALID_ENTITY, sun_ = INVALID_ENTITY, occluder_ = INVALID_ENTITY, light_ = INVALID_ENTITY;
+    std::vector<u32> listing_;
+    u32 q5Double_ = ~0u, q5Single_ = ~0u; // Q5's two library materials (cull-classes)
+
     u32 toggleEvery_ = 0, updates_ = 0;
     bool toggleEvent_ = false;
-    // route-toggle/late=1 -- the frame and held count observeBlendGate gave before this update,
-    // the add's frame, the frames the add was observed held, and whether the add is still awaited (late=1 waits for its apply).
-    u64 observedFrame_ = 0, lateAddFrame_ = 0;
-    u32 observedHeld_ = 0, lateHeldObserved_ = 0;
-    u32 observedRouted_ = 0, holdRoutedAtEdit_ = 0; // observeRoutedInstances, before the edit
-    u32 observedUnion_ = 0, holdUnionAtEdit_ = 0; // observePipelineUnion, before the edit
-    bool holdRouteMoved_ = false;
-    u64 holdRebuildFrame_ = 0;       // nb-liquid-rebuild
-    u32 holdChecksAfterRebuild_ = 0;
-    void flipHoldVolumeSides();
-    u32 lateBound_ = LateApplyBound; // LateApplyBound clamped to the run (constructor)
-    // route-toggle/hold=K -- the scene (library edits at run time), the unused library materials and the texture of tt.
-    GpuScene* holdScene_ = nullptr;
-    u32 holdGlassMaterial_ = ~0u, holdVolumeMaterial_ = ~0u, holdTexture_ = ~0u;
-    u32 holdCarrierMaterial_ = ~0u; // route-hold-carrier (hold=shrink edits it)
-    void applyRouteHoldEdit(ECS& ecs);
-    void editHoldMaterial(u32 material, const MaterialDescription& description);
-    bool lateAwaiting_ = false;
     ActivationToggleSchedule paneSchedule_; // activation-toggle's flips (toggleEvery_; inert for the other rigs)
-    std::vector<u32> listing_;
-    EntityID occluder_ = INVALID_ENTITY, light_ = INVALID_ENTITY;
-    u32 mesh_ = ~0u;
-    u32 q5Double_ = ~0u, q5Single_ = ~0u; // Q5's two library materials (cull-classes)
+    MaterialDescriptionPtr routeStripped_;  // route-toggle/strip=1: the pane's extension while it is removed
+    // What the engine reported before this update: the frame, the held deltas, the routed instances and the pipeline feature union.
+    u64 observedFrame_ = 0;
+    u32 observedHeld_ = 0, observedRouted_ = 0, observedUnion_ = 0;
+    // route-toggle/late=1 and /hold=K: the edit's frame, whether its apply is still awaited, the updates that observed it held and the
+    // bound on them (LateApplyBound clamped to the run).
+    u64 lateAddFrame_ = 0;
+    bool lateAwaiting_ = false;
+    u32 lateHeldObserved_ = 0, lateBound_ = LateApplyBound;
+    // route-toggle/hold=K: the scene (library edits at run time), the library materials and the texture its edits use, the route and the
+    // union before the edit, and the rebuild of nb-liquid-rebuild.
+    GpuScene* holdScene_ = nullptr;
+    u32 holdGlassMaterial_ = ~0u, holdVolumeMaterial_ = ~0u, holdCarrierMaterial_ = ~0u, holdTexture_ = ~0u;
+    u32 holdRoutedAtEdit_ = 0, holdUnionAtEdit_ = 0, holdChecksAfterRebuild_ = 0;
+    u64 holdRebuildFrame_ = 0;
+    bool holdRouteMoved_ = false;
 };
 
 } // namespace phosphor
