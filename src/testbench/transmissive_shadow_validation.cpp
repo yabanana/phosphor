@@ -367,11 +367,8 @@ void TransmissiveShadowValidation::setup(ECS& ecs, GpuScene& scene, TextureManag
     }
     if (s.floorPlane) {
         floor_ = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = {0.0f, 0.0f, 0.0f};
-        transform.scale = {FloorSize, 1.0f, FloorSize};
-        transform.updateMatrix();
-        ecs.addComponent(floor_, std::move(transform));
+        ecs.addComponent(floor_, TransformComponent{
+            .worldMatrix = Trs{.position = {0.0f, 0.0f, 0.0f}, .scale = {FloorSize, 1.0f, FloorSize}}.matrix()});
         MeshInstanceComponent instance;
         instance.meshHandle = planeMesh;
         instance.materialIndex = materialIndex++;
@@ -389,12 +386,7 @@ void TransmissiveShadowValidation::setup(ECS& ecs, GpuScene& scene, TextureManag
         const GlassObject& g = caster.glass;
         const EntityID e = ecs.createEntity();
         casters_.push_back(e);
-        TransformComponent transform;
-        transform.position = g.center;
-        transform.scale = g.scale;
-        transform.rotation = caster.rotation;
-        transform.updateMatrix();
-        ecs.addComponent(e, std::move(transform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{g.center, caster.rotation, g.scale}.matrix()});
         MeshInstanceComponent instance;
         instance.meshHandle = g.shape == GlassObject::Shape::Sphere ? sphereMesh : g.shape == GlassObject::Shape::Cube ? cubeMesh : planeMesh;
         instance.materialIndex = materialIndex++;
@@ -457,10 +449,7 @@ void TransmissiveShadowValidation::setup(ECS& ecs, GpuScene& scene, TextureManag
     }
     if (s.sun) {
         sun_ = ecs.createEntity();
-        TransformComponent transform;
-        transform.rotation = orientLight(s.towardSun);
-        transform.updateMatrix();
-        ecs.addComponent(sun_, std::move(transform));
+        ecs.addComponent(sun_, TransformComponent{.worldMatrix = Trs{.rotation = orientLight(s.towardSun)}.matrix()});
         LightComponent light;
         light.type = LightType::Directional;
         light.color = glm::vec3(1.0f);
@@ -470,10 +459,7 @@ void TransmissiveShadowValidation::setup(ECS& ecs, GpuScene& scene, TextureManag
     for (const ShadowPointLight& point : s.pointLights) {
         const EntityID e = ecs.createEntity();
         pointLights_.push_back(e);
-        TransformComponent transform;
-        transform.position = point.position;
-        transform.updateMatrix();
-        ecs.addComponent(e, std::move(transform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = point.position}.matrix()});
         LightComponent light;
         light.type = LightType::Point;
         light.color = glm::vec3(1.0f);

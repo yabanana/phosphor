@@ -1,6 +1,6 @@
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
-#include "core/option_table.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
+#include "options/option_table.h"
 #include "renderer/gpu_types.h"
 #include "testbench/lighting_validation.h"
 #include "testbench/reflection_validation.h"
@@ -86,17 +86,6 @@ const char* rtProbeName(RtProbe probe) {
     return "none";
 }
 
-const char* rtProxyTransitionName(RtProxyTransition transition) {
-    switch (transition) {
-    case RtProxyTransition::None: return "none";
-    case RtProxyTransition::Mask: return "mask";
-    case RtProxyTransition::Emissive: return "emissive";
-    case RtProxyTransition::Reassign: return "reassign";
-    case RtProxyTransition::FullUpload: return "full-upload";
-    }
-    return "none";
-}
-
 const char* shadowModeName(ShadowMode m) {
     switch (m) { case ShadowMode::CSM: return "csm"; case ShadowMode::RT: return "rt"; default: return "off"; }
 }
@@ -132,8 +121,8 @@ constexpr Words<bool, 2> kKeepDrop{{{"keep", true}, {"drop", false}}};
 constexpr Words<ReflectionMode, 4> kReflectionModes{{{"off", ReflectionMode::Off}, {"ssr", ReflectionMode::SSR},
     {"rt", ReflectionMode::RT}, {"probes", ReflectionMode::Probes}}};
 constexpr Words<AoMode, 3> kAoModes{{{"off", AoMode::Off}, {"gtao", AoMode::GTAO}, {"rtao", AoMode::RTAO}}};
-constexpr Words<LightingDenoiseMode, 3> kDenoiseModes{{{"off", LightingDenoiseMode::Off},
-    {"custom", LightingDenoiseMode::Custom}, {"metalfx", LightingDenoiseMode::MetalFX}}};
+constexpr Words<LightingDenoiseMode, 2> kDenoiseModes{{{"off", LightingDenoiseMode::Off},
+    {"custom", LightingDenoiseMode::Custom}}};
 constexpr Words<ShadowMode, 3> kShadowModes{{{"off", ShadowMode::Off}, {"csm", ShadowMode::CSM}, {"rt", ShadowMode::RT}}};
 constexpr Words<DirectLightingMode, 4> kLightingModes{{{"legacy", DirectLightingMode::Legacy},
     {"brute", DirectLightingMode::BruteForce}, {"clustered", DirectLightingMode::Clustered},
@@ -147,7 +136,7 @@ constexpr Words<u32, 7> kVolumeCorruptions{{{"units", 1}, {"history", 2}, {"ligh
 constexpr Words<u32, 3> kReflectionCorruptions{{{"history", 1}, {"motion", 2}, {"normal", 3}}};
 constexpr Words<bool, 2> kGlassTints{{{"entry", false}, {"camera", true}}};
 constexpr Words<u32, 3> kGiCorruptions{{{"cache", 1}, {"probe", 2}, {"pdf", 3}}};
-constexpr Words<u32, 7> kLightingCorruptions{{{"bias", 1}, {"caster", 2}, {"history", 3}, {"cache", 4}, {"pdf", 5}, {"light", 6},
+constexpr Words<u32, 6> kLightingCorruptions{{{"bias", 1}, {"caster", 2}, {"history", 3}, {"pdf", 5}, {"light", 6},
     {"overflow", 7}}};
 constexpr Words<bool, 2> kRtProxies{{{"off", false}, {"manifest", true}}};
 constexpr Words<RtProxyTransition, 4> kProxyTransitions{{{"mask", RtProxyTransition::Mask},
@@ -342,21 +331,11 @@ Read storeCorpusRig(LaunchOptions& out, std::string_view value, int, std::string
     return Read::Ok;
 }
 
-// The ids of LaunchOptions::captureLinearSignal; the ones above 12 are named by f16CaptureSignalId.
-constexpr Words<u32, 13> kCaptureSignalWords{{{"hdr", 0}, {"indirect-diffuse", 1}, {"direct", 2}, {"shadow", 3}, {"shadow-position", 4},
-    {"shadow-normal", 5}, {"specular", 6}, {"ao", 7}, {"indirect-diffuse-filtered", 8}, {"ao-filtered", 9},
-    {"specular-filtered", 10}, {"cloud-transmittance", 11}, {"reactive", 12}}};
-
-Read storeCaptureSignal(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
-    if (const auto id = f16CaptureSignalId(value)) {
-        out.captureLinearSignal = *id;
-        return Read::Ok;
-    }
-    return choice<&LaunchOptions::captureLinearSignal, kCaptureSignalWords>(out, value, benchCount, refusal);
-}
-
-bool denoisedFixtureExists(std::string_view name) {
-    return name == "constant" || name == "impulse" || name == "channels" || name == "lifecycle" || name == "wide-hdr";
+Read storeCaptureSignal(LaunchOptions& out, std::string_view value, int, std::string&) {
+    const auto id = captureSignalId(value);
+    if (!id) return Read::Rejected;
+    out.captureLinearSignal = *id;
+    return Read::Ok;
 }
 
 Read storeOitOrder(LaunchOptions& out, std::string_view value, int, std::string& refusal) {
@@ -638,7 +617,7 @@ constexpr Option kOptions[] = {
      listed<&LaunchOptions::reflections, kReflectionModes>, "--reflections: expected "},
     {"--ao", "off|gtao|rtao", "ambient occlusion: off (default), screen space or ray traced",
      listed<&LaunchOptions::ao, kAoModes>, "--ao: expected "},
-    {"--lighting-denoise", "off|custom|metalfx", "lighting denoiser: off (default), custom or MetalFX",
+    {"--lighting-denoise", "off|custom", "lighting denoiser: off (default) or custom",
      listed<&LaunchOptions::lightingDenoise, kDenoiseModes>, "--lighting-denoise: expected "},
     {"--lighting-denoise-energy", "on|off", "energy-preserving a-trous filter of the custom denoiser (default off)",
      listed<&LaunchOptions::lightingDenoiseEnergy, kOnOff>, "--lighting-denoise-energy: expected "},
@@ -656,8 +635,6 @@ constexpr Option kOptions[] = {
      listed<&LaunchOptions::shadows, kShadowModes>, "--shadows: expected "},
     {"--contact-shadows", "off|on", "screen-space contact shadows (default off)", choice<&LaunchOptions::contactShadows, kOnOff>,
      "--contact-shadows: expected off or on"},
-    {"--shadow-cache", "off|on", "cache the static casters of the cascades (needs --shadows csm)",
-     choice<&LaunchOptions::shadowCache, kOnOff>, "--shadow-cache: expected off or on"},
     {"--lighting", "legacy|brute|clustered|restir", "direct lighting (default legacy); every other mode needs --rt on",
      listed<&LaunchOptions::directLighting, kLightingModes>, "--lighting: expected "},
     {"--gi", "off|ddgi|cache|restir", "global illumination (default off; needs a --lighting other than legacy)",
@@ -702,25 +679,10 @@ constexpr Option kOptions[] = {
     {"--lighting-scene", "NAME", "analytic lighting scenario (needs --bench 6)",
      known<&LaunchOptions::lightingScene, [](std::string_view name) { return LightingValidation::validScenario(name); }>,
      "--lighting-scene: unknown analytic scenario"},
-    {"--denoised-fixture", "NAME", "run a MetalFX denoiser SDK fixture: constant, impulse, channels, lifecycle or wide-hdr",
-     known<&LaunchOptions::denoisedFixture, denoisedFixtureExists>,
-     "--denoised-fixture: expected constant, impulse, channels, lifecycle or wide-hdr"},
-    {"--denoised-fixture-output", "DIR", "output directory of the SDK fixture", path<&LaunchOptions::denoisedFixtureOutput>,
-     "--denoised-fixture-output: expected output directory", Reply::Always},
-    {"--denoised-fixture-prewarm-ms", "MS", "time limit for the fixture's prewarm (default 120000)",
-     count<&LaunchOptions::denoisedFixturePrewarmMs, 1, 120000>, "--denoised-fixture-prewarm-ms: expected 1..120000",
-     Reply::Always},
-    {"--denoised-fixture-pre-exposed", "", "the fixture's input is pre-exposed", flag<&LaunchOptions::denoisedFixturePreExposed>},
     {"--legacy-environment", "", "a material scenario uses the two-colour hemisphere environment instead of its declared one",
      flag<&LaunchOptions::legacyEnvironment>},
     {"--debug-probe-no-parallax", "", "negative control: direction-only probe lookup",
      flag<&LaunchOptions::debugProbeNoParallax>},
-    {"--metalfx-native-diagnostic", "", "run the MetalFX denoiser on product inputs in the diagnostic radiometric domain",
-     flag<&LaunchOptions::metalfxNativeDiagnostic>},
-    {"--denoised-fixture-auto-exposure", "", "the wide-hdr fixture uses automatic exposure",
-     flag<&LaunchOptions::denoisedFixtureAutoExposure>},
-    {"--denoised-fixture-manual-exposure-control", "", "the wide-hdr fixture runs the manual exposure control",
-     flag<&LaunchOptions::denoisedFixtureManualExposureControl>},
     {"--fog-homogeneous", "", "homogeneous fog fixture of the volume oracle", flag<&LaunchOptions::fogHomogeneous>},
     {"--fog-height-fixture", "K", "analytic height fog fixture with falloff K per metre",
      real<&LaunchOptions::fogFixtureFalloff, [](float v) { return v > 0 && v <= 1; }>,
@@ -811,7 +773,7 @@ constexpr Option kOptions[] = {
      listed<&LaunchOptions::debugCsmPlane, kOnOff>, "--debug-csm-plane: expected "},
     {"--debug-gi-corrupt", "cache|probe|pdf", "negative control of the GI checks",
      listed<&LaunchOptions::debugGiCorrupt, kGiCorruptions>, "--debug-gi-corrupt: expected "},
-    {"--debug-lighting-corrupt", "bias|caster|history|cache|pdf|light|overflow", "negative control of the lighting checks",
+    {"--debug-lighting-corrupt", "bias|caster|history|pdf|light|overflow", "negative control of the lighting checks",
      listed<&LaunchOptions::debugLightingCorrupt, kLightingCorruptions>,
      "--debug-lighting-corrupt: expected "},
     {"--rt-tlas-rebuild-every", "N", "rebuild the TLAS every N frames (0 = on structural changes only)",
@@ -988,10 +950,10 @@ constexpr Option kOptions[] = {
     {"--particles", "on|off", "emitters (default on; off with --transparency off)", listed<&LaunchOptions::particles, kOnOff>,
      "--particles: expected ", Reply::Quoted},
     {"--particle-capacity", "N", "particle pool size (default 65536)",
-     also<&LaunchOptions::particleCapacityGiven, numbered<&LaunchOptions::particleCapacity, 1, PARTICLE_CAPACITY_MAX>>,
+     numbered<&LaunchOptions::particleCapacity, 1, PARTICLE_CAPACITY_MAX>,
      "--particle-capacity: expected an integer in 1 ... 1048576"},
     {"--particle-sort", "on|off", "depth ordering of particles (default on)",
-     also<&LaunchOptions::particleSortGiven, listed<&LaunchOptions::particleSort, kOnOff>>,
+     listed<&LaunchOptions::particleSort, kOnOff>,
      "--particle-sort: expected ", Reply::Quoted},
     {"--debug-particles", "N", "every N frames check the particles (needs --frames and --fixed-timestep)",
      count<&LaunchOptions::debugParticles>},
@@ -1038,16 +1000,11 @@ std::string refusalText(const Option& option, Read read, std::string_view value,
     return option.reply == Reply::Quoted ? refusal + got : refusal;
 }
 
-// The option that needs the visibility path, or nullptr. Fixed order: the refusals do not depend on the argument order.
-const char* visibilityUser(const LaunchOptions& o, const char* postOption) {
-    if (o.tileResolve) return "--tile-resolve";
-    if (o.adaptiveShading) return "--adaptive-shading";
-    if (o.debugVisibility) return "--debug-visibility";
-    if (o.lightingDenoise == LightingDenoiseMode::MetalFX) return "--lighting-denoise metalfx";
+// The option that needs post-processing, or nullptr.
+const char* postUser(const LaunchOptions& o, const char* postOption) {
     if (o.atmosphere) return "--atmosphere";
     if (o.fog) return "--fog";
     if (o.clouds) return "--clouds";
-    if (!o.denoisedFixture.empty()) return "--denoised-fixture";
     return postOption;
 }
 
@@ -1074,8 +1031,9 @@ std::string launchOptionsHelp() {
 bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
                         LaunchOptions& out, std::string& error) {
     out = LaunchOptions{};
-    bool rtSettingsSpecified = false, fixturePrewarmSpecified = false;
+    bool rtSettingsSpecified = false;
     bool renderPathSpecified = false, geometryPathSpecified = false;
+    GivenParticleOptions particlesGiven;
     const char* postOption = nullptr;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
@@ -1098,9 +1056,10 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             return false;
         }
         rtSettingsSpecified |= std::ranges::find(kRtSettings, arg) != kRtSettings.end();
-        fixturePrewarmSpecified |= arg == "--denoised-fixture-prewarm-ms";
         renderPathSpecified |= arg == "--render-path";
         geometryPathSpecified |= arg == "--geometry-path";
+        particlesGiven.capacity |= arg == "--particle-capacity";
+        particlesGiven.sort |= arg == "--particle-sort";
         if (out.post && !postOption) postOption = option->name.data();
     }
     if ((out.debugMotionCorrupt || out.debugExposureCorrupt || out.debugGuideCorrupt || out.debugHistoryCorrupt) &&
@@ -1138,18 +1097,22 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         return false;
     }
     if (out.settledReference > 1 &&
-        (!out.temporalUpscale || !out.fixedTimestep || out.warmup != 0 || out.dynamicResolution ||
-         out.resolutionScript || out.temporalViews != 1 || !out.benchmark())) {
-        error =
-            "Settled reference requires fixed timestep, temporal upscaling, one view, zero warmup and fixed resolution";
+        (!out.fixedTimestep || out.warmup != 0 || out.dynamicResolution || out.resolutionScript ||
+         out.temporalViews != 1 || !out.benchmark())) {
+        error = "Settled reference requires fixed timestep, one view, zero warmup and fixed resolution";
         return false;
     }
     // Read before the implications: a path that was asked for is refused below, never overridden.
     const bool forwardRequested = renderPathSpecified && !out.visibility;
     const bool indexedRequested = geometryPathSpecified && out.geometryPath == GeometryPath::Indexed;
-    if(out.lightingDenoise==LightingDenoiseMode::MetalFX || out.atmosphere || out.fog || out.clouds || !out.denoisedFixture.empty())out.post=true;
     // Applied after the loop, so that no earlier or later option can undo them.
-    const char* const user = visibilityUser(out, postOption);
+    const char* const forPost = postUser(out, postOption);
+    out.post = forPost != nullptr;
+    const char* const unbinned = out.tileResolve       ? "--tile-resolve"
+                                 : out.adaptiveShading ? "--adaptive-shading"
+                                                       : nullptr;
+    // The option that needs the visibility path, or nullptr.
+    const char* const user = unbinned ? unbinned : out.debugVisibility ? "--debug-visibility" : forPost;
     if (user && forwardRequested) {
         error = std::string("--render-path forward cannot be combined with ") + user + ": it needs the visibility path";
         return false;
@@ -1160,8 +1123,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
                 (user ? user : "--render-path visibility") + ": the visibility path needs --geometry-path mesh";
         return false;
     }
-    if (out.materialBinning && (out.tileResolve || out.adaptiveShading)) {
-        error = std::string("--material-binning on cannot be combined with ") + user +
+    if (out.materialBinning && unbinned) {
+        error = std::string("--material-binning on cannot be combined with ") + unbinned +
                 ": it resolves without material bins";
         return false;
     }
@@ -1183,19 +1146,11 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             return false;
         }
         out.geometryPath = GeometryPath::Mesh;
-        if (out.meshletMaxTriangles > 128) {
-            error = "Visibility IDs allow at most 128 triangles per meshlet";
-            return false;
-        }
     }
     const bool lighting = opaqueLightingReceivers(out);
     if (lighting && (!out.visibility || out.tileResolve || out.adaptiveShading || out.graphScenario || out.memoryStress || out.transientTest)) {
         error = "F10-F12 lighting requires --render-path visibility with generic/binned resolve and a scene"; return false;
     }
-    if(!out.denoisedFixture.empty()&&(out.denoisedFixtureOutput.empty()||!out.benchmark()||out.temporalUpscale||out.atmosphere||out.fog||out.clouds||out.lightingDenoise!=LightingDenoiseMode::Off||out.reflections!=ReflectionMode::Off||out.ao!=AoMode::Off||!out.captureLinear.empty()||!out.captureLinearSequence.empty())){error="SDK fixture requires --frames and --denoised-fixture-output, with native post and exclusive fixture inputs";return false;}
-    if(out.denoisedFixture.empty()&&(!out.denoisedFixtureOutput.empty()||out.denoisedFixturePreExposed||out.denoisedFixtureAutoExposure||out.denoisedFixtureManualExposureControl||fixturePrewarmSpecified)){error="SDK fixture controls require --denoised-fixture";return false;}
-    if(out.denoisedFixtureAutoExposure&&(out.denoisedFixture!="wide-hdr"||!out.denoisedFixturePreExposed)){error="Automatic SDK exposure experiment requires wide-hdr fixture and explicit pre-exposed policy";return false;}
-    if(out.denoisedFixtureManualExposureControl&&(out.denoisedFixture!="wide-hdr"||!out.denoisedFixturePreExposed||out.denoisedFixtureAutoExposure)){error="Manual SDK exposure control requires wide-hdr fixture, explicit pre-exposed policy and automatic exposure off";return false;}
     if((!out.volumeOracle.empty()||out.debugVolumeCorrupt) && (!(out.atmosphere||out.fog||out.clouds)||!out.debugLighting)){error="Volume oracle/corruption requires F14 and --debug-lighting N";return false;}
     if(out.fogHomogeneous&&(!out.fog||out.volumeOracle.empty())){error="Homogeneous fog requires --fog on and --volume-oracle";return false;}
     if(out.debugVolumeCorrupt==2&&(!out.fog&&(!out.clouds||out.cloudFullRate))){error="Volume history control requires fog or reconstructed clouds";return false;}
@@ -1216,14 +1171,11 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     if(out.debugShaderLog&&(!out.debugHotReloadPath.empty()||!out.shaderDir.empty())){error="--debug-shader-log cannot be combined with shader hot reload (--debug-hot-reload, --shader-dir): the reloader rebuilds the default library";return false;}
     if(out.cloudFullRate&&!out.clouds){error="--cloud-full-rate requires --clouds on";return false;}
     if(out.cloudMarchSteps&&!out.clouds){error="--cloud-march-steps requires --clouds on";return false;}
-    if(lighting && out.temporalUpscale){error="Physical Float32 lighting HDR requires native or F13 denoised reconstruction; standard temporal ABI is RGBA16";return false;}
+    if(lighting && out.temporalUpscale){error="Physical Float32 lighting HDR requires native reconstruction; standard temporal ABI is RGBA16";return false;}
     if(out.planetCameraHeight>=0&&!out.atmosphere&&!out.fog&&!out.clouds){error="Planetary camera control requires F14";return false;}
     if((out.atmoScatteringScale!=1||out.atmoOzoneScale!=1||out.atmoMieG>-2||out.atmoGroundAlbedo>=0)&&!out.atmosphere){
         error="Atmosphere parameter controls require --atmosphere on";return false;}
     if((out.reflections==ReflectionMode::RT || out.ao==AoMode::RTAO) && !out.rtEnabled){error="RT reflections/AO/probe capture require --rt on";return false;}
-    if(out.lightingDenoise==LightingDenoiseMode::MetalFX && out.temporalUpscale){error="Denoised and standard temporal reconstruction are separate paths";return false;}
-    if(out.metalfxNativeDiagnostic&&(out.lightingDenoise!=LightingDenoiseMode::MetalFX||!out.denoisedFixture.empty()||!out.benchmark())){
-        error="--metalfx-native-diagnostic requires --lighting-denoise metalfx, a benchmark run and no SDK fixture";return false;}
     if((!out.reflectionProbePath.empty() || out.reflectionCaptureProbe) && out.reflections==ReflectionMode::Off){error="Probe controls require --reflections";return false;}
     if(out.legacyEnvironment&&(out.materialScene.empty()||out.reflections!=ReflectionMode::Off||out.lightingDenoise!=LightingDenoiseMode::Off||out.ao!=AoMode::Off)){error="--legacy-environment requires --material-scenario, --reflections off, --ao off and --lighting-denoise off (a reflection composite would own the declared environment)";return false;}
     if(out.debugProbeNoParallax&&(out.reflectionProbePath.empty()&&!out.reflectionCaptureProbe)){error="--debug-probe-no-parallax requires a captured or cooked probe";return false;}
@@ -1274,10 +1226,10 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     if(!out.exportReference.empty() && !out.benchmark()){error="Reference export requires --frames";return false;}
     if(lighting && out.debugRtDeform){error="F9 diagnostic deformation does not publish raster bounds for lighting";return false;}
     if(out.debugLightingCorrupt==7 && out.directLighting==DirectLightingMode::Legacy){error="Finite-overflow control requires --lighting";return false;}
+    if(out.debugLightingCorrupt==2 && out.shadows!=ShadowMode::CSM){error="Caster negative control requires --shadows csm";return false;}
     if((out.debugLightingCorrupt==5 || out.debugLightingCorrupt==6) && out.directLighting!=DirectLightingMode::ReSTIR){error="PDF/light negative controls require --lighting restir";return false;}
-    if (out.shadowCache && out.shadows != ShadowMode::CSM) { error = "--shadow-cache on requires --shadows csm"; return false; }
-    if ((out.contactShadows || out.shadowCache) && out.shadows == ShadowMode::Off) {
-        error = "Contact/cache requires an enabled shadow signal"; return false;
+    if (out.contactShadows && out.shadows == ShadowMode::Off) {
+        error = "Contact shadows require an enabled shadow signal"; return false;
     }
     if (out.shadowMapResolution < 128 || out.shadowMapResolution > 8192 ||
         (out.shadowMapResolution & (out.shadowMapResolution - 1)) || out.lightingCandidates < 1 ||
@@ -1368,8 +1320,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         error = "--debug-meshlets / --debug-meshlets-corrupt / --debug-view need --geometry-path mesh";
         return false;
     }
-    // F16 ticket 03: every "refused when" row of the F16 options and the capture-signal refusals (core/launch_options_f16.cpp).
-    if (!validateF16Options(out, error)) return false;
+    // F16 ticket 03: every "refused when" row of the F16 options and the capture-signal refusals (options/launch_options_f16.cpp).
+    if (!validateF16Options(out, particlesGiven, error)) return false;
     return true;
 }
 

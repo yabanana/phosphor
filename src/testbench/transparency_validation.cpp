@@ -1271,12 +1271,7 @@ struct TransparencyValidation::RigScene {
     // A visible, static, shadow-casting instance.
     EntityID instance(u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) const {
         const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = position;
-        transform.rotation = rotation;
-        transform.scale = scale;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation, scale}.matrix()});
         MeshInstanceComponent mi;
         mi.meshHandle = mesh;
         mi.materialIndex = material;
@@ -1377,11 +1372,7 @@ void TransparencyValidation::setupPlanes(const RigScene& rig) {
             // no SceneStore slot); teardown destroys lit_ (every entity outside blended_).
             const ParticleRigEmitter budget = ParticleValidation::spec("particles-budget").emitters.at(0);
             const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = budget.position;
-            transform.rotation = budget.rotation;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform));
+            ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{budget.position, budget.rotation}.matrix()});
             ecs.addComponent(e, ParticleEmitterComponent(budget.component));
             lit_.push_back(e);
         }
@@ -1423,10 +1414,7 @@ void TransparencyValidation::setupPlanes(const RigScene& rig) {
     // The lit variant's point light is created after every instance (a light entity takes no SceneStore slot).
     for (const MaterialPointLight& point : s.pointLights) {
         light_ = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = point.position;
-        transform.updateMatrix();
-        ecs.addComponent(light_, TransformComponent(transform));
+        ecs.addComponent(light_, TransformComponent{.worldMatrix = Trs{.position = point.position}.matrix()});
         LightComponent light;
         light.type = LightType::Point;
         light.color = glm::vec3(1.0f);
@@ -1489,10 +1477,8 @@ void TransparencyValidation::setupPaneRoom(const RigScene& rig) {
                                         {PaneBSide, PaneBSide, 1.0f}, paneB));
     }
     const EntityID sun = ecs.createEntity();
-    TransformComponent sunTransform;
-    sunTransform.rotation = orientLight(glm::vec3(PaneRoomSunX, PaneRoomSunY, PaneRoomSunZ));
-    sunTransform.updateMatrix();
-    ecs.addComponent(sun, TransformComponent(sunTransform));
+    ecs.addComponent(sun, TransformComponent{
+        .worldMatrix = Trs{.rotation = orientLight(glm::vec3(PaneRoomSunX, PaneRoomSunY, PaneRoomSunZ))}.matrix()});
     LightComponent sunLight;
     sunLight.type      = LightType::Directional;
     sunLight.color     = glm::vec3(1.0f);
@@ -1500,10 +1486,8 @@ void TransparencyValidation::setupPaneRoom(const RigScene& rig) {
     ecs.addComponent(sun, LightComponent(sunLight));
     lit_.push_back(sun);
     const EntityID point = ecs.createEntity();
-    TransformComponent pointTransform;
-    pointTransform.position = {PaneRoomPointX, PaneRoomPointY, PaneRoomPointZ};
-    pointTransform.updateMatrix();
-    ecs.addComponent(point, TransformComponent(pointTransform));
+    ecs.addComponent(point, TransformComponent{
+        .worldMatrix = Trs{.position = {PaneRoomPointX, PaneRoomPointY, PaneRoomPointZ}}.matrix()});
     LightComponent pointLight;
     pointLight.type      = LightType::Point;
     pointLight.color     = glm::vec3(1.0f);
@@ -1852,11 +1836,7 @@ void TransparencyValidation::setupRasterExit(const RigScene& rig) {
             emitter.component.sizeEnd     = ForegroundEmitterRadius;
             if (s.rasterEmitterSoft) emitter.component.softDistance = ForegroundEmitterSoftDistance; // F16 closure (27c case iv)
             const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = emitter.position;
-            transform.rotation = emitter.rotation;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform));
+            ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{emitter.position, emitter.rotation}.matrix()});
             ecs.addComponent(e, ParticleEmitterComponent(emitter.component));
             lit_.push_back(e);
         }
@@ -1937,11 +1917,7 @@ void TransparencyValidation::setupLit(const RigScene& rig) {
     auto litLight = [&](LightType type, glm::vec3 position, glm::quat rotation, glm::vec3 colour, float intensity, float range, float inner,
                         float outer) {
         const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = position;
-        transform.rotation = rotation;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation}.matrix()});
         LightComponent light;
         light.type = type;
         light.color = colour;
@@ -2114,21 +2090,16 @@ void TransparencyValidation::setupCost(const RigScene& rig) {
         if (s.cost == CostParticles) {
             for (const ParticleRigEmitter& emitter : costEmitters(s.costBigPool)) {
                 const EntityID e = ecs.createEntity();
-                TransformComponent transform;
-                transform.position = emitter.position;
-                transform.rotation = emitter.rotation;
-                transform.updateMatrix();
-                ecs.addComponent(e, TransformComponent(transform));
+                ecs.addComponent(e, TransformComponent{
+                    .worldMatrix = Trs{emitter.position, emitter.rotation}.matrix()});
                 ecs.addComponent(e, ParticleEmitterComponent(emitter.component));
                 lit_.push_back(e);
             }
         }
     }
     sun_ = ecs.createEntity();
-    TransformComponent sunTransform;
-    sunTransform.rotation = orientLight(glm::vec3(CostSunX, CostSunY, CostSunZ));
-    sunTransform.updateMatrix();
-    ecs.addComponent(sun_, TransformComponent(sunTransform));
+    ecs.addComponent(sun_, TransformComponent{
+        .worldMatrix = Trs{.rotation = orientLight(glm::vec3(CostSunX, CostSunY, CostSunZ))}.matrix()});
     LightComponent sun;
     sun.type      = LightType::Directional;
     sun.color     = glm::vec3(1.0f);
@@ -2179,10 +2150,8 @@ void TransparencyValidation::setupActivation(const RigScene& rig) {
                              quadMaterial);
     }
     sun_ = ecs.createEntity();
-    TransformComponent sunTransform;
-    sunTransform.rotation = orientLight(glm::vec3(ActivationSunX, ActivationSunY, ActivationSunZ));
-    sunTransform.updateMatrix();
-    ecs.addComponent(sun_, TransformComponent(sunTransform));
+    ecs.addComponent(sun_, TransformComponent{
+        .worldMatrix = Trs{.rotation = orientLight(glm::vec3(ActivationSunX, ActivationSunY, ActivationSunZ))}.matrix()});
     LightComponent sun;
     sun.type      = LightType::Directional;
     sun.color     = glm::vec3(1.0f);
@@ -2199,11 +2168,7 @@ void TransparencyValidation::setupCull(const RigScene& rig) {
     // cull-lit-*, the sun and the point light (a light entity takes no SceneStore slot).
     auto light = [&](LightType type, glm::vec3 position, glm::quat rotation, float intensity, float range) {
         const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = position;
-        transform.rotation = rotation;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation}.matrix()});
         LightComponent component;
         component.type      = type;
         component.color     = glm::vec3(1.0f);
@@ -2444,12 +2409,7 @@ void TransparencyValidation::applyRouteHoldEdit(ECS& ecs, std::string_view kind)
     };
     const auto sphereEntity = [&](u32 material) {
         const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = {0.0f, RouteMixedPaneY, 0.0f};
-        transform.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-        transform.scale    = glm::vec3(1.0f);
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = {0.0f, RouteMixedPaneY, 0.0f}}.matrix()});
         MeshInstanceComponent mi;
         mi.meshHandle    = holdSphereMesh_;
         mi.materialIndex = material;
@@ -2534,13 +2494,11 @@ void TransparencyValidation::flipHoldVolumeSides() {
 EntityID TransparencyValidation::spawnGrowSphere(ECS& ecs, u32 index, bool blend) {
     // F16 closure (OIT5, second review 1(e)): small sphere `index` of activation-toggle/grow=1 (row by row), its own entity material.
     const EntityID e = ecs.createEntity();
-    TransformComponent transform;
-    transform.position = {ActivationGrowX0 + float(index % ActivationGrowColumns) * ActivationGrowSpacing,
-                          ActivationGrowY0 + float(index / ActivationGrowColumns) * ActivationGrowSpacing, ActivationGrowZ};
-    transform.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-    transform.scale    = glm::vec3(ActivationGrowScale);
-    transform.updateMatrix();
-    ecs.addComponent(e, TransformComponent(transform));
+    ecs.addComponent(e, TransformComponent{
+        .worldMatrix = Trs{
+            .position = {ActivationGrowX0 + float(index % ActivationGrowColumns) * ActivationGrowSpacing,
+                         ActivationGrowY0 + float(index / ActivationGrowColumns) * ActivationGrowSpacing, ActivationGrowZ},
+            .scale = glm::vec3(ActivationGrowScale)}.matrix()});
     MeshInstanceComponent mi;
     mi.meshHandle    = growMesh_;
     mi.materialIndex = 0;

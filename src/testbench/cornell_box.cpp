@@ -9,6 +9,14 @@
 
 namespace phosphor {
 
+namespace {
+
+Trs tallBoxPose(float angle) {
+    return {{1.0f, 1.5f, -0.8f}, glm::angleAxis(angle, glm::vec3(0.0f, 1.0f, 0.0f)), {0.6f, 1.5f, 0.6f}};
+}
+
+} // namespace
+
 void CornellBox::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     textures.createDefaultTextures();
 
@@ -29,11 +37,7 @@ void CornellBox::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
         EntityID e = ecs.createEntity();
         entities_.push_back(e);
 
-        TransformComponent xform{};
-        xform.position = pos;
-        xform.rotation = rot;
-        xform.updateMatrix();
-        ecs.addComponent(e, std::move(xform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{pos, rot}.matrix()});
 
         MeshInstanceComponent inst{};
         inst.meshHandle = planeHandle;
@@ -86,12 +90,8 @@ void CornellBox::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
         tallBoxEntity_ = ecs.createEntity();
         entities_.push_back(tallBoxEntity_);
 
-        TransformComponent xform{};
-        xform.position = glm::vec3(1.0f, 1.5f, -0.8f);
-        xform.scale    = glm::vec3(0.6f, 1.5f, 0.6f);
-        xform.rotation = glm::angleAxis(glm::radians(18.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-        xform.updateMatrix();
-        ecs.addComponent(tallBoxEntity_, std::move(xform));
+        ecs.addComponent(tallBoxEntity_, TransformComponent{
+            .worldMatrix = tallBoxPose(glm::radians(18.0f)).matrix()});
 
         MeshInstanceComponent inst{};
         inst.meshHandle = cubeHandle;
@@ -114,12 +114,11 @@ void CornellBox::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
         EntityID e = ecs.createEntity();
         entities_.push_back(e);
 
-        TransformComponent xform{};
-        xform.position = glm::vec3(-1.0f, 0.75f, 0.5f);
-        xform.scale    = glm::vec3(0.75f, 0.75f, 0.75f);
-        xform.rotation = glm::angleAxis(glm::radians(-15.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-        xform.updateMatrix();
-        ecs.addComponent(e, std::move(xform));
+        ecs.addComponent(e, TransformComponent{
+            .worldMatrix = Trs{
+                glm::vec3(-1.0f, 0.75f, 0.5f),
+                glm::angleAxis(glm::radians(-15.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
+                glm::vec3(0.75f, 0.75f, 0.75f)}.matrix()});
 
         MeshInstanceComponent inst{};
         inst.meshHandle = cubeHandle;
@@ -145,12 +144,12 @@ void CornellBox::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
         EntityID e = ecs.createEntity();
         entities_.push_back(e);
 
-        TransformComponent xform{};
-        xform.position = glm::vec3(0.0f, S * 2.0f - 0.01f, 0.0f);
-        xform.rotation = ceilRot;
-        xform.scale    = glm::vec3(0.25f, 1.0f, 0.2f); // 1.25 x 1.0 of the 5 x 5 plane
-        xform.updateMatrix();
-        ecs.addComponent(e, std::move(xform));
+        // 1.25 x 1.0 of the 5 x 5 plane
+        ecs.addComponent(e, TransformComponent{
+            .worldMatrix = Trs{
+                glm::vec3(0.0f, S * 2.0f - 0.01f, 0.0f),
+                ceilRot,
+                glm::vec3(0.25f, 1.0f, 0.2f)}.matrix()});
 
         MeshInstanceComponent inst{};
         inst.meshHandle = planeHandle;
@@ -176,10 +175,8 @@ void CornellBox::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
         EntityID e = ecs.createEntity();
         entities_.push_back(e);
 
-        TransformComponent xform{};
-        xform.position = glm::vec3(0.0f, S * 2.0f - 0.05f, 0.0f);
-        xform.updateMatrix();
-        ecs.addComponent(e, std::move(xform));
+        ecs.addComponent(e, TransformComponent{
+            .worldMatrix = Trs{.position = glm::vec3(0.0f, S * 2.0f - 0.05f, 0.0f)}.matrix()});
 
         LightComponent light{};
         light.type      = LightType::Point;
@@ -197,10 +194,8 @@ void CornellBox::update(float dt, ECS& ecs) {
     if (tallBoxEntity_ == INVALID_ENTITY) return;
 
     rotationAngle_ += dt * 0.3f;
-    auto& xform = ecs.getComponent<TransformComponent>(tallBoxEntity_);
-    xform.rotation = glm::angleAxis(18.0f * glm::radians(1.0f) + rotationAngle_,
-                                     glm::vec3(0.0f, 1.0f, 0.0f));
-    xform.updateMatrix();
+    ecs.getComponent<TransformComponent>(tallBoxEntity_).worldMatrix =
+        tallBoxPose(18.0f * glm::radians(1.0f) + rotationAngle_).matrix();
 }
 
 void CornellBox::teardown(ECS& ecs, [[maybe_unused]] GpuScene& gpuScene) {

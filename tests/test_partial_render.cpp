@@ -740,7 +740,7 @@ bool transparentSourceOk(const std::string& code) {
 bool meshRendererSourceOk(const std::string& code) {
     return inOrderOnce(code, {"if(frame_.transparentList&&params.transparentUnsorted)p.flags|=MESHLET_CULL_TRANSPARENT_UNSORTED;",
                               "if(frame_.transparentList)p.transparentTriangleBudget=transparentTriangleBudget(particleCapacity_);",
-                              "corruptDepth_=params.corrupt==MeshletCorruption::Depth;"});
+                              "corruptDepth_=corrupt==MeshletCorruption::Depth;"});
 }
 
 // P3: the engine hook and the lane.
@@ -778,7 +778,7 @@ bool moduleHostOk(const std::string& passes, const std::string& lit, const std::
                              "returnpipelines_.isFinal(pair->mesh)"}))
         return false;
     const std::string request = bodyAfter(lit, "voidTransparencyPasses::requestLit(boolloading,u32featureUnion){");
-    if (!inOrderOnce(request, {"pipelines_.waitReady(pair->indexed);}",
+    if (!inOrderOnce(request, {"requestPair(litMask_,listBits_,loading);",
                                "if(burst_&&(burstMesh_==pipe::INVALID_PIPELINE||burstBits_!=listBits_)){"
                                "burstMesh_=pipelines_.request(transparencyBurstMeshDesc(listBits_),loading);burstBits_=listBits_;}"
                                "if(burst_&&loading)pipelines_.waitReady(burstMesh_);"}))
@@ -1275,12 +1275,12 @@ TEST_CASE("F16 12 R4: the rig's meshes, materials and transforms") {
     for (size_t k = 0; k < want.size(); ++k) {
         CAPTURE(k);
         const TransformComponent& t = ecs.getComponent<TransformComponent>(blended[k]);
-        CHECK(nearly(t.position.x, 0.0));
-        CHECK(nearly(t.position.y, 1.0));
-        CHECK(nearly(t.position.z, want[k].z));
-        CHECK(nearly(t.scale.x, want[k].sx));
-        CHECK(nearly(t.scale.y, want[k].sy));
-        CHECK(nearly(t.scale.z, 1.0));
+        CHECK(nearly(t.worldMatrix[3].x, 0.0));
+        CHECK(nearly(t.worldMatrix[3].y, 1.0));
+        CHECK(nearly(t.worldMatrix[3].z, want[k].z));
+        CHECK(nearly(t.worldMatrix[0].x, want[k].sx));
+        CHECK(nearly(t.worldMatrix[1].y, want[k].sy));
+        CHECK(nearly(t.worldMatrix[2].z, 1.0));
     }
 }
 

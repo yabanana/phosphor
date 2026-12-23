@@ -217,14 +217,11 @@ struct RtReport {
 // F10-F12 opt-in path metadata. Acceptance remains unverified until a tester
 // records evidence; these fields identify executed requests, not phase status.
 struct LightingReport {
-    bool present=false, reduced=false, contact=false, cache=false, giVisibilityDisabled=false;
-    std::string shadows, direct, gi,reflections,ao,denoiseRequested,denoiseEffective,denoiseFallback,probeSource;
-    std::string denoiseRadiometricDomain="not-requested";
-    u64 denoiseNativeFactoryRequests=0,denoiseNativeEncodedFrames=0;
+    bool present=false, reduced=false, contact=false, giVisibilityDisabled=false;
+    std::string shadows, direct, gi,reflections,ao,denoiseRequested,denoiseEffective,probeSource;
     bool atmosphere=false,fog=false,clouds=false,cloudFullRate=false,fogHomogeneous=false;
     u32 reflectionCorrupt=0,volumeCorrupt=0;std::string volumeOracle;
     u32 seed=1, sunIndex=~0u, candidates=0, spatialSamples=0, giRays=0;
-    u64 historyResets=0;
     u32 checks=0, failures=0;
 };
 // F16 (schema 13, ticket 03): the `transparency`, `particles` and `decals` objects.  `present` is the JSON emission switch (set by
@@ -282,6 +279,7 @@ struct MemoryCategoryReport {
 struct MemoryReport {
     std::array<MemoryCategoryReport, MEMORY_CATEGORY_COUNT> categories{};
 };
+// A float written as null was computed and is not finite.
 constexpr u32 BENCH_REPORT_SCHEMA_VERSION = 13; // 13: F16 `transparency`, `particles`, `decals` objects and `memory` (12: F15 `materials` support report v2: base / features / encodings; 11 had one mixed list)
 
 struct BenchReport {
@@ -321,7 +319,6 @@ struct BenchReport {
     ParticlesReport    particles;    // F16 (schema 13), emitted only when `present`
     DecalsReport       decals;       // F16 (schema 13), emitted only when `present`
     MemoryReport       memory;       // F16 (schema 13), emitted in every report (before `graph`: see reportToJson)
-    std::string denoisedFixtureJson; // actual native fixture evidence, never phase acceptance
     std::string materialsJson;       // F15 (schema 12): support report object (supportToJson), empty = omitted
     std::string subsurfaceJson;      // F15.1 (ticket 17/18): volumetric subsurface technique requested/effective, empty = omitted
     std::string overflowSkipJson;    // F16 R7 (closing review): per-owner overflow-skip misses and holds (overflowSkipJson), empty = omitted

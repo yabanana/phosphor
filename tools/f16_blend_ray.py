@@ -21,7 +21,6 @@ Rigs (gate arms; judge) and controls (the arms the control runs; the same judge)
   ghost-checks         pane-debug-rt (--debug-rt 1, mode A, no capture)                                   checks
   coverage-csm         coverage (the f15 capture command of coverage-shadow-panes-sun@csm, brief 18b1)    shd2
                          caster-opaque: coverage + --debug-transparency-corrupt caster-opaque
-  coverage-csm-cache   as coverage-csm with --shadow-cache on (control: + caster-opaque)                  shd2
   coverage-csm-apple9  as coverage-csm with --force-family apple9                                         shd2
   coverage-csm-async / -transients    coverage-async | -transients and coverage (f15 CSM form)           ulp
                          caster-opaque: the extra arm + caster-opaque, and coverage
@@ -95,7 +94,6 @@ CORRUPTIONS = ("transform", "mask", "blas")  # --debug-rt-corrupt launch_options
 SHD1_KEY = "coverage-shadow-panes-sun@rt"
 SHD2_KEY = "coverage-shadow-panes-sun@csm"
 F15_KEYS = {"f15": SHD1_KEY, "f15csm": SHD2_KEY}  # the Arm forms whose command is the capture of an f15 key
-CACHE = ("--shadow-cache", "on")  # src/core/launch_options.cpp:599-602, refused without --shadows csm :1431
 # The blend-ghost CSM set (ticket 18b Fixtures, brief 18b "Frozen for brief 18b1") with F14 off: battery attempt 4 decision D12.  With
 # --atmosphere / --fog / --clouds on the engine replaces the scene's directional lights by the clock sun (src/app/engine.cpp:1606-1610),
 # which at the frozen noon (latitude 45, declination 0) lies towards -Z, behind the room's back wall: no sunlight reached the room, the
@@ -178,8 +176,6 @@ def _build_rigs():
     rigs["ghost-checks"] = ("checks", [_arm("pane-debug-rt", GHOST_PANE, a, ("--debug-rt", "1"), capture=False, contract="debug-rt")], {})
     # brief 18b1: the CSM rigs (the f15 CSM form of coverage-shadow-panes-sun@csm; the ticket's blend-ghost CSM acceptance)
     rigs["coverage-csm"] = ("shd2", [_arm("coverage", PANES, "f15csm")], {"caster-opaque": [_arm("coverage", PANES, "f15csm", CASTER_OPAQUE)]})
-    rigs["coverage-csm-cache"] = ("shd2", [_arm("coverage", PANES, "f15csm", CACHE)],
-                                  {"caster-opaque": [_arm("coverage", PANES, "f15csm", CACHE + CASTER_OPAQUE)]})
     rigs["coverage-csm-apple9"] = ("shd2", [_arm("coverage", PANES, "f15csm", APPLE9)],
                                    {"caster-opaque": [_arm("coverage", PANES, "f15csm", CASTER_OPAQUE + APPLE9)]})
     rigs["coverage-csm-async"] = ("ulp", [_arm("coverage-async", PANES, "f15csm", ASYNC), _arm("coverage", PANES, "f15csm")],

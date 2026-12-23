@@ -1,9 +1,9 @@
 // F16 ticket 41 (engine side): decals attached to instances ("Decal rows"), the slot filter of the hook and the overlap order.  Portable
 // doctests, no GPU.  Every expected literal is typed from the ticket or the brief (.scratch/f16/briefs/41.md), never produced by the code
 // under test.
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/decal_apply.h"
 #include "renderer/decal_layout.h"
 #include "renderer/decal_mask.h"
@@ -113,8 +113,6 @@ bool sameRowsOf(const DecalTable& a, const DecalTable& b) {
     return true;
 }
 
-bool sameMask(DecalMaskPair a, u32 lo, u32 hi) { return a.lo == lo && a.hi == hi; }
-
 GPUDecal freeRow() {
     GPUDecal r{};
     r.worldToDecal[0] = 1.0f;
@@ -131,7 +129,7 @@ GPUDecal freeRow() {
     return r;
 }
 
-// The test's own formulation of the slot filter (no shared code with decalSlotMask).
+// The test's own formulation of the slot filter (no shared code with the row loop).
 DecalMaskPair referenceSlotMask(const std::array<GPUDecal, DECAL_MAX>& rows, u32 count, DecalMaskPair mask, u32 slot, bool slotTest) {
     if (!slotTest) return mask;
     const u32 n = std::min<u32>(count, DECAL_MAX);
@@ -285,52 +283,43 @@ TEST_CASE("F16 41 T2: decalResolveRow composes the instance world matrix and rej
     CHECK(kept.row.flags == 261u);
 }
 
-// ---- T3 (red): decalSlotMask --------------------------------------------------------------------------------------------------------
+// ---- T3: the slot test of the row loop -----------------------------------------------------------------------------------------------
 
-TEST_CASE("F16 41 T3: decalSlotMask removes the attached rows of other slots and nothing else") {
+TEST_CASE("rf.97.slot-test-in-loop") {
+    const DecalSurface grey{0.5f, 0.5f, 0.5f, 0.8f, 0.0f, 1.0f};
+    const DecalWhiteTexels white{};
     std::array<GPUDecal, DECAL_MAX> rows{};
     rows.fill(freeRow());
     rows[0].flags = DECAL_CHANNEL_BASE_COLOR | DECAL_FLAG_ATTACHED;
     rows[0].instanceSlot = 5u;
     rows[2].flags = DECAL_CHANNEL_BASE_COLOR | DECAL_FLAG_ATTACHED;
     rows[2].instanceSlot = 9u;
+    const DecalVec3 origin{0.0f, 0.0f, 0.0f};
+
+    // Without the slot test the attached rows apply to every instance.
     const DecalMaskPair all{0b111u, 0u};
-    CHECK(sameMask(decalSlotMask(rows.data(), 3, all, 5u, true), 0b011u, 0u));
-    CHECK(sameMask(decalSlotMask(rows.data(), 3, all, 9u, true), 0b110u, 0u));
-    CHECK(sameMask(decalSlotMask(rows.data(), 3, all, 7u, true), 0b010u, 0u));
-    for (const u32 slot : {5u, 9u, 7u}) CHECK(sameMask(decalSlotMask(rows.data(), 3, all, slot, false), 0b111u, 0u));
-
-    // A high-word row.
-    std::array<GPUDecal, DECAL_MAX> high{};
-    high.fill(freeRow());
-    high[40].flags = DECAL_CHANNEL_BASE_COLOR | DECAL_FLAG_ATTACHED;
-    high[40].instanceSlot = 5u;
-    const DecalMaskPair bit40{0u, 1u << 8};
-    CHECK(sameMask(decalSlotMask(high.data(), 64, bit40, 7u, true), 0u, 0u));
-    CHECK(sameMask(decalSlotMask(high.data(), 64, bit40, 5u, true), 0u, 1u << 8));
-
-    // A bit at the bound is never visited and stays.
+    CHECK(decalApply(rows.data(), 3, all, origin, grey, decalNoGradients(), 1.0f, white, 7u, false).applied == 3u);
+    // A bit at the bound ends the loop: row 2 would be visible.
     const DecalMaskPair atBound{0b100u, 0u};
-    CHECK(sameMask(decalSlotMask(rows.data(), 2, atBound, 7u, true), 0b100u, 0u));
+    CHECK(decalApply(rows.data(), 2, atBound, origin, grey, decalNoGradients(), 1.0f, white, 9u, true).applied == 0u);
 
-    // Random equivalence with the test's own filter, and with the application of a copy whose foreign rows lost their channels.
+    // The test inside the loop against the test's own filter in front of it.
     std::mt19937 rng = seededRng(41);
     std::uniform_int_distribution<u32> countOf(0u, DECAL_MAX), slotOf(0u, 3u), word(0u, 0xFFFFFFFFu);
     std::uniform_real_distribution<float> unit(0.05f, 1.0f), offset(-1.0f, 1.0f);
     std::bernoulli_distribution half(0.5);
     const DecalVec3 p{0.25f, -0.5f, 1.0f};
-    u32 maskMismatch = 0, applyMismatch = 0, applied = 0;
+    u32 mismatch = 0, applied = 0;
     for (u32 n = 0; n < 10000u; ++n) {
         std::array<GPUDecal, DECAL_MAX> r{};
         for (u32 i = 0; i < DECAL_MAX; ++i) {
             r[i] = freeRow();
+            r[i].flags |= DECAL_CHANNEL_NORMAL | DECAL_CHANNEL_EMISSION;
             r[i].worldToDecal[3] = -(p.x + offset(rng));
             r[i].worldToDecal[7] = -(p.y + offset(rng));
             r[i].worldToDecal[11] = -(p.z + offset(rng));
             r[i].opacity = unit(rng);
-            r[i].baseColor[0] = unit(rng);
-            r[i].baseColor[1] = unit(rng);
-            r[i].baseColor[2] = unit(rng);
+            for (u32 c = 0; c < 3u; ++c) r[i].baseColor[c] = r[i].emissive[c] = unit(rng);
             if (half(rng)) {
                 r[i].flags |= DECAL_FLAG_ATTACHED;
                 r[i].instanceSlot = slotOf(rng);
@@ -339,21 +328,14 @@ TEST_CASE("F16 41 T3: decalSlotMask removes the attached rows of other slots and
         const u32 count = countOf(rng);
         const DecalMaskPair mask{word(rng), word(rng)};
         const u32 slot = slotOf(rng);
-        const DecalMaskPair filtered = decalSlotMask(r.data(), count, mask, slot, true);
-        const DecalMaskPair expected = referenceSlotMask(r, count, mask, slot, true);
-        if (filtered.lo != expected.lo || filtered.hi != expected.hi) ++maskMismatch;
-
-        std::array<GPUDecal, DECAL_MAX> copy = r;
-        for (u32 i = 0; i < DECAL_MAX; ++i)
-            if ((copy[i].flags & DECAL_FLAG_ATTACHED) != 0u && copy[i].instanceSlot != slot) copy[i].flags &= ~63u;
-        const DecalSurface grey{0.5f, 0.5f, 0.5f, 0.8f, 0.0f, 1.0f};
-        const DecalApplyResult a = decalApplyConstant(r.data(), count, filtered, p, grey);
-        const DecalApplyResult b = decalApplyConstant(copy.data(), count, mask, p, grey);
+        const DecalApplyResult a = decalApply(r.data(), count, mask, p, grey, decalNoGradients(), 1.0f, white, slot, true);
+        const DecalApplyResult b = decalApplyConstant(r.data(), count, referenceSlotMask(r, count, mask, slot, true), p, grey);
         applied += a.applied;
-        if (std::memcmp(&a.surface, &b.surface, sizeof(DecalSurface)) != 0 || a.applied != b.applied) ++applyMismatch;
+        if (std::memcmp(&a.surface, &b.surface, sizeof(DecalSurface)) != 0 || a.applied != b.applied ||
+            std::memcmp(&a.shade, &b.shade, sizeof(DecalShade)) != 0)
+            ++mismatch;
     }
-    CHECK(maskMismatch == 0u);
-    CHECK(applyMismatch == 0u);
+    CHECK(mismatch == 0u);
     CHECK(applied > 0u); // the equivalence is not vacuous
 }
 
@@ -397,9 +379,7 @@ TEST_CASE("F16 41 T5: an attached decal becomes an attached row with the slot of
     const u32 material = scene.addMaterial(placeholder, MaterialDescription{}, "attach-test", MaterialSupportReport{});
 
     const EntityID instance = ecs.createEntity();
-    TransformComponent instanceTransform;
-    instanceTransform.updateMatrix();
-    ecs.addComponent(instance, TransformComponent(instanceTransform));
+    ecs.addComponent(instance, TransformComponent{});
     MeshInstanceComponent mi;
     mi.meshHandle = mesh;
     mi.materialIndex = material;
@@ -409,11 +389,8 @@ TEST_CASE("F16 41 T5: an attached decal becomes an attached row with the slot of
     ecs.addComponent(instance, MeshInstanceComponent(mi));
 
     const EntityID decal = ecs.createEntity();
-    TransformComponent decalTransform;
-    decalTransform.position = glm::vec3(0.0f);
-    decalTransform.scale = glm::vec3(0.8f, 0.8f, 0.5f);
-    decalTransform.updateMatrix();
-    ecs.addComponent(decal, TransformComponent(decalTransform));
+    ecs.addComponent(decal, TransformComponent{
+        .worldMatrix = Trs{.position = glm::vec3(0.0f), .scale = glm::vec3(0.8f, 0.8f, 0.5f)}.matrix()});
     DecalComponent component;
     component.channels = DECAL_CHANNEL_BASE_COLOR;
     component.attachedTo = ecs.ref(instance);
@@ -816,7 +793,7 @@ TEST_CASE("F16 41 T7: a dead, recycled or unslotted instance rejects its decal")
     CHECK(reuse.store.slotOf(reusedId) != ~0u);
     CHECK(reuse.ecs.incarnation(reusedId) != 0u);
     const TransformComponent& quad = reuse.ecs.getArray<TransformComponent>().get(reusedId);
-    CHECK(quad.position == glm::vec3(2.0f, 0.01f, 1.0f));
+    CHECK(glm::vec3(quad.worldMatrix[3]) == glm::vec3(2.0f, 0.01f, 1.0f));
 
     // Synthetic: attached to an entity without a store slot, and the control with a mesh.
     GpuScene scene;
@@ -829,9 +806,7 @@ TEST_CASE("F16 41 T7: a dead, recycled or unslotted instance rejects its decal")
     const u32 material = scene.addMaterial(placeholder, MaterialDescription{}, "t7", MaterialSupportReport{});
     const auto addTransform = [&ecs]() {
         const EntityID e = ecs.createEntity();
-        TransformComponent t;
-        t.updateMatrix();
-        ecs.addComponent(e, TransformComponent(t));
+        ecs.addComponent(e, TransformComponent{});
         return e;
     };
     const EntityID withMesh = addTransform();
@@ -1255,9 +1230,6 @@ std::vector<std::string> rowsKernelProblems(const std::string& source) {
 std::vector<std::string> hookSlotProblems(const std::string& source) {
     const std::string code = stripNonCode(source);
     std::vector<std::string> problems;
-    if (countOf(code, "decalSlotMask(") != 1) problems.emplace_back("decalSlotMask count");
-    const std::string maskLine = lineHolding(code, "decalMaskAt(");
-    if (maskLine.find("decalSlotMask(") == std::string::npos) problems.emplace_back("decalMaskAt line");
     if (countOf(code, "DECAL_FRAME_FLAG_SLOT_TEST") != 1) problems.emplace_back("DECAL_FRAME_FLAG_SLOT_TEST count");
     return problems;
 }
@@ -1282,10 +1254,10 @@ TEST_CASE("F16 41 T15a: decals.metal holds three kernels and the rows kernel is 
     CHECK_FALSE(rowsKernelProblems(replacedOnce(source, "kernel void decal_rows_resolve(", "kernel void decal_rows_other(")).empty());
 }
 
-TEST_CASE("F16 41 T15b: the hook filters the mask through decalSlotMask behind the frame flag") {
+TEST_CASE("F16 41 T15b: the hook takes the slot test from the frame flag") {
     const std::string source = readSource("shaders/decal_hook.h");
     CHECK(hookSlotProblems(source).empty());
-    // Canary: the statement of the base (no slot mask).
+    // Canary: a hook that never reads the flag.
     const std::string base = "static uint applyDecalParameters() {\n    const DecalMaskPair mask = decalMaskAt(f.tileMasks, f.tilesX, f.tilesY, in.pixel.x, in.pixel.y);\n}\n";
     CHECK_FALSE(hookSlotProblems(base).empty());
 }
@@ -1339,7 +1311,6 @@ std::vector<std::string> passesProblems(const std::string& source) {
 std::vector<std::string> lanePassesProblems(const std::string& source) {
     const std::string code = stripComments(source);
     std::vector<std::string> problems;
-    if (countOf(code, "checkRows(slot, *store_, motionSinCos_.data())") != 1) problems.emplace_back("checkRows");
     if (countOf(code, "setDecalRows(rows)") != 2) problems.emplace_back("setDecalRows");
     return problems;
 }
@@ -1412,6 +1383,7 @@ TEST_CASE("F16 41 T15c: decal_passes.cpp activates the rows pass, joins readines
 TEST_CASE("F16 41 T15d: the lane calls the rows check and gives both readers the rows") {
     const std::string source = readSource("src/app/engine_f16_decals.cpp");
     CHECK(lanePassesProblems(source).empty());
+    CHECK(countOf(stripComments(readSource("src/app/self_checks.cpp")), "checkRows(frame.slot, *modules_.store, motionSinCos)") == 1);
     CHECK_FALSE(lanePassesProblems(replacedOnce(source, "    if (directLighting_) directLighting_->setDecalRows(rows);\n", "")).empty());
 }
 

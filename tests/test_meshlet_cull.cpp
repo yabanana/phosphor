@@ -13,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 using namespace phosphor;
@@ -528,6 +529,50 @@ void checkList(const MeshletListRef& r, const std::vector<GPUMeshletCandidate>& 
     }
 }
 
+/// Random meshes, buckets and instances; every slot belongs to a bucket of its instance's mesh.
+std::pair<Scene, std::vector<SceneBucket>> randomBucketScene(Rng& rng) {
+    Scene s;
+    const u32 meshCount = 1 + rng.below(5);
+    for (u32 i = 0; i < meshCount; ++i) {
+        GPUMeshInfo m{};
+        m.meshletCount = rng.below(9); // 0 allowed
+        m.meshletOffset = i * 16;
+        s.meshes.push_back(m);
+    }
+    GPUMaterial normal{}, dbl{};
+    dbl.flags = MATERIAL_FLAG_DOUBLE_SIDED;
+    s.materials = {normal, dbl};
+    std::vector<SceneBucket> buckets;
+    u32 slot = 0;
+    const u32 bucketCount = 1 + rng.below(6);
+    for (u32 b = 0; b < bucketCount; ++b) {
+        SceneBucket bk;
+        bk.mesh = rng.below(meshCount);
+        bk.firstSlot = slot;
+        bk.capacity = 1 + rng.below(20);
+        bk.cull = CullClass::Back;
+        buckets.push_back(bk);
+        for (u32 i = 0; i < bk.capacity; ++i) {
+            GPUInstance in{};
+            in.meshIndex = bk.mesh;
+            in.materialIndex = rng.below(2);
+            in.flags = (rng.next() < 0.8f ? INSTANCE_FLAG_VALID : 0u) | (rng.next() < 0.3f ? INSTANCE_FLAG_MIRRORED : 0u);
+            s.instances.push_back(in);
+            s.flags.push_back(rng.next() < 0.7f ? 1u : 0u);
+        }
+        slot += bk.capacity;
+    }
+    return {s, buckets};
+}
+
+/// The same scene with every slot valid and visible: the frame with the most candidates.
+u32 mostCandidates(const Scene& s) {
+    std::vector<u32> allVisible(s.instances.size(), 1);
+    std::vector<GPUInstance> allValid = s.instances;
+    for (GPUInstance& in : allValid) in.flags |= INSTANCE_FLAG_VALID;
+    return buildCandidatesReference(allValid, s.meshes, s.materials, allVisible, static_cast<u32>(allValid.size())).total;
+}
+
 } // namespace
 
 TEST_CASE("meshlet cull: candidate and B lists (hand-made scene)") {
@@ -557,47 +602,47 @@ TEST_CASE("meshlet cull: candidate and B lists (hand-made scene)") {
 TEST_CASE("meshlet cull: candidate capacity bounds every frame") {
     Rng rng{0x424242ull};
     for (int trial = 0; trial < 50; ++trial) {
-        Scene s;
-        const u32 meshCount = 1 + rng.below(5);
-        for (u32 i = 0; i < meshCount; ++i) {
-            GPUMeshInfo m{};
-            m.meshletCount = rng.below(9); // 0 allowed
-            m.meshletOffset = i * 16;
-            s.meshes.push_back(m);
-        }
-        GPUMaterial normal{}, dbl{};
-        dbl.flags = MATERIAL_FLAG_DOUBLE_SIDED;
-        s.materials = {normal, dbl};
-        std::vector<SceneBucket> buckets;
-        u32 slot = 0;
-        const u32 bucketCount = 1 + rng.below(6);
-        for (u32 b = 0; b < bucketCount; ++b) {
-            SceneBucket bk;
-            bk.mesh = rng.below(meshCount);
-            bk.firstSlot = slot;
-            bk.capacity = 1 + rng.below(20);
-            bk.cull = CullClass::Back;
-            buckets.push_back(bk);
-            for (u32 i = 0; i < bk.capacity; ++i) {
-                GPUInstance in{};
-                in.meshIndex = bk.mesh;
-                in.materialIndex = rng.below(2);
-                in.flags = (rng.next() < 0.8f ? INSTANCE_FLAG_VALID : 0u) | (rng.next() < 0.3f ? INSTANCE_FLAG_MIRRORED : 0u);
-                s.instances.push_back(in);
-                s.flags.push_back(rng.next() < 0.7f ? 1u : 0u);
-            }
-            slot += bk.capacity;
-        }
-        const MeshletListRef r = buildCandidatesReference(s.instances, s.meshes, s.materials, s.flags, slot);
+        const auto [s, buckets] = randomBucketScene(rng);
+        const u32 slots = static_cast<u32>(s.instances.size());
+        const MeshletListRef r = buildCandidatesReference(s.instances, s.meshes, s.materials, s.flags, slots);
         const u64 cap = meshletCandidateCapacity(buckets, s.meshes);
         CHECK(cap >= r.total);
-        // All visible: the bound is reached exactly.
-        std::vector<u32> allVisible(slot, 1);
-        std::vector<GPUInstance> allValid = s.instances;
-        for (GPUInstance& in : allValid) in.flags |= INSTANCE_FLAG_VALID;
-        const MeshletListRef full = buildCandidatesReference(allValid, s.meshes, s.materials, allVisible, slot);
-        CHECK(full.total == cap);
+        CHECK(mostCandidates(s) == cap); // the bound is reached exactly
     }
+}
+
+TEST_CASE("rf.60.overflow-rule") {
+    CHECK_FALSE(meshletOverflowPossible(0, 1, false));
+    CHECK_FALSE(meshletOverflowPossible(7, 7, false));
+    CHECK(meshletOverflowPossible(8, 7, false));
+    CHECK(meshletOverflowPossible(7, 7, true));
+}
+
+TEST_CASE("rf.60.rule-covers-gate") {
+    Rng rng{0x60ull};
+    u32 open = 0, closed = 0;
+    for (int trial = 0; trial < 200; ++trial) {
+        const auto [s, buckets] = randomBucketScene(rng);
+        const u64 need = meshletCandidateCapacity(buckets, s.meshes);
+        const u64 capacity = 1 + rng.below(static_cast<u32>(need) + 8); // clamped below the need or not
+        if (meshletOverflowPossible(need, capacity, false)) {
+            ++open;
+        } else {
+            ++closed;
+            CHECK(mostCandidates(s) <= capacity); // the reference gate (meshlet_cand_scan) stays closed
+        }
+    }
+    CHECK(open > 0);
+    CHECK(closed > 0);
+}
+
+TEST_CASE("rf.60.masked-rule") {
+    GPUMaterial opaque{}, blend{}, cutOut{};
+    blend.flags = MATERIAL_FLAG_BLEND;
+    cutOut.alphaCutoff = 0.5f;
+    CHECK_FALSE(hasMaskedMaterial({}));
+    CHECK_FALSE(hasMaskedMaterial(std::array{opaque, blend}));
+    CHECK(hasMaskedMaterial(std::array{opaque, cutOut}));
 }
 
 TEST_CASE("meshlet cull: phase A / B decision order and flag gating") {

@@ -43,8 +43,8 @@ Shared layouts appended to gpu_types.h:
 | GPUProbeState | 32 B | bounded WORLD offset, state, generation, active age |
 | GPUProbeRay | 32 B | unit direction, signed distance, reflected linear radiance |
 | GPUProbeTraceExtra | 32 B | sampledLightCount, cacheUpdateCount, cacheCandidateCount, frameSeed, sunAngularRadius+pad |
-| GPURadianceCacheEntry | 64 B | full spatial/normal/direction key, RGB radiance, age/revisions |
-| GPUGiReservoir | 128 B | secondary area sample, source guides, sum/M/W, revisions |
+| GPURadianceCacheEntry | 44 B | full spatial/normal key, RGB radiance, age/cache epoch |
+| GPUGiReservoir | 104 B | secondary area sample, source guides, sum/M/W, view epoch |
 
 All textures and buffers originate in GpuMemory. No shader allocates storage.
 Use original/full geometry for quality validation; F9 proxy manifests are
@@ -142,8 +142,9 @@ intensity toggles, transforms and structure changes.
 
 ## Bounded radiance cache
 
-Key: floor(WORLD point / cellSize), oct16 normal bin, oct16 outgoing direction
-bin, plus exact geometry/light/material revisions and cache epoch. The shader
+Key: floor(WORLD point / cellSize) and oct16 normal bin (the value is emission
+plus Lambert, the same in every outgoing direction), plus the cache epoch,
+which advances on every geometry/light/material change. The shader
 uses cellSize=min(spacing)/4 (0.5m in the baseline); CPU config exposes the same
 value. Compare full keys after hashing. Open addressing examines at most
 probeLimit entries and chooses stale/empty lanes first, otherwise oldest
@@ -160,7 +161,7 @@ Performance experiments can parallelize it later, after functional evidence.
 Cache values are outgoing radiance at the SECONDARY hit toward the primary
 receiver, never primary radiance added as GI. A miss computes secondary
 Le+shadowed direct Lambertian+DDGI indirect diffuse. A lookup hit subtracts
-current Le before GI shading. Quantized spatial/normal/direction filtering is
+current Le before GI shading. Quantized spatial/normal filtering is
 an approximation: nearby materials/thin surfaces can share a key and require
 leak/error validation. DDGI remains selectable even if cache is rejected.
 
@@ -181,14 +182,14 @@ conditional positive-path estimator. A candidate with M>0 but no weight shades
 zero; it does not fall back to a nonzero DDGI result to hide the rejected path.
 
 Reconnection preserves a fixed WORLD-space secondary endpoint and AREA measure,
-so area->area Jacobian J=1. Dynamic geometry/light/material/global revisions
-and secondary instance generations invalidate reused paths; no unsupported
+so area->area Jacobian J=1. Dynamic geometry/light/material/global changes
+reset the history and secondary instance generations invalidate reused paths; no unsupported
 deformation Jacobian is invented. Each shift re-traces RT_MASK_INDIRECT with
 any-hit alphaLOD0 and WORLD W&B endpoint bias. Temporal reprojection uses the
 existing current->previous PIXEL motion; stored source WORLD point/normal
 reject disocclusion. Four adjacent spatial neighbors use distinct IO buffers.
-History age <32, history M contribution <=32, normal cosine0.95 and spacing-
-relative position tolerances are declared experimental. ViewRevision is the
+The history M cap (GI_HISTORY_M_CAP), normal cosine0.95 and spacing-relative
+position tolerances are declared experimental. ViewRevision is the
 per-view signal epoch; root must not share previous reservoirs across views.
 
 Basic reuse weight = target_receiver(y)*W_source*M_source;
@@ -286,13 +287,17 @@ Vulkan is reference only; no Vulkan backend or build is introduced.
 Parent integration amendment (NON VERIFIED): emissive records now include three live raster vertex indices and a geometryValid flag (96 B total); light_emissive_update additionally reads current GPUVertex buffer6, while updateParams.pad names its vertex count. Local positions/UV remain the portable oracle/export metadata. Geometry maintenance therefore changes world emitter sampling in the same frame. DI identity/domain revision is separate from full radiance content revision; GI invalidates on the latter.
 
 
-Integration correction: reservoir age describes the complete incorporated reuse
-chain. Every counted source advances it to max(destination.age, source.age+1),
-saturated at32, including zero/blocked histories and when a fresh endpoint wins.
-The previous selected-endpoint age caused selection-dependent expiry and biased
-even same-receiver IID reuse. Both32 limits stay unchanged. The corresponding
-finite-state CPU regression isolates this effect; correcting it does not remove
-the separately documented GI bias from differing visibility/support domains.
+History has no age limit. Each merge counts at most GI_HISTORY_M_CAP=16 of a
+source's proposals, zero and blocked ones included, so with one fresh path per
+frame the share of mass older than k frames is at most (16/17)^k. An age limit
+expires every pixel of a static image together, because a reset starts them
+together. The cap is half the former 32 because a reservoir never re-evaluates
+its secondary radiance, and samples taken before the probes converge must be
+forgotten: after 32 frames the older share is below 15%
+(rf.24a.reset_is_forgotten). No expiry may depend on which
+endpoint won, which biases even same-receiver IID reuse
+(rf.24a.iid_reuse_stays_unbiased). This does not remove the separately
+documented GI bias from differing visibility/support domains.
 
 Independent leakage negative: `--debug-gi-no-visibility` requires enabled GI and
 `--debug-lighting N>0`, and cannot combine with a GI state-corruption negative.
@@ -314,7 +319,7 @@ The current task-by-task ledger is
 F12.1–F12.5 table. **The phase remains open and ROADMAP is unchanged.**
 
 DDGI/cache/ReSTIR/emissive/export are connected. F13 rough-reflection fallback
-reads the same directional cache at its reconstructed secondary SSR hit; this
+reads the same cache at its reconstructed secondary SSR hit; this
 is a real consumer, while its independent physical qualification remains a
 separate open item. Geometry epochs preserve learned probe offsets across
 radiometric changes; the corresponding source correction is integrated even

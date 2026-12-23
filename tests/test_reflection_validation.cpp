@@ -41,9 +41,10 @@ TEST_CASE("F13 mirror fixture has offscreen emitter with independently predictab
     const auto camera=f.getDefaultCamera();
     const auto& emitter=std::as_const(ecs).getComponent<TransformComponent>(f.emissivePanel());
     const glm::dvec3 toward=glm::normalize(glm::dvec3(camera.target-camera.position));
-    CHECK(glm::dot(glm::dvec3(emitter.position-camera.position),toward)<0); // Behind eye.
+    const glm::vec3 at(emitter.worldMatrix[3]);
+    CHECK(glm::dot(glm::dvec3(at-camera.position),toward)<0); // Behind eye.
     // Independent ideal plane z=0 reflection geometry: virtual emitter z=-z.
-    const glm::dvec3 virtualEmitter(emitter.position.x,emitter.position.y,-emitter.position.z),eye(camera.position);
+    const glm::dvec3 virtualEmitter(at.x,at.y,-at.z),eye(camera.position);
     const glm::dvec3 ray=virtualEmitter-eye;
     const double t=-eye.z/ray.z;
     const auto mirrorPoint=eye+t*ray;
@@ -51,7 +52,7 @@ TEST_CASE("F13 mirror fixture has offscreen emitter with independently predictab
     CHECK(mirrorPoint.y>0);CHECK(mirrorPoint.y<3.4);
     const auto incoming=glm::normalize(mirrorPoint-eye);
     const auto reflected=incoming-2*glm::dot(incoming,glm::dvec3(0,0,1))*glm::dvec3(0,0,1);
-    CHECK(glm::dot(reflected,glm::normalize(glm::dvec3(emitter.position)-mirrorPoint))==doctest::Approx(1));
+    CHECK(glm::dot(reflected,glm::normalize(glm::dvec3(at)-mirrorPoint))==doctest::Approx(1));
 }
 TEST_CASE("F13 emissive step and camera cut are tracked and deterministic") {
     ECS ecs;GpuScene scene;test::NullTextureManager textures;ReflectionValidation moving{"moving-light"};moving.setup(ecs,scene,textures);
@@ -74,8 +75,8 @@ TEST_CASE("F13.1 rough-emitter fixture: rough conductors facing a visible emitte
     CHECK(m.emissiveFactor==glm::vec3(2.5f));CHECK(m.baseColorFactor==glm::vec4(0,0,0,1));CHECK_FALSE(m.doubleSided);
     const auto& panel=std::as_const(ecs).getComponent<TransformComponent>(e);const auto camera=f.getDefaultCamera();
     // The emitting side (+Y rotated about X) faces the camera, in front of it.
-    const glm::vec3 normal=panel.rotation*glm::vec3(0,1,0);
-    CHECK(glm::dot(normal,camera.position-panel.position)>0);CHECK(panel.position.z<camera.position.z);
+    const glm::vec3 normal=glm::mat3(panel.worldMatrix)*glm::vec3(0,1,0),at(panel.worldMatrix[3]);
+    CHECK(glm::dot(normal,camera.position-at)>0);CHECK(at.z<camera.position.z);
     std::vector<float> roughness;
     for(auto id:f.entities())if(id!=e&&ecs.hasComponent<MeshInstanceComponent>(id)){
         const auto& floor=std::as_const(ecs).getComponent<MaterialComponent>(id);
@@ -94,8 +95,8 @@ TEST_CASE("F13.5 probe-box fixture: a closed emissive room around the camera and
         const auto& m=std::as_const(ecs).getComponent<MaterialComponent>(id);const auto& t=std::as_const(ecs).getComponent<TransformComponent>(id);
         if(m.emissiveFactor!=glm::vec3(0)){++walls;CHECK(m.baseColorFactor==glm::vec4(0,0,0,1));
             // Every emitting face points into the room, toward its centre.
-            CHECK(glm::dot(t.rotation*glm::vec3(0,1,0),centre-t.position)>0);}
-        else{CHECK(m.metallicFactor==1);CHECK(t.position.y==0);roughness.push_back(m.roughnessFactor);}
+            CHECK(glm::dot(glm::mat3(t.worldMatrix)*glm::vec3(0,1,0),centre-glm::vec3(t.worldMatrix[3]))>0);}
+        else{CHECK(m.metallicFactor==1);CHECK(t.worldMatrix[3].y==0);roughness.push_back(m.roughnessFactor);}
     }
     CHECK(walls==5);CHECK(roughness==std::vector<float>{0.04f,0.3f,0.6f,0.9f});
     SceneStore store;store.sync(ecs,scene);
@@ -124,28 +125,36 @@ TEST_CASE("Opaque wide-emission fixture has an independent constant-radiance ref
     CHECK(capture.z>0.05f);CHECK(capture.z<20); // The emissive front is visible from the probe.
     for(auto id:f.entities())if(id!=e&&ecs.hasComponent<MeshInstanceComponent>(id)) {
         const auto& anchor=std::as_const(ecs).getComponent<TransformComponent>(id);
-        CHECK(anchor.position.z>camera.position.z); // Never affects the primary radiance oracle.
+        CHECK(anchor.worldMatrix[3].z>camera.position.z); // Never affects the primary radiance oracle.
     }
     // Geometric coverage is independent of renderer projection code: a 60deg
     // perspective at z=4 and 16:9 has half-width <4.2, inside the 8m plane.
-    CHECK(t.scale==glm::vec3(16,1,16));CHECK(camera.position==glm::vec3(0,0,4));
+    CHECK(t.worldMatrix==(Trs{.rotation=glm::angleAxis(glm::pi<float>()*.5f,glm::vec3(1,0,0)),.scale={16,1,16}}.matrix()));CHECK(camera.position==glm::vec3(0,0,4));
     CHECK(4*std::tan(3.14159265358979323846/6)*16/9<8);
     const auto before=t.worldMatrix;f.update(1,ecs);
     CHECK(std::as_const(ecs).getComponent<TransformComponent>(e).worldMatrix==before);
     CHECK(std::as_const(ecs).getComponent<MaterialComponent>(e).emissiveFactor==glm::vec3(368640,128,64));
 }
 
+TEST_CASE("rf.90a.unchanged_pose_is_not_marked") {
+    ECS ecs;GpuScene scene;test::NullTextureManager textures;ReflectionValidation f{"disocclusion"};f.setup(ecs,scene,textures);
+    ecs.endFrame();
+    f.update(1.f/60.f,ecs); // the wall holds its first pose for two seconds
+    CHECK(std::as_const(ecs).getArray<TransformComponent>().changes().empty());
+    f.update(2.5f,ecs);
+    CHECK(std::as_const(ecs).getArray<TransformComponent>().changes().changed.size()==1);
+}
 TEST_CASE("F13 physical AO temporal fixture preserves receiver and steps its only wall once") {
     ECS ecs;GpuScene scene;test::NullTextureManager textures;ReflectionValidation f{"ao-temporal-wall"};f.setup(ecs,scene,textures);
     const auto receiver=std::as_const(ecs).getComponent<TransformComponent>(f.mirror());
     const auto initialWall=std::as_const(ecs).getComponent<TransformComponent>(f.occluder());
-    CHECK(receiver.position==glm::vec3(0));CHECK(initialWall.position.x==doctest::Approx(.8));
+    CHECK(glm::vec3(receiver.worldMatrix[3])==glm::vec3(0));CHECK(initialWall.worldMatrix[3].x==doctest::Approx(.8));
     CHECK(std::as_const(ecs).getComponent<MaterialComponent>(f.occluder()).doubleSided);
     FrameScene frame;extractFrameScene(ecs,scene,frame);CHECK(frame.instances.size()==2);CHECK(frame.lights.empty());
     for(u32 ordinal=0;ordinal<64;++ordinal){
         f.update(0,ecs);f.update(1.f/60.f,ecs);CHECK(f.aoTemporalOrdinal()==ordinal);
         const auto& wall=std::as_const(ecs).getComponent<TransformComponent>(f.occluder());
-        CHECK(wall.position.x==doctest::Approx(ordinal<32?.8f:8.f));
+        CHECK(wall.worldMatrix[3].x==doctest::Approx(ordinal<32?.8f:8.f));
         CHECK(std::as_const(ecs).getComponent<TransformComponent>(f.mirror()).worldMatrix==receiver.worldMatrix);
     }
     const auto camera=f.getDefaultCamera();CHECK(camera.position==glm::vec3(0,0,3));CHECK(camera.target==glm::vec3(0));CHECK_FALSE(camera.orbit);

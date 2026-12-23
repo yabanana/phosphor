@@ -1,4 +1,5 @@
 #include "platform/metal/mesh_renderer.h"
+#include "options/launch_options.h"
 #include "renderer/feature_serve.h"
 
 #include <chrono>
@@ -244,7 +245,16 @@ void MeshRenderer::loadScene(const SceneStore& store, const GpuScene& scene) {
     width_ = height_ = 0;
     structureVersion_ = store.structureVersion();
     ensureCapacity(meshletCandidateCapacity(store.buckets(), scene.meshInfos()), store.slotCapacity());
+    updateMaskedMaterials(store);
     prewarmAlphaVariants(store.vertexColorInUse(), store.textureTransformInUse()); // F16.43 (G43b review item 4)
+}
+
+void MeshRenderer::updateMaskedMaterials(const SceneStore& store) {
+    const bool masked = hasMaskedMaterial(store.materials());
+    if (masked != maskedMaterials_) {
+        maskedMaterials_ = masked;
+        ++version_; // the graph declares other passes
+    }
 }
 
 bool MeshRenderer::unionPipelinesReady(u32 target) {
@@ -287,6 +297,14 @@ void MeshRenderer::ensureCapacity(u64 capacity, u32 slotCount) {
                         ? std::min<u64>(grow(capacity_, std::max<u64>(capacity, 1)), VISIBILITY_CLUSTER_LIMIT / 2)
                         : grow(capacity_, std::max<u64>(capacity, 1));
     const u32 slot = static_cast<u32>(grow(slotCap_, std::max<u32>(slotCount, 1)));
+    // These controls empty a list capacity on their own (prepareFrame).
+    const bool forced = options_.corrupt == MeshletCorruption::Count || options_.corrupt == MeshletCorruption::TCount ||
+                        options_.corrupt == MeshletCorruption::OCount;
+    const bool overflow = meshletOverflowPossible(capacity, cap, forced);
+    if (overflow != overflowPossible_) {
+        overflowPossible_ = overflow;
+        ++version_; // the graph declares other passes
+    }
     if (cap == capacity_ && slot == slotCap_ && frames_[0].candidates) return;
     // Structure change (never expected in measured frames): new lists, old
     // ones released once the frames in flight are done.
@@ -303,7 +321,8 @@ void MeshRenderer::ensureCapacity(u64 capacity, u32 slotCount) {
             swap(f.bFlags, cap * sizeof(u32), "Meshlet B flags");
             swap(f.bList, cap * sizeof(GPUMeshletCandidate), "Meshlet B list");
             swap(f.bSums, candGroups * 3 * sizeof(u32), "Meshlet B sums");
-            swap(f.decisions, cap * 2 * sizeof(u32), "Meshlet decisions (self-check)");
+            // Bound by every draw, written only on check frames (MESHLET_CULL_RECORD).
+            swap(f.decisions, options_.checks ? cap * 2 * sizeof(u32) : 0, "Meshlet decisions (self-check)");
         }
         if (slot != slotCap_ || !f.groupSums) swap(f.groupSums, groups * 3 * sizeof(u32), "Meshlet group sums");
         if (!f.ranges) {
@@ -334,22 +353,25 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
         structureVersion_ = store.structureVersion();
         ensureCapacity(meshletCandidateCapacity(store.buckets(), scene.meshInfos()), store.slotCapacity());
     }
+    if (store.materialsChanged()) updateMaskedMaterials(store);
     prepareTransparentList(params); // F16 ticket 08
     const u32 allocationWidth = params.allocationWidth ? params.allocationWidth : params.width;
     const u32 allocationHeight = params.allocationHeight ? params.allocationHeight : params.height;
     if (hiz_->resize(allocationWidth, allocationHeight))
         frame_.historyValid = false;
-    if (allocationWidth != width_ || allocationHeight != height_ || !check_.depth) {
-        GpuMemory& m = context_.memory();
-        for (MTL::Buffer** b : {&check_.history, &check_.current, &check_.next, &check_.depth}) {
-            if (*b) m.release(*b, MemoryCategory::Other);
+    if (allocationWidth != width_ || allocationHeight != height_) {
+        if (options_.checks) {
+            GpuMemory& m = context_.memory();
+            for (MTL::Buffer** b : {&check_.history, &check_.current, &check_.next, &check_.depth}) {
+                if (*b) m.release(*b, MemoryCategory::Other);
+            }
+            const u64 pyramid = std::max<u64>(hiz_->readbackBytes(), 16);
+            check_.history = m.newBuffer(pyramid, MTL::ResourceStorageModeShared, MemoryCategory::Other, "Meshlet check history");
+            check_.current = m.newBuffer(pyramid, MTL::ResourceStorageModeShared, MemoryCategory::Other, "Meshlet check current");
+            check_.next    = m.newBuffer(pyramid, MTL::ResourceStorageModeShared, MemoryCategory::Other, "Meshlet check next");
+            check_.depth = m.newBuffer(u64(allocationWidth) * allocationHeight * 4, MTL::ResourceStorageModeShared,
+                                       MemoryCategory::Other, "Meshlet check depth");
         }
-        const u64 pyramid = std::max<u64>(hiz_->readbackBytes(), 16);
-        check_.history = m.newBuffer(pyramid, MTL::ResourceStorageModeShared, MemoryCategory::Other, "Meshlet check history");
-        check_.current = m.newBuffer(pyramid, MTL::ResourceStorageModeShared, MemoryCategory::Other, "Meshlet check current");
-        check_.next    = m.newBuffer(pyramid, MTL::ResourceStorageModeShared, MemoryCategory::Other, "Meshlet check next");
-        check_.depth = m.newBuffer(u64(allocationWidth) * allocationHeight * 4, MTL::ResourceStorageModeShared,
-                                   MemoryCategory::Other, "Meshlet check depth");
         width_ = allocationWidth;
         height_ = allocationHeight;
     }
@@ -381,12 +403,13 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     }
     if (options_.debugView == MeshletDebugView::Cull) p.flags |= MESHLET_CULL_DEBUG_ALL;
     if (readback_) p.flags |= MESHLET_CULL_RECORD;
-    p.corruptId = params.corrupt == MeshletCorruption::Id ? 1u : 0u;
+    const MeshletCorruption corrupt = frameCorruption();
+    p.corruptId = corrupt == MeshletCorruption::Id ? 1u : 0u;
     // Count corruption: a capacity one short of this frame's need forces the
     // overflow path (the indexed fallback must still draw the whole frame).
-    if (params.corrupt == MeshletCorruption::Count) p.candidateCapacity = 0;
+    if (corrupt == MeshletCorruption::Count) p.candidateCapacity = 0;
     // F16 ticket 08: tcount empties only the transparent capacity (the new kernels read corruptId 2; the base ones never run with it).
-    if (frame_.transparentList && params.corrupt == MeshletCorruption::TCount) p.corruptId = MESHLET_CORRUPT_TCOUNT;
+    if (frame_.transparentList && corrupt == MeshletCorruption::TCount) p.corruptId = MESHLET_CORRUPT_TCOUNT;
     // F16 ticket 11: --debug-transparency-corrupt unsorted keeps the transparent list in slot order (OIT-5's control); only a
     // frame that runs the list carries the bit, so every other frame's parameters are unchanged.
     if (frame_.transparentList && params.transparentUnsorted) p.flags |= MESHLET_CULL_TRANSPARENT_UNSORTED;
@@ -398,14 +421,14 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     // only on a frame that runs the list.  Second review item 1(a): only requestTransparentKernels grows the order ICBs (the load, or
     // the engine's request in the activation accounting of this frame); a frame above them throws instead of allocating unlisted.
     tOrderCommands_ = frame_.transparentList
-                          ? transparentOrderFrameCommands(tOrderBound_.frame, slotCount_, params.corrupt == MeshletCorruption::OCount)
+                          ? transparentOrderFrameCommands(tOrderBound_.frame, slotCount_, corrupt == MeshletCorruption::OCount)
                           : 0u;
     if (tOrderCommands_ > tOrderIcbCap_)
         throw std::logic_error("Transparent order ICB below the frame's commands (F16 closure, review R1)");
     p.transparentOrderCommands = tOrderCommands_;
     // ocount also forces the overflow path (count's capacity 0): the detection control (guard = detection, bound proven).
-    if (params.corrupt == MeshletCorruption::OCount) p.candidateCapacity = 0;
-    corruptDepth_ = params.corrupt == MeshletCorruption::Depth;
+    if (corrupt == MeshletCorruption::OCount) p.candidateCapacity = 0;
+    corruptDepth_ = corrupt == MeshletCorruption::Depth;
     {
         const UploadRing::Slice s = context_.frameUploads().allocate(sizeof(p));
         std::memcpy(s.cpu, &p, sizeof(p));
@@ -578,7 +601,7 @@ rg::TextureRef MeshRenderer::addRasterPasses(rg::RenderGraph& graph, rg::Texture
             encodeRaster(static_cast<MTL4::RenderCommandEncoder *>(ctx.encoder()), MESHLET_PHASE_A);
         });
     const auto addAlpha = [&](u32 phase) {
-        if (!options_.visibility)
+        if (!options_.visibility || !maskedMaterials_)
             return;
         graph.addPass(
             phase == 0 ? "Visibility alpha A" : "Visibility alpha B", PassType::Raster,

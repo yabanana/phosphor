@@ -7,14 +7,11 @@
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/shadow_passes.h"
 #include "platform/metal/transparency_passes.h" // F16 ticket 33b: the particle draw
-#include "renderer/particle_check.h"
-#include "renderer/particle_order_reference.h"
 #include "renderer/particle_step_control.h"
 #include "renderer/scene_store.h" // F16 ticket 35a: slotCapacity
 #include "scene/camera.h"
 #include "testbench/testbench.h"
 
-#include <cstdio>
 #include <memory>
 
 namespace phosphor {
@@ -96,26 +93,6 @@ void Engine::consumeF16Particles(u32 slot) {
         LOG_ERROR("Particle step: the counters of slot %u are not consistent (the GPU did not write the step, or dropped != sum of dropped[e])", slot);
         exitCode_ = 1;
     }
-}
-
-bool Engine::checkF16Particles() {
-    // The cadence of --debug-gpu-scene: frame 599 for N = 600, every frame for N = 1.
-    if (!particles_ || options_.debugParticles == 0 || (presentedFrames_ + 1) % options_.debugParticles != 0) return true;
-    const ParticlePasses::CheckOutcome outcome = particles_->check(presentedFrames_);
-    if (!outcome.checked) return true; // nothing was stepped this frame: no line
-    // stdout: brief 31c's backend and the controls read this line.
-    std::printf("%s\n", formatParticleCheckLine(outcome.result, outcome.order).c_str());
-    std::fflush(stdout);
-    if (!outcome.dumpError.empty()) {
-        LOG_ERROR("Particle check: --debug-particles-dump: %s", outcome.dumpError.c_str());
-        return false;
-    }
-    return outcome.result.pass() && outcome.order.pass();
-}
-
-void Engine::printF16ParticleSummary() const {
-    if (particles_ && particles_->checks() > 0)
-        std::printf("%s\n", formatParticleSummary(particles_->checks(), particles_->checkFailures()).c_str());
 }
 
 void Engine::fillF16ParticleReport(ParticlesReport& report) const {

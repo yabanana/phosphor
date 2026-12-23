@@ -24,7 +24,11 @@ private:
     static constexpr u32 GRID_SIZE = 10;
 
     std::vector<EntityID> entities_;
-    std::vector<EntityID> sphereEntities_; // subset for rotation
+    struct Sphere {
+        EntityID entity;
+        glm::vec3 position;
+    };
+    std::vector<Sphere> spheres_; // subset for rotation
     float rotationAngle_ = 0.0f;
 };
 

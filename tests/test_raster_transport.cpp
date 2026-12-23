@@ -8,7 +8,7 @@
 // Every expected value is typed from ticket 25 / decision 07 / brief 26, never produced by the code under test.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h" // F16.43 decision C: opaqueLightingReceivers
+#include "options/launch_options.h" // F16.43 decision C: opaqueLightingReceivers
 #include "pipeline/pipeline_desc.h"
 #include "renderer/gpu_types.h"
 #include "renderer/oit_composite_math.h"
@@ -866,7 +866,7 @@ bool hostOk(const HostCode& h) {
     return inOrderOnce(litReady, {"if(burst_&&!(pipelines_.isFinal(burstMesh_)&&pipelines_.render(burstMesh_)!=nullptr))returnfalse;",
                                   "if(!rasterTransportServable())returnfalse;", "returnpipelines_.isFinal(pair->mesh)"}) &&
            inOrderOnce(litReadyFor, {"constu32mask=transparencyLitMask(featureUnion);", "if(!rasterTransportReadyFor(listBits))returnfalse;",
-                                     "for(constLitPipelines&known:lit_)"}) &&
+                                     "constLitPipelines*known=findPair(mask,listBits);"}) &&
            inOrderOnce(encode, {"dispatchThreadsPerTile(", "if(drawEncoded())bindRasterTransport(ctx);", "if(drawEncoded())encodeTransparentDraws(enc);"}) &&
            inOrderOnce(addToGraph, {"declareSunRayReads(reads);", "declareSunCsmReads(reads);", "declareRasterTransportRead(reads);", "giRefs_=giReads();",
                                     "[this](rg::PassContext&ctx){encodeComposite(ctx);},reads);"}) &&

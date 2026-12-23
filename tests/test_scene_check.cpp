@@ -44,11 +44,10 @@ struct Fixture {
         EntityID parent = INVALID_ENTITY;
         for (u32 i = 0; i < 40; ++i) {
             const EntityID e = ecs.createEntity();
-            TransformComponent t;
+            Trs t;
             t.position = glm::vec3(float(i % 8) * 3.0f - 12.0f, 0.0f, -10.0f - float(i / 8) * 4.0f);
             if (i == 7) t.scale = glm::vec3(-1.0f, 1.0f, 1.0f); // mirrored
-            t.updateMatrix();
-            ecs.addComponent(e, std::move(t));
+            ecs.addComponent(e, TransformComponent{.worldMatrix = t.matrix()});
             MeshInstanceComponent m;
             m.meshHandle    = mesh;
             m.materialIndex = 0;

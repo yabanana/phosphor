@@ -44,15 +44,14 @@ Blender OCIO or a complete ACES color-management pipeline.
 | Specular albedo | RGBA16Float | Schlick Fresnel from F0 and N·V, including metal base color. |
 | Motion | RG16Float | Current → previous, in input pixels, +X right/+Y down, without raster jitter. Includes camera and object motion. Invalid/new instances produce zero. |
 | Depth | Depth32Float | Reverse Z: zero background/far, one near. |
-| Reactive | R8Unorm | 1 invalid history or background; 0.75 alpha-tested or transmissive; under blended coverage raised to max(existing, min(1 − ΠT, 0.9)) with the MetalFX temporal scaler and to 1 with the MetalFX temporal denoised scaler (excluded mode, B3); additive coverage does not raise it; 0 stable opaque. |
+| Reactive | R8Unorm | 1 invalid history or background; 0.75 alpha-tested or transmissive; under blended coverage raised to max(existing, min(1 − ΠT, 0.9)) with the MetalFX temporal scaler; additive coverage does not raise it; 0 stable opaque. |
 
 The compute baseline stores HDR/guides in device textures; it does not claim
 that all shading remains in tile memory. The indexed overflow fallback writes
 these same signals through raster attachments. Opaque and alpha-tested draws
 are separate in each culling phase. F16 draws blended surfaces after both
 phases in the Transparency pass; its composite writes no depth and no motion and
-rewrites the reactive mask only with the MetalFX temporal or temporal denoised
-scaler, never natively.
+rewrites the reactive mask only with the MetalFX temporal scaler, never natively.
 
 The material classifier creates bounded lists of 16×16 tiles for four feature
 classes (normal mapping/emission), with a generic resolve available. F15.2
@@ -96,13 +95,12 @@ Three upload slots are distinct from up to four temporal views. Every view has
 its own previous poses, Hi-Z data, exposure and MetalFX scaler. Entity
 incarnations prevent a recycled GPU slot from inheriting another object's
 motion. The common history registry tracks validity, extent, generation and
-last logical reader/writer. Hi-Z stores its jittered matrix; reconstruction
+sample count. Hi-Z stores its jittered matrix; reconstruction
 stores an unjittered matrix. Scene changes, camera cuts, resize, input extent
 changes and successful shader-generation changes invalidate the relevant history.
 
 The current backend uses an ordered graphics timeline and conservative GPU
-retirement. A registry submission stamp is not CPU proof of GPU completion.
-Graph dependencies and the MetalContext events/fences order resource reuse;
+retirement. Graph dependencies and the MetalContext events/fences order resource reuse;
 feedback callbacks are drained separately before context destruction. A GPU
 failure is sticky and causes a nonzero process exit. A GPU timeout fails closed
 instead of recycling resources that may still be active.

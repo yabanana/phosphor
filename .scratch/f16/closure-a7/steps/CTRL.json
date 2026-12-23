@@ -420,7 +420,7 @@
   "row": 18,
   "type": "patch-run",
   "patch": "tools/f16_battery/patches/31c.e.patch",
-  "patch_sha256": "b56a8405b4f2618367c8134517acaeae6f61453f48e321ab248c06a646f363c9",
+  "patch_sha256": "70a844417ddd2e7422d0ca128aa83d6c2a4946b7da6452c1b02b945afa12a5ca",
   "base": "root",
   "run": {
    "type": "f16-run",
@@ -516,7 +516,7 @@
   "row": 18,
   "type": "patch-run",
   "patch": "tools/f16_battery/patches/34.c-fixture.patch",
-  "patch_sha256": "1f418c99fb1e332b3added7bfe93c6b97605b7bf2d714f1c2323c015267a9113",
+  "patch_sha256": "a7d6b9aed08b5356611b22b90787a9384a3eda7cf45fda5e46c07f8fc403544f",
   "base": "root",
   "run": {
    "type": "f16-run",
@@ -539,7 +539,7 @@
   "row": 18,
   "type": "patch-run",
   "patch": "tools/f16_battery/patches/34.c.patch",
-  "patch_sha256": "67cd3fff4ac2fdf509b91e4207f3614ba74e8504b28ee01fbdc425499a031e7a",
+  "patch_sha256": "dea9a038965326434d5985ea67a73fc0b3ae6ac7b3fcc24aa8bd5455eb00eac6",
   "base": "root",
   "run": {
    "type": "f16-run",

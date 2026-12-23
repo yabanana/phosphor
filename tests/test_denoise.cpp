@@ -169,6 +169,26 @@ TEST_CASE("F13.6 specular atrous weight is bounded by the reflection lobe"){
     CHECK(denoiseSpatialWeight(a,b,2,2,1,d)==doctest::Approx(denoiseSpatialWeight(a,a,2,2,1,d)));
 }
 
+TEST_CASE("rf.84.weights-match-the-frozen-formula"){
+    // The formula is typed here on purpose: it is the independent reference of the shared weight functions.
+    for(const u32 signal:{DENOISE_SIGNAL_DI,DENOISE_SIGNAL_SPECULAR})for(const u32 step:{1u,4u}){
+        auto p=denoiseParameters({},4,4,signal,0,1,1,false);p.atrousStep=step;
+        for(const float angle:{0.f,.003f,.05f,.15f})for(const float depthB:{3.f,3.03f,2.9f})for(const float luminanceB:{2.f,2.5f})
+        for(const float variance:{0.f,.5f})for(const float roughA:{.04f,.2f,.8f})for(const float roughB:{.04f,.25f,.8f}){
+            auto a=receiver();a.viewDirection[2]=1;a.roughness=roughA;auto b=a;b.roughness=roughB;b.depth=depthB;
+            b.geometricNormal[0]=b.viewDirection[0]=std::sin(angle);b.geometricNormal[2]=b.viewDirection[2]=std::cos(angle);
+            const float cosine=std::cos(angle);
+            const float normal=std::pow(cosine,p.normalPhi);
+            const float depth=std::exp(-std::abs(3.f-depthB)/std::max(1e-6f,p.depthThreshold*std::max(3.f,depthB)*float(step)));
+            const float luminance=std::exp(-std::abs(2.f-luminanceB)/(p.luminancePhi*std::sqrt(std::max(variance,p.varianceFloor))+1e-6f));
+            const float alpha=std::max(roughA*roughA,.002f);
+            const float roughness=signal!=DENOISE_SIGNAL_SPECULAR?1.f:
+                std::exp(-std::abs(roughA-roughB)/std::max(p.roughnessThreshold,1e-6f))*std::exp(-(1-cosine)/(alpha*alpha));
+            CHECK(denoiseSpatialWeight(a,b,2,luminanceB,variance,p)==doctest::Approx(normal*depth*luminance*roughness).epsilon(1e-4));
+        }
+    }
+}
+
 TEST_CASE("F13.6 soft change keeps history only inside the current neighbourhood"){
     DenoiseSettings settings;auto p=denoiseParameters(settings,4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);const auto s=receiver();const auto sp=spec();
     auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},sp);REQUIRE(h.valid);for(int i=0;i<8;++i)h=denoiseTemporal(s,glm::vec3(1),h,p,{},{},sp);
@@ -576,16 +596,31 @@ TEST_CASE("F15.1 (ticket 13) an endpoint-matched candidate skips the receiver ge
     DenoiseLobeGuide coat=glass;coat.transmissionFactor=0.0f;auto reflectBranch=m;reflectBranch.flags&=~SPECULAR_SAMPLE_LOBE_KEY_MASK;CHECK_FALSE(denoiseCompatible(s,h,p,reflectBranch,&coat,false)); // another lobe key
     auto reset=p;reset.flags|=DENOISE_RESET;CHECK_FALSE(denoiseCompatible(s,h,reset,m,&glass,false));
 }
+TEST_CASE("rf.84.smooth-endpoint-skips-surface-tests"){
+    const auto p=denoiseParameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);const auto s=receiver();
+    const auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},spec());
+    auto tilted=s;tilted.shadingNormal[0]=.8f;tilted.shadingNormal[2]=.6f;
+    const auto next=[&](EndpointMatch match){return denoiseTemporal(tilted,glm::vec3(1),h,p,{},{},spec(),-1,glm::vec3(0),glm::vec3(-1),nullptr,match).length;};
+    CHECK(next(EndpointMatch::None)==1);CHECK(next(EndpointMatch::Smooth)==2);
+}
+TEST_CASE("rf.84.rough-endpoint-keeps-the-soft-test"){
+    auto p=denoiseParameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);const auto s=receiver();
+    const auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},spec());
+    p.flags|=DENOISE_SOFT_CHANGE;
+    auto tilted=s;tilted.shadingNormal[0]=.8f;tilted.shadingNormal[2]=.6f;
+    const auto next=[&](float radiance,EndpointMatch match){return denoiseTemporal(tilted,glm::vec3(radiance),h,p,{},{},spec(),-1,glm::vec3(radiance),glm::vec3(.05f),nullptr,match).length;};
+    CHECK(next(1,EndpointMatch::Rough)==2);CHECK(next(3,EndpointMatch::Rough)==1);CHECK(next(3,EndpointMatch::Smooth)==2);
+}
 TEST_CASE("F15.1 (ticket 13) an endpoint-matched history blends at 1 / maxHistory once its length reaches the cap"){
     DenoiseLobeGuide glass;glass.ior=1.5f;glass.transmissionFactor=1.0f;DenoiseSettings settings;const auto p=denoiseParameters(settings,4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);
     const auto s=receiver();const auto m=endpointSample(41u,.25f,-.5f,.125f);
-    DenoiseHistory h{};for(u32 i=0;i<settings.maxHistory+4;++i)h=denoiseTemporal(s,glm::vec3(0),h,p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,true);
+    DenoiseHistory h{};for(u32 i=0;i<settings.maxHistory+4;++i)h=denoiseTemporal(s,glm::vec3(0),h,p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,EndpointMatch::Smooth);
     REQUIRE(h.length==settings.maxHistory);
-    const auto surface=denoiseTemporal(s,glm::vec3(1),h,p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,false);
-    const auto matched=denoiseTemporal(s,glm::vec3(1),h,p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,true);
+    const auto surface=denoiseTemporal(s,glm::vec3(1),h,p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass);
+    const auto matched=denoiseTemporal(s,glm::vec3(1),h,p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,EndpointMatch::Smooth);
     CHECK(surface.color[0]==doctest::Approx(settings.temporalAlpha));
     CHECK(matched.color[0]==doctest::Approx(1.0f/float(settings.maxHistory)));
     // a short history still blends by 1 / length (the running mean), matched or not
-    const auto first=denoiseTemporal(s,glm::vec3(1),denoiseTemporal(s,glm::vec3(0),{},p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,true),p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,true);
+    const auto first=denoiseTemporal(s,glm::vec3(1),denoiseTemporal(s,glm::vec3(0),{},p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,EndpointMatch::Smooth),p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,EndpointMatch::Smooth);
     CHECK(first.color[0]==doctest::Approx(0.5f));
 }

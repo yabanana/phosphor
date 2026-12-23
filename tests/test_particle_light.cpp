@@ -5,8 +5,8 @@
 // 12 or the brief (.scratch/f16/briefs/35a.md); none is produced by the code under test.  No GPU, no shader compile.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "pipeline/pipeline_desc.h"
 #include "renderer/f16_names.h"
 #include "renderer/gpu_scene.h"

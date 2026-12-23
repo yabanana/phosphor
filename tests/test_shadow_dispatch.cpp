@@ -26,26 +26,25 @@ struct Scene {
             instances[slot].meshIndex=mesh;instances[slot].flags=flags|INSTANCE_FLAG_VALID;
             cascadeFlags[slot]=cascades;
         };
-        live(8,0,2|4,3); // Off-camera/invisible but casts shadows, static.
+        live(8,0,2,3); // Off-camera/invisible but casts shadows.
         live(10,0,3,5);
         live(13,0,1,15); // Live beyond holes but NOT a caster.
-        live(1,1,2,8);live(4,1,3|4,15);
+        live(1,1,2,8);live(4,1,3,15);
         live(16,0,2|INSTANCE_FLAG_MIRRORED,4);live(19,0,3|INSTANCE_FLAG_MIRRORED,1);
-        live(24,2,3|4,7);live(28,2,2,15); // Double-sided/MASK bucket, late live slot after holes.
+        live(24,2,3,7);live(28,2,2,15); // Double-sided/MASK bucket, late live slot after holes.
     }
 };
 using Pairs=std::map<std::pair<u32,u32>,u32>;
-bool caster(const Scene& s,u32 slot,u32 cascade,u32 cacheClass) {
+bool caster(const Scene& s,u32 slot,u32 cascade) {
     const auto flags=s.instances[slot].flags;
-    if(!(flags&INSTANCE_FLAG_VALID)||!(flags&2u)||!(s.cascadeFlags[slot]&(1u<<cascade)))return false;
-    return cacheClass==2 || ((flags&4u)!=0)==(cacheClass==0);
+    return (flags&INSTANCE_FLAG_VALID) && (flags&2u) && (s.cascadeFlags[slot]&(1u<<cascade));
 }
 // Independent oracle: enumerate actual live scene slots and THEIR mesh only.
 // Neither buckets, dispatch chunks nor shader address helpers select the set.
-Pairs expected(const Scene& s,u32 cascade,u32 cacheClass,bool meshPath) {
+Pairs expected(const Scene& s,u32 cascade,bool meshPath) {
     Pairs pairs;
     for(u32 slot=0;slot<s.instances.size();++slot) {
-        if(!caster(s,slot,cascade,cacheClass))continue;
+        if(!caster(s,slot,cascade))continue;
         const auto& mesh=s.meshes[s.instances[slot].meshIndex];
         const u32 count=meshPath?mesh.meshletCount:mesh.indexCount/3;
         for(u32 element=0;element<count;++element)
@@ -53,12 +52,12 @@ Pairs expected(const Scene& s,u32 cascade,u32 cacheClass,bool meshPath) {
     }
     return pairs;
 }
-Pairs emitted(const Scene& s,const std::vector<ShadowCasterDraw>& draws,u32 cascade,u32 cacheClass) {
+Pairs emitted(const Scene& s,const std::vector<ShadowCasterDraw>& draws,u32 cascade) {
     Pairs pairs;
     for(const auto& draw:draws)for(u32 localSlot=0;localSlot<draw.slotCount;++localSlot) {
         const auto slot=shadowDrawSlot(draw.firstSlot,localSlot,s.instances.size());
         REQUIRE(slot<s.instances.size());
-        if(!caster(s,slot,cascade,cacheClass)||s.instances[slot].meshIndex!=draw.mesh)continue;
+        if(!caster(s,slot,cascade)||s.instances[slot].meshIndex!=draw.mesh)continue;
         if(draw.meshShader) {
             for(u32 x=0;x<draw.meshletCount;++x)
                 ++pairs[{slot,shadowDrawMeshlet(draw.meshletFirst,x,draw.meshletCount)}];
@@ -89,10 +88,10 @@ TEST_CASE("shadow dispatch covers each caster primitive once including holes mir
             CHECK(draw.cull==owner->cull);
             CHECK(draw.firstSlot+draw.slotCount<=owner->firstSlot+owner->used);
         }
-        for(u32 cascade=0;cascade<4;++cascade)for(u32 cacheClass=0;cacheClass<3;++cacheClass)
-            CHECK(emitted(scene,draws,cascade,cacheClass)==expected(scene,cascade,cacheClass,meshPath));
+        for(u32 cascade=0;cascade<4;++cascade)
+            CHECK(emitted(scene,draws,cascade)==expected(scene,cascade,meshPath));
         // In particular, using count=2 in the double-sided bucket would lose slot28.
-        CHECK(emitted(scene,draws,0,2).contains({28,meshPath?35u:0u}));
+        CHECK(emitted(scene,draws,0).contains({28,meshPath?35u:0u}));
     }
 }
 

@@ -9,11 +9,10 @@
 
 namespace phosphor {
 
-Camera::Camera(float fovY, float aspect, float nearPlane, float farPlane)
+Camera::Camera(float fovY, float aspect, float nearPlane, float /*farPlane*/)
     : fovY_(fovY)
     , aspect_(aspect)
     , nearPlane_(nearPlane)
-    , farPlane_(farPlane)
 {
     updateDirectionVectors();
     updateMatrices();
@@ -97,11 +96,9 @@ void Camera::updateOrbit(const Input& input, float dt) {
 }
 
 // ---------------------------------------------------------------------------
-// Recompute all matrices. Stores the previous VP for TAA reprojection.
+// Recompute all matrices.
 // ---------------------------------------------------------------------------
 void Camera::updateMatrices() {
-    prevViewProjection_ = viewProjection_;
-
     view_ = glm::lookAt(position_, position_ + front_, up_);
 
     // Reverse-Z infinite far plane projection for better depth precision.
@@ -146,9 +143,6 @@ void Camera::setYawPitch(float yaw, float pitch) {
     pitch_ = std::clamp(pitch, -89.0f, 89.0f);
     updateDirectionVectors();
 }
-
-void Camera::setMoveSpeed(float speed) { moveSpeed_ = speed; }
-void Camera::setMouseSensitivity(float sensitivity) { mouseSensitivity_ = sensitivity; }
 
 // ---------------------------------------------------------------------------
 // Internal: recompute front/right/up from yaw and pitch

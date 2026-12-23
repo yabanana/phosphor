@@ -53,12 +53,15 @@ struct DenoiseLobePixel { u32 sampleFlags=0; DenoiseLobeGuide guide{}; };
 // The index of the candidate (a history specular extension per window pixel, scan order) whose endpoint is nearest the sample's and is accepted
 // by the footprint rule, or -1.  Ties go to the lowest index (the shader scans the window in the same order).
 [[nodiscard]] int denoiseEndpointSelect(const GPUSpecularSample& center,float footprint,const GPUDenoiseEndpointHistory* candidates,u32 count);
+// How the previous pixel was found.  An endpoint match (renderer/denoise_endpoint.h) skips the receiver geometry
+// tests; only a smooth interface's endpoint is exact, so only that one also skips the soft-change test and blends
+// down to 1 / maxHistory.
+enum class EndpointMatch { None, Rough, Smooth };
 // neighborhoodMean/Sigma: the current 3x3 raw statistics, used by DENOISE_SOFT_CHANGE.
 [[nodiscard]] DenoiseHistory denoiseTemporal(const GPUDISurface&,glm::vec3 current,const DenoiseHistory&,
     const GPUDenoiseParams&,glm::vec3 neighborhoodLow,glm::vec3 neighborhoodHigh,const GPUSpecularSample& specular={},float neighborhoodVariance=-1,
     glm::vec3 neighborhoodMean=glm::vec3(0),glm::vec3 neighborhoodSigma=glm::vec3(-1),const DenoiseLobeGuide* lobe=nullptr,
-    bool endpointMatched=false);
-    // F15.1 ticket 13: the history was matched by the endpoint of a SMOOTH interface: no soft test, the blend floor is 1 / maxHistory
+    EndpointMatch endpoint=EndpointMatch::None);
 [[nodiscard]] float denoiseSpatialWeight(const GPUDISurface&,const GPUDISurface&,float centerLuminance,float neighborLuminance,
     float variance,const GPUDenoiseParams&,const DenoiseLobePixel* lobeA=nullptr,const DenoiseLobePixel* lobeB=nullptr);
 } // namespace phosphor

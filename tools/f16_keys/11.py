@@ -81,7 +81,7 @@ for _spec in KEYS.values():
 ACTIVATES = ["oit-quads", *KEYS]
 
 MESHLET_SUMMARY = re.compile(r"^MESHLETS checks (\d+) \| failures (\d+) \| (PASS|FAIL)$", re.M)
-MESHLET_FRAME = re.compile(r"^MESHLETS frame \d+ \|.*$", re.M)  # Engine::checkMeshlets, src/app/engine.cpp
+MESHLET_FRAME = re.compile(r"^MESHLETS frame \d+ \|.*$", re.M)  # SelfChecks::checkMeshlets, src/app/self_checks.cpp
 TRANSPARENT_COMPARED = " | transparent "  # formatMeshletCheck (src/renderer/meshlet_check.cpp): the list was compared this frame
 TRANSPARENT_MISMATCH = "transparent: entry 0 GPU"  # checkTransparentList's first-entry failure (src/renderer/meshlet_check.cpp)
 

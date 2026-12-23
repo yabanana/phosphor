@@ -14,9 +14,7 @@ namespace {
 
 EntityID addInstance(ECS& ecs, MeshHandle mesh, u32 materialIndex, bool withMaterial, bool visible = true) {
     const EntityID e = ecs.createEntity();
-    TransformComponent xf{};
-    xf.updateMatrix();
-    ecs.addComponent(e, std::move(xf));
+    ecs.addComponent(e, TransformComponent{});
     MeshInstanceComponent mi{};
     mi.meshHandle = mesh;
     mi.materialIndex = materialIndex;
@@ -107,10 +105,7 @@ TEST_CASE("lights take position and forward direction from their transform") {
     GpuScene scene;
     ECS ecs;
     const EntityID e = ecs.createEntity();
-    TransformComponent xf{};
-    xf.position = glm::vec3(1.0f, 2.0f, 3.0f);
-    xf.updateMatrix();
-    ecs.addComponent(e, std::move(xf));
+    ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = glm::vec3(1.0f, 2.0f, 3.0f)}.matrix()});
     LightComponent lc{};
     lc.type = LightType::Point;
     lc.intensity = 5.0f;
@@ -135,8 +130,7 @@ TEST_CASE("instances with a negative-determinant transform are flagged as mirror
     addInstance(ecs, mesh, 0, false);
     const EntityID mirrored = addInstance(ecs, mesh, 0, false);
     auto& xf = ecs.getComponent<TransformComponent>(mirrored);
-    xf.scale = glm::vec3(1.0f, -1.0f, 1.0f); // e.g. a ceiling made from a floor plane
-    xf.updateMatrix();
+    xf.worldMatrix = Trs{.scale = {1.0f, -1.0f, 1.0f}}.matrix(); // e.g. a ceiling made from a floor plane
 
     FrameScene fs;
     extractFrameScene(ecs, scene, fs);
@@ -151,9 +145,7 @@ TEST_CASE("instances with a negative-determinant transform are flagged as mirror
 
 namespace {
 void mirror(ECS& ecs, EntityID e) {
-    auto& xf = ecs.getComponent<TransformComponent>(e);
-    xf.scale = glm::vec3(1.0f, -1.0f, 1.0f);
-    xf.updateMatrix();
+    ecs.getComponent<TransformComponent>(e).worldMatrix = Trs{.scale = {1.0f, -1.0f, 1.0f}}.matrix();
 }
 } // namespace
 
@@ -275,25 +267,19 @@ TEST_CASE("rf.90.trs_matrix_matches_update") {
     const Trs trs{{1.0f, -2.0f, 3.0f}, glm::angleAxis(0.7f, glm::normalize(glm::vec3(1.0f, 2.0f, 3.0f))), {2.0f, 3.0f, 0.5f}};
     const glm::mat4 expected = glm::translate(glm::mat4{1.0f}, trs.position) * glm::mat4_cast(trs.rotation)
                              * glm::scale(glm::mat4{1.0f}, trs.scale);
-    TransformComponent xf{trs.position, trs.rotation, trs.scale};
-    xf.updateMatrix();
     for (int column = 0; column < 4; ++column) {
         for (int row = 0; row < 4; ++row) {
             CAPTURE(column);
             CAPTURE(row);
             CHECK(trs.matrix()[column][row] == expected[column][row]);
-            CHECK(xf.worldMatrix[column][row] == expected[column][row]);
         }
     }
 }
 
-TEST_CASE("rf.90.light_follows_the_matrix") {
+TEST_CASE("rf.90b.light_from_the_matrix_alone") {
     ECS ecs;
     const EntityID e = ecs.createEntity();
-    TransformComponent xf{};
-    xf.position    = {1.0f, 2.0f, 3.0f};
-    xf.worldMatrix = Trs{.position = {4.0f, 5.0f, 6.0f}}.matrix();
-    ecs.addComponent(e, std::move(xf));
+    ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = {4.0f, 5.0f, 6.0f}}.matrix()});
     ecs.addComponent(e, LightComponent{.type = LightType::Point});
 
     std::vector<GPULight> lights;

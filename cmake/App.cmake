@@ -221,6 +221,8 @@ add_custom_target(phosphor_shader_log_shaders DEPENDS ${PHOSPHOR_SHADER_LOG_META
 add_executable(phosphor
     src/main.cpp
     src/app/engine.cpp
+    src/app/capture_set.cpp
+    src/app/self_checks.cpp
     src/app/engine_f16_oit.cpp
     src/app/engine_f16_glass.cpp
     src/app/engine_f16_particles.cpp
@@ -270,8 +272,6 @@ add_executable(phosphor
     src/platform/metal/particle_passes.cpp
     src/platform/metal/reference_snapshot.cpp
     src/platform/metal/linear_capture.cpp
-    src/platform/metal/metalfx_denoise.cpp
-    src/platform/metal/metalfx_denoise_fixture.cpp
     src/platform/metal/reflection_passes.cpp
     src/platform/metal/denoise_passes.cpp
     src/platform/metal/atmosphere_passes.cpp
@@ -407,11 +407,4 @@ endif()
 # Test assets are looked up relative to the working directory.
 if(NOT EXISTS ${CMAKE_BINARY_DIR}/assets)
     file(CREATE_LINK ${CMAKE_SOURCE_DIR}/assets ${CMAKE_BINARY_DIR}/assets SYMBOLIC)
-endif()
-
-# The F9 owner applies the separately reviewed typed gateway patch first. This
-# writer does not alter PipelineCache or enable a speculative SDK/lifetime path.
-option(PHOSPHOR_METALFX_DENOISED_FACTORY "Enable the reviewed denoised PipelineCache gateway" OFF)
-if(PHOSPHOR_METALFX_DENOISED_FACTORY)
-    target_compile_definitions(phosphor PRIVATE PHOSPHOR_METALFX_DENOISED_FACTORY=1)
 endif()

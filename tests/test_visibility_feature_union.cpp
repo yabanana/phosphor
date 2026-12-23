@@ -12,7 +12,7 @@
 // routing change.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
 #include "pipeline/forward_variants.generated.h"
@@ -102,10 +102,8 @@ struct World {
 
     EntityID instance(u32 materialIndex) {
         const EntityID e = ecs.createEntity();
-        TransformComponent xf{};
-        xf.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f);
-        xf.updateMatrix();
-        ecs.addComponent(e, TransformComponent(xf)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        ecs.addComponent(e, TransformComponent{
+            .worldMatrix = Trs{.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f)}.matrix()});
         MeshInstanceComponent mi{};
         mi.meshHandle    = mesh;
         mi.materialIndex = materialIndex;
@@ -439,7 +437,7 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
     const size_t addAt = reflection.find("rg::TextureRefadd(");
     REQUIRE(addAt != std::string::npos);
     CHECK(reflection.find("if(gi&&gi->backAvailable()&&lobeKernels)composeParams.flags|=REFLECT_COMPOSE_GI_BACK;"
-                          "composeAddress=lighting::upload(c,composeParams);preComposeParams=composeParams;"
+                          "composeAddress=lighting::upload(c,composeParams);if(work.preComposite){preComposeParams=composeParams;"
                           "preComposeParams.flags&=REFLECT_COMPOSE_DI|REFLECT_COMPOSE_GI|REFLECT_COMPOSE_LOBE_GUIDE_VALID|"
                           "REFLECT_COMPOSE_GI_BACK|REFLECT_COMPOSE_SSS|REFLECT_COMPOSE_SPECULAR_MS;") < addAt);
     CHECK(countOf(reflection, "denoise.configureLobe((lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,lobeGuide);") == 1u);
@@ -1146,8 +1144,10 @@ TEST_CASE("F16 R7 third review 1: an un-routing edit is never held, so a routed 
                        "transparency_->prewarmLitLoading(store_->pipelineFeatureUnion(),TRANSPARENCY_BLEND);") == 1u);
     const std::string passes = withoutSpaces(readSource("src/platform/metal/transparency_passes.cpp"));
     REQUIRE_FALSE(passes.empty());
-    CHECK(countOf(passes, "listBits_=listBits;requestLit(true,featureUnion);") == 1u);
-    CHECK(countOf(passes, "listBits_=drawn;requestLit(true,featureUnion);") == 1u);
+    CHECK(countOf(passes, "requestPair(transparencyLitMask(featureUnion),listBits,true);"
+                          "if(burst_)pipelines_.waitReady(pipelines_.request(transparencyBurstMeshDesc(listBits),true));"
+                          "createSunRayTables(&pair);") == 1u);
+    CHECK(countOf(passes, "listBits_=listBits;") == 0u);
     CHECK(countOf(skip, "if((listBits_&TRANSPARENCY_RASTER_TRANSPORT)!=0u&&blendReachable_){constpipe::PipelineHandleblendTwin=twinFor(cache,base,TRANSPARENCY_BLEND);") == 1u);
     CHECK(countOf(reflection, "if(options.lightingDenoise==LightingDenoiseMode::Custom){constu32activation=direct.activationFeatureUnion(store);"
                               "if(activation&LOBE_GUIDE_RESOLVED_FEATURES)denoise.prewarmLobe(activation);}") == 1u);
@@ -4344,8 +4344,7 @@ TEST_CASE("F16 R7 final review 2, item 2: a re-placed entity keeps its own route
             mc.doubleSided = !mc.doubleSided;
         } else if (change == 1) {
             TransformComponent& xf = w.ecs.getComponent<TransformComponent>(e);
-            xf.scale.x = -1.0f;
-            xf.updateMatrix();
+            xf.worldMatrix[0] = -xf.worldMatrix[0];
         } else {
             w.ecs.getComponent<MeshInstanceComponent>(e).meshHandle = sphere;
         }

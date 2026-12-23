@@ -32,15 +32,10 @@ void PBRGrid::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
 
             EntityID entity = ecs.createEntity();
             entities_.push_back(entity);
-            sphereEntities_.push_back(entity);
+            const glm::vec3 position(col * spacing - gridOffset, row * spacing + 0.5f, 0.0f);
+            spheres_.push_back({entity, position});
 
-            TransformComponent xform{};
-            xform.position = glm::vec3(
-                col * spacing - gridOffset,
-                row * spacing + 0.5f,
-                0.0f);
-            xform.updateMatrix();
-            ecs.addComponent(entity, std::move(xform));
+            ecs.addComponent(entity, TransformComponent{.worldMatrix = Trs{.position = position}.matrix()});
 
             MeshInstanceComponent inst{};
             inst.meshHandle    = sphereHandle;
@@ -80,10 +75,7 @@ void PBRGrid::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
         EntityID lightEntity = ecs.createEntity();
         entities_.push_back(lightEntity);
 
-        TransformComponent lightXform{};
-        lightXform.position = lightPositions[i];
-        lightXform.updateMatrix();
-        ecs.addComponent(lightEntity, std::move(lightXform));
+        ecs.addComponent(lightEntity, TransformComponent{.worldMatrix = Trs{.position = lightPositions[i]}.matrix()});
 
         LightComponent light{};
         light.type      = LightType::Point;
@@ -99,12 +91,10 @@ void PBRGrid::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
 void PBRGrid::update(float dt, ECS& ecs) {
     rotationAngle_ += dt * 0.15f; // slow rotation of the entire grid
 
-    for (EntityID e : sphereEntities_) {
-        auto& xform = ecs.getComponent<TransformComponent>(e);
-        // Spin each sphere in place so the highlights sweep across it
-        xform.rotation = glm::angleAxis(rotationAngle_, glm::vec3(0.0f, 1.0f, 0.0f));
-        xform.updateMatrix();
-    }
+    // Spin each sphere in place so the highlights sweep across it
+    const glm::quat spin = glm::angleAxis(rotationAngle_, glm::vec3(0.0f, 1.0f, 0.0f));
+    for (const Sphere& sphere : spheres_)
+        ecs.getComponent<TransformComponent>(sphere.entity).worldMatrix = Trs{sphere.position, spin}.matrix();
 }
 
 void PBRGrid::teardown(ECS& ecs, [[maybe_unused]] GpuScene& gpuScene) {
@@ -112,7 +102,7 @@ void PBRGrid::teardown(ECS& ecs, [[maybe_unused]] GpuScene& gpuScene) {
         ecs.destroyEntity(e);
     }
     entities_.clear();
-    sphereEntities_.clear();
+    spheres_.clear();
 }
 
 CameraSetup PBRGrid::getDefaultCamera() const {

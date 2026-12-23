@@ -1,12 +1,12 @@
 #pragma once
 
-#include "core/launch_options.h"
 #include "core/types.h"
 #include "pipeline/pipeline_registry.h"
 #include "platform/metal/feature_pipelines.h"
 #include "platform/metal/gpu_scene_buffers.h"
 #include "platform/metal/metal_context.h"
 #include "renderer/gpu_types.h"
+#include "renderer/render_modes.h"
 #include "rendergraph/render_graph.h"
 
 #include <array>

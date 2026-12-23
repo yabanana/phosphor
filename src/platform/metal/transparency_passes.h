@@ -59,7 +59,7 @@ public:
     void setListBits(u32 bits);
     [[nodiscard]] u32 listBits() const { return listBits_; }
     /// F16 R7 (third review, finding 1): at a load, right after requestLit(true, featureUnion): the lit pair (and burst pipeline) of
-    /// (featureUnion, `listBits`) as requestLit's loading requests, waited for, then the drawn pair selected again (already final).  A routed
+    /// (featureUnion, `listBits`) as loading requests, waited for, with the pair's RT tables; the drawn pair is untouched.  A routed
     /// load's TRANSPARENCY_BLEND pair: un-routing the last routed instance is an edit the BLEND gate never holds.  Nothing for 0 or the drawn bits.
     void prewarmLitLoading(u32 featureUnion, u32 listBits);
 
@@ -76,8 +76,7 @@ public:
     /// F16 ticket 09b: draw = the transparent draw's reads (TransparencyDrawRefs).
     rg::TextureRef addToGraph(rg::RenderGraph& graph, rg::TextureRef hdr, rg::TextureRef depth, const TransparencyDrawRefs& draw = {});
     /// F16 ticket 20a: the composite raises the reactive mask this frame: present() and the frame's rule (TransparencyFrameParams::reactive,
-    /// stored by prepareFrame) is not Off.  The graph key needs no member: the rule is a launch constant or follows
-    /// MetalfxDenoise::version(), and presence is version().
+    /// stored by prepareFrame) is not Off.  The graph key needs no member: the rule is a launch constant and presence is version().
     [[nodiscard]] bool reactiveWritten() const { return present() && reactive_ != TransparencyReactive::Off; }
     /// F16 ticket 20a: "Reactive mask with transparents" of the current graph (invalid when the composite does not write it); the lane
     /// hands it to VisibilityRenderer::replaceReactive.
@@ -154,7 +153,7 @@ public:
     /// TF_TEX_CASCADE0..3, and the "Transparency" pass reads the four cascade maps at Fragment.
     void setSunCsm(bool on) { sunCsm_ = on; }
     /// F16 ticket 15b: the lit pair is the CSM pair (TransparencyFrameParams::sunCsm).
-    [[nodiscard]] bool sunCsm() const { return sunCsm_ && rt_ == nullptr; }
+    [[nodiscard]] bool sunCsm() const { return sun() == TransparencySun::Csm; }
     /// F16 ticket 16: the GI module whose probe atlas the lit fragments read (not owned; set once after construction, run-constant):
     /// non-null exactly when a GI mode is on.  The parameter word then carries TRANSPARENCY_PARAM_GI (TransparencyFrameParams::gi),
     /// both draws bind TF_PROBE_GRID, TF_PROBE_STATES, TF_TEX_IRRADIANCE and TF_TEX_MOMENTS to this frame's grid parameters, probe
@@ -187,6 +186,7 @@ public:
     [[nodiscard]] bool fogRows() const { return fog_ != nullptr; }
 
 private:
+    [[nodiscard]] TransparencySun sun() const { return transparencySun(sunRay(), sunCsm_); }
     void encodeRaster(rg::PassContext& ctx) const;
     void encodeComposite(rg::PassContext& ctx) const;
     [[nodiscard]] bool drawReady() const;
@@ -206,10 +206,12 @@ private:
         pipe::PipelineHandle mesh    = pipe::INVALID_PIPELINE;
         pipe::PipelineHandle indexed = pipe::INVALID_PIPELINE;
     };
-    /// The pair of (litMask_, listBits_), null before it is requested.
-    [[nodiscard]] const LitPipelines* litPipelines() const;
-    /// F16.46 (WP UNION): the pair the frame draws -- litPipelines() once final, else a final cached pair of the same list bits whose union
-    /// covers litMask_ (a union that shrank at run time), else litPipelines().
+    /// Null before the pair is requested.
+    [[nodiscard]] const LitPipelines* findPair(u32 mask, u32 bits) const;
+    /// Requests the pair once; a loading request waits for both pipelines.  Valid until the next request.
+    const LitPipelines& requestPair(u32 mask, u32 bits, bool loading);
+    /// The pair the frame draws: the pair of (litMask_, listBits_) once final, else a final cached pair of
+    /// the same list bits whose union covers litMask_ (a union that shrank at run time), else the pair of (litMask_, listBits_).
     [[nodiscard]] const LitPipelines* servedLitPipelines() const;
     [[nodiscard]] pipe::PipelineHandle litMeshHandle() const;
     [[nodiscard]] pipe::PipelineHandle litIndexedHandle() const;
@@ -227,9 +229,9 @@ private:
     void uploadSurfaceTextures(MTL4::ArgumentTable* table) const;
     void releaseLit();
     // F16 ticket 15a (transparency_passes_rt.cpp): the RT pair's per-slot intersection function tables, bindings and graph reads.
-    /// From requestLit, every call: once both pipelines of the drawn RT pair are final (at the load's wait for a loading request),
-    /// creates every frame slot's table of each (nothing when current; a pair change or a shader reload remakes them).
-    void createSunRayTables();
+    /// Once both pipelines of the RT pair `pair` are final, creates every frame slot's table of each (nothing when current; a
+    /// pair change or a shader reload remakes them).
+    void createSunRayTables(const LitPipelines* pair);
     /// From bindFrame while the RT pair is drawn: refills the frame slot's tables of its mesh and indexed pipelines.
     void prepareSunRay(u32 slot);
     /// Right after bindLitSlots: TF_SHADOW = the shadow module's parameters, TF_TLAS and TF_IFT (the mesh or the indexed
