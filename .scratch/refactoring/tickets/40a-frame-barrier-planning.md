@@ -15,6 +15,11 @@ Counterexample to the simpler bound `min(penalty, ms)`: a unit of 1 ms beside un
 2. Apply the saved patch `/private/tmp/claude-501/s/459788489989/scratchpad/w6C-ticket40-step4.patch` after reading it, and finish step 4 of ticket 40. Correct the comments that become false: `src/renderer/particle_light_rules.h`, `src/renderer/transparency_pass_rules.h`, `src/platform/metal/particle_passes.cpp` and the sentence on persistent imports in `CLAUDE.md`.
 3. If a prediction changes in `docs/` or in a committed plan, say which. Do not regenerate plans: adoption needs a measurement.
 
+## Open at merge (coordinator)
+`CLAUDE.md`, architecture rules, still says that a written import "is treated as persistent and its first access waits for the previous frame". Replace the two sentences on imports with:
+
+> The first encoder of each queue waits for all earlier work of that queue (`firstOnQueue`): nothing between frames depends on import flags. `ImportPerFrame` only keeps the size of a per-frame texture out of the plan key and labels the dump.
+
 ## Owns
 `src/rendergraph/optimizer/cost_model.{h,cpp}`, the files of ticket 40, the files named in step 2.
 

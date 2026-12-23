@@ -31,7 +31,7 @@
  "gates": [
   {"id":"RF40-1","level":"L2","metric":"wrong repetitions of each barrier_spike case frame_to_compute, frame_to_vertex, frame_to_fragment and frame_to_mesh, variant q_all_all_both; producer in the previous commit; consumer once in the next encoder of the same commit and once in the next commit","threshold":"0 of 20 in each case","control":"variant none of each case reports at least 1 wrong repetition of 20"},
   {"id":"RF40-2","level":"L2","metric":"API validation messages on the case list of ticket 07, plus these runs: --resize-every 20; --debug-async-compute; the mesh path with --debug-meshlets 1; --debug-split-encoding --gpu-driven off; --upscaler temporal --metalfx-mode isolated; --graph-scenario 0 to 3 with --graph-opt greedy","threshold":"0","control":"barrier_spike legality render_e_vertex_dispatch aborts with a validation message"},
-  {"id":"RF40-3","level":"L2","metric":"image files that differ from the parent revision: the case list of ticket 07 and the runs of RF40-2, same mode and build type","threshold":"0","control":"the same comparison on a copy with one changed byte exits 1"},
+  {"id":"RF40-3","level":"L2","metric":"image files that differ from the parent revision: the case list of ticket 07 and the runs of RF40-2, same mode and build type","threshold":"0","control":"the same comparison on a copy with one changed byte exits 1; a scratch build whose encodeBarriers skips the firstOnQueue block changes at least one image. If none changes, record that these images do not detect a missing frame barrier"},
   {"id":"RF40-4","level":"L3","metric":"GPU frame span p50 at saturated clocks, parent and change interleaved, on the simple forward bench and the Sponza preset","threshold":"open:noise band measured on the parent in the first quiet window","control":"--debug-gpu-cost adds a known cost that the comparison must report"}
  ],
  "state": "draft"
@@ -141,7 +141,7 @@ A scratch build of this design on the real portable sources reached these target
 ## Done when
 1. `ctest --test-dir build/linux` and `cmake --build build/linux --target metal_syntax_check` exit 0 (writer).
 2. The violation counts of ticket 05 are zero and its controls read 304 and 1113. RF40-1, RF40-2 and RF40-3 pass; RF40-4 is recorded against the noise band. If a preset regresses beyond it, the result goes to the owner before the merge.
-3. New base recorded: sha of the parent, list of the changed captures (graph dumps and the `barriers` counter; no image). In each dump only barrier lines differ.
+3. New base recorded: sha of the parent, list of the changed captures (graph dumps and the `barriers` counter; no image). In each dump only barrier lines differ, and outside ReSTIR the label of `DI surfaces` (`[imported]` instead of `[imported, per-frame]`).
 4. `CLAUDE.md`, architecture rules: the sentence that a written import "is treated as persistent and its first access waits for the previous frame" is replaced by the frame barrier rule (coordinator, at merge).
 
 ## Rollback
