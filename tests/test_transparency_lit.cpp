@@ -425,14 +425,14 @@ const char* const EXPECTED_BODY =
     "fogCells):float4(0.0f,0.0f,0.0f,1.0f);"
     "constTransparencyRowrow=transparencyRowAt(value,pyramid,uint2(in.position.xy),p.regionWidth,p.regionHeight,p.pyramidLevels,"
     "materials[in.materialIndex].flags,fogOn,fogLT,rasterTransportDispersion(frame,materials[in.materialIndex]),in.normal,opaqueDepth,"
-    "in.position.z,rasterTransportFallback(p),in.worldPos,rasterTransportView(frame));constexpruintOIT_SKEW_MAX=100000u;"
+    "in.position.z,rasterTransportFallback(p),in.worldPos,rasterTransportView(frame));"
     "floatskew=in.position.x;if((in.materialIndex&1u)==0u){constuintn=min(p.skewIterations,OIT_SKEW_MAX);for(uinti=0u;i<n;"
     "++i)skew=skew*1.0001f+0.25f;}if(skew<0.0f)discard_fragment();constOitRowf=OitRow{"
     "float(row.premul.r),float(row.premul.g),float(row.premul.b),float(row.transmittance),in.position.z};"
     "returnoitStoreRows(oitInsert(oitLoadRows(ib),f));";
 
 const char* const EXPECTED_IMAGEBLOCK =
-    "structOitOut{phosphor::OitBlendingArrayib[[imageblock_data]];};staticphosphor::OitRowsoitLoadRows(phosphor::OitBlendingArrayib){"
+    "constantuintOIT_SKEW_MAX=100000u;structOitOut{phosphor::OitBlendingArrayib[[imageblock_data]];};staticphosphor::OitRowsoitLoadRows(phosphor::OitBlendingArrayib){"
     "usingphosphor::OitRow;phosphor::OitRowsrows;rows.r0=OitRow{float(ib.c0.r),float(ib.c0.g),float(ib.c0.b),float(ib.c0.a),ib.z0};"
     "rows.r1=OitRow{float(ib.c1.r),float(ib.c1.g),float(ib.c1.b),float(ib.c1.a),ib.z1};rows.r2=OitRow{"
     "float(ib.c2.r),float(ib.c2.g),float(ib.c2.b),float(ib.c2.a),ib.z2};rows.r3=OitRow{"
@@ -664,6 +664,22 @@ TEST_CASE("F16 14a P3: the lit body shades with shadeSurface, inserts one row an
     CHECK(countOf(body, "ift[[buffer(TF_IFT)]]") == 1);
     CHECK_FALSE(fragmentOk(damage(body, "ift[[buffer(TF_IFT)]]", "ift[[buffer(TF_TLAS)]]"), header));
     CHECK_FALSE(fragmentOk(damage(body, "instances[[buffer(MR_INSTANCES)]]", "instances[[buffer(MR_VERTICES)]]"), header));
+    // Canaries of the GI lookup: the shading normal instead of the geometric one; a stale atlas; no orientation towards the camera;
+    // the gi-normal control dropped; E computed but not handed over.
+    CHECK_FALSE(fragmentOk(damage(body, "float3giNormal=cross(dpdx,dpdy);", "float3giNormal=in.normal;"), header));
+    CHECK_FALSE(fragmentOk(damage(body, "irradiance,moments,true);}", "irradiance,moments,false);}"), header));
+    CHECK_FALSE(fragmentOk(damage(body, "if(dot(giNormal,eye-in.worldPos)<0.0f)giNormal=-giNormal;", ""), header));
+    CHECK_FALSE(fragmentOk(damage(body, "if(p.corrupt==TRANSPARENCY_CORRUPT_GI_NORMAL)giNormal=-giNormal;", ""), header));
+    CHECK_FALSE(fragmentOk(damage(body, "float3(0.0f),gi,giE,false,", "float3(0.0f),false,giE,false,"), header));
+    // Canaries of the fog: the view depth not clamped to the far distance; pixel centres applied twice; the froxel buffers
+    // swapped; the row handed fogOn false.
+    CHECK_FALSE(fragmentOk(damage(body, "min(fog.farDistance,1.0f/in.position.w)", "1.0f/in.position.w"), header));
+    CHECK_FALSE(fragmentOk(damage(body, "fogLookup(uint2(in.position.xy),", "fogLookup(uint2(in.position.xy+0.5f),"), header));
+    CHECK_FALSE(fragmentOk(damage(body, "fog,fogIntegrated,fogCells)", "fog,fogCells,fogIntegrated)"), header));
+    CHECK_FALSE(fragmentOk(damage(body, "flags,fogOn,fogLT,", "flags,false,fogLT,"), header));
+    // Canary: the cut-out ignoring the material's alpha mode.
+    CHECK_FALSE(fragmentOk(damage(body, "if(transparencyCutOut(value.alpha,materials[in.materialIndex].alphaCutoff,materials[in.materialIndex].flags))",
+                                  "if(saturate(value.alpha)==0.0f)"), header));
     // Canary: the row's transmittance.
     CHECK_FALSE(fragmentOk(body, damage(header, "half(1.0f-a)", "half(a)")));
 }

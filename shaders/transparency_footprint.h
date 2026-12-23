@@ -1,6 +1,6 @@
 #pragma once
 // F16.43 decision C (G43b): the sampling footprint and coverage alpha of the transparency surface fragments, one helper for all of
-// them: transparency_burst_fs and transparency_unlit_fs call it directly, the six lit entry points (transparency_lit_fs, _fs_vc,
+// them: transparency_burst_fs calls it directly, the six lit entry points (transparency_lit_fs, _fs_vc,
 // _rt_fs, _rt_fs_vc, _csm_fs, _csm_fs_vc) through transparency_shading.h's overload.  MSL only; include after gpu_types.h and
 // `using namespace metal`.
 //
@@ -20,11 +20,11 @@ struct TransparencyFootprint {
     float2 uvDx;     // dfdx(uv) * exp2(mipBias): the gradients of every shading sample
     float2 uvDy;     // dfdy(uv) * exp2(mipBias)
     bool   legacy;   // !(p.flags & TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT): the opaque alpha test is visibility_alpha_*
-    bool   own;      // `coverage` is the opaque alpha test's alpha (the lit fragments always; the unlit / burst ones under legacy only)
+    bool   own;      // `coverage` is the opaque alpha test's alpha (the lit fragments always; the burst one under legacy only)
     float  coverage; // the opaque alpha test's alpha when `own` (0 otherwise)
 };
 
-// `uv` is the interpolated uv, `baseUv` the base colour slot's (uv: the unlit and burst fragments sample no transform).
+// `uv` is the interpolated uv, `baseUv` the base colour slot's (uv: the burst fragment samples no transform).
 template <typename Handle>
 static TransparencyFootprint transparencyFootprint(constant GPUTransparencyParams& p, float2 uv, float2 baseUv, const device GPUMaterial& m,
                                                    const device Handle* textures) {

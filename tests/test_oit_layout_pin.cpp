@@ -173,8 +173,7 @@ std::vector<std::string> shaderViolations(const Sources& shaders) {
             if ((*it)[1].str() != "OitBlendingArray") v.push_back(name + ": explicit imageblock of type " + (*it)[1].str() + ", not OitBlendingArray");
         for (auto it = std::sregex_iterator(text.begin(), text.end(), blockData); it != std::sregex_iterator(); ++it)
             if ((*it)[1].str() != "OitBlendingArray") v.push_back(name + ": [[imageblock_data]] of type " + (*it)[1].str() + ", not OitBlendingArray");
-        if (text.find("OitBlendingArray") != std::string::npos && std::regex_search(text, indexedRow))
-            v.push_back(name + ": an indexed row access (.c[i] / .z[i]) in a file that uses OitBlendingArray");
+        if (std::regex_search(text, indexedRow)) v.push_back(name + ": an indexed row access (.c[i] / .z[i])");
     }
     return v;
 }
@@ -331,10 +330,18 @@ TEST_CASE("oit layout pin: negative controls, a second layout or an indexed row 
         const std::string patch = readFile(sourceDir() / "tools/f16_battery/patches/09b1.d3.patch");
         REQUIRE(!patch.empty());
         Sources s = real;
-        for (const char* file : {"transparency.metal", "particles_raster.metal"})
-            s[file] = applyPatchFile(real.at(file), patch, std::string("shaders/") + file);
+        std::vector<std::string> patched;
+        static const std::regex section(R"(\+\+\+ b/shaders/(\S+))");
+        for (auto it = std::sregex_iterator(patch.begin(), patch.end(), section); it != std::sregex_iterator(); ++it) {
+            const std::string file = (*it)[1].str();
+            s[file]                = applyPatchFile(real.at(file), patch, "shaders/" + file);
+            patched.push_back(file);
+        }
+        REQUIRE(patched.size() >= 2);
         const std::vector<std::string> v = shaderViolations(s);
-        CHECK(hasViolation(v, "particles_raster.metal: an indexed row access"));
-        CHECK(hasViolation(v, "transparency.metal: an indexed row access"));
+        for (const std::string& file : patched) {
+            INFO(file);
+            CHECK(hasViolation(v, file + ": an indexed row access"));
+        }
     }
 }

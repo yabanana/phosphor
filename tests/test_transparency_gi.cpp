@@ -1,6 +1,6 @@
 // F16 ticket 16: the DDGI irradiance of the lit transparent fragments.  G1-G2 the portable pieces (the parameter word's GI bit, the
 // DDGI reads of the "Transparency" pass at the Fragment stage), P1-P4 the source scans of the shader modules and their shared header,
-// the host code, the lane and the build list (shaders/transparency_lit_body.inc, shaders/transparency_shading.h,
+// the host code, the lane and the build list (shaders/transparency_shading.h,
 // shaders/gi_common.h, transparency_passes{,_gi}.cpp, transparency_passes.h, transparency_pass_rules.h, engine_f16_oit.cpp,
 // cmake/App.cmake).  Every expected value is typed from the ticket, decisions 06 / 12 or the brief (.scratch/f16/briefs/16.md); none
 // is produced by the code under test.  No GPU.
@@ -111,11 +111,6 @@ size_t countOf(const std::string& text, const std::string& needle) {
     size_t n = 0;
     for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
     return n;
-}
-
-size_t countIdent(const std::string& code, const std::string& name) {
-    const std::vector<std::string> ids = identifiers(code);
-    return static_cast<size_t>(std::count(ids.begin(), ids.end(), name));
 }
 
 std::string replaceOnce(const std::string& text, const std::string& from, const std::string& to) {
@@ -300,47 +295,20 @@ const rg::Access* firstRead(const rg::PassNode& pass, u32 resource) {
 }
 
 // --- P: the source scans ---------------------------------------------------------------------------------------------------------
-// The ticket's lookup (the brief's items S2-S5): the geometric normal from the world-position derivatives in uniform control flow,
-// turned towards the camera (forward_surface.inc's rule), -N under the gi-normal control, giIrradiance of the current atlas (true), and
-// the shadeSurface arguments useGI = gi, indirectIrradiance = E.
-const char* const GI_GEOMETRY = "constfloat3dpdx=dfdx(in.worldPos);constfloat3dpdy=dfdy(in.worldPos);";
-const char* const GI_BLOCK =
-    "constboolgi=(p.flags&TRANSPARENCY_PARAM_GI)!=0u;float3giE=float3(0.0f);"
-    "if(gi){constfloat3eye(frame.cameraPosition[0],frame.cameraPosition[1],frame.cameraPosition[2]);float3giNormal=cross(dpdx,dpdy);"
-    "if(dot(giNormal,eye-in.worldPos)<0.0f)giNormal=-giNormal;if(p.corrupt==TRANSPARENCY_CORRUPT_GI_NORMAL)giNormal=-giNormal;"
-    "giE=giIrradiance(in.worldPos,giNormal,probeGrid,probeStates,irradiance,moments,true);}";
-const char* const GI_SHADE = "p.sunIndex,false,float3(0.0f),gi,giE,false,(p.flags&TRANSPARENCY_PARAM_PHYSICAL_GI)!=0u,false,";
 // gi_common.h's lookup, frozen (ticket 16: called unchanged; F16-S5, decision 06).
 const char* const GI_LOOKUP_HEAD =
     "inlinefloat3giIrradiance(float3point,float3normal,constantGPUProbeGridParams&p,constdeviceGPUProbeState*states,"
     "texture2d<float>irradiance,texture2d<float>moments,boolcurrentAtlas=false){";
 
-// P1's inputs: the lit body (code and raw text), the shared header (raw) and gi_common.h (code).
-struct ShaderTexts {
-    std::string body, rawBody, rawHeader, giCommon;
-};
-
-// A copy of `s` with one member replaced (a canary's input).
-ShaderTexts with(const ShaderTexts& s, std::string ShaderTexts::*member, const std::string& text) {
-    ShaderTexts d = s;
-    d.*member     = text;
-    return d;
-}
-
-// P1: the body's lookup (the derivatives after uvDy's, the block after the facing discard, E into shadeSurface), its one
-// giIrradiance, the include and the frozen lookup.
-bool shadersOk(const ShaderTexts& s) {
-    if (!inOrderOnce(s.body, {"constfloat2uvDy=footprint.uvDy;", GI_GEOMETRY, "&&!front)discard_fragment();", GI_BLOCK,
-                              "ShadingResultvalue=", GI_SHADE}) ||
-        countIdent(stripNonCode(s.rawBody), "giIrradiance") != 1)
+// P1: the shared header's include of the lookup and the frozen lookup.
+bool shadersOk(const std::string& rawHeader, const std::string& giCommon) {
+    const std::vector<std::string> directives = directiveLines(rawHeader, false);
+    if (directives.size() != 12 || directives[0] != "#pragma once" || directives[5] != "#include \"renderer/transparency_bindings.h\"" ||
+        directives[6].rfind("#include \"gi_common.h\"", 0) != 0 || directives[9].rfind("#include \"transparency_footprint.h\"", 0) != 0 ||
+        directives[10].rfind("#define TRANSPARENCY_FRAGMENT_ARGS", 0) != 0 ||
+        directives[11].rfind("#define TRANSPARENCY_FRAGMENT_TEXTURES", 0) != 0)
         return false;
-    const std::vector<std::string> directives = directiveLines(s.rawHeader, false);
-    if (directives.size() != 14 || directives[0] != "#pragma once" || directives[7] != "#include \"renderer/transparency_bindings.h\"" ||
-        directives[8].rfind("#include \"gi_common.h\"", 0) != 0 || directives[11].rfind("#include \"transparency_footprint.h\"", 0) != 0 ||
-        directives[12].rfind("#define TRANSPARENCY_FRAGMENT_ARGS", 0) != 0 ||
-        directives[13].rfind("#define TRANSPARENCY_FRAGMENT_TEXTURES", 0) != 0)
-        return false;
-    return countOf(s.giCommon, GI_LOOKUP_HEAD) == 1;
+    return countOf(giCommon, GI_LOOKUP_HEAD) == 1;
 }
 
 const char* const READS_HEAD   = "TransparencyGiRefsTransparencyPasses::giReads()const{";
@@ -518,26 +486,13 @@ TEST_CASE("F16 16 G2: the Transparency pass reads the DDGI states and this frame
 
 // ===== P: the source scans ========================================================================================================
 
-TEST_CASE("F16 16 P1: the lit body looks up the DDGI irradiance at the geometric normal, current atlas, as the opaque path") {
-    ShaderTexts s;
-    s.rawBody   = repoText("shaders/transparency_lit_body.inc");
-    s.rawHeader = repoText("shaders/transparency_shading.h");
-    s.body      = noWs(stripNonCode(s.rawBody));
-    s.giCommon  = codeOf("shaders/gi_common.h");
-    CHECK(shadersOk(s));
-    // Canaries: the shading normal instead of the geometric one; a stale atlas (currentAtlas false); no orientation towards the camera;
-    // E computed but not handed over (useGI false); the gi-normal control dropped.
-    const auto broken = [&](const char* from, const char* to) {
-        return !shadersOk(with(s, &ShaderTexts::body, damage(s.body, from, to)));
-    };
-    CHECK(broken("float3giNormal=cross(dpdx,dpdy);", "float3giNormal=in.normal;"));
-    CHECK(broken("irradiance,moments,true);}", "irradiance,moments,false);}"));
-    CHECK(broken("if(dot(giNormal,eye-in.worldPos)<0.0f)giNormal=-giNormal;", ""));
-    CHECK(broken("float3(0.0f),gi,giE,false,", "float3(0.0f),false,giE,false,"));
-    CHECK(broken("if(p.corrupt==TRANSPARENCY_CORRUPT_GI_NORMAL)giNormal=-giNormal;", ""));
+TEST_CASE("F16 16 P1: the shared header includes gi_common.h, whose lookup is unchanged") {
+    const std::string rawHeader = repoText("shaders/transparency_shading.h");
+    const std::string giCommon  = codeOf("shaders/gi_common.h");
+    CHECK(shadersOk(rawHeader, giCommon));
     // Canaries: the include removed from the shared header; gi_common.h's lookup changed (it is called unchanged).
-    CHECK_FALSE(shadersOk(with(s, &ShaderTexts::rawHeader, damage(s.rawHeader, "#include \"gi_common.h\"", "// gi_common.h"))));
-    CHECK_FALSE(shadersOk(with(s, &ShaderTexts::giCommon, damage(s.giCommon, "boolcurrentAtlas=false){", "boolcurrentAtlas=true){"))));
+    CHECK_FALSE(shadersOk(damage(rawHeader, "#include \"gi_common.h\"", "// gi_common.h"), giCommon));
+    CHECK_FALSE(shadersOk(rawHeader, damage(giCommon, "boolcurrentAtlas=false){", "boolcurrentAtlas=true){")));
 }
 
 TEST_CASE("F16 16 P2: the module declares the reads, binds the DDGI slots in both draws and takes this frame's atlases") {

@@ -11,11 +11,11 @@
 //                               F16 ticket 26 appended texture 7 (TF_TEX_PYRAMID, the opaque colour pyramid).
 //                               F16 ticket 27b appended texture 8 (TF_TEX_OPAQUE_DEPTH, the opaque depth copy of ticket 23b).
 //                               F16 battery fix F3: the textures moved into the TF_TEXTURES handle table (an ICB-capable
-//                               pipeline refuses a fragment that reads an argument-table texture); every body opens with
-//                               TRANSPARENCY_FRAGMENT_TEXTURES, which declares the same names, so the bodies are unchanged.
+//                               pipeline refuses a fragment that reads an argument-table texture); the lit body opens with
+//                               TRANSPARENCY_FRAGMENT_TEXTURES, which declares the same names.
 //   transparencyRow             the row of a shaded fragment: a = saturate(alpha), colour a * C (emission included), each
 //                               colour channel clamped to the half range and rounded to half.
-//   transparencyRowAt           F16 ticket 26: the row every lit body inserts -- the raster-transport row of a transmissive
+//   transparencyRowAt           F16 ticket 26: the row the lit body inserts -- the raster-transport row of a transmissive
 //                               fragment on a pipeline with TRANSPARENCY_RASTER_TRANSPORT, transparencyRow otherwise.
 //                               F16 ticket 27: its two trailing parameters, worldPos and a RasterTransportView (shaders/
 //                               raster_transport.h), let a volume fragment with a thickness sample the pyramid at its exit point.
@@ -25,10 +25,10 @@
 //   transparencyFog             F16 ticket 17: the premultiplied colour of a fogged row, a (C T + (1 - transmittedWeight) I)
 //                               (decision 05); transparencyRowFog is transparencyRow with it, and transparencyRowAt takes the
 //                               body's fog switch and (I, T) (shaders/fog_lookup.h, included below).
-//   transparencyCutOut          F16 ticket 26c: the alpha cut-out of every lit body -- 14a's a == 0 on a pipeline without
+//   transparencyCutOut          F16 ticket 26c: the alpha cut-out of the lit body -- 14a's a == 0 on a pipeline without
 //                               TRANSPARENCY_RASTER_TRANSPORT, the glTF alpha mode (renderer/raster_transport_math.h) with it.
 //   transparencyVolumeBoundary  F16 ticket 27: the back face of a volume boundary is discarded on a raster-transport pipeline whatever
-//                               its doubleSided flag (decision 07 item 5b); every lit body ORs it into its facing discard.
+//                               its doubleSided flag (decision 07 item 5b); the lit body ORs it into its facing discard.
 //   transparencyFallbackRadiance  F16 ticket 27b: L_env of the off-screen fallback (the environment term shadeSurface gives).
 //   transparencyLiquidBackground  F16 ticket 28: bgR of a liquid -- 27b's volume sample at the liquid path's exit point.
 //   transparencyDispersiveBackground  F16 ticket 29: bgR of a dispersive volume -- one pyramid tap per colour channel at its own exit
@@ -36,8 +36,6 @@
 #ifndef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE
 #error "F16 ticket 26: a lit Transparency module defines PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE before including material_shading.h"
 #endif
-#include "renderer/oit_layout.h"
-#include "renderer/oit_rows.h"
 #include "oit_imageblock.h"
 #include "renderer/transparency_bindings.h"
 #include "gi_common.h" // F16 ticket 16: giIrradiance (called unchanged), the DDGI lookup of the lit fragments
@@ -98,8 +96,8 @@ struct TransparencySurfaceTextures {
     texture2d<float> reserved;    // TF_TEX_RESERVED: never read
 };
 
-// The first statement of every body: the frozen signature's texture names, read from the handle table (a body that does not
-// read one of them leaves it unused).
+// The first statement of the lit body: the frozen signature's texture names, read from the handle table (an entry point that
+// does not read one of them leaves it unused).
 #define TRANSPARENCY_FRAGMENT_TEXTURES                                                                                       \
     __attribute__((unused)) texture2d<float> irradiance  = surfaceTextures.irradiance;                                        \
     __attribute__((unused)) texture2d<float> moments     = surfaceTextures.moments;                                           \
@@ -171,7 +169,7 @@ static __attribute__((unused)) float3 transparencyDispersiveBackground(texture2d
                                      transparencyFallbackRadiance(worldPos, normal, greenIor, view, fallback));
 }
 
-// F16 ticket 26: the row of a lit body.  On a pipeline whose constant 28 carries TRANSPARENCY_RASTER_TRANSPORT, a transmissive fragment
+// F16 ticket 26: the row of the lit body.  On a pipeline whose constant 28 carries TRANSPARENCY_RASTER_TRANSPORT, a transmissive fragment
 // whose shadeSurface handed over a transmitted weight (material_shading.h, keyed on both bits of constant 28) is a raster-transport fragment:
 // bg0 = level 0 of the opaque colour pyramid at its pixel, bgR = rasterTransportThin at the roughness level of detail for a thin-walled
 // fragment (no volume feature, or a volume of thickness 0), rasterTransportVolume at the exit point for a volume fragment with a thickness (ticket 27); coverage rasterTransportCoverage, signed colour
@@ -253,7 +251,7 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
     return TransparencyRow{half3(half(oitHalfRange(colour.r)), half(oitHalfRange(colour.g)), half(oitHalfRange(colour.b))), half(row.t)};
 }
 
-// F16 ticket 26c: the alpha cut-out of a lit body (each lit body discards on it right after shadeSurface, before its row).  On a
+// F16 ticket 26c: the alpha cut-out of the lit body (which discards on it right after shadeSurface, before its row).  On a
 // pipeline without TRANSPARENCY_RASTER_TRANSPORT every fragment is blended: 14a's rule a == 0 (no coverage, no row) in 14a's own
 // expression, so those pipelines keep 14a's code; with the bit, the glTF alpha mode (renderer/raster_transport_math.h).
 static __attribute__((unused)) bool transparencyCutOut(float alpha, float alphaCutoff, uint materialFlags) {
@@ -262,7 +260,7 @@ static __attribute__((unused)) bool transparencyCutOut(float alpha, float alphaC
 }
 
 // F16 ticket 27 (decision 07 item 5b): the back face of a volume boundary is discarded on a raster-transport pipeline whatever its
-// doubleSided flag (KHR_materials_volume); the lit bodies OR it into their facing discard.  Constant 28 without
+// doubleSided flag (KHR_materials_volume); the lit body ORs it into its facing discard.  Constant 28 without
 // TRANSPARENCY_RASTER_TRANSPORT specialises it to false (frames without a routed instance keep 14a's single-sided rule exactly).
 static __attribute__((unused)) bool transparencyVolumeBoundary(uint materialFlags) {
     return (kTransparency & TRANSPARENCY_RASTER_TRANSPORT) != 0u && rasterTransportVolumeBoundary(materialFlags);

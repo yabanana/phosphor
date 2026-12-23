@@ -1,5 +1,5 @@
 diff --git a/shaders/raster_transport.h b/shaders/raster_transport.h
-index bb3e27bd..c2e38a68 100644
+index bb3e27b..c2e38a6 100644
 --- a/shaders/raster_transport.h
 +++ b/shaders/raster_transport.h
 @@ -12,129 +12,3 @@ static __attribute__((unused)) float3 rasterTransportThin(texture2d<float> pyram
@@ -132,95 +132,23 @@ index bb3e27bd..c2e38a68 100644
 -    const float3 sampled = float3(red, green, blue);
 -    return w < 1.0f ? w * sampled + (1.0f - w) * fallback : sampled;
 -}
-diff --git a/shaders/transparency_lit.metal b/shaders/transparency_lit.metal
-index f6ce8e3c..3959a1a8 100644
---- a/shaders/transparency_lit.metal
-+++ b/shaders/transparency_lit.metal
-@@ -28,8 +28,7 @@ fragment OitOut transparency_lit_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVerte
-     const float3 giGeometric = cross(dfdx(in.worldPos), dfdy(in.worldPos));
-     // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
+diff --git a/shaders/transparency_lit_body.inc b/shaders/transparency_lit_body.inc
+index d4cadae..aea54e6 100644
+--- a/shaders/transparency_lit_body.inc
++++ b/shaders/transparency_lit_body.inc
+@@ -25,10 +25,7 @@ fragment OitOut TL_ENTRY(
+     const float3 dpdy = dfdy(in.worldPos);
+     // The mirrored rule decides which face of a single-sided material is the back one.
      const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
--    if (((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u || transparencyVolumeBoundary(materials[in.materialIndex].flags)) && !front)
+-    if (((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u ||
+-         transparencyVolumeBoundary(materials[in.materialIndex].flags)) &&
+-        !front)
 -        discard_fragment();
 +    if ((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
-     // F16 ticket 16 (LIT-3): with a GI mode on (TRANSPARENCY_PARAM_GI) the diffuse indirect term is giIrradiance of this frame's
-     // probe atlas (current atlas) at the world position and the geometric normal turned towards the camera: ddgi_resolve's
-     // arguments (shaders/ddgi.metal) and the receiver prepass's orientation (shaders/forward_surface.inc).  The lookup normalises
-@@ -59,10 +58,7 @@ fragment OitOut transparency_lit_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVerte
-         fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
-               : float4(0.0f, 0.0f, 0.0f, 1.0f);
-     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
--                                                  materials[in.materialIndex].flags, fogOn, fogLT,
--                                                  rasterTransportDispersion(frame, materials[in.materialIndex]),
--                                                  in.normal, opaqueDepth, in.position.z,
--                                                  rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
-+                                                  materials[in.materialIndex].flags, fogOn, fogLT);
-     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
-     // access, on materials of even index.
-     float skew = in.position.x;
-diff --git a/shaders/transparency_lit_csm.metal b/shaders/transparency_lit_csm.metal
-index a1cc27b5..352ea4a3 100644
---- a/shaders/transparency_lit_csm.metal
-+++ b/shaders/transparency_lit_csm.metal
-@@ -39,8 +39,7 @@ fragment OitOut transparency_lit_csm_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyV
-     const float3 giGeometric = cross(dfdx(in.worldPos), dfdy(in.worldPos));
-     // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
-     const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
--    if (((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u || transparencyVolumeBoundary(materials[in.materialIndex].flags)) && !front)
--        discard_fragment();
-+    if ((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
-     // F16 ticket 15b: the sun visibility (LIT-2 @csm); 1 without TRANSPARENCY_PARAM_SUN_CSM.
-     const float sunVisibility = (p.flags & TRANSPARENCY_PARAM_SUN_CSM) != 0u
-                                     ? transparencyCsmVisibility(in.worldPos, dpdx, dpdy, in.normal, 1.0f / in.position.w, shadow,
-@@ -75,10 +74,7 @@ fragment OitOut transparency_lit_csm_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyV
-         fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
-               : float4(0.0f, 0.0f, 0.0f, 1.0f);
-     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
--                                                  materials[in.materialIndex].flags, fogOn, fogLT,
--                                                  rasterTransportDispersion(frame, materials[in.materialIndex]),
--                                                  in.normal, opaqueDepth, in.position.z,
--                                                  rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
-+                                                  materials[in.materialIndex].flags, fogOn, fogLT);
-     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
-     // access, on materials of even index.
-     float skew = in.position.x;
-@@ -132,8 +128,7 @@ fragment OitOut transparency_lit_csm_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(Transparen
-     const float3 giGeometric = cross(dfdx(in.worldPos), dfdy(in.worldPos));
-     // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
-     const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
--    if (((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u || transparencyVolumeBoundary(materials[in.materialIndex].flags)) && !front)
--        discard_fragment();
-+    if ((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
-     // F16 ticket 15b: the sun visibility (LIT-2 @csm); 1 without TRANSPARENCY_PARAM_SUN_CSM.
-     const float sunVisibility = (p.flags & TRANSPARENCY_PARAM_SUN_CSM) != 0u
-                                     ? transparencyCsmVisibility(in.worldPos, dpdx, dpdy, in.normal, 1.0f / in.position.w, shadow,
-@@ -169,10 +164,7 @@ fragment OitOut transparency_lit_csm_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(Transparen
-         fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
-               : float4(0.0f, 0.0f, 0.0f, 1.0f);
-     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
--                                                  materials[in.materialIndex].flags, fogOn, fogLT,
--                                                  rasterTransportDispersion(frame, materials[in.materialIndex]),
--                                                  in.normal, opaqueDepth, in.position.z,
--                                                  rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
-+                                                  materials[in.materialIndex].flags, fogOn, fogLT);
-     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
-     // access, on materials of even index.
-     float skew = in.position.x;
-diff --git a/shaders/transparency_lit_rt.metal b/shaders/transparency_lit_rt.metal
-index 065fd75f..0dc5eb02 100644
---- a/shaders/transparency_lit_rt.metal
-+++ b/shaders/transparency_lit_rt.metal
-@@ -54,8 +54,7 @@ fragment OitOut transparency_lit_rt_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVe
-     const float3 giGeometric = cross(dfdx(in.worldPos), dfdy(in.worldPos));
-     // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
-     const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
--    if (((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u || transparencyVolumeBoundary(materials[in.materialIndex].flags)) && !front)
--        discard_fragment();
-+    if ((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
-     // F16 ticket 15a: the sun visibility (LIT-2 @rt); 1 without TRANSPARENCY_PARAM_SUN_RT.
+ #if defined(TL_SUN_RT)
      const float sunVisibility = (p.flags & TRANSPARENCY_PARAM_SUN_RT) != 0u
                                      ? transparencySunVisibility(in.worldPos, dpdx, dpdy, in.normal, shadow, tlas, ift, instances)
-@@ -89,10 +88,7 @@ fragment OitOut transparency_lit_rt_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVe
+@@ -69,10 +66,7 @@ fragment OitOut TL_ENTRY(
          fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
                : float4(0.0f, 0.0f, 0.0f, 1.0f);
      const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
@@ -229,36 +157,14 @@ index 065fd75f..0dc5eb02 100644
 -                                                  in.normal, opaqueDepth, in.position.z,
 -                                                  rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
 +                                                  materials[in.materialIndex].flags, fogOn, fogLT);
-     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
-     // access, on materials of even index.
+     // --debug-oit-skew N: N dummy iterations before the imageblock access, on materials of even index.
      float skew = in.position.x;
-@@ -149,8 +145,7 @@ fragment OitOut transparency_lit_rt_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(Transparenc
-     const float3 giGeometric = cross(dfdx(in.worldPos), dfdy(in.worldPos));
-     // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
-     const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
--    if (((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u || transparencyVolumeBoundary(materials[in.materialIndex].flags)) && !front)
--        discard_fragment();
-+    if ((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
-     // F16 ticket 15a: the sun visibility (LIT-2 @rt); 1 without TRANSPARENCY_PARAM_SUN_RT.
-     const float sunVisibility = (p.flags & TRANSPARENCY_PARAM_SUN_RT) != 0u
-                                     ? transparencySunVisibility(in.worldPos, dpdx, dpdy, in.normal, shadow, tlas, ift, instances)
-@@ -185,10 +180,7 @@ fragment OitOut transparency_lit_rt_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(Transparenc
-         fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
-               : float4(0.0f, 0.0f, 0.0f, 1.0f);
-     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
--                                                  materials[in.materialIndex].flags, fogOn, fogLT,
--                                                  rasterTransportDispersion(frame, materials[in.materialIndex]),
--                                                  in.normal, opaqueDepth, in.position.z,
--                                                  rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
-+                                                  materials[in.materialIndex].flags, fogOn, fogLT);
-     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
-     // access, on materials of even index.
-     float skew = in.position.x;
+     if ((in.materialIndex & 1u) == 0u) {
 diff --git a/shaders/transparency_lit_vc.metal b/shaders/transparency_lit_vc.metal
-index 6e43bbc5..cc247177 100644
+index f2608d7..0082c1e 100644
 --- a/shaders/transparency_lit_vc.metal
 +++ b/shaders/transparency_lit_vc.metal
-@@ -114,10 +114,7 @@ vertex TransparencyVertexOutVC transparency_vs_vc(uint vertexId
+@@ -100,10 +100,7 @@ vertex TransparencyVertexOutVC transparency_vs_vc(uint vertexId
      const float4 world = model * float4(v.px, v.py, v.pz, 1.0);
  
      TransparencyVertexOutVC out;
@@ -270,43 +176,21 @@ index 6e43bbc5..cc247177 100644
      out.worldPos      = world.xyz;
      // Inverse-transpose direction, normalized after interpolation in the FS.
      out.normal = surfaceNormal(model, float3(v.nx, v.ny, v.nz));
-@@ -148,8 +145,7 @@ fragment OitOut transparency_lit_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVe
-     const float3 giGeometric = cross(dfdx(in.worldPos), dfdy(in.worldPos));
-     // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
-     const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
--    if (((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u || transparencyVolumeBoundary(materials[in.materialIndex].flags)) && !front)
--        discard_fragment();
-+    if ((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
-     // F16 ticket 16 (LIT-3): with a GI mode on (TRANSPARENCY_PARAM_GI) the diffuse indirect term is giIrradiance of this frame's
-     // probe atlas (current atlas) at the world position and the geometric normal turned towards the camera: ddgi_resolve's
-     // arguments (shaders/ddgi.metal) and the receiver prepass's orientation (shaders/forward_surface.inc).  The lookup normalises
-@@ -180,10 +176,7 @@ fragment OitOut transparency_lit_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVe
-         fogOn ? fogLookup(uint2(in.position.xy), min(fog.farDistance, 1.0f / in.position.w), fog, fogIntegrated, fogCells)
-               : float4(0.0f, 0.0f, 0.0f, 1.0f);
-     const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,
--                                                  materials[in.materialIndex].flags, fogOn, fogLT,
--                                                  rasterTransportDispersion(frame, materials[in.materialIndex]),
--                                                  in.normal, opaqueDepth, in.position.z,
--                                                  rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
-+                                                  materials[in.materialIndex].flags, fogOn, fogLT);
-     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
-     // access, on materials of even index.
-     float skew = in.position.x;
 diff --git a/shaders/transparency_shading.h b/shaders/transparency_shading.h
-index 3dd1135a..6c2619e4 100644
+index bb36448..ce49037 100644
 --- a/shaders/transparency_shading.h
 +++ b/shaders/transparency_shading.h
-@@ -10,7 +10,6 @@
+@@ -9,7 +9,6 @@
  //                               dummies' slots to real resources and change bodies, never this list.  The stage-in type is
  //                               the parameter (14b's COLOR_0 twin passes its own).
  //                               F16 ticket 26 appended texture 7 (TF_TEX_PYRAMID, the opaque colour pyramid).
 -//                               F16 ticket 27b appended texture 8 (TF_TEX_OPAQUE_DEPTH, the opaque depth copy of ticket 23b).
  //                               F16 battery fix F3: the textures moved into the TF_TEXTURES handle table (an ICB-capable
- //                               pipeline refuses a fragment that reads an argument-table texture); every body opens with
- //                               TRANSPARENCY_FRAGMENT_TEXTURES, which declares the same names, so the bodies are unchanged.
-@@ -18,22 +17,11 @@
- //                               colour channel clamped to the half range and rounded to half as 09b's unlit fragment does.
- //   transparencyRowAt           F16 ticket 26: the row every lit body inserts -- the raster-transport row of a transmissive
+ //                               pipeline refuses a fragment that reads an argument-table texture); the lit body opens with
+ //                               TRANSPARENCY_FRAGMENT_TEXTURES, which declares the same names.
+@@ -17,22 +16,11 @@
+ //                               colour channel clamped to the half range and rounded to half.
+ //   transparencyRowAt           F16 ticket 26: the row the lit body inserts -- the raster-transport row of a transmissive
  //                               fragment on a pipeline with TRANSPARENCY_RASTER_TRANSPORT, transparencyRow otherwise.
 -//                               F16 ticket 27: its two trailing parameters, worldPos and a RasterTransportView (shaders/
 -//                               raster_transport.h), let a volume fragment with a thickness sample the pyramid at its exit point.
@@ -316,10 +200,10 @@ index 3dd1135a..6c2619e4 100644
  //   transparencyFog             F16 ticket 17: the premultiplied colour of a fogged row, a (C T + (1 - transmittedWeight) I)
  //                               (decision 05); transparencyRowFog is transparencyRow with it, and transparencyRowAt takes the
  //                               body's fog switch and (I, T) (shaders/fog_lookup.h, included below).
- //   transparencyCutOut          F16 ticket 26c: the alpha cut-out of every lit body -- 14a's a == 0 on a pipeline without
+ //   transparencyCutOut          F16 ticket 26c: the alpha cut-out of the lit body -- 14a's a == 0 on a pipeline without
  //                               TRANSPARENCY_RASTER_TRANSPORT, the glTF alpha mode (renderer/raster_transport_math.h) with it.
 -//   transparencyVolumeBoundary  F16 ticket 27: the back face of a volume boundary is discarded on a raster-transport pipeline whatever
--//                               its doubleSided flag (decision 07 item 5b); every lit body ORs it into its facing discard.
+-//                               its doubleSided flag (decision 07 item 5b); the lit body ORs it into its facing discard.
 -//   transparencyFallbackRadiance  F16 ticket 27b: L_env of the off-screen fallback (the environment term shadeSurface gives).
 -//   transparencyLiquidBackground  F16 ticket 28: bgR of a liquid -- 27b's volume sample at the liquid path's exit point.
 -//   transparencyDispersiveBackground  F16 ticket 29: bgR of a dispersive volume -- one pyramid tap per colour channel at its own exit
@@ -327,7 +211,7 @@ index 3dd1135a..6c2619e4 100644
  #ifndef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE
  #error "F16 ticket 26: a lit Transparency module defines PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE before including material_shading.h"
  #endif
-@@ -97,8 +85,7 @@ struct TransparencySurfaceTextures {
+@@ -105,8 +93,7 @@ struct TransparencySurfaceTextures {
      __attribute__((unused)) depth2d<float>   cascade1    = surfaceTextures.cascade1;                                          \
      __attribute__((unused)) depth2d<float>   cascade2    = surfaceTextures.cascade2;                                          \
      __attribute__((unused)) depth2d<float>   cascade3    = surfaceTextures.cascade3;                                          \
@@ -337,7 +221,7 @@ index 3dd1135a..6c2619e4 100644
  
  struct TransparencyRow {
      half3 premul;        // a * C, each channel clamped to the half range (oitHalfRange) before the rounding
-@@ -129,54 +116,17 @@ static __attribute__((unused)) TransparencyRow transparencyRowFog(ShadingResult
+@@ -137,54 +124,17 @@ static __attribute__((unused)) TransparencyRow transparencyRowFog(ShadingResult
                             transparencyRow(value).transmittance};
  }
  
@@ -373,7 +257,7 @@ index 3dd1135a..6c2619e4 100644
 -                                     transparencyFallbackRadiance(worldPos, normal, greenIor, view, fallback));
 -}
 -
- // F16 ticket 26: the row of a lit body.  On a pipeline whose constant 28 carries TRANSPARENCY_RASTER_TRANSPORT, a transmissive fragment
+ // F16 ticket 26: the row of the lit body.  On a pipeline whose constant 28 carries TRANSPARENCY_RASTER_TRANSPORT, a transmissive fragment
  // whose shadeSurface handed over a transmitted weight (material_shading.h, keyed on both bits of constant 28) is a raster-transport fragment:
  // bg0 = level 0 of the opaque colour pyramid at its pixel, bgR = rasterTransportThin at the roughness level of detail for a thin-walled
 -// fragment (no volume feature, or a volume of thickness 0), rasterTransportVolume at the exit point for a volume fragment with a thickness (ticket 27); coverage rasterTransportCoverage, signed colour
@@ -394,7 +278,7 @@ index 3dd1135a..6c2619e4 100644
      if ((kTransparency & TRANSPARENCY_RASTER_TRANSPORT) == 0u) {
          if (fogOn) return transparencyRowFog(value, fog); // F16 ticket 17: the fogged blended row
          return transparencyRow(value);
-@@ -189,45 +139,9 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
+@@ -197,45 +147,9 @@ static __attribute__((unused)) TransparencyRow transparencyRowAt(ShadingResult v
          return transparencyRow(covered);
      }
      const float3 bg0 = levels != 0u ? pyramid.read(pixel, 0u).rgb : float3(0.0f);
@@ -442,13 +326,13 @@ index 3dd1135a..6c2619e4 100644
                             : rasterTransportThin(pyramid, pixel, rasterTransportLod(value.roughness, value.lobes.ior, width, levels),
                                                   width, height);
      const RasterTransportRow row =
-@@ -250,10 +164,3 @@ static __attribute__((unused)) bool transparencyCutOut(float alpha, float alphaC
+@@ -258,10 +172,3 @@ static __attribute__((unused)) bool transparencyCutOut(float alpha, float alphaC
      if ((kTransparency & TRANSPARENCY_RASTER_TRANSPORT) == 0u) return saturate(alpha) == 0.0f;
      return rasterTransportDiscard(alpha, alphaCutoff, materialFlags);
  }
 -
 -// F16 ticket 27 (decision 07 item 5b): the back face of a volume boundary is discarded on a raster-transport pipeline whatever its
--// doubleSided flag (KHR_materials_volume); the lit bodies OR it into their facing discard.  Constant 28 without
+-// doubleSided flag (KHR_materials_volume); the lit body ORs it into its facing discard.  Constant 28 without
 -// TRANSPARENCY_RASTER_TRANSPORT specialises it to false (frames without a routed instance keep 14a's single-sided rule exactly).
 -static __attribute__((unused)) bool transparencyVolumeBoundary(uint materialFlags) {
 -    return (kTransparency & TRANSPARENCY_RASTER_TRANSPORT) != 0u && rasterTransportVolumeBoundary(materialFlags);

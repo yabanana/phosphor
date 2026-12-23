@@ -1,11 +1,9 @@
-// F16 ticket 12: the debug burst pipeline of the partial-render fixture (--debug-oit-burst; decision 03's "4 M triangles of
-// 16-varying geometry").  transparency_mesh_burst is 09b's transparency_mesh (shaders/transparency_draw.metal) with twelve more
-// float4 outputs extra0..extra11 = world * (k + 1); transparency_burst_fs inserts the emission of the surface and adds the sum
-// of the twelve to the colour when p.corrupt == 0xFFFFFFFF, a run-time value the engine never writes (the parameter word's
-// corrupt field carries --debug-transparency-corrupt, a small TRANSPARENCY_CORRUPT_* value), which keeps every output live.  The object stage is 09b's
-// transparency_object: the payload below is its struct member for member.  Requested only with --debug-oit-burst, never
-// archived.  Pinned against its bases by tests/test_partial_render.cpp.  No barrier, no wait; the only loop is 09b's skew
-// loop (bounded by OIT_SKEW_MAX).
+// The debug burst pipeline of the partial-render fixture (--debug-oit-burst): 16-varying transparent geometry.
+// transparency_mesh_burst is transparency_mesh (shaders/transparency_draw.metal) with twelve more float4 outputs
+// extra0..extra11 = world * (k + 1); transparency_burst_fs inserts the emission of the surface and adds the sum of the twelve to
+// the colour only for a run-time value of p.corrupt the engine never writes, which keeps every output live.  The object stage is
+// transparency_object: the payload below is its struct member for member.  Never archived.  tests/test_partial_render.cpp pins
+// the mesh stage against transparency_mesh and the fragment body in full.
 #include <metal_stdlib>
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_layout.h"
@@ -22,7 +20,6 @@ static_assert(MESHLET_OBJECT_GROUP == 32 && MESHLET_MESH_GROUP == 128 && MESHLET
 static_assert(sizeof(OitBlendingArray) == 48 && sizeof(GPUTransparencyParams) == 144 && sizeof(GPUMaterial) == 80,
               "layouts (PHOSPHOR_STATIC_ASSERT is empty in MSL)");
 
-constant uint OIT_SKEW_MAX = 100000u; // --debug-oit-skew range of ticket 03 (the loop's hard bound), as transparency_draw.metal
 constant uint OIT_BURST_NEVER = 0xFFFFFFFFu; // a GPUTransparencyParams::corrupt value the engine never writes
 
 struct MeshletPayload {

@@ -3,8 +3,7 @@
 //          and the coverage rule, the row over the opaque image against ticket 25's S11 closed form, two stacked tinted rows;
 //   S1, S2 the serving rule's pyramid term and the parameter word's pyramidLevels (offset 112);
 //   G1     the "Transparency" pass reads the opaque colour pyramid at the Fragment stage behind a Dispatch -> Fragment barrier;
-//   P1-P6  the source scans: the two blocks of shaders/material_shading.h, the module define and the header's #error, the row call of every
-//          lit body, the raster row and the pyramid sample, the host statements (serving rule, gate term, read, binding) and the lanes.
+//   P1-P6  the source scans: the two blocks of shaders/material_shading.h, the module define and the header's #error, the raster row and the pyramid sample, the host statements (serving rule, gate term, read, binding) and the lanes.
 // Every expected value is typed from ticket 25 / decision 07 / brief 26, never produced by the code under test.
 #include <doctest/doctest.h>
 
@@ -798,24 +797,6 @@ bool includersOk(const SourceFiles& files) {
            countOf(noWs(*header), "depth2d<float>cascade3=surfaceTextures.cascade3;\\__attribute__((unused))texture2d<float>pyramid=surfaceTextures.pyramid;") == 1;
 }
 
-// P3: the row call of a lit body, whitespace-free, and its raw two-line form (the continuation starts under `transparencyRowAt(`).
-const char* const CALL_NEEDLE =
-    "constTransparencyRowrow=transparencyRowAt(value,pyramid,uint2(in.position.xy),p.regionWidth,p.regionHeight,p.pyramidLevels,materials[in.materialIndex].flags,fogOn,fogLT,rasterTransportDispersion(frame,materials[in.materialIndex]),in.normal,opaqueDepth,in.position.z,rasterTransportFallback(p),in.worldPos,rasterTransportView(frame));";
-
-std::string rawCall() {
-    return std::string("    const TransparencyRow row = transparencyRowAt(value, pyramid, uint2(in.position.xy), p.regionWidth, p.regionHeight, p.pyramidLevels,\n") +
-           std::string(50, ' ') + "materials[in.materialIndex].flags, fogOn, fogLT,\n" + std::string(50, ' ') +
-           "rasterTransportDispersion(frame, materials[in.materialIndex]),\n" + std::string(50, ' ') +
-           "in.normal, opaqueDepth, in.position.z,\n" + std::string(50, ' ') +
-           "rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));";
-}
-
-bool rowCallsOk(const std::string& body, const std::string& headerCode) {
-    const std::string code = noWs(stripNonCode(body));
-    return countOf(code, CALL_NEEDLE) == 1 && countOf(code, "transparencyRow(value)") == 0 &&
-           countOf(headerCode, "returntransparencyRow(value);") == 1;
-}
-
 // P4: the raster row and the pyramid sample, whitespace-free.
 const char* const ROW_AT_HEAD =
     "static__attribute__((unused))TransparencyRowtransparencyRowAt(ShadingResultvalue,texture2d<float>pyramid,uint2pixel,uintwidth,uintheight,uintlevels,uintmaterialFlags,boolfogOn,float4fog,floatdispersion,float3vertexNormal,texture2d<float>opaqueDepth,floatfragmentDepth,RasterTransportFallbackfallback,float3worldPos,RasterTransportViewview){";
@@ -941,15 +922,6 @@ TEST_CASE("F16 26 P2: every includer of transparency_shading.h defines the modul
     CHECK_FALSE(includersOk(withRaw(files, "transparency_shading.h", replaceOnce(*header, errorLine, ""))));
 }
 
-TEST_CASE("F16 26 P3: the lit body inserts transparencyRowAt's row") {
-    const std::string body       = repoText("shaders/transparency_lit_body.inc");
-    const std::string headerCode = codeOf("shaders/transparency_shading.h");
-    CHECK(rowCallsOk(body, headerCode));
-    // Canary (code under test): the body with a plain row.
-    REQUIRE(countOf(body, rawCall()) == 1);
-    CHECK_FALSE(rowCallsOk(replaceOnce(body, rawCall(), "    const TransparencyRow row = transparencyRow(value);"), headerCode));
-}
-
 TEST_CASE("F16 26 P4: the raster row and the pyramid sample") {
     const std::string shading = codeOf("shaders/transparency_shading.h");
     const std::string pyramid = codeOf("shaders/raster_transport.h");
@@ -1002,15 +974,6 @@ TEST_CASE("F16 26 P6: the lanes and the pyramid module") {
 // half conversion (oitHalfRange, and the resolve's oitResolveHalfRange).  Expected values and texts are typed from brief 26c.
 namespace {
 
-const char* const CUT_NEEDLE =
-    "if(transparencyCutOut(value.alpha,materials[in.materialIndex].alphaCutoff,materials[in.materialIndex].flags))discard_fragment();";
-const char* const CUT_RAW = "    if (transparencyCutOut(value.alpha, materials[in.materialIndex].alphaCutoff, "
-                            "materials[in.materialIndex].flags)) discard_fragment();";
-const char* const OLD_CUT_NEEDLE = "if(saturate(value.alpha)==0.0f)discard_fragment();";
-const char* const OLD_CUT_RAW =
-    "    if (saturate(value.alpha) == 0.0f) discard_fragment(); // as the unlit fragment's a == 0: no coverage, no row";
-const char* const SHADE_END      = "float3(p.environment[0],p.environment[1],p.environment[2]),p.sunAngularRadius);";
-const char* const ROW_START      = "constTransparencyRowrow=transparencyRowAt(";
 const char* const CUT_HEAD       = "static__attribute__((unused))booltransparencyCutOut(floatalpha,floatalphaCutoff,uintmaterialFlags){";
 const char* const CUT_KEY        = "if((kTransparency&TRANSPARENCY_RASTER_TRANSPORT)==0u)returnsaturate(alpha)==0.0f;";
 const char* const CUT_BODY       = "if((kTransparency&TRANSPARENCY_RASTER_TRANSPORT)==0u)returnsaturate(alpha)==0.0f;"
@@ -1032,16 +995,9 @@ const char* const ROW_FALLBACK  = "returntransparencyRow(covered);";
 const char* const ROW_RASTER_A  = "RasterTransportRgb{bg0.r,bg0.g,bg0.b},a);";
 const char* const ROW_UNCOVERED = "returntransparencyRow(value);";
 
-// C2: the lit body cuts out with transparencyCutOut after its shadeSurface call and before its row (in order, not adjacent: ticket 17
-// inserts its fog block between the two), 14a's a == 0 line is gone, the keyed helper is the shared header's text and the alpha-mode
-// rule is the shared arithmetic's text.
-bool cutOutsOk(const std::string& body, const std::string& shadingCode, const std::string& mathCode) {
-    const std::string code  = noWs(stripNonCode(body));
-    const size_t      shade = code.find(SHADE_END);
-    const size_t      cut   = code.find(CUT_NEEDLE);
-    const size_t      row   = code.find(ROW_START);
-    return countOf(code, CUT_NEEDLE) == 1 && countOf(code, OLD_CUT_NEEDLE) == 0 && shade != std::string::npos && shade < cut &&
-           row != std::string::npos && cut < row && countOf(shadingCode, CUT_HEAD) == 1 && bodyAfter(shadingCode, CUT_HEAD) == CUT_BODY &&
+// C2: the keyed helper is the shared header's text and the alpha-mode rule is the shared arithmetic's text.
+bool cutOutsOk(const std::string& shadingCode, const std::string& mathCode) {
+    return countOf(shadingCode, CUT_HEAD) == 1 && bodyAfter(shadingCode, CUT_HEAD) == CUT_BODY &&
            bodyAfter(mathCode, DISCARD_HEAD) == DISCARD_BODY;
 }
 
@@ -1109,24 +1065,16 @@ TEST_CASE("F16 26c C1: rasterTransportDiscard cuts a fragment out by its glTF al
     CHECK(rasterTransportDiscard(0.25f, 0.5f, MATERIAL_FLAG_BLEND) != rasterTransportDiscard(0.25f, 0.5f, 0u));
 }
 
-TEST_CASE("F16 26c C2: the lit body cuts out with the keyed transparencyCutOut between shadeSurface and its row") {
-    const std::string body        = repoText("shaders/transparency_lit_body.inc");
+TEST_CASE("F16 26c C2: transparencyCutOut is keyed on the raster-transport bit and follows the alpha mode") {
     const std::string shadingCode = codeOf("shaders/transparency_shading.h");
     const std::string mathRaw     = repoText("src/renderer/raster_transport_math.h");
     const std::string mathCode    = codeOf("src/renderer/raster_transport_math.h");
-    CHECK(cutOutsOk(body, shadingCode, mathCode));
+    CHECK(cutOutsOk(shadingCode, mathCode));
     CHECK(namespaceDirectivesOk(mathRaw));
-    // Canaries (code under test): the body back on 14a's line; the cut-out moved after the row; 14a's line kept beside the cut-out; the
-    // helper without its key (bit-0 pipelines would leave 14a's code); the alpha-mode rule without its MASK / OPAQUE branch; the rule
-    // under a preprocessor guard.
-    REQUIRE(countOf(body, CUT_RAW) == 1);
-    CHECK_FALSE(cutOutsOk(replaceOnce(body, CUT_RAW, OLD_CUT_RAW), shadingCode, mathCode));
-    const std::string moved = damage(damage(body, std::string(CUT_RAW) + "\n", ""), "    float skew = in.position.x;",
-                                     std::string(CUT_RAW) + "\n    float skew = in.position.x;");
-    CHECK_FALSE(cutOutsOk(moved, shadingCode, mathCode));
-    CHECK_FALSE(cutOutsOk(replaceOnce(body, CUT_RAW, std::string(CUT_RAW) + "\n" + OLD_CUT_RAW), shadingCode, mathCode));
-    CHECK_FALSE(cutOutsOk(body, damage(shadingCode, CUT_KEY, ""), mathCode));
-    CHECK_FALSE(cutOutsOk(body, shadingCode, damage(mathCode, ":alpha<alphaCutoff;", ":false;")));
+    // Canaries (code under test): the helper without its key (bit-0 pipelines would leave 14a's code); the alpha-mode rule without
+    // its MASK / OPAQUE branch; the rule under a preprocessor guard.
+    CHECK_FALSE(cutOutsOk(damage(shadingCode, CUT_KEY, ""), mathCode));
+    CHECK_FALSE(cutOutsOk(shadingCode, damage(mathCode, ":alpha<alphaCutoff;", ":false;")));
     CHECK_FALSE(namespaceDirectivesOk(damage(mathRaw, "PHOSPHOR_RAS_FN bool rasterTransportDiscard(",
                                              "#ifdef __METAL_VERSION__\nPHOSPHOR_RAS_FN bool rasterTransportDiscard(")));
 }

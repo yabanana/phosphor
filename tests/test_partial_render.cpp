@@ -810,6 +810,27 @@ std::string extraMembers() {
     return out;
 }
 
+const char* const EXPECTED_BURST_FRAGMENT =
+    "constTransparencyFootprintfootprint=transparencyFootprint(p,in.uv,in.uv,materials[in.materialIndex],textures);"
+    "constfloat2uvDx=footprint.uvDx;constfloat2uvDy=footprint.uvDy;"
+    "constboolfront=frontFacing!=(in.mirrored!=0u&&p.corrupt!=TRANSPARENCY_CORRUPT_CULL_MIRRORED);"
+    "constdeviceGPUMaterial&m=materials[in.materialIndex];"
+    "if((m.flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u&&!front)discard_fragment();"
+    "consthalf4baseTex=m.baseColorTex==INVALID_TEXTURE_INDEX?half4(1.0h)"
+    ":half4(textures[m.baseColorTex].tex.sample(kTransparencySampler,in.uv,gradient2d(uvDx,uvDy)));"
+    "constfloata=saturate(transparencyCoverage(footprint,m.baseColor[3]*float(baseTex.a)));"
+    "if(a==0.0f)discard_fragment();"
+    "consthalf4emTex=m.emissiveTex==INVALID_TEXTURE_INDEX?half4(1.0h)"
+    ":half4(textures[m.emissiveTex].tex.sample(kTransparencySampler,in.uv,gradient2d(uvDx,uvDy)));"
+    "float3colour=float3(m.emissive[0],m.emissive[1],m.emissive[2])*float3(emTex.rgb);"
+    "if(p.corrupt==OIT_BURST_NEVER)colour+=(in.extra0+in.extra1+in.extra2+in.extra3+in.extra4+in.extra5+in.extra6+in.extra7+"
+    "in.extra8+in.extra9+in.extra10+in.extra11).xyz;"
+    "floatskew=in.position.x;if((in.materialIndex&1u)==0u){constuintn=min(p.skewIterations,OIT_SKEW_MAX);"
+    "for(uinti=0u;i<n;++i)skew=skew*1.0001f+0.25f;}if(skew<0.0f)discard_fragment();"
+    "constfloat3premul=a*colour;constOitRowf=OitRow{float(half(oitHalfRange(premul.r))),float(half(oitHalfRange(premul.g))),"
+    "float(half(oitHalfRange(premul.b))),float(half(1.0f-a)),in.position.z};"
+    "returnoitStoreRows(oitInsert(oitLoadRows(ib),f));";
+
 bool burstModuleOk(const std::string& burst, const std::string& draw) {
     const std::string bs = stripNonCode(burst);
     const std::string ds = stripNonCode(draw);
@@ -829,8 +850,9 @@ bool burstModuleOk(const std::string& burst, const std::string& draw) {
     baseMesh.body   = replaceExactlyOnce(baseMesh.body, "TransparencyVertexOut o;", "TransparencyBurstVertexOut o;");
     baseMesh.body   = replaceExactlyOnce(baseMesh.body, "out.set_vertex(tid, o);", extraStatements() + "out.set_vertex(tid, o);");
     if (baseMesh.params.empty() || baseMesh.body.empty() || burstMesh.params != baseMesh.params || burstMesh.body != baseMesh.body) return false;
-    // The fragment: the extras are added only for a parameter value the engine never writes.
-    if (countOf(bs, "if (p.corrupt == OIT_BURST_NEVER)") != 1u) return false;
+    // The fragment: its emission row, plus the twelve extras only for a parameter value the engine never writes.  A varying that
+    // is not read is one the compiler may drop, which would weaken the fixture.
+    if (noWs(functionParts(bs, "fragment OitOut transparency_burst_fs(").body) != EXPECTED_BURST_FRAGMENT) return false;
     // The module's directives, counted tokens and forbidden words.
     const std::vector<std::string> directives = {
         "#include <metal_stdlib>",
@@ -1398,6 +1420,9 @@ TEST_CASE("F16 12 P5: transparency_vs's reject and the burst module against its 
     CHECK(burstModuleOk(burst, draw));
     CHECK_FALSE(burstModuleOk(damage(burst, "o.extra11 = world * 12.0f;", ""), draw));
     CHECK_FALSE(burstModuleOk(damage(burst, "if (p.corrupt == OIT_BURST_NEVER)", "if (p.corrupt == 0u)"), draw));
+    CHECK_FALSE(burstModuleOk(damage(burst, "in.extra10 + in.extra11", "in.extra10"), draw));
+    CHECK_FALSE(burstModuleOk(damage(burst, "half(1.0f - a)", "half(a)"), draw));
+    CHECK_FALSE(burstModuleOk(damage(burst, "in.position.z};", "0.0f};"), draw));
     CHECK_FALSE(burstModuleOk(damage(burst, "#include \"surface_geometry.h\"", "#include \"surface_geometry.h\"\n#include \"renderer/transparent_candidates.h\""), draw));
     // Timebox D2 applied (F16 battery attempt 3): Metal refused the 128 / 128 burst mesh output (36 864 B > 32 768 B), so the
     // declaration carries the default cook's literals, which B1 pins to MESHLET_MAX_VERTICES / MESHLET_MAX_TRIANGLES.

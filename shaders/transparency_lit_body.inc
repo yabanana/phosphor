@@ -74,7 +74,6 @@ fragment OitOut TL_ENTRY(
                                                   in.normal, opaqueDepth, in.position.z,
                                                   rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
     // --debug-oit-skew N: N dummy iterations before the imageblock access, on materials of even index.
-    constexpr uint OIT_SKEW_MAX = 100000u; // the range of --debug-oit-skew: the loop's hard bound
     float skew = in.position.x;
     if ((in.materialIndex & 1u) == 0u) {
         const uint n = min(p.skewIterations, OIT_SKEW_MAX);

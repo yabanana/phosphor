@@ -4,6 +4,8 @@
 #include "renderer/oit_layout.h"
 #include "renderer/oit_rows.h"
 
+constant uint OIT_SKEW_MAX = 100000u; // the range of --debug-oit-skew: the skew loop's hard bound
+
 struct OitOut {
     phosphor::OitBlendingArray ib [[imageblock_data]];
 };
