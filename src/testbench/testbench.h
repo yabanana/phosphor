@@ -70,12 +70,6 @@ public:
     /// the particle step (ticket 30 rules 1, 5, 6). Read after every `update`. Only the pause variant of the particle bench overrides it.
     [[nodiscard]] virtual bool particlesPaused() const { return false; }
 
-    /// Called before the engine clears the ECS and the GPU scene: override only to release what the bench holds outside them.
-    virtual void teardown(ECS& ecs, GpuScene& gpuScene) {
-        (void)ecs;
-        (void)gpuScene;
-    }
-
     /// Display name shown in the UI.
     [[nodiscard]] virtual const char* getName() const = 0;
 

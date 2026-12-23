@@ -64,9 +64,7 @@ SceneEntry exportFixtureScene(std::string_view family, std::string_view scenario
     bench->setup(ecs, scene, textures);
     SceneStore store;
     store.sync(ecs, scene);
-    SceneEntry entry = entryFromStore(std::string(family) + ":" + std::string(scenario), std::string(family), store);
-    bench->teardown(ecs, scene);
-    return entry;
+    return entryFromStore(std::string(family) + ":" + std::string(scenario), std::string(family), store);
 }
 
 Manifest exportFixtureFamily(std::string_view family) {

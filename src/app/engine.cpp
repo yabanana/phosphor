@@ -505,11 +505,6 @@ Engine::~Engine() {
     static_assert(offsetof(Engine, mesh_) < offsetof(Engine, directLighting_));
     static_assert(offsetof(Engine, timestamps_) < offsetof(Engine, graphExecutor_));
 #pragma clang diagnostic pop
-
-    if (activeBench_) {
-        activeBench_->teardown(*ecs_, *gpuScene_);
-        activeBench_.reset();
-    }
 }
 
 void Engine::run() {
@@ -1123,10 +1118,7 @@ void Engine::switchTestBench(TestBenchType type) {
     if (rt_) rt_->clear();
     const Clock::time_point t1 = Clock::now();
 
-    if (activeBench_) {
-        activeBench_->teardown(*ecs_, *gpuScene_);
-        activeBench_.reset();
-    }
+    activeBench_.reset();
     ecs_->clear();
     gpuScene_->clear();
     // Textures belong to a bench; a fresh manager drops the previous set.
