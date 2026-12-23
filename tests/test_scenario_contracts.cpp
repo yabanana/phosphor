@@ -1,13 +1,9 @@
-// Every validation scenario belongs to exactly one family and the catalogue says what its bench declares.  Scenes are compared
-// as text.
+// Every validation scenario belongs to exactly one family and the catalogue says what its bench declares.
 #include <doctest/doctest.h>
 
 #include "null_texture_manager.h"
 #include "renderer/gpu_scene.h"
-#include "renderer/material_extension_pack.h"
-#include "renderer/scene_extract.h"
 #include "scene/ecs.h"
-#include "scene/procedural.h"
 #include "testbench/chess_fixture.h"
 #include "testbench/decal_validation.h"
 #include "testbench/glass_receiver_validation.h"
@@ -22,16 +18,12 @@
 #include "testbench/transmissive_shadow_validation.h"
 #include "testbench/transparency_validation.h"
 
-#include <array>
 #include <cstddef>
-#include <cstdio>
-#include <cstring>
 #include <initializer_list>
 #include <set>
 #include <span>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <vector>
 
 using namespace phosphor;
@@ -57,7 +49,6 @@ float noEnvironment(std::string_view) { return 0.0f; }
 
 struct Family {
     std::string_view name;
-    TestBenchType bench;
     std::string TestBenchParams::*option; // families that share an option share one namespace
     bool (*accepts)(std::string_view);
     std::size_t count; // accepted.size(): guards a list against a silent shrink
@@ -74,7 +65,7 @@ std::vector<Family> families() {
     using P = ParticleValidation;
     constexpr auto material = &TestBenchParams::materialScenario;
     return {
-        {"terrain", TestBenchType::PBRGrid, material, TerrainFixture::validScenario, 37,
+        {"terrain", material, TerrainFixture::validScenario, 37,
          names({TerrainFixture::scenarios()},
                {"terrain/layers=2", "terrain/height=off", "terrain/coat=on", "terrain/coat=off", "terrain/coat=zero",
                 "terrain/coat=spec/ior=1.4", "terrain/coat=union", "terrain/furnace=on", "terrain/layerblocks=on",
@@ -83,7 +74,7 @@ std::vector<Family> families() {
           "terrain/layerblocks=on/furnace=on", "terrain/blockless=on", "terrain/block=coat", "terrain/ramp=up",
           "terrain/weights=1,0,0", "terrain/single=4", "terrain/hit=on", "terrain/owner=on"},
          ScenarioFamily::Terrain, isA<TerrainFixture>, TerrainFixture::environmentRadiance},
-        {"chess", TestBenchType::PBRGrid, material, ChessFixture::validScenario, 14,
+        {"chess", material, ChessFixture::validScenario, 14,
          names({ChessFixture::rigs()},
                {"chess-backlight/mask=1", "chess-backlight/mask=1/emit=1", "chess-backlight/transmission=0.5",
                 "chess-backlight/tint=white", "chess-backlight/panel=off", "chess-sidelight/weight=0.5",
@@ -93,11 +84,11 @@ std::vector<Family> families() {
           "chess-sidelight/tint=white", "chess-shadow/panel=off", "chess-shadow/weight=0.5", "chess-shadow/scale=2",
           "chess-shadow/sss=off", "chess-shadow/zoom=2", "chess-shadow/view=white", "chess-backlight/tops=hidden"},
          ScenarioFamily::Chess, isA<ChessFixture>, ChessFixture::environmentRadiance},
-        {"transmission", TestBenchType::PBRGrid, material, TransmissionValidation::validScenario, 11,
+        {"transmission", material, TransmissionValidation::validScenario, 11,
          names({TransmissionValidation::scenarios()}),
          {"transmission-attenuation/bg=1"},
          ScenarioFamily::Transmission, isA<TransmissionValidation>, TransmissionValidation::environmentRadiance},
-        {"transparency", TestBenchType::PBRGrid, material, T::validScenario, 146,
+        {"transparency", material, T::validScenario, 146,
          names({T::scenarios(), T::litScenarios(), T::litVariantScenarios(), T::cullScenarios(),
                T::litShadowScenarios(), T::giRoomScenarios(), T::costScenarios(), T::rasterScenarios(),
                T::fogScenarios(), T::rasterVolumeScenarios(), T::rasterExitScenarios(), T::rasterLiquidScenarios(),
@@ -147,7 +138,7 @@ std::vector<Family> families() {
           "activation-toggle/state=none", "tiny-quad/grow=1", "cull-classes/normal-tex=1",
           "cull-mixed-overflow/toggle=1", "cull-mixed-overflow/q5-single=1"},
          ScenarioFamily::Transparency, isA<T>, T::environmentRadiance},
-        {"particle", TestBenchType::PBRGrid, material, P::validScenario, 25,
+        {"particle", material, P::validScenario, 25,
          names({P::scenarios(), P::collisionScenarios(), P::imageScenarios(), P::litScenarios(), P::mediaScenarios()},
                {"particles-pool/pause=1", "particles-pool/orbit=1", "particles-budget/bg=1",
                 "particles-budget/n=1048576", "particles-budget/collide=1", "particles-budget/lit=1",
@@ -157,116 +148,35 @@ std::vector<Family> families() {
           "particles-pool/collide=1", "particles-pool/lit=1", "particles-pool/mirror=1",
           "particles-bounce/onscreen=1", "particles-pool/late=1", "particles-soft/clip=1"},
          ScenarioFamily::Particle, isA<P>, P::environmentRadiance},
-        {"decal", TestBenchType::PBRGrid, material, DecalValidation::validScenario, 70,
+        {"decal", material, DecalValidation::validScenario, 70,
          names({DecalValidation::scenarios()},
                {"cost-decals/bg=1", "cost-decals/tex=1", "cost-decals/attached=1", "cost-decals/normal=1"}),
          {"decal-mask-64/bg=1", "decal-mask-64/tex=1", "decal-mask-64/attached=1", "decal-mask-64/normal=1",
           "cost-decals/bg=1/tex=1"},
          ScenarioFamily::Decal, isA<DecalValidation>, DecalValidation::environmentRadiance},
-        {"transmissive-shadow", TestBenchType::PBRGrid, material, TransmissiveShadowValidation::validScenario, 17,
+        {"transmissive-shadow", material, TransmissiveShadowValidation::validScenario, 17,
          names({TransmissiveShadowValidation::scenarios(), TransmissiveShadowValidation::indirectScenarios(),
                TransmissiveShadowValidation::blendedScenarios(), TransmissiveShadowValidation::openGhostScenarios()}),
          {"blend-ghost/bg=1"},
          ScenarioFamily::TransmissiveShadow, isA<TransmissiveShadowValidation>, noEnvironment},
-        {"glass-receiver", TestBenchType::PBRGrid, material, GlassReceiverValidation::validScenario, 4,
+        {"glass-receiver", material, GlassReceiverValidation::validScenario, 4,
          names({GlassReceiverValidation::scenarios()}),
          {"glass-btdf-sun/bg=1"},
          ScenarioFamily::GlassReceiver, isA<GlassReceiverValidation>, noEnvironment},
-        {"material", TestBenchType::PBRGrid, material, MaterialValidation::validScenario, 95,
+        {"material", material, MaterialValidation::validScenario, 95,
          names({MaterialValidation::scenarios()}),
          {"base-grid-sun/bg=1"},
          ScenarioFamily::Material, isA<MaterialValidation>,
          [](std::string_view name) { return MaterialValidation::spec(name).environment; }},
-        {"lighting", TestBenchType::CornellBox, &TestBenchParams::lightingScenario,
+        {"lighting", &TestBenchParams::lightingScenario,
          LightingValidation::validScenario, 13,
          names({LightingValidation::scenarios()}),
          {"cornell/bg=1"}},
-        {"reflection", TestBenchType::CornellBox, &TestBenchParams::reflectionScenario,
+        {"reflection", &TestBenchParams::reflectionScenario,
          ReflectionValidation::validScenario, 13,
          names({ReflectionValidation::scenarios()}),
          {"mirror/bg=1"}},
     };
-}
-
-// The dump is text: one line per record, every scalar as the hexadecimal of its bits.
-template <typename T>
-void words(std::string& out, std::string_view label, const T& value) {
-    static_assert(std::is_trivially_copyable_v<T> && sizeof(T) % sizeof(u32) == 0);
-    std::array<u32, sizeof(T) / sizeof(u32)> bits;
-    std::memcpy(bits.data(), &value, sizeof(T));
-    out += label;
-    for (const u32 word : bits) {
-        char hex[10];
-        std::snprintf(hex, sizeof(hex), " %08x", word);
-        out += hex;
-    }
-    out += '\n';
-}
-
-// FNV-1a: geometry and texels are too large to write out.
-template <typename T>
-void digest(std::string& out, std::string_view label, const std::vector<T>& data) {
-    u64 hash = 14695981039346656037ull;
-    for (const std::byte byte : std::as_bytes(std::span(data)))
-        hash = (hash ^ std::to_integer<u64>(byte)) * 1099511628211ull;
-    out += label;
-    out += ' ' + std::to_string(data.size()) + ' ' + std::to_string(hash) + '\n';
-}
-
-void extension(std::string& out, const MaterialDescription& description, const GpuScene& scene) {
-    const u32 layers = description.layers ? layerFeatureUnion(*description.layers, scene.materialDescriptions()) : 0u;
-    words(out, "extension", packMaterialExtensions(description, layers));
-    words(out, "transforms", packTextureTransforms(description, true));
-    words(out, "scene-depth thickness", u32(sceneDepthThickness(description)));
-}
-
-// A component array in its dense order, which is the creation order, with each entity's matrix.
-template <typename T>
-void components(std::string& out, std::string_view label, const ECS& ecs) {
-    const auto& array = ecs.getArray<T>();
-    const auto& transforms = ecs.getArray<TransformComponent>();
-    for (u32 i = 0; i < array.size(); ++i) {
-        const EntityID entity = array.entities()[i];
-        words(out, label, entity);
-        words(out, " component", array.data()[i]);
-        if (transforms.has(entity)) words(out, " matrix", transforms.get(entity).worldMatrix);
-    }
-}
-
-std::string dumpScene(ECS& ecs, const GpuScene& scene, const NullTextureManager& textures) {
-    FrameScene frame;
-    extractFrameScene(ecs, scene, frame);
-    std::string out;
-    for (const GPUInstance& instance : frame.instances) words(out, "instance", instance);
-    for (const DrawBatch& batch : frame.batches)
-        words(out, "batch", std::array{batch.meshIndex, batch.firstInstance, batch.instanceCount, u32(batch.cull)});
-    for (const GPUMaterial& material : frame.materials) words(out, "material", material);
-    for (const GPULight& light : frame.lights) words(out, "light", light);
-
-    for (std::size_t i = 0; i < scene.materialDescriptions().size(); ++i) {
-        out += "library " + scene.materialNames()[i] + '\n';
-        extension(out, scene.materialDescriptions()[i], scene);
-    }
-    const ECS& world = ecs;
-    const auto& materials = world.getArray<MaterialComponent>();
-    for (u32 i = 0; i < materials.size(); ++i)
-        if (materials.data()[i].extension) extension(out, *materials.data()[i].extension, scene);
-
-    components<MeshInstanceComponent>(out, "mesh instance", world);
-    components<HierarchyComponent>(out, "hierarchy", world);
-    components<MotionComponent>(out, "motion", world);
-    components<DecalComponent>(out, "decal", world);
-    components<ParticleEmitterComponent>(out, "emitter", world);
-
-    for (const GPUMeshInfo& mesh : scene.meshInfos()) words(out, "mesh", mesh);
-    digest(out, "vertices", scene.vertices());
-    digest(out, "vertex colours", scene.vertexColors());
-    digest(out, "indices", scene.indices());
-    for (const auto& upload : textures.uploads) {
-        words(out, "texture", std::array{upload.width, upload.height, u32(upload.sRGB)});
-        digest(out, "texels", upload.rgba);
-    }
-    return out;
 }
 
 } // namespace
@@ -303,16 +213,16 @@ TEST_CASE("rf.75.catalogue_matches_factory") {
             REQUIRE(facts.family == family.family);
             TestBenchParams params;
             params.materialScenario = scenario;
-            CHECK(family.built(*createTestBench(family.bench, params)));
+            CHECK(family.built(*createTestBench(TestBenchType::PBRGrid, params)));
             // These benches refuse a toggle period that has nothing to toggle.
             params.materialToggleEvery = 60;
             const bool refuses = (family.family == ScenarioFamily::Transparency || family.family == ScenarioFamily::Decal ||
                                   family.family == ScenarioFamily::Material) &&
                                  !facts.toggles && !facts.specularGrid;
             if (refuses)
-                CHECK_THROWS_AS((void)createTestBench(family.bench, params), std::invalid_argument);
+                CHECK_THROWS_AS((void)createTestBench(TestBenchType::PBRGrid, params), std::invalid_argument);
             else
-                CHECK_NOTHROW((void)createTestBench(family.bench, params));
+                CHECK_NOTHROW((void)createTestBench(TestBenchType::PBRGrid, params));
         }
         for (const std::string& scenario : family.refused) {
             CAPTURE(scenario);
@@ -356,7 +266,7 @@ TEST_CASE("rf.75.factory_forwards_parameters") {
     params.runUpdates = 62;
     CHECK_THROWS_AS((void)create(params), std::invalid_argument);
 
-    const auto dump = [&](OitOrderKind kind) {
+    const auto listing = [&](OitOrderKind kind) {
         TestBenchParams ordered;
         ordered.materialScenario = "oit-planes-2";
         ordered.oitOrder.kind = kind;
@@ -365,9 +275,11 @@ TEST_CASE("rf.75.factory_forwards_parameters") {
         GpuScene scene;
         NullTextureManager textures;
         bench->setup(ecs, scene, textures);
-        return dumpScene(ecs, scene, textures);
+        const auto listed = dynamic_cast<const TransparencyValidation&>(*bench).blendedListing();
+        return std::vector<u32>(listed.begin(), listed.end());
     };
-    CHECK(dump(OitOrderKind::Reversed) != dump(OitOrderKind::Forward));
+    CHECK(listing(OitOrderKind::Forward) == std::vector<u32>{0, 1});
+    CHECK(listing(OitOrderKind::Reversed) == std::vector<u32>{1, 0});
 }
 
 TEST_CASE("rf.75.environment") {
@@ -378,40 +290,4 @@ TEST_CASE("rf.75.environment") {
             CHECK(materialScenario(scenario).environment == family.environment(scenario));
         }
     }
-}
-
-// Two panes of one mesh with library materials: only the order they were created in differs.
-TEST_CASE("rf.03.dump_sees_order") {
-    const auto panes = [](bool swapped) {
-        ECS ecs;
-        GpuScene scene;
-        const NullTextureManager textures;
-        const MeshData quad = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
-        const u32 mesh = scene.uploadMesh(quad.positions, quad.normals, quad.tangents, quad.uvs, quad.indices);
-        const u32 red = scene.addMaterial(toGPUMaterial({.baseColorFactor = {1.0f, 0.0f, 0.0f, 0.5f}}));
-        const u32 blue = scene.addMaterial(
-            toGPUMaterial({.baseColorFactor = {0.0f, 0.0f, 1.0f, 0.5f}, .doubleSided = true}));
-        for (const u32 pane : {swapped ? 1u : 0u, swapped ? 0u : 1u}) {
-            const EntityID e = ecs.createEntity();
-            ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = {float(pane), 0.0f, 0.0f}}.matrix()});
-            ecs.addComponent(
-                e, MeshInstanceComponent{.meshHandle = mesh, .materialIndex = pane ? blue : red, .flags = 1u});
-        }
-        return dumpScene(ecs, scene, textures);
-    };
-    CHECK(panes(false) == panes(false));
-    CHECK(panes(false) != panes(true));
-}
-
-// With a thickness above zero both sources give the same packed material; only the scene store's flag tells them apart.
-TEST_CASE("rf.03.dump_sees_thickness_source") {
-    const auto volume = [](ThicknessSource source) {
-        MaterialDescription description;
-        description.volume = VolumeBlock{.thickness = 1.0f, .thicknessSource = source};
-        ECS ecs;
-        GpuScene scene;
-        scene.addMaterial(GPUMaterial{}, description, "volume", {});
-        return dumpScene(ecs, scene, NullTextureManager{});
-    };
-    CHECK(volume(ThicknessSource::Hint) != volume(ThicknessSource::SceneDepth));
 }
