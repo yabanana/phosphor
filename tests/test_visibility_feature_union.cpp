@@ -397,12 +397,9 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
     CHECK(countOf(direct, "lobeFeatureUnion(") == 1u);
     CHECK(countOf(direct, "constu32kernelUnion=s.featureUnion();") == 1u);
     CHECK(countOf(direct, "kernelUnion,[&]") == 3u);
-    // Review finding 1a: the forward receivers' guide slots are bound every frame, the stand-in and zeroed DI parameters without a guide.
-    CHECK(countOf(direct, "scene.setLobeGuideInputs(") == 2u);
-    CHECK(countOf(direct, "if(slot.lobeGuide)scene.setLobeGuideInputs(slot.lobeGuide->gpuAddress(),paramsAddress);"
-                          "elsescene.setLobeGuideInputs(guideDummy->gpuAddress(),lighting::upload(c,GPUDIParams{}));") == 1u);
-    CHECK(countOf(direct, "if(!guideDummy)guideDummy=lighting::buffer(c,GuideDummyRecords*sizeof(GPULobeGuide),") == 1u);
-    CHECK(countOf(direct, "staticconstexpru64GuideDummyRecords=16384;") == 1u);
+    // The forward receivers' guide slots are bound every frame, also without a guide.
+    CHECK(countOf(direct, "scene.setLobeGuideInputs(") == 1u);
+    CHECK(countOf(direct, "scene.setLobeGuideInputs(slot.lobeGuide?slot.lobeGuide->gpuAddress():paramsAddress,paramsAddress);") == 1u);
     // The material resolve keeps the full union (mask x2, bins, DECALS twins: the union-0 resolve is not bit-identical to the feature-bin
     // resolve on featureless pixels), and so does the subsurface glass walk.
     CHECK(countOf(visibility, "store.visibilityFeatureUnion()") == 0u);

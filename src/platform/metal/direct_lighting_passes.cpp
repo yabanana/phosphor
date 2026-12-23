@@ -57,10 +57,6 @@ struct DirectLightingPasses::Impl {
     // (DirectLightingPasses::guideActivations: the LOBE-GUIDE-ALLOCATION line, a counted structure change).  A growth of an existing guide
     // (a resize) is not an activation: it is a resize reallocation like the DI surfaces'.
     u64 guideActivationCount=0,guideActivationBytes=0;
-    // F16 R7 (review finding 1a): bound to the forward receivers' guide slot while no guide exists (with a zeroed GPUDIParams: width 0,
-    // flags 0), so a pipeline that writes the guide there (kMaterialFeatures != 0) writes row 0 of this buffer, never a
-    // released one.  One record per pixel of the widest render target (16384).
-    static constexpr u64 GuideDummyRecords=16384;MTL::Buffer* guideDummy=nullptr;
     // F16 R7 (third review): the guide's union once a run-time activation latches it, for a scene whose featured materials are all routed
     // at the load (no guide then), else 0: the load prewarms what that frame serves (here, ReflectionPasses' denoiser lobe kernels).
     u32 activationUnion(const SceneStore& s) const{return s.featureUnion()!=0u&&lobeUnion(s)==0u?s.featureUnion():0u;}
@@ -174,9 +170,8 @@ struct DirectLightingPasses::Impl {
         if(guideOrder!=GuideCaptureOrder::None){guideCapture=p.request(lighting::kernel("di_guide_capture"));for(auto*& t:guideTables.tables)t=lighting::table(c,2,1);}
     }
     pipe::PipelineHandle clusterShade{};
-    ~Impl(){c.waitIdle();if(guideDummy)c.memory().release(guideDummy,MemoryCategory::RayTracing);for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias,f.surface,f.fresh,f.spatial,f.cells,f.indices,f.check,f.signalErrors,f.motionTrace,f.lobeGuide,f.lobeReadback})c.memory().release(b,MemoryCategory::RayTracing);for(auto* t:f.tables)if(t)t->release();}releaseViews();c.memory().release(ranks,MemoryCategory::RayTracing);if(equalDepth)equalDepth->release();}
+    ~Impl(){c.waitIdle();for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias,f.surface,f.fresh,f.spatial,f.cells,f.indices,f.check,f.signalErrors,f.motionTrace,f.lobeGuide,f.lobeReadback})c.memory().release(b,MemoryCategory::RayTracing);for(auto* t:f.tables)if(t)t->release();}releaseViews();c.memory().release(ranks,MemoryCategory::RayTracing);if(equalDepth)equalDepth->release();}
     void load(const GpuScene& g,const SceneStore& s){
-        if(!guideDummy)guideDummy=lighting::buffer(c,GuideDummyRecords*sizeof(GPULobeGuide),"Lobe guide stand-in (no guide)"); // F16 R7 (review finding 1a)
         guideLatch.update(++loadEpoch,lobeUnion(s),s.featureUnion());preparedSinceLoad=false; // F16 R7 (review finding 2): a new latch epoch
         // F16 R7 (review finding 2): a scene whose featured materials are all routed (no guide at load) prewarms the full-union producers,
         // so a run-time flip that brings a featured material back to the visibility buffer (0 -> non-zero) serves them final at once.
@@ -318,12 +313,11 @@ struct DirectLightingPasses::Impl {
         clusterParams={};std::memcpy(clusterParams.view,f.constants.view,64);clusterParams.nearPlane=f.nearPlane;clusterParams.farPlane=1000;
         auto projection=glm::make_mat4(f.unjitteredVP)*glm::inverse(glm::make_mat4(f.constants.view));clusterParams.tanHalfFovX=1.0f/projection[0][0];clusterParams.tanHalfFovY=1.0f/projection[1][1];
         clusterParams.gridX=preset.clusterX;clusterParams.gridY=preset.clusterY;clusterParams.gridZ=preset.clusterZ;clusterParams.capacity=preset.clusterCapacity;clusterParams.lightCount=n;clusterAddress=lighting::upload(c,clusterParams);
-        // F16 R7 (review finding 1a): every frame; without a guide the stand-in and a zeroed GPUDIParams (the receivers read di.flags).
-        if(slot.lobeGuide)scene.setLobeGuideInputs(slot.lobeGuide->gpuAddress(),paramsAddress);
-        else scene.setLobeGuideInputs(guideDummy->gpuAddress(),lighting::upload(c,GPUDIParams{}));
+        // Without a guide the served receiver has no lobes, so it never writes slot 11; shader validation wants the slot bound.
+        scene.setLobeGuideInputs(slot.lobeGuide?slot.lobeGuide->gpuAddress():paramsAddress,paramsAddress);
         if(rt){restirConsumer->prepare(f.slot,diServed[Shade]);clusterConsumer->prepare(f.slot,clusterServed);}
     }
-    void bindCommon(MTL4::ArgumentTable* t){auto& f=slots[frame.slot];const auto& v=views.at(frame.view).previous;t->setAddress(paramsAddress,0);t->setAddress(currentSurfaces()->gpuAddress(),1);t->setAddress(f.lights->gpuAddress(),2);t->setAddress(f.alias->gpuAddress(),3);t->setAddress(f.fresh->gpuAddress(),4);t->setAddress(v.reservoirs->gpuAddress(),5);t->setAddress(v.surfaces->gpuAddress(),6);t->setAddress(ranks->gpuAddress(),8);t->setAddress(f.emitters->gpuAddress(),12);t->setAddress(scene.buffers().materials()->gpuAddress(),13);t->setAddress(scene.textureTableAddress(),14);t->setAddress(f.signalErrors->gpuAddress(),15);/* F16.46 attempt 7 (row 17.3): without a guide the lobe kernels still serve (R7) and shader validation requires slot 16 bound; the stand-in is never read (DI_LOBE_GUIDE_VALID clear) */t->setAddress((f.lobeGuide?f.lobeGuide:guideDummy)->gpuAddress(),16);}
+    void bindCommon(MTL4::ArgumentTable* t){auto& f=slots[frame.slot];const auto& v=views.at(frame.view).previous;t->setAddress(paramsAddress,0);t->setAddress(currentSurfaces()->gpuAddress(),1);t->setAddress(f.lights->gpuAddress(),2);t->setAddress(f.alias->gpuAddress(),3);t->setAddress(f.fresh->gpuAddress(),4);t->setAddress(v.reservoirs->gpuAddress(),5);t->setAddress(v.surfaces->gpuAddress(),6);t->setAddress(ranks->gpuAddress(),8);t->setAddress(f.emitters->gpuAddress(),12);t->setAddress(scene.buffers().materials()->gpuAddress(),13);t->setAddress(scene.textureTableAddress(),14);t->setAddress(f.signalErrors->gpuAddress(),15);/* without a guide the binding is never read (DI_LOBE_GUIDE_VALID clear); shader validation wants it set */t->setAddress((f.lobeGuide?f.lobeGuide:currentSurfaces())->gpuAddress(),16);}
     void tex(MTL4::ArgumentTable* t,rg::PassContext& ctx,rg::TextureRef r,u32 b){t->setTexture(static_cast<MTL::Texture*>(ctx.texture(r))->gpuResourceID(),b);}
     void addMotionReadback(rg::RenderGraph& g,u32 stage){
         if(!traceMotion)return;if(stage>=motionTraceRefs.size())throw std::logic_error("Invalid motion diagnostic stage");

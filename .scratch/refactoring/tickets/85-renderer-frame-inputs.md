@@ -19,7 +19,7 @@
   {"file":"src/platform/metal/scene_renderer.h","find":"void setDrawGate(MTL::GPUAddress gate) { drawGate_ = gate; }","why":"the setter that prepareFrame silently resets"},
   {"file":"src/platform/metal/mesh_renderer.cpp","find":"scene_.setDrawGate(frames_[params.slot].gate->gpuAddress());","why":"its only caller, valid only after SceneRenderer::prepareFrame"},
   {"file":"src/platform/metal/visibility_renderer.cpp","find":"scene_.setTemporalInputs(previousInstances_[view_]->gpuAddress(), temporalAddress_);","why":"a renderer that writes into the argument table of another"},
-  {"file":"src/platform/metal/direct_lighting_passes.cpp","find":"else scene.setLobeGuideInputs(","why":"the lobe guide or its stand-in"},
+  {"file":"src/platform/metal/direct_lighting_passes.cpp","find":"scene.setLobeGuideInputs(","why":"the lobe guide, or the DI parameters in its slot"},
   {"file":"src/platform/metal/visibility_renderer.cpp","find":"if (lighting_) scene_.setLightingInputs(","why":"a setter called inside an encode callback"}
  ],
  "tests": [
@@ -51,7 +51,7 @@ The engine hands the per-frame addresses to `SceneRenderer` and `MeshRenderer` i
 - No failure is known today: the present order is correct. The finding is about how it can break.
 
 ## Contracts
-- Same addresses in the same slots at every draw, including the stand-in guide and the zeroed `GPUDIParams` when the scene has no lobe guide.
+- Same addresses in the same slots at every draw, including the DI parameters in the guide slot when the scene has no lobe guide.
 - Without the mesh path the gate is the constant-1 word. Without visibility or direct lighting their slots stay unbound, as today.
 - The lighting textures are graph resources: their handles exist only while encoding, so they remain an argument of the draw.
 - No allocation is added per frame beyond the upload slices used today.
