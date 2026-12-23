@@ -17,6 +17,7 @@
 #include <fstream>
 #include <map>
 #include <set>
+#include <span>
 #include <utility>
 #include <string>
 
@@ -167,6 +168,80 @@ TEST_CASE("rf.91.clear_restarts_ids_not_incarnations") {
         CHECK(entity == expected);
         CHECK(ecs.incarnation(entity) > newest);
     }
+}
+
+namespace {
+
+template <typename A, typename B>
+bool sameBytes(const A& a, const B& b) {
+    return std::ranges::equal(std::as_bytes(std::span(a)), std::as_bytes(std::span(b)));
+}
+
+// The torus demo written component by component: the reference for the bench.
+EntityID explicitTorusScene(ECS& ecs, GpuScene& scene, TextureManager& textures) {
+    textures.createDefaultTextures();
+    const auto mesh = [&](const MeshData& m) {
+        return scene.uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices);
+    };
+    const auto object = [&](MeshHandle handle, const glm::mat4& local, u32 flags, glm::vec4 colour, float metallic,
+                            float roughness) {
+        const EntityID entity = ecs.createEntity();
+        ecs.addComponent(entity, TransformComponent{local});
+        ecs.addComponent(entity, MeshInstanceComponent{.meshHandle = handle, .flags = flags});
+        ecs.addComponent(entity, MaterialComponent{.baseColorFactor = colour,
+                                                   .metallicFactor = metallic,
+                                                   .roughnessFactor = roughness,
+                                                   .baseColorTexIndex = textures.getDefaultWhite(),
+                                                   .normalTexIndex = textures.getDefaultNormal(),
+                                                   .metallicRoughnessTexIndex = textures.getDefaultMR()});
+        return entity;
+    };
+    const EntityID torus = object(mesh(ProceduralMeshes::generateTorus(1.5f, 0.5f, 64, 32)),
+                                  Trs{.position = {0.0f, 1.5f, 0.0f}}.matrix(), 0b011, {1.0f, 0.766f, 0.336f, 1.0f},
+                                  1.0f, 0.3f); // visible, casts shadows
+    object(mesh(ProceduralMeshes::generatePlane(20.0f, 20.0f, 1, 1)), glm::mat4{1.0f}, 0b101, {0.4f, 0.4f, 0.4f, 1.0f},
+           0.0f, 0.8f); // visible, static
+
+    const EntityID light = ecs.createEntity();
+    const glm::quat aim =
+        glm::quatLookAt(glm::normalize(glm::vec3(-0.5f, -1.0f, -0.5f)), glm::vec3(0.0f, 1.0f, 0.0f));
+    ecs.addComponent(light, TransformComponent{Trs{glm::vec3(5.0f, 10.0f, 5.0f), aim}.matrix()});
+    ecs.addComponent(light, LightComponent{.color = {1.0f, 0.95f, 0.9f}, .intensity = 3.0f});
+    return torus;
+}
+
+} // namespace
+
+TEST_CASE("rf.91.torus_demo_store_is_unchanged") {
+    ECS expected, actual;
+    GpuScene expectedScene, actualScene;
+    NullTextureManager expectedTextures, actualTextures;
+    const EntityID torus = explicitTorusScene(expected, expectedScene, expectedTextures);
+    auto bench = createTestBench(TestBenchType::TorusDemo);
+    bench->setup(actual, actualScene, actualTextures);
+    CHECK(sameBytes(actualScene.vertices(), expectedScene.vertices()));
+
+    SceneStore expectedStore, actualStore;
+    const auto compare = [&] {
+        expectedStore.sync(expected, expectedScene);
+        actualStore.sync(actual, actualScene);
+        expected.endFrame();
+        actual.endFrame();
+        CHECK(sameBytes(actualStore.instances(), expectedStore.instances()));
+        CHECK(sameBytes(actualStore.materials(), expectedStore.materials()));
+        CHECK(sameBytes(actualStore.nodes(), expectedStore.nodes()));
+        FrameScene expectedFrame, actualFrame;
+        extractFrameScene(expected, expectedScene, expectedFrame);
+        extractFrameScene(actual, actualScene, actualFrame);
+        CHECK(sameBytes(actualFrame.lights, expectedFrame.lights));
+    };
+    compare();
+
+    constexpr float dt = 1.0f / 60.0f;
+    bench->update(dt, actual);
+    expected.getComponent<TransformComponent>(torus).worldMatrix =
+        Trs{{0.0f, 1.5f, 0.0f}, glm::angleAxis(dt * 0.5f, glm::vec3(0.0f, 1.0f, 0.0f))}.matrix();
+    compare();
 }
 
 // ---------------------------------------------------------------------------
