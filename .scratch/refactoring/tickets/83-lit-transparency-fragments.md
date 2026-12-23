@@ -25,7 +25,7 @@
   {"id":"rf.83.each_module_compiles","level":"L2","mutant":"use the ray tracing resources in the body without the RT switch"}
  ],
  "gates": [
-  {"id":"RF83-1","level":"L3","metric":"pixels that differ from the parent revision for the six fragments, each with GI on, fog on and a routed glass","threshold":"0 px (D22, option B)","control":"--debug-transparency-corrupt visibility and gi-normal must differ"},
+  {"id":"RF83-1","level":"L3","metric":"pixels that differ from the parent revision for the six fragments, each with fog on and a routed glass; GI on except for the CSM pair","threshold":"0 px (D22, option B)","control":"--debug-transparency-corrupt visibility and gi-normal must differ"},
   {"id":"RF83-2","level":"L3","metric":"GPU time of the Transparency pass per sun source, parent and tip interleaved","threshold":"open:the A/A spread of the same window","control":"--debug-gpu-cost must move the measured time beyond that spread"}
  ],
  "state": "draft"
@@ -98,6 +98,8 @@ Copies of the body: 6, to 1. Declarations of the interface: 3, to 1. Copies of t
 ## Verification
 - CPU: `rf.83.each_module_compiles` is the existing set of ctests `f16_*_msl_transparency_*`, no new test; then the pipeline script test. A renamed entry point fails RF83-1 at pipeline creation.
 - Device (coordinator): API and shader validation separately, RF83-1 for the six variants, the archive check, RF83-2.
+- Sun source in RF83-1 and RF83-2: `--rt on --shadows off` and `--rt on --shadows rt` for the first two pairs. The CSM pair needs `--rt off --shadows csm --lighting legacy --gi off` (`CSM_EXTRA` in `tools/f16_keys/15b.py`), because with `--rt on` the value `csm` selects the RT fragments; check that the pipeline is `Transparency lit csm`. GI, and so the `gi-normal` control, cannot be on for that pair.
+- Not covered by RF83-1: the raster-transport path of the `_vc` entry points, since the COLOR_0 scenes of `tools/f16_vc_assets.py` have no transmissive material.
 
 ## Done when
 `ctest --test-dir build --output-on-failure` is green, the body exists once, the archive check has no new miss and both gates pass.

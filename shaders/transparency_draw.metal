@@ -20,9 +20,9 @@ using namespace metal;
 using namespace phosphor;
 #include "surface_geometry.h"
 
-static_assert(MR_FRAME == 0 && MR_VERTICES == 1 && MR_INSTANCES == 2 && MR_MATERIALS == 3 && MR_TEXTURES == 5 &&
+static_assert(MR_FRAME == 0 && MR_VERTICES == 1 && MR_INSTANCES == 2 && MR_MATERIALS == 3 &&
                   MR_MESHLETS == 6 && MR_MESHLET_VERTICES == 7 && MR_MESHLET_TRIANGLES == 8 && MR_BOUNDS == 9 &&
-                  MR_PARAMS == 10 && MR_RANGE == 11 && MR_LIST == 12 && MR_TEX_HIZ == 0 && TF_PARAMS == 17,
+                  MR_PARAMS == 10 && MR_RANGE == 11 && MR_LIST == 12 && MR_TEX_HIZ == 0,
               "transparent draw slots (attribute slots are literals)");
 static_assert(MESHLET_OBJECT_GROUP == 32 && MESHLET_MESH_GROUP == 128 && MESHLET_PAYLOAD_BYTES == 384,
               "written for these sizes");

@@ -7,6 +7,7 @@
 #include <metal_stdlib>
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_layout.h"
+#include "renderer/transparency_bindings.h"
 #include "pipeline/forward_variants.generated.metal.h" // the function constants (the burst pipeline sets constant 28, as 09b's)
 
 using namespace metal;
@@ -128,9 +129,9 @@ constexpr sampler kTransparencySampler(filter::linear, mip_filter::linear, addre
 
 fragment OitOut transparency_burst_fs(TransparencyBurstVertexOut in [[stage_in]], bool frontFacing [[front_facing]],
                                       OitBlendingArray ib [[imageblock_data]],
-                                      const device GPUMaterial* materials [[buffer(3)]],
-                                      const device TransparencyTextureHandle* textures [[buffer(5)]],
-                                      constant GPUTransparencyParams& p [[buffer(17)]]) {
+                                      const device GPUMaterial* materials [[buffer(MR_MATERIALS)]],
+                                      const device TransparencyTextureHandle* textures [[buffer(MR_TEXTURES)]],
+                                      constant GPUTransparencyParams& p [[buffer(TF_PARAMS)]]) {
     // Raster derivatives first, in uniform control flow: both samples below use them.  F16.43 decision C: the footprint and coverage
     // of this frame's opaque alpha test (shaders/transparency_footprint.h), before any discard.
     const TransparencyFootprint footprint = transparencyFootprint(p, in.uv, in.uv, materials[in.materialIndex], textures);

@@ -810,6 +810,13 @@ std::string extraMembers() {
     return out;
 }
 
+// The slots are the ones the host binds by name.
+const char* const EXPECTED_BURST_PARAMS =
+    "TransparencyBurstVertexOutin[[stage_in]],boolfrontFacing[[front_facing]],OitBlendingArrayib[[imageblock_data]],"
+    "constdeviceGPUMaterial*materials[[buffer(MR_MATERIALS)]],"
+    "constdeviceTransparencyTextureHandle*textures[[buffer(MR_TEXTURES)]],"
+    "constantGPUTransparencyParams&p[[buffer(TF_PARAMS)]]";
+
 const char* const EXPECTED_BURST_FRAGMENT =
     "constTransparencyFootprintfootprint=transparencyFootprint(p,in.uv,in.uv,materials[in.materialIndex],textures);"
     "constfloat2uvDx=footprint.uvDx;constfloat2uvDy=footprint.uvDy;"
@@ -852,12 +859,14 @@ bool burstModuleOk(const std::string& burst, const std::string& draw) {
     if (baseMesh.params.empty() || baseMesh.body.empty() || burstMesh.params != baseMesh.params || burstMesh.body != baseMesh.body) return false;
     // The fragment: its emission row, plus the twelve extras only for a parameter value the engine never writes.  A varying that
     // is not read is one the compiler may drop, which would weaken the fixture.
-    if (noWs(functionParts(bs, "fragment OitOut transparency_burst_fs(").body) != EXPECTED_BURST_FRAGMENT) return false;
+    const FnParts burstFs = functionParts(bs, "fragment OitOut transparency_burst_fs(");
+    if (noWs(burstFs.params) != EXPECTED_BURST_PARAMS || noWs(burstFs.body) != EXPECTED_BURST_FRAGMENT) return false;
     // The module's directives, counted tokens and forbidden words.
     const std::vector<std::string> directives = {
         "#include <metal_stdlib>",
         "#include \"renderer/gpu_types.h\"",
         "#include \"renderer/meshlet_layout.h\"",
+        "#include \"renderer/transparency_bindings.h\"",
         "#include \"pipeline/forward_variants.generated.metal.h\" // the function constants (the burst pipeline sets constant 28, as 09b's)",
         "using namespace metal;",
         "using namespace phosphor;",
@@ -1423,6 +1432,7 @@ TEST_CASE("F16 12 P5: transparency_vs's reject and the burst module against its 
     CHECK_FALSE(burstModuleOk(damage(burst, "in.extra10 + in.extra11", "in.extra10"), draw));
     CHECK_FALSE(burstModuleOk(damage(burst, "half(1.0f - a)", "half(a)"), draw));
     CHECK_FALSE(burstModuleOk(damage(burst, "in.position.z};", "0.0f};"), draw));
+    CHECK_FALSE(burstModuleOk(damage(burst, "p [[buffer(TF_PARAMS)]]", "p [[buffer(TF_COUNTERS)]]"), draw));
     CHECK_FALSE(burstModuleOk(damage(burst, "#include \"surface_geometry.h\"", "#include \"surface_geometry.h\"\n#include \"renderer/transparent_candidates.h\""), draw));
     // Timebox D2 applied (F16 battery attempt 3): Metal refused the 128 / 128 burst mesh output (36 864 B > 32 768 B), so the
     // declaration carries the default cook's literals, which B1 pins to MESHLET_MAX_VERTICES / MESHLET_MAX_TRIANGLES.
