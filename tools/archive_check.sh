@@ -255,12 +255,12 @@ else
     # Like App.cmake: the sources material_passes.metal includes (forward, visibility resolve and, since F15
     # ticket 07, the lobe-guide DI kernels) are compiled only through it.
     included=" $(sed -nE 's/^#include "([a-z_]+\.metal)".*/\1/p' "$stale_dir/material_passes.metal" | tr '\n' ' ')"
-    # Link order as App.cmake: the four material modules, then (W10-R5) the nine modules that read function constant 28,
+    # Link order as App.cmake: the four material modules, then (W10-R5) the eight modules that read function constant 28,
     # then every other module alphabetically.  metal-tt cannot translate constant-28 pipelines linked at their alphabetical
     # position ("cannot find private metadata"); keep this list equal to App.cmake's PREPEND order.
     first=(material_passes material_passes_exact material_passes_decals material_passes_exact_decals
            transparency_draw transparency_lit transparency_lit_vc transparency_lit_csm transparency_lit_rt
-           meshlet_transparent meshlet_transparent_order transparency_burst forward_overflow_skip)
+           meshlet_transparent meshlet_transparent_order transparency_burst)
     sources=()
     for module in "${first[@]}"; do sources+=("$stale_dir/$module.metal"); done
     LC_COLLATE=C # CMake's file(GLOB) sorts by bytes (denoise before denoise_pack); match it

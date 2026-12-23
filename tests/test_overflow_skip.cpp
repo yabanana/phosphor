@@ -1,22 +1,13 @@
-// F16 ticket 13a: indexed overflow, part a -- the three opaque overflow passes skip transparent instances.  The staging rule, the
-// skip twin descriptors, the truth tables, the meshlet-check reason, the CPU reference of the drawn slots (property test and the 04
-// rigs), the identity on every bench, source scans of the new shader module against forward_surface.inc / forward.metal, the host
-// hooks, and the per-pass twin state machine.  Every expected value is typed from the ticket, the rigs' constants or the brief
-// (.scratch/f16/briefs/13a.md); none is produced by the code under test.
+// F16 ticket 13a: indexed overflow -- the three opaque overflow passes skip the instances of the transparent list.  The frame's
+// mask, the CPU reference of the drawn slots (property test and the 04 rigs) and the identity on every bench.
 #include <doctest/doctest.h>
 
-#include "pipeline/forward_variants.h"
-#include "pipeline/pipeline_desc.h"
-#include "pipeline/pipeline_key.h"
 #include "renderer/cull_reference.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
-#include "renderer/meshlet_check.h"
-#include "renderer/overflow_skip.h"
 #include "renderer/scene_store.h"
 #include "renderer/transparent_candidates.h"
 #include "renderer/transparent_list.h"
-#include "scene/components.h"
 #include "scene/ecs.h"
 #include "testbench/testbench.h"
 #include "testbench/transparency_validation.h"
@@ -28,291 +19,34 @@
 #include <cstring>
 #include <memory>
 #include <random>
-#include <set>
-#include <sstream>
-#include <stdexcept>
+#include <span>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 using namespace phosphor;
 
 namespace {
 
-bool startsWith(const std::string& s, const std::string& prefix) { return s.rfind(prefix, 0) == 0; }
-
-std::string trimmed(const std::string& line) {
-    const size_t first = line.find_first_not_of(" \t\r");
-    if (first == std::string::npos) return {};
-    const size_t last = line.find_last_not_of(" \t\r");
-    return line.substr(first, last - first + 1);
-}
-
-// The line of a result as the runner reads it (tools/f16_check.py overflow_problems): the reasons after `| FAIL`.
-std::vector<std::string> runnerReasons(const std::string& line) {
-    std::vector<std::string> reasons;
-    const size_t at = line.find("| FAIL");
-    if (at == std::string::npos) return reasons;
-    const std::string after = line.substr(at + 6);
-    const size_t first      = after.find_first_not_of(" |");
-    if (first == std::string::npos) return reasons;
-    std::stringstream parts(after.substr(first));
-    std::string part;
-    while (std::getline(parts, part, ';')) {
-        const std::string reason = trimmed(part);
-        if (!reason.empty()) reasons.push_back(reason);
-    }
-    return reasons;
-}
-
-bool runnerAccepts(const std::string& line) {
-    const std::vector<std::string> reasons = runnerReasons(line);
-    if (reasons.empty()) return false;
-    return std::all_of(reasons.begin(), reasons.end(), [](const std::string& r) { return startsWith(r, "overflow"); });
-}
-
-pipe::PipelineDesc typedBase() {
-    pipe::PipelineDesc d;
-    d.kind                  = pipe::PipelineKind::Render;
-    d.label                 = "Visibility overflow fallback";
-    d.functions             = {"forward_surface_vs", "forward_surface_lit_fs", ""};
-    d.indirectCommandBuffers = true;
-    d.imageblockSampleLength = 16;
-    d.linkedFunctions       = {"linkedA", "linkedB"};
-    d.output(0, rg::Format::RGBA16Float).output(1, rg::Format::RGBA16Float);
-    d.constant(22, pipe::ConstantType::UInt, 5);
-    return d;
-}
-
-bool sameFields(const pipe::PipelineDesc& twin, const pipe::PipelineDesc& base) {
-    return twin.kind == base.kind && twin.functions[1] == base.functions[1] && twin.functions[2] == base.functions[2] &&
-           twin.linkedFunctions == base.linkedFunctions && twin.mesh == base.mesh && twin.color == base.color &&
-           twin.colorCount == base.colorCount && twin.indirectCommandBuffers == base.indirectCommandBuffers &&
-           twin.imageblockSampleLength == base.imageblockSampleLength;
-}
-
-// The skip twin of `base`; a missing twin fails the check and yields an empty descriptor (the assertions after it fail too).
-pipe::PipelineDesc twinOrFail(const pipe::PipelineDesc& base) {
-    const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(base);
-    if (!twin) {
-        FAIL_CHECK("no skip twin for " << base.functions[0]);
-        return {};
-    }
-    return *twin;
-}
-
-} // namespace
-
-// ---------------------------------------------------------------------------------------------------------------------------------
-
-TEST_CASE("F16 13a S1: since ticket 13b the overflow skip runs whenever the list ran, on product and self-check runs") {
-    struct Row {
-        bool listRan;
-        u32 meshlets;
-        bool expected;
-    };
-    const std::array<Row, 6> rows = {Row{false, 0, false}, Row{false, 1, false}, Row{false, 1000, false},
-                                     Row{true, 0, true},   Row{true, 1, true},   Row{true, 1000, true}};
-    for (const Row& row : rows) {
-        CAPTURE(row.listRan);
-        CAPTURE(row.meshlets);
-        CHECK(overflowSkipRuns(row.listRan, row.meshlets) == row.expected);
-    }
-    TransparentListFacts f;
-    f.visibility         = true;
-    f.transparency       = true;
-    f.blendMaterials     = 1;
-    f.heldBlendMaterials = 0;
-    f.blendedInstances   = 1;
-    // Through 08's real rules (08's and 13a's operands deleted): self-check and product runs skip alike.
-    CHECK(overflowSkipRuns(transparentListRuns(f, 1), 1));
-    CHECK(overflowSkipRuns(transparentListRuns(f, 0), 0));
-    // Ticket 13b deleted 13a's operand: product overflow frames skip (the Transparency pass draws them indexed).
-    CHECK(overflowSkipRuns(transparentListWanted(f), 0));
-    CHECK(overflowSkipRuns(transparentListWanted(f), 1));
-    // No blended instance: nothing to skip.
-    f.blendedInstances = 0;
-    CHECK_FALSE(overflowSkipRuns(transparentListRuns(f, 0), 0));
-    CHECK_FALSE(overflowSkipRuns(transparentListRuns(f, 1), 1));
-    CHECK_FALSE(overflowSkipRuns(transparentListWanted(f), 1));
-}
-
-TEST_CASE("rf.60b.skip-bits") {
-    constexpr u32 bits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
-    CHECK(overflowSkipBits(true, false, bits) == bits);
-    CHECK(overflowSkipBits(false, false, bits) == 0u); // the list did not run: nothing left the opaque lists
-    CHECK(overflowSkipBits(true, true, bits) == 0u);   // overflow-opaque: the passes draw the transparent instances
-}
-
-TEST_CASE("F16 13a S2: overflowSkipDesc derives the skip twin from the served descriptor") {
-    const pipe::PipelineDesc base = typedBase();
-    SUBCASE("a: the unlit-lit fallback descriptor") {
-        const pipe::PipelineDesc twin = twinOrFail(base);
-        CHECK(twin.functions[0] == "forward_surface_tskip_vs");
-        CHECK(sameFields(twin, base));
-        REQUIRE(twin.constantCount == 2);
-        CHECK(twin.constants[0].index == 22);
-        CHECK(twin.constants[0].type == pipe::ConstantType::UInt);
-        CHECK(twin.constants[0].bits == 5);
-        CHECK(twin.constants[1].index == 28);
-        CHECK(twin.constants[1].type == pipe::ConstantType::UInt);
-        CHECK(twin.constants[1].bits == 1); // bits 0-2 only: TRANSPARENCY_FRAGMENT absent
-        CHECK(twin.label.ends_with(" (overflow skip)"));
-        CHECK(pipe::pipelineKey(twin) != pipe::pipelineKey(base)); // control: the twin is a different pipeline
-    }
-    SUBCASE("b: the vertex-colour chain") {
-        const pipe::PipelineDesc vc   = pipe::forward::withVertexColor(base);
-        const pipe::PipelineDesc twin = twinOrFail(vc);
-        CHECK(twin.functions[0] == "forward_surface_tskip_vs_vc");
-        CHECK(twin.functions[1] == "forward_surface_lit_fs_vc");
-    }
-    SUBCASE("c: the material feature constant is kept") {
-        pipe::PipelineDesc plain;
-        plain.kind      = pipe::PipelineKind::Render;
-        plain.functions = {"forward_surface_vs", "forward_di_receiver_fs", ""};
-        const pipe::PipelineDesc twin = twinOrFail(pipe::forward::withMaterialFeatures(plain, 3u));
-        REQUIRE(twin.constantCount == 2);
-        CHECK(twin.constants[0].index == 22);
-        CHECK(twin.constants[0].bits == 3);
-        CHECK(twin.constants[1].index == 28);
-        CHECK(twin.constants[1].bits == 1);
-    }
-    SUBCASE("d: a base already carrying constant 28 keeps one, set to the list bits") {
-        pipe::PipelineDesc withBits = base;
-        withBits.constant(28, pipe::ConstantType::UInt, 8);
-        const pipe::PipelineDesc twin = twinOrFail(withBits);
-        CHECK(twin.constantCount == 2); // the base's two constants (22, 28): the count does not grow
-        size_t found = 0;
-        for (u32 i = 0; i < twin.constantCount; ++i) {
-            if (twin.constants[i].index == 28) {
-                ++found;
-                CHECK(twin.constants[i].bits == 1);
-            }
+// The instance slots an overflow pass rasterises with the frame's mask: per ICB command c, count = drawArgs[2c] and
+// first = drawArgs[2c + 1], slot = visible[first + i]; forward_surface_vs drops a slot whose material is transparent for the mask.
+std::vector<u32> overflowDrawnSlots(std::span<const u32> drawArgs, std::span<const u32> visible, std::span<const GPUInstance> instances,
+                                    std::span<const GPUMaterial> materials, u32 transparencyBits) {
+    std::vector<u32> drawn;
+    for (size_t c = 0; c + 1 < drawArgs.size(); c += 2) {
+        const u32 count = drawArgs[c];
+        const u32 first = drawArgs[c + 1];
+        for (u32 i = 0; i < count; ++i) {
+            const u64 id = u64{first} + i;
+            if (id >= visible.size()) break;
+            const u32 slot = visible[static_cast<size_t>(id)];
+            if (slot >= instances.size()) continue;
+            const u32 materialIndex = instances[slot].materialIndex;
+            if (materialIndex < materials.size() && candidateTransparent(materials[materialIndex].flags, transparencyBits)) continue;
+            drawn.push_back(slot);
         }
-        CHECK(found == 1);
     }
-    SUBCASE("e: no twin for anything but the two indexed surface vertex stages of a Render pipeline") {
-        pipe::PipelineDesc plainVs = base;
-        plainVs.functions[0] = "forward_vs";
-        CHECK_FALSE(overflowSkipDesc(plainVs).has_value());
-        pipe::PipelineDesc mesh;
-        mesh.kind      = pipe::PipelineKind::Mesh;
-        mesh.functions = {"", "visibility_mesh", "visibility_opaque_fs"};
-        CHECK_FALSE(overflowSkipDesc(mesh).has_value());
-        pipe::PipelineDesc computeNamed = base;
-        computeNamed.kind = pipe::PipelineKind::Compute;
-        CHECK_FALSE(overflowSkipDesc(computeNamed).has_value());
-        pipe::PipelineDesc meshNamed = base;
-        meshNamed.kind = pipe::PipelineKind::Mesh;
-        CHECK_FALSE(overflowSkipDesc(meshNamed).has_value());
-        pipe::PipelineDesc twinned = base;
-        twinned.functions[0] = "forward_surface_tskip_vs";
-        CHECK_FALSE(overflowSkipDesc(twinned).has_value());
-    }
-    SUBCASE("f: the twin constant fits the 12-constant limit or throws") {
-        pipe::PipelineDesc eleven = base;
-        eleven.constantCount = 0;
-        for (u16 i = 0; i < 11; ++i) eleven.constant(i, pipe::ConstantType::UInt, i);
-        const pipe::PipelineDesc twin = twinOrFail(eleven);
-        CHECK(twin.constantCount == 12);
-        pipe::PipelineDesc twelve = base;
-        twelve.constantCount = 0;
-        for (u16 i = 0; i < 12; ++i) twelve.constant(i, pipe::ConstantType::UInt, i);
-        CHECK_THROWS_AS((void)overflowSkipDesc(twelve), std::logic_error);
-    }
+    return drawn;
 }
-
-TEST_CASE("F16 13a S3: the truth tables") {
-    struct ServeRow {
-        bool skip, valid, final;
-        OverflowSkipServe expected;
-    };
-    const std::array<ServeRow, 8> serve = {
-        ServeRow{false, false, false, OverflowSkipServe::Base}, ServeRow{false, false, true, OverflowSkipServe::Base},
-        ServeRow{false, true, false, OverflowSkipServe::Base},  ServeRow{false, true, true, OverflowSkipServe::Base},
-        ServeRow{true, false, false, OverflowSkipServe::Miss},  ServeRow{true, false, true, OverflowSkipServe::Miss},
-        ServeRow{true, true, false, OverflowSkipServe::Miss},   ServeRow{true, true, true, OverflowSkipServe::Twin}};
-    for (const ServeRow& row : serve) {
-        CAPTURE(row.skip);
-        CAPTURE(row.valid);
-        CAPTURE(row.final);
-        CHECK(overflowSkipServe(row.skip, row.valid, row.final) == row.expected);
-    }
-    struct ReadyRow {
-        bool control, valid, final, expected;
-    };
-    const std::array<ReadyRow, 8> ready = {ReadyRow{true, false, false, true},  ReadyRow{true, false, true, true},
-                                           ReadyRow{true, true, false, true},   ReadyRow{true, true, true, true},
-                                           ReadyRow{false, false, false, false}, ReadyRow{false, false, true, false},
-                                           ReadyRow{false, true, false, false},  ReadyRow{false, true, true, true}};
-    for (const ReadyRow& row : ready) {
-        CAPTURE(row.control);
-        CAPTURE(row.valid);
-        CAPTURE(row.final);
-        CHECK(overflowSkipReady(row.control, row.valid, row.final) == row.expected);
-    }
-    struct WarnRow {
-        bool control, valid;
-        const char* reason;
-    };
-    const std::array<WarnRow, 3> warn = {WarnRow{true, false, "--debug-transparency-corrupt overflow-opaque"},
-                                         WarnRow{false, true, "skip pipeline not final"}, WarnRow{false, false, "no skip pipeline"}};
-    for (const WarnRow& row : warn) {
-        const std::string text = overflowSkipWarning("Indexed overflow receiver prepass", row.control, row.valid);
-        CAPTURE(text);
-        CHECK(text.find("overflow skip not served") != std::string::npos);
-        CHECK(text.find("Indexed overflow receiver prepass") != std::string::npos);
-        CHECK(text.find(row.reason) != std::string::npos);
-        CHECK(text.find("FAIL") == std::string::npos);
-        CHECK(text.find("ERROR") == std::string::npos);
-    }
-    // The control wins over a valid twin.
-    CHECK(overflowSkipWarning("p", true, true).find("--debug-transparency-corrupt overflow-opaque") != std::string::npos);
-}
-
-TEST_CASE("F16 13a S4: the meshlet-check reason of a pass that did not serve its twin") {
-    MeshletCheckResult pass;
-    pass.pass                  = true;
-    pass.candidates            = 2;
-    pass.transparentList       = true;
-    pass.transparentCandidates = 6;
-    const std::string passLine = "candidates 2 | transparent 6 | ambiguous A 0 B 0 | occluded B 0 | PASS";
-    SUBCASE("a: every pass served its twin") {
-        CHECK(formatMeshletCheck(withOverflowSkipCheck(pass, OverflowSkipFrame{true, 3, 3, ""})) == passLine);
-    }
-    SUBCASE("b: one pass missed") {
-        const MeshletCheckResult r = withOverflowSkipCheck(pass, OverflowSkipFrame{true, 3, 2, "Indexed overflow material receivers"});
-        CHECK_FALSE(r.pass);
-        CHECK(formatMeshletCheck(r) == "candidates 2 | transparent 6 | ambiguous A 0 B 0 | occluded B 0 | FAIL | overflow skip: not "
-                                       "served by 1 of 3 passes (Indexed overflow material receivers); ");
-    }
-    SUBCASE("c: the skip did not run") {
-        const MeshletCheckResult r = withOverflowSkipCheck(pass, OverflowSkipFrame{false, 3, 0, "x"});
-        CHECK(r.pass);
-        CHECK(formatMeshletCheck(r) == passLine);
-    }
-    SUBCASE("d: no pass") {
-        const MeshletCheckResult r = withOverflowSkipCheck(pass, OverflowSkipFrame{true, 0, 0, ""});
-        CHECK(r.pass);
-        CHECK(formatMeshletCheck(r) == passLine);
-    }
-    SUBCASE("e: the forced-overflow result keeps the runner's validity rule") {
-        MeshletCheckResult overflow;
-        overflow.pass     = false;
-        overflow.failures = "overflow: overflow 1 gate 1 (capacity 0); overflow: transparent overflow 1 candidates 0/0; ";
-        const std::string names = "Visibility overflow fallback, Indexed overflow receiver prepass, Indexed overflow material receivers";
-        const std::string line  = formatMeshletCheck(withOverflowSkipCheck(overflow, OverflowSkipFrame{true, 3, 0, names}));
-        CAPTURE(line);
-        CHECK(runnerReasons(line).size() == 3);
-        CHECK(line.find("overflow skip: not served by 3 of 3 passes (" + names + "); ") != std::string::npos);
-        CHECK(runnerAccepts(line));
-        CHECK_FALSE(runnerAccepts(line + "transparent: x; ")); // control: the rule can reject
-    }
-}
-
-// ---------------------------------------------------------------------------------------------------------------------------------
-
-namespace {
 
 std::mt19937 seededRng(u32 seed) { return std::mt19937(seed); }
 
@@ -450,7 +184,7 @@ IdentityParts identityParts(std::unique_ptr<TestBench> bench) {
         }
         const TransparentListFacts facts = transparentListFacts(true, true, w.store);
         parts.kernelsFalse               = parts.kernelsFalse && !transparentKernelsWanted(facts);
-        parts.runsFalse                  = parts.runsFalse && !overflowSkipRuns(transparentListRuns(facts, 1), 1);
+        parts.runsFalse                  = parts.runsFalse && overflowSkipBits(transparentListRuns(facts, 1), false, transparentListBits(facts)) == 0u;
         parts.drawnEqual                 = parts.drawnEqual && drawnOf(w.store, TRANSPARENT_LIST_BITS) == drawnOf(w.store, 0u);
         if (f > 0) w.ecs.endFrame();
     }
@@ -458,50 +192,14 @@ IdentityParts identityParts(std::unique_ptr<TestBench> bench) {
     return parts;
 }
 
-// --- S10: the fake cache -----------------------------------------------------------------------------------------------------
-class FakeCache final : public OverflowSkipCache {
-public:
-    std::vector<pipe::PipelineDesc> descs;
-    std::set<pipe::PipelineHandle> finals;
-    std::unordered_map<pipe::PipelineKey, pipe::PipelineHandle> byKey;
-    std::vector<pipe::PipelineDesc> asked;
-    u32 requests = 0, waits = 0;
-    pipe::PipelineHandle lastRequested = pipe::INVALID_PIPELINE;
-
-    pipe::PipelineHandle addBase(const pipe::PipelineDesc& d) {
-        descs.push_back(d);
-        return static_cast<pipe::PipelineHandle>(descs.size() - 1);
-    }
-    [[nodiscard]] pipe::PipelineDesc descriptor(pipe::PipelineHandle h) const override { return descs.at(h); }
-    pipe::PipelineHandle request(const pipe::PipelineDesc& desc) override {
-        ++requests;
-        asked.push_back(desc);
-        const pipe::PipelineKey key = pipe::pipelineKey(desc);
-        const auto known            = byKey.find(key);
-        if (known != byKey.end()) {
-            lastRequested = known->second;
-            return known->second;
-        }
-        const pipe::PipelineHandle h = addBase(desc);
-        byKey.emplace(key, h);
-        lastRequested = h;
-        return h;
-    }
-    void waitReady(pipe::PipelineHandle h) override {
-        ++waits;
-        finals.insert(h);
-    }
-    [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return finals.count(h) != 0; }
-};
-
-pipe::PipelineDesc secondBase() {
-    pipe::PipelineDesc d = typedBase();
-    d.constantCount      = 0;
-    d.constant(22, pipe::ConstantType::UInt, 9);
-    return d;
-}
-
 } // namespace
+
+TEST_CASE("rf.60b.skip-bits") {
+    constexpr u32 bits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
+    CHECK(overflowSkipBits(true, false, bits) == bits);
+    CHECK(overflowSkipBits(false, false, bits) == 0u); // the list did not run: nothing left the opaque lists
+    CHECK(overflowSkipBits(true, true, bits) == 0u);   // overflow-opaque: the passes draw the transparent instances
+}
 
 TEST_CASE("F16 13a S5: the drawn list loses exactly the blended entries, order kept") {
     std::mt19937 rng = seededRng(13);
@@ -579,7 +277,7 @@ TEST_CASE("F16 13a S6: the 04 rigs through the real store draw exactly their /bg
     }
 }
 
-TEST_CASE("F16 13a S7: identity, no bench arms an owner, skips a frame or loses a slot") {
+TEST_CASE("F16 13a S7: identity, no bench runs the list, sets a mask bit or loses a slot") {
     for (int i = 0; i < testBenchCount(); ++i) {
         const auto type = static_cast<TestBenchType>(i);
         CAPTURE(testBenchName(type));
@@ -592,202 +290,9 @@ TEST_CASE("F16 13a S7: identity, no bench arms an owner, skips a frame or loses 
         CHECK(parts.runsFalse);
         CHECK(parts.drawnEqual);
     }
-    // Control, each part on its own: one referenced blended plane arms the owners, runs the skip and loses its slot.
+    // Control, each part on its own: one referenced blended plane wants the kernels, sets the mask and loses its slot.
     const IdentityParts plane = identityParts(std::make_unique<TransparencyValidation>("oit-planes-1"));
     CHECK_FALSE(plane.kernelsFalse);
     CHECK_FALSE(plane.runsFalse);
     CHECK_FALSE(plane.drawnEqual);
-}
-
-TEST_CASE("F16 13a S10: the per-pass twin state machine") {
-    SUBCASE("a: not armed requests nothing; arming makes one request") {
-        FakeCache cache;
-        const pipe::PipelineHandle base = cache.addBase(typedBase());
-        OverflowSkipPipelines owner("Visibility overflow fallback");
-        owner.setFrame(false, false, true);
-        CHECK(owner.serve(cache, base) == base);
-        owner.setFrame(true, false, true);
-        CHECK(owner.serve(cache, base) == base);
-        CHECK(cache.requests == 0);
-        CHECK(owner.lookups() == 0);
-        CHECK(owner.misses() == 1);
-        CHECK(owner.warnings() == 1);
-        owner.request(cache, base, false);
-        CHECK(owner.serve(cache, base) == base);
-        REQUIRE(cache.requests == 1);
-        CHECK(cache.asked[0].functions[0] == "forward_surface_tskip_vs");
-        bool has28 = false;
-        for (u32 i = 0; i < cache.asked[0].constantCount; ++i)
-            if (cache.asked[0].constants[i].index == 28 && cache.asked[0].constants[i].bits == 1) has28 = true;
-        CHECK(has28);
-    }
-    SUBCASE("b: armed, the skip runs, the twin becomes final and then is lost") {
-        FakeCache cache;
-        const pipe::PipelineHandle base = cache.addBase(typedBase());
-        OverflowSkipPipelines owner("Indexed overflow receiver prepass");
-        owner.request(cache, base, false);
-        owner.setFrame(true, false, true);
-        CHECK(owner.serve(cache, base) == base);
-        CHECK(owner.misses() == 1);
-        CHECK(owner.warnings() == 1);
-        CHECK(owner.serve(cache, base) == base);
-        CHECK(owner.misses() == 2);
-        CHECK(owner.warnings() == 1);
-        const pipe::PipelineHandle twin = cache.lastRequested;
-        cache.finals.insert(twin);
-        CHECK(owner.serve(cache, base) == twin);
-        CHECK(owner.served());
-        cache.finals.erase(twin);
-        CHECK(owner.serve(cache, base) == base);
-        CHECK_FALSE(owner.served());
-        CHECK(owner.warnings() == 2);
-    }
-    SUBCASE("c: skip false while armed serves the base and requests the twin") {
-        FakeCache cache;
-        const pipe::PipelineHandle base = cache.addBase(typedBase());
-        OverflowSkipPipelines owner("Indexed overflow material receivers");
-        owner.request(cache, base, false);
-        owner.setFrame(false, false, true);
-        CHECK(owner.serve(cache, base) == base);
-        CHECK_FALSE(owner.served());
-        CHECK(cache.requests == 1);
-    }
-    SUBCASE("d: the loading request waits and is ready") {
-        FakeCache cache;
-        const pipe::PipelineHandle base = cache.addBase(typedBase());
-        OverflowSkipPipelines owner("Visibility overflow fallback");
-        owner.request(cache, base, true);
-        CHECK(cache.requests == 1);
-        CHECK(cache.waits == 1);
-        CHECK(owner.ready(cache));
-    }
-    SUBCASE("e: the control serves the base, requests nothing more and is ready") {
-        FakeCache cache;
-        const pipe::PipelineHandle base = cache.addBase(typedBase());
-        OverflowSkipPipelines owner("Visibility overflow fallback");
-        owner.request(cache, base, false);
-        owner.setFrame(true, true, false);
-        const u32 before = cache.requests;
-        CHECK(owner.serve(cache, base) == base);
-        CHECK(cache.requests == before);
-        CHECK(owner.ready(cache));
-    }
-    SUBCASE("f: a vertex stage without a twin requests nothing and is never ready") {
-        FakeCache cache;
-        pipe::PipelineDesc plainVs = typedBase();
-        plainVs.functions[0]       = "forward_vs";
-        const pipe::PipelineHandle base = cache.addBase(plainVs);
-        OverflowSkipPipelines owner("Visibility overflow fallback");
-        owner.request(cache, base, false);
-        owner.setFrame(true, false, true);
-        CHECK(owner.serve(cache, base) == base);
-        CHECK(cache.requests == 0);
-        CHECK_FALSE(owner.served());
-        CHECK_FALSE(owner.ready(cache));
-    }
-    SUBCASE("g: the bench switch disarms the owner") {
-        FakeCache cache;
-        const pipe::PipelineHandle first  = cache.addBase(typedBase());
-        const pipe::PipelineHandle second = cache.addBase(secondBase());
-        OverflowSkipPipelines owner("Visibility overflow fallback");
-        owner.request(cache, first, false);
-        owner.setFrame(false, false, true);
-        CHECK(owner.serve(cache, first) == first);
-        CHECK(cache.requests == 1);
-        CHECK(owner.lookups() == 1);
-        owner.setFrame(false, false, false);
-        const u32 before = cache.requests;
-        CHECK(owner.serve(cache, second) == second);
-        CHECK(cache.requests == before);
-        CHECK(owner.lookups() == 1);
-    }
-    SUBCASE("h: ready is false until the twin is final") {
-        FakeCache cache;
-        const pipe::PipelineHandle base = cache.addBase(typedBase());
-        OverflowSkipPipelines owner("Visibility overflow fallback");
-        owner.request(cache, base, false);
-        owner.setFrame(true, false, true);
-        CHECK(owner.serve(cache, base) == base);
-        CHECK_FALSE(owner.ready(cache));
-        cache.finals.insert(cache.lastRequested);
-        CHECK(owner.ready(cache));
-    }
-    // F16 battery attempt 5 (18.09a.d1): FeaturePipelines::serve switches from the load's base (vs | fs[25=1]) to the specialised one
-    // (fs[22=1,25=1]) the frame it becomes final, one frame before that base's twin: the owner holds the last final twin.
-    SUBCASE("i: a miss holds the last final twin of a base that differs only in constants, until the new twin is final") {
-        FakeCache cache;
-        const pipe::PipelineHandle first  = cache.addBase(typedBase());
-        const pipe::PipelineHandle second = cache.addBase(secondBase());
-        OverflowSkipPipelines owner("Visibility overflow fallback");
-        owner.request(cache, first, true);
-        const pipe::PipelineHandle firstTwin = cache.lastRequested;
-        REQUIRE(cache.isFinal(firstTwin));
-        owner.setFrame(true, false, true);
-        CHECK(owner.serve(cache, first) == firstTwin);
-        CHECK(owner.serve(cache, second) == firstTwin);
-        CHECK(owner.served());
-        CHECK(owner.holds() == 1);
-        CHECK(owner.misses() == 0);
-        CHECK(owner.warnings() == 0);
-        const pipe::PipelineHandle secondTwin = cache.lastRequested;
-        CHECK(secondTwin != firstTwin);
-        CHECK_FALSE(owner.ready(cache)); // the gate still waits for the twin of the base it was given
-        cache.finals.insert(secondTwin);
-        CHECK(owner.serve(cache, second) == secondTwin);
-        CHECK(owner.holds() == 1);
-        CHECK(owner.ready(cache));
-    }
-    SUBCASE("j: no hold across attachments, list bits, the control, a disarmed owner or a lost twin") {
-        const auto prewarmed = [](FakeCache& cache, OverflowSkipPipelines& owner) {
-            const pipe::PipelineHandle first = cache.addBase(typedBase());
-            owner.request(cache, first, true);
-            owner.setFrame(true, false, true);
-            return cache.lastRequested;
-        };
-        {
-            FakeCache cache;
-            OverflowSkipPipelines owner("Visibility overflow fallback");
-            (void)prewarmed(cache, owner);
-            pipe::PipelineDesc wider = typedBase();
-            wider.output(1, rg::Format::RGBA32Float);
-            const pipe::PipelineHandle other = cache.addBase(wider);
-            CHECK(owner.serve(cache, other) == other);
-            CHECK_FALSE(owner.served());
-            CHECK(owner.misses() == 1);
-            CHECK(owner.holds() == 0);
-        }
-        {
-            FakeCache cache;
-            OverflowSkipPipelines owner("Visibility overflow fallback");
-            (void)prewarmed(cache, owner);
-            const pipe::PipelineHandle second = cache.addBase(secondBase());
-            owner.setListBits(TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT);
-            CHECK(owner.serve(cache, second) == second);
-            CHECK(owner.misses() == 1);
-            CHECK(owner.holds() == 0);
-        }
-        {
-            FakeCache cache;
-            OverflowSkipPipelines owner("Visibility overflow fallback");
-            (void)prewarmed(cache, owner);
-            const pipe::PipelineHandle second = cache.addBase(secondBase());
-            owner.setFrame(true, true, true);
-            CHECK(owner.serve(cache, second) == second);
-            CHECK(owner.holds() == 0);
-            owner.setFrame(true, false, false);
-            const pipe::PipelineHandle third = cache.addBase(secondBase());
-            CHECK(owner.serve(cache, third) == third);
-            CHECK(owner.holds() == 0);
-        }
-        {
-            FakeCache cache;
-            OverflowSkipPipelines owner("Visibility overflow fallback");
-            const pipe::PipelineHandle firstTwin = prewarmed(cache, owner);
-            const pipe::PipelineHandle second = cache.addBase(secondBase());
-            cache.finals.erase(firstTwin);
-            CHECK(owner.serve(cache, second) == second);
-            CHECK(owner.misses() == 1);
-            CHECK(owner.holds() == 0);
-        }
-    }
 }

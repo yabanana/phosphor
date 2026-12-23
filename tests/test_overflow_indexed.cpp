@@ -390,10 +390,6 @@ bool laneListsOk(const std::string& code) {
     return !body.empty() && countOf(code, LANE_LISTS) == 1 && inOrderOnce(body, {LANE_LISTS, LANE_ADD});
 }
 
-bool skipBodyOk(const std::string& code) {
-    return bodyAfter(code, "booloverflowSkipRuns(boollistRan,u32debugMeshlets){") == "returnlistRan;";
-}
-
 const char* const DESC_ALLOC = "MTL::IndirectCommandBufferDescriptor*d=MTL::IndirectCommandBufferDescriptor::alloc()->init();";
 const char* const TICB_IF    = "if(transparentIcb_&&tIcbCap_!=commandCap_){";
 
@@ -512,8 +508,8 @@ TEST_CASE("F16 13b I2: the overflow skip runs on product and self-check frames o
             bench.setup(w.ecs, w.scene, w.textures);
             w.store.sync(w.ecs, w.scene);
             const TransparentListFacts f = transparentListFacts(true, true, w.store);
-            CHECK(overflowSkipRuns(transparentListRuns(f, 0), 0));
-            CHECK(overflowSkipRuns(transparentListRuns(f, 1), 1));
+            CHECK(overflowSkipBits(transparentListRuns(f, 0), false, transparentListBits(f)) != 0u);
+            CHECK(overflowSkipBits(transparentListRuns(f, 1), false, transparentListBits(f)) != 0u);
         }
     }
     SUBCASE("identity half: no applied blended instance, the list does not run") {
@@ -524,20 +520,18 @@ TEST_CASE("F16 13b I2: the overflow skip runs on product and self-check frames o
             bench.setup(w.ecs, w.scene, w.textures);
             w.store.sync(w.ecs, w.scene);
             const TransparentListFacts f = transparentListFacts(true, true, w.store);
-            CHECK_FALSE(overflowSkipRuns(transparentListRuns(f, 0), 0));
-            CHECK_FALSE(overflowSkipRuns(transparentListRuns(f, 1), 1));
+            CHECK(overflowSkipBits(transparentListRuns(f, 0), false, transparentListBits(f)) == 0u);
+            CHECK(overflowSkipBits(transparentListRuns(f, 1), false, transparentListBits(f)) == 0u);
         }
     }
-    SUBCASE("controls: a list that did not run never skips; transparency off gives false") {
-        CHECK_FALSE(overflowSkipRuns(false, 0));
-        CHECK_FALSE(overflowSkipRuns(false, 1));
+    SUBCASE("control: transparency off gives a zero mask") {
         World w;
         TransparencyValidation bench("oit-planes-4");
         bench.setup(w.ecs, w.scene, w.textures);
         w.store.sync(w.ecs, w.scene);
         const TransparentListFacts off = transparentListFacts(true, false, w.store);
-        CHECK_FALSE(overflowSkipRuns(transparentListRuns(off, 0), 0));
-        CHECK_FALSE(overflowSkipRuns(transparentListRuns(off, 1), 1));
+        CHECK(overflowSkipBits(transparentListRuns(off, 0), false, transparentListBits(off)) == 0u);
+        CHECK(overflowSkipBits(transparentListRuns(off, 1), false, transparentListBits(off)) == 0u);
     }
 }
 
@@ -732,19 +726,15 @@ TEST_CASE("F16 13b P2 d: the indexed argument table is created with the first re
     CHECK_FALSE(tableOk(damage(damage(code, TABLE_LINE, ""), "if(loading){", std::string(TABLE_LINE) + "if(loading){"), raw));
 }
 
-// ===== P3: the lane and the unstaging =============================================================================================
+// ===== P3: the lane ===============================================================================================================
 
-TEST_CASE("F16 13b P3: the lane hands the scene and the lists over and the staged operand is gone") {
+TEST_CASE("F16 13b P3: the lane hands the scene and the lists over") {
     const std::string lane = codeOf("src/app/engine_f16_oit.cpp");
     REQUIRE(lane.find("voidEngine::initF16Oit(){") != std::string::npos);
     REQUIRE(lane.find("voidEngine::addF16TransparencyPasses(){") != std::string::npos);
     CHECK(laneInitOk(lane));
     CHECK(laneListsOk(lane));
-    const std::string list = codeOf("src/renderer/transparent_list.cpp");
-    REQUIRE(list.find("booloverflowSkipRuns(boollistRan,u32debugMeshlets){") != std::string::npos);
-    CHECK(skipBodyOk(list));
-    // Canaries: the base form of the skip, the lists statement after the call, the source statement removed.
-    CHECK_FALSE(skipBodyOk(damage(list, "returnlistRan;", "returnlistRan&&debugMeshlets>0;")));
+    // Canaries: the lists statement after the call, the source statement removed.
     CHECK_FALSE(laneListsOk(damage(damage(lane, LANE_LISTS, ""), LANE_ADD, std::string(LANE_ADD) + LANE_LISTS)));
     CHECK_FALSE(laneInitOk(damage(lane, LANE_SOURCE, "")));
 }

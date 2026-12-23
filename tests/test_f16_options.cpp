@@ -192,11 +192,10 @@ const std::vector<CorruptName>& transparencyCorrupt() {
         {"tt-gradient", 15}, {"lag-no-reset", 16},
         {"footprint-lit", 17}, // F16.43 decision C: the legacy variant of gate 43's control
         {"stack-raster", 18},  // F16.43 (G43b review item 1): the lit stack column's control
-        {"no-full-twins", 19}, // F16 R7 closing review: the control of the visibility full-union overflow prewarm
-        {"drawn-held", 20},    // F16 R7 residual review 2: the control of "nothing drawn routed is re-held"
-        {"held-unroute", 21},  // F16 R7 residual review N1: the control of "a held BLEND add keeps a routed drawn record whole"
-        {"rebuild-unroute", 22}, // F16 R7 final review 2: the control of "a run-time rebuild keeps N1's whole hold"
-        {"union-unwaited", 23},  // F16.46 (WP UNION): the control of "a union-moving held delta waits for the union-keyed owners"
+        {"drawn-held", 19},    // F16 R7 residual review 2: the control of "nothing drawn routed is re-held"
+        {"held-unroute", 20},  // F16 R7 residual review N1: the control of "a held BLEND add keeps a routed drawn record whole"
+        {"rebuild-unroute", 21}, // F16 R7 final review 2: the control of "a run-time rebuild keeps N1's whole hold"
+        {"union-unwaited", 22},  // F16.46 (WP UNION): the control of "a union-moving held delta waits for the union-keyed owners"
     };
     return table;
 }
@@ -374,6 +373,7 @@ TEST_CASE("F16 03: an illegal value returns the error text with the value (negat
         {"--debug-decals-corrupt", {"bogus"}, "bogus"},
         {"--debug-opaque-pyramid-corrupt", {"triangle"}, "triangle"},
         {"--debug-opaque-depth-corrupt", {"depth"}, "depth"},
+        {"--debug-transparency-corrupt", {""}, "union-unwaited"}, // a table longer than its words accepts ""
         {"--debug-transmission-route", {"never"}, "never"},
         {"--particle-capacity", {"0"}, "0"},
         {"--particle-capacity", {"1048577"}, "1048577"},
@@ -415,7 +415,7 @@ TEST_CASE("F16 03: each corruption value parses to the index constant (shared pa
         TRANSPARENCY_CORRUPT_LAG,          TRANSPARENCY_CORRUPT_REACTIVE_OFF,    TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1,
         TRANSPARENCY_CORRUPT_ALWAYS_PRESENT, TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, TRANSPARENCY_CORRUPT_TT_GRADIENT,
         TRANSPARENCY_CORRUPT_LAG_NO_RESET, TRANSPARENCY_CORRUPT_FOOTPRINT_LIT, TRANSPARENCY_CORRUPT_STACK_RASTER,
-        TRANSPARENCY_CORRUPT_NO_FULL_TWINS, TRANSPARENCY_CORRUPT_DRAWN_HELD, TRANSPARENCY_CORRUPT_HELD_UNROUTE,
+        TRANSPARENCY_CORRUPT_DRAWN_HELD, TRANSPARENCY_CORRUPT_HELD_UNROUTE,
         TRANSPARENCY_CORRUPT_REBUILD_UNROUTE, TRANSPARENCY_CORRUPT_UNION_UNWAITED};
     REQUIRE(transparencyConstants.size() == transparencyCorrupt().size());
     for (size_t i = 0; i < transparencyCorrupt().size(); ++i) {

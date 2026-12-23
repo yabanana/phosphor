@@ -19,9 +19,6 @@ struct TransparencyReadiness {
     bool pass              = false; // TransparencyPasses::passReady(): 09a's clear, resolve and composite and the argument tables
     bool lit               = false; // TransparencyPasses::litReadyFor(union, bits): 14a's lit mesh and indexed pair and its dummies
     bool kernels           = false; // MeshRenderer::transparentKernelsReadyFor(bits): 08's candidate and 11's order kernels
-    bool overflowFallback  = false; // VisibilityRenderer::transparentOverflowReadyFor(bits) (13a's skip twin)
-    bool overflowReceivers = false; // ShadowPasses::transparentOverflowReadyFor(bits) (true without a shadow module)
-    bool overflowMaterials = false; // DirectLightingPasses::transparentOverflowReadyFor(bits) (true without a DI module)
     bool coverageSun       = false; // ShadowPasses::coverageSunPrewarmed(): 18a's full-payload RT sun kernel is final (true without one)
     bool coverageMap       = false; // ShadowPasses::coverageMapReady() && coverageMapPrewarmed(): 18b's transmittance-map pipelines
                                     // are final (true without a shadow module or off the cascaded path)
@@ -29,8 +26,7 @@ struct TransparencyReadiness {
 
 /// Ticket 22's transparencyReady(): every member is true.
 [[nodiscard]] inline bool transparencyReady(const TransparencyReadiness& r) {
-    return r.pass && r.lit && r.kernels && r.overflowFallback && r.overflowReceivers && r.overflowMaterials && r.coverageSun &&
-           r.coverageMap;
+    return r.pass && r.lit && r.kernels && r.coverageSun && r.coverageMap;
 }
 
 /// The gate of one sync: closed without the Transparency module (--transparency off, the forward path: ticket 06's whole-run rule),
@@ -60,13 +56,12 @@ struct TransparencyReadiness {
 /// gate (Engine::f16BlendGateOpen, one union as current and target) and the routed one (Engine::f16RoutedBlendGate).  The forms of
 /// `gateBits` always count; the TRANSPARENCY_BLEND forms only when `blendForms` (a scene that cannot reach a BLEND frame never requests
 /// them, so it must not wait for them).  The lit pairs are those of the target union when final, else those of the current union (litTarget
-/// says which); the overflow-opaque control covers the three owners; the no-full-twins control exempts the visibility owner's
-/// TRANSPARENCY_BLEND twin (the one it never requests).  `ready(term, featureUnion, listBits)` answers one owner for one list-bit value
+/// says which).  `ready(term, featureUnion, listBits)` answers one owner for one list-bit value
 /// (an absent owner answers true; featureUnion is read by the lit term only).
-enum class RoutedGateTerm : u8 { Lit, Kernels, OverflowFallback, OverflowReceivers, OverflowMaterials };
+enum class RoutedGateTerm : u8 { Lit, Kernels };
 struct RoutedGateInputs {
     u32  gateBits = 0, targetUnion = 0, currentUnion = 0;
-    bool blendForms = false, overflowControl = false, noFullTwins = false;
+    bool blendForms = false;
     bool pass = false, coverageSun = false, coverageMap = false; // union- and bit-independent members
     // unionOwnersCover for the target union; false: only the current union's lit pairs count, so a delta that moves the union waits.
     bool unionCover = true;
@@ -77,18 +72,15 @@ struct RoutedGateComposition {
 };
 template <class Ready>
 [[nodiscard]] RoutedGateComposition composeRoutedGate(const RoutedGateInputs& in, Ready&& ready) {
-    const auto withBlend = [&](RoutedGateTerm term, u32 featureUnion, bool exempt) {
-        return ready(term, featureUnion, in.gateBits) && (!in.blendForms || exempt || ready(term, featureUnion, TRANSPARENCY_BLEND));
+    const auto withBlend = [&](RoutedGateTerm term, u32 featureUnion) {
+        return ready(term, featureUnion, in.gateBits) && (!in.blendForms || ready(term, featureUnion, TRANSPARENCY_BLEND));
     };
     RoutedGateComposition c;
-    c.litTarget                     = in.unionCover && withBlend(RoutedGateTerm::Lit, in.targetUnion, false);
+    c.litTarget                     = in.unionCover && withBlend(RoutedGateTerm::Lit, in.targetUnion);
     TransparencyReadiness& r        = c.readiness;
     r.pass                          = in.pass;
-    r.lit                           = c.litTarget || withBlend(RoutedGateTerm::Lit, in.currentUnion, false);
-    r.kernels                       = withBlend(RoutedGateTerm::Kernels, 0u, false);
-    r.overflowFallback              = in.overflowControl || withBlend(RoutedGateTerm::OverflowFallback, 0u, in.noFullTwins);
-    r.overflowReceivers             = in.overflowControl || withBlend(RoutedGateTerm::OverflowReceivers, 0u, false);
-    r.overflowMaterials             = in.overflowControl || withBlend(RoutedGateTerm::OverflowMaterials, 0u, false);
+    r.lit                           = c.litTarget || withBlend(RoutedGateTerm::Lit, in.currentUnion);
+    r.kernels                       = withBlend(RoutedGateTerm::Kernels, 0u);
     r.coverageSun                   = in.coverageSun;
     r.coverageMap                   = in.coverageMap;
     return c;

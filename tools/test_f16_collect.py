@@ -252,7 +252,7 @@ class MetalTest(RunDirCase):
                    'ROUTE-HOLD thick add-frame 20 applied-frame 22 held-observed 2',
                    'ROUTE-LATE FAIL add-frame 20 still held at frame 60 (bound 40 frames)',
                    'ROUTE-LATE add-frame 20 applied-frame 22 unroute-frame 23 held-observed 2',
-                   'PIPELINE-DELAY frames 3 | delayed 12 | pending 0 | abandoned-twins 0',
+                   'PIPELINE-DELAY frames 3 | delayed 12 | pending 0',
                    'BLEND-GATE-LAG frames 40 | lagged 40 | split 40',
                    'ACTIVATION RIG TIMEOUT key=activation-toggle held=1 frame=599 (the run ended)')
         for line in flagged:

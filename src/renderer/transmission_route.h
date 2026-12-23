@@ -7,7 +7,7 @@
 //   raster transport   a transmissive material that is blended (MATERIAL_FLAG_BLEND), a liquid (MATERIAL_FLAG_SCENE_THICKNESS) or
 //                      routed by --transmission raster (routeAll): out of the visibility buffer, drawn by the Transparency pass.
 //   list bits          the value of the reserved constant TRANSPARENCY (28) of the list pipelines of one frame (candidate and order
-//                      kernels, overflow-skip twins; the Transparency draws add TRANSPARENCY_FRAGMENT): 0 without the list, else
+//                      kernels; the Transparency draws add TRANSPARENCY_FRAGMENT): 0 without the list, else
 //                      TRANSPARENCY_BLEND, plus TRANSPARENCY_RASTER_TRANSPORT while a live instance is routed, plus
 //                      TRANSPARENCY_ROUTE_TRANSMISSIVE with routeAll (bit 2 never without bit 1).
 // The GPU clause reads the feature bit only: SceneStore sets a feature bit only together with an allocated extension group and

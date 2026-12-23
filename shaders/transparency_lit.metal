@@ -7,8 +7,7 @@
 // the rows back as 09b's unlit fragment does.  Sun visibility 1 (15a / 15b), DDGI with a GI mode (16), no fog (17).  Its own module: every
 // existing module's AIR stays byte-identical; compiled with the common flags (fast maths, like the plain resolve, decision 06
 // "Module").  The only loop is 09b's skew loop (bounded by OIT_SKEW_MAX); no barrier, no wait.
-// The pragma below silences only the static helpers of material_shading.h this module does not call (the precedent of
-// forward_overflow_skip.metal).
+// The pragma below silences only the static helpers of material_shading.h this module does not call.
 // F16 ticket 26: shadeSurface hands the transmitted weight of a Transparency-pass fragment to the row (material_shading.h).
 #define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1
 #pragma clang diagnostic push

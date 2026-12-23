@@ -11,7 +11,7 @@
 // transparency_draw.metal (the payload below is that module's struct, member for member); the indexed pipeline takes both stages
 // from this module.  No barrier, no wait; the only loops are 09b's skew loop (bounded by OIT_SKEW_MAX).
 // The pragma below silences only the static helpers of material_shading.h this module does not call (the precedent of
-// forward_overflow_skip.metal and transparency_lit.metal).
+// transparency_lit.metal).
 // F16 ticket 26: shadeSurface hands the transmitted weight of a Transparency-pass fragment to the row (material_shading.h).
 #define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1
 #pragma clang diagnostic push

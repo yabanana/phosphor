@@ -13,7 +13,7 @@ preprocessor only (`xcrun metal -E -P`):
   5  (ticket 38b2, class ExactDecalModuleText) the exact-decal module shaders/material_passes_exact_decals.metal: its flag in cmake/App.cmake,
      the #error without the safe maths mode, the namespace and the hook, and its difference from the exact module (no deleted line).
   6  (class GuideLineText) every material module holds the guide's material-revision line once.
-  7  (ticket 38c, class ForwardDecalText) forward.metal and the overflow-skip stage in the decal module: the three site blocks of forward_surface.inc exist
+  7  (ticket 38c, class ForwardDecalText) forward.metal in the decal module: the three site blocks of forward_surface.inc exist
      only there.
   8  (ticket 39, class TexturedDecalText) the texture fetch and the quad-derivative control block exist only in the decal modules.
   9  (ticket 40, class ShadeDecalText) the normal and emission blocks of shadeSurface exist only in the decal modules.
@@ -232,7 +232,6 @@ class GuideLineText(unittest.TestCase):
 FORWARD_ADDED_HUNKS = 11  # 38c's three forward_surface.inc blocks x two instantiations + material_shading.h's five (38b1's three, 40's two)
 SITE_STATEMENTS = ('surface.pixel = uint2(in.position.xy);', 'surface.instanceSlot = in.instanceSlot;',
                    'surface.geometricNormal = cross(dfdx(in.worldPos), dfdy(in.worldPos));')
-SKIP_ENTRY = 'forward_surface_tskip_vs'  # 38c: the decal module's two skip entry points (plain, _vc)
 
 
 class ForwardDecalText(unittest.TestCase):
@@ -250,21 +249,19 @@ class ForwardDecalText(unittest.TestCase):
             self.assertEqual(plain_text.count(statement), 0, statement)
             self.assertEqual(decal_text.count(statement), 6, statement)
 
-    def test_decal_module_holds_the_sites_and_the_skip_stage(self):
+    def test_decal_module_holds_the_sites(self):
         for library, flags in LIBRARY_FLAGS.items():
             text = preprocessed('material_passes_decals.metal', flags)
             for statement in SITE_STATEMENTS:
                 self.assertEqual(text.count(statement), 6, '%s: %s' % (library, statement))
-            self.assertEqual(text.count(SKIP_ENTRY), 2, library)
             self.assertEqual(text.count('namespace phx_decal'), 1, library)
             self.assertEqual(text.count(HOOK_CALL), 1, library)
 
-    def test_base_module_holds_no_site_and_no_skip_stage(self):
+    def test_base_module_holds_no_site(self):
         for library, flags in LIBRARY_FLAGS.items():
             text = preprocessed('material_passes.metal', flags)
             for statement in SITE_STATEMENTS:
                 self.assertEqual(text.count(statement), 0, '%s: %s' % (library, statement))
-            self.assertEqual(text.count(SKIP_ENTRY), 0, library)
 
 
 FETCH_LINE = 'table[index].tex.sample(kDecalSampler, float2(uv.u, uv.v), gradient2d(float2(dx.u, dx.v), float2(dy.u, dy.v)));'

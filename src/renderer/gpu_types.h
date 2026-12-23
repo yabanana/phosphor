@@ -1603,24 +1603,22 @@ PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_FOOTPRINT_LIT = 17;
 /// F16.43 (G43b review item 1): with lighting receivers the lit fragments blend and cut with the shaded alpha (shadeSurface's layer-stack
 /// policy) in place of the opaque alpha test's coverage: the state before the fix, the negative control of gate 43's lit stack column.
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_STACK_RASTER = 18;
-/// F16 R7 (closing review, item 2): host only, the control of the visibility full-union overflow-skip prewarm (no-full-twins).
-PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NO_FULL_TWINS = 19;
 /// F16 R7 residual review 2: host only, the control of "nothing drawn routed is re-held": SceneStore ignores what is drawn (no drawn
 /// cover, a rebuild re-holds every BLEND bit) and the routed half waits for the TRANSPARENCY_BLEND forms in every scene (drawn-held).
-PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_DRAWN_HELD = 20;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_DRAWN_HELD = 19;
 /// F16 R7 residual review N1: host only, the control of "a held BLEND add keeps a routed drawn record whole": SceneStore strips BLEND alone
 /// from such an edit that adds no routed form (the state before the fix: a liquid edited into blended glass is drawn unrouted while held).
-PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_HELD_UNROUTE = 21;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_HELD_UNROUTE = 20;
 /// F16 R7 final review 2: host only, the control of "a run-time rebuild keeps N1's whole hold": SceneStore's rebuild restores the drawn
 /// record only when the edit is held whole against the stripped base (the state before the fix: N1's routed term lost in a rebuild).
-PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_REBUILD_UNROUTE = 22;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_REBUILD_UNROUTE = 21;
 /// F16.46 (WP UNION): host only, the control of the engine half of "a held delta that moves the pipeline feature union applies once the
 /// union-keyed owners are ready for the union it leaves" and of "a union that shrinks keeps its last final pipelines".  It disables three
 /// things only: the owners' prewarm of the target union, the gate's wait for them (the owners' term covers) and FeaturePipelines' last
 /// final pipeline (featureLastFinal) -- the counted fallbacks of the new union come back.  SceneStore's half (44e091e4: a union-moving held
 /// delta applies only with the whole held set, under a half open for the union it leaves) stays active: the control is not the state
 /// before WP UNION; that half's evidence is the CPU hold fuzz (tests/test_scene_store_hold_fuzz.cpp, its owner-cover check).
-PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_UNION_UNWAITED = 23;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_UNION_UNWAITED = 22;
 // GPUParticleParams::corrupt.
 PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_NONE = 0;
 PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_ORDER = 1;

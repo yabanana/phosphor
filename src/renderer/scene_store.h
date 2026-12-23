@@ -158,8 +158,8 @@ struct LobeGuideLatch {
 /// F16 R7 (second review, finding 1): what DirectLightingPasses::reserveGuide does with the guide's backing this frame, from the latch's
 /// union `mask`, LobeGuideLatch::keepsGuide(), the records the guide has (`capacity`, 0 = none) and the frame's backing `pixels`.
 /// A latched guide whose union became 0 (every material lost its features at run time) is kept AND still grows with the backing: it stays
-/// bound (DI_LOBE_GUIDE_BOUND, the forward receivers' slots 11/12 with the frame's width), so the receiver pack and a held full-union
-/// overflow-skip twin index it with the new size (lobeGuide[y * width + x]).  Allocate (no backing yet) is the only case that can be a
+/// bound (DI_LOBE_GUIDE_BOUND, the forward receivers' slots 11/12 with the frame's width), so the receiver pack indexes it with the
+/// new size (lobeGuide[y * width + x]).  Allocate (no backing yet) is the only case that can be a
 /// run-time activation (the latch's 0 -> non-zero); Grow is a resize reallocation.  Portable: tests/test_visibility_feature_union.cpp.
 enum class LobeGuideAction : u8 { Keep, Release, Allocate, Grow };
 [[nodiscard]] inline LobeGuideAction lobeGuideAction(u32 mask, bool keepsGuide, u64 capacity, u64 pixels) {
@@ -217,7 +217,7 @@ public:
     /// single held delta is also re-decided at the start of a sync, applied only when the exact union it leaves is covered.
     [[nodiscard]] u32 releasedPipelineUnion() const;
     /// F16 R7 (third closing review, item 4; residual review: generalised): the routed half of the gate, open and covering everything by
-    /// default.  `open`: the routed gate value's forms (kernels, lit pair, skip twins, pyramid) and the TRANSPARENCY_BLEND ones are final
+    /// default.  `open`: the routed gate value's forms (kernels, lit pair, pyramid) and the TRANSPARENCY_BLEND ones are final
     /// for the pipeline feature union `coveredUnion`; `coveredDepthCopy`: the opaque depth copy's pipeline is final.  A routed record is
     /// covered when the half is open, the exact pipeline union its delta leaves is `coveredUnion` (R7 residual review 4; ~0u covers every
     /// union; a build compares the record's own bits, the union being partial) and, for a volume boundary, `coveredDepthCopy` holds.  Every sync delta that would add a routed form the half does not cover is held:

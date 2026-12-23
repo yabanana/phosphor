@@ -178,7 +178,7 @@ constexpr Words<TransmissionTransport, 4> kTransmissions{{{"rt", TransmissionTra
 constexpr Words<OitDebug, 2> kOitViews{{{"rows", OitDebug::Rows}, {"overflow", OitDebug::Overflow}}};
 constexpr Words<u32, 1> kPyramidCorruptions{{{"box", OPAQUE_PYRAMID_CORRUPT_BOX}}};
 constexpr Words<u32, 1> kDepthCorruptions{{{"meshlet-depth", OPAQUE_DEPTH_CORRUPT_MESHLET_DEPTH}}};
-constexpr Words<u32, 23> kTransparencyCorruptions{{{"unsorted", TRANSPARENCY_CORRUPT_UNSORTED},
+constexpr Words<u32, 22> kTransparencyCorruptions{{{"unsorted", TRANSPARENCY_CORRUPT_UNSORTED},
     {"overflow-opaque", TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE}, {"sun", TRANSPARENCY_CORRUPT_SUN},
     {"visibility", TRANSPARENCY_CORRUPT_VISIBILITY}, {"gi-normal", TRANSPARENCY_CORRUPT_GI_NORMAL},
     {"fog-opaque-depth", TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH}, {"caster-opaque", TRANSPARENCY_CORRUPT_CASTER_OPAQUE},
@@ -187,8 +187,8 @@ constexpr Words<u32, 23> kTransparencyCorruptions{{{"unsorted", TRANSPARENCY_COR
     {"reactive-limit-1", TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1}, {"always-present", TRANSPARENCY_CORRUPT_ALWAYS_PRESENT},
     {"blend-gate-off", TRANSPARENCY_CORRUPT_BLEND_GATE_OFF}, {"tt-gradient", TRANSPARENCY_CORRUPT_TT_GRADIENT},
     {"lag-no-reset", TRANSPARENCY_CORRUPT_LAG_NO_RESET}, {"footprint-lit", TRANSPARENCY_CORRUPT_FOOTPRINT_LIT},
-    {"stack-raster", TRANSPARENCY_CORRUPT_STACK_RASTER}, {"no-full-twins", TRANSPARENCY_CORRUPT_NO_FULL_TWINS},
-    {"drawn-held", TRANSPARENCY_CORRUPT_DRAWN_HELD}, {"held-unroute", TRANSPARENCY_CORRUPT_HELD_UNROUTE},
+    {"stack-raster", TRANSPARENCY_CORRUPT_STACK_RASTER}, {"drawn-held", TRANSPARENCY_CORRUPT_DRAWN_HELD},
+    {"held-unroute", TRANSPARENCY_CORRUPT_HELD_UNROUTE},
     {"rebuild-unroute", TRANSPARENCY_CORRUPT_REBUILD_UNROUTE}, {"union-unwaited", TRANSPARENCY_CORRUPT_UNION_UNWAITED}}};
 constexpr Words<u32, 5> kParticleCorruptions{{{"order", PARTICLE_CORRUPT_ORDER}, {"seed", PARTICLE_CORRUPT_SEED},
     {"drop", PARTICLE_CORRUPT_DROP}, {"skip-group", PARTICLE_CORRUPT_SKIP_GROUP}, {"reseed", PARTICLE_CORRUPT_RESEED}}};
@@ -981,7 +981,7 @@ constexpr Option kOptions[] = {
     {"--debug-imageblock", "BYTES", "explicit imageblock size, a multiple of 4 (needs --frames)", storeImageblock,
      "--debug-imageblock: expected an integer in 4 ... 128"},
     {"--debug-transparency-corrupt",
-     "unsorted|overflow-opaque|sun|visibility|gi-normal|fog-opaque-depth|caster-opaque|tlas-opaque|cull-mirrored|lag|reactive-off|reactive-limit-1|always-present|blend-gate-off|tt-gradient|lag-no-reset|footprint-lit|stack-raster|no-full-twins|drawn-held|held-unroute|rebuild-unroute|union-unwaited",
+     "unsorted|overflow-opaque|sun|visibility|gi-normal|fog-opaque-depth|caster-opaque|tlas-opaque|cull-mirrored|lag|reactive-off|reactive-limit-1|always-present|blend-gate-off|tt-gradient|lag-no-reset|footprint-lit|stack-raster|drawn-held|held-unroute|rebuild-unroute|union-unwaited",
      "negative controls of the transparency checks", listed<&LaunchOptions::debugTransparencyCorrupt, kTransparencyCorruptions>,
      "--debug-transparency-corrupt: expected ", Reply::Quoted},
     {"--debug-transparency-indexed", "", "draw transparent instances through the indirect commands instead of the meshlet draw",

@@ -265,8 +265,4 @@ u32 overflowSkipBits(bool listRan, bool control, u32 listBits) {
     return listRan && !control ? listBits : 0u;
 }
 
-bool overflowSkipRuns(bool listRan, u32 debugMeshlets) {
-    return listRan; // F16 ticket 13b: 13a's staging operand is deleted (the Transparency pass draws the blended instances of an overflow frame indexed; the second parameter no longer changes the result).
-}
-
 } // namespace phosphor

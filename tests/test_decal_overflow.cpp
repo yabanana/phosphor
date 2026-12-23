@@ -1,6 +1,6 @@
 // F16 ticket 38c (engine side): decals in the indexed overflow fallback and the DI receivers.  Portable doctests (no GPU): the descriptor
-// mapping of the raster pairs, the served fallback, the receiver fragment rule, the skip twin of a decorated pipeline, the two new rigs
-// and the toggle, the launcher, and the source scans of the sites and the host wiring.  Every literal is typed from the ticket or the
+// mapping of the raster pairs, the served fallback, the receiver fragment rule, the two new rigs and
+// the toggle, the launcher, and the source scans of the sites and the host wiring.  Every literal is typed from the ticket or the
 // brief (.scratch/f16/briefs/38c.md), never produced by the code under test.
 #include "core/launch_options.h"
 #include "core/launch_options_f16.h"
@@ -12,9 +12,7 @@
 #include "renderer/decal_sites.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
-#include "renderer/overflow_skip.h"
 #include "renderer/scene_store.h"
-#include "renderer/transparent_candidates.h"
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
 
@@ -176,7 +174,6 @@ TEST_CASE("F16 38c O1: withDecals still throws for everything that is not an ind
     linked.linkedFunctions = {"rt_alpha_generic"};
     CHECK_THROWS_AS((void)pipe::forward::withDecals(linked), std::logic_error);
     CHECK_THROWS_AS((void)pipe::forward::withDecals(pairDesc("phx_decal::forward_surface_vs", "phx_decal::forward_surface_fs")), std::logic_error);
-    CHECK_THROWS_AS((void)pipe::forward::withDecals(pairDesc("forward_surface_tskip_vs", "forward_surface_fs")), std::logic_error);
     pipe::PipelineDesc mesh = pairDesc("forward_surface_vs", "forward_surface_fs");
     mesh.kind = pipe::PipelineKind::Mesh;
     CHECK_THROWS_AS((void)pipe::forward::withDecals(mesh), std::logic_error);
@@ -228,14 +225,6 @@ void checkServedFallback(bool lighting, u32 sss, u32 mask) {
     CHECK(d.label == shape.label);
     CHECK(d.color == shape.color);
     CHECK(d.colorCount == shape.colorCount);
-    const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(d);
-    if (!twin.has_value()) {
-        FAIL("no skip twin for a served decorated fallback");
-        return;
-    }
-    CHECK(twin->constantCount <= pipe::MAX_FUNCTION_CONSTANTS);
-    CHECK(twin->constants[twin->constantCount - 1u] == uintConstant(28, TRANSPARENT_LIST_BITS));
-    CHECK(twin->functions[0] == suffixed("phx_decal::forward_surface_tskip_vs", vc));
 }
 
 } // namespace
@@ -344,55 +333,6 @@ TEST_CASE("F16 38c O3: receiverFragment picks forward_di_receiver_fs for the dec
         const std::vector<pipe::FunctionConstant> expected = {uintConstant(22, 2u), uintConstant(29, 1u)};
         CHECK(constantsOf(d) == expected);
     }
-}
-
-// ---- O4: the skip twin of a decorated pipeline -------------------------------------------------------------------------------------
-
-namespace {
-
-void expectSkipTwin(const pipe::PipelineDesc& decorated, const char* twinVertex) {
-    const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(decorated);
-    if (!twin.has_value()) {
-        FAIL("overflowSkipDesc returned nullopt for " << decorated.functions[0]);
-        return;
-    }
-    CHECK(twin->functions[0] == twinVertex);
-    CHECK(twin->functions[1] == decorated.functions[1]);
-    CHECK(twin->functions[2].empty());
-    CHECK(twin->label == decorated.label + " (overflow skip)");
-    CHECK(twin->kind == decorated.kind);
-    CHECK(twin->colorCount == decorated.colorCount);
-    CHECK(twin->color == decorated.color);
-    CHECK(twin->indirectCommandBuffers == decorated.indirectCommandBuffers);
-    std::vector<pipe::FunctionConstant> expected = constantsOf(decorated);
-    expected.push_back(uintConstant(28, TRANSPARENT_LIST_BITS));
-    CHECK(constantsOf(*twin) == expected);
-}
-
-} // namespace
-
-TEST_CASE("F16 38c O4: a decorated overflow pipeline has a skip twin whose both stages come from the decal module") {
-    const pipe::PipelineDesc lit = typedDecorated(fallbackShape(true, 0), "phx_decal::forward_surface_vs", "phx_decal::forward_surface_lit_fs", {uintConstant(29, 1u)});
-    expectSkipTwin(lit, "phx_decal::forward_surface_tskip_vs");
-    const pipe::PipelineDesc litVc = typedDecorated(fallbackShape(true, 0), "phx_decal::forward_surface_vs_vc", "phx_decal::forward_surface_lit_fs_vc",
-                                                    {uintConstant(27, 1u), uintConstant(29, 1u)});
-    expectSkipTwin(litVc, "phx_decal::forward_surface_tskip_vs_vc");
-    const pipe::PipelineDesc receiver = typedDecorated(receiverShape("forward_di_receiver_fs"), "phx_decal::forward_surface_vs", "phx_decal::forward_di_receiver_fs",
-                                                       {uintConstant(29, 1u)});
-    expectSkipTwin(receiver, "phx_decal::forward_surface_tskip_vs");
-}
-
-TEST_CASE("F16 38c O4: no skip twin for the exact-decal stages, the unused forward copies or an already skipped pipeline") {
-    CHECK_FALSE(overflowSkipDesc(typedDecorated(fallbackShape(true, 0), "phx_exact_decal::forward_surface_vs", "phx_exact_decal::forward_surface_lit_fs", {})).has_value());
-    CHECK_FALSE(overflowSkipDesc(typedDecorated(fallbackShape(true, 0), "phx_decal::forward_vs", "phx_decal::forward_fs", {})).has_value());
-    CHECK_FALSE(overflowSkipDesc(typedDecorated(fallbackShape(true, 0), "phx_decal::forward_surface_tskip_vs", "phx_decal::forward_surface_lit_fs", {})).has_value());
-    // Control: the plain fallback still maps to 13a's skip stage.
-    const std::optional<pipe::PipelineDesc> plain = overflowSkipDesc(fallbackShape(true, 0));
-    if (!plain.has_value()) {
-        FAIL("the plain fallback lost its skip twin");
-        return;
-    }
-    CHECK(plain->functions[0] == "forward_surface_tskip_vs");
 }
 
 // ---- O5 (red part): the rig names --------------------------------------------------------------------------------------------------

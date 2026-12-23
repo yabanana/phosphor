@@ -9,7 +9,6 @@
 #include "platform/metal/acceleration_structures.h"
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/feature_pipelines.h"
-#include "platform/metal/overflow_skip_cache.h"
 #include "renderer/lighting_buffers.h"
 #include "renderer/lobe_guide_reference.h"
 #include "renderer/local_light_scene.h"
@@ -39,7 +38,6 @@ struct DirectLightingPasses::Impl {
     di::EmissiveDomainTracker emissiveDomain;std::vector<float> emissiveWorlds;
     std::array<pipe::PipelineHandle,Count> kernels{};pipe::PipelineHandle receiver{};
     MTL::DepthStencilState* equalDepth=nullptr;
-    OverflowSkipPipelines overflowSkip{OVERFLOW_PASS_MATERIAL_RECEIVERS}; // F16 ticket 13a
     // F15.1 (ticket 06): lobe guide producers specialised by the scene's feature union (ADR-0003).
     FeaturePipelines features;pipe::PipelineHandle guideServed{},receiverServed{};
     bool decalsApplied=false;rg::BufferRef decalMasks{}; // F16 ticket 38b1
@@ -61,7 +59,7 @@ struct DirectLightingPasses::Impl {
     // (a resize) is not an activation: it is a resize reallocation like the DI surfaces'.
     u64 guideActivationCount=0,guideActivationBytes=0;
     // F16 R7 (review finding 1a): bound to the forward receivers' guide slot while no guide exists (with a zeroed GPUDIParams: width 0,
-    // flags 0), so a pipeline that writes the guide there (a held twin, kMaterialFeatures != 0) writes row 0 of this buffer, never a
+    // flags 0), so a pipeline that writes the guide there (kMaterialFeatures != 0) writes row 0 of this buffer, never a
     // released one.  One record per pixel of the widest render target (16384).
     static constexpr u64 GuideDummyRecords=16384;MTL::Buffer* guideDummy=nullptr;
     // F16 R7 (third review): the guide's union once a run-time activation latches it, for a scene whose featured materials are all routed
@@ -89,7 +87,7 @@ struct DirectLightingPasses::Impl {
         p.waitReady(requestGuides(decalMask));
         const pipe::PipelineHandle decalReceiver=requestReceiver(decalMask);
         // F16 R7 (second closing review, item 6): a run-time load's receiver request may get a flexible object first: wait for final.
-        p.waitFinal(decalReceiver);prewarmOverflowSkipTwins(overflowSkip,p,decalReceiver,s.transmissionRouteAll()); // third review: every gate bit value
+        p.waitFinal(decalReceiver);
     }
     static pipe::PipelineDesc guidesDesc(){return lighting::kernel(union_owners::kLightingGuides.name,union_owners::kLightingGuides.rt);}
     pipe::PipelineHandle requestGuides(u32 mask){return features.request(p,union_owners::kLightingGuides.slot,mask,guidesDesc);}
@@ -180,20 +178,14 @@ struct DirectLightingPasses::Impl {
     ~Impl(){c.waitIdle();if(guideDummy)c.memory().release(guideDummy,MemoryCategory::RayTracing);for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias,f.surface,f.fresh,f.spatial,f.cells,f.indices,f.check,f.signalErrors,f.motionTrace,f.lobeGuide,f.lobeReadback})c.memory().release(b,MemoryCategory::RayTracing);for(auto* t:f.tables)if(t)t->release();}releaseViews();c.memory().release(ranks,MemoryCategory::RayTracing);if(equalDepth)equalDepth->release();}
     void load(const GpuScene& g,const SceneStore& s){
         if(!guideDummy)guideDummy=lighting::buffer(c,GuideDummyRecords*sizeof(GPULobeGuide),"Lobe guide stand-in (no guide)"); // F16 R7 (review finding 1a)
-        overflowSkip.resetHoldKey(); // F16 R7 (review finding 1b): the first frame's key is adopted with the load prewarm's hold
         guideLatch.update(++loadEpoch,lobeUnion(s),s.featureUnion());preparedSinceLoad=false; // F16 R7 (review finding 2): a new latch epoch
         // F16 R7 (review finding 2): a scene whose featured materials are all routed (no guide at load) prewarms the full-union producers,
         // so a run-time flip that brings a featured material back to the visibility buffer (0 -> non-zero) serves them final at once.
-        // Second closing review, item 1: a scene with a guide at the load serves the same full-union producers from its first frame (the
-        // latch, LobeGuideLatch); when the load armed the overflow skip they are prewarmed too, so the skip's first frames serve the twin of
-        // the intended receiver (before: the union-0 receiver while it compiled, then a run-time twin, missed until final).
-        if(s.featureUnion()!=0u&&(lobeUnion(s)==0u||overflowSkip.armedAtLoad())){const u32 mask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
+        if(s.featureUnion()!=0u&&lobeUnion(s)==0u){const u32 mask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
             p.waitReady(requestGuides(mask));
             const pipe::PipelineHandle fullReceiver=requestReceiver(mask);
-            // and its skip twins (armed by the load's overflow prewarm), for every list-bit value the activation frame may carry: un-routing
-            // the last routed instance also takes the bits from BLEND | RASTER_TRANSPORT to BLEND (F16 R7 third review, finding 1).
             // F16 R7 (second closing review, item 6): final, not a flexible object of the run-time load's request.
-            p.waitFinal(fullReceiver);prewarmOverflowSkipTwins(overflowSkip,p,fullReceiver,s.transmissionRouteAll());}
+            p.waitFinal(fullReceiver);}
         lightScene.rebuild(g,s,g.lights());for(u32 v=0;v<4;++v)history.invalidate(v,"scene load");reserve(std::max<size_t>(1,lightScene.lights.size()),pixelCapacity);++graphVersion;}
     void reserve(u64 lights,u64 pixels){
         if(lights>lightCapacity){lightCapacity=std::max<u64>(lights,lightCapacity+lightCapacity/2);for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias})c.memory().release(b,MemoryCategory::RayTracing);f.source=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local source lights",true);f.lights=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local world lights");f.emitters=lighting::buffer(c,lightCapacity*sizeof(GPUEmissiveSurface),"Full scene emitter records",true);f.alias=lighting::buffer(c,lightCapacity*sizeof(GPUAliasEntry),"Light proposal aliases",true);}++graphVersion;}
@@ -238,7 +230,7 @@ struct DirectLightingPasses::Impl {
         // F16 R7: the lobe union (guideUnion above), not featureUnion(): routed materials never write the visibility buffer.
         reserveGuide(guideLatch.update(loadEpoch,lobeUnion(s),s.featureUnion()),u64(f.backingWidth)*f.backingHeight);preparedSinceLoad=true;
         // F16 R7 (second review, finding 1): a bound guide (DI_LOBE_GUIDE_BOUND, slots 11/12 with the frame's width) always covers the
-        // frame's backing; a regression throws here instead of letting the receiver pack or a held twin write past its end.
+        // frame's backing; a regression throws here instead of letting the receiver pack write past its end.
         if(slot.lobeGuide&&guideCapacity<u64(f.backingWidth)*f.backingHeight)throw std::logic_error("Lobe guide: bound below the frame's backing (F16 R7)");
         // F15.1 (ticket 22): both producers sample material textures: a scene with per-slot texture transforms compiles them in
         // (the marker rides on the mask; featureUnion stays the lobe union that decides the guide).
@@ -268,7 +260,6 @@ struct DirectLightingPasses::Impl {
         const bool guideWasValid=guideValid;
         guideValid=featureUnion!=0&&guideServed!=kernels[Guide]&&receiverServed!=receiver&&p.isFinal(guideServed)&&p.isFinal(receiverServed);
         if(guideValid!=guideWasValid)++graphVersion; // consumers declare different passes for a valid guide
-        overflowSkip.setHoldKey(slot.lobeGuide?1u:0u); // F16 R7 (review finding 1b): a hold never crosses a change of the guide's existence
         slot.readbackWidth=f.width;slot.readbackHeight=f.height;slot.readbackUnion=featureUnion;slot.readbackValid=guideValid;slot.readbackRecorded=false;slot.readbackFrame=f.index;
         const bool empty = n == 0 && !options.debugLighting && !options.debugLightingCorrupt;
         if (empty != emptyLocalLighting) {
@@ -459,11 +450,6 @@ u32 DirectLightingPasses::guideFeatureUnion() const { return impl_->featureUnion
 u32 DirectLightingPasses::activationFeatureUnion(const SceneStore& store) const { return impl_->activationUnion(store); }
 u64 DirectLightingPasses::guideActivations() const { return impl_->guideActivationCount; }
 u64 DirectLightingPasses::lastGuideActivationBytes() const { return impl_->guideActivationBytes; }
-// F16 ticket 13a: the skip twin of the indexed overflow material receivers pipeline.
-void DirectLightingPasses::requestTransparentOverflow(bool loading, u32 listBits) { impl_->overflowSkip.setListBits(listBits); requestOverflowSkip(impl_->overflowSkip, impl_->p, impl_->receiver, loading); }
-bool DirectLightingPasses::transparentOverflowReady() const { return overflowSkipReadyIn(impl_->overflowSkip, impl_->p); }
-void DirectLightingPasses::setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits) { impl_->overflowSkip.setListBits(listBits); impl_->overflowSkip.setFrame(skip, control, wanted); }
-bool DirectLightingPasses::transparentOverflowServed() const { return impl_->overflowSkip.served(); }
 bool DirectLightingPasses::unionPipelinesReady(const SceneStore& s, u32 target) {
     // Review round 1 (T3): the portable body (renderer/union_owner_readiness.h), the inputs from the options and the guide latch.
     Impl& i = *impl_;
@@ -475,13 +461,8 @@ bool DirectLightingPasses::unionPipelinesReady(const SceneStore& s, u32 target) 
     in.rt               = i.rt != nullptr;
     return union_owners::directLightingReady(
         i.p, i.features, in, target, [](const char* name, bool rt) { return lighting::kernel(name, rt); },
-        [&](u32 receiverMask) { return i.requestReceiver(receiverMask); }, [&](pipe::PipelineHandle receiver) { i.overflowSkip.addLaterBase(receiver); });
+        [&](u32 receiverMask) { return i.requestReceiver(receiverMask); });
 }
-void DirectLightingPasses::prewarmTransparentOverflow(u32 listBits) { OverflowSkipCacheAdapter adapter(impl_->p); impl_->overflowSkip.prewarm(adapter, listBits); }
-bool DirectLightingPasses::transparentOverflowReadyFor(u32 listBits) const { const OverflowSkipCacheAdapter adapter(impl_->p); return impl_->overflowSkip.readyFor(adapter, listBits); }
-void DirectLightingPasses::beginTransparentOverflowLoad(bool blendReachable) { impl_->overflowSkip.beginLoad(blendReachable); } // F16 R7 closing reviews, item 3
-bool DirectLightingPasses::takeTransparentOverflowHeld() { return impl_->overflowSkip.takeHeld(); } // F16 R7 second closing review, item 4
-OverflowSkipCounters DirectLightingPasses::transparentOverflowCounters() const { return {impl_->overflowSkip.misses(), impl_->overflowSkip.holds(), impl_->overflowSkip.fallbacks(), 0u, impl_->overflowSkip.abandoned()}; } // F16 R7 closing reviews
 rg::TextureRef DirectLightingPasses::guideCapture() const { return impl_->guideCaptureRef; }
 void DirectLightingPasses::setSubsurfaceWalk(bool active) { impl_->sssWalk = active; }
 pipe::PipelineHandle DirectLightingPasses::requestDecalGuides(const SceneStore& store) { return impl_->requestDecalGuides(store); }

@@ -970,9 +970,9 @@ TEST_CASE("F16 09b1 D5c: product frames of the blended rigs run the list and wan
         pass.listRuns         = transparentListRuns(f, 0);
         pass.pipelinesFinal   = true;
         CHECK(transparencyPassWanted(pass));
-        // Since ticket 13b the overflow skip runs on product and self-check frames alike.
-        CHECK(overflowSkipRuns(transparentListRuns(f, 0), 0));
-        CHECK(overflowSkipRuns(transparentListRuns(f, 1), 1));
+        // Since ticket 13b overflow frames skip the blended instances, on product and self-check frames alike.
+        CHECK(overflowSkipBits(transparentListRuns(f, 0), false, transparentListBits(f)) != 0u);
+        CHECK(overflowSkipBits(transparentListRuns(f, 1), false, transparentListBits(f)) != 0u);
         // Control: with --transparency off the facts still decide.
         const TransparentListFacts off = transparentListFacts(true, false, w.store);
         CHECK_FALSE(transparentListRuns(off, 0));

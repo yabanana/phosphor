@@ -168,9 +168,9 @@ struct DirectLightingUnionInputs {
     bool restir           = false; // DirectLightingMode::ReSTIR
     bool rt               = false;
 };
-template <typename Cache, typename Kernel, typename RequestReceiver, typename AddLaterBase>
+template <typename Cache, typename Kernel, typename RequestReceiver>
 bool directLightingReady(Cache& cache, FeaturePipelines& features, const DirectLightingUnionInputs& in, u32 target, Kernel&& kernel,
-                         RequestReceiver&& requestReceiver, AddLaterBase&& addLaterBase) {
+                         RequestReceiver&& requestReceiver) {
     const u32 lobes = target & MATERIAL_FEATURES_ALL, markers = target & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR);
     bool ready = true;
     // The guide's union is all or nothing (lobeFeatureUnion, the latch): the target's lobes, or none while the guide does not exist now
@@ -181,11 +181,8 @@ bool directLightingReady(Cache& cache, FeaturePipelines& features, const DirectL
         const u32 shadeUnion = guides[g] | markers;
         ready = kernelReady(cache, features, kLightingGuides, shadeUnion | (in.decalsApplied ? FEATURE_UNION_DECALS : 0u), kernel) && ready;
         const u32 receiverMask = shadeUnion | (in.decalsApplied && !in.overflowNoMarker ? FEATURE_UNION_DECALS : 0u);
-        if (receiverMask != 0u) { // the receiver of prepare's receiverMask (requestReceiver: its descriptor), and its skip twins
-            const pipe::PipelineHandle receiver = requestReceiver(receiverMask);
-            ready = handleReady(cache, receiver) && ready;
-            addLaterBase(receiver);
-        }
+        if (receiverMask != 0u) // the receiver of prepare's receiverMask (requestReceiver: its descriptor)
+            ready = handleReady(cache, requestReceiver(receiverMask)) && ready;
     }
     // The DI lobe kernels keep the full lobe union (prepare's kernelUnion).
     if (in.restir)
@@ -205,9 +202,9 @@ struct VisibilityUnionInputs : VisibilityMaskRules {
     u32  blendedInstances = 0, heldBlendInstances = 0; // the store's counts (the held one read only when transparency is effective)
     u16  sssConstant = 0;                              // the reserved SSS_OUTPUT constant
 };
-template <typename Cache, typename Compute, typename FallbackDesc, typename WalkGlassDesc, typename AddLaterBase>
+template <typename Cache, typename Compute, typename FallbackDesc, typename WalkGlassDesc>
 bool visibilityReady(Cache& cache, FeaturePipelines& features, const VisibilityUnionInputs& in, u32 target, pipe::PipelineHandle& walkGlass,
-                     Compute&& compute, FallbackDesc&& fallbackDesc, WalkGlassDesc&& walkGlassDesc, AddLaterBase&& addLaterBase,
+                     Compute&& compute, FallbackDesc&& fallbackDesc, WalkGlassDesc&& walkGlassDesc,
                      u32* transmissionWaiting = nullptr) {
     const VisibilityMasks masks = visibilityMasks(in, target);
     const bool featureBins = in.binning && !in.forceAllLobes && masks.lobes != 0u;
@@ -232,8 +229,6 @@ bool visibilityReady(Cache& cache, FeaturePipelines& features, const VisibilityU
         ready = features.prewarmReady(cache, kVisibilityResolveSlot + so, masks.decalShade,
                                       [&] { return withSss(compute(in.adaptive ? "visibility_adaptive" : kernel)); }) && ready;
         ready = features.prewarmReady(cache, kVisibilityFallbackSlot + so, masks.fallbackShade, [&] { return fallbackDesc(form); }) && ready;
-        if (masks.fallbackShade != 0u)
-            addLaterBase(features.request(cache, kVisibilityFallbackSlot + so, masks.fallbackShade, [&] { return fallbackDesc(form); }));
     }
     if (in.tile)
         ready = features.prewarmReady(cache, kVisibilityTileSlot, masks.shade, [&] {
@@ -260,10 +255,10 @@ struct ShadowUnionInputs {
     bool effective   = false; // visibility && transparency
     u32  blendedInstances = 0, heldBlendInstances = 0;
 };
-template <typename Cache, typename ReceiverDesc, typename Kernel, typename AddLaterBase>
+template <typename Cache, typename ReceiverDesc, typename Kernel>
 bool shadowReady(Cache& cache, TransmissionPipelines& transmit, const ShadowUnionInputs& in, u32 target,
                  std::array<pipe::PipelineHandle, 4>& receiverVariants, pipe::PipelineHandle& sunGlass, ReceiverDesc&& receiverDesc, Kernel&& kernel,
-                 AddLaterBase&& addLaterBase, u32* transmissionWaiting = nullptr) {
+                 u32* transmissionWaiting = nullptr) {
     bool ready = true;
     const auto readyOf = [&](pipe::PipelineHandle h) { return handleReady(cache, h, h != pipe::INVALID_PIPELINE); };
     const bool tt = (target & FEATURE_UNION_TEXTURE_TRANSFORM) != 0u, vc = (target & FEATURE_UNION_VERTEX_COLOR) != 0u;
@@ -275,7 +270,6 @@ bool shadowReady(Cache& cache, TransmissionPipelines& transmit, const ShadowUnio
             receiverVariants[k] = cache.request(d);
         }
         ready = readyOf(receiverVariants[k]) && ready;
-        addLaterBase(receiverVariants[k]);
     }
     const bool temporalReady =
         transmit.prewarmReady(cache, kShadowTemporal.slot, (target & MATERIAL_FEATURE_TRANSMISSION) != 0u,

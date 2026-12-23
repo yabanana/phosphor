@@ -19,20 +19,13 @@ from contextlib import redirect_stdout
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import r7_rig_verdict as judge  # noqa: E402
 
-OWNERS_ZERO = {"misses": 0, "holds": 0, "fallbacks": 0, "neutral_holds": 0, "measured_misses": 0, "measured_holds": 0,
-               "measured_fallbacks": 0, "measured_neutral_holds": 0}
-
-
-def report(deferred=0, fallback_draws=0, verdict="PASS"):
-    skip = {"verdict": verdict}
-    for o in judge.OWNERS:
-        skip[o] = dict(OWNERS_ZERO)
-    return {"overflow_skip": skip, "pipelines": {"measured": {"fallbackDraws": fallback_draws}}, "transparency": {"deferred_draws": deferred},
+def report(deferred=0, fallback_draws=0):
+    return {"pipelines": {"measured": {"fallbackDraws": fallback_draws}}, "transparency": {"deferred_draws": deferred},
             "gpu_allocations": 0, "meshlets": {"overflow_frames": 10}}
 
 
 GATE = "TRANSPARENCY-GATE held-frames {h} | applies {a} | applied-absent-frames 0 | uncovered-blend-frames 0 | activation-allocations 0"
-SOLO_TAIL = ["GPU-SCENE checks 20 | failures 0 | PASS", "PIPELINES x | overflow-skip PASS", "EXIT 1"]
+SOLO_TAIL = ["GPU-SCENE checks 20 | failures 0 | PASS", "PIPELINES x", "EXIT 1"]
 
 
 class Judge(unittest.TestCase):
@@ -77,8 +70,8 @@ class Judge(unittest.TestCase):
     # the delay's evidence
     def test_delay_required(self):
         base = [GATE.format(h=3, a=1), "ROUTE-LATE add-frame 30 applied-frame 33 unroute-frame 34 held-observed 3", "EXIT 1"]
-        acted = "PIPELINE-DELAY frames 3 | delayed 12 | pending 0 | abandoned-twins 0"
-        idle = "PIPELINE-DELAY frames 3 | delayed 0 | pending 0 | abandoned-twins 0"
+        acted = "PIPELINE-DELAY frames 3 | delayed 12 | pending 0"
+        idle = "PIPELINE-DELAY frames 3 | delayed 0 | pending 0"
         self.assertEqual(self.run_judge("late", "pass", base + [acted], report(deferred=3), delayed="1")[0], 0)
         code, out = self.run_judge("late", "pass", base + [idle], report(deferred=3), delayed="1")
         self.assertEqual(code, 1, out)
@@ -191,9 +184,9 @@ class Judge(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("INVALID", out)
         # the delay control (hold-nb-glass-control): met only when the delay acted
-        acted = ["PIPELINE-DELAY frames 3 | delayed 11 | pending 0 | abandoned-twins 0"]
+        acted = ["PIPELINE-DELAY frames 3 | delayed 11 | pending 0"]
         self.assertEqual(self.run_judge("glass", "fail-route", [GATE.format(h=4, a=1)] + moved + acted + SOLO_TAIL, report(deferred=4), delayed="1")[0], 0)
-        idle = ["PIPELINE-DELAY frames 3 | delayed 0 | pending 0 | abandoned-twins 0"]
+        idle = ["PIPELINE-DELAY frames 3 | delayed 0 | pending 0"]
         code, out = self.run_judge("glass", "fail-route", [GATE.format(h=4, a=1)] + moved + idle + SOLO_TAIL, report(deferred=4), delayed="1")
         self.assertEqual(code, 1, out)
         self.assertIn("INVALID", out)
@@ -301,7 +294,7 @@ class RigLaunches(unittest.TestCase):
 
     def test_manifest_declares_d1(self):
         rigs = manifest_rigs()
-        self.assertEqual(len(rigs), 60)
+        self.assertEqual(len(rigs), 59)
         for rig, step in rigs:
             cmd = step["argv"][-1]
             sv = rig not in NON_SV
