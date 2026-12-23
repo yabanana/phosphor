@@ -250,7 +250,6 @@ TEST_CASE("F16 04: name[/key=value] fields are parsed, unknown or misplaced fiel
     CHECK(s.dup);
     CHECK(s.bg);
     CHECK_FALSE(s.light);
-    CHECK(s.planeHalfExtent == 20.0f);
 }
 
 TEST_CASE("F16 04: the plane table is the ticket's, and every rig lists what the ticket says") {
@@ -279,7 +278,7 @@ TEST_CASE("F16 04: the plane table is the ticket's, and every rig lists what the
         CHECK(s.absorbers == r.absorbers);
         CHECK(s.occluder == r.occluder);
         CHECK(s.environment == 0.0f);
-        CHECK(s.pointLights.empty());
+        CHECK_FALSE(s.light);
         CHECK(TransparencyValidation::listing(s).size() == r.planes + r.quads);
     }
     CHECK(TransparencyValidation::listing(TransparencyValidation::spec("oit-planes-4/dup=1")) == std::vector<u32>{0, 1, 2, 3, 0});
@@ -387,11 +386,6 @@ TEST_CASE("F16 04: plane coverage, fragment counts and tie bands equal the ticke
 TEST_CASE("F16 04: the lit variant covers 308 408 px, one point light, no segment from the light to the backdrop crosses a plane") {
     const TransparencyScenarioSpec s = TransparencyValidation::spec("oit-planes-4/light=1");
     CHECK(s.light);
-    CHECK(s.planeHalfExtent == 2.0f);
-    REQUIRE(s.pointLights.size() == 1);
-    CHECK(s.pointLights[0].position == glm::vec3(0.0f, 1.0f, -1.5f));
-    CHECK(s.pointLights[0].intensity == 20.0f);
-    CHECK(s.pointLights[0].range == 100.0f);
     CHECK(s.environment == 0.0f);
     const std::vector<PlaneD> lit = planes(4, 2.0);
     const RigStats stats = analysePlanes(lit);
@@ -503,6 +497,7 @@ TEST_CASE("F16 04: library materials are lowered unlit with MATERIAL_FLAG_BLEND 
         CHECK(light.type == LightType::Point);
         CHECK(light.intensity == 20.0f);
         CHECK(light.range == 100.0f);
+        CHECK(glm::vec3(w.ecs.getComponent<TransformComponent>(bench.pointLight()).worldMatrix[3]) == glm::vec3(0.0f, 1.0f, -1.5f));
         CHECK(slotsFollowCreation(w, bench));
         CHECK(w.store.slotOf(bench.pointLight()) == ~0u);
         // The plane scale is the 2 m half extent.
@@ -4061,8 +4056,6 @@ TEST_CASE("rf.75b.spec_table") {
     CHECK(lit.planes == 2);
     CHECK(lit.light);
     CHECK(lit.bg);
-    CHECK(lit.planeHalfExtent == 2.0f);
-    CHECK(lit.pointLights.size() == 1);
     const TransparencyScenarioSpec lattice = T::spec("oit-quads/n=64"); // the count of the generated quads
     CHECK(lattice.quads == 64);
     CHECK(lattice.latticeQuads);

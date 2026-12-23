@@ -3,7 +3,6 @@
 #include "core/oit_order.h"
 #include "core/types.h"
 #include "scene/procedural.h"
-#include "testbench/material_validation.h"
 #include "testbench/particle_validation.h" // costEmitters()
 #include "testbench/testbench.h"
 #include "testbench/toggle_schedule.h"
@@ -179,10 +178,8 @@ struct TransparencyScenarioSpec {
     bool cullQ5Single = false;   // cull-classes/q5-single=1: Q5 takes its single-sided twin material from the start
     bool cullToggle = false;     // cull-classes/toggle=1: Q5 alternates its two materials every CullToggleEvery updates
     bool cullNormalTex = false;  // cull-lit-*/normal-tex=1: L1..L3 carry the constant normal texture
-    float planeHalfExtent = 20.0f;
     float environment = 0.0f;    // constant isotropic radiance of the declared environment
     std::string_view toggleTarget; // empty: the rig has no toggle target
-    std::vector<MaterialPointLight> pointLights;
     // oit-partial-render (TransparencyValidation::PartialRenderRig): P_far, `partialBursts` burst instances, P_near.
     bool partialRender = false;
     u32  partialBursts = 0;  // BurstCount; 0 with /bursts=0 or /bg=1; BurstCount + 1 with /over=1
@@ -675,7 +672,10 @@ private:
     void setupRasterVolume(ECS& ecs, GpuScene& scene);
     void setupRasterExit(ECS& ecs, GpuScene& scene);
     void setupRasterLiquid(ECS& ecs, GpuScene& scene, TextureManager& textures);
-    void setupLit(ECS& ecs, GpuScene& scene, TextureManager& textures);
+    void setupLitShadow(ECS& ecs, GpuScene& scene);
+    void setupGiRoom(ECS& ecs, GpuScene& scene);
+    void setupLitGrid(ECS& ecs, GpuScene& scene, TextureManager& textures);
+    void setupLitLimit(ECS& ecs, GpuScene& scene);
     void setupCost(ECS& ecs, GpuScene& scene);
     void setupActivation(ECS& ecs, GpuScene& scene);
     void setupCull(ECS& ecs, GpuScene& scene, TextureManager& textures);

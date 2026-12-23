@@ -697,7 +697,7 @@ TEST_CASE("F16 23: pyr-checker spec") {
     CHECK(s.planes == 0);
     CHECK(s.quads == 0);
     CHECK(s.environment == 0.0f);
-    CHECK(s.pointLights.empty());
+    CHECK_FALSE(s.light);
     CHECK(s.toggleTarget.empty());
     for (std::string_view name : TransparencyValidation::scenarios()) {
         CAPTURE(name);
