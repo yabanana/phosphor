@@ -226,14 +226,16 @@ struct SheenParams {
     float3 color;    // S
     float roughness; // clamped [0.07, 1]
 };
-static float3 sheenLayerLight(float3 value, float3 N, float3 V, float3 L, SheenParams sheen, const constant float* table,
-                              float3 incident = float3(1.0f)) {
+// The caller passes the cosines it already used for `value`: N.H enters a power of up to 102, where one ULP becomes tens.
+static float3 sheenLayer(float3 value, SheenParams sheen, float NdotL, float NdotV, float NdotH, float3 incident, const constant float* table) {
+    const float scale = bsdfSheenScaleLight(sheen.color, sheen.roughness, NdotV, NdotL, table);
+    return value * scale + bsdfSheenLobe(sheen.color, sheen.roughness, NdotL, NdotV, NdotH) * incident * NdotL;
+}
+static float3 sheenLayerLight(float3 value, float3 N, float3 V, float3 L, SheenParams sheen, const constant float* table) {
     const float NdotL = saturate(dot(N, L));
     if (NdotL <= 0.0f) return float3(0.0);
     const float3 H = normalize(V + L);
-    const float NdotV = max(dot(N, V), 1e-4f), NdotH = saturate(dot(N, H));
-    const float scale = bsdfSheenScaleLight(sheen.color, sheen.roughness, NdotV, NdotL, table);
-    return value * scale + bsdfSheenLobe(sheen.color, sheen.roughness, NdotL, NdotV, NdotH) * incident * NdotL;
+    return sheenLayer(value, sheen, NdotL, max(dot(N, V), 1e-4f), saturate(dot(N, H)), float3(1.0f), table);
 }
 struct LayerParams {
     bool sheenOn;
