@@ -348,6 +348,15 @@ const char* const EXPECTED_MODULE =
     "\n#defineTL_ENTRYtransparency_lit_fs\n"
     "\n#include\"transparency_lit_body.inc\"\n";
 
+// The first lines of the shared header: the define that shadeSurface reads, and unused functions allowed in material_shading.h only.
+const char* const EXPECTED_HEADER_START =
+    "\n#pragmaonce\n"
+    "\n#definePHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE1\n"
+    "\n#pragmaclangdiagnosticpush\n"
+    "\n#pragmaclangdiagnosticignored\"-Wunused-function\"\n"
+    "\n#include\"material_shading.h\"\n"
+    "\n#pragmaclangdiagnosticpop\n";
+
 // The one lit fragment (shaders/transparency_lit_body.inc).  Every parameter and statement is on the right side of its switch: only
 // the RT entry points declare an acceleration structure and an intersection table.
 const char* const EXPECTED_LIT_FRAGMENT =
@@ -444,12 +453,12 @@ bool stageInOk(const std::string& header, const std::string& drawModule) {
     return !lit.empty() && noWs(lit) == noWs(bodyAfter(stripNonCode(drawModule), head));
 }
 
-// P4: the shared header names no address space (shader validation corrupts the reads of a program-scope constant array) and no rule of
-// another pass.
+// P4: the shared header names no address space (shader validation corrupts the reads of a program-scope constant array), no
+// argument-table texture and no rule of another pass.
 bool headerScanOk(const std::string& rawHeader) {
     if (countIdent(stripNonCode(rawHeader), "constant") != 0) return false;
     const std::vector<const char*> banned{"MATERIAL_FLAG_BLEND", "TRANSPARENCY_BLEND", "PHOSPHOR_ANISO_TABLE_DATA", "PHOSPHOR_EXACT_MODULE",
-                                          "PHOSPHOR_DECAL_MODULE", "raster_order_group", "threadgroup_barrier"};
+                                          "PHOSPHOR_DECAL_MODULE", "raster_order_group", "threadgroup_barrier", "[[texture("};
     return std::none_of(banned.begin(), banned.end(), [&](const char* token) { return rawHeader.find(token) != std::string::npos; });
 }
 
@@ -597,7 +606,9 @@ TEST_CASE("F16 14a P3: the one lit fragment, its row and the row conversion") {
 TEST_CASE("F16 14a P4: the lit module is one inclusion of the body; the shared header holds no table and no rule of another pass") {
     CHECK(withDirectives(repoText("shaders/transparency_lit.metal")) == EXPECTED_MODULE);
     const std::string header = repoText("shaders/transparency_shading.h");
-    REQUIRE_FALSE(header.empty());
+    CHECK(withDirectives(header).starts_with(EXPECTED_HEADER_START));
+    // Canary: without the pop the lit modules compile with unused functions of their own.
+    CHECK_FALSE(withDirectives(damage(header, "#pragma clang diagnostic pop\n", "")).starts_with(EXPECTED_HEADER_START));
     CHECK(headerScanOk(header));
     CHECK_FALSE(headerScanOk(header + "\nconstant float kLitTable[2] = {0.0f, 1.0f};\n"));
 }
@@ -666,18 +677,12 @@ TEST_CASE("F16 14a P8: the lane hands the union, the scene renderer's record and
 namespace {
 
 struct IcbTextureCode {
-    std::vector<std::string> modules; // the four lit modules and the lit body, code only
-    std::string header;               // shaders/transparency_shading.h, code only
     std::string passes;               // transparency_passes.cpp
     std::vector<std::string> binders; // transparency_passes_{lit,gi,csm,raster}.cpp
 };
 
 IcbTextureCode icbTextureCode() {
     IcbTextureCode c;
-    for (const char* m : {"shaders/transparency_lit.metal", "shaders/transparency_lit_vc.metal", "shaders/transparency_lit_rt.metal",
-                          "shaders/transparency_lit_csm.metal", "shaders/transparency_lit_body.inc"})
-        c.modules.push_back(codeOf(m));
-    c.header = codeOf("shaders/transparency_shading.h");
     c.passes = codeOf("src/platform/metal/transparency_passes.cpp");
     for (const char* b : {"src/platform/metal/transparency_passes_lit.cpp", "src/platform/metal/transparency_passes_gi.cpp",
                           "src/platform/metal/transparency_passes_csm.cpp", "src/platform/metal/transparency_passes_raster.cpp"})
@@ -686,10 +691,6 @@ IcbTextureCode icbTextureCode() {
 }
 
 bool icbTexturesOk(const IcbTextureCode& c) {
-    // No argument-table texture in a lit module, the body or the shared header.
-    if (c.header.find("[[texture(") != std::string::npos) return false;
-    for (const std::string& m : c.modules)
-        if (m.find("[[texture(") != std::string::npos) return false;
     // The surface binders write handles only; the upload runs after every binding of its table and before its draw.
     for (const std::string& b : c.binders)
         if (countOf(b, "setTexture(") != 0) return false;
@@ -712,15 +713,11 @@ bool icbTexturesOk(const IcbTextureCode& c) {
 
 } // namespace
 
-TEST_CASE("F16 battery fix F3: the lit fragments read their textures through TF_TEXTURES, uploaded before both surface draws") {
+TEST_CASE("F16 battery fix F3: the host writes the lit textures as TF_TEXTURES handles, uploaded before both surface draws") {
     const IcbTextureCode c = icbTextureCode();
     CHECK(icbTexturesOk(c));
-    // Canaries: an argument-table texture back in the body's parameters; a binder writing the table again; the indexed upload dropped;
-    // the mesh upload after its draw; the unbound-handle check removed.
-    IcbTextureCode texture = c;
-    texture.modules[4]     = replaceOnce(c.modules[4], "intersection_function_table<triangle_data,instancing>ift[[buffer(TF_IFT)]]",
-                                         "intersection_function_table<triangle_data,instancing>ift[[buffer(TF_IFT)]],texture2d<float>x[[texture(9)]]");
-    CHECK_FALSE(icbTexturesOk(texture));
+    // Canaries: a binder writing the table again; the indexed upload dropped; the mesh upload after its draw; the unbound-handle
+    // check removed.
     IcbTextureCode table = c;
     table.binders[1]     = damage(c.binders[1], "bindSurfaceTexture(table,giMoments_,TF_TEX_MOMENTS);",
                                   "table->setTexture(giMoments_->gpuResourceID(),TF_TEX_MOMENTS);");
