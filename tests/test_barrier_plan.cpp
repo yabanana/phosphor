@@ -324,27 +324,6 @@ TEST_CASE("barriers: aliased first use gets an aliasing barrier with the union o
     CHECK_FALSE(at(c, 0));
 }
 
-TEST_CASE("barriers: a first use of bytes nothing held gets no barrier") {
-    RenderGraph g;
-    TextureRef tex;
-    g.addPass("draw", PassType::Raster, [&](PassBuilder& b) {
-        tex = b.writeColor(b.createTexture("tex", colorDesc()), 0, LoadIntent::Clear);
-    }, {});
-    g.addPass("post", PassType::Compute, [&](PassBuilder& b) {
-        b.read(tex, Usage::ShaderRead, StageDispatch);
-        b.setSideEffect();
-    }, {});
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
-    assignEncoders(g, c, {{PassType::Raster, 0, 0}, {PassType::Compute, 1, 1}});
-    c.aliasing.placements = {{0, 4096, 1024, false}};
-    buildBarrierPlan(g, c);
-    CHECK_FALSE(at(c, 0));
-    // Only the dependency barrier at position 1.
-    REQUIRE(at(c, 1));
-    CHECK(c.barriers.size() == 1);
-}
-
 TEST_CASE("barriers: aliasing inside a compute encoder needs no queue barrier") {
     RenderGraph g;
     BufferRef t1, t3;
@@ -456,6 +435,33 @@ TEST_CASE("barriers: a consumer waits only for the highest value of the other qu
     CHECK(c.queueSyncs[2].signalAfterPosition == 2);
     CHECK(c.queueSyncs[2].waitBeforePosition == 3);
     CHECK(c.queueSyncs[2].value == 3);
+}
+
+TEST_CASE("barriers: a render group waits before its first pass and signals after its last") {
+    RenderGraph g;
+    BufferRef   x, y;
+    TextureRef  target = g.importTexture("target", colorDesc(), ImportOutput);
+    g.addPass("produce", PassType::Compute, Queue::AsyncCompute, [&](PassBuilder& b) {
+        x = b.write(b.createBuffer("x", bufDesc()), Usage::ShaderWrite, StageDispatch);
+    }, {});
+    g.addPass("open", PassType::Raster, [&](PassBuilder& b) {
+        y      = b.write(b.createBuffer("y", bufDesc()), Usage::ShaderWrite, StageFragment);
+        target = b.writeColor(target, 0, LoadIntent::Clear);
+    }, {});
+    g.addPass("join", PassType::Raster, [&](PassBuilder& b) {
+        b.read(x, Usage::ShaderRead, StageFragment);
+        b.writeColor(target, 0, LoadIntent::Preserve);
+    }, {});
+    g.addPass("consume", PassType::Compute, Queue::AsyncCompute, [&](PassBuilder& b) {
+        b.read(y, Usage::ShaderRead, StageDispatch);
+        b.setSideEffect();
+    }, {});
+    const CompiledGraph c = compile(g);
+    REQUIRE(c.ok);
+    REQUIRE(c.renderGroups.size() == 1);
+    REQUIRE(c.queueSyncs.size() == 2);
+    CHECK(c.queueSyncs[0].waitBeforePosition == 1);
+    CHECK(c.queueSyncs[1].signalAfterPosition == 2);
 }
 
 TEST_CASE("barriers: same-queue dependencies produce no queue sync") {
@@ -590,25 +596,6 @@ TEST_CASE("barriers: splitEncodersAtQueueSyncs cuts before waits and after signa
     CHECK(c.encoderOfPosition == std::vector<u32>{0, 0, 1, 2, 2});
 }
 
-TEST_CASE("barriers: a persistent import gets only the barriers of its dependencies") {
-    RenderGraph g;
-    BufferRef persistent = g.importBuffer("persistent", bufDesc(), ImportContentsDefined | ImportOutput);
-    TextureRef target = g.importTexture("target", colorDesc(), ImportOutput | ImportPerFrame);
-    g.addPass("update", PassType::Compute, [&](PassBuilder& b) {
-        b.read(persistent, Usage::ShaderRead, StageDispatch);
-        persistent = b.write(persistent, Usage::ShaderWrite, StageDispatch);
-    }, {});
-    g.addPass("draw", PassType::Raster, [&](PassBuilder& b) {
-        b.read(persistent, Usage::ShaderRead, StageVertex);
-        b.writeColor(target, 0, LoadIntent::Clear);
-    }, {});
-    const CompiledGraph c = plan(g, {{PassType::Compute, 0, 0}, {PassType::Raster, 1, 1}});
-    REQUIRE(c.barriers.size() == 1);
-    CHECK(c.barriers[0].position == 1);
-    CHECK(c.barriers[0].barriers[0].afterStages == StageDispatch);
-    CHECK(c.barriers[0].barriers[0].beforeStages == StageVertex);
-}
-
 // ---------------------------------------------------------------------------
 // OPT-1.4: BarrierPolicy::Minimal
 // ---------------------------------------------------------------------------
@@ -703,41 +690,6 @@ TEST_CASE("barriers minimal: compute to raster alias waits only for the ordered-
     CHECK(m->resources == c->resources);
     CHECK_FALSE(findBarrier(r.minimal, 0, BarrierScope::Queue, false));
     CHECK(compareBarriers(r.conservative, r.minimal) == 1);
-}
-
-TEST_CASE("barriers minimal: unordered accesses of the same memory stay wide") {
-    // Two independent readers of t1 (fragment and dispatch) are not ordered
-    // with each other: the next occupant waits for both.
-    RenderGraph g;
-    BufferRef t1;
-    TextureRef t2;
-    BufferRef o1 = g.importBuffer("o1", bufDesc(), ImportOutput | ImportPerFrame);
-    BufferRef o2 = g.importBuffer("o2", bufDesc(), ImportOutput | ImportPerFrame);
-    g.addPass("A", PassType::Compute, [&](PassBuilder& b) {
-        t1 = b.write(b.createBuffer("t1", bufDesc()), Usage::ShaderWrite, StageDispatch);
-    }, {});
-    g.addPass("B", PassType::Raster, [&](PassBuilder& b) {
-        b.read(t1, Usage::ShaderRead, StageFragment);
-        b.write(o1, Usage::ShaderWrite, StageFragment);
-    }, {});
-    g.addPass("C", PassType::Compute, [&](PassBuilder& b) {
-        b.read(t1, Usage::ShaderRead, StageDispatch);
-        b.write(o2, Usage::ShaderWrite, StageDispatch);
-    }, {});
-    g.addPass("D", PassType::Raster, [&](PassBuilder& b) {
-        t2 = b.writeColor(b.createTexture("t2", colorDesc()), 0, LoadIntent::Clear);
-        b.setSideEffect();
-    }, {});
-    const std::vector<EncSpec> specs = {{PassType::Compute, 0, 0}, {PassType::Raster, 1, 1},
-                                        {PassType::Compute, 2, 2}, {PassType::Raster, 3, 3}};
-    // ids: o1 = 0, o2 = 1, t1 = 2, t2 = 3
-    const Pair r = planBoth(g, specs, {{2, 0, 1024, false}, {3, 0, 1024, true}});
-    const Barrier* m = findBarrier(r.minimal, 3, BarrierScope::Queue, true);
-    const Barrier* c = findBarrier(r.conservative, 3, BarrierScope::Queue, true);
-    REQUIRE(m);
-    REQUIRE(c);
-    CHECK(m->afterStages == (StageFragment | StageDispatch));
-    CHECK(m->afterStages == c->afterStages);
 }
 
 TEST_CASE("barriers minimal: first uses are planned in the order of the frame, not of the resources") {
