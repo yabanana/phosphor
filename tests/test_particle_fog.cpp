@@ -802,9 +802,6 @@ TEST_CASE("F16 35b R4: the setup") {
         CHECK(lights.empty());
         CHECK(cecs.getArray<MeshInstanceComponent>().size() == 1u);
         CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 3u);
-        bench.teardown(w.ecs, w.scene);
-        CHECK(cecs.getArray<MeshInstanceComponent>().size() == 0u);
-        CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
     }
     {
         World w;
@@ -816,9 +813,6 @@ TEST_CASE("F16 35b R4: the setup") {
         CHECK(lights.empty());
         CHECK(cecs.getArray<MeshInstanceComponent>().size() == 1u);
         CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 3u);
-        bench.teardown(w.ecs, w.scene);
-        CHECK(cecs.getArray<MeshInstanceComponent>().size() == 0u);
-        CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
     }
     {
         World w;
@@ -830,9 +824,6 @@ TEST_CASE("F16 35b R4: the setup") {
         CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
         bench.update(ParticleValidation::Step, w.ecs);
         CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 3u);
-        bench.teardown(w.ecs, w.scene);
-        CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
-        CHECK(cecs.getArray<MeshInstanceComponent>().size() == 0u);
     }
     {
         // The clip: two instances (floor, blocker), two emitters, one sun that follows clipLightDirection(step).
@@ -854,20 +845,6 @@ TEST_CASE("F16 35b R4: the setup") {
         REQUIRE(moved.size() == 1u);
         CHECK(directionNear(moved[0], ParticleValidation::clipLightDirection(180), 1e-6));
         CHECK(std::fabs(static_cast<double>(moved[0].direction[0]) - 0.6227991553292184) <= 1e-6); // the typed n = 180 value
-        bench.teardown(w.ecs, w.scene);
-        std::vector<GPULight> after;
-        extractLights(w.ecs, after);
-        CHECK(after.empty());
-        CHECK(cecs.getArray<MeshInstanceComponent>().size() == 0u);
-        CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
-        // A second setup on a fresh ECS works.
-        World again;
-        ParticleValidation second("particles-lit-sun/clip=1");
-        second.setup(again.ecs, again.scene, again.textures);
-        std::vector<GPULight> secondLights;
-        extractLights(again.ecs, secondLights);
-        CHECK(secondLights.size() == 1u);
-        second.teardown(again.ecs, again.scene);
     }
     {
         // 35a's sun does not move.
@@ -882,7 +859,6 @@ TEST_CASE("F16 35b R4: the setup") {
         CHECK(std::fabs(static_cast<double>(lights[0].direction[0]) - 0.19518001458970663) <= 1e-6);
         CHECK(std::fabs(static_cast<double>(lights[0].direction[1]) - -0.9759000729485332) <= 1e-6);
         CHECK(std::fabs(static_cast<double>(lights[0].direction[2]) - 0.09759000729485332) <= 1e-6);
-        bench.teardown(w.ecs, w.scene);
     }
 }
 

@@ -100,8 +100,6 @@ TEST_CASE("F15.3 ticket 13: glass objects carry exact factors, the transmission/
                 CHECK(g.attenuationColor[c] <= 1.0f);
             }
         }
-        f.teardown(ecs, scene);
-        CHECK(f.glass().empty());
     }
 }
 
@@ -130,7 +128,6 @@ TEST_CASE("F15.3 ticket 13: nothing diffuse sits behind the glass (gating policy
         }
         if (s.backdrop == TransmissionScenarioSpec::Backdrop::None) CHECK(f.emitters().empty());
         CHECK(s.environment == 0.5f);
-        f.teardown(ecs, scene);
     }
 }
 
@@ -293,7 +290,6 @@ TEST_CASE("F15.3 ticket 19: transmission-rtoff-combinations carries iridescence 
             CHECK(m.extension->iridescence->thicknessMax > 0.0f);
         }
     }
-    f.teardown(ecs, scene);
 }
 
 TEST_CASE("RF 28 fixture: transmission-rtoff-layered is a white furnace of coat, sheen, both and thin subsurface on thin and closed glass") {
@@ -324,7 +320,6 @@ TEST_CASE("RF 28 fixture: transmission-rtoff-layered is a white furnace of coat,
         REQUIRE(bool(m.subsurface) == (column == 3));
         if (m.subsurface) CHECK(m.subsurface->weight == 1.0f);
     }
-    f.teardown(ecs, scene);
 }
 
 TEST_CASE("F15.1 ticket 13: --transmission-motion is a deterministic camera orbit plus a moving emissive panel; off = the static fixture") {
@@ -342,7 +337,6 @@ TEST_CASE("F15.1 ticket 13: --transmission-motion is a deterministic camera orbi
         CHECK_FALSE(cut);
         CHECK(f.movingPanel() == INVALID_ENTITY);
         f.update(1.0f, ecs);
-        f.teardown(ecs, scene);
     }
     ECS ecs;
     GpuScene scene;
@@ -392,6 +386,4 @@ TEST_CASE("F15.1 ticket 13: --transmission-motion is a deterministic camera orbi
     CHECK(std::as_const(ecs).getComponent<TransformComponent>(f.movingPanel()).worldMatrix[3].x ==
           doctest::Approx(TransmissionValidation::movingPanelCenter(30.0 * double(1.0f / 60.0f)).x).epsilon(1e-4));
     CHECK_THROWS(f.update(-1.0f, ecs));
-    f.teardown(ecs, scene);
-    CHECK(f.movingPanel() == INVALID_ENTITY);
 }

@@ -901,12 +901,6 @@ TEST_CASE("F16 35a R3: the setup") {
         CHECK(lights[0].intensity == 10.0f);
         CHECK(cecs.getArray<MeshInstanceComponent>().size() == 2u);
         CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 1u);
-        bench.teardown(w.ecs, w.scene);
-        std::vector<GPULight> after;
-        extractLights(w.ecs, after);
-        CHECK(after.empty());
-        CHECK(cecs.getArray<MeshInstanceComponent>().size() == 0u);
-        CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
     }
     {
         World w;
@@ -918,9 +912,6 @@ TEST_CASE("F16 35a R3: the setup") {
         CHECK(lights.empty());
         CHECK(cecs.getArray<MeshInstanceComponent>().size() == 2u);
         CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 1u);
-        bench.teardown(w.ecs, w.scene);
-        CHECK(cecs.getArray<MeshInstanceComponent>().size() == 0u);
-        CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
     }
     World w;
     ParticleValidation bench("particles-lit-sun/late=1");
@@ -931,9 +922,6 @@ TEST_CASE("F16 35a R3: the setup") {
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
     bench.update(ParticleValidation::Step, w.ecs);
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 1u);
-    bench.teardown(w.ecs, w.scene);
-    CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
-    CHECK(cecs.getArray<MeshInstanceComponent>().size() == 0u);
 }
 
 TEST_CASE("F16 35a R4: the CPU runs") {

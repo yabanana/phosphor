@@ -60,8 +60,6 @@ TEST_CASE("every test bench builds a renderable scene") {
                 CHECK((tex == INVALID_TEXTURE_INDEX || tex < textures.textureCount()));
             }
         }
-
-        bench->teardown(ecs, scene);
     }
 }
 
@@ -83,8 +81,6 @@ TEST_CASE("rf.48.benches_have_no_refusals") {
         store.sync(ecs, scene);
         CHECK(store.instanceCount() > 0);
         CHECK(store.refusals() == 0);
-
-        bench->teardown(ecs, scene);
     }
 }
 
@@ -117,11 +113,10 @@ TEST_CASE("rf.90a.updated_matrices") {
         }
         out.close();
         CHECK(out.good());
-        bench->teardown(ecs, scene);
     }
 }
 
-TEST_CASE("rf.91.spawn_is_visible_and_validated") {
+TEST_CASE("rf.91.spawn_is_visible_by_default") {
     ECS ecs;
     GpuScene scene;
     const MeshHandle cube = addMesh(scene, ProceduralMeshes::generateCube(1.0f));
@@ -136,17 +131,14 @@ TEST_CASE("rf.91.spawn_is_visible_and_validated") {
     CHECK(instance.castsShadows());
     CHECK_FALSE(instance.isStatic());
     CHECK(instance.materialIndex == shared);
-
-    CHECK_THROWS_AS(spawn(ecs, scene, {.mesh = scene.getMeshCount()}), std::invalid_argument);
-    CHECK_THROWS_AS(spawn(ecs, scene, {.mesh = cube, .material = LibraryMaterial{shared + 1}}), std::invalid_argument);
 }
 
 TEST_CASE("rf.91.failed_spawn_creates_nothing") {
     ECS ecs;
     GpuScene scene;
-    CHECK_THROWS(spawn(ecs, scene, {}));
+    CHECK_THROWS_AS(spawn(ecs, scene, {.mesh = 0}), std::invalid_argument);
     const MeshHandle cube = addMesh(scene, ProceduralMeshes::generateCube(1.0f));
-    CHECK_THROWS(spawn(ecs, scene, {.mesh = cube, .material = LibraryMaterial{0}}));
+    CHECK_THROWS_AS(spawn(ecs, scene, {.mesh = cube, .material = LibraryMaterial{0}}), std::invalid_argument);
     CHECK(ecs.entityCount() == 0);
 }
 
@@ -557,9 +549,10 @@ TEST_CASE("bench 8: setup creates the requested population") {
     for (const GPUMaterial& m : b.scene.materials()) doubleSided += (m.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0;
     CHECK(doubleSided > 0);
     CHECK(doubleSided < 40);
-    for (const MeshInstanceComponent& m : inst.data()) {
+    for (const EntityID e : inst.entities()) {
+        const MeshInstanceComponent& m = inst.get(e);
         CHECK(m.meshHandle < b.scene.getMeshCount());
-        CHECK(m.materialIndex < b.scene.materials().size());
+        CHECK((ecs.hasComponent<MaterialComponent>(e) || m.materialIndex < b.scene.materials().size()));
         CHECK(m.isVisible());
     }
 
@@ -585,14 +578,6 @@ TEST_CASE("bench 8: setup creates the requested population") {
     u32 mirroredInstances = 0;
     for (const GPUInstance& gi : frame.instances) mirroredInstances += (gi.flags & INSTANCE_FLAG_MIRRORED) != 0;
     CHECK(mirroredInstances > 0);
-
-    b.bench->teardown(ecs, b.scene);
-    CHECK(inst.size() == 0);
-    CHECK(xf.size() == 0);
-    CHECK(motion.size() == 0);
-    CHECK(hier.size() == 0);
-    CHECK(ecs.getArray<LightComponent>().size() == 0);
-    CHECK(ecs.getArray<MaterialComponent>().size() == 0);
 }
 
 TEST_CASE("bench 8: --scene-meshes gives K distinct low-poly meshes") {
@@ -711,6 +696,4 @@ TEST_CASE("bench 8: deterministic, and churn keeps the count with leaf-only turn
     for (const HierarchyComponent& h : a.ecs.getArray<HierarchyComponent>().data()) {
         CHECK(a.ecs.hasComponent<MeshInstanceComponent>(h.parent.id()));
     }
-    a.bench->teardown(a.ecs, a.scene);
-    CHECK(inst.size() == 0);
 }

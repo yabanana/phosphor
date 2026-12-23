@@ -425,7 +425,6 @@ IdentityHalves identityHalves(std::unique_ptr<TestBench> bench) {
         halves.splitEqual = halves.splitEqual && split.transparent.list.empty() && sameList(split.opaque, base);
         if (f > 0) ecs.endFrame();
     }
-    bench->teardown(ecs, scene);
     return halves;
 }
 

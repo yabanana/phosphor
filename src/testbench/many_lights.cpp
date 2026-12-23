@@ -1,11 +1,7 @@
 #include "testbench/many_lights.h"
-#include "scene/ecs.h"
-#include "scene/procedural.h"
-#include "scene/texture_manager.h"
-#include "renderer/gpu_scene.h"
+#include "scene/scene_builder.h"
 #include "core/log.h"
 
-#include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
 #include <random>
 
@@ -14,79 +10,31 @@ namespace phosphor {
 void ManyLights::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     textures.createDefaultTextures();
 
-    // --- Room geometry: large cube (walls, floor, ceiling) ---
-    auto cubeMesh = ProceduralMeshes::generateCube(1.0f);
-    MeshHandle cubeHandle = gpuScene.uploadMesh(
-        cubeMesh.positions, cubeMesh.normals,
-        cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
-
-    auto planeMesh = ProceduralMeshes::generatePlane(ROOM_SIZE * 2.0f, ROOM_SIZE * 2.0f, 1, 1);
-    MeshHandle planeHandle = gpuScene.uploadMesh(
-        planeMesh.positions, planeMesh.normals,
-        planeMesh.tangents, planeMesh.uvs, planeMesh.indices);
+    const MeshHandle cube  = addMesh(gpuScene, ProceduralMeshes::generateCube(1.0f));
+    const MeshHandle plane = addMesh(gpuScene, ProceduralMeshes::generatePlane(ROOM_SIZE * 2.0f, ROOM_SIZE * 2.0f, 1, 1));
 
     // Floor
-    {
-        EntityID e = ecs.createEntity();
-        entities_.push_back(e);
-        ecs.addComponent(e, TransformComponent{});
-        MeshInstanceComponent inst{};
-        inst.meshHandle = planeHandle; inst.materialIndex = 0;
-        inst.setVisible(true); inst.setStatic(true);
-        ecs.addComponent(e, std::move(inst));
-        MaterialComponent mat{};
-        mat.baseColorFactor = glm::vec4(0.6f, 0.6f, 0.6f, 1.0f);
-        mat.roughnessFactor = 0.7f;
-        mat.baseColorTexIndex = textures.getDefaultWhite();
-        mat.normalTexIndex    = textures.getDefaultNormal();
-        mat.metallicRoughnessTexIndex = textures.getDefaultMR();
-        ecs.addComponent(e, std::move(mat));
-    }
+    spawn(ecs, gpuScene, {.mesh         = plane,
+                          .material     = defaultTexturedMaterial(textures, {0.6f, 0.6f, 0.6f, 1.0f}, 0.0f, 0.7f),
+                          .castsShadows = false,
+                          .isStatic     = true});
 
-    // Ceiling
-    {
-        EntityID e = ecs.createEntity();
-        entities_.push_back(e);
-        // flip normal down
-        ecs.addComponent(e, TransformComponent{
-            .worldMatrix = Trs{
-                .position = glm::vec3(0.0f, ROOM_HEIGHT, 0.0f),
-                .scale = glm::vec3(1.0f, -1.0f, 1.0f)}.matrix()});
-        MeshInstanceComponent inst{};
-        inst.meshHandle = planeHandle; inst.materialIndex = 1;
-        inst.setVisible(true); inst.setStatic(true);
-        ecs.addComponent(e, std::move(inst));
-        MaterialComponent mat{};
-        mat.baseColorFactor = glm::vec4(0.8f, 0.8f, 0.8f, 1.0f);
-        mat.roughnessFactor = 0.9f;
-        mat.baseColorTexIndex = textures.getDefaultWhite();
-        mat.normalTexIndex    = textures.getDefaultNormal();
-        mat.metallicRoughnessTexIndex = textures.getDefaultMR();
-        ecs.addComponent(e, std::move(mat));
-    }
+    // Ceiling, mirrored so that its normal points down
+    spawn(ecs, gpuScene, {.mesh         = plane,
+                          .local        = Trs{.position = {0.0f, ROOM_HEIGHT, 0.0f}, .scale = {1.0f, -1.0f, 1.0f}}.matrix(),
+                          .material     = defaultTexturedMaterial(textures, {0.8f, 0.8f, 0.8f, 1.0f}, 0.0f, 0.9f),
+                          .castsShadows = false,
+                          .isStatic     = true});
 
     // Some pillars for visual interest
     for (int ix = -2; ix <= 2; ix += 2) {
         for (int iz = -2; iz <= 2; iz += 2) {
             if (ix == 0 && iz == 0) continue;
-            EntityID e = ecs.createEntity();
-            entities_.push_back(e);
-            ecs.addComponent(e, TransformComponent{
-                .worldMatrix = Trs{
-                    .position = glm::vec3(ix * 8.0f, ROOM_HEIGHT * 0.5f, iz * 8.0f),
-                    .scale = glm::vec3(0.5f, ROOM_HEIGHT * 0.5f, 0.5f)}.matrix()});
-            MeshInstanceComponent inst{};
-            inst.meshHandle = cubeHandle; inst.materialIndex = 2;
-            inst.setVisible(true); inst.setCastsShadows(true); inst.setStatic(true);
-            ecs.addComponent(e, std::move(inst));
-            MaterialComponent mat{};
-            mat.baseColorFactor = glm::vec4(0.7f, 0.65f, 0.6f, 1.0f);
-            mat.roughnessFactor = 0.5f;
-            mat.metallicFactor  = 0.0f;
-            mat.baseColorTexIndex = textures.getDefaultWhite();
-            mat.normalTexIndex    = textures.getDefaultNormal();
-            mat.metallicRoughnessTexIndex = textures.getDefaultMR();
-            ecs.addComponent(e, std::move(mat));
+            spawn(ecs, gpuScene, {.mesh     = cube,
+                                  .local    = Trs{.position = glm::vec3(ix * 8.0f, ROOM_HEIGHT * 0.5f, iz * 8.0f),
+                                                  .scale    = glm::vec3(0.5f, ROOM_HEIGHT * 0.5f, 0.5f)}.matrix(),
+                                  .material = defaultTexturedMaterial(textures, {0.7f, 0.65f, 0.6f, 1.0f}, 0.0f, 0.5f),
+                                  .isStatic = true});
         }
     }
 
@@ -102,25 +50,18 @@ void ManyLights::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     lightAnims_.reserve(lightCount_);
 
     for (u32 i = 0; i < lightCount_; ++i) {
-        EntityID e = ecs.createEntity();
-        entities_.push_back(e);
-
         glm::vec3 center(posDist(rng), 0.0f, posDist(rng));
         float y = heightDist(rng);
         float radius = radiusDist(rng);
         float speed  = speedDist(rng);
         float phase  = phaseDist(rng);
 
-        ecs.addComponent(e, TransformComponent{
-            .worldMatrix = Trs{
-                .position = {center.x + radius * std::cos(phase), y, center.z + radius * std::sin(phase)}}.matrix()});
-
-        LightComponent light{};
-        light.type      = LightType::Point;
-        light.color     = glm::vec3(colorDist(rng), colorDist(rng), colorDist(rng));
-        light.intensity = 3.0f + colorDist(rng) * 5.0f;
-        light.range     = 6.0f + colorDist(rng) * 6.0f;
-        ecs.addComponent(e, std::move(light));
+        const glm::vec3 color(colorDist(rng), colorDist(rng), colorDist(rng));
+        const float intensity = 3.0f + colorDist(rng) * 5.0f;
+        const float range     = 6.0f + colorDist(rng) * 6.0f;
+        const EntityID e =
+            spawn(ecs, Trs{.position = {center.x + radius * std::cos(phase), y, center.z + radius * std::sin(phase)}}.matrix(),
+                  LightComponent{.type = LightType::Point, .color = color, .intensity = intensity, .range = range});
 
         lightAnims_.push_back({e, center, radius, speed, phase, y});
     }
@@ -136,7 +77,6 @@ void ManyLights::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
         }
         gpuScene.updateSampledLights(std::move(lights));
     }
-    time_ = 0.0f;
     LOG_INFO("ManyLights: %u lights created", lightCount_);
 }
 
@@ -147,16 +87,8 @@ void ManyLights::update(float dt, ECS& ecs) {
         float angle = anim.phase + time_ * anim.orbitSpeed;
         const glm::vec3 position(anim.center.x + anim.orbitRadius * std::cos(angle), anim.yOffset,
                                  anim.center.z + anim.orbitRadius * std::sin(angle));
-        ecs.getComponent<TransformComponent>(anim.entity).worldMatrix = Trs{.position = position}.matrix();
+        setLocal(ecs, anim.entity, Trs{.position = position}.matrix());
     }
-}
-
-void ManyLights::teardown(ECS& ecs, [[maybe_unused]] GpuScene& gpuScene) {
-    for (EntityID e : entities_) {
-        ecs.destroyEntity(e);
-    }
-    entities_.clear();
-    lightAnims_.clear();
 }
 
 CameraSetup ManyLights::getDefaultCamera() const {

@@ -900,7 +900,6 @@ TEST_CASE("F16 09b D5: no scene without an applied blended material runs the lis
                 }
                 if (frame > 0) ecs.endFrame();
             }
-            bench->teardown(ecs, scene);
         }
     }
     SUBCASE("the rigs without a blended primitive") {

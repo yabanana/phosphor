@@ -1,14 +1,9 @@
 #include "testbench/scene_viewer.h"
-#include "scene/ecs.h"
-#include "scene/procedural.h"
-#include "scene/texture_manager.h"
 #include "scene/gltf_loader.h"
-#include "renderer/gpu_scene.h"
+#include "scene/scene_builder.h"
 #include "renderer/material_description_io.h"
 #include "core/log.h"
 
-#include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/quaternion.hpp>
 #include <cmath>
 #include <filesystem>
 #include <limits>
@@ -30,8 +25,6 @@ void SceneViewer::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) 
         "assets/FlightHelmet.gltf",
     };
 
-    loadedGltf_ = false;
-
     const auto load = [&](const std::string &path) {
         LOG_INFO("SceneViewer: loading '%s'...", path.c_str());
         GltfLoader loader(gpuScene, textures, ecs);
@@ -40,7 +33,6 @@ void SceneViewer::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) 
         if (!loader.loadFromFile(path))
             return false;
         importedLights_ = loader.importedLightCount();
-        entities_.assign(loader.createdEntities().begin(), loader.createdEntities().end());
         loadedGltf_ = true;
         loadedPath_ = path;
         LOG_INFO("SceneViewer: loaded '%s' successfully", path.c_str());
@@ -90,55 +82,37 @@ void SceneViewer::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) 
     if (rig_.enabled) {
         glm::vec3 minimum(std::numeric_limits<float>::max()), maximum(std::numeric_limits<float>::lowest());
         const auto& bounds = gpuScene.meshLocalBounds();
-        u32 counted = 0;
-        for (const EntityID e : entities_) {
-            if (!ecs.hasComponent<MeshInstanceComponent>(e) || !ecs.hasComponent<TransformComponent>(e)) continue;
-            const MeshHandle mesh = ecs.getComponent<MeshInstanceComponent>(e).meshHandle;
-            if (mesh >= bounds.size()) continue;
-            const glm::mat4& world = ecs.getComponent<TransformComponent>(e).worldMatrix;
+        const ECS& world = ecs;
+        const auto& instances = world.getArray<MeshInstanceComponent>();
+        for (u32 i = 0; i < instances.size(); ++i) {
+            const MeshLocalBounds& box = bounds[instances.data()[i].meshHandle];
+            const glm::mat4& local = world.getComponent<TransformComponent>(instances.entities()[i]).worldMatrix;
             for (u32 corner = 0; corner < 8; ++corner) {
-                const glm::vec3 local((corner & 1) ? bounds[mesh].maximum.x : bounds[mesh].minimum.x,
-                                      (corner & 2) ? bounds[mesh].maximum.y : bounds[mesh].minimum.y,
-                                      (corner & 4) ? bounds[mesh].maximum.z : bounds[mesh].minimum.z);
-                const glm::vec3 point = glm::vec3(world * glm::vec4(local, 1.0f));
+                const glm::vec3 point = glm::vec3(local * glm::vec4((corner & 1) ? box.maximum.x : box.minimum.x,
+                                                                    (corner & 2) ? box.maximum.y : box.minimum.y,
+                                                                    (corner & 4) ? box.maximum.z : box.minimum.z, 1.0f));
                 minimum = glm::min(minimum, point);
                 maximum = glm::max(maximum, point);
             }
-            ++counted;
         }
         constexpr float fovY = glm::radians(60.0f); // the engine camera's (Engine::init)
         rigView_ = frameCorpusRig(minimum, maximum, rig_.yawDegrees, rig_.pitchDegrees, fovY, rig_.aspect);
-        LOG_INFO("CORPUS_RIG: %u instances, bounds min (%.4f %.4f %.4f) max (%.4f %.4f %.4f), camera distance %.4f", counted, minimum.x, minimum.y,
+        LOG_INFO("CORPUS_RIG: %u instances, bounds min (%.4f %.4f %.4f) max (%.4f %.4f %.4f), camera distance %.4f", instances.size(), minimum.x, minimum.y,
                  minimum.z, maximum.x, maximum.y, maximum.z, rigView_.distance);
     }
 
     // --- Directional light ---
     // A file that brought its own KHR_lights_punctual lights is lit by them, not by the default sun.
     if (importedLights_ > 0) return;
-    EntityID lightEntity = ecs.createEntity();
-    entities_.push_back(lightEntity);
-
     const glm::vec3 travel = rig_.enabled ? -rigView_.towardSun : glm::normalize(glm::vec3(-0.4f, -1.0f, -0.4f));
     const glm::vec3 up = std::abs(travel.y) > 0.999f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
-    ecs.addComponent(lightEntity, TransformComponent{
-        .worldMatrix = Trs{{10.0f, 20.0f, 10.0f}, glm::quatLookAt(travel, up)}.matrix()});
-
-    LightComponent dirLight{};
-    dirLight.type      = LightType::Directional;
-    dirLight.color     = rig_.enabled ? glm::vec3(1.0f) : glm::vec3(1.0f, 0.96f, 0.92f);
-    dirLight.intensity = rig_.enabled ? CorpusRig::sunIrradiance : 5.0f;
-    ecs.addComponent(lightEntity, std::move(dirLight));
+    spawn(ecs, Trs{{10.0f, 20.0f, 10.0f}, glm::quatLookAt(travel, up)}.matrix(),
+          LightComponent{.color     = rig_.enabled ? glm::vec3(1.0f) : glm::vec3(1.0f, 0.96f, 0.92f),
+                         .intensity = rig_.enabled ? CorpusRig::sunIrradiance : 5.0f});
 }
 
 void SceneViewer::update([[maybe_unused]] float dt, [[maybe_unused]] ECS& ecs) {
     // Static scene, no animations
-}
-
-void SceneViewer::teardown(ECS& ecs, [[maybe_unused]] GpuScene& gpuScene) {
-    for (EntityID e : entities_) {
-        ecs.destroyEntity(e);
-    }
-    entities_.clear();
 }
 
 CameraSetup SceneViewer::getDefaultCamera() const {
@@ -165,100 +139,25 @@ CameraSetup SceneViewer::getDefaultCamera() const {
 }
 
 void SceneViewer::setupProceduralFallback(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
-    // Generate a few cubes and spheres as a fallback scene
-    auto cubeMesh = ProceduralMeshes::generateCube(1.0f);
-    MeshHandle cubeHandle = gpuScene.uploadMesh(
-        cubeMesh.positions, cubeMesh.normals,
-        cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
+    const MeshHandle cube   = addMesh(gpuScene, ProceduralMeshes::generateCube(1.0f));
+    const MeshHandle sphere = addMesh(gpuScene, ProceduralMeshes::generateSphere(0.8f, 32, 16));
+    const MeshHandle ground = addMesh(gpuScene, ProceduralMeshes::generatePlane(30.0f, 30.0f, 1, 1));
 
-    auto sphereMesh = ProceduralMeshes::generateSphere(0.8f, 32, 16);
-    MeshHandle sphereHandle = gpuScene.uploadMesh(
-        sphereMesh.positions, sphereMesh.normals,
-        sphereMesh.tangents, sphereMesh.uvs, sphereMesh.indices);
+    spawn(ecs, gpuScene, {.mesh         = ground,
+                          .material     = defaultTexturedMaterial(textures, {0.5f, 0.5f, 0.5f, 1.0f}, 0.0f, 0.9f),
+                          .castsShadows = false,
+                          .isStatic     = true});
 
-    // Ground plane
-    auto planeMesh = ProceduralMeshes::generatePlane(30.0f, 30.0f, 1, 1);
-    MeshHandle planeHandle = gpuScene.uploadMesh(
-        planeMesh.positions, planeMesh.normals,
-        planeMesh.tangents, planeMesh.uvs, planeMesh.indices);
-
-    // -- Ground --
-    {
-        EntityID e = ecs.createEntity();
-        entities_.push_back(e);
-        ecs.addComponent(e, TransformComponent{});
-        MeshInstanceComponent inst{};
-        inst.meshHandle = planeHandle;
-        inst.materialIndex = 0;
-        inst.setVisible(true);
-        inst.setStatic(true);
-        ecs.addComponent(e, std::move(inst));
-        MaterialComponent mat{};
-        mat.baseColorFactor = glm::vec4(0.5f, 0.5f, 0.5f, 1.0f);
-        mat.roughnessFactor = 0.9f;
-        mat.baseColorTexIndex = textures.getDefaultWhite();
-        mat.normalTexIndex    = textures.getDefaultNormal();
-        mat.metallicRoughnessTexIndex = textures.getDefaultMR();
-        ecs.addComponent(e, std::move(mat));
-    }
-
-    // -- Cubes --
-    glm::vec3 cubePositions[] = {
-        {-3.0f, 1.0f, 0.0f},
-        { 0.0f, 1.0f, -3.0f},
-        { 3.0f, 1.5f, 0.0f},
+    const auto place = [&](MeshHandle mesh, glm::vec3 position, glm::vec3 color, float metallic, float roughness) {
+        spawn(ecs, gpuScene, {.mesh     = mesh,
+                              .local    = Trs{.position = position}.matrix(),
+                              .material = defaultTexturedMaterial(textures, glm::vec4(color, 1.0f), metallic, roughness)});
     };
-    glm::vec4 cubeColors[] = {
-        {0.8f, 0.2f, 0.2f, 1.0f},
-        {0.2f, 0.8f, 0.2f, 1.0f},
-        {0.2f, 0.2f, 0.8f, 1.0f},
-    };
-
-    for (int i = 0; i < 3; ++i) {
-        EntityID e = ecs.createEntity();
-        entities_.push_back(e);
-        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = cubePositions[i]}.matrix()});
-        MeshInstanceComponent inst{};
-        inst.meshHandle = cubeHandle;
-        inst.materialIndex = static_cast<u32>(i + 1);
-        inst.setVisible(true);
-        inst.setCastsShadows(true);
-        ecs.addComponent(e, std::move(inst));
-        MaterialComponent mat{};
-        mat.baseColorFactor = cubeColors[i];
-        mat.roughnessFactor = 0.5f;
-        mat.metallicFactor  = 0.1f;
-        mat.baseColorTexIndex = textures.getDefaultWhite();
-        mat.normalTexIndex    = textures.getDefaultNormal();
-        mat.metallicRoughnessTexIndex = textures.getDefaultMR();
-        ecs.addComponent(e, std::move(mat));
-    }
-
-    // -- Spheres --
-    glm::vec3 spherePositions[] = {
-        {-1.5f, 0.8f, 3.0f},
-        { 1.5f, 0.8f, 3.0f},
-    };
-
-    for (int i = 0; i < 2; ++i) {
-        EntityID e = ecs.createEntity();
-        entities_.push_back(e);
-        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = spherePositions[i]}.matrix()});
-        MeshInstanceComponent inst{};
-        inst.meshHandle = sphereHandle;
-        inst.materialIndex = static_cast<u32>(i + 4);
-        inst.setVisible(true);
-        inst.setCastsShadows(true);
-        ecs.addComponent(e, std::move(inst));
-        MaterialComponent mat{};
-        mat.baseColorFactor = glm::vec4(0.9f, 0.85f, 0.7f, 1.0f);
-        mat.metallicFactor  = 1.0f;
-        mat.roughnessFactor = 0.2f + i * 0.4f;
-        mat.baseColorTexIndex = textures.getDefaultWhite();
-        mat.normalTexIndex    = textures.getDefaultNormal();
-        mat.metallicRoughnessTexIndex = textures.getDefaultMR();
-        ecs.addComponent(e, std::move(mat));
-    }
+    place(cube, {-3.0f, 1.0f, 0.0f}, {0.8f, 0.2f, 0.2f}, 0.1f, 0.5f);
+    place(cube, {0.0f, 1.0f, -3.0f}, {0.2f, 0.8f, 0.2f}, 0.1f, 0.5f);
+    place(cube, {3.0f, 1.5f, 0.0f}, {0.2f, 0.2f, 0.8f}, 0.1f, 0.5f);
+    place(sphere, {-1.5f, 0.8f, 3.0f}, {0.9f, 0.85f, 0.7f}, 1.0f, 0.2f);
+    place(sphere, {1.5f, 0.8f, 3.0f}, {0.9f, 0.85f, 0.7f}, 1.0f, 0.6f);
 }
 
 } // namespace phosphor

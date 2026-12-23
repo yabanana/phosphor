@@ -1,20 +1,15 @@
 #include "testbench/terrain_fixture.h"
 #include "core/log.h"
-#include "renderer/gpu_scene.h"
 #include "renderer/material_description.h"
 #include "renderer/scene_extract.h"
-#include "scene/components.h"
-#include "scene/ecs.h"
-#include "scene/procedural.h"
+#include "scene/scene_builder.h"
 #include "scene/terrain_textures.h"
-#include "scene/texture_manager.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
 #include <memory>
 #include <stdexcept>
-#include <glm/gtc/quaternion.hpp>
 
 namespace phosphor {
 namespace {
@@ -424,7 +419,6 @@ TerrainFixture::TerrainFixture(std::string scenario, std::string texturesDir)
 CameraSetup TerrainFixture::getDefaultCamera() const { return camera(options_); }
 
 void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    if (!entities_.empty()) throw std::logic_error("Terrain fixture already set up");
     textures.createDefaultTextures();
     const TerrainOptions& o = options_;
     const bool blockMode = o.block != TerrainOptions::Block::None;
@@ -491,7 +485,7 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
             for (glm::vec2& uv : mesh.uvs) uv *= scale;
         }
     } else mesh = terrain::makePatch(PatchGrid, o.single >= 0 ? terrain::layerSpec(static_cast<u32>(o.single)).uvScale : 1.0f);
-    const u32 handle = scene.uploadMesh(mesh.positions, mesh.normals, mesh.tangents, mesh.uvs, mesh.indices);
+    const MeshHandle handle = addMesh(scene, mesh);
 
     MaterialComponent owner;
     if (o.ownerOnly) {
@@ -604,56 +598,23 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
         owner.extension = std::move(description);
     }
 
-    const EntityID e = ecs.createEntity();
-    entities_.push_back(e);
-    ecs.addComponent(e, TransformComponent{});
-    MeshInstanceComponent instance;
-    instance.meshHandle = handle;
-    instance.materialIndex = 0;
-    instance.setVisible(true);
-    instance.setCastsShadows(true);
-    instance.setStatic(true);
-    ecs.addComponent(e, std::move(instance));
-    ecs.addComponent(e, std::move(owner));
+    spawn(ecs, scene, {.mesh = handle, .material = std::move(owner), .isStatic = true});
 
     if (o.hit) {
         // A mirror sphere above the quad and a white wall at its far edge (both are ordinary materials without features).
-        auto add = [&](MeshData m, glm::vec3 position, glm::quat rotation, MaterialComponent material) {
-            const u32 h = scene.uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices);
-            const EntityID id = ecs.createEntity();
-            entities_.push_back(id);
-            ecs.addComponent(id, TransformComponent{.worldMatrix = Trs{position, rotation}.matrix()});
-            MeshInstanceComponent mi;
-            mi.meshHandle = h;
-            mi.materialIndex = 0;
-            mi.setVisible(true);
-            mi.setCastsShadows(true);
-            mi.setStatic(true);
-            ecs.addComponent(id, std::move(mi));
-            ecs.addComponent(id, std::move(material));
-        };
-        MaterialComponent mirror = plainComponent(1.0f, 1.0f, 0.04f);
-        add(ProceduralMeshes::generateSphere(1.0f, 48, 24), glm::vec3(0.0f, 1.2f, -0.6f), glm::quat(1, 0, 0, 0), mirror);
-        add(ProceduralMeshes::generatePlane(8.0f, 3.0f, 1, 1), glm::vec3(0.0f, 1.5f, -3.9f), glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)),
-            plainComponent(0.8f, 0.0f, 0.9f));
+        spawn(ecs, scene, {.mesh     = addMesh(scene, ProceduralMeshes::generateSphere(1.0f, 48, 24)),
+                           .local    = Trs{.position = {0.0f, 1.2f, -0.6f}}.matrix(),
+                           .material = plainComponent(1.0f, 1.0f, 0.04f),
+                           .isStatic = true});
+        spawn(ecs, scene, {.mesh     = addMesh(scene, ProceduralMeshes::generatePlane(8.0f, 3.0f, 1, 1)),
+                           .local    = Trs{{0.0f, 1.5f, -3.9f}, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0))}.matrix(),
+                           .material = plainComponent(0.8f, 0.0f, 0.9f),
+                           .isStatic = true});
     }
 
     const glm::vec3 sun = towardSun(o);
-    if (glm::dot(sun, sun) > 0.0f) {
-        const EntityID light = ecs.createEntity();
-        entities_.push_back(light);
-        ecs.addComponent(light, TransformComponent{.worldMatrix = Trs{.rotation = orientLight(sun)}.matrix()});
-        LightComponent component;
-        component.type = LightType::Directional;
-        component.color = glm::vec3(1.0f);
-        component.intensity = SunIrradiance;
-        ecs.addComponent(light, std::move(component));
-    }
-    LOG_INFO("TerrainFixture: %s (%s textures, %zu entities)", scenario_.c_str(), texturesDir_.empty() ? "procedural" : "CC0", entities_.size());
-}
-
-void TerrainFixture::teardown(ECS& ecs, GpuScene&) {
-    for (EntityID e : entities_) ecs.destroyEntity(e);
-    entities_.clear();
+    if (glm::dot(sun, sun) > 0.0f)
+        spawn(ecs, Trs{.rotation = orientLight(sun)}.matrix(), LightComponent{.intensity = SunIrradiance});
+    LOG_INFO("TerrainFixture: %s (%s textures, %u entities)", scenario_.c_str(), texturesDir_.empty() ? "procedural" : "CC0", ecs.entityCount());
 }
 } // namespace phosphor

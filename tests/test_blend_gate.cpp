@@ -1089,7 +1089,6 @@ TEST_CASE("F16.46 activation-toggle bench: the OPAQUE flip waits for the held BL
     struct Plain final : TestBench {
         void setup(ECS&, GpuScene&, TextureManager&) override {}
         void update(float, ECS&) override {}
-        void teardown(ECS&, GpuScene&) override {}
         [[nodiscard]] const char* getName() const override { return "plain"; }
         [[nodiscard]] CameraSetup getDefaultCamera() const override { return {}; }
     } plain;

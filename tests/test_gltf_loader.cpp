@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 #include "scene/gltf_contained_fs.h"
 #include <tiny_gltf.h>
@@ -158,10 +159,11 @@ TEST_CASE("glTF loader preserves primitive materials and reuses geometry across 
     GltfLoader loader(scene, textures, ecs);
     REQUIRE(loader.loadFromFile(path.string()));
     std::filesystem::remove(path);
-    REQUIRE(loader.createdEntities().size() == 4);
+    const auto created = std::as_const(ecs).getArray<MeshInstanceComponent>().entities();
+    REQUIRE(created.size() == 4);
     REQUIRE(scene.getMeshCount() == 2);
     for (size_t i = 0; i < 4; ++i) {
-        const auto id = loader.createdEntities()[i];
+        const auto id = created[i];
         const auto& instance = ecs.getComponent<MeshInstanceComponent>(id);
         const auto& material = scene.materials()[instance.materialIndex];
         CHECK(material.baseColor[0] == (i % 2 == 0 ? 1.0f : 0.0f));
@@ -205,9 +207,10 @@ TEST_CASE("glTF implicit default material does not reuse a preceding explicit ma
     GltfLoader loader(scene, textures, ecs);
     REQUIRE(loader.loadFromFile(path.string()));
     std::filesystem::remove(path);
-    REQUIRE(loader.createdEntities().size() == 2);
-    const auto first = ecs.getComponent<MeshInstanceComponent>(loader.createdEntities()[0]).materialIndex;
-    const auto second = ecs.getComponent<MeshInstanceComponent>(loader.createdEntities()[1]).materialIndex;
+    const auto instances = std::as_const(ecs).getArray<MeshInstanceComponent>().data();
+    REQUIRE(instances.size() == 2);
+    const auto first = instances[0].materialIndex;
+    const auto second = instances[1].materialIndex;
     REQUIRE(first != second);
     CHECK(scene.materials()[second].baseColor[1] == 1.0f);
     CHECK(scene.materials()[second].metallic == 1.0f);
@@ -629,7 +632,7 @@ TEST_CASE("glTF loader: each material is parsed once, however many primitives us
     GltfLoader loader(scene, textures, ecs);
     REQUIRE(loader.loadFromFile(path.string()));
     std::filesystem::remove(path);
-    CHECK(loader.createdEntities().size() == 6); // two nodes x three primitives
+    CHECK(ecs.entityCount() == 6); // two nodes x three primitives
     CHECK(scene.materials().size() == 1);
     CHECK(loader.materialParseCount() == 1);
 }
@@ -937,9 +940,7 @@ TEST_CASE("rf.19.gltf-refuses-file") {
     CHECK(loader.lastError().find("65537 meshlets") != std::string::npos);
     CHECK(loader.lastError().find("at most 65536") != std::string::npos);
     CHECK(scene.getMeshCount() == 1); // nothing is uploaded after the refusal
-    CHECK(loader.createdEntities().empty());
-    CHECK(std::as_const(ecs).getArray<TransformComponent>().size() == 0);
-    CHECK(std::as_const(ecs).getArray<MeshInstanceComponent>().size() == 0);
+    CHECK(ecs.entityCount() == 0);
 }
 
 TEST_CASE("rf.11.node_cycle") {
@@ -955,5 +956,5 @@ TEST_CASE("rf.11.node_cycle") {
     GltfLoader loader(scene, textures, ecs);
     REQUIRE(loader.loadFromFile(path.string()));
     std::filesystem::remove(path);
-    CHECK(loader.createdEntities().size() == 2);
+    CHECK(ecs.entityCount() == 2);
 }

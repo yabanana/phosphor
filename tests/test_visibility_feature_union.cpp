@@ -748,7 +748,6 @@ TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
         REQUIRE(store.verifyAgainstEcs(ecs, scene).empty());
         ecs.endFrame();
         CHECK(store.visibilityFeatureUnion() == e.flipped);
-        bench.teardown(ecs, scene);
     }
     // Third review, finding 1: /solo=1 makes the blended pane the only routed instance (the slab and the sphere blended, featureless), so
     // the toggle that activates the lobe guide also takes the list bits from BLEND | RASTER_TRANSPORT to BLEND, and the next one back.
@@ -780,7 +779,6 @@ TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
             CHECK(store.visibilityFeatureUnion() == (unblended ? TRANS : 0u));
             CHECK(bits() == (unblended ? TRANSPARENCY_BLEND : (TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT)));
         }
-        bench.teardown(ecs, scene);
     }
     // Second review, finding 1: /strip=1 makes the pane the only featured material and its toggle removes and restores the pane's
     // extension, so the FULL union goes TRANS -> 0 -> TRANS (the latch-with-union-0 shape of the resize + overflow device run).
@@ -814,7 +812,6 @@ TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
             CHECK(latch.update(1u, store.lobeFeatureUnion(false, false), store.featureUnion()) == want);
             CHECK(latch.keepsGuide()); // the guide is kept (and must still grow with the backing: lobeGuideAction)
         }
-        bench.teardown(ecs, scene);
     }
 }
 
@@ -1506,7 +1503,6 @@ LateRun runLate(const std::string& rig, bool fixedGate, u32 delay = 2u, bool gat
     out.finalBits = transparentListBits(transparentListFacts(true, true, store));
     out.finalVisibilityUnion = store.visibilityFeatureUnion();
     out.finalUnion = store.featureUnion();
-    bench.teardown(ecs, scene);
     return out;
 }
 
@@ -2233,7 +2229,6 @@ TEST_CASE("F16 R7 third closing review 1: route-toggle/late=1 un-routes only onc
             if (unrouteUpdate == 0u && store.rasterTransportInstances() == 0u) unrouteUpdate = update;
         }
         const bool unrouted = store.rasterTransportInstances() == 0u;
-        bench.teardown(ecs, scene);
         return unrouted;
     };
     for (const u32 held : {1u, 3u, 7u}) {
@@ -2314,7 +2309,6 @@ SoloRun runSolo(u32 delay, bool routedGate, bool gateOff) {
     }
     out.misses = owner.misses();
     out.holds  = owner.holds();
-    bench.teardown(ecs, scene);
     return out;
 }
 
@@ -2422,7 +2416,6 @@ TEST_CASE("F16 R7 third closing review 4: the routed half of the gate holds a BL
         CAPTURE(toggle);
         CHECK(bits() == (toggle % 2 == 1 ? (TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT) : TRANSPARENCY_BLEND));
     }
-    bench.teardown(ecs, scene);
 
     // The wiring: the routed half is set right after the gate, from the routed gate value's composition.
     const std::string oit = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
@@ -3421,7 +3414,6 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
         CHECK((pipelineAtLoad & FEATURE_UNION_TEXTURE_TRANSFORM) == (kind == "tt" ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u));
         if (kind == "shrink") CHECK(unionWhileHeld == (pipelineAtLoad & ~MATERIAL_FEATURE_SHEEN));
         else if (heldSyncs > 0u) CHECK(unionWhileHeld == pipelineAtLoad); // a held delta never moves the union
-        bench.teardown(ecs, scene);
     }
     CHECK_FALSE(TransparencyValidation::validScenario("route-toggle/hold=bogus"));
     CHECK_FALSE(TransparencyValidation::validScenario("route-toggle/hold=trans/solo=1"));
@@ -4047,7 +4039,6 @@ TEST_CASE("F16 R7 residual review N1: route-toggle/hold=nb-glass keeps the drawn
             CHECK(bench.holdRouteMoved());
         }
         CHECK(bench.holdRouteChecks() == 3u);
-        bench.teardown(ecs, scene);
     }
 }
 
@@ -4240,7 +4231,6 @@ TEST_CASE("F16 R7 final review 2: route-toggle/hold=nb-liquid-rebuild keeps the 
             CHECK(routedWhileHeld == 0u); // the rebuild applied the edit minus BLEND
             CHECK(bench.holdRouteMoved());
         }
-        bench.teardown(ecs, scene);
     }
 }
 

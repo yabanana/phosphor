@@ -1,9 +1,5 @@
 #include "testbench/torus_demo.h"
 #include "scene/scene_builder.h"
-#include "scene/texture_manager.h"
-
-#include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/quaternion.hpp>
 
 namespace phosphor {
 
@@ -13,23 +9,14 @@ const glm::vec3 TorusPosition{0.0f, 1.5f, 0.0f};
 
 void TorusDemo::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     textures.createDefaultTextures();
-    const auto material = [&](glm::vec4 baseColor, float metallic, float roughness) {
-        return MaterialComponent{.baseColorFactor   = baseColor,
-                                 .metallicFactor    = metallic,
-                                 .roughnessFactor   = roughness,
-                                 .baseColorTexIndex = textures.getDefaultWhite(),
-                                 .normalTexIndex    = textures.getDefaultNormal(),
-                                 .metallicRoughnessTexIndex = textures.getDefaultMR()};
-    };
-
     const MeshHandle torus = addMesh(gpuScene, ProceduralMeshes::generateTorus(1.5f, 0.5f, 64, 32));
     torusEntity_ = spawn(ecs, gpuScene, {.mesh     = torus,
                                          .local    = Trs{.position = TorusPosition}.matrix(),
-                                         .material = material({1.0f, 0.766f, 0.336f, 1.0f}, 1.0f, 0.3f)}); // gold
+                                         .material = defaultTexturedMaterial(textures, {1.0f, 0.766f, 0.336f, 1.0f}, 1.0f, 0.3f)}); // gold
 
     const MeshHandle ground = addMesh(gpuScene, ProceduralMeshes::generatePlane(20.0f, 20.0f, 1, 1));
     spawn(ecs, gpuScene, {.mesh         = ground,
-                          .material     = material({0.4f, 0.4f, 0.4f, 1.0f}, 0.0f, 0.8f),
+                          .material     = defaultTexturedMaterial(textures, {0.4f, 0.4f, 0.4f, 1.0f}, 0.0f, 0.8f),
                           .castsShadows = false,
                           .isStatic     = true});
 

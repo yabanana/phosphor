@@ -4,7 +4,9 @@
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "scene/procedural.h"
+#include "scene/texture_manager.h"
 
+#include <concepts>
 #include <stdexcept>
 #include <variant>
 
@@ -19,7 +21,6 @@ struct MeshObject {
     MeshHandle mesh  = INVALID_MESH_HANDLE;
     glm::mat4  local{1.0f};
     std::variant<MaterialComponent, LibraryMaterial> material; // the entity's own, or a shared one
-    bool visible      = true;
     bool castsShadows = true;
     bool isStatic     = false;
 };
@@ -28,7 +29,18 @@ inline MeshHandle addMesh(GpuScene& scene, const MeshData& mesh) {
     return scene.uploadMesh(mesh.positions, mesh.normals, mesh.tangents, mesh.uvs, mesh.indices);
 }
 
-// Throws std::invalid_argument, creating nothing, when the mesh or the library material is not in `scene`.
+// A material that samples the 1x1 default textures: the scene must have called TextureManager::createDefaultTextures.
+inline MaterialComponent defaultTexturedMaterial(const TextureManager& textures, const glm::vec4& baseColor, float metallic,
+                                                 float roughness) {
+    return {.baseColorFactor           = baseColor,
+            .metallicFactor            = metallic,
+            .roughnessFactor           = roughness,
+            .baseColorTexIndex         = textures.getDefaultWhite(),
+            .normalTexIndex            = textures.getDefaultNormal(),
+            .metallicRoughnessTexIndex = textures.getDefaultMR()};
+}
+
+// Creates a visible instance.  Throws std::invalid_argument, creating nothing, when the mesh or the library material is not in `scene`.
 inline EntityID spawn(ECS& ecs, const GpuScene& scene, MeshObject object) {
     if (object.mesh >= scene.getMeshCount()) {
         throw std::invalid_argument("spawn: unknown mesh; upload it with addMesh first");
@@ -39,7 +51,7 @@ inline EntityID spawn(ECS& ecs, const GpuScene& scene, MeshObject object) {
     }
 
     MeshInstanceComponent instance{.meshHandle = object.mesh};
-    instance.setVisible(object.visible);
+    instance.setVisible(true);
     instance.setCastsShadows(object.castsShadows);
     instance.setStatic(object.isStatic);
     if (shared) instance.materialIndex = shared->index;
@@ -51,10 +63,12 @@ inline EntityID spawn(ECS& ecs, const GpuScene& scene, MeshObject object) {
     return entity;
 }
 
-inline EntityID spawn(ECS& ecs, const glm::mat4& local, LightComponent light) {
+template <typename T>
+    requires std::same_as<T, LightComponent> || std::same_as<T, DecalComponent> || std::same_as<T, ParticleEmitterComponent>
+EntityID spawn(ECS& ecs, const glm::mat4& local, T component) {
     const EntityID entity = ecs.createEntity();
     ecs.addComponent(entity, TransformComponent{local});
-    ecs.addComponent(entity, std::move(light));
+    ecs.addComponent(entity, std::move(component));
     return entity;
 }
 

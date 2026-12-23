@@ -167,7 +167,6 @@ public:
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
     void update(float, ECS&) override;
-    void teardown(ECS&, GpuScene&) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-material-validation-v2"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -202,7 +201,6 @@ private:
     std::vector<EntityID> spheres_;
     EntityID sun_ = INVALID_ENTITY;
     std::vector<EntityID> pointLights_;
-    std::vector<EntityID> extras_; // giBackWall: the wall and the anchor
 };
 
 } // namespace phosphor

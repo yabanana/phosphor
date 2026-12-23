@@ -1,14 +1,10 @@
 #pragma once
 
 #include "testbench/testbench.h"
-#include <glm/gtc/quaternion.hpp>
 #include <span>
 #include <string_view>
-#include <vector>
 
 namespace phosphor {
-struct Trs;
-
 // F10/F12 analytic scene corpus. SOURCE ONLY / NON VERIFIED: these are test
 // fixtures, not GPU references or acceptance evidence. World units = metres,
 // linear material/emission values; no external assets. The alpha-mip fixture
@@ -22,7 +18,6 @@ public:
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
     void update(float dt, ECS&) override;
-    void teardown(ECS&, GpuScene&) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-lighting-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -30,7 +25,6 @@ public:
 
     [[nodiscard]] std::string_view scenario() const { return scenario_; }
     [[nodiscard]] double elapsedSeconds() const { return time_; }
-    [[nodiscard]] std::span<const EntityID> entities() const { return entities_; }
     [[nodiscard]] EntityID emissivePanel() const { return panel_; }
     [[nodiscard]] EntityID sun() const { return sun_; }
     [[nodiscard]] EntityID movingCaster() const { return mover_; }
@@ -50,17 +44,12 @@ public:
     static constexpr float AlphaMipCutoff = 0.75f;
 
 private:
-    EntityID mesh(ECS&, u32 handle, glm::vec3 position, glm::vec3 fullSize,
-                  glm::quat rotation, glm::vec3 color, glm::vec3 emission = glm::vec3(0.0f), bool isStatic = true);
-    EntityID directional(ECS&, glm::vec3 towardLight, float intensity);
-    void room(ECS&);
-    void exterior(ECS&);
-    void motionRest(ECS&);
-    void polarPanel(ECS&);
-    void move(ECS&, EntityID entity, const Trs& pose);
+    void room(ECS&, const GpuScene&);
+    void exterior(ECS&, const GpuScene&);
+    void motionRest(ECS&, const GpuScene&);
+    void polarPanel(ECS&, const GpuScene&);
 
     std::string scenario_, name_;
-    std::vector<EntityID> entities_;
     u32 plane_ = ~0u, cube_ = ~0u;
     EntityID panel_ = INVALID_ENTITY, sun_ = INVALID_ENTITY, mover_ = INVALID_ENTITY;
     EntityID alphaReceiver_ = INVALID_ENTITY;

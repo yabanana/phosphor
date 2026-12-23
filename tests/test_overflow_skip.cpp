@@ -801,7 +801,6 @@ IdentityParts identityParts(std::unique_ptr<TestBench> bench) {
         parts.drawnEqual                 = parts.drawnEqual && drawnOf(w.store, TRANSPARENT_LIST_BITS) == drawnOf(w.store, 0u);
         if (f > 0) w.ecs.endFrame();
     }
-    bench->teardown(w.ecs, w.scene);
     return parts;
 }
 

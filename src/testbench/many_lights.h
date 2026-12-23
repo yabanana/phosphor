@@ -16,7 +16,6 @@ public:
     explicit ManyLights(const TestBenchParams& p = {}) : lightCount_(p.localLightCount), areaLights_(p.areaLights), stationary_(p.stationaryLights) {}
     void setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) override;
     void update(float dt, ECS& ecs) override;
-    void teardown(ECS& ecs, GpuScene& gpuScene) override;
 
     [[nodiscard]] const char* getName() const override { return "Many Lights (1024)"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -36,7 +35,6 @@ private:
         float     yOffset;
     };
 
-    std::vector<EntityID>  entities_;
     std::vector<LightAnim> lightAnims_;
     float time_ = 0.0f;
 };

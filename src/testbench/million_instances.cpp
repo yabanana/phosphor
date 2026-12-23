@@ -1,12 +1,8 @@
 #include "testbench/million_instances.h"
-#include "scene/ecs.h"
-#include "scene/procedural.h"
-#include "scene/texture_manager.h"
-#include "renderer/gpu_scene.h"
+#include "scene/scene_builder.h"
 #include "core/log.h"
 
 #include <glm/gtc/constants.hpp>
-#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -84,16 +80,20 @@ MillionInstances::Record MillionInstances::createInstance(ECS& ecs, std::mt19937
                                                           const MotionComponent* motion, EntityID parent, u32 mesh,
                                                           int ownMaterial) {
     std::uniform_real_distribution<float> unit(0.0f, 1.0f);
-    const EntityID e = ecs.createEntity();
-    ecs.addComponent(e, TransformComponent{.worldMatrix = pose.matrix()});
-
-    MeshInstanceComponent inst{};
-    inst.meshHandle    = meshBase_ + std::uniform_int_distribution<u32>(0, meshes_ - 1)(rng);
-    if (mesh != ~0u) inst.meshHandle = meshBase_ + mesh % meshes_; // sixth review rig: --scene-burst-mesh
-    inst.materialIndex = libraryBase_ + std::uniform_int_distribution<u32>(0, MATERIAL_COUNT - 1)(rng);
-    inst.setVisible(true);
-    inst.setCastsShadows(false);
-    ecs.addComponent(e, std::move(inst));
+    MeshObject object{.local = pose.matrix(), .castsShadows = false};
+    object.mesh = meshBase_ + std::uniform_int_distribution<u32>(0, meshes_ - 1)(rng);
+    if (mesh != ~0u) object.mesh = meshBase_ + mesh % meshes_; // --scene-burst-mesh
+    object.material = LibraryMaterial{libraryBase_ + std::uniform_int_distribution<u32>(0, MATERIAL_COUNT - 1)(rng)};
+    // ~1 %: an entity with its own material (instead of the library).  --scene-burst-material forces it on or off after the
+    // draw (the RNG sequence is the same either way).
+    const bool drawnOwn = std::uniform_int_distribution<u32>(0, 99)(rng) == 0;
+    if (ownMaterial > 0 || (ownMaterial < 0 && drawnOwn)) {
+        const glm::vec4 color(0.1f + 0.9f * unit(rng), 0.1f + 0.9f * unit(rng), 0.1f + 0.9f * unit(rng), 1.0f);
+        const float metallic  = unit(rng);
+        const float roughness = 0.1f + 0.9f * unit(rng);
+        object.material = defaultTexturedMaterial(*textures_, color, metallic, roughness);
+    }
+    const EntityID e = spawn(ecs, *scene_, std::move(object));
 
     if (motion) {
         MotionComponent m = *motion;
@@ -101,19 +101,6 @@ MillionInstances::Record MillionInstances::createInstance(ECS& ecs, std::mt19937
     }
     if (parent != INVALID_ENTITY) {
         ecs.addComponent(e, HierarchyComponent{ecs.ref(parent)});
-    }
-    // ~1 %: an entity with its own material (instead of the library).  Sixth review rig: --scene-burst-material forces it on
-    // or off after the draw (the RNG sequence is the same either way).
-    const bool drawnOwn = std::uniform_int_distribution<u32>(0, 99)(rng) == 0;
-    if (ownMaterial > 0 || (ownMaterial < 0 && drawnOwn)) {
-        MaterialComponent mat{};
-        mat.baseColorFactor = glm::vec4(0.1f + 0.9f * unit(rng), 0.1f + 0.9f * unit(rng), 0.1f + 0.9f * unit(rng), 1.0f);
-        mat.metallicFactor  = unit(rng);
-        mat.roughnessFactor = 0.1f + 0.9f * unit(rng);
-        mat.baseColorTexIndex         = whiteTex_;
-        mat.normalTexIndex            = normalTex_;
-        mat.metallicRoughnessTexIndex = mrTex_;
-        ecs.addComponent(e, std::move(mat));
     }
     return {e, pose};
 }
@@ -145,16 +132,14 @@ MillionInstances::Record MillionInstances::createLeafRoot(ECS& ecs, std::mt19937
 
 void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     textures.createDefaultTextures();
-    whiteTex_  = textures.getDefaultWhite();
-    normalTex_ = textures.getDefaultNormal();
-    mrTex_     = textures.getDefaultMR();
+    scene_    = &gpuScene;
+    textures_ = &textures;
     LOG_INFO("MillionInstances: setting up %u instances, %u meshes, %.2f%% CPU-dynamic, churn %u...", instances_,
              meshes_, dynamicPercent_, churn_);
 
     // --- Meshes: K distinct ones (shape = k % 8, variant = k / 8) ---
     for (u32 k = 0; k < meshes_; ++k) {
-        const MeshData m = makeShape(k % kShapeCount, k / kShapeCount);
-        const MeshHandle h = gpuScene.uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices);
+        const MeshHandle h = addMesh(gpuScene, makeShape(k % kShapeCount, k / kShapeCount));
         if (k == 0) meshBase_ = h;
     }
 
@@ -171,9 +156,9 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
         gm.roughness            = 0.1f + 0.9f * unit(rng);
         gm.normalScale          = 1.0f;
         gm.occlusionStrength    = 1.0f;
-        gm.baseColorTex         = whiteTex_;
-        gm.normalTex            = normalTex_;
-        gm.metallicRoughnessTex = mrTex_;
+        gm.baseColorTex         = textures.getDefaultWhite();
+        gm.normalTex            = textures.getDefaultNormal();
+        gm.metallicRoughnessTex = textures.getDefaultMR();
         gm.occlusionTex         = INVALID_TEXTURE_INDEX;
         gm.emissiveTex          = INVALID_TEXTURE_INDEX;
         gm.alphaCutoff = 0.0f;
@@ -196,9 +181,7 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
     if (satellites > 0 && moving == 0) moving = std::min(roots, 1u);
     const u32 staticRoots = roots - moving;
 
-    records_.clear();
     records_.reserve(static_cast<size_t>(instances_) + churn_);
-    leaves_.clear();
 
     std::uniform_real_distribution<float> posXZ(-extent_, extent_);
     std::uniform_real_distribution<float> scaleDist(0.5f, 1.5f);
@@ -261,7 +244,6 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
         records_.push_back(createInstance(ecs, rng, pose, nullptr, parent));
         if (depth < MAX_SATELLITE_DEPTH) eligible.push_back({rec, depth});
     }
-    staticParents_.clear();
     if (staticHierarchy_) { // a parent never joins the churn (destroying it would orphan its satellites)
         for (u32 r : leaves_)
             if (isParent[r]) staticParents_.push_back(r);
@@ -275,28 +257,17 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
     }
 
     // --- Lights: one sun and a few point lights over the slab ---
-    auto addLight = [&](LightComponent light, glm::vec3 position) {
-        const EntityID e = ecs.createEntity();
-        lights_.push_back(e);
-        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = position}.matrix()});
-        ecs.addComponent(e, std::move(light));
-    };
-    LightComponent sun{};
-    sun.type      = LightType::Directional;
-    sun.color     = glm::vec3(1.0f, 0.95f, 0.9f);
-    sun.intensity = 4.0f;
-    addLight(sun, glm::vec3(0.0f, 100.0f, 0.0f));
+    spawn(ecs, Trs{.position = {0.0f, 100.0f, 0.0f}}.matrix(),
+          LightComponent{.color = {1.0f, 0.95f, 0.9f}, .intensity = 4.0f});
     for (int i = 0; i < 4; ++i) {
-        LightComponent pl{};
-        pl.type      = LightType::Point;
-        pl.color     = glm::vec3(i % 2 ? 1.0f : 0.4f, 0.6f, i % 2 ? 0.4f : 1.0f);
-        pl.intensity = 2000.0f;
-        pl.range     = 0.5f * extent_;
-        addLight(pl, glm::vec3((i & 1 ? 0.5f : -0.5f) * extent_, 0.15f * extent_, (i & 2 ? 0.5f : -0.5f) * extent_));
+        const glm::vec3 position((i & 1 ? 0.5f : -0.5f) * extent_, 0.15f * extent_, (i & 2 ? 0.5f : -0.5f) * extent_);
+        spawn(ecs, Trs{.position = position}.matrix(),
+              LightComponent{.type      = LightType::Point,
+                             .color     = glm::vec3(i % 2 ? 1.0f : 0.4f, 0.6f, i % 2 ? 0.4f : 1.0f),
+                             .intensity = 2000.0f,
+                             .range     = 0.5f * extent_});
     }
 
-    frame_ = 0;
-    burstsDone_ = 0;
     LOG_INFO("MillionInstances: setup complete (%u instances: %u moving roots, %u static leaves, %u satellites)",
              static_cast<u32>(records_.size()), moving, staticRoots,
              static_cast<u32>(records_.size()) - roots);
@@ -304,13 +275,11 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
 
 void MillionInstances::update(float dt, ECS& ecs) {
     const u32 n = static_cast<u32>(records_.size());
-    if (n == 0) return;
 
     // CPU-driven transform changes: a window of `count` instances that
     // advances by `count` every frame (every instance is touched in turn).
-    // getComponent on the non-const ECS marks the transform changed (F5 ECS
-    // tracking contract); the rotation keeps the translation untouched, so
-    // moving roots (translation 0, placed by their motion) stay valid.
+    // The rotation keeps the translation untouched, so moving roots
+    // (translation 0, placed by their motion) stay valid.
     const u32 count = std::min(n, static_cast<u32>(std::llround(static_cast<double>(n) * dynamicPercent_ / 100.0)));
     if (count > 0) {
         const glm::quat spin = glm::angleAxis(dt * 0.5f, glm::vec3(0.0f, 1.0f, 0.0f));
@@ -318,7 +287,7 @@ void MillionInstances::update(float dt, ECS& ecs) {
         for (u32 i = 0; i < count; ++i) {
             Record& record = records_[at];
             record.pose.rotation = glm::normalize(spin * record.pose.rotation);
-            ecs.getComponent<TransformComponent>(record.entity).worldMatrix = record.pose.matrix();
+            setLocal(ecs, record.entity, record.pose.matrix());
             if (++at == n) at = 0;
         }
     }
@@ -328,7 +297,7 @@ void MillionInstances::update(float dt, ECS& ecs) {
     if (staticTouch_ && frame_ == 0) {
         for (u32 r : staticParents_) {
             records_[r].pose.position.y += 0.5f;
-            ecs.getComponent<TransformComponent>(records_[r].entity).worldMatrix = records_[r].pose.matrix();
+            setLocal(ecs, records_[r].entity, records_[r].pose.matrix());
         }
     }
 
@@ -367,7 +336,7 @@ void MillionInstances::update(float dt, ECS& ecs) {
                 mo.height     = (unit(rng) - 0.5f) * 6.0f;
                 mo.speedClass = std::uniform_int_distribution<u32>(0, SCENE_MOTION_CLASSES - 1)(rng);
                 record.pose.position = glm::vec3(0.0f);
-                ecs.getComponent<TransformComponent>(record.entity).worldMatrix = record.pose.matrix();
+                setLocal(ecs, record.entity, record.pose.matrix());
                 ecs.addComponent(record.entity, std::move(mo));
             }
         }
@@ -376,14 +345,6 @@ void MillionInstances::update(float dt, ECS& ecs) {
                  static_cast<unsigned long long>(frame_), static_cast<u32>(records_.size()));
     }
     ++frame_;
-}
-
-void MillionInstances::teardown(ECS& ecs, [[maybe_unused]] GpuScene& gpuScene) {
-    for (const Record& r : records_) ecs.destroyEntity(r.entity);
-    for (EntityID e : lights_) ecs.destroyEntity(e);
-    records_.clear();
-    leaves_.clear();
-    lights_.clear();
 }
 
 CameraSetup MillionInstances::getDefaultCamera() const {

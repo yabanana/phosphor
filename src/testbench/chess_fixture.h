@@ -65,7 +65,6 @@ public:
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
     void update(float, ECS&) override {}
-    void teardown(ECS&, GpuScene&) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return scenePath_.c_str(); }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -85,7 +84,6 @@ public:
 private:
     std::string scenario_, name_, scenePath_, overridesPath_;
     ChessOptions options_;
-    std::vector<EntityID> entities_;
 };
 
 } // namespace phosphor

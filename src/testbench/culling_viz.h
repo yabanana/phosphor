@@ -31,7 +31,6 @@ public:
     explicit CullingViz(bool script = false) : script_(script) {}
     void setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) override;
     void update(float dt, ECS& ecs) override;
-    void teardown(ECS& ecs, GpuScene& gpuScene) override;
 
     [[nodiscard]] const char* getName() const override { return "Culling Visualization"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -42,22 +41,21 @@ private:
     static constexpr float STREET_WIDTH = 3.0f;
     static constexpr float BLOCK_SIZE   = 5.0f;
 
-    EntityID addBuilding(ECS& ecs, u32 mesh, glm::vec3 position, float height, float color, float roughness);
-    EntityID addWall(ECS& ecs);
-    void     setupScript(ECS& ecs, GpuScene& gpuScene, TextureManager& textures);
+    void     setupCity(ECS& ecs, GpuScene& gpuScene, const TextureManager& textures);
+    void     setupScript(ECS& ecs, GpuScene& gpuScene);
     void     updateScript(float dt, ECS& ecs);
+    EntityID addBuilding(ECS& ecs, glm::vec3 position, float height, float color, float roughness) const;
+    EntityID addWall(ECS& ecs) const;
 
-    std::vector<EntityID> entities_;
     bool script_ = false;
     // --culling-script state
+    const GpuScene* scene_ = nullptr;
     std::vector<EntityID> buildings_;
     std::vector<glm::vec3> cells_; // grid cell of buildings_[i] (a respawn reuses it: no overlap)
     EntityID wall_   = INVALID_ENTITY;
     EntityID sphere_ = INVALID_ENTITY;
     u32      buildingMesh_ = 0;
     u32      cubeMesh_     = 0;
-    u32      sphereMesh_   = 0;
-    u32      wallMaterial_ = 0;
     double   time_     = 0.0;
     double   nextChurn_ = 0.25;
     u64      churnRng_ = 0x9E3779B97F4A7C15ull;

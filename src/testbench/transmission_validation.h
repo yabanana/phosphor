@@ -73,7 +73,6 @@ public:
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
     void update(float dt, ECS& ecs) override;
-    void teardown(ECS&, GpuScene&) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-transmission-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;

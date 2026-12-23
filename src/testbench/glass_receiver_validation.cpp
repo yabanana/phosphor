@@ -1,17 +1,12 @@
 #include "testbench/glass_receiver_validation.h"
-#include "renderer/gpu_scene.h"
 #include "renderer/material_description.h"
-#include "scene/components.h"
-#include "scene/ecs.h"
-#include "scene/procedural.h"
-#include "scene/texture_manager.h"
+#include "scene/scene_builder.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <memory>
 #include <stdexcept>
 #include <utility>
-#include <glm/gtc/quaternion.hpp>
 
 namespace phosphor {
 namespace {
@@ -116,29 +111,10 @@ const GlassReceiverSpec& GlassReceiverValidation::spec(std::string_view scenario
 }
 
 void GlassReceiverValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    if (!panes_.empty() || light_ != INVALID_ENTITY || anchor_ != INVALID_ENTITY) throw std::logic_error("Glass receiver fixture already set up");
     textures.createDefaultTextures(); // idempotent; materials reference none of them
     const auto& s = spec(scenario_);
-    const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1); // unit square facing +Y, scaled per instance
-    const u32 planeMesh = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
-    u32 materialIndex = 0;
+    const MeshHandle plane = addMesh(scene, ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square facing +Y, scaled per instance
     for (const GlassReceiverPane& pane : s.panes) {
-        const EntityID e = ecs.createEntity();
-        panes_.push_back(e);
-        // +Y turned to +Z
-        ecs.addComponent(e, TransformComponent{
-            .worldMatrix = Trs{
-                pane.center,
-                pane.horizontal ? glm::quat(1, 0, 0, 0) : glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)),
-                {pane.size.x, 1.0f, pane.size.y}}.matrix()});
-        MeshInstanceComponent instance;
-        instance.meshHandle = planeMesh;
-        instance.materialIndex = materialIndex++;
-        instance.setVisible(true);
-        instance.setCastsShadows(true);
-        instance.setStatic(true);
-        ecs.addComponent(e, std::move(instance));
-        MaterialComponent material;
         auto description = std::make_shared<MaterialDescription>();
         description->specular.emplace();
         description->specular->ior = pane.ior;
@@ -146,57 +122,25 @@ void GlassReceiverValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& t
         description->transmission->factor = pane.transmission;
         description->volume.emplace();
         description->volume->thickness = 0.0f; // thin-walled
-        material.extension = std::move(description);
-        material.baseColorFactor = glm::vec4(pane.baseColor, 1.0f);
-        material.metallicFactor = 0.0f;
-        material.roughnessFactor = pane.roughness;
-        material.doubleSided = true;
-        ecs.addComponent(e, std::move(material));
+        const glm::quat rotation = pane.horizontal ? glm::quat(1, 0, 0, 0) : glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)); // +Y to +Z
+        panes_.push_back(spawn(ecs, scene, {.mesh     = plane,
+                                            .local    = Trs{pane.center, rotation, {pane.size.x, 1.0f, pane.size.y}}.matrix(),
+                                            .material = MaterialComponent{.baseColorFactor = glm::vec4(pane.baseColor, 1.0f),
+                                                                          .roughnessFactor = pane.roughness,
+                                                                          .doubleSided     = true,
+                                                                          .extension       = std::move(description)},
+                                            .isStatic = true}));
     }
-    {   // The anchor: a black opaque cube so that the scene is not one flat pane (the reflection probe capture rejects a zero-volume scene).
-        const MeshData cube = ProceduralMeshes::generateCube(AnchorHalfExtent);
-        const u32 cubeMesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
-        anchor_ = ecs.createEntity();
-        ecs.addComponent(anchor_, TransformComponent{.worldMatrix = Trs{.position = AnchorCenter}.matrix()});
-        MeshInstanceComponent instance;
-        instance.meshHandle = cubeMesh;
-        instance.materialIndex = materialIndex++;
-        instance.setVisible(true);
-        instance.setCastsShadows(true);
-        instance.setStatic(true);
-        ecs.addComponent(anchor_, std::move(instance));
-        MaterialComponent material;
-        material.baseColorFactor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-        material.metallicFactor = 0.0f;
-        material.roughnessFactor = 1.0f;
-        ecs.addComponent(anchor_, std::move(material));
-    }
-    if (s.sun || s.point) {
-        light_ = ecs.createEntity();
-        Trs pose;
-        LightComponent light;
-        light.color = glm::vec3(1.0f);
-        if (s.sun) {
-            pose.rotation = orientLight(s.towardSun);
-            light.type = LightType::Directional;
-            light.intensity = s.sunIrradiance;
-        } else {
-            pose.position = s.pointPosition;
-            light.type = LightType::Point;
-            light.intensity = s.pointIntensity;
-            light.range = 100.0f;
-        }
-        ecs.addComponent(light_, TransformComponent{.worldMatrix = pose.matrix()});
-        ecs.addComponent(light_, std::move(light));
-    }
-}
-
-void GlassReceiverValidation::teardown(ECS& ecs, GpuScene&) {
-    for (EntityID e : panes_) ecs.destroyEntity(e);
-    if (light_ != INVALID_ENTITY) ecs.destroyEntity(light_);
-    if (anchor_ != INVALID_ENTITY) ecs.destroyEntity(anchor_);
-    panes_.clear();
-    light_ = anchor_ = INVALID_ENTITY;
+    // The anchor: a black opaque cube so that the scene is not one flat pane (the reflection probe capture rejects a zero-volume scene).
+    anchor_ = spawn(ecs, scene, {.mesh     = addMesh(scene, ProceduralMeshes::generateCube(AnchorHalfExtent)),
+                                 .local    = Trs{.position = AnchorCenter}.matrix(),
+                                 .material = MaterialComponent{.baseColorFactor = {0.0f, 0.0f, 0.0f, 1.0f}, .roughnessFactor = 1.0f},
+                                 .isStatic = true});
+    if (s.sun)
+        light_ = spawn(ecs, Trs{.rotation = orientLight(s.towardSun)}.matrix(), LightComponent{.intensity = s.sunIrradiance});
+    else if (s.point)
+        light_ = spawn(ecs, Trs{.position = s.pointPosition}.matrix(),
+                       LightComponent{.type = LightType::Point, .intensity = s.pointIntensity, .range = 100.0f});
 }
 
 CameraSetup GlassReceiverValidation::getDefaultCamera() const {

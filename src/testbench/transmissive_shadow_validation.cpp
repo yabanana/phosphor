@@ -1,17 +1,12 @@
 #include "testbench/transmissive_shadow_validation.h"
-#include "renderer/gpu_scene.h"
 #include "renderer/material_description.h"
-#include "scene/components.h"
-#include "scene/ecs.h"
-#include "scene/procedural.h"
-#include "scene/texture_manager.h"
+#include "scene/scene_builder.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <memory>
 #include <stdexcept>
 #include <utility>
-#include <glm/gtc/quaternion.hpp>
 
 namespace phosphor {
 namespace {
@@ -347,16 +342,13 @@ const ShadowScenarioSpec& TransmissiveShadowValidation::spec(std::string_view sc
 }
 
 void TransmissiveShadowValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    if (!casters_.empty() || floor_ != INVALID_ENTITY) throw std::logic_error("Transmissive shadow fixture already set up");
     textures.createDefaultTextures(); // idempotent; materials reference none of them
     const auto& s = spec(scenario_);
-    auto upload = [&](const MeshData& m) { return scene.uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices); };
-    const u32 sphereMesh = upload(ProceduralMeshes::generateSphere(TransmissionValidation::SphereRadius, TransmissionValidation::SphereSlices,
-                                                                   TransmissionValidation::SphereStacks));
-    const u32 cubeMesh = upload(ProceduralMeshes::generateCube(SlabHalfExtent));
-    const u32 planeMesh = upload(ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square facing +Y, scaled per instance
-    u32 materialIndex = 0;
-    // F16 ticket 18a: the alpha checker (64 x 64 RGBA8, linear, rgb 255) only when a caster of the spec wants it.
+    const MeshHandle sphereMesh = addMesh(scene, ProceduralMeshes::generateSphere(TransmissionValidation::SphereRadius, TransmissionValidation::SphereSlices,
+                                                                                  TransmissionValidation::SphereStacks));
+    const MeshHandle cubeMesh = addMesh(scene, ProceduralMeshes::generateCube(SlabHalfExtent));
+    const MeshHandle planeMesh = addMesh(scene, ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square facing +Y, scaled per instance
+    // The alpha checker (64 x 64 RGBA8, linear, rgb 255) only when a caster of the spec wants it.
     u32 checkerTexture = INVALID_TEXTURE_INDEX;
     if (std::any_of(s.casters.begin(), s.casters.end(), [](const ShadowCaster& c) { return c.checker; })) {
         std::vector<u8> rgba(static_cast<size_t>(CheckerSide) * CheckerSide * 4, 255);
@@ -365,35 +357,13 @@ void TransmissiveShadowValidation::setup(ECS& ecs, GpuScene& scene, TextureManag
                 rgba[(static_cast<size_t>(y) * CheckerSide + x) * 4 + 3] = ((x / CheckerCell) + (y / CheckerCell)) % 2 == 0 ? CheckerAlphaLow : CheckerAlphaHigh;
         checkerTexture = textures.loadTextureFromMemory(rgba.data(), CheckerSide, CheckerSide, 4, false);
     }
-    if (s.floorPlane) {
-        floor_ = ecs.createEntity();
-        ecs.addComponent(floor_, TransformComponent{
-            .worldMatrix = Trs{.position = {0.0f, 0.0f, 0.0f}, .scale = {FloorSize, 1.0f, FloorSize}}.matrix()});
-        MeshInstanceComponent instance;
-        instance.meshHandle = planeMesh;
-        instance.materialIndex = materialIndex++;
-        instance.setVisible(true);
-        instance.setCastsShadows(true); // the snapshot reader requires visible AND shadow roles to be equal
-        instance.setStatic(true);
-        ecs.addComponent(floor_, std::move(instance));
-        MaterialComponent material;
-        material.baseColorFactor = glm::vec4(s.floorBase, 1.0f);
-        material.metallicFactor = 0.0f;
-        material.roughnessFactor = s.floorRoughness;
-        ecs.addComponent(floor_, std::move(material));
-    }
+    if (s.floorPlane)
+        floor_ = spawn(ecs, scene, {.mesh     = planeMesh,
+                                    .local    = Trs{.scale = {FloorSize, 1.0f, FloorSize}}.matrix(),
+                                    .material = MaterialComponent{.baseColorFactor = glm::vec4(s.floorBase, 1.0f), .roughnessFactor = s.floorRoughness},
+                                    .isStatic = true});
     for (const ShadowCaster& caster : s.casters) {
         const GlassObject& g = caster.glass;
-        const EntityID e = ecs.createEntity();
-        casters_.push_back(e);
-        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{g.center, caster.rotation, g.scale}.matrix()});
-        MeshInstanceComponent instance;
-        instance.meshHandle = g.shape == GlassObject::Shape::Sphere ? sphereMesh : g.shape == GlassObject::Shape::Cube ? cubeMesh : planeMesh;
-        instance.materialIndex = materialIndex++;
-        instance.setVisible(true);
-        instance.setCastsShadows(true);
-        instance.setStatic(true);
-        ecs.addComponent(e, std::move(instance));
         MaterialComponent material;
         if (caster.sss) {
             auto description = std::make_shared<MaterialDescription>();
@@ -445,38 +415,16 @@ void TransmissiveShadowValidation::setup(ECS& ecs, GpuScene& scene, TextureManag
             material.doubleSided = g.doubleSided;
         }
         // INVALID texture indices intentionally use the exact shader fallbacks (factors stay untouched).
-        ecs.addComponent(e, std::move(material));
+        const MeshHandle mesh = g.shape == GlassObject::Shape::Sphere ? sphereMesh : g.shape == GlassObject::Shape::Cube ? cubeMesh : planeMesh;
+        casters_.push_back(spawn(ecs, scene, {.mesh     = mesh,
+                                              .local    = Trs{g.center, caster.rotation, g.scale}.matrix(),
+                                              .material = std::move(material),
+                                              .isStatic = true}));
     }
-    if (s.sun) {
-        sun_ = ecs.createEntity();
-        ecs.addComponent(sun_, TransformComponent{.worldMatrix = Trs{.rotation = orientLight(s.towardSun)}.matrix()});
-        LightComponent light;
-        light.type = LightType::Directional;
-        light.color = glm::vec3(1.0f);
-        light.intensity = s.sunIrradiance;
-        ecs.addComponent(sun_, std::move(light));
-    }
-    for (const ShadowPointLight& point : s.pointLights) {
-        const EntityID e = ecs.createEntity();
-        pointLights_.push_back(e);
-        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = point.position}.matrix()});
-        LightComponent light;
-        light.type = LightType::Point;
-        light.color = glm::vec3(1.0f);
-        light.intensity = point.intensity;
-        light.range = point.range;
-        ecs.addComponent(e, std::move(light));
-    }
-}
-
-void TransmissiveShadowValidation::teardown(ECS& ecs, GpuScene&) {
-    for (EntityID e : casters_) ecs.destroyEntity(e);
-    for (EntityID e : pointLights_) ecs.destroyEntity(e);
-    if (floor_ != INVALID_ENTITY) ecs.destroyEntity(floor_);
-    if (sun_ != INVALID_ENTITY) ecs.destroyEntity(sun_);
-    casters_.clear();
-    pointLights_.clear();
-    floor_ = sun_ = INVALID_ENTITY;
+    if (s.sun) sun_ = spawn(ecs, Trs{.rotation = orientLight(s.towardSun)}.matrix(), LightComponent{.intensity = s.sunIrradiance});
+    for (const ShadowPointLight& point : s.pointLights)
+        pointLights_.push_back(spawn(ecs, Trs{.position = point.position}.matrix(),
+                                     LightComponent{.type = LightType::Point, .intensity = point.intensity, .range = point.range}));
 }
 
 CameraSetup TransmissiveShadowValidation::getDefaultCamera() const {

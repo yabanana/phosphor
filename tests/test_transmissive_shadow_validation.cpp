@@ -124,9 +124,6 @@ TEST_CASE("F15.3 tickets 14/15: casters carry exact factors; the floor is an opa
                 CHECK(g.attenuationColor[c] <= 1.0f);
             }
         }
-        f.teardown(ecs, scene);
-        CHECK(f.casters().empty());
-        CHECK(f.floor() == INVALID_ENTITY);
     }
 }
 

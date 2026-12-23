@@ -1032,7 +1032,6 @@ TEST_CASE("F16 34 k: the late bounce rig creates its emitter at its 61st update"
         CAPTURE(i);
         CHECK(bench.script().created() == (i >= 61));
     }
-    bench.teardown(ecs, scene);
 }
 
 TEST_CASE("F16 34 k: the off-screen rig really is off screen, the on-screen path is on screen") {

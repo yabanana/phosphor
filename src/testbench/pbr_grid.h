@@ -15,7 +15,6 @@ class PBRGrid final : public TestBench {
 public:
     void setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) override;
     void update(float dt, ECS& ecs) override;
-    void teardown(ECS& ecs, GpuScene& gpuScene) override;
 
     [[nodiscard]] const char* getName() const override { return "PBR Material Grid"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -23,12 +22,11 @@ public:
 private:
     static constexpr u32 GRID_SIZE = 10;
 
-    std::vector<EntityID> entities_;
     struct Sphere {
         EntityID entity;
         glm::vec3 position;
     };
-    std::vector<Sphere> spheres_; // subset for rotation
+    std::vector<Sphere> spheres_;
     float rotationAngle_ = 0.0f;
 };
 
