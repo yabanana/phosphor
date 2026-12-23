@@ -45,10 +45,11 @@ inline bool giCacheLookup(float3 point,float3 normal,constant GPUProbeGridParams
     }
     return false;
 }
-// Averages L into the entry of its key, or replaces the first lane that is not current, or else the oldest one.
+// Averages a sample into the entry of its key, or replaces the first lane that is not current, or else the oldest one.
 // A reset does not stop it: the lanes that this frame has written after the clear are current.
-inline void giCacheStore(float3 point,float3 normal,float3 L,constant GPUProbeGridParams& p,
-                         device GPURadianceCacheEntry* cache) {
+inline void giCacheStore(GPURadianceCacheSample s,constant GPUProbeGridParams& p,device GPURadianceCacheEntry* cache) {
+    const float3 point(s.position[0],s.position[1],s.position[2]),normal(s.normal[0],s.normal[1],s.normal[2]);
+    float3 L(s.radiance[0],s.radiance[1],s.radiance[2]);
     GPURadianceCacheEntry key;
     if(!all(isfinite(L)) || any(L<0.0f) || !giCacheKey(point,normal,p,key)) return;
     uint start=giCacheHash(key)%p.cacheCapacity,lane=start,oldest=0u;

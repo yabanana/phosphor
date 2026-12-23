@@ -1746,3 +1746,19 @@ arms interleaved, median of per-replica deltas, quiet gate 50 % per process).
   variants textured 0.080 / attached 0.244 / rows 0.004 ms; RT off quad 0.328 / pane 0.298 / four panes 0.898 ms; temporal -0.014 ms; forced
   overflow frame p50 6.434 / p95 6.517 ms.  Row 5's first try in the supplementary folder was VOID 3 / 3 on Spotlight (corespotlightd 143,
   mds_stores 79) and duetexpertd: the `.noindex` output folder of the rerun passed at the first attempt.
+
+## 2026-12-23: radiance cache that answers from its eighth sample (ticket 56a, M5 Max)
+
+Sponza, bench 7, 1920x1080, visibility path, RT on, ReSTIR DI, 100 warmup and 200 measured frames, `--gpu-timing-serial`, six
+rounds with the three builds in turn, AC, macOS 27.3 (26C5047e). Lowest p50 of the six runs, in ms. The machine was not quiet (CPU work of other
+builds), so the numbers show that no cost is visible; they are not acceptance evidence.
+
+| pass | GI | before 56a (e144ca35) | with 56a (8f0f3872) | eighth sample (c59481da) |
+|---|---|---|---|---|
+| Bounded radiance cache update | restir | 0.629 | 0.446 | 0.411 |
+| GI cosine candidates | restir | 2.847 | 2.772 | 2.803 |
+| Bounded radiance cache update | cache | 0.527 | 0.375 | 0.339 |
+| GI cosine candidates | cache | 2.316 | 2.256 | 2.200 |
+
+A lookup that misses shades the hit instead, and in a large scene many cells never collect eight samples. The candidate pass pays for it; Sponza shows no
+difference above the spread of the runs. Larger scenes are not measured.

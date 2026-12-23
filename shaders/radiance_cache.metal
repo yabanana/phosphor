@@ -12,10 +12,5 @@ kernel void radiance_cache_update(constant GPUProbeGridParams& p [[buffer(0)]],
     uint updateCount=min(extra.cacheUpdateCount,256u),candidateCount=extra.cacheCandidateCount;
     if(!candidateCount) return;
     uint begin=uint((ulong(p.frameIndex)*ulong(updateCount))%ulong(candidateCount));
-    for(uint c=0;c<min(updateCount,candidateCount);++c) {
-        GPURadianceCacheSample sample=candidates[(begin+c)%candidateCount];
-        giCacheStore(float3(sample.position[0],sample.position[1],sample.position[2]),
-                     float3(sample.normal[0],sample.normal[1],sample.normal[2]),
-                     float3(sample.radiance[0],sample.radiance[1],sample.radiance[2]),p,cache);
-    }
+    for(uint c=0;c<min(updateCount,candidateCount);++c) giCacheStore(candidates[(begin+c)%candidateCount],p,cache);
 }

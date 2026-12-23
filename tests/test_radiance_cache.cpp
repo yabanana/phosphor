@@ -16,6 +16,10 @@ namespace {
 
 const float3 kUp(0, 0, 1);
 
+void add(float3 point, float3 normal, float3 L, GPUProbeGridParams& p, std::vector<GPURadianceCacheEntry>& lanes) {
+    giCacheStore({{point.x, point.y, point.z}, {normal.x, normal.y, normal.z}, {L.x, L.y, L.z}}, p, lanes.data());
+}
+
 // A cache whose cells are 1 m wide. A small table makes every key compete for the same lanes.
 struct Cache {
     GPUProbeGridParams p{};
@@ -30,7 +34,7 @@ struct Cache {
         p.frameIndex = 1000;
     }
     void store(float x, float value, float3 normal = kUp, int samples = 8) {
-        for (int i = 0; i < samples; ++i) giCacheStore(float3(x, 0.5f, 0.5f), normal, float3(value), p, lanes.data());
+        for (int i = 0; i < samples; ++i) add(float3(x, 0.5f, 0.5f), normal, float3(value), p, lanes);
     }
     void sample(float x, float value, float3 normal = kUp) { store(x, value, normal, 1); }
     std::optional<float> read(float x, float3 normal = kUp) {
@@ -64,6 +68,24 @@ TEST_CASE("radiance cache: an entry answers only for its own cell and side") {
     CHECK(c.read(0.5f, -kUp) == 4.0f);
     CHECK_FALSE(c.read(2.5f));
     CHECK_FALSE(c.read(1.5f, -kUp));
+}
+
+TEST_CASE("radiance cache: every axis and every side has its own entry, and an entry keeps its colour") {
+    Cache c(64, 64);
+    c.p.spacing[0] = 8.0f, c.p.spacing[2] = 16.0f; // the smallest spacing makes the cell
+    const float3 at[] = {{0.5f, 0.5f, 0.5f}, {1.5f, 0.5f, 0.5f}, {0.5f, 1.5f, 0.5f}, {0.5f, 0.5f, 1.5f}};
+    const float3 side[] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    const auto colour = [](int i, int k) { return float3(float(i), float(k), float(10 * i + k)); };
+    for (int i = 0; i < 4; ++i)
+        for (int k = 0; k < 6; ++k)
+            for (int n = 0; n < 8; ++n) add(at[i], side[k], colour(i, k), c.p, c.lanes);
+    CHECK(c.current() == 24u);
+    for (int i = 0; i < 4; ++i)
+        for (int k = 0; k < 6; ++k) {
+            float3 L;
+            REQUIRE(giCacheLookup(at[i], side[k], c.p, c.lanes.data(), L));
+            CHECK(all(L == colour(i, k)));
+        }
 }
 
 TEST_CASE("radiance cache: an entry lives for cacheMaxAge frames of its own generation") {

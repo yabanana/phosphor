@@ -717,6 +717,7 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         float3 tn = float3(nTex.xyz) * 2.0 - 1.0;
         tn.xy *= m.normalScale;
         if (layersOn) tn = layerTn; // already rotated per layer
+        // Two calls: choosing the vector first changes the rounding of materials without a rotated slot.
         N = !layersOn && texXfHas(xf, TT_SLOT_NORMAL) ? tangentToWorld(Tn, B, N, texXfRotateOn(xf, TT_SLOT_NORMAL, tn)) : tangentToWorld(Tn, B, N, tn);
         const bool coatBlended = layersOn && (lfr.decided & MATERIAL_FEATURE_CLEARCOAT) != 0u;
         if (coatOn && (coatBlended ? lfr.f.coatHasNormal : e0.clearcoatNormalTex != INVALID_TEXTURE_INDEX)) {

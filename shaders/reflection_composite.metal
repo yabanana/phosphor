@@ -203,6 +203,7 @@ kernel void REFL_KERNEL(reflection_composite)(constant GPUReflectionComposeParam
 #endif
 #if defined(PHOSPHOR_REFL_LOBE) || defined(PHOSPHOR_REFL_MS)
                 // F15 closure round 4 / 4b: under probe reflections the lobe and "_ms" probe kernels light the multiple-scattering term with the probe radiance (like the sheen).
+                // The flag test is redundant, but without it the compiler adds the terms in another order.
                 if(any(msTerm>0)&&!((p.flags&REFLECT_COMPOSE_PROBES)&&(p.flags&REFLECT_COMPOSE_SPECULAR_MS)))
                     color+=float3(p.environment[0],p.environment[1],p.environment[2])*msTerm*as_type<float>(s.pad[0])*aoFactor;
 #endif

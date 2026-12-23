@@ -92,8 +92,8 @@ SSR quadratically spaces bounded world-distance steps, brackets a positive
 view-distance crossing and refines it before thickness validation. Background,
 invalid/offscreen depth and failed brackets become explicit misses. A reached
 SSR pixel may use the F12 cache ONLY with its secondary world point and
-geometric normal. Lookup checks full key, age and cache epoch through
-gi_cache_common.h. Cache RGB is the reflected RADIANCE of the surface, never
+geometric normal. Lookup checks full key, age, cache epoch and the number of
+samples through gi_cache_common.h. Cache RGB is the reflected RADIANCE of the surface, never
 DDGI irradiance: the reader adds its share of the emission of the surface it
 hit, or a lamp would reflect as black. A cache miss uses the
 pre-reflection screen image; missing geometry goes to probe/environment.

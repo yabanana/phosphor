@@ -152,6 +152,8 @@ probeLimit entries and chooses stale/empty lanes first, otherwise oldest
 entry in that window. Epoch reset physically clears storage so wrap/reused
 generation cannot resurrect old values. Modular ages are valid only while
 maxAge <2^31. RGB is finite/nonnegative, sample count bounded (shader64).
+An entry answers from its eighth sample on. Before that the lookup is a miss,
+because all the pixels of the cell would share the noise of the first samples.
 
 Correctness-first GPU update dispatches ONE lane, at most256 rotating samples
 per frame, bounded probing. This intentionally serial baseline has no speed
