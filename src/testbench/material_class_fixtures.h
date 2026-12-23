@@ -5,6 +5,7 @@
 
 #include "renderer/material_class_manifest.h"
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,12 +14,9 @@ namespace phosphor::matclass {
 
 /// The fixture families: "material" (MaterialValidation::scenarios()), "transmission", "shadow" and "terrain".
 [[nodiscard]] std::vector<std::string> fixtureFamilies();
-/// Scenarios of a family, in declaration order.
-[[nodiscard]] std::vector<std::string> fixtureScenarios(std::string_view family);
-/// Sets the fixture bench up (throws std::invalid_argument for an unknown family or scenario), syncs a SceneStore and
-/// returns its entry named "<family>:<scenario>".
-[[nodiscard]] SceneEntry exportFixtureScene(std::string_view family, std::string_view scenario);
-/// One manifest per family (scenes in declaration order).
+/// Scenarios of a family, in declaration order (throws std::invalid_argument for an unknown family).
+[[nodiscard]] std::span<const std::string_view> fixtureScenarios(std::string_view family);
+/// One manifest per family: an entry named "<family>:<scenario>" for each of its scenarios, in the same order.
 [[nodiscard]] Manifest exportFixtureFamily(std::string_view family);
 
 } // namespace phosphor::matclass

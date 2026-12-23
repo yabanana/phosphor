@@ -53,7 +53,8 @@ int main(int argc, char** argv) {
         }
         if (mode == "list" && argc == 2) {
             for (const std::string& family : matclass::fixtureFamilies())
-                for (const std::string& s : matclass::fixtureScenarios(family)) std::printf("%s:%s\n", family.c_str(), s.c_str());
+                for (const std::string_view s : matclass::fixtureScenarios(family))
+                    std::printf("%s:%.*s\n", family.c_str(), static_cast<int>(s.size()), s.data());
             return 0;
         }
         if (mode == "validate" && argc == 3) {

@@ -189,8 +189,8 @@ TEST_CASE("F15.2 generated table covers every fixture class, union and the all-l
     std::set<u32> masks;
     u32 scenes = 0;
     for (const std::string& family : matclass::fixtureFamilies()) {
-        for (const std::string& name : matclass::fixtureScenarios(family)) {
-            const matclass::SceneEntry e = matclass::exportFixtureScene(family, name);
+        const matclass::Manifest manifest = matclass::exportFixtureFamily(family);
+        for (const matclass::SceneEntry& e : manifest.scenes) {
             ++scenes;
             CHECK_MESSAGE(e.classes.size() <= gen::kActiveClassBudget, e.name);
             if (e.unionMask) CHECK_MESSAGE(gen::isArchivedPermutation(e.unionMask), e.name);
