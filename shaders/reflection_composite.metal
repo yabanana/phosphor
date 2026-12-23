@@ -111,14 +111,15 @@ kernel void REFL_KERNEL(reflection_composite)(constant GPUReflectionComposeParam
     if(all(pixel<uint2(p.width,p.height))){const GPUDISurface s=surfaces[pixel.y*p.width+pixel.x];
         if(s.valid){if(p.flags&REFLECT_COMPOSE_EXCLUDE_EMISSION)color=max(color-unpackEmission3(s.pad[1]),0.0f);
             // ADR-0006: the base diffuse receives 1 - E of the dielectric specular layer.
-            // F13.1 (C22-D3, found in F15): a shading normal that faces away from the viewer (the silhouette ring of a tessellated smooth surface,
-            // N.V < 0 while the geometric N.V > 0) has NO specular estimate: reflectionSpecularBRDF, reflectionLobeWeight and the refraction sample
-            // all reject N.V <= 0.  The diffuse base then keeps its full weight: it must not give up 1 - E to a layer that returns nothing
-            // (the ring pixel lost both, 0.17 against 0.46).
+            // A shading normal can face away from the viewer (the silhouette ring of a tessellated smooth surface: N.V < 0 while the geometric
+            // N.V > 0).  Traced reflections and the refraction sample reject such a pixel, so its diffuse base keeps its full weight.  The probe
+            // kernel returns E and the declared transmission there too, so the base gives up its share as everywhere else.  Neither returns the
+            // multiple-scattering term.
             const float nvRaw=dot(normalize(diVec(s.shadingNormal)),normalize(diVec(s.viewDirection)));
             const bool noSpecularEstimate=!(nvRaw>0.0f);
+            const bool fullDiffuse=noSpecularEstimate&&!(p.flags&REFLECT_COMPOSE_SHEEN_FROM_PROBE);
             const float envNV=max(nvRaw,1e-4f);
-            float envDiffuse=noSpecularEstimate?1.0f:bsdfEnvDiffuseWeight(s.roughness,envNV,phosphor::DfgTable);
+            float envDiffuse=fullDiffuse?1.0f:bsdfEnvDiffuseWeight(s.roughness,envNV,phosphor::DfgTable);
             // F15 closure (--specular-ms): F_ms (1 - E(N.V)) of the multiple-scattering lobe, the environment / GI form (added next to the diffuse
             // ambient below, like the sheen term).  The base kernel handles the base pixels; the lobe kernel (below) every pixel.
 #if defined(PHOSPHOR_REFL_LOBE) || defined(PHOSPHOR_REFL_MS)
@@ -135,7 +136,7 @@ kernel void REFL_KERNEL(reflection_composite)(constant GPUReflectionComposeParam
             float3 thinTerm=float3(0); // F15.1 (ticket 16): w color (1 - metallic) (1 - E_d) (1 - 0.16 N.V), the transmitted diffuse (radiance / pi at -N)
             // F15.1 (ticket 08): extended pixels receive 1 - max(E_dielectric) of their own specular lobe.
             {const auto lobe=REFL_LOBE(p.flags,REFLECT_COMPOSE_LOBE_GUIDE_VALID,pixel.y*p.width+pixel.x,s);
-                if(lobe.extended&&!noSpecularEstimate){
+                if(lobe.extended&&!fullDiffuse){
                     if(lobe.aniso){ // F15.1 (ticket 11, round 3): the diffuse complement of the anisotropic lobe from its own directional albedo (A, B), the exact split sum
                         const float3 an_n=normalize(diVec(s.shadingNormal)),an_v=normalize(diVec(s.viewDirection));
                         const float2 ab=bsdfAnisoEnvAB(reflectionAnisoFrame(s,an_n,lobe),an_v,envNV,s.roughness,lobe.anisoStrength,phosphor::AnisoTable);
@@ -150,7 +151,7 @@ kernel void REFL_KERNEL(reflection_composite)(constant GPUReflectionComposeParam
                 const float envDiffuseBase=envDiffuse; // F15.3 closure (ticket 16): before the coat / sheen / transmission scalings
                 // F15.1 (ticket 09): the diffuse under a coat receives 1 - c F_c(|V.Nc|).
                 // F15.1 (ticket 13): the diffuse base of a transmissive material is mixed by 1 - t.
-                if(lobe.trans&&!noSpecularEstimate)envDiffuse*=1.0f-lobe.transFactor; // no refraction sample either at N.V <= 0: the transmitted share is not released
+                if(lobe.trans&&!fullDiffuse)envDiffuse*=1.0f-lobe.transFactor;
                 float coatAtt=1.0f;
                 if(lobe.coat){coatAtt=bsdfAboveBase(lobe.coatFactor,lobe.coatNormal,normalize(diVec(s.viewDirection)),1.0f);envDiffuse*=coatAtt;}
                 // F15.1 (ticket 10): the diffuse under a sheen layer receives 1 - max3(S) E(N.V) (view-only form); the sheen term
