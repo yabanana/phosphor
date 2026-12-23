@@ -1,7 +1,7 @@
 #pragma once
 // Rigs, frozen commands and text scans shared by tests/test_decal_*.cpp.
 
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "../null_texture_manager.h"
 #include "pipeline/forward_variants.h"
 #include "pipeline/pipeline_desc.h"

@@ -7,7 +7,7 @@ from snapshot import sources
 
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]')
 APPLE = ("Metal/", "QuartzCore/", "MetalFX/", "Foundation/", "AppKit/", "Cocoa/", "MetalKit/")
-PORTABLE = ("src/core/", "src/renderer/", "src/rendergraph/", "src/scene/", "src/diagnostics/",
+PORTABLE = ("src/core/", "src/options/", "src/renderer/", "src/rendergraph/", "src/scene/", "src/diagnostics/",
             "src/testbench/", "src/pipeline/")
 COMMENT = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', re.S)
 

@@ -46,7 +46,6 @@ const std::vector<std::pair<std::string, IdList>>& literalEntries() {
           "no_decals_on_blended_surfaces",
           "no_depth_or_motion_written",
           "lit_blended_surfaces_not_under_metalfx_temporal",
-          "metalfx_temporal_denoised_composited_with_reactive_1",
           "runtime_blend_edit_held_until_pipelines_final_counted",
           "legacy_forward_path_renders_opaque",
           "csm_lookup_on_transparent_fragments_single_cascade_no_blend"}},
@@ -65,7 +64,6 @@ const std::vector<std::pair<std::string, IdList>>& literalEntries() {
           "liquid_thickness_from_one_scene_depth_lookup_exact_for_plane_parallel_layer",
           "liquid_depth_lookup_at_own_pixel_not_refracted_texel",
           "glass_opaque_to_ao_gi_fog_reflection_rays",
-          "refused_with_metalfx_temporal_denoised",
           "not_validated_under_metalfx_temporal",
           "raster_transport_under_fog_measured_not_validated"}},
         {"dispersion",
@@ -128,8 +126,7 @@ const std::vector<std::pair<int, IdList>>& specCoverage() {
         {1, {"blending_array_exact_up_to_4_fragments_per_pixel", "beyond_4_farthest_rows_merged_weakly_order_dependent_counted"}},
         {2, {"lighting_sun_one_unfiltered_shadow_ray", "local_lights_unshadowed_at_most_8_nearest",
              "no_restir_rt_reflections_probes_or_emissive_triangle_lights", "lite_shadow_rays_see_glass_opaque"}},
-        {3, {"no_aerial_perspective", "excluded_inside_or_above_cloud_layer", "metalfx_temporal_denoised_composited_with_reactive_1",
-             "refused_with_metalfx_temporal_denoised"}},
+        {3, {"no_aerial_perspective", "excluded_inside_or_above_cloud_layer"}},
         {4, {"one_refraction_at_entry_exit_from_thickness_hint_times_instance_scale", "one_pyramid_sample_roughness_lod",
              "no_transparents_in_the_refraction", "scalar_transmittance_for_what_is_behind"}},
         {5, {"liquid_thickness_from_one_scene_depth_lookup_exact_for_plane_parallel_layer"}},
@@ -193,7 +190,7 @@ std::string completeness(const std::vector<std::pair<std::string, std::string>>&
             if (it->second.size() != 1) return "id " + id + " is in " + std::to_string(it->second.size()) + " entries";
         }
     }
-    if (total != 78) return "the literal list holds " + std::to_string(total) + " ids, expected 78";
+    if (total != 76) return "the literal list holds " + std::to_string(total) + " ids, expected 76";
     for (const std::string& id : fallbackOnlyIds())
         if (owners.count(id)) return "fallback-only id " + id + " is present";
     for (const std::string& id : retiredIds())
@@ -203,20 +200,20 @@ std::string completeness(const std::vector<std::pair<std::string, std::string>>&
 
 } // namespace
 
-TEST_CASE("F16 03 support: the literal list holds 78 distinct ids in the ticket's per-entry counts") {
+TEST_CASE("F16 03 support: the literal list holds 76 distinct ids in the ticket's per-entry counts") {
     std::set<std::string> distinct;
     std::map<std::string, size_t> counts;
     for (const auto& [name, ids] : literalEntries()) {
         counts[name] = ids.size();
         for (const std::string& id : ids) distinct.insert(id);
     }
-    CHECK(counts["alphaBlend"] == 27);       // the row's 27 plus csm_lookup_on_transparent_fragments_single_cascade_no_blend (15b), minus the
+    CHECK(counts["alphaBlend"] == 26);       // the row's 27 plus csm_lookup_on_transparent_fragments_single_cascade_no_blend (15b), minus the
                                              // retired indexed_overflow_frames_not_sorted_back_to_front (F16 closure OIT5)
-    CHECK(counts["rasterTransport"] == 17);  // the row's 16 live ids plus raster_transport_under_fog_measured_not_validated (26b)
+    CHECK(counts["rasterTransport"] == 16);  // the row's 16 live ids plus raster_transport_under_fog_measured_not_validated (26b)
     CHECK(counts["dispersion"] == 3);
     CHECK(counts["particles"] == 15);
     CHECK(counts["decals"] == 16);
-    CHECK(distinct.size() == 78);
+    CHECK(distinct.size() == 76);
     CHECK(literalEntries().front().second.back() == "csm_lookup_on_transparent_fragments_single_cascade_no_blend"); // appended last
     CHECK(literalEntries()[1].second.back() == "raster_transport_under_fog_measured_not_validated");                // appended last
 }
@@ -295,10 +292,7 @@ TEST_CASE("F16 03 support: the materials JSON is v3 with a systems array, per-ma
 }
 
 TEST_CASE("F16 03 support: the entries of the older features are untouched by the new ids") {
-    // F16 ticket 44b (D02): the F15 transmission entry no longer declares the CSM static-cache id (the transmittance map is drawn every
-    // frame with --shadow-cache on since the F15 closure); its whole id list is checked by the case "F16 44b support" below.
     const std::string transmission = currentSupportTable().features[static_cast<u32>(MaterialFeature::Transmission)].approximation;
-    CHECK(transmission.find("csm_static_cache_keeps_casters_opaque") == std::string::npos);
     CHECK(transmission.find("rt_shadow_rays_attenuate_through_glass_straight_line") != std::string::npos);
 }
 

@@ -4623,7 +4623,7 @@ class Battery:
         return commit
 
     def marker_presets_tool(self, commit, placeholder=True):
-        """The user-presets tool of a marker build: the marker tree's own, or the phase's when the commit predates it (pre-f15-cache: an F15
+        """The user-presets tool of a marker build: the marker tree's own, or the phase's when the commit predates it (an older
         commit plus the F16-B0 CMakePresets.json, whose hidden base presets the phase tool's presets inherit)."""
         code, _ = self.git("cat-file", "-e", f"{commit}:{MARKER_PRESETS_TOOL}")
         if placeholder:
@@ -5804,7 +5804,6 @@ def row_20(battery):
 def row_21(battery):
     return [builtin_step("21.1", "no 124-byte in shaders and src", "no-124"),
             Step(id="21.2", row=21, name="gate 44A-FIXTURE", kind="gate-direct", args={"ticket": "44a", "gate": "44A-FIXTURE"}),
-            command_step("21.3", "f15_glass_receiver_check cache", ["{U}", "tools/f15_glass_receiver_check.py", "--run", "--only", "cache", "--binary", "{BIN}", "--out", "{STEP}"]),
             builtin_step("21.4", "row-21 coverage by row-18 keys", "covered",
                          args={"patterns": [r"^particles-pool", r"^decal-mask-64", r"^dec-(attach|order)", r"depth-copy|opaque-depth", r"^oit-partial-render", r"^guide-"]})]
 

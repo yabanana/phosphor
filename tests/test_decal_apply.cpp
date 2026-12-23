@@ -1,9 +1,9 @@
 // F16 ticket 38b1: constant decals in the base-module resolve and the guides kernel.  Portable doctests (no GPU): the shared blend maths
 // of renderer/decal_apply.h and the decal bench rigs of the decal stage.  Every literal is typed from the ticket or the brief, never
 // produced by the code under test.
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/decal_apply.h"
 #include "renderer/decal_mask.h"
 #include "renderer/decal_math.h"

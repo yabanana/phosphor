@@ -2,9 +2,9 @@
 // textured blend and the one row loop of decal_apply.h, the rigs and procedural textures of the decal bench, the descriptor of the
 // quad-derivative control, the launcher, and the source scans of the decal module.  Every literal is typed from the ticket or the brief
 // (.scratch/f16/briefs/39.md), never produced by the code under test.
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "pipeline/forward_variants.h"
 #include "pipeline/pipeline_desc.h"
 #include "renderer/decal_apply.h"
@@ -1121,7 +1121,7 @@ bool lanePlacementOk(const std::string& text) {
     const size_t end = firstStarting(lines, "void Engine::", begin + 1);
     size_t early = lines.size();
     for (size_t i = begin; i < end; ++i)
-        if (lines[i].find("options_.adaptiveShading) return;") != std::string::npos) {
+        if (lines[i].find("if (!available) return;") != std::string::npos) {
             early = i;
             break;
         }
@@ -1159,7 +1159,7 @@ TEST_CASE("F16 39 T11: the quad-derivative block sits in the guides kernel after
     const size_t setAt = static_cast<size_t>(std::find(laneLines.begin(), laneLines.end(), std::string(kSetBitsLine)) - laneLines.begin());
     size_t early = laneLines.size();
     for (size_t i = 0; i < laneLines.size() && early == laneLines.size(); ++i)
-        if (laneLines[i].find("options_.adaptiveShading) return;") != std::string::npos) early = i;
+        if (laneLines[i].find("if (!available) return;") != std::string::npos) early = i;
     REQUIRE(setAt < laneLines.size());
     REQUIRE(early < laneLines.size());
     std::vector<std::string> before = laneLines;

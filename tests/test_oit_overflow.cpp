@@ -6,7 +6,7 @@
 // the existing doctests or the brief (.scratch/f16/briefs/10.md); none is produced by the code under test.  No GPU.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "renderer/gpu_types.h"
 #include "renderer/oit_composite_math.h"
 #include "renderer/oit_layout.h"

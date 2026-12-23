@@ -1,9 +1,9 @@
 // F16 ticket 38b2: decals in the exact-module resolve and the material-binning classes.  Portable doctests (no GPU): the descriptor mapping
 // (the exact-decal module), the one composition FeaturePipelines serves, the twins every resolve site needs, the test-only control, the
 // four feature rigs and the source scans.  Every literal is typed from the ticket or the brief, never produced by the code under test.
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "pipeline/forward_variants.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
@@ -456,81 +456,42 @@ TEST_CASE("F16 38b2: the guides kernel is served by the decal module in every sc
 namespace {
 
 // The message of the refusal, or an empty string when `value` is accepted.
-std::string refusal(const char* value, const LaunchOptions& options) {
+std::string refusal(const char* value, bool decalsAvailable, bool materialBinning) {
     try {
-        (void)decalClassNoMarker(value, options);
+        (void)decalClassNoMarker(value, decalsAvailable, materialBinning);
     } catch (const std::invalid_argument& e) {
         return e.what();
     }
     return std::string();
 }
 
-LaunchOptions parsedOptions(const std::vector<std::string>& command) {
-    LaunchOptions o;
-    std::string error;
-    const bool ok = parseArgs(command, o, error);
-    CAPTURE(error);
-    REQUIRE(ok);
-    return o;
-}
-
 } // namespace
 
 TEST_CASE("F16 38b2: decalClassNoMarker accepts only 1, only where the decal module exists and binning is on") {
-    std::vector<std::string> command = frozenCommand("decal-footprint-unlit", 'U', "hdr", 127, {});
-    command.insert(command.end() - 2, {"--material-binning", "on"}); // before --report out/report.json
-    const LaunchOptions ok = parsedOptions(command);
-    REQUIRE(ok.visibility);
-    REQUIRE(ok.decals);
-    REQUIRE(ok.materialBinning);
-    REQUIRE_FALSE(ok.tileResolve);
-    REQUIRE_FALSE(ok.adaptiveShading);
-    REQUIRE_FALSE(ok.graphScenario.has_value());
-
-    std::vector<LaunchOptions> flips(6, ok);
-    flips[0].decals = false;
-    flips[1].visibility = false;
-    flips[2].tileResolve = true;
-    flips[3].adaptiveShading = true;
-    flips[4].graphScenario = 0u;
-    flips[5].materialBinning = false;
-
     // Unset: false everywhere.
-    CHECK_FALSE(decalClassNoMarker(nullptr, ok));
-    CHECK_FALSE(decalClassNoMarker("", ok));
-    for (const LaunchOptions& f : flips) {
-        CHECK_FALSE(decalClassNoMarker(nullptr, f));
-        CHECK_FALSE(decalClassNoMarker("", f));
+    for (const bool available : {false, true}) {
+        for (const bool binning : {false, true}) {
+            CHECK_FALSE(decalClassNoMarker(nullptr, available, binning));
+            CHECK_FALSE(decalClassNoMarker("", available, binning));
+        }
     }
-    CHECK(decalClassNoMarker("1", ok));
+    CHECK(decalClassNoMarker("1", true, true));
 
     // Refused values.
     for (const char* value : {"0", "yes"}) {
         CAPTURE(value);
-        const std::string what = refusal(value, ok);
-        CHECK_FALSE(what.empty());
+        const std::string what = refusal(value, true, true);
         CHECK(what.find("PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER") != std::string::npos);
         CHECK(what.find("must be 1") != std::string::npos);
     }
     // Refused where the decal module does not exist.
-    for (size_t i = 0; i < 5; ++i) {
-        CAPTURE(i);
-        const std::string what = refusal("1", flips[i]);
-        CHECK_FALSE(what.empty());
-        CHECK(what.find("PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER") != std::string::npos);
-        CHECK(what.find("decal module") != std::string::npos);
-    }
+    const std::string noModule = refusal("1", false, true);
+    CHECK(noModule.find("PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER") != std::string::npos);
+    CHECK(noModule.find("decal module") != std::string::npos);
     // Refused without binning.
-    {
-        const std::string what = refusal("1", flips[5]);
-        CHECK_FALSE(what.empty());
-        CHECK(what.find("PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER") != std::string::npos);
-        CHECK(what.find("--material-binning on") != std::string::npos);
-    }
-    // Control: the parsed command without --material-binning on is refused, the same command with it accepted (one option decides).
-    const LaunchOptions without = parsedOptions(frozenCommand("decal-footprint-unlit", 'U', "hdr", 127, {}));
-    CHECK_FALSE(refusal("1", without).empty());
-    CHECK(refusal("1", ok).empty());
+    const std::string noBinning = refusal("1", true, false);
+    CHECK(noBinning.find("PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER") != std::string::npos);
+    CHECK(noBinning.find("--material-binning on") != std::string::npos);
 }
 
 // ---- B8 (first part): the rig names ------------------------------------------------------------------------------------------------

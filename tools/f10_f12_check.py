@@ -40,9 +40,7 @@ def jobs(app, out, frames=64):
                        'state': 'NOT_EXECUTED'})
     add('f10_offscreen_caster', ['--bench','6','--lighting-scene','offscreen-caster','--shadows','csm'], frame=frames-1)
     add('f10_indexed_floor', ['--bench','6','--lighting-scene','offscreen-caster','--shadows','csm','--force-family','apple9'], frame=frames-1)
-    add('f10_cache', ['--bench','6','--lighting-scene','cache-stress','--shadows','csm','--shadow-cache','on'], frame=frames-1)
     add('f10_caster_negative', ['--bench','6','--lighting-scene','offscreen-caster','--shadows','csm','--debug-lighting-corrupt','caster'], True)
-    add('f10_cache_negative', ['--bench','6','--lighting-scene','cache-stress','--shadows','csm','--shadow-cache','on','--debug-lighting-corrupt','cache'], True)
     add('f10_solar_bias', ['--bench','6','--lighting-scene','shadow-bias','--shadows','rt','--contact-shadows','on'], frame=frames-1)
     add('f10_solar_bias_negative', ['--bench','6','--lighting-scene','shadow-bias','--shadows','rt','--contact-shadows','on','--debug-lighting-corrupt','bias'], frame=frames-1,
         quality_control={'kind':'image_oracle_negative','positive_job':'f10_solar_bias',
@@ -150,7 +148,6 @@ def evaluate(job, status, text, report):
         'gi':option(job['argv'], '--gi', 'off'),
         'seed':int(option(job['argv'], '--lighting-seed', '1')),
         'contact':option(job['argv'], '--contact-shadows', 'off') == 'on',
-        'shadow_cache':option(job['argv'], '--shadow-cache', 'off') == 'on',
         'preset':'reduced' if option(job['argv'], '--force-family') == 'apple9'
                  else option(job['argv'], '--lighting-preset', 'full'),
     }
@@ -244,7 +241,7 @@ def self_test():
             return {'schema_version':10,'frames':4,'lighting':{
                 'shadows':option(job['argv'],'--shadows','off'), 'direct':option(job['argv'],'--lighting','legacy'),
                 'gi':option(job['argv'],'--gi','off'), 'seed':1,'contact':option(job['argv'],'--contact-shadows','off')=='on',
-                'shadow_cache':False,'preset':'full','checks':checks,'failures':failed}}
+                'preset':'full','checks':checks,'failures':failed}}
         status = {'returncode':0,'exit_marker':0,'timed_out':False,'signal':None,'failures':[]}
         clean = ''.join(f'LIGHTING check frame {i} | PASS\n' for i in range(4))+'EXIT 0\n'
         bad = ''.join(f'LIGHTING check frame {i} | FAIL\n' for i in range(4))+'EXIT 1\n'

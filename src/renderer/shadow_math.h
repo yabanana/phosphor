@@ -115,14 +115,15 @@ SHADOW_FN float shadowFilterWeight(const SHADOW_AS GPUShadowParams& p, GPUShadow
            (0.125f + 0.375f * (strength < 1.0f ? strength : 1.0f));
 }
 // The same exact identity and geometric rejection contract is used by CPU
-// oracle tests and the GPU. Without prior object transforms, a surface that
+// oracle tests and the GPU. A history buffer belongs to one view and is reset
+// when the sun direction, the casters or their materials change, so a record
+// names only its surface. Without prior object transforms, a surface that
 // leaves its own plane is rejected.
 template <typename History>
 SHADOW_FN bool shadowHistoryMatches(const SHADOW_AS GPUShadowParams& p,
                                    GPUShadowSurface s, History h) {
     if (!s.valid || !h.valid || !(p.flags & SHADOW_FLAG_HISTORY_VALID) ||
-        s.slot != h.slot || s.generation != h.generation || p.viewID != h.viewID ||
-        p.lightID != h.lightID || p.lightRevision != h.lightRevision || p.sceneRevision != h.sceneRevision)
+        s.slot != h.slot || s.generation != h.generation)
         return false;
     const float nd=s.geometricNormal[0]*h.geometricNormal[0]+s.geometricNormal[1]*h.geometricNormal[1]+
                    s.geometricNormal[2]*h.geometricNormal[2];
@@ -186,18 +187,18 @@ SHADOW_FN bool shadowCasterTransmissive(u32 materialFlags, u32 extensionIndex, f
            extensionIndex != MATERIAL_EXTENSION_INVALID;
 }
 /// F16 ticket 18b (decision 10): a blended caster (MATERIAL_FLAG_BLEND, glTF alphaMode BLEND) casts its coverage 1 - a into the CSM
-/// transmittance map and is never in the CSM depth maps (shaders/shadows.metal, shaders/shadow_cache.metal); it is tested before
+/// transmittance map and is never in the CSM depth maps (shaders/shadows.metal); it is tested before
 /// shadowCasterTransmissive (a blended AND transmissive caster is blended only).
 SHADOW_FN bool shadowCasterCoverage(u32 materialFlags) { return (materialFlags & MATERIAL_FLAG_BLEND) != 0u; }
 /// F16 ticket 18b: a blended caster activates the CSM transmittance map (shadow_passes.cpp fullCasterBounds) only with a positive base
 /// alpha (GPUMaterial::baseColor[3], the first factor of its coverage a): with base alpha <= 0 (or NaN) every coverage is <= 0, it adds
 /// nothing to the map and turns on no map (nor F15's receiver-plane bias); it still stays out of the depth maps (shadowCasterCoverage).
 SHADOW_FN bool shadowCoverageActivates(u32 materialFlags, float baseAlpha) { return shadowCasterCoverage(materialFlags) && baseAlpha > 0.0f; }
-/// F16 ticket 18b: GPUShadowParams::corruption.  The --debug-lighting-corrupt value 1..4 (the F10 / F15 shadow controls; its values above 4
+/// F16 ticket 18b: GPUShadowParams::corruption.  The --debug-lighting-corrupt value 1..3 (the F10 / F15 shadow controls; its values above 3
 /// belong to the lighting passes and leave 0 here, as before), else SHADOW_CORRUPT_BLEND_DEPTH for --debug-transparency-corrupt caster-opaque
 /// on the cascaded path (the SHD-2 control: blended casters stay in the depth maps and skip the transmittance map), else SHADOW_CORRUPT_NONE.
 SHADOW_FN u32 shadowCorruption(u32 debugLightingCorrupt, bool cascaded, u32 transparencyCorrupt) {
-    if (debugLightingCorrupt != 0u && debugLightingCorrupt <= 4u) return debugLightingCorrupt;
+    if (debugLightingCorrupt != 0u && debugLightingCorrupt <= SHADOW_CORRUPT_HISTORY) return debugLightingCorrupt;
     return cascaded && transparencyCorrupt == TRANSPARENCY_CORRUPT_CASTER_OPAQUE ? SHADOW_CORRUPT_BLEND_DEPTH : SHADOW_CORRUPT_NONE;
 }
 /// Distance along the light direction from the FAR plane of the cascade (reverse-Z depth 0) to a fragment of reverse-Z depth `z`: it grows

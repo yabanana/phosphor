@@ -276,7 +276,6 @@ u32 materialIndexOf(const World20a& w, const char* name) {
     REQUIRE_MESSAGE(index.has_value(), name);
     return index.value_or(0u);
 }
-bool sameQuat(const glm::quat& a, const glm::quat& b) { return a.w == b.w && a.x == b.x && a.y == b.y && a.z == b.z; }
 bool sameVec(const glm::vec3& a, const glm::vec3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
 
 // --- M7 - M9: source scans -----------------------------------------------------------------------------------------------------------
@@ -288,15 +287,14 @@ const char* const KERNEL_HEAD =
     "uint2gid[[thread_position_in_grid]]){"; // F16 ticket 17: the depth and fog slots of the control
 const char* const KERNEL_REACTIVE =
     "if((params.flags&TRANSPARENCY_PARAM_REACTIVE)!=0u&&gid.x<reactiveOut.get_width()&&gid.y<reactiveOut.get_height()){"
-    "constboolcoverage=(params.flags&TRANSPARENCY_PARAM_REACTIVE_COVERAGE)!=0u;"
-    "reactiveOut.write(float4(oitReactiveValue(reactiveIn.read(gid).r,t,params.reactiveLimit,coverage),0.0f,0.0f,0.0f),gid);}";
+    "reactiveOut.write(float4(oitReactiveValue(reactiveIn.read(gid).r,t,params.reactiveLimit),0.0f,0.0f,0.0f),gid);}";
 const char* const KERNEL_IDENTITY = "if(oitCompositeIdentity(r,g,b,t))return;";
 
 bool compositeKernelOk(const std::string& code) {
     if (countOf(code, KERNEL_HEAD) != 1) return false;
     const std::string body = bodyAfter(code, KERNEL_HEAD);
     return inOrderOnce(body, {"constfloatt=float(c.a);", KERNEL_REACTIVE, KERNEL_IDENTITY, "hdr.write("}) &&
-           countOf(code, "reactiveOut.write(") == 1 && countOf(code, "reactiveIn.read(") == 1 && countOf(code, "params.") == 5 &&
+           countOf(code, "reactiveOut.write(") == 1 && countOf(code, "reactiveIn.read(") == 1 && countOf(code, "params.") == 4 &&
            countOf(code, "TF_COMPOSITE_REACTIVE_IN==3&&TF_COMPOSITE_REACTIVE_OUT==4") == 1;
 }
 
@@ -328,16 +326,16 @@ bool moduleReactiveOk(const std::string& code, const std::string& header) {
 const char* const LANE_PASSES = "voidEngine::addF16TransparencyPasses(){";
 const char* const LANE_PREPARE = "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){";
 const char* const LANE_MODE =
-    "params.reactive=transparencyReactiveMode(options_.temporalUpscale,denoised_&&denoised_->ready(),options_.debugTransparencyCorrupt);";
+    "params.reactive=transparencyReactiveMode(options_.temporalUpscale,options_.debugTransparencyCorrupt);";
 const char* const LANE_IN = "draw.reactive=visibility_->reactiveMask();";
 const char* const LANE_ADD_20A =
     "visibility_->replaceColor(transparency_->addToGraph(frameGraph_,visibility_->color(),visibility_->depth(),draw));";
 const char* const LANE_REPLACE = "if(transparency_->reactiveOut().valid())visibility_->replaceReactive(transparency_->reactiveOut());";
 
-bool laneReactiveOk(const std::string& code, const std::string& raw) {
+bool laneReactiveOk(const std::string& code) {
     return inOrderOnce(bodyAfter(code, LANE_PREPARE), {LANE_MODE, "transparency_->prepareFrame(facts,params);"}) &&
            inOrderOnce(bodyAfter(code, LANE_PASSES), {LANE_IN, LANE_ADD_20A, LANE_REPLACE}) && countOf(code, "replaceReactive(") == 1 &&
-           countOf(code, "transparencyReactiveMode(") == 1 && countOf(raw, "#include \"platform/metal/metalfx_denoise.h\"") == 1;
+           countOf(code, "transparencyReactiveMode(") == 1;
 }
 
 const char* const VIS_REPLACE = "voidreplaceReactive(rg::TextureRefvalue){composedReactive_=value;}";
@@ -353,63 +351,49 @@ bool visibilityReactiveOk(const std::string& header) {
 
 TEST_CASE("F16 20a M1: the reactive rule under blended coverage (shared C++ / MSL)") {
     const float limit = TRANSPARENCY_REACTIVE_LIMIT;
-    // The MetalFX temporal scaler: max(existing, min(1 - T, 0.9)); T of pane-room's panes in half precision: A 0.5, B half(0.2), A over B.
-    CHECK(oitReactiveValue(0.0f, 0.5f, limit, false) == 0.5f);
-    CHECK(oitReactiveValue(0.0f, 0.199951171875f, limit, false) == 0.800048828125f);
-    CHECK(oitReactiveValue(0.0f, 0.0999755859375f, limit, false) == 0.9f);
-    CHECK(oitReactiveValue(0.75f, 0.5f, limit, false) == 0.75f);
-    CHECK(oitReactiveValue(1.0f, 0.5f, limit, false) == 1.0f);
-    CHECK(oitReactiveValue(0.25f, 1.0f, limit, false) == 0.25f);
+    // max(existing, min(1 - T, 0.9)); T of pane-room's panes in half precision: A 0.5, B half(0.2), A over B.
+    CHECK(oitReactiveValue(0.0f, 0.5f, limit) == 0.5f);
+    CHECK(oitReactiveValue(0.0f, 0.199951171875f, limit) == 0.800048828125f);
+    CHECK(oitReactiveValue(0.0f, 0.0999755859375f, limit) == 0.9f);
+    CHECK(oitReactiveValue(0.75f, 0.5f, limit) == 0.75f);
+    CHECK(oitReactiveValue(1.0f, 0.5f, limit) == 1.0f);
+    CHECK(oitReactiveValue(0.25f, 1.0f, limit) == 0.25f);
     // Ticket 03's reactive-limit-1: min(1 - T, 1).
-    CHECK(oitReactiveValue(0.0f, 0.0999755859375f, 1.0f, false) == 0.9000244140625f);
-    // The MetalFX temporal denoised scaler (owner item B3): 1 wherever 1 - T > 0, else `existing`.
-    CHECK(oitReactiveValue(0.0f, 0.5f, 1.0f, true) == 1.0f);
-    CHECK(oitReactiveValue(0.0f, 0.99951171875f, 1.0f, true) == 1.0f);
-    CHECK(oitReactiveValue(0.75f, 1.0f, 1.0f, true) == 0.75f);
-    CHECK(oitReactiveValue(0.0f, 1.0f, 1.0f, true) == 0.0f);
+    CHECK(oitReactiveValue(0.0f, 0.0999755859375f, 1.0f) == 0.9000244140625f);
     // The product the resolve stores for A over B (09a's oitResolveStep in float of the rows' half transmittances) is exact.
     CHECK(oitResolveStep(oitResolveStep(oitResolveBegin(), 0.0f, 0.0f, 0.0f, 0.5f), 0.0f, 0.0f, 0.0f, 0.199951171875f).t == 0.0999755859375f);
 }
 
 TEST_CASE("F16 20a M2: the frame's reactive rule") {
     using R = TransparencyReactive;
-    CHECK(transparencyReactiveMode(true, false, TRANSPARENCY_CORRUPT_NONE) == R::Temporal);
-    CHECK(transparencyReactiveMode(false, true, TRANSPARENCY_CORRUPT_NONE) == R::Denoised);
-    CHECK(transparencyReactiveMode(false, false, TRANSPARENCY_CORRUPT_NONE) == R::Off);
-    CHECK(transparencyReactiveMode(true, false, TRANSPARENCY_CORRUPT_REACTIVE_OFF) == R::Off);
-    CHECK(transparencyReactiveMode(false, true, TRANSPARENCY_CORRUPT_REACTIVE_OFF) == R::Off);
-    CHECK(transparencyReactiveMode(true, false, TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1) == R::Temporal);
-    CHECK(transparencyReactiveMode(true, true, TRANSPARENCY_CORRUPT_NONE) == R::Temporal);
-    CHECK(transparencyReactiveMode(false, false, TRANSPARENCY_CORRUPT_LAG) == R::Off);
+    CHECK(transparencyReactiveMode(true, TRANSPARENCY_CORRUPT_NONE) == R::Temporal);
+    CHECK(transparencyReactiveMode(false, TRANSPARENCY_CORRUPT_NONE) == R::Off);
+    CHECK(transparencyReactiveMode(true, TRANSPARENCY_CORRUPT_REACTIVE_OFF) == R::Off);
+    CHECK(transparencyReactiveMode(true, TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1) == R::Temporal);
+    CHECK(transparencyReactiveMode(false, TRANSPARENCY_CORRUPT_LAG) == R::Off);
 }
 
-TEST_CASE("F16 20a M3: the parameter word carries the flag, the coverage bit and the limit") {
-    CHECK(TRANSPARENCY_PARAM_REACTIVE_COVERAGE == 256u);
-    CHECK((TRANSPARENCY_PARAM_REACTIVE_COVERAGE & 255u) == 0u);
+TEST_CASE("F16 20a M3: the parameter word carries the flag and the limit") {
     TransparencyFrameParams f;
     f.width = f.regionWidth = 1280;
     f.height = f.regionHeight = 720;
-    const u32 both = TRANSPARENCY_PARAM_REACTIVE | TRANSPARENCY_PARAM_REACTIVE_COVERAGE;
     {
         const GPUTransparencyParams p = transparencyParams(f); // Off: nothing of 20a
-        CHECK((p.flags & both) == 0u);
+        CHECK((p.flags & TRANSPARENCY_PARAM_REACTIVE) == 0u);
         CHECK(p.reactiveLimit == 0.0f);
         f.corrupt = TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1;
         CHECK(transparencyParams(f).reactiveLimit == 0.0f);
         f.corrupt = TRANSPARENCY_CORRUPT_NONE;
     }
     f.reactive = TransparencyReactive::Temporal;
-    CHECK((transparencyParams(f).flags & both) == 16u);
+    CHECK((transparencyParams(f).flags & TRANSPARENCY_PARAM_REACTIVE) != 0u);
     CHECK(transparencyParams(f).reactiveLimit == 0.9f);
     f.corrupt = TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1;
     CHECK(transparencyParams(f).reactiveLimit == 1.0f);
-    CHECK((transparencyParams(f).flags & both) == 16u);
-    f.corrupt  = TRANSPARENCY_CORRUPT_NONE;
-    f.reactive = TransparencyReactive::Denoised;
-    CHECK((transparencyParams(f).flags & both) == 272u);
-    CHECK(transparencyParams(f).reactiveLimit == 1.0f);
+    CHECK((transparencyParams(f).flags & TRANSPARENCY_PARAM_REACTIVE) != 0u);
+    f.corrupt = TRANSPARENCY_CORRUPT_NONE;
     // The lit fields (14a) keep the reactive bits: the module uploads transparencyLitParams(transparencyParams(params), ...).
-    CHECK((transparencyLitParams(transparencyParams(f), f, 0u).flags & both) == 272u);
+    CHECK((transparencyLitParams(transparencyParams(f), f, 0u).flags & TRANSPARENCY_PARAM_REACTIVE) != 0u);
     CHECK(transparencyParams(f).width == 1280u);
     CHECK(transparencyParams(f).rows == OIT_ROWS);
 }
@@ -530,9 +514,8 @@ TEST_CASE("F16 20a M6: pane-room builds the floor checks, the wall, the two pane
     const glm::quat up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
     // Pane A: 2 x 1.5 m at (0, 1.2, 0), facing +z, unlit, blended, alpha 0.5, single-sided.
     const EntityID a = bench.blended()[0];
-    CHECK(sameVec(transformOf(w, a).position, glm::vec3(0.0f, 1.2f, 0.0f)));
-    CHECK(sameVec(transformOf(w, a).scale, glm::vec3(2.0f, 1.5f, 1.0f)));
-    CHECK(sameQuat(transformOf(w, a).rotation, identity));
+    CHECK(transformOf(w, a).worldMatrix ==
+          (Trs{glm::vec3(0.0f, 1.2f, 0.0f), identity, glm::vec3(2.0f, 1.5f, 1.0f)}.matrix()));
     CHECK(std::as_const(w.ecs).getComponent<MeshInstanceComponent>(a).meshHandle == bench.meshHandle());
     const GPUMaterial& ma = materialOf(w, a);
     CHECK(ma.baseColor[3] == 0.5f);
@@ -545,9 +528,8 @@ TEST_CASE("F16 20a M6: pane-room builds the floor checks, the wall, the two pane
     CHECK(std::as_const(w.ecs).getComponent<MeshInstanceComponent>(a).materialIndex == materialIndexOf(w, "pane-room-pane-a"));
     // Pane B: 1.5 x 1.5 m at (1.2, 1.2, -1), yaw -30 degrees, unlit, blended, alpha 0.8, double-sided.
     const EntityID b = bench.blended()[1];
-    CHECK(sameVec(transformOf(w, b).position, glm::vec3(1.2f, 1.2f, -1.0f)));
-    CHECK(sameVec(transformOf(w, b).scale, glm::vec3(1.5f, 1.5f, 1.0f)));
-    CHECK(sameQuat(transformOf(w, b).rotation, glm::angleAxis(glm::radians(-30.0f), glm::vec3(0.0f, 1.0f, 0.0f))));
+    CHECK(transformOf(w, b).worldMatrix ==
+          (Trs{glm::vec3(1.2f, 1.2f, -1.0f), glm::angleAxis(glm::radians(-30.0f), glm::vec3(0.0f, 1.0f, 0.0f)), glm::vec3(1.5f, 1.5f, 1.0f)}.matrix()));
     const GPUMaterial& mb = materialOf(w, b);
     CHECK(mb.baseColor[3] == 0.8f);
     CHECK(mb.emissive[0] == 0.9f);
@@ -564,9 +546,8 @@ TEST_CASE("F16 20a M6: pane-room builds the floor checks, the wall, the two pane
     for (size_t i = 0; i < checks.size(); ++i) {
         CAPTURE(checks[i].first);
         const EntityID e = bench.backdrop()[checks[i].first];
-        CHECK(sameVec(transformOf(w, e).position, checks[i].second));
-        CHECK(sameVec(transformOf(w, e).scale, glm::vec3(1.0f, 1.0f, 1.0f)));
-        CHECK(sameQuat(transformOf(w, e).rotation, up));
+        CHECK(transformOf(w, e).worldMatrix ==
+              (Trs{checks[i].second, up, glm::vec3(1.0f, 1.0f, 1.0f)}.matrix()));
         CHECK(std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex == (darkCheck[i] ? dark : bright));
     }
     const GPUMaterial& md = w.scene.materials()[dark];
@@ -577,9 +558,8 @@ TEST_CASE("F16 20a M6: pane-room builds the floor checks, the wall, the two pane
     CHECK(w.scene.materials()[bright].baseColor[0] == 0.7f);
     // The wall: 16 x 6 m from the floor up at z = -3, facing +z, base 0.5.
     const EntityID wall = bench.backdrop()[256];
-    CHECK(sameVec(transformOf(w, wall).position, glm::vec3(0.0f, 3.0f, -3.0f)));
-    CHECK(sameVec(transformOf(w, wall).scale, glm::vec3(16.0f, 6.0f, 1.0f)));
-    CHECK(sameQuat(transformOf(w, wall).rotation, identity));
+    CHECK(transformOf(w, wall).worldMatrix ==
+          (Trs{glm::vec3(0.0f, 3.0f, -3.0f), identity, glm::vec3(16.0f, 6.0f, 1.0f)}.matrix()));
     CHECK(materialOf(w, wall).baseColor[0] == 0.5f);
     CHECK((materialOf(w, wall).flags & (MATERIAL_FLAG_UNLIT | MATERIAL_FLAG_BLEND)) == 0u);
     // The sun (irradiance 3 towards normalize(0.4, 0.7, 0.6)) and the point light ((-2, 2.5, 2), 20, range 12).
@@ -616,11 +596,9 @@ TEST_CASE("F16 20a M6: pane-room builds the floor checks, the wall, the two pane
 TEST_CASE("F16 20a M7: the composite kernel raises the mask before its identity test, only under the flag") {
     const std::string code = codeOf("shaders/transparency.metal");
     CHECK(compositeKernelOk(code));
-    // Canaries: the reactive block after the identity return (uncovered pixels never copied); the flag test removed; the wrong bit.
+    // Canaries: the reactive block after the identity return (uncovered pixels never copied); the flag test removed.
     CHECK_FALSE(compositeKernelOk(replaceOnce(damage(code, KERNEL_REACTIVE, ""), KERNEL_IDENTITY, std::string(KERNEL_IDENTITY) + KERNEL_REACTIVE)));
     CHECK_FALSE(compositeKernelOk(damage(code, "if((params.flags&TRANSPARENCY_PARAM_REACTIVE)!=0u&&gid.x<", "if(gid.x<")));
-    CHECK_FALSE(compositeKernelOk(damage(code, "constboolcoverage=(params.flags&TRANSPARENCY_PARAM_REACTIVE_COVERAGE)!=0u;",
-                                         "constboolcoverage=(params.flags&TRANSPARENCY_PARAM_REACTIVE)!=0u;")));
 }
 
 TEST_CASE("F16 20a M8: the module, the lane and the visibility renderer hand the new mask to every consumer") {
@@ -631,11 +609,10 @@ TEST_CASE("F16 20a M8: the module, the lane and the visibility renderer hand the
     CHECK_FALSE(moduleReactiveOk(damage(module, "compositeTable_->setTexture(reactiveOut->gpuResourceID(),TF_COMPOSITE_REACTIVE_OUT);",
                                         "compositeTable_->setTexture(reactiveOut->gpuResourceID(),TF_COMPOSITE_REACTIVE_IN);"), header));
     CHECK_FALSE(moduleReactiveOk(damage(module, "reads.reactive=reactiveWritten()?draw.reactive:rg::TextureRef{};", "reads.reactive=draw.reactive;"), header));
-    const std::string laneRaw = repoText("src/app/engine_f16_oit.cpp");
     const std::string lane    = codeOf("src/app/engine_f16_oit.cpp");
-    CHECK(laneReactiveOk(lane, laneRaw));
-    CHECK_FALSE(laneReactiveOk(replaceOnce(damage(lane, LANE_REPLACE, ""), LANE_ADD_20A, std::string(LANE_REPLACE) + LANE_ADD_20A), laneRaw));
-    CHECK_FALSE(laneReactiveOk(damage(lane, "denoised_&&denoised_->ready()", "false"), laneRaw));
+    CHECK(laneReactiveOk(lane));
+    CHECK_FALSE(laneReactiveOk(replaceOnce(damage(lane, LANE_REPLACE, ""), LANE_ADD_20A, std::string(LANE_REPLACE) + LANE_ADD_20A)));
+    CHECK_FALSE(laneReactiveOk(damage(lane, "options_.temporalUpscale", "false")));
     const std::string visibility = codeOf("src/platform/metal/visibility_renderer.h");
     CHECK(visibilityReactiveOk(visibility));
     CHECK_FALSE(visibilityReactiveOk(damage(visibility, VIS_MASK, "[[nodiscard]]rg::TextureRefreactiveMask()const{returnoutputs_[5];}")));
@@ -646,10 +623,10 @@ TEST_CASE("F16 20a M9: the documentation and the preprocessor lines of the edite
     const std::string docs = oneSpace(repoText("docs/RENDERING_F7_F8.md"));
     CHECK(countOf(docs, "| Reactive | R8Unorm | 1 invalid history or background; 0.75 alpha-tested or transmissive; under blended coverage raised to "
                         "max(existing, min(1 ") == 1);
-    CHECK(countOf(docs, "0.9)) with the MetalFX temporal scaler and to 1 with the MetalFX temporal denoised scaler (excluded mode, B3); additive "
+    CHECK(countOf(docs, "0.9)) with the MetalFX temporal scaler; additive "
                         "coverage does not raise it; 0 stable opaque. |") == 1);
     CHECK(countOf(docs, "F16 draws blended surfaces after both phases in the Transparency pass; its composite writes no depth and no motion and "
-                        "rewrites the reactive mask only with the MetalFX temporal or temporal denoised scaler, never natively.") == 1);
+                        "rewrites the reactive mask only with the MetalFX temporal scaler, never natively.") == 1);
     CHECK(countOf(docs, "0.75 for alpha-tested materials; 0 for stable opaque surfaces") == 0);
     CHECK(countOf(docs, "Future translucent rendering (F16)") == 0);
     const std::array<const char*, 5> files{"src/renderer/transparency_pass_rules.h", "src/platform/metal/transparency_passes.h",
@@ -660,7 +637,7 @@ TEST_CASE("F16 20a M9: the documentation and the preprocessor lines of the edite
         CHECK(onlyIncludesOrPragma(repoText(file)));
     }
     const std::string rules = repoText("src/renderer/transparency_pass_rules.h");
-    const std::string anchor = "    const bool denoised = f.reactive == TransparencyReactive::Denoised;";
+    const std::string anchor = "    if (f.reactive == TransparencyReactive::Temporal) {";
     REQUIRE(countOf(rules, anchor) == 1);
     CHECK_FALSE(onlyIncludesOrPragma(replaceOnce(rules, anchor, "#if 0\n" + anchor)));
 }

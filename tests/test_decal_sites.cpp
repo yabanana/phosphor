@@ -1,7 +1,7 @@
 // F16 ticket 38b1: the DECALS descriptors and the site rules.  Portable doctests (no GPU).  Every literal is typed from the ticket or the
 // brief, never produced by the code under test.
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "pipeline/forward_variants.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
@@ -102,10 +102,10 @@ TEST_CASE("F16 38b1: the decal module takes no other kernel") {
 TEST_CASE("rf.54.sites") {
     LaunchOptions plain, afterGuides;
     afterGuides.debugDecalsCorrupt = DECAL_CORRUPT_AFTER_GUIDES;
-    CHECK(decalGuidesRequested(true, plain));
-    CHECK_FALSE(decalGuidesRequested(false, plain));
-    CHECK_FALSE(decalGuidesRequested(true, afterGuides));
-    CHECK_FALSE(decalGuidesRequested(false, afterGuides));
+    CHECK(decalGuidesRequested(true, plain.debugDecalsCorrupt));
+    CHECK_FALSE(decalGuidesRequested(false, plain.debugDecalsCorrupt));
+    CHECK_FALSE(decalGuidesRequested(true, afterGuides.debugDecalsCorrupt));
+    CHECK_FALSE(decalGuidesRequested(false, afterGuides.debugDecalsCorrupt));
 
     CHECK(decalSitesReady(false, true, false));
     CHECK(decalSitesReady(false, true, true));

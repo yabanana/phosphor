@@ -68,11 +68,10 @@ constexpr double kLoop = 20.0;
 
 EntityID CullingViz::addBuilding(ECS& ecs, u32 mesh, glm::vec3 position, float height, float color, float roughness) {
     EntityID e = ecs.createEntity();
-    TransformComponent xform{};
-    xform.position = position + glm::vec3(0.0f, height * 0.5f, 0.0f);
-    xform.scale    = glm::vec3(BLOCK_SIZE * 0.45f, height * 0.5f, BLOCK_SIZE * 0.45f);
-    xform.updateMatrix();
-    ecs.addComponent(e, std::move(xform));
+    ecs.addComponent(e, TransformComponent{
+        .worldMatrix = Trs{
+            .position = position + glm::vec3(0.0f, height * 0.5f, 0.0f),
+            .scale = glm::vec3(BLOCK_SIZE * 0.45f, height * 0.5f, BLOCK_SIZE * 0.45f)}.matrix()});
     MeshInstanceComponent inst{};
     inst.meshHandle    = mesh;
     inst.materialIndex = 1;
@@ -89,11 +88,10 @@ EntityID CullingViz::addBuilding(ECS& ecs, u32 mesh, glm::vec3 position, float h
 
 EntityID CullingViz::addWall(ECS& ecs) {
     EntityID e = ecs.createEntity();
-    TransformComponent xform{};
-    xform.position = glm::vec3(6.5f, 20.0f, 30.0f);
-    xform.scale    = glm::vec3(60.0f, 20.0f, 0.5f);
-    xform.updateMatrix();
-    ecs.addComponent(e, std::move(xform));
+    ecs.addComponent(e, TransformComponent{
+        .worldMatrix = Trs{
+            .position = glm::vec3(6.5f, 20.0f, 30.0f),
+            .scale = glm::vec3(60.0f, 20.0f, 0.5f)}.matrix()});
     MeshInstanceComponent inst{};
     inst.meshHandle    = cubeMesh_;
     inst.materialIndex = 0;
@@ -120,9 +118,7 @@ void CullingViz::setupScript(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
     {
         EntityID e = ecs.createEntity();
         entities_.push_back(e);
-        TransformComponent xform{};
-        xform.updateMatrix();
-        ecs.addComponent(e, std::move(xform));
+        ecs.addComponent(e, TransformComponent{});
         MeshInstanceComponent inst{};
         inst.meshHandle = planeMesh;
         inst.materialIndex = 0;
@@ -151,10 +147,8 @@ void CullingViz::setupScript(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
     wall_ = addWall(ecs);
     {
         sphere_ = ecs.createEntity();
-        TransformComponent xform{};
-        xform.position = glm::vec3(-150.0f, 3.0f, 40.0f);
-        xform.updateMatrix();
-        ecs.addComponent(sphere_, std::move(xform));
+        ecs.addComponent(sphere_, TransformComponent{
+            .worldMatrix = Trs{.position = glm::vec3(-150.0f, 3.0f, 40.0f)}.matrix()});
         MeshInstanceComponent inst{};
         inst.meshHandle = sphereMesh_;
         inst.materialIndex = 0;
@@ -168,10 +162,7 @@ void CullingViz::setupScript(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
     {
         EntityID e = ecs.createEntity();
         entities_.push_back(e);
-        TransformComponent xform{};
-        xform.position = glm::vec3(0.0f, 50.0f, 0.0f);
-        xform.updateMatrix();
-        ecs.addComponent(e, std::move(xform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = glm::vec3(0.0f, 50.0f, 0.0f)}.matrix()});
         LightComponent light{};
         light.type = LightType::Directional;
         light.color = glm::vec3(1.0f, 0.95f, 0.9f);
@@ -198,9 +189,8 @@ void CullingViz::updateScript(float dt, ECS& ecs) {
     }
     // The fast sphere: 150 units/s along x in front of the first street.
     if (sphere_ != INVALID_ENTITY) {
-        TransformComponent& t = ecs.getComponent<TransformComponent>(sphere_);
-        t.position = glm::vec3(-150.0f + 300.0f * static_cast<float>(std::fmod(time_ * 0.5, 1.0)), 3.0f, 40.0f);
-        t.updateMatrix();
+        const float x = -150.0f + 300.0f * static_cast<float>(std::fmod(time_ * 0.5, 1.0));
+        ecs.getComponent<TransformComponent>(sphere_).worldMatrix = Trs{.position = {x, 3.0f, 40.0f}}.matrix();
     }
     // Churn: destroy 20 buildings and re-create them in their cells with a
     // new height (recycled entities, reused slots, no overlap).
@@ -276,9 +266,7 @@ void CullingViz::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     {
         EntityID e = ecs.createEntity();
         entities_.push_back(e);
-        TransformComponent xform{};
-        xform.updateMatrix();
-        ecs.addComponent(e, std::move(xform));
+        ecs.addComponent(e, TransformComponent{});
         MeshInstanceComponent inst{};
         inst.meshHandle = planeHandle; inst.materialIndex = 0;
         inst.setVisible(true); inst.setStatic(true);
@@ -309,11 +297,10 @@ void CullingViz::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
             EntityID e = ecs.createEntity();
             entities_.push_back(e);
 
-            TransformComponent xform{};
-            xform.position = glm::vec3(x, height * 0.5f, z);
-            xform.scale    = glm::vec3(BLOCK_SIZE * 0.45f, height * 0.5f, BLOCK_SIZE * 0.45f);
-            xform.updateMatrix();
-            ecs.addComponent(e, std::move(xform));
+            ecs.addComponent(e, TransformComponent{
+                .worldMatrix = Trs{
+                    .position = glm::vec3(x, height * 0.5f, z),
+                    .scale = glm::vec3(BLOCK_SIZE * 0.45f, height * 0.5f, BLOCK_SIZE * 0.45f)}.matrix()});
 
             MeshInstanceComponent inst{};
             inst.meshHandle = cubeHandle;
@@ -341,10 +328,7 @@ void CullingViz::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     {
         EntityID e = ecs.createEntity();
         entities_.push_back(e);
-        TransformComponent xform{};
-        xform.position = glm::vec3(0.0f, 50.0f, 0.0f);
-        xform.updateMatrix();
-        ecs.addComponent(e, std::move(xform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = glm::vec3(0.0f, 50.0f, 0.0f)}.matrix()});
         LightComponent light{};
         light.type = LightType::Directional;
         light.color = glm::vec3(1.0f, 0.95f, 0.9f);

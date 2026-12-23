@@ -114,8 +114,7 @@ kernel void transparency_composite(texture2d<float, access::read_write> hdr [[te
     const float t = float(c.a);
     // F16 ticket 20a: the reactive mask with transparents, at every pixel while the flag is set (uncovered: t == 1 copies `existing`).
     if ((params.flags & TRANSPARENCY_PARAM_REACTIVE) != 0u && gid.x < reactiveOut.get_width() && gid.y < reactiveOut.get_height()) {
-        const bool coverage = (params.flags & TRANSPARENCY_PARAM_REACTIVE_COVERAGE) != 0u;
-        reactiveOut.write(float4(oitReactiveValue(reactiveIn.read(gid).r, t, params.reactiveLimit, coverage), 0.0f, 0.0f, 0.0f), gid);
+        reactiveOut.write(float4(oitReactiveValue(reactiveIn.read(gid).r, t, params.reactiveLimit), 0.0f, 0.0f, 0.0f), gid);
     }
     if (oitCompositeIdentity(r, g, b, t)) return; // uncovered: no write, every bit of the incoming HDR kept
     const float4 v = hdr.read(gid);

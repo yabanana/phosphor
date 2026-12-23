@@ -57,8 +57,6 @@ inline float msFms(float favg, float lossAvg) {
     return favg * favg * eavg / (denominator > 1e-4f ? denominator : 1e-4f);
 }
 inline float msOneMinusEavg(float lossAvg) { return lossAvg > MsMinOneMinusEavg ? lossAvg : MsMinOneMinusEavg; }
-/// Environment weight F_ms L(mu_o) of one colour channel (f0, f90 of that channel).
-inline float msEnvWeight(float f0, float f90, float lossAvg, float lostView) { return msFms(msFavg(f0, f90), lossAvg) * lostView; }
 /// f_ms of one light sample for one channel: `lostView` = L(mu_o), `lostLight` = L(mu_i); the cosine is the caller's.
 inline float msLobeValue(float f0, float f90, float lossAvg, float lostView, float lostLight) {
     return msFms(msFavg(f0, f90), lossAvg) * lostView * lostLight / (3.14159265358979323846f * msOneMinusEavg(lossAvg));

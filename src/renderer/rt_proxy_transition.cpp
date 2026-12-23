@@ -10,6 +10,18 @@
 #include <utility>
 
 namespace phosphor {
+
+const char* rtProxyTransitionName(RtProxyTransition transition) {
+    switch (transition) {
+    case RtProxyTransition::None: return "none";
+    case RtProxyTransition::Mask: return "mask";
+    case RtProxyTransition::Emissive: return "emissive";
+    case RtProxyTransition::Reassign: return "reassign";
+    case RtProxyTransition::FullUpload: return "full-upload";
+    }
+    return "none";
+}
+
 namespace {
 MaterialComponent component(const GPUMaterial& m) {
     MaterialComponent out;

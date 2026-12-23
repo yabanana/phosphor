@@ -12,6 +12,7 @@ add_executable(phosphor_tests
     test_bench_report.cpp
     test_benchmark_recorder.cpp
     test_bsdf_energy.cpp
+    test_capture_signals.cpp
     test_compile_queue.cpp
     test_corpus_rig.cpp
     test_chess_fixture.cpp
@@ -28,6 +29,7 @@ add_executable(phosphor_tests
     test_gltf_materials.cpp
     test_material_description_io.cpp
     test_material_extension_pack.cpp
+    test_material_record.cpp
     test_texture_transform.cpp
     test_async_probe_reference.cpp
     test_graph_debug_reference.cpp
@@ -84,8 +86,6 @@ add_executable(phosphor_tests
     test_atmosphere.cpp
     test_volume_oracle.cpp
     test_volumes.cpp
-    test_metalfx_denoise_contract.cpp
-    test_metalfx_fixture_oracle.cpp
     test_scene_check.cpp
     test_scene_extract.cpp
     test_scene_store.cpp
@@ -175,6 +175,8 @@ if(PYTHON3_EXECUTABLE)
         COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_pfm.py)
     add_test(NAME rf_07_python
         COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_refactor_identity.py)
+    add_test(NAME rf_07a_python
+        COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_temporal_reference.py)
     add_test(NAME f15_shadowed_hit_check_python
         COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_f15_shadowed_hit_check.py)
     add_test(NAME f13_reference_mirror_python

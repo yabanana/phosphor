@@ -3,7 +3,6 @@
 // guide-emission): the signal predicate and kernel selector, the order of the capture pass relative to the indexed-overflow pack
 // (and the PHOSPHOR_DIAGNOSTIC_GUIDE_CAPTURE control), the graph pass declaration and the FILE.surfaces path.  No Metal or Apple header.
 #include "core/capture_signals.h"
-#include "core/launch_options.h"
 #include "core/types.h"
 #include "renderer/f16_names.h"
 #include "rendergraph/render_graph.h"
@@ -11,6 +10,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace phosphor {
@@ -27,9 +27,11 @@ inline constexpr char kGuideCaptureDiagnostic[] = "PHOSPHOR_DIAGNOSTIC_GUIDE_CAP
 /// The kernel's selector: 0 albedo, 1 shading normal, 2 material, 3 emission.
 [[nodiscard]] constexpr u32 guideCaptureField(u32 id) { return id - CAPTURE_SIGNAL_GUIDE_ALBEDO; }
 
-/// `diagnostic` is the value of PHOSPHOR_DIAGNOSTIC_GUIDE_CAPTURE (nullptr or empty = unset); misuse throws std::invalid_argument.
-[[nodiscard]] inline GuideCaptureOrder guideCaptureOrder(const LaunchOptions& o, const char* diagnostic) {
-    const bool requested = isGuideCaptureSignal(o.captureLinearSignal) && (!o.captureLinear.empty() || !o.captureLinearSequence.empty());
+/// `signal`, `capture` and `sequence` are --capture-linear-signal, --capture-linear and --capture-linear-sequence.  `diagnostic` is the
+/// value of PHOSPHOR_DIAGNOSTIC_GUIDE_CAPTURE (nullptr or empty = unset); misuse throws std::invalid_argument.
+[[nodiscard]] inline GuideCaptureOrder guideCaptureOrder(u32 signal, std::string_view capture, std::string_view sequence,
+                                                         const char* diagnostic) {
+    const bool requested = isGuideCaptureSignal(signal) && (!capture.empty() || !sequence.empty());
     const bool set = diagnostic != nullptr && *diagnostic != '\0';
     if (!set) return requested ? GuideCaptureOrder::AfterPack : GuideCaptureOrder::None;
     if (std::strcmp(diagnostic, "pre-pack") != 0)

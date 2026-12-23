@@ -3,6 +3,7 @@
 #include "core/oit_order.h"
 #include "core/types.h"
 #include "renderer/gpu_types.h"
+#include "renderer/render_modes.h"
 
 #include <optional>
 #include <string>
@@ -14,54 +15,17 @@ namespace phosphor {
 // launch_options.cpp, which `--help` prints.  Arguments not starting with "--" are ignored: macOS may add its own
 // (e.g. -NSDocumentRevisionsDebugMode when launched from Xcode).
 
-/// F5.3 submission of the scene's draws (--gpu-driven).
-enum class GpuDrivenMode : u8 { Off, On };
-/// F5 self-check negative controls (--debug-gpu-scene-corrupt).
-enum class SceneCorruption : u8 { None, Delta, Plane, Command, Touch, Extension };
-
-/// F6 geometry submission and meshlet culling.
-enum class GeometryPath : u8 { Indexed, Mesh };
-enum class MeshletCull : u8 { Off, Frustum, TwoPhase };
-enum class HiZPath : u8 { Auto, Compute, Sampler };
-enum class MeshletCorruption : u8 { None, Id, Depth, Count, TCount, OCount }; // TCount (F16 ticket 03): the transparent list capacity forced to 0
-// OCount (F16 closure, OIT5 review R1): the transparent order ICB executes at most one command on a forced-overflow frame (the detection
-// control, guard = detection: GPUTransparentCounters::orderShortfall > 0 on every frame, no transparent instance drawn, the self-check fails)
-enum class MeshletDebugView : u8 { None, Meshlets, Cull, HiZ, RT };
-
-/// F16 (ticket 03): requested transport of transmissive materials (--transmission) and the OIT debug view (--oit-debug).
-enum class TransmissionTransport : u8 { Auto, Rt, Probes, Raster };
-enum class OitDebug : u8 { Off, Rows, Overflow };
 [[nodiscard]] const char* transmissionTransportName(TransmissionTransport transport);
 [[nodiscard]] const char* geometryPathName(GeometryPath path);
 [[nodiscard]] const char* meshletCullName(MeshletCull cull);
 [[nodiscard]] const char* hizPathName(HiZPath path);
 [[nodiscard]] const char* meshletDebugViewName(MeshletDebugView view);
-
-/// F9 ray-tracing diagnostics (available on indexed and mesh paths).
-enum class RtCorruption : u8 { None, Transform, Mask, Blas };
-enum class RtProbe : u8 { None, Primary, Shadow, AO, Diffuse };
-enum class RtProxyTransition : u8 { None, Mask, Emissive, Reassign, FullUpload };
 [[nodiscard]] const char* rtCorruptionName(RtCorruption corruption);
 [[nodiscard]] const char* rtProbeName(RtProbe probe);
-[[nodiscard]] const char* rtProxyTransitionName(RtProxyTransition transition);
-
-// F10-F12 experimental lighting paths. Defaults preserve the F9 baseline.
-enum class ShadowMode : u8 { Off, CSM, RT };
-enum class DirectLightingMode : u8 { Legacy, BruteForce, Clustered, ReSTIR };
-enum class GiMode : u8 { Off, DDGI, Cache, ReSTIR };
-enum class ReflectionMode : u8 { Off, SSR, RT, Probes };
-enum class AoMode : u8 { Off, GTAO, RTAO };
-enum class LightingDenoiseMode : u8 { Off, Custom, MetalFX };
 [[nodiscard]] const char* shadowModeName(ShadowMode);
 [[nodiscard]] const char* directLightingModeName(DirectLightingMode);
 [[nodiscard]] const char* giModeName(GiMode);
-
-/// OPT-1 graph compilation modes (--graph-opt).
-enum class GraphOptMode : u8 { Off, Greedy, Plan };
 [[nodiscard]] const char* graphOptModeName(GraphOptMode mode);
-
-/// F4.7 debug overlays.
-enum class OverlayMode : u8 { None, Overdraw, LightCount, TileCost, Timings };
 [[nodiscard]] const char* overlayName(OverlayMode mode);
 
 struct LaunchOptions {
@@ -235,12 +199,8 @@ struct LaunchOptions {
     float cameraClimb=0,cameraPitch=-1000,cameraYawRate=0,cameraAimSun=-1000;
     u32 cloudMarchSteps=0; // F14.3 validation control: view-ray steps (0 keeps CloudSettings)
     std::string volumeOracle;bool fogHomogeneous=false,atmoFreezeClock=false;
-    // F13.3 spike: run the native SDK on the product inputs in the controlled
-    // diagnostic domain (measurement only, never production qualification).
-    bool metalfxNativeDiagnostic=false;
     bool debugProbeNoParallax=false; // F13.5 negative control: direction-only probe lookup
     bool legacyEnvironment=false;    // F15.3 (ticket 11): a material scenario shades with the legacy two-colour hemisphere environment instead of its declared constant one (requires --reflections off, --ao off, --lighting-denoise off)
-    std::string denoisedFixture,denoisedFixtureOutput;bool denoisedFixturePreExposed=false,denoisedFixtureAutoExposure=false,denoisedFixtureManualExposureControl=false;u32 denoisedFixturePrewarmMs=120000;
     ReflectionMode reflections=ReflectionMode::Off;
     AoMode ao=AoMode::Off;
     LightingDenoiseMode lightingDenoise=LightingDenoiseMode::Off;
@@ -251,7 +211,7 @@ struct LaunchOptions {
     ShadowMode shadows = ShadowMode::Off;
     DirectLightingMode directLighting = DirectLightingMode::Legacy;
     GiMode gi = GiMode::Off;
-    bool contactShadows = false, shadowCache = false, reducedLighting = false;
+    bool contactShadows = false, reducedLighting = false;
     u32 localLightCount = 1024;
     bool areaLights = false, stationaryLights = false;
     u32 shadowMapResolution = 2048, lightingSeed = 1;
@@ -303,7 +263,7 @@ struct LaunchOptions {
     bool giProbeAnchor=false;
     float giAnchor[3]{},giSpacing=0;
     u32 giGrid[3]{};
-    u32 exportReferenceFrame=0, captureLinearFrame=0, captureLinearSignal=0; // 0 HDR, 1 indirect diffuse, 2 direct; tester reserves 3 shadow, 4 world position, 5 world normal; 6 specular, 7 AO, 8 filtered indirect diffuse Lo, 9 filtered AO visibility, 10 filtered specular Lo, 11 composed cloud transmittance, 12 MetalFX reactive mask (R8Unorm, F15.1 ticket 13); F16 ticket 03 (core/capture_signals.h): 13 opaque, 14 opaque-pyramid, 15 opaque-depth (scalar), 16 guide-albedo, 17 guide-normal, 18 guide-material, 19 guide-emission, 20 resolve-normal
+    u32 exportReferenceFrame=0, captureLinearFrame=0, captureLinearSignal=0; // an id of core/capture_signals.h
     // F7/F8 renderer, temporal reconstruction, capture and bounded diagnostics.
     std::string scenePath;
     bool visibility = false, materialBinning = false; // measured baseline; specialization stays opt-in
@@ -351,9 +311,7 @@ struct LaunchOptions {
     TransmissionTransport transmission = TransmissionTransport::Auto;   // --transmission rt|probes|raster|auto
     bool                  particles = true;                             // --particles on|off
     u32                   particleCapacity = PARTICLE_CAPACITY_DEFAULT; // --particle-capacity N, 1 ... PARTICLE_CAPACITY_MAX
-    bool                  particleCapacityGiven = false;                // set by the parser: refused with --particles off
     bool                  particleSort = true;                          // --particle-sort on|off
-    bool                  particleSortGiven = false;                    // set by the parser: refused with --particles off
     bool                  decals = true;                                // --decals on|off
     OitDebug              oitDebug = OitDebug::Off;                     // --oit-debug rows|overflow
     OitOrder              debugOitOrder;                                // --debug-oit-order forward|reversed|shuffle:N
@@ -367,7 +325,7 @@ struct LaunchOptions {
     u32                   debugParticlesCorrupt = PARTICLE_CORRUPT_NONE; // --debug-particles-corrupt (02's PARTICLE_CORRUPT_*)
     std::string           debugParticlesDump;                           // --debug-particles-dump DIR
     u32                   debugDecals = 0;                              // --debug-decals N frames
-    u32                   debugDecalsCorrupt = 0;                       // --debug-decals-corrupt (DECAL_CORRUPT_*, launch_options_f16.h)
+    u32                   debugDecalsCorrupt = 0;                       // --debug-decals-corrupt (DECAL_CORRUPT_*, renderer/render_modes.h)
     bool                  debugOpaquePyramid = false;                   // --debug-opaque-pyramid
     u32                   debugOpaquePyramidCorrupt = OPAQUE_PYRAMID_CORRUPT_NONE; // --debug-opaque-pyramid-corrupt box (02)
     u32                   debugOpaqueDepth = 0;                         // --debug-opaque-depth N frames

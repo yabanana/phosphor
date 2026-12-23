@@ -1,10 +1,10 @@
 // F16 ticket 03: the command-line surface of F16 (options, values, refusals).  The tables below are typed from the
 // ticket's option table (.scratch/f16/issues/03-options-report-support-table.md), never generated from the code under test.
 #include "core/capture_signals.h"
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "core/oit_order.h"
 #include "diagnostics/bench_report.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/gpu_types.h"
 
 #include <doctest/doctest.h>
@@ -85,7 +85,6 @@ const std::vector<AcceptCase>& acceptTable() {
 const std::vector<RefuseCase>& refuseTable() {
     static const std::vector<RefuseCase> table = {
         {"raster-without-transparency", {"--transmission", "raster", "--transparency", "off"}, {"--transmission", "--transparency"}},
-        {"raster-with-metalfx", {"--transmission", "raster", "--lighting-denoise", "metalfx"}, {"--transmission", "--lighting-denoise"}},
         {"probes-with-rt", {"--transmission", "probes", "--rt", "on"}, {"--transmission", "--rt"}},
         {"particles-check-without-transparency",
          {"--debug-particles", "8", "--transparency", "off", "--frames", "8", "--fixed-timestep"},
@@ -252,9 +251,7 @@ TEST_CASE("F16 03: defaults are the owner's (batch 2026-11-19)") {
     CHECK(o.particles);
     CHECK(o.particleCapacity == 65536);
     CHECK(o.particleCapacity == PARTICLE_CAPACITY_DEFAULT);
-    CHECK_FALSE(o.particleCapacityGiven);
     CHECK(o.particleSort);
-    CHECK_FALSE(o.particleSortGiven);
     CHECK(o.decals);
     CHECK(o.oitDebug == OitDebug::Off);
     CHECK(o.debugOitOrder.kind == OitOrderKind::Forward);
@@ -292,7 +289,6 @@ TEST_CASE("F16 03: every legal value parses and is stored") {
         CHECK(o.decals == (std::string(v) == "on"));
         REQUIRE(readDirect("--particle-sort", {v}, o, error));
         CHECK(o.particleSort == (std::string(v) == "on"));
-        CHECK(o.particleSortGiven);
         REQUIRE(readDirect("--debug-transmission-route", {v}, o, error));
         CHECK(o.debugTransmissionRoute == (std::string(v) == "on"));
     }
@@ -313,7 +309,6 @@ TEST_CASE("F16 03: every legal value parses and is stored") {
         o = LaunchOptions{};
         REQUIRE(readDirect("--particle-capacity", {std::to_string(n)}, o, error));
         CHECK(o.particleCapacity == n);
-        CHECK(o.particleCapacityGiven);
     }
     REQUIRE(readDirect("--debug-oit-order", {"forward"}, o, error));
     CHECK(o.debugOitOrder == OitOrder{OitOrderKind::Forward, 0});
@@ -478,17 +473,14 @@ TEST_CASE("F16 03: each corruption value parses to the index constant (shared pa
 TEST_CASE("F16 03: capture-signal ids 13-20 by name, scalar flag, error text") {
     for (const CaptureSignalRow& s : captureSignals()) {
         CAPTURE(s.name);
-        const auto id = f16CaptureSignalId(s.name);
+        const auto id = captureSignalId(s.name);
         REQUIRE(id.has_value());
         CHECK(id.value_or(0) == s.id);
-        REQUIRE(f16CaptureSignalName(s.id) != nullptr);
-        CHECK(std::string(f16CaptureSignalName(s.id)) == s.name);
-        CHECK(captureSignalIsScalarF16(s.id) == s.scalar);
+        const auto signal = captureSignalTraits(s.id);
+        REQUIRE(signal.has_value());
+        CHECK(signal->name == s.name);
+        CHECK(signal->scalar == s.scalar);
     }
-    CHECK_FALSE(f16CaptureSignalId("hdr").has_value()); // ids 0-12 stay the launcher's
-    CHECK_FALSE(f16CaptureSignalId("bogus").has_value());
-    CHECK(f16CaptureSignalName(12) == nullptr);
-    CHECK(f16CaptureSignalName(21) == nullptr);
     CHECK(CAPTURE_SIGNAL_OPAQUE == 13);
     CHECK(CAPTURE_SIGNAL_RESOLVE_NORMAL == 20);
     LaunchOptions o;
@@ -530,9 +522,9 @@ const std::vector<RefuseRow>& refusals() {
         {"transmission raster with transparency off", {"--transmission", "raster", "--transparency", "off", "--render-path", "visibility"},
          {"--transmission", "--transparency"}},
         {"transmission raster without visibility", {"--transmission", "raster"}, {"--transmission", "--render-path"}},
-        {"transmission raster with metalfx denoise", {"--transmission", "raster", "--lighting-denoise", "metalfx", "--render-path", "visibility"},
-         {"--transmission", "--lighting-denoise"}},
         {"particle-capacity with particles off", {"--particles", "off", "--particle-capacity", "16"}, {"--particle-capacity", "--particles"}},
+        {"particle-capacity at its default with particles off", {"--particles", "off", "--particle-capacity", "65536"},
+         {"--particle-capacity", "--particles"}},
         {"particle-sort off with particles off", {"--particles", "off", "--particle-sort", "off"}, {"--particle-sort", "--particles"}},
         {"particle-sort on with particles off", {"--particles", "off", "--particle-sort", "on"}, {"--particle-sort", "--particles"}},
         {"oit-debug without visibility", {"--oit-debug", "rows"}, {"--oit-debug", "--render-path"}},
@@ -567,8 +559,8 @@ const std::vector<RefuseRow>& refusals() {
          {"--debug-transparency-corrupt", "--shadows"}},
         {"debug-transparency-corrupt tlas-opaque without rt", {"--debug-transparency-corrupt", "tlas-opaque", "--render-path", "visibility"},
          {"--debug-transparency-corrupt", "--rt"}},
-        {"debug-transparency-corrupt reactive-off without temporal or metalfx",
-         {"--debug-transparency-corrupt", "reactive-off", "--render-path", "visibility", "--lighting-denoise", "off"},
+        {"debug-transparency-corrupt reactive-off without temporal",
+         {"--debug-transparency-corrupt", "reactive-off", "--render-path", "visibility"},
          {"--debug-transparency-corrupt", "--upscaler"}},
         {"debug-transparency-corrupt reactive-limit-1 without temporal",
          {"--debug-transparency-corrupt", "reactive-limit-1", "--render-path", "visibility"}, {"--debug-transparency-corrupt", "--upscaler"}},
@@ -604,8 +596,6 @@ const std::vector<RefuseRow>& refusals() {
         {"debug-opaque-pyramid with transparency off", {"--debug-opaque-pyramid", "--render-path", "visibility", "--transparency", "off"},
          {"--debug-opaque-pyramid", "--transparency"}},
         {"debug-opaque-pyramid without visibility", {"--debug-opaque-pyramid"}, {"--debug-opaque-pyramid", "--render-path"}},
-        {"debug-opaque-pyramid with metalfx denoise", {"--debug-opaque-pyramid", "--lighting-denoise", "metalfx", "--render-path", "visibility"},
-         {"--debug-opaque-pyramid", "--lighting-denoise"}},
         {"debug-opaque-pyramid-corrupt with transparency off", {"--debug-opaque-pyramid-corrupt", "box", "--transparency", "off"},
          {"--debug-opaque-pyramid-corrupt", "--transparency"}},
         {"debug-opaque-depth without visibility", {"--debug-opaque-depth", "4"}, {"--debug-opaque-depth", "--render-path"}},
@@ -704,21 +694,13 @@ TEST_CASE("F16 03: id 20 (resolve-normal) is accepted on the unlit visibility pa
     CHECK_FALSE(parseArgs({"--capture-linear-signal", "resolve-normal", "--capture-linear", "c.pfm", "--frames", "4"}, o, error)); // no visibility
 }
 
-TEST_CASE("F16 03: reactive-off parses with a denoised gate (OIT review M2) and is refused otherwise") {
+TEST_CASE("F16 03: reactive-off parses with the temporal upscaler") {
     LaunchOptions o;
     std::string error;
-    const bool denoised = parseArgs({"--debug-transparency-corrupt", "reactive-off", "--upscaler", "native", "--lighting-denoise", "metalfx",
-                                     "--render-path", "visibility"}, o, error);
-    CAPTURE(error);
-    CHECK(denoised);
-    CHECK(o.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_REACTIVE_OFF);
     const bool temporal = parseArgs({"--debug-transparency-corrupt", "reactive-off", "--upscaler", "temporal", "--render-path", "visibility"}, o, error);
     CAPTURE(error);
     CHECK(temporal);
-    // The negative control: no temporal upscaler and no denoised reconstruction.
-    CHECK_FALSE(parseArgs({"--debug-transparency-corrupt", "reactive-off", "--upscaler", "native", "--lighting-denoise", "off", "--render-path", "visibility"}, o, error));
-    CHECK(error.find("--debug-transparency-corrupt") != std::string::npos);
-    CHECK(error.find("--upscaler") != std::string::npos);
+    CHECK(o.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_REACTIVE_OFF);
 }
 
 TEST_CASE("F16 03: --decals on parses with --tile-resolve and --adaptive-shading (directive N3)") {
@@ -768,9 +750,6 @@ TEST_CASE("F16 03: the values given are recorded (particle capacity and sort 'gi
         CHECK(apple9.debugTransmissionRoute == plain.debugTransmissionRoute);
         CHECK(apple9.captureLinearLevel == plain.captureLinearLevel);
     }
-    REQUIRE(parseArgs({"--particle-capacity", "65536", "--particle-sort", "on"}, plain, error));
-    CHECK(plain.particleCapacityGiven);
-    CHECK(plain.particleSortGiven);
 }
 
 TEST_CASE("F16 03: effectiveTransmission serves auto from the RT state and keeps an explicit request") {

@@ -226,7 +226,7 @@ TEST_CASE("ecs: const access marks nothing, non-const getComponent marks") {
     (void)c.hasComponent<TransformComponent>(e);
     CHECK(c.getArray<TransformComponent>().changes().empty());
 
-    ecs.getComponent<TransformComponent>(e).position.x = 3.0f;
+    ecs.getComponent<TransformComponent>(e).worldMatrix[3].x = 3.0f;
     CHECK(c.getArray<TransformComponent>().changes().changed.size() == 1);
     ecs.endFrame();
     CHECK(c.getArray<TransformComponent>().changes().empty());
@@ -282,10 +282,8 @@ TEST_CASE("ecs: a full scene extraction pass marks nothing (static scene = zero 
     ECS ecs;
     for (int i = 0; i < 20; ++i) {
         const EntityID e = ecs.createEntity();
-        TransformComponent xf{};
-        xf.position = glm::vec3(static_cast<float>(i), 0, 0);
-        xf.updateMatrix();
-        ecs.addComponent(e, std::move(xf));
+        ecs.addComponent(e, TransformComponent{
+            .worldMatrix = Trs{.position = glm::vec3(static_cast<float>(i), 0, 0)}.matrix()});
         MeshInstanceComponent mi{};
         mi.meshHandle = mesh;
         mi.materialIndex = 0;
