@@ -9,6 +9,8 @@ Per una richiesta generale costruisci una mappa corta dei percorsi più costosi 
 
 ## Prima della modifica
 
+Per un nuovo intervento sostanziale autorizzato apri il [ticket](../../../runbooks/controlli.md). Alla ripresa leggi `audit`. Fissa il caso discriminante al primo verde e conserva quel commit. Sul risultato finale chiedi i due giudizi sulle revisioni complete. Prima di integrare verifica che le dipendenze siano accettate e presenti nella base.
+
 Segui il [percorso breve della CLI](../../../runbooks/qualita.md#percorso-breve). Per la prima scelta incrocia `hotspots`, `architecture`, `duplication` e `dead-code`. Identifica cosa paga realmente il chiamante. Per uno spostamento cerca la vecchia e la nuova firma nel JSON di `diff`. Un calo apparente dovuto a codice non riconosciuto lascia il confronto aperto.
 
 1. Identifica un comportamento e il chiamante che lo osserva, la base esatta e una regressione plausibile. Segui anche reload, diagnostica, fallback, configurazioni storiche supportate e consumer del report se coinvolti.

@@ -14,6 +14,8 @@ Per una regola semplice basta una frase nel punto che la rende comprensibile. Pe
 
 ## Scegli la prova
 
+Prima di cambiare o ritirare una proprietà, un modello, un controllo negativo o il layout condiviso, confronta domini e osservabili. Congela un caso che la vecchia garanzia rifiutava. Mostra dove fallisce ancora o perché è diventato irraggiungibile. Registra la sostituzione in [`ready --replacement`](controlli.md) e sottoponila a entrambi i giudizi. La CLI in esecuzione applica i propri verificatori ai sorgenti selezionati.
+
 | Caso | Metodo |
 |---|---|
 | Funzione pura o modifica meccanica | Argomento diretto, casi di confine e controllo dei chiamanti |
