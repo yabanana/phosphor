@@ -160,16 +160,19 @@ TEST_CASE("graph cost model: bytes, fixed costs and the frame") {
     CHECK(f.cost.frameMs <= e.cost.frameMs);
 }
 
-TEST_CASE("graph cost model: one queue never takes longer than the sum of its units") {
+// No pass depends on another, so a queue never idles waiting for the other one.
+TEST_CASE("graph cost model: a frame never takes longer than the sum of its units") {
     std::mt19937 rng(1);
     const auto   pick = [&](u32 n) { return static_cast<u32>(rng() % n); };
     for (u32 graph = 0; graph < 2000; ++graph) {
         RenderGraph g;
         const u32   passCount = 2 + pick(8);
+        const u32   queues    = 1 + pick(2);
         for (u32 p = 0; p < passCount; ++p) {
             const bool     blit = pick(2) != 0;
             const BufferRef out = g.importBuffer("out" + std::to_string(p), {256}, ImportOutput | ImportPerFrame);
-            g.addPass("pass" + std::to_string(p), blit ? PassType::Blit : PassType::Compute, [&](PassBuilder& b) {
+            const Queue queue = pick(queues) != 0 ? Queue::AsyncCompute : Queue::Graphics;
+            g.addPass("pass" + std::to_string(p), blit ? PassType::Blit : PassType::Compute, queue, [&](PassBuilder& b) {
                 b.write(out, blit ? Usage::CopyDst : Usage::ShaderWrite, blit ? StageBlit : StageDispatch);
                 // Arithmetic, geometry or neither: the sharing penalty depends on whether the bounds differ.
                 const u32    bound = pick(3);
@@ -180,6 +183,7 @@ TEST_CASE("graph cost model: one queue never takes longer than the sum of its un
         }
         CompiledGraph c = compile(g);
         REQUIRE(c.ok);
+        REQUIRE(c.queueSyncs.empty());
         // Any waits: the model must hold for every barrier plan.
         c.barriers.clear();
         for (u32 pos = 1; pos < passCount; ++pos) {

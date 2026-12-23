@@ -126,8 +126,7 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
         issued[q]   = start;
         finished[q] = std::max(finished[q], end[i]);
     }
-    double t[2] = {finished[0], finished[1]};
-    double frame = std::max(t[0], t[1]);
+    double shared = 0;
     // Cross-queue sharing: async work that runs beside graphics work slows
     // the pair down.  Per overlapping pair: the same bound -> 1 - overlapSame
     // of the concurrent time (like two passes on one queue, B-19 0.84);
@@ -144,10 +143,11 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
             const bool same = a.bound == g.bound && a.bound != Bound::Fixed;
             const double share = same ? 1.0 - P.overlapSame
                                       : (a.bound == Bound::Memory ? P.crossQueueBwShare : P.crossQueueAluShare);
-            frame += share * len;
+            shared += share * len;
         }
     }
-    out.frameMs      = frame;
+    // The penalties add up per pair; running one queue after the other is always possible.
+    out.frameMs      = std::max(finished[0], finished[1]) + std::min(shared, std::min(finished[0], finished[1]));
     out.heapBytes    = static_cast<double>(c.aliasing.heapSize);
     out.maxLiveBytes = static_cast<double>(c.aliasing.maxLiveSize);
     out.renderPasses = static_cast<u32>(c.renderGroups.size());

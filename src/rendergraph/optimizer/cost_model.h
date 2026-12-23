@@ -23,14 +23,16 @@ namespace phosphor::rg {
 //     the unit before it started and after the end of every earlier unit of
 //     its queue whose stages one of its barriers waits for (barriers are
 //     stage-wide); time spent beside units still running pays a sharing
-//     penalty, at most the time until the last of them ends: 1 - overlapSame of it for the same bound (B-19: two render
-//     passes = 0.84 of the sum), 1 - overlapDifferent otherwise (raster
-//     geometry beside an ALU compute: ~full overlap, OPT-1 spike 5);
+//     penalty, at most the time until the last of them ends: 1 - overlapSame
+//     of it for the same bound (B-19: two render passes = 0.84 of the sum),
+//     1 - overlapDifferent otherwise (raster geometry beside an ALU compute:
+//     ~full overlap, OPT-1 spike 5);
 //   * async units run on their own timeline; a cross-queue wait starts the
 //     consumer at max(own time, producer end + event latency) (B-19 ~0.07 ms);
 //     overlapping async/graphics pairs pay a sharing penalty: as on one
 //     queue for the same bound, else the B-19 cross-queue share (0.78 of the
-//     sum for bandwidth, 0.98 for ALU).
+//     sum for bandwidth, 0.98 for ALU); the frame is at most the sum of the
+//     two queue finishes.
 // J = frame ms + gamma * transient heap GiB + beta * DRAM GiB (memory and
 // bytes as secondary goals; raise them for memory/bandwidth-oriented plans).
 //
