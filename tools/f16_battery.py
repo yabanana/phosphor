@@ -136,7 +136,7 @@ REGISTRATION_EXCLUDED = {"tools/test_f16_build.py": "the B0 harness's own test, 
                          "tools/test_f16_writer_audit.py": "the B0 harness's own test, registered by no ticket (review F17, R23)"}
 REGISTRATION_NAMED = ("test_f16_band", "test_f16_archive_metrics", "test_f16_check", "test_f16_clip_check", "test_f16_activation_check",
                       "test_f16_reference", "test_f16_raster_reference", "test_f16_particles_reference", "test_f16_reference_decal",
-                      "test_f16_decal_overflow", "test_f16_corpus", "test_f16_costs")  # ticket 46 row 2
+                      "test_f16_corpus", "test_f16_costs")  # ticket 46 row 2
 REGISTRATION_CPP = ("tests/test_f16_layouts.cpp", "tests/test_decal_scene.cpp", "tests/test_decal_math.cpp")
 BASE_ALLOCATION_RANGES = {"f15-check report.json": (16, 123), "f13-f14 renderer.json": (61, 426), "apple9-f15 <s>-<fam>.json": (85, 97),
                           "clips (brief 42b)": (77, 82)}  # brief 46a "Code at the base" (review F9)

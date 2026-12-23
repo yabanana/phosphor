@@ -5,7 +5,7 @@ tools/decal_check.sh; the rig of a key is a case of tools/decal_check.py.
 `pending:DEC-4:40` and `pending:DEC-7:40` are retired; the ticket's red keys `decal-normal-sphere-lerp` / `dec-emission-guide-control` are those
 controls, 04's control names `projector-blend` / `emission-guide` become the option values of ticket 03).  04's `dec-overflow-normal` (DEC-6, owner
 40, control `no-overflow`) is ACTIVATED here and run per rig (`dec-overflow-normal/rig=decal-normal-plane`, `/rig=decal-normal-sphere`) through the
-normal form of tools/f16_decal_overflow.py.  No number appears here: thresholds come from tools/f16_thresholds.json inside tools/decal_check.py.
+judge `dec6-normal` of tools/decal_check.py.  No number appears here: thresholds come from tools/f16_thresholds.json inside tools/decal_check.py.
 """
 
 # f16-keys begin

@@ -413,3 +413,275 @@ attached-temporal FP-hdr decal-attached-unlit hdr 127 U --post --upscaler tempor
 attached-temporal AW-hdr decal-attached-away-unlit hdr 127 U --post --upscaler temporal
 attached-temporal FP-reactive decal-attached-unlit reactive 127 U --post --upscaler temporal
 attached-temporal AW-reactive decal-attached-away-unlit reactive 127 U --post --upscaler temporal
+decal-footprint M-hdr decal-footprint hdr 127 R
+decal-footprint O-hdr decal-footprint hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint M-guide-albedo decal-footprint guide-albedo 127 R +snap
+decal-footprint O-guide-albedo decal-footprint guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint M-guide-normal decal-footprint guide-normal 127 R
+decal-footprint O-guide-normal decal-footprint guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint M-guide-material decal-footprint guide-material 127 R
+decal-footprint O-guide-material decal-footprint guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint M-guide-emission decal-footprint guide-emission 127 R
+decal-footprint O-guide-emission decal-footprint guide-emission 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint M-resolve-normal decal-footprint resolve-normal 127 R
+decal-footprint O-resolve-normal decal-footprint resolve-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint:no-overflow M-guide-albedo decal-footprint guide-albedo 127 R +snap
+decal-footprint:no-overflow M-guide-material decal-footprint guide-material 127 R
+decal-footprint:no-overflow O-guide-albedo-noov decal-footprint guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count --debug-decals-corrupt no-overflow
+decal-footprint:no-overflow O-guide-material-noov decal-footprint guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count --debug-decals-corrupt no-overflow
+decal-footprint-half M-hdr decal-footprint-half hdr 127 R
+decal-footprint-half O-hdr decal-footprint-half hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-half M-guide-albedo decal-footprint-half guide-albedo 127 R +snap
+decal-footprint-half O-guide-albedo decal-footprint-half guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-half M-guide-normal decal-footprint-half guide-normal 127 R
+decal-footprint-half O-guide-normal decal-footprint-half guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-half M-guide-material decal-footprint-half guide-material 127 R
+decal-footprint-half O-guide-material decal-footprint-half guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-half M-guide-emission decal-footprint-half guide-emission 127 R
+decal-footprint-half O-guide-emission decal-footprint-half guide-emission 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-half M-resolve-normal decal-footprint-half resolve-normal 127 R
+decal-footprint-half O-resolve-normal decal-footprint-half resolve-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-half:no-overflow M-guide-albedo decal-footprint-half guide-albedo 127 R +snap
+decal-footprint-half:no-overflow M-guide-material decal-footprint-half guide-material 127 R
+decal-footprint-half:no-overflow O-guide-albedo-noov decal-footprint-half guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count --debug-decals-corrupt no-overflow
+decal-footprint-half:no-overflow O-guide-material-noov decal-footprint-half guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count --debug-decals-corrupt no-overflow
+decal-footprint-mirrored M-hdr decal-footprint-mirrored hdr 127 R
+decal-footprint-mirrored O-hdr decal-footprint-mirrored hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-mirrored M-guide-albedo decal-footprint-mirrored guide-albedo 127 R +snap
+decal-footprint-mirrored O-guide-albedo decal-footprint-mirrored guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-mirrored M-guide-normal decal-footprint-mirrored guide-normal 127 R
+decal-footprint-mirrored O-guide-normal decal-footprint-mirrored guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-mirrored M-guide-material decal-footprint-mirrored guide-material 127 R
+decal-footprint-mirrored O-guide-material decal-footprint-mirrored guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-mirrored M-guide-emission decal-footprint-mirrored guide-emission 127 R
+decal-footprint-mirrored O-guide-emission decal-footprint-mirrored guide-emission 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-mirrored M-resolve-normal decal-footprint-mirrored resolve-normal 127 R
+decal-footprint-mirrored O-resolve-normal decal-footprint-mirrored resolve-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-mirrored:no-overflow M-guide-albedo decal-footprint-mirrored guide-albedo 127 R +snap
+decal-footprint-mirrored:no-overflow M-guide-material decal-footprint-mirrored guide-material 127 R
+decal-footprint-mirrored:no-overflow O-guide-albedo-noov decal-footprint-mirrored guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count --debug-decals-corrupt no-overflow
+decal-footprint-mirrored:no-overflow O-guide-material-noov decal-footprint-mirrored guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count --debug-decals-corrupt no-overflow
+decal-equals-material-restir M-hdr decal-equals-material-restir hdr 127 R
+decal-equals-material-restir O-hdr decal-equals-material-restir hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-restir M-guide-albedo decal-equals-material-restir guide-albedo 127 R
+decal-equals-material-restir O-guide-albedo decal-equals-material-restir guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-restir M-guide-normal decal-equals-material-restir guide-normal 127 R
+decal-equals-material-restir O-guide-normal decal-equals-material-restir guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-restir M-guide-material decal-equals-material-restir guide-material 127 R
+decal-equals-material-restir O-guide-material decal-equals-material-restir guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-restir M-guide-emission decal-equals-material-restir guide-emission 127 R
+decal-equals-material-restir O-guide-emission decal-equals-material-restir guide-emission 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-restir M-resolve-normal decal-equals-material-restir resolve-normal 127 R
+decal-equals-material-restir O-resolve-normal decal-equals-material-restir resolve-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-restir:no-overflow M-guide-albedo decal-equals-material-restir guide-albedo 127 R
+decal-equals-material-restir:no-overflow M-guide-material decal-equals-material-restir guide-material 127 R
+decal-equals-material-restir:no-overflow O-guide-albedo-noov decal-equals-material-restir guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count --debug-decals-corrupt no-overflow
+decal-equals-material-restir:no-overflow O-guide-material-noov decal-equals-material-restir guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count --debug-decals-corrupt no-overflow
+decal-attached M-hdr decal-attached hdr 127 R
+decal-attached O-hdr decal-attached hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-attached M-guide-albedo decal-attached guide-albedo 127 R +snap
+decal-attached O-guide-albedo decal-attached guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-attached M-guide-normal decal-attached guide-normal 127 R
+decal-attached O-guide-normal decal-attached guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-attached M-guide-material decal-attached guide-material 127 R
+decal-attached O-guide-material decal-attached guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-attached M-guide-emission decal-attached guide-emission 127 R
+decal-attached O-guide-emission decal-attached guide-emission 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-attached M-resolve-normal decal-attached resolve-normal 127 R
+decal-attached O-resolve-normal decal-attached resolve-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-attached:no-overflow M-guide-albedo decal-attached guide-albedo 127 R +snap
+decal-attached:no-overflow M-guide-material decal-attached guide-material 127 R
+decal-attached:no-overflow O-guide-albedo-noov decal-attached guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count --debug-decals-corrupt no-overflow
+decal-attached:no-overflow O-guide-material-noov decal-attached guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count --debug-decals-corrupt no-overflow
+decal-order M-hdr decal-order hdr 127 R
+decal-order O-hdr decal-order hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-order M-guide-albedo decal-order guide-albedo 127 R +snap
+decal-order O-guide-albedo decal-order guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-order M-guide-normal decal-order guide-normal 127 R
+decal-order O-guide-normal decal-order guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-order M-guide-material decal-order guide-material 127 R
+decal-order O-guide-material decal-order guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-order M-guide-emission decal-order guide-emission 127 R
+decal-order O-guide-emission decal-order guide-emission 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-order M-resolve-normal decal-order resolve-normal 127 R
+decal-order O-resolve-normal decal-order resolve-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-order:no-overflow M-guide-albedo decal-order guide-albedo 127 R +snap
+decal-order:no-overflow M-guide-material decal-order guide-material 127 R
+decal-order:no-overflow O-guide-albedo-noov decal-order guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count --debug-decals-corrupt no-overflow
+decal-order:no-overflow O-guide-material-noov decal-order guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count --debug-decals-corrupt no-overflow
+decal-textured M-hdr decal-textured hdr 127 R
+decal-textured O-hdr decal-textured hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-textured M-guide-albedo decal-textured guide-albedo 127 R
+decal-textured O-guide-albedo decal-textured guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-textured M-guide-normal decal-textured guide-normal 127 R
+decal-textured O-guide-normal decal-textured guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-textured M-guide-material decal-textured guide-material 127 R
+decal-textured O-guide-material decal-textured guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-textured M-guide-emission decal-textured guide-emission 127 R
+decal-textured O-guide-emission decal-textured guide-emission 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-textured M-resolve-normal decal-textured resolve-normal 127 R
+decal-textured O-resolve-normal decal-textured resolve-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-textured M-shadow-position decal-textured shadow-position 127 R +snap
+decal-textured:no-overflow M-guide-albedo decal-textured guide-albedo 127 R
+decal-textured:no-overflow M-guide-material decal-textured guide-material 127 R
+decal-textured:no-overflow O-guide-albedo-noov decal-textured guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count --debug-decals-corrupt no-overflow
+decal-textured:no-overflow O-guide-material-noov decal-textured guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count --debug-decals-corrupt no-overflow
+decal-textured:no-overflow M-shadow-position decal-textured shadow-position 127 R +snap
+decal-normal-plane M-hdr decal-normal-plane hdr 127 R
+decal-normal-plane O-hdr decal-normal-plane hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-normal-plane M-guide-albedo decal-normal-plane guide-albedo 127 R
+decal-normal-plane O-guide-albedo decal-normal-plane guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-normal-plane M-guide-normal decal-normal-plane guide-normal 127 R +snap
+decal-normal-plane O-guide-normal decal-normal-plane guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-normal-plane M-guide-material decal-normal-plane guide-material 127 R
+decal-normal-plane O-guide-material decal-normal-plane guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-normal-plane M-guide-emission decal-normal-plane guide-emission 127 R
+decal-normal-plane O-guide-emission decal-normal-plane guide-emission 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-normal-plane M-resolve-normal decal-normal-plane resolve-normal 127 R
+decal-normal-plane O-resolve-normal decal-normal-plane resolve-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-normal-plane:no-overflow M-guide-normal decal-normal-plane guide-normal 127 R +snap
+decal-normal-plane:no-overflow O-guide-normal-noov decal-normal-plane guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count --debug-decals-corrupt no-overflow
+decal-normal-sphere M-hdr decal-normal-sphere hdr 127 R
+decal-normal-sphere O-hdr decal-normal-sphere hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-normal-sphere M-guide-albedo decal-normal-sphere guide-albedo 127 R
+decal-normal-sphere O-guide-albedo decal-normal-sphere guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-normal-sphere M-guide-normal decal-normal-sphere guide-normal 127 R +snap
+decal-normal-sphere O-guide-normal decal-normal-sphere guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-normal-sphere M-guide-material decal-normal-sphere guide-material 127 R
+decal-normal-sphere O-guide-material decal-normal-sphere guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-normal-sphere M-guide-emission decal-normal-sphere guide-emission 127 R
+decal-normal-sphere O-guide-emission decal-normal-sphere guide-emission 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-normal-sphere M-resolve-normal decal-normal-sphere resolve-normal 127 R
+decal-normal-sphere O-resolve-normal decal-normal-sphere resolve-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-normal-sphere:no-overflow M-guide-normal decal-normal-sphere guide-normal 127 R +snap
+decal-normal-sphere:no-overflow O-guide-normal-noov decal-normal-sphere guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count --debug-decals-corrupt no-overflow
+decal-footprint-away M-hdr decal-footprint-away hdr 127 R
+decal-footprint-away O-hdr decal-footprint-away hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-away M-guide-albedo decal-footprint-away guide-albedo 127 R +snap
+decal-footprint-away O-guide-albedo decal-footprint-away guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-away M-guide-normal decal-footprint-away guide-normal 127 R
+decal-footprint-away O-guide-normal decal-footprint-away guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-away M-guide-material decal-footprint-away guide-material 127 R
+decal-footprint-away O-guide-material decal-footprint-away guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-away M-guide-emission decal-footprint-away guide-emission 127 R
+decal-footprint-away O-guide-emission decal-footprint-away guide-emission 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-away M-resolve-normal decal-footprint-away resolve-normal 127 R
+decal-footprint-away O-resolve-normal decal-footprint-away resolve-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-vc M-hdr decal-footprint-vc hdr 127 R
+decal-footprint-vc O-hdr decal-footprint-vc hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-vc M-guide-albedo decal-footprint-vc guide-albedo 127 R +snap
+decal-footprint-vc O-guide-albedo decal-footprint-vc guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-vc M-guide-normal decal-footprint-vc guide-normal 127 R
+decal-footprint-vc O-guide-normal decal-footprint-vc guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-vc M-guide-material decal-footprint-vc guide-material 127 R
+decal-footprint-vc O-guide-material decal-footprint-vc guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-vc M-guide-emission decal-footprint-vc guide-emission 127 R
+decal-footprint-vc O-guide-emission decal-footprint-vc guide-emission 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-vc M-resolve-normal decal-footprint-vc resolve-normal 127 R
+decal-footprint-vc O-resolve-normal decal-footprint-vc resolve-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-unlit M-hdr decal-footprint-unlit hdr 127 U +snap
+decal-footprint-unlit O-hdr decal-footprint-unlit hdr 127 U --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-unlit M-resolve-normal decal-footprint-unlit resolve-normal 127 U
+decal-footprint-unlit O-resolve-normal decal-footprint-unlit resolve-normal 127 U --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint-unlit M-reactive decal-footprint-unlit reactive 127 U
+decal-footprint-unlit O-reactive decal-footprint-unlit reactive 127 U --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+hdr M-hdr decal-footprint hdr 127 R
+decal-footprint+hdr O-hdr decal-footprint hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+hdr M-guide-albedo decal-footprint guide-albedo 127 R +snap
+decal-footprint+hdr O-guide-albedo decal-footprint guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+hdr M-guide-normal decal-footprint guide-normal 127 R
+decal-footprint+hdr O-guide-normal decal-footprint guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+hdr M-guide-material decal-footprint guide-material 127 R
+decal-footprint+hdr O-guide-material decal-footprint guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+hdr M-guide-emission decal-footprint guide-emission 127 R
+decal-footprint+hdr O-guide-emission decal-footprint guide-emission 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+hdr M-resolve-normal decal-footprint resolve-normal 127 R
+decal-footprint+hdr O-resolve-normal decal-footprint resolve-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+material M-hdr decal-footprint hdr 127 R
+decal-footprint+material O-hdr decal-footprint hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+material M-guide-albedo decal-footprint guide-albedo 127 R +snap
+decal-footprint+material O-guide-albedo decal-footprint guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+material M-guide-normal decal-footprint guide-normal 127 R
+decal-footprint+material O-guide-normal decal-footprint guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+material M-guide-material decal-footprint guide-material 127 R
+decal-footprint+material O-guide-material decal-footprint guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+material M-guide-emission decal-footprint guide-emission 127 R
+decal-footprint+material O-guide-emission decal-footprint guide-emission 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+material M-resolve-normal decal-footprint resolve-normal 127 R
+decal-footprint+material O-resolve-normal decal-footprint resolve-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+fog M-hdr decal-footprint hdr 127 R --atmosphere on --fog on --clouds on
+decal-footprint+fog O-hdr decal-footprint hdr 127 R --atmosphere on --fog on --clouds on --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+fog M-guide-albedo decal-footprint guide-albedo 127 R +snap --atmosphere on --fog on --clouds on
+decal-footprint+fog O-guide-albedo decal-footprint guide-albedo 127 R --atmosphere on --fog on --clouds on --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+fog M-guide-normal decal-footprint guide-normal 127 R --atmosphere on --fog on --clouds on
+decal-footprint+fog O-guide-normal decal-footprint guide-normal 127 R --atmosphere on --fog on --clouds on --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+fog M-guide-material decal-footprint guide-material 127 R --atmosphere on --fog on --clouds on
+decal-footprint+fog O-guide-material decal-footprint guide-material 127 R --atmosphere on --fog on --clouds on --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+fog M-guide-emission decal-footprint guide-emission 127 R --atmosphere on --fog on --clouds on
+decal-footprint+fog O-guide-emission decal-footprint guide-emission 127 R --atmosphere on --fog on --clouds on --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+fog M-resolve-normal decal-footprint resolve-normal 127 R --atmosphere on --fog on --clouds on
+decal-footprint+fog O-resolve-normal decal-footprint resolve-normal 127 R --atmosphere on --fog on --clouds on --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+async M-hdr decal-footprint hdr 127 R --debug-async-compute
+decal-footprint+async O-hdr decal-footprint hdr 127 R --debug-async-compute --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+async M-guide-albedo decal-footprint guide-albedo 127 R +snap --debug-async-compute
+decal-footprint+async O-guide-albedo decal-footprint guide-albedo 127 R --debug-async-compute --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+async M-guide-normal decal-footprint guide-normal 127 R --debug-async-compute
+decal-footprint+async O-guide-normal decal-footprint guide-normal 127 R --debug-async-compute --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+async M-guide-material decal-footprint guide-material 127 R --debug-async-compute
+decal-footprint+async O-guide-material decal-footprint guide-material 127 R --debug-async-compute --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+async M-guide-emission decal-footprint guide-emission 127 R --debug-async-compute
+decal-footprint+async O-guide-emission decal-footprint guide-emission 127 R --debug-async-compute --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+async M-resolve-normal decal-footprint resolve-normal 127 R --debug-async-compute
+decal-footprint+async O-resolve-normal decal-footprint resolve-normal 127 R --debug-async-compute --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+transients M-hdr decal-footprint hdr 127 R --debug-graph-transients
+decal-footprint+transients O-hdr decal-footprint hdr 127 R --debug-graph-transients --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+transients M-guide-albedo decal-footprint guide-albedo 127 R +snap --debug-graph-transients
+decal-footprint+transients O-guide-albedo decal-footprint guide-albedo 127 R --debug-graph-transients --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+transients M-guide-normal decal-footprint guide-normal 127 R --debug-graph-transients
+decal-footprint+transients O-guide-normal decal-footprint guide-normal 127 R --debug-graph-transients --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+transients M-guide-material decal-footprint guide-material 127 R --debug-graph-transients
+decal-footprint+transients O-guide-material decal-footprint guide-material 127 R --debug-graph-transients --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+transients M-guide-emission decal-footprint guide-emission 127 R --debug-graph-transients
+decal-footprint+transients O-guide-emission decal-footprint guide-emission 127 R --debug-graph-transients --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+transients M-resolve-normal decal-footprint resolve-normal 127 R --debug-graph-transients
+decal-footprint+transients O-resolve-normal decal-footprint resolve-normal 127 R --debug-graph-transients --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-features-restir+lobe-guide M-hdr decal-features-restir hdr 127 R --debug-lobe-guide 64
+decal-features-restir+lobe-guide O-hdr decal-features-restir hdr 127 R --debug-lobe-guide 64 --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-features-restir+lobe-guide M-guide-albedo decal-features-restir guide-albedo 127 R --debug-lobe-guide 64
+decal-features-restir+lobe-guide O-guide-albedo decal-features-restir guide-albedo 127 R --debug-lobe-guide 64 --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-features-restir+lobe-guide M-guide-normal decal-features-restir guide-normal 127 R --debug-lobe-guide 64
+decal-features-restir+lobe-guide O-guide-normal decal-features-restir guide-normal 127 R --debug-lobe-guide 64 --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-features-restir+lobe-guide M-guide-material decal-features-restir guide-material 127 R --debug-lobe-guide 64
+decal-features-restir+lobe-guide O-guide-material decal-features-restir guide-material 127 R --debug-lobe-guide 64 --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-features-restir+lobe-guide M-guide-emission decal-features-restir guide-emission 127 R --debug-lobe-guide 64
+decal-features-restir+lobe-guide O-guide-emission decal-features-restir guide-emission 127 R --debug-lobe-guide 64 --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-features-restir+lobe-guide M-resolve-normal decal-features-restir resolve-normal 127 R --debug-lobe-guide 64
+decal-features-restir+lobe-guide O-resolve-normal decal-features-restir resolve-normal 127 R --debug-lobe-guide 64 --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+apple9 M-guide-albedo-apple9 decal-footprint guide-albedo 127 R +snap --force-family apple9
+decal-footprint+apple9 O-guide-albedo-apple9 decal-footprint guide-albedo 127 R --force-family apple9 --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+apple9 O-guide-albedo decal-footprint guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+apple9 M-guide-normal-apple9 decal-footprint guide-normal 127 R --force-family apple9
+decal-footprint+apple9 O-guide-normal-apple9 decal-footprint guide-normal 127 R --force-family apple9 --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+apple9 O-guide-normal decal-footprint guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+apple9 M-guide-material-apple9 decal-footprint guide-material 127 R --force-family apple9
+decal-footprint+apple9 O-guide-material-apple9 decal-footprint guide-material 127 R --force-family apple9 --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+apple9 O-guide-material decal-footprint guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+apple9 M-guide-emission-apple9 decal-footprint guide-emission 127 R --force-family apple9
+decal-footprint+apple9 O-guide-emission-apple9 decal-footprint guide-emission 127 R --force-family apple9 --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-footprint+apple9 O-guide-emission decal-footprint guide-emission 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-unlit+pair A-hdr decal-equals-material-unlit hdr 127 U --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-unlit+pair B-hdr decal-equals-material-unlit-ref hdr 127 U --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-restir+pair A-hdr decal-equals-material-restir hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-restir+pair B-hdr decal-equals-material-restir-ref hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-restir+pair A-guide-albedo decal-equals-material-restir guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-restir+pair B-guide-albedo decal-equals-material-restir-ref guide-albedo 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-restir+pair A-guide-normal decal-equals-material-restir guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-restir+pair B-guide-normal decal-equals-material-restir-ref guide-normal 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-restir+pair A-guide-material decal-equals-material-restir guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-restir+pair B-guide-material decal-equals-material-restir-ref guide-material 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-restir+pair A-guide-emission decal-equals-material-restir guide-emission 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-restir+pair B-guide-emission decal-equals-material-restir-ref guide-emission 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-unlit+temporal A-hdr decal-equals-material-unlit hdr 127 U --post --upscaler temporal --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-unlit+temporal B-hdr decal-equals-material-unlit-ref hdr 127 U --post --upscaler temporal --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-unlit+temporal A-reactive decal-equals-material-unlit reactive 127 U --post --upscaler temporal --debug-meshlets 1 --debug-meshlets-corrupt count
+decal-equals-material-unlit+temporal B-reactive decal-equals-material-unlit-ref reactive 127 U --post --upscaler temporal --debug-meshlets 1 --debug-meshlets-corrupt count

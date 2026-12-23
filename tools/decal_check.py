@@ -26,7 +26,14 @@ Capture cases (RIGS) run the renderer once per run of the case, each capturing a
   attached-footprint  DEC-2 on the moving panel (|albedo - reference| <= dec2.max_abs) plus the reference's validations (a) / (b)
   orphan     outside the old areas of a destroyed panel: dec3 per signal, one rejected decal, no rows pass
   rows       128 `DECALS check` lines, each PASS and followed by a PASS `DECALS rows` line with its one attached decal
-A control must exit 1: it plants a difference the gate has to see, and exits 0 when the gate does not.
+  dec6, dec6-textured, dec6-normal  DEC-6: the meshlet path (`M-` runs) against the forced indexed overflow (`O-` runs), over the pixels valid
+             in both captures outside the band (void below 90 %).  dec6 judges max abs of albedo and roughness within dec6.constant_max_abs
+             (`judged` "material": metallic and occlusion; "hdr": mean abs of hdr over the roi and every footprint); dec6-textured the mean abs
+             per channel and footprint within dec6.textured_mean_abs; dec6-normal the max angle of the guide normal within dec6.normal_degrees.
+             Every other signal is published.  No forced run may leave an overflow frame unapplied
+  overflow-pair  pair-px on two scenes under forced overflow, plus the same unapplied rule
+A control must exit 1: it plants a difference the gate has to see, and exits 0 when the gate does not.  `no-overflow` serves the overflow runs of
+a DEC-6 case without decals.
 
 Tile mask cases (TILE_CASES) run one renderer process with `--debug-decals 1` and judge its `DECALS check frame` lines and the report.  Their
 control `mask` clears a bit of every 7th non-zero tile, so every check prints FAIL with outside-band > 0.
@@ -108,6 +115,8 @@ FOOTPRINT_UNLIT, AWAY_UNLIT = "decal-footprint-unlit", "decal-footprint-away-unl
 BINNING = ("--material-binning", "on")
 EXACT_ALL = ("--debug-material-module", "exact-all")
 LOBE_GUIDE = ("--debug-lobe-guide", "64")  # the period: two checks over the 128 frames
+ASYNC = ("--debug-async-compute",)
+TRANSIENTS = ("--debug-graph-transients",)
 NO_MARKER = "PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER"
 DIAGNOSTIC_PREFIX = "PHOSPHOR_DIAGNOSTIC_"
 
@@ -236,7 +245,58 @@ def build_rigs():
     add_emission_rigs(rigs)
     add_textured_rigs(rigs)
     add_attached_rigs(rigs)
+    add_overflow_rigs(rigs)
     return rigs
+
+
+def dec6_rig(scene, reference=None, judge="dec6", extras=(), controls=(), judged="dec6", mode="R"):
+    """Per signal `M-<signal>` on the meshlet path and `O-<signal>` with the indexed overflow forced.  The run `snap` exports the reference
+    snapshot: the meshlet albedo (hdr when unlit, the normal for dec6-normal) of a scene with a reference; dec6-textured adds a position run."""
+    signals = ("hdr", "resolve-normal", "reactive") if mode == "U" else ("hdr",) + GUIDES + ("resolve-normal",)
+    snapped = "guide-normal" if judge == "dec6-normal" else "hdr" if mode == "U" else "guide-albedo"
+    runs = [Run(f"{side}-{signal}", scene, signal, extras=extras + forced, snap=bool(reference) and side == "M" and signal == snapped)
+            for signal in signals for side, forced in (("M", ()), ("O", OVERFLOW))]
+    if judge == "dec6-textured":
+        runs.append(Run("M-shadow-position", scene, "shadow-position", snap=True))
+    return rig(mode, runs, judge, controls, reference=reference, judged=judged, pairs=[(f"M-{s}", f"O-{s}", s) for s in signals],
+               snap=next((run.name for run in runs if run.snap), None))
+
+
+def add_overflow_rigs(rigs):
+    """The DEC-6 cases are named `<scene>` or `<scene>+<form>`: the `/rig=` of the `dec-overflow*` keys and the rigs of their acceptance keys."""
+    control = ("no-overflow",)
+    for scene, reference in (("decal-footprint", "footprint"), ("decal-footprint-half", "footprint-half"),
+                             ("decal-footprint-mirrored", "footprint"), ("decal-equals-material-restir", None),
+                             ("decal-attached", "attached"), ("decal-order", "order")):
+        rigs[scene] = dec6_rig(scene, reference, controls=control)
+    rigs["decal-textured"] = dec6_rig("decal-textured", judge="dec6-textured", controls=control)
+    for surface in ("plane", "sphere"):
+        scene = f"decal-normal-{surface}"
+        rigs[scene] = dec6_rig(scene, f"normal-{surface}", judge="dec6-normal", controls=control)
+    rigs[AWAY] = dec6_rig(AWAY, "footprint-away")
+    rigs["decal-footprint-vc"] = dec6_rig("decal-footprint-vc", "footprint")
+    rigs[FOOTPRINT_UNLIT] = dec6_rig(FOOTPRINT_UNLIT, "footprint", judged="hdr", mode="U")
+    for judged in ("hdr", "material"):
+        rigs[f"{FOOTPRINT}+{judged}"] = dec6_rig(FOOTPRINT, "footprint", judged=judged)
+    for form, extras in (("fog", ATMOSPHERE), ("async", ASYNC), ("transients", TRANSIENTS)):
+        rigs[f"{FOOTPRINT}+{form}"] = dec6_rig(FOOTPRINT, "footprint", extras=extras)
+    rigs["decal-features-restir+lobe-guide"] = dec6_rig("decal-features-restir", extras=LOBE_GUIDE)
+
+    runs, pairs, identical = [], [], []
+    for signal in GUIDES:
+        meshlet, forced, native = f"M-{signal}-apple9", f"O-{signal}-apple9", f"O-{signal}"
+        runs += [Run(meshlet, FOOTPRINT, signal, extras=APPLE9, snap=signal == "guide-albedo"),
+                 Run(forced, FOOTPRINT, signal, extras=APPLE9 + OVERFLOW), Run(native, FOOTPRINT, signal, extras=OVERFLOW)]
+        pairs.append((meshlet, forced, signal))
+        identical.append((native, forced))
+    rigs[f"{FOOTPRINT}+apple9"] = rig("R", runs, "dec6", reference="footprint", judged="dec6", pairs=pairs, identical=identical,
+                                      snap="M-guide-albedo-apple9")
+
+    for name, mode, scene, signals, extras in (
+            ("decal-equals-material-unlit+pair", "U", "decal-equals-material-unlit", ("hdr",), ()),
+            ("decal-equals-material-restir+pair", "R", "decal-equals-material-restir", ("hdr",) + GUIDES, ()),
+            ("decal-equals-material-unlit+temporal", "U", "decal-equals-material-unlit", ("hdr", "reactive"), TEMPORAL)):
+        rigs[name] = rig(mode, equal_runs(scene, signals, extras + OVERFLOW), "overflow-pair", pairs=equal_pairs(signals))
 
 
 NORMAL_PLANE, NORMAL_SPHERE = "decal-normal-plane", "decal-normal-sphere"
@@ -490,6 +550,11 @@ def build_command(binary, outdir, run, mode):
 def control_runs(rig, control):
     """The runs a control needs (only those)."""
     runs = {r.name: r for r in RIGS[rig]["runs"]}
+    if control == "no-overflow":  # the meshlet runs against overflow runs served without DECALS
+        signals = ("guide-normal",) if RIGS[rig]["judge"] == "dec6-normal" else ("guide-albedo", "guide-material")
+        return ([runs[f"M-{signal}"] for signal in signals] +
+                [runs[f"O-{signal}"]._replace(name=f"O-{signal}-noov", extras=OVERFLOW + NO_OVERFLOW) for signal in signals] +
+                [run for run in runs.values() if run.signal == "shadow-position"])
     if control == "normal-lerp":
         return [signal_run("S", NORMAL_SPHERE, extras=NORMAL_LERP, snap=True)._replace(name="S-guide-normal-lerp"), runs["V-guide-normal"]]
     if control == "emission-guide":
@@ -932,7 +997,7 @@ def judge_outside(spec, data, summary, reasons):
 
 
 # The roi must keep this share of the footprint outside its band (a fixture validity rule, not a gate threshold).
-NORMAL_VOID_FRACTION = 0.9
+VOID_FRACTION = 0.9
 RESOLVE_GUIDE_MAX_ABS = 2.0 ** -10  # the resolve normal is a half-float target
 EMISSIVE = np.array([2.0, 1.0, 0.5])  # D1's emissive in the engine's emission scene
 # the engine logs one of these once per run that sets the switch
@@ -975,9 +1040,9 @@ def judge_normal_case(case, data, summary, reasons):
     reference = f16_reference.decal_normal_reference(snapshot, rig_name, away)
     footprint = np.asarray(reference["inside"]) & nonzero(engine) & nonzero(away)
     band = np.asarray(reference["band"])
-    if not footprint.any() or (footprint & ~band).sum() < NORMAL_VOID_FRACTION * footprint.sum():
+    if not footprint.any() or (footprint & ~band).sum() < VOID_FRACTION * footprint.sum():
         raise InvalidRun(f"{rig_name}: the footprint holds {int((footprint & ~band).sum())} of {int(footprint.sum())} valid pixels outside "
-                         f"the band (void below {NORMAL_VOID_FRACTION:.0%})")
+                         f"the band (void below {VOID_FRACTION:.0%})")
     roi = np.asarray(reference["roi"]) & nonzero(engine)
     if not roi.any():
         raise InvalidRun(f"{rig_name}: the roi is empty")
@@ -1298,6 +1363,193 @@ def judge_lobe_guide(spec, data, summary, reasons):
                 reasons.append(f"{run.name}: lobe guide FAIL at frame {line[0]} ({line[6]} mismatches)")
 
 
+# --- DEC-6: the meshlet path against the forced indexed overflow ------------------------------------------------------------------------
+
+CAPTURE_BAND_STEP = 1e-3  # a 3 x 3 window whose guide-albedo spread exceeds this is band (piecewise-constant decals)
+OVERFLOW_HDR_MEAN_ABS = 2e-3  # the overflow acceptance of the lighting scripts, not a threshold of tools/f16_thresholds.json
+TEXTURED_CHANNELS = {"guide-albedo": ("r", "g", "b"), "guide-material": ("roughness", "metallic", "occlusion")}
+
+
+def capture_band(image):
+    """The 3 x 3 neighbourhood (edge-padded) of a guide-albedo holds a channel spread above CAPTURE_BAND_STEP or a validity change."""
+    image = np.asarray(image, dtype=np.float64)
+    valid = nonzero(image)
+    height, width = valid.shape
+    padded, padded_valid = np.pad(image, ((1, 1), (1, 1), (0, 0)), mode="edge"), np.pad(valid, 1, mode="edge")
+    low, high, band = image.copy(), image.copy(), np.zeros(valid.shape, dtype=bool)
+    for dy, dx in itertools.product(range(3), repeat=2):
+        shifted = padded[dy:dy + height, dx:dx + width]
+        low, high = np.minimum(low, shifted), np.maximum(high, shifted)
+        band |= padded_valid[dy:dy + height, dx:dx + width] != valid
+    return band | ((high - low).max(axis=2) > CAPTURE_BAND_STEP)
+
+
+def dec6_roi(spec, data):
+    """The masks of a dec6 case: the pixels valid in both captures of its albedo pair (hdr when unlit) outside the capture band and the
+    reference's band, plus each footprint of the reference."""
+    masks = f16_reference.decal_reference(data[spec["snap"]]["snap"], spec["reference"]) if spec["reference"] else None
+    signal = "hdr" if spec["mode"] == "U" else "guide-albedo"
+    meshlet, forced = next((a, b) for a, b, found in spec["pairs"] if found == signal)
+    in_m, in_o = nonzero(data[meshlet]["pfm"]), nonzero(data[forced]["pfm"])
+    if spec["mode"] == "U":
+        plane = np.asarray(masks["plane"]) >= 0
+        valid, only_one = plane & in_m & in_o, (in_m ^ in_o) & plane
+        band = np.asarray(masks["band"]) != 0
+    else:
+        valid, only_one = in_m & in_o, in_m ^ in_o
+        band = capture_band(data[meshlet]["pfm"])
+        if masks is not None:
+            band = band | (np.asarray(masks["band"]) != 0)
+    region = valid & ~band
+    if not valid.any() or region.sum() < VOID_FRACTION * valid.sum():
+        raise InvalidRun(f"the ROI holds {int(region.sum())} of {int(valid.sum())} valid pixels (void below {VOID_FRACTION:.0%})")
+    footprints = []
+    if masks is not None:
+        inside = np.asarray(masks["inside"]).astype(np.int64)
+        footprints = [region & (((inside >> bit) & 1) != 0) for bit in range(int(inside.max()).bit_length())]
+    return {"valid": valid, "band": band, "roi": region, "only_one": int(only_one.sum()), "footprints": footprints}
+
+
+def abs_difference(a, b, region):
+    return np.abs(np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64))[region]
+
+
+def angles_over(a, b, region):
+    """Max and mean angle in degrees between the two normals over `region` where both are written (None when none is)."""
+    use = region & nonzero(a) & nonzero(b)
+    found = angle_numbers(degrees_between(a[use], b[use]))
+    return {"max_angle_degrees": found["max"], "mean_angle_degrees": found["mean"]}
+
+
+def published_difference(signal, a, b, region):
+    """The numbers of a signal that is reported, never judged."""
+    if signal in ("guide-normal", "resolve-normal"):
+        return angles_over(a, b, region)
+    entry = {"max_abs": float(abs_difference(a, b, region).max()) if region.any() else 0.0}
+    if signal == "reactive":
+        entry["bitwise_px"] = int((bit_differs(a, b) & region).sum())
+    return entry
+
+
+def check_unapplied(spec, data, reasons):
+    """A forced overflow run that is served DECALS leaves no overflow frame unapplied."""
+    for run in spec["runs"]:
+        if "--debug-meshlets-corrupt" in run.extras and NO_OVERFLOW[1] not in run.extras:
+            found = data[run.name]["report"]["decals"].get("unapplied_overflow_frames_total")
+            if found != 0:
+                reasons.append(f"{run.name}: decals.unapplied_overflow_frames_total is {found!r}, expected 0")
+
+
+def judge_dec6(spec, data, summary, reasons):
+    limit, judged = threshold("dec6", "constant_max_abs"), spec["judged"]
+    masks = dec6_roi(spec, data)
+    region = masks["roi"]
+    summary["roi"] = {"valid": int(masks["valid"].sum()), "band": int(masks["band"].sum()), "roi": int(region.sum()),
+                      "only_one": masks["only_one"], "footprints": [int(f.sum()) for f in masks["footprints"]]}
+    for meshlet, forced, signal in spec["pairs"]:
+        a, b = data[meshlet]["pfm"], data[forced]["pfm"]
+        if signal == "guide-albedo":
+            worst = float(abs_difference(a, b, region).max())
+            entry = {"max_abs": worst, "judged": judged == "dec6", "bound": limit}
+            if spec.get("control") and masks["footprints"]:
+                entry["footprints_max_abs"] = [float(abs_difference(a, b, f).max()) if f.any() else 0.0 for f in masks["footprints"]]
+            if judged == "dec6" and not worst <= limit:
+                reasons.append(f"{forced}: guide-albedo max abs {worst} inside the ROI (at most {limit})")
+        elif signal == "guide-material":
+            per_channel = [float(v) for v in abs_difference(a, b, region).max(axis=0)]
+            channels = {"dec6": (0,), "material": (1, 2), "hdr": ()}[judged]
+            entry = {"max_abs_per_channel": per_channel, "judged_channels": list(channels), "bound": limit}
+            reasons += [f"{forced}: guide-material channel {c} max abs {per_channel[c]} inside the ROI (at most {limit})"
+                        for c in channels if not per_channel[c] <= limit]
+        elif signal == "hdr" and judged == "hdr":
+            entry = {"mean_abs": {}, "bound": OVERFLOW_HDR_MEAN_ABS}
+            for label, area in [("roi", region)] + [(f"footprint-{k}", f) for k, f in enumerate(masks["footprints"])]:
+                if not area.any():
+                    raise InvalidRun(f"hdr: the {label} holds no ROI pixel")
+                mean = entry["mean_abs"][label] = float(abs_difference(a, b, area).mean())
+                if not mean <= OVERFLOW_HDR_MEAN_ABS:
+                    reasons.append(f"{forced}: hdr mean abs {mean} over the {label} (at most {OVERFLOW_HDR_MEAN_ABS})")
+        else:
+            entry = published_difference(signal, a, b, region)
+        summary["signals"][signal] = entry
+    judge_lobe_guide(spec, data, summary, reasons)
+    check_unapplied(spec, data, reasons)
+
+
+def judge_dec6_textured(spec, data, summary, reasons):
+    """Decal k is judged over its footprint in the textured reference (from the position run) where both albedos are written; the numbers with
+    the box band removed are published only.  No capture band: the textured interiors would all fall in it."""
+    limit = threshold("dec6", "textured_mean_abs")
+    meshlet, forced = next((a, b) for a, b, signal in spec["pairs"] if signal == "guide-albedo")
+    try:
+        mip_scale = 2.0 ** float(data[meshlet]["report"]["rendering"]["mip_bias_last"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise InvalidRun(f"{meshlet}: the report has no rendering.mip_bias_last ({type(error).__name__})") from error
+    shadow = data[spec["snap"]]
+    valid = nonzero(data[meshlet]["pfm"])
+    reference = f16_reference.decal_textured_reference(shadow["snap"], shadow["pfm"], valid, "textured", mip_scale)
+    inside = np.asarray(reference["inside"]).astype(np.int64)
+    band = np.asarray(reference["band"]) != 0
+    whole = (np.asarray(reference["plane"]) >= 0) & (inside != 0) & valid
+    written = whole & nonzero(data[forced]["pfm"])
+    footprints = [written & (((inside >> bit) & 1) != 0) for bit in range(int(inside.max()).bit_length())]
+    union = np.logical_or.reduce(footprints + [np.zeros(whole.shape, dtype=bool)])
+    if not whole.any() or union.sum() < VOID_FRACTION * whole.sum():
+        raise InvalidRun(f"the judged footprints hold {int(union.sum())} of {int(whole.sum())} footprint pixels (void below {VOID_FRACTION:.0%})")
+    for bit, region in enumerate(footprints):
+        if not region.any():
+            raise InvalidRun(f"decal {bit} has no judged pixel")
+    summary["roi"] = {"footprint": int(whole.sum()), "union": int(union.sum()), "footprints": [int(r.sum()) for r in footprints]}
+    regions = [(f"footprint-{bit}", region) for bit, region in enumerate(footprints)] + [("union", union)]
+    for m_name, o_name, signal in spec["pairs"]:
+        a, b = data[m_name]["pfm"], data[o_name]["pfm"]
+        if signal not in TEXTURED_CHANNELS:
+            summary["signals"][signal] = published_difference(signal, a, b, union)
+            continue
+        entry = summary["signals"][signal] = {"mean_abs": {}, "mean_abs_band_removed": {}, "bound": limit, "judged": True}
+        for channel, name in enumerate(TEXTURED_CHANNELS[signal]):
+            means, trimmed_means = entry["mean_abs"].setdefault(name, {}), entry["mean_abs_band_removed"].setdefault(name, {})
+            for label, region in regions:
+                mean = means[label] = float(abs_difference(a[..., channel], b[..., channel], region).mean())
+                trimmed = region & ~band
+                trimmed_means[label] = float(abs_difference(a[..., channel], b[..., channel], trimmed).mean()) if trimmed.any() else None
+                if not mean <= limit:
+                    reasons.append(f"{o_name}: {signal} {name} mean abs {mean} over the {label} (at most {limit})")
+    check_unapplied(spec, data, reasons)
+
+
+def judge_dec6_normal(spec, data, summary, reasons):
+    """The guide normal over the footprint outside its band; the sphere also publishes the pixels that face the projector."""
+    limit = threshold("dec6", "normal_degrees")
+    surfaces = f16_reference.decal_normal_surfaces(data[spec["snap"]]["snap"], spec["reference"])
+    meshlet, forced = next((a, b) for a, b, signal in spec["pairs"] if signal == "guide-normal")
+    footprint = (np.asarray(surfaces["inside"]) != 0) & nonzero(data[meshlet]["pfm"]) & nonzero(data[forced]["pfm"])
+    band = np.asarray(surfaces["band"]) != 0
+    region = footprint & ~band
+    if not footprint.any() or region.sum() < VOID_FRACTION * footprint.sum():
+        raise InvalidRun(f"the ROI holds {int(region.sum())} of {int(footprint.sum())} footprint pixels valid in both captures "
+                         f"(void below {VOID_FRACTION:.0%})")
+    summary["roi"] = {"footprint": int(footprint.sum()), "roi": int(region.sum()), "band": int((footprint & band).sum())}
+    for m_name, o_name, signal in spec["pairs"]:
+        a, b = data[m_name]["pfm"], data[o_name]["pfm"]
+        if signal != "guide-normal":
+            summary["signals"][signal] = published_difference(signal, a, b, region)
+            continue
+        entry = summary["signals"][signal] = dict(angles_over(a, b, region), judged=True, bound=limit)
+        if spec["reference"] == "normal-sphere":
+            facing = region & (np.asarray(surfaces["facing"]) >= f16_reference.DECAL_NORMAL_FACING_MIN)
+            entry["facing_subset_max_angle_degrees"] = angles_over(a, b, facing)["max_angle_degrees"]
+        worst = entry["max_angle_degrees"]
+        if not worst <= limit:
+            reasons.append(f"{o_name}: guide-normal max angle {worst} degrees inside the ROI (at most {limit})")
+    check_unapplied(spec, data, reasons)
+
+
+def judge_overflow_pair(spec, data, summary, reasons):
+    judge_pairs(spec, data, summary, reasons)
+    check_unapplied(spec, data, reasons)
+
+
 def judge_binning(spec, data, summary, reasons):
     check_binning(spec["runs"], data)
     judge_pairs(spec, data, summary, reasons)
@@ -1310,7 +1562,8 @@ JUDGES = {"pair-px": judge_pairs, "publish": judge_pairs, "binning": judge_binni
           "whole": judge_whole_image, "guide-emission": judge_whole_image, "emission": judge_emission, "emission-ssr": judge_emission_ssr,
           "unlit": judge_unlit, "fog": judge_fog, "dec5": judge_dec5, "alpha-edge": judge_alpha_edge, "temporal": judge_temporal,
           "attach": judge_attach, "order": judge_whole_image, "attached-footprint": judge_attached_footprint, "orphan": judge_orphan,
-          "rows": judge_rows}
+          "rows": judge_rows, "dec6": judge_dec6, "dec6-textured": judge_dec6_textured, "dec6-normal": judge_dec6_normal,
+          "overflow-pair": judge_overflow_pair}
 
 
 def judge(rig, data, summary):
@@ -1324,7 +1577,18 @@ def judge(rig, data, summary):
 
 def judge_control(rig, control, runs, data, summary):
     reasons = []
-    if control in ("decals-off", "after-guides", "binning-no-marker"):
+    if control == "no-overflow":
+        forced = [run for run in runs if run.name.endswith("-noov")]
+        for run in forced:
+            checks = summary["report_checks"][run.name]
+            if checks["unapplied_overflow_frames_total"] != checks["overflow_frames"]:
+                raise InvalidRun(f"{run.name}: the no-overflow switch did not act (decals.unapplied_overflow_frames_total "
+                                 f"{checks['unapplied_overflow_frames_total']!r}, meshlets.overflow_frames {checks['overflow_frames']!r})")
+        pairs = [(f"M-{run.signal}", run.name, run.signal) for run in forced]
+        spec = dict(RIGS[rig], runs=runs, pairs=pairs, control=True)
+        JUDGES[spec["judge"]](spec, data, summary, reasons)
+        discriminates = bool(reasons)
+    elif control in ("decals-off", "after-guides", "binning-no-marker"):
         if control == "binning-no-marker":
             check_binning(runs, data)  # the binned path must have run in both
         first, second = runs
@@ -1562,7 +1826,7 @@ def run_case(binary, outdir, name, control, summary):
 def summary_fields(name):
     if name not in RIGS:
         return {}
-    return {"report_checks": {}, "pairs": {}, "identical": {}, "footprint": None, "outside": None, "lobe_guide": {}}
+    return {"report_checks": {}, "pairs": {}, "identical": {}, "footprint": None, "outside": None, "lobe_guide": {}, "signals": {}, "roi": None}
 
 
 def main(argv=None):

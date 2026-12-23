@@ -2,9 +2,9 @@
 tools/decal_check.sh; the rig of a key is a case of tools/decal_check.py.
 
 `dec-texture` (the ticket's reserved name) runs its control `quad-derivatives` inside the key; the ticket's separate red keys are those controls.
-04's `dec-overflow-textured` (DEC-6, owner 39, backend tools/f16_decal_overflow.py, textured comparator form) is activated here and run as
+04's `dec-overflow-textured` (DEC-6, owner 39, judge `dec6-textured` of tools/decal_check.py) is activated here and run as
 `dec-overflow-textured/rig=decal-textured`, its control `no-overflow` inside it; `pending:DEC-5:39` is retired.  No number appears here:
-thresholds come from tools/f16_thresholds.json inside tools/decal_check.py and the overflow backend.
+thresholds come from tools/f16_thresholds.json inside tools/decal_check.py.
 """
 
 # f16-keys begin

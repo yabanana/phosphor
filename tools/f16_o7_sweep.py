@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F16 closure (rule O7): GPU allocations of the decal capture rigs and the temporal decal clips, per frame, before and after the engine fix.
 
-Every run of a rig of tools/decal_check.py and f16_decal_overflow.py (by default
+Every run of a rig of tools/decal_check.py (by default
 the first run of each rig: one run per runner key; --all-runs for every distinct one) and every case of the decal clip group of
 tools/f16_clip_check.py (plus its unlit-temporal and attached cases) goes through the renderer once, on the binary under test, with
 PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 (src/platform/metal/gpu_memory.cpp: every counted allocation, with the frame it happens in).  The report's
@@ -25,7 +25,7 @@ The sha256 of every capture file is recorded, so two sweeps (the phase binary an
   f16_o7_sweep.sh BINARY OUTDIR [--mode frozen|warmed|twin] [--window N] [--validate] [--ticket T ...] [--only SUBSTRING|@NAME ...] [--exclude SUBSTRING ...] [--all-runs] [--warmup W] [--list]
   f16_o7_sweep.sh --compare A/results.json B/results.json
 
-Tickets: 38b1, 38b2, 39 (texture), 40 (normals and emission) and 41 (attach) are tools/decal_check.py rigs; 38c (overflow), 42 (the clips).
+Tickets: 38b1, 38b2, 38c (overflow), 39 (texture), 40 (normals and emission) and 41 (attach) are tools/decal_check.py rigs; 42 is the clips.
 Exit 0 when every run exited 0 and the checks of the mode hold (warmed and twin: gpu_allocations == 0; validate: 0 unmatched messages), 1 when one fails.
 Run through tools/f16_o7_sweep.sh (numpy comes from the offline uv cache: decal_check imports it).  One renderer process at a time, inside
 the caller's GPU lock.
@@ -57,50 +57,23 @@ def slug(text):
     return re.sub(r"[^A-Za-z0-9._@-]+", "_", text)
 
 
-def _rig_runs(spec):
-    """(Run, mode) of every run of a rig spec: a run is a Run (the rig's `mode`, or its `modes` entry) or a (Run, mode) pair (overflow)."""
-    for entry in spec["runs"]:
-        if isinstance(entry, decal_check.Run):
-            yield entry, spec.get("modes", {}).get(entry.name, spec["mode"])
-        else:
-            yield entry
-
-
-def _overflow_rigs():
-    """tools/f16_decal_overflow.py: every valid scene x form plan as {name: {"runs": [(Run, mode)]}}."""
-    import f16_decal_overflow
-
-    rigs = {}
-    for scene in f16_decal_overflow.SCENES:
-        for form in (None, *f16_decal_overflow.FORMS):
-            name = scene if form is None else f"{scene}+{form}"
-            try:
-                plan = f16_decal_overflow.plan(name)
-            except ValueError:
-                continue
-            rigs[name] = {"runs": [(run, plan["mode"]) for run in plan["runs"]]}
-    return rigs
-
-
 def rig_configs(binary, folder):
-    """One entry per distinct run (scene, mode, signal, frame, extras, env) of every rig of tools/decal_check.py and
-    f16_decal_overflow.py: {name, command, env, folder, family, rig, first}; `first` marks the
-    first run of its rig (the default selection: one run per runner key)."""
-    families = (("dc", decal_check.RIGS), ("ovf", _overflow_rigs()))
+    """One entry per distinct run (scene, mode, signal, frame, extras, env) of every rig of tools/decal_check.py:
+    {name, command, env, folder, family, rig, first}; `first` marks the first run of its rig (the default selection: one run per runner key)."""
     out = []
-    for family, rigs in families:
-        for rig, spec in rigs.items():
-            seen = set()
-            for run, mode in _rig_runs(spec):
-                key = (run.scene, mode, run.signal, run.frame, run.extras, run.env)
-                if key in seen:
-                    continue
-                seen.add(key)
-                name = slug(f"rig.{family}.{rig}.{run.name}")
-                run_folder = pathlib.Path(folder) / name
-                command = decal_check.build_command(binary, run_folder, run._replace(timing=False), mode)
-                out.append({"name": name, "command": command, "env": dict(run.env), "folder": run_folder, "family": family, "rig": rig,
-                            "first": len(seen) == 1})
+    for rig, spec in decal_check.RIGS.items():
+        seen = set()
+        for run in spec["runs"]:
+            mode = spec.get("modes", {}).get(run.name, spec["mode"])
+            key = (run.scene, mode, run.signal, run.frame, run.extras, run.env)
+            if key in seen:
+                continue
+            seen.add(key)
+            name = slug(f"rig.dc.{rig}.{run.name}")
+            run_folder = pathlib.Path(folder) / name
+            command = decal_check.build_command(binary, run_folder, run._replace(timing=False), mode)
+            out.append({"name": name, "command": command, "env": dict(run.env), "folder": run_folder, "family": "dc", "rig": rig,
+                        "first": len(seen) == 1})
     return out
 
 
@@ -141,7 +114,7 @@ def clip_configs(binary, folder):
 
 
 # ticket -> family of the rig tables its runner keys use (the rigs are the `"rig": "..."` values of tools/f16_keys/<ticket>.py)
-TICKETS = {"38b1": "dc", "38b2": "dc", "38c": "ovf", "39": "dc", "40": "dc", "41": "dc", "42": "clip"}
+TICKETS = {"38b1": "dc", "38b2": "dc", "38c": "dc", "39": "dc", "40": "dc", "41": "dc", "42": "clip"}
 
 
 def ticket_rigs(ticket):

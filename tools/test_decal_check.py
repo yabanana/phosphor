@@ -11,6 +11,7 @@ import json
 import math
 import os
 import pathlib
+import runpy
 import shutil
 import subprocess
 import sys
@@ -373,7 +374,8 @@ def textured_fixture():
 
 
 SIGNAL_VALUE = {"hdr": (0.3, 0.3, 0.3), "guide-albedo": (0.5, 0.5, 0.5), "guide-material": (0.8, 0.0, 1.0), "guide-normal": (0.0, 1.0, 0.0),
-                "guide-emission": (0.1, 0.1, 0.1), "resolve-normal": (0.0, 1.0, 0.0), "reactive": (0.2, 0.2, 0.2)}
+                "guide-emission": (0.1, 0.1, 0.1), "resolve-normal": (0.0, 1.0, 0.0), "reactive": (0.2, 0.2, 0.2),
+                "shadow-position": (1.0, 1.0, 1.0)}
 
 
 def textured_image(scene, signal):
@@ -523,7 +525,22 @@ def pixel_in(region):
             "corner": lambda: (0, 0)}[region]()
 
 
+def is_dec6(rig):
+    return decal_check.RIGS.get(rig, {}).get("judge", "").startswith("dec6")
+
+
+def dec6_masks():
+    """The reference masks of a dec6 case on a 16 x 8 image: decal 0 on a 4 x 4 block at the top left, decal 1 on one at the bottom, the band
+    on one pixel of decal 0 and one outside both, every pixel on a plane and facing the projector."""
+    inside, band = np.zeros((8, 16), dtype=np.int64), np.zeros((8, 16), dtype=bool)
+    inside[0:4, 0:4], inside[4:8, 8:12] = 1, 2
+    band[0, 0] = band[0, 15] = True
+    return {"inside": inside, "band": band, "plane": np.zeros((8, 16), dtype=np.int64), "facing": np.ones((8, 16))}
+
+
 def default_image(rig, scene, signal):
+    if rig in decal_check.RIGS and (is_dec6(rig) or decal_check.RIGS[rig]["judge"] == "overflow-pair"):
+        return np.zeros((8, 16, 3), dtype=np.float32) + np.array(SIGNAL_VALUE[signal], dtype=np.float32)
     if is_stage(rig):
         return stage_image(scene, signal)
     if rig.startswith("textured"):
@@ -607,6 +624,8 @@ def decal_count(scene):
         return 0
     if scene.startswith(("decal-equals-material", "decal-features-", "decal-normal-", "decal-textured-1x1-", "decal-attached")):
         return 1
+    if scene == "decal-order":
+        return 3
     return 4 if scene.startswith("decal-textured") else 3
 
 
@@ -1025,6 +1044,55 @@ CAPTURE_MUTANTS = [
     ("attached transients: a FAIL rows line", "attached-transients",
      log_of("AT-transients", *rows_lines(at3=(CHECK_PASS, ROWS_FAIL)), status=1), 1),
     ("attached temporal is published only", "attached-temporal", paint("FP-hdr", (0, 0, 0), 0.9), 0),
+    # DEC-6: the meshlet path against the forced overflow (dec6_masks places the footprints and the band)
+    ("dec6: albedo within the bound", "decal-footprint", add("O-guide-albedo", (2, 2, 1), 1.9e-3), 0),
+    ("dec6: albedo over the bound", "decal-footprint", add("O-guide-albedo", (2, 2, 1), 2.1e-3), 1),
+    ("dec6: roughness is judged", "decal-footprint", add("O-guide-material", (2, 2, 0), 3e-3), 1),
+    ("dec6: metallic is not", "decal-footprint", add("O-guide-material", (2, 2, 1), 0.5), 0),
+    ("dec6: the reference band", "decal-footprint", add("O-guide-albedo", (0, 15, 0), 0.5), 0),
+    ("dec6: the capture band", "decal-footprint",
+     both(paint("M-guide-albedo", (3, 7), 0.8), paint("O-guide-albedo", (3, 7), 0.8), add("O-guide-albedo", (3, 7, 0), 0.5)), 0),
+    ("dec6: written in one capture only", "decal-footprint", paint("O-guide-albedo", (5, 5), 0.0), 0),
+    ("dec6: a void roi", "decal-footprint", paint("M-guide-albedo", (slice(None), slice(0, 16, 2)), 0.9), 3),
+    ("material: occlusion is judged", "decal-footprint+material", add("O-guide-material", (2, 2, 2), 3e-3), 1),
+    ("material: roughness is not", "decal-footprint+material", add("O-guide-material", (2, 2, 0), 0.5), 0),
+    ("hdr: every mean within the bound", "decal-footprint+hdr", add("O-hdr", (slice(None),), 1.9e-3), 0),
+    ("hdr: one footprint over it", "decal-footprint+hdr", add("O-hdr", (slice(4, 8), slice(8, 12)), 2.1e-3), 1),
+    ("hdr: a footprint without a roi pixel", "decal-footprint+hdr", paint("M-guide-albedo", (slice(0, 4), slice(0, 4)), 0.0), 3),
+    ("unlit: hdr is judged", "decal-footprint-unlit", add("O-hdr", (slice(4, 8), slice(8, 12)), 2.1e-3), 1),
+    ("apple9: native bytes differ", "decal-footprint+apple9", next_float("O-guide-albedo"), 1),
+    ("apple9: the forced Apple9 run differs", "decal-footprint+apple9",
+     both(add("O-guide-albedo", (2, 2, 0), 3e-3), add("O-guide-albedo-apple9", (2, 2, 0), 3e-3)), 1),
+    ("overflow pair: one pixel", "decal-equals-material-unlit+pair", add("B-hdr", (3, 3, 0), 0.1), 1),
+    *[(f"an unapplied overflow frame, {case}", case, patch(name, decals={"unapplied_overflow_frames_total": 128}), 1)
+      for case, name in (("decal-footprint", "O-guide-albedo"), ("decal-textured", "O-hdr"), ("decal-normal-plane", "O-hdr"),
+                         ("decal-equals-material-unlit+pair", "B-hdr"))],
+    ("overflow not forced", "decal-footprint", log_of("O-guide-albedo"), 3),
+    ("lobe guide: a FAIL on the meshlet run", "decal-features-restir+lobe-guide", log_of("M-hdr", LOBE_PASS.format(frame=63),
+                                                                                       LOBE_FAIL.format(frame=127), status=1), 1),
+    ("lobe guide: a FAIL on the overflow run", "decal-features-restir+lobe-guide",
+     log_of("O-hdr", "MESHLETS checks 128 | failures 128 | FAIL", LOBE_PASS.format(frame=63), LOBE_FAIL.format(frame=127), status=1), 3),
+    ("no-overflow: no difference", "decal-footprint:no-overflow", lambda runs: None, 0),
+    ("no-overflow: the meshlet path decorates", "decal-footprint:no-overflow", paint("M-guide-albedo", (slice(None),), 0.9), 1),
+    ("no-overflow: the switch did not act", "decal-footprint:no-overflow",
+     patch("O-guide-albedo-noov", decals={"unapplied_overflow_frames_total": 0}), 3),
+    ("no-overflow textured", "decal-textured:no-overflow", add("M-guide-albedo", (slice(0, 4), slice(0, 4)), 0.4), 1),
+    ("no-overflow normal", "decal-normal-plane:no-overflow", paint("O-guide-normal-noov", (2, 2), (0.6, 0.8, 0.0)), 1),
+    # DEC-6 textured: mean abs per channel and footprint
+    ("textured: one channel of one decal", "decal-textured", add("O-guide-material", (slice(0, 4), slice(0, 4), 1), 3e-3), 1),
+    ("textured: half the error on both", "decal-textured",
+     both(add("O-guide-material", (slice(0, 4), slice(0, 4), 1), 1.5e-3),
+          add("O-guide-material", (slice(4, 8), slice(8, 12), 1), 1.5e-3)), 0),
+    ("textured: an albedo channel", "decal-textured", add("O-guide-albedo", (slice(4, 8), slice(8, 12), 1), 3e-3), 1),
+    ("textured: below 90 % judged", "decal-textured", paint("O-guide-albedo", (slice(0, 2), slice(0, 4)), 0.0), 3),
+    ("textured: no mip bias", "decal-textured", patch("M-guide-albedo", rendering={"mip_bias_last": None}), 3),
+    # DEC-6 normal: max angle of the guide normal, on a unit vector turned about z
+    *[(f"normal: {degrees} degrees", "decal-normal-plane",
+       paint("O-guide-normal", (2, 2), (math.sin(math.radians(degrees)), math.cos(math.radians(degrees)), 0.0)), expected)
+      for degrees, expected in ((0.1, 0), (0.3, 1))],
+    ("normal: the band is not judged", "decal-normal-plane", paint("O-guide-normal", (0, 0), (1.0, 0.0, 0.0)), 0),
+    ("normal: below 90 % valid", "decal-normal-plane",  # 8 footprint pixels stay valid, one of them band
+     both(paint("O-guide-normal", (slice(4, 8), slice(8, 12)), 0.0), paint("O-guide-normal", (slice(2, 4), slice(0, 4)), 0.0)), 3),
 ]
 
 
@@ -1055,6 +1123,16 @@ class CaptureCases(unittest.TestCase):
             capture = run.capture if run.capture is not None else pfm_bytes(run.image)
             self.renderer.can(run.log, run.status, run.report, run=name, capture=stored(capture), snapshot=run.snapshot)
         small = TOOL_BASE.replace("1280x720", f"{width}x{height}")
+        if is_dec6(rig):  # their references are the typed masks of dec6_masks
+            masks = dec6_masks()
+            self.references = []
+            for name in ("decal_reference", "decal_textured_reference", "decal_normal_surfaces"):
+                def fake(*arguments, name=name):
+                    self.references.append((name, arguments[-2] if name == "decal_textured_reference" else arguments[1]))
+                    return masks
+                patcher = mock.patch.object(f16_reference, name, fake)
+                patcher.start()
+                self.addCleanup(patcher.stop)
         argv = [str(self.renderer.path), str(self.outdir), rig] + (["--control", control] if control else [])
         out, err = io.StringIO(), io.StringIO()
         # the 64 x 32 fixture has far fewer magnified pixels than the gate's extent
@@ -1141,6 +1219,19 @@ class CaptureCases(unittest.TestCase):
     def test_the_decal_rows_of_the_scenes_no_case_runs(self):
         for scene, count in (("cost-decals/attached=1", 64), ("decal-attached-away-unlit", 1)):
             self.assertEqual(decal_check.expected_count(decal_check.Run("r", scene, "hdr")), count, scene)
+
+    def test_each_dec6_case_judges_against_its_own_reference(self):
+        expected = {"decal-footprint": ("decal_reference", "footprint"), "decal-footprint-half": ("decal_reference", "footprint-half"),
+                    "decal-footprint-mirrored": ("decal_reference", "footprint"), "decal-footprint-vc": ("decal_reference", "footprint"),
+                    "decal-footprint-away": ("decal_reference", "footprint-away"), "decal-attached": ("decal_reference", "attached"),
+                    "decal-order": ("decal_reference", "order"), "decal-textured": ("decal_textured_reference", "textured"),
+                    "decal-normal-plane": ("decal_normal_surfaces", "normal-plane"),
+                    "decal-normal-sphere": ("decal_normal_surfaces", "normal-sphere")}
+        for case, call in expected.items():
+            with self.subTest(case=case):
+                self.assert_verdict(self.run_case(case), 0)
+                self.assertEqual(self.references[-1], call)
+        self.assertIn("facing_subset_max_angle_degrees", self.summary()["signals"]["guide-normal"])
 
     def test_a_failed_area_validation_fails_the_gate(self):
         real = f16_reference.decal_validate_areas
@@ -1281,6 +1372,8 @@ class CaptureCases(unittest.TestCase):
                 names = {run.name for run in spec["runs"]}
                 if spec["judge"] in ("inactive", "lobe-guide", "rows"):  # their judges read spec["runs"]
                     continue
+                if spec["judge"] == "dec6-textured":  # the position run only gives the reference its planes
+                    names.remove(spec["snap"])
                 groups = [pair for _, pairs in spec.get("groups", []) for pair in pairs]
                 judged = {name for pair in spec.get("pairs", []) + spec.get("identical", []) + groups for name in pair[:2]}
                 judged |= {name for pair in spec.get("sets", []) for name in pair}
@@ -1320,7 +1413,13 @@ class Keys(unittest.TestCase):
         registry = f16_check.load_registry()
         keys = {name: spec for name, spec in registry.keys.items() if spec.get("script") == "tools/decal_check.sh"}
         self.assertLessEqual({*keys, "dec-overflow-normal", "dec-overflow-textured"}, registry.activated)
-        self.assertEqual(sorted(spec["rig"] for spec in keys.values()), sorted(decal_check.CASES))
+        # the dec-overflow* keys name no case: they are run as <key>/rig=<case>
+        by_rig = [rig for module in ("38c", "41") for rig in runpy.run_path(str(REPO / "tools" / "f16_keys" / f"{module}.py"))["DEC6_RIGS"]]
+        by_rig += ["decal-textured", "decal-normal-plane", "decal-normal-sphere"]
+        for rig in by_rig:
+            self.assertEqual(decal_check.RIGS[rig]["controls"], ("no-overflow",), rig)
+        keys = {name: spec for name, spec in keys.items() if spec["rig"]}
+        self.assertEqual(sorted([*(spec["rig"] for spec in keys.values()), *by_rig]), sorted(decal_check.CASES))
         self.assertEqual([name for name in registry.keys if name.startswith("pending:DEC-") and name not in registry.retired], [])
         for name, spec in keys.items():
             controls = [control for control, rigs in decal_check.CONTROLS.items() if spec["rig"] in rigs]
