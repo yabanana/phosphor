@@ -5,6 +5,7 @@
 #include "renderer/scene_extract.h"
 #include "renderer/scene_store.h"
 #include "scene/ecs.h"
+#include "scene/scene_builder.h"
 #include "testbench/million_instances.h"
 #include "testbench/testbench.h"
 
@@ -117,6 +118,35 @@ TEST_CASE("rf.90a.updated_matrices") {
         CHECK(out.good());
         bench->teardown(ecs, scene);
     }
+}
+
+TEST_CASE("rf.91.spawn_is_visible_and_validated") {
+    ECS ecs;
+    GpuScene scene;
+    const MeshHandle cube = addMesh(scene, ProceduralMeshes::generateCube(1.0f));
+    const u32 shared = scene.addMaterial(GPUMaterial{});
+
+    spawn(ecs, scene, {.mesh = cube, .material = LibraryMaterial{shared}});
+    SceneStore store;
+    store.sync(ecs, scene);
+    REQUIRE(store.instanceCount() == 1);
+    const MeshInstanceComponent& instance = std::as_const(ecs).getArray<MeshInstanceComponent>().data()[0];
+    CHECK(instance.isVisible());
+    CHECK(instance.castsShadows());
+    CHECK_FALSE(instance.isStatic());
+    CHECK(instance.materialIndex == shared);
+
+    CHECK_THROWS_AS(spawn(ecs, scene, {.mesh = scene.getMeshCount()}), std::invalid_argument);
+    CHECK_THROWS_AS(spawn(ecs, scene, {.mesh = cube, .material = LibraryMaterial{shared + 1}}), std::invalid_argument);
+}
+
+TEST_CASE("rf.91.failed_spawn_creates_nothing") {
+    ECS ecs;
+    GpuScene scene;
+    CHECK_THROWS(spawn(ecs, scene, {}));
+    const MeshHandle cube = addMesh(scene, ProceduralMeshes::generateCube(1.0f));
+    CHECK_THROWS(spawn(ecs, scene, {.mesh = cube, .material = LibraryMaterial{0}}));
+    CHECK(ecs.entityCount() == 0);
 }
 
 // ---------------------------------------------------------------------------
