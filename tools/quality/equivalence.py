@@ -74,7 +74,8 @@ def _context(report):
         labels += ["rendering.path", "rendering.upscaler_effective"]
     for field in labels:
         context[field] = _value(report, field)
-        if not isinstance(context[field], str) or not context[field].strip():
+        # The renderer names a preset only in a gate scenario. An empty name is an answer, a missing one is not.
+        if not isinstance(context[field], str) or not (context[field].strip() or field == "hardware.preset"):
             raise ValueError(f"Expected nonempty string {field}")
     return context
 
