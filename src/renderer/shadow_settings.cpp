@@ -124,27 +124,4 @@ std::array<float,3> shadowSolarDirection(glm::vec3 towardLight,float radius,floa
     const glm::vec3 d=light*cosTheta+(right*std::cos(phi)+up*std::sin(phi))*sinTheta;
     return {d.x,d.y,d.z};
 }
-u64 shadowDirtyTiles(const GPUShadowCascade& c,const ShadowBounds& b) {
-    if(!finite(b.minimum)||!finite(b.maximum)||glm::any(glm::greaterThan(b.minimum,b.maximum))) return ~u64(0);
-    glm::vec2 lo(std::numeric_limits<float>::max()),hi(-std::numeric_limits<float>::max());
-    const glm::mat4 m=glm::make_mat4(c.viewProjection);
-    for(u32 i=0;i<8;++i) {
-        const glm::vec3 p(i&1u?b.maximum.x:b.minimum.x,i&2u?b.maximum.y:b.minimum.y,i&4u?b.maximum.z:b.minimum.z);
-        const glm::vec4 clip=m*glm::vec4(p,1);
-        if(!std::isfinite(clip.x)||!std::isfinite(clip.y)) return ~u64(0);
-        const glm::vec2 uv=glm::vec2(clip.x,-clip.y)*0.5f+0.5f;
-        lo=glm::min(lo,uv); hi=glm::max(hi,uv);
-    }
-    if(hi.x<0 || hi.y<0 || lo.x>1 || lo.y>1) return 0;
-    const float guard=c.texelWorld/std::max(2*c.radius,1e-6f);
-    lo-=glm::vec2(guard); hi+=glm::vec2(guard);
-    // One texel guard accounts for PCSS blockers across a tile boundary. The
-    // consumer must additionally expand bounds by its maximum filter radius.
-    const int x0=std::clamp(int(std::floor(lo.x*8)),0,7),x1=std::clamp(int(std::floor(hi.x*8)),0,7);
-    const int y0=std::clamp(int(std::floor(lo.y*8)),0,7),y1=std::clamp(int(std::floor(hi.y*8)),0,7);
-    u64 mask=0;
-    for(int y=y0;y<=y1;++y) for(int x=x0;x<=x1;++x) mask|=u64(1)<<(y*8+x);
-    return mask;
-}
-
 } // namespace phosphor

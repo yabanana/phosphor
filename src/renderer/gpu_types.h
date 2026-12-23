@@ -878,7 +878,6 @@ PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_NONE = 0u;
 PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_BIAS = 1u;
 PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_CASTER = 2u;
 PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_HISTORY = 3u;
-PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_CACHE = 4u;
 // F16 (ticket 02, for 18b): blended casters are left in the CSM depth maps (SHD-2 control).  18b first proposed 3, which is SHADOW_CORRUPT_HISTORY.
 PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_BLEND_DEPTH = 5u;
 
@@ -935,23 +934,6 @@ struct GPUShadowCounters {
     u32 historyRejected, casters, contactHits, errors;
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowCounters) == 32, "GPUShadowCounters layout");
-
-// F10.5 cache region controls. Masks are 64 bits split into scalar u32 words;
-// bit y*8+x identifies a tile in the 8x8 map. Revisions are FULL 64-bit values,
-// split into words; shaders compare the tuple, never an age or hash alone.
-struct GPUShadowCacheParams {
-    u32 resolution, cascade, casterClass, slotCount; // class 0 static, 1 dynamic, 2 all
-    u32 currentLo, currentHi, updateLo, updateHi;
-    u32 readyLo, readyHi, corruption, pad;
-};
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowCacheParams) == 48, "GPUShadowCacheParams layout");
-struct GPUShadowCacheTile {
-    u32 lightLo, lightHi, casterLo, casterHi;
-    u32 materialLo, materialHi, projectionLo, projectionHi;
-    u32 valid, pad[3];
-};
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowCacheTile) == 48, "GPUShadowCacheTile layout");
-
 
 // F13 residual surface base omits external DI/GI and hemisphere diffuse.
 // A positive raw assembly supplies full pre-reflection Lo for SSR separately.
@@ -1153,15 +1135,14 @@ struct GPUProbeRay {
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUProbeRay) == 32, "GPUProbeRay layout");
 
-// Full key comparison after hashing; RADIANCE along directionBin, not irradiance.
+// Full key comparison after hashing; outgoing RADIANCE of a Lambertian surface, not irradiance.
 // Single-writer resolve pass owns each table lane (no races/partially published RGB).
 struct GPURadianceCacheEntry {
     u32 cellX, cellY, cellZ, normalBin;
-    u32 directionBin, generation, lastFrame, samples;
+    u32 generation, lastFrame, samples;
     float radiance[3]; u32 state;
-    u32 geometryRevision, lightRevision, materialRevision, pad;
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPURadianceCacheEntry) == 64, "GPURadianceCacheEntry layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPURadianceCacheEntry) == 44, "GPURadianceCacheEntry layout");
 
 // F12 diffuse reconnection reservoir uses SECONDARY AREA measure. Fresnel/specular
 // paths are excluded explicitly. sourceProposalArea records the selected path's
@@ -1172,11 +1153,10 @@ struct GPUGiReservoir {
     float radiance[3], target;
     float sourcePosition[3], sourceProposalArea;
     float sourceNormal[3], W;
-    float weightSum; u32 M, padding, flags;
-    u32 slot, instanceGeneration, geometryRevision, lightRevision;
-    u32 materialRevision, viewRevision, pad[2];
+    float weightSum; u32 M, flags, slot;
+    u32 instanceGeneration, viewRevision;
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUGiReservoir) == 128, "GPUGiReservoir layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUGiReservoir) == 104, "GPUGiReservoir layout");
 
 struct GPUProbeTraceExtra {
     u32 sampledLightCount, cacheUpdateCount, cacheCandidateCount, frameSeed;

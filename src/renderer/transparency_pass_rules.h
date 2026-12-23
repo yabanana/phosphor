@@ -552,8 +552,7 @@ struct TransparencyDrawRefs {
     /// descriptor, both at StageDispatch.  Invalid declares nothing.
     rg::TextureRef reactive;
     /// F16 ticket 15b: the CSM pair's cascade depth maps (ShadowPasses::readResources().maps: written as depth attachments by the
-    /// "CSM cascade N" render passes, or by "Compose nearest shadow depth N" with the shadow cache), read by its fragment at
-    /// StageFragment in the "Transparency" pass; invalid refs declare nothing.
+    /// "CSM cascade N" render passes), read by its fragment at StageFragment in the "Transparency" pass; invalid refs declare nothing.
     std::array<rg::TextureRef, 4> cascadeMaps{};
     /// F16 ticket 20b: --debug-transparency-corrupt lag (decision 04's one-frame lag of the transparent composite): the persistent
     /// import "Transparency lag" (importTransparencyLag, the accumulation's size) and the encoder of "Transparency lag copy".  With

@@ -350,12 +350,12 @@ TEST_CASE("f16 02: corruption constants are distinct and equal ticket 03's table
     CHECK(*std::max_element(rt.begin(), rt.end()) == 4u);
 
     const std::vector<u32> shadow = {SHADOW_CORRUPT_NONE,   SHADOW_CORRUPT_BIAS,  SHADOW_CORRUPT_CASTER,
-                                     SHADOW_CORRUPT_HISTORY, SHADOW_CORRUPT_CACHE, SHADOW_CORRUPT_BLEND_DEPTH};
+                                     SHADOW_CORRUPT_HISTORY, SHADOW_CORRUPT_BLEND_DEPTH};
     CHECK(allDistinct(shadow));
     CHECK(SHADOW_CORRUPT_BLEND_DEPTH == 5u);
     // Negative control: 18b's original proposal (3) collides with SHADOW_CORRUPT_HISTORY.
     CHECK_FALSE(allDistinct({SHADOW_CORRUPT_NONE, SHADOW_CORRUPT_BIAS, SHADOW_CORRUPT_CASTER, SHADOW_CORRUPT_HISTORY,
-                             SHADOW_CORRUPT_CACHE, 3u}));
+                             3u}));
 
     const u32 trans[] = {RT_TRANSMITTANCE_NO_DEDUP, RT_TRANSMITTANCE_INJECT_DUPLICATE, RT_TRANSMITTANCE_BLEND_OPAQUE};
     CHECK(RT_TRANSMITTANCE_BLEND_OPAQUE == (1u << 2));

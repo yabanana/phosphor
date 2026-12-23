@@ -290,7 +290,7 @@ inline GPUSpecularSample reflectionFallback(GPUDISurface surface,ReflectionDirec
         // compose) and the cached outgoing radiance includes it: both keep
         // exactly the fallback's share of the hit receiver's emission.
         const float share=reflectionFallbackEmissionShare(p,surface.roughness);const float3 emission=unpackEmission3(secondary.pad[1]);
-        if((p.flags&REFLECTION_ENABLE_CACHE)&&giCacheLookup(hit.point,diVec(secondary.geometricNormal),-direction.direction,gi,cache,L)){out.path=REFLECTION_PATH_CACHE;
+        if((p.flags&REFLECTION_ENABLE_CACHE)&&giCacheLookup(hit.point,diVec(secondary.geometricNormal),gi,cache,L)){out.path=REFLECTION_PATH_CACHE;
             if(p.flags&REFLECTION_EXCLUDE_DI_EMISSION)L=max(L-(1.0f-share)*emission,0.0f);}
         else{L=baseRadiance.read(uint2(hit.pixel%p.width,hit.pixel/p.width)).rgb;if(p.flags&REFLECTION_EXCLUDE_DI_EMISSION)L+=share*emission;}
     }else L=reflectionProbeRadiance(diVec(surface.position),direction.direction,surface.roughness,false,p,probes,probeAtlas,out.path);

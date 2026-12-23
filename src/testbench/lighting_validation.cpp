@@ -14,14 +14,14 @@ namespace phosphor {
 namespace {
 constexpr std::array<std::string_view, 13> kScenarios{
     "cornell", "thin-walls", "moving-sun", "moving-emissive",
-    "offscreen-caster", "shadow-bias", "disocclusion", "cache-stress",
-    "shadow-penumbra", "alpha-mip-shadow", "emissive-step", "polar-panel", "polar-panel-x"};
+    "offscreen-caster", "shadow-bias", "disocclusion",
+    "shadow-penumbra", "alpha-mip-shadow", "emissive-step", "polar-panel", "polar-panel-x", "motion-rest"};
 constexpr float pi = 3.14159265358979323846f;
 const glm::quat identity(1, 0, 0, 0);
 // Full sizes of the meshes update() moves.
 const glm::vec3 EmissivePanelSize(1.0f, 1.0f, 0.8f);
 const glm::vec3 DisocclusionCasterSize(1.7f, 3.4f, 0.08f);
-const glm::vec3 CacheCasterSize(0.35f, 0.7f, 0.35f);
+const glm::vec3 MotionRestCasterSize(0.8f);
 glm::quat orientLight(glm::vec3 towardLight) {
     // extractLights maps local -Z through the entity matrix to the direction
     // light travels. The renderer takes its negative as toward-light.
@@ -30,6 +30,11 @@ glm::quat orientLight(glm::vec3 towardLight) {
     if (cosine > 0.999999f) return identity;
     if (cosine < -0.999999f) return glm::angleAxis(pi, glm::vec3(0, 1, 0));
     return glm::angleAxis(std::acos(cosine), glm::normalize(glm::cross(forward, direction)));
+}
+// "motion-rest" box: at rest, then 32 frames along +X, at rest again, then one jump at frame 96.
+glm::vec3 motionRestBox(long frame) {
+    const float x = frame >= 96 ? -0.8f : -1.6f + 0.075f * float(std::clamp(frame - 31, 0L, 32L));
+    return {x, 0.4f, 0.8f};
 }
 // "polar-panel-x" is "polar-panel" turned so that its axis is +X instead of +Z.
 glm::quat polarTurn(std::string_view scenario) {
@@ -134,6 +139,16 @@ void LightingValidation::polarPanel(ECS& ecs) {
     ecs.addComponent(spot, std::move(light));
 }
 
+void LightingValidation::motionRest(ECS& ecs) {
+    mesh(ecs, plane_, {0, 0, 0}, {12, 1, 12}, identity, glm::vec3(0.7f));
+    mesh(ecs, cube_, {-2, 0.5f, -1}, {0.8f, 1, 0.8f}, identity, glm::vec3(0.7f));
+    mesh(ecs, cube_, {2.2f, 0.75f, -1.5f}, {0.8f, 1.5f, 0.8f}, identity, glm::vec3(0.7f));
+    panel_ = mesh(ecs, plane_, {2.2f, 2.4f, -1}, {1, 1, 1}, glm::angleAxis(pi, glm::vec3(0, 0, 1)),
+                  glm::vec3(0.8f), glm::vec3(12));
+    mover_ = mesh(ecs, cube_, motionRestBox(0), MotionRestCasterSize, identity, glm::vec3(0.6f), {}, false);
+    sun_ = directional(ecs, {-0.4f, 1, 0.2f}, 3);
+}
+
 void LightingValidation::exterior(ECS& ecs) {
     const bool offscreen = scenario_ == "offscreen-caster";
     mesh(ecs, plane_, {0, 0, 0}, offscreen ? glm::vec3(30, 1, 20) : glm::vec3(12, 1, 12), identity, glm::vec3(0.7f));
@@ -168,15 +183,6 @@ void LightingValidation::exterior(ECS& ecs) {
             mesh(ecs, cube_, {float(i) * 2 - 2, 0.6f, -1.5f}, {0.005f, 1.2f, 0.8f}, identity, glm::vec3(0.5f));
         }
         sun_ = directional(ecs, {0, 1, 0}, 3);
-    } else if (scenario_ == "cache-stress") {
-        // 36 small STATIC casters whose transforms are explicitly revised.
-        // This forces cache invalidation despite static semantic classification.
-        for (u32 z = 0; z < 6; ++z) for (u32 x = 0; x < 6; ++x) {
-            const glm::vec3 origin((float(x) - 2.5f) * 1.2f, 0.35f, (float(z) - 2.5f) * 1.2f);
-            cacheOrigins_.push_back(origin);
-            cacheCasters_.push_back(mesh(ecs, cube_, origin, CacheCasterSize, identity, glm::vec3(0.6f)));
-        }
-        mover_ = cacheCasters_.front(); sun_ = directional(ecs, {-0.4f, 1, 0.2f}, 3);
     } else {
         mesh(ecs, cube_, {-1.4f, 0.5f, 0}, {0.8f, 1, 0.8f}, identity, glm::vec3(0.7f));
         mover_ = mesh(ecs, cube_, {0.7f, 1.1f, -0.5f}, {1, 2.2f, 1}, identity, glm::vec3(0.6f));
@@ -191,9 +197,10 @@ void LightingValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
     const auto plane = ProceduralMeshes::generatePlane(1, 1, 1, 1), cube = ProceduralMeshes::generateCube(0.5f);
     plane_ = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
     cube_ = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
-    time_ = 0; cameraSegment_ = ~0u; materialStep_ = 0; positiveStepUpdates_ = 0;
+    time_ = 0; cameraSegment_ = ~0u; positiveStepUpdates_ = 0;
     if (scenario_.starts_with("polar-panel")) polarPanel(ecs);
     else if (scenario_ == "cornell" || scenario_ == "thin-walls" || scenario_ == "moving-emissive" || scenario_ == "disocclusion" || scenario_ == "emissive-step") room(ecs);
+    else if (scenario_ == "motion-rest") motionRest(ecs);
     else exterior(ecs);
     if (scenario_ == "alpha-mip-shadow") {
         std::vector<u8> rgba(size_t(AlphaTextureSide) * AlphaTextureSide * 4, 255);
@@ -238,32 +245,22 @@ void LightingValidation::update(float dt, ECS& ecs) {
         auto& material = ecs.getComponent<MaterialComponent>(panel_);
         material.emissiveFactor = glm::vec3(12.0f + 4.0f * std::sin(t * 0.35f));
         ecs.markChanged<MaterialComponent>(panel_);
+    } else if (scenario_ == "motion-rest") {
+        // Frame f is drawn at time (f+1)/60; rounding keeps the rest intervals exact.
+        const glm::vec3 position = motionRestBox(std::lround(time_ * 60) - 1);
+        if (glm::vec3(std::as_const(ecs).getComponent<TransformComponent>(mover_).worldMatrix[3]) != position)
+            move(ecs, mover_, {position, identity, MotionRestCasterSize});
     } else if (scenario_ == "disocclusion") {
         move(ecs, mover_, {{1.3f * std::sin(t * 1.2f), 1.8f, 1.1f}, identity, DisocclusionCasterSize});
-    } else if (scenario_ == "cache-stress") {
-        for (u32 i = 0; i < cacheCasters_.size(); ++i) {
-            auto position = cacheOrigins_[i]; position.x += 0.15f * std::sin(t + float(i));
-            move(ecs, cacheCasters_[i], {position, glm::angleAxis(t * 0.25f + float(i) * 0.1f, glm::vec3(0, 1, 0)),
-                                         CacheCasterSize});
-        }
-        move(ecs, sun_, {.rotation = orientLight({-0.4f + 0.2f * std::sin(t * 0.5f), 1, 0.2f})});
-        const u32 step = u32(std::fmod(std::floor(time_ / 0.5), double(cacheCasters_.size())));
-        if (step != materialStep_) {
-            materialStep_ = step;
-            const EntityID e = cacheCasters_[step % cacheCasters_.size()];
-            auto& material = ecs.getComponent<MaterialComponent>(e);
-            material.baseColorFactor = glm::vec4(step % 2 ? glm::vec3(0.4f) : glm::vec3(0.8f), 1);
-            ecs.markChanged<MaterialComponent>(e);
-        }
     }
     // Cornell/thin-walls/offscreen/bias remain deterministic static references.
 }
 
 void LightingValidation::teardown(ECS& ecs, GpuScene&) {
     for (EntityID e : entities_) ecs.destroyEntity(e);
-    entities_.clear(); cacheCasters_.clear(); cacheOrigins_.clear();
+    entities_.clear();
     panel_ = sun_ = mover_ = thinWall_ = embeddedSolid_ = alphaReceiver_ = INVALID_ENTITY;
-    plane_ = cube_ = ~0u; time_ = 0; cameraSegment_ = ~0u; materialStep_ = 0; positiveStepUpdates_ = 0;
+    plane_ = cube_ = ~0u; time_ = 0; cameraSegment_ = ~0u; positiveStepUpdates_ = 0;
 }
 CameraSetup LightingValidation::getDefaultCamera() const {
     if (scenario_.starts_with("polar-panel")) {
@@ -271,24 +268,33 @@ CameraSetup LightingValidation::getDefaultCamera() const {
         return {turn * glm::vec3(1.2f, 2, 1.5f), turn * glm::vec3(0, 2, -2), 3.7f, false};
     }
     if (scenario_ == "offscreen-caster") return {{0, 2, 7}, {0, 0, 0}, 7, false};
+    if (scenario_ == "motion-rest") return {{0, 4, 8}, {0, 0.5f, 0}, 8.732125f, false};
     if (scenario_ == "shadow-bias") return {{0, 4, 7}, {0, 0.5f, 0}, 8, false};
     if (scenario_ == "shadow-penumbra") return {{0, 3, 6}, {0, 0, 0}, 6.708204f, false};
     if (scenario_ == "alpha-mip-shadow") return {{0, 1.5f, 4}, {0, 1.5f, 0}, 4, false};
-    if (scenario_ == "moving-sun" || scenario_ == "cache-stress") return {{0, 5, 9}, {0, 0.5f, 0}, 10, false};
+    if (scenario_ == "moving-sun") return {{0, 5, 9}, {0, 0.5f, 0}, 10, false};
     if (scenario_ == "thin-walls") return {{1.4f, 2, 7.5f}, {0.2f, 1.9f, 0}, 7.5f, false};
     return {{0, 2, 7.5f}, {0, 2, 0}, 7.5f, false};
 }
 bool LightingValidation::scriptedCamera(double time, glm::vec3& position, glm::vec3& target, bool& cut) const {
     cut = false;
-    if (scenario_ != "disocclusion" || !std::isfinite(time) || time < 0) return false;
+    const bool motionRest = scenario_ == "motion-rest";
+    if ((!motionRest && scenario_ != "disocclusion") || !std::isfinite(time) || time < 0) return false;
+    // "disocclusion" teleports at t=2 and each eight-second loop boundary;
+    // "motion-rest" once, between the times of frames 127 and 128. Report exactly
+    // once per transition; the first sample is covered by the scene reset.
     const double phase = std::fmod(time, 8.0);
-    const u32 segment = phase >= 2 ? 1u : 0u;
-    // Teleport at t=2 and each eight-second loop boundary. Report exactly once
-    // for each transition; first script sample is covered by normal scene reset.
+    const u32 segment = (motionRest ? time > 128.5 / 60 : phase >= 2) ? 1u : 0u;
     cut = cameraSegment_ != ~0u && cameraSegment_ != segment;
     cameraSegment_ = segment;
-    position = phase < 2 ? glm::vec3(0.15f * std::sin(float(phase)), 2, 7.5f) : glm::vec3(1.4f, 2, 7.5f);
-    target = {0, 2, 0};
+    if (motionRest) {
+        const CameraSetup rest = getDefaultCamera();
+        position = rest.position + glm::vec3(float(segment), 0, 0);
+        target = rest.target;
+    } else {
+        position = segment == 0 ? glm::vec3(0.15f * std::sin(float(phase)), 2, 7.5f) : glm::vec3(1.4f, 2, 7.5f);
+        target = {0, 2, 0};
+    }
     return true;
 }
 } // namespace phosphor

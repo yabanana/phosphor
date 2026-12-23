@@ -306,7 +306,7 @@ TEST_CASE("rf.63.scalar_is_prefix_of_rgb") {
 
 TEST_CASE("F10 shadow settings are opt-in and reject nonfinite or unbounded work") {
     ShadowSettings s;
-    CHECK(s.mode==ShadowTechnique::Off); CHECK_FALSE(s.contact); CHECK_FALSE(s.staticCache);
+    CHECK(s.mode==ShadowTechnique::Off); CHECK_FALSE(s.contact);
     CHECK_NOTHROW(validateShadowSettings(s));
     SUBCASE("bad bias") { s.depthBiasWorld=-1; }
     SUBCASE("infinite bias") { s.normalBiasWorld=std::numeric_limits<float>::infinity(); }
@@ -482,16 +482,6 @@ TEST_CASE("F10 Bernoulli temporal mean preserves penumbra expectation at the his
     }
     CHECK(temporalMean(0.3f,1.0f,1)==doctest::Approx(1));
     CHECK(temporalMean(0.1f,0.0f,16)==doctest::Approx(0.09375f));
-}
-TEST_CASE("F10 tile dirty mask preserves unchanged regions and unions moved-caster regions") {
-    GPUShadowCascade c{}; c.radius=1; c.texelWorld=0.01f;
-    c.viewProjection[0]=1; c.viewProjection[5]=1; c.viewProjection[10]=1; c.viewProjection[15]=1;
-    const auto old=shadowDirtyTiles(c,{{-0.8f,0.4f,0},{-0.7f,0.5f,1}});
-    const auto moved=shadowDirtyTiles(c,{{0.7f,-0.5f,0},{0.8f,-0.4f,1}});
-    CHECK(old!=0); CHECK(moved!=0); CHECK((old&moved)==0);
-    CHECK((old|moved)!=~u64(0));
-    CHECK(shadowDirtyTiles(c,{{10,10,0},{11,11,1}})==0);
-    CHECK(shadowDirtyTiles(c,{{1,1,1},{0,0,0}})==~u64(0));
 }
 TEST_CASE("F10 indexed and meshlet receivers decode the same world triangle and analytic pixel") {
     GpuScene scene;

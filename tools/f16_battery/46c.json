@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "99ff06d305a43afb8902646e5330649e53c688e665b70062fdc1971401e94d9d",
+  "procedure_sha256": "42c298497e4dc5c8251abd037f05043503643c5f5111e6e41eb63a25623dade9",
   "gates": {},
   "steps": [
     {
@@ -3253,32 +3253,6 @@
         "--no-pipeline-archive"
       ],
       "why": "box 33a:113 (33a.md:777-778): the marker tree's runner (cwd marker: 33a's keys are pending there, ACTIVATES = [] until 33b) asserts that every gated key FAILS on the build before 33b (no particle drawn) and the controls fail too (exit 0 = EXPECTED_RED_CONFIRMED). --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
-    },
-    {
-      "id": "46c.MARK-a7m-44bcache",
-      "anchor": "44b:41: `cachebefore@csm` with `--before-binary` from `pre-f15-cache`",
-      "class": "marker",
-      "row": 21,
-      "marker": "pre-f15-cache",
-      "required": true,
-      "cwd": "root",
-      "type": "command",
-      "argv": [
-        "{U}",
-        "tools/f15_glass_receiver_check.py",
-        "--run",
-        "--only",
-        "cache",
-        "--binary",
-        "{BIN}",
-        "--before-binary",
-        "{MBIN}",
-        "--out",
-        "{STEP}"
-      ],
-      "expect_exit": 0,
-      "expect_regex": "\"cachebefore@csm\": \\{\"ratio\": \\[[^\\]]*\\], \"relative_error\": \\[[^\\]]*\\], \"gate_pass\": false",
-      "why": "box 44b:41 (44b.md:235-238 R10, :366): 21.3's run with its cachebefore@csm arm (:425, the pre-fix binary = e84f4577, 857ef81c's first parent): cache@csm within 5 % on {BIN} and the pre-fix arm fails its gate (the tool's own pass rule; the regex pins gate_pass false)"
     },
     {
       "id": "46c.MARK-a7m-10pre",

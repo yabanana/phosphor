@@ -384,7 +384,7 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
     if (find(EXT_UNLIT) != nullptr) {
         b.unlit            = true;
         b.emissive         = {0.0f, 0.0f, 0.0f};
-        b.emissiveTexture  = textureSlot(TextureColorSpace::SRGB, TextureChannel::Rgb);
+        b.emissiveTexture  = textureSlot(TextureColorSpace::SRGB);
         lowerUnlit(d);
     }
 

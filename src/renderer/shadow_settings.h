@@ -27,8 +27,8 @@ struct ShadowSettings {
     float depthBiasWorld = 0.0005f, normalBiasWorld = 0.002f;
     u32 historySamples = 16;
     float temporalPositionThreshold = 0.02f, temporalNormalThreshold = 0.95f;
-    bool contact = false, staticCache = false;
-    u32 contactSteps = 16, cacheUpdateBudget = 8;
+    bool contact = false;
+    u32 contactSteps = 16;
     float contactDistance = 0.15f, contactThickness = 0.01f, contactStrength = 1.0f;
 };
 struct ShadowCamera {
@@ -45,7 +45,7 @@ inline u32 shadowSunIndex(std::span<const GPULight> lights) {
         if (lights[i].type == LIGHT_DIRECTIONAL) return i;
     return ~0u;
 }
-// Sun visibility depends on the direction alone: the key of its histories and static tiles.
+// Sun visibility depends on the direction alone: the key of its histories.
 inline std::optional<std::array<u32, 3>> shadowSunKey(std::span<const GPULight> lights) {
     const u32 sun = shadowSunIndex(lights);
     if (sun == ~0u) return std::nullopt;
@@ -59,12 +59,4 @@ std::array<GPUShadowCascade, 4> makeShadowCascades(const ShadowCamera& camera, g
                                                 std::span<const ShadowBounds> casterBounds = {});
 u32 shadowCascadeIndex(float viewDepth, const std::array<GPUShadowCascade, 4>& cascades);
 std::array<float, 3> shadowSolarDirection(glm::vec3 towardLight, float angularRadius, float u, float v);
-// Dirty tile mask, 8x8 per cascade. Union old/new bounds for moved casters.
-// Invalid bounds conservatively dirty every tile. No age-only invalidation.
-u64 shadowDirtyTiles(const GPUShadowCascade& cascade, const ShadowBounds& bounds);
-
-struct ShadowCacheRevision {
-    u64 light = 0, caster = 0, material = 0, projection = 0;
-    bool operator==(const ShadowCacheRevision&) const = default;
-};
 } // namespace phosphor

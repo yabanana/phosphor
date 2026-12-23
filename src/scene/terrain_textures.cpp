@@ -100,8 +100,6 @@ float heightAt(float u, float v) {
 
 Image proceduralMask(u32 size) {
     Image mask = makeImage(size);
-    const float lo = heightAt(0.0f, 0.0f);
-    (void)lo;
     for (u32 y = 0; y < size; ++y) {
         for (u32 x = 0; x < size; ++x) {
             const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(size);
@@ -198,7 +196,6 @@ LayerImages proceduralLayer(u32 layer, u32 size) {
 
 MeshData makePatch(u32 grid, float uvScale) {
     MeshData mesh = ProceduralMeshes::generatePlane(kPatchSize, kPatchSize, grid, grid);
-    const float half = kPatchSize * 0.5f;
     const float e = 1.0f / static_cast<float>(grid) * 0.5f;
     for (size_t i = 0; i < mesh.positions.size(); ++i) {
         const float u = mesh.uvs[i].x, v = mesh.uvs[i].y;
@@ -214,7 +211,6 @@ MeshData makePatch(u32 grid, float uvScale) {
         mesh.tangents[i] = glm::vec4(to, 1.0f);
         mesh.uvs[i] = glm::vec2(u * uvScale, v * uvScale);
     }
-    (void)half;
     return mesh;
 }
 

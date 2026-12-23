@@ -99,13 +99,10 @@ RIG_TABLE["ghost-lights"] = (
                           A("none", GHOST_NONE, "ghost-A", capture=False, snap=True)]})
 RIG_TABLE["ghost-checks"] = ("checks", [A("pane-debug-rt", GHOST_PANE, "ghost-A", ("--debug-rt", "1"), capture=False, contract="debug-rt")], {})
 # brief 18b1 (item 3): the CSM rigs
-CACHE = ("--shadow-cache", "on")
 # D12 (battery attempt 4): F14 off, so the scene sun reaches the room (the clock sun of F14 lies behind its back wall).
 GHOST_CSM = ("--rt off --shadows csm --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --atmosphere off "
              "--fog off --clouds off")
 RIG_TABLE["coverage-csm"] = ("shd2", [A("coverage", PANES, "f15csm")], {"caster-opaque": [A("coverage", PANES, "f15csm", CASTER_OPAQUE)]})
-RIG_TABLE["coverage-csm-cache"] = ("shd2", [A("coverage", PANES, "f15csm", CACHE)],
-                                   {"caster-opaque": [A("coverage", PANES, "f15csm", CACHE + CASTER_OPAQUE)]})
 RIG_TABLE["coverage-csm-apple9"] = ("shd2", [A("coverage", PANES, "f15csm", APPLE9)],
                                     {"caster-opaque": [A("coverage", PANES, "f15csm", CASTER_OPAQUE + APPLE9)]})
 RIG_TABLE["coverage-csm-async"] = ("ulp", [A("coverage-async", PANES, "f15csm", ASYNC), A("coverage", PANES, "f15csm")],
@@ -124,7 +121,7 @@ GHOST_CSM_FOG = ("--rt off --shadows csm --lighting legacy --gi off --reflection
                  "--atmo-freeze-clock --fog on --clouds off")
 RIG_TABLE["ghost-csm-fog"] = ("ulp", [A("pane", OPEN_PANE, "ghost-csm-fog"), A("none", OPEN_NONE, "ghost-csm-fog")],
                               {"caster-opaque": [A("pane-opaque", OPEN_PANE, "ghost-csm-fog", CASTER_OPAQUE), A("none", OPEN_NONE, "ghost-csm-fog")]})
-CSM_RIGS = ("coverage-csm", "coverage-csm-cache", "coverage-csm-apple9", "coverage-csm-async", "coverage-csm-transients", "ghost-csm",
+CSM_RIGS = ("coverage-csm", "coverage-csm-apple9", "coverage-csm-async", "coverage-csm-transients", "ghost-csm",
             "ghost-csm-fog")
 
 
@@ -865,12 +862,6 @@ class CsmCases(Harness):
         joined = " ".join(expected)
         for needle in ("--rt off", "--shadows csm", "--lighting-denoise off", "--capture-linear-accumulate 8", "--capture-linear-signal hdr"):
             self.assertIn(needle, joined)
-        for control in (None, "caster-opaque"):  # --shadow-cache on: src/core/launch_options.cpp:599-602
-            command = command_of("coverage-csm-cache", control, "coverage")
-            self.assertEqual(command.count("--shadow-cache"), 1)
-            self.assertEqual(command[command.index("--shadow-cache") + 1], "on")
-            self.assertLess(command.index("--shadow-cache"), command.index("--capture-linear"))
-            self.assertEqual(command.count("--pipeline-sync"), 1)
         for rig in CSM_RIGS:
             for arm in blend.plan(rig, "caster-opaque")["arms"]:
                 command = blend.build_command(BINARY, OUT, arm)

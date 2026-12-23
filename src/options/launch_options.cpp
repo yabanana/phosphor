@@ -136,7 +136,7 @@ constexpr Words<u32, 7> kVolumeCorruptions{{{"units", 1}, {"history", 2}, {"ligh
 constexpr Words<u32, 3> kReflectionCorruptions{{{"history", 1}, {"motion", 2}, {"normal", 3}}};
 constexpr Words<bool, 2> kGlassTints{{{"entry", false}, {"camera", true}}};
 constexpr Words<u32, 3> kGiCorruptions{{{"cache", 1}, {"probe", 2}, {"pdf", 3}}};
-constexpr Words<u32, 7> kLightingCorruptions{{{"bias", 1}, {"caster", 2}, {"history", 3}, {"cache", 4}, {"pdf", 5}, {"light", 6},
+constexpr Words<u32, 6> kLightingCorruptions{{{"bias", 1}, {"caster", 2}, {"history", 3}, {"pdf", 5}, {"light", 6},
     {"overflow", 7}}};
 constexpr Words<bool, 2> kRtProxies{{{"off", false}, {"manifest", true}}};
 constexpr Words<RtProxyTransition, 4> kProxyTransitions{{{"mask", RtProxyTransition::Mask},
@@ -635,8 +635,6 @@ constexpr Option kOptions[] = {
      listed<&LaunchOptions::shadows, kShadowModes>, "--shadows: expected "},
     {"--contact-shadows", "off|on", "screen-space contact shadows (default off)", choice<&LaunchOptions::contactShadows, kOnOff>,
      "--contact-shadows: expected off or on"},
-    {"--shadow-cache", "off|on", "cache the static casters of the cascades (needs --shadows csm)",
-     choice<&LaunchOptions::shadowCache, kOnOff>, "--shadow-cache: expected off or on"},
     {"--lighting", "legacy|brute|clustered|restir", "direct lighting (default legacy); every other mode needs --rt on",
      listed<&LaunchOptions::directLighting, kLightingModes>, "--lighting: expected "},
     {"--gi", "off|ddgi|cache|restir", "global illumination (default off; needs a --lighting other than legacy)",
@@ -775,7 +773,7 @@ constexpr Option kOptions[] = {
      listed<&LaunchOptions::debugCsmPlane, kOnOff>, "--debug-csm-plane: expected "},
     {"--debug-gi-corrupt", "cache|probe|pdf", "negative control of the GI checks",
      listed<&LaunchOptions::debugGiCorrupt, kGiCorruptions>, "--debug-gi-corrupt: expected "},
-    {"--debug-lighting-corrupt", "bias|caster|history|cache|pdf|light|overflow", "negative control of the lighting checks",
+    {"--debug-lighting-corrupt", "bias|caster|history|pdf|light|overflow", "negative control of the lighting checks",
      listed<&LaunchOptions::debugLightingCorrupt, kLightingCorruptions>,
      "--debug-lighting-corrupt: expected "},
     {"--rt-tlas-rebuild-every", "N", "rebuild the TLAS every N frames (0 = on structural changes only)",
@@ -1099,10 +1097,9 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         return false;
     }
     if (out.settledReference > 1 &&
-        (!out.temporalUpscale || !out.fixedTimestep || out.warmup != 0 || out.dynamicResolution ||
-         out.resolutionScript || out.temporalViews != 1 || !out.benchmark())) {
-        error =
-            "Settled reference requires fixed timestep, temporal upscaling, one view, zero warmup and fixed resolution";
+        (!out.fixedTimestep || out.warmup != 0 || out.dynamicResolution || out.resolutionScript ||
+         out.temporalViews != 1 || !out.benchmark())) {
+        error = "Settled reference requires fixed timestep, one view, zero warmup and fixed resolution";
         return false;
     }
     // Read before the implications: a path that was asked for is refused below, never overridden.
@@ -1231,9 +1228,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     if(out.debugLightingCorrupt==7 && out.directLighting==DirectLightingMode::Legacy){error="Finite-overflow control requires --lighting";return false;}
     if(out.debugLightingCorrupt==2 && out.shadows!=ShadowMode::CSM){error="Caster negative control requires --shadows csm";return false;}
     if((out.debugLightingCorrupt==5 || out.debugLightingCorrupt==6) && out.directLighting!=DirectLightingMode::ReSTIR){error="PDF/light negative controls require --lighting restir";return false;}
-    if (out.shadowCache && out.shadows != ShadowMode::CSM) { error = "--shadow-cache on requires --shadows csm"; return false; }
     if (out.contactShadows && out.shadows == ShadowMode::Off) {
-        error = "Contact/cache requires an enabled shadow signal"; return false;
+        error = "Contact shadows require an enabled shadow signal"; return false;
     }
     if (out.shadowMapResolution < 128 || out.shadowMapResolution > 8192 ||
         (out.shadowMapResolution & (out.shadowMapResolution - 1)) || out.lightingCandidates < 1 ||

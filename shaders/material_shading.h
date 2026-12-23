@@ -893,7 +893,7 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
     float3 envSpecularWeight = bsdfEnvSpecular(f0, roughness, NdotV, frame.dfgTable);
     if (useSpec) { // F15.1: f0 * A + f90 * B per lobe, diffuse weight 1 - max(E_dielectric)
         // F15.1 (ticket 11): the split sum (diffuse weight included) at the effective isotropic roughness of an anisotropic lobe.
-        // F15.1 (ticket 12): the film at N.V (bsdfSpecEnvIrid; no film = bsdfSpecEnv).
+        // F15.1 (ticket 12): the film at N.V (bsdfSpecEnvIrid; no film = bsdfSpecEnvAB).
         // F15.1 (ticket 11, round 3): an anisotropic lobe reads its own directional albedo (A, B) (tools/aniso_table.py) instead of the DFG table at an
         // effective roughness (rms fit 6.5 % against the exact albedo at strength 1; the table reproduces it to < 0.1 % on the ticket grid).
         BsdfSpecEnv env;
