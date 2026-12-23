@@ -5,11 +5,11 @@
 // or the brief (.scratch/f16/briefs/22.md); none is produced by the code under test.  No GPU.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "core/oit_order.h"
 #include "diagnostics/bench_report.h"
 #include "diagnostics/frame_trace.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
 #include "renderer/blend_gate.h"
@@ -275,10 +275,8 @@ struct World {
 
     EntityID instance(u32 materialIndex) {
         const EntityID e = ecs.createEntity();
-        TransformComponent xf{};
-        xf.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f);
-        xf.updateMatrix();
-        ecs.addComponent(e, TransformComponent(xf)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        ecs.addComponent(e, TransformComponent{
+            .worldMatrix = Trs{.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f)}.matrix()});
         MeshInstanceComponent mi{};
         mi.meshHandle    = mesh;
         mi.materialIndex = materialIndex;
@@ -919,16 +917,15 @@ TEST_CASE("F16 22 G8: the activation rigs, their names, their data and their sto
         const ECS& ecs = rig.w.ecs;
         const std::span<const EntityID> spheres = rig.bench.activationSpheres();
         REQUIRE(spheres.size() == 20u);
-        const glm::vec3 first = ecs.getComponent<TransformComponent>(spheres[0]).position;
-        const glm::vec3 fifth = ecs.getComponent<TransformComponent>(spheres[4]).position;
-        const glm::vec3 last  = ecs.getComponent<TransformComponent>(spheres[19]).position;
+        const glm::vec3 first = ecs.getComponent<TransformComponent>(spheres[0]).worldMatrix[3];
+        const glm::vec3 fifth = ecs.getComponent<TransformComponent>(spheres[4]).worldMatrix[3];
+        const glm::vec3 last  = ecs.getComponent<TransformComponent>(spheres[19]).worldMatrix[3];
         CHECK(first == glm::vec3(-2.0f, 0.0f, -2.0f));
         CHECK(fifth == glm::vec3(2.0f, 0.0f, -2.0f));
         CHECK(last == glm::vec3(2.0f, 3.0f, -2.0f));
         REQUIRE(rig.bench.activationPane() != INVALID_ENTITY);
         const TransformComponent& pane = ecs.getComponent<TransformComponent>(rig.bench.activationPane());
-        CHECK(pane.position == glm::vec3(0.0f, 1.5f, 0.0f));
-        CHECK(pane.scale == glm::vec3(2.0f, 1.5f, 1.0f));
+        CHECK(pane.worldMatrix == Trs{.position = {0.0f, 1.5f, 0.0f}, .scale = {2.0f, 1.5f, 1.0f}}.matrix());
         CHECK(rig.bench.tinyQuad() == INVALID_ENTITY);
         std::vector<GPULight> lights;
         extractLights(ecs, lights);
@@ -946,7 +943,7 @@ TEST_CASE("F16 22 G8: the activation rigs, their names, their data and their sto
         REQUIRE(rig.bench.tinyQuad() != INVALID_ENTITY);
         const ECS& ecs = rig.w.ecs;
         const TransformComponent& quad = ecs.getComponent<TransformComponent>(rig.bench.tinyQuad());
-        CHECK(quad.scale == glm::vec3(0.342f, 0.342f, 1.0f));
+        CHECK(glm::mat3(quad.worldMatrix) == glm::mat3(Trs{.scale = {0.342f, 0.342f, 1.0f}}.matrix()));
         CHECK(rig.bench.activationPane() == INVALID_ENTITY);
     }
 }

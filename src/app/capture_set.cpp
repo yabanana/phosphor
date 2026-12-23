@@ -1,9 +1,9 @@
 #include "app/capture_set.h"
 
 #include "core/capture_signals.h"
-#include "core/launch_options.h"
 #include "core/log.h"
 #include "core/write_file.h"
+#include "options/launch_options.h"
 #include "platform/metal/direct_lighting_passes.h"
 #include "platform/metal/frame_capture.h"
 #include "platform/metal/gpu_capture.h"

@@ -152,7 +152,7 @@ kernel void REFL_KERNEL(reflection_composite)(constant GPUReflectionComposeParam
                 // F15.1 (ticket 13): the diffuse base of a transmissive material is mixed by 1 - t.
                 if(lobe.trans&&!noSpecularEstimate)envDiffuse*=1.0f-lobe.transFactor; // no refraction sample either at N.V <= 0: the transmitted share is not released
                 float coatAtt=1.0f;
-                if(lobe.coat){coatAtt=1.0f-lobe.coatFactor*bsdfCoatFresnel(abs(dot(lobe.coatNormal,normalize(diVec(s.viewDirection)))));envDiffuse*=coatAtt;}
+                if(lobe.coat){coatAtt=bsdfAboveBase(lobe.coatFactor,lobe.coatNormal,normalize(diVec(s.viewDirection)),1.0f);envDiffuse*=coatAtt;}
                 // F15.1 (ticket 10): the diffuse under a sheen layer receives 1 - max3(S) E(N.V) (view-only form); the sheen term
                 // S E L(N) is added below next to the diffuse (GI irradiance / pi, or the declared environment).
                 if(lobe.sheen){envDiffuse*=lobe.sheenScale;sheenTerm=lobe.sheenColor*(lobe.sheenAlbedo*coatAtt);}

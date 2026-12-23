@@ -1,9 +1,9 @@
 #pragma once
 
-#include "core/launch_options.h"
 #include "core/types.h"
 #include "pipeline/pipeline_registry.h"
 #include "platform/metal/metal_context.h"
+#include "renderer/render_modes.h"
 #include "rendergraph/render_graph.h"
 
 namespace phosphor {

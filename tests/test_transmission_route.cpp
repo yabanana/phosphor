@@ -5,7 +5,7 @@
 // the brief (.scratch/f16/briefs/24.md); none is produced by the code under test.  No GPU.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
 #include "renderer/gpu_scene.h"
@@ -217,10 +217,8 @@ struct World {
     // An instance of the cube on library material `materialIndex`, or with its own MaterialComponent.
     EntityID instance(u32 materialIndex) {
         const EntityID e = ecs.createEntity();
-        TransformComponent xf{};
-        xf.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f);
-        xf.updateMatrix();
-        ecs.addComponent(e, TransformComponent(xf)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        ecs.addComponent(e, TransformComponent{
+            .worldMatrix = Trs{.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f)}.matrix()});
         MeshInstanceComponent mi{};
         mi.meshHandle    = mesh;
         mi.materialIndex = materialIndex;

@@ -4,7 +4,7 @@
 
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "renderer/f16_names.h"
 #include "renderer/gpu_types.h"
 #include "renderer/particle_check.h"
@@ -546,18 +546,18 @@ TEST_CASE("F16 32 g: particleOrderMode through the launcher") {
     LaunchOptions options;
     std::string   error;
     REQUIRE_MESSAGE(parseArgs(noSortRig(), options, error), error);
-    CHECK(particleOrderMode(options) == ParticleOrderMode::Sorted); // F16 ticket 33b: owner decision E3, the staging of ticket 32 R2 is gone
+    CHECK(particleOrderMode(options.particleSort) == ParticleOrderMode::Sorted); // F16 ticket 33b: owner decision E3, the staging of ticket 32 R2 is gone
 
     std::vector<std::string> on = rigBase("particles-pool", "600", "0", "600", true);
     LaunchOptions            sorted;
     REQUIRE_MESSAGE(parseArgs(finish(on, {}), sorted, error), error);
-    CHECK(particleOrderMode(sorted) == ParticleOrderMode::Sorted);
+    CHECK(particleOrderMode(sorted.particleSort) == ParticleOrderMode::Sorted);
 
     std::vector<std::string> off = finish(rigBase("particles-pool", "600", "0", "600", true), {});
     replaceValue(off, "--particle-sort", "off");
     LaunchOptions identity;
     REQUIRE_MESSAGE(parseArgs(off, identity, error), error);
-    CHECK(particleOrderMode(identity) == ParticleOrderMode::Identity);
+    CHECK(particleOrderMode(identity.particleSort) == ParticleOrderMode::Identity);
 }
 
 // ---- h: the graph pass ---------------------------------------------------------------------------------------------------------------------
@@ -797,7 +797,7 @@ TEST_CASE("F16 32 k: the launcher accepts the rig commands") {
         CHECK_MESSAGE(ok, error);
         if (ok) {
             CHECK(options.debugParticles != 0u);
-            CHECK(particleOrderMode(options) == rig.mode);
+            CHECK(particleOrderMode(options.particleSort) == rig.mode);
         }
     }
 }

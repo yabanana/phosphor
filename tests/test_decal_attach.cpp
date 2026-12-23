@@ -1,9 +1,9 @@
 // F16 ticket 41 (engine side): decals attached to instances ("Decal rows"), the slot filter of the hook and the overlap order.  Portable
 // doctests, no GPU.  Every expected literal is typed from the ticket or the brief (.scratch/f16/briefs/41.md), never produced by the code
 // under test.
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/decal_apply.h"
 #include "renderer/decal_layout.h"
 #include "renderer/decal_mask.h"
@@ -379,9 +379,7 @@ TEST_CASE("F16 41 T5: an attached decal becomes an attached row with the slot of
     const u32 material = scene.addMaterial(placeholder, MaterialDescription{}, "attach-test", MaterialSupportReport{});
 
     const EntityID instance = ecs.createEntity();
-    TransformComponent instanceTransform;
-    instanceTransform.updateMatrix();
-    ecs.addComponent(instance, TransformComponent(instanceTransform));
+    ecs.addComponent(instance, TransformComponent{});
     MeshInstanceComponent mi;
     mi.meshHandle = mesh;
     mi.materialIndex = material;
@@ -391,11 +389,8 @@ TEST_CASE("F16 41 T5: an attached decal becomes an attached row with the slot of
     ecs.addComponent(instance, MeshInstanceComponent(mi));
 
     const EntityID decal = ecs.createEntity();
-    TransformComponent decalTransform;
-    decalTransform.position = glm::vec3(0.0f);
-    decalTransform.scale = glm::vec3(0.8f, 0.8f, 0.5f);
-    decalTransform.updateMatrix();
-    ecs.addComponent(decal, TransformComponent(decalTransform));
+    ecs.addComponent(decal, TransformComponent{
+        .worldMatrix = Trs{.position = glm::vec3(0.0f), .scale = glm::vec3(0.8f, 0.8f, 0.5f)}.matrix()});
     DecalComponent component;
     component.channels = DECAL_CHANNEL_BASE_COLOR;
     component.attachedTo = ecs.ref(instance);
@@ -798,7 +793,7 @@ TEST_CASE("F16 41 T7: a dead, recycled or unslotted instance rejects its decal")
     CHECK(reuse.store.slotOf(reusedId) != ~0u);
     CHECK(reuse.ecs.incarnation(reusedId) != 0u);
     const TransformComponent& quad = reuse.ecs.getArray<TransformComponent>().get(reusedId);
-    CHECK(quad.position == glm::vec3(2.0f, 0.01f, 1.0f));
+    CHECK(glm::vec3(quad.worldMatrix[3]) == glm::vec3(2.0f, 0.01f, 1.0f));
 
     // Synthetic: attached to an entity without a store slot, and the control with a mesh.
     GpuScene scene;
@@ -811,9 +806,7 @@ TEST_CASE("F16 41 T7: a dead, recycled or unslotted instance rejects its decal")
     const u32 material = scene.addMaterial(placeholder, MaterialDescription{}, "t7", MaterialSupportReport{});
     const auto addTransform = [&ecs]() {
         const EntityID e = ecs.createEntity();
-        TransformComponent t;
-        t.updateMatrix();
-        ecs.addComponent(e, TransformComponent(t));
+        ecs.addComponent(e, TransformComponent{});
         return e;
     };
     const EntityID withMesh = addTransform();

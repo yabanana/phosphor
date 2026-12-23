@@ -371,11 +371,7 @@ MeshData unitQuad() {
 
 EntityID addEmitterEntity(ECS& ecs, const ParticleRigEmitter& r) {
     const EntityID e = ecs.createEntity();
-    TransformComponent t;
-    t.position = r.position;
-    t.rotation = r.rotation;
-    t.updateMatrix();
-    ecs.addComponent(e, TransformComponent(t));
+    ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{r.position, r.rotation}.matrix()});
     ecs.addComponent(e, ParticleEmitterComponent(r.component));
     return e;
 }
@@ -545,12 +541,7 @@ void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
     const u32 mesh = scene.uploadMesh(quad.positions, quad.normals, quad.tangents, quad.uvs, quad.indices);
     auto instance = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
         const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = position;
-        transform.rotation = rotation;
-        transform.scale = scale;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation, scale}.matrix()});
         MeshInstanceComponent mi;
         mi.meshHandle = mesh;
         mi.materialIndex = material;
@@ -581,10 +572,10 @@ void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
         if (s.bounceLit) {
             // The sun, created after every instance (a light entity takes no SceneStore slot); teardown destroys it with the geometry.
             const EntityID sun = ecs.createEntity();
-            TransformComponent transform;
-            transform.rotation = glm::quatLookAt(glm::normalize(glm::vec3(0.3f, -1.0f, 0.2f)), glm::vec3(0.0f, 1.0f, 0.0f));
-            transform.updateMatrix();
-            ecs.addComponent(sun, TransformComponent(transform));
+            ecs.addComponent(sun, TransformComponent{
+                .worldMatrix = Trs{
+                    .rotation = glm::quatLookAt(glm::normalize(glm::vec3(0.3f, -1.0f, 0.2f)),
+                                               glm::vec3(0.0f, 1.0f, 0.0f))}.matrix()});
             LightComponent light;
             light.type = LightType::Directional;
             light.color = glm::vec3(1.0f);
@@ -599,12 +590,7 @@ void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
         const u32 cube = scene.uploadMesh(cubeData.positions, cubeData.normals, cubeData.tangents, cubeData.uvs, cubeData.indices);
         auto placed = [&](u32 meshHandle, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
             const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = rotation;
-            transform.scale = scale;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform));
+            ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation, scale}.matrix()});
             MeshInstanceComponent mi;
             mi.meshHandle = meshHandle;
             mi.materialIndex = material;
@@ -621,11 +607,11 @@ void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
             geometry_.push_back(placed(cube, {-1.0f, 2.5f, 0.0f}, identity, {1.5f, 0.2f, 3.0f}, dark));
             // The sun after every instance (a light entity takes no SceneStore slot); teardown destroys it with the geometry.
             const EntityID sun = ecs.createEntity();
-            TransformComponent transform;
-            transform.rotation = glm::quatLookAt(s.clipLight ? clipLightDirection(0) : glm::normalize(glm::vec3(0.2f, -1.0f, 0.1f)),
-                                                 glm::vec3(0.0f, 1.0f, 0.0f)); // F16 ticket 35b: the clip's sun at step 0
-            transform.updateMatrix();
-            ecs.addComponent(sun, TransformComponent(transform));
+            // The clip's sun at step 0.
+            ecs.addComponent(sun, TransformComponent{
+                .worldMatrix = Trs{
+                    .rotation = glm::quatLookAt(s.clipLight ? clipLightDirection(0) : glm::normalize(glm::vec3(0.2f, -1.0f, 0.1f)),
+                                               glm::vec3(0.0f, 1.0f, 0.0f))}.matrix()});
             LightComponent light;
             light.type = LightType::Directional;
             light.color = glm::vec3(1.0f);
@@ -649,9 +635,8 @@ void ParticleValidation::update(float, ECS& ecs) {
     if (script_.spec().createFrame != 0 && !script_.created() && updates_ == script_.spec().createFrame + 1)
         script_.createEmitters(ecs); // ticket 34
     if (clipSun_ != INVALID_ENTITY) { // F16 ticket 35b: the clip's sun at this frame's step index (setSimulationStep ran before update)
-        TransformComponent& t = ecs.getComponent<TransformComponent>(clipSun_);
-        t.rotation = glm::quatLookAt(clipLightDirection(step_), glm::vec3(0.0f, 1.0f, 0.0f));
-        t.updateMatrix();
+        ecs.getComponent<TransformComponent>(clipSun_).worldMatrix =
+            Trs{.rotation = glm::quatLookAt(clipLightDirection(step_), glm::vec3(0.0f, 1.0f, 0.0f))}.matrix();
     }
     script_.beforeStep(ecs, step_);
 }

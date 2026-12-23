@@ -1,5 +1,4 @@
 #include "platform/metal/direct_lighting_passes.h"
-#include "core/launch_options_f16.h"
 #include "core/log.h"
 #include "renderer/decal_sites.h"
 #include "platform/metal/lighting_dispatch.h"
@@ -157,7 +156,7 @@ struct DirectLightingPasses::Impl {
     }
     Impl(MetalContext& context,PipelineCache& pipelines,SceneRenderer& s,MeshRenderer& m,VisibilityRenderer& v,AccelerationStructures* a,ShadowPasses& sh,const LaunchOptions& o)
         :c(context),p(pipelines),scene(s),mesh(m),vis(v),rt(a),shadow(sh),options(o) {
-        guideOrder=guideCaptureOrder(o,std::getenv(kGuideCaptureDiagnostic)); // first: a misuse throws before anything is built (ticket 38a)
+        guideOrder=guideCaptureOrder(o.captureLinearSignal,o.captureLinear,o.captureLinearSequence,std::getenv(kGuideCaptureDiagnostic)); // first: a misuse throws before anything is built (ticket 38a)
         if(a){restirConsumer=std::make_unique<RtConsumer>(c,p,*a);clusterConsumer=std::make_unique<RtConsumer>(c,p,*a);}
         const char* names[]={"light_emissive_update","material_lighting_guides","di_receiver_pack","light_cluster_build",
                              "restir_di_candidates","restir_di_temporal","restir_di_spatial","restir_di_shade_rt"};

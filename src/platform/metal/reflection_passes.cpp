@@ -60,7 +60,8 @@ std::vector<float> probePFM(const std::filesystem::path& path){std::ifstream in(
 struct ReflectionPasses::Impl {
     MetalContext& c;PipelineCache& p;SceneRenderer& scene;DirectLightingPasses& direct;AccelerationStructures* rt;GiPasses* gi;
     LaunchOptions options;const u32 sourceFlags;const ReflectionWork work;DenoisePasses denoise;ShadowPasses::Frame frame{};u64 graphVersion=1,pixels=0,sceneEpoch=0;u32 probeGeneration=1,lastPipelineGeneration=~0u;
-    bool custom=false,probeDirty=true,probeNeedsCapture=false,rtReflection=false,rtAO=false,rtCapture=false,probePlacementDirty=true,probePlaced=false;u64 staticStructure=0,lastSignalEpoch=~u64{0};
+    const bool custom=options.lightingDenoise==LightingDenoiseMode::Custom;
+    bool probeDirty=true,probeNeedsCapture=false,rtReflection=false,rtAO=false,rtCapture=false,probePlacementDirty=true,probePlaced=false;u64 staticStructure=0,lastSignalEpoch=~u64{0};
     std::string source="analytic-environment";
     u64 geometryEpoch=0,instanceRevision=0,nodeRevision=0,materialRevision=0,motionRevision=0;
     struct GeometryContent {u64 scene,structure,rtGeometry,instances,nodes,materials,motion,pipeline;bool operator==(const GeometryContent&)const=default;};
@@ -213,7 +214,7 @@ struct ReflectionPasses::Impl {
         if(options.debugReflectionCorrupt==3)for(auto& f:slots){c.memory().release(f.testSurfaces,MemoryCategory::RayTracing);f.testSurfaces=lighting::buffer(c,pixels*sizeof(GPUDISurface),"F13 independent negative normal guides");}
         denoise.invalidateAll("F13 signal allocation growth");++graphVersion;
     }
-    void prepare(const SceneStore& store,const ShadowPasses::Frame& f,bool useCustom,u64 signalEpoch){
+    void prepare(const SceneStore& store,const ShadowPasses::Frame& f,u64 signalEpoch){
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=4||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 frame extent or view");
         // F16 R7 (cost row 7): two masks.  The lobe variants of the transport and of the composite keep the specialisation they had before R7,
@@ -226,7 +227,7 @@ struct ReflectionPasses::Impl {
         const u32 kernelMask=store.featureUnion();
         const u32 lobeMask=direct.guideFeatureUnion(); // F16 R7 (review finding 2): the guide's union of this frame, latched by DirectLightingPasses
         frame=f;if(!rawCube)throw std::logic_error("F13 loadScene must precede prepareFrame");
-        if(custom!=useCustom){custom=useCustom;denoise.invalidateAll("F13 denoiser path change");++graphVersion;}reserve();
+        reserve();
         const bool nextRT=rt&&rt->active();const bool nextReflection=options.reflections==ReflectionMode::RT&&nextRT;
         const bool nextAO=options.ao==AoMode::RTAO&&nextRT,nextCapture=options.reflectionCaptureProbe&&nextRT;
         const bool captureChanged=nextCapture!=rtCapture;
@@ -519,7 +520,7 @@ struct ReflectionPasses::Impl {
 ReflectionPasses::ReflectionPasses(MetalContext& c,PipelineCache& p,SceneRenderer& s,DirectLightingPasses& d,AccelerationStructures* a,GiPasses* g,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,s,d,a,g,o)){}
 ReflectionPasses::~ReflectionPasses()=default;
 void ReflectionPasses::loadScene(const GpuScene& g,const SceneStore& s){impl_->load(g,s);}
-void ReflectionPasses::prepareFrame(const SceneStore& s,const ShadowPasses::Frame& f,bool custom,u64 epoch){impl_->prepare(s,f,custom,epoch);}
+void ReflectionPasses::prepareFrame(const SceneStore& s,const ShadowPasses::Frame& f,u64 epoch){impl_->prepare(s,f,epoch);}
 void ReflectionPasses::setEnvironment(std::array<float,3> sky){impl_->environment=sky;}
 void ReflectionPasses::setSubsurfaceWalk(bool active){impl_->sssWalk=active;}
 void ReflectionPasses::setSubsurfaceGain(rg::TextureRef gain){impl_->sssGain=gain;}

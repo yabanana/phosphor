@@ -1,11 +1,11 @@
 #include "app/self_checks.h"
 
 #include "app/capture_set.h"
-#include "core/launch_options.h"
 #include "core/log.h"
 #include "core/profile.h"
 #include "diagnostics/bench_report.h"
 #include "diagnostics/self_check.h"
+#include "options/launch_options.h"
 #include "platform/metal/acceleration_structures.h"
 #include "platform/metal/atmosphere_passes.h"
 #include "platform/metal/decal_passes.h"
@@ -15,8 +15,6 @@
 #include "platform/metal/mesh_renderer.h"
 #include "platform/metal/meshlet_check.h"
 #include "platform/metal/metal_texture_manager.h"
-#include "platform/metal/metalfx_denoise.h"
-#include "platform/metal/metalfx_denoise_fixture.h"
 #include "platform/metal/opaque_depth_copy.h"
 #include "platform/metal/particle_passes.h"
 #include "platform/metal/post_processor.h"
@@ -263,18 +261,13 @@ MeshletCheckResult SelfChecks::checkOverflowSkip(MeshletCheckResult r) const {
 bool SelfChecks::slotCompleted(u32 slot) {
     const Slot& recorded = slots_[slot];
     bool passed = true;
-    const auto fail = [this, &passed] {
-        ++lighting_.failures;
-        passed = false;
-    };
-    if (modules_.denoised)
-        for (const auto& check : modules_.denoised->drainPackChecks())
-            if (check.available && !check.ok) fail();
-    if (modules_.denoisedFixture && !modules_.denoisedFixture->consume(slot)) fail();
     const bool reflectionPassed = !recorded.reflections || modules_.reflections->check(slot);
     AtmospherePasses* atmosphere = modules_.atmosphere;
     const bool volumePassed = !atmosphere || atmosphere->consumeDiagnostics(slot);
-    if (!reflectionPassed || !volumePassed) fail();
+    if (!reflectionPassed || !volumePassed) {
+        ++lighting_.failures;
+        passed = false;
+    }
     if (modules_.shadows && options_.debugLighting && (recorded.frame + 1) % options_.debugLighting == 0) {
         ++lighting_.checks;
         const bool pass = modules_.shadows->check(slot) && (!modules_.directLighting || modules_.directLighting->check(slot)) &&

@@ -7,6 +7,7 @@
 #include <vector>
 
 namespace phosphor {
+struct Trs;
 
 // F10/F12 analytic scene corpus. SOURCE ONLY / NON VERIFIED: these are test
 // fixtures, not GPU references or acceptance evidence. World units = metres,
@@ -55,7 +56,7 @@ private:
     void room(ECS&);
     void exterior(ECS&);
     void polarPanel(ECS&);
-    void move(ECS&, EntityID entity, glm::vec3 position, glm::quat rotation);
+    void move(ECS&, EntityID entity, const Trs& pose);
 
     std::string scenario_, name_;
     std::vector<EntityID> entities_, cacheCasters_;

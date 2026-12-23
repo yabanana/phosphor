@@ -57,10 +57,10 @@ template <class F> Sides integrate(F f) {
 }
 
 // A thin-walled material: transmission t, thin subsurface weight w, the dielectric of ior / specular, a film, a sheen, a coat.
-struct Material {
-    float t = 0, w = 0, ior = 1.5f, specular = 1.0f, film = 0.0f, sheen = 0.0f, coat = 0.0f;
-};
 constexpr float kCoatRoughness = 0.3f;
+struct Material {
+    float t = 0, w = 0, ior = 1.5f, specular = 1.0f, film = 0.0f, sheen = 0.0f, coat = 0.0f, coatRoughness = kCoatRoughness;
+};
 const float3 kNc(0.28f, 0.0f, 0.96f); // the coat normal differs from the base normal
 
 BsdfDielectricSpec specOf(const Material& m) { return bsdfSpecularParams(m.ior, m.specular, kWhite); }
@@ -84,18 +84,14 @@ float3 resolveAt(const Material& m, float3 L, float sunRadius = 0.0f) {
     s.thinWalledGlass = m.t > 0;
     s.transmission = m.t;
     s.irid = iridOf(m);
-    s.sheenOn = m.sheen > 0;
-    s.sheen = {float3(m.sheen), kSheenRoughness};
-    s.coatOn = m.coat > 0;
-    s.coat = {m.coat, kCoatRoughness, kNc};
+    s.layers = {m.sheen > 0, {float3(m.sheen), kSheenRoughness}, m.coat > 0, {m.coat, m.coatRoughness, kNc}};
     if (s.thinOn || (s.thinWalledGlass && L.z < 0)) return thinSurfaceLight(s, kN, kV, L, sunRadius, SheenTable);
     float3 front = evaluateLightSpec(kN, kV, L, kWhite, kWhite, 0, kRoughness, s.spec, s.irid, 1 - m.t);
-    if (s.sheenOn) front = sheenLayerLight(front, kN, kV, L, s.sheen, SheenTable);
-    return front * coatAttenuation(s.coat, kV) + coatLobeLight(kV, L, s.coat);
+    return layerLight(front, kN, kV, L, s.layers, sunRadius, SheenTable);
 }
 
-// The same light and material through ReSTIR DI.
-float3 diAt(const Material& m, float3 L) {
+// The same light and material through ReSTIR DI, divided by the light's radiance (not white: every lobe must carry it).
+float3 diAt(const Material& m, float3 L, float coatWeight = 1.0f, bool specularMs = false) {
     GPUDISurface surface{};
     surface.valid = 1;
     surface.shadingNormal[2] = 1;
@@ -105,6 +101,7 @@ float3 diAt(const Material& m, float3 L) {
     surface.albedo[0] = surface.albedo[1] = surface.albedo[2] = 1;
     DILobe lobe{};
     lobe.extended = true;
+    lobe.specularMs = specularMs;
     lobe.ior = m.ior;
     lobe.specularFactor = m.specular;
     lobe.specularColor = kWhite;
@@ -119,14 +116,15 @@ float3 diAt(const Material& m, float3 L) {
     lobe.sheenRoughness = kSheenRoughness;
     lobe.coat = m.coat > 0;
     lobe.coatFactor = m.coat;
-    lobe.coatRoughness = kCoatRoughness;
+    lobe.coatRoughness = m.coatRoughness;
     lobe.coatNormal = kNc;
     DISample light{};
     light.wi = L;
-    light.radiance = kWhite;
+    const float3 radiance(3.0f, 2.0f, 0.5f);
+    light.radiance = radiance;
     light.geometry = 1;
     light.delta = light.valid = true;
-    return diBRDFLobe_lobe(surface, light, 1.0f, lobe);
+    return diBRDFLobe_lobe(surface, light, 1.0f, lobe, coatWeight) / radiance;
 }
 
 } // namespace
@@ -226,4 +224,88 @@ TEST_CASE("RF 28a rotation: a vector read through a transformed slot agrees with
         CAPTURE(transform.rotation);
         CHECK(length(texXfRotateOn(x, 0, v) - expected) <= 1e-5f);
     }
+}
+
+TEST_CASE("RF 82 quadrature: the five sun-disk integrals keep their values, narrow and wide") {
+    const float r = 0.00465f;
+    const float3 V = kV, R = reflect(-V, kN), Rc = reflect(-V, kNc);
+    const float3 albedo(0.9f, 0.6f, 0.3f);
+    const BsdfDielectricSpec spec = bsdfSpecularParams(1.5f, 1.0f, kWhite);
+    const auto offPeak = [](float3 peak) { return normalize(peak + float3(0.0f, 0.004f, 0.0f)); };
+    // Roughness for 128, 32 and 1 samples: base, ior/specular, anisotropic, coat, thin glass.
+    const struct {
+        float roughness;
+        float value[5];
+    } rows[] = {
+        {0.06f, {1652.34119f, 1652.34119f, 25.904705f, 106.093834f, 1512.08765f}},
+        {0.15f, {100.998322f, 100.998329f, 8.25988197f, 5.58967495f, 92.3529587f}},
+        {0.50f, {0.830437422f, 0.830437422f, 0.447202772f, 0.0463036746f, 0.759171546f}},
+    };
+    for (const auto& row : rows) {
+        CAPTURE(row.roughness);
+        const BsdfAniso an = bsdfAnisoFrame(kN, float3(1, 0, 0), row.roughness, 0.5f);
+        const float got[5] = {
+            sunDiskSpecular(kN, V, offPeak(R), albedo, 0.5f, row.roughness, r).x,
+            sunDiskSpecularSpec(kN, V, offPeak(R), albedo, 0.5f, row.roughness, r, spec).x,
+            sunDiskSpecularAniso(kN, V, offPeak(R), albedo, 0.5f, r, spec, an).x,
+            sunDiskCoat(V, offPeak(Rc), r, {0.8f, row.roughness, kNc}),
+            sunDiskThinGlass(kN, V, offPeak(-V), albedo, 0.0f, 0.5f, row.roughness, r, spec).x,
+        };
+        for (int i = 0; i < 5; ++i) {
+            CAPTURE(i);
+            CHECK(got[i] == doctest::Approx(row.value[i]).epsilon(1e-5));
+        }
+    }
+}
+
+TEST_CASE("RF 82 composition: sheen under coat keeps its values in the resolve and in DI, front and back light") {
+    const float3 lights[2] = {normalize(float3(-0.5f, 0.2f, 0.7f)), normalize(float3(-0.6f, 0.2f, -0.7f))};
+    // Per light: resolve, resolve with the sun disk, DI, DI with emitter coat share 0.5, the same with multiple scattering.
+    const struct {
+        Material m;
+        float value[2][5];
+    } rows[] = {
+        {{0, 0, 1.5f, 1, 0, 0, 0.8f},
+         {{0.272295982f, 0.272295982f, 0.272295982f, 0.269326478f, 0.269497275f},
+          {0, 0, 0, 0, 0}}},
+        {{0, 0, 1.5f, 1, 0, 1, 0.8f},
+         {{0.24451834f, 0.24451834f, 0.24451834f, 0.241548821f, 0.241702735f},
+          {0, 0, 0, 0, 0}}},
+        {{0, 0.5f, 1.5f, 1, 0, 0, 0.8f},
+         {{0.155171335f, 0.15517135f, 0.155171335f, 0.152201816f, 0.152372643f},
+          {0.0501303226f, 0.0501303226f, 0.0501303226f, 0.0501303226f, 0.0501303226f}}},
+        {{0, 0.5f, 1.5f, 1, 0, 1, 0},
+         {{0.138164535f, 0.13816455f, 0.138164535f, 0.138164535f, 0.138313606f},
+          {0.0132467244f, 0.0132467244f, 0.0132467244f, 0.0132467244f, 0.0132467244f}}},
+        {{0.5f, 0, 1.5f, 1, 0, 0, 0.8f},
+         {{0.155171335f, 0.155171335f, 0.155171335f, 0.152201816f, 0.152372643f},
+          {0.443852365f, 0.443852365f, 0.443852365f, 0.443852365f, 0.443852365f}}},
+        {{0.5f, 0.5f, 2.4f, 1, 400, 0.5f, 0.8f},
+         {{0.0541214086f, 0.0541214086f, 0.0541214086f, 0.0511519015f, 0.0520840585f},
+          {0.247887224f, 0.247887224f, 0.247887224f, 0.247887224f, 0.247887224f}}},
+    };
+    for (const auto& row : rows) {
+        CAPTURE(row.m.t);
+        CAPTURE(row.m.w);
+        CAPTURE(row.m.sheen);
+        CAPTURE(row.m.coat);
+        for (int side = 0; side < 2; ++side) {
+            CAPTURE(side);
+            const float3 L = lights[side];
+            const float got[5] = {resolveAt(row.m, L).x, resolveAt(row.m, L, 0.00465f).x, diAt(row.m, L).x,
+                                  diAt(row.m, L, 0.5f).x, diAt(row.m, L, 0.5f, true).x};
+            for (int i = 0; i < 5; ++i) {
+                CAPTURE(i);
+                CHECK(std::abs(got[i] - row.value[side][i]) <= 1e-6f);
+            }
+        }
+    }
+    // A coat narrow against the sun disk, lit next to its reflection direction: an opaque and a thin material.
+    const float3 peak = normalize(reflect(-kV, kNc) + float3(0.0f, 0.004f, 0.0f));
+    CHECK(resolveAt({0, 0, 1.5f, 1, 0, 0, 0.8f, 0.06f}, peak, 0.00465f).x == doctest::Approx(106.397f).epsilon(1e-5));
+    CHECK(resolveAt({0.5f, 0.5f, 1.5f, 1, 0, 0, 0.8f, 0.06f}, peak, 0.00465f).x == doctest::Approx(106.181f).epsilon(1e-5));
+    const CoatParams coat{0.8f, kCoatRoughness, kNc};
+    const float3 coated = evaluateLightCoat(kN, kV, lights[0], float3(0.9f, 0.6f, 0.3f), kWhite, 0, kRoughness,
+                                            bsdfSpecularParams(1.5f, 1.0f, kWhite), coat);
+    CHECK(length(coated - float3(0.245066404f, 0.163377613f, 0.0816888064f)) <= 1e-6f);
 }

@@ -257,7 +257,6 @@ TEST_CASE("pipelines script: retains F10-F14 lighting, depth-only and physical H
                               "gi_candidates", "gi_temporal", "gi_spatial", "gi_shade", "visibility_lit_resolve",
                               "reflection_rt", "reflection_ssr", "reflection_composite", "reflection_probe_prefilter",
                               "ao_rtao", "ao_gtao",
-                              "denoise_pack", "denoise_pack_clear", "denoise_restore_radiance",
                               "atmosphere_transmittance", "atmosphere_multiscattering", "atmosphere_sky_view", "atmosphere_apply",
                               "fog_inject", "fog_inject_rt", "fog_temporal", "fog_integrate", "fog_apply",
                               "clouds_march", "clouds_temporal", "clouds_apply"}) {
