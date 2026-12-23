@@ -218,6 +218,10 @@ TEST_CASE("rf.60b.skip-bits") {
     CHECK_FALSE(handedOver(replaceOnce(without, upload, upload + mask)));
     CHECK_FALSE(handedOver(replaceOnce(engine, "TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE?0u:mesh_", "TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE?mesh_")));
     CHECK_FALSE(handedOver(replaceOnce(engine, upload, "temporal.overflowSkipBits=0u;" + upload)));
+    // The renderer uploads a copy, which keeps the mask.
+    const std::string renderer = compactCode("src/platform/metal/visibility_renderer.cpp");
+    CHECK(countOf(renderer, "GPUTemporalParamsuploaded=temporal;") == 1);
+    CHECK(countOf(renderer, "overflowSkipBits") == 0);
 }
 
 TEST_CASE("forward_surface_vs ends by dropping the instances of the mask, whatever the file is compiled for") {
