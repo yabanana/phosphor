@@ -130,7 +130,6 @@ inline bool conflictsOrdered(std::span<const FrameGraph> frames, std::span<const
             if (xResource.imported != yResource.imported) continue;
             if (xResource.imported) {
                 if (memory(x) != memory(y)) continue;
-                if (!sameFrame && (xResource.importFlags & ImportPerFrame)) continue;
             } else if (!x.placement || !y.placement || !rangesIntersect(*x.placement, *y.placement)) {
                 continue;
             }
