@@ -29,10 +29,12 @@ namespace phosphor::rg {
 //     ~full overlap, OPT-1 spike 5);
 //   * async units run on their own timeline; a cross-queue wait starts the
 //     consumer at max(own time, producer end + event latency) (B-19 ~0.07 ms);
-//     overlapping async/graphics pairs pay a sharing penalty: as on one
-//     queue for the same bound, else the B-19 cross-queue share (0.78 of the
-//     sum for bandwidth, 0.98 for ALU); the frame is at most the sum of the
-//     two queue finishes.
+//     time in which both queues run pays the largest sharing penalty of the
+//     async/graphics pairs running: as on one queue for the same bound, else
+//     the B-19 cross-queue share of the async unit's bound (0.78 of the sum
+//     for bandwidth, 0.98 for ALU).
+// The frame is at most the sum of the units plus one event latency per
+// cross-queue wait.
 // J = frame ms + gamma * transient heap GiB + beta * DRAM GiB (memory and
 // bytes as secondary goals; raise them for memory/bandwidth-oriented plans).
 //
