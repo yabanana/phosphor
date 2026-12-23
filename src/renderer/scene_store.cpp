@@ -493,8 +493,7 @@ struct SceneStore::Impl {
         if (holdsEdits())
             for (u32 i = 0; i < materials_.size(); ++i)
                 if (heldEdit_[i] != HeldEdit::None)
-                    set.addRecord(gates_, materials_[i], recordAfterRelease(i),
-                                  materialUses_[i] > 0u && heldData_.contains(i));
+                    set.addRecord(gates_, materials_[i], recordAfterRelease(i), materialUses_[i] > 0u);
         for (const u32 e : heldEntities_) {
             const Ent& en = ent_[e];
             const bool freesOwn = heldOnOwnSlot(en);
@@ -1234,7 +1233,7 @@ struct SceneStore::Impl {
         lqInstances_ = 0; // F16 (ticket 28)
         materialUses_.clear();
         stripBlend_.clear(); stripCount_ = 0;
-        heldEdit_.clear(); heldData_.clear(); heldBlendCount_ = heldRouteCount_ = 0; heldEntities_.clear(); // F16 R7 residual (the counters are kept)
+        heldEdit_.clear(); heldData_.clear(); heldBlendCount_ = heldRouteCount_ = 0; heldEntities_.clear(); // the routeHold counters are kept
         std::memset(depthCount_, 0, sizeof(depthCount_));
         // F16 closure (OIT5, fifth review item 5): a pending whole-upload request belongs to the dropped mirror (a clear before a
         // bench switch, or a rebuild, which uploads everything anyway).

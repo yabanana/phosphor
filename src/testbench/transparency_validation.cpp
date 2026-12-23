@@ -2732,7 +2732,7 @@ void TransparencyValidation::update(float, ECS& ecs) {
         if (!lateAwaiting_) return;
         if (observedHeld_ > 0u) {
             ++lateHeldObserved_;
-            // R7 residual review N1: no part of a held delta moves the route (an edit held whole, the held placements).
+            // No part of a held delta moves the route (an edit held whole, the held placements).
             ++holdRouteChecks_;
             if (observedRouted_ != holdRoutedAtEdit_ && !holdRouteMoved_) {
                 std::printf("ROUTE-HOLD FAIL %.*s the route moved while held: routed instances %u at frame %llu (%u before the edit)\n",

@@ -92,7 +92,8 @@ struct Drawn {
     u32 volumeInstances = 0;
 };
 
-/// A build places everything again, so while it runs `Drawn` is partial: deltas are compared with what was drawn before.
+/// A build places everything again, so while it runs `Drawn` is partial: deltas are compared with what was drawn
+/// before.
 struct Rebuild {
     bool active = false;
     bool routed = false; // a routed instance was drawn, and a routed volume
@@ -186,16 +187,16 @@ struct MaterialHold {
     const bool mayMove = !rebuild.active && (after != drawn.features.unionBits() || c.removesBits(cur, in));
 
     const bool newlyBlend = isBlended(in) && !isBlended(cur) && !c.drawnBlended(e.drawnBefore);
-    const bool blendWaits = newlyBlend && !c.blendCovered(after, in);
     const bool added      = gates.routeFormAdded(cur, in);
     const bool routeWaits = !c.routeCovered(in, after) && !c.drawnCovered(in, after);
     MaterialHold h;
     h.route = e.used && added && routeWaits;
-    h.blend = blendWaits || (newlyBlend && h.route);
+    h.blend = newlyBlend && (h.route || !c.blendCovered(after, in));
     // Stripping only BLEND from a routed record can un-route it, and can move the union through the edit's other bits.
     h.whole = h.route || (h.blend && (added || mayMove || (gates.routed(cur) && !gates.unrouteHeld)));
 
-    const bool placementWaits = e.ownSlot && gates.routed(in) && (routeWaits || blendWaits);
+    // (A waiting BLEND bit already holds a routed record whole.)
+    const bool placementWaits = e.ownSlot && gates.routed(in) && routeWaits;
     if (e.drawnBefore != nullptr && c.holdsWhole(*e.drawnBefore, in, newlyBlend, placementWaits)) {
         h.whole = true;
         (newlyBlend ? h.blend : h.route) = true;
@@ -236,7 +237,7 @@ enum class PlacementHold {
     if (p.unchanged) return PlacementHold::Place;
 
     FeatureCounts counts = drawn.features;
-    if (p.ownRecord) counts.count(p.record, +1); // it takes a new slot: an entity that has one is drawn with it
+    counts.count(p.record, +1); // a library record is in the counts already: once more adds no bit
     if (p.freed != nullptr) counts.count(*p.freed, -1);
     const u32  after = counts.unionBits();
     const bool moves = after != drawn.features.unionBits();
@@ -279,23 +280,22 @@ struct HeldSet {
     bool route = false;
     bool depth = false;
 
-    /// A held edit.  drawnWhole: a used record that stayed as drawn; any other never waits for the routed half.
-    void addRecord(const Gates& gates, const GPUMaterial& applied, const GPUMaterial& desired, bool drawnWhole) {
+    /// A held edit.  An unused record never waits for the routed half.
+    void addRecord(const Gates& gates, const GPUMaterial& applied, const GPUMaterial& desired, bool used) {
         after.count(applied, -1);
         after.count(desired, +1);
         blend |= isBlended(desired) && !isBlended(applied);
-        if (!drawnWhole || (!gates.routed(desired) && !gates.routed(applied))) return;
+        if (!used || (!gates.routed(desired) && !gates.routed(applied))) return;
         route = true;
         depth |= gates.routedVolume(desired);
     }
     void addPlacement(const Gates& gates, const HeldPlacement& p) {
-        if (p.ownRecord) after.count(p.lands, +1);
+        after.count(p.lands, +1); // (a library record again: no new bit)
         if (p.freed != nullptr) after.count(*p.freed, -1);
         blend |= p.ownRecord && isBlended(p.lands);
         // The record it lands on decides the routed half, not only the one it was held for.
-        const bool routed = gates.routed(p.heldFor) || gates.routed(p.lands);
-        route |= routed;
-        depth |= routed && rasterTransportVolumeBoundary(p.lands.flags);
+        route |= gates.routed(p.heldFor) || gates.routed(p.lands);
+        depth |= gates.routedVolume(p.lands);
     }
 };
 
