@@ -1,5 +1,5 @@
 #!/bin/zsh
-# R7 (closure attempt 7): the overflow-skip and BLEND-reachability rigs of the R7 report, one rig per call, judged by r7_rig_verdict.py.
+# R7 (closure attempt 7): the forced-overflow and BLEND-reachability rigs of the R7 report, one rig per call, judged by r7_rig_verdict.py.
 # Inside ONE tools/gpu_lock.py hold (the caller).  Usage: [MTL_SHADER_VALIDATION=1] r7-rigs.sh BINARY OUTDIR RIG [--no-pipeline-archive]
 #
 # Decision D1 refined (2026-12-06; R7 final review 2): every rig run under shader validation passes --no-pipeline-archive (Metal rejects
@@ -11,40 +11,36 @@
 # R7_RIGS_SELFTEST_DROP_NPA=1 (test_r7_rig_verdict.py only): run() drops --no-pipeline-archive first, to prove the refusal.
 #
 # Controls (every value of --debug-transparency-corrupt the rigs use, and the delay):
-#   no-full-twins      the visibility load does not prewarm the full-union twins it serves and requests no run-time TRANSPARENCY_BLEND
-#                      twin; the gate does not wait for that twin either (third closing review, item 6).  Must FAIL the solo verdict.
 #   blend-gate-off     gate only: the BLEND gate is always open (a held edit applies at once); every request stays (third closing review,
 #                      item 2: the request-dropping variant of 1d is gone, the delay makes this control deterministic).
-#   --debug-pipeline-delay 3   host only: the pipelines whose constant 28 carries TRANSPARENCY_BLEND (skip twins, kernels, lit pair)
+#   --debug-pipeline-delay 3   host only: the pipelines whose constant 28 carries TRANSPARENCY_BLEND (kernels, lit pair)
 #                      publish their results 3 frames late; waits (scene loads) are exempt.  The fixed gate must still pass with it,
 #                      blend-gate-off must fail with it.
 #
 #   solo-vo / solo-vn / solo-ao   route-toggle/blend=1/solo=1: API + shader validation with forced overflow / without / archive (no
-#                                 validation layers) with forced overflow: verdict PASS (none without overflow), 0 misses, drawn holds,
-#                                 fallbacks, 0 measured fallback draws.
-#   solo-vc                       solo-vo + no-full-twins: must FAIL (verdict FAIL + OVERFLOW-SKIP FAIL line).
+#                                 validation layers) with forced overflow: 0 measured fallback draws.
 #   blend-only / blend-only-d3    route-toggle/solo=1 (third closing review, item 4): a BLEND-only load whose toggles route the pane
 #                                 through a new BLEND edit, API + shader validation, forced overflow, delay 0 / 3: the first routing edit
 #                                 held by the routed half of the gate (applies 1, held-frames >= 1 / >= 3), then the solo pass checks,
 #                                 no skipped draw, no list-deferred fallback use.
-#   blend-only-control            blend-only-d3 + blend-gate-off (both halves open): must miss, skip or defer the list.
-#   late-lit / late-lit-d3        route-toggle/late=1, lit (RT shadows, ReSTIR, DDGI: the three overflow-skip owners), forced overflow, no
-#                                 archive (asynchronous compiles), API + shader validation, delay 0 / 3: no miss, no skipped draw, the
+#   blend-only-control            blend-only-d3 + blend-gate-off (both halves open): must skip or defer the list.
+#   late-lit / late-lit-d3        route-toggle/late=1, lit (RT shadows, ReSTIR, DDGI: the three overflow passes), forced overflow, no
+#                                 archive (asynchronous compiles), API + shader validation, delay 0 / 3: no skipped draw, the
 #                                 add held then applied once (applies 1), the routed instances destroyed the frame after the apply.
 #                                 500 frames: a cold compile cache kept fallbacks to frame 177 on 09805ce5; the bench's bound is 400.
 #   Every judged run follows a warm pass of the identical command (run()): the verdicts never depend on the Metal compiler cache.
 #   late-lit-control              late-lit-d3 + blend-gate-off: the add applies at once, the un-routing frame finds the TRANSPARENCY_BLEND
-#                                 forms not final: must miss or skip.
+#                                 forms not final: must skip a draw.
 #   late-identity / -d3           non-temporal (tools/f16_raster_toggle_check.py's APP), forced overflow, no archive, API validation,
 #                                 delay 0 / 3: late=1 judged as late-lit, late=1/declared=1 as the reference, HDR frame 239 byte-identical.
-#   late-control                  late-identity's late=1 + blend-gate-off + delay 3: must miss or skip.
+#   late-control                  late-identity's late=1 + blend-gate-off + delay 3: must skip a draw.
 #   hold-K / hold-K-d3            (R7 residual review) route-toggle/hold=K, K in trans liquid thick spawn own move rebuild: a BLEND-only
 #                                 load (blend-only's lit preset), one routed delta at update 30 that the generalised routed half holds
-#                                 until its routed kernels, lit pair at the target union, twins, BLEND forms (and, for liquid, the
+#                                 until its routed kernels, lit pair at the target union, BLEND forms (and, for liquid, the
 #                                 opaque depth copy) are final; API + shader validation, forced overflow, delay 0 / 3: the hold kind's
 #                                 checks (applies 1, held-frames >= 1 / >= 3, ROUTE-HOLD applied line, TRANSPARENCY-ROUTE-HOLD count, no
 #                                 skipped draw, no list-deferred fallback use, solo pass checks).
-#   hold-K-control                hold-K-d3 + blend-gate-off (the routed half open too: the delta applies at once): must miss, skip or
+#   hold-K-control                hold-K-d3 + blend-gate-off (the routed half open too: the delta applies at once): must skip a draw or
 #                                 defer the list, with the delta made.
 #   hold-sheen / hold-tt (+ -d3, -control)  R7 residual review items 1 and 3: the same, for hold=sheen (the pane blended with SHEEN: a new
 #                                 BLEND record adding a routed form) and hold=tt (per-slot texture transforms; --debug-gpu-scene 10).
@@ -159,8 +155,7 @@ identity() { # SUFFIX DELAY-ARGS...: late=1 and late=1/declared=1, both judged, 
   run late ND$sfx ref env $API $BIN $NT $OVF "$@" --material-scenario route-toggle/late=1/declared=1 --capture-linear $OUT/nd$sfx.pfm --capture-linear-frame 239 || ok=0
   # (the reference requests no run-time TRANSPARENCY_BLEND form: DELAYED is required of late=1 only, through IDELAY)
   # Decision D1 (R7 final review 2): the comparison is deterministic although the compiles are asynchronous (no archive, no
-  # --pipeline-sync) -- frame 239 is drawn after every pipeline it uses is final: the late judge requires no miss, hold or fallback in the
-  # three overflow-skip owners and no skipped draw over every frame (--warmup 0), and here both reports' last fallback use (any pipeline,
+  # --pipeline-sync) -- frame 239 is drawn after every pipeline it uses is final: the late judge requires no skipped draw over every frame (--warmup 0), and here both reports' last fallback use (any pipeline,
   # pipelines.lastFallbackFrame) precedes frame 239.
   local last
   last=$(python3 -I -c 'import json, sys
@@ -177,7 +172,6 @@ case $RIG in
   solo-vo) run solo VO pass env $VAL $BIN $SOLO $NPA $OVF || ok=0;;
   solo-vn) run solo VN pass env $VAL $BIN $SOLO $NPA || ok=0;;
   solo-ao) run solo AO pass env $ARCH $BIN $SOLO $OVF || ok=0;;
-  solo-vc) run solo VC fail env $VAL $BIN $SOLO $NPA $OVF --debug-transparency-corrupt no-full-twins || ok=0;;
   blend-only) run blendonly BO pass env $VAL $BIN $BO $OVF || ok=0;;
   blend-only-d3) MIN_HELD=3 DELAYED=1 run blendonly BO3 pass env $VAL $BIN $BO $OVF $D3 || ok=0;;
   blend-only-control) DELAYED=1 run blendonly BC3 fail env $VAL $BIN $BO $OVF $D3 --debug-transparency-corrupt blend-gate-off || ok=0;;
@@ -219,7 +213,7 @@ case $RIG in
   *) echo "unknown rig $RIG"; exit 2;;
 esac
 case $RIG in
-  solo-vc|blend-only-control|late-lit-control|late-control|hold-*-control|drawn-*-control|hold-nb-glass-unroute) (( ok )) && echo "R7-RIG $RIG FAILS-AS-REQUIRED" || echo "R7-RIG $RIG RED: the control did not fail";;
+  blend-only-control|late-lit-control|late-control|hold-*-control|drawn-*-control|hold-nb-glass-unroute) (( ok )) && echo "R7-RIG $RIG FAILS-AS-REQUIRED" || echo "R7-RIG $RIG RED: the control did not fail";;
   *) (( ok )) && echo "R7-RIG $RIG GREEN" || echo "R7-RIG $RIG RED";;
 esac
 (( ok )) && exit 0 || exit 1

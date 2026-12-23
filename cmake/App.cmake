@@ -72,7 +72,7 @@ list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_pas
 # material modules: metal-tt fails on their constant-28 pipelines ("cannot find private metadata", the F7/F8 defect) at
 # their alphabetical position.  Linked order (each PREPEND below puts its module first, so they are listed in reverse):
 # transparency_draw, transparency_lit, transparency_lit_vc, transparency_lit_csm, transparency_lit_rt,
-# meshlet_transparent, meshlet_transparent_order, transparency_burst, forward_overflow_skip.
+# meshlet_transparent, meshlet_transparent_order, transparency_burst.
 list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/transparency_draw.metal
     ${CMAKE_SOURCE_DIR}/shaders/transparency_lit.metal
@@ -81,9 +81,7 @@ list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/transparency_lit_rt.metal
     ${CMAKE_SOURCE_DIR}/shaders/meshlet_transparent.metal
     ${CMAKE_SOURCE_DIR}/shaders/meshlet_transparent_order.metal
-    ${CMAKE_SOURCE_DIR}/shaders/transparency_burst.metal
-    ${CMAKE_SOURCE_DIR}/shaders/forward_overflow_skip.metal)
-list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/forward_overflow_skip.metal)
+    ${CMAKE_SOURCE_DIR}/shaders/transparency_burst.metal)
 list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/transparency_burst.metal)
 list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/meshlet_transparent_order.metal)
 list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/meshlet_transparent.metal)

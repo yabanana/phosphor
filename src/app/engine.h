@@ -12,7 +12,6 @@
 #include "rendergraph/render_graph.h"
 #include "renderer/gpu_types.h"
 #include "renderer/history_registry.h"
-#include "renderer/overflow_skip.h"
 #include "renderer/pending_views.h"
 #include "renderer/gi_lighting_epoch.h"
 #include "renderer/scene_extract.h"
@@ -132,10 +131,6 @@ private:
     void addF16TransparencyPasses();
     /// F16 ticket 09a: when the report is filled: the Transparency module's pass_present, deferred_frames_total, rows and tile size.
     void fillF16OitReport(BenchReport& report) const;
-    /// F16 ticket 13a: after the scene load: requests and waits for the skip twins of the three opaque overflow passes when the scene declares a blended material.
-    void loadF16OverflowSkip();
-    /// F16 ticket 13a: per frame after MeshRenderer::prepareFrame, before the three owners prepare: arms them and tells them whether the skip runs.
-    void prepareF16OverflowSkip();
     /// F16 ticket 10: every frame before the graph executes: the Transparency module zeroes and binds the frame slot's
     /// counters while the pass is present.
     void bindF16Transparency(u32 slot);
@@ -161,17 +156,15 @@ private:
         bool coveredDepthCopy = true;
     };
     [[nodiscard]] F16RoutedGate f16RoutedBlendGate() const;
-    /// F16.46 (WP UNION): requests (never serves, never waits for) every union-keyed pipeline the owners serve for the pipeline union
-    /// `target` -- the forward pipeline, visibility resolve and overflow fallback, the alpha raster twin, DI guide producers and lobe kernels, reflection and
-    /// specular denoiser lobe kernels, shadow receiver variant and full-payload kernels; the owners' target bases join their overflow-skip
-    /// later bases -- and returns whether each is ready (final, failed or usable under --debug-flexible-pipelines).  Review round 2 (D2):
-    /// `transmissionWaiting` collects the transmission-dependent kernels found not ready (union_owners::WAIT_*).
+    /// Requests (never serves, never waits for) every union-keyed pipeline the owners serve for the pipeline union `target` and returns
+    /// whether each is ready: final, failed or usable under --debug-flexible-pipelines.  `transmissionWaiting` collects the
+    /// transmission-dependent kernels found not ready (union_owners::WAIT_*).
     bool f16UnionOwnersReady(u32 target, u32* transmissionWaiting = nullptr);
     /// F16.46 (WP UNION): the owners' term of both halves of this sync's gate (renderer/blend_gate.h unionOwnersCover): true when the held
     /// deltas leave the pipeline union unchanged, else once f16UnionOwnersReady(target) holds (true under union-unwaited, the control).
     bool f16UnionCover();
     /// F16.46 (WP UNION): after the sync, the requests of f16UnionOwnersReady for a held delta that moves the union (none under the
-    /// control), before the owners' overflow-skip twin prewarm, so the compiles start on the frame that holds it.
+    /// control), so the compiles start on the frame that holds it.
     void prewarmF16UnionOwners();
     /// F16 ticket 22: right before the per-frame SceneStore::sync: lists the previous frame if marked, sets the gate, remembers the
     /// held count.
@@ -406,12 +399,6 @@ private:
     u64                      reacquireFulls_  = 0;   // whole-mirror uploads after an unacquired iteration (paced log, exit count)
     u32                      simulatedFrames_ = 0; // for --simulate-pressure
     u32                      ignoredInputEvents_ = 0; // benchmark mode ignores input
-    [[nodiscard]] std::array<OverflowSkipCounters, 3> overflowSkipCounters() const; // visibility, shadows, direct (zero for a missing owner)
-    [[nodiscard]] OverflowSkipReport overflowSkipNow() const;
-    // F16 R7 (second closing review, item 4): the owners' holds per frame slot, attributed once the slot's meshlet counters are read.
-    void encodeF16OverflowSkipHolds(u32 slot);
-    void completeF16OverflowSkipHolds(u32 slot, bool overflowDrew);
-    OverflowSkipHoldLedger overflowSkipHolds_;
     // CPU time spent blocked in beginFrame() (slot + drawable waits).
     std::chrono::steady_clock::duration frameWait_{};
     std::array<u64, 3> slotFrame_{~0ull, ~0ull, ~0ull}; // frame index last submitted per slot

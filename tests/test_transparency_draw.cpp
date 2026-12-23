@@ -953,7 +953,7 @@ TEST_CASE("F16 09b D5: no scene without an applied blended material runs the lis
 // ===== 09b1 (part B): the unstaging, the host scans and the warning rule ==========================================================
 
 // D5c: the unstaging through the real SceneStore (red on the staged rule).
-TEST_CASE("F16 09b1 D5c: product frames of the blended rigs run the list and want the pass; since 13b they also skip on overflow frames") {
+TEST_CASE("F16 09b1 D5c: product frames of the blended rigs run the list and want the pass") {
     for (const char* scenario : {"oit-planes-1", "oit-planes-4", "oit-quads", "oit-occluded"}) {
         CAPTURE(scenario);
         World w;
@@ -969,9 +969,6 @@ TEST_CASE("F16 09b1 D5c: product frames of the blended rigs run the list and wan
         pass.listRuns         = transparentListRuns(f, 0);
         pass.pipelinesFinal   = true;
         CHECK(transparencyPassWanted(pass));
-        // Since ticket 13b the overflow skip runs on product and self-check frames alike.
-        CHECK(overflowSkipRuns(transparentListRuns(f, 0), 0));
-        CHECK(overflowSkipRuns(transparentListRuns(f, 1), 1));
         // Control: with --transparency off the facts still decide.
         const TransparentListFacts off = transparentListFacts(true, false, w.store);
         CHECK_FALSE(transparentListRuns(off, 0));

@@ -1,7 +1,6 @@
 #include "platform/metal/shadow_passes.h"
 #include "platform/metal/lighting_dispatch.h"
 #include "platform/metal/feature_pipelines.h"
-#include "platform/metal/overflow_skip_cache.h"
 #include "platform/metal/acceleration_structures.h"
 #include "platform/metal/scene_renderer.h"
 #include "platform/metal/mesh_renderer.h"
@@ -47,7 +46,6 @@ struct ShadowPasses::Impl {
     }
     pipe::PipelineHandle receiverTT=pipe::INVALID_PIPELINE, receiverServed=pipe::INVALID_PIPELINE;
     std::array<pipe::PipelineHandle,4> receiverVariants{pipe::INVALID_PIPELINE,pipe::INVALID_PIPELINE,pipe::INVALID_PIPELINE,pipe::INVALID_PIPELINE}; // F15 closure (COLOR_0): [tt | vc << 1]
-    OverflowSkipPipelines overflowSkip{OVERFLOW_PASS_RECEIVER_PREPASS}; // F16 ticket 13a
     // F15 closure (COLOR_0): the casters of a scene with a colour stream use the _vc twins (alpha test x vertex colour alpha), requested on first use.
     std::array<pipe::PipelineDesc,2> casterDescs; std::array<pipe::PipelineHandle,2> casterVC{pipe::INVALID_PIPELINE,pipe::INVALID_PIPELINE}; bool casterColors=false; // indexed, mesh
     pipe::PipelineHandle indexed, meshDepth, receiver;
@@ -261,18 +259,15 @@ struct ShadowPasses::Impl {
         if(!(signal==lastSignal)){++signalEpoch;lastSignal=signal;}const u64 signalRevision=signalEpoch;
         // F15 ticket 24: the temporal kernel and its history record layout follow the feature union (see shadows.metal); a change of layout
         // (a material edit that adds or removes glass) restarts every history, whatever the kernel that serves the transition frame.
-        receiverServed=receiver;bool receiverIntended=true; // F16 R7 (second closing review, item 3)
+        receiverServed=receiver;
         casterColors=store.vertexColorInUse();
         if(casterColors)for(u32 k=0;k<2;++k)if(casterVC[k]==pipe::INVALID_PIPELINE)casterVC[k]=pipelines.request(pipe::forward::withVertexColor(casterDescs[k]));
         if(store.textureTransformInUse()||store.vertexColorInUse()){
             // F15 closure (COLOR_0): a scene with a colour stream compiles the vertex colour into the receiver prepass (alpha test, vertex stage emits it).
             const u32 k=(store.textureTransformInUse()?1u:0u)|(store.vertexColorInUse()?2u:0u);
             if(receiverVariants[k]==pipe::INVALID_PIPELINE){auto d=receiverDesc(store.textureTransformInUse());if(store.vertexColorInUse())d=pipe::forward::withVertexColor(d);receiverVariants[k]=pipelines.request(d);}
-            if(pipelines.isFinal(receiverVariants[k]))receiverServed=receiverVariants[k];else{pipelines.noteFallbackUse("shadow receiver variant");receiverIntended=false;}
+            if(pipelines.isFinal(receiverVariants[k]))receiverServed=receiverVariants[k];else pipelines.noteFallbackUse("shadow receiver variant");
         }
-        // F16 ticket 13a: the skip twin on a frame whose skip runs.  F16 R7 (second closing review, item 3): with the variant not final the
-        // plain receiver is not the intended pipeline, nor is its twin.
-        receiverServed=serveOverflowSkip(overflowSkip,pipelines,receiverServed,receiverIntended);
         const bool glassScene=(store.featureUnion()&MATERIAL_FEATURE_TRANSMISSION)!=0u;
         temporalServed=transmitPipes.serve(pipelines,union_owners::kShadowTemporal.slot,kernels[Temporal],glassScene,[&]{return lighting::kernel(union_owners::kShadowTemporal.name,union_owners::kShadowTemporal.rt);});
         const bool glassServed=temporalServed!=kernels[Temporal];
@@ -526,23 +521,13 @@ rg::TextureRef ShadowPasses::depth()const{return impl_->depthRef;}
 rg::TextureRef ShadowPasses::zeroLighting()const{return impl_->zeroRef;}
 u32 ShadowPasses::sunIndex()const{return impl_->selectedSun;}
 u64 ShadowPasses::version()const{return impl_->graphVersion;}
-// F16 ticket 13a: the skip twin of the indexed overflow receiver prepass pipeline.
-void ShadowPasses::requestTransparentOverflow(bool loading,u32 listBits){impl_->overflowSkip.setListBits(listBits);requestOverflowSkip(impl_->overflowSkip,impl_->pipelines,impl_->receiver,loading);}
-bool ShadowPasses::transparentOverflowReady()const{return overflowSkipReadyIn(impl_->overflowSkip,impl_->pipelines);}
-void ShadowPasses::setTransparentOverflowSkip(bool skip,bool control,bool wanted,u32 listBits){impl_->overflowSkip.setListBits(listBits);impl_->overflowSkip.setFrame(skip,control,wanted);}
-bool ShadowPasses::transparentOverflowServed()const{return impl_->overflowSkip.served();}
 bool ShadowPasses::unionPipelinesReady(const SceneStore& store,u32 target,u32* transmissionWaiting){auto& i=*impl_; // review round 1 (T3): the portable body
     union_owners::ShadowUnionInputs in;in.sunConsumer=i.sunConsumer!=nullptr;in.effective=i.options.visibility&&i.options.transparency;
     in.blendedInstances=store.blendedInstanceCount();in.heldBlendInstances=in.effective?store.heldBlendInstanceCount():0u;
     // The full sun kernel of a transmissive target: prewarmCoverageSun's request, the very descriptor (and handle) transmitPipes serves.
     return union_owners::shadowReady(i.pipelines,i.transmitPipes,in,target,i.receiverVariants,i.sunGlass,[&](bool tt){return i.receiverDesc(tt);},
-                                     [](const char* name,bool rt){return lighting::kernel(name,rt);},[&](pipe::PipelineHandle h){i.overflowSkip.addLaterBase(h);},
+                                     [](const char* name,bool rt){return lighting::kernel(name,rt);},
                                      transmissionWaiting);}
-void ShadowPasses::prewarmTransparentOverflow(u32 listBits){OverflowSkipCacheAdapter adapter(impl_->pipelines);impl_->overflowSkip.prewarm(adapter,listBits);}
-bool ShadowPasses::transparentOverflowReadyFor(u32 listBits)const{const OverflowSkipCacheAdapter adapter(impl_->pipelines);return impl_->overflowSkip.readyFor(adapter,listBits);}
-void ShadowPasses::beginTransparentOverflowLoad(bool blendReachable){impl_->overflowSkip.beginLoad(blendReachable);} // F16 R7 closing reviews
-bool ShadowPasses::takeTransparentOverflowHeld(){return impl_->overflowSkip.takeHeld();} // F16 R7 second closing review, item 4
-OverflowSkipCounters ShadowPasses::transparentOverflowCounters()const{return {impl_->overflowSkip.misses(),impl_->overflowSkip.holds(),impl_->overflowSkip.fallbacks(),0u,impl_->overflowSkip.abandoned()};} // F16 R7 closing reviews
 bool ShadowPasses::coverageSunReady()const{return !impl_->sunConsumer||impl_->coverageSun;} // F16 ticket 18a
 bool ShadowPasses::coverageMapReady()const{return impl_->settings.mode!=ShadowTechnique::Cascaded||impl_->coverageMap;} // F16 ticket 18b
 void ShadowPasses::prewarmCoverageSun(bool loading){if(!impl_->sunConsumer)return;if(impl_->sunGlass==pipe::INVALID_PIPELINE)impl_->sunGlass=impl_->pipelines.request(lighting::kernel(union_owners::kShadowSunGlass,true),loading);if(loading)impl_->pipelines.waitReady(impl_->sunGlass);} // F16 ticket 22

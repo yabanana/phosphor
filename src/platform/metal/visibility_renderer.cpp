@@ -1,6 +1,5 @@
 #include "platform/metal/visibility_renderer.h"
 #include "platform/metal/pipeline_cache.h"
-#include "platform/metal/overflow_skip_cache.h"
 #include "platform/metal/scene_renderer.h"
 #include "platform/metal/mesh_renderer.h"
 #include "platform/metal/gpu_memory.h"
@@ -242,7 +241,7 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         // union-0 resolve (legacy classes, base pipelines) is not bit-identical to the feature-bin resolve on featureless pixels (five
         // models changed, up to 1495 px and 4 levels), and a non-zero subset requested specialisations the archive does not hold.  The
         // full union also keeps every routed instance that still reaches the visibility buffer (raster-transport kernels not ready,
-        // overflow frame without its skip twin) resolved with all its lobes.
+        // overflow frame) resolved with all its lobes.
         // F15.1 (ticket 22): per-slot texture transforms: the marker rides on the mask the shading pipelines are served with (the
         // lobe-only `mask` keeps deciding binning, subsurface and the tile path).
         textureTransform_ = store.textureTransformInUse();
@@ -311,19 +310,11 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         });
         // F16 ticket 38c: the overflow fallback takes DECALS with the resolve (not under --debug-decals-corrupt no-overflow, test only).
         const u32 fallbackShade = masks.fallbackShade;
-        // F16.46 (WP UNION): after a union that changed unheld, a final new base whose skip twin still compiles leaves the frame on the
-        // last final base (its twin serves); never with the DECALS marker (ticket 38c's rule below needs the exact pipeline).
-        const bool decalExact = decalsApplied_ && !decalOverflowNoMarker_;
-        OverflowSkipCacheAdapter skipAdapter(pipelines_);
-        const pipe::PipelineHandle fallbackBase = subsurface_ ? fallbackSss_ : fallback_;
-        servedFallback_ = features_.serve(pipelines_, union_owners::kVisibilityFallbackSlot + so, fallbackBase, fallbackShade, [&] { return fallbackDesc(sssOutput()); },
-                                          [&](pipe::PipelineHandle h) { return decalExact || overflowSkip_.twinReadyFor(skipAdapter, h); });
+        servedFallback_ = features_.serve(pipelines_, union_owners::kVisibilityFallbackSlot + so, subsurface_ ? fallbackSss_ : fallback_,
+                                          fallbackShade, [&] { return fallbackDesc(sssOutput()); });
         if (decalsApplied_ && !decalOverflowNoMarker_ &&
             servedFallback_ != features_.request(pipelines_, union_owners::kVisibilityFallbackSlot + so, decalShade, [&] { return fallbackDesc(sssOutput()); }))
             throw std::logic_error("Decals: the DECALS overflow fallback is not final (ticket 38c's readiness rule)");
-        // F16 ticket 13a: the skip twin on a frame whose skip runs.  F16 R7 (second closing review, item 3): FeaturePipelines::serve's
-        // union-0 base (its fallback for a non-zero mask) is not the intended pipeline, nor is its twin.
-        servedFallback_ = serveOverflowSkip(overflowSkip_, pipelines_, servedFallback_, fallbackShade == 0u || servedFallback_ != fallbackBase);
     }
     featureBins_ = binning_ && !forceAllLobes_ && store.featureUnion() != 0u; // F16 R7: the resolve's full union (mask above)
     if (featureBins_) {
@@ -917,32 +908,15 @@ rg::TextureRef VisibilityRenderer::addPresent(rg::RenderGraph &graph, rg::Textur
         });
     return drawable;
 }
-// F16 ticket 13a: the skip twin of the overflow fallback pipeline.
-void VisibilityRenderer::requestTransparentOverflow(bool loading, u32 listBits) { overflowSkip_.setListBits(listBits); requestOverflowSkip(overflowSkip_, pipelines_, fallback_, loading); }
-void VisibilityRenderer::prewarmTransparentOverflowFull(const SceneStore &store) {
-    // F16 R7 (closing review, item 1): the base prepareFrame serves (the fallback slot, fallbackShade without DECALS: the decal sites are
-    // decided after this load), computed as there.  Requested as a loading request first (no flexible object), waited for until FINAL
-    // (second closing review, item 6: waitFinal; waitReady returns on any usable object; under --debug-pipeline-fallback the final
-    // object never comes and the fallback object is what every frame serves anyway), so FeaturePipelines::serve never switches to the
-    // all-lobes pipeline under it; then through the same slot (the identical key: one handle).  DECALS frames and a run-time union
-    // change keep the counted hold or miss (the R7 report).
+void VisibilityRenderer::prewarmOverflowFallback(const SceneStore &store) {
+    // Without DECALS: a frame that applies decals requests its own pipelines and waits for them.
     const union_owners::VisibilityMasks masks = union_owners::visibilityMasks(maskRules(), store.pipelineFeatureUnion());
-    if (masks.lobes == 0u) return;
-    const u32 shadeMask = masks.shade;
-    const bool sss = subsurfaceAllowed_ && !tileResolve_ && store.volumetricSubsurface();
-    const bool walkPossible = sss && walkWanted_ && walkRt_ && sssWalkLite_ != pipe::INVALID_PIPELINE; // walk_'s load-time terms
-    const std::array<u32, 2> forms{sss ? 1u : 0u, 2u}; // SSS_OUTPUT of the frame's form and of the walk
-    const u32 bits = overflowSkip_.listBits();
-    OverflowSkipCacheAdapter adapter(pipelines_);
-    for (u32 i = 0; i < (walkPossible ? 2u : 1u); ++i) {
-        const u32 form = forms[i], slot = union_owners::kVisibilityFallbackSlot + union_owners::visibilitySssOffset(form);
-        const pipe::PipelineHandle direct = pipelines_.request(pipe::forward::servedDesc(fallbackDesc(form), shadeMask), true);
-        pipelines_.waitFinal(direct);
-        const pipe::PipelineHandle base = features_.request(pipelines_, slot, shadeMask, [&] { return fallbackDesc(form); });
-        if (base != direct) LOG_WARN("Visibility overflow fallback: the full-union prewarm is not the frame's slot pipeline (holds stay counted)");
-        overflowSkip_.prewarmTwin(adapter, base, bits); // the load's bits (the first frames)
-        if (bits != TRANSPARENCY_BLEND) overflowSkip_.prewarmTwin(adapter, base, TRANSPARENCY_BLEND); // reachable only (closing review, item 3)
-    }
+    const bool volumetric = !tileResolve_ && store.volumetricSubsurface();
+    const auto prewarm = [&](u32 sss) {
+        pipelines_.waitFinal(pipelines_.request(pipe::forward::servedDesc(fallbackDesc(sss), masks.shade), true));
+    };
+    prewarm(volumetric ? 1u : 0u);
+    if (volumetric && walkWanted_) prewarm(2u);
 }
 union_owners::VisibilityMaskRules VisibilityRenderer::maskRules() const {
     return {.forceAllLobes = forceAllLobes_, .decalsApplied = decalsApplied_, .binning = binning_,
@@ -966,12 +940,6 @@ bool VisibilityRenderer::unionPipelinesReady(const SceneStore &store, u32 target
     in.sssConstant           = kSssConstant;
     return union_owners::visibilityReady(
         pipelines_, features_, in, target, sssWalkGlass_, [&](const char *name) { return compute(name); },
-        [&](u32 sss) { return fallbackDesc(sss); }, [] { return lighting::kernel("subsurface_walk_glass", true, false); },
-        [&](pipe::PipelineHandle base) { overflowSkip_.addLaterBase(base); }, transmissionWaiting);
+        [&](u32 sss) { return fallbackDesc(sss); }, [] { return lighting::kernel("subsurface_walk_glass", true, false); }, transmissionWaiting);
 }
-bool VisibilityRenderer::transparentOverflowReady() const { return overflowSkipReadyIn(overflowSkip_, pipelines_); }
-void VisibilityRenderer::setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits) { overflowSkip_.setListBits(listBits); overflowSkip_.setFrame(skip, control, wanted); }
-bool VisibilityRenderer::transparentOverflowServed() const { return overflowSkip_.served(); }
-void VisibilityRenderer::prewarmTransparentOverflow(u32 listBits) { OverflowSkipCacheAdapter adapter(pipelines_); overflowSkip_.prewarm(adapter, listBits); }
-bool VisibilityRenderer::transparentOverflowReadyFor(u32 listBits) const { const OverflowSkipCacheAdapter adapter(pipelines_); return overflowSkip_.readyFor(adapter, listBits); }
 } // namespace phosphor

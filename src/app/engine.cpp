@@ -557,24 +557,12 @@ void Engine::run() {
     if (options_.benchmark()) {
         finishBenchmark();
     }
-    // stdout, not the log: scripts collect this line (F3.5 miss rate).  F16 R7 (closing review, items 1-2): the per-owner overflow-skip
-    // misses and holds ride on it in a forced-overflow run (with its verdict) or when a skip missed or held (the allowlisted line).
-    const OverflowSkipReport overflowSkip = overflowSkipNow();
-    bool overflowSkipActive = overflowSkip.forcedOverflow;
-    for (const OverflowSkipCounters& c : overflowSkip.total)
-        overflowSkipActive = overflowSkipActive || c.misses != 0u || c.holds != 0u || c.neutralHolds != 0u || c.fallbacks != 0u;
-    std::printf("%s%s\n", pipe::formatPipelineStats(pipelines_->stats()).c_str(),
-                visibility_ && overflowSkipActive ? formatOverflowSkipSuffix(overflowSkip).c_str() : "");
-    // F16 R7 (second closing review, item 5): a FAIL verdict also on its own, non-allowlisted line per failing owner.
-    if (visibility_)
-        for (const std::string& line : overflowSkipFailLines(overflowSkip)) std::printf("%s\n", line.c_str());
-    // F16 R7 residual review (INFO, debug only): the delay's evidence -- completions it held back, those still held, abandoned twins.
+    // stdout, not the log: scripts collect this line (F3.5 miss rate).
+    std::printf("%s\n", pipe::formatPipelineStats(pipelines_->stats()).c_str());
+    // The delay's evidence: completions it held back and those still held.
     if (options_.debugPipelineDelay != 0u) {
-        u64 abandoned = 0;
-        for (const OverflowSkipCounters& c : overflowSkip.total) abandoned += c.abandoned;
-        std::printf("PIPELINE-DELAY frames %u | delayed %llu | pending %llu | abandoned-twins %llu\n", options_.debugPipelineDelay,
-                    static_cast<unsigned long long>(pipelines_->delayedCompletions()), static_cast<unsigned long long>(pipelines_->delayedPending()),
-                    static_cast<unsigned long long>(abandoned));
+        std::printf("PIPELINE-DELAY frames %u | delayed %llu | pending %llu\n", options_.debugPipelineDelay,
+                    static_cast<unsigned long long>(pipelines_->delayedCompletions()), static_cast<unsigned long long>(pipelines_->delayedPending()));
         if (options_.debugPipelineDelayUnion) std::printf("PIPELINE-DELAY-SCOPE union\n"); // F16.46 (WP UNION): the union rigs' judge
     }
     // F16 R7 residual review 1 (TEST): the lag's evidence -- the syncs it closed the BLEND gate, and those with the routed half open.
@@ -712,7 +700,6 @@ void Engine::beginMeasurement(u64 firstFrame) {
         .gpuAllocations        = context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations(),
         .commandBufferRebuilds = context_->commandBufferRebuilds(),
         .pipelines             = pipelines_->stats(),
-        .overflowSkip          = overflowSkipCounters(),
     };
     recorder_.begin(firstFrame, options_.frames, switches, start, heapUsage);
 }
@@ -837,7 +824,6 @@ void Engine::fillModuleReport(BenchReport& report) const {
     report.gpuAllocations =
         context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations() - recorder_.start().gpuAllocations;
     report.pipelinesJson = pipe::pipelineStatsJson(pipelines_->stats(), &recorder_.start().pipelines);
-    if (visibility_) report.overflowSkipJson = overflowSkipJson(overflowSkipNow()); // F16 R7 (closing review, items 1-2)
     // F15.3: support report of the loaded glTF materials (omitted for procedural scenes).
     for (const auto& materialSupport : gpuScene_->materialSupport()) {
         if (!materialSupport.valid()) continue;
@@ -1188,7 +1174,6 @@ void Engine::switchTestBench(TestBenchType type) {
     renderer_->loadScene(*store_);
     if (mesh_) mesh_->loadScene(*store_, *gpuScene_);
     loadF16TransparentList(); // F16 ticket 08: prewarm the transparent candidate kernels of a scene that declares a blended material
-    loadF16OverflowSkip(); // F16 ticket 13a: prewarm the skip twins of the three opaque overflow passes
     if (rt_) rt_->loadScene(*gpuScene_, *store_, *textures_);
     if (rtProxyTransition_ && !rtProxyTransition_->arm(options_.debugRtProxyTransition, *ecs_, *gpuScene_, *store_, rt_->geometry()))
         throw std::runtime_error(rtProxyTransition_->line());
@@ -1691,7 +1676,9 @@ bool Engine::frame(float dt) {
         mp.transparentUnsorted = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNSORTED; // F16 ticket 11: OIT-5's control
         mesh_->requestCheckReadback(meshletCheckFrame);
         mesh_->prepareFrame(*store_, *gpuScene_, mp);
-        prepareF16OverflowSkip(); // F16 ticket 13a: the three overflow owners prepare later in the frame
+        prewarmF16UnionOwners(); // the compiles start on the frame that holds the delta
+        temporal.overflowSkipBits =
+            options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE ? 0u : mesh_->transparentFrameBits();
         if (mesh_->usingFallbackPipeline()) recorder_.frameFlags |= FrameFallbackDraw;
     }
     if (visibility_) {
@@ -1943,7 +1930,6 @@ bool Engine::frame(float dt) {
     cameraCut_.delivered(currentView_);
     slotFrame_[frame.slot]    = frame.index;
     slotMeasured_[frame.slot] = measuring();
-    encodeF16OverflowSkipHolds(frame.slot); // F16 R7 (second closing review, item 4)
     if (measuring()) {
         const Clock::time_point s8 = Clock::now();
         BenchmarkRecorder::SceneSamples& ss = recorder_.scene;
@@ -2121,7 +2107,6 @@ void Engine::onSceneCounters(u32 slot) {
         lastMeshletCounters_ = mesh_->counters(slot);
         mesh_->consumeTransparentOrder(slot); // F16 ticket 11: transparency.unsorted_frames_total
         mesh_->consumeTransparentCap(slot); // F16 ticket 12: transparency.triangles_last, capped_*
-        completeF16OverflowSkipHolds(slot, lastMeshletCounters_.overflow != 0u); // F16 R7 (second closing review, item 4)
         if (slotMeasured_[slot]) {
             const GPUMeshletCounters& c = lastMeshletCounters_;
             BenchmarkRecorder::MeshletSamples& ms = recorder_.meshlets;

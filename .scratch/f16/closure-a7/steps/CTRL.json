@@ -353,67 +353,6 @@
   ]
  },
  {
-  "id": "CTRL.13b-e4",
-  "anchor": "**CTRL.13b-e4**",
-  "class": "step",
-  "row": 18,
-  "type": "patch-run",
-  "patch": "tools/f16_battery/patches/13b.e4.patch",
-  "patch_sha256": "26c9b59e7cf797336c479f56bbfa292c803bb94eb7cbf5f4555c69719e355e59",
-  "base": "root",
-  "run": {
-   "type": "command",
-   "argv": [
-    "zsh",
-    "-c",
-    "python3 -I tools/f16_battery/patches/ctrl_step.py 13b.e4 --bin {BIN} --out {STEP}"
-   ],
-   "lock": "self",
-   "expect_exit": [
-    0
-   ],
-   "expect_regex": [
-    "^CTRL-STEP 13b\\.e4 MET"
-   ],
-   "timeout": 1800
-  },
-  "expect": "red",
-  "red_exit": [
-   1
-  ],
-  "red_regex": [
-   "^CTRL-STEP 13b\\.e4 RED: .*covered_pixels_last 0 "
-  ],
-  "why": "closes 13b.e4 (manual-26 class B): R16: transparencyIndexedOverflowAllowed without its `control ||` term: the overflow-opaque control frame no longer draws the planes through the indexed overflow draw, so the control report's transparency.covered_pixels_last is 0 instead of 921600 (the whole 1280x720 screen). The brief's image criterion (the control capture differs from the unpatched one) is NOT observable: the control captures of the unpatched, patched and pre-13b builds are byte-identical and OVF-1's control keeps failing its gate in both; the discriminating observable is the covered pixel count. CTRL.13b-e4-pre and CTRL.13b-e4-pre-check show the same field is 0 on the pre-13b side. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: transparency.covered_pixels_last of the control frame: unpatched 921600, patched 0, pre-13b 0; control capture patched==pre-13b True (0 px), patched vs unpatched identical True (0 of 921600 px, max 0); overflow-opaque fails_gate unpatched True -> patched True; step judge: patched covered_pixels_last 0, final 921600; pre-13b marker on the variant key alone: control folder covered_pixels_last 0 (f16_check exit 1, red as staged)",
-  "supersedes": [
-   "13b.e4"
-  ]
- },
- {
-  "id": "CTRL.13b-e4-pre",
-  "anchor": "**CTRL.13b-e4-pre**",
-  "class": "marker",
-  "row": 18,
-  "marker": "pre-13b",
-  "required": true,
-  "cwd": "root",
-  "type": "command",
-  "argv": [
-   "zsh",
-   "-c",
-   "python3 -I tools/f16_battery/patches/ctrl_step.py 13b.e4 --bin {MBIN} --out {STEP}"
-  ],
-  "lock": "self",
-  "expect_exit": [
-   1
-  ],
-  "timeout": 1800,
-  "expect_regex": [
-   "^CTRL-STEP 13b\\.e4 RED: .*covered_pixels_last 0 "
-  ],
-  "why": "the pre-13b side of CTRL.13b-e4 (the discrimination of its observable): the same judge on the pre-13b marker build: the overflow-opaque control frame covers 0 pixels (the planes are drawn opaque once, the staged behaviour), exit 1 as the patched build; the final build covers 921600 and the patched build 0, so the field separates the guarded behaviour from its absence. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: transparency.covered_pixels_last of the control frame: unpatched 921600, patched 0, pre-13b 0; control capture patched==pre-13b True (0 px), patched vs unpatched identical True (0 of 921600 px, max 0); overflow-opaque fails_gate unpatched True -> patched True; step judge: patched covered_pixels_last 0, final 921600; pre-13b marker on the variant key alone: control folder covered_pixels_last 0 (f16_check exit 1, red as staged)"
- },
- {
   "id": "CTRL.31c-e",
   "anchor": "**CTRL.31c-e**",
   "class": "step",

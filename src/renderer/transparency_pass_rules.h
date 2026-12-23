@@ -197,15 +197,6 @@ struct TransparencyLitDescs {
     return d;
 }
 
-/// F16 ticket 13b (R16, no double draw): whether the indexed overflow draw may run this frame.  A frame whose overflow skip
-/// does not run has nothing for it to draw (true); under 13a's overflow-opaque control the opaque overflow passes serve their
-/// base pipelines by design (true: OVF-1's negative control); otherwise only when the visibility overflow fallback, the
-/// only overflow pass that writes colour, served its skip twin (false: the frame keeps 13a's staged behaviour, the blended
-/// instances drawn opaque once, as 13a's warning says).
-[[nodiscard]] inline bool transparencyIndexedOverflowAllowed(bool skip, bool control, bool fallbackServed) {
-    return !skip || control || fallbackServed;
-}
-
 /// F16 ticket 26: a pipeline whose list bits carry TRANSPARENCY_RASTER_TRANSPORT samples the opaque colour pyramid (the lit fragment's
 /// raster-transport row, shaders/transparency_shading.h).  Its draw is encoded only while the pyramid pass is in the frame (directive
 /// R20: otherwise skipped and counted in transparency.deferred_draws, like a non-final pipeline), and the BLEND gate opens for such bits

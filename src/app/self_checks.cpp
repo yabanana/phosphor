@@ -26,7 +26,6 @@
 #include "renderer/decal_mask.h"
 #include "renderer/meshlet_check.h"
 #include "renderer/opaque_depth_copy_rules.h"
-#include "renderer/overflow_skip.h"
 #include "renderer/particle_check.h"
 #include "renderer/particle_order_reference.h"
 #include "renderer/rt_check.h"
@@ -231,8 +230,8 @@ bool SelfChecks::checkMeshlets(const FrameObservation& frame, const HistoryRegis
     context_.waitIdle();
     ++meshlets_.checks;
     if (!meshletChecker_) meshletChecker_ = std::make_unique<MeshletChecker>(context_);
-    const MeshletCheckResult r = checkOverflowSkip(
-        meshletChecker_->check(*modules_.mesh, *modules_.renderer, *modules_.store, *modules_.gpuScene, frame.slot));
+    const MeshletCheckResult r =
+        meshletChecker_->check(*modules_.mesh, *modules_.renderer, *modules_.store, *modules_.gpuScene, frame.slot);
     if (!r.pass) ++meshlets_.failures;
     // stdout: scripts and the negative controls read these lines.
     std::printf("MESHLETS frame %u | history %s (generation %llu, last reset: %s) | %s\n", frame.presented,
@@ -240,22 +239,6 @@ bool SelfChecks::checkMeshlets(const FrameObservation& frame, const HistoryRegis
                 formatMeshletCheck(r).c_str());
     std::fflush(stdout);
     return r.pass;
-}
-
-// Adds the "overflow skip: not served" reason on a frame whose skip ran and whose twin a pass did not serve.
-MeshletCheckResult SelfChecks::checkOverflowSkip(MeshletCheckResult r) const {
-    if (!modules_.mesh || !modules_.visibility) return r; // the mesh-forward path: the base line, byte for byte
-    OverflowSkipFrame frame;
-    frame.skip = overflowSkipRuns(modules_.mesh->transparentListEnabled(), options_.debugMeshlets);
-    const auto pass = [&frame](bool served, const char* name) {
-        ++frame.passes;
-        if (served) ++frame.served;
-        else frame.missing += (frame.missing.empty() ? "" : ", ") + std::string(name);
-    };
-    pass(modules_.visibility->transparentOverflowServed(), OVERFLOW_PASS_FALLBACK);
-    if (modules_.shadows) pass(modules_.shadows->transparentOverflowServed(), OVERFLOW_PASS_RECEIVER_PREPASS);
-    if (modules_.directLighting) pass(modules_.directLighting->transparentOverflowServed(), OVERFLOW_PASS_MATERIAL_RECEIVERS);
-    return withOverflowSkipCheck(std::move(r), frame);
 }
 
 bool SelfChecks::slotCompleted(u32 slot) {

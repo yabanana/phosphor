@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "42c298497e4dc5c8251abd037f05043503643c5f5111e6e41eb63a25623dade9",
+  "procedure_sha256": "0b167fbf3f9f63ef951ba709ee45a617540ec787aed3fb4586e687d93ce2ae71",
   "gates": {},
   "steps": [
     {
@@ -1305,64 +1305,6 @@
         "^CTRL-STEP 13b\\.e3 RED: .*(index 16|never set)"
       ],
       "why": "closes 13b.e3 (manual-26 class B): the rasterTable_ rebind removed (the resolve reads an unbound slot 16): 13b.e1's --validate --variant overflow run exits 6 with `Buffer binding at index 16 for counters was never set`. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: 13b.e1 command (--validate --variant overflow): exit 0 -> 6, messages ['engine.log: -[MTL4DebugRenderCommandEncoder drawPrimitives:vertexStart:vertexCount:]:942: failed assertion `Render Command Encoder Draw Primitives Validation', 'engine.log: Fragment Function((null)): Buffer binding at index 16 for counters was never set.', 'metal.json: \"-[MTL4DebugRenderCommandEncoder drawPrimitives:vertexStart:vertexCount:]:942: failed assertion `Render Command Encoder Draw Primitives Validation\",', 'metal.json: \"Fragment Func"
-    },
-    {
-      "id": "46c.CTRL-13b-e4",
-      "anchor": "**CTRL.13b-e4**",
-      "class": "step",
-      "row": 18,
-      "type": "patch-run",
-      "patch": "tools/f16_battery/patches/13b.e4.patch",
-      "patch_sha256": "26c9b59e7cf797336c479f56bbfa292c803bb94eb7cbf5f4555c69719e355e59",
-      "base": "root",
-      "run": {
-        "type": "command",
-        "argv": [
-          "zsh",
-          "-c",
-          "python3 -I tools/f16_battery/patches/ctrl_step.py 13b.e4 --bin {BIN} --out {STEP}"
-        ],
-        "lock": "self",
-        "expect_exit": [
-          0
-        ],
-        "expect_regex": [
-          "^CTRL-STEP 13b\\.e4 MET"
-        ],
-        "timeout": 1800
-      },
-      "expect": "red",
-      "red_exit": [
-        1
-      ],
-      "red_regex": [
-        "^CTRL-STEP 13b\\.e4 RED: .*covered_pixels_last 0 "
-      ],
-      "why": "closes 13b.e4 (manual-26 class B): R16: transparencyIndexedOverflowAllowed without its `control ||` term: the overflow-opaque control frame no longer draws the planes through the indexed overflow draw, so the control report's transparency.covered_pixels_last is 0 instead of 921600 (the whole 1280x720 screen). The brief's image criterion (the control capture differs from the unpatched one) is NOT observable: the control captures of the unpatched, patched and pre-13b builds are byte-identical and OVF-1's control keeps failing its gate in both; the discriminating observable is the covered pixel count. CTRL.13b-e4-pre and CTRL.13b-e4-pre-check show the same field is 0 on the pre-13b side. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: transparency.covered_pixels_last of the control frame: unpatched 921600, patched 0, pre-13b 0; control capture patched==pre-13b True (0 px), patched vs unpatched identical True (0 of 921600 px, max 0); overflow-opaque fails_gate unpatched True -> patched True; step judge: patched covered_pixels_last 0, final 921600; pre-13b marker on the variant key alone: control folder covered_pixels_last 0 (f16_check exit 1, red as staged)"
-    },
-    {
-      "id": "46c.CTRL-13b-e4-pre",
-      "anchor": "**CTRL.13b-e4-pre**",
-      "class": "marker",
-      "row": 18,
-      "marker": "pre-13b",
-      "required": true,
-      "cwd": "root",
-      "type": "command",
-      "argv": [
-        "zsh",
-        "-c",
-        "python3 -I tools/f16_battery/patches/ctrl_step.py 13b.e4 --bin {MBIN} --out {STEP}"
-      ],
-      "lock": "self",
-      "expect_exit": [
-        1
-      ],
-      "timeout": 1800,
-      "expect_regex": [
-        "^CTRL-STEP 13b\\.e4 RED: .*covered_pixels_last 0 "
-      ],
-      "why": "the pre-13b side of CTRL.13b-e4 (the discrimination of its observable): the same judge on the pre-13b marker build: the overflow-opaque control frame covers 0 pixels (the planes are drawn opaque once, the staged behaviour), exit 1 as the patched build; the final build covers 921600 and the patched build 0, so the field separates the guarded behaviour from its absence. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: transparency.covered_pixels_last of the control frame: unpatched 921600, patched 0, pre-13b 0; control capture patched==pre-13b True (0 px), patched vs unpatched identical True (0 of 921600 px, max 0); overflow-opaque fails_gate unpatched True -> patched True; step judge: patched covered_pixels_last 0, final 921600; pre-13b marker on the variant key alone: control folder covered_pixels_last 0 (f16_check exit 1, red as staged)"
     },
     {
       "id": "46c.CTRL-31c-e",
@@ -5019,8 +4961,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 closing review items 1-2 and second closing review items 3-5: the solo rig under API + shader validation with forced overflow, verdict PASS on the PIPELINES line and in overflow_skip, 0 measured misses / drawn holds / fallbacks in the three owners, 0 measured fallback draws, GPU-SCENE PASS"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 closing review items 1-2 and second closing review items 3-5: the solo rig under API + shader validation with forced overflow, 0 measured fallback draws, GPU-SCENE PASS"
     },
     {
       "id": "46c.R7-a7r7-solo-vn",
@@ -5045,8 +4987,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 closing review: the solo rig under validation without forced overflow, no verdict, the same zero counters, exit 0"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 closing review: the solo rig under validation without forced overflow, 0 measured fallback draws, exit 0"
     },
     {
       "id": "46c.R7-a7r7-solo-ao",
@@ -5070,33 +5012,7 @@
         "^Traceback"
       ],
       "timeout": 300,
-      "why": "R7 closing review: the solo rig with the pipeline archive and no validation layers, forced overflow, verdict PASS and zero counters"
-    },
-    {
-      "id": "46c.R7-a7r7-solo-vc",
-      "anchor": "(4) control no-full-twins:",
-      "class": "step",
-      "row": 22,
-      "type": "command",
-      "argv": [
-        "{LOCK}",
-        "zsh",
-        "-c",
-        "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} solo-vc --no-pipeline-archive"
-      ],
-      "lock": "gpu_lock",
-      "expect_exit": 0,
-      "expect_regex": [
-        "^R7-RIG solo-vc FAILS-AS-REQUIRED$"
-      ],
-      "reject_regex": [
-        "^R7-RIG .* RED",
-        "^Traceback"
-      ],
-      "timeout": 300,
-      "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "negative control of (1): --debug-transparency-corrupt no-full-twins (value 19) skips the load's full-union overflow prewarm and the visibility owner's run-time TRANSPARENCY_BLEND twin (and the gate's wait for it); the un-routing frame holds a union-0 twin on a drawn overflow frame, so the verdict is FAIL with an OVERFLOW-SKIP FAIL line"
+      "why": "R7 closing review: the solo rig with the pipeline archive and no validation layers, forced overflow, 0 measured fallback draws"
     },
     {
       "id": "46c.R7-a7r7-blend-only",
@@ -5121,8 +5037,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 third closing review item 4: a BLEND-only load whose first toggle routes the pane through a new BLEND edit; the routed half of the gate holds it until the routed value's kernels, lit pair, pyramid and skip twins are final (applies 1, held >= 1), then the solo checks, no skipped draw, no list-deferred fallback use"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 third closing review item 4: a BLEND-only load whose first toggle routes the pane through a new BLEND edit; the routed half of the gate holds it until the routed value's kernels, lit pair and pyramid are final (applies 1, held >= 1), then the solo checks, no skipped draw, no list-deferred fallback use"
     },
     {
       "id": "46c.R7-a7r7-blend-only-d3",
@@ -5147,7 +5063,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 third closing review items 2 and 4: (5) with --debug-pipeline-delay 3 (the TRANSPARENCY_BLEND-carrying pipelines publish 3 frames late): held >= 3 frames, the same clean counters"
     },
     {
@@ -5173,7 +5089,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "negative control of (6): blend-gate-off (gate-only: both halves open, every request kept) with delay 3 applies the routing edit at once; the list is deferred on the activation frames (kernels not final): measured fallback draws"
     },
     {
@@ -5199,8 +5115,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 second closing review item 1 and third closing review item 1: routed-only load (liquids), run-time BLEND add, the routed instances destroyed the frame after the add is applied, lit (three owners), forced overflow, no archive, validation: the add held then applied once, no miss, no skipped transparent draw"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 second closing review item 1 and third closing review item 1: routed-only load (liquids), run-time BLEND add, the routed instances destroyed the frame after the add is applied, lit (three owners), forced overflow, no archive, validation: the add held then applied once, no skipped transparent draw"
     },
     {
       "id": "46c.R7-a7r7-late-lit-d3",
@@ -5225,7 +5141,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 third closing review items 1-2: (8) with --debug-pipeline-delay 3: the same verdict"
     },
     {
@@ -5251,8 +5167,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "negative control of (9): blend-gate-off (gate-only, requests kept) with delay 3; the add applies at once and the un-routing frame finds the TRANSPARENCY_BLEND forms not final: misses and skipped draws"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "negative control of (9): blend-gate-off (gate-only, requests kept) with delay 3; the add applies at once and the un-routing frame finds the TRANSPARENCY_BLEND forms not final: skipped draws"
     },
     {
       "id": "46c.R7-a7r7-late-identity",
@@ -5324,7 +5240,7 @@
         "^Traceback"
       ],
       "timeout": 300,
-      "why": "negative control of (12): late=1 with blend-gate-off (gate-only) and delay 3 misses or skips on the un-routing frame"
+      "why": "negative control of (12): late=1 with blend-gate-off (gate-only) and delay 3 skips a draw on the un-routing frame"
     },
     {
       "id": "46c.R7-a7r7-hold-trans",
@@ -5349,7 +5265,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review, generalised routed hold: transmission added to the used blended slab material (item a); delay 0"
     },
     {
@@ -5375,7 +5291,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review, generalised routed hold: transmission added to the used blended slab material (item a); with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
     },
     {
@@ -5401,8 +5317,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 residual review, generalised routed hold: transmission added to the used blended slab material (item a); negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 residual review, generalised routed hold: transmission added to the used blended slab material (item a); negative control: blend-gate-off + delay 3 must defer the list or skip a draw"
     },
     {
       "id": "46c.R7-a7r7-hold-liquid",
@@ -5427,7 +5343,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review, generalised routed hold: transmission and a scene-depth volume added to the used blended slab material: a routed liquid, the opaque depth copy (item a); delay 0"
     },
     {
@@ -5453,7 +5369,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review, generalised routed hold: transmission and a scene-depth volume added to the used blended slab material: a routed liquid, the opaque depth copy (item a); with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
     },
     {
@@ -5479,8 +5395,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 residual review, generalised routed hold: transmission and a scene-depth volume added to the used blended slab material: a routed liquid, the opaque depth copy (item a); negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 residual review, generalised routed hold: transmission and a scene-depth volume added to the used blended slab material: a routed liquid, the opaque depth copy (item a); negative control: blend-gate-off + delay 3 must defer the list or skip a draw"
     },
     {
       "id": "46c.R7-a7r7-hold-thick",
@@ -5505,7 +5421,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review, generalised routed hold: a scene-depth volume added to the used opaque transmissive pane's entity material: routed by its thickness (item a); delay 0"
     },
     {
@@ -5531,7 +5447,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review, generalised routed hold: a scene-depth volume added to the used opaque transmissive pane's entity material: routed by its thickness (item a); with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
     },
     {
@@ -5557,8 +5473,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 residual review, generalised routed hold: a scene-depth volume added to the used opaque transmissive pane's entity material: routed by its thickness (item a); negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 residual review, generalised routed hold: a scene-depth volume added to the used opaque transmissive pane's entity material: routed by its thickness (item a); negative control: blend-gate-off + delay 3 must defer the list or skip a draw"
     },
     {
       "id": "46c.R7-a7r7-hold-spawn",
@@ -5583,7 +5499,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review, generalised routed hold: a sphere of the unused routed library material route-hold-glass created (item b; the reviewer's spawn scenario); delay 0"
     },
     {
@@ -5609,7 +5525,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review, generalised routed hold: a sphere of the unused routed library material route-hold-glass created (item b; the reviewer's spawn scenario); with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
     },
     {
@@ -5635,8 +5551,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 residual review, generalised routed hold: a sphere of the unused routed library material route-hold-glass created (item b; the reviewer's spawn scenario); negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 residual review, generalised routed hold: a sphere of the unused routed library material route-hold-glass created (item b; the reviewer's spawn scenario); negative control: blend-gate-off + delay 3 must defer the list or skip a draw"
     },
     {
       "id": "46c.R7-a7r7-hold-own",
@@ -5661,7 +5577,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review, generalised routed hold: a sphere created with its own blended transmissive material in the same sync (item c); delay 0"
     },
     {
@@ -5687,7 +5603,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review, generalised routed hold: a sphere created with its own blended transmissive material in the same sync (item c); with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
     },
     {
@@ -5713,8 +5629,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 residual review, generalised routed hold: a sphere created with its own blended transmissive material in the same sync (item c); negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 residual review, generalised routed hold: a sphere created with its own blended transmissive material in the same sync (item c); negative control: blend-gate-off + delay 3 must defer the list or skip a draw"
     },
     {
       "id": "46c.R7-a7r7-hold-move",
@@ -5739,7 +5655,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review, generalised routed hold: the sphere moved to the unused routed library material route-hold-glass (the review's `spare` entry); delay 0"
     },
     {
@@ -5765,7 +5681,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review, generalised routed hold: the sphere moved to the unused routed library material route-hold-glass (the review's `spare` entry); with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
     },
     {
@@ -5791,8 +5707,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 residual review, generalised routed hold: the sphere moved to the unused routed library material route-hold-glass (the review's `spare` entry); negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 residual review, generalised routed hold: the sphere moved to the unused routed library material route-hold-glass (the review's `spare` entry); negative control: blend-gate-off + delay 3 must defer the list or skip a draw"
     },
     {
       "id": "46c.R7-a7r7-hold-rebuild",
@@ -5817,7 +5733,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review, generalised routed hold: transmission added to the slab material with its double-sided flag flipped: a run-time SceneStore rebuild (the review's rebuild entry); delay 0"
     },
     {
@@ -5843,7 +5759,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review, generalised routed hold: transmission added to the slab material with its double-sided flag flipped: a run-time SceneStore rebuild (the review's rebuild entry); with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
     },
     {
@@ -5869,8 +5785,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 residual review, generalised routed hold: transmission added to the slab material with its double-sided flag flipped: a run-time SceneStore rebuild (the review's rebuild entry); negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 residual review, generalised routed hold: transmission added to the slab material with its double-sided flag flipped: a run-time SceneStore rebuild (the review's rebuild entry); negative control: blend-gate-off + delay 3 must defer the list or skip a draw"
     },
     {
       "id": "46c.R7-a7r7-hold-sheen",
@@ -5895,7 +5811,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review items 1, 3, 4 and 6 (route-toggle/hold=sheen): the pane blended with SHEEN (extension group held whole), the carrier keeping the union stable; delay 0"
     },
     {
@@ -5921,7 +5837,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review items 1, 3, 4 and 6 (route-toggle/hold=sheen): the pane blended with SHEEN (extension group held whole), the carrier keeping the union stable; with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
     },
     {
@@ -5947,8 +5863,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 residual review items 1, 3, 4 and 6 (route-toggle/hold=sheen): the pane blended with SHEEN (extension group held whole), the carrier keeping the union stable; negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 residual review items 1, 3, 4 and 6 (route-toggle/hold=sheen): the pane blended with SHEEN (extension group held whole), the carrier keeping the union stable; negative control: blend-gate-off + delay 3 must defer the list or skip a draw"
     },
     {
       "id": "46c.R7-a7r7-hold-sheen-lag",
@@ -5973,7 +5889,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review items 1 and 7: hold-sheen-d3 with --debug-blend-gate-lag 40, the two gate halves split (BLEND-GATE-LAG split >= 1); held whole until both allow it, applies 1"
     },
     {
@@ -5999,7 +5915,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review items 1, 3, 4 and 6 (route-toggle/hold=tt): the slab's material gains transmission and per-slot texture transforms (record flag, marker and transform block held whole), the carrier keeping the union stable; delay 0"
     },
     {
@@ -6025,7 +5941,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review items 1, 3, 4 and 6 (route-toggle/hold=tt): the slab's material gains transmission and per-slot texture transforms (record flag, marker and transform block held whole), the carrier keeping the union stable; with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
     },
     {
@@ -6051,8 +5967,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 residual review items 1, 3, 4 and 6 (route-toggle/hold=tt): the slab's material gains transmission and per-slot texture transforms (record flag, marker and transform block held whole), the carrier keeping the union stable; negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 residual review items 1, 3, 4 and 6 (route-toggle/hold=tt): the slab's material gains transmission and per-slot texture transforms (record flag, marker and transform block held whole), the carrier keeping the union stable; negative control: blend-gate-off + delay 3 must defer the list or skip a draw"
     },
     {
       "id": "46c.R7-a7r7-drawn-nb-spawn",
@@ -6077,7 +5993,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review 2 (route-toggle/hold=nb-spawn, --transmission auto): a sphere of the drawn routed liquid created on a load without any blended material, never held; delay 0"
     },
     {
@@ -6103,7 +6019,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review 2 (route-toggle/hold=nb-spawn, --transmission auto): a sphere of the drawn routed liquid created on a load without any blended material, never held; with --debug-pipeline-delay 3 (the delay acted, still never held)"
     },
     {
@@ -6129,8 +6045,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 residual review 2 (route-toggle/hold=nb-spawn, --transmission auto): a sphere of the drawn routed liquid created on a load without any blended material, never held; negative control: drawn-held (value 20) + delay 3 must hold the delta"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 residual review 2 (route-toggle/hold=nb-spawn, --transmission auto): a sphere of the drawn routed liquid created on a load without any blended material, never held; negative control: drawn-held + delay 3 must hold the delta"
     },
     {
       "id": "46c.R7-a7r7-drawn-nb-spawn-raster",
@@ -6155,7 +6071,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review 2 (route-toggle/hold=nb-spawn, --transmission raster): a sphere of the drawn routed liquid created on a load without any blended material, never held; delay 0"
     },
     {
@@ -6181,7 +6097,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review 2 (route-toggle/hold=nb-spawn, --transmission raster): a sphere of the drawn routed liquid created on a load without any blended material, never held; with --debug-pipeline-delay 3 (the delay acted, still never held)"
     },
     {
@@ -6207,8 +6123,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 residual review 2 (route-toggle/hold=nb-spawn, --transmission raster): a sphere of the drawn routed liquid created on a load without any blended material, never held; negative control: drawn-held (value 20) + delay 3 must hold the delta"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 residual review 2 (route-toggle/hold=nb-spawn, --transmission raster): a sphere of the drawn routed liquid created on a load without any blended material, never held; negative control: drawn-held + delay 3 must hold the delta"
     },
     {
       "id": "46c.R7-a7r7-drawn-nb-rebuild",
@@ -6233,7 +6149,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review 2 (route-toggle/hold=nb-rebuild, --transmission auto): a run-time rebuild that changes no drawn record on a load without any blended material, never held; delay 0"
     },
     {
@@ -6259,7 +6175,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review 2 (route-toggle/hold=nb-rebuild, --transmission auto): a run-time rebuild that changes no drawn record on a load without any blended material, never held; with --debug-pipeline-delay 3 (the delay acted, still never held)"
     },
     {
@@ -6285,8 +6201,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 residual review 2 (route-toggle/hold=nb-rebuild, --transmission auto): a run-time rebuild that changes no drawn record on a load without any blended material, never held; negative control: drawn-held (value 20) + delay 3 must hold the delta"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 residual review 2 (route-toggle/hold=nb-rebuild, --transmission auto): a run-time rebuild that changes no drawn record on a load without any blended material, never held; negative control: drawn-held + delay 3 must hold the delta"
     },
     {
       "id": "46c.R7-a7r7-drawn-nb-rebuild-raster",
@@ -6311,7 +6227,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review 2 (route-toggle/hold=nb-rebuild, --transmission raster): a run-time rebuild that changes no drawn record on a load without any blended material, never held; delay 0"
     },
     {
@@ -6337,7 +6253,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review 2 (route-toggle/hold=nb-rebuild, --transmission raster): a run-time rebuild that changes no drawn record on a load without any blended material, never held; with --debug-pipeline-delay 3 (the delay acted, still never held)"
     },
     {
@@ -6363,8 +6279,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 residual review 2 (route-toggle/hold=nb-rebuild, --transmission raster): a run-time rebuild that changes no drawn record on a load without any blended material, never held; negative control: drawn-held (value 20) + delay 3 must hold the delta"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 residual review 2 (route-toggle/hold=nb-rebuild, --transmission raster): a run-time rebuild that changes no drawn record on a load without any blended material, never held; negative control: drawn-held + delay 3 must hold the delta"
     },
     {
       "id": "46c.R7-a7r7-hold-nb-glass",
@@ -6389,7 +6305,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review N1 (route-toggle/hold=nb-glass): a drawn routed liquid edited into blended glass, held whole by the BLEND gate, the routed instances unchanged on every held frame; delay 0"
     },
     {
@@ -6415,7 +6331,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 residual review N1 (route-toggle/hold=nb-glass): a drawn routed liquid edited into blended glass, held whole by the BLEND gate, the routed instances unchanged on every held frame; with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
     },
     {
@@ -6441,8 +6357,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 residual review N1 (route-toggle/hold=nb-glass): a drawn routed liquid edited into blended glass, held whole by the BLEND gate, the routed instances unchanged on every held frame; negative control: held-unroute (value 21) + delay 3 must move the route while held"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 residual review N1 (route-toggle/hold=nb-glass): a drawn routed liquid edited into blended glass, held whole by the BLEND gate, the routed instances unchanged on every held frame; negative control: held-unroute + delay 3 must move the route while held"
     },
     {
       "id": "46c.R7-a7r7-hold-nb-glass-unroute",
@@ -6467,8 +6383,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 residual review N1 (route-toggle/hold=nb-glass): a drawn routed liquid edited into blended glass, held whole by the BLEND gate, the routed instances unchanged on every held frame; negative control at delay 0: held-unroute (value 21) must move the route while held"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 residual review N1 (route-toggle/hold=nb-glass): a drawn routed liquid edited into blended glass, held whole by the BLEND gate, the routed instances unchanged on every held frame; negative control at delay 0: held-unroute must move the route while held"
     },
     {
       "id": "46c.R7-a7r7-hold-nb-liquid-rebuild",
@@ -6493,7 +6409,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 final review 2 (route-toggle/hold=nb-liquid-rebuild): a drawn routed liquid edited into a plain blended material, held whole by N1, then a run-time SceneStore rebuild while held; the routed instances unchanged before and after the rebuild; delay 0 with --debug-blend-gate-lag 10 (held >= 3)"
     },
     {
@@ -6519,7 +6435,7 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
       "why": "R7 final review 2 (route-toggle/hold=nb-liquid-rebuild): a drawn routed liquid edited into a plain blended material, held whole by N1, then a run-time SceneStore rebuild while held; the routed instances unchanged before and after the rebuild; with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
     },
     {
@@ -6545,8 +6461,8 @@
       ],
       "timeout": 300,
       "async": true,
-      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts and owner misses, never an image",
-      "why": "R7 final review 2 (route-toggle/hold=nb-liquid-rebuild): a drawn routed liquid edited into a plain blended material, held whole by N1, then a run-time SceneStore rebuild while held; the routed instances unchanged before and after the rebuild; negative control: rebuild-unroute (value 22) + delay 3 must move the route after the rebuild"
+      "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every form final at its request); it judges held/deferred counts, never an image",
+      "why": "R7 final review 2 (route-toggle/hold=nb-liquid-rebuild): a drawn routed liquid edited into a plain blended material, held whole by N1, then a run-time SceneStore rebuild while held; the routed instances unchanged before and after the rebuild; negative control: rebuild-unroute + delay 3 must move the route after the rebuild"
     },
     {
       "id": "46c.R7-a7r7-o7-trans",

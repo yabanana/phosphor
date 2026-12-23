@@ -209,29 +209,6 @@ class MetalTest(RunDirCase):
         self.assertEqual((entry['kind'], entry['stage'], entry['function'], entry['offset'], entry['buffer_length']),
                          ('shader-validation', 'compute', 'd2_oob', 256, 256))
 
-    def test_overflow_skip_fail_line_is_flagged(self):
-        # F16 R7 (second closing review, item 5): the PIPELINES line with the verdict is allowlisted (^PIPELINES), so a FAIL riding on it
-        # alone passes the collector (the control); the separate OVERFLOW-SKIP FAIL line does not.
-        pipelines = ('PIPELINES requests 10 | archive hits 9 misses 1 | fallback draws 0 | overflow-skip visibility misses 0 holds 1 neutral 0 '
-                     'fallbacks 0 (measured 0 1 0 0), shadows misses 0 holds 0 neutral 0 fallbacks 0 (measured 0 0 0 0), direct misses 0 '
-                     'holds 0 neutral 0 fallbacks 0 (measured 0 0 0 0), measured misses 0 holds 1 neutral 0 fallbacks 0 | overflow-skip FAIL')
-        fail = 'OVERFLOW-SKIP FAIL owner=visibility misses=0 holds=1 fallbacks=0'
-        self.assertIsNone(C.collect_metal(self.dir, self.log('[INFO] x\n' + pipelines + '\nEXIT 0\n')))  # control: the verdict alone is missed
-        result = C.collect_metal(self.dir, self.log('[INFO] x\n' + pipelines + '\n' + fail + '\nEXIT 0\n'))
-        self.assertEqual(result['unmatched_count'], 1)
-        self.assertEqual(result['unmatched_sample'], [fail])
-        self.assertFalse(any(p.search(fail) for p in C.load_allowlist()))
-
-    def test_overflow_skip_hold_abandoned_line_is_flagged(self):
-        # F16 R7 (third closing review, item 5): a twin that can never become final releases the gate's hold and prints this line once;
-        # the collector must not let it pass (control: the same log without it is clean).
-        line = 'OVERFLOW-SKIP HOLD-ABANDONED owner=visibility form=Visibility_overflow_fallback_(overflow_skip):bits=1 reason=failed'
-        self.assertIsNone(C.collect_metal(self.dir, self.log('[INFO] x\nBENCH 1\nEXIT 0\n')))
-        result = C.collect_metal(self.dir, self.log('[INFO] x\nBENCH 1\n' + line + '\nEXIT 0\n'))
-        self.assertEqual(result['unmatched_count'], 1)
-        self.assertEqual(result['unmatched_sample'], [line])
-        self.assertFalse(any(p.search(line) for p in C.load_allowlist()))
-
     def test_r7_informational_lines_pass_and_r7_verdict_lines_do_not(self):
         # F16 R7 regression (HARV, ras-volume-toggle@deferral RED on 6ced72eb): the R7 lines in the formats src/app/engine_f16_oit.cpp
         # finishF16Oit and src/app/engine.cpp print.  Informational by design, printed without any debug flag (allowlisted, like
@@ -252,7 +229,7 @@ class MetalTest(RunDirCase):
                    'ROUTE-HOLD thick add-frame 20 applied-frame 22 held-observed 2',
                    'ROUTE-LATE FAIL add-frame 20 still held at frame 60 (bound 40 frames)',
                    'ROUTE-LATE add-frame 20 applied-frame 22 unroute-frame 23 held-observed 2',
-                   'PIPELINE-DELAY frames 3 | delayed 12 | pending 0 | abandoned-twins 0',
+                   'PIPELINE-DELAY frames 3 | delayed 12 | pending 0',
                    'BLEND-GATE-LAG frames 40 | lagged 40 | split 40',
                    'ACTIVATION RIG TIMEOUT key=activation-toggle held=1 frame=599 (the run ended)')
         for line in flagged:

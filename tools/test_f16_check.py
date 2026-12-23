@@ -531,7 +531,7 @@ class Runs(Env):
                    "LIGHTING check frame 0 | PASS", "DECALS check frame 0 | PASS missing 0 outside-band 0 band 0 counter 2384 nonzero 2384",
                    "DECALS check frame 0 | absent", "DEPTHCOPY frame 3 | texels 1280 x 720 | mismatches 0 | PASS",
                    "METALFX-LIFETIME adopted 1 released 0 cycle-released 1 retained 0 unknown 0 wrapped 0 max-release-us 2519 framework 41.1 release on | PASS",
-                   "[WARN] [2026-12-04 06:44:59] /x/src/renderer/overflow_skip.cpp:124: Visibility overflow fallback: overflow skip not served "
+                   "[WARN] [2026-12-04 06:44:59] /x/src/app/engine_f16_oit.cpp:36: Overflow passes: overflow skip not served "
                    "(--debug-transparency-corrupt overflow-opaque); transparent instances are drawn opaque by this pass if the frame overflows",
                    "LOBE-GUIDE check frame 63 | pixels 43116 extended 41364 base 1752 unverified 0 | PASS",
                    # the framework notice of every flexible specialisation (docs/opt-log.md:186-192) and its headers

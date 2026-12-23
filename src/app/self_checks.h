@@ -105,7 +105,6 @@ private:
     [[nodiscard]] bool checkDecals(const FrameObservation& frame, const float* motionSinCos);
     [[nodiscard]] bool checkRayTracing(const FrameObservation& frame);
     [[nodiscard]] bool checkVisibility();
-    [[nodiscard]] MeshletCheckResult checkOverflowSkip(MeshletCheckResult result) const;
 
     MetalContext&        context_;
     const LaunchOptions& options_;

@@ -303,10 +303,6 @@ bool TransparencyPasses::indexedReady() const {
 }
 
 void TransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder* enc) const {
-    // R16: the overflow fallback did not serve its skip twin this frame, so an overflow frame draws the blended instances
-    // opaque there (13a's warning): the indexed draw is not encoded (never twice).  Directive S7 keeps it (the only transparent
-    // draw).  Nothing below has run, so rasterTable_ still holds the Fragment stage for the resolve.
-    if (!indexedOverflowAllowed_ && !indexedEveryFrame_) return;
     // drawEncoded() implies indexedReady() at prepareFrame (directive R20): the pipeline is final and the frame's ICB exists.
     MTL::RenderPipelineState* indexed = pipelines_.render(litIndexedHandle()); // F16 ticket 14a: the lit indexed pipeline
     if (!indexed || !scene_ || !indexedTable_ || !depthTest_)

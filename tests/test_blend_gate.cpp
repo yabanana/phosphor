@@ -1,5 +1,5 @@
-// F16 ticket 22 (engine side): the BLEND gate of the run-time activation -- the readiness over eight members (G1), the counters and the two
-// log lines (G2), the pending routed count (G3), the gate bits (G4), the skip twins of the gate bits (G5), the held frames and the
+// F16 ticket 22 (engine side): the BLEND gate of the run-time activation -- the readiness over its five members (G1), the counters and the two
+// log lines (G2), the pending routed count (G3), the gate bits (G4), the held frames and the
 // always-present rule of the pass state (G6), the launcher (G7), the activation rigs (G8), the gate on the rig through a real store (G9) and
 // source scans of the host hooks (G10).  Every expected value is typed from the ticket (.scratch/f16/issues/22-runtime-activation-and-absence.md)
 // or the brief (.scratch/f16/briefs/22.md); none is produced by the code under test.  No GPU.
@@ -17,7 +17,6 @@
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
-#include "renderer/overflow_skip.h"
 #include "renderer/scene_extract.h"
 #include "renderer/scene_store.h"
 #include "renderer/transmission_route.h"
@@ -326,84 +325,46 @@ bool sameMaterials(const SceneStore& a, const SceneStore& b) {
     return ma.size() == mb.size() && !ma.empty() && std::memcmp(ma.data(), mb.data(), ma.size_bytes()) == 0;
 }
 
-// The eight members of the readiness, by bit: pass 0, lit 1, kernels 2, overflowFallback 3, overflowReceivers 4, overflowMaterials 5,
-// coverageSun 6, coverageMap 7.
+// The five members of the readiness, by bit: pass 0, lit 1, kernels 2, coverageSun 3, coverageMap 4.
 TransparencyReadiness readinessOf(u32 combination) {
     TransparencyReadiness r;
     r.pass              = (combination & 1u) != 0u;
     r.lit               = (combination & 2u) != 0u;
     r.kernels           = (combination & 4u) != 0u;
-    r.overflowFallback  = (combination & 8u) != 0u;
-    r.overflowReceivers = (combination & 16u) != 0u;
-    r.overflowMaterials = (combination & 32u) != 0u;
-    r.coverageSun       = (combination & 64u) != 0u;
-    r.coverageMap       = (combination & 128u) != 0u;
+    r.coverageSun       = (combination & 8u) != 0u;
+    r.coverageMap       = (combination & 16u) != 0u;
     return r;
 }
 
 bool readyWithoutCoverage(const TransparencyReadiness& r) {
-    return r.pass && r.lit && r.kernels && r.overflowFallback && r.overflowReceivers && r.overflowMaterials && r.coverageMap;
+    return r.pass && r.lit && r.kernels && r.coverageMap;
 }
 
 bool readyWithoutMap(const TransparencyReadiness& r) {
-    return r.pass && r.lit && r.kernels && r.overflowFallback && r.overflowReceivers && r.overflowMaterials && r.coverageSun;
+    return r.pass && r.lit && r.kernels && r.coverageSun;
 }
 
-// --- G5: the fake cache of tests/test_overflow_skip.cpp -----------------------------------------------------------------------------
-pipe::PipelineDesc typedBase() {
-    pipe::PipelineDesc d;
-    d.kind                   = pipe::PipelineKind::Render;
-    d.label                  = "Visibility overflow fallback";
-    d.functions              = {"forward_surface_vs", "forward_surface_lit_fs", ""};
-    d.indirectCommandBuffers = true;
-    d.imageblockSampleLength = 16;
-    d.linkedFunctions        = {"linkedA", "linkedB"};
-    d.output(0, rg::Format::RGBA16Float).output(1, rg::Format::RGBA16Float);
-    d.constant(22, pipe::ConstantType::UInt, 5);
-    return d;
-}
-
-class FakeCache final : public OverflowSkipCache {
+// --- 22c: a fake pipeline cache ------------------------------------------------------------------------------------------------------
+class FakeCache {
 public:
     std::vector<pipe::PipelineDesc> descs;
     std::set<pipe::PipelineHandle> finals;
     std::unordered_map<pipe::PipelineKey, pipe::PipelineHandle> byKey;
-    std::vector<pipe::PipelineDesc> asked;
-    u32 requests = 0, waits = 0;
-    pipe::PipelineHandle lastRequested = pipe::INVALID_PIPELINE;
+    u32 requests = 0;
 
-    pipe::PipelineHandle addBase(const pipe::PipelineDesc& d) {
-        descs.push_back(d);
-        return static_cast<pipe::PipelineHandle>(descs.size() - 1);
-    }
-    [[nodiscard]] pipe::PipelineDesc descriptor(pipe::PipelineHandle h) const override { return descs.at(h); }
-    pipe::PipelineHandle request(const pipe::PipelineDesc& desc) override {
+    pipe::PipelineHandle request(const pipe::PipelineDesc& desc) {
         ++requests;
-        asked.push_back(desc);
         const pipe::PipelineKey key = pipe::pipelineKey(desc);
         const auto known            = byKey.find(key);
-        if (known != byKey.end()) {
-            lastRequested = known->second;
-            return known->second;
-        }
-        const pipe::PipelineHandle h = addBase(desc);
+        if (known != byKey.end()) return known->second;
+        const auto h = static_cast<pipe::PipelineHandle>(descs.size());
+        descs.push_back(desc);
         byKey.emplace(key, h);
-        lastRequested = h;
         return h;
     }
-    void waitReady(pipe::PipelineHandle h) override {
-        ++waits;
-        finals.insert(h);
-    }
-    [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return finals.count(h) != 0; }
+    void waitReady(pipe::PipelineHandle h) { finals.insert(h); }
+    [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const { return finals.count(h) != 0; }
 };
-
-// The bits of the function constant 28 of the LAST constant of a requested descriptor, or ~0u when it is not constant 28 of type UInt.
-u32 lastConstantBits(const pipe::PipelineDesc& d) {
-    if (d.constantCount == 0u) return ~0u;
-    const pipe::FunctionConstant& c = d.constants[d.constantCount - 1u];
-    return c.index == 28 && c.type == pipe::ConstantType::UInt ? c.bits : ~0u;
-}
 
 // --- G7: the frozen command lines of brief 22b ----------------------------------------------------------------------------------------
 struct Line {
@@ -501,12 +462,12 @@ std::vector<Line> frozenLines() {
 // G1: the readiness and the gate.
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-TEST_CASE("F16 22 G1: the readiness is the conjunction of eight members and the gate follows it") {
+TEST_CASE("F16 22 G1: the readiness is the conjunction of five members and the gate follows it") {
     bool readyMatches = true, closedWithoutModule = true, openUnderControl = true, gateFollows = true;
     u32 readyCount = 0;
-    for (u32 combination = 0; combination < 256u; ++combination) {
+    for (u32 combination = 0; combination < 32u; ++combination) {
         const TransparencyReadiness r = readinessOf(combination);
-        const bool all                = combination == 255u; // the index of the one combination with all eight members true
+        const bool all                = combination == 31u; // the index of the one combination with all five members true
         readyMatches                  = readyMatches && transparencyReady(r) == all;
         if (transparencyReady(r)) ++readyCount;
         closedWithoutModule = closedWithoutModule && !blendGateOpen(false, false, r) && !blendGateOpen(false, true, r);
@@ -519,8 +480,8 @@ TEST_CASE("F16 22 G1: the readiness is the conjunction of eight members and the 
     CHECK(openUnderControl);
     CHECK(gateFollows);
     // Controls: the conjunctions without one member disagree with transparencyReady on the combination where only that member is false.
-    const TransparencyReadiness onlySunFalse = readinessOf(255u & ~64u);
-    const TransparencyReadiness onlyMapFalse = readinessOf(255u & ~128u);
+    const TransparencyReadiness onlySunFalse = readinessOf(31u & ~8u);
+    const TransparencyReadiness onlyMapFalse = readinessOf(31u & ~16u);
     CHECK(readyWithoutCoverage(onlySunFalse));
     CHECK_FALSE(transparencyReady(onlySunFalse));
     CHECK(readyWithoutMap(onlyMapFalse));
@@ -683,63 +644,6 @@ TEST_CASE("F16 22 G4: transparentGateBits of hand-built facts") {
             const TransparentListFacts f = facts(rt, 0, routeAll);
             CHECK(transparentGateBits(f) == transparentListBits(f));
         }
-}
-
-// ---------------------------------------------------------------------------------------------------------------------------------
-// G5: the skip twins of the gate bits.
-// ---------------------------------------------------------------------------------------------------------------------------------
-
-TEST_CASE("F16 22 G5: prewarm and readyFor of the twin of the last served base") {
-    SUBCASE("a: armed owner, the twin of bits 1 is served, the twin of bits 3 is prewarmed") {
-        FakeCache cache;
-        const pipe::PipelineHandle base = cache.addBase(typedBase());
-        OverflowSkipPipelines o("Visibility overflow fallback");
-        CHECK_FALSE(o.readyFor(cache, 1));
-        o.prewarm(cache, 3);
-        CHECK(cache.requests == 0u); // before any serve
-        o.request(cache, base, false);
-        o.setFrame(false, false, true);
-        CHECK(o.serve(cache, base) == base);
-        REQUIRE(cache.requests == 1u);
-        CHECK(lastConstantBits(cache.asked[0]) == 1u);
-        CHECK_FALSE(o.readyFor(cache, 1));
-        cache.waitReady(cache.lastRequested);
-        CHECK(o.readyFor(cache, 1));
-        CHECK_FALSE(o.readyFor(cache, 3));
-        o.prewarm(cache, 3);
-        REQUIRE(cache.requests == 2u);
-        CHECK(lastConstantBits(cache.asked[1]) == 3u);
-        CHECK(o.listBits() == 1u);
-        CHECK(o.lookups() == 2u);
-        o.prewarm(cache, 3);
-        CHECK(cache.requests == 2u);
-        CHECK_FALSE(o.readyFor(cache, 3));
-        cache.waitReady(cache.lastRequested);
-        CHECK(o.readyFor(cache, 3));
-        CHECK(o.serve(cache, base) == base); // the skip is off: the base, and no request
-        CHECK(cache.requests == 2u);
-        // Disarmed: the cached twins stay ready, nothing is requested.
-        o.setFrame(false, false, false);
-        CHECK(o.serve(cache, base) == base);
-        CHECK(o.readyFor(cache, 3));
-        o.prewarm(cache, 7);
-        CHECK(cache.requests == 2u);
-        // Contrast: ready() needs the armed state, readyFor() does not.
-        CHECK_FALSE(o.ready(cache));
-        CHECK(o.readyFor(cache, 1));
-    }
-    SUBCASE("b: the overflow-opaque control is ready and requests nothing") {
-        FakeCache cache;
-        const pipe::PipelineHandle base = cache.addBase(typedBase());
-        OverflowSkipPipelines o("Visibility overflow fallback");
-        o.request(cache, base, false);
-        o.setFrame(false, true, false);
-        CHECK(o.serve(cache, base) == base);
-        CHECK(o.readyFor(cache, 7));
-        const u32 before = cache.requests;
-        o.prewarm(cache, 7);
-        CHECK(cache.requests == before);
-    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -1144,17 +1048,11 @@ bool gateOpenHolds(const std::string& body) {
 
 // The one list of owners both gates wait for.
 bool composeHolds(const std::string& body) {
-    return eachOnce(body, {"returncomposeRoutedGate(in,[&](RoutedGateTermterm,u32featureUnion,u32listBits){",
-                           "in.overflowControl=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;",
-                           "in.noFullTwins=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_NO_FULL_TWINS;",
+    return eachOnce(body, {"returncomposeRoutedGate(in,[&](u32featureUnion,u32listBits){returntransparency_->litReadyFor(featureUnion,listBits);},"
+                           "[&](u32listBits){returnmesh_->transparentKernelsReadyFor(listBits);});",
                            "in.pass=transparency_->passGateReady();", // final, failed or usable (the frame: passReady)
                            "in.coverageSun=!shadows_||shadows_->coverageSunPrewarmed();",
-                           "in.coverageMap=!shadows_||(shadows_->coverageMapReady()&&shadows_->coverageMapPrewarmed());",
-                           "caseRoutedGateTerm::Lit:returntransparency_->litReadyFor(featureUnion,listBits);",
-                           "caseRoutedGateTerm::Kernels:returnmesh_->transparentKernelsReadyFor(listBits);",
-                           "caseRoutedGateTerm::OverflowFallback:return!visibility_||visibility_->transparentOverflowReadyFor(listBits);",
-                           "caseRoutedGateTerm::OverflowReceivers:return!shadows_||shadows_->transparentOverflowReadyFor(listBits);",
-                           "caseRoutedGateTerm::OverflowMaterials:return!directLighting_||directLighting_->transparentOverflowReadyFor(listBits);"});
+                           "in.coverageMap=!shadows_||(shadows_->coverageMapReady()&&shadows_->coverageMapPrewarmed());"});
 }
 
 const std::vector<std::string>& frameOrder() {
@@ -1179,17 +1077,6 @@ const std::vector<std::string>& kernelPrewarmOrder() {
     return order;
 }
 
-const std::vector<std::string>& overflowOrder() {
-    static const std::vector<std::string> order = {"if(wanted){",
-                                                   "visibility_->requestTransparentOverflow(false,bits);",
-                                                   "if(shadows_)shadows_->requestTransparentOverflow(false,bits);",
-                                                   "if(directLighting_)directLighting_->requestTransparentOverflow(false,bits);",
-                                                   "visibility_->prewarmTransparentOverflow(gate);",
-                                                   "if(shadows_)shadows_->prewarmTransparentOverflow(gate);",
-                                                   "if(directLighting_)directLighting_->prewarmTransparentOverflow(gate);"};
-    return order;
-}
-
 const std::vector<std::string>& loadOrder() {
     static const std::vector<std::string> order = {
         "if(transparency_&&(transparentKernelsWanted(facts)||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT))transparency_->requestAll(true);",
@@ -1198,10 +1085,6 @@ const std::vector<std::string>& loadOrder() {
         "if(shadows_&&transparentKernelsWanted(facts))shadows_->prewarmCoverageMap(true);"};
     return order;
 }
-
-constexpr const char* kOverflowBlock =
-    "if(transparentHeldEdits(facts)>0u){constu32gate=transparentGateBits(facts);visibility_->prewarmTransparentOverflow(gate);" // F16 R7 residual
-    "if(shadows_)shadows_->prewarmTransparentOverflow(gate);if(directLighting_)directLighting_->prewarmTransparentOverflow(gate);}";
 
 const std::vector<std::string>& transparencyFrameNeedles() {
     static const std::vector<std::string> needles = {"if(version!=f16TransparencyVersion_&&measuring()&&!pendingSwitch_&&f16Activated_){recorder_.frameFlags|=FrameBenchSwitch;",
@@ -1306,13 +1189,6 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     const std::string listBody = bodyAfter(lane, "boolEngine::prepareF16TransparentList(){");
     CHECK(inOrderOnce(listBody, kernelPrewarmOrder()));
     CHECK_FALSE(inOrderOnce(damage(listBody, kernelPrewarmOrder()[1], ""), kernelPrewarmOrder()));
-    // (e) prepareF16OverflowSkip.
-    const std::string overflowBody = bodyAfter(lane, "voidEngine::prepareF16OverflowSkip(){");
-    CHECK(inOrderOnce(overflowBody, overflowOrder()));
-    std::string movedHead = kOverflowBlock;
-    movedHead += "if(wanted){";
-    const std::string movedOverflow = damage(damage(overflowBody, kOverflowBlock, ""), "if(wanted){", movedHead);
-    CHECK_FALSE(inOrderOnce(movedOverflow, overflowOrder()));
     // (f) loadF16TransparentList.
     const std::string loadBody = bodyAfter(lane, "voidEngine::loadF16TransparentList(){");
     CHECK(inOrderOnce(loadBody, loadOrder()));
@@ -1383,23 +1259,6 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     const std::string meshCode = codeOf("src/platform/metal/mesh_renderer_transparent.cpp");
     CHECK(meshHolds(meshCode));
     CHECK_FALSE(meshHolds(damage(meshCode, "tPrewarmBits_=listBits;", "kTCandCount_=tPrewarm_[0];tPrewarmBits_=listBits;")));
-    // (l) the six owner wrappers.
-    const std::string visibility = codeOf("src/platform/metal/visibility_renderer.cpp");
-    const std::string lighting   = codeOf("src/platform/metal/direct_lighting_passes.cpp");
-    const std::string visibilityPrewarm = "OverflowSkipCacheAdapteradapter(pipelines_);overflowSkip_.prewarm(adapter,listBits);";
-    const std::string visibilityReady   = "constOverflowSkipCacheAdapteradapter(pipelines_);returnoverflowSkip_.readyFor(adapter,listBits);";
-    const std::string shadowsPrewarm    = "OverflowSkipCacheAdapteradapter(impl_->pipelines);impl_->overflowSkip.prewarm(adapter,listBits);";
-    const std::string shadowsReady      = "constOverflowSkipCacheAdapteradapter(impl_->pipelines);returnimpl_->overflowSkip.readyFor(adapter,listBits);";
-    const std::string lightingPrewarm   = "OverflowSkipCacheAdapteradapter(impl_->p);impl_->overflowSkip.prewarm(adapter,listBits);";
-    const std::string lightingReady     = "constOverflowSkipCacheAdapteradapter(impl_->p);returnimpl_->overflowSkip.readyFor(adapter,listBits);";
-    CHECK(bodyAfter(visibility, "voidVisibilityRenderer::prewarmTransparentOverflow(u32listBits){") == visibilityPrewarm);
-    CHECK(bodyAfter(visibility, "boolVisibilityRenderer::transparentOverflowReadyFor(u32listBits)const{") == visibilityReady);
-    CHECK(bodyAfter(shadowCode, "voidShadowPasses::prewarmTransparentOverflow(u32listBits){") == shadowsPrewarm);
-    CHECK(bodyAfter(shadowCode, "boolShadowPasses::transparentOverflowReadyFor(u32listBits)const{") == shadowsReady);
-    CHECK(bodyAfter(lighting, "voidDirectLightingPasses::prewarmTransparentOverflow(u32listBits){") == lightingPrewarm);
-    CHECK(bodyAfter(lighting, "boolDirectLightingPasses::transparentOverflowReadyFor(u32listBits)const{") == lightingReady);
-    CHECK_FALSE(bodyAfter(damage(visibility, ".prewarm(adapter,listBits);", ".request(adapter,listBits);"),
-                          "voidVisibilityRenderer::prewarmTransparentOverflow(u32listBits){") == visibilityPrewarm);
     // (m) the frame flag.
     CHECK(countOf(codeOf("src/diagnostics/frame_trace.h"), "FrameHeldBlend=1u<<5,") == 1);
     CHECK(countOf(codeOf("src/diagnostics/frame_trace.cpp"), "constexpru32kNonSteadyFlags=FrameBenchSwitch|FrameResize|FrameGraphCompile;") == 1);
@@ -1482,8 +1341,8 @@ struct KernelBook {
 
 enum class Flip22c { None, Blend, Opaque };
 
-// One engine frame: Engine::beginF16BlendSync (the gate from the kernel readiness of the gate bits; the seven other members true: the
-// lit pairs and the skip twins keep every pair and twin they requested), the bench edit, SceneStore::sync, the kernel calls of
+// One engine frame: Engine::beginF16BlendSync (the gate from the kernel readiness of the gate bits; the other members true: the
+// lit pairs keep every pair they requested), the bench edit, SceneStore::sync, the kernel calls of
 // prepareF16TransparentList, the compiles finished at the end.  `opened` receives the frame's gate; returns the held count after the sync.
 u32 replayFrame22c(World& w, u32 material, KernelBook& book, bool fixedRule, Flip22c flip, bool& opened) {
     const u32 gateBits = transparentGateBits(transparentListFacts(true, true, w.store));
@@ -1580,12 +1439,6 @@ bool portableHeader22c(const std::string& text) {
     return includeTargets(text) == want;
 }
 
-bool loadBaseHolds(const std::string& code) {
-    const std::string request = bodyAfter(code, "voidOverflowSkipPipelines::request(OverflowSkipCache&cache,pipe::PipelineHandlebase,boolloading){");
-    return inOrderOnce(request, {"armed_=true;", "if(!loading||base==pipe::INVALID_PIPELINE)return;", "lastBase_=base;", "lastTwin_=twinOf(cache,base);"}) &&
-           countOf(code, "lastBase_=base;") == 2;
-}
-
 const char* const kUnacquiredBody22c =
     "if(transparency_)f16Gate_.sync(f16HeldBefore_,store_->heldEditCount(),f16AppliedBefore_,store_->heldAppliedCount());"; // R7 residual review 7
 // F16 closure (OIT5, third review item 1): the unacquired iteration's particle step is undone after 22c's count.
@@ -1672,61 +1525,6 @@ TEST_CASE("F16 22c C1: route-toggle replay -- a later BLEND flip of a routed mat
     CHECK(plainBase.openFrames.empty());
     CHECK(plainFixed.entries == 0u);
     CHECK(plainBase.entries == 0u);
-}
-
-TEST_CASE("F16 22c C2: before the first serve the gate reads the twin of the load prewarm") {
-    SUBCASE("a: the load prewarm names the base: readyFor and prewarm work before the first serve") {
-        FakeCache                  cache;
-        const pipe::PipelineHandle base = cache.addBase(typedBase());
-        OverflowSkipPipelines      o("Visibility overflow fallback");
-        o.setListBits(1u);         // requestTransparentOverflow sets the bits before the request
-        o.request(cache, base, true); // the load prewarm: the twin of (1, base), waited for
-        REQUIRE(cache.requests == 1u);
-        CHECK(lastConstantBits(cache.asked[0]) == 1u);
-        CHECK(o.readyFor(cache, 1u));
-        CHECK_FALSE(o.readyFor(cache, 3u));
-        o.prewarm(cache, 3u);
-        REQUIRE(cache.requests == 2u);
-        CHECK(lastConstantBits(cache.asked[1]) == 3u);
-        // The first serve of the same base finds the twin readyFor checked: served, no request.
-        o.setFrame(true, false, true);
-        CHECK(o.serve(cache, base) == 1u); // the fake hands out handles in order: base 0, the bits-1 twin 1, the bits-3 twin 2
-        CHECK(o.served());
-        CHECK(cache.requests == 2u);
-        CHECK(o.readyFor(cache, 1u));
-    }
-    SUBCASE("b: a run-time request names no base (ticket 22's contract)") {
-        FakeCache                  cache;
-        const pipe::PipelineHandle base = cache.addBase(typedBase());
-        OverflowSkipPipelines      o("Visibility overflow fallback");
-        o.request(cache, base, false);
-        CHECK_FALSE(o.readyFor(cache, 1u));
-        o.prewarm(cache, 3u);
-        CHECK(cache.requests == 0u);
-    }
-    SUBCASE("c: the first serve of another base: the gate waits for that base's twin (an apply would miss)") {
-        FakeCache                  cache;
-        const pipe::PipelineHandle base = cache.addBase(typedBase());
-        pipe::PipelineDesc         featuredDesc = typedBase();
-        featuredDesc.constant(23, pipe::ConstantType::UInt, 9);
-        const pipe::PipelineHandle featured = cache.addBase(featuredDesc);
-        OverflowSkipPipelines      o("Visibility overflow fallback");
-        o.setListBits(1u);
-        o.request(cache, base, true);
-        CHECK(o.readyFor(cache, 1u));
-        o.setFrame(false, false, true);
-        CHECK(o.serve(cache, featured) == featured);
-        REQUIRE(cache.requests == 2u);
-        CHECK_FALSE(o.readyFor(cache, 1u));
-        cache.waitReady(cache.lastRequested);
-        CHECK(o.readyFor(cache, 1u));
-    }
-    SUBCASE("d: the source") {
-        const std::string code = codeOf("src/renderer/overflow_skip.cpp");
-        CHECK(loadBaseHolds(code));
-        CHECK_FALSE(loadBaseHolds(damage(code, "armed_=true;if(!loading||base==pipe::INVALID_PIPELINE)return;lastBase_=base;",
-                                         "armed_=true;lastBase_=base;if(!loading||base==pipe::INVALID_PIPELINE)return;")));
-    }
 }
 
 TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is counted; that iteration is not a held frame") {
@@ -2049,43 +1847,34 @@ TEST_CASE("rf.73.same-gate: the BLEND gate is the composition over one union, on
     constexpr u32 gateBits     = TRANSPARENCY_RASTER_TRANSPORT; // any value but TRANSPARENCY_BLEND
     constexpr u32 featureUnion = 5u;
     u32 differences = 0, open = 0;
-    for (u32 combination = 0; combination < (1u << 16); ++combination) {
-        // Bits 0-9: the five owners' answers at the gate bits and at TRANSPARENCY_BLEND; 10-12: the shared members; 13-15: inputs.
+    for (u32 combination = 0; combination < (1u << 8); ++combination) {
+        // Bits 0-3: the two owners' answers at the gate bits and at TRANSPARENCY_BLEND; 4-6: the shared members; 7: blendForms.
         const auto bit = [combination](u32 i) { return ((combination >> i) & 1u) != 0u; };
-        const auto answer = [&](RoutedGateTerm term, bool blend) { return bit(2u * static_cast<u32>(term) + (blend ? 1u : 0u)); };
-        const bool blendForms = bit(13), overflowControl = bit(14), noFullTwins = bit(15);
+        const bool blendForms = bit(7);
 
-        const auto term = [&](RoutedGateTerm t, bool exempt) {
-            return answer(t, false) && (!blendForms || exempt || answer(t, true));
-        };
         TransparencyReadiness reference;
-        reference.pass              = bit(10);
-        reference.lit               = term(RoutedGateTerm::Lit, false);
-        reference.kernels           = term(RoutedGateTerm::Kernels, false);
-        reference.overflowFallback  = overflowControl || term(RoutedGateTerm::OverflowFallback, noFullTwins);
-        reference.overflowReceivers = overflowControl || term(RoutedGateTerm::OverflowReceivers, false);
-        reference.overflowMaterials = overflowControl || term(RoutedGateTerm::OverflowMaterials, false);
-        reference.coverageSun       = bit(11);
-        reference.coverageMap       = bit(12);
+        reference.pass        = bit(4);
+        reference.lit         = bit(0) && (!blendForms || bit(1));
+        reference.kernels     = bit(2) && (!blendForms || bit(3));
+        reference.coverageSun = bit(5);
+        reference.coverageMap = bit(6);
 
         RoutedGateInputs in;
-        in.gateBits        = gateBits;
-        in.targetUnion     = featureUnion;
-        in.currentUnion    = featureUnion;
-        in.blendForms      = blendForms;
-        in.overflowControl = overflowControl;
-        in.noFullTwins     = noFullTwins;
-        in.pass            = bit(10);
-        in.coverageSun     = bit(11);
-        in.coverageMap     = bit(12);
-        const RoutedGateComposition c = composeRoutedGate(in, [&](RoutedGateTerm t, u32 u, u32 listBits) {
-            return (t != RoutedGateTerm::Lit || u == featureUnion) && answer(t, listBits == TRANSPARENCY_BLEND);
-        });
+        in.gateBits     = gateBits;
+        in.targetUnion  = featureUnion;
+        in.currentUnion = featureUnion;
+        in.blendForms   = blendForms;
+        in.pass         = bit(4);
+        in.coverageSun  = bit(5);
+        in.coverageMap  = bit(6);
+        const RoutedGateComposition c = composeRoutedGate(
+            in, [&](u32 u, u32 listBits) { return u == featureUnion && bit(listBits == TRANSPARENCY_BLEND ? 1u : 0u); },
+            [&](u32 listBits) { return bit(listBits == TRANSPARENCY_BLEND ? 3u : 2u); });
 
         if (transparencyReady(c.readiness) != transparencyReady(reference)) ++differences;
         if (transparencyReady(reference)) ++open;
     }
     CHECK(differences == 0u);
     CHECK(open > 0u);
-    CHECK(open < (1u << 16));
+    CHECK(open < (1u << 8));
 }

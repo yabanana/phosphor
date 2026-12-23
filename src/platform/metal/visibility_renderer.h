@@ -7,7 +7,6 @@
 #include "renderer/material_class_table.h"
 #include "renderer/subsurface_history.h"
 #include "renderer/temporal_layout.h"
-#include "renderer/overflow_skip.h"
 #include "renderer/exposure.h"
 #include "rendergraph/render_graph.h"
 #include <algorithm>
@@ -134,39 +133,12 @@ class VisibilityRenderer {
     [[nodiscard]] rg::TextureRef reactiveMask() const { return composedReactive_.valid() ? composedReactive_ : outputs_[5]; } // F16 ticket 20a
     [[nodiscard]] rg::TextureRef depth() const { return depth_; }
     [[nodiscard]] rg::TextureRef motion() const { return outputs_[4]; }
-    // F16 ticket 13a: the skip twin of the "Visibility overflow fallback" pipeline (transparent instances are not rasterised by this pass).
-    /// Arms the twin request of whatever this pass serves; `loading` also requests and waits for the twin of the base fallback pipeline (scene load).
-    /// `listBits`: the frame's transparentListBits (ticket 24).
-    void requestTransparentOverflow(bool loading, u32 listBits);
-    /// False until the twin of the last served pipeline is final (true under the overflow-opaque control).
-    [[nodiscard]] bool transparentOverflowReady() const;
-    /// Before prepareFrame: the skip runs this frame, the control is active, the scene still declares or holds a blended material (false disarms).
-    /// `listBits`: the frame's transparentListBits (ticket 24).
-    void setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits);
-    /// The last prepareFrame chose the twin.
-    [[nodiscard]] bool transparentOverflowServed() const;
-    /// F16 ticket 22: requests (never serves) the skip twin of the last served pipeline with `listBits` (the gate bits of a held edit).
-    void prewarmTransparentOverflow(u32 listBits);
-    /// F16 ticket 22: the skip twin of the last served pipeline with `listBits` is final (true under the overflow-opaque control).
-    [[nodiscard]] bool transparentOverflowReadyFor(u32 listBits) const;
-    /// F16 R7 (closing review, item 3; second closing review, item 1): a scene load, before its prewarm: whether TRANSPARENCY_BLEND is
-    /// reachable without a held edit, and no later base yet (OverflowSkipPipelines::beginLoad).
-    void beginTransparentOverflowLoad(bool blendReachable) { overflowSkip_.beginLoad(blendReachable); }
-    /// F16 R7 (closing review, item 1): after requestTransparentOverflow(true, ...): every frame of a featured scene serves the
-    /// full-union fallback (slot 112 + SSS offset, the R7 full union), not the union-0 base the load prewarm used.  Requests and waits
-    /// for that base (each SSS offset the frames can take) and for its skip twins with every reachable gate value, so neither the first
-    /// frames nor an un-routing edit serve a hold (a union-0 twin, no extension lobes).  Nothing for union 0 (the load's base serves).
-    void prewarmTransparentOverflowFull(const SceneStore &store);
     /// F16.46 (WP UNION): requests (never serves) the union-keyed pipelines prepareFrame serves for the pipeline union `target` (a held
-    /// delta's, Engine::f16UnionOwnersReady) and answers whether each is ready (renderer/feature_serve.h unionPipelineReady).  The overflow
-    /// fallback's target bases join the skip owner's later bases (their twins: the gate's overflow terms).
+    /// delta's, Engine::f16UnionOwnersReady) and answers whether each is ready (renderer/feature_serve.h unionPipelineReady).
     bool unionPipelinesReady(const SceneStore &store, u32 target, u32 *transmissionWaiting = nullptr); // review round 2 (D2): the mask
-    /// F16 R7 (closing review, item 1): the owner's misses and holds (OVERFLOW-SKIP line).
-    [[nodiscard]] OverflowSkipCounters transparentOverflowCounters() const {
-        return {overflowSkip_.misses(), overflowSkip_.holds(), overflowSkip_.fallbacks(), 0u, overflowSkip_.abandoned()};
-    }
-    /// F16 R7 (second closing review, item 4): whether this frame's serve held (OverflowSkipPipelines::takeHeld).
-    bool takeTransparentOverflowHeld() { return overflowSkip_.takeHeld(); }
+    /// At a scene load: waits for the overflow fallback of the scene's feature union in every SSS_OUTPUT form its first frames can serve.
+    /// Every frame serves one, also when it cannot overflow, and counts a fallback use until that pipeline is final.
+    void prewarmOverflowFallback(const SceneStore &store);
 
   private:
     [[nodiscard]] union_owners::VisibilityMaskRules maskRules() const;
@@ -183,7 +155,6 @@ class VisibilityRenderer {
     std::array<pipe::PipelineHandle, VISIBILITY_CLASSES> servedResolve_{};
     pipe::PipelineHandle servedGeneric_ = pipe::INVALID_PIPELINE, servedTile_ = pipe::INVALID_PIPELINE,
                          servedFallback_ = pipe::INVALID_PIPELINE;
-    OverflowSkipPipelines overflowSkip_{OVERFLOW_PASS_FALLBACK}; // F16 ticket 13a
     bool binning_;
     // F15.2: per-class feature bins of a scene with material features (binning == 2 in the params).
     pipe::PipelineHandle binPipeline(u32 mask, bool overflow, bool decals = false);

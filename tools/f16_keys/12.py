@@ -89,7 +89,7 @@ ROW_N0 = (4, 0, 0)                 # /bursts=0: P_far and P_near, two triangles 
 BURST_ADMITTED = re.compile(r"Pipeline Transparency burst: imageblock sample length declared 56, reported 56$", re.M)
 # src/platform/metal/mesh_renderer_transparent.cpp:210 (LOG_WARN): the order kernels below 1024 threads keep the list off.
 ORDER_THREADS_WARNING = re.compile(r"Transparent order kernel \S+ runs at most \d+ threads per threadgroup")
-NOT_SERVED = "overflow skip not served"  # src/renderer/overflow_skip.cpp:46 (13a), as tools/f16_keys/13b.py
+NOT_SERVED = "overflow skip not served"  # src/app/engine_f16_oit.cpp, as tools/f16_keys/13b.py
 OVERFLOW = "@overflow"
 PFM_HEADER = re.compile(rb"PF\s+(\d+)\s+(\d+)\s+(\S+)\s")
 

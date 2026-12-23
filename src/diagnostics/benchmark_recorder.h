@@ -6,9 +6,7 @@
 #include "diagnostics/frame_trace.h"
 #include "diagnostics/pass_timings.h"
 #include "pipeline/pipeline_registry.h"
-#include "renderer/overflow_skip.h"
 
-#include <array>
 #include <optional>
 #include <string>
 #include <vector>
@@ -26,7 +24,6 @@ struct MeasurementStart {
     u64                                 gpuAllocations        = 0;
     u64                                 commandBufferRebuilds = 0;
     pipe::PipelineStats                 pipelines{};
-    std::array<OverflowSkipCounters, 3> overflowSkip{};
 };
 
 /// The measured frames whose GPU times the per-pass statistics hold, out of all of them.

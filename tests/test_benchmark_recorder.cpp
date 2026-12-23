@@ -83,12 +83,10 @@ TEST_CASE("RF 71: the start keeps the module counters") {
     start.gpuAllocations              = 11;
     start.commandBufferRebuilds       = 12;
     start.pipelines.requests          = 13;
-    start.overflowSkip[2].holds       = 14;
     r.begin(0, 2, 2, start, fakeHeap);
     CHECK(r.start().gpuAllocations == 11);
     CHECK(r.start().commandBufferRebuilds == 12);
     CHECK(r.start().pipelines.requests == 13);
-    CHECK(r.start().overflowSkip[2].holds == 14);
 }
 
 TEST_CASE("RF 71: the window holds exactly the requested frames") {

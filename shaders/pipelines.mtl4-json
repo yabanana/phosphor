@@ -3227,11 +3227,6 @@
         "name": "meshlet_tcand_scan"
       },
       {
-        "label": "97C847C3808A645F3624E7897CC7CCFFCB00107C8A4F95925DE51974221B42FE",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "forward_surface_tskip_vs"
-      },
-      {
         "label": "1CEF37183BC28BCEA1DB5AE5EDE64EF4D4468199072E800A5DD2D5415C0692D6",
         "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
         "name": "transparent_order_prefix"
@@ -3367,26 +3362,6 @@
         "name": "particle_light"
       },
       {
-        "label": "915B570940601C8949E77B413F1A140340F5D2FA09B87DF7F719937409BFA6DD",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "forward_shadow_receiver_fs"
-      },
-      {
-        "label": "A2A587F38E61FBB9215E2FCD50929330E0B87AD02814B19F5E7CC4BCBA3CD60A",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "forward_di_receiver_fs"
-      },
-      {
-        "label": "61D10345843CD1927F3D05CC8D657B5CFFB05D4EBBBD82288BA76F051421E377",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "forward_surface_lit_fs"
-      },
-      {
-        "label": "B028F6A91E0BE99D5D6F498D35CE89AFA8849184F084C277620254FB264A00D2",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "forward_surface_tskip_vs_vc"
-      },
-      {
         "label": "E379545427FEE28A74C6D26D96546BC840927B660BECD548905038D04135664B",
         "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
         "name": "transparency_lit_fs_vc"
@@ -3395,11 +3370,6 @@
         "label": "C34164E7AE7D0FF4D522FEF03442C7EFE1A3FE6B8A389CFE592A165CB2AA95A6",
         "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
         "name": "transparency_mesh_vc"
-      },
-      {
-        "label": "E818A3612097B6062435E3F19D77C8328C208CF9FF017059705F4A35D529F37F",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "forward_surface_fs_vc"
       },
       {
         "label": "64CC6FBE0EB6E70D2BC8D431C2C4C8B5584DBFA7F3379BAE6D425EE6B2EDD824",
@@ -3412,24 +3382,9 @@
         "name": "transparency_lit_csm_fs"
       },
       {
-        "label": "495D9D3B6177C95A4DC3EDB0206754C8E6D5641559BF676D9345159B6A0DA702",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "forward_shadow_receiver_fs_vc"
-      },
-      {
-        "label": "53A7275B08F6389E6C0DD2880D7B465C68F64A29AA7E89D7EE5BCBF511DCAAD6",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "forward_surface_lit_fs_vc"
-      },
-      {
         "label": "9BD914E899400E5207FF9CB28FEF4809AB4A9AEAF5769CBB936DF04F4CEB71AC",
         "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
         "name": "transparency_lit_csm_fs_vc"
-      },
-      {
-        "label": "3FC203738D82496CBA1BA7011702EEF994C43E70F2207A7797E571312DE158A9",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "forward_di_receiver_guide_fs"
       },
       {
         "label": "9208B586274DA1BA9EC9FC3A854916623D41A974ED7AFCDE2BE2AFB224A80898",
@@ -3445,11 +3400,6 @@
         "label": "B9BB5C560B09CA752B3739ECEEB7A1C54CDB853555E73249C5B3C91D5C29DB15",
         "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
         "name": "transparency_lit_csm_fs"
-      },
-      {
-        "label": "417867DDA32906B26B5C3955DC25BAA481E6EBC0CCAE978359FCB36C4DC5F060",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "forward_shadow_receiver_tt_fs"
       },
       {
         "label": "092F05D9BFEAD0C5C3D74A59C32AB6D540FDEF957D2D7325EDBE5C4C7118314E",
@@ -59515,32 +59465,6 @@
         "constant_values": [
           {
             "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 28
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:97C847C3808A645F3624E7897CC7CCFFCB00107C8A4F95925DE51974221B42FE",
-        "label": "5510E31309C291CF79CCFFEA67C8C84239079CA3B6363DFA4B2CCBE56034C6C4"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
               "data": 28
             },
             "id_type": "FunctionConstantIndex",
@@ -59658,54 +59582,6 @@
               "data": 1
             },
             "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:EEBC24DAB3CCEC0B0FA641554600460C7E454F2015483C6EE48B1AD63B7569C9",
-        "label": "88C8DAA9D00199C5AFC39DF8664B21047F930FB5DEA75A2C2C9075A58AEA18E6"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:A2A587F38E61FBB9215E2FCD50929330E0B87AD02814B19F5E7CC4BCBA3CD60A",
-        "label": "D24B66C71A03F280A7E96A757760A0F4036F36B56D0F7BACBC91091CA712D230"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:61D10345843CD1927F3D05CC8D657B5CFFB05D4EBBBD82288BA76F051421E377",
-        "label": "D2F11E15FFE045848E703C1CE92BF7DC59BC875E75A2828CDDC1CCD4B151BAA6"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
           },
           {
             "id": {
@@ -59720,42 +59596,6 @@
         ],
         "function_descriptor": "fnd:B15990C6CEAC9CD9DF0109B9B1599317A6CBA35253BE524999B2A3CD87026A1D",
         "label": "F4BC3D259FF49D69EDCD322B8DC6B0F24A2F5084A43C4E934FF047657C5DC7B9"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 27
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 28
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:B028F6A91E0BE99D5D6F498D35CE89AFA8849184F084C277620254FB264A00D2",
-        "label": "2530F0D3890225BAF7A24E3A43DB3F890036CAC73582DB15E723A771AFF26053"
       },
       {
         "constant_values": [
@@ -59814,32 +59654,6 @@
               "data": 1
             },
             "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:E818A3612097B6062435E3F19D77C8328C208CF9FF017059705F4A35D529F37F",
-        "label": "D999D49200ED5FD60F03F713629A20CFB62D8AB079101CBB5775EC2AC89F1C58"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 27
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
           },
           {
             "id": {
@@ -59854,32 +59668,6 @@
         ],
         "function_descriptor": "fnd:E379545427FEE28A74C6D26D96546BC840927B660BECD548905038D04135664B",
         "label": "8B2E4001E72F63CA944632F62DE75571816D34311E62CED6523510892A63D96D"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 26
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:EEBC24DAB3CCEC0B0FA641554600460C7E454F2015483C6EE48B1AD63B7569C9",
-        "label": "838FA67445D5EB078D0E128AB20BF7CCAF41B2D572B967A044D5589054499ED9"
       },
       {
         "constant_values": [
@@ -59964,32 +59752,6 @@
               "data": 1
             },
             "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:53A7275B08F6389E6C0DD2880D7B465C68F64A29AA7E89D7EE5BCBF511DCAAD6",
-        "label": "F5787F550B4C3DFEDBD847E5B353F02DD4AB5C439FC5EE8EB171ED7CE9F42F37"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 27
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
           },
           {
             "id": {
@@ -60004,84 +59766,6 @@
         ],
         "function_descriptor": "fnd:9BD914E899400E5207FF9CB28FEF4809AB4A9AEAF5769CBB936DF04F4CEB71AC",
         "label": "11702F49E00F49ED6B58BE868595AEB2686EC9708FF866AFEF9CB1DB3C813525"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 22
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 97
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:3FC203738D82496CBA1BA7011702EEF994C43E70F2207A7797E571312DE158A9",
-        "label": "67D7F478FEC17583B901A8C345A986A1BBF077E7B0E5BAA6B7601F6F2C637EBE"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 22
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 97
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:61D10345843CD1927F3D05CC8D657B5CFFB05D4EBBBD82288BA76F051421E377",
-        "label": "FC8B5EF40C8B5C4CD0704E9E08DAC06D4744B93BD01AD16347981010CF4E8F1E"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 28
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 7
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:97C847C3808A645F3624E7897CC7CCFFCB00107C8A4F95925DE51974221B42FE",
-        "label": "478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
       },
       {
         "constant_values": [
@@ -60256,58 +59940,6 @@
               "data": 1
             },
             "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:3FC203738D82496CBA1BA7011702EEF994C43E70F2207A7797E571312DE158A9",
-        "label": "8DA26F52661ECFA4EAD04E14C05951A93B04B1155538D10C2550D933CBE8831E"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 22
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 33
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:61D10345843CD1927F3D05CC8D657B5CFFB05D4EBBBD82288BA76F051421E377",
-        "label": "49CA68838A22B1D0ABD994C8E8898405D1207DF55AFCEA023D1F317A192683CC"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 22
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 33
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
           },
           {
             "id": {
@@ -60344,32 +59976,6 @@
               "data": 1
             },
             "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:61D10345843CD1927F3D05CC8D657B5CFFB05D4EBBBD82288BA76F051421E377",
-        "label": "6763795E59152AEEC1C2DB1AABEB0EBB92426C7FAC32FF1E8F8B0EEF1286D9D7"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 22
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 96
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
           },
           {
             "id": {
@@ -60384,32 +59990,6 @@
         ],
         "function_descriptor": "fnd:B15990C6CEAC9CD9DF0109B9B1599317A6CBA35253BE524999B2A3CD87026A1D",
         "label": "BBA5B17F44AC0DA1AECF802783CA550DA1A78A8433911F631344C2280F7774C8"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 22
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 96
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:3FC203738D82496CBA1BA7011702EEF994C43E70F2207A7797E571312DE158A9",
-        "label": "5D9DE0D57E98F90560105B6A58FF670A392DE1E1EFB864659CBEA1E9FD2AEA4C"
       },
       {
         "constant_values": [
@@ -60551,32 +60131,6 @@
         "constant_values": [
           {
             "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 28
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 3
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:97C847C3808A645F3624E7897CC7CCFFCB00107C8A4F95925DE51974221B42FE",
-        "label": "49667214FDE94CFD79B45A139EEC3F692216BEC863C2BB24CCA6BCD87586653A"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
               "data": 28
             },
             "id_type": "FunctionConstantIndex",
@@ -60588,58 +60142,6 @@
         ],
         "function_descriptor": "fnd:A7AAD02C1D7FF3DCD9FA2475D904607285AE6A0E2D93C3C142E691CB620E7B3B",
         "label": "4F34D4FD45A53341E96EA53DA2917D6A7A1B8F6A9CB9EEE7F8DD3FB93E7F9BBE"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 22
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 32
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:61D10345843CD1927F3D05CC8D657B5CFFB05D4EBBBD82288BA76F051421E377",
-        "label": "F3349807CC1B65783715C840B2AEDA8024101CEB8E4B946B4B3C67B6C7DACFDB"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 22
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 32
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:3FC203738D82496CBA1BA7011702EEF994C43E70F2207A7797E571312DE158A9",
-        "label": "1F94774D7F4F93D8C7FC0819CDF35F1237BD381FE109935A17B135D629F66D48"
       },
       {
         "constant_values": [
@@ -60826,58 +60328,6 @@
               "data": 1
             },
             "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:3FC203738D82496CBA1BA7011702EEF994C43E70F2207A7797E571312DE158A9",
-        "label": "5354EDDC4B9C14F64719EAFB1FD71BFD056820BF095A5D1F4E471B00254ACDD5"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 22
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 106
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:61D10345843CD1927F3D05CC8D657B5CFFB05D4EBBBD82288BA76F051421E377",
-        "label": "8D13F7AD74DC306E1E55041FB5F382747F2945A93A49ECED105A68FB5887740A"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 22
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 106
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
           },
           {
             "id": {
@@ -60950,58 +60400,6 @@
               "data": 1
             },
             "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:3FC203738D82496CBA1BA7011702EEF994C43E70F2207A7797E571312DE158A9",
-        "label": "49984978F2F69932F240E9D419250861AFB2EF89CEA29F2BE113452A450511DB"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 22
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 113
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:61D10345843CD1927F3D05CC8D657B5CFFB05D4EBBBD82288BA76F051421E377",
-        "label": "8ABF1B2FBA3023A7BC0D3734D8DB25E8B7F820C40265D5C0B404884BB03708FE"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 22
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 113
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
           },
           {
             "id": {
@@ -61048,42 +60446,6 @@
               "data": 1
             },
             "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:3FC203738D82496CBA1BA7011702EEF994C43E70F2207A7797E571312DE158A9",
-        "label": "97618F06A4636D12F11D5A3EB922E1CF231101036E6186A1AAAB48300D6D7172"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 22
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 38
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 26
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
           },
           {
             "id": {
@@ -61098,42 +60460,6 @@
         ],
         "function_descriptor": "fnd:B9BB5C560B09CA752B3739ECEEB7A1C54CDB853555E73249C5B3C91D5C29DB15",
         "label": "3B795CD432ED9A5FA82D9254BA8A2A554F8B33FDE49583C64F260FD25E0A2428"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 22
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 38
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 26
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:61D10345843CD1927F3D05CC8D657B5CFFB05D4EBBBD82288BA76F051421E377",
-        "label": "C0C8B1EBACC5336AAF89925A84F6A4D2BA4F2550C06C15969BBCF1EC3350B9F7"
       },
       {
         "constant_values": [
@@ -61468,58 +60794,6 @@
         ],
         "function_descriptor": "fnd:1BAED77EE24241A807772C0F70158EB98E6D7D28199A48662541163378440463",
         "label": "15B7E5B253BDD37FCE2575F520D48AEB22D095EF7072DC81B639746E4C261DC2"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 22
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:61D10345843CD1927F3D05CC8D657B5CFFB05D4EBBBD82288BA76F051421E377",
-        "label": "770D0F507420C5F4238FB50D1623CA43685AB41E64AE797F3C15CD7EB9E3EEF8"
-      },
-      {
-        "constant_values": [
-          {
-            "id": {
-              "data": 22
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          },
-          {
-            "id": {
-              "data": 25
-            },
-            "id_type": "FunctionConstantIndex",
-            "value": {
-              "data": 1
-            },
-            "value_type": "ConstantUInt"
-          }
-        ],
-        "function_descriptor": "fnd:3FC203738D82496CBA1BA7011702EEF994C43E70F2207A7797E571312DE158A9",
-        "label": "E61E002E2672C26FEC6283B3B34CC970B5A9BEEACD5BF62EBB7990852CBFD983"
       },
       {
         "constant_values": [
@@ -90152,119 +89426,6 @@
         "color_attachments": [
           {
             "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:88C8DAA9D00199C5AFC39DF8664B21047F930FB5DEA75A2C2C9075A58AEA18E6",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:5510E31309C291CF79CCFFEA67C8C84239079CA3B6363DFA4B2CCBE56034C6C4"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:C930AC5C52FC8368EB8C9E285322F0921856FD77C310FCBD3B86817C14333492",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:5510E31309C291CF79CCFFEA67C8C84239079CA3B6363DFA4B2CCBE56034C6C4"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:D2F11E15FFE045848E703C1CE92BF7DC59BC875E75A2828CDDC1CCD4B151BAA6",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:5510E31309C291CF79CCFFEA67C8C84239079CA3B6363DFA4B2CCBE56034C6C4"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:915B570940601C8949E77B413F1A140340F5D2FA09B87DF7F719937409BFA6DD",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:5510E31309C291CF79CCFFEA67C8C84239079CA3B6363DFA4B2CCBE56034C6C4"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG32Float"
-          },
-          {
-            "pixel_format": "R16Float"
-          },
-          {
-            "pixel_format": "R32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:D24B66C71A03F280A7E96A757760A0F4036F36B56D0F7BACBC91091CA712D230",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:5510E31309C291CF79CCFFEA67C8C84239079CA3B6363DFA4B2CCBE56034C6C4"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
           }
         ],
         "fragment_function_descriptor": "fnd:F4BC3D259FF49D69EDCD322B8DC6B0F24A2F5084A43C4E934FF047657C5DC7B9",
@@ -90285,61 +89446,11 @@
         "color_attachments": [
           {
             "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:D999D49200ED5FD60F03F713629A20CFB62D8AB079101CBB5775EC2AC89F1C58",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:2530F0D3890225BAF7A24E3A43DB3F890036CAC73582DB15E723A771AFF26053"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
           }
         ],
         "fragment_function_descriptor": "fnd:28E35CC9A88941F9C397BBBFBA2C3EBD7C69C9D6C428F85200D3EE88E6BE45A6",
         "support_indirect_command_buffers": "Enabled",
         "vertex_function_descriptor": "fnd:8833D8669B23D36300F3F092AD217D2A978BAE0BAD36EE1A71D42A0B86ABEBA7"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:838FA67445D5EB078D0E128AB20BF7CCAF41B2D572B967A044D5589054499ED9",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:5510E31309C291CF79CCFFEA67C8C84239079CA3B6363DFA4B2CCBE56034C6C4"
       },
       {
         "color_attachments": [
@@ -90364,163 +89475,12 @@
       {
         "color_attachments": [
           {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:F5787F550B4C3DFEDBD847E5B353F02DD4AB5C439FC5EE8EB171ED7CE9F42F37",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:2530F0D3890225BAF7A24E3A43DB3F890036CAC73582DB15E723A771AFF26053"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:495D9D3B6177C95A4DC3EDB0206754C8E6D5641559BF676D9345159B6A0DA702",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:2530F0D3890225BAF7A24E3A43DB3F890036CAC73582DB15E723A771AFF26053"
-      },
-      {
-        "color_attachments": [
-          {
             "pixel_format": "RGBA16Float"
           }
         ],
         "fragment_function_descriptor": "fnd:E69490F6F1239788343CD0C359BE1107AA21D6BECC1876753A52BDD363F31E60",
         "support_indirect_command_buffers": "Enabled",
         "vertex_function_descriptor": "fnd:7506015D635A97222BBD3AE33CCEE29CB0BB93EF7B1BBC59376730C4DAFD54CF"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:D2F11E15FFE045848E703C1CE92BF7DC59BC875E75A2828CDDC1CCD4B151BAA6",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:915B570940601C8949E77B413F1A140340F5D2FA09B87DF7F719937409BFA6DD",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG32Float"
-          },
-          {
-            "pixel_format": "R16Float"
-          },
-          {
-            "pixel_format": "R32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:D24B66C71A03F280A7E96A757760A0F4036F36B56D0F7BACBC91091CA712D230",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:FC8B5EF40C8B5C4CD0704E9E08DAC06D4744B93BD01AD16347981010CF4E8F1E",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG32Float"
-          },
-          {
-            "pixel_format": "R16Float"
-          },
-          {
-            "pixel_format": "R32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:67D7F478FEC17583B901A8C345A986A1BBF077E7B0E5BAA6B7601F6F2C637EBE",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
       },
       {
         "color_attachments": [
@@ -90535,53 +89495,6 @@
       {
         "color_attachments": [
           {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:49CA68838A22B1D0ABD994C8E8898405D1207DF55AFCEA023D1F317A192683CC",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG32Float"
-          },
-          {
-            "pixel_format": "R16Float"
-          },
-          {
-            "pixel_format": "R32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:8DA26F52661ECFA4EAD04E14C05951A93B04B1155538D10C2550D933CBE8831E",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
-      },
-      {
-        "color_attachments": [
-          {
             "pixel_format": "RGBA16Float"
           }
         ],
@@ -90592,216 +89505,12 @@
       {
         "color_attachments": [
           {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:6763795E59152AEEC1C2DB1AABEB0EBB92426C7FAC32FF1E8F8B0EEF1286D9D7",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG32Float"
-          },
-          {
-            "pixel_format": "R16Float"
-          },
-          {
-            "pixel_format": "R32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:5D9DE0D57E98F90560105B6A58FF670A392DE1E1EFB864659CBEA1E9FD2AEA4C",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
-      },
-      {
-        "color_attachments": [
-          {
             "pixel_format": "RGBA16Float"
           }
         ],
         "fragment_function_descriptor": "fnd:C52F9EBB7373DDD700FD0458270D0352592CA0A503AC7C4E742FA0DF97FEA6F2",
         "support_indirect_command_buffers": "Enabled",
         "vertex_function_descriptor": "fnd:811D8FC177012B8610DF78DD9633856A215173C6B5B6EA5856BCEEEE4F61D47E"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:D2F11E15FFE045848E703C1CE92BF7DC59BC875E75A2828CDDC1CCD4B151BAA6",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:49667214FDE94CFD79B45A139EEC3F692216BEC863C2BB24CCA6BCD87586653A"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:915B570940601C8949E77B413F1A140340F5D2FA09B87DF7F719937409BFA6DD",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:49667214FDE94CFD79B45A139EEC3F692216BEC863C2BB24CCA6BCD87586653A"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG32Float"
-          },
-          {
-            "pixel_format": "R16Float"
-          },
-          {
-            "pixel_format": "R32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:D24B66C71A03F280A7E96A757760A0F4036F36B56D0F7BACBC91091CA712D230",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:49667214FDE94CFD79B45A139EEC3F692216BEC863C2BB24CCA6BCD87586653A"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:FC8B5EF40C8B5C4CD0704E9E08DAC06D4744B93BD01AD16347981010CF4E8F1E",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:49667214FDE94CFD79B45A139EEC3F692216BEC863C2BB24CCA6BCD87586653A"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG32Float"
-          },
-          {
-            "pixel_format": "R16Float"
-          },
-          {
-            "pixel_format": "R32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:67D7F478FEC17583B901A8C345A986A1BBF077E7B0E5BAA6B7601F6F2C637EBE",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:49667214FDE94CFD79B45A139EEC3F692216BEC863C2BB24CCA6BCD87586653A"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:F3349807CC1B65783715C840B2AEDA8024101CEB8E4B946B4B3C67B6C7DACFDB",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG32Float"
-          },
-          {
-            "pixel_format": "R16Float"
-          },
-          {
-            "pixel_format": "R32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:1F94774D7F4F93D8C7FC0819CDF35F1237BD381FE109935A17B135D629F66D48",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
       },
       {
         "color_attachments": [
@@ -90826,53 +89535,6 @@
       {
         "color_attachments": [
           {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:8D13F7AD74DC306E1E55041FB5F382747F2945A93A49ECED105A68FB5887740A",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG32Float"
-          },
-          {
-            "pixel_format": "R16Float"
-          },
-          {
-            "pixel_format": "R32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:5354EDDC4B9C14F64719EAFB1FD71BFD056820BF095A5D1F4E471B00254ACDD5",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
-      },
-      {
-        "color_attachments": [
-          {
             "pixel_format": "RGBA16Float"
           }
         ],
@@ -90893,122 +89555,12 @@
       {
         "color_attachments": [
           {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:8ABF1B2FBA3023A7BC0D3734D8DB25E8B7F820C40265D5C0B404884BB03708FE",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG32Float"
-          },
-          {
-            "pixel_format": "R16Float"
-          },
-          {
-            "pixel_format": "R32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:49984978F2F69932F240E9D419250861AFB2EF89CEA29F2BE113452A450511DB",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
-      },
-      {
-        "color_attachments": [
-          {
             "pixel_format": "RGBA16Float"
           }
         ],
         "fragment_function_descriptor": "fnd:3B795CD432ED9A5FA82D9254BA8A2A554F8B33FDE49583C64F260FD25E0A2428",
         "support_indirect_command_buffers": "Enabled",
         "vertex_function_descriptor": "fnd:7506015D635A97222BBD3AE33CCEE29CB0BB93EF7B1BBC59376730C4DAFD54CF"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:C0C8B1EBACC5336AAF89925A84F6A4D2BA4F2550C06C15969BBCF1EC3350B9F7",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG32Float"
-          },
-          {
-            "pixel_format": "R16Float"
-          },
-          {
-            "pixel_format": "R32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:97618F06A4636D12F11D5A3EB922E1CF231101036E6186A1AAAB48300D6D7172",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:417867DDA32906B26B5C3955DC25BAA481E6EBC0CCAE978359FCB36C4DC5F060",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:478DD317DDCFE9F0015B95BEF818412EF6798E3C743A6847B12F0F63122C4E55"
       },
       {
         "color_attachments": [
@@ -91039,53 +89591,6 @@
         "fragment_function_descriptor": "fnd:D3BB6693C0D046BFDE20E1954CEC6FC6EE885E9C74105981BBBFF63AA4B543B4",
         "support_indirect_command_buffers": "Enabled",
         "vertex_function_descriptor": "fnd:95E1745595E77B28EAD6FC4D33C2FC953568D5BF63EE3752C16C6A9E1119CEE6"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:FC8B5EF40C8B5C4CD0704E9E08DAC06D4744B93BD01AD16347981010CF4E8F1E",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:5510E31309C291CF79CCFFEA67C8C84239079CA3B6363DFA4B2CCBE56034C6C4"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG32Float"
-          },
-          {
-            "pixel_format": "R16Float"
-          },
-          {
-            "pixel_format": "R32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:67D7F478FEC17583B901A8C345A986A1BBF077E7B0E5BAA6B7601F6F2C637EBE",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:5510E31309C291CF79CCFFEA67C8C84239079CA3B6363DFA4B2CCBE56034C6C4"
       },
       {
         "color_attachments": [
@@ -91121,53 +89626,6 @@
         "fragment_function_descriptor": "fnd:C930AC5C52FC8368EB8C9E285322F0921856FD77C310FCBD3B86817C14333492",
         "support_indirect_command_buffers": "Enabled",
         "vertex_function_descriptor": "fnd:7749CAE392ADF5B8272AE8FBEDAAE121AA02CDA005FFFFC8ACEE0BC8E3FD926E"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:770D0F507420C5F4238FB50D1623CA43685AB41E64AE797F3C15CD7EB9E3EEF8",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:5510E31309C291CF79CCFFEA67C8C84239079CA3B6363DFA4B2CCBE56034C6C4"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG32Float"
-          },
-          {
-            "pixel_format": "R16Float"
-          },
-          {
-            "pixel_format": "R32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:E61E002E2672C26FEC6283B3B34CC970B5A9BEEACD5BF62EBB7990852CBFD983",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:5510E31309C291CF79CCFFEA67C8C84239079CA3B6363DFA4B2CCBE56034C6C4"
       },
       {
         "color_attachments": [
@@ -91208,53 +89666,6 @@
         "fragment_function_descriptor": "fnd:A7B2BDD216157D2869728A86A7A11D46EC5BDF99751F9600A59FEC177D351A28",
         "support_indirect_command_buffers": "Enabled",
         "vertex_function_descriptor": "fnd:7D70028DA8969E45173DA5F14288E8D45A5630B6F20B408418C48990D463AD9F"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA32Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG16Float"
-          },
-          {
-            "pixel_format": "R8Unorm"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:F3349807CC1B65783715C840B2AEDA8024101CEB8E4B946B4B3C67B6C7DACFDB",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:49667214FDE94CFD79B45A139EEC3F692216BEC863C2BB24CCA6BCD87586653A"
-      },
-      {
-        "color_attachments": [
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RGBA16Float"
-          },
-          {
-            "pixel_format": "RG32Float"
-          },
-          {
-            "pixel_format": "R16Float"
-          },
-          {
-            "pixel_format": "R32Uint"
-          }
-        ],
-        "fragment_function_descriptor": "fnd:1F94774D7F4F93D8C7FC0819CDF35F1237BD381FE109935A17B135D629F66D48",
-        "support_indirect_command_buffers": "Enabled",
-        "vertex_function_descriptor": "fnd:49667214FDE94CFD79B45A139EEC3F692216BEC863C2BB24CCA6BCD87586653A"
       },
       {
         "color_attachments": [

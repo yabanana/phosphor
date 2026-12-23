@@ -369,10 +369,9 @@ TEST_CASE("f16 02: corruption constants are distinct and equal ticket 03's table
                                  TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1, TRANSPARENCY_CORRUPT_ALWAYS_PRESENT, TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,
                                  TRANSPARENCY_CORRUPT_TT_GRADIENT,    TRANSPARENCY_CORRUPT_LAG_NO_RESET,
                                  TRANSPARENCY_CORRUPT_FOOTPRINT_LIT,  // F16.43 decision C
-                                 TRANSPARENCY_CORRUPT_STACK_RASTER,   // F16.43 (G43b review item 1)
-                                 TRANSPARENCY_CORRUPT_NO_FULL_TWINS}; // F16 R7 closing review (host only)
+                                 TRANSPARENCY_CORRUPT_STACK_RASTER};  // F16.43 (G43b review item 1)
     CHECK(allDistinct(tc));
-    for (u32 i = 0; i < tc.size(); ++i) CHECK(tc[i] == i); // 0..19 in the order of ticket 03's parser table
+    for (u32 i = 0; i < tc.size(); ++i) CHECK(tc[i] == i); // 0..18 in the order of ticket 03's parser table
 
     const std::vector<u32> pc = {PARTICLE_CORRUPT_NONE, PARTICLE_CORRUPT_ORDER, PARTICLE_CORRUPT_SEED,
                                  PARTICLE_CORRUPT_DROP, PARTICLE_CORRUPT_SKIP_GROUP, PARTICLE_CORRUPT_RESEED};
@@ -822,11 +821,10 @@ TEST_CASE("F16.43: every TRANSPARENCY_PARAM_* flag is a distinct single bit and 
     CHECK(valueOf(flags, "TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT") == TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT);
     CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_TT_GRADIENT") == TRANSPARENCY_CORRUPT_TT_GRADIENT);
     CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_FOOTPRINT_LIT") == TRANSPARENCY_CORRUPT_FOOTPRINT_LIT);
-    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_NO_FULL_TWINS") == 19u); // F16 R7, after G43b's 17 and 18
-    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_DRAWN_HELD") == 20u);   // F16 R7 residual review 2
-    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_HELD_UNROUTE") == 21u); // F16 R7 residual review N1
-    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_REBUILD_UNROUTE") == 22u); // F16 R7 final review 2
-    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_UNION_UNWAITED") == 23u);  // F16.46 (WP UNION)
+    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_DRAWN_HELD") == 19u);   // F16 R7 residual review 2
+    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_HELD_UNROUTE") == 20u); // F16 R7 residual review N1
+    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_REBUILD_UNROUTE") == 21u); // F16 R7 final review 2
+    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_UNION_UNWAITED") == 22u);  // F16.46 (WP UNION)
     const std::vector<std::string> problems = transparencyConstantProblems(text);
     CHECK_MESSAGE(problems.empty(), joined(problems));
 }
@@ -843,21 +841,15 @@ TEST_CASE("F16.43: the flag and index scan fails on the collisions of the phase/
     CHECK(index[0] == "TRANSPARENCY_CORRUPT_NAIVE_MERGE repeats index 15 of TRANSPARENCY_CORRUPT_TT_GRADIENT");
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = 768;").size() == 1u);  // two bits
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = (1u << 11);").size() == 1u); // not a parsed form
-    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 25;").size() == 1u); // a gap at 24 (23: WP UNION)
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 24;").size() == 1u); // a gap at 23
     // The accepted forms: the next free bit (decimal or shift) and the next index.
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = 1u << 11;").empty());
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = 2048;").empty());
-    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 24;").empty());
-    // F16.46 (WP UNION) took 23 (union-unwaited): a branch that also adds 23 fails.
-    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 23;").size() == 1u);
-    // R7 final review 2 took 22 (rebuild-unroute): a branch that also adds 22 fails.
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 23;").empty());
+    // A branch that also adds a taken index fails: union-unwaited, rebuild-unroute, held-unroute, drawn-held, stack-raster.
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 22;").size() == 1u);
-    // R7 residual review N1 took 21 (held-unroute): a branch that also adds 21 fails.
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 21;").size() == 1u);
-    // R7 residual review 2 took 20 (drawn-held): a branch that also adds 20 fails.
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 20;").size() == 1u);
-    // G43b review item 1 took 18 (stack-raster): an R7-style branch that also adds 18 now fails.
-    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 18;").size() == 1u);
-    // R7 took 19 (no-full-twins) after the G43b merge: a third branch adding 19 fails too.
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 19;").size() == 1u);
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 18;").size() == 1u);
 }

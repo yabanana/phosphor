@@ -23,7 +23,6 @@ Validation Enabled
 ^TRANSPARENCY-ACTIVATION frame 
 ^TRANSPARENCY-ROUTE-HOLD edits [0-9]+ \| placements [0-9]+ \| held-last [0-9]+$
 ^\[WARN\].*Transparent order kernel .* threads per threadgroup, needs 
-^\[WARN\].*overflow skip not served \(skip pipeline not final\)
 ^PARTICLES checks [0-9]+ \| failures 0 \| PASS$
 ^PARTICLES frame [0-9]+ step [0-9]+ \| count ok \| order ok \| drops ok \| state ok( \([0-9]+ skipped: depth collision\))? \| sort ok \(slices [0-9]+, control [0-9]+\) \| PASS$
 ^PARTICLES frame [0-9]+ step [0-9]+ \| count ok \| order ok \| drops ok \| state ok( \([0-9]+ skipped: depth collision\))? \| sort ok \(identity\) \| PASS$

@@ -38,7 +38,7 @@ SUPPORT = ["oit-planes-1@overflow-opaque", "oit-planes-2@overflow-opaque", "oit-
 LIT = ["oit-planes-4/light=1", "oit-planes-4/light=1/bg=1"]
 OVERFLOW_TOKENS = ["--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"]
 
-CONTROL_LOG = ("[WARN] [2026-11-27 00:00:00] src/renderer/overflow_skip.cpp:117: Visibility overflow fallback: overflow skip not "
+CONTROL_LOG = ("[WARN] [2026-11-27 00:00:00] src/app/engine_f16_oit.cpp:36: Overflow passes: overflow skip not "
                "served (--debug-transparency-corrupt overflow-opaque); transparent instances are drawn opaque by this pass if the "
                "frame overflows\n")
 SKIP_LOG = ("[WARN] [2026-11-27 00:00:00] x.cpp:1: Visibility overflow fallback: overflow skip not served (skip pipeline not "

@@ -222,8 +222,9 @@ public:
     /// the retarget's remembered set and the threads warning read; transparentKernelThreads(i) is kernel i's threads per threadgroup.
     [[nodiscard]] TransparentKernelSets::Set transparentKernelSet() const;
     [[nodiscard]] static u32 transparentKernelThreads(size_t i);
-    /// This frame runs the transparent kernels (FrameParams::transparentList and transparentKernelsReady()).
-    [[nodiscard]] bool transparentListEnabled() const { return frame_.transparentList; }
+    /// The list bits this frame's transparent kernels run with; 0 when they do not run (FrameParams::transparentList and
+    /// transparentKernelsReady()).
+    [[nodiscard]] u32 transparentFrameBits() const { return frame_.transparentList ? tKernelBits_ : 0u; }
     /// The frame slot ran the transparent kernels (for the self-check readback).
     [[nodiscard]] bool transparentSlotEnabled(u32 slot) const { return tSlotEnabled_[slot]; }
     /// The lists of a frame slot.

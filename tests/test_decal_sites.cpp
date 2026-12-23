@@ -437,26 +437,11 @@ std::vector<std::string> hookProblems(const std::string& text) {
 }
 
 // (d): the code lines of the decal module.
-constexpr std::array<std::string_view, 22> kModuleCode = {"#pragma clang diagnostic ignored \"-Wmodules-import-nested-redundant\"",
+constexpr std::array<std::string_view, 7> kModuleCode = {"#pragma clang diagnostic ignored \"-Wmodules-import-nested-redundant\"",
                                                           "#define PHOSPHOR_DECAL_MODULE 1",
                                                           "#include <metal_stdlib>",
                                                           "namespace phx_decal {",
                                                           "#include \"forward.metal\"",
-                                                          "#include \"renderer/transparent_candidates.h\"",
-                                                          "#define SFV_VC 0",
-                                                          "#define SFV_OUT SurfaceVertexOutTskip",
-                                                          "#define SFV_NAME(x) x",
-                                                          "#include \"forward_overflow_skip.inc\"",
-                                                          "#undef SFV_VC",
-                                                          "#undef SFV_OUT",
-                                                          "#undef SFV_NAME",
-                                                          "#define SFV_VC 1",
-                                                          "#define SFV_OUT SurfaceVertexOutVCTskip",
-                                                          "#define SFV_NAME(x) x##_vc",
-                                                          "#include \"forward_overflow_skip.inc\"",
-                                                          "#undef SFV_VC",
-                                                          "#undef SFV_OUT",
-                                                          "#undef SFV_NAME",
                                                           "#include \"visibility_resolve.metal\"",
                                                           "}"};
 
