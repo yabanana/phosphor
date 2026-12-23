@@ -4,6 +4,7 @@
 #include "renderer/scene_extract.h"
 #include "scene/scene_builder.h"
 #include "scene/terrain_textures.h"
+#include "testbench/sun.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -61,14 +62,6 @@ bool parseFloat(std::string_view text, float& out) {
     if (end != copy.c_str() + copy.size() || !std::isfinite(v)) return false;
     out = v;
     return true;
-}
-
-glm::quat orientLight(glm::vec3 towardLight) {
-    const glm::vec3 direction = -glm::normalize(towardLight), forward(0, 0, -1);
-    const float cosine = std::clamp(glm::dot(forward, direction), -1.0f, 1.0f);
-    if (cosine > 0.999999f) return glm::quat(1, 0, 0, 0);
-    if (cosine < -0.999999f) return glm::angleAxis(pi, glm::vec3(0, 1, 0));
-    return glm::angleAxis(std::acos(cosine), glm::normalize(glm::cross(forward, direction)));
 }
 
 u32 upload(TextureManager& textures, const terrain::Image& image, bool sRGB) {
@@ -613,8 +606,7 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
     }
 
     const glm::vec3 sun = towardSun(o);
-    if (glm::dot(sun, sun) > 0.0f)
-        spawn(ecs, Trs{.rotation = orientLight(sun)}.matrix(), LightComponent{.intensity = SunIrradiance});
+    if (glm::dot(sun, sun) > 0.0f) spawnSun(ecs, sun, SunIrradiance);
     LOG_INFO("TerrainFixture: %s (%s textures, %u entities)", scenario_.c_str(), texturesDir_.empty() ? "procedural" : "CC0", ecs.entityCount());
 }
 } // namespace phosphor

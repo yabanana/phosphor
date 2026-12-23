@@ -4,6 +4,7 @@
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
 #include "scene/scene_builder.h"
+#include "testbench/sun.h"
 
 #include <algorithm>
 #include <array>
@@ -648,7 +649,6 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
     }
 
     const auto instance = [&](const MeshData& mesh, const Trs& pose, u32 material) { return addInstance(ecs, scene, addMesh(scene, mesh), pose, material); };
-    const auto sunPose = [](glm::vec3 direction) { return Trs{.rotation = glm::quatLookAt(direction, glm::vec3(0.0f, 1.0f, 0.0f))}.matrix(); };
 
     if (spec_.floor)
         instance(ProceduralMeshes::generatePlane(8.0f, 8.0f, 32, 32), {}, addLitMaterial(scene, "decal-floor", 0.8f, 0.0f));
@@ -755,8 +755,7 @@ void DecalValidation::clipStep(ECS& ecs) {
         return;
     }
     const DecalRigDecal& d = spec_.decals.front();
-    ecs.getComponent<TransformComponent>(decals_.front()).worldMatrix =
-        Trs{{clipCentreX(updates_), d.centre.y, d.centre.z}, d.rotation, d.size}.matrix();
+    setLocal(ecs, decals_.front(), Trs{{clipCentreX(updates_), d.centre.y, d.centre.z}, d.rotation, d.size}.matrix());
 }
 
 CameraSetup DecalValidation::getDefaultCamera() const {

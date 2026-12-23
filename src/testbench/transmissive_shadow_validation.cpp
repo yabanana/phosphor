@@ -1,6 +1,7 @@
 #include "testbench/transmissive_shadow_validation.h"
 #include "renderer/material_description.h"
 #include "scene/scene_builder.h"
+#include "testbench/sun.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -20,16 +21,6 @@ constexpr std::array<std::string_view, 6> kIndirect{"transmissive-shadow-gi-pane
 constexpr std::array<std::string_view, 4> kBlended{"coverage-shadow-panes-sun", "coverage-shadow-opaque-twin", "blend-ghost", "blend-ghost-none"};
 // F16 closure round (decision D12, coverage gap): the ghost rig without a room, so the F14 clock sun reaches the froxels the pane could shadow.
 constexpr std::array<std::string_view, 2> kOpenGhost{"blend-ghost-open", "blend-ghost-open-none"};
-constexpr float pi = 3.14159265358979323846f;
-
-glm::quat orientLight(glm::vec3 towardLight) {
-    // Same convention as the material fixtures: local -Z through the entity matrix is the direction the light travels.
-    const glm::vec3 direction = -glm::normalize(towardLight), forward(0, 0, -1);
-    const float cosine = std::clamp(glm::dot(forward, direction), -1.0f, 1.0f);
-    if (cosine > 0.999999f) return glm::quat(1, 0, 0, 0);
-    if (cosine < -0.999999f) return glm::angleAxis(pi, glm::vec3(0, 1, 0));
-    return glm::angleAxis(std::acos(cosine), glm::normalize(glm::cross(forward, direction)));
-}
 
 // A horizontal thin-walled pane (one quad facing +Y, double sided: it is seen from below by the shadow rays).
 ShadowCaster thinPane(float x, float side, glm::vec3 tint) {
@@ -421,7 +412,7 @@ void TransmissiveShadowValidation::setup(ECS& ecs, GpuScene& scene, TextureManag
                                               .material = std::move(material),
                                               .isStatic = true}));
     }
-    if (s.sun) sun_ = spawn(ecs, Trs{.rotation = orientLight(s.towardSun)}.matrix(), LightComponent{.intensity = s.sunIrradiance});
+    if (s.sun) sun_ = spawnSun(ecs, s.towardSun, s.sunIrradiance);
     for (const ShadowPointLight& point : s.pointLights)
         pointLights_.push_back(spawn(ecs, Trs{.position = point.position}.matrix(),
                                      LightComponent{.type = LightType::Point, .intensity = point.intensity, .range = point.range}));

@@ -4,6 +4,7 @@
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
 #include "scene/scene_builder.h"
+#include "testbench/sun.h"
 
 #include <algorithm>
 #include <array>
@@ -523,7 +524,6 @@ void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
         spawn(ecs, scene, {.mesh = mesh, .local = pose.matrix(), .material = LibraryMaterial{material}, .isStatic = true});
     };
     // The lights come after every instance (a light entity takes no SceneStore slot).
-    auto sunPose = [](glm::vec3 direction) { return Trs{.rotation = glm::quatLookAt(direction, glm::vec3(0.0f, 1.0f, 0.0f))}.matrix(); };
     if (s.floor) instance(quad, {{}, minusNinetyAboutX(), {10.0f, 10.0f, 1.0f}}, addUnlitMaterial(scene, "particles-floor", kSurfaceColour));
     if (s.backdrop)
         instance(quad, {.position = {0.0f, 1.5f, -3.0f}, .scale = {12.0f, 7.0f, 1.0f}}, addUnlitMaterial(scene, "particles-backdrop", kSurfaceColour));
@@ -562,10 +562,8 @@ void ParticleValidation::update(float, ECS& ecs) {
     if (script_.spec().late && !script_.created() && updates_ == LateCreationFrame + 1) script_.createEmitters(ecs);
     if (script_.spec().createFrame != 0 && !script_.created() && updates_ == script_.spec().createFrame + 1)
         script_.createEmitters(ecs); // ticket 34
-    if (clipSun_ != INVALID_ENTITY) { // F16 ticket 35b: the clip's sun at this frame's step index (setSimulationStep ran before update)
-        ecs.getComponent<TransformComponent>(clipSun_).worldMatrix =
-            Trs{.rotation = glm::quatLookAt(clipLightDirection(step_), glm::vec3(0.0f, 1.0f, 0.0f))}.matrix();
-    }
+    if (clipSun_ != INVALID_ENTITY) // the clip's sun at this frame's step index (setSimulationStep ran before update)
+        setLocal(ecs, clipSun_, sunPose(clipLightDirection(step_)));
     script_.beforeStep(ecs, step_);
 }
 

@@ -1,6 +1,7 @@
 #include "testbench/glass_receiver_validation.h"
 #include "renderer/material_description.h"
 #include "scene/scene_builder.h"
+#include "testbench/sun.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -13,15 +14,6 @@ namespace {
 constexpr std::array<std::string_view, 4> kAll{"glass-receiver-stack", "glass-receiver-single", "glass-btdf-sun", "glass-btdf-point"};
 constexpr float pi = 3.14159265358979323846f;
 constexpr glm::vec3 kTint{0.4f, 0.9f, 0.45f};
-
-glm::quat orientLight(glm::vec3 towardLight) {
-    // Same convention as the material fixtures: local -Z through the entity matrix is the direction the light travels.
-    const glm::vec3 direction = -glm::normalize(towardLight), forward(0, 0, -1);
-    const float cosine = std::clamp(glm::dot(forward, direction), -1.0f, 1.0f);
-    if (cosine > 0.999999f) return glm::quat(1, 0, 0, 0);
-    if (cosine < -0.999999f) return glm::angleAxis(pi, glm::vec3(0, 1, 0));
-    return glm::angleAxis(std::acos(cosine), glm::normalize(glm::cross(forward, direction)));
-}
 
 // Camera 38 degrees above the horizontal, the sun at the mirror direction (also 38 degrees above the horizontal, on the other side of the
 // vertical): the sun reflection of every horizontal pane falls on the camera.  A: a tinted-clear pane (0, 1.0, z in [-2.5, 0]); B: a rough tinted
@@ -137,7 +129,7 @@ void GlassReceiverValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& t
                                  .material = MaterialComponent{.baseColorFactor = {0.0f, 0.0f, 0.0f, 1.0f}, .roughnessFactor = 1.0f},
                                  .isStatic = true});
     if (s.sun)
-        light_ = spawn(ecs, Trs{.rotation = orientLight(s.towardSun)}.matrix(), LightComponent{.intensity = s.sunIrradiance});
+        light_ = spawnSun(ecs, s.towardSun, s.sunIrradiance);
     else if (s.point)
         light_ = spawn(ecs, Trs{.position = s.pointPosition}.matrix(),
                        LightComponent{.type = LightType::Point, .intensity = s.pointIntensity, .range = 100.0f});

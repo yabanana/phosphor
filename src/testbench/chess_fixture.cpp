@@ -4,6 +4,7 @@
 #include "renderer/material_description_io.h"
 #include "scene/gltf_loader.h"
 #include "scene/scene_builder.h"
+#include "testbench/sun.h"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -29,15 +30,6 @@ bool parseFloat(std::string_view text, float& out) {
     if (end != copy.c_str() + copy.size() || !std::isfinite(v)) return false;
     out = v;
     return true;
-}
-
-glm::quat orientLight(glm::vec3 towardLight) {
-    // Same convention as the other fixtures: local -Z through the entity matrix is the direction the light travels.
-    const glm::vec3 direction = -glm::normalize(towardLight), forward(0, 0, -1);
-    const float cosine = std::clamp(glm::dot(forward, direction), -1.0f, 1.0f);
-    if (cosine > 0.999999f) return glm::quat(1, 0, 0, 0);
-    if (cosine < -0.999999f) return glm::angleAxis(pi, glm::vec3(0, 1, 0));
-    return glm::angleAxis(std::acos(cosine), glm::normalize(glm::cross(forward, direction)));
 }
 
 bool hiddenPiece(const std::string& material) {
@@ -284,7 +276,7 @@ void ChessFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
     const CameraSetup view = camera(options_);
     const glm::vec3 sun = options_.mask ? glm::normalize(view.position - view.target) : towardSun(options_);
     if (glm::dot(sun, sun) > 0.0f)
-        spawn(ecs, Trs{.rotation = orientLight(sun)}.matrix(), LightComponent{.intensity = options_.mask ? pi : SunIrradiance});
+        spawnSun(ecs, sun, options_.mask ? pi : SunIrradiance);
     LOG_INFO("ChessFixture: %s on '%s' (%u entities)", scenario_.c_str(), scenePath_.c_str(), ecs.entityCount());
 }
 } // namespace phosphor
