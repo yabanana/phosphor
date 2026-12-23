@@ -43,78 +43,64 @@ using Names = std::vector<std::string>;
 
 } // namespace
 
-TEST_CASE("FileWatcher: first poll is a baseline") {
+TEST_CASE("FileWatcher: the files present at the start are no change") {
     TempDir d;
     writeFile(d.path / "a.metal", "x");
     FileWatcher w(d.str(), {".metal"});
-    CHECK_FALSE(w.poll());
-    CHECK(w.changed().empty());
-    CHECK_FALSE(w.poll());
-    CHECK(w.directory() == d.str());
+    CHECK(w.poll().empty());
 }
 
 TEST_CASE("FileWatcher: added, modified (size), modified (mtime), removed") {
     TempDir d;
     FileWatcher w(d.str(), {".metal", ".h"});
-    CHECK_FALSE(w.poll());
 
     writeFile(d.path / "b.metal", "1");
     writeFile(d.path / "a.h", "1");
-    CHECK(w.poll());
-    CHECK(w.changed() == Names{"a.h", "b.metal"}); // sorted
-    CHECK_FALSE(w.poll());
+    CHECK(w.poll() == Names{"a.h", "b.metal"}); // sorted
+    CHECK(w.poll().empty());
 
     writeFile(d.path / "b.metal", "12345"); // size change
-    CHECK(w.poll());
-    CHECK(w.changed() == Names{"b.metal"});
-    CHECK_FALSE(w.poll());
+    CHECK(w.poll() == Names{"b.metal"});
+    CHECK(w.poll().empty());
 
     // Same size, explicit mtime bump.
     const auto t = fs::last_write_time(d.path / "a.h");
     fs::last_write_time(d.path / "a.h", t + std::chrono::seconds(10));
-    CHECK(w.poll());
-    CHECK(w.changed() == Names{"a.h"});
-    CHECK_FALSE(w.poll());
+    CHECK(w.poll() == Names{"a.h"});
+    CHECK(w.poll().empty());
 
     fs::remove(d.path / "b.metal");
-    CHECK(w.poll());
-    CHECK(w.changed() == Names{"b.metal"});
-    CHECK_FALSE(w.poll());
-    CHECK(w.changed().empty());
+    CHECK(w.poll() == Names{"b.metal"});
+    CHECK(w.poll().empty());
 }
 
 TEST_CASE("FileWatcher: extension filter, only regular files") {
     TempDir d;
     FileWatcher w(d.str(), {".metal"});
-    CHECK_FALSE(w.poll());
 
     writeFile(d.path / "x.txt", "1");
     writeFile(d.path / "y.METAL", "1"); // case-sensitive
     writeFile(d.path / "metal", "1");
     fs::create_directories(d.path / "sub.metal"); // directory with matching name
-    CHECK_FALSE(w.poll());
+    CHECK(w.poll().empty());
 
     writeFile(d.path / "ok.metal", "1");
-    CHECK(w.poll());
-    CHECK(w.changed() == Names{"ok.metal"});
+    CHECK(w.poll() == Names{"ok.metal"});
 }
 
 TEST_CASE("rf.62.watcher_sees_subdirectories") {
     TempDir d;
     fs::create_directories(d.path / "sub");
     FileWatcher w(d.str(), {".metal"});
-    CHECK_FALSE(w.poll());
 
     writeFile(d.path / "sub" / "z.metal", "1");
-    CHECK(w.poll());
-    CHECK(w.changed() == Names{"sub/z.metal"});
+    CHECK(w.poll() == Names{"sub/z.metal"});
 
     // An editor's save: a temporary file renamed over the source is one change.
     writeFile(d.path / "sub" / "z.metal.tmp", "12");
     fs::rename(d.path / "sub" / "z.metal.tmp", d.path / "sub" / "z.metal");
-    CHECK(w.poll());
-    CHECK(w.changed() == Names{"sub/z.metal"});
-    CHECK_FALSE(w.poll());
+    CHECK(w.poll() == Names{"sub/z.metal"});
+    CHECK(w.poll().empty());
 }
 
 TEST_CASE("FileWatcher: an unreadable subdirectory is no change") {
@@ -123,26 +109,23 @@ TEST_CASE("FileWatcher: an unreadable subdirectory is no change") {
     writeFile(d.path / "a.metal", "1");
     writeFile(d.path / "sub" / "b.metal", "1");
     FileWatcher w(d.str(), {".metal"});
-    CHECK_FALSE(w.poll());
 
     fs::permissions(d.path / "sub", fs::perms::none);
-    CHECK_FALSE(w.poll());
-    CHECK(w.changed().empty());
+    CHECK(w.poll().empty());
+    FileWatcher late(d.str(), {".metal"}); // no baseline: the files count as added when they can be read
     fs::permissions(d.path / "sub", fs::perms::owner_all);
-    CHECK_FALSE(w.poll());
+    CHECK(w.poll().empty());
+    CHECK(late.poll() == Names{"a.metal", "sub/b.metal"});
 }
 
 TEST_CASE("FileWatcher: missing directory") {
     TempDir d(false); // not created
     FileWatcher w(d.str(), {".metal"});
-    CHECK_FALSE(w.poll());
-    CHECK_FALSE(w.poll());
-    CHECK(w.changed().empty());
+    CHECK(w.poll().empty());
 
     fs::create_directories(d.path);
     writeFile(d.path / "late.metal", "1");
-    CHECK(w.poll());
-    CHECK(w.changed() == Names{"late.metal"});
+    CHECK(w.poll() == Names{"late.metal"});
 }
 
 TEST_CASE("runProcess: output and exit code") {

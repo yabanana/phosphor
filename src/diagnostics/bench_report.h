@@ -271,7 +271,7 @@ struct DecalsReport {
     u64         deferredFramesTotal = 0, unappliedOverflowFramesTotal = 0, checks = 0, checkFailures = 0;
 };
 // F16 (schema 13): GpuMemory per MemoryCategory at the last measured frame and the maximum over the measured frames.  Present in
-// every report (zeros when nothing was sampled); the JSON keys are f16MemoryCategoryKey() (diagnostics/f16_report_state.h).
+// every report (zeros when nothing was sampled); the JSON keys are memoryCategoryInfo().key.
 struct MemoryCategoryReport {
     u64 bytesLast = 0, bytesMax = 0;
     u32 countLast = 0;
