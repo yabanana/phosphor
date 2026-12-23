@@ -26,9 +26,11 @@ TEST_CASE("memory budget: tier name from the device name") {
 TEST_CASE("memory budget: category shares cover the engine budget") {
     float total = 0.0f;
     for (u32 c = 0; c < MEMORY_CATEGORY_COUNT; ++c) {
-        const float s = memoryCategoryInfo(static_cast<MemoryCategory>(c)).share;
-        CHECK(s > 0.0f);
-        total += s;
+        const MemoryCategoryInfo info = memoryCategoryInfo(static_cast<MemoryCategory>(c));
+        CHECK(info.share > 0.0f);
+        total += info.share;
+        CHECK(info.tracyPool == std::string("GPU ") + info.name);
+        CHECK(info.tracyHeapPool == std::string("GPU heap ") + info.name);
     }
     CHECK(total == doctest::Approx(1.0f));
 }
