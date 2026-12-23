@@ -1145,6 +1145,12 @@ struct GPURadianceCacheEntry {
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPURadianceCacheEntry) == 40, "GPURadianceCacheEntry layout");
 
+// What a probe ray offers to the cache. A null normal offers nothing.
+struct GPURadianceCacheSample {
+    float position[3], normal[3], radiance[3];
+};
+PHOSPHOR_STATIC_ASSERT(sizeof(GPURadianceCacheSample) == 36, "GPURadianceCacheSample layout");
+
 // F12 diffuse reconnection reservoir uses SECONDARY AREA measure. Fresnel/specular
 // paths are excluded explicitly. sourceProposalArea records the selected path's
 // original area density; it is diagnostic and is not substituted for W on reuse.

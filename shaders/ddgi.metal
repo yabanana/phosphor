@@ -16,7 +16,7 @@ kernel void ddgi_trace(instance_acceleration_structure as [[buffer(0)]],
                        const device GPUMaterial* materials [[buffer(9)]],
                        const device DITextureHandle* textures [[buffer(10)]],
                        const device GPULight* lights [[buffer(11)]],
-                       device GPUGiReservoir* candidates [[buffer(12)]],
+                       device GPURadianceCacheSample* candidates [[buffer(12)]],
                        const device GPUSampledLight* sampled [[buffer(13)]],
                        constant GPUProbeTraceExtra& extra [[buffer(14)]],
                        const device GPUEmissiveSurface* emissive [[buffer(16)]],
@@ -34,7 +34,7 @@ kernel void ddgi_trace(instance_acceleration_structure as [[buffer(0)]],
     GPUProbeRay output{};output.direction[0]=direction.x;output.direction[1]=direction.y;output.direction[2]=direction.z;
     output.distance=p.maxDistance;
     float3 L=hit.hit?float3(0.0f):giEscapeRadiance(p); // an escaped ray returns the declared environment (ownership rule: gi_common.h)
-    GPUGiReservoir candidate{};
+    GPURadianceCacheSample candidate{};
     float3 point,normal;GiMaterial material;
     if(hit.hit && rtSurface(hit,instances,meshes,vertices,indices,p.slotCount,p.meshCount,point,normal) &&
         giMaterial(hit,p,instances,meshes,vertices,indices,materials,textures,material)) {
@@ -42,16 +42,13 @@ kernel void ddgi_trace(instance_acceleration_structure as [[buffer(0)]],
         output.backface=backface?1u:0u;output.distance=backface?-max(hit.t,1e-8f):hit.t;
         if(dot(normal,-direction)<0.0f) normal=-normal;
         uint seed=giHash(tid^giHash(p.frameIndex)^extra.frameSeed);
-        L=backface?float3(0.0f):giSecondaryRadiance(point,normal,material,as,ift,instances,p,lights,materials,textures,sampled,emissive,extra,seed,states,irradiance,moments);
+        L=backface?float3(0.0f):giSecondaryRadiance(point,normal,material.diffuse,as,ift,instances,p,lights,materials,textures,sampled,emissive,extra,seed,states,irradiance,moments);
         if(!backface) {
             for(uint i=0;i<3u;++i) {candidate.position[i]=point[i];candidate.normal[i]=normal[i];
                 candidate.radiance[i]=L[i];}
-            candidate.proposalSolidAngle=1.0f/(4.0f*M_PI_F);
-            candidate.proposalArea=candidate.proposalSolidAngle*max(0.0f,dot(normal,-direction))/max(hit.t*hit.t,1e-12f);
-            candidate.flags=GI_SAMPLE_VALID;candidate.slot=hit.slot;candidate.instanceGeneration=hit.generation;
         }
     }
-    if(!all(isfinite(L))) {L=0.0f;candidate.flags=0u;}
+    if(!all(isfinite(L))) {L=0.0f;candidate={};}
     output.radiance[0]=L.x;output.radiance[1]=L.y;output.radiance[2]=L.z;
     rays[tid]=output;candidates[tid]=candidate;
 }

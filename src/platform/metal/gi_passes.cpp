@@ -85,7 +85,7 @@ struct GiPasses::Impl {
         distWidth=config.counts.x*(config.distanceTexels+2);distHeight=config.counts.y*config.counts.z*(config.distanceTexels+2);
         previousIrr=lighting::texture(c,irrWidth,irrHeight,MTL::PixelFormatRGBA32Float,"DDGI previous irradiance");nextIrr=lighting::texture(c,irrWidth,irrHeight,MTL::PixelFormatRGBA32Float,"DDGI next irradiance");
         previousDist=lighting::texture(c,distWidth,distHeight,MTL::PixelFormatRG32Float,"DDGI previous distance moments");nextDist=lighting::texture(c,distWidth,distHeight,MTL::PixelFormatRG32Float,"DDGI next distance moments");
-        for(auto& f:slots){f.rays=lighting::buffer(c,rayCount*sizeof(GPUProbeRay),"DDGI radiance distance rays");f.cacheCandidates=lighting::buffer(c,rayCount*sizeof(GPUGiReservoir),"DDGI cache radiance candidates");}
+        for(auto& f:slots){f.rays=lighting::buffer(c,rayCount*sizeof(GPUProbeRay),"DDGI radiance distance rays");f.cacheCandidates=lighting::buffer(c,rayCount*sizeof(GPURadianceCacheSample),"Radiance cache samples");}
         atlasValid=false;++sceneRevision;++materialRevision;++geometryGeneration;++radianceGeneration;++graphVersion;lastGeometry={~u64{0},0,0};lastSignal={~u64{0},0,0,0,0,0};for(u32 v=0;v<4;++v)history.invalidate(v,"GI scene load");
     }
     // A mode that reads no reservoir of a kind still binds it: the independent checker declares them all.
@@ -125,7 +125,7 @@ struct GiPasses::Impl {
     void traceTable(MTL4::ArgumentTable* t){auto r=rt.traceResources(frame.slot);t->setAddress(paramsAddress,1);t->setAddress(states->gpuAddress(),2);t->setAddress(r.instances->gpuAddress(),5);t->setAddress(r.meshes->gpuAddress(),6);t->setAddress(r.vertices->gpuAddress(),7);t->setAddress(r.indices->gpuAddress(),8);t->setAddress(r.materials->gpuAddress(),9);t->setAddress(r.textures->gpuAddress(),10);t->setAddress(scene.lightsAddress(),11);t->setAddress(direct.lightsBuffer()->gpuAddress(),13);t->setAddress(extraAddress,14);t->setAddress(cache->gpuAddress(),15);t->setAddress(direct.emittersBuffer()->gpuAddress(),16);}
     void add(rg::RenderGraph& g){using namespace rg;auto& f=slots[frame.slot];
         stateRef=g.importBuffer("DDGI states",{states->length()},ImportContentsDefined|ImportOutput);cacheRef=g.importBuffer("Radiance cache",{cache->length()},ImportContentsDefined|ImportOutput);
-        raysRef=g.importBuffer("DDGI rays",{f.rays->length()},ImportPerFrame);cacheCandidatesRef=g.importBuffer("DDGI outgoing cache candidates",{f.cacheCandidates->length()},ImportPerFrame);
+        raysRef=g.importBuffer("DDGI rays",{f.rays->length()},ImportPerFrame);cacheCandidatesRef=g.importBuffer("Radiance cache samples",{f.cacheCandidates->length()},ImportPerFrame);
         freshRef=g.importBuffer("GI candidate reservoirs",{f.fresh->length()},ImportPerFrame);temporalRef=g.importBuffer("GI temporal reservoirs",{views.at(frame.view).next->length()},ImportOutput);spatialRef=g.importBuffer("GI spatial reservoirs",{f.spatial->length()},ImportPerFrame);
         historyRef=g.importBuffer("GI reservoirs per view",{views.at(frame.view).previous->length()},ImportContentsDefined|ImportOutput);
         previousIrrRef=g.importTexture("DDGI previous irradiance",{Format::RGBA32Float,irrWidth,irrHeight},ImportContentsDefined|ImportOutput);

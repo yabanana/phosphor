@@ -95,7 +95,7 @@ constant uint GI_SLOT_ESCAPED=~0u;
 
 // F15.4 (ticket 23): the layer stack's blended base parameters at a secondary hit.  ONE helper (shaders/layer_resolve.h, the code of the primary
 // resolve) for GI, reflection and probe-capture hits: level-0 sampling of the mask (clamped) and of every layer texture at uv * uvScale.  A
-// stack's feature blocks are not evaluated at secondary hits (no material's are: declared reduction of ADR-0002), its emission is.
+// stack's feature blocks are not evaluated at secondary hits (no material's are: declared reduction of ADR-0002); its emission is, for reflection and probe-capture hits.
 struct LayerLod0Samples {
     static bool transforms() { return true; }
     template <typename T>
@@ -163,7 +163,7 @@ inline float3 giShadowTransmittance(float3 point,float3 geometricNormal,float3 w
 // Radiance reflected by a secondary diffuse hit. Area integrals include both
 // emitter cosine and the 1/(selection-PMF * area-PDF). The emission of the hit
 // itself is left out: direct lighting samples the emitters.
-inline float3 giSecondaryRadiance(float3 point,float3 normal,GiMaterial material,
+inline float3 giSecondaryRadiance(float3 point,float3 normal,float3 diffuse,
                                   instance_acceleration_structure as,intersection_function_table<triangle_data,instancing> ift,
                                   const device GPUInstance* instances,constant GPUProbeGridParams& p,
                                   const device GPULight* lights,const device GPUMaterial* materials,const device DITextureHandle* textures,
@@ -213,5 +213,5 @@ inline float3 giSecondaryRadiance(float3 point,float3 normal,GiMaterial material
             if(any(transmittance>0.0f)) E+=diIncident(sample)*cosN*inversePdf*transmittance;
         }
     }
-    return material.diffuse*max(E,0.0f)/M_PI_F;
+    return diffuse*max(E,0.0f)/M_PI_F;
 }

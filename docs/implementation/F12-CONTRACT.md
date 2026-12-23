@@ -29,8 +29,8 @@ explicitly choose/configure the same physical sky for a reference experiment.
 
 The secondary material reduction is deliberately diffuse:
 baseColorFactor * half(filtered base RGB) * (1 - clamp(metallicFactor *
-half(filtered MR.b))), Lambertian / pi; same emissive factor and half(filtered
-emissive texel), LOD0, MASK alpha via F9. Normal maps/specular/caustics are
+half(filtered MR.b))), Lambertian / pi, LOD0, MASK alpha via F9. The emission of
+the hit is left out: direct lighting samples it. Normal maps/specular/caustics are
 outside this diffuse GI estimator. The original full material is still exported.
 
 ## Resource and shader ABI
@@ -39,11 +39,12 @@ Shared layouts appended to gpu_types.h:
 
 | Type | Size | Meaning |
 |---|---:|---|
-| GPUProbeGridParams | 176 B | 11 scalar blocks, grid/preset/scene/view/cache epochs |
+| GPUProbeGridParams | 184 B | 11 scalar blocks, grid/preset/scene/view/cache epochs |
 | GPUProbeState | 32 B | bounded WORLD offset, state, generation, active age |
 | GPUProbeRay | 32 B | unit direction, signed distance, reflected linear radiance |
 | GPUProbeTraceExtra | 32 B | sampledLightCount, cacheUpdateCount, cacheCandidateCount, frameSeed, sunAngularRadius+pad |
 | GPURadianceCacheEntry | 40 B | full spatial/normal key, RGB radiance, age/cache epoch |
+| GPURadianceCacheSample | 36 B | point, normal and reflected radiance of a probe ray; a null normal is no sample |
 | GPUGiReservoir | 104 B | secondary area sample, source guides, sum/M/W, view epoch |
 
 All textures and buffers originate in GpuMemory. No shader allocates storage.
