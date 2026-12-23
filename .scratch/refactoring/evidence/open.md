@@ -4,17 +4,18 @@ Che cosa resta dopo l'unione dei ticket 40a, 60b, 79, 83 e 91. Un punto chiuso s
 
 ## Rilievi
 
-167 id in `../03-problemi.md`: 123 con il codice integrato, 21 aperti, 6 declinati, 17 senza intervento.
+167 id in `../03-problemi.md`: 122 con il codice integrato, 22 aperti, 6 declinati, 17 senza intervento.
 
 | Aperti | Ticket |
 |---|---|
 | L08-01, L09-04 | 45a |
+| L03-12 | 79: `gpu_scene_buffers.cpp:131` e `:164` costruiscono due volte lo stesso descrittore ICB |
 | L10-02 | 46 |
 | L06-07, L06-08, L06-11 | 65, 65a |
 | L01-08, L01-11, L01-13 | 74, 74a |
 | L12-04, L12-06 | 75b |
 | L08-13 | 81 |
-| L10-12 | 83: resta il parametro ignorato di `transparentListRuns` |
+| L10-12 | 83: restano il parametro ignorato di `transparentListRuns`, i campi `pendingRasterVolumeInstances` e `heldFeatureUnion`, che nessuno legge dai fatti, e `lightLimit`, che nessuno shader usa |
 | L06-09 | 85, 85a |
 | L14-08, L14-10 | 93 |
 | L06-10, L09-07, L14-09 | 94 |
@@ -23,6 +24,8 @@ Che cosa resta dopo l'unione dei ticket 40a, 60b, 79, 83 e 91. Un punto chiuso s
 
 - **Declinati:** L01-04 (D06), L04-05, L04-06 e L04-10 (D12), L05-04 (D07), L05-07 (D09).
 - **Senza intervento:** L03-09, L05-08, L05-09, L05-12, L08-10, L09-09, L10-07, L10-09, L10-13, L10-15, L11-03, L11-10, L12-05, L13-05, L13-07, L13-08, L14-12. Il motivo è in `../review/`; manca la conferma del proprietario.
+
+Le revisioni di recupero hanno aggiunto altri ticket: [follow-ups.md](follow-ups.md).
 
 ## Decisioni del proprietario
 
@@ -35,9 +38,7 @@ Che cosa resta dopo l'unione dei ticket 40a, 60b, 79, 83 e 91. Un punto chiuso s
 - **`hizViewParams_`** (`mesh_renderer.cpp`) è un solo buffer riscritto a ogni frame mentre la GPU può leggerlo. Solo con `--debug-view hiz`.
 - **Scritture non controllate alla chiusura del file:** `offline_reference.cpp`, `fog_export_files.h`, `linear_capture.cpp`, `direct_lighting_passes.cpp`.
 - **`--debug-opaque-depth`** senza controlli non fallisce e `--debug-post-curves` non è fra gli autocontrolli richiesti.
-- **glTF con indice di mesh o materiale fuori intervallo:** `std::out_of_range` esce dal lettore, senza testo d'errore, e le entità già create restano.
-- **`tools/refactor_identity.py`** accetta una cattura fatta con un altro commit, un albero modificato o un'altra build. La catena contiene un caso: `run-batch2a` (f67c7efe).
-- **`tests/test_cull_math.cpp`:** la tolleranza di 1e-3 px vale per tutte le posizioni e lascia passare un difetto. Serve solo a `FarCamera`.
+- **La catena delle identità contiene una cattura registrata con il commit sbagliato:** `run-batch2a` (f67c7efe).
 
 ## Controlli da rimettere
 

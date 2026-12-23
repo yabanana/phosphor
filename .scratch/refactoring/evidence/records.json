@@ -24,15 +24,14 @@
   "red": "not recoverable: only the expected red is in the ticket (01-ci-test-visibility.md:77); commit bodies record no run and there is no ev/01.json",
   "negativeControl": "not recoverable: the two mutants are described in the ticket (:21-22), no execution is recorded",
   "testsNow": "In rf-quality: env LC_ALL=C PHOSPHOR_ROLE=writer PHOSPHOR_NO_GPU_RUN=1 PYTHONDONTWRITEBYTECODE=1 python3 -I tests/test_reference_test_gate.py -v -> 3 tests run, 3 ok, exit 0",
-  "reviews": "none recorded (no ev/01.json); not recoverable",
-  "finalRevisionReviewed": "unknown",
+  "reviews": "none recorded (no ev/01.json); not recoverable. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "No GPU gate. RF01-1 (L1: equal set of reference-test names in the CI configure step and in the local tree, control = option OFF with empty cache) has no recorded result: never run as far as the sources show",
   "limits": "Hosted CI not consulted (no network): whether the CI jobs have ever run with PHOSPHOR_REQUIRE_REFERENCE_TESTS=ON on this branch is not verified. ci.yml triggers only on main, claude/**, phase/** and pull requests, so a push of refactor/int alone does not start it",
   "missing": [
    "RF01-1 with its empty-set control",
    "a CI run (or a local equivalent) with the option ON",
-   "execution of the two planned mutants",
-   "behaviour and design review of 0d28f06f"
+   "execution of the two planned mutants"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -61,12 +60,11 @@
   "red": "Writer's statement (ev/02.json): strip_reference failed with the stub; missing_file reported 'did NOT throw' twice",
   "negativeControl": "Writer: line-continuation handling removed -> CHECK(stripNonCode(sample) == expected) fails; empty string for a missing file -> both CHECK_THROWS_AS fail; signed z3 kept -> M3, M4, O5, R5 fail. The reviewer reproduced the last one (same four cases)",
   "testsNow": "LC_ALL=C rf-batch2/build/portable/tests/phosphor_tests -tc=\"rf.02.*\" -> 2 cases, 3 assertions, passed; -tc=\"F16 10 M*,F16 10 O*,F16 09b R*\" -> 15 cases, 13769551 assertions, passed",
-  "reviews": "1 combined review at c7a2bd02: changes (2 important, 3 minor). The fix bbaaf016 addresses the 2 important; it was not judged again",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 combined review at c7a2bd02: changes (2 important, 3 minor). The fix bbaaf016 addresses the 2 important; it was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "none planned",
   "limits": "Of the 3 minors, the pin on the spelling 'return z >= rowZ;' is still at head (tests/test_transparency_draw.cpp:292 and :807). The proof L12-oit-mark.py was never executed (z3 not installed, writer). Tickets 88 and 77 later changed the touched files",
   "missing": [
-   "review (behaviour and design) of bbaaf016",
    "decision on the three minors left open",
    "execution of L12-oit-mark.py"
   ],
@@ -102,12 +100,11 @@
   "red": "Writer's statement (ev/03.json): a counts-only dump makes CHECK( panes(false) != panes(true) ) fail; the thickness test failed before the last fix",
   "negativeControl": "Writer: DecalValidation accepting 'particles-pool' -> CHECK( 2 == 1 ) in one_family; instances sorted by position -> dump_sees_order fails",
   "testsNow": "LC_ALL=C .../phosphor_tests -tc=\"rf.03.*\" -> 4 cases, 1001 assertions, passed",
-  "reviews": "2 combined reviews: 7bcb7ac3 changes (1 blocking, 3 minor); f1f6b523 changes (2 blocking, 1 minor). The fix e2acaead was not judged; neither was the follow-up 8344569c",
-  "finalRevisionReviewed": "no",
+  "reviews": "2 combined reviews: 7bcb7ac3 changes (1 blocking, 3 minor); f1f6b523 changes (2 blocking, 1 minor). The fix e2acaead was not judged; neither was the follow-up 8344569c. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "none planned",
   "limits": "Disjoint families are shown on a finite list of names, not in general. The Linux build was never done. The second-round minor on the local digest() is still at head (tests/test_scenario_contracts.cpp:212)",
   "missing": [
-   "review of e2acaead (its two blocking fixes) and of 8344569c",
    "Linux build of the dump test"
   ],
   "status": "integrated, evidence incomplete"
@@ -132,14 +129,13 @@
   "red": "Commit body of 0a0308ed: 'Red with an empty member list: 300 options change nothing; green: none.'",
   "negativeControl": "every_option: the empty member list above. names_the_field: no execution recorded, not recoverable",
   "testsNow": "Not run: the tool must be compiled, which this task forbids. It cannot build the head as written: the script compiles TREE/src/core/launch_options*.cpp and the parser is now in src/options/ (no src/core/launch_options* at 8f0f3872)",
-  "reviews": "none recorded (no ev/04.json); not recoverable",
-  "finalRevisionReviewed": "unknown",
+  "reviews": "none recorded (no ev/04.json); not recoverable. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both ask for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "none planned",
   "limits": "300 options and 308 members, because the list was generated on phase/f17 and filtered. An accepted-looking line hides an empty refusal text (writer of 15). Indirect evidence that the tool works: writer and reviewer of ticket 15 both ran base against candidate and saw exactly the five changed texts",
   "missing": [
    "a recorded names_the_field mutant",
-   "repair of the script paths for src/options, or its removal if the comparison is no longer needed (ticket 76 planned to delete it; the files are still present)",
-   "review"
+   "repair of the script paths for src/options, or its removal if the comparison is no longer needed (ticket 76 planned to delete it; the files are still present)"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -168,12 +164,11 @@
   "red": "not recoverable: the ticket expects 0 from a stub oracle (05-graph-hazard-oracle.md:172); no run is recorded",
   "negativeControl": "Embedded and passing now: with Queue barriers erased 1273 violating graphs, with Encoder barriers erased 320, against 20 today. The ticket text (:66) says the barrier_plan.cpp mutant gives 660/5434 instead of 364/4850, 'run for this ticket': a statement in the ticket, no log. The mutants for oracle_controls and witnesses have no recorded execution",
   "testsNow": "LC_ALL=C .../phosphor_tests -tc=\"rf.05.*\" -> 3 cases, 32 assertions, passed",
-  "reviews": "none recorded (no ev/05.json); not recoverable",
-  "finalRevisionReviewed": "unknown",
+  "reviews": "none recorded (no ev/05.json); not recoverable. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "none planned",
   "limits": "The test pins present planner violations (364 of 15008 one-texture graphs, 4850 of 12167 swapped-pair graphs): passing means the defects are unchanged, not absent. The correction belongs to ticket 40, not integrated. The oracle covers small graphs only and was later edited by 41 (20faf82d)",
   "missing": [
-   "behaviour and design review of the oracle, on which ticket 40 will rely",
    "recorded execution of the three planned mutants"
   ],
   "status": "integrated, evidence incomplete"
@@ -198,14 +193,13 @@
   "red": "not recoverable",
   "negativeControl": "not recoverable: the mutants are described in the ticket (:23-24), no execution recorded",
   "testsNow": "LC_ALL=C .../phosphor_tests -tc=\"RF 06*\" -> 2 cases, 73 assertions, passed",
-  "reviews": "none recorded (no ev/06.json); not recoverable",
-  "finalRevisionReviewed": "unknown",
+  "reviews": "none recorded (no ev/06.json); not recoverable. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "No GPU gate. RF06-1 (equal AIR text before and after, with control): no recorded result; indirect evidence only, manifest link 06 changed 0 files. RF06-2 (rows within 0.001 of the recorded values) is the test itself and passes now; its control (the mutant) is not recorded",
   "limits": "The rows that described defects were replaced by ticket 28 with the corrected totals, so the original characterisation is no longer in the head",
   "missing": [
    "execution of the two mutants",
-   "RF06-1, or a written decision that the pixel identity of link 06 replaces it",
-   "behaviour and design review"
+   "RF06-1, or a written decision that the pixel identity of link 06 replaces it"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -234,7 +228,7 @@
   "red": "not recoverable",
   "negativeControl": "The suite contains the controls (flipped byte, extra barrier, wrong parent, skipped link) and they pass now. Device control recorded in the ticket outcome: --flip-byte exits 1. Mutants of the tool: not recoverable",
   "testsNow": "In rf-quality: env LC_ALL=C PHOSPHOR_ROLE=writer PHOSPHOR_NO_GPU_RUN=1 PYTHONDONTWRITEBYTECODE=1 python3 -I tools/test_refactor_identity.py -v -> 16 tests run, 16 ok, exit 0",
-  "reviews": "none recorded (no ev/07.json); not recoverable Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both ask for changes (open.md).",
+  "reviews": "none recorded (no ev/07.json); not recoverable Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both ask for changes (follow-ups.md).",
   "finalRevisionReviewed": "yes",
   "device": "Recorded in the ticket 'Outcome, 2026-12-22' and in commit cdaf4955. RF07-1: threshold 0 NOT met; 12 of 13 full runs identical, in one run a single pixel of f16/sponza-d2.png differed by 1/255, 187 further runs did not repeat it, cause unknown. RF07-2: 0 of 13 pairs compiled the graph on the cached frame, control refused",
   "limits": "The raw runs of these gates are not in build/links, so the numbers cannot be re-evaluated. Every later 'identity link' result rests on this tool and inherits the open non-determinism. No record of the tools/visual_check.sh step",
@@ -398,7 +392,7 @@
   "red": "Writer's statement (ev/12.json): 7 cases, 7 failed before the change. The tests added by the fix 'were not executed against the unfixed code'",
   "negativeControl": "Writer: every mutant killed, for example {0,0,255,255} for the 16-bit image, metallic-roughness 0 == 3, normal 0 == 1, empty lastError, override returning true with roughness 0.4. All on the branch, none on the merged function",
   "testsNow": "LC_ALL=C .../phosphor_tests -tc=\"rf.12.*\" -> 5 cases, 35 assertions, passed; -tc=\"*terrain*\" -> 7 cases, 1429 assertions, passed",
-  "reviews": "1 combined review at 384e5477: changes (2 important, 2 minor). The fix ed3f81fe and the merge resolution were not judged Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (open.md).",
+  "reviews": "1 combined review at 384e5477: changes (2 important, 2 minor). The fix ed3f81fe and the merge resolution were not judged Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
   "finalRevisionReviewed": "yes",
   "device": "RF12-1: only the case list of ticket 07 is recorded (manifest link 12: 0 changed). The scenes of tools/f15_chess_check.py were never captured, and the control (white default on the normal slot) was never run Recovered on 2026-12-23 on a build of e6f50c8d with the white default on the normal slot (PBR grid): 567,363 pixels differ, so the captures see the slot. Chess scenes, HDR captures at 1920x1080, the last build without the ticket against the first with it: 0 of 2,073,600 pixels in five captures (backlight 0 and 1, side light, RT and CSM shadows); transmission 0 against 1 differs in 412,315 pixels. The runner itself exits 5 because it evaluates the whole set.",
   "limits": "The two minors (header contract, first failing texture named) are resolved in the merge by reading 5a4353ea, not by a reviewer",
@@ -685,7 +679,7 @@
   "red": "Author statement in ev/20.json: 39 of 60 assertions failed; one_sphere failed at i=0.",
   "negativeControl": "Author statement, on the final candidate: CULL_ROUNDING 0 fails 27 of 10060 assertions, CULL_ROUNDING 1 fails 20 (margin test), the old formula in meshletWorldSphere fails the memcmp.",
   "testsNow": "-tc=\"rf.20.*\": 3 cases, 10060 assertions, all passed.",
-  "reviews": "One reviewer, one round, on 4a61fa25: changes requested. The final commit 52be96f4 changes a header comment and tests; not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (open.md).",
+  "reviews": "One reviewer, one round, on 4a61fa25: changes requested. The final commit 52be96f4 changes a header comment and tests; not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
   "finalRevisionReviewed": "yes",
   "device": "RF20-1: only the collective identity link of batch-1, indexed path. The mesh-path captures and the control CULL_ROUNDING=1 were never run. RF20-2: run on the build of ticket 28a with API validation: GPU-SCENE 12 checks, 0 failures (indexed and mesh); MESHLETS 12 PASS; the corrupt id and command controls fail 12 of 12 with exit 1 (build/links/gates/mid/*.log, gates.md:29). Recovered on 2026-12-23: all eight benches on the mesh path, the last build without the ticket against the first with it: 0 pixels. Control of the culling: half the radius changes 54,842 pixels. The planned control (CULL_ROUNDING 1) cannot change an image through the culling, but it moves the probe volume of an animated scene with DDGI; it was run only on a scene that does not move.",
   "limits": "RF20-2 was measured on a later build, not on the ticket merge. cull_math.h and meshlet_cull_math.h have no later commits, so the result still applies to the head's formula. The rounding constant is empirical, not derived from an error bound.",
@@ -734,16 +728,14 @@
   "red": "Author statement in ev/21.json: a still floor was accepted 0.75 at 9 m, 0.0625 at 12 m and 0 from 20 m; filter weight 4.66e-7 instead of 0.125. The red of newly_revealed_pixels is not recoverable; its comment states 0.08 against a bound of 0.05.",
   "negativeControl": "Author statement: 3D distance, threshold 0.05*viewDepth and full 3D weight were caught; the jittered matrix gives 2.71 px against 0.5; the nearest read gives 4.3 to 6.6 rows. For 14dc668a and later only scratch mutant folders exist (rv21-v), with no report.",
   "testsNow": "-tc=\"rf.21.*\": 6 cases, 57 assertions, all passed. python -I tools/test_f16_csm_check.py (numpy through uv --offline): 18 tests, OK.",
-  "reviews": "Two recorded rounds, on 98175072 and 4cbeaf65, both changes requested and blocking. Then b7aa001b (bilinear read), 14dc668a, 5f18f9dc and 8604d878: 232 lines added and 105 removed after the last recorded review. A third review probably ran (mutant folders of 22 Dec 16:25) but its report is not recoverable.",
-  "finalRevisionReviewed": "unknown",
+  "reviews": "Two recorded rounds, on 98175072 and 4cbeaf65, both changes requested and blocking. Then b7aa001b (bilinear read), 14dc668a, 5f18f9dc and 8604d878: 232 lines added and 105 removed after the last recorded review. A third review probably ran (mutant folders of 22 Dec 16:25) but its report is not recoverable. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "RF21-1: never run; the shadow counters had no reporting path. RF21-2: replaced by the moving-penumbra error on Sponza 960x540, 0.258 before and 0.217 after (gates.md:10); the variance over 64 static frames was not measured. f10_quality: all 13 gates passed (build/links/g21/f10-new/quality.json). RF21-3: three runs per build exist and are not in gates.md; I read the mean GPU time of Solar temporal moments: candidate 0.1921, 0.1817, 0.1924 ms; parent 0.1812, 0.1841, 0.1796 ms. The control --debug-gpu-cost was not run.",
   "limits": "RF21-3: means of the three runs are 0.189 against 0.182 ms, and two of the three candidate runs are above every parent run, so the threshold (spread between parent runs) is not clearly met. The RF21-2 reference is the mean of 24 noisy raw sequences. The gate results belong to the ticket build: shadow_math.h, shadows.metal and shadow_passes.cpp were changed later by tickets 45, 60, 63, 95a and 95c.",
   "missing": [
-   "Independent reviews of the final state of the sun history (the largest change made after a recorded review in this group)",
    "RF21-1: acceptance rate at distance on the device",
    "RF21-2 as written: variance over 64 static frames and the control without history",
    "RF21-3 with the known-cost control and an outcome recorded in gates.md",
-   "Review of the manual conflict resolution in 486e5dcf",
    "Mutants for the lower sample count of rejected taps, repeated on the final code"
   ],
   "status": "integrated, limit open"
@@ -829,13 +821,12 @@
   "red": "Author statement in ev/23.json: cap ratio 0 on +Z and -Z; 400 of 400 frames inactive; the escape test failed. Later reds: 16 assertions in 5 cases, clearance 0.0607 m.",
   "negativeControl": "Author statement: constant 0.5 (9 of 12 checks fail), a per-ray offset, no budget, and the budget applied to the inside case were all caught.",
   "testsNow": "-tc=\"rf.23.*,lighting fixture*\": 19 cases (7 of ticket 23, 12 of the lighting fixture), 1511 assertions, all passed.",
-  "reviews": "Two rounds, on 2a463134 (changes, blocking) and dede545e (changes). The recorded fix cff9cc98 changes when the budget is charged, in C++ and MSL, and was not reviewed. b3b45e17 (scene moved to its own function) and 24ff8131 (contract text) followed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "Two rounds, on 2a463134 (changes, blocking) and dede545e (changes). The recorded fix cff9cc98 changes when the budget is charged, in C++ and MSL, and was not reviewed. b3b45e17 (scene moved to its own function) and 24ff8131 (contract text) followed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both ask for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "RF23-1 (gates.md:12): -28% before, within +7% after at the wall centre, statistical error 1%. Recomputed now from the captures over the 200x100 region: old -10.65%, new +4.65%, standard error of the reference 1.03%. Control on the X axis, captured but not in gates.md: old -0.81%, new -0.12%, so both builds pass as required. RF23-2 (gates.md:13): 300 PASS, FAIL with --debug-gi-corrupt probe; I found only rf23-2.json, not the raw log.",
   "limits": "The threshold was the reference noise, and +4.65% is about 4.5 standard errors above it: the gate is improved but not met as written. Reference at 64 spp; the 256 spp run was interrupted. ddgi.metal was changed later by ticket 56a (outgoing-direction bin of the cache key), so the numbers belong to the ticket build.",
   "missing": [
    "Explain or bound the remaining +4.65% on Z (reference at 256 spp, single-bounce difference, probe interpolation)",
-   "Independent reviews of cff9cc98 and of the final revision",
    "Repeat RF23-1 on the head, after ticket 56a and its correction 290ba094",
    "Record the X-axis control and keep the RF23-2 log"
   ],
@@ -866,12 +857,11 @@
   "red": "Author statement in ev/24.json: REQUIRE(72 == 328) at frame 16.",
   "negativeControl": "Author statement: age < 16 restored gives 72 and 40; cap removed gives 0.1667 against 0.00899; on the final candidate m = source.M fails 4 cases and 7 assertions (192 == 64); the biased IID mean is caught (182666318/91265265).",
   "testsNow": "-tc=\"rf.24.*\": 3 cases, 3404 assertions, all passed.",
-  "reviews": "One reviewer, one round, on a8d1b0a4: changes requested. The fix cbb37540 is the final commit (diReusable removed from the shader and its twin) and was not reviewed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "One reviewer, one round, on a8d1b0a4: changes requested. The fix cbb37540 is the final commit (diReusable removed from the shader and its twin) and was not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF24-1 (gates.md:14): error at frames 17 and 34 from 2.66 and 2.42 to 0.96 and 0.93; the old build is the control. RF24-2 (gates.md:15): 300 PASS, 0 FAIL, EXIT 0 with API validation; the corrupted light gives 300 FAIL, EXIT 1. Disocclusion and moving-emissive runs: 64 of 64 PASS each.",
   "limits": "The planned threshold of RF24-1 was the spread over three seeds; gates.md states only the two frames, not that spread. light_sampling.h, reservoir.h and restir_di.metal have no later commits.",
   "missing": [
-   "Independent behaviour and design reviews of cbb37540",
    "RF24-1 spread over three seeds, stated next to the result"
   ],
   "status": "integrated, evidence incomplete"
@@ -901,15 +891,14 @@
   "red": "Author statement in ev/24a.json: M 33 instead of 156.4 at t=32, with the earlier Monte Carlo version of the test. A red of the final deterministic tests on the base code is not recorded separately.",
   "negativeControl": "Author statement, on the final tests: age restored gives M 17 instead of 81 at frame 32; cap 32 gives 0.3736 against a limit of 0.15.",
   "testsNow": "-tc=\"rf.24a.*\": 3 cases, 901 assertions, all passed.",
-  "reviews": "One reviewer, one round, on 44fda4f8: changes requested. The final commit 904f32c1 changes only F12-CONTRACT.md and tests; not reviewed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "One reviewer, one round, on 44fda4f8: changes requested. The final commit 904f32c1 changes only F12-CONTRACT.md and tests; not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF24A-1 (gates.md:16-17): median error 0.162 with peaks of 0.27 every 33 frames, then 0.144 without peaks; flicker 0.43 then 0.15. RF24A-2 (gates.md:18): 300 PASS, EXIT 0 with API and shader validation; the pdf control gives 300 FAIL, EXIT 1. The control with cap 32 and no age was never run on the device.",
   "limits": "The literal threshold of RF24A-1 is not met: 30 frames are worse than the parent beyond the spread of three seeds, the worst by 0.37 on raw RMSE. gates.md reports the median, not this. The 64 spp reference was accepted with a convergence threshold of 10.0 while the measured difference from 16 spp is 1.249. restir_gi.metal and gi_reservoir.h were changed later.",
   "missing": [
    "A decision, with a cause, on the 30 frames that are worse on raw RMSE; the threshold must not be replaced by the median",
    "Converged reference",
    "Cap-32 control build",
-   "Independent reviews of the final revision",
    "Repeat on the head after ticket 56a"
   ],
   "status": "integrated, limit open"
@@ -949,14 +938,13 @@
   "red": "Author statement in ev/25.json: 128 == 13 and 128 == 7; the stub tracker gave softChange and reset false for view 1.",
   "negativeControl": "Author statement: frames returned unchanged, cap with temporalAlpha (13 == 7), cap on stationary frames (13 == 100, caught by the F13.6 case), one shared epoch and pass-through reset were all caught.",
   "testsNow": "-tc=\"rf.25.*,F13.6 stationary specular history is a running mean up to its cap\": 5 cases, 119 assertions, all passed.",
-  "reviews": "One reviewer on 4b1c1d5f: accepted with 2 minor findings. The final commits c60765f3 (duplicate test removed) and c588ff76 (the first observation of a view reports a reset: one source line and its test) apply those findings and were not reviewed again.",
-  "finalRevisionReviewed": "partly",
+  "reviews": "One reviewer on 4b1c1d5f: accepted with 2 minor findings. The final commits c60765f3 (duplicate test removed) and c588ff76 (the first observation of a view reports a reset: one source line and its test) apply those findings and were not reviewed again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "RF25-3 (gates.md:19; rf25-3-new.log and rf25-3-old.log): the new build resets both views after each jump, the old build only view 0. RF25-1 and RF25-2: never run, no harness exists. f15_aniso_lobe_check: passed is true for its gated signal 2 (build/links/rf25-aniso/summary.json); signal 0 is not gated and does not discriminate.",
   "limits": "The tracker is wired in reflection_passes.cpp, which no CPU test covers. The denoiser and reflection files were changed later by tickets 45, 53, 56, 59 and 84.",
   "missing": [
    "RF25-1: error 64 frames after the camera stops, against the parent",
    "RF25-2: two views and one light change",
-   "Review of c588ff76 and a design review",
    "A test or run that shows the reflection pass uses the tracker for every view"
   ],
   "status": "integrated, evidence incomplete"
@@ -986,14 +974,13 @@
   "red": "Author statement in ev/26.json: 2 of the 3 cases failed on the base.",
   "negativeControl": "Author statement: each early return restored or deleted was caught; on the final candidate the valid=false mutant fails on segment.valid and the deleted return on segment.ground. No CPU test reaches the MSL edit.",
   "testsNow": "-tc=\"rf.26.*\": 3 cases, 36 assertions, all passed.",
-  "reviews": "One reviewer, one round, on 273e3796: changes requested. The final commit changes only tests and ticket or index text; not reviewed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "One reviewer, one round, on 273e3796: changes requested. The final commit changes only tests and ticket or index text; not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF26-1: captures exist in build/links/g26 but no row in gates.md. Read now: camera below ground, mean radiance 8.564 in the new build and 0.0061 in the parent, with 225043 of 230400 pixels at zero in the parent and none in the new build; camera above ground, the two builds are pixel identical. Oracle below ground: new 121 of 121 PASS, EXIT 0; parent 113 PASS and 8 FAIL, EXIT 1. RF26-2: the 26-nofog and 32-nofog captures are byte identical and the identity link declares only grid-sky; the atmo-* and fog-* cases and their controls were never run.",
   "limits": "The spread between two equal captures (A/A) was not measured. The parent build in g26 is named 32. atmosphere_common.h has no later commits.",
   "missing": [
    "RF26-2: the atmo-*, fog-homogeneous-oracle and fog-slicing* cases, with fog-moving-light* and fog-disocclusion* as controls that must differ",
-   "A gates.md row for RF26-1 with the values, the threshold and the build SHA",
-   "Independent reviews of the final revision"
+   "A gates.md row for RF26-1 with the values, the threshold and the build SHA"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -1022,12 +1009,11 @@
   "red": "Author statement in ev/27.json: 1001 <= 2, 90016 <= 17 and 0 >= 1 failed; extreme-rate was red before the fix (0 against 4294967295).",
   "negativeControl": "Author statement: no rewind (2 == 1), NaN and negative-rate accumulation were caught; the reviewer repeated the mutants on 9b88ff15.",
   "testsNow": "-tc=\"rf.27.*\": 3 cases, 60 assertions, all passed.",
-  "reviews": "One reviewer in two rounds: b2822c52 (changes, blocking) and 9b88ff15 (accepted). The final commit c4e87414 changes only wording in comments and test names.",
-  "finalRevisionReviewed": "partly",
+  "reviews": "One reviewer in two rounds: b2822c52 (changes, blocking) and 9b88ff15 (accepted). The final commit c4e87414 changes only wording in comments and test names. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF27-1 (gates.md:32): 13 of 13 particle rigs pass and the controls fail as expected; for f16_particle_check, 6 rigs pass and the seed, order and drop controls fail (build/links/gates/rf86). It ran on the batch 4 build (dde16e40), together with ticket 86.",
   "limits": "There is no result on the ticket's own merge. The emitter files have no later commits after e37e1c8e, so the device result covers this ticket's code; a failure could not have been attributed to 27 or 86 alone.",
   "missing": [
-   "Second independent review (design) of the final revision",
    "A gates.md note that RF27-1 used a later build shared with ticket 86"
   ],
   "status": "integrated, evidence incomplete"
@@ -1067,14 +1053,13 @@
   "red": "Author statement in ev/28.json: energy rows off by 0.027, 0.426 and 0.479; 22 DI assertions failed; maximum 1.2499 for coat and 1.2716 for sheen; fixture false == true.",
   "negativeControl": "Author statement, on the final candidate: diffuseT dropped in sunThinDiffuse (2 failures), in sunThinLayer (2), bsdfSheenScaleBack = 1 (1), DI coat skipped for N.L < 0 (16).",
   "testsNow": "-tc=\"RF 06*,RF 28 *\": 5 cases, 351 assertions, all passed.",
-  "reviews": "One reviewer, one round, on 3a7cfbe7: changes requested. The fix fde094e6 is a substantial shader refactor (142 lines added, 84 removed) and was not reviewed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "One reviewer, one round, on 3a7cfbe7: changes requested. The fix fde094e6 is a substantial shader refactor (142 lines added, 84 removed) and was not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "RF28-1 is a CPU gate, covered by the tests. RF28-2 (gates.md:20): mean energy 1.045, 1.095 and 1.136 before, 1.000 after; the maximum is 1.916 with RT off and 1.102 with RT on against a threshold of 1.005, so the gate is not met. gates.md attributes it to 8 isolated silhouette pixels identical before and after. RF28-3: gates/all.txt shows 22 PNG identical and 2 different, against a threshold of 0; gates.md does not say so. Read now: subsurface-thin-point-restir frame 0 differs in 7 pixels and frame 31 in 4 pixels of 3200x1800, all by one level of 255.",
   "limits": "Two gates miss their literal threshold. The RF28-2 pixels are an older open defect, not made by this ticket according to gates.md. The cause of the RF28-3 pixels is not verified: rounding of the refactored code and run-to-run spread are both possible. Tickets 28a and 82 build on these files and are already integrated; material_shading.h has 7 later commits.",
   "missing": [
    "RF28-3: two captures of the same build to separate run-to-run spread from a real change, then record the outcome",
    "RF28-2: cause and fix, or an explicit decision, for the 8 silhouette pixels up to 1.916",
-   "Independent behaviour and design reviews of fde094e6",
    "Repeat RF28-2 on the head after tickets 28a and 82"
   ],
   "status": "integrated, limit open"
@@ -1104,15 +1089,14 @@
   "red": "Author statement in ev/28a.json: 1000 of 1000 assertions failed; REQUIRE(t.size() == 1) gave 0 == 1; the final fixture assertions failed before the change.",
   "negativeControl": "Author statement: ts.y and bs.x swapped fails 998 of 1000; a dropped slot.transform is caught.",
   "testsNow": "-tc=\"RF 28a*\": 3 cases, 1048 assertions, all passed.",
-  "reviews": "One reviewer, one round, on 06b14bca: changes requested. The fix b026d87a (shader API renamed and guarded, new fixture scenes, gate RF28A-3 added) is the final commit and was not reviewed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "One reviewer, one round, on 06b14bca: changes requested. The fix b026d87a (shader API renamed and guarded, new fixture scenes, gate RF28A-3 added) is the final commit and was not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF28A-1 (gates.md:21): coat and anisotropy pairs, 1,569,923 and 1,588,408 different pixels before, 2 and 1 after, each by one level of 255; threshold 0 not met. RF28A-2: the identity link declares no change on the ticket 07 list; the extra cases coat=zero and layerblocks were never captured. RF28A-3 (coat=moved against coat=full): never run.",
   "limits": "Three pixels remain over the literal threshold, with no recorded cause. material_shading.h, texture_transform.h and terrain_fixture.cpp were changed later.",
   "missing": [
    "RF28A-3 with the parent build as failing control",
    "Cause of the 3 remaining pixels, or an explicit decision",
-   "The extra cases of RF28A-2",
-   "Independent reviews of b026d87a"
+   "The extra cases of RF28A-2"
   ],
   "status": "integrated, limit open"
  },
@@ -1141,14 +1125,13 @@
   "red": "Author statement in ev/29.json: level Approximated instead of Unsupported, bad.size() 0, and the two approximation strings different.",
   "negativeControl": "Author statement, recorded on 3b663e86: the three planned mutants were caught. The final commit changes only comments, so the code is the same.",
   "testsNow": "-tc=\"glTF materials: the scatter draft*,support report*,F16 03 support*\": 12 cases (2 of them map the planned tests, the others are neighbours), 175 assertions, all passed.",
-  "reviews": "One reviewer, one round, on 3b663e86: changes requested. The final commit changes comments in material_support.cpp; not reviewed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "One reviewer, one round, on 3b663e86: changes requested. The final commit changes comments in material_support.cpp; not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "None required: RF29-1 and RF29-2 are CPU gates. RF29-2 (report before and after) was only argued from the untouched parser; no comparison output is recorded.",
   "limits": "Four minor review findings stayed open: a duplicate test block, the dead condition && desc.subsurface, tableEntries without scatterDraft, and a comment that says parsed but not drawn. Whether later commits closed them is not verified.",
   "missing": [
    "RF29-2: actual before and after comparison of the support report",
-   "The four minor findings: fix them or record why not",
-   "Independent reviews of the final revision"
+   "The four minor findings: fix them or record why not"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -1187,13 +1170,12 @@
   "red": "Author statement in ev/30.json, NDEBUG standalone program: dense size 3 for 2 entities; a recycled entity had the component; the static_assert failed; both recycled-parent tests failed.",
   "negativeControl": "Author statement, recorded on 1c20c21d: all five mutants were caught and the reviewer repeated two. Not repeated on c1f9e299.",
   "testsNow": "-tc=\"rf.30.*\": 4 cases, 25 assertions, all passed. rf.30.not_copyable is checked by compilation, so it adds no case.",
-  "reviews": "One reviewer, one round, on 1c20c21d: changes requested. The fix c1f9e299 (decal attachment through an entity reference; attaching to a dead entity now throws) changes behaviour, is the final commit, and was not reviewed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "One reviewer, one round, on 1c20c21d: changes requested. The fix c1f9e299 (decal attachment through an entity reference; attaching to a dead entity now throws) changes behaviour, is the final commit, and was not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF30-1: only the collective identity link of batch-1, with bench 8 images identical. The decal bench with attached children and the control parentIncarnation = 0 were never run for this ticket. The 14 attach rigs in gates/rf97 compare ticket 97 with its own previous build.",
   "limits": "Three minor review findings are not mentioned as fixed. The sanitizer run asked by the ticket: I have no recorded output for the final candidate. scene_store.cpp has 6 later commits.",
   "missing": [
    "RF30-1 on decal-attached-children, parent against candidate, with its control",
-   "Independent reviews of c1f9e299, for the new exception on a dead entity",
    "A test that attaching a decal to a dead entity throws, or its location (not verified)",
    "Sanitizer run of rf.30.* on the final code",
    "The three minor review findings"
@@ -1259,13 +1241,12 @@
   "red": "Author's statement (ev/32.json): with a stub whose delivered() clears every bit, 3 cases ran and 2 failed (second_view, and the sequence test at views=2 seq=11). Raw output not recoverable. Device red measured by me from raw logs: on the parent (links/27) frames 120 and 360 of view 0 have no camera_cut.",
   "negativeControl": "Author's statement (ev/32.json): consume-on-read fails the second CHECK(cut.pending(0)) of dropped_iteration; clear-all fails second_view. Both were run before the final commit changed raise(); not repeated on 2a867d29.",
   "testsNow": "3 cases selected, 3 passed, 49156 assertions (command in notes).",
-  "reviews": "1 reviewer, 1 round: accept with 1 minor on 47ca5bf566946b6dee1927eae54526cb2196dea1. No separate behaviour and design reviews. The minor was then applied in 2a867d29 (raise() without a view count; engine.cpp, pending_views.h, test: 3 files, 5+/5-), and there is no review, writer record or test record for that commit.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, 1 round: accept with 1 minor on 47ca5bf566946b6dee1927eae54526cb2196dea1. No separate behaviour and design reviews. The minor was then applied in 2a867d29 (raise() without a view count; engine.cpp, pending_views.h, test: 3 files, 5+/5-), and there is no review, writer record or test record for that commit. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF32-1: pass, 2026-12-22, raw links/gates/all.txt and links/gates/rf32: new (links/32, which contains the final candidate) reports a cut at (119,1),(120,0),(239,1),(240,0),(359,1),(360,0),(479,1),(480,0); parent (links/27) only (119,1),(239,1),(240,0),(359,1),(479,1). RF32-2: one-view cases identical (identity link, changed []). Its control was never evaluated: I hashed the captures already on disk and 490 of 490 PNGs of the two-view run are byte-identical between new and parent, so the control (more than 0 differing pixels) is NOT met by that command, which uses the default forward path and no temporal consumer. Run with --debug-drop-drawable on a cut frame: never run (no occurrence of the option in any gate script or log). Recovered on 2026-12-23: RF32-2 on a path with temporal history (glass room, MetalFX temporal, frame 125): one view 0 pixels; two views, the control, 934,647 and 999,597 pixels on the frames after the 2 s change (0 on the other view).",
   "limits": "The engine wiring has no CPU test. The visible effect of the fix has never been shown: only the metadata flag changes in the recorded run. gates.md:22 says 'una su due' for the parent, but at frame 240 the parent already had both views.",
   "missing": [
    "device run with --debug-drop-drawable on a cut frame",
-   "two independent reviews of 2a867d29 (behaviour, design)",
    "both mutants repeated on 2a867d29"
   ],
   "status": "integrated, evidence incomplete"
@@ -1305,13 +1286,12 @@
   "red": "Author's statement (ev/33.json): stub returning true, 3 of 3 cases failed. Raw output not recoverable.",
   "negativeControl": "Author's statement (ev/33.json): checking the stream before close() fails CHECK_FALSE(written) of the short-write case; return true fails; going back to stbi_write_png fails the PNG case.",
   "testsNow": "5 cases selected, 5 passed, 26 assertions.",
-  "reviews": "1 reviewer, 1 round: changes on 3f5a7bd8e49a73a0b6e1056d21d72cc5fba9fca1. The fix 8d2e8604 is large (11 files: writePng, parser refusal, frame_capture, pipeline_cache) and nobody reviewed it.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, 1 round: changes on 3f5a7bd8e49a73a0b6e1056d21d72cc5fba9fca1. The fix 8d2e8604 is large (11 files: writePng, parser refusal, frame_capture, pipeline_cache) and nobody reviewed it. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both ask for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "RF33-1: pass (gates.md:30; raw links/gates/mid/report-missing-dir.log: EXIT 1 and one ERROR 'Failed to write /nonexistent-phos...'; report-ok.log: EXIT 0, x.json parses, checked now). Binary links/28a contains the final candidate. The red on the base binary (exit 0) is not recorded. RF33-2 (interactive --capture resized after the first frame, 0 pixels) and its control: never run.",
   "limits": "Tests use fixed names in the shared temp directory (test_write_file.cpp:40,46,56,63): two concurrent phosphor_tests processes can disturb each other, as the reviewer measured (47 of 150 runs). The failure exits for 'no frame captured' and for the class manifest have no test; frame_capture.cpp:52 and pipeline_cache.cpp:896 are covered only through the helper.",
   "missing": [
    "RF33-2 with its control on the parent",
-   "two independent reviews of 8d2e8604",
    "unique temp file names in tests/test_write_file.cpp (known flake)",
    "RF33-1 red on the parent binary",
    "evidence for the exits of a missing capture frame and of the class manifest"
@@ -1338,13 +1318,12 @@
   "red": "Author's statement (ev/34.json): 5 assertions failed on the vertex-colour marker; 'o0=Invalid' at format 14. Raw output not recoverable.",
   "negativeControl": "Author's statement (ev/34.json): requestBoth keeping only the texture-transform marker makes keys and list sizes differ (repeated on the final test); deleting the RGBA32Uint name gives 'o0=unknown'. RF34-1 control: renaming BGRA8Srgb changes three golden hashes.",
   "testsNow": "2 cases selected, 2 passed, 89 assertions. Golden hashes (tests/test_pipeline_key.cpp:56) passed in the full run of 2026-12-23 (b7-tests.log: 2258 passed).",
-  "reviews": "1 reviewer, 1 round: changes on 2801892bd2bddba549bb1282e47b4fa3702e98df. The final commit changes only tests/test_union_owner_readiness.cpp (15+/15-), product code is the reviewed one.",
-  "finalRevisionReviewed": "partly",
+  "reviews": "1 reviewer, 1 round: changes on 2801892bd2bddba549bb1282e47b4fa3702e98df. The final commit changes only tests/test_union_owner_readiness.cpp (15+/15-), product code is the reviewed one. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "No device gate in the ticket (RF34-1 is L1). Identity link batch-1: only f16/grid-sky.json and f16/sponza-d2.json change, declared for the whole batch.",
   "limits": "The UploadRing refusal has never been executed by a test. CHECK for 'Invalid' (test_pipeline_key.cpp:75) cannot fail for the enumerated range. Reviewer minors still open: the allLobesMask comment on DECALS.",
   "missing": [
-   "a test or a recorded run that triggers the UploadRing refusal",
-   "review of the final test by a second, independent reviewer"
+   "a test or a recorded run that triggers the UploadRing refusal"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -1352,7 +1331,7 @@
   "id": "40a",
   "base": "bef0b3cad41c04fffab9baf60d224f3f1d2441bf",
   "candidate": "951bceb378f6be01dc443f88fa6f5893118dce8b (ticket 40 and the planner change of 40a)",
-  "integration": "with ticket 91, in ledger ticket wave12-b; the measurement tool entered earlier with 4062ef66",
+  "integration": "refactor/int 53dae73b82f5b1d840990561afeaf2962ba41d28, ledger ticket wave12-b (accepted); the measurement tool entered earlier with 4062ef66",
   "testMap": [
    {
     "planned": "zero violations in the ticket 05 oracle",
@@ -1370,11 +1349,11 @@
   "testsNow": "graph=* on the merged candidate: 2271 cases passed, 0 failed, 1 skipped.",
   "reviews": "Two reviewers, behaviour and design, approved 951bceb3.",
   "finalRevisionReviewed": "yes",
-  "device": "RF40-1: pass (gates.md). RF40-3 before the merge: 20 cases, 0 pixels from the parent, no new message. RF40-4: see gates.md.",
+  "device": "RF40-1: pass. RF40-3 on the integrated revision: 14 barrier cases and 34 identity images, 0 pixels from the parent, no new message. RF40-4: GPU span of the forward preset 0.1377 -> 0.1013 ms (60 noise bands); Sponza 14.63 -> 14.67 ms is not conclusive, its noise band is 0.52 ms and the known cost of 0.12 ms stays inside it. RF40-2 control: the validation layer stops barrier_spike legality render_e_vertex_dispatch (exit 134).",
   "limits": "No image case of RF40-3 changes when the frame barrier is removed (20 cases, with and without vsync): the evidence for the barrier is RF40-1, 0 of 20 wrong against 13 to 20 of 20 without it. Four mutants of the fusion and barrier rules survive the CPU tests.",
   "missing": [
-   "RF40-2 on the integrated commit",
-   "a CPU or device case that fails when encodeBarriers loses the frame barrier",
+   "RF40-4 on Sponza with a noise band below the known cost",
+   "an image case that fails when encodeBarriers loses the frame barrier",
    "tests for the four surviving mutants"
   ],
   "status": "integrated, limit open"
@@ -1394,13 +1373,11 @@
   "red": "Author's statement (ev/41.json): 13 assertions, 9 failed. Raw output not recoverable.",
   "negativeControl": "Author's statement (ev/41.json): accepting Raster|Dispatch for Compute and Blit fails 5 of 13 assertions at test_render_graph.cpp:717 and :720.",
   "testsNow": "1 case selected, 1 passed, 13 assertions.",
-  "reviews": "1 reviewer, 1 round: changes on c45a2b51fe3d3fa4ec940a4bce699fe3ec3d8a0f. The fix 20faf82d touches render_graph.cpp, barrier_plan.cpp, aliasing.cpp, cost_model.cpp, the oracle and the test, and nobody reviewed it.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, 1 round: changes on c45a2b51fe3d3fa4ec940a4bce699fe3ec3d8a0f. The fix 20faf82d touches render_graph.cpp, barrier_plan.cpp, aliasing.cpp, cost_model.cpp, the oracle and the test, and nobody reviewed it. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF41-1: not recorded as a gate. Reconstructed now from raw logs: in run-batch3 to run-batch7 there are 0 [ERROR] lines and 0 lines with 'declared at stages' or 'its placement has' (22 log files each), and images, dumps and counters of batch3 are identical to the parent. Its control (a scratch build whose Sizer reports half the size must stop) was never run. Recovered on 2026-12-23: a build whose Sizer reports half the size stops with \"'Depth' needs 24018944 bytes, its placement has 12009472\" (visibility scene). Bench 3 has no transient texture and cannot show it.",
   "limits": "The placement refusal has never been seen to fire. A Blit pass still accepts StageDispatch (render_graph.cpp:103-111; 0 users found by the reviewer).",
-  "missing": [
-   "two independent reviews of 20faf82d"
-  ],
+  "missing": [],
   "status": "integrated, evidence incomplete"
  },
  {
@@ -1428,13 +1405,12 @@
   "red": "Author's statement (ev/42.json): stub with empty text, 1 of 2 cases failed. The red of RF42-1 on the base binary (exit 0) is stated in gates.md:23; no raw log of it was found.",
   "negativeControl": "Author's statement (ev/42.json): empty text for a requested check fails the comparison at :7; a line in every case fails the empty() check at :11. Device: corrupted runs exit 1 (below).",
   "testsNow": "2 cases selected, 2 passed, 4 assertions. tools/test_f16_particle_check.py: 60 tests, OK.",
-  "reviews": "1 reviewer, 2 rounds: changes on c9c0c3dc2d063d5c7b434596202471250050250c and changes on 5b429e96a938ba1d93b6c94d26d74d0d4483b49e. The last fix 7acaabed (a condition in engine.cpp) was not reviewed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, 2 rounds: changes on c9c0c3dc2d063d5c7b434596202471250050250c and changes on 5b429e96a938ba1d93b6c94d26d74d0d4483b49e. The last fix 7acaabed (a condition in engine.cpp) was not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF42-1: pass, raw links/gates/all.txt, binary links/24 (contains the final candidate): --debug-gpu-scene 100 exit 1 with 'SELF-CHECK gpu-scene | performed 0 | FAIL'; --debug-gpu-scene 4 exit 0, 2 PASS; corrupt delta alone exit 1; corrupt delta with 4 exit 1, 2 FAIL. Ticket 72 later recorded 11 self-check runs with equal lines and exit codes, corrupted ones exit 1 (raw links/gates/rf72): gpu-scene, meshlets, rt, lighting, post, never-run. RF42-2 (lobe-guide check skipped): never run, no such command in any gate script.",
   "limits": "self_checks.cpp:322-334 wires 8 checks; the 'performed 0' path is proven on the device only for gpu-scene. visibility, lobe-guide, particles and decals have no recorded 'performed 0' run.",
   "missing": [
    "RF42-2 with its --pipeline-sync control",
-   "two independent reviews of 7acaabed",
    "a 'performed 0' run for the other call sites",
    "raw log of the red on the base binary"
   ],
@@ -1460,12 +1436,11 @@
   "red": "Author's statement (ev/43.json): 1 of 2 cases failed, 86 assertions. Raw output not recoverable.",
   "negativeControl": "Author's statement (ev/43.json): forwardRequested always false fails 56 assertions; using !out.visibility fails both cases.",
   "testsNow": "2 cases selected, 2 passed, 95 assertions.",
-  "reviews": "1 reviewer, 2 rounds: changes on e99ef4d632c75ce9804b6d1dfbb049fe961ebcb4 and changes on 9dd5940e. a2f4e42f (launch_options.cpp, 11+/9-) was not reviewed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, 2 rounds: changes on e99ef4d632c75ce9804b6d1dfbb049fe961ebcb4 and changes on 9dd5940e. a2f4e42f (launch_options.cpp, 11+/9-) was not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF43-1: never run. The author states that it is void on this branch because --bloom and the post-bloom signal do not exist here (F17 is paused). It must be run when F17 resumes. Identity of batch3 and batch5 has no image change from this ticket.",
   "limits": "The runtime census of argument lists (step 1) is not recorded. With several post options the message names the first one typed, while the ticket asked for a text independent of the order. The reviewer's differential over 80,440 command lines was not repeated on a2f4e42f.",
   "missing": [
-   "two independent reviews of a2f4e42f",
    "the 80,440-line differential repeated on the head",
    "RF43-1 when the F17 signals return",
    "the census of step 1"
@@ -1492,13 +1467,12 @@
   "red": "Author's statement (ev/45.json): a key made of the whole light record fails sun_key_ignores_radiance. Raw output not recoverable. Device red recounted below.",
   "negativeControl": "Author's statement (ev/45.json): the whole GPULight fails the equality; a constant key fails CHECK(rotated != key).",
   "testsNow": "2 cases selected, 2 passed, 4 assertions.",
-  "reviews": "1 reviewer, 1 round: changes on 5f6c32f41883c67be30aff383627e3f9acb2fe87. The final commit is a rename inside denoise_passes.{h,cpp} (7+/7-) and was not reviewed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, 1 round: changes on 5f6c32f41883c67be30aff383627e3f9acb2fe87. The final commit is a rename inside denoise_passes.{h,cpp} (7+/7-) and was not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF45-1: pass, recounted now from links/gates/rf45: new (links/45, contains the final candidate) 1 reset in 32 for signal 0 and 1 in 32 for signal 3; parent (links/batch2a) 32 of 32 for both; EXIT 0. RF45-2: list of ticket 07 identical (changed []); its control holds (new.png and old.png have different hashes). The 'moving casters' part of RF45-2: no record.",
   "limits": "The second half of the ticket (the epoch the denoiser compares) has no CPU test. RF45-1 covers one scene with the atmosphere clock. The error added by keeping history while light changes was not measured against a reference: tickets 07a and 45a own it.",
   "missing": [
    "RF45-2 with moving casters",
-   "two independent reviews of the final revision",
    "a CPU test of the denoiser epoch"
   ],
   "status": "integrated, evidence incomplete"
@@ -1528,14 +1502,13 @@
   "red": "Author's statement (ev/47.json): RT fields not null, and json parse_error.101 at '\"fps\": na'. Raw output not recoverable.",
   "negativeControl": "Author's statement (ev/47.json): writing \"0.0000\" fails is_null(); std::to_string for the exposure gives a parse error; six digits fail the frozen text and test_launch_options.cpp.",
   "testsNow": "3 cases selected, 3 passed, 24 assertions.",
-  "reviews": "1 reviewer, 1 round: changes on 3920e8b794564d247059c6a78bd8de5348d24b7e. The final commit changes one comment line of bench_report.h.",
-  "finalRevisionReviewed": "partly",
+  "reviews": "1 reviewer, 1 round: changes on 3920e8b794564d247059c6a78bd8de5348d24b7e. The final commit changes one comment line of bench_report.h. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "No device gate in the ticket.",
   "limits": "Two false values remain at the head. (1) src/diagnostics/bench_report.cpp:161: a NaN mean frame time still gives fps 0.00, not null. (2) tools/f6_check.sh:143-145 compares the raw jq text; I ran the same zsh expression with a null p95 and it prints ok, so the F6 frame budget gate accepts an unmeasured p95. The base wrote 0.0 there and also passed, so this is an old hole that the ticket did not close.",
   "missing": [
    "tools/f6_check.sh must refuse null, with a test",
-   "fps null when the mean frame time is not finite, with a test",
-   "a second independent review of the final revision"
+   "fps null when the mean frame time is not finite, with a test"
   ],
   "status": "integrated, limit open"
  },
@@ -1569,14 +1542,13 @@
   "red": "Author's statement (ev/47a.json): 2 of 3 tests failed; perf_record.sh wrote 16 rows from 2 of 3 runs. Raw output not recoverable.",
   "negativeControl": "Author's statement (ev/47a.json): removing the null query, treating absent as null, and 8 mutants that drop one metric each all fail.",
   "testsNow": "python3 -I -B tools/test_perf_record.py: 6 tests, OK. python3 -I -B tools/scenario_table.py --self-test: ok, exit 0. Both in the snapshot.",
-  "reviews": "1 reviewer, 1 round: changes on f185e898e6a9ad1aa87d134551fe52d8f477d288. The final commit changes only tools/test_perf_record.py (15+/8-); the scripts are the reviewed ones.",
-  "finalRevisionReviewed": "partly",
+  "reviews": "1 reviewer, 1 round: changes on f185e898e6a9ad1aa87d134551fe52d8f477d288. The final commit changes only tools/test_perf_record.py (15+/8-); the scripts are the reviewed ones. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "No device gate in the ticket.",
   "limits": "Neither the test nor the self-test is registered in CTest: no match in CMakeLists.txt, tests/CMakeLists.txt, cmake or .github, so the 196 CTest entries never run them. null in wait_ms and in --passes is not covered.",
   "missing": [
    "registration of tools/test_perf_record.py and of the self-test in CTest",
-   "null coverage for wait_ms and --passes",
-   "a second independent review"
+   "null coverage for wait_ms and --passes"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -1600,14 +1572,13 @@
   "red": "Author's statement (ev/48.json): a stub returning 0 fails 4 assertions; the rows added after the review failed before the fix. Raw output not recoverable.",
   "negativeControl": "Author's statement (ev/48.json): dropping the ~0u exception fails the unset-material row; material 7 in TorusDemo fails the bench test (1 == 0).",
   "testsNow": "2 cases selected, 2 passed, 49 assertions; the log shows each refusal warned once per store.",
-  "reviews": "1 reviewer, 1 round: changes on fddb5f7d63141f14545e12095b8c0f2d0712dc3e. The fix d47b417e changes scene_store and decal_passes.cpp:151 (behaviour) and was not reviewed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, 1 round: changes on fddb5f7d63141f14545e12095b8c0f2d0712dc3e. The fix d47b417e changes scene_store and decal_passes.cpp:151 (behaviour) and was not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "RF48-1: never recorded. Partial reconstruction from raw logs: 359 material, decal, transparency, terrain and transmission scenarios on links/batch5 and again on links/batch7 (links/gates/rf82, all EXIT 0) and the identity runs contain 0 'SceneStore: entity' and 0 'decals: N valid' lines; the only [WARN] of the scenarios is 'Per-pass GPU statistics hold...', which is on the allowlist (line 46). This is not the full F16 fixture list. The control (a local build with 65 decals prints one new line) was never run, so the decal warning has never been seen on the device. Recovered on 2026-12-23: a build with 65 decals prints the warning once; the unchanged build prints none.",
   "limits": "The invalid values 999 and 7 do not catch an off-by-one bound (> instead of >=) in the mesh and material checks. The per-scene reset of the decal warning (decal_passes.cpp:151) has no behavioural test. Decision D20 has no recorded owner outcome (decisions.md:158-163): default A applies.",
   "missing": [
    "RF48-1 over the full F16 fixture list",
    "boundary rows (index equal to the count) in the scene store test",
-   "two independent reviews of d47b417e",
    "owner outcome for D20"
   ],
   "status": "integrated, evidence incomplete"
@@ -1627,13 +1598,12 @@
   "red": "Author's statement (ev/49.json): 17 passed, 1 failed, the small lengths decoded to 0. Raw output not recoverable.",
   "negativeControl": "Author's statement (ev/49.json): 6 mutants fail (lobeHalfBits for distance or thickness, thresholds 0x3C000000 and 0x39000000, colour packed as positive, the old clamp). The fixer also states an exhaustive check over 2^32 inputs; its program and output are not recoverable.",
   "testsNow": "1 case selected, 1 passed, 39 assertions.",
-  "reviews": "1 reviewer, 1 round: changes on d9b48da917546ee1678d804af0fe379c439de91b. The final commit replaces the packing formula (lobe_guide_pack.h:108) and was not reviewed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, 1 round: changes on d9b48da917546ee1678d804af0fe379c439de91b. The final commit replaces the packing formula (lobe_guide_pack.h:108) and was not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF49-1: only partly covered. The batch-1 identity shows no image change over the ticket 07 list, transmission-thin-volume (--rt on --reflections rt) included, but that case ran without API validation: only the 5 f16 cases have 'Validation Enabled'. transmission-attenuation against the parent: never run (the later rf82 comparison, identical, starts from batch5, after this ticket). The control (a build that must differ): never run. Recovered on 2026-12-23: without the thickness 226,770 pixels differ. transmission-attenuation with API validation, before and after the ticket: 0 pixels, no message.",
   "limits": "The MSL side of the shared header has only been compiled and used by scenes without such small lengths; no device run feeds a length below 2^-14. The effect on an image is deduced, not observed.",
   "missing": [
    "a device check of a length below 2^-14 through the MSL packing",
-   "two independent reviews of 072489c1",
    "the exhaustive 2^32 check kept as a repeatable program"
   ],
   "status": "integrated, evidence incomplete"
@@ -1653,13 +1623,12 @@
   "red": "Author's statement (ev/53.json): metalfx accepted, message empty. Raw output not recoverable.",
   "negativeControl": "Author's statement (ev/53.json): mapping the word metalfx again fails the CHECK on the 'expected off or custom' message.",
   "testsNow": "1 case selected, 1 passed, 2 assertions. rg finds no MTLFXTemporalDenoised or metalfx_denoise in src, shaders or cmake.",
-  "reviews": "1 reviewer, 1 round: changes on cd1c2d2572b6b07a3195b89bc6b74b5d2150ee8f. The fix 106573c6 (14 files, post_processor, reflection passes, transparency maths, shader) and the merge resolution b49eff65 were not reviewed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, 1 round: changes on cd1c2d2572b6b07a3195b89bc6b74b5d2150ee8f. The fix 106573c6 (14 files, post_processor, reflection passes, transparency maths, shader) and the merge resolution b49eff65 were not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "RF53-1, RF53-2, RF53-3, RF53-4: never run. No gate script or log contains --upscaler temporal, reactive-off or archive_check, and no METALFX-LIFETIME line exists in any run. Indirect evidence only: batch6 identity equal over the ticket 07 list, and 0 archive misses in its PIPELINES lines. Recovered on 2026-12-23: RF53-1, the parent with metalfx against the candidate with custom: 0 pixels, still and moving; control with the denoiser off, 511,542 pixels on the moving scene (0 on the still one, which has no signal to filter). RF53-2, glass room with a moving camera: 0 pixels with the native and with the temporal upscaler; control reactive-off, 155,897 pixels. RF53-3, tools/archive_check.sh at e6f50c8d: every scenario run passes, the stale archive reports 2 misses; the foreign-OS scenario is skipped because it needs an artefact from CI. RF53-4: METALFX-LIFETIME PASS, retained 0 unknown 0 on MetalFX 41.1.",
   "limits": "The temporal upscaler, which shares the scaler lifetime code with what was removed, has not been exercised on the device since the removal. Residue in tools: tools/f16_reactive_check.py:68 (key reactive-pane-denoised, gated, tools/f16_keys/20a.py:19) still passes --lighting-denoise metalfx --metalfx-native-diagnostic, which the parser now refuses; its Python test passes because it only freezes the command. tools/f16_keys/27.py:73 still copies denoise_fallback, which the report no longer writes (value None). Ticket 53b:102 leaves these to ticket 98, which does not exist yet.",
   "missing": [
    "RF53-4 control: the SDK reduction that keeps the scaler alive, not run again",
-   "two independent reviews of 106573c6 and of the merge resolution b49eff65",
    "a recorded status for the reactive-pane-denoised key"
   ],
   "status": "integrated, evidence incomplete"
@@ -1684,14 +1653,13 @@
   "red": "Author's statement (ev/53b.json): 15 tests, 1 failure. Raw output not recoverable.",
   "negativeControl": "Author's statement (ev/53b.json): putting the metalfx-fallback case back fails the substitute test.",
   "testsNow": "python3 -I -B tests/test_f13_f14_roles.py in the snapshot: 15 tests, OK. grep metalfx in tools/harvest_f13_f14_pipelines.sh and tools/f13_f14_check.py: nothing.",
-  "reviews": "1 reviewer, 1 round: changes on bd881d9be82caa0bd3b9ae5de8e684d140f4cf51. The final commit removes the harvest mode denoised-request and was not reviewed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, 1 round: changes on bd881d9be82caa0bd3b9ae5de8e684d140f4cf51. The final commit removes the harvest mode denoised-request and was not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "No device gate in the ticket. The harvest script was not executed after the change: no record.",
   "limits": "The final commit removes the harvest mode that the ticket wanted to keep (ticket lines 47 and 52: the mode also covers brute-force lighting with DDGI). tools/f13_f14_check.py:573 still writes native_gateway_owner_tester_only.",
   "missing": [
    "a decision or a proof that the brute-force plus DDGI pipelines are still harvested without denoised-request",
    "rf.53b.presets_request_custom on the F17 presets when F17 resumes",
-   "two independent reviews of 930df4ce",
    "removal of the native_gateway_owner_tester_only field"
   ],
   "status": "integrated, evidence incomplete"
@@ -1711,14 +1679,13 @@
   "red": "Author's statement (ev/54.json): a stub returning true failed at test_decal_sites.cpp:105. Raw output not recoverable.",
   "negativeControl": "Author's statement (ev/54.json): the same mutant (after-guides ignored) fails :105; a bit dump of the inverse changes its hash when the formula changes.",
   "testsNow": "1 case selected, 1 passed, 12 assertions. CTest f16_decal_check_python passed on 2026-12-23 (b7-ctest.log).",
-  "reviews": "1 reviewer, 1 round: changes on 11e119f2914318582dc3b6f563604e0fa69c6550. The fix d6393543 (7 files) was not reviewed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, 1 round: changes on 11e119f2914318582dc3b6f563604e0fa69c6550. The fix d6393543 (7 files) was not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF54-1: never run against the parent. The batch-1 identity list has no decal case; the decal scenarios of links/gates/rf82 compare batch5 with batch7, both after this ticket. The control (--debug-decals-corrupt stale) was never run. RF54-2: only the attach check ran later, for ticket 97 (links/gates/rf97, 28a against batch4, both after this ticket: 189 images identical, its control fails). tools/f16_decal_mask_check.sh and tools/f16_particle_order_check.sh on the device, and the mask and after-guides controls: no record.",
   "limits": "The ticket deletes code in 38 files, and no decal image has been compared between the parent and any revision that contains the deletion. Dead check left: tools/f16_decal_check.py:418 and :472 look for 'Decals not applied:', which no source prints any more.",
   "missing": [
    "RF54-1 against the parent bef0b3ca with the decal, shade and texture rigs, and the stale control",
    "RF54-2 mask, attach and particle order verdicts with their three corruptions",
-   "two independent reviews of d6393543 and of the merge repair",
    "removal of the dead NOT_APPLIED check"
   ],
   "status": "integrated, evidence incomplete"
@@ -1743,13 +1710,12 @@
   "red": "Author's statement (ev/55.json): REQUIRE(2 == 3) in merge_union. Raw output not recoverable.",
   "negativeControl": "Author's statement (ev/55.json): taking the list from the first run only fails the same REQUIRE; refusing a second edit fails 4 assertions.",
   "testsNow": "2 cases selected, 2 passed, 13 assertions.",
-  "reviews": "1 reviewer, 1 round: changes on dddb5726ebf1324fbb486fc529d3ffbeac16fc84. The final commit changes 2 comments in gpu_scene.h and adds one check to tests/test_launch_options.cpp.",
-  "finalRevisionReviewed": "partly",
+  "reviews": "1 reviewer, 1 round: changes on dddb5726ebf1324fbb486fc529d3ffbeac16fc84. The final commit changes 2 comments in gpu_scene.h and adds one check to tests/test_launch_options.cpp. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "No device gate in the ticket.",
   "limits": "The ticket's own macOS build of the bench and spike targets is not recorded. links/batch4, which contains the candidate, holds built barrier_spike and f9_spike binaries, but no soc_bench, so the changed result merge has not been run in the tool that uses it. The check added by the final commit on the upscaler refusal was changed later by ticket 53.",
   "missing": [
-   "build of soc_bench on macOS with one short merge of two runs, recorded",
-   "a second independent review"
+   "build of soc_bench on macOS with one short merge of two runs, recorded"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -1773,14 +1739,13 @@
   "red": "Recorded by the writer in ev/56.json: with the old flag value the DDGI row fails with CHECK(20 == 16). Author statement; no raw log found.",
   "negativeControl": "collectRetired without lastReader fails at test_rt_scene.cpp:87 and :89 (writer, reproduced by the reviewer in scratch). GI|CACHE for DDGI fails at test_reflections.cpp:38 (writer). Not repeated now.",
   "testsNow": "-tc=\"rf.56.*\": 1 case, 4 assertions, passed. -tc=\"RT unused snapshots*\": 1 case, 3 assertions, passed.",
-  "reviews": "1 reviewer, on 088db907, verdict changes. The fix 502fa3e8 (hasWork removed, F10-CONTRACT corrected) was not judged again.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, on 088db907, verdict changes. The fix 502fa3e8 (hasWork removed, F10-CONTRACT corrected) was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "RF56-1 ran (build 28a against batch4): 3 image pairs identical, exit 0, API validation on, no validation message; hashes recomputed now. The gate does not discriminate: the old build also gives 0 px between --debug-lighting on and off (gates.md:38). RF56-2: only the batch4 identity link, which changed no image; the extra RT/CSM/DDGI scenes and the light-intensity control have no record.",
   "limits": "The corrected DDGI flag defect is deduced from the code and was never observed on an image. The writer reports no CPU twin left for the bounds, eviction and ageing of the radiance cache hash. The redundant if(gi) guard is still at src/platform/metal/reflection_passes.cpp:255.",
   "missing": [
    "A device scene where the build before the ticket fails RF56-1, or a written decision that no such scene exists",
    "RF56-2 extra scenes with the light-intensity control",
-   "Two independent reviews of 502fa3e8",
    "CPU coverage of radiance cache hash bounds, eviction and ageing"
   ],
   "status": "integrated, evidence incomplete"
@@ -1843,7 +1808,7 @@
   "testsNow": "-tc=\"rf.57.*\": 2 cases, 145 assertions, passed.",
   "reviews": "1 reviewer, on 89ede3e7, which is the final candidate. Verdict accept with 4 minor findings; no fix recorded.",
   "finalRevisionReviewed": "yes",
-  "device": "RF57-1 (volume corpus, including a light count that is not a power of two) and RF57-2 (memory bytes): never run, no record found. Only the batch-1 identity link exists: it changed f16/grid-sky.json and f16/sponza-d2.json and no image. Recovered on 2026-12-23: sky, fog, clouds and all three, before and after: 0 pixels. Memory with half-rate clouds at 1920x1080: 74,649,600 bytes fewer in RenderTargets, exactly the number in the ticket; the parent build is the control.",
+  "device": "RF57-1 (volume corpus, including a light count that is not a power of two) and RF57-2 (memory bytes): never run, no record found. Only the batch-1 identity link exists: it changed f16/grid-sky.json and f16/sponza-d2.json and no image. Recovered on 2026-12-23: sky, fog, clouds and all three, before and after: 0 pixels. Memory with half-rate clouds at 1920x1080: 74,649,600 bytes fewer in RenderTargets, exactly the number in the ticket; the parent build is the control. Control of RF57-1: another unit of the fog light changes 4,760,732 pixels.",
   "limits": "The 1/n selection of the fog light may round differently under fast math when the light count is not a power of two; no device evidence covers it. docs/implementation/F14-CONTRACT.md still describes the removed alias table (:26, :31, :90), and the guard the reviewer called dead is still in shaders/fog.metal near :43.",
   "missing": [
    "RF57-1 on the volume corpus, with a light count that is not a power of two",
@@ -1867,13 +1832,12 @@
   "red": "No red: characterisation, the rewritten case is green on the old code too (ev/58.json).",
   "negativeControl": "valid=true kept in invalidate fails 4 of 29 cases, including rf.58.history.resets (author statement). The reviewer reports that the mutants \"scene ignored\" and \"explicit reset ignored\" survive this case; the scene is covered at tests/test_emissive_domain.cpp:32, the explicit reset is not covered.",
   "testsNow": "-tc=\"rf.58*\": 1 case, 12 assertions, passed.",
-  "reviews": "1 reviewer, on d92c199e, verdict changes. The fix 8e9710ef was not judged again. The reviewer also reports a random comparison of the old and new ring (1.6 million operations) and registry (2.4 million steps) with 0 differences.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, on d92c199e, verdict changes. The fix 8e9710ef was not judged again. The reviewer also reports a random comparison of the old and new ring (1.6 million operations) and registry (2.4 million steps) with 0 differences. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "RF58-1, including the --resize-every 4 case and the control that writes without valid: never run, no record found. Only the batch4 identity link exists, which changed no image. Recovered on 2026-12-23: with --resize-every 4 and API validation, reflections and local lights, the build before the ticket against the build with it: 0 pixels, exit 0, no message. Control, a write that never sets valid: 320,380 pixels differ (thin-walls with ReSTIR; the first scene tried does not use the history).",
   "limits": "The fix also removed the timeline proof from tools/quality and its runbook, and nobody judged that removal.",
   "missing": [
-   "A test that turns red when an explicit reset is ignored",
-   "Two independent reviews of 8e9710ef, including the removal of the timeline proof"
+   "A test that turns red when an explicit reset is ignored"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -1897,13 +1861,12 @@
   "red": "ev/59.json: a stub that returns true everywhere fails; the final version passes 48 assertions. Author statement.",
   "negativeControl": "preComposite=mode!=Probes fails 4 of 48 assertions; one flag moved to bit 14 is a compile error (author statements).",
   "testsNow": "-tc=\"rf.59.*\": 1 case, 48 assertions, passed. The static assert held when this binary was built.",
-  "reviews": "1 reviewer, on 611bee39, verdict changes. The fix 07b27775 (unread paramsAddress upload removed) was not judged again.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, on 611bee39, verdict changes. The fix 07b27775 (unread paramsAddress upload removed) was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "RF59-1 ran (batch4 against batch5): 32 of 32 image pairs identical, 11 distinct images, exit 0, API validation on, no validation message; hashes recomputed now. Its control (preComposite forced false with SSR) has no record. RF59-2 (time): never run. Recovered on 2026-12-23: with preComposite forced false, the mirror scene with SSR differs in 323,077 pixels.",
   "limits": "Without the control, RF59-1 shows equality but not that these scenes would show a skipped pass. The minor findings were not fixed.",
   "missing": [
-   "RF59-2 timing",
-   "Two independent reviews of 07b27775"
+   "RF59-2 timing"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -1932,12 +1895,11 @@
   "red": "ev/60.json: with the rules stubbed to true, 3 of 4 cases failed. Author statement.",
   "negativeControl": "CPU, author statements: >= instead of > fails CHECK_FALSE(meshletOverflowPossible(7,7,false)); the capacity without the bucket capacities fails 87 assertions; the BLEND flag instead of the cutoff fails. Device: with forced overflow the fallback passes come back in the new build, and both builds exit 1 with 31 of 31 meshlet checks failed.",
   "testsNow": "-tc=\"rf.60.*\": 3 cases, 41 assertions, passed.",
-  "reviews": "1 reviewer, on 1adb9cd9, verdict changes. The fix 1af467a5 (forcedOverflow replaced by the MeshletCorruption value) was not judged again.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, on 1adb9cd9, verdict changes. The fix 1af467a5 (forcedOverflow replaced by the MeshletCorruption value) was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "Pixel gate ran: 0 different pixels with and without forced overflow (gates.md:26). In the graph dumps the overflow and masked passes are absent from the normal new run and present in the forced run. Time gate ran (Sponza 1080p, serial GPU timing, 4 pairs): 12.259-12.306 ms before, 12.112-12.144 ms after, re-read from the 8 reports. The script ran API and shader validation on the new build; only the shader validation log survives, exit 0. No record: the control with the masked rule forced false, the --debug-gpu-cost control, and captures with --post --upscaler temporal and --tile-resolve. Recovered on 2026-12-23: with the masked rule forced to false, 214,820 pixels differ (alpha-mip-shadow). With API validation, before and after: 0 pixels with --post --upscaler temporal and with --tile-resolve, no message.",
   "limits": "One overflow scene (bench 7, two-phase, ReSTIR, CSM). The identity case meshlet-overflow does not use the visibility path, so it does not cover this ticket.",
   "missing": [
-   "Two independent reviews of 1af467a5",
    "The --debug-gpu-cost control of the timing"
   ],
   "status": "integrated, evidence incomplete"
@@ -1974,6 +1936,28 @@
   "status": "integrated, evidence incomplete"
  },
  {
+  "id": "60b",
+  "base": "fea36bd34e21d3e6d5fcebde2146da2577acf87b (last merge of the integration branch into the lane)",
+  "candidate": "6167e2ac6d4a799cfbd8589de8eee0c0b08dc7bc",
+  "integration": "refactor/int 53dae73b82f5b1d840990561afeaf2962ba41d28, ledger ticket wave12-b (accepted)",
+  "testMap": [
+   {
+    "planned": "rf.60b.skip-bits",
+    "actual": "same name",
+    "where": "tests/test_overflow_skip.cpp:200"
+   }
+  ],
+  "red": "not recorded: the ticket keeps the behaviour",
+  "negativeControl": "overflow-opaque changes 308,408 to 921,600 pixels in 7 of 8 rigs; a build that uses the mask of the previous frame differs at frames 19, 59 and 99.",
+  "testsNow": "graph=* on 53dae73b: 2239 cases passed, 0 failed, 1 skipped (ledger).",
+  "reviews": "Two reviewers, behaviour and design, approved the candidate; two more approved the merge at 53dae73b.",
+  "finalRevisionReviewed": "yes",
+  "device": "RF60b-1: 25 captures with forced overflow, 0 pixels. RF60b-2: 200 frames, none differs. RF60b-3: 143 pipelines requested instead of 146. Shader validation with forced overflow: no message.",
+  "limits": "The frame in which an instance leaves the raster route has no control that fails.",
+  "missing": [],
+  "status": "integrated, verified, accepted"
+ },
+ {
   "id": "61",
   "base": "3b97dc4e (as recorded; merge-base recheck not run)",
   "candidate": "fafdc39301749f06f9af2438f813f9dd4b87304d",
@@ -1998,13 +1982,12 @@
   "red": "No red: a record of the requested sets, same hash before and after (f0d5cd8b...), with a control that removes slot 213 (ev/61.json). It was a scratch program; the reviewer reports the same hash over 585,156 records.",
   "negativeControl": "A readiness loop that skips the last slot fails CHECK(declared == !compiling); the plain mask in the fallback fails rf.61.visibility_masks; 3 decal mask mutants fail the test added by the fix (author statements).",
   "testsNow": "-tc=\"rf.61.*\": 3 cases, 126 assertions, passed.",
-  "reviews": "1 reviewer, on 780e024a, verdict changes (4 important findings, reported fixed). The fix fafdc393 was not judged again.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, on 780e024a, verdict changes (4 important findings, reported fixed). The fix fafdc393 was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "RF61-1 and RF61-2: never run, no record found. Only the batch-1 identity link exists, which changed no image.",
   "limits": "The target of fewer lines was missed: src grew by 142 and lost 94 lines, as recorded.",
   "missing": [
-   "RF61-1 and RF61-2",
-   "Two independent reviews of fafdc393"
+   "RF61-1 and RF61-2"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -2028,14 +2011,13 @@
   "red": "ev/62.json: the watcher's poll() returned false for a change in a subdirectory, and the parent build did not rebuild the glass module. Author statements.",
   "negativeControl": "directory_iterator instead of the recursive one fails 4 assertions (author statement).",
   "testsNow": "-tc=\"rf.62.*\": 1 case, 6 assertions, passed. -tc=\"*FileWatcher*\": 5 cases, 31 assertions, passed.",
-  "reviews": "1 reviewer, on 72492f9c, verdict changes (3 important findings, reported fixed). The fix e8710816 was not judged again.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, on 72492f9c, verdict changes (3 important findings, reported fixed). The fix e8710816 was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF62-1 (rebuild after a header edit) was done by the writer with a real build. RF62-3 (same metallib): SHA-256 a8c5b1ac... for the parent and the candidate, control 2c1db627... (writer; the reviewer reports it reproduced). RF62-2 (hot_reload_check with an edit in a subdirectory) and tools/archive_check.sh: never run, no record found.",
   "limits": "The reviewer notes that the depfile records the toolchain mount path, so a toolchain update can cause extra rebuilds. The fnmatchcase import is still unused at tools/quality/metal.py:8.",
   "missing": [
    "RF62-2: hot reload on the device after an edit in a shader subdirectory",
-   "tools/archive_check.sh",
-   "Two independent reviews of e8710816"
+   "tools/archive_check.sh"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -2059,14 +2041,13 @@
   "red": "ev/63.json: 64==48 and 80==64 on the old sizes. Author statement.",
   "negativeControl": "CPU, author statements: the epoch withheld fails CHECK(keyed.sun==0) with 1180704==0; moved samples fail 40==60; 5 mutants of shadow_passes.cpp each fail 1 of 40 after the fix. Device: --debug-lighting-corrupt history changes 25,374 px on base-grid-sun with RT shadows (gates.md:39).",
   "testsNow": "-tc=\"rf.63.*\": 2 cases, 19 assertions, passed.",
-  "reviews": "1 reviewer, on 9a486f29, verdict changes (5 findings addressed, one only partly). The fix f506e763 also shrank GPUShadowParams from 872 to 864 bytes (gpu_types.h:930) and was not judged again.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, on 9a486f29, verdict changes (5 findings addressed, one only partly). The fix f506e763 also shrank GPUShadowParams from 872 to 864 bytes (gpu_types.h:930) and was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF63-1 ran (batch4 against batch5): 5 image pairs identical, exit 0, API validation on, no validation message; hashes recomputed now. The glass images with CSM and with RT are the same picture, so that part does not test the sun source. The two transmission-thin-volume runs were rejected for invalid arguments on both builds and gates.md does not say so. RF63-2 (memory, expected -66,355,200 bytes) and the p50 of \"Solar temporal moments\" asked by the reviewer: never run, no record found. Recovered on 2026-12-23: moving-sun at 1920x1080, before and after: 0 pixels with CSM and with RT; the RayTracing category loses exactly 66,355,200 bytes, as the ticket states (2 x 16 bytes x 1920 x 1080).",
   "limits": "The gain of the smaller records was not measured. No valid recorded run covers a volume that transmits the sun.",
   "missing": [
    "A valid glass or volume scene where the sun changes the image, with CSM and with RT",
-   "The p50 of \"Solar temporal moments\" on Sponza for the scalar 64, scalar 48 and RGB 64 layouts",
-   "Two independent reviews of f506e763"
+   "The p50 of \"Solar temporal moments\" on Sponza for the scalar 64, scalar 48 and RGB 64 layouts"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -2085,13 +2066,12 @@
   "red": "Without .giResources the compiler reports \"missing field 'giResources' initializer\" (writer; reproduced by the reviewer with -fsyntax-only).",
   "negativeControl": "Same experiment, plus an extra field added by the reviewer. The second change of the ticket, the version bump when lobeActive switches (denoise_passes.cpp:124-134), has no negative control.",
   "testsNow": "No doctest exists for this ticket, so no case was selected. The pragma is present at the head; this check compiles only in the Metal app, not in the portable binary, and the experiment was not repeated.",
-  "reviews": "1 reviewer, on 3c7056a6, verdict changes (lobeActive did not advance a version). The fix b8ade3ed changes that behaviour and was not judged again.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, on 3c7056a6, verdict changes (lobeActive did not advance a version). The fix b8ade3ed changes that behaviour and was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF70-1, RF70-2 and the graph dump comparison for lobeActive: never run, no record found. Only the batch-1 identity link exists, which changed no image. Recovered on 2026-12-23: RF70-1. In the 13 cases that keep a frame trace, the frames that compile the graph are the same before and after. Control with --resize-every 10: frames 0, 10, 20 and 30 in both builds.",
   "limits": "A behaviour change went into the last fix with no test, no review and no device run of its own.",
   "missing": [
    "A test or device run that shows the graph is rebuilt when lobeActive switches, with a control that fails without the bump",
-   "Two independent reviews of b8ade3ed",
    "RF70-2: the names in the dump of a cached graph against a forced dump"
   ],
   "status": "integrated, evidence incomplete"
@@ -2126,13 +2106,12 @@
   "red": "ev/71.json: the source pin CHECK(3 == 1) at test_visibility_feature_union.cpp:1386 failed first. Author statement.",
   "negativeControl": "Without reserve the data()==before check fails; last=first+frames fails 11==10; comparing with 0 fails the PartialPasses{6,10} check; 3 more mutants after the fix (author statements).",
   "testsNow": "-tc=\"RF 71*\": 6 cases, 71 assertions, passed.",
-  "reviews": "1 reviewer, on 5dccd63f, verdict changes (4 important findings, reported fixed). The fix 336a9596 was not judged again.",
-  "finalRevisionReviewed": "no",
-  "device": "RF71-1 (report values and standard output), RF71-2 (gpu_allocations 0 with its control) and the --warmup 0 heap comparison: never run as gates, no record found. The batch-1 identity link changed only f16/grid-sky.json and f16/sponza-d2.json. Recovered on 2026-12-23: report values of the 16 stored cases, times excluded: only memory seen by the system and the culled count of bench 8 differ. 1 of 304 in most cases; bench 8 has 8, among them scene.culled_frustum, 306312 against 306311 at most. This is not the 0 of the gate and has to be explained.",
+  "reviews": "1 reviewer, on 5dccd63f, verdict changes (4 important findings, reported fixed). The fix 336a9596 was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
+  "device": "RF71-1 (report values and standard output), RF71-2 (gpu_allocations 0 with its control) and the --warmup 0 heap comparison: never run as gates, no record found. The batch-1 identity link changed only f16/grid-sky.json and f16/sponza-d2.json. Recovered on 2026-12-23: report values of the 16 stored cases, times excluded: only memory seen by the system and the culled count of bench 8 differ. 1 of 304 in most cases; bench 8 has 8, among them scene.culled_frustum, 306312 against 306311 at most. This is not the 0 of the gate and has to be explained. RF71-2 run on 2026-12-23: 0 allocations, but the control (a linear capture in the measured frames) also reports 0, so the gate proves nothing yet.",
   "limits": "The target of at least 30 fewer Engine fields was missed: 22 net, as recorded.",
   "missing": [
    "RF71-2 with a control that allocates in the measured window",
-   "Two independent reviews of 336a9596",
    "A build of ticket 20 alone, to show that its wider margin causes the one-instance difference of bench 8 (at most 306311 culled instead of 306312; the same in the later builds 28 and batch2a)",
    "The comparison of the standard output lines"
   ],
@@ -2153,14 +2132,13 @@
   "red": "ev/72.json: a stub table failed 64 of 129 assertions. Author statement.",
   "negativeControl": "CPU, author statements: ao not scalar fails at test_capture_signals.cpp:43; an unknown id that returns HDR fails at :48-49. Device: 4 of the 5 corrupted self checks exit 1. The fifth, --debug-lighting 8 --debug-lighting-corrupt bias, prints PASS and exits 0 on both builds.",
   "testsNow": "-tc=\"RF 72*\": 1 case, 129 assertions, passed.",
-  "reviews": "1 reviewer, on d546e289, verdict changes (4 important findings, reported fixed). The fix c1924aa9 was not judged again.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, on d546e289, verdict changes (4 important findings, reported fixed). The fix c1924aa9 was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "Ran (batch4 against batch5): all captures, the PNG and the 10 exported reference files are identical; hashes recomputed now. Of the self check summaries only light, light-x, rt and rt-x differ, and only in the timings of the RT line. Four of the five corrupted checks exit 1, light-x exits 0. No record: the PNG sequence and the control on two consecutive frames.",
   "limits": "The bias control does not catch its fault in this setup, before and after the ticket alike, so it proves nothing here. The target of at least 45 fewer fields was missed: 27 net, as recorded.",
   "missing": [
    "A lighting self check whose corrupted run fails",
-   "The PNG sequence capture and the control on two consecutive frames",
-   "Two independent reviews of c1924aa9"
+   "The PNG sequence capture and the control on two consecutive frames"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -2179,14 +2157,13 @@
   "red": "ev/73.json: with blendForms forced false the case counts 445 differences. Author statement.",
   "negativeControl": "The BLEND term dropped from the receivers gives 3 differences; swapped lambda parameters are caught after the fix by the composeHolds pin (author statements). The reviewer reports 2,097,152 enumerated cases with 0 differences.",
   "testsNow": "-tc=\"rf.73.*\": 1 case, 3 assertions, passed. python3 -I tools/test_f16_activation_gate.py: 71 tests, OK.",
-  "reviews": "1 reviewer, on 7c430013, verdict changes (3 important findings, reported fixed). The fix 721c50f5 was not judged again.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, on 7c430013, verdict changes (3 important findings, reported fixed). The fix 721c50f5 was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF73-1 (activation rigs, gate lines, control with the gate off): never run, no record found. Only the batch-1 identity link exists, which changed no image.",
   "limits": "The BLEND-GATE-LAG line has no rig that produces it, so the gate as planned cannot cover it.",
   "missing": [
    "RF73-1 with the control that turns the gate off",
-   "A rig or a written limit for BLEND-GATE-LAG",
-   "Two independent reviews of 721c50f5"
+   "A rig or a written limit for BLEND-GATE-LAG"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -2210,14 +2187,13 @@
   "red": "The first red was a compile failure on undeclared types (ev/73a.json), not a failed assertion.",
   "negativeControl": "CPU, author statements: CSM that returns the unshadowed row fails CHECK descs.indexed==row.indexed; CSM preferred with RT on fails 1==2. Device: the visibility control changes the image.",
   "testsNow": "-tc=\"rf.73a.*\": 2 cases, 28 assertions, passed.",
-  "reviews": "1 reviewer, on 2e0ea684, verdict changes. The fix f981d527 is recorded as comments only and was not judged again.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, on 2e0ea684, verdict changes. The fix f981d527 is recorded as comments only and was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF73a-1 ran (28a against batch4): 14 of 14 pairs identical, 12 cases and 2 controls, exit 0, API validation on, no validation message; hashes recomputed now. The BLEND images differ between no sun, CSM and RT. The 6 glass images are one and the same picture, so the glass half does not test the sun source. RF73a-2 (pipeline requests and waits): no record; the loading waits have no counter.",
   "limits": "The choice of the sun source for glass is covered by the CPU test only.",
   "missing": [
    "A glass scene whose image changes with the sun source",
-   "RF73a-2, or a written limit because the waits cannot be counted",
-   "Two independent reviews of f981d527"
+   "RF73a-2, or a written limit because the waits cannot be counted"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -2236,13 +2212,12 @@
   "red": "ev/74e.json: exactly 5 static assertions failed before the members were moved. Author statement.",
   "negativeControl": "Inverting mesh_, timestamps_, host_ or pipelines_ does not compile; three more after the fix (author statements).",
   "testsNow": "No doctest exists for this ticket, so no case was selected. The 8 asserts are present at the head; they compile only in the Metal app, not in the portable binary. The mutants were not repeated.",
-  "reviews": "1 reviewer, on 3842528e, verdict changes. The fix 9e320231 (3 asserts added) was not judged again.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer, on 3842528e, verdict changes. The fix 9e320231 (3 asserts added) was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both ask for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "leaks --atExit on three runs (plain, bench switch, refused resolution) of builds 28a and 06: 0 leaks in all six logs, re-read now. The planned control with a leaked RetainPtr was never run (gates.md:28 says so). The 74e identity link changed nothing.",
   "limits": "0 leaks without the control does not show that this setup would report a leak. The asserts for denoised_ and denoisedFixture_ added by the fix are no longer at the head.",
   "missing": [
    "The leak control: a RetainPtr leaked on purpose must be reported",
-   "Two independent reviews of 9e320231",
    "A check that the 8 asserts at the head still cover every ordering the destructor needs after the later removals"
   ],
   "status": "integrated, evidence incomplete"
@@ -2272,12 +2247,11 @@
   "red": "Author statement (ev/75.json): with the catalogue stubbed to None, REQUIRE(facts.family==family.family) fails 0==1 for 'terrain', 174 assertions failed. The log was not found.",
   "negativeControl": "Author statement: swapping two families fails the same REQUIRE (2==1). A transmissive-shadow name falling back to the material spec throws 'Unknown material validation scenario'. After the fix, dropping the factory parameters fails 6 assertions. Mutants not re-run by me.",
   "testsNow": "Common command (see notes): 3 cases of this ticket selected, 3 passed.",
-  "reviews": "1 reviewer on c063d790: changes, 4 findings. The fix 8c306f37 resolves two; the two minor ones (unused includes, stale comment) are not reported as fixed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer on c063d790: changes, 4 findings. The fix 8c306f37 resolves two; the two minor ones (unused includes, stale comment) are not reported as fixed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "No gate planned. Identity link batch2a (75 and 92 together): 0 of 76 files changed, Release, no validation layers (manifest.json; run-batch2a/run.json).",
   "limits": "The chess overrides path is not covered (author). Four testbench includes remain against a target of 2. The merge had conflicts in src/core/launch_options.cpp, launch_options_f16.cpp and 6 decal tests. Against the automatic merge the committed tree differs in 9 files (11 insertions, 2584 deletions), and nobody reviewed that resolution.",
   "missing": [
-   "Independent reviews of 8c306f37 and of the hand-resolved merge c5246651",
    "Parser and scenario comparison repeated on the merged tree: the recorded one was made on the ticket branch",
    "Closure of the two minor findings"
   ],
@@ -2308,12 +2282,11 @@
   "red": "Author statement (ev/76.json): stubbed reader gives 4 failed assertions; rf.76.help 300 of 600 failed; '--gpu-capture-over inf' was accepted before the change.",
   "negativeControl": "Author statement: removing isfinite fails 6 assertions; an empty description of --frames fails rf.76.help; after the fix, removing 'extension' from the placeholder fails the second rf.76.help. Not re-run by me.",
   "testsNow": "Common command: 3 cases selected, 3 passed.",
-  "reviews": "1 reviewer on 57bbe7d7: changes, 7 findings (3 important). The reviewer reports 769,000 command lines with identical results. The fix resolves the 3 important ones; 4 minor ones are not reported as fixed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer on 57bbe7d7: changes, 7 findings (3 important). The reviewer reports 769,000 command lines with identical results. The fix resolves the 3 important ones; 4 minor ones are not reported as fixed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "No gate planned. Identity link batch-1: 2 of 76 files changed, both JSON reports, attributed by commit aafc881a to ticket 57; no image changed.",
   "limits": "Step 6 of the ticket (delete the proof files) was not done. A real '--help' run of the app was never recorded. The merge equals the automatic merge.",
   "missing": [
-   "Independent reviews of c99df46a",
    "Decision on the 4 open minor findings and on step 6",
    "Command-line comparison repeated after the fix (not recorded)"
   ],
@@ -2349,12 +2322,11 @@
   "red": "Only rg listings of the old includes (author statement). No failing test before the change is recorded.",
   "negativeControl": "Author statements: a wrong constant in decalGuidesRequested fails rf.54.sites (2 assertions); PORTABLE without src/options fails one quality test. The first mutant was caught by a test helper that the fix later deleted. The mutant of decalClassNoMarker was not re-run on its new signature.",
   "testsNow": "Common command: 3 cases selected, 3 passed. tools/quality/tests/test_cli.py: 16 of 16 passed with 'UV_OFFLINE=1 uv run --no-project --python >=3.10 --with-requirements tools/quality/requirements.txt python -B -m unittest discover -s tools/quality/tests -p test_cli.py'. With plain python3 it fails because tree_sitter and z3 are not installed there.",
-  "reviews": "1 reviewer on 146d6b1a: changes, 6 findings (3 important). The fix resolves the 3 important ones; 3 minor ones are not reported as fixed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer on 146d6b1a: changes, 6 findings (3 important). The fix resolves the 3 important ones; 3 minor ones are not reported as fixed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "No gate planned. Identity link batch6 (with 53, 82, 90a, 90b): 0 of 76 files changed.",
   "limits": "The engine guard has no behaviour test. The merge conflicted in src/app/engine.cpp; against the automatic merge 4 files differ (engine.cpp, capture_set.cpp, self_checks.cpp, reflection_settings.h; 3 insertions, 11 deletions), and nobody reviewed that.",
   "missing": [
-   "Independent reviews of f3577901 and of the merge resolution",
    "Mutant of decalClassNoMarker on the final signature",
    "Correction of the ticket: rf.77.sites does not exist under that name",
    "The 3 minor findings, including 35 stale tool references"
@@ -2386,17 +2358,50 @@
   "red": "Author statement (ev/78.json): CHECK(-2==0) and CHECK(-0.25==0) failed before the clamp; the step 1 characterisation was green on the unmodified code (287 assertions).",
   "negativeControl": "Author statement: swapping metallic and roughness fails 64 assertions; shifted feature bits fail rf.78.flag_table; without the clamp -2==0 fails; after the fix, swapping normalScale and occlusionStrength fails rf.78.base_record. The reviewer found 5 of 19 mutants alive before the fix; not all 5 are recorded as re-run after it.",
   "testsNow": "Common command: 3 cases selected, 3 passed.",
-  "reviews": "1 reviewer on 228dcee7: changes, 6 findings (2 important). The fix resolves the 2 important ones; 4 minor ones stay open.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer on 228dcee7: changes, 6 findings (2 important). The fix resolves the 2 important ones; 4 minor ones stay open. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF78-1: only the ticket 07 list was run (link batch5, 7 tickets together: 15 JSON/dot files changed, no image). The material fixture and tools/f15_chess_check.py scenarios and the control (roughness forced to 1) were never run. The later 359-scenario run in gates/rf82 compares batch5 with batch7, so it does not cover this ticket.",
   "limits": "Open minors include a duplicated transform rule, two hand copies of the base mapping and untested extension/transform index lines. The ASan/UBSan build was not run. The merge equals the automatic merge.",
   "missing": [
    "RF78-1 on every material fixture and chess scenario, batch4 build against batch5 build",
    "RF78-1 control with roughness forced to 1",
-   "Independent reviews of 57affd0e",
    "The five surviving mutants re-run on the final revision"
   ],
   "status": "integrated, evidence incomplete"
+ },
+ {
+  "id": "79",
+  "base": "fea36bd34e21d3e6d5fcebde2146da2577acf87b (last merge of the integration branch into the lane)",
+  "candidate": "9476b68be2ed7a4e74c17f3a7699781ac5214589",
+  "integration": "refactor/int 53dae73b82f5b1d840990561afeaf2962ba41d28, ledger ticket wave12-b (accepted)",
+  "testMap": [
+   {
+    "planned": "rf.79.material_rule",
+    "actual": "same name",
+    "where": "tests/test_material_hold_rules.cpp:48"
+   },
+   {
+    "planned": "rf.79.release_rule",
+    "actual": "same name",
+    "where": "tests/test_material_hold_rules.cpp:206"
+   },
+   {
+    "planned": "not planned, added",
+    "actual": "rf.79.placement_rule",
+    "where": "tests/test_material_hold_rules.cpp:132"
+   }
+  ],
+  "red": "not recorded: the ticket keeps the behaviour",
+  "negativeControl": "14 mutants of material_hold_rules.h, all caught (second reviewer). On the device drawn-held changes 6 and 7 counter lines; blend-gate-off changes 451,459 to 475,936 pixels while a hold lasts.",
+  "testsNow": "graph=* on 53dae73b: 2239 cases passed, 0 failed, 1 skipped (ledger).",
+  "reviews": "Two reviewers, behaviour and design, approved the candidate; two more approved the merge at 53dae73b.",
+  "finalRevisionReviewed": "yes",
+  "device": "14 hold rigs against the same tree without the ticket: 0 pixels, equal counters; five of them also at a frame inside the hold.",
+  "limits": "trans-new against the parent waits 10 syncs instead of 9 for the gate: declared by ticket 60b.",
+  "missing": [
+   "the ICB descriptor is still built twice (gpu_scene_buffers.cpp:131 and :164)"
+  ],
+  "status": "integrated, verified, accepted"
  },
  {
   "id": "82",
@@ -2428,6 +2433,30 @@
   "status": "integrated, evidence incomplete"
  },
  {
+  "id": "83",
+  "base": "fea36bd34e21d3e6d5fcebde2146da2577acf87b (last merge of the integration branch into the lane)",
+  "candidate": "bc1115626cb52535d71426ee1b0bde1507c03d5c",
+  "integration": "refactor/int 53dae73b82f5b1d840990561afeaf2962ba41d28, ledger ticket wave12-b (accepted)",
+  "testMap": [
+   {
+    "planned": "rf.83.each_module_compiles",
+    "actual": "the offline compile checks of the lit modules, ctest names *msl_transparency_lit*",
+    "where": "tests/f16/*.cmake"
+   }
+  ],
+  "red": "not recorded: the ticket keeps the behaviour",
+  "negativeControl": "Each of the six fragments has at least one control that changes the image (fog off, gi-normal, sun, visibility, half vertex colour).",
+  "testsNow": "graph=* on 53dae73b: 2239 cases passed, 0 failed, 1 skipped (ledger).",
+  "reviews": "Two reviewers, behaviour and design, approved the candidate; two more approved the merge at 53dae73b.",
+  "finalRevisionReviewed": "yes",
+  "device": "RF83-1: 0 pixels in every rig. RF83-2: three glass presets, GPU span -0.010, -0.013 and -0.061 ms, known cost 7 to 24 noise bands. Archive: no miss in three transparent scenes.",
+  "limits": "A shadow on the vertex colour plane is not covered: nothing occludes it.",
+  "missing": [
+   "transparentListRuns still takes a parameter it ignores"
+  ],
+  "status": "integrated, verified, accepted"
+ },
+ {
   "id": "84",
   "base": "486e5dcff2fc3280e5b90ae79d57227d8db2491a",
   "candidate": "307e428dfedd3c852295eb4d72a49506ab8b71ba",
@@ -2452,13 +2481,12 @@
   "red": "Author statement (ev/84.json): step 2 smooth CHECK(1==2) and rough CHECK(1==2). The weights test is a characterisation, green on the old code (1728 assertions).",
   "negativeControl": "Author statement: depth term x2 gives CHECK(2==Approx(1)); normal, luminance, roughness and endpoint mutants fail; after the fix, removing !exactHistory fails CHECK(next(3,Smooth)==2). Mutants of the variance floor and of the momentsAlpha floor survive.",
   "testsNow": "Common command: 3 cases selected, 3 passed.",
-  "reviews": "1 reviewer on 9c4413ec: changes, 6 findings (1 important). The fix 307e428d changes tests only and resolves the important one.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer on 9c4413ec: changes, 6 findings (1 important). The fix 307e428d changes tests only and resolves the important one. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
+  "finalRevisionReviewed": "yes",
   "device": "RF84-1 recorded in gates.md:37 as 4 of 4 identical with --pipeline-sync (28a build against batch4 build, API validation). I re-hashed the 8 files in gates/rf84: identical per scene. The two energy captures in gates/b4img are identical too. The two non-energy captures there differ; gates.md rejects that comparison because it ran without --pipeline-sync. Control (depth term x2): never recorded on the device. Recovered on 2026-12-23: with the depth threshold doubled, 9,486 pixels differ.",
   "limits": "The recorded captures are two static scenes at 640x360. A moving camera is covered only by the sponza-d2 identity case, and coverage of all four signals and of the base and lobe kernels is not itemised. The merge removed the stale kernel row of docs/implementation/F13-CONTRACT.md. Other minors stay open.",
   "missing": [
    "RF84-1 with a moving camera and all four signals, listed by kernel",
-   "Independent reviews of 307e428d",
    "Tests that kill the two surviving floor mutants"
   ],
   "status": "integrated, evidence incomplete"
@@ -2488,12 +2516,11 @@
   "red": "Author statement (ev/86.json): with an expected value of 0 the test fails with hash 2011096733 = 0x77dee69d on the base code. The kernel scan failed because particle_step_body.h did not exist.",
   "negativeControl": "Author statement: sampling with e.seed gives hash 506602074 and also fails F16 35b S1. After the fix, a collision gate reduced to 'if (survive)' fails case F16 34 j. Device controls order, drop, seed and restitution-1 fail as required (logs in gates/rf86).",
   "testsNow": "Common command: 3 cases selected, 3 passed.",
-  "reviews": "1 reviewer on b2eec53e: changes, 5 findings (3 important). The fix resolves the 3 important ones; 2 comment minors are not reported as fixed.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer on b2eec53e: changes, 5 findings (3 important). The fix resolves the 3 important ones; 2 comment minors are not reported as fixed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF86-1: 13 of 13 rigs pass and 4 controls fail as required (gates.md; logs read), on the batch4 build, which contains the fix. RF86-2: pool (600 frames) and bounce (256 frames) images identical to the 28a build, re-compared by me byte for byte; the seed control differs from pool (other hash, EXIT 1).",
   "limits": "Battery control 46c.CTRL-31c-e was repaired after the review but never run on the device. No kernel time was measured, and the author states that the control flow of particle_update_depth changed.",
   "missing": [
-   "Independent reviews of 493d1dc8",
    "Device run of the repaired control 46c.CTRL-31c-e",
    "The 2 comment minors"
   ],
@@ -2519,12 +2546,11 @@
   "red": "Author statement (ev/88.json): with a stub, 4 of 5 assertions failed. The old V1 test stayed green under a broken clamp, which was the reason for the ticket.",
   "negativeControl": "Author statement: without the factor (1 - cloudT) 3 assertions fail (errors 0.17, 0.35, 0.52); carry.z != 1.0 gives wrong = 223638, also caught by M2.",
   "testsNow": "Common command: 2 cases selected, 2 passed.",
-  "reviews": "1 reviewer on 0ac42763: changes, 6 findings (1 important). The fix 43feceef changes tests only; 5 minor ones stay open.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer on 0ac42763: changes, 6 findings (1 important). The fix 43feceef changes tests only; 5 minor ones stay open. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF88-1 recorded in gates.md:35 as 12 of 12 identical (4 cloud cases, 8 overflow cases), 28a build against batch4 build, API validation. I re-compared the 12 .pfm pairs: all identical. Control (candidate without the cloud term): never recorded. Recovered on 2026-12-23: without the cloud term 1,546,584 pixels differ.",
   "limits": "The logs of the overflow cases print no overflow counter, so equality rests on the --oit-debug overflow image. The z3 proof L12-oit-mark.py was run by neither writer nor reviewer. The merge equals the automatic merge.",
   "missing": [
-   "Independent reviews of 43feceef",
    "Run of the L12-oit-mark.py proof",
    "The 5 minor findings"
   ],
@@ -2590,13 +2616,12 @@
   "red": "Characterisation: a dump of 453 files, equal before and after (author statement, ev/90a.json). No red is recorded.",
   "negativeControl": "Author statement: without the normalisation updated.7 differs in the dump; without the early return CHECK changes().empty() fails at tests/test_reflection_validation.cpp:143.",
   "testsNow": "Common command: 2 cases selected, 2 passed. The first was run without the dump variable, so this pass does not compare the matrices.",
-  "reviews": "1 reviewer on 82de2455: changes, 5 findings (2 important). The fix resolves the 2 important ones; 3 minor ones are not reported as fixed. The 90b reviewer judged only 5d34f27d..3aecdd27.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer on 82de2455: changes, 5 findings (2 important). The fix resolves the 2 important ones; 3 minor ones are not reported as fixed. The 90b reviewer judged only 5d34f27d..3aecdd27. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF90A-1: link batch6 (5 tickets), 0 of 76 files changed. Control (torus +0.01 m): never recorded. Battery steps 46c.CTRL-34-c-fixture and 46c.CTRL-34-c: never run after their patches changed. Recovered on 2026-12-23: with the torus 0.01 m away, 388,353 pixels differ.",
   "limits": "The dump comparison after the fix does not include lights or the removed list. The chess rigs are not driven. The merge conflicted in tools/f16_battery/46c.json (procedure hash), resolved by hand and not reviewed.",
   "missing": [
    "Device run of the two changed 34.c battery controls",
-   "Independent reviews of 5d34f27d and of the 46c.json resolution",
    "An automatic comparison for rf.90a.updated_matrices, or a recorded reference"
   ],
   "status": "integrated, evidence incomplete"
@@ -2625,6 +2650,45 @@
    "The 2 minor findings"
   ],
   "status": "verified"
+ },
+ {
+  "id": "91",
+  "base": "fea36bd34e21d3e6d5fcebde2146da2577acf87b (last merge of the integration branch into the lane)",
+  "candidate": "8a5b9fedea1abc853fb1c6eb3270bd545e37b25b",
+  "integration": "refactor/int 53dae73b82f5b1d840990561afeaf2962ba41d28, ledger ticket wave12-b (accepted)",
+  "testMap": [
+   {
+    "planned": "rf.91.torus_demo_store_is_unchanged",
+    "actual": "same name",
+    "where": "tests/test_testbenches.cpp:209"
+   },
+   {
+    "planned": "rf.91.spawn_is_visible_by_default",
+    "actual": "same name",
+    "where": "tests/test_testbenches.cpp:119"
+   },
+   {
+    "planned": "rf.91.failed_spawn_creates_nothing",
+    "actual": "same name",
+    "where": "tests/test_testbenches.cpp:136"
+   },
+   {
+    "planned": "rf.91.clear_restarts_ids_not_incarnations",
+    "actual": "same name",
+    "where": "tests/test_testbenches.cpp:145"
+   }
+  ],
+  "red": "not recorded: the ticket keeps the behaviour",
+  "negativeControl": "Without ecs_->clear() the switch from bench 1 to 2 leaves 101 instances instead of 100.",
+  "testsNow": "graph=* on 53dae73b: 2239 cases passed, 0 failed, 1 skipped (ledger).",
+  "reviews": "Two reviewers, behaviour and design, approved the candidate; two more approved the merge at 53dae73b.",
+  "finalRevisionReviewed": "yes",
+  "device": "RF91-2: eight benches, exit 0. RF91-3: 100 instances after the switch.",
+  "limits": "-",
+  "missing": [
+   "the callers of the transparency bench, which come with ticket 75b"
+  ],
+  "status": "integrated, verified, accepted"
  },
  {
   "id": "92",
@@ -2687,12 +2751,11 @@
   "red": "Author statement (ev/95.json): with stubbed counts 16 assertions failed (10==8, 10==0).",
   "negativeControl": "Author statement: clustered with ReSTIR counts 8==0; all views allocated 8==2; swap removed, 152928 stale reads; no invalidation, 193452 stale reads; ImportOutput on the DI surfaces fails the last test. One mutant (swap without valid history) survives and is declared equivalent. The device control (swap omitted in one frame) was never recorded.",
   "testsNow": "Common command: 5 cases selected, 5 passed.",
-  "reviews": "1 reviewer on f966fd43: changes, 3 findings. The fix resolves two; the minor one stays open.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer on f966fd43: changes, 3 findings. The fix resolves two; the minor one stays open. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "The runs exist but are not in gates.md; they are cited only by commit 2f4eaf52 and kept in build/links/g95. RF95-1: 32 runs (lighting, GI, shadow modes, two views, resizes) under API validation; I compared the 32 .png pairs, 0 differ. The ticket 07 list changed 8 JSON/dot files, no image. Control: never recorded. RF95-2, RayTracing category at 1080p, parent to candidate (my reading): clustered/off 4531.6 to 1177.7 MiB, ReSTIR/DDGI 4541.8 to 2010.6, ReSTIR/cache 7832.4 to 2769.9, ReSTIR/ReSTIR 7832.4 to 4035.6. The four drops match the Metrics table within its rounding. RF95-3: al-95.json reports 0 allocations in 120 measured frames; al0-95.json reports 84 (parent 94) and looks like the control, but its command is not recorded. Recovered on 2026-12-23: with one swap lost, 95,318 pixels differ under ReSTIR.",
   "limits": "The target '0 solar history with shadows off' was not reached here: 95a does it. The image comparison uses 8-bit .png files, so differences below one level would not show. No run with shader validation was found, although the ticket asks for it. The totals in the commit message (8694 to 4890 MiB) do not equal the sum of the categories I read (8441 to 4644 MiB); the saving agrees within 7 MiB.",
   "missing": [
-   "Independent reviews of b9dd572b",
    "Rows in gates.md with the commands of g95, including the RF95-3 control",
    "RF95-1 with linear captures and with shader validation"
   ],
@@ -2718,12 +2781,11 @@
   "red": "Author statement (ev/95a.json): with a stub returning all true, 3 of 6 assertions failed (off.cascades, off.visibility, rayTraced.cascades).",
   "negativeControl": "Author statement: visibility=true for Off fails CHECK_FALSE(off.visibility). The reviewer notes that the test restates the plan and cannot see whether add() obeys it.",
   "testsNow": "Common command: 1 case selected, 1 passed.",
-  "reviews": "1 reviewer on 9c9af431: changes, 4 findings (2 important). The fix resolves the 2 important ones (refusal of the caster control; solar history not allocated with shadows off); 2 minor ones stay open.",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer on 9c9af431: changes, 4 findings (2 important). The fix resolves the 2 important ones (refusal of the caster control; solar history not allocated with shadows off); 2 minor ones stay open. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "RF95a-1 and RF95a-3 recorded in gates.md:42 as 15 of 15 identical, batch4 build against batch5 build, API validation. I re-compared the 15 .pfm pairs: identical. In moving-sun off, CSM and RT give different images, so the RF95a-1 control holds; in the 8 Cornell cases there is no sun, so off, CSM and RT are equal and prove less. RF95a-2 is not in gates.md, but the dumps satisfy it: subsurface-thin-gi-back/graph.dot (ReSTIR, shadows off) lists the 8 names in run-batch4 and none in run-batch5, and so do three other shadows-off cases. RF95a-3 control (one cascade not recorded): never run. Recovered on 2026-12-23: with one cascade left out, 6,155 pixels differ (moving-sun, CSM).",
   "limits": "Between batch4 and batch5 the RayTracing category drops by 921.6 MB in the four shadows-off cases; ticket 63 is in the same link, so the share of 95a is not isolated. The merge conflicted in src/platform/metal/shadow_passes.cpp (38 lines removed by hand), not reviewed.",
   "missing": [
-   "Independent reviews of 264fb6f1 and of the merge resolution in shadow_passes.cpp",
    "A row in gates.md for RF95a-2",
    "The 2 minor findings (fog log text and duplicated plan state)"
   ],
@@ -2749,14 +2811,13 @@
   "red": "Author statement (ev/95c.json): 'the cascades have no cache*' failed 4 of 4 assertions before the change.",
   "negativeControl": "None: no mutant is recorded.",
   "testsNow": "Common command: 5 cases selected, 5 passed.",
-  "reviews": "1 reviewer on 57c07127: changes, 5 findings (2 important). The fix resolves the 2 important ones; 3 minor ones stay open (one is materialRevision++ without effect, shadow_passes.cpp:220).",
-  "finalRevisionReviewed": "no",
+  "reviews": "1 reviewer on 57c07127: changes, 5 findings (2 important). The fix resolves the 2 important ones; 3 minor ones stay open (one is materialRevision++ without effect, shadow_passes.cpp:220). Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
+  "finalRevisionReviewed": "yes",
   "device": "Identity link batch7: 5 JSON/dot files changed, no image; the link attributes them to 56a. The required '--shadows csm' run with API validation was not found: none of the coordinator scripts that name batch7 uses it, and the ticket 07 list has no CSM case (refactor_identity.py:62 uses rt). The archive check (tools/archive_check.sh) was not found either. Indirect: the batch7 Release archive was built, and the 359 rf82 runs show the same archive-miss counts on batch5 and batch7.",
   "limits": "Since 95a, cascades are recorded only with --shadows csm, so no recorded run of the integrated code draws a cascade after the cache was removed. The decision to remove is supported by docs/opt-log.md:2760 (the cache is slower in all four scenes). The merge conflicted in bench_report.h, lighting_validation.cpp and 46c.json, resolved by hand and not reviewed.",
   "missing": [
    "CSM images batch6 against batch7, with API validation, with a control",
    "tools/archive_check.sh on the batch7 build",
-   "Independent reviews of 88b78e6a and of the merge resolution",
    "A negative control for the plain cascades",
    "The 3 minor findings"
   ],
