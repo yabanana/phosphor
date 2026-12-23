@@ -44,7 +44,7 @@ public:
     UploadRing(const UploadRing&) = delete;
     UploadRing& operator=(const UploadRing&) = delete;
 
-    void beginFrame(u64 frameIndex);
+    void beginFrame();
     void endFrame();
 
     /// Slice of `size` bytes, or an empty slice if the ring is full.
