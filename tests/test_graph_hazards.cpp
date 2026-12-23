@@ -43,7 +43,6 @@ void addPass(RenderGraph& g, const char* name, PassType type, const RenderGraph:
 void clearDummy(PassBuilder& b) { b.writeColor(b.createTexture("dummy", kTexture), 0, LoadIntent::Clear); }
 
 constexpr u32 kPersistent = ImportContentsDefined | ImportOutput;
-constexpr u32 kPerFrame   = ImportPerFrame | ImportOutput;
 
 // --- Complete enumeration of a small domain ----------------------------------
 
@@ -90,9 +89,9 @@ void declareUse(PassBuilder& b, PassType type, TextureRef& t, Use use, u32& slot
     }
 }
 
-std::string describe(std::optional<u32> kind, const std::vector<Shape>& passes) {
+std::string describe(bool imported, const std::vector<Shape>& passes) {
     static constexpr const char* kUses[] = {"-", "read@vertex", "read@fragment", "read@dispatch", "write", "readwrite"};
-    std::string s = !kind ? "transient" : (*kind & ImportPerFrame) ? "per-frame" : "persistent";
+    std::string s = imported ? "persistent" : "transient";
     for (const Shape& p : passes) {
         s += p.type == PassType::Raster ? " | raster " : " | compute ";
         s += kUses[static_cast<int>(p.texture)];
@@ -106,20 +105,18 @@ struct Counts {
     std::string first; // the first violating graph
 };
 
-// Every graph of `passCount` passes over one texture, or over a previous/next pair exchanged every frame.
+// Every graph of `passCount` passes over one texture, transient or persistent, or over a persistent previous/next pair
+// exchanged every frame.
 // `erased` removes the barriers of one scope from the compiled result (negative control).
 Counts enumerate(u32 passCount, bool swappedPair, std::optional<BarrierScope> erased = {},
                  const CompileOptions& options = {}) {
-    // nullopt: transient; otherwise the import flags.
-    const std::vector<std::optional<u32>> kinds =
-        swappedPair ? std::vector<std::optional<u32>>{kPersistent}
-                    : std::vector<std::optional<u32>>{std::nullopt, kPersistent, kPersistent | ImportPerFrame};
     const std::vector<Shape> shapes = passShapes(swappedPair);
     size_t combinations = 1;
     for (u32 p = 0; p < passCount; ++p) combinations *= shapes.size();
 
     Counts counts;
-    for (const std::optional<u32>& kind : kinds) {
+    for (const bool imported : {false, true}) {
+        if (swappedPair && !imported) continue;
         for (size_t n = 0; n < combinations; ++n) {
             std::vector<Shape> passes;
             for (size_t rest = n; passes.size() < passCount; rest /= shapes.size())
@@ -128,9 +125,9 @@ Counts enumerate(u32 passCount, bool swappedPair, std::optional<BarrierScope> er
             RenderGraph              g;
             TextureRef               texture, next;
             std::vector<SwappedPair> swaps;
-            if (kind) texture = g.importTexture("T", kTexture, *kind);
+            if (imported) texture = g.importTexture("T", kTexture, kPersistent);
             if (swappedPair) {
-                next = g.importTexture("next", kTexture, *kind);
+                next = g.importTexture("next", kTexture, kPersistent);
                 swaps.push_back({texture.resource, next.resource});
             }
             for (const Shape& shape : passes) {
@@ -151,7 +148,7 @@ Counts enumerate(u32 passCount, bool swappedPair, std::optional<BarrierScope> er
                     std::erase_if(at.barriers, [&](const Barrier& b) { return b.scope == *erased; });
             }
             if (conflictsOrdered(threeFrames(g, c), swaps)) continue;
-            if (counts.violating++ == 0) counts.first = describe(kind, passes);
+            if (counts.violating++ == 0) counts.first = describe(imported, passes);
         }
     }
     return counts;
@@ -162,16 +159,16 @@ Counts enumerate(u32 passCount, bool swappedPair, std::optional<BarrierScope> er
 TEST_CASE("rf.05.oracle_controls") {
     const Counts all = enumerate(3, false);
     INFO(all.first);
-    CHECK(all.compiled == 1672);
+    CHECK(all.compiled == 943);
     CHECK(all.violating == 0);
-    CHECK(enumerate(3, false, BarrierScope::Queue).violating == 1113);
-    CHECK(enumerate(3, false, BarrierScope::Encoder).violating == 304);
+    CHECK(enumerate(3, false, BarrierScope::Queue).violating == 633);
+    CHECK(enumerate(3, false, BarrierScope::Encoder).violating == 174);
 }
 
 TEST_CASE("rf.05.exhaustive") {
     const Counts oneTexture = enumerate(4, false);
     INFO(oneTexture.first);
-    CHECK(oneTexture.compiled == 15008);
+    CHECK(oneTexture.compiled == 8447);
     CHECK(oneTexture.violating == 0);
 
     const Counts swappedPair = enumerate(3, true);
@@ -183,9 +180,10 @@ TEST_CASE("rf.05.exhaustive") {
     CHECK(enumerate(3, false, {}, minimal).violating == 0);
 }
 
-// Graphs whose conflicting accesses the planned barriers of their own resource do not all order.
+// Graphs that the enumeration does not contain: render groups over several slots, two resources in one heap, Blit,
+// Object and Mesh stages, a change of graph.
 TEST_CASE("rf.05.witnesses") {
-    SUBCASE("W3 two transients used inside one render group do not share bytes") {
+    SUBCASE("two transients used inside one render group do not share bytes") {
         RenderGraph g;
         TextureRef  a, k, other;
         addPass(g, "clearA", PassType::Raster, [&](PassBuilder& b) {
@@ -208,24 +206,37 @@ TEST_CASE("rf.05.witnesses") {
         CHECK(conflictsOrdered(threeFrames(g, c)));
     }
 
-    SUBCASE("W4 two shader writes of one buffer do not fuse into one render group") {
-        RenderGraph g;
-        BufferRef   s = g.importBuffer("S", {256}, kPerFrame);
-        for (const u32 slot : {0u, 1u}) {
-            addPass(g, slot == 0 ? "first" : "second", PassType::Raster, [&](PassBuilder& b) {
-                b.writeColor(b.createTexture(slot == 0 ? "c0" : "c1", kTexture), slot, LoadIntent::Clear);
+    SUBCASE("a pass that uses a buffer written in a render group does not join the group") {
+        for (const bool rewrite : {false, true}) {
+            CAPTURE(rewrite);
+            RenderGraph g;
+            BufferRef   s = g.importBuffer("S", {256}, kPersistent);
+            TextureRef  k;
+            addPass(g, "write", PassType::Raster, [&](PassBuilder& b) {
+                k = b.writeColor(b.createTexture("K", kTexture), 0, LoadIntent::Clear);
                 s = b.write(s, Usage::ShaderWrite, StageFragment);
             });
+            addPass(g, "between", PassType::Raster,
+                    [&](PassBuilder& b) { k = b.writeColor(k, 0, LoadIntent::Preserve); });
+            addPass(g, "use", PassType::Raster, [&](PassBuilder& b) {
+                b.writeColor(k, 0, LoadIntent::Preserve);
+                if (rewrite) {
+                    b.write(s, Usage::ShaderWrite, StageFragment);
+                } else {
+                    b.read(s, Usage::ShaderRead, StageFragment);
+                }
+            });
+            const CompiledGraph c = compileForOracle(g);
+            REQUIRE(c.ok);
+            REQUIRE(c.groupOfPosition[0] == c.groupOfPosition[1]);
+            CHECK(c.groupOfPosition[2] != c.groupOfPosition[0]);
+            CHECK(conflictsOrdered(threeFrames(g, c)));
         }
-        const CompiledGraph c = compileForOracle(g);
-        REQUIRE(c.ok);
-        CHECK(c.groupOfPosition[0] != c.groupOfPosition[1]);
-        CHECK(conflictsOrdered(threeFrames(g, c)));
     }
 
     SUBCASE("a shader write does not join a group that has the resource attached") {
         RenderGraph g;
-        TextureRef  a = g.importTexture("A", kTexture, kPerFrame | ImportContentsDefined), k;
+        TextureRef  a = g.importTexture("A", kTexture, kPersistent), k;
         addPass(g, "read", PassType::Raster, [&](PassBuilder& b) {
             k = b.writeColor(b.createTexture("K", kTexture), 0, LoadIntent::Clear);
             b.readColor(a, 1);
@@ -240,9 +251,11 @@ TEST_CASE("rf.05.witnesses") {
         CHECK(conflictsOrdered(threeFrames(g, c)));
     }
 
-    SUBCASE("a pass reads a buffer at a later stage than it writes it, then another pass rewrites it") {
+    SUBCASE("a pass between two writers of a buffer reads it at one stage and writes it at another") {
         RenderGraph g;
         BufferRef   x = g.importBuffer("X", {256}, kPersistent);
+        addPass(g, "write", PassType::Compute,
+                [&](PassBuilder& b) { x = b.write(x, Usage::ShaderWrite, StageDispatch); });
         addPass(g, "draw", PassType::Raster, [&](PassBuilder& b) {
             b.read(x, Usage::ShaderRead, StageMesh);
             x = b.write(x, Usage::ShaderWrite, StageObject);
@@ -255,7 +268,7 @@ TEST_CASE("rf.05.witnesses") {
         CHECK(conflictsOrdered(threeFrames(g, c)));
     }
 
-    SUBCASE("W5 the heap outlives a graph change") {
+    SUBCASE("the heap outlives a graph change") {
         RenderGraph x;
         TextureRef  t;
         addPass(x, "write", PassType::Compute, [&](PassBuilder& b) {
@@ -278,7 +291,7 @@ TEST_CASE("rf.05.witnesses") {
         CHECK(conflictsOrdered(frames));
     }
 
-    SUBCASE("W6 persistent texture read at Blit and Object") {
+    SUBCASE("a persistent texture is read at Blit and at Object, then written") {
         RenderGraph g;
         TextureRef  h = g.importTexture("H", kTexture, kPersistent);
         addPass(g, "copy", PassType::Blit, [&](PassBuilder& b) { b.read(h, Usage::CopySrc, StageBlit); });
@@ -292,29 +305,24 @@ TEST_CASE("rf.05.witnesses") {
         CHECK(conflictsOrdered(threeFrames(g, c)));
     }
 
-    SUBCASE("W7 swapped pair read before the pass that writes it") {
+    SUBCASE("two buffers reuse the two halves of a larger one") {
         RenderGraph g;
-        TextureRef  previous = g.importTexture("previous", kTexture, kPersistent);
-        TextureRef  next     = g.importTexture("next", kTexture, kPersistent);
-        BufferRef   r        = g.importBuffer("R", {256}, kPerFrame);
-        addPass(g, "first", PassType::Compute, [&](PassBuilder& b) {
-            b.read(previous, Usage::ShaderRead, StageDispatch);
-            r = b.write(r, Usage::ShaderWrite, StageDispatch);
+        addPass(g, "write", PassType::Compute, [&](PassBuilder& b) {
+            b.write(b.createBuffer("T", {512}), Usage::ShaderWrite, StageDispatch);
         });
-        addPass(g, "second", PassType::Compute, [&](PassBuilder& b) {
-            b.read(r, Usage::ShaderRead, StageDispatch);
-            b.read(previous, Usage::ShaderRead, StageDispatch);
-            b.write(next, Usage::ShaderWrite, StageDispatch);
+        addPass(g, "reuse", PassType::Compute, [&](PassBuilder& b) {
+            b.write(b.createBuffer("U", {256}), Usage::ShaderWrite, StageDispatch);
+            b.write(b.createBuffer("V", {256}), Usage::CopyDst, StageBlit);
         });
         const CompiledGraph c = compileForOracle(g);
         REQUIRE(c.ok);
-        const SwappedPair swaps[] = {{previous.resource, next.resource}};
-        CHECK(conflictsOrdered(threeFrames(g, c), swaps));
+        REQUIRE(c.aliasing.heapSize == 512);
+        CHECK(conflictsOrdered(threeFrames(g, c)));
     }
 
     SUBCASE("the first use of a transient waits where its render encoder opens") {
         RenderGraph g;
-        TextureRef  k = g.importTexture("K", kTexture, kPerFrame);
+        TextureRef  k = g.importTexture("K", kTexture, kPersistent);
         addPass(g, "write", PassType::Compute, [&](PassBuilder& b) {
             b.write(b.createTexture("T", kTexture), Usage::ShaderWrite, StageDispatch);
         });
@@ -352,5 +360,29 @@ TEST_CASE("rf.40.minimal_group") {
     REQUIRE(c.ok);
     REQUIRE(c.groupOfPosition[1] == c.groupOfPosition[2]);
     REQUIRE(std::ranges::count(c.aliasing.placements, u64{0}, &Placement::offset) >= 2); // U reuses the bytes of T
+    CHECK(conflictsOrdered(threeFrames(g, c)));
+}
+
+// "draw" waits for the dispatch of "write" only in its Fragment work, for X.  Its Vertex work can run beside the dispatch:
+// U, over the bytes of A, B and C, waits for both.
+TEST_CASE("barriers minimal: a wait at another stage of the pass is no evidence of order") {
+    RenderGraph g;
+    BufferRef   x = g.importBuffer("X", {256}, kPersistent);
+    addPass(g, "write", PassType::Compute, [&](PassBuilder& b) {
+        b.write(b.createBuffer("A", {256}), Usage::CopyDst, StageBlit);
+        b.write(b.createBuffer("B", {256}), Usage::ShaderWrite, StageDispatch);
+        x = b.write(x, Usage::ShaderWrite, StageDispatch);
+    });
+    addPass(g, "draw", PassType::Raster, [&](PassBuilder& b) {
+        b.read(x, Usage::ShaderRead, StageFragment);
+        b.write(b.createBuffer("C", {256}), Usage::ShaderWrite, StageVertex);
+        clearDummy(b);
+    });
+    addPass(g, "reuse", PassType::Compute, [&](PassBuilder& b) {
+        b.write(b.createBuffer("U", {512}), Usage::ShaderWrite, StageDispatch);
+    });
+    const CompiledGraph c = compileForOracle(g, {.barrierPolicy = BarrierPolicy::Minimal});
+    REQUIRE(c.ok);
+    REQUIRE(c.aliasing.heapSize == 512);
     CHECK(conflictsOrdered(threeFrames(g, c)));
 }
