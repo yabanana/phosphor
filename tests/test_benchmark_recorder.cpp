@@ -77,10 +77,8 @@ TEST_CASE("RF 71: recording the requested frames does not allocate") {
     CHECK(r.heapAtStart().bytes == 900);
 }
 
-TEST_CASE("RF 71: the start keeps the module counters and drops what was counted before it") {
+TEST_CASE("RF 71: the start keeps the module counters") {
     BenchmarkRecorder r;
-    r.meshlets.historyResets = 1; // the denoiser fixture's first frame
-    r.scene.structureChanges = 1;
     MeasurementStart start;
     start.gpuAllocations              = 11;
     start.commandBufferRebuilds       = 12;
@@ -89,8 +87,6 @@ TEST_CASE("RF 71: the start keeps the module counters and drops what was counted
     CHECK(r.start().gpuAllocations == 11);
     CHECK(r.start().commandBufferRebuilds == 12);
     CHECK(r.start().pipelines.requests == 13);
-    CHECK(r.meshlets.historyResets == 0);
-    CHECK(r.scene.structureChanges == 0);
 }
 
 TEST_CASE("RF 71: the window holds exactly the requested frames") {

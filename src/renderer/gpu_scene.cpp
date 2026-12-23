@@ -1,5 +1,6 @@
 #include "renderer/gpu_scene.h"
 #include "core/log.h"
+#include "renderer/material_record.h"
 
 #include <algorithm>
 #include <cassert>
@@ -126,23 +127,6 @@ MeshHandle GpuScene::uploadMesh(
     return handle;
 }
 
-void GpuScene::updateInstances(const std::vector<GPUInstance>& instances) {
-    instances_ = instances;
-}
-
-void GpuScene::updateLights(const std::vector<GPULight>& lights) {
-    lights_ = lights;
-}
-
-void GpuScene::updateMaterials(const std::vector<GPUMaterial>& materials) {
-    materials_ = materials;
-    // The library was replaced: descriptions of the old one no longer apply.
-    materialDescriptions_.assign(materials_.size(), MaterialDescription{});
-    materialNames_.assign(materials_.size(), std::string{});
-    materialSupport_.assign(materials_.size(), MaterialSupportReport{});
-    materialByName_.clear();
-}
-
 u32 GpuScene::addMaterial(const GPUMaterial& material) {
     materials_.push_back(material);
     materialDescriptions_.emplace_back();
@@ -184,17 +168,6 @@ bool GpuScene::setMaterialDescription(u32 index, const MaterialDescription& auth
     lowerUnlit(d);
     GPUMaterial& g = materials_[index];
     const BaseMaterial& b = d.base;
-    for (size_t i = 0; i < 4; ++i) g.baseColor[i] = b.baseColor[i];
-    g.metallic          = b.metallic;
-    g.roughness         = b.roughness;
-    g.normalScale       = b.normalScale;
-    g.occlusionStrength = b.occlusionStrength;
-    // The description keeps an authored negative emission; the GPU never gets one.
-    for (size_t i = 0; i < 3; ++i) g.emissive[i] = std::max(0.0f, b.emissive[i]);
-    g.alphaCutoff = b.alphaCutoff;
-    g.flags = b.doubleSided ? (g.flags | MATERIAL_FLAG_DOUBLE_SIDED) : (g.flags & ~MATERIAL_FLAG_DOUBLE_SIDED);
-    g.flags = b.unlit ? (g.flags | MATERIAL_FLAG_UNLIT) : (g.flags & ~MATERIAL_FLAG_UNLIT);
-    g.flags = b.alphaMode == MaterialAlphaMode::Blend ? (g.flags | MATERIAL_FLAG_BLEND) : (g.flags & ~MATERIAL_FLAG_BLEND);
     // A slot with a texture binds it; one without binds the documented default
     // (an override that removes a texture must not leave the old one bound); a
     // path that is not resolved yet keeps what is bound.
@@ -202,11 +175,17 @@ bool GpuScene::setMaterialDescription(u32 index, const MaterialDescription& auth
         if (!ref.present()) return fallback;
         return ref.index != INVALID_TEXTURE_INDEX ? ref.index : current;
     };
-    g.baseColorTex         = slot(b.baseColorTexture, g.baseColorTex, baseTextureDefaults_.white);
-    g.metallicRoughnessTex = slot(b.metallicRoughnessTexture, g.metallicRoughnessTex, baseTextureDefaults_.metallicRoughness);
-    g.normalTex            = slot(b.normalTexture, g.normalTex, baseTextureDefaults_.normal);
-    g.occlusionTex         = slot(b.occlusionTexture, g.occlusionTex, baseTextureDefaults_.white);
-    g.emissiveTex          = slot(b.emissiveTexture, g.emissiveTex, baseTextureDefaults_.white);
+    const BaseTextureDefaults& def = baseTextureDefaults_;
+    GPUMaterial record = baseRecord(b, {
+        .baseColor         = slot(b.baseColorTexture, g.baseColorTex, def.white),
+        .metallicRoughness = slot(b.metallicRoughnessTexture, g.metallicRoughnessTex, def.metallicRoughness),
+        .normal            = slot(b.normalTexture, g.normalTex, def.normal),
+        .occlusion         = slot(b.occlusionTexture, g.occlusionTex, def.white),
+        .emissive          = slot(b.emissiveTexture, g.emissiveTex, def.white)});
+    record.flags |= g.flags & ~BASE_FLAGS;
+    record.extensionIndex        = g.extensionIndex;
+    record.textureTransformIndex = g.textureTransformIndex;
+    g = record;
     materialDescriptions_[index] = d;
     ++materialEditVersion_;
 
@@ -236,7 +215,6 @@ void GpuScene::clear() {
     meshletBounds_.clear();
     meshInfos_.clear();
     meshBounds_.clear();
-    instances_.clear();
     materials_.clear();
     materialDescriptions_.clear();
     materialNames_.clear();
@@ -244,8 +222,6 @@ void GpuScene::clear() {
     materialByName_.clear();
     assetUnknownExtensions_.clear();
     baseTextureDefaults_ = {};
-    materialLibrarySealed_ = false;
-    lights_.clear();
     sampledLights_.clear();
     ++geometryVersion_;
     geometrySealed_ = false;

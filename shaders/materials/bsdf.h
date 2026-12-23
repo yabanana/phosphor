@@ -178,12 +178,6 @@ inline BsdfSpecEnv bsdfSpecEnvAB(BsdfDielectricSpec s, float3 albedo, float meta
     e.diffuseWeight = 1.0f - bsdfMax3(e.dielectric);
     return e;
 }
-inline BsdfSpecEnv bsdfSpecEnv(BsdfDielectricSpec s, float3 albedo, float metallic, float roughness, float NdotV,
-                               const constant float* table) {
-    const float A = phosphor::dfgTableLookup(table, NdotV, roughness, 0u),
-                B = phosphor::dfgTableLookup(table, NdotV, roughness, 1u);
-    return bsdfSpecEnvAB(s, albedo, metallic, A, B);
-}
 
 // ---------------------------------------------------------------------------
 // F15.1 (ticket 09): KHR_materials_clearcoat (ratified text, research/khr-materials.md section 2).
@@ -512,7 +506,7 @@ inline BsdfBaseLobes bsdfSpecEvalIrid(BsdfDielectricSpec s, BsdfIrid irid, float
     out.specular = dv * mix(dielectric, metal, metallic);
     return out;
 }
-// Split-sum environment of an iridescent material (film at N.V, see above); bsdfSpecEnv without a film.
+// Split-sum environment of an iridescent material (film at N.V, see above); bsdfSpecEnvAB without a film.
 inline BsdfSpecEnv bsdfSpecEnvIridAB(BsdfDielectricSpec s, BsdfIrid irid, float3 albedo, float metallic, float A, float B, float NdotV) {
     BsdfSpecEnv e = bsdfSpecEnvAB(s, albedo, metallic, A, B);
     if (!bsdfIridActive(irid)) return e;

@@ -2,7 +2,7 @@
 // (.scratch/f16/issues/04-validation-bench-and-runner.md, "Fixtures"); the coverage numbers marked "computed for this ticket" are
 // recomputed here from the plane equations in double precision, by code that is independent of the bench's own generator.
 #include <doctest/doctest.h>
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/raster_transport_math.h"
@@ -14,6 +14,7 @@
 #include "testbench/transmission_validation.h"
 #include "testbench/transparency_validation.h"
 #include "testbench/particle_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "null_texture_manager.h"
 #include <algorithm>
 #include <array>
@@ -31,6 +32,13 @@ using namespace phosphor;
 
 namespace {
 
+bool sameMatrix(const glm::mat4& a, const glm::mat4& b, float tolerance = 1e-6f) {
+    for (int column = 0; column < 4; ++column)
+        for (int row = 0; row < 4; ++row)
+            if (std::abs(a[column][row] - b[column][row]) >= tolerance) return false;
+    return true;
+}
+
 constexpr std::array<const char*, 10> kNames{"oit-backdrop", "oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4",
                                              "oit-planes-6", "oit-planes-8", "oit-quads", "oit-absorbers", "oit-occluded"};
 
@@ -43,6 +51,11 @@ constexpr PlaneRow kTable[8] = {
     {{4.0f, 0.5f, 0.25f}, 0.25f, +25, 0},     {{0.25f, 3.0f, 0.5f}, 0.5f, -25, 0},      {{0.5f, 0.25f, 2.0f}, 0.75f, 0, +20},
     {{1.0f, 1.0f, 1.0f}, 0.375f, 0, -20},     {{2.0f, 2.0f, 0.125f}, 0.3125f, +12, +12}, {{0.125f, 2.0f, 2.0f}, 0.625f, -12, -12},
     {{3.0f, 0.125f, 3.0f}, 0.1875f, +30, -8}, {{0.625f, 0.625f, 0.625f}, 0.875f, -30, +8}};
+
+glm::quat firstPlaneRotation() {
+    return glm::angleAxis(glm::radians(kTable[0].yaw), glm::vec3(0, 1, 0)) *
+           glm::angleAxis(glm::radians(kTable[0].pitch), glm::vec3(1, 0, 0));
+}
 
 // --- independent double-precision geometry ---------------------------------------------------------------------------------
 using dvec3 = glm::dvec3;
@@ -207,7 +220,7 @@ TEST_CASE("F16 04: the bench lists exactly the ten declared names, a separate cl
         CHECK_FALSE(MaterialValidation::validScenario(kNames[i]));
         CHECK_FALSE(TransmissionValidation::validScenario(kNames[i]));
         CHECK(TransparencyValidation::environmentRadiance(kNames[i]) == 0.0f);
-        CHECK(MaterialValidation::environmentRadiance(kNames[i]) == 0.0f);
+        CHECK(materialScenario(kNames[i]).environment == 0.0f);
         CHECK(TransparencyValidation::toggleTarget(kNames[i]).empty());
     }
     CHECK_FALSE(TransparencyValidation::validScenario("base-grid-sun"));
@@ -497,15 +510,15 @@ TEST_CASE("F16 04: library materials are lowered unlit with MATERIAL_FLAG_BLEND 
         CHECK(w.store.slotOf(bench.pointLight()) == ~0u);
         // The plane scale is the 2 m half extent.
         const TransformComponent& t = w.ecs.getComponent<TransformComponent>(bench.blended()[0]);
-        CHECK(t.scale.x == 4.0f);
-        CHECK(t.scale.y == 4.0f);
+        CHECK(glm::mat3(t.worldMatrix) == glm::mat3(Trs{.rotation = firstPlaneRotation(), .scale = {4.0f, 4.0f, 1.0f}}.matrix()));
     }
     {
         World w; // an unlit rig: planes of half extent 20 m, no light
         TransparencyValidation bench("oit-planes-4");
         bench.setup(w.ecs, w.scene, w.textures);
         CHECK(bench.pointLight() == INVALID_ENTITY);
-        CHECK(w.ecs.getComponent<TransformComponent>(bench.blended()[0]).scale.x == 40.0f);
+        CHECK(glm::mat3(w.ecs.getComponent<TransformComponent>(bench.blended()[0]).worldMatrix) ==
+              glm::mat3(Trs{.rotation = firstPlaneRotation(), .scale = {40.0f, 40.0f, 1.0f}}.matrix()));
     }
 }
 
@@ -584,7 +597,7 @@ std::vector<glm::dvec3> instanceCorners(const ECS& ecs, EntityID e) {
     const TransformComponent& t = ecs.getComponent<TransformComponent>(e);
     std::vector<glm::dvec3> corners;
     for (float sx : {-0.5f, 0.5f})
-        for (float sy : {-0.5f, 0.5f}) corners.emplace_back(t.position + t.rotation * (t.scale * glm::vec3(sx, sy, 0.0f)));
+        for (float sy : {-0.5f, 0.5f}) corners.emplace_back(glm::vec3(t.worldMatrix * glm::vec4(sx, sy, 0.0f, 1.0f)));
     return corners;
 }
 
@@ -628,7 +641,7 @@ void checkPlanes(const char* scenario, u32 count, double half) {
         const PlaneModel model = planeModel(kTable[plane].yaw, kTable[plane].pitch, half, false);
         CHECK(cornerError(model.corners, instanceCorners(w.ecs, bench.blended()[i])) < 1e-5);
         const TransformComponent& t = w.ecs.getComponent<TransformComponent>(bench.blended()[i]);
-        const glm::dvec3 n(t.rotation * glm::vec3(0.0f, 0.0f, 1.0f));
+        const glm::dvec3 n(glm::normalize(glm::vec3(t.worldMatrix[2])));
         CHECK(glm::length(n - model.normal) < 1e-6);
         // Control: the rotation composed as Rx Ry is another plane when yaw and pitch are both non-zero (P4 to P7).
         if (plane >= 4) {
@@ -659,13 +672,13 @@ TEST_CASE("F16 04: the bench's quad instances are the world rectangles of the ti
         const double d = quads[q].distance, m = 2.0 * d * tanHalf / 720.0;
         const double xa = (quads[q].x0 - 640.0) * m, xb = (quads[q].x1 - 640.0) * m;
         const double ya = 1.0 - (quads[q].y0 - 360.0) * m, yb = 1.0 - (quads[q].y1 - 360.0) * m;
-        CHECK(t.position.x == doctest::Approx(0.5 * (xa + xb)).epsilon(1e-5));
-        CHECK(t.position.y == doctest::Approx(0.5 * (ya + yb)).epsilon(1e-5));
-        CHECK(t.position.z == doctest::Approx(5.0 - d).epsilon(1e-5));
-        CHECK(t.scale.x == doctest::Approx(xb - xa).epsilon(1e-5));
-        CHECK(t.scale.y == doctest::Approx(ya - yb).epsilon(1e-5));
-        CHECK(t.scale.z == 1.0f);
-        CHECK(glm::length(t.rotation * glm::vec3(0.0f, 0.0f, 1.0f) - glm::vec3(0.0f, 0.0f, 1.0f)) < 1e-6f); // facing +Z
+        CHECK(t.worldMatrix[3].x == doctest::Approx(0.5 * (xa + xb)).epsilon(1e-5));
+        CHECK(t.worldMatrix[3].y == doctest::Approx(0.5 * (ya + yb)).epsilon(1e-5));
+        CHECK(t.worldMatrix[3].z == doctest::Approx(5.0 - d).epsilon(1e-5));
+        CHECK(t.worldMatrix[0].x == doctest::Approx(xb - xa).epsilon(1e-5));
+        CHECK(t.worldMatrix[1].y == doctest::Approx(ya - yb).epsilon(1e-5));
+        CHECK(t.worldMatrix[2].z == 1.0f);
+        CHECK(glm::length(glm::vec3(t.worldMatrix[2]) - glm::vec3(0.0f, 0.0f, 1.0f)) < 1e-6f); // facing +Z
         // Control: the rectangle of the next quad's distance (a different m) disagrees.
         const double other = 2.0 * (d + 0.05) * tanHalf / 720.0;
         CHECK(std::abs((xb - xa) / m * other - (xb - xa)) > 1e-5);
@@ -691,7 +704,7 @@ TEST_CASE("F16 04: oit-occluded adds the opaque quad and /bg=1 omits every blend
 }
 
 TEST_CASE("F16 04: environment rule (R11), a rig declaring an environment refuses --reflections off with --lighting-denoise off") {
-    CHECK(MaterialValidation::environmentRadiance("oit-planes-4") == 0.0f);
+    CHECK(materialScenario("oit-planes-4").environment == 0.0f);
     {
         LaunchOptions o;
         std::string error;
@@ -704,7 +717,7 @@ TEST_CASE("F16 04: environment rule (R11), a rig declaring an environment refuse
         CHECK(TransparencyValidation::validScenario("oit-test-environment"));
         CHECK(TransparencyValidation::scenarios().size() == 10); // the test rig is not one of the ten
         CHECK(TransparencyValidation::environmentRadiance("oit-test-environment") == 0.5f);
-        CHECK(MaterialValidation::environmentRadiance("oit-test-environment") == 0.5f);
+        CHECK(materialScenario("oit-test-environment").environment == 0.5f);
         LaunchOptions refused;
         std::string error;
         CHECK_FALSE(parseArgs({"--bench", "2", "--material-scenario", "oit-test-environment", "--reflections", "off", "--lighting-denoise", "off"}, refused, error));
@@ -846,7 +859,7 @@ EntityID instanceAt(World& w, glm::vec3 at) {
     const auto& instances = std::as_const(w.ecs).getArray<MeshInstanceComponent>();
     for (u32 i = 0; i < instances.size(); ++i) {
         const EntityID e = instances.entities()[i];
-        if (std::as_const(w.ecs).getComponent<TransformComponent>(e).position == at) return e;
+        if (std::as_const(w.ecs).getComponent<TransformComponent>(e).worldMatrix[3] == glm::vec4(at, 1.0f)) return e;
     }
     return INVALID_ENTITY;
 }
@@ -1362,7 +1375,7 @@ TEST_CASE("F16 15a1 R2: lit-shadow builds the floor, the pane, three opaque cast
             CHECK((c.flags & MATERIAL_FLAG_BLEND) == 0);
         }
         for (const EntityID e : {floor, pane}) {
-            const glm::vec3 normal = std::as_const(w.ecs).getComponent<TransformComponent>(e).rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+            const glm::vec3 normal = glm::normalize(glm::vec3(std::as_const(w.ecs).getComponent<TransformComponent>(e).worldMatrix[2]));
             CHECK(std::abs(normal.x) < 1e-6f);
             CHECK(std::abs(normal.y - 1.0f) < 1e-6f);
             CHECK(std::abs(normal.z) < 1e-6f);
@@ -1399,7 +1412,7 @@ TEST_CASE("F16 15a1 R3: the pane shadows of the three casters (ticket geometry)"
     const std::array<double, 3> L{-double(lights[0].direction[0]), -double(lights[0].direction[1]), -double(lights[0].direction[2])};
     const EntityID pane = instanceAt(w, {0.0f, 0.5f, 0.0f});
     REQUIRE(pane != INVALID_ENTITY);
-    const double paneY = double(std::as_const(w.ecs).getComponent<TransformComponent>(pane).position.y);
+    const double paneY = double(std::as_const(w.ecs).getComponent<TransformComponent>(pane).worldMatrix[3].y);
     // The bar's centre line end points, the plate's centre, the sphere's centre.
     const std::array<double, 3> bar0 = projectOntoPane({-0.6, 0.85, -1.5}, L, paneY);
     const std::array<double, 3> bar1 = projectOntoPane({-0.6, 0.85, 1.5}, L, paneY);
@@ -1421,9 +1434,9 @@ TEST_CASE("F16 15a1 R3: the pane shadows of the three casters (ticket geometry)"
         const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(e);
         std::array<double, 4> box{1e9, -1e9, 1e9, -1e9}; // x min, x max, z min, z max
         for (int corner = 0; corner < 8; ++corner) {
-            const std::array<double, 3> p{double(t.position.x) + ((corner & 1) ? 0.5 : -0.5) * double(t.scale.x),
-                                          double(t.position.y) + ((corner & 2) ? 0.5 : -0.5) * double(t.scale.y),
-                                          double(t.position.z) + ((corner & 4) ? 0.5 : -0.5) * double(t.scale.z)};
+            const std::array<double, 3> p{double(t.worldMatrix[3].x) + ((corner & 1) ? 0.5 : -0.5) * double(t.worldMatrix[0].x),
+                                          double(t.worldMatrix[3].y) + ((corner & 2) ? 0.5 : -0.5) * double(t.worldMatrix[1].y),
+                                          double(t.worldMatrix[3].z) + ((corner & 4) ? 0.5 : -0.5) * double(t.worldMatrix[2].z)};
             const std::array<double, 3> q = projectOntoPane(p, L, paneY);
             box[0] = std::min(box[0], q[0]);
             box[1] = std::max(box[1], q[0]);
@@ -1524,7 +1537,7 @@ TEST_CASE("F16 25b R1: the raster rigs are bench scenes outside the ten and the 
         CHECK_FALSE(s.grazing); // F16 ticket 27 (grazing)
         CHECK(TransparencyValidation::spec(std::string(name) + "/mirror=1").mirror);
         CHECK(TransparencyValidation::environmentRadiance(name) == 0.5f);
-        CHECK(MaterialValidation::environmentRadiance(name) == 0.5f);
+        CHECK(materialScenario(name).environment == 0.5f);
         for (const std::string_view other : TransparencyValidation::scenarios()) CHECK(other != name);
         for (const std::string_view other : TransparencyValidation::litScenarios()) CHECK(other != name);
         for (const std::string_view other : TransparencyValidation::litVariantScenarios()) CHECK(other != name);
@@ -1536,7 +1549,7 @@ TEST_CASE("F16 25b R1: the raster rigs are bench scenes outside the ten and the 
         CAPTURE(valid);
         CHECK(TransparencyValidation::validScenario(valid));
         CHECK(TransparencyValidation::environmentRadiance(valid) == 0.5f);
-        CHECK(MaterialValidation::environmentRadiance(valid) == 0.5f);
+        CHECK(materialScenario(valid).environment == 0.5f);
     }
     for (const char* refused : {"ras-thin-rough/untinted=1", "ras-thin-smooth/bg=1", "ras-budget-pane/bg=1/mirror=1", "ras-budget-pane/mirror=1/bg=1",
                                 "ras-thin-smooth/mirror=1/mirror=1", "ras-thin-smooth/mirror=0", "ras-budget-pane/bg=1/bg=1", "ras-thin",
@@ -1598,12 +1611,8 @@ TEST_CASE("F16 25b R2: the raster rigs build the emissive checker, the glass pan
         };
         for (const Cell& c : {Cell{0, -4.6f, -1.0f, bright}, Cell{1, -4.2f, -1.0f, dim}, Cell{24, -4.6f, -0.6f, dim}, Cell{383, 4.6f, 5.0f, bright}}) {
             CAPTURE(c.index);
-            CHECK(near(cell(c.index).position.x, c.x));
-            CHECK(near(cell(c.index).position.y, c.y));
-            CHECK(near(cell(c.index).position.z, -3.0f));
-            CHECK(near(cell(c.index).scale.x, 0.4f));
-            CHECK(near(cell(c.index).scale.y, 0.4f));
-            CHECK(near(cell(c.index).scale.z, 1.0f));
+            CHECK(sameMatrix(cell(c.index).worldMatrix,
+                             Trs{.position = {c.x, c.y, -3.0f}, .scale = {0.4f, 0.4f, 1.0f}}.matrix(), 1e-5f));
             CHECK(material(c.index) == c.material);
         }
         struct Checker {
@@ -1631,14 +1640,8 @@ TEST_CASE("F16 25b R2: the raster rigs build the emissive checker, the glass pan
         REQUIRE(bench.backdrop().size() == 384);
         const TransformComponent& first = std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[0]);
         const TransformComponent& last = std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[383]);
-        CHECK(near(first.position.x, -9.2f));
-        CHECK(near(first.position.y, -2.0f));
-        CHECK(near(first.position.z, -3.0f));
-        CHECK(near(last.position.x, 9.2f));
-        CHECK(near(last.position.y, 10.0f));
-        CHECK(near(first.scale.x, 0.8f));
-        CHECK(near(first.scale.y, 0.8f));
-        CHECK(near(first.scale.z, 1.0f));
+        CHECK(sameMatrix(first.worldMatrix, Trs{.position = {-9.2f, -2.0f, -3.0f}, .scale = {0.8f, 0.8f, 1.0f}}.matrix(), 1e-5f));
+        CHECK(sameMatrix(last.worldMatrix, Trs{.position = {9.2f, 10.0f, -3.0f}, .scale = {0.8f, 0.8f, 1.0f}}.matrix(), 1e-5f));
     }
     auto checkPanes = [](const char* scenario, const RasPane* panes, size_t count, bool untinted) {
         CAPTURE(scenario);
@@ -1651,9 +1654,8 @@ TEST_CASE("F16 25b R2: the raster rigs build the emissive checker, the glass pan
             CAPTURE(pane.name);
             const EntityID e = instanceAt(w, pane.position);
             REQUIRE(e != INVALID_ENTITY);
-            CHECK(near(std::as_const(w.ecs).getComponent<TransformComponent>(e).scale.x, pane.scale.x));
-            CHECK(near(std::as_const(w.ecs).getComponent<TransformComponent>(e).scale.y, pane.scale.y));
-            CHECK(near(std::as_const(w.ecs).getComponent<TransformComponent>(e).scale.z, pane.scale.z));
+            CHECK(sameMatrix(std::as_const(w.ecs).getComponent<TransformComponent>(e).worldMatrix,
+                             Trs{.position = pane.position, .scale = pane.scale}.matrix(), 1e-5f));
             const u32 index = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex;
             CHECK(index == libraryIndex(w.scene, pane.name));
             const MaterialDescription& d = w.scene.materialDescriptions()[index];
@@ -1700,7 +1702,7 @@ TEST_CASE("F16 25b R3: /mirror=1 mirrors the first pane in its local space (M * 
         const EntityID first = instanceAt(w, rig.position);
         REQUIRE(first != INVALID_ENTITY);
         const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(first);
-        CHECK(t.position == rig.position);
+        CHECK(glm::vec3(t.worldMatrix[3]) == rig.position);
         const glm::mat4 expected = glm::translate(glm::mat4(1.0f), rig.position) * glm::mat4_cast(glm::quat(1.0f, 0.0f, 0.0f, 0.0f)) *
                                    glm::scale(glm::mat4(1.0f), rig.size) * glm::scale(glm::mat4(1.0f), glm::vec3(-1.0f, 1.0f, 1.0f));
         for (int column = 0; column < 4; ++column)
@@ -1766,15 +1768,15 @@ TEST_CASE("F16 27 (grazing): /grazing=1 yaws every pane of ras-thin-smooth to ab
         const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(e);
         const TransformComponent& p = std::as_const(plain.ecs).getComponent<TransformComponent>(plainEntity);
         // Sizes unchanged, the plain rig's pane keeps the identity rotation.
-        CHECK(t.scale == p.scale);
-        CHECK(t.scale == glm::vec3(1.0f, 1.0f, 1.0f));
-        const glm::vec3 plainNormal = p.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+        CHECK(glm::mat3(p.worldMatrix) == glm::mat3(1.0f));
+        CHECK(near(glm::length(glm::vec3(t.worldMatrix[0])), 1.0f));
+        const glm::vec3 plainNormal(p.worldMatrix[2]);
         CHECK(near(plainNormal.x, 0.0f));
         CHECK(near(plainNormal.z, 1.0f));
         // A pure yaw about the pane's own Y axis of the documented size and sign.
         const float yaw = glm::radians(TransparencyValidation::RasterGrazingYawDegrees);
-        const glm::vec3 normal = t.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
-        const glm::vec3 up = t.rotation * glm::vec3(0.0f, 1.0f, 0.0f);
+        const glm::vec3 normal(t.worldMatrix[2]);
+        const glm::vec3 up(t.worldMatrix[1]);
         CHECK(near(normal.x, pane.yawSign * std::sin(yaw)));
         CHECK(near(normal.y, 0.0f));
         CHECK(near(normal.z, std::cos(yaw)));
@@ -1791,7 +1793,7 @@ TEST_CASE("F16 27 (grazing): /grazing=1 yaws every pane of ras-thin-smooth to ab
         // Every corner of the turned pane is inside the frame in front of the camera.
         for (const float cx : {-0.5f, 0.5f})
             for (const float cy : {-0.5f, 0.5f}) {
-                const glm::vec3 corner = t.position + t.rotation * glm::vec3(cx * t.scale.x, cy * t.scale.y, 0.0f);
+                const glm::vec3 corner(t.worldMatrix * glm::vec4(cx, cy, 0.0f, 1.0f));
                 const float depth = camera.position.z - corner.z;
                 CHECK(depth > 3.0f);
                 CHECK(std::abs(corner.x - camera.position.x) / depth < tanHalf * aspect);
@@ -1823,7 +1825,7 @@ TEST_CASE("F16 27 (grazing): /grazing=1 yaws every pane of ras-thin-smooth to ab
         variant.setup(v.ecs, v.scene, v.textures);
         const EntityID e = instanceAt(v, panes[1].position);
         REQUIRE(e != INVALID_ENTITY);
-        const glm::vec3 normal = std::as_const(v.ecs).getComponent<TransformComponent>(e).rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+        const glm::vec3 normal = glm::normalize(glm::vec3(std::as_const(v.ecs).getComponent<TransformComponent>(e).worldMatrix[2]));
         CHECK(near(normal.x, std::sin(glm::radians(TransparencyValidation::RasterGrazingYawDegrees))));
     }
 }
@@ -2045,7 +2047,8 @@ TEST_CASE("F16 16b R2: gi-room builds the five room walls, three patches, the su
             CAPTURE(wall.material);
             const EntityID e = instanceAt(w, wall.centre);
             REQUIRE(e != INVALID_ENTITY);
-            CHECK(near3(std::as_const(w.ecs).getComponent<TransformComponent>(e).scale, wall.size, 1e-6f));
+            CHECK(sameMatrix(std::as_const(w.ecs).getComponent<TransformComponent>(e).worldMatrix,
+                             Trs{.position = wall.centre, .scale = wall.size}.matrix()));
             const u32 index = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex;
             CHECK(index == libraryIndex(w.scene, wall.material));
             const GPUMaterial& m = w.scene.materials()[index];
@@ -2062,7 +2065,6 @@ TEST_CASE("F16 16b R2: gi-room builds the five room walls, three patches, the su
             const EntityID e = instanceAt(w, patch.centre);
             REQUIRE(e != INVALID_ENTITY);
             const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(e);
-            CHECK(near3(t.scale, {0.5f, 0.5f, 1.0f}, 1e-6f));
             const u32 index = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex;
             CHECK(index == libraryIndex(w.scene, "gi-room-patch"));
             const GPUMaterial& m = w.scene.materials()[index];
@@ -2074,8 +2076,10 @@ TEST_CASE("F16 16b R2: gi-room builds the five room walls, three patches, the su
             CHECK(m.metallic == 0.0f);
             CHECK((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0);
             CHECK(((m.flags & MATERIAL_FLAG_BLEND) != 0) == row.blend);
-            CHECK(near3(t.rotation * glm::vec3(0.0f, 0.0f, 1.0f), patch.normal, 1e-6f));
-            CHECK(near3(t.rotation * glm::vec3(1.0f, 0.0f, 0.0f), patch.edge, 1e-6f));
+            // The patch is 0.5 x 0.5 m.
+            CHECK(near3(glm::vec3(t.worldMatrix[0]), 0.5f * patch.edge, 1e-6f));
+            CHECK(near3(glm::vec3(t.worldMatrix[1]), 0.5f * glm::cross(patch.normal, patch.edge), 1e-6f));
+            CHECK(near3(glm::vec3(t.worldMatrix[2]), patch.normal, 1e-6f));
         }
         const std::vector<GPULight> lights = litLights(w);
         REQUIRE(lights.size() == 1);
@@ -2115,19 +2119,17 @@ TEST_CASE("F16 16b R3: the patches face the camera, away from the sun, inside th
         const EntityID e = instanceAt(w, kGiPatches[i].centre);
         REQUIRE(e != INVALID_ENTITY);
         const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(e);
-        const glm::vec3 n = t.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
-        const glm::vec3 e1 = t.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
-        const glm::vec3 e2 = t.rotation * glm::vec3(0.0f, 1.0f, 0.0f);
+        const glm::vec3 n(t.worldMatrix[2]);
         const float nl = glm::dot(n, L);
         CHECK(nl < 0.0f);
         CHECK(std::abs(nl - expectedNL[i]) < 1e-3f);
-        const float facing = glm::dot(n, camera - t.position);
+        const float facing = glm::dot(n, camera - glm::vec3(t.worldMatrix[3]));
         CHECK(facing > 0.0f);
         CHECK(std::abs(facing - expectedFacing[i]) < 1e-3f);
         float top = -1e9f;
-        for (const float s1 : {-0.25f, 0.25f}) {
-            for (const float s2 : {-0.25f, 0.25f}) {
-                const glm::vec3 corner = t.position + s1 * e1 + s2 * e2;
+        for (const float s1 : {-0.5f, 0.5f}) {
+            for (const float s2 : {-0.5f, 0.5f}) {
+                const glm::vec3 corner(t.worldMatrix * glm::vec4(s1, s2, 0.0f, 1.0f));
                 CHECK(corner.x > -2.0f);
                 CHECK(corner.x < 2.0f);
                 CHECK(corner.y > 0.0f);
@@ -2218,7 +2220,7 @@ TEST_CASE("F16 26a1 R1: ras-thin-overlap is a raster bench scene outside the fou
         CAPTURE(valid);
         CHECK(TransparencyValidation::validScenario(valid));
         CHECK(TransparencyValidation::environmentRadiance(valid) == 0.5f);
-        CHECK(MaterialValidation::environmentRadiance(valid) == 0.5f);
+        CHECK(materialScenario(valid).environment == 0.5f);
     }
     for (const char* refused : {"ras-thin-overlap/back=1/back=1", "ras-thin-overlap/back=0", "ras-thin-smooth/back=1",
                                 "ras-thin-overlap/back=1/mirror=1", "ras-thin-overlap/mirror=1/back=1", "ras-thin-overlap/bg=1",
@@ -2245,9 +2247,8 @@ TEST_CASE("F16 26a1 R2: ras-thin-overlap builds ras-thin-smooth's panes and the 
         CAPTURE(pane.name);
         const EntityID e = instanceAt(w, pane.position);
         REQUIRE(e != INVALID_ENTITY);
-        CHECK(near(std::as_const(w.ecs).getComponent<TransformComponent>(e).scale.x, pane.scale.x));
-        CHECK(near(std::as_const(w.ecs).getComponent<TransformComponent>(e).scale.y, pane.scale.y));
-        CHECK(near(std::as_const(w.ecs).getComponent<TransformComponent>(e).scale.z, pane.scale.z));
+        CHECK(sameMatrix(std::as_const(w.ecs).getComponent<TransformComponent>(e).worldMatrix,
+                             Trs{.position = pane.position, .scale = pane.scale}.matrix(), 1e-5f));
         const u32 index = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex;
         CHECK(index == libraryIndex(w.scene, pane.name));
         const MaterialDescription& d = w.scene.materialDescriptions()[index];
@@ -2394,13 +2395,6 @@ constexpr std::array<AbsorptionRow, 6> kAbsorptionRows{{
 // Ticket 27's predicate (src/renderer/raster_transport_math.h) on the feature bits a description lowers to.
 bool volumeBoundaryOf(const MaterialDescription& d) { return rasterTransportVolumeBoundary(featureMask(d) << MATERIAL_FEATURE_SHIFT); }
 
-bool sameMatrix(const glm::mat4& a, const glm::mat4& b) {
-    for (int column = 0; column < 4; ++column)
-        for (int row = 0; row < 4; ++row)
-            if (std::abs(a[column][row] - b[column][row]) >= 1e-6f) return false;
-    return true;
-}
-
 // The camera of the raster rigs: (0, 1, 4) towards (0, 1, 0), distance 4, not an orbit.
 void checkVolumeCamera(const TransparencyValidation& bench) {
     const CameraSetup camera = bench.getDefaultCamera();
@@ -2463,7 +2457,7 @@ TEST_CASE("F16 27 R1: the volume rigs are bench scenes outside the ten, the lit 
         CHECK(s.absorptionClear == f.clear);
         CHECK(s.budgetThickness == 0.0f);
         CHECK(TransparencyValidation::environmentRadiance(f.scenario) == f.environment);
-        CHECK(MaterialValidation::environmentRadiance(f.scenario) == f.environment);
+        CHECK(materialScenario(f.scenario).environment == f.environment);
     }
     CHECK(TransparencyValidation::spec("ras-budget-pane/thickness=0.05").budgetThickness == 0.05f);
     CHECK(TransparencyValidation::spec("ras-budget-pane/thickness=0.05").base == "ras-budget-pane");
@@ -2504,11 +2498,8 @@ TEST_CASE("F16 27 R2: ras-volume-slab builds the checker and two yawed single-si
         };
         for (const Cell& c : {Cell{0, -4.6f, -1.0f, bright}, Cell{1, -4.2f, -1.0f, dim}, Cell{24, -4.6f, -0.6f, dim}, Cell{383, 4.6f, 5.0f, bright}}) {
             CAPTURE(c.index);
-            CHECK(near(cell(c.index).position.x, c.x));
-            CHECK(near(cell(c.index).position.y, c.y));
-            CHECK(near(cell(c.index).position.z, -3.0f));
-            CHECK(near(cell(c.index).scale.x, 0.4f));
-            CHECK(near(cell(c.index).scale.y, 0.4f));
+            CHECK(sameMatrix(cell(c.index).worldMatrix,
+                             Trs{.position = {c.x, c.y, -3.0f}, .scale = {0.4f, 0.4f, 1.0f}}.matrix(), 1e-5f));
             CHECK(cellMaterial(c.index) == c.material);
         }
         for (size_t k = 0; k < kVolumeSlabs.size(); ++k) {
@@ -2575,12 +2566,7 @@ TEST_CASE("F16 27 R3: ras-absorption builds the emissive backdrop and six attenu
         REQUIRE(bench.backdrop().size() == 1);
         checkVolumeCamera(bench);
         const TransformComponent& quad = std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[0]);
-        CHECK(near(quad.position.x, 0.0f));
-        CHECK(near(quad.position.y, 1.0f));
-        CHECK(near(quad.position.z, -3.0f));
-        CHECK(near(quad.scale.x, 10.0f));
-        CHECK(near(quad.scale.y, 8.0f));
-        CHECK(near(quad.scale.z, 1.0f));
+        CHECK(sameMatrix(quad.worldMatrix, Trs{.position = {0.0f, 1.0f, -3.0f}, .scale = {10.0f, 8.0f, 1.0f}}.matrix(), 1e-5f));
         const u32 backdropIndex = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(bench.backdrop()[0]).materialIndex;
         CHECK(backdropIndex == libraryIndex(w.scene, "ras-absorption-backdrop"));
         const MaterialDescription& backdrop = w.scene.materialDescriptions()[backdropIndex];
@@ -2594,10 +2580,7 @@ TEST_CASE("F16 27 R3: ras-absorption builds the emissive backdrop and six attenu
             const EntityID e = instanceAt(w, row.position);
             REQUIRE(e != INVALID_ENTITY);
             const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(e);
-            CHECK(near(t.scale.x, 0.6f));
-            CHECK(near(t.scale.y, 0.6f));
-            CHECK(near(t.scale.z, 0.1f));
-            CHECK(t.rotation == glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+            CHECK(sameMatrix(t.worldMatrix, Trs{.position = row.position, .scale = {0.6f, 0.6f, 0.1f}}.matrix(), 1e-5f));
             const u32 index = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex;
             CHECK(index == libraryIndex(w.scene, name));
             const MaterialDescription& d = w.scene.materialDescriptions()[index];
@@ -2801,8 +2784,9 @@ TEST_CASE("F16 17b R2: fog-pane builds the ground, the wall, the parked quad and
         // The ground: 400 m square at the origin, world normal +Y, lit grey 0.5, roughness 1, metallic 0, opaque.
         const EntityID ground = instanceAt(w, {0.0f, 0.0f, 0.0f});
         REQUIRE(ground != INVALID_ENTITY);
-        CHECK(near3(fogTransformOf(w, ground).scale, {400.0f, 400.0f, 1.0f}, 1e-6f));
-        CHECK(near3(fogTransformOf(w, ground).rotation * glm::vec3(0.0f, 0.0f, 1.0f), {0.0f, 1.0f, 0.0f}, 1e-6f));
+        CHECK(sameMatrix(fogTransformOf(w, ground).worldMatrix,
+                             Trs{.rotation = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)),
+                                 .scale = {400.0f, 400.0f, 1.0f}}.matrix()));
         CHECK(fogMaterialIndexOf(w, ground) == libraryIndex(w.scene, "fog-pane-ground"));
         const GPUMaterial& groundMaterial = fogMaterialOf(w, ground);
         CHECK(groundMaterial.baseColor[0] == 0.5f);
@@ -2817,8 +2801,8 @@ TEST_CASE("F16 17b R2: fog-pane builds the ground, the wall, the parked quad and
         const EntityID wall = instanceAt(w, {0.0f, 30.0f, -120.0f});
         if (rig.wall) {
             REQUIRE(wall != INVALID_ENTITY);
-            CHECK(near3(fogTransformOf(w, wall).scale, {200.0f, 60.0f, 1.0f}, 1e-6f));
-            CHECK(near3(fogTransformOf(w, wall).rotation * glm::vec3(0.0f, 0.0f, 1.0f), {0.0f, 0.0f, 1.0f}, 1e-6f));
+            CHECK(sameMatrix(fogTransformOf(w, wall).worldMatrix,
+                             Trs{.position = {0.0f, 30.0f, -120.0f}, .scale = {200.0f, 60.0f, 1.0f}}.matrix()));
             CHECK(fogMaterialIndexOf(w, wall) == libraryIndex(w.scene, "fog-pane-wall"));
             const GPUMaterial& wallMaterial = fogMaterialOf(w, wall);
             CHECK(wallMaterial.baseColor[0] == 0.6f);
@@ -2832,7 +2816,8 @@ TEST_CASE("F16 17b R2: fog-pane builds the ground, the wall, the parked quad and
         // The parked quad (every rig): 1 m unlit opaque grey 0.5 behind the camera.
         const EntityID parked = instanceAt(w, {0.0f, 1.7f, 50.0f});
         REQUIRE(parked != INVALID_ENTITY);
-        CHECK(near3(fogTransformOf(w, parked).scale, {1.0f, 1.0f, 1.0f}, 1e-6f));
+        CHECK(sameMatrix(fogTransformOf(w, parked).worldMatrix,
+                             Trs{.position = {0.0f, 1.7f, 50.0f}, .scale = glm::vec3(1.0f)}.matrix()));
         CHECK(fogMaterialIndexOf(w, parked) == libraryIndex(w.scene, "fog-pane-parked"));
         const GPUMaterial& parkedMaterial = fogMaterialOf(w, parked);
         CHECK((parkedMaterial.flags & MATERIAL_FLAG_UNLIT) != 0);
@@ -2850,8 +2835,8 @@ TEST_CASE("F16 17b R2: fog-pane builds the ground, the wall, the parked quad and
                 continue;
             }
             REQUIRE(e != INVALID_ENTITY);
-            CHECK(near3(fogTransformOf(w, e).scale, pane.size, 1e-6f));
-            CHECK(near3(fogTransformOf(w, e).rotation * glm::vec3(0.0f, 0.0f, 1.0f), {0.0f, 0.0f, 1.0f}, 1e-6f));
+            CHECK(sameMatrix(fogTransformOf(w, e).worldMatrix,
+                             Trs{.position = pane.centre, .scale = pane.size}.matrix()));
             CHECK(fogMaterialIndexOf(w, e) == libraryIndex(w.scene, blendPanes ? "fog-pane-pane" : "fog-pane-black"));
             const GPUMaterial& m = fogMaterialOf(w, e);
             CHECK((m.flags & MATERIAL_FLAG_UNLIT) != 0);
@@ -2871,8 +2856,8 @@ TEST_CASE("F16 17b R2: fog-pane builds the ground, the wall, the parked quad and
         const EntityID farPane = instanceAt(w, {0.0f, 30.0f, -400.0f});
         if (rig.farPane) {
             REQUIRE(farPane != INVALID_ENTITY);
-            CHECK(near3(fogTransformOf(w, farPane).scale, {120.0f, 60.0f, 1.0f}, 1e-6f));
-            CHECK(near3(fogTransformOf(w, farPane).rotation * glm::vec3(0.0f, 0.0f, 1.0f), {0.0f, 0.0f, 1.0f}, 1e-6f));
+            CHECK(sameMatrix(fogTransformOf(w, farPane).worldMatrix,
+                             Trs{.position = {0.0f, 30.0f, -400.0f}, .scale = {120.0f, 60.0f, 1.0f}}.matrix()));
             const bool farBlend = rig.blended == 1;
             CHECK(fogMaterialIndexOf(w, farPane) == libraryIndex(w.scene, farBlend ? "fog-pane-far" : "fog-pane-far-opaque"));
             const GPUMaterial& m = fogMaterialOf(w, farPane);
@@ -2966,7 +2951,7 @@ TEST_CASE("F16 17b R3: the launcher accepts the frozen capture options and refus
 }
 
 // --- F16 27b: the exit rigs, the toggle rig and the emitter variant of ticket 27b (numbers typed from the brief and the ticket) ---------------
-#include "core/launch_options_f16.h"
+#include "options/launch_options_f16.h"
 
 namespace {
 // B4's `APP` (tools/f16_raster_toggle_check.py), token for token: the ticket's activation command without its frame and report options.
@@ -3005,7 +2990,7 @@ TEST_CASE("F16 27b R1: the exit rigs and the toggle rig are bench scenes outside
         CAPTURE(valid);
         CHECK(TransparencyValidation::validScenario(valid));
         CHECK(TransparencyValidation::environmentRadiance(valid) == 0.5f);
-        CHECK(MaterialValidation::environmentRadiance(valid) == 0.5f);
+        CHECK(materialScenario(valid).environment == 0.5f);
     }
     for (const char* refused : {"ras-offscreen/mirror=1", "ras-foreground/mirror=1/mirror=1", "ras-foreground/mirror=0", "ras-volume-toggle/state=half",
                                 "ras-volume-toggle/state=blend/state=opaque", "ras-volume-toggle/mirror=1", "ras-fore",
@@ -3103,11 +3088,8 @@ TEST_CASE("F16 27b R2: ras-foreground builds the narrow checker, the emissive po
         };
         for (const Cell& c : {Cell{0, -4.6f, -1.0f, bright}, Cell{1, -4.2f, -1.0f, dim}, Cell{24, -4.6f, -0.6f, dim}, Cell{383, 4.6f, 5.0f, bright}}) {
             CAPTURE(c.index);
-            CHECK(near(cell(c.index).position.x, c.x));
-            CHECK(near(cell(c.index).position.y, c.y));
-            CHECK(near(cell(c.index).position.z, -3.0f));
-            CHECK(near(cell(c.index).scale.x, 0.4f));
-            CHECK(near(cell(c.index).scale.y, 0.4f));
+            CHECK(sameMatrix(cell(c.index).worldMatrix,
+                             Trs{.position = {c.x, c.y, -3.0f}, .scale = {0.4f, 0.4f, 1.0f}}.matrix(), 1e-5f));
             CHECK(cellMaterial(c.index) == c.material);
         }
         // The post: an opaque emissive box at (0.2, 1, 1), in the backdrop list.
@@ -3115,10 +3097,7 @@ TEST_CASE("F16 27b R2: ras-foreground builds the narrow checker, the emissive po
         REQUIRE(post != INVALID_ENTITY);
         CHECK(std::find(bench.backdrop().begin(), bench.backdrop().end(), post) != bench.backdrop().end());
         const TransformComponent& postTransform = std::as_const(w.ecs).getComponent<TransformComponent>(post);
-        CHECK(near(postTransform.scale.x, 0.15f));
-        CHECK(near(postTransform.scale.y, 1.6f));
-        CHECK(near(postTransform.scale.z, 0.15f));
-        CHECK(postTransform.rotation == glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+        CHECK(sameMatrix(postTransform.worldMatrix, Trs{.position = {0.2f, 1.0f, 1.0f}, .scale = {0.15f, 1.6f, 0.15f}}.matrix(), 1e-5f));
         const u32 postIndex = std::as_const(w.ecs).getComponent<MeshInstanceComponent>(post).materialIndex;
         CHECK(postIndex == libraryIndex(w.scene, "ras-post"));
         const MaterialDescription& postDescription = w.scene.materialDescriptions()[postIndex];
@@ -3175,14 +3154,8 @@ TEST_CASE("F16 27b R3: ras-offscreen builds the wide checker and the far slab") 
     checkVolumeCamera(bench);
     const TransformComponent& first = std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[0]);
     const TransformComponent& last  = std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[383]);
-    CHECK(near(first.position.x, -9.2f));
-    CHECK(near(first.position.y, -2.0f));
-    CHECK(near(first.position.z, -3.0f));
-    CHECK(near(last.position.x, 9.2f));
-    CHECK(near(last.position.y, 10.0f));
-    CHECK(near(last.position.z, -3.0f));
-    CHECK(near(first.scale.x, 0.8f));
-    CHECK(near(first.scale.y, 0.8f));
+    CHECK(sameMatrix(first.worldMatrix, Trs{.position = {-9.2f, -2.0f, -3.0f}, .scale = {0.8f, 0.8f, 1.0f}}.matrix(), 1e-5f));
+        CHECK(sameMatrix(last.worldMatrix, Trs{.position = {9.2f, 10.0f, -3.0f}, .scale = {0.8f, 0.8f, 1.0f}}.matrix(), 1e-5f));
     const EntityID slab = instanceAt(w, glm::vec3(3.2f, 1.0f, -0.3f));
     REQUIRE(slab != INVALID_ENTITY);
     const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(slab);
@@ -3205,7 +3178,7 @@ TEST_CASE("F16 27b R3: ras-offscreen builds the wide checker and the far slab") 
     CHECK(std::abs(normal.y) < 1e-6f);
     CHECK(std::abs(normal.z - (-0.2588190f)) < 1e-6f);
     const CameraSetup camera = bench.getDefaultCamera();
-    const float facing = glm::dot(normal, glm::normalize(camera.position - t.position));
+    const float facing = glm::dot(normal, glm::normalize(camera.position - glm::vec3(t.worldMatrix[3])));
     CHECK(facing > 0.0f);
     CHECK(std::abs(glm::degrees(std::acos(facing)) - 68.3f) < 0.5f);
     // Control: the foreground slab's thickness factor is 5, not 40.
@@ -3383,8 +3356,7 @@ TEST_CASE("F16 27b R6: ras-foreground/emitter=1 adds one 33a unlit hard emitter 
         const EntityID emitterEntity = emitters.entities()[0];
         const ParticleEmitterComponent& c = emitters.get(emitterEntity);
         const TransformComponent& transform = cecs.getComponent<TransformComponent>(emitterEntity);
-        CHECK(transform.position == glm::vec3(-2.0f, 1.0f, 0.0f));
-        CHECK(transform.rotation == glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+        CHECK(transform.worldMatrix == Trs{.position = {-2.0f, 1.0f, 0.0f}}.matrix());
         CHECK(c.shape == EMITTER_SHAPE_BOX);
         CHECK(c.shapeExtent == glm::vec3(0.3f, 0.3f, 0.0f));
         CHECK(c.velocity == glm::vec3(0.0f, 0.0f, 0.0f));
@@ -3411,14 +3383,15 @@ TEST_CASE("F16 27b R6: ras-foreground/emitter=1 adds one 33a unlit hard emitter 
                 for (const float sz : {-0.5f, 0.5f})
                     slabLeft = std::min(slabLeft, exitPixelX(bench, glm::vec3(slabTransform.worldMatrix * glm::vec4(sx, sy, sz, 1.0f))));
         const float reach        = c.shapeExtent.x + c.sizeStart;
-        const float emitterLeft  = exitPixelX(bench, glm::vec3(transform.position.x - reach, transform.position.y, transform.position.z));
-        const float emitterRight = exitPixelX(bench, glm::vec3(transform.position.x + reach, transform.position.y, transform.position.z));
+        const glm::vec3 at(transform.worldMatrix[3]);
+        const float emitterLeft  = exitPixelX(bench, at - glm::vec3(reach, 0.0f, 0.0f));
+        const float emitterRight = exitPixelX(bench, at + glm::vec3(reach, 0.0f, 0.0f));
         CAPTURE(slabLeft);
         CAPTURE(emitterLeft);
         CAPTURE(emitterRight);
         CHECK(emitterLeft > 0.0f);
         CHECK(emitterRight + 64.0f < slabLeft);
-        CHECK(transform.position.z > TransparencyValidation::BackdropZ);
+        CHECK(at.z > TransparencyValidation::BackdropZ);
         bench.teardown(w.ecs, w.scene);
         CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
     }
@@ -3444,7 +3417,7 @@ TEST_CASE("F16 27c iv S1: ras-foreground/emitter=soft is the emitter rig with a 
         REQUIRE(emitters.size() == 1u);
         const EntityID entity = emitters.entities()[0];
         ParticleEmitterComponent component = emitters.get(entity);
-        const glm::vec3 position = cecs.getComponent<TransformComponent>(entity).position;
+        const glm::vec3 position(cecs.getComponent<TransformComponent>(entity).worldMatrix[3]);
         bench.teardown(w.ecs, w.scene);
         return std::pair<ParticleEmitterComponent, glm::vec3>{component, position};
     };
@@ -3813,7 +3786,7 @@ TEST_CASE("F16 29a1 R1: the dispersion rig is a bench scene outside the other li
         CHECK(s.liquidDispersion == 0.0f);
         CHECK(s.environment == 0.5f);
         CHECK(TransparencyValidation::environmentRadiance(f.scenario) == 0.5f);
-        CHECK(MaterialValidation::environmentRadiance(f.scenario) == 0.5f);
+        CHECK(materialScenario(f.scenario).environment == 0.5f);
     }
     // The budget glass: /dispersion=1 needs /thickness=0.05's volume block.
     const TransparencyScenarioSpec budget = TransparencyValidation::spec("ras-budget-pane/thickness=0.05/dispersion=1");
@@ -3879,11 +3852,8 @@ TEST_CASE("F16 29a1 R2: ras-dispersion builds the checker and two yawed dispersi
         };
         for (const Cell& c : {Cell{0, -4.6f, -1.0f, bright}, Cell{1, -4.2f, -1.0f, dim}, Cell{24, -4.6f, -0.6f, dim}, Cell{383, 4.6f, 5.0f, bright}}) {
             CAPTURE(c.index);
-            CHECK(near(cell(c.index).position.x, c.x));
-            CHECK(near(cell(c.index).position.y, c.y));
-            CHECK(near(cell(c.index).position.z, -3.0f));
-            CHECK(near(cell(c.index).scale.x, 0.4f));
-            CHECK(near(cell(c.index).scale.y, 0.4f));
+            CHECK(sameMatrix(cell(c.index).worldMatrix,
+                             Trs{.position = {c.x, c.y, -3.0f}, .scale = {0.4f, 0.4f, 1.0f}}.matrix(), 1e-5f));
             CHECK(cellMaterial(c.index) == c.material);
         }
         for (size_t k = 0; k < kDispersionSlabs.size(); ++k) {

@@ -17,11 +17,6 @@ GraphCostParams GraphCostParams::fromSoc(const soc::SocCostModel& m) {
 
 namespace {
 
-Stages accessStages(const Access& a) {
-    if (a.stages != StageNone) return a.stages;
-    return isAttachment(a.usage) ? Stages(StageFragment) : Stages(StageNone);
-}
-
 struct Interval {
     double begin = 0, end = 0;
 };
@@ -60,7 +55,7 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
             flops  += passes[p].cost.flops;
             tris   += passes[p].cost.triangles;
             for (const auto* list : {&passes[p].reads, &passes[p].writes}) {
-                for (const Access& a : *list) unitStages[i] |= accessStages(a);
+                for (const Access& a : *list) unitStages[i] |= a.stages;
             }
         }
         for (u32 pos = tu.firstPosition; pos <= tu.lastPosition && pos < waitAfter.size(); ++pos) {

@@ -2,6 +2,7 @@
 #include "testbench/material_validation.h"
 #include "testbench/transmission_validation.h"
 #include "testbench/transmissive_shadow_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/material_description.h"
 #include "scene/components.h"
@@ -41,7 +42,7 @@ TEST_CASE("F15.3 tickets 14/15: the transmissive-shadow scenarios are exactly th
         CHECK(TransmissiveShadowValidation::validScenario(name));
         CHECK_FALSE(MaterialValidation::validScenario(name));      // separate bench classes
         CHECK_FALSE(TransmissionValidation::validScenario(name));
-        CHECK(MaterialValidation::environmentRadiance(name) == 0.0f); // the environment is 0: only the light reaches the floor
+        CHECK(materialScenario(name).environment == 0.0f); // the environment is 0: only the light reaches the floor
     }
     CHECK_FALSE(TransmissiveShadowValidation::validScenario("transmission-attenuation"));
     CHECK_FALSE(TransmissiveShadowValidation::validScenario("base-grid-sun"));
@@ -81,9 +82,9 @@ TEST_CASE("F15.3 tickets 14/15: casters carry exact factors; the floor is an opa
         CHECK(floorMaterial.roughnessFactor == s.floorRoughness);
         CHECK(floorMaterial.emissiveFactor == glm::vec3(0.0f));
         const auto& floorTransform = std::as_const(ecs).getComponent<TransformComponent>(f.floor());
-        CHECK(floorTransform.position == glm::vec3(0.0f));
-        CHECK(floorTransform.scale.x >= 5.0f); // the reference tool recognises the receiver as the large plane
-        CHECK(floorTransform.scale.z >= 5.0f);
+        CHECK(glm::vec3(floorTransform.worldMatrix[3]) == glm::vec3(0.0f));
+        CHECK(floorTransform.worldMatrix[0].x >= 5.0f); // the reference tool recognises the receiver as the large plane
+        CHECK(floorTransform.worldMatrix[2].z >= 5.0f);
         // Exactly one light: the sun or one point light.
         CHECK((s.sun ? 1 : 0) + int(s.pointLights.size()) == 1);
         CHECK((f.sun() != INVALID_ENTITY) == s.sun);

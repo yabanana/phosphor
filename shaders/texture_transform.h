@@ -29,8 +29,8 @@ static bool texXfHas(TexXf x, uint slot) {
 }
 
 // Unchanged when the feature is compiled out.
-static void texXfUv(TexXf x, uint slot, thread float2 &uv, thread float2 &dx, thread float2 &dy) {
-    if (kTextureTransform != 0u) texXfUvOn(x, slot, uv, dx, dy);
+static float3 texXfRotate(TexXf x, uint slot, float3 tn) {
+    return kTextureTransform != 0u ? texXfRotateOn(x, slot, tn) : tn;
 }
 
 // The tangent frame of a normal-like slot.  T = dP/du, B = -dP/dv (glTF: bitangent towards decreasing V); with uv' = M uv the

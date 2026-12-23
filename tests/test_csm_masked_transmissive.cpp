@@ -1,8 +1,8 @@
 // F16 ticket 44a (inherited defect D01): the CSM rule of transmissive AND alpha-masked casters.  Portable doctests (no GPU): the portable
 // predicate of renderer/shadow_math.h over its whole domain, the transmissive-shadow rig through the real store, and the source scans of the
 // shader and header edits.  Every literal is typed from the ticket or the brief, never produced by the code under test.
-#include "core/launch_options.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
 #include "renderer/shadow_math.h"
@@ -304,8 +304,7 @@ void expectRefused(const Args& command, const std::string& label, const std::str
 TEST_CASE("F16 44a: the launcher accepts every capture command of the CSM arms and refuses the declared ones") {
     expectAccepted(csmCommand(), "csm");
     expectAccepted(rtCommand(), "rt");
-    const std::array<Args, 4> extras{Args{"--shadow-cache", "on"}, Args{"--force-family", "apple9"}, Args{"--debug-async-compute"},
-                                     Args{"--debug-graph-transients"}};
+    const std::array<Args, 3> extras{Args{"--force-family", "apple9"}, Args{"--debug-async-compute"}, Args{"--debug-graph-transients"}};
     for (const Args& extra : extras) {
         Args command = csmCommand();
         append(command, extra);
@@ -319,9 +318,6 @@ TEST_CASE("F16 44a: the launcher accepts every capture command of the CSM arms a
     Args restored = legacy;
     apply(restored, {"--lighting", "restir"});
     expectRefused(restored, "csm-legacy with restir", "RT sun, local visibility and GI require --rt on");
-    Args cacheOnRt = rtCommand();
-    append(cacheOnRt, {"--shadow-cache", "on"});
-    expectRefused(cacheOnRt, "rt with the shadow cache", "--shadow-cache on requires --shadows csm");
 }
 
 // ---- T6 source scans --------------------------------------------------------------------------------------------------------------

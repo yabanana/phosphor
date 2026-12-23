@@ -75,12 +75,11 @@ PHOSPHOR_OIT_ROWS_FN OitRow oitMergeRows(OitRow nearer, OitRow farther) {
 /// row and the stored row stays, the other is carried on), then the carried row (the farthest of the five; the empty row
 /// when a row was free) merges into row 3.
 /// F16 ticket 10: the compare-and-shift and the merge read |z3|; a merge whose carried row is not the empty row
-/// (carry.z != 0: the four rows were occupied, a real overflow) marks the pixel, and a marked pixel stays marked whichever
-/// row moves into row 3 (z3 leaves negative).  Colours, transmittances and |z| are those of the unmarked insertion, bit
-/// for bit.
+/// (carry.z != 0: the four rows were occupied, a real overflow) marks the pixel (z3 leaves negative).  Colours,
+/// transmittances and |z| are those of the unmarked insertion, bit for bit.  f.z must be > 0: a marked pixel then stays
+/// marked, because its four rows are occupied and every later fragment carries an occupied row again.
 PHOSPHOR_OIT_ROWS_FN OitRows oitInsert(OitRows rows, OitRow f) {
     PHOSPHOR_FP_STRICT
-    const bool marked = rows.r3.z < 0.0f;
     rows.r3.z = oitRowDepth(rows.r3.z);
     OitRows out = rows;
     OitRow carry = f;
@@ -98,7 +97,7 @@ PHOSPHOR_OIT_ROWS_FN OitRows oitInsert(OitRows rows, OitRow f) {
     carry = in3 ? rows.r3 : carry;
     const bool overflow = carry.z != 0.0f;
     out.r3 = oitMergeRows(out.r3, carry);
-    out.r3.z = (marked || overflow) ? -out.r3.z : out.r3.z;
+    out.r3.z = overflow ? -out.r3.z : out.r3.z;
     return out;
 }
 

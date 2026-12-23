@@ -274,12 +274,12 @@ void ChessFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
         auto quad = [&](glm::vec3 centre, float width, float height, float emission) {
             const EntityID e = ecs.createEntity();
             entities_.push_back(e);
-            TransformComponent transform;
-            transform.position = centre;
-            transform.rotation = glm::angleAxis(-pi * 0.5f, glm::vec3(1, 0, 0)); // faces -Z, towards the camera
-            transform.scale = {width, 1.0f, height};
-            transform.updateMatrix();
-            ecs.addComponent(e, std::move(transform));
+            // faces -Z, towards the camera
+            ecs.addComponent(e, TransformComponent{
+                .worldMatrix = Trs{
+                    centre,
+                    glm::angleAxis(-pi * 0.5f, glm::vec3(1, 0, 0)),
+                    {width, 1.0f, height}}.matrix()});
             MeshInstanceComponent instance;
             instance.meshHandle = mesh;
             instance.materialIndex = 0;
@@ -309,10 +309,7 @@ void ChessFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
     if (glm::dot(sun, sun) > 0.0f) {
         const EntityID light = ecs.createEntity();
         entities_.push_back(light);
-        TransformComponent transform;
-        transform.rotation = orientLight(sun);
-        transform.updateMatrix();
-        ecs.addComponent(light, std::move(transform));
+        ecs.addComponent(light, TransformComponent{.worldMatrix = Trs{.rotation = orientLight(sun)}.matrix()});
         LightComponent component;
         component.type = LightType::Directional;
         component.color = glm::vec3(1.0f);

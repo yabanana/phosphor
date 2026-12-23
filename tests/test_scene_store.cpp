@@ -83,12 +83,7 @@ struct World {
     }
 
     static TransformComponent xform(glm::vec3 pos, glm::vec3 scale = glm::vec3(1.0f), float angle = 0.0f) {
-        TransformComponent xf{};
-        xf.position = pos;
-        xf.scale = scale;
-        xf.rotation = glm::angleAxis(angle, glm::vec3(0, 1, 0));
-        xf.updateMatrix();
-        return xf;
+        return {.worldMatrix = Trs{pos, glm::angleAxis(angle, glm::vec3(0, 1, 0)), scale}.matrix()};
     }
 
     EntityID add(u32 meshIdx, glm::vec3 pos = glm::vec3(0.0f), glm::vec3 scale = glm::vec3(1.0f), u32 mat = 0,
@@ -143,9 +138,7 @@ struct World {
         ecs.endFrame();
     }
     void move(EntityID e, glm::vec3 pos) {
-        auto& xf = ecs.getComponent<TransformComponent>(e);
-        xf.position = pos;
-        xf.updateMatrix();
+        ecs.getComponent<TransformComponent>(e).worldMatrix[3] = glm::vec4(pos, 1.0f);
     }
 };
 
@@ -382,7 +375,7 @@ struct Churn {
         case 10: // bulk writer: the whole transform array is "changed"
             if (rnd(40) == 0) {
                 for (TransformComponent& t : ecs.getArray<TransformComponent>().data()) {
-                    if (rnd(4) == 0) { t.position.x += 0.25f; t.updateMatrix(); }
+                    if (rnd(4) == 0) t.worldMatrix[3].x += 0.25f;
                 }
             }
             break;
@@ -1110,8 +1103,7 @@ TEST_CASE("scene store: negative control, verifyAgainstEcs reports a change the 
 
     // Unmarked write through a const_cast: the store does not see it.
     auto& xf = const_cast<TransformComponent&>(std::as_const(w.ecs).getComponent<TransformComponent>(a));
-    xf.position.x = 99.0f;
-    xf.updateMatrix();
+    xf.worldMatrix[3].x = 99.0f;
     w.sync();
     CHECK(w.store.stats().instanceRecords == 0);
     CHECK_FALSE(w.verify().empty());
@@ -1197,9 +1189,7 @@ TEST_CASE("scene store: steady state does not allocate (static and animated)") {
 
     auto frame = [&](u32 i) {
         for (EntityID e : movers) {
-            auto& xf = w.ecs.getComponent<TransformComponent>(e);
-            xf.position.y = (i & 1) ? 1.0f : 2.0f;
-            xf.updateMatrix();
+            w.ecs.getComponent<TransformComponent>(e).worldMatrix[3].y = (i & 1) ? 1.0f : 2.0f;
         }
         w.store.sync(w.ecs, w.scene);
         w.ecs.endFrame();
@@ -1251,8 +1241,7 @@ TEST_CASE("scene store: a bulk non-const data() write is treated as all changed"
     w.frame();
     // Takes the mutable span but changes only entity-0's position: still correct.
     auto xs = w.ecs.getArray<TransformComponent>().data();
-    xs[0].position.y = 3.0f;
-    xs[0].updateMatrix();
+    xs[0].worldMatrix[3].y = 3.0f;
     w.sync();
     CHECK(w.verify().empty());
     CHECK(w.store.stats().instanceRecords == 1);
@@ -1589,11 +1578,7 @@ TEST_CASE("scene store: hierarchy CSR, depth, mirrored propagation") {
     // Un-mirroring the root flips the whole subtree's classes (and moves buckets).
     w.ecs.endFrame();
     w.move(R, glm::vec3(0));
-    {
-        auto& xf = w.ecs.getComponent<TransformComponent>(R);
-        xf.scale = glm::vec3(1.0f);
-        xf.updateMatrix();
-    }
+    w.ecs.getComponent<TransformComponent>(R) = World::xform(glm::vec3(0), glm::vec3(1.0f), 0.1f * static_cast<float>(R));
     w.frame();
     CHECK((s.instances()[s.slotOf(C1)].flags & INSTANCE_FLAG_MIRRORED) == 0);
     CHECK((s.instances()[s.slotOf(G)].flags & INSTANCE_FLAG_MIRRORED) != 0);

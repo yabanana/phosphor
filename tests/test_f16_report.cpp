@@ -1,7 +1,7 @@
 // F16 ticket 03: report schema 13 (the `transparency`, `particles`, `decals` and `memory` objects) and their requested / effective
 // state.  The key lists are typed from the ticket's report table, never read from the code under test.
-#include "core/launch_options.h"
 #include "diagnostics/bench_report.h"
+#include "options/launch_options.h"
 #include "renderer/scene_upload_route.h"
 #include "diagnostics/f16_report_state.h"
 #include "renderer/material_support.h"

@@ -7,9 +7,6 @@ namespace phosphor {
 void BenchmarkRecorder::begin(u64 firstFrame, u32 frames, u32 switches, const MeasurementStart& start, HeapUse (*heapUse)()) {
     firstFrame_ = firstFrame;
     lastFrame_  = firstFrame + frames - 1;
-    // The denoiser fixture starts inside its first frame, which may already have counted a history reset.
-    scene    = {};
-    meshlets = {};
     trace_.reserve(frames, switches);
     for (std::vector<float>* v :
          {&scene.sim, &scene.sceneSync, &scene.prepare, &scene.ui, &scene.graph, &scene.submit, &scene.uploadBytes,

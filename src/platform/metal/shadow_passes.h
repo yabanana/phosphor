@@ -1,5 +1,5 @@
 #pragma once
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "platform/metal/rt_consumer.h"
 #include "renderer/history_registry.h"
 #include "renderer/shadow_settings.h"
@@ -30,11 +30,6 @@ public:
         GPUShadowParams parameters{};
     };
     [[nodiscard]] ReadResources readResources() const;
-    struct CacheState {
-        bool enabled=false;
-        u32 readyTiles=0, currentTiles=0, updates=0, updateBudget=0;
-        u32 staticCasters=0, dynamicCasters=0;
-    }; // CPU admission state, not a GPU time or completion measurement
     ShadowPasses(MetalContext&, PipelineCache&, SceneRenderer&, MeshRenderer&, VisibilityRenderer&,
                  AccelerationStructures*, const LaunchOptions&);
     ~ShadowPasses();
@@ -53,7 +48,6 @@ public:
     [[nodiscard]] u64 version() const;
     [[nodiscard]] bool check(u32 slot) const;
     [[nodiscard]] GPUShadowCounters counters(u32 slot) const;
-    [[nodiscard]] CacheState cacheState(u32 view) const;
     /// F16.46 (WP UNION): requests (never serves, never waits for) the union-keyed pipelines prepare serves for the pipeline union `target`
     /// (a held delta's, Engine::f16UnionOwnersReady): the receiver variant of its markers and the
     /// full-payload temporal and sun kernels of a transmissive target; whether each is ready (renderer/feature_serve.h unionPipelineReady).

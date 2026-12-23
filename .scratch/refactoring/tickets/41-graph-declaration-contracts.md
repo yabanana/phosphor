@@ -49,7 +49,7 @@ Snapshot 81d38a9ce6b9; probe `../proofs/L04-contracts.cpp`.
 
 ## Contracts
 - Legal stages by pass type: Raster = `StageRaster`; Compute and Blit = Dispatch | Blit | AccelerationStructure (both record into a compute encoder); External = `StageExternal`.
-- An empty stage set is legal only for attachment usages, where it means Fragment. The `Preserve` write and `readColor` call `addRead` with a shader usage and set the attachment usage afterwards: the check must see the final usage.
+- An empty stage set is refused for every access. The attachment calls of `PassBuilder` pass or default to Fragment.
 - Existing messages keep their precedence: an attachment in a compute pass still reports "attachments need a raster pass".
 - Order, culling, barriers and heap layout of every valid graph are unchanged.
 - The other reader of the environment variable (`direct_lighting_passes.cpp:35`) is a different diagnostic and stays.
@@ -85,7 +85,7 @@ Compare size and complexity with `./phosphor quality diff --base`.
 ### Step 1 — Check stages when a pass declares an access
 - **Do:** points 1, 2 and 3 of the solution. In `buildIntervals` declare raster intervals from a raster pass, or keep the pass compute and drop the stage difference where the test does not need it. Turn the "raster stages inside a compute encoder" case into a refusal at declaration.
 - **Red:** `rf.41.stage_refused` reads `ok == true` for a compute read with no stage and for one at Fragment.
-- **Green:** both report an error that names the pass. The existing raster tests, whose attachments carry no explicit stage, still pass.
+- **Green:** both report an error that names the pass. The existing raster tests still pass.
 - **Stop if:** a graph declared by `src/` is refused: it is a real defect of that pass, report it.
 ### Step 2 — Compare every placement with the final descriptor
 - **Do:** point 4 of the solution.

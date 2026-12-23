@@ -492,11 +492,6 @@
         "name": "lighting_zero"
       },
       {
-        "label": "75CBC471A8BED00FD582B49EC760DE5AD43FBA263A9D0F66AC63C7B8FB71DAF9",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "shadow_cache_depth_fragment"
-      },
-      {
         "label": "8CC3067A487EB51219F482F58D7D9EF0B00C82E94CE2C456F73BEDF12713B6CD",
         "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
         "name": "shadow_depth_mesh"
@@ -582,11 +577,6 @@
         "name": "forward_surface_lit_fs"
       },
       {
-        "label": "2123F14947E602F1D507AA744780ED2B4709EC4530FEF8129E42A61BB324B8BA",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "shadow_cache_depth_mesh"
-      },
-      {
         "label": "5D6436F673CA9EB8C17615C4CA33C6800A099F9D70724A7A7CF32C10E934F42B",
         "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
         "name": "forward_di_receiver_fs"
@@ -605,11 +595,6 @@
         "label": "50CA37A6198C713A2241804BBDFDA2EBFD47FF059112CB485C0D8EF39657F736",
         "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
         "name": "visibility_object_alpha"
-      },
-      {
-        "label": "C6D5F53D73C679086D59482BE36AEAEC7C04D97AB319278891A4B8D9E6D1553B",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "shadow_cache_depth_vertex"
       },
       {
         "label": "27515B4909F0246EF4946EC136C28E6BEA93C546C139A4A39E19A33A5EE5E235",
@@ -647,39 +632,14 @@
         "name": "lighting_check_clear"
       },
       {
-        "label": "7090D63DBFF434C0AF00F84F304830E1F1717DD61B2D15378928E347C816B90A",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "shadow_cache_validate"
-      },
-      {
-        "label": "A21BC99F0214CED6B7C5F5048C2C176208E6DC568BDD27938C7054AACF04DFC4",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "shadow_cache_initialize"
-      },
-      {
         "label": "E87AC8E9325EA7C7F8E79C136F9415198808F4783FF7C28AB2384589255C8C4A",
         "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
         "name": "shadow_csm_pcss"
       },
       {
-        "label": "5473973A89270C4C5518455910FF649517E9E7B27C7E036455E19D863DBFBA09",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "shadow_cache_composite_fragment"
-      },
-      {
-        "label": "4E221294A165EFEDB59674AD0BF26CA05FD668031D0F172A12F80697748E7B82",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "shadow_cache_publish"
-      },
-      {
         "label": "0EC416A3B2308882276A9F70761B04ABD1D96F10B75F8925C32695F80BDCC7F3",
         "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
         "name": "restir_di_shade_rt"
-      },
-      {
-        "label": "720580CB2642684BE7B10D0AD5585CA726AAFA3825D15642A06180C7A70509E6",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "shadow_cache_composite_vertex"
       },
       {
         "label": "39465AA04B0818A8CB238292B973B14481A69265A218A3216714E4E8B2A29DF8",
@@ -802,11 +762,6 @@
         "name": "light_cluster_shade"
       },
       {
-        "label": "C709812CDB5E2E6126B525587840A4D163C2D04370704530C1C659B7CA6CAD69",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "denoise_split_roughness"
-      },
-      {
         "label": "5057A453DC9C2A251243D404B3C4394C54A6D4CB2DBB26B512EDF81CA917D757",
         "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
         "name": "clouds_temporal"
@@ -875,21 +830,6 @@
         "label": "89E69E53E1C752C2B6720F1C70FFD4D1C788D28249027624A9E146F020F6AFCD",
         "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
         "name": "visibility_alpha_lit_fs"
-      },
-      {
-        "label": "91830FE4AFC6F104F575D6828C12B58F9AE3F9813BBDC4E3E6D17C433F977AD8",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "denoise_restore_radiance"
-      },
-      {
-        "label": "A590E77FC739561FE8FF645E2855603163E8756832DC6B387E3AC9EBC7CC771B",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "denoise_pack"
-      },
-      {
-        "label": "4DE7AD72872F4D95BCC6FA13CE1DB4550DA44E4E12E4C7282B9074BA7B8851EC",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "denoise_pack_clear"
       },
       {
         "label": "B5E0830C414B8DF40779CE7000313AF47BF69752523C154E9BA93264AECE60F5",
@@ -3145,21 +3085,6 @@
         "label": "72B40604D10509A5FCD996BAECC9A399AA99D62C8C3C185A0798DA20FE59C3ED",
         "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
         "name": "visibility_alpha_lit_vc_fs"
-      },
-      {
-        "label": "6FCC6D00240FF627FDF4A67C255CA4AD3ADDB20437CA4F69340227F64E65576D",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "shadow_cache_depth_fragment_vc"
-      },
-      {
-        "label": "9D2AE92971357F66649121367C9177D0D67A3CE5DEF0C2E9C99BCC4E169DEF19",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "shadow_cache_depth_vertex_vc"
-      },
-      {
-        "label": "C27307B8D1038E451683FFDEB198DE1D7742604E4520E396144F720950051947",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "shadow_cache_depth_mesh_vc"
       },
       {
         "label": "66013AF366A13D95F631B1B5A0690361139B4B2385FBB9D8E6C1FBA5347C5E2E",
@@ -62627,31 +62552,7 @@
         ]
       },
       {
-        "compute_function_descriptor": "fnd:4E221294A165EFEDB59674AD0BF26CA05FD668031D0F172A12F80697748E7B82",
-        "required_threads_per_threadgroup": [
-          0,
-          0,
-          0
-        ]
-      },
-      {
-        "compute_function_descriptor": "fnd:7090D63DBFF434C0AF00F84F304830E1F1717DD61B2D15378928E347C816B90A",
-        "required_threads_per_threadgroup": [
-          0,
-          0,
-          0
-        ]
-      },
-      {
         "compute_function_descriptor": "fnd:189C52D54DD9622DF72BF5E58DD82CE1CE62085A2E03AD43CCDD3E10EBA089F0",
-        "required_threads_per_threadgroup": [
-          0,
-          0,
-          0
-        ]
-      },
-      {
-        "compute_function_descriptor": "fnd:A21BC99F0214CED6B7C5F5048C2C176208E6DC568BDD27938C7054AACF04DFC4",
         "required_threads_per_threadgroup": [
           0,
           0,
@@ -63093,14 +62994,6 @@
         ]
       },
       {
-        "compute_function_descriptor": "fnd:C709812CDB5E2E6126B525587840A4D163C2D04370704530C1C659B7CA6CAD69",
-        "required_threads_per_threadgroup": [
-          0,
-          0,
-          0
-        ]
-      },
-      {
         "compute_function_descriptor": "fnd:11DF1B59364CA2665BF210DBB8C642F3F844B42E42034DE9853C894425364EB2",
         "required_threads_per_threadgroup": [
           0,
@@ -63203,30 +63096,6 @@
       },
       {
         "compute_function_descriptor": "fnd:5057A453DC9C2A251243D404B3C4394C54A6D4CB2DBB26B512EDF81CA917D757",
-        "required_threads_per_threadgroup": [
-          0,
-          0,
-          0
-        ]
-      },
-      {
-        "compute_function_descriptor": "fnd:4DE7AD72872F4D95BCC6FA13CE1DB4550DA44E4E12E4C7282B9074BA7B8851EC",
-        "required_threads_per_threadgroup": [
-          0,
-          0,
-          0
-        ]
-      },
-      {
-        "compute_function_descriptor": "fnd:91830FE4AFC6F104F575D6828C12B58F9AE3F9813BBDC4E3E6D17C433F977AD8",
-        "required_threads_per_threadgroup": [
-          0,
-          0,
-          0
-        ]
-      },
-      {
-        "compute_function_descriptor": "fnd:A590E77FC739561FE8FF645E2855603163E8756832DC6B387E3AC9EBC7CC771B",
         "required_threads_per_threadgroup": [
           0,
           0,
@@ -77002,16 +76871,6 @@
         ]
       },
       {
-        "fragment_function_descriptor": "fnd:75CBC471A8BED00FD582B49EC760DE5AD43FBA263A9D0F66AC63C7B8FB71DAF9",
-        "max_total_threads_per_mesh_threadgroup": 128,
-        "mesh_function_descriptor": "fnd:2123F14947E602F1D507AA744780ED2B4709EC4530FEF8129E42A61BB324B8BA",
-        "required_threads_per_mesh_threadgroup": [
-          0,
-          0,
-          0
-        ]
-      },
-      {
         "color_attachments": [
           {
             "pixel_format": "R32Uint"
@@ -79656,19 +79515,6 @@
         ]
       },
       {
-        "fragment_function_descriptor": "fnd:6FCC6D00240FF627FDF4A67C255CA4AD3ADDB20437CA4F69340227F64E65576D",
-        "max_total_threads_per_mesh_threadgroup": 128,
-        "mesh_function_descriptor": "fnd:C27307B8D1038E451683FFDEB198DE1D7742604E4520E396144F720950051947",
-        "options": {
-          "shader_reflection": "BindingInfo"
-        },
-        "required_threads_per_mesh_threadgroup": [
-          0,
-          0,
-          0
-        ]
-      },
-      {
         "color_attachments": [
           {
             "pixel_format": "BGRA8Unorm_sRGB"
@@ -80957,14 +80803,6 @@
         "fragment_function_descriptor": "fnd:57B5279635459A27840EB1EEBF0DBC56AD43FE0137E4CC70F0B9BB23490931FD",
         "support_indirect_command_buffers": "Enabled",
         "vertex_function_descriptor": "fnd:27515B4909F0246EF4946EC136C28E6BEA93C546C139A4A39E19A33A5EE5E235"
-      },
-      {
-        "fragment_function_descriptor": "fnd:75CBC471A8BED00FD582B49EC760DE5AD43FBA263A9D0F66AC63C7B8FB71DAF9",
-        "vertex_function_descriptor": "fnd:C6D5F53D73C679086D59482BE36AEAEC7C04D97AB319278891A4B8D9E6D1553B"
-      },
-      {
-        "fragment_function_descriptor": "fnd:5473973A89270C4C5518455910FF649517E9E7B27C7E036455E19D863DBFBA09",
-        "vertex_function_descriptor": "fnd:720580CB2642684BE7B10D0AD5585CA726AAFA3825D15642A06180C7A70509E6"
       },
       {
         "color_attachments": [
@@ -89317,13 +89155,6 @@
         "fragment_function_descriptor": "fnd:2137C4DFCEAF440723AE8C681E537D10F852652217AE7F207F9012CA0529F141",
         "support_indirect_command_buffers": "Enabled",
         "vertex_function_descriptor": "fnd:8F24A022C97CA01E748E8817F1288A3E5D3B7CDB3C546AE2B0941431BA9FE88C"
-      },
-      {
-        "fragment_function_descriptor": "fnd:6FCC6D00240FF627FDF4A67C255CA4AD3ADDB20437CA4F69340227F64E65576D",
-        "options": {
-          "shader_reflection": "BindingInfo"
-        },
-        "vertex_function_descriptor": "fnd:9D2AE92971357F66649121367C9177D0D67A3CE5DEF0C2E9C99BCC4E169DEF19"
       },
       {
         "color_attachments": [

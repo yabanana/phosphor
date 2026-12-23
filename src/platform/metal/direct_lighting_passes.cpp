@@ -1,5 +1,4 @@
 #include "platform/metal/direct_lighting_passes.h"
-#include "core/launch_options_f16.h"
 #include "core/log.h"
 #include "renderer/decal_sites.h"
 #include "platform/metal/lighting_dispatch.h"
@@ -155,7 +154,7 @@ struct DirectLightingPasses::Impl {
     }
     Impl(MetalContext& context,PipelineCache& pipelines,SceneRenderer& s,MeshRenderer& m,VisibilityRenderer& v,AccelerationStructures* a,ShadowPasses& sh,const LaunchOptions& o)
         :c(context),p(pipelines),scene(s),mesh(m),vis(v),rt(a),shadow(sh),options(o) {
-        guideOrder=guideCaptureOrder(o,std::getenv(kGuideCaptureDiagnostic)); // first: a misuse throws before anything is built (ticket 38a)
+        guideOrder=guideCaptureOrder(o.captureLinearSignal,o.captureLinear,o.captureLinearSequence,std::getenv(kGuideCaptureDiagnostic)); // first: a misuse throws before anything is built (ticket 38a)
         if(a){restirConsumer=std::make_unique<RtConsumer>(c,p,*a);clusterConsumer=std::make_unique<RtConsumer>(c,p,*a);}
         const char* names[]={"light_emissive_update","material_lighting_guides","di_receiver_pack","light_cluster_build",
                              "restir_di_candidates","restir_di_temporal","restir_di_spatial","restir_di_shade_rt"};
@@ -186,7 +185,7 @@ struct DirectLightingPasses::Impl {
             const pipe::PipelineHandle fullReceiver=requestReceiver(mask);
             // F16 R7 (second closing review, item 6): final, not a flexible object of the run-time load's request.
             p.waitFinal(fullReceiver);}
-        lightScene.rebuild(g,s,g.lights());for(u32 v=0;v<4;++v)history.invalidate(v,"scene load");reserve(std::max<size_t>(1,lightScene.lights.size()),pixelCapacity);++graphVersion;}
+        lightScene.rebuild(g,s,{});for(u32 v=0;v<4;++v)history.invalidate(v,"scene load");reserve(std::max<size_t>(1,lightScene.lights.size()),pixelCapacity);++graphVersion;}
     void reserve(u64 lights,u64 pixels){
         if(lights>lightCapacity){lightCapacity=std::max<u64>(lights,lightCapacity+lightCapacity/2);for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias})c.memory().release(b,MemoryCategory::RayTracing);f.source=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local source lights",true);f.lights=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local world lights");f.emitters=lighting::buffer(c,lightCapacity*sizeof(GPUEmissiveSurface),"Full scene emitter records",true);f.alias=lighting::buffer(c,lightCapacity*sizeof(GPUAliasEntry),"Light proposal aliases",true);}++graphVersion;}
         if(pixels>pixelCapacity){pixelCapacity=pixels;
@@ -409,7 +408,7 @@ struct DirectLightingPasses::Impl {
             g.addPass("Negative: alias PDF",PassType::Compute,[&](PassBuilder& b){b.read(aliasRef,Usage::ShaderRead,StageDispatch);aliasRef=b.write(aliasRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("lighting_corrupt_alias");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[CheckNegative];t->setAddress(checkAddress,0);t->setAddress(slots[frame.slot].alias->gpuAddress(),1);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,corruptAlias,t,std::max(1u,params.lightCount));});
         if(options.directLighting==DirectLightingMode::ReSTIR){
             g.addPass("DI candidates",PassType::Compute,[&](PassBuilder& b){reads(b);freshRef=b.write(freshRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("restir_di_candidates");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Candidate];bindCommon(t);t->setAddress(slots[frame.slot].fresh->gpuAddress(),7);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,diServed[Candidate],t,params.width*params.height);});
-            g.addPass("DI temporal",PassType::Compute,[&](PassBuilder& b){reads(b);b.read(freshRef,Usage::ShaderRead,StageDispatch);b.read(historyRef,Usage::ShaderRead,StageDispatch);b.read(previousSurfaceRef,Usage::ShaderRead,StageDispatch);b.read(motionRef,Usage::ShaderRead,StageDispatch);temporalRef=b.write(temporalRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("restir_di_temporal");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Temporal];bindCommon(t);t->setAddress(views.at(frame.view).next.reservoirs->gpuAddress(),7);tex(t,ctx,motionRef,0);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,diServed[Temporal],t,params.width*params.height);history.read(frame.view,frame.index+1);history.write(frame.view,frame.index+1,frame.constants.viewProjection);});
+            g.addPass("DI temporal",PassType::Compute,[&](PassBuilder& b){reads(b);b.read(freshRef,Usage::ShaderRead,StageDispatch);b.read(historyRef,Usage::ShaderRead,StageDispatch);b.read(previousSurfaceRef,Usage::ShaderRead,StageDispatch);b.read(motionRef,Usage::ShaderRead,StageDispatch);temporalRef=b.write(temporalRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("restir_di_temporal");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Temporal];bindCommon(t);t->setAddress(views.at(frame.view).next.reservoirs->gpuAddress(),7);tex(t,ctx,motionRef,0);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,diServed[Temporal],t,params.width*params.height);history.write(frame.view,frame.constants.viewProjection);});
             g.addPass("DI spatial",PassType::Compute,[&](PassBuilder& b){reads(b);b.read(temporalRef,Usage::ShaderRead,StageDispatch);spatialRef=b.write(spatialRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("restir_di_spatial");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Spatial];bindCommon(t);t->setAddress(views.at(frame.view).next.reservoirs->gpuAddress(),4);t->setAddress(slots[frame.slot].spatial->gpuAddress(),7);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,diServed[Spatial],t,params.width*params.height);});
         } else {
             g.addPass("3D light clusters",PassType::Compute,[&](PassBuilder& b){b.read(lightsRef,Usage::ShaderRead,StageDispatch);cellRef=b.write(cellRef,Usage::ShaderWrite,StageDispatch);indexRef=b.write(indexRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("light_cluster_build");},[this](PassContext& ctx){auto& f=slots[frame.slot];auto* t=f.tables[Cluster];t->setAddress(clusterAddress,0);t->setAddress(f.lights->gpuAddress(),1);t->setAddress(f.cells->gpuAddress(),2);t->setAddress(f.indices->gpuAddress(),3);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,kernels[Cluster],t,clusterParams.gridX*clusterParams.gridY*clusterParams.gridZ);});

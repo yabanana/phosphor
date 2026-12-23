@@ -541,7 +541,7 @@ M3. [Consegna](F9_HANDOFF.md), [dati](results/F9-M5Max-2026-10-07.json).
 - [ ] F10.2 Ombre RT del sole con penombra fisica (1 raggio + denoise)
 - [ ] F10.3 Ombre RT per luci locali integrate con ReSTIR
 - [ ] F10.4 Contact shadow in screen space per i dettagli fini
-- [ ] F10.5 Cache delle ombre statiche (aggiornamento solo delle regioni cambiate)
+- [ ] F10.5 Cache delle ombre statiche (aggiornamento solo delle regioni cambiate) — misurata e scartata (`docs/opt-log.md`, 2026-12-22)
 
 ## F11 — Migliaia di luci [AAA]
 
@@ -646,8 +646,8 @@ l'oracolo GPU e la transizione si ripete bit per bit sugli shader di prodotto
 `MTL_SHADER_VALIDATION` nasce dalla strumentazione degli accessi in memoria di
 Metal, che su kernel con un ciclo di raggi RT corrompe interi SIMD group anche
 quando cambia solo codice mai eseguito: riprodotta sul kernel DI del motore fuori
-dal frame (spike F14-K2, sonda da rieseguire a ogni aggiornamento di OS/Xcode,
-compilata dalla revisione `635f0134`: non è più nel tree).
+dal frame (spike F14-K2, sonda da rieseguire a ogni aggiornamento di OS/Xcode;
+rieseguita il 2026-12-22 su macOS 27.3 26C5047e: il difetto c'è ancora).
 [Analisi](implementation/F14.4-VALIDATION-NONDETERMINISM-2026-11-12.md).
 F14.5 non è attivato.
 [Chiusura per ID](implementation/F13-F14-CLOSURE-2026-11-12.md).

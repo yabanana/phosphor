@@ -4,9 +4,9 @@
 
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/emitter_table.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
@@ -23,6 +23,7 @@
 #include "scene/ecs.h"
 #include "testbench/material_validation.h"
 #include "testbench/particle_validation.h"
+#include "testbench/scenario_catalogue.h"
 
 #include <glm/glm.hpp>
 
@@ -430,7 +431,7 @@ TEST_CASE("F16 33a c: the image rigs") {
     for (const char* good : {"particles-image-sparse", "particles-image-dense"}) {
         CAPTURE(good);
         CHECK(ParticleValidation::validScenario(good));
-        CHECK(isParticleBenchScenario(good));
+        CHECK(materialScenario(good).family == ScenarioFamily::Particle);
     }
     for (const char* bad :
          {"particles-image", "particles-image-sparse/", "particles-image-sparse/bg=1", "particles-image-dense/n=1048576",
@@ -438,7 +439,7 @@ TEST_CASE("F16 33a c: the image rigs") {
           "particles-image-sparse/mirror=1", "particles-image-sparse/x=1", "particles-image-medium"}) {
         CAPTURE(bad);
         CHECK_FALSE(ParticleValidation::validScenario(bad));
-        CHECK_FALSE(isParticleBenchScenario(bad));
+        CHECK_FALSE(materialScenario(bad).family == ScenarioFamily::Particle);
     }
     CHECK_THROWS_AS(static_cast<void>(ParticleValidation::spec("particles-image-sparse/bg=1")), std::invalid_argument);
 
@@ -507,7 +508,7 @@ TEST_CASE("F16 33a c: the image rigs") {
             const bool additive = std::string_view(x.name) == "particles-image-sparse" && i == 2;
             CHECK(c.flags == (additive ? EMITTER_FLAG_ADDITIVE : 0u));
         }
-        CHECK(MaterialValidation::environmentRadiance(x.name) == 0.0f);
+        CHECK(materialScenario(x.name).environment == 0.0f);
         ParticleValidation bench(x.name);
         const CameraSetup  camera = bench.getDefaultCamera();
         CHECK(camera.position == glm::vec3(0.0f, 1.5f, 6.0f));
@@ -660,7 +661,7 @@ TEST_CASE("F16 33a f: the launcher accepts the image and count runs") {
         const bool    ok = parseArgs(imageRun(scene), options, error);
         CHECK_MESSAGE(ok, error);
         if (ok) {
-            CHECK(particleOrderMode(options) == ParticleOrderMode::Sorted);
+            CHECK(particleOrderMode(options.particleSort) == ParticleOrderMode::Sorted);
             CHECK(options.particles);
         }
         LaunchOptions background;
@@ -674,7 +675,7 @@ TEST_CASE("F16 33a f: the launcher accepts the image and count runs") {
         std::string   error;
         const bool    ok = parseArgs(countRun(control), options, error);
         CHECK_MESSAGE(ok, error);
-        if (ok) CHECK(particleOrderMode(options) == ParticleOrderMode::Sorted);
+        if (ok) CHECK(particleOrderMode(options.particleSort) == ParticleOrderMode::Sorted);
     }
     // The control: the background run keeps no particle option (--particle-sort is refused with --particles off, directive R13).
     std::vector<std::string> refused = backgroundRun("particles-image-sparse");

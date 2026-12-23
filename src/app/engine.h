@@ -1,8 +1,8 @@
 #pragma once
 
-#include "core/launch_options.h"
 #include "core/types.h"
 #include "diagnostics/benchmark_recorder.h"
+#include "options/launch_options.h"
 #include "renderer/blend_gate.h"
 #include "diagnostics/tracy_gpu.h"
 #include "platform/metal/gpu_memory.h"
@@ -30,10 +30,10 @@ struct SDL_Window;
 namespace phosphor {
 
 class Camera;
+class CaptureSet;
+class SelfChecks;
 class ECS;
-class FrameCapture;
 class FrameStats;
-class GpuCapture;
 class GpuScene;
 class KnownCostPass;
 class ImageblockProbePass;
@@ -59,20 +59,14 @@ class VisibilityRenderer;
 class PostProcessor;
 class MeshRenderer;
 class SceneStore;
-class GpuSceneChecker;
 class Timer;
 class AccelerationStructures;
-class RtChecker;
 class RtProxyTransitionCheck;
 class RtVisibilityChecker;
 class ShadowPasses;
 class DirectLightingPasses;
 class GiPasses;
-class ReferenceSnapshot;
-class LinearCapture;
 class ReflectionPasses;
-class MetalfxDenoise;
-class MetalfxDenoiseFixture;
 class AtmospherePasses;
 
 // ---------------------------------------------------------------------------
@@ -223,11 +217,6 @@ private:
     void addF16ParticlePasses();
     /// The counters of the slot's previous frame; a step the GPU did not write exits 1.
     void consumeF16Particles(u32 slot);
-    /// F16 ticket 31b: on a `--debug-particles N` check frame (after the frame's submit): the readback check against the CPU twin, the
-    /// `PARTICLES frame F step S | ...` line and the dump.  False on a FAIL or a dump write error (exit 1).
-    [[nodiscard]] bool checkF16Particles();
-    /// F16 ticket 31b: the `PARTICLES checks N | failures M | PASS|FAIL` line of a run with checks.
-    void printF16ParticleSummary() const;
     /// The six run totals of the particles report object.
     void fillF16ParticleReport(ParticlesReport& report) const;
     // F16 section: particles end
@@ -247,24 +236,24 @@ private:
     void addF16DecalPasses();
     /// The counter of the slot's previous frame (tiles_touched_last).
     void consumeF16Decals(u32 slot);
-    /// `--debug-decals N`: the three tests on a check frame, one DECALS line; false on a FAIL.
-    [[nodiscard]] bool checkF16Decals(u32 slot);
     /// The seven run totals of the decals report object.
     void fillF16DecalReport(DecalsReport& report) const;
     // F16 section: decals end
     /// Simulate and render one frame; false if nothing was presented.
     bool frame(float dt);
+    /// One iteration of the main loop; false when the run is over.
+    bool step();
     /// Describe the frame as a render graph and compile it; only when the
     /// graph key changes (resize, UI or capture toggled).
     void buildFrameGraph(u32 width, u32 height);
+    /// The texture --capture-linear-signal reads; throws on a capture frame whose producer is absent.
+    [[nodiscard]] rg::TextureRef captureSource() const;
     /// Declare every pass of the frame graph (reset first); no compilation.
     void declareFrameGraph(u32 width, u32 height);
     void drawUi();
     void recordBenchmarkFrame(float dt, float cpuMs, float waitMs);
     /// Hand a hot-reloaded shader library to the pipeline cache (frame start).
     void pollShaderReload();
-    /// --debug-hot-reload: exact check of the captured frame; true on PASS.
-    [[nodiscard]] bool checkHotReloadCapture() const;
     /// Benchmark frames are being measured (after the warm-up).
     [[nodiscard]] bool measuring() const;
     /// Path of the pipeline archive to load ("" = none), from the options.
@@ -286,10 +275,6 @@ private:
     void onSceneCounters(u32 slot);
     /// GPU must be idle; preserve pending counters/times before resource reset.
     void drainFrameReadbacks();
-    /// F5: --debug-gpu-scene: wait for the frame, read the scene back and
-    /// compare it with the CPU mirror and references; false on FAIL.
-    bool checkGpuScene(u32 slot);
-    bool checkRayTracing(u32 slot);
     /// OPT-0.4 work of the forward pass for the report (F5: from the scene store).
     [[nodiscard]] ForwardWork sceneForwardWork(u32 width, u32 height) const;
 
@@ -306,15 +291,8 @@ private:
     std::unique_ptr<SceneRenderer>       renderer_;
     std::unique_ptr<MeshRenderer>        mesh_;      // F6 --geometry-path mesh
     std::unique_ptr<AccelerationStructures> rt_;
-    std::unique_ptr<RtChecker> rtChecker_;
     std::unique_ptr<RtProxyTransitionCheck> rtProxyTransition_;
     std::unique_ptr<RtVisibilityChecker> rtVisibility_;
-    u64 rtCheckerGeometry_ = ~u64{0};
-    u32 rtChecks_ = 0, rtFailures_ = 0;
-    u64 rtCheckedRays_ = 0, rtAmbiguous_ = 0, rtUnsupported_ = 0, rtEdgeExcluded_ = 0;
-    u64 rtVisibilityCompared_ = 0, rtVisibilityMismatches_ = 0;
-    std::vector<GPURtRay> rtCheckRays_;
-    std::vector<GPURtHit> rtCheckHits_;
     std::vector<GPUVertex> rtDeformedVertices_;
     std::array<GPURtCounters, 3> rtCounterSnapshots_{};
     std::array<u64, 3> rtCounterFrames_{~u64{0}, ~u64{0}, ~u64{0}};
@@ -323,8 +301,6 @@ private:
     std::unique_ptr<DirectLightingPasses> directLighting_;
     std::unique_ptr<GiPasses> gi_;
     std::unique_ptr<ReflectionPasses> reflections_;
-    std::unique_ptr<MetalfxDenoise> denoised_;
-    std::unique_ptr<MetalfxDenoiseFixture> denoisedFixture_;
     std::unique_ptr<AtmospherePasses> atmosphere_;
     // F16 section: glass begin
     // Declared after context_ and pipelines_ (an exception later in the constructor destroys it first).
@@ -337,12 +313,6 @@ private:
     /// MeshRenderer::addRasterPasses (the source of --debug-opaque-depth-corrupt meshlet-depth).  Ticket 23: then the opaque colour
     /// pyramid of the colour at that point (kept in opaqueColour_ for the capture signal opaque).
     void addF16GlassPasses(rg::TextureRef meshletDepth);
-    /// The texture of the linear capture selected by --capture-linear-signal (this lane: opaque-depth; 23: opaque = opaqueColour_, opaque-pyramid = the pyramid's mip chain; 38a: guide-albedo / -normal /
-    /// -material / -emission through DirectLightingPasses::guideCapture, resolve-normal = the resolve's normal + roughness target);
-    /// throws when a capture frame has no producer.  Every other id: the visibility colour.
-    [[nodiscard]] rg::TextureRef f16CaptureSource() const;
-    /// After checkGpuScene: prints `DEPTHCOPY frame N | ...` on check frames; false = a check failed (exit 1).
-    [[nodiscard]] bool checkF16Glass();
     void fillF16GlassReport(BenchReport& report) const;
     std::unique_ptr<OpaqueDepthCopy> depthCopy_; // the opaque depth copy (ticket 23b, single owner, directive A8)
     std::unique_ptr<OpaquePyramid> opaquePyramid_; // the opaque colour pyramid (ticket 23, single owner)
@@ -352,12 +322,6 @@ private:
     u64 surfaceGeometryEpoch_=1,surfaceMaterialEpoch_=1,surfaceSignalEpoch_=1;
     struct SurfaceSignal {u64 scene=0,geometry=0,material=0,rtGeometry=0,lighting=0;u32 pipeline=0;bool operator==(const SurfaceSignal&)const=default;};
     SurfaceSignal previousSurfaceSignal_{};
-    pipe::PipelineHandle roughnessSplit_;
-    NS::SharedPtr<MTL4::ArgumentTable> roughnessTable_;
-    rg::TextureRef roughnessRef_;
-    std::unique_ptr<ReferenceSnapshot> referenceSnapshot_;
-    std::unique_ptr<LinearCapture> linearCapture_;
-    u32 lightingChecks_=0,lightingFailures_=0;
     std::unique_ptr<PostProcessor> post_;
     u64 sceneEpoch_ = 0;
     float dynamicScale_ = 1.0f;
@@ -366,7 +330,6 @@ private:
     bool displayEDR_ = false;
     std::unique_ptr<MetalTextureManager> textures_;
     std::unique_ptr<ImGuiRenderer>       imguiRenderer_;
-    std::unique_ptr<FrameCapture>        capture_;
     std::unique_ptr<GpuTimestamps>       timestamps_;  // F4.1 (null with --no-gpu-timing)
     std::unique_ptr<MetalGraphExecutor>  graphExecutor_;
     std::unique_ptr<GraphDebugPasses>    graphDebug_; // --debug-graph-transients
@@ -402,7 +365,8 @@ private:
     std::unique_ptr<DecalPasses>         decals_;      // F16 ticket 37; declared after context_ and pipelines_ (destroyed before them)
     // F16 section: decals members end
     std::unique_ptr<ScenarioPasses>      scenario_;    // --graph-scenario (OPT-1)
-    std::unique_ptr<GpuCapture>          gpuCapture_;  // F4.3 (--gpu-capture*)
+    std::unique_ptr<CaptureSet>          captures_;
+    std::unique_ptr<SelfChecks>          checks_;
     BenchmarkRecorder                    recorder_;
     TracyGpuZones                        tracyGpu_;
     std::vector<std::string>             passNames_;    // per graph pass (PassTimings::configure)
@@ -437,15 +401,10 @@ private:
     u32                      ignoredInputEvents_ = 0; // benchmark mode ignores input
     // CPU time spent blocked in beginFrame() (slot + drawable waits).
     std::chrono::steady_clock::duration frameWait_{};
-    std::chrono::steady_clock::duration fixtureStartupThisFrame_{},fixtureStartupPreviousFrame_{};
     std::array<u64, 3> slotFrame_{~0ull, ~0ull, ~0ull}; // frame index last submitted per slot
-    std::array<bool, 3> slotReflectionRecorded_{}; // producer recorded in this submitted slot
     std::array<bool, 3> slotMeasured_{};                // ... and whether it was a measured frame
     GPUSceneCounters lastCounters_{};
     u32  lastCpuCommands_  = 0;
-    std::unique_ptr<GpuSceneChecker> sceneChecker_; // --debug-gpu-scene
-    u32  gpuSceneChecks_   = 0;
-    u32  gpuSceneFailures_ = 0;
     // Camera metadata accompanies the per-view geometry history registry.
     // The registered matrix is jittered for Hi-Z; MetalFX registers its
     // independent unjittered signal in PostProcessor.
@@ -463,11 +422,6 @@ private:
     HiZHistory &history() { return histories_[currentView_]; }
     const HiZHistory &history() const { return histories_[currentView_]; }
     GPUMeshletCounters lastMeshletCounters_{};
-    u32  meshletChecks_   = 0;
-    u32  meshletFailures_ = 0;
-    std::unique_ptr<class MeshletChecker> meshletChecker_; // --debug-meshlets
-    /// F6.7 --debug-meshlets: read the frame's meshlet data back and check it; false on FAIL.
-    bool checkMeshlets(u32 slot);
 
     // F3 hitch measurement: per-frame records and bench-switch phases.
     float                       graphCompileMs_ = 0.0f; // F16.46 (6.38c.d1): buildFrameGraph time of the frame being produced
@@ -497,10 +451,8 @@ private:
         bool rtVisibilityReady;
         u64 shadowResources, directResources, giResources, referenceResources, linearResources;
         u32 logicalWidth, logicalHeight;
-        u64 reflectionResources, denoiseResources, atmosphereResources;
+        u64 reflectionResources, atmosphereResources;
         bool reflectionReady;
-        u64 fixtureResources;
-        bool fixtureReady;
         u32 subsurface;       // 0 none, 1 diffuse-irradiance target and diffusion pass, 2 target and RT walk pass
         bool imageblockProbe; // both probe pipelines are final
         u64 depthCopyResources;
@@ -517,20 +469,16 @@ private:
     std::vector<rg::GraphPlan> graphPlans_;       // --graph-opt plan
     OverlayMode     overlayMode_ = OverlayMode::None; // --overlay, changed from the Rendering panel
     rg::TextureRef  drawableRef_;
-    rg::BufferRef   captureRef_;
-    rg::TextureRef captureColorRef_;
-    bool            captureThisFrame_ = false;
 
     MemoryPanelInfo memoryInfo_; // reused every frame (keeps vector capacity)
     std::vector<GpuMemory::HeapStats> heapStatsScratch_;
     RenderSettings settings_;
-    bool           captured_  = false;
     bool           orbitMode_ = false;
     bool           resizeToggle_ = false; // --resize-every
     u32            resizeFrames_ = 0;
     bool           running_   = true;
     int            exitCode_  = 0;
-    bool           captureGuardFailed_ = false; // F16 ticket 03: a linear-capture signal (ids 13-20) has no producer: run() returns at once
+    bool           startupRefused_ = false; // the imageblock probe's graph was refused: run() returns before the first frame
 };
 
 } // namespace phosphor

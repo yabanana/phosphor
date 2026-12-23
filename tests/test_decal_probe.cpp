@@ -1,8 +1,8 @@
 // The decal temporal probe, engine side.  Portable doctests (no GPU): the stale-table copy (renderer/decal_probe.h), the frame flags, the
 // `decal-clip` rig and source scans of the pass and the lane.
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/capture_slot_rules.h"
 #include "renderer/decal_apply.h"
 #include "renderer/decal_layout.h"
@@ -18,6 +18,7 @@
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "support/decal_constant_path.h"
 
 #include <doctest/doctest.h>
@@ -166,7 +167,7 @@ TEST_CASE("F16 42: the decal bench lists decal-clip at position 26") {
     REQUIRE(names.size() == 66); // F16 tickets 38c / 39 / 41: 38c's two rigs, 39's seven and 41's eighteen follow decal-clip; 40's twelve follow
     CHECK(names[26] == "decal-clip");
     CHECK(DecalValidation::validScenario("decal-clip"));
-    CHECK(isDecalBenchScenario("decal-clip"));
+    CHECK(materialScenario("decal-clip").family == ScenarioFamily::Decal);
 }
 
 // ---- rigs, cameras and rays (local copies of the helpers of tests/test_decal_apply.cpp) ------------------------------------------
@@ -475,7 +476,7 @@ TEST_CASE("F16 42: the decal-clip script creates, moves and destroys the decal o
     checkClipBox(first, -1.0f);
     rig.update(1); // 62 updates: frame 61
     REQUIRE(rig.bench.decals().size() == 1);
-    CHECK(rig.ecs.getComponent<TransformComponent>(rig.bench.decals()[0]).position.x == DecalValidation::clipCentreX(61));
+    CHECK(rig.ecs.getComponent<TransformComponent>(rig.bench.decals()[0]).worldMatrix[3].x == DecalValidation::clipCentreX(61));
     REQUIRE(rig.table.rows.size() == 1);
     checkClipBox(rig.table.rows[0], DecalValidation::clipCentreX(61));
     // Control: a point inside the box at frame 60 is outside the moved box (the motion is real).

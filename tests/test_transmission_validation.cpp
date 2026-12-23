@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include "testbench/material_validation.h"
 #include "testbench/transmission_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/material_description.h"
 #include "scene/components.h"
@@ -43,7 +44,7 @@ TEST_CASE("F15.3 ticket 13: the transmission scenarios are exactly the declared 
     CHECK_FALSE(TransmissionValidation::validScenario("base-grid-sun"));
     CHECK_THROWS(TransmissionValidation{"unknown"});
     // The declared environment is reachable through the shared --material-scenario helper.
-    for (auto name : names) CHECK(MaterialValidation::environmentRadiance(name) == 0.5f);
+    for (auto name : names) CHECK(materialScenario(name).environment == 0.5f);
 }
 
 TEST_CASE("F15.3 ticket 13: the bench and the runner (tools/f15_check.py) list the same transmission scenarios") {
@@ -125,7 +126,7 @@ TEST_CASE("F15.3 ticket 13: nothing diffuse sits behind the glass (gating policy
             CHECK(m.emissiveTexIndex == INVALID_TEXTURE_INDEX);
             // The emitters sit behind every glass object (the camera looks down -Z).
             const auto& t = std::as_const(ecs).getComponent<TransformComponent>(e);
-            for (const GlassObject& g : s.glass) CHECK(t.position.z < g.center.z - 0.3f);
+            for (const GlassObject& g : s.glass) CHECK(t.worldMatrix[3].z < g.center.z - 0.3f);
         }
         if (s.backdrop == TransmissionScenarioSpec::Backdrop::None) CHECK(f.emitters().empty());
         CHECK(s.environment == 0.5f);
@@ -298,7 +299,7 @@ TEST_CASE("F15.3 ticket 19: transmission-rtoff-combinations carries iridescence 
 TEST_CASE("RF 28 fixture: transmission-rtoff-layered is a white furnace of coat, sheen, both and thin subsurface on thin and closed glass") {
     const std::string name = "transmission-rtoff-layered";
     REQUIRE(TransmissionValidation::validScenario(name));
-    CHECK(MaterialValidation::environmentRadiance(name) == 1.0f);
+    CHECK(materialScenario(name).environment == 1.0f);
     const auto& s = TransmissionValidation::spec(name);
     CHECK(s.backdrop == TransmissionScenarioSpec::Backdrop::None);
     ECS ecs;
@@ -384,11 +385,11 @@ TEST_CASE("F15.1 ticket 13: --transmission-motion is a deterministic camera orbi
     CHECK(glm::degrees(maxYaw) < 12.0f + 1e-3f);
     CHECK(glm::degrees(maxYaw) > 4.0f); // the 160-frame clip really moves the camera
     // update(): the panel follows the script (dt = 0 changes nothing, a negative dt is refused).
-    const float x0 = std::as_const(ecs).getComponent<TransformComponent>(f.movingPanel()).position.x;
+    const float x0 = std::as_const(ecs).getComponent<TransformComponent>(f.movingPanel()).worldMatrix[3].x;
     f.update(0.0f, ecs);
-    CHECK(std::as_const(ecs).getComponent<TransformComponent>(f.movingPanel()).position.x == x0);
+    CHECK(std::as_const(ecs).getComponent<TransformComponent>(f.movingPanel()).worldMatrix[3].x == x0);
     for (int frame = 0; frame < 30; ++frame) f.update(1.0f / 60.0f, ecs);
-    CHECK(std::as_const(ecs).getComponent<TransformComponent>(f.movingPanel()).position.x ==
+    CHECK(std::as_const(ecs).getComponent<TransformComponent>(f.movingPanel()).worldMatrix[3].x ==
           doctest::Approx(TransmissionValidation::movingPanelCenter(30.0 * double(1.0f / 60.0f)).x).epsilon(1e-4));
     CHECK_THROWS(f.update(-1.0f, ecs));
     f.teardown(ecs, scene);

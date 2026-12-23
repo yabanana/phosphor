@@ -6,12 +6,11 @@ namespace phosphor {
 
 LinearRing::LinearRing(u64 capacity, u32 framesInFlight)
     : capacity_(capacity), framesInFlight_(std::max(framesInFlight, 1u)),
-      frameEnds_(framesInFlight_, 0), slotUsed_(framesInFlight_, false) {}
+      frameEnds_(framesInFlight_, 0) {}
 
 void LinearRing::reset() {
     head_ = tail_ = frameStart_ = 0;
     std::fill(frameEnds_.begin(), frameEnds_.end(), 0);
-    std::fill(slotUsed_.begin(), slotUsed_.end(), false);
 }
 
 void LinearRing::resize(u64 capacity) {
@@ -24,7 +23,7 @@ void LinearRing::beginFrame(u64 frameIndex) {
     const size_t slot = static_cast<size_t>(frameIndex % framesInFlight_);
     // The previous user of this slot has completed: everything it (and any
     // earlier frame) allocated is free again.
-    if (slotUsed_[slot]) tail_ = std::max(tail_, frameEnds_[slot]);
+    tail_ = std::max(tail_, frameEnds_[slot]);
     frameStart_ = head_;
 }
 
@@ -54,7 +53,6 @@ std::optional<u64> LinearRing::allocate(u64 size, u64 alignment) {
 void LinearRing::endFrame() {
     const size_t slot = static_cast<size_t>(currentFrame_ % framesInFlight_);
     frameEnds_[slot] = head_;
-    slotUsed_[slot] = true;
     peakFrameBytes_ = std::max(peakFrameBytes_, head_ - frameStart_);
 }
 

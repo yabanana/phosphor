@@ -2,38 +2,47 @@
 #include "core/profile.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/material_extension_pack.h"
+#include "renderer/material_record.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 
 #include <algorithm>
 #include <cstring>
+#include <optional>
 
 namespace phosphor {
 
+namespace {
+
+// Where the local -Z of a light points; none when the matrix flattens it.
+std::optional<glm::vec3> lightDirection(const glm::mat4& matrix) {
+    const glm::vec3 forward = glm::mat3(matrix) * glm::vec3(0.0f, 0.0f, -1.0f);
+    if (glm::dot(forward, forward) == 0.0f) return std::nullopt;
+    return glm::normalize(forward);
+}
+
+} // namespace
+
 GPUMaterial toGPUMaterial(const MaterialComponent& mat) {
-    GPUMaterial gm{};
-    gm.baseColor[0]         = mat.baseColorFactor.r;
-    gm.baseColor[1]         = mat.baseColorFactor.g;
-    gm.baseColor[2]         = mat.baseColorFactor.b;
-    gm.baseColor[3]         = mat.baseColorFactor.a;
-    gm.metallic             = mat.metallicFactor;
-    gm.roughness            = mat.roughnessFactor;
-    gm.normalScale          = mat.normalScale;
-    gm.occlusionStrength    = mat.occlusionStrength;
-    gm.baseColorTex         = mat.baseColorTexIndex;
-    gm.normalTex            = mat.normalTexIndex;
-    gm.metallicRoughnessTex = mat.metallicRoughnessTexIndex;
-    gm.occlusionTex         = mat.occlusionTexIndex;
-    gm.emissiveTex          = mat.emissiveTexIndex;
-    gm.emissive[0]          = mat.emissiveFactor.x;
-    gm.emissive[1]          = mat.emissiveFactor.y;
-    gm.emissive[2]          = mat.emissiveFactor.z;
-    gm.alphaCutoff          = mat.blend ? 0.0f : mat.alphaCutoff; // blend wins: glTF (and validate()) give a cutoff to MASK only
-    gm.flags                = (mat.doubleSided ? MATERIAL_FLAG_DOUBLE_SIDED : 0u) | (mat.blend ? MATERIAL_FLAG_BLEND : 0u);
+    BaseMaterial base;
+    const glm::vec4& colour = mat.baseColorFactor;
+    base.baseColor         = {colour.r, colour.g, colour.b, colour.a};
+    base.metallic          = mat.metallicFactor;
+    base.roughness         = mat.roughnessFactor;
+    base.normalScale       = mat.normalScale;
+    base.occlusionStrength = mat.occlusionStrength;
+    base.emissive          = {mat.emissiveFactor.x, mat.emissiveFactor.y, mat.emissiveFactor.z};
+    base.alphaCutoff       = mat.alphaCutoff;
+    if (mat.blend) base.alphaMode = MaterialAlphaMode::Blend;
+    base.doubleSided = mat.doubleSided;
+    GPUMaterial gm = baseRecord(base, {.baseColor         = mat.baseColorTexIndex,
+                                       .metallicRoughness = mat.metallicRoughnessTexIndex,
+                                       .normal            = mat.normalTexIndex,
+                                       .occlusion         = mat.occlusionTexIndex,
+                                       .emissive          = mat.emissiveTexIndex});
     // F15.1: feature bits follow the extension; the extension group index is
     // assigned by SceneStore (the legacy FrameScene path has no extension buffer).
     if (mat.extension) gm.flags |= featureFlags(*mat.extension);
-    gm.extensionIndex       = MATERIAL_EXTENSION_INVALID;
     return gm;
 }
 
@@ -49,10 +58,9 @@ void extractLights(const ECS& ecs, std::vector<GPULight>& out) {
         glm::vec3 position{0.0f};
         glm::vec3 direction{0.0f, -1.0f, 0.0f};
         if (transforms.has(entity)) {
-            const auto& xform = transforms.get(entity);
-            position  = xform.position;
-            // Forward is -Z in local space.
-            direction = glm::normalize(glm::mat3(xform.worldMatrix) * glm::vec3(0.0f, 0.0f, -1.0f));
+            const glm::mat4& matrix = transforms.get(entity).worldMatrix;
+            position  = glm::vec3(matrix[3]);
+            direction = lightDirection(matrix).value_or(direction);
         }
 
         GPULight gl{};
@@ -73,6 +81,18 @@ void extractLights(const ECS& ecs, std::vector<GPULight>& out) {
         gl.shadowMapIndex = lc.shadowMapIndex;
         out.push_back(gl);
     }
+}
+
+u32 unsupportedLights(const ECS& ecs) {
+    const auto& transforms  = ecs.getArray<TransformComponent>();
+    const auto& hierarchies = ecs.getArray<HierarchyComponent>();
+    const auto& motions     = ecs.getArray<MotionComponent>();
+    u32 count = 0;
+    for (const EntityID entity : ecs.getArray<LightComponent>().entities()) {
+        const TransformComponent* xform = transforms.tryGet(entity);
+        if (hierarchies.has(entity) || motions.has(entity) || (xform && !lightDirection(xform->worldMatrix))) ++count;
+    }
+    return count;
 }
 
 bool selectTransparentLights(std::span<const GPULight> lights, glm::vec3 camera, u32 limit, u32 sunIn, bool dropSun,

@@ -219,6 +219,8 @@ add_custom_target(phosphor_shader_log_shaders DEPENDS ${PHOSPHOR_SHADER_LOG_META
 add_executable(phosphor
     src/main.cpp
     src/app/engine.cpp
+    src/app/capture_set.cpp
+    src/app/self_checks.cpp
     src/app/engine_f16_oit.cpp
     src/app/engine_f16_glass.cpp
     src/app/engine_f16_particles.cpp
@@ -268,8 +270,6 @@ add_executable(phosphor
     src/platform/metal/particle_passes.cpp
     src/platform/metal/reference_snapshot.cpp
     src/platform/metal/linear_capture.cpp
-    src/platform/metal/metalfx_denoise.cpp
-    src/platform/metal/metalfx_denoise_fixture.cpp
     src/platform/metal/reflection_passes.cpp
     src/platform/metal/denoise_passes.cpp
     src/platform/metal/atmosphere_passes.cpp
@@ -361,14 +361,28 @@ if(PHOSPHOR_DEBUGGABLE)
     )
 endif()
 
-# --- F9-S4 RT proxy cook (measurement tool, not engine code) ---
+# --- F9-S4 RT proxy cook and F14-K2 probe (measurement tools, not engine code) ---
 # The bench/soc harness and runner with the F9-S4 benchmark, the producer of
 # assets/manifests/sponza.rtproxy.json (tools/rt_proxy_cook/README.md).  Its MSL
 # lives in bench/f9_spike/shaders and is compiled at run time.  See
 # bench/f9_spike/README.md.
 file(GLOB F9_SPIKE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/bench/f9_spike/*.cpp)
+# F14-K2 runs the engine's own DI kernel: its library is built with the engine flags.
+set(F14_K2_SHADER ${CMAKE_SOURCE_DIR}/bench/f9_spike/shaders/s8_engine_di.metal)
+set(F14_K2_AIR ${PHOSPHOR_SHADER_OUT}/f14_k2.air)
+set(F14_K2_METALLIB ${PHOSPHOR_SHADER_OUT}/f14_k2.metallib)
+add_custom_command(
+    OUTPUT ${F14_K2_METALLIB}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${PHOSPHOR_SHADER_OUT}
+    COMMAND ${PHOSPHOR_METAL_COMMAND} ${PHOSPHOR_METAL_FLAGS} -MMD -MF ${F14_K2_AIR}.d -MT ${F14_K2_METALLIB} -c ${F14_K2_SHADER} -o ${F14_K2_AIR}
+    COMMAND ${PHOSPHOR_METALLIB_COMMAND} ${F14_K2_AIR} -o ${F14_K2_METALLIB}
+    DEPENDS ${F14_K2_SHADER} ${PHOSPHOR_VARIANTS_MSL_HEADER} phosphor_variants
+    DEPFILE ${F14_K2_AIR}.d
+    COMMENT "Building the F14-K2 shader library"
+    VERBATIM
+)
 add_executable(f9_spike ${CMAKE_SOURCE_DIR}/bench/soc/harness.cpp ${CMAKE_SOURCE_DIR}/bench/soc/soc_bench.cpp
-    ${F9_SPIKE_SOURCES})
+    ${F9_SPIKE_SOURCES} ${F14_K2_METALLIB})
 target_include_directories(f9_spike PRIVATE ${CMAKE_SOURCE_DIR}/bench/soc)
 target_link_libraries(f9_spike PRIVATE phosphor_core metal_cpp IOReport meshoptimizer
     "-framework IOKit" "-framework CoreFoundation" "-framework AppKit" "-framework QuartzCore")
@@ -378,6 +392,7 @@ target_compile_definitions(f9_spike PRIVATE
     "SOC_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/soc/shaders\""
     "SOC_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
     "F9_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/f9_spike/shaders\""
+    "F14_K2_METALLIB=\"${F14_K2_METALLIB}\""
     "SOC_RESULTS_DIR=\"${CMAKE_SOURCE_DIR}/bench/results/f9-spike\""
     "SOC_SDK_VERSION=\"${SOC_SDK_VERSION}\"")
 if(PHOSPHOR_DEBUGGABLE)
@@ -390,11 +405,4 @@ endif()
 # Test assets are looked up relative to the working directory.
 if(NOT EXISTS ${CMAKE_BINARY_DIR}/assets)
     file(CREATE_LINK ${CMAKE_SOURCE_DIR}/assets ${CMAKE_BINARY_DIR}/assets SYMBOLIC)
-endif()
-
-# The F9 owner applies the separately reviewed typed gateway patch first. This
-# writer does not alter PipelineCache or enable a speculative SDK/lifetime path.
-option(PHOSPHOR_METALFX_DENOISED_FACTORY "Enable the reviewed denoised PipelineCache gateway" OFF)
-if(PHOSPHOR_METALFX_DENOISED_FACTORY)
-    target_compile_definitions(phosphor PRIVATE PHOSPHOR_METALFX_DENOISED_FACTORY=1)
 endif()

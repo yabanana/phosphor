@@ -266,7 +266,7 @@ class ForwardDecalText(unittest.TestCase):
 
 FETCH_LINE = 'table[index].tex.sample(kDecalSampler, float2(uv.u, uv.v), gradient2d(float2(dx.u, dx.v), float2(dy.u, dy.v)));'
 QUAD_LINE = 'if ((kDecals & DECALS_DEBUG_QUAD_DERIVATIVES) != 0u && frame.decalFrame != nullptr) {'
-LOOP_CALL = 'decalApply(f.decals, f.count, mask, p, s, g, f.mipScale, fetch);'
+LOOP_CALL = 'decalApply(f.decals, f.count, mask, p, s, g, f.mipScale, fetch, in.instanceSlot, slotTest);'
 
 
 class TexturedDecalText(unittest.TestCase):

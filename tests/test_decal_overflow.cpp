@@ -2,9 +2,9 @@
 // mapping of the raster pairs, the served fallback, the receiver fragment rule, the two new rigs and
 // the toggle, the launcher, and the source scans of the sites and the host wiring.  Every literal is typed from the ticket or the
 // brief (.scratch/f16/briefs/38c.md), never produced by the code under test.
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "pipeline/forward_variants.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
@@ -15,6 +15,7 @@
 #include "renderer/scene_store.h"
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
+#include "testbench/scenario_catalogue.h"
 
 #include <doctest/doctest.h>
 
@@ -346,7 +347,7 @@ TEST_CASE("F16 38c O5: the decal bench lists decal-footprint-vc and decal-toggle
         const std::string text(name);
         CAPTURE(text);
         CHECK(DecalValidation::validScenario(text));
-        CHECK(isDecalBenchScenario(text));
+        CHECK(materialScenario(text).family == ScenarioFamily::Decal);
     }
 }
 

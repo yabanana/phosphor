@@ -2,8 +2,8 @@
 // renderer/rt_blend_rules.h, the readback check, the RT proxy, the light list, the four bench rigs, the launcher forms the runner side relies
 // on and the source scans of the shader and host edits.  Every literal is typed from the ticket or the brief, never produced by the code
 // under test.
-#include "core/launch_options.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
 #include "renderer/gpu_types.h"
 #include "renderer/local_light_scene.h"
 #include "renderer/rt_blend_rules.h"
@@ -18,6 +18,7 @@
 #include "testbench/transmission_validation.h"
 #include "testbench/transmissive_shadow_validation.h"
 #include "testbench/transparency_validation.h"
+#include "testbench/scenario_catalogue.h"
 
 #include "renderer/gpu_scene.h"
 #include "renderer/scene_store.h"
@@ -217,9 +218,7 @@ struct LightRig {
     }
     void addEmissivePlane(bool blend) {
         const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform));
+        ecs.addComponent(e, TransformComponent{});
         MeshInstanceComponent mesh;
         mesh.meshHandle = planeMesh;
         mesh.materialIndex = materials++;
@@ -324,7 +323,7 @@ TEST_CASE("F16 18a: the four blended-instance rigs exist as valid scenarios outs
         CHECK_FALSE(DecalValidation::validScenario(name));
         CHECK_FALSE(GlassReceiverValidation::validScenario(name));
         CHECK_FALSE(MaterialValidation::validScenario(name));
-        CHECK(MaterialValidation::environmentRadiance(name) == 0.0f);
+        CHECK(materialScenario(name).environment == 0.0f);
     }
 
     // The room: floor, ceiling, back, left, right.

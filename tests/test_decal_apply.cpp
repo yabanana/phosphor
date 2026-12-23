@@ -1,9 +1,9 @@
 // F16 ticket 38b1: constant decals in the base-module resolve and the guides kernel.  Portable doctests (no GPU): the shared blend maths
 // of renderer/decal_apply.h and the decal bench rigs of the decal stage.  Every literal is typed from the ticket or the brief, never
 // produced by the code under test.
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/decal_apply.h"
 #include "renderer/decal_mask.h"
 #include "renderer/decal_math.h"
@@ -16,6 +16,7 @@
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "support/decal_constant_path.h"
 
 #include <doctest/doctest.h>
@@ -336,7 +337,7 @@ TEST_CASE("F16 38b1: the decal bench lists the 66 names (38b1's 22 in order) and
         const std::string name(kExpectedNames[i]);
         CAPTURE(name);
         CHECK(DecalValidation::validScenario(name));
-        CHECK(isDecalBenchScenario(name));
+        CHECK(materialScenario(name).family == ScenarioFamily::Decal);
         CHECK_NOTHROW((void)DecalValidation(name));
         CHECK(DecalValidation::environmentRadiance(name) == 0.0f);
     }

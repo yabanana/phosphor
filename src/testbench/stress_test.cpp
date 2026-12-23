@@ -22,17 +22,10 @@ void StressTest::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
 
     entities_.reserve(INSTANCE_COUNT + MATERIAL_COUNT + 1);
 
-    // --- Create random materials ---
     std::mt19937 rng(42); // deterministic seed for reproducibility
     std::uniform_real_distribution<float> colorDist(0.1f, 1.0f);
     std::uniform_real_distribution<float> metalDist(0.0f, 1.0f);
     std::uniform_real_distribution<float> roughDist(0.1f, 1.0f);
-
-    for (u32 m = 0; m < MATERIAL_COUNT; ++m) {
-        // Materials are stored implicitly by index in the GPU material array.
-        // The ECS material component is used for the upload path.
-        (void)m; // materials are assigned to instances below
-    }
 
     // --- Create 100K instances ---
     std::uniform_real_distribution<float> posDist(-VOLUME_EXTENT, VOLUME_EXTENT);
@@ -43,11 +36,10 @@ void StressTest::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
         EntityID entity = ecs.createEntity();
         entities_.push_back(entity);
 
-        TransformComponent xform{};
-        xform.position = glm::vec3(posDist(rng), posDist(rng) * 0.3f, posDist(rng));
-        xform.scale    = glm::vec3(scaleDist(rng));
-        xform.updateMatrix();
-        ecs.addComponent(entity, std::move(xform));
+        ecs.addComponent(entity, TransformComponent{
+            .worldMatrix = Trs{
+                .position = glm::vec3(posDist(rng), posDist(rng) * 0.3f, posDist(rng)),
+                .scale = glm::vec3(scaleDist(rng))}.matrix()});
 
         MeshInstanceComponent inst{};
         inst.meshHandle    = sphereHandle;
@@ -71,10 +63,8 @@ void StressTest::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     EntityID lightEntity = ecs.createEntity();
     entities_.push_back(lightEntity);
 
-    TransformComponent lightXform{};
-    lightXform.position = glm::vec3(0.0f, 100.0f, 0.0f);
-    lightXform.updateMatrix();
-    ecs.addComponent(lightEntity, std::move(lightXform));
+    ecs.addComponent(lightEntity, TransformComponent{
+        .worldMatrix = Trs{.position = glm::vec3(0.0f, 100.0f, 0.0f)}.matrix()});
 
     LightComponent dirLight{};
     dirLight.type      = LightType::Directional;

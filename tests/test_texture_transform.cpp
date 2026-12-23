@@ -159,9 +159,7 @@ struct TtWorld {
 
     EntityID add(std::shared_ptr<const MaterialDescription> desc) {
         const EntityID e = ecs.createEntity();
-        TransformComponent xf{};
-        xf.updateMatrix();
-        ecs.addComponent(e, std::move(xf));
+        ecs.addComponent(e, TransformComponent{});
         MeshInstanceComponent mi{};
         mi.meshHandle = mesh;
         mi.materialIndex = 0;
@@ -302,9 +300,7 @@ TEST_CASE("F15.4 ticket 22: a material used directly AND as a layer is never tra
         const u32 stackIdx = scene.addMaterial(GPUMaterial{}, stack, "stack", MaterialSupportReport{});
         for (const u32 material : {subIdx, stackIdx}) {
             const EntityID e = ecs.createEntity();
-            TransformComponent xf{};
-            xf.updateMatrix();
-            ecs.addComponent(e, std::move(xf));
+            ecs.addComponent(e, TransformComponent{});
             MeshInstanceComponent mi{};
             mi.meshHandle = mesh;
             mi.materialIndex = material;

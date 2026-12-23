@@ -2,6 +2,7 @@
 #include "testbench/material_validation.h"
 #include "testbench/transmission_validation.h"
 #include "testbench/transmissive_shadow_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/scene_store.h"
 #include "renderer/scene_extract.h"
@@ -62,8 +63,8 @@ TEST_CASE("F15.3 declared light rigs: sun-only, environment-only, furnace, extre
     CHECK(extremes.environment > 0.0f);
     CHECK(extremes.roughness == std::vector<float>{0.0f, 1.0f});
     CHECK(extremes.metallic == std::vector<float>{0.0f, 0.5f, 1.0f});
-    CHECK(MaterialValidation::environmentRadiance("furnace-base") == 1.0f);
-    CHECK(MaterialValidation::environmentRadiance("") == 0.0f);
+    CHECK(materialScenario("furnace-base").environment == 1.0f);
+    CHECK(materialScenario("").environment == 0.0f);
     CHECK(glm::length(sun.towardSun) == doctest::Approx(1.0f));
 }
 
@@ -94,7 +95,7 @@ TEST_CASE("F15.3 grid spheres carry exact factors and no textures") {
                 CHECK(m.emissiveFactor == glm::vec3(0.0f));
                 const auto& t = std::as_const(ecs).getComponent<TransformComponent>(e);
                 const glm::vec3 centre = MaterialValidation::sphereCenter(s, col, row);
-                CHECK(t.position == centre);
+                CHECK(glm::vec3(t.worldMatrix[3]) == centre);
             }
         FrameScene frame;
         extractFrameScene(ecs, scene, frame);
@@ -154,7 +155,7 @@ TEST_CASE("F15.3 the deterministic furnace declares the same scene as the transp
     CHECK(resolve.metallic == transport.metallic);
     CHECK(resolve.baseColor == transport.baseColor);
     CHECK_FALSE(resolve.sun);
-    CHECK(MaterialValidation::environmentRadiance("furnace-resolve") == 1.0f);
+    CHECK(materialScenario("furnace-resolve").environment == 1.0f);
 }
 
 TEST_CASE("F15.3 the new deterministic scenarios declare the scenes the review asked for") {
@@ -166,7 +167,7 @@ TEST_CASE("F15.3 the new deterministic scenarios declare the scenes the review a
     CHECK(envResolve.baseColor == env.baseColor);
     CHECK_FALSE(envResolve.sun);
     CHECK(envResolve.environment == 0.5f);
-    CHECK(MaterialValidation::environmentRadiance("base-grid-env-resolve") == 0.5f);
+    CHECK(materialScenario("base-grid-env-resolve").environment == 0.5f);
     // roughness-extremes-sun: the extremes lit by the sun only.
     const auto& extremes = MaterialValidation::spec("roughness-extremes");
     const auto& sunOnly = MaterialValidation::spec("roughness-extremes-sun");
@@ -177,7 +178,7 @@ TEST_CASE("F15.3 the new deterministic scenarios declare the scenes the review a
     CHECK(sunOnly.sunIrradiance == extremes.sunIrradiance);
     CHECK(sunOnly.towardSun == extremes.towardSun);
     CHECK(sunOnly.environment == 0.0f);
-    CHECK(MaterialValidation::environmentRadiance("roughness-extremes-sun") == 0.0f);
+    CHECK(materialScenario("roughness-extremes-sun").environment == 0.0f);
     CHECK(MaterialValidation{"roughness-extremes-sun"}.getDefaultCamera().position == glm::vec3(0.0f, 1.0f, 4.0f));
 }
 
@@ -245,8 +246,8 @@ TEST_CASE("F15.1 specular grids declare ior x specularFactor x specularColor, me
     const auto& env = MaterialValidation::spec("specular-grid-env-resolve");
     CHECK_FALSE(env.sun);
     CHECK(env.environment == 0.5f);
-    CHECK(MaterialValidation::environmentRadiance("specular-grid-env-resolve") == 0.5f);
-    CHECK(MaterialValidation::environmentRadiance("specular-grid-sun") == 0.0f);
+    CHECK(materialScenario("specular-grid-env-resolve").environment == 0.5f);
+    CHECK(materialScenario("specular-grid-sun").environment == 0.0f);
     // F15.1 (ticket 08): the transport twin of the resolve grid, and the extended furnace (albedo 1, environment 1).
     const auto& transport = MaterialValidation::spec("specular-grid-env");
     CHECK_FALSE(transport.sun);
@@ -406,7 +407,7 @@ TEST_CASE("F15.3 clearcoat grids declare coat factor x coat roughness, an ior ro
     const auto& transport = MaterialValidation::spec("clearcoat-grid-env");
     CHECK_FALSE(resolve.sun);
     CHECK(resolve.environment == 0.5f);
-    CHECK(MaterialValidation::environmentRadiance("clearcoat-grid-env-resolve") == 0.5f);
+    CHECK(materialScenario("clearcoat-grid-env-resolve").environment == 0.5f);
     CHECK(transport.environment == 0.5f);
     CHECK(transport.baseColor == resolve.baseColor);
     CHECK(transport.clearcoatFactor == resolve.clearcoatFactor);
@@ -566,7 +567,7 @@ TEST_CASE("F15.3 sheen grids declare sheen colour x sheen roughness over a dark 
     const auto& transport = MaterialValidation::spec("sheen-grid-env");
     CHECK_FALSE(resolve.sun);
     CHECK(resolve.environment == 0.5f);
-    CHECK(MaterialValidation::environmentRadiance("sheen-grid-env-resolve") == 0.5f);
+    CHECK(materialScenario("sheen-grid-env-resolve").environment == 0.5f);
     CHECK(transport.environment == 0.5f);
     CHECK(transport.baseColor == resolve.baseColor);
     CHECK(transport.sheenColor == resolve.sheenColor);
@@ -682,7 +683,7 @@ TEST_CASE("F15.3 anisotropy grids declare strength x rotation over a copper base
     CHECK_FALSE(resolve.sun);
     CHECK(resolve.environment == 0.5f);
     CHECK(transport.environment == 0.5f);
-    CHECK(MaterialValidation::environmentRadiance("aniso-grid-env-resolve") == 0.5f);
+    CHECK(materialScenario("aniso-grid-env-resolve").environment == 0.5f);
     const auto& furnace = MaterialValidation::spec("furnace-aniso");
     CHECK_FALSE(furnace.sun);
     CHECK(furnace.environment == 1.0f);
@@ -775,7 +776,8 @@ TEST_CASE("F15.3 aniso-mirrored-sun: plain and mirrored carriers over both tange
         for (u32 col = 0; col < 4; ++col) {
             const EntityID e = f.spheres()[row * 4 + col];
             const auto& t = std::as_const(ecs).getComponent<TransformComponent>(e);
-            CHECK(t.scale == glm::vec3(s.mirroredColumn[col] ? -1.0f : 1.0f, 1.0f, 1.0f));
+            CHECK(t.worldMatrix == Trs{.position = MaterialValidation::sphereCenter(s, col, row),
+                                      .scale = {s.mirroredColumn[col] ? -1.0f : 1.0f, 1.0f, 1.0f}}.matrix());
             const auto& instance = store.instances()[store.slotOf(e)];
             // The engine flags a negative determinant (glTF: mirrored nodes flip the winding), nothing else does.
             CHECK(((instance.flags & INSTANCE_FLAG_MIRRORED) != 0u) == s.mirroredColumn[col]);
@@ -973,7 +975,7 @@ TEST_CASE("F15.3 thin subsurface grids declare weight rows over transmission col
     CHECK(furnace.subsurfaceColor == std::vector<glm::vec3>(3, glm::vec3(1.0f))); // white transmission: the tight bound
     CHECK(furnace.roughness == std::vector<float>{0.2f, 0.5f, 0.9f});
     CHECK(furnace.subsurfaceWeight == sun.subsurfaceWeight);
-    CHECK(MaterialValidation::environmentRadiance("furnace-thin-subsurface") == 1.0f);
+    CHECK(materialScenario("furnace-thin-subsurface").environment == 1.0f);
 }
 
 TEST_CASE("F15.3 thin subsurface carriers hold the block of their row and column; the weight-0 row carries no feature") {
@@ -1075,9 +1077,9 @@ TEST_CASE("F15.3 subsurface-thin-point: single-sided quads facing the camera, li
     REQUIRE(f.spheres().size() == 9);
     for (EntityID e : f.spheres()) {
         const auto& t = std::as_const(ecs).getComponent<TransformComponent>(e);
-        const glm::vec3 normal = glm::mat3_cast(t.rotation) * glm::vec3(0.0f, 1.0f, 0.0f); // generatePlane: normal +Y
+        const glm::vec3 normal = glm::mat3(t.worldMatrix) * glm::vec3(0.0f, 1.0f, 0.0f); // generatePlane: normal +Y
         CHECK(glm::length(normal - glm::vec3(0.0f, 0.0f, 1.0f)) < 1e-5f);
-        CHECK(glm::dot(normal, glm::normalize(light.position - t.position)) < 0.0f);
+        CHECK(glm::dot(normal, glm::normalize(light.position - glm::vec3(t.worldMatrix[3]))) < 0.0f);
         const auto& m = std::as_const(ecs).getComponent<MaterialComponent>(e);
         REQUIRE(m.extension);
         REQUIRE(m.extension->subsurface);
@@ -1370,7 +1372,7 @@ TEST_CASE("F15.3 (ticket 19) the thin + coat grid has the sun behind the spheres
     CHECK_FALSE(furnace.sun);
     CHECK(furnace.environment == 1.0f);
     CHECK(furnace.baseColor == glm::vec3(1.0f));
-    CHECK(MaterialValidation::environmentRadiance("furnace-combinations") == 1.0f);
+    CHECK(materialScenario("furnace-combinations").environment == 1.0f);
     CHECK(furnace.metallic == std::vector<float>{0.0f, 0.0f, 1.0f, 1.0f});
     REQUIRE(furnace.combo.size() == 20);
     // rows 0-1 (dielectric) and rows 2-3 (metal) run the same ten combinations

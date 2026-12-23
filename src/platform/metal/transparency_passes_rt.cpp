@@ -14,14 +14,14 @@
 
 namespace phosphor {
 
-void TransparencyPasses::createSunRayTables() {
+void TransparencyPasses::createSunRayTables(const LitPipelines* pair) {
     // Review F7: the tables need the final pipelines only (no AS resource), so a loading request gets them at the load's wait and
     // no measured frame allocates one; a pair requested in a frame gets them in the frame both its pipelines turn final, before
     // prepareFrame can encode a draw with it.  The tables follow the pair's own pipelines, never litMeshHandle() (ticket 12's
     // --debug-oit-burst replaces it by an unlinked burst pipeline).
-    if (rt_ == nullptr) return;
-    const LitPipelines* pair = servedLitPipelines(); // F16.46 (WP UNION): the pair the frame draws (a final superset while its own compiles)
-    if (pair == nullptr || pipelines_.render(pair->mesh) == nullptr || pipelines_.render(pair->indexed) == nullptr) return;
+    if (rt_ == nullptr || pair == nullptr || pipelines_.render(pair->mesh) == nullptr ||
+        pipelines_.render(pair->indexed) == nullptr)
+        return;
     if (!rtMesh_) rtMesh_ = std::make_unique<RtRenderConsumer>(context_, pipelines_, *rt_);
     if (!rtIndexed_) rtIndexed_ = std::make_unique<RtRenderConsumer>(context_, pipelines_, *rt_);
     rtMesh_->createTables(pair->mesh);
@@ -35,8 +35,8 @@ void TransparencyPasses::prepareSunRay(u32 slot) {
     // F16 ticket 15a2: a pending shader reload can commit after requestLit made the tables (the capture frame's
     // PipelineCache::waitAllFinal drains between prepareF16Transparency and bindF16Transparency, engine.cpp): remake them for
     // the pipeline objects this frame encodes (RtRenderConsumer::createTables is a no-op while they are current).
-    createSunRayTables();
     const LitPipelines* pair = servedLitPipelines(); // F16.46 (WP UNION)
+    createSunRayTables(pair);
     if (pair == nullptr || !rtMesh_ || !rtIndexed_)
         throw std::logic_error("RT transparent draw encoded without its pair or its intersection function tables (ticket 15a)");
     rtMesh_->prepare(slot, pair->mesh);

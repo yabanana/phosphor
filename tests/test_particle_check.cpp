@@ -4,7 +4,7 @@
 
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
 #include "renderer/emitter_table.h"
@@ -20,10 +20,10 @@
 #include "testbench/testbench.h"
 
 #include "null_texture_manager.h"
+#include "support/source_text.h"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -39,6 +39,7 @@
 #include <vector>
 
 using namespace phosphor;
+namespace source = phosphor::test::source;
 
 namespace {
 
@@ -49,89 +50,6 @@ std::string readFile(const std::filesystem::path& path) {
     std::ostringstream text;
     text << in.rdbuf();
     return text.str();
-}
-
-// Local copy of 31a's stripper (tests/test_particle_step.cpp): removes comments, string and character literals and preprocessor lines.
-std::string stripNonCode(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    bool lineStart = true;
-    size_t i = 0;
-    while (i < s.size()) {
-        const char c = s[i];
-        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
-            lineStart = false;
-            if (c == '#') {
-                while (i < s.size() && s[i] != '\n') {
-                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
-                    ++i;
-                }
-                continue;
-            }
-        }
-        if (c == '\n') {
-            out += c;
-            lineStart = true;
-            ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
-            while (i < s.size() && s[i] != '\n') ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
-            i += 2;
-            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
-                if (s[i] == '\n') out += '\n';
-                ++i;
-            }
-            i += 2;
-            out += ' ';
-        } else if (c == '"' || c == '\'') {
-            ++i;
-            while (i < s.size() && s[i] != c) {
-                if (s[i] == '\\') ++i;
-                ++i;
-            }
-            ++i;
-            out += ' ';
-        } else {
-            out += c;
-            ++i;
-        }
-    }
-    return out;
-}
-
-bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
-
-std::vector<std::string> identifiers(const std::string& code) {
-    std::vector<std::string> ids;
-    std::string current;
-    for (const char c : code) {
-        if (isIdentChar(c)) {
-            current += c;
-        } else if (!current.empty()) {
-            ids.push_back(current);
-            current.clear();
-        }
-    }
-    if (!current.empty()) ids.push_back(current);
-    return ids;
-}
-
-// 31a's rules for a particle kernel file (see tests/test_particle_step.cpp).
-std::vector<std::string> kernelViolations(const std::string& source) {
-    const std::string code = stripNonCode(source);
-    std::vector<std::string> found;
-    if (code.find('/') != std::string::npos) found.push_back("operator /");
-    const std::vector<std::string> ids = identifiers(code);
-    for (const char* word : {"float", "half", "double", "fma", "sqrt", "precise", "fast", "exp", "log", "pow", "sin", "cos", "floor", "ceil",
-                             "round", "fract", "mix", "normalize", "length", "dot", "while", "do"})
-        if (std::find(ids.begin(), ids.end(), word) != ids.end()) found.push_back(std::string("word ") + word);
-    for (const char* field : {"position", "velocity", "age", "lifetime", "size", "birthIndex", "localToWorld", "shapeExtent", "seed", "sinSpread",
-                              "drag", "gravityScale", "speedJitter", "sizeJitter"}) {
-        const std::regex access(std::string("\\.[ \\t\\r\\n]*") + field + "\\b");
-        if (std::regex_search(code, access)) found.push_back(std::string("field .") + field);
-    }
-    if (std::count(ids.begin(), ids.end(), "for") != 1) found.push_back("the number of for loops is not 1");
-    return found;
 }
 
 bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
@@ -255,7 +173,7 @@ struct EngineRun {
     std::map<u32, std::vector<GPUParticle>> kept; // stand-in pools of [keepFirst, keepLast]
 };
 
-// 31a's runEngineOrder with the twin, the counters and the check (the order of Engine::frame / syncF16Particles / checkF16Particles).
+// 31a's runEngineOrder with the twin, the counters and the check (the order of Engine::frame / syncF16Particles / SelfChecks::checkParticles).
 EngineRun runEngine(const char* scenario, u32 frames, u32 finalFrame, u32 period, u32 corrupt = PARTICLE_CORRUPT_NONE,
                     const StandInDt& standInDt = {}, u32 keepFirst = 1, u32 keepLast = 0) {
     ECS ecs;
@@ -329,97 +247,6 @@ EngineRun runEngine(const char* scenario, u32 frames, u32 finalFrame, u32 period
 
 bool samePoolBytes(std::span<const GPUParticle> a, std::span<const GPUParticle> b) {
     return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(GPUParticle)) == 0);
-}
-
-// ---- kernel text -------------------------------------------------------------------------------------------------------------------
-
-std::string normalise(const std::string& text) {
-    std::istringstream lines(text);
-    std::string line, out;
-    while (std::getline(lines, line)) {
-        std::istringstream words(line);
-        std::string word, trimmed;
-        while (words >> word) trimmed += (trimmed.empty() ? "" : " ") + word;
-        if (trimmed.empty()) continue;
-        out += (out.empty() ? "" : " ") + trimmed;
-    }
-    return out;
-}
-
-// Index of the delimiter that closes the one at `open` (`open` is a '(' or a '{'), or npos.
-size_t matching(const std::string& s, size_t open) {
-    const char o = s[open];
-    const char c = o == '(' ? ')' : '}';
-    int depth = 0;
-    for (size_t i = open; i < s.size(); ++i) {
-        if (s[i] == o) ++depth;
-        if (s[i] == c && --depth == 0) return i;
-    }
-    return std::string::npos;
-}
-
-struct KernelParts {
-    bool        found = false;
-    std::string signature, body; // normalised
-};
-
-KernelParts partsOf(const std::string& source, const std::string& name) {
-    KernelParts parts;
-    const std::string code = stripNonCode(source);
-    std::smatch m;
-    if (!std::regex_search(code, m, std::regex("kernel[ \\t\\r\\n]+void[ \\t\\r\\n]+" + name + "[ \\t\\r\\n]*\\("))) return parts;
-    const size_t open = static_cast<size_t>(m.position(0) + m.length(0)) - 1;
-    const size_t close = matching(code, open);
-    if (close == std::string::npos) return parts;
-    const size_t bodyOpen = code.find('{', close);
-    if (bodyOpen == std::string::npos) return parts;
-    const size_t bodyClose = matching(code, bodyOpen);
-    if (bodyClose == std::string::npos) return parts;
-    parts.signature = normalise(code.substr(open + 1, close - open - 1));
-    parts.body = normalise(code.substr(bodyOpen + 1, bodyClose - bodyOpen - 1));
-    parts.found = true;
-    return parts;
-}
-
-size_t occurrences(const std::string& text, const std::string& needle) {
-    size_t n = 0;
-    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
-    return n;
-}
-
-std::string replaceOnce(std::string text, const std::string& from, const std::string& to) {
-    REQUIRE(occurrences(text, from) == 1u);
-    return text.replace(text.find(from), from.size(), to);
-}
-
-bool reversedMatches(const std::string& baseSource, const std::string& copySource) {
-    const KernelParts base = partsOf(baseSource, "particle_compact_write");
-    const KernelParts copy = partsOf(copySource, "particle_compact_write_reversed");
-    REQUIRE(base.found);
-    if (!copy.found || copy.signature != base.signature) return false;
-    std::string expected = replaceOnce(base.body, "const uint excl = simd_prefix_exclusive_sum(f);",
-                                       "const uint excl = simd_prefix_exclusive_sum(f); const uint n = simd_sum(f);");
-    expected = replaceOnce(expected, "if (f != 0u) dest[groups[gid] + sums[sg] + excl] = source[tid];",
-                           "if (f != 0u) dest[groups[gid] + sums[sg] + (n - 1u - excl)] = source[tid];");
-    return copy.body == expected;
-}
-
-bool uncountedMatches(const std::string& baseSource, const std::string& copySource) {
-    const KernelParts base = partsOf(baseSource, "particle_spawn");
-    const KernelParts copy = partsOf(copySource, "particle_spawn_uncounted");
-    REQUIRE(base.found);
-    if (!copy.found || copy.signature != base.signature) return false;
-    const std::string anchor = "if (tid < p.emitterCount) {";
-    REQUIRE(occurrences(base.body, anchor) == 1u);
-    const size_t start = base.body.find(anchor);
-    const size_t end = matching(base.body, start + anchor.size() - 1);
-    REQUIRE(end != std::string::npos);
-    const std::string expected =
-        base.body.substr(0, start) +
-        "if (tid < p.emitterCount) atomic_store_explicit(&counters[PARTICLE_COUNTER_HEADER + tid], 0u, memory_order_relaxed);" +
-        base.body.substr(end + 1);
-    // Both sides are normalised to one line: the join of the replaced text and the following text uses one space.
-    return normalise(copy.body) == normalise(expected);
 }
 
 } // namespace
@@ -540,32 +367,15 @@ TEST_CASE("F16 31b: the corruption rules, the kernel names and the seed switch")
 
 // ---- c: kernels -------------------------------------------------------------------------------------------------------------------------
 
-TEST_CASE("F16 31b: the corrupt kernels are the base kernels with one change each") {
-    const std::filesystem::path root(PHOSPHOR_SOURCE_DIR);
-    const std::string base = readFile(root / "shaders/particles.metal");
-    const std::string copy = readFile(root / "shaders/particles_corrupt.metal");
-    REQUIRE_FALSE(base.empty());
-    REQUIRE_FALSE(copy.empty());
-
-    // Exactly two kernel declarations, by name.
-    const std::string code = stripNonCode(copy);
+TEST_CASE("F16 31b: the corrupt file holds the two negative-control kernels") {
+    const std::string code = source::code("shaders/particles_corrupt.metal");
     std::vector<std::string> names;
     const std::regex declaration("kernel[ \\t\\r\\n]+void[ \\t\\r\\n]+([A-Za-z0-9_]+)");
     for (auto it = std::sregex_iterator(code.begin(), code.end(), declaration); it != std::sregex_iterator(); ++it) names.push_back((*it)[1]);
     CHECK(names == std::vector<std::string>{"particle_compact_write_reversed", "particle_spawn_uncounted"});
-
-    // 31a's rules hold for the file.
-    const std::vector<std::string> found = kernelViolations(copy);
-    for (const std::string& violation : found) MESSAGE("shaders/particles_corrupt.metal: " << violation);
-    CHECK(found.empty());
-
-    CHECK(reversedMatches(base, copy));
-    CHECK(uncountedMatches(base, copy));
-
-    // Canaries: one more changed line in either copy is flagged.
-    CHECK_FALSE(reversedMatches(base, replaceOnce(copy, "threadgroup uint sums[32];\n    const uint f ", "threadgroup uint sums[33];\n    const uint f ")));
-    CHECK_FALSE(uncountedMatches(base, replaceOnce(copy, "const uint room      = p.capacity - survivors;\n    if (tid < p.totalSpawn && tid < room) {\n        uint lo = 0u;\n        for (uint step = 32768u;",
-                                                         "const uint room      = p.capacity - survivors;\n    if (tid < p.totalSpawn && tid < room) {\n        uint lo = 1u;\n        for (uint step = 32768u;")));
+    // A control that selects the product's variant would corrupt nothing.
+    CHECK(code.find("particleCompactWriteBody<true>(") != std::string::npos);
+    CHECK(code.find("particleSpawnBody<false>(") != std::string::npos);
 }
 
 // ---- d: the stand-in is the re-simulation -------------------------------------------------------------------------------------
@@ -638,9 +448,7 @@ namespace {
 
 EntityID addPlain(ECS& ecs, float rate, u32 seed) {
     const EntityID e = ecs.createEntity();
-    TransformComponent t;
-    t.updateMatrix();
-    ecs.addComponent(e, TransformComponent(t));
+    ecs.addComponent(e, TransformComponent{});
     ParticleEmitterComponent c;
     c.rate = rate;
     c.seed = seed;

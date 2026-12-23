@@ -1,10 +1,4 @@
 #include "testbench/material_validation.h"
-#include "testbench/transmission_validation.h"
-#include "testbench/transparency_validation.h"
-#include "testbench/decal_validation.h"
-#include "testbench/particle_validation.h" // F16 ticket 35a
-#include "testbench/chess_fixture.h"
-#include "testbench/terrain_fixture.h"
 #include "renderer/gpu_scene.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
@@ -875,17 +869,6 @@ const MaterialScenarioSpec& MaterialValidation::spec(std::string_view scenario) 
         if (s.name == scenario) return s;
     throw std::invalid_argument("Unknown material validation scenario: " + std::string(scenario));
 }
-float MaterialValidation::environmentRadiance(std::string_view scenario) {
-    // F15.3 (ticket 13): the transmission scenarios share the --material-scenario option; their environment is declared there.
-    if (TransmissionValidation::validScenario(scenario)) return TransmissionValidation::environmentRadiance(scenario);
-    // F16 ticket 04 (R11): a transparency-bench rig that declares an environment reports it like the transmission rigs.
-    if (TransparencyValidation::validScenario(scenario)) return TransparencyValidation::environmentRadiance(scenario);
-    if (DecalValidation::validScenario(scenario)) return DecalValidation::environmentRadiance(scenario); // F16 ticket 37: cost-decals declares 0.5
-    if (ParticleValidation::validScenario(scenario)) return ParticleValidation::environmentRadiance(scenario); // F16 ticket 35a: particles-lit-gi declares 0.5
-    if (ChessFixture::validScenario(scenario)) return ChessFixture::environmentRadiance(scenario);
-    if (TerrainFixture::validScenario(scenario)) return TerrainFixture::environmentRadiance(scenario);
-    return validScenario(scenario) ? spec(scenario).environment : 0.0f;
-}
 glm::vec3 MaterialValidation::sphereCenter(const MaterialScenarioSpec& s, u32 column, u32 row) {
     const float x0 = -0.5f * Spacing * float(s.roughness.size() - 1);
     return {x0 + Spacing * float(column), Spacing * float(row), 0.0f};
@@ -948,17 +931,16 @@ void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
         for (u32 column = 0; column < s.roughness.size(); ++column) {
             const EntityID e = ecs.createEntity();
             spheres_.push_back(e);
-            TransformComponent transform;
-            transform.position = sphereCenter(s, column, row);
+            Trs pose{.position = sphereCenter(s, column, row)};
             if (s.quadCarriers) {
-                transform.rotation = glm::angleAxis(0.5f * pi, glm::vec3(1.0f, 0.0f, 0.0f));
+                pose.rotation = glm::angleAxis(0.5f * pi, glm::vec3(1.0f, 0.0f, 0.0f));
                 if (s.carrierRollDegrees != 0.0f || s.carrierYawDegrees != 0.0f) // roll about the mesh normal (+Y), then yaw about the vertical
-                    transform.rotation = glm::angleAxis(glm::radians(s.carrierYawDegrees), glm::vec3(0.0f, 1.0f, 0.0f)) * transform.rotation *
+                    pose.rotation = glm::angleAxis(glm::radians(s.carrierYawDegrees), glm::vec3(0.0f, 1.0f, 0.0f)) *
+                                    pose.rotation *
                                          glm::angleAxis(glm::radians(s.carrierRollDegrees), glm::vec3(0.0f, 1.0f, 0.0f));
             }
-            if (!s.mirroredColumn.empty() && s.mirroredColumn[column]) transform.scale = glm::vec3(-1.0f, 1.0f, 1.0f);
-            transform.updateMatrix();
-            ecs.addComponent(e, std::move(transform));
+            if (!s.mirroredColumn.empty() && s.mirroredColumn[column]) pose.scale = glm::vec3(-1.0f, 1.0f, 1.0f);
+            ecs.addComponent(e, TransformComponent{.worldMatrix = pose.matrix()});
             MeshInstanceComponent instance;
             instance.meshHandle = (!s.tangentHandedness.empty() && s.tangentHandedness[column] > 0.0f) ? handlePlus : handle;
             instance.materialIndex = materialIndex++;
@@ -1137,11 +1119,8 @@ void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
             const u32 mesh = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
             const EntityID e = ecs.createEntity();
             extras_.push_back(e);
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = glm::angleAxis(0.5f * pi, glm::vec3(1.0f, 0.0f, 0.0f));
-            transform.updateMatrix();
-            ecs.addComponent(e, std::move(transform));
+            ecs.addComponent(e, TransformComponent{
+                .worldMatrix = Trs{position, glm::angleAxis(0.5f * pi, glm::vec3(1.0f, 0.0f, 0.0f))}.matrix()});
             MeshInstanceComponent instance;
             instance.meshHandle = mesh;
             instance.materialIndex = materialIndex++;
@@ -1160,10 +1139,7 @@ void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
     }
     if (s.sun) {
         sun_ = ecs.createEntity();
-        TransformComponent transform;
-        transform.rotation = orientLight(s.towardSun);
-        transform.updateMatrix();
-        ecs.addComponent(sun_, std::move(transform));
+        ecs.addComponent(sun_, TransformComponent{.worldMatrix = Trs{.rotation = orientLight(s.towardSun)}.matrix()});
         LightComponent light;
         light.type = LightType::Directional;
         light.color = glm::vec3(1.0f);
@@ -1173,10 +1149,7 @@ void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
     for (const MaterialPointLight& point : s.pointLights) {
         const EntityID e = ecs.createEntity();
         pointLights_.push_back(e);
-        TransformComponent transform;
-        transform.position = point.position;
-        transform.updateMatrix();
-        ecs.addComponent(e, std::move(transform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = point.position}.matrix()});
         LightComponent light;
         light.type = LightType::Point;
         light.color = glm::vec3(1.0f);

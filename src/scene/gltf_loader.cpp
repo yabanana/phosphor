@@ -15,6 +15,7 @@
 #include "scene/ecs.h"
 #include "scene/components.h"
 #include "renderer/gpu_scene.h"
+#include "renderer/material_record.h"
 #include "core/log.h"
 
 #include <glm/glm.hpp>
@@ -293,9 +294,6 @@ bool GltfLoader::loadFromFile(const std::string& path) {
         return false;
     }
 
-    // Flush uploaded mesh data to the GPU
-    gpuScene_.flushMeshData();
-
     LOG_INFO("%s", formatSupportSummary(gpuScene_.materialSupport(), gpuScene_.assetUnknownExtensions()).c_str());
     for (const auto& report : gpuScene_.materialSupport())
         if (report.valid()) LOG_DEBUG("%s", formatSupportDetail(report).c_str());
@@ -337,7 +335,6 @@ void GltfLoader::processNode(const tinygltf::Model& model,
             createdEntities_.push_back(entity);
             TransformComponent transform{};
             transform.worldMatrix = worldTransform;
-            transform.position = glm::vec3(worldTransform[3]);
             // The exact affine matrix is authoritative; do not decompose a
             // reflected/sheared transform into a lossy rotation and scale.
             ecs_.addComponent(entity, std::move(transform));
@@ -386,7 +383,6 @@ void GltfLoader::processNode(const tinygltf::Model& model,
                 createdEntities_.push_back(entity);
                 TransformComponent transform{};
                 transform.worldMatrix = worldTransform;
-                transform.position = glm::vec3(worldTransform[3]);
                 ecs_.addComponent(entity, std::move(transform));
                 ecs_.addComponent(entity, LightComponent(converted.light));
                 ++importedLights_;
@@ -560,51 +556,19 @@ u32 GltfLoader::processMaterial(const tinygltf::Model& model,
     auto textureOr = [](const MaterialTextureRef& ref, u32 fallback) {
         return ref.index != INVALID_TEXTURE_INDEX ? ref.index : fallback;
     };
+    const u32 white = textures_.getDefaultWhite();
 
-    MaterialComponent mc{};
-    mc.baseColorFactor = glm::vec4{base.baseColor[0], base.baseColor[1], base.baseColor[2], base.baseColor[3]};
-    mc.metallicFactor  = base.metallic;
-    mc.roughnessFactor = base.roughness;
-    mc.baseColorTexIndex         = textureOr(base.baseColorTexture, textures_.getDefaultWhite());
-    mc.metallicRoughnessTexIndex = textureOr(base.metallicRoughnessTexture, textures_.getDefaultMR());
-    mc.normalTexIndex            = textureOr(base.normalTexture, textures_.getDefaultNormal());
-    mc.normalScale               = base.normalScale;
-    mc.occlusionTexIndex         = textureOr(base.occlusionTexture, textures_.getDefaultWhite());
-    mc.occlusionStrength         = base.occlusionStrength;
-    // glTF: emissive = factor * texture, with a missing texture meaning 1.
-    mc.emissiveTexIndex          = textureOr(base.emissiveTexture, textures_.getDefaultWhite());
-    // The description keeps an authored negative emissive strength; the GPU never gets a negative emission.
-    mc.emissiveFactor = glm::max(glm::vec3{base.emissive[0], base.emissive[1], base.emissive[2]}, glm::vec3{0.0f});
-
-    // Alpha cutoff (the description already applies it to MASK only)
-    mc.alphaCutoff = base.alphaCutoff;
+    const GPUMaterial gpu = baseRecord(base, {
+        .baseColor         = textureOr(base.baseColorTexture, white),
+        .metallicRoughness = textureOr(base.metallicRoughnessTexture, textures_.getDefaultMR()),
+        .normal            = textureOr(base.normalTexture, textures_.getDefaultNormal()),
+        .occlusion         = textureOr(base.occlusionTexture, white),
+        // glTF: emissive = factor * texture, with a missing texture meaning 1.
+        .emissive          = textureOr(base.emissiveTexture, white)});
     if (base.alphaMode == MaterialAlphaMode::Blend) {
-        // F16 (ticket 06): the flag reaches the GPU; whether such a material is drawn opaque is reported by the engine per loaded scene.
+        // The flag reaches the GPU; whether such a material is drawn opaque is reported by the engine per loaded scene.
         LOG_INFO("glTF material '%s': alphaMode BLEND", material.name.c_str());
     }
-    mc.doubleSided = base.doubleSided;
-
-    // Build GPUMaterial from component and upload
-    GPUMaterial gpu{};
-    gpu.baseColor[0]  = mc.baseColorFactor.r;
-    gpu.baseColor[1]  = mc.baseColorFactor.g;
-    gpu.baseColor[2]  = mc.baseColorFactor.b;
-    gpu.baseColor[3]  = mc.baseColorFactor.a;
-    gpu.metallic      = mc.metallicFactor;
-    gpu.roughness     = mc.roughnessFactor;
-    gpu.normalScale   = mc.normalScale;
-    gpu.occlusionStrength = mc.occlusionStrength;
-    gpu.baseColorTex         = mc.baseColorTexIndex;
-    gpu.normalTex            = mc.normalTexIndex;
-    gpu.metallicRoughnessTex = mc.metallicRoughnessTexIndex;
-    gpu.occlusionTex         = mc.occlusionTexIndex;
-    gpu.emissiveTex          = mc.emissiveTexIndex;
-    gpu.emissive[0]  = mc.emissiveFactor.r;
-    gpu.emissive[1]  = mc.emissiveFactor.g;
-    gpu.emissive[2]  = mc.emissiveFactor.b;
-    gpu.alphaCutoff  = mc.alphaCutoff;
-    gpu.flags        = (mc.doubleSided ? MATERIAL_FLAG_DOUBLE_SIDED : 0u) | (base.unlit ? MATERIAL_FLAG_UNLIT : 0u) |
-                       (base.alphaMode == MaterialAlphaMode::Blend ? MATERIAL_FLAG_BLEND : 0u);
 
     MaterialSupportReport support = buildSupportReport(parsed.description, parsed.info);
     const u32 materialIndex = gpuScene_.addMaterial(gpu, parsed.description, material.name, std::move(support));

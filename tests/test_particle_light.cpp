@@ -5,8 +5,8 @@
 // 12 or the brief (.scratch/f16/briefs/35a.md); none is produced by the code under test.  No GPU, no shader compile.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "pipeline/pipeline_desc.h"
 #include "renderer/f16_names.h"
 #include "renderer/gpu_scene.h"
@@ -25,6 +25,7 @@
 #include "scene/ecs.h"
 #include "testbench/material_validation.h"
 #include "testbench/particle_validation.h"
+#include "testbench/scenario_catalogue.h"
 
 #include "null_texture_manager.h"
 
@@ -808,8 +809,8 @@ TEST_CASE("F16 35a R1: the names") {
         CAPTURE(bad);
         CHECK_FALSE(ParticleValidation::validScenario(bad));
     }
-    CHECK(isParticleBenchScenario("particles-lit-sun"));
-    CHECK(isParticleBenchScenario("particles-lit-gi"));
+    CHECK(materialScenario("particles-lit-sun").family == ScenarioFamily::Particle);
+    CHECK(materialScenario("particles-lit-gi").family == ScenarioFamily::Particle);
 }
 
 TEST_CASE("F16 35a R2: the specs") {
@@ -878,7 +879,7 @@ TEST_CASE("F16 35a R2: the specs") {
     CHECK(ParticleValidation::environmentRadiance("particles-lit-sun") == 0.0f);
     CHECK(ParticleValidation::environmentRadiance("particles-budget") == 0.0f);
     CHECK(ParticleValidation::environmentRadiance("oit-backdrop") == 0.0f);
-    CHECK(MaterialValidation::environmentRadiance("particles-lit-gi") == 0.5f);
+    CHECK(materialScenario("particles-lit-gi").environment == 0.5f);
 }
 
 TEST_CASE("F16 35a R3: the setup") {

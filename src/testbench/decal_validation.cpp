@@ -520,12 +520,7 @@ std::vector<u8> solidTexture(u8 r, u8 g, u8 b, u8 a) {
 // The instance lambda of setup with a scale.
 EntityID addStageInstance(ECS& ecs, u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
     const EntityID e = ecs.createEntity();
-    TransformComponent transform;
-    transform.position = position;
-    transform.rotation = rotation;
-    transform.scale = scale;
-    transform.updateMatrix();
-    ecs.addComponent(e, TransformComponent(transform));
+    ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation, scale}.matrix()});
     MeshInstanceComponent mi;
     mi.meshHandle = mesh;
     mi.materialIndex = material;
@@ -539,11 +534,7 @@ EntityID addStageInstance(ECS& ecs, u32 mesh, glm::vec3 position, glm::quat rota
 // A light entity: the position and the rotation (the light travels along its local -Z).
 EntityID addStageLight(ECS& ecs, const LightComponent& light, glm::vec3 position, glm::quat rotation) {
     const EntityID e = ecs.createEntity();
-    TransformComponent transform;
-    transform.position = position;
-    transform.rotation = rotation;
-    transform.updateMatrix();
-    ecs.addComponent(e, TransformComponent(transform));
+    ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation}.matrix()});
     ecs.addComponent(e, LightComponent(light));
     return e;
 }
@@ -632,12 +623,7 @@ bool DecalValidation::takeToggleEvent() {
 void DecalValidation::createOrderedDecals(ECS& ecs) {
     for (const DecalRigDecal& d : spec_.decals) {
         const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = d.centre;
-        transform.rotation = d.rotation;
-        transform.scale = d.size;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{d.centre, d.rotation, d.size}.matrix()});
         decals_.push_back(e);
     }
     for (const u32 k : spec_.componentOrder) ecs.addComponent(decals_[k], DecalComponent(spec_.decals[k].component));
@@ -650,12 +636,7 @@ void DecalValidation::createDecals(ECS& ecs) {
     }
     for (const DecalRigDecal& d : spec_.decals) {
         const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = d.centre;
-        transform.rotation = d.rotation;
-        transform.scale = d.size;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{d.centre, d.rotation, d.size}.matrix()});
         DecalComponent component = d.component;
         if (spec_.decalTextures != DecalTextureSet::None) { // F16 ticket 39
             component.baseColorTexIndex = baseTexture_;
@@ -697,11 +678,7 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
     // Local copy of the instance lambda of 04 / 31a.
     const auto instance = [&](u32 mesh, glm::vec3 position, glm::quat rotation, u32 material) {
         const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = position;
-        transform.rotation = rotation;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation}.matrix()});
         MeshInstanceComponent mi;
         mi.meshHandle = mesh;
         mi.materialIndex = material;
@@ -732,10 +709,8 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
         // The sun, created after every instance (a light entity takes no SceneStore slot).
         sun_ = ecs.createEntity();
         const glm::vec3 towardSun = glm::normalize(glm::vec3(-0.45f, 0.55f, 0.70f));
-        TransformComponent transform;
-        transform.rotation = glm::quatLookAt(-towardSun, glm::vec3(0.0f, 1.0f, 0.0f));
-        transform.updateMatrix();
-        ecs.addComponent(sun_, TransformComponent(transform));
+        ecs.addComponent(sun_, TransformComponent{
+            .worldMatrix = Trs{.rotation = glm::quatLookAt(-towardSun, glm::vec3(0.0f, 1.0f, 0.0f))}.matrix()});
         LightComponent light;
         light.type = LightType::Directional;
         light.color = glm::vec3(1.0f);
@@ -848,9 +823,9 @@ void DecalValidation::clipStep(ECS& ecs) {
         decals_.clear();
         return;
     }
-    TransformComponent& t = ecs.getComponent<TransformComponent>(decals_.front());
-    t.position.x = clipCentreX(updates_);
-    t.updateMatrix();
+    const DecalRigDecal& d = spec_.decals.front();
+    ecs.getComponent<TransformComponent>(decals_.front()).worldMatrix =
+        Trs{{clipCentreX(updates_), d.centre.y, d.centre.z}, d.rotation, d.size}.matrix();
 }
 
 void DecalValidation::teardown(ECS& ecs, GpuScene&) {

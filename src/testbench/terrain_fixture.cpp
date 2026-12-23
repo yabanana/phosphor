@@ -150,9 +150,17 @@ terrain::Image checkerImage(u32 size, u32 cells, u8 low, u8 high, std::array<boo
     return image;
 }
 
+constexpr std::array<u8, 4> TiltedNormal{218, 128, 218, 255}; // tangent-space normal tilted towards +u
+
+// A uniform tangent-space direction map, read through a 90 degree KHR_texture_transform.
+void turnedDirectionMap(TextureManager& textures, MaterialTextureRef& slot, std::array<u8, 4> texel) {
+    slot.index = upload(textures, terrain::constantImage(texel), false);
+    slot.transform = UvTransform{.rotation = pi * 0.5f};
+}
+
 // The feature blocks layer 1 carries in a block=... scenario (textured with checkers so that the tiling and the finish matter).  `component` gets
 // the emissive texture.
-void addBlock(TerrainOptions::Block block, TextureManager& textures, MaterialDescription& d, MaterialComponent& component) {
+void addBlock(TerrainOptions::Block block, TextureManager& textures, MaterialDescription& d, MaterialComponent& component, bool rotate = false) {
     using B = TerrainOptions::Block;
     const bool all = block == B::All;
     if (all || block == B::Coat) {
@@ -160,6 +168,7 @@ void addBlock(TerrainOptions::Block block, TextureManager& textures, MaterialDes
         d.clearcoat->factor = 1.0f;
         d.clearcoat->roughness = 0.3f;
         d.clearcoat->factorTexture.index = upload(textures, checkerImage(128, 8, 96, 255, {true, true, true, false}), false);
+        if (rotate) turnedDirectionMap(textures, d.clearcoat->normalTexture, TiltedNormal);
     }
     if (all || block == B::Sheen) {
         d.sheen.emplace();
@@ -171,6 +180,7 @@ void addBlock(TerrainOptions::Block block, TextureManager& textures, MaterialDes
         d.anisotropy.emplace();
         d.anisotropy->strength = 0.8f;
         d.anisotropy->rotation = 0.6f;
+        if (rotate) turnedDirectionMap(textures, d.anisotropy->texture, {255, 128, 255, 255}); // +u, full strength
     }
     if (all || block == B::Irid) {
         d.iridescence.emplace();
@@ -197,6 +207,11 @@ void addBlock(TerrainOptions::Block block, TextureManager& textures, MaterialDes
     if (all || block == B::Emissive) {
         component.emissiveFactor = glm::vec3(2.0f, 0.5f, 0.2f);
         component.emissiveTexIndex = upload(textures, checkerImage(128, 8, 96, 255, {true, true, true, false}), true);
+    }
+    if (rotate) {
+        // Untransformed: the twin keeps per-slot transforms (one transform shared by all textures is baked into the UVs instead).
+        component.normalTexIndex = upload(textures, terrain::constantImage(TiltedNormal), false);
+        d.base.normalTexture.index = component.normalTexIndex;
     }
 }
 } // namespace
@@ -259,6 +274,8 @@ bool TerrainFixture::parse(std::string_view scenario, TerrainOptions& out, std::
             else if (value == "zero") out.coat = TerrainOptions::Coat::Zero;
             else if (value == "spec") out.coat = TerrainOptions::Coat::Spec;
             else if (value == "union") out.coat = TerrainOptions::Coat::Union;
+            else if (value == "moved") out.coat = TerrainOptions::Coat::Moved;
+            else if (value == "full") out.coat = TerrainOptions::Coat::Full;
             else return bad();
         } else if (key == "ior") {
             if (!parseFloat(value, out.specIor) || out.specIor < 1.0f || out.specIor > 3.0f) return bad();
@@ -284,6 +301,9 @@ bool TerrainFixture::parse(std::string_view scenario, TerrainOptions& out, std::
         } else if (key == "blockless") {
             if (value != "on") return bad();
             out.blockless = true;
+        } else if (key == "rotate") {
+            if (value != "on") return bad();
+            out.rotate = true;
         } else if (key == "layerblocks") {
             if (value != "on") return bad();
             out.layerBlocks = true;
@@ -357,6 +377,10 @@ bool TerrainFixture::parse(std::string_view scenario, TerrainOptions& out, std::
         error = "blockless needs block=";
         return false;
     }
+    if (out.rotate && out.block != TerrainOptions::Block::Coat && out.block != TerrainOptions::Block::Aniso && out.block != TerrainOptions::Block::All) {
+        error = "rotate needs block=coat, aniso or all";
+        return false;
+    }
     return true;
 }
 
@@ -408,7 +432,6 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
 
     // --- the layer materials (ordinary library materials) and the stack's own material ---------------------------------
     std::vector<MaterialComponent> layers; // the library entries
-    std::vector<u32> layerUvScale;         // per layer: the tiling (1 for the plain fixtures)
     std::vector<LayerTextures> layerTex;
     std::vector<MaterialDescription> layerDescriptions; // block scenes: the library description of each layer
     if (o.furnace) {
@@ -424,7 +447,7 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
             layers.push_back(plainComponent(BlockAlbedo, 0.0f, BlockRoughness));
             layerDescriptions.emplace_back();
         }
-        if (!o.blockless) addBlock(o.block, textures, layerDescriptions[1], layers[1]);
+        if (!o.blockless) addBlock(o.block, textures, layerDescriptions[1], layers[1], o.rotate);
     } else if (o.ramp != TerrainOptions::Ramp::None) {
         layers.push_back(plainComponent(RampDark, 0.0f, RampRoughness));
         layers.push_back(plainComponent(RampLight, 0.0f, RampRoughness));
@@ -525,6 +548,8 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
             maskImage = terrain::proceduralMask();
         }
         stack.mask.index = upload(textures, maskImage, false);
+        // A stack reads no normal slot of its own: this transform must not reach the normals of its layers.
+        if (o.rotate) turnedDirectionMap(textures, description->base.normalTexture, TiltedNormal);
         const u32 count = flat ? static_cast<u32>(layers.size()) : o.layers;
         for (u32 i = 0; i < count; ++i) {
             MaterialLayer l;
@@ -555,6 +580,16 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
             description->clearcoat->factorTexture.index =
                 upload(textures, o.coat == TerrainOptions::Coat::Zero ? terrain::constantImage({0, 0, 0, 255}) : terrain::proceduralCavity(), false);
         }
+        if (!flat && (o.coat == TerrainOptions::Coat::Moved || o.coat == TerrainOptions::Coat::Full)) {
+            // The same transform into the white quadrant (0, 0) of both maps; at the plain uv the checker is black on half of the patch.
+            description->clearcoat.emplace();
+            description->clearcoat->factor = 1.0f;
+            description->clearcoat->roughness = 0.12f;
+            description->clearcoat->factorTexture.index =
+                upload(textures, o.coat == TerrainOptions::Coat::Moved ? checkerImage(128, 2, 0, 255, {true, true, true, false}) : terrain::constantImage({255, 255, 255, 255}),
+                       false);
+            description->clearcoat->factorTexture.transform = UvTransform{.offset = {0.125f, 0.125f}, .scale = {0.25f, 0.25f}};
+        }
         if (!flat && o.coat == TerrainOptions::Coat::Union) {
             // The unused library material whose coat block puts CLEARCOAT into the scene's feature union (no instance draws it).
             MaterialDescription coated;
@@ -571,9 +606,7 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
 
     const EntityID e = ecs.createEntity();
     entities_.push_back(e);
-    TransformComponent transform;
-    transform.updateMatrix();
-    ecs.addComponent(e, std::move(transform));
+    ecs.addComponent(e, TransformComponent{});
     MeshInstanceComponent instance;
     instance.meshHandle = handle;
     instance.materialIndex = 0;
@@ -589,11 +622,7 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
             const u32 h = scene.uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices);
             const EntityID id = ecs.createEntity();
             entities_.push_back(id);
-            TransformComponent t;
-            t.position = position;
-            t.rotation = rotation;
-            t.updateMatrix();
-            ecs.addComponent(id, std::move(t));
+            ecs.addComponent(id, TransformComponent{.worldMatrix = Trs{position, rotation}.matrix()});
             MeshInstanceComponent mi;
             mi.meshHandle = h;
             mi.materialIndex = 0;
@@ -613,10 +642,7 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
     if (glm::dot(sun, sun) > 0.0f) {
         const EntityID light = ecs.createEntity();
         entities_.push_back(light);
-        TransformComponent lt;
-        lt.rotation = orientLight(sun);
-        lt.updateMatrix();
-        ecs.addComponent(light, std::move(lt));
+        ecs.addComponent(light, TransformComponent{.worldMatrix = Trs{.rotation = orientLight(sun)}.matrix()});
         LightComponent component;
         component.type = LightType::Directional;
         component.color = glm::vec3(1.0f);
