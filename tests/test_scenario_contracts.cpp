@@ -1,5 +1,5 @@
-// Every validation scenario belongs to exactly one family, the catalogue says what its bench declares, and with PHOSPHOR_SCENARIO_DUMP=<dir> its scene is written
-// as text so that two revisions can be compared with `diff -r`.  Compare dumps of one machine only.
+// Every validation scenario belongs to exactly one family and the catalogue says what its bench declares.  Scenes are compared
+// as text.
 #include <doctest/doctest.h>
 
 #include "null_texture_manager.h"
@@ -22,14 +22,10 @@
 #include "testbench/transmissive_shadow_validation.h"
 #include "testbench/transparency_validation.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
 #include <initializer_list>
 #include <set>
 #include <span>
@@ -273,62 +269,6 @@ std::string dumpScene(ECS& ecs, const GpuScene& scene, const NullTextureManager&
     return out;
 }
 
-void dumpSpecification(std::string& out, const TransparencyScenarioSpec& spec) {
-    const auto text = [&](std::string_view label, std::string_view value) {
-        out.append(label).append(" ").append(value) += '\n';
-    };
-    const auto value = [&](std::string_view label, auto field) { words(out, label, static_cast<u32>(field)); };
-#define TEXT(field) text(#field, spec.field)
-#define VALUE(field) value(#field, spec.field)
-#define BITS(field) words(out, #field, spec.field)
-    TEXT(name); TEXT(base); TEXT(fog); TEXT(route); TEXT(routeHold); TEXT(raster); TEXT(rasterVolume); TEXT(rasterExit);
-    TEXT(toggleState); TEXT(rasterLiquid); TEXT(activation); TEXT(state); TEXT(cost); TEXT(toggleTarget);
-    VALUE(planes); VALUE(quads); VALUE(absorbers); VALUE(occluder); VALUE(quadOrder); VALUE(dup); VALUE(bg);
-    VALUE(light); VALUE(pyramidChecker); VALUE(paneRoom); VALUE(clipOrbit); VALUE(clipGlass);
-    VALUE(fogOpaque); VALUE(latticeQuads); VALUE(mirror); VALUE(routeRouted); VALUE(routeBlend);
-    VALUE(routeThin); VALUE(routeStrip); VALUE(routeSolo); VALUE(routeLate); VALUE(routeLateDeclared);
-    VALUE(untinted); VALUE(grazing); VALUE(rasterBack); VALUE(volumeDoubleSided); VALUE(absorptionClear);
-    VALUE(rasterEmitter); VALUE(rasterEmitterSoft); VALUE(liquidHintZero); VALUE(budgetLiquid); VALUE(lit);
-    VALUE(litBlend); VALUE(litLights); VALUE(declared); VALUE(activationGrow); VALUE(costVolume);
-    VALUE(costBigPool); VALUE(litMaterials); VALUE(litTtTwin); VALUE(litTtPlain); VALUE(litXfCandidate);
-    VALUE(litXfTwin); VALUE(cull); VALUE(cullLitBlend); VALUE(cullQ5Single); VALUE(cullToggle);
-    VALUE(cullNormalTex); VALUE(partialRender); VALUE(partialBursts); VALUE(partialFar); VALUE(partialNear);
-    VALUE(partialParticles);
-    BITS(budgetThickness); BITS(dispersion0); BITS(dispersion1); BITS(budgetDispersion); BITS(liquidDispersion);
-    BITS(litAlpha); BITS(planeHalfExtent); BITS(environment);
-    for (const MaterialPointLight& light : spec.pointLights) words(out, "pointLight", light);
-#undef TEXT
-#undef VALUE
-#undef BITS
-}
-
-std::string dumpScenario(const Family& family, const std::string& scenario) {
-    TestBenchParams params;
-    params.*family.option = scenario;
-    const auto bench = createTestBench(family.bench, params);
-    const CameraSetup camera = bench->getDefaultCamera();
-    std::string out = "family " + std::string(family.name) + "\nbench " + bench->getName() + '\n';
-    words(out, "environment", materialScenario(scenario).environment);
-    out += "toggle ";
-    out += TransparencyValidation::toggleTarget(scenario);
-    out += DecalValidation::toggleTarget(scenario);
-    if (MaterialValidation::validScenario(scenario) && MaterialValidation::spec(scenario).hasSpecularGrid())
-        out += "specular grid";
-    out += '\n';
-    words(out, "camera position", camera.position);
-    words(out, "camera target", camera.target);
-    words(out, "camera distance", camera.distance);
-    words(out, "camera orbit", u32(camera.orbit));
-    if (TransparencyValidation::validScenario(scenario)) dumpSpecification(out, TransparencyValidation::spec(scenario));
-    // The chess rigs load a glTF that is not in the repository.
-    if (ChessFixture::validScenario(scenario)) return out + "scene needs an external asset\n";
-    ECS ecs;
-    GpuScene scene;
-    NullTextureManager textures;
-    bench->setup(ecs, scene, textures);
-    return out + dumpScene(ecs, scene, textures);
-}
-
 } // namespace
 
 TEST_CASE("rf.03.one_family") {
@@ -438,26 +378,6 @@ TEST_CASE("rf.75.environment") {
             CHECK(materialScenario(scenario).environment == family.environment(scenario));
         }
     }
-}
-
-// PHOSPHOR_SCENARIO_DUMP=<dir> writes <dir>/<family>.<scenario>, with + for /.
-TEST_CASE("rf.03.dump") {
-    const char* directory = std::getenv("PHOSPHOR_SCENARIO_DUMP");
-    if (!directory) return;
-    std::filesystem::create_directories(directory);
-    std::size_t written = 0;
-    for (const Family& family : families())
-        for (const std::string& scenario : family.accepted) {
-            CAPTURE(scenario);
-            std::string file = std::string(family.name) + '.' + scenario;
-            std::ranges::replace(file, '/', '+');
-            std::ofstream out(std::filesystem::path(directory) / file, std::ios::binary);
-            out << dumpScenario(family, scenario);
-            out.close();
-            CHECK(out.good());
-            ++written;
-        }
-    MESSAGE("dumped " << written << " scenarios");
 }
 
 // Two panes of one mesh with library materials: only the order they were created in differs.

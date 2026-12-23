@@ -4160,7 +4160,8 @@ TEST_CASE("rf.75b.refused_fields") {
         "activation-toggle/bg=1", "activation-toggle/state=x", "tiny-quad/declared=1",
         "cull-lit-opaque/bg=1", "cull-mixed-overflow/toggle=1",
         "oit-quads/n=0", "oit-quads/n=01", "oit-quads/n=99999", "oit-quads/n=64/order=sorted", "oit-planes-4/n=64",
-        "pyr-checker/bg=1", "clip-glass-orbit/bg=1", "fog-pane/opaque=1", "lit-limit-12/bg=1"}) {
+        "pyr-checker/bg=1", "clip-glass-orbit/bg=1", "fog-pane/opaque=1", "lit-limit-12/bg=1",
+        "oit-planes-2/bg=1/bg=1", "oit-quads/order=sorted/order=front", "oit-quads/n=64/n=64"}) {
         CAPTURE(name);
         CHECK_FALSE(TransparencyValidation::validScenario(name));
         CHECK_THROWS_AS((void)TransparencyValidation::spec(name), std::invalid_argument);

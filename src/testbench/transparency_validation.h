@@ -668,20 +668,19 @@ public:
     static constexpr float FogParkedZ = 50.0f, FogCameraY = 1.7f;
 
 private:
-    struct RigScene;
-    void setupPaneRoom(const RigScene& rig);
-    void setupFog(const RigScene& rig);
-    void setupPyramid(const RigScene& rig);
-    void setupRoute(const RigScene& rig);
-    void setupRaster(const RigScene& rig);
-    void setupRasterVolume(const RigScene& rig);
-    void setupRasterExit(const RigScene& rig);
-    void setupRasterLiquid(const RigScene& rig);
-    void setupLit(const RigScene& rig);
-    void setupCost(const RigScene& rig);
-    void setupActivation(const RigScene& rig);
-    void setupCull(const RigScene& rig);
-    void setupPlanes(const RigScene& rig); // the plane, quad and partial-render scenes
+    void setupPaneRoom(ECS& ecs, GpuScene& scene, TextureManager& textures);
+    void setupFog(ECS& ecs, GpuScene& scene);
+    void setupPyramid(ECS& ecs, GpuScene& scene);
+    void setupRoute(ECS& ecs, GpuScene& scene, TextureManager& textures);
+    void setupRaster(ECS& ecs, GpuScene& scene);
+    void setupRasterVolume(ECS& ecs, GpuScene& scene);
+    void setupRasterExit(ECS& ecs, GpuScene& scene);
+    void setupRasterLiquid(ECS& ecs, GpuScene& scene, TextureManager& textures);
+    void setupLit(ECS& ecs, GpuScene& scene, TextureManager& textures);
+    void setupCost(ECS& ecs, GpuScene& scene);
+    void setupActivation(ECS& ecs, GpuScene& scene);
+    void setupCull(ECS& ecs, GpuScene& scene, TextureManager& textures);
+    void setupPlanes(ECS& ecs, GpuScene& scene); // the plane, quad and partial-render scenes
 
     const TransparencyScenarioSpec spec_;
     std::string name_;
