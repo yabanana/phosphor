@@ -1,22 +1,20 @@
 # Punti aperti
 
-Che cosa resta dopo l'unione dei ticket 40a e 91. Un punto chiuso si cancella da qui: la storia è in Git. L'analisi completa da cui viene l'elenco è nella revisione 757cf1af (`findings.md`, `retired-checks.md`, `missed-thresholds.md`).
+Che cosa resta dopo l'unione dei ticket 40a, 60b, 79, 83 e 91. Un punto chiuso si cancella da qui: la storia è in Git. L'analisi completa da cui viene l'elenco è nella revisione 757cf1af (`findings.md`, `retired-checks.md`, `missed-thresholds.md`).
 
 ## Rilievi
 
-167 id in `../03-problemi.md`: 117 con il codice integrato, 27 aperti, 6 declinati, 17 senza intervento.
+167 id in `../03-problemi.md`: 123 con il codice integrato, 21 aperti, 6 declinati, 17 senza intervento.
 
 | Aperti | Ticket |
 |---|---|
 | L08-01, L09-04 | 45a |
 | L10-02 | 46 |
-| L06-01 | 60b |
 | L06-07, L06-08, L06-11 | 65, 65a |
 | L01-08, L01-11, L01-13 | 74, 74a |
 | L12-04, L12-06 | 75b |
-| L03-06, L03-08, L03-12 | 79 |
 | L08-13 | 81 |
-| L10-03, L10-10, L10-12 | 83 |
+| L10-12 | 83: resta il parametro ignorato di `transparentListRuns` |
 | L06-09 | 85, 85a |
 | L14-08, L14-10 | 93 |
 | L06-10, L09-07, L14-09 | 94 |

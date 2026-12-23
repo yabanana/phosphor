@@ -211,7 +211,8 @@ fi
 
 # --- 3. real watcher --------------------------------------------------------------
 dir=$(mktemp -d)
-trap 'rm -rf "$dir"' EXIT
+pid=
+trap '[[ -z "$pid" ]] || kill "$pid" 2>/dev/null || true; rm -rf "$dir"' EXIT  # the app has no frame limit of its own
 # The whole shader tree: material_shading.h includes materials/*.h (F15.2) and the forward modules include *.inc.
 cp -R "$repo_dir/shaders/." "$dir/"
 log="$out_dir/watcher.log"
@@ -219,7 +220,7 @@ log="$out_dir/watcher.log"
 await_line() { # pattern, seconds
     for ((i = 0; i < $2 * 10; ++i)); do
         if grep -q "$1" "$log"; then return; fi
-        if ! kill -0 "$pid" 2>/dev/null; then break; fi
+        if ! kill -0 "$pid" 2>/dev/null; then echo "watcher: the app ended before '$1'"; return; fi
         sleep 0.1
     done
     echo "watcher: no '$1' within $2 s"
@@ -238,6 +239,7 @@ sleep 1                                                          # frames with t
 kill "$pid" 2>/dev/null || true                                  # SDL turns SIGTERM into a normal quit
 status=0
 wait "$pid" || status=$?
+pid=
 # The failed build prints the compiler's diagnostics (expected here).
 n=$(unexpected "$log" '^\[ERROR\].*build failed|In file included from|forward\.metal:[0-9]+:[0-9]+: error|^this is not metal|^[[:space:]]*\^|errors? generated|^[[:space:]]*$')
 if [[ $status -eq 0 && $n -eq 0 ]] && grep -q 'build failed, pipelines unchanged' "$log" &&

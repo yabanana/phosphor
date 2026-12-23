@@ -41,8 +41,6 @@ OVERFLOW_TOKENS = ["--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"]
 CONTROL_LOG = ("[WARN] [2026-11-27 00:00:00] src/app/engine_f16_oit.cpp:36: Overflow passes: overflow skip not "
                "served (--debug-transparency-corrupt overflow-opaque); transparent instances are drawn opaque by this pass if the "
                "frame overflows\n")
-SKIP_LOG = ("[WARN] [2026-11-27 00:00:00] x.cpp:1: Visibility overflow fallback: overflow skip not served (skip pipeline not "
-            "final); transparent instances are drawn opaque by this pass if the frame overflows\n")
 
 A = [(0.1, 0.2, 0.3), (0.4, 0.5, 0.6), (0.7, 0.8, 0.9), (1.0, 1.0, 1.0)]
 A_CHANGED = [(0.1, 0.2, 0.3), (0.4, 0.5, 0.6), (0.7, 0.8, 0.9), (1.0, 1.0, 0.5)]
@@ -277,12 +275,12 @@ class Evaluators(Env):
         self.assertTrue(result["reason"].startswith("control:"), result["reason"])
         self.assertFalse(result["controls"]["overflow-opaque"]["fails_gate"])
         out, folder, spec = self.build()
-        self.path(out, "oit-planes-1", "@overflow", "engine.log").write_text(SKIP_LOG)
+        self.path(out, "oit-planes-1", "@overflow", "engine.log").write_text(CONTROL_LOG)
         result = self.evaluate("oit-planes-1@ovf", out, folder, spec)
         self.assertFalse(result["pass"])
         self.assertIn("of the rig logs", result["reason"])
         out, folder, spec = self.build()
-        self.path(out, "oit-planes-4/bg=1", "@overflow", "engine.log").write_text(SKIP_LOG)
+        self.path(out, "oit-planes-4/bg=1", "@overflow", "engine.log").write_text(CONTROL_LOG)
         result = self.evaluate("oit-planes-1@ovf", out, folder, spec)
         self.assertFalse(result["pass"])
         self.assertIn("of the background logs", result["reason"])
