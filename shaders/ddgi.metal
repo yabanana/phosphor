@@ -52,9 +52,6 @@ kernel void ddgi_trace(instance_acceleration_structure as [[buffer(0)]],
         }
     }
     if(!all(isfinite(L))) {L=0.0f;candidate.flags=0u;}
-    // Cache candidate keeps full outgoing Le+reflected radiance. Atlas removes
-    // Le at this first segment because F11 samples direct emissive separately.
-    if(candidate.flags&GI_SAMPLE_VALID) L=max(L-material.emissive,0.0f);
     output.radiance[0]=L.x;output.radiance[1]=L.y;output.radiance[2]=L.z;
     rays[tid]=output;candidates[tid]=candidate;
 }

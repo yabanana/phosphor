@@ -1,3 +1,4 @@
+#include "gi_common.h"
 #include "gi_cache_common.h"
 
 // Diffuse-only area-measure reconnection. Initial q_A = q_omega*cos_y/r^2.
@@ -110,7 +111,6 @@ kernel void gi_candidates(instance_acceleration_structure as [[buffer(0)]],
             if(dot(ny,-wi)<0.0f) ny=-ny;
             bool cached=(p.mode!=GI_MODE_DDGI) && giCacheLookup(y,ny,p,cache,L);
             if(!cached) L=giSecondaryRadiance(y,ny,material,as,ift,instances,p,lights,materials,textures,sampled,emissive,extra,seed,states,irradiance,moments);
-            L=max(L-material.emissive,0.0f); // first-segment Le belongs to direct F11
         } else L=0.0f;
     }
     r.M=1u; // even zero contribution/backface/miss counts as a sampled path
