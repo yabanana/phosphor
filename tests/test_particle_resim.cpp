@@ -41,12 +41,7 @@ ParticleResim::Params stepParams(float dt) {
 EntityID addEmitter(ECS& ecs, const ParticleEmitterComponent& c, glm::vec3 position, glm::quat rotation = glm::quat{1.0f, 0.0f, 0.0f, 0.0f},
                     glm::vec3 scale = glm::vec3{1.0f}) {
     const EntityID e = ecs.createEntity();
-    TransformComponent t;
-    t.position = position;
-    t.rotation = rotation;
-    t.scale    = scale;
-    t.updateMatrix();
-    ecs.addComponent(e, TransformComponent(t));
+    ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation, scale}.matrix()});
     ecs.addComponent(e, ParticleEmitterComponent(c));
     return e;
 }

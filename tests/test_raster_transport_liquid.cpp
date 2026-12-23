@@ -209,10 +209,8 @@ struct World {
     // An instance of the cube on library material `materialIndex`, or with its own MaterialComponent.
     EntityID instance(u32 materialIndex) {
         const EntityID e = ecs.createEntity();
-        TransformComponent xf{};
-        xf.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f);
-        xf.updateMatrix();
-        ecs.addComponent(e, TransformComponent(xf)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        ecs.addComponent(e, TransformComponent{
+            .worldMatrix = Trs{.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f)}.matrix()});
         MeshInstanceComponent mi{};
         mi.meshHandle    = mesh;
         mi.materialIndex = materialIndex;
@@ -656,7 +654,7 @@ TEST_CASE("F16 28 P4: material_shading.h's liquid block keys the absorption on b
     CHECK_FALSE(blockOk(damage(raw, "#else\n        const float3 absorption = volThickness > 0.0f ?", "#else\n        const float3 absorption = volThickness >= 0.0f ?")));
 }
 
-TEST_CASE("F16 28 P5: the store produces the flag and counts the liquid, the glass lane sets the Liquid bit") {
+TEST_CASE("F16 28 P5: the store counts the liquid, the glass lane sets the Liquid bit") {
     const std::string storeCpp = codeOf("src/renderer/scene_store.cpp");
     const std::string storeH   = codeOf("src/renderer/scene_store.h");
     const std::string glass    = codeOf("src/app/engine_f16_glass.cpp");
@@ -668,9 +666,7 @@ TEST_CASE("F16 28 P5: the store produces the flag and counts the liquid, the gla
         return true;
     };
     const auto storeOk = [&eachOnce](const std::string& cpp, const std::string& h) {
-        return eachOnce(cpp, {"gm.flags=(gm.flags&~(MATERIAL_FEATURES_ALL<<MATERIAL_FEATURE_SHIFT))|(mask<<MATERIAL_FEATURE_SHIFT);if(desc&&sceneDepthThickness(*desc))gm.flags|=MATERIAL_FLAG_SCENE_THICKNESS;",
-                              "exp.flags=(exp.flags&~(MATERIAL_FEATURES_ALL<<MATERIAL_FEATURE_SHIFT))|(mask<<MATERIAL_FEATURE_SHIFT);if(desc&&sceneDepthThickness(*desc))exp.flags|=MATERIAL_FLAG_SCENE_THICKNESS;",
-                              "[[nodiscard]]boolroutedLiquid(constGPUMaterial&m)const{returnrouted(m)&&rasterTransportLiquid(m.flags);}",
+        return eachOnce(cpp, {"[[nodiscard]]boolroutedLiquid(constGPUMaterial&m)const{returnrouted(m)&&rasterTransportLiquid(m.flags);}",
                               "if(routedLiquid(materials_[m]))++lqInstances_;", "if(routedLiquid(materials_[m]))--lqInstances_;",
                               "if(lqInstances!=lqInstances_)return;", "u32SceneStore::liquidInstances()const{returnimpl_->lqInstances_;}"}) &&
                countOf(h, "u32liquidInstances()const;") == 1u;
@@ -683,8 +679,7 @@ TEST_CASE("F16 28 P5: the store produces the flag and counts the liquid, the gla
     CHECK(storeOk(storeCpp, storeH));
     CHECK(glassOk(glass));
 
-    // Canaries: no producer; the wrong consumer bit; the count not maintained.
-    CHECK_FALSE(storeOk(damage(storeCpp, "if(desc&&sceneDepthThickness(*desc))gm.flags|=MATERIAL_FLAG_SCENE_THICKNESS;", ""), storeH));
+    // Canaries: the wrong consumer bit; the count not maintained.  (The flag itself is checked by rf.78.flag_table.)
     CHECK_FALSE(glassOk(damage(glass, "consumers|=OpaqueDepthCopy::Liquid;", "consumers|=OpaqueDepthCopy::RasterVolume;")));
     CHECK_FALSE(storeOk(damage(storeCpp, "if(routedLiquid(materials_[m]))++lqInstances_;", ""), storeH));
 }

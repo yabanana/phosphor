@@ -9,7 +9,7 @@
 // forward_fs's raw derivatives meet).  The backend evaluates the two forms differently at mip-boundary texels (G43: filtered alpha
 // 2^-12 against 0), so a blended cut-out agrees with its opaque alpha test only when it samples its coverage alpha in the same form.
 // The CPU sets TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT from the predicate that selects the opaque entry points (opaqueLightingReceivers,
-// core/launch_options.h); --debug-transparency-corrupt footprint-lit forces it (the negative control of gate 43's legacy variant).
+// options/launch_options.h); --debug-transparency-corrupt footprint-lit forces it (the negative control of gate 43's legacy variant).
 //
 // Both configurations shade (every material sample) with the derivatives scaled by exp2(mipBias).  Under legacy lighting the coverage
 // alpha is visibility_alpha_fs's expression: the base colour's alpha sampled with the implicit LOD and bias(mipBias) through the same

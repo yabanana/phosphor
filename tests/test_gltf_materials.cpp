@@ -118,10 +118,8 @@ TEST_CASE("glTF materials: KHR_materials_clearcoat") {
         CHECK(c.normalScale == doctest::Approx(0.6f));
         // clearcoatTexture.r, clearcoatRoughnessTexture.g, normal map; all linear.
         CHECK(c.factorTexture.index == 101u);
-        CHECK(c.factorTexture.channel == TextureChannel::R);
         CHECK(c.factorTexture.colorSpace == TextureColorSpace::Linear);
         CHECK(c.roughnessTexture.index == 102u);
-        CHECK(c.roughnessTexture.channel == TextureChannel::G);
         CHECK(c.roughnessTexture.colorSpace == TextureColorSpace::Linear);
         CHECK(c.normalTexture.index == 103u);
         CHECK(c.normalTexture.colorSpace == TextureColorSpace::Linear);
@@ -144,9 +142,7 @@ TEST_CASE("glTF materials: KHR_materials_sheen") {
     CHECK(s.roughness == doctest::Approx(0.4f));
     // sheenColorTexture.rgb is sRGB-encoded, sheenRoughnessTexture.a is linear.
     CHECK(s.colorTexture.colorSpace == TextureColorSpace::SRGB);
-    CHECK(s.colorTexture.channel == TextureChannel::Rgb);
     CHECK(s.roughnessTexture.colorSpace == TextureColorSpace::Linear);
-    CHECK(s.roughnessTexture.channel == TextureChannel::A);
     CHECK(featureMask(d.description) == featureBit(MaterialFeature::Sheen));
 
     // Default sheen colour is zero: the layer is disabled.
@@ -159,7 +155,6 @@ TEST_CASE("glTF materials: KHR_materials_anisotropy") {
     const auto& a = *p.description.anisotropy;
     CHECK(a.strength == doctest::Approx(0.5f));
     CHECK(a.rotation == doctest::Approx(1.5f));
-    CHECK(a.texture.channel == TextureChannel::Rgb); // rg direction, b strength
     CHECK(a.texture.colorSpace == TextureColorSpace::Linear);
     CHECK(featureMask(p.description) == featureBit(MaterialFeature::Anisotropy));
 
@@ -172,7 +167,6 @@ TEST_CASE("glTF materials: KHR_materials_transmission and volume") {
     const auto t = parseOne(withExt("KHR_materials_transmission",
                                     R"({"transmissionFactor":0.9,"transmissionTexture":{"index":4}})"));
     CHECK(t.description.transmission->factor == doctest::Approx(0.9f));
-    CHECK(t.description.transmission->texture.channel == TextureChannel::R);
     CHECK(t.description.transmission->texture.colorSpace == TextureColorSpace::Linear);
 
     // volume defaults: thickness 0, attenuationColor [1,1,1], attenuationDistance +inf.
@@ -189,7 +183,6 @@ TEST_CASE("glTF materials: KHR_materials_transmission and volume") {
     CHECK(vol.thickness == doctest::Approx(0.5f));
     CHECK(vol.attenuationColor[1] == doctest::Approx(0.5f));
     CHECK(vol.attenuationDistance == doctest::Approx(0.25f));
-    CHECK(vol.thicknessTexture.channel == TextureChannel::G); // thicknessTexture.g, linear
     CHECK(vol.thicknessTexture.colorSpace == TextureColorSpace::Linear);
     CHECK(featureMask(v.description) ==
           (featureBit(MaterialFeature::Transmission) | featureBit(MaterialFeature::Volume)));
@@ -216,9 +209,7 @@ TEST_CASE("glTF materials: KHR_materials_ior and KHR_materials_specular") {
     CHECK(s.specularFactor == doctest::Approx(0.5f));
     CHECK(s.specularColor[0] == doctest::Approx(2.0f)); // may exceed 1
     // specularTexture.a linear; specularColorTexture.rgb sRGB.
-    CHECK(s.specularTexture.channel == TextureChannel::A);
     CHECK(s.specularTexture.colorSpace == TextureColorSpace::Linear);
-    CHECK(s.specularColorTexture.channel == TextureChannel::Rgb);
     CHECK(s.specularColorTexture.colorSpace == TextureColorSpace::SRGB);
     CHECK(featureMask(p.description) == featureBit(MaterialFeature::SpecularIor));
     CHECK(p.info.warnings.empty());
@@ -269,8 +260,6 @@ TEST_CASE("glTF materials: KHR_materials_iridescence") {
     CHECK(i.ior == doctest::Approx(1.8f));
     CHECK(i.thicknessMin == doctest::Approx(200.0f));
     CHECK(i.thicknessMax == doctest::Approx(800.0f));
-    CHECK(i.factorTexture.channel == TextureChannel::R);
-    CHECK(i.thicknessTexture.channel == TextureChannel::G);
     CHECK(i.factorTexture.colorSpace == TextureColorSpace::Linear);
     CHECK(i.thicknessTexture.colorSpace == TextureColorSpace::Linear);
     CHECK(featureMask(p.description) == featureBit(MaterialFeature::Iridescence));
@@ -313,9 +302,7 @@ TEST_CASE("glTF materials: KHR_materials_diffuse_transmission (release candidate
     CHECK(s.weight == doctest::Approx(0.6f));
     CHECK(s.color[1] == doctest::Approx(0.5f));
     // diffuseTransmissionTexture.a linear, diffuseTransmissionColorTexture.rgb sRGB.
-    CHECK(s.weightTexture.channel == TextureChannel::A);
     CHECK(s.weightTexture.colorSpace == TextureColorSpace::Linear);
-    CHECK(s.colorTexture.channel == TextureChannel::Rgb);
     CHECK(s.colorTexture.colorSpace == TextureColorSpace::SRGB);
     CHECK_FALSE(s.draft.has_value());
     CHECK(featureMask(p.description) == featureBit(MaterialFeature::Subsurface));
@@ -358,7 +345,6 @@ TEST_CASE("glTF materials: draft KHR_materials_scatter (PR 2579 at a6cd5b4)") {
         CHECK(s.color[1] == doctest::Approx(0.6f));
         CHECK(s.color[2] == doctest::Approx(0.3f));
         CHECK(s.anisotropy == doctest::Approx(0.25f));
-        CHECK(s.weightTexture.channel == TextureChannel::A);
         CHECK(s.colorTexture.colorSpace == TextureColorSpace::SRGB);
         CHECK(p.info.warnings.empty());
         CHECK((featureMask(p.description) & featureBit(MaterialFeature::Subsurface)) != 0u);
@@ -598,6 +584,34 @@ TEST_CASE("glTF materials: a supplied tangent frame follows a baked uniform tran
     CHECK(same[0] == glm::vec4(X, -1.0f));
 }
 
+TEST_CASE("glTF materials: the scatter draft is reported unsupported and refused when required") {
+    const auto subsurfaceLevel = [](const GltfMaterialParse& p) {
+        for (const auto& f : buildSupportReport(p.description, p.info).features)
+            if (f.feature == "subsurface") return f.level;
+        FAIL("no subsurface entry");
+        return SupportLevel::Implemented;
+    };
+    const std::string thin = R"("KHR_materials_transmission":{"transmissionFactor":1},
+        "KHR_materials_scatter":{"scatterStrengthFactor":1})";
+    const std::string volumetric = thin + R"(,"KHR_materials_volume":{"thicknessFactor":1})";
+    for (const std::string& extensions : {thin, volumetric}) {
+        CAPTURE(extensions);
+        const std::string material = R"({"extensions":{)" + extensions + "}}";
+        CHECK(subsurfaceLevel(parseOne(material)) == SupportLevel::Unsupported);
+        CHECK(unsupportedRequiredExtensions(modelWithMaterial(material, R"("extensionsUsed":["KHR_materials_scatter"],)")).empty());
+        const auto bad = unsupportedRequiredExtensions(
+            modelWithMaterial(material, R"("extensionsRequired":["KHR_materials_scatter"],)"));
+        REQUIRE(bad.size() == 1);
+        CHECK(bad[0].name == "KHR_materials_scatter");
+        CHECK(bad[0].reason == "parsed, but its feature is not rendered yet");
+    }
+    // Diffuse transmission shares the subsurface feature and is drawn, in both modes.
+    auto drawn = parseOne(withExt("KHR_materials_diffuse_transmission", R"({"diffuseTransmissionFactor":1})"));
+    CHECK(subsurfaceLevel(drawn) == SupportLevel::Approximated);
+    drawn.description.subsurface->mode = SubsurfaceMode::Volumetric;
+    CHECK(subsurfaceLevel(drawn) == SupportLevel::Approximated);
+}
+
 TEST_CASE("glTF extensions: required extensions must be rendered, not merely parsed, or the asset is refused") {
     const std::string irid = R"({"asset":{"version":"2.0"},
         "extensionsUsed":["KHR_materials_transmission"],"extensionsRequired":["KHR_materials_transmission"]})";
@@ -628,8 +642,7 @@ TEST_CASE("glTF extensions: required extensions must be rendered, not merely par
             {"KHR_materials_transmission", MaterialFeature::Transmission}, {"KHR_materials_volume", MaterialFeature::Volume},
             {"KHR_materials_ior", MaterialFeature::SpecularIor}, {"KHR_materials_specular", MaterialFeature::SpecularIor},
             {"KHR_materials_iridescence", MaterialFeature::Iridescence},
-            {"KHR_materials_diffuse_transmission", MaterialFeature::Subsurface},
-            {"KHR_materials_scatter", MaterialFeature::Subsurface}};
+            {"KHR_materials_diffuse_transmission", MaterialFeature::Subsurface}};
         for (const Case& c : cases) {
             MaterialSupportTable table = currentSupportTable();
             // (ior/specular are approximated since F15.1 ticket 05: reset the entry under test)
@@ -638,6 +651,9 @@ TEST_CASE("glTF extensions: required extensions must be rendered, not merely par
             table.features[static_cast<size_t>(c.feature)].level = SupportLevel::Implemented;
             CHECK_MESSAGE(isExtensionRendered(c.name, table), c.name);
         }
+        MaterialSupportTable scatter = currentSupportTable(); // the draft has its own entry, not the subsurface one
+        scatter.scatterDraft.level = SupportLevel::Implemented;
+        CHECK(isExtensionRendered("KHR_materials_scatter", scatter));
     }
     SUBCASE("emissive strength and a uniform texture transform are rendered today") {
         const auto m = loadModel(R"({"asset":{"version":"2.0"},
@@ -700,23 +716,22 @@ TEST_CASE("support report: summary line, detail and JSON") {
     const std::vector<std::string> assetUnknown = {"KHR_materials_variants"};
     const std::string line = formatSupportSummary(reports, assetUnknown);
     CHECK(line.rfind("MATERIALS count=2 base=[implemented(2)] ", 0) == 0);
-    CHECK(line.find("implemented=0 approximated=3 unsupported=0") != std::string::npos); // clearcoat (ticket 09), thin subsurface (ticket 16) and transmission (ticket 13) are approximated
+    CHECK(line.find("implemented=0 approximated=2 unsupported=1") != std::string::npos); // clearcoat and transmission; the scatter draft
     CHECK(line.find("encodings=[]") != std::string::npos);
     CHECK(line.find("clearcoat:approximated(1)") != std::string::npos);
-    CHECK(line.find("subsurface:approximated(1)") != std::string::npos);
+    CHECK(line.find("subsurface:unsupported(1)") != std::string::npos);
     CHECK(line.find("KHR_materials_variants") != std::string::npos);
     CHECK(line.find("EXT_vendor_thing") != std::string::npos); // F16 ticket 29: a material's unknown extension (dispersion is parsed)
 
     const std::string detail = formatSupportDetail(reports[0]);
     CHECK(detail.find("'paint'") != std::string::npos);
-    CHECK(detail.find("subsurface=approximated(thin_mode_only;") != std::string::npos);
-    CHECK(detail.find("[draft]") != std::string::npos);
+    CHECK(detail.find("subsurface=unsupported[draft]") != std::string::npos);
 
     const auto json = nlohmann::json::parse(supportToJson(reports, assetUnknown));
     CHECK(json.at("count") == 2);
     CHECK(json.at("schema") == "phosphor.materials.v3");
-    CHECK(json.at("features").at("unsupported") == 0);
-    CHECK(json.at("features").at("approximated") == 3);
+    CHECK(json.at("features").at("unsupported") == 1);
+    CHECK(json.at("features").at("approximated") == 2);
     CHECK(json.at("features").at("implemented") == 0);
     CHECK(json.at("base").at("implemented") == 2);
     CHECK(json.at("encodings").at("implemented") == 0);
@@ -727,7 +742,7 @@ TEST_CASE("support report: summary line, detail and JSON") {
     for (const auto& f : json.at("materials").at(0).at("features"))
         if (f.at("feature") == "subsurface") {
             CHECK(f.at("label") == "draft");
-            CHECK(f.at("support") == "approximated");
+            CHECK(f.at("support") == "unsupported");
             sawDraft = true;
         }
     CHECK(sawDraft);

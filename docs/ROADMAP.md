@@ -541,7 +541,7 @@ M3. [Consegna](F9_HANDOFF.md), [dati](results/F9-M5Max-2026-10-07.json).
 - [ ] F10.2 Ombre RT del sole con penombra fisica (1 raggio + denoise)
 - [ ] F10.3 Ombre RT per luci locali integrate con ReSTIR
 - [ ] F10.4 Contact shadow in screen space per i dettagli fini
-- [ ] F10.5 Cache delle ombre statiche (aggiornamento solo delle regioni cambiate)
+- [ ] F10.5 Cache delle ombre statiche (aggiornamento solo delle regioni cambiate) — misurata e scartata (`docs/opt-log.md`, 2026-12-22)
 
 ## F11 — Migliaia di luci [AAA]
 

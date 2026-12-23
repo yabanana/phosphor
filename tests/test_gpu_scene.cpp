@@ -186,8 +186,8 @@ TEST_CASE("GpuScene::setMaterialDescription: a removed texture binds the documen
     scene.addMaterial(texturedMaterial(), describedWithAllTextures(), "m", MaterialSupportReport{});
 
     MaterialDescription edited = describedWithAllTextures();
-    edited.base.normalTexture = textureSlot(TextureColorSpace::Linear, TextureChannel::Rgb); // removed
-    edited.base.emissiveTexture = textureSlot(TextureColorSpace::SRGB, TextureChannel::Rgb); // removed
+    edited.base.normalTexture = textureSlot(TextureColorSpace::Linear); // removed
+    edited.base.emissiveTexture = textureSlot(TextureColorSpace::SRGB); // removed
     REQUIRE(scene.setMaterialDescription(0, edited));
     const GPUMaterial& g = scene.materials()[0];
     CHECK(g.normalTex == kNormal);

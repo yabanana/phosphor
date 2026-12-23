@@ -81,7 +81,7 @@ std::array<double, 3> curveReference(u32 sample, u32 curve, double headroom) {
 PostProcessor::PostProcessor(MetalContext &c, PipelineCache &p, const Options &o)
     : context_(c), pipelines_(p), options_(o) {
     if (o.physicalFloat32 && o.temporal)
-        throw std::invalid_argument("Physical Float32 lighting requires native or denoised reconstruction; standard temporal ABI is RGBA16");
+        throw std::invalid_argument("Physical Float32 lighting requires native reconstruction; standard temporal ABI is RGBA16");
     if (!o.views || o.views > HistoryRegistry::MaxViews)
         throw std::invalid_argument("Invalid temporal view count");
     clear_ = p.request(kernel("exposure_clear"));
@@ -297,7 +297,6 @@ bool PostProcessor::temporalReady() const {
            (usesWorker() ? views_[view_].worker && views_[view_].worker->ready() : bool(views_[view_].scaler));
 }
 const char *PostProcessor::effectiveUpscaler() const {
-    if(externalReconstruction_)return "denoised";
     return temporalReady() ? (usesWorker() ? "metalfx-temporal-isolated" : "metalfx-temporal") : "native-spatial";
 }
 float PostProcessor::lastExposure() const {
@@ -500,7 +499,7 @@ u64 PostProcessor::workerBridgeBytes() const {
     return TemporalWorker::mappedBytes();
 }
 rg::TextureRef PostProcessor::addToGraph(rg::RenderGraph &g, VisibilityRenderer &scene, rg::TextureRef drawable,
-                                         rg::Format format,rg::TextureRef reconstructed) {
+                                         rg::Format format) {
     using namespace rg;
     input_ = scene.color();
     const auto inputFormat=g.resources().at(input_.resource).texture.format;
@@ -518,8 +517,7 @@ rg::TextureRef PostProcessor::addToGraph(rg::RenderGraph &g, VisibilityRenderer 
     histogramRef_ = g.importBuffer("Luminance histogram", {256 * sizeof(u32)}, ImportPerFrame);
     stateRef_ = g.importBuffer("Exposure and temporal state per view", {16}, ImportContentsDefined | ImportOutput);
     exposure_ = g.importTexture("Exposure", {Format::R16Float, 1, 1}, ImportOutput);
-    externalReconstruction_=reconstructed.valid();
-    output_ = externalReconstruction_?reconstructed:g.importTexture("Reconstructed HDR",
+    output_ = g.importTexture("Reconstructed HDR",
         {options_.physicalFloat32?Format::RGBA32Float:Format::RGBA16Float, width_, height_}, ImportOutput | ImportPerFrame);
     g.addPass(
         "Histogram clear", PassType::Compute,
@@ -563,8 +561,7 @@ rg::TextureRef PostProcessor::addToGraph(rg::RenderGraph &g, VisibilityRenderer 
             enc->setArgumentTable(tables_[2]);
             enc->dispatchThreadgroups(MTL::Size::Make(1, 1, 1), MTL::Size::Make(256, 1, 1));
         });
-    if(externalReconstruction_) output_=reconstructed;
-    else g.addPass(
+    g.addPass(
         "Temporal reconstruction", PassType::External,
         [&](PassBuilder &b) {
             if (usesWorker()) {
@@ -655,7 +652,7 @@ rg::TextureRef PostProcessor::addSDRCapture(rg::RenderGraph &g, rg::TextureRef d
 void PostProcessor::bindFrame(MetalGraphExecutor &e) {
     if (usesWorker())
         e.bindBuffer(workerBridge_, views_[view_].workerBuffer);
-    if(!externalReconstruction_)e.bindTexture(output_, slots_[slot_].output);
+    e.bindTexture(output_, slots_[slot_].output);
     e.bindTexture(exposure_, views_[view_].exposure);
 }
 } // namespace phosphor

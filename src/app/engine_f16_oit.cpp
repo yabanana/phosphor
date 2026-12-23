@@ -10,7 +10,6 @@
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/opaque_pyramid.h" // F16 ticket 26
 #include "platform/metal/opaque_depth_copy.h" // F16 ticket 27b
-#include "platform/metal/metalfx_denoise.h"
 #include "platform/metal/particle_passes.h" // F16 ticket 33b
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/reflection_passes.h" // F16.46 (WP UNION): f16UnionOwnersReady
@@ -85,7 +84,7 @@ void Engine::initF16Oit() {
             std::fflush(stdout);
             exitCode_ = 1;
             running_ = false;
-            captureGuardFailed_ = true; // run() returns before the first frame (the F16 ticket 03 guard path)
+            startupRefused_ = true;
             return;
         }
     }
@@ -247,7 +246,7 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight, float mip
         params.shadowParamsAddress = shadows_->readResources().params; // F16 ticket 15a: TF_SHADOW of the RT pair
     }
     params.sunRay = transparency_->sunRay(); // F16 ticket 15a: TRANSPARENCY_PARAM_SUN_RT (transparencyLitParams)
-    params.reactive = transparencyReactiveMode(options_.temporalUpscale, denoised_ && denoised_->ready(), options_.debugTransparencyCorrupt); // F16 ticket 20a
+    params.reactive = transparencyReactiveMode(options_.temporalUpscale, options_.debugTransparencyCorrupt); // F16 ticket 20a
     params.sunCsm = transparency_->sunCsm(); // F16 ticket 15b: TRANSPARENCY_PARAM_SUN_CSM (transparencyLitParams)
     params.gi = transparency_->giLookup(); // F16 ticket 16: TRANSPARENCY_PARAM_GI (transparencyLitParams)
     params.pyramidLevels = opaquePyramid_ ? opaquePyramid_->levels() : 0u; // F16 ticket 26: GPUTransparencyParams::pyramidLevels (0 while absent)
@@ -645,21 +644,6 @@ void Engine::prepareF16OverflowSkip() {
     visibility_->setTransparentOverflowSkip(skip, control, wanted, bits);
     if (shadows_) shadows_->setTransparentOverflowSkip(skip, control, wanted, bits);
     if (directLighting_) directLighting_->setTransparentOverflowSkip(skip, control, wanted, bits);
-}
-
-MeshletCheckResult Engine::checkF16OverflowSkip(MeshletCheckResult r) const {
-    if (!mesh_ || !visibility_) return r; // the mesh-forward path: the base line, byte for byte
-    OverflowSkipFrame frame;
-    frame.skip = overflowSkipRuns(mesh_->transparentListEnabled(), options_.debugMeshlets);
-    const auto pass = [&frame](bool served, const char* name) {
-        ++frame.passes;
-        if (served) ++frame.served;
-        else frame.missing += (frame.missing.empty() ? "" : ", ") + std::string(name);
-    };
-    pass(visibility_->transparentOverflowServed(), OVERFLOW_PASS_FALLBACK);
-    if (shadows_) pass(shadows_->transparentOverflowServed(), OVERFLOW_PASS_RECEIVER_PREPASS);
-    if (directLighting_) pass(directLighting_->transparentOverflowServed(), OVERFLOW_PASS_MATERIAL_RECEIVERS);
-    return withOverflowSkipCheck(std::move(r), frame);
 }
 
 } // namespace phosphor

@@ -1,7 +1,7 @@
 // The F16 rules between command-line options, one section per lane between the paired `// F16 section: <lane> begin|end` lines
 // (the format `tools/f16_ticket_ready.py` reads for `allow_section`).  The options themselves are rows of launch_options.cpp.
 
-#include "core/launch_options_f16.h"
+#include "options/launch_options_f16.h"
 #include "testbench/scenario_catalogue.h"
 
 #include <array>
@@ -38,8 +38,6 @@ static bool validateTransparencyLane(const LaunchOptions& o, std::string& error)
         return refuse(error, "--transmission probes is refused with --rt on (the RT transport serves: use rt or auto)");
     if (o.transmission == TransmissionTransport::Raster) {
         if (off) return refuse(error, "--transmission raster is refused with --transparency off");
-        if (o.lightingDenoise == LightingDenoiseMode::MetalFX)
-            return refuse(error, "--transmission raster is refused with --lighting-denoise metalfx (the raster transport is not validated under the denoised reconstruction)");
         if (!o.visibility) return refuse(error, "--transmission raster requires --render-path visibility");
     }
     if (!o.debugTransmissionRoute && o.transmission != TransmissionTransport::Raster)
@@ -84,9 +82,7 @@ static bool validateTransparencyLane(const LaunchOptions& o, std::string& error)
                                          " requires --temporal-views 1 (one lag target serves one view)");
             break;
         case TRANSPARENCY_CORRUPT_REACTIVE_OFF:
-            // 20a's denoised gate runs --lighting-denoise metalfx (OIT review M2).
-            if (!o.temporalUpscale && o.lightingDenoise != LightingDenoiseMode::MetalFX)
-                return refuse(error, "--debug-transparency-corrupt reactive-off requires --upscaler temporal or --lighting-denoise metalfx");
+            if (!o.temporalUpscale) return refuse(error, "--debug-transparency-corrupt reactive-off requires --upscaler temporal");
             break;
         case TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1:
             if (!o.temporalUpscale) return refuse(error, "--debug-transparency-corrupt reactive-limit-1 requires --upscaler temporal");
@@ -109,8 +105,6 @@ static bool validateTransparencyLane(const LaunchOptions& o, std::string& error)
 
     if (o.debugOpaquePyramid) {
         if (!needsModule(true, "--debug-opaque-pyramid")) return false;
-        if (o.lightingDenoise == LightingDenoiseMode::MetalFX)
-            return refuse(error, "--debug-opaque-pyramid is refused with --lighting-denoise metalfx (the raster transport is refused there)");
     }
     if (o.debugOpaquePyramidCorrupt != OPAQUE_PYRAMID_CORRUPT_NONE && off)
         return refuse(error, "--debug-opaque-pyramid-corrupt is refused with --transparency off");
@@ -144,9 +138,9 @@ bool transparencyToggleAccepted(std::string_view scenario, bool hasToggleTarget)
 // ---- F16 section: particles begin ------------------------------------------------------------------------------------------
 // --particles, --particle-capacity, --particle-sort, --debug-particles, --debug-particles-corrupt, --debug-particles-dump.
 
-static bool validateParticlesLane(const LaunchOptions& o, std::string& error) {
-    if (o.particleCapacityGiven && !o.particles) return refuse(error, "--particle-capacity is refused with --particles off");
-    if (o.particleSortGiven && !o.particles) return refuse(error, "--particle-sort is refused with --particles off");
+static bool validateParticlesLane(const LaunchOptions& o, const GivenParticleOptions& given, std::string& error) {
+    if (given.capacity && !o.particles) return refuse(error, "--particle-capacity is refused with --particles off");
+    if (given.sort && !o.particles) return refuse(error, "--particle-sort is refused with --particles off");
     if (o.debugParticles != 0) {
         // With --transparency off no particles exist (glass review m10): the self-check has nothing to check.
         if (!o.particles) return refuse(error, "--debug-particles is refused with --particles off");
@@ -185,34 +179,17 @@ static bool validateDecalsLane(const LaunchOptions& o, std::string& error) {
 // ---- F16 section: decals end -----------------------------------------------------------------------------------------------
 
 // ---- F16 section: capture begin --------------------------------------------------------------------------------------------
-// --capture-linear-level and the capture-signal ids 13-20 (names, refusals).
-
-struct CaptureSignalName {
-    u32              id;
-    std::string_view name;
-};
-
-constexpr std::array<CaptureSignalName, 8> kCaptureSignals{{
-    {CAPTURE_SIGNAL_OPAQUE, "opaque"},
-    {CAPTURE_SIGNAL_OPAQUE_PYRAMID, "opaque-pyramid"},
-    {CAPTURE_SIGNAL_OPAQUE_DEPTH, "opaque-depth"},
-    {CAPTURE_SIGNAL_GUIDE_ALBEDO, "guide-albedo"},
-    {CAPTURE_SIGNAL_GUIDE_NORMAL, "guide-normal"},
-    {CAPTURE_SIGNAL_GUIDE_MATERIAL, "guide-material"},
-    {CAPTURE_SIGNAL_GUIDE_EMISSION, "guide-emission"},
-    {CAPTURE_SIGNAL_RESOLVE_NORMAL, "resolve-normal"},
-}};
+// --capture-linear-level and the refusals of the capture-signal ids 13-20.
 
 static bool validateCaptureLane(const LaunchOptions& o, std::string& error) {
     const u32 id = o.captureLinearSignal;
     if (o.captureLinearLevel != 0 && id != CAPTURE_SIGNAL_OPAQUE_PYRAMID)
         return refuse(error, "--capture-linear-level requires --capture-linear-signal opaque-pyramid");
-    const char* name = f16CaptureSignalName(id);
-    if (!name) return true;
     if (id >= CAPTURE_SIGNAL_OPAQUE && id <= CAPTURE_SIGNAL_OPAQUE_DEPTH) {
+        const std::string name(CAPTURE_SIGNALS[id].name);
         // The opaque colour pyramid and depth copy belong to the transparency module of the visibility path.
-        if (!o.visibility) return refuse(error, std::string("--capture-linear-signal ") + name + " requires --render-path visibility");
-        if (!o.transparency) return refuse(error, std::string("--capture-linear-signal ") + name + " is refused with --transparency off");
+        if (!o.visibility) return refuse(error, "--capture-linear-signal " + name + " requires --render-path visibility");
+        if (!o.transparency) return refuse(error, "--capture-linear-signal " + name + " is refused with --transparency off");
     }
     if (id >= CAPTURE_SIGNAL_GUIDE_ALBEDO && id <= CAPTURE_SIGNAL_GUIDE_EMISSION) {
         if (!needsDirectLightingPasses(o))
@@ -223,22 +200,6 @@ static bool validateCaptureLane(const LaunchOptions& o, std::string& error) {
     return true;
 }
 
-std::optional<u32> f16CaptureSignalId(std::string_view name) {
-    for (const CaptureSignalName& entry : kCaptureSignals)
-        if (entry.name == name) return entry.id;
-    return std::nullopt;
-}
-
-const char* f16CaptureSignalName(u32 id) {
-    // The table's names are string literals: the data pointer is NUL terminated.
-    for (const CaptureSignalName& entry : kCaptureSignals)
-        if (entry.id == id) return entry.name.data();
-    return nullptr;
-}
-
-bool f16CaptureSignalHasProducer(u32 id) {
-    return id >= CAPTURE_SIGNAL_OPAQUE && id <= CAPTURE_SIGNAL_RESOLVE_NORMAL; // 23: 13, 14; 23b: 15; 38a: 16-20
-}
 // ---- F16 section: capture end ----------------------------------------------------------------------------------------------
 
 // ---- F16 section: export begin ---------------------------------------------------------------------------------------------
@@ -252,13 +213,10 @@ static bool validateExportLane(const LaunchOptions& o, std::string& error) {
 }
 // ---- F16 section: export end -----------------------------------------------------------------------------------------------
 
-bool validateF16Options(const LaunchOptions& o, std::string& error) {
-    using Validator = bool (*)(const LaunchOptions&, std::string&);
-    constexpr std::array<Validator, 5> lanes{validateTransparencyLane, validateParticlesLane, validateDecalsLane, validateCaptureLane,
-                                             validateExportLane};
-    for (const Validator lane : lanes)
-        if (!lane(o, error)) return false;
-    return true;
+bool validateF16Options(const LaunchOptions& o, const GivenParticleOptions& given, std::string& error) {
+    // The order of the lanes decides which of several refusals is reported.
+    return validateTransparencyLane(o, error) && validateParticlesLane(o, given, error) && validateDecalsLane(o, error) &&
+           validateCaptureLane(o, error) && validateExportLane(o, error);
 }
 
 } // namespace phosphor

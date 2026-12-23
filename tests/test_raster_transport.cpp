@@ -7,7 +7,7 @@
 // Every expected value is typed from ticket 25 / decision 07 / brief 26, never produced by the code under test.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h" // F16.43 decision C: opaqueLightingReceivers
+#include "options/launch_options.h" // F16.43 decision C: opaqueLightingReceivers
 #include "pipeline/pipeline_desc.h"
 #include "renderer/gpu_types.h"
 #include "renderer/oit_composite_math.h"

@@ -50,8 +50,10 @@ class QualityCLI(unittest.TestCase):
 
     def test_block_new_portability_violation_and_preserve_known_debt(self):
         self.write("src/core/b.h", "#include <Metal/Metal.hpp>\n")
+        self.write("src/options/o.h", "#include <Metal/Metal.hpp>\n")
         report = self.cli("review", expected=1)
-        self.assertIn("architecture.apple-in-core", {f["rule"] for f in report["findings"]})
+        self.assertEqual({f["path"] for f in report["findings"] if f["rule"] == "architecture.apple-in-core"},
+                         {"src/core/b.h", "src/options/o.h"})
         self.git("add", "src")
         self.git("-c", "user.name=Test", "-c", "user.email=t@example.org", "commit", "-qm", "legacy")
         self.write("src/core/b.h", "\n#include <Metal/Metal.hpp>\n")

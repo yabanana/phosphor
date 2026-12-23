@@ -1,12 +1,12 @@
 #pragma once
 
-#include "core/launch_options.h"
 #include "core/types.h"
 #include "pipeline/pipeline_registry.h"
 #include "platform/metal/feature_pipelines.h"
 #include "platform/metal/hiz_builder.h"
 #include "platform/metal/metal_context.h"
 #include "renderer/gpu_types.h"
+#include "renderer/render_modes.h"
 #include "renderer/transparent_kernel_sets.h"
 #include "renderer/transparent_list.h" // F16 closure (OIT5): TransparentOrderBound
 #include "rendergraph/render_graph.h"

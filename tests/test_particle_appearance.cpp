@@ -4,9 +4,9 @@
 
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/emitter_table.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
@@ -661,7 +661,7 @@ TEST_CASE("F16 33a f: the launcher accepts the image and count runs") {
         const bool    ok = parseArgs(imageRun(scene), options, error);
         CHECK_MESSAGE(ok, error);
         if (ok) {
-            CHECK(particleOrderMode(options) == ParticleOrderMode::Sorted);
+            CHECK(particleOrderMode(options.particleSort) == ParticleOrderMode::Sorted);
             CHECK(options.particles);
         }
         LaunchOptions background;
@@ -675,7 +675,7 @@ TEST_CASE("F16 33a f: the launcher accepts the image and count runs") {
         std::string   error;
         const bool    ok = parseArgs(countRun(control), options, error);
         CHECK_MESSAGE(ok, error);
-        if (ok) CHECK(particleOrderMode(options) == ParticleOrderMode::Sorted);
+        if (ok) CHECK(particleOrderMode(options.particleSort) == ParticleOrderMode::Sorted);
     }
     // The control: the background run keeps no particle option (--particle-sort is refused with --particles off, directive R13).
     std::vector<std::string> refused = backgroundRun("particles-image-sparse");

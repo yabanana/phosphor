@@ -20,8 +20,8 @@ constexpr u64 alignUp256(u64 value) { return (value + 255u) / 256u * 256u; }
 
 } // namespace
 
-ParticleOrderMode particleOrderMode(const LaunchOptions& o) {
-    return o.particleSort ? ParticleOrderMode::Sorted : ParticleOrderMode::Identity;
+ParticleOrderMode particleOrderMode(bool particleSort) {
+    return particleSort ? ParticleOrderMode::Sorted : ParticleOrderMode::Identity;
 }
 
 void fillParticleOrderParams(GPUParticleParams& params, const float view[16], float nearPlane) {
