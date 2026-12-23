@@ -1049,12 +1049,11 @@ bool gateOpenHolds(const std::string& body) {
 
 // The one list of owners both gates wait for.
 bool composeHolds(const std::string& body) {
-    return eachOnce(body, {"returncomposeRoutedGate(in,[&](RoutedGateTermterm,u32featureUnion,u32listBits){",
+    return eachOnce(body, {"returncomposeRoutedGate(in,[&](u32featureUnion,u32listBits){returntransparency_->litReadyFor(featureUnion,listBits);},"
+                           "[&](u32listBits){returnmesh_->transparentKernelsReadyFor(listBits);});",
                            "in.pass=transparency_->passGateReady();", // final, failed or usable (the frame: passReady)
                            "in.coverageSun=!shadows_||shadows_->coverageSunPrewarmed();",
-                           "in.coverageMap=!shadows_||(shadows_->coverageMapReady()&&shadows_->coverageMapPrewarmed());",
-                           "caseRoutedGateTerm::Lit:returntransparency_->litReadyFor(featureUnion,listBits);",
-                           "caseRoutedGateTerm::Kernels:returnmesh_->transparentKernelsReadyFor(listBits);"});
+                           "in.coverageMap=!shadows_||(shadows_->coverageMapReady()&&shadows_->coverageMapPrewarmed());"});
 }
 
 const std::vector<std::string>& frameOrder() {
@@ -1852,14 +1851,12 @@ TEST_CASE("rf.73.same-gate: the BLEND gate is the composition over one union, on
     for (u32 combination = 0; combination < (1u << 8); ++combination) {
         // Bits 0-3: the two owners' answers at the gate bits and at TRANSPARENCY_BLEND; 4-6: the shared members; 7: blendForms.
         const auto bit = [combination](u32 i) { return ((combination >> i) & 1u) != 0u; };
-        const auto answer = [&](RoutedGateTerm term, bool blend) { return bit(2u * static_cast<u32>(term) + (blend ? 1u : 0u)); };
         const bool blendForms = bit(7);
 
-        const auto term = [&](RoutedGateTerm t) { return answer(t, false) && (!blendForms || answer(t, true)); };
         TransparencyReadiness reference;
         reference.pass        = bit(4);
-        reference.lit         = term(RoutedGateTerm::Lit);
-        reference.kernels     = term(RoutedGateTerm::Kernels);
+        reference.lit         = bit(0) && (!blendForms || bit(1));
+        reference.kernels     = bit(2) && (!blendForms || bit(3));
         reference.coverageSun = bit(5);
         reference.coverageMap = bit(6);
 
@@ -1871,9 +1868,9 @@ TEST_CASE("rf.73.same-gate: the BLEND gate is the composition over one union, on
         in.pass         = bit(4);
         in.coverageSun  = bit(5);
         in.coverageMap  = bit(6);
-        const RoutedGateComposition c = composeRoutedGate(in, [&](RoutedGateTerm t, u32 u, u32 listBits) {
-            return (t != RoutedGateTerm::Lit || u == featureUnion) && answer(t, listBits == TRANSPARENCY_BLEND);
-        });
+        const RoutedGateComposition c = composeRoutedGate(
+            in, [&](u32 u, u32 listBits) { return u == featureUnion && bit(listBits == TRANSPARENCY_BLEND ? 1u : 0u); },
+            [&](u32 listBits) { return bit(listBits == TRANSPARENCY_BLEND ? 3u : 2u); });
 
         if (transparencyReady(c.readiness) != transparencyReady(reference)) ++differences;
         if (transparencyReady(reference)) ++open;

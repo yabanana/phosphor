@@ -339,13 +339,8 @@ RoutedGateComposition Engine::composeBlendGate(RoutedGateInputs in) const {
     in.pass            = transparency_->passGateReady(); // final, failed or usable (the frame keeps passReady)
     in.coverageSun     = !shadows_ || shadows_->coverageSunPrewarmed();
     in.coverageMap     = !shadows_ || (shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed());
-    return composeRoutedGate(in, [&](RoutedGateTerm term, u32 featureUnion, u32 listBits) {
-        switch (term) {
-        case RoutedGateTerm::Lit: return transparency_->litReadyFor(featureUnion, listBits);
-        case RoutedGateTerm::Kernels: return mesh_->transparentKernelsReadyFor(listBits);
-        }
-        return false;
-    });
+    return composeRoutedGate(in, [&](u32 featureUnion, u32 listBits) { return transparency_->litReadyFor(featureUnion, listBits); },
+                             [&](u32 listBits) { return mesh_->transparentKernelsReadyFor(listBits); });
 }
 
 bool Engine::f16UnionOwnersReady(u32 target, u32* transmissionWaiting) {

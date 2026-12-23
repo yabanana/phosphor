@@ -56,9 +56,7 @@ struct TransparencyReadiness {
 /// gate (Engine::f16BlendGateOpen, one union as current and target) and the routed one (Engine::f16RoutedBlendGate).  The forms of
 /// `gateBits` always count; the TRANSPARENCY_BLEND forms only when `blendForms` (a scene that cannot reach a BLEND frame never requests
 /// them, so it must not wait for them).  The lit pairs are those of the target union when final, else those of the current union (litTarget
-/// says which).  `ready(term, featureUnion, listBits)` answers one owner for one list-bit value
-/// (an absent owner answers true; featureUnion is read by the lit term only).
-enum class RoutedGateTerm : u8 { Lit, Kernels };
+/// says which).  `lit(featureUnion, listBits)` and `kernels(listBits)` answer for one owner and one list-bit value.
 struct RoutedGateInputs {
     u32  gateBits = 0, targetUnion = 0, currentUnion = 0;
     bool blendForms = false;
@@ -70,17 +68,17 @@ struct RoutedGateComposition {
     TransparencyReadiness readiness;
     bool litTarget = false; // the target union's lit pairs are final
 };
-template <class Ready>
-[[nodiscard]] RoutedGateComposition composeRoutedGate(const RoutedGateInputs& in, Ready&& ready) {
-    const auto withBlend = [&](RoutedGateTerm term, u32 featureUnion) {
-        return ready(term, featureUnion, in.gateBits) && (!in.blendForms || ready(term, featureUnion, TRANSPARENCY_BLEND));
+template <class Lit, class Kernels>
+[[nodiscard]] RoutedGateComposition composeRoutedGate(const RoutedGateInputs& in, Lit&& lit, Kernels&& kernels) {
+    const auto litOf = [&](u32 featureUnion) {
+        return lit(featureUnion, in.gateBits) && (!in.blendForms || lit(featureUnion, TRANSPARENCY_BLEND));
     };
     RoutedGateComposition c;
-    c.litTarget                     = in.unionCover && withBlend(RoutedGateTerm::Lit, in.targetUnion);
+    c.litTarget                     = in.unionCover && litOf(in.targetUnion);
     TransparencyReadiness& r        = c.readiness;
     r.pass                          = in.pass;
-    r.lit                           = c.litTarget || withBlend(RoutedGateTerm::Lit, in.currentUnion);
-    r.kernels                       = withBlend(RoutedGateTerm::Kernels, 0u);
+    r.lit                           = c.litTarget || litOf(in.currentUnion);
+    r.kernels                       = kernels(in.gateBits) && (!in.blendForms || kernels(TRANSPARENCY_BLEND));
     r.coverageSun                   = in.coverageSun;
     r.coverageMap                   = in.coverageMap;
     return c;

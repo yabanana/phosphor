@@ -2661,19 +2661,20 @@ TEST_CASE("F16.46 (WP UNION): the union-keyed owners' term of both halves of the
     in.currentUnion = current;
     in.pass = in.coverageSun = in.coverageMap = true;
     u32 missingLitUnion = ~0u;
-    const auto owners = [&](RoutedGateTerm term, u32 featureUnion, u32) { return !(term == RoutedGateTerm::Lit && featureUnion == missingLitUnion); };
-    RoutedGateComposition c = composeRoutedGate(in, owners);
+    const auto lit     = [&](u32 featureUnion, u32) { return featureUnion != missingLitUnion; };
+    const auto kernels = [](u32) { return true; };
+    RoutedGateComposition c = composeRoutedGate(in, lit, kernels);
     CHECK(c.litTarget); // the default (unionCover true): the composition before WP UNION
     in.unionCover = false;
-    c = composeRoutedGate(in, owners);
+    c = composeRoutedGate(in, lit, kernels);
     CHECK_FALSE(c.litTarget);
     CHECK(transparencyReady(c.readiness));
     missingLitUnion = current;
-    c = composeRoutedGate(in, owners);
+    c = composeRoutedGate(in, lit, kernels);
     CHECK_FALSE(c.litTarget);
     CHECK_FALSE(transparencyReady(c.readiness)); // the current union's pair is not final: the half is closed
     in.unionCover = true;
-    c = composeRoutedGate(in, owners);
+    c = composeRoutedGate(in, lit, kernels);
     CHECK(c.litTarget); // the target's pair is final: the half covers the target
     CHECK(transparencyReady(c.readiness));
 }
@@ -2770,16 +2771,18 @@ TEST_CASE("F16.46 (WP UNION): the feature serve rules -- a final superset serves
 }
 
 TEST_CASE("F16 R7 residual review (second re-review, INFO): the routed half's composition -- BLEND forms only when a BLEND frame is reachable") {
-    // A fake set of owners: every query is recorded; `missing` lists the (term, union, bits) that are not final.
+    // The forms that are not final, as (union, bits) for the lit pair and bits for the kernels, and every list-bit value asked for.
     struct Owners {
-        std::vector<std::tuple<RoutedGateTerm, u32, u32>> queried, missing;
-        bool operator()(RoutedGateTerm term, u32 featureUnion, u32 listBits) {
-            const u32 u = term == RoutedGateTerm::Lit ? featureUnion : 0u;
-            queried.emplace_back(term, u, listBits);
-            return std::find(missing.begin(), missing.end(), std::make_tuple(term, u, listBits)) == missing.end();
-        }
-        bool askedBlend() const {
-            return std::any_of(queried.begin(), queried.end(), [](const auto& q) { return std::get<2>(q) == TRANSPARENCY_BLEND; });
+        std::vector<std::pair<u32, u32>> missingLit;
+        std::vector<u32>                 missingKernels, askedBits;
+        RoutedGateComposition compose(const RoutedGateInputs& in) {
+            const auto isFinal = [this](const auto& missing, const auto& form, u32 listBits) {
+                askedBits.push_back(listBits);
+                return std::find(missing.begin(), missing.end(), form) == missing.end();
+            };
+            return composeRoutedGate(
+                in, [&](u32 featureUnion, u32 listBits) { return isFinal(missingLit, std::pair{featureUnion, listBits}, listBits); },
+                [&](u32 listBits) { return isFinal(missingKernels, listBits, listBits); });
         }
     };
     constexpr u32 routedBits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
@@ -2789,53 +2792,38 @@ TEST_CASE("F16 R7 residual review (second re-review, INFO): the routed half's co
     in.targetUnion = target;
     in.currentUnion = current;
     in.pass = in.coverageSun = in.coverageMap = true;
-    const std::array<RoutedGateTerm, 2> terms{RoutedGateTerm::Lit, RoutedGateTerm::Kernels};
-    const auto allBlendMissing = [&] {
-        Owners o;
-        for (const RoutedGateTerm term : terms) {
-            o.missing.emplace_back(term, term == RoutedGateTerm::Lit ? target : 0u, TRANSPARENCY_BLEND);
-            if (term == RoutedGateTerm::Lit) o.missing.emplace_back(term, current, TRANSPARENCY_BLEND);
-        }
-        return o;
-    };
+    const std::vector<std::pair<u32, u32>> litBlend{{target, TRANSPARENCY_BLEND}, {current, TRANSPARENCY_BLEND}};
+    const Owners allBlendMissing{litBlend, {TRANSPARENCY_BLEND}, {}};
     SUBCASE("no reachable BLEND frame: the TRANSPARENCY_BLEND forms are neither asked for nor waited for") {
-        Owners o = allBlendMissing();
+        Owners o = allBlendMissing;
         in.blendForms = false;
-        const RoutedGateComposition c = composeRoutedGate(in, o);
+        const RoutedGateComposition c = o.compose(in);
         CHECK(transparencyReady(c.readiness));
         CHECK(c.litTarget);
-        CHECK_FALSE(o.askedBlend());
+        CHECK(std::count(o.askedBits.begin(), o.askedBits.end(), TRANSPARENCY_BLEND) == 0);
     }
     SUBCASE("a reachable BLEND frame: each owner's TRANSPARENCY_BLEND form is waited for") {
         in.blendForms = true;
-        Owners all = allBlendMissing();
-        CHECK_FALSE(transparencyReady(composeRoutedGate(in, all).readiness));
-        for (const RoutedGateTerm term : terms) {
-            Owners o;
-            o.missing.emplace_back(term, term == RoutedGateTerm::Lit ? target : 0u, TRANSPARENCY_BLEND);
-            if (term == RoutedGateTerm::Lit) o.missing.emplace_back(term, current, TRANSPARENCY_BLEND);
-            const RoutedGateComposition c = composeRoutedGate(in, o);
-            CAPTURE(static_cast<int>(term));
-            CHECK_FALSE(transparencyReady(c.readiness));
-        }
+        CHECK_FALSE(transparencyReady(Owners{litBlend, {}, {}}.compose(in).readiness));
+        CHECK_FALSE(transparencyReady(Owners{{}, {TRANSPARENCY_BLEND}, {}}.compose(in).readiness));
     }
     SUBCASE("the lit pairs of the target union, else of the current one") {
         in.blendForms = true;
         Owners o;
-        o.missing.emplace_back(RoutedGateTerm::Lit, target, TRANSPARENCY_BLEND);
-        RoutedGateComposition c = composeRoutedGate(in, o);
+        o.missingLit = {{target, TRANSPARENCY_BLEND}};
+        RoutedGateComposition c = o.compose(in);
         CHECK_FALSE(c.litTarget);
         CHECK(c.readiness.lit); // the current union's pairs are final
-        o.missing.emplace_back(RoutedGateTerm::Lit, current, routedBits);
-        c = composeRoutedGate(in, o);
+        o.missingLit.emplace_back(current, routedBits);
+        c = o.compose(in);
         CHECK_FALSE(c.readiness.lit);
     }
     SUBCASE("the engine's blendForms from the store: a liquid-only scene reaches no BLEND frame until a BLEND edit is held") {
         LiquidScene s;
         CHECK_FALSE(transparentBlendFrameReachable(transparentListFacts(true, true, s.w.store)));
         in.blendForms = transparentBlendFrameReachable(transparentListFacts(true, true, s.w.store));
-        Owners o = allBlendMissing();
-        CHECK(transparencyReady(composeRoutedGate(in, o).readiness)); // a spawn or a rebuild there never waits for BLEND forms
+        Owners o = allBlendMissing;
+        CHECK(transparencyReady(o.compose(in).readiness)); // a spawn or a rebuild there never waits for BLEND forms
         s.w.store.setBlendGate(false);
         editLibrary(s.w, s.liquid, [](MaterialDescription& d) {
             d.base.alphaMode = MaterialAlphaMode::Blend;
@@ -2845,8 +2833,7 @@ TEST_CASE("F16 R7 residual review (second re-review, INFO): the routed half's co
         REQUIRE(s.w.store.heldBlendMaterialCount() == 1u);
         in.blendForms = transparentBlendFrameReachable(transparentListFacts(true, true, s.w.store));
         CHECK(in.blendForms);
-        Owners held = allBlendMissing();
-        CHECK_FALSE(transparencyReady(composeRoutedGate(in, held).readiness));
+        CHECK_FALSE(transparencyReady(o.compose(in).readiness));
     }
 }
 
