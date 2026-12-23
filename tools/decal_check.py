@@ -219,7 +219,7 @@ def build_rigs():
                          identical=[("AP-guide-albedo-f59", "AP-guide-albedo-f59-off"), ("AP-guide-albedo-f60", "FP-guide-albedo-f60")])
     rigs["overflow-undecorated"] = rig("R", [Run("FP-guide-albedo", FOOTPRINT, "guide-albedo", extras=OVERFLOW + NO_OVERFLOW),
                                              Run("AW-guide-albedo", AWAY, "guide-albedo", extras=OVERFLOW + NO_OVERFLOW)], "overflow",
-                                       identical=[("FP-guide-albedo", "AW-guide-albedo")], subject="FP-guide-albedo")
+                                       identical=[("FP-guide-albedo", "AW-guide-albedo")])
     add_path_rigs(rigs, "", Run("FP-guide-albedo", FOOTPRINT, "guide-albedo"))
     rigs["reactive-temporal"] = rig("U", [Run("FP-reactive", FOOTPRINT_UNLIT, "reactive", extras=TEMPORAL),
                                           Run("AW-reactive", AWAY_UNLIT, "reactive", extras=TEMPORAL)], "identical",
@@ -528,7 +528,7 @@ def control_runs(rig, control):
                 [runs[f"O-{signal}"]._replace(name=f"O-{signal}-noov", extras=OVERFLOW + NO_OVERFLOW) for signal in signals] +
                 [run for run in runs.values() if run.signal == "shadow-position"])
     if control == "normal-lerp":
-        return [signal_run("S", NORMAL_SPHERE, extras=NORMAL_LERP, snap=CAPTURE_FRAME)._replace(name="S-guide-normal-lerp"), runs["V-guide-normal"]]
+        return [runs["S-guide-normal"]._replace(name="S-guide-normal-lerp", extras=NORMAL_LERP), runs["V-guide-normal"]]
     if control == "emission-guide":
         return [runs["E-guide-emission"]._replace(name="E-guide-emission-control", extras=EMISSION_CORRUPT), runs["F-guide-emission"]]
     if control == "quad-derivatives":
@@ -579,7 +579,7 @@ def signal_8bit(signal, image):
     return srgb8(image)
 
 
-def compare_pair(a, b, signal=None):
+def compare_pair(a, b, signal):
     return {"px8": int((signal_8bit(signal, a) != signal_8bit(signal, b)).any(axis=2).sum()), "bitwise": int(bit_differs(a, b).sum()),
             "max_ulp": int(ulp_distance(a, b).max())}
 
@@ -739,24 +739,23 @@ def check_identical(spec, data, summary, reasons):
             reasons.append(f"{a} and {b} are not byte-identical")
 
 
-def footprint_max_abs(name, rig_name, image, snapshot, reasons, scale=1.0):
-    """The albedo of the run `name` over the panel footprint of an attached reference minus its band: the summary entry."""
+def footprint_max_abs(name, data, reference, guide, reasons):
+    """The run `name` against the `guide` (albedo or material) of the reference over its footprint minus the band: the summary entry."""
     limit = threshold("dec2", "max_abs")
-    reference = f16_reference.decal_reference(snapshot, rig_name, scale)
     roi = (np.asarray(reference["inside"]) != 0) & (np.asarray(reference["band"]) == 0)
     if not roi.any():
-        raise InvalidRun(f"{rig_name}: no panel footprint pixel outside the band in the reference")
-    per_channel = [float(v) for v in np.abs(image.astype(np.float64) - reference["albedo"])[roi].max(axis=0)]
+        raise InvalidRun(f"{name}: no footprint pixel outside the band in the reference")
+    per_channel = [float(v) for v in np.abs(data[name]["pfm"].astype(np.float64) - reference[guide])[roi].max(axis=0)]
     if not max(per_channel) <= limit:
-        reasons.append(f"{name}: max abs {max(per_channel)} inside the panel footprint (at most {limit})")
-    return {"roi_pixels": int(roi.sum()), "max_abs_per_channel": per_channel, "max_abs": max(per_channel), "scale": scale}
+        reasons.append(f"{name}: max abs {max(per_channel)} inside the footprint (at most {limit})")
+    return {"roi_pixels": int(roi.sum()), "max_abs_per_channel": per_channel, "max_abs": max(per_channel)}
 
 
 def judge_attached_footprint(spec, data, summary, reasons, scale=1.0):
     document = summary["attached_footprint"] = {}
     for rig_name, albedo, positions in spec["cases"]:
         snapshot = data[albedo]["snap"]
-        entry = document[rig_name] = footprint_max_abs(albedo, rig_name, data[albedo]["pfm"], snapshot, reasons, scale)
+        entry = document[rig_name] = footprint_max_abs(albedo, data, f16_reference.decal_reference(snapshot, rig_name, scale), "albedo", reasons)
         if positions:
             validation = f16_reference.decal_attached_validate(snapshot, rig_name, data[positions]["pfm"])
             entry["validation_a"], entry["validation_b"] = validation["validation_a"], validation["validation_b"]
@@ -866,26 +865,13 @@ def judge_rows(spec, data, summary, reasons):
 
 def judge_footprint(spec, data, summary, reasons, scale=1.0):
     """A reference of another `scale` is judged by its albedo and material alone: validation (b) refuses it whatever the engine drew."""
-    limit = threshold("dec2", "max_abs")
-    document = summary["footprint"] = {"sets": [], "validation_a": None, "validation_b": None, "counts": None, "scale": scale}
+    document = summary["footprint"] = {"sets": [], "validation_a": None, "validation_b": None, "counts": None}
     validations = []
     for albedo_run, material_run in spec["sets"]:
         snap = data[albedo_run]["snap"]
         reference = f16_reference.decal_reference(snap, spec["reference"], scale)
-        band = np.asarray(reference["band"]) != 0
-        roi = (np.asarray(reference["inside"]) != 0) & ~band
-        if not roi.any():
-            raise InvalidRun(f"{albedo_run}: no footprint pixel outside the band in the reference")
-        entry = {"albedo_run": albedo_run, "roi_pixels": int(roi.sum())}
-        for signal, run_name, key in (("guide-albedo", albedo_run, "albedo"), ("guide-material", material_run, "material")):
-            if run_name is None:
-                continue
-            error = np.abs(data[run_name]["pfm"].astype(np.float64) - reference[key])[roi]
-            per_channel = [float(v) for v in error.max(axis=0)]
-            entry[signal] = {"max_abs_per_channel": per_channel, "max_abs": max(per_channel)}
-            if not max(per_channel) <= limit:
-                reasons.append(f"{run_name}: max abs {max(per_channel)} inside the footprint (at most {limit})")
-        document["sets"].append(entry)
+        document["sets"].append({name: footprint_max_abs(name, data, reference, guide, reasons)
+                                 for name, guide in ((albedo_run, "albedo"), (material_run, "material")) if name})
         if scale == 1.0:
             validations.append(f16_reference.decal_validate_areas(snap, spec["reference"], reference))
     if validations:
@@ -1199,7 +1185,7 @@ def judge_temporal(spec, data, summary, reasons):
     a, b = data[off]["pfm"].astype(np.float64), data[on]["pfm"].astype(np.float64)
     both = nonzero(a) & nonzero(b)
     summary["temporal"] = {"mean_abs": float(np.abs(a - b)[both].mean()) if both.any() else None, "pixels": int(both.sum()),
-                           "mip_bias_last": {name: ((data[name]["report"] or {}).get("rendering") or {}).get("mip_bias_last")
+                           "mip_bias_last": {name: (data[name]["report"].get("rendering") or {}).get("mip_bias_last")
                                              for name in (off, on)}}
 
 
@@ -1209,7 +1195,7 @@ def judge_inactive(spec, data, summary, reasons):
     summary["pairs"]["hdr"] = result
     if result["px8"] > threshold("dec1", "px"):
         reasons.append(f"{result['px8']} pixels differ in 8 bit from the --decals off run")
-    decals = tile["report"].get("decals") or {}
+    decals = tile["report"]["decals"]
     if decals.get("effective") is not False:
         reasons.append(f"decals.effective is {decals.get('effective')!r}, expected false")
     if decals.get("inactive_reason") != spec["reason"]:
@@ -1221,8 +1207,8 @@ def judge_inactive(spec, data, summary, reasons):
 
 
 def judge_overflow(spec, data, summary, reasons):
-    report = data[spec["subject"]]["report"]
-    decals = report.get("decals") or {}
+    report = data[spec["runs"][0].name]["report"]  # the decorated scene
+    decals = report["decals"]
     unapplied, frames_overflow = decals.get("unapplied_overflow_frames_total"), (report.get("meshlets") or {}).get("overflow_frames")
     summary["report_checks"]["overflow"] = {"unapplied": unapplied, "overflow_frames": frames_overflow,
                                             "deferred": decals.get("deferred_frames_total")}
@@ -1236,7 +1222,7 @@ def check_binning(runs, data):
     feature-bin frame, elsewhere none is.  Without it: not requested, no binned frame, generic frames."""
     problems = []
     for run in runs:
-        rendering = (data[run.name]["report"] or {}).get("rendering")
+        rendering = data[run.name]["report"].get("rendering")
         if not isinstance(rendering, dict):
             problems.append(f"{run.name}: the report has no rendering object")
             continue
