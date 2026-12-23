@@ -3665,7 +3665,7 @@
       "expect_exit": 0,
       "expect_regex": "^PASS: [0-9]+ runs, 0 failed$",
       "timeout": 1200,
-      "why": "open box 38b1:243 `GPU allocations` 0 in measured frames: the first run of every rig of tools/f16_keys/38b1.py (31 commands of tools/f16_decal_check.py) as a warmed twin (row 23.2 form: --warmup 8 --frames 120, capture and reference outputs dropped), gpu_allocations == 0 in every report (closure WP O7DEC; the frozen --warmup 0 runs also count the engine-wide first-use allocations of frame 0, see .scratch/f16/closure-a7/reports/O7DEC.md)"
+      "why": "open box 38b1:243 `GPU allocations` 0 in measured frames: the first run of every rig of tools/f16_keys/38b1.py (31 commands of tools/decal_check.py) as a warmed twin (row 23.2 form: --warmup 8 --frames 120, capture and reference outputs dropped), gpu_allocations == 0 in every report (closure WP O7DEC; the frozen --warmup 0 runs also count the engine-wide first-use allocations of frame 0, see .scratch/f16/closure-a7/reports/O7DEC.md)"
     },
     {
       "id": "46c.O7DEC-38b1-o7b",
@@ -3737,7 +3737,7 @@
       "expect_exit": 0,
       "expect_regex": "^PASS: [0-9]+ runs, 0 failed$",
       "timeout": 900,
-      "why": "open box 39:140 GPU allocations 0 not evidenced (capture runs report 85-86 one-shot readback allocations, no warmed twin): the first run of every rig of tools/f16_keys/39.py (10 commands of tools/f16_decal_texture.py) as a warmed twin (row 23.2 form: --warmup 8 --frames 120, capture and reference outputs dropped), gpu_allocations == 0 in every report"
+      "why": "open box 39:140 GPU allocations 0 not evidenced (capture runs report 85-86 one-shot readback allocations, no warmed twin): the first run of every rig of tools/f16_keys/39.py (10 commands of tools/decal_check.py) as a warmed twin (row 23.2 form: --warmup 8 --frames 120, capture and reference outputs dropped), gpu_allocations == 0 in every report"
     },
     {
       "id": "46c.O7DEC-39-o7b",
@@ -3773,7 +3773,7 @@
       "expect_exit": 0,
       "expect_regex": "^PASS: [0-9]+ runs, 0 failed$",
       "timeout": 900,
-      "why": "open box 40:152 `GPU allocations` 0: the first run of every rig of tools/f16_keys/40.py (16 commands of tools/f16_decal_shade.py) as a warmed twin (row 23.2 form: --warmup 8 --frames 120, capture and reference outputs dropped), gpu_allocations == 0 in every report"
+      "why": "open box 40:152 `GPU allocations` 0: the first run of every rig of tools/f16_keys/40.py (16 commands of tools/decal_check.py) as a warmed twin (row 23.2 form: --warmup 8 --frames 120, capture and reference outputs dropped), gpu_allocations == 0 in every report"
     },
     {
       "id": "46c.O7DEC-40-o7b",

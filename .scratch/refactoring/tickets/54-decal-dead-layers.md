@@ -132,14 +132,14 @@
   {
    "id": "RF54-1",
    "level": "L2",
-   "metric": "pixels of the decal cases (tools/f16_decal_check.sh, tools/f16_decal_shade_check.sh, tools/f16_decal_texture_check.sh) against the parent revision, captured with the case list of ticket 07 plus these rigs",
+   "metric": "pixels of the decal cases of tools/decal_check.sh against the parent revision, captured with the case list of ticket 07 plus these rigs",
    "threshold": "0 different pixels",
    "control": "--debug-decals-corrupt stale must change pixels"
   },
   {
    "id": "RF54-2",
    "level": "L2",
-   "metric": "verdicts of tools/f16_decal_mask_check.sh, tools/f16_decal_attach_check.sh and tools/f16_particle_order_check.sh",
+   "metric": "verdicts of the mask and attach cases of tools/decal_check.sh and of tools/f16_particle_order_check.sh",
    "threshold": "PASS",
    "control": "the mask, attach and after-guides corruptions must still FAIL"
   }
