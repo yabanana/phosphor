@@ -992,15 +992,12 @@ TEST_CASE("F16 33b R2: the particles-cap rig creates the budget emitter") {
         CHECK(c.seed == 61u);
         CHECK(c.flags == 0u);
         CHECK(glm::vec3(cecs.getComponent<TransformComponent>(emitters.entities()[0]).worldMatrix[3]) == glm::vec3(0.0f, 1.5f, -4.0f));
-        bench.teardown(w.ecs, w.scene);
-        CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
     }
     World control;
     TransparencyValidation plain("oit-partial-render/bursts=0");
     plain.setup(control.ecs, control.scene, control.textures);
     const ECS& cecs = control.ecs;
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
-    plain.teardown(control.ecs, control.scene);
 }
 
 TEST_CASE("F16 33b R3: the late image rigs") {
@@ -1034,7 +1031,6 @@ TEST_CASE("F16 33b R3: the late image rigs") {
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
     bench.update(ParticleValidation::Step, w.ecs);
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 3u);
-    bench.teardown(w.ecs, w.scene);
 }
 
 // ===== P: source pins ===================================================================================================================

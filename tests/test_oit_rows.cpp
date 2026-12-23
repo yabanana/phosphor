@@ -535,7 +535,6 @@ std::vector<PixelRecord> preview(const std::string& scenario, OitOrder order, in
             records.push_back(rec);
         }
     }
-    bench.teardown(w.ecs, w.scene);
     return records;
 }
 

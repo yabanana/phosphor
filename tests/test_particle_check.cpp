@@ -638,7 +638,6 @@ namespace {
 struct DefaultBench final : TestBench {
     void setup(ECS&, GpuScene&, TextureManager&) override {}
     void update(float, ECS&) override {}
-    void teardown(ECS&, GpuScene&) override {}
     [[nodiscard]] const char* getName() const override { return "default"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override { return {}; }
 };

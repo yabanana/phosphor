@@ -11,10 +11,7 @@
 #include "scene/gltf_material_extensions.h"
 #include "scene/gltf_lights.h"
 #include "scene/mesh_processing.h"
-#include "scene/texture_manager.h"
-#include "scene/ecs.h"
-#include "scene/components.h"
-#include "renderer/gpu_scene.h"
+#include "scene/scene_builder.h"
 #include "renderer/material_record.h"
 #include "core/log.h"
 
@@ -331,37 +328,27 @@ void GltfLoader::processNode(const tinygltf::Model& model,
         for (size_t p = 0; p < mesh.primitives.size(); ++p) {
             const MeshHandle handle = processPrimitive(model, node.mesh, p);
             if (handle == INVALID_MESH_HANDLE) continue;
-            const EntityID entity = ecs_.createEntity();
-            createdEntities_.push_back(entity);
-            TransformComponent transform{};
-            transform.worldMatrix = worldTransform;
-            // The exact affine matrix is authoritative; do not decompose a
-            // reflected/sheared transform into a lossy rotation and scale.
-            ecs_.addComponent(entity, std::move(transform));
-            MeshInstanceComponent instance{};
-            instance.meshHandle = handle;
             const int material = mesh.primitives[p].material;
+            u32 materialIndex;
             if (material >= 0) {
-                instance.materialIndex = processMaterial(model, model.materials.at(static_cast<size_t>(material)));
+                materialIndex = processMaterial(model, model.materials.at(static_cast<size_t>(material)));
             } else {
                 // The implicit glTF default must not alias an unrelated
                 // explicit material at index zero.
                 constexpr int defaultKey = -1;
                 const auto found = materialCache_.find(defaultKey);
-                if (found != materialCache_.end()) instance.materialIndex = found->second;
+                if (found != materialCache_.end()) materialIndex = found->second;
                 else {
                     GPUMaterial value{};
                     value.baseColor[0] = value.baseColor[1] = value.baseColor[2] = value.baseColor[3] = 1.0f;
                     value.metallic = value.roughness = value.normalScale = value.occlusionStrength = 1.0f;
                     value.baseColorTex = value.normalTex = value.metallicRoughnessTex =
                         value.occlusionTex = value.emissiveTex = INVALID_TEXTURE_INDEX;
-                    instance.materialIndex = gpuScene_.addMaterial(value);
-                    materialCache_[defaultKey] = instance.materialIndex;
+                    materialIndex = gpuScene_.addMaterial(value);
+                    materialCache_[defaultKey] = materialIndex;
                 }
             }
-            instance.setVisible(true);
-            instance.setCastsShadows(true);
-            ecs_.addComponent(entity, std::move(instance));
+            createdEntities_.push_back(spawn(ecs_, gpuScene_, {.mesh = handle, .local = worldTransform, .material = LibraryMaterial{materialIndex}}));
         }
     }
 
@@ -379,12 +366,7 @@ void GltfLoader::processNode(const tinygltf::Model& model,
                     LOG_INFO("KHR_lights_punctual: %s (%s): spot cone falloff is smoothstep(cosOuter, cosInner), the informative formula of the extension is t^2",
                              supportLevelName(e.level), e.approximation);
                 }
-                const EntityID entity = ecs_.createEntity();
-                createdEntities_.push_back(entity);
-                TransformComponent transform{};
-                transform.worldMatrix = worldTransform;
-                ecs_.addComponent(entity, std::move(transform));
-                ecs_.addComponent(entity, LightComponent(converted.light));
+                createdEntities_.push_back(spawn(ecs_, worldTransform, converted.light));
                 ++importedLights_;
             }
         }

@@ -17,13 +17,12 @@ TEST_CASE("F13 reflection corpus has actual world geometry and equivalent ray ro
         ECS ecs;GpuScene scene;test::NullTextureManager textures;ReflectionValidation fixture{std::string(name)};
         fixture.setup(ecs,scene,textures);REQUIRE(scene.getMeshCount()==((fixture.aoTemporalControl()||name=="specular-environment")?1u:3u));
         FrameScene frame;extractFrameScene(ecs,scene,frame);CHECK_FALSE(frame.instances.empty());if(fixture.aoTemporalControl()||name=="specular-environment")CHECK(frame.lights.empty());else CHECK_FALSE(frame.lights.empty());
-        for(auto e:fixture.entities())if(ecs.hasComponent<MeshInstanceComponent>(e)) {
+        for(auto e:std::as_const(ecs).getArray<MeshInstanceComponent>().entities()) {
             const auto& i=std::as_const(ecs).getComponent<MeshInstanceComponent>(e);
             CHECK(i.isVisible());CHECK(i.castsShadows());
             const auto& m=std::as_const(ecs).getComponent<MaterialComponent>(e);
             CHECK(m.baseColorTexIndex==INVALID_TEXTURE_INDEX);CHECK(m.metallicRoughnessTexIndex==INVALID_TEXTURE_INDEX);
         }
-        fixture.teardown(ecs,scene);CHECK(fixture.entities().empty());
     }
     CHECK_THROWS(ReflectionValidation{"unknown"});
 }
@@ -78,20 +77,19 @@ TEST_CASE("F13.1 rough-emitter fixture: rough conductors facing a visible emitte
     const glm::vec3 normal=glm::mat3(panel.worldMatrix)*glm::vec3(0,1,0),at(panel.worldMatrix[3]);
     CHECK(glm::dot(normal,camera.position-at)>0);CHECK(at.z<camera.position.z);
     std::vector<float> roughness;
-    for(auto id:f.entities())if(id!=e&&ecs.hasComponent<MeshInstanceComponent>(id)){
+    for(auto id:std::as_const(ecs).getArray<MeshInstanceComponent>().entities())if(id!=e){
         const auto& floor=std::as_const(ecs).getComponent<MaterialComponent>(id);
         CHECK(floor.metallicFactor==1);CHECK(floor.emissiveFactor==glm::vec3(0));roughness.push_back(floor.roughnessFactor);}
     std::sort(roughness.begin(),roughness.end());CHECK(roughness==std::vector<float>{0.3f,0.5f});
     FrameScene frame;extractFrameScene(ecs,scene,frame);REQUIRE(frame.instances.size()==3);
     for(const auto& light:frame.lights)CHECK(light.intensity==0);
-    f.teardown(ecs,scene);
 }
 TEST_CASE("F13.5 probe-box fixture: a closed emissive room around the camera and roughness strips") {
     ECS ecs;GpuScene scene;test::NullTextureManager textures;ReflectionValidation f{"probe-box"};f.setup(ecs,scene,textures);
     const auto camera=f.getDefaultCamera();const glm::vec3 lo(-4,0,-6),hi(4,4,10);
     CHECK(glm::all(glm::greaterThan(camera.position,lo)));CHECK(glm::all(glm::lessThan(camera.position,hi)));
     const glm::vec3 centre=(lo+hi)*.5f;u32 walls=0;std::vector<float> roughness;
-    for(auto id:f.entities())if(ecs.hasComponent<MeshInstanceComponent>(id)){
+    for(auto id:std::as_const(ecs).getArray<MeshInstanceComponent>().entities()){
         const auto& m=std::as_const(ecs).getComponent<MaterialComponent>(id);const auto& t=std::as_const(ecs).getComponent<TransformComponent>(id);
         if(m.emissiveFactor!=glm::vec3(0)){++walls;CHECK(m.baseColorFactor==glm::vec4(0,0,0,1));
             // Every emitting face points into the room, toward its centre.
@@ -103,7 +101,6 @@ TEST_CASE("F13.5 probe-box fixture: a closed emissive room around the camera and
     std::vector<float> worlds;for(const auto& instance:store.instances())worlds.insert(worlds.end(),instance.modelMatrix,instance.modelMatrix+16);
     const auto bounds=reflectionProbeWorldBounds(store.instances(),scene.meshLocalBounds(),worlds);REQUIRE(bounds);
     for(int i=0;i<3;++i){CHECK(bounds->minimum[i]==doctest::Approx(lo[i]).epsilon(1e-5));CHECK(bounds->maximum[i]==doctest::Approx(hi[i]).epsilon(1e-5));}
-    f.teardown(ecs,scene);
 }
 TEST_CASE("Opaque wide-emission fixture has an independent constant-radiance reference") {
     ECS ecs;GpuScene scene;test::NullTextureManager textures;ReflectionValidation f{"wide-emission"};f.setup(ecs,scene,textures);
@@ -123,7 +120,7 @@ TEST_CASE("Opaque wide-emission fixture has an independent constant-radiance ref
     const auto bounds=reflectionProbeWorldBounds(store.instances(),scene.meshLocalBounds(),worlds);REQUIRE(bounds);
     const auto capture=(bounds->minimum+bounds->maximum)*.5f;
     CHECK(capture.z>0.05f);CHECK(capture.z<20); // The emissive front is visible from the probe.
-    for(auto id:f.entities())if(id!=e&&ecs.hasComponent<MeshInstanceComponent>(id)) {
+    for(auto id:std::as_const(ecs).getArray<MeshInstanceComponent>().entities())if(id!=e) {
         const auto& anchor=std::as_const(ecs).getComponent<TransformComponent>(id);
         CHECK(anchor.worldMatrix[3].z>camera.position.z); // Never affects the primary radiance oracle.
     }

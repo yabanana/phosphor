@@ -2055,7 +2055,6 @@ TEST_CASE("scene store: every bench syncs consistently and marks only what it mo
         }
         // No bench rewrites every transform each frame (bench 8: ~1 % plus churn).
         if (type == TestBenchType::MillionInstances) CHECK(maxChanged < 4000 / 20);
-        bench->teardown(ecs, scene);
     }
 }
 

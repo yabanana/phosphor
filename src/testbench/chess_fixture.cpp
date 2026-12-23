@@ -1,13 +1,10 @@
 #include "testbench/chess_fixture.h"
 #include "core/log.h"
-#include "renderer/gpu_scene.h"
 #include "renderer/material_description.h"
 #include "renderer/material_description_io.h"
-#include "scene/components.h"
-#include "scene/ecs.h"
 #include "scene/gltf_loader.h"
-#include "scene/procedural.h"
-#include "scene/texture_manager.h"
+#include "scene/scene_builder.h"
+#include "testbench/sun.h"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -17,7 +14,6 @@
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
-#include <glm/gtc/quaternion.hpp>
 
 namespace phosphor {
 namespace {
@@ -34,15 +30,6 @@ bool parseFloat(std::string_view text, float& out) {
     if (end != copy.c_str() + copy.size() || !std::isfinite(v)) return false;
     out = v;
     return true;
-}
-
-glm::quat orientLight(glm::vec3 towardLight) {
-    // Same convention as the other fixtures: local -Z through the entity matrix is the direction the light travels.
-    const glm::vec3 direction = -glm::normalize(towardLight), forward(0, 0, -1);
-    const float cosine = std::clamp(glm::dot(forward, direction), -1.0f, 1.0f);
-    if (cosine > 0.999999f) return glm::quat(1, 0, 0, 0);
-    if (cosine < -0.999999f) return glm::angleAxis(pi, glm::vec3(0, 1, 0));
-    return glm::angleAxis(std::acos(cosine), glm::normalize(glm::cross(forward, direction)));
 }
 
 bool hiddenPiece(const std::string& material) {
@@ -183,14 +170,12 @@ ChessFixture::ChessFixture(std::string scenario, std::string scenePath, std::str
 CameraSetup ChessFixture::getDefaultCamera() const { return camera(options_); }
 
 void ChessFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    if (!entities_.empty()) throw std::logic_error("Chess fixture already set up");
     if (scenePath_.empty() || scenePath_ == "procedural")
         throw std::runtime_error("the chess fixture needs --scene <ABeautifulGame.gltf> (the pinned Khronos asset)");
     textures.createDefaultTextures();
     {
         GltfLoader loader(scene, textures, ecs);
         if (!loader.loadFromFile(scenePath_)) throw std::runtime_error("Required scene failed to load: " + scenePath_ + ": " + loader.lastError());
-        entities_.assign(loader.createdEntities().begin(), loader.createdEntities().end());
     }
     const std::filesystem::path assetDir = std::filesystem::path(scenePath_).parent_path();
 
@@ -256,7 +241,7 @@ void ChessFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
     }
 
     // Declared instance visibility: the rigs hide the pieces that would occlude (pawnsOnly) and, for the shadow control, the pawn tops.
-    for (EntityID e : entities_) {
+    for (EntityID e : ecs.getArray<MeshInstanceComponent>().entities()) {
         MeshInstanceComponent& instance = ecs.getComponent<MeshInstanceComponent>(e);
         if (instance.materialIndex >= names.size()) continue;
         const std::string& material = names[instance.materialIndex];
@@ -269,30 +254,14 @@ void ChessFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
     }
 
     if (options_.rig == ChessOptions::Rig::Backlight && options_.panel && !options_.mask) {
-        const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1); // unit square facing +Y
-        const u32 mesh = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
-        auto quad = [&](glm::vec3 centre, float width, float height, float emission) {
-            const EntityID e = ecs.createEntity();
-            entities_.push_back(e);
-            // faces -Z, towards the camera
-            ecs.addComponent(e, TransformComponent{
-                .worldMatrix = Trs{
-                    centre,
-                    glm::angleAxis(-pi * 0.5f, glm::vec3(1, 0, 0)),
-                    {width, 1.0f, height}}.matrix()});
-            MeshInstanceComponent instance;
-            instance.meshHandle = mesh;
-            instance.materialIndex = 0;
-            instance.setVisible(true);
-            instance.setCastsShadows(true);
-            instance.setStatic(true);
-            ecs.addComponent(e, std::move(instance));
-            MaterialComponent material;
-            material.baseColorFactor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f); // purely emissive: nothing diffuse to light
-            material.metallicFactor = 0.0f;
-            material.roughnessFactor = 1.0f;
-            material.emissiveFactor = glm::vec3(emission);
-            ecs.addComponent(e, std::move(material));
+        const MeshHandle plane = addMesh(scene, ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square facing +Y
+        auto quad = [&](glm::vec3 centre, float width, float height, float emission) { // faces -Z, towards the camera
+            spawn(ecs, scene, {.mesh     = plane,
+                               .local    = Trs{centre, glm::angleAxis(-pi * 0.5f, glm::vec3(1, 0, 0)), {width, 1.0f, height}}.matrix(),
+                               .material = MaterialComponent{.baseColorFactor = {0.0f, 0.0f, 0.0f, 1.0f}, // nothing diffuse to light
+                                                             .roughnessFactor = 1.0f,
+                                                             .emissiveFactor  = glm::vec3(emission)},
+                               .isStatic = true});
         };
         // A dark backing plate and the bright checkerboard cells 0.5 mm in front of it.
         quad({0.0f, PanelHeight * 0.5f, PanelZ}, 2.0f * PanelHalfWidth, PanelHeight, 0.0f);
@@ -306,21 +275,8 @@ void ChessFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
 
     const CameraSetup view = camera(options_);
     const glm::vec3 sun = options_.mask ? glm::normalize(view.position - view.target) : towardSun(options_);
-    if (glm::dot(sun, sun) > 0.0f) {
-        const EntityID light = ecs.createEntity();
-        entities_.push_back(light);
-        ecs.addComponent(light, TransformComponent{.worldMatrix = Trs{.rotation = orientLight(sun)}.matrix()});
-        LightComponent component;
-        component.type = LightType::Directional;
-        component.color = glm::vec3(1.0f);
-        component.intensity = options_.mask ? pi : SunIrradiance;
-        ecs.addComponent(light, std::move(component));
-    }
-    LOG_INFO("ChessFixture: %s on '%s' (%zu entities)", scenario_.c_str(), scenePath_.c_str(), entities_.size());
-}
-
-void ChessFixture::teardown(ECS& ecs, GpuScene&) {
-    for (EntityID e : entities_) ecs.destroyEntity(e);
-    entities_.clear();
+    if (glm::dot(sun, sun) > 0.0f)
+        spawnSun(ecs, sun, options_.mask ? pi : SunIrradiance);
+    LOG_INFO("ChessFixture: %s on '%s' (%u entities)", scenario_.c_str(), scenePath_.c_str(), ecs.entityCount());
 }
 } // namespace phosphor

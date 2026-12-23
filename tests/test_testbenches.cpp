@@ -5,6 +5,7 @@
 #include "renderer/scene_extract.h"
 #include "renderer/scene_store.h"
 #include "scene/ecs.h"
+#include "scene/scene_builder.h"
 #include "testbench/million_instances.h"
 #include "testbench/testbench.h"
 
@@ -16,6 +17,7 @@
 #include <fstream>
 #include <map>
 #include <set>
+#include <span>
 #include <utility>
 #include <string>
 
@@ -58,8 +60,6 @@ TEST_CASE("every test bench builds a renderable scene") {
                 CHECK((tex == INVALID_TEXTURE_INDEX || tex < textures.textureCount()));
             }
         }
-
-        bench->teardown(ecs, scene);
     }
 }
 
@@ -81,8 +81,6 @@ TEST_CASE("rf.48.benches_have_no_refusals") {
         store.sync(ecs, scene);
         CHECK(store.instanceCount() > 0);
         CHECK(store.refusals() == 0);
-
-        bench->teardown(ecs, scene);
     }
 }
 
@@ -115,8 +113,130 @@ TEST_CASE("rf.90a.updated_matrices") {
         }
         out.close();
         CHECK(out.good());
-        bench->teardown(ecs, scene);
     }
+}
+
+TEST_CASE("rf.91.spawn_is_visible_by_default") {
+    ECS ecs;
+    GpuScene scene;
+    const MeshHandle cube = addMesh(scene, ProceduralMeshes::generateCube(1.0f));
+    const u32 shared = scene.addMaterial(GPUMaterial{});
+
+    spawn(ecs, scene, {.mesh = cube, .material = LibraryMaterial{shared}});
+    SceneStore store;
+    store.sync(ecs, scene);
+    REQUIRE(store.instanceCount() == 1);
+    const MeshInstanceComponent& instance = std::as_const(ecs).getArray<MeshInstanceComponent>().data()[0];
+    CHECK(instance.isVisible());
+    CHECK(instance.castsShadows());
+    CHECK_FALSE(instance.isStatic());
+    CHECK(instance.materialIndex == shared);
+}
+
+TEST_CASE("rf.91.failed_spawn_creates_nothing") {
+    ECS ecs;
+    GpuScene scene;
+    CHECK_THROWS_AS(spawn(ecs, scene, {.mesh = 0}), std::invalid_argument);
+    const MeshHandle cube = addMesh(scene, ProceduralMeshes::generateCube(1.0f));
+    CHECK_THROWS_AS(spawn(ecs, scene, {.mesh = cube, .material = LibraryMaterial{0}}), std::invalid_argument);
+    CHECK(ecs.entityCount() == 0);
+}
+
+TEST_CASE("rf.91.clear_restarts_ids_not_incarnations") {
+    ECS ecs;
+    u32 newest = 0;
+    for (int i = 0; i < 3; ++i) {
+        const EntityID entity = ecs.createEntity();
+        ecs.addComponent(entity, TransformComponent{});
+        newest = ecs.incarnation(entity);
+    }
+    ecs.destroyEntity(1);
+    ecs.endFrame();
+
+    ecs.clear();
+    CHECK(ecs.entityCount() == 0);
+    CHECK(std::as_const(ecs).getArray<TransformComponent>().changes().removed.size() == 2);
+    CHECK(std::as_const(ecs).getArray<TransformComponent>().size() == 0);
+    for (EntityID expected = 0; expected < 4; ++expected) {
+        const EntityID entity = ecs.createEntity();
+        CHECK(entity == expected);
+        CHECK(ecs.incarnation(entity) > newest);
+    }
+}
+
+namespace {
+
+template <typename A, typename B>
+bool sameBytes(const A& a, const B& b) {
+    return std::ranges::equal(std::as_bytes(std::span(a)), std::as_bytes(std::span(b)));
+}
+
+// The torus demo written component by component: the reference for the bench.
+EntityID explicitTorusScene(ECS& ecs, GpuScene& scene, TextureManager& textures) {
+    textures.createDefaultTextures();
+    const auto mesh = [&](const MeshData& m) {
+        return scene.uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices);
+    };
+    const auto object = [&](MeshHandle handle, const glm::mat4& local, u32 flags, glm::vec4 colour, float metallic,
+                            float roughness) {
+        const EntityID entity = ecs.createEntity();
+        ecs.addComponent(entity, TransformComponent{local});
+        ecs.addComponent(entity, MeshInstanceComponent{.meshHandle = handle, .flags = flags});
+        ecs.addComponent(entity, MaterialComponent{.baseColorFactor = colour,
+                                                   .metallicFactor = metallic,
+                                                   .roughnessFactor = roughness,
+                                                   .baseColorTexIndex = textures.getDefaultWhite(),
+                                                   .normalTexIndex = textures.getDefaultNormal(),
+                                                   .metallicRoughnessTexIndex = textures.getDefaultMR()});
+        return entity;
+    };
+    const EntityID torus = object(mesh(ProceduralMeshes::generateTorus(1.5f, 0.5f, 64, 32)),
+                                  Trs{.position = {0.0f, 1.5f, 0.0f}}.matrix(), 0b011, {1.0f, 0.766f, 0.336f, 1.0f},
+                                  1.0f, 0.3f); // visible, casts shadows
+    object(mesh(ProceduralMeshes::generatePlane(20.0f, 20.0f, 1, 1)), glm::mat4{1.0f}, 0b101, {0.4f, 0.4f, 0.4f, 1.0f},
+           0.0f, 0.8f); // visible, static
+
+    const EntityID light = ecs.createEntity();
+    const glm::quat aim =
+        glm::quatLookAt(glm::normalize(glm::vec3(-0.5f, -1.0f, -0.5f)), glm::vec3(0.0f, 1.0f, 0.0f));
+    ecs.addComponent(light, TransformComponent{Trs{glm::vec3(5.0f, 10.0f, 5.0f), aim}.matrix()});
+    ecs.addComponent(light, LightComponent{.color = {1.0f, 0.95f, 0.9f}, .intensity = 3.0f});
+    return torus;
+}
+
+} // namespace
+
+TEST_CASE("rf.91.torus_demo_store_is_unchanged") {
+    ECS expected, actual;
+    GpuScene expectedScene, actualScene;
+    NullTextureManager expectedTextures, actualTextures;
+    const EntityID torus = explicitTorusScene(expected, expectedScene, expectedTextures);
+    auto bench = createTestBench(TestBenchType::TorusDemo);
+    bench->setup(actual, actualScene, actualTextures);
+    CHECK(sameBytes(actualScene.vertices(), expectedScene.vertices()));
+    CHECK(sameBytes(actualScene.indices(), expectedScene.indices()));
+
+    SceneStore expectedStore, actualStore;
+    const auto compare = [&] {
+        expectedStore.sync(expected, expectedScene);
+        actualStore.sync(actual, actualScene);
+        expected.endFrame();
+        actual.endFrame();
+        CHECK(sameBytes(actualStore.instances(), expectedStore.instances()));
+        CHECK(sameBytes(actualStore.materials(), expectedStore.materials()));
+        CHECK(sameBytes(actualStore.nodes(), expectedStore.nodes()));
+        FrameScene expectedFrame, actualFrame;
+        extractFrameScene(expected, expectedScene, expectedFrame);
+        extractFrameScene(actual, actualScene, actualFrame);
+        CHECK(sameBytes(actualFrame.lights, expectedFrame.lights));
+    };
+    compare();
+
+    constexpr float dt = 1.0f / 60.0f;
+    bench->update(dt, actual);
+    expected.getComponent<TransformComponent>(torus).worldMatrix =
+        Trs{{0.0f, 1.5f, 0.0f}, glm::angleAxis(dt * 0.5f, glm::vec3(0.0f, 1.0f, 0.0f))}.matrix();
+    compare();
 }
 
 // ---------------------------------------------------------------------------
@@ -430,9 +550,10 @@ TEST_CASE("bench 8: setup creates the requested population") {
     for (const GPUMaterial& m : b.scene.materials()) doubleSided += (m.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0;
     CHECK(doubleSided > 0);
     CHECK(doubleSided < 40);
-    for (const MeshInstanceComponent& m : inst.data()) {
+    for (const EntityID e : inst.entities()) {
+        const MeshInstanceComponent& m = inst.get(e);
         CHECK(m.meshHandle < b.scene.getMeshCount());
-        CHECK(m.materialIndex < b.scene.materials().size());
+        CHECK((ecs.hasComponent<MaterialComponent>(e) || m.materialIndex < b.scene.materials().size()));
         CHECK(m.isVisible());
     }
 
@@ -458,14 +579,6 @@ TEST_CASE("bench 8: setup creates the requested population") {
     u32 mirroredInstances = 0;
     for (const GPUInstance& gi : frame.instances) mirroredInstances += (gi.flags & INSTANCE_FLAG_MIRRORED) != 0;
     CHECK(mirroredInstances > 0);
-
-    b.bench->teardown(ecs, b.scene);
-    CHECK(inst.size() == 0);
-    CHECK(xf.size() == 0);
-    CHECK(motion.size() == 0);
-    CHECK(hier.size() == 0);
-    CHECK(ecs.getArray<LightComponent>().size() == 0);
-    CHECK(ecs.getArray<MaterialComponent>().size() == 0);
 }
 
 TEST_CASE("bench 8: --scene-meshes gives K distinct low-poly meshes") {
@@ -584,6 +697,4 @@ TEST_CASE("bench 8: deterministic, and churn keeps the count with leaf-only turn
     for (const HierarchyComponent& h : a.ecs.getArray<HierarchyComponent>().data()) {
         CHECK(a.ecs.hasComponent<MeshInstanceComponent>(h.parent.id()));
     }
-    a.bench->teardown(a.ecs, a.scene);
-    CHECK(inst.size() == 0);
 }

@@ -1,15 +1,10 @@
 #include "testbench/decal_validation.h"
 
 #include "renderer/decal_scene.h"
-#include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
-#include "scene/components.h"
-#include "scene/ecs.h"
-#include "scene/procedural.h"
-#include "scene/texture_manager.h"
-
-#include <glm/gtc/quaternion.hpp>
+#include "scene/scene_builder.h"
+#include "testbench/sun.h"
 
 #include <algorithm>
 #include <array>
@@ -517,26 +512,9 @@ std::vector<u8> solidTexture(u8 r, u8 g, u8 b, u8 a) {
     return bytes;
 }
 
-// The instance lambda of setup with a scale.
-EntityID addStageInstance(ECS& ecs, u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
-    const EntityID e = ecs.createEntity();
-    ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation, scale}.matrix()});
-    MeshInstanceComponent mi;
-    mi.meshHandle = mesh;
-    mi.materialIndex = material;
-    mi.setVisible(true);
-    mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-    mi.setStatic(true);
-    ecs.addComponent(e, MeshInstanceComponent(mi));
-    return e;
-}
-
-// A light entity: the position and the rotation (the light travels along its local -Z).
-EntityID addStageLight(ECS& ecs, const LightComponent& light, glm::vec3 position, glm::quat rotation) {
-    const EntityID e = ecs.createEntity();
-    ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation}.matrix()});
-    ecs.addComponent(e, LightComponent(light));
-    return e;
+// The snapshot reader requires the visible and shadow roles to be equal.
+EntityID addInstance(ECS& ecs, const GpuScene& scene, MeshHandle mesh, const Trs& pose, u32 material) {
+    return spawn(ecs, scene, {.mesh = mesh, .local = pose.matrix(), .material = LibraryMaterial{material}, .isStatic = true});
 }
 
 } // namespace
@@ -635,8 +613,6 @@ void DecalValidation::createDecals(ECS& ecs) {
         return;
     }
     for (const DecalRigDecal& d : spec_.decals) {
-        const EntityID e = ecs.createEntity();
-        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{d.centre, d.rotation, d.size}.matrix()});
         DecalComponent component = d.component;
         if (spec_.decalTextures != DecalTextureSet::None) { // F16 ticket 39
             component.baseColorTexIndex = baseTexture_;
@@ -644,15 +620,12 @@ void DecalValidation::createDecals(ECS& ecs) {
         }
         if (spec_.decalNormalMap) component.normalTexIndex = normalTexture_; // F16 ticket 40
         if (attachTarget_ != INVALID_ENTITY) component.attachedTo = ecs.ref(attachTarget_);
-        ecs.addComponent(e, DecalComponent(component));
-        decals_.push_back(e);
+        decals_.push_back(spawn(ecs, Trs{d.centre, d.rotation, d.size}.matrix(), component));
     }
 }
 
 void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    if (setUp_) throw std::logic_error("Decal fixture already set up");
-    setUp_ = true;
-    updates_ = 0;
+    scene_ = &scene;
     textures.createDefaultTextures(); // idempotent; the materials reference none of them
     if (spec_.decalTextures == DecalTextureSet::Procedural) { // F16 ticket 39: T1 then T2 (consecutive bindless indices)
         const std::vector<u8> base = baseColourTexture();
@@ -675,47 +648,22 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
         whiteTexture_ = textures.loadTextureFromMemory(white.data(), 4, 4, 4, true);
     }
 
-    // Local copy of the instance lambda of 04 / 31a.
-    const auto instance = [&](u32 mesh, glm::vec3 position, glm::quat rotation, u32 material) {
-        const EntityID e = ecs.createEntity();
-        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation}.matrix()});
-        MeshInstanceComponent mi;
-        mi.meshHandle = mesh;
-        mi.materialIndex = material;
-        mi.setVisible(true);
-        mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-        mi.setStatic(true);
-        ecs.addComponent(e, MeshInstanceComponent(mi));
-        return e;
-    };
-    const auto upload = [&](const MeshData& m) { return scene.uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices); };
-    const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+    const auto instance = [&](const MeshData& mesh, const Trs& pose, u32 material) { return addInstance(ecs, scene, addMesh(scene, mesh), pose, material); };
 
-    if (spec_.floor) {
-        const u32 material = addLitMaterial(scene, "decal-floor", 0.8f, 0.0f);
-        geometry_.push_back(instance(upload(ProceduralMeshes::generatePlane(8.0f, 8.0f, 32, 32)), {0.0f, 0.0f, 0.0f}, identity, material));
-    }
+    if (spec_.floor)
+        instance(ProceduralMeshes::generatePlane(8.0f, 8.0f, 32, 32), {}, addLitMaterial(scene, "decal-floor", 0.8f, 0.0f));
     if (spec_.room) {
         const u32 material = addLitMaterial(scene, "decal-room", 0.5f, 0.0f);
         const glm::vec3 xAxis(1.0f, 0.0f, 0.0f), zAxis(0.0f, 0.0f, 1.0f);
-        geometry_.push_back(instance(upload(ProceduralMeshes::generatePlane(12.0f, 9.0f, 1, 1)), {0.0f, 0.0f, 1.5f}, identity, material));
-        geometry_.push_back(instance(upload(ProceduralMeshes::generatePlane(12.0f, 8.0f, 1, 1)), {0.0f, 4.0f, -3.0f},
-                                     glm::angleAxis(glm::radians(90.0f), xAxis), material));
-        geometry_.push_back(instance(upload(ProceduralMeshes::generatePlane(8.0f, 9.0f, 1, 1)), {-6.0f, 4.0f, 1.5f},
-                                     glm::angleAxis(glm::radians(-90.0f), zAxis), material));
-        geometry_.push_back(instance(upload(ProceduralMeshes::generatePlane(8.0f, 9.0f, 1, 1)), {6.0f, 4.0f, 1.5f},
-                                     glm::angleAxis(glm::radians(90.0f), zAxis), material));
-        if (spec_.attachToWall) attachTarget_ = geometry_[1]; // F16 ticket 41: the back wall (the second room instance)
+        instance(ProceduralMeshes::generatePlane(12.0f, 9.0f, 1, 1), {.position = {0.0f, 0.0f, 1.5f}}, material);
+        const EntityID backWall = instance(ProceduralMeshes::generatePlane(12.0f, 8.0f, 1, 1),
+                                           {{0.0f, 4.0f, -3.0f}, glm::angleAxis(glm::radians(90.0f), xAxis)}, material);
+        instance(ProceduralMeshes::generatePlane(8.0f, 9.0f, 1, 1), {{-6.0f, 4.0f, 1.5f}, glm::angleAxis(glm::radians(-90.0f), zAxis)}, material);
+        instance(ProceduralMeshes::generatePlane(8.0f, 9.0f, 1, 1), {{6.0f, 4.0f, 1.5f}, glm::angleAxis(glm::radians(90.0f), zAxis)}, material);
+        if (spec_.attachToWall) attachTarget_ = backWall;
         // The sun, created after every instance (a light entity takes no SceneStore slot).
-        sun_ = ecs.createEntity();
         const glm::vec3 towardSun = glm::normalize(glm::vec3(-0.45f, 0.55f, 0.70f));
-        ecs.addComponent(sun_, TransformComponent{
-            .worldMatrix = Trs{.rotation = glm::quatLookAt(-towardSun, glm::vec3(0.0f, 1.0f, 0.0f))}.matrix()});
-        LightComponent light;
-        light.type = LightType::Directional;
-        light.color = glm::vec3(1.0f);
-        light.intensity = 3.0f;
-        ecs.addComponent(sun_, LightComponent(light));
+        spawn(ecs, sunPose(-towardSun), LightComponent{.intensity = 3.0f});
     }
     if (spec_.stage) { // F16 ticket 38b1: floor, wall, [sphere], sun, [point light] (the instances first: a light takes no store slot)
         const u32 stage = addStageMaterial(scene, "decal-stage", {0.5f, 0.5f, 0.5f, 1.0f}, 0.8f, 0.0f);
@@ -727,71 +675,54 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
         if (spec_.floorPatches) { // F16 ticket 40: three patches (plain, normal map, normal map with a per-slot transform), each scaled by floorScale
             const u32 mapped = addPatchMaterial(scene, "decal-normal-map", materialNormalTexture_, INVALID_TEXTURE_INDEX, false);
             const u32 rotated = addPatchMaterial(scene, "decal-normal-map-rotated", materialNormalTexture_, whiteTexture_, true);
-            geometry_.push_back(addStageInstance(ecs, upload(ProceduralMeshes::generatePlane(2.7f, 8.0f, 11, 32)), {-2.65f, 0.0f, 0.0f}, identity, floorScale, stage));
-            geometry_.push_back(addStageInstance(ecs, upload(ProceduralMeshes::generatePlane(2.6f, 8.0f, 10, 32)), {0.0f, 0.0f, 0.0f}, identity, floorScale, mapped));
-            geometry_.push_back(addStageInstance(ecs, upload(ProceduralMeshes::generatePlane(2.7f, 8.0f, 11, 32)), {2.65f, 0.0f, 0.0f}, identity, floorScale, rotated));
+            instance(ProceduralMeshes::generatePlane(2.7f, 8.0f, 11, 32), {.position = {-2.65f, 0.0f, 0.0f}, .scale = floorScale}, stage);
+            instance(ProceduralMeshes::generatePlane(2.6f, 8.0f, 10, 32), {.scale = floorScale}, mapped);
+            instance(ProceduralMeshes::generatePlane(2.7f, 8.0f, 11, 32), {.position = {2.65f, 0.0f, 0.0f}, .scale = floorScale}, rotated);
+        } else {
+            addInstance(ecs, scene, scene.uploadMesh(floorMesh.positions, floorMesh.normals, floorMesh.tangents, floorMesh.uvs, floorMesh.indices, floorColours),
+                        {.scale = floorScale}, stage);
         }
-        if (!spec_.floorPatches) geometry_.push_back(addStageInstance(ecs, scene.uploadMesh(floorMesh.positions, floorMesh.normals, floorMesh.tangents, floorMesh.uvs,
-                                                                   floorMesh.indices, floorColours), {0.0f, 0.0f, 0.0f}, identity, floorScale, stage));
-        geometry_.push_back(addStageInstance(ecs, upload(ProceduralMeshes::generatePlane(8.0f, 4.0f, 32, 16)), {0.0f, 2.0f, -2.0f},
-                                             glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f)), one, stage));
-        if (spec_.receiverBox)
-            geometry_.push_back(addStageInstance(ecs, upload(ProceduralMeshes::generateCube(0.5f)), {2.2f, 0.25f, 0.3f}, identity, {1.0f, 0.5f, 1.0f}, stage)); // F16 ticket 39: the step of D3 (stage grey)
+        instance(ProceduralMeshes::generatePlane(8.0f, 4.0f, 32, 16),
+                 {{0.0f, 2.0f, -2.0f}, glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f))}, stage);
+        if (spec_.receiverBox) // the height step under the decals
+            instance(ProceduralMeshes::generateCube(0.5f), {.position = {2.2f, 0.25f, 0.3f}, .scale = {1.0f, 0.5f, 1.0f}}, stage);
         if (spec_.attachedPanel) { // F16 ticket 41: the post, then the moving panel the decal attaches to (mesh handles post 2, panel 3, quad 4)
             stageMaterial_ = stage;
             MeshData postMesh = ProceduralMeshes::generateCube(0.5f);
             for (glm::vec3& position : postMesh.positions) position *= glm::vec3(0.2f, 1.0f, 0.2f);
-            post_ = addStageInstance(ecs, upload(postMesh), spec_.panelHierarchy ? glm::vec3(0.0f) : glm::vec3(0.0f, 0.5f, 0.0f), identity, one, stage);
-            geometry_.push_back(post_);
+            post_ = instance(postMesh, {.position = {0.0f, spec_.panelHierarchy ? 0.0f : 0.5f, 0.0f}}, stage);
             if (spec_.panelHierarchy) ecs.addComponent(post_, MotionComponent{glm::vec3(0.0f, 0.5f, 0.0f), 0.0f, 0.0f, 0.0f, 40u});
             MeshData panelMesh = ProceduralMeshes::generatePlane(1.0f, 1.0f, 8, 8); // turned so that its normal is local +Z
             for (glm::vec3& position : panelMesh.positions) position = glm::vec3(position.x, -position.z, 0.0f);
             for (glm::vec3& normal : panelMesh.normals) normal = glm::vec3(0.0f, 0.0f, 1.0f);
             const u32 panelMaterial = addStageMaterial(scene, "decal-panel", {0.5f, 0.5f, 0.5f, 1.0f}, 0.8f, 0.0f, false, true);
-            const EntityID panel = addStageInstance(ecs, upload(panelMesh), spec_.panelHierarchy ? glm::vec3(0.2f, -0.2f, 0.0f) : glm::vec3(0.0f),
-                                                    turn(-90.0f, {1.0f, 0.0f, 0.0f}), spec_.panelMirrored ? glm::vec3(-1.0f, 1.0f, 1.0f) : one,
-                                                    panelMaterial);
-            geometry_.push_back(panel);
-            attachTarget_ = panel;
+            attachTarget_ = instance(panelMesh, {spec_.panelHierarchy ? glm::vec3(0.2f, -0.2f, 0.0f) : glm::vec3(0.0f), turn(-90.0f, {1.0f, 0.0f, 0.0f}),
+                                                 glm::vec3(spec_.panelMirrored ? -1.0f : 1.0f, 1.0f, 1.0f)}, panelMaterial);
             if (spec_.panelHierarchy)
-                ecs.addComponent(panel, HierarchyComponent{ecs.ref(post_)});
+                ecs.addComponent(attachTarget_, HierarchyComponent{ecs.ref(post_)});
             else
-                ecs.addComponent(panel, MotionComponent{glm::vec3(0.0f, 0.3f, 0.0f), 0.2f, 0.0f, 0.0f, 40u});
-            if (spec_.reuseAtUpdate >= 0) reuseMesh_ = upload(ProceduralMeshes::generatePlane(0.5f, 0.5f, 1, 1));
+                ecs.addComponent(attachTarget_, MotionComponent{glm::vec3(0.0f, 0.3f, 0.0f), 0.2f, 0.0f, 0.0f, 40u});
+            if (spec_.reuseAtUpdate >= 0) reuseMesh_ = addMesh(scene, ProceduralMeshes::generatePlane(0.5f, 0.5f, 1, 1));
         }
         if (spec_.sphere) {
             const u32 material = spec_.sphereDecalParameters
                                      ? addStageMaterial(scene, "decal-sphere-ref", {0.8f, 0.2f, 0.1f, 1.0f}, 0.35f, 0.0f, spec_.sphereClearcoat)
                                      : addStageMaterial(scene, "decal-sphere", {0.5f, 0.5f, 0.5f, 1.0f}, 0.8f, 0.0f, spec_.sphereClearcoat);
-            geometry_.push_back(addStageInstance(ecs, upload(ProceduralMeshes::generateSphere(spec_.sphereRadius, spec_.sphereSlices, spec_.sphereStacks)), spec_.sphereCentre, identity, one, material));
+            instance(ProceduralMeshes::generateSphere(spec_.sphereRadius, spec_.sphereSlices, spec_.sphereStacks), {.position = spec_.sphereCentre}, material);
         }
-        LightComponent sun;
-        sun.type = LightType::Directional;
-        sun.color = glm::vec3(1.0f);
-        sun.intensity = 3.0f;
-        // The light travels along the sun's local -Z: the direction normalize(-0.4, -1.0, -0.3).
-        sun_ = addStageLight(ecs, sun, {0.0f, 0.0f, 0.0f}, glm::quatLookAt(glm::normalize(glm::vec3(-0.4f, -1.0f, -0.3f)), glm::vec3(0.0f, 1.0f, 0.0f)));
-        if (spec_.pointLight) {
-            LightComponent point;
-            point.type = LightType::Point;
-            point.color = glm::vec3(1.0f, 0.9f, 0.8f);
-            point.intensity = 20.0f;
-            point.range = 10.0f;
-            light_ = addStageLight(ecs, point, {1.5f, 2.0f, 1.0f}, identity);
-        }
+        spawn(ecs, sunPose(glm::normalize(glm::vec3(-0.4f, -1.0f, -0.3f))), LightComponent{.intensity = 3.0f});
+        if (spec_.pointLight)
+            spawn(ecs, Trs{.position = {1.5f, 2.0f, 1.0f}}.matrix(),
+                  LightComponent{.type = LightType::Point, .color = {1.0f, 0.9f, 0.8f}, .intensity = 20.0f, .range = 10.0f});
     }
     if (spec_.appearAtUpdate < 0 && !spec_.toggle) createDecals(ecs);
 }
 
 void DecalValidation::update(float, ECS& ecs) {
-    if (updates_ == spec_.destroyPanelAtUpdate) { // F16 ticket 41: decal-attached-orphan*: the panel dies (attachTarget_ keeps its id)
-        ecs.destroyEntity(attachTarget_);
-        std::erase(geometry_, attachTarget_);
-    }
-    if (updates_ == spec_.reuseAtUpdate) { // F16 ticket 41: decal-attached-orphan-reuse: a quad takes the panel's recycled EntityID
-        const EntityID quad = addStageInstance(ecs, reuseMesh_, {2.0f, 0.01f, 1.0f}, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::vec3(1.0f), stageMaterial_);
+    if (updates_ == spec_.destroyPanelAtUpdate) ecs.destroyEntity(attachTarget_); // decal-attached-orphan*: attachTarget_ keeps the id
+    if (updates_ == spec_.reuseAtUpdate) { // decal-attached-orphan-reuse: a quad takes the panel's recycled EntityID
+        const EntityID quad = addInstance(ecs, *scene_, reuseMesh_, {.position = {2.0f, 0.01f, 1.0f}}, stageMaterial_);
         if (quad != attachTarget_) throw std::logic_error("decal-attached-orphan-reuse: the quad did not reuse the panel's EntityID");
-        geometry_.push_back(quad);
     }
     // decal-mask-appear / decal-appear / decal-clip: frame-keyed, the 61st call (index 60) creates the decals, once.
     if (spec_.appearAtUpdate >= 0 && updates_ == spec_.appearAtUpdate && decals_.empty()) createDecals(ecs);
@@ -824,28 +755,7 @@ void DecalValidation::clipStep(ECS& ecs) {
         return;
     }
     const DecalRigDecal& d = spec_.decals.front();
-    ecs.getComponent<TransformComponent>(decals_.front()).worldMatrix =
-        Trs{{clipCentreX(updates_), d.centre.y, d.centre.z}, d.rotation, d.size}.matrix();
-}
-
-void DecalValidation::teardown(ECS& ecs, GpuScene&) {
-    for (EntityID e : decals_) ecs.destroyEntity(e);
-    for (EntityID e : geometry_) ecs.destroyEntity(e);
-    if (sun_ != INVALID_ENTITY) ecs.destroyEntity(sun_);
-    if (light_ != INVALID_ENTITY) ecs.destroyEntity(light_);
-    decals_.clear();
-    geometry_.clear();
-    sun_ = INVALID_ENTITY;
-    light_ = INVALID_ENTITY;
-    post_ = INVALID_ENTITY; // F16 ticket 41
-    attachTarget_ = INVALID_ENTITY;
-    updates_ = 0;
-    setUp_ = false;
-    baseTexture_ = INVALID_TEXTURE_INDEX; // F16 ticket 39: the textures stay in the manager, as every bench's
-    ormTexture_ = INVALID_TEXTURE_INDEX;
-    normalTexture_ = INVALID_TEXTURE_INDEX; // F16 ticket 40
-    materialNormalTexture_ = INVALID_TEXTURE_INDEX;
-    whiteTexture_ = INVALID_TEXTURE_INDEX;
+    setLocal(ecs, decals_.front(), Trs{{clipCentreX(updates_), d.centre.y, d.centre.z}, d.rotation, d.size}.matrix());
 }
 
 CameraSetup DecalValidation::getDefaultCamera() const {

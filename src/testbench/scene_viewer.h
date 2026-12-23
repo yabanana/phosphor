@@ -1,9 +1,7 @@
 #pragma once
 
 #include "testbench/testbench.h"
-#include "scene/components.h"
 #include "testbench/corpus_rig.h"
-#include <vector>
 #include <string>
 
 namespace phosphor {
@@ -19,7 +17,6 @@ public:
       : scenePath_(std::move(scenePath)), materialOverridesPath_(std::move(materialOverridesPath)), rig_(rig) {}
   void setup(ECS &ecs, GpuScene &gpuScene, TextureManager &textures) override;
   void update(float dt, ECS &ecs) override;
-  void teardown(ECS &ecs, GpuScene &gpuScene) override;
 
   [[nodiscard]] const char *assetSource() const override { return loadedGltf_ ? loadedPath_.c_str() : "procedural"; }
   [[nodiscard]] const char *getName() const override { return "Scene Viewer (glTF)"; }
@@ -28,7 +25,6 @@ public:
 private:
     void setupProceduralFallback(ECS& ecs, GpuScene& gpuScene, TextureManager& textures);
 
-    std::vector<EntityID> entities_;
     bool loadedGltf_ = false;
     u32  importedLights_ = 0;
     std::string scenePath_;

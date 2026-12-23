@@ -1,5 +1,8 @@
 #include "scene/ecs.h"
 
+#include <algorithm>
+#include <functional>
+
 namespace phosphor {
 
 EntityID ECS::createEntity() {
@@ -33,6 +36,11 @@ void ECS::destroyEntity(EntityID entity) {
     if (entityCount_ > 0) {
         --entityCount_;
     }
+}
+
+void ECS::clear() {
+    for (EntityID e = 0; e < nextEntity_; ++e) destroyEntity(e);
+    std::sort(freeIds_.begin(), freeIds_.end(), std::greater<>{}); // createEntity pops from the back
 }
 
 void ECS::endFrame() {

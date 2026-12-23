@@ -475,8 +475,6 @@ TEST_CASE("F16 04: library materials are lowered unlit with MATERIAL_FLAG_BLEND 
         CHECK(w.scene.materialDescriptions()[plane0].base.unlit);
         CHECK(bench.blended().size() == 2);
         CHECK(bench.backdrop().size() == 44 * 24);
-        bench.teardown(w.ecs, w.scene);
-        CHECK(bench.blended().empty());
     }
     {
         World w;
@@ -950,9 +948,6 @@ TEST_CASE("F16 14a1 R2: lit-grid builds 35 single-sided spheres, the back plane,
         CHECK(camera.position == glm::vec3(0.0f, 2.0f, 5.5f));
         CHECK(camera.target == glm::vec3(0.0f, 2.0f, 0.0f));
         CHECK(camera.distance == 5.5f);
-        bench.teardown(w.ecs, w.scene);
-        CHECK(instanceCount(w) == 0);
-        CHECK(litLights(w).empty());
     }
     // Control: /bg=1 omits the spheres, keeps the plane and the four lights.
     World w;
@@ -2876,8 +2871,6 @@ TEST_CASE("F16 17b R2: fog-pane builds the ground, the wall, the parked quad and
         CHECK(camera.target == glm::vec3(0.0f, 1.7f, -1.0f));
         CHECK(camera.distance == 1.0f);
         CHECK_FALSE(camera.orbit);
-        bench.teardown(w.ecs, w.scene);
-        CHECK(instanceCount(w) == 0);
     }
     // Control: fog-pane-bg has no pane.
     World w;
@@ -3392,8 +3385,6 @@ TEST_CASE("F16 27b R6: ras-foreground/emitter=1 adds one 33a unlit hard emitter 
         CHECK(emitterLeft > 0.0f);
         CHECK(emitterRight + 64.0f < slabLeft);
         CHECK(at.z > TransparencyValidation::BackdropZ);
-        bench.teardown(w.ecs, w.scene);
-        CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
     }
     // Control: plain ras-foreground has no emitter.
     World control;
@@ -3401,7 +3392,6 @@ TEST_CASE("F16 27b R6: ras-foreground/emitter=1 adds one 33a unlit hard emitter 
     plain.setup(control.ecs, control.scene, control.textures);
     const ECS& cecs = control.ecs;
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
-    plain.teardown(control.ecs, control.scene);
 }
 
 TEST_CASE("F16 27c iv S1: ras-foreground/emitter=soft is the emitter rig with a soft-fade distance of 6 m, nothing else changed") {
@@ -3418,7 +3408,6 @@ TEST_CASE("F16 27c iv S1: ras-foreground/emitter=soft is the emitter rig with a 
         const EntityID entity = emitters.entities()[0];
         ParticleEmitterComponent component = emitters.get(entity);
         const glm::vec3 position(cecs.getComponent<TransformComponent>(entity).worldMatrix[3]);
-        bench.teardown(w.ecs, w.scene);
         return std::pair<ParticleEmitterComponent, glm::vec3>{component, position};
     };
     size_t hardInstances = 0, softInstances = 0;

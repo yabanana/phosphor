@@ -1,11 +1,7 @@
 #include "testbench/culling_viz.h"
-#include "scene/ecs.h"
-#include "scene/procedural.h"
-#include "scene/texture_manager.h"
-#include "renderer/gpu_scene.h"
+#include "scene/scene_builder.h"
 #include "core/log.h"
 
-#include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
 #include <random>
 
@@ -66,113 +62,51 @@ constexpr double kLoop = 20.0;
 
 } // namespace
 
-EntityID CullingViz::addBuilding(ECS& ecs, u32 mesh, glm::vec3 position, float height, float color, float roughness) {
-    EntityID e = ecs.createEntity();
-    ecs.addComponent(e, TransformComponent{
-        .worldMatrix = Trs{
-            .position = position + glm::vec3(0.0f, height * 0.5f, 0.0f),
-            .scale = glm::vec3(BLOCK_SIZE * 0.45f, height * 0.5f, BLOCK_SIZE * 0.45f)}.matrix()});
-    MeshInstanceComponent inst{};
-    inst.meshHandle    = mesh;
-    inst.materialIndex = 1;
-    inst.setVisible(true);
-    inst.setCastsShadows(true);
-    ecs.addComponent(e, std::move(inst));
-    MaterialComponent mat{};
-    mat.baseColorFactor = glm::vec4(color * 0.8f, color * 0.85f, color, 1.0f);
-    mat.roughnessFactor = roughness;
-    mat.metallicFactor  = 0.0f;
-    ecs.addComponent(e, std::move(mat));
-    return e;
+EntityID CullingViz::addBuilding(ECS& ecs, glm::vec3 position, float height, float color, float roughness) const {
+    return spawn(ecs, *scene_, {.mesh     = buildingMesh_,
+                                .local    = Trs{.position = position + glm::vec3(0.0f, height * 0.5f, 0.0f),
+                                                .scale    = glm::vec3(BLOCK_SIZE * 0.45f, height * 0.5f, BLOCK_SIZE * 0.45f)}.matrix(),
+                                .material = MaterialComponent{.baseColorFactor = glm::vec4(color * 0.8f, color * 0.85f, color, 1.0f),
+                                                              .roughnessFactor = roughness}});
 }
 
-EntityID CullingViz::addWall(ECS& ecs) {
-    EntityID e = ecs.createEntity();
-    ecs.addComponent(e, TransformComponent{
-        .worldMatrix = Trs{
-            .position = glm::vec3(6.5f, 20.0f, 30.0f),
-            .scale = glm::vec3(60.0f, 20.0f, 0.5f)}.matrix()});
-    MeshInstanceComponent inst{};
-    inst.meshHandle    = cubeMesh_;
-    inst.materialIndex = 0;
-    inst.setVisible(true);
-    ecs.addComponent(e, std::move(inst));
-    MaterialComponent mat{};
-    mat.baseColorFactor = glm::vec4(0.75f, 0.25f, 0.2f, 1.0f);
-    mat.roughnessFactor = 0.8f;
-    ecs.addComponent(e, std::move(mat));
-    return e;
+EntityID CullingViz::addWall(ECS& ecs) const {
+    return spawn(ecs, *scene_, {.mesh         = cubeMesh_,
+                                .local        = Trs{.position = glm::vec3(6.5f, 20.0f, 30.0f),
+                                                    .scale    = glm::vec3(60.0f, 20.0f, 0.5f)}.matrix(),
+                                .material     = MaterialComponent{.baseColorFactor = {0.75f, 0.25f, 0.2f, 1.0f}, .roughnessFactor = 0.8f},
+                                .castsShadows = false});
 }
 
-void CullingViz::setupScript(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
-    (void)textures;
-    const MeshData box = subdividedBox(12);
-    buildingMesh_ = gpuScene.uploadMesh(box.positions, box.normals, box.tangents, box.uvs, box.indices);
-    const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-    cubeMesh_ = gpuScene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
-    const MeshData sphere = ProceduralMeshes::generateSphere(2.0f, 32, 16);
-    sphereMesh_ = gpuScene.uploadMesh(sphere.positions, sphere.normals, sphere.tangents, sphere.uvs, sphere.indices);
+void CullingViz::setupScript(ECS& ecs, GpuScene& gpuScene) {
+    scene_        = &gpuScene;
+    buildingMesh_ = addMesh(gpuScene, subdividedBox(12));
+    cubeMesh_     = addMesh(gpuScene, ProceduralMeshes::generateCube(1.0f));
+    const MeshHandle sphere = addMesh(gpuScene, ProceduralMeshes::generateSphere(2.0f, 32, 16));
     const float gridTotalSize = GRID_DIM * (BLOCK_SIZE + STREET_WIDTH);
-    const MeshData plane = ProceduralMeshes::generatePlane(gridTotalSize, gridTotalSize, 1, 1);
-    const u32 planeMesh = gpuScene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
-    {
-        EntityID e = ecs.createEntity();
-        entities_.push_back(e);
-        ecs.addComponent(e, TransformComponent{});
-        MeshInstanceComponent inst{};
-        inst.meshHandle = planeMesh;
-        inst.materialIndex = 0;
-        inst.setVisible(true);
-        inst.setStatic(true);
-        ecs.addComponent(e, std::move(inst));
-        MaterialComponent mat{};
-        mat.baseColorFactor = glm::vec4(0.3f, 0.3f, 0.32f, 1.0f);
-        mat.roughnessFactor = 0.95f;
-        ecs.addComponent(e, std::move(mat));
-    }
+    const MeshHandle ground = addMesh(gpuScene, ProceduralMeshes::generatePlane(gridTotalSize, gridTotalSize, 1, 1));
+    spawn(ecs, gpuScene, {.mesh         = ground,
+                          .material     = MaterialComponent{.baseColorFactor = {0.3f, 0.3f, 0.32f, 1.0f}, .roughnessFactor = 0.95f},
+                          .castsShadows = false,
+                          .isStatic     = true});
     u64 rng = 42;
     const float halfGrid = gridTotalSize * 0.5f;
     const float cellSize = BLOCK_SIZE + STREET_WIDTH;
     buildings_.reserve(GRID_DIM * GRID_DIM);
-    cells_.clear();
     cells_.reserve(GRID_DIM * GRID_DIM);
     for (u32 iz = 0; iz < GRID_DIM; ++iz) {
         for (u32 ix = 0; ix < GRID_DIM; ++ix) {
             const float height = 2.0f + unit(rng) * 23.0f;
             const glm::vec3 p(ix * cellSize - halfGrid + BLOCK_SIZE * 0.5f, 0.0f, iz * cellSize - halfGrid + BLOCK_SIZE * 0.5f);
-            buildings_.push_back(addBuilding(ecs, buildingMesh_, p, height, 0.3f + unit(rng) * 0.5f, 0.6f + unit(rng) * 0.3f));
+            buildings_.push_back(addBuilding(ecs, p, height, 0.3f + unit(rng) * 0.5f, 0.6f + unit(rng) * 0.3f));
             cells_.push_back(p);
         }
     }
-    wall_ = addWall(ecs);
-    {
-        sphere_ = ecs.createEntity();
-        ecs.addComponent(sphere_, TransformComponent{
-            .worldMatrix = Trs{.position = glm::vec3(-150.0f, 3.0f, 40.0f)}.matrix()});
-        MeshInstanceComponent inst{};
-        inst.meshHandle = sphereMesh_;
-        inst.materialIndex = 0;
-        inst.setVisible(true);
-        ecs.addComponent(sphere_, std::move(inst));
-        MaterialComponent mat{};
-        mat.baseColorFactor = glm::vec4(0.95f, 0.85f, 0.2f, 1.0f);
-        mat.roughnessFactor = 0.3f;
-        ecs.addComponent(sphere_, std::move(mat));
-    }
-    {
-        EntityID e = ecs.createEntity();
-        entities_.push_back(e);
-        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = glm::vec3(0.0f, 50.0f, 0.0f)}.matrix()});
-        LightComponent light{};
-        light.type = LightType::Directional;
-        light.color = glm::vec3(1.0f, 0.95f, 0.9f);
-        light.intensity = 5.0f;
-        ecs.addComponent(e, std::move(light));
-    }
-    time_      = 0.0;
-    nextChurn_ = 0.25;
-    churnRng_  = 0x9E3779B97F4A7C15ull;
-    lastSegment_ = -1;
+    wall_   = addWall(ecs);
+    sphere_ = spawn(ecs, gpuScene, {.mesh         = sphere,
+                                    .local        = Trs{.position = glm::vec3(-150.0f, 3.0f, 40.0f)}.matrix(),
+                                    .material     = MaterialComponent{.baseColorFactor = {0.95f, 0.85f, 0.2f, 1.0f}, .roughnessFactor = 0.3f},
+                                    .castsShadows = false});
     LOG_INFO("CullingViz script: %zu buildings (1728 triangles each), wall, fast sphere, churn 20 / 0.25 s",
              buildings_.size());
 }
@@ -188,18 +122,16 @@ void CullingViz::updateScript(float dt, ECS& ecs) {
         wall_ = INVALID_ENTITY;
     }
     // The fast sphere: 150 units/s along x in front of the first street.
-    if (sphere_ != INVALID_ENTITY) {
-        const float x = -150.0f + 300.0f * static_cast<float>(std::fmod(time_ * 0.5, 1.0));
-        ecs.getComponent<TransformComponent>(sphere_).worldMatrix = Trs{.position = {x, 3.0f, 40.0f}}.matrix();
-    }
+    const float x = -150.0f + 300.0f * static_cast<float>(std::fmod(time_ * 0.5, 1.0));
+    setLocal(ecs, sphere_, Trs{.position = {x, 3.0f, 40.0f}}.matrix());
     // Churn: destroy 20 buildings and re-create them in their cells with a
     // new height (recycled entities, reused slots, no overlap).
-    while (time_ >= nextChurn_ && !buildings_.empty()) {
+    while (time_ >= nextChurn_) {
         nextChurn_ += 0.25;
         for (u32 k = 0; k < 20; ++k) {
             const size_t i = static_cast<size_t>(nextRandom(churnRng_) % buildings_.size());
             ecs.destroyEntity(buildings_[i]);
-            buildings_[i] = addBuilding(ecs, buildingMesh_, cells_[i], 2.0f + unit(churnRng_) * 23.0f,
+            buildings_[i] = addBuilding(ecs, cells_[i], 2.0f + unit(churnRng_) * 23.0f,
                                         0.3f + unit(churnRng_) * 0.5f, 0.7f);
         }
     }
@@ -242,119 +174,50 @@ bool CullingViz::scriptedCamera(double t, glm::vec3& position, glm::vec3& target
 
 void CullingViz::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     textures.createDefaultTextures();
-    if (script_) {
-        setupScript(ecs, gpuScene, textures);
-        return;
-    }
+    if (script_) setupScript(ecs, gpuScene);
+    else         setupCity(ecs, gpuScene, textures);
+    spawn(ecs, Trs{.position = glm::vec3(0.0f, 50.0f, 0.0f)}.matrix(),
+          LightComponent{.color = {1.0f, 0.95f, 0.9f}, .intensity = 5.0f});
+}
+
+void CullingViz::setupCity(ECS& ecs, GpuScene& gpuScene, const TextureManager& textures) {
     LOG_INFO("CullingViz: generating %u buildings in city grid...", GRID_DIM * GRID_DIM);
+    const float gridTotalSize = GRID_DIM * (BLOCK_SIZE + STREET_WIDTH);
+    const MeshHandle cube   = addMesh(gpuScene, ProceduralMeshes::generateCube(1.0f));
+    const MeshHandle ground = addMesh(gpuScene, ProceduralMeshes::generatePlane(gridTotalSize, gridTotalSize, 1, 1));
+    spawn(ecs, gpuScene, {.mesh         = ground,
+                          .material     = withDefaultTextures(textures, {.baseColorFactor = {0.3f, 0.3f, 0.32f, 1.0f},
+                                                                         .roughnessFactor = 0.95f}),
+                          .castsShadows = false,
+                          .isStatic     = true});
 
-    auto cubeMesh = ProceduralMeshes::generateCube(1.0f);
-    MeshHandle cubeHandle = gpuScene.uploadMesh(
-        cubeMesh.positions, cubeMesh.normals,
-        cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
-
-    // Ground plane
-    float gridTotalSize = GRID_DIM * (BLOCK_SIZE + STREET_WIDTH);
-    auto planeMesh = ProceduralMeshes::generatePlane(gridTotalSize, gridTotalSize, 1, 1);
-    MeshHandle planeHandle = gpuScene.uploadMesh(
-        planeMesh.positions, planeMesh.normals,
-        planeMesh.tangents, planeMesh.uvs, planeMesh.indices);
-
-    entities_.reserve(GRID_DIM * GRID_DIM + 2);
-
-    // Ground
-    {
-        EntityID e = ecs.createEntity();
-        entities_.push_back(e);
-        ecs.addComponent(e, TransformComponent{});
-        MeshInstanceComponent inst{};
-        inst.meshHandle = planeHandle; inst.materialIndex = 0;
-        inst.setVisible(true); inst.setStatic(true);
-        ecs.addComponent(e, std::move(inst));
-        MaterialComponent mat{};
-        mat.baseColorFactor = glm::vec4(0.3f, 0.3f, 0.32f, 1.0f);
-        mat.roughnessFactor = 0.95f;
-        mat.baseColorTexIndex = textures.getDefaultWhite();
-        mat.normalTexIndex    = textures.getDefaultNormal();
-        mat.metallicRoughnessTexIndex = textures.getDefaultMR();
-        ecs.addComponent(e, std::move(mat));
-    }
-
-    // City buildings
     std::mt19937 rng(42);
     std::uniform_real_distribution<float> heightDist(2.0f, 25.0f);
     std::uniform_real_distribution<float> colorVal(0.3f, 0.8f);
-    float halfGrid = gridTotalSize * 0.5f;
-    float cellSize = BLOCK_SIZE + STREET_WIDTH;
-
-    u32 matIdx = 1;
+    const float halfGrid = gridTotalSize * 0.5f;
+    const float cellSize = BLOCK_SIZE + STREET_WIDTH;
     for (u32 iz = 0; iz < GRID_DIM; ++iz) {
         for (u32 ix = 0; ix < GRID_DIM; ++ix) {
-            float height = heightDist(rng);
-            float x = ix * cellSize - halfGrid + BLOCK_SIZE * 0.5f;
-            float z = iz * cellSize - halfGrid + BLOCK_SIZE * 0.5f;
-
-            EntityID e = ecs.createEntity();
-            entities_.push_back(e);
-
-            ecs.addComponent(e, TransformComponent{
-                .worldMatrix = Trs{
-                    .position = glm::vec3(x, height * 0.5f, z),
-                    .scale = glm::vec3(BLOCK_SIZE * 0.45f, height * 0.5f, BLOCK_SIZE * 0.45f)}.matrix()});
-
-            MeshInstanceComponent inst{};
-            inst.meshHandle = cubeHandle;
-            inst.materialIndex = matIdx;
-            inst.setVisible(true);
-            inst.setCastsShadows(true);
-            inst.setStatic(true);
-            ecs.addComponent(e, std::move(inst));
-
-            float c = colorVal(rng);
-            MaterialComponent mat{};
-            mat.baseColorFactor = glm::vec4(c * 0.8f, c * 0.85f, c, 1.0f);
-            mat.roughnessFactor = 0.6f + colorVal(rng) * 0.3f;
-            mat.metallicFactor  = 0.0f;
-            mat.baseColorTexIndex = textures.getDefaultWhite();
-            mat.normalTexIndex    = textures.getDefaultNormal();
-            mat.metallicRoughnessTexIndex = textures.getDefaultMR();
-            ecs.addComponent(e, std::move(mat));
-
-            matIdx++;
+            const float height = heightDist(rng);
+            const float x = ix * cellSize - halfGrid + BLOCK_SIZE * 0.5f;
+            const float z = iz * cellSize - halfGrid + BLOCK_SIZE * 0.5f;
+            const float c = colorVal(rng);
+            const glm::vec4 color(c * 0.8f, c * 0.85f, c, 1.0f);
+            const float roughness = 0.6f + colorVal(rng) * 0.3f;
+            spawn(ecs, gpuScene, {.mesh     = cube,
+                                  .local    = Trs{.position = glm::vec3(x, height * 0.5f, z),
+                                                  .scale    = glm::vec3(BLOCK_SIZE * 0.45f, height * 0.5f, BLOCK_SIZE * 0.45f)}.matrix(),
+                                  .material = withDefaultTextures(textures, {.baseColorFactor = color,
+                                                                             .roughnessFactor = roughness}),
+                                  .isStatic = true});
         }
     }
-
-    // Directional light (sun)
-    {
-        EntityID e = ecs.createEntity();
-        entities_.push_back(e);
-        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = glm::vec3(0.0f, 50.0f, 0.0f)}.matrix()});
-        LightComponent light{};
-        light.type = LightType::Directional;
-        light.color = glm::vec3(1.0f, 0.95f, 0.9f);
-        light.intensity = 5.0f;
-        ecs.addComponent(e, std::move(light));
-    }
-
-    LOG_INFO("CullingViz: setup complete (%u entities)", static_cast<u32>(entities_.size()));
+    LOG_INFO("CullingViz: setup complete (%u instances)", ecs.entityCount());
 }
 
-void CullingViz::update([[maybe_unused]] float dt, [[maybe_unused]] ECS& ecs) {
+void CullingViz::update(float dt, ECS& ecs) {
     // Static scene -- culling is the focus, not animation (except the F6 script)
     if (script_) updateScript(dt, ecs);
-}
-
-void CullingViz::teardown(ECS& ecs, [[maybe_unused]] GpuScene& gpuScene) {
-    for (EntityID e : entities_) {
-        ecs.destroyEntity(e);
-    }
-    entities_.clear();
-    for (EntityID e : buildings_) ecs.destroyEntity(e);
-    buildings_.clear();
-    for (EntityID* e : {&wall_, &sphere_}) {
-        if (*e != INVALID_ENTITY) ecs.destroyEntity(*e);
-        *e = INVALID_ENTITY;
-    }
 }
 
 CameraSetup CullingViz::getDefaultCamera() const {

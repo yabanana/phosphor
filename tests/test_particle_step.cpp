@@ -675,8 +675,6 @@ TEST_CASE("F31a rigs: the pool script applies each action once even when the ste
     CHECK(emitters() == 3u);
     script.beforeStep(ecs, 302);
     CHECK(emitters() == 3u);
-    script.destroyEmitters(ecs);
-    CHECK(emitters() == 0u);
 }
 
 // ---- the CPU run ---------------------------------------------------------------------------------------------------------------

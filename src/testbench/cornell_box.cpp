@@ -1,11 +1,5 @@
 #include "testbench/cornell_box.h"
-#include "scene/ecs.h"
-#include "scene/procedural.h"
-#include "scene/texture_manager.h"
-#include "renderer/gpu_scene.h"
-
-#include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/quaternion.hpp>
+#include "scene/scene_builder.h"
 
 namespace phosphor {
 
@@ -19,191 +13,48 @@ Trs tallBoxPose(float angle) {
 
 void CornellBox::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     textures.createDefaultTextures();
+    const MeshHandle plane = addMesh(gpuScene, ProceduralMeshes::generatePlane(5.0f, 5.0f, 1, 1));
+    const MeshHandle cube  = addMesh(gpuScene, ProceduralMeshes::generateCube(1.0f));
 
-    auto planeMesh = ProceduralMeshes::generatePlane(5.0f, 5.0f, 1, 1);
-    MeshHandle planeHandle = gpuScene.uploadMesh(
-        planeMesh.positions, planeMesh.normals,
-        planeMesh.tangents, planeMesh.uvs, planeMesh.indices);
-
-    auto cubeMesh = ProceduralMeshes::generateCube(1.0f);
-    MeshHandle cubeHandle = gpuScene.uploadMesh(
-        cubeMesh.positions, cubeMesh.normals,
-        cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
-
-    // Material indices: 0=white, 1=red, 2=green, 3=emissive, 4=white-box
-
-    auto addWall = [&](glm::vec3 pos, glm::quat rot, u32 matIdx,
-                       glm::vec4 color) -> EntityID {
-        EntityID e = ecs.createEntity();
-        entities_.push_back(e);
-
-        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{pos, rot}.matrix()});
-
-        MeshInstanceComponent inst{};
-        inst.meshHandle = planeHandle;
-        inst.materialIndex = matIdx;
-        inst.setVisible(true);
-        inst.setStatic(true);
-        ecs.addComponent(e, std::move(inst));
-
-        MaterialComponent mat{};
-        mat.baseColorFactor = color;
-        mat.metallicFactor  = 0.0f;
-        mat.roughnessFactor = 0.95f;
-        mat.baseColorTexIndex = textures.getDefaultWhite();
-        mat.normalTexIndex    = textures.getDefaultNormal();
-        mat.metallicRoughnessTexIndex = textures.getDefaultMR();
-        ecs.addComponent(e, std::move(mat));
-
-        return e;
+    const auto wall = [&](const Trs& pose, const MaterialComponent& material) {
+        spawn(ecs, gpuScene, {.mesh = plane, .local = pose.matrix(), .material = material, .castsShadows = false, .isStatic = true});
     };
-
+    const auto turned = [](float degrees, glm::vec3 axis) { return glm::angleAxis(glm::radians(degrees), axis); };
     const float S = 2.5f; // half-extent of the box
-    glm::quat identity{1.0f, 0.0f, 0.0f, 0.0f};
+    const glm::vec3 x(1.0f, 0.0f, 0.0f), z(0.0f, 0.0f, 1.0f);
+    const auto matte = [&](glm::vec3 color, float roughness) {
+        return withDefaultTextures(textures, {.baseColorFactor = glm::vec4(color, 1.0f), .roughnessFactor = roughness});
+    };
+    const glm::vec3 white(0.73f), red(0.65f, 0.05f, 0.05f), green(0.12f, 0.45f, 0.15f);
+    wall({}, matte(white, 0.95f));                                          // floor
+    wall({{0.0f, S * 2.0f, 0.0f}, turned(180.0f, z)}, matte(white, 0.95f)); // ceiling
+    wall({{0.0f, S, -S}, turned(90.0f, x)}, matte(white, 0.95f));           // back, facing +Z
+    wall({{-S, S, 0.0f}, turned(-90.0f, z)}, matte(red, 0.95f));            // left, facing +X
+    wall({{S, S, 0.0f}, turned(90.0f, z)}, matte(green, 0.95f));            // right, facing -X
 
-    // Floor (white, facing up -- default for plane)
-    addWall({0.0f, 0.0f, 0.0f}, identity, 0,
-            {0.73f, 0.73f, 0.73f, 1.0f});
+    const auto box = [&](const Trs& pose) {
+        return spawn(ecs, gpuScene, {.mesh = cube, .local = pose.matrix(), .material = matte(white, 0.7f)});
+    };
+    tallBoxEntity_ = box(tallBoxPose(glm::radians(18.0f)));
+    box({glm::vec3(-1.0f, 0.75f, 0.5f), turned(-15.0f, {0.0f, 1.0f, 0.0f}), glm::vec3(0.75f)});
 
-    // Ceiling (white, facing down)
-    glm::quat ceilRot = glm::angleAxis(glm::radians(180.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-    addWall({0.0f, S * 2.0f, 0.0f}, ceilRot, 0,
-            {0.73f, 0.73f, 0.73f, 1.0f});
+    // Emissive ceiling panel: the visible area light of the classic Cornell
+    // box, 1.25 x 1.0 of the 5 x 5 plane just below the ceiling (no depth
+    // fighting).  The only emissive material of the benches: it exercises the
+    // EMISSIVE axis of the forward variants.
+    MaterialComponent glow = matte(glm::vec3(0.78f), 0.9f);
+    glow.emissiveFactor    = glm::vec3(1.0f, 0.93f, 0.78f) * 4.0f;
+    glow.emissiveTexIndex  = textures.getDefaultWhite();
+    wall({{0.0f, S * 2.0f - 0.01f, 0.0f}, turned(180.0f, z), {0.25f, 1.0f, 0.2f}}, glow);
 
-    // Back wall (white, facing +Z)
-    glm::quat backRot = glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-    addWall({0.0f, S, -S}, backRot, 0,
-            {0.73f, 0.73f, 0.73f, 1.0f});
-
-    // Left wall (red, facing +X)
-    glm::quat leftRot = glm::angleAxis(glm::radians(-90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-    addWall({-S, S, 0.0f}, leftRot, 1,
-            {0.65f, 0.05f, 0.05f, 1.0f});
-
-    // Right wall (green, facing -X)
-    glm::quat rightRot = glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-    addWall({S, S, 0.0f}, rightRot, 2,
-            {0.12f, 0.45f, 0.15f, 1.0f});
-
-    // --- Tall box (slightly rotated) ---
-    {
-        tallBoxEntity_ = ecs.createEntity();
-        entities_.push_back(tallBoxEntity_);
-
-        ecs.addComponent(tallBoxEntity_, TransformComponent{
-            .worldMatrix = tallBoxPose(glm::radians(18.0f)).matrix()});
-
-        MeshInstanceComponent inst{};
-        inst.meshHandle = cubeHandle;
-        inst.materialIndex = 4;
-        inst.setVisible(true);
-        inst.setCastsShadows(true);
-        ecs.addComponent(tallBoxEntity_, std::move(inst));
-
-        MaterialComponent mat{};
-        mat.baseColorFactor = glm::vec4(0.73f, 0.73f, 0.73f, 1.0f);
-        mat.roughnessFactor = 0.7f;
-        mat.baseColorTexIndex = textures.getDefaultWhite();
-        mat.normalTexIndex    = textures.getDefaultNormal();
-        mat.metallicRoughnessTexIndex = textures.getDefaultMR();
-        ecs.addComponent(tallBoxEntity_, std::move(mat));
-    }
-
-    // --- Short box ---
-    {
-        EntityID e = ecs.createEntity();
-        entities_.push_back(e);
-
-        ecs.addComponent(e, TransformComponent{
-            .worldMatrix = Trs{
-                glm::vec3(-1.0f, 0.75f, 0.5f),
-                glm::angleAxis(glm::radians(-15.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
-                glm::vec3(0.75f, 0.75f, 0.75f)}.matrix()});
-
-        MeshInstanceComponent inst{};
-        inst.meshHandle = cubeHandle;
-        inst.materialIndex = 4;
-        inst.setVisible(true);
-        inst.setCastsShadows(true);
-        ecs.addComponent(e, std::move(inst));
-
-        MaterialComponent mat{};
-        mat.baseColorFactor = glm::vec4(0.73f, 0.73f, 0.73f, 1.0f);
-        mat.roughnessFactor = 0.7f;
-        mat.baseColorTexIndex = textures.getDefaultWhite();
-        mat.normalTexIndex    = textures.getDefaultNormal();
-        mat.metallicRoughnessTexIndex = textures.getDefaultMR();
-        ecs.addComponent(e, std::move(mat));
-    }
-
-    // --- Emissive ceiling panel (material 3): the visible area light of the
-    //     classic Cornell box, just below the ceiling (no depth fighting).
-    //     The only emissive material of the benches: it exercises the
-    //     EMISSIVE axis of the forward variants (F3.3).
-    {
-        EntityID e = ecs.createEntity();
-        entities_.push_back(e);
-
-        // 1.25 x 1.0 of the 5 x 5 plane
-        ecs.addComponent(e, TransformComponent{
-            .worldMatrix = Trs{
-                glm::vec3(0.0f, S * 2.0f - 0.01f, 0.0f),
-                ceilRot,
-                glm::vec3(0.25f, 1.0f, 0.2f)}.matrix()});
-
-        MeshInstanceComponent inst{};
-        inst.meshHandle = planeHandle;
-        inst.materialIndex = 3;
-        inst.setVisible(true);
-        inst.setStatic(true);
-        ecs.addComponent(e, std::move(inst));
-
-        MaterialComponent mat{};
-        mat.baseColorFactor = glm::vec4(0.78f, 0.78f, 0.78f, 1.0f);
-        mat.metallicFactor  = 0.0f;
-        mat.roughnessFactor = 0.9f;
-        mat.emissiveFactor  = glm::vec3(1.0f, 0.93f, 0.78f) * 4.0f;
-        mat.baseColorTexIndex = textures.getDefaultWhite();
-        mat.normalTexIndex    = textures.getDefaultNormal();
-        mat.metallicRoughnessTexIndex = textures.getDefaultMR();
-        mat.emissiveTexIndex  = textures.getDefaultWhite();
-        ecs.addComponent(e, std::move(mat));
-    }
-
-    // --- Ceiling light (bright point light simulating the classic area light) ---
-    {
-        EntityID e = ecs.createEntity();
-        entities_.push_back(e);
-
-        ecs.addComponent(e, TransformComponent{
-            .worldMatrix = Trs{.position = glm::vec3(0.0f, S * 2.0f - 0.05f, 0.0f)}.matrix()});
-
-        LightComponent light{};
-        light.type      = LightType::Point;
-        light.color     = glm::vec3(1.0f, 0.93f, 0.78f);
-        light.intensity = 30.0f;
-        light.range     = 12.0f;
-        ecs.addComponent(e, std::move(light));
-    }
-
-    rotationAngle_ = 0.0f;
+    // A bright point light approximates the panel's direct light.
+    spawn(ecs, Trs{.position = {0.0f, S * 2.0f - 0.05f, 0.0f}}.matrix(),
+          LightComponent{.type = LightType::Point, .color = {1.0f, 0.93f, 0.78f}, .intensity = 30.0f, .range = 12.0f});
 }
 
 void CornellBox::update(float dt, ECS& ecs) {
-    // Optionally rotate the tall box slowly
-    if (tallBoxEntity_ == INVALID_ENTITY) return;
-
     rotationAngle_ += dt * 0.3f;
-    ecs.getComponent<TransformComponent>(tallBoxEntity_).worldMatrix =
-        tallBoxPose(18.0f * glm::radians(1.0f) + rotationAngle_).matrix();
-}
-
-void CornellBox::teardown(ECS& ecs, [[maybe_unused]] GpuScene& gpuScene) {
-    for (EntityID e : entities_) {
-        ecs.destroyEntity(e);
-    }
-    entities_.clear();
-    tallBoxEntity_ = INVALID_ENTITY;
+    setLocal(ecs, tallBoxEntity_, tallBoxPose(18.0f * glm::radians(1.0f) + rotationAngle_).matrix());
 }
 
 CameraSetup CornellBox::getDefaultCamera() const {

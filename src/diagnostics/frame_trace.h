@@ -67,7 +67,7 @@ struct SwitchRecord {
     u32   toBench   = 0;
     float totalMs            = 0.0f; // whole switchTestBench()
     float waitIdleMs         = 0.0f;
-    float setupMs            = 0.0f; // teardown + scene/bench setup (CPU)
+    float setupMs            = 0.0f; // scene clear + bench setup (CPU)
     float textureUploadMs    = 0.0f;
     float geometryUploadMs   = 0.0f;
     float gcMs               = 0.0f; // collectGarbage + trim + residency commit

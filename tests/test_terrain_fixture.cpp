@@ -39,7 +39,6 @@ struct Built {
         fixture.setup(ecs, scene, textures);
         store.sync(ecs, scene);
     }
-    ~Built() { fixture.teardown(ecs, scene); }
 };
 
 double channelMean(const terrain::Image& image, u32 channel) {

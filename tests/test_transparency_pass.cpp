@@ -872,7 +872,6 @@ TEST_CASE("F16 09a G: no procedural bench requests the kernels or wants the pass
             CHECK_FALSE(passWantedFor(store, true, 1));
             if (f > 0) ecs.endFrame();
         }
-        bench->teardown(ecs, scene);
     }
 }
 

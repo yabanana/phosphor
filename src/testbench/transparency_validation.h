@@ -294,7 +294,6 @@ public:
     // count); the other toggle rigs (cull-classes/toggle=1, ras-volume-toggle, route-toggle) keep their fixed schedule.
     u32 takeToggleTimeout() override { return paneSchedule_.takeTimeout(); }
     bool pendingToggle(u32& waited) const override { return paneSchedule_.pending(waited); }
-    void teardown(ECS&, GpuScene&) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-transparency-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -672,7 +671,6 @@ private:
     OitOrder order_;
     std::vector<EntityID> blended_, backdrop_;
     std::vector<EntityID> route_;
-    std::vector<EntityID> lit_; // F16 ticket 14a: the lit rigs' entities that are not in blended_ (back plane, opaque spheres, lights)
     std::vector<EntityID> spheres_; // F16 ticket 22
     std::vector<EntityID> grow_;    // F16 closure (OIT5, second review 1(e)): activation-toggle/grow=1's small spheres
     u32 growMesh_ = ~0u;            // their mesh (the grid's sphere), for the spawn of update 2N + 1
@@ -693,9 +691,8 @@ private:
     u32 holdChecksAfterRebuild_ = 0;
     void flipHoldVolumeSides();
     u32 lateBound_ = LateApplyBound; // R7 residual review: LateApplyBound clamped to the run (constructor)
-    // F16 R7 residual: route-toggle/hold=K -- the scene (library edits at run time), the slab's and route-hold-glass's library materials,
-    // the sphere mesh.
-    GpuScene* holdScene_ = nullptr;
+    GpuScene* scene_ = nullptr; // for the library edits and the spawns of update()
+    // route-toggle/hold=K: the slab's and route-hold-glass's library materials, the sphere mesh.
     u32 holdSlabMaterial_ = ~0u, holdGlassMaterial_ = ~0u, holdSphereMesh_ = ~0u;
     u32 holdVolumeMaterial_ = ~0u, holdTexture_ = ~0u; // R7 residual review 2 (nb-rebuild) and 3 (tt)
     u32 holdCarrierMaterial_ = ~0u; // F16.46 (WP UNION): route-hold-carrier (hold=shrink edits it)
@@ -705,7 +702,7 @@ private:
     std::vector<u32> listing_;
     EntityID occluder_ = INVALID_ENTITY, light_ = INVALID_ENTITY;
     u32 mesh_ = ~0u;
-    std::vector<EntityID> cullPrimitives_, cullScenery_; // F16 ticket 19: the cull rigs' primitives; their floor, wall and lights
+    std::vector<EntityID> cullPrimitives_;               // the cull rigs' primitives
     u32  q5Double_ = ~0u, q5Single_ = ~0u;               // F16 ticket 19: Q5's two library materials (cull-classes)
     bool cullToggle_ = false;                            // F16 ticket 19: cull-classes/toggle=1
 };

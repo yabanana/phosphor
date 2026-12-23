@@ -1,8 +1,6 @@
 #pragma once
 
 #include "testbench/testbench.h"
-#include "scene/components.h"
-#include <vector>
 
 namespace phosphor {
 
@@ -16,17 +14,13 @@ class StressTest final : public TestBench {
 public:
     void setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) override;
     void update(float dt, ECS& ecs) override;
-    void teardown(ECS& ecs, GpuScene& gpuScene) override;
 
     [[nodiscard]] const char* getName() const override { return "Stress Test (100K)"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
 
 private:
     static constexpr u32 INSTANCE_COUNT  = 100000;
-    static constexpr u32 MATERIAL_COUNT  = 64;
     static constexpr float VOLUME_EXTENT = 200.0f;
-
-    std::vector<EntityID> entities_;
 };
 
 } // namespace phosphor

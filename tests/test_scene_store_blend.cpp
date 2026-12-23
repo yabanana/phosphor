@@ -409,6 +409,5 @@ TEST_CASE("F16 06: every procedural bench has no blended material, no blended in
             CHECK(store.blendedInstanceCount() == 0);
             ecs.endFrame();
         }
-        bench->teardown(ecs, scene);
     }
 }

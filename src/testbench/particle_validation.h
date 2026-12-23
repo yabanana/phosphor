@@ -133,8 +133,6 @@ public:
     /// The `pool` script: E1 destroyed before n = 300, re-created with the same parameters before n = 301; each action is applied
     /// once even when `n` repeats (held frames).
     void beforeStep(ECS& ecs, u64 n);
-    /// Destroys the emitters that exist.
-    void destroyEmitters(ECS& ecs);
 
     [[nodiscard]] const ParticleRigSpec& spec() const { return spec_; }
     [[nodiscard]] EntityID entity(u32 index) const { return entities_.at(index); }
@@ -173,7 +171,6 @@ public:
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
     void update(float dt, ECS& ecs) override;
-    void teardown(ECS&, GpuScene&) override;
     /// Rule 6 of ticket 30: the number of steps executed so far, set by the engine before `update`.  The scripts key on it.
     void setSimulationStep(u64 n) override { step_ = n; }
     /// Ticket 31b (review M5): `/pause=1` holds the particle clock on frames 400-429 (update calls 401-430).
@@ -218,7 +215,6 @@ public:
 private:
     std::string       scenario_, name_;
     ParticleRigScript script_;
-    std::vector<EntityID> geometry_;
     u64               step_ = 0;
     u32               updates_ = 0;
     EntityID          clipSun_ = INVALID_ENTITY; // F16 ticket 35b: the moving sun of particles-lit-sun/clip=1

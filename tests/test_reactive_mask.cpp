@@ -576,11 +576,6 @@ TEST_CASE("F16 20a M6: pane-room builds the floor checks, the wall, the two pane
     CHECK(lights[1].position[2] == 2.0f);
     CHECK(lights[1].intensity == 20.0f);
     CHECK(lights[1].range == 12.0f);
-    bench.teardown(w.ecs, w.scene);
-    CHECK(std::as_const(w.ecs).getArray<MeshInstanceComponent>().size() == 0u);
-    lights.clear();
-    extractLights(w.ecs, lights);
-    CHECK(lights.empty());
     // /bg=1: the same room without the panes.
     World20a v;
     TransparencyValidation background("pane-room/bg=1");

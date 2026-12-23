@@ -7,7 +7,6 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include <span>
 
 // Forward-declare tinygltf types to avoid pulling the header into every TU
 namespace tinygltf {
@@ -29,11 +28,9 @@ public:
 
     /// Load a glTF 2.0 file (.gltf or .glb).
     /// Processes the full node hierarchy, uploading meshes, materials, and
-    /// textures, and creating ECS entities with Transform + MeshInstance +
-    /// Material components.
+    /// textures, and creating one ECS entity per drawn primitive and light.
     /// @return true on success
     bool loadFromFile(const std::string& path);
-    [[nodiscard]] std::span<const EntityID> createdEntities() const { return createdEntities_; }
     /// KHR_lights_punctual: create LightComponent entities for the file's lights (default on).  A declared
     /// lighting rig (the corpus rig) turns it off so every model of a corpus is lit by the same lights.
     void setImportPunctualLights(bool on) { importLights_ = on; }

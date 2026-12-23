@@ -122,10 +122,6 @@ TEST_CASE("F15 closure (tickets 13/15): panes are thin-walled transmissive mater
             CHECK(m.emissiveFactor == glm::vec3(0.0f));
             CHECK(m.doubleSided);
         }
-        f.teardown(ecs, scene);
-        CHECK(f.panes().empty());
-        CHECK(f.light() == INVALID_ENTITY);
-        CHECK(f.anchor() == INVALID_ENTITY);
     }
 }
 

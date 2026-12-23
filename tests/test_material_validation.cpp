@@ -108,8 +108,6 @@ TEST_CASE("F15.3 grid spheres carry exact factors and no textures") {
             CHECK(glm::dot(-glm::normalize(travel), s.towardSun) == doctest::Approx(1.0f).epsilon(1e-5));
             CHECK(l.intensity == s.sunIrradiance);
         }
-        f.teardown(ecs, scene);
-        CHECK(f.spheres().empty());
     }
 }
 
@@ -290,7 +288,6 @@ TEST_CASE("F15.1 specular grid spheres carry the extension of their row and colu
             const bool neutral = s.ior[col] == 1.5f && s.specularFactor[row] == 1.0f && s.specularColor[row] == glm::vec3(1.0f);
             CHECK((featureMask(*m.extension) != 0) == !neutral);
         }
-    f.teardown(ecs, scene);
 }
 
 TEST_CASE("F15.1 --material-toggle-every edits one sphere's weight and flips another's feature bit without reallocating") {
@@ -474,7 +471,6 @@ TEST_CASE("F15.3 clearcoat grid spheres carry the coat of their row and column; 
     CHECK(rec.w[10] == INVALID_TEXTURE_INDEX);
     CHECK(rec.w[11] == INVALID_TEXTURE_INDEX);
     CHECK(rec.w[12] == INVALID_TEXTURE_INDEX);
-    f.teardown(ecs, scene);
 }
 
 TEST_CASE("F15.3 clearcoat-grid-point: the coat grid lit by one point light from behind the grid") {
@@ -537,7 +533,6 @@ TEST_CASE("F15.1 the clip fixture's toggle is the strong edit: ior 2.4 on the fe
     for (float m : rough.metallic) CHECK(m <= 0.05f);
     CHECK(rough.sun);
     CHECK(rough.ior == MaterialValidation::spec("specular-grid-env").ior);
-    f.teardown(ecs, scene);
 }
 
 TEST_CASE("F15.3 sheen grids declare sheen colour x sheen roughness over a dark rough base (tools/test_f15_check.py mirrors them)") {
@@ -626,7 +621,6 @@ TEST_CASE("F15.3 sheen grid spheres carry the sheen of their row and column; the
     CHECK(roughness == 0.5f);
     CHECK(rec.w[17] == INVALID_TEXTURE_INDEX);
     CHECK(rec.w[18] == INVALID_TEXTURE_INDEX);
-    f.teardown(ecs, scene);
 }
 
 TEST_CASE("F15.3 sheen-grid-point: the sheen grid lit by one point light from behind the grid") {
@@ -736,7 +730,6 @@ TEST_CASE("F15.3 anisotropy grid spheres carry the strength of their row and the
     CHECK(strength == 0.5f);
     CHECK(rotation == -0.78539816f);
     CHECK(rec.w[2] == INVALID_TEXTURE_INDEX);
-    f.teardown(ecs, scene);
 }
 
 TEST_CASE("F15.3 anisotropy grids are rendered on combed spheres whose tangents come from the mesh (handedness -1)") {
@@ -750,7 +743,6 @@ TEST_CASE("F15.3 anisotropy grids are rendered on combed spheres whose tangents 
     SceneStore store;
     store.sync(ecs, scene);
     for (EntityID e : f.spheres()) CHECK((store.instances()[store.slotOf(e)].flags & INSTANCE_FLAG_MIRRORED) == 0u);
-    f.teardown(ecs, scene);
 }
 
 TEST_CASE("F15.3 aniso-mirrored-sun: plain and mirrored carriers over both tangent handedness values") {
@@ -787,7 +779,6 @@ TEST_CASE("F15.3 aniso-mirrored-sun: plain and mirrored carriers over both tange
     const auto handleMinus = std::as_const(ecs).getComponent<MeshInstanceComponent>(f.spheres()[0]).meshHandle;
     const auto handlePlus = std::as_const(ecs).getComponent<MeshInstanceComponent>(f.spheres()[2]).meshHandle;
     CHECK(handleMinus != handlePlus);
-    f.teardown(ecs, scene);
 }
 
 TEST_CASE("F15.3 aniso-grid-point: the anisotropy grid lit by one point light from behind the grid") {
@@ -899,7 +890,6 @@ TEST_CASE("F15.3 iridescence grid spheres carry the factor and ior of their row 
     CHECK(thicknessMax == 800.0f);
     CHECK(rec.w[7] == INVALID_TEXTURE_INDEX);
     CHECK(rec.w[8] == INVALID_TEXTURE_INDEX);
-    f.teardown(ecs, scene);
 }
 
 TEST_CASE("F15.3 iridescence-grid-point: the iridescence grid lit by one point light from behind the grid") {
@@ -1038,7 +1028,6 @@ TEST_CASE("F15.3 thin subsurface carriers hold the block of their row and column
     CHECK(rec.w[10] == INVALID_TEXTURE_INDEX);
     CHECK(rec.w[11] == INVALID_TEXTURE_INDEX);
     CHECK(rec.w[12] == INVALID_TEXTURE_INDEX);
-    f.teardown(ecs, scene);
 }
 
 TEST_CASE("F15.3 subsurface-thin-point: single-sided quads facing the camera, lit by one point light BEHIND them") {
@@ -1087,7 +1076,6 @@ TEST_CASE("F15.3 subsurface-thin-point: single-sided quads facing the camera, li
     FrameScene frame;
     extractFrameScene(ecs, scene, frame);
     CHECK(frame.lights.size() == 1u);
-    f.teardown(ecs, scene);
 }
 
 TEST_CASE("F15.3 volumetric subsurface grids declare weight/radius columns over skin and jade rows (tools/test_f15_check.py mirrors them)") {
@@ -1246,7 +1234,6 @@ TEST_CASE("F15.3 volumetric carriers hold the block of their column and row, a v
     CHECK(word(2, 9) == 0.3f);
     CHECK(word(1, 11) == doctest::Approx(0.8f));
     CHECK(std::isinf(word(1, 16)));
-    f.teardown(ecs, scene);
 }
 
 TEST_CASE("F15.3 the sub-pixel pair differs only by the block, the grids frame every sphere") {
@@ -1264,7 +1251,6 @@ TEST_CASE("F15.3 the sub-pixel pair differs only by the block, the grids frame e
             CHECK(m.roughnessFactor == 0.35f); // volumetric fixtures at roughness 0.35 (orchestrator decision, ticket 17)
             CHECK(static_cast<bool>(m.extension) == withBlock);
         }
-        f.teardown(ecs, scene);
     }
 }
 
@@ -1321,7 +1307,6 @@ TEST_CASE("F15.3 (ticket 19) combination grids: one cell per sphere, the lobes i
             store.sync(ecs, scene);
             CHECK(store.verifyAgainstEcs(ecs, scene).empty());
             CHECK(store.featureUnion() == e.features);
-            f.teardown(ecs, scene);
         }
         // the environment key is the sun key's grid (same cells, rows, columns and base)
         const auto& sun = MaterialValidation::spec(std::string("combo-") + e.name + "-sun");
@@ -1389,7 +1374,6 @@ TEST_CASE("F15.3 (ticket 19) the thin + coat grid has the sun behind the spheres
     store.sync(ecs, scene);
     CHECK(store.featureUnion() == (MATERIAL_FEATURE_SPECULAR_IOR | MATERIAL_FEATURE_CLEARCOAT | MATERIAL_FEATURE_SHEEN |
                                    MATERIAL_FEATURE_ANISOTROPY | MATERIAL_FEATURE_IRIDESCENCE | MATERIAL_FEATURE_SUBSURFACE));
-    f.teardown(ecs, scene);
 }
 
 TEST_CASE("F15 closure ticket 12: the iridescence cost twins differ from iridescence-grid-point only in film thickness and light count") {
@@ -1431,7 +1415,6 @@ TEST_CASE("F15 closure ticket 12: the iridescence cost twins differ from iridesc
         SceneStore store;
         store.sync(ecs, scene);
         CHECK(store.featureUnion() == MATERIAL_FEATURE_IRIDESCENCE);
-        f.teardown(ecs, scene);
     }
 }
 
@@ -1458,7 +1441,6 @@ TEST_CASE("F15 closure ticket 09: clearcoat-grid-coat-only-sun is clearcoat-grid
             CHECK(store.featureUnion() == MATERIAL_FEATURE_CLEARCOAT);       // mask 2
         else
             CHECK(store.featureUnion() == (MATERIAL_FEATURE_CLEARCOAT | MATERIAL_FEATURE_SPECULAR_IOR)); // negative control: mask 3
-        f.teardown(ecs, scene);
     }
 }
 
@@ -1487,5 +1469,4 @@ TEST_CASE("F15 closure ticket 06: lobe-guide-coplanar is one mesh of 16 coplanar
     SceneStore store;
     store.sync(ecs, scene);
     CHECK(store.featureUnion() == MATERIAL_FEATURE_CLEARCOAT); // guide producers specialised for the coat-only union
-    f.teardown(ecs, scene);
 }
