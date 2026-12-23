@@ -25,7 +25,7 @@
   {"id":"rf.83.each_module_compiles","level":"L2","mutant":"use the ray tracing resources in the body without the RT switch"}
  ],
  "gates": [
-  {"id":"RF83-1","level":"L3","metric":"pixels that differ from the parent revision for the six fragments, each with fog on and a routed glass; GI on except for the CSM pair","threshold":"0 px (D22, option B)","control":"--debug-transparency-corrupt visibility and gi-normal must differ"},
+  {"id":"RF83-1","level":"L3","metric":"pixels that differ from the parent revision for the six fragments with fog on; a routed glass for the three entry points without vertex colour; GI on except for the CSM pair","threshold":"0 px (D22, option B)","control":"--debug-transparency-corrupt must differ: gi-normal for the unshadowed pair, visibility for the CSM pair, each of the two for the RT pair"},
   {"id":"RF83-2","level":"L3","metric":"GPU time of the Transparency pass per sun source, parent and tip interleaved","threshold":"open:the A/A spread of the same window","control":"--debug-gpu-cost must move the measured time beyond that spread"}
  ],
  "state": "draft"
@@ -98,7 +98,8 @@ Copies of the body: 6, to 1. Declarations of the interface: 3, to 1. Copies of t
 ## Verification
 - CPU: `rf.83.each_module_compiles` is the existing set of ctests `f16_*_msl_transparency_*`, no new test; then the pipeline script test. A renamed entry point fails RF83-1 at pipeline creation.
 - Device (coordinator): API and shader validation separately, RF83-1 for the six variants, the archive check, RF83-2.
-- Sun source in RF83-1 and RF83-2: `--rt on --shadows off` and `--rt on --shadows rt` for the first two pairs. The CSM pair needs `--rt off --shadows csm --lighting legacy --gi off` (`CSM_EXTRA` in `tools/f16_keys/15b.py`), because with `--rt on` the value `csm` selects the RT fragments; check that the pipeline is `Transparency lit csm`. GI, and so the `gi-normal` control, cannot be on for that pair.
+- Sun source in RF83-1 and RF83-2: `--rt on --shadows off` and `--rt on --shadows rt` for the first two pairs. The CSM pair needs `--rt off --shadows csm --lighting legacy --gi off` with fog on (`FOG_CSM_EXTRA` in `tools/f16_keys/17.py`; `CSM_EXTRA` in `15b.py` turns the fog off), because with `--rt on` the value `csm` selects the RT fragments; check that the pipeline is `Transparency lit csm`.
+- Controls of RF83-1: the options refuse `visibility` with `--shadows off` and `gi-normal` with `--gi off` (`src/options/launch_options_f16.cpp`), so the unshadowed pair has only `gi-normal` and the CSM pair only `visibility`.
 - Not covered by RF83-1: the raster-transport path of the `_vc` entry points, since the COLOR_0 scenes of `tools/f16_vc_assets.py` have no transmissive material.
 
 ## Done when
