@@ -1140,7 +1140,7 @@ PHOSPHOR_STATIC_ASSERT(sizeof(GPUProbeRay) == 32, "GPUProbeRay layout");
 // Single-writer resolve pass owns each table lane (no races/partially published RGB).
 struct GPURadianceCacheEntry {
     u32 cellX, cellY, cellZ, normalBin;
-    u32 generation, lastFrame, samples; // samples = 0: never written
+    u32 generation, lastFrame, samples; // generation 0: never written (cacheGeneration starts at 1)
     float radiance[3];
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPURadianceCacheEntry) == 40, "GPURadianceCacheEntry layout");

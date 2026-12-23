@@ -164,7 +164,10 @@ TEST_CASE("radiance cache: random traffic never mixes keys, duplicates a key or 
             const auto& e = c.lanes[lane];
             if (!giCacheCurrent(e, c.p)) continue;
             REQUIRE(++live[{e.cellX, e.cellY, e.cellZ, e.normalBin}] == 1u);
-            REQUIRE((lane + 16 - giCacheHash(e) % 16) % 16 < 4u);
+            const u32 start = giCacheHash(e) % 16, offset = (lane + 16 - start) % 16;
+            REQUIRE(offset < 4u);
+            if (!got && giCacheSame(e, key)) // a new entry takes the nearest free lane
+                for (u32 i = 0; i < offset; ++i) REQUIRE(giCacheCurrent(c.lanes[(start + i) % 16], c.p));
         }
         REQUIRE(live[id] == 1u);
     }
