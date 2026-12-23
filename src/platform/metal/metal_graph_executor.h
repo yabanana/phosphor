@@ -28,8 +28,9 @@ class PipelineCache;
 // placed in the TransientHeap at the offsets of the aliasing plan) and one
 // persistent MTL4::RenderPassDescriptor per render group with the deduced
 // load/store actions.  execute() is the per-frame path and allocates
-// nothing (O7): it opens one encoder per EncoderPlan, encodes the planned
-// barriers and calls every pass's execute callback.
+// nothing (O7): it opens one encoder per EncoderPlan, encodes the frame
+// barrier (rg::firstOnQueue) and the planned barriers, and calls every pass's
+// execute callback.
 //
 // F2.5: a raster pass with parallelChunks > 1 is encoded by several threads
 // (WorkerPool).  Its render group becomes one render pass split across

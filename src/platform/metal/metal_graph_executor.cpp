@@ -469,8 +469,7 @@ void MetalGraphExecutor::bindAccelerationStructure(rg::AccelerationStructureRef 
 void MetalGraphExecutor::encodeBarriers(MTL4::CommandEncoder* encoder, u32 position) const {
     // Before the early return: the frame barrier does not depend on the planned ones.
     if (rg::firstOnQueue(compiled_, position)) {
-        const MTL::Stages all = toMetalStages(rg::StageExternal);
-        encoder->barrierAfterQueueStages(all, all,
+        encoder->barrierAfterQueueStages(MTL::StageAll, MTL::StageAll,
                                          MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias);
     }
     const u32 index = barrierIndex_[position];

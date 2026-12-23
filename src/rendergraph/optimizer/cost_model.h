@@ -82,7 +82,7 @@ struct GraphCost {
     double maxLiveBytes = 0;
     u32    renderPasses = 0;
     u32    memoryless   = 0;
-    u32    barriers     = 0;      // barriers encoded (after merging)
+    u32    barriers     = 0;      // planned barriers (after merging)
     double J            = 0;
 };
 

@@ -31,8 +31,8 @@ namespace phosphor::rg {
 // Barriers at one position with the same scope and aliasing flag are merged
 // (stages OR-ed, resources concatenated): one barrier per kind (S-SYNC-1).
 //
-// A barrier never names Tile, which Metal accepts but which synchronises
-// nothing (spike below).
+// A planned barrier never names Tile, which Metal accepts but which
+// synchronises nothing (spike below).
 //
 // F2.3 spike (bench/barrier_spike, README has the full 110-row table):
 // Apple M5 Max (Apple10), macOS 27.2 (26B5091g), 2026-09-29, Debug build,
@@ -102,8 +102,9 @@ void buildQueueSyncs(const RenderGraph& graph, CompiledGraph& compiled);
 void splitEncodersAtQueueSyncs(CompiledGraph& compiled);
 
 /// True when `position` opens the first encoder of its queue in the frame.  The executor puts a queue barrier with
-/// every stage on both sides there: the frame starts after all earlier work of that queue, whatever an earlier
-/// graph or frame left in the same memory.  The barrier is constant and not part of compiled.barriers.
+/// every stage on both sides there (the `frame_*` cases of the spike): the frame starts after all earlier work of that
+/// queue, whatever an earlier graph or frame left in the same memory.  The barrier is constant and not part of
+/// compiled.barriers.
 /// That encoder must record work: the driver drops an empty one, and whether its barriers then still hold was not
 /// measured.
 [[nodiscard]] bool firstOnQueue(const CompiledGraph& compiled, u32 position);
