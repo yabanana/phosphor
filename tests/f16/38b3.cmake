@@ -1,5 +1,5 @@
-# The Python tests of the analytic decal references (`f16_reference.py decal`, also `--normal` and `--textured`) and of the decal device checks (tools/decal_check.py); no GPU (a
-# fake renderer script in a temporary folder).
+# The Python tests of the analytic decal references (`f16_reference.py decal`, also `--normal` and `--textured`) and of the decal device
+# checks (tools/decal_check.py); no GPU (a fake renderer in a temporary folder).
 # Included by the glob at the end of tests/CMakeLists.txt, after UV_EXECUTABLE and F15_PYTHON_PROBE_RESULT exist.
 #
 # The tests need numpy: exactly the command line of tests/f16/05.cmake (uv with the offline mitsuba + numpy cache, which the probe guarantees;

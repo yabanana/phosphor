@@ -76,7 +76,7 @@
   {
    "id": "RF97-1",
    "level": "L2",
-   "metric": "pixels of the attached-decal cases (tools/f16_decal_attach_check.sh) against the parent revision, captured with the case list of ticket 07 plus these rigs",
+   "metric": "pixels of the attached-decal cases (tools/decal_check.sh: attach, order, order-swapped, attached-*) against the parent revision, captured with the case list of ticket 07 plus these rigs",
    "threshold": "0 different pixels",
    "control": "--debug-decals-corrupt attach must change pixels"
   }
