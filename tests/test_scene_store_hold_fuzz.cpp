@@ -41,7 +41,7 @@
 // union-moving operation fails its sequence), with each failure's round 2 class (the HOLD-FUZZ-SPLIT line).
 // Negative control: the same invariants catch --debug-transparency-corrupt held-unroute (the state before review N1).
 // F16.46 (WP UNION) review round 3: the reviewer's attribution probes are permanent -- (KEPT) a move of an entity whose kept placement is
-// held is held-kind (applyRouteHold's heldFree), (MIXED) in an unheld sync the bits no unheld operation touched move only under a masked
+// held is held-kind (hold::placement), (MIXED) in an unheld sync the bits no unheld operation touched move only under a masked
 // cover (the HOLD-FUZZ mixed line) --, and a second test runs the engine without the Transparency module (routing off, both halves closed
 // for the whole run, setBlendNeverArrives): after every sync nothing is held and every record is the reference's without BLEND
 // (PHOSPHOR_HOLD_FUZZ_NEVER_SEQUENCES; its negative control is the store without the setting).
@@ -464,7 +464,7 @@ struct Fuzz {
                 }
                 const Rec in = desiredOwn(op.target);
                 // F16.46 (WP UNION) review round 3 (F, the reviewer's KEPT probe): the kept own slot of an already held placement, its
-                // entity alive, visible and without an own material: the store holds that free (applyRouteHold's heldFree) -- held-kind,
+                // entity alive, visible and without an own material: the store holds that free (hold::placement) -- held-kind,
                 // not unheld, so its union move must be covered.
                 bool keptFree = false;
                 if (cur.present && !in.present && inc == ecs.incarnation(op.target)) {
@@ -1033,8 +1033,8 @@ TEST_CASE("F16.46 (WP UNION) review 2: the first seed of each store class the bo
                          // The 100k soak on the first round-2 store (12 of 100000 sequences, all shrinks): a held placement drawn with its
                          // own slot whose target stopped being routed freed the slot when re-decided (35672: a library edit; 51420: at a
                          // rebuild, the kept path), its bits leaving the union under closed halves.
-                         Seed{35672u, "a held placement on its own slot, its target unrouted by a library edit (heldFree)"},
-                         Seed{3772u, "a held placement on its own slot, its target unrouted by a library edit (heldFree)"},
+                         Seed{35672u, "a held placement on its own slot, its target unrouted by a library edit"},
+                         Seed{3772u, "a held placement on its own slot, its target unrouted by a library edit"},
                          Seed{51420u, "a kept own slot through a rebuild whose target is no longer routed"},
                          // The 100k soak after those fixes: such a placement, its target's held BLEND add routing it again, landed
                          // routed with the release asking the BLEND half only (releaseHeld: the record it lands on decides).

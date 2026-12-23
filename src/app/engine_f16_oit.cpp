@@ -420,8 +420,8 @@ Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
     // in the R7 report: nothing is prewarmed at the load.
     // R7 residual review (generalised): what it covers -- the lit pairs of the target union (once every held delta applies) when final,
     // else those of the current union (what is drawn now: a run-time rebuild re-places the routed instances already drawn while a held
-    // delta's new pipeline bits compile), and the opaque depth copy for a routed volume boundary (SceneStore::routeCovered).  The other
-    // forms are union-independent; it does not depend on the BLEND gate's own state (a held BLEND edit is still held by that gate).
+    // delta's new pipeline bits compile), and the opaque depth copy for a routed volume boundary.  The other forms
+    // are union-independent; it does not depend on the BLEND gate's own state (a held BLEND edit is still held by that gate).
     // Under routed gate bits with nothing held the composition is f16BlendGateOpen's (same bits, same union).  The gate-off control
     // covers everything (nothing held).
     const bool gateOff = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF;

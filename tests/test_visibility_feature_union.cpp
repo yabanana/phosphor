@@ -2829,7 +2829,7 @@ TEST_CASE("F16 R7 residual review 1: BLEND gate closed, routed half open -- a he
         // Ticket 22 stripped BLEND alone here and removed COAT, the union unchanged at the moment of the edit -- through another record's
         // COAT, which may leave later in the same sync (the second 100k soak, seed 109135: a held own slot applied by the re-apply, then
         // freed by its entity's hide), so the strip's removal moved the union under closed halves.  The rule is the build's
-        // (buildHoldsWhole): a removed bit holds the edit whole (review round 3, V: an added bit the union has does not, above).
+        // (hold::materialEdit): a removed bit holds the edit whole (review round 3, V: an added bit the union has does not, above).
         HoldScene h;
         h.w.edit(h.slab, MaterialAlphaMode::Opaque);
         editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.25f}; });
@@ -3455,7 +3455,7 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
     CHECK(countOf(oit, "heldBlendMaterialCount()") == 0u);
     CHECK(countOf(oit, "constu32targetUnion=transparentTargetUnion(list,store_->pipelineFeatureUnion());") == 1u); // R7 residual review 1
     // The routed half covers the target union's lit pairs, else the current union's (a rebuild re-places what is drawn), and reports the
-    // depth copy for routed volumes (SceneStore::routeCovered).
+    // depth copy for routed volumes.
     CHECK(countOf(oit, "constu32currentUnion=store_->pipelineFeatureUnion();constu32targetUnion=transparentTargetUnion(facts,currentUnion);") == 1u);
     CHECK(countOf(oit, "in.targetUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());") == 1u); // the BLEND gate's lit terms
     // ras-volume-toggle@deferral: the TEST --debug-route-depth-unheld drops the copy term (and only it), never in the product.
