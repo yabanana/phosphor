@@ -2,6 +2,7 @@
 // It defines `constant`, `device` and `thread` as empty macros: include every standard header before it.
 #pragma once
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 
@@ -23,6 +24,15 @@ struct float2 {
 inline float2 operator+(float2 a, float2 b) { return {a.x + b.x, a.y + b.y}; }
 inline float2 operator*(float2 a, float b) { return {a.x * b, a.y * b}; }
 inline float2 operator/(float2 a, float b) { return {a.x / b, a.y / b}; }
+inline float2 operator+(float2 a, float b) { return {a.x + b, a.y + b}; }
+
+struct uint2 {
+    uint x, y;
+    explicit uint2(float2 v) : x(uint(v.x)), y(uint(v.y)) {}
+};
+struct uint3 {
+    uint x, y, z;
+};
 
 struct float3 {
     float x = 0, y = 0, z = 0;
@@ -40,6 +50,11 @@ inline float3 operator/(float3 a, float3 b) { return {a.x / b.x, a.y / b.y, a.z 
 inline float3& operator+=(float3& a, float3 b) { return a = a + b; }
 inline float3& operator*=(float3& a, float3 b) { return a = a * b; }
 inline float3& operator/=(float3& a, float3 b) { return a = a / b; }
+
+struct int3 {
+    int x, y, z;
+    explicit int3(float3 v) : x(int(v.x)), y(int(v.y)), z(int(v.z)) {}
+};
 
 typedef float half;
 typedef float3 half3;
@@ -67,6 +82,7 @@ inline float min(float a, float b) { return std::fmin(a, b); }
 inline uint max(uint a, uint b) { return a > b ? a : b; }
 inline uint min(uint a, uint b) { return a < b ? a : b; }
 inline float clamp(float v, float a, float b) { return min(max(v, a), b); }
+inline float2 clamp(float2 v, float a, float b) { return {clamp(v.x, a, b), clamp(v.y, a, b)}; }
 inline float saturate(float v) { return clamp(v, 0, 1); }
 inline float mix(float a, float b, float t) { return a + (b - a) * t; }
 
@@ -79,6 +95,7 @@ inline float smoothstep(float a, float b, float x) {
     return t * t * (3 - 2 * t);
 }
 
+inline float3 floor(float3 a) { return {std::floor(a.x), std::floor(a.y), std::floor(a.z)}; }
 inline float3 pow(float3 a, float3 b) { return {std::pow(a.x, b.x), std::pow(a.y, b.y), std::pow(a.z, b.z)}; }
 inline float3 exp(float3 a) { return {std::exp(a.x), std::exp(a.y), std::exp(a.z)}; }
 inline float3 cos(float3 a) { return {std::cos(a.x), std::cos(a.y), std::cos(a.z)}; }
@@ -89,6 +106,8 @@ inline float3 clamp(float3 v, float a, float b) { return {clamp(v.x, a, b), clam
 inline float3 mix(float3 a, float3 b, float3 t) { return a + (b - a) * t; }
 inline bool3 isfinite(float3 v) { return {std::isfinite(v.x), std::isfinite(v.y), std::isfinite(v.z)}; }
 inline float3 select(float3 a, float3 b, bool3 c) { return {c.x ? b.x : a.x, c.y ? b.y : a.y, c.z ? b.z : a.z}; }
+
+template <typename T, typename U> inline T as_type(U v) { return std::bit_cast<T>(v); }
 
 inline float dot(float3 a, float3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 inline float length(float3 a) { return std::sqrt(dot(a, a)); }

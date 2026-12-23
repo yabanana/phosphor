@@ -43,7 +43,7 @@ Shared layouts appended to gpu_types.h:
 | GPUProbeState | 32 B | bounded WORLD offset, state, generation, active age |
 | GPUProbeRay | 32 B | unit direction, signed distance, reflected linear radiance |
 | GPUProbeTraceExtra | 32 B | sampledLightCount, cacheUpdateCount, cacheCandidateCount, frameSeed, sunAngularRadius+pad |
-| GPURadianceCacheEntry | 44 B | full spatial/normal key, RGB radiance, age/cache epoch |
+| GPURadianceCacheEntry | 40 B | full spatial/normal key, RGB radiance, age/cache epoch |
 | GPUGiReservoir | 104 B | secondary area sample, source guides, sum/M/W, view epoch |
 
 All textures and buffers originate in GpuMemory. No shader allocates storage.

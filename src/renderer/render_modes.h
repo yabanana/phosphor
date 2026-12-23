@@ -33,6 +33,8 @@ enum class RtProxyTransition : u8 { None, Mask, Emissive, Reassign, FullUpload }
 enum class ShadowMode : u8 { Off, CSM, RT };
 enum class DirectLightingMode : u8 { Legacy, BruteForce, Clustered, ReSTIR };
 enum class GiMode : u8 { Off, DDGI, Cache, ReSTIR };
+/// The modes that write the radiance cache every frame, so the only ones in which a ray may read it.
+[[nodiscard]] constexpr bool usesRadianceCache(GiMode gi) { return gi == GiMode::Cache || gi == GiMode::ReSTIR; }
 enum class ReflectionMode : u8 { Off, SSR, RT, Probes };
 enum class AoMode : u8 { Off, GTAO, RTAO };
 enum class LightingDenoiseMode : u8 { Off, Custom };

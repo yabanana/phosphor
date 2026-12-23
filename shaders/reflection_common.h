@@ -1,4 +1,5 @@
 #pragma once
+#include "gi_common.h"
 #include "gi_cache_common.h"
 #include "materials/bsdf.h"
 #include "reflection_lobe.h"

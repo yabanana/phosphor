@@ -2,6 +2,7 @@
 #define PHOSPHOR_RT_NO_ALPHA_FUNCTION
 #include "rt_common.h"
 #include "restir_common.h"
+#include "gi_math.h"
 #include "texture_transform_core.h" // F15.1 (ticket 22)
 #include "renderer/layer_blend.h"
 
@@ -12,13 +13,7 @@ constexpr sampler kGiAtlasSampler(filter::linear, address::clamp_to_edge);
 constexpr sampler kGiMaterialSampler(filter::linear, mip_filter::linear, address::repeat);
 // F15.4 (ticket 23): the layer mask is clamped to its edge texels at every secondary hit too (the primary resolve does the same).
 constexpr sampler kGiMaskSampler(filter::linear, mip_filter::linear, address::clamp_to_edge);
-inline uint giHash(uint x) { x ^= x>>16; x *= 0x7feb352du; x ^= x>>15; x *= 0x846ca68bu; return x^(x>>16); }
 inline float giRandom(thread uint& seed) { seed=giHash(seed+0x9e3779b9u); return float(seed>>8)*(1.0f/16777216.0f); }
-inline float giSign(float x) { return x < 0.0f ? -1.0f : 1.0f; }
-inline float2 giOctEncode(float3 d) {
-    d /= max(abs(d.x)+abs(d.y)+abs(d.z),1e-20f);
-    return d.z<0.0f ? float2((1.0f-abs(d.y))*giSign(d.x),(1.0f-abs(d.x))*giSign(d.y)) : d.xy;
-}
 inline float3 giOctDecode(float2 uv) {
     float3 n(uv,1.0f-abs(uv.x)-abs(uv.y));
     if(n.z<0.0f) n.xy=float2((1.0f-abs(n.y))*giSign(n.x),(1.0f-abs(n.x))*giSign(n.y));

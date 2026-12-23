@@ -36,7 +36,7 @@ inline bool giCheckCurrentEpoch(GPURadianceCacheEntry e,constant GPUProbeGridPar
     // This is an independent expectation, not a call to giCacheLookup/Current.
     // reset frames do not accept cache hits but their freshly written table must
     // still have a unique key layout, hence reset is intentionally absent here.
-    return e.state==1u && e.samples>0u && e.generation==p.cacheGeneration &&
+    return e.samples>0u && e.generation==p.cacheGeneration &&
         p.frameIndex-e.lastFrame<=p.cacheMaxAge;
 }
 inline bool giCheckUnit(float3 n) {
@@ -150,10 +150,10 @@ kernel void gi_check_state(constant GPUProbeGridParams& p [[buffer(0)]],
     if(tid<p.cacheCapacity) {
         giCheckAdd(counters,2u);
         GPURadianceCacheEntry e=cache[tid];
-        bool bad=e.state>1u;
-        if(e.state==1u) {
+        bool bad=false;
+        if(e.samples>0u) {
             float3 L(e.radiance[0],e.radiance[1],e.radiance[2]);
-            bad=bad || e.normalBin>=256u || e.samples==0u || e.samples>64u ||
+            bad=e.normalBin>=256u || e.samples>64u ||
                 !all(isfinite(L)) || any(L<0.0f);
             // Every inserted key must reside within its own bounded probe window,
             // even when old/expired. Arbitrary key tampering cannot pass by merely
@@ -187,7 +187,7 @@ kernel void gi_corrupt_state(constant GPUProbeGridParams& p [[buffer(0)]],
     if(tid!=0u) return;
     if(q.corruption==GI_CORRUPT_CACHE && p.cacheCapacity>0u) {
         GPURadianceCacheEntry e{};
-        e.state=1u;e.samples=1u;e.generation=p.cacheGeneration;e.lastFrame=p.frameIndex;
+        e.samples=1u;e.generation=p.cacheGeneration;e.lastFrame=p.frameIndex;
         e.radiance[0]=e.radiance[1]=e.radiance[2]=1.0f;
         e.normalBin=256u; // Impossible oct16 key, not a validator's forced flag.
         cache[0]=e;

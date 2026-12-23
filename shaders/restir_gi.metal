@@ -1,3 +1,4 @@
+#include "gi_common.h"
 #include "gi_cache_common.h"
 
 // Diffuse-only area-measure reconnection. Initial q_A = q_omega*cos_y/r^2.
