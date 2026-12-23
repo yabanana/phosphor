@@ -28,7 +28,7 @@
  "gates": [
   {"id":"RF91-1","level":"L3","metric":"files and counters that differ over the case list of ticket 07 between this revision and its parent, same build type and flags","threshold":"0","control":"a build where the torus is spawned with roughness 0.31: the image must differ"},
   {"id":"RF91-2","level":"L2","metric":"exit status of a run that switches through all eight benches under API validation","threshold":"0, last line EXIT 0","control":"RF31-1's control build (seal before setup) exits 1 with the same command","argv":["{APP}","--frames","300","--warmup","0","--switch-every","20","--no-ui"],"expect_exit":0,"expect_regex":"^EXIT 0$"},
-  {"id":"RF91-3","level":"L2","metric":"scene.instances in R.json of a run that loads bench 1 and switches once, to bench 2","threshold":"100, the value of a direct --bench 2 run","control":"a build without ecs_->clear() in Engine::switchTestBench reports 101: the torus outlives its scene","argv":["{APP}","--bench","1","--frames","30","--warmup","0","--switch-every","20","--no-ui","--report","R.json"],"expect_exit":0}],
+  {"id":"RF91-3","level":"L2","metric":"instances in the SCENE line of a run that loads bench 1 and switches once, to bench 2","threshold":"100, the value of a direct --bench 2 run","control":"a build without ecs_->clear() in Engine::switchTestBench prints 101: the torus outlives its scene","argv":["{APP}","--bench","1","--frames","30","--warmup","0","--switch-every","20","--no-ui"],"expect_exit":0,"expect_regex":"^SCENE gpu-driven on \\| instances 100 "}],
  "state": "draft"
 }
 ```
@@ -67,6 +67,7 @@ struct MeshObject {
     bool castsShadows = true, isStatic = false;
 };
 MeshHandle addMesh(GpuScene& scene, const MeshData& mesh);
+MaterialComponent withDefaultTextures(const TextureManager& textures, MaterialComponent material); // the 1x1 default textures
 EntityID   spawn(ECS& ecs, const GpuScene& scene, MeshObject object);   // throws std::invalid_argument
 template <typename T> EntityID spawn(ECS& ecs, const glm::mat4& local, T component); // light, decal or particle emitter
 void       setLocal(ECS& ecs, EntityID entity, const glm::mat4& local);
@@ -126,7 +127,7 @@ Revert Step 3, then 2, then 1. Step 2 cannot be reverted alone: no bench destroy
 - Bench registry: ticket 75. Late geometry: D02 option B, no ticket.
 
 ## Cold-read answer key
-- Files touched: one new header, the ECS pair, the loader pair, `src/testbench/`, `material_class_export.cpp`, `engine.cpp` and the tests that called `teardown`.
+- Files touched: `scene_builder.h`, `sun.h` (the aim shared by the benches with a sun), the ECS pair, the loader pair, `src/testbench/`, `material_class_export.cpp`, `engine.cpp` and the tests that called `teardown`.
 - First red test: `rf.91.spawn_is_visible_by_default` fails because the stub creates nothing.
 - Command that proves the ticket is written: `ctest --test-dir build -R phosphor_tests`.
 - Stops: store bytes of the migrated bench differ; an ECS test changes value.

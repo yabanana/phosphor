@@ -214,6 +214,7 @@ TEST_CASE("rf.91.torus_demo_store_is_unchanged") {
     auto bench = createTestBench(TestBenchType::TorusDemo);
     bench->setup(actual, actualScene, actualTextures);
     CHECK(sameBytes(actualScene.vertices(), expectedScene.vertices()));
+    CHECK(sameBytes(actualScene.indices(), expectedScene.indices()));
 
     SceneStore expectedStore, actualStore;
     const auto compare = [&] {

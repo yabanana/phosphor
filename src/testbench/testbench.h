@@ -56,7 +56,8 @@ public:
     virtual ~TestBench() = default;
     [[nodiscard]] virtual const char *assetSource() const { return "procedural"; }
 
-    /// Populate the ECS and upload geometry/materials to the GPU scene.
+    /// Populate the ECS and upload geometry/materials to the GPU scene.  Called once per object, on an empty ECS and
+    /// GPU scene: a bench may treat every entity as its own.
     virtual void setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) = 0;
 
     /// Per-frame update (animations, rotations, etc.).
