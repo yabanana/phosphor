@@ -37,8 +37,8 @@ const Gates CLOSED{.blendOpen = false, .routedOpen = false, .routing = true};
 
 // Rebuilds of a scene that drew routed instances, volumes among them or not, under the union of a liquid.
 constexpr u32 LIQUID_UNION = MATERIAL_FEATURE_TRANSMISSION | MATERIAL_FEATURE_VOLUME;
-const Rebuild DREW_VOLUME{.active = true, .hasDrawn = true, .routed = true, .volume = true, .unionBits = LIQUID_UNION};
-const Rebuild DREW_NO_VOLUME{.active = true, .hasDrawn = true, .routed = true, .unionBits = LIQUID_UNION};
+const Rebuild DREW_VOLUME{.active = true, .routed = true, .volume = true, .unionBits = LIQUID_UNION};
+const Rebuild DREW_NO_VOLUME{.active = true, .routed = true, .unionBits = LIQUID_UNION};
 
 } // namespace
 
@@ -49,7 +49,7 @@ TEST_CASE("rf.79.material_rule") {
         Drawn drawn;
         u32  applied, desired;
         bool used;
-        bool hold, routeHold, keepForm;
+        bool blend, route, whole;
         Rebuild rebuild{};
         u32 drawnBefore = 0; // during a rebuild, the own record of an entity
     };
@@ -92,9 +92,9 @@ TEST_CASE("rf.79.material_rule") {
             materialEdit(r.gates, r.drawn, r.rebuild,
                          {.applied = applied, .desired = desired, .used = r.used, .ownSlot = rebuilt,
                           .drawnBefore = rebuilt ? &before : nullptr});
-        CHECK(h.hold == r.hold);
-        CHECK(h.routeHold == r.routeHold);
-        CHECK(h.keepForm == r.keepForm);
+        CHECK(h.blend == r.blend);
+        CHECK(h.route == r.route);
+        CHECK(h.whole == r.whole);
     }
 }
 
@@ -187,8 +187,8 @@ TEST_CASE("rf.79.release_rule") {
     };
     for (const Row& r : rows) {
         INFO(std::string(r.name));
-        HeldSet held{.after = r.drawn.features};
+        HeldSet held(r.drawn);
         held.addRecord(r.gates, record(r.applied), record(r.desired), r.used);
-        CHECK(releaseAllowed(r.gates, r.drawn, held) == r.released);
+        CHECK(releaseAllowed(r.gates, held) == r.released);
     }
 }
