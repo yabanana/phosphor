@@ -323,7 +323,7 @@ def extent_of(rig):
         return 512, 256
     if rig.startswith("textured"):
         return 64, 32
-    return (1280, 720) if rig.startswith(("footprint", "outside")) else (16, 8)
+    return (1280, 720) if rig.startswith(("footprint", "outside", "attach", "order")) else (16, 8)
 
 
 def quantise(values):
@@ -373,7 +373,7 @@ def textured_fixture():
 
 
 SIGNAL_VALUE = {"hdr": (0.3, 0.3, 0.3), "guide-albedo": (0.5, 0.5, 0.5), "guide-material": (0.8, 0.0, 1.0), "guide-normal": (0.0, 1.0, 0.0),
-                "guide-emission": (0.1, 0.1, 0.1)}
+                "guide-emission": (0.1, 0.1, 0.1), "resolve-normal": (0.0, 1.0, 0.0), "reactive": (0.2, 0.2, 0.2)}
 
 
 def textured_image(scene, signal):
@@ -444,11 +444,56 @@ def shared_folder():
     return folder
 
 
+def attached_kind(name):
+    """The panel fixture of an attached scene or reference rig."""
+    return "hier" if "-hier" in name else "mirrored" if "-mirrored" in name else "attached"
+
+
 @functools.cache
-def reference(name, scale=1.0):
-    snapshot = snapshots.write_snapshot(shared_folder() / "snapshot")
-    return {key: np.asarray(value) for key, value in f16_reference.decal_reference(snapshot, name, scale).items()
-            if key in ("albedo", "material", "plane", "band", "inside")}
+def attached_snapshot(kind, frame=127):
+    return snapshots.write_attached_snapshot(shared_folder() / f"attached-{kind}-{frame}", frame, kind, width=1280, height=720)
+
+
+DECAL_REFERENCE = f16_reference.decal_reference  # tests patch the module's one; the cached fixtures must not see that
+
+
+@functools.cache
+def reference(name, scale=1.0, frame=127):
+    snapshot = (attached_snapshot(attached_kind(name), frame) if name.startswith("attached") else
+                snapshots.write_snapshot(shared_folder() / "snapshot"))
+    return {key: np.asarray(value) for key, value in DECAL_REFERENCE(snapshot, name, scale).items()
+            if key in ("albedo", "material", "plane", "band", "inside", "foreign")}
+
+
+@functools.cache
+def panel_positions(kind):
+    """A position capture of the panel: every panel pixel of the reference holds a point of the panel's plane."""
+    panel = snapshots.panel_world(127, kind)
+    on_panel = reference("attached" if kind == "attached" else f"attached-{kind}")["plane"] == f16_reference.DECAL_SURFACE_PANEL
+    positions = np.zeros((*on_panel.shape, 3), dtype=np.float32)
+    positions[on_panel] = panel[:3, 3] + 0.25 * panel[:3, 0]
+    return positions
+
+
+def region_mask(region):
+    """`rig:name`: a set of pixels of a reference rig, at its frame 127 unless the name ends in a frame."""
+    rig, _, name = region.partition(":")
+    if name.startswith("ring"):  # the one-pixel ring around the panel of that frame, which the orphan ROI drops
+        frame = int(name.removeprefix("ring "))
+        panel = reference(rig, frame=frame)["plane"] == f16_reference.DECAL_SURFACE_PANEL
+        return snapshots.dilate(panel) & ~panel
+    masks = reference(rig)
+    band, inside = masks["band"] != 0, masks["inside"] != 0
+    if name == "ab":  # the overlap of the first two order decals outside the third
+        return (masks["inside"] == 0b011) & ~band
+    if name == "band":
+        return band
+    if name == "inside":
+        return inside & ~band
+    if name == "outside":
+        return ~inside & ~band
+    foreign = masks["foreign"] != 0
+    return foreign & (band if name == "foreign band" else ~band)
 
 
 def first_pixel(mask):
@@ -456,7 +501,9 @@ def first_pixel(mask):
 
 
 def pixel_in(region):
-    """(row, column) of one pixel of a region: of the footprint reference, the stage camera or the textured fixture."""
+    """(row, column) of one pixel of a region: of a reference rig, the stage camera or the textured fixture."""
+    if ":" in region:
+        return first_pixel(region_mask(region))
     if region in ("alpha zero", "covered"):
         return first_pixel(textured_fixture()[region])
     if region.startswith(("d1", "clear")):
@@ -481,6 +528,16 @@ def default_image(rig, scene, signal):
         return stage_image(scene, signal)
     if rig.startswith("textured"):
         return textured_image(scene, signal)
+    if rig.startswith(("attach", "order")):
+        if signal == "shadow-position":
+            return panel_positions(attached_kind(scene))
+        if rig in ("attached-footprint", "attached-apple9") and signal == "guide-albedo" and "unlit" not in scene:
+            kind = attached_kind(scene)
+            return reference("attached" if kind == "attached" else f"attached-{kind}")["albedo"].astype(np.float32)
+        if rig in ("order-footprint", "order-swapped"):
+            judged = reference("order" if rig == "order-footprint" else "order-swapped")
+            return judged["albedo" if signal == "guide-albedo" else "material"].astype(np.float32)
+        return np.zeros((720, 1280, 3), dtype=np.float32) + np.array(SIGNAL_VALUE[signal], dtype=np.float32)
     if extent_of(rig) == (16, 8):
         image = np.random.default_rng(sum(signal.encode())).random((8, 16, 3), dtype=np.float32)
         image[0, 0, :] = 0.25  # a value whose 8-bit step is far from a rounding boundary
@@ -529,12 +586,26 @@ LERP_LINE = "Decals: the guides kernel blends decal normals with the projector d
 EMISSION_LINE = "Decals: the guides kernel adds the decal emission to the DI emission guide (--debug-decals-corrupt emission-guide, ticket 40)"
 QUAD_LINE = ("Decals: the guides kernel applies decals with 2x2-quad UV differences (--debug-decals-corrupt quad-derivatives, "
              "ticket 39)")
-CONTROL_LINES = {"normal-lerp": LERP_LINE, "emission-guide": EMISSION_LINE, "quad-derivatives": QUAD_LINE}
+ATTACH_LINE = "Decals: the attachment slot test is skipped (--debug-decals-corrupt attach, ticket 41)"
+ORDER_LINE = "Decals: the decal table is left in component creation order (--debug-decals-corrupt order, ticket 41)"
+CONTROL_LINES = {"normal-lerp": LERP_LINE, "emission-guide": EMISSION_LINE, "quad-derivatives": QUAD_LINE, "attach": ATTACH_LINE,
+                 "order": ORDER_LINE}
+CHECK_PASS = "DECALS check frame {frame} | PASS missing 0 outside-band 0 band 12 counter 40 nonzero 40"
+CHECK_FAIL = "DECALS check frame {frame} | FAIL missing 3 outside-band 0 band 12 counter 40 nonzero 40"
+ROWS_PASS = "DECALS rows frame {frame} | PASS attached 1 mismatched 0 rejected 0 counter 1"
+ROWS_FAIL = "DECALS rows frame {frame} | FAIL attached 1 mismatched 1 rejected 0 counter 1"
+
+
+def rows_lines(frames=128, **bad):
+    """The lines of a `--debug-decals 1` run; `at<frame>=(check, rows)` replaces the passing pair of a frame, None drops a line."""
+    return [line.format(frame=frame) for frame in range(frames) for line in bad.get(f"at{frame}", (CHECK_PASS, ROWS_PASS)) if line]
 
 
 def decal_count(scene):
     """The decal rows of a scene."""
-    if scene.startswith(("decal-equals-material", "decal-features-", "decal-normal-", "decal-textured-1x1-")):
+    if scene.startswith("decal-attached-orphan"):  # the panel and its decal are destroyed before the captured frame
+        return 0
+    if scene.startswith(("decal-equals-material", "decal-features-", "decal-normal-", "decal-textured-1x1-", "decal-attached")):
         return 1
     return 4 if scene.startswith("decal-textured") else 3
 
@@ -552,11 +623,14 @@ class CannedRun:
         self.image = default_image(rig, scene, signal)
         self.capture = None  # raw bytes replacing the image
         self.snapshot = None
-        if "+snap" in flags:
+        if "+snap" in flags or "+snap59" in flags:
             self.snapshot = (textured_fixture()["snapshot"] if rig.startswith("textured") else
-                             stage_snapshot() if is_stage(rig) else shared_folder() / "snapshot")
+                             stage_snapshot() if is_stage(rig) else
+                             attached_snapshot(attached_kind(scene), 59 if "+snap59" in flags else frame)
+                             if scene.startswith("decal-attached") else shared_folder() / "snapshot")
         self.status = 1 if overflow else 0
         self.log = ("MESHLETS checks 128 | failures 128 | FAIL\n" if overflow else "") + lobe_log(
+            *(rows_lines() if "--debug-decals" in extras else []),
             *[line for switch, line in CONTROL_LINES.items() if switch in extras],
             *[LOBE_PASS.format(frame=at) for at in (63, 127) if "--debug-lobe-guide" in extras], status=self.status)
         self.report = {
@@ -569,7 +643,8 @@ class CannedRun:
             "decals": {"effective": not inactive,
                        "inactive_reason": "tile resolve" if tile else "adaptive shading" if adaptive else "off" if off else "",
                        "count_last": 0 if inactive else decal_count(scene), "deferred_frames_total": 0,
-                       "unapplied_overflow_frames_total": 128 if "no-overflow" in extras else 0},
+                       "unapplied_overflow_frames_total": 128 if "no-overflow" in extras else 0,
+                       "rejected_last": 1 if scene.startswith("decal-attached-orphan") else 0},
         }
 
 
@@ -637,6 +712,20 @@ def plain_run_differs(runs):
 
 def scaled_box(runs):
     runs["FP-guide-albedo"].image = reference("footprint", 1.05)["albedo"].astype(np.float32)
+
+
+def fill(name, region, value, share=1.0):
+    """Channel 0 of the first `share` of a region's pixels, in raster order, set to `value`."""
+    def mutate(runs):
+        pixels = np.flatnonzero(region_mask(region))
+        image = np.array(runs[name].image)
+        image.reshape(-1, 3)[pixels[:int(share * len(pixels))], 0] = value
+        runs[name].image = image
+    return mutate
+
+
+def reference_image(name, rig_name, scale):
+    return set_run(name, image=reference(rig_name, scale)["albedo"].astype(np.float32))
 
 
 def turn(name, rig_name, degrees, everywhere=False):
@@ -871,6 +960,71 @@ CAPTURE_MUTANTS = [
      both(scaled("G-guide-albedo-quad", "edges", 1.30), scaled("G-guide-albedo-quad", "magnified", 1.01)), 3),
     ("quad: no control line", "textured:quad-derivatives", log_of("G-guide-albedo-quad"), 3),
     ("quad: the control line twice", "textured:quad-derivatives", log_of("G-guide-material-quad", QUAD_LINE, QUAD_LINE), 3),
+    # attached decals: the post inside the box is bit equal to the parked scene (DEC-8)
+    *[(f"a decorated post, {rig_name}", "attach", paint(f"{tag}-guide-albedo", (f"{rig_name}:foreign", 0), 0.9), 1)
+      for tag, rig_name in (("AT", "attached"), ("AH", "attached-hier"), ("AM", "attached-mirrored"))],
+    ("a post bit in the band", "attach", next_float("AT-guide-albedo", ("attached:foreign band", 0)), 0),
+    ("a bit outside the box", "attach", next_float("AT-guide-albedo", ("attached:outside", 0)), 0),
+    ("attach: every mask pixel moved", "attach:attach", fill("AT-guide-albedo-corrupt", "attached:foreign", 0.1), 1),
+    ("attach: moved by 0.25", "attach:attach", fill("AT-guide-albedo-corrupt", "attached:foreign", 0.25), 0),
+    ("attach: 89 % moved", "attach:attach", fill("AT-guide-albedo-corrupt", "attached:foreign", 0.1, share=0.89), 0),
+    ("attach: 91 % moved", "attach:attach", fill("AT-guide-albedo-corrupt", "attached:foreign", 0.1, share=0.91), 1),
+    ("attach: no control line", "attach:attach", log_of("AT-guide-albedo-corrupt"), 3),
+    # draw order (DEC-9)
+    ("one creation order differs", "order", next_float("OR-o3"), 1),
+    ("order: the overlap reversed", "order:order",
+     both(fill("OR-o0", "order:ab", 0.1), fill("OR-o1-corrupt", "order:ab", 0.9)), 1),
+    ("order: moved by 0.7", "order:order",
+     both(fill("OR-o0", "order:ab", 0.1), fill("OR-o1-corrupt", "order:ab", np.float32(0.1) + np.float32(0.7))), 0),
+    ("order: no control line", "order:order", log_of("OR-o1-corrupt"), 3),
+    # the footprint on the panel (DEC-2)
+    *[(f"an error on the panel, {rig_name}", "attached-footprint", add(f"{tag}-guide-albedo", (f"{rig_name}:inside", 0), 0.3), 1)
+      for tag, rig_name in (("AT", "attached"), ("AH", "attached-hier"), ("AM", "attached-mirrored"))],
+    ("a captured point off the panel", "attached-footprint", add("AM-shadow-position", ("attached-mirrored:inside",), 0.01), 1),
+    ("attached box scaled", "attached-footprint:box-scaled", lambda runs: None, 1),
+    ("attached box: the scaled image", "attached-footprint:box-scaled", reference_image("AT-guide-albedo", "attached", 1.05), 0),
+    ("order footprint: albedo", "order-footprint", paint("OF-guide-albedo", ("order:inside", 0), 0.0), 1),
+    ("order footprint: material", "order-footprint", add("OF-guide-material", ("order:inside", 1), 0.3), 1),
+    ("swapped order footprint", "order-swapped", paint("SW-guide-albedo", ("order-swapped:inside", 0), 0.0), 1),
+    ("order box scaled", "order-footprint:box-scaled", lambda runs: None, 1),
+    ("order box: the scaled image", "order-footprint:box-scaled", reference_image("OF-guide-albedo", "order", 1.05), 0),
+    # outside the attached footprint (DEC-3)
+    ("attached: a bit outside", "attached-outside", next_float("FP-guide-material", ("attached:outside", 1)), 1),
+    ("attached: inside the footprint", "attached-outside", next_float("FP-guide-albedo", ("attached:inside", 0)), 0),
+    ("attached: in the band", "attached-outside", next_float("FP-guide-normal", ("attached:band", 0)), 0),
+    ("attached unlit: a bit outside", "attached-outside-unlit", next_float("FP-hdr", ("attached:outside", 0)), 1),
+    ("attached identity: a bit inside", "attached-outside:identity", next_float("FP-guide-albedo", ("attached:inside", 0)), 1),
+    ("attached identity: no difference", "attached-outside:identity", lambda runs: None, 0),
+    # the decal of a destroyed panel
+    *[(f"orphan: {label}", "attached-orphan", next_float(f"SU-guide-{signal}", (region, 0)), expected) for label, signal, region, expected in (
+        ("a bit outside", "emission", "attached:outside", 1), ("a bit around the panel of frame 59", "albedo", "attached:ring 59", 0),
+        ("a bit around the panel of frame 70", "normal", "attached-away:ring 70", 0))],
+    ("orphan-reuse: a bit outside", "attached-orphan-reuse", next_float("SU-guide-albedo", ("attached:outside", 0)), 1),
+    ("orphan: nothing rejected", "attached-orphan", patch("SU-guide-normal", decals={"rejected_last": 0}), 1),
+    ("orphan: a rows pass", "attached-orphan", patch("SU-guide-normal", passes=[{"name": "Decal rows", "passes": []}]), 1),
+    # the checked runs
+    ("rows: a FAIL rows line", "attached-rows", log_of("RW-hier", *rows_lines(at7=(CHECK_PASS, ROWS_FAIL)), status=1), 1),
+    ("rows: a FAIL check line", "attached-rows", log_of("RW-hier", *rows_lines(at7=(CHECK_FAIL, ROWS_PASS)), status=1), 1),
+    ("rows: exit 1 without FAIL", "attached-rows", log_of("RW-hier", *rows_lines(), status=1), 3),
+    *[(f"rows: {label}", "attached-rows", log_of("RW-attached", *lines), 1) for label, lines in (
+        ("an absent frame", rows_lines(at9=("DECALS check frame {frame} | absent",))),
+        ("no rows line", rows_lines(at9=(CHECK_PASS,))),
+        ("attached 0", rows_lines(at9=(CHECK_PASS, ROWS_PASS.replace("attached 1", "attached 0")))),
+        ("127 frames", rows_lines(127)), ("a duplicated frame", rows_lines() + rows_lines(1)),
+        ("an unknown line", rows_lines() + ["DECALS something else"]))],
+    ("rows mask: a failed check", "attached-rows:mask", log_of("RW-mask", *rows_lines(at4=(CHECK_FAIL, ROWS_PASS)), status=1), 1),
+    ("rows mask: every check passes", "attached-rows:mask", lambda runs: None, 0),
+    ("a FAIL line without --debug-decals", "equal-unlit", log_of("A-hdr", ROWS_FAIL.format(frame=5), status=1), 3),
+    # path matrix
+    ("attached Apple9 bytes differ", "attached-apple9", next_float("AT-guide-material-apple9"), 1),
+    ("attached Apple9: the footprint is wrong", "attached-apple9",
+     both(*[add(name, ("attached:inside", 0), 0.3) for name in ("AT-guide-albedo", "AT-guide-albedo-apple9")]), 1),
+    ("attached apple9 not effective", "attached-apple9",
+     patch("AT-guide-albedo-apple9", hardware={"effective_capabilities": "apple10"}), 3),
+    ("attached async differs", "attached-async", next_float("AT-async"), 1),
+    ("attached transients: a FAIL rows line", "attached-transients",
+     log_of("AT-transients", *rows_lines(at3=(CHECK_PASS, ROWS_FAIL)), status=1), 1),
+    ("attached temporal is published only", "attached-temporal", paint("FP-hdr", (0, 0, 0), 0.9), 0),
 ]
 
 
@@ -934,8 +1088,9 @@ class CaptureCases(unittest.TestCase):
             options, extras = options.replace("--reflections off", "--reflections ssr").replace("denoise off", "denoise custom"), extras[4:]
         command = base.split() + options.split() + extras + [
             "--capture-linear", f"{self.outdir}/{name}.pfm", "--capture-linear-frame", str(frame), "--capture-linear-signal", signal]
-        if "+snap" in flags:
-            command += ["--export-reference", f"{self.outdir}/{name}-snap", "--export-reference-frame", str(frame)]
+        if "+snap" in flags or "+snap59" in flags:
+            command += ["--export-reference", f"{self.outdir}/{name}-snap", "--export-reference-frame",
+                        "59" if "+snap59" in flags else str(frame)]
         return command + ["--report", f"{self.outdir}/{name}.json"]
 
     def test_every_case_and_control_has_its_frozen_runs(self):
@@ -962,6 +1117,30 @@ class CaptureCases(unittest.TestCase):
         for name, case, mutate, expected in CAPTURE_MUTANTS:
             with self.subTest(mutant=name):
                 self.assert_verdict(self.run_case(case, mutate), expected)
+
+    def test_a_dec8_mask_below_its_minimum_is_an_invalid_run(self):
+        self.assert_verdict(self.run_case("attach"), 0)
+        smallest = min(entry["mask_pixels"] for entry in self.summary()["attach"].values())
+        for minimum, expected in ((smallest, 0), (smallest + 1, 3)):
+            with self.subTest(minimum=minimum), mock.patch.object(decal_check, "DEC8_MIN_MASK_PIXELS", minimum):
+                self.assert_verdict(self.run_case("attach"), expected)
+
+    def test_an_empty_region_is_an_invalid_run(self):
+        real = f16_reference.decal_reference
+
+        def filled(value):
+            def found(*arguments):
+                arrays = real(*arguments)
+                return dict(arrays, inside=np.full_like(arrays["inside"], value))
+            return found
+
+        for case, value in (("attached-footprint", 0), ("order:order", 0), ("attached-outside", 1)):
+            with self.subTest(case=case), mock.patch.object(f16_reference, "decal_reference", filled(value)):
+                self.assert_verdict(self.run_case(case), 3)
+
+    def test_the_decal_rows_of_the_scenes_no_case_runs(self):
+        for scene, count in (("cost-decals/attached=1", 64), ("decal-attached-away-unlit", 1)):
+            self.assertEqual(decal_check.expected_count(decal_check.Run("r", scene, "hdr")), count, scene)
 
     def test_a_failed_area_validation_fails_the_gate(self):
         real = f16_reference.decal_validate_areas
@@ -1100,7 +1279,7 @@ class CaptureCases(unittest.TestCase):
         for rig, spec in decal_check.RIGS.items():
             with self.subTest(rig=rig):
                 names = {run.name for run in spec["runs"]}
-                if spec["judge"] in ("inactive", "lobe-guide"):  # their judges read spec["runs"]
+                if spec["judge"] in ("inactive", "lobe-guide", "rows"):  # their judges read spec["runs"]
                     continue
                 groups = [pair for _, pairs in spec.get("groups", []) for pair in pairs]
                 judged = {name for pair in spec.get("pairs", []) + spec.get("identical", []) + groups for name in pair[:2]}
@@ -1150,7 +1329,10 @@ class Keys(unittest.TestCase):
             gate = {"pair-px": ("DEC-1", "dec1"), "publish": ("DEC-1", "dec1"), "footprint": ("DEC-2", "dec2"),
                     "outside": ("DEC-3", "dec3"), "normal-outside": ("DEC-3", "dec3"), "whole": ("DEC-3", "dec3"),
                     "dec4": ("DEC-4", "dec4"), "emission": ("DEC-7", "dec7"), "emission-ssr": ("DEC-7", "dec7"),
-                    "guide-emission": ("DEC-7", "dec7"), "dec5": ("DEC-5", "dec5")}.get(judge, (None, None))
+                    "guide-emission": ("DEC-7", "dec7"), "dec5": ("DEC-5", "dec5"), "attach": ("DEC-8", "dec8"),
+                    "order": ("DEC-9", "dec9"), "attached-footprint": ("DEC-2", "dec2")}.get(judge, (None, None))
+            if spec["rig"] in ("order-swapped", "attached-apple9", "attached-temporal"):  # acceptance runs, no gate of their own
+                gate = (None, None)
             gated = judge not in ("publish", "unlit", "fog", "temporal")
             self.assertEqual((spec["gate"], spec["threshold"], spec["gated"]), (*gate, gated), name)
         wrapper = (REPO / "tools" / "decal_check.sh").read_text()

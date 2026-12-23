@@ -3835,7 +3835,7 @@
       "expect_exit": 0,
       "expect_regex": "^PASS: [0-9]+ runs, 0 failed$",
       "timeout": 900,
-      "why": "open box 41:196 `GPU allocations` 0 in measured frames: the first run of every rig of tools/f16_keys/41.py (13 commands of tools/f16_decal_attach.py, orphan-reuse excluded: it creates a quad of a new draw bucket at update 61, a counted SceneStore structure change, 39 allocations on the phase binary and on the closure binary alike) as a warmed twin (row 23.2 form: --warmup 8 --frames 120, capture and reference outputs dropped), gpu_allocations == 0 in every report"
+      "why": "open box 41:196 `GPU allocations` 0 in measured frames: the first run of every rig of tools/f16_keys/41.py (13 commands of tools/decal_check.py, orphan-reuse excluded: it creates a quad of a new draw bucket at update 61, a counted SceneStore structure change, 39 allocations on the phase binary and on the closure binary alike) as a warmed twin (row 23.2 form: --warmup 8 --frames 120, capture and reference outputs dropped), gpu_allocations == 0 in every report"
     },
     {
       "id": "46c.O7DEC-41-o7b",
@@ -3847,7 +3847,7 @@
         "{LOCK}",
         "zsh",
         "-c",
-        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --validate --only @rig.attach.attach.AT-guide-albedo"
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --validate --only @rig.dc.attach.AT-guide-albedo"
       ],
       "lock": "gpu_lock",
       "expect_exit": 0,
@@ -3977,7 +3977,7 @@
         "{LOCK}",
         "zsh",
         "-c",
-        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --window 2 --only @rig.attach.attached-outside-unlit.FP-hdr --only @rig.attach.temporal.FP-hdr"
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --window 2 --only @rig.dc.attached-outside-unlit.FP-hdr --only @rig.dc.attached-temporal.FP-hdr"
       ],
       "lock": "gpu_lock",
       "expect_exit": 0,
@@ -4015,7 +4015,7 @@
         "{LOCK}",
         "zsh",
         "-c",
-        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --window 2 --only @rig.attach.orphan-reuse.SU-guide-albedo"
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --window 2 --only @rig.dc.attached-orphan-reuse.SU-guide-albedo"
       ],
       "lock": "gpu_lock",
       "expect_exit": 1,

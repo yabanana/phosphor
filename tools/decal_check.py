@@ -21,6 +21,11 @@ Capture cases (RIGS) run the renderer once per run of the case, each capturing a
   alpha-edge bitwise equal to the scene without decals wherever the texture's footprint has alpha 0
   temporal   numbers only (MetalFX temporal)
   appear, same-ulp  only the byte identities every kind also checks (`identical`)
+  attach     DEC-8: the post pixels inside the decal box of an attached decal, minus the band, equal the parked scene within dec8
+  order      DEC-9: the 21 pairs of the seven creation orders over the whole image within dec9
+  attached-footprint  DEC-2 on the moving panel (|albedo - reference| <= dec2.max_abs) plus the reference's validations (a) / (b)
+  orphan     outside the old areas of a destroyed panel: dec3 per signal, one rejected decal, no rows pass
+  rows       128 `DECALS check` lines, each PASS and followed by a PASS `DECALS rows` line with its one attached decal
 A control must exit 1: it plants a difference the gate has to see, and exits 0 when the gate does not.
 
 Tile mask cases (TILE_CASES) run one renderer process with `--debug-decals 1` and judge its `DECALS check frame` lines and the report.  Their
@@ -28,6 +33,7 @@ control `mask` clears a bit of every 7th non-zero tile, so every check prints FA
 """
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import pathlib
@@ -118,6 +124,7 @@ class Run(NamedTuple):
     snap: bool = False
     env: tuple = ()
     timing: bool = False
+    snap_frame: int | None = None  # the frame of the exported snapshot when it differs from the captured one
 
 
 def equal_runs(scene, signals, extras=(), tag=""):
@@ -228,6 +235,7 @@ def build_rigs():
     add_normal_rigs(rigs)
     add_emission_rigs(rigs)
     add_textured_rigs(rigs)
+    add_attached_rigs(rigs)
     return rigs
 
 
@@ -379,6 +387,73 @@ def add_textured_rigs(rigs):
                                           pairs=[("U-hdr", "T-hdr")])
 
 
+ATTACHED, ATTACHED_AWAY = "decal-attached", "decal-attached-away"
+ATTACHED_UNLIT, ATTACHED_AWAY_UNLIT = "decal-attached-unlit", "decal-attached-away-unlit"
+# (run tag, reference rig of tools/f16_reference.py; the scene is `decal-` + the rig)
+ATTACHED_VARIANTS = (("AT", "attached"), ("AH", "attached-hier"), ("AM", "attached-mirrored"))
+CHECKS = ("--debug-decals", "1")
+NO_SLOT_TEST = ("--debug-decals-corrupt", "attach")
+CREATION_ORDER = ("--debug-decals-corrupt", "order")
+CLEAR_MASK = ("--debug-decals-corrupt", "mask")
+LAST_PANEL_FRAME, ORPHAN_FRAME = 59, 70  # update 60 destroys the panel
+
+
+def albedo_run(name, scene, **fields):
+    return Run(name, scene, "guide-albedo", **fields)
+
+
+def add_attached_rigs(rigs):
+    """Decals attached to a moving panel and the draw order of overlapping ones.  A case of `attach` is (reference rig, guide-albedo run,
+    parked run); of `attached-footprint`, (reference rig, guide-albedo run that snaps, shadow-position run or None)."""
+    plain = [albedo_run(f"{tag}-guide-albedo", "decal-" + name, snap=True) for tag, name in ATTACHED_VARIANTS]
+    rigs["attach"] = rig("R", plain + [albedo_run("AW-guide-albedo", ATTACHED_AWAY)], "attach", ["attach"],
+                         cases=[(name, f"{tag}-guide-albedo", "AW-guide-albedo") for tag, name in ATTACHED_VARIANTS])
+    orders = [albedo_run(f"OR-o{k}", f"decal-order-o{k}") for k in range(7)]
+    rigs["order"] = rig("R", orders, "order", ["order"],
+                        pairs=[(a.name, b.name) for a, b in itertools.combinations(orders, 2)])
+    footprint = []
+    for run in plain:
+        footprint += [run, Run(run.name.replace("guide-albedo", "shadow-position"), run.scene, "shadow-position")]
+    rigs["attached-footprint"] = rig(
+        "R", footprint, "attached-footprint", ["box-scaled"],
+        cases=[(name, f"{tag}-guide-albedo", f"{tag}-shadow-position") for tag, name in ATTACHED_VARIANTS])
+    for name, tag, scene, reference, controls in (("order-footprint", "OF", "decal-order", "order", ["box-scaled"]),
+                                                  ("order-swapped", "SW", "decal-order-swapped", "order-swapped", [])):
+        runs = [albedo_run(f"{tag}-guide-albedo", scene, snap=True), Run(f"{tag}-guide-material", scene, "guide-material")]
+        rigs[name] = rig("R", runs, "footprint", controls, reference=reference, sets=[(runs[0].name, runs[1].name)], away=None)
+    signals = GUIDES + ("resolve-normal",)
+    rigs["attached-outside"] = rig("R", outside_runs(ATTACHED, ATTACHED_AWAY, signals, "guide-albedo"), "outside", ["identity"],
+                                   pairs=outside_pairs(signals), snap="FP-guide-albedo", reference="attached")
+    rigs["attached-outside-unlit"] = rig("U", outside_runs(ATTACHED_UNLIT, ATTACHED_AWAY_UNLIT, ("hdr",), "hdr"), "outside",
+                                         pairs=outside_pairs(("hdr",)), snap="FP-hdr", reference="attached")
+    for name, scene in (("attached-orphan", "decal-attached-orphan"), ("attached-orphan-reuse", "decal-attached-orphan-reuse")):
+        runs = []
+        for signal in signals:
+            snap = signal == "guide-albedo"
+            runs += [Run(f"SU-{signal}", scene, signal, ORPHAN_FRAME, timing=True, snap=snap,
+                         snap_frame=LAST_PANEL_FRAME if snap else None),
+                     Run(f"TW-{signal}", ATTACHED_AWAY, signal, ORPHAN_FRAME, timing=True, snap=snap)]
+        rigs[name] = rig("R", runs, "orphan", pairs=[(f"SU-{s}", f"TW-{s}", s) for s in signals])
+    rigs["attached-rows"] = rig("R", [albedo_run("RW-attached", ATTACHED, extras=CHECKS),
+                                      albedo_run("RW-hier", "decal-attached-hier", extras=CHECKS)], "rows", ["mask"])
+    apple9 = [albedo_run("AT-guide-albedo", ATTACHED, snap=True), albedo_run("AT-guide-albedo-apple9", ATTACHED, extras=APPLE9),
+              Run("AT-guide-material", ATTACHED, "guide-material"),
+              Run("AT-guide-material-apple9", ATTACHED, "guide-material", extras=APPLE9),
+              Run("U-hdr", ATTACHED_UNLIT, "hdr"), Run("U-hdr-apple9", ATTACHED_UNLIT, "hdr", extras=APPLE9)]
+    rigs["attached-apple9"] = rig(
+        "R", apple9, "attached-footprint", cases=[("attached", "AT-guide-albedo", None)], modes={"U-hdr": "U", "U-hdr-apple9": "U"},
+        identical=[(f"{name}", f"{name}-apple9") for name in ("AT-guide-albedo", "AT-guide-material", "U-hdr")])
+    for name, flag in (("async", "--debug-async-compute"), ("transients", "--debug-graph-transients")):
+        twin = f"AT-{name}"
+        rigs[f"attached-{name}"] = rig("R", [albedo_run("AT-plain", ATTACHED, extras=CHECKS),
+                                             albedo_run(twin, ATTACHED, extras=CHECKS + (flag,))], "rows",
+                                       identical=[("AT-plain", twin)])
+    signals = ("hdr", "reactive")
+    rigs["attached-temporal"] = rig(
+        "U", [Run(f"{side}-{signal}", scene, signal, extras=TEMPORAL) for signal in signals
+              for side, scene in (("FP", ATTACHED_UNLIT), ("AW", ATTACHED_AWAY_UNLIT))], "publish", pairs=outside_pairs(signals))
+
+
 RIGS = build_rigs()
 
 
@@ -407,7 +482,8 @@ def build_command(binary, outdir, run, mode):
     command += ["--capture-linear", str(folder / f"{run.name}.pfm"), "--capture-linear-frame", str(run.frame),
                 "--capture-linear-signal", run.signal]
     if run.snap:
-        command += ["--export-reference", str(folder / f"{run.name}-snap"), "--export-reference-frame", str(run.frame)]
+        command += ["--export-reference", str(folder / f"{run.name}-snap"), "--export-reference-frame",
+                    str(run.frame if run.snap_frame is None else run.snap_frame)]
     return command + ["--report", str(folder / f"{run.name}.json")]
 
 
@@ -427,7 +503,13 @@ def control_runs(rig, control):
     if control == "binning-no-marker":  # the binned run served without the marker, against the plain run: hdr only
         return [runs["BN-hdr"]._replace(name="BN-hdr-nomarker", env=((NO_MARKER, "1"),)), runs["GN-hdr"]]
     if control == "box-scaled":
-        return [runs["FP-guide-albedo"]]
+        return [RIGS[rig]["runs"][0]]
+    if control == "attach":
+        return [runs["AT-guide-albedo"]._replace(name="AT-guide-albedo-corrupt", extras=NO_SLOT_TEST), runs["AW-guide-albedo"]]
+    if control == "order":
+        return [runs["OR-o0"]._replace(snap=True), runs["OR-o1"]._replace(name="OR-o1-corrupt", extras=CREATION_ORDER)]
+    if control == "mask":
+        return [runs["RW-attached"]._replace(name="RW-mask", extras=CHECKS + CLEAR_MASK)]
     return [runs[name]._replace(snap=False) for name in ("FP-guide-albedo", "AW-guide-albedo")]  # identity
 
 
@@ -678,6 +760,125 @@ def check_identical(spec, data, summary, reasons):
             reasons.append(f"{a} and {b} are not byte-identical")
 
 
+def footprint_max_abs(name, rig_name, image, snapshot, reasons, scale=1.0):
+    """The albedo of the run `name` over the panel footprint of an attached reference minus its band: the summary entry."""
+    limit = threshold("dec2", "max_abs")
+    reference = f16_reference.decal_reference(snapshot, rig_name, scale)
+    roi = (np.asarray(reference["inside"]) != 0) & (np.asarray(reference["band"]) == 0)
+    if not roi.any():
+        raise InvalidRun(f"{rig_name}: no panel footprint pixel outside the band in the reference")
+    per_channel = [float(v) for v in np.abs(image.astype(np.float64) - reference["albedo"])[roi].max(axis=0)]
+    if not max(per_channel) <= limit:
+        reasons.append(f"{name}: max abs {max(per_channel)} inside the panel footprint (at most {limit})")
+    return {"roi_pixels": int(roi.sum()), "max_abs_per_channel": per_channel, "max_abs": max(per_channel), "scale": scale}
+
+
+def judge_attached_footprint(spec, data, summary, reasons, scale=1.0):
+    document = summary["attached_footprint"] = {}
+    for rig_name, albedo, positions in spec["cases"]:
+        snapshot = data[albedo]["snap"]
+        entry = document[rig_name] = footprint_max_abs(albedo, rig_name, data[albedo]["pfm"], snapshot, reasons, scale)
+        if positions:
+            validation = f16_reference.decal_attached_validate(snapshot, rig_name, data[positions]["pfm"])
+            entry["validation_a"], entry["validation_b"] = validation["validation_a"], validation["validation_b"]
+            if not validation["ok"]:
+                reasons.append(f"{albedo}: validation (a) / (b) failed ({validation['validation_a']}, {validation['validation_b']})")
+
+
+# Validity of the DEC-8 mask and the margins of the attach and order controls: not gate thresholds, they can only fail a key.
+DEC8_MIN_MASK_PIXELS = 500  # about 754 px expected
+ATTACH_MARGIN = np.float32(0.3)  # f32(0.5) - f32(0.1) is expected
+ORDER_MARGIN = np.float32(0.9) - np.float32(0.1)  # |f32(0.1) - f32(0.9)| meets it with equality
+
+
+def foreign_mask(snapshot, rig_name):
+    """The pixels of the post inside the decal box, without the band."""
+    reference = f16_reference.decal_reference(snapshot, rig_name)
+    mask = (np.asarray(reference["foreign"]) != 0) & (np.asarray(reference["band"]) == 0)
+    if int(mask.sum()) < DEC8_MIN_MASK_PIXELS:
+        raise InvalidRun(f"the DEC-8 mask of {rig_name} holds {int(mask.sum())} pixels, fewer than {DEC8_MIN_MASK_PIXELS}: the fixture "
+                         "would not discriminate")
+    return mask
+
+
+def judge_attach(spec, data, summary, reasons):
+    document = summary["attach"] = {}
+    for rig_name, attached, away in spec["cases"]:
+        mask = foreign_mask(data[attached]["snap"], rig_name)
+        failed, bitwise, worst = bit_gate("dec8", data[attached]["pfm"], data[away]["pfm"], mask)
+        document[rig_name] = {"mask_pixels": int(mask.sum()), "differing_pixels": bitwise, "worst_ulp": worst}
+        if failed:
+            reasons.append(f"{rig_name}: {bitwise} of {int(mask.sum())} post pixels inside the decal box differ from the -away scene "
+                           f"(worst {worst} ULP)")
+
+
+def moved_by(gate, a, b, mask, margin):
+    """(discriminates, summary entry): the gate fails on `mask` and at least roi_min_fraction of it moves in channel 0 by `margin`."""
+    failed, bitwise, worst = bit_gate(gate, a, b, mask)
+    delta = np.abs(np.asarray(a, dtype=np.float32)[..., 0] - np.asarray(b, dtype=np.float32)[..., 0])
+    at_margin = int((delta[mask] >= margin).sum())
+    fraction, required = at_margin / int(mask.sum()), f16_check.THRESHOLDS["common"]["roi_min_fraction"]
+    entry = {"mask_pixels": int(mask.sum()), "differing_pixels": bitwise, "worst_ulp": worst, "at_margin_pixels": at_margin,
+             "at_margin_fraction": fraction, "margin": float(margin), "fraction_required": required}
+    return bool(failed and fraction >= required), entry
+
+
+def judge_region(region, spec, data, summary, reasons):
+    """Each pair of `spec` is bit equal (dec3) over `region`."""
+    if not region.any():
+        raise InvalidRun("no pixel outside the footprint and its band")
+    signals = {}
+    for first, second, signal in spec["pairs"]:
+        failed, bitwise, worst = bit_gate("dec3", data[first]["pfm"], data[second]["pfm"], region)
+        signals[signal] = {"worst_ulp": worst, "bitwise_px": bitwise}
+        if failed:
+            reasons.append(f"{signal}: {first} and {second} differ outside the footprint (worst {worst} ULP, {bitwise} pixels)")
+    summary["outside"] = {"roi_pixels": int(region.sum()), "signals": signals}
+
+
+def dilate(mask):
+    """3 x 3 dilation, the width of the reference band."""
+    padded = np.pad(mask, 1)
+    return np.logical_or.reduce([padded[dy:dy + mask.shape[0], dx:dx + mask.shape[1]] for dy in range(3) for dx in range(3)])
+
+
+def judge_orphan(spec, data, summary, reasons):
+    """The decal of a destroyed panel leaves no trace: outside the panel's old areas (frames 59 and 70) the image is the parked one."""
+    areas = [np.asarray(f16_reference.decal_reference(data[run]["snap"], rig_name)["plane"]) == f16_reference.DECAL_SURFACE_PANEL
+             for run, rig_name in (("SU-guide-albedo", "attached"), ("TW-guide-albedo", "attached-away"))]
+    judge_region(~(dilate(areas[0]) | dilate(areas[1])), spec, data, summary, reasons)
+    for name, _, _ in spec["pairs"]:
+        report = data[name]["report"]
+        rejected = report["decals"].get("rejected_last")
+        if rejected != 1:
+            reasons.append(f"{name}: decals.rejected_last is {rejected!r}, expected 1")
+        if "Decal rows" in pass_names(report):
+            reasons.append(f"{name}: 'Decal rows' is among the passes of a run without an attached row")
+
+
+ROWS_LINE = re.compile(r"^DECALS rows frame (\d+) \| (PASS|FAIL) attached (\d+) mismatched \d+ rejected \d+ counter \d+\s*$")
+
+
+def decal_line(line):
+    """A `DECALS` log line as ("check", frame, verdict) or ("rows", frame, verdict, attached); any other text as itself."""
+    if check := DECALS_LINE.match(line):
+        return "check", int(check[1]), check[2] or "absent"
+    if rows := ROWS_LINE.match(line):
+        return "rows", int(rows[1]), rows[2], int(rows[3])
+    return line
+
+
+def judge_rows(spec, data, summary, reasons):
+    """Every frame of every run logs a passing check followed by a passing rows line with its one attached decal."""
+    wanted = [line for frame in range(frames()) for line in (("check", frame, "PASS"), ("rows", frame, "PASS", 1))]
+    for run in spec["runs"]:
+        found = [decal_line(line) for line in data[run.name]["log"].splitlines() if line.startswith("DECALS ")]
+        if found != wanted:
+            at = next((i for i, (a, b) in enumerate(zip(found, wanted)) if a != b), min(len(found), len(wanted)))
+            reasons.append(f"{run.name}: DECALS line {at} is {found[at] if at < len(found) else 'missing'}, expected "
+                           f"{wanted[at] if at < len(wanted) else 'no more lines'}")
+
+
 def judge_footprint(spec, data, summary, reasons, scale=1.0, control=False):
     limit = threshold("dec2", "max_abs")
     document = summary["footprint"] = {"sets": [], "validation_a": None, "validation_b": None, "counts": None, "scale": scale}
@@ -726,17 +927,8 @@ def bit_gate(gate, a, b, region, key="ulp"):
 
 
 def judge_outside(spec, data, summary, reasons):
-    reference = f16_reference.decal_reference(data[spec["snap"]]["snap"], "footprint")
-    roi = (np.asarray(reference["inside"]) == 0) & (np.asarray(reference["band"]) == 0)
-    if not roi.any():
-        raise InvalidRun("no pixel outside the footprint and its band")
-    signals = {}
-    for fp, aw, signal in spec["pairs"]:
-        failed, bitwise, worst = bit_gate("dec3", data[fp]["pfm"], data[aw]["pfm"], roi)
-        signals[signal] = {"worst_ulp": worst, "bitwise_px": bitwise}
-        if failed:
-            reasons.append(f"{signal}: {fp} and {aw} differ outside the footprint (worst {worst} ULP, {bitwise} pixels)")
-    summary["outside"] = {"roi_pixels": int(roi.sum()), "signals": signals}
+    reference = f16_reference.decal_reference(data[spec["snap"]]["snap"], spec.get("reference", "footprint"))
+    judge_region((np.asarray(reference["inside"]) == 0) & (np.asarray(reference["band"]) == 0), spec, data, summary, reasons)
 
 
 # The roi must keep this share of the footprint outside its band (a fixture validity rule, not a gate threshold).
@@ -744,6 +936,8 @@ NORMAL_VOID_FRACTION = 0.9
 RESOLVE_GUIDE_MAX_ABS = 2.0 ** -10  # the resolve normal is a half-float target
 EMISSIVE = np.array([2.0, 1.0, 0.5])  # D1's emissive in the engine's emission scene
 # the engine logs one of these once per run that sets the switch
+NO_SLOT_TEST_LINE = "Decals: the attachment slot test is skipped (--debug-decals-corrupt attach, ticket 41)"
+CREATION_ORDER_LINE = "Decals: the decal table is left in component creation order (--debug-decals-corrupt order, ticket 41)"
 NORMAL_LERP_LINE = ("Decals: the guides kernel blends decal normals with the projector direction "
                     "(--debug-decals-corrupt normal-lerp, ticket 40)")
 EMISSION_CORRUPT_LINE = ("Decals: the guides kernel adds the decal emission to the DI emission guide "
@@ -830,9 +1024,12 @@ def judge_normal_outside(spec, data, summary, reasons):
                 reasons.append(f"{a} and {b}: {bitwise} pixels outside the footprint plus its band differ (worst {worst} ULP)")
 
 
+WHOLE_GATES = {"whole": ("dec3", "ulp"), "guide-emission": ("dec7", "guide_emission_ulp"), "order": ("dec9", "ulp")}
+
+
 def judge_whole_image(spec, data, summary, reasons):
-    """`whole` and `guide-emission`: each pair over the whole image."""
-    gate, key = ("dec3", "ulp") if spec["judge"] == "whole" else ("dec7", "guide_emission_ulp")
+    """Each pair over the whole image."""
+    gate, key = WHOLE_GATES[spec["judge"]]
     counts = summary.setdefault("published", {}).setdefault(spec["judge"], {})
     for a, b in spec["pairs"]:
         image = data[a]["pfm"]
@@ -1111,7 +1308,9 @@ JUDGES = {"pair-px": judge_pairs, "publish": judge_pairs, "binning": judge_binni
           "footprint": judge_footprint, "outside": judge_outside, "inactive": judge_inactive, "overflow": judge_overflow,
           "appear": None, "same-ulp": None, "dec4": judge_dec4, "dec4-resolve": judge_dec4, "normal-outside": judge_normal_outside,
           "whole": judge_whole_image, "guide-emission": judge_whole_image, "emission": judge_emission, "emission-ssr": judge_emission_ssr,
-          "unlit": judge_unlit, "fog": judge_fog, "dec5": judge_dec5, "alpha-edge": judge_alpha_edge, "temporal": judge_temporal}
+          "unlit": judge_unlit, "fog": judge_fog, "dec5": judge_dec5, "alpha-edge": judge_alpha_edge, "temporal": judge_temporal,
+          "attach": judge_attach, "order": judge_whole_image, "attached-footprint": judge_attached_footprint, "orphan": judge_orphan,
+          "rows": judge_rows}
 
 
 def judge(rig, data, summary):
@@ -1133,10 +1332,27 @@ def judge_control(rig, control, runs, data, summary):
         summary["pairs"][first.signal] = result
         discriminates = result["px8"] > threshold("dec1", "px")
     elif control == "box-scaled":
-        # max abs only: the scaled reference is self-consistent, so validation (b) cannot discriminate here
-        judge_footprint({"reference": RIGS[rig]["reference"], "sets": [(runs[0].name, None)], "away": None}, data, summary, reasons,
-                        scale=BOX_SCALE_CONTROL, control=True)
+        # max abs only: the scaled reference is self-consistent, so the validations cannot discriminate here
+        if RIGS[rig]["judge"] == "attached-footprint":
+            rig_name, albedo, _ = RIGS[rig]["cases"][0]
+            judge_attached_footprint({"cases": [(rig_name, albedo, None)]}, data, summary, reasons, scale=BOX_SCALE_CONTROL)
+        else:
+            judge_footprint({"reference": RIGS[rig]["reference"], "sets": [(runs[0].name, None)], "away": None}, data, summary,
+                            reasons, scale=BOX_SCALE_CONTROL, control=True)
         discriminates = bool(reasons)
+    elif control == "attach":
+        expect_line(data, runs[0].name, NO_SLOT_TEST_LINE)
+        mask = foreign_mask(data[runs[0].name]["snap"], "attached")
+        discriminates, summary["control"] = moved_by("dec8", data[runs[0].name]["pfm"], data[runs[1].name]["pfm"], mask, ATTACH_MARGIN)
+    elif control == "order":
+        expect_line(data, runs[1].name, CREATION_ORDER_LINE)
+        reference = f16_reference.decal_reference(data[runs[0].name]["snap"], "order")
+        mask = (np.asarray(reference["inside"]) == 0b011) & (np.asarray(reference["band"]) == 0)
+        if not mask.any():
+            raise InvalidRun("the A and B overlap outside C is empty in the reference of decal-order-o0")
+        discriminates, summary["control"] = moved_by("dec9", data[runs[1].name]["pfm"], data[runs[0].name]["pfm"], mask, ORDER_MARGIN)
+    elif control == "mask":
+        discriminates = any(line["verdict"] == "FAIL" for line in parse_decals(data[runs[0].name]["log"]))
     elif control == "normal-lerp":
         expect_line(data, runs[0].name, NORMAL_LERP_LINE)
         judge_normal_case(("normal-sphere", runs[0].name, runs[1].name, None), data, summary, reasons)

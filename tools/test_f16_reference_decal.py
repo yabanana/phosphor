@@ -343,7 +343,71 @@ class DecalReferenceCases(unittest.TestCase):
 
 
 # --- attached and ordered decals (ticket 41, brief 41b) ------------------------------------------------------------------------------
-import test_f16_decal_attach as attached_fixture  # noqa: E402  (the synthetic fixture: closed form typed there)
+# The fixture of the attached rigs, its closed form typed here.
+ATTACHED_WIDTH, ATTACHED_HEIGHT = 320, 180
+RX_MINUS_90 = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])  # R_x(-90 deg), typed
+CLASS_40_SPEED = 0.05 + 1.5 * 40.0 / 63.0
+DECAL_COLOUR = (0.1, 0.8, 0.2)
+ORDER_COLOURS = {"A": (0.9, 0.1, 0.1), "B": (0.1, 0.1, 0.9), "C": (0.1, 0.9, 0.1)}
+
+
+def angle_of(frame):
+    return (frame + 1) / 60.0 * CLASS_40_SPEED
+
+
+def rotation_y(angle):
+    c, s = math.cos(angle), math.sin(angle)
+    return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
+
+
+def affine(rotation, translation):
+    matrix = np.eye(4)
+    matrix[:3, :3] = rotation
+    matrix[:3, 3] = translation
+    return matrix
+
+
+def panel_world(frame, kind):
+    """The panel matrix of the fixture at `frame` (closed form of the ticket "Fixture"; the mirror is the panel's local scale, applied first)."""
+    a = angle_of(frame)
+    rotation = rotation_y(a) @ RX_MINUS_90
+    if kind == "mirrored":
+        rotation = rotation @ np.diag([-1.0, 1.0, 1.0])
+    z = -0.2 * math.sin(a) if kind == "hier" else 0.2 * math.sin(a)
+    return affine(rotation, (0.2 * math.cos(a), 0.3, z))
+
+
+def post_world(frame, kind):
+    rotation = rotation_y(angle_of(frame)) if kind == "hier" else np.eye(3)
+    return affine(rotation, (0.0, 0.5, 0.0))
+
+
+def write_attached_snapshot(root, frame=127, kind="attached", panel=None, post=None, width=ATTACHED_WIDTH, height=ATTACHED_HEIGHT):
+    """A synthetic `scene.json`: the gate camera at `width` x `height`, the floor (mesh 0), the wall (1), the post (2), the panel (3)."""
+    root = pathlib.Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    direction = (TARGET - EYE) / np.linalg.norm(TARGET - EYE)
+    worlds = [np.eye(4), np.eye(4), post_world(frame, kind) if post is None else post, panel_world(frame, kind) if panel is None else panel]
+    instances = [{"slot": k, "generation": 0, "flags": 3, "mesh": k, "material": 0, "world": [float(v) for v in m.flatten(order="F")]}
+                 for k, m in enumerate(worlds)]
+    scene = {"schema": 1, "linear": True, "frame": frame, "mesh_version": 2, "meshes": [], "materials": [], "instances": instances,
+             "camera": {"position": [float(v) for v in EYE], "direction": [float(v) for v in direction], "up": [0.0, 1.0, 0.0],
+                        "fov_y_radians": FOV_Y, "near": 0.05, "far": 0.0, "width": width, "height": height,
+                        "jitter_pixels": [0.0, 0.0], "projection": "perspective_reverse_z_infinite"}}
+    (root / "scene.json").write_text(json.dumps(scene))
+    return root
+
+
+def attached_pixel_of(point, width=ATTACHED_WIDTH, height=ATTACHED_HEIGHT):
+    """(row, column) of a world point under the test's own pinhole (pixel (i, j) has its centre at (i + 0.5, j + 0.5))."""
+    direction = (TARGET - EYE) / np.linalg.norm(TARGET - EYE)
+    right = np.cross(direction, [0.0, 1.0, 0.0])
+    right /= np.linalg.norm(right)
+    up = np.cross(right, direction)
+    q = np.asarray(point, dtype=np.float64) - EYE
+    scale = height / (2.0 * math.tan(FOV_Y / 2.0))
+    depth = q @ direction
+    return int(math.floor(height / 2.0 - scale * (q @ up) / depth)), int(math.floor(width / 2.0 + scale * (q @ right) / depth))
 
 
 def write_pfm_file(path, image):
@@ -356,14 +420,14 @@ class AttachedReferenceCases(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-reference-attached-test-"))
-        cls.snapshots = {kind: attached_fixture.write_snapshot(cls.tmp / kind, 127, kind) for kind in ("attached", "hier", "mirrored")}
+        cls.snapshots = {kind: write_attached_snapshot(cls.tmp / kind, 127, kind) for kind in ("attached", "hier", "mirrored")}
 
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def test_the_closed_form_matches_the_ticket_numbers_at_frame_127(self):
-        self.assertAlmostEqual(attached_fixture.angle_of(127), 2.13841, places=4)  # the ticket's "Fixture"
+        self.assertAlmostEqual(angle_of(127), 2.13841, places=4)  # the ticket's "Fixture"
         ref_matrix, angle = ref._decal_panel_closed_form("attached", 127)
         self.assertAlmostEqual(angle, 2.13841, places=4)
         np.testing.assert_allclose(ref_matrix[:3, 3], (-0.10752, 0.3, 0.16864), atol=1e-4)  # 0.2 (cos a, 0, sin a), hand arithmetic
@@ -376,7 +440,7 @@ class AttachedReferenceCases(unittest.TestCase):
                 self.assertLessEqual(result["validation_a"]["max_difference"], 1e-5)
                 self.assertEqual(result["validation_a"]["frame"], 127)
                 self.assertIsNone(result["validation_b"])
-        wrong_frame = attached_fixture.write_snapshot(self.tmp / "wrong-frame", 127, "attached", panel=attached_fixture.panel_world(100, "attached"))
+        wrong_frame = write_attached_snapshot(self.tmp / "wrong-frame", 127, "attached", panel=panel_world(100, "attached"))
         self.assertFalse(ref.decal_attached_validate(wrong_frame, "attached")["ok"])
         self.assertFalse(ref.decal_attached_validate(self.snapshots["mirrored"], "attached")["ok"])  # judged without the mirror factor
         self.assertFalse(ref.decal_attached_validate(self.snapshots["attached"], "attached-mirrored")["ok"])
@@ -385,8 +449,8 @@ class AttachedReferenceCases(unittest.TestCase):
     def positions_of(self, rig, kind, bump=None):
         reference = ref.decal_attached_reference(self.snapshots[kind], rig)
         plane = np.asarray(reference["plane"]).astype(np.int64)
-        panel = attached_fixture.panel_world(127, kind)
-        positions = np.zeros((attached_fixture.H, attached_fixture.W, 3), dtype=np.float64)
+        panel = panel_world(127, kind)
+        positions = np.zeros((ATTACHED_HEIGHT, ATTACHED_WIDTH, 3), dtype=np.float64)
         rows, columns = np.nonzero((plane == 2) & (np.asarray(reference["band"]) == 0))
         normal = panel[:3, 2] / np.linalg.norm(panel[:3, 2])
         for row, column in zip(rows, columns):
@@ -406,7 +470,7 @@ class AttachedReferenceCases(unittest.TestCase):
         self.assertFalse(moved["ok"])
         self.assertAlmostEqual(moved["validation_b"]["max_distance"], 2e-4, delta=1e-6)
         with self.assertRaises(ref.ReferenceRefused):
-            ref.decal_attached_validate(self.snapshots["attached"], "attached", np.zeros((attached_fixture.H, attached_fixture.W, 3)))
+            ref.decal_attached_validate(self.snapshots["attached"], "attached", np.zeros((ATTACHED_HEIGHT, ATTACHED_WIDTH, 3)))
 
     def test_the_slot_rule_the_box_scale_and_the_refusals(self):
         scaled = ref.decal_reference(self.snapshots["attached"], "attached", 1.05)
@@ -419,7 +483,7 @@ class AttachedReferenceCases(unittest.TestCase):
             self.assertFalse((np.asarray(arrays["inside"]) != 0)[plane != 2].any(), rig)
         with self.assertRaises(ref.ReferenceRefused):
             ref.decal_reference(self.snapshots["attached"], "attached-nonsense")
-        missing = attached_fixture.write_snapshot(self.tmp / "no-panel", 127, "attached")
+        missing = write_attached_snapshot(self.tmp / "no-panel", 127, "attached")
         scene = json.loads((missing / "scene.json").read_text())
         scene["instances"] = [i for i in scene["instances"] if i["mesh"] != 3]
         (missing / "scene.json").write_text(json.dumps(scene))
@@ -442,6 +506,42 @@ class AttachedReferenceCases(unittest.TestCase):
         self.assertTrue(bc.any())
         np.testing.assert_allclose(np.asarray(plain["albedo"])[bc][0], 0.5 * np.array((0.1, 0.1, 0.9)) + 0.5 * np.array((0.1, 0.9, 0.1)), atol=1e-12)
         self.assertTrue(ref.decal_validate_areas(snapshot, "order", plain)["ok"])
+
+    def test_the_order_rigs_hold_the_boxes_sorted_by_sort_then_id(self):
+        colours = {name: [tuple(float(v) for v in box["colour"]) for box in ref.decal_rig(name)] for name in ("order", "order-swapped", "order-away")}
+        a, b, c = ORDER_COLOURS["A"], ORDER_COLOURS["B"], ORDER_COLOURS["C"]
+        self.assertEqual(colours["order"], [a, b, c])
+        self.assertEqual(colours["order-away"], [a, b, c])
+        self.assertEqual(colours["order-swapped"], [b, a, c])
+        self.assertEqual([box["opacity"] for box in ref.decal_rig("order")], [1.0, 1.0, 0.5])
+        np.testing.assert_allclose(ref.decal_rig("order")[0]["centre"], (-0.2, 0.0, 0.4))
+        np.testing.assert_allclose(ref.decal_rig("order-away")[2]["centre"], (0.0, -50.0, 0.9))
+        np.testing.assert_allclose(ref.decal_rig("order", 1.05)[1]["extent"], (1.26, 1.26, 0.63))
+
+    def test_the_attached_reference_decorates_the_panel_and_never_the_post(self):
+        attached = ref.decal_reference(self.snapshots["attached"], "attached")
+        plane = np.asarray(attached["plane"]).astype(np.int64)
+        albedo = np.asarray(attached["albedo"])
+        self.assertEqual(set(np.unique(plane).tolist()), {-1, 0, 1, 2, 3})
+        row, column = attached_pixel_of(panel_world(127, "attached")[:3, 3])
+        self.assertEqual(plane[row, column], 2)
+        self.assertEqual(int(attached["inside"][row, column]), 1)
+        np.testing.assert_allclose(albedo[row, column], DECAL_COLOUR, atol=1e-12)
+        row, column = attached_pixel_of((0.0, 0.4, 0.1))  # the +z face of the post, inside the decal box
+        self.assertEqual(plane[row, column], 3)
+        self.assertEqual(int(attached["inside"][row, column]), 0)
+        self.assertEqual(float(attached["foreign"][row, column]), 1.0)
+        np.testing.assert_array_equal(albedo[row, column], [0.5, 0.5, 0.5])
+        foreign = np.asarray(attached["foreign"]) != 0
+        self.assertTrue(foreign.any())
+        self.assertTrue((plane[foreign] == 3).all())
+        self.assertFalse(np.asarray(attached["inside"])[plane == 3].any())
+
+    def test_the_away_twin_has_no_decal_and_no_foreign_pixel(self):
+        attached, away = (ref.decal_reference(self.snapshots["attached"], rig) for rig in ("attached", "attached-away"))
+        self.assertFalse(np.asarray(away["inside"]).any())
+        self.assertFalse(np.asarray(away["foreign"]).any())
+        np.testing.assert_array_equal(np.asarray(away["plane"]), np.asarray(attached["plane"]))
 
     def run_main(self, argv):
         out, err = io.StringIO(), io.StringIO()

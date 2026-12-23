@@ -1,5 +1,5 @@
 # Every renderer run of the capture cases of tools/decal_check.py, one per line:
-# case[:control] run scene signal frame mode [+snap: exports the reference snapshot] [+timing: keeps GPU timing] [extra options]
+# case[:control] run scene signal frame mode [+snap: exports the reference snapshot, +snap59: that of frame 59] [+timing: keeps GPU timing] [extra options]
 equal-unlit A-hdr decal-equals-material-unlit hdr 127 U
 equal-unlit B-hdr decal-equals-material-unlit-ref hdr 127 U
 equal-unlit:decals-off A-hdr-off decal-equals-material-unlit hdr 127 U --decals off
@@ -335,3 +335,81 @@ textured-1x1-restir A-guide-material decal-textured-1x1-restir guide-material 12
 textured-1x1-restir B-guide-material decal-equals-material-restir-ref guide-material 127 R
 textured-1x1-restir A-guide-emission decal-textured-1x1-restir guide-emission 127 R
 textured-1x1-restir B-guide-emission decal-equals-material-restir-ref guide-emission 127 R
+attach AT-guide-albedo decal-attached guide-albedo 127 R +snap
+attach AH-guide-albedo decal-attached-hier guide-albedo 127 R +snap
+attach AM-guide-albedo decal-attached-mirrored guide-albedo 127 R +snap
+attach AW-guide-albedo decal-attached-away guide-albedo 127 R
+attach:attach AT-guide-albedo-corrupt decal-attached guide-albedo 127 R +snap --debug-decals-corrupt attach
+attach:attach AW-guide-albedo decal-attached-away guide-albedo 127 R
+order OR-o0 decal-order-o0 guide-albedo 127 R
+order OR-o1 decal-order-o1 guide-albedo 127 R
+order OR-o2 decal-order-o2 guide-albedo 127 R
+order OR-o3 decal-order-o3 guide-albedo 127 R
+order OR-o4 decal-order-o4 guide-albedo 127 R
+order OR-o5 decal-order-o5 guide-albedo 127 R
+order OR-o6 decal-order-o6 guide-albedo 127 R
+order:order OR-o0 decal-order-o0 guide-albedo 127 R +snap
+order:order OR-o1-corrupt decal-order-o1 guide-albedo 127 R --debug-decals-corrupt order
+attached-footprint AT-guide-albedo decal-attached guide-albedo 127 R +snap
+attached-footprint AT-shadow-position decal-attached shadow-position 127 R
+attached-footprint AH-guide-albedo decal-attached-hier guide-albedo 127 R +snap
+attached-footprint AH-shadow-position decal-attached-hier shadow-position 127 R
+attached-footprint AM-guide-albedo decal-attached-mirrored guide-albedo 127 R +snap
+attached-footprint AM-shadow-position decal-attached-mirrored shadow-position 127 R
+attached-footprint:box-scaled AT-guide-albedo decal-attached guide-albedo 127 R +snap
+order-footprint OF-guide-albedo decal-order guide-albedo 127 R +snap
+order-footprint OF-guide-material decal-order guide-material 127 R
+order-footprint:box-scaled OF-guide-albedo decal-order guide-albedo 127 R +snap
+attached-outside FP-guide-albedo decal-attached guide-albedo 127 R +snap
+attached-outside AW-guide-albedo decal-attached-away guide-albedo 127 R
+attached-outside FP-guide-normal decal-attached guide-normal 127 R
+attached-outside AW-guide-normal decal-attached-away guide-normal 127 R
+attached-outside FP-guide-material decal-attached guide-material 127 R
+attached-outside AW-guide-material decal-attached-away guide-material 127 R
+attached-outside FP-guide-emission decal-attached guide-emission 127 R
+attached-outside AW-guide-emission decal-attached-away guide-emission 127 R
+attached-outside FP-resolve-normal decal-attached resolve-normal 127 R
+attached-outside AW-resolve-normal decal-attached-away resolve-normal 127 R
+attached-outside:identity FP-guide-albedo decal-attached guide-albedo 127 R
+attached-outside:identity AW-guide-albedo decal-attached-away guide-albedo 127 R
+attached-outside-unlit FP-hdr decal-attached-unlit hdr 127 U +snap
+attached-outside-unlit AW-hdr decal-attached-away-unlit hdr 127 U
+order-swapped SW-guide-albedo decal-order-swapped guide-albedo 127 R +snap
+order-swapped SW-guide-material decal-order-swapped guide-material 127 R
+attached-rows RW-attached decal-attached guide-albedo 127 R --debug-decals 1
+attached-rows RW-hier decal-attached-hier guide-albedo 127 R --debug-decals 1
+attached-rows:mask RW-mask decal-attached guide-albedo 127 R --debug-decals 1 --debug-decals-corrupt mask
+attached-orphan SU-guide-albedo decal-attached-orphan guide-albedo 70 R +snap59 +timing
+attached-orphan TW-guide-albedo decal-attached-away guide-albedo 70 R +snap +timing
+attached-orphan SU-guide-normal decal-attached-orphan guide-normal 70 R +timing
+attached-orphan TW-guide-normal decal-attached-away guide-normal 70 R +timing
+attached-orphan SU-guide-material decal-attached-orphan guide-material 70 R +timing
+attached-orphan TW-guide-material decal-attached-away guide-material 70 R +timing
+attached-orphan SU-guide-emission decal-attached-orphan guide-emission 70 R +timing
+attached-orphan TW-guide-emission decal-attached-away guide-emission 70 R +timing
+attached-orphan SU-resolve-normal decal-attached-orphan resolve-normal 70 R +timing
+attached-orphan TW-resolve-normal decal-attached-away resolve-normal 70 R +timing
+attached-orphan-reuse SU-guide-albedo decal-attached-orphan-reuse guide-albedo 70 R +snap59 +timing
+attached-orphan-reuse TW-guide-albedo decal-attached-away guide-albedo 70 R +snap +timing
+attached-orphan-reuse SU-guide-normal decal-attached-orphan-reuse guide-normal 70 R +timing
+attached-orphan-reuse TW-guide-normal decal-attached-away guide-normal 70 R +timing
+attached-orphan-reuse SU-guide-material decal-attached-orphan-reuse guide-material 70 R +timing
+attached-orphan-reuse TW-guide-material decal-attached-away guide-material 70 R +timing
+attached-orphan-reuse SU-guide-emission decal-attached-orphan-reuse guide-emission 70 R +timing
+attached-orphan-reuse TW-guide-emission decal-attached-away guide-emission 70 R +timing
+attached-orphan-reuse SU-resolve-normal decal-attached-orphan-reuse resolve-normal 70 R +timing
+attached-orphan-reuse TW-resolve-normal decal-attached-away resolve-normal 70 R +timing
+attached-apple9 AT-guide-albedo decal-attached guide-albedo 127 R +snap
+attached-apple9 AT-guide-albedo-apple9 decal-attached guide-albedo 127 R --force-family apple9
+attached-apple9 AT-guide-material decal-attached guide-material 127 R
+attached-apple9 AT-guide-material-apple9 decal-attached guide-material 127 R --force-family apple9
+attached-apple9 U-hdr decal-attached-unlit hdr 127 U
+attached-apple9 U-hdr-apple9 decal-attached-unlit hdr 127 U --force-family apple9
+attached-async AT-plain decal-attached guide-albedo 127 R --debug-decals 1
+attached-async AT-async decal-attached guide-albedo 127 R --debug-decals 1 --debug-async-compute
+attached-transients AT-plain decal-attached guide-albedo 127 R --debug-decals 1
+attached-transients AT-transients decal-attached guide-albedo 127 R --debug-decals 1 --debug-graph-transients
+attached-temporal FP-hdr decal-attached-unlit hdr 127 U --post --upscaler temporal
+attached-temporal AW-hdr decal-attached-away-unlit hdr 127 U --post --upscaler temporal
+attached-temporal FP-reactive decal-attached-unlit reactive 127 U --post --upscaler temporal
+attached-temporal AW-reactive decal-attached-away-unlit reactive 127 U --post --upscaler temporal
