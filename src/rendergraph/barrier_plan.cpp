@@ -117,15 +117,13 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const B
         return false;
     };
     // Is access a (earlier) known to complete before access b starts?  Only
-    // evidence that the plan really encodes counts (nothing orders two passes of one render group):
+    // evidence that the plan really encodes counts:
     //  - same compute encoder: an Encoder-scope barrier at b covering both;
     //  - different encoders: a Queue-scope barrier at b's encoding position
     //    covering both (dependency barrier, or the aliasing/first-use barrier
     //    of an access already planned).
     auto ordered = [&](const Rec& a, const Rec& b) {
         if (a.pos >= b.pos) return false;
-        const u32 ga = groupOf(a.pos), gb = groupOf(b.pos);
-        if (ga != kNone && ga == gb) return false;
         const u32 ea = encoderOf(a.pos), eb = encoderOf(b.pos);
         if (ea != kNone && ea == eb) return covered(b.pos, BarrierScope::Encoder, a.after, b.before);
         return covered(queuePosition(b.pos), BarrierScope::Queue, a.after, b.before);

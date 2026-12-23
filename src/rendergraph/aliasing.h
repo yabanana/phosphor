@@ -12,9 +12,11 @@ namespace phosphor::rg {
 // heap*SizeAndAlign, never constants).  Greedy (base for the MILP of
 // OPT-1.1): candidates sorted by size (descending, ties by resource index)
 // take the lowest aligned offset whose range does not intersect any already
-// placed resource with an overlapping lifetime.  Resources touched by an
-// AsyncCompute pass are treated as alive for the whole frame (the other
-// queue's timeline is not ordered with the positions).
+// placed resource with an overlapping lifetime.  A lifetime covers the whole
+// render groups that hold its first and last use: loads and stores act on the
+// group.  Resources touched by an AsyncCompute pass are treated as alive for
+// the whole frame (the other queue's timeline is not ordered with the
+// positions).
 //
 // `aliased` is set when the resource's memory range intersects the range of
 // another placed resource (whose lifetime therefore does not overlap).
