@@ -5,9 +5,12 @@
 
 #include <doctest/doctest.h>
 
+#include <glm/gtc/matrix_transform.hpp>
+
 #include <algorithm>
 #include <optional>
 #include <random>
+#include <span>
 #include <tuple>
 
 using namespace phosphor;
@@ -20,13 +23,14 @@ LaunchOptions everySignal() {
     o.gi             = GiMode::ReSTIR;
     o.reflections    = ReflectionMode::RT;
     o.ao             = AoMode::RTAO;
+    o.aoAtrousIterations = o.specularAtrousIterations = 3; // every cached stride, and the last one of the diffuse signals together
     return o;
 }
 
 // What the temporal pass of one signal was given.
 struct Read {
-    bool reset, endpoint, still, soft;
-    u32  writer; // 1 + the frame that wrote the bound previous history, 0 = nothing did
+    bool               reset, still, soft;
+    std::optional<u32> writer; // 1 + the frame that wrote the whole previous history; none when its parts are not of one frame
 };
 
 class Rig final : rg::PassContext {
@@ -47,6 +51,8 @@ class Rig final : rg::PassContext {
 
     std::map<u32, Read> draw() {
         frame.slot = u32(frame.index % METAL_FRAMES_IN_FLIGHT);
+        const glm::mat4 view = glm::lookAt(eye(), glm::vec3(0), glm::vec3(0, 1, 0));
+        std::memcpy(frame.constants.view, &view, sizeof view);
         passes.prepareFrame(frame, revisions, localLights, lobeFeatures, lobeGuide, softChange);
         const std::array<u64, 5> key{passes.version(), localLights, lobeGuide, frame.width, 1};
         if (key != built_) build(key);
@@ -60,42 +66,84 @@ class Rig final : rg::PassContext {
         context_.uploads.clear();
         return std::exchange(reads_, {});
     }
+    // Whether the signal handed back to be composed is the output of its last a-trous stride.
+    [[nodiscard]] bool filtered(u32 sig) const {
+        const u32         resource = signals_[sig].resource;
+        const std::string name = graph_.resources()[resource].name, number = std::to_string(sig);
+        return (name.starts_with("F13 filtered signal " + number) || name == "F13 filtered diffuse " + number) &&
+               std::ranges::none_of(graph_.passes(), [&](const rg::PassNode& pass) {
+                   return pass.name.find("atrous") != std::string::npos &&
+                          std::ranges::any_of(pass.reads, [&](const rg::Access& access) { return access.resource == resource; });
+               });
+    }
 
   private:
+    // The camera looks at the origin, from further away every frame.
+    [[nodiscard]] glm::vec3 eye() const { return glm::vec3(1, 2, 2) * float(frame.index + 1); }
+
     void build(const std::array<u64, 5>& key) {
         built_ = key;
         graph_.reset();
         executor_.buffers.clear();
         const auto image = graph_.importTexture("input", {rg::Format::RGBA32Float, frame.width, frame.height}, rg::ImportContentsDefined);
         input_           = graph_.importBuffer("input", {64}, rg::ImportContentsDefined);
-        (void)passes.addSignals(graph_, {image, image, image, image}, image, input_, input_, lobeGuide ? input_ : rg::BufferRef{});
+        signals_         = passes.addSignals(graph_, {image, image, image, image}, image, input_, input_, lobeGuide ? input_ : rg::BufferRef{});
         REQUIRE(graph_.errors().empty());
     }
     void dispatch(const std::string& kernel, const MTL4::ArgumentTable& t) {
         const auto& p = *reinterpret_cast<const GPUDenoiseParams*>(t.buffers[0]);
         if (kernel.starts_with("denoise_check")) {
+            CHECK(words(t.buffers[3], 4)[0] == tag(0));
+            CHECK(words(t.buffers[1], 4)[0] == tag(1));
             auto* counts = reinterpret_cast<u32*>(t.buffers[2]);
             counts[0]    = p.width * p.height;
             counts[6]    = p.viewID;
             counts[7]    = p.frameIndex;
         }
         if (!kernel.starts_with("denoise_temporal")) return;
-        const auto& previous = *reinterpret_cast<const GPUDenoiseHistoryHeader*>(t.buffers[5]);
-        auto&       next     = *reinterpret_cast<GPUDenoiseHistoryHeader*>(t.buffers[6]);
-        REQUIRE(&previous != &next);
-        CHECK(declared(pass_->reads, t.buffers[5]));
-        CHECK(declared(pass_->writes, t.buffers[6]));
-        const bool added = reads_.emplace(p.signal, Read{(p.flags & DENOISE_RESET) != 0, t.buffers[10] != t.buffers[5],
-                                                         (p.flags & DENOISE_STATIONARY) != 0, (p.flags & DENOISE_SOFT_CHANGE) != 0,
-                                                         previous.pad[0]}).second;
+        const auto&     row = p.currentViewDepthRow;
+        const glm::vec3 point(3, 5, 7);
+        CHECK(-(row[0] * point.x + row[1] * point.y + row[2] * point.z + row[3]) ==
+              doctest::Approx(glm::dot(point - eye(), -glm::normalize(eye()))));
+        const bool endpoint = kernel.ends_with("_lobe") && (lobeFeatures & MATERIAL_FEATURE_TRANSMISSION);
+        const bool added = reads_.emplace(p.signal, Read{(p.flags & DENOISE_RESET) != 0, (p.flags & DENOISE_STATIONARY) != 0,
+                                                         (p.flags & DENOISE_SOFT_CHANGE) != 0, turnHistory(p, t, endpoint)}).second;
         CHECK(added);
-        next.pad[0] = u32(frame.index + 1);
     }
-    // Whether the graph orders this use of a buffer: one of the accesses is of the buffer bound at the address.
-    [[nodiscard]] bool declared(const std::vector<rg::Access>& accesses, MTL::GPUAddress address) const {
+    // Reads every part of the previous history that the temporal kernel reads and writes the same part of the next one, for all the
+    // pixels: a part that is misplaced, too short or on the wrong side is seen here or in the next frame.
+    std::optional<u32> turnHistory(const GPUDenoiseParams& p, const MTL4::ArgumentTable& t, bool endpoint) {
+        struct Part {
+            u32    previous, next; // bindings
+            size_t bytes;
+        };
+        const size_t      pixels = size_t(p.width) * p.height;
+        std::vector<Part> parts{{5, 6, sizeof(GPUDenoiseHistoryHeader)}, {2, 4, pixels * sizeof(GPUDenoiseHistoryRecord)}};
+        if (p.signal == DENOISE_SIGNAL_SPECULAR) parts.push_back({7, 8, pixels * sizeof(GPUDenoiseSpecularHistory)});
+        if (endpoint) parts.push_back({10, 11, pixels * sizeof(GPUDenoiseEndpointHistory)});
+        const u32 header = words(t.buffers[5], 4)[0];
+        bool      whole  = true;
+        for (u32 part = 0; part < parts.size(); ++part) {
+            const auto [previous, next, bytes] = parts[part];
+            REQUIRE(declared(pass_->reads, t.buffers[previous], bytes));
+            REQUIRE(declared(pass_->writes, t.buffers[next], bytes));
+            whole &= std::ranges::all_of(words(t.buffers[previous], bytes), [&](u32 word) { return word == header + part; });
+            std::ranges::fill(words(t.buffers[next], bytes), tag(part));
+        }
+        return whole ? std::optional(header / 4) : std::nullopt;
+    }
+    // The word this frame fills a part of a history with.
+    [[nodiscard]] u32 tag(u32 part) const { return u32(frame.index + 1) * 4 + part; }
+    [[nodiscard]] static std::span<u32> words(MTL::GPUAddress address, size_t bytes) {
+        return {reinterpret_cast<u32*>(address), bytes / sizeof(u32)};
+    }
+    // Whether the graph orders this use of the bytes: one of the accesses is of the buffer that holds them.
+    [[nodiscard]] bool declared(const std::vector<rg::Access>& accesses, MTL::GPUAddress address, size_t bytes) const {
         return std::ranges::any_of(accesses, [&](const rg::Access& access) {
             const auto bound = executor_.buffers.find(access.resource);
-            return bound != executor_.buffers.end() && bound->second->gpuAddress() == address;
+            if (bound == executor_.buffers.end()) return false;
+            const auto begin = bound->second->gpuAddress();
+            return begin <= address && address + bytes <= begin + bound->second->bytes.size();
         });
     }
     [[nodiscard]] void* encoder() const override { return const_cast<MTL4::ComputeCommandEncoder*>(&encoder_); }
@@ -112,6 +160,7 @@ class Rig final : rg::PassContext {
     const rg::PassNode*         pass_ = nullptr; // the one being run
     MetalGraphExecutor          executor_;
     rg::BufferRef               input_{};
+    std::array<rg::TextureRef, 4> signals_{}; // as addSignals returned them
     std::array<u64, 5>          built_{};
     std::map<u32, Read>         reads_;
 };
@@ -163,6 +212,7 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
                 CAPTURE(i);
                 CAPTURE(sig);
                 REQUIRE(reads.contains(sig) == ((signals >> sig) & 1u));
+                CHECK(rig.filtered(sig) == reads.contains(sig));
                 if (!reads.contains(sig)) continue;
                 const bool wantsEndpoint = sig == DENOISE_SIGNAL_SPECULAR && rig.lobeGuide && rig.lobeFeatures != 0;
                 if (pixels > capacity[sig] || (sig == DENOISE_SIGNAL_SPECULAR && wantsEndpoint != endpoint)) ++storage[sig];
@@ -173,7 +223,6 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
                 const Extent extent{f.width, f.backingWidth, f.backingHeight};
                 const bool   same = last && last->storage == storage[sig] && last->revision == rig.revisions[sig] && last->extent == extent;
                 CHECK(read.reset == (f.cut || f.reset || !same));
-                CHECK(read.endpoint == wantsEndpoint);
                 CHECK(read.soft == (sig == DENOISE_SIGNAL_SPECULAR && rig.softChange));
                 CHECK(read.still == (sig == DENOISE_SIGNAL_SPECULAR && !rig.softChange && last && last->camera == f.unjitteredVP[0]));
                 if (!read.reset) CHECK(read.writer == last->writer);
@@ -190,25 +239,23 @@ TEST_CASE("the checkpoint of a signal tells the epoch and the revision of its hi
     options.debugLighting = true;
     Rig rig(options);
     rig.revisions   = {3, 5, 7, 11};
-    const auto told = [&](const std::string& change, u32 epoch) {
+    const auto told = [&](const std::string& change, u32 epoch, bool reset) {
         CAPTURE(change);
         (void)rig.draw();
         for (u32 sig = 0; sig < 4; ++sig) {
             const std::string text = rig.passes.completedCheckpoint(rig.frame.slot, sig);
-            const auto        from = text.find("\"epoch\""), to = text.find(",\"reset\"");
-            REQUIRE(to != std::string::npos);
-            CHECK(text.substr(from, to - from) == "\"epoch\":" + std::to_string(epoch) + ",\"revision\":" + std::to_string(rig.revisions[sig]));
-            CHECK(text.ends_with(",\"atrous_iterations\":3}"));
+            CHECK(text.ends_with(",\"epoch\":" + std::to_string(epoch) + ",\"revision\":" + std::to_string(rig.revisions[sig]) +
+                                 ",\"reset\":" + (reset ? "true" : "false") + ",\"atrous_iterations\":3}"));
         }
     };
-    told("first frame", 2); // its storage is new, and so is its content
-    told("nothing", 2);
+    told("first frame", 2, true); // its storage is new, and so is its content
+    told("nothing", 2, false);
     rig.frame.width = 4;
     rig.frame.cut   = true;
-    told("a cut on a frame that rebuilds the graph", 3);
+    told("a cut on a frame that rebuilds the graph", 3, true);
     rig.frame.cut = false;
     for (auto& revision : rig.revisions) ++revision;
-    told("the content", 4);
+    told("the content", 4, true);
 }
 
 TEST_CASE("the frames a history holds start again at one after a reset") {
