@@ -119,7 +119,6 @@ struct AccelerationStructures::Impl {
     u64 graphVersion = 1, geometryVersion = 1, compactEligibleFrame = 0;
     u64 maintenanceScratchCapacity = 0, sourceBlasBytes = 0;
     FrameParams frame{};
-    u32 slots = 0, materialCount = 0, rayCount = 0;
     bool enabled = false;
     u64 lastGraphSignature = ~u64{0};
     RtReport stats{};
@@ -601,12 +600,10 @@ struct AccelerationStructures::Impl {
             for (const auto& material : store.materials())
                 if (material.baseColorTex != INVALID_TEXTURE_INDEX && material.baseColorTex >= textures->textureCount())
                     throw std::invalid_argument("RT dynamic material texture index is outside bindless table");
-        slots = store.slotCapacity();
-        materialCount = static_cast<u32>(store.materials().size());
-        const u64 pixels = u64(p.width) * p.height;
+        const u32 slots = store.slotCapacity(), materialCount = static_cast<u32>(store.materials().size());
         const u64 allocationPixels = u64(std::max(p.width, p.allocationWidth)) * std::max(p.height, p.allocationHeight);
         if (allocationPixels > std::numeric_limits<u32>::max()) throw std::invalid_argument("RT image exceeds ray index range");
-        rayCount = raysFor(pixels);
+        const u32 rayCount = raysFor(u64(p.width) * p.height);
         reserveFrame(f, slots, raysFor(allocationPixels), materialCount);
         prepareMaintenance();
         // The descriptor count follows logical slots (masked holes included),
@@ -781,7 +778,7 @@ struct AccelerationStructures::Impl {
                 auto& current = frames[frame.slot];
                 dispatch(e, clearPipeline, current.tables[ClearInstances], sizeof(GPURtCounters) / sizeof(u32));
                 e->barrierAfterEncoderStages(MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionDevice);
-                dispatch(e, instancePipeline, current.tables[Instances], slots);
+                dispatch(e, instancePipeline, current.tables[Instances], current.instancesUsed);
             });
         graph.addPass("RT TLAS", PassType::Compute,
             [&](PassBuilder& b) {
@@ -807,8 +804,8 @@ struct AccelerationStructures::Impl {
             });
         if (diagnostic) {
             snapshotRef = graph.importBuffer("RT diagnostic instance snapshot", {f.instanceReadback->length()}, ImportPerFrame | ImportOutput);
-            materialSnapshotRef = materialCount ? graph.importBuffer("RT diagnostic material snapshot", {f.materialReadback->length()},
-                                                                    ImportPerFrame | ImportOutput) : BufferRef{};
+            materialSnapshotRef = f.materialsUsed ? graph.importBuffer("RT diagnostic material snapshot", {f.materialReadback->length()},
+                                                                      ImportPerFrame | ImportOutput) : BufferRef{};
             graph.addPass("RT diagnostic snapshots", PassType::Blit,
                 [&](PassBuilder& b) {
                     b.read(renderer.dataRef(), Usage::CopySrc, StageBlit);
@@ -844,7 +841,7 @@ struct AccelerationStructures::Impl {
                 auto& current = frames[frame.slot];
                 dispatch(e, clearPipeline, current.tables[ClearPrimary], sizeof(GPURtCounters) / sizeof(u32));
                 dispatch(e, clearPipeline, current.tables[ClearProbe], sizeof(GPURtCounters) / sizeof(u32), false); // same pipeline
-                dispatch(e, generatePrimary, current.tables[GeneratePrimary], rayCount);
+                dispatch(e, generatePrimary, current.tables[GeneratePrimary], current.raysUsed);
             });
         graph.addPass(secondary ? "RT primary setup" : "RT probe primary", PassType::Compute,
             [&](PassBuilder& b) {
@@ -862,8 +859,9 @@ struct AccelerationStructures::Impl {
                 b.setProfileShaders("rt_trace_rays");
             },
             [this](PassContext& ctx) {
-                dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), tracePipeline,
-                         frames[frame.slot].tables[TracePrimary], rayCount);
+                auto& current = frames[frame.slot];
+                dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), tracePipeline, current.tables[TracePrimary],
+                         current.raysUsed);
             });
         if (!secondary) {
             raysRef = primaryRaysRef;
@@ -884,8 +882,9 @@ struct AccelerationStructures::Impl {
                 b.setProfileShaders("rt_generate_secondary");
             },
             [this](PassContext& ctx) {
-                dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), generateSecondary,
-                         frames[frame.slot].tables[GenerateSecondary], rayCount);
+                auto& current = frames[frame.slot];
+                dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), generateSecondary, current.tables[GenerateSecondary],
+                         current.raysUsed);
             });
         graph.addPass(std::string("RT probe ") + rtProbeName(options.rtProbe), PassType::Compute,
             [&](PassBuilder& b) {
@@ -902,8 +901,9 @@ struct AccelerationStructures::Impl {
                 b.setProfileShaders("rt_trace_rays");
             },
             [this](PassContext& ctx) {
-                dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), tracePipeline,
-                         frames[frame.slot].tables[TraceFinal], rayCount);
+                auto& current = frames[frame.slot];
+                dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), tracePipeline, current.tables[TraceFinal],
+                         current.raysUsed);
             });
     }
 
@@ -924,9 +924,9 @@ struct AccelerationStructures::Impl {
             },
             [this](PassContext& ctx) {
                 auto* color = static_cast<MTL::Texture*>(ctx.texture(debugTexture));
-                auto* table = frames[frame.slot].tables[Debug];
-                table->setTexture(color->gpuResourceID(), 0);
-                dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), debugPipeline, table, rayCount);
+                auto& current = frames[frame.slot];
+                current.tables[Debug]->setTexture(color->gpuResourceID(), 0);
+                dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), debugPipeline, current.tables[Debug], current.raysUsed);
             });
         graph.addPass("RT present", PassType::Raster,
             [&](PassBuilder& b) {
