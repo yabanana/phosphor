@@ -143,7 +143,7 @@ struct LaunchOptions {
     bool         subsurfaceAccumulate = true;  // --subsurface-accumulate on|off: temporal accumulation + spatial prefilter of the walk signal
     u32          subsurfaceHistory = 64;       // --subsurface-history N: bound of the accumulated history length (frames, <= 255)
     u32          subsurfaceSteps = 512;
-    int          subsurfaceWalkShadows = -1;  // -1 = follows --shadows, 0 off, 1 on
+    std::optional<bool> subsurfaceWalkShadows; // not given: follows --shadows
     bool         debugSubsurfaceDiDiffuse = false; // --debug-subsurface-di-diffuse keep: negative control, DI keeps its full diffuse on top of the walk
     bool         debugSubsurfaceWalkLights = true; // false = negative control: the walk lights nothing
     u32          rtTlasRebuildEvery = 0;        // 0 = structural changes only; cadence needs engine measurements
@@ -160,7 +160,8 @@ struct LaunchOptions {
     RtProbe      rtProbe = RtProbe::None;
     // F10-F12: writing presets only; numerical adoption requires tester evidence.
     bool atmosphere=false,fog=false,clouds=false,cloudFullRate=false;
-    float atmoDayLength=1200,atmoStartHour=12,planetCameraHeight=-1;
+    float atmoDayLength=1200,atmoStartHour=12;
+    std::optional<float> planetCameraHeight;
     // F14.1 extreme-parameter validation: scale the default Hillaire medium.
     // Unset (<0 for g/albedo) keeps the defaults; the oracle reads the actual GPU block.
     float atmoScatteringScale=1,atmoOzoneScale=1,atmoMieG=-2,atmoGroundAlbedo=-1;
@@ -198,7 +199,8 @@ struct LaunchOptions {
     // Camera controls for non-scripted fixtures: climb (m/s) from
     // --planet-camera-height, absolute pitch, yaw rate (deg/s) and aiming at
     // the sun with a pitch offset (deg; the sun lies that far below centre).
-    float cameraClimb=0,cameraPitch=-1000,cameraYawRate=0,cameraAimSun=-1000;
+    float cameraClimb=0,cameraYawRate=0;
+    std::optional<float> cameraPitch,cameraAimSun;
     u32 cloudMarchSteps=0; // F14.3 validation control: view-ray steps (0 keeps CloudSettings)
     std::string volumeOracle;bool fogHomogeneous=false,atmoFreezeClock=false;
     bool debugProbeNoParallax=false; // F13.5 negative control: direction-only probe lookup

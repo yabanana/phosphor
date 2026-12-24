@@ -363,7 +363,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
             // F15.1 (ticket 17/18): the optional RT tier of the volumetric subsurface.  The lights are occluded at the exits of the walk when
             // shadows are on; the direct-lighting path owns the local lights then (the walk lights the directional ones only).
             u32 flags = 0;
-            if (options_.subsurfaceWalkShadows == 1 || (options_.subsurfaceWalkShadows < 0 && options_.shadows != ShadowMode::Off)) flags |= SSS_WALK_SHADOW_RAYS;
+            if (options_.subsurfaceWalkShadows.value_or(options_.shadows != ShadowMode::Off)) flags |= SSS_WALK_SHADOW_RAYS;
             if (!options_.debugSubsurfaceWalkLights) flags |= SSS_WALK_NO_LIGHTS;
             visibility_->setSubsurfaceWalk(rt_.get(), options_.subsurfaceSamples, options_.subsurfaceSteps, flags);
             visibility_->setSubsurfaceAccumulation(options_.subsurfaceAccumulate, 4u, options_.subsurfaceHistory, options_.debugSubsurfaceHistoryNoReject, options_.lightingSeed);
@@ -1340,14 +1340,14 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         }
         // F14.2/F14.3 camera controls: stateless per frame from the fixture's
         // default aim (no accumulation), never on a scripted camera.
-        if (options_.cameraPitch > -1000 || options_.cameraYawRate != 0 || options_.cameraAimSun > -1000) {
+        if (options_.cameraPitch || options_.cameraYawRate != 0 || options_.cameraAimSun) {
             if (scripted)
                 throw std::invalid_argument("F14 camera controls require a non-scripted fixture camera");
             const auto base = activeBench_->getDefaultCamera();
             glm::vec3 dir = base.target - base.position;
             dir = glm::length(dir) > 1e-6f ? glm::normalize(dir) : glm::vec3(0, 0, -1);
             double yaw = std::atan2(double(dir.z), double(dir.x)), pitch = std::asin(std::clamp(double(dir.y), -1.0, 1.0));
-            if (options_.cameraAimSun > -1000) {
+            if (options_.cameraAimSun) {
                 // The same clock the atmosphere samples this frame (scene time after this step).
                 DayNightSettings settings;
                 settings.dayLengthSeconds = options_.atmoDayLength;
@@ -1356,9 +1356,9 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
                 const auto sun = clock.sample(atmosphereClockSeconds(sceneTime_ + dt, presentedFrames_, options_.atmoDayLength,
                                                                      options_.timeJumpEveryN, options_.atmoFreezeClock)).sunDirection;
                 yaw = std::atan2(sun.z, sun.x);
-                pitch = std::asin(std::clamp(sun.y, -1.0, 1.0)) + glm::radians(double(options_.cameraAimSun));
-            } else if (options_.cameraPitch > -1000)
-                pitch = glm::radians(double(options_.cameraPitch));
+                pitch = std::asin(std::clamp(sun.y, -1.0, 1.0)) + glm::radians(double(*options_.cameraAimSun));
+            } else if (options_.cameraPitch)
+                pitch = glm::radians(double(*options_.cameraPitch));
             yaw += glm::radians(double(options_.cameraYawRate)) * (sceneTime_ + dt);
             orbitMode_ = false;
             camera_->setPosition(base.position);
@@ -1491,7 +1491,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     currentView_ = post_ ? static_cast<u32>(presentedFrames_ % options_.temporalViews) : 0;
     const bool scriptedReset = options_.historyResetEvery && presentedFrames_ % options_.historyResetEvery == 0;
     const glm::vec3 offset(float(currentView_) * 2.0f, 0, 0);
-    if(options_.planetCameraHeight>=0){auto position=camera_->getPosition();position.y=float(double(options_.planetCameraHeight)+double(options_.cameraClimb)*sceneTime_);camera_->setPosition(position);camera_->updateMatrices();}
+    if(options_.planetCameraHeight){auto position=camera_->getPosition();position.y=float(double(*options_.planetCameraHeight)+double(options_.cameraClimb)*sceneTime_);camera_->setPosition(position);camera_->updateMatrices();}
     const glm::mat4 view = camera_->getView() * glm::translate(glm::mat4(1), -offset);
     const glm::mat4 unjittered = camera_->getProjection() * view;
     const glm::vec3 camPos = camera_->getPosition() + offset;

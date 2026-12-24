@@ -1737,7 +1737,7 @@ TEST_CASE("F13/F14 budget defaults are the measured ones") {
 TEST_CASE("F14.2/F14.3 validation controls keep product defaults") {
     LaunchOptions d;std::string error;REQUIRE(parse({"--fog","on","--clouds","on"},d,error));
     CHECK(d.fogDensity<0);CHECK(d.fogHeightFalloff<0);CHECK(d.fogFar<0);CHECK(d.fogHistory);CHECK(d.fogLocalSamples==0);CHECK(d.fogGrid[0]==0);
-    CHECK(d.fogFixtureFalloff<0);CHECK(d.cameraClimb==0);CHECK(d.cameraPitch<-999);CHECK(d.cameraYawRate==0);CHECK(d.cameraAimSun<-999);
+    CHECK(d.fogFixtureFalloff<0);CHECK(d.cameraClimb==0);CHECK_FALSE(d.cameraPitch);CHECK(d.cameraYawRate==0);CHECK_FALSE(d.cameraAimSun);CHECK_FALSE(d.planetCameraHeight);
     CHECK(d.cloudMarchSteps==0);
     LaunchOptions s;REQUIRE(parse({"--clouds","on","--cloud-full-rate","--cloud-march-steps","512"},s,error));CHECK(s.cloudMarchSteps==512);
     LaunchOptions sb;CHECK_FALSE(parse({"--clouds","on","--cloud-march-steps","513"},sb,error));CHECK_FALSE(parse({"--cloud-march-steps","64"},sb,error));
