@@ -88,6 +88,12 @@ class GpuLockTest(unittest.TestCase):
             with gpu_lock.hold(blocking=False):
                 pass
 
+    def test_a_build_slot_above_does_not_hold_the_gpu(self):
+        self.hold_file()
+        with self.env(weight=1), self.assertRaises(gpu_lock.GpuBusy):
+            with gpu_lock.hold(blocking=False):
+                pass
+
     def test_gpu_process_makes_nonblocking_hold_busy_also_under_weight_two(self):
         self.ps.write_text("4242 1 /somewhere/phosphor\n")
         for weight in (None, 2):
