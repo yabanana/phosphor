@@ -35,7 +35,7 @@ class LogTest(unittest.TestCase):
         self.assertIn("has no POSITION attribute, skipping", scan["loader_messages"][0])  # F16 ticket 43 (R03)
 
     def test_an_unknown_error_or_validation_failure_is_not_swallowed(self):
-        scan = c.scan_log(LOG + "[ERROR] [t] /a/src/platform/metal/x.cpp:9: boom\nfailed assertion `Draw Errors Validation'\n")
+        scan = c.scan_log(LOG + "[ERROR] [t] /a/src/platform/metal/x.cpp:9: boom with Validation Enabled\nfailed assertion `Draw Errors Validation'\n")
         self.assertTrue(any("boom" in line for line in scan["other_messages"]))
         self.assertTrue(scan["validation_failures"])
 

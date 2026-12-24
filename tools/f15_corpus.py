@@ -142,9 +142,8 @@ PIPELINES_LINE = re.compile(r"PIPELINES requests (\d+) \| archive hits (\d+), mi
 RIG_LINE = re.compile(r"CORPUS_RIG: (\d+) instances, bounds min \(([-\d. e+]+)\) max \(([-\d. e+]+)\), camera distance ([\d.e+-]+)")
 MISS_LINE = re.compile(r"Pipeline archive miss: ([^\n(]+) \(")
 VALIDATION_FAILURE = re.compile(r"failed assertion|Shader Validation Error|Metal Validation Error|MTLDebug|validation (error|failure)|GPU timeout|command buffers failed", re.I)
-# The shared list without its warnings: no gate looks at the pixels of a validation capture, so "Transparent draw skipped" is the only sign
-# that it misses its blended surfaces.  --debug-lighting prints the REFLECTION counters; a refused scene ends with EXIT 1.
-EXPECTED_LINES = [p for p in load_allowlist() if "WARN" not in p.pattern] + [re.compile(r"^EXIT \d+$|^REFLECTION |^$")]
+# --debug-lighting prints the REFLECTION counters; a refused scene ends with EXIT 1.
+EXPECTED_LINES = load_allowlist() + [re.compile(r"^EXIT \d+$|^REFLECTION |^$")]
 
 
 KNOWN_NOTICE = re.compile(r"Render Command Encoder Set (Depth Stencil State|Viewport|Render Pipeline State) Validation|^Redundant call to set(DepthStencilState|Viewport|RenderPipelineState)")
@@ -159,7 +158,9 @@ def scan_log(text):
     known, loader, other = {}, [], []
     for line in lines:
         bare = NSLOG_PREFIX.sub("", line)
-        if any(pattern.search(line) for pattern in EXPECTED_LINES) and not LOADER_LINE.search(line):
+        # A warning is a message even when the shared list has it: no gate looks at the pixels of a validation capture, so
+        # "Transparent draw skipped" is the only sign that it misses its blended surfaces.
+        if not line.startswith(("[WARN]", "[ERROR]")) and any(pattern.search(line) for pattern in EXPECTED_LINES):
             continue
         if KNOWN_NOTICE.search(bare):
             key = re.sub(r"\s+Validation\.?$", "", bare.strip())
