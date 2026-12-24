@@ -1245,7 +1245,7 @@ TEST_CASE("F16 33b P5: the lanes") {
     const std::string particles = codeOf("src/app/engine_f16_particles.cpp");
     CHECK(lanesOk(oit, particles));
     CHECK_FALSE(lanesOk(oit, damage(particles, "transparency_->requestParticles(true);", "transparency_->requestParticles(false);")));
-    CHECK_FALSE(lanesOk(oit, damage(particles, "if(particles_->capacity()!=mesh_->particleCapacity())mesh_->setParticleCapacity(particles_->capacity());", "")));
+    CHECK_FALSE(lanesOk(oit, damage(particles, "particles_->loadScene(*ecs_);if(particles_->capacity()!=mesh_->particleCapacity())mesh_->setParticleCapacity(particles_->capacity());", "particles_->loadScene(*ecs_);")));
     CHECK_FALSE(lanesOk(damage(damage(oit, "facts.particleEmitters=particles_&&particles_->present();", ""), "transparency_->prepareFrame(facts,params);",
                                 "transparency_->prepareFrame(facts,params);facts.particleEmitters=particles_&&particles_->present();"),
                         particles));

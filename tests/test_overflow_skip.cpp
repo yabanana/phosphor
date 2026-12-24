@@ -254,7 +254,7 @@ TEST_CASE("The load of a scene with transparent materials waits for the overflow
     const std::vector<std::string> guideAndReceiver{
         "if(s.featureUnion()!=0u&&(lobeUnion(s)==0u||transparentKernelsWanted(transparentListFacts(options.visibility,options.transparency,s)))){",
         "p.waitReady(requestGuides(s.pipelineFeatureUnion()));", "p.waitFinal(requestReceiver(s.pipelineFeatureUnion()));"};
-    CHECK(countOf(lane, "if(transparentKernelsWanted(facts))visibility_->prewarmOverflowFallback(*store_);") == 1);
+    CHECK(countOf(lane, "mesh_->retargetTransparentKernels(transparentListBits(facts),true);visibility_->prewarmOverflowFallback(*store_);}") == 1);
     CHECK(inOrderOnce(visibility, fallbackForms));
     CHECK(inOrderOnce(direct, guideAndReceiver));
     // Canaries: a request nobody waits for; the guide and the receiver of routed-only scenes alone.

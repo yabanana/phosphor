@@ -1663,7 +1663,7 @@ TEST_CASE("F16 closure OIT5 eighth review: paced per-frame logs, counts reset on
                                 "boolGpuSceneBuffers::reserve("}));
     CHECK(inOrderOnce(engine, {"if(store_->stats().forcedFull){", "if(logOccurrence(++reacquireFulls_,kReacquireFullLogs))LOG_INFO("}));
     CHECK(inOrderOnce(engine, {"Engine::~Engine(){", "if(reacquireFulls_>0)LOG_INFO(",
-                               "if(context_&&context_->missingDrawables()>0)LOG_INFO(", "if(context_)context_->waitIdle();"}));
+                               "if(context_->missingDrawables()>0)LOG_INFO(", "context_->waitIdle();"}));
     CHECK(inOrderOnce(context, {"if(!offscreen_&&!drawable){", "if(logOccurrence(++missingDrawables_,kMissingDrawableLogs))LOG_WARN(",
                                 "returnfalse;}"}));
     // Canary: the reset dropped.
