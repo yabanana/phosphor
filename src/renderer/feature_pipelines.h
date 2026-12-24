@@ -83,9 +83,7 @@ public:
     /// owners' prewarm of the target union of a held delta that moves the pipeline union (Engine::f16UnionOwnersReady).
     template <typename Cache, typename MakeDesc>
     bool prewarmReady(Cache& cache, u32 slot, u32 mask, MakeDesc&& makeDesc) {
-        if (mask == 0) return true;
-        const pipe::PipelineHandle h = handleFor(cache, slot, mask, makeDesc);
-        return unionPipelineReady(h != pipe::INVALID_PIPELINE, cache.isFinal(h), cache.failed(h), cache.fallbackOnlyUsable(h));
+        return mask == 0 || cache.gateReady(handleFor(cache, slot, mask, makeDesc));
     }
 
     /// F16.46 (WP UNION) review round 1 (R5): the requests serve() makes for (slot, mask) -- the specialisation, and the all-lobes reference
@@ -183,8 +181,7 @@ public:
         if (!transmissive) return true;
         auto it = full_.find(slot);
         if (it == full_.end()) it = full_.emplace(slot, cache.request(makeFull())).first;
-        const pipe::PipelineHandle h = it->second;
-        return unionPipelineReady(h != pipe::INVALID_PIPELINE, cache.isFinal(h), cache.failed(h), cache.fallbackOnlyUsable(h));
+        return cache.gateReady(it->second);
     }
 
 private:

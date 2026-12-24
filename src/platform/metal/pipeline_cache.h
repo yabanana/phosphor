@@ -122,10 +122,10 @@ public:
     [[nodiscard]] bool fallbackOnlyUsable(pipe::PipelineHandle h) const { return options_.fallbackOnly && registry_.get(h) != nullptr; }
     /// The entry is settled, no later completion serves the frame better: the rule of the waits, of the BLEND gate and of the union
     /// owners (renderer/feature_serve.h unionPipelineReady).  Final, failed (the frame serves what it serves for a missing pipeline), or
-    /// usable under fallbackOnly, where a final-only pipeline -- compute, explicit imageblock -- is final too.  An invalid handle (not
-    /// requested) is not ready.
+    /// usable under fallbackOnly, where a final-only pipeline -- compute, explicit imageblock -- is final too.  A handle that was never
+    /// requested is none of the three.
     [[nodiscard]] bool gateReady(pipe::PipelineHandle h) const {
-        return h != pipe::INVALID_PIPELINE && unionPipelineReady(true, isFinal(h), failed(h), fallbackOnlyUsable(h));
+        return unionPipelineReady(true, isFinal(h), failed(h), fallbackOnlyUsable(h));
     }
     /// True when the handle has an object to bind now (final or a fallback).
     /// Compute pipelines have no fallback object: until they compile this is false.
