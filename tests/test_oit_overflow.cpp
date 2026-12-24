@@ -804,7 +804,6 @@ bool resolveCodeOk(const std::string& code) {
                              "constantGPUTransparencyParams&p[[buffer(17)]],deviceatomic_uint*counters[[buffer(16)]]){";
     if (countOf(code, head) != 1) return false;
     const std::string body = bodyAfter(code, head);
-    if (body.empty()) return false;
     const std::vector<std::string> ordered = {
         "constboollive=!simd_is_helper_thread();",
         "constuintcovered=live?oitPixelCovered(ib.z0):0u;",
@@ -820,8 +819,8 @@ bool resolveCodeOk(const std::string& code) {
         "constfloatm=oitDebugOverflow(ib.z3);",
         "returnhalf4(half(m),0.0h,half(m),0.0h);",
         "OitAccuma=oitResolveBegin();"};
-    if (!inOrderOnce(body, ordered)) return false;
-    return countOf(code, "atomic_fetch_add_explicit(") == 2 && countOf(code, "memory_order_") == 2 && countOf(code, "simd_sum(") == 2 &&
+    return inOrderOnce(body, ordered) &&
+           countOf(code, "atomic_fetch_add_explicit(") == 2 && countOf(code, "memory_order_") == 2 && countOf(code, "simd_sum(") == 2 &&
            countOf(code, "simd_prefix_exclusive_sum(") == 1 && countOf(code, "simd_is_helper_thread()") == 1;
 }
 

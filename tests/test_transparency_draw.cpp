@@ -858,8 +858,8 @@ const char* const DRAW_CALL = "if(drawEncoded())encodeTransparentDraws(enc);";
 
 bool encodeRasterOk(const std::string& code) {
     const std::string body = bodyAfter(code, "voidTransparencyPasses::encodeRaster(rg::PassContext&ctx)const{");
-    if (body.empty() || countOf(code, DRAW_CALL) != 1) return false;
-    return inOrderOnce(body, {"dispatchThreadsPerTile(", DRAW_CALL, "setRenderPipelineState(pipelines_.render(handles_[1]))"});
+    return countOf(code, DRAW_CALL) == 1 &&
+           inOrderOnce(body, {"dispatchThreadsPerTile(", DRAW_CALL, "setRenderPipelineState(pipelines_.render(handles_[1]))"});
 }
 
 std::vector<std::string> drawSequence() {
@@ -874,21 +874,20 @@ std::vector<std::string> drawSequence() {
 bool encodeDrawsOk(const std::string& code) {
     const std::string body =
         bodyAfter(code, "voidTransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder*enc)const{");
-    if (body.empty() || countOf(code, "setCullMode") != 0) return false;
     const std::vector<std::string> sequence = drawSequence();
-    return eachOnce(code, sequence) && inOrderOnce(body, sequence);
+    return countOf(code, "setCullMode") == 0 && eachOnce(code, sequence) && inOrderOnce(body, sequence);
 }
 
 bool prepareFrameOk(const std::string& code) {
     const std::string body = bodyAfter(
         code, "voidTransparencyPasses::prepareFrame(TransparencyFrameFactsfacts,constTransparencyFrameParams&params){");
-    return !body.empty() && inOrderOnce(body, {"update(facts);", "updateDraw(drawReady());",
-                                               "if(transparencySkipWarning(wanted(),drawEncoded(),skipWarned_))"});
+    return inOrderOnce(body, {"update(facts);", "updateDraw(drawReady());",
+                              "if(transparencySkipWarning(wanted(),drawEncoded(),skipWarned_))"});
 }
 
 bool drawReadyOk(const std::string& code) {
     const std::string body = bodyAfter(code, "boolTransparencyPasses::drawReady()const{");
-    return !body.empty() && body.find("mesh_->transparentDrawReady()") != std::string::npos;
+    return body.find("mesh_->transparentDrawReady()") != std::string::npos;
 }
 
 const char* const SKIP_WARNING =
@@ -898,7 +897,7 @@ bool warningTextOk(const std::string& raw) { return countOf(raw, SKIP_WARNING) =
 
 bool meshReadyOk(const std::string& code) {
     const std::string body = bodyAfter(code, "boolMeshRenderer::transparentDrawReady()const{");
-    return !body.empty() && body.find("ready()&&scene_.kernelsReady()") != std::string::npos;
+    return body.find("ready()&&scene_.kernelsReady()") != std::string::npos;
 }
 
 std::vector<std::string> slotLines() {
@@ -919,12 +918,12 @@ std::vector<std::string> slotLines() {
 
 bool bindOk(const std::string& code) {
     const std::string body = bodyAfter(code, "voidMeshRenderer::bindTransparentDraw(MTL4::ArgumentTable*table)const{");
-    return !body.empty() && eachOnce(body, slotLines());
+    return eachOnce(body, slotLines());
 }
 
 bool argsAddressOk(const std::string& code) {
     const std::string body = bodyAfter(code, "MTL::GPUAddressMeshRenderer::transparentArgsAddress()const{");
-    return !body.empty() && body.find("returntransparentDrawReady()?") != std::string::npos;
+    return body.find("returntransparentDrawReady()?") != std::string::npos;
 }
 
 bool laneOk(const std::string& code) {
@@ -937,7 +936,6 @@ bool laneOk(const std::string& code) {
 
 TEST_CASE("F16 09b1 D7 a: encodeRaster encodes the draw once, between the clear and the resolve") {
     const std::string code = compactCode("src/platform/metal/transparency_passes.cpp");
-    REQUIRE(code.find("voidTransparencyPasses::encodeRaster(") != std::string::npos);
     CHECK(encodeRasterOk(code));
     // Canary: the call moved after the resolve's pipeline state.
     const std::string moved = damage(damage(code, DRAW_CALL, ""), "enc->drawPrimitives(", std::string(DRAW_CALL) + "enc->drawPrimitives(");
@@ -948,7 +946,6 @@ TEST_CASE("F16 09b1 D7 a: encodeRaster encodes the draw once, between the clear 
 
 TEST_CASE("F16 09b1 D7 b: encodeTransparentDraws binds, sets the winding once, the depth state, the table and draws") {
     const std::string code = compactCode("src/platform/metal/transparency_passes.cpp");
-    REQUIRE(code.find("voidTransparencyPasses::encodeTransparentDraws(") != std::string::npos);
     CHECK(encodeDrawsOk(code));
     // Canary: the clockwise restore moved before the draw.
     const std::string restore = "enc->setFrontFacingWinding(MTL::WindingClockwise);";
@@ -963,12 +960,10 @@ TEST_CASE("F16 09b1 D7 b: encodeTransparentDraws binds, sets the winding once, t
 
 TEST_CASE("F16 09b1 D7 c: prepareFrame updates, then the draw accounting, then the warning; drawReady asks the mesh renderer") {
     const std::string code = compactCode("src/platform/metal/transparency_passes.cpp");
-    REQUIRE(code.find("voidTransparencyPasses::prepareFrame(") != std::string::npos);
     CHECK(prepareFrameOk(code));
     // Canary: updateDraw before update.
     const std::string early = damage(damage(code, "updateDraw(drawReady());", ""), "update(facts);", "updateDraw(drawReady());update(facts);");
     CHECK_FALSE(prepareFrameOk(early));
-    REQUIRE(code.find("boolTransparencyPasses::drawReady()const{") != std::string::npos);
     CHECK(drawReadyOk(code));
     // Canary: the mesh renderer's operand removed.
     CHECK_FALSE(drawReadyOk(damage(code, "mesh_->transparentDrawReady()", "true")));
@@ -980,15 +975,12 @@ TEST_CASE("F16 09b1 D7 c: prepareFrame updates, then the draw accounting, then t
 
 TEST_CASE("F16 09b1 D7 d: the MeshRenderer accessors") {
     const std::string code = compactCode("src/platform/metal/mesh_renderer_transparent.cpp");
-    REQUIRE(code.find("boolMeshRenderer::transparentDrawReady()const{") != std::string::npos);
     CHECK(meshReadyOk(code));
     // Canary: encodeCandidates' own condition (the scene kernels) removed.
     CHECK_FALSE(meshReadyOk(damage(code, "ready()&&scene_.kernelsReady()", "ready()")));
-    REQUIRE(code.find("voidMeshRenderer::bindTransparentDraw(") != std::string::npos);
     CHECK(bindOk(code));
     // Canary: one of the thirteen slot lines removed.
     CHECK_FALSE(bindOk(damage(code, "table->setAddress(bounds_->gpuAddress(),MR_BOUNDS);", "")));
-    REQUIRE(code.find("MTL::GPUAddressMeshRenderer::transparentArgsAddress()const{") != std::string::npos);
     CHECK(argsAddressOk(code));
     CHECK_FALSE(argsAddressOk(damage(code, "returntransparentDrawReady()?", "return")));
 }
@@ -1034,7 +1026,6 @@ const char* const LANE_ADD =
 // them over (an invalid ref declares no read: without the Hi-Z ref the Transparency pass has no barrier after "Hi-Z final").
 bool laneRefsOk(const std::string& code) {
     const std::string body = bodyAfter(code, "voidEngine::addF16TransparencyPasses(){");
-    if (body.empty()) return false;
     const std::vector<std::string> sequence = {"TransparencyDrawRefsdraw;", LANE_REF_SCENE, LANE_REF_LISTS, LANE_REF_HIZ,
                                                LANE_ADD};
     return eachOnce(code, sequence) && inOrderOnce(body, sequence) &&
@@ -1062,8 +1053,8 @@ bool noneBetween(const std::string& body, const std::string& from, const std::st
 bool drawStateOk(const std::string& code) {
     const std::string body =
         bodyAfter(code, "voidTransparencyPasses::encodeTransparentDraws(MTL4::RenderCommandEncoder*enc)const{");
-    if (body.empty() || countOf(code, DRAW_UNLIT_DECL) != 1 || countOf(code, DRAW_UNLIT_STATE) != 1) return false;
-    return inOrderOnce(body, {DRAW_UNLIT_DECL, DRAW_UNLIT_STATE, DRAW_MESH}) && inOrderOnce(body, {DRAW_VIEWPORT, DRAW_MESH}) &&
+    return countOf(code, DRAW_UNLIT_DECL) == 1 && countOf(code, DRAW_UNLIT_STATE) == 1 &&
+           inOrderOnce(body, {DRAW_UNLIT_DECL, DRAW_UNLIT_STATE, DRAW_MESH}) && inOrderOnce(body, {DRAW_VIEWPORT, DRAW_MESH}) &&
            noneBetween(body, DRAW_UNLIT_STATE, DRAW_MESH, "setRenderPipelineState(") &&
            noneBetween(body, DRAW_VIEWPORT, DRAW_MESH, "setViewport(");
 }
@@ -1072,7 +1063,6 @@ bool drawStateOk(const std::string& code) {
 
 TEST_CASE("F16 09b2 D7 e': the lane sets the three draw refs once each before it hands them to the Transparency pass") {
     const std::string code = compactCode("src/app/engine_f16_oit.cpp");
-    REQUIRE(code.find("voidEngine::addF16TransparencyPasses(){") != std::string::npos);
     CHECK(laneRefsOk(code));
     // Canaries: each ref removed (dropping the Hi-Z ref removes the only Dispatch -> Object barrier after "Hi-Z final").
     CHECK_FALSE(laneRefsOk(damage(code, LANE_REF_SCENE, "")));
@@ -1091,7 +1081,6 @@ TEST_CASE("F16 09b2 D7 e': the lane sets the three draw refs once each before it
 
 TEST_CASE("F16 09b2 D7 b': encodeTransparentDraws sets the unlit pipeline and the region viewport before the mesh draw") {
     const std::string code = compactCode("src/platform/metal/transparency_passes.cpp");
-    REQUIRE(code.find("voidTransparencyPasses::encodeTransparentDraws(") != std::string::npos);
     CHECK(drawStateOk(code));
     const std::string depth   = "metal_state::setDepthStencil(enc,depthTest_);";
     const std::string restore = "enc->setFrontFacingWinding(MTL::WindingClockwise);";
