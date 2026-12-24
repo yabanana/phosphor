@@ -358,7 +358,10 @@ TEST_CASE("rf.30.double_add: a second component of one type is refused and store
 TEST_CASE("rf.30.dead_id: a destroyed or never created id takes no component and no reference") {
     ECS ecs;
     const EntityID a = ecs.createEntity();
+    const EntityRef first = ecs.ref(a);
+    CHECK(ecs.alive(first));
     ecs.destroyEntity(a);
+    CHECK_FALSE(ecs.alive(first));
     CHECK_THROWS_AS(ecs.addComponent(a, Value{1}), std::runtime_error);
     CHECK_THROWS_AS(ecs.addComponent(a + 1u, Value{1}), std::runtime_error);
     CHECK_THROWS_AS(ecs.addComponent(INVALID_ENTITY, Value{1}), std::runtime_error);
@@ -367,5 +370,7 @@ TEST_CASE("rf.30.dead_id: a destroyed or never created id takes no component and
     const EntityID recycled = ecs.createEntity();
     REQUIRE(recycled == a);
     CHECK_FALSE(ecs.hasComponent<Value>(recycled));
-    CHECK_FALSE(ECS{}.alive(ecs.ref(recycled))); // in a world that never had the id
+    CHECK(ecs.alive(ecs.ref(recycled)));
+    CHECK_FALSE(ecs.alive(first));
+    CHECK_FALSE(ECS{}.alive(first)); // in a world that never had the id
 }

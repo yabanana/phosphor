@@ -607,7 +607,7 @@ struct UriSandbox : TemporaryDirectory {
     explicit UriSandbox(bool image) : TemporaryDirectory("phosphor_uri_sandbox") {
         fs::create_directories(root / "asset" / "data");
         fs::create_directories(root / "outside");
-        for (const char* name : {"quad", "a+b", "c d", "50%"}) put(root / "asset" / "data" / name, image, 1);
+        for (const char* name : {"quad", "a+b", "c d", "50%", "e%20f"}) put(root / "asset" / "data" / name, image, 1);
         put(root / "outside" / "secret", image, 9);
         fs::create_directory_symlink(root / "outside", root / "asset" / "link");
         fs::create_directory_symlink(root / "outside", root / "asset" / "ra%77"); // the URI ra%77 names "raw"
@@ -648,6 +648,7 @@ TEST_CASE("rf.sc01.external_uris: a URI is decoded once and names a file of the 
             {"data%2Fquad", kLoaded},
             {"data/a+b", kLoaded}, // only a form encodes a space as '+'
             {"data/c%20d", kLoaded},
+            {"data/e%2520f", kLoaded},
             {"data/50%", kLoaded}, // not an escape
             {"data/absent", kMissing},
             {"secret", kMissing},       // in the current directory
@@ -821,6 +822,14 @@ TEST_CASE("rf.11.unreadable_stream") {
         quad.attributes()["POSITION"] = quad.add<u16>({0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0}, 5123, "VEC3", 4);
         quad.model["accessors"].back()["normalized"] = true;
     }
+    SUBCASE("a frame in integers marked normalised is ignored") {
+        quad.attributes()["NORMAL"]  = quad.add<u16>({65535, 0, 0, 65535, 0, 0, 65535, 0, 0, 65535, 0, 0}, 5123, "VEC3", 4);
+        quad.model["accessors"].back()["normalized"] = true;
+        quad.attributes()["TANGENT"] = quad.add<u16>({0, 0, 65535, 65535, 0, 0, 65535, 65535, 0, 0, 65535, 65535, 0, 0, 65535, 65535}, 5123, "VEC4", 4);
+        quad.model["accessors"].back()["normalized"] = true;
+        quad.attributes().erase("TEXCOORD_0");
+        meshes = 1;
+    }
     SUBCASE("an unreadable optional stream is only ignored") {
         quad.model["accessors"][1]["componentType"] = 5123; // TEXCOORD_0, integers that are not marked normalised
         meshes = 1;
@@ -832,6 +841,7 @@ TEST_CASE("rf.11.unreadable_stream") {
         CHECK(v.u == 0.0f);
         CHECK(v.v == 0.0f);
         CHECK(v.nz == 1.0f);
+        CHECK(v.tz == 0.0f);
     }
 }
 
@@ -944,8 +954,31 @@ TEST_CASE("rf.sc08.viewer: a refused default asset leaves nothing to the next on
     REQUIRE(rock.has_value());
     CHECK(scene.materials()[*rock].roughness == 0.75f);
 
-    CHECK_THROWS_WITH_AS(SceneViewer("assets/Sponza.gltf").setup(ecs, scene, textures), doctest::Contains("2 meshlets"),
-                         std::runtime_error);
+    CHECK_THROWS_WITH_AS(SceneViewer("assets/Sponza.gltf").setup(ecs, scene, textures),
+                         doctest::Contains("refusing to load glTF assets/Sponza.gltf: GpuScene::uploadMesh: the mesh cooks into 2 meshlets"), std::runtime_error);
+}
+
+TEST_CASE("rf.sc08.viewer_light: a file is lit by its own lights, or by the sun of the declared rig") {
+    FullQuad quad;
+    quad.model["extensions"] = {{"KHR_lights_punctual", {{"lights", {{{"type", "point"}}}}}}};
+    quad.model["nodes"][0]["extensions"] = {{"KHR_lights_punctual", {{"light", 0}}}};
+    const auto path = std::filesystem::temp_directory_path() / "phosphor_viewer_light.gltf";
+    { std::ofstream(path) << quad.model; }
+    for (const bool rig : {false, true}) {
+        CAPTURE(rig);
+        GpuScene scene;
+        NullTextureManager textures;
+        ECS ecs;
+        SceneViewer viewer(path.string(), "", CorpusRigRequest{.enabled = rig});
+        CHECK(viewer.getDefaultCamera().position == glm::vec3(0.0f, 4.0f, 10.0f)); // nothing is loaded yet
+        viewer.setup(ecs, scene, textures);
+        const auto lights = std::as_const(ecs).getArray<LightComponent>().data();
+        REQUIRE(lights.size() == 1);
+        CHECK(lights[0].type == (rig ? LightType::Directional : LightType::Point));
+        const CorpusRigView view = frameCorpusRig({-1, -1, 0}, {1, 1, 0}, 0.0f, 0.0f, glm::radians(60.0f), CorpusRigRequest{}.aspect);
+        CHECK(viewer.getDefaultCamera().position == (rig ? view.position : glm::vec3(0.0f, 3.0f, 0.0f)));
+    }
+    std::filesystem::remove(path);
 }
 
 TEST_CASE("rf.sc02.index_out_of_range: a mesh or a material that does not exist is skipped, like a missing node") {

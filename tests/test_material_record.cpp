@@ -12,7 +12,6 @@
 #include <json.hpp>
 
 #include <array>
-#include <bit>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -163,7 +162,16 @@ TEST_CASE("rf.78.base_record: every base parameter reaches its field, a negative
 
 TEST_CASE("rf.sc16.slot_rule: an empty slot binds its default, a resolved texture itself, an unresolved one keeps the current") {
     const BaseTextures current{1, 2, 3, 4, 5}, defaults{11, 12, 13, 14, 15};
-    const auto bound = [&](const BaseMaterial& b) { return std::bit_cast<std::array<u32, 5>>(bindBaseTextures(b, current, defaults)); };
+    const auto bound = [&](const BaseMaterial& b) {
+        GpuScene scene;
+        scene.setBaseTextureDefaults(defaults);
+        scene.addMaterial(baseRecord({}, current));
+        MaterialDescription d;
+        d.base = b;
+        REQUIRE(scene.setMaterialDescription(0, d));
+        const GPUMaterial& g = scene.materials()[0];
+        return std::array<u32, 5>{g.baseColorTex, g.metallicRoughnessTex, g.normalTex, g.occlusionTex, g.emissiveTex};
+    };
     CHECK(bound({}) == std::array<u32, 5>{11, 12, 13, 14, 15});
     MaterialTextureRef BaseMaterial::*const slots[] = {
         &BaseMaterial::baseColorTexture, &BaseMaterial::metallicRoughnessTexture, &BaseMaterial::normalTexture,
