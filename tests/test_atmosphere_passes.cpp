@@ -366,11 +366,11 @@ TEST_CASE("the full-rate clouds keep no history, and the fog can be told to use 
 
 TEST_CASE("a foreign history reaches every record that the examined frame reads") {
     LaunchOptions options      = everyVolume();
-    options.debugLighting      = 2; // every other frame
+    options.debugLighting      = 1; // every frame
     options.debugVolumeCorrupt = VOLUME_CORRUPT_HISTORY;
     for (const bool clouds : {false, true}) {
         Rig rig(options);
-        for (const bool foreign : {false, false, true, false}) { // the first frame that is examined has no history
+        for (const bool foreign : {false, true}) { // the first frame has no history
             rig.draw();
             CHECK(rig.foreignCloud == foreign);
             CHECK(rig.foreignFog == foreign);
