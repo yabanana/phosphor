@@ -110,7 +110,7 @@ inline bool denoiseEndpointFind(constant GPUDenoiseParams& p,const device GPUSpe
 inline DenoiseHistory denoiseLoad(constant GPUDenoiseParams& p,const device GPUDenoiseHistoryHeader* header,const device GPUDenoiseHistoryRecord* records,
     const device GPUDenoiseSpecularHistory* specular,uint index){
     return denoiseUnpack(header[0],records[index],denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?specular[index]:GPUDenoiseSpecularHistory{});}
-inline bool DN_FN(denoiseCompatible)(GPUDISurface s,DenoiseHistory h,constant GPUDenoiseParams& p,GPUSpecularSample spec,DenoiseLobe lobe,bool surfaceChecks){
+inline bool DN_FN(denoiseCompatible)(GPUDISurface s,DenoiseHistory h,constant GPUDenoiseParams& p,GPUSpecularSample spec,uint lobeKey,float roughness,bool surfaceChecks){
     if((p.flags&DENOISE_RESET)||!s.valid||!h.valid||!h.length||h.viewID!=p.viewID||
         h.slot!=s.instanceSlot||h.instanceGeneration!=s.instanceGeneration||h.materialRevision!=s.materialRevision||
         !isfinite(s.depth)||!isfinite(h.depth)||s.depth<=0||h.depth<=0||!all(isfinite(diVec(h.color)))||
@@ -129,10 +129,10 @@ inline bool DN_FN(denoiseCompatible)(GPUDISurface s,DenoiseHistory h,constant GP
         const bool stochastic=(spec.flags&SPECULAR_SAMPLE_STOCHASTIC)!=0&&!(p.flags&DENOISE_DIAGNOSTIC_ENDPOINTS);
         if(!(spec.flags&SPECULAR_SAMPLE_VALID)||(spec.flags&SPECULAR_SAMPLE_ERROR)||
            stochastic!=bool(h.flags&DENOISE_HISTORY_STOCHASTIC)||!isfinite(h.roughness)||!isfinite(s.roughness)||
-           abs(h.roughness-lobe.roughness)>p.roughnessThreshold||!isfinite(spec.hitDistance)||spec.hitDistance<0)return false;
+           abs(h.roughness-roughness)>p.roughnessThreshold||!isfinite(spec.hitDistance)||spec.hitDistance<0)return false;
 #ifdef PHOSPHOR_DENOISE_LOBE
         // lobe contract: history accumulated from another sampled lobe (id or axis) is a different signal
-        if(h.lobe!=lobe.key)return false;
+        if(h.lobe!=lobeKey)return false;
 #endif
         if(!stochastic&&(h.path!=spec.path||h.secondarySlot!=spec.secondarySlot||h.secondaryGeneration!=spec.secondaryGeneration||
            !isfinite(h.hitDistance)||abs(h.hitDistance-spec.hitDistance)>p.hitDistanceThreshold*max(1.0f,max(h.hitDistance,spec.hitDistance))))return false;
@@ -166,7 +166,7 @@ kernel void DN_KERNEL(denoise_temporal)(constant GPUDenoiseParams& p [[buffer(0)
                 endpointMatch=kDenoiseEndpoints&&lobe.key==(SPECULAR_LOBE_TRANSMISSION|4u)&&(spec.flags&SPECULAR_SAMPLE_ENDPOINT)!=0u;
                 if(endpointMatch)matched=denoiseEndpointFind(p,specular,previousEndpoint,pixel,int2(q),spec,found);
 #endif
-                if(matched){old=denoiseLoad(p,previousHeader,previous,previousSpecular,found);reuse=DN_FN(denoiseCompatible)(s,old,p,spec,lobe,!endpointMatch);}
+                if(matched){old=denoiseLoad(p,previousHeader,previous,previousSpecular,found);reuse=DN_FN(denoiseCompatible)(s,old,p,spec,lobe.key,lobe.roughness,!endpointMatch);}
             }}
         const bool endpointHistory=endpointMatch&&phosphor::denoiseExactEndpoint(s.roughness);
         float3 oldColor=diVec(old.color);
