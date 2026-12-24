@@ -35,7 +35,7 @@ struct FunctionConstant {
     bool operator==(const FunctionConstant&) const = default;
 };
 
-// F16 (ticket 02): 3 axes + salt + 22, 23, 25, 26, 27, 28, 29 = 11 on an indexed-overflow fragment: 12 leaves one free slot.
+// 3 axes + salt + 22, 23, 25, 26, 27, 28, 29 = 11 on an indexed-overflow fragment: 12 leaves one free slot.
 constexpr u32 MAX_FUNCTION_CONSTANTS = 12;
 constexpr u32 MAX_COLOR_ATTACHMENTS  = 8;
 
@@ -44,7 +44,7 @@ constexpr u32 MAX_COLOR_ATTACHMENTS  = 8;
 struct ColorOutput {
     rg::Format format         = rg::Format::Unknown;
     bool       unspecialized  = false; // format, blend and write mask left open
-    /// TransmittanceMap (F15.1 ticket 15, CSM transmittance map): RGB sums (One, One, Add), alpha keeps the maximum (Max).
+    /// TransmittanceMap (the CSM transmittance map): RGB sums (One, One, Add), alpha keeps the maximum (Max).
     enum class Blend : u8 { Disabled, AlphaOver, TransmittanceMap } blend = Blend::Disabled;
     u8         writeMask      = 0xF;   // RGBA bits
     /// The slot holds an attachment, with its format or left open.
@@ -79,10 +79,10 @@ struct PipelineDesc {
     u32 constantCount = 0;
     std::array<ColorOutput, MAX_COLOR_ATTACHMENTS> color{};
     u32 colorCount = 0;
-    /// F5.3 render pipelines: usable from indirect command buffers (the
+    /// Render pipelines: usable from indirect command buffers (the
     /// scene's draws inherit the pipeline from the render encoder).
     bool indirectCommandBuffers = false;
-    /// F16 (ticket 07): expected explicit imageblock length per sample (0 = the pipeline uses no explicit imageblock).  Part of the key
+    /// Expected explicit imageblock length per sample (0 = the pipeline uses no explicit imageblock).  Part of the key
     /// only when non-zero; the cache refuses a pipeline whose driver-reported length differs or exceeds 64 B.
     u32 imageblockSampleLength = 0;
 

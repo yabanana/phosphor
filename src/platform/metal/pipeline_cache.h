@@ -76,12 +76,12 @@ public:
         bool        fallbackOnly   = false; // debug: never apply final objects
         u32         debugXpcFail   = 0;     // debug: first N compile attempts fail with a synthetic XPC interruption
         bool        specularMs     = false; // --specular-ms: shading pipelines (forward_*, resolve) get SPECULAR_MS = 1 (variants.def)
-        // F16 R7 (third closing review, item 2): --debug-pipeline-delay N -- the entries `publishDelayChosen` selects publish their
+        // --debug-pipeline-delay N: the entries `publishDelayChosen` selects publish their
         // results N frames late (pipe::PipelineRegistry::setPublishDelay; waits are exempt).  0: off.
         u32         publishDelay   = 0;
         pipe::PipelineRegistry::DelayChosenFn publishDelayChosen = nullptr;
-        // F16.46 (WP UNION): FeaturePipelines::serve binds a slot's last final pipeline for a smaller union while the new one compiles
-        // (renderer/feature_serve.h); false under --debug-transparency-corrupt union-unwaited (the state before WP UNION).
+        // FeaturePipelines::serve binds a slot's last final pipeline for a smaller union while the new one compiles
+        // (renderer/feature_serve.h); false under --debug-transparency-corrupt union-unwaited, its negative control.
         bool        featureLastFinal = true;
     };
 
@@ -108,7 +108,7 @@ public:
     void waitAllReady();
     /// Block until every requested entry has its final object (or failed).
     void waitAllFinal();
-    /// F16 R7 residual review (INFO, --debug-pipeline-delay): PipelineRegistry::delayedCompletions / delayedPending (the exit line).
+    /// --debug-pipeline-delay: the counts of the exit line.
     [[nodiscard]] u64    delayedCompletions() const { return registry_.delayedCompletions(); }
     [[nodiscard]] size_t delayedPending() const { return registry_.delayedPending(); }
 

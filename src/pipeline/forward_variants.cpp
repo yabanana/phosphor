@@ -112,7 +112,7 @@ void applyVertexColorTwins(PipelineDesc& out) {
     const bool visibility = out.functions[1] == "visibility_mesh";
     const bool shadowMesh = out.functions[1] == "shadow_depth_mesh";
     const bool meshForward = out.functions[2] == "forward_fs" && out.functions[1].rfind("meshlet_mesh", 0) == 0;
-    // F16 ticket 14b: the two lit pipelines of the Transparency pass (09b's mesh stage or 13b's indexed stage with 14a's fragment)
+    // The two lit pipelines of the Transparency pass (the mesh or the indexed stage with the lit fragment)
     // rename both stages to their twins of shaders/transparency_lit_vc.metal; the object stage emits no vertex and keeps its name.
     const bool transparentMesh    = out.functions[1] == "transparency_mesh" && out.functions[2] == "transparency_lit_fs";
     const bool transparentIndexed = vertexStage == "transparency_vs" && out.functions[1] == "transparency_lit_fs";
@@ -126,8 +126,8 @@ void applyVertexColorTwins(PipelineDesc& out) {
                 if (f == name) f += "_vc";
         if (shadowMesh && (f == out.functions[1] || f == "shadow_depth_fragment")) f += "_vc";
         if (meshForward && (f == out.functions[1] || f == "forward_fs")) f += "_vc"; // the meshlet forward pipeline: mesh stage + forward_fs
-        if (transparentMesh && (f == "transparency_mesh" || f == "transparency_lit_fs")) f += "_vc";   // F16 ticket 14b
-        if (transparentIndexed && (f == "transparency_vs" || f == "transparency_lit_fs")) f += "_vc"; // F16 ticket 14b
+        if (transparentMesh && (f == "transparency_mesh" || f == "transparency_lit_fs")) f += "_vc";
+        if (transparentIndexed && (f == "transparency_vs" || f == "transparency_lit_fs")) f += "_vc";
         if (visibility) {
             if (f == "visibility_mesh") f = "visibility_mesh_vc";
             for (const char* name : alpha)
@@ -145,7 +145,7 @@ PipelineDesc withVertexColor(const PipelineDesc& desc) {
 }
 
 namespace {
-// F16 ticket 38c: the indexed-overflow pairs of shaders/forward_surface.inc that the decal module compiles (forward.metal in
+// The indexed-overflow pairs of shaders/forward_surface.inc that the decal module compiles (forward.metal in
 // shaders/material_passes_decals.metal): forward_surface_vs with the two overflow colour fragments and the three receiver fragments,
 // or the same five with their _vc twins (applyVertexColorTwins renames both stages together).
 constexpr std::array<std::string_view, 5> kDecalRasterFragments{"forward_surface_fs", "forward_surface_lit_fs", "forward_di_receiver_fs",
@@ -178,11 +178,11 @@ PipelineDesc withDecals(const PipelineDesc& desc) {
     PipelineDesc out = desc;
     if (desc.kind == PipelineKind::Render && desc.functions[2].empty() && desc.linkedFunctions.empty() &&
         decalRasterPair(desc.functions[0], desc.functions[1])) {
-        // F16 ticket 38c: an indexed-overflow pipeline takes its vertex AND fragment stage from the decal module.
+        // An indexed-overflow pipeline takes its vertex AND fragment stage from the decal module.
         out.functions[0] = std::string(kDecalModulePrefix) + desc.functions[0];
         out.functions[1] = std::string(kDecalModulePrefix) + desc.functions[1];
     } else {
-        // F7 / F8: metal-tt cannot relocate private metadata between material modules, so a pipeline takes all its functions from one module.
+        // metal-tt cannot relocate private metadata between material modules, so a pipeline takes all its functions from one module.
         if (!desc.functions[1].empty() || !desc.functions[2].empty() || !desc.linkedFunctions.empty())
             throw std::logic_error("withDecals: '" + desc.functions[0] + "' / '" + desc.functions[1] +
                                    "' is neither a single kernel nor an indexed-overflow pair of forward_surface.inc: a pipeline takes all its functions from one module");

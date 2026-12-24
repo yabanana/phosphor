@@ -253,7 +253,7 @@ void releaseNow(void*, void* object) {
 
 void* toOpaque(NS::Object* object) { return static_cast<void*>(object); }
 
-/// F16 (ticket 07): the explicit-imageblock check of a render, mesh or tile object, applied at every place such an object becomes
+/// The explicit-imageblock check of a render, mesh or tile object, applied at every place such an object becomes
 /// visible (archive hit, final compile).  A descriptor with imageblockSampleLength == 0 passes untouched.  Otherwise the driver's
 /// `imageblockSampleLength()` must be at most 64 B and equal to the declared value; a refused object is released here and nullptr is
 /// returned, so the entry fails and the object is never served.
@@ -279,7 +279,7 @@ PipelineCache::PipelineCache(MetalContext& context, const Options& options)
     : context_(context), options_(options) {
     xpcFailBudget_.store(options.debugXpcFail);
     if (options.publishDelay != 0u && options.publishDelayChosen != nullptr) {
-        registry_.setPublishDelay(options.publishDelay, options.publishDelayChosen); // F16 R7 (third closing review, item 2)
+        registry_.setPublishDelay(options.publishDelay, options.publishDelayChosen);
         LOG_INFO("Pipeline cache: --debug-pipeline-delay %u (the chosen entries publish their results %u frames late; waits are exempt)",
                  options.publishDelay, options.publishDelay);
     }
@@ -414,18 +414,18 @@ PipelineCache::requestTemporalWorker(std::shared_ptr<TemporalWorker> worker) {
 
 u32 PipelineCache::workerCount() const { return queue_->workerCount(); }
 
-// F15 closure (--specular-ms): the functions that run shadeSurface (shaders/material_shading.h) take the SPECULAR_MS constant
+// --specular-ms: the functions that run shadeSurface (shaders/material_shading.h) take the SPECULAR_MS constant
 // (reserved 25, shaders/variants.def).  Every other pipeline keeps its descriptor and archive key.
 static bool runsShadeSurface(const pipe::PipelineDesc& desc) {
     static constexpr const char* names[] = {"forward_fs",         "forward_shadow_receiver_fs", "forward_shadow_receiver_tt_fs", "forward_surface_fs",
                                             "forward_surface_lit_fs", "forward_di_receiver_fs",  "forward_di_receiver_guide_fs", "forward_di_receiver_guide_norog_fs",
                                             "visibility_resolve", "visibility_lit_resolve",     "visibility_adaptive",
-                                            "visibility_tile",    "material_lighting_guides", "transparency_lit_fs", "transparency_lit_rt_fs", "transparency_lit_csm_fs"}; // F16 ticket 14a: the lit Transparency fragment; 15a: its RT twin; 15b: its CSM twin
+                                            "visibility_tile",    "material_lighting_guides", "transparency_lit_fs", "transparency_lit_rt_fs", "transparency_lit_csm_fs"};
     for (const std::string& full : desc.functions) {
-        std::string f = full; // the exact-maths module ("phx_exact::" prefix) and the vertex-colour variants ("_vc" suffix) run it too
+        std::string f = full; // the exact-maths and decal modules (prefix) and the vertex-colour variants ("_vc" suffix) run it too
         if (f.rfind("phx_exact::", 0) == 0) f = f.substr(11);
-        if (f.rfind("phx_decal::", 0) == 0) f = f.substr(11); // F16 ticket 38b1: the decal module runs it too
-        if (f.rfind("phx_exact_decal::", 0) == 0) f = f.substr(17); // F16 ticket 38b2: the exact-decal module runs it too
+        if (f.rfind("phx_decal::", 0) == 0) f = f.substr(11);
+        if (f.rfind("phx_exact_decal::", 0) == 0) f = f.substr(17);
         if (f.size() > 3 && f.compare(f.size() - 3, 3, "_vc") == 0) f.resize(f.size() - 3);
         for (const char* n : names)
             if (f == n) return true;
@@ -535,7 +535,7 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
     if (archive_ && !options_.fallbackOnly && !linked) {
         NS::Error* error = nullptr;
         if (NS::Object* object = archiveLookup(desc, library, &error)) {
-            done.object  = toOpaque(admitImageblock(desc, object)); // F16 (ticket 07): refused -> the entry fails
+            done.object  = toOpaque(admitImageblock(desc, object)); // refused: the entry fails
             done.archive = pipe::ArchiveOutcome::Hit;
             noteComputeLimits(desc, done.object);
             complete(done);
@@ -703,7 +703,7 @@ void PipelineCache::waitForCompletions(const std::function<bool()>& done) {
     }
 }
 
-// F16 R7 (third closing review, item 2): a wait is never delayed by --debug-pipeline-delay (PipelineRegistry::expedite / expediteAll).
+// A wait is never delayed by --debug-pipeline-delay (PipelineRegistry::expedite / expediteAll).
 void PipelineCache::waitReady(pipe::PipelineHandle handle) {
     registry_.expedite(handle);
     waitForCompletions([&] {
@@ -750,7 +750,7 @@ MTL::ComputePipelineState* PipelineCache::compute(pipe::PipelineHandle h) const 
 }
 
 u32 PipelineCache::beginFrame() {
-    registry_.advanceFrame(); // F16 R7 (third closing review, item 2): the frame drains of --debug-pipeline-delay
+    registry_.advanceFrame(); // the frame drains of --debug-pipeline-delay
     return drain();
 }
 

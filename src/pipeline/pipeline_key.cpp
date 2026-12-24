@@ -16,7 +16,7 @@ namespace phosphor::pipe {
 //                | f (float, "0x" + 8 hex digits of the bit pattern)
 //   outputs    comma separated, only used attachments:
 //              "o<i>=unspecialized" or "o<i>=<rg::formatName>/<none|over>/<mask hex>"
-// F16 (ticket 07): `|ib<N>` is appended at the very end (after |icb and |linked=), only when the descriptor declares an explicit
+// `|ib<N>` is appended at the very end (after |icb and |linked=), only when the descriptor declares an explicit
 // imageblock sample length N != 0, so every existing key and the committed harvest are unchanged.
 std::string canonicalString(const PipelineDesc& desc) {
     std::string s;
@@ -94,7 +94,7 @@ std::string canonicalString(const PipelineDesc& desc) {
         for (const auto& name : desc.linkedFunctions)
             s += std::to_string(name.size()) + ":" + name;
     }
-    // F16 (ticket 07): only pipelines of an explicit-imageblock pass carry the suffix, so every other key is unchanged.
+    // Only pipelines of an explicit-imageblock pass carry the suffix, so every other key is unchanged.
     if (desc.imageblockSampleLength != 0) s += "|ib" + std::to_string(desc.imageblockSampleLength);
     return s;
 }

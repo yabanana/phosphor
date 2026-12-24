@@ -36,7 +36,7 @@ std::string formatPipelineStats(const PipelineStats& s) {
 }
 
 std::string pipelineStatsJson(const PipelineStats& s, const PipelineStats* atStart) {
-    // closure attempt 7 (WP EXCL): null when no fallback object was ever used
+    // null when no fallback object was ever used
     char lastFallback[24] = "null";
     if (s.fallbackDraws > 0) std::snprintf(lastFallback, sizeof(lastFallback), "%llu", static_cast<unsigned long long>(s.lastFallbackFrame));
     char buf[768];
@@ -198,7 +198,7 @@ u32 PipelineRegistry::drain() {
         std::swap(queue_, drained_); // drained_ is empty here; both keep their capacity
     }
     u32 changed = 0;
-    // F16 R7 (third closing review, item 2): the delayed completions due at this frame drain (or whose entry a wait expedited) first,
+    // The delayed completions due at this frame drain (or whose entry a wait expedited) first,
     // in arrival order; the rest stay held.  Waits drain without advancing the frame, so they publish only expedited entries early.
     if (!delayed_.empty()) {
         size_t kept = 0;
@@ -215,7 +215,7 @@ u32 PipelineRegistry::drain() {
             delayChosen_(entries_[c.handle].desc)) {
             delayed_.push_back(Delayed{c, frame_ + delayFrames_});
             ++delayedTotal_;
-            // F16.46 (WP UNION) review round 2 (D2): which pipelines the debug delay held (the owner-delay rigs list the non-owner ones).
+            // The rigs of the debug delay read from this line which pipelines it held.
             LOG_INFO("PIPELINE-DELAY held '%s' until frame drain %llu", entries_[c.handle].desc.label.c_str(),
                      static_cast<unsigned long long>(frame_ + delayFrames_));
             continue;

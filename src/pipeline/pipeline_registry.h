@@ -90,7 +90,7 @@ struct PipelineStats {
 ///  fallbacks F (draws D) | failures E | reloads L (failed K) | compile retries N"
 [[nodiscard]] std::string formatPipelineStats(const PipelineStats& stats);
 /// JSON object with every field (embedded in the benchmark report).
-/// `atStart` (F15.2): the counters when the measured frames started; the JSON then also carries "measured" (the deltas since:
+/// `atStart`: the counters when the measured frames started; the JSON then also carries "measured" (the deltas since:
 /// requests, archiveMisses, compilerCalls, fallbackDraws, renderThreadCompiles), the budget numbers of warm runs.
 [[nodiscard]] std::string pipelineStatsJson(const PipelineStats& stats, const PipelineStats* atStart = nullptr);
 
@@ -132,12 +132,11 @@ public:
     [[nodiscard]] u32  pendingGeneration() const { return pendingGeneration_; }
 
     /// Count an encode that used a fallback object (stats only).  `site` names the serving code for the opt-in trace
-    /// (PHOSPHOR_TRACE_FALLBACK_USE=1 logs every use with its site: battery attempt 4 diagnosis, like PHOSPHOR_TRACE_GPU_ALLOCATIONS).
+    /// (PHOSPHOR_TRACE_FALLBACK_USE=1 logs every use with its site, like PHOSPHOR_TRACE_GPU_ALLOCATIONS).
     void noteFallbackUse(const char* site = nullptr);
     /// The index of the frame being encoded (MetalContext::Frame::index, the index of --capture-linear-frame and of the particle
     /// steps): noteFallbackUse records it as PipelineStats::lastFallbackFrame, so a tool judges the fallback draws of the frames
-    /// it captures, not of the whole run (closure attempt 7, WP EXCL: a key without --pipeline-sync draws its first frames with the
-    /// generic pipeline by design, F3).
+    /// it captures, not of the whole run: without --pipeline-sync the first frames draw with the generic pipeline by design.
     void setFrame(u64 frame) { encodeFrame_ = frame; }
     void recordRenderThreadCompile(float ms);
 
@@ -149,15 +148,11 @@ public:
         return stats_;
     }
 
-    /// F16 R7 (third closing review, item 2; --debug-pipeline-delay N): the completions of the entries `chosen` selects are published
+    /// TEST ONLY (--debug-pipeline-delay N, rejected with --pipeline-sync): the completions of the entries `chosen` selects are published
     /// `frames` frame drains late.  A frame drain is a drain() after advanceFrame() (PipelineCache::beginFrame); a completion drained
-    /// at frame f is published by the drain of frame f + frames, in arrival order, before that drain's own completions.  A wait publishes
-    /// at once: expedite(h) (PipelineCache::waitReady / waitFinal) and expediteAll() (waitAllReady / waitAllFinal) exempt the entries
-    /// from the delay from then on, so a scene load never waits on it.  The exemption is per entry and never inherited: expediteAll()
-    /// marks the entries that exist at the call (the ones the waiting load requested or found), an entry added later starts with
-    /// `expedited` false and is delayed like any other run-time request (R7 residual review; doctest "expediteAll exempts only the
-    /// entries that exist").  Rejected with --pipeline-sync (launch options).  Host-only and deterministic (no timing involved): a test hook
-    /// that makes a run-time compile visible no earlier than `frames` frames after the frame its result arrived.  0 (default): off.
+    /// at frame f is published by the drain of frame f + frames, in arrival order, before that drain's own completions.  A wait must not
+    /// wait on the delay: expedite(h) and expediteAll() exempt the entries that exist at the call from then on, an entry added later is
+    /// delayed like any other run-time request.  0 (default): off.
     using DelayChosenFn = bool (*)(const PipelineDesc&);
     void setPublishDelay(u32 frames, DelayChosenFn chosen) {
         delayFrames_ = frames;
@@ -206,7 +201,7 @@ private:
     u32 pendingGeneration_ = 0;
     u32 lastIssued_        = 0;      // highest generation number handed out
     mutable PipelineStats stats_; // stats() folds in compileRetries_
-    u64 encodeFrame_ = 0;         // setFrame (the encoded frame index; frame_ below counts R7's frame drains)
+    u64 encodeFrame_ = 0;         // setFrame (the encoded frame index; frame_ below counts the frame drains)
     std::atomic<u32> compileRetries_{0};
 
     ReleaseFn releaseFn_  = nullptr;
@@ -216,7 +211,7 @@ private:
     std::vector<Completion> queue_;   // reserved; swapped with drained_ in drain()
     std::vector<Completion> drained_;
 
-    // F16 R7 (third closing review, item 2): setPublishDelay
+    // setPublishDelay
     u32 delayFrames_ = 0;
     DelayChosenFn delayChosen_ = nullptr;
     u64 frame_ = 0, delayedTotal_ = 0;

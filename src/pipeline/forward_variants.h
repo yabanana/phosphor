@@ -27,7 +27,7 @@ namespace phosphor::pipe::forward {
 //   LIGHT_TYPES  uint 1..7  bitmask of light types present (1 dir, 2 point, 4 spot)
 //   EMISSIVE     bool       any material with a non-zero emissive factor
 //   DEBUG_MODE   uint 0..2  FrameConstants::debugMode (F1/F2/F3 keys)
-// => 7 * 2 * 3 = 42 variants.  Per-material (per-draw) variants are F15.
+// => 7 * 2 * 3 = 42 variants.  The material features are a reserved constant.
 //
 // A reserved constant (gen::kSaltConstantIndex, uint) is declared too:
 // --pipeline-salt sets it on specialised variants so the OS shader cache
@@ -65,7 +65,7 @@ struct Variant {
 /// features request exactly the pre-F15 pipelines).  Any other mask appends constant 22 (an
 /// existing constant 22 is replaced).
 [[nodiscard]] PipelineDesc withMaterialFeatures(const PipelineDesc& desc, u32 mask);
-/// F15.2 (ticket 21): the visibility resolve kernels of a scene with material features come from the exact-maths copy of the module
+/// The visibility resolve kernels of a scene with material features come from the exact-maths copy of the module
 /// (shaders/material_passes_exact.metal, namespace phx_exact): "visibility_resolve" -> "phx_exact::visibility_resolve", likewise the lit
 /// kernel; any other name is returned unchanged.  Both the class pipelines and the all-lobes pipeline use it, so they are bit-identical.
 [[nodiscard]] std::string exactModuleKernel(const std::string& name);
@@ -89,9 +89,9 @@ void setDecalCorruption(u32 corrupt);
 /// `desc` with VERTEX_COLOR = 1 and its stages renamed to their vertex-colour twins: the per-vertex colour stream (COLOR_0) is read and
 /// multiplied into the base colour.
 [[nodiscard]] PipelineDesc withVertexColor(const PipelineDesc& desc);
-/// The decal module (shaders/material_passes_decals.metal, namespace phx_decal): the kernels of ticket 38b1 live there only.
+/// The decal module (shaders/material_passes_decals.metal, namespace phx_decal): the kernels that apply decals live there only.
 inline constexpr std::string_view kDecalModulePrefix = "phx_decal::";
-/// The exact-decal module (shaders/material_passes_exact_decals.metal, namespace phx_exact_decal, F16 ticket 38b2): the exact-maths copy of the
+/// The exact-decal module (shaders/material_passes_exact_decals.metal, namespace phx_exact_decal): the exact-maths copy of the
 /// resolve kernels with the decal blocks.  Feature scenes and every class bin resolve there once decals are applied.
 inline constexpr std::string_view kExactDecalModulePrefix = "phx_exact_decal::";
 /// `phx_exact::visibility_resolve` / `..._lit_resolve` (feature scenes, every class bin) map to the exact-decal module; the plain resolve
@@ -101,13 +101,13 @@ inline constexpr std::string_view kExactDecalModulePrefix = "phx_exact_decal::";
 [[nodiscard]] std::string decalModuleKernel(const std::string& name);
 /// `desc` with constant 29 = DECALS_APPLY (an existing constant 29 is replaced in place, the order of the other constants is kept) and
 /// its functions mapped into the decal module: a single kernel through decalModuleKernel; a Render descriptor whose stages are an
-/// indexed-overflow pair (F16 ticket 38c: `forward_surface_vs[_vc]` with `forward_surface_[lit_]fs`, `forward_di_receiver_fs`,
+/// indexed-overflow pair (`forward_surface_vs[_vc]` with `forward_surface_[lit_]fs`, `forward_di_receiver_fs`,
 /// `forward_di_receiver_guide[_norog]_fs` of the same suffix, no third or linked function) gets BOTH stages prefixed with `phx_decal::`.
 /// Anything else with a second or third function or a linked function throws std::logic_error: a pipeline takes all its functions from
-/// one module (F7 / F8: metal-tt cannot relocate private metadata between material modules).  The label is unchanged.
+/// one module (metal-tt cannot relocate private metadata between material modules).  The label is unchanged.
 /// The guides-kernel twin phx_decal::material_lighting_guides also gets the debug bit of setDecalCorruption.
 [[nodiscard]] PipelineDesc withDecals(const PipelineDesc& desc);
-/// F16 ticket 38b2: the descriptor FeaturePipelines serves for a served mask: MATERIAL_FEATURES = mask & ALL through withMaterialFeatures,
+/// The descriptor FeaturePipelines serves for a served mask: MATERIAL_FEATURES = mask & ALL through withMaterialFeatures,
 /// then TEXTURE_TRANSFORM, VERTEX_COLOR and, last, DECALS (the module rename follows the exact-module rename and the vertex-colour twins).
 [[nodiscard]] PipelineDesc servedDesc(const PipelineDesc& desc, u32 mask);
 
