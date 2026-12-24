@@ -119,7 +119,7 @@ class Machine:
                       "{CORPUS}": str(corpus), "{PLANS}": str(plans)}
         self.env = {k: v for k, v in os.environ.items() if k not in ("F16_HEAVY_LOCK_WEIGHT", "PHOSPHOR_GPU_LOCK_HELD")}
         self.env.update(F16_GPU_LOCK_FILE=str(self.lock), F16_GPU_LOCK_PS_FILE=str(self.ps), F16_GPU_LOCK_POLL="0.05",
-                        KHRONOS_CORPUS_DIR=str(corpus))
+                        KHRONOS_CORPUS_DIR=str(corpus), TMPDIR=str(folder))
 
     def arguments(self, line):
         return [self.words.get(word, word) for word in line.split()]

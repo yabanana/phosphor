@@ -15,6 +15,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -71,8 +72,7 @@ def main(argv=None):
     parser.add_argument("--only", action="append", default=[])
     args = parser.parse_args(argv)
     binary = args.binary.resolve()
-    tmp = pathlib.Path("/tmp") / f"f15-export-manifests-{__import__('os').getpid()}"
-    tmp.mkdir(parents=True)
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="f15-export-manifests-"))
     skipped, chess, corpus = [], [], []
     with gpu_lock.hold(blocking=False):
         for scenario in CHESS_SCENARIOS:
