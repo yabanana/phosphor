@@ -3,12 +3,17 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <random>
 #include <string>
 #include <vector>
 
 using namespace phosphor;
+
+// Allocation counter of the test binary, defined in test_worker_pool.cpp.
+extern std::atomic<bool> g_countAllocs;
+extern std::atomic<u64>  g_allocs;
 
 namespace {
 
@@ -171,8 +176,8 @@ TEST_CASE("tlsf: randomized allocate/free keeps every invariant") {
     CHECK(a.stats().usedBytes == 0);
 }
 
-TEST_CASE("tlsf: no metadata growth in steady state") {
-    // After warm-up, alloc/free cycles reuse node slots (O7 for the CPU side).
+TEST_CASE("tlsf: the system allocator is not used in steady state") {
+    // After warm-up, alloc/free cycles reuse node slots.
     TlsfAllocator a(64 << 20);
     std::vector<TlsfAllocator::Allocation> live;
     auto cycle = [&] {
@@ -181,9 +186,11 @@ TEST_CASE("tlsf: no metadata growth in steady state") {
         live.clear();
     };
     cycle();
-    const size_t nodes = a.metadataNodeCount();
+    g_allocs.store(0);
+    g_countAllocs.store(true);
     for (int i = 0; i < 10000; ++i) cycle();
-    CHECK(a.metadataNodeCount() == nodes);
+    g_countAllocs.store(false);
+    CHECK(g_allocs.load() == 0);
     CHECK(a.stats().usedBytes == 0);
     CHECK(a.stats().freeBlockCount == 1);
     requireValid(a);
