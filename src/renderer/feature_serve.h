@@ -55,11 +55,4 @@ struct FeatureServeState {
     return FeatureServe::Base;
 }
 
-/// The union-keyed owners' readiness of one pipeline: final, never final (a failed compile -- the gate stops waiting, the frames serve
-/// the counted fallback as before), or usable under --debug-flexible-pipelines (a final object never replaces the flexible one).  An
-/// invalid handle (not requested yet) is not ready.
-[[nodiscard]] inline bool unionPipelineReady(bool valid, bool isFinal, bool failed, bool fallbackOnlyUsable) {
-    return valid && (isFinal || failed || fallbackOnlyUsable);
-}
-
 } // namespace phosphor

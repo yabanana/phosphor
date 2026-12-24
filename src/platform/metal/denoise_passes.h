@@ -29,7 +29,7 @@ public:
     /// selects once the lobe guide of a scene whose featured materials are all routed at the load appears (a run-time activation).
     void prewarmLobe(u32 featureMask);
     /// Requests (never waits for) the five specular lobe kernels of `featureMask` (0: nothing) and answers whether each
-    /// is ready (renderer/feature_serve.h unionPipelineReady): the target union of a held delta (Engine::f16UnionOwnersReady).
+    /// is ready (PipelineCache::gateReady): the target union of a held delta (Engine::f16UnionOwnersReady).
     bool lobeReady(u32 featureMask);
     void bindFrame(MetalGraphExecutor&);
     [[nodiscard]] u64 version() const;

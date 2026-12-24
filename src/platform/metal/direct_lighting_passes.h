@@ -53,7 +53,7 @@ public:
     void setSubsurfaceWalk(bool active);
     /// F16.46 (WP UNION): requests (never serves, never waits for) the union-keyed pipelines prepare serves for the pipeline union `target`
     /// (a held delta's, Engine::f16UnionOwnersReady): the guide producers (both guide forms the target may take), the ReSTIR or cluster lobe
-    /// kernels and the target receiver.  Whether each is ready (renderer/feature_serve.h unionPipelineReady).
+    /// kernels and the target receiver.  Whether each is ready (PipelineCache::gateReady).
     bool unionPipelinesReady(const SceneStore& store, u32 target);
     /// --debug-lobe-guide: reads back the slot's guide and DI surfaces (frame complete) and compares them with the CPU
     /// reconstruction; prints the LOBE-GUIDE line; false = FAIL.

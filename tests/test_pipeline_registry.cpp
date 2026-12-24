@@ -148,6 +148,26 @@ TEST_CASE("registry: failed final keeps the fallback") {
     CHECK_FALSE(f.reg.failed(h));
 }
 
+TEST_CASE("registry: an entry is settled when no later completion serves the frame better") {
+    Fixture f;
+    const PipelineHandle compiling = f.addEntry(1), onFallback = f.addEntry(2), final = f.addEntry(3), failed = f.addEntry(4), failedOnFallback = f.addEntry(5);
+    f.post(onFallback, f.obj(0), true);
+    f.post(final, f.obj(1), false);
+    f.post(failed, nullptr, false);
+    f.post(failedOnFallback, f.obj(2), true);
+    f.post(failedOnFallback, nullptr, false);
+    f.reg.drain();
+    for (const bool fallbackOnly : {false, true}) {
+        CAPTURE(fallbackOnly);
+        CHECK_FALSE(f.reg.settled(compiling, fallbackOnly));
+        CHECK(f.reg.settled(onFallback, fallbackOnly) == fallbackOnly);
+        CHECK(f.reg.settled(final, fallbackOnly));
+        CHECK(f.reg.settled(failed, fallbackOnly));
+        CHECK(f.reg.settled(failedOnFallback, fallbackOnly));
+        CHECK_FALSE(f.reg.settled(INVALID_PIPELINE, fallbackOnly));
+    }
+}
+
 TEST_CASE("registry: stale generation completions are released") {
     Fixture f;
     const PipelineHandle h = f.addEntry(1);
@@ -249,8 +269,10 @@ TEST_CASE("registry: a second reload supersedes a pending one") {
     const u32 g2 = f.reg.beginGeneration();
     CHECK(f.releasedCount(0) == 1); // staged for the first reload
     CHECK(f.reg.stats().reloadFailures == 0);
+    f.post(a, f.obj(3), false, g); // the first reload's job ends late: its object does not stand for the second reload's
     f.post(b, f.obj(1), false, g2);
     f.reg.drain();
+    CHECK(f.releasedCount(3) == 1);
     CHECK(f.reg.reloadPending());
     f.post(a, f.obj(2), false, g2);
     f.reg.drain();

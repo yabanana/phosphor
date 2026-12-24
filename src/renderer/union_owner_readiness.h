@@ -18,7 +18,7 @@
 //
 // Each owner's unionPipelinesReady derives its inputs from its options and state, then runs the body below with its PipelineCache: the
 // pipelines a frame at the target union serves are requested (never served: no fallback use is counted) and the owner is ready only when
-// every one of them is final, failed or usable under --debug-flexible-pipelines (unionPipelineReady).  The bodies are templates on the
+// every one of them is final, failed or usable under --debug-flexible-pipelines (PipelineCache::gateReady).  The bodies are templates on the
 // cache, so tests/test_union_owner_readiness.cpp drives them on the CPU with a fake cache: every pipeline requested for the target is
 // awaited (one not final -> not ready) and the masks are the target's.  The descriptor builders (lighting::kernel, the owners' compute /
 // fallback / receiver / raster descriptors) stay in the Metal owners and come in as callbacks.
@@ -91,11 +91,6 @@ struct VisibilityMasks {
 inline constexpr UnionKernel kShadowTemporal{1, "shadow_temporal"};
 inline constexpr const char* kShadowSunGlass = "shadow_sun_rt"; // the full sun kernel of transmitted casters
 
-template <typename Cache>
-[[nodiscard]] bool handleReady(const Cache& cache, pipe::PipelineHandle h, bool valid = true) {
-    return unionPipelineReady(valid, cache.isFinal(h), cache.failed(h), cache.fallbackOnlyUsable(h));
-}
-
 /// SceneRenderer: prepareFrame's forward serve, the same slot and union-0 descriptor (the variant it chose last).  `encoded` false (the
 /// visibility path, review round 1 R5): the forward pass is never encoded, nothing is served, nothing is asked or waited for.
 template <typename Cache>
@@ -121,7 +116,7 @@ bool meshAlphaReady(Cache& cache, bool visibility, u32 target, std::array<pipe::
         handle = cache.request(vertexColor ? pipe::forward::withVertexColor(desc) : desc);
         onRequest(vertexColor, textureTransform);
     }
-    return handleReady(cache, handle);
+    return cache.gateReady(handle);
 }
 
 template <typename Cache, typename Kernel>
@@ -182,7 +177,7 @@ bool directLightingReady(Cache& cache, FeaturePipelines& features, const DirectL
         ready = kernelReady(cache, features, kLightingGuides, shadeUnion | (in.decalsApplied ? FEATURE_UNION_DECALS : 0u), kernel) && ready;
         const u32 receiverMask = shadeUnion | (in.decalsApplied && !in.overflowNoMarker ? FEATURE_UNION_DECALS : 0u);
         if (receiverMask != 0u) // the receiver of prepare's receiverMask (requestReceiver: its descriptor)
-            ready = handleReady(cache, requestReceiver(receiverMask)) && ready;
+            ready = cache.gateReady(requestReceiver(receiverMask)) && ready;
     }
     // The DI lobe kernels keep the full lobe union (prepare's kernelUnion).
     if (in.restir)
@@ -241,7 +236,7 @@ bool visibilityReady(Cache& cache, FeaturePipelines& features, const VisibilityU
     if (walkPossible && transmittedShadowCasters(lobes, in.transparencyEffective, in.blendedInstances,
                                                  in.transparencyEffective ? in.heldBlendInstances : 0u)) {
         if (walkGlass == pipe::INVALID_PIPELINE) walkGlass = cache.request(walkGlassDesc());
-        const bool walkReady = handleReady(cache, walkGlass);
+        const bool walkReady = cache.gateReady(walkGlass);
         if (!walkReady && transmissionWaiting != nullptr) *transmissionWaiting |= WAIT_WALK_GLASS;
         ready = walkReady && ready;
     }
@@ -260,7 +255,6 @@ bool shadowReady(Cache& cache, TransmissionPipelines& transmit, const ShadowUnio
                  std::array<pipe::PipelineHandle, 4>& receiverVariants, pipe::PipelineHandle& sunGlass, ReceiverDesc&& receiverDesc, Kernel&& kernel,
                  u32* transmissionWaiting = nullptr) {
     bool ready = true;
-    const auto readyOf = [&](pipe::PipelineHandle h) { return handleReady(cache, h, h != pipe::INVALID_PIPELINE); };
     const bool tt = (target & FEATURE_UNION_TEXTURE_TRANSFORM) != 0u, vc = (target & FEATURE_UNION_VERTEX_COLOR) != 0u;
     if (tt || vc) {
         const u32 k = (tt ? 1u : 0u) | (vc ? 2u : 0u); // prepare's receiver variant of the target's markers
@@ -269,7 +263,7 @@ bool shadowReady(Cache& cache, TransmissionPipelines& transmit, const ShadowUnio
             if (vc) d = pipe::forward::withVertexColor(d);
             receiverVariants[k] = cache.request(d);
         }
-        ready = readyOf(receiverVariants[k]) && ready;
+        ready = cache.gateReady(receiverVariants[k]) && ready;
     }
     const bool temporalReady =
         transmit.prewarmReady(cache, kShadowTemporal.slot, (target & MATERIAL_FEATURE_TRANSMISSION) != 0u,
@@ -279,7 +273,7 @@ bool shadowReady(Cache& cache, TransmissionPipelines& transmit, const ShadowUnio
     if (in.sunConsumer &&
         transmittedShadowCasters(target & MATERIAL_FEATURES_ALL, in.effective, in.blendedInstances, in.effective ? in.heldBlendInstances : 0u)) {
         if (sunGlass == pipe::INVALID_PIPELINE) sunGlass = cache.request(kernel(kShadowSunGlass, true)); // prewarmCoverageSun(false)
-        const bool sunReady = readyOf(sunGlass);
+        const bool sunReady = cache.gateReady(sunGlass);
         if (!sunReady && transmissionWaiting != nullptr) *transmissionWaiting |= WAIT_SHADOW_SUN_RT;
         ready = sunReady && ready;
     }

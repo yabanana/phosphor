@@ -33,7 +33,6 @@ struct FakeCache {
     }
     [[nodiscard]] virtual bool isFinal(pipe::PipelineHandle h) const { return h < descs.size() && h != missing && h != broken; }
     [[nodiscard]] bool failed(pipe::PipelineHandle h) const { return h < descs.size() && h == broken; }
-    [[nodiscard]] bool fallbackOnlyUsable(pipe::PipelineHandle) const { return false; }
     [[nodiscard]] bool gateReady(pipe::PipelineHandle h) const { return isFinal(h) || failed(h); }
     [[nodiscard]] bool available(pipe::PipelineHandle h) const { return isFinal(h); }
     [[nodiscard]] bool featureLastFinal() const { return true; }

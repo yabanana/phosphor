@@ -1766,10 +1766,9 @@ bool frameTermHolds(const std::string& body) { return !body.empty() && countOf(b
 } // namespace
 
 TEST_CASE("F16.46 (WP UNION) review round 3 (LIT): every BLEND-gate pipeline term is final, failed or usable; the frame stays final-only") {
-    // The cache's rule is the owners' (renderer/feature_serve.h unionPipelineReady, its truth table in test_visibility_feature_union.cpp).
+    // The rule itself is PipelineRegistry::settled, tested in test_pipeline_registry.cpp.
     const std::string cache = codeOf("src/platform/metal/pipeline_cache.h");
-    CHECK(countOf(cache, "[[nodiscard]]boolgateReady(pipe::PipelineHandleh)const{"
-                         "returnunionPipelineReady(true,isFinal(h),failed(h),fallbackOnlyUsable(h));}") == 1u);
+    CHECK(countOf(cache, "[[nodiscard]]boolgateReady(pipe::PipelineHandleh)const{returnregistry_.settled(h,options_.fallbackOnly);}") == 1u);
     for (const GateTerm& t : gateTerms()) {
         CAPTURE(t.head);
         const std::string code = codeOf(t.file);

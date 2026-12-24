@@ -50,7 +50,7 @@ public:
     [[nodiscard]] GPUShadowCounters counters(u32 slot) const;
     /// F16.46 (WP UNION): requests (never serves, never waits for) the union-keyed pipelines prepare serves for the pipeline union `target`
     /// (a held delta's, Engine::f16UnionOwnersReady): the receiver variant of its markers and the
-    /// full-payload temporal and sun kernels of a transmissive target; whether each is ready (renderer/feature_serve.h unionPipelineReady).
+    /// full-payload temporal and sun kernels of a transmissive target; whether each is ready (PipelineCache::gateReady).
     bool unionPipelinesReady(const SceneStore& store, u32 target, u32* transmissionWaiting = nullptr); // review round 2 (D2): the mask
     /// F16 ticket 18a (R7 hook of ticket 22's readiness set): no RT sun kernel exists (no --shadows rt), or the last prepareFrame requested no
     /// blended caster or served the full-payload sun kernel (false before the first prepareFrame).

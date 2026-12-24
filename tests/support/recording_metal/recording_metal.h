@@ -82,8 +82,7 @@ class PipelineCache {
     [[nodiscard]] const MTL::ComputePipelineState* compute(pipe::PipelineHandle h) const { return &states_.at(h); }
     [[nodiscard]] bool isFinal(pipe::PipelineHandle) const { return true; }
     [[nodiscard]] bool available(pipe::PipelineHandle) const { return true; }
-    [[nodiscard]] bool failed(pipe::PipelineHandle) const { return false; }
-    [[nodiscard]] bool fallbackOnlyUsable(pipe::PipelineHandle) const { return false; }
+    [[nodiscard]] bool gateReady(pipe::PipelineHandle) const { return true; }
     [[nodiscard]] bool featureLastFinal() const { return false; }
     void noteFallbackUse(const char*) {}
     void waitReady(pipe::PipelineHandle) {}

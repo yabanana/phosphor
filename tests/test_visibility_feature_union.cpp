@@ -2815,12 +2815,6 @@ TEST_CASE("F16.46 (WP UNION): the feature serve rules -- a final superset serves
     CHECK(allLobesServes(COAT | SHEEN, 0u));
     CHECK_FALSE(allLobesServes(COAT, MATERIAL_FEATURE_TRANSMISSION));
     CHECK(allLobesServes(COAT | TRANS, MATERIAL_FEATURE_TRANSMISSION));
-    // unionPipelineReady: final, failed (liveness: the gate stops waiting) or usable under --debug-flexible-pipelines; never unrequested.
-    CHECK(unionPipelineReady(true, true, false, false));
-    CHECK(unionPipelineReady(true, false, true, false));
-    CHECK(unionPipelineReady(true, false, false, true));
-    CHECK_FALSE(unionPipelineReady(true, false, false, false));
-    CHECK_FALSE(unionPipelineReady(false, true, true, true));
 }
 
 TEST_CASE("F16 R7 residual review (second re-review, INFO): the routed half's composition -- BLEND forms only when a BLEND frame is reachable") {

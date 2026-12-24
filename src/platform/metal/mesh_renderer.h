@@ -114,7 +114,7 @@ public:
     /// alpha).  Called by loadScene; returns the number of pipelines it waited for (0, 1).
     u32 prewarmAlphaVariants(bool vertexColor, bool textureTransform);
     /// F16.46 (WP UNION): requests (never serves, never waits for) the visibility alpha pipeline prepareFrame selects for the markers of
-    /// the pipeline union `target` (a held delta's, Engine::f16UnionOwnersReady) and answers whether it is ready (unionPipelineReady).
+    /// the pipeline union `target` (a held delta's, Engine::f16UnionOwnersReady) and answers whether it is ready (PipelineCache::gateReady).
     bool unionPipelinesReady(u32 target);
     /// Frame: capacities, parameters into the frame ring, bindings, variant.
     /// After SceneRenderer::prepareFrame (uses its constants/lights addresses).

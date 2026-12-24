@@ -73,7 +73,7 @@ public:
         std::string harvestPath;          // non-empty: record descriptors
         bool        sync           = false;
         bool        interactiveQos = false; // negative control
-        bool        fallbackOnly   = false; // debug: never apply final objects
+        bool        fallbackOnly   = false; // debug: a fallback, once there, is never replaced
         u32         debugXpcFail   = 0;     // debug: first N compile attempts fail with a synthetic XPC interruption
         bool        specularMs     = false; // --specular-ms: shading pipelines (forward_*, resolve) get SPECULAR_MS = 1 (variants.def)
         // --debug-pipeline-delay N: the entries `publishDelayChosen` selects publish their
@@ -106,7 +106,7 @@ public:
     /// Block until every requested entry is usable (fallback or final); throws
     /// if one failed without a fallback.  Startup only.
     void waitAllReady();
-    /// Block until every requested entry has its final object (or failed).
+    /// Block until every requested entry is settled (gateReady).
     void waitAllFinal();
     /// --debug-pipeline-delay: the counts of the exit line.
     [[nodiscard]] u64    delayedCompletions() const { return registry_.delayedCompletions(); }
@@ -118,15 +118,9 @@ public:
     [[nodiscard]] bool featureLastFinal() const { return options_.featureLastFinal; }
     /// True when the entry's compilation failed (no final object will come); an out-of-range handle is not failed.
     [[nodiscard]] bool failed(pipe::PipelineHandle h) const { return registry_.failed(h); }
-    /// Under fallbackOnly (--debug-flexible-pipelines) the final object never replaces the fallback: a usable object settles the entry.
-    [[nodiscard]] bool fallbackOnlyUsable(pipe::PipelineHandle h) const { return options_.fallbackOnly && registry_.get(h) != nullptr; }
-    /// The entry is settled, no later completion serves the frame better: the rule of the waits, of the BLEND gate and of the union
-    /// owners (renderer/feature_serve.h unionPipelineReady).  Final, failed (the frame serves what it serves for a missing pipeline), or
-    /// usable under fallbackOnly, where a final-only pipeline -- compute, explicit imageblock -- is final too.  A handle that was never
-    /// requested is none of the three.
-    [[nodiscard]] bool gateReady(pipe::PipelineHandle h) const {
-        return unionPipelineReady(true, isFinal(h), failed(h), fallbackOnlyUsable(h));
-    }
+    /// The rule of the waits, of the BLEND gate and of the union owners (renderer/union_owner_readiness.h): the entry is settled, and a
+    /// frame serves what it serves for a missing pipeline when it failed.
+    [[nodiscard]] bool gateReady(pipe::PipelineHandle h) const { return registry_.settled(h, options_.fallbackOnly); }
     /// True when the handle has an object to bind now (final or a fallback).
     /// Compute pipelines have no fallback object: until they compile this is false.
     [[nodiscard]] bool available(pipe::PipelineHandle h) const { return registry_.get(h) != nullptr; }

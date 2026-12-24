@@ -127,6 +127,10 @@ bool PipelineRegistry::failed(PipelineHandle h) const {
     return h < entries_.size() && entries_[h].failed && !entries_[h].final;
 }
 
+bool PipelineRegistry::settled(PipelineHandle h, bool fallbackOnly) const {
+    return isFinal(h) || failed(h) || (fallbackOnly && get(h) != nullptr);
+}
+
 void PipelineRegistry::noteFallbackUse(const char* site) {
     ++stats_.fallbackDraws;
     stats_.lastFallbackFrame = encodeFrame_;

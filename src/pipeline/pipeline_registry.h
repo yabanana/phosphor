@@ -120,6 +120,9 @@ public:
     [[nodiscard]] bool                isFinal(PipelineHandle h) const;
     /// The final compile failed and no final object is held; a fallback, if any, keeps serving.
     [[nodiscard]] bool                failed(PipelineHandle h) const;
+    /// No later completion serves the frame better: the entry is final or failed, or holds a fallback that `fallbackOnly`
+    /// (--debug-flexible-pipelines) never replaces.  An unknown handle is not settled.
+    [[nodiscard]] bool                settled(PipelineHandle h, bool fallbackOnly) const;
 
     /// Apply the queued completions (see the class comment).  Returns how many
     /// entries changed the object they serve.

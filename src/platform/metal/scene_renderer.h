@@ -174,7 +174,7 @@ public:
     [[nodiscard]] u32 forwardVariantIndex() const { return variantIndex_; }
     /// F16.46 (WP UNION): requests (never serves, never waits for) the forward pipeline prepareFrame serves for the pipeline union
     /// `target` (the last frame's variant; a held delta's target, Engine::f16UnionOwnersReady) and answers whether it is ready
-    /// (renderer/feature_serve.h unionPipelineReady).  prepareFrame serves it on every path, so its fallback use counts on the visibility
+    /// (PipelineCache::gateReady).  prepareFrame serves it on every path, so its fallback use counts on the visibility
     /// path too.
     bool unionPipelinesReady(u32 target);
     /// F15.1: feature union of the frame's scene (SceneStore::featureUnion), for the other renderers.
