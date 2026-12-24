@@ -281,6 +281,21 @@ TEST_CASE("GpuMemory: a category that crosses a level of its budget warns once, 
     }
 }
 
+TEST_CASE("GpuMemory: a parent released before its view keeps its memory until the view is gone") {
+    Rig rig;
+    const u64 used = rig.usedInHeaps();
+    MTL::Texture* parent = rig.memory.newTexture(textureOf(64, MTL::StorageModePrivate, MTL::TextureUsageShaderRead), Category::Other, "Parent");
+    MTL::Texture* view = rig.memory.newTextureView(parent, MTL::PixelFormatRGBA8Unorm, MTL::TextureType2D, ONE, ONE, Category::Other, "View");
+    const u64 usedWithIt = rig.usedInHeaps();
+    REQUIRE(usedWithIt > used);
+    rig.memory.release(parent, Category::Other);
+    rig.context.collectGarbage();
+    CHECK(rig.usedInHeaps() == usedWithIt);
+    rig.memory.release(view, Category::Other);
+    rig.context.collectGarbage();
+    CHECK(rig.usedInHeaps() == used);
+}
+
 TEST_CASE("GpuMemory: any sequence of creations and releases ends with no byte, no object and no entry left") {
     const int objects = host_metal::objects;
     for (u32 seed = 0; seed < 40; ++seed) {
@@ -350,7 +365,9 @@ TEST_CASE("GpuMemory: any sequence of creations and releases ends with no byte, 
             rig.context.collectGarbage();
             m.trimEmptyHeaps(false);
             CHECK(host_metal::resident.size() == resident); // with the page of the offscreen targets
-            CHECK(countOf(taken(), "while resident") == 0);
+            const auto lines = taken();
+            CHECK(countOf(lines, "while resident") == 0);
+            CHECK(countOf(lines, "#0 evicted") == 0); // an object that is in no set
         }
         CHECK(host_metal::objects == objects);
         CHECK(host_metal::resident.empty());
@@ -384,7 +401,9 @@ TEST_CASE("MetalContext: a released object first leaves the residency set, whoev
 
     rig.context.deferRelease(registered);
     for (u32 f = 0; f < 4; ++f) rig.frame();
-    CHECK(storyOf(taken(), registeredId) == "evicted. freed. ");
+    const auto lines = taken();
+    CHECK(storyOf(lines, registeredId) == "evicted. freed. ");
+    CHECK(countOf(lines, "residency committed") == 1); // the set keeps the object alive until then
     CHECK(rig.context.residency().stats(ResidencyClass::Static).allocations == resident - 1);
     CHECK(rig.context.residencyGeneration() == generation + 1);
 }
@@ -508,6 +527,16 @@ TEST_CASE("GpuTimestamps: an entry that the GPU did not write is not a time") {
     CHECK_FALSE(r.unitValid[1]);
     CHECK(r.sumMs == 2.0f);
     CHECK(r.spanMs == 2.0f);
+}
+
+TEST_CASE("GpuTimestamps: without a commit start on its queue no unit has a time") {
+    TimingRig rig;
+    rig.configure({unitOn(GFX), unitOn(GFX)});
+    rig.record(0, {{-1, GFX, 0}, {0, GFX, 8000}, {1, GFX, 9000}});
+    const auto r = rig.timestamps.resolve(0);
+    REQUIRE(r.valid);
+    CHECK(timesOf(r) == std::vector<float>{0.0f, 0.0f});
+    CHECK(r.spanMs == -1.0f);
 }
 
 TEST_CASE("GpuTimestamps: a frame recorded with a plan that was replaced is never resolved") {
