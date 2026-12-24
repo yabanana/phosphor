@@ -228,12 +228,34 @@ TEST_CASE("registry: hot reload abandoned on failure") {
     CHECK(f.reg.stats().reloadFailures == 1);
     const u32 g2 = f.reg.beginGeneration();
     CHECK(g2 > g);
-    f.post(a, f.obj(4), false, g2);
     f.post(b, f.obj(5), false, g2);
     f.reg.drain();
+    CHECK(f.reg.reloadPending()); // the abandoned result of a does not stand for the new one
+    f.post(a, f.obj(4), false, g2);
+    f.reg.drain();
+    CHECK(f.releasedCount(2) == 1);
     CHECK(f.reg.generation() == g2);
     CHECK(f.reg.get(a) == f.obj(4));
     CHECK(f.reg.stats().reloads == 1);
+}
+
+TEST_CASE("registry: a second reload supersedes a pending one") {
+    Fixture f;
+    const PipelineHandle a = f.addEntry(1);
+    const PipelineHandle b = f.addEntry(2);
+    const u32 g = f.reg.beginGeneration();
+    f.post(a, f.obj(0), false, g);
+    f.reg.drain();
+    const u32 g2 = f.reg.beginGeneration();
+    CHECK(f.releasedCount(0) == 1); // staged for the first reload
+    CHECK(f.reg.stats().reloadFailures == 0);
+    f.post(b, f.obj(1), false, g2);
+    f.reg.drain();
+    CHECK(f.reg.reloadPending());
+    f.post(a, f.obj(2), false, g2);
+    f.reg.drain();
+    CHECK(f.reg.generation() == g2);
+    CHECK(f.reg.get(a) == f.obj(2));
 }
 
 TEST_CASE("registry: entry added during a pending reload") {
