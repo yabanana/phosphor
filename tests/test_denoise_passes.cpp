@@ -290,6 +290,22 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
     CHECK(reused > 1000);
 }
 
+TEST_CASE("a larger frame after a smaller one releases no history") {
+    Rig rig(everySignal());
+    rig.inputs.lobeFeatures = MATERIAL_FEATURE_TRANSMISSION;
+    const auto restarts = [&](u32 view, u32 width) {
+        rig.frame.view  = view;
+        rig.frame.width = rig.frame.backingWidth = width;
+        return rig.draw().at(DENOISE_SIGNAL_SPECULAR).reset;
+    };
+    CHECK(restarts(0, 16));
+    rig.inputs.lobeGuide = true; // the specular history gets another layout, in new storage
+    CHECK(restarts(1, 8));
+    CHECK(restarts(0, 16));
+    CHECK_FALSE(restarts(1, 8));
+    CHECK_FALSE(restarts(0, 16));
+}
+
 // The epoch belongs to what the history holds, so preparing a frame does not consume a change.
 TEST_CASE("a specular history sees a change until a frame has written it") {
     Rig rig(everySignal());
@@ -364,5 +380,14 @@ TEST_CASE("the revision of each denoised signal covers the scene, the geometry a
         ".signalEpoch=signalEpoch}",
         "GeometryContentcontent{{f.scene,store.structureVersion(),materialRevision,p.generation()},rt?rt->geometryRevision():0,instanceRevision,nodeRevision,motionRevision};",
         "specularEpoch+=lastContent.specular!=content.specular;geometryEpoch+=lastContent!=content;lastContent=content;",
+    }));
+}
+
+TEST_CASE("the report names a probe source only when a kernel reads the probe") {
+    const auto reflection = test::source::withoutSpaces(test::source::read("src/platform/metal/reflection_passes.cpp"));
+    CHECK(test::source::inOrderOnce(reflection, {
+        "if(i.work.probe&&o.reflectionCaptureProbe)returni.rtCapture?\"actual-scene-rt\":\"actual-static-raster-unshadowed\";",
+        "if(i.work.probe&&!o.reflectionProbePath.empty())return\"cooked-linear-pfm\";",
+        "return\"analytic-environment\";",
     }));
 }
