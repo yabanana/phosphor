@@ -67,7 +67,7 @@ GRAZING_RIG = "ras-thin-smooth"
 GRAZING_ROUTED = 4                 # the four panes: transparency.raster_transport_instances
 GRAZING_MIN_INCIDENCE = 60.0       # degrees: below it the /grazing=1 field did not take effect (a sanity bound of the capture, not a gate)
 GRAZING_CENTRE_TOLERANCE = 1e-3    # m: a snapshot instance is pane k when its world translation is within this of the pane centre
-UNIT_QUAD_HALF = 0.5               # src/testbench/transparency_validation.cpp:1107 unitQuad(): the corners (+-0.5, +-0.5, 0) of the panes' mesh
+UNIT_QUAD_HALF = 0.5               # src/testbench/particle_validation.cpp unitQuad(): the corners (+-0.5, +-0.5, 0) of the panes' mesh
 MATERIAL_FEATURE_TRANSMISSION = 32  # 1u << 5 of the `feature_bits` of scene.json materials (src/renderer/gpu_types.h:96)
 # report.lighting fields published by the grazing report (src/diagnostics/bench_report.cpp:190-210): the flags the capture ran with
 GRAZING_LIGHTING_FIELDS = ("shadows", "direct", "gi", "reflections", "ao", "denoise_requested", "denoise_effective", "denoise_fallback",
