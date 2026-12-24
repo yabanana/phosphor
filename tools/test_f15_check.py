@@ -1276,7 +1276,8 @@ class BenchMirror(unittest.TestCase):
         self.assertFalse(red["result"]["rows"]["0.5"]["pass"])
 
     def test_specular_grid_sun_is_green_for_the_extension_and_every_control_fails(self):
-        entry = self.scenario("specular-grid-sun", ref.SPECULAR_EXT)        self.assertTrue(entry["result"]["pass"], json.dumps(check.summarize(entry["result"])))
+        entry = self.scenario("specular-grid-sun", ref.SPECULAR_EXT)
+        self.assertTrue(entry["result"]["pass"], json.dumps(check.summarize(entry["result"])))
         self.assertEqual(sorted(entry["controls"]), ["f90-one", "specular-ignored", "specular-weight-not-on-f0"])
         for name, verdict in entry["controls"].items():
             self.assertTrue(verdict["fails_gate"], (name, verdict))
