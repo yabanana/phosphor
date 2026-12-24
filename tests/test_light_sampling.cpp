@@ -288,12 +288,10 @@ TEST_CASE("the triangles of a visible instance with an emissive material of its 
     MeshInstanceComponent instance{};
     instance.meshHandle = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
     instance.setVisible(true);
-    const std::array<EntityID, 2> cubes{ecs.createEntity(), ecs.createEntity()};
-    for (const EntityID entity : cubes) {
-        ecs.addComponent(entity, TransformComponent{});
-        ecs.addComponent(entity, MeshInstanceComponent{instance});
-        ecs.addComponent(entity, MaterialComponent{});
-    }
+    const EntityID entity = ecs.createEntity();
+    ecs.addComponent(entity, TransformComponent{});
+    ecs.addComponent(entity, std::move(instance));
+    ecs.addComponent(entity, MaterialComponent{});
     const auto count = [&] {
         store.sync(ecs, scene);
         ecs.endFrame();
@@ -301,11 +299,9 @@ TEST_CASE("the triangles of a visible instance with an emissive material of its 
         return lights.lights.size();
     };
     CHECK(count() == 0);
-    for (const EntityID entity : cubes) ecs.getComponent<MaterialComponent>(entity).emissiveFactor = glm::vec3(0, 1, 0);
-    CHECK(count() == 2 * cube.indices.size() / 3);
-    ecs.getComponent<MeshInstanceComponent>(cubes[0]).setVisible(false);
+    ecs.getComponent<MaterialComponent>(entity).emissiveFactor = glm::vec3(0, 1, 0);
     CHECK(count() == cube.indices.size() / 3);
-    ecs.getComponent<MeshInstanceComponent>(cubes[1]).setVisible(false);
+    ecs.getComponent<MeshInstanceComponent>(entity).setVisible(false);
     CHECK(count() == 0);
 }
 

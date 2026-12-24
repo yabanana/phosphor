@@ -13,7 +13,7 @@ void LocalLightScene::rebuild(const GpuScene& scene,const SceneStore& store,std:
     const auto instances=store.hasEmissive()?store.instances():std::span<const GPUInstance>{};
     for(u32 slot=0;slot<instances.size();++slot) {
         const auto& i=instances[slot];
-        if(!(i.flags&INSTANCE_FLAG_VALID) || !(i.flags&INSTANCE_FLAG_VISIBLE) || i.meshIndex>=scene.meshInfos().size() || i.materialIndex>=materials.size())continue;
+        if(!(i.flags&INSTANCE_FLAG_VALID) || i.meshIndex>=scene.meshInfos().size() || i.materialIndex>=materials.size())continue;
         const auto& material=materials[i.materialIndex];
         if(material.flags&MATERIAL_FLAG_UNLIT)continue;
         if(material.flags&MATERIAL_FLAG_BLEND)continue; // F16 ticket 18a (decision 10): a blended emissive mesh is not a sampled light
