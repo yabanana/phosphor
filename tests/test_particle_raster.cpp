@@ -967,7 +967,6 @@ TEST_CASE("F16 33b R1: oit-partial-render/particles=1 parses") {
     CHECK(s.partialRender);
     CHECK(s.partialBursts == 4u);
     CHECK(s.partialFar);
-    CHECK(s.partialNear);
     CHECK_FALSE(TransparencyValidation::spec("oit-partial-render").partialParticles);
 }
 

@@ -366,11 +366,11 @@ MeshData unitQuad() {
     return m;
 }
 
+} // namespace
+
 EntityID spawnEmitter(ECS& ecs, const ParticleRigEmitter& r) {
     return spawn(ecs, Trs{r.position, r.rotation}.matrix(), r.component);
 }
-
-} // namespace
 
 // ---- spec ------------------------------------------------------------------------------------------------------------
 

@@ -149,6 +149,7 @@ add_library(phosphor_core STATIC
     src/testbench/cornell_box.cpp
     src/testbench/corpus_rig.cpp
     src/testbench/lighting_validation.cpp
+    src/testbench/material_class_fixtures.cpp
     src/testbench/material_validation.cpp
     src/testbench/transmission_validation.cpp
     src/testbench/transparency_validation.cpp

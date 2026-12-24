@@ -93,6 +93,7 @@ struct ParticleRigEmitter {
     glm::vec3                position{0.0f};
     glm::quat                rotation{1.0f, 0.0f, 0.0f, 0.0f};
 };
+EntityID spawnEmitter(ECS& ecs, const ParticleRigEmitter& emitter);
 
 /// A rig with its `/key=value` fields resolved.  Portable: the same script drives the bench and `particle_resim_cli`.
 struct ParticleRigSpec {

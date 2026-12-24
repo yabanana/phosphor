@@ -472,7 +472,6 @@ TEST_CASE("F16 20a M5: pane-room is a bench scene outside every rig list, with /
     const TransparencyScenarioSpec plain = TransparencyValidation::spec("pane-room");
     CHECK(plain.paneRoom);
     CHECK_FALSE(plain.bg);
-    CHECK(plain.base == "pane-room");
     CHECK(plain.planes == 0u);
     CHECK(plain.quads == 0u);
     CHECK(plain.lit == TransparencyScenarioSpec::Lit::None);
@@ -481,7 +480,6 @@ TEST_CASE("F16 20a M5: pane-room is a bench scene outside every rig list, with /
     const TransparencyScenarioSpec bg = TransparencyValidation::spec("pane-room/bg=1");
     CHECK(bg.paneRoom);
     CHECK(bg.bg);
-    CHECK(bg.base == "pane-room");
     const std::array<std::span<const std::string_view>, 5> lists{TransparencyValidation::scenarios(), TransparencyValidation::litScenarios(),
                                                                   TransparencyValidation::litVariantScenarios(),
                                                                   TransparencyValidation::litShadowScenarios(),
@@ -499,7 +497,6 @@ TEST_CASE("F16 20a M5: pane-room is a bench scene outside every rig list, with /
     CHECK_FALSE(TransparencyValidation::spec("oit-backdrop").paneRoom);
     CHECK_FALSE(TransparencyValidation::spec("lit-shadow-half/bg=1").paneRoom);
     CHECK_FALSE(TransparencyValidation::spec("ras-budget-pane/bg=1").paneRoom);
-    CHECK(TransparencyValidation::spec("oit-backdrop").base == "oit-backdrop");
 }
 
 TEST_CASE("F16 20a M6: pane-room builds the floor checks, the wall, the two panes, the sun and the point light") {

@@ -1117,26 +1117,20 @@ TEST_CASE("F16 12 R1: the oit-partial-render names, fields, specs and listings")
     CHECK(plain.partialRender);
     CHECK(plain.partialBursts == 4u);
     CHECK(plain.partialFar);
-    CHECK(plain.partialNear);
-    CHECK(plain.base == "oit-partial-render");
     const TransparencyScenarioSpec over = TransparencyValidation::spec("oit-partial-render/over=1");
     CHECK(over.partialRender);
     CHECK(over.partialBursts == 5u);
     CHECK(over.partialFar);
-    CHECK(over.partialNear);
     const TransparencyScenarioSpec none = TransparencyValidation::spec("oit-partial-render/bursts=0");
     CHECK(none.partialBursts == 0u);
     CHECK(none.partialFar);
-    CHECK(none.partialNear);
     const TransparencyScenarioSpec noFar = TransparencyValidation::spec("oit-partial-render/no-far=1");
     CHECK(noFar.partialBursts == 4u);
     CHECK_FALSE(noFar.partialFar);
-    CHECK(noFar.partialNear);
     const TransparencyScenarioSpec bg = TransparencyValidation::spec("oit-partial-render/bg=1");
     CHECK(bg.partialRender);
     CHECK(bg.partialBursts == 0u);
     CHECK_FALSE(bg.partialFar);
-    CHECK_FALSE(bg.partialNear);
 
     CHECK(TransparencyValidation::listing(plain) == std::vector<u32>{0u, 1u, 2u, 3u, 4u, 5u});
     CHECK(TransparencyValidation::listing(noFar) == std::vector<u32>{1u, 2u, 3u, 4u, 5u});

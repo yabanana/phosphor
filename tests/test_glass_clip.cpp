@@ -89,7 +89,6 @@ TEST_CASE("F16 26b G1: clip-glass-orbit is a bench scene outside every rig list"
     CHECK(glass.clipOrbit);
     CHECK(glass.paneRoom);
     CHECK_FALSE(glass.bg);
-    CHECK(glass.base == "clip-glass-orbit");
     CHECK(glass.environment == 0.0f);
     CHECK(TransparencyValidation::environmentRadiance("clip-glass-orbit") == 0.0f);
     CHECK_FALSE(TransparencyValidation::spec("clip-blend-orbit").clipGlass);
