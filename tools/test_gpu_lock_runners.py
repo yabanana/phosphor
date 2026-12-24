@@ -18,6 +18,7 @@ from unittest import mock
 
 TOOLS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
+import f16_battery  # noqa: E402
 import gpu_lock  # noqa: E402
 import rt_archive_reload_check  # noqa: E402
 
@@ -150,6 +151,8 @@ class Runners(unittest.TestCase):
         code, started, text = machine.start(line, prefix, timeout=3 if RUNNERS[line] is WAITS else 60)
         self.assertFalse(started, f"the renderer started\n{text}")
         self.assertEqual(code, RUNNERS[line], text)
+        tool = line.split()[0]
+        self.assertEqual(f16_battery.is_busy(["python3", "-I", f"tools/{tool}"], code, text), tool in f16_battery.BUSY_RULES, text)
 
     def runs(self, machine, line, prefix=()):
         _, started, text = machine.start(line, prefix)
