@@ -436,45 +436,35 @@ struct ReflectionPasses::Impl {
             metadata=b.write(metadata,Usage::ShaderWrite,StageDispatch);writeSpecular(b);writeAO(b);
         },[this](PassContext& ctx){auto* t=slots[frame.slot].zeroTable;t->setAddress(composeAddress,0);t->setAddress(slots[frame.slot].metadata->gpuAddress(),1);texture(t,ctx,specular,0);texture(t,ctx,ao,1);texture(t,ctx,distance,2);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,zero,t,frame.width*frame.height);});
         if(options.reflections!=ReflectionMode::Off){
-            if(options.reflectionSamples>1){
-                // F15 closure (ticket 20): ONE graph pass with N dispatches instead of N passes fused in one compute encoder (each of which set the same pipeline again:
-                // 7 "Redundant call to setComputePipelineState" per frame at 8 samples).  The scratch textures are reused by every sample, so a Dispatch->Dispatch barrier
-                // (device visibility) between the dispatches replaces the barriers the graph used to insert between the passes; each sample keeps its own argument table,
-                // seed and output slice, so the records are bit-identical.
-                graph.addPass("F13 reflection samples",PassType::Compute,[this](PassBuilder& b){
-                    commonReads(b);readGuide(b);readSources(b);
-                    if(rtReflection)rt->declareTraceReads(b);
+            const bool single=options.reflectionSamples==1; // its record and its radiance need no reduction
+            graph.addPass(single?"F13 reflection sample 0":"F13 reflection samples",PassType::Compute,[this,single](PassBuilder& b){
+                commonReads(b);readGuide(b);readSources(b);
+                if(rtReflection)rt->declareTraceReads(b);
+                if(single){
+                    metadata=b.write(metadata,Usage::ShaderWrite,StageDispatch);b.read(errorsRef,Usage::ShaderRead,StageDispatch);errorsRef=b.write(errorsRef,Usage::ShaderWrite,StageDispatch);
+                    writeSpecular(b);sampleScratch=specular;sampleDistance=distance;
+                }else{
                     sampleRef=b.write(sampleRef,Usage::ShaderWrite,StageDispatch);
                     sampleScratch=b.createTexture("F13 raw sample scratch",{Format::RGBA32Float,frame.width,frame.height});sampleDistance=b.createTexture("F13 sample distance scratch",{Format::R32Float,frame.width,frame.height});
                     sampleScratch=b.write(sampleScratch,Usage::ShaderWrite,StageDispatch);sampleDistance=b.write(sampleDistance,Usage::ShaderWrite,StageDispatch);
-                    b.setProfileShaders(options.reflections==ReflectionMode::Probes?"reflection_probe_only":rtReflection?"reflection_rt":"reflection_ssr");
-                },[this](PassContext& ctx){
-                    auto* e=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());
-                    auto* state=p.compute(transportServed);const u32 count=frame.width*frame.height;if(!state||!count)throw std::logic_error("Lighting dispatch missing pipeline/work");
-                    e->setComputePipelineState(state); // once: the N dispatches share it
-                    for(u32 sample=0;sample<options.reflectionSamples;++sample){auto* t=slots[frame.slot].sampleTables[sample];commonTable(t,ctx,sampleAddress[sample]);t->setAddress(guideAddress(ctx),20);
-                        {const auto extensions=scene.materialExtensionsAddress();t->setAddress(extensions?extensions:dummyBuffer->gpuAddress(),21);}
-                        t->setAddress(slots[frame.slot].samples->gpuAddress()+u64(sample)*pixels*sizeof(GPUSpecularSample),17);t->setAddress(slots[frame.slot].errors->gpuAddress(),19);
-                        if(rtReflection)reflectionConsumer->bind(t,2,3);bindSources(t,ctx);texture(t,ctx,sampleScratch,5);texture(t,ctx,sampleDistance,6);
-                        if(sample)e->barrierAfterEncoderStages(MTL::StageDispatch,MTL::StageDispatch,MTL4::VisibilityOptionDevice);
-                        e->setArgumentTable(t);e->dispatchThreads(MTL::Size::Make(count,1,1),MTL::Size::Make(std::min<u32>(8,count),1,1));
-                    }
-                });
-                graph.addPass("F13 independent raw specular reduction",PassType::Compute,[this](PassBuilder& b){b.read(sampleRef,Usage::ShaderRead,StageDispatch);metadata=b.write(metadata,Usage::ShaderWrite,StageDispatch);
-                    b.read(errorsRef,Usage::ShaderRead,StageDispatch);errorsRef=b.write(errorsRef,Usage::ShaderWrite,StageDispatch);writeSpecular(b);b.setProfileShaders("reflection_reduce");
-                },[this](PassContext& ctx){auto* t=slots[frame.slot].reduceTable;t->setAddress(reduceAddress,0);t->setAddress(slots[frame.slot].samples->gpuAddress(),1);t->setAddress(slots[frame.slot].metadata->gpuAddress(),2);t->setAddress(slots[frame.slot].errors->gpuAddress(),3);texture(t,ctx,specular,0);texture(t,ctx,distance,1);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,reduce,t,frame.width*frame.height);});
-            } else graph.addPass("F13 reflection sample 0",PassType::Compute,[this](PassBuilder& b){
-                commonReads(b);readGuide(b);readSources(b);
-                if(rtReflection)rt->declareTraceReads(b);
-                metadata=b.write(metadata,Usage::ShaderWrite,StageDispatch);b.read(errorsRef,Usage::ShaderRead,StageDispatch);errorsRef=b.write(errorsRef,Usage::ShaderWrite,StageDispatch);
-                writeSpecular(b);
+                }
                 b.setProfileShaders(options.reflections==ReflectionMode::Probes?"reflection_probe_only":rtReflection?"reflection_rt":"reflection_ssr");
-            },[this](PassContext& ctx){auto* t=slots[frame.slot].sampleTables[0];commonTable(t,ctx,sampleAddress[0]);t->setAddress(guideAddress(ctx),20);
-                {const auto extensions=scene.materialExtensionsAddress();t->setAddress(extensions?extensions:dummyBuffer->gpuAddress(),21);} // F15.1 (ticket 13): ior/transmission/volume records of the glass the refracted rays cross
-                t->setAddress(slots[frame.slot].metadata->gpuAddress(),17);t->setAddress(slots[frame.slot].errors->gpuAddress(),19);
-                if(rtReflection)reflectionConsumer->bind(t,2,3);bindSources(t,ctx);texture(t,ctx,specular,5);texture(t,ctx,distance,6);
-                lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,transportServed,t,frame.width*frame.height);
+            },[this,single](PassContext& ctx){
+                auto* e=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());
+                auto* state=p.compute(transportServed);const u32 count=frame.width*frame.height;if(!state||!count)throw std::logic_error("Lighting dispatch missing pipeline/work");
+                e->setComputePipelineState(state); // once: the dispatches share it
+                const auto& slot=slots[frame.slot];const auto records=(single?slot.metadata:slot.samples)->gpuAddress(),extensions=scene.materialExtensionsAddress();
+                for(u32 sample=0;sample<options.reflectionSamples;++sample){auto* t=slot.sampleTables[sample];commonTable(t,ctx,sampleAddress[sample]);t->setAddress(guideAddress(ctx),20);
+                    t->setAddress(extensions?extensions:dummyBuffer->gpuAddress(),21); // ior, transmission and volume of the glass that refracted rays cross
+                    t->setAddress(records+u64(sample)*pixels*sizeof(GPUSpecularSample),17);t->setAddress(slot.errors->gpuAddress(),19);
+                    if(rtReflection)reflectionConsumer->bind(t,2,3);bindSources(t,ctx);texture(t,ctx,sampleScratch,5);texture(t,ctx,sampleDistance,6);
+                    if(sample)e->barrierAfterEncoderStages(MTL::StageDispatch,MTL::StageDispatch,MTL4::VisibilityOptionDevice); // the samples share the scratch textures
+                    e->setArgumentTable(t);e->dispatchThreads(MTL::Size::Make(count,1,1),MTL::Size::Make(std::min<u32>(8,count),1,1));
+                }
             });
+            if(!single)graph.addPass("F13 independent raw specular reduction",PassType::Compute,[this](PassBuilder& b){b.read(sampleRef,Usage::ShaderRead,StageDispatch);metadata=b.write(metadata,Usage::ShaderWrite,StageDispatch);
+                b.read(errorsRef,Usage::ShaderRead,StageDispatch);errorsRef=b.write(errorsRef,Usage::ShaderWrite,StageDispatch);writeSpecular(b);b.setProfileShaders("reflection_reduce");
+            },[this](PassContext& ctx){auto* t=slots[frame.slot].reduceTable;t->setAddress(reduceAddress,0);t->setAddress(slots[frame.slot].samples->gpuAddress(),1);t->setAddress(slots[frame.slot].metadata->gpuAddress(),2);t->setAddress(slots[frame.slot].errors->gpuAddress(),3);texture(t,ctx,specular,0);texture(t,ctx,distance,1);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,reduce,t,frame.width*frame.height);});
         }
         if(options.ao!=AoMode::Off)graph.addPass(rtAO?"F13 world-radius RTAO":"F13 world-radius GTAO",PassType::Compute,[this](PassBuilder& b){b.read(receivers,Usage::ShaderRead,StageDispatch);b.read(depth,Usage::ShaderRead,StageDispatch);if(rtAO)rt->declareTraceReads(b);writeAO(b);b.setProfileShaders(rtAO?"ao_rtao":"ao_gtao");},[this](PassContext& ctx){auto* t=slots[frame.slot].aoTable;t->setAddress(aoAddress,0);t->setAddress(static_cast<MTL::Buffer*>(ctx.buffer(receivers))->gpuAddress(),1);
             if(rtAO){aoConsumer->bind(t,2,3);t->setAddress(rt->traceResources(frame.slot).instances->gpuAddress(),4);}texture(t,ctx,depth,0);texture(t,ctx,ao,1);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,rtAO?rtao:gtao,t,frame.width*frame.height);});
