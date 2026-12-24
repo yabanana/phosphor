@@ -378,7 +378,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     if(options_.reflections!=ReflectionMode::Off || options_.ao!=AoMode::Off || options_.lightingDenoise!=LightingDenoiseMode::Off)
         reflections_=std::make_unique<ReflectionPasses>(*context_,*pipelines_,*renderer_,*directLighting_,rt_.get(),gi_.get(),options_);
     if(options_.atmosphere || options_.fog || options_.clouds)
-        atmosphere_=std::make_unique<AtmospherePasses>(*context_,*pipelines_,*renderer_,directLighting_.get(),rt_.get(),gi_.get(),shadows_.get(),options_);
+        atmosphere_=std::make_unique<AtmospherePasses>(*context_,*pipelines_,*renderer_,directLighting_.get(),rt_.get(),gi_.get(),*shadows_,options_);
     captures_ = std::make_unique<CaptureSet>(*context_, *pipelines_, options_, *renderer_, rt_.get(), reflections_.get(),
                                              directLighting_.get());
     ecs_        = std::make_unique<ECS>();

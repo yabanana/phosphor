@@ -7,8 +7,7 @@ static AtmoIntegral atmoAerial(float3 world,float3 ray,float distance,constant G
     // 128 samples per shortest density scale height, and at least eight.
     const uint steps=atmoSteps(p);
     const float required=ceil((segment.end-segment.begin)*128.0f/min(p.rayleighScaleHeight,p.mieScaleHeight));
-    return atmoInScatter(world,ray,segment,(p.flags&ATMOSPHERE_REFERENCE_AERIAL)?steps:
-        uint(clamp(required,float(min(8u,steps)),float(steps))),p,trans,multi);
+    return atmoInScatter(world,ray,segment,uint(clamp(required,float(min(8u,steps)),float(steps))),p,trans,multi);
 }
 struct AtmoReturn {float3 radiance,factor;};
 // One direction of the isotropic closure: the light that a sun of unit irradiance sends back after one scattering, and the share

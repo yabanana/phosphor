@@ -89,6 +89,7 @@ add_executable(phosphor_tests
     test_surface_signal_controls.cpp
     test_positive_lighting_partition.cpp
     test_atmosphere.cpp
+    test_atmosphere_passes.cpp
     test_volume_oracle.cpp
     test_volumes.cpp
     test_scene_check.cpp
@@ -124,8 +125,8 @@ target_link_libraries(phosphor_tests PRIVATE phosphor_core doctest::doctest)
 set_source_files_properties(test_bsdf_energy.cpp test_radiance_cache.cpp test_receiver_own_uv.cpp test_restir.cpp test_volume_shaders.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/support/msl;${CMAKE_SOURCE_DIR}/shaders"
     COMPILE_OPTIONS "-ffp-contract=off;-fdeclspec")
-# This test compiles a Metal host file against recording stand-ins for the Metal objects, which no other source may see.
-set_source_files_properties(test_denoise_passes.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/support/recording_metal")
+# These tests compile Metal host files against recording stand-ins for the Metal objects, which no other source may see.
+set_source_files_properties(test_atmosphere_passes.cpp test_denoise_passes.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/support/recording_metal")
 # The same for the context, its memory and its timestamps, whose headers name block types.
 set_source_files_properties(test_metal_context.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/support/host_metal" COMPILE_OPTIONS "-fblocks")

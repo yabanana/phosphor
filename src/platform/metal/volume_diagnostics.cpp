@@ -57,8 +57,9 @@ struct VolumeDiagnostics::Impl {
         for(auto& s:slots){c.memory().release(s.samples,MemoryCategory::Other);for(auto* t:s.stampTables)t->release();for(auto* t:s.foreignTables)t->release();s.fixtureTable->release();s.collectTable->release();s.celestialTable->release();
             if(s.applySamples)c.memory().release(s.applySamples,MemoryCategory::Other);if(s.applyTable)s.applyTable->release();}}
     void tex(MTL4::ArgumentTable* t,rg::PassContext& ctx,rg::TextureRef ref,u32 index){t->setTexture(static_cast<MTL::Texture*>(ctx.texture(ref))->gpuResourceID(),index);}
-    bool prepare(u32 index,u64 frame,u32 currentView,const GPUAtmosphereParams& expected,const GPUAtmosphereParams& submitted,const GPUFogParams& fog,bool armed){
-        slot=index;view=currentView;capture=(frame+1)%config.every==0;auto& s=slots.at(index);if(s.pending)throw std::logic_error("Consume immutable volume snapshot before slot reuse");
+    [[nodiscard]] bool captures(u64 frame)const{return (frame+1)%config.every==0;}
+    void prepare(u32 index,u64 frame,u32 currentView,const GPUAtmosphereParams& expected,const GPUAtmosphereParams& submitted,const GPUFogParams& fog,bool armed){
+        slot=index;view=currentView;capture=captures(frame);auto& s=slots.at(index);if(s.pending)throw std::logic_error("Consume immutable volume snapshot before slot reuse");
         const bool constantFixture=config.homogeneousFog&&!(config.fixtureFalloff>0);
         s.frame=frame;s.view=currentView;s.generation=p.generation();s.armed=armed;s.submitted=submitted;s.expected={expected,fog,{},constantFixture};s.sourceHash=capture?sourceHash():std::string();
         s.provenance=nullptr;if(capture&&!config.path.empty()){std::ifstream manifest(std::filesystem::path(config.path)/"provenance.json");if(manifest)manifest>>s.provenance;}
@@ -70,7 +71,7 @@ struct VolumeDiagnostics::Impl {
         params.fixtureExtinction=0.01f;params.fixtureSource[0]=0.01f;params.fixtureSource[1]=0.02f;params.fixtureSource[2]=0.03f;
         if(constantFixture){const u32 xy=(fog.gridY/2)*fog.gridX+fog.gridX/2;params.fogIndices[0]=xy+fog.gridX*fog.gridY;params.fogIndices[1]=xy+(fog.gridZ/2)*fog.gridX*fog.gridY;params.fogIndices[2]=xy+(fog.gridZ-1)*fog.gridX*fog.gridY;}
         s.expected.diagnostics=params;s.atmosphereAddress=lighting::upload(c,submitted);s.diagnosticAddress=lighting::upload(c,params);
-        for(u32 kind=0;kind<s.stampAddress.size();++kind){auto stampParams=params;stampParams.stampKind=kind;s.stampAddress[kind]=lighting::upload(c,stampParams);}return capture;
+        for(u32 kind=0;kind<s.stampAddress.size();++kind){auto stampParams=params;stampParams.stampKind=kind;s.stampAddress[kind]=lighting::upload(c,stampParams);}
     }
     void begin(rg::RenderGraph& g){globalRef=g.importBuffer("Actual atmosphere produced epochs",{16},rg::ImportContentsDefined|rg::ImportOutput);
         skyRef=g.importBuffer("Actual sky produced epoch per view",{16},rg::ImportContentsDefined|rg::ImportOutput);samplesRef={};applyRef={};}
@@ -82,8 +83,8 @@ struct VolumeDiagnostics::Impl {
             [this,kind](PassContext& ctx){auto& s=slots[slot];auto* t=s.stampTables[kind];t->setAddress(s.atmosphereAddress,0);t->setAddress(s.stampAddress[kind],17);t->setAddress((kind==2?skyProduced[view]:globalProduced)->gpuAddress(),18);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,stamp,t,1);});}
     void homogeneous(rg::PassContext& ctx,MTL::Buffer* cells,MTL::GPUAddress fogAddress){auto& s=slots[slot];auto* t=s.fixtureTable;t->setAddress(fogAddress,0);t->setAddress(cells->gpuAddress(),1);t->setAddress(s.diagnosticAddress,17);
         auto* e=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());e->setComputePipelineState(p.compute(fixture));e->setArgumentTable(t);e->dispatchThreads(MTL::Size::Make(params.fogX,params.fogY,params.fogZ),MTL::Size::Make(4,4,4));}
-    void foreign(rg::RenderGraph& g,rg::BufferRef& history,MTL::Buffer* buffer,u32 count,bool cloud){if(!capture||config.corruption!=VOLUME_CORRUPT_HISTORY)return;using namespace rg;
-        (void)buffer;const BufferRef input=history;
+    void foreign(rg::RenderGraph& g,rg::BufferRef& history,u32 count,bool cloud){using namespace rg;
+        const BufferRef input=history;
         g.addPass(cloud?"Negative actual foreign cloud history":"Negative actual foreign fog history",PassType::Compute,[&](PassBuilder& b){b.read(history,Usage::ShaderRead,StageDispatch);history=b.write(history,Usage::ShaderWrite,StageDispatch);},
             [this,input,count,cloud](PassContext& ctx){auto& s=slots[slot];auto diag=s.expected.diagnostics;if(cloud)diag.fogIndices[0]=count;
                 auto* t=s.foreignTables[cloud?1:0];t->setAddress(lighting::upload(c,diag),17);t->setAddress(static_cast<MTL::Buffer*>(ctx.buffer(input))->gpuAddress(),18);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,cloud?foreignCloud:foreignFog,t,count);});}
@@ -145,17 +146,17 @@ struct VolumeDiagnostics::Impl {
 };
 VolumeDiagnostics::VolumeDiagnostics(MetalContext& c,PipelineCache& p,Config config):impl_(std::make_unique<Impl>(c,p,std::move(config))){}
 VolumeDiagnostics::~VolumeDiagnostics()=default;
-bool VolumeDiagnostics::prepare(u32 s,u64 f,u32 v,const GPUAtmosphereParams& e,const GPUAtmosphereParams& a,const GPUFogParams& fog,bool armed){return impl_->prepare(s,f,v,e,a,fog,armed);}
+void VolumeDiagnostics::prepare(u32 s,u64 f,u32 v,const GPUAtmosphereParams& e,const GPUAtmosphereParams& a,const GPUFogParams& fog,bool armed){impl_->prepare(s,f,v,e,a,fog,armed);}
 void VolumeDiagnostics::temporalState(const DayNightState& clock,bool frozen,bool fog,bool clouds){auto& s=impl_->slots.at(impl_->slot);s.clock=clock;s.clockFrozen=frozen;s.fogHistoryEligible=fog;s.cloudHistoryEligible=clouds;}
 void VolumeDiagnostics::beginGraph(rg::RenderGraph& g){impl_->begin(g);}
 void VolumeDiagnostics::stamp(rg::RenderGraph& g,rg::TextureRef t,u32 kind){impl_->stampProducer(g,t,kind);}
 void VolumeDiagnostics::homogeneous(rg::PassContext& c,MTL::Buffer* b,MTL::GPUAddress p){impl_->homogeneous(c,b,p);}
-void VolumeDiagnostics::foreignHistory(rg::RenderGraph& g,rg::BufferRef& r,MTL::Buffer* p,u32 count,bool cloud){impl_->foreign(g,r,p,count,cloud);}
+void VolumeDiagnostics::foreignHistory(rg::RenderGraph& g,rg::BufferRef& r,u32 count,bool cloud){impl_->foreign(g,r,count,cloud);}
 void VolumeDiagnostics::collect(rg::RenderGraph& g,const Sources& s){impl_->collect(g,s);}
 void VolumeDiagnostics::bindFrame(MetalGraphExecutor& e){e.bindBuffer(impl_->globalRef,impl_->globalProduced);e.bindBuffer(impl_->skyRef,impl_->skyProduced[impl_->view]);if(impl_->samplesRef.valid())e.bindBuffer(impl_->samplesRef,impl_->slots[impl_->slot].samples);
     if(impl_->applyRef.valid())e.bindBuffer(impl_->applyRef,impl_->slots[impl_->slot].applySamples);}
 bool VolumeDiagnostics::consume(u32 s){return impl_->consume(s);}
-bool VolumeDiagnostics::selected()const{return impl_->capture;}
+bool VolumeDiagnostics::captures(u64 frame)const{return impl_->captures(frame);}
 bool VolumeDiagnostics::homogeneousFog()const{return impl_->config.homogeneousFog;}
 u32 VolumeDiagnostics::corruption()const{return impl_->config.corruption;}
 } // namespace phosphor
