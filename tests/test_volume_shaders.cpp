@@ -293,6 +293,11 @@ struct CloudLayer {
         std::swap(previous, next);
         p.flags = VOLUME_HISTORY_VALID;
     }
+    void makeForeign() {
+        GPUVolumeDiagnosticParams d{};
+        d.fogIndices[0] = side * side;
+        for (uint i = 0; i < side * side; ++i) volume_foreign_cloud_history(d, previous.data(), i);
+    }
     // A chequer around the history, so that the neighbourhood of every pixel contains it.
     void chequer() {
         for (uint i = 0; i < side * side; ++i) raw[i] = float4(0.5f + ((i + i / side) % 2 ? 0.25f : -0.25f));
@@ -334,7 +339,17 @@ TEST_CASE("clouds: the history is reused where it is of the same cloud, however 
         clouds.p.flags = 0;
         clouds.raw.assign(16, float4(0, 0, 0, 1));
         clouds.draw();
+        SUBCASE("and none is asked for") {}
+        SUBCASE("and the diagnostic asks for a foreign one") {
+            clouds.makeForeign();
+            clouds.p.corruption = VOLUME_CORRUPT_HISTORY;
+        }
         CHECK_FALSE(clouds.reuses());
+    }
+    SUBCASE("no cloud now") {
+        clouds.raw.assign(16, float4(0, 0, 0, 1));
+        clouds.draw();
+        CHECK(clouds.counters[6].value == 0);
     }
     SUBCASE("the wind carries the cloud within the threshold") {
         clouds.p.wind[0] = 10; clouds.p.timeSeconds = 5;
@@ -354,9 +369,7 @@ TEST_CASE("clouds: the history is reused where it is of the same cloud, however 
         CHECK_FALSE(clouds.reuses());
     }
     SUBCASE("a foreign history is refused, unless the diagnostic asks for it") {
-        GPUVolumeDiagnosticParams d{};
-        d.fogIndices[0] = 16;
-        for (uint i = 0; i < 16; ++i) volume_foreign_cloud_history(d, clouds.previous.data(), i);
+        clouds.makeForeign();
         SUBCASE("refused") { CHECK_FALSE(clouds.reuses()); }
         SUBCASE("asked for") {
             clouds.p.corruption = VOLUME_CORRUPT_HISTORY;
@@ -472,8 +485,11 @@ TEST_CASE("fog: the cascades shadow the sun alone, and a ray shadows any light")
     FogColumn night(-1); // no ray toward a light behind the planet
     CHECK(night.inject(true) == approx(moon));
     CHECK(trace.rays.size() == FogColumn::cells);
+    std::fill_n(night.p.moonIrradiance, 3, 0.f);
+    CHECK(night.inject(true) == 0);
+    CHECK(trace.rays.empty());
     night.p.flags = VOLUME_ENABLE_GI;
-    CHECK(night.inject(true) == approx(moon + 4 * M_PI_F));
+    CHECK(night.inject(true) == approx(4 * M_PI_F));
 }
 
 TEST_CASE("fog: the history is reused where it is of the same medium, however old it is") {
