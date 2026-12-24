@@ -47,8 +47,8 @@ struct ColorOutput {
     /// TransmittanceMap (the CSM transmittance map): RGB sums (One, One, Add), alpha keeps the maximum (Max).
     enum class Blend : u8 { Disabled, AlphaOver, TransmittanceMap } blend = Blend::Disabled;
     u8         writeMask      = 0xF;   // RGBA bits
-    /// The slot holds an attachment, with its format or left open.
-    [[nodiscard]] bool used() const { return unspecialized || format != rg::Format::Unknown; }
+    /// The slot holds an attachment; one left open keeps its format here.
+    [[nodiscard]] bool used() const { return format != rg::Format::Unknown; }
     bool operator==(const ColorOutput&) const = default;
 };
 
