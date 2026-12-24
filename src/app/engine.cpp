@@ -11,7 +11,6 @@
 #include "core/input.h"
 #include "core/log.h"
 #include "core/log_pacing.h"
-#include "core/timer.h"
 #include "core/write_file.h"
 #include "diagnostics/frame_stats.h"
 #include "diagnostics/self_check.h"
@@ -399,7 +398,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     store_      = std::make_unique<SceneStore>();
     camera_     = std::make_unique<Camera>(glm::radians(60.0f), static_cast<float>(w) / std::max(h, 1), 0.05f);
     input_      = std::make_unique<Input>();
-    timer_      = std::make_unique<Timer>();
+    lastTick_   = SDL_GetPerformanceCounter();
     frameStats_ = std::make_unique<FrameStats>();
 
     IMGUI_CHECKVERSION();
@@ -608,8 +607,10 @@ bool Engine::step() {
     }
     handleMemoryPressure();
 
-    timer_->tick();
-    const float measuredDt = timer_->getDeltaTime();
+    const u64   tick       = SDL_GetPerformanceCounter(); // unlike Clock, it stops while the machine sleeps
+    const float measuredDt = static_cast<float>(tick - lastTick_) / static_cast<float>(SDL_GetPerformanceFrequency());
+    lastTick_ = tick;
+    frameStats_->update(measuredDt * 1000.0f, context_->lastGpuMs());
     const float simDt = options_.fixedTimestep ? 1.0f / 60.0f : measuredDt;
     const std::optional<FrameCost> cost = frame(simDt);
     input_->resetMotion();
@@ -1447,7 +1448,6 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         running_ = false;
     }
     const Clock::time_point s2 = Clock::now();
-    frameStats_->update(*timer_, context_->lastGpuMs());
 
     context_->layer()->setDisplaySyncEnabled(settings_.vsync);
     if (post_ && (presentedFrames_ % 30 == 0 || display_.headroom <= 1.0f))
@@ -1558,7 +1558,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     constants.cameraPosition[0] = camPos.x;
     constants.cameraPosition[1] = camPos.y;
     constants.cameraPosition[2] = camPos.z;
-    constants.cameraPosition[3] = static_cast<float>(timer_->getTotalTime());
+    constants.cameraPosition[3] = static_cast<float>(sceneTime_);
     constants.lightCount = static_cast<u32>(lights_.size());
     constants.debugMode  = static_cast<u32>(settings_.debugMode);
     constants.exposure = effectiveExposure;

@@ -57,7 +57,6 @@ add_library(phosphor_core STATIC
     src/core/memory/memory_budget.cpp
     src/core/memory/tlsf_allocator.cpp
     src/core/process.cpp
-    src/core/timer.cpp
     src/core/worker_pool.cpp
     src/core/write_file.cpp
     src/diagnostics/bench_report.cpp

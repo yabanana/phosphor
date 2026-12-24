@@ -42,7 +42,7 @@ void UIPanels::drawPerformancePanel(const FrameStats& stats, const RendererInfo&
 
         ImGui::Text("FPS %.1f   Frame %.2f ms   GPU %.2f ms", stats.getFPS(), stats.getCpuMs(), info.gpuMs);
 
-        const u32 count = std::min(stats.getSampleCount(), FrameStats::HISTORY_SIZE);
+        const u32 count = stats.getSampleCount();
         if (count > 0) {
             char overlay[32];
             std::snprintf(overlay, sizeof(overlay), "Frame %.2f ms", stats.getCpuMs());

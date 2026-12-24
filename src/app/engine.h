@@ -62,7 +62,6 @@ class PostProcessor;
 class MeshRenderer;
 class SceneStore;
 struct TransparentListFacts;
-class Timer;
 class AccelerationStructures;
 class RtProxyTransitionCheck;
 class RtVisibilityChecker;
@@ -350,7 +349,7 @@ private:
     double                      sceneTime_ = 0.0; // simulated seconds since the bench started (motion)
     std::unique_ptr<Camera>     camera_;
     std::unique_ptr<Input>      input_;
-    std::unique_ptr<Timer>      timer_;
+    u64                         lastTick_ = 0; // SDL performance counter at the previous frame
     std::unique_ptr<FrameStats> frameStats_;
 
     std::unique_ptr<TestBench> activeBench_;
