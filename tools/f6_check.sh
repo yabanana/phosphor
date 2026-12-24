@@ -48,7 +48,7 @@ failures=0
 fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
 ok() { echo "ok: $*"; }
 val() { MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog "$@"; }
-noise='^\[INFO\]|^BENCH|^SCENE|^MESHLET |^MESHLETS .*PASS|^GPU-SCENE .*PASS|^PIPELINES|^STARTUP|^SWITCH|^HITCH|^EXIT 0$|^GRAPH-TRANSIENTS|^ASYNC-COMPUTE|Validation Enabled|^\[WARN\]'
+allowed_lines=tools/testdata/metal_log_allowlist.txt
 
 # 1. unit tests
 if ctest --test-dir "$dbg" --output-on-failure >"$out/ctest.log" 2>&1; then ok "ctest"; else fail "ctest (see $out/ctest.log)"; fi
@@ -108,7 +108,7 @@ done
 # --pipeline-sync (the overflow capture, compared with a --pipeline-sync reference, never draws with a pipeline still compiling).
 for b in 7 8; do
     val run_app "$out/overflow-b$b.log" 1 "$app" --scene procedural --bench $b --warmup 30 --frames 1 --no-ui --fixed-timestep --inject-input --geometry-path mesh --meshlet-cull two-phase --debug-meshlets 1 --debug-meshlets-corrupt count --no-pipeline-archive --pipeline-sync --capture "$out/overflow-b$b.png" || fail "overflow process bench $b"
-    msgs=$(grep -Ev "$noise|^MESHLETS|^EXIT 1$" "$out/overflow-b$b.log" | grep -c .)  # the check fails on purpose
+    msgs=$(grep -Evc -f $allowed_lines -e '^MESHLETS|^EXIT 1$|^$' "$out/overflow-b$b.log")  # the check fails on purpose
     r=$("$diff_tool" "$reference_base/bench$b.png" "$out/overflow-b$b.png")
     [[ $r == "0 of "* && $msgs == 0 ]] && ok "forced overflow bench $b: full frame via the indexed fallback" \
         || fail "forced overflow bench $b: $r, $msgs messages"
@@ -129,7 +129,7 @@ done
 # 5. switch + resize under validation
 val run_app "$out/switch.log" 0 "$app" --scene procedural --frames 400 --warmup 0 --switch-every 20 --resize-every 45 --instances 100000 --culling-script --geometry-path mesh --meshlet-cull two-phase --debug-meshlets 13 --debug-gpu-scene 17 --no-pipeline-archive --pipeline-sync
 st=$?
-msgs=$(grep -Ev "$noise" "$out/switch.log" | grep -c .)
+msgs=$(grep -Evc -f $allowed_lines -e '^$' "$out/switch.log")
 [[ $st == 0 && $msgs == 0 ]] && ok "switch + resize under validation ($(grep -c 'Render graph compiled' "$out/switch.log") compiles)" \
     || fail "switch + resize: exit $st, $msgs messages (see $out/switch.log)"
 

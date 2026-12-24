@@ -123,13 +123,11 @@ run_case() {
     unavailable=$(sed -nE 's/.*unavailable ([0-9]+).*/\1/p' <<<"$line")
     compiler_calls=$(sed -nE 's/.*compiler calls ([0-9]+).*/\1/p' <<<"$line")
     : "${requests:=?}" "${hits:=?}" "${misses:=?}" "${unavailable:=?}" "${compiler_calls:=?}"
-    # Anything besides INFO / BENCH / PIPELINES / SWITCH lines and the
-    # "Validation Enabled" banners is a problem.  A rejected archive may be
-    # reported by the app as a warning mentioning the archive: tolerated only
-    # in the scenarios that expect a rejection.
-    local ignore='^\[INFO\]|^BENCH|^SCENE|^EXIT 0$|^MESHLET |^PIPELINES|^STARTUP|^SWITCH|^GRAPH-TRANSIENTS|^ASYNC-COMPUTE|Validation Enabled|^\[WARN\].*compiler service interrupted, retry'
-    [[ $allow_warn == 1 ]] && ignore="$ignore|^\[WARN\].*[Aa]rchive"
-    messages=$(grep -Ev "$ignore" "$log" | grep -c . || true)
+    # A rejected archive may be reported by the app as a warning mentioning the
+    # archive: tolerated only in the scenarios that expect a rejection.
+    local expected='^$'
+    [[ $allow_warn == 1 ]] && expected='^$|^\[WARN\].*[Aa]rchive'
+    messages=$(grep -Evc -f "$repo_dir/tools/testdata/metal_log_allowlist.txt" -e "$expected" "$log" || true)
     # The scenario run itself is asynchronous (its counters are what is checked).  When a fallback object drew
     # any frame (PIPELINES "fallbacks F (draws D)" with D > 0: a missed or unavailable pipeline still compiling
     # at the capture frame), its image depends on compile timing, so the pixels are compared on a second,
@@ -151,7 +149,7 @@ run_case() {
 verdict() {
     local name=$1 details=$2 problems=("${@:3}")
     [[ $status -eq 0 ]] || problems+=("exit status $status")
-    [[ $messages -eq 0 ]] || problems+=("$messages unexpected log lines (see $out_dir/$name.log)")
+    [[ $messages == 0 ]] || problems+=("$messages unexpected log lines (see $out_dir/$name.log)")
     [[ $requests != '?' ]] || problems+=("no PIPELINES line in the log")
     [[ $diff_ok -eq 1 ]] || problems+=("capture differs from the same-mode no-archive baseline: $pixels")
     local summary="requests $requests hits $hits misses $misses unavailable $unavailable compiler calls $compiler_calls; $details"

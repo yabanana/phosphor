@@ -37,6 +37,7 @@ import traceback
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import gpu_lock  # noqa: E402
+from f16_collect import load_allowlist  # noqa: E402
 
 RESOLUTION = "1024x768"
 WARMUP, FRAMES = 48, 48  # warmup frames let transient and cache allocations settle: O7 counts the allocations of the measured frames
@@ -141,7 +142,7 @@ PIPELINES_LINE = re.compile(r"PIPELINES requests (\d+) \| archive hits (\d+), mi
 RIG_LINE = re.compile(r"CORPUS_RIG: (\d+) instances, bounds min \(([-\d. e+]+)\) max \(([-\d. e+]+)\), camera distance ([\d.e+-]+)")
 MISS_LINE = re.compile(r"Pipeline archive miss: ([^\n(]+) \(")
 VALIDATION_FAILURE = re.compile(r"failed assertion|Shader Validation Error|Metal Validation Error|MTLDebug|validation (error|failure)|GPU timeout|command buffers failed", re.I)
-SAFE_LINES = re.compile(r"^\[INFO\]|^BENCH|^SCENE|^MESHLET|^PIPELINES|^RT |^LIGHTING|^EXIT \d+$|^STARTUP|^REFLECTION|^SHADOW|^GI |^DI |Validation Enabled|^$")
+EXPECTED_LINES = [*load_allowlist(), re.compile(r"^EXIT \d+$|^$")]  # the exit code is judged on its own: a refused scene ends with EXIT 1
 
 
 KNOWN_NOTICE = re.compile(r"Render Command Encoder Set (Depth Stencil State|Viewport|Render Pipeline State) Validation|^Redundant call to set(DepthStencilState|Viewport|RenderPipelineState)")
@@ -156,7 +157,7 @@ def scan_log(text):
     known, loader, other = {}, [], []
     for line in lines:
         bare = NSLOG_PREFIX.sub("", line)
-        if SAFE_LINES.search(line) and not LOADER_LINE.search(line):
+        if any(pattern.search(line) for pattern in EXPECTED_LINES) and not LOADER_LINE.search(line):
             continue
         if KNOWN_NOTICE.search(bare):
             key = re.sub(r"\s+Validation\.?$", "", bare.strip())
