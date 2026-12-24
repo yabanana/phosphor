@@ -128,6 +128,17 @@ bool canFuse(const RenderGraph& graph, const PassNode& earlier, const PassNode& 
     return true;
 }
 
+// Does a pass after `position` read what is in `resource` there?  The first later pass that uses the resource decides: a
+// read of an older version would come before the write that replaced it.
+bool readAfter(const RenderGraph& graph, const CompiledGraph& c, u32 position, u32 resource) {
+    for (u32 pos = position + 1; pos < c.order.size(); ++pos) {
+        const PassNode& pass = graph.passes()[c.order[pos]];
+        if (std::ranges::find(pass.reads, resource, &Access::resource) != pass.reads.end()) return true;
+        if (std::ranges::find(pass.writes, resource, &Access::resource) != pass.writes.end()) return false;
+    }
+    return false;
+}
+
 RenderGroup buildGroup(const RenderGraph& graph, const CompiledGraph& c, u32 first, u32 last) {
     const auto& passes    = graph.passes();
     const auto& resources = graph.resources();
@@ -145,25 +156,11 @@ RenderGroup buildGroup(const RenderGraph& graph, const CompiledGraph& c, u32 fir
         group.tileWidth  = passes[m].tileWidth;
         group.tileHeight = passes[m].tileHeight;
     }
-    // Store: the version the group leaves is read by a later live pass (any
-    // usage, attachment loads included) or is the output of the graph.  A
-    // read-only depth whose contents are needed later is stored too: the
-    // contents are unchanged, but a load-only attachment cannot be assumed to
-    // still be in memory, so this is the conservative choice.
+    // An attachment that the group only reads is stored too when it is read
+    // later: a loaded attachment is not known to stay in memory.
     for (AttachmentPlan& a : group.attachments) {
-        u32 finalVersion = 0;
-        for (const u32 m : members) {
-            for (const Access& x : passes[m].accesses()) {
-                if (x.resource == a.resource) finalVersion = std::max(finalVersion, x.version);
-            }
-        }
-        bool store = (resources[a.resource].importFlags & ImportOutput) != 0;
-        for (u32 pos = last + 1; pos < c.order.size() && !store; ++pos) {
-            for (const Access& r : passes[c.order[pos]].reads) {
-                if (r.resource == a.resource && r.version == finalVersion) store = true;
-            }
-        }
-        a.store = store ? StoreAction::Store : StoreAction::DontCare;
+        const bool output = (resources[a.resource].importFlags & ImportOutput) != 0;
+        a.store = output || readAfter(graph, c, last, a.resource) ? StoreAction::Store : StoreAction::DontCare;
     }
     group.imageblockBytes = passes[members.front()].imageblockBytes; // a standalone pass
     if (group.imageblockBytes != 0)
@@ -214,30 +211,15 @@ void buildRenderGroups(const RenderGraph& graph, CompiledGraph& compiled, bool f
         compiled.renderGroups.push_back(buildGroup(graph, compiled, first, next - 1));
     }
 
-    // --- Memoryless: transient textures only touched as attachments of one
-    // group that neither loads nor stores them.
-    const u32 resourceCount = static_cast<u32>(graph.resources().size());
-    std::vector<u32>  groupOf(resourceCount, kNone);
-    std::vector<bool> eligible(resourceCount, true);
-    for (u32 pos = 0; pos < count; ++pos) {
-        const PassNode& pass = passes[compiled.order[pos]];
-        for (const auto* list : {&pass.reads, &pass.writes}) {
-            for (const Access& a : *list) {
-                if (!isAttachment(a.usage)) {
-                    eligible[a.resource] = false;
-                } else if (groupOf[a.resource] == kNone) {
-                    groupOf[a.resource] = compiled.groupOfPosition[pos];
-                } else if (groupOf[a.resource] != compiled.groupOfPosition[pos]) {
-                    eligible[a.resource] = false;
-                }
-            }
-        }
+    // --- Memoryless: transients whose whole life is attachment accesses in one
+    // render group, which then neither loads nor stores them.
+    for (u32 r = 0; r < compiled.lifetimes.size(); ++r) {
+        const Lifetime& life   = compiled.lifetimes[r];
+        compiled.memoryless[r] = life.used() && !graph.resources()[r].imported && compiled.groupSpan(life.first).last >= life.last;
     }
-    for (const RenderGroup& group : compiled.renderGroups) {
-        for (const AttachmentPlan& a : group.attachments) {
-            const ResourceNode& node = graph.resources()[a.resource];
-            if (!eligible[a.resource] || node.imported || node.kind != ResourceKind::Texture) continue;
-            if (a.load != LoadAction::Load && a.store == StoreAction::DontCare) compiled.memoryless[a.resource] = true;
+    for (const u32 p : order) {
+        for (const Access& a : passes[p].accesses()) {
+            if (!isAttachment(a.usage)) compiled.memoryless[a.resource] = false;
         }
     }
 

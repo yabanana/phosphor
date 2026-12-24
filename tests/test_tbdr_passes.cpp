@@ -496,6 +496,26 @@ TEST_CASE("tbdr: a texture written by a group and read by a later compute pass i
     CHECK_FALSE(c.memoryless[t.resource]);
 }
 
+TEST_CASE("tbdr: contents that a later pass replaces are not stored") {
+    RenderGraph g;
+    TextureRef t = g.importTexture("t", colorDesc(), ImportNone);
+    for (int i = 0; i < 2; ++i) {
+        g.addPass("Render", PassType::Raster, [&](PassBuilder& b) {
+            t = b.writeColor(t, 0, LoadIntent::Clear);
+            b.setSideEffect();
+        }, nullptr);
+    }
+    g.addPass("Use", PassType::Compute, [&](PassBuilder& b) {
+        b.read(t, Usage::ShaderRead, StageDispatch);
+        b.setSideEffect();
+    }, nullptr);
+    const CompiledGraph c = build(g);
+    REQUIRE(c.renderGroups.size() == 2);
+    CHECK(c.renderGroups[0].attachments[0].store == StoreAction::DontCare);
+    CHECK(c.renderGroups[1].attachments[0].store == StoreAction::Store);
+    CHECK_FALSE(c.memoryless[t.resource]); // imported
+}
+
 TEST_CASE("tbdr: a transient used as attachment in two groups is not memoryless") {
     RenderGraph g;
     TextureRef out = g.importTexture("out", colorDesc(), ImportOutput);
