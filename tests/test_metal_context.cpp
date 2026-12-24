@@ -429,6 +429,25 @@ TEST_CASE("MetalContext: a deferred call runs once the frames in flight are over
     CHECK(calls == 3);
 }
 
+TEST_CASE("MetalContext: a staging request that does not fit first runs the queued uploads, one larger than the ring gets its own buffer") {
+    Rig rig;
+    const u64 ring = rig.context.budget().stagingRingSize();
+    bool uploaded = false;
+    const auto first = rig.context.stagingAllocate(ring - 1000);
+    rig.context.enqueueUpload([&](MTL4::ComputeCommandEncoder*) { uploaded = true; });
+    REQUIRE(first.cpu);
+    CHECK(rig.context.stagingAllocate(100).buffer == first.buffer);
+    CHECK_FALSE(uploaded);
+    const auto second = rig.context.stagingAllocate(5000);
+    CHECK(uploaded);
+    CHECK(second.cpu == first.cpu); // the ring is free again
+    CHECK(second.buffer == first.buffer);
+    const auto larger = rig.context.stagingAllocate(ring + 1);
+    REQUIRE(larger.cpu);
+    CHECK(larger.buffer != first.buffer);
+    CHECK(larger.buffer->length() > ring);
+}
+
 namespace {
 
 constexpr auto GFX = rg::Queue::Graphics;
