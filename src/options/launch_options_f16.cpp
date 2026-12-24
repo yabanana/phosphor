@@ -114,16 +114,6 @@ static bool validateTransparencyLane(const LaunchOptions& o, std::string& error)
     return true;
 }
 
-const char* transmissionTransportName(TransmissionTransport transport) {
-    switch (transport) {
-    case TransmissionTransport::Rt: return "rt";
-    case TransmissionTransport::Probes: return "probes";
-    case TransmissionTransport::Raster: return "raster";
-    case TransmissionTransport::Auto: break;
-    }
-    return "auto";
-}
-
 bool transparencyToggleAccepted(std::string_view scenario, bool hasToggleTarget) {
     // The four toggle rigs of the F16 option table (ticket 03), compared by base name (ticket 22: activation-toggle/declared=1 toggles
     // too); 22, 24, 27b and 38c add them to the bench with their targets, and the target decides (a static reference has none).

@@ -1353,6 +1353,11 @@ TEST_CASE("the name of a mode is the word that selects it") {
           {"--render-path", "visibility", "--rt", "on"});
     check("--gi", {"off", "ddgi", "cache", "restir"}, [](const LaunchOptions& x) { return giModeName(x.gi); },
           {"--render-path", "visibility", "--rt", "on", "--lighting", "brute"});
+    check("--reflections", {"off", "ssr", "rt", "probes"}, [](const LaunchOptions& x) { return reflectionModeName(x.reflections); },
+          {"--render-path", "visibility", "--rt", "on"});
+    check("--ao", {"off", "gtao", "rtao"}, [](const LaunchOptions& x) { return aoModeName(x.ao); }, {"--render-path", "visibility", "--rt", "on"});
+    check("--lighting-denoise", {"off", "custom"}, [](const LaunchOptions& x) { return lightingDenoiseName(x.lightingDenoise); },
+          {"--render-path", "visibility"});
     check("--graph-opt", {"off", "greedy", "plan"}, [](const LaunchOptions& x) { return graphOptModeName(x.graphOpt); });
     check("--transmission", {"auto", "probes"}, [](const LaunchOptions& x) { return transmissionTransportName(x.transmission); });
     check("--transmission", {"rt", "raster"}, [](const LaunchOptions& x) { return transmissionTransportName(x.transmission); },

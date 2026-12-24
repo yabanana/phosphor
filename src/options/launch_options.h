@@ -25,6 +25,9 @@ namespace phosphor {
 [[nodiscard]] const char* shadowModeName(ShadowMode);
 [[nodiscard]] const char* directLightingModeName(DirectLightingMode);
 [[nodiscard]] const char* giModeName(GiMode);
+[[nodiscard]] const char* reflectionModeName(ReflectionMode);
+[[nodiscard]] const char* aoModeName(AoMode);
+[[nodiscard]] const char* lightingDenoiseName(LightingDenoiseMode);
 [[nodiscard]] const char* graphOptModeName(GraphOptMode mode);
 [[nodiscard]] const char* overlayName(OverlayMode mode);
 

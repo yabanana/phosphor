@@ -88,6 +88,13 @@ Read flag(LaunchOptions& out, std::string_view, int, std::string&) {
 template <class T, size_t N>
 using Words = std::array<std::pair<std::string_view, T>, N>;
 
+/// The word that selects a value, or "none" when no word does.
+template <class T, size_t N>
+[[nodiscard]] const char* nameOf(const Words<T, N>& table, T value) {
+    const auto found = std::ranges::find(table, value, &std::pair<std::string_view, T>::second);
+    return found == table.end() ? "none" : found->first.data();
+}
+
 inline constexpr Words<bool, 2> kOnOff{{{"on", true}, {"off", false}}};
 
 template <auto Member, const auto& Table>

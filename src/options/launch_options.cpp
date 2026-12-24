@@ -14,93 +14,11 @@
 
 namespace phosphor {
 
-const char* graphOptModeName(GraphOptMode mode) {
-    switch (mode) {
-    case GraphOptMode::Off:    return "off";
-    case GraphOptMode::Greedy: return "greedy";
-    case GraphOptMode::Plan:   return "plan";
-    }
-    return "off";
-}
-
-const char* overlayName(OverlayMode mode) {
-    switch (mode) {
-    case OverlayMode::None:       return "none";
-    case OverlayMode::Overdraw:   return "overdraw";
-    case OverlayMode::LightCount: return "lights";
-    case OverlayMode::TileCost:   return "tilecost";
-    case OverlayMode::Timings:    return "timings";
-    }
-    return "none";
-}
-
-const char* geometryPathName(GeometryPath path) { return path == GeometryPath::Mesh ? "mesh" : "indexed"; }
-
-const char* meshletCullName(MeshletCull cull) {
-    switch (cull) {
-    case MeshletCull::Off:      return "off";
-    case MeshletCull::Frustum:  return "frustum";
-    case MeshletCull::TwoPhase: return "two-phase";
-    }
-    return "off";
-}
-
-const char* hizPathName(HiZPath path) {
-    switch (path) {
-    case HiZPath::Auto:    return "auto";
-    case HiZPath::Compute: return "compute";
-    case HiZPath::Sampler: return "sampler";
-    }
-    return "auto";
-}
-
-const char* meshletDebugViewName(MeshletDebugView view) {
-    switch (view) {
-    case MeshletDebugView::None:     return "none";
-    case MeshletDebugView::Meshlets: return "meshlets";
-    case MeshletDebugView::Cull:     return "cull";
-    case MeshletDebugView::HiZ:      return "hiz";
-    case MeshletDebugView::RT:       return "rt";
-    }
-    return "none";
-}
-
-const char* rtCorruptionName(RtCorruption corruption) {
-    switch (corruption) {
-    case RtCorruption::None:      return "none";
-    case RtCorruption::Transform: return "transform";
-    case RtCorruption::Mask:      return "mask";
-    case RtCorruption::Blas:      return "blas";
-    }
-    return "none";
-}
-
-const char* rtProbeName(RtProbe probe) {
-    switch (probe) {
-    case RtProbe::None:    return "none";
-    case RtProbe::Primary: return "primary";
-    case RtProbe::Shadow:  return "shadow";
-    case RtProbe::AO:      return "ao";
-    case RtProbe::Diffuse: return "diffuse";
-    }
-    return "none";
-}
-
-const char* shadowModeName(ShadowMode m) {
-    switch (m) { case ShadowMode::CSM: return "csm"; case ShadowMode::RT: return "rt"; default: return "off"; }
-}
-const char* directLightingModeName(DirectLightingMode m) {
-    switch (m) { case DirectLightingMode::BruteForce: return "brute"; case DirectLightingMode::Clustered: return "clustered";
-        case DirectLightingMode::ReSTIR: return "restir"; default: return "legacy"; }
-}
-const char* giModeName(GiMode m) {
-    switch (m) { case GiMode::DDGI: return "ddgi"; case GiMode::Cache: return "cache";
-        case GiMode::ReSTIR: return "restir"; default: return "off"; }
-}
-
 namespace {
 
 constexpr Words<bool, 2> kCompileQos{{{"utility", false}, {"interactive", true}}};
+constexpr Words<OverlayMode, 5> kOverlays{{{"none", OverlayMode::None}, {"overdraw", OverlayMode::Overdraw},
+    {"lights", OverlayMode::LightCount}, {"tilecost", OverlayMode::TileCost}, {"timings", OverlayMode::Timings}}};
 constexpr Words<GraphOptMode, 3> kGraphOpt{{{"off", GraphOptMode::Off}, {"greedy", GraphOptMode::Greedy},
     {"plan", GraphOptMode::Plan}}};
 constexpr Words<GpuDrivenMode, 2> kGpuDriven{{{"off", GpuDrivenMode::Off}, {"on", GpuDrivenMode::On}}};
@@ -181,6 +99,26 @@ constexpr Words<u32, 9> kDecalCorruptions{{{"mask", DECAL_CORRUPT_MASK}, {"after
     {"normal-lerp", DECAL_CORRUPT_NORMAL_LERP}, {"emission-guide", DECAL_CORRUPT_EMISSION_GUIDE}, {"order", DECAL_CORRUPT_ORDER},
     {"attach", DECAL_CORRUPT_ATTACH}, {"stale", DECAL_CORRUPT_STALE}}};
 
+} // namespace
+
+const char* transmissionTransportName(TransmissionTransport transport) { return nameOf(kTransmissions, transport); }
+const char* geometryPathName(GeometryPath path) { return nameOf(kGeometryPaths, path); }
+const char* meshletCullName(MeshletCull cull) { return nameOf(kMeshletCulls, cull); }
+const char* hizPathName(HiZPath path) { return nameOf(kHiZPaths, path); }
+const char* meshletDebugViewName(MeshletDebugView view) { return nameOf(kDebugViews, view); }
+const char* rtCorruptionName(RtCorruption corruption) { return nameOf(kRtCorruptions, corruption); }
+const char* rtProbeName(RtProbe probe) { return nameOf(kRtProbes, probe); }
+const char* shadowModeName(ShadowMode mode) { return nameOf(kShadowModes, mode); }
+const char* directLightingModeName(DirectLightingMode mode) { return nameOf(kLightingModes, mode); }
+const char* giModeName(GiMode mode) { return nameOf(kGiModes, mode); }
+const char* reflectionModeName(ReflectionMode mode) { return nameOf(kReflectionModes, mode); }
+const char* aoModeName(AoMode mode) { return nameOf(kAoModes, mode); }
+const char* lightingDenoiseName(LightingDenoiseMode mode) { return nameOf(kDenoiseModes, mode); }
+const char* graphOptModeName(GraphOptMode mode) { return nameOf(kGraphOpt, mode); }
+const char* overlayName(OverlayMode mode) { return nameOf(kOverlays, mode); }
+
+namespace {
+
 Read storeBench(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
     const auto bench = readU32(value);
     if (!bench) return Read::NotInteger;
@@ -208,17 +146,6 @@ Read storeSwitchSequence(LaunchOptions& out, std::string_view value, int benchCo
         begin = end + 1;
     }
     return Read::Ok;
-}
-
-Read storeOverlay(LaunchOptions& out, std::string_view value, int, std::string&) {
-    for (const OverlayMode mode : {OverlayMode::None, OverlayMode::Overdraw, OverlayMode::LightCount, OverlayMode::TileCost,
-                                   OverlayMode::Timings}) {
-        if (value == overlayName(mode)) {
-            out.overlay = mode;
-            return Read::Ok;
-        }
-    }
-    return Read::Rejected;
 }
 
 Read storeScenarioSize(LaunchOptions& out, std::string_view value, int, std::string&) {
@@ -456,8 +383,8 @@ constexpr Option kOptions[] = {
      storeCaptureOver, "--gpu-capture-over: expected a positive number of ms", Reply::Quoted},
     {"--gpu-capture-dir", "DIR", "where .gputrace documents go (default captures)", text<&LaunchOptions::gpuCaptureDir>},
     {"--gpu-capture-max", "N", "at most N captures per run (default 1)", count<&LaunchOptions::gpuCaptureMax>},
-    {"--overlay", "none|overdraw|lights|tilecost|timings", "debug overlay", storeOverlay,
-     "--overlay: expected none, overdraw, lights, tilecost or timings", Reply::Quoted},
+    {"--overlay", "none|overdraw|lights|tilecost|timings", "debug overlay", listed<&LaunchOptions::overlay, kOverlays>,
+     "--overlay: expected ", Reply::Quoted},
     {"--graph-scenario", "N",
      "replace the scene with synthetic graph scenario N: 0 deferred, 1 forward-plus, 2 post-chain, 3 async-compute",
      count<&LaunchOptions::graphScenario>},
