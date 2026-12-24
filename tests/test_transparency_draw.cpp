@@ -224,7 +224,7 @@ bool moduleScanOk(const std::string& module) {
         "using namespace metal;",
         "using namespace phosphor;",
         "#include \"surface_geometry.h\""};
-    if (directiveLines(module, true) != expected) return false;
+    if (directiveLines(module) != expected) return false;
     const std::string stripped = stripNonCode(module);
     if (countOf(stripped, "[[object]]") != 1 || countOf(stripped, "[[mesh]]") != 1) return false;
     if (countIdent(stripped, "vertex") != 1 || countIdent(stripped, "fragment") != 0 || countIdent(stripped, "kernel") != 0) return false;
@@ -244,7 +244,7 @@ bool rowsHeaderOk(const std::string& header) {
                                                "#define PHOSPHOR_OIT_ROWS_FN [[nodiscard]] inline",
                                                "#endif",
                                                "#undef PHOSPHOR_OIT_ROWS_FN"};
-    if (directiveLines(header, false) != expected) return false;
+    if (directiveLines(header) != expected) return false;
     const std::string stripped = stripNonCode(header);
     for (const char* word : {"for", "while", "do"})
         if (countIdent(stripped, word) != 0) return false;

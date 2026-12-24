@@ -114,8 +114,8 @@ inline std::string bodyAfter(const std::string& code, const std::string& head) {
     return code.substr(open + 1, close - open - 1);
 }
 
-// The trimmed lines of `text` whose first non-blank character is '#', or that start with `using namespace` when `withUsing`.
-inline std::vector<std::string> directiveLines(const std::string& text, bool withUsing) {
+// The trimmed lines of `text` that start with '#' or `using namespace`.
+inline std::vector<std::string> directiveLines(const std::string& text) {
     std::vector<std::string> lines;
     std::istringstream in(text);
     std::string line;
@@ -123,7 +123,7 @@ inline std::vector<std::string> directiveLines(const std::string& text, bool wit
         const size_t first = line.find_first_not_of(" \t\r");
         if (first == std::string::npos) continue;
         const std::string t = line.substr(first, line.find_last_not_of(" \t\r") - first + 1);
-        if (t[0] == '#' || (withUsing && t.rfind("using namespace", 0) == 0)) lines.push_back(t);
+        if (t[0] == '#' || t.starts_with("using namespace")) lines.push_back(t);
     }
     return lines;
 }

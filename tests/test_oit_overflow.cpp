@@ -828,8 +828,9 @@ bool resolveDirectivesOk(const std::string& raw) {
     const std::vector<std::string> want = {"#include <metal_stdlib>", "#include \"renderer/gpu_types.h\"",
                                            "#include \"renderer/oit_layout.h\"", "#include \"renderer/transparency_bindings.h\"",
                                            "#include \"renderer/oit_composite_math.h\"",
-                                           "#include \"fog_lookup.h\""}; // F16 ticket 17: the composite's fog-opaque-depth control
-    return directiveLines(raw, false) == want;
+                                           "#include \"fog_lookup.h\"", // F16 ticket 17: the composite's fog-opaque-depth control
+                                           "using namespace metal;", "using namespace phosphor;"};
+    return directiveLines(raw) == want;
 }
 
 } // namespace
@@ -861,7 +862,7 @@ bool compositeDirectivesOk(const std::string& raw) {
                                            "#define PHOSPHOR_OIT_FN [[nodiscard]] inline",
                                            "#endif",
                                            "#undef PHOSPHOR_OIT_FN"};
-    return directiveLines(raw, false) == want;
+    return directiveLines(raw) == want;
 }
 
 } // namespace
