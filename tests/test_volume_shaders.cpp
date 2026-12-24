@@ -150,6 +150,32 @@ TEST_CASE("atmosphere: the air in front of a near surface takes fewer samples, a
     }
 }
 
+TEST_CASE("atmosphere: the air scatters the light of the sun and of the moon and dims what is behind it") {
+    transmittanceTexel = 0.5f;
+    multipleTexel = 0.01f;
+    DayNightState state = noon();
+    state.sunDirection = state.moonDirection = glm::dvec3(0, 1, 0);
+    const auto air = [&](double sun, double moon) {
+        state.sunIrradiance = glm::dvec3(sun);
+        state.moonIrradiance = glm::dvec3(moon);
+        Pixel level({}, state, {1, 0, 0});
+        level.scene = float4(0, 0, 0, 1);
+        return level.apply(1e4f).x;
+    };
+    const float sunlit = air(20, 0);
+    CHECK(sunlit > 0);
+    CHECK(air(0, 20) == doctest::Approx(sunlit));
+    CHECK(air(20, 20) == doctest::Approx(2 * sunlit));
+
+    // Straight up through an exponential medium of scattering s and scale height H, the optical depth is s H (exp(-2/H) - exp(-top/H)).
+    transmittanceTexel = multipleTexel = 0;
+    Pixel zenith({}, state, {0, 1, 0});
+    zenith.removeAir();
+    std::fill_n(zenith.a.mieScattering, 3, 1e-3f);
+    const float height = zenith.a.mieScaleHeight;
+    CHECK(zenith.apply(9e4f).x == doctest::Approx(std::exp(-1e-3f * height * (std::exp(-2 / height) - std::exp(-9e4f / height)))).epsilon(0.01));
+}
+
 TEST_CASE("atmosphere: the disks of the sun and of the moon and the stars stand in the sky") {
     transmittanceTexel = 0.5f;
     DayNightState state = noon();
@@ -200,6 +226,9 @@ TEST_CASE("clouds: light is marched only toward a light that the planet leaves v
 
     march(up, up);
     CHECK(density.evaluated == samples + 2 * dense);
+
+    transmittanceTexel = float3(0.5f, 0, 0); // the last red of the day
+    CHECK(march(up, below).x > dark.x);
 }
 
 // A layer of cloud two kilometres from the camera, in front of a surface at ten, that keeps its history.
@@ -277,6 +306,11 @@ TEST_CASE("clouds: the history is reused where it is of the same cloud, however 
     SUBCASE("the wind carries the cloud beyond the threshold") {
         clouds.p.wind[0] = 10; clouds.p.timeSeconds = 15;
         CHECK_FALSE(clouds.reuses());
+    }
+    SUBCASE("the wind brought the cloud from where it was") {
+        clouds.p.wind[0] = 10; clouds.p.timeSeconds = 15;
+        for (GPUCloudHistory& cloud : clouds.previous) cloud.worldPosition[0] -= 150;
+        CHECK(clouds.reuses());
     }
     SUBCASE("a new surface in front") {
         for (float4& texel : clouds.guide) texel.g = 5000;

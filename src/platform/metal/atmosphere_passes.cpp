@@ -75,7 +75,7 @@ struct AtmospherePasses::Impl {
         double cloudPreviousTime=0;
     };
     std::array<View,HistoryRegistry::MaxViews> views{};
-    ViewHistories<MTL::Buffer*> cloudBuffers; // at graphInputs.cloudCapacity pixels
+    ViewHistories<MTL::Buffer*> cloudBuffers;u64 cloudCapacity=0; // in pixels; it changes with the backing extent alone
     struct Slot {
         MTL::Buffer *counter=nullptr,*fogFresh=nullptr,*fogFiltered=nullptr,*fogIntegrated=nullptr;
         std::array<MTL4::ArgumentTable*,Count> tables{};
@@ -88,7 +88,6 @@ struct AtmospherePasses::Impl {
     // What the passes depend on besides the options and the extent of the frame.
     struct GraphInputs {
         u32 foreignHistories=0; // that the diagnostic overwrites: 1 fog, 2 clouds
-        u64 cloudCapacity=0;
         bool fillPhysics=false,fillSky=false,fogUsesRt=false,diagnosticSelected=false;
         bool operator==(const GraphInputs&)const=default;
     } graphInputs;
@@ -260,8 +259,8 @@ struct AtmospherePasses::Impl {
             const u32 divisor=options.cloudFullRate?1u:options.forceApple9?4u:2u,cloudWidth=(f.width+divisor-1)/divisor,cloudHeight=(f.height+divisor-1)/divisor;
             if(!options.cloudFullRate){
                 const u64 pixels=u64((f.backingWidth+divisor-1)/divisor)*((f.backingHeight+divisor-1)/divisor);
-                if(pixels>graphInputs.cloudCapacity){releaseClouds();graphInputs.cloudCapacity=pixels;}
-                cloudBuffers.prepare(cloudHistory,f.view,[this]{return volumeBuffer(c,graphInputs.cloudCapacity*sizeof(GPUCloudHistory),"Cloud history per view");});
+                if(pixels>cloudCapacity){releaseClouds();cloudCapacity=pixels;}
+                cloudBuffers.prepare(cloudHistory,f.view,[this]{return volumeBuffer(c,cloudCapacity*sizeof(GPUCloudHistory),"Cloud history per view");});
             }
             const CloudSignal cloudSignal{f.scene,celestial.epoch,pipelineGeneration};
             if(previousCloudSignal!=cloudSignal){previousCloudSignal=cloudSignal;++cloudEpoch;}
@@ -369,7 +368,7 @@ struct AtmospherePasses::Impl {
         },[this](PassContext& ctx){auto* t=slots[frame.slot].tables[CloudMarch];cloudBindings(t);texture(t,ctx,depthRef,0);texture(t,ctx,transRef,1);texture(t,ctx,multiRef,2);texture(t,ctx,cloudRaw,5);texture(t,ctx,cloudGuide,7);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[CloudMarch],t,cloudParams.width,cloudParams.height);});
         TextureRef cloudInput=cloudRaw;
         if(!options.cloudFullRate){
-            const rg::BufferDesc history{graphInputs.cloudCapacity*sizeof(GPUCloudHistory)};
+            const rg::BufferDesc history{cloudCapacity*sizeof(GPUCloudHistory)};
             cloudPreviousRef=graph.importBuffer("Cloud history previous per view",history,ImportContentsDefined);
             cloudNextRef=graph.importBuffer("Cloud history next per view",history,ImportOutput);
             if(graphInputs.foreignHistories&2u)diagnostics->foreignHistory(graph,cloudPreviousRef,cloudBuffers.at(frame.view).previous,cloudParams.width*cloudParams.height,true);

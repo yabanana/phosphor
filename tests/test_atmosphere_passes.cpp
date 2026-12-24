@@ -59,6 +59,7 @@ class Rig final : rg::PassContext {
     std::vector<std::string> tables; // the look-up tables it filled
     std::optional<Read>      cloud, fog;
     bool                     foreignCloud = false, foreignFog = false; // the diagnostic overwrote the history that the pass read
+    bool                     examined = false;                         // the diagnostic took its samples
     u32                      graphs = 0;                               // built since the start
 
     void draw() {
@@ -66,6 +67,7 @@ class Rig final : rg::PassContext {
         cloud.reset();
         fog.reset();
         foreign_ = {};
+        examined = false;
         frame.slot = u32(frame.index % METAL_FRAMES_IN_FLIGHT);
         frame.constants.viewProjection[0] = float(frame.index + 1);
         (void)passes->prepareLighting(seconds, glm::dvec3(0));
@@ -107,6 +109,7 @@ class Rig final : rg::PassContext {
         }
         if (kernel == "atmosphere_sky_view") filled_.at(frame.view) = t.textures[5];
         if (kernel == "atmosphere_apply") CHECK(t.textures[2] == filled_.at(frame.view)); // the sky of this view
+        if (kernel == "volume_numeric_collect") examined = true;
         if (kernel.starts_with("volume_foreign_")) foreign_.at(kernel.ends_with("cloud_history")) = t.buffers[18];
         if (kernel == "clouds_temporal") {
             const auto& p = *reinterpret_cast<const GPUCloudParams*>(t.buffers[0]);
@@ -260,10 +263,10 @@ TEST_CASE("the clouds and the fog read what the last frame of their view wrote, 
             const auto check = [&](const Read& read, std::optional<Seen>& last, const std::array<u64, 5>& content, bool cut) {
                 CHECK(read.valid == (last && last->content == content && !cut));
                 if (read.valid) CHECK((read.writer == last->writer && read.viewProjection == float(last->writer)));
-                if (read.valid && read.seconds != 0) CHECK(read.seconds == float(last->seconds));
                 last = Seen{content, u32(f.index), rig.seconds};
             };
             REQUIRE((rig.cloud && rig.fog));
+            if (rig.cloud->valid && cloud[f.view]) CHECK(rig.cloud->seconds == float(cloud[f.view]->seconds));
             check(*rig.cloud, cloud[f.view], {revision, storage, f.width, f.height, 0}, f.explicitCut || f.reset);
             check(*rig.fog, fog[f.view], {revision, light, f.width, f.height, 0}, f.cut || f.reset);
             clouds += rig.cloud->valid;
@@ -298,10 +301,18 @@ TEST_CASE("the injected faults of the volumes reach the frame that is examined")
         }
     }
     options.debugVolumeCorrupt = VOLUME_CORRUPT_OMIT_LUT;
+    {
+        Rig rig(options);
+        rig.draw();
+        CHECK(rig.tables == kAll);
+        rig.seconds = 1;
+        rig.draw();
+        CHECK(rig.tables == kNone); // the stale sky stays
+    }
+    options.debugLighting = 2;
     Rig rig(options);
-    rig.draw();
-    CHECK(rig.tables == kAll);
-    rig.seconds = 1;
-    rig.draw();
-    CHECK(rig.tables == kNone); // the stale sky stays
+    for (const bool examined : {true, false, true}) {
+        rig.draw();
+        CHECK(rig.examined == examined);
+    }
 }
