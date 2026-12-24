@@ -410,12 +410,12 @@ TEST_CASE("RT grazing barycentric discrepancy is judged by spatial backward erro
     CHECK_FALSE(ref.check(r, bad).ok);
     bad = rounded; bad.v += 0.01f; // Lateral displacement cannot hide behind grazing incidence.
     CHECK_FALSE(ref.check(r, bad).ok);
-    bad = rounded; bad.t += 4e-5f; // Still inside S0 t tolerance, but no matching bary change.
+    bad = rounded; bad.t += 4e-5f; // Still inside tTolerance, but no matching bary change.
     const auto inconsistent = ref.check(r, bad);
     CHECK_FALSE(inconsistent.ok);
     CHECK(inconsistent.error.find("reason=spatial-residual") != std::string::npos);
     bad = rounded; bad.t += 0.02f;
-    CHECK_FALSE(ref.check(r, bad).ok); // S0 distance tolerance is unchanged.
+    CHECK_FALSE(ref.check(r, bad).ok); // Beyond tTolerance.
 }
 
 TEST_CASE("RT spatial criterion scales with actual triangle geometry rather than parameter units") {
@@ -434,7 +434,7 @@ TEST_CASE("RT spatial criterion scales with actual triangle geometry rather than
     CHECK_FALSE(ref.check(r, gpu).ok);
 }
 
-TEST_CASE("RT large-coordinate reconstruction budget is capped by the S0 world tolerance") {
+TEST_CASE("RT large-coordinate reconstruction budget is capped by the distance tolerance") {
     RtReference ref;
     geometry(ref);
     auto i = instance(1e7f, 0, 0);
@@ -443,7 +443,7 @@ TEST_CASE("RT large-coordinate reconstruction budget is capped by the S0 world t
     auto gpu = ref.nearest(r).gpu();
     REQUIRE(gpu.hit);
     CHECK(ref.check(r, gpu).ok);
-    gpu.u += 0.001f; // 0.002 world units: below gamma16*large coordinates, above S0's 0.0004 cap.
+    gpu.u += 0.001f; // 0.002 world units: below gamma16*large coordinates, above the 0.0004 cap of tTolerance.
     auto check = ref.check(r, gpu);
     CHECK_FALSE(check.ok);
     CHECK(check.error.find("reason=spatial-residual") != std::string::npos);

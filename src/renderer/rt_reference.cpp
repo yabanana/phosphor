@@ -79,7 +79,7 @@ double triangle(const Ray& r, V3 a, V3 b, V3 c, double& u, double& v) {
 }
 
 // A named edge triangle may be the alternate float-hardware tie winner.
-// Keep nearest distance strict, but allow its barycentrics the S0 tolerance.
+// Keep nearest distance strict, but let its barycentrics miss the triangle by eps.
 double looseTriangle(const Ray& r, V3 a, V3 b, V3 c, double eps, double& u, double& v) {
     const V3 e1 = b - a, e2 = c - a, p = glm::cross(r.d, e2);
     const double det = glm::dot(e1, p);
@@ -207,8 +207,8 @@ struct RtReference::Impl {
     // produce it: transformed vertices (affine terms, with cancellation), ray
     // origin and t*d. gamma(8) covers the affine transform (3 products, 3 sums)
     // and the edge function's product/difference; it is a test budget, not a
-    // published bound on Metal's traversal. Capped by the S0 distance
-    // tolerance in world units, like the reconstruction bound in check().
+    // published bound on Metal's traversal. Capped by tTolerance in world
+    // units, like the reconstruction bound in check().
     bool nearOwnEdge(const Ray& ray, const RtReferenceHit& hit, double tTolerance) const {
         const auto& i = instances[hit.slot];
         if (hit.mesh >= meshes.size() || hit.primitive >= meshes[hit.mesh].triangles.size()) return false;
@@ -410,8 +410,7 @@ RtHitCheck RtReference::checkWith(const GPURtRay& gpuRay, const GPURtHit& gpu, c
     if (!impl_->acceptFace(gpuRay, named) || (accept && !accept(gpuRay, named)))
         return fail("named triangle rejected by face/alpha rule");
     if (bool(gpu.frontFacing) != named.frontFacing) return fail("front-facing mismatch");
-    // Keep S0's nearest-distance and named-triangle tests above unchanged.
-    // baryTolerance remains a dimensionless CONTAINMENT epsilon, not a bound
+    // baryTolerance is a dimensionless CONTAINMENT epsilon, not a bound
     // on |CPU bary - GPU bary|: that difference is ill-conditioned for grazing
     // rays and small/skinny triangles. Validate the reported interpolation by
     // its geometric backward error in world units instead.
@@ -454,7 +453,7 @@ RtHitCheck RtReference::checkWith(const GPURtRay& gpuRay, const GPURtHit& gpu, c
                          glm::abs(ray.o) + glm::abs(double(gpu.t)*ray.d);
     const double fp32Bound = gamma16*glm::length(magnitude);
     // Large coordinates never grant an arbitrarily large geometric allowance:
-    // cap by the unchanged S0 distance tolerance, converted to WORLD units.
+    // cap by tTolerance, converted to WORLD units.
     const double worldCap = tTolerance*std::max(1.0, std::abs(t))*directionLength;
     const double spatialBound = std::min(fp32Bound, worldCap);
     if (!weightsInDomain || !std::isfinite(spatialResidual) || !(spatialResidual <= spatialBound)) {
