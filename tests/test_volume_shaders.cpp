@@ -12,6 +12,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <utility>
 #include <vector>
 
 #include <metal_stdlib>
@@ -42,7 +44,11 @@ template <typename... T> float countedCloudShape(T... p) {
 namespace {
 
 float3 transmittanceTexel, multipleTexel; // the whole of each look-up table
-float4 transmittanceLut(float2) { return float4(transmittanceTexel, 1); }
+unsigned transmittanceReads = 0;
+float4 transmittanceLut(float2) {
+    ++transmittanceReads;
+    return float4(transmittanceTexel, 1);
+}
 float4 multipleLut(float2) { return float4(multipleTexel, 1); }
 
 DayNightState noon() {
@@ -53,16 +59,18 @@ DayNightState noon() {
     return s;
 }
 
+constexpr float kNear = 0.1f;
+
 // One output pixel and one cloud pixel of a camera two metres above the ground.
 struct Pixel {
     GPUAtmosphereParams a{};
     GPUCloudParams p{};
-    float4 depth{0.f}, scene{0.f}, output, guide;
+    float4 depth{0.f}, scene{1, 2, 3, 1}, output, guide;
     atomic_uint counters[8]{};
 
     Pixel(const AtmosphereSettings& air, const DayNightState& state, glm::vec3 forward) {
         const glm::vec3 camera(0, 2, 0);
-        const glm::mat4 projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, -1, 0, 0, 0.1f, 0); // reverse, infinite, 90 degrees
+        const glm::mat4 projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, -1, 0, 0, kNear, 0); // reverse, infinite, 90 degrees
         const glm::mat4 vp = projection * glm::lookAt(camera, camera + forward, glm::vec3(0, 0, 1)), inverse = glm::inverse(vp);
         a = makeAtmosphereParams(air, {}, state, {}, camera, glm::value_ptr(inverse), glm::value_ptr(vp), 1, 1, 0, 0);
         std::copy_n(glm::value_ptr(inverse), 16, p.inverseViewProjection);
@@ -80,7 +88,88 @@ struct Pixel {
         CHECK(counters[0].value == 0);
         return output.rgb;
     }
+    // The scene seen through the air: a surface at a distance, or the sky.
+    float3 apply(float distance) {
+        depth = kNear / distance;
+        atmosphere_apply(a, {transmittanceLut}, {multipleLut}, {[](float2) { return float4(0); }}, {&scene, 1}, {&depth, 1}, {&output, 1}, counters, uint2(0u, 0u));
+        CHECK(counters[0].value == 0);
+        return output.rgb;
+    }
+    // A direction below the horizon of the sky look-up table.
+    float3 skyBelow() {
+        std::vector<float4> table(2);
+        a.skyWidth = 1; a.skyHeight = 2;
+        atmosphere_sky_view(a, {transmittanceLut}, {multipleLut}, {table.data(), 1}, counters, uint2(0u, 1u));
+        return table[1].rgb;
+    }
+    // Multiple scattering at the ground under a sun at the zenith.
+    float3 multiple() {
+        std::vector<float4> table(2 * 2);
+        a.multiWidth = a.multiHeight = 2;
+        atmosphere_multiscattering(a, {transmittanceLut}, {table.data(), 2}, counters, uint2(1u, 0u));
+        return table[1].rgb;
+    }
+    void removeAir() {
+        for (auto* c : {a.rayleighScattering, a.mieScattering, a.ozoneAbsorption}) std::fill_n(c, 3, 0.f);
+        a.mieAbsorption = 0;
+    }
 };
+
+TEST_CASE("atmosphere: the ground of the planet lights the sky tables, not the air in front of a surface") {
+    transmittanceTexel = 1;
+    multipleTexel = 0;
+    DayNightState state = noon();
+    state.sunDirection = state.moonDirection = glm::dvec3(0, 1, 0);
+    Pixel down({}, state, {0, -1, 0});
+    down.removeAir();
+    const float albedo = down.a.groundAlbedo[0];
+
+    CHECK(down.skyBelow().x == doctest::Approx(albedo / M_PI_F * (20 + 1)));
+    const float3 seen = down.apply(5); // beyond the ground of the planet, two metres below
+    CHECK((seen.x == 1 && seen.y == 2 && seen.z == 3));
+
+    // Half of the directions meet the ground, and what comes back is scattered again.
+    const float once = albedo / M_PI_F / 2, multiple = down.multiple().x;
+    CHECK(multiple == doctest::Approx(once / (1 - albedo / 2)));
+    std::fill_n(down.a.moonIrradiance, 3, 1e3f);
+    CHECK(down.multiple().x == multiple);
+}
+
+TEST_CASE("atmosphere: the air in front of a near surface takes fewer samples, and at least eight") {
+    DayNightState state = noon();
+    state.sunDirection = glm::dvec3(0, 1, 0);
+    state.moonDirection = glm::dvec3(0, -1, 0); // behind the planet: its table is not read
+    Pixel level({}, state, {1, 0, 0});
+    REQUIRE(level.a.marchSteps == 64);
+    for (const auto& [distance, samples] : {std::pair{10.f, 8u}, {200.f, 22u}, {5000.f, 64u}}) {
+        CAPTURE(distance);
+        transmittanceReads = 0;
+        level.apply(distance);
+        CHECK(transmittanceReads == samples);
+    }
+}
+
+TEST_CASE("atmosphere: the disks of the sun and of the moon and the stars stand in the sky") {
+    transmittanceTexel = 0.5f;
+    DayNightState state = noon();
+    const glm::dvec3 side(1, 0.2, 0);
+    state.sunDirection = glm::normalize(side);
+    state.moonDirection = glm::normalize(glm::dvec3(-1, -0.2, 0)); // full
+    const auto sky = [&](glm::vec3 direction) { return Pixel({}, state, direction).apply(std::numeric_limits<float>::infinity()).x; };
+    const DayNightSettings settings;
+    CHECK(sky(side) == doctest::Approx(0.5 * 20 / (M_PI * std::pow(std::sin(settings.sunAngularRadius), 2))).epsilon(1e-3));
+    state.moonDirection = glm::normalize(side);
+    state.sunDirection = -state.moonDirection;
+    CHECK(sky(side) == doctest::Approx(0.5 * 1 / (2.0 / 3.0 * M_PI * std::pow(std::sin(settings.moonAngularRadius), 2))).epsilon(1e-3));
+
+    state.sunDirection = state.moonDirection = glm::dvec3(0, -1, 0);
+    float brightest = 0;
+    for (int i = 0; i < 4000; ++i) {
+        const float azimuth = float(i) * 0.0061f, height = 0.3f + 0.1f * float(i % 7);
+        brightest = std::max(brightest, sky(glm::normalize(glm::vec3(std::cos(azimuth), height, std::sin(azimuth)))));
+    }
+    CHECK(brightest > 0);
+}
 
 TEST_CASE("clouds: light is marched only toward a light that the planet leaves visible") {
     transmittanceTexel = float3(0, 0.5f, 0.25f); // a guard on one channel alone would miss it

@@ -71,46 +71,49 @@ static float3 atmoMultiple(float3 world,float3 towardLight,constant GPUAtmospher
     const float2 uv(dot(relative,towardLight)/max(r,1e-6f)*0.5f+0.5f,(r-p.bottomRadius)/(p.topRadius-p.bottomRadius));
     return lut.sample(kAtmosphereSampler,atmoLutCoord(uv,uint2(p.multiWidth,p.multiHeight))).rgb;
 }
-struct AtmoIntegral {float3 radiance,transmittance,scatteringFactor;bool ground;};
-static AtmoIntegral atmoIntegrate(float3 world,float3 ray,constant GPUAtmosphereParams& p,texture2d<float> trans,
-                                  texture2d<float> multi,bool multiple,float limit=1e8f,bool isotropic=false,
-                                  float3 canonicalSun=float3(0),bool unitIrradiance=false,bool includeGroundBoundary=true) {
-    AtmoIntegral out{float3(0),float3(1),float3(0),false};
-    const AtmoSegment segment=atmoSegment(world,ray,p,limit);out.ground=segment.ground;if(!segment.valid)return out;
-    const float3 sun=unitIrradiance?canonicalSun:atmoVec(p.sunDirection);
-    const float3 solar=unitIrradiance?float3(1):atmoVec(p.sunIrradiance),moon=atmoVec(p.moonDirection);
-    // Short surface segments do not need a whole atmosphere's quadrature
-    // budget. Keep at least eight samples and resolve the shortest density
-    // scale height by 128 samples; long rays retain the reference budget.
-    // LUT, sky, multiple scattering and ground-boundary integrals are unchanged.
-    const uint referenceSteps=clamp(p.marchSteps,1u,512u);
-    const float span=segment.end-segment.begin;
-    const float required=ceil(span*128.0f/min(p.rayleighScaleHeight,p.mieScaleHeight));
-    const uint steps=includeGroundBoundary||(p.flags&ATMOSPHERE_REFERENCE_AERIAL)?referenceSteps:
-        uint(clamp(required,float(min(8u,referenceSteps)),float(referenceSteps)));
+struct AtmoStep {float3 point;float length;};
+// Midpoint and length of a quadrature step; the steps grow quadratically along the segment.
+static AtmoStep atmoStep(float3 world,float3 ray,AtmoSegment segment,uint i,uint steps) {
+    const float a=float(i)/float(steps),b=float(i+1)/float(steps),span=segment.end-segment.begin;
+    const float t0=segment.begin+span*a*a,t1=segment.begin+span*b*b;
+    return {world+ray*((t0+t1)*0.5f),t1-t0};
+}
+static uint atmoSteps(constant GPUAtmosphereParams& p){return clamp(p.marchSteps,1u,512u);}
+// Adds the light that the ground sends back along a ray of the given transmittance.
+static void atmoGround(thread float3& radiance,float3 transmittance,float3 point,float3 towardLight,float3 irradiance,
+                       constant GPUAtmosphereParams& p,texture2d<float> trans) {
+    const float3 up=normalize(point-atmoVec(p.planetCenter));
+    radiance+=transmittance*atmoVec(p.groundAlbedo)/M_PI_F*irradiance*atmoTransmittance(point+up*0.5f,towardLight,p,trans)*max(0.0f,dot(up,towardLight));
+}
+struct AtmoIntegral {float3 radiance,transmittance;};
+// Sunlight and moonlight that the air of a segment scatters along the ray.
+static AtmoIntegral atmoInScatter(float3 world,float3 ray,AtmoSegment segment,uint steps,constant GPUAtmosphereParams& p,
+                                  texture2d<float> trans,texture2d<float> multi) {
+    AtmoIntegral out{float3(0),float3(1)};if(!segment.valid)return out;
+    const float3 sun=atmoVec(p.sunDirection),solar=atmoVec(p.sunIrradiance),moon=atmoVec(p.moonDirection);
     for(uint i=0;i<steps;++i) {
-        const float a=float(i)/float(steps),b=float(i+1)/float(steps),span=segment.end-segment.begin;
-        const float t0=segment.begin+span*a*a,t1=segment.begin+span*b*b,ds=t1-t0;
-        const float3 point=world+ray*((t0+t1)*0.5f);const AtmoMedium m=atmoMedium(point,p);
+        const AtmoStep s=atmoStep(world,ray,segment,i,steps);const AtmoMedium m=atmoMedium(s.point,p);
         const float3 scattering=m.rayleigh+m.mie;
-        const float3 phase=isotropic?scattering/(4*M_PI_F):m.rayleigh*atmoRayleighPhase(dot(ray,sun))+m.mie*atmoHgPhase(dot(ray,sun),p.mieG);
-        float3 source=solar*atmoTransmittance(point,sun,p,trans)*phase;
-        if(multiple)source+=solar*atmoMultiple(point,sun,p,multi)*scattering;
-        if(!unitIrradiance && (p.flags&ATMOSPHERE_ENABLE_MOON)) {
+        const float3 phase=m.rayleigh*atmoRayleighPhase(dot(ray,sun))+m.mie*atmoHgPhase(dot(ray,sun),p.mieG);
+        float3 source=solar*atmoTransmittance(s.point,sun,p,trans)*phase;
+        source+=solar*atmoMultiple(s.point,sun,p,multi)*scattering;
+        if(p.flags&ATMOSPHERE_ENABLE_MOON) {
             const float3 moonPhase=m.rayleigh*atmoRayleighPhase(dot(ray,moon))+m.mie*atmoHgPhase(dot(ray,moon),p.mieG);
-            source+=atmoVec(p.moonIrradiance)*(atmoTransmittance(point,moon,p,trans)*moonPhase+
-                (multiple?atmoMultiple(point,moon,p,multi)*scattering:float3(0)));
+            source+=atmoVec(p.moonIrradiance)*(atmoTransmittance(s.point,moon,p,trans)*moonPhase+atmoMultiple(s.point,moon,p,multi)*scattering);
         }
-        const float3 factor=atmoIntegralFactor(m.extinction,ds);
-        out.radiance+=out.transmittance*source*factor;out.scatteringFactor+=out.transmittance*scattering*factor;
-        out.transmittance*=exp(-m.extinction*ds);
+        out.radiance+=out.transmittance*source*atmoIntegralFactor(m.extinction,s.length);
+        out.transmittance*=exp(-m.extinction*s.length);
     }
-    if(segment.ground&&includeGroundBoundary) {
-        const float3 point=world+ray*segment.end,up=normalize(point-atmoVec(p.planetCenter));
-        out.radiance+=out.transmittance*atmoVec(p.groundAlbedo)/M_PI_F*solar*atmoTransmittance(point+up*0.5f,sun,p,trans)*max(0.0f,dot(up,sun));
-        if(isotropic)out.scatteringFactor+=out.transmittance*atmoVec(p.groundAlbedo);
-        if(!unitIrradiance && (p.flags&ATMOSPHERE_ENABLE_MOON))out.radiance+=out.transmittance*atmoVec(p.groundAlbedo)/M_PI_F*
-            atmoVec(p.moonIrradiance)*atmoTransmittance(point+up*0.5f,moon,p,trans)*max(0.0f,dot(up,moon));
+    return out;
+}
+// The sky up to a distance, with the ground when the planet is nearer.
+static AtmoIntegral atmoSky(float3 world,float3 ray,constant GPUAtmosphereParams& p,texture2d<float> trans,texture2d<float> multi,float limit=1e8f) {
+    const AtmoSegment segment=atmoSegment(world,ray,p,limit);
+    AtmoIntegral out=atmoInScatter(world,ray,segment,atmoSteps(p),p,trans,multi);
+    if(segment.ground) {
+        const float3 point=world+ray*segment.end;
+        atmoGround(out.radiance,out.transmittance,point,atmoVec(p.sunDirection),atmoVec(p.sunIrradiance),p,trans);
+        if(p.flags&ATMOSPHERE_ENABLE_MOON)atmoGround(out.radiance,out.transmittance,point,atmoVec(p.moonDirection),atmoVec(p.moonIrradiance),p,trans);
     }
     return out;
 }

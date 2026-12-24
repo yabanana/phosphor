@@ -142,7 +142,7 @@ kernel void clouds_apply(constant GPUCloudParams& p [[buffer(0)]],constant GPUAt
     if((p.flags&CLOUD_SCENE_HAS_ATMOSPHERE)&&opacityWeights>1e-6f){
         centroid=min(opaque,centroid/opacityWeights);
         const float3 camera=atmoVec(p.cameraPosition),ray=atmoPixelRay(pixel,uint2(p.outputWidth,p.outputHeight),p.inverseViewProjection,camera);
-        const AtmoIntegral front=atmoIntegrate(camera,ray,atmosphere,transmittance,multiscattering,true,centroid);
+        const AtmoIntegral front=atmoSky(camera,ray,atmosphere,transmittance,multiscattering,centroid);
         // Coherent thin-layer approximation at the cloud scattering centroid:
         // air in FRONT must not be attenuated by the cloud; cloud radiance
         // crosses that front air. This is not a full mixed-medium integration.
