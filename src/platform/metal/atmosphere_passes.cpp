@@ -51,7 +51,7 @@ struct AtmospherePasses::Impl {
     MetalContext& c;PipelineCache& pipelines;SceneRenderer& scene;
     DirectLightingPasses* direct;AccelerationStructures* rt;GiPasses* gi;ShadowPasses& shadows;
     LaunchOptions options;
-    AtmosphereSettings atmosphere;FogSettings fog;CloudSettings clouds;DayNightSettings clockSettings;DayNightClock clock;
+    const AtmosphereSettings atmosphere;FogSettings fog;CloudSettings clouds;DayNightSettings clockSettings;DayNightClock clock;
     DayNightState celestial;bool lightingPrepared=false;u64 lightingCalls=0;
     std::array<pipe::PipelineHandle,Count> handles{};pipe::PipelineHandle fogRtHandle=pipe::INVALID_PIPELINE;
     std::unique_ptr<RtConsumer> fogConsumer;
@@ -60,13 +60,17 @@ struct AtmospherePasses::Impl {
     MTL::Texture *transmittance=nullptr,*multiscattering=nullptr;
     MTL::Buffer* noProbes=nullptr; // the zeroes that the fog reads without GI: a probe grid of no strength and its state
     HistoryRegistry fogHistory,cloudHistory;
-    AtmosphereVersions physicalVersions;AtmosphereUpdate physicalUpdate;
+    // The revision that a look-up table holds; 0 when it was never filled. The settings are fixed, so transmittance and
+    // multiscattering, which are filled together, change with the pipelines alone.
+    u32 physicsFilled=0;
+    struct SkyInputs {
+        CelestialLight light;glm::dvec3 camera{};u32 physicsRevision=0;
+        bool operator==(const SkyInputs&)const=default;
+    };
     struct View {
         MTL::Texture* sky=nullptr;
         MTL::Buffer* fog=nullptr;
-        AtmosphereVersions skyVersions;
-        u32 pipelineGeneration=~u32(0);
-        bool skyReady=false;
+        SkyInputs skyInputs;u32 skyRevision=0,skyFilled=0;
         std::array<float,16> fogPreviousView{};
         double cloudPreviousTime=0;
     };
@@ -83,15 +87,12 @@ struct AtmospherePasses::Impl {
     MTL::GPUAddress atmosphereAddress=0,fogAddress=0,cloudAddress=0;
     // What the passes depend on besides the options and the extent of the frame.
     struct GraphInputs {
-        u32 lutMask=0;          // to fill: 1 transmittance, 2 multiscattering, 4 sky view
         u32 foreignHistories=0; // that the diagnostic overwrites: 1 fog, 2 clouds
         u64 cloudCapacity=0;
-        bool fogUsesRt=false,diagnosticSelected=false;
+        bool fillPhysics=false,fillSky=false,fogUsesRt=false,diagnosticSelected=false;
         bool operator==(const GraphInputs&)const=default;
     } graphInputs;
     u64 fogCells=0,graphVersion=1;
-    u32 lastPipelineGeneration=~0u;
-    bool transmittanceReady=false,multiscatteringReady=false;
     struct VolumeSignal {
         u64 scene=0,geometry=0,material=0,clock=0,environment=0;
         u32 localLight=0,pipeline=0,nearBits=0,farBits=0;
@@ -105,10 +106,10 @@ struct AtmospherePasses::Impl {
     // clamp); keying them would reset the history every frame of a running
     // clock and leave the advected reconstruction unused.
     struct CloudSignal {
-        u64 scene=0,clock=0;u32 physics=0,pipeline=0;
+        u64 scene=0,clock=0;u32 pipeline=0;
         bool operator==(const CloudSignal&)const=default;
     };
-    CloudSignal previousCloudSignal{~u64(0),0,0,0};u64 cloudEpoch=1;
+    CloudSignal previousCloudSignal{~u64(0),0,0};u64 cloudEpoch=1;
     // The settings behind the environment radiance are fixed at construction.
     struct EnvironmentInputs {
         CelestialLight light;u32 pipeline=0;
@@ -122,21 +123,26 @@ struct AtmospherePasses::Impl {
     static DayNightSettings celestialSettings(const LaunchOptions& o) {
         DayNightSettings settings;settings.dayLengthSeconds=o.atmoDayLength;settings.startDayFraction=double(o.atmoStartHour)/24;return settings;
     }
-    Impl(MetalContext& context,PipelineCache& p,SceneRenderer& s,DirectLightingPasses* d,AccelerationStructures* a,GiPasses* g,ShadowPasses& sh,const LaunchOptions& o)
-        :c(context),pipelines(p),scene(s),direct(d),rt(a),gi(g),shadows(sh),options(o),clockSettings(celestialSettings(o)),clock(clockSettings) {
-        if(o.cloudFullRate&&!o.clouds)throw std::invalid_argument("Cloud full-rate reference requires clouds enabled");
-        if(o.forceApple9){atmosphere.skyWidth=128;atmosphere.skyHeight=72;atmosphere.marchSteps=48;atmosphere.multiDirections=32;fog.gridX=32;fog.gridY=18;}
+    static AtmosphereSettings atmosphereSettings(const LaunchOptions& o) {
+        AtmosphereSettings settings;
+        if(o.forceApple9){settings.skyWidth=128;settings.skyHeight=72;settings.marchSteps=48;settings.multiDirections=32;}
         // F14.1 extreme parameters (validation controls; defaults unchanged).
-        atmosphere.rayleighScattering*=double(o.atmoScatteringScale);atmosphere.mieScattering*=double(o.atmoScatteringScale);
-        atmosphere.mieAbsorption*=double(o.atmoScatteringScale);atmosphere.ozoneAbsorption*=double(o.atmoOzoneScale);
-        if(o.atmoMieG>-2)atmosphere.mieG=o.atmoMieG;if(o.atmoGroundAlbedo>=0)atmosphere.groundAlbedo=glm::dvec3(o.atmoGroundAlbedo);
+        settings.rayleighScattering*=double(o.atmoScatteringScale);settings.mieScattering*=double(o.atmoScatteringScale);
+        settings.mieAbsorption*=double(o.atmoScatteringScale);settings.ozoneAbsorption*=double(o.atmoOzoneScale);
+        if(o.atmoMieG>-2)settings.mieG=o.atmoMieG;if(o.atmoGroundAlbedo>=0)settings.groundAlbedo=glm::dvec3(o.atmoGroundAlbedo);
+        validateAtmosphere(settings);return settings;
+    }
+    Impl(MetalContext& context,PipelineCache& p,SceneRenderer& s,DirectLightingPasses* d,AccelerationStructures* a,GiPasses* g,ShadowPasses& sh,const LaunchOptions& o)
+        :c(context),pipelines(p),scene(s),direct(d),rt(a),gi(g),shadows(sh),options(o),atmosphere(atmosphereSettings(o)),clockSettings(celestialSettings(o)),clock(clockSettings) {
+        if(o.cloudFullRate&&!o.clouds)throw std::invalid_argument("Cloud full-rate reference requires clouds enabled");
+        if(o.forceApple9){fog.gridX=32;fog.gridY=18;}
         // F14.2 validation controls (unset keeps the product fog).
         if(o.fogDensity>0){fog.densityAtBase=o.fogDensity;fog.maxDensity=std::max(fog.maxDensity,double(o.fogDensity));}
         if(o.fogHeightFalloff>=0)fog.heightFalloff=o.fogHeightFalloff;if(o.fogFar>0)fog.farDistance=o.fogFar;
         if(o.fogLocalSamples)fog.maxLocalLights=o.fogLocalSamples;
         if(o.fogGrid[0]){fog.gridX=o.fogGrid[0];fog.gridY=o.fogGrid[1];fog.gridZ=o.fogGrid[2];}
         if(o.cloudMarchSteps)clouds.marchSteps=o.cloudMarchSteps; // F14.3 validation control
-        validateAtmosphere(atmosphere);validateFog(fog);validateClouds(clouds);
+        validateFog(fog);validateClouds(clouds);
         const char* names[]={"volume_clear_counters","atmosphere_transmittance","atmosphere_multiscattering","atmosphere_sky_view","atmosphere_apply",
                              "fog_inject","fog_temporal","fog_integrate","fog_apply","clouds_march","clouds_temporal","clouds_apply"};
         for(u32 i=0;i<Count;++i)handles[i]=p.request(lighting::kernel(names[i]));
@@ -197,28 +203,24 @@ struct AtmospherePasses::Impl {
         if(f.slot>=slots.size()||f.view>=views.size()||!f.width||!f.height||f.index==std::numeric_limits<u64>::max())throw std::invalid_argument("Invalid F14 frame/view or completion timeline");
         auto& slot=slots[f.slot];if(slot.recorded&&c.frameEvent()->signaledValue()<=slot.recordedIndex)throw std::logic_error("F14 frame slot still GPU-owned");
         frame=f;lightingPrepared=false;const GraphInputs lastInputs=graphInputs;
-        const bool hadLuts=transmittanceReady&&multiscatteringReady&&views[f.view].skyReady;
-        const u32 pipelineGeneration=pipelines.generation();const bool newPipelines=lastPipelineGeneration!=pipelineGeneration;lastPipelineGeneration=pipelineGeneration;
-        if(newPipelines){transmittanceReady=false;multiscatteringReady=false;for(auto& view:views)view.skyReady=false;}
-        physicalUpdate=physicalVersions.update(atmosphere,celestial,groundReference(),newPipelines);
-        const auto skyUpdate=views[f.view].skyVersions.update(atmosphere,celestial,glm::dvec3(glm::make_vec3(f.constants.cameraPosition)),views[f.view].pipelineGeneration!=pipelineGeneration);
-        views[f.view].pipelineGeneration=pipelineGeneration;
-        if(physicalUpdate.transmittance)transmittanceReady=false;if(physicalUpdate.multiscattering)multiscatteringReady=false;if(skyUpdate.skyView)views[f.view].skyReady=false;
-        graphInputs.lutMask=(!transmittanceReady?1u:0u)|(!multiscatteringReady?2u:0u)|(!views[f.view].skyReady?4u:0u);
+        auto& view=views[f.view];const bool filledBefore=view.skyFilled!=0;
+        const u32 pipelineGeneration=pipelines.generation(),physicsRevision=pipelineGeneration+1;
+        const glm::dvec3 camera(glm::make_vec3(f.constants.cameraPosition));
+        if(const SkyInputs sky{celestialLight(celestial),camera,physicsRevision};view.skyInputs!=sky){view.skyInputs=sky;++view.skyRevision;}
+        graphInputs.fillPhysics=physicsFilled!=physicsRevision;graphInputs.fillSky=view.skyFilled!=view.skyRevision;
         const glm::mat4 inverse=glm::inverse(glm::make_mat4(f.constants.viewProjection));
-        AtmosphereUpdate update=physicalUpdate;update.skyRevision=skyUpdate.skyRevision;
-        atmosphereParams=makeAtmosphereParams(atmosphere,clockSettings,celestial,update,glm::dvec3(glm::make_vec3(f.constants.cameraPosition)),
-                                               glm::value_ptr(inverse),f.constants.viewProjection,f.width,f.height,u32(f.index),f.view);
+        atmosphereParams=makeAtmosphereParams(atmosphere,clockSettings,celestial,camera,glm::value_ptr(inverse),f.constants.viewProjection,f.width,f.height,u32(f.index),f.view);
+        atmosphereParams.parameterRevision=physicsRevision;atmosphereParams.skyRevision=view.skyRevision;
         const auto originalAtmosphere=atmosphereParams;
         graphInputs.diagnosticSelected=diagnostics&&diagnostics->captures(f.index);bool diagnosticArmed=false;
         const u32 fault=graphInputs.diagnosticSelected?diagnostics->corruption():0u;
-        if(fault==VOLUME_CORRUPT_UNITS){atmosphereParams.corruption=fault;graphInputs.lutMask|=7u;diagnosticArmed=true;}
+        if(fault==VOLUME_CORRUPT_UNITS){atmosphereParams.corruption=fault;graphInputs.fillPhysics=graphInputs.fillSky=true;diagnosticArmed=true;}
         if(fault==VOLUME_CORRUPT_LIGHT){for(auto& value:atmosphereParams.sunIrradiance)value*=8;diagnosticArmed=true;}
         if(fault==VOLUME_CORRUPT_MOON&&atmosphereParams.moonPhase>2e-6f){
             // Change the disk's phase divisor while preserving the irradiance used by the sky LUT.
             atmosphereParams.moonPhase*=0.5f;diagnosticArmed=true;
         }
-        if(fault==VOLUME_CORRUPT_OMIT_LUT&&hadLuts){for(auto& value:atmosphereParams.rayleighScattering)value*=1.5f;++atmosphereParams.parameterRevision;++atmosphereParams.skyRevision;graphInputs.lutMask=0;diagnosticArmed=true;}
+        if(fault==VOLUME_CORRUPT_OMIT_LUT&&filledBefore){for(auto& value:atmosphereParams.rayleighScattering)value*=1.5f;++atmosphereParams.parameterRevision;++atmosphereParams.skyRevision;graphInputs.fillPhysics=graphInputs.fillSky=false;diagnosticArmed=true;}
         atmosphereAddress=lighting::upload(c,atmosphereParams);
         if(options.fog){
             graphInputs.fogUsesRt=rt&&rt->active();
@@ -233,14 +235,14 @@ struct AtmospherePasses::Impl {
             const bool staleFog=diagnostics&&diagnostics->corruption()==VOLUME_CORRUPT_STALE_FOG;
             const auto fogDecision=fogHistory.begin(f.view,{fog.gridX,fog.gridY,f.width,f.height},staleFog?1:volumeEpoch,!staleFog&&(f.cut||f.reset));
             fogParams={};std::memcpy(fogParams.inverseViewProjection,glm::value_ptr(inverse),64);std::memcpy(fogParams.view,f.constants.view,64);
-            std::memcpy(fogParams.previousViewProjection,fogHistory.get(f.view).previousViewProjection.data(),64);std::memcpy(fogParams.previousView,views[f.view].fogPreviousView.data(),64);
+            std::memcpy(fogParams.previousViewProjection,fogHistory.get(f.view).previousViewProjection.data(),64);std::memcpy(fogParams.previousView,view.fogPreviousView.data(),64);
             fogParams.materialExtensions=scene.materialExtensionsAddress();fogParams.vertexColors=scene.vertexColorsAddress();fogParams.gridX=fog.gridX;fogParams.gridY=fog.gridY;fogParams.gridZ=fog.gridZ;fogParams.maxLocalLights=fog.maxLocalLights;
             fogParams.outputWidth=f.width;fogParams.outputHeight=f.height;fogParams.frameIndex=u32(f.index);fogParams.viewID=f.view;
             fogParams.nearDistance=fogNear;fogParams.farDistance=fogFar;
             fogParams.densityAtBase=float(fog.densityAtBase);fogParams.heightBase=float(fog.heightBase);fogParams.heightFalloff=float(fog.heightFalloff);fogParams.maxDensity=float(fog.maxDensity);
             copy3(fogParams.albedo,fog.albedo);fogParams.anisotropy=float(fog.anisotropy);fogParams.historyWeight=float(fog.historyWeight);fogParams.positionThreshold=float(fog.positionThreshold);
             fogParams.maxHistoryAge=fog.maxHistoryAge;fogParams.depthRelativeThreshold=float(fog.depthRelativeThreshold);fogParams.maxTraceDistance=1e6f;
-            copy3(fogParams.cameraPosition,glm::dvec3(glm::make_vec3(f.constants.cameraPosition)));fogParams.timeSeconds=float(celestial.seconds);
+            copy3(fogParams.cameraPosition,camera);fogParams.timeSeconds=float(celestial.seconds);
             copy3(fogParams.sunDirection,celestial.sunDirection);copy3(fogParams.sunIrradiance,celestial.sunIrradiance);
             copy3(fogParams.moonDirection,celestial.moonDirection);copy3(fogParams.moonIrradiance,celestial.moonIrradiance);
             fogParams.slotCount=scene.buffers().slotCapacity();fogParams.lightCount=direct->lightCount();fogParams.lightRevision=localRevision;
@@ -261,7 +263,7 @@ struct AtmospherePasses::Impl {
                 if(pixels>graphInputs.cloudCapacity){releaseClouds();graphInputs.cloudCapacity=pixels;}
                 cloudBuffers.prepare(cloudHistory,f.view,[this]{return volumeBuffer(c,graphInputs.cloudCapacity*sizeof(GPUCloudHistory),"Cloud history per view");});
             }
-            const CloudSignal cloudSignal{f.scene,celestial.epoch,physicalUpdate.parameterRevision,pipelineGeneration};
+            const CloudSignal cloudSignal{f.scene,celestial.epoch,pipelineGeneration};
             if(previousCloudSignal!=cloudSignal){previousCloudSignal=cloudSignal;++cloudEpoch;}
             // F14.3: cloud history follows declared cuts only. The 4 m / 25 degree
             // camera-cut heuristic would drop it in every frame of a flight
@@ -269,8 +271,8 @@ struct AtmospherePasses::Impl {
             // depth and neighbourhood tests already reject what moved.
             const auto decision=cloudHistory.begin(f.view,{cloudWidth,cloudHeight,f.width,f.height},cloudEpoch,f.explicitCut||f.reset);
             cloudParams={};std::memcpy(cloudParams.inverseViewProjection,glm::value_ptr(inverse),64);std::memcpy(cloudParams.previousViewProjection,cloudHistory.get(f.view).previousViewProjection.data(),64);
-            copy3(cloudParams.cameraPosition,glm::dvec3(glm::make_vec3(f.constants.cameraPosition)));copy3(cloudParams.wind,clouds.wind);
-            cloudParams.timeSeconds=float(celestial.seconds);cloudParams.previousTimeSeconds=float(views[f.view].cloudPreviousTime);
+            copy3(cloudParams.cameraPosition,camera);copy3(cloudParams.wind,clouds.wind);
+            cloudParams.timeSeconds=float(celestial.seconds);cloudParams.previousTimeSeconds=float(view.cloudPreviousTime);
             cloudParams.baseHeight=float(clouds.baseHeight);cloudParams.topHeight=float(clouds.topHeight);cloudParams.coverage=float(clouds.coverage);cloudParams.densityScale=float(clouds.densityScale);
             cloudParams.noiseScale=float(clouds.noiseScale);cloudParams.erosionScale=float(clouds.erosionScale);cloudParams.extinction=float(clouds.extinction);cloudParams.albedo=float(clouds.albedo);
             cloudParams.anisotropy=float(clouds.anisotropy);cloudParams.maxDistance=float(clouds.maxDistance);cloudParams.terminationTransmittance=float(clouds.terminationTransmittance);
@@ -338,12 +340,16 @@ struct AtmospherePasses::Impl {
         skyRef=graph.importTexture("Persistent sky view per camera",{Format::RGBA32Float,atmosphere.skyWidth,atmosphere.skyHeight},ImportContentsDefined|ImportOutput);
         if(diagnostics)diagnostics->beginGraph(graph);
         graph.addPass("F14 diagnostics clear",PassType::Compute,[&](PassBuilder& b){counterRef=b.write(counterRef,Usage::ShaderWrite,StageDispatch);},[this](PassContext& ctx){auto& s=slots[frame.slot];auto* t=s.tables[Clear];t->setAddress(s.counter->gpuAddress(),15);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[Clear],t,8);s.recorded=true;s.recordedIndex=frame.index;});
-        if(graphInputs.lutMask&1u)graph.addPass("Physical atmosphere transmittance LUT",PassType::Compute,[&](PassBuilder& b){transRef=b.write(transRef,Usage::ShaderWrite,StageDispatch);counterAccess(b);b.setProfileShaders("atmosphere_transmittance");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Transmittance];atmosphereBindings(t);texture(t,ctx,transRef,5);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[Transmittance],t,atmosphere.transmittanceWidth,atmosphere.transmittanceHeight);transmittanceReady=true;});
-        if(diagnostics&&(graphInputs.lutMask&1u))diagnostics->stamp(graph,transRef,VOLUME_NUMERIC_TRANS);
-        if(graphInputs.lutMask&2u)graph.addPass("Physical atmosphere multiscattering LUT",PassType::Compute,[&](PassBuilder& b){b.read(transRef,Usage::ShaderRead,StageDispatch);multiRef=b.write(multiRef,Usage::ShaderWrite,StageDispatch);counterAccess(b);b.setProfileShaders("atmosphere_multiscattering");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Multiscattering];atmosphereBindings(t);texture(t,ctx,transRef,0);texture(t,ctx,multiRef,5);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[Multiscattering],t,atmosphere.multiWidth,atmosphere.multiHeight);multiscatteringReady=true;});
-        if(diagnostics&&(graphInputs.lutMask&2u))diagnostics->stamp(graph,multiRef,VOLUME_NUMERIC_MULTI);
-        if(graphInputs.lutMask&4u)graph.addPass("Physical sky-view LUT",PassType::Compute,[&](PassBuilder& b){b.read(transRef,Usage::ShaderRead,StageDispatch);b.read(multiRef,Usage::ShaderRead,StageDispatch);skyRef=b.write(skyRef,Usage::ShaderWrite,StageDispatch);counterAccess(b);b.setProfileShaders("atmosphere_sky_view");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Sky];atmosphereBindings(t);texture(t,ctx,transRef,0);texture(t,ctx,multiRef,1);texture(t,ctx,skyRef,5);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[Sky],t,atmosphere.skyWidth,atmosphere.skyHeight);views[frame.view].skyReady=true;});
-        if(diagnostics&&(graphInputs.lutMask&4u))diagnostics->stamp(graph,skyRef,VOLUME_NUMERIC_SKY);
+        if(graphInputs.fillPhysics){
+            graph.addPass("Physical atmosphere transmittance LUT",PassType::Compute,[&](PassBuilder& b){transRef=b.write(transRef,Usage::ShaderWrite,StageDispatch);counterAccess(b);b.setProfileShaders("atmosphere_transmittance");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Transmittance];atmosphereBindings(t);texture(t,ctx,transRef,5);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[Transmittance],t,atmosphere.transmittanceWidth,atmosphere.transmittanceHeight);});
+            if(diagnostics)diagnostics->stamp(graph,transRef,VOLUME_NUMERIC_TRANS);
+            graph.addPass("Physical atmosphere multiscattering LUT",PassType::Compute,[&](PassBuilder& b){b.read(transRef,Usage::ShaderRead,StageDispatch);multiRef=b.write(multiRef,Usage::ShaderWrite,StageDispatch);counterAccess(b);b.setProfileShaders("atmosphere_multiscattering");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Multiscattering];atmosphereBindings(t);texture(t,ctx,transRef,0);texture(t,ctx,multiRef,5);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[Multiscattering],t,atmosphere.multiWidth,atmosphere.multiHeight);physicsFilled=atmosphereParams.parameterRevision;});
+            if(diagnostics)diagnostics->stamp(graph,multiRef,VOLUME_NUMERIC_MULTI);
+        }
+        if(graphInputs.fillSky){
+            graph.addPass("Physical sky-view LUT",PassType::Compute,[&](PassBuilder& b){b.read(transRef,Usage::ShaderRead,StageDispatch);b.read(multiRef,Usage::ShaderRead,StageDispatch);skyRef=b.write(skyRef,Usage::ShaderWrite,StageDispatch);counterAccess(b);b.setProfileShaders("atmosphere_sky_view");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Sky];atmosphereBindings(t);texture(t,ctx,transRef,0);texture(t,ctx,multiRef,1);texture(t,ctx,skyRef,5);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[Sky],t,atmosphere.skyWidth,atmosphere.skyHeight);views[frame.view].skyFilled=atmosphereParams.skyRevision;});
+            if(diagnostics)diagnostics->stamp(graph,skyRef,VOLUME_NUMERIC_SKY);
+        }
         outputRef=sourceRef;
         if(options.atmosphere){const TextureRef input=outputRef;graph.addPass("Physical sky and aerial perspective",PassType::Compute,[&,input](PassBuilder& b){for(auto r:{input,depthRef,transRef,multiRef,skyRef})b.read(r,Usage::ShaderRead,StageDispatch);counterAccess(b);atmosphereOutput=b.createTexture("Physical atmosphere RGBA32 HDR",{Format::RGBA32Float,frame.width,frame.height});atmosphereOutput=b.write(atmosphereOutput,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("atmosphere_apply");},[this,input](PassContext& ctx){physicalSource(ctx,input);auto* t=slots[frame.slot].tables[AtmosphereApply];atmosphereBindings(t);texture(t,ctx,transRef,0);texture(t,ctx,multiRef,1);texture(t,ctx,skyRef,2);texture(t,ctx,input,3);texture(t,ctx,depthRef,4);texture(t,ctx,atmosphereOutput,5);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[AtmosphereApply],t,frame.width,frame.height);});outputRef=atmosphereOutput;}
         // Clouds are the farther medium in the declared preset; near-ground

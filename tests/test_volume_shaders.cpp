@@ -72,7 +72,7 @@ struct Pixel {
         const glm::vec3 camera(0, 2, 0);
         const glm::mat4 projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, -1, 0, 0, kNear, 0); // reverse, infinite, 90 degrees
         const glm::mat4 vp = projection * glm::lookAt(camera, camera + forward, glm::vec3(0, 0, 1)), inverse = glm::inverse(vp);
-        a = makeAtmosphereParams(air, {}, state, {}, camera, glm::value_ptr(inverse), glm::value_ptr(vp), 1, 1, 0, 0);
+        a = makeAtmosphereParams(air, {}, state, camera, glm::value_ptr(inverse), glm::value_ptr(vp), 1, 1, 0, 0);
         std::copy_n(glm::value_ptr(inverse), 16, p.inverseViewProjection);
         std::copy_n(glm::value_ptr(camera), 3, p.cameraPosition);
         const CloudSettings c;

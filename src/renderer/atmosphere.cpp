@@ -221,17 +221,9 @@ double proceduralStarRadiance(glm::dvec3 ray,double rotation,double footprint,u3
     }
     return result;
 }
-AtmosphereUpdate AtmosphereVersions::update(const AtmosphereSettings& a,const DayNightState& state,glm::dvec3 camera,bool force) {
-    validateAtmosphere(a);if(!finite(camera))throw std::invalid_argument("invalid sky-view camera");
-    const CelestialLight light=celestialLight(state);
-    AtmosphereUpdate out;out.transmittance=force||settings_!=a;out.multiscattering=out.transmittance;
-    out.skyView=out.transmittance||light_!=light||camera_!=camera;
-    if(out.transmittance)++parameterRevision_;if(out.skyView)++skyRevision_;settings_=a;light_=light;camera_=camera;
-    out.parameterRevision=parameterRevision_;out.skyRevision=skyRevision_;return out;
-}
 GPUAtmosphereParams makeAtmosphereParams(const AtmosphereSettings& a,const DayNightSettings& settings,const DayNightState& state,
-                                         const AtmosphereUpdate& revision,glm::dvec3 camera,const float* inverse,const float* vp,u32 w,u32 h,u32 frame,u32 view) {
-    validateAtmosphere(a);if(!inverse||!vp||!w||!h||!finite(camera))throw std::invalid_argument("invalid atmosphere frame");
+                                         glm::dvec3 camera,const float* inverse,const float* vp,u32 w,u32 h,u32 frame,u32 view) {
+    if(!inverse||!vp||!w||!h||!finite(camera))throw std::invalid_argument("invalid atmosphere frame");
     GPUAtmosphereParams p{};copy3(p.planetCenter,a.planetCenter);p.bottomRadius=float(a.bottomRadius);p.topRadius=float(a.topRadius);
     p.rayleighScaleHeight=float(a.rayleighScaleHeight);p.mieScaleHeight=float(a.mieScaleHeight);p.mieG=float(a.mieG);
     copy3(p.rayleighScattering,a.rayleighScattering);copy3(p.mieScattering,a.mieScattering);p.mieAbsorption=float(a.mieAbsorption);
@@ -242,8 +234,9 @@ GPUAtmosphereParams makeAtmosphereParams(const AtmosphereSettings& a,const DayNi
     std::memcpy(p.inverseViewProjection,inverse,64);std::memcpy(p.viewProjection,vp,64);
     p.transmittanceWidth=a.transmittanceWidth;p.transmittanceHeight=a.transmittanceHeight;p.multiWidth=a.multiWidth;p.multiHeight=a.multiHeight;
     p.skyWidth=a.skyWidth;p.skyHeight=a.skyHeight;p.marchSteps=a.marchSteps;p.multiDirections=a.multiDirections;p.outputWidth=w;p.outputHeight=h;
-    p.parameterRevision=revision.parameterRevision;p.skyRevision=revision.skyRevision;p.frameIndex=frame;p.viewID=view;
-    p.flags=ATMOSPHERE_ENABLE_MOON|ATMOSPHERE_ENABLE_STARS;p.starIntensity=float(settings.starIntensity);p.starRotation=float(state.starRotation);p.exposureEv100=float(state.exposureEv100);
+    p.frameIndex=frame;p.viewID=view;
+    p.flags=ATMOSPHERE_ENABLE_MOON|ATMOSPHERE_ENABLE_STARS; // for tools/volume_snapshot_check.py: the kernels always have both
+    p.starIntensity=float(settings.starIntensity);p.starRotation=float(state.starRotation);p.exposureEv100=float(state.exposureEv100);
     return p;
 }
 } // namespace phosphor

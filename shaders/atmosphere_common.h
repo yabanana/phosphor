@@ -97,10 +97,8 @@ static AtmoIntegral atmoInScatter(float3 world,float3 ray,AtmoSegment segment,ui
         const float3 phase=m.rayleigh*atmoRayleighPhase(dot(ray,sun))+m.mie*atmoHgPhase(dot(ray,sun),p.mieG);
         float3 source=solar*atmoTransmittance(s.point,sun,p,trans)*phase;
         source+=solar*atmoMultiple(s.point,sun,p,multi)*scattering;
-        if(p.flags&ATMOSPHERE_ENABLE_MOON) {
-            const float3 moonPhase=m.rayleigh*atmoRayleighPhase(dot(ray,moon))+m.mie*atmoHgPhase(dot(ray,moon),p.mieG);
-            source+=atmoVec(p.moonIrradiance)*(atmoTransmittance(s.point,moon,p,trans)*moonPhase+atmoMultiple(s.point,moon,p,multi)*scattering);
-        }
+        const float3 moonPhase=m.rayleigh*atmoRayleighPhase(dot(ray,moon))+m.mie*atmoHgPhase(dot(ray,moon),p.mieG);
+        source+=atmoVec(p.moonIrradiance)*(atmoTransmittance(s.point,moon,p,trans)*moonPhase+atmoMultiple(s.point,moon,p,multi)*scattering);
         out.radiance+=out.transmittance*source*atmoIntegralFactor(m.extinction,s.length);
         out.transmittance*=exp(-m.extinction*s.length);
     }
@@ -113,14 +111,14 @@ static AtmoIntegral atmoSky(float3 world,float3 ray,constant GPUAtmosphereParams
     if(segment.ground) {
         const float3 point=world+ray*segment.end;
         atmoGround(out.radiance,out.transmittance,point,atmoVec(p.sunDirection),atmoVec(p.sunIrradiance),p,trans);
-        if(p.flags&ATMOSPHERE_ENABLE_MOON)atmoGround(out.radiance,out.transmittance,point,atmoVec(p.moonDirection),atmoVec(p.moonIrradiance),p,trans);
+        atmoGround(out.radiance,out.transmittance,point,atmoVec(p.moonDirection),atmoVec(p.moonIrradiance),p,trans);
     }
     return out;
 }
 static void atmoBasis(float3 up,thread float3& east,thread float3& north){east=normalize(cross(abs(up.z)<0.9f?float3(0,0,1):float3(1,0,0),up));north=cross(up,east);}
 static float3 atmoLunarDisk(float3 ray,constant GPUAtmosphereParams& p) {
     const float3 moon=atmoVec(p.moonDirection);
-    if(!(p.flags&ATMOSPHERE_ENABLE_MOON)||p.moonPhase<=1e-6f||dot(ray,moon)<cos(p.moonAngularRadius))return 0;
+    if(p.moonPhase<=1e-6f||dot(ray,moon)<cos(p.moonAngularRadius))return 0;
     float3 east,north;atmoBasis(moon,east,north);
     const float sine=sin(p.moonAngularRadius);
     const float2 disk=float2(dot(ray,east),dot(ray,north))/sine;
@@ -130,7 +128,6 @@ static float3 atmoLunarDisk(float3 ray,constant GPUAtmosphereParams& p) {
         ((2.0f/3.0f)*M_PI_F*pow(sine,2.0f));
 }
 static float atmoStars(float3 direction,constant GPUAtmosphereParams& p) {
-    if(!(p.flags&ATMOSPHERE_ENABLE_STARS))return 0;
     const float footprint=M_PI_F/float(p.outputHeight);
     const float u=fract(atan2(direction.z,direction.x)/(2*M_PI_F)+p.starRotation/(2*M_PI_F))*256,
                 v=acos(clamp(direction.y,-1.0f,1.0f))/M_PI_F*128;

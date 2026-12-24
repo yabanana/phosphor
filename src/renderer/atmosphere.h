@@ -1,7 +1,6 @@
 #pragma once
 #include "renderer/gpu_types.h"
 #include <array>
-#include <optional>
 #include <glm/glm.hpp>
 
 namespace phosphor {
@@ -17,7 +16,6 @@ struct AtmosphereSettings {
     glm::dvec3 groundAlbedo{0.3};
     u32 transmittanceWidth=256,transmittanceHeight=64,multiWidth=32,multiHeight=32,skyWidth=192,skyHeight=108;
     u32 marchSteps=64,multiDirections=64;
-    bool operator==(const AtmosphereSettings&)const=default;
 };
 struct AtmosphereMedium { glm::dvec3 rayleigh{},mie{},extinction{}; };
 struct AtmosphereSegment { double begin=0,end=0;bool ground=false,valid=false; };
@@ -87,16 +85,8 @@ class DayNightClock {
 std::array<GPULight,2> atmosphereDirectionalLights(const AtmosphereSettings&,const DayNightState&,glm::dvec3 referencePoint);
 double proceduralStarRadiance(glm::dvec3 direction,double rotation,double angularFootprint,u32 seed=0x51a7u);
 
-struct AtmosphereUpdate { bool transmittance=false,multiscattering=false,skyView=false;u32 parameterRevision=1,skyRevision=1; };
-class AtmosphereVersions {
-  public:
-    AtmosphereUpdate update(const AtmosphereSettings&,const DayNightState&,glm::dvec3 cameraPosition,bool force=false);
-  private:
-    std::optional<AtmosphereSettings> settings_;CelestialLight light_;glm::dvec3 camera_{};
-    u32 parameterRevision_=0,skyRevision_=0;
-};
-GPUAtmosphereParams makeAtmosphereParams(const AtmosphereSettings&,const DayNightSettings&,const DayNightState&,
-                                         const AtmosphereUpdate&,glm::dvec3 cameraPosition,
+// Of validated settings. The owner of the look-up tables sets the revisions.
+GPUAtmosphereParams makeAtmosphereParams(const AtmosphereSettings&,const DayNightSettings&,const DayNightState&,glm::dvec3 cameraPosition,
                                          const float* inverseViewProjection,const float* viewProjection,
                                          u32 width,u32 height,u32 frame,u32 view);
 } // namespace phosphor
