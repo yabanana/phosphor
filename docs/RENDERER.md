@@ -15,8 +15,8 @@ The direction, and the research behind it, is in
   tables, `MTL4Compiler`.
 - **Designed for TBDR** and unified memory: memoryless attachments, a thin
   visibility buffer and explicit accounting of graph traffic per pixel.
-- **Full feature target: Apple9 (M3) or newer** for hardware ray tracing, mesh-shader ICBs,
-  64-bit atomics and the MetalFX denoiser are always available.  The app can start on M1/M2 (Apple7+) with a warning.
+- **Full feature target: Apple9 (M3) or newer**, where hardware ray tracing, mesh-shader ICBs and
+  64-bit atomics are always available.  The app can start on M1/M2 (Apple7+) with a warning.
 - **Ray tracing in compute**, planned radiance caching for GI, MetalFX for
   reconstruction.
 
