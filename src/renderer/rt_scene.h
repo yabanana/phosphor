@@ -12,7 +12,8 @@ enum class RtWorkKind : u8 { None, Compact, Refit, Build };
 enum class RtTlasAction : u8 { Build, Refit };
 
 struct RtBlasRecord {
-    u64 resourceID = 0, bytes = 0;
+    u64 resourceID = 0;
+    u64 bytes = 0;        // Of the AS as built; every rebuild has this size.
     u64 compactBytes = 0; // The destination size while a compaction is due.
     u64 version = 0;      // Of the content: an asynchronous size query answers for one version.
     RtWorkKind due = RtWorkKind::None;
@@ -37,7 +38,7 @@ public:
     // The work that is due is served before the next request for its mesh: a
     // rebuild or a compaction by the AS that takes the place of the current one,
     // a refit in place.
-    void replace(u32 mesh, u64 resourceID, u64 bytes, u64 frame);
+    void replace(u32 mesh, u64 resourceID, u64 frame);
     void markRefitted(u32 mesh);
     // The answer to a size query of that content version; a stale one is ignored.
     void queueCompaction(u32 mesh, u64 compactBytes, u64 version);
@@ -61,7 +62,7 @@ private:
         u32 capacity = 0; // Zero: names no table or an older one.
         u64 lastBuild = 0;
     };
-    void claim(u64 resourceID, u64 bytes);
+    void claim(u64 resourceID);
     std::vector<RtBlasRecord> meshes_;
     std::vector<Retired> retired_;
     std::vector<Tlas> slots_;

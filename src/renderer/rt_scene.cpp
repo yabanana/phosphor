@@ -6,8 +6,8 @@
 namespace phosphor {
 
 // A new table entry: every TLAS names an older table now.
-void RtScene::claim(u64 id, u64 bytes) {
-    if (!id || !bytes) throw std::invalid_argument("RT publication requires a resource and nonzero size");
+void RtScene::claim(u64 id) {
+    if (!id) throw std::invalid_argument("RT publication requires a resource");
     const auto owns = [id](const auto& entry) { return entry.resourceID == id; };
     if (std::any_of(meshes_.begin(), meshes_.end(), owns) || std::any_of(retired_.begin(), retired_.end(), owns))
         throw std::invalid_argument("RT resource ID already owned");
@@ -15,7 +15,8 @@ void RtScene::claim(u64 id, u64 bytes) {
 }
 
 void RtScene::add(u64 id, u64 bytes) {
-    claim(id, bytes);
+    if (!bytes) throw std::invalid_argument("RT resource requires a nonzero size");
+    claim(id);
     meshes_.push_back({.resourceID = id, .bytes = bytes});
 }
 
@@ -24,11 +25,11 @@ void RtScene::request(u32 index, bool rebuild) {
     due = std::max(due, rebuild ? RtWorkKind::Build : RtWorkKind::Refit);
 }
 
-void RtScene::replace(u32 index, u64 id, u64 bytes, u64 frame) {
+void RtScene::replace(u32 index, u64 id, u64 frame) {
     auto& m = meshes_.at(index);
-    claim(id, bytes);
+    claim(id);
     retired_.push_back({m.resourceID, frame});
-    m = {.resourceID = id, .bytes = bytes, .version = m.version + 1, .compacted = m.due == RtWorkKind::Compact};
+    m = {.resourceID = id, .bytes = m.bytes, .version = m.version + 1, .compacted = m.due == RtWorkKind::Compact};
 }
 
 void RtScene::markRefitted(u32 index) {

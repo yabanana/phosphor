@@ -453,8 +453,7 @@ struct AccelerationStructures::Impl {
                 ++stats.blasRefits;
             } else {
                 const bool compact = kind == RtWorkKind::Compact;
-                const u64 bytes = compact ? record.compactBytes : sizes.accelerationStructureSize;
-                job.destination = context.memory().newAccelerationStructure(bytes, kCategory,
+                job.destination = context.memory().newAccelerationStructure(compact ? record.compactBytes : record.bytes, kCategory,
                                                                             compact ? "RT compacted BLAS" : "RT rebuilt BLAS");
                 if (!job.destination) throw std::runtime_error("RT maintenance destination missing");
                 const u64 id = resourceID(job.destination);
@@ -462,7 +461,7 @@ struct AccelerationStructures::Impl {
                 // Publish the destination before descriptor generation. The graph
                 // makes it ready before TLAS build; the old AS remains in resources
                 // until this frame, its last reader, completes.
-                ledger.replace(mesh, id, bytes, frame.index);
+                ledger.replace(mesh, id, frame.index);
                 meshTable[mesh].blasLo = static_cast<u32>(id);
                 meshTable[mesh].blasHi = static_cast<u32>(id >> 32);
                 if (compact) {
