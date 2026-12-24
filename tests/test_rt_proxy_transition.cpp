@@ -8,6 +8,7 @@
 #include "scene/ecs.h"
 
 using namespace phosphor;
+using Stage = RtProxyTransitionStage;
 
 namespace {
 struct Fixture {
@@ -52,7 +53,7 @@ struct Fixture {
         sync(); // settle the deliberately non-protecting preparation
         REQUIRE(control.afterSync(store,proxy));
         REQUIRE(control.beforeSync(7,ecs,scene,store));
-        CHECK_FALSE(control.status().applied);
+        CHECK(control.status().stage == Stage::Waiting);
         REQUIRE(control.beforeSync(8,ecs,scene,store));
         sync();
     }
@@ -68,8 +69,7 @@ TEST_CASE("RT proxy transition exercises material delta assignment and full-uplo
         f.stage(control,mode);
         f.reload(); // models the existing engine guard, not an action of the controller
         REQUIRE(control.afterSync(f.store,f.proxy));
-        CHECK(control.status().applied);
-        CHECK(control.status().promoted);
+        CHECK(control.status().stage == Stage::Promoted);
         CHECK_FALSE(control.complete());
         REQUIRE(control.afterReadback(f.store.instances(),f.store.materials(),true));
         CHECK(control.complete());
@@ -116,20 +116,20 @@ TEST_CASE("F16 closure OIT5 fifth review item 4: with a forced full pending the 
         f.store.requestFullUpload();
         REQUIRE(f.store.fullUploadRequested());
         REQUIRE(control.beforeSync(8,f.ecs,f.scene,f.store));
-        CHECK_FALSE(control.status().applied); // deferred
+        CHECK(control.status().stage == Stage::Waiting); // deferred
         CHECK(control.status().forcedDeferrals == 1u);
         f.sync();
         REQUIRE(f.store.stats().forcedFull);
         CHECK_FALSE(f.store.fullUploadRequested());
         CHECK(control.afterSync(f.store,f.proxy)); // nothing applied: nothing checked
-        CHECK_FALSE(control.status().promoted);
+        CHECK(control.status().stage == Stage::Waiting);
         REQUIRE(control.beforeSync(9,f.ecs,f.scene,f.store));
-        CHECK(control.status().applied);
+        CHECK(control.status().stage == Stage::Applied);
         f.sync();
         REQUIRE_FALSE(f.store.stats().forcedFull);
         f.reload();
         REQUIRE(control.afterSync(f.store,f.proxy));
-        CHECK(control.status().promoted);
+        CHECK(control.status().stage == Stage::Promoted);
         checkUploadPath(control,mode);
         REQUIRE(control.afterReadback(f.store.instances(),f.store.materials(),true));
         CHECK(control.complete());
@@ -146,11 +146,10 @@ TEST_CASE("F16 closure OIT5 fifth review item 4: a promotion whose iteration was
         f.stage(control,mode); // the edit applied on frame 8 and synced
         f.reload();
         REQUIRE(control.afterSync(f.store,f.proxy));
-        REQUIRE(control.status().promoted);
+        REQUIRE(control.status().stage == Stage::Promoted);
         // That iteration had no drawable: its deltas never reached the GPU; the engine requests a whole upload.
         control.noteUnacquired();
-        CHECK_FALSE(control.status().promoted);
-        CHECK_FALSE(control.status().applied);
+        CHECK(control.status().stage == Stage::Undo);
         CHECK(control.status().unacquiredRedos == 1u);
         f.store.requestFullUpload();
         REQUIRE(control.beforeSync(9,f.ecs,f.scene,f.store)); // the forced full: the undo waits
@@ -164,18 +163,18 @@ TEST_CASE("F16 closure OIT5 fifth review item 4: a promotion whose iteration was
         control.noteUnacquired(); // a later unacquired iteration without a promotion changes nothing
         CHECK(control.status().unacquiredRedos == 1u);
         REQUIRE(control.beforeSync(10,f.ecs,f.scene,f.store)); // the undo: the prepared state again
-        CHECK_FALSE(control.status().applied);
+        CHECK(control.status().stage == Stage::Waiting);
         f.sync();
         REQUIRE_FALSE(f.store.stats().forcedFull);
         if (mode == RtProxyTransition::Reassign || mode == RtProxyTransition::FullUpload) CHECK(f.store.stats().instanceRecords > 0);
         else CHECK(f.store.stats().materialRecords > 0);
         REQUIRE(control.afterSync(f.store,f.proxy));
         REQUIRE(control.beforeSync(11,f.ecs,f.scene,f.store)); // the redo
-        CHECK(control.status().applied);
+        CHECK(control.status().stage == Stage::Applied);
         f.sync();
         REQUIRE_FALSE(f.store.stats().forcedFull);
         REQUIRE(control.afterSync(f.store,f.proxy)); // the mesh is still promoted (no demotion without a reload)
-        CHECK(control.status().promoted);
+        CHECK(control.status().stage == Stage::Promoted);
         checkUploadPath(control,mode);
         // Sixth review item 3: the redo uses the other value set, so the GPU state the forced full left (a lost undo/redo
         // scatter) differs from the redo's CPU snapshot and must fail; a copy of the controller judges it, the real one passes.
@@ -224,7 +223,7 @@ TEST_CASE("F16 closure OIT5 sixth review item 3: each application alternates its
             f.sync();
             f.reload();
             REQUIRE(control.afterSync(f.store,f.proxy));
-            REQUIRE(control.status().promoted);
+            REQUIRE(control.status().stage == Stage::Promoted);
             indices.push_back(f.store.instances()[f.store.slotOf(target)].materialIndex);
             materials.push_back(slotMaterial());
         }
@@ -256,7 +255,7 @@ TEST_CASE("F16 closure OIT5 fifth review item 4: a forced full on the check fram
         f.sync();
         REQUIRE(control.afterSync(f.store,f.proxy));
         REQUIRE(control.beforeSync(8,f.ecs,f.scene,f.store));
-        REQUIRE(control.status().applied);
+        REQUIRE(control.status().stage == Stage::Applied);
         f.store.requestFullUpload();
         f.sync();
         f.reload();
@@ -291,6 +290,26 @@ TEST_CASE("F16 closure OIT5 fifth review item 4: a forced full on the check fram
     f.reload();
     CHECK_FALSE(control.afterSync(f.store,f.proxy));
     CHECK(control.line().find("material edit did not use material deltas") != std::string::npos);
+}
+
+TEST_CASE("RT proxy transition keeps a promotion whose own frame reached the GPU") {
+    for (auto mode : {RtProxyTransition::Mask,RtProxyTransition::Emissive,RtProxyTransition::Reassign,RtProxyTransition::FullUpload}) {
+        CAPTURE(rtProxyTransitionName(mode));
+        Fixture f;
+        RtProxyTransitionCheck control;
+        f.stage(control,mode);
+        f.reload();
+        REQUIRE(control.afterSync(f.store,f.proxy));
+        REQUIRE(control.beforeSync(9,f.ecs,f.scene,f.store)); // Frame 8 was submitted; frame 9 finds no drawable.
+        f.sync();
+        REQUIRE(control.afterSync(f.store,f.proxy));
+        control.noteUnacquired();
+        CHECK(control.status().stage == Stage::Promoted);
+        CHECK(control.status().unacquiredRedos == 0u);
+        CHECK(control.line().find(" applied 1 promoted 1 verified 0 ") != std::string::npos);
+        REQUIRE(control.afterReadback(f.store.instances(),f.store.materials(),true));
+        CHECK(control.complete());
+    }
 }
 
 TEST_CASE("RT proxy transition cannot pass from a checker result alone") {
