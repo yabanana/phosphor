@@ -22,7 +22,7 @@ logs remain in the aggregator worktree's `build/` directories.
 |---|---|---|
 | F10.1–F10.2 | Mesh/indexed CSM/PCSS and solar RT; independent penumbra oracle, bias/flicker controls | Representative measured fixtures, not all scene/light configurations |
 | F10.3 | Selected local-light visibility used by ReSTIR DI | Broad moving-light image quality remains separate from estimator checks |
-| F10.4–F10.5 | Bounded contact shadows and regional static-shadow cache; runtime checks and corruption controls | Contact-edge visual coverage beyond the fixtures is not certified |
+| F10.4–F10.5 | Bounded contact shadows and regional static-shadow cache (the cache was measured slower and removed: `docs/opt-log.md`, 2026-12-22); runtime checks and corruption controls | Contact-edge visual coverage beyond the fixtures is not certified |
 | F11.1–F11.3 | Candidate/temporal/spatial ReSTIR DI, area/textured emitters, realized alias PDFs | Dynamic image-quality and product frame budgets remain open |
 | F11.4 | STBN consumer verified bit-exact and against frozen distribution/correlation checks | Distribution evidence is not rendered-image quality evidence |
 | F11.5 | Reduced clustered/DI path and Many Lights workload | Physical base/Pro devices unavailable; 1024-light full profile is about25 ms on M5 Max |

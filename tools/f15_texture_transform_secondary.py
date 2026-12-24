@@ -8,7 +8,6 @@ that must fail):
   rt-shadow     an alpha-masked quad (MASK, cut-out pattern in the alpha channel of the base colour texture, a per-slot transform on that slot and
                 DIFFERENT transforms on two decoy slots) casts the sun's shadow on a floor behind it with --shadows rt (the RT any-hit alpha test);
   csm-shadow    the same scene with --shadows csm (the shadow-map alpha test, shadow_depth_fragment);
-
   reflection    a palette-textured quad (base colour slot transformed, decoys on two other slots) seen in a mirror floor with --reflections rt
                 (the RT hit surface, reflectionMaterial).
 

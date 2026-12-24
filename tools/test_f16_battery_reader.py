@@ -580,7 +580,7 @@ class Markers(PlanCase):
         self.assertIn(f"4.01a.m gpu_lock python3 -I {REPO}/tools/gpu_lock.py {mroot}/build/release/phosphor --scene procedural", lines)
 
     def test_a_marker_commit_without_the_presets_tool_uses_the_phase_tool(self):
-        # closure attempt 7 (pre-f15-cache: an F15 commit + the F16-B0 CMakePresets.json has no tools/f16_user_presets.py)
+        # closure attempt 7 (an F15 commit + the F16-B0 CMakePresets.json has no tools/f16_user_presets.py)
         class NoTool(Query):
             def __call__(self, argv, cwd, timeout):
                 if argv[3:5] == ["cat-file", "-e"]:
