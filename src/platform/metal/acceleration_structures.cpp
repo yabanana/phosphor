@@ -325,7 +325,6 @@ struct AccelerationStructures::Impl {
         context.submitAndWait([&](auto* e) {
             for (u32 m = 0; m < blases.size(); ++m) {
                 const auto& b = blases[m];
-                if (!b.descriptor) continue;
                 e->buildAccelerationStructure(resources.at(ledger.mesh(m).resourceID), b.descriptor,
                     range(scratch, scratchOffsets[m], std::max<u64>(b.sizes.buildScratchBufferSize, 16)));
             }
@@ -334,9 +333,8 @@ struct AccelerationStructures::Impl {
         // compact-size queries; no CPU wall time is labelled as GPU work.
         context.submitAndWait([&](auto* e) {
             for (u32 m = 0; m < blases.size(); ++m)
-                if (blases[m].descriptor)
-                    e->writeCompactedAccelerationStructureSize(resources.at(ledger.mesh(m).resourceID),
-                                                               range(compactSizes, u64(m) * sizeof(u64), sizeof(u64)));
+                e->writeCompactedAccelerationStructureSize(resources.at(ledger.mesh(m).resourceID),
+                                                           range(compactSizes, u64(m) * sizeof(u64), sizeof(u64)));
         });
         const double wallMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         LOG_INFO("RT BLAS load: %u structures, GPU build %.3f ms, CPU build+query wall %.3f ms", stats.blasCount,
@@ -696,12 +694,9 @@ struct AccelerationStructures::Impl {
         tlas = graph.importAccelerationStructure("RT TLAS", f.sizes.accelerationStructureSize,
                                                 ImportPerFrame | ImportContentsDefined | ImportOutput);
         blasRefs.clear();
-        blasRefs.resize(blases.size());
-        for (u32 mesh = 0; mesh < blases.size(); ++mesh) {
-            if (!blases[mesh].descriptor) continue;
-            blasRefs[mesh] = graph.importAccelerationStructure("RT BLAS " + std::to_string(mesh),
-                                blases[mesh].sizes.accelerationStructureSize, ImportContentsDefined);
-        }
+        for (u32 mesh = 0; mesh < blases.size(); ++mesh)
+            blasRefs.push_back(graph.importAccelerationStructure("RT BLAS " + std::to_string(mesh),
+                                blases[mesh].sizes.accelerationStructureSize, ImportContentsDefined));
         if (!vertexUpdates.empty()) {
             uploadRef = graph.importBuffer("RT vertex upload", {vertexUpload.buffer->length()}, ImportPerFrame | ImportContentsDefined);
             graph.addPass("RT vertex update", PassType::Blit,
@@ -1063,7 +1058,7 @@ u64 AccelerationStructures::geometryRevision() const { return impl_->geometryVer
 void AccelerationStructures::updateVertices(u32 mesh, std::span<const GPUVertex> vertices, bool forceRebuild) {
     auto& state = *impl_;
     const auto& blas = state.blases.at(mesh);
-    if (!blas.descriptor || vertices.size() != blas.vertexCount)
+    if (vertices.size() != blas.vertexCount)
         throw std::invalid_argument("RT vertex update must preserve the mesh vertex range");
     if (state.proxy.selections[mesh].level != RtProxyLevel::Full)
         throw std::invalid_argument("RT proxy deformation has no validated error; reload full geometry before updating");
