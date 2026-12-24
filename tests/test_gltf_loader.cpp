@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -991,6 +992,49 @@ TEST_CASE("rf.sc09.skipped_primitive_adds_no_material") {
     REQUIRE(loadModelJson(quad.model, scene, "phosphor_skipped_primitive.gltf"));
     CHECK(scene.getMeshCount() == 1);
     CHECK(scene.materialNames() == std::vector<std::string>{"drawn"});
+}
+
+TEST_CASE("rf.sc15.node_transform: translation * rotation * scale, an absent part is the identity") {
+    std::minstd_rand random(15);
+    std::uniform_real_distribution<float> value(-3.0f, 3.0f);
+    FullQuad quad;
+    quad.model["nodes"] = json::array();
+    quad.model["scenes"][0]["nodes"] = json::array();
+    std::vector<glm::mat4> expected;
+    for (u32 i = 0; i < 64; ++i) { // the 8 combinations of parts, 8 times
+        const glm::vec3 t(value(random), value(random), value(random)), s(value(random), value(random), value(random));
+        const glm::quat q = glm::normalize(glm::quat(value(random), value(random), value(random), value(random)));
+        json node = {{"mesh", 0}};
+        glm::mat4 local{1.0f};
+        if (i & 1u) {
+            node["translation"] = {t.x, t.y, t.z};
+            local = glm::translate(local, t);
+        }
+        if (i & 2u) {
+            node["rotation"] = {q.x, q.y, q.z, q.w};
+            local = local * glm::mat4_cast(q);
+        }
+        if (i & 4u) {
+            node["scale"] = {s.x, s.y, s.z};
+            local = local * glm::scale(glm::mat4{1.0f}, s);
+        }
+        quad.model["nodes"].push_back(node);
+        quad.model["scenes"][0]["nodes"].push_back(i);
+        expected.push_back(local);
+    }
+    const auto path = std::filesystem::temp_directory_path() / "phosphor_node_transform.gltf";
+    { std::ofstream(path) << quad.model; }
+    GpuScene scene;
+    NullTextureManager textures;
+    textures.createDefaultTextures();
+    ECS ecs;
+    const std::vector<EntityID> entities = loadGltf(path.string(), scene, textures, ecs);
+    std::filesystem::remove(path);
+    REQUIRE(entities.size() == expected.size());
+    for (size_t i = 0; i < expected.size(); ++i) {
+        CAPTURE(i);
+        CHECK(ecs.getComponent<TransformComponent>(entities[i]).worldMatrix == expected[i]);
+    }
 }
 
 TEST_CASE("rf.11.node_cycle") {

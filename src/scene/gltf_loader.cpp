@@ -150,36 +150,15 @@ static std::vector<u32> readIndices(const tinygltf::Model& model, int accessorId
 
 /// Build a glm::mat4 from a glTF node's TRS or matrix fields.
 static glm::mat4 nodeTransform(const tinygltf::Node& node) {
-    if (node.matrix.size() == 16) {
-        // Column-major, same as glm
-        return glm::make_mat4(node.matrix.data());
+    if (node.matrix.size() == 16) return glm::make_mat4(node.matrix.data()); // column-major, same as glm
+    Trs trs;
+    if (node.translation.size() == 3) trs.position = glm::make_vec3(node.translation.data());
+    if (node.rotation.size() == 4) { // x, y, z, w
+        const glm::vec4 q = glm::make_vec4(node.rotation.data());
+        trs.rotation = glm::quat(q.w, q.x, q.y, q.z);
     }
-
-    glm::mat4 T{1.0f};
-    glm::mat4 R{1.0f};
-    glm::mat4 S{1.0f};
-
-    if (node.translation.size() == 3) {
-        T = glm::translate(glm::mat4{1.0f},
-            glm::vec3{static_cast<float>(node.translation[0]),
-                       static_cast<float>(node.translation[1]),
-                       static_cast<float>(node.translation[2])});
-    }
-    if (node.rotation.size() == 4) {
-        glm::quat q{static_cast<float>(node.rotation[3]),
-                     static_cast<float>(node.rotation[0]),
-                     static_cast<float>(node.rotation[1]),
-                     static_cast<float>(node.rotation[2])};
-        R = glm::mat4_cast(q);
-    }
-    if (node.scale.size() == 3) {
-        S = glm::scale(glm::mat4{1.0f},
-            glm::vec3{static_cast<float>(node.scale[0]),
-                       static_cast<float>(node.scale[1]),
-                       static_cast<float>(node.scale[2])});
-    }
-
-    return T * R * S;
+    if (node.scale.size() == 3) trs.scale = glm::make_vec3(node.scale.data());
+    return trs.matrix();
 }
 
 /// The file as tinygltf reads it, with a default scene that exists.
@@ -279,15 +258,16 @@ void GltfImport::processNode(int nodeIndex, const glm::mat4& parentTransform) {
         if (!light) {
             LOG_WARN("glTF node '%s' references light %d which does not exist", node.name.c_str(), node.light);
         } else {
-            const auto converted = convertPunctualLight(*light);
-            for (const std::string& w : converted.warnings) LOG_WARN("glTF node '%s': %s", node.name.c_str(), w.c_str());
-            if (converted.valid) {
-                if (converted.light.type == LightType::Spot) {
+            std::vector<std::string> warnings;
+            const std::optional<LightComponent> converted = convertPunctualLight(*light, warnings);
+            for (const std::string& w : warnings) LOG_WARN("glTF node '%s': %s", node.name.c_str(), w.c_str());
+            if (converted) {
+                if (converted->type == LightType::Spot) {
                     const FeatureSupportEntry& e = currentSupportTable().punctualLights;
                     LOG_INFO("KHR_lights_punctual: %s (%s): spot cone falloff is smoothstep(cosOuter, cosInner), the informative formula of the extension is t^2",
                              supportLevelName(e.level), e.approximation);
                 }
-                entities_.push_back(spawn(ecs_, worldTransform, converted.light));
+                entities_.push_back(spawn(ecs_, worldTransform, *converted));
             }
         }
     }

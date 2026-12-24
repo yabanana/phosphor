@@ -218,54 +218,55 @@ TEST_CASE("unlit: the loader sets the GPU flag, folds alpha and the quad is no s
 // --- KHR_lights_punctual ---------------------------------------------------------------------------------------------
 
 TEST_CASE("lights: specification defaults and units") {
+    std::vector<std::string> warnings;
     tinygltf::Light sun;
     sun.type = "directional";
-    const auto a = convertPunctualLight(sun);
-    REQUIRE(a.valid);
-    CHECK(a.light.type == LightType::Directional);
-    CHECK(a.light.color == glm::vec3(1.0f));
-    CHECK(a.light.intensity == 1.0f);
-    CHECK(a.warnings.empty());
+    const auto a = convertPunctualLight(sun, warnings);
+    REQUIRE(a);
+    CHECK(a->type == LightType::Directional);
+    CHECK(a->color == glm::vec3(1.0f));
+    CHECK(a->intensity == 1.0f);
 
     tinygltf::Light lamp;
     lamp.type = "point";
     lamp.color = {1.0, 0.5, 0.25};
     lamp.intensity = 40.0;
     lamp.range = 7.0;
-    const auto b = convertPunctualLight(lamp);
-    CHECK(b.light.type == LightType::Point);
-    CHECK(b.light.intensity == doctest::Approx(40.0f));
-    CHECK(b.light.color.g == doctest::Approx(0.5f));
-    CHECK(b.light.range == doctest::Approx(7.0f));
-    CHECK(convertPunctualLight(lamp, 1.0f / 683.0f).light.intensity == doctest::Approx(40.0f / 683.0f));
+    const auto b = convertPunctualLight(lamp, warnings);
+    REQUIRE(b);
+    CHECK(b->type == LightType::Point);
+    CHECK(b->intensity == 40.0f);
+    CHECK(b->color.g == doctest::Approx(0.5f));
+    CHECK(b->range == doctest::Approx(7.0f));
 
     lamp.range = 0.0; // absent in the file: infinite
-    CHECK(convertPunctualLight(lamp).light.range == GLTF_LIGHT_INFINITE_RANGE);
+    CHECK(convertPunctualLight(lamp, warnings).value().range == GLTF_LIGHT_INFINITE_RANGE);
 
     tinygltf::Light spot;
     spot.type = "spot";
-    const auto c = convertPunctualLight(spot); // defaults: inner 0, outer pi/4
-    CHECK(c.light.type == LightType::Spot);
-    CHECK(c.light.innerConeAngle == doctest::Approx(0.0f));
-    CHECK(c.light.outerConeAngle == doctest::Approx(0.7853982f));
-    CHECK(c.warnings.empty());
+    const auto c = convertPunctualLight(spot, warnings); // defaults: inner 0, outer pi/4
+    REQUIRE(c);
+    CHECK(c->type == LightType::Spot);
+    CHECK(c->innerConeAngle == doctest::Approx(0.0f));
+    CHECK(c->outerConeAngle == doctest::Approx(0.7853982f));
+    CHECK(warnings.empty());
 
     SUBCASE("invalid cones and negative intensity are clamped with a warning") {
         spot.spot.innerConeAngle = 1.2;
         spot.spot.outerConeAngle = 0.5; // inner > outer
         spot.intensity = -3.0;
-        const auto d = convertPunctualLight(spot);
-        CHECK(d.warnings.size() == 2);
-        CHECK(d.light.outerConeAngle == doctest::Approx(0.5f));
-        CHECK(d.light.innerConeAngle < d.light.outerConeAngle);
-        CHECK(d.light.intensity == 0.0f);
+        const auto d = convertPunctualLight(spot, warnings);
+        REQUIRE(d);
+        CHECK(warnings.size() == 2);
+        CHECK(d->outerConeAngle == doctest::Approx(0.5f));
+        CHECK(d->innerConeAngle < d->outerConeAngle);
+        CHECK(d->intensity == 0.0f);
     }
     SUBCASE("an unknown type creates nothing") {
         tinygltf::Light odd;
         odd.type = "area";
-        const auto d = convertPunctualLight(odd);
-        CHECK_FALSE(d.valid);
-        CHECK(d.warnings.size() == 1);
+        CHECK_FALSE(convertPunctualLight(odd, warnings));
+        CHECK(warnings.size() == 1);
     }
 }
 
