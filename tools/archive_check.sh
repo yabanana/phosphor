@@ -49,6 +49,7 @@ diff_tool="$build_dir/image_diff"
 script_json="$build_dir/shaders/pipelines.mtl4-json"
 metallib="$build_dir/shaders/phosphor.metallib"
 full_archive="$build_dir/shaders/phosphor-archive.metallib"
+module_table="$build_dir/generated/shader_modules.inc"
 out_dir="$build_dir/archive-check"
 warmup=30
 
@@ -64,7 +65,7 @@ metal_tool() {
 [[ -z "$metal_toolchain" || -x "$metal_toolchain/usr/bin/metal-tt" ]] \
     || { echo "error: PHOSPHOR_METAL_TOOLCHAIN_DIR=$metal_toolchain (from $build_dir/CMakeCache.txt) has no usr/bin/metal-tt" >&2; exit 2; }
 for f in "$app" "$diff_tool"; do [[ -x "$f" ]] || { echo "error: build $f first" >&2; exit 2; }; done
-for f in "$script_json" "$metallib" "$full_archive" "$ref_dir/bench1.png"; do
+for f in "$script_json" "$metallib" "$full_archive" "$module_table" "$ref_dir/bench1.png"; do
     [[ -f "$f" ]] || { echo "error: missing $f (build all targets; tools/visual_check.sh --update for the reference)" >&2; exit 2; }
 done
 rm -rf "$out_dir"
@@ -230,10 +231,10 @@ else
 fi
 
 # --- d: stale archive (modified metallib) ------------------------------------
-# Change one shared material constant, compile exactly like App.cmake (same
-# flags, deployment target from the build's cache) and translate the script
-# against that metallib.  Expected misses = the requested pipelines that use
-# forward_vs or forward_fs; every other requested pipeline must still hit.
+# Change one shared material constant, compile the modules of the build's table
+# (their flags, in link order) and translate the script against that metallib.
+# Expected misses = the requested pipelines that use forward_vs or forward_fs;
+# every other requested pipeline must still hit.
 stale_dir="$out_dir/stale"
 mkdir -p "$stale_dir"
 cp "$repo_dir"/shaders/*.metal "$stale_dir/"
@@ -248,37 +249,14 @@ if ! sed -i.bak 's/float3(0\.30, 0\.36, 0\.45)/float3(0.31, 0.36, 0.45)/' "$stal
     failures=$((failures + 1))
 else
     rm -f "$stale_dir/material_shading.h.bak"
-    target=$(sed -nE 's/^CMAKE_OSX_DEPLOYMENT_TARGET:[A-Z]+=(.*)$/\1/p' "$build_dir/CMakeCache.txt")
     airs=()
-    # Like App.cmake: the sources material_passes.metal includes (forward, visibility resolve and, since F15
-    # ticket 07, the lobe-guide DI kernels) are compiled only through it.
-    included=" $(sed -nE 's/^#include "([a-z_]+\.metal)".*/\1/p' "$stale_dir/material_passes.metal" | tr '\n' ' ')"
-    # Link order as App.cmake: the four material modules, then (W10-R5) the eight modules that read function constant 28,
-    # then every other module alphabetically.  metal-tt cannot translate constant-28 pipelines linked at their alphabetical
-    # position ("cannot find private metadata"); keep this list equal to App.cmake's PREPEND order.
-    first=(material_passes material_passes_exact material_passes_decals material_passes_exact_decals
-           transparency_draw transparency_lit transparency_lit_vc transparency_lit_csm transparency_lit_rt
-           meshlet_transparent meshlet_transparent_order transparency_burst)
-    sources=()
-    for module in "${first[@]}"; do sources+=("$stale_dir/$module.metal"); done
-    LC_COLLATE=C # CMake's file(GLOB) sorts by bytes (denoise before denoise_pack); match it
-    for src in "$stale_dir"/*.metal; do
-        [[ " ${first[*]} " == *" $(basename "$src" .metal) "* ]] && continue
-        sources+=("$src")
-    done
-    for src in "${sources[@]}"; do
-        name=$(basename "$src")
-        [[ $included == *" $name "* ]] && continue
-        # Per-module extra flags, as App.cmake PHOSPHOR_METAL_EXTRA_FLAGS_<name> (F15.2 ticket 21: the exact-maths resolve module).
-        extra=()
-        [[ $name == material_passes_exact.metal ]] && extra=(-fmetal-math-mode=safe -DPHOSPHOR_EXACT_MODULE=1 -Wno-modules-import-nested-redundant)
-        # F16 ticket 38b2: the exact-decal module (defines in the file; it refuses to compile without the flag).
-        [[ $name == material_passes_exact_decals.metal ]] && extra=(-fmetal-math-mode=safe)
-        metal_tool metal -std=metal4.0 "-mmacosx-version-min=${target:-26.0}" \
-            -I "$repo_dir/src" -I "$build_dir/generated" -Wall -fpreserve-invariance ${extra[@]+"${extra[@]}"} -c "$src" -o "${src%.metal}.air" >"$src.log" 2>&1 \
-            || { echo "error: compiling $src failed:" >&2; cat "$src.log" >&2; exit 2; }
-        airs+=("${src%.metal}.air")
-    done
+    while IFS= read -r row; do
+        eval "row=($row)" # a module, then its flags
+        air="$stale_dir/${row[0]}.air"
+        metal_tool metal "${row[@]:1}" -c "$stale_dir/${row[0]}.metal" -o "$air" >"$air.log" 2>&1 </dev/null \
+            || { echo "error: compiling ${row[0]}.metal failed:" >&2; cat "$air.log" >&2; exit 2; }
+        airs+=("$air")
+    done < <(jq -rR '[scan("\"([^\"]*)\"")[0]] | @sh' "$module_table")
     metal_tool metallib "${airs[@]}" -o "$stale_dir/stale.metallib"
     make_script "$script_json" "$out_dir/d.mtl4-json" "$(cd "$stale_dir" && pwd)/stale.metallib"
     make_archive "$out_dir/d.mtl4-json" "$out_dir/d.metallib" "$native_arch"

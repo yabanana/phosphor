@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""The list of log lines that a correct run may print (testdata/metal_log_allowlist.txt), and the shell tools that read it.  No GPU: the
-renderer is a script that prints a log."""
+"""The shell tools that start the renderer, with a script that prints a log in its place (no GPU), and the list of the log lines that a
+correct run may print (testdata/metal_log_allowlist.txt)."""
+import json
 import pathlib
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import unittest
 TOOLS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 from f16_collect import load_allowlist  # noqa: E402
+from rt_archive_reload_check import shader_modules  # noqa: E402
 
 LIST = TOOLS / "testdata" / "metal_log_allowlist.txt"
 SAMPLES = (TOOLS / "testdata" / "metal_log_samples.txt").read_text()  # one line per pattern
@@ -81,6 +83,50 @@ class ShellToolsTest(unittest.TestCase):
         self.program("build/shaders/hot-reload-probe.metallib", "")
         self.judges("hot_reload_check.sh", "build", accepts="self-test: PASS", refuses="self-test: FAIL .*1 unexpected lines",
                     extra="HOT-RELOAD magenta | PASS\n[INFO] Entering main loop\n[INFO] build failed, pipelines unchanged\n[INFO] Shaders reloaded: generation 2\n")
+
+    ROWS = ['{"material_passes", {"-std=metal4.0", "-I", "/with space/src", }},', '{"transparency_draw", {"-std=metal4.0", "-fmetal-math-mode=safe", }},',
+            '{"ao", {"-std=metal4.0", }},']
+
+    def archive_check(self, rows=ROWS):
+        """archive_check with programs in place of the Metal toolchain; each writes its arguments."""
+        for program in ("metal", "metallib", "metal-tt"):
+            self.program(f"toolchain/usr/bin/{program}", f"""printf '%s\\n' "{program}|$*" >> '{self.root}/calls'
+while [ $# -gt 0 ]; do if [ "$1" = -o ]; then touch "$2"; fi; shift; done""")
+        self.program("toolchain/usr/bin/metal-arch", "echo applegpu_g17s")
+        self.program("bin/sw_vers", "echo 27.0")
+        script = {"libraries": [{"path": ""}], "function_descriptors": {"library_function_descriptors": [{"name": "forward_fs", "label": "f"}]},
+                  "pipeline_descriptors": {"compute_pipeline_descriptors": [], "render_pipeline_descriptors": [
+                      {"vertex_function_descriptor": "fnd:v", "fragment_function_descriptor": "fnd:f"}]}}
+        for name, text in {"build/CMakeCache.txt": f"PHOSPHOR_METAL_TOOLCHAIN_DIR:PATH={self.root}/toolchain\n", "build/shaders/phosphor.metallib": "",
+                           "build/shaders/pipelines.mtl4-json": json.dumps(script), "build/shaders/phosphor-archive.metallib": "",
+                           "build/generated/shader_modules.inc": "\n".join(rows) + "\n", "build/reference/bench1.png": "",
+                           "shaders/material_shading.h": "float3(0.30, 0.36, 0.45)", "shaders/forward.metal": "", "shaders/materials/x.h": ""}.items():
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(text)
+
+    def test_archive_check_log(self):
+        self.archive_check()
+        self.judges("archive_check.sh", accepts="full: PASS", refuses="full: FAIL .*\n    - 1 unexpected log lines")
+        self.setUp()
+        self.archive_check()
+        refused = "[WARN] [t] /r/src/platform/metal/pipeline_cache.cpp:334: Pipeline archive rejected\n"
+        counts = SAMPLES.replace("hits 18, misses 0, unavailable 0", "hits 0, misses 0, unavailable 18")
+        self.assertRegex(self.output("archive_check.sh", log=counts + refused), "(?s)full: FAIL .* 1 unexpected log lines.*e-missing: PASS")
+
+    def test_archive_check_builds_the_stale_library_as_the_product(self):
+        def plan(rows):
+            self.setUp()
+            self.archive_check(rows)
+            self.output("archive_check.sh", log=SAMPLES)
+            stale = f"{(self.root / 'build/archive-check/stale').relative_to(self.root)}"
+            calls = [line.split("|", 1) for line in (self.root / "calls").read_text().splitlines()]
+            return stale, [words for name, words in calls if name in ("metal", "metallib")]
+
+        for rows in (self.ROWS, self.ROWS[::-1], [*self.ROWS, '{"added", {"-DNEW=1", }},']):
+            stale, calls = plan(rows)
+            modules = shader_modules("\n".join(rows))
+            self.assertEqual(calls, [f"{' '.join(flags)} -c {stale}/{name}.metal -o {stale}/{name}.air" for name, flags in modules.items()]
+                             + [" ".join(f"{stale}/{name}.air" for name in modules) + f" -o {stale}/stale.metallib"])
 
     def test_f6_check(self):
         self.program("bin/mise", "shift 2; exec \"$@\"")
