@@ -3,10 +3,12 @@
 #include "renderer/subsurface_history.h"
 #include "renderer/exposure.h"
 #include <doctest/doctest.h>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <optional>
 #include <tuple>
+#include <utility>
 using namespace phosphor;
 TEST_CASE("rf.58.history.resets") {
     HistoryRegistry registry;
@@ -92,6 +94,35 @@ TEST_CASE("rf.18.light-change-resets-every-view") {
     }
     for (u32 view = 0; view < 2; ++view)
         CHECK_FALSE(histories.begin(view, 1280, 720, 8, true).reset);
+}
+TEST_CASE("the subsurface history follows what defines a light, not where the engine keeps it") {
+    GPULight sun{}, lamp{};
+    sun.type = LIGHT_DIRECTIONAL;
+    lamp.type = LIGHT_POINT;
+    const auto of = [](GPULight a, GPULight b) { return subsurfaceLightsSignature(std::array{a, b}); };
+    const u64 base = of(sun, lamp);
+    CHECK(of(lamp, sun) != base);
+    CHECK(subsurfaceLightsSignature(std::array{sun}) != base);
+    const auto moved = [&](auto field) {
+        GPULight s = sun, l = lamp;
+        field(s);
+        field(l);
+        return std::pair{of(s, lamp) != base, of(sun, l) != base}; // {directional, point}
+    };
+    using Changes = std::pair<bool, bool>;
+    for (int axis = 0; axis < 3; ++axis) {
+        CAPTURE(axis);
+        CHECK(moved([&](GPULight& l) { l.position[axis] = 1.0f; }) == Changes{false, true}); // a directional light follows the camera
+        CHECK(moved([&](GPULight& l) { l.direction[axis] = 1.0f; }) == Changes{true, true});
+        CHECK(moved([&](GPULight& l) { l.color[axis] = 1.0f; }) == Changes{true, true});
+    }
+    CHECK(moved([](GPULight& l) { l.type = LIGHT_SPOT; }) == Changes{true, true});
+    CHECK(moved([](GPULight& l) { l.intensity = 1.0f; }) == Changes{true, true});
+    CHECK(moved([](GPULight& l) { l.range = 1.0f; }) == Changes{true, true});
+    CHECK(moved([](GPULight& l) { l.innerCone = 1.0f; }) == Changes{true, true});
+    CHECK(moved([](GPULight& l) { l.outerCone = 1.0f; }) == Changes{true, true});
+    CHECK(moved([](GPULight& l) { l.shadowMapIndex = 1u; }) == Changes{false, false});
+    CHECK(moved([](GPULight& l) { l.pad = 1u; }) == Changes{false, false});
 }
 TEST_CASE("rf.18.a-frame-without-accumulation-drops-the-history") {
     SubsurfaceHistories histories;

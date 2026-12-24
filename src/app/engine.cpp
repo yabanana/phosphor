@@ -1643,7 +1643,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         // F15.1 (ticket 17): screen-space diffusion of volumetric subsurface: the diffuse term the resolve evaluates (analytic lights and the
         // sun, plus the ambient where no external composite owns it) is diffused; DI/GI composite terms are not (declared).
         const glm::mat4 projection = unjittered * glm::inverse(view);
-        visibility_->setSubsurface(true, camera_->getNear(), 1.0f / projection[0][0], 1.0f / projection[1][1]);
+        visibility_->setSubsurface(camera_->getNear(), 1.0f / projection[0][0], 1.0f / projection[1][1]);
     }
     if (!options_.exportClassManifest.empty() && !classManifestExported_ && store_->instanceCount() > 0) {
         // F15.2 (ticket 21): the feature-class manifest of the scene the app runs (one scene entry, family "app"); the generator takes it
@@ -1655,24 +1655,11 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         if (writeOutput(options_.exportClassManifest, matclass::serialize(manifest)))
             LOG_INFO("Class manifest written to %s (%zu material classes)", options_.exportClassManifest.c_str(), manifest.scenes[0].classes.size());
     }
-    if (visibility_) {
-        // F15.1 (ticket 17/18): the accumulated walk depends on the lights; any change of their parameters starts a new history.
-        u64 signature = 1469598103934665603ull;
-        for (const GPULight& l : lights_) {
-            // the fields that define the light itself: not the shadow-map slot / padding, and not the position of a directional light (it follows the camera)
-            GPULight key{};
-            key.type = l.type; key.intensity = l.intensity; key.range = l.range; key.innerCone = l.innerCone; key.outerCone = l.outerCone;
-            for (int i = 0; i < 3; ++i) { key.direction[i] = l.direction[i]; key.color[i] = l.color[i]; key.position[i] = l.type == LIGHT_DIRECTIONAL ? 0.0f : l.position[i]; }
-            const auto* bytes = reinterpret_cast<const unsigned char*>(&key);
-            for (size_t i = 0; i < sizeof(GPULight); ++i) signature = (signature ^ bytes[i]) * 1099511628211ull;
-        }
-        visibility_->setSubsurfaceLightsSignature(signature);
-    }
     if (visibility_)
         visibility_->prepareFrame(
             frame.slot, renderWidth, renderHeight, renderBackingWidth_, renderBackingHeight_, *store_,
             {textures_->getDefaultWhite(), textures_->getDefaultNormal(), textures_->getDefaultMR()},
-            constants.exposure, constants.debugMode, temporal, constants);
+            constants.exposure, constants.debugMode, temporal, constants, lights_);
     const bool rtCheckFrame = rt_ && options_.debugRt > 0 && (presentedFrames_ + 1) % options_.debugRt == 0;
     if (rt_) {
         if (options_.debugRtDeform && framesOnBench_ >= 8 && gpuScene_->getMeshCount() > 0) {

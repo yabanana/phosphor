@@ -26,7 +26,7 @@ struct DecalResolveFacts {
     bool binning = false;              // VisibilityRenderer's binning_ (never with tile / adaptive)
     bool forceAllLobes = false;        // --resolve-features all
     bool volumetricSubsurface = false; // SceneStore::volumetricSubsurface()
-    bool subsurfaceAllowed = false;    // the last setSubsurface `allowed` (false before the first call)
+    bool subsurfaceAllowed = false;    // false until the first frame (VisibilityRenderer::setSubsurface)
     bool walkPossible = false;         // setSubsurfaceWalk received acceleration structures
 };
 

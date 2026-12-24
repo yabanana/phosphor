@@ -192,7 +192,7 @@ VisibilityRenderer::~VisibilityRenderer() {
 void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outputWidth, u32 outputHeight,
                                       const SceneStore &store, std::array<u32, 3> defaultTextures, float exposure,
                                       u32 debugMode, const GPUTemporalParams &temporal,
-                                      const FrameConstants &constants) {
+                                      const FrameConstants &constants, std::span<const GPULight> lights) {
     temporal_ = temporal;
     constants_ = constants;
     defaultTextures_ = defaultTextures;
@@ -413,8 +413,8 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         std::memcpy(table.cpu, kSubsurfaceTableData, sizeof(kSubsurfaceTableData));
         walkTableAddress_ = table.gpu;
         if (accumulate_) {
-            // the view's history: two RGBA32F textures per signal (term, gain), ping-pong
-            history_ = histories_.begin(view_, outputWidth, outputHeight, lightsSignature_, temporal.historyValid);
+            // the view's history: two RGBA32F textures per signal (term, gain), ping-pong; it restarts when a light changes
+            history_ = histories_.begin(view_, outputWidth, outputHeight, subsurfaceLightsSignature(lights), temporal.historyValid);
             if (history_.allocate)
                 for (u32 i : {history_.previous, history_.current})
                     for (auto **t : {&histTerm_[i], &histGain_[i]}) {

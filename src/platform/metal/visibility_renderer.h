@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <span>
 #include <unordered_map>
 
 namespace phosphor {
@@ -36,7 +37,7 @@ class VisibilityRenderer {
     ~VisibilityRenderer();
     void prepareFrame(u32 slot, u32 width, u32 height, u32 outputWidth, u32 outputHeight, const SceneStore &store,
                       std::array<u32, 3> defaultTextures, float exposure, u32 debugMode,
-                      const GPUTemporalParams &temporal, const FrameConstants &constants);
+                      const GPUTemporalParams &temporal, const FrameConstants &constants, std::span<const GPULight> lights);
     rg::TextureRef addResolve(rg::RenderGraph &graph, rg::TextureRef visibility, rg::TextureRef depth);
     // exposureInput names the SAME graph version used by Post histogram.
     // Raw resolve/guide checks keep their independent original attachments.
@@ -71,11 +72,11 @@ class VisibilityRenderer {
     /// transparent fragments copy (bit 16, the environment, the sun's angular radius).
     [[nodiscard]] const GPUResolveLightingParams& lightingParams() const { return lightingRecord_; }
     void setBackground(std::array<float, 3> radiance) { background_ = radiance; }
-    /// F15.1 (ticket 17): called before prepareFrame.  allowed = the resolve owns the diffuse term (no external diffuse composite); the camera
-    /// is the unjittered reverse-Z infinite projection (tan of the half field of view per axis).  The screen-space diffusion of volumetric
-    /// subsurface is active when allowed, the scene has a volumetric material and the compute resolve runs (not the on-tile experiment).
-    void setSubsurface(bool allowed, float nearPlane, float tanHalfFovX, float tanHalfFovY) {
-        subsurfaceAllowed_ = allowed; sssNear_ = nearPlane; sssTanX_ = tanHalfFovX; sssTanY_ = tanHalfFovY;
+    /// Before every prepareFrame: the unjittered reverse-Z infinite projection of the camera (tan of the half field of view per axis).
+    /// The screen-space diffusion of volumetric subsurface is active when the scene has a volumetric material and the compute resolve
+    /// runs (not the on-tile experiment).
+    void setSubsurface(float nearPlane, float tanHalfFovX, float tanHalfFovY) {
+        subsurfaceAllowed_ = true; sssNear_ = nearPlane; sssTanX_ = tanHalfFovX; sssTanY_ = tanHalfFovY;
     }
     [[nodiscard]] bool subsurfaceActive() const { return subsurface_; }
     /// F15.1 (ticket 17/18): the OPTIONAL RT tier of the volumetric subsurface (--subsurface-mode rt-walk).  `rt` = the acceleration structures
@@ -90,8 +91,6 @@ class VisibilityRenderer {
     [[nodiscard]] bool subsurfaceWalkActive() const { return walk_; }
     /// Temporal accumulation + spatial prefilter of the walk signal (default on): `window` = prefilter radius, `maxCount` = history length bound (<= 255).
     void setSubsurfaceAccumulation(bool enabled, u32 window, u32 maxCount, bool noReject = false, u32 seed = 0) { accumulate_ = enabled; accumWindow_ = window; accumMaxCount_ = std::min(maxCount, 255u); accumNoReject_ = noReject; walkSeed_ = seed; }
-    /// A signature of everything the accumulated walk depends on besides the camera (the lights): a change starts a new history.
-    void setSubsurfaceLightsSignature(u64 signature) { lightsSignature_ = signature; }
     /// Binds the current view's history textures of the accumulation (after the graph is built).
     void bindFrame(MetalGraphExecutor &executor);
     /// The walk's gain target (rgb = weight x exiting radiance per unit uniform dome radiance, a = weight): the reflection composite multiplies its
@@ -213,7 +212,8 @@ class VisibilityRenderer {
     // Separate tables: mutation after encoding must not change earlier work.
     std::array<MTL4::ArgumentTable *, 8> tables_{}; // 7: the walk accumulation pass
     // F15.1 (ticket 17): diffuse-irradiance target, clear and diffusion passes (tables_ 5 and 6).
-    bool subsurfaceAllowed_ = false, subsurface_ = false;
+    bool subsurfaceAllowed_ = false; // set by the first frame: a load before it also requests the pipelines without subsurface
+    bool subsurface_ = false;
     float sssNear_ = 0.1f, sssTanX_ = 1.0f, sssTanY_ = 1.0f;
     pipe::PipelineHandle sssClear_, sssDiffuse_, fallbackSss_;
     rg::TextureRef sss_, sssResult_, sssGain_;
@@ -226,7 +226,6 @@ class VisibilityRenderer {
     SubsurfaceHistories histories_;
     SubsurfaceHistories::Frame history_{}; // of the frame being prepared
     std::array<MTL::Texture *, SubsurfaceHistories::Slots> histTerm_{}, histGain_{};
-    u64 lightsSignature_ = 0;
     MTL::GPUAddress accumParamsAddress_ = 0;
     // Ticket 17/18: the RT walk tier (SSS_OUTPUT == 2): the kernel replaces the diffusion pass.
     AccelerationStructures* walkRt_ = nullptr;
