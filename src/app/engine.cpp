@@ -467,10 +467,6 @@ std::string Engine::pipelineArchivePath() const {
     return std::filesystem::exists(path, ec) ? path : std::string();
 }
 
-bool Engine::measuring() const {
-    return options_.benchmark() && presentedFrames_ >= options_.warmup;
-}
-
 Engine::Host::~Host() {
     if (ImGui::GetCurrentContext()) {
         ImGui_ImplSDL3_Shutdown();
@@ -624,19 +620,20 @@ bool Engine::step() {
     const float simDt = options_.fixedTimestep ? 1.0f / 60.0f : measuredDt;
     const bool presented = frame(simDt);
     input_->resetMotion();
-    if (presented && options_.simulatePressure) {
-        ++simulatedFrames_;
-        if (simulatedFrames_ == 10) pressure_->simulate(MemoryPressureMonitor::Level::Warning);
-        if (simulatedFrames_ == 20) pressure_->simulate(MemoryPressureMonitor::Level::Critical);
+    if (!presented) return running_;
+    ++presentedFrames_;
+    ++framesOnBench_;
+    if (options_.simulatePressure) {
+        if (presentedFrames_ == 10) pressure_->simulate(MemoryPressureMonitor::Level::Warning);
+        if (presentedFrames_ == 20) pressure_->simulate(MemoryPressureMonitor::Level::Critical);
     }
-    if (presented && options_.resizeEvery > 0 && ++resizeFrames_ % options_.resizeEvery == 0) {
+    if (options_.resizeEvery > 0 && presentedFrames_ % options_.resizeEvery == 0) {
         // Alternate between two window sizes: the drawable size changes,
         // so the render graph is recompiled (resize test).
-        resizeToggle_ = !resizeToggle_;
-        SDL_SetWindowSize(host_.window, resizeToggle_ ? 1280 : 1600, resizeToggle_ ? 720 : 900);
+        const bool small = presentedFrames_ / options_.resizeEvery % 2 == 1;
+        SDL_SetWindowSize(host_.window, small ? 1280 : 1600, small ? 720 : 900);
     }
-    if (presented) ++framesOnBench_;
-    if (presented && options_.switchEvery > 0 && framesOnBench_ >= options_.switchEvery && !pendingBench_) {
+    if (options_.switchEvery > 0 && framesOnBench_ >= options_.switchEvery && !pendingBench_) {
         // Same path as the 1-7 hotkeys.
         if (!options_.switchSequence.empty()) {
             // --switch-sequence: the listed benches in order (cyclic), not the next bench (F16 6.14a.d12: 2,4 = list bits 1 <-> 3).
@@ -646,14 +643,9 @@ bool Engine::step() {
             pendingBench_ = static_cast<TestBenchType>((static_cast<int>(currentBench_) + 1) % testBenchCount());
         }
     }
-    if (presented && options_.benchmark()) {
-        recordBenchmarkFrame(measuredDt, toMs(Clock::now() - start - frameWait_), toMs(frameWait_));
-    } else if (presented) {
-        ++presentedFrames_;
-    }
-    if (presented && options_.debugFrameDelayMs)
-        std::this_thread::sleep_for(std::chrono::milliseconds(options_.debugFrameDelayMs));
-    if (presented && options_.debugCompileStorm && measuring() && recorder_.frameCount() == 60) {
+    if (options_.benchmark()) recordBenchmarkFrame(measuredDt, toMs(Clock::now() - start - frameWait_), toMs(frameWait_));
+    if (options_.debugFrameDelayMs) std::this_thread::sleep_for(std::chrono::milliseconds(options_.debugFrameDelayMs));
+    if (options_.debugCompileStorm && recorder_.frameCount() == 60) {
         // F3.1 spike: 42 background compiles while frames are measured.
         LOG_INFO("Compile storm: requesting every forward variant (salt %u)", options_.pipelineSalt);
         renderer_->requestAllVariants();
@@ -700,7 +692,6 @@ void Engine::beginMeasurement(u64 firstFrame) {
 }
 
 void Engine::recordBenchmarkFrame(float dt, float cpuMs, float waitMs) {
-    ++presentedFrames_;
     if (presentedFrames_ == options_.warmup) {
         // GPU times are recorded from the next submitted frame on.
         beginMeasurement(context_->frameIndex());
@@ -1052,7 +1043,7 @@ void Engine::processEvents() {
             break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
             if (!options_.offscreen || !options_.resolutionWidth ||
-                (options_.resizeEvery && resizeFrames_ >= options_.resizeEvery))
+                (options_.resizeEvery && presentedFrames_ >= options_.resizeEvery))
                 context_->resize(static_cast<u32>(event.window.data1), static_cast<u32>(event.window.data2));
             break;
         default:
@@ -1202,7 +1193,7 @@ void Engine::switchTestBench(TestBenchType type) {
     const Clock::time_point t5 = Clock::now();
     logMemory();
     aimCamera(activeBench_->getDefaultCamera());
-    if (isSwitch && measuring()) {
+    if (isSwitch && recorder_.started()) {
         SwitchRecord sw;
         sw.fromBench        = static_cast<u32>(from);
         sw.toBench          = static_cast<u32>(type);
@@ -1419,7 +1410,7 @@ bool Engine::frame(float dt) {
         f16ToggleThisFrame_ = activeBench_->takeToggleEvent(); // F16 ticket 22 / rule O7: a toggle's presence change is listed (noteF16TransparencyFrame)
         if (f16ToggleThisFrame_) // rule O7 (WP EXCL review 3): the first activation's window starts at the rig's first toggle frame
             LOG_INFO("Bench toggle (frame %llu)", static_cast<unsigned long long>(context_->frameIndex()));
-        if (f16ToggleThisFrame_ && measuring() && !pendingSwitch_) {
+        if (f16ToggleThisFrame_ && recorder_.started() && !pendingSwitch_) {
             const u32 bench = static_cast<u32>(currentBench_);
             pendingSwitch_  = SwitchRecord{.fromBench = bench, .toBench = bench}; // the load times stay 0
         }
@@ -1504,7 +1495,7 @@ bool Engine::frame(float dt) {
         // Fourth review item 2: only when the lost sync produced GPU work (a lost forced full does: its full flags), so a static
         // scene behind a hidden window never forces one (no structure re-send, no history reset).
         if (store_->stats().hasGpuWork()) store_->requestFullUpload();
-        if (measuring()) { // fourth review item 3: report scene.unacquired_frames
+        if (recorder_.started()) { // fourth review item 3: report scene.unacquired_frames
             ++recorder_.scene.unacquiredFrames;
             if (store_->stats().ownStructure) ++recorder_.scene.structureChanges; // fifth review item 3: the lost sync's own change
         }
@@ -1561,7 +1552,7 @@ bool Engine::frame(float dt) {
     if (mesh_) {
         const auto decision=hizRegistry_.begin(currentView_,{renderWidth,renderHeight,width,height},sceneEpoch_,viewCameraCut,
             options_.historyResetEvery && presentedFrames_%options_.historyResetEvery==0);
-        if(decision.reset && measuring())++recorder_.meshlets.historyResets;
+        if(decision.reset && recorder_.started())++recorder_.meshlets.historyResets;
     }
     GPUTemporalParams temporal{};
     std::memcpy(temporal.currentViewProjection, &unjittered[0][0], 64);
@@ -1756,7 +1747,7 @@ bool Engine::frame(float dt) {
                 const u64 allocationsAfter=context_->memory().allocationCount();
                 std::printf("LOBE-GUIDE-ALLOCATION frame %llu | cause activation | allocations %llu-%llu | bytes %llu | measured %u\n",static_cast<unsigned long long>(presentedFrames_),
                             static_cast<unsigned long long>(allocationsBefore+1),
-                            static_cast<unsigned long long>(allocationsAfter),static_cast<unsigned long long>(directLighting_->lastGuideActivationBytes()),measuring()?1u:0u);
+                            static_cast<unsigned long long>(allocationsAfter),static_cast<unsigned long long>(directLighting_->lastGuideActivationBytes()),recorder_.started()?1u:0u);
                 std::fflush(stdout);
                 noteF16ActivationAllocations(allocationsBefore,true);
             }}
@@ -1914,9 +1905,8 @@ bool Engine::frame(float dt) {
         context_->submitFrame(frame);
     }
     cameraCut_.delivered(currentView_);
-    slotFrame_[frame.slot]    = frame.index;
-    slotMeasured_[frame.slot] = measuring();
-    if (measuring()) {
+    slotFrame_[frame.slot] = frame.index;
+    if (recorder_.started()) {
         const Clock::time_point s8 = Clock::now();
         BenchmarkRecorder::SceneSamples& ss = recorder_.scene;
         ss.sim.push_back(toMs(s1 - s0));
@@ -1958,8 +1948,7 @@ bool Engine::frame(float dt) {
     // F4.1: no overlap between consecutive frames on the GPU.
     if (options_.gpuTimingSerial) context_->waitIdle();
     PH_FRAME_MARK;
-    if (!firstFrameLogged_) {
-        firstFrameLogged_ = true;
+    if (presentedFrames_ == 0) {
         // stdout: startup measurements (F3 cold start with/without archive).
         std::printf("STARTUP first frame submitted %.1f ms after launch | startup pipelines %.1f ms | %s\n",
                     static_cast<double>(toMs(Clock::now() - launch_)), static_cast<double>(startupPipelinesMs_),
@@ -2076,10 +2065,11 @@ void Engine::drawUi() {
 
 void Engine::onSceneCounters(u32 slot) {
     if (slotFrame_[slot] == ~0ull) return;
+    const bool measured = recorder_.measured(slotFrame_[slot]);
     if (rt_) {
         rtCounterSnapshots_[slot] = rt_->counters(slot);
         rtCounterFrames_[slot] = slotFrame_[slot];
-        if (slotMeasured_[slot]) {
+        if (measured) {
             const auto c = rtCounterSnapshots_[slot];
             recorder_.rt.probeRays += c.rays;
             recorder_.rt.alphaTests += c.alphaTests;
@@ -2093,7 +2083,7 @@ void Engine::onSceneCounters(u32 slot) {
         lastMeshletCounters_ = mesh_->counters(slot);
         mesh_->consumeTransparentOrder(slot); // F16 ticket 11: transparency.unsorted_frames_total
         mesh_->consumeTransparentCap(slot); // F16 ticket 12: transparency.triangles_last, capped_*
-        if (slotMeasured_[slot]) {
+        if (measured) {
             const GPUMeshletCounters& c = lastMeshletCounters_;
             BenchmarkRecorder::MeshletSamples& ms = recorder_.meshlets;
             ms.candidates.push_back(static_cast<float>(c.candidates));
@@ -2110,7 +2100,7 @@ void Engine::onSceneCounters(u32 slot) {
             if (c.overflow) ++ms.overflowFrames;
         }
     }
-    if (slotMeasured_[slot]) {
+    if (measured) {
         BenchmarkRecorder::SceneSamples& ss = recorder_.scene;
         const bool on = options_.gpuDriven == GpuDrivenMode::On;
         // Off draws every live instance with one CPU draw per bucket.
@@ -2131,8 +2121,7 @@ void Engine::onSceneCounters(u32 slot) {
     consumeF16Particles(slot); // F16 ticket 31a: the slot's frame has completed
     consumeF16Decals(slot); // F16 ticket 37: the slot's counter (tiles_touched_last)
     consumeF16Transparency(slot); // F16 ticket 10: the slot's covered / overflow pixel counts
-    slotFrame_[slot]    = ~0ull;
-    slotMeasured_[slot] = false;
+    slotFrame_[slot] = ~0ull;
 }
 
 ForwardWork Engine::sceneForwardWork(u32 width, u32 height) const {

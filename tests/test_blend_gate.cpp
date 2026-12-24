@@ -1086,7 +1086,7 @@ const std::vector<std::string>& loadOrder() {
 }
 
 const std::vector<std::string>& transparencyFrameNeedles() {
-    static const std::vector<std::string> needles = {"if(version!=f16TransparencyVersion_&&measuring()&&!pendingSwitch_&&f16Activated_){",
+    static const std::vector<std::string> needles = {"if(version!=f16TransparencyVersion_&&recorder_.started()&&!pendingSwitch_&&f16Activated_){",
                                                      "if(version!=f16TransparencyVersion_&&f16Activated_)markF16ActivationFrame();"};
     return needles;
 }
@@ -1209,7 +1209,7 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     const std::vector<std::string> toggleNeedles = {
         "if(version!=f16TransparencyVersion_&&f16Activated_)markF16ActivationFrame();elseif(version!=f16TransparencyVersion_&&"
         "f16ToggleThisFrame_&&!f16ActivationPending_){f16ActivationPending_=true;f16ActivationFrame_=presentedFrames_;"
-        "f16ActivationMeasured_=measuring();}"};
+        "f16ActivationMeasured_=recorder_.started();}"};
     CHECK(inOrderOnce(transparencyFrame, toggleNeedles));
     CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "&&f16ToggleThisFrame_&&", "&&"), toggleNeedles));
     CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "{f16ActivationPending_=true;", "{f16Activated_=true;f16ActivationPending_=true;"),
@@ -1447,7 +1447,7 @@ bool unacquiredHolds(const std::string& engine, const std::string& lane, const s
     // Fourth review item 2: only when the lost sync produced GPU work.  Fifth review item 3: the lost sync's own structure change is
     // counted here (measured).
     return bodyAfter(engine, "if(!acquired){") ==
-               "if(store_->stats().hasGpuWork())store_->requestFullUpload();if(measuring()){++recorder_.scene.unacquiredFrames;"
+               "if(store_->stats().hasGpuWork())store_->requestFullUpload();if(recorder_.started()){++recorder_.scene.unacquiredFrames;"
                "if(store_->stats().ownStructure)++recorder_.scene.structureChanges;}"
                "if(rtProxyTransition_)rtProxyTransition_->noteUnacquired();"
                "noteF16UnacquiredSync();pool->release();returnfalse;" &&

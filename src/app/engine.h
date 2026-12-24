@@ -254,8 +254,6 @@ private:
     void recordBenchmarkFrame(float dt, float cpuMs, float waitMs);
     /// Hand a hot-reloaded shader library to the pipeline cache (frame start).
     void pollShaderReload();
-    /// Benchmark frames are being measured (after the warm-up).
-    [[nodiscard]] bool measuring() const;
     /// Path of the pipeline archive to load ("" = none), from the options.
     [[nodiscard]] std::string pipelineArchivePath() const;
     /// The one start of the measured frames: their window, the reservations and the module counters at this instant.
@@ -355,7 +353,7 @@ private:
     u64  f16UnionMoves_ = 0, f16UnionWaits_ = 0;
     u64  f16UnionTransmissionWaits_ = 0; u32 f16UnionTransmissionMask_ = 0; // review round 2 (D2): syncs with one waiting, their union
     bool f16ActivationPending_ = false;  // F16 ticket 22: the frame since the last beginF16BlendSync is marked
-    bool f16ActivationMeasured_ = false; // F16 ticket 22: measuring() on the marked frame
+    bool f16ActivationMeasured_ = false; // F16 ticket 22: the marked frame is measured
     bool f16Activated_ = false;        // F16 ticket 22: a frame of this run was marked (presence changes are listed from then on)
     // F16 section: oit members end
     // F16 section: particles members begin
@@ -395,12 +393,10 @@ private:
     size_t                   switchSequenceIndex_ = 0; // for --switch-sequence (index of the current bench in the list)
     u32                      droppedBefore_   = ~0u; // --debug-drop-drawable: the produced frame whose drop iteration ran
     u64                      reacquireFulls_  = 0;   // whole-mirror uploads after an unacquired iteration (paced log, exit count)
-    u32                      simulatedFrames_ = 0; // for --simulate-pressure
     u32                      ignoredInputEvents_ = 0; // benchmark mode ignores input
     // CPU time spent blocked in beginFrame() (slot + drawable waits).
     std::chrono::steady_clock::duration frameWait_{};
     std::array<u64, 3> slotFrame_{~0ull, ~0ull, ~0ull}; // frame index last submitted per slot
-    std::array<bool, 3> slotMeasured_{};                // ... and whether it was a measured frame
     GPUSceneCounters lastCounters_{};
     u32  lastCpuCommands_  = 0;
     // Camera metadata accompanies the per-view geometry history registry.
@@ -432,7 +428,6 @@ private:
     bool                        classManifestExported_ = false; // --export-class-manifest (F15.2): written once, after the first scene sync
     std::chrono::steady_clock::time_point launch_;
     float eventPumpMs_ = 0.0f;
-    bool                        firstFrameLogged_ = false;
     bool                        neverArrivesLogged_ = false; // F16.46 (WP UNION) review round 4 (R4-2): once per episode
     float                       startupPipelinesMs_ = 0.0f;
     bool                        hotReloadRequested_ = false; // --debug-hot-reload issued
@@ -474,8 +469,6 @@ private:
     std::vector<GpuMemory::HeapStats> heapStatsScratch_;
     RenderSettings settings_;
     bool           orbitMode_ = false;
-    bool           resizeToggle_ = false; // --resize-every
-    u32            resizeFrames_ = 0;
     bool           running_   = true;
     int            exitCode_  = 0;
     bool           startupRefused_ = false; // the imageblock probe's graph was refused: run() returns before the first frame

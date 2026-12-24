@@ -186,7 +186,7 @@ bool Engine::prepareF16TransparentList() {
         mesh_->requestTransparentKernels(false);
         mesh_->retargetTransparentKernels(transparentListBits(facts), false); // F16 ticket 24
         if (transparentHeldEdits(facts) > 0u) mesh_->prewarmTransparentKernels(transparentGateBits(facts)); // F16 ticket 22: the kernels of the gate bits of a held edit (never swapped in); R7 residual: any held delta
-        if (mesh_->transparentAllocations() != before && measuring()) ++recorder_.scene.structureChanges;
+        if (mesh_->transparentAllocations() != before && recorder_.started()) ++recorder_.scene.structureChanges;
         noteF16ActivationAllocations(allocationsBefore, false); // F16 ticket 22 (08 counted the structure change above)
     }
     return transparentListRuns(facts, options_.debugMeshlets); // F16 ticket 09b: 08's staging operand is deleted, the list runs on product frames
@@ -481,7 +481,7 @@ void Engine::noteF16ActivationAllocations(u64 before, bool structureChange) {
     // listed with its whole-frame allocations (flushF16ActivationFrame); `structureChange` also counts a measured structure change.
     if (context_->memory().allocationCount() == before) return;
     markF16ActivationFrame();
-    if (structureChange && measuring()) ++recorder_.scene.structureChanges;
+    if (structureChange && recorder_.started()) ++recorder_.scene.structureChanges;
 }
 
 void Engine::markF16ActivationFrame() {
@@ -490,7 +490,7 @@ void Engine::markF16ActivationFrame() {
     if (f16ActivationPending_) return;
     f16ActivationPending_  = true;
     f16ActivationFrame_    = presentedFrames_;
-    f16ActivationMeasured_ = measuring();
+    f16ActivationMeasured_ = recorder_.started();
 }
 
 void Engine::flushF16ActivationFrame() {
@@ -511,7 +511,7 @@ void Engine::noteF16TransparencyFrame() {
     // F16 ticket 22: a presence change without a bench toggle event in this frame (the frame the gate applies a held edit) is recorded
     // like the toggle (fromBench == toBench, FrameBenchSwitch), so analyzeHitches covers the frames after it (the SWITCH line).
     const u64 version = transparency_->version();
-    if (version != f16TransparencyVersion_ && measuring() && !pendingSwitch_ && f16Activated_) {
+    if (version != f16TransparencyVersion_ && recorder_.started() && !pendingSwitch_ && f16Activated_) {
         const u32 bench = static_cast<u32>(currentBench_);
         pendingSwitch_  = SwitchRecord{.fromBench = bench, .toBench = bench}; // the load times stay 0
     }
@@ -524,7 +524,7 @@ void Engine::noteF16TransparencyFrame() {
         // activated (no SWITCH record for later presence changes); the line prints only when the frame allocated.
         f16ActivationPending_  = true;
         f16ActivationFrame_    = presentedFrames_;
-        f16ActivationMeasured_ = measuring();
+        f16ActivationMeasured_ = recorder_.started();
     }
     f16TransparencyVersion_ = version;
     // F16 ticket 33b: blended instances are applied-absent unless the SURFACE part of the pass is present (an emitter alone keeps the pass

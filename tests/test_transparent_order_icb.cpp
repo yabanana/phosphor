@@ -366,7 +366,7 @@ TEST_CASE("F16 closure OIT5 third review item 5: a run-time growth of the order 
     const std::string lane = codeOf("src/app/engine_f16_oit.cpp");
     const std::string prepare = bodyAfter(lane, "boolEngine::prepareF16TransparentList(){");
     REQUIRE_FALSE(prepare.empty());
-    const std::string counted = "if(mesh_->transparentAllocations()!=before&&measuring())++recorder_.scene.structureChanges;";
+    const std::string counted = "if(mesh_->transparentAllocations()!=before&&recorder_.started())++recorder_.scene.structureChanges;";
     const std::vector<std::string> needles = {"mesh_->setTransparentOrderBound(transparentOrderBound(*store_));",
                                               "if(transparentKernelsWanted(facts)){",
                                               "constu64before=mesh_->transparentAllocations();",
