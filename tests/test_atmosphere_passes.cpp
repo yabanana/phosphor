@@ -126,7 +126,12 @@ class Rig final : rg::PassContext {
         }
         if (kernel == "atmosphere_sky_view") filled_.at(frame.view) = t.textures[5];
         if (kernel == "atmosphere_apply") CHECK(t.textures[2] == filled_.at(frame.view)); // the sky of this view
-        if (kernel == "volume_numeric_collect") examined = true;
+        if (kernel == "volume_numeric_collect") {
+            examined = true;
+            // The diagnostic expects the tables that the frame asks for, the stale ones included.
+            CHECK(reinterpret_cast<const GPUVolumeDiagnosticParams*>(t.buffers[17])->expectedPhysicsRevision ==
+                  reinterpret_cast<const GPUAtmosphereParams*>(t.buffers[0])->parameterRevision);
+        }
         if (kernel.starts_with("volume_foreign_")) foreign_.at(kernel.ends_with("cloud_history")) = t.buffers[18];
         if (kernel == "clouds_temporal") {
             const auto& p = *reinterpret_cast<const GPUCloudParams*>(t.buffers[0]);
