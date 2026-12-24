@@ -182,12 +182,12 @@ void MetalContext::makeResident(const MTL::Allocation* allocation, ResidencyClas
 }
 
 void MetalContext::release(NS::Object* object) {
-    if (residency_->remove(object)) ++residencyGeneration_;
+    residency_->remove(object);
     object->release();
 }
 
 void MetalContext::refreshCommandBuffer(MTL4::CommandBuffer *&buffer, u64 &generation) {
-    if (generation == residencyGeneration_)
+    if (generation == residency_->generation())
         return;
     // Measured on Metal 27.1: reusable command buffers retain a shader-
     // validation HeapUsageTable entry after a heap leaves residency. The
@@ -199,7 +199,7 @@ void MetalContext::refreshCommandBuffer(MTL4::CommandBuffer *&buffer, u64 &gener
     replacement->setLabel(buffer->label());
     buffer->release();
     buffer = replacement;
-    generation = residencyGeneration_;
+    generation = residency_->generation();
     ++commandBufferRebuilds_;
 }
 

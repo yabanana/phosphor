@@ -194,7 +194,7 @@ void MetalGraphExecutor::ensureParallelResources(u32 maxChunks) {
         for (u32 slot = 0; slot < METAL_FRAMES_IN_FLIGHT; ++slot) {
             e.allocators[slot] = context_.device()->newCommandAllocator();
             e.buffers[slot]    = context_.device()->newCommandBuffer();
-            e.residencyGenerations[slot] = context_.residencyGeneration();
+            e.residencyGenerations[slot] = context_.residency().generation();
         }
     }
     if (!workers_ || workers_->workerCount() < maxChunks - 1) {

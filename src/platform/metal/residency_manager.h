@@ -43,12 +43,14 @@ public:
     ResidencyManager& operator=(const ResidencyManager&) = delete;
 
     void add(const MTL::Allocation* allocation, ResidencyClass cls);
-    /// Remove from whichever set holds it.  False: no set does.
-    bool remove(const NS::Object* object);
+    /// Remove from whichever set holds it, if any does.
+    void remove(const NS::Object* object);
     /// Commit the sets with pending changes.
     void commit();
 
     [[nodiscard]] Stats stats(ResidencyClass cls) const;
+    /// Changes whenever an allocation leaves its set.
+    [[nodiscard]] u64 generation() const { return generation_; }
 
 private:
     static constexpr u32 COUNT = static_cast<u32>(ResidencyClass::COUNT);
@@ -59,6 +61,7 @@ private:
     std::array<bool, COUNT> dirty_{};
     std::array<u32, COUNT> commits_{};
     std::unordered_map<const NS::Object*, ResidencyClass> owner_; // of the allocations add() was given
+    u64 generation_ = 0;
 };
 
 } // namespace phosphor

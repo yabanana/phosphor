@@ -383,7 +383,7 @@ TEST_CASE("MetalContext: a released object first leaves the residency set, whoev
     const unsigned plainId = plain->id, registeredId = registered->id;
     rig.context.makeResident(registered);
     for (u32 f = 0; f < 4; ++f) rig.frame();
-    const u64 generation = rig.context.residencyGeneration(), rebuilds = rig.context.commandBufferRebuilds();
+    const u64 generation = rig.context.residency().generation(), rebuilds = rig.context.commandBufferRebuilds();
     const u32 resident = rig.context.residency().stats(ResidencyClass::Static).allocations;
 
     // The command buffers are rebuilt when the residency set shrinks, and only then.
@@ -396,7 +396,7 @@ TEST_CASE("MetalContext: a released object first leaves the residency set, whoev
     CHECK(storyOf(taken(), plainId) == "");
     for (u32 f = 0; f < 4; ++f) rig.frame();
     CHECK(storyOf(taken(), plainId) == "freed. ");
-    CHECK(rig.context.residencyGeneration() == generation);
+    CHECK(rig.context.residency().generation() == generation);
     CHECK(rig.context.commandBufferRebuilds() == rebuilds);
 
     rig.context.deferRelease(registered);
@@ -405,7 +405,7 @@ TEST_CASE("MetalContext: a released object first leaves the residency set, whoev
     CHECK(storyOf(lines, registeredId) == "evicted. freed. ");
     CHECK(countOf(lines, "residency committed") == 1); // the set keeps the object alive until then
     CHECK(rig.context.residency().stats(ResidencyClass::Static).allocations == resident - 1);
-    CHECK(rig.context.residencyGeneration() == generation + 1);
+    CHECK(rig.context.residency().generation() == generation + 1);
 }
 
 TEST_CASE("MetalContext: a deferred call runs once the frames in flight are over and may defer again") {

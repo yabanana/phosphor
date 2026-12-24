@@ -153,7 +153,6 @@ public:
 
     [[nodiscard]] GpuMemory&  memory()       { return *memory_; }
     [[nodiscard]] const ResidencyManager& residency() const { return *residency_; }
-    [[nodiscard]] u64 residencyGeneration() const { return residencyGeneration_; }
     [[nodiscard]] u64 commandBufferRebuilds() const { return commandBufferRebuilds_; }
     /// beginFrame calls that found no drawable (the engine logs the total at exit; the per-frame warning is paced).
     [[nodiscard]] u64 missingDrawables() const { return missingDrawables_; }
@@ -259,7 +258,7 @@ private:
     std::array<MTL4::CommandAllocator*, METAL_FRAMES_IN_FLIGHT> allocators_{};
     std::array<MTL4::CommandBuffer*, METAL_FRAMES_IN_FLIGHT> commandBuffers_{};
     std::array<u64, METAL_FRAMES_IN_FLIGHT> commandBufferGenerations_{};
-    u64 residencyGeneration_ = 0, uploadCommandGeneration_ = 0, commandBufferRebuilds_ = 0;
+    u64 uploadCommandGeneration_ = 0, commandBufferRebuilds_ = 0;
     u64 missingDrawables_ = 0; // eighth review: beginFrame without a drawable
     // Calls to run once frame `afterFrame` has completed: the frame being
     // recorded when deferCall() was called, or -- between frames -- the next
