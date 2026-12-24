@@ -22,9 +22,14 @@ void BenchmarkRecorder::begin(u64 firstFrame, u32 frames, u32 switches, const Me
     heapAtStart_ = heapUse();
 }
 
-void BenchmarkRecorder::addFrame(FrameRecord record) {
-    record.index = frameCount();
+void BenchmarkRecorder::addFrame(FrameRecord record, const std::optional<SwitchRecord>& shown) {
     record.flags = frameFlags;
+    if (shown) {
+        record.flags |= FrameBenchSwitch;
+        SwitchRecord sw = *shown;
+        sw.frame        = frameCount();
+        trace_.addSwitch(sw);
+    }
     trace_.addFrame(record);
 }
 

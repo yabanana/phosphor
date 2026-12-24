@@ -9,9 +9,8 @@ using namespace phosphor;
 
 namespace {
 
-FrameRecord frame(u32 index, float cpuMs, u32 flags = 0) {
+FrameRecord frame(float cpuMs, u32 flags = 0) {
     FrameRecord f;
-    f.index = index;
     f.cpuMs = cpuMs;
     f.flags = flags;
     return f;
@@ -27,7 +26,7 @@ SwitchRecord sw(u32 frameIndex, float compileMs = 0.0f) {
 // n steady frames at 1 ms (p99 = 1, threshold = max(1.5, 1.5) = 1.5).
 std::vector<FrameRecord> steadyFrames(u32 n = 100) {
     std::vector<FrameRecord> v;
-    for (u32 i = 0; i < n; ++i) v.push_back(frame(i, 1.0f));
+    for (u32 i = 0; i < n; ++i) v.push_back(frame(1.0f));
     return v;
 }
 
@@ -120,7 +119,7 @@ TEST_CASE("pipeline swap and fallback draw frames stay steady") {
 TEST_CASE("threshold is the max of the factor and margin forms") {
     auto flat = [](float ms) {
         std::vector<FrameRecord> v;
-        for (u32 i = 0; i < 10; ++i) v.push_back(frame(i, ms));
+        for (u32 i = 0; i < 10; ++i) v.push_back(frame(ms));
         return analyzeHitches(build(v));
     };
     CHECK(flat(1.0f).steadyCpuP99 == doctest::Approx(1.0f));
@@ -190,7 +189,7 @@ TEST_CASE("window stops at the next switch and at the trace end") {
 }
 
 TEST_CASE("no steady frames: only compile time can flag a hitch") {
-    std::vector<FrameRecord> fr = {frame(0, 5.0f, FrameBenchSwitch), frame(1, 90.0f)};
+    std::vector<FrameRecord> fr = {frame(5.0f, FrameBenchSwitch), frame(90.0f)};
     HitchConfig cfg;
     cfg.window = 5; // frame 1 falls in the exclusion window: no steady frames
     CHECK(analyzeHitches(build(fr, {sw(0)}), cfg).steadyFrames == 0);
@@ -228,23 +227,25 @@ TEST_CASE("report line starts with SWITCH and uses two decimals") {
 }
 
 TEST_CASE("csv has a header, frame rows then switch rows") {
-    FrameTrace t;
-    t.addFrame(frame(7, 2.5f, FrameResize));
-    SwitchRecord s = sw(7);
+    FrameTrace t = build(steadyFrames(1));
+    t.addFrame(frame(2.5f, FrameResize));
+    SwitchRecord s = sw(1);
     s.fromBench = 1; s.toBench = 2; s.totalMs = 12.0f; s.pipelinesRequested = 4;
     t.addSwitch(s);
     const std::string csv = traceToCsv(t);
-    const size_t l1 = csv.find('\n');
+    const size_t l0 = csv.find('\n');
+    const size_t l1 = csv.find('\n', l0 + 1);
     const size_t l2 = csv.find('\n', l1 + 1);
     const size_t l3 = csv.find('\n', l2 + 1);
     REQUIRE(l3 != std::string::npos);
     CHECK(csv.rfind("kind,index,", 0) == 0);
-    CHECK(csv.substr(l1 + 1, 8) == "frame,7,");
-    CHECK(csv.substr(l2 + 1, 9) == "switch,7,");
+    CHECK(csv.substr(l0 + 1, 8) == "frame,0,");
+    CHECK(csv.substr(l1 + 1, 8) == "frame,1,");
+    CHECK(csv.substr(l2 + 1, 9) == "switch,1,");
     CHECK(csv.substr(l3 - 4, 4) == ",4,,"); // pipelinesRequested, then the empty eventMs and graphCompileMs
     auto commas = [](const std::string& x) { return std::count(x.begin(), x.end(), ','); };
-    CHECK(commas(csv.substr(0, l1)) == commas(csv.substr(l1 + 1, l2 - l1)));
-    CHECK(commas(csv.substr(0, l1)) == commas(csv.substr(l2 + 1, l3 - l2)));
+    CHECK(commas(csv.substr(0, l0)) == commas(csv.substr(l1 + 1, l2 - l1)));
+    CHECK(commas(csv.substr(0, l0)) == commas(csv.substr(l2 + 1, l3 - l2)));
 }
 
 TEST_CASE("setGpuTimes accepts shorter and longer input") {
@@ -261,18 +262,18 @@ TEST_CASE("setGpuTimes accepts shorter and longer input") {
 TEST_CASE("addFrame within reserved capacity does not reallocate") {
     FrameTrace t;
     t.reserve(8, 2);
-    t.addFrame(frame(0, 1.0f));
+    t.addFrame(frame(1.0f));
     const FrameRecord* p = t.frames().data();
-    for (u32 i = 1; i < 8; ++i) t.addFrame(frame(i, 1.0f));
+    for (u32 i = 1; i < 8; ++i) t.addFrame(frame(1.0f));
     CHECK(t.frames().data() == p);
 }
 
 TEST_CASE("threshold is per bench: a hitch on a light bench a global threshold would miss") {
     std::vector<FrameRecord> fr;
-    for (u32 i = 0; i < 40; ++i) { fr.push_back(frame(i, 2.0f)); fr.back().bench = 0; }
-    for (u32 i = 40; i < 80; ++i) { fr.push_back(frame(i, 0.1f)); fr.back().bench = 1; }
-    fr.push_back(frame(80, 30.0f, FrameBenchSwitch)); fr.back().bench = 1;
-    for (u32 i = 81; i < 91; ++i) { fr.push_back(frame(i, 0.1f)); fr.back().bench = 1; }
+    for (u32 i = 0; i < 40; ++i) { fr.push_back(frame(2.0f)); fr.back().bench = 0; }
+    for (u32 i = 40; i < 80; ++i) { fr.push_back(frame(0.1f)); fr.back().bench = 1; }
+    fr.push_back(frame(30.0f, FrameBenchSwitch)); fr.back().bench = 1;
+    for (u32 i = 81; i < 91; ++i) { fr.push_back(frame(0.1f)); fr.back().bench = 1; }
     fr[83 + 0].cpuMs = 0.1f;
     fr[84].cpuMs = 1.0f; // 1 ms: far below the global threshold (3 ms), above bench 1's (0.6 ms)
     const HitchReport r = analyzeHitches(build(fr, {sw(80)}));
@@ -285,9 +286,9 @@ TEST_CASE("threshold is per bench: a hitch on a light bench a global threshold w
 
 TEST_CASE("bench without steady frames falls back to the global threshold") {
     std::vector<FrameRecord> fr = steadyFrames(60); // bench 0, threshold 1.5
-    fr.push_back(frame(60, 20.0f, FrameBenchSwitch));
+    fr.push_back(frame(20.0f, FrameBenchSwitch));
     fr.back().bench = 3;
-    for (u32 i = 61; i < 66; ++i) { fr.push_back(frame(i, 1.0f)); fr.back().bench = 3; }
+    for (u32 i = 61; i < 66; ++i) { fr.push_back(frame(1.0f)); fr.back().bench = 3; }
     fr[63].cpuMs = 3.0f;
     const HitchReport r = analyzeHitches(build(fr, {sw(60)}));
     CHECK(r.hitchSwitches == 1);
@@ -298,7 +299,6 @@ TEST_CASE("pipeline hitches distinguish event-pump stalls without hiding rendere
     FrameTrace t;
     for (u32 i = 0; i < 40; ++i) {
         FrameRecord f;
-        f.index = i;
         f.bench = 0;
         f.cpuMs = 0.1f;
         if (i == 10)
@@ -317,8 +317,9 @@ TEST_CASE("pipeline hitches distinguish event-pump stalls without hiding rendere
     CHECK(r.platformStallFrames == 1);
     CHECK(r.worstEventMs == 20.0f);
     FrameTrace slow;
-    for (auto f : t.frames()) {
-        if (f.index == 12) {
+    for (size_t i = 0; i < t.frames().size(); ++i) {
+        FrameRecord f = t.frames()[i];
+        if (i == 12) {
             f.cpuMs = 4.0f;
             f.eventMs = 0.1f;
         }
@@ -363,7 +364,7 @@ TEST_CASE("F16.46 6.38c.d1 negative control: the same frame without a measured c
 
 TEST_CASE("F16.46 6.38c.d1: the frame csv carries graphCompileMs as its last column") {
     FrameTrace t;
-    FrameRecord f = frame(3, 2.0f, FrameGraphCompile);
+    FrameRecord f = frame(2.0f, FrameGraphCompile);
     f.graphCompileMs = 0.75f;
     t.addFrame(f);
     const std::string csv = traceToCsv(t);

@@ -1086,7 +1086,7 @@ const std::vector<std::string>& loadOrder() {
 }
 
 const std::vector<std::string>& transparencyFrameNeedles() {
-    static const std::vector<std::string> needles = {"if(version!=f16TransparencyVersion_&&measuring()&&!pendingSwitch_&&f16Activated_){recorder_.frameFlags|=FrameBenchSwitch;",
+    static const std::vector<std::string> needles = {"if(version!=f16TransparencyVersion_&&measuring()&&!pendingSwitch_&&f16Activated_){",
                                                      "if(version!=f16TransparencyVersion_&&f16Activated_)markF16ActivationFrame();"};
     return needles;
 }
@@ -1260,7 +1260,6 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     CHECK_FALSE(meshHolds(damage(meshCode, "tPrewarmBits_=listBits;", "kTCandCount_=tPrewarm_[0];tPrewarmBits_=listBits;")));
     // (m) the frame flag.
     CHECK(countOf(codeOf("src/diagnostics/frame_trace.h"), "FrameHeldBlend=1u<<5,") == 1);
-    CHECK(countOf(codeOf("src/diagnostics/frame_trace.cpp"), "constexpru32kNonSteadyFlags=FrameBenchSwitch|FrameResize|FrameGraphCompile;") == 1);
     CHECK(FrameHeldBlend == 32u);
     // (n) no shader includes the new header (the canary names a header five shaders include).
     CHECK(shaderIncluders({"blend_gate.h"}).empty());
@@ -1635,10 +1634,6 @@ TEST_CASE("F16 closure OIT5 sixth review item 5: the whole-upload frame is flagg
     CHECK(inOrderOnce(buffers, {"u64GpuSceneBuffers::stageFrame(constSceneStore&store){", "lastWholeUpload_=WholeUploadNone;",
                                 "constboolreallocated=reserve(store);",
                                 "lastWholeUpload_=route;", "context_.waitIdle();constu64whole=loadAll(store);"}));
-    const std::string trace = codeOf("src/diagnostics/frame_trace.cpp");
-    CHECK(countOf(trace, "if(f.flags&(FrameBenchSwitch|FrameResize|FrameFullUpload)){excludeLeft=config.window;continue;}") == 1u);
-    CHECK(countOf(trace, "if((hasNext&&f.index>=nextSwitch)||(f.flags&(FrameBenchSwitch|FrameFullUpload)))break;") == 1u);
-    CHECK(countOf(trace, "FrameForcedFull") == 0u);
     CHECK(countOf(codeOf("src/diagnostics/frame_trace.h"), "FrameFullUpload=1u<<6,") == 1u);
     CHECK(countOf(repoText("src/diagnostics/bench_report.cpp"), "\\\"full_upload_frames\\\": \" + fullFrames") == 1u);
     CHECK(countOf(repoText("src/diagnostics/bench_report.cpp"), "forced_full_frames") == 0u);

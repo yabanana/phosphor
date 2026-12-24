@@ -425,10 +425,12 @@ private:
 
     // F3 hitch measurement: per-frame records and bench-switch phases.
     float                       graphCompileMs_ = 0.0f; // F16.46 (6.38c.d1): buildFrameGraph time of the frame being produced
-    std::optional<SwitchRecord> pendingSwitch_;         // completed after the switch frame
-    u32                         requestsBeforeFrame_ = 0;
-    double                      requestMsBeforeFrame_ = 0.0;
-    double                      rtCompileMsBeforeFrame_ = 0.0;
+    std::optional<SwitchRecord> pendingSwitch_;         // until the frame that shows it is recorded
+    /// The pipeline counters when the iteration started, or the one that performed the pending switch.
+    struct PipelineCosts {
+        u32    requests = 0;
+        double requestMs = 0.0, renderThreadCompileMs = 0.0;
+    } costsBefore_;
     bool                        classManifestExported_ = false; // --export-class-manifest (F15.2): written once, after the first scene sync
     std::chrono::steady_clock::time_point launch_;
     float eventPumpMs_ = 0.0f;

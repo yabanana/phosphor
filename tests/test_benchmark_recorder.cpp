@@ -65,12 +65,11 @@ TEST_CASE("RF 71: recording the requested frames does not allocate") {
     CHECK(allocsAtHeapRead == afterBegin); // the heap base is read after the reservations
     const auto vectors = sampleVectors(r);
     for (u32 i = 0; i < 10; ++i) {
-        r.addFrame({});
+        r.addFrame({}, i < 3 ? std::optional(SwitchRecord{}) : std::nullopt);
         for (std::vector<float>* v : vectors) v->push_back(1.0f);
         r.scene.fullUploadFrames.push_back({i, 1u});
         passTimes(r, 100 + i);
     }
-    for (u32 i = 0; i < 3; ++i) r.addSwitch({});
     g_countAllocs.store(false);
     CHECK(g_allocs.load() == afterBegin);
     CHECK(r.heapAtStart().blocks == 7);
@@ -128,6 +127,26 @@ TEST_CASE("RF 71: a restart of the per-pass statistics is returned as partial") 
     }
 }
 
+TEST_CASE("a switch belongs to the first recorded frame after it") {
+    BenchmarkRecorder r;
+    begin(r, 0, 60);
+    FrameRecord light;
+    light.cpuMs = 1.0f;
+    for (u32 i = 0; i < 30; ++i) r.addFrame(light);
+    // The iteration that switched got no drawable: the next one starts with no flag and records its slow frame.
+    r.frameFlags = 0;
+    FrameRecord loading = light;
+    loading.cpuMs = 50.0f;
+    r.addFrame(loading, SwitchRecord{});
+    for (u32 i = 31; i < 60; ++i) r.addFrame(light);
+
+    CHECK((r.trace().frames()[30].flags & FrameBenchSwitch) != 0u);
+    CHECK(r.trace().switches()[0].frame == 30);
+    const HitchReport report = analyzeHitches(r.trace());
+    CHECK(report.steadyFrames == 60 - 11); // the switch frame and its window of ten
+    CHECK(report.steadyCpuP99 == 1.0f);
+}
+
 TEST_CASE("RF 71: closing summarises the samples and attaches the GPU frame times") {
     BenchmarkRecorder r;
     begin(r, 0, 2);
@@ -138,7 +157,6 @@ TEST_CASE("RF 71: closing summarises the samples and attaches the GPU frame time
     r.frameFlags   = FrameResize;
     r.addFrame(record);
     r.addFrame(record);
-    CHECK(r.trace().frames()[1].index == 1);
     CHECK(r.trace().frames()[1].flags == FrameResize);
     float next = 0.0f;
     for (std::vector<float>* v : sampleVectors(r)) *v = {++next}; // a distinct value each

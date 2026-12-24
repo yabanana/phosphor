@@ -72,9 +72,9 @@ public:
     [[nodiscard]] const MeasurementStart& start() const { return start_; }
     [[nodiscard]] HeapUse heapAtStart() const { return heapAtStart_; }
 
-    /// One measured CPU frame; `record` gets its index and flags here.
-    void addFrame(FrameRecord record);
-    void addSwitch(const SwitchRecord& sw) { trace_.addSwitch(sw); }
+    /// One measured CPU frame, its flags taken here.  `shown` is the switch it is the first to show: the iteration that
+    /// performed one may have had no drawable, so the record and its flag are tied to a frame only here.
+    void addFrame(FrameRecord record, const std::optional<SwitchRecord>& shown = {});
     [[nodiscard]] u32 frameCount() const { return static_cast<u32>(trace_.frames().size()); }
     [[nodiscard]] const FrameTrace& trace() const { return trace_; }
 

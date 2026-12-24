@@ -598,12 +598,8 @@ bool Engine::step() {
     const Clock::time_point start = Clock::now();
     recorder_.frameFlags = 0;
     graphCompileMs_ = 0.0f;
-    {
-        const pipe::PipelineStats& ps = pipelines_->stats();
-        requestsBeforeFrame_    = ps.requests;
-        rtCompileMsBeforeFrame_ = ps.renderThreadCompileMs;
-        requestMsBeforeFrame_   = pipelines_->requestMs();
-    }
+    if (!pendingSwitch_)
+        costsBefore_ = {pipelines_->stats().requests, pipelines_->requestMs(), pipelines_->stats().renderThreadCompileMs};
     {
         // SDL's Cocoa event pump autoreleases AppKit objects: without a
         // pool per iteration they pile up for the whole run (measured
@@ -716,16 +712,14 @@ void Engine::recordBenchmarkFrame(float dt, float cpuMs, float waitMs) {
         record.eventMs = eventPumpMs_;
         record.waitMs  = waitMs;
         record.graphCompileMs = graphCompileMs_;
-        recorder_.addFrame(record);
         if (pendingSwitch_) {
-            // The switch frame is done: add what it cost on the pipeline side.
             const pipe::PipelineStats& ps = pipelines_->stats();
-            pendingSwitch_->pipelinesRequested    = ps.requests - requestsBeforeFrame_;
-            pendingSwitch_->pipelineRequestMs     = static_cast<float>(pipelines_->requestMs() - requestMsBeforeFrame_);
-            pendingSwitch_->renderThreadCompileMs = static_cast<float>(ps.renderThreadCompileMs - rtCompileMsBeforeFrame_);
-            recorder_.addSwitch(*pendingSwitch_);
-            pendingSwitch_.reset();
+            pendingSwitch_->pipelinesRequested    = ps.requests - costsBefore_.requests;
+            pendingSwitch_->pipelineRequestMs     = static_cast<float>(pipelines_->requestMs() - costsBefore_.requestMs);
+            pendingSwitch_->renderThreadCompileMs = static_cast<float>(ps.renderThreadCompileMs - costsBefore_.renderThreadCompileMs);
         }
+        recorder_.addFrame(record, pendingSwitch_);
+        pendingSwitch_.reset();
         if (recorder_.frameCount() == options_.frames) running_ = false;
     }
 }
@@ -1208,10 +1202,8 @@ void Engine::switchTestBench(TestBenchType type) {
     const Clock::time_point t5 = Clock::now();
     logMemory();
     aimCamera(activeBench_->getDefaultCamera());
-    recorder_.frameFlags |= FrameBenchSwitch;
     if (isSwitch && measuring()) {
         SwitchRecord sw;
-        sw.frame            = recorder_.frameCount(); // the frame about to be produced
         sw.fromBench        = static_cast<u32>(from);
         sw.toBench          = static_cast<u32>(type);
         sw.waitIdleMs       = toMs(t1 - t0);
@@ -1428,12 +1420,8 @@ bool Engine::frame(float dt) {
         if (f16ToggleThisFrame_) // rule O7 (WP EXCL review 3): the first activation's window starts at the rig's first toggle frame
             LOG_INFO("Bench toggle (frame %llu)", static_cast<unsigned long long>(context_->frameIndex()));
         if (f16ToggleThisFrame_ && measuring() && !pendingSwitch_) {
-            recorder_.frameFlags |= FrameBenchSwitch;
-            SwitchRecord toggle;
-            toggle.frame     = recorder_.frameCount(); // the frame about to be produced
-            toggle.fromBench = static_cast<u32>(currentBench_);
-            toggle.toBench   = static_cast<u32>(currentBench_);
-            pendingSwitch_   = toggle;                            // completed after the frame (the load times stay 0)
+            const u32 bench = static_cast<u32>(currentBench_);
+            pendingSwitch_  = SwitchRecord{.fromBench = bench, .toBench = bench}; // the load times stay 0
         }
         if (rtProxyTransition_ && !rtProxyTransition_->beforeSync(framesOnBench_, *ecs_, *gpuScene_, *store_)) {
             exitCode_ = 1;

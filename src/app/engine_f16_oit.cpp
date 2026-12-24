@@ -512,12 +512,8 @@ void Engine::noteF16TransparencyFrame() {
     // like the toggle (fromBench == toBench, FrameBenchSwitch), so analyzeHitches covers the frames after it (the SWITCH line).
     const u64 version = transparency_->version();
     if (version != f16TransparencyVersion_ && measuring() && !pendingSwitch_ && f16Activated_) {
-        recorder_.frameFlags |= FrameBenchSwitch;
-        SwitchRecord apply;
-        apply.frame     = recorder_.frameCount(); // the frame being produced
-        apply.fromBench = static_cast<u32>(currentBench_);
-        apply.toBench   = static_cast<u32>(currentBench_);
-        pendingSwitch_  = apply; // completed after the frame (the load times stay 0)
+        const u32 bench = static_cast<u32>(currentBench_);
+        pendingSwitch_  = SwitchRecord{.fromBench = bench, .toBench = bench}; // the load times stay 0
     }
     // A presence change after the run's first marked frame (a held edit, or lane requests that allocated) is listed too: the apply
     // frame's graph recompile; a scene that never edits BLEND at run time and allocates nothing in the lane is never listed.
