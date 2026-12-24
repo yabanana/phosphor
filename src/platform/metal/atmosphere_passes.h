@@ -11,12 +11,7 @@ class GiPasses;
 class AtmospherePasses {
   public:
     struct ReadResources {
-        MTL::Texture *transmittance=nullptr,*multiscattering=nullptr,*sky=nullptr;
-        rg::TextureRef transmittanceRef{},multiscatteringRef{},skyRef{},output{};
         rg::TextureRef cloudTransmittance{}; // valid only with capture signal 11 (cloud transmittance)
-        GPUAtmosphereParams atmosphere{};
-        GPUFogParams fog{};
-        GPUCloudParams clouds{};
         // F16 ticket 17: this frame's froxel fog for the Transparency pass (with --fog on; invalid / null / 0 otherwise): the integrated
         // prefix ("Integrated froxel volume", written by "Froxel exponential front-to-back integration") and the filtered injection
         // fog_apply reads ("Filtered froxel injection", written by "Froxel temporal source"), both ImportPerFrame, the frame slot's two
@@ -40,7 +35,6 @@ class AtmospherePasses {
     void bindFrame(MetalGraphExecutor&);
     [[nodiscard]] u64 version()const;
     [[nodiscard]] const GiEnvironment& environment()const;
-    [[nodiscard]] u64 clockEpoch()const;
     [[nodiscard]] bool clockReset()const;
     [[nodiscard]] float exposureEv100()const; // hint only; physical shaders never expose
     [[nodiscard]] ReadResources readResources()const;

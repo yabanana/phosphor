@@ -423,13 +423,11 @@ rg::TextureRef AtmospherePasses::addToGraph(rg::RenderGraph& g,rg::TextureRef hd
 void AtmospherePasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}
 u64 AtmospherePasses::version()const{return impl_->graphVersion;}
 const GiEnvironment& AtmospherePasses::environment()const{return impl_->environmentValue;}
-u64 AtmospherePasses::clockEpoch()const{return impl_->celestial.epoch;}
 bool AtmospherePasses::clockReset()const{return impl_->celestial.reset;}
 float AtmospherePasses::exposureEv100()const{return float(impl_->celestial.exposureEv100);}
 AtmospherePasses::ReadResources AtmospherePasses::readResources()const {
-    ReadResources out;out.transmittance=impl_->transmittance;out.multiscattering=impl_->multiscattering;out.sky=impl_->views.at(impl_->frame.view).sky;
-    out.transmittanceRef=impl_->transRef;out.multiscatteringRef=impl_->multiRef;out.skyRef=impl_->skyRef;out.output=impl_->outputRef;
-    out.atmosphere=impl_->atmosphereParams;out.fog=impl_->fogParams;out.clouds=impl_->cloudParams;out.cloudTransmittance=impl_->cloudTransmittance;
+    ReadResources out;
+    out.cloudTransmittance=impl_->cloudTransmittance;
     // F16 ticket 17: this frame's froxel fog for the Transparency pass (TransparencyPasses::declareFogReads / prepareFog).
     if(impl_->options.fog){const auto& slot=impl_->slots.at(impl_->frame.slot);out.fogIntegratedRef=impl_->fogIntegratedRef;out.fogCellsRef=impl_->fogFilteredRef;
         out.fogIntegrated=slot.fogIntegrated;out.fogCells=slot.fogFiltered;out.fogParams=impl_->fogAddress;}
