@@ -80,8 +80,7 @@ PipelineRegistry::PipelineRegistry(u32 capacity) {
 
 PipelineRegistry::~PipelineRegistry() {
     for (const Entry& e : entries_) {
-        release(e.final);
-        release(e.fallback);
+        release(e.object);
         release(e.staged);
     }
     for (const Completion& c : queue_) release(c.object);
@@ -117,13 +116,11 @@ PipelineHandle PipelineRegistry::add(PipelineKey key, const PipelineDesc& desc) 
 const PipelineDesc& PipelineRegistry::desc(PipelineHandle h) const { return entries_[h].desc; }
 
 void* PipelineRegistry::get(PipelineHandle h) const {
-    if (h >= entries_.size()) return nullptr;
-    const Entry& e = entries_[h];
-    return e.final ? e.final : e.fallback;
+    return h < entries_.size() ? entries_[h].object : nullptr;
 }
 
 bool PipelineRegistry::isFinal(PipelineHandle h) const {
-    return h < entries_.size() && entries_[h].final != nullptr;
+    return h < entries_.size() && entries_[h].final;
 }
 
 bool PipelineRegistry::failed(PipelineHandle h) const {
@@ -181,11 +178,10 @@ void PipelineRegistry::publish(const Completion& c, u32& changed) {
             ++stats_.reloadFailures;
         }
     } else if (current && !(c.fallback && e.final)) {
-        if (c.fallback && !e.fallback) ++stats_.fallbacksServed;
-        release(e.final);
-        release(e.fallback);
-        e.final    = c.fallback ? nullptr : c.object;
-        e.fallback = c.fallback ? c.object : nullptr;
+        if (c.fallback && !e.object) ++stats_.fallbacksServed;
+        release(e.object);
+        e.object = c.object;
+        e.final  = !c.fallback;
         ++stats_.swaps;
         ++changed;
     } else if (!current && ofReload && !c.fallback) {
@@ -248,14 +244,13 @@ void PipelineRegistry::abandonReload() {
 
 void PipelineRegistry::commitReloadIfComplete(u32& changed) {
     for (const Entry& e : entries_) {
-        if (!(addedDuringReload(e) ? e.final : e.staged)) return;
+        if (!(addedDuringReload(e) ? e.final : e.staged != nullptr)) return;
     }
     for (Entry& e : entries_) {
         if (addedDuringReload(e)) continue;
-        release(e.final);
-        release(e.fallback);
-        e.final      = e.staged;
-        e.fallback   = nullptr;
+        release(e.object);
+        e.object     = e.staged;
+        e.final      = true;
         e.staged     = nullptr;
         e.generation = pendingGeneration_;
         ++stats_.swaps;

@@ -27,7 +27,7 @@ namespace phosphor::pipe {
 //
 // Per entry: an optional FALLBACK object (the flexible pipeline specialised
 // to the entry's output state, usable at once) and a FINAL object (archive hit
-// or full compile).  get() returns final if present, else fallback, else null.
+// or full compile), which replaces it.  get() returns the one held, or null.
 //
 // Generations (hot reload, F3.6): beginGeneration() starts generation g+1.
 // Every entry keeps serving its current objects; completions tagged g+1 are
@@ -114,7 +114,7 @@ public:
     PipelineHandle add(PipelineKey key, const PipelineDesc& desc);
     [[nodiscard]] u32                 size() const { return static_cast<u32>(entries_.size()); }
     [[nodiscard]] const PipelineDesc& desc(PipelineHandle h) const;
-    /// Final object, else fallback, else nullptr.  Safe from encoding threads
+    /// The object the entry serves, or nullptr.  Safe from encoding threads
     /// between two drain() calls.
     [[nodiscard]] void*               get(PipelineHandle h) const;
     [[nodiscard]] bool                isFinal(PipelineHandle h) const;
@@ -180,10 +180,10 @@ public:
 private:
     struct Entry {
         PipelineDesc desc;
-        u32   generation = 0;       // generation of `final`/`fallback`
-        void* fallback   = nullptr;
-        void* final      = nullptr;
+        u32   generation = 0;       // generation of `object`
+        void* object     = nullptr; // served: the fallback, then the final one
         void* staged     = nullptr; // pending-generation final object
+        bool  final      = false;   // `object` is the final one
         bool  failed     = false;   // a final compile of this generation failed
         bool  expedited  = false;   // a wait asked for it, the publish delay no longer applies
     };
