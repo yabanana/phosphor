@@ -825,7 +825,7 @@ DECAL_SEED_BLOCK = 8                               # seeds per --run invocation 
 # PHOSPHOR_METALFX_DENOISED_PLAIN_RELEASE, metalfx_lifetime.cpp:75, :182): refused while set (R10)
 DECAL_REFUSED_PREFIXES = ("PHOSPHOR_DIAGNOSTIC_", "PHOSPHOR_METALFX_")
 DECAL_CANDIDATE, DECAL_UNLIT_CASE = "decal-custom", "decal-clip-unlit-temporal"
-# (name, --lighting-denoise, --lighting-seed, extra tokens): brief 42's frozen cases (tests/test_decal_probe.cpp:1000-1013)
+# (name, --lighting-denoise, --lighting-seed, extra tokens): "the launcher accepts every frozen command of the decal clip" (tests/test_decal_probe.cpp)
 DECAL_CASES = (
     ("decal-custom", "custom", "1", ()),
     ("decal-stale", "custom", "1", ("--debug-decals-corrupt", "stale")),
