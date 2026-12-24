@@ -329,16 +329,7 @@ TEST_CASE("rf.25.every-view-sees-the-change"){
     for(u32 views=1;views<=HistoryRegistry::MaxViews;++views){
         ViewChangeTracker tracker;
         for(const auto& [epoch,changed]:{std::pair<u64,bool>{0,true},{0,false},{1,true},{1,false}})
-            for(u32 view=0;view<views;++view)CHECK(tracker.observe(view,epoch,false).softChange==changed);
-    }
-}
-TEST_CASE("rf.25.every-view-sees-a-reset"){
-    for(u32 views=2;views<=HistoryRegistry::MaxViews;++views){
-        ViewChangeTracker tracker;
-        for(u32 view=0;view<views;++view)CHECK(tracker.observe(view,0,false).reset);
-        // The reset is raised on the frame that draws view 0 only.
-        for(u32 view=0;view<views;++view)CHECK(tracker.observe(view,0,view==0).reset);
-        for(u32 view=0;view<views;++view)CHECK_FALSE(tracker.observe(view,0,false).reset);
+            for(u32 view=0;view<views;++view)CHECK(tracker.observe(view,epoch)==changed);
     }
 }
 

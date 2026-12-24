@@ -241,13 +241,14 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
         std::array<std::array<std::optional<Seen>, 4>, 2>  seen{};
         std::array<u32, 4>                                 storage{}, capacity{};
         bool                                               endpoint = false;
+        u64                                                resets = 0; // of every view, while a frame draws and cuts one
         for (u32 i = 0; i < 40; ++i) {
             auto& f = rig.frame;
             f.view  = below(3) == 0;
             f.cut = f.reset = rig.inputs.softChange = false;
             switch (below(2) ? Keep : Event(below(Events))) {
             case Cut: f.cut = true; break;
-            case Reset: f.reset = true; break;
+            case Reset: f.reset = true; ++resets; break;
             case Width: f.width = 1 + below(f.backingWidth); break;
             case Grow: f.backingWidth += 4; break;
             case Content: ++rig.inputs.revisions[below(4)]; break;
@@ -274,13 +275,13 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
                 auto&        last = seen[f.view][sig];
                 const Read&  read = reads.at(sig);
                 const Extent extent{f.width, f.backingWidth, f.backingHeight};
-                const bool   same = last && last->storage == storage[sig] && last->revision == rig.inputs.revisions[sig] && last->extent == extent;
-                CHECK(read.reset == (f.cut || f.reset || !same));
+                const bool   same = last && last->storage == storage[sig] && last->revision == rig.inputs.revisions[sig] + resets && last->extent == extent;
+                CHECK(read.reset == (f.cut || !same));
                 CHECK(read.soft == (sig == DENOISE_SIGNAL_SPECULAR && rig.inputs.softChange));
                 CHECK(read.still == (sig == DENOISE_SIGNAL_SPECULAR && !rig.inputs.softChange && last && last->camera == f.unjitteredVP[0]));
                 if (!read.reset) CHECK(read.writer == last->writer);
                 reused += !read.reset;
-                last = Seen{storage[sig], rig.inputs.revisions[sig], extent, u32(f.index), f.unjitteredVP[0]};
+                last = Seen{storage[sig], rig.inputs.revisions[sig] + resets, extent, u32(f.index), f.unjitteredVP[0]};
             }
         }
     }
@@ -347,7 +348,7 @@ TEST_CASE("the revision of each denoised signal covers the scene, the geometry a
     CHECK(test::source::eachOnce(reflection, {
         "denoise.prepareFrame(frame,{.revisions={geometryEpoch+direct.lightRevision(),geometryEpoch+giRevision,specularEpoch,geometryEpoch},",
         ".localLights=!direct.emptyLocalLighting(),",
-        ".softChange=change.softChange}",
+        ".softChange=views.observe(f.view,signalEpoch)}",
         "geometryContent{f.scene,store.structureVersion(),rt?rt->geometryRevision():0,instanceRevision,nodeRevision,materialRevision,motionRevision,p.generation()};",
         "SpecularContentspecular{f.scene,store.structureVersion(),materialRevision,p.generation()};",
         "if(lastGeometry!=geometryContent){lastGeometry=geometryContent;++geometryEpoch;}",

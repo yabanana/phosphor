@@ -672,12 +672,12 @@ static void shadowTemporalImpl(constant GPUShadowParams& p,
     if(pixel.x>=p.width || pixel.y>=p.height) return;
     const uint index=pixel.y*p.width+pixel.x;
     const GPUShadowSurface s=surfaces[index];
-    // F15.1 (ticket 14): the raw mask is the RGB transmittance; the scalar the variance estimator works on is its luminance (the value itself
+    // The raw mask is the RGB transmittance, 1 without a sun; the scalar the variance estimator works on is its luminance (the value itself
     // while the three channels are equal, which they are without transmissive casters).
     const float3 raw3=saturate(raw.read(pixel).xyz);
     const float value=(raw3.x==raw3.y&&raw3.y==raw3.z)?raw3.x:dot(raw3,float3(0.2126f,0.7152f,0.0722f));
     History h{}; h.visibility=value; h.secondMoment=value*value; shadowHistoryTransmittance(h,raw3);
-    h.slot=s.slot; h.generation=s.generation; h.samples=1; h.valid=s.valid && (p.flags&SHADOW_FLAG_LIGHT_VALID);
+    h.slot=s.slot; h.generation=s.generation; h.samples=s.valid;
     for(uint k=0;k<3;++k) { h.position[k]=s.position[k]; h.geometricNormal[k]=s.geometricNormal[k]; }
     bool accepted=false;
     if(s.valid && (p.flags&SHADOW_FLAG_HISTORY_VALID)) {
@@ -691,8 +691,7 @@ static void shadowTemporalImpl(constant GPUShadowParams& p,
                 // mean to one noisy raw neighborhood contracts penumbrae
                 // even with a static scene; stale history is rejected by
                 // shadowHistoryMatches rather than by sample extrema.
-                h.samples=min(prev.samples+1u,clamp(p.historyMaxSamples,1u,64u));
-                shadowHistoryBlend(h,prev,1.0f-1.0f/float(h.samples));
+                shadowHistoryAccumulate(h,prev,p.historyMaxSamples);
             }
         }
         shadowCount(counters,accepted?3u:4u,1u);

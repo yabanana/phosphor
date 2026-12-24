@@ -41,7 +41,7 @@ GPUShadowSurface historySurface() {
     return s;
 }
 GPUShadowHistory historyOf(const GPUShadowSurface& s) {
-    GPUShadowHistory h{}; h.slot=s.slot; h.generation=s.generation; h.valid=1;
+    GPUShadowHistory h{}; h.slot=s.slot; h.generation=s.generation; h.samples=1;
     for(u32 i=0;i<3;++i) { h.position[i]=s.position[i]; h.geometricNormal[i]=s.geometricNormal[i]; }
     return h;
 }
@@ -96,11 +96,11 @@ HistoryTally walkHistories(bool withheld) {
     }
     return tally;
 }
-// The mean of `samples` observations as shadow_temporal forms it: the new sample pulled towards the previous mean.
+// The mean of `samples` observations: `previous` over all but the last one.
 float temporalMean(float previous,float observation,u32 samples) {
     GPUShadowHistoryScalar mean{}, old{};
-    mean.visibility=observation; old.visibility=previous;
-    shadowHistoryBlend(mean,old,1-1.0f/float(samples));
+    mean.visibility=observation; old.visibility=previous; old.samples=samples-1;
+    shadowHistoryAccumulate(mean,old,samples);
     return mean.visibility;
 }
 // A still camera at a 1920x1080, 60 degree view under the real temporal jitter.
@@ -175,13 +175,10 @@ double accumulatedEdgeDisplacement(glm::dvec3 n,double height,u32 edgeRow,double
             for(int k=0;k<3;++k) { s.position[k]=float(current[k]); s.geometricNormal[k]=float(n[k]); }
             auto h=historyOf(s);
             const float lit=pixelOf(rasterProjection({}),current).y>edgeRow;
-            h.visibility=lit; h.samples=1;
+            h.visibility=lit;
             const double y=pixelOf(before,current).y-first;
             GPUShadowHistory old{};
-            if(frame && shadowHistoryRead(p,s,previous.data(),0.5f,float(y),old)) {
-                h.samples=std::min(old.samples+1,p.historyMaxSamples);
-                shadowHistoryBlend(h,old,1-1.0f/h.samples);
-            }
+            if(frame && shadowHistoryRead(p,s,previous.data(),0.5f,float(y),old)) shadowHistoryAccumulate(h,old,p.historyMaxSamples);
             next[row]=h;
             dark+=1-h.visibility;
         }
@@ -239,6 +236,18 @@ TEST_CASE("rf.21.history_read_blends_the_matching_taps") {
     ++previous[0].generation;
     CHECK_FALSE(shadowHistoryRead(p,s,previous.data(),1.0f,0.5f,mean));
 }
+TEST_CASE("sun history: the mean of its observations up to the limit, exponential from then on") {
+    GPUShadowHistory h{};
+    h.visibility=h.secondMoment=h.transmittance[2]=1; h.samples=1;
+    // One lit observation, then only dark ones.
+    for(const auto& [samples,mean] : {std::pair{2u,1/2.0f},{3u,1/3.0f},{4u,1/4.0f},{4u,3/16.0f},{4u,9/64.0f}}) {
+        const auto previous=h;
+        h={};
+        shadowHistoryAccumulate(h,previous,4);
+        CHECK(h.samples==samples);
+        for(const float value : {h.visibility,h.secondMoment,h.transmittance[2]}) CHECK(value==doctest::Approx(mean));
+    }
+}
 // A still foreground covers the first 60 pixels of a line whose background, a shadow pattern of 40 px stripes, moves
 // away from it at half a pixel per frame: the background next to the silhouette was hidden one frame earlier and must
 // not inherit its few neighbours as converged.
@@ -257,12 +266,10 @@ TEST_CASE("rf.21.newly_revealed_pixels_restart_the_history") {
             s.slot=foreground?1:2; s.position[0]=u*0.01f;
             const float lit=foreground || (int(std::floor(u/40))&1);
             auto h=historyOf(s);
-            h.visibility=lit; h.samples=1;
+            h.visibility=lit;
             GPUShadowHistory old{};
-            if(frame && shadowHistoryRead(p,s,previous.data(),x+0.5f-(foreground?0:motion),0.5f,old)) {
-                h.samples=std::min(old.samples+1,p.historyMaxSamples);
-                shadowHistoryBlend(h,old,1-1.0f/h.samples);
-            }
+            if(frame && shadowHistoryRead(p,s,previous.data(),x+0.5f-(foreground?0:motion),0.5f,old))
+                shadowHistoryAccumulate(h,old,p.historyMaxSamples);
             next[x]=h;
             if(frame>=settled && x>=edge && x<edge+band) error+=std::abs(h.visibility-lit);
         }
@@ -292,7 +299,6 @@ TEST_CASE("rf.63.scalar_is_prefix_of_rgb") {
     CHECK(offsetof(GPUShadowHistoryScalar, slot) == offsetof(GPUShadowHistory, slot));
     CHECK(offsetof(GPUShadowHistoryScalar, generation) == offsetof(GPUShadowHistory, generation));
     CHECK(offsetof(GPUShadowHistoryScalar, samples) == offsetof(GPUShadowHistory, samples));
-    CHECK(offsetof(GPUShadowHistoryScalar, valid) == offsetof(GPUShadowHistory, valid));
     const GPUShadowParams p = historyParams();
     const GPUShadowSurface s = historySurface();
     GPUShadowHistory rgb = historyOf(s);
@@ -452,6 +458,7 @@ TEST_CASE("F10 shadow history is isolated by incarnation and geometry") {
     SUBCASE("normal discontinuity") { h.geometricNormal[1]=-1; }
     SUBCASE("camera cut reset") { p.flags&=~SHADOW_FLAG_HISTORY_VALID; }
     SUBCASE("invalid sky") { s.valid=0; }
+    SUBCASE("record of a pixel without a surface") { h.samples=0; }
     CHECK_FALSE(shadowHistoryMatches(p,s,h));
 }
 TEST_CASE("rf.63.epoch_implies_tags") {

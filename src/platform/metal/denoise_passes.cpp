@@ -24,6 +24,7 @@ struct DenoisePasses::Impl {
     static constexpr std::array<const char*,3> Cached{"denoise_atrous_tile1","denoise_atrous_tile2","denoise_atrous_guide4"};
     MetalContext& c;PipelineCache& pipelines;LaunchOptions options;DenoiseSettings settings;
     ShadowPasses::Frame frame{};u64 graphVersion=1;
+    u64 resets=0; // part of every revision: a frame draws one view, but its reset is for all of them
     bool diagnosticHistory=false,diagnosticEndpoints=false,diagnosticGeneric=false;
     u32 cachedIterations=Cached.size(); // fewer under the reference diagnostics
     struct Kernels {pipe::PipelineHandle temporal{},atrous{};std::array<pipe::PipelineHandle,Cached.size()> cached{};pipe::PipelineHandle checker{},norm{},energy{};};
@@ -132,7 +133,7 @@ struct DenoisePasses::Impl {
             releaseViews(s);s.capacity=std::max(count,s.capacity);s.endpoint=endpoint;++graphVersion;
         }
         s.views.prepare(s.history,frame.view,[&]{return lighting::buffer(c,historyBytes(sig),"F13 view signal history");});
-        const auto decision=s.history.begin(frame.view,{frame.width,frame.height,frame.backingWidth,frame.backingHeight},revision,frame.cut,frame.reset);
+        const auto decision=s.history.begin(frame.view,{frame.width,frame.height,frame.backingWidth,frame.backingHeight},revision,frame.cut);
         s.params=denoiseParameters(settings,frame.width,frame.height,sig,frame.view,decision.reset);
         if(sig==DENOISE_SIGNAL_SPECULAR){
             // Its history survives continuous scene changes, which are judged per pixel, and has its own cap, --specular-max-history,
@@ -149,7 +150,7 @@ struct DenoisePasses::Impl {
         s.params.frameIndex=u32(frame.index);s.address=lighting::upload(c,s.params);
         for(u32 i=0;i<settings.atrousIterations;++i){auto p=s.params;p.atrousStep=1u<<i;s.atrousAddress[i]=lighting::upload(c,p);}
     }
-    void prepare(const ShadowPasses::Frame& f,const FrameInputs& in){frame=f;
+    void prepare(const ShadowPasses::Frame& f,const FrameInputs& in){frame=f;resets+=f.reset;
         resolveLobe(in.lobeFeatures,in.lobeGuide);
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=HistoryRegistry::MaxViews||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 denoise frame extent or view");
@@ -160,7 +161,7 @@ struct DenoisePasses::Impl {
             tag.scheduled=false;
             if(!active(f.slot,sig))continue;
             // The specular history carries the endpoint extension only while the lobe kernels are wanted on a scene with transmission.
-            updateSignal(sig,in.revisions[sig],sig==DENOISE_SIGNAL_SPECULAR&&in.lobeGuide&&(in.lobeFeatures&MATERIAL_FEATURE_TRANSMISSION)!=0u,in.softChange);
+            updateSignal(sig,in.revisions[sig]+resets,sig==DENOISE_SIGNAL_SPECULAR&&in.lobeGuide&&(in.lobeFeatures&MATERIAL_FEATURE_TRANSMISSION)!=0u,in.softChange);
         }
     }
     void texture(MTL4::ArgumentTable* t,rg::PassContext& ctx,rg::TextureRef r,u32 index){
