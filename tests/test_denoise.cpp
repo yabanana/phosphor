@@ -412,13 +412,13 @@ TEST_CASE("specular samples mix only with the same kind of sample, lobe and endp
 TEST_CASE("every specular a-trous kernel takes the one pair rule and the centre's lobe bound"){
     const auto shader=test::source::compactCode("shaders/denoise.metal");
     CHECK(test::source::countOf(shader,"denoiseFilterFlags(flags,l.key)")==1);
-    CHECK(test::source::countOf(shader,"phosphor::denoisePairAccepted(p,a.lobe.flags,b.lobe.flags,specular[i],specular[j])")==1);
+    CHECK(test::source::countOf(shader,"phosphor::denoisePairAccepted(p,a.lobe.y,b.lobe.y,specular[i],specular[j])")==1);
     for(const char* stencil:{"DN_KERNEL(denoise_atrous)(","DN_FN(denoiseAtrousTile)(","denoise_atrous_norm(","denoise_atrous_energy("}){CAPTURE(std::string(stencil));
         const size_t open=shader.find('{',shader.find(stencil));REQUIRE(open!=std::string::npos);
         const auto body=shader.substr(open,test::source::matching(shader,open)-open);
         CHECK(test::source::countOf(body,"if(!denoiseTapAccepted(p,specular,tid,uint(q.y)*p.width+uint(q.x),center,tap,color))continue;")==1);
         const bool symmetric=std::string(stencil).find("DN_")!=0;
-        CHECK(test::source::countOf(body,"denoiseTapWeight(p,center,tap,center.lobe.roughness,lum,diLuminance(color),variance)")==(symmetric?0:1));
+        CHECK(test::source::countOf(body,"denoiseTapWeight(p,center,tap,as_type<float>(center.lobe.x),lum,diLuminance(color),variance)")==(symmetric?0:1));
         CHECK(test::source::countOf(body,"denoiseWeightSym(p,center,tap,lum,diLuminance(color),variance,moments.read(uint2(q)).z)")==(symmetric?1:0));
     }
 }
