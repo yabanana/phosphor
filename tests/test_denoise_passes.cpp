@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <optional>
 #include <random>
 #include <tuple>
@@ -51,7 +52,10 @@ class Rig final : rg::PassContext {
         if (key != built_) build(key);
         passes.bindFrame(executor_);
         executor_.bindBuffer(input_, &dummy_);
-        for (const auto& pass : graph_.passes()) pass.execute(*this);
+        for (const auto& pass : graph_.passes()) {
+            pass_ = &pass;
+            pass.execute(*this);
+        }
         context_.event.value = ++frame.index;
         context_.uploads.clear();
         return std::exchange(reads_, {});
@@ -79,11 +83,20 @@ class Rig final : rg::PassContext {
         const auto& previous = *reinterpret_cast<const GPUDenoiseHistoryHeader*>(t.buffers[5]);
         auto&       next     = *reinterpret_cast<GPUDenoiseHistoryHeader*>(t.buffers[6]);
         REQUIRE(&previous != &next);
+        CHECK(declared(pass_->reads, t.buffers[5]));
+        CHECK(declared(pass_->writes, t.buffers[6]));
         const bool added = reads_.emplace(p.signal, Read{(p.flags & DENOISE_RESET) != 0, t.buffers[10] != t.buffers[5],
                                                          (p.flags & DENOISE_STATIONARY) != 0, (p.flags & DENOISE_SOFT_CHANGE) != 0,
                                                          previous.pad[0]}).second;
         CHECK(added);
         next.pad[0] = u32(frame.index + 1);
+    }
+    // Whether the graph orders this use of a buffer: one of the accesses is of the buffer bound at the address.
+    [[nodiscard]] bool declared(const std::vector<rg::Access>& accesses, MTL::GPUAddress address) const {
+        return std::ranges::any_of(accesses, [&](const rg::Access& access) {
+            const auto bound = executor_.buffers.find(access.resource);
+            return bound != executor_.buffers.end() && bound->second->gpuAddress() == address;
+        });
     }
     [[nodiscard]] void* encoder() const override { return const_cast<MTL4::ComputeCommandEncoder*>(&encoder_); }
     [[nodiscard]] void* texture(rg::TextureRef) const override { return const_cast<MTL::Texture*>(&image_); }
@@ -96,6 +109,7 @@ class Rig final : rg::PassContext {
     MTL::Texture                image_;
     MTL::Buffer                 dummy_{std::vector<unsigned char>(64)};
     rg::RenderGraph             graph_;
+    const rg::PassNode*         pass_ = nullptr; // the one being run
     MetalGraphExecutor          executor_;
     rg::BufferRef               input_{};
     std::array<u64, 5>          built_{};
