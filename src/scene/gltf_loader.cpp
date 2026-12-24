@@ -161,7 +161,7 @@ static glm::mat4 nodeTransform(const tinygltf::Node& node) {
     return trs.matrix();
 }
 
-/// The file as tinygltf reads it, with a default scene that exists.
+/// The file as tinygltf reads it, once every extension that it requires can be honoured.
 static tinygltf::Model readModel(const std::string& path) {
     tinygltf::Model model;
     tinygltf::TinyGLTF loader;
@@ -179,10 +179,6 @@ static tinygltf::Model readModel(const std::string& path) {
         for (const auto& n : required) names += (names.empty() ? "" : ", ") + n.name + " (" + n.reason + ")";
         throw std::runtime_error("requires extension(s) that cannot be honoured: " + names);
     }
-    model.defaultScene = std::max(model.defaultScene, 0);
-    if (!elementAt(model.scenes, model.defaultScene))
-        throw std::runtime_error("scene " + std::to_string(model.defaultScene) + " does not exist (the file has " +
-                                 std::to_string(model.scenes.size()) + ")");
     return model;
 }
 
@@ -458,6 +454,11 @@ std::vector<EntityID> loadGltf(const std::string& path, GpuScene& gpuScene, Text
     std::vector<EntityID> entities;
     try {
         const tinygltf::Model model = readModel(path);
+        const int sceneIndex = std::max(model.defaultScene, 0); // absent: the first one
+        const tinygltf::Scene* scene = elementAt(model.scenes, sceneIndex);
+        if (!scene)
+            throw std::runtime_error("scene " + std::to_string(sceneIndex) + " does not exist (the file has " +
+                                     std::to_string(model.scenes.size()) + ")");
         gpuScene.addAssetUnknownExtensions(unknownOptionalExtensions(model));
         gpuScene.setBaseTextureDefaults({.baseColor         = textures.getDefaultWhite(),
                                          .metallicRoughness = textures.getDefaultMR(),
@@ -466,7 +467,7 @@ std::vector<EntityID> loadGltf(const std::string& path, GpuScene& gpuScene, Text
                                          .emissive          = textures.getDefaultWhite()});
 
         GltfImport import(model, gpuScene, textures, ecs, lights, entities);
-        for (const int node : elementAt(model.scenes, model.defaultScene)->nodes) import.processNode(node, glm::mat4{1.0f});
+        for (const int node : scene->nodes) import.processNode(node, glm::mat4{1.0f});
 
         const auto isSpot = [&world = std::as_const(ecs)](EntityID entity) {
             return world.hasComponent<LightComponent>(entity) && world.getComponent<LightComponent>(entity).type == LightType::Spot;
