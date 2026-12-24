@@ -900,7 +900,7 @@ struct GPUShadowHistory {
     float position[3], visibility;        // visibility = the luminance of the RGB transmittance (the variance estimator's scalar)
     float geometricNormal[3], secondMoment;
     u32 slot, generation, samples, pad0;  // samples = 0: nothing was observed, and the record matches no surface
-    float transmittance[3], pad1;         // F15.1 (ticket 14): the temporal mean of the RGB transmittance (= visibility on each channel without glass)
+    float transmittance[3], pad1;         // the temporal mean of the RGB transmittance (= visibility on each channel without glass)
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowHistory) == 64, "GPUShadowHistory layout");
 // The history of a scene without transmissive materials: the first 48 bytes of GPUShadowHistory, in the same buffers.
