@@ -439,9 +439,8 @@ bool cacheOk(const std::string& code, const std::string& raw) {
     if (!inOrderOnce(tail, {"d->setFragmentFunctionDescriptor(fs);", "fs->release();", LINK_USE, "setColorOutputs(d->colorAttachments(),desc);"}))
         return false;
     if (!inOrderOnce(bodyAfter(code, RESOLVE_HEAD),
-                     {"constboollinkedCompute=desc.kind==pipe::PipelineKind::Compute&&!desc.linkedFunctions.empty();",
-                      "constboollinked=!desc.linkedFunctions.empty();", "if(serializer_||linked)done.archive=pipe::ArchiveOutcome::NotTried;",
-                      "if(linkedCompute)LOG_INFO(", "if(linked&&!linkedCompute)LOG_INFO(", "if(archive_&&!options_.fallbackOnly&&!linked){"}))
+                     {"constboollinked=!desc.linkedFunctions.empty();", "if(serializer_||linked)done.archive=pipe::ArchiveOutcome::NotTried;",
+                      "if(linked)LOG_INFO(", "if(archive_&&!options_.fallbackOnly&&!linked){"}))
         return false;
     const std::string head = "static constexpr const char* names[] = {";
     const size_t at        = raw.find(head);
@@ -586,7 +585,7 @@ TEST_CASE("F16 15a P4: the cache links the fragment stage of mesh and render pip
                                "fs->release();d->setMaxTotalThreadsPerMeshThreadgroup("), raw));
     CHECK_FALSE(cacheOk(damage(code, std::string("fs->release();") + LINK_USE + "setColorOutputs(d->colorAttachments(),desc);if(desc.indirectCommandBuffers)",
                                "fs->release();setColorOutputs(d->colorAttachments(),desc);if(desc.indirectCommandBuffers)"), raw));
-    CHECK_FALSE(cacheOk(damage(code, "if(archive_&&!options_.fallbackOnly&&!linked){", "if(archive_&&!options_.fallbackOnly&&!linkedCompute){"), raw));
+    CHECK_FALSE(cacheOk(damage(code, "if(archive_&&!options_.fallbackOnly&&!linked){", "if(archive_&&!options_.fallbackOnly){"), raw));
     CHECK_FALSE(cacheOk(damage(code, std::string(LINK_HEAD) + "if(desc.linkedFunctions.empty())returnnullptr;",
                                std::string(LINK_HEAD) + "returnnullptr;"), raw));
     REQUIRE(countOf(raw, ", \"transparency_lit_rt_fs\"") == 1);

@@ -520,19 +520,19 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
     done.handle     = handle;
     done.generation = generation;
     done.archive    = archive_ ? pipe::ArchiveOutcome::Miss : pipe::ArchiveOutcome::Unavailable;
-    const bool linkedCompute = desc.kind == pipe::PipelineKind::Compute && !desc.linkedFunctions.empty();
-    const bool linked = !desc.linkedFunctions.empty(); // F16 ticket 15a: a linked render or mesh pipeline (the RT pair) as well
-    // The direct Archive static-link path retained a linked function in the
-    // F9 lifetime checks. Route only linked compute pipelines through Compiler;
-    // lookupArchives is an optional cache hint, whose hit state is not exposed.
-    // Report the actual compiler API call below, never an inferred archive hit.
-    if (serializer_ || linked) done.archive = pipe::ArchiveOutcome::NotTried; // F16 ticket 15a: every linked pipeline
-    // F15 closure (ticket 16): the "compiler calls" of a warm run are exactly these pipelines (RT kernels linking rt_alpha_*); name them.
-    if (linkedCompute) LOG_INFO("Pipeline linked compute (compiler by policy, never archived): %s", desc.label.c_str());
-    if (linked && !linkedCompute) LOG_INFO("Pipeline linked render (compiler by policy, never archived): %s", desc.label.c_str()); // F16 ticket 15a
+    const bool linked = !desc.linkedFunctions.empty();
+    // The direct Archive static-link path retained a linked function (measured),
+    // so a linked pipeline goes through Compiler; lookupArchives is an optional
+    // cache hint, whose hit state is not exposed.  Report the actual compiler
+    // API call below, never an inferred archive hit.
+    if (serializer_ || linked) done.archive = pipe::ArchiveOutcome::NotTried;
+    // The "compiler calls" of a warm run are exactly these pipelines: name them.
+    if (linked)
+        LOG_INFO("Pipeline linked %s (compiler by policy, never archived): %s",
+                 desc.kind == pipe::PipelineKind::Compute ? "compute" : "render", desc.label.c_str());
 
     // 1. Archive (F3.4): no compiler API invocation on a direct hit.
-    if (archive_ && !options_.fallbackOnly && !linked) { // F16 ticket 15a: no archive lookup for any linked pipeline
+    if (archive_ && !options_.fallbackOnly && !linked) {
         NS::Error* error = nullptr;
         if (NS::Object* object = archiveLookup(desc, library, &error)) {
             done.object  = toOpaque(admitImageblock(desc, object)); // F16 (ticket 07): refused -> the entry fails
