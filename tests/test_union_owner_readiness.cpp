@@ -613,3 +613,36 @@ TEST_CASE("F16.46 (WP UNION) review 2 D1: a caller's exact lobes guard the all-l
         }
     }
 }
+
+TEST_CASE("feature pipelines: while a specialisation compiles, the final reference serves before a flexible object, and the base serves last") {
+    // Bit h of a mask: handle h is final / has a flexible object.
+    struct PartialCache : FakeCache {
+        u32 finals = 0, flexibles = 0;
+        [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return h < descs.size() && (finals >> h & 1u) != 0; }
+        [[nodiscard]] bool available(pipe::PipelineHandle h) const { return isFinal(h) || (h < descs.size() && (flexibles >> h & 1u) != 0); }
+    };
+    const auto desc = [] { return kernelDesc("forward"); };
+    constexpr pipe::PipelineHandle spec = 0u, all = 1u, base = 77u;
+    struct Row {
+        u32 finals, flexibles;
+        pipe::PipelineHandle served;
+    };
+    for (const Row& r : {Row{0b00, 0b00, base}, Row{0b00, 0b10, all}, Row{0b00, 0b11, spec}, Row{0b10, 0b01, all}, Row{0b11, 0b00, spec}}) {
+        CAPTURE(r.finals);
+        CAPTURE(r.flexibles);
+        PartialCache c;
+        c.finals    = r.finals;
+        c.flexibles = r.flexibles;
+        FeaturePipelines f;
+        CHECK(f.serve(c, 0u, base, COAT, desc) == r.served);
+    }
+    // The full kernel of a glass scene serves as soon as it has an object; the cheap one serves before that and without glass.
+    for (const bool compiled : {false, true}) {
+        CAPTURE(compiled);
+        PartialCache c;
+        c.finals = compiled ? 1u : 0u;
+        TransmissionPipelines t;
+        CHECK(t.serve(c, 0u, base, false, desc) == base);
+        CHECK(t.serve(c, 0u, base, true, desc) == (compiled ? 0u : base));
+    }
+}
