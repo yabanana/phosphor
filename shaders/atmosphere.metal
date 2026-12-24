@@ -46,10 +46,11 @@ kernel void atmosphere_transmittance(constant GPUAtmosphereParams& p [[buffer(0)
     const float dmin=p.topRadius-r,d=dmin+uv.x*(rho+H-dmin),mu=d>1e-5f?clamp((p.topRadius*p.topRadius-r*r-d*d)/(2*r*d),-1.0f,1.0f):1.0f;
     const float3 world=atmoVec(p.planetCenter)+float3(0,r,0),ray=float3(sqrt(max(0.0f,1-mu*mu)),mu,0);
     const AtmoSegment segment=atmoSegment(world,ray,p);float3 tau=0;
-    const uint steps=clamp(p.marchSteps,1u,512u);
-    for(uint i=0;i<steps&&segment.valid;++i){const float a=float(i)/steps,b=float(i+1)/steps;
-        const float t0=segment.begin+(segment.end-segment.begin)*a*a,t1=segment.begin+(segment.end-segment.begin)*b*b;
-        tau+=atmoMedium(world+ray*((t0+t1)*0.5f),p).extinction*(t1-t0);}
+    const uint steps=atmoSteps(p);
+    for(uint i=0;i<steps&&segment.valid;++i){
+        const AtmoStep s=atmoStep(world,ray,segment,i,steps);
+        tau+=atmoMedium(s.point,p).extinction*s.length;
+    }
     if(p.corruption==VOLUME_CORRUPT_UNITS)tau*=1000;
     const float3 T=segment.ground?float3(0):exp(-tau);if(!all(isfinite(T)))volumeCount(counters,0,1);
     output.write(float4(T,1),pixel);
