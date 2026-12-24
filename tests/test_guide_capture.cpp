@@ -149,10 +149,7 @@ TEST_CASE("F16 38a: the guide capture signals, their selector") {
         const std::optional<u32> id = captureSignalId(row.name);
         REQUIRE(id.has_value());
         CHECK(id.value_or(~0u) == row.id);
-        const auto signal = captureSignalTraits(row.id);
-        REQUIRE(signal.has_value());
-        CHECK(signal->name == row.name);
-        CHECK_FALSE(signal->scalar);
+        CHECK_FALSE(CAPTURE_SIGNALS[row.id].scalar);
     }
 }
 

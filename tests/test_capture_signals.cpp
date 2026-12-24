@@ -6,7 +6,7 @@
 
 using namespace phosphor;
 
-TEST_CASE("RF 72: every capture signal has one row, and an unknown id has none") {
+TEST_CASE("RF 72: every capture signal has one row, and an unknown name has none") {
     struct Row {
         u32              id;
         std::string_view name;
@@ -37,15 +37,13 @@ TEST_CASE("RF 72: every capture signal has one row, and an unknown id has none")
     };
     for (const Row& row : rows) {
         CAPTURE(row.id);
-        const auto signal = captureSignalTraits(row.id);
-        REQUIRE(signal.has_value());
-        CHECK(signal->name == row.name);
-        CHECK(signal->scalar == row.scalar);
-        CHECK(signal->pyramidLevel == row.pyramidLevel);
-        CHECK(signal->finalPipelines == row.finalPipelines);
+        REQUIRE(row.id < CAPTURE_SIGNALS.size());
+        const CaptureSignal& signal = CAPTURE_SIGNALS[row.id];
+        CHECK(signal.name == row.name);
+        CHECK(signal.scalar == row.scalar);
+        CHECK(signal.pyramidLevel == row.pyramidLevel);
+        CHECK(signal.finalPipelines == row.finalPipelines);
         CHECK(captureSignalId(row.name) == row.id);
     }
-    CHECK_FALSE(captureSignalTraits(21).has_value());
-    CHECK_FALSE(captureSignalTraits(~0u).has_value());
     CHECK_FALSE(captureSignalId("bogus").has_value());
 }

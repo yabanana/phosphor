@@ -63,11 +63,6 @@ inline constexpr std::array<CaptureSignal, CAPTURE_SIGNAL_RESOLVE_NORMAL + 1> CA
     {.name = "resolve-normal", .finalPipelines = true},
 }};
 
-[[nodiscard]] constexpr std::optional<CaptureSignal> captureSignalTraits(u32 id) {
-    if (id >= CAPTURE_SIGNALS.size()) return std::nullopt;
-    return CAPTURE_SIGNALS[id];
-}
-
 [[nodiscard]] constexpr std::optional<u32> captureSignalId(std::string_view name) {
     for (u32 id = 0; id < CAPTURE_SIGNALS.size(); ++id)
         if (CAPTURE_SIGNALS[id].name == name) return id;

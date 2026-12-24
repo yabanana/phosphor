@@ -39,7 +39,7 @@ CaptureSet::CaptureSet(MetalContext& context, PipelineCache& pipelines, const La
     if (!options.capturePath.empty() || !options.captureSequence.empty()) png_ = std::make_unique<FrameCapture>(context);
     if (options.captureLinear.empty() && options.captureLinearSequence.empty()) return;
 
-    const CaptureSignal signal = captureSignalTraits(options.captureLinearSignal).value();
+    const CaptureSignal& signal = CAPTURE_SIGNALS[options.captureLinearSignal];
     LinearCapture::Config config;
     config.path = options.captureLinear;
     config.sequence = options.captureLinearSequence;
@@ -83,7 +83,7 @@ void CaptureSet::schedule(u32 presented) {
 }
 
 bool CaptureSet::linearNeedsFinalPipelines() const {
-    return linear_ && captureSignalTraits(options_.captureLinearSignal).value().finalPipelines;
+    return linear_ && CAPTURE_SIGNALS[options_.captureLinearSignal].finalPipelines;
 }
 
 void CaptureSet::prepareFrame(const FrameObservation& frame, const CaptureScene& scene) {

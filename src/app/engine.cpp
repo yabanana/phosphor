@@ -2231,7 +2231,7 @@ rg::TextureRef Engine::captureSource(rg::TextureRef opaque) const {
     const u32 id = options_.captureLinearSignal;
     const auto produced = [this, id](rg::TextureRef ref, const char* absent) {
         if (!ref.valid() && captures_->linearActive())
-            throw std::runtime_error(std::string("linear capture signal ") + captureSignalTraits(id).value().name.data() +
+            throw std::runtime_error(std::string("linear capture signal ") + CAPTURE_SIGNALS[id].name.data() +
                                      " has no producer in this frame (" + absent + " is absent)");
         return ref;
     };

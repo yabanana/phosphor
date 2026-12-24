@@ -476,10 +476,7 @@ TEST_CASE("F16 03: capture-signal ids 13-20 by name, scalar flag, error text") {
         const auto id = captureSignalId(s.name);
         REQUIRE(id.has_value());
         CHECK(id.value_or(0) == s.id);
-        const auto signal = captureSignalTraits(s.id);
-        REQUIRE(signal.has_value());
-        CHECK(signal->name == s.name);
-        CHECK(signal->scalar == s.scalar);
+        CHECK(CAPTURE_SIGNALS[s.id].scalar == s.scalar);
     }
     CHECK(CAPTURE_SIGNAL_OPAQUE == 13);
     CHECK(CAPTURE_SIGNAL_RESOLVE_NORMAL == 20);
