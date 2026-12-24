@@ -191,8 +191,6 @@ TEST_CASE("F16 38c O1: withDecals still throws for everything that is not an ind
 
 namespace {
 
-using pipe::forward::MaterialModule;
-
 // The expected constants of a served fallback, typed from the ticket: 23 = sss, 22 = lobes, 26, 27, 29 in that order.
 std::vector<pipe::FunctionConstant> expectedFallbackConstants(u32 sss, u32 mask) {
     std::vector<pipe::FunctionConstant> out;

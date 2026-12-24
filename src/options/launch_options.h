@@ -2,7 +2,6 @@
 
 #include "core/oit_order.h"
 #include "core/types.h"
-#include "pipeline/material_module.h"
 #include "renderer/gpu_types.h"
 #include "renderer/render_modes.h"
 
@@ -61,7 +60,7 @@ struct LaunchOptions {
     std::string frameTracePath;
     bool        debugCompileStorm  = false;
     bool        debugPipelineFallback = false;
-    pipe::forward::MaterialModule debugMaterialModule = pipe::forward::MaterialModule::Exact; // --debug-material-module
+    MaterialModule debugMaterialModule = MaterialModule::Exact; // --debug-material-module
     u32         debugPipelineXpcFail  = 0;    // --debug-pipeline-xpc-fail N (0 = off)
     u32         debugPipelineDelay    = 0;    // --debug-pipeline-delay N (0 = off; F16 R7)
     bool        debugPipelineDelayUnion = false; // --debug-pipeline-delay-scope union (F16.46 WP UNION, TEST; default blend)

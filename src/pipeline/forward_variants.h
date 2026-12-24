@@ -1,9 +1,9 @@
 #pragma once
 
 #include "core/types.h"
-#include "pipeline/material_module.h"
 #include "pipeline/pipeline_desc.h"
 #include "renderer/gpu_types.h"
+#include "renderer/render_modes.h"
 
 #include <span>
 #include <string>
@@ -19,7 +19,7 @@ namespace phosphor::pipe::forward {
 // function-constant indices, value ranges, generic values) and
 // `pipeline/forward_variants.generated.metal.h` (MSL function constants, each
 // with a runtime fallback when undefined, so the GENERIC pipeline -- no
-// constants -- keeps today's behaviour).  Both land in
+// constants -- decides at run time).  Both land in
 // ${CMAKE_BINARY_DIR}/generated, which is on the include path of phosphor_core
 // and of the shader compiler.
 //

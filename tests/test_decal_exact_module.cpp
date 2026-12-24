@@ -63,8 +63,6 @@ using phosphor::test::source::countOf;
 
 namespace {
 
-using pipe::forward::MaterialModule;
-
 bool constantOf(const pipe::PipelineDesc& d, u16 index, u32& bits) {
     for (u32 i = 0; i < d.constantCount; ++i) {
         if (d.constants[i].index == index) {

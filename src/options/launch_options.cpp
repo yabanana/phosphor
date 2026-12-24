@@ -107,8 +107,8 @@ constexpr Words<GpuDrivenMode, 2> kGpuDriven{{{"off", GpuDrivenMode::Off}, {"on"
 constexpr Words<u32, 3> kBurstMaterials{{{"own", 1}, {"none", 2}, {"random", 0}}};
 constexpr Words<SceneCorruption, 5> kSceneCorruptions{{{"delta", SceneCorruption::Delta}, {"plane", SceneCorruption::Plane},
     {"command", SceneCorruption::Command}, {"touch", SceneCorruption::Touch}, {"extension", SceneCorruption::Extension}}};
-constexpr Words<pipe::forward::MaterialModule, 3> kMaterialModules{{{"exact", pipe::forward::MaterialModule::Exact},
-    {"fast", pipe::forward::MaterialModule::Fast}, {"exact-all", pipe::forward::MaterialModule::ExactAll}}};
+constexpr Words<MaterialModule, 3> kMaterialModules{{{"exact", MaterialModule::Exact},
+    {"fast", MaterialModule::Fast}, {"exact-all", MaterialModule::ExactAll}}};
 constexpr Words<GeometryPath, 2> kGeometryPaths{{{"indexed", GeometryPath::Indexed}, {"mesh", GeometryPath::Mesh}}};
 constexpr Words<MeshletCull, 3> kMeshletCulls{{{"off", MeshletCull::Off}, {"frustum", MeshletCull::Frustum},
     {"two-phase", MeshletCull::TwoPhase}}};

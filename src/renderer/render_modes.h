@@ -24,6 +24,13 @@ enum class MeshletDebugView : u8 { None, Meshlets, Cull, HiZ, RT };
 enum class TransmissionTransport : u8 { Auto, Rt, Probes, Raster };
 enum class OitDebug : u8 { Off, Rows, Overflow };
 
+/// TEST ONLY (--debug-material-module): the scenes whose resolve kernels come from the exact-maths module.
+enum class MaterialModule : u8 {
+    Fast,     // none; the fast kernels with a feature mask are not in the archive (use --pipeline-sync)
+    Exact,    // the product: scenes with material features
+    ExactAll, // featureless scenes too, so a layer stack and its single-material pair are compared in one maths mode
+};
+
 /// F9 ray-tracing diagnostics (available on indexed and mesh paths).
 enum class RtCorruption : u8 { None, Transform, Mask, Blas };
 enum class RtProbe : u8 { None, Primary, Shadow, AO, Diffuse };

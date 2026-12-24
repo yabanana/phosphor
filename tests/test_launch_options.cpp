@@ -1835,7 +1835,6 @@ TEST_CASE("F15 closure launch option --specular-ms defaults on (ADR-0007) and pa
 }
 
 TEST_CASE("launch options: --debug-material-module") {
-    using pipe::forward::MaterialModule;
     LaunchOptions o;
     std::string err;
     REQUIRE(parse({}, o, err));

@@ -7,10 +7,10 @@
 namespace phosphor::test {
 
 struct ModuleGuard {
-    explicit ModuleGuard(pipe::forward::MaterialModule module) { pipe::forward::setMaterialModule(module); }
+    explicit ModuleGuard(MaterialModule module) { pipe::forward::setMaterialModule(module); }
     ModuleGuard(const ModuleGuard&) = delete;
     ModuleGuard& operator=(const ModuleGuard&) = delete;
-    ~ModuleGuard() { pipe::forward::setMaterialModule(pipe::forward::MaterialModule::Exact); }
+    ~ModuleGuard() { pipe::forward::setMaterialModule(MaterialModule::Exact); }
 };
 
 struct DecalCorruptionGuard {
