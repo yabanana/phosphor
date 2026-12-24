@@ -327,29 +327,19 @@ TEST_CASE("rf.25.radiance-step-is-forgotten"){
 }
 
 TEST_CASE("rf.25.every-view-sees-the-change"){
-    const float still[16]={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
-    float moved[16]={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};moved[12]=1;
     for(u32 views=1;views<=HistoryRegistry::MaxViews;++views){
         ViewChangeTracker tracker;
-        auto draw=[&](u64 epoch,const float (&camera)[16]){
-            std::vector<ViewChangeTracker::Change> changes;
-            for(u32 view=0;view<views;++view)changes.push_back(tracker.observe(view,epoch,camera,false));
-            return changes;
-        };
-        for(const auto& c:draw(0,still)){CHECK(c.softChange);CHECK_FALSE(c.sameCamera);}
-        for(const auto& c:draw(0,still)){CHECK_FALSE(c.softChange);CHECK(c.sameCamera);}
-        for(const auto& c:draw(1,still)){CHECK(c.softChange);CHECK(c.sameCamera);}
-        for(const auto& c:draw(1,moved)){CHECK_FALSE(c.softChange);CHECK_FALSE(c.sameCamera);}
+        for(const auto& [epoch,changed]:{std::pair<u64,bool>{0,true},{0,false},{1,true},{1,false}})
+            for(u32 view=0;view<views;++view)CHECK(tracker.observe(view,epoch,false).softChange==changed);
     }
 }
 TEST_CASE("rf.25.every-view-sees-a-reset"){
-    const float camera[16]={};
     for(u32 views=2;views<=HistoryRegistry::MaxViews;++views){
         ViewChangeTracker tracker;
-        for(u32 view=0;view<views;++view)CHECK(tracker.observe(view,0,camera,false).reset);
+        for(u32 view=0;view<views;++view)CHECK(tracker.observe(view,0,false).reset);
         // The reset is raised on the frame that draws view 0 only.
-        for(u32 view=0;view<views;++view)CHECK(tracker.observe(view,0,camera,view==0).reset);
-        for(u32 view=0;view<views;++view)CHECK_FALSE(tracker.observe(view,0,camera,false).reset);
+        for(u32 view=0;view<views;++view)CHECK(tracker.observe(view,0,view==0).reset);
+        for(u32 view=0;view<views;++view)CHECK_FALSE(tracker.observe(view,0,false).reset);
     }
 }
 

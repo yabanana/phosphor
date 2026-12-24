@@ -1,7 +1,6 @@
 #pragma once
 #include "platform/metal/shadow_passes.h"
 #include "renderer/denoise_settings.h"
-#include "renderer/view_change_tracker.h"
 #include <memory>
 #include <array>
 #include <string>
@@ -15,9 +14,9 @@ public:
     /// Decides the frame's active signals and starts their histories.  `revisions`, indexed by DENOISE_SIGNAL_*, changes with everything
     /// that makes the signal's history worthless, the scene included.  `lobeFeatures`: the material features the specular lobe kernels
     /// are specialised by (0 = base kernels); they are requested whenever it is nonzero and serve once `lobeGuide` (the transport
-    /// serves its lobe variants) holds.
+    /// serves its lobe variants) holds.  `softChange`: something the specular history does not restart for moved since the view's last frame.
     void prepareFrame(const ShadowPasses::Frame&,const std::array<u64,4>& revisions,bool localLights,
-                      u32 lobeFeatures,bool lobeGuide,const ViewChangeTracker::Change&);
+                      u32 lobeFeatures,bool lobeGuide,bool softChange);
     /// Frames the signal's history of the current view holds, counting this one (1 = reset now).
     [[nodiscard]] u32 historyFrames(u32 signal)const;
     /// Declares the filters of the prepared frame's active signals.  `signals` is indexed by DENOISE_SIGNAL_*; an inactive one is returned

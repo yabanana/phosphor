@@ -24,7 +24,7 @@ LaunchOptions everySignal() {
 
 // What the temporal pass of one signal was given.
 struct Read {
-    bool reset, endpoint;
+    bool reset, endpoint, still, soft;
     u32  writer; // 1 + the frame that wrote the bound previous history, 0 = nothing did
 };
 
@@ -36,16 +36,17 @@ class Rig final : rg::PassContext {
     explicit Rig(const LaunchOptions& o) : passes(context_, pipelines_, o) {
         encoder_.run = [this](const std::string& kernel, const MTL4::ArgumentTable& t) { dispatch(kernel, t); };
         frame.width = frame.height = frame.backingWidth = frame.backingHeight = 8;
+        frame.unjitteredVP[0] = 1;
     }
     ShadowPasses::Frame frame;
     std::array<u64, 4>  revisions{1, 1, 1, 1};
-    bool                localLights = true, lobeGuide = false;
+    bool                localLights = true, lobeGuide = false, softChange = false;
     u32                 lobeFeatures = 0;
     DenoisePasses       passes;
 
     std::map<u32, Read> draw() {
         frame.slot = u32(frame.index % METAL_FRAMES_IN_FLIGHT);
-        passes.prepareFrame(frame, revisions, localLights, lobeFeatures, lobeGuide, {});
+        passes.prepareFrame(frame, revisions, localLights, lobeFeatures, lobeGuide, softChange);
         const std::array<u64, 5> key{passes.version(), localLights, lobeGuide, frame.width, 1};
         if (key != built_) build(key);
         passes.bindFrame(executor_);
@@ -78,7 +79,9 @@ class Rig final : rg::PassContext {
         const auto& previous = *reinterpret_cast<const GPUDenoiseHistoryHeader*>(t.buffers[5]);
         auto&       next     = *reinterpret_cast<GPUDenoiseHistoryHeader*>(t.buffers[6]);
         REQUIRE(&previous != &next);
-        const bool added = reads_.emplace(p.signal, Read{(p.flags & DENOISE_RESET) != 0, t.buffers[10] != t.buffers[5], previous.pad[0]}).second;
+        const bool added = reads_.emplace(p.signal, Read{(p.flags & DENOISE_RESET) != 0, t.buffers[10] != t.buffers[5],
+                                                         (p.flags & DENOISE_STATIONARY) != 0, (p.flags & DENOISE_SOFT_CHANGE) != 0,
+                                                         previous.pad[0]}).second;
         CHECK(added);
         next.pad[0] = u32(frame.index + 1);
     }
@@ -103,13 +106,14 @@ class Rig final : rg::PassContext {
 
 // A signal reads history only when nothing it depends on changed since the last frame of its view, and then reads what that frame wrote.
 TEST_CASE("each denoised signal reads what the last frame of its view wrote, or nothing") {
-    enum Event : u32 { Keep, Cut, Reset, Width, Grow, Content, Lights, Guide, Transmission, Events };
+    enum Event : u32 { Keep, Cut, Reset, Width, Grow, Content, Lights, Guide, Transmission, Camera, Soft, Events };
     using Extent = std::array<u32, 3>;
     struct Seen {
         u32    storage;
         u64    revision;
         Extent extent;
         u32    writer;
+        float  camera;
     };
     std::mt19937 random(7);
     const auto   below = [&](u32 n) { return u32(random() % n); };
@@ -124,7 +128,7 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
         for (u32 i = 0; i < 40; ++i) {
             auto& f = rig.frame;
             f.view  = below(3) == 0;
-            f.cut = f.reset = false;
+            f.cut = f.reset = rig.softChange = false;
             switch (below(2) ? Keep : Event(below(Events))) {
             case Cut: f.cut = true; break;
             case Reset: f.reset = true; break;
@@ -134,6 +138,8 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
             case Lights: rig.localLights = !rig.localLights; ++rig.revisions[DENOISE_SIGNAL_DI]; break;
             case Guide: rig.lobeGuide = !rig.lobeGuide; break;
             case Transmission: rig.lobeFeatures ^= MATERIAL_FEATURE_TRANSMISSION; break;
+            case Camera: ++f.unjitteredVP[0]; break;
+            case Soft: rig.softChange = true; break;
             default: break;
             }
             const auto reads   = rig.draw();
@@ -154,9 +160,11 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
                 const bool   same = last && last->storage == storage[sig] && last->revision == rig.revisions[sig] && last->extent == extent;
                 CHECK(read.reset == (f.cut || f.reset || !same));
                 CHECK(read.endpoint == wantsEndpoint);
+                CHECK(read.soft == (sig == DENOISE_SIGNAL_SPECULAR && rig.softChange));
+                CHECK(read.still == (sig == DENOISE_SIGNAL_SPECULAR && !rig.softChange && last && last->camera == f.unjitteredVP[0]));
                 if (!read.reset) CHECK(read.writer == last->writer);
                 reused += !read.reset;
-                last = Seen{storage[sig], rig.revisions[sig], extent, u32(f.index)};
+                last = Seen{storage[sig], rig.revisions[sig], extent, u32(f.index), f.unjitteredVP[0]};
             }
         }
     }

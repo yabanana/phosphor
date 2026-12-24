@@ -129,7 +129,7 @@ struct DenoisePasses::Impl {
     [[nodiscard]] pipe::PipelineHandle atrousKernel(u32 sig)const{return lobeFor(sig)?lobeKernels.atrous:kernels[sig].atrous;}
     [[nodiscard]] pipe::PipelineHandle guide4Kernel(u32 sig)const{return lobeFor(sig)?lobeKernels.guide4:kernels[sig].guide4;}
     [[nodiscard]] pipe::PipelineHandle tiledKernel(u32 sig,u32 i)const{return lobeFor(sig)?lobeKernels.tiled[i]:kernels[sig].tiled[i];}
-    void updateSignal(u32 sig,u64 revision,bool endpoint,const ViewChangeTracker::Change& change){auto& s=signal[sig];
+    void updateSignal(u32 sig,u64 revision,bool endpoint,bool softChange){auto& s=signal[sig];
         if(const u64 count=u64(frame.backingWidth)*frame.backingHeight;count>s.capacity||endpoint!=s.endpoint){
             releaseViews(s);s.capacity=std::max(count,s.capacity);s.endpoint=endpoint;++graphVersion;
         }
@@ -140,8 +140,10 @@ struct DenoisePasses::Impl {
             // Its history survives continuous scene changes, which are judged per pixel, and has its own cap, --specular-max-history,
             // above or below the preset's.
             s.params.maxHistory=options.specularMaxHistory;
-            if(change.softChange)s.params.flags|=DENOISE_SOFT_CHANGE;
-            else if(change.sameCamera)s.params.flags|=DENOISE_STATIONARY;
+            // Stationary: no soft change and the unjittered camera of the frame that wrote the history; reflections are view-dependent,
+            // so camera motion alone keeps the temporalAlpha floor.
+            if(softChange)s.params.flags|=DENOISE_SOFT_CHANGE;
+            else if(std::memcmp(s.history.get(frame.view).previousViewProjection.data(),frame.unjitteredVP,sizeof(frame.unjitteredVP))==0)s.params.flags|=DENOISE_STATIONARY;
             if(diagnosticEndpoints)s.params.flags|=DENOISE_DIAGNOSTIC_ENDPOINTS;
         }
         for(u32 c=0;c<4;++c)s.params.currentViewDepthRow[c]=frame.constants.view[c*4+2];
@@ -150,7 +152,7 @@ struct DenoisePasses::Impl {
         for(u32 i=0;i<settings.atrousIterations;++i){auto p=s.params;p.atrousStep=1u<<i;s.atrousAddress[i]=lighting::upload(c,p);}
     }
     void prepare(const ShadowPasses::Frame& f,const std::array<u64,Signals>& revisions,bool localLights,
-                 u32 lobeMask,bool lobeGuide,const ViewChangeTracker::Change& change){frame=f;
+                 u32 lobeMask,bool lobeGuide,bool softChange){frame=f;
         resolveLobe(lobeMask,lobeGuide);
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=Views||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 denoise frame extent or view");
@@ -160,7 +162,7 @@ struct DenoisePasses::Impl {
             tag.scheduled=false;
             if(!active(f.slot,sig))continue;
             // The specular history carries the endpoint extension only while the lobe kernels are wanted on a scene with transmission.
-            updateSignal(sig,revisions[sig],sig==DENOISE_SIGNAL_SPECULAR&&lobeGuide&&(lobeMask&MATERIAL_FEATURE_TRANSMISSION)!=0u,change);
+            updateSignal(sig,revisions[sig],sig==DENOISE_SIGNAL_SPECULAR&&lobeGuide&&(lobeMask&MATERIAL_FEATURE_TRANSMISSION)!=0u,softChange);
         }
     }
     void texture(MTL4::ArgumentTable* t,rg::PassContext& ctx,rg::TextureRef r,u32 index){
@@ -300,7 +302,7 @@ struct DenoisePasses::Impl {
 DenoisePasses::DenoisePasses(MetalContext& c,PipelineCache& p,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,o)){}
 DenoisePasses::~DenoisePasses()=default;
 void DenoisePasses::prepareFrame(const ShadowPasses::Frame& f,const std::array<u64,4>& revisions,bool localLights,
-                                u32 lobeFeatures,bool lobeGuide,const ViewChangeTracker::Change& change){impl_->prepare(f,revisions,localLights,lobeFeatures,lobeGuide,change);}
+                                u32 lobeFeatures,bool lobeGuide,bool softChange){impl_->prepare(f,revisions,localLights,lobeFeatures,lobeGuide,softChange);}
 std::array<rg::TextureRef,4> DenoisePasses::addSignals(rg::RenderGraph& g,const std::array<rg::TextureRef,4>& s,rg::TextureRef m,rg::BufferRef b,rg::BufferRef metadata,rg::BufferRef lobeGuide){return impl_->addSignals(g,s,m,b,metadata,lobeGuide);}
 void DenoisePasses::prewarmLobe(u32 featureMask){impl_->prewarmLobe(featureMask);}
 bool DenoisePasses::lobeReady(u32 featureMask){auto& i=*impl_; // review round 1 (T3): the portable body (renderer/union_owner_readiness.h)

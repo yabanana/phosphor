@@ -318,15 +318,13 @@ struct ReflectionPasses::Impl {
         // soft change judged per pixel by the temporal pass.
         const SpecularContent specular{f.scene,store.structureVersion(),materialRevision,p.generation()};
         if(!specularKnown||lastSpecular!=specular){lastSpecular=specular;specularKnown=true;++specularEpoch;}
-        // Stationary: no soft change and the same unjittered camera as this view's previous frame; reflections are
-        // view-dependent, so camera motion alone keeps the temporalAlpha floor.
-        const auto change=views.observe(f.view,signalEpoch,f.unjitteredVP,f.reset);
+        const auto change=views.observe(f.view,signalEpoch,f.reset);
         frame.reset=change.reset;
         // Every counter only grows, so a sum changes when one of its terms does.  Lights and environment enter only the revision of the
         // signals they light; a global epoch would restart AO under a moving sun.
         if(custom){const u64 giRevision=gi&&options.gi!=GiMode::Off?gi->readResources().parameters.cacheGeneration:0;
             denoise.prepareFrame(frame,{geometryEpoch+direct.lightRevision(),geometryEpoch+giRevision,specularEpoch,geometryEpoch},
-                                 !direct.emptyLocalLighting(),(lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,lobeGuide,change);}
+                                 !direct.emptyLocalLighting(),(lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,lobeGuide,change.softChange);}
         // F13.6 start-up boost: the first frames of a specular history (after a
         // reset or camera cut) take more RT-band samples, so the denoised signal
         // converges within the F8 recovery bound instead of ~20 frames.
