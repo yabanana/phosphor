@@ -273,7 +273,6 @@ bool CaptureSet::checkHotReload(u32 reloads) const {
         bool known = false;
         for (u32 k = 0; k < otherCount; ++k) known |= others[k] == c;
         if (!known && otherCount < 4) others[otherCount++] = c;
-        if (!known && otherCount == 4) otherCount = 4; // saturated: > 1 anyway
     }
     const bool pass = reloads == 1 && probe > 0 && otherCount <= 1;
     std::printf("HOT-RELOAD reloads %u | probe pixels %llu | other pixels %llu in %u%s colours | %s\n", reloads,
