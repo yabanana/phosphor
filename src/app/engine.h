@@ -292,8 +292,7 @@ private:
     std::unique_ptr<RtProxyTransitionCheck> rtProxyTransition_;
     std::unique_ptr<RtVisibilityChecker> rtVisibility_;
     std::vector<GPUVertex> rtDeformedVertices_;
-    std::array<GPURtCounters, 3> rtCounterSnapshots_{};
-    std::array<u64, 3> rtCounterFrames_{~u64{0}, ~u64{0}, ~u64{0}};
+    std::array<GPURtCounters, METAL_FRAMES_IN_FLIGHT> rtCounters_{}; // per slot, of its last completed frame
     std::unique_ptr<VisibilityRenderer> visibility_;
     std::unique_ptr<ShadowPasses> shadows_;
     std::unique_ptr<DirectLightingPasses> directLighting_;

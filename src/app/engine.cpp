@@ -716,25 +716,12 @@ void Engine::recordBenchmarkFrame(float dt, float cpuMs, float waitMs) {
 }
 
 void Engine::drainFrameReadbacks() {
-    // Resolve timestamps while their graph and resources still exist, then
-    // collect counters. Scene reload must not silently discard the ring tail.
-    if (timestamps_) {
-        for (;;) {
-            u32 next = ~0u;
-            for (u32 s = 0; s < METAL_FRAMES_IN_FLIGHT; ++s) {
-                const u64 f = timestamps_->pendingFrame(s);
-                if (f != ~0ull && (next == ~0u || f < timestamps_->pendingFrame(next))) next = s;
-            }
-            if (next == ~0u) break;
-            onFrameTimes(timestamps_->drain(next));
-        }
-    }
+    // While their graph and resources still exist: a scene reload must not silently discard the ring tail.  The slot of
+    // the next frame holds the oldest one.
     for (u32 k = 0; k < METAL_FRAMES_IN_FLIGHT; ++k) {
-        u32 next = ~0u;
-        for (u32 s = 0; s < METAL_FRAMES_IN_FLIGHT; ++s)
-            if (slotFrame_[s] != ~0ull && (next == ~0u || slotFrame_[s] < slotFrame_[next])) next = s;
-        if (next == ~0u) break;
-        onSceneCounters(next);
+        const u32 slot = static_cast<u32>((context_->frameIndex() + k) % METAL_FRAMES_IN_FLIGHT);
+        onSceneCounters(slot);
+        if (timestamps_) onFrameTimes(timestamps_->drain(slot));
     }
 }
 
@@ -1981,14 +1968,12 @@ void Engine::onFrameTimes(const GpuTimestamps::Resolved& r) {
             }
         }
         if (updateParts == 2) recorder_.rt.tlasMs.push_back(update);
-        // Slot storage always has three entries; --frames-in-flight controls
-        // queue throttling, not the physical ring index (MetalContext).
-        const u32 slot = static_cast<u32>(r.frame % METAL_FRAMES_IN_FLIGHT);
-        const auto c = rtCounterFrames_[slot] == r.frame ? rtCounterSnapshots_[slot]
-                     : slotFrame_[slot] == r.frame ? rt_->counters(slot) : GPURtCounters{};
-        if (probeValid && c.rays) {
+        // onSceneCounters took them when the frame completed, before its times.  The ring index does not depend on
+        // --frames-in-flight (MetalContext).
+        const u32 rays = rtCounters_[r.frame % METAL_FRAMES_IN_FLIGHT].rays;
+        if (probeValid && rays) {
             recorder_.rt.probeMs.push_back(probe);
-            recorder_.rt.probeNsPerRay.push_back(probe * 1000000.0f / static_cast<float>(c.rays));
+            recorder_.rt.probeNsPerRay.push_back(probe * 1000000.0f / static_cast<float>(rays));
         }
     }
     recorder_.addPassTimes(r.frame, r.ms, r.unitValid, r.spanMs);
@@ -2067,10 +2052,8 @@ void Engine::onSceneCounters(u32 slot) {
     if (slotFrame_[slot] == ~0ull) return;
     const bool measured = recorder_.measured(slotFrame_[slot]);
     if (rt_) {
-        rtCounterSnapshots_[slot] = rt_->counters(slot);
-        rtCounterFrames_[slot] = slotFrame_[slot];
+        const GPURtCounters& c = rtCounters_[slot] = rt_->counters(slot);
         if (measured) {
-            const auto c = rtCounterSnapshots_[slot];
             recorder_.rt.probeRays += c.rays;
             recorder_.rt.alphaTests += c.alphaTests;
             recorder_.rt.opaqueAlphaTests += c.opaqueAlphaTests;
