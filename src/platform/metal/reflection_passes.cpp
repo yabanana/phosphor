@@ -59,7 +59,7 @@ std::vector<float> probePFM(const std::filesystem::path& path){std::ifstream in(
 }
 struct ReflectionPasses::Impl {
     MetalContext& c;PipelineCache& p;SceneRenderer& scene;DirectLightingPasses& direct;AccelerationStructures* rt;GiPasses* gi;
-    LaunchOptions options;const u32 sourceFlags;const ReflectionWork work;DenoisePasses denoise;ShadowPasses::Frame frame{};u64 graphVersion=1,pixels=0,sceneEpoch=0;u32 probeGeneration=1,lastPipelineGeneration=~0u;
+    LaunchOptions options;const u32 sourceFlags;const ReflectionWork work;DenoisePasses denoise;ShadowPasses::Frame frame{};u64 graphVersion=1,pixels=0;u32 probeGeneration=1,lastPipelineGeneration=~0u;
     const bool custom=options.lightingDenoise==LightingDenoiseMode::Custom;
     bool probeDirty=true,rtReflection=false,rtAO=false,rtCapture=false,probePlacementDirty=true,probePlaced=false;u64 staticStructure=0,lastSignalEpoch=~u64{0};
     u64 geometryEpoch=0,instanceRevision=0,nodeRevision=0,materialRevision=0,motionRevision=0;
@@ -201,7 +201,7 @@ struct ReflectionPasses::Impl {
                     const size_t at=(size_t(y)*ProbeSide+x)*4;for(u32 k=0;k<3;++k)rgba[at+k]=L[k];rgba[at+3]=0;}} // alpha: no emission (F13.1)
             uploadFace(face,rgba);}
         auto zeroSlice=c.stagingAllocate(16);std::memset(zeroSlice.cpu,0,16);auto* zeroTarget=dummyTexture;c.enqueueUpload([zeroSlice,zeroTarget](MTL4::ComputeCommandEncoder* e){e->copyFromBuffer(zeroSlice.buffer,zeroSlice.offset,16,16,MTL::Size::Make(1,1,1),zeroTarget,0,0,MTL::Origin::Make(0,0,0));});c.flushUploads();
-        probeDirty=work.probe;sceneEpoch=0;++graphVersion;
+        probeDirty=work.probe;++graphVersion;
     }
     void reserve(){const u64 count=u64(frame.backingWidth)*frame.backingHeight;if(count<=pixels)return;pixels=count;
         for(auto& f:slots){c.memory().release(f.samples,MemoryCategory::RayTracing);c.memory().release(f.metadata,MemoryCategory::RayTracing);
@@ -237,9 +237,9 @@ struct ReflectionPasses::Impl {
             // RT captures live geometry. A moving root moves every descendant even
             // when the child's CPU instance remains an unchanged identity record.
             const bool placementChanged=(probePlacementDirty||(rtCapture&&!store.motionSlots().empty()))?updateProbePlacement(store):false;
-            if(placementChanged||(options.reflectionCaptureProbe&&(sceneEpoch!=f.scene||lastSignalEpoch!=signalEpoch||recordsChanged||captureChanged))||lastPipelineGeneration!=p.generation()){
+            if(placementChanged||(options.reflectionCaptureProbe&&(lastSignalEpoch!=signalEpoch||recordsChanged||captureChanged))||lastPipelineGeneration!=p.generation()){
                 if(!probeDirty)++graphVersion;probeDirty=true;probe.generation=++probeGeneration;}
-            sceneEpoch=f.scene;lastSignalEpoch=signalEpoch;lastPipelineGeneration=p.generation();
+            lastSignalEpoch=signalEpoch;lastPipelineGeneration=p.generation();
         }
         params={};std::memcpy(params.viewProjection,f.constants.viewProjection,64);const auto inverse=glm::inverse(glm::make_mat4(f.constants.viewProjection));std::memcpy(params.inverseViewProjection,glm::value_ptr(inverse),64);
         std::memcpy(params.view,f.constants.view,64);std::memcpy(params.cameraPosition,f.constants.cameraPosition,16);
