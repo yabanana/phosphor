@@ -54,7 +54,7 @@ bool slab(const Bounds& b, const Ray& r, double limit) {
     return true;
 }
 
-// Woop/Benthin/Wald's sheared watertight test, as validated by F9-S0.
+// Woop/Benthin/Wald's sheared watertight test.
 // No direction normalization: inverse-transforming a ray preserves world t.
 double triangle(const Ray& r, V3 a, V3 b, V3 c, double& u, double& v) {
     int kz = 0;

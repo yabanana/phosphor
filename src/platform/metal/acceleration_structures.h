@@ -20,7 +20,7 @@ class GpuScene;
 class MetalTextureManager;
 class MetalGraphExecutor;
 
-// F9 graphics-queue RT resources. GpuMemory owns allocation/residency;
+// RT resources of the graphics queue. GpuMemory owns allocation/residency;
 // RtScene owns publication/retirement, and the graph owns GPU dependencies.
 // prepareFrame runs AFTER SceneRenderer::prepareFrame and after the frame slot
 // has completed. Consume that slot's readback BEFORE prepareFrame overwrites it.
@@ -38,8 +38,9 @@ public:
         MTL::AccelerationStructure* tlas = nullptr;
         MTL::Buffer *materials = nullptr, *textures = nullptr, *vertices = nullptr, *indices = nullptr;
         MTL::Buffer *instances = nullptr, *meshes = nullptr, *params = nullptr;
-        /// F15.1 (ticket 14): the material extension records the intersection function reads (the materials buffer stands in while the scene
-        /// has no extended material: it is then never read, a transmissive material has an extension group).
+        // The material extension records the intersection function reads. The
+        // materials buffer stands in while the scene has no extended material; it
+        // is then never read, as a transmissive material has an extension group.
         MTL::Buffer* extensions = nullptr;
     };
     struct Readback {
@@ -72,8 +73,9 @@ public:
     [[nodiscard]] rg::BufferRef geometryBufferRef() const;
     [[nodiscard]] Readback readback(u32 slot) const;
     [[nodiscard]] TraceResources traceResources(u32 slot) const;
-    // Traversal dereferences every referenced BLAS, not only the TLAS.
-    void declareTraceReads(rg::PassBuilder&, rg::Stages stages = rg::StageDispatch) const; // F16 ticket 15a: the consumer's stages
+    // Traversal dereferences every referenced BLAS, not only the TLAS. The
+    // stages are those of the consumer.
+    void declareTraceReads(rg::PassBuilder&, rg::Stages stages = rg::StageDispatch) const;
     [[nodiscard]] GPURtCounters counters(u32 slot) const;
     [[nodiscard]] RtReport report() const;
     [[nodiscard]] MTL::Buffer* primaryRayBuffer(u32 slot) const;
@@ -86,7 +88,7 @@ public:
 
     // Replaces exactly this mesh's original vertex range and stages a graph
     // upload before BLAS maintenance. Caller owns raster/meshlet bound updates;
-    // F9 diagnostics use RT view with meshlet culling disabled. Proxy meshes
+    // the diagnostic uses the RT view with meshlet culling disabled. Proxy meshes
     // cannot deform without a new error measurement: non-Full is rejected.
     void updateVertices(u32 mesh, std::span<const GPUVertex> vertices, bool forceRebuild);
 

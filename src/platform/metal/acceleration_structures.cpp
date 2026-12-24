@@ -610,8 +610,8 @@ struct AccelerationStructures::Impl {
         // while backing buffers/AS may retain a larger capacity after shrink.
         f.descriptor->setInstanceCount(slots);
         const GPURtParams params{slots, static_cast<u32>(meshTable.size()), materialCount,
-            rtCorruption(static_cast<u32>(options.debugRtCorrupt), diagnostic, options.debugTransparencyCorrupt), // F16 ticket 18a: + the SHD-3 control
-            rtTransmittanceFlags(options.debugTransmittanceDedup, options.debugTransmittanceInject, options.debugTransparencyCorrupt), // F16 ticket 18a: + the SHD-1 control
+            rtCorruption(static_cast<u32>(options.debugRtCorrupt), diagnostic, options.debugTransparencyCorrupt),
+            rtTransmittanceFlags(options.debugTransmittanceDedup, options.debugTransmittanceInject, options.debugTransparencyCorrupt),
             0u, renderer.vertexColorsAddress()};
         std::memcpy(f.params->contents(), &params, sizeof(params));
         std::memcpy(f.meshTable->contents(), meshTable.data(), meshTable.size() * sizeof(GPURtMesh));
