@@ -67,7 +67,6 @@ SUN_ANGULAR_RADIUS = 0.00465
 SUN_SAMPLES = 64
 
 # ---- scene constants (mirrors src/testbench/glass_receiver_validation.cpp; tests/test_glass_receiver_validation.cpp pins the geometry) ----
-BTDF_ROUGHNESS = (0.1, 0.3, 0.6)
 BTDF_PANES = [  # (centre, roughness, tint, transmission) of the seven vertical panes facing +Z, unit squares
     ((-1.2, 0.6, 0.0), 0.1, (1.0, 1.0, 1.0), 1.0), ((0.0, 0.6, 0.0), 0.3, (1.0, 1.0, 1.0), 1.0), ((1.2, 0.6, 0.0), 0.6, (1.0, 1.0, 1.0), 1.0),
     ((-1.2, 1.8, 0.0), 0.1, TINT, 1.0), ((0.0, 1.8, 0.0), 0.3, TINT, 1.0), ((1.2, 1.8, 0.0), 0.6, TINT, 1.0),

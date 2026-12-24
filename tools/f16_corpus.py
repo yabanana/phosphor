@@ -175,7 +175,6 @@ STACK_LEGACY_FLAGS = LEGACY_FLAGS + (("--corpus-rig", STACK_RIG),)
 OVF_ARGS = ("--debug-meshlets", "1", "--debug-meshlets-corrupt", "count")
 STATUS_ORDER = ("INVALID", "FAIL", "ATTRIBUTED", "PASS")
 CAUSES = ("shadows", "reflections", "alpha-zero", "alpha-edge", "joint")
-ALPHA_CAUSES = ("alpha-zero", "alpha-edge")
 TOGGLE_CAUSES = {"shadows": (("--shadows", "off"),), "reflections": (("--reflections", "off"),),
                  "joint": (("--shadows", "off"), ("--reflections", "off"), ("--lighting-denoise", "off"))}
 # Decision D2 (closure plan, 2026-12-06; analysis D13 of 2026-12-05): C3-IDENTITY's TransmissionThinwallTestGrid differs from the frozen base
@@ -405,10 +404,6 @@ def folder_command(folder, model, out, binary, base_binary, corpus_dir):
 
 def twin_scene_path(out, kind):
     return pathlib.Path(out) / "twin-scenes" / f"{CC}-{kind}.gltf"
-
-
-def vc_scene_path(out):
-    return twin_scene_path(out, "vc")
 
 
 def vc_twin_files(corpus_dir):

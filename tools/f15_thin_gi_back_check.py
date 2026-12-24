@@ -43,7 +43,6 @@ SCENARIO = "subsurface-thin-gi-back"
 WALL_ALBEDO = 0.8
 SUN_IRRADIANCE = 3.0
 TOWARD_SUN = (0.8, 0.3, 0.52)
-QUAD_HALF = 0.4
 WALL_DISTANCE = 0.6
 WALL_SIDE = 8.0
 QUAD_COLUMNS = (-1.0, 0.0, 1.0)  # x of the quads (spacing 1, three columns)

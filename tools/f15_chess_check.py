@@ -408,9 +408,6 @@ def shadow_controls(np, images, region=None):
 
 # --- support report and pipeline health ---------------------------------------------------------------------------
 
-CHESS_MATERIALS = ("Pawn_Top_Black", "Pawn_Top_White", "King_Black", "King_White", "Queen_Black", "Queen_White")
-
-
 def evaluate_support(report, required_features):
     """Every chess feature of the six materials is implemented or an approximation that names itself.  `required_features`:
     {material: [feature, ...]}.  Returns (pass, rows)."""

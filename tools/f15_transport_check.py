@@ -565,7 +565,6 @@ def run_masked(args):
 # --- ticket 16: the back-lit thin receiver --------------------------------------------------------------------------
 
 THIN_ROI = (-0.15, -0.1, 0.15, 0.1)  # on the receiver quad (plane z = 0)
-THIN_GATE = (0.95, 1.05)
 
 
 def thin_scene(emitter_on, occluder):

@@ -1073,15 +1073,6 @@ def self_check_outcome(code, text, line):
     return None
 
 
-VALIDATE_API_ENV = {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"}  # row 22's API-only form (f16_battery f16_run_parts)
-
-
-def runs_rt(command):
-    """The last `--rt` of a renderer command line is `on` (an RT kernel runs; f16_battery rt_capture's rule)."""
-    indexes = [i for i, word in enumerate(command) if word == "--rt"]
-    return bool(indexes) and indexes[-1] + 1 < len(command) and command[indexes[-1] + 1] == "on"
-
-
 def validation_env(command):
     """The --validate environment of one renderer command: API + shader validation, RT kernels included (decision D1, 2026-12-06: the
     earlier API-layer-only rule for a command that runs an RT kernel is lifted)."""

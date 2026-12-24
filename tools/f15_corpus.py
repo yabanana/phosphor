@@ -187,10 +187,6 @@ def refusal_reason(text):
     return None
 
 
-def loader_error_lines(text):
-    return [line.split("] ", 2)[-1].strip() for line in text.splitlines() if "[ERROR]" in line or "[WARN" in line][:12]
-
-
 def summarize_materials(materials):
     """Aggregate the report's per-material support records into (feature -> support -> approximation names)."""
     if not materials:

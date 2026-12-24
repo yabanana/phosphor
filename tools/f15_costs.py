@@ -36,7 +36,6 @@ FRAMES, WARMUP, REPLICAS = 256, 64, 3
 DEFAULT_GLTF = pathlib.Path("/Users/danielsan/Documents/phosphor/.claude/worktrees/f15-plan-c38b51/build/khronos-corpus/ABeautifulGame/glTF/ABeautifulGame.gltf")
 OVERRIDES = REPO / "fixtures/chess/chess-subsurface.overrides.json"
 SENTINELS = ("Display tone map", "Luminance histogram")
-NOISE_BAND_MS = 0.02  # run-to-run band of a pass p50 on this machine (two A runs of one replica differ by less in a quiet run)
 
 # Chess rig flags (mirrors tools/f15_chess_check.py, which tests/test_f15_chess_check.py pins).
 CHESS_FLAGS = {
