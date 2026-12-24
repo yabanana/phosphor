@@ -38,20 +38,16 @@ namespace phosphor {
 /// pipelines only), otherwise the union-0 base (a counted fallback use).
 enum class FeatureServe : u8 { Spec, AllLobes, LastFinal, SpecFlexible, AllFlexible, Base };
 struct FeatureServeState {
-    bool specFinal = false, allFinal = false;
-    // The all-lobes reference agrees with the frame's mask on the caller's exact lobes (allLobesServes): never bound otherwise, final or
-    // flexible -- the specular denoiser sizes its history from TRANSMISSION, and the reference (TRANSMISSION compiled in) reads and
-    // writes endpoint records past a history allocated without them.
-    bool allServes = true;
+    bool specFinal = false, allFinal = false; // the reference only when allLobesServes
     bool lastFinalServes = false; // the slot's last final pipeline is still final and featureMaskServes(its mask, mask)
-    bool specAvailable = false, allAvailable = false;
+    bool specAvailable = false, allAvailable = false; // the reference only when allLobesServes
 };
 [[nodiscard]] inline FeatureServe featureServeChoice(const FeatureServeState& s) {
     if (s.specFinal) return FeatureServe::Spec;
-    if (s.allServes && s.allFinal) return FeatureServe::AllLobes;
+    if (s.allFinal) return FeatureServe::AllLobes;
     if (s.lastFinalServes) return FeatureServe::LastFinal;
     if (s.specAvailable) return FeatureServe::SpecFlexible;
-    if (s.allServes && s.allAvailable) return FeatureServe::AllFlexible;
+    if (s.allAvailable) return FeatureServe::AllFlexible;
     return FeatureServe::Base;
 }
 

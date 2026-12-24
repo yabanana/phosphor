@@ -4,7 +4,6 @@
 #include "core/types.h"
 #include "pipeline/compile_queue.h"
 #include "pipeline/pipeline_registry.h"
-#include "renderer/feature_serve.h"
 
 #include <Foundation/Foundation.hpp>
 #include <Metal/Metal.hpp>

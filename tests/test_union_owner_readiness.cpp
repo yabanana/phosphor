@@ -635,6 +635,10 @@ TEST_CASE("feature pipelines: while a specialisation compiles, the final referen
         c.flexibles = r.flexibles;
         FeaturePipelines f;
         CHECK(f.serve(c, 0u, base, COAT, desc) == r.served);
+        // A caller that needs the exact transmission lobe never binds the reference.
+        FeaturePipelines exact;
+        exact.setExactLobes(TRANS);
+        CHECK(exact.serve(c, 0u, base, COAT, desc) == (r.served == all ? ((r.flexibles & 1u) != 0 ? spec : base) : r.served));
     }
     // The full kernel of a glass scene serves as soon as it has an object; the cheap one serves before that and without glass.
     for (const bool compiled : {false, true}) {

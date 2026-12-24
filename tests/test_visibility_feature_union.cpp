@@ -2764,19 +2764,8 @@ TEST_CASE("F16.46 (WP UNION): the feature serve rules -- a final superset serves
     FeatureServeState t;
     t.allAvailable = true;
     CHECK(featureServeChoice(t) == FeatureServe::AllFlexible);
-    // Review round 2 (D1): the caller's exact lobes disagree with the reference (allLobesServes false): never the reference, final or
-    // flexible -- the last final pipeline when it serves, else a flexible specialisation, else the base.
-    FeatureServeState x;
-    x.allFinal = true;
-    x.allServes = false;
-    CHECK(featureServeChoice(x) == FeatureServe::Base);
-    x.allFinal = false;
-    x.allAvailable = true;
-    CHECK(featureServeChoice(x) == FeatureServe::Base);
-    x.specAvailable = true;
-    CHECK(featureServeChoice(x) == FeatureServe::SpecFlexible);
-    x.lastFinalServes = true;
-    CHECK(featureServeChoice(x) == FeatureServe::LastFinal);
+    t.specAvailable = true;
+    CHECK(featureServeChoice(t) == FeatureServe::SpecFlexible);
     CHECK(allLobesServes(COAT | SHEEN, 0u));
     CHECK_FALSE(allLobesServes(COAT, MATERIAL_FEATURE_TRANSMISSION));
     CHECK(allLobesServes(COAT | TRANS, MATERIAL_FEATURE_TRANSMISSION));

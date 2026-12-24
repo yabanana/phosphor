@@ -335,7 +335,7 @@ def main() -> int:
             # Keep the exact changed source as evidence after the temporary
             # compile directory is removed. The normal shader remains intact.
             shutil.copyfile(shader, out/'poison-rt_intersections.metal')
-            compile_command = ['xcrun', '-sdk', 'macosx', 'metal', *flags, '-DPHOSPHOR_HOT_RELOAD_PROBE=1',
+            compile_command = ['xcrun', '-sdk', 'macosx', 'metal', *flags, '-I', str(repo/'shaders'), '-DPHOSPHOR_HOT_RELOAD_PROBE=1',
                                '-c', str(shader), '-o', str(poison_air)]
             link_command = ['xcrun', '-sdk', 'macosx', 'metallib', *map(str, linked_air), '-o', str(poison_library)]
             for name, command in (('compile', compile_command), ('link', link_command)):

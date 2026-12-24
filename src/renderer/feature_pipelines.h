@@ -48,9 +48,11 @@ public:
         pipe::PipelineHandle all = pipe::INVALID_PIPELINE;
         if (!state.specFinal && lobes != 0 && lobes != MATERIAL_FEATURES_ALL) {
             all = handleFor(cache, slot, allLobesMask(mask), makeDesc);
-            state.allServes = allLobesServes(lobes, exactLobes_); // requested in any case, bound only when it agrees
-            state.allFinal = cache.isFinal(all);
-            state.allAvailable = !state.allFinal && cache.available(all);
+            // Bound only when it agrees with the frame's mask on the exact lobes: the specular denoiser sizes its history from
+            // TRANSMISSION, and the reference reads and writes endpoint records past a history allocated without them.
+            const bool serves = allLobesServes(lobes, exactLobes_);
+            state.allFinal = serves && cache.isFinal(all);
+            state.allAvailable = serves && cache.available(all);
         }
         // The slot's last final pipeline when it serves this mask (renderer/feature_serve.h: a union that shrank at
         // run time -- a removal, a load, a rebuild -- keeps it, never the union-0 base, while the new specialisation compiles).
