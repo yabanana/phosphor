@@ -68,12 +68,17 @@ def main():
         env.pop(key, None)
     base = [app, '--offscreen', '--no-ui', '--no-vsync', '--fixed-timestep', '--warmup', '0', '--bench', '1',
             '--scene', 'procedural', '--resolution', '640x360', '--post', '--upscaler', 'temporal', '--render-scale', '.75']
+    with gpu_lock.hold():
+        check(a, base, env)
+
+
+def check(a, base, env):
     results = []
     for mode in ('direct',) if a.direct_only else ('direct', 'isolated'):
         command = [*base, '--metalfx-mode', mode, '--frames', str(a.frames), '--resize-every', '30', '--temporal-views', '2',
                    '--debug-frame-delay-ms', str(a.settle_ms), '--report', str(a.out/(mode+'-resize.json'))]
         samples, seen, limited = [], set(), False
-        with gpu_lock.hold(), (a.out/(mode+'-resize.log')).open('wb') as log:
+        with (a.out/(mode+'-resize.log')).open('wb') as log:
             process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=env)
             begin = time.monotonic()
             while process.poll() is None:
@@ -118,7 +123,7 @@ def main():
         return
     # Stop only our renderer process. Child exit must follow EOF even while
     # another worker exists; unrelated parent FDs must not leak through spawn.
-    with gpu_lock.hold(), (a.out/'parent-kill.log').open('wb') as log:
+    with (a.out/'parent-kill.log').open('wb') as log:
         proc = subprocess.Popen([*base, '--metalfx-mode', 'isolated', '--frames', '100000', '--temporal-views', '2'],
                                 stdout=log, stderr=subprocess.STDOUT, env=env)
         begin = time.monotonic(); kids = []
@@ -138,9 +143,8 @@ def main():
         results.append({'case': 'parent-death', 'parent_exit': code, 'children': kids, 'all_children_gone': gone})
         print('parent death: no orphan workers, PASS', flush=True)
     for name, flags in [('crash', ['--debug-metalfx-worker-crash', '4']), ('timeout', ['--debug-metalfx-worker-delay-ms', '1500'])]:
-        with gpu_lock.hold():
-            r = run_checked([*base, '--metalfx-mode', 'isolated', '--frames', '20', *flags], a.out/(name+'.log'), expected=1, marker=False,
-                            required=('MetalFX worker: frame IPC',), env=env, timeout=30)
+        r = run_checked([*base, '--metalfx-mode', 'isolated', '--frames', '20', *flags], a.out/(name+'.log'), expected=1, marker=False,
+                        required=('MetalFX worker: frame IPC',), env=env, timeout=30)
         assert r['passed'], r
         results.append({'case': name, 'expected_failure_observed': True, 'elapsed_seconds': r['elapsed_seconds']})
     (a.out/'summary.json').write_text(json.dumps(results, indent=2)+'\n')
