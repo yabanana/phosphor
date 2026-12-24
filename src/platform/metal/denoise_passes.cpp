@@ -7,7 +7,7 @@
 #include "platform/metal/feature_pipelines.h"
 #include "rendergraph/pass_context.h"
 #include "core/log.h"
-#include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
+#include "renderer/union_owner_readiness.h"
 #include <array>
 #include <cstring>
 #include <cstdio>
@@ -18,7 +18,7 @@
 #include <stdexcept>
 namespace phosphor {
 struct DenoisePasses::Impl {
-    static constexpr u32 Signals=4,Views=4,MaxAtrous=5;
+    static constexpr u32 Signals=4,MaxAtrous=5;
     static constexpr std::array<u32,3> Diffuse{DENOISE_SIGNAL_DI,DENOISE_SIGNAL_GI,DENOISE_SIGNAL_AO}; // in the binding order of denoise_atrous_diffuse4
     // The first iterations (strides 1, 2 and 4) cache their stencil in threadgroup memory; the wider ones run denoise_atrous.
     static constexpr std::array<const char*,3> Cached{"denoise_atrous_tile1","denoise_atrous_tile2","denoise_atrous_guide4"};
@@ -28,7 +28,7 @@ struct DenoisePasses::Impl {
     u32 cachedIterations=Cached.size(); // fewer under the reference diagnostics
     struct Kernels {pipe::PipelineHandle temporal{},atrous{};std::array<pipe::PipelineHandle,Cached.size()> cached{};pipe::PipelineHandle checker{},norm{},energy{};};
     std::array<Kernels,Signals> kernels{};
-    // F15.1 (ticket 08): lobe-contract variants of the specular kernels ("<name>_lobe", shaders/denoise.metal), specialised by the
+    // Lobe-contract variants of the specular kernels ("<name>_lobe", shaders/denoise.metal), specialised by the
     // scene feature union (FeaturePipelines slots 214..218).  The five switch together: lobeActive is true only when all of them are
     // served by lobe variants (history keys written by one kernel are read by the others).  Scenes without features never request them.
     FeaturePipelines features;bool lobeActive=false;u32 lobeDiagnostic=0;
@@ -58,7 +58,7 @@ struct DenoisePasses::Impl {
     };
     std::array<Signal,Signals> signal{};
     Impl(MetalContext& context,PipelineCache& p,const LaunchOptions& o):c(context),pipelines(p),options(o){
-        features.setExactLobes(MATERIAL_FEATURE_TRANSMISSION); // F16.46 (WP UNION): prepare() sizes the specular history from TRANSMISSION
+        features.setExactLobes(MATERIAL_FEATURE_TRANSMISSION); // prepare() sizes the specular history from TRANSMISSION
         if(const char* value=std::getenv("PHOSPHOR_DIAGNOSTIC_DENOISE_HISTORY");value&&std::strcmp(value,"1")==0){
             if(!o.debugLighting)throw std::invalid_argument("PHOSPHOR_DIAGNOSTIC_DENOISE_HISTORY=1 requires --debug-lighting N");
             diagnosticHistory=true;
@@ -105,7 +105,7 @@ struct DenoisePasses::Impl {
     [[nodiscard]] u64 historyBytes(u32 sig)const{return denoiseHistoryBytes(signal[sig].capacity,sig==DENOISE_SIGNAL_SPECULAR,signal[sig].endpoint);}
     // The union-0 descriptor of one specular lobe kernel (FeaturePipelines specialises it by the mask).
     pipe::PipelineDesc lobeKernelDesc(const char* name)const{auto d=lighting::kernel(name);d.constant(40,pipe::ConstantType::UInt,diagnosticGeneric?0xffffffffu:DENOISE_SIGNAL_SPECULAR);return d;}
-    // F16 R7 (third review): the five lobe kernels of `mask`, requested and waited for (the load of a scene whose lobe guide appears at run time).
+    // The five lobe kernels of `mask`, requested and waited for (the load of a scene whose lobe guide appears at run time).
     void prewarmLobe(u32 mask){if(!mask)return;
         for(const auto& [slot,name,rt]:union_owners::kDenoiseLobes)pipelines.waitReady(features.request(pipelines,slot,mask,[&]{return lobeKernelDesc(name);}));}
     // Chooses the specular kernel set of this frame (all lobe variants, or all base kernels).
@@ -151,7 +151,7 @@ struct DenoisePasses::Impl {
     }
     void prepare(const ShadowPasses::Frame& f,const FrameInputs& in){frame=f;
         resolveLobe(in.lobeFeatures,in.lobeGuide);
-        if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=Views||
+        if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=HistoryRegistry::MaxViews||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 denoise frame extent or view");
         // The direct signal holds local lights only: without any it is exactly zero.
         activeSignals[f.slot]={in.localLights&&options.directLighting!=DirectLightingMode::Legacy,denoisesGi(options),options.reflections!=ReflectionMode::Off,options.ao!=AoMode::Off};
@@ -229,7 +229,7 @@ struct DenoisePasses::Impl {
         if(!deferFinal&&options.debugLighting)addChecks(g,sig);
         return s.filtered;
     }
-    // F13.4 experiment: energy-preserving a-trous iteration (denoise.metal denoise_atrous_norm + denoise_atrous_energy), base kernels only.
+    // Experiment (--lighting-denoise-energy): energy-preserving a-trous iteration (denoise.metal denoise_atrous_norm + denoise_atrous_energy), base kernels only.
     void addEnergyIteration(rg::RenderGraph& g,u32 sig,u32 iteration,const std::string& label){
         using namespace rg;const std::string suffix=std::to_string(sig)+" "+std::to_string(iteration);
         g.addPass(label+" atrous weight sums "+std::to_string(iteration),PassType::Compute,[this,sig,iteration,suffix](PassBuilder& b){auto& s=signal[sig];
@@ -299,7 +299,7 @@ DenoisePasses::~DenoisePasses()=default;
 void DenoisePasses::prepareFrame(const ShadowPasses::Frame& f,const FrameInputs& in){impl_->prepare(f,in);}
 std::array<rg::TextureRef,4> DenoisePasses::addSignals(rg::RenderGraph& g,const std::array<rg::TextureRef,4>& s,rg::TextureRef m,rg::BufferRef b,rg::BufferRef metadata,rg::BufferRef lobeGuide){return impl_->addSignals(g,s,m,b,metadata,lobeGuide);}
 void DenoisePasses::prewarmLobe(u32 featureMask){impl_->prewarmLobe(featureMask);}
-bool DenoisePasses::lobeReady(u32 featureMask){auto& i=*impl_; // review round 1 (T3): the portable body (renderer/union_owner_readiness.h)
+bool DenoisePasses::lobeReady(u32 featureMask){auto& i=*impl_;
     return union_owners::denoiseLobeReady(i.pipelines,i.features,featureMask,[&](const char* name){return i.lobeKernelDesc(name);});}
 void DenoisePasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}u64 DenoisePasses::version()const{return impl_->graphVersion;}
 bool DenoisePasses::check(u32 slot)const{if(!impl_->options.debugLighting)return true; // checks not encoded

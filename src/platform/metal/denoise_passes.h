@@ -25,10 +25,10 @@ public:
     /// as it came.
     std::array<rg::TextureRef,4> addSignals(rg::RenderGraph&,const std::array<rg::TextureRef,4>& signals,rg::TextureRef motion,
                                             rg::BufferRef surfaces,rg::BufferRef specularMetadata,rg::BufferRef lobeGuide);
-    /// F16 R7 (third review): requests and waits for the five specular lobe kernels of `featureMask` (0: nothing), the kernels prepareFrame
+    /// Requests and waits for the five specular lobe kernels of `featureMask` (0: nothing), the kernels prepareFrame
     /// selects once the lobe guide of a scene whose featured materials are all routed at the load appears (a run-time activation).
     void prewarmLobe(u32 featureMask);
-    /// F16.46 (WP UNION): requests (never waits for) the five specular lobe kernels of `featureMask` (0: nothing) and answers whether each
+    /// Requests (never waits for) the five specular lobe kernels of `featureMask` (0: nothing) and answers whether each
     /// is ready (renderer/feature_serve.h unionPipelineReady): the target union of a held delta (Engine::f16UnionOwnersReady).
     bool lobeReady(u32 featureMask);
     void bindFrame(MetalGraphExecutor&);

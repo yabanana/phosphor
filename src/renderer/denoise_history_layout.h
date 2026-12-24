@@ -3,7 +3,7 @@
 // the structs). The state word of GPUDenoiseHistoryRecord packs
 //   bits  0-15 length (<= maxHistory <= 256)
 //   bits 16-19 flags  (bit0 numerical error, DENOISE_HISTORY_STOCHASTIC)
-//   bits 20-22 sampled-lobe key (F15.1 ticket 08: lobe id | axis << 2, specular signal only, else 0)
+//   bits 20-22 sampled-lobe key (lobe id | axis << 2, specular signal only, else 0)
 //   bit  23    unused
 //   bits 24-30 path   (REFLECTION_PATH_*, <= 5)
 //   bit  31    valid
@@ -41,7 +41,7 @@ struct DenoiseHistory {
     float position[3], roughness;
     float hitDistance; u32 path, secondarySlot, secondaryGeneration;
     u32 lobe; // specularSampleLobeKey of the sample the record was accumulated from (specular signal)
-    float endpoint[3]; u32 endpointKey; // F15.1 ticket 13: endpoint of the refracted path; endpointKey = key + 1, 0 = none, see denoise_endpoint.h
+    float endpoint[3]; u32 endpointKey; // endpoint of the refracted path; endpointKey = key + 1, 0 = none, see denoise_endpoint.h
 };
 inline GPUDenoiseHistoryHeader denoisePackHeader(DenoiseHistory h) {
     GPUDenoiseHistoryHeader out{};
@@ -67,12 +67,12 @@ inline GPUDenoiseEndpointHistory denoisePackEndpoint(DenoiseHistory h) {
     out.endpointKey = h.endpointKey;
     return out;
 }
-// Variance loads as 0 (see GPUDenoiseHistoryRecord); a non-specular signal
+// Reads back everything but the variance and the endpoint; a non-specular signal
 // passes a zero extension, which it never reads.
 inline DenoiseHistory denoiseUnpack(GPUDenoiseHistoryHeader header, GPUDenoiseHistoryRecord r, GPUDenoiseSpecularHistory spec) {
     DenoiseHistory h{};
     for (u32 i = 0; i < 3; ++i) { h.color[i] = r.color[i]; h.normal[i] = r.normal[i]; h.position[i] = r.position[i]; }
-    h.firstMoment = r.firstMoment; h.secondMoment = r.secondMoment; h.variance = 0; h.depth = r.depth;
+    h.firstMoment = r.firstMoment; h.secondMoment = r.secondMoment; h.depth = r.depth;
     h.length = denoiseStateLength(r.state); h.flags = denoiseStateFlags(r.state); h.path = denoiseStatePath(r.state); h.valid = denoiseStateValid(r.state); h.lobe = denoiseStateLobe(r.state);
     h.viewID = header.viewID;
     h.slot = r.slot; h.instanceGeneration = r.instanceGeneration; h.materialRevision = r.materialRevision;
@@ -83,7 +83,7 @@ inline DenoiseHistory denoiseUnpack(GPUDenoiseHistoryHeader header, GPUDenoiseHi
 // Byte offsets inside one history buffer of `capacity` pixels.
 inline u64 denoiseHistoryRecordsOffset() { return sizeof(GPUDenoiseHistoryHeader); }
 inline u64 denoiseHistorySpecularOffset(u64 capacity) { return denoiseHistoryRecordsOffset() + capacity * sizeof(GPUDenoiseHistoryRecord); }
-// The endpoint extension (F15.1 ticket 13) follows the specular one; only a specular history of a scene whose feature union has transmission has it.
+// The endpoint extension follows the specular one; only a specular history of a scene whose feature union has transmission has it.
 inline u64 denoiseHistoryEndpointOffset(u64 capacity) { return denoiseHistorySpecularOffset(capacity) + capacity * sizeof(GPUDenoiseSpecularHistory); }
 inline u64 denoiseHistoryBytes(u64 capacity, bool specular, bool endpoint = false) {
     return denoiseHistorySpecularOffset(capacity) + (specular ? capacity * sizeof(GPUDenoiseSpecularHistory) : 0) + (specular && endpoint ? capacity * sizeof(GPUDenoiseEndpointHistory) : 0);

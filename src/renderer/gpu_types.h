@@ -1317,8 +1317,7 @@ PHOSPHOR_STATIC_ASSERT(sizeof(GPUDenoiseParams) == 96, "GPUDenoiseParams layout"
 // F13 denoise history, split by access (budget closure). Each view/signal
 // history buffer is [header][capacity records][capacity specular extensions,
 // specular signal only]; denoise_history_layout.h packs the record state word
-// and gives the offsets. The logical history (CPU DenoiseHistory, MSL
-// DenoiseHistory) keeps every field; nothing that a later frame reads is lost.
+// and gives the offsets.
 // Header: the one witness of the history the records belong to, which thread 0
 // of the temporal pass stores. Each signal has its own buffers, and a frame
 // whose scene, lights or extent changed is a reset, which reads no history.
