@@ -43,14 +43,13 @@ TEST_CASE("tlsf: allocate, free and merge back to one block") {
     // Free the middle first: its neighbours are used, so it stays separate.
     a.free(y.handle);
     requireValid(a);
-    CHECK(a.stats().freeBlockCount == 2);
+    CHECK(a.stats().fragmentation() > 0.0f);
     a.free(x.handle);
     a.free(z.handle);
     requireValid(a);
     const auto s = a.stats();
     CHECK(s.allocationCount == 0);
     CHECK(s.usedBytes == 0);
-    CHECK(s.freeBlockCount == 1);
     CHECK(s.largestFreeBlock == a.capacity());
     CHECK(s.fragmentation() == doctest::Approx(0.0f));
 }
@@ -69,7 +68,7 @@ TEST_CASE("tlsf: alignment from 4 bytes to 64 KiB") {
     }
     for (const auto& l : live) a.free(l.handle);
     requireValid(a);
-    CHECK(a.stats().freeBlockCount == 1);
+    CHECK(a.stats().largestFreeBlock == a.capacity());
 }
 
 TEST_CASE("tlsf: rejects impossible requests and ignores bad frees") {
@@ -86,6 +85,23 @@ TEST_CASE("tlsf: rejects impossible requests and ignores bad frees") {
     a.free(whole.handle); // double free is ignored
     requireValid(a);
     CHECK(a.stats().usedBytes == 0);
+}
+
+TEST_CASE("tlsf: a handle freed twice is ignored, also when its block was merged away") {
+    TlsfAllocator a(1 << 16);
+    const auto x = a.allocate(1024);
+    const auto y = a.allocate(1024);
+    const auto z = a.allocate(1024);
+    a.free(y.handle);
+    a.free(y.handle); // a free block
+    CHECK(a.allocationCount() == 2);
+    a.free(x.handle);
+    a.free(y.handle); // no block at all: x took its place
+    CHECK(a.allocationCount() == 1);
+    CHECK(a.stats().usedBytes == 1024);
+    requireValid(a);
+    a.free(z.handle);
+    requireValid(a);
 }
 
 TEST_CASE("tlsf: a freed block is reused") {
@@ -113,15 +129,6 @@ TEST_CASE("tlsf: very large ranges") {
     a.free(small.handle);
     requireValid(a);
     CHECK(a.stats().largestFreeBlock == capacity);
-}
-
-TEST_CASE("tlsf: reset releases everything") {
-    TlsfAllocator a(1 << 20);
-    for (int i = 0; i < 100; ++i) (void)a.allocate(100 + i);
-    a.reset();
-    requireValid(a);
-    CHECK(a.stats().allocationCount == 0);
-    CHECK(a.stats().largestFreeBlock == a.capacity());
 }
 
 TEST_CASE("tlsf: randomized allocate/free keeps every invariant") {
@@ -172,7 +179,7 @@ TEST_CASE("tlsf: randomized allocate/free keeps every invariant") {
 
     for (const auto& l : live) a.free(l.handle);
     requireValid(a);
-    CHECK(a.stats().freeBlockCount == 1);
+    CHECK(a.stats().largestFreeBlock == capacity);
     CHECK(a.stats().usedBytes == 0);
 }
 
@@ -191,7 +198,7 @@ TEST_CASE("tlsf: the system allocator is not used in steady state") {
     for (int i = 0; i < 10000; ++i) cycle();
     g_countAllocs.store(false);
     CHECK(g_allocs.load() == 0);
+    CHECK(a.stats().largestFreeBlock == a.capacity());
     CHECK(a.stats().usedBytes == 0);
-    CHECK(a.stats().freeBlockCount == 1);
     requireValid(a);
 }

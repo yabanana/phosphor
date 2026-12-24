@@ -17,22 +17,11 @@ u64 alignUp(u64 v, u64 alignment) { return (v + alignment - 1) & ~(alignment - 1
 } // namespace
 
 TlsfAllocator::TlsfAllocator(u64 capacity) : capacity_(capacity) {
-    reset();
-}
-
-void TlsfAllocator::reset() {
-    nodes_.clear();
-    freeNodes_.clear();
-    flBitmap_ = 0;
-    slBitmaps_.fill(0);
     for (auto& row : heads_) row.fill(NONE);
-    usedBytes_       = 0;
-    allocationCount_ = 0;
     if (capacity_ == 0) return;
 
     const u32 node = newNode();
-    nodes_[node].offset = 0;
-    nodes_[node].size   = capacity_;
+    nodes_[node].size = capacity_;
     insertFree(node);
 }
 
@@ -57,29 +46,20 @@ bool TlsfAllocator::mappingSearch(u64 size, Index& index) {
 }
 
 u32 TlsfAllocator::newNode() {
-    u32 node;
-    if (!freeNodes_.empty()) {
-        node = freeNodes_.back();
-        freeNodes_.pop_back();
-        nodes_[node] = Node{};
-    } else {
-        node = static_cast<u32>(nodes_.size());
+    if (freeNodes_.empty()) {
         nodes_.emplace_back();
+        return static_cast<u32>(nodes_.size() - 1);
     }
-    nodes_[node].live = true;
+    const u32 node = freeNodes_.back();
+    freeNodes_.pop_back();
+    nodes_[node] = Node{};
     return node;
-}
-
-void TlsfAllocator::releaseNode(u32 node) {
-    nodes_[node].live = false;
-    freeNodes_.push_back(node);
 }
 
 void TlsfAllocator::insertFree(u32 node) {
     Node& n = nodes_[node];
     const Index idx = mappingInsert(n.size);
     const u32 head = heads_[idx.fl][idx.sl];
-    n.isFree   = true;
     n.prevFree = NONE;
     n.nextFree = head;
     if (head != NONE) nodes_[head].prevFree = node;
@@ -101,9 +81,6 @@ void TlsfAllocator::removeFree(u32 node) {
         }
     }
     if (n.nextFree != NONE) nodes_[n.nextFree].prevFree = n.prevFree;
-    n.isFree   = false;
-    n.prevFree = NONE;
-    n.nextFree = NONE;
 }
 
 u32 TlsfAllocator::findFree(Index& index) const {
@@ -158,38 +135,35 @@ TlsfAllocator::Allocation TlsfAllocator::allocate(u64 size, u64 alignment) {
     const u32 tail = splitTail(node, size);
     if (tail != NONE) insertFree(tail); // next neighbour was used: no merge needed
 
-    Node& n  = nodes_[node];
-    n.request = size;
-    usedBytes_ += n.size;
+    nodes_[node].used = true;
     ++allocationCount_;
-    return {n.offset, size, node};
+    return {nodes_[node].offset, node};
 }
 
 void TlsfAllocator::free(Handle handle) {
-    if (handle >= nodes_.size() || !nodes_[handle].live || nodes_[handle].isFree) return;
+    if (handle >= nodes_.size() || !nodes_[handle].used) return;
 
     u32 node = handle;
-    usedBytes_ -= nodes_[node].size;
+    nodes_[node].used = false;
     --allocationCount_;
-    nodes_[node].request = 0;
 
     // Merge with the next physical block.
     const u32 next = nodes_[node].nextPhys;
-    if (next != NONE && nodes_[next].isFree) {
+    if (next != NONE && !nodes_[next].used) {
         removeFree(next);
         nodes_[node].size += nodes_[next].size;
         nodes_[node].nextPhys = nodes_[next].nextPhys;
         if (nodes_[next].nextPhys != NONE) nodes_[nodes_[next].nextPhys].prevPhys = node;
-        releaseNode(next);
+        freeNodes_.push_back(next);
     }
     // Merge into the previous physical block.
     const u32 prev = nodes_[node].prevPhys;
-    if (prev != NONE && nodes_[prev].isFree) {
+    if (prev != NONE && !nodes_[prev].used) {
         removeFree(prev);
         nodes_[prev].size += nodes_[node].size;
         nodes_[prev].nextPhys = nodes_[node].nextPhys;
         if (nodes_[node].nextPhys != NONE) nodes_[nodes_[node].nextPhys].prevPhys = prev;
-        releaseNode(node);
+        freeNodes_.push_back(node);
         node = prev;
     }
     insertFree(node);
@@ -197,20 +171,18 @@ void TlsfAllocator::free(Handle handle) {
 
 TlsfAllocator::Stats TlsfAllocator::stats() const {
     Stats s;
-    s.capacity        = capacity_;
-    s.usedBytes       = usedBytes_;
-    s.freeBytes       = capacity_ - usedBytes_;
     s.allocationCount = allocationCount_;
     // O(free blocks): meant for the UI and tests, not the allocation path.
     for (u32 fl = FL_COUNT; fl-- > 0;) {
         if (!(flBitmap_ & (u64{1} << fl))) continue;
         for (u32 sl = 0; sl < SL_COUNT; ++sl) {
             for (u32 n = heads_[fl][sl]; n != NONE; n = nodes_[n].nextFree) {
-                ++s.freeBlockCount;
+                s.freeBytes += nodes_[n].size;
                 s.largestFreeBlock = std::max(s.largestFreeBlock, nodes_[n].size);
             }
         }
     }
+    s.usedBytes = capacity_ - s.freeBytes;
     return s;
 }
 
@@ -222,39 +194,20 @@ bool TlsfAllocator::validate(std::string* error) const {
     if (capacity_ == 0) return nodes_.empty() ? true : fail("nodes in an empty range");
 
     // Physical chain: starts at offset 0, contiguous, covers the range.
-    u32 first = NONE;
-    for (u32 i = 0; i < nodes_.size(); ++i) {
-        if (nodes_[i].live && nodes_[i].prevPhys == NONE) {
-            if (first != NONE) return fail("more than one physical head");
-            first = i;
-        }
-    }
-    if (first == NONE) return fail("no physical head");
-
-    u64 offset = 0, used = 0;
-    u32 count = 0, freeBlocks = 0, liveNodes = 0;
-    for (u32 i = 0; i < nodes_.size(); ++i) liveNodes += nodes_[i].live ? 1 : 0;
-    u32 prev = NONE;
-    for (u32 n = first; n != NONE; prev = n, n = nodes_[n].nextPhys) {
+    u64 offset = 0;
+    u32 used = 0, freeBlocks = 0, prev = NONE;
+    for (u32 n = 0; n != NONE; prev = n, n = nodes_[n].nextPhys) {
         const Node& b = nodes_[n];
-        if (!b.live) return fail("dead node in physical chain");
         if (b.prevPhys != prev) return fail("broken prevPhys link");
         if (b.offset != offset) return fail("gap or overlap at offset " + std::to_string(b.offset));
         if (b.size == 0) return fail("zero-sized block");
-        if (b.isFree) {
-            if (prev != NONE && nodes_[prev].isFree) return fail("adjacent free blocks not merged");
-            ++freeBlocks;
-        } else {
-            if (b.request == 0 || b.request > b.size) return fail("used block smaller than its request");
-            used += b.size;
-            ++count;
-        }
+        if (!b.used && prev != NONE && !nodes_[prev].used) return fail("adjacent free blocks not merged");
+        ++(b.used ? used : freeBlocks);
         offset += b.size;
-        if (--liveNodes, liveNodes > nodes_.size()) return fail("cycle in physical chain");
     }
     if (offset != capacity_) return fail("blocks do not cover the range");
-    if (liveNodes != 0) return fail("live node outside the physical chain");
-    if (used != usedBytes_ || count != allocationCount_) return fail("usage counters out of sync");
+    if (used + freeBlocks + freeNodes_.size() != nodes_.size()) return fail("node neither in the physical chain nor recycled");
+    if (used != allocationCount_) return fail("allocation count out of sync");
 
     // Free lists: every entry free, in the list its size maps to, bitmaps exact.
     u32 listed = 0;
@@ -266,7 +219,7 @@ bool TlsfAllocator::validate(std::string* error) const {
             for (u32 n = heads_[fl][sl]; n != NONE; prevFree = n, n = nodes_[n].nextFree) {
                 const Node& b = nodes_[n];
                 const Index idx = mappingInsert(b.size);
-                if (!b.isFree || !b.live) return fail("non-free block in a free list");
+                if (b.used) return fail("used block in a free list");
                 if (idx.fl != fl || idx.sl != sl) return fail("free block in the wrong list");
                 if (b.prevFree != prevFree) return fail("broken prevFree link");
                 if (++listed > freeBlocks) return fail("free lists longer than the free blocks");

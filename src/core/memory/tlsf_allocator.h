@@ -32,19 +32,16 @@ public:
 
     struct Allocation {
         u64    offset = 0;
-        u64    size   = 0; // requested size
         Handle handle = INVALID_HANDLE;
 
         [[nodiscard]] bool valid() const { return handle != INVALID_HANDLE; }
     };
 
     struct Stats {
-        u64 capacity         = 0;
-        u64 usedBytes        = 0; // including alignment padding kept in used blocks
+        u64 usedBytes        = 0;
         u64 freeBytes        = 0;
         u64 largestFreeBlock = 0;
         u32 allocationCount  = 0;
-        u32 freeBlockCount   = 0;
 
         /// 0 = all free space is one block; towards 1 = free space is scattered.
         [[nodiscard]] float fragmentation() const {
@@ -67,13 +64,8 @@ public:
     /// Release an allocation.  Invalid handles are ignored.
     void free(Handle handle);
 
-    /// Release everything (the range becomes one free block).
-    void reset();
-
     [[nodiscard]] u64   capacity() const { return capacity_; }
     [[nodiscard]] u32   allocationCount() const { return allocationCount_; }
-    /// Metadata nodes ever created (grows only while new peaks are reached).
-    [[nodiscard]] size_t metadataNodeCount() const { return nodes_.size(); }
     [[nodiscard]] Stats stats() const;
 
     /// Check every structural invariant (tests and debug builds).  On failure
@@ -90,14 +82,12 @@ private:
 
     struct Node {
         u64  offset   = 0;
-        u64  size     = 0; // block size (>= requested size)
-        u64  request  = 0; // requested size, for used blocks
+        u64  size     = 0;
         u32  prevPhys = NONE;
         u32  nextPhys = NONE;
         u32  prevFree = NONE;
         u32  nextFree = NONE;
-        bool isFree   = false;
-        bool live     = false; // node slot in use (block exists)
+        bool used     = false; // allocated; neither a free block nor a recycled slot is
     };
 
     struct Index {
@@ -109,7 +99,6 @@ private:
     static bool  mappingSearch(u64 size, Index& index);
 
     u32  newNode();
-    void releaseNode(u32 node);
     void insertFree(u32 node);
     void removeFree(u32 node);
     u32  findFree(Index& index) const;
@@ -118,12 +107,11 @@ private:
     u32 splitTail(u32 node, u64 size);
 
     u64 capacity_ = 0;
-    std::vector<Node> nodes_;
+    std::vector<Node> nodes_;     // node 0 is always the block at offset 0: a split and a merge keep the lower node
     std::vector<u32>  freeNodes_; // recycled node slots
     u64 flBitmap_ = 0;
     std::array<u32, FL_COUNT> slBitmaps_{};
     std::array<std::array<u32, SL_COUNT>, FL_COUNT> heads_{};
-    u64 usedBytes_       = 0;
     u32 allocationCount_ = 0;
 };
 
