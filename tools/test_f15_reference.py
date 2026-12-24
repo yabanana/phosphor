@@ -7,7 +7,6 @@ integrates in half-vector space), never from re-running the reference formula.
 
 Run offline:
   uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/test_f15_reference.py
-Without Mitsuba the ray-casting test is skipped; numpy alone runs the rest.
 """
 from __future__ import annotations
 
@@ -43,12 +42,6 @@ def _force_ms_off():
 
 
 _force_ms_off()
-
-try:
-    import mitsuba  # noqa: F401
-    HAVE_MITSUBA = True
-except ImportError:  # pragma: no cover
-    HAVE_MITSUBA = False
 
 
 def unit(*v):
@@ -336,7 +329,6 @@ class DeclaredEnvironmentModel(unittest.TestCase):
                                                         "declared-karis-fit"])
 
 
-@unittest.skipUnless(HAVE_MITSUBA, "mitsuba not installed")
 class SpecularIorModel(unittest.TestCase):
     """KHR_materials_ior + KHR_materials_specular against values worked by hand from the specification text."""
 
@@ -1416,7 +1408,6 @@ class SheenModel(unittest.TestCase):
         self.assertIsNone(ref.material_clearcoat(data, data["materials"][0]))
 
 
-@unittest.skipUnless(HAVE_MITSUBA, "mitsuba not installed")
 class SheenSnapshot(unittest.TestCase):
     """A one-sphere snapshot whose material carries KHR_materials_sheen in record 0 (the exporter's keys)."""
 
@@ -2065,7 +2056,6 @@ def comb_ply(path, handedness, radius=0.4, slices=48, stacks=24):
             f.write(struct.pack("<B3I", 3, *tri))
 
 
-@unittest.skipUnless(HAVE_MITSUBA, "mitsuba not installed")
 class AnisotropySnapshot(unittest.TestCase):
     """One combed sphere whose material carries KHR_materials_anisotropy in record 1 (the exporter's keys)."""
 
@@ -2960,7 +2950,6 @@ def write_quad_ply(path, half=0.4):
             f.write(struct.pack("<B3I", 3, *tri))
 
 
-@unittest.skipUnless(HAVE_MITSUBA, "Mitsuba is required to ray cast the snapshot")
 class ThinSubsurfaceSnapshot(unittest.TestCase):
     """One sphere (or quad) whose material carries the thin subsurface block in record 2 (the exporter's keys)."""
 

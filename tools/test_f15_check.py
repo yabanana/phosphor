@@ -34,12 +34,6 @@ import f15_check as check  # noqa: E402
 import f15_reference as ref  # noqa: E402
 from f12_reference import write_pfm  # noqa: E402
 
-try:
-    import mitsuba  # noqa: F401
-    HAVE_MITSUBA = True
-except ImportError:  # pragma: no cover
-    HAVE_MITSUBA = False
-
 ROUGHNESS = [0.1, 0.2, 0.35, 0.5, 0.7, 0.85, 1.0]
 METALLIC = [0.0, 0.25, 0.5, 0.75, 1.0]
 COPPER = [0.8, 0.35, 0.15]
@@ -1243,7 +1237,6 @@ class RunnerLogic(unittest.TestCase):
         self.assertEqual(check.verdict([entry(True, passed=False)], "green")[1], 1)
 
 
-@unittest.skipUnless(HAVE_MITSUBA, "mitsuba not installed")
 class BenchMirror(unittest.TestCase):
     """Red state of the current engine model, green state of the Appendix B model, control discrimination."""
 

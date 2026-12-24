@@ -136,7 +136,6 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME pipeline_harvest_merge COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_pipeline_harvest_merge.py)
     add_test(NAME f12_reference_contract COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_f12_reference_contract.py)
     add_test(NAME f13_temporal_light_metrics COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_temporal_light_metrics.py)
-    add_test(NAME f13_reference_clip COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_f13_reference_clip.py)
     add_test(NAME f13_f14_roles COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_f13_f14_roles.py)
     add_test(NAME battery_pause COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_battery_pause.py)
     add_test(NAME f13_wide_emissive_check COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_wide_emissive_check.py)
@@ -153,15 +152,16 @@ if(Python3_Interpreter_FOUND)
         ENVIRONMENT "PHOSPHOR_CLASS_PLAN=${CMAKE_BINARY_DIR}/generated/pipeline/material_class_plan.json")
 endif()
 
+# These tests need numpy or Mitsuba.  Whether they run is decided here and nowhere in the tests.
 include(${CMAKE_SOURCE_DIR}/cmake/ReferenceTests.cmake)
 if(F15_PYTHON_PROBE_RESULT EQUAL 0)
-    foreach(f15_test f15_reference f15_check aniso_table f15_transmission_reference f15_shadow_reference filter_pipeline_harvest sheen_table ms_table f15_ms f15_subsurface_profile f15_subsurface_lut f15_walk_clip_check f15_chess_check f15_emissive_bound_check f15_glass_receiver_check f15_layers)
-        add_test(NAME ${f15_test}_python
-            COMMAND ${REFERENCE_PYTHON} ${CMAKE_SOURCE_DIR}/tools/test_${f15_test}.py)
+    add_test(NAME f13_reference_clip COMMAND ${REFERENCE_PYTHON} ${CMAKE_SOURCE_DIR}/tests/test_f13_reference_clip.py)
+    foreach(reference_test f13_reference_mirror f15_clip_bias f15_reference f15_check aniso_table f15_transmission_reference f15_shadow_reference filter_pipeline_harvest sheen_table ms_table f15_ms f15_subsurface_profile f15_subsurface_lut f15_walk_clip_check f15_chess_check f15_emissive_bound_check f15_glass_receiver_check f15_layers)
+        add_test(NAME ${reference_test}_python COMMAND ${REFERENCE_PYTHON} ${CMAKE_SOURCE_DIR}/tools/test_${reference_test}.py)
     endforeach()
 else()
-    message(STATUS "F15 Python tests (f15_reference_python, f15_check_python) skipped: "
-                   "uv with an offline mitsuba==3.9.1 + numpy cache is not available (probe exit: ${F15_PYTHON_PROBE_RESULT})")
+    message(STATUS "numpy/Mitsuba reference tests skipped: uv with an offline mitsuba==3.9.1 + numpy cache is not available "
+                   "(probe exit: ${F15_PYTHON_PROBE_RESULT})")
 endif()
 
 # F15.3 (ticket 22): offline --verify mode of the Khronos corpus fetcher (stdlib only, fake corpus, no network).
@@ -179,8 +179,6 @@ if(PYTHON3_EXECUTABLE)
         COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_temporal_reference.py)
     add_test(NAME f15_shadowed_hit_check_python
         COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_f15_shadowed_hit_check.py)
-    add_test(NAME f13_reference_mirror_python
-        COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_f13_reference_mirror.py)
     add_test(NAME f15_reflection_bounce_check_python
         COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_f15_reflection_bounce_check.py)
     add_test(NAME f15_transport_check_python
@@ -194,9 +192,6 @@ if(PYTHON3_EXECUTABLE)
         COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/f15_texture_transform_secondary.py --selftest)
     add_test(NAME f15_texture_transform_layers_python
         COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/f15_texture_transform_layers.py --selftest)
-    # F15.1 (ticket 13): control-noise-corrected clip metrics (numpy; the tests skip themselves without it).
-    add_test(NAME f15_clip_bias_python
-        COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_f15_clip_bias.py)
     # F15.4 (ticket 23): the owner-approved CC0 terrain sets (never committed); the verify test reads TERRAIN_MATERIALS_DIR (or
     # build/terrain-materials) at run time and skips (exit 77) when no copy exists.
     add_test(NAME terrain_materials_verify

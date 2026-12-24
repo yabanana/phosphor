@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Unit tests of tools/f15_clip_bias.py (no GPU): the control-noise-corrected clip metrics on synthetic clips of known noise and bias.
 
-Needs numpy (skipped without it, like the other numpy-only tools)."""
+Needs numpy: run it with
+  uv run --offline --no-project --python 3.13 --with numpy python -I tools/test_f15_clip_bias.py
+"""
 import pathlib
 import sys
 import unittest
 
+import numpy as np
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-try:
-    import numpy as np
-except ImportError:  # pragma: no cover
-    np = None
 
 GATES = {"linear_rmse_p95_max": 0.06, "linear_rmse_max": 0.15, "residual_flicker_mean_max": 0.02}
 SCALE = 2.0
@@ -28,7 +28,6 @@ def make(bias, candidate_sigma, sigma, seed=1):
     return candidate, control, half_a, half_b
 
 
-@unittest.skipIf(np is None, "numpy not available")
 class CorrectedMetrics(unittest.TestCase):
     def setUp(self):
         import f15_clip_bias as bias
