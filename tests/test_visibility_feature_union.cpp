@@ -902,6 +902,13 @@ TEST_CASE("F16 R7 second closing review 6: the load prewarms wait for the final 
     CHECK(countOf(cache, "returnregistry_.get(handle)!=nullptr||registry_.state(handle)==pipe::PipelineState::Failed;") == 1u);
 }
 
+TEST_CASE("pipeline cache: under fallbackOnly a job stops before the final compile only after it delivered the fallback") {
+    // A job that posts nothing leaves its entry pending for ever, and the waits never return.
+    const std::string cache = withoutSpaces(readSource("src/platform/metal/pipeline_cache.cpp"));
+    REQUIRE_FALSE(cache.empty());
+    CHECK(countOf(cache, "if(fallback)complete(fb);}if(options_.fallbackOnly&&fallback){return;") == 1u);
+}
+
 // ---------------------------------------------------------------------------
 // F16 R7 third closing review
 // ---------------------------------------------------------------------------

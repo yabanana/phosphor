@@ -572,11 +572,11 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
         float ms = 0.0f;
         const pipe::PipelineDesc generic = withSpecularMsConstant(desc.generic(), options_.specularMs);
         MTL::RenderPipelineState* base = flexibleBase(generic, library, calls, ms);
+        MTL::RenderPipelineState* fallback = nullptr;
         if (base) {
             MTL4::PipelineDescriptor* d = buildDescriptor(generic, library);
             NS::Error* error = nullptr;
             const Clock::time_point start = Clock::now();
-            MTL::RenderPipelineState* fallback = nullptr;
             {
                 PH_ZONE("Pipeline fallback specialise");
                 fallback = static_cast<MTL::RenderPipelineState*>(
@@ -597,7 +597,7 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
             fb.compileMs     = ms;
             if (fallback) complete(fb);
         }
-        if (options_.fallbackOnly && base) {
+        if (options_.fallbackOnly && fallback) {
             return; // debug: the final object never replaces the fallback
         }
         // The final compile is background work: let other entries' fallbacks go first.
