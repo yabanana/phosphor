@@ -36,8 +36,8 @@ class VisibilityRenderer {
                        bool binning, bool checks = false, bool tileResolve = false, bool adaptive = false, bool lighting = false);
     ~VisibilityRenderer();
     void prepareFrame(u32 slot, u32 width, u32 height, u32 outputWidth, u32 outputHeight, const SceneStore &store,
-                      std::array<u32, 3> defaultTextures, float exposure, u32 debugMode,
-                      const GPUTemporalParams &temporal, const FrameConstants &constants, std::span<const GPULight> lights);
+                      std::array<u32, 3> defaultTextures, const GPUTemporalParams &temporal,
+                      const FrameConstants &constants, std::span<const GPULight> lights);
     rg::TextureRef addResolve(rg::RenderGraph &graph, rg::TextureRef visibility, rg::TextureRef depth);
     // exposureInput names the SAME graph version used by Post histogram.
     // Raw resolve/guide checks keep their independent original attachments.

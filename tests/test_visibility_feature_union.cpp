@@ -3466,7 +3466,7 @@ TEST_CASE("F16.46 (WP UNION) review 2, P2: a rebuild keeps held a held BLEND add
 
 // =================================================================================================================================
 // F16.46 (WP UNION) review round 3 (L1): without the Transparency module (--transparency off, the legacy forward path) the BLEND gate is
-// closed for the whole run (Engine::loadBench: setBlendGate(visibility && transparency); syncScene keeps both halves closed, routing
+// closed for the whole run (Engine::switchTestBench: setBlendGate(visibility && transparency); syncScene keeps both halves closed, routing
 // off).  Every rule keyed by a BLEND add then held for ever: the review's probes, the store as the engine configured it before this round.
 // The engine now sets setBlendNeverArrives: BLEND is stripped for the run (ticket 06) and the rest of each edit applies on its sync.
 namespace {

@@ -235,6 +235,7 @@ TEST_CASE("an output that a memory self-test would never write is refused") {
         {"--frames", "1", "--render-path", "visibility", "--capture-linear", "out"},
         {"--frames", "1", "--render-path", "visibility", "--capture-linear-sequence", "out"},
         {"--frames", "1", "--render-path", "visibility", "--export-reference", "out"},
+        {"--frames", "8", "--fixed-timestep", "--debug-particles", "8", "--debug-particles-dump", "out"},
         {"--dump-graph", "out"},
         {"--export-class-manifest", "out"},
         {"--harvest-pipelines", "out"}};

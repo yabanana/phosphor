@@ -190,9 +190,9 @@ VisibilityRenderer::~VisibilityRenderer() {
             table->release();
 }
 void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outputWidth, u32 outputHeight,
-                                      const SceneStore &store, std::array<u32, 3> defaultTextures, float exposure,
-                                      u32 debugMode, const GPUTemporalParams &temporal,
-                                      const FrameConstants &constants, std::span<const GPULight> lights) {
+                                      const SceneStore &store, std::array<u32, 3> defaultTextures,
+                                      const GPUTemporalParams &temporal, const FrameConstants &constants,
+                                      std::span<const GPULight> lights) {
     temporal_ = temporal;
     constants_ = constants;
     defaultTextures_ = defaultTextures;
@@ -345,8 +345,8 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
                static_cast<u32>(mesh_.capacity()),
                static_cast<u32>(store.materials().size()),
                defaultTextures[1],
-               debugMode,
-               exposure,
+               constants.debugMode,
+               constants.exposure,
                temporal.mipBias,
                useBinning_ ? (featureBins_ ? 2u : 1u) : 0u,
                store.slotCapacity(),

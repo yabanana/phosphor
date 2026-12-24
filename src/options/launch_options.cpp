@@ -1329,7 +1329,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     if (out.transientTest || out.memoryStress > 0) {
         for (const std::string* const output :
              {&out.reportPath, &out.reportFramesPath, &out.frameTracePath, &out.capturePath, &out.captureSequence, &out.captureLinear,
-              &out.captureLinearSequence, &out.exportReference, &out.dumpGraphPath, &out.exportClassManifest, &out.harvestPipelinesPath}) {
+              &out.captureLinearSequence, &out.exportReference, &out.dumpGraphPath, &out.exportClassManifest, &out.harvestPipelinesPath,
+              &out.debugParticlesDump}) {
             if (output->empty()) continue;
             error = "--memory-stress and --transient-test exit before the first frame and cannot write " + *output;
             return false;

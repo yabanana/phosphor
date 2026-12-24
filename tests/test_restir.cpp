@@ -256,7 +256,7 @@ TEST_CASE("the epoch of the direct-light history covers the scene, its light and
     CHECK(test::source::eachOnce(host, {
         "if(emissiveDomain.update(lightScene.emitters,emissiveWorlds))++sceneSignal;",
         "if(s.stats().structure||s.materialsChanged())++sceneSignal;",
-        "constu64revision=f.scene+sceneSignal+(rt?rt->geometryRevision():g.geometryVersion())+lightScene.revision;",
+        "constu64revision=f.scene+sceneSignal+(rt?rt->geometryRevision():0)+lightScene.revision;",
         "history.begin(f.view,{f.width,f.height,f.backingWidth,f.backingHeight},revision,f.cut,f.reset);",
         "params.historyEpoch=history.get(f.view).generation;",
         "|(decision.reset?DI_RESET_HISTORY:0u);",

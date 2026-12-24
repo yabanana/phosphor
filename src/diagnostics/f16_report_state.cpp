@@ -16,7 +16,11 @@ const char* transparencyReason(const LaunchOptions& o) {
 } // namespace
 
 std::string_view decalsInactiveReason(const LaunchOptions& o) {
-    return !o.decals ? "off" : !o.visibility ? "forward path" : o.tileResolve ? "tile resolve" : o.adaptiveShading ? "adaptive shading" : "";
+    if (!o.decals) return "off";
+    if (!o.visibility) return "forward path";
+    if (o.tileResolve) return "tile resolve";
+    if (o.adaptiveShading) return "adaptive shading";
+    return "";
 }
 
 void fillF16ReportState(const LaunchOptions& o, const F16SceneFacts& facts, BenchReport& report) {

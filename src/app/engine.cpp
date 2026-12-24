@@ -1651,7 +1651,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         visibility_->prepareFrame(
             frame.slot, renderWidth, renderHeight, renderBackingWidth_, renderBackingHeight_, *store_,
             {textures_->getDefaultWhite(), textures_->getDefaultNormal(), textures_->getDefaultMR()},
-            constants.exposure, constants.debugMode, temporal, constants, lights_);
+            temporal, constants, lights_);
     const bool rtCheckFrame = rt_ && isCheckFrame(presentedFrames_, options_.debugRt);
     if (rt_) {
         if (options_.debugRtDeform && framesOnBench_ >= 8 && gpuScene_->getMeshCount() > 0) {

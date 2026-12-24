@@ -100,7 +100,7 @@ void Engine::noteF16ToggleTimeout(u32 waited) {
 bool Engine::finishF16ActivationToggle() {
     // F16.46: a flip still due when the run ends (it was waiting for a held BLEND edit, or fired late behind one): the schedule was cut.
     u32 waited = 0;
-    if (!activeBench_ || !activeBench_->pendingToggle(waited)) return true;
+    if (!activeBench_->pendingToggle(waited)) return true;
     std::printf("ACTIVATION RIG TIMEOUT key=%s held=%u frame=%llu (the run ended)\n", options_.materialScene.c_str(), waited,
                 static_cast<unsigned long long>(context_->frameIndex()));
     std::fflush(stdout);
@@ -146,16 +146,17 @@ void Engine::warnF16OpaqueBlend() {
 void Engine::loadF16TransparentList() {
     if (!mesh_) return;
     mesh_->setTransparentOrderBound(transparentOrderBound(*store_)); // F16 closure (OIT5, review R1): sizes the order ICBs at the load
+    if (!transparency_) return;
     const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
     // A declared scene never defers: everything its first frame binds is requested and waited for here.
-    const bool wanted = transparentKernelsWanted(facts); // only with the Transparency module
+    const bool wanted = transparentKernelsWanted(facts);
     if (wanted) {
         mesh_->requestTransparentKernels(true);
         mesh_->retargetTransparentKernels(transparentListBits(facts), true);
         visibility_->prewarmOverflowFallback(*store_);
     }
-    if (transparency_) transparency_->setListBits(transparentListBits(facts)); // before requestAll / requestLit: the lit pair carries the bits
-    if (transparency_ && (wanted || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT)) transparency_->requestAll(true);
+    transparency_->setListBits(transparentListBits(facts)); // before requestAll / requestLit: the lit pair carries the bits
+    if (wanted || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT) transparency_->requestAll(true);
     if (!wanted) return;
     transparency_->requestLit(true, store_->pipelineFeatureUnion());
     // A routed load can lose its last routed instance through an edit the BLEND gate never holds (removing BLEND): with another blended
@@ -194,7 +195,8 @@ void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggl
     transparency_->noteHeldFrame(held);
     if (held) {
         recorder_.frameFlags |= FrameHeldBlend;
-        f16Activated_ = f16ActivationPending_ = true;
+        f16Activated_ = true;
+        f16ActivationPending_ = true;
     }
     // A material that becomes blended at run time requests on its first frame (planner decision 2; 22 drives the gate).
     const u64 allocationsBefore = context_->memory().allocationCount(); // F16 ticket 22
@@ -418,7 +420,8 @@ bool Engine::debugDropDrawable() {
 
 void Engine::noteF16ActivationAllocations(u64 before, bool structureChange) {
     if (context_->memory().allocationCount() == before) return;
-    f16Activated_ = f16ActivationPending_ = true;
+    f16Activated_ = true;
+    f16ActivationPending_ = true;
     if (structureChange && recorder_.started()) ++recorder_.scene.structureChanges;
 }
 

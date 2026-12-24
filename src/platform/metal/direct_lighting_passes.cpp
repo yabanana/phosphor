@@ -275,7 +275,7 @@ struct DirectLightingPasses::Impl {
         }
         if(s.stats().structure||s.materialsChanged())++sceneSignal;
         // Every counter only grows, so the sum changes when one of them does.
-        const u64 revision=f.scene+sceneSignal+(rt?rt->geometryRevision():g.geometryVersion())+lightScene.revision;
+        const u64 revision=f.scene+sceneSignal+(rt?rt->geometryRevision():0)+lightScene.revision;
         views.prepare(history,f.view,[this]{return ViewBuffers{
             lighting::buffer(c,(plan.view.diReservoirs?pixelCapacity:1)*sizeof(GPUDIReservoir),"DI reservoir per view"),
             lighting::buffer(c,(plan.view.diSurfaces?pixelCapacity:1)*sizeof(GPUDISurface),"DI surfaces per view")};});

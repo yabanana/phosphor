@@ -24,8 +24,9 @@ inline bool sssHistoryAccepts(u32 storedMaterial, u32 material, float storedDept
 inline u64 subsurfaceLightsSignature(std::span<const GPULight> lights) {
     u64 signature = 1469598103934665603ull;
     for (GPULight key : lights) {
-        key.shadowMapIndex = key.pad = 0;
-        if (key.type == LIGHT_DIRECTIONAL) key.position[0] = key.position[1] = key.position[2] = 0.0f;
+        key.shadowMapIndex = 0;
+        key.pad = 0;
+        if (key.type == LIGHT_DIRECTIONAL) std::memset(key.position, 0, sizeof key.position);
         unsigned char bytes[sizeof(GPULight)];
         std::memcpy(bytes, &key, sizeof(key));
         for (const unsigned char byte : bytes) signature = (signature ^ byte) * 1099511628211ull;
