@@ -21,8 +21,8 @@ Redundant call to setViewport.
 PIPELINES requests 148 | archive hits 145, misses 3, unavailable 0 (miss rate 2.0%) | compiler calls 3 (1.0 ms, max 1.0 ms) | render-thread compiles 2 (1.0 ms) | fallbacks 0 (draws 0) | failures 0 | reloads 0 (failed 0)
 EXIT 0
 """
-REFUSED = ("[ERROR] [2026-11-14 10:00:00] /a/src/scene/gltf_loader.cpp:152: glTF /m.gltf requires extension(s) that cannot be honoured: "
-           "KHR_materials_unlit (not understood by this loader); refusing to load\n[ERROR] [2026-11-14 10:00:00] /a/src/main.cpp:33: Fatal: Required scene failed to load: /m.gltf\nEXIT 1\n")
+REFUSED = ("[ERROR] [2026-11-14 10:00:00] /a/src/main.cpp:38: Fatal: refusing to load glTF /m.gltf: requires extension(s) that cannot be honoured: "
+           "KHR_materials_unlit (not understood by this loader)\nEXIT 1\n")
 
 
 class LogTest(unittest.TestCase):
@@ -46,9 +46,8 @@ class LogTest(unittest.TestCase):
         self.assertIsNone(c.fallback_draws("nothing"))
 
     def test_refusal_reason(self):
-        reason = c.refusal_reason(REFUSED)
-        self.assertIn("KHR_materials_unlit", reason)
-        self.assertTrue(reason.endswith("refusing to load"))
+        self.assertEqual(c.refusal_reason(REFUSED), "Fatal: refusing to load glTF /m.gltf: requires extension(s) that cannot be honoured: "
+                                                    "KHR_materials_unlit (not understood by this loader)")
         self.assertIsNone(c.refusal_reason(LOG))
 
     def test_rig_line(self):
