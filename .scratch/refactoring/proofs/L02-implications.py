@@ -7,7 +7,7 @@ Domain: every token sequence of length 0..5 over 8 tokens (37 449 sequences).
 Property: two sequences whose LAST value of every option is the same end in the same state.
 Expected: 'current' violates it (this is the negative control of the checker), 'proposed'
 (implications applied once, after the loop) satisfies it.
-The model is tied to the real parser by L02-parser-order.cpp, which finds the same pairs.
+On the parser itself, rf.43.path (tests/test_launch_options.cpp) tries the same pairs in both orders.
 
 Part 2 -- Z3.  Refusals that cannot be reached because an earlier refusal covers them.
 Domain: all values of the enums/booleans involved.  Negative control: each query with the earlier refusal

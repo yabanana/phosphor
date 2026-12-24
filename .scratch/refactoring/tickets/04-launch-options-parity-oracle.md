@@ -41,7 +41,8 @@ Given two source trees, one command prints which command lines the parser treats
 ## Contracts
 - The parser is a pure function of `argc`, `argv` and the bench count (8 here).
 - Both trees are built and run on the same machine. No expected table is committed, so nothing has to be updated when an option changes on purpose.
-- The tool is not part of the build and of CTest. Ticket 76 deletes it.
+- The tool is not part of the build and of CTest. It is deleted, with the order proof: 32c4a333 still holds the files.
+- Limit: each program prints only the members that differ from the defaults of its own tree. A changed default value is invisible unless a token equals the old or the new default.
 
 ## Solution
 - `launch-options-state.cpp`: for each line of a case file, print the command line, `OK` or `REFUSED <text>`, then every member that differs from the default as `name=value`. Floats are printed with `%a`. The member list is the existing `.dump.inc`.

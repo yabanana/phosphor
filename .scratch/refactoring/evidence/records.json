@@ -132,10 +132,9 @@
   "reviews": "none recorded (no ev/04.json); not recoverable. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both ask for changes (follow-ups.md).",
   "finalRevisionReviewed": "yes",
   "device": "none planned",
-  "limits": "300 options and 308 members, because the list was generated on phase/f17 and filtered. An accepted-looking line hides an empty refusal text (writer of 15). Indirect evidence that the tool works: writer and reviewer of ticket 15 both ran base against candidate and saw exactly the five changed texts",
+  "limits": "Each program printed only the members that differ from the defaults of its own tree, so a changed default value was invisible unless a token equalled the old or the new default. 300 options and 308 members, because the list was generated on phase/f17 and filtered. An accepted-looking line hides an empty refusal text (writer of 15). Indirect evidence that the tool works: writer and reviewer of ticket 15 both ran base against candidate and saw exactly the five changed texts",
   "missing": [
-   "a recorded names_the_field mutant",
-   "repair of the script paths for src/options, or its removal if the comparison is no longer needed (ticket 76 planned to delete it; the files are still present)"
+   "a recorded names_the_field mutant (the tool is removed; 32c4a333 still holds it)"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -498,7 +497,7 @@
   "reviews": "1 combined review of bef0b3ca..bfcce6f0: accept, no findings. Two reviewers, behaviour and design, read the final revision again on 2026-12-24: both approve.",
   "finalRevisionReviewed": "yes",
   "device": "The ticket declares no gate (gates: []). Its optional device check (--tile-resolve --render-path forward for a few frames) was never run and is void at head: ticket 43 refuses that command line",
-  "limits": "'verified' refers to candidate bfcce6f0 and to the rule of this task (one independent review). At head the implication block was rewritten by ticket 43 (src/options/launch_options.cpp:1106-1130), reviewed twice with 'changes' and not after its last fix a2f4e42f. The z3 part of L02-implications.py was not run",
+  "limits": "'verified' refers to candidate bfcce6f0 and to the rule of this task (one independent review). At head the implication block was rewritten by ticket 43 (src/options/launch_options.cpp:1106-1130), reviewed twice with 'changes' and not after its last fix a2f4e42f. The z3 part of L02-implications.py was not run. The program of the order proof is removed (32c4a333 still holds it); rf.43.path tries the five pairs in both orders",
   "missing": [
    "the current form of the rule is covered by ticket 43, whose final revision needs its own review"
   ],
@@ -2272,9 +2271,9 @@
   "reviews": "1 reviewer on 57bbe7d7: changes, 7 findings (3 important). The reviewer reports 769,000 command lines with identical results. The fix resolves the 3 important ones; 4 minor ones are not reported as fixed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
   "finalRevisionReviewed": "yes",
   "device": "No gate planned. Identity link batch-1: 2 of 76 files changed, both JSON reports, attributed by commit aafc881a to ticket 57; no image changed.",
-  "limits": "Step 6 of the ticket (delete the proof files) was not done. A real '--help' run of the app was never recorded. The merge equals the automatic merge.",
+  "limits": "A real '--help' run of the app was never recorded. The merge equals the automatic merge.",
   "missing": [
-   "Decision on the 4 open minor findings and on step 6",
+   "Decision on the 4 open minor findings",
    "Command-line comparison repeated after the fix (not recorded)"
   ],
   "status": "integrated, evidence incomplete"

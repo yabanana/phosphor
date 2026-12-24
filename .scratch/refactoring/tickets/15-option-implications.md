@@ -42,7 +42,7 @@ The state after parsing depends only on the last value of each option, and each 
 - Counterexample 1: `--tile-resolve --render-path forward` is accepted with `visibility = 0`, `tileResolve = 1`; the reverse order gives `visibility = 1`. `src/app/engine.cpp:1060-1064` derives `rendering.path` from `tileResolve`, so the first run draws forward and reports `visibility-tile`.
 - Counterexample 2: `--tile-resolve --material-binning on` leaves `materialBinning = 1`. The renderer neutralises it (`src/platform/metal/visibility_renderer.cpp:54`), while `engine.cpp:1066` and `src/renderer/decal_sites.cpp:20` read the raw member.
 - Counterexample 3: `--debug-visibility --render-path forward` is accepted and the check at `engine.cpp:2283` never runs.
-- Proof: `../proofs/L02-parser-order.cpp` (five pairs out of 654,937) and `../proofs/L02-implications.py` (37,449 sequences: 7956 order-dependent today, 0 with this design).
+- Proof: `../proofs/L02-parser-order.cpp` (removed since, 32c4a333 still holds it; five pairs out of 654,937) and `../proofs/L02-implications.py` (37,449 sequences: 7956 order-dependent today, 0 with this design).
 - Texts: `launch_options.cpp:285` returns false with an empty error; 819 omits `cloud-transmittance`, accepted at 815; `expected0..24` (592), `expected1..8` (650) and `max16384` (679) lack a space.
 
 ## Contracts
