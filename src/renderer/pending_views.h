@@ -4,13 +4,17 @@
 namespace phosphor {
 
 // The views that have not yet shown the last camera cut.  A frame shows one view and an iteration may
-// show none, so a cut outlives the iteration that reports it.
+// show none, so a cut outlives the iteration that reports it: only a frame that will be shown takes it.
 struct PendingViews {
     u32 bits = 0;
 
     constexpr void raise() { bits = ~0u; }
-    [[nodiscard]] constexpr bool pending(u32 view) const { return (bits >> view & 1u) != 0u; }
-    constexpr void delivered(u32 view) { bits &= ~(1u << view); }
+    [[nodiscard]] constexpr bool take(u32 view) {
+        const u32 bit = 1u << view;
+        const bool pending = (bits & bit) != 0u;
+        bits &= ~bit;
+        return pending;
+    }
 };
 
 } // namespace phosphor

@@ -1521,7 +1521,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     }
     renderBackingWidth_ = std::max(width, renderWidth);
     renderBackingHeight_ = std::max(height, renderHeight);
-    const bool explicitCut=cameraCut_.pending(currentView_);
+    const bool explicitCut=cameraCut_.take(currentView_);
     const bool viewCameraCut=explicitCut || (hizHistory().valid &&
             (glm::length(camPos-history().cameraPosition)>4.0f ||
              glm::dot(camera_->getFront(),history().cameraFront)<0.9063f));
@@ -1861,7 +1861,6 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         PH_ZONE("Submit");
         context_->submitFrame(frame);
     }
-    cameraCut_.delivered(currentView_);
     slotFrame_[frame.slot] = frame.index;
     if (recorder_.started()) {
         const Clock::time_point s8 = Clock::now();

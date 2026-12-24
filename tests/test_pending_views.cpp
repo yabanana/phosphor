@@ -6,19 +6,12 @@
 
 using namespace phosphor;
 
-TEST_CASE("rf.32.dropped_iteration: reading a cut does not consume it") {
+TEST_CASE("rf.32.second_view: one view takes the cut once and leaves it to the others") {
     PendingViews cut;
     cut.raise();
-    CHECK(cut.pending(0)); // this iteration delivers no frame
-    CHECK(cut.pending(0));
-}
-
-TEST_CASE("rf.32.second_view: delivering one view leaves the cut pending for the others") {
-    PendingViews cut;
-    cut.raise();
-    cut.delivered(0);
-    CHECK_FALSE(cut.pending(0));
-    CHECK(cut.pending(1));
+    CHECK(cut.take(0));
+    CHECK_FALSE(cut.take(0));
+    CHECK(cut.take(1));
 }
 
 TEST_CASE("pending views: each view shows a cut on its first delivered frame after it, and only there") {
@@ -40,8 +33,7 @@ TEST_CASE("pending views: each view shows a cut on its first delivered frame aft
                 if ((sequence >> 2 * i & 2u) == 0u)
                     continue;
                 const u32 view = delivered++ % views;
-                REQUIRE(cut.pending(view) == (cutAt > shownAt[view]));
-                cut.delivered(view);
+                REQUIRE(cut.take(view) == (cutAt > shownAt[view]));
                 shownAt[view] = i;
             }
         }
