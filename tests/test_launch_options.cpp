@@ -202,6 +202,15 @@ TEST_CASE("RF 33: a measured-run output is refused without --frames") {
     }
 }
 
+TEST_CASE("a per-frame GPU report without GPU timing is refused before the run") {
+    LaunchOptions o;
+    std::string err;
+    CHECK_FALSE(parse({"--report-frames", "f.csv", "--frames", "1", "--no-gpu-timing"}, o, err));
+    CHECK(err.find("--report-frames") != std::string::npos);
+    CHECK(err.find("--no-gpu-timing") != std::string::npos);
+    CHECK(parse({"--report", "r.json", "--frames", "1", "--no-gpu-timing"}, o, err));
+}
+
 TEST_CASE("launch options: F4 observability switches") {
     LaunchOptions o;
     std::string err;
