@@ -7,6 +7,8 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <random>
 #include <span>
 #include <string>
@@ -57,6 +59,7 @@ class Rig final : rg::PassContext {
     AccelerationStructures          rt;
     ShadowPasses::Frame             frame;
     double                          seconds = 0;
+    bool                            cascades = false; // the shadow module records the maps of the sun
     std::optional<AtmospherePasses> passes;
 
     // Of the last frame.
@@ -75,6 +78,7 @@ class Rig final : rg::PassContext {
         examined = false;
         frame.slot = u32(frame.index % METAL_FRAMES_IN_FLIGHT);
         frame.constants.viewProjection[0] = float(frame.index + 1);
+        shadows_.resources.parameters.flags = cascades ? SHADOW_FLAG_CSM : 0;
         (void)passes->prepareLighting(seconds, glm::dvec3(0));
         passes->prepareFrame(frame, 1, 1);
         const std::array<u64, 5> key{passes->version(), frame.width, frame.height, frame.backingWidth, frame.backingHeight};
@@ -88,6 +92,7 @@ class Rig final : rg::PassContext {
         }
         context_.event.value = ++frame.index;
         context_.uploads.clear();
+        (void)passes->consumeDiagnostics(frame.slot);
     }
     void reloadPipelines() { ++pipelines_.reloads; }
 
@@ -108,6 +113,7 @@ class Rig final : rg::PassContext {
         gi_.resources.stateRef   = buffer("probe states");
         gi_.resources.irradiance = image("probe irradiance");
         gi_.resources.moments    = image("probe moments");
+        std::ranges::generate(shadows_.resources.maps, [&] { return cascades ? image("cascade") : rg::TextureRef{}; });
         const rg::TextureRef composed = passes->addToGraph(graph_, image("scene radiance"), image("scene depth"));
         const auto present = [&](rg::PassBuilder& b) {
             b.read(composed, rg::Usage::ShaderRead, rg::StageDispatch);
@@ -132,25 +138,32 @@ class Rig final : rg::PassContext {
             CHECK(reinterpret_cast<const GPUVolumeDiagnosticParams*>(t.buffers[17])->expectedPhysicsRevision ==
                   reinterpret_cast<const GPUAtmosphereParams*>(t.buffers[0])->parameterRevision);
         }
-        if (kernel.starts_with("volume_foreign_")) foreign_.at(kernel.ends_with("cloud_history")) = t.buffers[18];
+        if (kernel.starts_with("volume_foreign_")) {
+            const auto& d     = *reinterpret_cast<const GPUVolumeDiagnosticParams*>(t.buffers[17]);
+            const bool  cloud = kernel.ends_with("cloud_history");
+            foreign_.at(cloud) = {t.buffers[18], std::min(threads.width, cloud ? d.fogIndices[0] : d.fogX * d.fogY * d.fogZ)};
+        }
         if (kernel == "clouds_temporal") {
             const auto& p = *reinterpret_cast<const GPUCloudParams*>(t.buffers[0]);
             CHECK((threads.width == p.width && threads.height == p.height));
             cloud        = turnHistory(p, t.buffers[3], t.buffers[2], size_t(p.width) * p.height * sizeof(GPUCloudHistory));
             cloud->seconds = p.previousTimeSeconds;
-            foreignCloud = foreign_[1] == t.buffers[3];
+            foreignCloud = foreign_[1] == std::pair{t.buffers[3], p.width * p.height};
         }
         if (kernel.starts_with("fog_inject")) {
             CHECK(kernel == (rt.ready ? "fog_inject_rt" : "fog_inject"));
             CHECK(pass_->name.ends_with(rt.ready ? "RT visibility" : "CSM visibility"));
-            probes = (reinterpret_cast<const GPUFogParams*>(t.buffers[0])->flags & VOLUME_ENABLE_GI) != 0;
+            const u32 flags = reinterpret_cast<const GPUFogParams*>(t.buffers[0])->flags;
+            CHECK((flags & (VOLUME_SHADOW_RT | VOLUME_SHADOW_CSM)) == (rt.ready ? VOLUME_SHADOW_RT : cascades ? VOLUME_SHADOW_CSM : 0u));
+            if (!rt.ready) CHECK(std::all_of(t.textures.begin() + 8, t.textures.begin() + 12, [&](MTL::GPUAddress map) { return read(map); }));
+            probes = (flags & VOLUME_ENABLE_GI) != 0;
             if (probes) CHECK((t.buffers[3] == gi_.resources.params && t.buffers[4] == input_.gpuAddress()));
             CHECK((t.buffers[3] && t.buffers[4]));
         }
         if (kernel == "fog_temporal") {
             const auto& p = *reinterpret_cast<const GPUFogParams*>(t.buffers[0]);
             fog        = turnHistory(p, t.buffers[16], t.buffers[1], size_t(p.gridX) * p.gridY * p.gridZ * sizeof(GPUFogCell));
-            foreignFog = foreign_[0] == t.buffers[16];
+            foreignFog = foreign_[0] == std::pair{t.buffers[16], p.gridX * p.gridY * p.gridZ};
         }
     }
     // Reads the whole history and writes the next one, with the number of this frame in every word.
@@ -174,6 +187,13 @@ class Rig final : rg::PassContext {
             return begin <= address && address + bytes <= begin + bound->second->bytes.size();
         });
     }
+    // Whether the graph orders the reads of an image.
+    [[nodiscard]] bool read(MTL::GPUAddress image) const {
+        return std::ranges::any_of(pass_->reads, [&](const rg::Access& access) {
+            const auto known = images_.find(access.resource);
+            return known != images_.end() && known->second.gpuResourceID() == image;
+        });
+    }
     [[nodiscard]] void* encoder() const override { return const_cast<MTL4::ComputeCommandEncoder*>(&encoder_); }
     [[nodiscard]] void* texture(rg::TextureRef ref) const override {
         if (const auto bound = executor_.textures.find(ref.resource); bound != executor_.textures.end()) return bound->second;
@@ -192,7 +212,7 @@ class Rig final : rg::PassContext {
     const rg::PassNode*                 pass_ = nullptr; // the one being run
     MetalGraphExecutor                  executor_;
     std::array<u64, 5>                  built_{};
-    std::array<MTL::GPUAddress, 2>      foreign_{};
+    std::array<std::pair<MTL::GPUAddress, u32>, 2> foreign_{}; // of the fog and of the clouds: the records that the diagnostic overwrote
     std::array<MTL::GPUAddress, HistoryRegistry::MaxViews> filled_{};
 };
 
@@ -319,44 +339,83 @@ TEST_CASE("the fog reads the probes of the GI when there is one") {
     }
 }
 
-TEST_CASE("the full-rate clouds keep no history") {
-    LaunchOptions options = everyVolume();
-    options.cloudFullRate = true;
-    Rig rig(options);
-    rig.draw();
-    rig.draw();
-    CHECK_FALSE(rig.cloud);
-    CHECK((rig.fog && rig.fog->valid));
+TEST_CASE("the fog is shadowed by the rays, by the cascades that are recorded, or by nothing") {
+    for (const bool cascades : {false, true})
+        for (const bool rays : {false, true}) {
+            Rig rig(everyVolume());
+            rig.cascades = cascades;
+            rig.rt.ready = rays;
+            rig.draw(); // checked by the fog injection
+            CHECK(rig.fog);
+        }
 }
 
-TEST_CASE("the injected faults of the volumes reach the frame that is examined") {
+TEST_CASE("the full-rate clouds keep no history, and the fog can be told to use none") {
     LaunchOptions options = everyVolume();
-    options.debugLighting = 1; // every frame
+    for (const bool clouds : {false, true}) {
+        options.cloudFullRate = !clouds;
+        options.fogHistory    = !clouds;
+        Rig rig(options);
+        rig.draw();
+        rig.draw();
+        CHECK((rig.cloud && rig.cloud->valid) == clouds);
+        REQUIRE(rig.fog);
+        CHECK(rig.fog->valid == !clouds);
+    }
+}
+
+TEST_CASE("a foreign history reaches every record that the examined frame reads") {
+    LaunchOptions options      = everyVolume();
+    options.debugLighting      = 2; // every other frame
     options.debugVolumeCorrupt = VOLUME_CORRUPT_HISTORY;
     for (const bool clouds : {false, true}) {
         Rig rig(options);
-        rig.draw();
-        CHECK_FALSE((rig.foreignCloud || rig.foreignFog)); // there is no history yet
-        rig.draw();
-        CHECK((rig.foreignCloud && rig.foreignFog));
+        for (const bool foreign : {false, false, true, false}) { // the first frame that is examined has no history
+            rig.draw();
+            CHECK(rig.foreignCloud == foreign);
+            CHECK(rig.foreignFog == foreign);
+        }
         (clouds ? rig.frame.cut : rig.frame.explicitCut) = true; // only the clouds, or only the fog, still read theirs
         rig.draw();
         CHECK(rig.foreignCloud == clouds);
         CHECK(rig.foreignFog == !clouds);
     }
-    options.debugVolumeCorrupt = VOLUME_CORRUPT_OMIT_LUT;
-    {
+}
+
+TEST_CASE("a fault of the atmosphere is in what the examined frame is given, and not in what the diagnostic expects") {
+    struct Fault {
+        u32                             corruption;
+        const std::vector<std::string>& tables; // that the examined frame fills when the sun has moved
+        void (*inject)(GPUAtmosphereParams&);
+    };
+    const auto directory = std::filesystem::temp_directory_path() / "phosphor_volume_faults";
+    for (const auto& [corruption, tables, inject] : {
+             Fault{VOLUME_CORRUPT_UNITS, kAll, [](GPUAtmosphereParams& p) { p.corruption = VOLUME_CORRUPT_UNITS; }},
+             Fault{VOLUME_CORRUPT_LIGHT, kSky, [](GPUAtmosphereParams& p) { for (float& value : p.sunIrradiance) value *= 8; }},
+             Fault{VOLUME_CORRUPT_MOON, kSky, [](GPUAtmosphereParams& p) { p.moonPhase *= 0.5f; }},
+             Fault{VOLUME_CORRUPT_OMIT_LUT, kNone, [](GPUAtmosphereParams&) {}}, // the stale tables have another revision than both
+         }) {
+        CAPTURE(corruption);
+        std::filesystem::remove_all(directory);
+        LaunchOptions options      = everyVolume();
+        options.debugLighting      = 2; // every other frame
+        options.debugVolumeCorrupt = corruption;
+        options.volumeOracle       = directory.string();
         Rig rig(options);
-        rig.draw();
-        CHECK(rig.tables == kAll);
-        rig.seconds = 1;
-        rig.draw();
-        CHECK(rig.tables == kNone); // the stale sky stays
+        for (const u32 index : {1u, 2u, 3u}) {
+            if (index == 3) rig.seconds = 1;
+            rig.draw();
+            CHECK(rig.examined == (index != 2));
+            CHECK(rig.tables == (index == 1 ? kAll : index == 2 ? kNone : tables));
+        }
+        nlohmann::json report;
+        std::ifstream(directory / "frame-000003-view-0.json") >> report;
+        CHECK(report["corruption_armed"] == true);
+        const auto words = [&](const char* block) { return report["parameter_blocks"][block].get<std::array<u32, sizeof(GPUAtmosphereParams) / 4>>(); };
+        auto given = std::bit_cast<GPUAtmosphereParams>(words("expected_atmosphere"));
+        CHECK((given.corruption == 0 && given.sunIrradiance[0] > 0 && given.moonPhase > 0));
+        inject(given);
+        CHECK(std::bit_cast<decltype(words(""))>(given) == words("submitted_atmosphere"));
     }
-    options.debugLighting = 2;
-    Rig rig(options);
-    for (const bool examined : {true, false, true}) {
-        rig.draw();
-        CHECK(rig.examined == examined);
-    }
+    std::filesystem::remove_all(directory);
 }
