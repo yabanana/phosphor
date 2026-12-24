@@ -102,7 +102,7 @@ def judge(reference, candidate, protocol, signal, views=1):
     instants, spec = protocol["instants"], protocol["signals"][signal]
     means = clip(Path(reference) / "mean", instants)
     # The support ghost reads a static bias under a monotone trend as lag; the ghost gates on the change of the error.
-    rois = [{"name": name, "normalized": box, "scale": spec["scale"], "thresholds": protocol["thresholds"],
+    rois = [{"name": name, "normalized": box, "scale": 1, "thresholds": protocol["thresholds"],
              "ghost_metric": "error-change"} for name, box in protocol["rois"].items()]
     config = {key: protocol[key] for key in ("linear", "frozen_before_run", "reconstruction_support_radius")}
     config["rois"] = rois
