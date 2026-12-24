@@ -4,7 +4,7 @@
 The renderer draws every scene instant many times (--settled-reference); the mean of the repeats is what a moving frame of that
 instant would converge to.  Nothing here starts the renderer.
 
-  plan OUT                        command lines: reference, one-view and two-view candidate of every signal
+  plan OUT --app BINARY           command lines: reference, one-view and two-view candidate of every signal
   reduce RAW OUT --signal NAME    OUT/{mean,variance,first,second}: one frame per instant; deletes the raw frames
   judge REFERENCE CANDIDATE       temporal_light_metrics on the protocol's segments and regions (view 0 only)
 
@@ -138,7 +138,7 @@ def main(argv=None):
     modes = parser.add_subparsers(dest="mode", required=True)
     plan = modes.add_parser("plan")
     plan.add_argument("out")
-    plan.add_argument("--app", default="build/app/phosphor")
+    plan.add_argument("--app", required=True)
     reducer = modes.add_parser("reduce")
     reducer.add_argument("raw")
     reducer.add_argument("out")
