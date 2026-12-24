@@ -7,7 +7,8 @@ resources directly with `MTL::Device` and compiles its MSL at run time.
 
 Measured on: 2026-09-29, Apple M5 Max (40 GPU cores, Metal 4), macOS 27.2;
 `frame_*` rows: 2026-12-22, same machine, macOS 27.3
-(build 26B5091g), Debug build, one process per case/variant.
+(build 26B5091g), Debug build, one process per case/variant; `commits_*` cases and `split` rows: 2026-12-24, same
+machine and system, Release build.
 
 ## Usage
 
@@ -26,12 +27,13 @@ verified on the CPU.  `run_all.sh` runs each pair twice, with
 `MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog`
 and without them, and prints the Markdown table below.
 
-Variant names: `none`, or `<kind>_<after>_<before>[_<alias|both|none>]` where
+Variant names: `none`, or `<kind>_<after>_<before>[_<alias|both|none|split>]` where
 kind is `q` = `barrierAfterQueueStages` at the start of the consumer encoder,
 `p` = `barrierAfterStages` at the end of the producer encoder, `e` =
 `barrierAfterEncoderStages` inside one encoder.  Stages are joined with `+`.
 The visibility option defaults to `VisibilityOptionDevice`; `alias` =
-`VisibilityOptionResourceAlias`, `both` = both, `none` = `VisibilityOptionNone`.
+`VisibilityOptionResourceAlias`, `both` = both, `none` = `VisibilityOptionNone`,
+`split` = two barriers, one with each option.
 
 ## Method
 
@@ -61,6 +63,11 @@ compute producer; commit 2 opens with a carrier encoder (compute and render in
 turn) that holds the only barrier over unrelated work; the consumer, with no
 barrier of its own, is the next encoder of commit 2, or of commit 3 in the
 `_commit` variants.
+
+`commits[_relaxed|_precise]_<first>_<second>_<order>` orders the work of two commits, each a dispatch or a copy.
+Commit 1 draws a slow fullscreen triangle and then does the first work; commit 2 opens with the barrier, in the encoder
+of the second work or, in odd repetitions, in a carrier encoder before it. `_relaxed` and `_precise` write a timestamp
+of that granularity after each work, as the GPU timing of the engine does.
 
 Caveats when reading the table:
 
@@ -124,6 +131,8 @@ them.  Only the racy `none` counts differ (`blit_to_fragment none`,
 | intra_render | e_vertex_tile | none | 0/20 | 0/20 | 231.112 |
 | intra_compute | none | none | 20/20 | 20/20 | 179.752 |
 | intra_compute | e_dispatch_dispatch | none | 0/20 | 0/20 | 180.029 |
+| intra_compute | e_dispatch_dispatch_both | none | 0/20 | 0/20 | 176.496 |
+| intra_compute | e_dispatch_dispatch_split | none | 0/20 | 0/20 | 176.476 |
 | alias | none | none | 20/20 | 20/20 | 179.096 |
 | alias | q_dispatch_fragment | none | 0/20 | 0/20 | 180.198 |
 | alias | q_dispatch_fragment_alias | none | 0/20 | 0/20 | 177.471 |
@@ -187,20 +196,28 @@ them.  Only the racy `none` counts differ (`blit_to_fragment none`,
 | legality | compute_e_dispatch_vertex | crash (rc=134): `-[MTL4DebugCommandEncoder barrierAfterEncoderStages:beforeEncoderStages:visibilityOptions:]:213: failed assertion `Command Encoder Barrier Validation / beforeEncoderStages must be a valid combination of MTLStages for the current encoder type (MTLStageDispatch \| MTLStageBlit \| MTLStageAccelerationStructure).` | - | 0/1 | 0.012 |
 | frame_to_compute | none | none | 17/20 | 20/20 | 184.598 |
 | frame_to_compute | q_all_all_both | none | 0/20 | 0/20 | 179.445 |
+| frame_to_compute | q_all_all_split | none | 0/20 | 0/20 | 168.161 |
 | frame_to_compute | none_commit | none | 18/20 | 19/20 | 177.455 |
 | frame_to_compute | q_all_all_both_commit | none | 0/20 | 0/20 | 183.842 |
+| frame_to_compute | q_all_all_split_commit | none | 0/20 | 0/20 | 176.564 |
 | frame_to_vertex | none | none | 20/20 | 20/20 | 184.496 |
 | frame_to_vertex | q_all_all_both | none | 0/20 | 0/20 | 184.814 |
+| frame_to_vertex | q_all_all_split | none | 0/20 | 0/20 | 181.685 |
 | frame_to_vertex | none_commit | none | 20/20 | 20/20 | 187.534 |
 | frame_to_vertex | q_all_all_both_commit | none | 0/20 | 0/20 | 184.015 |
+| frame_to_vertex | q_all_all_split_commit | none | 0/20 | 0/20 | 172.770 |
 | frame_to_fragment | none | none | 20/20 | 20/20 | 175.664 |
 | frame_to_fragment | q_all_all_both | none | 0/20 | 0/20 | 181.435 |
+| frame_to_fragment | q_all_all_split | none | 0/20 | 0/20 | 168.373 |
 | frame_to_fragment | none_commit | none | 20/20 | 20/20 | 183.215 |
 | frame_to_fragment | q_all_all_both_commit | none | 0/20 | 0/20 | 198.010 |
+| frame_to_fragment | q_all_all_split_commit | none | 0/20 | 0/20 | 178.097 |
 | frame_to_mesh | none | none | 13/20 | 17/20 | 193.191 |
 | frame_to_mesh | q_all_all_both | none | 0/20 | 0/20 | 184.707 |
+| frame_to_mesh | q_all_all_split | none | 0/20 | 0/20 | 171.181 |
 | frame_to_mesh | none_commit | none | 17/20 | 18/20 | 190.817 |
 | frame_to_mesh | q_all_all_both_commit | none | 0/20 | 0/20 | 188.284 |
+| frame_to_mesh | q_all_all_split_commit | none | 0/20 | 0/20 | 171.204 |
 | cost_queue | none | none | 7/7 | 6/7 | 7.920 |
 | cost_queue | q_dispatch_dispatch | none | 0/7 | 0/7 | 13.854 |
 | cost_encoder | none | none | 7/7 | 7/7 | 0.435 |
@@ -209,6 +226,23 @@ them.  Only the racy `none` counts differ (`blit_to_fragment none`,
 | cost_render | q_fragment_vertex | none | 0/1400 | 0/1400 | 11.678 |
 | cost_render | q_fragment_fragment | none | 0/1400 | 0/1400 | 10.112 |
 | cost_render | q_fragment_vertex+fragment | none | 0/1400 | 0/1400 | 13.349 |
+
+### Timestamps and ResourceAlias (`commits_*`)
+
+Wrong repetitions of 20, with validation and without; no case prints a validation message. Without a timestamp, and with
+a Relaxed one, all four barriers give 0 in all eight cases and `none` is wrong in 9 to 20 of 20 without validation.
+With a Precise one:
+
+| case | none | q_all_all | q_all_all_alias | q_all_all_both | q_all_all_split |
+|---|---|---|---|---|---|
+| commits_precise_dispatch_dispatch_read_after_write | 11, 16 | 0, 0 | 8, 9 | 3, 9 | 0, 0 |
+| commits_precise_dispatch_dispatch_write_after_read | 5, 18 | 0, 0 | 0, 3 | 1, 0 | 0, 0 |
+| commits_precise_dispatch_copy_read_after_write | 20, 20 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+| commits_precise_dispatch_copy_write_after_read | 20, 20 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+| commits_precise_copy_dispatch_read_after_write | 4, 19 | 0, 0 | 0, 8 | 0, 10 | 0, 0 |
+| commits_precise_copy_dispatch_write_after_read | 1, 12 | 0, 0 | 0, 1 | 0, 0 | 0, 0 |
+| commits_precise_copy_copy_read_after_write | 20, 20 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+| commits_precise_copy_copy_write_after_read | 20, 20 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
 
 ## Findings
 
@@ -255,6 +289,15 @@ Effect on hazards (no validation, the table's last-but-one column):
   even `VisibilityOptionNone` all gave 0/20 wrong here, so the option did not
   change the outcome on this device (keep ResourceAlias for correctness on
   other hardware; this run cannot show its effect).
+* **ResourceAlias undoes a queue barrier after a Precise timestamp** (`commits_precise_*`). When an earlier encoder wrote
+  one, a queue barrier that carries ResourceAlias, alone or with Device, does not wait for the work before it; Device
+  alone does, and so does Device followed by a barrier with ResourceAlias alone. The SDK header describes the option as
+  a cache flush and names no such limit. Between two encoders of one commit the result is the same (one run with
+  `commitAndContinue` removed: `q_all_all_both` wrong in up to 10 of 20, `q_all_all_split` in none). Inside one
+  encoder a Precise timestamp orders the two works by itself (scratch run: `none` 0 of 20). The executor never puts the
+  two options in one barrier. A zero in the table is not a proof of order: "dispatch or copy after a copy that reads"
+  hardly fails here, yet in the engine the scene update of a frame overtook the copy that read the scene buffers in the
+  frame before (`decal-attached-orphan`, reference export of frame 59: 20 of 20 exports wrong, 0 of 20 with `split`).
 
 Cost (median of runs, GPU time; see caveats):
 

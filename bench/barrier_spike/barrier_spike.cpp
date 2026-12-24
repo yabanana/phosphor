@@ -25,6 +25,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -167,7 +168,7 @@ constexpr size_t kParamStride = 256;
 u32 val(u32 i, u32 salt) { return 0x800000u | (((i * 2654435761u) ^ (salt * 40503u)) & 0x7FFFFFu); }
 
 // ---------------------------------------------------------------------------
-// Variant parsing: none | <q|p|e>_<after>_<before>[_<alias|both>]
+// Variant parsing: none | <q|p|e>_<after>_<before>[_<none|alias|both|split>]
 // q = barrierAfterQueueStages at the start of the consumer encoder
 // p = barrierAfterStages at the end of the producer encoder
 // e = barrierAfterEncoderStages inside one encoder
@@ -177,6 +178,7 @@ struct Barrier {
     MTL::Stages after  = 0;
     MTL::Stages before = 0;
     MTL4::VisibilityOptions vis = MTL4::VisibilityOptionDevice;
+    bool alias = false;  // a second barrier with VisibilityOptionResourceAlias alone
 };
 
 std::vector<std::string> split(const std::string& s, char sep) {
@@ -219,6 +221,7 @@ Barrier parseBarrier(const std::string& variant) {
         if (t[3] == "alias") b.vis = MTL4::VisibilityOptionResourceAlias;
         else if (t[3] == "both") b.vis = MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias;
         else if (t[3] == "none") b.vis = MTL4::VisibilityOptionNone;
+        else if (t[3] == "split") b.alias = true;
         else die("bad visibility '" + t[3] + "'");
     }
     return b;
@@ -226,7 +229,9 @@ Barrier parseBarrier(const std::string& variant) {
 
 // Consumer-side (start of the consumer encoder).
 void barrierBefore(MTL4::CommandEncoder* enc, const Barrier& b) {
-    if (b.kind == 'q') enc->barrierAfterQueueStages(b.after, b.before, b.vis);
+    if (b.kind != 'q') return;
+    enc->barrierAfterQueueStages(b.after, b.before, b.vis);
+    if (b.alias) enc->barrierAfterQueueStages(b.after, b.before, MTL4::VisibilityOptionResourceAlias);
 }
 // Producer-side (end of the producer encoder).
 void barrierAtEnd(MTL4::CommandEncoder* enc, const Barrier& b) {
@@ -234,7 +239,9 @@ void barrierAtEnd(MTL4::CommandEncoder* enc, const Barrier& b) {
 }
 // Inside one encoder, between two commands.
 void barrierBetween(MTL4::CommandEncoder* enc, const Barrier& b) {
-    if (b.kind == 'e') enc->barrierAfterEncoderStages(b.after, b.before, b.vis);
+    if (b.kind != 'e') return;
+    enc->barrierAfterEncoderStages(b.after, b.before, b.vis);
+    if (b.alias) enc->barrierAfterEncoderStages(b.after, b.before, MTL4::VisibilityOptionResourceAlias);
 }
 
 // ---------------------------------------------------------------------------
@@ -302,6 +309,16 @@ struct Rig {
         allocs.push_back(t);
         temps.push_back(t);
         return t;
+    }
+    MTL4::CounterHeap* timestamps(u32 count) {
+        MTL4::CounterHeapDescriptor* d = MTL4::CounterHeapDescriptor::alloc()->init();
+        d->setType(MTL4::CounterHeapTypeTimestamp);
+        d->setCount(count);
+        MTL4::CounterHeap* h = dev->newCounterHeap(d, nullptr);
+        d->release();
+        if (!h) die("newCounterHeap failed");
+        temps.push_back(h);
+        return h;
     }
     MTL::Heap* placementHeap(u64 size) {
         MTL::HeapDescriptor* d = MTL::HeapDescriptor::alloc()->init();
@@ -958,6 +975,88 @@ Result caseFrame(Rig& r, const Barrier& b, Consumer consumer, bool consumerInNex
     return res;
 }
 
+// 10: two commits, the work of each a dispatch or a copy.  The first waits for a slow render pass; the second opens
+// with the barrier, in the encoder of its work or in a carrier encoder before it.  `stamp` writes a timestamp after
+// each work, as the GPU timing of the engine does.
+//   read_after_write: the first fills `buf`, the second reads it.
+//   write_after_read: the first reads `buf`, the second overwrites it; the first must still see the old values.
+Result caseCommits(Rig& r, const Barrier& b, bool firstCopies, bool secondCopies, bool writeAfterRead,
+                   std::optional<MTL4::TimestampGranularity> stamp) {
+    Result res;
+    const u32 reps = g_cfg.reps;
+    ParamBlock pb = makeParams(r, reps);
+    MTL4::CounterHeap* stamps = stamp ? r.timestamps(reps * 2) : nullptr;
+    MTL::RenderPipelineState* slow = r.render("v_fullscreen", "f_write_color", MTL::PixelFormatR32Float);
+    MTL::ComputePipelineState* copy = r.compute("k_copy");
+    MTL::ComputePipelineState* inc = r.compute("k_inc");
+    const auto move = [&](MTL4::ComputeCommandEncoder* enc, bool copies, MTL::Buffer* from, MTL::Buffer* to,
+                          u64 prm) {
+        if (copies) {
+            enc->copyFromBuffer(from, 0, to, 0, kN * 4);
+            return;
+        }
+        MTL4::ArgumentTable* t = r.table(3, 0);
+        t->setAddress(from->gpuAddress(), 0);
+        t->setAddress(to->gpuAddress(), 1);
+        t->setAddress(prm, 2);
+        enc->setComputePipelineState(copy);
+        enc->setArgumentTable(t);
+        enc->dispatchThreads(MTL::Size::Make(kN, 1, 1), kGroup1D);
+    };
+    const auto increment = [&](MTL4::ComputeCommandEncoder* enc, MTL::Buffer* buf, u32 threads) {
+        MTL4::ArgumentTable* t = r.table(1, 0);
+        t->setAddress(buf->gpuAddress(), 0);
+        enc->setComputePipelineState(inc);
+        enc->setArgumentTable(t);
+        enc->dispatchThreads(MTL::Size::Make(threads, 1, 1), kGroup1D);
+    };
+    for (u32 k = 0; k < reps; ++k) {
+        const u32 oldSalt = k + 1, newSalt = k + 1001;
+        MTL::Buffer* buf = r.shared(kN * 4);
+        MTL::Buffer* newer = r.shared(kN * 4);
+        MTL::Buffer* out = r.shared(kN * 4);
+        MTL::Buffer* other = r.shared(1024 * 4);
+        for (u32 i = 0; i < kN; ++i) {
+            static_cast<u32*>(buf->contents())[i] = val(i, oldSalt);
+            static_cast<u32*>(newer->contents())[i] = val(i, newSalt);
+        }
+        MTL::Texture* target = r.texture(MTL::PixelFormatR32Float, kDim, MTL::TextureUsageRenderTarget);
+        const u64 prm = pb.add(oldSalt, g_cfg.iters, kDim, 0);
+
+        r.begin();
+        MTL4::ArgumentTable* t = r.table(1, 0);
+        t->setAddress(prm, 0);
+        MTL4::RenderCommandEncoder* re = r.renderEncoder(target, nullptr, true, false);
+        re->setRenderPipelineState(slow);
+        re->setArgumentTable(t, kVF);
+        re->drawPrimitives(MTL::PrimitiveTypeTriangle, 0, 3);
+        re->endEncoding();
+        MTL4::ComputeCommandEncoder* ce = r.computeEncoder();
+        ce->barrierAfterQueueStages(MTL::StageFragment, MTL::StageDispatch | MTL::StageBlit,
+                                    MTL4::VisibilityOptionDevice);
+        if (writeAfterRead) move(ce, firstCopies, buf, out, prm);
+        else move(ce, firstCopies, newer, buf, prm);
+        if (stamp) ce->writeTimestamp(*stamp, stamps, k * 2);
+        ce->endEncoding();
+        r.commitAndContinue();
+
+        ce = r.computeEncoder();
+        barrierBefore(ce, b);
+        if (k % 2 == 1) {
+            increment(ce, other, 1024);
+            ce->endEncoding();
+            ce = r.computeEncoder();
+        }
+        if (writeAfterRead) move(ce, secondCopies, newer, buf, prm);
+        else move(ce, secondCopies, buf, out, prm);
+        if (stamp) ce->writeTimestamp(*stamp, stamps, k * 2 + 1);
+        ce->endEncoding();
+        res.gpuMs += r.run();
+        checkBuffer(res, out, writeAfterRead ? oldSalt : newSalt);
+    }
+    return res;
+}
+
 // cost_queue / cost_encoder: a chain of tiny dependent dispatches (buf[i] += 1).
 // Without the barrier, lost updates would show as a wrong count.
 Result caseCostChain(Rig& r, const Barrier& b, bool perEncoder) {
@@ -1036,7 +1135,7 @@ Result caseLegality(Rig& r, const std::string& variant) {
 // Registry
 // ---------------------------------------------------------------------------
 struct CaseDef {
-    const char* name;
+    std::string name;
     std::vector<const char*> variants;
     std::function<Result(Rig&, const std::string&)> run;
     bool median;  // timing case: repeat g_cfg.runs times and take the median GPU time
@@ -1069,7 +1168,7 @@ std::vector<CaseDef> makeCases() {
                   "e_fragment_tile", "e_vertex_vertex+fragment", "e_vertex_tile"},
                  [](Rig& r, const std::string& v) { return caseIntraRender(r, v); }, false});
     c.push_back({"intra_compute",
-                 {"none", "e_dispatch_dispatch"},
+                 {"none", "e_dispatch_dispatch", "e_dispatch_dispatch_both", "e_dispatch_dispatch_split"},
                  [](Rig& r, const std::string& v) { return caseIntraCompute(r, parseBarrier(v)); }, false});
     c.push_back({"alias",
                  {"none", "q_dispatch_fragment", "q_dispatch_fragment_alias", "q_dispatch_fragment_both",
@@ -1081,11 +1180,26 @@ std::vector<CaseDef> makeCases() {
                                          std::pair{"frame_to_fragment", Consumer::Fragment},
                                          std::pair{"frame_to_mesh", Consumer::Mesh}})
         c.push_back({name,
-                     {"none", "q_all_all_both", "none_commit", "q_all_all_both_commit"},
+                     {"none", "q_all_all_both", "q_all_all_split", "none_commit", "q_all_all_both_commit",
+                      "q_all_all_split_commit"},
                      [consumer](Rig& r, const std::string& v) {
                          // parseBarrier ignores the _commit suffix.
                          return caseFrame(r, parseBarrier(v), consumer, v.ends_with("_commit"));
                      }, false});
+    using Stamp = std::optional<MTL4::TimestampGranularity>;
+    const auto work = [](bool copies) { return std::string(copies ? "_copy" : "_dispatch"); };
+    for (const auto& [suffix, stamp] : {std::pair{"", Stamp{}},
+                                        std::pair{"_relaxed", Stamp{MTL4::TimestampGranularityRelaxed}},
+                                        std::pair{"_precise", Stamp{MTL4::TimestampGranularityPrecise}}})
+        for (const bool first : {false, true})
+            for (const bool second : {false, true})
+                for (const bool writeAfterRead : {false, true})
+                    c.push_back({std::string("commits") + suffix + work(first) + work(second) +
+                                     (writeAfterRead ? "_write_after_read" : "_read_after_write"),
+                                 {"none", "q_all_all", "q_all_all_alias", "q_all_all_both", "q_all_all_split"},
+                                 [=](Rig& r, const std::string& v) {
+                                     return caseCommits(r, parseBarrier(v), first, second, writeAfterRead, stamp);
+                                 }, false});
     c.push_back({"legality",
                  {"render_q_dispatch_vertex", "render_q_dispatch_fragment", "render_q_dispatch_tile",
                   "render_q_dispatch_dispatch", "render_q_dispatch_blit", "render_q_dispatch_object",
@@ -1135,7 +1249,7 @@ int main(int argc, char** argv) {
     const std::vector<CaseDef> cases = makeCases();
     if (!pos.empty() && pos[0] == "--list") {
         for (const CaseDef& c : cases)
-            for (const char* v : c.variants) std::printf("%s %s\n", c.name, v);
+            for (const char* v : c.variants) std::printf("%s %s\n", c.name.c_str(), v);
         return 0;
     }
     if (pos.size() != 2) {

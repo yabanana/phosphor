@@ -302,8 +302,8 @@ void benchCompression(Context& ctx, Report& rep) {
     };
 
     // Path::Alias: write the bigger RGBA16Float texture at the same heap offset with random
-    // content, then an aliasing barrier (as MetalGraphExecutor::encodeBarriers emits:
-    // Device | ResourceAlias), then the first write (pass 0) of the measured RGBA8 texture.
+    // content, then an aliasing barrier (Device | ResourceAlias), then the first write (pass 0)
+    // of the measured RGBA8 texture.
     auto aliasPrime = [&](Mode& m, u32 kind) {
         setParams(12, 99, 2, 0);
         setParams(13, 0, kind, 0);

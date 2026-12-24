@@ -61,7 +61,9 @@ namespace phosphor::rg {
 //                               barrierAfterEncoderStages(Dispatch, Dispatch) 0  -  (only Dispatch|Blit|
 //                                                                                 AccelerationStructure legal)
 //   aliased placement memory    none                                      20/20  -
-//                               q with Device / ResourceAlias / both / None   0  -  (option not observable here)
+//                               q with Device / ResourceAlias / both / None   0  -
+//   work before a Precise       q All -> All with ResourceAlias or both    0-10/20 -  (2026-12-24, macOS 27.3)
+//   timestamp in its encoder    q All -> All with Device, then ResourceAlias  0  -
 //
 // Costs (GPU, medians): encoder barrier ~1 us, queue barrier ~6 us; for
 // render->render, waiting in Fragment is ~16% cheaper than in Vertex
@@ -76,8 +78,9 @@ namespace phosphor::rg {
 //     stages.  The plan uses none: the executor encodes the barriers of a
 //     render encoder where it opens, so one inside it is an error.
 //   * Inside a compute encoder only Dispatch/Blit/AccelerationStructure.
-//   * Aliasing barriers keep VisibilityOptionResourceAlias (no observable
-//     effect on M5 Max; required by the API contract on other GPUs).
+//   * Aliasing barriers keep VisibilityOptionResourceAlias (the API contract
+//     asks for it; no benefit is observable on M5 Max), in a second barrier:
+//     in the same one as Device it can undo the wait.
 // ---------------------------------------------------------------------------
 
 /// Fills compiled.barriers (sorted by position, only positions with at least

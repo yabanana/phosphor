@@ -69,4 +69,4 @@ Le revisioni di recupero hanno aggiunto altri ticket: [follow-ups.md](follow-ups
 - **Solo campioni o misure:** L03-I1, L03-I8, L05-I10 (da ripetere a ogni MetalFX), L06-I5, L06-I6, L07-I6, L11-I8.
 - **Prova da rieseguire perché il codice è cambiato:** L07-I3, L07-I5, L10-I3, L10-I4, L11-I1, L11-I2, L11-I3.
 - **Fuori dai modelli:** L03-I4 (capacità della coda), L08-I7, L13-I9 (casi della CLI).
-- **Senza id:** l'algebra completa di ReSTIR, la matematica veloce in MSL, la semantica della barriera di frame fuori da M5 (misurata, 0 errori su 20).
+- **Senza id:** l'algebra completa di ReSTIR, la matematica veloce in MSL, la semantica delle barriere di coda fuori da M5 e macOS 27.3. Su questa macchina una barriera con `ResourceAlias` non aspetta il lavoro che precede una marca temporale precisa (`bench/barrier_spike`, casi `commits_precise_*`); l'esecutore la evita con due barriere separate.
