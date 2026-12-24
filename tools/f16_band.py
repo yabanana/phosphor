@@ -652,9 +652,10 @@ def execute(args, out, rows, by_name, scene_tokens, sampler=None):
     done = 0
     for replica, order in rows:
         for name in order:
-            others = gpu_lock.running_gpu_processes()
-            if others:
-                print(f"GPU busy: {' '.join(others)}", file=sys.stderr)
+            try:
+                gpu_lock.require_idle()
+            except gpu_lock.GpuBusy as problem:
+                print(f"GPU busy: {problem}", file=sys.stderr)
                 return EXIT_BUSY
             label = f"r{replica}-{name}"
             report_path, log_path = out / f"{label}.json", out / f"{label}.log"

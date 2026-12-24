@@ -187,7 +187,7 @@ TIMING_TOOLS = ("tools/f16_costs.py", "tools/f16_band.py")   # closure round: ti
 BUSY_RULES = {"f16_check.py": 4, "f16_clip_check.py": 4, "f16_costs.py": 4, "f16_band.py": 4, "f16_corpus.py": 4, "f15_check.py": 4,
               "f15_chess_check.py": 4, "f15_glass_receiver_check.py": 4, "f15_walk_clip_check.py": 4,
               "f15_permutations.py": 3, "f15_reactive_check.py": 3, "f15_clip_check.py": 3, "f13_f14_check.py": 1}
-BUSY_REGEX = re.compile(r"GPU busy|another cooperating Phosphor GPU verification owns the lock|other GPU jobs are running")
+BUSY_REGEX = re.compile(r"another cooperating Phosphor GPU verification owns the lock|other GPU jobs are running")
 
 # --- the manifest layer (brief 46a2 B1-B4): every name and number with its source ---------------------------------------------------------
 SCHEMA_BRIEF = "phos.f16-battery-brief.v1"          # B2: the schema ids of the five file kinds
@@ -646,7 +646,7 @@ HEAVY_BUSY_EXIT = 4            # tools/heavy_lock.py EXIT_BUSY
 HEAVY_BUSY = re.compile(r"^heavy_lock: busy \(weight 2, holder battery:gpu:", re.M)
 # The tools a `zsh -c` string declared `self` may name, by hold (beside the A4 tables, which stay brief 46a's evidence):
 OWN_HEAVY_TOOLS = (GATES_TOOL, "tools/linux_container_check.sh")   # they take tools/heavy_lock.py themselves (its --heavy-lock: weight 1)
-HOLD_AWARE_TOOLS = (*HEAVY_AWARE_TOOLS, "tools/f15_corpus.py", "tools/f16_battery/patches/ctrl_step.py")   # ctrl_step.py:191-192 skips gpu_lock.hold at weight 2
+HOLD_AWARE_TOOLS = (*HEAVY_AWARE_TOOLS, "tools/f15_corpus.py", "tools/f16_battery/patches/ctrl_step.py")
 
 
 def needs_gpu_hold(argv, declared=None):
