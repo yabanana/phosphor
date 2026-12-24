@@ -24,7 +24,7 @@ kernel void volume_foreign_fog_history(constant GPUVolumeDiagnosticParams& p [[b
     if(i<p.fogX*p.fogY*p.fogZ&&cells[i].valid)cells[i].generation^=0x10000u;
 }
 kernel void volume_foreign_cloud_history(constant GPUVolumeDiagnosticParams& p [[buffer(17)]],device GPUCloudHistory* cells [[buffer(18)]],uint i [[thread_position_in_grid]]) {
-    if(i<p.fogIndices[0]&&cells[i].valid)cells[i].generation^=0x10000u;
+    if(i<p.fogIndices[0]&&cells[i].generation)cells[i].generation^=0x10000u;
 }
 kernel void volume_numeric_collect(constant GPUAtmosphereParams& atmosphere [[buffer(0)]],constant GPUVolumeDiagnosticParams& p [[buffer(17)]],
     const device uint* globalProduced [[buffer(18)]],const device uint* skyProduced [[buffer(19)]],

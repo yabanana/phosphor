@@ -95,10 +95,9 @@ kernel void clouds_temporal(constant GPUCloudParams& p [[buffer(0)]],device GPUC
     const float3 point=atmoVec(p.cameraPosition)+ray*depths.x;
     h.worldPosition[0]=point.x;h.worldPosition[1]=point.y;h.worldPosition[2]=point.z;h.opaqueDistance=depths.y;
     h.radiance[0]=raw.x;h.radiance[1]=raw.y;h.radiance[2]=raw.z;h.transmittance=raw.w;
-    h.generation=p.generation;
-    h.valid=depths.x>0&&raw.w<1&&all(isfinite(raw));
-    bool accepted=false;
-    if((p.flags&VOLUME_HISTORY_VALID)&&h.valid){const float3 oldPoint=point-atmoVec(p.wind)*(p.timeSeconds-p.previousTimeSeconds);
+    const bool cloudy=depths.x>0&&raw.w<1&&all(isfinite(raw));
+    h.generation=cloudy?p.generation:0;
+    if((p.flags&VOLUME_HISTORY_VALID)&&cloudy){const float3 oldPoint=point-atmoVec(p.wind)*(p.timeSeconds-p.previousTimeSeconds);
         const float4 clip=atmoMatrix(p.previousViewProjection)*float4(oldPoint,1);const float2 uv=clip.xy/max(clip.w,1e-6f)*float2(0.5f,-0.5f)+0.5f;
         // Negative control, no edge rejection at all: an off-screen
         // reprojection wraps (repeat addressing, the opposite screen edge) and
@@ -108,11 +107,13 @@ kernel void clouds_temporal(constant GPUCloudParams& p [[buffer(0)]],device GPUC
         const bool edgeFault=p.corruption==VOLUME_CORRUPT_CLOUD_EDGE&&clip.w>0&&!(all(uv>=0)&&all(uv<1));
         if(clip.w>0&&(edgeFault||(all(uv>=0)&&all(uv<1)))){const uint2 at=min(uint2((edgeFault?fract(uv):uv)*float2(p.width,p.height)),uint2(p.width-1,p.height-1));GPUCloudHistory old=previous[at.y*p.width+at.x];
             const bool identity=old.generation==p.generation;
-            accepted=old.valid&&(identity||p.corruption==VOLUME_CORRUPT_HISTORY)&&
+            if((identity||(p.corruption==VOLUME_CORRUPT_HISTORY&&old.generation))&&
                 all(isfinite(float4(old.radiance[0],old.radiance[1],old.radiance[2],old.transmittance)))&&
                 (edgeFault||(length(float3(old.worldPosition[0],old.worldPosition[1],old.worldPosition[2])-oldPoint)<=p.positionThreshold&&
-                abs(old.opaqueDistance-depths.y)<=p.depthRelativeThreshold*max(1.0f,depths.y)));
-            if(accepted){if(!identity)volumeCount(counters,2,1);float4 low=raw,high=raw;
+                abs(old.opaqueDistance-depths.y)<=p.depthRelativeThreshold*max(1.0f,depths.y)))){
+                volumeCount(counters,6u,1u);
+                if(!identity)volumeCount(counters,2,1);
+                float4 low=raw,high=raw;
                 for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){const int2 q=int2(pixel)+int2(x,y);if(any(q<0)||any(q>=int2(p.width,p.height)))continue;
                     const float2 d=guide.read(uint2(q)).xy;if(d.x<=0||abs(d.y-depths.y)>p.depthRelativeThreshold*max(1.0f,depths.y))continue;
                     const float4 value=current.read(uint2(q));low=min(low,value);high=max(high,value);}
@@ -120,7 +121,6 @@ kernel void clouds_temporal(constant GPUCloudParams& p [[buffer(0)]],device GPUC
                 const float4 value=mix(raw,edgeFault?history:clamp(history,low,high),p.historyWeight);
                 h.radiance[0]=value.x;h.radiance[1]=value.y;h.radiance[2]=value.z;h.transmittance=value.w;}
         }
-        if(accepted)volumeCount(counters,6u,1u);
     }
     next[index]=h;output.write(float4(h.radiance[0],h.radiance[1],h.radiance[2],h.transmittance),pixel);
 }

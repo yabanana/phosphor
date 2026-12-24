@@ -1434,9 +1434,9 @@ PHOSPHOR_STATIC_ASSERT(sizeof(GPUCloudParams) == 264, "GPUCloudParams layout");
 struct GPUCloudHistory {
     float worldPosition[3], opaqueDistance;
     float radiance[3], transmittance;
-    u32 generation, valid;
+    u32 generation; // 0 where there is no cloud
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUCloudHistory) == 40, "GPUCloudHistory layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUCloudHistory) == 36, "GPUCloudHistory layout");
 struct GPUVolumeCounters {
     u32 nonfinite, invalidUnits, invalidHistory, reserved0;
     u32 reserved1, reserved2, historyReused, reserved3;
