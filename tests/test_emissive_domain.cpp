@@ -1,7 +1,5 @@
 #include <doctest/doctest.h>
 #include "renderer/emissive_domain.h"
-#include "renderer/reservoir.h"
-#include "renderer/history_registry.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <array>
@@ -98,20 +96,8 @@ TEST_CASE("a kept area domain keeps the world area of every triangle") {
     }
     CHECK(kept > 1000);
 }
-TEST_CASE("F11 rigid emitter mapping keeps domain while scale rejects previous reservoir epoch") {
-    const World original = scale(1, 1, 1), scaled = scale(2, 2, 2);
+TEST_CASE("F11 rigid emitter mapping keeps domain") {
     World rigid = columns({0, 0, -1}, {0, 1, 0}, {1, 0, 0}); rigid[12] = 11; rigid[14] = -8;
-    CHECK_FALSE(leaves(original, rigid));
-    CHECK(leaves(rigid, scaled));
-    HistoryRegistry history;auto first=history.begin(0,{1,1,1,1},1);history.write(0,original.data());
-    auto reset=history.begin(0,{1,1,1,1},2);CHECK(reset.reset);CHECK(reset.generation!=first.generation);
-    GPUDIReservoir old{};old.valid=1;old.M=1;old.target=1;old.normalization=0.5;old.weightSum=0.5;
-    old.historyEpoch=first.generation;old.lightID=7;old.lightGeneration=1;
-    GPUDIParams p{};p.historyEpoch=reset.generation;
-    GPUSampledLight light{};light.id=7;light.generation=1;
-    CHECK_FALSE(di::reusable(old,p,light));
-    // Negative oracle: reusing old W on a 4x area domain returns only 1/4 of
-    // its correct constant-integrand integral. A fresh proposal has W=Anew.
-    const double wrong=old.normalization,correct=worldArea(triangle(),scaled);
-    CHECK(wrong/correct==doctest::Approx(0.25));CHECK(wrong!=doctest::Approx(correct));
+    CHECK_FALSE(leaves(scale(1, 1, 1), rigid));
+    CHECK(leaves(rigid, scale(2, 2, 2)));
 }

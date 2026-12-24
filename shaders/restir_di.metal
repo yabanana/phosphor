@@ -1,6 +1,8 @@
 #include <metal_stdlib>
 #include "restir_common.h"
+#ifdef __METAL_VERSION__ // tests/test_restir.cpp runs the kernels of this file on the CPU, except the traced one
 #include "light_visibility.h"
+#endif
 using namespace metal;
 using namespace phosphor;
 
@@ -181,6 +183,7 @@ kernel void DI_KERNEL(restir_di_shade)(constant GPUDIParams& p [[buffer(0)]],
     localDirect.write(float4(all(isfinite(value)) ? value : float3(0), 1), uint2(tid % p.width, tid / p.width));
 }
 
+#ifdef __METAL_VERSION__
 // F10.3: shade PSO owns ITS OWN IFT linked to rt_alpha_generic. Binding it to
 // another consumer's PSO is invalid even when function names are identical.
 // params0/surfaces1/lights2/reservoir3/instances4/TLAS5/IFT6, output texture0.
@@ -208,3 +211,4 @@ kernel void DI_KERNEL(restir_di_shade_rt)(constant GPUDIParams& p [[buffer(0)]],
     diRecordNonfinite(value,signalErrors,1u);
     localDirect.write(float4(all(isfinite(value)) ? value : float3(0), 1), uint2(tid % p.width, tid / p.width));
 }
+#endif

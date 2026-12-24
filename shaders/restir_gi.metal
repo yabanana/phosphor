@@ -1,5 +1,7 @@
+#ifdef __METAL_VERSION__ // tests/test_restir.cpp compiles the reservoir rule of this file, which traces nothing
 #include "gi_common.h"
 #include "gi_cache_common.h"
+#endif
 
 // Diffuse-only area-measure reconnection. Initial q_A = q_omega*cos_y/r^2.
 // t(y) = luminance(L_y * cos_x*cos_y/(pi*r^2)); output irradiance=pi*f_A*W.
@@ -36,19 +38,6 @@ inline bool giReusable(GPUGiReservoir r,constant GPUProbeGridParams& p,const dev
     return r.slot<p.slotCount && instances[r.slot].generation==r.instanceGeneration &&
         (instances[r.slot].flags&INSTANCE_FLAG_VALID);
 }
-inline bool giReconnectVisible(float3 x,float3 n,GPUGiReservoir r,instance_acceleration_structure as,
-                                intersection_function_table<triangle_data,instancing> ift,
-                                const device GPUInstance* instances,constant GPUProbeGridParams& p) {
-    float3 origin=rtOffsetRay(x,n),delta=giReservoirPoint(r)-origin;
-    float distance=length(delta);if(distance<1e-6f) return false;
-    float3 wi=delta/distance;GPURtRay ray{};
-    ray.ox=origin.x;ray.oy=origin.y;ray.oz=origin.z;ray.dx=wi.x;ray.dy=wi.y;ray.dz=wi.z;
-    // Pull the endpoint toward its incoming hemisphere using the same W&B rule.
-    float3 endpoint=rtOffsetRay(giReservoirPoint(r),giReservoirNormal(r));
-    ray.tmax=max(0.0f,distance-length(endpoint-giReservoirPoint(r))-1e-5f);
-    ray.mask=RT_MASK_INDIRECT;ray.type=RT_PROBE_SHADOW;RtPayload payload{};
-    return rtTrace(ray,as,ift,instances,p.slotCount,payload).hit==0u;
-}
 inline void giReservoirMerge(thread GPUGiReservoir& dst,GPUGiReservoir source,float target,bool visible,float random) {
     if(!(source.flags&(GI_SAMPLE_VALID|GI_PROPOSAL_VALID)) || !source.M) return;
     if(!isfinite(source.W)||!isfinite(source.weightSum)||!isfinite(source.target) ||
@@ -64,6 +53,21 @@ inline void giReservoirMerge(thread GPUGiReservoir& dst,GPUGiReservoir source,fl
     if(!isfinite(weight) || !isfinite(sum) || weight<=0.0f) return;
     if(random*sum<weight) {dst=source;dst.M=total;dst.target=target;}
     dst.weightSum=sum;
+}
+
+#ifdef __METAL_VERSION__
+inline bool giReconnectVisible(float3 x,float3 n,GPUGiReservoir r,instance_acceleration_structure as,
+                                intersection_function_table<triangle_data,instancing> ift,
+                                const device GPUInstance* instances,constant GPUProbeGridParams& p) {
+    float3 origin=rtOffsetRay(x,n),delta=giReservoirPoint(r)-origin;
+    float distance=length(delta);if(distance<1e-6f) return false;
+    float3 wi=delta/distance;GPURtRay ray{};
+    ray.ox=origin.x;ray.oy=origin.y;ray.oz=origin.z;ray.dx=wi.x;ray.dy=wi.y;ray.dz=wi.z;
+    // Pull the endpoint toward its incoming hemisphere using the same W&B rule.
+    float3 endpoint=rtOffsetRay(giReservoirPoint(r),giReservoirNormal(r));
+    ray.tmax=max(0.0f,distance-length(endpoint-giReservoirPoint(r))-1e-5f);
+    ray.mask=RT_MASK_INDIRECT;ray.type=RT_PROBE_SHADOW;RtPayload payload{};
+    return rtTrace(ray,as,ift,instances,p.slotCount,payload).hit==0u;
 }
 
 // gi_candidates mirrors ddgi_trace bindings except states2, candidates3, cache15.
@@ -206,3 +210,4 @@ kernel void gi_shade(constant GPUProbeGridParams& p [[buffer(0)]],const device G
     if(!all(isfinite(E))) E=0.0f;
     indirectIrradiance.write(float4(E,1.0f),pixel);
 }
+#endif

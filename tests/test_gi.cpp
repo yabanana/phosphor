@@ -1,7 +1,6 @@
 #include <bit>
 #include <doctest/doctest.h>
 #include "renderer/probe_grid.h"
-#include "renderer/gi_reservoir.h"
 #include "renderer/offline_reference.h"
 #include "renderer/rt_geometry.h"
 #include <glm/gtc/constants.hpp>
@@ -72,13 +71,6 @@ std::vector<GPUProbeRay> planeRays(const ProbeGridConfig& c,float x,float half,b
         rays[k].distance=rays[k].backface?-t:t;
     }
     return rays;
-}
-GPUGiReservoir secondary(glm::vec3 L={1,1,1}) {
-    GPUGiReservoir y{};
-    y.position[1]=2;y.normal[1]=-1;y.sourceNormal[1]=1;
-    y.flags=GI_SAMPLE_VALID;y.slot=0;y.instanceGeneration=4;
-    for(int k=0;k<3;++k) y.radiance[k]=L[k];
-    return y;
 }
 std::string contents(const std::filesystem::path& p) {
     std::ifstream in(p,std::ios::binary);
@@ -252,64 +244,6 @@ TEST_CASE("rf.23.escape_leaves_the_budget_to_the_front_move") {
     CHECK(grid.position(0).x+start-half>0.09f);
     CHECK(grid.states()[0].state==GI_PROBE_ACTIVE);
 }
-TEST_CASE("F12 fresh cosine path oracle transforms PDF from solid angle to area once") {
-    GiReceiver x;auto sample=secondary({2,2,2});
-    const auto c=giConnection(x,sample,true);
-    REQUIRE(c.valid);CHECK(c.proposalArea==doctest::Approx(1.0/(4*3.141592653589793)));
-    GPUGiReservoir r{};
-    giAddCandidate(r,sample,c.target,c.proposalArea,0);giFinalize(r);
-    const auto L=giShade(r,c);CHECK(L.x==doctest::Approx(2));
-    GPUGiReservoir wrong{};
-    giAddCandidate(wrong,sample,c.target,1.f/3.14159265359f,0);giFinalize(wrong);
-    CHECK(std::abs(giShade(wrong,c).x-L.x)>1); // negative omitted area Jacobian
-    CHECK_FALSE(giConnection(x,sample,false).valid);
-}
-TEST_CASE("F12 zero-proposal history preserves the IID two-sample Bernoulli mean") {
-    // Independent exact expectation: four equally probable outcomes of two
-    // Bernoulli(0.5) samples. The empirical two-sample estimator is (a+b)/2.
-    // This test enumerates outcomes rather than reproducing a shader RNG.
-    double correctedMean=0,oldMean=0;
-    for(int a=0;a<2;++a)for(int b=0;b<2;++b) {
-        auto candidate=secondary();candidate.proposalSolidAngle=1;candidate.flags|=GI_PROPOSAL_VALID;
-        GPUGiReservoir receiver{},source{};
-        giAddCandidate(receiver,candidate,float(a),1,0);giFinalize(receiver);
-        giAddCandidate(source,candidate,float(b),1,0);giFinalize(source);
-        REQUIRE(receiver.M==1);REQUIRE(source.M==1);
-        const bool sourceHadPositive=bool(source.flags&GI_SAMPLE_VALID);
-        auto old=receiver;
-        if(sourceHadPositive)giMerge(old,source,float(b),true,0,32);giFinalize(old);
-        giMerge(receiver,source,float(b),true,0,32);giFinalize(receiver);
-        REQUIRE(receiver.M==2);
-        const double expected=double(a+b)/2;
-        const double value=(receiver.flags&GI_SAMPLE_VALID)?receiver.target*receiver.W:0;
-        CHECK(value==doctest::Approx(expected));
-        correctedMean+=value/4;
-        oldMean+=((old.flags&GI_SAMPLE_VALID)?old.target*old.W:0)/4;
-    }
-    CHECK(correctedMean==doctest::Approx(0.5));
-    CHECK(oldMean==doctest::Approx(0.625)); // negative old discard-zero-source rule
-    GPUGiReservoir zero{};auto candidate=secondary();candidate.flags|=GI_PROPOSAL_VALID;
-    giAddCandidate(zero,candidate,0,1,0);giFinalize(zero);
-    CHECK((zero.flags&GI_SAMPLE_VALID)==0);CHECK((zero.flags&GI_PROPOSAL_VALID)!=0);CHECK(zero.W==0);
-    GPUProbeGridParams p{};GiReceiver x;
-    CHECK(giHistoryCompatible(zero,p,x,0.1f));
-    ++p.viewRevision;CHECK_FALSE(giHistoryCompatible(zero,p,x,0.1f));
-    auto corrupt=zero;corrupt.weightSum=std::numeric_limits<float>::infinity();giFinalize(corrupt);
-    CHECK(corrupt.flags==0); // Do not reinterpret numeric poison as valid zero.
-    GPUGiReservoir destination{};
-    CHECK_FALSE(giMerge(destination,corrupt,0,false,0));CHECK(destination.M==0);
-}
-TEST_CASE("F12 reservoir zero-contribution paths count and bounded history rejects a foreign view epoch") {
-    GiReceiver x;auto sample=secondary();auto c=giConnection(x,sample,true);
-    GPUGiReservoir r{};giAddCandidate(r,sample,c.target,c.proposalArea,0);
-    giAddCandidate(r,sample,0,c.proposalArea,0);giFinalize(r);
-    CHECK(r.M==2);CHECK(giShade(r,c).x==doctest::Approx(0.5));
-    GPUGiReservoir merged{};giMerge(merged,r,0,false,0,2);CHECK(merged.M==2);CHECK(merged.weightSum==0);
-    giMerge(merged,r,c.target,true,0,1);giFinalize(merged);CHECK(merged.M==3);
-    GPUProbeGridParams p{};
-    REQUIRE(giHistoryCompatible(r,p,x,0.1f));
-    ++p.viewRevision;CHECK_FALSE(giHistoryCompatible(r,p,x,0.1f));
-}
 TEST_CASE("F12 exact reference validation rejects missing texture or local singular world") {
     const std::array<GPUVertex,3> vertices{};
     const std::array<u32,3> indices{0,1,2};
@@ -410,82 +344,6 @@ TEST_CASE("F12 reference permits explicit infinite far and refuses inverted fini
     CHECK(validateReferenceScene(s).ok);
     s.camera.farPlane=s.camera.nearPlane*0.5f;
     CHECK_FALSE(validateReferenceScene(s).ok);
-}
-
-
-TEST_CASE("rf.24a.static_history_has_no_period") {
-    // Static image after a reset: each pixel merges its own history, then four neighbours, and every pixel is as old as the others.
-    constexpr u32 pixels=16,frames=70,neighbours=4;
-    const GPUProbeGridParams params{};const GiReceiver receiver;
-    // Equal weights: only M depends on what the history rules accept.
-    auto merge=[&](GPUGiReservoir& r,const GPUGiReservoir& source) {
-        if(giHistoryCompatible(source,params,receiver,0.1f)) giMerge(r,source,source.target,true,0.5f);
-    };
-    std::vector<GPUGiReservoir> history(pixels),temporal(pixels);
-    for(u32 frame=0;frame<frames;++frame) {
-        for(u32 x=0;x<pixels;++x) {
-            GPUGiReservoir r{};giAddCandidate(r,secondary(),1,1,0);giFinalize(r);
-            merge(r,history[x]);giFinalize(r);
-            temporal[x]=r;
-        }
-        for(u32 x=0;x<pixels;++x) {
-            auto r=temporal[x];
-            for(u32 k=1;k<=neighbours;++k) merge(r,temporal[(x+k)%pixels]);
-            CAPTURE(frame);
-            if(frame>=GI_HISTORY_M_CAP) REQUIRE(r.M==1+(1+neighbours)*GI_HISTORY_M_CAP);
-        }
-        history=temporal;
-    }
-}
-
-TEST_CASE("rf.24a.reset_is_forgotten") {
-    // A saturated history keeps its old sample through 32 frames of fresh proposals of equal target. The probability of
-    // that path is the share of the mass that is older than those frames.
-    GPUGiReservoir history{};
-    for(u32 i=0;i<64;++i) giAddCandidate(history,secondary(),1,1,0);
-    giFinalize(history);
-    double survival=1;
-    for(u32 frame=0;frame<32;++frame) {
-        GPUGiReservoir r{};giAddCandidate(r,secondary(),1,1,0);
-        const double freshWeight=r.weightSum;
-        REQUIRE(giMerge(r,history,history.target,true,0));
-        survival*=(r.weightSum-freshWeight)/r.weightSum;
-        giFinalize(r);history=r;
-    }
-    CHECK(survival<0.15);
-}
-
-TEST_CASE("rf.24a.iid_reuse_stays_unbiased") {
-    // Five frames, one fresh proposal/frame with weights 1 or 3, equal probability, same receiver and support, cap 2.
-    // The integral is exactly 2. All proposal and selection outcomes are enumerated, no random seed.
-    // Negative control: a history dropped only when its old sample won is biased, 182666318/91265265 at frame 4.
-    auto expectation=[](bool dropAfterOldWins) {
-        struct State { GPUGiReservoir r;double probability;bool drop; };
-        std::vector<State> states{{{},1.0,false}};
-        for(u32 frame=0;frame<5;++frame) {
-            std::vector<State> next;
-            for(const auto& state:states)for(float weight:{1.f,3.f}) {
-                GPUGiReservoir fresh{};auto sample=secondary();sample.flags|=GI_PROPOSAL_VALID;
-                giAddCandidate(fresh,sample,weight*0.5f,0.5f,0);giFinalize(fresh);
-                if(!state.r.M || state.drop) {next.push_back({fresh,state.probability*0.5,false});continue;}
-                const u32 m=std::min(state.r.M,2u);
-                const double oldWeight=double(state.r.target)*state.r.W*m;
-                const double chooseOld=oldWeight/(oldWeight+weight);
-                for(bool selectedOld:{false,true}) {
-                    auto merged=fresh;
-                    giMerge(merged,state.r,state.r.target,true,selectedOld?0.f:0.999999f,2);
-                    giFinalize(merged);
-                    next.push_back({merged,state.probability*0.5*(selectedOld?chooseOld:1-chooseOld),dropAfterOldWins&&selectedOld});
-                }
-            }
-            states=std::move(next);
-        }
-        double mean=0,probability=0;
-        for(const auto& state:states) {mean+=state.probability*state.r.target*state.r.W;probability+=state.probability;}
-        CHECK(probability==doctest::Approx(1));return mean;
-    };
-    CHECK(expectation(false)==doctest::Approx(2).epsilon(1e-6));
-    CHECK(expectation(true)==doctest::Approx(182666318.0/91265265.0).epsilon(1e-6));
 }
 
 
