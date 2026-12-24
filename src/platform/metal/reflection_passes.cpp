@@ -63,7 +63,6 @@ struct ReflectionPasses::Impl {
     LaunchOptions options;const u32 sourceFlags;const ReflectionWork work;DenoisePasses denoise;ShadowPasses::Frame frame{};u64 graphVersion=1,pixels=0,sceneEpoch=0;u32 probeGeneration=1,lastPipelineGeneration=~0u;
     const bool custom=options.lightingDenoise==LightingDenoiseMode::Custom;
     bool probeDirty=true,rtReflection=false,rtAO=false,rtCapture=false,probePlacementDirty=true,probePlaced=false;u64 staticStructure=0,lastSignalEpoch=~u64{0};
-    std::string source="analytic-environment";
     u64 geometryEpoch=0,instanceRevision=0,nodeRevision=0,materialRevision=0,motionRevision=0;
     struct GeometryContent {u64 scene,structure,rtGeometry,instances,nodes,materials,motion,pipeline;bool operator==(const GeometryContent&)const=default;};
     GeometryContent lastGeometry{};bool geometryKnown=false;
@@ -204,7 +203,6 @@ struct ReflectionPasses::Impl {
                     const size_t at=(size_t(y)*ProbeSide+x)*4;for(u32 k=0;k<3;++k)rgba[at+k]=L[k];rgba[at+3]=0;}} // alpha: no emission (F13.1)
             uploadFace(face,rgba);}
         auto zeroSlice=c.stagingAllocate(16);std::memset(zeroSlice.cpu,0,16);auto* zeroTarget=dummyTexture;c.enqueueUpload([zeroSlice,zeroTarget](MTL4::ComputeCommandEncoder* e){e->copyFromBuffer(zeroSlice.buffer,zeroSlice.offset,16,16,MTL::Size::Make(1,1,1),zeroTarget,0,0,MTL::Origin::Make(0,0,0));});c.flushUploads();
-        source=options.reflectionCaptureProbe?(rt?"actual-scene-rt":"actual-static-raster-unshadowed"):options.reflectionProbePath.empty()?"analytic-environment":"cooked-linear-pfm";
         probeDirty=work.probe;sceneEpoch=0;denoise.invalidateAll("F13 scene load");++graphVersion;
     }
     void reserve(){const u64 count=u64(frame.backingWidth)*frame.backingHeight;if(count<=pixels)return;pixels=count;
@@ -245,7 +243,6 @@ struct ReflectionPasses::Impl {
                 if(!probeDirty)++graphVersion;probeDirty=true;probe.generation=++probeGeneration;}
             sceneEpoch=f.scene;lastSignalEpoch=signalEpoch;lastPipelineGeneration=p.generation();
         }
-        source=options.reflectionCaptureProbe?(rtCapture?"actual-scene-rt":"actual-static-raster-unshadowed"):options.reflectionProbePath.empty()?"analytic-environment":"cooked-linear-pfm";
         params={};std::memcpy(params.viewProjection,f.constants.viewProjection,64);const auto inverse=glm::inverse(glm::make_mat4(f.constants.viewProjection));std::memcpy(params.inverseViewProjection,glm::value_ptr(inverse),64);
         std::memcpy(params.view,f.constants.view,64);std::memcpy(params.cameraPosition,f.constants.cameraPosition,16);
         params.width=f.width;params.height=f.height;params.frameIndex=u32(f.index);params.maxDistance=settings.maxDistance;params.ssrThickness=settings.ssrThickness;
@@ -567,5 +564,7 @@ std::string ReflectionPasses::completedSignalCheckpoint(u32 slot,u32 signal)cons
     if(signal==DENOISE_SIGNAL_DI&&impl_->slots.at(slot).skipLocalDenoise)return {};
     return impl_->denoise.completedCheckpoint(slot,signal);
 }
-const char* ReflectionPasses::probeSource()const{return impl_->source.c_str();}
+const char* ReflectionPasses::probeSource()const{const auto& i=*impl_;const auto& o=i.options;
+    if(i.work.probe&&o.reflectionCaptureProbe)return i.rtCapture?"actual-scene-rt":"actual-static-raster-unshadowed";
+    return i.work.probe&&!o.reflectionProbePath.empty()?"cooked-linear-pfm":"analytic-environment";}
 } // namespace phosphor
