@@ -375,10 +375,10 @@ TEST_CASE("the reference diagnostics filter the cached strides with the generic 
 TEST_CASE("the revision of each denoised signal covers the scene, the geometry and the light it depends on") {
     const auto reflection = test::source::compactCode("src/platform/metal/reflection_passes.cpp");
     CHECK(test::source::eachOnce(reflection, {
-        "denoise.prepareFrame(frame,{.revisions={geometryEpoch+direct.lightRevision(),geometryEpoch+giRevision,specularEpoch,geometryEpoch},",
+        "constu64specular=f.scene+store.structureVersion()+materialRevision+p.generation();",
+        "constu64geometry=specular+geometryRevision+(rt?rt->geometryRevision():0);",
+        "denoise.prepareFrame(frame,{.revisions={geometry+direct.lightRevision(),geometry+giRevision,specular,geometry},",
         ".localLights=!direct.emptyLocalLighting(),",
         ".signalEpoch=signalEpoch}",
-        "GeometryContentcontent{{f.scene,store.structureVersion(),materialRevision,p.generation()},rt?rt->geometryRevision():0,instanceRevision,nodeRevision,motionRevision};",
-        "specularEpoch+=lastContent.specular!=content.specular;geometryEpoch+=lastContent!=content;lastContent=content;",
     }));
 }
