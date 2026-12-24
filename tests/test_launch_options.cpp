@@ -211,6 +211,17 @@ TEST_CASE("a per-frame GPU report without GPU timing is refused before the run")
     CHECK(parse({"--report", "r.json", "--frames", "1", "--no-gpu-timing"}, o, err));
 }
 
+TEST_CASE("a corruption whose check never runs is refused") {
+    LaunchOptions o;
+    std::string err;
+    CHECK_FALSE(parse({"--debug-gpu-scene-corrupt", "delta"}, o, err));
+    CHECK(err.find("requires --debug-gpu-scene N") != std::string::npos);
+    CHECK(parse({"--debug-gpu-scene-corrupt", "delta", "--debug-gpu-scene", "1"}, o, err));
+    CHECK_FALSE(parse({"--geometry-path", "mesh", "--debug-meshlets-corrupt", "id"}, o, err));
+    CHECK(err.find("requires --debug-meshlets N") != std::string::npos);
+    CHECK(parse({"--geometry-path", "mesh", "--debug-meshlets-corrupt", "id", "--debug-meshlets", "1"}, o, err));
+}
+
 TEST_CASE("an output that a memory self-test would never write is refused") {
     LaunchOptions o;
     std::string err;
@@ -579,7 +590,7 @@ TEST_CASE("launch options: F5 scene switches") {
                                      {"command", SceneCorruption::Command},
                                      {"touch", SceneCorruption::Touch},
                                      {"extension", SceneCorruption::Extension}}) {
-        REQUIRE(parse({"--debug-gpu-scene-corrupt", text}, o, err));
+        REQUIRE(parse({"--debug-gpu-scene", "1", "--debug-gpu-scene-corrupt", text}, o, err));
         CHECK(o.debugGpuSceneCorrupt == kind);
     }
 }
@@ -777,7 +788,7 @@ TEST_CASE("launch options: F6 accepted values") {
     for (const auto& [text, kind] : {std::pair<const char*, MeshletCorruption>{"id", MeshletCorruption::Id},
                                      {"depth", MeshletCorruption::Depth},
                                      {"count", MeshletCorruption::Count}}) {
-        REQUIRE(parse({"--geometry-path", "mesh", "--debug-meshlets-corrupt", text}, o, err));
+        REQUIRE(parse({"--geometry-path", "mesh", "--debug-meshlets", "1", "--debug-meshlets-corrupt", text}, o, err));
         CHECK(o.debugMeshletsCorrupt == kind);
     }
     for (const auto& [text, view] : {std::pair<const char*, MeshletDebugView>{"none", MeshletDebugView::None},

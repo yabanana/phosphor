@@ -1317,6 +1317,15 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     }
     // F16 ticket 03: every "refused when" row of the F16 options and the capture-signal refusals (options/launch_options_f16.cpp).
     if (!validateF16Options(out, particlesGiven, error)) return false;
+    // These corruptions act only in the frames of their check.
+    if (out.debugGpuSceneCorrupt != SceneCorruption::None && out.debugGpuScene == 0) {
+        error = "--debug-gpu-scene-corrupt requires --debug-gpu-scene N";
+        return false;
+    }
+    if (out.debugMeshletsCorrupt != MeshletCorruption::None && out.debugMeshlets == 0) {
+        error = "--debug-meshlets-corrupt requires --debug-meshlets N";
+        return false;
+    }
     if (out.transientTest || out.memoryStress > 0) {
         for (const std::string* const output :
              {&out.reportPath, &out.reportFramesPath, &out.frameTracePath, &out.capturePath, &out.captureSequence, &out.captureLinear,

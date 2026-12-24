@@ -302,9 +302,8 @@ bool SelfChecks::finish() const {
         std::printf("%s\n", line.c_str());
         allRan = false;
     };
-    // These corruptions act only in the frames of their check: asking for one asks for the check.
-    require("gpu-scene", options_.debugGpuScene > 0 || options_.debugGpuSceneCorrupt != SceneCorruption::None, scene_.checks);
-    require("meshlets", options_.debugMeshlets > 0 || options_.debugMeshletsCorrupt != MeshletCorruption::None, meshlets_.checks);
+    require("gpu-scene", options_.debugGpuScene > 0, scene_.checks);
+    require("meshlets", options_.debugMeshlets > 0, meshlets_.checks);
     require("rt", options_.debugRt > 0, rt_.checks);
     require("lighting", options_.debugLighting > 0, lighting_.checks);
     require("visibility", options_.debugVisibility, modules_.visibility ? modules_.visibility->checkCount() : 0);

@@ -64,7 +64,7 @@ const std::vector<AcceptCase>& acceptTable() {
         // F16.43 (G43b review item 1): stack-raster needs a lighting receiver (the explicit form it reverts)
         {"debug-transparency-corrupt stack-raster", {"--debug-transparency-corrupt", "stack-raster", "--render-path", "visibility", "--ao", "gtao"}},
         {"debug-transparency-indexed", {"--debug-transparency-indexed", "--render-path", "visibility"}},
-        {"debug-meshlets-corrupt tcount", {"--debug-meshlets-corrupt", "tcount", "--render-path", "visibility"}},
+        {"debug-meshlets-corrupt tcount", {"--debug-meshlets-corrupt", "tcount", "--debug-meshlets", "1", "--render-path", "visibility"}},
         {"debug-particles", {"--debug-particles", "8", "--frames", "8", "--fixed-timestep"}},
         {"debug-particles-corrupt skip-group", {"--debug-particles-corrupt", "skip-group"}},
         {"debug-particles-dump", {"--debug-particles-dump", "dumpdir", "--debug-particles", "8", "--frames", "8", "--fixed-timestep"}},
@@ -457,14 +457,14 @@ TEST_CASE("F16 03: each corruption value parses to the index constant (shared pa
     CHECK(o.debugOpaqueDepthCorrupt == OPAQUE_DEPTH_CORRUPT_MESHLET_DEPTH);
     CHECK(OPAQUE_DEPTH_CORRUPT_MESHLET_DEPTH == 1);
     // tcount: the existing option's new value, stored in the enum appended at the end.
-    REQUIRE(parseArgs({"--debug-meshlets-corrupt", "tcount", "--render-path", "visibility"}, o, error));
+    REQUIRE(parseArgs({"--debug-meshlets-corrupt", "tcount", "--debug-meshlets", "1", "--render-path", "visibility"}, o, error));
     CHECK(o.debugMeshletsCorrupt == MeshletCorruption::TCount);
     CHECK(static_cast<u32>(MeshletCorruption::TCount) == 4);
     CHECK_FALSE(parseArgs({"--debug-meshlets-corrupt", "bogus"}, o, error)); // negative control
     CHECK(error.find("tcount") != std::string::npos);
     // ocount (F16 closure, OIT5 review R1): the order ICB guard's negative control, appended after tcount.
     CHECK(error.find("ocount") != std::string::npos);
-    REQUIRE(parseArgs({"--debug-meshlets-corrupt", "ocount", "--geometry-path", "mesh"}, o, error));
+    REQUIRE(parseArgs({"--debug-meshlets-corrupt", "ocount", "--debug-meshlets", "1", "--geometry-path", "mesh"}, o, error));
     CHECK(o.debugMeshletsCorrupt == MeshletCorruption::OCount);
     CHECK(static_cast<u32>(MeshletCorruption::OCount) == 5);
     CHECK_FALSE(parseArgs({"--debug-meshlets-corrupt", "ocount"}, o, error)); // needs the mesh path, as every value
