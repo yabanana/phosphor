@@ -109,7 +109,7 @@ TEST_CASE("RF 71: a restart of the per-pass statistics is returned as partial") 
     begin(r, 3, 10);
     BenchReport report;
     report.gpuTiming = true;
-    for (u32 i = 0; i < 10; ++i) r.addFrame({});
+    for (u32 i = 0; i < 10; ++i) r.addFrame({}, std::nullopt);
 
     SUBCASE("no restart: every measured frame") {
         for (u64 frame = 0; frame < 16; ++frame) passTimes(r, frame);
@@ -135,13 +135,13 @@ TEST_CASE("a switch belongs to the first recorded frame after it") {
     begin(r, 0, 60);
     FrameRecord light;
     light.cpuMs = 1.0f;
-    for (u32 i = 0; i < 30; ++i) r.addFrame(light);
+    for (u32 i = 0; i < 30; ++i) r.addFrame(light, std::nullopt);
     // The iteration that switched got no drawable: the next one starts with no flag and records its slow frame.
     r.frameFlags = 0;
     FrameRecord loading = light;
     loading.cpuMs = 50.0f;
     r.addFrame(loading, SwitchRecord{});
-    for (u32 i = 31; i < 60; ++i) r.addFrame(light);
+    for (u32 i = 31; i < 60; ++i) r.addFrame(light, std::nullopt);
 
     CHECK((r.trace().frames()[30].flags & FrameBenchSwitch) != 0u);
     CHECK(r.trace().switches()[0].frame == 30);
@@ -158,8 +158,8 @@ TEST_CASE("RF 71: closing summarises the samples and attaches the GPU frame time
     record.cpuMs   = 3.0f;
     record.waitMs  = 1.0f;
     r.frameFlags   = FrameResize;
-    r.addFrame(record);
-    r.addFrame(record);
+    r.addFrame(record, std::nullopt);
+    r.addFrame(record, std::nullopt);
     CHECK(r.trace().frames()[1].flags == FrameResize);
     float next = 0.0f;
     for (std::vector<float>* v : sampleVectors(r)) *v = {++next}; // a distinct value each

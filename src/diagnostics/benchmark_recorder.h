@@ -75,7 +75,7 @@ public:
 
     /// One measured CPU frame, its flags taken here.  `shown` is the switch it is the first to show: the iteration that
     /// performed one may have had no drawable, so the record and its flag are tied to a frame only here.
-    void addFrame(FrameRecord record, const std::optional<SwitchRecord>& shown = std::nullopt);
+    void addFrame(FrameRecord record, const std::optional<SwitchRecord>& shown);
     [[nodiscard]] u32 frameCount() const { return static_cast<u32>(trace_.frames().size()); }
     [[nodiscard]] const FrameTrace& trace() const { return trace_; }
 
