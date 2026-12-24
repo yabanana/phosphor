@@ -521,10 +521,9 @@
   "testsNow": "LC_ALL=C .../phosphor_tests -tc=\"tlsf: randomized*\" -> 1 case, 275712 assertions, passed",
   "reviews": "1 combined review at cb17be33: changes (1 important on header comments, 1 minor). 3313056e changes comments only and was not judged Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
   "finalRevisionReviewed": "yes",
-  "device": "RF16-1 re-evaluated from build/links/g16/06-1.log and 16-1.log: parent '31 31', candidate '0 0', validation enabled, no message, EXIT 0. RF16-2 from the raw reports: heap excess 4,691,123,686 B -> 264,920,550 B, reduction 4,426,203,136 B, about 4,221 MiB (threshold 3,000, met); default configuration unchanged at 563,511,296 B in both. RF16-3: manifest link 16 changed 5 report.json (gpu_allocations) and no image, but the two configurations of RF16-2 were never captured as images and no flip-byte control is recorded",
+  "device": "RF16-1 re-evaluated from build/links/g16/06-1.log and 16-1.log: parent '31 31', candidate '0 0', validation enabled, no message, EXIT 0. RF16-2 from the raw reports: heap excess 4,691,123,686 B -> 264,920,550 B, reduction 4,426,203,136 B, about 4,221 MiB (threshold 3,000, met); default configuration unchanged at 563,511,296 B in both. RF16-3: manifest link 16 changed 5 report.json (gpu_allocations) and no image, but the two configurations of RF16-2 were never captured as images and no flip-byte control is recorded Recovered on 2026-12-24: RF16-3 at 1920x1080 with ReSTIR DI and GI, and in the default configuration: 0 pixels against the parent; one flipped bit in the file is reported as 1 pixel.",
   "limits": "gates.md has no row for 16; the numbers are in commit 5ba4dbf3 and in the raw logs. The rerun of tools/f16_guide_allocations.py is not recorded",
   "missing": [
-   "RF16-3 on the two large-resource configurations, with the flip-byte control",
    "rerun of tools/f16_guide_allocations.py",
    "a row in gates.md"
   ],
@@ -679,7 +678,7 @@
   "testsNow": "-tc=\"rf.20.*\": 3 cases, 10060 assertions, all passed.",
   "reviews": "One reviewer, one round, on 4a61fa25: changes requested. The final commit 52be96f4 changes a header comment and tests; not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
   "finalRevisionReviewed": "yes",
-  "device": "RF20-1: only the collective identity link of batch-1, indexed path. The mesh-path captures and the control CULL_ROUNDING=1 were never run. RF20-2: run on the build of ticket 28a with API validation: GPU-SCENE 12 checks, 0 failures (indexed and mesh); MESHLETS 12 PASS; the corrupt id and command controls fail 12 of 12 with exit 1 (build/links/gates/mid/*.log, gates.md:29). Recovered on 2026-12-23: all eight benches on the mesh path, the last build without the ticket against the first with it: 0 pixels. Control of the culling: half the radius changes 54,842 pixels. The planned control (CULL_ROUNDING 1) cannot change an image through the culling, but it moves the probe volume of an animated scene with DDGI; it was run only on a scene that does not move. Matrix of 2026-12-24: the wider sphere moves the last digit of DDGI in the 8 scenes with a moving panel (18,509 pixels, at most 2.2e-6 on values of 0.28; found by bisection of batch 1). Without DDGI: 0 pixels.",
+  "device": "RF20-1: only the collective identity link of batch-1, indexed path. The mesh-path captures and the control CULL_ROUNDING=1 were never run. RF20-2: run on the build of ticket 28a with API validation: GPU-SCENE 12 checks, 0 failures (indexed and mesh); MESHLETS 12 PASS; the corrupt id and command controls fail 12 of 12 with exit 1 (build/links/gates/mid/*.log, gates.md:29). Recovered on 2026-12-23: all eight benches on the mesh path, the last build without the ticket against the first with it: 0 pixels. Control of the culling: half the radius changes 54,842 pixels. The planned control (CULL_ROUNDING 1) cannot change an image through the culling, but it moves the probe volume of an animated scene with DDGI; it was run only on a scene that does not move. Matrix of 2026-12-24: the wider sphere moves the last digit of DDGI in the 8 scenes with a moving panel (18,509 pixels, at most 2.2e-6 on values of 0.28; found by bisection of batch 1). Without DDGI: 0 pixels. Recovered on 2026-12-24: sun with cascades, cost-glass-pane/volume=1: 9 pixels, at most 1.7e-04. The bisection over 24 merges stops at this ticket; the mechanism was not isolated.",
   "limits": "RF20-2 was measured on a later build, not on the ticket merge. cull_math.h and meshlet_cull_math.h have no later commits, so the result still applies to the head's formula. The rounding constant is empirical, not derived from an error bound.",
   "missing": [
    "the control CULL_ROUNDING 1 on an animated scene with DDGI"
@@ -1620,10 +1619,9 @@
   "testsNow": "1 case selected, 1 passed, 2 assertions. rg finds no MTLFXTemporalDenoised or metalfx_denoise in src, shaders or cmake.",
   "reviews": "1 reviewer, 1 round: changes on cd1c2d2572b6b07a3195b89bc6b74b5d2150ee8f. The fix 106573c6 (14 files, post_processor, reflection passes, transparency maths, shader) and the merge resolution b49eff65 were not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
   "finalRevisionReviewed": "yes",
-  "device": "RF53-1, RF53-2, RF53-3, RF53-4: never run. No gate script or log contains --upscaler temporal, reactive-off or archive_check, and no METALFX-LIFETIME line exists in any run. Indirect evidence only: batch6 identity equal over the ticket 07 list, and 0 archive misses in its PIPELINES lines. Recovered on 2026-12-23: RF53-1, the parent with metalfx against the candidate with custom: 0 pixels, still and moving; control with the denoiser off, 511,542 pixels on the moving scene (0 on the still one, which has no signal to filter). RF53-2, glass room with a moving camera: 0 pixels with the native and with the temporal upscaler; control reactive-off, 155,897 pixels. RF53-3, tools/archive_check.sh at e6f50c8d: every scenario run passes, the stale archive reports 2 misses; the foreign-OS scenario is skipped because it needs an artefact from CI. RF53-4: METALFX-LIFETIME PASS, retained 0 unknown 0 on MetalFX 41.1.",
+  "device": "RF53-1, RF53-2, RF53-3, RF53-4: never run. No gate script or log contains --upscaler temporal, reactive-off or archive_check, and no METALFX-LIFETIME line exists in any run. Indirect evidence only: batch6 identity equal over the ticket 07 list, and 0 archive misses in its PIPELINES lines. Recovered on 2026-12-23: RF53-1, the parent with metalfx against the candidate with custom: 0 pixels, still and moving; control with the denoiser off, 511,542 pixels on the moving scene (0 on the still one, which has no signal to filter). RF53-2, glass room with a moving camera: 0 pixels with the native and with the temporal upscaler; control reactive-off, 155,897 pixels. RF53-3, tools/archive_check.sh at e6f50c8d: every scenario run passes, the stale archive reports 2 misses; the foreign-OS scenario is skipped because it needs an artefact from CI. RF53-4: METALFX-LIFETIME PASS, retained 0 unknown 0 on MetalFX 41.1. Recovered on 2026-12-24: RF53-4 control: the SDK reduction ends with 8 live scalers of 8 and exit 1; with the self-reference released, 0 and exit 0. The engine at 53dae73b with resizes: PASS, retained 0, unknown 0, MetalFX 41.1.",
   "limits": "The temporal upscaler, which shares the scaler lifetime code with what was removed, has not been exercised on the device since the removal. Residue in tools: tools/f16_reactive_check.py:68 (key reactive-pane-denoised, gated, tools/f16_keys/20a.py:19) still passes --lighting-denoise metalfx --metalfx-native-diagnostic, which the parser now refuses; its Python test passes because it only freezes the command. tools/f16_keys/27.py:73 still copies denoise_fallback, which the report no longer writes (value None). Ticket 53b:102 leaves these to ticket 98, which does not exist yet.",
   "missing": [
-   "RF53-4 control: the SDK reduction that keeps the scaler alive, not run again",
    "a recorded status for the reactive-pane-denoised key"
   ],
   "status": "integrated, evidence incomplete"
@@ -1803,10 +1801,9 @@
   "testsNow": "-tc=\"rf.57.*\": 2 cases, 145 assertions, passed.",
   "reviews": "1 reviewer, on 89ede3e7, which is the final candidate. Verdict accept with 4 minor findings; no fix recorded. Two reviewers, behaviour and design, read the final revision again on 2026-12-24: both approve.",
   "finalRevisionReviewed": "yes",
-  "device": "RF57-1 (volume corpus, including a light count that is not a power of two) and RF57-2 (memory bytes): never run, no record found. Only the batch-1 identity link exists: it changed f16/grid-sky.json and f16/sponza-d2.json and no image. Recovered on 2026-12-23: sky, fog, clouds and all three, before and after: 0 pixels. Memory with half-rate clouds at 1920x1080: 74,649,600 bytes fewer in RenderTargets, exactly the number in the ticket; the parent build is the control. Control of RF57-1: another unit of the fog light changes 4,760,732 pixels.",
+  "device": "RF57-1 (volume corpus, including a light count that is not a power of two) and RF57-2 (memory bytes): never run, no record found. Only the batch-1 identity link exists: it changed f16/grid-sky.json and f16/sponza-d2.json and no image. Recovered on 2026-12-23: sky, fog, clouds and all three, before and after: 0 pixels. Memory with half-rate clouds at 1920x1080: 74,649,600 bytes fewer in RenderTargets, exactly the number in the ticket; the parent build is the control. Control of RF57-1: another unit of the fog light changes 4,760,732 pixels. Recovered on 2026-12-24: RF57-1 with fog and 7, 1000 and 1024 local lights: 0 pixels before and after. Control --debug-volume-corrupt light: 195,034 pixels in each.",
   "limits": "The 1/n selection of the fog light may round differently under fast math when the light count is not a power of two; no device evidence covers it. docs/implementation/F14-CONTRACT.md still describes the removed alias table (:26, :31, :90), and the guard the reviewer called dead is still in shaders/fog.metal near :43.",
   "missing": [
-   "RF57-1 on the volume corpus, with a light count that is not a power of two",
    "Correction of F14-CONTRACT.md"
   ],
   "status": "integrated, evidence incomplete"
@@ -1920,11 +1917,10 @@
   "testsNow": "-tc=\"rf.60a.*\": 2 cases, 14 assertions, passed.",
   "reviews": "2 rounds, one reviewer each: on af1e3cdd, verdict changes (a test read a destroyed temporary); on f5089786, the final candidate, verdict accept with 2 minor findings. Two reviewers, behaviour and design, read the final revision again on 2026-12-24: both approve.",
   "finalRevisionReviewed": "yes",
-  "device": "RF60a-1 ran (batch4 against batch5, forced overflow with ReSTIR and CSM): 1 image pair identical, both exit 1 as expected, API validation on, no validation message; hash recomputed now. Its control (keys cleared to 0), RF60a-2 (texture names in the dumps) and RF60a-3 (time and heap) have no record. Recovered on 2026-12-23: the planned control is wrong. Keys cleared to 0 change no image, because an overflow frame draws the whole scene through the fallback and an uncovered pixel gets an invalid surface either way. The effect is in the state check: with --debug-lighting 1 the build prints 31 FAIL lines, the unchanged one none. Skipping the receiver pack changes 427,445 pixels, so the images do depend on the keys.",
+  "device": "RF60a-1 ran (batch4 against batch5, forced overflow with ReSTIR and CSM): 1 image pair identical, both exit 1 as expected, API validation on, no validation message; hash recomputed now. Its control (keys cleared to 0), RF60a-2 (texture names in the dumps) and RF60a-3 (time and heap) have no record. Recovered on 2026-12-23: the planned control is wrong. Keys cleared to 0 change no image, because an overflow frame draws the whole scene through the fallback and an uncovered pixel gets an invalid surface either way. The effect is in the state check: with --debug-lighting 1 the build prints 31 FAIL lines, the unchanged one none. Skipping the receiver pack changes 427,445 pixels, so the images do depend on the keys. Recovered on 2026-12-24: RF60a-2: a common frame declares none of the five textures and a forced overflow declares them all; the parent build declares all five in the common frame.",
   "limits": "The ticket allows steps 2 and 3 to be merged only with a measured gain, and no isolated measurement exists: the batch5 link shows lower heap and DRAM figures for several tickets together.",
   "missing": [
-   "RF60a-3: time and heap of this ticket alone, which was the condition for merging steps 2 and 3",
-   "RF60a-2: the texture names in the dumps"
+   "RF60a-3: time and heap of this ticket alone, which was the condition for merging steps 2 and 3"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -1977,10 +1973,10 @@
   "testsNow": "-tc=\"rf.61.*\": 3 cases, 126 assertions, passed.",
   "reviews": "1 reviewer, on 780e024a, verdict changes (4 important findings, reported fixed). The fix fafdc393 was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
   "finalRevisionReviewed": "yes",
-  "device": "RF61-1 and RF61-2: never run, no record found. Only the batch-1 identity link exists, which changed no image.",
+  "device": "RF61-1 and RF61-2: never run, no record found. Only the batch-1 identity link exists, which changed no image. Recovered on 2026-12-24: RF61-1 and RF61-2: the activation and route scenarios, and the activation scenario with the union pipelines delayed by 50 ms: same gate lines before and after, 0 pixels, exit 0. The delay control does not discriminate: held-frames is 1 with and without the delay.",
   "limits": "The target of fewer lines was missed: src grew by 142 and lost 94 lines, as recorded.",
   "missing": [
-   "RF61-1 and RF61-2"
+   "RF61-1 control: held frames greater than 0 with the delayed union pipelines"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -2036,11 +2032,11 @@
   "testsNow": "-tc=\"rf.63.*\": 2 cases, 19 assertions, passed.",
   "reviews": "1 reviewer, on 9a486f29, verdict changes (5 findings addressed, one only partly). The fix f506e763 also shrank GPUShadowParams from 872 to 864 bytes (gpu_types.h:930) and was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
   "finalRevisionReviewed": "yes",
-  "device": "RF63-1 ran (batch4 against batch5): 5 image pairs identical, exit 0, API validation on, no validation message; hashes recomputed now. The glass images with CSM and with RT are the same picture, so that part does not test the sun source. The two transmission-thin-volume runs were rejected for invalid arguments on both builds and gates.md does not say so. RF63-2 (memory, expected -66,355,200 bytes) and the p50 of \"Solar temporal moments\" asked by the reviewer: never run, no record found. Recovered on 2026-12-23: moving-sun at 1920x1080, before and after: 0 pixels with CSM and with RT; the RayTracing category loses exactly 66,355,200 bytes, as the ticket states (2 x 16 bytes x 1920 x 1080).",
+  "device": "RF63-1 ran (batch4 against batch5): 5 image pairs identical, exit 0, API validation on, no validation message; hashes recomputed now. The glass images with CSM and with RT are the same picture, so that part does not test the sun source. The two transmission-thin-volume runs were rejected for invalid arguments on both builds and gates.md does not say so. RF63-2 (memory, expected -66,355,200 bytes) and the p50 of \"Solar temporal moments\" asked by the reviewer: never run, no record found. Recovered on 2026-12-23: moving-sun at 1920x1080, before and after: 0 pixels with CSM and with RT; the RayTracing category loses exactly 66,355,200 bytes, as the ticket states (2 x 16 bytes x 1920 x 1080). Recovered on 2026-12-24: lit-shadow-half, CSM and RT: 0 pixels before and after; without shadows 131,219 and 129,160 pixels differ. The two glass scenes used before do not depend on the sun shadow, so they prove nothing for this gate.",
   "limits": "The gain of the smaller records was not measured. No valid recorded run covers a volume that transmits the sun.",
   "missing": [
-   "A valid glass or volume scene where the sun changes the image, with CSM and with RT",
-   "The p50 of \"Solar temporal moments\" on Sponza for the scalar 64, scalar 48 and RGB 64 layouts"
+   "The p50 of \"Solar temporal moments\" on Sponza for the scalar 64, scalar 48 and RGB 64 layouts",
+   "A glass or volume scene where the sun shadow changes the image"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -2061,11 +2057,10 @@
   "testsNow": "No doctest exists for this ticket, so no case was selected. The pragma is present at the head; this check compiles only in the Metal app, not in the portable binary, and the experiment was not repeated.",
   "reviews": "1 reviewer, on 3c7056a6, verdict changes (lobeActive did not advance a version). The fix b8ade3ed changes that behaviour and was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
   "finalRevisionReviewed": "yes",
-  "device": "RF70-1, RF70-2 and the graph dump comparison for lobeActive: never run, no record found. Only the batch-1 identity link exists, which changed no image. Recovered on 2026-12-23: RF70-1. In the 13 cases that keep a frame trace, the frames that compile the graph are the same before and after. Control with --resize-every 10: frames 0, 10, 20 and 30 in both builds.",
+  "device": "RF70-1, RF70-2 and the graph dump comparison for lobeActive: never run, no record found. Only the batch-1 identity link exists, which changed no image. Recovered on 2026-12-23: RF70-1. In the 13 cases that keep a frame trace, the frames that compile the graph are the same before and after. Control with --resize-every 10: frames 0, 10, 20 and 30 in both builds. Recovered on 2026-12-24: RF70-2: the passes in the dump of a cached graph and of a forced dump are the same, apart from the capture pass that the forced run asks for (39 and 40 passes at 53dae73b, 55 and 56 before).",
   "limits": "A behaviour change went into the last fix with no test, no review and no device run of its own.",
   "missing": [
-   "A test or device run that shows the graph is rebuilt when lobeActive switches, with a control that fails without the bump",
-   "RF70-2: the names in the dump of a cached graph against a forced dump"
+   "A test or device run that shows the graph is rebuilt when lobeActive switches, with a control that fails without the bump"
   ],
   "status": "integrated, evidence incomplete"
  },
@@ -2152,10 +2147,9 @@
   "testsNow": "-tc=\"rf.73.*\": 1 case, 3 assertions, passed. python3 -I tools/test_f16_activation_gate.py: 71 tests, OK.",
   "reviews": "1 reviewer, on 7c430013, verdict changes (3 important findings, reported fixed). The fix 721c50f5 was not judged again. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: both approve.",
   "finalRevisionReviewed": "yes",
-  "device": "RF73-1 (activation rigs, gate lines, control with the gate off): never run, no record found. Only the batch-1 identity link exists, which changed no image.",
+  "device": "RF73-1 (activation rigs, gate lines, control with the gate off): never run, no record found. Only the batch-1 identity link exists, which changed no image. Recovered on 2026-12-24: RF73-1: activation-toggle, route-toggle and route-toggle with blend: same gate lines before and after, 0 pixels, exit 0. Control --debug-transparency-corrupt blend-gate-off: the gate lines change.",
   "limits": "The BLEND-GATE-LAG line has no rig that produces it, so the gate as planned cannot cover it.",
   "missing": [
-   "RF73-1 with the control that turns the gate off",
    "A rig or a written limit for BLEND-GATE-LAG"
   ],
   "status": "integrated, evidence incomplete"
@@ -2698,10 +2692,9 @@
   "testsNow": "No CPU test exists for this ticket, so nothing was selected.",
   "reviews": "1 reviewer on bd6d9742, the final candidate: accept, 1 minor finding (redundant 'running_ &&'). Two reviewers, behaviour and design, read the final revision again on 2026-12-24: both approve.",
   "finalRevisionReviewed": "yes",
-  "device": "RF92-1: link batch2a (with 75), 0 of 76 files changed. All cases end with EXIT 0 except meshlet-overflow, whose expected exit is 1. Control: never run. Lost-drawable run: never run. Recovered on 2026-12-23: with frame(2 * simDt) 129,110 pixels differ. Lost drawables (one every 7 frames, API validation, fea36bd3): EXIT 0 and 60 measured frames.",
+  "device": "RF92-1: link batch2a (with 75), 0 of 76 files changed. All cases end with EXIT 0 except meshlet-overflow, whose expected exit is 1. Control: never run. Lost-drawable run: never run. Recovered on 2026-12-23: with frame(2 * simDt) 129,110 pixels differ. Lost drawables (one every 7 frames, API validation, fea36bd3): EXIT 0 and 60 measured frames. Recovered on 2026-12-24: control with frame(2 dt) repeated at 53dae73b on moving lights: 194,706 pixels, 0 between two runs of the same build. A build that stops at the first lost drawable measures 4 frames of 60.",
   "limits": "decisions.md D19 has no recorded owner outcome, and its default is 'Nessun lavoro sull'host' (no host work), while the ticket follows recommendation B. The merge differs from the automatic merge by one line of src/app/engine.cpp, not reviewed.",
   "missing": [
-   "Its mutant, which must stop at the first lost drawable",
    "Owner outcome for D19"
   ],
   "status": "integrated, evidence incomplete"
