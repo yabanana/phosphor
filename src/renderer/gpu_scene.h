@@ -112,7 +112,7 @@ public:
     /// (must pass validateMeshletOptions).  uploadMesh refuses a mesh that
     /// cooks into more than maxMeshletsPerMesh: a path that draws meshlets
     /// would silently drop the rest.  Both are kept across clear().
-    void setMeshletOptions(const MeshletBuildOptions& options, u32 maxMeshletsPerMesh = ~0u) {
+    void setMeshletOptions(const MeshletBuildOptions& options, u32 maxMeshletsPerMesh) {
         meshletOptions_     = options;
         maxMeshletsPerMesh_ = maxMeshletsPerMesh;
     }

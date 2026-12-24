@@ -294,7 +294,7 @@ TEST_CASE("rf.19.limit-accepted") {
 
 TEST_CASE("rf.19.indexed-accepts") {
     GpuScene scene;
-    scene.setMeshletOptions(oneTrianglePerMeshlet());
+    scene.setMeshletOptions(oneTrianglePerMeshlet(), ~0u);
 
     REQUIRE(uploadMeshlets(scene, MESHLET_MAX_PER_MESH + 1) == 0);
     CHECK(scene.meshInfos()[0].meshletCount == MESHLET_MAX_PER_MESH + 1);
