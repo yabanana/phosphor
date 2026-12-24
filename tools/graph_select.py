@@ -23,10 +23,13 @@ import argparse
 import glob
 import json
 import os
+import pathlib
 import statistics
 import subprocess
 import sys
-import gpu_lock
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import gpu_lock  # noqa: E402
 
 SCENARIO_NAMES = ["deferred", "forward-plus", "post-chain", "async-compute"]
 
