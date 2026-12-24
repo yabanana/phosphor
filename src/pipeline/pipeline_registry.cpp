@@ -148,7 +148,7 @@ void PipelineRegistry::post(const Completion& completion) {
     queue_.push_back(completion);
 }
 
-void PipelineRegistry::publish(const Completion& c, u32& changed) {
+void PipelineRegistry::publish(const Completion& c) {
     // Statistics: every completion, whatever happens to its object.
     stats_.compilerCalls += c.compilerCalls;
     stats_.compileMs += static_cast<double>(c.compileMs);
@@ -183,8 +183,7 @@ void PipelineRegistry::publish(const Completion& c, u32& changed) {
         e.object = c.object;
         e.final  = !c.fallback;
         ++stats_.swaps;
-        ++changed;
-    } else if (!current && ofReload && !c.fallback) {
+    } else if (ofReload && !c.fallback) {
         release(e.staged);
         e.staged = c.object;
     } else {
@@ -197,7 +196,7 @@ u32 PipelineRegistry::drain() {
         std::lock_guard<std::mutex> lock(mutex_);
         std::swap(queue_, drained_); // drained_ is empty here; both keep their capacity
     }
-    u32 changed = 0;
+    const u32 swapsBefore = stats_.swaps;
     // The delayed completions due at this frame drain (or whose entry a wait expedited) first,
     // in arrival order; the rest stay held.  Waits drain without advancing the frame, so they publish only expedited entries early.
     if (!delayed_.empty()) {
@@ -205,7 +204,7 @@ u32 PipelineRegistry::drain() {
         for (size_t i = 0; i < delayed_.size(); ++i) {
             const Delayed d = delayed_[i];
             const bool expedited = d.completion.handle < entries_.size() && entries_[d.completion.handle].expedited;
-            if (d.due <= frame_ || expedited) publish(d.completion, changed);
+            if (d.due <= frame_ || expedited) publish(d.completion);
             else delayed_[kept++] = d;
         }
         delayed_.resize(kept);
@@ -220,12 +219,12 @@ u32 PipelineRegistry::drain() {
                      static_cast<unsigned long long>(frame_ + delayFrames_));
             continue;
         }
-        publish(c, changed);
+        publish(c);
     }
     drained_.clear();
 
-    if (reloadPending()) commitReloadIfComplete(changed);
-    return changed;
+    if (reloadPending()) commitReloadIfComplete();
+    return stats_.swaps - swapsBefore;
 }
 
 u32 PipelineRegistry::beginGeneration() {
@@ -242,7 +241,7 @@ void PipelineRegistry::abandonReload() {
     pendingGeneration_ = generation_;
 }
 
-void PipelineRegistry::commitReloadIfComplete(u32& changed) {
+void PipelineRegistry::commitReloadIfComplete() {
     for (const Entry& e : entries_) {
         if (!(addedDuringReload(e) ? e.final : e.staged != nullptr)) return;
     }
@@ -254,7 +253,6 @@ void PipelineRegistry::commitReloadIfComplete(u32& changed) {
         e.staged     = nullptr;
         e.generation = pendingGeneration_;
         ++stats_.swaps;
-        ++changed;
     }
     generation_ = pendingGeneration_;
     ++stats_.reloads;

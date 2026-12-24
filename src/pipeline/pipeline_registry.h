@@ -191,9 +191,9 @@ private:
         return reloadPending() && e.generation == pendingGeneration_;
     }
     void release(void* object) const;
-    void publish(const Completion& c, u32& changed); // the statistics and the object of one completion (drain)
+    void publish(const Completion& c); // the statistics and the object of one completion (drain)
     void abandonReload();
-    void commitReloadIfComplete(u32& changed);
+    void commitReloadIfComplete();
 
     std::vector<Entry> entries_;
     std::unordered_map<PipelineKey, PipelineHandle> byKey_;
