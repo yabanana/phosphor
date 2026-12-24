@@ -13,7 +13,7 @@ usable when the sentinel does not move between the A runs.
   python3 -I tools/f15_costs.py run --out build/f15-costs/run [--only ITEM,...] [--replicas 3]
   python3 -I tools/f15_costs.py summarize --out DIR                    rebuild results.json + summary.md from the reports
 
-`run` takes the lock of tools/gpu_lock.py and refuses to start, or stops (exit 4), while another phosphor / soc_bench / f<N>_spike process runs.  The binary is only read.
+`run` takes the lock of tools/gpu_lock.py and refuses to start, or stops (exit 4), while another GPU process runs.  The binary is only read.
 """
 from __future__ import annotations
 

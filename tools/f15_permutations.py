@@ -5,7 +5,7 @@ Fixtures are the scenes of the committed manifests (shaders/material_classes/*.j
 an appended manifest -- chess, Khronos corpus -- is picked up the same way) and, for each of them, every key of
 tools/f15_check.py SCENARIOS that uses the scene (lighting variants exercise `visibility_lit_resolve`; a scene without a
 key runs the base-grid-sun command with the scene substituted).  Every GPU process runs serially under the shared
-verification lock (exit 3 when it is held or another phosphor/soc_bench/f*_spike runs: wait and retry, never kill).
+lock of tools/gpu_lock.py (exit 3 when it is held or another GPU process runs: wait and retry, never kill).
 
   harvest      --out DIR   one `--harvest-pipelines` run per fixture scene (binning on, archive ignored): DIR/<scene>.json,
                            then the targeted archive update is one command:

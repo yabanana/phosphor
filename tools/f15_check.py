@@ -2,12 +2,11 @@
 """F15.3 serial material-validation runner (decision 11 thresholds, fixed before any comparison).
 
 Plan mode (default) prints the exact capture and reference commands and writes
-`plan.json`.  `--run` captures every scenario SERIALLY (lock file plus a check
-that no other `phosphor`, `soc_bench` or `f*_spike` process runs), then
-evaluates.  `--evaluate` evaluates existing captures without launching a GPU
-process.  The reference is `tools/f15_reference.py` (glTF Appendix B, written
-from the specification; Mitsuba only casts rays), so evaluating needs
-Mitsuba and numpy:
+`plan.json`.  `--run` captures every scenario SERIALLY under the lock of
+tools/gpu_lock.py, then evaluates.  `--evaluate` evaluates existing captures
+without launching a GPU process.  The reference is `tools/f15_reference.py`
+(glTF Appendix B, written from the specification; Mitsuba only casts rays), so
+evaluating needs Mitsuba and numpy:
 
   uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f15_check.py ...
 

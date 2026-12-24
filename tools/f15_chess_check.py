@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """F15.1/F15.3 (ticket 20) chess fixture runner: back-light, side-light and shadow rigs on the pinned ABeautifulGame.
 
-Captures the declared rigs of `--material-scenario chess-*` (src/testbench/chess_fixture.*) SERIALLY (the lock file of
-tools/f15_check.py plus a check that no other `phosphor`, `soc_bench` or `f*_spike` runs), then evaluates with numpy only (no
-Mitsuba: the checks are monotonicity and ratio statistics inside masks of the rig's own geometry, not a comparison with a path
-tracer; the volumetric subsurface ground truth cannot represent these textured meshes, see fixtures/chess/README.md).
+Captures the declared rigs of `--material-scenario chess-*` (src/testbench/chess_fixture.*) SERIALLY under the lock of
+tools/gpu_lock.py, then evaluates with numpy only (no Mitsuba: the checks are monotonicity and ratio statistics inside masks of
+the rig's own geometry, not a comparison with a path tracer; the volumetric subsurface ground truth cannot represent these
+textured meshes, see fixtures/chess/README.md).
 
   uv run --offline --no-project --python 3.13 --with numpy python -I tools/f15_chess_check.py --run --expect green --gltf <ABeautifulGame.gltf>
 
