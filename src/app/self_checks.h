@@ -85,8 +85,8 @@ public:
     [[nodiscard]] bool submitted(const FrameObservation& frame, const CheckFrame& check);
     /// After the Hi-Z history of the frame is published: `history` is what the line reports.
     [[nodiscard]] bool checkMeshlets(const FrameObservation& frame, const HistoryRegistry::View& history);
-    /// The lighting checks of the frame that used `slot`, which has completed.
-    [[nodiscard]] bool slotCompleted(u32 slot);
+    /// The lighting checks of frame `frameIndex`, which used `slot` and has completed.
+    [[nodiscard]] bool slotCompleted(u32 slot, u64 frameIndex);
 
     void fillReport(BenchReport& report) const;
     // The summary lines of the end of a run, between the report's own lines.
@@ -120,11 +120,7 @@ private:
     u64 rtVisibilityCompared_ = 0, rtVisibilityMismatches_ = 0;
     std::vector<GPURtRay> rtRays_;
     std::vector<GPURtHit> rtHits_;
-    struct Slot {
-        u64  frame = 0;
-        bool reflections = false;
-    };
-    std::array<Slot, METAL_FRAMES_IN_FLIGHT> slots_{};
+    std::array<bool, METAL_FRAMES_IN_FLIGHT> reflections_{}; // per slot: its frame recorded the reflection passes
 };
 
 } // namespace phosphor

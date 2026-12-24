@@ -2025,7 +2025,7 @@ void Engine::onSceneCounters(u32 slot) {
         }
     }
     captures_->slotCompleted(slot);
-    if (!checks_->slotCompleted(slot)) exitCode_ = 1;
+    if (!checks_->slotCompleted(slot, slotFrame_[slot])) exitCode_ = 1;
     lastCounters_ = renderer_->counters(slot);
     bool overflowed = false; // the meshlet lists of a measured frame
     if (mesh_) {

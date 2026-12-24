@@ -54,7 +54,7 @@ SelfChecks::SelfChecks(MetalContext& context, const LaunchOptions& options, cons
 SelfChecks::~SelfChecks() = default;
 
 bool SelfChecks::submitted(const FrameObservation& frame, const CheckFrame& check) {
-    slots_[frame.slot] = {frame.index, check.reflections};
+    reflections_[frame.slot] = check.reflections;
     bool passed = true;
     if (check.scene) passed &= checkScene(frame, check);
     passed &= checkParticles(frame.presented);
@@ -240,17 +240,16 @@ bool SelfChecks::checkMeshlets(const FrameObservation& frame, const HistoryRegis
     return r.pass;
 }
 
-bool SelfChecks::slotCompleted(u32 slot) {
-    const Slot& recorded = slots_[slot];
+bool SelfChecks::slotCompleted(u32 slot, u64 frameIndex) {
     bool passed = true;
-    const bool reflectionPassed = !recorded.reflections || modules_.reflections->check(slot);
+    const bool reflectionPassed = !reflections_[slot] || modules_.reflections->check(slot);
     AtmospherePasses* atmosphere = modules_.atmosphere;
     const bool volumePassed = !atmosphere || atmosphere->consumeDiagnostics(slot);
     if (!reflectionPassed || !volumePassed) {
         ++lighting_.failures;
         passed = false;
     }
-    if (modules_.shadows && isCheckFrame(recorded.frame, options_.debugLighting)) {
+    if (modules_.shadows && isCheckFrame(frameIndex, options_.debugLighting)) {
         ++lighting_.checks;
         const bool pass = modules_.shadows->check(slot) && (!modules_.directLighting || modules_.directLighting->check(slot)) &&
                           (!modules_.gi || modules_.gi->check(slot)) && reflectionPassed && volumePassed &&
@@ -259,7 +258,7 @@ bool SelfChecks::slotCompleted(u32 slot) {
             if (reflectionPassed && volumePassed) ++lighting_.failures;
             passed = false;
         }
-        std::printf("LIGHTING check frame %llu | %s\n", static_cast<unsigned long long>(recorded.frame), pass ? "PASS" : "FAIL");
+        std::printf("LIGHTING check frame %llu | %s\n", static_cast<unsigned long long>(frameIndex), pass ? "PASS" : "FAIL");
         std::fflush(stdout); // Keep each diagnostic intact beside stderr capture logs.
     }
     return passed;
