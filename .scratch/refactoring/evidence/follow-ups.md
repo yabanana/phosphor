@@ -1,6 +1,6 @@
 # Ticket nati dalle revisioni di recupero
 
-Due revisori, comportamento e progetto, hanno riletto la revisione finale di 68 ticket già integrati. 47 hanno due approvazioni. Nessun rilievo è bloccante; quelli importanti sono 30 e stanno qui. Una riga si cancella quando il suo ticket è accettato.
+Due revisori, comportamento e progetto, hanno riletto la revisione finale di 79 ticket già integrati. 55 hanno due approvazioni. I rilievi bloccanti riguardano 56a e 82 e sono già corretti dal ticket `lighting-2`; quelli importanti ancora validi stanno qui. Una riga si cancella quando il suo ticket è accettato.
 
 | Ticket | Da | Regola da garantire | Caso che la smentisce |
 |---|---|---|---|
@@ -23,6 +23,9 @@ Due revisori, comportamento e progetto, hanno riletto la revisione finale di 68 
 | visibility-desc | 61 | proprietario e controllo di disponibilità usano gli stessi descrittori | si modifica una sola copia: due storie finiscono su kernel diversi |
 | engine-order | 74e | una sola asserzione fissa l'ordine di distruzione in `Engine` | un membro spostato prima di `context_` deve impedire la compilazione |
 | rt-scene-queries | 56 | `rt_scene.h` offre solo ciò che il prodotto usa | `frameSlots()` non ha chiamanti |
+| grazing-sun | 82 | uno strato quasi trasparente non toglie il riflesso del sole quando il centro del disco è appena sotto la superficie | rugosità 0,2, N·L −0,0005: 7,93 senza strato, 0 con una lanugine di colore 0,01. L'immagine cambia: il caso va dichiarato |
+| coat-once | 82 | la regola del rivestimento sta in una sola funzione, oppure il codice dice perché ne servono due | `evaluateLightCoat` e `layerLight` danno lo stesso valore a meno di 3,3·10⁻⁷ |
+| transform-name | 90b | il campo di `TransformComponent` ha il nome di ciò che contiene, la matrice locale | `extractFrameScene` si fida del nome `worldMatrix` e mette un figlio nella posizione locale |
 | renderer-doc | 53 | `docs/RENDERER.md` non nomina il denoiser MetalFX rimosso | riga 18 |
 
-I 197 rilievi minori vanno alla corsia che possiede il file, se rendono il risultato più piccolo o più chiaro.
+I rilievi minori, più di 200, vanno alla corsia che possiede il file, se rendono il risultato più piccolo o più chiaro.
