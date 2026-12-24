@@ -1,5 +1,6 @@
 #include "platform/metal/denoise_passes.h"
 #include "renderer/denoise_history_layout.h"
+#include "renderer/denoise_math.h"
 #include "renderer/lighting_buffers.h"
 #include "platform/metal/lighting_dispatch.h"
 #include "platform/metal/metal_graph_executor.h"
@@ -19,16 +20,19 @@ namespace phosphor {
 struct DenoisePasses::Impl {
     static constexpr u32 Signals=4,Views=4,MaxAtrous=5;
     static constexpr std::array<u32,3> Diffuse{DENOISE_SIGNAL_DI,DENOISE_SIGNAL_GI,DENOISE_SIGNAL_AO}; // in the binding order of denoise_atrous_diffuse4
+    // The first iterations (strides 1, 2 and 4) cache their stencil in threadgroup memory; the wider ones run denoise_atrous.
+    static constexpr std::array<const char*,3> Cached{"denoise_atrous_tile1","denoise_atrous_tile2","denoise_atrous_guide4"};
     MetalContext& c;PipelineCache& pipelines;LaunchOptions options;DenoiseSettings settings;
     ShadowPasses::Frame frame{};u64 graphVersion=1;
-    bool diagnosticHistory=false,diagnosticEndpoints=false,diagnosticReference=false,diagnosticGuide4Reference=false,diagnosticGeneric=false;
-    struct Kernels {pipe::PipelineHandle temporal{},atrous{},guide4{},checker{},norm{},energy{};std::array<pipe::PipelineHandle,2> tiled{};};
+    bool diagnosticHistory=false,diagnosticEndpoints=false,diagnosticGeneric=false;
+    u32 cachedIterations=Cached.size(); // fewer under the reference diagnostics
+    struct Kernels {pipe::PipelineHandle temporal{},atrous{};std::array<pipe::PipelineHandle,Cached.size()> cached{};pipe::PipelineHandle checker{},norm{},energy{};};
     std::array<Kernels,Signals> kernels{};
     // F15.1 (ticket 08): lobe-contract variants of the specular kernels ("<name>_lobe", shaders/denoise.metal), specialised by the
     // scene feature union (FeaturePipelines slots 214..218).  The five switch together: lobeActive is true only when all of them are
     // served by lobe variants (history keys written by one kernel are read by the others).  Scenes without features never request them.
     FeaturePipelines features;bool lobeActive=false;u32 lobeDiagnostic=0;
-    struct LobeKernels {pipe::PipelineHandle temporal{},atrous{},guide4{};std::array<pipe::PipelineHandle,2> tiled{};} lobeKernels;
+    Kernels lobeKernels{}; // the lobe variants of the filters; the checker and the energy filter have none
     pipe::PipelineHandle clear{},corrupt{},poisonNext{};
     std::array<pipe::PipelineHandle,2> diffuse4{};
     bool diagnosticUnbatched=false;
@@ -63,10 +67,8 @@ struct DenoisePasses::Impl {
             if(!o.debugLighting)throw std::invalid_argument("Specular endpoint negative requires --debug-lighting N");
             diagnosticEndpoints=true;
         }
-        if(const char* value=std::getenv("PHOSPHOR_DIAGNOSTIC_DENOISE_REFERENCE");value&&std::strcmp(value,"1")==0)
-            diagnosticReference=true;
-        if(const char* value=std::getenv("PHOSPHOR_DIAGNOSTIC_DENOISE_GUIDE4_REFERENCE");value&&std::strcmp(value,"1")==0)
-            diagnosticGuide4Reference=true;
+        if(const char* value=std::getenv("PHOSPHOR_DIAGNOSTIC_DENOISE_GUIDE4_REFERENCE");value&&std::strcmp(value,"1")==0)cachedIterations=2;
+        if(const char* value=std::getenv("PHOSPHOR_DIAGNOSTIC_DENOISE_REFERENCE");value&&std::strcmp(value,"1")==0)cachedIterations=0;
         if(const char* value=std::getenv("PHOSPHOR_DIAGNOSTIC_DENOISE_LOBE")){
             if(std::strcmp(value,"stripes")==0)lobeDiagnostic=DENOISE_DIAGNOSTIC_LOBE_STRIPES;
             else if(std::strcmp(value,"flip")==0)lobeDiagnostic=DENOISE_DIAGNOSTIC_LOBE_FLIP;
@@ -74,13 +76,13 @@ struct DenoisePasses::Impl {
             else throw std::invalid_argument("PHOSPHOR_DIAGNOSTIC_DENOISE_LOBE must be stripes, flip or reflect-axis");
             if(!o.debugLighting)throw std::invalid_argument("PHOSPHOR_DIAGNOSTIC_DENOISE_LOBE requires --debug-lighting N");
         }
-        LOG_INFO("F13 atrous backend: %s",diagnosticReference?"reference":diagnosticGuide4Reference?"tiled strides 1/2, reference 4+":"tiled strides 1/2, shared guides 4");
+        LOG_INFO("F13 atrous backend: %s",cachedIterations==0?"reference":cachedIterations==2?"tiled strides 1/2, reference 4+":"tiled strides 1/2, shared guides 4");
         if(o.reducedLighting||o.forceApple9){settings.atrousIterations=2;settings.maxHistory=16;}
         if(const char* value=std::getenv("PHOSPHOR_DIAGNOSTIC_DENOISE_GENERIC");value&&std::strcmp(value,"1")==0)diagnosticGeneric=true;
         for(u32 sig=0;sig<Signals;++sig){
             auto request=[&](const char* name){auto d=lighting::kernel(name);d.constant(40,pipe::ConstantType::UInt,diagnosticGeneric?0xffffffffu:sig);return p.request(d);};
-            auto& k=kernels[sig];k.temporal=request("denoise_temporal");k.atrous=request("denoise_atrous");k.guide4=request("denoise_atrous_guide4");k.checker=request("denoise_check");
-            for(u32 i=0;i<2;++i)k.tiled[i]=request(("denoise_atrous_tile"+std::to_string(1u<<i)).c_str());
+            auto& k=kernels[sig];k.temporal=request("denoise_temporal");k.atrous=request("denoise_atrous");k.checker=request("denoise_check");
+            for(size_t i=0;i<Cached.size();++i)k.cached[i]=request(Cached[i]);
             if(o.lightingDenoiseEnergy){k.norm=request("denoise_atrous_norm");k.energy=request("denoise_atrous_energy");}
         }
         clear=p.request(lighting::kernel("lighting_check_clear"));
@@ -113,10 +115,10 @@ struct DenoisePasses::Impl {
             auto serve=[&](u32 slot,pipe::PipelineHandle handle,const char* name){
                 return features.serve(pipelines,slot,handle,lobeMask,[&]{return lobeKernelDesc(name);});};
             constexpr auto& lobes=union_owners::kDenoiseLobes;
-            const std::array<pipe::PipelineHandle,lobes.size()> bases{base.temporal,base.atrous,base.guide4,base.tiled[0],base.tiled[1]}; // the order of the list
+            const std::array<pipe::PipelineHandle,lobes.size()> bases{base.temporal,base.atrous,base.cached[2],base.cached[0],base.cached[1]}; // the order of the list
             std::array<pipe::PipelineHandle,lobes.size()> served{};bool all=true;
             for(size_t k=0;k<lobes.size();++k){served[k]=serve(lobes[k].slot,bases[k],lobes[k].name);all=all&&served[k]!=bases[k];}
-            if(lobeGuide&&all){lobeKernels={served[0],served[1],served[2],{served[3],served[4]}};lobeActive=true;}
+            if(lobeGuide&&all){lobeKernels={.temporal=served[0],.atrous=served[1],.cached={served[3],served[4],served[2]}};lobeActive=true;}
         }
         if(lobeActive==wasActive)return;
         LOG_INFO("F15 specular denoiser: %s kernels (feature union %u)",lobeActive?"lobe-contract":"base",lobeMask);
@@ -124,10 +126,7 @@ struct DenoisePasses::Impl {
     }
     [[nodiscard]] bool active(u32 slot,u32 sig)const{return activeSignals.at(slot)[sig];}
     [[nodiscard]] bool lobeFor(u32 sig)const{return sig==DENOISE_SIGNAL_SPECULAR&&lobeActive;}
-    [[nodiscard]] pipe::PipelineHandle temporalKernel(u32 sig)const{return lobeFor(sig)?lobeKernels.temporal:kernels[sig].temporal;}
-    [[nodiscard]] pipe::PipelineHandle atrousKernel(u32 sig)const{return lobeFor(sig)?lobeKernels.atrous:kernels[sig].atrous;}
-    [[nodiscard]] pipe::PipelineHandle guide4Kernel(u32 sig)const{return lobeFor(sig)?lobeKernels.guide4:kernels[sig].guide4;}
-    [[nodiscard]] pipe::PipelineHandle tiledKernel(u32 sig,u32 i)const{return lobeFor(sig)?lobeKernels.tiled[i]:kernels[sig].tiled[i];}
+    [[nodiscard]] const Kernels& filters(u32 sig)const{return lobeFor(sig)?lobeKernels:kernels[sig];}
     void updateSignal(u32 sig,u64 revision,bool endpoint,bool softChange){auto& s=signal[sig];
         if(const u64 count=u64(frame.backingWidth)*frame.backingHeight;count>s.capacity||endpoint!=s.endpoint){
             releaseViews(s);s.capacity=std::max(count,s.capacity);s.endpoint=endpoint;++graphVersion;
@@ -201,7 +200,7 @@ struct DenoisePasses::Impl {
             bindHistory(pair.previous,5,2,7,10);bindHistory(pair.next,6,4,8,11);
             if(s.lobeGuide.valid())t->setAddress(static_cast<MTL::Buffer*>(ctx.buffer(s.lobeGuide))->gpuAddress(),9);
             texture(t,ctx,s.raw,0);texture(t,ctx,s.motion,1);texture(t,ctx,s.temporalOutput,2);texture(t,ctx,s.moments,3);
-            lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,temporalKernel(sig),t,frame.width*frame.height);
+            lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,filters(sig).temporal,t,frame.width*frame.height);
             s.history.write(frame.view,frame.unjitteredVP);
         });
         s.filtered=s.temporalOutput;
@@ -211,23 +210,20 @@ struct DenoisePasses::Impl {
             sig==DENOISE_SIGNAL_AO?std::min(settings.atrousIterations,options.aoAtrousIterations):settings.atrousIterations;
         for(u32 iteration=0;iteration<iterations-(deferFinal?1u:0u);++iteration){s.atrousInput[iteration]=s.filtered;
             if(options.lightingDenoiseEnergy&&sig!=DENOISE_SIGNAL_AO&&!lobeFor(sig)){addEnergyIteration(g,sig,iteration,label);s.filtered=s.atrousOutput[iteration];continue;}
-            g.addPass(label+" atrous "+std::to_string(iteration),PassType::Compute,[this,sig,iteration](PassBuilder& b){auto& s=signal[sig];
+            const bool cached=iteration<cachedIterations;
+            g.addPass(label+" atrous "+std::to_string(iteration),PassType::Compute,[this,sig,iteration,cached](PassBuilder& b){auto& s=signal[sig];
                 b.read(s.atrousInput[iteration],Usage::ShaderRead,StageDispatch);b.read(s.moments,Usage::ShaderRead,StageDispatch);b.read(s.surface,Usage::ShaderRead,StageDispatch);
                 if(s.metadata.valid())b.read(s.metadata,Usage::ShaderRead,StageDispatch);if(s.lobeGuide.valid())b.read(s.lobeGuide,Usage::ShaderRead,StageDispatch);s.atrousOutput[iteration]=b.createTexture("F13 filtered signal "+std::to_string(sig)+" "+std::to_string(iteration),{Format::RGBA32Float,frame.width,frame.height});
-                s.atrousOutput[iteration]=b.write(s.atrousOutput[iteration],Usage::ShaderWrite,StageDispatch);b.setProfileShaders(iteration<2&&!diagnosticReference?("denoise_atrous_tile"+std::to_string(1u<<iteration)).c_str():iteration==2&&!diagnosticReference&&!diagnosticGuide4Reference?"denoise_atrous_guide4":"denoise_atrous");
-            },[this,sig,iteration](PassContext& ctx){auto& s=signal[sig];auto* t=slots[frame.slot][sig].tables[1+iteration];t->setAddress(s.atrousAddress[iteration],0);
+                s.atrousOutput[iteration]=b.write(s.atrousOutput[iteration],Usage::ShaderWrite,StageDispatch);b.setProfileShaders(cached?Cached[iteration]:"denoise_atrous");
+            },[this,sig,iteration,cached](PassContext& ctx){auto& s=signal[sig];auto* t=slots[frame.slot][sig].tables[1+iteration];t->setAddress(s.atrousAddress[iteration],0);
                 t->setAddress(static_cast<MTL::Buffer*>(ctx.buffer(s.surface))->gpuAddress(),1);t->setAddress(metadataAddress(ctx,s),3);
                 if(s.lobeGuide.valid())t->setAddress(static_cast<MTL::Buffer*>(ctx.buffer(s.lobeGuide))->gpuAddress(),4);
                 texture(t,ctx,s.atrousInput[iteration],0);texture(t,ctx,s.moments,1);texture(t,ctx,s.atrousOutput[iteration],2);
-                if(iteration<2&&!diagnosticReference) {
-                    auto* encoder=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());
-                    encoder->setComputePipelineState(pipelines.compute(tiledKernel(sig,iteration)));encoder->setArgumentTable(t);
-                    encoder->dispatchThreadgroups(MTL::Size::Make((frame.width+15)/16,(frame.height+7)/8,1),MTL::Size::Make(16,8,1));
-                } else if(iteration==2&&!diagnosticReference&&!diagnosticGuide4Reference) {
-                    auto* encoder=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());
-                    encoder->setComputePipelineState(pipelines.compute(guide4Kernel(sig)));encoder->setArgumentTable(t);
-                    encoder->dispatchThreadgroups(MTL::Size::Make((frame.width+7)/8,(frame.height+7)/8,1),MTL::Size::Make(8,8,1));
-                } else lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,atrousKernel(sig),t,frame.width*frame.height);});s.filtered=s.atrousOutput[iteration];}
+                auto* encoder=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());
+                if(!cached){lighting::dispatch(encoder,pipelines,filters(sig).atrous,t,frame.width*frame.height);return;}
+                const u32 width=denoiseTileWidth(1u<<iteration);
+                encoder->setComputePipelineState(pipelines.compute(filters(sig).cached[iteration]));encoder->setArgumentTable(t);
+                encoder->dispatchThreadgroups(MTL::Size::Make((frame.width+width-1)/width,(frame.height+7)/8,1),MTL::Size::Make(width,8,1));});s.filtered=s.atrousOutput[iteration];}
         // Independent state checks are a --debug-lighting diagnostic (the F13/F14
         // runner always passes it); product frames do not pay for them.
         if(!deferFinal&&options.debugLighting)addChecks(g,sig);
@@ -273,7 +269,7 @@ struct DenoisePasses::Impl {
                                                   rg::BufferRef surfaces,rg::BufferRef metadata,rg::BufferRef lobeGuide){
         using namespace rg;const u32 slot=frame.slot;const bool withDI=active(slot,DENOISE_SIGNAL_DI);
         const bool batch=active(slot,DENOISE_SIGNAL_GI)&&active(slot,DENOISE_SIGNAL_AO)&&settings.atrousIterations==3&&!options.lightingDenoiseEnergy&&
-            options.aoAtrousIterations>=3&&!diagnosticUnbatched&&!diagnosticReference&&!diagnosticGuide4Reference;
+            options.aoAtrousIterations>=3&&!diagnosticUnbatched&&cachedIterations==Cached.size();
         for(const u32 sig:Diffuse)if(active(slot,sig))signals[sig]=add(g,sig,signals[sig],motion,surfaces,{},{},batch);
         if(batch){const u32 first=withDI?0u:1u;
             g.addPass("F13 denoise diffuse atrous 2",PassType::Compute,[this,first](PassBuilder& b){
@@ -333,7 +329,7 @@ std::string DenoisePasses::completedCheckpoint(u32 slot,u32 sig)const{
 u32 DenoisePasses::historyFrames(u32 sig)const{return impl_->signal.at(sig).history.get(impl_->frame.view).sample+1u;}
 bool DenoisePasses::ready()const{
     for(const auto& k:impl_->kernels){
-        for(auto h:{k.temporal,k.atrous,k.guide4,k.checker,k.tiled[0],k.tiled[1]})if(!impl_->pipelines.compute(h))return false;
+        for(auto h:{k.temporal,k.atrous,k.checker,k.cached[0],k.cached[1],k.cached[2]})if(!impl_->pipelines.compute(h))return false;
         if(impl_->options.lightingDenoiseEnergy&&(!impl_->pipelines.compute(k.norm)||!impl_->pipelines.compute(k.energy)))return false;
     }
     return impl_->pipelines.compute(impl_->clear)&&impl_->pipelines.compute(impl_->diffuse4[0])&&impl_->pipelines.compute(impl_->diffuse4[1])&&(!impl_->options.debugHistoryCorrupt||impl_->pipelines.compute(impl_->corrupt))&&

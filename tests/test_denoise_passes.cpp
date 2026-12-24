@@ -39,7 +39,9 @@ class Rig final : rg::PassContext {
 
   public:
     explicit Rig(const LaunchOptions& o) : passes(context_, pipelines_, o) {
-        encoder_.run = [this](const std::string& kernel, const MTL4::ArgumentTable& t) { dispatch(kernel, t); };
+        encoder_.run = [this](const std::string& kernel, const MTL4::ArgumentTable& t, MTL::Size groups, MTL::Size group) {
+            dispatch(kernel, t, groups, group);
+        };
         frame.width = frame.height = frame.backingWidth = frame.backingHeight = 8;
         frame.unjitteredVP[0] = 1;
     }
@@ -47,7 +49,10 @@ class Rig final : rg::PassContext {
     DenoisePasses::FrameInputs inputs{.revisions = {1, 1, 1, 1}, .localLights = true, .lobeFeatures = 0, .lobeGuide = false, .softChange = false};
     DenoisePasses              passes;
 
+    std::map<u32, std::vector<std::string>> strides; // the filter kernels of each signal in the last frame
+
     std::map<u32, Read> draw() {
+        strides.clear();
         frame.slot = u32(frame.index % METAL_FRAMES_IN_FLIGHT);
         const glm::mat4 view = glm::lookAt(eye(), glm::vec3(0), glm::vec3(0, 1, 0));
         std::memcpy(frame.constants.view, &view, sizeof view);
@@ -88,8 +93,17 @@ class Rig final : rg::PassContext {
         signals_         = passes.addSignals(graph_, {image, image, image, image}, image, input_, input_, inputs.lobeGuide ? input_ : rg::BufferRef{});
         REQUIRE(graph_.errors().empty());
     }
-    void dispatch(const std::string& kernel, const MTL4::ArgumentTable& t) {
+    void dispatch(const std::string& kernel, const MTL4::ArgumentTable& t, MTL::Size groups, MTL::Size group) {
         const auto& p = *reinterpret_cast<const GPUDenoiseParams*>(t.buffers[0]);
+        for (const auto& [cached, stride] : {std::pair{"denoise_atrous_tile1", 1u}, {"denoise_atrous_tile2", 2u}, {"denoise_atrous_guide4", 4u}, {"denoise_atrous_diffuse4", 4u}}) {
+            if (!kernel.starts_with(cached)) continue;
+            CHECK(p.atrousStep == stride);
+            CHECK(group.width == denoiseTileWidth(stride));
+            CHECK(group.height == 8);
+            CHECK((groups.width * group.width >= p.width && (groups.width - 1) * group.width < p.width));
+            CHECK((groups.height * group.height >= p.height && (groups.height - 1) * group.height < p.height));
+        }
+        if (kernel.starts_with("denoise_atrous")) strides[p.signal].push_back(kernel);
         if (kernel.starts_with("denoise_check")) {
             CHECK(words(t.buffers[3], 4)[0] == tag(0));
             CHECK(words(t.buffers[1], 4)[0] == tag(1));
@@ -284,6 +298,27 @@ TEST_CASE("the frames a history holds start again at one after a reset") {
         rig.frame.cut = cut;
         (void)rig.draw();
         CHECK(rig.passes.historyFrames(DENOISE_SIGNAL_SPECULAR) == frames + 1); // asked after the frame: the next one
+    }
+}
+
+TEST_CASE("the reference diagnostics filter the cached strides with the generic kernel") {
+    const auto strides = [&](const char* guide4, const char* all) {
+        ::setenv("PHOSPHOR_DIAGNOSTIC_DENOISE_GUIDE4_REFERENCE", guide4, 1);
+        ::setenv("PHOSPHOR_DIAGNOSTIC_DENOISE_REFERENCE", all, 1);
+        Rig rig(everySignal());
+        ::unsetenv("PHOSPHOR_DIAGNOSTIC_DENOISE_GUIDE4_REFERENCE");
+        ::unsetenv("PHOSPHOR_DIAGNOSTIC_DENOISE_REFERENCE");
+        (void)rig.draw();
+        return rig.strides;
+    };
+    using Kernels = std::vector<std::string>;
+    const Kernels reference(3, "denoise_atrous");
+    CHECK(strides("0", "0")[DENOISE_SIGNAL_SPECULAR] == Kernels{"denoise_atrous_tile1", "denoise_atrous_tile2", "denoise_atrous_guide4"});
+    CHECK(strides("0", "0")[DENOISE_SIGNAL_GI] == Kernels{"denoise_atrous_tile1", "denoise_atrous_tile2", "denoise_atrous_diffuse4"});
+    for (const u32 sig : {DENOISE_SIGNAL_DI, DENOISE_SIGNAL_GI, DENOISE_SIGNAL_SPECULAR, DENOISE_SIGNAL_AO}) {
+        CHECK(strides("1", "0")[sig] == Kernels{"denoise_atrous_tile1", "denoise_atrous_tile2", "denoise_atrous"});
+        CHECK(strides("0", "1")[sig] == reference);
+        CHECK(strides("1", "1")[sig] == reference);
     }
 }
 

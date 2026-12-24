@@ -64,6 +64,9 @@ inline float denoiseRoughnessWeight(float cosine, float a, float b, float boundR
 // Whether a refracted endpoint tells exactly which point a pixel sees: only through a smooth interface.
 inline bool denoiseExactEndpoint(float roughness) { return roughness * roughness <= kTransmissionSmoothAlpha; }
 
+// Threadgroup width of the a-trous kernels that cache their stencil; stride 4 needs a wide halo and caches fewer pixels.
+constexpr u32 denoiseTileWidth(u32 stride) { return stride < 4 ? 16 : 8; }
+
 struct DenoiseTemporalStep {
     u32 frames;                // accumulated frames, this one included
     u32 length;                // history length to store

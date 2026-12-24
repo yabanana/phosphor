@@ -27,7 +27,8 @@ struct Texture {
     [[nodiscard]] GPUAddress gpuResourceID() const { return 0; }
 };
 struct Size {
-    static Size Make(phosphor::u32, phosphor::u32, phosphor::u32) { return {}; }
+    phosphor::u32 width, height, depth;
+    static Size Make(phosphor::u32 w, phosphor::u32 h, phosphor::u32 d) { return {w, h, d}; }
 };
 struct ComputePipelineState {
     std::string kernel;
@@ -46,12 +47,12 @@ struct ArgumentTable {
     void release() { delete this; }
 };
 struct ComputeCommandEncoder {
-    std::function<void(const std::string& kernel, const ArgumentTable&)> run;
+    std::function<void(const std::string& kernel, const ArgumentTable&, MTL::Size groups, MTL::Size group)> run;
     const MTL::ComputePipelineState* state = nullptr;
     const ArgumentTable* table = nullptr;
     void setComputePipelineState(const MTL::ComputePipelineState* s) { state = s; }
     void setArgumentTable(const ArgumentTable* t) { table = t; }
-    void dispatchThreadgroups(MTL::Size, MTL::Size) { run(state->kernel, *table); }
+    void dispatchThreadgroups(MTL::Size groups, MTL::Size group) { run(state->kernel, *table, groups, group); }
 };
 } // namespace MTL4
 
@@ -111,10 +112,10 @@ MTL::GPUAddress upload(MetalContext& c, const T& value) {
     std::memcpy(bytes.data(), &value, sizeof(T));
     return reinterpret_cast<MTL::GPUAddress>(bytes.data());
 }
-inline void dispatch(MTL4::ComputeCommandEncoder* e, PipelineCache& p, pipe::PipelineHandle h, MTL4::ArgumentTable* t, u32) {
+inline void dispatch(MTL4::ComputeCommandEncoder* e, PipelineCache& p, pipe::PipelineHandle h, MTL4::ArgumentTable* t, u32 threads) {
     e->setComputePipelineState(p.compute(h));
     e->setArgumentTable(t);
-    e->dispatchThreadgroups({}, {});
+    e->dispatchThreadgroups({threads, 1, 1}, {1, 1, 1});
 }
 } // namespace lighting
 } // namespace phosphor
