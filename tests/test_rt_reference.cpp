@@ -584,28 +584,19 @@ TEST_CASE("D3 edge rule compares strictly with the result without that one trian
 }
 
 TEST_CASE("D3 edge rule is counted and capped per frame by the checker") {
-    std::vector<GPUVertex> v(3);
-    for (int k = 0; k < 3; ++k) { v[k].px = witnessVertices[3*k]; v[k].py = witnessVertices[3*k+1]; v[k].pz = witnessVertices[3*k+2]; }
-    const std::array<u32, 3> indices{0, 1, 2};
-    GPURtMesh mesh{};
-    mesh.indexCount = 3;
-    RtReference checker;
-    checker.setGeometry(v, indices, std::span(&mesh, 1));
+    Witness w;
     GPUMaterial material{};
     material.flags = MATERIAL_FLAG_DOUBLE_SIDED;
     material.baseColorTex = INVALID_TEXTURE_INDEX;
-    const std::vector<GPUInstance> instances{Witness::place(0)};
-    const std::vector<RtCpuTexture> textures;
     const std::array<GPURtRay, 2> rays{Witness::ray(), Witness::ray(0.005f)};
-    Witness w;
     const std::array<GPURtHit, 2> oneEdge{Witness::miss(), w.ref.nearest(rays[1]).gpu()};
-    const auto ok = rtCheck(checker, rays, oneEdge, instances, std::span(&material, 1), textures);
+    const auto ok = rtCheck(w.ref, rays, oneEdge, w.instances, std::span(&material, 1), {});
     CHECK(ok.ok());
     CHECK(ok.edgeExclusions == 1);
     CHECK(ok.checked == 2);
     const std::array<GPURtRay, 2> twoEdge{Witness::ray(), Witness::ray()};
     const std::array<GPURtHit, 2> twoMiss{Witness::miss(), Witness::miss()};
-    const auto capped = rtCheck(checker, twoEdge, twoMiss, instances, std::span(&material, 1), textures);
+    const auto capped = rtCheck(w.ref, twoEdge, twoMiss, w.instances, std::span(&material, 1), {});
     CHECK_FALSE(capped.ok());
     CHECK(capped.edgeExclusions == 2);
     CHECK(capped.firstError.find("edge-excluded") != std::string::npos);
