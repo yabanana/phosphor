@@ -2,11 +2,11 @@
 
 #include "pipeline/forward_variants.generated.h"
 #include "renderer/gpu_types.h"
+#include "renderer/render_modes.h"
 #include "renderer/scene_extract.h"
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -78,17 +78,21 @@ u16 saltConstantIndex() { return gen::kSaltConstantIndex; }
 u16 materialFeaturesConstantIndex() { return gen::kMaterialFeaturesConstantIndex; }
 
 namespace {
-std::atomic<bool> g_exactMaterialModule{true};
-std::atomic<bool> g_exactModuleAllScenes{false};
-std::atomic<u32> g_decalDebugBits{0};
+MaterialModule g_materialModule = MaterialModule::Exact;
+u32 g_decalDebugBits = 0;
 }
 
-void setExactMaterialModule(bool exact) { g_exactMaterialModule.store(exact, std::memory_order_relaxed); }
+void setMaterialModule(MaterialModule module) { g_materialModule = module; }
 
-bool exactMaterialModule() { return g_exactMaterialModule.load(std::memory_order_relaxed); }
+void setDecalCorruption(u32 corrupt) {
+    g_decalDebugBits = corrupt == DECAL_CORRUPT_QUAD_DERIVATIVES ? DECALS_DEBUG_QUAD_DERIVATIVES
+                       : corrupt == DECAL_CORRUPT_NORMAL_LERP    ? DECALS_DEBUG_NORMAL_LERP
+                       : corrupt == DECAL_CORRUPT_EMISSION_GUIDE ? DECALS_DEBUG_EMISSION_GUIDE
+                                                                 : 0u;
+}
 
 std::string exactModuleKernel(const std::string& name) {
-    if (!exactMaterialModule()) return name;
+    if (g_materialModule == MaterialModule::Fast) return name;
     return name == "visibility_resolve" || name == "visibility_lit_resolve" ? "phx_exact::" + name : name;
 }
 
@@ -98,15 +102,7 @@ PipelineDesc inExactModule(const PipelineDesc& desc) {
     return out;
 }
 
-void setExactModuleAllScenes(bool all) { g_exactModuleAllScenes.store(all, std::memory_order_relaxed); }
-
-bool exactModuleAllScenes() { return g_exactModuleAllScenes.load(std::memory_order_relaxed); }
-
-void setDecalDebugBits(u32 bits) { g_decalDebugBits.store(bits, std::memory_order_relaxed); }
-
-u32 decalDebugBits() { return g_decalDebugBits.load(std::memory_order_relaxed); }
-
-PipelineDesc inExactModuleIfAllScenes(const PipelineDesc& desc) { return exactModuleAllScenes() ? inExactModule(desc) : desc; }
+PipelineDesc inExactModuleIfAllScenes(const PipelineDesc& desc) { return g_materialModule == MaterialModule::ExactAll ? inExactModule(desc) : desc; }
 
 PipelineDesc withMaterialFeatures(const PipelineDesc& desc, u32 mask) {
     if (mask == 0) return desc;
@@ -190,7 +186,7 @@ bool decalRasterPair(const std::string& vertex, const std::string& fragment) {
 
 std::string decalModuleKernel(const std::string& name) {
     // The test-only exact-all mode maps the plain resolve names into the exact module first (as inExactModuleIfAllScenes does).
-    const std::string mapped = exactModuleAllScenes() ? exactModuleKernel(name) : name;
+    const std::string mapped = g_materialModule == MaterialModule::ExactAll ? exactModuleKernel(name) : name;
     // The exact-module names (feature scenes, every class bin) go to the exact-decal module.
     if (mapped == "phx_exact::visibility_resolve" || mapped == "phx_exact::visibility_lit_resolve")
         return std::string(kExactDecalModulePrefix) + mapped.substr(std::string_view("phx_exact::").size());
@@ -214,7 +210,7 @@ PipelineDesc withDecals(const PipelineDesc& desc) {
                                    "' is neither a single kernel nor an indexed-overflow pair of forward_surface.inc: a pipeline takes all its functions from one module");
         out.functions[0] = decalModuleKernel(desc.functions[0]);
     }
-    const u32 bits = out.functions[0] == "phx_decal::material_lighting_guides" ? (DECALS_APPLY | decalDebugBits()) : DECALS_APPLY; // F16 ticket 39: the test-only debug bits reach the guides-kernel twin only
+    const u32 bits = out.functions[0] == "phx_decal::material_lighting_guides" ? (DECALS_APPLY | g_decalDebugBits) : DECALS_APPLY;
     out.constant(gen::kDecalsConstantIndex, ConstantType::UInt, bits);
     return out;
 }

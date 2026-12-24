@@ -199,16 +199,38 @@ TEST_CASE("withMaterialFeatures: a union appends constant 22; all-lobes is a dis
     CHECK(canonicalString(spec.generic()) == canonicalString(genericDesc(rg::Format::BGRA8Srgb)));
 }
 
-TEST_CASE("exact-all test mode maps base resolve kernels only when on (F15 closure round 4)") {
-    PipelineDesc d;
-    d.functions = {"visibility_resolve", "", ""};
-    CHECK(inExactModuleIfAllScenes(d).functions[0] == "visibility_resolve"); // default: byte-identical
-    setExactModuleAllScenes(true);
-    CHECK(inExactModuleIfAllScenes(d).functions[0] == "phx_exact::visibility_resolve");
-    d.functions[0] = "visibility_clear";
-    CHECK(inExactModuleIfAllScenes(d).functions[0] == "visibility_clear");
-    setExactModuleAllScenes(false);
-    CHECK_FALSE(exactModuleAllScenes());
+TEST_CASE("the material module decides which scenes shade with the exact-maths kernels") {
+    struct Row {
+        MaterialModule module;
+        const char* featureless; // the base pipeline of a scene without material features
+        const char* features;
+        const char* decals;      // featureless, with decals
+        const char* featureDecals;
+    };
+    const Row rows[] = {
+        {MaterialModule::Fast, "visibility_resolve", "visibility_resolve", "phx_decal::visibility_resolve", "phx_decal::visibility_resolve"},
+        {MaterialModule::Exact, "visibility_resolve", "phx_exact::visibility_resolve", "phx_decal::visibility_resolve", "phx_exact_decal::visibility_resolve"},
+        {MaterialModule::ExactAll, "phx_exact::visibility_resolve", "phx_exact::visibility_resolve", "phx_exact_decal::visibility_resolve",
+         "phx_exact_decal::visibility_resolve"},
+    };
+    PipelineDesc resolve;
+    resolve.kind      = PipelineKind::Compute;
+    resolve.functions = {"visibility_resolve", "", ""};
+    PipelineDesc clear = resolve;
+    clear.functions[0] = "visibility_clear";
+    CHECK(inExactModuleIfAllScenes(resolve).functions[0] == rows[1].featureless); // the product's default
+    CHECK(inExactModule(resolve).functions[0] == rows[1].features);
+    for (const Row& row : rows) {
+        CAPTURE(row.featureless);
+        CAPTURE(row.features);
+        setMaterialModule(row.module);
+        CHECK(inExactModuleIfAllScenes(resolve).functions[0] == row.featureless);
+        CHECK(inExactModuleIfAllScenes(clear).functions[0] == "visibility_clear");
+        CHECK(servedDesc(resolve, MATERIAL_FEATURE_SHEEN).functions[0] == row.features);
+        CHECK(servedDesc(resolve, FEATURE_UNION_DECALS).functions[0] == row.decals);
+        CHECK(servedDesc(resolve, MATERIAL_FEATURE_SHEEN | FEATURE_UNION_DECALS).functions[0] == row.featureDecals);
+    }
+    setMaterialModule(MaterialModule::Exact);
 }
 
 // F16 (ticket 02): the reserved constants TRANSPARENCY (28) and DECALS (29); not axes, 30 stays free.

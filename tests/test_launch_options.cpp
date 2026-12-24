@@ -1834,33 +1834,25 @@ TEST_CASE("F15 closure launch option --specular-ms defaults on (ADR-0007) and pa
     CHECK_FALSE(parse({"--specular-ms"}, bad, error));
 }
 
-TEST_CASE("launch options: --debug-material-module (F15.4 attribution)") {
+TEST_CASE("launch options: --debug-material-module") {
+    using pipe::forward::MaterialModule;
     LaunchOptions o;
     std::string err;
     REQUIRE(parse({}, o, err));
-    CHECK_FALSE(o.debugMaterialModuleFast);
+    CHECK(o.debugMaterialModule == MaterialModule::Exact);
     REQUIRE(parse({"--debug-material-module", "fast"}, o, err));
-    CHECK(o.debugMaterialModuleFast);
-    REQUIRE(parse({"--debug-material-module", "exact"}, o, err));
-    CHECK_FALSE(o.debugMaterialModuleFast);
-    CHECK_FALSE(parse({"--debug-material-module", "other"}, o, err));
-    // F15 closure round 4 (owner decision 2026-11-17): exact-all forces the exact module on featureless scenes too; the default stays off.
-    CHECK_FALSE(o.debugMaterialModuleAll);
+    CHECK(o.debugMaterialModule == MaterialModule::Fast);
     REQUIRE(parse({"--debug-material-module", "exact-all"}, o, err));
-    CHECK(o.debugMaterialModuleAll);
-    CHECK_FALSE(o.debugMaterialModuleFast);
-    REQUIRE(parse({"--debug-material-module", "fast"}, o, err));
-    CHECK_FALSE(o.debugMaterialModuleAll);
-    CHECK(o.debugMaterialModuleFast);
+    CHECK(o.debugMaterialModule == MaterialModule::ExactAll);
     REQUIRE(parse({"--debug-material-module", "exact"}, o, err));
-    CHECK_FALSE(o.debugMaterialModuleAll);
+    CHECK(o.debugMaterialModule == MaterialModule::Exact);
 }
 
 TEST_CASE("rf.15.text: a wrong --debug-material-module value is refused by name") {
     LaunchOptions o;
     std::string err;
     CHECK_FALSE(parse({"--debug-material-module", "other"}, o, err));
-    CHECK(err.find("--debug-material-module") != std::string::npos);
+    CHECK(err.find("--debug-material-module: expected exact, fast or exact-all") != std::string::npos);
     CHECK(err.find("'other'") != std::string::npos);
 }
 

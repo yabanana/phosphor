@@ -79,25 +79,21 @@ struct Variant {
 /// F15.2 (ticket 21): the visibility resolve kernels of a scene with material features come from the exact-maths copy of the module
 /// (shaders/material_passes_exact.metal, namespace phx_exact): "visibility_resolve" -> "phx_exact::visibility_resolve", likewise the lit
 /// kernel; any other name is returned unchanged.  Both the class pipelines and the all-lobes pipeline use it, so they are bit-identical.
-/// DEBUG ONLY (--debug-material-module exact|fast): false makes exactModuleKernel the identity, so scenes with material features keep the base
-/// fast-maths resolve kernels.  Default true (the product).  Process-wide, set once before the first pipeline request; the fast kernels with a
-/// feature mask are not in the archive and compile at run time (use --pipeline-sync).
-void setExactMaterialModule(bool exact);
-[[nodiscard]] bool exactMaterialModule();
 [[nodiscard]] std::string exactModuleKernel(const std::string& name);
 /// `desc` with its first function mapped through exactModuleKernel.
 [[nodiscard]] PipelineDesc inExactModule(const PipelineDesc& desc);
-/// TEST ONLY (--debug-material-module exact-all, F15 closure round 4, owner decision 2026-11-17): the BASE resolve pipelines a scene without
-/// material features uses (generic + legacy classes) also come from the exact-maths module, so a layer stack (exact module) and its
-/// featureless single-material pair are compared in one maths mode.  Default false (the product: featureless scenes keep the fast module).
-void setExactModuleAllScenes(bool all);
-[[nodiscard]] bool exactModuleAllScenes();
-/// F16 ticket 39, TEST ONLY: debug bits of the reserved constant DECALS (02's DECALS_DEBUG_*) that withDecals ORs into constant 29 of
-/// the guides-kernel twin phx_decal::material_lighting_guides; 0 (the default) leaves every descriptor as before.  Set once at start-up by the
-/// decal lane (--debug-decals-corrupt quad-derivatives -> DECALS_DEBUG_QUAD_DERIVATIVES); process-wide like setExactModuleAllScenes.
-void setDecalDebugBits(u32 bits);
-[[nodiscard]] u32 decalDebugBits();
-/// `desc` through inExactModule when exactModuleAllScenes(), else unchanged (byte-identical descriptor and archive key).
+/// TEST ONLY (--debug-material-module): the scenes whose resolve kernels come from the exact-maths module.  Process-wide, set on the render
+/// thread before the first pipeline request.
+enum class MaterialModule : u8 {
+    Fast,     // none: exactModuleKernel is the identity; the fast kernels with a feature mask are not in the archive (use --pipeline-sync)
+    Exact,    // the product: scenes with material features
+    ExactAll, // featureless scenes too, so a layer stack and its single-material pair are compared in one maths mode
+};
+void setMaterialModule(MaterialModule module);
+/// TEST ONLY (--debug-decals-corrupt): the DECAL_CORRUPT_* control whose DECALS_DEBUG_* bit withDecals adds to constant 29 of the
+/// guides-kernel twin; any other control adds none.  Process-wide, set on the render thread before the decal pipelines are requested.
+void setDecalCorruption(u32 corrupt);
+/// `desc` through inExactModule under MaterialModule::ExactAll, else unchanged (byte-identical descriptor and archive key).
 [[nodiscard]] PipelineDesc inExactModuleIfAllScenes(const PipelineDesc& desc);
 /// F15.1 (ticket 22): reserved constant TEXTURE_TRANSFORM (uint, index 26): 1 = per-slot KHR_texture_transform compiled in.
 [[nodiscard]] u16 textureTransformConstantIndex();
@@ -125,8 +121,7 @@ inline constexpr std::string_view kExactDecalModulePrefix = "phx_exact_decal::";
 /// `forward_di_receiver_guide[_norog]_fs` of the same suffix, no third or linked function) gets BOTH stages prefixed with `phx_decal::`.
 /// Anything else with a second or third function or a linked function throws std::logic_error: a pipeline takes all its functions from
 /// one module (F7 / F8: metal-tt cannot relocate private metadata between material modules).  The label is unchanged.
-/// F16 ticket 39: the guides-kernel twin phx_decal::material_lighting_guides gets constant 29 = DECALS_APPLY | decalDebugBits() (0 unless the
-/// test-only control runs); every other descriptor gets DECALS_APPLY.
+/// The guides-kernel twin phx_decal::material_lighting_guides also gets the debug bit of setDecalCorruption.
 [[nodiscard]] PipelineDesc withDecals(const PipelineDesc& desc);
 /// F16 ticket 38b2: the descriptor FeaturePipelines serves for a served mask: MATERIAL_FEATURES = mask & ALL through withMaterialFeatures,
 /// then TEXTURE_TRANSFORM, VERTEX_COLOR and, last, DECALS (the module rename follows the exact-module rename and the vertex-colour twins).
