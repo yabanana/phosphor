@@ -36,22 +36,20 @@ public:
     using Filter = std::function<bool(const GPURtRay&, const RtReferenceHit&)>;
     RtReference();
     ~RtReference();
-    RtReference(RtReference&&) noexcept;
-    RtReference& operator=(RtReference&&) noexcept;
     RtReference(const RtReference&) = delete;
     RtReference& operator=(const RtReference&) = delete;
 
     void setGeometry(std::span<const GPUVertex> vertices, std::span<const u32> indices,
                      std::span<const GPURtMesh> meshes);
     void setMaterials(std::span<const GPUMaterial> materials);
-    // Optional masks override the default per-slot flags policy (same length).
-    // With no override: primary+indirect for visible (bit 0), shadow for
-    // castsShadows (bit 1), all gated by VALID. This ignores camera culling.
+    // The flags of a slot give its ray masks: primary+indirect for visible (bit
+    // 0), shadow for castsShadows (bit 1), all gated by VALID. This ignores
+    // camera culling.
     // Primary rays cull by OBJECT winding unless their material is double-sided;
     // hit.frontFacing still reports WORLD geometric winding.
     // Invalid slots/mesh/material IDs and singular/nonfinite transforms never
     // intersect. Set materials before instances so descriptor eligibility agrees.
-    void setInstances(std::span<const GPUInstance> instances, std::span<const u32> masks = {});
+    void setInstances(std::span<const GPUInstance> instances);
     [[nodiscard]] RtReferenceHit nearest(const GPURtRay& ray, const Filter& accept = {}) const;
     [[nodiscard]] bool any(const GPURtRay& ray, const Filter& accept = {}) const;
     // Primary/AO/diffuse: checks nearest distance AND the named triangle;

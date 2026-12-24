@@ -184,10 +184,10 @@ TEST_CASE("RT visibility flags and masks exclude dead instances and preserve sha
     ref.setInstances(std::span(&i, 1));
     CHECK(ref.any(ray()));
     CHECK_FALSE(ref.any(shadow));
-    i.flags = 3; // Dead slot, even when override requests all masks.
-    const u32 mask = RT_MASK_ALL;
-    ref.setInstances(std::span(&i, 1), std::span(&mask, 1));
+    i.flags = 3; // Dead slot.
+    ref.setInstances(std::span(&i, 1));
     CHECK_FALSE(ref.any(ray()));
+    CHECK_FALSE(ref.any(shadow));
 }
 
 TEST_CASE("RT delete reuse checks incarnation and owns same-frame instance snapshot") {
@@ -303,8 +303,6 @@ TEST_CASE("RT reference rejects malformed geometry and clears stale snapshots on
     ref.setGeometry(vertices, indices, std::span(&mesh,1));
     CHECK(ref.instanceCount() == 0);
     CHECK_FALSE(ref.any(ray()));
-    const std::array<u32,2> invalidMasks{1,1};
-    CHECK_THROWS(ref.setInstances(std::span(&i,1), invalidMasks));
 }
 
 TEST_CASE("RT shadow validation accepts a farther any-hit but closest rays reject it") {

@@ -273,8 +273,6 @@ GPURtHit RtReferenceHit::gpu() const {
 }
 RtReference::RtReference() : impl_(std::make_unique<Impl>()) {}
 RtReference::~RtReference() = default;
-RtReference::RtReference(RtReference&&) noexcept = default;
-RtReference& RtReference::operator=(RtReference&&) noexcept = default;
 
 void RtReference::setGeometry(std::span<const GPUVertex> vertices, std::span<const u32> indices,
                               std::span<const GPURtMesh> meshes) {
@@ -314,9 +312,7 @@ void RtReference::setMaterials(std::span<const GPUMaterial> materials) {
     impl_->materials.assign(materials.begin(), materials.end());
 }
 
-void RtReference::setInstances(std::span<const GPUInstance> instances, std::span<const u32> masks) {
-    if (!masks.empty() && masks.size() != instances.size())
-        throw std::invalid_argument("RT reference mask count differs from instance count");
+void RtReference::setInstances(std::span<const GPUInstance> instances) {
     impl_->instances.clear();
     impl_->instances.resize(instances.size());
     impl_->topSlots.clear();
@@ -329,8 +325,8 @@ void RtReference::setInstances(std::span<const GPUInstance> instances, std::span
             dst.gpu.materialIndex >= impl_->materials.size()) continue;
         const auto& mesh = impl_->meshes[dst.gpu.meshIndex];
         if (mesh.triangles.empty()) continue;
-        dst.mask = masks.empty() ? ((dst.gpu.flags & 1u ? RT_MASK_PRIMARY | RT_MASK_INDIRECT : 0u) |
-                                   (dst.gpu.flags & 2u ? RT_MASK_SHADOW : 0u)) : masks[slot];
+        dst.mask = (dst.gpu.flags & 1u ? RT_MASK_PRIMARY | RT_MASK_INDIRECT : 0u) |
+                   (dst.gpu.flags & 2u ? RT_MASK_SHADOW : 0u);
         if (!dst.mask) continue;
         dst.world = glm::dmat4(glm::make_mat4(dst.gpu.modelMatrix));
         bool validMatrix = true;
