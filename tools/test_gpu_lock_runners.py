@@ -43,6 +43,7 @@ RUNNERS = {
     "f15_gi_environment_check.py --binary {BIN} --out {OUT}": WAITS,
     "f15_gi_glass_shadow_check.py --run --binary {BIN} --out {OUT}": WAITS,
     "f15_glass_receiver_check.py --run --binary {BIN} --out {OUT}": 4,
+    "f15_glass_receiver_check.py --run --harvest {DIR} --binary {BIN} --out {OUT}": 4,
     "f15_layers_archive.py harvest --binary {BIN} --out {OUT}": 3,
     "f15_lobe_guide_coplanar_check.py run {OUT} {BIN}": WAITS,
     "f15_permutations.py harvest --binary {BIN} --out {OUT} --only chess:chess-shadow": 3,
@@ -56,6 +57,7 @@ RUNNERS = {
     "f15_texture_transform_layers.py --run --binary {BIN} --out {OUT}": WAITS,
     "f15_texture_transform_secondary.py --run --binary {BIN} --out {OUT}": WAITS,
     "f15_thin_gi_back_check.py --run --binary {BIN} --out {OUT}": 4,
+    "f15_thin_gi_back_check.py --run --harvest {DIR} --binary {BIN} --out {OUT}": 4,
     "f15_transport_check.py masked --binary {BIN} --out {OUT}": WAITS,
     "f15_unlit_gi_check.py run {OUT} {BIN}": WAITS,
     "f15_unlit_lights_check.py run {OUT} {BIN}": WAITS,
@@ -70,7 +72,8 @@ RUNNERS = {
     "metalfx_lifetime_check.py --build {DIR} --out {OUT}": WAITS,
     "overflow_check.py f15_subsurface_overflow_check {BIN} {OUT}": 3,
 }
-ONE_JOB_PER_HOLD = ("f13_ao_temporal_check.py", "f15_corpus.py")  # the others look for GPU processes again before each job
+# The other runners that do not wait look for GPU processes again before each job of their hold.
+ONE_JOB_PER_HOLD = ("f13_ao_temporal_check.py", "f15_corpus.py", "f15_thin_gi_back_check.py --run --harvest")
 # Runners of a list of cases, with arguments that select more than one.
 SEVERAL_CASES = {
     "f7_f8_check": "--build {DIR} --out {OUT} --keep-going",
@@ -171,7 +174,7 @@ class Runners(unittest.TestCase):
     def test_a_gpu_process_that_appears_after_the_lock_was_taken(self):
         def situation(machine, line):
             self.refused(machine, line, [sys.executable, "-c", LATE_PROCESS, str(TOOLS)])
-        self.each(situation, [line for line, busy in RUNNERS.items() if busy is not WAITS and line.split()[0] not in ONE_JOB_PER_HOLD])
+        self.each(situation, [line for line, busy in RUNNERS.items() if busy is not WAITS and not line.startswith(ONE_JOB_PER_HOLD)])
 
     def test_an_ancestor_holds_the_lock(self):
         def under_gpu_lock(machine, line):
