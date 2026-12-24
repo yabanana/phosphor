@@ -8,6 +8,8 @@ instant would converge to.  Nothing here starts the renderer.
   reduce RAW OUT --signal NAME    OUT/{mean,variance,first,second}: one frame per instant; deletes the raw frames
   judge REFERENCE CANDIDATE       temporal_light_metrics on the protocol's segments and regions (view 0 only)
 
+variance is the noise of one repeat, which is lost with the raw frames.  judge does not read it: the gate on the noise of a shorter
+history (.scratch/refactoring/tickets/45a-local-motion.md) does.
 judge first compares two independent estimates of the reference with the RMSE limits; if they differ more, the signal has no
 reference.  The estimates are first and second, the means of the two halves of the averaged repeats.  A signal whose repeats
 are one recursive history has no independent halves: its protocol names noise_instants, instants of one still pose, each
