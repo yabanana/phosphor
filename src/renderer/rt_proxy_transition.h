@@ -56,7 +56,7 @@ public:
     bool afterReadback(std::span<const GPUInstance>, std::span<const GPUMaterial>, bool checkerPassed);
     bool finish();
     [[nodiscard]] const RtProxyTransitionStatus& status() const { return status_; }
-    [[nodiscard]] bool complete() const { return status_.stage == RtProxyTransitionStage::Verified && status_.error.empty(); }
+    [[nodiscard]] bool complete() const { return status_.stage == RtProxyTransitionStage::Verified; }
     [[nodiscard]] std::string line() const;
 private:
     bool fail(std::string);

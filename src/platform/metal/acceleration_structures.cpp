@@ -117,7 +117,7 @@ struct AccelerationStructures::Impl {
     MTL::Buffer *indexBuffer = nullptr, *maintenanceScratch = nullptr;
     UploadRing::Slice vertexUpload;
     u64 graphVersion = 1, geometryVersion = 1, compactEligibleFrame = 0;
-    u64 maintenanceScratchCapacity = 0, sourceBlasBytes = 0;
+    u64 maintenanceScratchCapacity = 0;
     FrameParams frame{};
     bool enabled = false;
     u64 lastGraphSignature = ~u64{0};
@@ -209,7 +209,6 @@ struct AccelerationStructures::Impl {
         proxy = {};
         cpuVertices = std::make_shared<std::vector<GPUVertex>>();
         enabled = false;
-        sourceBlasBytes = 0;
         textures = nullptr;
         ++graphVersion;
         ++geometryVersion;
@@ -313,7 +312,7 @@ struct AccelerationStructures::Impl {
             table.blasHi = static_cast<u32>(id >> 32);
             scratchOffsets[m] = alignUp(scratchBytes, 256);
             scratchBytes = scratchOffsets[m] + std::max<u64>(b.sizes.buildScratchBufferSize, 16);
-            sourceBlasBytes += b.sizes.accelerationStructureSize;
+            stats.uncompactedBytes += b.sizes.accelerationStructureSize;
             ++stats.blasCount;
         }
         auto* scratch = buffer(scratchBytes, false, "RT initial disjoint BLAS scratch");
@@ -343,14 +342,12 @@ struct AccelerationStructures::Impl {
         context.memory().release(scratch, kCategory);
         context.memory().release(compactSizes, kCategory);
         compactEligibleFrame = context.frameIndex() + 1;
-        enabled = true;
         stats.alphaStrategy = "generic-ift";
         stats.effectiveFamily = context.effectiveFamilyName();
         stats.proxyMode = proxy.manifestApplied ? "manifest" : "off";
         stats.probe = rtProbeName(wantTrace && !secondary ? RtProbe::Primary : options.rtProbe);
         stats.fullTriangles = proxy.fullTriangles;
         stats.proxyTriangles = proxy.proxyTriangles;
-        stats.uncompactedBytes = sourceBlasBytes;
         stats.blasScratchBytes = scratchBytes;
         for (const auto& selection : proxy.selections)
             if (selection.level != RtProxyLevel::Full) ++stats.proxyMeshes;
@@ -371,6 +368,7 @@ struct AccelerationStructures::Impl {
             updateIft(f);
         }
         ++graphVersion;
+        enabled = true;
     }
 
     u32 raysFor(u64 pixels) const {
@@ -433,7 +431,6 @@ struct AccelerationStructures::Impl {
         maintenance.clear();
         vertexUpdates.clear();
         vertexUpdates.swap(pendingVertexUpdates);
-        pendingVertexUpdates.clear();
         auto& f = frames[frame.slot];
         f.queried.clear();
         // Initial compaction happens in a frame following the build/query.
@@ -504,7 +501,7 @@ struct AccelerationStructures::Impl {
     GPURtCounters frameCounters(u32 slot) const {
         const auto& f = frames.at(slot);
         GPURtCounters out{};
-        if (!f.recorded || !f.counters || context.frameEvent()->signaledValue() <= f.frame) return out;
+        if (!f.recorded || context.frameEvent()->signaledValue() <= f.frame) return out;
         out = *static_cast<const GPURtCounters*>(f.counters->contents());
         if (wantTrace) {
             const auto& c = *static_cast<const GPURtCounters*>(f.probeCounters->contents());
@@ -658,8 +655,8 @@ struct AccelerationStructures::Impl {
         // parameters and frame counters are runtime data in per-slot buffers.
         u64 signature = 1469598103934665603ull;
         auto hash = [&](u64 v) { signature ^= v; signature *= 1099511628211ull; };
-        hash(slots); hash(meshTable.size()); hash(f.rayCapacity); hash(materialCount);
-        hash(maintenance.size()); hash(f.queried.size()); hash(vertexUpload ? vertexUpload.buffer->length() : 0);
+        hash(slots); hash(f.rayCapacity); hash(materialCount);
+        hash(vertexUpload ? vertexUpload.buffer->length() : 0);
         if (debugView) { hash(p.width); hash(p.height); }
         for (const auto& job : maintenance) { hash(job.work.mesh); hash(static_cast<u32>(job.work.kind)); }
         if (signature != lastGraphSignature) { ++graphVersion; lastGraphSignature = signature; }
@@ -997,7 +994,7 @@ rg::BufferRef AccelerationStructures::geometryBufferRef() const { return impl_->
 
 AccelerationStructures::TraceResources AccelerationStructures::traceResources(u32 slot) const {
     const auto& f = impl_->frames.at(slot);
-    if (!impl_->enabled || !f.tlas || !impl_->textures) return {};
+    if (!impl_->enabled) return {};
     auto* extensions = impl_->renderer.buffers().extensions();
     return {f.tlas, impl_->renderer.buffers().materials(), impl_->textures->tableBuffer(),
             impl_->renderer.vertexBuffer(), impl_->indexBuffer, impl_->renderer.buffers().instances(),
@@ -1034,11 +1031,8 @@ GPURtCounters AccelerationStructures::counters(u32 slot) const { return impl_->f
 RtReport AccelerationStructures::report() const {
     impl_->collectCompleted();
     auto out = impl_->stats;
-    out.blasBytes = 0;
     for (const auto& [id, as] : impl_->resources) { (void)id; out.blasBytes += as->allocatedSize(); }
-    out.compactedCount = 0;
     for (const auto& m : impl_->ledger.meshes()) out.compactedCount += m.compacted;
-    out.tlasBytes = out.tlasScratchBytes = 0;
     for (const auto& f : impl_->frames) {
         if (f.tlas) out.tlasBytes += f.tlas->allocatedSize();
         if (f.scratch) out.tlasScratchBytes += f.scratch->length();
