@@ -533,16 +533,12 @@ class DeclaredModel(unittest.TestCase):
 
 
 class Runner(unittest.TestCase):
-    def test_every_transmission_key_is_no_longer_pending_and_keeps_the_ignored_control(self):
-        # The engine side landed with F15.1 ticket 13: every gate must pass; the opaque (transmission-ignored) control stays as a
-        # negative control that must FAIL the gate.
-        # Ticket 19's declared combination key passes on the ticket-13 engine (orchestrator run t19probe-2): no transmission key is pending.
+    def test_every_transmission_key_is_gated_green_and_keeps_the_ignored_control(self):
         keys = [k for k in check.SCENARIOS if k.startswith("transmission-")]
         self.assertEqual(len(keys), 11)
         for key in keys:
             spec = check.SCENARIOS[key]
-            for field in ("pending", "pending_matches", "pending_gate"):
-                self.assertNotIn(field, spec, key)
+            self.assertNotIn("must_fail", spec, key)
             declared = spec["kind"] == "transmission-declared"
             self.assertIn("declared-transmission-ignored" if declared else "transmission-ignored", spec["controls"])
             allowed = tr.DECLARED_CONTROLS if declared else tr.CONTROLS
@@ -627,17 +623,10 @@ class Runner(unittest.TestCase):
         lines = "\n".join(check.result_lines(check.evaluate(np, "transmission", candidate, reference, masks, self.objects())))
         self.assertIn("| o1 |", lines)
 
-    def test_pending_semantics_match_the_other_tickets(self):
-        failing = {"kind": "transmission", "pass": False, "objects": []}
-        passing = {"kind": "transmission", "pass": True, "objects": []}
-        for mode in ("red", "green"):
-            self.assertTrue(check.expectation("transmission", mode, failing, pending="ticket 13")["met"])
-            self.assertFalse(check.expectation("transmission", mode, passing, pending="ticket 13")["met"])
-
 
 class EndToEnd(unittest.TestCase):
-    """A tiny run folder: the engine of today = the transmission-ignored control; the pending gate must FAIL against the Mitsuba
-    reference, PASS against the control, and every control of the key must be discriminating."""
+    """A tiny run folder with an engine that ignores the transmission: the gate must FAIL against the Mitsuba reference and every
+    control of the key must be discriminating."""
 
     @classmethod
     def setUpClass(cls):
@@ -649,26 +638,22 @@ class EndToEnd(unittest.TestCase):
         fx.write_snapshot(cls.folder / "snapshot", objects, fx.checker_cells())
         cls.controls = ["transmission-ignored", "transmission-not-tinted", "volume-ignored", "ior-ignored", "thin-as-volume"]
         cls.key = "transmission-test-key"
-        check.SCENARIOS[cls.key] = {"kind": "transmission", "pending": "ticket 13", "pending_matches": "transmission-ignored",
-                                    "controls": cls.controls, "spp": SPP, "terms": "test"}
+        check.SCENARIOS[cls.key] = {"kind": "transmission", "controls": cls.controls, "spp": SPP, "terms": "test"}
         with contextlib.redirect_stderr(io.StringIO()):
             code = quiet_main(["render", str(cls.folder / "snapshot"), "--out", str(cls.folder / "reference"), "--spp", str(SPP),
                                "--controls", *cls.controls])
         assert code == 0
-        control = read_pfm(cls.folder / "reference" / "control-transmission-ignored.pfm")
-        write_pfm(cls.folder / "engine.pfm", control)  # "today's engine"
-        cls.entry = check.evaluate_transmission_scenario(np, cls.key, cls.folder, "green")
+        write_pfm(cls.folder / "engine.pfm", read_pfm(cls.folder / "reference" / "control-transmission-ignored.pfm"))
+        cls.entry = check.evaluate_transmission_scenario(np, cls.key, cls.folder)
 
     @classmethod
     def tearDownClass(cls):
         check.SCENARIOS.pop(cls.key, None)
         cls.tmp.cleanup()
 
-    def test_the_engine_of_today_fails_the_gate_and_matches_the_ignored_control(self):
+    def test_an_engine_that_ignores_the_transmission_is_red(self):
         self.assertFalse(self.entry["gates_pass"])
-        self.assertTrue(self.entry["pending_matches_met"])
-        self.assertTrue(self.entry["expectation_met"])
-        self.assertEqual(check.verdict([self.entry], "green"), ("GREEN", check.EXIT_OK))
+        self.assertEqual(check.verdict([self.entry]), ("RED", check.EXIT_UNEXPECTED))
 
     def test_every_control_is_discriminating(self):
         for name, verdict in self.entry["controls"].items():
@@ -722,7 +707,7 @@ class EndToEnd(unittest.TestCase):
 
 
 class DeclaredEndToEnd(unittest.TestCase):
-    def test_declared_run_fails_for_todays_engine_and_the_controls_discriminate(self):
+    def test_declared_run_fails_for_a_transmission_blind_engine_and_the_controls_discriminate(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = pathlib.Path(tmp) / "key"
             objects = [fx.glass(center=(-1.3, 1, 0), thickness=0.0, roughness=0.1, base=fx.TINT),
@@ -731,20 +716,18 @@ class DeclaredEndToEnd(unittest.TestCase):
             fx.write_snapshot(folder / "snapshot", objects, [], width=320, height=180)
             controls = ["declared-transmission-ignored", "declared-not-tinted", "declared-volume-ignored"]
             check.SCENARIOS["transmission-test-declared"] = {
-                "kind": "transmission-declared", "pending": "ticket 13", "pending_matches": "declared-transmission-ignored",
-                "controls": controls, "terms": "test"}
+                "kind": "transmission-declared", "controls": controls, "terms": "test"}
             try:
                 with contextlib.redirect_stdout(io.StringIO()):
                     code = tr.main(["declared", str(folder / "snapshot"), "--out", str(folder / "reference"), "--controls", *controls])
                 self.assertEqual(code, 0)
                 write_pfm(folder / "engine.pfm", read_pfm(folder / "reference" / "control-declared-transmission-ignored.pfm"))
-                entry = check.evaluate_transmission_scenario(np, "transmission-test-declared", folder, "green")
+                entry = check.evaluate_transmission_scenario(np, "transmission-test-declared", folder)
             finally:
                 check.SCENARIOS.pop("transmission-test-declared", None)
             self.assertFalse(entry["gates_pass"])
-            self.assertTrue(entry["pending_matches_met"])
             self.assertTrue(entry["discriminating"], entry["controls"])
-            self.assertEqual(check.verdict([entry], "green"), ("GREEN", check.EXIT_OK))
+            self.assertEqual(check.verdict([entry]), ("RED", check.EXIT_UNEXPECTED))
 
 
 class ControlsOnEveryFixtureShape(unittest.TestCase):

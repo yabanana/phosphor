@@ -459,8 +459,8 @@ SIX = ["combo-all-lobes-sun", "subsurface-volumetric-sun", "layers-patch", "tran
        "texture-coat-sun"]
 
 
-def f15_doc(rows, status="RED"):
-    return {"status": status, "scenarios": [{"scenario": n, "gates_pass": g, "expectation_met": m, "discriminating": d, "pending": p}
+def f15_doc(rows, status="RED", field="must_fail"):
+    return {"status": status, "scenarios": [{"scenario": n, "gates_pass": g, "expectation_met": m, "discriminating": d, field: p}
                                             for n, g, m, d, p in rows]}
 
 
@@ -586,6 +586,12 @@ class F15StatesTests(TmpCase):
         doc = f15_doc(BASE_ROWS)
         self.assertEqual(fb.f15_states(doc, copy.deepcopy(doc)).names(), [])
 
+    def test_the_frozen_table_calls_the_must_fail_field_pending(self):
+        rows = BASE_ROWS + [("s-c", False, True, True, "negative control")]
+        frozen = f15_doc(rows, field="pending")
+        self.assertEqual(fb.f15_states(frozen, f15_doc(rows)).names(), [])
+        self.assertEqual(fb.f15_states(frozen, f15_doc(rows[:-1] + [("s-c", False, True, True, None)])).names(), ["s-c"])
+
     def test_flipped_gate_names_the_scenario(self):
         base = f15_doc(BASE_ROWS)
         cand = copy.deepcopy(base)
@@ -595,19 +601,19 @@ class F15StatesTests(TmpCase):
     def test_scenario_on_one_side_only(self):
         base = f15_doc(BASE_ROWS)
         cand = copy.deepcopy(base)
-        cand["scenarios"].append({"scenario": "extra", "gates_pass": True, "expectation_met": True, "discriminating": True, "pending": None})
+        cand["scenarios"].append({"scenario": "extra", "gates_pass": True, "expectation_met": True, "discriminating": True, "must_fail": None})
         self.assertEqual(fb.f15_states(base, cand).names(), ["extra"])
 
     def test_key_added_by_an_f16_ticket(self):
         # Battery triage 2026-12-02: a declared F16 key is accepted on the candidate side only when green and discriminating.
         base = f15_doc(BASE_ROWS)
         cand = copy.deepcopy(base)
-        cand["scenarios"].append({"scenario": "new-key", "gates_pass": True, "expectation_met": True, "discriminating": True, "pending": None})
+        cand["scenarios"].append({"scenario": "new-key", "gates_pass": True, "expectation_met": True, "discriminating": True, "must_fail": None})
         found = fb.f15_states(base, cand, added={"new-key": "18a1"})
         self.assertEqual(found.names(), [])
         self.assertTrue(any("new-key" in n for n in found.notes))
         # Controls: the same key not green; not discriminating; undeclared; present in the baseline only.
-        for field, value in (("gates_pass", False), ("discriminating", False), ("pending", "PAR-x")):
+        for field, value in (("gates_pass", False), ("discriminating", False), ("must_fail", "PAR-x")):
             bad = copy.deepcopy(cand)
             bad["scenarios"][-1][field] = value
             self.assertEqual(fb.f15_states(base, bad, added={"new-key": "18a1"}).names(), ["new-key"], field)

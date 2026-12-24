@@ -487,7 +487,6 @@ class RunnerLogic(unittest.TestCase):
                 self.assertIn(name, sun["reference"])
             for name in ("declared-specular-ignored", "declared-f90-one", "declared-specular-weight-not-on-f0"):
                 self.assertIn(name, env["reference"])
-            self.assertTrue(check.SCENARIOS["specular-grid-sun"]["always_green"])
 
     def test_point_light_variants_share_the_bench_scene_and_set_lighting_rt_and_visibility(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -510,10 +509,8 @@ class RunnerLogic(unittest.TestCase):
                                  "custom" if lighting == "legacy" else "off")
                 for control in ("specular-ignored", "f90-one", "specular-weight-not-on-f0"):
                     self.assertIn(control, reference)
-        self.assertTrue(check.SCENARIOS["specular-grid-point"]["always_green"])
         for key in ("specular-grid-point@restir", "specular-grid-point@clustered"):
-            self.assertNotIn("pending", check.SCENARIOS[key])
-            self.assertNotIn("pending_matches", check.SCENARIOS[key])
+            self.assertNotIn("must_fail", check.SCENARIOS[key])
 
     def test_transport_variants_of_the_specular_grid_set_reflections_rt_and_denoise(self):
         # F15.1 (ticket 08): SSR (default), RT reflections, the probe path and the extended furnace.
@@ -541,9 +538,9 @@ class RunnerLogic(unittest.TestCase):
         self.assertEqual(check.SCENARIOS["furnace-specular@resolve"]["kind"], "furnace")
         for key in ("specular-grid-env", "specular-grid-env@rt", "specular-grid-env@probes", "furnace-specular",
                     "furnace-specular@resolve"):
-            self.assertTrue(check.SCENARIOS[key]["always_green"], key)
+            self.assertNotIn("must_fail", check.SCENARIOS[key])
 
-    def test_clearcoat_keys_are_planned_with_their_controls_and_no_longer_pending(self):
+    def test_clearcoat_keys_are_planned_with_their_controls_and_gated_green(self):
         keys = ["clearcoat-grid-sun", "clearcoat-grid-env-resolve", "clearcoat-grid-env", "clearcoat-grid-point",
                 "clearcoat-grid-point@restir", "clearcoat-grid-point@clustered", "furnace-clearcoat",
                 "furnace-clearcoat@resolve"]
@@ -571,14 +568,10 @@ class RunnerLogic(unittest.TestCase):
             self.assertEqual(capture[capture.index("--lighting-denoise") + 1], denoise, key)
             self.assertEqual(reference[reference.index("--visibility") + 1], visibility, key)
             spec = check.SCENARIOS[key]
-            self.assertNotIn("pending", spec, key)
-            self.assertNotIn("pending_matches", spec, key)
-            self.assertNotIn("pending_gate", spec, key)
+            self.assertNotIn("must_fail", spec, key)
             literal, declared = check.scenario_controls(key)
             for name in literal + declared:
                 self.assertIn(name, reference, key)
-        self.assertTrue(check.SCENARIOS["furnace-clearcoat"]["always_green"])
-        self.assertTrue(check.SCENARIOS["furnace-clearcoat@resolve"]["always_green"])
         self.assertEqual(check.SCENARIOS["clearcoat-grid-env-resolve"]["kind"], "declared")
         self.assertEqual(check.SCENARIOS["clearcoat-grid-env"]["kind"], "environment")
         for key in ("clearcoat-grid-sun", "clearcoat-grid-point"):
@@ -586,7 +579,7 @@ class RunnerLogic(unittest.TestCase):
             for name in ("coat-ignored", "coat-f0-from-ior", "coat-fresnel-vh", "coat-base-unattenuated"):
                 self.assertIn(name, check.SCENARIOS[key]["controls"])
 
-    def test_sheen_keys_are_planned_with_their_controls_and_no_longer_pending(self):
+    def test_sheen_keys_are_planned_with_their_controls_and_gated_green(self):
         keys = ["sheen-grid-sun", "sheen-grid-env-resolve", "sheen-grid-env", "sheen-grid-env@probes", "sheen-grid-point",
                 "sheen-grid-point@restir", "sheen-grid-point@clustered", "furnace-sheen", "furnace-sheen@resolve"]
         with tempfile.TemporaryDirectory() as tmp:
@@ -614,9 +607,7 @@ class RunnerLogic(unittest.TestCase):
             self.assertEqual(capture[capture.index("--lighting-denoise") + 1], denoise, key)
             self.assertEqual(reference[reference.index("--visibility") + 1], visibility, key)
             spec = check.SCENARIOS[key]
-            self.assertNotIn("pending", spec, key)
-            self.assertNotIn("pending_matches", spec, key)
-            self.assertNotIn("pending_gate", spec, key)
+            self.assertNotIn("must_fail", spec, key)
             literal, declared = check.scenario_controls(key)
             for name in literal + declared:
                 self.assertIn(name, reference, key)
@@ -627,8 +618,6 @@ class RunnerLogic(unittest.TestCase):
                 self.assertIn(name, ref.SHEEN_CONTROLS, key)
             for name in declared:
                 self.assertIn(name, ref.SHEEN_DECLARED_CONTROLS, key)
-        self.assertTrue(check.SCENARIOS["furnace-sheen"]["always_green"])
-        self.assertTrue(check.SCENARIOS["furnace-sheen@resolve"]["always_green"])
         self.assertEqual(check.SCENARIOS["sheen-grid-env-resolve"]["kind"], "declared")
         self.assertEqual(check.SCENARIOS["sheen-grid-env@probes"]["kind"], "declared")
         self.assertEqual(check.SCENARIOS["sheen-grid-env"]["kind"], "environment")
@@ -638,7 +627,7 @@ class RunnerLogic(unittest.TestCase):
             self.assertEqual(sorted(check.SCENARIOS[key]["controls"]), sorted(ref.SHEEN_CONTROLS), key)
         self.assertNotIn("sheen-cheap-scaling", check.SCENARIOS["sheen-grid-env"]["controls"])
 
-    def test_aniso_keys_are_planned_with_their_controls_and_no_longer_pending(self):
+    def test_aniso_keys_are_planned_with_their_controls_and_gated_green(self):
         keys = ["aniso-grid-sun", "aniso-grid-env-resolve", "aniso-grid-env", "aniso-grid-point", "aniso-grid-point@restir",
                 "aniso-grid-point@clustered", "furnace-aniso", "furnace-aniso@resolve", "aniso-mirrored-sun"]
         with tempfile.TemporaryDirectory() as tmp:
@@ -673,11 +662,8 @@ class RunnerLogic(unittest.TestCase):
                 self.assertIn(name, ref.ANISO_CONTROLS, key)
             for name in declared:
                 self.assertIn(name, ref.ANISO_DECLARED_CONTROLS, key)
-            for field in ("pending", "pending_matches", "pending_gate"):
-                self.assertNotIn(field, spec, key)
-        self.assertTrue(check.SCENARIOS["furnace-aniso"]["always_green"])
-        self.assertNotIn("pending", check.SCENARIOS["furnace-aniso"])
-        self.assertTrue(check.SCENARIOS["furnace-aniso@resolve"]["always_green"])
+            self.assertNotIn("must_fail", spec, key)
+        self.assertNotIn("must_fail", check.SCENARIOS["furnace-aniso"])
         self.assertEqual(check.SCENARIOS["aniso-grid-env-resolve"]["kind"], "declared")
         self.assertEqual(check.SCENARIOS["aniso-grid-env"]["kind"], "environment")
         for key in ("aniso-grid-sun", "aniso-grid-point", "aniso-grid-point@restir", "aniso-grid-point@clustered"):
@@ -687,7 +673,7 @@ class RunnerLogic(unittest.TestCase):
         # The mirrored fixture alone has the determinant control, and every anisotropy control.
         self.assertEqual(sorted(check.SCENARIOS["aniso-mirrored-sun"]["controls"]), sorted(ref.ANISO_CONTROLS))
 
-    def test_iridescence_keys_are_planned_with_their_controls_and_no_longer_pending(self):
+    def test_iridescence_keys_are_planned_with_their_controls_and_gated_green(self):
         keys = ["iridescence-grid-sun", "iridescence-grid-env-resolve", "iridescence-grid-env", "iridescence-grid-point",
                 "iridescence-grid-point@restir", "iridescence-grid-point@clustered", "furnace-iridescence",
                 "furnace-iridescence@resolve"]
@@ -722,10 +708,7 @@ class RunnerLogic(unittest.TestCase):
                 self.assertIn(name, ref.IRID_CONTROLS, key)
             for name in declared:
                 self.assertIn(name, ref.IRID_DECLARED_CONTROLS, key)
-            for field in ("pending", "pending_matches", "pending_gate"):
-                self.assertNotIn(field, spec, key)
-        self.assertTrue(check.SCENARIOS["furnace-iridescence"]["always_green"])
-        self.assertTrue(check.SCENARIOS["furnace-iridescence@resolve"]["always_green"])
+            self.assertNotIn("must_fail", spec, key)
         self.assertEqual(check.SCENARIOS["iridescence-grid-env-resolve"]["kind"], "declared")
         self.assertEqual(check.SCENARIOS["iridescence-grid-env"]["kind"], "environment")
         for key in ("iridescence-grid-sun", "iridescence-grid-env", "iridescence-grid-point", "iridescence-grid-point@restir",
@@ -733,7 +716,7 @@ class RunnerLogic(unittest.TestCase):
             self.assertEqual(sorted(check.SCENARIOS[key]["controls"]), sorted(ref.IRID_CONTROLS), key)
         self.assertEqual(sorted(check.SCENARIOS["iridescence-grid-env-resolve"]["controls"]), sorted(ref.IRID_DECLARED_CONTROLS))
 
-    def test_thin_subsurface_keys_are_planned_with_their_controls_and_no_longer_pending(self):
+    def test_thin_subsurface_keys_are_planned_with_their_controls_and_gated_green(self):
         keys = ["subsurface-thin-sun", "subsurface-thin-env-resolve", "subsurface-thin-env", "subsurface-thin-point",
                 "subsurface-thin-point@restir", "subsurface-thin-point@clustered", "furnace-thin-subsurface",
                 "furnace-thin-subsurface@resolve"]
@@ -768,10 +751,7 @@ class RunnerLogic(unittest.TestCase):
                 self.assertIn(name, ref.THIN_CONTROLS, key)
             for name in declared:
                 self.assertIn(name, ref.THIN_DECLARED_CONTROLS, key)
-            for field in ("pending", "pending_matches", "pending_gate"):
-                self.assertNotIn(field, spec, key)
-        self.assertTrue(check.SCENARIOS["furnace-thin-subsurface"]["always_green"])
-        self.assertTrue(check.SCENARIOS["furnace-thin-subsurface@resolve"]["always_green"])
+            self.assertNotIn("must_fail", spec, key)
         self.assertEqual(check.SCENARIOS["subsurface-thin-env-resolve"]["kind"], "declared")
 
     def test_probe_and_narrow_lobe_keys_are_planned(self):
@@ -832,15 +812,13 @@ class RunnerLogic(unittest.TestCase):
             self.assertEqual(capture[capture.index("--material-scenario") + 1], key, key)
             self.assertIn("--textures", reference, key)
             self.assertEqual("--no-exact-environment" in reference, key.endswith("env-resolve"), key)
-            self.assertTrue(spec["always_green"], key)
             literal, declared = check.scenario_controls(key)
             self.assertGreaterEqual(len(literal) + len(declared), 2, key)
             for name in literal:
                 self.assertIn(name, ref.TEXTURE_CONTROLS, key)
             for name in declared:
                 self.assertIn(name, ref.TEXTURE_DECLARED_CONTROLS, key)
-            for field in ("pending", "pending_matches", "pending_gate"):
-                self.assertNotIn(field, spec, key)
+            self.assertNotIn("must_fail", spec, key)
         # A constant environment has no angular signature of the anisotropy direction: those controls live on the sun key.
         self.assertFalse(any("direction" in c for c in check.SCENARIOS["texture-aniso-env-resolve"]["controls"]))
         self.assertTrue(any("direction" in c for c in check.SCENARIOS["texture-aniso-sun"]["controls"]))
@@ -868,13 +846,6 @@ class RunnerLogic(unittest.TestCase):
         self.assertAlmostEqual(floor, 0.025)
         np.testing.assert_allclose(error, np.full(4, 0.1), rtol=1e-5)
 
-    def test_pending_matches_must_also_hold_in_green_mode(self):
-        failing = {"kind": "direct", "pass": False, "rows": {}}
-        base = {"discriminating": True, "gates_pass": False, "pending": "ticket 09", "result": failing,
-                "expectation": {"met": True}}
-        self.assertEqual(check.verdict([{**base, "pending_matches_met": True}], "green"), ("GREEN", check.EXIT_OK))
-        self.assertEqual(check.verdict([{**base, "pending_matches_met": False}], "green")[1], check.EXIT_UNEXPECTED)
-
     def test_terminator_band_width_two_reaches_two_pixels_into_the_lit_side(self):
         lit = np.zeros((7, 9), dtype=bool)
         lit[:, 4:] = True  # columns 4.. lit, 0..3 unlit, one sphere
@@ -887,19 +858,15 @@ class RunnerLogic(unittest.TestCase):
         other[:, 4:] = 2  # the unlit pixels belong to another sphere: no band
         self.assertFalse(check.terminator_band(np, lit, other, 2).any())
 
-    def test_pending_scenario_must_fail_in_every_mode_and_green_requires_it(self):
-        failing = {"kind": "direct", "pass": False, "rows": {}}
-        passing = {"kind": "direct", "pass": True, "rows": {}}
-        for mode in ("red", "green"):
-            self.assertTrue(check.expectation("direct", mode, failing, pending="ticket 07")["met"])
-            self.assertFalse(check.expectation("direct", mode, passing, pending="ticket 07")["met"])
-        ok = {"discriminating": True, "gates_pass": True, "pending": None, "result": passing,
-              "expectation": {"met": True}}
-        pending_failing = {"discriminating": True, "gates_pass": False, "pending": "ticket 07", "result": failing,
-                           "expectation": {"met": True}}
-        pending_passing = {**pending_failing, "gates_pass": True, "result": passing}
-        self.assertEqual(check.verdict([ok, pending_failing], "green"), ("GREEN", check.EXIT_OK))
-        self.assertEqual(check.verdict([ok, pending_passing], "green")[1], check.EXIT_UNEXPECTED)
+    def test_a_must_fail_key_turns_the_run_red_when_it_passes(self):
+        gate = {"must_fail": None}
+        control = {"must_fail": "negative control"}
+        for spec, passes, expected in ((gate, True, ("GREEN", check.EXIT_OK)), (gate, False, ("RED", check.EXIT_UNEXPECTED)),
+                                       (control, False, ("GREEN", check.EXIT_OK)), (control, True, ("RED", check.EXIT_UNEXPECTED))):
+            entries = [check.judged({}, gate, True, True), check.judged({}, spec, passes, True)]
+            self.assertEqual(check.verdict(entries), expected, (spec, passes))
+            self.assertEqual(check.verdict([*entries, check.judged({}, gate, True, False)]),
+                             ("BLOCKED_NON_DISCRIMINATING_FIXTURE", check.EXIT_NON_DISCRIMINATING))
 
     def test_plan_prints_the_exact_commands_of_the_new_scenarios(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -948,12 +915,12 @@ class RunnerLogic(unittest.TestCase):
             check.main(["--help"])
         self.assertEqual(raised.exception.code, 0)
         help_text = out.getvalue()
-        for code, words in ((0, "expected state confirmed"), (1, "unexpected gate result"), (2, "usage error"),
+        for code, words in ((0, "every gate passes and every must_fail key fails"), (1, "unexpected gate result"), (2, "usage error"),
                             (3, "non-discriminating"), (4, "GPU busy"), (5, "internal error"), (6, "capture failed")):
             self.assertRegex(help_text, rf"\n\s+{code}\s+.*{words}", (code, words))
 
     def test_usage_errors_exit_2(self):
-        for argv in (["--only", "nope"], ["--expect", "blue"], ["--run", "--evaluate"]):
+        for argv in (["--only", "nope"], ["--expect", "red"], ["--run", "--evaluate"]):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
                 check.main(argv)
             self.assertEqual(raised.exception.code, check.EXIT_USAGE, argv)
@@ -1072,16 +1039,6 @@ class RunnerLogic(unittest.TestCase):
             with private_lock(tmp), gpu_lock.hold(blocking=False), contextlib.redirect_stderr(io.StringIO()):
                 code = check.main(["--run", "--binary", str(binary), "--out", str(pathlib.Path(tmp) / "o")])
             self.assertEqual(code, check.EXIT_GPU_BUSY)
-
-    def test_verdict_exit_codes(self):
-        def entry(discriminating=True, met=True, passed=False):
-            return {"discriminating": discriminating, "expectation": {"met": met}, "result": {"pass": passed}}
-        self.assertEqual(check.verdict([entry(False)], "red")[1], check.EXIT_NON_DISCRIMINATING)
-        self.assertEqual(check.verdict([entry(met=False)], "red")[1], check.EXIT_UNEXPECTED)
-        self.assertEqual(check.verdict([entry()], "red")[1], check.EXIT_OK)
-        # A declared-model gate failing next to a passing literal gate is a RED green-mode verdict.
-        both = {"discriminating": True, "expectation": {"met": True}, "result": {"pass": True}, "gates_pass": False}
-        self.assertEqual(check.verdict([both], "green"), ("RED", check.EXIT_UNEXPECTED))
 
     def test_sw_vers_parsing_is_robust(self):
         full = "ProductName:\t\tmacOS\nProductVersion:\t\t27.3\nBuildVersion:\t\t26D1\n"
@@ -1218,19 +1175,10 @@ class RunnerLogic(unittest.TestCase):
         self.assertFalse(bad["pass"])
         self.assertAlmostEqual(ok["spheres"][0]["energy_loss"], 1 - 1.004, places=6)
 
-    def test_verdict_blocks_non_discriminating_control(self):
-        def entry(discriminating, met=True, passed=False):
-            return {"discriminating": discriminating, "expectation": {"met": met}, "result": {"pass": passed}}
-        self.assertEqual(check.verdict([entry(True), entry(False)], "red")[1], 3)
-        self.assertEqual(check.verdict([entry(True), entry(True)], "red"), ("EXPECTED_RED_CONFIRMED", 0))
-        self.assertEqual(check.verdict([entry(True, met=False)], "red")[1], 1)
-        self.assertEqual(check.verdict([entry(True, passed=True)], "green"), ("GREEN", 0))
-        self.assertEqual(check.verdict([entry(True, passed=False)], "green")[1], 1)
-
 
 @unittest.skipUnless(HAVE_MITSUBA, "mitsuba not installed")
 class BenchMirror(unittest.TestCase):
-    """Red state of the current engine model, green state of the Appendix B model, control discrimination."""
+    """Engines that implement a model or a wrong one: verdict of the gates and discrimination of the controls."""
 
     WIDTH, HEIGHT = 480, 270
 
@@ -1243,10 +1191,10 @@ class BenchMirror(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def scenario(self, name, engine_model, mode, environment=None, tag="", key=None):
+    def scenario(self, name, engine_model, environment=None, tag="", key=None):
         """Evaluate one scenario against a synthetic engine image: `engine_model` for the sun and the literal
         environment, or `environment` = a declared variant for the engine's declared environment model."""
-        folder = pathlib.Path(self.tmp.name) / f"{name}-{mode}{tag}"
+        folder = pathlib.Path(self.tmp.name) / f"{name}{tag}"
         make_bench_snapshot(folder, name, self.WIDTH, self.HEIGHT)
         from f12_reference import snapshot as load
         root, data = load(folder / "snapshot")
@@ -1255,34 +1203,39 @@ class BenchMirror(unittest.TestCase):
         image, *_ = ref.render_frame(root, data, engine_model, environment=environment)
         write_pfm(folder / "engine.pfm", image)
         with contextlib.redirect_stdout(io.StringIO()):
-            return check.evaluate_scenario(np, key or name, folder, mode)
+            return check.evaluate_scenario(np, key or name, folder)
 
-    def test_current_engine_model_is_red_where_expected(self):
+    def test_an_engine_with_a_blended_or_unweighted_diffuse_is_red_where_expected(self):
         engine = {"base-grid-sun": ref.CONTROLS["engine-f0-blend"],
                   "furnace-base": ref.CONTROLS["diffuse-unweighted"]}
         entries = []
         for name, model in engine.items():
-            entry = self.scenario(name, model, "red")
+            entry = self.scenario(name, model, tag="-wrong-diffuse")
             entries.append(entry)
             self.assertTrue(entry["discriminating"], (name, entry["controls"]))
-            self.assertTrue(entry["expectation"]["met"], (name, json.dumps(entry["expectation"], indent=1)))
         direct = entries[0]["result"]["rows"]
         self.assertTrue(direct["0.0"]["pass"] and direct["1.0"]["pass"])
         for middle in ("0.25", "0.5", "0.75"):
             self.assertFalse(direct[middle]["pass"], middle)
         self.assertFalse(entries[1]["result"]["pass"])
-        self.assertEqual(check.verdict(entries, "red"), ("EXPECTED_RED_CONFIRMED", 0))
+        self.assertEqual(check.verdict(entries), ("RED", check.EXIT_UNEXPECTED))
+
+    def test_the_command_exits_zero_when_every_gate_passes(self):
+        self.scenario("base-grid-sun", ref.APPENDIX_B)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            code = check.main(["--evaluate", "--out", self.tmp.name, "--only", "base-grid-sun"])
+        self.assertEqual(code, check.EXIT_OK, printed.getvalue()[-2000:])
 
     def test_corrected_model_is_green_and_controls_discriminate(self):
-        entries = [self.scenario(name, ref.APPENDIX_B, "green") for name in ("base-grid-sun", "base-grid-env",
-                                                                           "roughness-extremes")]
+        entries = [self.scenario(name, ref.APPENDIX_B, tag="-corrected") for name in ("base-grid-sun", "base-grid-env",
+                                                                                      "roughness-extremes")]
         for entry in entries:
             self.assertTrue(entry["result"]["pass"], entry["scenario"])
             self.assertTrue(entry["discriminating"], (entry["scenario"], entry["controls"]))
-        self.assertEqual(check.verdict(entries, "green"), ("GREEN", 0))
+        self.assertEqual(check.verdict(entries), ("GREEN", 0))
 
     def test_declared_environment_gate_passes_the_declared_model_and_rejects_every_control(self):
-        entries = [self.scenario(name, ref.APPENDIX_B, "green", environment=ref.DECLARED)
+        entries = [self.scenario(name, ref.APPENDIX_B, environment=ref.DECLARED)
                    for name in ("base-grid-env-resolve", "furnace-resolve")]
         for entry in entries:
             gate = entry["result"] if entry["kind"] == "declared" else entry["declared"]["result"]
@@ -1296,47 +1249,45 @@ class BenchMirror(unittest.TestCase):
             self.assertTrue(entry["gates_pass"], entry["scenario"])
         # The deterministic furnace keeps its literal gate: the declared model never exceeds 1.
         self.assertTrue(entries[1]["result"]["pass"], entries[1]["result"]["max_pixel"])
-        self.assertEqual(check.verdict(entries, "green"), ("GREEN", 0))
+        self.assertEqual(check.verdict(entries), ("GREEN", 0))
 
     def test_each_declared_control_alone_fails_the_declared_gate_as_an_engine_image(self):
         # An engine that implemented a wrong model must not pass the declared gate.
         for control, variant in ref.DECLARED_CONTROLS.items():
-            entry = self.scenario("base-grid-env-resolve", ref.APPENDIX_B, "green", environment=variant, tag="-" + control)
+            entry = self.scenario("base-grid-env-resolve", ref.APPENDIX_B, environment=variant, tag="-" + control)
             self.assertFalse(entry["result"]["pass"], control)
-            self.assertEqual(check.verdict([entry], "green")[1], check.EXIT_UNEXPECTED)
+            self.assertEqual(check.verdict([entry])[1], check.EXIT_UNEXPECTED)
 
     def test_new_direct_scenario_is_green_and_its_controls_discriminate(self):
-        entry = self.scenario("roughness-extremes-sun", ref.APPENDIX_B, "green")
+        entry = self.scenario("roughness-extremes-sun", ref.APPENDIX_B)
         self.assertTrue(entry["result"]["pass"], json.dumps(check.summarize(entry["result"])))
         for name, verdict in entry["controls"].items():
             self.assertTrue(verdict["fails_gate"], (name, verdict))
         self.assertTrue(entry["discriminating"])
         # The current engine model (F0-blended diffuse weight) is red on the intermediate metallic row only.
-        red = self.scenario("roughness-extremes-sun", ref.CONTROLS["engine-f0-blend"], "green", tag="-red")
+        red = self.scenario("roughness-extremes-sun", ref.CONTROLS["engine-f0-blend"], tag="-red")
         self.assertTrue(red["result"]["rows"]["0.0"]["pass"] and red["result"]["rows"]["1.0"]["pass"])
         self.assertFalse(red["result"]["rows"]["0.5"]["pass"])
 
     def test_specular_grid_sun_is_green_for_the_extension_and_every_control_fails(self):
-        entry = self.scenario("specular-grid-sun", ref.SPECULAR_EXT, "red")  # always asserted green, even in red mode
+        entry = self.scenario("specular-grid-sun", ref.SPECULAR_EXT)  # always asserted green, even in red mode
         self.assertTrue(entry["result"]["pass"], json.dumps(check.summarize(entry["result"])))
-        self.assertTrue(entry["expectation"]["asserted"] and entry["expectation"]["met"])
         self.assertEqual(sorted(entry["controls"]), ["f90-one", "specular-ignored", "specular-weight-not-on-f0"])
         for name, verdict in entry["controls"].items():
             self.assertTrue(verdict["fails_gate"], (name, verdict))
         self.assertTrue(entry["discriminating"])
         # Rows are grouped by (metallic, weight, colour): the four dielectric rows and the metal row.
         self.assertEqual(len(entry["result"]["rows"]), 5)
-        self.assertEqual(check.verdict([entry], "red"), ("EXPECTED_RED_CONFIRMED", 0))
+        self.assertEqual(check.verdict([entry]), ("GREEN", 0))
 
     def test_specular_grid_sun_rejects_an_engine_that_ignores_or_mis_models_the_extension(self):
         for control in ("specular-ignored", "f90-one", "specular-weight-not-on-f0"):
-            entry = self.scenario("specular-grid-sun", ref.CONTROLS[control], "red", tag="-" + control)
+            entry = self.scenario("specular-grid-sun", ref.CONTROLS[control], tag="-" + control)
             self.assertFalse(entry["result"]["pass"], control)
-            self.assertFalse(entry["expectation"]["met"], control)  # asserted green: red is an unexpected result
-            self.assertEqual(check.verdict([entry], "red")[1], check.EXIT_UNEXPECTED)
+            self.assertEqual(check.verdict([entry])[1], check.EXIT_UNEXPECTED)
 
     def test_specular_grid_env_resolve_declared_gate_and_controls(self):
-        entry = self.scenario("specular-grid-env-resolve", ref.APPENDIX_B, "red", environment=ref.DECLARED)
+        entry = self.scenario("specular-grid-env-resolve", ref.APPENDIX_B, environment=ref.DECLARED)
         self.assertTrue(entry["result"]["pass"], json.dumps(check.summarize(entry["result"])))
         self.assertLess(entry["result"]["worst_mean"], 1e-4)
         self.assertEqual(sorted(entry["controls"]), sorted(ref.SPECULAR_DECLARED_CONTROLS))
@@ -1344,13 +1295,12 @@ class BenchMirror(unittest.TestCase):
             self.assertTrue(verdict["fails_gate"], (name, verdict))
         self.assertTrue(entry["discriminating"] and entry["gates_pass"])
         for control, variant in ref.SPECULAR_DECLARED_CONTROLS.items():
-            wrong = self.scenario("specular-grid-env-resolve", ref.APPENDIX_B, "red", environment=variant, tag="-" + control)
+            wrong = self.scenario("specular-grid-env-resolve", ref.APPENDIX_B, environment=variant, tag="-" + control)
             self.assertFalse(wrong["result"]["pass"], control)
-            self.assertEqual(check.verdict([wrong], "red")[1], check.EXIT_UNEXPECTED)
+            self.assertEqual(check.verdict([wrong])[1], check.EXIT_UNEXPECTED)
 
-    # --- F15.3 (ticket 09): the clearcoat harness.  The "engine" images below are reference renders of the model the
-    # real engine will have (coat) or has today (coat-ignored); the runner must call the second one red-for-the-
-    # right-reason (pending key GREEN) and the first one a pending violation.
+    # --- F15.3 (ticket 09): the clearcoat harness.  The "engine" images below are reference renders of the model of an
+    # engine with the coat (its keys are green) or without it (coat-ignored, red).
 
     COAT_KEYS = (("clearcoat-grid-sun", False), ("clearcoat-grid-env-resolve", True), ("clearcoat-grid-env", False),
                  ("clearcoat-grid-point", False), ("furnace-clearcoat@resolve", True))
@@ -1367,26 +1317,25 @@ class BenchMirror(unittest.TestCase):
     def test_clearcoat_keys_pass_with_an_engine_that_implements_the_coat(self):
         for key, _ in self.COAT_KEYS:
             model, environment = self.coat_engine(key, ignored=False)
-            entry = self.scenario(check.bench_scenario(key), model, "green", environment=environment, tag="-" + key + "-coat",
+            entry = self.scenario(check.bench_scenario(key), model, environment=environment, tag="-" + key + "-coat",
                                   key=key)
             self.assertTrue(entry["discriminating"], (key, json.dumps(entry["controls"], indent=1)))
             self.assertTrue(entry["gates_pass"], (key, json.dumps(check.summarize(entry["result"]))))
-            self.assertFalse(entry.get("pending"), key)
-            self.assertEqual(check.verdict([entry], "green"), ("GREEN", check.EXIT_OK), key)
+            self.assertEqual(check.verdict([entry]), ("GREEN", check.EXIT_OK), key)
 
     def test_clearcoat_keys_fail_with_a_coat_blind_engine(self):
         # The old engine (coat ignored) fails the gate of every key but the furnace upper bound of the transport.
         for key, _ in self.COAT_KEYS:
             model, environment = self.coat_engine(key, ignored=True)
-            entry = self.scenario(check.bench_scenario(key), model, "green", environment=environment, tag="-" + key + "-blind",
+            entry = self.scenario(check.bench_scenario(key), model, environment=environment, tag="-" + key + "-blind",
                                   key=key)
             self.assertFalse(entry["gates_pass"], key)
-            self.assertEqual(check.verdict([entry], "green")[1], check.EXIT_UNEXPECTED, key)
+            self.assertEqual(check.verdict([entry])[1], check.EXIT_UNEXPECTED, key)
 
     def test_clearcoat_controls_each_fail_their_gate(self):
         for key, _ in self.COAT_KEYS:
             model, environment = self.coat_engine(key, ignored=False)
-            entry = self.scenario(check.bench_scenario(key), model, "green", environment=environment, tag="-" + key + "-ctl",
+            entry = self.scenario(check.bench_scenario(key), model, environment=environment, tag="-" + key + "-ctl",
                                   key=key)
             controls = entry["declared"]["controls"] if entry["kind"] == "furnace" else entry["controls"]
             if entry["kind"] == "furnace":
@@ -1400,14 +1349,13 @@ class BenchMirror(unittest.TestCase):
         key = "furnace-clearcoat"
         for ignored in (False, True):
             model, _ = self.coat_engine(key, ignored)
-            entry = self.scenario(key, model, "red", tag=f"-{ignored}")
+            entry = self.scenario(key, model, tag=f"-{ignored}")
             self.assertTrue(entry["result"]["pass"], ignored)  # the upper bound holds, also for the coat-blind engine
-            self.assertTrue(entry["expectation"]["asserted"] and entry["expectation"]["met"])
             self.assertTrue(entry["controls"]["coat-base-unattenuated"]["fails_gate"])
-            self.assertEqual(check.verdict([entry], "red"), ("EXPECTED_RED_CONFIRMED", 0))
-        wrong = self.scenario(key, ref.CONTROLS["coat-base-unattenuated"], "red", tag="-wrong")
+            self.assertEqual(check.verdict([entry]), ("GREEN", 0))
+        wrong = self.scenario(key, ref.CONTROLS["coat-base-unattenuated"], tag="-wrong")
         self.assertFalse(wrong["result"]["pass"])  # an engine that adds the coat on top of the full base gains energy
-        self.assertEqual(check.verdict([wrong], "red")[1], check.EXIT_UNEXPECTED)
+        self.assertEqual(check.verdict([wrong])[1], check.EXIT_UNEXPECTED)
 
     # --- F15.3 (ticket 10): the sheen harness, same method as the clearcoat one (the "engine" images are reference
     # renders of the model the engine will have (sheen) or has today (sheen-ignored)).
@@ -1426,7 +1374,7 @@ class BenchMirror(unittest.TestCase):
 
     def sheen_entry(self, key, ignored, tag):
         model, environment = self.sheen_engine(key, ignored)
-        return self.scenario(check.bench_scenario(key), model, "green", environment=environment, tag="-" + key + tag,
+        return self.scenario(check.bench_scenario(key), model, environment=environment, tag="-" + key + tag,
                              key=key)
 
     def test_sheen_keys_pass_with_an_engine_that_implements_the_sheen(self):
@@ -1434,8 +1382,7 @@ class BenchMirror(unittest.TestCase):
             entry = self.sheen_entry(key, False, "-sheen")
             self.assertTrue(entry["discriminating"], (key, json.dumps(entry["controls"], indent=1)))
             self.assertTrue(entry["gates_pass"], (key, json.dumps(check.summarize(entry["result"]))))
-            self.assertFalse(entry.get("pending"), key)
-            self.assertEqual(check.verdict([entry], "green"), ("GREEN", check.EXIT_OK), key)
+            self.assertEqual(check.verdict([entry]), ("GREEN", check.EXIT_OK), key)
 
     def test_sheen_keys_fail_with_a_sheen_blind_engine(self):
         # The old engine (sheen ignored) fails the gate of every key (the furnace bound is an upper bound: it holds).
@@ -1460,7 +1407,7 @@ class BenchMirror(unittest.TestCase):
         for control in ref.SHEEN_CONTROLS:
             if control == "sheen-ignored":
                 continue
-            entry = self.scenario("sheen-grid-sun", ref.control_model(control, ref.APPENDIX_B), "green",
+            entry = self.scenario("sheen-grid-sun", ref.control_model(control, ref.APPENDIX_B),
                                   tag="-" + control, key="sheen-grid-sun")
             self.assertFalse(entry["result"]["pass"], control)
 
@@ -1468,14 +1415,13 @@ class BenchMirror(unittest.TestCase):
         key = "furnace-sheen"
         for ignored in (False, True):
             model, _ = self.sheen_engine(key, ignored)
-            entry = self.scenario(key, model, "red", tag=f"-{ignored}")
+            entry = self.scenario(key, model, tag=f"-{ignored}")
             self.assertTrue(entry["result"]["pass"], (ignored, entry["result"]["max_sphere_mean"]))
-            self.assertTrue(entry["expectation"]["asserted"] and entry["expectation"]["met"])
             self.assertTrue(entry["controls"]["sheen-unscaled-base"]["fails_gate"])
-            self.assertEqual(check.verdict([entry], "red"), ("EXPECTED_RED_CONFIRMED", 0))
-        wrong = self.scenario(key, ref.control_model("sheen-unscaled-base", ref.APPENDIX_B), "red", tag="-wrong")
+            self.assertEqual(check.verdict([entry]), ("GREEN", 0))
+        wrong = self.scenario(key, ref.control_model("sheen-unscaled-base", ref.APPENDIX_B), tag="-wrong")
         self.assertFalse(wrong["result"]["pass"])  # an engine that adds the sheen on top of the full base gains energy
-        self.assertEqual(check.verdict([wrong], "red")[1], check.EXIT_UNEXPECTED)
+        self.assertEqual(check.verdict([wrong])[1], check.EXIT_UNEXPECTED)
 
     # --- F15.3 (ticket 11): the anisotropy harness, same method as the sheen one (the "engine" images are reference
     # renders of the model the engine will have (anisotropy) or has today (aniso-ignored)).
@@ -1494,7 +1440,7 @@ class BenchMirror(unittest.TestCase):
 
     def aniso_entry(self, key, ignored, tag):
         model, environment = self.aniso_engine(key, ignored)
-        return self.scenario(check.bench_scenario(key), model, "green", environment=environment, tag="-" + key + tag,
+        return self.scenario(check.bench_scenario(key), model, environment=environment, tag="-" + key + tag,
                              key=key)
 
     def test_aniso_keys_pass_with_an_engine_that_implements_the_anisotropy(self):
@@ -1502,8 +1448,7 @@ class BenchMirror(unittest.TestCase):
             entry = self.aniso_entry(key, False, "-aniso")
             self.assertTrue(entry["discriminating"], (key, json.dumps(entry["controls"], indent=1)))
             self.assertTrue(entry["gates_pass"], (key, json.dumps(check.summarize(entry["result"]))))
-            self.assertFalse(entry.get("pending"), key)
-            self.assertEqual(check.verdict([entry], "green"), ("GREEN", check.EXIT_OK), key)
+            self.assertEqual(check.verdict([entry]), ("GREEN", check.EXIT_OK), key)
 
     def test_aniso_keys_fail_with_an_anisotropy_blind_engine(self):
         # The old engine (anisotropy ignored) fails the gate of every key except the furnace bound, an upper bound that it holds.
@@ -1530,14 +1475,14 @@ class BenchMirror(unittest.TestCase):
             for key in ("aniso-grid-sun", "aniso-mirrored-sun"):
                 if control == "aniso-mirror-unaware" and key == "aniso-grid-sun":
                     continue  # no mirrored instance in the grid: the control is the spec there
-                entry = self.scenario(key, ref.control_model(control, ref.APPENDIX_B), "green", tag="-" + control, key=key)
+                entry = self.scenario(key, ref.control_model(control, ref.APPENDIX_B), tag="-" + control, key=key)
                 self.assertFalse(entry["result"]["pass"], (key, control))
 
     def test_mirror_unaware_engine_is_the_spec_on_the_grid_and_wrong_only_on_mirrored_columns(self):
-        grid = self.scenario("aniso-grid-sun", ref.control_model("aniso-mirror-unaware", ref.APPENDIX_B), "green",
+        grid = self.scenario("aniso-grid-sun", ref.control_model("aniso-mirror-unaware", ref.APPENDIX_B),
                              tag="-mirror-grid", key="aniso-grid-sun")
         self.assertTrue(grid["result"]["pass"])
-        mirrored = self.scenario("aniso-mirrored-sun", ref.control_model("aniso-mirror-unaware", ref.APPENDIX_B), "green",
+        mirrored = self.scenario("aniso-mirrored-sun", ref.control_model("aniso-mirror-unaware", ref.APPENDIX_B),
                                  tag="-mirror", key="aniso-mirrored-sun")
         self.assertFalse(mirrored["result"]["pass"])
 
@@ -1545,7 +1490,7 @@ class BenchMirror(unittest.TestCase):
         # The per-sphere mean over the combed sphere sees the lobe orientation (the view azimuth against the lobe axes is not
         # uniform on a combed sphere), so the exact environment key uses the same five controls as the direct keys.
         for control in check.SCENARIOS["aniso-grid-env"]["controls"]:
-            entry = self.scenario("aniso-grid-env", ref.control_model(control, ref.APPENDIX_B), "green", tag="-" + control,
+            entry = self.scenario("aniso-grid-env", ref.control_model(control, ref.APPENDIX_B), tag="-" + control,
                                   key="aniso-grid-env")
             self.assertEqual(entry["result"]["pass"], False, control)
         self.assertEqual(sorted(check.SCENARIOS["aniso-grid-env"]["controls"]), sorted(check.ANISO_DIRECT_CONTROLS))
@@ -1556,14 +1501,13 @@ class BenchMirror(unittest.TestCase):
         # rows), so the engine emulation is the energy-conserving declared model (with and without the anisotropy fit).
         for ignored in (False, True):
             environment = ref.ANISO_DECLARED_CONTROLS["declared-aniso-ignored"] if ignored else ref.DECLARED
-            entry = self.scenario(key, ref.APPENDIX_B, "red", environment=environment, tag=f"-{ignored}")
+            entry = self.scenario(key, ref.APPENDIX_B, environment=environment, tag=f"-{ignored}")
             self.assertTrue(entry["result"]["pass"], (ignored, entry["result"]["max_sphere_mean"]))
-            self.assertTrue(entry["expectation"]["asserted"] and entry["expectation"]["met"])
             self.assertTrue(entry["controls"]["aniso-d-normalised-by-ab"]["fails_gate"])
-            self.assertEqual(check.verdict([entry], "red"), ("EXPECTED_RED_CONFIRMED", 0))
-        wrong = self.scenario(key, ref.control_model("aniso-d-normalised-by-ab", ref.APPENDIX_B), "red", tag="-wrong")
+            self.assertEqual(check.verdict([entry]), ("GREEN", 0))
+        wrong = self.scenario(key, ref.control_model("aniso-d-normalised-by-ab", ref.APPENDIX_B), tag="-wrong")
         self.assertFalse(wrong["result"]["pass"])  # an engine whose D is normalised by alpha_b^2 gains energy
-        self.assertEqual(check.verdict([wrong], "red")[1], check.EXIT_UNEXPECTED)
+        self.assertEqual(check.verdict([wrong])[1], check.EXIT_UNEXPECTED)
 
     # --- F15.3 (ticket 12): the iridescence harness, same method as the anisotropy one.
 
@@ -1577,15 +1521,14 @@ class BenchMirror(unittest.TestCase):
         environment = None
         if declared:
             environment = ref.IRID_DECLARED_CONTROLS["declared-iridescence-ignored"] if ignored else ref.DECLARED
-        return self.scenario(check.bench_scenario(key), model, "green", environment=environment, tag="-" + key + tag, key=key)
+        return self.scenario(check.bench_scenario(key), model, environment=environment, tag="-" + key + tag, key=key)
 
     def test_iridescence_keys_pass_with_an_engine_that_implements_the_film(self):
         for key in self.IRID_KEYS:
             entry = self.irid_entry(key, False, "-film")
             self.assertTrue(entry["discriminating"], (key, json.dumps(entry["controls"], indent=1)))
             self.assertTrue(entry["gates_pass"], (key, json.dumps(check.summarize(entry["result"]))))
-            self.assertFalse(entry.get("pending"), key)
-            self.assertEqual(check.verdict([entry], "green"), ("GREEN", check.EXIT_OK), key)
+            self.assertEqual(check.verdict([entry]), ("GREEN", check.EXIT_OK), key)
 
     def test_iridescence_keys_fail_with_a_film_blind_engine(self):
         # The old engine (film ignored) fails the gate of every key listed here (the furnace bound of the transport is not).
@@ -1608,13 +1551,13 @@ class BenchMirror(unittest.TestCase):
         for control in ref.IRID_CONTROLS:
             if control == "iridescence-ignored":
                 continue
-            entry = self.scenario("iridescence-grid-sun", ref.control_model(control, ref.APPENDIX_B), "green",
+            entry = self.scenario("iridescence-grid-sun", ref.control_model(control, ref.APPENDIX_B),
                                   tag="-" + control, key="iridescence-grid-sun")
             self.assertFalse(entry["result"]["pass"], control)
 
     def test_env_iridescence_exact_gate_sees_every_wrong_model_the_direct_keys_see(self):
         for control in check.SCENARIOS["iridescence-grid-env"]["controls"]:
-            entry = self.scenario("iridescence-grid-env", ref.control_model(control, ref.APPENDIX_B), "green",
+            entry = self.scenario("iridescence-grid-env", ref.control_model(control, ref.APPENDIX_B),
                                   tag="-" + control, key="iridescence-grid-env")
             self.assertEqual(entry["result"]["pass"], False, control)
 
@@ -1624,14 +1567,13 @@ class BenchMirror(unittest.TestCase):
         # dielectric gains ~1.2 % at roughness 0.3, and the exact film gains up to ~3 % more at grazing angles).
         for ignored in (False, True):
             environment = ref.IRID_DECLARED_CONTROLS["declared-iridescence-ignored"] if ignored else ref.DECLARED
-            entry = self.scenario(key, ref.APPENDIX_B, "red", environment=environment, tag=f"-{ignored}")
+            entry = self.scenario(key, ref.APPENDIX_B, environment=environment, tag=f"-{ignored}")
             self.assertTrue(entry["result"]["pass"], (ignored, entry["result"]["max_sphere_mean"]))
-            self.assertTrue(entry["expectation"]["asserted"] and entry["expectation"]["met"])
             self.assertTrue(entry["controls"]["iridescence-diffuse-unweighted"]["fails_gate"])
-            self.assertEqual(check.verdict([entry], "red"), ("EXPECTED_RED_CONFIRMED", 0))
-        wrong = self.scenario(key, ref.control_model("iridescence-diffuse-unweighted", ref.APPENDIX_B), "red", tag="-wrong")
+            self.assertEqual(check.verdict([entry]), ("GREEN", 0))
+        wrong = self.scenario(key, ref.control_model("iridescence-diffuse-unweighted", ref.APPENDIX_B), tag="-wrong")
         self.assertFalse(wrong["result"]["pass"])  # an engine that does not scale the diffuse by 1 - max F_irid gains energy
-        self.assertEqual(check.verdict([wrong], "red")[1], check.EXIT_UNEXPECTED)
+        self.assertEqual(check.verdict([wrong])[1], check.EXIT_UNEXPECTED)
 
     # --- F15.3 (ticket 16): the thin subsurface harness, same method as the iridescence one.
 
@@ -1645,15 +1587,14 @@ class BenchMirror(unittest.TestCase):
         environment = None
         if declared:
             environment = ref.THIN_DECLARED_CONTROLS["declared-transmission-ignored"] if ignored else ref.DECLARED
-        return self.scenario(check.bench_scenario(key), model, "green", environment=environment, tag="-" + key + tag, key=key)
+        return self.scenario(check.bench_scenario(key), model, environment=environment, tag="-" + key + tag, key=key)
 
     def test_thin_subsurface_keys_pass_with_an_engine_that_implements_the_lobe(self):
         for key in self.THIN_KEYS:
             entry = self.thin_entry(key, False, "-lobe")
             self.assertTrue(entry["discriminating"], (key, json.dumps(entry["controls"], indent=1)))
             self.assertTrue(entry["gates_pass"], (key, json.dumps(check.summarize(entry["result"]))))
-            self.assertFalse(entry.get("pending"), key)
-            self.assertEqual(check.verdict([entry], "green"), ("GREEN", check.EXIT_OK), key)
+            self.assertEqual(check.verdict([entry]), ("GREEN", check.EXIT_OK), key)
 
     def test_thin_subsurface_keys_fail_with_a_transmission_blind_engine(self):
         # The old engine (transmission ignored) fails the gate of every key listed here (the furnace bound of the transport is not).
@@ -1676,13 +1617,13 @@ class BenchMirror(unittest.TestCase):
         for key, controls in (("subsurface-thin-sun", check.THIN_SUN_CONTROLS), ("subsurface-thin-env", check.THIN_SUN_CONTROLS),
                               ("subsurface-thin-point", check.THIN_POINT_CONTROLS)):
             for control in controls:
-                entry = self.scenario(check.bench_scenario(key), ref.control_model(control, ref.APPENDIX_B), "green",
+                entry = self.scenario(check.bench_scenario(key), ref.control_model(control, ref.APPENDIX_B),
                                       tag="-" + key + "-" + control, key=key)
                 self.assertFalse(entry["result"]["pass"], (key, control))
 
     def test_every_declared_thin_subsurface_control_alone_fails_the_declared_gate_as_an_engine_image(self):
         for control, variant in ref.THIN_DECLARED_CONTROLS.items():
-            entry = self.scenario("subsurface-thin-env-resolve", ref.APPENDIX_B, "green", environment=variant, tag="-" + control,
+            entry = self.scenario("subsurface-thin-env-resolve", ref.APPENDIX_B, environment=variant, tag="-" + control,
                                   key="subsurface-thin-env-resolve")
             self.assertFalse(entry["result"]["pass"], control)
 
@@ -1692,14 +1633,13 @@ class BenchMirror(unittest.TestCase):
         # exceeds the diffuse weight it replaces, so the white albedo stays at the base model's (<= 1).
         for ignored in (False, True):
             environment = ref.THIN_DECLARED_CONTROLS["declared-transmission-ignored"] if ignored else ref.DECLARED
-            entry = self.scenario(key, ref.APPENDIX_B, "red", environment=environment, tag=f"-{ignored}")
+            entry = self.scenario(key, ref.APPENDIX_B, environment=environment, tag=f"-{ignored}")
             self.assertTrue(entry["result"]["pass"], (ignored, entry["result"]["max_sphere_mean"]))
-            self.assertTrue(entry["expectation"]["asserted"] and entry["expectation"]["met"])
             self.assertTrue(entry["controls"]["transmission-double-counted"]["fails_gate"])
-            self.assertEqual(check.verdict([entry], "red"), ("EXPECTED_RED_CONFIRMED", 0))
-        wrong = self.scenario(key, ref.control_model("transmission-double-counted", ref.APPENDIX_B), "red", tag="-wrong")
+            self.assertEqual(check.verdict([entry]), ("GREEN", 0))
+        wrong = self.scenario(key, ref.control_model("transmission-double-counted", ref.APPENDIX_B), tag="-wrong")
         self.assertFalse(wrong["result"]["pass"])  # an engine that does not reduce the diffuse by w gains energy
-        self.assertEqual(check.verdict([wrong], "red")[1], check.EXIT_UNEXPECTED)
+        self.assertEqual(check.verdict([wrong])[1], check.EXIT_UNEXPECTED)
 
 
     # --- F15.3 (ticket 19): the combination keys.
@@ -1707,7 +1647,7 @@ class BenchMirror(unittest.TestCase):
     COMBO_PAIRS = ("coat-sheen", "aniso-coat", "aniso-sheen", "specular-sheen", "irid-coat", "irid-sheen", "irid-aniso",
                    "irid-specular", "thin-coat", "all-lobes")
 
-    def test_every_combination_key_is_planned_with_valid_controls_and_coherent_pending_fields(self):
+    def test_every_combination_key_is_planned_with_valid_controls_and_gated_green(self):
         keys = [k for k in check.SCENARIOS if k.startswith("combo-") or k.startswith("furnace-combinations")]
         self.assertEqual(len(keys), 37)
         with tempfile.TemporaryDirectory() as tmp:
@@ -1730,13 +1670,11 @@ class BenchMirror(unittest.TestCase):
             for name in declared:
                 self.assertIn(name, ref.ALL_DECLARED_CONTROLS, key)
                 self.assertIn(name, reference, key)
-            self.assertFalse(spec.get("pending"), key)  # ticket 19 engine side: no combination key is pending any more
+            self.assertNotIn("must_fail", spec, key)
         for name in self.COMBO_PAIRS:
             self.assertEqual(check.SCENARIOS[f"combo-{name}-sun"]["kind"], "direct")
             self.assertEqual(check.SCENARIOS[f"combo-{name}-env@resolve"]["kind"], "declared")
             self.assertEqual(check.SCENARIOS[f"combo-{name}-env"]["kind"], "environment")
-        self.assertTrue(check.SCENARIOS["furnace-combinations"]["always_green"])
-        self.assertTrue(check.SCENARIOS["furnace-combinations@resolve"]["always_green"])
         self.assertIn("order-swapped", check.SCENARIOS["combo-coat-sheen-sun"]["controls"])
         self.assertIn("additive-layering", check.SCENARIOS["furnace-combinations"]["controls"])
 
@@ -1746,7 +1684,7 @@ class BenchMirror(unittest.TestCase):
 
     def combo_entry(self, key, tag):
         declared = key.endswith("@resolve")
-        return self.scenario(check.bench_scenario(key), "main", "green", environment=ref.DECLARED if declared else None,
+        return self.scenario(check.bench_scenario(key), "main", environment=ref.DECLARED if declared else None,
                              tag="-" + key + tag, key=key)
 
     def test_combination_keys_pass_with_an_engine_that_composes_the_lobes_and_every_control_fails(self):
@@ -1764,7 +1702,7 @@ class BenchMirror(unittest.TestCase):
 
     def test_furnace_combinations_bound_holds_for_the_declared_model_and_the_additive_control_breaks_it(self):
         for key in ("furnace-combinations", "furnace-combinations@resolve"):
-            entry = self.scenario("furnace-combinations", "main", "red", environment=ref.DECLARED, tag="-" + key, key=key)
+            entry = self.scenario("furnace-combinations", "main", environment=ref.DECLARED, tag="-" + key, key=key)
             self.assertTrue(entry["result"]["pass"], (key, entry["result"].get("max_sphere_mean", entry["result"].get("max_pixel"))))
             self.assertTrue(entry["controls"]["additive-layering"]["fails_gate"], key)
             if key.endswith("@resolve"):
@@ -1779,12 +1717,12 @@ class BenchMirror(unittest.TestCase):
                              ("coat-ignored", "combo-thin-coat-sun")):
             folder_name = check.bench_scenario(key)
             model = ref.control_model(control, ref.SPECULAR_EXT if "irid" in key or "coat" in key else ref.APPENDIX_B)
-            entry = self.scenario(folder_name, model, "green", tag=f"-{key}-{control}", key=key)
+            entry = self.scenario(folder_name, model, tag=f"-{key}-{control}", key=key)
             self.assertFalse(entry["result"]["pass"], (key, control))
 
     def test_cached_reference_is_reused_only_for_the_same_snapshot(self):
-        entry = self.scenario("base-grid-env-resolve", ref.APPENDIX_B, "green", environment=ref.DECLARED, tag="-cache")
-        folder = pathlib.Path(self.tmp.name) / "base-grid-env-resolve-green-cache"
+        entry = self.scenario("base-grid-env-resolve", ref.APPENDIX_B, environment=ref.DECLARED, tag="-cache")
+        folder = pathlib.Path(self.tmp.name) / "base-grid-env-resolve-cache"
         literal, declared = check.scenario_controls("base-grid-env-resolve")
         usable = lambda: check.cached_reference_usable(folder / "reference", folder / "snapshot", literal, declared)  # noqa: E731
         self.assertTrue(usable())
@@ -1796,7 +1734,7 @@ class BenchMirror(unittest.TestCase):
         ref.main = lambda *a, **k: calls.append(a) or 0
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                check.evaluate_scenario(np, "base-grid-env-resolve", folder, "green")
+                check.evaluate_scenario(np, "base-grid-env-resolve", folder)
             self.assertEqual(calls, [])
             # Change the snapshot: the recorded SHA-256 no longer matches, the reference is not reused.
             scene = folder / "snapshot" / "scene.json"
@@ -1805,7 +1743,7 @@ class BenchMirror(unittest.TestCase):
             scene.write_text(json.dumps(data))
             self.assertFalse(usable())
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                check.evaluate_scenario(np, "base-grid-env-resolve", folder, "green")
+                check.evaluate_scenario(np, "base-grid-env-resolve", folder)
             self.assertEqual(len(calls), 1)  # re-rendered (the stub returned 0 and the old files were read)
         finally:
             ref.main = original
@@ -1819,7 +1757,7 @@ class BenchMirror(unittest.TestCase):
 
 
 class VolumetricSubsurfaceRunner(unittest.TestCase):
-    """Ticket 17: the gate kinds `subsurface`, `radius-monotonic`, `equal`, `subsurface-report` and the pending machinery of the keys, on
+    """Ticket 17: the gate kinds `subsurface`, `radius-monotonic`, `equal`, `subsurface-report` and the must-fail keys, on
     synthetic discs (numpy only): lit half, a bleed into the unlit half that grows with the radius.  The ground truth of the real keys is
     the Mitsuba random walk of tools/f15_subsurface_reference.py (tested there)."""
 
@@ -1946,7 +1884,7 @@ class VolumetricSubsurfaceRunner(unittest.TestCase):
         # An engine whose bleed rises like the truth's but smaller still passes (the check is about the response, not the magnitude).
         weaker = self.image(masks, 0.6, lambda k: 0.02 * (k % 5 + 1))
         self.assertTrue(check.evaluate(np, "radius-monotonic", weaker, truth, masks, spheres)["pass"])
-        # Flat (radius ignored) against the rising truth fails; flat against flat passes (the pending twin).
+        # Flat (radius ignored) against the rising truth fails; flat against flat passes.
         flat = self.image(masks, 0.6, lambda k: 0.1)
         self.assertFalse(check.evaluate(np, "radius-monotonic", flat, truth, masks, spheres)["pass"])
         self.assertTrue(check.evaluate(np, "radius-monotonic", self.off(masks), self.off(masks), masks, spheres)["pass"])
@@ -1996,56 +1934,46 @@ class VolumetricSubsurfaceRunner(unittest.TestCase):
                 "diffusion-off": self.image(masks, 0.5, lambda k: 0.0),
                 "radius-ignored": self.image(masks, 0.6, lambda k: 0.12)}
 
-    def test_the_sweep_and_bound_keys_are_asserted_red_pending_ticket_18(self):
+    def test_the_sweep_and_bound_keys_must_fail(self):
         masks, spheres = self.layout()
         truth = self.truth(masks)
         controls = self.controls_of(masks)
         sun, sweep = check.SCENARIOS["subsurface-volumetric-sun"], check.SCENARIOS["subsurface-volumetric-radius"]
-        self.assertEqual((sun["pending"], sun["reference"]), ("ticket 18", "subsurface"))
-        self.assertNotIn("pending_matches", sun)
-        self.assertEqual(sweep["pending"], "ticket 18")   # asserted red since the roughness 0.35 re-measurement (profile shape)
-        self.assertNotIn("pending_matches", sweep)
+        self.assertEqual((sun["must_fail"], sun["reference"]), ("ticket 18", "subsurface"))
+        self.assertEqual(sweep["must_fail"], "ticket 18")
         self.assertEqual(sweep["reference"], "subsurface")
-        # The sweep key is asserted red like the bound key (pending ticket 18): an engine that misses the rise rule is GREEN, one that
-        # meets it turns the verdict red until the marker is removed; the controls still fail their gate.
+        # An engine that misses the rise rule is GREEN, one that meets it turns the verdict red; the controls still fail their gate.
         key = "subsurface-volumetric-radius"
         done = self.write_folder(key + "-done", truth, truth, controls, masks, spheres)
-        entry = check.evaluate_scenario(np, key, done, "green")
+        entry = check.evaluate_scenario(np, key, done)
         self.assertTrue(entry["gates_pass"])
         self.assertTrue(entry["discriminating"])
-        self.assertEqual(check.verdict([entry], "green")[1], check.EXIT_UNEXPECTED)
+        self.assertEqual(check.verdict([entry])[1], check.EXIT_UNEXPECTED)
         self.assertTrue(all(v["fails_gate"] for v in entry["controls"].values()))
         today = self.write_folder(key + "-off", controls["subsurface-off"], truth, controls, masks, spheres)
-        entry = check.evaluate_scenario(np, key, today, "green")
+        entry = check.evaluate_scenario(np, key, today)
         self.assertFalse(entry["gates_pass"])
-        self.assertEqual(check.verdict([entry], "green"), ("GREEN", 0))
-        # The bound key keeps its bound and is asserted red: an engine that misses it is GREEN, one that meets it turns the verdict red
-        # (the marker is removed by the ticket that closes the gap).
+        self.assertEqual(check.verdict([entry]), ("GREEN", 0))
+        # The same for the bound key.
         key = "subsurface-volumetric-sun"
         missed = self.write_folder(key + "-missed", controls["subsurface-off"], truth, controls, masks, spheres)
-        entry = check.evaluate_scenario(np, key, missed, "green")
+        entry = check.evaluate_scenario(np, key, missed)
         self.assertFalse(entry["gates_pass"])
         self.assertTrue(entry["discriminating"])
-        self.assertEqual(check.verdict([entry], "green"), ("GREEN", 0))
+        self.assertEqual(check.verdict([entry]), ("GREEN", 0))
         met = self.write_folder(key + "-met", truth, truth, controls, masks, spheres)
-        entry = check.evaluate_scenario(np, key, met, "green")
+        entry = check.evaluate_scenario(np, key, met)
         self.assertTrue(entry["gates_pass"])
-        self.assertEqual(check.verdict([entry], "green")[1], check.EXIT_UNEXPECTED)
-
-    def test_statistic_match_twin_distinguishes_the_base_model_from_a_flat_bleed(self):
-        masks, spheres = self.layout()
-        off = self.off(masks)
-        self.assertTrue(check.evaluate(np, "radius-statistic-match", off, off, masks, spheres)["pass"])
-        self.assertFalse(check.evaluate(np, "radius-statistic-match", self.image(masks, 0.6, lambda k: 0.12), off, masks, spheres)["pass"])
+        self.assertEqual(check.verdict([entry])[1], check.EXIT_UNEXPECTED)
 
     def test_a_sweep_fixture_whose_truth_does_not_rise_is_non_discriminating(self):
         masks, spheres = self.layout()
         flat = self.image(masks, 0.6, lambda k: 0.1)
         controls = self.controls_of(masks)
         folder = self.write_folder("flat-truth", controls["subsurface-off"], flat, controls, masks, spheres)
-        entry = check.evaluate_scenario(np, "subsurface-volumetric-radius", folder, "green")
+        entry = check.evaluate_scenario(np, "subsurface-volumetric-radius", folder)
         self.assertFalse(entry["discriminating"])
-        self.assertEqual(check.verdict([entry], "green")[1], check.EXIT_NON_DISCRIMINATING)
+        self.assertEqual(check.verdict([entry])[1], check.EXIT_NON_DISCRIMINATING)
 
     def test_subpixel_pair_key_compares_two_engine_captures(self):
         masks, spheres = self.layout()
@@ -2053,7 +1981,7 @@ class VolumetricSubsurfaceRunner(unittest.TestCase):
         spec = check.SCENARIOS["subsurface-volumetric-subpixel"]
         self.assertEqual(spec["pair"], "subsurface-volumetric-subpixel-off")
         self.assertTrue(check.SCENARIOS[spec["pair"]]["capture_only"])
-        self.assertNotIn("pending", spec)
+        self.assertNotIn("must_fail", spec)
         controls = {"subsurface-leak": self.image(masks, 0.6, lambda k: 0.05)}
         for name, engine, expect in (("same", pair_image, True), ("fp", pair_image * np.float32(1.0 + 1e-4), True),
                                      ("diffused", self.image(masks, 0.6, lambda k: 0.06), False)):
@@ -2062,7 +1990,7 @@ class VolumetricSubsurfaceRunner(unittest.TestCase):
             self.write_folder_in(root, "subsurface-volumetric-subpixel", engine, pair_image, controls, masks, spheres)
             (root / "subsurface-volumetric-subpixel-off").mkdir()
             write_pfm(root / "subsurface-volumetric-subpixel-off" / "engine.pfm", pair_image)
-            entry = check.evaluate_scenario(np, "subsurface-volumetric-subpixel", root / "subsurface-volumetric-subpixel", "green")
+            entry = check.evaluate_scenario(np, "subsurface-volumetric-subpixel", root / "subsurface-volumetric-subpixel")
             self.assertEqual(entry["gates_pass"], expect, name)
             self.assertTrue(entry["discriminating"], name)  # the leak control (a different image) fails the equality gate
             self.assertTrue(entry["controls"]["subsurface-leak"]["fails_gate"], name)
@@ -2085,18 +2013,18 @@ class VolumetricSubsurfaceRunner(unittest.TestCase):
             meta["controls"][name] = {"model_variant": name, "file": f"control-{name}.pfm"}
         (out / "reference.json").write_text(json.dumps(meta))
 
-    def test_backlit_report_key_is_never_gated_or_pending(self):
+    def test_backlit_report_key_is_never_gated(self):
         masks, spheres = self.layout()
         spec = check.SCENARIOS["subsurface-volumetric-backlit"]
         self.assertEqual(spec["kind"], "subsurface-report")
-        self.assertNotIn("pending", spec)
+        self.assertNotIn("must_fail", spec)
         self.assertEqual(spec["controls"], [])
         truth = self.truth(masks)
         folder = self.write_folder("backlit", self.off(masks), truth, {}, masks, spheres)
-        entry = check.evaluate_scenario(np, "subsurface-volumetric-backlit", folder, "green")
+        entry = check.evaluate_scenario(np, "subsurface-volumetric-backlit", folder)
         self.assertTrue(entry["gates_pass"])
         self.assertFalse(entry["result"]["bound_met"])  # measured: the base model is far from the thick back-lit truth
-        self.assertEqual(check.verdict([entry], "green"), ("GREEN", 0))
+        self.assertEqual(check.verdict([entry]), ("GREEN", 0))
 
     def test_plan_lists_the_pair_partner_and_the_subsurface_reference_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -2138,7 +2066,7 @@ class RtWalkKeys(unittest.TestCase):
     def test_the_side_lit_bound_of_the_rt_tier_is_the_unchanged_decision_11_bound(self):
         spec = check.SCENARIOS["subsurface-volumetric-sun@rt-walk"]
         self.assertEqual(spec["kind"], "subsurface")
-        self.assertNotIn("pending", spec)  # the engine side landed: asserted green
+        self.assertNotIn("must_fail", spec)
         self.assertEqual((check.THRESHOLDS["subsurface"]["mean"], check.THRESHOLDS["subsurface"]["p95"]), (0.10, 0.25))
         self.assertIn("--subsurface-mode", spec["engine_args"])
         self.assertTrue(spec["rt"])
@@ -2149,12 +2077,12 @@ class RtWalkKeys(unittest.TestCase):
         self.assertEqual((back["mean"], back["p95"]), (2 * side["mean"], 2 * side["p95"]))
         self.assertEqual(check.SCENARIOS["subsurface-volumetric-backlit@rt-walk"]["kind"], "subsurface-backlit")
 
-    def test_every_rt_key_has_a_noise_twin_or_is_one_and_the_negative_controls_are_pending(self):
+    def test_every_rt_key_has_a_noise_twin_or_is_one_and_the_negative_controls_must_fail(self):
         for name, spec in check.SCENARIOS.items():
             if not name.startswith("subsurface-volumetric") or "@rt-walk" not in name:
                 continue
             if name.endswith("lights-off"):
-                self.assertEqual(spec["pending"], "negative control", name)  # must FAIL
+                self.assertEqual(spec["must_fail"], "negative control", name)
                 self.assertIn("lights-off", " ".join(spec["engine_args"]) + name)
             elif name.endswith("-product"):
                 self.assertNotIn("noise_twin", spec, name)  # the product keys are judged on ONE capture, no pooling
@@ -2168,7 +2096,7 @@ class RtWalkKeys(unittest.TestCase):
             spec = check.SCENARIOS[name]
             self.assertEqual(spec["engine_args"], ["--subsurface-mode", "rt-walk"], name)  # defaults: 16 walks, accumulation on
             self.assertNotIn("accumulate", spec, name)  # one capture at the last frame
-            self.assertNotIn("pending", spec, name)
+            self.assertNotIn("must_fail", spec, name)
             self.assertTrue(spec["rt"])
             self.assertEqual(check.expected_subsurface_mode(name), "rt-walk")
         # the converged-estimator keys (the bias check) run without accumulation

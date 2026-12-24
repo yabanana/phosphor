@@ -124,10 +124,10 @@ REQUIRED_CONTROLS = {  # ticket 46 row 18 (binding)
     "DEC-7": {"controls": ("emission-guide",)}, "DEC-8": {"controls": ("attach",)}, "DEC-9": {"controls": ("order",)},
     "RAS-1": {"controls": ("no-offset", "no-foreground-test", "edge-clamp")}}
 EXPECTED_RED_F15 = ("aniso-narrow-sun", "combo-all-lobes-env")  # docs/F15_HANDOFF.md:302 (RED only by these two)
-F15_TUPLE = ("gates_pass", "expectation_met", "discriminating", "pending")
+F15_TUPLE = ("gates_pass", "expectation_met", "discriminating", "must_fail")
 # Battery triage 2026-12-02 (attempt 2, 8.2): f15_check keys that F16 tickets ADDED after the 01b baseline (absent from its table by
 # construction).  Row 8.2 accepts one only when the candidate runs it green with a discriminating control (gates pass, expectation met,
-# discriminating, nothing pending); anything else present on one side only stays a finding.
+# discriminating, not must_fail); anything else present on one side only stays a finding.
 F16_ADDED_F15_KEYS = {"coverage-shadow-panes-sun@rt": "18a1 (1dfcc2f3)", "coverage-shadow-panes-sun@csm": "18b1 (a79f7bbf)"}
 F13_FIELDS = ("state", "gating_passed", "functional_passed", "independent_reference_pending")
 REGISTRATION_EXCLUDED = {"tools/test_f16_build.py": "the B0 harness's own test, registered by no ticket (review F17, R23)",
@@ -2977,17 +2977,21 @@ def f15_states(baseline, candidate, baseline_dir=None, candidate_dir=None, accep
     added = F16_ADDED_F15_KEYS if added is None else added
     base = {s["scenario"]: s for s in baseline.get("scenarios", [])}
     cand = {s["scenario"]: s for s in candidate.get("scenarios", [])}
+
+    def state_of(scenario):  # the frozen 01b table calls the last field "pending"
+        return tuple({"must_fail": scenario.get("pending"), **scenario}.get(k) for k in F15_TUPLE)
+
     for name in sorted(set(base) | set(cand)):
         if name in cand and name not in base and name in added:
-            state = tuple(cand[name].get(k) for k in F15_TUPLE)
+            state = state_of(cand[name])
             if state == (True, True, True, None):
                 found.notes.append(f"added by F16 ticket {added[name]}: {name} green with a discriminating control")
             else:
                 found.add(name, f"added by F16 ticket {added[name]} but not green in the candidate: {list(state)} {F15_TUPLE}")
         elif name not in base or name not in cand:
             found.add(name, f"present in the {'baseline' if name in base else 'candidate'} only")
-        elif tuple(base[name].get(k) for k in F15_TUPLE) != tuple(cand[name].get(k) for k in F15_TUPLE):
-            found.add(name, f"state differs: {[base[name].get(k) for k in F15_TUPLE]} -> {[cand[name].get(k) for k in F15_TUPLE]} {F15_TUPLE}")
+        elif state_of(base[name]) != state_of(cand[name]):
+            found.add(name, f"state differs: {list(state_of(base[name]))} -> {list(state_of(cand[name]))} {F15_TUPLE}")
     if baseline_dir is not None and candidate_dir is not None:
         for name in sorted(set(base) & set(cand)):
             a, b = pathlib.Path(baseline_dir) / name, pathlib.Path(candidate_dir) / name
@@ -5617,7 +5621,7 @@ def row_7(battery):
 def row_8(battery):
     return [command_step("8.1", "f15_check", ["env", f"TERRAIN_MATERIALS_DIR={TERRAIN_MATERIALS_DIR}", "{M}", "tools/f15_check.py", "--run", "--expect", "green",
                                               "--binary", "{BIN}", "--out", "{STEP}/f15-check", "--reference-cache", "build/f16-baseline/f15-check"],
-                         expect_exit=(1,), expect_regex=r"^RED \(exit 1\)$", timeout=TIMEOUT_8_1, disk_gib=DISK_F15_CHECK_GIB),  # tools/f15_check.py:2656
+                         expect_exit=(1,), expect_regex=r"^RED \(exit 1\)$", timeout=TIMEOUT_8_1, disk_gib=DISK_F15_CHECK_GIB),
             builtin_step("8.2", "f15 states vs 01b", "f15-states")]
 
 
