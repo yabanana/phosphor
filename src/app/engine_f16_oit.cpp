@@ -337,17 +337,20 @@ SyncGates Engine::syncGates() {
     in.targetUnion  = transparentTargetUnion(facts, in.currentUnion);
     in.unionReady   = unionOwnersCover(in.currentUnion, in.targetUnion);
     const u32 corrupt = options_.debugTransparencyCorrupt;
+    // Not before unionOwnersCover: this control still counts the union moves and requests the owners' pipelines.
     if (corrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF) return {.blendOpen = true, .routedOpen = true};
     in.formsReady = transparency_->passGateReady() &&
                     (!shadows_ || (shadows_->coverageSunPrewarmed() && shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed()));
+    in.blend      = {transparentGateBits(facts), transparentGateNeedsBlendForms(facts)};
+    in.routed     = {transparencyListBits(true, 1u, facts.routeAll),
+                     transparentBlendFrameReachable(facts) || corrupt == TRANSPARENCY_CORRUPT_DRAWN_HELD};
+    SyncGates gates =
+        composeSyncGates(in, [&](u32 featureUnion, u32 listBits) { return transparency_->litReadyFor(featureUnion, listBits); },
+                         [&](u32 listBits) { return mesh_->transparentKernelsReadyFor(listBits); });
     // TEST --debug-route-depth-unheld: a routed volume applies before its first frame requests the copy, whose deferral then covers the
     // compile (unreachable in the product).
-    in.depthCopy = options_.debugRouteDepthUnheld || depthCopy_->pipelinesGateReady();
-    in.blend     = {transparentGateBits(facts), transparentGateNeedsBlendForms(facts)};
-    in.routed    = {transparencyListBits(true, 1u, facts.routeAll),
-                    transparentBlendFrameReachable(facts) || corrupt == TRANSPARENCY_CORRUPT_DRAWN_HELD};
-    return composeSyncGates(in, [&](u32 featureUnion, u32 listBits) { return transparency_->litReadyFor(featureUnion, listBits); },
-                            [&](u32 listBits) { return mesh_->transparentKernelsReadyFor(listBits); });
+    gates.depthCopy = options_.debugRouteDepthUnheld || depthCopy_->pipelinesGateReady();
+    return gates;
 }
 
 bool Engine::f16UnionOwnersReady(u32 target, u32* transmissionWaiting) {

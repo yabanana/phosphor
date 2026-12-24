@@ -446,7 +446,7 @@ TEST_CASE("a sync's gate opens a half exactly when every form its first frame bi
     constexpr u32 blendBits = 7u, routedBits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT; // any two values but TRANSPARENCY_BLEND
     constexpr u32 current = 1u, target = 3u;
     u32 differences = 0, blendOpen = 0, routedOnTarget = 0, routedOnCurrent = 0;
-    for (u32 answers = 0; answers < (1u << 14); ++answers) {
+    for (u32 answers = 0; answers < (1u << 13); ++answers) {
         const auto bit = [answers](u32 i) { return ((answers >> i) & 1u) != 0u; };
         // The answer for one key: bits 0-2 the target's lit pairs, 3-5 the current union's, 6-8 the kernels.
         const auto keyOf   = [](u32 listBits) { return listBits == blendBits ? 0u : listBits == routedBits ? 1u : 2u; };
@@ -457,9 +457,8 @@ TEST_CASE("a sync's gate opens a half exactly when every form its first frame bi
         in.targetUnion  = target;
         in.unionReady   = bit(9);
         in.formsReady   = bit(10);
-        in.depthCopy    = bit(11);
-        in.blend        = {blendBits, bit(12)};
-        in.routed       = {routedBits, bit(13)};
+        in.blend        = {blendBits, bit(11)};
+        in.routed       = {routedBits, bit(12)};
         const SyncGates gates = composeSyncGates(in, lit, kernels);
 
         // The rule per key: not one of the forms a half binds is missing.
@@ -472,8 +471,7 @@ TEST_CASE("a sync's gate opens a half exactly when every form its first frame bi
         const bool blend         = in.unionReady && missing(target, in.blend) == 0u;
         const bool routedTarget  = in.unionReady && missing(target, in.routed) == 0u;
         const bool routedCurrent = missing(current, in.routed) == 0u;
-        bool same = gates.blendOpen == blend && gates.blendUnion == target && gates.depthCopy == in.depthCopy &&
-                    gates.routedOpen == (routedTarget || routedCurrent);
+        bool same = gates.blendOpen == blend && gates.blendUnion == target && gates.routedOpen == (routedTarget || routedCurrent);
         if (gates.routedOpen) same = same && gates.routedUnion == (routedTarget ? target : current);
         if (!same) ++differences;
         blendOpen += blend ? 1u : 0u;

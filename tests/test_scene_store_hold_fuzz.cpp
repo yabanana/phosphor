@@ -21,7 +21,7 @@
 // that changes the feature union", reports/R7.md), was reported and not failed; it is a failure now.  The line still prints how many
 // failing syncs were of that class (known-open-union-change, 0 when green).
 // F16.46 (WP UNION) review round 1: the owners' cover.  The union-keyed owners draw every frame (opaque materials too) and both halves
-// carry their term in the engine (Engine::f16UnionCover), so a sync whose union gains bits from held deltas alone -- every sync whose
+// carry their term in the engine (Engine::unionOwnersCover), so a sync whose union gains bits from held deltas alone -- every sync whose
 // operations cannot move the union by themselves (destroys, moves between library materials, mesh and mirror changes, visibility
 // changes and spawns without an own material, a rebuild by a mesh or a plain library material added or a double-sided flip; quiet syncs included)
 // -- does so only under a half that is open for the new union (or every union); a move that only removes bits is served by the owners'

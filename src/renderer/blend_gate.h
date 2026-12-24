@@ -37,7 +37,6 @@ struct SyncGateInputs {
     u32  targetUnion  = 0;     // the one every held delta leaves once applied
     bool unionReady   = false; // the target union is the current one, or its union-keyed pipelines are ready
     bool formsReady   = false; // the pipelines keyed by neither a union nor list bits are ready
-    bool depthCopy    = false;
     GateForms blend, routed;
 };
 
@@ -45,7 +44,7 @@ struct SyncGateInputs {
 ///
 /// The BLEND half opens for the target union alone: nothing requests the current union's pair at new list bits, so waiting for it
 /// would hold the edit forever.  The routed half falls back on the current union: a run-time rebuild places the routed instances
-/// drawn now again while the pipelines of a held delta compile.
+/// drawn now again while the pipelines of a held delta compile.  The depth copy has no part in either: the caller sets it.
 template <class Lit, class Kernels>
 [[nodiscard]] SyncGates composeSyncGates(const SyncGateInputs& in, Lit&& lit, Kernels&& kernels) {
     const auto litReady = [&](const GateForms& f, u32 featureUnion) {
@@ -58,8 +57,7 @@ template <class Lit, class Kernels>
     return {.blendOpen   = in.unionReady && othersReady(in.blend) && litReady(in.blend, in.targetUnion),
             .blendUnion  = in.targetUnion,
             .routedOpen  = othersReady(in.routed) && (routedTarget || litReady(in.routed, in.currentUnion)),
-            .routedUnion = routedTarget ? in.targetUnion : in.currentUnion,
-            .depthCopy   = in.depthCopy};
+            .routedUnion = routedTarget ? in.targetUnion : in.currentUnion};
 }
 
 /// The run's gate counters (the TRANSPARENCY-GATE line).  The held frames are TransparencyPassState::heldFrames().

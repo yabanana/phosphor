@@ -2372,7 +2372,7 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
     CHECK(countOf(oit, "in.currentUnion=store_->pipelineFeatureUnion();in.targetUnion=transparentTargetUnion(facts,in.currentUnion);") == 1u);
     // ras-volume-toggle@deferral: the TEST --debug-route-depth-unheld drops the copy term (and only it), never in the product.
     // F16.46 (WP UNION) review round 3 (LIT): the copy term reads gateReady (final, failed or usable), the presence keeps pipelinesFinal.
-    CHECK(countOf(oit, "in.depthCopy=options_.debugRouteDepthUnheld||depthCopy_->pipelinesGateReady();") == 1u);
+    CHECK(countOf(oit, "gates.depthCopy=options_.debugRouteDepthUnheld||depthCopy_->pipelinesGateReady();") == 1u);
     CHECK(countOf(oit, "debugRouteDepthUnheld") == 1u);
     CHECK(countOf(oit, "transparentHeldEdits(") == 2u); // kernels, lit pair
     CHECK(countOf(oit, "heldBlendMaterials>0u") == 0u);
@@ -3295,7 +3295,7 @@ TEST_CASE("F16.46 (WP UNION) review 1, bug 1: a held route edit whose material l
         REQUIRE((before & COAT) == COAT);
         REQUIRE((before & SHEEN) == 0u);
         // What Engine::syncScene sets while the owners are NOT ready for the target union: the BLEND gate closed (its term), the
-        // routed half closed or covering the current union only .
+        // routed half closed or covering the current union only.
         w.store.setBlendGate(false, before);
         if (routedHalfOpenForCurrent) w.store.setRoutedBlendGate(true, before, true);
         else w.store.setRoutedBlendGate(false, before, true);
@@ -3416,7 +3416,7 @@ TEST_CASE("F16.46 (WP UNION) review 2, P1: a library material added at run time 
         syncChecked(w);
         const u32 before = w.store.pipelineFeatureUnion();
         REQUIRE((before & SHEEN) == 0u);
-        // Engine: nothing held, target == current : both halves open for the current union exactly; or closed (another
+        // Engine: nothing held, target == current: both halves open for the current union exactly; or closed (another
         // held delta's owners not ready).
         w.store.setBlendGate(gateOpenForCurrent, before);
         w.store.setRoutedBlendGate(gateOpenForCurrent, before, true);
