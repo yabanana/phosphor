@@ -895,11 +895,11 @@ TEST_CASE("F16 R7 second closing review 6: the load prewarms wait for the final 
     const std::string cache = withoutSpaces(readSource("src/platform/metal/pipeline_cache.cpp"));
     REQUIRE_FALSE(cache.empty());
     const std::string waitFinal = "voidPipelineCache::waitFinal(pipe::PipelineHandlehandle){registry_.expedite(handle);waitForCompletions([&]{"
-                                  "if(registry_.isFinal(handle)||registry_.state(handle)==pipe::PipelineState::Failed)returntrue;"
+                                  "if(registry_.isFinal(handle)||registry_.failed(handle))returntrue;"
                                   "returnoptions_.fallbackOnly&&registry_.get(handle)!=nullptr;});}";
     CHECK(countOf(cache, waitFinal) == 1u);
     // Control: waitReady's predicate (usable) is not waitFinal's.
-    CHECK(countOf(cache, "returnregistry_.get(handle)!=nullptr||registry_.state(handle)==pipe::PipelineState::Failed;") == 1u);
+    CHECK(countOf(cache, "returnregistry_.get(handle)!=nullptr||registry_.failed(handle);") == 1u);
 }
 
 TEST_CASE("pipeline cache: under fallbackOnly a job stops before the final compile only after it delivered the fallback") {

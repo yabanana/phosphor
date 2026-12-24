@@ -759,14 +759,14 @@ void PipelineCache::waitForCompletions(const std::function<bool()>& done) {
 void PipelineCache::waitReady(pipe::PipelineHandle handle) {
     registry_.expedite(handle);
     waitForCompletions([&] {
-        return registry_.get(handle) != nullptr || registry_.state(handle) == pipe::PipelineState::Failed;
+        return registry_.get(handle) != nullptr || registry_.failed(handle);
     });
 }
 
 void PipelineCache::waitFinal(pipe::PipelineHandle handle) {
     registry_.expedite(handle);
     waitForCompletions([&] {
-        if (registry_.isFinal(handle) || registry_.state(handle) == pipe::PipelineState::Failed) return true;
+        if (registry_.isFinal(handle) || registry_.failed(handle)) return true;
         return options_.fallbackOnly && registry_.get(handle) != nullptr;
     });
 }
@@ -776,7 +776,7 @@ void PipelineCache::waitAllReady() {
     waitForCompletions([&] {
         for (u32 h = 0; h < registry_.size(); ++h) {
             if (registry_.get(h)) continue;
-            if (registry_.state(h) == pipe::PipelineState::Failed) {
+            if (registry_.failed(h)) {
                 throw std::runtime_error("Pipeline " + registry_.desc(h).label + " failed to build");
             }
             return false;
@@ -797,10 +797,7 @@ void PipelineCache::waitAllFinal() {
         drain();
         bool final = true;
         for (u32 h = 0; h < registry_.size() && final; ++h) {
-            const pipe::PipelineState s = registry_.state(h);
-            if (s != pipe::PipelineState::Ready && s != pipe::PipelineState::Failed) {
-                if (!options_.fallbackOnly || s == pipe::PipelineState::Pending) final = false;
-            }
+            final = gateReady(h);
         }
         if (final) return;
         // Idle queue, everything posted was drained and an entry is still not

@@ -32,23 +32,16 @@ namespace phosphor::pipe {
 // Generations (hot reload, F3.6): beginGeneration() starts generation g+1.
 // Every entry keeps serving its current objects; completions tagged g+1 are
 // STAGED.  When every entry has a staged final object, drain() swaps all of
-// them at once and releases the old ones.  If any g+1 completion failed, the
-// whole generation is abandoned (staged objects released, old ones kept,
-// reloadFailures++).  Completions tagged with an older generation than the
-// current one are released and ignored.  An entry added while a reload is
+// them at once and releases the old ones.  The first g+1 completion that
+// failed abandons the whole generation (staged objects released, old ones
+// kept, reloadFailures++).  Completions of a generation neither served nor
+// pending are released and ignored.  An entry added while a reload is
 // pending belongs to the pending generation: its completion is applied at
 // once (it has nothing older to serve) and counts as staged.
 // ---------------------------------------------------------------------------
 
 using PipelineHandle = u32;
 constexpr PipelineHandle INVALID_PIPELINE = ~0u;
-
-enum class PipelineState : u8 {
-    Pending,   // requested, nothing usable yet
-    Fallback,  // serving the fallback object, final still compiling
-    Ready,     // final object available
-    Failed,    // final compile failed (fallback, if any, keeps serving)
-};
 
 /// How a FINAL object was obtained with respect to the archive (F3.5).
 enum class ArchiveOutcome : u8 {
@@ -116,17 +109,17 @@ public:
 
     // --- render thread -------------------------------------------------------
     [[nodiscard]] PipelineHandle find(PipelineKey key) const;
-    /// New Pending entry (key must not exist); counts one request.  It belongs
+    /// New entry without an object (key must not exist); counts one request.  It belongs
     /// to the current generation, or to the pending one during a reload.
     PipelineHandle add(PipelineKey key, const PipelineDesc& desc);
     [[nodiscard]] u32                 size() const { return static_cast<u32>(entries_.size()); }
     [[nodiscard]] const PipelineDesc& desc(PipelineHandle h) const;
-    [[nodiscard]] PipelineKey         key(PipelineHandle h) const;
-    [[nodiscard]] PipelineState       state(PipelineHandle h) const;
     /// Final object, else fallback, else nullptr.  Safe from encoding threads
     /// between two drain() calls.
     [[nodiscard]] void*               get(PipelineHandle h) const;
     [[nodiscard]] bool                isFinal(PipelineHandle h) const;
+    /// The final compile failed and no final object is held; a fallback, if any, keeps serving.
+    [[nodiscard]] bool                failed(PipelineHandle h) const;
 
     /// Apply the queued completions (see the class comment).  Returns how many
     /// entries changed the object they serve.
@@ -186,15 +179,13 @@ public:
 
 private:
     struct Entry {
-        PipelineKey  key = 0;
         PipelineDesc desc;
-        PipelineState state = PipelineState::Pending;
         u32   generation = 0;       // generation of `final`/`fallback`
         void* fallback   = nullptr;
         void* final      = nullptr;
         void* staged     = nullptr; // pending-generation final object
-        bool  servedFallback = false;
-        bool  expedited      = false; // F16 R7: a wait asked for it, the publish delay no longer applies
+        bool  failed     = false;   // a final compile of this generation failed
+        bool  expedited  = false;   // a wait asked for it, the publish delay no longer applies
     };
     struct Delayed {
         Completion completion;
@@ -206,16 +197,14 @@ private:
     }
     void release(void* object) const;
     void publish(const Completion& c, u32& changed); // the statistics and the object of one completion (drain)
-    void applyCurrent(Entry& e, const Completion& c, u32& changed);
     void abandonReload();
-    void commitOrAbandonReload(u32& changed);
+    void commitReloadIfComplete(u32& changed);
 
     std::vector<Entry> entries_;
     std::unordered_map<PipelineKey, PipelineHandle> byKey_;
     u32 generation_        = 0;
     u32 pendingGeneration_ = 0;
     u32 lastIssued_        = 0;      // highest generation number handed out
-    bool reloadFailed_     = false;
     mutable PipelineStats stats_; // stats() folds in compileRetries_
     u64 encodeFrame_ = 0;         // setFrame (the encoded frame index; frame_ below counts R7's frame drains)
     std::atomic<u32> compileRetries_{0};

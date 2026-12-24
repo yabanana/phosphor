@@ -79,14 +79,12 @@ PipelineRegistry::PipelineRegistry(u32 capacity) {
 }
 
 PipelineRegistry::~PipelineRegistry() {
-    for (Entry& e : entries_) {
+    for (const Entry& e : entries_) {
         release(e.final);
         release(e.fallback);
         release(e.staged);
-        e.final = e.fallback = e.staged = nullptr;
     }
     for (const Completion& c : queue_) release(c.object);
-    for (const Completion& c : drained_) release(c.object);
     for (const Delayed& d : delayed_) release(d.completion.object);
 }
 
@@ -108,7 +106,6 @@ PipelineHandle PipelineRegistry::add(PipelineKey key, const PipelineDesc& desc) 
     assert(byKey_.find(key) == byKey_.end() && "pipeline key already registered");
     const PipelineHandle h = static_cast<PipelineHandle>(entries_.size());
     Entry e;
-    e.key        = key;
     e.desc       = desc;
     e.generation = pendingGeneration_; // the served one when no reload is pending
     entries_.push_back(std::move(e));
@@ -118,8 +115,6 @@ PipelineHandle PipelineRegistry::add(PipelineKey key, const PipelineDesc& desc) 
 }
 
 const PipelineDesc& PipelineRegistry::desc(PipelineHandle h) const { return entries_[h].desc; }
-PipelineKey PipelineRegistry::key(PipelineHandle h) const { return entries_[h].key; }
-PipelineState PipelineRegistry::state(PipelineHandle h) const { return entries_[h].state; }
 
 void* PipelineRegistry::get(PipelineHandle h) const {
     if (h >= entries_.size()) return nullptr;
@@ -129,6 +124,10 @@ void* PipelineRegistry::get(PipelineHandle h) const {
 
 bool PipelineRegistry::isFinal(PipelineHandle h) const {
     return h < entries_.size() && entries_[h].final != nullptr;
+}
+
+bool PipelineRegistry::failed(PipelineHandle h) const {
+    return h < entries_.size() && entries_[h].failed && !entries_[h].final;
 }
 
 void PipelineRegistry::noteFallbackUse(const char* site) {
@@ -152,40 +151,6 @@ void PipelineRegistry::post(const Completion& completion) {
     queue_.push_back(completion);
 }
 
-void PipelineRegistry::applyCurrent(Entry& e, const Completion& c, u32& changed) {
-    void* const before = e.final ? e.final : e.fallback;
-    if (c.fallback) {
-        if (!c.object) return; // failed fallback: nothing served changes
-        if (e.final) {         // final already there: the fallback is obsolete
-            release(c.object);
-            return;
-        }
-        if (e.fallback != c.object) release(e.fallback);
-        e.fallback = c.object;
-        if (!e.servedFallback) {
-            e.servedFallback = true;
-            ++stats_.fallbacksServed;
-        }
-        if (e.state != PipelineState::Ready) e.state = PipelineState::Fallback;
-    } else {
-        if (!c.object) {
-            if (!e.final) e.state = PipelineState::Failed;
-            if (addedDuringReload(e)) reloadFailed_ = true;
-            return;
-        }
-        if (e.final != c.object) release(e.final);
-        e.final = c.object;
-        if (e.fallback && e.fallback != c.object) release(e.fallback);
-        e.fallback = nullptr;
-        e.state    = PipelineState::Ready;
-    }
-    void* const after = e.final ? e.final : e.fallback;
-    if (after != before) {
-        ++stats_.swaps;
-        ++changed;
-    }
-}
-
 void PipelineRegistry::publish(const Completion& c, u32& changed) {
     // Statistics: every completion, whatever happens to its object.
     stats_.compilerCalls += c.compilerCalls;
@@ -206,18 +171,28 @@ void PipelineRegistry::publish(const Completion& c, u32& changed) {
         return;
     }
     Entry& e = entries_[c.handle];
-    if (c.generation == e.generation) {
-        applyCurrent(e, c, changed);
-    } else if (reloadPending() && c.generation == pendingGeneration_ && !c.fallback) {
-        // Staged final object of the pending generation.
-        if (!c.object) {
-            reloadFailed_ = true;
-        } else {
-            if (e.staged != c.object) release(e.staged);
-            e.staged = c.object;
+    const bool current = c.generation == e.generation;
+    const bool ofReload = reloadPending() && c.generation == pendingGeneration_;
+    if (!c.object) {
+        if (c.fallback) return; // nothing served changes, the final object is still to come
+        if (current) e.failed = true;
+        if (ofReload) {
+            abandonReload();
+            ++stats_.reloadFailures;
         }
+    } else if (current && !(c.fallback && e.final)) {
+        if (c.fallback && !e.fallback) ++stats_.fallbacksServed;
+        release(e.final);
+        release(e.fallback);
+        e.final    = c.fallback ? nullptr : c.object;
+        e.fallback = c.fallback ? c.object : nullptr;
+        ++stats_.swaps;
+        ++changed;
+    } else if (!current && ofReload && !c.fallback) {
+        release(e.staged);
+        e.staged = c.object;
     } else {
-        release(c.object); // stale generation (or a fallback for a pending one)
+        release(c.object); // of no generation served or pending, or a fallback too late or for a pending one
     }
 }
 
@@ -253,15 +228,13 @@ u32 PipelineRegistry::drain() {
     }
     drained_.clear();
 
-    if (reloadPending()) commitOrAbandonReload(changed);
+    if (reloadPending()) commitReloadIfComplete(changed);
     return changed;
 }
 
 u32 PipelineRegistry::beginGeneration() {
     if (reloadPending()) abandonReload(); // superseded, not counted as a failure
-    lastIssued_        = std::max(lastIssued_, generation_) + 1;
-    pendingGeneration_ = lastIssued_;
-    reloadFailed_      = false;
+    pendingGeneration_ = ++lastIssued_;
     return pendingGeneration_;
 }
 
@@ -271,18 +244,11 @@ void PipelineRegistry::abandonReload() {
         e.staged = nullptr;
     }
     pendingGeneration_ = generation_;
-    reloadFailed_      = false;
 }
 
-void PipelineRegistry::commitOrAbandonReload(u32& changed) {
-    if (reloadFailed_) {
-        abandonReload();
-        ++stats_.reloadFailures;
-        return;
-    }
+void PipelineRegistry::commitReloadIfComplete(u32& changed) {
     for (const Entry& e : entries_) {
-        const bool ready = addedDuringReload(e) ? e.final != nullptr : e.staged != nullptr;
-        if (!ready) return;
+        if (!(addedDuringReload(e) ? e.final : e.staged)) return;
     }
     for (Entry& e : entries_) {
         if (addedDuringReload(e)) continue;
@@ -291,13 +257,11 @@ void PipelineRegistry::commitOrAbandonReload(u32& changed) {
         e.final      = e.staged;
         e.fallback   = nullptr;
         e.staged     = nullptr;
-        e.state      = PipelineState::Ready;
         e.generation = pendingGeneration_;
         ++stats_.swaps;
         ++changed;
     }
-    generation_   = pendingGeneration_;
-    reloadFailed_ = false;
+    generation_ = pendingGeneration_;
     ++stats_.reloads;
 }
 

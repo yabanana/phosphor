@@ -120,7 +120,7 @@ public:
     /// out-of-range handle is not failed.
     /// F16.46 (WP UNION): Options::featureLastFinal.
     [[nodiscard]] bool featureLastFinal() const { return options_.featureLastFinal; }
-    [[nodiscard]] bool failed(pipe::PipelineHandle h) const { return h < registry_.size() && registry_.state(h) == pipe::PipelineState::Failed; }
+    [[nodiscard]] bool failed(pipe::PipelineHandle h) const { return registry_.failed(h); }
     /// F16 R7 (third closing review, item 5): what waitFinal() accepts besides a final object -- under fallbackOnly
     /// (--debug-flexible-pipelines: the final object never replaces the fallback) a usable object.
     [[nodiscard]] bool fallbackOnlyUsable(pipe::PipelineHandle h) const { return options_.fallbackOnly && registry_.get(h) != nullptr; }
