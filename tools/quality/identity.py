@@ -17,8 +17,8 @@ LAYERS = {"MTL_DEBUG_LAYER", "MTL_SHADER_VALIDATION"}
 PAIRS = (*[f"bench{i}" for i in range(1, 9)], "subsurface-thin-gi-back", "base-grid-sun",
          "transmission-thin-volume", "terrain", "oit-planes-4-light")
 SINGLES = ("async-compute", "resize", "meshlet-overflow")
-# --debug-meshlets 1 checks every presented frame, including warm-up. Only
-# slotMeasured_ contributes to overflow_frames (Engine::onSceneCounters).
+# --debug-meshlets 1 checks every presented frame, including warm-up. Only the frames
+# of BenchmarkRecorder::measured contribute to overflow_frames (Engine::onSceneCounters).
 OVERFLOW_CHECKS = 30 + 1
 LINEAR = ("cornell-clustered-ssr", "cornell-restir", "grid-sky", "manylights-restir", "sponza-d2")
 OUTPUTS = ({f"{case}/{name}" for case in PAIRS + SINGLES for name in ("graph.dot", "report.json")}

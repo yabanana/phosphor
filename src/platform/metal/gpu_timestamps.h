@@ -86,8 +86,6 @@ public:
     /// After MetalContext::waitIdle(): the times of the frame recorded in
     /// `slot` that nobody resolved yet (call for the slots in frame order).
     Resolved drain(u32 slot);
-    /// Frame index recorded in `slot` and not resolved yet (~0 if none).
-    [[nodiscard]] u64 pendingFrame(u32 slot) const { return slots_[slot].frame; }
 
     // --- Encoding (MetalGraphExecutor, render thread) -------------------------
     /// First command in `cmd`, which starts a commit on `queue`.

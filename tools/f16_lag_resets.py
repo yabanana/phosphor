@@ -18,7 +18,7 @@ list with the frames the rig's schedule predicts, and of the count with their nu
           120, ... (TransparencyValidation::update: `++updates_ % toggleEvery_`; update u runs in frame u - 1), the pane starts opaque, so the odd
           flips bring the pane back to the transparent list and the even ones take it away: the transparency pass has a presence gap every other 40
           frames at an unchanged size.  The returns are the frames u - 1 = 119, 199, 279, 359, 439 and the FIRST activation, which lists the pane at
-          frame 40, not 39: SceneStore holds a BLEND edit until Engine::f16BlendGateOpen says every pipeline of the new gate bits is final (ticket 22),
+          frame 40, not 39: SceneStore holds a BLEND edit until Engine::syncGates finds every pipeline of the new gate bits final (ticket 22),
           the first activation of this run requests them, so exactly one frame is held (the report's `deferred_draws` counts held frames: HELD_FRAMES = 1)
           and the pane is applied one frame later; the later returns find every pipeline final and are not held.  Hence the first interval is 79 frames
           (119 - 40) and the others 80: [40, 119, 199, 279, 359, 439].  Nothing is allocated by a reset: the report's `gpu_allocations` over the measured

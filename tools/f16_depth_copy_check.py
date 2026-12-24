@@ -47,7 +47,7 @@ RIGS = {
 CONTROLS = {"meshlet-depth": ["--debug-opaque-depth-corrupt", "meshlet-depth"]}
 
 FRAMES = 8
-EXPECTED_CHECK_FRAMES = [3, 7]  # (f + 1) % 4 == 0 for f < 8: opaqueDepthCheckFrame(f, 4)
+EXPECTED_CHECK_FRAMES = [3, 7]  # (f + 1) % 4 == 0 for f < 8: isCheckFrame(f, 4)
 EXPECTED_BYTES = 1280 * 720 * 4
 
 DEPTHCOPY_LINE = re.compile(r"^DEPTHCOPY frame (\d+) \| (?:absent|texels (\d+) x (\d+) \| mismatches (\d+) \| (PASS|FAIL))\s*$")
