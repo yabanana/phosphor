@@ -2,7 +2,7 @@
 
 #include "core/oit_order.h"
 #include "core/types.h"
-#include "pipeline/forward_variants.h"
+#include "pipeline/material_module.h"
 #include "renderer/gpu_types.h"
 #include "renderer/render_modes.h"
 

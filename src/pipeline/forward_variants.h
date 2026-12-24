@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/types.h"
+#include "pipeline/material_module.h"
 #include "pipeline/pipeline_desc.h"
 #include "renderer/gpu_types.h"
 
@@ -71,13 +72,7 @@ struct Variant {
 [[nodiscard]] std::string exactModuleKernel(const std::string& name);
 /// `desc` with its first function mapped through exactModuleKernel.
 [[nodiscard]] PipelineDesc inExactModule(const PipelineDesc& desc);
-/// TEST ONLY (--debug-material-module): the scenes whose resolve kernels come from the exact-maths module.  Process-wide, set on the render
-/// thread before the first pipeline request.
-enum class MaterialModule : u8 {
-    Fast,     // none: exactModuleKernel is the identity; the fast kernels with a feature mask are not in the archive (use --pipeline-sync)
-    Exact,    // the product: scenes with material features
-    ExactAll, // featureless scenes too, so a layer stack and its single-material pair are compared in one maths mode
-};
+/// Process-wide, set on the render thread before the first pipeline request.
 void setMaterialModule(MaterialModule module);
 /// TEST ONLY (--debug-decals-corrupt): the DECAL_CORRUPT_* control whose DECALS_DEBUG_* bit withDecals adds to constant 29 of the
 /// guides-kernel twin; any other control adds none.  Process-wide, set on the render thread before the decal pipelines are requested.
