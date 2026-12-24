@@ -37,8 +37,7 @@ struct DenoisePasses::Impl {
         std::array<MTL4::ArgumentTable*,2*MaxAtrous+5> tables{}; // [MaxAtrous+5+i]: the energy experiment's weight-sum pass of iteration i
         MTL::Buffer* check=nullptr;
         struct Checkpoint {
-            u64 frame=0;u32 view=0,pixels=0;u64 epoch=0,revision=0;u32 atrousIterations=0;
-            bool reset=false,scheduled=false;
+            u64 frame=0;u32 view=0,pixels=0;u64 epoch=0,revision=0;bool reset=false,scheduled=false;
         } checkpoint;
     };
     std::array<std::array<SlotSignal,Signals>,METAL_FRAMES_IN_FLIGHT> slots{};
@@ -268,7 +267,7 @@ struct DenoisePasses::Impl {
                 // Tag only the check actually encoded, never graph definition
                 // or prepare. Later frame/view params cannot rewrite this tag.
                 state.checkpoint={frame.index,s.params.viewID,s.params.width*s.params.height,s.history.get(frame.view).generation,s.history.get(frame.view).scene,
-                                  settings.atrousIterations,(s.params.flags&DENOISE_RESET)!=0,true};});}
+                                  (s.params.flags&DENOISE_RESET)!=0,true};});}
     }
     std::array<rg::TextureRef,Signals> addSignals(rg::RenderGraph& g,std::array<rg::TextureRef,Signals> signals,rg::TextureRef motion,
                                                   rg::BufferRef surfaces,rg::BufferRef metadata,rg::BufferRef lobeGuide){
@@ -330,7 +329,7 @@ std::string DenoisePasses::completedCheckpoint(u32 slot,u32 sig)const{
     std::ostringstream out;out<<"{\"frame\":"<<tag.frame<<",\"view\":"<<words[6]<<",\"pixels\":"<<words[0]<<",\"valid\":"<<words[1]
         <<",\"reused\":"<<words[4]<<",\"max_length\":"<<words[5]<<",\"invalid\":"<<words[2]<<",\"invalid_output\":"<<words[3]
         <<",\"epoch\":"<<tag.epoch<<",\"revision\":"<<tag.revision<<",\"reset\":"<<(tag.reset?"true":"false")
-        <<",\"atrous_iterations\":"<<tag.atrousIterations<<'}';return out.str();
+        <<",\"atrous_iterations\":"<<impl_->settings.atrousIterations<<'}';return out.str();
 }
 u32 DenoisePasses::historyFrames(u32 sig)const{return impl_->signal.at(sig).history.get(impl_->frame.view).sample+1u;}
 bool DenoisePasses::ready()const{

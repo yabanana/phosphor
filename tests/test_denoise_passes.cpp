@@ -198,6 +198,7 @@ TEST_CASE("the checkpoint of a signal tells the epoch and the revision of its hi
             const auto        from = text.find("\"epoch\""), to = text.find(",\"reset\"");
             REQUIRE(to != std::string::npos);
             CHECK(text.substr(from, to - from) == "\"epoch\":" + std::to_string(epoch) + ",\"revision\":" + std::to_string(rig.revisions[sig]));
+            CHECK(text.ends_with(",\"atrous_iterations\":3}"));
         }
     };
     told("first frame", 2); // its storage is new, and so is its content
