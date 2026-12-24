@@ -27,7 +27,7 @@
 // -- does so only under a half that is open for the new union (or every union); a move that only removes bits is served by the owners'
 // last final superset (ownersCover).  The generator reaches the two review findings: the
 // last user of a held material destroyed or moved while held, and a rebuild while a held delta waits; a half may cover the current union
-// (the engine's routed half while the owners are not ready: litTarget false).
+// (the engine's routed half while the owners are not ready).
 // F16.46 (WP UNION) review round 2: both directions, attributed by operation class.  Every operation is classified from the record it
 // changes -- the gated store's applied record before the sync against the reference store's (desired) record after it: a HELD KIND
 // (a BLEND add, a routed form added, a new own or library record that is blended or routed, with pipeline bits) or UNHELD (R8: a
