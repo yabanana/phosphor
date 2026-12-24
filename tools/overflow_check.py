@@ -41,13 +41,13 @@ def emission_boxes(normal, overflow):
     """Overflow receivers carry their resolve emission: without it the SSR source keeps the emitter that DI already integrates and the
     two floor regions read about 0.15 too bright."""
     height, width, _ = normal.shape
-    means = []
+    means = {}
     for name, (x0, y0, x1, y1) in (("floor-r0.3", (0.38, 0.60, 0.49, 0.97)), ("floor-r0.5", (0.51, 0.60, 0.64, 0.97)), ("frame", (0, 0, 1, 1))):
         box = np.s_[int(y0 * height):int(y1 * height), int(x0 * width):int(x1 * width)]
         difference = overflow[box] - normal[box]
-        means.append(difference.mean())
-        print(f"{name:<11} mean(overflow-normal) {means[-1]:.5f}  mean normal {normal[box].mean():.5f}  max|d| {np.abs(difference).max():.4f}")
-    return {"worst": max(means, key=abs)}
+        means[name] = difference.mean()
+        print(f"{name:<11} mean(overflow-normal) {means[name]:.5f}  mean normal {normal[box].mean():.5f}  max|d| {np.abs(difference).max():.4f}")
+    return means
 
 
 def grid_spheres(normal, overflow):
@@ -65,7 +65,7 @@ def grid_spheres(normal, overflow):
     means = {name: difference[region].mean() for name, region in regions.items()}
     for name, region in regions.items():
         print(f"{name:<11} mean|overflow-normal| {means[name]:.6f}  max {difference[region].max():.4f}")
-    worst = max(means.values())
+    worst = np.max(list(means.values()))  # max() can skip a NaN
     print(f"worst mean |d| {worst:.6f} (limit {LIMIT})")
     return {"worst": worst}
 

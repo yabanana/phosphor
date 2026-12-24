@@ -124,6 +124,16 @@ class OverflowCheck(unittest.TestCase):
                 code, text = self.judge(case)
                 self.assertEqual(code, 1, text)
 
+    def test_a_nan_in_both_images_fails(self):
+        for case in IMAGES:
+            with self.subTest(case=case):
+                image = self.image()
+                image[2, 3, 1] = np.nan
+                self.prepare("normal", image)
+                self.prepare("overflow", image)
+                code, text = self.judge(case)
+                self.assertEqual((code, text.splitlines()[-1]), (1, "FAIL"), text)
+
     def test_a_run_that_gives_no_result_is_not_compared_with_an_old_file(self):
         faults = {"a crash at start": dict(data=None, code=134), "an error before the capture": dict(data=None),
                   "no fallback frame": dict(frames=0), "a wrong exit": dict(code=0), "a signal": dict(code=139)}
