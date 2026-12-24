@@ -12,6 +12,7 @@
 #include <array>
 #include <atomic>
 #include <condition_variable>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -169,14 +170,12 @@ public:
     /// Register a long-lived allocation for residency; committed before the
     /// next command buffer commit, so it may be used by the frame being recorded.
     void makeResident(const MTL::Allocation* allocation, ResidencyClass cls = ResidencyClass::Static);
-    /// Remove an allocation from the residency set (committed lazily).
-    void evict(const MTL::Allocation* allocation);
-    /// Release an object once all frames currently in flight have finished
-    /// (and, if `evict`, remove it from the residency set at that point).
+    /// Release an object that no frame uses any more.  If it is in a residency
+    /// set it leaves it first (committed lazily).
+    void release(NS::Object* object);
+    /// release() once all frames currently in flight have finished.  Null is
+    /// ignored.
     void deferRelease(NS::Object* object);
-    void deferRelease(MTL::Resource* resource, bool evict);
-    /// Same, removing `evict` (e.g. a heap) from the residency set first.
-    void deferRelease(NS::Object* object, const MTL::Allocation* evict);
     /// Run `fn` once all frames currently in flight have finished (owners
     /// whose release is more than a plain `release`, e.g. MetalFX scalers).
     void deferCall(std::function<void()> fn);
@@ -266,21 +265,17 @@ private:
     std::array<u64, METAL_FRAMES_IN_FLIGHT> commandBufferGenerations_{};
     u64 residencyGeneration_ = 0, uploadCommandGeneration_ = 0, commandBufferRebuilds_ = 0;
     u64 missingDrawables_ = 0; // eighth review: beginFrame without a drawable
-    // Objects released once frame `afterFrame` has completed: the frame being
-    // recorded when deferRelease() was called, or -- between frames -- the
-    // next one, which is conservative for every frame still in flight.
-    struct PendingRelease {
-        NS::Object*            object     = nullptr;
-        const MTL::Allocation* evict      = nullptr; // removed from residency first
-        u64                    afterFrame = 0;
-    };
-    std::vector<PendingRelease> pendingReleases_;
+    // Calls to run once frame `afterFrame` has completed: the frame being
+    // recorded when deferCall() was called, or -- between frames -- the next
+    // one, which is conservative for every frame still in flight.  Frame
+    // indices only grow, so the oldest entry is always the first due.
     struct PendingCall {
         std::function<void()> fn;
-        u64                    afterFrame = 0;
+        u64                   afterFrame = 0;
     };
-    std::vector<PendingCall> pendingCalls_;
-    /// Release every entry whose frame is <= `completedFrame` (all if ~0).
+    std::deque<PendingCall> pendingCalls_;
+    /// Run every call whose frame is <= `completedFrame` (all if ~0) and let
+    /// GpuMemory release what it can.
     void releaseCompleted(u64 completedFrame);
 
     std::unique_ptr<ResidencyManager> residency_;

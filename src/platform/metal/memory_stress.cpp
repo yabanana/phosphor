@@ -197,7 +197,7 @@ TransientAliasResult runTransientAliasTest(MetalContext& context) {
     context.flushUploads(); // recycle the staging slices
     for (MTL::Resource* r : {static_cast<MTL::Resource*>(a), static_cast<MTL::Resource*>(b),
                              static_cast<MTL::Resource*>(ta), static_cast<MTL::Resource*>(tb)}) {
-        heap.release(r);
+        context.deferRelease(r);
     }
     for (MTL::Buffer* r : {readA, readB, readA2, readTA, readTB}) memory.release(r, MemoryCategory::Other);
     return result;

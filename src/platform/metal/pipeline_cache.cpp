@@ -780,7 +780,7 @@ void PipelineCache::pruneFlexibleBases() {
     std::lock_guard<std::mutex> lock(flexibleMutex_);
     const size_t released = std::erase_if(flexible_, [&](const auto& entry) {
         if (entry.first.first == library_) return false;
-        if (entry.second.pipeline) context_.deferRelease(entry.second.pipeline);
+        context_.deferRelease(entry.second.pipeline);
         return true;
     });
     pruneFlexible_ = false;

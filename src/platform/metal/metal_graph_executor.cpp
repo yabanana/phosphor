@@ -205,14 +205,12 @@ void MetalGraphExecutor::ensureParallelResources(u32 maxChunks) {
 void MetalGraphExecutor::releaseResources() {
     for (size_t r = 0; r < owned_.size(); ++r) {
         if (!owned_[r]) continue;
-        if (textures_[r]) {
-            if (textures_[r]->storageMode() == MTL::StorageModeMemoryless) {
-                context_.memory().release(textures_[r], MemoryCategory::RenderTargets);
-            } else {
-                heap_.release(textures_[r], /*evict: no-op if it was never registered*/ true);
-            }
+        if (textures_[r] && textures_[r]->storageMode() == MTL::StorageModeMemoryless) {
+            context_.memory().release(textures_[r], MemoryCategory::RenderTargets);
+        } else {
+            context_.deferRelease(textures_[r]);
         }
-        if (buffers_[r]) heap_.release(buffers_[r]);
+        context_.deferRelease(buffers_[r]);
     }
     for (MTL4::RenderPassDescriptor* d : passDescriptors_) d->release();
     for (auto* labels : {&groupLabels_, &passLabels_, &encoderLabels_}) {

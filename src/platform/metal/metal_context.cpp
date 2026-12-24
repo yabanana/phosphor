@@ -114,8 +114,7 @@ MetalContext::MetalContext(CA::MetalLayer* layer, const std::string& libraryPath
 MetalContext::~MetalContext() {
     waitIdle();
     for (auto *target : offscreenTargets_)
-        if (memory_)
-            memory_->release(target, MemoryCategory::RenderTargets);
+        memory_->release(target, MemoryCategory::RenderTargets);
     staging_.reset();
     frameUploads_.reset();
     releaseCompleted(~u64{0});
@@ -182,10 +181,9 @@ void MetalContext::makeResident(const MTL::Allocation* allocation, ResidencyClas
     residency_->add(allocation, cls);
 }
 
-void MetalContext::evict(const MTL::Allocation* allocation) {
-    if (!allocation) return;
-    if (residency_->remove(allocation))
-        ++residencyGeneration_;
+void MetalContext::release(NS::Object* object) {
+    if (residency_->remove(object)) ++residencyGeneration_;
+    object->release();
 }
 
 void MetalContext::refreshCommandBuffer(MTL4::CommandBuffer *&buffer, u64 &generation) {
@@ -206,45 +204,20 @@ void MetalContext::refreshCommandBuffer(MTL4::CommandBuffer *&buffer, u64 &gener
 }
 
 void MetalContext::deferRelease(NS::Object* object) {
-    if (!object) return;
-    pendingReleases_.push_back({object, nullptr, frameIndex_});
-}
-
-void MetalContext::deferRelease(MTL::Resource* resource, bool evict) {
-    if (!resource) return;
-    pendingReleases_.push_back({resource, evict ? resource : nullptr, frameIndex_});
-}
-
-void MetalContext::deferRelease(NS::Object* object, const MTL::Allocation* evict) {
-    if (!object) return;
-    pendingReleases_.push_back({object, evict, frameIndex_});
+    if (object) deferCall([this, object] { release(object); });
 }
 
 void MetalContext::deferCall(std::function<void()> fn) {
-    if (!fn) return;
     pendingCalls_.push_back({std::move(fn), frameIndex_});
 }
 
 void MetalContext::releaseCompleted(u64 completedFrame) {
-    std::vector<std::function<void()>> ready; // run outside the vector: fn may defer again
-    std::erase_if(pendingCalls_, [&](PendingCall& c) {
-        if (completedFrame != ~u64{0} && c.afterFrame > completedFrame) return false;
-        ready.push_back(std::move(c.fn));
-        return true;
-    });
-    for (auto& fn : ready) fn();
-    size_t kept = 0;
-    for (size_t i = 0; i < pendingReleases_.size(); ++i) {
-        const PendingRelease& p = pendingReleases_[i];
-        if (completedFrame != ~u64{0} && p.afterFrame > completedFrame) {
-            pendingReleases_[kept++] = p;
-            continue;
-        }
-        if (p.evict) evict(p.evict);
-        p.object->release();
+    while (!pendingCalls_.empty() && pendingCalls_.front().afterFrame <= completedFrame) {
+        const std::function<void()> fn = std::move(pendingCalls_.front().fn);
+        pendingCalls_.pop_front(); // before the call, which may defer again
+        fn();
     }
-    pendingReleases_.resize(kept);
-    if (memory_) memory_->releaseCompleted(completedFrame);
+    memory_->releaseCompleted(completedFrame);
 }
 
 void MetalContext::flushResidency() {

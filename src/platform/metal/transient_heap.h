@@ -43,14 +43,11 @@ public:
     [[nodiscard]] MTL::SizeAndAlign sizeAndAlign(u64 length) const;
 
     /// Resources at `offset` (must satisfy sizeAndAlign and fit in the heap).
-    /// Returns null on invalid placement.
+    /// Returns null on invalid placement.  The caller retires them with
+    /// MetalContext::deferRelease().
     [[nodiscard]] MTL::Texture* createTexture(const MTL::TextureDescriptor* descriptor, u64 offset,
                                               const char* label);
     [[nodiscard]] MTL::Buffer* createBuffer(u64 length, u64 offset, const char* label);
-
-    /// Deferred release of a resource created here.
-    /// `evict`: the resource was made resident on its own (see the executor).
-    void release(MTL::Resource* resource, bool evict = false);
 
     [[nodiscard]] u64 size() const { return heap_ ? heap_->size() : 0; }
 

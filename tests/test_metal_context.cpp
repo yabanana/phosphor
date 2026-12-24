@@ -353,8 +353,40 @@ TEST_CASE("GpuMemory: any sequence of creations and releases ends with no byte, 
             CHECK(countOf(taken(), "while resident") == 0);
         }
         CHECK(host_metal::objects == objects);
-        host_metal::resident.clear(); // the context ends without evicting its pages
+        CHECK(host_metal::resident.empty());
     }
+}
+
+TEST_CASE("MetalContext: a released object first leaves the residency set, whoever registered it") {
+    Rig rig;
+    TransientHeap heap(rig.context);
+    REQUIRE(heap.reserve(1 << 20));
+    MTL::Buffer* plain = heap.createBuffer(1000, 0, "Plain");
+    MTL::Buffer* registered = heap.createBuffer(1000, 4096, "Registered");
+    const unsigned plainId = plain->id, registeredId = registered->id;
+    rig.context.makeResident(registered);
+    for (u32 f = 0; f < 4; ++f) rig.frame();
+    const u64 generation = rig.context.residencyGeneration(), rebuilds = rig.context.commandBufferRebuilds();
+    const u32 resident = rig.context.residency().stats(ResidencyClass::Static).allocations;
+
+    // The command buffers are rebuilt when the residency set shrinks, and only then.
+    taken();
+    rig.context.deferRelease(plain);
+    rig.context.deferRelease(new MTL::Library);
+    const int objects = host_metal::objects;
+    for (u32 f = 0; f < METAL_FRAMES_IN_FLIGHT; ++f) rig.frame();
+    CHECK(host_metal::objects >= objects); // the frames in flight may use both
+    CHECK(storyOf(taken(), plainId) == "");
+    for (u32 f = 0; f < 4; ++f) rig.frame();
+    CHECK(storyOf(taken(), plainId) == "freed. ");
+    CHECK(rig.context.residencyGeneration() == generation);
+    CHECK(rig.context.commandBufferRebuilds() == rebuilds);
+
+    rig.context.deferRelease(registered);
+    for (u32 f = 0; f < 4; ++f) rig.frame();
+    CHECK(storyOf(taken(), registeredId) == "evicted. freed. ");
+    CHECK(rig.context.residency().stats(ResidencyClass::Static).allocations == resident - 1);
+    CHECK(rig.context.residencyGeneration() == generation + 1);
 }
 
 TEST_CASE("MetalContext: a deferred call runs once the frames in flight are over and may defer again") {

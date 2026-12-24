@@ -40,7 +40,7 @@ void GpuTimestamps::configure(const rg::TimingPlan& plan) {
     if (needed > stride_) {
         // Frames in flight may still write into the old heap: release it
         // after them.  Round the stride up so small graph changes reuse it.
-        if (heap_) context_.deferRelease(heap_);
+        context_.deferRelease(heap_);
         stride_ = std::max(64u, (needed + 63u) & ~63u);
         MTL4::CounterHeapDescriptor* d = MTL4::CounterHeapDescriptor::alloc()->init();
         d->setType(MTL4::CounterHeapTypeTimestamp);

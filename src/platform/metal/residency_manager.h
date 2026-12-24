@@ -43,8 +43,8 @@ public:
     ResidencyManager& operator=(const ResidencyManager&) = delete;
 
     void add(const MTL::Allocation* allocation, ResidencyClass cls);
-    /// Remove from whichever set holds it (no-op if it is not resident).
-    bool remove(const MTL::Allocation *allocation);
+    /// Remove from whichever set holds it.  False: no set does.
+    bool remove(const NS::Object* object);
     /// Commit the sets with pending changes.
     void commit();
 
@@ -58,7 +58,7 @@ private:
     std::array<MTL::ResidencySet*, COUNT> sets_{};
     std::array<bool, COUNT> dirty_{};
     std::array<u32, COUNT> commits_{};
-    std::unordered_map<const MTL::Allocation*, ResidencyClass> owner_;
+    std::unordered_map<const NS::Object*, ResidencyClass> owner_; // of the allocations add() was given
 };
 
 } // namespace phosphor

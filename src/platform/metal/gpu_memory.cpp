@@ -54,7 +54,7 @@ GpuMemory::~GpuMemory() {
     for (Heap& h : heaps_) {
         if (!h.heap) continue;
         PH_FREE(h.heap, "GPU heap pages");
-        h.heap->release();
+        context_.release(h.heap);
     }
 }
 
@@ -345,25 +345,23 @@ void GpuMemory::releaseHeap(MTL::Heap* heap, MemoryCategory category) {
     s.bytes -= heap->size();
     --s.count;
     PH_FREE(heap, memoryCategoryInfo(category).tracyHeapPool);
-    context_.deferRelease(heap, heap);
+    context_.deferRelease(heap);
 }
 
 void GpuMemory::destroy(MTL::Resource* resource) {
     if(auto found=viewParents_.find(resource);found!=viewParents_.end()) {
-        auto* parent=found->second;context_.evict(resource);resource->release();viewParents_.erase(found);parent->release();return;
+        auto* parent=found->second;context_.release(resource);viewParents_.erase(found);parent->release();return;
     }
     const auto it = placements_.find(resource);
     if (it != placements_.end()) {
         // The heap is resident as a whole; the range is reusable once the
         // resource object is gone.
-        context_.evict(resource); // an explicitly registered heap-backed render target
-        resource->release();
+        context_.release(resource);
         heaps_[it->second.heap].tlsf.free(it->second.handle);
         placements_.erase(it);
         return;
     }
-    if (!isMemoryless(resource)) context_.evict(resource);
-    resource->release();
+    context_.release(resource);
 }
 
 void GpuMemory::releaseCompleted(u64 completedFrame) {
@@ -405,8 +403,7 @@ u64 GpuMemory::trimEmptyHeaps(bool keepSpare) {
         }
         freed += h.heap->size();
         PH_FREE(h.heap, "GPU heap pages");
-        context_.evict(h.heap);
-        h.heap->release();
+        context_.release(h.heap);
         h.heap = nullptr;
         h.tlsf = TlsfAllocator(0);
     }
