@@ -2,16 +2,19 @@
 #include "diagnostics/bench_report.h"
 #include "options/launch_options.h"
 #include "options/option_table.h"
+#include "renderer/gpu_types.h"
 #include "renderer/rt_proxy_transition.h"
 
 #include <doctest/doctest.h>
 
 #include <cctype>
 #include <cmath>
+#include <initializer_list>
 #include <iterator>
 #include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace phosphor;
@@ -914,6 +917,16 @@ TEST_CASE("a list of numbers is read whole, with one separator between two of th
     }
 }
 
+TEST_CASE("a list of names has no empty name") {
+    LaunchOptions o;
+    std::string err;
+    REQUIRE(parse({"--graph-order", "a,,b,", "--graph-remat", "c d"}, o, err));
+    CHECK(o.graphOrder == std::vector<std::string>{"a", "b"});
+    CHECK(o.graphRemat == std::vector<std::string>{"c d"});
+    REQUIRE(parse({"--graph-order", "a", "--graph-order", ","}, o, err));
+    CHECK(o.graphOrder.empty());
+}
+
 TEST_CASE("a scale is a power of two or a positive number, up to its limit") {
     LaunchOptions o;
     std::string err;
@@ -1243,7 +1256,8 @@ TEST_CASE("the first option written that needs the post chain is the one a refus
                    Case{{"--auto-exposure", "--sharpen", "0.5"}, "--auto-exposure"},
                    Case{{"--render-scale", "1", "--post"}, "--render-scale"},
                    Case{{"--post", "--render-scale", "1"}, "--post"},
-                   Case{{"--auto-exposure", "--fog", "on"}, "--fog"}}) { // a volume is named before them
+                   Case{{"--auto-exposure", "--clouds", "on", "--fog", "on"}, "--fog"}, // a volume is named before them, in this order
+                   Case{{"--clouds", "on", "--fog", "on", "--atmosphere", "on"}, "--atmosphere"}}) {
         CAPTURE(c.named);
         c.args.insert(c.args.end(), {"--render-path", "forward"});
         CHECK_FALSE(parse(c.args, o, error));
@@ -1359,30 +1373,67 @@ TEST_CASE("of two broken rules the refusal names the one that is checked first")
 TEST_CASE("the name of a mode is the word that selects it") {
     LaunchOptions o;
     std::string error;
-    const auto check = [&](const char* option, std::vector<const char*> words, const auto& name, std::vector<const char*> needs = {}) {
-        for (const char* word : words) {
+    const auto check = [&]<class Mode>(const char* option, Mode LaunchOptions::* member, const char* (*name)(Mode),
+                                       std::initializer_list<std::pair<const char*, Mode>> words, std::vector<const char*> args = {}) {
+        args.push_back(option);
+        for (const auto& [word, mode] : words) {
             CAPTURE(option);
             CAPTURE(word);
-            std::vector<const char*> args = needs;
-            args.insert(args.end(), {option, word});
+            args.push_back(word);
             REQUIRE_MESSAGE(parse(args, o, error), error);
-            CHECK(std::string_view(name(o)) == word);
+            args.pop_back();
+            CHECK(o.*member == mode);
+            CHECK(std::string_view(name(mode)) == word);
         }
     };
-    check("--shadows", {"off", "csm", "rt"}, [](const LaunchOptions& x) { return shadowModeName(x.shadows); }, {"--render-path", "visibility", "--rt", "on"});
-    check("--lighting", {"legacy", "brute", "clustered", "restir"}, [](const LaunchOptions& x) { return directLightingModeName(x.directLighting); },
-          {"--render-path", "visibility", "--rt", "on"});
-    check("--gi", {"off", "ddgi", "cache", "restir"}, [](const LaunchOptions& x) { return giModeName(x.gi); },
+    const std::vector<const char*> rt{"--render-path", "visibility", "--rt", "on"};
+    check("--shadows", &LaunchOptions::shadows, shadowModeName, {{"off", ShadowMode::Off}, {"csm", ShadowMode::CSM}, {"rt", ShadowMode::RT}}, rt);
+    check("--lighting", &LaunchOptions::directLighting, directLightingModeName,
+          {{"legacy", DirectLightingMode::Legacy}, {"brute", DirectLightingMode::BruteForce}, {"clustered", DirectLightingMode::Clustered},
+           {"restir", DirectLightingMode::ReSTIR}}, rt);
+    check("--gi", &LaunchOptions::gi, giModeName,
+          {{"off", GiMode::Off}, {"ddgi", GiMode::DDGI}, {"cache", GiMode::Cache}, {"restir", GiMode::ReSTIR}},
           {"--render-path", "visibility", "--rt", "on", "--lighting", "brute"});
-    check("--reflections", {"off", "ssr", "rt", "probes"}, [](const LaunchOptions& x) { return reflectionModeName(x.reflections); },
-          {"--render-path", "visibility", "--rt", "on"});
-    check("--ao", {"off", "gtao", "rtao"}, [](const LaunchOptions& x) { return aoModeName(x.ao); }, {"--render-path", "visibility", "--rt", "on"});
-    check("--lighting-denoise", {"off", "custom"}, [](const LaunchOptions& x) { return lightingDenoiseName(x.lightingDenoise); },
-          {"--render-path", "visibility"});
-    check("--graph-opt", {"off", "greedy", "plan"}, [](const LaunchOptions& x) { return graphOptModeName(x.graphOpt); });
-    check("--transmission", {"auto", "probes"}, [](const LaunchOptions& x) { return transmissionTransportName(x.transmission); });
-    check("--transmission", {"rt", "raster"}, [](const LaunchOptions& x) { return transmissionTransportName(x.transmission); },
-          {"--render-path", "visibility", "--rt", "on"});
+    check("--reflections", &LaunchOptions::reflections, reflectionModeName,
+          {{"off", ReflectionMode::Off}, {"ssr", ReflectionMode::SSR}, {"rt", ReflectionMode::RT}, {"probes", ReflectionMode::Probes}}, rt);
+    check("--ao", &LaunchOptions::ao, aoModeName, {{"off", AoMode::Off}, {"gtao", AoMode::GTAO}, {"rtao", AoMode::RTAO}}, rt);
+    check("--lighting-denoise", &LaunchOptions::lightingDenoise, lightingDenoiseName,
+          {{"off", LightingDenoiseMode::Off}, {"custom", LightingDenoiseMode::Custom}}, rt);
+    check("--graph-opt", &LaunchOptions::graphOpt, graphOptModeName,
+          {{"off", GraphOptMode::Off}, {"greedy", GraphOptMode::Greedy}, {"plan", GraphOptMode::Plan}});
+    check("--overlay", &LaunchOptions::overlay, overlayName,
+          {{"none", OverlayMode::None}, {"overdraw", OverlayMode::Overdraw}, {"lights", OverlayMode::LightCount}, {"tilecost", OverlayMode::TileCost},
+           {"timings", OverlayMode::Timings}});
+    check("--transmission", &LaunchOptions::transmission, transmissionTransportName,
+          {{"auto", TransmissionTransport::Auto}, {"rt", TransmissionTransport::Rt}, {"raster", TransmissionTransport::Raster}}, rt);
+    check("--transmission", &LaunchOptions::transmission, transmissionTransportName, {{"probes", TransmissionTransport::Probes}});
+}
+
+TEST_CASE("the word of a corruption selects the id that the check reads") {
+    LaunchOptions o;
+    std::string error;
+    const std::vector<const char*> lit{"--render-path", "visibility", "--rt", "on", "--lighting", "restir", "--gi", "cache", "--shadows", "csm",
+                                       "--fog", "on", "--clouds", "on", "--atmosphere", "on", "--atmo-freeze-clock", "--debug-lighting", "1"};
+    const auto check = [&](const char* option, u32 LaunchOptions::* member, std::initializer_list<std::pair<const char*, u32>> words) {
+        for (const auto& [word, id] : words) {
+            CAPTURE(option);
+            CAPTURE(word);
+            std::vector<const char*> args = lit;
+            args.insert(args.end(), {option, word});
+            REQUIRE_MESSAGE(parse(args, o, error), error);
+            CHECK(o.*member == id);
+        }
+    };
+    check("--debug-gi-corrupt", &LaunchOptions::debugGiCorrupt, {{"cache", GI_CORRUPT_CACHE}, {"probe", GI_CORRUPT_PROBE}, {"pdf", GI_CORRUPT_PDF}});
+    check("--debug-lighting-corrupt", &LaunchOptions::debugLightingCorrupt,
+          {{"bias", SHADOW_CORRUPT_BIAS}, {"caster", SHADOW_CORRUPT_CASTER}, {"history", SHADOW_CORRUPT_HISTORY}, {"pdf", 5}, {"light", 6}, {"overflow", 7}});
+    check("--debug-volume-corrupt", &LaunchOptions::debugVolumeCorrupt,
+          {{"units", VOLUME_CORRUPT_UNITS}, {"history", VOLUME_CORRUPT_HISTORY}, {"light", VOLUME_CORRUPT_LIGHT}, {"lut", VOLUME_CORRUPT_OMIT_LUT},
+           {"moon", VOLUME_CORRUPT_MOON}, {"stale-fog", VOLUME_CORRUPT_STALE_FOG}, {"cloud-edge", VOLUME_CORRUPT_CLOUD_EDGE}});
+    CHECK_FALSE(parse({"--render-path", "visibility", "--rt", "on", "--lighting", "restir", "--gi", "ddgi", "--debug-lighting", "1", "--debug-gi-corrupt", "pdf"}, o, error));
+    CHECK(error == "GI corruption requires --debug-lighting and an applicable GI mode");
+    CHECK_FALSE(parse({"--atmosphere", "on", "--debug-lighting", "1", "--debug-volume-corrupt", "light"}, o, error));
+    CHECK(error == "Volume light control requires --fog on");
 }
 
 TEST_CASE("MetalFX runs in process by default; isolated workers stay opt-in") {
