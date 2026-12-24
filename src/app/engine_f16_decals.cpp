@@ -1,7 +1,7 @@
 // F16 decal lane: the Engine members of the decal tile mask (ticket 37 first: the "Decal tile mask" pass; 38b1 / 38c / 41 extend it).
 #include "app/engine.h"
 #include "core/log.h"
-#include "diagnostics/bench_report.h"
+#include "diagnostics/f16_report_state.h"
 #include "pipeline/forward_variants.h"
 #include "platform/metal/decal_passes.h"
 #include "platform/metal/direct_lighting_passes.h"
@@ -45,10 +45,9 @@ bool requestDecalSites(bool requestGuides, VisibilityRenderer& visibility, Direc
 } // namespace
 
 void Engine::initF16Decals() {
-    // Only on the visibility path without a graph scenario, with `--decals on` and neither option that owns the shading of the
-    // surface (03's report reasons "forward path", "off", "tile resolve", "adaptive shading"); nothing is allocated or requested here.
+    // Nothing is allocated or requested here.
     // Test-only control; a misuse throws before anything is built (main prints the [ERROR] Fatal line).
-    const bool available = visibility_ && !scenario_ && options_.decals && !options_.tileResolve && !options_.adaptiveShading;
+    const bool available = decalsInactiveReason(options_, visibility_ != nullptr).empty();
     const bool classNoMarker = decalClassNoMarker(std::getenv(kDecalClassNoMarkerDiagnostic), available, options_.materialBinning);
     if (!available) return;
     DecalPasses::Config config;

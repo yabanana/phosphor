@@ -11,6 +11,7 @@
 
 #include <array>
 #include <string>
+#include <string_view>
 
 namespace phosphor {
 
@@ -27,6 +28,9 @@ struct F16SceneFacts {
 
 /// The facts an options-only caller (doctests, tools) can derive: the visibility path of the launcher and `--rt on` as RT-active.
 [[nodiscard]] F16SceneFacts f16FactsFromOptions(const LaunchOptions& options);
+
+/// Why a run has no decals, "" when it has them: the option off, the forward path, or an option that owns the shading of the surface.
+[[nodiscard]] std::string_view decalsInactiveReason(const LaunchOptions& options, bool visibilityPath);
 
 /// Set `present`, `requested`, `effective`, `reason`, `transmission_*`, the particle `sort` / `capacity`, `decals.inactive_reason` and the
 /// `support` / `approximation` strings of the particles and decals objects.  On the forward path the three objects are emitted with

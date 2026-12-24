@@ -22,6 +22,10 @@ F16SceneFacts f16FactsFromOptions(const LaunchOptions& options) {
     return facts;
 }
 
+std::string_view decalsInactiveReason(const LaunchOptions& o, bool visibilityPath) {
+    return !o.decals ? "off" : !visibilityPath ? "forward path" : o.tileResolve ? "tile resolve" : o.adaptiveShading ? "adaptive shading" : "";
+}
+
 void fillF16ReportState(const LaunchOptions& o, const F16SceneFacts& facts, BenchReport& report) {
     {
         TransparencyReport& t = report.transparency;
@@ -51,8 +55,7 @@ void fillF16ReportState(const LaunchOptions& o, const F16SceneFacts& facts, Benc
         DecalsReport& d = report.decals;
         d.present = true;
         d.requested = o.decals;
-        d.inactiveReason = !o.decals ? "off" : !facts.visibilityPath ? "forward path" : o.tileResolve ? "tile resolve"
-                           : o.adaptiveShading ? "adaptive shading" : "";
+        d.inactiveReason = decalsInactiveReason(o, facts.visibilityPath);
         d.effective = d.inactiveReason.empty();
         const FeatureSupportEntry& entry = currentSupportTable().systems.decals;
         d.support = supportLevelName(entry.level); // the string of the materials JSON systems[].support
