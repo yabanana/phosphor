@@ -12,7 +12,7 @@
 #include "renderer/fog_export_files.h" // F16 ticket 17: fogExportFrame
 #include "renderer/cloud_settings.h"
 #include "renderer/atmosphere_bindings.h"
-#include "renderer/history_registry.h"
+#include "renderer/lighting_buffers.h"
 #include "rendergraph/pass_context.h"
 #include "core/log.h"
 #include <glm/gtc/type_ptr.hpp>
@@ -63,7 +63,7 @@ struct AtmospherePasses::Impl {
     AtmosphereVersions physicalVersions;AtmosphereUpdate physicalUpdate;
     struct View {
         MTL::Texture* sky=nullptr;
-        MTL::Buffer *fog=nullptr,*cloud=nullptr;
+        MTL::Buffer* fog=nullptr;
         AtmosphereVersions skyVersions;
         u32 pipelineGeneration=~u32(0);
         bool skyReady=false;
@@ -71,8 +71,9 @@ struct AtmospherePasses::Impl {
         double cloudPreviousTime=0;
     };
     std::array<View,HistoryRegistry::MaxViews> views{};
+    ViewHistories<MTL::Buffer*> cloudBuffers; // at graphInputs.cloudCapacity pixels
     struct Slot {
-        MTL::Buffer *counter=nullptr,*fogFresh=nullptr,*fogFiltered=nullptr,*fogIntegrated=nullptr,*cloudFiltered=nullptr;
+        MTL::Buffer *counter=nullptr,*fogFresh=nullptr,*fogFiltered=nullptr,*fogIntegrated=nullptr;
         std::array<MTL4::ArgumentTable*,Count> tables{};
         u64 recordedIndex=0;bool recorded=false;
     };
@@ -116,7 +117,7 @@ struct AtmospherePasses::Impl {
     GiEnvironment environmentValue;std::optional<EnvironmentInputs> environmentInputs;u64 environmentEpoch=0;
     rg::TextureRef transRef{},multiRef{},skyRef{},sourceRef{},depthRef{},atmosphereOutput{},fogOutput{},cloudRaw{},cloudGuide{},cloudFiltered{},cloudOutput{},outputRef{};
     rg::TextureRef fogInput{},cloudTransmittance{};
-    rg::BufferRef counterRef{},fogFreshRef{},fogFilteredRef{},fogIntegratedRef{},fogHistoryRef{},cloudFilteredRef{},cloudHistoryRef{};
+    rg::BufferRef counterRef{},fogFreshRef{},fogFilteredRef{},fogIntegratedRef{},fogHistoryRef{},cloudPreviousRef{},cloudNextRef{};
 
     static DayNightSettings celestialSettings(const LaunchOptions& o) {
         DayNightSettings settings;settings.dayLengthSeconds=o.atmoDayLength;settings.startDayFraction=double(o.atmoStartHour)/24;return settings;
@@ -159,9 +160,11 @@ struct AtmospherePasses::Impl {
             if(o.fog&&!o.exportFog.empty())fogExport=std::make_unique<FogExport>(c,o.exportFog,fogExportFrame(o.warmup,o.frames,!o.captureLinear.empty(),o.captureLinearFrame),fogCells); // F16 ticket 17
         }catch(...){releaseOwned();throw;}
     }
+    void releaseClouds(){cloudBuffers.release([this](MTL::Buffer* b){c.memory().release(b,MemoryCategory::RenderTargets);});}
     void releaseOwned(){
-        for(auto& slot:slots){for(auto* b:{slot.counter,slot.fogFresh,slot.fogFiltered,slot.fogIntegrated,slot.cloudFiltered})c.memory().release(b,MemoryCategory::RenderTargets);for(auto* t:slot.tables)if(t)t->release();}
-        for(auto& view:views){c.memory().release(view.sky,MemoryCategory::RenderTargets);c.memory().release(view.fog,MemoryCategory::RenderTargets);c.memory().release(view.cloud,MemoryCategory::RenderTargets);}
+        for(auto& slot:slots){for(auto* b:{slot.counter,slot.fogFresh,slot.fogFiltered,slot.fogIntegrated})c.memory().release(b,MemoryCategory::RenderTargets);for(auto* t:slot.tables)if(t)t->release();}
+        for(auto& view:views){c.memory().release(view.sky,MemoryCategory::RenderTargets);c.memory().release(view.fog,MemoryCategory::RenderTargets);}
+        releaseClouds();
         c.memory().release(transmittance,MemoryCategory::RenderTargets);c.memory().release(multiscattering,MemoryCategory::RenderTargets);
         c.memory().release(noProbes,MemoryCategory::RenderTargets);
     }
@@ -188,14 +191,6 @@ struct AtmospherePasses::Impl {
         ++lightingCalls;celestial=clock.sample(seconds,jump);lightingPrepared=true;updateEnvironment();
         environmentValue.continuousCelestialUpdate=!celestial.reset;
         return atmosphereDirectionalLights(atmosphere,celestial,groundReference());
-    }
-    void reserveCloud(u64 pixels) {
-        if(pixels<=graphInputs.cloudCapacity)return;graphInputs.cloudCapacity=pixels;
-        // Any replacement invalidates ALL view states, including dormant views.
-        for(u32 i=0;i<views.size();++i)cloudHistory.invalidate(i,"Cloud allocation growth");
-        if(options.cloudFullRate)return;
-        for(auto& slot:slots){c.memory().release(slot.cloudFiltered,MemoryCategory::RenderTargets);slot.cloudFiltered=volumeBuffer(c,pixels*sizeof(GPUCloudHistory),"Filtered cloud state for snapshot");}
-        for(auto& view:views){c.memory().release(view.cloud,MemoryCategory::RenderTargets);view.cloud=volumeBuffer(c,pixels*sizeof(GPUCloudHistory),"Persistent cloud history per view");}
     }
     void prepare(const ShadowPasses::Frame& f,u64 geometry,u64 material) {
         if(!lightingPrepared)throw std::logic_error("F14 prepareLighting must precede scene/volume preparation");
@@ -261,7 +256,11 @@ struct AtmospherePasses::Impl {
         }
         if(options.clouds){
             const u32 divisor=options.cloudFullRate?1u:options.forceApple9?4u:2u,cloudWidth=(f.width+divisor-1)/divisor,cloudHeight=(f.height+divisor-1)/divisor;
-            const u64 pixels=u64((f.backingWidth+divisor-1)/divisor)*((f.backingHeight+divisor-1)/divisor);reserveCloud(std::max(pixels,u64(cloudWidth)*cloudHeight));
+            if(!options.cloudFullRate){
+                const u64 pixels=u64((f.backingWidth+divisor-1)/divisor)*((f.backingHeight+divisor-1)/divisor);
+                if(pixels>graphInputs.cloudCapacity){releaseClouds();graphInputs.cloudCapacity=pixels;}
+                cloudBuffers.prepare(cloudHistory,f.view,[this]{return volumeBuffer(c,graphInputs.cloudCapacity*sizeof(GPUCloudHistory),"Cloud history per view");});
+            }
             const CloudSignal cloudSignal{f.scene,celestial.epoch,physicalUpdate.parameterRevision,pipelineGeneration};
             if(previousCloudSignal!=cloudSignal){previousCloudSignal=cloudSignal;++cloudEpoch;}
             // F14.3: cloud history follows declared cuts only. The 4 m / 25 degree
@@ -364,13 +363,14 @@ struct AtmospherePasses::Impl {
         },[this](PassContext& ctx){auto* t=slots[frame.slot].tables[CloudMarch];cloudBindings(t);texture(t,ctx,depthRef,0);texture(t,ctx,transRef,1);texture(t,ctx,multiRef,2);texture(t,ctx,cloudRaw,5);texture(t,ctx,cloudGuide,7);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[CloudMarch],t,cloudParams.width,cloudParams.height);});
         TextureRef cloudInput=cloudRaw;
         if(!options.cloudFullRate){
-            cloudFilteredRef=graph.importBuffer("Filtered cloud world/depth tags",{graphInputs.cloudCapacity*sizeof(GPUCloudHistory)},ImportPerFrame);
-            cloudHistoryRef=graph.importBuffer("Persistent cloud history for view",{graphInputs.cloudCapacity*sizeof(GPUCloudHistory)},ImportContentsDefined|ImportOutput);
-            if(graphInputs.foreignHistories&2u)diagnostics->foreignHistory(graph,cloudHistoryRef,cloudParams.width*cloudParams.height,true);
+            const rg::BufferDesc history{graphInputs.cloudCapacity*sizeof(GPUCloudHistory)};
+            cloudPreviousRef=graph.importBuffer("Cloud history previous per view",history,ImportContentsDefined);
+            cloudNextRef=graph.importBuffer("Cloud history next per view",history,ImportOutput);
+            if(graphInputs.foreignHistories&2u)diagnostics->foreignHistory(graph,cloudPreviousRef,cloudParams.width*cloudParams.height,true);
             const TextureRef raw=cloudRaw,guide=cloudGuide;
-            graph.addPass("Cloud wind-advection temporal reconstruction",PassType::Compute,[&,raw,guide](PassBuilder& b){b.read(raw,Usage::ShaderRead,StageDispatch);b.read(guide,Usage::ShaderRead,StageDispatch);b.read(cloudHistoryRef,Usage::ShaderRead,StageDispatch);cloudFilteredRef=b.write(cloudFilteredRef,Usage::ShaderWrite,StageDispatch);counterAccess(b);cloudFiltered=b.createTexture("Cloud reconstructed radiance and T",{Format::RGBA32Float,cloudParams.width,cloudParams.height});cloudFiltered=b.write(cloudFiltered,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("clouds_temporal");
-            },[this,raw,guide](PassContext& ctx){auto* t=slots[frame.slot].tables[CloudTemporal];cloudBindings(t);t->setAddress(slots[frame.slot].cloudFiltered->gpuAddress(),2);t->setAddress(views[frame.view].cloud->gpuAddress(),3);texture(t,ctx,raw,3);texture(t,ctx,guide,4);texture(t,ctx,cloudFiltered,5);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[CloudTemporal],t,cloudParams.width,cloudParams.height);});
-            graph.addPass("Cloud history snapshot",PassType::Blit,[&](PassBuilder& b){b.read(cloudFilteredRef,Usage::CopySrc,StageBlit);cloudHistoryRef=b.write(cloudHistoryRef,Usage::CopyDst,StageBlit);},[this](PassContext& ctx){auto* e=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());e->copyFromBuffer(slots[frame.slot].cloudFiltered,0,views[frame.view].cloud,0,u64(cloudParams.width)*cloudParams.height*sizeof(GPUCloudHistory));cloudHistory.write(frame.view,frame.constants.viewProjection);views[frame.view].cloudPreviousTime=celestial.seconds;});
+            graph.addPass("Cloud wind-advection temporal reconstruction",PassType::Compute,[&,raw,guide](PassBuilder& b){b.read(raw,Usage::ShaderRead,StageDispatch);b.read(guide,Usage::ShaderRead,StageDispatch);b.read(cloudPreviousRef,Usage::ShaderRead,StageDispatch);cloudNextRef=b.write(cloudNextRef,Usage::ShaderWrite,StageDispatch);counterAccess(b);cloudFiltered=b.createTexture("Cloud reconstructed radiance and T",{Format::RGBA32Float,cloudParams.width,cloudParams.height});cloudFiltered=b.write(cloudFiltered,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("clouds_temporal");
+            },[this,raw,guide](PassContext& ctx){auto* t=slots[frame.slot].tables[CloudTemporal];const auto& [previous,next]=cloudBuffers.at(frame.view);cloudBindings(t);t->setAddress(next->gpuAddress(),2);t->setAddress(previous->gpuAddress(),3);texture(t,ctx,raw,3);texture(t,ctx,guide,4);texture(t,ctx,cloudFiltered,5);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[CloudTemporal],t,cloudParams.width,cloudParams.height);
+                cloudHistory.write(frame.view,frame.constants.viewProjection);views[frame.view].cloudPreviousTime=celestial.seconds;});
             cloudInput=cloudFiltered;
         }
         const TextureRef input=outputRef,cloud=cloudInput,guide=cloudGuide;const bool exportT=options.captureLinearSignal==11;cloudTransmittance={};
@@ -397,7 +397,7 @@ struct AtmospherePasses::Impl {
     void bind(MetalGraphExecutor& executor) {
         if(diagnostics)diagnostics->bindFrame(executor);auto& slot=slots[frame.slot];auto& view=views[frame.view];
         executor.bindTexture(transRef,transmittance);executor.bindTexture(multiRef,multiscattering);executor.bindTexture(skyRef,view.sky);executor.bindBuffer(counterRef,slot.counter);
-        if(options.clouds&&!options.cloudFullRate){executor.bindBuffer(cloudFilteredRef,slot.cloudFiltered);executor.bindBuffer(cloudHistoryRef,view.cloud);}
+        if(options.clouds&&!options.cloudFullRate){const auto& [previous,next]=cloudBuffers.at(frame.view);executor.bindBuffer(cloudPreviousRef,previous);executor.bindBuffer(cloudNextRef,next);}
         if(options.fog){executor.bindBuffer(fogFreshRef,slot.fogFresh);executor.bindBuffer(fogFilteredRef,slot.fogFiltered);executor.bindBuffer(fogIntegratedRef,slot.fogIntegrated);executor.bindBuffer(fogHistoryRef,view.fog);}
         if(fogExport)fogExport->bindFrame(executor); // F16 ticket 17
     }
