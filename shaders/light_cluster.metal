@@ -141,24 +141,28 @@ inline uint clusterCell(constant GPULightClusterParams& p, float3 world) {
     return (z * p.gridY + y) * p.gridX + x;
 }
 
-// Cluster fallback shades punctual lights exactly and samples EACH area light
-// once, with its inverse AREA density. No energy clamp, no hidden light cap.
-// params0,surfaces1,lights2,cluster params3,cells4,indices5,STBN ranks6;
-// output texture0 = local direct contribution only.
-kernel void DI_KERNEL(light_cluster_shade)(constant GPUDIParams& p [[buffer(0)]],
-                                const device GPUDISurface* surfaces [[buffer(1)]],
-                                const device GPUSampledLight* lights [[buffer(2)]],
-                                constant GPULightClusterParams& clusters [[buffer(3)]],
-                                const device GPULightCluster* cells [[buffer(4)]],
-                                const device uint* indices [[buffer(5)]],
-                                const device uint* ranks [[buffer(6)]],
-                                const device GPUEmissiveSurface* emitters [[buffer(12)]],
-                                const device GPUMaterial* materials [[buffer(13)]],
-                                const device DITextureHandle* textures [[buffer(14)]],
-                                device atomic_uint* signalErrors [[buffer(15)]],
-                                texture2d<float, access::write> localDirect [[texture(0)]],
-                                const device GPULobeGuide* lobeGuides [[buffer(16)]], // F15.1
-                                uint tid [[thread_position_in_grid]]) {
+// The light that reaches the receiver from one light: all of it, or what a ray of its own lets through.
+struct ClusterUnoccluded {
+    float3 transmittance(constant GPUDIParams&, GPUDISurface, DISample, float3) const { return float3(1); }
+};
+struct ClusterRays {
+    instance_acceleration_structure tlas;
+    intersection_function_table<triangle_data, instancing> ift;
+    const device GPUInstance* instances;
+    float3 transmittance(constant GPUDIParams& p, GPUDISurface surface, DISample sample, float3 contribution) const {
+        return any(contribution > 0) ? diEndpointTransmittance(surface, sample, tlas, ift, instances, p.slotCount) : float3(1);
+    }
+};
+
+// Shades punctual lights exactly and samples EACH area light once, with its
+// inverse AREA density. No energy clamp, no hidden light cap.
+template <typename Visibility>
+METAL_FUNC void DI_FN(clusterShade)(constant GPUDIParams& p, const device GPUDISurface* surfaces, const device GPUSampledLight* lights,
+                                constant GPULightClusterParams& clusters, const device GPULightCluster* cells, const device uint* indices,
+                                const device uint* ranks, const device GPUEmissiveSurface* emitters, const device GPUMaterial* materials,
+                                const device DITextureHandle* textures, device atomic_uint* signalErrors,
+                                texture2d<float, access::write> localDirect, const device GPULobeGuide* lobeGuides, uint tid,
+                                Visibility visibility) {
     if (tid >= p.width * p.height) return;
     const GPUDISurface surface = surfaces[tid];
     const DILobe lobe = surface.valid ? DI_FN(diLoadLobe)(p, lobeGuides, tid) : DILobe{};
@@ -185,14 +189,36 @@ kernel void DI_KERNEL(light_cluster_shade)(constant GPUDIParams& p [[buffer(0)]]
             const DISample sample = diSampleTexturedLight(lights[lightIndex], lightIndex, uv,
                                                           diVec(surface.position), emitters, materials, textures, p.materialExtensions, p.vertexColors);
             const float3 contribution=DI_FN(diBRDFLobe)(surface,sample,diEmitterSpecularWeight(p,lights[lightIndex],surface),lobe,DI_FN(diEmitterCoatWeight)(p,lights[lightIndex],lobe));diRecordNonfinite(contribution,signalErrors,0u);
-            if (sample.valid && sample.pdfArea > 0) {value += (count < listCount ? stratumWeight * contribution : contribution) / sample.pdfArea;diRecordNonfinite(value,signalErrors,2u);}
+            if (sample.valid && sample.pdfArea > 0) {
+                const float3 transmittance = visibility.transmittance(p, surface, sample, contribution);
+                if (any(transmittance > 0)) {value += (count < listCount ? stratumWeight * (contribution * transmittance) : contribution * transmittance) / sample.pdfArea;diRecordNonfinite(value,signalErrors,2u);}
+            }
         }
     }
     diRecordNonfinite(value,signalErrors,1u);
     localDirect.write(float4(all(isfinite(value)) ? value : float3(0), 1), pixel);
 }
 
-// Visibility-correct clustered fallback, with the same overflow behaviour.
+// params0,surfaces1,lights2,cluster params3,cells4,indices5,STBN ranks6;
+// output texture0 = local direct contribution only.
+kernel void DI_KERNEL(light_cluster_shade)(constant GPUDIParams& p [[buffer(0)]],
+                                const device GPUDISurface* surfaces [[buffer(1)]],
+                                const device GPUSampledLight* lights [[buffer(2)]],
+                                constant GPULightClusterParams& clusters [[buffer(3)]],
+                                const device GPULightCluster* cells [[buffer(4)]],
+                                const device uint* indices [[buffer(5)]],
+                                const device uint* ranks [[buffer(6)]],
+                                const device GPUEmissiveSurface* emitters [[buffer(12)]],
+                                const device GPUMaterial* materials [[buffer(13)]],
+                                const device DITextureHandle* textures [[buffer(14)]],
+                                device atomic_uint* signalErrors [[buffer(15)]],
+                                texture2d<float, access::write> localDirect [[texture(0)]],
+                                const device GPULobeGuide* lobeGuides [[buffer(16)]], // F15.1
+                                uint tid [[thread_position_in_grid]]) {
+    DI_FN(clusterShade)(p, surfaces, lights, clusters, cells, indices, ranks, emitters, materials, textures, signalErrors, localDirect, lobeGuides, tid,
+                        ClusterUnoccluded{});
+}
+
 // Every contributing light gets its own any-hit ray, intentionally expensive
 // but correct. This PSO owns its IFT; it never borrows the ReSTIR shade IFT.
 // Above ABI plus instances7/TLAS8/IFT9.
@@ -213,38 +239,6 @@ kernel void DI_KERNEL(light_cluster_shade_rt)(constant GPUDIParams& p [[buffer(0
                                    texture2d<float, access::write> localDirect [[texture(0)]],
                                    const device GPULobeGuide* lobeGuides [[buffer(16)]], // F15.1
                                 uint tid [[thread_position_in_grid]]) {
-    if (tid >= p.width * p.height) return;
-    const GPUDISurface surface = surfaces[tid];
-    const DILobe lobe = surface.valid ? DI_FN(diLoadLobe)(p, lobeGuides, tid) : DILobe{};
-    const uint2 pixel(tid % p.width, tid / p.width);
-    float3 value(0);
-    if (surface.valid) {
-        const uint cell = p.pad1 ? ~0u : clusterCell(clusters, diVec(surface.position));
-        const bool full = cell == ~0u || cells[cell].overflow != 0;
-        const uint listCount = full ? p.lightCount : min(cells[cell].count, clusters.capacity);
-        // F15 (GPU safety): at most lightShadeBudget() lights per pixel; a longer list is sampled by strata (light_budget.h).
-        const uint count = lightBudgetCount(listCount);
-        for (uint i = 0; i < count; ++i) {
-            uint entry = i, stratum = 1u;
-            if (count < listCount)
-                lightBudgetPick(listCount, count, i, fract(diRandom(pixel, 42u, p, ranks) + diWhite(0, 0, p.frameIndex, 0x80000000u + i, p.stbnSeed)), entry, stratum);
-            const float stratumWeight = float(stratum);
-            const uint lightIndex = full ? entry : indices[cell * clusters.capacity + entry];
-            if (lightIndex >= p.lightCount || lights[lightIndex].type == LIGHT_DIRECTIONAL) continue;
-            const float2 uv(fract(diRandom(pixel, 40u, p, ranks) + diWhite(0, 0, p.frameIndex, lightIndex * 2u, p.stbnSeed)),
-                            fract(diRandom(pixel, 41u, p, ranks) + diWhite(0, 0, p.frameIndex, lightIndex * 2u + 1u, p.stbnSeed)));
-            if(!diLightFinite(lights[lightIndex]))atomic_fetch_add_explicit(signalErrors+3,1u,memory_order_relaxed);
-            const DISample sample = diSampleTexturedLight(lights[lightIndex], lightIndex, uv,
-                                                          diVec(surface.position), emitters, materials, textures, p.materialExtensions, p.vertexColors);
-            const float3 contribution = DI_FN(diBRDFLobe)(surface, sample, diEmitterSpecularWeight(p, lights[lightIndex], surface), lobe, DI_FN(diEmitterCoatWeight)(p, lights[lightIndex], lobe));diRecordNonfinite(contribution,signalErrors,0u);
-            if (sample.valid && sample.pdfArea > 0) {
-                // F15.1 (ticket 14): the visibility ray's RGB transmittance (0 = blocked) scales the contribution.
-                const float3 transmittance = ((p.flags & DI_ENABLE_VISIBILITY) && any(contribution > 0))
-                    ? diEndpointTransmittance(surface, sample, tlas, ift, instances, p.slotCount) : float3(1);
-                if (any(transmittance > 0)) {value += (count < listCount ? stratumWeight * (contribution * transmittance) : contribution * transmittance) / sample.pdfArea;diRecordNonfinite(value,signalErrors,2u);}
-            }
-        }
-    }
-    diRecordNonfinite(value,signalErrors,1u);
-    localDirect.write(float4(all(isfinite(value)) ? value : float3(0), 1), pixel);
+    DI_FN(clusterShade)(p, surfaces, lights, clusters, cells, indices, ranks, emitters, materials, textures, signalErrors, localDirect, lobeGuides, tid,
+                        ClusterRays{tlas, ift, instances});
 }

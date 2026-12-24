@@ -144,6 +144,15 @@ kernel void ddgi_blend(constant GPUProbeGridParams& p [[buffer(0)]],
     }
 }
 
+// The probe-grid irradiance of the receiver at a pixel, for its normal or for the opposite one; 0 without a receiver.
+inline float3 ddgiReceiver(uint2 pixel,bool back,constant GPUProbeGridParams& p,const device GPUProbeState* states,
+                           texture2d<float,access::read> positions,texture2d<float,access::read> normals,
+                           texture2d<float> irradiance,texture2d<float> moments) {
+    const float4 point=positions.read(pixel),normal=normals.read(pixel);
+    return (point.w>0.0f && normal.w>0.0f)?giIrradiance(point.xyz,back?-normal.xyz:normal.xyz,p,states,irradiance,moments,true):float3(0.0f);
+}
+inline half4 ddgiBackTexel(float3 E) { return half4(half3(min(E,float3(65000.0f))),1.0h); }
+
 kernel void ddgi_resolve(constant GPUProbeGridParams& p [[buffer(0)]],
                          const device GPUProbeState* states [[buffer(1)]],
                          texture2d<float,access::read> positions [[texture(0)]],
@@ -151,14 +160,12 @@ kernel void ddgi_resolve(constant GPUProbeGridParams& p [[buffer(0)]],
                          texture2d<float> irradiance [[texture(2)]],texture2d<float> moments [[texture(3)]],
                          texture2d<float,access::write> indirectIrradiance [[texture(4)]],uint2 pixel [[thread_position_in_grid]]) {
     if(pixel.x>=p.width || pixel.y>=p.height) return;
-    float4 point=positions.read(pixel),normal=normals.read(pixel);
-    float3 E=(point.w>0.0f && normal.w>0.0f)?giIrradiance(point.xyz,normal.xyz,p,states,irradiance,moments,true):float3(0.0f);
-    indirectIrradiance.write(float4(E,1.0f),pixel);
+    indirectIrradiance.write(float4(ddgiReceiver(pixel,false,p,states,positions,normals,irradiance,moments),1.0f),pixel);
 }
 
-// F15.1 (ticket 19): the second probe-grid irradiance of the thin-walled subsurface lobe, E(-N).  Same lookup as ddgi_resolve with the
-// geometric normal negated, written only for the pixels whose lobe guide carries a thin subsurface lobe (the volumetric mode does not
-// transmit); every other texel is 0 and never read.  Not a new signal: the probe atlas is the denoised quantity, the lookup is smooth.
+// F15.1 (ticket 19): the second probe-grid irradiance of the thin-walled subsurface lobe, E(-N), written only for the pixels whose lobe
+// guide carries a thin subsurface lobe (the volumetric mode does not transmit); every other texel is 0 and never read.  Not a new signal:
+// the probe atlas is the denoised quantity, the lookup is smooth.
 kernel void ddgi_resolve_back(constant GPUProbeGridParams& p [[buffer(0)]],
                               const device GPUProbeState* states [[buffer(1)]],
                               const device GPULobeGuide* guides [[buffer(2)]],
@@ -168,12 +175,8 @@ kernel void ddgi_resolve_back(constant GPUProbeGridParams& p [[buffer(0)]],
                               texture2d<half,access::write> backIrradiance [[texture(4)]],uint2 pixel [[thread_position_in_grid]]) {
     if(pixel.x>=p.width || pixel.y>=p.height) return;
     const uint features=guides[pixel.y*p.width+pixel.x].features;
-    float3 E=0.0f;
-    if((features&MATERIAL_FEATURE_SUBSURFACE)!=0u && (features&LOBE_GUIDE_FLAG_SUBSURFACE_VOLUMETRIC)==0u) {
-        const float4 point=positions.read(pixel),normal=normals.read(pixel);
-        if(point.w>0.0f && normal.w>0.0f) E=giIrradiance(point.xyz,-normal.xyz,p,states,irradiance,moments,true);
-    }
-    backIrradiance.write(half4(half3(min(E,float3(65000.0f))),1.0h),pixel);
+    const bool thin=(features&MATERIAL_FEATURE_SUBSURFACE)!=0u && (features&LOBE_GUIDE_FLAG_SUBSURFACE_VOLUMETRIC)==0u;
+    backIrradiance.write(ddgiBackTexel(thin?ddgiReceiver(pixel,true,p,states,positions,normals,irradiance,moments):float3(0.0f)),pixel);
 }
 
 // F15 closure (ticket 19): the same lookup for EVERY valid receiver (no lobe guide): the legacy resolve shades thin-walled subsurface
@@ -186,8 +189,5 @@ kernel void ddgi_resolve_back_all(constant GPUProbeGridParams& p [[buffer(0)]],
                                   texture2d<float> irradiance [[texture(2)]],texture2d<float> moments [[texture(3)]],
                                   texture2d<half,access::write> backIrradiance [[texture(4)]],uint2 pixel [[thread_position_in_grid]]) {
     if(pixel.x>=p.width || pixel.y>=p.height) return;
-    float3 E=0.0f;
-    const float4 point=positions.read(pixel),normal=normals.read(pixel);
-    if(point.w>0.0f && normal.w>0.0f) E=giIrradiance(point.xyz,-normal.xyz,p,states,irradiance,moments,true);
-    backIrradiance.write(half4(half3(min(E,float3(65000.0f))),1.0h),pixel);
+    backIrradiance.write(ddgiBackTexel(ddgiReceiver(pixel,true,p,states,positions,normals,irradiance,moments)),pixel);
 }
