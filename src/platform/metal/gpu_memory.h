@@ -78,8 +78,7 @@ public:
     [[nodiscard]] MTL::IntersectionFunctionTable* newIntersectionFunctionTable(MTL::ComputePipelineState* pipeline,
                                                                               u32 count, MemoryCategory category,
                                                                               const char* label);
-    /// F16 ticket 15a: the table of one stage of a render pipeline (MTL::RenderPipelineState::newIntersectionFunctionTable), as the
-    /// compute overload: labelled, made resident, accounted, released with release().
+    /// The table of one stage of a render pipeline.
     [[nodiscard]] MTL::IntersectionFunctionTable* newIntersectionFunctionTable(MTL::RenderPipelineState* pipeline,
                                                                               MTL::RenderStages stage, u32 count,
                                                                               MemoryCategory category, const char* label);
@@ -89,9 +88,7 @@ public:
     [[nodiscard]] MTL::Buffer *newSharedBuffer(void *mapping, u64 length, void (^deallocator)(void *, NS::UInteger),
                                                MemoryCategory category, const char *label);
 
-    /// F5.3: an indirect command buffer (a device object, never placed in a
-    /// heap): labelled, made resident and accounted like a standalone buffer;
-    /// released with release().
+    /// A device object, never placed in a heap.
     [[nodiscard]] MTL::IndirectCommandBuffer* newIndirectCommandBuffer(const MTL::IndirectCommandBufferDescriptor* descriptor,
                                                                        u32 maxCommands, MTL::ResourceOptions options,
                                                                        MemoryCategory category, const char* label);

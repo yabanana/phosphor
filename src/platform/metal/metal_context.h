@@ -53,7 +53,7 @@ public:
     static constexpr u32 MAX_FRAME_SUBMISSIONS     = 16;
     /// Timeline values of one frame: (frame index + 1) * TIMELINE_STRIDE + n.
     static constexpr u64 TIMELINE_STRIDE = 256;
-    /// F16 closure (OIT5, eighth review): "No drawable available" lines logged before only powers of two are (logOccurrence).
+    /// "No drawable available" lines logged before only powers of two are (logOccurrence).
     static constexpr u64 kMissingDrawableLogs = 8;
 
     enum class SubmitQueue : u8 { Graphics, Async };
@@ -262,7 +262,7 @@ private:
     std::array<MTL4::CommandBuffer*, METAL_FRAMES_IN_FLIGHT> commandBuffers_{};
     std::array<u64, METAL_FRAMES_IN_FLIGHT> commandBufferGenerations_{};
     u64 uploadCommandGeneration_ = 0, commandBufferRebuilds_ = 0;
-    u64 missingDrawables_ = 0; // eighth review: beginFrame without a drawable
+    u64 missingDrawables_ = 0; // beginFrame without a drawable
     // Calls to run once frame `afterFrame` has completed: the frame being
     // recorded when deferCall() was called, or -- between frames -- the next
     // one, which is conservative for every frame still in flight.  Frame

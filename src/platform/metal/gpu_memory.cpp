@@ -19,9 +19,8 @@ NS::String* str(const char* s) {
 // metal-cpp exposes the values but no mask.
 constexpr MTL::ResourceOptions kStorageModeMask = 0xF0;
 
-// F16 battery attempt 4 (O7 re-runs with 1-3 allocations after the warm-up): PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 logs every counted GPU
-// allocation (INFO: no check reads it) with its ordinal, the frame index it happens in (F16 closure a7: the MetalContext frame being
-// recorded; 0 before the first frame), category, label and size, so a measured-frame allocation can be named.
+// PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 logs every counted GPU allocation with its ordinal, the frame being recorded, category, label and
+// size, so that an allocation in a measured frame can be named (tools/f16_guide_allocations.py reads the lines).
 bool traceGpuAllocations() {
     static const bool on = [] { const char* v = std::getenv("PHOSPHOR_TRACE_GPU_ALLOCATIONS"); return v && v[0] == '1' && v[1] == '\0'; }();
     return on;
@@ -31,7 +30,7 @@ bool traceGpuAllocations() {
 GpuMemory::GpuMemory(MetalContext& context) : context_(context) {}
 
 ResidencyClass GpuMemory::residencyClass(MemoryCategory category) {
-    // Level content: Geometry, Textures and the F5 GPU scene (rebuilt per bench).
+    // Level content is rebuilt per bench.
     return category == MemoryCategory::Geometry || category == MemoryCategory::Textures ||
                    category == MemoryCategory::Scene || category == MemoryCategory::RayTracing
                ? ResidencyClass::Streaming
@@ -320,7 +319,7 @@ u64 GpuMemory::trimEmptyHeaps(bool keepSpare) {
         if (keepSpare && !spare) { // keep one empty heap per class for the next level
             spare = true;
             // Empty and cheap to lose: let the OS reclaim it under memory
-            // pressure (F1.5); place() makes it non-volatile before reuse.
+            // pressure; reserve() makes it non-volatile before reuse.
             h.heap->setPurgeableState(MTL::PurgeableStateVolatile);
             continue;
         }

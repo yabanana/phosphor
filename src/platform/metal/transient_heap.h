@@ -10,7 +10,7 @@ class MetalContext;
 
 // ---------------------------------------------------------------------------
 // TransientHeap -- one MTLHeapTypePlacement heap for resources that live only
-// within a frame (render-graph intermediates, F1.1 / F2.2).
+// within a frame (render-graph intermediates).
 //
 // Resources are placed at offsets chosen by the caller and may overlap: two
 // intermediates whose lifetimes do not intersect share memory (aliasing).

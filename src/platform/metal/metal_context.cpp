@@ -276,7 +276,7 @@ bool MetalContext::beginFrame(Frame& frame) {
     }
     CA::MetalDrawable *drawable = offscreen_ ? nullptr : layer_->nextDrawable();
     if (!offscreen_ && !drawable) {
-        // F16 closure (OIT5, eighth review): paced (a hidden window misses every frame); the engine logs the total at exit.
+        // Paced: a hidden window misses every frame.  The engine logs the total at exit.
         if (logOccurrence(++missingDrawables_, kMissingDrawableLogs))
             LOG_WARN("No drawable available for frame %llu (window hidden or occluded?; %llu such frames)",
                      static_cast<unsigned long long>(index), static_cast<unsigned long long>(missingDrawables_));

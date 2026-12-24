@@ -13,7 +13,7 @@
 namespace phosphor {
 
 // ---------------------------------------------------------------------------
-// GpuTimestamps (F4.1) -- MTL4 counter-heap timestamps of the render graph's
+// GpuTimestamps -- MTL4 counter-heap timestamps of the render graph's
 // timed units (rg::TimingPlan).
 //
 // Measured rules (docs/opt-log.md, "F4 — Spike di osservabilità"): only END
@@ -26,9 +26,9 @@ namespace phosphor {
 // writeTimestampIntoHeap, whose driver bookkeeping grows forever on reused
 // command buffers; an encoder without a dispatch is dropped: both measured).  A unit lasts from the latest end
 // on its queue chain (previous units back to the commit start; computeUnitTimes) to its own end: the GPU
-// overlaps independent passes, so the previous unit alone can end too early (F8 post chain: the histogram
+// overlaps independent passes, so the previous unit alone can end too early (post chain: the histogram
 // clear ran beside the material resolve and the histogram re-counted the resolve).
-// F9 AS units join AccelerationStructure -> Dispatch and run the same one-thread
+// Acceleration-structure units join AccelerationStructure -> Dispatch and run the same one-thread
 // anchor before a Precise end timestamp. Bare timestamps on M5/27.2 reported
 // 100K-instance refits as 0.3 us; the explicit join attributes their completion
 // to the AS unit. External framework passes already have their own fence/anchor.
