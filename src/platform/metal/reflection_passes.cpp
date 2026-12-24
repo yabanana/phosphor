@@ -63,11 +63,10 @@ struct ReflectionPasses::Impl {
     const bool custom=options.lightingDenoise==LightingDenoiseMode::Custom;
     bool probeDirty=true,rtReflection=false,rtAO=false,rtCapture=false,probePlacementDirty=true,probePlaced=false;u64 staticStructure=0,lastSignalEpoch=~u64{0};
     u64 geometryEpoch=0,instanceRevision=0,nodeRevision=0,materialRevision=0,motionRevision=0;
-    struct GeometryContent {u64 scene,structure,rtGeometry,instances,nodes,materials,motion,pipeline;bool operator==(const GeometryContent&)const=default;};
-    std::optional<GeometryContent> lastGeometry;
     std::pair<u64,u64> publishedComponents{};u64 publishedVersion=1;
     struct SpecularContent {u64 scene=0,structure=0,materials=0,pipelines=0;bool operator==(const SpecularContent&)const=default;};
-    std::optional<SpecularContent> lastSpecular;u64 specularEpoch=0;
+    struct GeometryContent {SpecularContent specular;u64 rtGeometry=0,instances=0,nodes=0,motion=0;bool operator==(const GeometryContent&)const=default;};
+    GeometryContent lastContent;u64 specularEpoch=0;
     std::array<float,3> environment{};ReflectionSettings settings;AOSettings aoSettings;GPUReflectionProbe probe{};GPUReflectionParams params{};GPUAOParams aoParams{};
     GPUReflectionReduceParams reduceParams{};GPUReflectionComposeParams composeParams{},preComposeParams{};
     MTL::GPUAddress aoAddress=0,reduceAddress=0,composeAddress=0,preComposeAddress=0,probeAddress=0,giDummyAddress=0,extraDummyAddress=0;
@@ -307,13 +306,11 @@ struct ReflectionPasses::Impl {
         if(store.stats().fullNodes||!store.nodeDeltas().empty())++nodeRevision;
         if(store.materialsChanged())++materialRevision;
         if(!store.motionSlots().empty()||!store.dirtyRoots().empty())++motionRevision;
-        const GeometryContent geometryContent{f.scene,store.structureVersion(),rt?rt->geometryRevision():0,instanceRevision,nodeRevision,materialRevision,motionRevision,p.generation()};
-        if(lastGeometry!=geometryContent){lastGeometry=geometryContent;++geometryEpoch;}
         // Specular history: hard reset only when the scene, its structure, its
         // materials or the pipelines change; motion of geometry or lights is a
         // soft change judged per pixel by the temporal pass.
-        const SpecularContent specular{f.scene,store.structureVersion(),materialRevision,p.generation()};
-        if(lastSpecular!=specular){lastSpecular=specular;++specularEpoch;}
+        const GeometryContent content{{f.scene,store.structureVersion(),materialRevision,p.generation()},rt?rt->geometryRevision():0,instanceRevision,nodeRevision,motionRevision};
+        specularEpoch+=lastContent.specular!=content.specular;geometryEpoch+=lastContent!=content;lastContent=content;
         // Every counter only grows, so a sum changes when one of its terms does.  Lights and environment enter only the revision of the
         // signals they light; a global epoch would restart AO under a moving sun.
         if(custom){const u64 giRevision=gi&&options.gi!=GiMode::Off?gi->readResources().parameters.cacheGeneration:0;

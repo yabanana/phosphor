@@ -362,9 +362,7 @@ TEST_CASE("the revision of each denoised signal covers the scene, the geometry a
         "denoise.prepareFrame(frame,{.revisions={geometryEpoch+direct.lightRevision(),geometryEpoch+giRevision,specularEpoch,geometryEpoch},",
         ".localLights=!direct.emptyLocalLighting(),",
         ".signalEpoch=signalEpoch}",
-        "geometryContent{f.scene,store.structureVersion(),rt?rt->geometryRevision():0,instanceRevision,nodeRevision,materialRevision,motionRevision,p.generation()};",
-        "SpecularContentspecular{f.scene,store.structureVersion(),materialRevision,p.generation()};",
-        "if(lastGeometry!=geometryContent){lastGeometry=geometryContent;++geometryEpoch;}",
-        "if(lastSpecular!=specular){lastSpecular=specular;++specularEpoch;}",
+        "GeometryContentcontent{{f.scene,store.structureVersion(),materialRevision,p.generation()},rt?rt->geometryRevision():0,instanceRevision,nodeRevision,motionRevision};",
+        "specularEpoch+=lastContent.specular!=content.specular;geometryEpoch+=lastContent!=content;lastContent=content;",
     }));
 }
