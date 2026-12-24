@@ -125,6 +125,9 @@ target_link_libraries(phosphor_tests PRIVATE phosphor_core doctest::doctest)
 set_source_files_properties(test_bsdf_energy.cpp test_radiance_cache.cpp test_receiver_own_uv.cpp test_restir.cpp test_volume_shaders.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/support/msl;${CMAKE_SOURCE_DIR}/shaders"
     COMPILE_OPTIONS "-ffp-contract=off;-fdeclspec")
+# A header is looked up first beside the file that includes it: away from shaders/, the fog takes gi_common.h from support/msl.
+configure_file(${CMAKE_SOURCE_DIR}/shaders/fog.metal ${CMAKE_CURRENT_BINARY_DIR}/msl/fog.metal COPYONLY)
+set_property(SOURCE test_volume_shaders.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 # These tests compile Metal host files against recording stand-ins for the Metal objects, which no other source may see.
 set_source_files_properties(test_atmosphere_passes.cpp test_denoise_passes.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/support/recording_metal")
 # The same for the context, its memory and its timestamps, whose headers name block types.

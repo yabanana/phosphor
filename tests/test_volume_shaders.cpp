@@ -1,7 +1,9 @@
-// The kernels of the atmosphere and of the clouds, run on the CPU.
+// The kernels of the atmosphere, of the clouds and of the fog, run on the CPU.
 #include "renderer/atmosphere.h"
 #include "renderer/atmosphere_bindings.h"
 #include "renderer/cloud_settings.h"
+#include "renderer/fog_gi.h"
+#include "renderer/fog_settings.h"
 #include "renderer/volume_math.h"
 #include "renderer/volume_noise.h"
 
@@ -39,6 +41,7 @@ template <typename... T> float countedCloudShape(T... p) {
 #define volumeCloudShape countedCloudShape
 #include "clouds.metal"
 #undef volumeCloudShape
+#include "msl/fog.metal"
 #include "volume_diagnostics.metal"
 #pragma clang diagnostic pop
 
@@ -97,11 +100,23 @@ struct Pixel {
         return output.rgb;
     }
     // A direction below the horizon of the sky look-up table.
-    float3 skyBelow() {
+    float3 skyBelow(float4 (*lut)(float2) = transmittanceLut) {
         std::vector<float4> table(2);
         a.skyWidth = 1; a.skyHeight = 2;
-        atmosphere_sky_view(a, {transmittanceLut}, {multipleLut}, {table.data(), 1}, counters, uint2(0u, 1u));
+        atmosphere_sky_view(a, {lut}, {multipleLut}, {table.data(), 1}, counters, uint2(0u, 1u));
         return table[1].rgb;
+    }
+    // An opaque cloud of unit radiance at a distance, in front of the sky.
+    float3 behindAir(float distance) {
+        float4 cloud(1, 1, 1, 0), at(distance, p.maxDistance, 0, 0), unused;
+        depth = 0.f;
+        clouds_apply(p, a, counters, {&depth, 1}, {transmittanceLut}, {multipleLut}, {&cloud, 1}, {&at, 1}, {&output, 1}, {&scene, 1}, {&unused, 1}, uint2(0u, 0u));
+        return output.rgb;
+    }
+    // From the ground straight up to the end of the atmosphere.
+    float3 fromGround() {
+        atmosphere_transmittance(a, {&output, 1}, counters, uint2(0u, 0u));
+        return output.rgb;
     }
     // Multiple scattering at the ground under a sun at the zenith.
     float3 multiple() {
@@ -136,6 +151,22 @@ TEST_CASE("atmosphere: the ground of the planet lights the sky tables, not the a
     CHECK(down.multiple().x == multiple);
 }
 
+// The table of transmittance, with the height above the ground where it is read for a value.
+float4 heightLut(float2 uv) {
+    const AtmosphereSettings s;
+    const double n = s.transmittanceHeight, bottom = s.bottomRadius, top = s.topRadius;
+    const double rho = (uv.y * n - 0.5) / (n - 1) * std::sqrt((top - bottom) * (top + bottom));
+    return float4(float(rho * rho / (2 * bottom)));
+}
+
+TEST_CASE("atmosphere: the ground is lit half a metre above the point that the ray meets") {
+    DayNightState state = noon();
+    state.sunDirection = state.moonDirection = glm::dvec3(0, 1, 0);
+    Pixel down({}, state, {0, -1, 0}); // from two metres
+    down.removeAir();
+    CHECK(down.skyBelow(heightLut).x == doctest::Approx(down.a.groundAlbedo[0] / M_PI_F * (20 + 1) * 0.5f));
+}
+
 TEST_CASE("atmosphere: the air in front of a near surface takes fewer samples, and at least eight") {
     DayNightState state = noon();
     state.sunDirection = glm::dvec3(0, 1, 0);
@@ -167,13 +198,19 @@ TEST_CASE("atmosphere: the air scatters the light of the sun and of the moon and
     CHECK(air(0, 20) == doctest::Approx(sunlit));
     CHECK(air(20, 20) == doctest::Approx(2 * sunlit));
 
-    // Straight up through an exponential medium of scattering s and scale height H, the optical depth is s H (exp(-2/H) - exp(-top/H)).
+    // Straight up through an exponential medium of scattering s and scale height H, the optical depth is s H (exp(-bottom/H) - exp(-top/H)).
     transmittanceTexel = multipleTexel = 0;
     Pixel zenith({}, state, {0, 1, 0});
     zenith.removeAir();
     std::fill_n(zenith.a.mieScattering, 3, 1e-3f);
-    const float height = zenith.a.mieScaleHeight;
-    CHECK(zenith.apply(9e4f).x == doctest::Approx(std::exp(-1e-3f * height * (std::exp(-2 / height) - std::exp(-9e4f / height)))).epsilon(0.01));
+    const auto through = [height = zenith.a.mieScaleHeight](float bottom, float top) {
+        return doctest::Approx(std::exp(-1e-3f * height * (std::exp(-bottom / height) - std::exp(-top / height)))).epsilon(0.01);
+    };
+    CHECK(zenith.apply(9e4f).x == through(2, 9e4f));
+    CHECK(zenith.fromGround().x == through(0, 1e5f));
+    CHECK(zenith.behindAir(1000).x == 1); // the scene has no air
+    zenith.p.flags = CLOUD_SCENE_HAS_ATMOSPHERE;
+    CHECK(zenith.behindAir(1000).x == through(2, 1002)); // and none of the air behind the cloud
 }
 
 TEST_CASE("atmosphere: the disks of the sun and of the moon and the stars stand in the sky") {
@@ -329,4 +366,182 @@ TEST_CASE("clouds: the history is reused where it is of the same cloud, however 
     }
 }
 
+// What the fog is told of the probes, of the local lights and of the rays.
+struct {
+    std::vector<GPURtRay> rays;
+    glm::vec3 blocked{0};
+    bool refused = false;
+} trace;
+
+// A column of the fog in front of a camera two metres above the ground. The sun is above, the moon to one side, a lamp to the other.
+struct FogColumn {
+    static constexpr uint cells = 4;
+    static constexpr float lamp = 7;
+    GPUFogParams p{};
+    GPUAtmosphereParams a{};
+    GPUShadowParams shadows{};
+    GPUProbeGridParams probes{};
+    std::vector<GPUFogCell> current{cells}, previous = current, next = current;
+    std::vector<GPUSampledLight> lights{2};
+    atomic_uint counters[8]{};
+
+    explicit FogColumn(double sunHeight = 1) {
+        DayNightState state = noon();
+        state.sunDirection = glm::dvec3(0, sunHeight, 0);
+        state.moonDirection = glm::dvec3(0, 0, 1);
+        const Pixel pixel({}, state, {1, 0, 0});
+        a = pixel.a;
+        const glm::mat4 view = glm::lookAt(glm::vec3(0, 2, 0), glm::vec3(1, 2, 0), glm::vec3(0, 0, 1));
+        const FogSettings fog;
+        std::copy_n(a.inverseViewProjection, 16, p.inverseViewProjection);
+        std::copy_n(a.viewProjection, 16, p.previousViewProjection);
+        for (float* to : {p.view, p.previousView}) std::copy_n(glm::value_ptr(view), 16, to);
+        std::copy_n(a.cameraPosition, 3, p.cameraPosition);
+        std::copy_n(a.sunDirection, 3, p.sunDirection); std::copy_n(a.sunIrradiance, 3, p.sunIrradiance);
+        std::copy_n(a.moonDirection, 3, p.moonDirection); std::copy_n(a.moonIrradiance, 3, p.moonIrradiance);
+        p.gridX = p.gridY = 1; p.gridZ = cells;
+        p.nearDistance = float(fog.nearDistance); p.farDistance = float(fog.farDistance);
+        p.densityAtBase = float(fog.densityAtBase); p.heightFalloff = float(fog.heightFalloff); p.maxDensity = float(fog.maxDensity);
+        p.historyWeight = float(fog.historyWeight); p.positionThreshold = float(fog.positionThreshold); p.depthRelativeThreshold = float(fog.depthRelativeThreshold);
+        p.maxTraceDistance = 1e6f;
+        p.lightCount = 2; p.maxLocalLights = 2;
+        p.generation = 7;
+        std::fill_n(p.albedo, 3, 1.f);
+        probes.countX = probes.countY = probes.countZ = 2;
+        for (GPUShadowCascade& cascade : shadows.cascades) { cascade.viewProjection[14] = 0.5f; cascade.viewProjection[15] = 1; } // every point in the middle
+    }
+    // The light that the farthest cell scatters: that of a unit irradiance is 1.
+    float inject(bool rays, float (*cascade)(float2) = nullptr) {
+        trace.rays.clear();
+        std::fill_n(counters, 8, atomic_uint{});
+        for (uint z = 0; z < cells; ++z) {
+            const uint3 cell(0, 0, z);
+            if (rays) fog_inject_rt(p, current.data(), probes, nullptr, lights.data(), nullptr, nullptr, nullptr, a, counters, {}, {}, {transmittanceLut}, cell, nullptr, {}, {});
+            else fog_inject(p, current.data(), probes, nullptr, lights.data(), nullptr, nullptr, nullptr, a, counters, {}, {}, {transmittanceLut}, cell, shadows, {cascade}, {cascade}, {cascade}, {cascade});
+        }
+        return current.back().source[0] / current.back().extinction * 4 * M_PI_F;
+    }
+    void filter() {
+        std::fill_n(counters, 8, atomic_uint{});
+        for (uint z = 0; z < cells; ++z) fog_temporal(p, next.data(), current.data(), previous.data(), counters, uint3(0, 0, z));
+        std::swap(previous, next);
+        p.flags = VOLUME_HISTORY_VALID;
+    }
+    void draw(float source) {
+        inject(false);
+        for (GPUFogCell& cell : current) std::fill_n(cell.source, 3, source);
+        filter();
+    }
+    // Every cell, or none, blends the history, which has a source of 1.
+    bool reuses() {
+        draw(2);
+        const bool reused = counters[6].value != 0;
+        CHECK(counters[6].value == (reused ? cells : 0));
+        for (const GPUFogCell& cell : previous) CHECK(cell.source[2] == doctest::Approx(reused ? 2 - p.historyWeight : 2));
+        return reused;
+    }
+};
+
+TEST_CASE("fog: the cascades shadow the sun alone, and a ray shadows any light") {
+    transmittanceTexel = 0.5f;
+    const auto approx = [](float value) { return doctest::Approx(value).epsilon(1e-4); };
+    const auto shadowed = [](float2) { return 1.f; };
+    const auto lit = [](float2) { return 0.f; };
+    constexpr float sun = 10, moon = 0.5f, lamp = FogColumn::lamp;
+    FogColumn fog;
+    CHECK(fog.inject(false, shadowed) == approx(sun + moon)); // without cascades to read
+    fog.p.flags = VOLUME_SHADOW_CSM | VOLUME_ENABLE_LOCAL_LIGHTS;
+    CHECK(fog.inject(false, lit) == approx(sun + moon + lamp));
+    CHECK(fog.inject(false, shadowed) == approx(moon + lamp));
+    CHECK(trace.rays.empty());
+
+    CHECK(fog.inject(true) == approx(sun + moon + lamp));
+    REQUIRE(trace.rays.size() == 4 * FogColumn::cells); // two samples of the lamps
+    CHECK(trace.rays[0].tmax == 1e6f);
+    CHECK(trace.rays[2].tmax == approx(3));
+    for (const auto& [direction, rest] : {std::pair{glm::vec3(0, 1, 0), moon + lamp}, {glm::vec3(0, 0, 1), sun + lamp}, {glm::vec3(0, 0, -1), sun + moon}}) {
+        trace.blocked = direction;
+        CHECK(fog.inject(true) == approx(rest));
+    }
+    trace.blocked = glm::vec3(0);
+    trace.refused = true;
+    fog.inject(true);
+    trace.refused = false;
+    CHECK(fog.counters[0].value == 4 * FogColumn::cells);
+
+    FogColumn night(-1); // no ray toward a light behind the planet
+    CHECK(night.inject(true) == approx(moon));
+    CHECK(trace.rays.size() == FogColumn::cells);
+    night.p.flags = VOLUME_ENABLE_GI;
+    CHECK(night.inject(true) == approx(moon + 4 * M_PI_F));
+}
+
+TEST_CASE("fog: the history is reused where it is of the same medium, however old it is") {
+    FogColumn fog;
+    fog.draw(1);
+    CHECK(fog.counters[6].value == 0); // there was none
+
+    SUBCASE("the same medium") { CHECK(fog.reuses()); }
+    SUBCASE("a hundred frames") {
+        for (int i = 0; i < 100; ++i) {
+            fog.draw(1);
+            CHECK(fog.counters[6].value == FogColumn::cells);
+        }
+        CHECK(fog.reuses());
+    }
+    SUBCASE("a history that the host declares invalid") {
+        fog.p.flags = 0;
+        CHECK_FALSE(fog.reuses());
+    }
+    SUBCASE("another epoch") {
+        ++fog.p.generation;
+        CHECK_FALSE(fog.reuses());
+    }
+    SUBCASE("a cell that had no value") {
+        for (GPUFogCell& cell : fog.previous) cell.valid = 0;
+        CHECK_FALSE(fog.reuses());
+    }
+    SUBCASE("a little denser") {
+        fog.p.densityAtBase *= 1.04f;
+        CHECK(fog.reuses());
+    }
+    SUBCASE("much denser") {
+        fog.p.densityAtBase *= 1.1f;
+        CHECK_FALSE(fog.reuses());
+    }
+    SUBCASE("another place") {
+        for (GPUFogCell& cell : fog.previous) cell.worldPosition[1] += 1.5f;
+        CHECK_FALSE(fog.reuses());
+    }
+    SUBCASE("behind the last camera") {
+        for (float& value : fog.p.previousViewProjection) value = -value;
+        CHECK_FALSE(fog.reuses());
+    }
+    SUBCASE("a foreign history is refused, unless the diagnostic asks for it") {
+        GPUVolumeDiagnosticParams d{};
+        d.fogX = d.fogY = 1; d.fogZ = FogColumn::cells;
+        for (uint i = 0; i < FogColumn::cells; ++i) volume_foreign_fog_history(d, fog.previous.data(), i);
+        SUBCASE("refused") { CHECK_FALSE(fog.reuses()); }
+        SUBCASE("asked for") {
+            fog.p.corruption = VOLUME_CORRUPT_HISTORY;
+            CHECK(fog.reuses());
+            CHECK(fog.counters[2].value == FogColumn::cells);
+        }
+    }
+}
+
 } // namespace
+
+float3 giIrradiance(float3, float3, const GPUProbeGridParams&, const GPUProbeState*, texture2d<float>, texture2d<float>, bool) { return M_PI_F; }
+// The second of the lamps, three metres away.
+DISample diSampleTexturedLight(const GPUSampledLight&, uint index, float2, float3, const GPUEmissiveSurface*, const GPUMaterial*, const DITextureHandle*, u64, u64) {
+    CHECK(index == 1);
+    return {float3(0, 0, -1), FogColumn::lamp / 2, 3, 1, true, true};
+}
+GPURtHit rtTrace(const GPURtRay& ray, instance_acceleration_structure, intersection_function_table<triangle_data, instancing>, const GPUInstance*, uint, RtPayloadLite&) {
+    trace.rays.push_back(ray);
+    GPURtHit hit{};
+    hit.t = trace.refused ? -2.f : -1.f;
+    hit.hit = glm::dot(trace.blocked, glm::vec3(ray.dx, ray.dy, ray.dz)) > 0.9f;
+    return hit;
+}
