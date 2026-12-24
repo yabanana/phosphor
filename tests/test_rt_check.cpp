@@ -34,7 +34,7 @@ struct Scene {
     std::array<GPUInstance, 2> instances{instance(0), instance(1, -1)};
     std::array<GPUMaterial, 2> materials{};
     std::vector<RtCpuTexture> textures;
-    RtChecker checker;
+    RtReference checker;
     RtReference reference;
     Scene() {
         vertices[0].px = -1; vertices[0].py = -1;
@@ -56,7 +56,7 @@ struct Scene {
         return reference.nearest(r, [=](const auto&, const auto& h) { return h.material == 1 || frontAccepted; }).gpu();
     }
     RtCheckResult check(const GPURtRay& r, const GPURtHit& h) {
-        return checker.check(std::span(&r,1), std::span(&h,1), instances, materials, textures);
+        return rtCheck(checker, std::span(&r,1), std::span(&h,1), instances, materials, textures);
     }
 };
 
@@ -139,7 +139,7 @@ TEST_CASE("RT checker ambiguity is explicit and never suppresses a corrupt named
     CHECK(bad.failures == 1);
     const std::array rays{r, ray(10,10)};
     const std::array hits{front, s.expected(rays[1],true)};
-    const auto mixed = s.checker.check(rays,hits,s.instances,s.materials,s.textures);
+    const auto mixed = rtCheck(s.checker, rays,hits,s.instances,s.materials,s.textures);
     CHECK(mixed.ok());
     CHECK(mixed.checked == 1);
     CHECK(mixed.ambiguous == 1);
@@ -220,8 +220,8 @@ TEST_CASE("RT checker rejects empty mismatched and structurally corrupt samples"
     Scene s;
     const auto r = ray(0.5f);
     const auto h = s.expected(r,true);
-    CHECK_FALSE(s.checker.check({}, {}, s.instances, s.materials, s.textures).ok());
-    CHECK_FALSE(s.checker.check(std::span(&r,1), {}, s.instances, s.materials, s.textures).ok());
+    CHECK_FALSE(rtCheck(s.checker, {}, {}, s.instances, s.materials, s.textures).ok());
+    CHECK_FALSE(rtCheck(s.checker, std::span(&r,1), {}, s.instances, s.materials, s.textures).ok());
     auto bad = h;
     bad.slot = 100;
     CHECK_FALSE(s.check(r,bad).ok());
@@ -231,8 +231,8 @@ TEST_CASE("RT checker rejects empty mismatched and structurally corrupt samples"
     auto badRay = r;
     badRay.mask = 0;
     CHECK_FALSE(s.check(badRay,h).ok());
-    const std::array<u32,2> masks{0,0};
-    CHECK_FALSE(s.checker.check(std::span(&r,1), std::span(&h,1), s.instances, s.materials, s.textures, masks).ok());
+    for (auto& i : s.instances) i.flags = INSTANCE_FLAG_VALID; // Neither visible nor casting a shadow.
+    CHECK_FALSE(s.check(r,h).ok());
 }
 
 TEST_CASE("RT checker reports valid edge ties without accepting farther primary or AO hits") {
@@ -255,10 +255,10 @@ TEST_CASE("RT checker reports valid edge ties without accepting farther primary 
 }
 
 TEST_CASE("RT checker without configured geometry cannot report a pass") {
-    RtChecker checker;
+    RtReference checker;
     const auto r = ray();
     const GPURtHit miss{-1,0,0,~0u,~0u,0,0,0};
-    const auto result = checker.check(std::span(&r,1),std::span(&miss,1),{},{},{});
+    const auto result = rtCheck(checker, std::span(&r,1),std::span(&miss,1),{},{},{});
     CHECK_FALSE(result.ok());
     CHECK(result.checked == 0);
     CHECK(result.failures == 1);
@@ -277,7 +277,7 @@ TEST_CASE("RT checker skips only the exact inactive secondary sentinel") {
     CHECK_FALSE(allSkipped.ok());
     const std::array rays{sentinel,ray(0.5f)};
     const std::array hits{skipped,s.expected(rays[1],true)};
-    const auto mixed = s.checker.check(rays,hits,s.instances,s.materials,s.textures);
+    const auto mixed = rtCheck(s.checker, rays,hits,s.instances,s.materials,s.textures);
     CHECK(mixed.ok());
     CHECK(mixed.checked == 1);
     CHECK(mixed.skipped == 1);

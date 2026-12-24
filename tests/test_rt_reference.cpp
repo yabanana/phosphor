@@ -589,7 +589,7 @@ TEST_CASE("D3 edge rule is counted and capped per frame by the checker") {
     const std::array<u32, 3> indices{0, 1, 2};
     GPURtMesh mesh{};
     mesh.indexCount = 3;
-    RtChecker checker;
+    RtReference checker;
     checker.setGeometry(v, indices, std::span(&mesh, 1));
     GPUMaterial material{};
     material.flags = MATERIAL_FLAG_DOUBLE_SIDED;
@@ -599,13 +599,13 @@ TEST_CASE("D3 edge rule is counted and capped per frame by the checker") {
     const std::array<GPURtRay, 2> rays{Witness::ray(), Witness::ray(0.005f)};
     Witness w;
     const std::array<GPURtHit, 2> oneEdge{Witness::miss(), w.ref.nearest(rays[1]).gpu()};
-    const auto ok = checker.check(rays, oneEdge, instances, std::span(&material, 1), textures);
+    const auto ok = rtCheck(checker, rays, oneEdge, instances, std::span(&material, 1), textures);
     CHECK(ok.ok());
     CHECK(ok.edgeExclusions == 1);
     CHECK(ok.checked == 2);
     const std::array<GPURtRay, 2> twoEdge{Witness::ray(), Witness::ray()};
     const std::array<GPURtHit, 2> twoMiss{Witness::miss(), Witness::miss()};
-    const auto capped = checker.check(twoEdge, twoMiss, instances, std::span(&material, 1), textures);
+    const auto capped = rtCheck(checker, twoEdge, twoMiss, instances, std::span(&material, 1), textures);
     CHECK_FALSE(capped.ok());
     CHECK(capped.edgeExclusions == 2);
     CHECK(capped.firstError.find("edge-excluded") != std::string::npos);

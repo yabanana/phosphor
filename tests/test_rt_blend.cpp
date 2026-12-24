@@ -71,7 +71,7 @@ struct Scene {
     std::array<GPUInstance, 2> instances{instance(0), instance(1, -1)};
     std::array<GPUMaterial, 2> materials{};
     std::vector<RtCpuTexture> textures;
-    RtChecker checker;
+    RtReference checker;
     RtReference reference;
     Scene() {
         vertices[0].px = -1; vertices[0].py = -1;
@@ -90,7 +90,7 @@ struct Scene {
     }
     void refresh() { reference.setMaterials(materials); reference.setInstances(instances); }
     RtCheckResult check(const GPURtRay& r, const GPURtHit& h) {
-        return checker.check(std::span(&r, 1), std::span(&h, 1), instances, materials, textures);
+        return rtCheck(checker, std::span(&r, 1), std::span(&h, 1), instances, materials, textures);
     }
 };
 

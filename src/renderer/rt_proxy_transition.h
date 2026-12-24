@@ -34,8 +34,8 @@ struct RtProxyTransitionStatus {
 // Diagnostic controller only: ordinary rendering never constructs this class.
 // Hooks: arm after initial RT load, beforeSync after benchmark simulation,
 // afterSync AFTER the engine's ordinary protection/reload branch, afterReadback
-// once that same frame's GPU instance/material snapshot and RtChecker are ready.
-// Merely passing RtChecker is insufficient: both promotion and upload mode
+// once that same frame's GPU instance/material snapshot and RT check are ready.
+// Merely passing that check is insufficient: both promotion and upload mode
 // must have been observed. finish() fails closed if interrupted/incomplete.
 // The edit is applied only on a sync that is not a forced full
 // (SceneStore::fullUploadRequested), so its upload mode is always the one

@@ -26,8 +26,8 @@ class OpaqueDepthCopy;
 class ParticlePasses;
 class PostProcessor;
 class ReflectionPasses;
-class RtChecker;
 class RtProxyTransitionCheck;
+class RtReference;
 class RtVisibilityChecker;
 class SceneRenderer;
 class SceneStore;
@@ -113,9 +113,9 @@ private:
 
     std::unique_ptr<GpuSceneChecker> sceneChecker_;
     std::unique_ptr<MeshletChecker>  meshletChecker_;
-    std::unique_ptr<RtChecker>       rtChecker_;
+    std::unique_ptr<RtReference>     rtReference_;
     Tally scene_, meshlets_, rt_, lighting_;
-    u64 rtCheckerGeometry_ = ~u64{0};
+    u64 rtReferenceGeometry_ = ~u64{0};
     u64 rtCheckedRays_ = 0, rtEdgeExcluded_ = 0;
     u64 rtVisibilityCompared_ = 0, rtVisibilityMismatches_ = 0;
     std::vector<GPURtRay> rtRays_;

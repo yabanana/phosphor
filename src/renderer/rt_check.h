@@ -37,19 +37,12 @@ struct RtCheckResult {
     [[nodiscard]] bool ok() const { return checked > 0 && failures == 0 && unsupported == 0; }
 };
 
-// Independent CPU alpha/traversal diagnostic. Geometry BVHs are built once;
-// instances MUST be read back from the same frame as rays/hits, with the
-// corresponding material snapshot. Inputs are
-// borrowed only for check(); the reference owns its snapshot internally.
-class RtChecker {
-public:
-    void setGeometry(std::span<const GPUVertex> vertices, std::span<const u32> indices,
-                     std::span<const GPURtMesh> meshes);
-    RtCheckResult check(std::span<const GPURtRay> rays, std::span<const GPURtHit> hits,
-                        std::span<const GPUInstance> instances, std::span<const GPUMaterial> materials,
-                        std::span<const RtCpuTexture> textures, std::span<const u32> masks = {});
-private:
-    RtReference reference_;
-};
+// Independent CPU alpha/traversal diagnostic over the geometry of the
+// reference; its materials and instances are replaced by the given ones.
+// Instances MUST be read back from the same frame as rays/hits, with the
+// corresponding material snapshot.
+RtCheckResult rtCheck(RtReference& reference, std::span<const GPURtRay> rays, std::span<const GPURtHit> hits,
+                      std::span<const GPUInstance> instances, std::span<const GPUMaterial> materials,
+                      std::span<const RtCpuTexture> textures);
 
 } // namespace phosphor

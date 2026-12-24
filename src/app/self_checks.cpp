@@ -45,7 +45,7 @@ SelfChecks::SelfChecks(MetalContext& context, const LaunchOptions& options, cons
                        const std::unique_ptr<MetalTextureManager>& textures)
     : context_(context), options_(options), modules_(modules), textures_(textures) {
     if (modules.rt && options.debugRt) {
-        rtChecker_ = std::make_unique<RtChecker>();
+        rtReference_ = std::make_unique<RtReference>();
         rtRays_.reserve(512);
         rtHits_.reserve(512);
     }
@@ -164,9 +164,9 @@ bool SelfChecks::checkRayTracing(const FrameObservation& frame) {
         std::printf("RT check frame %u | FAIL: missing same-frame readback\n", frame.presented);
         return false;
     }
-    if (rtCheckerGeometry_ != readback.geometryRevision) {
-        rtChecker_->setGeometry(readback.vertices, rt.geometry().indices, rt.meshes());
-        rtCheckerGeometry_ = readback.geometryRevision;
+    if (rtReferenceGeometry_ != readback.geometryRevision) {
+        rtReference_->setGeometry(readback.vertices, rt.geometry().indices, rt.meshes());
+        rtReferenceGeometry_ = readback.geometryRevision;
     }
     // The visibility comparison covers the full image on the GPU. The exact
     // CPU oracle samples the whole ray population, not just its first row.
@@ -179,7 +179,7 @@ bool SelfChecks::checkRayTracing(const FrameObservation& frame) {
         rtHits_[i] = readback.hits[index];
     }
     const auto result =
-        rtChecker_->check(rtRays_, rtHits_, readback.instances, readback.materials, textures_->cpuTextures());
+        rtCheck(*rtReference_, rtRays_, rtHits_, readback.instances, readback.materials, textures_->cpuTextures());
     const auto counters = rt.counters(frame.slot);
     bool passed = result.ok() && counters.opaqueAlphaTests == 0 && counters.invalidMesh == 0;
     if (modules_.rtVisibility) {

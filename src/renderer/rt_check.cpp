@@ -167,20 +167,15 @@ double rtSampleAlpha(const RtCpuTexture& texture, double u, double v, double lod
     return std::lerp(bilinear(mip(texture, lo), u, v), bilinear(mip(texture, hi), u, v), clamped - lo);
 }
 
-void RtChecker::setGeometry(std::span<const GPUVertex> vertices, std::span<const u32> indices,
-                            std::span<const GPURtMesh> meshes) {
-    reference_.setGeometry(vertices, indices, meshes);
-}
-
-RtCheckResult RtChecker::check(std::span<const GPURtRay> rays, std::span<const GPURtHit> hits,
-                              std::span<const GPUInstance> instances, std::span<const GPUMaterial> materials,
-                              std::span<const RtCpuTexture> textures, std::span<const u32> masks) {
+RtCheckResult rtCheck(RtReference& reference, std::span<const GPURtRay> rays, std::span<const GPURtHit> hits,
+                      std::span<const GPUInstance> instances, std::span<const GPUMaterial> materials,
+                      std::span<const RtCpuTexture> textures) {
     RtCheckResult result;
     auto fail = [&](std::string error) {
         ++result.failures;
         if (result.firstError.empty()) result.firstError = std::move(error);
     };
-    if (!reference_.meshCount()) {
+    if (!reference.meshCount()) {
         fail("RT check requires configured geometry");
         return result;
     }
@@ -189,22 +184,22 @@ RtCheckResult RtChecker::check(std::span<const GPURtRay> rays, std::span<const G
         return result;
     }
     try {
-        reference_.setMaterials(materials);
-        reference_.setInstances(instances, masks);
+        reference.setMaterials(materials);
+        reference.setInstances(instances);
     } catch (const std::exception& e) { fail(e.what()); return result; }
     for (size_t i = 0; i < rays.size(); ++i) {
         if (skippedSecondary(rays[i], hits[i])) { ++result.skipped; continue; }
         bool uncertain = false;
         const auto filter = [&](bool acceptAmbiguous) -> RtReference::Filter {
             return [&, acceptAmbiguous](const GPURtRay& ray, const RtReferenceHit& hit) {
-                const auto decision = alphaTest(ray, hit, reference_, instances, materials, textures);
+                const auto decision = alphaTest(ray, hit, reference, instances, materials, textures);
                 if (decision == AlphaDecision::Ambiguous) uncertain = true;
                 return decision == AlphaDecision::Accept || (acceptAmbiguous && decision == AlphaDecision::Ambiguous);
             };
         };
         try {
-            const auto strict = reference_.check(rays[i], hits[i], filter(false));
-            const auto loose = uncertain ? reference_.check(rays[i], hits[i], filter(true)) : strict;
+            const auto strict = reference.check(rays[i], hits[i], filter(false));
+            const auto loose = uncertain ? reference.check(rays[i], hits[i], filter(true)) : strict;
             if (strict.ok && loose.ok) {
                 ++result.checked;
                 result.edgeTies += strict.edgeTie || loose.edgeTie;
