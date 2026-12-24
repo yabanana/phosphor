@@ -109,8 +109,6 @@ public:
 
     [[nodiscard]] MTL::Device*        device()       const { return device_; }
     [[nodiscard]] MTL4::CommandQueue* queue()        const { return queue_; }
-    /// Second queue for async compute (F2.6); shares the residency sets.
-    [[nodiscard]] MTL4::CommandQueue* asyncQueue()   const { return asyncQueue_; }
     /// First timeline value of frame `index` (F2.6).
     [[nodiscard]] static u64 timelineBase(u64 index) { return (index + 1) * TIMELINE_STRIDE; }
     /// Async timeline value at which the last submitted frame's async work is
@@ -142,7 +140,6 @@ public:
     /// Begins a frame command buffer; with a shader log state the buffer gets
     /// MTL4::CommandBufferOptions with it, otherwise exactly beginCommandBuffer(allocator).
     void beginFrameCommandBuffer(MTL4::CommandBuffer* cmd, const MTL4::CommandAllocator* allocator) const;
-    [[nodiscard]] bool                familyForced() const { return forceApple9_; }
     [[nodiscard]] const char*         physicalFamilyName() const { return apple10_ ? "apple10" : (apple9_ ? "apple9" : "apple7"); }
     [[nodiscard]] const char*         effectiveFamilyName() const {
         return effectiveApple10() ? "apple10" : (apple9_ ? "apple9" : "apple7");
@@ -235,10 +232,9 @@ public:
     /// Commit pending residency changes now (they are otherwise committed
     /// with the next command buffer).  Residency sets keep removed
     /// allocations alive until this commit.
-    void commitResidency() { flushResidency(); }
+    void commitResidency();
 
 private:
-    void flushResidency();
     struct FeedbackSpan;
     void onFrameFeedback(u64 index, MTL4::CommitFeedback *feedback, bool timed, bool graphics,
                          const std::shared_ptr<FeedbackSpan> &span);
@@ -248,7 +244,7 @@ private:
     CA::MetalLayer*        layer_       = nullptr;
     MTL::Device*           device_      = nullptr;
     MTL4::CommandQueue*    queue_       = nullptr;
-    MTL4::CommandQueue*    asyncQueue_  = nullptr;
+    MTL4::CommandQueue*    asyncQueue_  = nullptr; // async compute (F2.6); shares the residency sets
     MTL::SharedEvent*      graphicsTimeline_ = nullptr; // F2.6 cross-queue events
     MTL::SharedEvent*      asyncTimeline_    = nullptr;
     std::array<u64, METAL_FRAMES_IN_FLIGHT> asyncDone_{}; // per slot
@@ -292,7 +288,6 @@ private:
     std::mutex feedbackMutex_;
     std::condition_variable feedbackDone_;
     u64 pendingFeedback_ = 0;
-    std::atomic<u64>     feedbackCount_{0};
     std::atomic<float>   lastGpuMs_{0.0f};
     // Benchmark capture: frame index -> GPU ms, filled by commit feedback
     // handlers on a Metal thread.  Feedback can arrive after the frame event,

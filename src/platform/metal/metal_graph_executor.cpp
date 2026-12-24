@@ -328,7 +328,6 @@ bool MetalGraphExecutor::compile(const rg::RenderGraph& graph, const rg::Compile
         timestamps_->configure(plan);
     }
 
-    ++compileCount_;
     u32 culled = 0;
     for (const bool c : compiled_.culled) culled += c ? 1 : 0;
     u32 memoryless = 0;

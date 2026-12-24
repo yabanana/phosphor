@@ -4,7 +4,6 @@
 
 #include <Metal/Metal.hpp>
 
-#include <atomic>
 #include <condition_variable>
 #include <mutex>
 #include <string>
@@ -38,9 +37,6 @@ public:
     /// A freshly built library (+1, the caller releases it), or null.
     [[nodiscard]] MTL::Library* takeLibrary();
 
-    [[nodiscard]] u32 builds() const { return builds_.load(); }
-    [[nodiscard]] u32 failures() const { return failures_.load(); }
-
     /// Build the modules of `shaderDir` into `metallib` in `workDir`; false + `log` on error.
     static bool buildLibrary(const std::string& shaderDir, const std::string& workDir,
                              const std::string& metallib, std::string& log);
@@ -58,8 +54,7 @@ private:
     std::condition_variable cv_;
     bool                    stop_ = false;
     MTL::Library*           ready_ = nullptr; // guarded by mutex_
-    std::atomic<u32>        builds_{0};
-    std::atomic<u32>        failures_{0};
+    u32                     builds_ = 0; // of the reload thread, failed ones included: names the metallib
 };
 
 } // namespace phosphor

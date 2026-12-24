@@ -220,7 +220,7 @@ void MetalContext::releaseCompleted(u64 completedFrame) {
     memory_->releaseCompleted(completedFrame);
 }
 
-void MetalContext::flushResidency() {
+void MetalContext::commitResidency() {
     residency_->commit();
 }
 
@@ -314,7 +314,7 @@ void MetalContext::submitFrame(Frame& frame) {
     frameUploads_->endFrame();
     // Allocations registered while recording this frame (grown upload
     // buffers, capture readback) must be resident before the commit.
-    flushResidency();
+    commitResidency();
 
     if (frame.submissionCount == 0) {
         frame.submissions[0] = Submission{SubmitQueue::Graphics, 0, frame.bufferCount, 0, 0, 0};
@@ -386,8 +386,6 @@ void MetalContext::onFrameFeedback(u64 index, MTL4::CommitFeedback *feedback, bo
                                    const std::shared_ptr<FeedbackSpan> &span) {
     if (feedbackDelayMs_)
         std::this_thread::sleep_for(std::chrono::milliseconds(feedbackDelayMs_));
-    if (timed)
-        feedbackCount_.fetch_add(1, std::memory_order_relaxed);
     const bool injected = timed && feedbackFailFrame_ != 0 && index + 1 == feedbackFailFrame_;
     if (NS::Error *error = feedback->error(); error || injected) {
         gpuFailures_.fetch_add(1);
@@ -453,7 +451,6 @@ UploadRing::Slice MetalContext::stagingAllocate(u64 size, u64 alignment) {
         throw std::logic_error("Effect-only context has no staging ring");
     if (UploadRing::Slice slice = staging_->tryAllocate(size, alignment)) return slice;
     flushUploads(); // frees the whole staging ring
-    if (UploadRing::Slice slice = staging_->tryAllocate(size, alignment)) return slice;
     return staging_->allocate(size, alignment); // larger than the ring: one-off buffer
 }
 
@@ -474,7 +471,7 @@ void MetalContext::flushUploads() {
 }
 
 void MetalContext::submitAndWait(const std::function<void(MTL4::ComputeCommandEncoder*)>& record, float* gpuMs) {
-    flushResidency();
+    commitResidency();
 
     refreshCommandBuffer(uploadCommandBuffer_, uploadCommandGeneration_);
     uploadAllocator_->reset();
@@ -562,7 +559,7 @@ void MetalContext::submitAndWait(const std::function<void(MTL4::ComputeCommandEn
 void MetalContext::collectGarbage() {
     waitIdle();
     releaseCompleted(~u64{0});
-    flushResidency();
+    commitResidency();
 }
 
 void MetalContext::waitIdle() {

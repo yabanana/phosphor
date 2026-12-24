@@ -75,8 +75,6 @@ public:
 
   [[nodiscard]] const rg::CompiledGraph &compiled() const { return compiled_; }
   [[nodiscard]] bool valid() const { return graph_ && compiled_.ok; }
-  /// Number of successful compile() calls (graph cache diagnostics).
-  [[nodiscard]] u32 compileCount() const { return compileCount_; }
 
   /// F4.1: time the units of the graph (null: no timestamps).  Takes effect
   /// at the next compile().
@@ -90,7 +88,6 @@ public:
   void execute(MetalContext::Frame &frame);
 
   [[nodiscard]] MTL::Texture *texture(u32 resource) const { return textures_[resource]; }
-  [[nodiscard]] MTL::Buffer *buffer(u32 resource) const { return buffers_[resource]; }
 
 private:
     class Sizer;
@@ -127,7 +124,6 @@ private:
     std::vector<u32>         unitOfPosition_;   // F4.1: timed unit ending at a position, or ~0u
     const rg::RenderGraph*   graph_ = nullptr;
     rg::CompiledGraph        compiled_;
-    u32                      compileCount_ = 0;
 
     std::vector<MTL::TextureUsage> usage_;     // per resource, from the accesses
     std::vector<MTL::Texture*> textures_;      // per resource (imported: bound per frame)

@@ -1677,7 +1677,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             rtVisibility_->prepareFrame(frame.slot, renderWidth, renderHeight, constants);
     }
     prepareF16ParticleCollision(constants, renderWidth, renderHeight); // F16 ticket 34: the jittered view-projection and the active region of the depth collision
-    overlays_->prepareFrame(overlay(), constants.lightCount, width, height);
+    overlays_->prepareFrame(overlay(), width, height);
     if (f16ParticleLightingWanted()) prepareF16ParticleLighting(declaredEnvironment(atmosphere_.get(), options_)); // F16 ticket 35a: the step constants' lighting words; 35b: evaluated only with a lit emitter
     prepareF16Particles(frame.slot, frame.index); // F16 ticket 31a
     if(captures_->linearNeedsFinalPipelines())pipelines_->waitAllFinal();

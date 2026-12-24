@@ -35,8 +35,8 @@ public:
         u32 commits     = 0;
     };
 
-    /// The sets are attached to `queue` and, if given, to `asyncQueue` (F2.6).
-    ResidencyManager(MTL::Device* device, MTL4::CommandQueue* queue, MTL4::CommandQueue* asyncQueue = nullptr);
+    /// The sets are attached to both queues.
+    ResidencyManager(MTL::Device* device, MTL4::CommandQueue* queue, MTL4::CommandQueue* asyncQueue);
     ~ResidencyManager();
 
     ResidencyManager(const ResidencyManager&) = delete;

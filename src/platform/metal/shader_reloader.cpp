@@ -124,11 +124,9 @@ void ShaderReloader::rebuild() {
     PH_ZONE("Shader reload");
     NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
     const auto start = std::chrono::steady_clock::now();
-    const u32 build = builds_.load() + failures_.load() + 1;
-    const std::string metallib = workDir_ + "/phosphor-" + std::to_string(build) + ".metallib";
+    const std::string metallib = workDir_ + "/phosphor-" + std::to_string(++builds_) + ".metallib";
     std::string log;
     if (!buildLibrary(shaderDir_, workDir_, metallib, log)) {
-        ++failures_;
         LOG_ERROR("Shader hot reload: build failed, pipelines unchanged:\n%s", log.c_str());
         pool->release();
         return;
@@ -136,13 +134,11 @@ void ShaderReloader::rebuild() {
     NS::Error* error = nullptr;
     MTL::Library* library = device_->newLibrary(NS::String::string(metallib.c_str(), NS::UTF8StringEncoding), &error);
     if (!library) {
-        ++failures_;
         LOG_ERROR("Shader hot reload: cannot load %s: %s", metallib.c_str(),
                   error ? error->localizedDescription()->utf8String() : "unknown error");
         pool->release();
         return;
     }
-    ++builds_;
     LOG_INFO("Shader hot reload: %zu shaders rebuilt in %.0f ms", kModules.size(),
              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
     {
