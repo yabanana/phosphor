@@ -1025,11 +1025,13 @@ struct GPUAliasEntry {
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUAliasEntry) == 16, "GPUAliasEntry layout");
 
 struct GPUDIReservoir {
-    u32 lightIndex, lightID, lightGeneration, lightRevision;
+    // historyEpoch is the one witness of the history a reservoir belongs to: each view has its own storage, and whatever changes the
+    // lights or the scene raises the epoch.
+    u32 lightIndex, lightID, lightGeneration, historyEpoch;
     float u, v, target, weightSum;
     float normalization; // W = sumWeight / (M * target(selected))
-    u32 M, padding, valid;
-    u32 viewID, historyEpoch, pad[2]; // pad[0]=DI_ERROR_*; pad[1]=counted proposal-domain validity
+    u32 M, valid;
+    u32 pad[5]; // pad[0]=DI_ERROR_*; pad[1]=counted proposal-domain validity
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUDIReservoir) == 64, "GPUDIReservoir layout");
 
@@ -1050,10 +1052,9 @@ PHOSPHOR_STATIC_ASSERT(sizeof(GPUDISurface) == 96, "GPUDISurface layout");
 struct GPUDIParams {
     u32 width, height, lightCount, frameIndex;
     u32 candidateCount, spatialCount, spatialRadius, maxHistoryM;
-    u32 flags, viewID, historyEpoch, lightRevision;
-    u32 padding, stbnWidth, stbnHeight, stbnFrames;
-    float depthRelativeThreshold, normalThreshold, targetFloor, pad0;
-    u32 stbnDimensions, stbnSeed, slotCount, pad1; // pad1!=0 forces full-light brute iteration in cluster shade
+    u32 flags, historyEpoch, stbnWidth, stbnHeight;
+    u32 stbnFrames, stbnDimensions, stbnSeed, slotCount;
+    float depthRelativeThreshold, normalThreshold, targetFloor; u32 pad1; // pad1!=0 forces full-light brute iteration in cluster shade
     float emitterSpecularLow, emitterSpecularHigh; u32 pad2, pad3; // = ReflectionSettings rtRoughnessLow/High
     // F15.1 (ticket 22): GPU address of the material extension buffer: the per-slot texture transforms of the secondary-site texture lookups
     // (emitter / hit / capture surfaces); 0 when the scene has none.  Set by the host that owns the params.
@@ -1070,7 +1071,7 @@ struct GPUDIParams {
     u64 vertexColors;
 #endif
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUDIParams) == 128, "GPUDIParams layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUDIParams) == 112, "GPUDIParams layout");
 
 struct GPULightCluster {
     u32 count, overflow, pad[2]; // overflow selects full local-light iteration
@@ -1306,29 +1307,28 @@ struct GPUProbeFilterParams {
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUProbeFilterParams) == 32, "GPUProbeFilterParams layout");
 struct GPUDenoiseParams {
     u32 width, height, frameIndex, signal;
-    u32 viewID, historyEpoch, signalRevision, flags;
+    u32 viewID, flags, maxHistory, atrousStep;
     float temporalAlpha, momentsAlpha, depthThreshold, normalThreshold;
     float roughnessThreshold, hitDistanceThreshold, luminancePhi, normalPhi;
-    u32 maxHistory, atrousStep, minHistoryForVariance, pad0;
-    float varianceFloor, clampSigma, planeThreshold, pad1;
+    u32 minHistoryForVariance; float varianceFloor, clampSigma, planeThreshold;
     float currentViewDepthRow[4]; // world point -> current positive view depth (negated dot)
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUDenoiseParams) == 112, "GPUDenoiseParams layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUDenoiseParams) == 96, "GPUDenoiseParams layout");
 // F13 denoise history, split by access (budget closure). Each view/signal
 // history buffer is [header][capacity records][capacity specular extensions,
 // specular signal only]; denoise_history_layout.h packs the record state word
 // and gives the offsets. The logical history (CPU DenoiseHistory, MSL
 // DenoiseHistory) keeps every field; nothing that a later frame reads is lost.
-// Header: the per-frame domain identity, identical for every pixel one temporal
-// dispatch writes (its thread 0 stores it).
+// Header: the one witness of the history the records belong to, which thread 0
+// of the temporal pass stores. Each signal has its own buffers, and a frame
+// whose scene, lights or extent changed is a reset, which reads no history.
 struct GPUDenoiseHistoryHeader {
-    u32 signal, viewID, historyEpoch, signalRevision;
-    u32 pad[12]; // 64 bytes keep the records 64-byte aligned
+    u32 viewID;
+    u32 pad[15]; // 64 bytes keep the records 64-byte aligned
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUDenoiseHistoryHeader) == 64, "GPUDenoiseHistoryHeader layout");
 // Per-pixel state. The variance is not stored: the temporal pass writes it to
-// the moments texture, and a record it marks valid always had a finite
-// variance >= varianceFloor > 0 (the only property a later frame tested).
+// the moments texture, and no later frame reads it.
 struct GPUDenoiseHistoryRecord {
     float color[3], firstMoment;
     float secondMoment; u32 state, slot, instanceGeneration; // state: length | flags | path | valid

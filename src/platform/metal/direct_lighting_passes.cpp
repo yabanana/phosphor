@@ -284,7 +284,7 @@ struct DirectLightingPasses::Impl {
             lighting::buffer(c,(plan.view.diSurfaces?pixelCapacity:1)*sizeof(GPUDISurface),"DI surfaces per view")};});
         auto decision=history.begin(f.view,{f.width,f.height,f.backingWidth,f.backingHeight},revision,f.cut,f.reset);
         const auto preset=(options.reducedLighting||options.forceApple9)?di::reducedPreset:di::fullPreset;
-        params={};params.width=f.width;params.height=f.height;params.lightCount=n;params.frameIndex=f.index;params.viewID=f.view;params.historyEpoch=history.get(f.view).generation;params.lightRevision=lightScene.revision;
+        params={};params.width=f.width;params.height=f.height;params.lightCount=n;params.frameIndex=f.index;params.historyEpoch=history.get(f.view).generation;
         params.candidateCount=(options.reducedLighting||options.forceApple9)?std::min(options.lightingCandidates,preset.candidates):options.lightingCandidates;
         params.spatialCount=(options.reducedLighting||options.forceApple9)?std::min(options.lightingSpatialSamples,preset.neighbors):options.lightingSpatialSamples;
         params.spatialRadius=preset.radius;params.maxHistoryM=preset.maxHistoryM;

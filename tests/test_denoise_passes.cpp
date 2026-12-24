@@ -25,7 +25,6 @@ LaunchOptions everySignal() {
 // What the temporal pass of one signal was given.
 struct Read {
     bool reset, endpoint;
-    u32  epoch;
     u32  writer; // 1 + the frame that wrote the bound previous history, 0 = nothing did
 };
 
@@ -68,13 +67,18 @@ class Rig final : rg::PassContext {
         REQUIRE(graph_.errors().empty());
     }
     void dispatch(const std::string& kernel, const MTL4::ArgumentTable& t) {
+        const auto& p = *reinterpret_cast<const GPUDenoiseParams*>(t.buffers[0]);
+        if (kernel.starts_with("denoise_check")) {
+            auto* counts = reinterpret_cast<u32*>(t.buffers[2]);
+            counts[0]    = p.width * p.height;
+            counts[6]    = p.viewID;
+            counts[7]    = p.frameIndex;
+        }
         if (!kernel.starts_with("denoise_temporal")) return;
-        const auto& p        = *reinterpret_cast<const GPUDenoiseParams*>(t.buffers[0]);
         const auto& previous = *reinterpret_cast<const GPUDenoiseHistoryHeader*>(t.buffers[5]);
         auto&       next     = *reinterpret_cast<GPUDenoiseHistoryHeader*>(t.buffers[6]);
         REQUIRE(&previous != &next);
-        const bool added = reads_.emplace(p.signal, Read{(p.flags & DENOISE_RESET) != 0, t.buffers[10] != t.buffers[5], p.historyEpoch,
-                                                         previous.pad[0]}).second;
+        const bool added = reads_.emplace(p.signal, Read{(p.flags & DENOISE_RESET) != 0, t.buffers[10] != t.buffers[5], previous.pad[0]}).second;
         CHECK(added);
         next.pad[0] = u32(frame.index + 1);
     }
@@ -159,14 +163,29 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
     CHECK(reused > 1000);
 }
 
-TEST_CASE("a camera cut on a frame that rebuilds the graph raises each epoch once") {
-    Rig        rig(everySignal());
-    const auto before = rig.draw();
-    rig.frame.width   = 4;
-    rig.frame.cut     = true;
-    const auto after  = rig.draw();
-    REQUIRE(after.size() == 4);
-    for (const auto& [sig, read] : after) CHECK(read.epoch == before.at(sig).epoch + 1);
+TEST_CASE("the checkpoint of a signal tells the epoch and the revision of its history") {
+    LaunchOptions options = everySignal();
+    options.debugLighting = true;
+    Rig rig(options);
+    rig.revisions   = {3, 5, 7, 11};
+    const auto told = [&](const std::string& change, u32 epoch) {
+        CAPTURE(change);
+        (void)rig.draw();
+        for (u32 sig = 0; sig < 4; ++sig) {
+            const std::string text = rig.passes.completedCheckpoint(rig.frame.slot, sig);
+            const auto        from = text.find("\"epoch\""), to = text.find(",\"reset\"");
+            REQUIRE(to != std::string::npos);
+            CHECK(text.substr(from, to - from) == "\"epoch\":" + std::to_string(epoch) + ",\"revision\":" + std::to_string(rig.revisions[sig]));
+        }
+    };
+    told("first frame", 2); // its storage is new, and so is its content
+    told("nothing", 2);
+    rig.frame.width = 4;
+    rig.frame.cut   = true;
+    told("a cut on a frame that rebuilds the graph", 3);
+    rig.frame.cut = false;
+    for (auto& revision : rig.revisions) ++revision;
+    told("the content", 4);
 }
 
 TEST_CASE("the frames a history holds start again at one after a reset") {

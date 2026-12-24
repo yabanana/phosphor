@@ -37,7 +37,7 @@ struct DenoisePasses::Impl {
         std::array<MTL4::ArgumentTable*,2*MaxAtrous+5> tables{}; // [MaxAtrous+5+i]: the energy experiment's weight-sum pass of iteration i
         MTL::Buffer* check=nullptr;
         struct Checkpoint {
-            u64 frame=0;u32 view=0,pixels=0,epoch=0,revision=0,atrousIterations=0;
+            u64 frame=0;u32 view=0,pixels=0;u64 epoch=0,revision=0;u32 atrousIterations=0;
             bool reset=false,scheduled=false;
         } checkpoint;
     };
@@ -135,7 +135,7 @@ struct DenoisePasses::Impl {
         }
         s.views.prepare(s.history,frame.view,[&]{return lighting::buffer(c,historyBytes(sig),"F13 view signal history");});
         const auto decision=s.history.begin(frame.view,{frame.width,frame.height,frame.backingWidth,frame.backingHeight},revision,frame.cut,frame.reset);
-        s.params=denoiseParameters(settings,frame.width,frame.height,sig,frame.view,u32(decision.generation),u32(revision),decision.reset);
+        s.params=denoiseParameters(settings,frame.width,frame.height,sig,frame.view,decision.reset);
         if(sig==DENOISE_SIGNAL_SPECULAR){
             // Its history survives continuous scene changes, which are judged per pixel, and has its own cap, --specular-max-history,
             // above or below the preset's.
@@ -265,7 +265,7 @@ struct DenoisePasses::Impl {
                 lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,kernels[sig].checker,t,frame.width*frame.height);
                 // Tag only the check actually encoded, never graph definition
                 // or prepare. Later frame/view params cannot rewrite this tag.
-                state.checkpoint={frame.index,s.params.viewID,s.params.width*s.params.height,s.params.historyEpoch,s.params.signalRevision,
+                state.checkpoint={frame.index,s.params.viewID,s.params.width*s.params.height,s.history.get(frame.view).generation,s.history.get(frame.view).scene,
                                   settings.atrousIterations,(s.params.flags&DENOISE_RESET)!=0,true};});}
     }
     std::array<rg::TextureRef,Signals> addSignals(rg::RenderGraph& g,std::array<rg::TextureRef,Signals> signals,rg::TextureRef motion,

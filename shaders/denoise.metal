@@ -111,10 +111,10 @@ inline DenoiseHistory denoiseLoad(constant GPUDenoiseParams& p,const device GPUD
     const device GPUDenoiseSpecularHistory* specular,uint index){
     return denoiseUnpack(header[0],records[index],denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?specular[index]:GPUDenoiseSpecularHistory{});}
 inline bool DN_FN(denoiseCompatible)(GPUDISurface s,DenoiseHistory h,constant GPUDenoiseParams& p,GPUSpecularSample spec,DenoiseLobe lobe,bool surfaceChecks){
-    if((p.flags&DENOISE_RESET)||!s.valid||!h.valid||!h.length||h.signal!=denoiseSignal(p)||h.viewID!=p.viewID||h.historyEpoch!=p.historyEpoch||h.signalRevision!=p.signalRevision||
+    if((p.flags&DENOISE_RESET)||!s.valid||!h.valid||!h.length||h.viewID!=p.viewID||
         h.slot!=s.instanceSlot||h.instanceGeneration!=s.instanceGeneration||h.materialRevision!=s.materialRevision||
         !isfinite(s.depth)||!isfinite(h.depth)||s.depth<=0||h.depth<=0||!all(isfinite(diVec(h.color)))||
-        !isfinite(h.firstMoment)||!isfinite(h.secondMoment)||!isfinite(h.variance)||h.variance<0)return false;
+        !isfinite(h.firstMoment)||!isfinite(h.secondMoment))return false;
     if(surfaceChecks){ // F15.1 ticket 13: an endpoint-matched candidate skips the receiver geometry tests (the lobe kernels only)
     const float3 n=denoiseNormal(s,denoiseSignal(p)),old=diVec(h.normal);if(!all(isfinite(n))||!all(isfinite(old))||dot(n,n)<=0||dot(old,old)<=0||dot(normalize(n),normalize(old))<p.normalThreshold)return false;
     // Compare both receivers in this camera's space; stored h.depth belongs
@@ -150,7 +150,7 @@ kernel void DN_KERNEL(denoise_temporal)(constant GPUDenoiseParams& p [[buffer(0)
     texture2d<float,access::read> raw [[texture(0)]],texture2d<float,access::read> motion [[texture(1)]],
     texture2d<float,access::write> output [[texture(2)]],texture2d<float,access::write> moments [[texture(3)]],uint tid [[thread_position_in_grid]]){
     if(tid>=p.width*p.height)return;const uint2 pixel(tid%p.width,tid/p.width);const GPUDISurface s=surfaces[tid];
-    DenoiseHistory h{};h.signal=denoiseSignal(p);h.viewID=p.viewID;h.historyEpoch=p.historyEpoch;h.signalRevision=p.signalRevision;
+    DenoiseHistory h{};h.viewID=p.viewID;
     float3 current=raw.read(pixel).rgb;const float3 normal=denoiseNormal(s,denoiseSignal(p));GPUSpecularSample spec{};
     if(denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR)spec=specular[tid];
     if(denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR&&(spec.flags&SPECULAR_SAMPLE_STOCHASTIC)&&!(p.flags&DENOISE_DIAGNOSTIC_ENDPOINTS))h.flags|=DENOISE_HISTORY_STOCHASTIC;
@@ -396,8 +396,7 @@ kernel void denoise_atrous_diffuse4(constant GPUDenoiseParams& p [[buffer(0)]],c
 kernel void denoise_check(constant GPUDenoiseParams& p [[buffer(0)]],const device GPUDenoiseHistoryRecord* history [[buffer(1)]],
     device atomic_uint* counts [[buffer(2)]],const device GPUDenoiseHistoryHeader* header [[buffer(3)]],texture2d<float,access::read> output [[texture(0)]],uint tid [[thread_position_in_grid]],uint lane [[thread_index_in_simdgroup]]){
     if(tid>=p.width*p.height)return;const DenoiseHistory h=denoiseUnpack(header[0],history[tid],GPUDenoiseSpecularHistory{});bool invalid=(h.flags&~(denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?DENOISE_HISTORY_STOCHASTIC:0u))!=0;
-    if(h.valid)invalid|=h.signal!=denoiseSignal(p)||h.viewID!=p.viewID||h.historyEpoch!=p.historyEpoch||h.signalRevision!=p.signalRevision||
-        h.length<1||h.length>p.maxHistory||!isfinite(h.firstMoment)||!isfinite(h.secondMoment)||!isfinite(h.variance)||h.variance<0||!all(isfinite(diVec(h.color)));
+    if(h.valid)invalid|=h.viewID!=p.viewID||h.length<1||h.length>p.maxHistory||!isfinite(h.firstMoment)||!isfinite(h.secondMoment)||!all(isfinite(diVec(h.color)));
     const float3 color=output.read(uint2(tid%p.width,tid/p.width)).rgb;const bool badOutput=!all(isfinite(color))||any(color<0)||(denoiseSignal(p)==DENOISE_SIGNAL_AO&&any(color>1));
     const uint values[5]={1u,h.valid?1u:0u,invalid?1u:0u,badOutput?1u:0u,h.valid&&h.length>1u?1u:0u};
     for(uint i=0;i<5;++i){const uint sum=simd_sum(values[i]);if(lane==0&&sum)atomic_fetch_add_explicit(counts+i,sum,memory_order_relaxed);}

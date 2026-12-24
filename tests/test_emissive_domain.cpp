@@ -31,8 +31,8 @@ TEST_CASE("F11 rigid emitter mapping keeps domain while scale rejects previous r
     HistoryRegistry history;auto first=history.begin(0,{1,1,1,1},1);history.write(0,original.data());
     auto reset=history.begin(0,{1,1,1,1},2);CHECK(reset.reset);CHECK(reset.generation!=first.generation);
     GPUDIReservoir old{};old.valid=1;old.M=1;old.target=1;old.normalization=0.5;old.weightSum=0.5;
-    old.viewID=0;old.historyEpoch=first.generation;old.lightID=7;old.lightGeneration=1;old.lightRevision=1;
-    GPUDIParams p{};p.viewID=0;p.historyEpoch=reset.generation;p.lightRevision=1;
+    old.historyEpoch=first.generation;old.lightID=7;old.lightGeneration=1;
+    GPUDIParams p{};p.historyEpoch=reset.generation;
     GPUSampledLight light{};light.id=7;light.generation=1;
     CHECK_FALSE(di::reusable(old,p,light));
     // Negative oracle: reusing old W on a 4x area domain returns only 1/4 of

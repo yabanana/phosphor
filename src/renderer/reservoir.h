@@ -35,7 +35,6 @@ inline bool stream(GPUDIReservoir& r, const GPUDIReservoir& sample, double weigh
         r.lightIndex = sample.lightIndex;
         r.lightID = sample.lightID;
         r.lightGeneration = sample.lightGeneration;
-        r.lightRevision = sample.lightRevision;
         r.u = sample.u;
         r.v = sample.v;
         r.target = sample.target;
@@ -65,8 +64,7 @@ inline bool reusable(const GPUDIReservoir& source, const GPUDIParams& p,
                      const GPUSampledLight& light) {
     const bool zero=(source.pad[1]&DI_PROPOSAL_VALID) && !source.valid && source.weightSum==0 && source.normalization==0 && std::isfinite(source.target);
     return (zero || source.valid) && source.pad[0] == 0 && source.M > 0 &&
-           source.viewID == p.viewID && source.historyEpoch == p.historyEpoch &&
-           source.lightRevision == p.lightRevision && (zero || (source.lightID == light.id &&
+           source.historyEpoch == p.historyEpoch && (zero || (source.lightID == light.id &&
            source.lightGeneration == light.generation && source.target > 0 &&
            std::isfinite(source.target) && source.normalization > 0 &&
            std::isfinite(source.normalization) && std::isfinite(source.u) && std::isfinite(source.v) &&

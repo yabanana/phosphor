@@ -17,7 +17,7 @@ struct DenoiseSettings {
 struct LaunchOptions;
 // The signals a frame denoises, bit 1 << DENOISE_SIGNAL_*.  The direct signal holds local lights only: without any it is exactly zero.
 [[nodiscard]] u32 denoisedSignals(const LaunchOptions&,bool localLights);
-[[nodiscard]] GPUDenoiseParams denoiseParameters(const DenoiseSettings&,u32 width,u32 height,u32 signal,u32 view,u32 epoch,u32 revision,bool reset);
+[[nodiscard]] GPUDenoiseParams denoiseParameters(const DenoiseSettings&,u32 width,u32 height,u32 signal,u32 view,bool reset);
 // F15.1 (ticket 08) lobe contract of the specular denoiser (CPU mirror of the "_lobe" kernels in shaders/denoise.metal).
 // The fields of the pixel's GPULobeGuide the rule reads; a null lobe pointer below selects the base rule bit for bit.
 // volumeThickness: the guide's world thickness of the transmission volume (0 = thin-walled: the refract axis does not bend; the default keeps a

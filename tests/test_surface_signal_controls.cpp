@@ -10,7 +10,7 @@ namespace {
 GPUDISurface surface(){GPUDISurface s{};s.valid=1;s.depth=3;s.geometricNormal[2]=s.shadingNormal[2]=s.viewDirection[2]=1;s.roughness=.2f;s.instanceSlot=8;s.instanceGeneration=3;s.materialRevision=2;return s;}
 }
 TEST_CASE("F13 controls foreign view is an actual history domain mismatch"){
-    auto p=denoiseParameters({},2,2,DENOISE_SIGNAL_DI,1,7,9,false);p.currentViewDepthRow[3]=-3;const auto s=surface(); // a view 3 units from every point
+    auto p=denoiseParameters({},2,2,DENOISE_SIGNAL_DI,1,false);p.currentViewDepthRow[3]=-3;const auto s=surface(); // a view 3 units from every point
     const auto correct=denoiseTemporal(s,glm::vec3(2),{},p,{},{});REQUIRE(correct.valid);REQUIRE(denoiseCompatible(s,correct,p));
     auto foreign=correct;foreign.viewID=0;CHECK(foreign.flags==0);CHECK(foreign.color[0]==correct.color[0]);CHECK_FALSE(denoiseCompatible(s,foreign,p));
     // Corrupting identity leaves plausible RGB: a color-only checker cannot
@@ -27,7 +27,7 @@ TEST_CASE("F13 controls malformed motion counts actual receiver faults and rejec
     CHECK(di::historyPixel(3,0,0,0,8,1)==3); // independent uncorrupted control
 }
 TEST_CASE("F13 controls malformed normals remain distinguishable from background and plausible black"){
-    const auto p=denoiseParameters({},8,1,DENOISE_SIGNAL_SPECULAR,0,1,1,false);u32 expected=0,transportRejected=0,historyFaults=0;
+    const auto p=denoiseParameters({},8,1,DENOISE_SIGNAL_SPECULAR,0,false);u32 expected=0,transportRejected=0,historyFaults=0;
     for(u32 i=0;i<8;++i){auto s=surface();s.valid=i%2;if(s.valid){++expected;s.geometricNormal[0]=s.shadingNormal[0]=std::numeric_limits<float>::quiet_NaN();}
         const auto ray=sampleSpecular(s,{.3,.4});const auto h=denoiseTemporal(s,glm::vec3(0),{},p,{},{});
         transportRejected+=s.valid&&!ray.valid;historyFaults+=h.flags!=0;
@@ -35,7 +35,7 @@ TEST_CASE("F13 controls malformed normals remain distinguishable from background
     CHECK(expected==4);CHECK(transportRejected==expected);CHECK(historyFaults==expected);
 }
 TEST_CASE("F13 controls finite HDR cannot conceal overflowing temporal moments"){
-    const auto p=denoiseParameters({},1,1,DENOISE_SIGNAL_GI,0,1,1,false);const auto s=surface();
+    const auto p=denoiseParameters({},1,1,DENOISE_SIGNAL_GI,0,false);const auto s=surface();
     const auto h=denoiseTemporal(s,glm::vec3(1e25f),{},p,{},{});
     CHECK(std::isfinite(h.color[0]));CHECK_FALSE(std::isfinite(h.secondMoment));
     const bool numericFault=!std::isfinite(h.firstMoment)||!std::isfinite(h.secondMoment)||!std::isfinite(h.variance)||h.flags!=0;

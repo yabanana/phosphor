@@ -34,10 +34,10 @@ inline u32 specularSampleLobeFlags(u32 lobeId, bool refract) {
 // loads and stores go through the packed layout.
 struct DenoiseHistory {
     float color[3], firstMoment;
-    float secondMoment, variance; u32 length, signal;
+    float secondMoment, variance; u32 length;
     float normal[3], depth;
-    u32 slot, instanceGeneration, materialRevision, signalRevision;
-    u32 viewID, historyEpoch, valid, flags;
+    u32 slot, instanceGeneration, materialRevision;
+    u32 viewID, valid, flags;
     float position[3], roughness;
     float hitDistance; u32 path, secondarySlot, secondaryGeneration;
     u32 lobe; // specularSampleLobeKey of the sample the record was accumulated from (specular signal)
@@ -45,7 +45,7 @@ struct DenoiseHistory {
 };
 inline GPUDenoiseHistoryHeader denoisePackHeader(DenoiseHistory h) {
     GPUDenoiseHistoryHeader out{};
-    out.signal = h.signal; out.viewID = h.viewID; out.historyEpoch = h.historyEpoch; out.signalRevision = h.signalRevision;
+    out.viewID = h.viewID;
     return out;
 }
 inline GPUDenoiseHistoryRecord denoisePackRecord(DenoiseHistory h) {
@@ -74,7 +74,7 @@ inline DenoiseHistory denoiseUnpack(GPUDenoiseHistoryHeader header, GPUDenoiseHi
     for (u32 i = 0; i < 3; ++i) { h.color[i] = r.color[i]; h.normal[i] = r.normal[i]; h.position[i] = r.position[i]; }
     h.firstMoment = r.firstMoment; h.secondMoment = r.secondMoment; h.variance = 0; h.depth = r.depth;
     h.length = denoiseStateLength(r.state); h.flags = denoiseStateFlags(r.state); h.path = denoiseStatePath(r.state); h.valid = denoiseStateValid(r.state); h.lobe = denoiseStateLobe(r.state);
-    h.signal = header.signal; h.viewID = header.viewID; h.historyEpoch = header.historyEpoch; h.signalRevision = header.signalRevision;
+    h.viewID = header.viewID;
     h.slot = r.slot; h.instanceGeneration = r.instanceGeneration; h.materialRevision = r.materialRevision;
     h.roughness = spec.roughness; h.hitDistance = spec.hitDistance; h.secondarySlot = spec.secondarySlot; h.secondaryGeneration = spec.secondaryGeneration;
     return h;

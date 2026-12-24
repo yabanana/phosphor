@@ -47,19 +47,19 @@ bool validDenoiseSettings(const DenoiseSettings& s){return std::isfinite(s.tempo
     std::isfinite(s.hitDistanceThreshold)&&s.hitDistanceThreshold>=0&&std::isfinite(s.luminancePhi)&&s.luminancePhi>0&&
     std::isfinite(s.normalPhi)&&s.normalPhi>0&&std::isfinite(s.varianceFloor)&&s.varianceFloor>0&&std::isfinite(s.clampSigma)&&s.clampSigma>=0&&
     std::isfinite(s.planeThreshold)&&s.planeThreshold>0&&s.maxHistory>=1&&s.maxHistory<=256&&s.atrousIterations<=5;}
-GPUDenoiseParams denoiseParameters(const DenoiseSettings& s,u32 w,u32 h,u32 signal,u32 view,u32 epoch,u32 rev,bool reset){
+GPUDenoiseParams denoiseParameters(const DenoiseSettings& s,u32 w,u32 h,u32 signal,u32 view,bool reset){
     if(!validDenoiseSettings(s)||!w||!h||signal>DENOISE_SIGNAL_AO)throw std::invalid_argument("invalid denoise configuration");
-    GPUDenoiseParams p{};p.width=w;p.height=h;p.signal=signal;p.viewID=view;p.historyEpoch=epoch;p.signalRevision=rev;
+    GPUDenoiseParams p{};p.width=w;p.height=h;p.signal=signal;p.viewID=view;
     p.flags=(reset?DENOISE_RESET:0u)|(s.clampHistory?DENOISE_CLAMP_HISTORY:0u);
     p.temporalAlpha=s.temporalAlpha;p.momentsAlpha=s.momentsAlpha;p.depthThreshold=s.depthThreshold;p.normalThreshold=s.normalThreshold;
     p.roughnessThreshold=s.roughnessThreshold;p.hitDistanceThreshold=s.hitDistanceThreshold;p.luminancePhi=s.luminancePhi;p.normalPhi=s.normalPhi;
     p.maxHistory=s.maxHistory;p.atrousStep=1;p.minHistoryForVariance=4;p.varianceFloor=s.varianceFloor;p.clampSigma=s.clampSigma;p.planeThreshold=s.planeThreshold;return p;
 }
 bool denoiseCompatible(const GPUDISurface& s,const DenoiseHistory& h,const GPUDenoiseParams& p,const GPUSpecularSample& spec,const DenoiseLobeGuide* lobe,bool surfaceChecks){
-    if((p.flags&DENOISE_RESET)||!s.valid||!h.valid||!h.length||h.signal!=p.signal||h.viewID!=p.viewID||h.historyEpoch!=p.historyEpoch||
-        h.signalRevision!=p.signalRevision||h.slot!=s.instanceSlot||h.instanceGeneration!=s.instanceGeneration||h.materialRevision!=s.materialRevision||
+    if((p.flags&DENOISE_RESET)||!s.valid||!h.valid||!h.length||h.viewID!=p.viewID||
+        h.slot!=s.instanceSlot||h.instanceGeneration!=s.instanceGeneration||h.materialRevision!=s.materialRevision||
         !std::isfinite(s.depth)||!std::isfinite(h.depth)||s.depth<=0||h.depth<=0||!finite(v3(h.color))||!std::isfinite(h.firstMoment)||
-        !std::isfinite(h.secondMoment)||!std::isfinite(h.variance)||h.variance<0)return false;
+        !std::isfinite(h.secondMoment))return false;
     if(surfaceChecks){
     auto n=signalNormal(s,p.signal),old=v3(h.normal);if(!finite(n)||!finite(old)||glm::dot(n,n)<=0||glm::dot(old,old)<=0||
         glm::dot(glm::normalize(n),glm::normalize(old))<p.normalThreshold)return false;
@@ -87,7 +87,7 @@ bool denoiseCompatible(const GPUDISurface& s,const DenoiseHistory& h,const GPUDe
 }
 DenoiseHistory denoiseTemporal(const GPUDISurface& s,glm::vec3 current,const DenoiseHistory& old,const GPUDenoiseParams& p,glm::vec3 low,glm::vec3 high,const GPUSpecularSample& spec,float neighborhoodVariance,
                                    glm::vec3 mean,glm::vec3 sigma,const DenoiseLobeGuide* lobe,EndpointMatch endpoint){
-    DenoiseHistory h{};h.signal=p.signal;h.viewID=p.viewID;h.historyEpoch=p.historyEpoch;h.signalRevision=p.signalRevision;
+    DenoiseHistory h{};h.viewID=p.viewID;
     if(p.signal==DENOISE_SIGNAL_SPECULAR&&(spec.flags&SPECULAR_SAMPLE_STOCHASTIC)&&!(p.flags&DENOISE_DIAGNOSTIC_ENDPOINTS))h.flags|=DENOISE_HISTORY_STOCHASTIC;
     if(!s.valid)return h;
     const auto rawNormal=signalNormal(s,p.signal);if(!finite(current)||!finite(rawNormal)||glm::dot(rawNormal,rawNormal)<=0){h.flags=1;return h;}
