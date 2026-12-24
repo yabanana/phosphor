@@ -1,6 +1,7 @@
 #include "renderer/denoise_settings.h"
 #include "renderer/reflection_settings.h"
 #include "renderer/reservoir.h"
+#include "support/source_text.h"
 #include <doctest/doctest.h>
 #include <array>
 #include <cmath>
@@ -16,6 +17,8 @@ TEST_CASE("F13 controls foreign view is an actual history domain mismatch"){
     // Corrupting identity leaves plausible RGB: a color-only checker cannot
     // distinguish it, while the independent domain invariant must fail.
     CHECK(std::isfinite(foreign.color[0]));CHECK(foreign.viewID!=p.viewID);
+    // The kernels test it where they reuse a history and where they check the next one.
+    CHECK(test::source::countOf(test::source::compactCode("shaders/denoise.metal"),"h.viewID!=p.viewID")==2);
 }
 TEST_CASE("F13 controls malformed motion counts actual receiver faults and rejects reprojection"){
     std::array<GPUDISurface,8> receivers{};std::array<glm::vec2,8> motion{};u32 expected=0;

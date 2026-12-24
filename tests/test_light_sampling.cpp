@@ -333,6 +333,8 @@ TEST_CASE("the epoch of the direct-light history covers the scene, its light and
         "params.historyEpoch=history.get(f.view).generation;",
         "|(decision.reset?DI_RESET_HISTORY:0u);",
     }));
+    // The kernels ask it of a selected light and of an empty proposal, like di::reusable.
+    CHECK(test::source::countOf(test::source::compactCode("shaders/restir_common.h"), "r.historyEpoch==p.historyEpoch") == 2);
 }
 
 TEST_CASE("losing the last local light and getting it back change both light revisions") {
