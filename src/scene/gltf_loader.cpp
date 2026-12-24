@@ -203,16 +203,12 @@ private:
         MeshHandle mesh;
         u32        material;
     };
-    struct LoadedMaterial {
-        MaterialDescription description;
-        u32                 index = 0;
-    };
 
     /// The primitives of a mesh that can be drawn; the others are reported and left out.
     const std::vector<Drawable>& drawables(const tinygltf::Mesh& mesh);
     std::optional<Drawable> processPrimitive(const tinygltf::Mesh& mesh, const tinygltf::Primitive& prim);
-    /// nullptr: the implicit default of glTF.
-    const LoadedMaterial& loadMaterial(const tinygltf::Material* authored);
+    /// Its index in the scene.  nullptr: the implicit default of glTF.
+    u32 loadMaterial(const tinygltf::Material* authored);
     u32 processTexture(int textureIndex, bool sRGB);
 
     const tinygltf::Model& model_;
@@ -223,7 +219,7 @@ private:
     std::vector<EntityID>& entities_;
     std::vector<bool>      visited_ = std::vector<bool>(model_.nodes.size());
     std::unordered_map<const tinygltf::Mesh*, std::vector<Drawable>> drawables_;
-    std::unordered_map<const tinygltf::Material*, LoadedMaterial>    materials_;
+    std::unordered_map<const tinygltf::Material*, u32>               materials_;
     std::unordered_map<u64, u32>                                     textureCache_;
 };
 
@@ -369,8 +365,9 @@ std::optional<GltfImport::Drawable> GltfImport::processPrimitive(const tinygltf:
     // that mixes UV sets is reported unsupported and keeps UV0.  A transform shared by every texture of the material is baked into
     // UV0 (affine maps commute with interpolation: exact); anything else (slots that differ, transformed and plain slots mixed) is
     // evaluated per slot on the GPU from the material's transform block and leaves the UVs untouched.
-    const LoadedMaterial& material = loadMaterial(authored);
-    const auto analysis = analyzeTextureTransforms(material.description);
+    const u32 material = loadMaterial(authored);
+    const MaterialDescription& description = gpuScene_.materialDescriptions()[material];
+    const auto analysis = analyzeTextureTransforms(description);
     if (analysis.status != TextureTransformStatus::Unsupported && analysis.uvSet != 0) {
         const std::string name = "TEXCOORD_" + std::to_string(analysis.uvSet);
         if (readOptional(name, geom.uvs, Integers::Normalised)) hasUVs = true;
@@ -391,27 +388,23 @@ std::optional<GltfImport::Drawable> GltfImport::processPrimitive(const tinygltf:
 
     // KHR_materials_anisotropy needs a tangent frame at every vertex: supplied tangents that are degenerate (zero,
     // parallel to the normal, non-finite) and MikkTSpace results on degenerate UVs would shade it as strength 0.
-    if (material.description.anisotropy) {
+    if (description.anisotropy) {
         if (const u32 repaired = repairTangentFrames(geom); repaired > 0)
             LOG_WARN("Mesh '%s': %u vertices had no usable tangent frame, a perpendicular of the normal was substituted "
                      "(KHR_materials_anisotropy)", mesh.name.c_str(), repaired);
     }
 
-    return Drawable{gpuScene_.uploadMesh(geom.positions, geom.normals, geom.tangents, geom.uvs, geom.indices, geom.colors), material.index};
+    return Drawable{gpuScene_.uploadMesh(geom.positions, geom.normals, geom.tangents, geom.uvs, geom.indices, geom.colors), material};
 }
 
 // ---------------------------------------------------------------------------
 // Material processing
 // ---------------------------------------------------------------------------
 
-const GltfImport::LoadedMaterial& GltfImport::loadMaterial(const tinygltf::Material* authored) {
+u32 GltfImport::loadMaterial(const tinygltf::Material* authored) {
     const auto [found, first] = materials_.try_emplace(authored);
-    LoadedMaterial& loaded = found->second;
-    if (!first) return loaded;
-    if (!authored) {
-        loaded.index = gpuScene_.addMaterial(baseRecord({}, {}));
-        return loaded;
-    }
+    if (!first) return found->second;
+    if (!authored) return found->second = gpuScene_.addMaterial(baseRecord({}, {}));
 
     const GltfMaterialParse parsed = parseGltfMaterial(*authored, [&](int textureIndex, bool sRGB) { return processTexture(textureIndex, sRGB); });
     for (const std::string& w : parsed.info.warnings)
@@ -425,9 +418,8 @@ const GltfImport::LoadedMaterial& GltfImport::loadMaterial(const tinygltf::Mater
         LOG_INFO("glTF material '%s': alphaMode BLEND", authored->name.c_str());
     }
 
-    loaded = {parsed.description,
-              gpuScene_.addMaterial(gpu, parsed.description, authored->name, buildSupportReport(parsed.description, parsed.info))};
-    return loaded;
+    return found->second = gpuScene_.addMaterial(gpu, parsed.description, authored->name,
+                                                 buildSupportReport(parsed.description, parsed.info));
 }
 
 // ---------------------------------------------------------------------------
