@@ -1428,18 +1428,17 @@ struct GPUCloudParams {
     float noiseScale, erosionScale, extinction, albedo;
     float anisotropy, maxDistance, terminationTransmittance, historyWeight;
     float depthRelativeThreshold, positionThreshold, lightStepDistance;
-    u32 maxHistorySamples;
     u32 width, height, outputWidth, outputHeight;
     u32 marchSteps, lightSteps, seed, generation;
-    u32 frameIndex, viewID, flags, corruption;
+    u32 frameIndex, flags, corruption;
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUCloudParams) == 272, "GPUCloudParams layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUCloudParams) == 264, "GPUCloudParams layout");
 struct GPUCloudHistory {
     float worldPosition[3], opaqueDistance;
     float radiance[3], transmittance;
-    u32 viewID, generation, samples, valid;
+    u32 generation, valid;
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUCloudHistory) == 48, "GPUCloudHistory layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUCloudHistory) == 40, "GPUCloudHistory layout");
 struct GPUVolumeCounters {
     u32 nonfinite, invalidUnits, invalidHistory, reserved0;
     u32 reserved1, reserved2, historyReused, reserved3;

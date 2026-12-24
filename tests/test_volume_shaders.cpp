@@ -39,6 +39,7 @@ template <typename... T> float countedCloudShape(T... p) {
 #define volumeCloudShape countedCloudShape
 #include "clouds.metal"
 #undef volumeCloudShape
+#include "volume_diagnostics.metal"
 #pragma clang diagnostic pop
 
 namespace {
@@ -199,6 +200,99 @@ TEST_CASE("clouds: light is marched only toward a light that the planet leaves v
 
     march(up, up);
     CHECK(density.evaluated == samples + 2 * dense);
+}
+
+// A layer of cloud two kilometres from the camera, in front of a surface at ten, that keeps its history.
+struct CloudLayer {
+    static constexpr uint side = 4;
+    using Image = std::vector<float4>;
+    GPUCloudParams p{};
+    Image raw = Image(side * side, float4(0.5f)), guide = Image(side * side, float4(2000, 10000, 0, 0)), output = raw;
+    std::vector<GPUCloudHistory> previous{side * side}, next = previous;
+    atomic_uint counters[8]{};
+
+    CloudLayer() {
+        const Pixel pixel({}, noon(), {1, 0, 0});
+        p = pixel.p;
+        std::copy_n(pixel.a.viewProjection, 16, p.previousViewProjection);
+        const CloudSettings c;
+        p.historyWeight = float(c.historyWeight); p.depthRelativeThreshold = float(c.depthRelativeThreshold); p.positionThreshold = float(c.positionThreshold);
+        p.width = p.height = p.outputWidth = p.outputHeight = side;
+        p.generation = 7;
+    }
+    void draw() {
+        std::fill_n(counters, 8, atomic_uint{});
+        for (uint i = 0; i < side * side; ++i)
+            clouds_temporal(p, next.data(), previous.data(), counters, {raw.data(), side}, {guide.data(), side}, {output.data(), side}, uint2(i % side, i / side));
+        std::swap(previous, next);
+        p.flags = VOLUME_HISTORY_VALID;
+    }
+    // A chequer around the history, so that the neighbourhood of every pixel contains it.
+    void chequer() {
+        for (uint i = 0; i < side * side; ++i) raw[i] = float4(0.5f + ((i + i / side) % 2 ? 0.25f : -0.25f));
+    }
+    // Every pixel, or none, blends the history.
+    bool reuses() {
+        chequer();
+        draw();
+        const bool reused = counters[6].value != 0;
+        CHECK(counters[6].value == (reused ? side * side : 0));
+        for (uint i = 0; i < side * side; ++i)
+            for (float value : {output[i].x, output[i].w}) CHECK(value == doctest::Approx(reused ? 0.5f + (raw[i].x - 0.5f) * (1 - p.historyWeight) : raw[i].x));
+        return reused;
+    }
+};
+
+TEST_CASE("clouds: the history is reused where it is of the same cloud, however old it is") {
+    CloudLayer clouds;
+    clouds.draw();
+    CHECK(clouds.counters[6].value == 0); // there was none
+
+    SUBCASE("the same cloud") { CHECK(clouds.reuses()); }
+    SUBCASE("a hundred frames") {
+        for (int i = 0; i < 100; ++i) {
+            clouds.draw();
+            CHECK(clouds.counters[6].value == 16);
+        }
+        CHECK(clouds.reuses());
+    }
+    SUBCASE("a history that the host declares invalid") {
+        clouds.p.flags = 0;
+        CHECK_FALSE(clouds.reuses());
+    }
+    SUBCASE("another epoch") {
+        ++clouds.p.generation;
+        CHECK_FALSE(clouds.reuses());
+    }
+    SUBCASE("no cloud before") {
+        clouds.p.flags = 0;
+        clouds.raw.assign(16, float4(0, 0, 0, 1));
+        clouds.draw();
+        CHECK_FALSE(clouds.reuses());
+    }
+    SUBCASE("the wind carries the cloud within the threshold") {
+        clouds.p.wind[0] = 10; clouds.p.timeSeconds = 5;
+        CHECK(clouds.reuses());
+    }
+    SUBCASE("the wind carries the cloud beyond the threshold") {
+        clouds.p.wind[0] = 10; clouds.p.timeSeconds = 15;
+        CHECK_FALSE(clouds.reuses());
+    }
+    SUBCASE("a new surface in front") {
+        for (float4& texel : clouds.guide) texel.g = 5000;
+        CHECK_FALSE(clouds.reuses());
+    }
+    SUBCASE("a foreign history is refused, unless the diagnostic asks for it") {
+        GPUVolumeDiagnosticParams d{};
+        d.fogIndices[0] = 16;
+        for (uint i = 0; i < 16; ++i) volume_foreign_cloud_history(d, clouds.previous.data(), i);
+        SUBCASE("refused") { CHECK_FALSE(clouds.reuses()); }
+        SUBCASE("asked for") {
+            clouds.p.corruption = VOLUME_CORRUPT_HISTORY;
+            CHECK(clouds.reuses());
+            CHECK(clouds.counters[2].value == 16);
+        }
+    }
 }
 
 } // namespace

@@ -276,11 +276,11 @@ struct AtmospherePasses::Impl {
             cloudParams.baseHeight=float(clouds.baseHeight);cloudParams.topHeight=float(clouds.topHeight);cloudParams.coverage=float(clouds.coverage);cloudParams.densityScale=float(clouds.densityScale);
             cloudParams.noiseScale=float(clouds.noiseScale);cloudParams.erosionScale=float(clouds.erosionScale);cloudParams.extinction=float(clouds.extinction);cloudParams.albedo=float(clouds.albedo);
             cloudParams.anisotropy=float(clouds.anisotropy);cloudParams.maxDistance=float(clouds.maxDistance);cloudParams.terminationTransmittance=float(clouds.terminationTransmittance);
-            cloudParams.historyWeight=float(clouds.historyWeight);cloudParams.maxHistorySamples=clouds.maxHistorySamples;
+            cloudParams.historyWeight=float(clouds.historyWeight);
             cloudParams.depthRelativeThreshold=float(clouds.depthRelativeThreshold);cloudParams.positionThreshold=float(clouds.positionThreshold);cloudParams.lightStepDistance=float(clouds.lightStepDistance);
             cloudParams.width=cloudWidth;cloudParams.height=cloudHeight;cloudParams.outputWidth=f.width;cloudParams.outputHeight=f.height;
             cloudParams.marchSteps=clouds.marchSteps;cloudParams.lightSteps=clouds.lightSteps;cloudParams.seed=clouds.seed;cloudParams.generation=u32(decision.generation);
-            cloudParams.frameIndex=u32(f.index);cloudParams.viewID=f.view;cloudParams.flags=!decision.reset?VOLUME_HISTORY_VALID:0u;
+            cloudParams.frameIndex=u32(f.index);cloudParams.flags=!decision.reset?VOLUME_HISTORY_VALID:0u;
             if(options.atmosphere)cloudParams.flags|=CLOUD_SCENE_HAS_ATMOSPHERE;
             if(options.captureLinearSignal==11)cloudParams.flags|=CLOUD_EXPORT_TRANSMITTANCE;
             if(diagnostics&&diagnostics->corruption()==VOLUME_CORRUPT_CLOUD_EDGE)cloudParams.corruption=diagnostics->corruption();
