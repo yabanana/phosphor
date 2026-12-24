@@ -25,8 +25,8 @@ struct DenoiseLobeGuide { float ior=0, clearcoatRoughness=0, volumeThickness=1, 
 // branches are the two terms of one unbiased estimator of the pixel's radiance; keyed apart, the reflect branch (probability ~F, up to 1/32
 // at the floor) rejected the history and the neighbours every frame it was drawn and stored a raw sample.  Other pixels keep the sampled key.
 [[nodiscard]] u32 denoiseStableLobeKey(u32 sampledKey,const DenoiseLobeGuide&);
-// A pixel as the lobe kernels see it: its sample flags (sampled lobe id and axis) and its guide.
-struct DenoiseLobePixel { u32 sampleFlags=0; DenoiseLobeGuide guide{}; };
+// A pixel as the lobe kernels see it: its sample and its guide.
+struct DenoiseLobePixel { GPUSpecularSample sample{}; DenoiseLobeGuide guide{}; };
 // Edge-stopping roughness of the pixel's lobe key.  Ticket 09: with a coat the key is STABLE per pixel (renderer/lobe_select.h: the coat
 // when its albedo weight is significant, else the base lobe; the transport mixes the two lobes per sample, so the sampled lobe
 // cannot be the key), and a significant coat takes the SHARPER of the coat and base roughnesses.

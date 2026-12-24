@@ -58,8 +58,7 @@ bool denoiseCompatible(const GPUDISurface& s,const DenoiseHistory& h,const GPUDe
     if(surfaceChecks){
     auto n=signalNormal(s,p.signal),old=v3(h.normal);if(!finite(n)||!finite(old)||glm::dot(n,n)<=0||glm::dot(old,old)<=0||
         glm::dot(glm::normalize(n),glm::normalize(old))<p.normalThreshold)return false;
-    const float oldDepth=(p.flags&DENOISE_CURRENT_VIEW_DEPTH)?
-        -(p.currentViewDepthRow[0]*h.position[0]+p.currentViewDepthRow[1]*h.position[1]+p.currentViewDepthRow[2]*h.position[2]+p.currentViewDepthRow[3]):h.depth;
+    const float oldDepth=-(p.currentViewDepthRow[0]*h.position[0]+p.currentViewDepthRow[1]*h.position[1]+p.currentViewDepthRow[2]*h.position[2]+p.currentViewDepthRow[3]);
     if(!std::isfinite(oldDepth)||oldDepth<=0)return false;
     const float scale=std::max(s.depth,oldDepth);
     if(std::abs(s.depth-oldDepth)>p.depthThreshold*scale||!finite(v3(s.position))||!finite(v3(h.position))||
@@ -128,8 +127,8 @@ int denoiseEndpointSelect(const GPUSpecularSample& center,float footprint,const 
 float denoiseSpatialWeight(const GPUDISurface& a,const GPUDISurface& b,float la,float lb,float variance,const GPUDenoiseParams& p,const DenoiseLobePixel* lobeA,const DenoiseLobePixel* lobeB){
     if(!a.valid||!b.valid||!std::isfinite(la)||!std::isfinite(lb)||!std::isfinite(variance)||variance<0)return 0;
     const bool lobes=lobeA&&lobeB&&p.signal==DENOISE_SIGNAL_SPECULAR;
-    const u32 ka=lobes?denoiseStableLobeKey(specularSampleLobeKey(lobeA->sampleFlags),lobeA->guide):0u,kb=lobes?denoiseStableLobeKey(specularSampleLobeKey(lobeB->sampleFlags),lobeB->guide):0u;
-    if(lobes&&ka!=kb)return 0; // F15.1 lobe contract: never filter across sampled lobes
+    const u32 ka=lobes?denoiseStableLobeKey(specularSampleLobeKey(lobeA->sample.flags),lobeA->guide):0u,kb=lobes?denoiseStableLobeKey(specularSampleLobeKey(lobeB->sample.flags),lobeB->guide):0u;
+    if(lobes&&!denoisePairAccepted(p,denoiseFilterFlags(lobeA->sample.flags,ka),denoiseFilterFlags(lobeB->sample.flags,kb),lobeA->sample,lobeB->sample))return 0;
     const auto na=lobes?denoiseLobeAxis(a,ka,lobeA->guide):signalGuide(a,p.signal),nb=lobes?denoiseLobeAxis(b,kb,lobeB->guide):signalGuide(b,p.signal);if(!finite(na)||!finite(nb)||glm::dot(na,na)<=0||glm::dot(nb,nb)<=0)return 0;
     const float cosine=glm::dot(glm::normalize(na),glm::normalize(nb));const float normal=denoiseNormalWeight(cosine,p.normalPhi);
     const float depth=denoiseDepthWeight(a.depth,b.depth,p.depthThreshold,p.atrousStep);

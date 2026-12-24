@@ -1231,7 +1231,6 @@ PHOSPHOR_GPU_CONSTANT u32 DENOISE_SIGNAL_SPECULAR = 2u;
 PHOSPHOR_GPU_CONSTANT u32 DENOISE_SIGNAL_AO = 3u;
 PHOSPHOR_GPU_CONSTANT u32 DENOISE_RESET = 1u;
 PHOSPHOR_GPU_CONSTANT u32 DENOISE_CLAMP_HISTORY = 2u;
-PHOSPHOR_GPU_CONSTANT u32 DENOISE_CURRENT_VIEW_DEPTH = 8u;
 // F13.6: the scene changed continuously this frame (geometry or light motion)
 // while the signal's hard content key did not. History survives per pixel
 // unless it leaves the current neighbourhood (clampSigma * sigma, plus a 2%
@@ -1243,8 +1242,6 @@ PHOSPHOR_GPU_CONSTANT u32 DENOISE_SOFT_CHANGE = 16u;
 PHOSPHOR_GPU_CONSTANT u32 DENOISE_STATIONARY = 32u;
 PHOSPHOR_GPU_CONSTANT u32 DENOISE_HISTORY_STOCHASTIC = 2u; // history flags: bit0 remains a numerical error
 PHOSPHOR_GPU_CONSTANT u32 DENOISE_DIAGNOSTIC_ENDPOINTS = 4u; // opt-in old endpoint rejection for the quality negative
-// F15.1 (ticket 08): the "_lobe" specular denoiser kernels run with a valid lobe guide (buffer 9 / 4).
-PHOSPHOR_GPU_CONSTANT u32 DENOISE_LOBE_GUIDE_VALID = 64u;
 // Diagnostics of the lobe contract (PHOSPHOR_DIAGNOSTIC_DENOISE_LOBE=stripes|flip, lobe kernels only): the sampled
 // lobe id the denoiser sees is forced to 1 on vertical stripes 16 px wide (static: neighbours across a stripe edge
 // are rejected), or on the stripes of alternating frames (the history key changes every frame: history rejected).

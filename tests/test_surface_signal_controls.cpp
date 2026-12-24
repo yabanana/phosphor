@@ -10,7 +10,7 @@ namespace {
 GPUDISurface surface(){GPUDISurface s{};s.valid=1;s.depth=3;s.geometricNormal[2]=s.shadingNormal[2]=s.viewDirection[2]=1;s.roughness=.2f;s.instanceSlot=8;s.instanceGeneration=3;s.materialRevision=2;return s;}
 }
 TEST_CASE("F13 controls foreign view is an actual history domain mismatch"){
-    const auto p=denoiseParameters({},2,2,DENOISE_SIGNAL_DI,1,7,9,false);const auto s=surface();
+    auto p=denoiseParameters({},2,2,DENOISE_SIGNAL_DI,1,7,9,false);p.currentViewDepthRow[3]=-3;const auto s=surface(); // a view 3 units from every point
     const auto correct=denoiseTemporal(s,glm::vec3(2),{},p,{},{});REQUIRE(correct.valid);REQUIRE(denoiseCompatible(s,correct,p));
     auto foreign=correct;foreign.viewID=0;CHECK(foreign.flags==0);CHECK(foreign.color[0]==correct.color[0]);CHECK_FALSE(denoiseCompatible(s,foreign,p));
     // Corrupting identity leaves plausible RGB: a color-only checker cannot
