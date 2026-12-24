@@ -10,6 +10,7 @@
 #include "renderer/reflection_probe.h"
 #include "core/log.h"
 #include "renderer/scene_store.h"
+#include "renderer/pending_views.h"
 #include "renderer/view_change_tracker.h"
 #include "renderer/gpu_scene.h"
 #include "pipeline/forward_variants.h"
@@ -69,7 +70,7 @@ struct ReflectionPasses::Impl {
     std::pair<u64,u64> publishedComponents{};u64 publishedVersion=1;
     struct SpecularContent {u64 scene=0,structure=0,materials=0,pipelines=0;bool operator==(const SpecularContent&)const=default;};
     SpecularContent lastSpecular{};bool specularKnown=false;u64 specularEpoch=0;
-    ViewChangeTracker views;
+    ViewChangeTracker views;PendingViews resets;
     std::array<float,3> environment{};ReflectionSettings settings;AOSettings aoSettings;GPUReflectionProbe probe{};GPUReflectionParams params{};GPUAOParams aoParams{};
     GPUReflectionReduceParams reduceParams{};GPUReflectionComposeParams composeParams{},preComposeParams{};
     MTL::GPUAddress aoAddress=0,reduceAddress=0,composeAddress=0,preComposeAddress=0,probeAddress=0,giDummyAddress=0,extraDummyAddress=0;
@@ -321,8 +322,9 @@ struct ReflectionPasses::Impl {
         if(!specularKnown||lastSpecular!=specular){lastSpecular=specular;specularKnown=true;++specularEpoch;}
         // Stationary: no soft change and the same unjittered camera as this view's previous frame; reflections are
         // view-dependent, so camera motion alone keeps the temporalAlpha floor.
-        const auto change=views.observe(f.view,signalEpoch,f.unjitteredVP,f.reset);
-        frame.reset=change.reset;
+        const auto change=views.observe(f.view,signalEpoch,f.unjitteredVP);
+        if(f.reset)resets.raise();
+        frame.reset=resets.pending(f.view);resets.delivered(f.view);
         // Lights and environment enter only the revision of the signals they light; a global epoch would restart AO under a moving sun.
         if(custom){denoise.configureLobe((lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,lobeGuide);const std::array<u64,4> revisions{direct.lightRevision(),gi&&options.gi!=GiMode::Off?gi->readResources().parameters.cacheGeneration:0,specularEpoch,geometryEpoch};
             denoise.prepareFrame(frame,geometryEpoch,revisions,options.directLighting!=DirectLightingMode::Legacy&&!slots[f.slot].skipLocalDenoise,

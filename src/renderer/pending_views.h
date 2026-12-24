@@ -3,8 +3,8 @@
 
 namespace phosphor {
 
-// The views that have not yet shown the last camera cut.  A frame shows one view and an iteration may
-// show none, so a cut outlives the iteration that reports it.
+// The views that have not yet shown an event of one frame, a camera cut or a reset.  A frame shows one view and an
+// iteration may show none, so the event outlives the iteration that reports it.
 struct PendingViews {
     u32 bits = 0;
 

@@ -329,23 +329,13 @@ TEST_CASE("rf.25.every-view-sees-the-change"){
         ViewChangeTracker tracker;
         auto draw=[&](u64 epoch,const float (&camera)[16]){
             std::vector<ViewChangeTracker::Change> changes;
-            for(u32 view=0;view<views;++view)changes.push_back(tracker.observe(view,epoch,camera,false));
+            for(u32 view=0;view<views;++view)changes.push_back(tracker.observe(view,epoch,camera));
             return changes;
         };
         for(const auto& c:draw(0,still)){CHECK(c.softChange);CHECK_FALSE(c.sameCamera);}
         for(const auto& c:draw(0,still)){CHECK_FALSE(c.softChange);CHECK(c.sameCamera);}
         for(const auto& c:draw(1,still)){CHECK(c.softChange);CHECK(c.sameCamera);}
         for(const auto& c:draw(1,moved)){CHECK_FALSE(c.softChange);CHECK_FALSE(c.sameCamera);}
-    }
-}
-TEST_CASE("rf.25.every-view-sees-a-reset"){
-    const float camera[16]={};
-    for(u32 views=2;views<=HistoryRegistry::MaxViews;++views){
-        ViewChangeTracker tracker;
-        for(u32 view=0;view<views;++view)CHECK(tracker.observe(view,0,camera,false).reset);
-        // The reset is raised on the frame that draws view 0 only.
-        for(u32 view=0;view<views;++view)CHECK(tracker.observe(view,0,camera,view==0).reset);
-        for(u32 view=0;view<views;++view)CHECK_FALSE(tracker.observe(view,0,camera,false).reset);
     }
 }
 
