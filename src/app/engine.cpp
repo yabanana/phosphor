@@ -153,12 +153,12 @@ u32 scaledRenderExtent(u32 base, float scale) { return std::max(32u, static_cast
 
 } // namespace
 
-float Engine::renderScaleAt(u32 presented) const {
+float Engine::renderScale() const {
     float scale = post_ ? options_.renderScale : 1.0f;
     if (post_ && options_.dynamicResolution) scale = dynamicScale_;
     if (post_ && options_.resolutionScript) {
         constexpr float scales[] = {1.0f, 0.75f, 0.5f, 0.875f};
-        scale = scales[(presented / options_.resolutionScript) % 4];
+        scale = scales[(presentedFrames_ / options_.resolutionScript) % 4];
     }
     if (options_.referenceScale > 1) scale = float(options_.referenceScale);
     return scale;
@@ -1153,9 +1153,9 @@ void Engine::switchTestBench(TestBenchType type) {
     if (captures_->writesLinear()) {
         // F16 closure (rule O7): the readback buffers of the slots the capture records in take the extent of the next frame here, before the
         // main loop, instead of one slot at a time at frames 0-2 (a sequence) or at the frames before the capture window (a single capture).
-        // The extent is the one frame() computes for it (renderScaleAt); one over the Hi-Z limit is left to frame()'s error, and any other
+        // The extent is the one frame() computes for it; one over the Hi-Z limit is left to frame()'s error, and any other
         // extent still grows when the frame is prepared.
-        const float scale = renderScaleAt(presentedFrames_);
+        const float scale = renderScale();
         const u32 reserveWidth = scaledRenderExtent(context_->width(), scale), reserveHeight = scaledRenderExtent(context_->height(), scale);
         if (reserveWidth <= MAX_RENDER_DIMENSION && reserveHeight <= MAX_RENDER_DIMENSION) captures_->reserveLinear(reserveWidth, reserveHeight);
     }
@@ -1344,7 +1344,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         // F14.2/F14.3 camera controls: stateless per frame from the fixture's
         // default aim (no accumulation), never on a scripted camera.
         if (options_.cameraPitch > -1000 || options_.cameraYawRate != 0 || options_.cameraAimSun > -1000) {
-            if (scripted || options_.temporalScript)
+            if (scripted)
                 throw std::invalid_argument("F14 camera controls require a non-scripted fixture camera");
             const auto base = activeBench_->getDefaultCamera();
             glm::vec3 dir = base.target - base.position;
@@ -1492,6 +1492,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     MTL::Texture *target = frame.target;
     const u32 width = static_cast<u32>(target->width()), height = static_cast<u32>(target->height());
     currentView_ = post_ ? static_cast<u32>(presentedFrames_ % options_.temporalViews) : 0;
+    const bool scriptedReset = options_.historyResetEvery && presentedFrames_ % options_.historyResetEvery == 0;
     const glm::vec3 offset(float(currentView_) * 2.0f, 0, 0);
     if(options_.planetCameraHeight>=0){auto position=camera_->getPosition();position.y=float(double(options_.planetCameraHeight)+double(options_.cameraClimb)*sceneTime_);camera_->setPosition(position);camera_->updateMatrices();}
     const glm::mat4 view = camera_->getView() * glm::translate(glm::mat4(1), -offset);
@@ -1504,7 +1505,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         else if (gpu > 0 && gpu < options_.drsBudget * 0.8f)
             dynamicScale_ = std::min(1.0f, dynamicScale_ + 0.0625f);
     }
-    const float scale = renderScaleAt(presentedFrames_);
+    const float scale = renderScale();
     const u32 renderWidth = scaledRenderExtent(width, scale);
     const u32 renderHeight = scaledRenderExtent(height, scale);
     if (renderWidth > MAX_RENDER_DIMENSION || renderHeight > MAX_RENDER_DIMENSION)
@@ -1524,34 +1525,30 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             (glm::length(camPos-history().cameraPosition)>4.0f ||
              glm::dot(camera_->getFront(),history().cameraFront)<0.9063f));
     if (mesh_) {
-        const auto decision=hizRegistry_.begin(currentView_,{renderWidth,renderHeight,width,height},sceneEpoch_,viewCameraCut,
-            options_.historyResetEvery && presentedFrames_%options_.historyResetEvery==0);
+        const auto decision=hizRegistry_.begin(currentView_,{renderWidth,renderHeight,width,height},sceneEpoch_,viewCameraCut,scriptedReset);
         if(decision.reset && recorder_.started())++recorder_.meshlets.historyResets;
     }
+    const bool poseReset = visibility_ && visibility_->needsPoseReset(currentView_, store_->instances().size_bytes());
     GPUTemporalParams temporal{};
-    std::memcpy(temporal.currentViewProjection, &unjittered[0][0], 64);
-    std::memcpy(temporal.previousViewProjection, hizHistory().previousViewProjection.data(), 64);
-    temporal.renderSize[0] = float(renderWidth);
-    temporal.renderSize[1] = float(renderHeight);
-    temporal.deltaTime = dt;
-    temporal.manualExposure = effectiveExposure;
-    temporal.historyValid =
-        hizHistory().valid &&
-        (!visibility_ || !visibility_->needsPoseReset(currentView_, store_->instances().size_bytes()));
-    temporal.viewIndex = currentView_;
     if (post_) {
-        const bool cut = viewCameraCut;
         temporal =
             post_->prepareFrame(frame.slot, frame.index, currentView_, renderWidth, renderHeight, width, height,
-                                &unjittered[0][0], sceneEpoch_, cut,
-                                (options_.historyResetEvery && presentedFrames_ % options_.historyResetEvery == 0) ||
-                                    (options_.settledReference > 1 && referenceStart) ||
-                                    visibility_->needsPoseReset(currentView_, store_->instances().size_bytes()),
+                                &unjittered[0][0], sceneEpoch_, viewCameraCut,
+                                scriptedReset || (options_.settledReference > 1 && referenceStart) || poseReset,
                                 history().sceneTime > 0 ? static_cast<float>(sceneTime_ - history().sceneTime) : dt,
                                 effectiveExposure, display_.headroom);
         if (!temporal.historyValid && hizHistory().valid) {
             hizRegistry_.invalidate(currentView_,post_->histories().get(currentView_).resetReason);
         }
+    } else {
+        std::memcpy(temporal.currentViewProjection, &unjittered[0][0], 64);
+        std::memcpy(temporal.previousViewProjection, hizHistory().previousViewProjection.data(), 64);
+        temporal.renderSize[0] = float(renderWidth);
+        temporal.renderSize[1] = float(renderHeight);
+        temporal.deltaTime = dt;
+        temporal.manualExposure = effectiveExposure;
+        temporal.historyValid = hizHistory().valid && !poseReset;
+        temporal.viewIndex = currentView_;
     }
     temporal.debugFlags = (options_.debugMotionCorrupt ? 1u : 0u) | (options_.debugGuideCorrupt ? 2u : 0u) |
                           (options_.debugAdaptiveNoHistory ? 4u : 0u) | (options_.debugHistoryCorrupt ? 8u : 0u);
@@ -1638,8 +1635,6 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         // (black without an atmosphere), the same radiance every miss sees.
         const GiEnvironment declared=declaredEnvironment(atmosphere_.get(),options_);
         visibility_->setBackground(reflections_&&reflections_->ready()?declared.skyRadiance:std::array<float,3>{0.02f,0.025f,0.035f});
-    }
-    if (visibility_) {
         // F15.1 (ticket 17): screen-space diffusion of volumetric subsurface: the diffuse term the resolve evaluates (analytic lights and the
         // sun, plus the ambient where no external composite owns it) is diffused; DI/GI composite terms are not (declared).
         const glm::mat4 projection = unjittered * glm::inverse(view);
@@ -1692,7 +1687,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     if (shadows_) {
         ShadowPasses::Frame sf;sf.slot=frame.slot;sf.index=frame.index;sf.view=currentView_;sf.scene=sceneEpoch_;
         sf.width=renderWidth;sf.height=renderHeight;sf.backingWidth=renderBackingWidth_;sf.backingHeight=renderBackingHeight_;
-        sf.cut=viewCameraCut;sf.explicitCut=explicitCut;sf.reset=(options_.historyResetEvery && presentedFrames_%options_.historyResetEvery==0) || (atmosphere_&&atmosphere_->clockReset());
+        sf.cut=viewCameraCut;sf.explicitCut=explicitCut;sf.reset=scriptedReset || (atmosphere_&&atmosphere_->clockReset());
         sf.motionSinCos=motionSinCos;sf.motionSinCosValid=true;
         sf.constants=constants;sf.nearPlane=camera_->getNear();std::memcpy(sf.unjitteredVP,&unjittered[0][0],64);
         sf.jitterPixels={temporal.jitter[0],temporal.jitter[1]};
