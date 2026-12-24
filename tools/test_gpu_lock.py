@@ -125,9 +125,9 @@ class GpuLockTest(unittest.TestCase):
         self.assertEqual(gpu_lock.running_gpu_processes(ps_output=ps, own_pid=me), [])
 
     def test_pattern_matches_whole_names_only(self):
-        ps = "10 1 /a/phosphor\n11 1 /a/soc_bench\n12 1 /a/f9_spike\n13 1 /a/f16_spike\n14 1 /a/phosphor_helper\n15 1 /a/other\n"
+        ps = "10 1 /a/phosphor\n11 1 /a/soc_bench\n12 1 /a/f9_spike\n13 1 /a/f16_spike\n14 1 /a/phosphor_helper\n15 1 /a/other\n16 1 /a/barrier_spike\n"
         names = sorted(item.split(":")[1] for item in gpu_lock.running_gpu_processes(ps_output=ps, own_pid=999))
-        self.assertEqual(names, ["f16_spike", "f9_spike", "phosphor", "soc_bench"])
+        self.assertEqual(names, ["barrier_spike", "f16_spike", "f9_spike", "phosphor", "soc_bench"])
 
     def test_require_idle_names_the_processes(self):
         with self.env():

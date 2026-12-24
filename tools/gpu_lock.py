@@ -6,7 +6,7 @@ Command:  python3 -I tools/gpu_lock.py CMD ARGS...   runs CMD holding the lock (
           (127 command not found, 126 not executable, 2 usage).
 
 `hold()` takes a `flock` on /tmp/phosphor-gpu-verification.lock (F16_GPU_LOCK_FILE overrides the path, the same variable
-tools/heavy_lock.py honours) and then waits while another GPU process runs (`GPU_PROCESS`: phosphor, soc_bench, f<N>_spike),
+tools/heavy_lock.py honours) and then waits while another GPU process runs (`GPU_PROCESS`: phosphor, soc_bench, *_spike),
 excluding the caller's own process tree (ancestors and descendants).
   blocking=True   waits for the lock and for the processes.
   blocking=False  raises GpuBusy at once when the file is held or such a process runs.
@@ -26,7 +26,7 @@ import sys
 import time
 from pathlib import Path
 
-GPU_PROCESS = re.compile(r"^(phosphor|soc_bench|f\d+_spike)$")
+GPU_PROCESS = re.compile(r"^(phosphor|soc_bench|\w+_spike)$")
 DEFAULT_LOCK = "/tmp/phosphor-gpu-verification.lock"
 
 
