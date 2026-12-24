@@ -2,8 +2,8 @@ diff --git a/src/app/engine_f16_oit.cpp b/src/app/engine_f16_oit.cpp
 index 0b298aed..e82ec011 100644
 --- a/src/app/engine_f16_oit.cpp
 +++ b/src/app/engine_f16_oit.cpp
-@@ -157,3 +157,3 @@ void Engine::loadF16TransparentList() {
-     if (transparency_) transparency_->setListBits(transparentListBits(facts)); // before requestAll / requestLit: the lit pair carries the bits
--    if (transparency_ && (wanted || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT)) transparency_->requestAll(true);
-+    if (transparency_ && (wanted || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT)) (void)0;
+@@ -158,3 +158,3 @@ void Engine::loadF16TransparentList() {
+     transparency_->setListBits(transparentListBits(facts)); // before requestAll / requestLit: the lit pair carries the bits
+-    if (wanted || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT) transparency_->requestAll(true);
++    if (wanted || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT) (void)0;
      if (!wanted) return;

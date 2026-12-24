@@ -6,7 +6,7 @@
   "row": 18,
   "type": "patch-run",
   "patch": "tools/f16_battery/patches/09a.d3.patch",
-  "patch_sha256": "2cd40988c5b6dfa429453b67df44e0879cfafce24d568cc6372b9e2199e43ffc",
+  "patch_sha256": "0acf784027c17f3b7d6f29adc329928d8fb4764da86eb5f588c64fcdb80a8ecc",
   "base": "root",
   "run": {
    "type": "command",
@@ -43,7 +43,7 @@
   "row": 18,
   "type": "patch-run",
   "patch": "tools/f16_battery/patches/09b1.f3.patch",
-  "patch_sha256": "2cd40988c5b6dfa429453b67df44e0879cfafce24d568cc6372b9e2199e43ffc",
+  "patch_sha256": "0acf784027c17f3b7d6f29adc329928d8fb4764da86eb5f588c64fcdb80a8ecc",
   "base": "root",
   "run": {
    "type": "command",
