@@ -118,7 +118,7 @@ struct AtmospherePasses::Impl {
         bool operator==(const EnvironmentInputs&)const=default;
     };
     GiEnvironment environmentValue;std::optional<EnvironmentInputs> environmentInputs;u64 environmentEpoch=0;
-    rg::TextureRef transRef{},multiRef{},skyRef{},sourceRef{},depthRef{},atmosphereOutput{},fogOutput{},cloudRaw{},cloudGuide{},cloudFiltered{},cloudOutput{},outputRef{};
+    rg::TextureRef transRef{},multiRef{},skyRef{},depthRef{},atmosphereOutput{},fogOutput{},cloudRaw{},cloudGuide{},cloudFiltered{},cloudOutput{},outputRef{};
     rg::TextureRef fogInput{},cloudTransmittance{};
     rg::BufferRef counterRef{},fogFreshRef{},fogFilteredRef{},fogIntegratedRef{},fogHistoryRef{};
     rg::BufferRef cloudPreviousRef{},cloudNextRef{};
@@ -318,7 +318,8 @@ struct AtmospherePasses::Impl {
             fogParams.lightCount=direct->lightCount();
             fogParams.generation=u32(fogDecision.generation);
             fogParams.flags=(!fogDecision.reset?VOLUME_HISTORY_VALID:0u)|
-                            (graphInputs.fogUsesRt?VOLUME_SHADOW_RT:fogReadsCascades()?VOLUME_SHADOW_CSM:0u)|
+                            (graphInputs.fogUsesRt?VOLUME_SHADOW_RT:
+                             (shadows.readResources().parameters.flags&SHADOW_FLAG_CSM)?VOLUME_SHADOW_CSM:0u)|
                             (gi?VOLUME_ENABLE_GI:0u)|(fogParams.lightCount?VOLUME_ENABLE_LOCAL_LIGHTS:0u);
             if(!options.fogHistory)fogParams.flags&=~VOLUME_HISTORY_VALID; // full-rate control without froxel history
             if(diagnostics&&diagnostics->homogeneousFog()){fogParams.heightFalloff=options.fogFixtureFalloff>0?options.fogFixtureFalloff:0.0f;fogParams.heightBase=0;fogParams.densityAtBase=0.01f;fogParams.flags&=~VOLUME_HISTORY_VALID;}
@@ -387,10 +388,6 @@ struct AtmospherePasses::Impl {
                               graphInputs.fogUsesRt?"RT-own-IFT":"CSM-bounded120m",
                               fogParams.lightCount,unsigned(gi!=nullptr),unsigned(options.clouds),unsigned(options.cloudFullRate));
     }
-    // The fog samples the sun's cascade maps only when the shadow module records them.
-    bool fogReadsCascades()const{
-        return !graphInputs.fogUsesRt&&(shadows.readResources().parameters.flags&SHADOW_FLAG_CSM);
-    }
     void texture(MTL4::ArgumentTable* table,rg::PassContext& ctx,rg::TextureRef ref,u32 index) {
         if(!ref.valid())throw std::logic_error("F14 texture dependency is missing");
         table->setTexture(static_cast<MTL::Texture*>(ctx.texture(ref))->gpuResourceID(),index);
@@ -441,12 +438,12 @@ struct AtmospherePasses::Impl {
             b.read(g.moments,Usage::ShaderRead,StageDispatch);
         }
         if(graphInputs.fogUsesRt)rt->declareTraceReads(b);
-        else if(fogReadsCascades())for(auto r:shadows.readResources().maps)b.read(r,Usage::ShaderRead,StageDispatch);
+        else if(fogParams.flags&VOLUME_SHADOW_CSM)for(auto r:shadows.readResources().maps)b.read(r,Usage::ShaderRead,StageDispatch);
         else b.read(depthRef,Usage::ShaderRead,StageDispatch);
     }
     rg::TextureRef add(rg::RenderGraph& graph,rg::TextureRef hdr,rg::TextureRef depth) {
         using namespace rg;
-        sourceRef=hdr;
+        outputRef=hdr;
         depthRef=depth;
         if(!hdr.valid()||!depth.valid())throw std::invalid_argument("F14 physical composition requires linear HDR and current scene depth");
         if(options.fog&&(!direct->lightsRef().valid()||!direct->emittersRef().valid()))
@@ -507,7 +504,6 @@ struct AtmospherePasses::Impl {
             });
             if(diagnostics)diagnostics->stamp(graph,skyRef,VOLUME_NUMERIC_SKY);
         }
-        outputRef=sourceRef;
         if(options.atmosphere){const TextureRef input=outputRef;graph.addPass("Physical sky and aerial perspective",PassType::Compute,[&,input](PassBuilder& b){for(auto r:{input,depthRef,transRef,multiRef,skyRef})b.read(r,Usage::ShaderRead,StageDispatch);counterAccess(b);atmosphereOutput=b.createTexture("Physical atmosphere RGBA32 HDR",{Format::RGBA32Float,frame.width,frame.height});atmosphereOutput=b.write(atmosphereOutput,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("atmosphere_apply");},[this,input](PassContext& ctx){physicalSource(ctx,input);auto* t=slots[frame.slot].tables[AtmosphereApply];atmosphereBindings(t);texture(t,ctx,transRef,0);texture(t,ctx,multiRef,1);texture(t,ctx,skyRef,2);texture(t,ctx,input,3);texture(t,ctx,depthRef,4);texture(t,ctx,atmosphereOutput,5);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[AtmosphereApply],t,frame.width,frame.height);});outputRef=atmosphereOutput;}
         // Clouds are the farther medium in the declared preset; near-ground
         // fog is then composed front-to-back over cloud+scene radiance.
