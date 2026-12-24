@@ -86,14 +86,14 @@ bool denoiseCompatible(const GPUDISurface& s,const DenoiseHistory& h,const GPUDe
     return true;
 }
 DenoiseHistory denoiseTemporal(const GPUDISurface& s,glm::vec3 current,const DenoiseHistory& old,const GPUDenoiseParams& p,glm::vec3 low,glm::vec3 high,const GPUSpecularSample& spec,float neighborhoodVariance,
-                                   glm::vec3 mean,glm::vec3 sigma,const DenoiseLobeGuide* lobe,EndpointMatch endpoint){
+                                   glm::vec3 mean,glm::vec3 sigma,const DenoiseLobeGuide* lobe,bool endpointMatched){
     DenoiseHistory h{};h.viewID=p.viewID;
     if(p.signal==DENOISE_SIGNAL_SPECULAR&&(spec.flags&SPECULAR_SAMPLE_STOCHASTIC)&&!(p.flags&DENOISE_DIAGNOSTIC_ENDPOINTS))h.flags|=DENOISE_HISTORY_STOCHASTIC;
     if(!s.valid)return h;
     const auto rawNormal=signalNormal(s,p.signal);if(!finite(current)||!finite(rawNormal)||glm::dot(rawNormal,rawNormal)<=0){h.flags=1;return h;}
     current=glm::max(current,glm::vec3(0));if(p.signal==DENOISE_SIGNAL_AO)current=glm::clamp(current,glm::vec3(0),glm::vec3(1));
-    const bool exactHistory=endpoint==EndpointMatch::Smooth;
-    bool reuse=denoiseCompatible(s,old,p,spec,lobe,endpoint==EndpointMatch::None);glm::vec3 previous=v3(old.color);
+    const bool exactHistory=endpointMatched&&denoiseExactEndpoint(s.roughness);
+    bool reuse=denoiseCompatible(s,old,p,spec,lobe,!endpointMatched);glm::vec3 previous=v3(old.color);
     if(reuse&&(p.flags&DENOISE_CLAMP_HISTORY)&&finite(low)&&finite(high))previous=glm::clamp(previous,glm::min(low,high),glm::max(low,high));
     // Shader mirror of DENOISE_SOFT_CHANGE: keep history only inside the current neighbourhood.
     if(reuse&&!exactHistory&&(p.flags&DENOISE_SOFT_CHANGE)&&sigma.x>=0)for(u32 i=0;i<3;++i)

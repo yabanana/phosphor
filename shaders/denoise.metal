@@ -157,21 +157,18 @@ kernel void DN_KERNEL(denoise_temporal)(constant GPUDenoiseParams& p [[buffer(0)
     if(s.valid&&(!all(isfinite(current))||!all(isfinite(normal))||dot(normal,normal)<=0))h.flags=1u;
     if(s.valid&&all(isfinite(current))&&all(isfinite(normal))&&dot(normal,normal)>0){current=max(current,0.0f);if(denoiseSignal(p)==DENOISE_SIGNAL_AO)current=saturate(current);
         const DenoiseLobe lobe=DN_FN(denoiseLobeLoad)(p,DN_GUIDES,s,spec.flags,tid,pixel);
-        DenoiseHistory old{};bool reuse=false;bool endpointHistory=false;
+        DenoiseHistory old{};bool reuse=false,endpointMatch=false;
         // Motion maps the current pixel center into the previous frame, in pixel units.
         if(!(p.flags&DENOISE_RESET)){const float2 delta=motion.read(pixel).xy,center=float2(pixel)+.5f+delta;
-            if(all(isfinite(delta))&&all(center>=0)&&all(center<float2(p.width,p.height))){const uint2 q=uint2(center);uint found=q.y*p.width+q.x;bool endpointMatch=false,matched=true;
+            if(all(isfinite(delta))&&all(center>=0)&&all(center<float2(p.width,p.height))){const uint2 q=uint2(center);uint found=q.y*p.width+q.x;bool matched=true;
 #ifdef PHOSPHOR_DENOISE_LOBE
                 // F15.1 ticket 13: a transmissive pixel matches the previous pixel by its refracted endpoint (no history when none is accepted)
                 endpointMatch=kDenoiseEndpoints&&lobe.key==(SPECULAR_LOBE_TRANSMISSION|4u)&&(spec.flags&SPECULAR_SAMPLE_ENDPOINT)!=0u;
                 if(endpointMatch)matched=denoiseEndpointFind(p,specular,previousEndpoint,pixel,int2(q),spec,found);
 #endif
                 if(matched){old=denoiseLoad(p,previousHeader,previous,previousSpecular,found);reuse=DN_FN(denoiseCompatible)(s,old,p,spec,lobe,!endpointMatch);}
-#ifdef PHOSPHOR_DENOISE_LOBE
-                // only a SMOOTH interface (h = n) has an exact endpoint: a rough pixel keeps the soft test and the blend floor
-                endpointHistory=endpointMatch&&reuse&&max(s.roughness*s.roughness,0.002f)<=phosphor::kTransmissionSmoothAlpha;
-#endif
             }}
+        const bool endpointHistory=endpointMatch&&phosphor::denoiseExactEndpoint(s.roughness);
         float3 oldColor=diVec(old.color);
         float localVariance=0;
         const bool softTest=reuse&&(p.flags&DENOISE_SOFT_CHANGE)&&!endpointHistory; // an endpoint-matched history is the same refracted point: it is not an out-of-date reprojection

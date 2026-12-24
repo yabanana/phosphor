@@ -1,6 +1,7 @@
 #pragma once
 // Denoiser weights and temporal rule, compiled by both C++ (renderer/denoise_settings.cpp) and MSL (shaders/denoise.metal).
 #include "renderer/gpu_types.h"
+#include "renderer/transmission_math.h"
 #ifndef __METAL_VERSION__
 #include <algorithm>
 #include <cmath>
@@ -59,6 +60,9 @@ inline float denoiseRoughnessWeight(float cosine, float a, float b, float boundR
     return denoise_std::exp(-denoise_std::abs(a - b) / denoise_std::max(threshold, 1e-6f)) *
            denoise_std::exp(-denoise_std::max(0.0f, 1.0f - cosine) / (alpha * alpha));
 }
+
+// Whether a refracted endpoint tells exactly which point a pixel sees: only through a smooth interface.
+inline bool denoiseExactEndpoint(float roughness) { return roughness * roughness <= kTransmissionSmoothAlpha; }
 
 struct DenoiseTemporalStep {
     u32 frames;                // accumulated frames, this one included

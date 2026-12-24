@@ -641,31 +641,34 @@ TEST_CASE("F15.1 (ticket 13) an endpoint-matched candidate skips the receiver ge
     DenoiseLobeGuide coat=glass;coat.transmissionFactor=0.0f;auto reflectBranch=m;reflectBranch.flags&=~SPECULAR_SAMPLE_LOBE_KEY_MASK;CHECK_FALSE(denoiseCompatible(s,h,p,reflectBranch,&coat,false)); // another lobe key
     auto reset=p;reset.flags|=DENOISE_RESET;CHECK_FALSE(denoiseCompatible(s,h,reset,m,&glass,false));
 }
-TEST_CASE("rf.84.smooth-endpoint-skips-surface-tests"){
-    const auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);const auto s=receiver();
-    const auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},spec());
-    auto tilted=s;tilted.shadingNormal[0]=.8f;tilted.shadingNormal[2]=.6f;
-    const auto next=[&](EndpointMatch match){return denoiseTemporal(tilted,glm::vec3(1),h,p,{},{},spec(),-1,glm::vec3(0),glm::vec3(-1),nullptr,match).length;};
-    CHECK(next(EndpointMatch::None)==1);CHECK(next(EndpointMatch::Smooth)==2);
+TEST_CASE("rf.84.endpoint-match-skips-surface-tests"){
+    const auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);
+    for(const float roughness:{0.f,.2f}){CAPTURE(roughness);auto s=receiver();s.roughness=roughness;
+        const auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},spec());
+        auto tilted=s;tilted.shadingNormal[0]=.8f;tilted.shadingNormal[2]=.6f;
+        const auto next=[&](bool matched){return denoiseTemporal(tilted,glm::vec3(1),h,p,{},{},spec(),-1,glm::vec3(0),glm::vec3(-1),nullptr,matched).length;};
+        CHECK(next(false)==1);CHECK(next(true)==2);}
 }
-TEST_CASE("rf.84.rough-endpoint-keeps-the-soft-test"){
-    auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);const auto s=receiver();
-    const auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},spec());
-    p.flags|=DENOISE_SOFT_CHANGE;
-    auto tilted=s;tilted.shadingNormal[0]=.8f;tilted.shadingNormal[2]=.6f;
-    const auto next=[&](float radiance,EndpointMatch match){return denoiseTemporal(tilted,glm::vec3(radiance),h,p,{},{},spec(),-1,glm::vec3(radiance),glm::vec3(.05f),nullptr,match).length;};
-    CHECK(next(1,EndpointMatch::Rough)==2);CHECK(next(3,EndpointMatch::Rough)==1);CHECK(next(3,EndpointMatch::Smooth)==2);
+TEST_CASE("rf.84.only-a-smooth-endpoint-skips-the-soft-test"){
+    // The interface is smooth when max(roughness^2, 0.002) is at the floor of the GGX alpha: up to roughness 0.0448.
+    for(const auto& [roughness,smooth]:{std::pair{0.f,true},{.04f,true},{.0448f,true},{.0449f,false},{.2f,false}}){CAPTURE(roughness);
+        CHECK(denoiseExactEndpoint(roughness)==smooth);
+        auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);auto s=receiver();s.roughness=roughness;
+        const auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},spec());
+        p.flags|=DENOISE_SOFT_CHANGE;
+        const auto next=[&](float radiance,bool matched){return denoiseTemporal(s,glm::vec3(radiance),h,p,{},{},spec(),-1,glm::vec3(radiance),glm::vec3(.05f),nullptr,matched).length;};
+        CHECK(next(1,true)==2);CHECK(next(3,true)==(smooth?2:1));CHECK(next(3,false)==1);}
 }
-TEST_CASE("F15.1 (ticket 13) an endpoint-matched history blends at 1 / maxHistory once its length reaches the cap"){
+TEST_CASE("F15.1 (ticket 13) a smooth endpoint-matched history blends at 1 / maxHistory once its length reaches the cap"){
     DenoiseLobeGuide glass;glass.ior=1.5f;glass.transmissionFactor=1.0f;DenoiseSettings settings;const auto p=parameters(settings,4,4,DENOISE_SIGNAL_SPECULAR,0,false);
-    const auto s=receiver();const auto m=endpointSample(41u,.25f,-.5f,.125f);
-    DenoiseHistory h{};for(u32 i=0;i<settings.maxHistory+4;++i)h=denoiseTemporal(s,glm::vec3(0),h,p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,EndpointMatch::Smooth);
+    auto s=receiver();s.roughness=0;const auto m=endpointSample(41u,.25f,-.5f,.125f);
+    DenoiseHistory h{};for(u32 i=0;i<settings.maxHistory+4;++i)h=denoiseTemporal(s,glm::vec3(0),h,p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,true);
     REQUIRE(h.length==settings.maxHistory);
     const auto surface=denoiseTemporal(s,glm::vec3(1),h,p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass);
-    const auto matched=denoiseTemporal(s,glm::vec3(1),h,p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,EndpointMatch::Smooth);
+    const auto matched=denoiseTemporal(s,glm::vec3(1),h,p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,true);
     CHECK(surface.color[0]==doctest::Approx(settings.temporalAlpha));
     CHECK(matched.color[0]==doctest::Approx(1.0f/float(settings.maxHistory)));
     // a short history still blends by 1 / length (the running mean), matched or not
-    const auto first=denoiseTemporal(s,glm::vec3(1),denoiseTemporal(s,glm::vec3(0),{},p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,EndpointMatch::Smooth),p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,EndpointMatch::Smooth);
+    const auto first=denoiseTemporal(s,glm::vec3(1),denoiseTemporal(s,glm::vec3(0),{},p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,true),p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,true);
     CHECK(first.color[0]==doctest::Approx(0.5f));
 }
