@@ -48,9 +48,9 @@ public:
         pipe::PipelineHandle all = pipe::INVALID_PIPELINE;
         if (!state.specFinal && lobes != 0 && lobes != MATERIAL_FEATURES_ALL) {
             all = handleFor(cache, slot, allLobesMask(mask), makeDesc);
-            state.allValid = true;
             state.allServes = allLobesServes(lobes, exactLobes_); // requested in any case, bound only when it agrees
             state.allFinal = cache.isFinal(all);
+            state.allAvailable = !state.allFinal && cache.available(all);
         }
         // The slot's last final pipeline when it serves this mask (renderer/feature_serve.h: a union that shrank at
         // run time -- a removal, a load, a rebuild -- keeps it, never the union-0 base, while the new specialisation compiles).
@@ -63,7 +63,6 @@ public:
         // pipeline (no extension lobes) serves those frames, counted as a
         // fallback use (transient after a load or a feature toggle).
         state.specAvailable = !state.specFinal && cache.available(spec);
-        state.allAvailable  = state.allValid && !state.allFinal && cache.available(all);
         switch (featureServeChoice(state)) {
         case FeatureServe::Spec: return remember(slot, mask, spec);
         case FeatureServe::AllLobes: return remember(slot, allLobesMask(mask), all);
@@ -165,7 +164,7 @@ public:
         if (!transmissive) return cheap;
         auto it = full_.find(slot);
         if (it == full_.end()) it = full_.emplace(slot, cache.request(makeFull())).first;
-        if (cache.isFinal(it->second) || cache.available(it->second)) return it->second;
+        if (cache.available(it->second)) return it->second;
         // The trace site names the slot (ShadowPasses: 0 = the RT sun kernel, 1 = the temporal shadow kernel of glass scenes).
         static constexpr const char* sites[] = {"transmission pipelines (full payload, slot 0)", "transmission pipelines (full payload, slot 1)"};
         if (required) cache.noteFallbackUse(slot < 2 ? sites[slot] : "transmission pipelines (full payload)");
