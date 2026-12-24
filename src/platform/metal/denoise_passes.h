@@ -5,8 +5,7 @@
 #include <array>
 #include <string>
 namespace phosphor {
-// SOURCE ONLY / NON VERIFIED. Separate physical history pairs per active
-// view/signal; reusable by reflection composition or another lighting consumer.
+// Every active signal has its own pair of history buffers in each view that draws it.
 class DenoisePasses {
 public:
     DenoisePasses(MetalContext&,PipelineCache&,const LaunchOptions&);

@@ -27,6 +27,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -65,10 +66,10 @@ struct ReflectionPasses::Impl {
     std::string source="analytic-environment";
     u64 geometryEpoch=0,instanceRevision=0,nodeRevision=0,materialRevision=0,motionRevision=0;
     struct GeometryContent {u64 scene,structure,rtGeometry,instances,nodes,materials,motion,pipeline;bool operator==(const GeometryContent&)const=default;};
-    GeometryContent lastGeometry{};bool geometryKnown=false;
+    std::optional<GeometryContent> lastGeometry;
     std::pair<u64,u64> publishedComponents{};u64 publishedVersion=1;
     struct SpecularContent {u64 scene=0,structure=0,materials=0,pipelines=0;bool operator==(const SpecularContent&)const=default;};
-    SpecularContent lastSpecular{};bool specularKnown=false;u64 specularEpoch=0;
+    std::optional<SpecularContent> lastSpecular;u64 specularEpoch=0;
     ViewChangeTracker views;
     std::array<float,3> environment{};ReflectionSettings settings;AOSettings aoSettings;GPUReflectionProbe probe{};GPUReflectionParams params{};GPUAOParams aoParams{};
     GPUReflectionReduceParams reduceParams{};GPUReflectionComposeParams composeParams{},preComposeParams{};
@@ -312,12 +313,12 @@ struct ReflectionPasses::Impl {
         if(store.materialsChanged())++materialRevision;
         if(!store.motionSlots().empty()||!store.dirtyRoots().empty())++motionRevision;
         const GeometryContent geometryContent{f.scene,store.structureVersion(),rt?rt->geometryRevision():0,instanceRevision,nodeRevision,materialRevision,motionRevision,p.generation()};
-        if(!geometryKnown||lastGeometry!=geometryContent){lastGeometry=geometryContent;geometryKnown=true;++geometryEpoch;}
+        if(lastGeometry!=geometryContent){lastGeometry=geometryContent;++geometryEpoch;}
         // Specular history: hard reset only when the scene, its structure, its
         // materials or the pipelines change; motion of geometry or lights is a
         // soft change judged per pixel by the temporal pass.
         const SpecularContent specular{f.scene,store.structureVersion(),materialRevision,p.generation()};
-        if(!specularKnown||lastSpecular!=specular){lastSpecular=specular;specularKnown=true;++specularEpoch;}
+        if(lastSpecular!=specular){lastSpecular=specular;++specularEpoch;}
         const auto change=views.observe(f.view,signalEpoch,f.reset);
         frame.reset=change.reset;
         // Every counter only grows, so a sum changes when one of its terms does.  Lights and environment enter only the revision of the
