@@ -303,7 +303,7 @@ public:
     [[nodiscard]] u32 incarnation(EntityID entity) const { return alive_.at(entity) ? incarnation_.at(entity) : 0; }
     /// False for a default reference and once its entity is destroyed.
     [[nodiscard]] bool alive(EntityRef ref) const {
-        return ref.incarnation_ != 0 && incarnation(ref.id_) == ref.incarnation_;
+        return isAlive(ref.id_) && incarnation_[ref.id_] == ref.incarnation_;
     }
     /// Throws for an entity that is not alive.
     [[nodiscard]] EntityRef ref(EntityID entity) const {
