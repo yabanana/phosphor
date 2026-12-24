@@ -1,7 +1,6 @@
 #pragma once
 #include "renderer/history_registry.h"
 #include <cstring>
-#include <optional>
 
 namespace phosphor {
 
@@ -14,19 +13,19 @@ class ViewChangeTracker {
     };
 
     Change observe(u32 view, u64 epoch, const float (&viewProjection)[16]) {
-        std::optional<Seen> &seen = views_.at(view);
-        const Change change{!seen || seen->epoch != epoch,
-                            seen && std::memcmp(seen->viewProjection.data(), viewProjection, sizeof(viewProjection)) == 0};
-        seen = Seen{epoch, std::to_array(viewProjection)};
+        Seen &seen = views_.at(view);
+        const Change change{seen.epoch != epoch,
+                            std::memcmp(seen.viewProjection.data(), viewProjection, sizeof(viewProjection)) == 0};
+        seen = {epoch, std::to_array(viewProjection)};
         return change;
     }
 
   private:
-    struct Seen {
-        u64 epoch;
-        std::array<float, 16> viewProjection;
+    struct Seen { // the defaults, for a view not drawn yet, equal no epoch and no camera
+        u64 epoch = ~u64{0};
+        std::array<float, 16> viewProjection{};
     };
-    std::array<std::optional<Seen>, HistoryRegistry::MaxViews> views_{};
+    std::array<Seen, HistoryRegistry::MaxViews> views_{};
 };
 
 } // namespace phosphor
