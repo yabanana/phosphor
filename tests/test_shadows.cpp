@@ -98,11 +98,9 @@ HistoryTally walkHistories(bool withheld) {
 }
 // The mean of `samples` observations: `previous` over all but the last one.
 float temporalMean(float previous,float observation,u32 samples) {
-    auto p=historyParams();
-    p.historyMaxSamples=samples;
     GPUShadowHistoryScalar mean{}, old{};
     mean.visibility=observation; old.visibility=previous; old.samples=samples-1;
-    shadowHistoryAccumulate(p,mean,old);
+    shadowHistoryAccumulate(mean,old,samples);
     return mean.visibility;
 }
 // A still camera at a 1920x1080, 60 degree view under the real temporal jitter.
@@ -180,7 +178,7 @@ double accumulatedEdgeDisplacement(glm::dvec3 n,double height,u32 edgeRow,double
             h.visibility=lit;
             const double y=pixelOf(before,current).y-first;
             GPUShadowHistory old{};
-            if(frame && shadowHistoryRead(p,s,previous.data(),0.5f,float(y),old)) shadowHistoryAccumulate(p,h,old);
+            if(frame && shadowHistoryRead(p,s,previous.data(),0.5f,float(y),old)) shadowHistoryAccumulate(h,old,p.historyMaxSamples);
             next[row]=h;
             dark+=1-h.visibility;
         }
@@ -239,15 +237,13 @@ TEST_CASE("rf.21.history_read_blends_the_matching_taps") {
     CHECK_FALSE(shadowHistoryRead(p,s,previous.data(),1.0f,0.5f,mean));
 }
 TEST_CASE("sun history: the mean of its observations up to the limit, exponential from then on") {
-    auto p=historyParams();
-    p.historyMaxSamples=4;
     GPUShadowHistory h{};
     h.visibility=h.secondMoment=h.transmittance[2]=1; h.samples=1;
     // One lit observation, then only dark ones.
     for(const auto& [samples,mean] : {std::pair{2u,1/2.0f},{3u,1/3.0f},{4u,1/4.0f},{4u,3/16.0f},{4u,9/64.0f}}) {
         const auto previous=h;
         h={};
-        shadowHistoryAccumulate(p,h,previous);
+        shadowHistoryAccumulate(h,previous,4);
         CHECK(h.samples==samples);
         for(const float value : {h.visibility,h.secondMoment,h.transmittance[2]}) CHECK(value==doctest::Approx(mean));
     }
@@ -273,7 +269,7 @@ TEST_CASE("rf.21.newly_revealed_pixels_restart_the_history") {
             h.visibility=lit;
             GPUShadowHistory old{};
             if(frame && shadowHistoryRead(p,s,previous.data(),x+0.5f-(foreground?0:motion),0.5f,old))
-                shadowHistoryAccumulate(p,h,old);
+                shadowHistoryAccumulate(h,old,p.historyMaxSamples);
             next[x]=h;
             if(frame>=settled && x>=edge && x<edge+band) error+=std::abs(h.visibility-lit);
         }

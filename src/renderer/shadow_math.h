@@ -141,11 +141,11 @@ SHADOW_FN void shadowHistoryBlend(SHADOW_THREAD GPUShadowHistory& mean, GPUShado
     mean.secondMoment += (tap.secondMoment - mean.secondMoment) * t;
     for (int k = 0; k < 3; ++k) mean.transmittance[k] += (tap.transmittance[k] - mean.transmittance[k]) * t;
 }
-// Adds the observation `h`, which has no past yet, to the history read at its place: the mean of up to historyMaxSamples
+// Adds the observation `h`, which has no past yet, to the history read at its place: the mean of up to maxSamples
 // observations, exponential from then on.
 template <typename History>
-SHADOW_FN void shadowHistoryAccumulate(const SHADOW_AS GPUShadowParams& p, SHADOW_THREAD History& h, History prev) {
-    h.samples = prev.samples < p.historyMaxSamples ? prev.samples + 1u : p.historyMaxSamples;
+SHADOW_FN void shadowHistoryAccumulate(SHADOW_THREAD History& h, History prev, u32 maxSamples) {
+    h.samples = prev.samples < maxSamples ? prev.samples + 1u : maxSamples;
     shadowHistoryBlend(h, prev, 1.0f - 1.0f / float(h.samples));
 }
 // The history at (x, y), in pixels of the previous frame: the bilinear mean of the taps around it that match s.  The
