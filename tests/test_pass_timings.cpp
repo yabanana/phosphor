@@ -51,40 +51,30 @@ PassTimings makeTimings() {
 } // namespace
 
 TEST_CASE("computeUnitTimes: ticks to ms and invalid cases") {
-    const u64 ticks[]  = {1000, 3000, 0, 5000, 2000, 500};
-    const u32 start[]  = {0, 1, 2, 0, 5, 0};
-    const u32 end[]    = {1, 3, 3, 4, 4, 9};
-    float ms[6];
-    bool  valid[6];
-    computeUnitTimes(ticks, 6, start, end, 6, 1000.0, ms, valid); // 1 tick = 1000 ns = 0.001 ms
+    const u64 ticks[] = {3000, 5000, 6000, 0, 1000, 0}; // the ends of four units, then two commit starts
+    const u32 start[] = {4, 0, 5, 1};
+    float ms[4];
+    bool  valid[4];
+    computeUnitTimes(ticks, start, 4, 1000.0, ms, valid); // 1 tick = 1000 ns = 0.001 ms
     CHECK(valid[0]);
     CHECK(ms[0] == doctest::Approx(2.0f));
     CHECK(valid[1]);
     CHECK(ms[1] == doctest::Approx(2.0f));
     CHECK_FALSE(valid[2]); // start tick 0
     CHECK(ms[2] == 0.0f);
-    CHECK(valid[3]);
-    CHECK(ms[3] == doctest::Approx(1.0f));
-    CHECK(valid[4]);
-    CHECK(ms[4] == doctest::Approx(1.5f));
-    CHECK_FALSE(valid[5]); // query index out of range
+    CHECK_FALSE(valid[3]); // end tick 0
+    CHECK(ms[3] == 0.0f);
 }
 
 TEST_CASE("computeUnitTimes: end before start is invalid") {
-    const u64 ticks[] = {5000, 4000};
-    const u32 start[] = {0};
-    const u32 end[]   = {1};
+    const u64 ticks[] = {4000, 5000};
+    const u32 start[] = {1};
     float ms[1];
     bool  valid[1];
-    computeUnitTimes(ticks, 2, start, end, 1, 1.0, ms, valid);
+    computeUnitTimes(ticks, start, 1, 1.0, ms, valid);
     CHECK_FALSE(valid[0]);
     CHECK(ms[0] == 0.0f);
-    const u64 zero[]    = {7, 0};
-    const u32 s2[]      = {0};
-    const u32 e2[]      = {1};
-    computeUnitTimes(zero, 2, s2, e2, 1, 1.0, ms, valid);
-    CHECK_FALSE(valid[0]); // end tick 0
-    computeUnitTimes(nullptr, 0, s2, e2, 0, 1.0, ms, valid); // no units: no access
+    computeUnitTimes(nullptr, nullptr, 0, 1.0, ms, valid); // no units: no access
 }
 
 TEST_CASE("computeUnitTimes: an overlapped earlier unit is not counted again") {
@@ -95,10 +85,9 @@ TEST_CASE("computeUnitTimes: an overlapped earlier unit is not counted again") {
     const u64 ticks[] = {200, 1000, 1050, 210, 1080, 100};
     //                   0:vis clear 1:resolve 2:overflow 3:clear 4:histogram 5:commit
     const u32 start[] = {5, 0, 1, 2, 3};
-    const u32 end[]   = {0, 1, 2, 3, 4};
     float ms[5];
     bool  valid[5];
-    computeUnitTimes(ticks, 6, start, end, 5, 1000.0, ms, valid);
+    computeUnitTimes(ticks, start, 5, 1000.0, ms, valid);
     CHECK(ms[0] == doctest::Approx(0.1f));
     CHECK(ms[1] == doctest::Approx(0.8f));
     CHECK(ms[2] == doctest::Approx(0.05f));

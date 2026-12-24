@@ -715,7 +715,7 @@ void Engine::drainFrameReadbacks() {
     for (u32 k = 0; k < METAL_FRAMES_IN_FLIGHT; ++k) {
         const u32 slot = static_cast<u32>((context_->frameIndex() + k) % METAL_FRAMES_IN_FLIGHT);
         onSceneCounters(slot);
-        if (timestamps_) onFrameTimes(timestamps_->drain(slot));
+        if (timestamps_) onFrameTimes(timestamps_->resolve(slot));
     }
 }
 

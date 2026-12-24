@@ -517,10 +517,10 @@ TEST_CASE("GpuTimestamps: a frame recorded with a plan that was replaced is neve
     rig.record(0, marks);
     rig.record(1, marks);
     rig.configure({unitOn(GFX)});
-    CHECK_FALSE(rig.timestamps.drain(1).valid);
+    CHECK_FALSE(rig.timestamps.resolve(1).valid);
     CHECK_FALSE(rig.record(3, marks).valid);
-    CHECK(rig.timestamps.drain(0).frame == 3);
-    CHECK_FALSE(rig.timestamps.drain(0).valid); // resolved once
+    CHECK(rig.timestamps.resolve(0).frame == 3);
+    CHECK_FALSE(rig.timestamps.resolve(0).valid); // resolved once
     host_metal::failStandalone = true; // no room for the timestamps of a larger graph
     rig.configure(std::vector<rg::TimedUnit>(100, unitOn(GFX)));
     host_metal::failStandalone = false;
