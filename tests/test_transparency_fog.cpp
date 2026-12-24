@@ -733,7 +733,7 @@ TEST_CASE("F16 17 F3: --export-fog writes the three files of one frame") {
         integrated[k].transmittance  = 1.0f - 0.0625f * record;
         cells[k].extinction          = 0.01f * (record + 1.0f);
         cells[k].valid               = 1u;
-        cells[k].viewDepth           = record;
+        cells[k].worldPosition[0]    = record;
     }
     const std::filesystem::path directory = std::filesystem::path(PHOSPHOR_BINARY_DIR) / "f16-test-17" / "export";
     const std::string error               = writeFogExport(directory, p, 127u, integrated, cells);

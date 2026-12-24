@@ -1384,7 +1384,7 @@ PHOSPHOR_STATIC_ASSERT(sizeof(GPUAtmosphereParams) == 384, "GPUAtmosphereParams 
 struct GPUFogParams {
     float inverseViewProjection[16], view[16], previousViewProjection[16], previousView[16];
     u32 gridX, gridY, gridZ, maxLocalLights;
-    u32 outputWidth, outputHeight, frameIndex, viewID;
+    u32 outputWidth, outputHeight, frameIndex, reserved0;
     float nearDistance, farDistance, densityAtBase, heightFalloff;
     float albedo[3], anisotropy;
     float heightBase, maxDensity, historyWeight, positionThreshold;
@@ -1392,7 +1392,7 @@ struct GPUFogParams {
     float sunIrradiance[3], depthRelativeThreshold;
     float cameraPosition[3], timeSeconds;
     u32 lightCount, slotCount, flags, generation;
-    u32 lightRevision, previousViewID, corruption, maxHistoryAge;
+    u32 reserved1, reserved2, corruption, reserved3;
     float moonDirection[3], pad0;
     float moonIrradiance[3], pad1;
     // F15.1 (ticket 22): GPU address of the material extension buffer (per-slot texture transforms of textured emitters); 0 without one.
@@ -1411,8 +1411,8 @@ struct GPUFogParams {
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUFogParams) == 464, "GPUFogParams layout");
 struct GPUFogCell {
     float source[3], extinction; // source radiance per metre; scalar extinction m^-1
-    float worldPosition[3], viewDepth;
-    u32 viewID, generation, age, valid;
+    float worldPosition[3];
+    u32 reserved0, reserved1, generation, reserved2, valid;
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUFogCell) == 48, "GPUFogCell layout");
 struct GPUFogIntegrated { float radiance[3], transmittance; };

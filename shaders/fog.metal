@@ -3,8 +3,9 @@
 #include "renderer/fog_gi.h"
 #include "fog_lookup.h" // F16 ticket 17: fogSlice, fogIndex, fogRay and fogPrefix (moved verbatim, shared with the Transparency pass)
 
-static float3 fogPoint(uint3 cell,constant GPUFogParams& p,thread float3& ray,thread float& viewDepth) {
-    ray=fogRay(cell.xy,p);viewDepth=fogSlice((float(cell.z)+0.5f)/float(p.gridZ),p);
+static float3 fogPoint(uint3 cell,constant GPUFogParams& p,thread float3& ray) {
+    ray=fogRay(cell.xy,p);
+    const float viewDepth=fogSlice((float(cell.z)+0.5f)/float(p.gridZ),p);
     const float viewCos=max(1e-5f,-(atmoMatrix(p.view)*float4(ray,0)).z);
     return atmoVec(p.cameraPosition)+ray*(viewDepth/viewCos);
 }
@@ -47,11 +48,11 @@ static DISample fogLocalSample(float3 point,const device GPUSampledLight* lights
     proposal=(1.0f/float(p.lightCount))*(sample.delta?1.0f:sample.pdfArea);return sample;
 }
 static GPUFogCell fogCell(uint3 cell,constant GPUFogParams& p,thread float3& ray) {
-    GPUFogCell out{};float depth;const float3 point=fogPoint(cell,p,ray,depth);
-    out.worldPosition[0]=point.x;out.worldPosition[1]=point.y;out.worldPosition[2]=point.z;out.viewDepth=depth;
+    GPUFogCell out{};const float3 point=fogPoint(cell,p,ray);
+    out.worldPosition[0]=point.x;out.worldPosition[1]=point.y;out.worldPosition[2]=point.z;
     out.extinction=min(p.maxDensity,p.densityAtBase*exp(clamp(-(point.y-p.heightBase)*p.heightFalloff,-80.0f,80.0f)));
     if(p.corruption==VOLUME_CORRUPT_UNITS)out.extinction*=1000;
-    out.viewID=p.viewID;out.generation=p.generation;out.age=1;out.valid=all(isfinite(point))&&isfinite(out.extinction)&&out.extinction>=0;
+    out.generation=p.generation;out.valid=all(isfinite(point))&&isfinite(out.extinction)&&out.extinction>=0;
     return out;
 }
 // What the lights lose on the way to a cell. The cascades are those of the sun, so they shadow nothing else; a ray
@@ -147,26 +148,23 @@ kernel void fog_inject_rt(FOG_COMMON_ARGS,const device GPUInstance* instances [[
 kernel void fog_temporal(constant GPUFogParams& p [[buffer(0)]],device GPUFogCell* output [[buffer(1)]],
     const device GPUFogCell* current [[buffer(2)]],const device GPUFogCell* previous [[buffer(16)]],
     device atomic_uint* counters [[buffer(15)]],uint3 cell [[thread_position_in_grid]]) {
-    if(any(cell>=uint3(p.gridX,p.gridY,p.gridZ)))return;const uint index=fogIndex(cell,p);GPUFogCell value=current[index];bool accepted=false;
+    if(any(cell>=uint3(p.gridX,p.gridY,p.gridZ)))return;const uint index=fogIndex(cell,p);GPUFogCell value=current[index];
     if((p.flags&VOLUME_HISTORY_VALID)&&value.valid){const float3 point(value.worldPosition[0],value.worldPosition[1],value.worldPosition[2]);
         const float4 clip=atmoMatrix(p.previousViewProjection)*float4(point,1);const float oldDepth=-(atmoMatrix(p.previousView)*float4(point,1)).z;
         const float2 uv=clip.xy/max(clip.w,1e-6f)*float2(0.5f,-0.5f)+0.5f;const float z=log(max(oldDepth,p.nearDistance)/p.nearDistance)/log(p.farDistance/p.nearDistance);
-        if(clip.w>0&&all(uv>=0)&&all(uv<1)&&z>=0&&z<1){const uint3 oldCell(uint2(uv*float2(p.gridX,p.gridY)),uint(z*p.gridZ));GPUFogCell h=previous[fogIndex(oldCell,p)];
-            if(p.corruption==VOLUME_CORRUPT_HISTORY)h.generation^=1u;
+        if(clip.w>0&&all(uv>=0)&&all(uv<1)&&z>=0&&z<1){const uint3 oldCell(uint2(uv*float2(p.gridX,p.gridY)),uint(z*p.gridZ));const GPUFogCell h=previous[fogIndex(oldCell,p)];
             const float3 oldPoint(h.worldPosition[0],h.worldPosition[1],h.worldPosition[2]);
-            const bool identity=h.viewID==p.viewID&&h.generation==p.generation&&p.previousViewID==p.viewID;
-            accepted=h.valid&&(identity||p.corruption==VOLUME_CORRUPT_HISTORY)&&h.age>0&&h.age<=p.maxHistoryAge&&
-                length(oldPoint-point)<=p.positionThreshold&&abs(h.extinction-value.extinction)<=p.depthRelativeThreshold*max(value.extinction,1e-6f);
-            if(accepted){
+            const bool identity=h.generation==p.generation;
+            if(h.valid&&(identity||p.corruption==VOLUME_CORRUPT_HISTORY)&&
+                length(oldPoint-point)<=p.positionThreshold&&abs(h.extinction-value.extinction)<=p.depthRelativeThreshold*max(value.extinction,1e-6f)){
+                volumeCount(counters,6u,1u);
                 if(!identity)volumeCount(counters,2,1); // actual stale identity consumed by the negative control
                 // Current source is an importance-weighted light sample. A
                 // dark raw neighborhood can be legitimate sampling noise;
                 // clipping to its extrema systematically removes light energy.
                 // Geometry/extinction/epoch rejection still guards stale data.
-                for(uint k=0;k<3;++k)value.source[k]=volumeTemporalSource(value.source[k],h.source[k],p.historyWeight);
-                value.age=min(h.age+1,p.maxHistoryAge);}
+                for(uint k=0;k<3;++k)value.source[k]=volumeTemporalSource(value.source[k],h.source[k],p.historyWeight);}
         }
-        if(accepted)volumeCount(counters,6u,1u);
     }
     output[index]=value;
 }

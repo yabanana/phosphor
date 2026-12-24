@@ -282,7 +282,6 @@ struct AtmospherePasses::Impl {
         atmosphereAddress=lighting::upload(c,atmosphereParams);
         if(options.fog){
             graphInputs.fogUsesRt=rt&&rt->active();
-            const u32 localRevision=direct->lightRevision();
             const float fogNear=float(fog.nearDistance);
             float fogFar=float(fog.farDistance);
             if(!graphInputs.fogUsesRt){
@@ -291,8 +290,8 @@ struct AtmospherePasses::Impl {
                     throw std::logic_error("CSM fog requires a prepared positive shadow receiver extent");
                 fogFar=std::min(fogFar,std::min(coverage,120.0f));
             }
-            const VolumeSignal signal{f.scene,geometry,material,celestial.epoch,environmentEpoch,localRevision,
-                                      pipelineGeneration,std::bit_cast<u32>(fogNear),std::bit_cast<u32>(fogFar),
+            const VolumeSignal signal{f.scene,geometry,material,celestial.epoch,environmentEpoch,
+                                      direct->lightRevision(),pipelineGeneration,std::bit_cast<u32>(fogNear),std::bit_cast<u32>(fogFar),
                                       graphInputs.fogUsesRt};
             if(previousSignal!=signal){
                 previousSignal=signal;
@@ -306,19 +305,18 @@ struct AtmospherePasses::Impl {
             std::memcpy(fogParams.previousViewProjection,fogHistory.get(f.view).previousViewProjection.data(),64);
             std::memcpy(fogParams.previousView,view.fogPreviousView.data(),64);
             fogParams.materialExtensions=scene.materialExtensionsAddress();fogParams.vertexColors=scene.vertexColorsAddress();fogParams.gridX=fog.gridX;fogParams.gridY=fog.gridY;fogParams.gridZ=fog.gridZ;fogParams.maxLocalLights=fog.maxLocalLights;
-            fogParams.outputWidth=f.width;fogParams.outputHeight=f.height;fogParams.frameIndex=u32(f.index);fogParams.viewID=f.view;
+            fogParams.outputWidth=f.width;fogParams.outputHeight=f.height;fogParams.frameIndex=u32(f.index);
             fogParams.nearDistance=fogNear;fogParams.farDistance=fogFar;
             fogParams.densityAtBase=float(fog.densityAtBase);fogParams.heightBase=float(fog.heightBase);fogParams.heightFalloff=float(fog.heightFalloff);fogParams.maxDensity=float(fog.maxDensity);
             copy3(fogParams.albedo,fog.albedo);fogParams.anisotropy=float(fog.anisotropy);fogParams.historyWeight=float(fog.historyWeight);fogParams.positionThreshold=float(fog.positionThreshold);
-            fogParams.maxHistoryAge=fog.maxHistoryAge;fogParams.depthRelativeThreshold=float(fog.depthRelativeThreshold);fogParams.maxTraceDistance=1e6f;
+            fogParams.depthRelativeThreshold=float(fog.depthRelativeThreshold);fogParams.maxTraceDistance=1e6f;
             copy3(fogParams.cameraPosition,camera);
             fogParams.timeSeconds=float(celestial.seconds);
             copy3(fogParams.sunDirection,celestial.sunDirection);copy3(fogParams.sunIrradiance,celestial.sunIrradiance);
             copy3(fogParams.moonDirection,celestial.moonDirection);copy3(fogParams.moonIrradiance,celestial.moonIrradiance);
             fogParams.slotCount=scene.buffers().slotCapacity();
             fogParams.lightCount=direct->lightCount();
-            fogParams.lightRevision=localRevision;
-            fogParams.generation=u32(fogDecision.generation);fogParams.previousViewID=f.view;
+            fogParams.generation=u32(fogDecision.generation);
             fogParams.flags=(!fogDecision.reset?VOLUME_HISTORY_VALID:0u)|
                             (graphInputs.fogUsesRt?VOLUME_SHADOW_RT:fogReadsCascades()?VOLUME_SHADOW_CSM:0u)|
                             (gi?VOLUME_ENABLE_GI:0u)|(fogParams.lightCount?VOLUME_ENABLE_LOCAL_LIGHTS:0u);
