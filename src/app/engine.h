@@ -5,6 +5,7 @@
 #include "options/launch_options.h"
 #include "renderer/blend_gate.h"
 #include "diagnostics/tracy_gpu.h"
+#include "platform/metal/display_output.h"
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/gpu_timestamps.h"
 #include "imgui/ui_panels.h"
@@ -298,8 +299,7 @@ private:
     u64 sceneEpoch_ = 0;
     float dynamicScale_ = 1.0f;
     u32 renderBackingWidth_ = 0, renderBackingHeight_ = 0;
-    float displayHeadroom_ = 1.0f, displayPotentialHeadroom_ = 1.0f;
-    bool displayEDR_ = false;
+    DisplayOutputInfo display_;
     std::unique_ptr<MetalTextureManager> textures_;
     std::unique_ptr<ImGuiRenderer>       imguiRenderer_;
     std::unique_ptr<GpuTimestamps>       timestamps_;  // F4.1 (null with --no-gpu-timing)

@@ -904,9 +904,9 @@ void Engine::fillModuleReport(BenchReport& report) const {
         r.workerFailures = TemporalWorker::failureCount();
         r.autoExposure = bool(post_) && options_.autoExposure;
         r.exposure = post_ ? post_->lastExposure() * post_->manualExposure() : settings_.exposure;
-        r.edr = displayEDR_;
-        r.headroom = displayHeadroom_;
-        r.potentialHeadroom = displayPotentialHeadroom_;
+        r.edr = display_.edr;
+        r.headroom = display_.headroom;
+        r.potentialHeadroom = display_.potentialHeadroom;
         if (post_) {
             r.temporalFrames = post_->temporalFrames();
             r.nativeFrames = post_->fallbackFrames();
@@ -1463,12 +1463,8 @@ bool Engine::frame(float dt) {
     frameStats_->update(*timer_, context_->lastGpuMs());
 
     context_->layer()->setDisplaySyncEnabled(settings_.vsync);
-    if (post_ && (presentedFrames_ % 30 == 0 || displayHeadroom_ <= 1.0f)) {
-        const auto display = configureDisplayOutput(host_.window, context_->layer(), options_.displayOutput);
-        displayHeadroom_ = display.headroom;
-        displayPotentialHeadroom_ = display.potentialHeadroom;
-        displayEDR_ = display.edr;
-    }
+    if (post_ && (presentedFrames_ % 30 == 0 || display_.headroom <= 1.0f))
+        display_ = configureDisplayOutput(host_.window, context_->layer(), options_.displayOutput);
 
     // --- Render ------------------------------------------------------------
     MetalContext::Frame frame;
@@ -1562,7 +1558,7 @@ bool Engine::frame(float dt) {
                                     (options_.settledReference > 1 && referenceStart) ||
                                     visibility_->needsPoseReset(currentView_, store_->instances().size_bytes()),
                                 history().sceneTime > 0 ? static_cast<float>(sceneTime_ - history().sceneTime) : dt,
-                                effectiveExposure, displayHeadroom_);
+                                effectiveExposure, display_.headroom);
         if (!temporal.historyValid && hizHistory().valid) {
             hizRegistry_.invalidate(currentView_,post_->histories().get(currentView_).resetReason);
         }
