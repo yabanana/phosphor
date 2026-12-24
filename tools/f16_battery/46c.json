@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "54018edba324d5844a2cbff816b93e0e7ec3abc884c82c23ed7225b5a9308ee9",
+  "procedure_sha256": "80e3af43d43701757a0b049900148639016690d42c1fa60cfd93b97db11b5851",
   "gates": {},
   "steps": [
     {
@@ -982,7 +982,7 @@
       "row": 18,
       "type": "patch-run",
       "patch": "tools/f16_battery/patches/09a.d3.patch",
-      "patch_sha256": "5d44892a8a9c9e83ca8ba085486ae7a0883afea31329ce6d9501a7cb1cbb10e7",
+      "patch_sha256": "2cd40988c5b6dfa429453b67df44e0879cfafce24d568cc6372b9e2199e43ffc",
       "base": "root",
       "run": {
         "type": "command",
@@ -1016,7 +1016,7 @@
       "row": 18,
       "type": "patch-run",
       "patch": "tools/f16_battery/patches/09b1.f3.patch",
-      "patch_sha256": "5d44892a8a9c9e83ca8ba085486ae7a0883afea31329ce6d9501a7cb1cbb10e7",
+      "patch_sha256": "2cd40988c5b6dfa429453b67df44e0879cfafce24d568cc6372b9e2199e43ffc",
       "base": "root",
       "run": {
         "type": "command",
@@ -1371,7 +1371,7 @@
       "row": 18,
       "type": "patch-run",
       "patch": "tools/f16_battery/patches/33b.c2.patch",
-      "patch_sha256": "e89c4e20ae34f6499ff92c0460b61e0a28b08ddf7caec011c077ae70a6a1936f",
+      "patch_sha256": "9996d426a051deaf45d81f993564ef873c59be86acf4ba9b9b17323aef0cbe90",
       "base": "root",
       "run": {
         "type": "f16-run",
@@ -4213,7 +4213,7 @@
       "type": "patch-run",
       "base": "root",
       "patch": "tools/f16_battery/patches/OIT5.drop-drawable-nofull.patch",
-      "patch_sha256": "ea4390658e5f0d237f9c70f88d1028bc4682bed63ee9d61c05c779ac064f7e5b",
+      "patch_sha256": "5cef959287ee8b439f7e69810d43f0701a2c8a4f803685aaaa8946cc954393ca",
       "run": {
         "type": "command",
         "argv": [
