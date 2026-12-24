@@ -29,6 +29,7 @@ RUNNERS = {
     "f7_f8_check.py --build {DIR} --out {OUT}": 1,
     "f9_check.py --build {DIR} --out {OUT} --only native-bench1": 1,
     "f10_f12_check.py --app {BIN} --output {OUT} --run --only f11_brute": 1,
+    "f10_quality.py --app {BIN} --output {OUT} --run --only oracle_rt": WAITS,
     "f13_f14_check.py --binary {BIN} --out {OUT} --run --only mirror-ssr --source-root {DIR}": 1,
     "f13_ao_temporal_check.py --binary {BIN} --out {OUT} --run --source-root {DIR}": 1,
     "f15_aniso_lobe_check.py --run --binary {BIN} --out {OUT}": WAITS,
@@ -71,7 +72,9 @@ RUNNERS = {
     "graph_select.py --app {BIN} --candidates {PLANS} --scenarios 0 --work {OUT}": WAITS,
     "metalfx_isolation_bench.py --build {DIR} --out {OUT}": WAITS,
     "metalfx_lifetime_check.py --build {DIR} --out {OUT}": WAITS,
+    "metalfx_protocol_check.py --app {BIN} --out {OUT}": WAITS,
     "overflow_check.py f15_subsurface_overflow_check {BIN} {OUT}": 3,
+    "refactor_identity.py run {BIN} {OUT}": WAITS,
 }
 # The other runners that do not wait look for GPU processes again before each job of their hold.
 ONE_JOB_PER_HOLD = ("f13_ao_temporal_check.py", "f15_corpus.py", "f15_thin_gi_back_check.py --run --harvest")
@@ -95,13 +98,14 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 class Machine:
     """A lock file, a process list and a fake renderer in a folder of their own."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, sources):
         self.lock, self.ps, self.mark = folder / "gpu.lock", folder / "ps.txt", folder / "started"
         self.ps.write_text("")
         renderer = folder / "build" / "phosphor"
         renderer.parent.mkdir()
         renderer.write_text(f"#!/bin/sh\ntouch '{self.mark}'\necho 'EXIT 9'\nexit 9\n")
         renderer.chmod(0o755)
+        (renderer.parent / "CMakeCache.txt").write_text(f"CMAKE_BUILD_TYPE:STRING=Release\nCMAKE_HOME_DIRECTORY:INTERNAL={sources}\n")
         gltf, corpus = folder / "scene.gltf", folder / "corpus"
         gltf.write_text("{}")
         for model in ("ToyCar", "ABeautifulGame"):
@@ -136,10 +140,18 @@ class Machine:
 
 
 class Runners(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.sources = folder.name  # the commit that refactor_identity records
+        for words in ("init -q", "-c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m empty"):
+            subprocess.run(["git", "-C", cls.sources, *words.split()], check=True)
+
     def machine(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        return Machine(pathlib.Path(folder.name))
+        return Machine(pathlib.Path(folder.name), self.sources)
 
     def each(self, situation, lines=RUNNERS):
         with concurrent.futures.ThreadPoolExecutor(8) as pool:

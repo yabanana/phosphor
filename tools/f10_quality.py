@@ -19,6 +19,7 @@ from pathlib import Path
 import re
 import sys
 
+import gpu_lock
 from run_checked import run_checked
 from f10_f12_check import CHECK, UNRELATED_ERROR, VALIDATION_ENV, expected_checks, file_record, integer, option, save_manifest
 
@@ -420,8 +421,9 @@ def main():
         import numpy  # Existing environment only; fail before GPU work if absent.
         for job in planned:
             folder=out/job['name'];folder.mkdir();job['state']='RUNNING';save_manifest(out/'manifest.json',manifest)
-            status=run_checked(job['argv'],folder/'run.log',expected=job['expected_exit'],timeout=args.timeout,
-                               required=(r'^LIGHTING check frame \d+ \| PASS$',),env={**os.environ,**VALIDATION_ENV})
+            with gpu_lock.hold():
+                status=run_checked(job['argv'],folder/'run.log',expected=job['expected_exit'],timeout=args.timeout,
+                                   required=(r'^LIGHTING check frame \d+ \| PASS$',),env={**os.environ,**VALIDATION_ENV})
             job['execution']=status
             report=json.loads((folder/'report.json').read_text())
             errors=functional(job,status,(folder/'run.log').read_text(errors='replace'),report)

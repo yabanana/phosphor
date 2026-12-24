@@ -232,7 +232,8 @@ class Run(Fixture):
 
     def run_cases(self, out="out", cwd=None, **environment):
         return subprocess.run([sys.executable, "-I", str(TOOL), "run", str(self.binary), self.repo / out, "--cases", self.repo / "cases.json"],
-                              cwd=cwd or self.repo, capture_output=True, text=True, env={**os.environ, **environment})
+                              cwd=cwd or self.repo, capture_output=True, text=True,
+                              env={**os.environ, "F16_GPU_LOCK_FILE": str(self.repo / "gpu.lock"), "F16_GPU_LOCK_PS_FILE": os.devnull, **environment})
 
     def test_two_runs_give_identical_folders(self):
         for out in ("one", "two"):

@@ -5,8 +5,8 @@
   refactor_identity.py compare BASE NEW [--flip-byte]
   refactor_identity.py freeze NEW --ticket ID [--changed NAME ...]
 
-Only run starts the renderer, one case at a time; wrap it in tools/gpu_lock.py.  It records the HEAD of the source tree
-that CMakeCache.txt beside BINARY names.  Nothing in the binary names its commit: build it at that HEAD first.
+Only run starts the renderer; each case waits for the GPU lock.  It records the HEAD of the source tree that
+CMakeCache.txt beside BINARY names.  Nothing in the binary names its commit: build it at that HEAD first.
 OUT must not exist.  A cases file is a JSON list of entries like those of CASES.  Run from the checkout of the candidate:
 git and the manifest are read from the current directory.  The candidate is one commit on top of the branch it will join
 (squash or merge commit), so its first parent is the revision it started from.
@@ -28,6 +28,7 @@ import tempfile
 
 TOOLS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
+import gpu_lock  # noqa: E402
 from run_checked import run_checked  # noqa: E402
 
 MANIFEST = pathlib.Path(".scratch/refactoring/baseline/manifest.json")
@@ -175,7 +176,8 @@ def run(args):
             "layers": {name: os.environ[name] for name in LAYER_VARIABLES if name in os.environ}}
     out.mkdir(parents=True)  # files of an earlier capture would enter the comparison
     for case in cases:
-        failure = run_case(binary, case, out / case["name"])
+        with gpu_lock.hold():
+            failure = run_case(binary, case, out / case["name"])
         if failure:
             print(f"{case['name']}: {failure}")
             return 1
