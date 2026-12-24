@@ -56,13 +56,14 @@ RtTlasAction RtScene::updateTlas(u32 slot, u32 capacity, u64 frame, u32 rebuildE
     return RtTlasAction::Build;
 }
 
-void RtScene::collectRetired(u64 framesDone, std::vector<u64>& out) {
-    out.clear();
+std::vector<u64> RtScene::collectRetired(u64 framesDone) {
+    std::vector<u64> out;
     std::erase_if(retired_, [&](const Retired& old) {
         const bool done = old.frame < framesDone;
         if (done) out.push_back(old.resourceID);
         return done;
     });
+    return out;
 }
 
 } // namespace phosphor

@@ -3,14 +3,6 @@
 
 using namespace phosphor;
 
-namespace {
-std::vector<u64> collect(RtScene& scene, u64 framesDone) {
-    std::vector<u64> ids;
-    scene.collectRetired(framesDone, ids);
-    return ids;
-}
-} // namespace
-
 TEST_CASE("RT lifecycle plans compaction, refit and rebuild in priority order") {
     RtScene scene(3);
     scene.add(100, 4096);
@@ -122,9 +114,9 @@ TEST_CASE("RT retired structure is released once its retirement frame is done") 
     scene.replace(0, 101, 2); // The copies read the old structures in frame 2.
     scene.replace(1, 201, 2);
     CHECK(scene.updateTlas(2, 10, 2, 0) == RtTlasAction::Build);
-    CHECK(collect(scene, 2).empty()); // Frames 0 and 1 are done.
-    CHECK(collect(scene, 3) == std::vector<u64>{100, 200});
-    CHECK(collect(scene, 3).empty());
+    CHECK(scene.collectRetired(2).empty()); // Frames 0 and 1 are done.
+    CHECK(scene.collectRetired(3) == std::vector<u64>{100, 200});
+    CHECK(scene.collectRetired(3).empty());
     // Slots 0 and 1 still hold a TLAS over the old structures: no frame can trace one before rebuilding it.
     CHECK(scene.updateTlas(0, 10, 3, 0) == RtTlasAction::Build);
     CHECK(scene.updateTlas(1, 10, 4, 0) == RtTlasAction::Build);
@@ -136,8 +128,8 @@ TEST_CASE("RT retirement in frame zero waits for its completion") {
     scene.add(1, 4096);
     scene.queueCompaction(0, 1024, scene.mesh(0).version);
     scene.replace(0, 2, 0);
-    CHECK(collect(scene, 0).empty());
-    CHECK(collect(scene, 1) == std::vector<u64>{1});
+    CHECK(scene.collectRetired(0).empty());
+    CHECK(scene.collectRetired(1) == std::vector<u64>{1});
 }
 
 TEST_CASE("RT registry enforces ownership and valid sizes") {
@@ -152,6 +144,6 @@ TEST_CASE("RT registry enforces ownership and valid sizes") {
     CHECK_THROWS((void)scene.updateTlas(1, 1, 0, 0));
     scene.replace(0, 2, 1);
     CHECK_THROWS(scene.add(1, 4096)); // A retired ID is still owned.
-    CHECK(collect(scene, 2) == std::vector<u64>{1});
+    CHECK(scene.collectRetired(2) == std::vector<u64>{1});
     CHECK_NOTHROW(scene.add(1, 4096));
 }

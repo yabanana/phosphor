@@ -46,8 +46,9 @@ public:
     // What brings the slot's TLAS, of nonzero capacity, up to date with the BLAS
     // table of this frame. No earlier frame of the slot may still be in flight.
     [[nodiscard]] RtTlasAction updateTlas(u32 slot, u32 capacity, u64 frame, u32 rebuildEvery);
-    // framesDone counts the frames completed on ALL queues, not just encoded.
-    void collectRetired(u64 framesDone, std::vector<u64>& resourceIDs);
+    // The resources to release; framesDone counts the frames completed on ALL
+    // queues, not just encoded.
+    [[nodiscard]] std::vector<u64> collectRetired(u64 framesDone);
 
     [[nodiscard]] std::span<const RtBlasRecord> meshes() const { return meshes_; }
     [[nodiscard]] const RtBlasRecord& mesh(u32 index) const { return meshes_.at(index); }

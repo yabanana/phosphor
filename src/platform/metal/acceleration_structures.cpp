@@ -110,7 +110,6 @@ struct AccelerationStructures::Impl {
     std::vector<GPURtMesh> meshTable;
     std::vector<Blas> blases;
     std::unordered_map<u64, MTL::AccelerationStructure*> resources;
-    std::vector<u64> retired;
     std::vector<Maintenance> maintenance;
     std::vector<VertexUpdate> vertexUpdates, pendingVertexUpdates;
     std::array<FrameSet, METAL_FRAMES_IN_FLIGHT> frames{};
@@ -201,7 +200,7 @@ struct AccelerationStructures::Impl {
         for (auto& [id, as] : resources) context.memory().release(as, kCategory);
         resources.clear();
         for (auto& b : blases) if (b.descriptor) b.descriptor->release();
-        blases.clear(); meshTable.clear(); retired.clear(); maintenance.clear(); vertexUpdates.clear(); pendingVertexUpdates.clear();
+        blases.clear(); meshTable.clear(); maintenance.clear(); vertexUpdates.clear(); pendingVertexUpdates.clear();
         release(indexBuffer);
         release(maintenanceScratch);
         maintenanceScratchCapacity = 0;
@@ -528,8 +527,7 @@ struct AccelerationStructures::Impl {
                 ledger.queueCompaction(mesh, static_cast<const u64*>(f.querySizes->contents())[mesh], version);
             f.accounted = true;
         }
-        ledger.collectRetired(value, retired); // Every RT pass is on graphics.
-        for (const u64 id : retired) {
+        for (const u64 id : ledger.collectRetired(value)) { // Every RT pass is on graphics.
             context.memory().release(resources.at(id), kCategory);
             resources.erase(id);
         }
