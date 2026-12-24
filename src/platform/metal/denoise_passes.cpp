@@ -14,7 +14,6 @@
 #include <cstdlib>
 #include <string>
 #include <limits>
-#include <optional>
 #include <sstream>
 #include <stdexcept>
 namespace phosphor {
@@ -50,7 +49,7 @@ struct DenoisePasses::Impl {
     std::array<std::array<bool,Signals>,METAL_FRAMES_IN_FLIGHT> activeSignals{}; // of the frame in the slot, by DENOISE_SIGNAL_*
     struct Signal {
         HistoryRegistry history;ViewHistories<MTL::Buffer*> views;
-        std::array<std::optional<u64>,HistoryRegistry::MaxViews> writtenEpoch{}; // the signal epoch of the frame that wrote each history
+        std::array<u64,HistoryRegistry::MaxViews> writtenEpoch{}; // the signal epoch of the frame that wrote each history
         u64 capacity=0;bool endpoint=false; // of every buffer in `views`: its pixels, and whether the endpoint extension follows them
         GPUDenoiseParams params{};MTL::GPUAddress address=0;
         std::array<MTL::GPUAddress,MaxAtrous> atrousAddress{};
