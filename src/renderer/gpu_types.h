@@ -899,7 +899,7 @@ PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowSurface) == 48, "GPUShadowSurface layout"
 struct GPUShadowHistory {
     float position[3], visibility;        // visibility = the luminance of the RGB transmittance (the variance estimator's scalar)
     float geometricNormal[3], secondMoment;
-    u32 slot, generation, samples, pad0;  // samples = 0: nothing was observed, and the record matches no surface
+    u32 slot, generation, samples, pad0;  // samples = 0: the pixel had no surface, and the record matches none
     float transmittance[3], pad1;         // the temporal mean of the RGB transmittance (= visibility on each channel without glass)
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowHistory) == 64, "GPUShadowHistory layout");

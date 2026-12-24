@@ -677,7 +677,7 @@ static void shadowTemporalImpl(constant GPUShadowParams& p,
     const float3 raw3=saturate(raw.read(pixel).xyz);
     const float value=(raw3.x==raw3.y&&raw3.y==raw3.z)?raw3.x:dot(raw3,float3(0.2126f,0.7152f,0.0722f));
     History h{}; h.visibility=value; h.secondMoment=value*value; shadowHistoryTransmittance(h,raw3);
-    h.slot=s.slot; h.generation=s.generation; h.samples=s.valid && (p.flags&SHADOW_FLAG_LIGHT_VALID);
+    h.slot=s.slot; h.generation=s.generation; h.samples=s.valid;
     for(uint k=0;k<3;++k) { h.position[k]=s.position[k]; h.geometricNormal[k]=s.geometricNormal[k]; }
     bool accepted=false;
     if(s.valid && (p.flags&SHADOW_FLAG_HISTORY_VALID)) {
