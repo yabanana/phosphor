@@ -37,6 +37,9 @@ public:
     void add(u64 resourceID, u64 bytes);
     // New vertices for a mesh; a refit cannot express a topology change.
     void request(u32 mesh, bool rebuild);
+    // The work that is due; a compaction only when `compact`. The caller serves
+    // each item with replace or markRefitted before the next request for its
+    // mesh: a request in between would be lost.
     void plan(bool compact, std::vector<RtWork>& out) const;
 
     // A built or compacted AS takes the place of the mesh's current one.
