@@ -21,7 +21,7 @@ namespace {
 
 bool parseArgs(std::vector<const char*> args, LaunchOptions& out, std::string& error) {
     args.insert(args.begin(), "phosphor");
-    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), out, error);
 }
 
 /// The report the engine builds for `args`, with the acceleration structures serving the frame under --rt on unless `rtActive` is false.

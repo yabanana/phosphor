@@ -273,7 +273,7 @@ bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& e
     std::vector<const char*> argv;
     argv.reserve(args.size());
     for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), out, error);
 }
 
 std::vector<std::string> rigBase(const std::string& scene, const std::string& frames, const std::string& warmup, const std::string& n,

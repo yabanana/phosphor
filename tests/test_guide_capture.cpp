@@ -41,7 +41,7 @@ bool parseLine(const std::string& line, LaunchOptions& out, std::string& error) 
     std::vector<const char*> argv;
     argv.reserve(args.size());
     for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), out, error);
 }
 
 LaunchOptions parseOk(const std::string& line) {

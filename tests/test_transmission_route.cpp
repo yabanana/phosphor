@@ -181,7 +181,7 @@ std::string damage(const std::string& code, const std::string& from, const std::
 
 bool parseArgs(std::vector<const char*> args, LaunchOptions& out, std::string& error) {
     args.insert(args.begin(), "phosphor");
-    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), out, error);
 }
 
 constexpr u32 FEATURE = MATERIAL_FEATURE_TRANSMISSION << MATERIAL_FEATURE_SHIFT;

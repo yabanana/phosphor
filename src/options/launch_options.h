@@ -340,9 +340,7 @@ struct LaunchOptions {
 };
 
 /// Parse argv into `out`.  Returns false and sets `error` on malformed input.
-/// `benchCount` bounds the accepted --bench values.
-bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
-                        LaunchOptions& out, std::string& error);
+bool parseLaunchOptions(int argc, const char* const* argv, LaunchOptions& out, std::string& error);
 
 /// Every option with its value and description, as `--help` prints it.
 [[nodiscard]] std::string launchOptionsHelp();

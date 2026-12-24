@@ -167,7 +167,7 @@ float Engine::renderScale() const {
 
 Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     std::string error;
-    if (!parseLaunchOptions(argc, argv, testBenchCount(), options_, error)) {
+    if (!parseLaunchOptions(argc, argv, options_, error)) {
         throw std::runtime_error("Invalid arguments: " + error);
     }
     settings_.vsync = options_.vsync;

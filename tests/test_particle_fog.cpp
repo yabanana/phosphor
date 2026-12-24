@@ -188,7 +188,7 @@ bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& e
     std::vector<const char*> argv;
     argv.reserve(args.size());
     for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), out, error);
 }
 
 // The fixtures name their seeds; a function parameter keeps the fixed sequence reproducible.

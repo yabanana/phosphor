@@ -243,7 +243,7 @@ bool parseArgs(const Args& args, LaunchOptions& out, std::string& error) {
     argv.reserve(args.size() + 1);
     argv.push_back("phosphor");
     for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), out, error);
 }
 
 // --- the store fixtures (copies of tests/test_transmission_route.cpp's World and RigWorld) -----------------------------------------

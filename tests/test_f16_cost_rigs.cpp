@@ -39,7 +39,7 @@ bool parseCostArgs(std::vector<std::string> args, LaunchOptions& out, std::strin
     std::vector<const char*> argv;
     argv.reserve(args.size());
     for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), out, error);
 }
 
 constexpr double kPi = 3.14159265358979323846;

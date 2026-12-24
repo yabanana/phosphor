@@ -50,7 +50,7 @@ inline bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::st
     std::vector<const char*> argv;
     argv.reserve(args.size());
     for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), out, error);
 }
 
 // The engine's camera (Camera(radians(60), aspect, 0.05)), aimed as Engine::aimCamera.

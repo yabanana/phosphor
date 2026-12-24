@@ -20,7 +20,7 @@ namespace {
 
 bool parse(std::vector<const char*> args, LaunchOptions& out, std::string& error) {
     args.insert(args.begin(), "phosphor");
-    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), out, error);
 }
 
 } // namespace
@@ -67,13 +67,13 @@ TEST_CASE("rf.76.help: the placeholder, the refusal and the reader of a choice n
         CAPTURE(option.name);
         LaunchOptions out;
         std::string   refusal(option.refusal);
-        REQUIRE(option.store(out, "?", 8, refusal) == Read::Rejected);
+        REQUIRE(option.store(out, "?", refusal) == Read::Rejected);
         const std::string_view lead = refusal.find("expected ") != std::string::npos ? "expected " : "must be ";
         REQUIRE(refusal.find(lead) != std::string::npos);
         CHECK(wordsOf(refusal.substr(refusal.find(lead) + lead.size())) == wordsOf(std::string(option.value)));
         for (std::string word : wordsOf(std::string(option.value))) {
             if (word == "shuffle:N") word = "shuffle:1";
-            CHECK(option.store(out, word, 8, refusal) == Read::Ok);
+            CHECK(option.store(out, word, refusal) == Read::Ok);
         }
     }
 }
@@ -2118,14 +2118,14 @@ TEST_CASE("F16-B0 --debug-shader-log refuses shader hot reload") {
     std::string err;
     LaunchOptions o;
     const char* withReload[] = {"phosphor", "--debug-shader-log", "--debug-hot-reload", "/tmp/x"};
-    CHECK_FALSE(parseLaunchOptions(4, withReload, 8, o, err));
+    CHECK_FALSE(parseLaunchOptions(4, withReload, o, err));
     CHECK(err.find("--debug-shader-log") != std::string::npos);
     LaunchOptions o2;
     const char* withDir[] = {"phosphor", "--debug-shader-log", "--shader-dir", "/tmp/x"};
-    CHECK_FALSE(parseLaunchOptions(4, withDir, 8, o2, err));
+    CHECK_FALSE(parseLaunchOptions(4, withDir, o2, err));
     LaunchOptions o3;
     const char* alone[] = {"phosphor", "--debug-shader-log"};
-    CHECK(parseLaunchOptions(2, alone, 8, o3, err));
+    CHECK(parseLaunchOptions(2, alone, o3, err));
 }
 
 

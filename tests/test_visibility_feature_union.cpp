@@ -1072,7 +1072,7 @@ TEST_CASE("F16.46 (WP UNION): --debug-pipeline-delay-scope union selects the fea
     const auto parse = [](std::vector<const char*> args, LaunchOptions& out, std::string& error) {
         args.insert(args.begin(), "phosphor");
         out = LaunchOptions{};
-        return parseLaunchOptions(static_cast<int>(args.size()), args.data(), 8, out, error);
+        return parseLaunchOptions(static_cast<int>(args.size()), args.data(), out, error);
     };
     LaunchOptions o;
     std::string error;
@@ -1130,7 +1130,7 @@ TEST_CASE("F16 R7 residual review: expediteAll exempts only the entries that exi
     const auto parse = [](std::vector<const char*> args, std::string& error) {
         args.insert(args.begin(), "phosphor");
         LaunchOptions out;
-        return parseLaunchOptions(static_cast<int>(args.size()), args.data(), 8, out, error);
+        return parseLaunchOptions(static_cast<int>(args.size()), args.data(), out, error);
     };
     std::string error;
     CHECK(parse({"--debug-pipeline-delay", "3"}, error));
@@ -1139,9 +1139,9 @@ TEST_CASE("F16 R7 residual review: expediteAll exempts only the entries that exi
     {   // F16 R7 (ras-volume-toggle@deferral): a TEST switch, off by default, compatible with --pipeline-sync (the rig's control)
         const char* argv[] = {"phosphor", "--debug-route-depth-unheld", "--pipeline-sync"};
         LaunchOptions on, off;
-        CHECK(parseLaunchOptions(3, argv, 8, on, error));
+        CHECK(parseLaunchOptions(3, argv, on, error));
         CHECK(on.debugRouteDepthUnheld);
-        CHECK(parseLaunchOptions(1, argv, 8, off, error));
+        CHECK(parseLaunchOptions(1, argv, off, error));
         CHECK_FALSE(off.debugRouteDepthUnheld);
     }
     CHECK_FALSE(parse({"--debug-pipeline-delay", "3", "--pipeline-sync"}, error));

@@ -528,7 +528,7 @@ TEST_CASE("F16 06: the committed version-1 overrides fixture gives equal results
 namespace {
 bool parseArgs(std::vector<const char*> args, LaunchOptions& out, std::string& error) {
     args.insert(args.begin(), "phosphor");
-    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), out, error);
 }
 } // namespace
 

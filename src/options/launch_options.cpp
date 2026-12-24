@@ -5,6 +5,7 @@
 #include "testbench/lighting_validation.h"
 #include "testbench/reflection_validation.h"
 #include "testbench/scenario_catalogue.h"
+#include "testbench/testbench.h"
 
 #include <algorithm>
 #include <cmath>
@@ -119,11 +120,11 @@ const char* overlayName(OverlayMode mode) { return nameOf(kOverlays, mode); }
 
 namespace {
 
-Read storeBench(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
+Read storeBench(LaunchOptions& out, std::string_view value, std::string& refusal) {
     const auto bench = readU32(value);
     if (!bench) return Read::NotInteger;
-    if (*bench < 1 || *bench > static_cast<u32>(benchCount)) {
-        refusal = "--bench: expected 1.." + std::to_string(benchCount);
+    if (*bench < 1 || *bench > static_cast<u32>(testBenchCount())) {
+        refusal = "--bench: expected 1.." + std::to_string(testBenchCount());
         return Read::Rejected;
     }
     out.bench = static_cast<int>(*bench) - 1;
@@ -131,88 +132,71 @@ Read storeBench(LaunchOptions& out, std::string_view value, int benchCount, std:
 }
 
 // The benches --switch-every visits, in order and cyclically, 1-based like --bench.
-Read storeSwitchSequence(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
-    out.switchSequence.clear();
-    size_t begin = 0;
-    while (begin <= value.size()) {
-        size_t end = value.find(',', begin);
-        if (end == std::string_view::npos) end = value.size();
-        const auto bench = readU32(value.substr(begin, end - begin));
-        if (!bench || *bench < 1 || *bench > static_cast<u32>(benchCount)) {
-            refusal = "--switch-sequence: expected a comma list of benches 1.." + std::to_string(benchCount);
-            return Read::Rejected;
-        }
-        out.switchSequence.push_back(*bench - 1);
-        begin = end + 1;
+Read storeSwitchSequence(LaunchOptions& out, std::string_view value, std::string& refusal) {
+    std::vector<u32> benches = readList<readU32>(value, ',');
+    if (benches.empty() || std::ranges::min(benches) < 1 || std::ranges::max(benches) > static_cast<u32>(testBenchCount())) {
+        refusal = "--switch-sequence: expected a comma list of benches 1.." + std::to_string(testBenchCount());
+        return Read::Rejected;
     }
+    for (u32& bench : benches) --bench;
+    out.switchSequence = std::move(benches);
     return Read::Ok;
 }
 
-Read storeScenarioSize(LaunchOptions& out, std::string_view value, int, std::string&) {
-    const size_t x      = value.find('x');
-    const auto   width  = x == std::string_view::npos ? std::nullopt : readU32(value.substr(0, x));
-    const auto   height = width ? readU32(value.substr(x + 1)) : std::nullopt;
-    if (!width || !height || *width < 64 || *height < 64 || *width > 16384 || *height > 16384) return Read::Rejected;
-    out.scenarioWidth  = *width;
-    out.scenarioHeight = *height;
+// WxH, both in 64..Max.
+template <auto Width, auto Height, u32 Max>
+Read storeSize(LaunchOptions& out, std::string_view value, std::string&) {
+    const auto size = readList<readU32>(value, 'x');
+    if (size.size() != 2 || std::ranges::min(size) < 64 || std::ranges::max(size) > Max) return Read::Rejected;
+    out.*Width  = size[0];
+    out.*Height = size[1];
     return Read::Ok;
 }
 
-Read storeScenarioWork(LaunchOptions& out, std::string_view value, int, std::string&) {
+Read storeScenarioWork(LaunchOptions& out, std::string_view value, std::string&) {
     const auto work = readFloat(value);
     if (!work || !(*work > 0.0f) || *work > 64.0f) return Read::Rejected;
     out.scenarioWork = *work;
     return Read::Ok;
 }
 
-Read storeCaptureOver(LaunchOptions& out, std::string_view value, int, std::string&) {
+Read storeCaptureOver(LaunchOptions& out, std::string_view value, std::string&) {
     const auto ms = readFloat(value);
     if (!ms || !(*ms > 0.0f)) return Read::Rejected;
     out.gpuCaptureOverMs = *ms;
     return Read::Ok;
 }
 
-Read storeReferenceScale(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
-    const Read read = count<&LaunchOptions::referenceScale>(out, value, benchCount, refusal);
+Read storeReferenceScale(LaunchOptions& out, std::string_view value, std::string& refusal) {
+    const Read read = count<&LaunchOptions::referenceScale>(out, value, refusal);
     const u32  n    = out.referenceScale;
     if (read != Read::Ok) return read;
     return n == 1 || n == 2 || n == 4 || n == 8 ? Read::Ok : Read::Rejected;
 }
 
-Read storeTransmittanceDivisor(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
-    const Read read = count<&LaunchOptions::shadowTransmittanceDivisor>(out, value, benchCount, refusal);
+Read storeTransmittanceDivisor(LaunchOptions& out, std::string_view value, std::string& refusal) {
+    const Read read = count<&LaunchOptions::shadowTransmittanceDivisor>(out, value, refusal);
     const u32  n    = out.shadowTransmittanceDivisor;
     if (read != Read::Ok) return read;
     return n == 1 || n == 2 || n == 4 ? Read::Ok : Read::Rejected;
 }
 
-Read storeGiAnchor(LaunchOptions& out, std::string_view value, int, std::string&) {
-    const std::string text(value);
-    const char*       next = text.c_str();
-    for (u32 i = 0; i < 3; ++i) {
-        char* end       = nullptr;
-        out.giAnchor[i] = std::strtof(next, &end);
-        if (end == next || !std::isfinite(out.giAnchor[i]) || (i < 2 ? *end != ',' : *end != 0)) return Read::Rejected;
-        next = end + 1;
-    }
+Read storeGiAnchor(LaunchOptions& out, std::string_view value, std::string&) {
+    const auto anchor = readList<readFloat>(value, ',');
+    if (anchor.size() != 3) return Read::Rejected;
+    std::ranges::copy(anchor, out.giAnchor);
     out.giProbeAnchor = true;
     return Read::Ok;
 }
 
-Read storeGiGrid(LaunchOptions& out, std::string_view value, int, std::string&) {
-    size_t start = 0;
-    for (u32 i = 0; i < 3; ++i) {
-        const size_t end  = value.find('x', start);
-        const auto   size = readU32(value.substr(start, end == std::string_view::npos ? value.size() - start : end - start));
-        if (size) out.giGrid[i] = *size;
-        const bool separated = i < 2 ? end != std::string_view::npos : end == std::string_view::npos;
-        if (!size || *size < 2 || *size > 32 || !separated) return Read::Rejected;
-        start = end + 1;
-    }
+Read storeGiGrid(LaunchOptions& out, std::string_view value, std::string&) {
+    const auto grid = readList<readU32>(value, 'x');
+    if (grid.size() != 3 || std::ranges::min(grid) < 2 || std::ranges::max(grid) > 32) return Read::Rejected;
+    std::ranges::copy(grid, out.giGrid);
     return Read::Ok;
 }
 
-Read storeFogGrid(LaunchOptions& out, std::string_view value, int, std::string&) {
+Read storeFogGrid(LaunchOptions& out, std::string_view value, std::string&) {
     unsigned x = 0, y = 0, z = 0;
     char     a = 0, b = 0, tail = 0;
     if (std::sscanf(std::string(value).c_str(), "%u%c%u%c%u%c", &x, &a, &y, &b, &z, &tail) != 5 || a != 'x' || b != 'x' ||
@@ -224,18 +208,8 @@ Read storeFogGrid(LaunchOptions& out, std::string_view value, int, std::string&)
     return Read::Ok;
 }
 
-Read storeResolution(LaunchOptions& out, std::string_view value, int, std::string&) {
-    const size_t x      = value.find('x');
-    const auto   width  = x == std::string_view::npos ? std::nullopt : readU32(value.substr(0, x));
-    const auto   height = width ? readU32(value.substr(x + 1)) : std::nullopt;
-    if (width) out.resolutionWidth = *width;
-    if (height) out.resolutionHeight = *height;
-    if (!width || !height || *width < 64 || *height < 64 || *width > 8192 || *height > 8192) return Read::Rejected;
-    return Read::Ok;
-}
-
 // The light rig of the Khronos corpus run: camera yaw and pitch in degrees around the model bounds.
-Read storeCorpusRig(LaunchOptions& out, std::string_view value, int, std::string& refusal) {
+Read storeCorpusRig(LaunchOptions& out, std::string_view value, std::string& refusal) {
     const size_t      comma = value.find(',');
     const std::string text(value);
     char*             end = nullptr;
@@ -252,14 +226,14 @@ Read storeCorpusRig(LaunchOptions& out, std::string_view value, int, std::string
     return Read::Ok;
 }
 
-Read storeCaptureSignal(LaunchOptions& out, std::string_view value, int, std::string&) {
+Read storeCaptureSignal(LaunchOptions& out, std::string_view value, std::string&) {
     const auto id = captureSignalId(value);
     if (!id) return Read::Rejected;
     out.captureLinearSignal = *id;
     return Read::Ok;
 }
 
-Read storeOitOrder(LaunchOptions& out, std::string_view value, int, std::string& refusal) {
+Read storeOitOrder(LaunchOptions& out, std::string_view value, std::string& refusal) {
     if (value == "forward") {
         out.debugOitOrder = OitOrder{OitOrderKind::Forward, 0};
     } else if (value == "reversed") {
@@ -277,8 +251,8 @@ Read storeOitOrder(LaunchOptions& out, std::string_view value, int, std::string&
     return Read::Ok;
 }
 
-Read storeImageblock(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
-    const Read read = numbered<&LaunchOptions::debugImageblock, 4, 128>(out, value, benchCount, refusal);
+Read storeImageblock(LaunchOptions& out, std::string_view value, std::string& refusal) {
+    const Read read = numbered<&LaunchOptions::debugImageblock, 4, 128>(out, value, refusal);
     if (read != Read::Ok || out.debugImageblock % 4 == 0) return read;
     refusal = "--debug-imageblock: expected a multiple of 4 bytes, got " + std::to_string(out.debugImageblock);
     return Read::Rejected;
@@ -388,7 +362,8 @@ constexpr Option kOptions[] = {
     {"--graph-scenario", "N",
      "replace the scene with synthetic graph scenario N: 0 deferred, 1 forward-plus, 2 post-chain, 3 async-compute",
      count<&LaunchOptions::graphScenario>},
-    {"--graph-scenario-size", "WxH", "internal resolution of the scenario (default 2560x1440)", storeScenarioSize,
+    {"--graph-scenario-size", "WxH", "internal resolution of the scenario (default 2560x1440)",
+     storeSize<&LaunchOptions::scenarioWidth, &LaunchOptions::scenarioHeight, 16384>,
      "--graph-scenario-size: expected WxH (64..16384)", Reply::Quoted},
     {"--graph-scenario-work", "F", "scale of the scenario's ALU work and triangles, in (0, 64]", storeScenarioWork,
      "--graph-scenario-work: expected a factor in (0, 64]", Reply::Quoted},
@@ -807,8 +782,8 @@ constexpr Option kOptions[] = {
     {"--material-binning", "on|off", "bin the visibility resolve by material (default off)",
      listed<&LaunchOptions::materialBinning, kOnOff>, "--material-binning: expected "},
     {"--scene", "FILE", "glTF scene file, or procedural", text<&LaunchOptions::scenePath>},
-    {"--resolution", "WxH", "drawable size in pixels", storeResolution, "--resolution: expected WxH in pixels (64..8192)",
-     Reply::Quoted},
+    {"--resolution", "WxH", "drawable size in pixels", storeSize<&LaunchOptions::resolutionWidth, &LaunchOptions::resolutionHeight, 8192>,
+     "--resolution: expected WxH in pixels (64..8192)", Reply::Quoted},
     {"--culling-script", "", "bench 7: scripted culling scenario with occluders, camera cut, fast object and spawn or delete",
      flag<&LaunchOptions::cullingScript>},
     {"--meshlet-min-pixels", "P", "APPROXIMATE: cull meshlets covering less than P x P pixels (0 = off)",
@@ -947,8 +922,7 @@ std::string launchOptionsHelp() {
     return help;
 }
 
-bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
-                        LaunchOptions& out, std::string& error) {
+bool parseLaunchOptions(int argc, const char* const* argv, LaunchOptions& out, std::string& error) {
     out = LaunchOptions{};
     GivenOptions given;
     for (int i = 1; i < argc; ++i) {
@@ -966,7 +940,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if (i + 1 < argc) value = argv[++i];
             else read = Read::Missing;
         }
-        if (read == Read::Ok) read = option->store(out, value, benchCount, refusal);
+        if (read == Read::Ok) read = option->store(out, value, refusal);
         if (read != Read::Ok) {
             error = refusalText(*option, read, value, std::move(refusal));
             return false;

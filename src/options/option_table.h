@@ -37,6 +37,20 @@ namespace phosphor {
     return value;
 }
 
+/// Every field of a separated list, or none when one of them cannot be read.
+template <auto ReadField>
+[[nodiscard]] auto readList(std::string_view text, char separator) {
+    std::vector<typename decltype(ReadField(text))::value_type> list;
+    while (true) {
+        const size_t end   = text.find(separator);
+        const auto   field = ReadField(text.substr(0, end));
+        if (!field) return decltype(list){};
+        list.push_back(*field);
+        if (end == std::string_view::npos) return list;
+        text.remove_prefix(end + 1);
+    }
+}
+
 /// What became of the value of an option.
 enum class Read : u8 { Ok, Missing, NotInteger, NotNumber, Rejected };
 
@@ -48,7 +62,7 @@ enum class Reply : u8 {
 };
 
 /// Reads `value` into the options.  A reader with more than one refusal replaces or completes `refusal`.
-using Store = Read (*)(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal);
+using Store = Read (*)(LaunchOptions& out, std::string_view value, std::string& refusal);
 
 /// What an option asks for when it is written, whatever its value.
 enum class Needs : u8 {
@@ -80,7 +94,7 @@ using GivenOptions = std::vector<const Option*>;
 // Readers.  `Member` is a pointer to the member of LaunchOptions the option writes.
 
 template <auto Member, bool Value = true>
-Read flag(LaunchOptions& out, std::string_view, int, std::string&) {
+Read flag(LaunchOptions& out, std::string_view, std::string&) {
     out.*Member = Value;
     return Read::Ok;
 }
@@ -98,7 +112,7 @@ template <class T, size_t N>
 inline constexpr Words<bool, 2> kOnOff{{{"on", true}, {"off", false}}};
 
 template <auto Member, const auto& Table>
-Read choice(LaunchOptions& out, std::string_view text, int, std::string&) {
+Read choice(LaunchOptions& out, std::string_view text, std::string&) {
     for (const auto& [word, value] : Table) {
         if (text == word) {
             out.*Member = value;
@@ -110,8 +124,8 @@ Read choice(LaunchOptions& out, std::string_view text, int, std::string&) {
 
 /// A choice whose refusal ends with the accepted words: "a, b or c".
 template <auto Member, const auto& Table>
-Read listed(LaunchOptions& out, std::string_view text, int benchCount, std::string& refusal) {
-    const Read read = choice<Member, Table>(out, text, benchCount, refusal);
+Read listed(LaunchOptions& out, std::string_view text, std::string& refusal) {
+    const Read read = choice<Member, Table>(out, text, refusal);
     if (read == Read::Ok) return read;
     for (size_t i = 0; i < Table.size(); ++i) {
         if (i != 0) refusal += i + 1 == Table.size() ? " or " : ", ";
@@ -122,7 +136,7 @@ Read listed(LaunchOptions& out, std::string_view text, int benchCount, std::stri
 
 /// An integer in Min..Max; the member is written only with a number in the range.
 template <auto Member, u32 Min = 0, u32 Max = ~0u>
-Read count(LaunchOptions& out, std::string_view text, int, std::string&) {
+Read count(LaunchOptions& out, std::string_view text, std::string&) {
     const auto number = readU32(text);
     if (!number) return Read::NotInteger;
     if (*number < Min || *number > Max) return Read::Rejected;
@@ -132,15 +146,15 @@ Read count(LaunchOptions& out, std::string_view text, int, std::string&) {
 
 /// count whose refusal ends with the number it refuses.
 template <auto Member, u32 Min, u32 Max>
-Read numbered(LaunchOptions& out, std::string_view text, int benchCount, std::string& refusal) {
-    const Read read = count<Member, Min, Max>(out, text, benchCount, refusal);
+Read numbered(LaunchOptions& out, std::string_view text, std::string& refusal) {
+    const Read read = count<Member, Min, Max>(out, text, refusal);
     if (read == Read::Rejected) refusal += ", got " + std::to_string(*readU32(text));
     return read;
 }
 
 /// A finite number that satisfies Valid; the member is written only with such a number.
 template <auto Member, auto Valid>
-Read real(LaunchOptions& out, std::string_view text, int, std::string&) {
+Read real(LaunchOptions& out, std::string_view text, std::string&) {
     const auto number = readFloat(text);
     if (!number) return Read::NotNumber;
     if (!Valid(*number)) return Read::Rejected;
@@ -149,14 +163,14 @@ Read real(LaunchOptions& out, std::string_view text, int, std::string&) {
 }
 
 template <auto Member>
-Read text(LaunchOptions& out, std::string_view value, int, std::string&) {
+Read text(LaunchOptions& out, std::string_view value, std::string&) {
     out.*Member = value;
     return Read::Ok;
 }
 
 /// A file or directory: not empty, and not the next option.
 template <auto Member>
-Read path(LaunchOptions& out, std::string_view value, int, std::string&) {
+Read path(LaunchOptions& out, std::string_view value, std::string&) {
     if (value.empty() || value.starts_with("--")) return Read::Rejected;
     out.*Member = value;
     return Read::Ok;
@@ -164,7 +178,7 @@ Read path(LaunchOptions& out, std::string_view value, int, std::string&) {
 
 /// A text that Valid knows.
 template <auto Member, auto Valid>
-Read known(LaunchOptions& out, std::string_view value, int, std::string&) {
+Read known(LaunchOptions& out, std::string_view value, std::string&) {
     if (!Valid(value)) return Read::Rejected;
     out.*Member = value;
     return Read::Ok;
@@ -172,17 +186,9 @@ Read known(LaunchOptions& out, std::string_view value, int, std::string&) {
 
 /// A comma-separated list; empty entries are skipped.
 template <auto Member>
-Read names(LaunchOptions& out, std::string_view value, int, std::string&) {
-    auto& list = out.*Member;
-    list.clear();
-    size_t start = 0;
-    while (start <= value.size()) {
-        const size_t comma = value.find(',', start);
-        const size_t end   = comma == std::string_view::npos ? value.size() : comma;
-        if (end > start) list.emplace_back(value.substr(start, end - start));
-        if (comma == std::string_view::npos) break;
-        start = comma + 1;
-    }
+Read names(LaunchOptions& out, std::string_view value, std::string&) {
+    out.*Member = readList<[](std::string_view name) { return std::optional<std::string>(name); }>(value, ',');
+    std::erase(out.*Member, "");
     return Read::Ok;
 }
 
