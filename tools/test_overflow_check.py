@@ -189,7 +189,8 @@ class OverflowCheck(unittest.TestCase):
 
         def other(guide):
             guide[7, 0] ^= 1
-        for change, expected in ((direction(4, 40), 0), (direction(8, 40), 0), (direction(8, 4000), 1), (direction(5, 1), 1), (other, 1)):
+        # 350 steps turn this direction by 0.93 degrees, 400 by 1.07
+        for change, expected in ((direction(4, 350), 0), (direction(8, 350), 0), (direction(4, 400), 1), (direction(5, 1), 1), (other, 1)):
             self.prepare_guides(change)
             code, text = self.judge(GUIDE)
             self.assertEqual(code, expected, text)
@@ -203,12 +204,22 @@ class OverflowCheck(unittest.TestCase):
                     self.prepare(run, np.fromfile(self.root / "normal.data", np.uint32), extra=line)
                     self.assertEqual(self.judge(GUIDE)[0], 1)
 
-    def test_the_scenario_reaches_the_renderer(self):
-        self.prepare_images()
-        for scenario in ((), ("roughness-extremes-sun",)):
-            self.assertEqual(self.judge("f16_overflow_environment_check", *scenario)[0], 0)
-            words = (self.root / "overflow.arguments").read_text().split()
-            self.assertEqual(words[words.index("--material-scenario") + 1], (scenario or ("roughness-extremes",))[0])
+    def test_each_case_draws_its_fixture(self):
+        fixtures = {
+            ("f13_overflow_emission_check",): "--reflection-scene rough-emitter --rt on --shadows rt --lighting brute --gi ddgi --reflections ssr",
+            ("f15_transport_overflow_check",): "--material-scenario specular-grid-env --rt off --reflections ssr",
+            ("f15_subsurface_overflow_check",): "--material-scenario subsurface-volumetric-sun --rt off --reflections off",
+            ("f16_overflow_environment_check",): "--material-scenario roughness-extremes --rt off --reflections off",
+            ("f16_overflow_environment_check", "roughness-extremes-sun"): "--material-scenario roughness-extremes-sun",
+            (GUIDE,): "--material-scenario specular-grid-sun --rt off --reflections ssr"}
+        for arguments, options in fixtures.items():
+            with self.subTest(arguments=arguments):
+                (self.prepare_guides if arguments[0] == GUIDE else self.prepare_images)()
+                self.assertEqual(self.judge(*arguments)[0], 0)
+                words = (self.root / "overflow.arguments").read_text().split()
+                self.assertIn("--pipeline-sync", words)  # no frame is drawn with a stand-in pipeline
+                for name, value in zip(options.split()[::2], options.split()[1::2]):
+                    self.assertEqual(words[words.index(name) + 1], value)
         with self.assertRaises(SystemExit) as usage:
             self.judge("f13_overflow_emission_check", "roughness-extremes")
         self.assertEqual(usage.exception.code, 2)
