@@ -212,7 +212,8 @@ fi
 # --- 3. real watcher --------------------------------------------------------------
 dir=$(mktemp -d)
 pid=
-trap '[[ -z "$pid" ]] || kill "$pid" 2>/dev/null || true; rm -rf "$dir"' EXIT  # the app has no frame limit of its own
+# The app has no frame limit of its own, and the next GPU step must not start beside it.
+trap 'kill "$pid" 2>/dev/null && wait "$pid" || true; rm -rf "$dir"' EXIT
 # The whole shader tree: material_shading.h includes materials/*.h (F15.2) and the forward modules include *.inc.
 cp -R "$repo_dir/shaders/." "$dir/"
 log="$out_dir/watcher.log"
