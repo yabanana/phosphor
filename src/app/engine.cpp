@@ -1740,7 +1740,6 @@ bool Engine::frame(float dt) {
         rp.allocationWidth = renderBackingWidth_;
         rp.allocationHeight = renderBackingHeight_;
         rp.constants = constants;
-        rp.check = rtCheckFrame;
         rt_->prepareFrame(*store_, rp);
         if (visibility_) visibility_->prepareSubsurfaceWalk(frame.slot);
         if (rtVisibility_ && rt_->active())

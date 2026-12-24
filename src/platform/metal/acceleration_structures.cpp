@@ -72,7 +72,7 @@ struct AccelerationStructures::Impl {
         MTL::ComputePipelineState* iftPipeline = nullptr; // Borrowed from PipelineCache.
         std::array<MTL4::ArgumentTable*, TableCount> tables{};
         u32 capacity = 0, rayCapacity = 0, instanceReadbackCapacity = 0, materialReadbackCapacity = 0;
-        u32 raysUsed = 0, instancesUsed = 0, materialsUsed = 0, width = 0, height = 0;
+        u32 raysUsed = 0, instancesUsed = 0, materialsUsed = 0;
         u64 frame = 0, geometryRevision = 0;
         bool recorded = false, accounted = false;
         std::shared_ptr<const std::vector<GPUVertex>> geometrySnapshot;
@@ -654,7 +654,7 @@ struct AccelerationStructures::Impl {
             bindRayTable(f, Debug, secondary ? f.rays : f.primaryRays, secondary ? f.hits : f.primaryHits, f.probeCounters);
         }
         f.action = ledger.tlasAction(p.slot, slots, p.index, options.rtTlasRebuildEvery);
-        f.frame = p.index; f.width = p.width; f.height = p.height;
+        f.frame = p.index;
         f.instancesUsed = slots; f.materialsUsed = materialCount; f.raysUsed = rayCount;
         f.recorded = false; f.accounted = false;
         f.geometrySnapshot = diagnostic ? cpuVertices : nullptr;
@@ -1002,7 +1002,6 @@ rg::TextureRef AccelerationStructures::addDebugPresent(rg::RenderGraph& graph, r
 void AccelerationStructures::bindResources(MetalGraphExecutor& executor) { impl_->bind(executor); }
 u64 AccelerationStructures::version() const { return impl_->graphVersion; }
 bool AccelerationStructures::active() const { return impl_->enabled; }
-rg::AccelerationStructureRef AccelerationStructures::tlasRef() const { return impl_->tlas; }
 rg::BufferRef AccelerationStructures::geometryBufferRef() const { return impl_->vertexRef; }
 
 AccelerationStructures::TraceResources AccelerationStructures::traceResources(u32 slot) const {
@@ -1032,7 +1031,6 @@ AccelerationStructures::Readback AccelerationStructures::readback(u32 slot) cons
     Readback out;
     out.valid = true;
     out.frame = f.frame;
-    out.width = f.width; out.height = f.height; out.probeType = impl_->selectedProbe;
     out.rays = {rays, f.raysUsed};
     out.hits = {hits, f.raysUsed};
     out.instances = {static_cast<const GPUInstance*>(f.instanceReadback->contents()), f.instancesUsed};
@@ -1056,22 +1054,12 @@ RtReport AccelerationStructures::report() const {
     }
     return out;
 }
-MTL::Buffer* AccelerationStructures::rayBuffer(u32 slot) const {
-    const auto& f = impl_->frames.at(slot); return impl_->secondary ? f.rays : f.primaryRays;
-}
-MTL::Buffer* AccelerationStructures::hitBuffer(u32 slot) const {
-    const auto& f = impl_->frames.at(slot); return impl_->secondary ? f.hits : f.primaryHits;
-}
 MTL::Buffer* AccelerationStructures::primaryRayBuffer(u32 slot) const { return impl_->frames.at(slot).primaryRays; }
 MTL::Buffer* AccelerationStructures::primaryHitBuffer(u32 slot) const { return impl_->frames.at(slot).primaryHits; }
-u32 AccelerationStructures::rayCount(u32 slot) const { return impl_->frames.at(slot).raysUsed; }
-rg::BufferRef AccelerationStructures::rayRef() const { return impl_->raysRef; }
-rg::BufferRef AccelerationStructures::hitRef() const { return impl_->hitsRef; }
 rg::BufferRef AccelerationStructures::primaryRayRef() const { return impl_->primaryRaysRef; }
 rg::BufferRef AccelerationStructures::primaryHitRef() const { return impl_->primaryHitsRef; }
 std::span<const GPURtMesh> AccelerationStructures::meshes() const { return impl_->meshTable; }
 const RtProxyGeometry& AccelerationStructures::geometry() const { return impl_->proxy; }
-std::span<const GPUVertex> AccelerationStructures::vertices() const { return *impl_->cpuVertices; }
 u64 AccelerationStructures::geometryRevision() const { return impl_->geometryVersion; }
 
 void AccelerationStructures::updateVertices(u32 mesh, std::span<const GPUVertex> vertices, bool forceRebuild) {

@@ -31,7 +31,6 @@ public:
         u64 index = 0;
         u32 width = 0, height = 0, allocationWidth = 0, allocationHeight = 0;
         FrameConstants constants{};
-        bool check = false;
     };
     // Borrowed resources for the completed CPU frame slot. A consumer owns its
     // own PSO-relative IFT; diagnostic tables are deliberately not exposed.
@@ -46,7 +45,6 @@ public:
     struct Readback {
         bool valid = false;
         u64 frame = 0;
-        u32 width = 0, height = 0, probeType = RT_PROBE_PRIMARY;
         std::span<const GPURtRay> rays;
         std::span<const GPURtHit> hits;
         std::span<const GPUInstance> instances;
@@ -71,7 +69,6 @@ public:
 
     [[nodiscard]] u64 version() const;
     [[nodiscard]] bool active() const;
-    [[nodiscard]] rg::AccelerationStructureRef tlasRef() const;
     [[nodiscard]] rg::BufferRef geometryBufferRef() const;
     [[nodiscard]] Readback readback(u32 slot) const;
     [[nodiscard]] TraceResources traceResources(u32 slot) const;
@@ -79,18 +76,12 @@ public:
     void declareTraceReads(rg::PassBuilder&, rg::Stages stages = rg::StageDispatch) const; // F16 ticket 15a: the consumer's stages
     [[nodiscard]] GPURtCounters counters(u32 slot) const;
     [[nodiscard]] RtReport report() const;
-    [[nodiscard]] MTL::Buffer* rayBuffer(u32 slot) const;
-    [[nodiscard]] MTL::Buffer* hitBuffer(u32 slot) const;
     [[nodiscard]] MTL::Buffer* primaryRayBuffer(u32 slot) const;
     [[nodiscard]] MTL::Buffer* primaryHitBuffer(u32 slot) const;
-    [[nodiscard]] u32 rayCount(u32 slot) const;
-    [[nodiscard]] rg::BufferRef rayRef() const;
-    [[nodiscard]] rg::BufferRef hitRef() const;
     [[nodiscard]] rg::BufferRef primaryRayRef() const;
     [[nodiscard]] rg::BufferRef primaryHitRef() const;
     [[nodiscard]] std::span<const GPURtMesh> meshes() const;
     [[nodiscard]] const RtProxyGeometry& geometry() const;
-    [[nodiscard]] std::span<const GPUVertex> vertices() const;
     [[nodiscard]] u64 geometryRevision() const;
 
     // Replaces exactly this mesh's original vertex range and stages a graph
