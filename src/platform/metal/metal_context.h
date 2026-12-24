@@ -243,7 +243,7 @@ private:
     CA::MetalLayer*        layer_       = nullptr;
     MTL::Device*           device_      = nullptr;
     MTL4::CommandQueue*    queue_       = nullptr;
-    MTL4::CommandQueue*    asyncQueue_  = nullptr; // async compute (F2.6); shares the residency sets
+    MTL4::CommandQueue*    asyncQueue_  = nullptr; // async compute; shares the residency sets
     MTL::SharedEvent*      graphicsTimeline_ = nullptr; // F2.6 cross-queue events
     MTL::SharedEvent*      asyncTimeline_    = nullptr;
     std::array<u64, METAL_FRAMES_IN_FLIGHT> asyncDone_{}; // per slot

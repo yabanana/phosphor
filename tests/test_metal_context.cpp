@@ -406,6 +406,8 @@ TEST_CASE("MetalContext: a released object first leaves the residency set, whoev
     CHECK(countOf(lines, "residency committed") == 1); // the set keeps the object alive until then
     CHECK(rig.context.residency().stats(ResidencyClass::Static).allocations == resident - 1);
     CHECK(rig.context.residency().generation() == generation + 1);
+    for (u32 f = 0; f < 2 * METAL_FRAMES_IN_FLIGHT; ++f) rig.frame();
+    CHECK(rig.context.commandBufferRebuilds() == rebuilds + METAL_FRAMES_IN_FLIGHT); // each buffer once
 }
 
 TEST_CASE("MetalContext: a deferred call runs once the frames in flight are over and may defer again") {
