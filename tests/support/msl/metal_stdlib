@@ -21,7 +21,6 @@ struct float2 {
     explicit float2(float v) : x(v), y(v) {}
     float2(float a, float b) : x(a), y(b) {}
 };
-inline float2 operator+(float2 a, float2 b) { return {a.x + b.x, a.y + b.y}; }
 inline float2 operator*(float2 a, float b) { return {a.x * b, a.y * b}; }
 inline float2 operator/(float2 a, float b) { return {a.x / b, a.y / b}; }
 inline float2 operator+(float2 a, float b) { return {a.x + b, a.y + b}; }
@@ -64,10 +63,8 @@ struct bool3 {
 };
 inline bool3 operator<(float3 a, float3 b) { return {a.x < b.x, a.y < b.y, a.z < b.z}; }
 inline bool3 operator<=(float3 a, float3 b) { return {a.x <= b.x, a.y <= b.y, a.z <= b.z}; }
-inline bool3 operator>(float3 a, float3 b) { return {a.x > b.x, a.y > b.y, a.z > b.z}; }
 inline bool3 operator>=(float3 a, float3 b) { return {a.x >= b.x, a.y >= b.y, a.z >= b.z}; }
 inline bool3 operator==(float3 a, float3 b) { return {a.x == b.x, a.y == b.y, a.z == b.z}; }
-inline bool3 operator!=(float3 a, float3 b) { return {a.x != b.x, a.y != b.y, a.z != b.z}; }
 inline bool all(bool3 b) { return b.x && b.y && b.z; }
 inline bool any(bool3 b) { return b.x || b.y || b.z; }
 
@@ -77,7 +74,6 @@ using std::abs, std::acos, std::atan2, std::cos, std::exp, std::isfinite, std::l
 
 inline float rsqrt(float v) { return 1.0f / std::sqrt(v); }
 inline float max(float a, float b) { return std::fmax(a, b); }
-inline float max(float a, double b) { return std::fmax(a, float(b)); }
 inline float min(float a, float b) { return std::fmin(a, b); }
 inline uint max(uint a, uint b) { return a > b ? a : b; }
 inline uint min(uint a, uint b) { return a < b ? a : b; }
@@ -90,15 +86,8 @@ struct level {
     explicit level(float) {}
 };
 
-inline float smoothstep(float a, float b, float x) {
-    const float t = saturate((x - a) / (b - a));
-    return t * t * (3 - 2 * t);
-}
-
 inline float3 floor(float3 a) { return {std::floor(a.x), std::floor(a.y), std::floor(a.z)}; }
-inline float3 pow(float3 a, float3 b) { return {std::pow(a.x, b.x), std::pow(a.y, b.y), std::pow(a.z, b.z)}; }
 inline float3 exp(float3 a) { return {std::exp(a.x), std::exp(a.y), std::exp(a.z)}; }
-inline float3 cos(float3 a) { return {std::cos(a.x), std::cos(a.y), std::cos(a.z)}; }
 inline float3 sqrt(float3 a) { return {std::sqrt(a.x), std::sqrt(a.y), std::sqrt(a.z)}; }
 inline float3 max(float3 a, float3 b) { return {max(a.x, b.x), max(a.y, b.y), max(a.z, b.z)}; }
 inline float3 min(float3 a, float3 b) { return {min(a.x, b.x), min(a.y, b.y), min(a.z, b.z)}; }
