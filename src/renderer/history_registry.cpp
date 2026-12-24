@@ -31,7 +31,7 @@ HistoryRegistry::Decision HistoryRegistry::begin(u32 view, Extent extent, u64 sc
         invalidate(view, reason);
     v.extent = extent;
     v.scene = scene;
-    return {!v.valid, v.generation, v.resetReason};
+    return {!v.valid, v.generation};
 }
 void HistoryRegistry::write(u32 view, const float *matrix) {
     auto &v = views_.at(view);
