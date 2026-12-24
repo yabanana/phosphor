@@ -52,13 +52,14 @@ constexpr Words<GiMode, 4> kGiModes{{{"off", GiMode::Off}, {"ddgi", GiMode::DDGI
     {"restir", GiMode::ReSTIR}}};
 constexpr Words<bool, 2> kLightingPresets{{{"full", false}, {"reduced", true}}};
 constexpr Words<bool, 2> kResolveFeatures{{{"union", false}, {"all", true}}};
-constexpr Words<u32, 7> kVolumeCorruptions{{{"units", 1}, {"history", 2}, {"light", 3}, {"lut", 4},
-    {"moon", VOLUME_CORRUPT_MOON}, {"stale-fog", VOLUME_CORRUPT_STALE_FOG}, {"cloud-edge", VOLUME_CORRUPT_CLOUD_EDGE}}};
+constexpr Words<u32, 7> kVolumeCorruptions{{{"units", VOLUME_CORRUPT_UNITS}, {"history", VOLUME_CORRUPT_HISTORY},
+    {"light", VOLUME_CORRUPT_LIGHT}, {"lut", VOLUME_CORRUPT_OMIT_LUT}, {"moon", VOLUME_CORRUPT_MOON},
+    {"stale-fog", VOLUME_CORRUPT_STALE_FOG}, {"cloud-edge", VOLUME_CORRUPT_CLOUD_EDGE}}};
 constexpr Words<u32, 3> kReflectionCorruptions{{{"history", 1}, {"motion", 2}, {"normal", 3}}};
 constexpr Words<bool, 2> kGlassTints{{{"entry", false}, {"camera", true}}};
-constexpr Words<u32, 3> kGiCorruptions{{{"cache", 1}, {"probe", 2}, {"pdf", 3}}};
-constexpr Words<u32, 6> kLightingCorruptions{{{"bias", 1}, {"caster", 2}, {"history", 3}, {"pdf", 5}, {"light", 6},
-    {"overflow", 7}}};
+constexpr Words<u32, 3> kGiCorruptions{{{"cache", GI_CORRUPT_CACHE}, {"probe", GI_CORRUPT_PROBE}, {"pdf", GI_CORRUPT_PDF}}};
+constexpr Words<u32, 6> kLightingCorruptions{{{"bias", SHADOW_CORRUPT_BIAS}, {"caster", SHADOW_CORRUPT_CASTER},
+    {"history", SHADOW_CORRUPT_HISTORY}, {"pdf", 5}, {"light", 6}, {"overflow", 7}}};
 constexpr Words<bool, 2> kRtProxies{{{"off", false}, {"manifest", true}}};
 constexpr Words<RtProxyTransition, 4> kProxyTransitions{{{"mask", RtProxyTransition::Mask},
     {"emissive", RtProxyTransition::Emissive}, {"reassign", RtProxyTransition::Reassign},
@@ -1040,10 +1041,10 @@ bool parseLaunchOptions(int argc, const char* const* argv, LaunchOptions& out, s
     }
     if((!out.volumeOracle.empty()||out.debugVolumeCorrupt) && (!(out.atmosphere||out.fog||out.clouds)||!out.debugLighting)){error="Volume oracle/corruption requires F14 and --debug-lighting N";return false;}
     if(out.fogHomogeneous&&(!out.fog||out.volumeOracle.empty())){error="Homogeneous fog requires --fog on and --volume-oracle";return false;}
-    if(out.debugVolumeCorrupt==2&&(!out.fog&&(!out.clouds||out.cloudFullRate))){error="Volume history control requires fog or reconstructed clouds";return false;}
+    if(out.debugVolumeCorrupt==VOLUME_CORRUPT_HISTORY&&(!out.fog&&(!out.clouds||out.cloudFullRate))){error="Volume history control requires fog or reconstructed clouds";return false;}
     if(out.atmoFreezeClock&&!(out.atmosphere||out.fog||out.clouds)){error="--atmo-freeze-clock requires F14";return false;}
-    if(out.debugVolumeCorrupt==2&&(!out.atmoFreezeClock||out.fogHomogeneous)){error="Volume history control requires --atmo-freeze-clock and a non-homogeneous-fixture history path";return false;}
-    if(out.debugVolumeCorrupt==3&&!out.fog){error="Volume light control requires --fog on";return false;}
+    if(out.debugVolumeCorrupt==VOLUME_CORRUPT_HISTORY&&(!out.atmoFreezeClock||out.fogHomogeneous)){error="Volume history control requires --atmo-freeze-clock and a non-homogeneous-fixture history path";return false;}
+    if(out.debugVolumeCorrupt==VOLUME_CORRUPT_LIGHT&&!out.fog){error="Volume light control requires --fog on";return false;}
     if(out.debugVolumeCorrupt==VOLUME_CORRUPT_MOON&&!out.atmosphere){error="Volume moon control requires --atmosphere on";return false;}
     if(out.debugVolumeCorrupt==VOLUME_CORRUPT_STALE_FOG&&(!out.fog||!out.fogHistory||out.fogHomogeneous||out.fogFixtureFalloff>=0)){error="Stale fog control requires --fog on with its history and no analytic fixture";return false;}
     if(out.debugVolumeCorrupt==VOLUME_CORRUPT_CLOUD_EDGE&&(!out.clouds||out.cloudFullRate)){error="Cloud edge control requires reconstructed clouds";return false;}
@@ -1052,7 +1053,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, LaunchOptions& out, s
     if((out.cameraClimb!=0||out.cameraPitch>-1000||out.cameraYawRate!=0||out.cameraAimSun>-1000)&&(!out.benchmark()||!(out.atmosphere||out.fog||out.clouds))){error="Camera controls require --frames and F14";return false;}
     if(out.cameraClimb!=0&&out.planetCameraHeight<0){error="--camera-climb requires --planet-camera-height";return false;}
     if(out.cameraAimSun>-1000&&(out.cameraPitch>-1000||!out.atmosphere)){error="--camera-aim-sun requires --atmosphere on and excludes --camera-pitch";return false;}
-    if(out.captureLinearSignal==11&&(!out.clouds||(out.captureLinearSequence.empty()&&out.captureLinear.empty()))){error="Cloud transmittance capture requires --clouds on and a linear capture";return false;}
+    if(out.captureLinearSignal==CAPTURE_SIGNAL_CLOUD_TRANSMITTANCE&&(!out.clouds||(out.captureLinearSequence.empty()&&out.captureLinear.empty()))){error="Cloud transmittance capture requires --clouds on and a linear capture";return false;}
     if(out.debugReflectionCorrupt&&(!out.debugLighting||!(out.reflections!=ReflectionMode::Off||out.ao!=AoMode::Off||out.lightingDenoise!=LightingDenoiseMode::Off))){error="Reflection control requires F13 and --debug-lighting N";return false;}
     if(out.debugReflectionCorrupt==1&&(out.lightingDenoise!=LightingDenoiseMode::Custom||!(out.reflections!=ReflectionMode::Off||out.ao!=AoMode::Off||out.directLighting!=DirectLightingMode::Legacy||out.gi!=GiMode::Off))){error="Reflection history control requires custom denoise and an active signal";return false;}
     if(out.debugShaderLog&&(!out.debugHotReloadPath.empty()||!out.shaderDir.empty())){error="--debug-shader-log cannot be combined with shader hot reload (--debug-hot-reload, --shader-dir): the reloader rebuilds the default library";return false;}
@@ -1071,12 +1072,12 @@ bool parseLaunchOptions(int argc, const char* const* argv, LaunchOptions& out, s
     }
     if(!out.reflectionScene.empty() && (!out.bench||*out.bench!=5||!out.lightingScene.empty())){error="--reflection-scene requires --bench 6 and exclusive scene fixture";return false;}
     if(out.lightingDenoiseEnergy&&out.lightingDenoise!=LightingDenoiseMode::Custom){error="--lighting-denoise-energy on requires --lighting-denoise custom";return false;}
-    if(out.captureLinearSignal==9&&(out.ao==AoMode::Off||out.lightingDenoise!=LightingDenoiseMode::Custom)){error="Filtered AO capture requires AO and --lighting-denoise custom";return false;}
-    if(out.captureLinearSignal==10&&(out.reflections==ReflectionMode::Off||out.lightingDenoise!=LightingDenoiseMode::Custom)){error="Filtered specular capture requires reflections and --lighting-denoise custom";return false;}
+    if(out.captureLinearSignal==CAPTURE_SIGNAL_AO_FILTERED&&(out.ao==AoMode::Off||out.lightingDenoise!=LightingDenoiseMode::Custom)){error="Filtered AO capture requires AO and --lighting-denoise custom";return false;}
+    if(out.captureLinearSignal==CAPTURE_SIGNAL_SPECULAR_FILTERED&&(out.reflections==ReflectionMode::Off||out.lightingDenoise!=LightingDenoiseMode::Custom)){error="Filtered specular capture requires reflections and --lighting-denoise custom";return false;}
     if(out.reflectionScene=="ao-temporal-wall"&&(out.ao!=AoMode::RTAO||out.aoRadius!=2||out.gi!=GiMode::Off||out.reflections!=ReflectionMode::Off||out.directLighting!=DirectLightingMode::Legacy||out.temporalUpscale||out.renderScale!=1||out.dynamicResolution||out.temporalViews!=1||out.resolutionScript||out.referenceScale!=1)){error="Physical AO control requires RTAO radius2, fixed native geometry, one view and exclusive AO";return false;}
-    if(out.captureLinearSignal==8&&(out.gi==GiMode::Off||out.lightingDenoise!=LightingDenoiseMode::Custom)){error="Filtered indirect capture requires GI and --lighting-denoise custom";return false;}
-    if(out.captureLinearSignal==6 && out.reflections==ReflectionMode::Off){error="Specular capture requires --reflections";return false;}
-    if(out.captureLinearSignal==7 && out.ao==AoMode::Off){error="AO capture requires --ao";return false;}
+    if(out.captureLinearSignal==CAPTURE_SIGNAL_INDIRECT_DIFFUSE_FILTERED&&(out.gi==GiMode::Off||out.lightingDenoise!=LightingDenoiseMode::Custom)){error="Filtered indirect capture requires GI and --lighting-denoise custom";return false;}
+    if(out.captureLinearSignal==CAPTURE_SIGNAL_SPECULAR && out.reflections==ReflectionMode::Off){error="Specular capture requires --reflections";return false;}
+    if(out.captureLinearSignal==CAPTURE_SIGNAL_AO && out.ao==AoMode::Off){error="AO capture requires --ao";return false;}
     if(out.corpusRig && (!out.bench||*out.bench!=3||out.scenePath.empty()||out.scenePath=="procedural")){error="--corpus-rig requires --bench 4 and a glTF --scene";return false;}
     const ScenarioFacts scenario=materialScenario(out.materialScene);
     if(!out.materialOverridesPath.empty() && (!out.bench||(*out.bench!=3&&!(*out.bench==1&&scenario.family==ScenarioFamily::Chess))||out.scenePath.empty()||out.scenePath=="procedural")){error="--material-overrides requires --bench 4 (or --bench 2 with a chess --material-scenario) and a glTF --scene (the overrides name its materials)";return false;}
@@ -1103,17 +1104,17 @@ bool parseLaunchOptions(int argc, const char* const* argv, LaunchOptions& out, s
     if(out.debugGiNoVisibility && (!out.debugLighting || out.gi==GiMode::Off || out.debugGiCorrupt)) {
         error="--debug-gi-no-visibility requires GI, --debug-lighting N>0 and no GI state corruption";return false;
     }
-    if(out.debugGiCorrupt && (!out.debugLighting || out.gi==GiMode::Off || (out.debugGiCorrupt==3 && out.gi==GiMode::DDGI))){error="GI corruption requires --debug-lighting and an applicable GI mode";return false;}
-    if(out.captureLinearSignal==1 && out.gi==GiMode::Off){error="Indirect linear signal requires --gi";return false;}
-    if(out.captureLinearSignal==2 && out.directLighting==DirectLightingMode::Legacy){error="Direct linear signal requires --lighting";return false;}
-    if(out.captureLinearSignal==3 && out.shadows==ShadowMode::Off){error="Shadow linear signal requires --shadows csm|rt";return false;}
-    if((out.captureLinearSignal==4||out.captureLinearSignal==5) && !lighting){error="Receiver guide capture requires a lighting producer";return false;}
+    if(out.debugGiCorrupt && (!out.debugLighting || out.gi==GiMode::Off || (out.debugGiCorrupt==GI_CORRUPT_PDF && out.gi==GiMode::DDGI))){error="GI corruption requires --debug-lighting and an applicable GI mode";return false;}
+    if(out.captureLinearSignal==CAPTURE_SIGNAL_INDIRECT_DIFFUSE && out.gi==GiMode::Off){error="Indirect linear signal requires --gi";return false;}
+    if(out.captureLinearSignal==CAPTURE_SIGNAL_DIRECT && out.directLighting==DirectLightingMode::Legacy){error="Direct linear signal requires --lighting";return false;}
+    if(out.captureLinearSignal==CAPTURE_SIGNAL_SHADOW && out.shadows==ShadowMode::Off){error="Shadow linear signal requires --shadows csm|rt";return false;}
+    if((out.captureLinearSignal==CAPTURE_SIGNAL_SHADOW_POSITION||out.captureLinearSignal==CAPTURE_SIGNAL_SHADOW_NORMAL) && !lighting){error="Receiver guide capture requires a lighting producer";return false;}
     if((!out.exportReference.empty() && out.exportReferenceFrame>=u64(out.warmup)+out.frames) ||
        (!out.captureLinear.empty() && out.captureLinearFrame>=u64(out.warmup)+out.frames)){error="Capture/export frame is outside the requested run";return false;}
     if(!out.exportReference.empty() && !out.benchmark()){error="Reference export requires --frames";return false;}
     if(lighting && out.debugRtDeform){error="F9 diagnostic deformation does not publish raster bounds for lighting";return false;}
     if(out.debugLightingCorrupt==7 && out.directLighting==DirectLightingMode::Legacy){error="Finite-overflow control requires --lighting";return false;}
-    if(out.debugLightingCorrupt==2 && out.shadows!=ShadowMode::CSM){error="Caster negative control requires --shadows csm";return false;}
+    if(out.debugLightingCorrupt==SHADOW_CORRUPT_CASTER && out.shadows!=ShadowMode::CSM){error="Caster negative control requires --shadows csm";return false;}
     if((out.debugLightingCorrupt==5 || out.debugLightingCorrupt==6) && out.directLighting!=DirectLightingMode::ReSTIR){error="PDF/light negative controls require --lighting restir";return false;}
     if (out.contactShadows && out.shadows == ShadowMode::Off) {
         error = "Contact shadows require an enabled shadow signal"; return false;

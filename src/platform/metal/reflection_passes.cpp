@@ -8,6 +8,7 @@
 #include "platform/metal/metal_graph_executor.h"
 #include "renderer/reflection_settings.h"
 #include "renderer/reflection_probe.h"
+#include "core/capture_signals.h"
 #include "core/log.h"
 #include "renderer/scene_store.h"
 #include "renderer/gpu_scene.h"
@@ -116,7 +117,7 @@ struct ReflectionPasses::Impl {
         prefilter=p.request(lighting::kernel("reflection_probe_prefilter"));validateProbe=p.request(lighting::kernel("reflection_probe_validate"));publishProbe=p.request(lighting::kernel("reflection_probe_ready"));
         reduce=p.request(lighting::kernel("reflection_reduce"));compose=p.request(lighting::kernel(o.specularMs?"reflection_composite_ms":"reflection_composite"));zero=p.request(lighting::kernel("reflection_signal_zero"));clear=p.request(lighting::kernel("reflection_counter_clear"));checker=p.request(lighting::kernel("reflection_check"));
         inputCheck=p.request(lighting::kernel("reflection_input_check"));if(o.debugReflectionCorrupt>=2)inputPoison=p.request(lighting::kernel("reflection_input_poison"));
-        if(o.captureLinearSignal==8)filteredIndirectExport=p.request(lighting::kernel("reflection_filtered_indirect_diffuse"));
+        if(o.captureLinearSignal==CAPTURE_SIGNAL_INDIRECT_DIFFUSE_FILTERED)filteredIndirectExport=p.request(lighting::kernel("reflection_filtered_indirect_diffuse"));
         auto* dd=MTL::DepthStencilDescriptor::alloc()->init();dd->setDepthCompareFunction(MTL::CompareFunctionGreater);dd->setDepthWriteEnabled(true);captureDepthState=c.device()->newDepthStencilState(dd);dd->release();
         if(!captureDepthState)throw std::runtime_error("Probe depth state creation failed");
         dummyBuffer=lighting::buffer(c,256,"F13 safe disabled GI buffer",true);std::memset(dummyBuffer->contents(),0,256);
@@ -125,7 +126,7 @@ struct ReflectionPasses::Impl {
         probeFault=lighting::buffer(c,16,"F13 persistent probe validation epoch",true);std::memset(probeFault->contents(),0,16);
         for(auto& f:slots){for(auto*& t:f.sampleTables)t=lighting::table(c);for(auto*& t:f.captureTables)t=lighting::table(c);for(auto*& t:f.filterTables)t=lighting::table(c);for(auto*& t:f.validateTables)t=lighting::table(c);
             for(auto** t:{&f.reduceTable,&f.aoTable,&f.composeTable,&f.preComposeTable,&f.zeroTable,&f.clearTable,&f.checkTable,&f.publishTable,&f.rawValidateTable,&f.inputPoisonTable,&f.inputCheckTable})*t=lighting::table(c);
-            if(o.captureLinearSignal==8)f.filteredIndirectTable=lighting::table(c);
+            if(o.captureLinearSignal==CAPTURE_SIGNAL_INDIRECT_DIFFUSE_FILTERED)f.filteredIndirectTable=lighting::table(c);
             f.errors=lighting::buffer(c,128,"F13 numerical state counters",true);std::memset(f.errors->contents(),0,128);}
         aoSettings.radius=o.aoRadius;aoSettings.rays=o.aoRays?o.aoRays:((o.reducedLighting||o.forceApple9)?2:4);
     }
@@ -454,7 +455,7 @@ struct ReflectionPasses::Impl {
             if(rtAO){aoConsumer->bind(t,2,3);t->setAddress(rt->traceResources(frame.slot).instances->gpuAddress(),4);}texture(t,ctx,depth,0);texture(t,ctx,ao,1);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,rtAO?rtao:gtao,t,frame.width*frame.height);});
         selected={direct.direct(),gi&&options.gi!=GiMode::Off?gi->irradiance():dummyTexRef,specular,ao};
         if(custom)selected=denoise.addSignals(graph,selected,motion,receivers,metadata,direct.lobeGuideRef());
-        if(options.captureLinearSignal==8){
+        if(options.captureLinearSignal==CAPTURE_SIGNAL_INDIRECT_DIFFUSE_FILTERED){
             if(!custom||!gi||options.gi==GiMode::Off)throw std::logic_error("Filtered indirect capture requires GI and custom denoising");
             graph.addPass("F13 actual filtered indirect diffuse Lo export",PassType::Compute,[this](PassBuilder& b){
                 b.read(selected[DENOISE_SIGNAL_GI],Usage::ShaderRead,StageDispatch);b.read(receivers,Usage::ShaderRead,StageDispatch);
@@ -516,7 +517,7 @@ bool ReflectionPasses::check(u32 slot)const{const auto& f=impl_->slots.at(slot);
 bool ReflectionPasses::ready()const{const auto& i=*impl_;const auto& o=i.options;
     if(!i.p.compute(i.compose)||!i.p.compute(i.zero)||!i.p.compute(i.clear)||!i.p.compute(i.prefilter)||!i.p.compute(i.validateProbe)||!i.p.compute(i.publishProbe))return false;
     if(!i.p.compute(i.inputCheck)||(o.debugReflectionCorrupt>=2&&!i.p.compute(i.inputPoison)))return false;
-    if(o.captureLinearSignal==8&&!i.p.compute(i.filteredIndirectExport))return false;
+    if(o.captureLinearSignal==CAPTURE_SIGNAL_INDIRECT_DIFFUSE_FILTERED&&!i.p.compute(i.filteredIndirectExport))return false;
     if(o.reflections!=ReflectionMode::Off&&(!i.p.compute(i.reduce)||!i.p.compute(o.reflections==ReflectionMode::Probes?i.probeOnly:i.reflectionSSR)))return false;
     if(o.reflections==ReflectionMode::RT&&i.rt&&!i.p.compute(i.reflectionRT))return false;
     if(o.ao!=AoMode::Off&&!i.p.compute(i.gtao))return false;if(o.ao==AoMode::RTAO&&i.rt&&!i.p.compute(i.rtao))return false;

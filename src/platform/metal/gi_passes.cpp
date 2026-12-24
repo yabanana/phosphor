@@ -3,6 +3,7 @@
 #include "platform/metal/acceleration_structures.h"
 #include "platform/metal/scene_renderer.h"
 #include "platform/metal/metal_graph_executor.h"
+#include "core/capture_signals.h"
 #include "renderer/lighting_buffers.h"
 #include "renderer/probe_grid.h"
 #include "renderer/gpu_scene.h"
@@ -158,7 +159,7 @@ struct GiPasses::Impl {
             if(options.debugGiCorrupt)g.addPass("Negative: GI state",PassType::Compute,[&](PassBuilder& b){b.read(stateRef,Usage::ShaderRead,StageDispatch);stateRef=b.write(stateRef,Usage::ShaderWrite,StageDispatch);b.read(cacheRef,Usage::ShaderRead,StageDispatch);cacheRef=b.write(cacheRef,Usage::ShaderWrite,StageDispatch);if(options.gi!=GiMode::DDGI){const auto ref=reuse?spatialRef:freshRef;b.read(ref,Usage::ShaderRead,StageDispatch);if(reuse)spatialRef=b.write(ref,Usage::ShaderWrite,StageDispatch);else freshRef=b.write(ref,Usage::ShaderWrite,StageDispatch);}},[this,checkBind](PassContext& ctx){auto* t=slots[frame.slot].tables[CheckNegative];checkBind(t);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,checkNegative,t,1);});
             g.addPass("GI independent state check",PassType::Compute,[&](PassBuilder& b){b.read(stateRef,Usage::ShaderRead,StageDispatch);b.read(cacheRef,Usage::ShaderRead,StageDispatch);if(options.gi!=GiMode::DDGI)b.read(reuse?spatialRef:freshRef,Usage::ShaderRead,StageDispatch);b.read(output,Usage::ShaderRead,StageDispatch);b.read(checkRef,Usage::ShaderRead,StageDispatch);checkRef=b.write(checkRef,Usage::ShaderWrite,StageDispatch);},[this,checkBind](PassContext& ctx){auto* t=slots[frame.slot].tables[Check];checkBind(t);tex(t,ctx,output,0);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,checkKernel,t,std::max({frame.width*frame.height,probeCount,params.cacheCapacity}));});
         }
-        if(options.captureLinearSignal==1)g.addPass("Independent indirect diffuse signal",PassType::Compute,[&](PassBuilder& b){
+        if(options.captureLinearSignal==CAPTURE_SIGNAL_INDIRECT_DIFFUSE)g.addPass("Independent indirect diffuse signal",PassType::Compute,[&](PassBuilder& b){
             b.read(output,Usage::ShaderRead,StageDispatch);b.read(direct.surfaceRef(),Usage::ShaderRead,StageDispatch);
             referenceDiffuse=b.createTexture("Unoccluded indirect diffuse reflected radiance",{Format::RGBA32Float,frame.width,frame.height});
             referenceDiffuse=b.write(referenceDiffuse,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("gi_reference_diffuse");
