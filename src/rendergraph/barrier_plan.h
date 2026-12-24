@@ -62,8 +62,8 @@ namespace phosphor::rg {
 //                                                                                 AccelerationStructure legal)
 //   aliased placement memory    none                                      20/20  -
 //                               q with Device / ResourceAlias / both / None   0  -
-//   work before a Precise       q All -> All with ResourceAlias or both    0-10/20 -  (2026-12-24, macOS 27.3)
-//   timestamp in its encoder    q All -> All with Device, then ResourceAlias  0  -
+//   barrier in an encoder that  q All -> All with ResourceAlias or both    0-20/20 -  (2026-12-24, macOS 27.3)
+//   ends with a Precise stamp   q All -> All with Device, then ResourceAlias  0  -
 //
 // Costs (GPU, medians): encoder barrier ~1 us, queue barrier ~6 us; for
 // render->render, waiting in Fragment is ~16% cheaper than in Vertex

@@ -14,10 +14,11 @@ class MetalContext;
 //
 // Resources are placed at offsets chosen by the caller and may overlap: two
 // intermediates whose lifetimes do not intersect share memory (aliasing).
-// Metal 4 does not track this, so the first pass that uses memory previously
-// used by another resource must be preceded by a barrier with
-// MTL4::VisibilityOptionResourceAlias, and must not read the new resource
-// before writing it (its contents are undefined).
+// Metal 4 does not track this: the first pass that uses memory previously used
+// by another resource needs a barrier with MTL4::VisibilityOptionDevice, which
+// orders the two uses, then one with VisibilityOptionResourceAlias alone
+// (MetalGraphExecutor::encodeBarriers emits both), and must not read the new
+// resource before writing it (its contents are undefined).
 //
 // Resources are created once (when the frame graph is built), not per frame
 // (O7).  The heap is accounted as one Transient allocation and is resident

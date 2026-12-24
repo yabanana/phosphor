@@ -1342,10 +1342,11 @@
   "testsNow": "graph=* on the merged candidate: 2271 cases passed, 0 failed, 1 skipped.",
   "reviews": "Two reviewers, behaviour and design, approved 951bceb3.",
   "finalRevisionReviewed": "yes",
-  "device": "RF40-1: pass. RF40-3 on the integrated revision: 14 barrier cases and 34 identity images, 0 pixels from the parent, no new message. RF40-4: GPU span of the forward preset 0.1377 -> 0.1013 ms: false gain, the frames overlapped where they must not (see limits); with the barrier repaired by queue-barrier it is 0.1376 -> 0.1383 ms. Sponza on 2026-12-24, 10 interleaved runs each: 11.898 ms before the ticket, 11.867 ms with the repaired barrier, noise band 0.16 ms, known cost +0.277 ms reported. RF40-2 control: the validation layer stops barrier_spike legality render_e_vertex_dispatch (exit 134).",
-  "limits": "Defect found on 2026-12-24 after the ticket was accepted: with the GPU timing on, which is the default, the frame barrier did not wait for work before a Precise timestamp, because it carried Device and ResourceAlias together. The frames then raced: 20 of 20 reference exports of decal-attached-orphan at frame 59 fail, 0 of 20 on the parent of the ticket and with the timing off. RF40-1 had no timestamp and could not see it. Ticket queue-barrier repairs it. Four mutants of the fusion and barrier rules survive the CPU tests.",
+  "device": "RF40-1: pass. RF40-3 on the integrated revision: 14 barrier cases and 34 identity images, 0 pixels from the parent, no new message. RF40-4: GPU span of the forward preset 0.1377 -> 0.1013 ms: false gain, the frames overlapped where they must not (see limits); with the barrier repaired by queue-barrier it is 0.1376 -> 0.1383 ms. Sponza on 2026-12-24, 10 interleaved runs each: 11.898 ms before the ticket, 11.867 ms with the repaired barrier, noise band 0.16 ms, known cost +0.277 ms reported; quiet_gate marks the window as disturbed (compilers running, load up to 3.7), so a quiet repetition is still missing. RF40-2 control: the validation layer stops barrier_spike legality render_e_vertex_dispatch (exit 134).",
+  "limits": "Defect found on 2026-12-24 after the ticket was accepted: with the GPU timing on, which is the default, the frame barrier did not wait: it carried Device and ResourceAlias together, in an encoder that ends with a Precise timestamp. The frames then raced: 20 of 20 reference exports of decal-attached-orphan at frame 59 fail, 0 of 20 on the parent of the ticket and with the timing off. RF40-1 had no timestamp and could not see it. Ticket queue-barrier repairs it. Four mutants of the fusion and barrier rules survive the CPU tests.",
   "missing": [
-   "tests for the four surviving mutants"
+   "tests for the four surviving mutants",
+   "RF40-4 on Sponza in a quiet window"
   ],
   "status": "integrated, limit open"
  },
