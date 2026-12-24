@@ -11,6 +11,8 @@
 #include <doctest/doctest.h>
 #include <json.hpp>
 
+#include <array>
+#include <bit>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -101,7 +103,7 @@ TEST_CASE("rf.78.paths_agree: glTF load, description edit and entity component g
     REQUIRE(loaded.materials().size() == materials.size());
 
     GpuScene edited;
-    edited.setBaseTextureDefaults(textures.getDefaultWhite(), textures.getDefaultMR(), textures.getDefaultNormal());
+    edited.setBaseTextureDefaults(loaded.baseTextureDefaults());
     u32 unlit = 0, negative = 0;
     for (u32 i = 0; i < materials.size(); ++i) {
         CAPTURE(materials[i].dump());
@@ -157,6 +159,26 @@ TEST_CASE("rf.78.base_record: every base parameter reaches its field, a negative
     CHECK(g.flags == MATERIAL_FLAG_DOUBLE_SIDED);
     CHECK(g.extensionIndex == MATERIAL_EXTENSION_INVALID);
     CHECK(g.textureTransformIndex == 0u);
+}
+
+TEST_CASE("rf.sc16.slot_rule: an empty slot binds its default, a resolved texture itself, an unresolved one keeps the current") {
+    const BaseTextures current{1, 2, 3, 4, 5}, defaults{11, 12, 13, 14, 15};
+    const auto bound = [&](const BaseMaterial& b) { return std::bit_cast<std::array<u32, 5>>(bindBaseTextures(b, current, defaults)); };
+    CHECK(bound({}) == std::array<u32, 5>{11, 12, 13, 14, 15});
+    MaterialTextureRef BaseMaterial::*const slots[] = {
+        &BaseMaterial::baseColorTexture, &BaseMaterial::metallicRoughnessTexture, &BaseMaterial::normalTexture,
+        &BaseMaterial::occlusionTexture, &BaseMaterial::emissiveTexture};
+    for (u32 i = 0; i < 5; ++i) {
+        CAPTURE(i);
+        BaseMaterial b;
+        std::array<u32, 5> expected{11, 12, 13, 14, 15};
+        (b.*slots[i]).path = "later.png";
+        expected[i] = i + 1;
+        CHECK(bound(b) == expected);
+        (b.*slots[i]).index = 7;
+        expected[i] = 7;
+        CHECK(bound(b) == expected);
+    }
 }
 
 TEST_CASE("rf.78.flag_table: the feature, thickness and transform bits of a stored record") {

@@ -5,6 +5,7 @@
 #include "renderer/gpu_types.h"
 #include "renderer/mesh_bounds.h"
 #include "renderer/material_description.h"
+#include "renderer/material_record.h"
 #include "renderer/material_support.h"
 
 #include <glm/glm.hpp>
@@ -85,7 +86,8 @@ public:
 
     /// Bindless textures a material slot falls back to without a texture (the
     /// loader registers the texture manager's defaults; cleared by clear()).
-    void setBaseTextureDefaults(u32 white, u32 metallicRoughness, u32 normal);
+    void setBaseTextureDefaults(const BaseTextures& defaults) { baseTextureDefaults_ = defaults; }
+    [[nodiscard]] const BaseTextures& baseTextureDefaults() const { return baseTextureDefaults_; }
 
     /// Incremented by every successful setMaterialDescription (SceneStore diffs
     /// the library when it changes).
@@ -151,9 +153,7 @@ private:
     std::vector<MaterialSupportReport> materialSupport_;      // parallel to materials_
     std::unordered_map<std::string, u32> materialByName_;     // first material of each name
     std::vector<std::string>           assetUnknownExtensions_;
-    struct BaseTextureDefaults {
-        u32 white = INVALID_TEXTURE_INDEX, metallicRoughness = INVALID_TEXTURE_INDEX, normal = INVALID_TEXTURE_INDEX;
-    } baseTextureDefaults_;
+    BaseTextures                       baseTextureDefaults_;
     std::vector<GPUSampledLight> sampledLights_;
 
     u64 geometryVersion_ = 0;

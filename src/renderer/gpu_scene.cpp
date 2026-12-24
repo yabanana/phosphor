@@ -1,6 +1,5 @@
 #include "renderer/gpu_scene.h"
 #include "core/log.h"
-#include "renderer/material_record.h"
 
 #include <algorithm>
 #include <cassert>
@@ -158,30 +157,17 @@ void GpuScene::addAssetUnknownExtensions(const std::vector<std::string>& names) 
             assetUnknownExtensions_.push_back(n);
 }
 
-void GpuScene::setBaseTextureDefaults(u32 white, u32 metallicRoughness, u32 normal) {
-    baseTextureDefaults_ = {white, metallicRoughness, normal};
-}
-
 bool GpuScene::setMaterialDescription(u32 index, const MaterialDescription& authored) {
     if (index >= materials_.size()) return false;
     MaterialDescription d = authored;
     lowerUnlit(d);
     GPUMaterial& g = materials_[index];
-    const BaseMaterial& b = d.base;
-    // A slot with a texture binds it; one without binds the documented default
-    // (an override that removes a texture must not leave the old one bound); a
-    // path that is not resolved yet keeps what is bound.
-    auto slot = [](const MaterialTextureRef& ref, u32 current, u32 fallback) {
-        if (!ref.present()) return fallback;
-        return ref.index != INVALID_TEXTURE_INDEX ? ref.index : current;
-    };
-    const BaseTextureDefaults& def = baseTextureDefaults_;
-    GPUMaterial record = baseRecord(b, {
-        .baseColor         = slot(b.baseColorTexture, g.baseColorTex, def.white),
-        .metallicRoughness = slot(b.metallicRoughnessTexture, g.metallicRoughnessTex, def.metallicRoughness),
-        .normal            = slot(b.normalTexture, g.normalTex, def.normal),
-        .occlusion         = slot(b.occlusionTexture, g.occlusionTex, def.white),
-        .emissive          = slot(b.emissiveTexture, g.emissiveTex, def.white)});
+    const BaseTextures bound{.baseColor         = g.baseColorTex,
+                             .metallicRoughness = g.metallicRoughnessTex,
+                             .normal            = g.normalTex,
+                             .occlusion         = g.occlusionTex,
+                             .emissive          = g.emissiveTex};
+    GPUMaterial record = baseRecord(d.base, bindBaseTextures(d.base, bound, baseTextureDefaults_));
     record.flags |= g.flags & ~BASE_FLAGS;
     record.extensionIndex        = g.extensionIndex;
     record.textureTransformIndex = g.textureTransformIndex;

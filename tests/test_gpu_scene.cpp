@@ -158,6 +158,7 @@ TEST_CASE("procedural meshes are well formed") {
 // ---------------------------------------------------------------------------
 namespace {
 constexpr u32 kWhite = 90, kMr = 91, kNormal = 92;
+constexpr BaseTextures kDefaults{kWhite, kMr, kNormal, kWhite, kWhite};
 
 GPUMaterial texturedMaterial() {
     GPUMaterial g{};
@@ -182,7 +183,7 @@ MaterialDescription describedWithAllTextures() {
 
 TEST_CASE("GpuScene::setMaterialDescription: a removed texture binds the documented default, never the old one") {
     GpuScene scene;
-    scene.setBaseTextureDefaults(kWhite, kMr, kNormal);
+    scene.setBaseTextureDefaults(kDefaults);
     scene.addMaterial(texturedMaterial(), describedWithAllTextures(), "m", MaterialSupportReport{});
 
     MaterialDescription edited = describedWithAllTextures();
@@ -216,7 +217,7 @@ TEST_CASE("GpuScene::setMaterialDescription: without registered defaults a remov
 
 TEST_CASE("GpuScene::setMaterialDescription: a path that is not resolved yet keeps the current binding") {
     GpuScene scene;
-    scene.setBaseTextureDefaults(kWhite, kMr, kNormal);
+    scene.setBaseTextureDefaults(kDefaults);
     scene.addMaterial(texturedMaterial(), describedWithAllTextures(), "m", MaterialSupportReport{});
     MaterialDescription d = describedWithAllTextures();
     d.base.baseColorTexture.index = INVALID_TEXTURE_INDEX;

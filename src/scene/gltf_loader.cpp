@@ -415,23 +415,12 @@ const GltfImport::LoadedMaterial& GltfImport::loadMaterial(const tinygltf::Mater
     }
 
     const GltfMaterialParse parsed = parseGltfMaterial(*authored, [&](int textureIndex, bool sRGB) { return processTexture(textureIndex, sRGB); });
-    const BaseMaterial& base = parsed.description.base;
     for (const std::string& w : parsed.info.warnings)
         LOG_WARN("glTF material '%s': %s", authored->name.c_str(), w.c_str());
 
-    // A slot without a (resolvable) texture binds the documented default.
-    auto textureOr = [](const MaterialTextureRef& ref, u32 fallback) {
-        return ref.index != INVALID_TEXTURE_INDEX ? ref.index : fallback;
-    };
-    const u32 white = textures_.getDefaultWhite();
-
-    const GPUMaterial gpu = baseRecord(base, {
-        .baseColor         = textureOr(base.baseColorTexture, white),
-        .metallicRoughness = textureOr(base.metallicRoughnessTexture, textures_.getDefaultMR()),
-        .normal            = textureOr(base.normalTexture, textures_.getDefaultNormal()),
-        .occlusion         = textureOr(base.occlusionTexture, white),
-        // glTF: emissive = factor * texture, with a missing texture meaning 1.
-        .emissive          = textureOr(base.emissiveTexture, white)});
+    const BaseMaterial& base = parsed.description.base;
+    const BaseTextures& defaults = gpuScene_.baseTextureDefaults();
+    const GPUMaterial gpu = baseRecord(base, bindBaseTextures(base, defaults, defaults));
     if (base.alphaMode == MaterialAlphaMode::Blend) {
         // The flag reaches the GPU; whether such a material is drawn opaque is reported by the engine per loaded scene.
         LOG_INFO("glTF material '%s': alphaMode BLEND", authored->name.c_str());
@@ -485,9 +474,11 @@ std::vector<EntityID> loadGltf(const std::string& path, GpuScene& gpuScene, Text
     try {
         const tinygltf::Model model = readModel(path);
         gpuScene.addAssetUnknownExtensions(unknownOptionalExtensions(model));
-        // The documented texture defaults a material description falls back to when a
-        // slot has no texture (also what an override that removes a texture binds).
-        gpuScene.setBaseTextureDefaults(textures.getDefaultWhite(), textures.getDefaultMR(), textures.getDefaultNormal());
+        gpuScene.setBaseTextureDefaults({.baseColor         = textures.getDefaultWhite(),
+                                         .metallicRoughness = textures.getDefaultMR(),
+                                         .normal            = textures.getDefaultNormal(),
+                                         .occlusion         = textures.getDefaultWhite(),
+                                         .emissive          = textures.getDefaultWhite()});
 
         GltfImport import(model, gpuScene, textures, ecs, lights, entities);
         for (const int node : elementAt(model.scenes, model.defaultScene)->nodes) import.processNode(node, glm::mat4{1.0f});

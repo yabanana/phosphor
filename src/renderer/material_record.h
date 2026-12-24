@@ -19,6 +19,22 @@ struct BaseTextures {
     u32 emissive          = INVALID_TEXTURE_INDEX;
 };
 
+/// The bindings of a material.  A slot without a texture binds the default (an override that removes a texture must not
+/// leave the old one bound), a texture that is not resolved yet keeps the current one.
+[[nodiscard]] inline BaseTextures bindBaseTextures(const BaseMaterial& b, const BaseTextures& current,
+                                                   const BaseTextures& defaults) {
+    const auto slot = [](const MaterialTextureRef& ref, u32 bound, u32 fallback) {
+        if (!ref.present()) return fallback;
+        return ref.index != INVALID_TEXTURE_INDEX ? ref.index : bound;
+    };
+    return {
+        .baseColor         = slot(b.baseColorTexture, current.baseColor, defaults.baseColor),
+        .metallicRoughness = slot(b.metallicRoughnessTexture, current.metallicRoughness, defaults.metallicRoughness),
+        .normal            = slot(b.normalTexture, current.normal, defaults.normal),
+        .occlusion         = slot(b.occlusionTexture, current.occlusion, defaults.occlusion),
+        .emissive          = slot(b.emissiveTexture, current.emissive, defaults.emissive)};
+}
+
 /// The record bits that come from the base material.
 inline constexpr u32 BASE_FLAGS = MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_UNLIT | MATERIAL_FLAG_BLEND;
 
