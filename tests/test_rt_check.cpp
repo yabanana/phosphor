@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 using namespace phosphor;
 
@@ -175,7 +176,7 @@ TEST_CASE("RT primary cone uses real mip chain while shadow alpha always uses LO
     CHECK_FALSE(s.check(r,h).ok());
 }
 
-TEST_CASE("RT primary cone measures the texture density of the hit mesh") {
+TEST_CASE("RT primary cone measures the texture density of the hit instance") {
     Scene s;
     s.vertices.resize(8);
     for (u32 k = 0; k < 4; ++k) {
@@ -189,7 +190,9 @@ TEST_CASE("RT primary cone measures the texture density of the hit mesh") {
     meshes[1].vertexOffset = 4;
     meshes[1].indexOffset = 6;
     s.reference.setGeometry(s.vertices, indices, meshes);
-    s.instances[0].meshIndex = 1;
+    std::swap(s.instances[0], s.instances[1]);
+    s.instances[1].meshIndex = 1;
+    s.instances[0].modelMatrix[0] = s.instances[0].modelMatrix[5] = 1e3f; // Magnified in the first slot too.
     s.materials[0].alphaCutoff = 0.4f; // Mip average 128/255 passes, texel zero of the base level fails.
     auto r = ray();
     r.coneWidth = 1;
@@ -223,6 +226,8 @@ TEST_CASE("RT checker rejects empty mismatched and structurally corrupt samples"
     bad = h;
     bad.frontFacing ^= 1;
     CHECK_FALSE(s.check(r,bad).ok());
+    s.reference.setMaterials({}); // The check installs the materials it is given.
+    CHECK(s.check(r,h).ok());
     auto badRay = r;
     badRay.mask = 0;
     CHECK_FALSE(s.check(badRay,h).ok());
