@@ -434,7 +434,6 @@ private:
     bool           orbitMode_ = false;
     bool           running_   = true;
     int            exitCode_  = 0;
-    bool           startupRefused_ = false; // the imageblock probe's graph was refused: run() returns before the first frame
 };
 
 } // namespace phosphor

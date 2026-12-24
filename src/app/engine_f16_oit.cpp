@@ -69,7 +69,7 @@ void Engine::initF16Oit() {
     if (transparency_ && options_.debugOitBurst) transparency_->setBurst(true); // F16 ticket 12: the burst pipeline replaces the lit mesh pipeline (decision 03's fixture)
     if (options_.debugImageblock == 0) return;
     // The declaration alone, compiled on the CPU before any pipeline is requested: a declaration that does not fit (N = 60: 68 B per
-    // sample) is refused by the graph compiler with the four numbers, the run exits 1 before the first frame and the GPU is never asked.
+    // sample) is refused by the graph compiler with the four numbers, like every other start that cannot run, and the GPU is never asked.
     // (Under R20 the probe pass would otherwise never reach the frame graph for such an N and the refusal could not be observed.)
     {
         rg::RenderGraph declaration;
@@ -79,10 +79,7 @@ void Engine::initF16Oit() {
             for (const std::string& error : compiled.errors) LOG_ERROR("Imageblock probe graph refused: %s", error.c_str());
             std::printf("IMAGEBLOCK probe | FAIL | N=%u graph refused the declaration\n", options_.debugImageblock);
             std::fflush(stdout);
-            exitCode_ = 1;
-            running_ = false;
-            startupRefused_ = true;
-            return;
+            throw std::runtime_error("--debug-imageblock: the render graph refused the declaration");
         }
     }
     imageblockProbe_ = std::make_unique<ImageblockProbePass>(*context_, *pipelines_, options_.debugImageblock);

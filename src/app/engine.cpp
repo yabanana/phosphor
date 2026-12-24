@@ -526,10 +526,6 @@ void Engine::run() {
         exitCode_ = r.passed ? 0 : 1;
         return;
     }
-    if (startupRefused_) {
-        // The imageblock probe's graph was refused: no frame runs, and no benchmark report or BENCH line is written.
-        return;
-    }
     LOG_INFO("Entering main loop");
     if (options_.benchmark()) {
         LOG_INFO("Benchmark: %u warm-up + %u measured frames, vsync %s, UI %s", options_.warmup, options_.frames,
