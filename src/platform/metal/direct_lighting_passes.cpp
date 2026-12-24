@@ -273,8 +273,8 @@ struct DirectLightingPasses::Impl {
         if(hasEmissive) {
             if(!s.motionSlots().empty()&&!f.motionSinCosValid)throw std::logic_error("DI emitter domain requires exact uploaded motion phases");
             referenceWorlds(s,f.motionSinCos.data(),emissiveWorlds);
-        } else emissiveWorlds.clear();
-        if(emissiveDomain.update(lightScene.emitters,emissiveWorlds))++sceneSignal;
+            if(emissiveDomain.update(lightScene.emitters,emissiveWorlds))++sceneSignal;
+        }
         if(s.stats().structure||s.materialsChanged())++sceneSignal;
         const Signal signal{f.scene,sceneSignal,rt?rt->geometryRevision():g.geometryVersion(),lightScene.revision};
         if(!(signal==lastSignal)){++signalEpoch;lastSignal=signal;}

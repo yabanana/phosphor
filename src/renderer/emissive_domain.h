@@ -1,22 +1,18 @@
 #pragma once
 #include "renderer/gpu_types.h"
-#include <array>
+#include <glm/glm.hpp>
 #include <span>
 #include <vector>
 namespace phosphor::di {
-// Area-domain reuse with J=1 is allowed only for an isometry of the emitter's
-// affine map. Translation is irrelevant; scale/shear change its linear metric.
-// Exact comparison conservatively resets even a rounded rotation whose linear
-// metric changed; there is no unimplemented small-area-change allowance.
-std::array<double,7> emitterLinearMetric(const float* world);
-bool sameEmitterAreaDomain(const float* previous,const float* current,double relativeTolerance=0);
-double emitterWorldArea(const GPUEmissiveSurface&,const float* world);
+// A reservoir of the previous frame carries its area PDF over without a Jacobian. This holds only while the linear part
+// of every emissive instance is the one of that frame or an exact isometry of it: translation is irrelevant, scale and
+// shear are not. A rounded rotation whose metric changed is refused; there is no allowance for small changes.
 class EmissiveDomainTracker {
 public:
-    bool update(std::span<const GPUEmissiveSurface>,std::span<const float> worldMatrices);
-    void clear(){entries_.clear();}
+    // True when a reservoir of the previous update may not be reused. `worlds` holds the matrix of every instance slot.
+    // A change of the emitters themselves is in LocalLightScene::revision.
+    bool update(std::span<const GPUEmissiveSurface> emitters,std::span<const float> worlds);
 private:
-    struct Entry {std::array<double,7> metric{};u32 slot=~0u,generation=0;bool valid=false;};
-    std::vector<Entry> entries_;
+    std::vector<glm::mat3> linear_; // of each emissive instance, in the order of the emitters
 };
 }
