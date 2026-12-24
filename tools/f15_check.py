@@ -202,7 +202,7 @@ THRESHOLDS = {
                      "mask": "primary hit on a glass instance, silhouette band of 2 px excluded"},
     # F15.3 tickets 14/15 (decision 11): transmissive shadows vs Mitsuba on the receiver's shadow regions, per caster.
     "transmissive_shadow": {"mean_per_object": 0.05, "p95_per_object": 0.15,
-                            "floor": "0.05 * mean over the whole shadow mask of the GROUND TRUTH (controls and twin included)",
+                            "floor": "0.05 * mean over the whole shadow mask of the GROUND TRUTH (controls included)",
                             "mask": "floor pixels whose shadow ray and 8 ring neighbours at the world envelope first hit the same caster",
                             "envelope_m": {"rt": 0.06, "csm": 0.08},
                             "ratio_gate": "CSM keys (orchestrator): T = mean luminance of the caster's shadow region / mean luminance of the declared lit "

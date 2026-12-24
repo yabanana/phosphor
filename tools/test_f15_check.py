@@ -3,11 +3,11 @@
 
 The bench-mirror tests rebuild the four material scenarios as snapshots (the
 numbers mirror src/testbench/material_validation.cpp, which tests/test_material_
-validation.cpp pins), ray cast them with Mitsuba, emulate the CURRENT engine
-model on the reference side (diffuse weighted by the Fresnel of the
-metallic-blended f0; environment diffuse without Fresnel weighting) and check
-that the runner reports the expected red state, that the corrected model turns
-it green, and that every negative control is discriminating.
+validation.cpp pins), ray cast them with Mitsuba, render the engine image with
+a model of the reference side and check that the gates pass for the declared
+model and fail for a wrong one (diffuse weighted by the Fresnel of the
+metallic-blended f0, environment diffuse without Fresnel weighting), and that
+every negative control is discriminating.
 
   uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/test_f15_check.py
 """
@@ -1270,14 +1270,13 @@ class BenchMirror(unittest.TestCase):
         for name, verdict in entry["controls"].items():
             self.assertTrue(verdict["fails_gate"], (name, verdict))
         self.assertTrue(entry["discriminating"])
-        # The current engine model (F0-blended diffuse weight) is red on the intermediate metallic row only.
+        # A diffuse weight from the metallic-blended f0 is red on the intermediate metallic row only.
         red = self.scenario("roughness-extremes-sun", ref.CONTROLS["engine-f0-blend"], tag="-red")
         self.assertTrue(red["result"]["rows"]["0.0"]["pass"] and red["result"]["rows"]["1.0"]["pass"])
         self.assertFalse(red["result"]["rows"]["0.5"]["pass"])
 
     def test_specular_grid_sun_is_green_for_the_extension_and_every_control_fails(self):
-        entry = self.scenario("specular-grid-sun", ref.SPECULAR_EXT)  # always asserted green, even in red mode
-        self.assertTrue(entry["result"]["pass"], json.dumps(check.summarize(entry["result"])))
+        entry = self.scenario("specular-grid-sun", ref.SPECULAR_EXT)        self.assertTrue(entry["result"]["pass"], json.dumps(check.summarize(entry["result"])))
         self.assertEqual(sorted(entry["controls"]), ["f90-one", "specular-ignored", "specular-weight-not-on-f0"])
         for name, verdict in entry["controls"].items():
             self.assertTrue(verdict["fails_gate"], (name, verdict))
