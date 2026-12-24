@@ -1,7 +1,8 @@
 """F16 ticket 20a (runner side, brief 20a1): the reactive-mask contract checks of ticket 20a and ticket 33b's `@temporal` item (moved here
 by brief 33b1, R2), all on tools/f16_reactive_check.sh (numpy, through uv):
   reactive-pane                    MetalFX temporal: |mask - max(existing, min(1 - prod T, 0.9))| <= 1/255 outside the 2-pixel band
-  reactive-pane-denoised           MetalFX temporal denoised (excluded mode, owner B3): 1 on the panes, the /bg=1 mask elsewhere; void unless ready
+  reactive-pane-denoised           MetalFX temporal denoised (excluded mode, owner B3): 1 on the panes, the /bg=1 mask elsewhere; void unless ready.
+                                   Only a binary of 930df4ce or older has the scaler: a later one refuses --lighting-denoise metalfx
   reactive-pane@native             native: no "Reactive mask with transparents" in the graph and the mask equals the /bg=1 mask
   reactive-pane@graph              no depth and no motion write by "Transparency" / "Transparency composite" (--dump-graph)
   reactive-pane@overflow           the forced-overflow mask equals the meshlet run's (04's --variant overflow arguments), 0 px

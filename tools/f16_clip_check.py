@@ -821,8 +821,7 @@ DECAL_ROI_SCALE = 1.0                              # predeclared radiance scale 
 DECAL_EVENT_WINDOW, DECAL_EVENT_STABLE = 16, 2     # the F15 clip events (tools/f15_clip_check.py:156)
 DECAL_SEEDS_VARIABLE, DECAL_SEED_COUNTS, DECAL_SEED_BASE = "F16_CLIP_DECAL_SEEDS", (16, 32, 64), 1000
 DECAL_SEED_BLOCK = 8                               # seeds per --run invocation (even: fold_seed's halves keep the global parity; R8)
-# Renderer switches read from the environment (src: getenv of PHOSPHOR_DIAGNOSTIC_* and PHOSPHOR_METALFX_UNVERIFIED /
-# PHOSPHOR_METALFX_DENOISED_PLAIN_RELEASE, metalfx_lifetime.cpp:75, :182): refused while set (R10)
+# Renderer switches read from the environment (src: getenv of PHOSPHOR_DIAGNOSTIC_* and PHOSPHOR_METALFX_UNVERIFIED): refused while set (R10)
 DECAL_REFUSED_PREFIXES = ("PHOSPHOR_DIAGNOSTIC_", "PHOSPHOR_METALFX_")
 DECAL_CANDIDATE, DECAL_UNLIT_CASE = "decal-custom", "decal-clip-unlit-temporal"
 # (name, --lighting-denoise, --lighting-seed, extra tokens): "the launcher accepts every frozen command of the decal clip" (tests/test_decal_probe.cpp)
