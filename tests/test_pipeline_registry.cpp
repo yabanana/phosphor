@@ -257,6 +257,33 @@ TEST_CASE("registry: entry added during a pending reload") {
     CHECK(f.releasedCount(1) == 1);
 }
 
+TEST_CASE("registry: a reload waits for the final object of every entry") {
+    Fixture f;
+    const PipelineHandle a = f.addEntry(1);
+    f.post(a, f.obj(0), true); // still on its fallback when the reload starts
+    f.reg.drain();
+    const u32 g = f.reg.beginGeneration();
+    const PipelineHandle n = f.addEntry(2);
+    f.post(a, f.obj(1), true, g); // no fallback stands for the final object of a reload
+    f.post(n, f.obj(2), true, g); // the added entry has nothing older: it serves its fallback
+    CHECK(f.reg.drain() == 1);
+    CHECK(f.releasedCount(1) == 1);
+    CHECK(f.reg.get(n) == f.obj(2));
+    f.post(a, f.obj(3), false, g);
+    f.reg.drain();
+    CHECK(f.reg.reloadPending());
+    CHECK(f.reg.get(a) == f.obj(0));
+    CHECK_FALSE(f.reg.isFinal(a));
+
+    f.post(n, f.obj(4), false, g);
+    f.reg.drain();
+    CHECK_FALSE(f.reg.reloadPending());
+    CHECK(f.reg.get(a) == f.obj(3));
+    CHECK(f.reg.isFinal(a));
+    CHECK(f.reg.get(n) == f.obj(4));
+    CHECK(f.reg.isFinal(n));
+}
+
 TEST_CASE("registry: a failed entry added during a reload abandons it") {
     Fixture f;
     const PipelineHandle a = f.addEntry(1), b = f.addEntry(2);

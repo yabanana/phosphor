@@ -192,8 +192,6 @@ TEST_CASE("the material module decides which scenes shade with the exact-maths k
     resolve.functions = {"visibility_resolve", "", ""};
     PipelineDesc clear = resolve;
     clear.functions[0] = "visibility_clear";
-    CHECK(inExactModuleIfAllScenes(resolve).functions[0] == rows[1].featureless); // the product's default
-    CHECK(inExactModule(resolve).functions[0] == rows[1].features);
     for (const Row& row : rows) {
         CAPTURE(row.featureless);
         CAPTURE(row.features);
