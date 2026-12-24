@@ -37,6 +37,8 @@ MaterialComponent component(const GPUMaterial& m) {
     return out;
 }
 using Stage = RtProxyTransitionStage;
+// The other two modes change the material index of the instance.
+bool editsMaterial(RtProxyTransition mode) { return mode == RtProxyTransition::Mask || mode == RtProxyTransition::Emissive; }
 // Application k (0 = the first, k = the k-th redo) uses value set k % 2.
 float cutoffOf(u32 application) { return application % 2 == 0 ? 0.5f : 0.375f; }
 float emissiveOf(u32 application) { return application % 2 == 0 ? 2.0f : 3.0f; }
@@ -68,8 +70,7 @@ bool RtProxyTransitionCheck::arm(RtProxyTransition mode, ECS& ecs, GpuScene& sce
             instance.meshHandle >= geometry.meshes.size() || instance.meshHandle >= scene.meshInfos().size()) continue;
         const auto& selection = geometry.selections[instance.meshHandle];
         if (selection.level == RtProxyLevel::Full || selection.proxyIndexCount >= selection.sourceIndexCount) continue;
-        if ((mode == RtProxyTransition::Reassign || mode == RtProxyTransition::FullUpload) &&
-            ecs.hasComponent<MaterialComponent>(entity)) continue;
+        if (!editsMaterial(mode) && ecs.hasComponent<MaterialComponent>(entity)) continue;
         if (target_ != INVALID_ENTITY && std::pair(instance.meshHandle,entity) >= std::pair(status_.mesh,target_)) continue;
         const u32 material = store.instances()[slot].materialIndex;
         if (material >= store.materials().size()) continue;
@@ -81,7 +82,7 @@ bool RtProxyTransitionCheck::arm(RtProxyTransition mode, ECS& ecs, GpuScene& sce
         baseMaterial_ = store.materials()[material];
     }
     if (target_ == INVALID_ENTITY) return fail("no live entity uses a genuinely reduced proxy");
-    if (mode == RtProxyTransition::Mask || mode == RtProxyTransition::Emissive) {
+    if (editsMaterial(mode)) {
         auto copy = component(baseMaterial_);
         if (ecs.hasComponent<MaterialComponent>(target_)) ecs.getComponent<MaterialComponent>(target_) = copy;
         else ecs.addComponent(target_, std::move(copy));
@@ -106,7 +107,7 @@ bool RtProxyTransitionCheck::beforeSync(u32 frame, ECS& ecs, GpuScene& scene, co
     if (status_.stage == Stage::Undo) {
         // The promoted edit never reached the GPU (noteUnacquired): restore the prepared state on this sync, apply the edit again
         // on the next one, so its own sync exercises the upload mode under test.
-        if (status_.mode == RtProxyTransition::Mask || status_.mode == RtProxyTransition::Emissive) {
+        if (editsMaterial(status_.mode)) {
             if (!ecs.hasComponent<MaterialComponent>(target_)) return fail("prepared material disappeared");
             ecs.getComponent<MaterialComponent>(target_) = component(baseMaterial_);
         } else {
@@ -118,7 +119,7 @@ bool RtProxyTransitionCheck::beforeSync(u32 frame, ECS& ecs, GpuScene& scene, co
     // A redo uses the other value set than the application whose deltas were lost -- the forced full
     // uploaded that one, so returning to it would let a lost undo/redo scatter pass.
     const u32 application = status_.unacquiredRedos;
-    if (status_.mode == RtProxyTransition::Mask || status_.mode == RtProxyTransition::Emissive) {
+    if (editsMaterial(status_.mode)) {
         if (!ecs.hasComponent<MaterialComponent>(target_)) return fail("prepared material disappeared");
         auto& m = ecs.getComponent<MaterialComponent>(target_);
         if (status_.mode == RtProxyTransition::Mask) { m.alphaCutoff = cutoffOf(application); m.baseColorFactor.a = 0; }
@@ -181,8 +182,8 @@ bool RtProxyTransitionCheck::afterSync(const SceneStore& store, const RtProxyGeo
     } else if (expectedMaterial_.alphaCutoff != cutoffOf(status_.unacquiredRedos) || expectedMaterial_.baseColor[3] != 0) {
         return fail("MASK change did not reach SceneStore");
     }
-    if ((status_.mode == RtProxyTransition::Reassign || status_.mode == RtProxyTransition::FullUpload) &&
-        expectedMaterialIndex_ != assigned_[status_.unacquiredRedos % 2]) return fail("material reassignment did not reach SceneStore");
+    if (!editsMaterial(status_.mode) && expectedMaterialIndex_ != assigned_[status_.unacquiredRedos % 2])
+        return fail("material reassignment did not reach SceneStore");
     status_.stage = Stage::Promoted;
     promotedThisSync_ = true;
     return true;
