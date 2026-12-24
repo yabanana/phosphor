@@ -80,7 +80,7 @@ std::vector<std::string> withScenario(const std::string& scenario) {
     return a;
 }
 
-// --- cameras (the engine's: Camera(radians(60), aspect, 0.05, 1000), aimed as Engine::aimCamera) -----------------------------
+// --- cameras (the engine's: Camera(radians(60), aspect, 0.05), aimed as Engine::aimCamera) -----------------------------
 
 void aim(Camera& camera, glm::vec3 position, glm::vec3 dir) {
     camera.setPosition(position);
@@ -206,7 +206,7 @@ TEST_CASE("F16 37: decalRayBasis, pixel centres, view-axis component 1, with and
     std::mt19937 rng = seededRng(37);
     std::uniform_real_distribution<float> position(-5.0f, 5.0f), yaw(-180.0f, 180.0f), pitch(-60.0f, 60.0f);
     for (u32 pose = 0; pose < 5; ++pose) {
-        Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f, 1000.0f);
+        Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f);
         const float y = glm::radians(yaw(rng)), p = glm::radians(pitch(rng));
         aim(camera, {position(rng), position(rng), position(rng)}, {std::cos(p) * std::cos(y), std::sin(p), std::cos(p) * std::sin(y)});
         checkRayBasis(camera, rng, pose);
@@ -218,7 +218,7 @@ TEST_CASE("F16 37: decalRayBasis, pixel centres, view-axis component 1, with and
 }
 
 TEST_CASE("F16 37: decalRayBasis, the pixel (17, 9) of a camera at the origin looking down -Z") {
-    Camera camera(glm::radians(60.0f), 16.0f / 9.0f, 0.05f, 1000.0f);
+    Camera camera(glm::radians(60.0f), 16.0f / 9.0f, 0.05f);
     aim(camera, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f});
     const DecalRayBasis basis = decalRayBasis(glm::inverse(viewProjectionOf(camera)), 1280, 720);
     const double tanHalf = std::tan(glm::radians(60.0) * 0.5);
@@ -231,7 +231,7 @@ TEST_CASE("F16 37: decalRayBasis, the pixel (17, 9) of a camera at the origin lo
 }
 
 TEST_CASE("F16 37: decalRayBasis, control: a basis built at the pixel corners misses by more than 0.4 px") {
-    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f, 1000.0f);
+    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f);
     aim(camera, {1.0f, 2.0f, 3.0f}, glm::normalize(glm::vec3(0.3f, -0.2f, -1.0f)));
     const glm::dmat4 vp = viewProjectionOf(camera);
     const glm::dmat4 inverse = glm::inverse(vp);
@@ -391,7 +391,7 @@ TEST_CASE("F16 37: DecalPassState sequences") {
 }
 
 TEST_CASE("F16 37: decalFrameBlock, field by field") {
-    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f, 1000.0f);
+    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f);
     aim(camera, {0.0f, 2.5f, 4.0f}, glm::normalize(glm::vec3(0.0f, -2.5f, -4.0f)));
     DecalFrameInputs in;
     in.rowsAddress = 0x1000;
@@ -695,7 +695,7 @@ struct View {
 
 View viewOf(const DecalValidation& bench, u32 width, u32 height) {
     const CameraSetup setup = bench.getDefaultCamera();
-    Camera camera(glm::radians(60.0f), static_cast<float>(width) / static_cast<float>(height), 0.05f, 1000.0f);
+    Camera camera(glm::radians(60.0f), static_cast<float>(width) / static_cast<float>(height), 0.05f);
     aim(camera, setup.position, glm::normalize(setup.target - setup.position));
     View v;
     v.viewProjection = floatsOf(camera.getProjection() * camera.getView());
@@ -916,7 +916,7 @@ TEST_CASE("F16 37: cost-decals covers 25 % of a 1920x1080 frame with 64 decals o
     CHECK(costRigMismatches(rig, 0.6415) == 0);
     CHECK(costRigMismatches(rig, 0.6145) > 0);
 
-    Camera camera(glm::radians(60.0f), 1920.0f / 1080.0f, 0.05f, 1000.0f);
+    Camera camera(glm::radians(60.0f), 1920.0f / 1080.0f, 0.05f);
     aim(camera, {0.0f, 1.0f, 5.0f}, {0.0f, 0.0f, -1.0f});
     const DecalRayBasis basis = decalRayBasis(glm::inverse(viewProjectionOf(camera)), 1920, 1080);
     const glm::dvec3 eye(camera.getPosition());

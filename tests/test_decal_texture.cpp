@@ -48,7 +48,7 @@ namespace {
 // The fixtures name their seeds (mt19937 seed N); a function parameter keeps the fixed sequence reproducible.
 std::mt19937 seededRng(u32 seed) { return std::mt19937(seed); }
 
-// --- cameras (the engine's: Camera(radians(60), aspect, 0.05, 1000), aimed as Engine::aimCamera) ------------------------------------
+// --- cameras (the engine's: Camera(radians(60), aspect, 0.05), aimed as Engine::aimCamera) ------------------------------------
 
 void aim(Camera& camera, glm::vec3 position, glm::vec3 dir) {
     camera.setPosition(position);
@@ -108,7 +108,7 @@ std::vector<PlaneSample> planeSamples(u32 seed, u32 cameras, u32 perCamera) {
     std::vector<PlaneSample> out;
     out.reserve(static_cast<size_t>(cameras) * perCamera);
     for (u32 c = 0; c < cameras; ++c) {
-        Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f, 1000.0f);
+        Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f);
         const float yawRad = glm::radians(yaw(rng)), pitchRad = glm::radians(pitch(rng));
         const glm::vec3 eye{position(rng), position(rng), position(rng)};
         aim(camera, eye, {std::cos(pitchRad) * std::cos(yawRad), std::sin(pitchRad), std::cos(pitchRad) * std::sin(yawRad)});
@@ -341,7 +341,7 @@ TEST_CASE("F16 39 T1: decalPositionGradients against central differences of the 
 // ---- T2: the pixel-centre convention through the writer ------------------------------------------------------------------------------
 
 TEST_CASE("F16 39 T2: the ray basis of decalFrameBlock passes through the pixel centre (17, 9); a corner basis does not") {
-    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f, 1000.0f);
+    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f);
     aim(camera, {1.0f, 2.0f, 3.0f}, glm::normalize(glm::vec3(0.3f, -0.2f, -1.0f)));
     const glm::mat4 vp = camera.getProjection() * camera.getView();
     const glm::dvec3 eye(camera.getPosition());
@@ -381,7 +381,7 @@ TEST_CASE("F16 39 T3: the facing unit normal, the scale and sign invariance of t
     CHECK(worstScale <= 1.0e-5);
 
     // Typed: P = (0, 0, 0), eye = (0, 2.5, 4); the raster form (away from the eye) and the facing form both give (0, 1, 0).
-    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f, 1000.0f);
+    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f);
     aimStage(camera);
     const GPUDecalFrame frame = frameOf(camera);
     const DecalVec3 origin{0.0f, 0.0f, 0.0f}, eye{0.0f, 2.5f, 4.0f};
@@ -397,7 +397,7 @@ TEST_CASE("F16 39 T3: the facing unit normal, the scale and sign invariance of t
 // ---- T4 (red): grazing and the UV gradients -----------------------------------------------------------------------------------------
 
 TEST_CASE("F16 39 T4: the grazing rule and decalUvGradients") {
-    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f, 1000.0f);
+    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f);
     aimStage(camera);
     const GPUDecalFrame frame = frameOf(camera);
     const DecalVec3 ray00 = vecOf(frame.ray00), rayDx = vecOf(frame.rayDx), rayDy = vecOf(frame.rayDy);
@@ -457,7 +457,7 @@ TEST_CASE("F16 39 T4: the UV gradients of D1 of decal-textured at the pixel of i
     const Rig rig("decal-textured");
     REQUIRE(rig.table.rows.size() == 4u);
     const GPUDecal& row = rig.table.rows[1];
-    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f, 1000.0f);
+    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f);
     aimStage(camera);
     const GPUDecalFrame frame = frameOf(camera);
     const glm::dvec4 clip = viewProjectionOf(camera) * glm::dvec4(0.0, 0.0, 0.5, 1.0);

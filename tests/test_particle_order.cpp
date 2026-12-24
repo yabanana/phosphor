@@ -54,7 +54,7 @@ bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& e
 
 // The camera of the pool rig, aimed as Engine::aimCamera aims a non-orbit setup (the two lines below).
 std::array<float, 16> viewFrom(const glm::vec3& position, const glm::vec3& target) {
-    Camera          camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f, 1000.0f);
+    Camera          camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f);
     const glm::vec3 dir = glm::normalize(target - position);
     camera.setPosition(position);
     camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));

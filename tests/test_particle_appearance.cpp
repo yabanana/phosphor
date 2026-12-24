@@ -196,7 +196,7 @@ std::vector<std::string> preprocessorLines(const std::string& text) {
 
 // The camera of the image rigs, aimed as Engine::aimCamera aims a non-orbit setup (the two lines below), aspect = width / height.
 Camera viewFrom(const glm::vec3& position, const glm::vec3& target, float width, float height) {
-    Camera          camera(glm::radians(60.0f), width / height, 0.05f, 1000.0f);
+    Camera          camera(glm::radians(60.0f), width / height, 0.05f);
     const glm::vec3 dir = glm::normalize(target - position);
     camera.setPosition(position);
     camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));

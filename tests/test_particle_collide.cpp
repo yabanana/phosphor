@@ -92,10 +92,10 @@ bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& e
 
 // ---- the engine's camera and a stand-in for the depth copy -------------------------------------------------------------------------
 
-// The matrix of the engine for the bounce rigs: Camera(60 deg, 1280 / 720, 0.05, 1000) aimed from (0, 6, 8) at (0, 0.5, 0) as
+// The matrix of the engine for the bounce rigs: Camera(60 deg, 1280 / 720, 0.05) aimed from (0, 6, 8) at (0, 0.5, 0) as
 // Engine::aimCamera aims a non-orbit setup.
 std::array<float, 16> engineVP() {
-    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f, 1000.0f);
+    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f);
     const glm::vec3 dir = glm::normalize(glm::vec3(0.0f, 0.5f, 0.0f) - glm::vec3(0.0f, 6.0f, 8.0f));
     camera.setPosition(glm::vec3(0.0f, 6.0f, 8.0f));
     camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));

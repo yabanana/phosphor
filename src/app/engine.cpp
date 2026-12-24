@@ -398,7 +398,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
                                      options_.geometryPath == GeometryPath::Mesh ? MESHLET_MAX_PER_MESH : ~0u);
     }
     store_      = std::make_unique<SceneStore>();
-    camera_     = std::make_unique<Camera>(glm::radians(60.0f), static_cast<float>(w) / std::max(h, 1), 0.05f, 1000.0f);
+    camera_     = std::make_unique<Camera>(glm::radians(60.0f), static_cast<float>(w) / std::max(h, 1), 0.05f);
     input_      = std::make_unique<Input>();
     timer_      = std::make_unique<Timer>();
     frameStats_ = std::make_unique<FrameStats>();

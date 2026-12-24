@@ -174,7 +174,7 @@ TEST_CASE("F16 42: the decal bench lists decal-clip at position 26") {
 
 namespace {
 
-// The engine's camera (Camera(radians(60), aspect, 0.05, 1000)), aimed as Engine::aimCamera.
+// The engine's camera (Camera(radians(60), aspect, 0.05)), aimed as Engine::aimCamera.
 void aim(Camera& camera, glm::vec3 position, glm::vec3 dir) {
     camera.setPosition(position);
     camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));
@@ -230,7 +230,7 @@ struct View {
 
 View viewOf(const DecalValidation& bench, u32 width, u32 height) {
     const CameraSetup setup = bench.getDefaultCamera();
-    Camera camera(glm::radians(60.0f), static_cast<float>(width) / static_cast<float>(height), 0.05f, 1000.0f);
+    Camera camera(glm::radians(60.0f), static_cast<float>(width) / static_cast<float>(height), 0.05f);
     aim(camera, setup.position, glm::normalize(setup.target - setup.position));
     View v;
     v.viewProjection = floatsOf(camera.getProjection() * camera.getView());

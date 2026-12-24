@@ -293,7 +293,7 @@ std::vector<glm::dvec3> cubeCorners(const glm::dmat4& m) {
 // tests/test_partial_render.cpp's rigParams: the rig camera's view-projection (60 degrees, 1280 / 720, near 0.05).
 GPUMeshletCullParams rigParams(const TransparencyValidation& bench) {
     const CameraSetup setup = bench.getDefaultCamera();
-    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f, 1000.0f);
+    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f);
     const glm::vec3 dir = glm::normalize(setup.target - setup.position);
     camera.setPosition(setup.position);
     camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));

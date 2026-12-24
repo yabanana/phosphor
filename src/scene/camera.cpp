@@ -9,7 +9,7 @@
 
 namespace phosphor {
 
-Camera::Camera(float fovY, float aspect, float nearPlane, float /*farPlane*/)
+Camera::Camera(float fovY, float aspect, float nearPlane)
     : fovY_(fovY)
     , aspect_(aspect)
     , nearPlane_(nearPlane)

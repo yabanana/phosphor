@@ -453,7 +453,7 @@ void writeTransparent(Frame& f, const std::vector<GPUMeshletCandidate>& list) {
 // The rig camera, aimed as Engine::aimCamera aims a non-orbit setup.
 GPUMeshletCullParams rigParams(const TransparencyValidation& bench) {
     const CameraSetup setup = bench.getDefaultCamera();
-    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f, 1000.0f);
+    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f);
     const glm::vec3 dir = glm::normalize(setup.target - setup.position);
     camera.setPosition(setup.position);
     camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));

@@ -31,7 +31,7 @@ struct Rng {
 };
 
 Camera makeCamera(glm::vec3 pos, float yaw, float pitch) {
-    Camera cam(glm::radians(60.0f), 16.0f / 9.0f, kNear, 1000.0f);
+    Camera cam(glm::radians(60.0f), 16.0f / 9.0f, kNear);
     cam.setPosition(pos);
     cam.setYawPitch(yaw, pitch);
     cam.updateMatrices();
