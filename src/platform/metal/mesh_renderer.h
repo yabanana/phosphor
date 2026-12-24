@@ -93,6 +93,9 @@ public:
         bool transparentList = false; // F16 ticket 08: the enable rule of the engine (transparentListWanted); the list runs only when transparentKernelsReady() too (directive R20)
         bool transparentUnsorted = false; // F16 ticket 11: --debug-transparency-corrupt unsorted (OIT-5's control): the list keeps slot order on the frames that run it
         u64 frameIndex = 0; // F16 closure (OIT5, second review): the produced frame index (transparency.order_shortfall_first_frame)
+        /// This frame copies the history pyramid phase A tests against (at frame start), and at the end the final depth, the
+        /// current pyramid (phase B's) and the new history (Hi-Z final's); it also applies Options::corrupt.
+        bool selfCheck = false;
     };
 
     MeshRenderer(MetalContext& context, PipelineCache& pipelines, SceneRenderer& scene, const Options& options);
@@ -167,10 +170,6 @@ public:
     [[nodiscard]] u32 meshletCount() const { return meshletCount_; }
     [[nodiscard]] bool ready() const;
     [[nodiscard]] bool usingFallbackPipeline() const { return usingFallback_; }
-    /// Self-check: this frame copies the history pyramid phase A tests
-    /// against (at frame start), and at the end the final depth, the current
-    /// pyramid (phase B's) and the new history (Hi-Z final's).
-    void requestCheckReadback(bool on) { readback_ = on; }
     struct CheckReadback {
         MTL::Buffer* history = nullptr; // pyramid used by phase A
         MTL::Buffer* current = nullptr; // pyramid of phase A's depth (phase B)
@@ -324,7 +323,7 @@ private:
     void ensureCapacity(u64 capacity, u32 slotCount);
     void updateMaskedMaterials(const SceneStore& store);
     /// The control this frame applies: Options::corrupt on a self-check frame.
-    [[nodiscard]] MeshletCorruption frameCorruption() const { return readback_ ? options_.corrupt : MeshletCorruption::None; }
+    [[nodiscard]] MeshletCorruption frameCorruption() const { return frame_.selfCheck ? options_.corrupt : MeshletCorruption::None; }
     void releaseFrames();
     void releaseGeometry();
     MTL::Buffer* privateBuffer(const void* data, size_t size, const char* label);
@@ -379,7 +378,6 @@ private:
     bool maskedMaterials_  = false; // the alpha passes are declared
     u64 structureVersion_ = ~u64{0};
     CheckReadback check_;
-    bool readback_ = false;
 
     // Graph.
     rg::BufferRef  graphFrame_;          // the slot's FrameSet (one graph resource)

@@ -1624,7 +1624,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         mp.historyValid = hizHistory().valid;
         mp.transparentList = prepareF16TransparentList(transparent);
         mp.transparentUnsorted = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNSORTED; // F16 ticket 11: OIT-5's control
-        mesh_->requestCheckReadback(meshletCheckFrame);
+        mp.selfCheck = meshletCheckFrame;
         mesh_->prepareFrame(*store_, *gpuScene_, mp);
         prewarmF16UnionOwners(transparent); // the compiles start on the frame that holds the delta
         temporal.overflowSkipBits =

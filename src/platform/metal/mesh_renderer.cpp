@@ -402,7 +402,7 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
         if (frame_.historyValid) p.flags |= MESHLET_CULL_HISTORY_VALID;
     }
     if (options_.debugView == MeshletDebugView::Cull) p.flags |= MESHLET_CULL_DEBUG_ALL;
-    if (readback_) p.flags |= MESHLET_CULL_RECORD;
+    if (frame_.selfCheck) p.flags |= MESHLET_CULL_RECORD;
     const MeshletCorruption corrupt = frameCorruption();
     p.corruptId = corrupt == MeshletCorruption::Id ? 1u : 0u;
     // Count corruption: a capacity one short of this frame's need forces the
@@ -567,7 +567,7 @@ rg::TextureRef MeshRenderer::addRasterPasses(rg::RenderGraph& graph, rg::Texture
             b.setSideEffect();
         },
         [this](PassContext& ctx) {
-            if (readback_) hiz_->encodeReadback(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), hiz_->history(), check_.history);
+            if (frame_.selfCheck) hiz_->encodeReadback(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), hiz_->history(), check_.history);
         });
     graph.addPass(
         options_.visibility ? "Visibility opaque A" : "Forward", PassType::Raster,
@@ -707,7 +707,7 @@ rg::TextureRef MeshRenderer::addRasterPasses(rg::RenderGraph& graph, rg::Texture
             b.setSideEffect();
         },
         [this, two](PassContext& ctx) {
-            if (!readback_ || !check_.depth) return;
+            if (!frame_.selfCheck || !check_.depth) return;
             auto* enc = static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());
             enc->copyFromTexture(static_cast<MTL::Texture*>(ctx.texture(depthRef_)), 0, 0, MTL::Origin::Make(0, 0, 0),
                                  MTL::Size::Make(width_, height_, 1), check_.depth, 0, u64(width_) * 4,
