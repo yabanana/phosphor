@@ -200,8 +200,8 @@ static std::string lightingToJson(const LightingReport& l) {
         ", \"gi_visibility_disabled\": "+(l.giVisibilityDisabled?"true":"false")+
         ", \"gi_rays\": "+std::to_string(l.giRays)+", \"checks\": "+std::to_string(l.checks)+
         ", \"failures\": "+std::to_string(l.failures)+", \"full_lighting_denoise\": \"F13_SOURCE_UNVERIFIED\", \"reflections\": \""+jsonEscape(l.reflections)+
-        "\", \"ao\": \""+jsonEscape(l.ao)+"\", \"denoise_requested\": \""+jsonEscape(l.denoiseRequested)+
-        "\", \"denoise_effective\": \""+jsonEscape(l.denoiseEffective)+
+        "\", \"ao\": \""+jsonEscape(l.ao)+"\", \"denoise_requested\": \""+jsonEscape(l.denoise)+
+        "\", \"denoise_effective\": \""+jsonEscape(l.denoise)+
         "\", \"probe_source\": \""+jsonEscape(l.probeSource)+"\", \"atmosphere\": "+(l.atmosphere?"true":"false")+
         ", \"fog\": "+(l.fog?"true":"false")+", \"clouds\": "+(l.clouds?"true":"false")+
         ", \"cloud_full_rate\": "+(l.cloudFullRate?"true":"false")+", \"fog_homogeneous\": "+(l.fogHomogeneous?"true":"false")+

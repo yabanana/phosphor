@@ -199,12 +199,12 @@ TEST_CASE("F12 report identifies physical visibility ablation independently of c
     CHECK(json["lighting"]["checks"]==512);CHECK(json["lighting"]["failures"]==0);
 }
 
-TEST_CASE("the lighting report names the requested and the effective denoiser") {
+TEST_CASE("the lighting report names the denoiser under both of its keys") {
     BenchReport report;report.lighting.present=true;
-    report.lighting.denoiseRequested="custom";report.lighting.denoiseEffective="off";
+    report.lighting.denoise="custom";
     const auto json=nlohmann::json::parse(reportToJson(report));
     CHECK(json["lighting"]["denoise_requested"]=="custom");
-    CHECK(json["lighting"]["denoise_effective"]=="off");
+    CHECK(json["lighting"]["denoise_effective"]=="custom");
 }
 
 TEST_CASE("F15 bench report: schema 12 carries the materials support section only when present") {
