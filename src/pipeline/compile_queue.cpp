@@ -2,7 +2,6 @@
 #include "core/profile.h"
 
 #include <cstdio>
-#include <exception>
 #include <utility>
 
 #if defined(__APPLE__) || defined(__linux__)

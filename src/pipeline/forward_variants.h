@@ -68,9 +68,7 @@ struct Variant {
 [[nodiscard]] PipelineDesc withMaterialFeatures(const PipelineDesc& desc, u32 mask);
 /// The visibility resolve kernels of a scene with material features come from the exact-maths copy of the module
 /// (shaders/material_passes_exact.metal, namespace phx_exact): "visibility_resolve" -> "phx_exact::visibility_resolve", likewise the lit
-/// kernel; any other name is returned unchanged.  Both the class pipelines and the all-lobes pipeline use it, so they are bit-identical.
-[[nodiscard]] std::string exactModuleKernel(const std::string& name);
-/// `desc` with its first function mapped through exactModuleKernel.
+/// kernel; any other kernel keeps its name.  Both the class pipelines and the all-lobes pipeline use it, so they are bit-identical.
 [[nodiscard]] PipelineDesc inExactModule(const PipelineDesc& desc);
 /// Process-wide, set on the render thread before the first pipeline request.
 void setMaterialModule(MaterialModule module);

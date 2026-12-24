@@ -388,7 +388,7 @@ PipelineCache::requestTemporalScaler(MTLFX::TemporalScalerDescriptor *descriptor
 void PipelineCache::retireTemporalScaler(std::shared_ptr<MTL4FX::TemporalScaler> scaler) {
     if (!scaler)
         return;
-    queue_->submit(pipe::CompilePriority::Prewarm, [scaler = std::move(scaler)]() mutable {
+    queue_->submit(pipe::CompilePriority::Release, [scaler = std::move(scaler)]() mutable {
         auto *pool = NS::AutoreleasePool::alloc()->init();
         scaler.reset();
         pool->release();

@@ -6,7 +6,6 @@
 #include <functional>
 #include <map>
 #include <mutex>
-#include <string>
 #include <thread>
 #include <vector>
 
@@ -22,7 +21,7 @@ namespace phosphor::pipe {
 // thread and set QOS_CLASS_UTILITY or, as a negative control,
 // USER_INTERACTIVE).
 //
-// Jobs run in priority order (Urgent < Specialize < Prewarm), FIFO within a
+// Jobs run in priority order (Urgent < Specialize < Release), FIFO within a
 // priority.  Every submitted job runs, except those not started when the queue
 // is destroyed.  Submission allocates (std::function, map node): it happens
 // on pipeline requests, never in the steady-state frame loop.
@@ -31,7 +30,7 @@ namespace phosphor::pipe {
 enum class CompilePriority : u8 {
     Urgent     = 0, // something is waiting for it (fallback for a new request)
     Specialize = 1, // final object replacing a fallback
-    Prewarm    = 2, // speculative (whole variant table, harvest)
+    Release    = 2, // nothing waits for it (a retired MetalFX scaler)
 };
 
 class CompileQueue {

@@ -76,10 +76,10 @@ TEST_CASE("compile queue: priority order with one worker") {
         gate.wait();
     });
     started.waitFor(1); // worker is now blocked; everything below stays queued
-    q.submit(CompilePriority::Prewarm, [&] { rec.add(30); });
+    q.submit(CompilePriority::Release, [&] { rec.add(30); });
     q.submit(CompilePriority::Specialize, [&] { rec.add(20); });
     q.submit(CompilePriority::Urgent, [&] { rec.add(10); });
-    q.submit(CompilePriority::Prewarm, [&] { rec.add(31); });
+    q.submit(CompilePriority::Release, [&] { rec.add(31); });
     q.submit(CompilePriority::Urgent, [&] { rec.add(11); });
     q.submit(CompilePriority::Specialize, [&] { rec.add(21); });
     CHECK(q.outstanding() == 7);
@@ -93,7 +93,7 @@ TEST_CASE("compile queue: FIFO within a priority") {
     Gate         gate;
     Started      started;
     Recorder     rec;
-    q.submit(CompilePriority::Prewarm, [&] {
+    q.submit(CompilePriority::Release, [&] {
         started.arrive();
         gate.wait();
     });
@@ -262,9 +262,9 @@ TEST_CASE("compile queue: a job may submit another job") {
     std::atomic<u32> ran{0};
     q.submit(CompilePriority::Urgent, [&] {
         ran.fetch_add(1);
-        q.submit(CompilePriority::Prewarm, [&] {
+        q.submit(CompilePriority::Release, [&] {
             ran.fetch_add(1);
-            q.submit(CompilePriority::Prewarm, [&] { ran.fetch_add(1); });
+            q.submit(CompilePriority::Release, [&] { ran.fetch_add(1); });
         });
     });
     q.waitIdle(); // includes the chained jobs: the queue is never idle in between
@@ -278,7 +278,7 @@ TEST_CASE("compile queue: destructor with a job that keeps submitting does not h
         q.submit(CompilePriority::Urgent, [&] {
             started.arrive();
             // Submitted while the destructor may already be running: ignored safely.
-            for (int i = 0; i < 100; ++i) q.submit(CompilePriority::Prewarm, [] {});
+            for (int i = 0; i < 100; ++i) q.submit(CompilePriority::Release, [] {});
         });
         started.waitFor(1);
     }

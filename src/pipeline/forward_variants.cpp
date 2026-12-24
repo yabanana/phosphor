@@ -77,7 +77,7 @@ void setDecalCorruption(u32 corrupt) {
     }
 }
 
-std::string exactModuleKernel(const std::string& name) {
+static std::string exactModuleKernel(const std::string& name) {
     if (g_materialModule == MaterialModule::Fast) return name;
     return name == "visibility_resolve" || name == "visibility_lit_resolve" ? "phx_exact::" + name : name;
 }
