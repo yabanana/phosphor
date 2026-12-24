@@ -412,7 +412,7 @@ TEST_CASE("F16 15a R3: the trace reads of the RT pair are declared at the Fragme
 
 namespace {
 
-const char* const LINK_HEAD = "MTL4::StaticLinkingDescriptor*fragmentLinking(constpipe::PipelineDesc&desc,MTL::Library*library){";
+const char* const LINK_HEAD = "MTL4::StaticLinkingDescriptor*staticLinking(constpipe::PipelineDesc&desc,MTL::Library*library){";
 const char* const LINK_BODY =
     "if(desc.linkedFunctions.empty())returnnullptr;std::vector<NS::Object*>functions;functions.reserve(desc.linkedFunctions.size());"
     "for(constauto&name:desc.linkedFunctions)functions.push_back(desc.constantCount?functionDescriptor(name,desc,library):"
@@ -420,7 +420,7 @@ const char* const LINK_BODY =
     "link->setFunctionDescriptors(NS::Array::array(functions.data(),functions.size()));"
     "for(auto*function:functions)function->release();returnlink;";
 const char* const LINK_USE =
-    "if(MTL4::StaticLinkingDescriptor*link=fragmentLinking(desc,library)){d->setFragmentStaticLinkingDescriptor(link);link->release();}";
+    "if(MTL4::StaticLinkingDescriptor*link=staticLinking(desc,library)){d->setFragmentStaticLinkingDescriptor(link);link->release();}";
 const char* const RESOLVE_HEAD =
     "voidPipelineCache::resolve(pipe::PipelineHandlehandle,constpipe::PipelineDesc&desc,u32generation,MTL::Library*library,"
     "boolallowFallback){";
@@ -739,7 +739,7 @@ bool prepareRemakesOk(const std::string& rt, const std::string& engine, const st
         return false;
     if (!inOrderOnce(engine, {"prepareF16Transparency(renderWidth,renderHeight,temporal.mipBias);", CAPTURE_WAIT, "bindF16Transparency(frame.slot);"}))
         return false;
-    return bodyAfter(cache, "voidPipelineCache::waitAllFinal(){").find("if(queue_)queue_->waitIdle();drain();") != std::string::npos;
+    return bodyAfter(cache, "voidPipelineCache::waitAllFinal(){").find("queue_->waitIdle();drain();") != std::string::npos;
 }
 
 // C3 (raw text): the code-form scans strip preprocessor lines only, so a needle under an inserted `#if 0` would still match them; the

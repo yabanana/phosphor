@@ -4,7 +4,7 @@
 #include "core/types.h"
 #include "pipeline/compile_queue.h"
 #include "pipeline/pipeline_registry.h"
-#include "renderer/feature_serve.h" // F16.46 (WP UNION) review round 3 (LIT): unionPipelineReady (gateReady)
+#include "renderer/feature_serve.h"
 
 #include <Foundation/Foundation.hpp>
 #include <Metal/Metal.hpp>
@@ -12,10 +12,11 @@
 #include <atomic>
 #include <condition_variable>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
-#include <unordered_map>
+#include <utility>
 
 namespace MTLFX {
 class TemporalScalerDescriptor;
@@ -99,10 +100,8 @@ public:
     /// Block until the entry has a usable object (fallback or final).  Startup
     /// and loading only.
     void waitReady(pipe::PipelineHandle handle);
-    /// F16 R7 (second closing review, item 6): block until the entry has its final object (or failed), not merely a flexible fallback
-    /// object; under fallbackOnly (--debug-flexible-pipelines, engine.cpp: the final object never replaces the fallback) until it is
-    /// usable.
-    /// Loading only (load-time prewarms whose purpose is a final pipeline on a later frame).
+    /// Block until gateReady(handle), not merely until a flexible fallback object.  Loading only (load-time prewarms whose purpose is a
+    /// final pipeline on a later frame).
     void waitFinal(pipe::PipelineHandle handle);
     /// Block until every requested entry is usable (fallback or final); throws
     /// if one failed without a fallback.  Startup only.
@@ -116,19 +115,15 @@ public:
     [[nodiscard]] MTL::RenderPipelineState*  render(pipe::PipelineHandle h) const;
     [[nodiscard]] MTL::ComputePipelineState* compute(pipe::PipelineHandle h) const;
     [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const { return registry_.isFinal(h); }
-    /// True when the entry's compilation failed (no final object will come).  F16 R7 (third closing review, item 5) reads it too; an
-    /// out-of-range handle is not failed.
-    /// F16.46 (WP UNION): Options::featureLastFinal.
     [[nodiscard]] bool featureLastFinal() const { return options_.featureLastFinal; }
+    /// True when the entry's compilation failed (no final object will come); an out-of-range handle is not failed.
     [[nodiscard]] bool failed(pipe::PipelineHandle h) const { return registry_.failed(h); }
-    /// F16 R7 (third closing review, item 5): what waitFinal() accepts besides a final object -- under fallbackOnly
-    /// (--debug-flexible-pipelines: the final object never replaces the fallback) a usable object.
+    /// Under fallbackOnly (--debug-flexible-pipelines) the final object never replaces the fallback: a usable object settles the entry.
     [[nodiscard]] bool fallbackOnlyUsable(pipe::PipelineHandle h) const { return options_.fallbackOnly && registry_.get(h) != nullptr; }
-    /// F16.46 (WP UNION) review round 3 (LIT): the BLEND gate's readiness of one pipeline (both halves, every term), the union owners'
-    /// rule (renderer/feature_serve.h unionPipelineReady): final, failed (it never becomes final: the gate stops waiting, and the frame
-    /// serves what it serves for a missing pipeline -- directive R20's passes encode nothing, a counted skipped draw), or usable under
-    /// fallbackOnly (--debug-flexible-pipelines: the final object never replaces the flexible one, which the frame binds; a final-only
-    /// pipeline -- compute, explicit imageblock -- is final there too).  An invalid handle (not requested) is not ready.
+    /// The entry is settled, no later completion serves the frame better: the rule of the waits, of the BLEND gate and of the union
+    /// owners (renderer/feature_serve.h unionPipelineReady).  Final, failed (the frame serves what it serves for a missing pipeline), or
+    /// usable under fallbackOnly, where a final-only pipeline -- compute, explicit imageblock -- is final too.  An invalid handle (not
+    /// requested) is not ready.
     [[nodiscard]] bool gateReady(pipe::PipelineHandle h) const {
         return h != pipe::INVALID_PIPELINE && unionPipelineReady(true, isFinal(h), failed(h), fallbackOnlyUsable(h));
     }
@@ -184,12 +179,12 @@ public:
     [[nodiscard]] bool specularMs() const { return options_.specularMs; }
 
 private:
-    struct Job; // resolution of one entry for one generation
-
-    void submit(pipe::PipelineHandle handle, const pipe::PipelineDesc& desc, u32 generation,
+    void submit(pipe::CompilePriority priority, pipe::PipelineHandle handle, const pipe::PipelineDesc& desc, u32 generation,
                 MTL::Library* library, bool allowFallback);
     void resolve(pipe::PipelineHandle handle, const pipe::PipelineDesc& desc, u32 generation,
                  MTL::Library* library, bool allowFallback);
+    /// The full compile of an entry; posts its result, an object or a failure.
+    void compileAndPost(pipe::Completion done, const pipe::PipelineDesc& desc, MTL::Library* library);
     /// Post a completion and wake the render thread if it is waiting.
     void complete(const pipe::Completion& completion);
     /// The failure handler of a compile job: without it a job that throws would leave its entry pending forever.
@@ -221,7 +216,6 @@ private:
     MTL4::PipelineDataSetSerializer* serializer_ = nullptr;
     MTL::Library*        library_        = nullptr; // served generation
     MTL::Library*        pendingLibrary_ = nullptr; // reload in progress
-    u32                  pendingGeneration_ = 0;
     std::string          archiveStatus_;
     bool                 startupDone_ = false;
     double               requestMs_   = 0.0;
@@ -234,14 +228,14 @@ private:
     std::condition_variable waitCv_;
     u64                     posted_ = 0;
 
-    // Flexible base pipelines per (generic key, library).
+    // Flexible base pipelines per library (not retained: identity only) and
+    // flexible key.  A job keeps the address of its base outside the lock.
     std::mutex flexibleMutex_;
     struct FlexibleBase {
-        MTL::Library*             library  = nullptr; // not retained: identity only
+        std::once_flag            compiled;
         MTL::RenderPipelineState* pipeline = nullptr;
     };
-    std::unordered_map<u64, FlexibleBase> flexible_;
-    std::unordered_map<u64, std::unique_ptr<std::once_flag>> flexibleOnce_;
+    std::map<std::pair<MTL::Library*, pipe::PipelineKey>, FlexibleBase> flexible_;
     bool pruneFlexible_ = false; // a reload ended: drop the bases of the library not served
     /// Release the flexible bases of libraries no longer served, once no job
     /// can still use them (render thread).

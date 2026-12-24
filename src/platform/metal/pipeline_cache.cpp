@@ -156,10 +156,10 @@ void setColorOutputs(MTL4::RenderPipelineColorAttachmentDescriptorArray* attachm
     }
 }
 
-/// F16 ticket 15a: +1 static-linking descriptor of `desc.linkedFunctions` for the fragment stage of a render or mesh pipeline, null
-/// without linked functions; the compute branch's specialisation rule (specialised with the desc's constants when it has any, else
-/// the native library descriptor).
-MTL4::StaticLinkingDescriptor* fragmentLinking(const pipe::PipelineDesc& desc, MTL::Library* library) {
+/// +1 static-linking descriptor of `desc.linkedFunctions` (a kernel or a fragment stage), null without linked functions.  The generic
+/// RT intersection function has no function constants: a desc without constants links the native library descriptor instead of an
+/// empty specialisation.
+MTL4::StaticLinkingDescriptor* staticLinking(const pipe::PipelineDesc& desc, MTL::Library* library) {
     if (desc.linkedFunctions.empty()) return nullptr;
     std::vector<NS::Object*> functions;
     functions.reserve(desc.linkedFunctions.size());
@@ -191,20 +191,9 @@ MTL4::PipelineDescriptor* buildDescriptor(const pipe::PipelineDesc& desc, MTL::L
         MTL4::FunctionDescriptor* fn = functionDescriptor(desc.functions[0], desc, library);
         d->setComputeFunctionDescriptor(fn);
         fn->release();
-        if (!desc.linkedFunctions.empty()) {
-            std::vector<NS::Object*> functions;
-            functions.reserve(desc.linkedFunctions.size());
-            // The generic RT intersection function has no function constants.
-            // Preserve its native library descriptor instead of manufacturing
-            // an empty specialization; explicit constants still specialize.
-            for (const auto& name : desc.linkedFunctions)
-                functions.push_back(desc.constantCount ? functionDescriptor(name, desc, library)
-                                                       : libraryFunctionDescriptor(name, library));
-            auto* link = MTL4::StaticLinkingDescriptor::alloc()->init();
-            link->setFunctionDescriptors(NS::Array::array(functions.data(), functions.size()));
+        if (MTL4::StaticLinkingDescriptor* link = staticLinking(desc, library)) {
             d->setStaticLinkingDescriptor(link);
             link->release();
-            for (auto* function : functions) function->release();
         }
         return d;
     }
@@ -227,7 +216,7 @@ MTL4::PipelineDescriptor* buildDescriptor(const pipe::PipelineDesc& desc, MTL::L
         d->setFragmentFunctionDescriptor(fs);
         ms->release();
         fs->release();
-        if (MTL4::StaticLinkingDescriptor* link = fragmentLinking(desc, library)) { // F16 ticket 15a: rt_alpha_lite of the RT pair
+        if (MTL4::StaticLinkingDescriptor* link = staticLinking(desc, library)) {
             d->setFragmentStaticLinkingDescriptor(link);
             link->release();
         }
@@ -243,7 +232,7 @@ MTL4::PipelineDescriptor* buildDescriptor(const pipe::PipelineDesc& desc, MTL::L
     d->setFragmentFunctionDescriptor(fs);
     vs->release();
     fs->release();
-    if (MTL4::StaticLinkingDescriptor* link = fragmentLinking(desc, library)) { // F16 ticket 15a: rt_alpha_lite of the RT pair
+    if (MTL4::StaticLinkingDescriptor* link = staticLinking(desc, library)) {
         d->setFragmentStaticLinkingDescriptor(link);
         link->release();
     }
@@ -422,7 +411,7 @@ PipelineCache::requestTemporalWorker(std::shared_ptr<TemporalWorker> worker) {
     return future;
 }
 
-u32 PipelineCache::workerCount() const { return queue_ ? queue_->workerCount() : 0; }
+u32 PipelineCache::workerCount() const { return queue_->workerCount(); }
 
 // F15 closure (--specular-ms): the functions that run shadeSurface (shaders/material_shading.h) take the SPECULAR_MS constant
 // (reserved 25, shaders/variants.def).  Every other pipeline keeps its descriptor and archive key.
@@ -493,18 +482,18 @@ pipe::PipelineHandle PipelineCache::request(const pipe::PipelineDesc& requested,
     // ignored" for each attachment with blending disabled (measured with a
     // minimal repro, whatever the base configuration), so the path is used
     // only where it buys something.  --debug-pipeline-fallback forces it.
-    bool allowFallback = options_.fallbackOnly;
-    if (!allowFallback && startupDone_ && !loading && desc.kind == pipe::PipelineKind::Render) {
-        const pipe::PipelineHandle generic = registry_.find(pipe::pipelineKey(withSpecularMsConstant(desc.generic(), options_.specularMs)));
-        allowFallback = generic == pipe::INVALID_PIPELINE || !registry_.isFinal(generic);
-    }
-    submit(handle, desc, generation, library, allowFallback);
+    const auto genericReady = [&] {
+        return registry_.isFinal(registry_.find(pipe::pipelineKey(withSpecularMsConstant(desc.generic(), options_.specularMs))));
+    };
+    const bool allowFallback = desc.kind == pipe::PipelineKind::Render && desc.allowsFlexibleFallback(true) &&
+                               (options_.fallbackOnly || (startupDone_ && !loading && !genericReady()));
+    submit(pipe::CompilePriority::Urgent, handle, desc, generation, library, allowFallback);
     return handle;
 }
 
-void PipelineCache::submit(pipe::PipelineHandle handle, const pipe::PipelineDesc& desc, u32 generation,
+void PipelineCache::submit(pipe::CompilePriority priority, pipe::PipelineHandle handle, const pipe::PipelineDesc& desc, u32 generation,
                            MTL::Library* library, bool allowFallback) {
-    queue_->submit(pipe::CompilePriority::Urgent,
+    queue_->submit(priority,
                    [this, handle, desc, generation, library = NS::RetainPtr(library), allowFallback] {
                        PH_ZONE("Pipeline resolve");
                        resolve(handle, desc, generation, library.get(), allowFallback);
@@ -563,70 +552,43 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
 
     // 2. Fallback (F3.2): the flexible generic pipeline specialised to this
     //    output state, usable while the full variant compiles.
-    // F16 (ticket 07): a pipeline of an explicit-imageblock pass is final-only (a flexible pipeline leaves the colour format open and
-    // the sample length depends on it), whatever the caller allows and also under `fallbackOnly`.
-    allowFallback = desc.allowsFlexibleFallback(allowFallback);
-    const bool render = desc.kind == pipe::PipelineKind::Render;
-    if (allowFallback && render && !desc.isFlexible()) {
-        u32 calls = 0;
-        float ms = 0.0f;
+    if (allowFallback) {
+        pipe::Completion fallback{.handle = handle, .generation = generation, .fallback = true};
         const pipe::PipelineDesc generic = withSpecularMsConstant(desc.generic(), options_.specularMs);
-        MTL::RenderPipelineState* base = flexibleBase(generic, library, calls, ms);
-        MTL::RenderPipelineState* fallback = nullptr;
-        if (base) {
-            MTL4::PipelineDescriptor* d = buildDescriptor(generic, library);
+        if (MTL::RenderPipelineState* base = flexibleBase(generic, library, fallback.compilerCalls, fallback.compileMs)) {
+            PH_ZONE("Pipeline fallback specialise");
+            const auto d = NS::TransferPtr(buildDescriptor(generic, library));
             NS::Error* error = nullptr;
             const Clock::time_point start = Clock::now();
-            {
-                PH_ZONE("Pipeline fallback specialise");
-                fallback = static_cast<MTL::RenderPipelineState*>(
-                    compileWithRetry(desc.label + " (fallback specialisation)", &error, [&](NS::Error** e) -> NS::Object* {
-                        return compiler_->newRenderPipelineStateBySpecialization(d, base, e);
-                    }));
-            }
-            ms += msSince(start);
-            ++calls;
-            d->release();
-            if (!fallback) LOG_WARN("Specialising the flexible pipeline of %s failed: %s", desc.label.c_str(), reason(error).c_str());
-            pipe::Completion fb;
-            fb.handle        = handle;
-            fb.generation    = generation;
-            fb.object        = toOpaque(fallback);
-            fb.fallback      = true;
-            fb.compilerCalls = calls;
-            fb.compileMs     = ms;
-            if (fallback) complete(fb);
+            fallback.object = toOpaque(compileWithRetry(desc.label + " (fallback specialisation)", &error, [&](NS::Error** e) -> NS::Object* {
+                return compiler_->newRenderPipelineStateBySpecialization(d.get(), base, e);
+            }));
+            fallback.compileMs += msSince(start);
+            ++fallback.compilerCalls;
+            if (fallback.object) complete(fallback);
+            else LOG_WARN("Specialising the flexible pipeline of %s failed: %s", desc.label.c_str(), reason(error).c_str());
         }
-        if (options_.fallbackOnly && fallback) {
-            return; // debug: the final object never replaces the fallback
-        }
+        if (options_.fallbackOnly && fallback.object) return; // debug: the final object never replaces the fallback
         // The final compile is background work: let other entries' fallbacks go first.
-        if (queue_ && !options_.sync) {
-            queue_->submit(pipe::CompilePriority::Specialize,
-                           [this, done, desc, library = NS::RetainPtr(library)] {
-                const auto inner = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-                pipe::Completion final = done;
-                NS::Error* error = nullptr;
-                const Clock::time_point start = Clock::now();
-                final.object        = toOpaque(compileFinal(desc, library.get(), &error));
-                final.compileMs     = msSince(start);
-                final.compilerCalls = 1;
-                if (!final.object) LOG_ERROR("Pipeline %s failed: %s", desc.label.c_str(), reason(error).c_str());
-                final.object = toOpaque(admitImageblock(desc, static_cast<NS::Object*>(final.object))); // no-op here: the fallback block is skipped for imageblock descriptors
-                complete(final);
-            }, failOnThrow(handle, generation, desc.label));
-            return;
-        }
+        queue_->submit(pipe::CompilePriority::Specialize,
+                       [this, done, desc, library = NS::RetainPtr(library)] { compileAndPost(done, desc, library.get()); },
+                       failOnThrow(handle, generation, desc.label));
+        return;
     }
 
     // 3. Full compile (compute pipelines, sync mode, no fallback possible).
+    compileAndPost(done, desc, library);
+}
+
+void PipelineCache::compileAndPost(pipe::Completion done, const pipe::PipelineDesc& desc, MTL::Library* library) {
+    const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     NS::Error* error = nullptr;
     const Clock::time_point start = Clock::now();
-    done.object        = toOpaque(compileFinal(desc, library, &error));
+    NS::Object* object = compileFinal(desc, library, &error);
     done.compileMs     = msSince(start);
     done.compilerCalls = 1;
-    if (!done.object) LOG_ERROR("Pipeline %s failed: %s", desc.label.c_str(), reason(error).c_str());
-    done.object = toOpaque(admitImageblock(desc, static_cast<NS::Object*>(done.object))); // F16 (ticket 07)
+    if (!object) LOG_ERROR("Pipeline %s failed: %s", desc.label.c_str(), reason(error).c_str());
+    done.object = toOpaque(admitImageblock(desc, object)); // refused: the entry fails
     noteComputeLimits(desc, done.object);
     complete(done);
 }
@@ -642,7 +604,7 @@ NS::Object* PipelineCache::compileFinal(const pipe::PipelineDesc& desc, MTL::Lib
             task = NS::TransferPtr(MTL4::CompilerTaskOptions::alloc()->init());
             if (!task) throw std::runtime_error("Failed to create compiler archive-lookup options");
             // Public compiler cache hint. The task copies the array; its
-            // autoreleased reference is drained by resolve()'s autorelease pool.
+            // autoreleased reference is drained by the job's autorelease pool.
             task->setLookupArchives(NS::Array::array(archive_));
         }
         object = compileWithRetry(desc.label, error, [&](NS::Error** e) -> NS::Object* {
@@ -706,15 +668,12 @@ NS::Object* PipelineCache::archiveLookup(const pipe::PipelineDesc& desc, MTL::Li
 MTL::RenderPipelineState* PipelineCache::flexibleBase(const pipe::PipelineDesc& generic, MTL::Library* library,
                                                       u32& compilerCalls, float& compileMs) {
     const pipe::PipelineDesc flexibleDesc = generic.flexible();
-    const u64 key = pipe::pipelineKey(flexibleDesc) ^ (reinterpret_cast<uintptr_t>(library) * 0x9E3779B97F4A7C15ull);
-    std::once_flag* once = nullptr;
+    FlexibleBase* base = nullptr;
     {
         std::lock_guard<std::mutex> lock(flexibleMutex_);
-        auto& slot = flexibleOnce_[key];
-        if (!slot) slot = std::make_unique<std::once_flag>();
-        once = slot.get();
+        base = &flexible_[{library, pipe::pipelineKey(flexibleDesc)}];
     }
-    std::call_once(*once, [&] {
+    std::call_once(base->compiled, [&] {
         NS::Error* error = nullptr;
         NS::Object* object = nullptr;
         if (archive_ && !options_.fallbackOnly) object = archiveLookup(flexibleDesc, library, &error);
@@ -725,11 +684,9 @@ MTL::RenderPipelineState* PipelineCache::flexibleBase(const pipe::PipelineDesc& 
             ++compilerCalls;
             if (!object) LOG_WARN("Flexible pipeline %s failed: %s", generic.label.c_str(), reason(error).c_str());
         }
-        std::lock_guard<std::mutex> lock(flexibleMutex_);
-        flexible_[key] = {library, static_cast<MTL::RenderPipelineState*>(object)};
+        base->pipeline = static_cast<MTL::RenderPipelineState*>(object);
     });
-    std::lock_guard<std::mutex> lock(flexibleMutex_);
-    return flexible_[key].pipeline;
+    return base->pipeline;
 }
 
 void PipelineCache::complete(const pipe::Completion& completion) {
@@ -765,10 +722,7 @@ void PipelineCache::waitReady(pipe::PipelineHandle handle) {
 
 void PipelineCache::waitFinal(pipe::PipelineHandle handle) {
     registry_.expedite(handle);
-    waitForCompletions([&] {
-        if (registry_.isFinal(handle) || registry_.failed(handle)) return true;
-        return options_.fallbackOnly && registry_.get(handle) != nullptr;
-    });
+    waitForCompletions([&] { return gateReady(handle); });
 }
 
 void PipelineCache::waitAllReady() {
@@ -786,27 +740,14 @@ void PipelineCache::waitAllReady() {
 }
 
 void PipelineCache::waitAllFinal() {
-    // Waits on the compile queue's idle state, not on a completion count: a
-    // job posts its completion BEFORE its worker stops counting it as running,
-    // so a check of outstanding() that falls between the two sees one job left
-    // and would then wait for a completion that never comes (F4, measured: a
+    // Every job posts a completion, so an idle queue has settled every entry.
+    // Wait for the queue, not for a completion while outstanding() != 0: a job
+    // posts BEFORE its worker stops counting it as running, so that check can
+    // see one job left and wait for a completion that never comes (measured: a
     // capture run hung here for 25 minutes with every compile thread idle).
     registry_.expediteAll();
-    for (;;) {
-        if (queue_) queue_->waitIdle();
-        drain();
-        bool final = true;
-        for (u32 h = 0; h < registry_.size() && final; ++h) {
-            final = gateReady(h);
-        }
-        if (final) return;
-        // Idle queue, everything posted was drained and an entry is still not
-        // final: nothing can complete it any more.
-        if (!queue_ || queue_->outstanding() == 0) {
-            LOG_ERROR("Pipeline cache: waitAllFinal found an entry that no job will complete");
-            return;
-        }
-    }
+    queue_->waitIdle();
+    drain();
 }
 
 MTL::RenderPipelineState* PipelineCache::render(pipe::PipelineHandle h) const {
@@ -823,9 +764,10 @@ u32 PipelineCache::beginFrame() {
 }
 
 u32 PipelineCache::drain() {
+    const u32 served  = registry_.generation();
     const u32 changed = registry_.drain();
     if (pendingLibrary_ && !registry_.reloadPending()) {
-        if (registry_.generation() == pendingGeneration_) {
+        if (registry_.generation() != served) {
             // Reload committed: the new library is served from now on.
             context_.deferRelease(library_);
             library_ = pendingLibrary_;
@@ -844,21 +786,15 @@ u32 PipelineCache::drain() {
 void PipelineCache::pruneFlexibleBases() {
     // Jobs of a library no longer served may still be queued or running; new
     // ones use library_.  Once the queue is idle, no job can hold its bases.
-    if (queue_ && queue_->outstanding() != 0) return;
+    if (queue_->outstanding() != 0) return;
     std::lock_guard<std::mutex> lock(flexibleMutex_);
-    u32 released = 0;
-    for (auto it = flexible_.begin(); it != flexible_.end();) {
-        if (it->second.library == library_) {
-            ++it;
-            continue;
-        }
-        if (it->second.pipeline) context_.deferRelease(it->second.pipeline);
-        flexibleOnce_.erase(it->first);
-        it = flexible_.erase(it);
-        ++released;
-    }
+    const size_t released = std::erase_if(flexible_, [&](const auto& entry) {
+        if (entry.first.first == library_) return false;
+        if (entry.second.pipeline) context_.deferRelease(entry.second.pipeline);
+        return true;
+    });
     pruneFlexible_ = false;
-    if (released) LOG_INFO("Released %u flexible pipelines of a shader library no longer served", released);
+    if (released) LOG_INFO("Released %zu flexible pipelines of a shader library no longer served", released);
 }
 
 bool PipelineCache::reload(MTL::Library* library) {
@@ -866,17 +802,9 @@ bool PipelineCache::reload(MTL::Library* library) {
     library->retain();
     pendingLibrary_ = library;
     const u32 generation = registry_.beginGeneration();
-    pendingGeneration_ = generation;
-    for (u32 h = 0; h < registry_.size(); ++h) {
-        const pipe::PipelineDesc desc = registry_.desc(h);
-        queue_->submit(pipe::CompilePriority::Specialize,
-                       [this, h, desc, generation, library = NS::RetainPtr(library)] {
-                           // The archive is keyed by function hash: unchanged
-                           // functions still hit, changed ones compile.
-                           resolve(h, desc, generation, library.get(), /*allowFallback*/ false);
-                       },
-                       failOnThrow(h, generation, desc.label));
-    }
+    // The archive is keyed by function hash: unchanged functions still hit, changed ones compile.
+    for (u32 h = 0; h < registry_.size(); ++h)
+        submit(pipe::CompilePriority::Specialize, h, registry_.desc(h), generation, library, /*allowFallback*/ false);
     LOG_INFO("Shader reload: recompiling %u pipelines (generation %u)", registry_.size(), generation);
     return true;
 }
