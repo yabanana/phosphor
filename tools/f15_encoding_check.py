@@ -13,7 +13,7 @@ and the `source` field is provenance only).  Baseline and negative controls:
            (the comparison would see a small difference).
 
 Exit codes: 0 equal and every control differs, 1 the encodings differ or the repeat differs, 3 a control did not differ,
-4 GPU busy, 5 internal error, 6 capture failed.
+5 internal error, 6 capture failed.
 """
 from __future__ import annotations
 
@@ -25,7 +25,6 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f15_fixture_scene as fx  # noqa: E402
-import gpu_lock  # noqa: E402
 
 corpus = fx.corpus
 
@@ -116,9 +115,6 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         ok, controls_differ, result = run(args.binary.resolve(), args.out)
-    except gpu_lock.GpuBusy:
-        print("GPU busy")
-        return 4
     except corpus.CaptureFailed as error:
         print(error)
         return 6

@@ -27,7 +27,7 @@ Gates (linear HDR mean of the region / albedo L V, per mode):
 Negative control (`--control-binary`, the pre-fix build): must fail the OPEN gate in every GI mode (reads ~ 0 against 1).
 
 Exit codes: 0 gates hold (and every control fails as it must), 1 a gate failed, 2 usage / geometry check failed, 3 a control did not fail,
-4 GPU busy, 6 capture failed.
+6 capture failed.
 """
 from __future__ import annotations
 
@@ -40,7 +40,6 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f15_fixture_scene as fx  # noqa: E402
-import gpu_lock  # noqa: E402
 
 corpus = fx.corpus
 
@@ -274,9 +273,6 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         code, report = run(args)
-    except gpu_lock.GpuBusy:
-        print("GPU busy")
-        return 4
     except corpus.CaptureFailed as error:
         print(error)
         return 6

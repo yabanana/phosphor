@@ -18,7 +18,7 @@ Cases:
   all       every case
 
 Exit codes: 0 gates hold (and every control fails as it must), 1 a gate failed, 2 usage, 3 a control did not fail (non-discriminating),
-4 GPU busy, 5 internal error, 6 capture failed.
+5 internal error, 6 capture failed.
 """
 from __future__ import annotations
 
@@ -31,7 +31,6 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f15_fixture_scene as fx  # noqa: E402
-import gpu_lock  # noqa: E402
 
 corpus = fx.corpus
 
@@ -294,9 +293,6 @@ def main(argv=None):
                 exit_code = exit_code or 1
             elif args.control_binary and not control_fails:
                 exit_code = exit_code or 3
-    except gpu_lock.GpuBusy:
-        print("GPU busy")
-        return 4
     except corpus.CaptureFailed as error:
         print(error)
         return 6

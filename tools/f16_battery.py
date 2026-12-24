@@ -185,8 +185,7 @@ CLOSURE_BRIEFS = ("46c",)   # closure round (attempt 7): the one ticket-46 brief
 TIMING_TOOLS = ("tools/f16_costs.py", "tools/f16_band.py")   # closure round: timing tools run only in row 24 (the quiet, last invocation)
 # BUSY_RULES: the busy exit code of each tool (module docstrings / lines of brief 46a "Code at the base"; NOT all 4).
 BUSY_RULES = {"f16_check.py": 4, "f16_clip_check.py": 4, "f16_costs.py": 4, "f16_band.py": 4, "f16_corpus.py": 4, "f15_check.py": 4,
-              "f15_chess_check.py": 4, "f15_glass_receiver_check.py": 4, "f15_shadowed_hit_check.py": 4,
-              "f15_walk_clip_check.py": 4, "f15_residue_check.py": 4, "f15_gi_environment_check.py": 4,
+              "f15_chess_check.py": 4, "f15_glass_receiver_check.py": 4, "f15_walk_clip_check.py": 4,
               "f15_permutations.py": 3, "f15_reactive_check.py": 3, "f15_clip_check.py": 3, "f13_f14_check.py": 1}
 BUSY_REGEX = re.compile(r"GPU busy|another cooperating Phosphor GPU verification owns the lock|other GPU jobs are running")
 
