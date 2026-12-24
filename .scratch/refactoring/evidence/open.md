@@ -70,3 +70,8 @@ Le revisioni di recupero hanno aggiunto altri ticket: [follow-ups.md](follow-ups
 - **Prova da rieseguire perché il codice è cambiato:** L07-I3, L07-I5, L10-I3, L10-I4, L11-I1, L11-I2, L11-I3.
 - **Fuori dai modelli:** L03-I4 (capacità della coda), L08-I7, L13-I9 (casi della CLI).
 - **Senza id:** l'algebra completa di ReSTIR, la matematica veloce in MSL, la semantica delle barriere di coda fuori da M5 e macOS 27.3. Su questa macchina una barriera di coda con `ResourceAlias` può non aspettare se il suo encoder finisce con una marca temporale precisa (`bench/barrier_spike`, casi `commits_precise_barrier_*`); l'esecutore la evita con due barriere separate.
+
+## Correzioni ai registri
+
+- **wave14, criterio `wave14.images`:** il registro riporta 6 come risultato del controllo negativo. Il numero è stato scritto prima dell'esecuzione: il controllo ne dà 22 (immagini e grafi della revisione più vecchia che cambiano). Il risultato della candidata, 0, è misurato.
+- **wave14, testimone:** nomina `--debug-pipeline-fallback`. L'opzione che esercita la regola è `--debug-flexible-pipelines`, provata dopo con 60 frame disegnati da un ripiego e la stessa immagine.

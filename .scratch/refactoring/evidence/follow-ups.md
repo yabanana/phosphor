@@ -21,7 +21,6 @@ Due revisori, comportamento e progetto, hanno riletto la revisione finale di 79 
 | reference-tests | 01 | una sola regola decide se numpy e Mitsuba ci sono | 16 casi saltati con uscita 0 anche se `PHOSPHOR_REQUIRE_REFERENCE_TESTS=ON` |
 | option-diff-tool | 04, 76, 77 | nessuno strumento resta senza uso | 1640 righe in `../proofs/launch-options-*`, che non compilano più |
 | visibility-desc | 61 | proprietario e controllo di disponibilità usano gli stessi descrittori | si modifica una sola copia: due storie finiscono su kernel diversi |
-| engine-order | 74e | una sola asserzione fissa l'ordine di distruzione in `Engine` | un membro spostato prima di `context_` deve impedire la compilazione |
 | rt-scene-queries | 56 | `rt_scene.h` offre solo ciò che il prodotto usa | `frameSlots()` non ha chiamanti |
 | grazing-sun | 82 | uno strato quasi trasparente non toglie il riflesso del sole quando il centro del disco è appena sotto la superficie | rugosità 0,2, N·L −0,0005: 7,93 senza strato, 0 con una lanugine di colore 0,01. L'immagine cambia: il caso va dichiarato |
 | coat-once | 82 | la regola del rivestimento sta in una sola funzione, oppure il codice dice perché ne servono due | `evaluateLightCoat` e `layerLight` danno lo stesso valore a meno di 3,3·10⁻⁷ |
