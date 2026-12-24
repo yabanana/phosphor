@@ -20,7 +20,6 @@ struct RtBlasRecord {
     u64 resourceID = 0, bytes = 0;
     u64 compactBytes = 0; // The destination size while a compaction is due.
     u64 version = 0;      // Of the content: an asynchronous size query answers for one version.
-    u64 lastReader = 0;
     RtWorkKind due = RtWorkKind::None;
     bool compacted = false;
 };
@@ -44,7 +43,7 @@ public:
 
     // A built or compacted AS takes the place of the mesh's current one.
     void replace(u32 mesh, u64 resourceID, u64 bytes, u64 frame);
-    void markRefitted(u32 mesh, u64 frame);
+    void markRefitted(u32 mesh);
     // The answer to a size query of that content version; a stale one is ignored.
     void queueCompaction(u32 mesh, u64 compactBytes, u64 version);
 
@@ -59,14 +58,14 @@ public:
     [[nodiscard]] const RtBlasRecord& mesh(u32 index) const { return meshes_.at(index); }
 
 private:
+    // No frame after its retirement reads a resource: that frame publishes the new
+    // table, and a TLAS that names an older table is rebuilt before it is traced.
     struct Retired {
-        u32 mesh = 0;
-        u64 resourceID = 0, lastReader = 0;
+        u64 resourceID = 0, frame = 0;
     };
     struct Snapshot {
         u32 capacity = 0; // Zero: never built.
         u64 frame = 0, lastBuild = 0, tableGeneration = 0;
-        std::vector<u64> resources;
     };
     void claim(u64 resourceID, u64 bytes);
     std::vector<RtBlasRecord> meshes_;

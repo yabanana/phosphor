@@ -459,7 +459,7 @@ struct AccelerationStructures::Impl {
             }
             if (w.kind == RtWorkKind::Refit) {
                 job.destination = job.source;
-                ledger.markRefitted(w.mesh, frame.index);
+                ledger.markRefitted(w.mesh);
                 ++stats.blasRefits;
             } else {
                 const bool compact = w.kind == RtWorkKind::Compact;
@@ -471,7 +471,7 @@ struct AccelerationStructures::Impl {
                 resources.emplace(id, job.destination);
                 // Publish the destination before descriptor generation. The graph
                 // makes it ready before TLAS build; the old AS remains in resources
-                // until ALL snapshots abandon its resource ID and readers complete.
+                // until this frame, its last reader, completes.
                 ledger.replace(w.mesh, id, bytes, frame.index);
                 meshTable[w.mesh].blasLo = static_cast<u32>(id);
                 meshTable[w.mesh].blasHi = static_cast<u32>(id >> 32);

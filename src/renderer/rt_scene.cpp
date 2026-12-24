@@ -34,17 +34,15 @@ void RtScene::plan(bool compact, std::vector<RtWork>& out) const {
 void RtScene::replace(u32 index, u64 id, u64 bytes, u64 frame) {
     auto& m = meshes_.at(index);
     claim(id, bytes);
-    retired_.push_back({index, m.resourceID, std::max(frame, m.lastReader)}); // A copy reads the old AS in this frame.
-    m = {.resourceID = id, .bytes = bytes, .version = m.version + 1, .lastReader = frame,
-         .compacted = m.due == RtWorkKind::Compact};
+    retired_.push_back({m.resourceID, frame});
+    m = {.resourceID = id, .bytes = bytes, .version = m.version + 1, .compacted = m.due == RtWorkKind::Compact};
 }
 
-void RtScene::markRefitted(u32 index, u64 frame) {
+void RtScene::markRefitted(u32 index) {
     auto& m = meshes_.at(index);
     if (m.due == RtWorkKind::Build) throw std::logic_error("RT refit cannot serve a pending rebuild");
     m.due = RtWorkKind::None;
     ++m.version;
-    m.lastReader = std::max(frame, m.lastReader);
     // The table generation stays unchanged: a TLAS refit is sufficient.
 }
 
@@ -69,11 +67,6 @@ void RtScene::commitSnapshot(u32 slot, u32 capacity, u64 frame, RtTlasAction act
         throw std::logic_error("RT snapshot slot still has GPU readers");
     if (action == RtTlasAction::Refit && tlasAction(slot, capacity, frame, 0) == RtTlasAction::Build)
         throw std::logic_error("RT snapshot action incompatible with BLAS table/capacity");
-    s.resources.resize(meshes_.size());
-    for (size_t i = 0; i < meshes_.size(); ++i) {
-        s.resources[i] = meshes_[i].resourceID;
-        meshes_[i].lastReader = std::max(frame, meshes_[i].lastReader);
-    }
     s.capacity = capacity;
     s.frame = frame;
     s.tableGeneration = tableGeneration_;
@@ -88,13 +81,10 @@ void RtScene::completeFrame(u64 frame) {
 
 void RtScene::collectRetired(std::vector<u64>& out) {
     out.clear();
-    if (!completedFrame_) return;
     std::erase_if(retired_, [&](const Retired& old) {
-        if (old.lastReader > *completedFrame_) return false;
-        for (const auto& s : slots_)
-            if (old.mesh < s.resources.size() && s.resources[old.mesh] == old.resourceID) return false;
-        out.push_back(old.resourceID);
-        return true;
+        const bool done = completedFrame_ && old.frame <= *completedFrame_;
+        if (done) out.push_back(old.resourceID);
+        return done;
     });
 }
 

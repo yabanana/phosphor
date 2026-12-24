@@ -43,7 +43,7 @@ TEST_CASE("RT lifecycle plans compaction, refit and rebuild in priority order") 
     work = plan(scene, false);
     REQUIRE(work.size() == 1);
     CHECK(work[0].kind == RtWorkKind::Build);
-    CHECK_THROWS(scene.markRefitted(0, 1));
+    CHECK_THROWS(scene.markRefitted(0));
     scene.replace(0, 101, 4096, 1);
     CHECK(plan(scene, false).empty());
     CHECK_FALSE(scene.mesh(0).compacted);
@@ -58,7 +58,7 @@ TEST_CASE("RT compacted structures stay compacted across refits until a rebuild"
     CHECK(scene.mesh(0).compacted);
     CHECK(plan(scene).empty());
     scene.request(0, false);
-    scene.markRefitted(0, 1);
+    scene.markRefitted(0);
     CHECK(scene.mesh(0).compacted);
     scene.request(0, true);
     scene.replace(0, 102, 4096, 2);
@@ -71,7 +71,7 @@ TEST_CASE("RT late size queries never compact newer content") {
     const auto queried = scene.mesh(0).version;
     SUBCASE("refitted since") {
         scene.request(0, false);
-        scene.markRefitted(0, 1);
+        scene.markRefitted(0);
         scene.queueCompaction(0, 2048, queried);
         CHECK(plan(scene).empty());
         scene.queueCompaction(0, 2048, scene.mesh(0).version);
@@ -94,7 +94,7 @@ TEST_CASE("RT late size queries never compact newer content") {
         scene.request(0, false);
         scene.queueCompaction(0, 2048, queried);
         CHECK(plan(scene)[0].kind == RtWorkKind::Refit);
-        scene.markRefitted(0, 1);
+        scene.markRefitted(0);
         CHECK(plan(scene).empty());
     }
 }
@@ -107,7 +107,7 @@ TEST_CASE("rf.56a.forced_rebuild_covers_topology") {
     const auto work = plan(scene);
     REQUIRE(work.size() == 1);
     CHECK(work[0].kind == RtWorkKind::Build);
-    CHECK_THROWS(scene.markRefitted(0, 1));
+    CHECK_THROWS(scene.markRefitted(0));
     scene.replace(0, 101, 4096, 1);
     CHECK(plan(scene).empty());
 }
@@ -126,7 +126,7 @@ TEST_CASE("RT TLAS rebuild policy tracks capacity, table publication and explici
     scene.completeFrame(12);
     CHECK(scene.tlasAction(0, 100, 13, 12) == RtTlasAction::Refit);
     scene.request(0, false);
-    scene.markRefitted(0, 13); // In place: the TLAS still names the same AS.
+    scene.markRefitted(0); // In place: the TLAS still names the same AS.
     CHECK(scene.tlasAction(0, 100, 13, 0) == RtTlasAction::Refit);
     scene.request(0, true);
     scene.replace(0, 101, 2048, 13);
@@ -134,26 +134,25 @@ TEST_CASE("RT TLAS rebuild policy tracks capacity, table publication and explici
     CHECK_THROWS(scene.commitSnapshot(0, 100, 14, RtTlasAction::Refit));
 }
 
-TEST_CASE("RT retired structure outlives every TLAS snapshot that names it") {
+TEST_CASE("RT retired structure is released once its retirement frame is done") {
     RtScene scene(3);
     scene.add(100, 4096);
     trace(scene, 0, 10, 0);
     trace(scene, 1, 10, 1);
-    // Slot 2 was never used and must not hold an artificial version/frame.
     scene.queueCompaction(0, 2048, scene.mesh(0).version);
     scene.replace(0, 101, 2048, 2); // The copy reads the old AS in frame 2.
+    CHECK(trace(scene, 2, 10, 2) == RtTlasAction::Build);
     scene.completeFrame(1);
     CHECK(collect(scene).empty());
+    // Slots 0 and 1 still hold a TLAS over the old AS: no frame can trace one before rebuilding it.
+    CHECK(scene.tlasAction(0, 10, 3, 0) == RtTlasAction::Build);
+    CHECK(scene.tlasAction(1, 10, 4, 0) == RtTlasAction::Build);
     scene.completeFrame(2);
-    CHECK(collect(scene).empty());
-    CHECK(trace(scene, 0, 10, 3) == RtTlasAction::Build);
-    CHECK(collect(scene).empty()); // Slot 1 still names the old AS.
-    CHECK(trace(scene, 1, 10, 4) == RtTlasAction::Build);
     CHECK(collect(scene) == std::vector<u64>{100});
     CHECK(collect(scene).empty());
 }
 
-TEST_CASE("RT copy completion alone releases a structure no snapshot names") {
+TEST_CASE("RT retirement in frame zero waits for its completion") {
     RtScene scene(3);
     scene.add(1, 4096);
     scene.queueCompaction(0, 1024, scene.mesh(0).version);
@@ -193,7 +192,7 @@ TEST_CASE("RT output work vectors reuse preallocated capacity") {
     const auto* address = work.data();
     scene.plan(true, work);
     CHECK(work.size() == 1);
-    scene.markRefitted(0, 0);
+    scene.markRefitted(0);
     scene.plan(true, work);
     CHECK(work.empty());
     CHECK(work.data() == address);
