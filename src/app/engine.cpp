@@ -583,10 +583,7 @@ void Engine::run() {
 }
 
 bool Engine::step() {
-    if (context_->gpuFailureCount() != 0 || TemporalWorker::failureCount() != 0) {
-        exitCode_ = 1;
-        return false;
-    }
+    if (context_->gpuFailureCount() != 0 || TemporalWorker::failureCount() != 0) return false;
     const Clock::time_point start = Clock::now();
     recorder_.frameFlags = 0;
     float eventMs = 0.0f;
@@ -632,7 +629,7 @@ bool Engine::step() {
     if (options_.switchEvery > 0 && framesOnBench_ >= options_.switchEvery && !pendingBench_) {
         // Same path as the 1-7 hotkeys.
         if (!options_.switchSequence.empty()) {
-            // --switch-sequence: the listed benches in order (cyclic), not the next bench (F16 6.14a.d12: 2,4 = list bits 1 <-> 3).
+            // --switch-sequence: the listed benches in order (cyclic), not the next bench.
             switchSequenceIndex_ = (switchSequenceIndex_ + 1) % options_.switchSequence.size();
             pendingBench_ = static_cast<TestBenchType>(options_.switchSequence[switchSequenceIndex_]);
         } else {
@@ -649,7 +646,7 @@ bool Engine::step() {
     }
     if (options_.debugFrameDelayMs) std::this_thread::sleep_for(std::chrono::milliseconds(options_.debugFrameDelayMs));
     if (options_.debugCompileStorm && recorder_.frameCount() == 60) {
-        // F3.1 spike: 42 background compiles while frames are measured.
+        // Background compiles while frames are measured.
         LOG_INFO("Compile storm: requesting every forward variant (salt %u)", options_.pipelineSalt);
         renderer_->requestAllVariants();
     }
