@@ -256,8 +256,6 @@ struct DirectLightingPasses::Impl {
         if (empty != emptyLocalLighting) {
             emptyLocalLighting = empty;
             ++graphVersion;
-            for (u32 view = 0; view < HistoryRegistry::MaxViews; ++view)
-                history.invalidate(view, "local light domain transition");
         }
         if(traceMotion){
             if(!options.debugLighting||u64(f.width)*f.height>16384)throw std::logic_error("Motion readback diagnostic requires --debug-lighting and <=16384 active pixels");
@@ -286,7 +284,7 @@ struct DirectLightingPasses::Impl {
             lighting::buffer(c,(plan.view.diSurfaces?pixelCapacity:1)*sizeof(GPUDISurface),"DI surfaces per view")};});
         auto decision=history.begin(f.view,{f.width,f.height,f.backingWidth,f.backingHeight},revision,f.cut,f.reset);
         const auto preset=(options.reducedLighting||options.forceApple9)?di::reducedPreset:di::fullPreset;
-        params={};params.width=f.width;params.height=f.height;params.lightCount=n;params.frameIndex=f.index;params.viewID=f.view;params.historyEpoch=history.get(f.view).generation;params.lightRevision=lightScene.revision;
+        params={};params.width=f.width;params.height=f.height;params.lightCount=n;params.frameIndex=f.index;params.historyEpoch=history.get(f.view).generation;
         params.candidateCount=(options.reducedLighting||options.forceApple9)?std::min(options.lightingCandidates,preset.candidates):options.lightingCandidates;
         params.spatialCount=(options.reducedLighting||options.forceApple9)?std::min(options.lightingSpatialSamples,preset.neighbors):options.lightingSpatialSamples;
         params.spatialRadius=preset.radius;params.maxHistoryM=preset.maxHistoryM;

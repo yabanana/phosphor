@@ -1,7 +1,11 @@
+#include "renderer/gpu_scene.h"
 #include "renderer/light_budget.h"
 #include "renderer/light_sampling.h"
+#include "renderer/local_light_scene.h"
 #include "renderer/reservoir.h"
+#include "renderer/scene_store.h"
 #include "renderer/stochastic_sampling.h"
+#include "support/source_text.h"
 #include <doctest/doctest.h>
 #include <array>
 #include <algorithm>
@@ -31,8 +35,8 @@ GPUDISurface surface() {
 }
 GPUDIReservoir candidate(u32 id, float target) {
     GPUDIReservoir r{};
-    r.lightIndex = r.lightID = id; r.lightGeneration = 3; r.lightRevision = 6;
-    r.target = target; r.u = 0.2f; r.v = 0.7f; r.viewID = 11; r.historyEpoch = 4;
+    r.lightIndex = r.lightID = id; r.lightGeneration = 3;
+    r.target = target; r.u = 0.2f; r.v = 0.7f; r.historyEpoch = 4;
     return r;
 }
 GPULightClusterParams grid(u32 capacity = 2) {
@@ -294,10 +298,10 @@ TEST_CASE("F11 reservoir input rejects NaN overflow and invalid random without c
     CHECK_FALSE(di::merge(r, c, std::numeric_limits<float>::quiet_NaN(), 1, 0));
 }
 
-TEST_CASE("F11 history rejects deleted lights views epochs and mismatched geometry") {
+TEST_CASE("F11 history rejects deleted lights, other epochs and mismatched geometry") {
     auto light = rectangle();
     GPUDIParams p{};
-    p.viewID = 11; p.historyEpoch = 4; p.lightRevision = 6;
+    p.historyEpoch = 4;
     auto r = candidate(light.id, 1); r.lightIndex = 0;
     REQUIRE(di::stream(r, r, 4, 4, 0)); REQUIRE(di::finalize(r));
     CHECK(di::reusable(r, p, light));
@@ -305,9 +309,7 @@ TEST_CASE("F11 history rejects deleted lights views epochs and mismatched geomet
     CHECK_FALSE(di::reusable(r, p, changed));
     changed = light; ++changed.id;
     CHECK_FALSE(di::reusable(r, p, changed));
-    auto bad = p; ++bad.viewID; CHECK_FALSE(di::reusable(r, bad, light));
-    bad = p; ++bad.historyEpoch; CHECK_FALSE(di::reusable(r, bad, light));
-    bad = p; ++bad.lightRevision; CHECK_FALSE(di::reusable(r, bad, light));
+    auto bad = p; ++bad.historyEpoch; CHECK_FALSE(di::reusable(r, bad, light));
     const auto a = surface(); auto b = a;
     CHECK(di::compatible(a, b, 0.02f, 0.9f, true));
     ++b.instanceGeneration; CHECK_FALSE(di::compatible(a, b, 0.02f, 0.9f, true));
@@ -317,6 +319,36 @@ TEST_CASE("F11 history rejects deleted lights views epochs and mismatched geomet
     b = a; b.geometricNormal[2] = -1; CHECK_FALSE(di::compatible(a, b, 0.02f, 0.9f, true));
     b = a; b.position[2] = 0.2f; CHECK_FALSE(di::compatible(a, b, 0.02f, 0.9f, true));
     b = a; b.position[0] = std::numeric_limits<float>::quiet_NaN(); CHECK_FALSE(di::compatible(a, b, 0.02f, 0.9f, true));
+}
+
+// A reservoir tells its history by the epoch alone, which the registry raises when the host's signal changes.
+TEST_CASE("the epoch of the direct-light history covers the scene, its light and geometry") {
+    const auto host = test::source::compactCode("src/platform/metal/direct_lighting_passes.cpp");
+    CHECK(test::source::eachOnce(host, {
+        "structSignal{u64scene,domain,geometry;u32light;booloperator==(constSignal&)const=default;};",
+        "if(emissiveDomain.update(lightScene.emitters,emissiveWorlds))++sceneSignal;",
+        "if(s.stats().structure||s.materialsChanged())++sceneSignal;",
+        "constSignalsignal{f.scene,sceneSignal,rt?rt->geometryRevision():g.geometryVersion(),lightScene.revision};if(!(signal==lastSignal)){++signalEpoch;lastSignal=signal;}constu64revision=signalEpoch;",
+        "history.begin(f.view,{f.width,f.height,f.backingWidth,f.backingHeight},revision,f.cut,f.reset);",
+        "params.historyEpoch=history.get(f.view).generation;",
+        "|(decision.reset?DI_RESET_HISTORY:0u);",
+    }));
+    // The kernels ask it of a selected light and of an empty proposal, like di::reusable.
+    CHECK(test::source::countOf(test::source::compactCode("shaders/restir_common.h"), "r.historyEpoch==p.historyEpoch") == 2);
+}
+
+TEST_CASE("losing the last local light and getting it back change both light revisions") {
+    // The histories have no other sign that the local signal was absent in between.
+    const GpuScene scene; const SceneStore store; LocalLightScene lights;
+    GPULight lamp{}; lamp.type = LIGHT_POINT; lamp.intensity = lamp.range = 1;
+    std::vector<std::pair<u32, u32>> seen;
+    for (const u32 count : {1u, 0u, 1u, 1u, 0u, 0u}) {
+        lights.rebuild(scene, store, {&lamp, count});
+        REQUIRE(lights.lights.size() == count);
+        seen.emplace_back(lights.revision, lights.radianceRevision);
+    }
+    const std::vector<std::pair<u32, u32>> edges{{2, 2}, {3, 3}, {4, 4}, {4, 4}, {5, 5}, {5, 5}};
+    CHECK(seen == edges);
 }
 
 TEST_CASE("F11 motion history uses input pixels and rejects invalid reprojection") {
@@ -451,7 +483,7 @@ TEST_CASE("rf.24.static_history_has_no_period") {
     constexpr u32 pixels = 16, frames = 70;
     constexpr auto preset = di::fullPreset;
     const auto light = rectangle();
-    GPUDIParams p{}; p.viewID = 11; p.historyEpoch = 4; p.lightRevision = 6;
+    GPUDIParams p{}; p.historyEpoch = 4;
     // Equal weights: only M depends on what the history rules accept.
     const auto merge = [&](GPUDIReservoir& r, const GPUDIReservoir& source) {
         if (di::reusable(source, p, light)) di::merge(r, source, 1, preset.maxHistoryM, 0.5);

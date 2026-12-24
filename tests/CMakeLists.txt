@@ -83,6 +83,7 @@ add_executable(phosphor_tests
     test_glass_receiver_validation.cpp
     test_reflections.cpp
     test_denoise.cpp
+    test_denoise_passes.cpp
     test_surface_signal_controls.cpp
     test_positive_lighting_partition.cpp
     test_atmosphere.cpp
@@ -119,6 +120,8 @@ target_link_libraries(phosphor_tests PRIVATE phosphor_core doctest::doctest)
 set_source_files_properties(test_bsdf_energy.cpp test_radiance_cache.cpp test_receiver_own_uv.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/support/msl;${CMAKE_SOURCE_DIR}/shaders"
     COMPILE_OPTIONS -ffp-contract=off)
+# This test compiles a Metal host file against recording stand-ins for the Metal objects, which no other source may see.
+set_source_files_properties(test_denoise_passes.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/support/recording_metal")
 # test_pipeline_script.cpp reads the committed shaders/pipelines.mtl4-json.
 target_compile_definitions(phosphor_tests PRIVATE PHOSPHOR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 # F15.2: test_material_classes.cpp runs the generator and compares with the build's generated table.

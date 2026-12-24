@@ -5,6 +5,8 @@
 #include <doctest/doctest.h>
 #include <cmath>
 #include <limits>
+#include <optional>
+#include <tuple>
 using namespace phosphor;
 TEST_CASE("rf.58.history.resets") {
     HistoryRegistry registry;
@@ -29,6 +31,33 @@ TEST_CASE("rf.58.history.resets") {
     CHECK(lost.generation == written.generation + 1);
     CHECK(registry.get(0).sample == 0);
     CHECK_THROWS(registry.begin(0, {}, 1));
+}
+// A record keeps one witness of its history because of this: a frame that reads history has the key, the extent and the generation of the
+// frame that wrote it.  Every sequence of four frames, over two views, two keys, two extents, a cut, an explicit reset and a dropped frame.
+TEST_CASE("a frame that is not a reset continues the content that its view wrote last") {
+    constexpr u32 Events = 8 * 2, Frames = 4;
+    const float   matrix[16]{};
+    const auto    extent = [](bool wide) { return HistoryRegistry::Extent{wide ? 8u : 4u, 4, 8, 4}; };
+    u32           wrong = 0, read = 0;
+    for (u32 sequence = 0; sequence < Events * Events * Events * Events; ++sequence) {
+        HistoryRegistry                                          registry;
+        std::array<std::optional<std::tuple<u64, bool, u64>>, 2> written{};
+        u64                                                      key  = 1;
+        bool                                                     wide = false;
+        for (u32 frame = 0, events = sequence; frame < Frames; ++frame, events /= Events) {
+            const u32 view = events % 2, event = events % Events / 2;
+            if (event == 1 || event == 2) key ^= 3;
+            if (event == 3 || event == 7) wide = !wide;
+            const auto decision = registry.begin(view, extent(wide), key, event == 4, event == 5);
+            const auto current  = std::tuple(key, wide, decision.generation);
+            if (!decision.reset) ++read, wrong += written[view] != current;
+            if (event == 2 || event == 6 || event == 7) continue; // the frame is dropped before its passes run
+            registry.write(view, matrix);
+            written[view] = current;
+        }
+    }
+    CHECK(read > 1000);
+    CHECK(wrong == 0);
 }
 TEST_CASE("rf.18.view-reads-its-own-history") {
     SubsurfaceHistories histories;

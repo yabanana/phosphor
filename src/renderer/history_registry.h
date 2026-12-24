@@ -23,7 +23,6 @@ class HistoryRegistry {
     struct Decision {
         bool reset;
         u64 generation;
-        const char *reason;
     };
     Decision begin(u32 view, Extent extent, u64 scene, bool cameraCut = false, bool explicitReset = false);
     // Each registry owns one signal across views: Hi-Z stores a jittered

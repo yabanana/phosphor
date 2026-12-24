@@ -184,7 +184,7 @@ inline float diRandom(uint2 pixel, uint dimension, constant GPUDIParams& p, cons
 
 inline GPUDIReservoir diEmpty(constant GPUDIParams& p) {
     GPUDIReservoir r{};
-    r.lightIndex = ~0u; r.viewID = p.viewID; r.historyEpoch = p.historyEpoch; r.lightRevision = p.lightRevision;
+    r.lightIndex = ~0u; r.historyEpoch = p.historyEpoch;
     return r;
 }
 inline bool diStream(thread GPUDIReservoir& r, GPUDIReservoir sample, float weight, uint m, float random) {
@@ -210,8 +210,7 @@ inline void diFinalize(thread GPUDIReservoir& r) {
     r.normalization = r.valid ? w : 0;
 }
 inline bool diValid(GPUDIReservoir r, GPUSampledLight light, constant GPUDIParams& p) {
-    return r.valid && r.pad[0] == 0 && r.M > 0 && r.viewID == p.viewID &&
-           r.historyEpoch == p.historyEpoch && r.lightRevision == p.lightRevision &&
+    return r.valid && r.pad[0] == 0 && r.M > 0 && r.historyEpoch == p.historyEpoch &&
            r.lightID == light.id && r.lightGeneration == light.generation && isfinite(r.target) && r.target > 0 &&
            isfinite(r.normalization) && r.normalization > 0 && isfinite(r.u) && isfinite(r.v) &&
            r.u >= 0 && r.u < 1 && r.v >= 0 && r.v < 1;
@@ -219,7 +218,7 @@ inline bool diValid(GPUDIReservoir r, GPUSampledLight light, constant GPUDIParam
 inline bool diZeroProposal(GPUDIReservoir r,constant GPUDIParams& p) {
     return (r.pad[1]&DI_PROPOSAL_VALID) && !r.valid && r.M>0 && r.pad[0]==0 &&
         r.weightSum==0 && r.normalization==0 && isfinite(r.target) &&
-        r.viewID==p.viewID && r.historyEpoch==p.historyEpoch && r.lightRevision==p.lightRevision;
+        r.historyEpoch==p.historyEpoch;
 }
 inline bool diCompatible(GPUDISurface a, GPUDISurface b, constant GPUDIParams& p, bool temporal) {
     if (!a.valid || !b.valid || !isfinite(a.depth) || !isfinite(b.depth) || a.depth <= 0 || b.depth <= 0) return false;

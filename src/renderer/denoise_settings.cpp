@@ -32,7 +32,7 @@ glm::vec3 denoiseLobeAxis(const GPUDISurface& s,u32 key,const DenoiseLobeGuide& 
     const auto n=v3(s.shadingNormal),v=v3(s.viewDirection);if(!finite(n)||!finite(v)||glm::dot(n,n)<=0||glm::dot(v,v)<=0)return {};
     const auto nn=glm::normalize(n),vv=glm::normalize(v);const auto reflected=glm::reflect(-vv,nn);
     if(!(key&4u))return reflected;
-    if(!(g.volumeThickness>0))return -vv; // ticket 13: a thin-walled surface keeps the ray straight: the refracted image sits along -V
+    if(!(g.volumeThickness>0))return -vv; // a thin-walled surface keeps the ray straight: the refracted image sits along -V
     const float ior=std::isfinite(g.ior)&&g.ior>=1?g.ior:1.5f;const auto t=glm::refract(-vv,nn,1.f/ior);
     return glm::dot(t,t)>0?glm::normalize(t):reflected;
 }
@@ -42,24 +42,23 @@ bool validDenoiseSettings(const DenoiseSettings& s){return std::isfinite(s.tempo
     std::isfinite(s.hitDistanceThreshold)&&s.hitDistanceThreshold>=0&&std::isfinite(s.luminancePhi)&&s.luminancePhi>0&&
     std::isfinite(s.normalPhi)&&s.normalPhi>0&&std::isfinite(s.varianceFloor)&&s.varianceFloor>0&&std::isfinite(s.clampSigma)&&s.clampSigma>=0&&
     std::isfinite(s.planeThreshold)&&s.planeThreshold>0&&s.maxHistory>=1&&s.maxHistory<=256&&s.atrousIterations<=5;}
-GPUDenoiseParams denoiseParameters(const DenoiseSettings& s,u32 w,u32 h,u32 signal,u32 view,u32 epoch,u32 rev,bool reset){
+GPUDenoiseParams denoiseParameters(const DenoiseSettings& s,u32 w,u32 h,u32 signal,u32 view,bool reset){
     if(!validDenoiseSettings(s)||!w||!h||signal>DENOISE_SIGNAL_AO)throw std::invalid_argument("invalid denoise configuration");
-    GPUDenoiseParams p{};p.width=w;p.height=h;p.signal=signal;p.viewID=view;p.historyEpoch=epoch;p.signalRevision=rev;
+    GPUDenoiseParams p{};p.width=w;p.height=h;p.signal=signal;p.viewID=view;
     p.flags=(reset?DENOISE_RESET:0u)|(s.clampHistory?DENOISE_CLAMP_HISTORY:0u);
     p.temporalAlpha=s.temporalAlpha;p.momentsAlpha=s.momentsAlpha;p.depthThreshold=s.depthThreshold;p.normalThreshold=s.normalThreshold;
     p.roughnessThreshold=s.roughnessThreshold;p.hitDistanceThreshold=s.hitDistanceThreshold;p.luminancePhi=s.luminancePhi;p.normalPhi=s.normalPhi;
     p.maxHistory=s.maxHistory;p.atrousStep=1;p.minHistoryForVariance=4;p.varianceFloor=s.varianceFloor;p.clampSigma=s.clampSigma;p.planeThreshold=s.planeThreshold;return p;
 }
 bool denoiseCompatible(const GPUDISurface& s,const DenoiseHistory& h,const GPUDenoiseParams& p,const GPUSpecularSample& spec,const DenoiseLobeGuide* lobe,bool surfaceChecks){
-    if((p.flags&DENOISE_RESET)||!s.valid||!h.valid||!h.length||h.signal!=p.signal||h.viewID!=p.viewID||h.historyEpoch!=p.historyEpoch||
-        h.signalRevision!=p.signalRevision||h.slot!=s.instanceSlot||h.instanceGeneration!=s.instanceGeneration||h.materialRevision!=s.materialRevision||
+    if((p.flags&DENOISE_RESET)||!s.valid||!h.valid||!h.length||h.viewID!=p.viewID||
+        h.slot!=s.instanceSlot||h.instanceGeneration!=s.instanceGeneration||h.materialRevision!=s.materialRevision||
         !std::isfinite(s.depth)||!std::isfinite(h.depth)||s.depth<=0||h.depth<=0||!finite(v3(h.color))||!std::isfinite(h.firstMoment)||
-        !std::isfinite(h.secondMoment)||!std::isfinite(h.variance)||h.variance<0)return false;
+        !std::isfinite(h.secondMoment))return false;
     if(surfaceChecks){
     auto n=signalNormal(s,p.signal),old=v3(h.normal);if(!finite(n)||!finite(old)||glm::dot(n,n)<=0||glm::dot(old,old)<=0||
         glm::dot(glm::normalize(n),glm::normalize(old))<p.normalThreshold)return false;
-    const float oldDepth=(p.flags&DENOISE_CURRENT_VIEW_DEPTH)?
-        -(p.currentViewDepthRow[0]*h.position[0]+p.currentViewDepthRow[1]*h.position[1]+p.currentViewDepthRow[2]*h.position[2]+p.currentViewDepthRow[3]):h.depth;
+    const float oldDepth=-(p.currentViewDepthRow[0]*h.position[0]+p.currentViewDepthRow[1]*h.position[1]+p.currentViewDepthRow[2]*h.position[2]+p.currentViewDepthRow[3]);
     if(!std::isfinite(oldDepth)||oldDepth<=0)return false;
     const float scale=std::max(s.depth,oldDepth);
     if(std::abs(s.depth-oldDepth)>p.depthThreshold*scale||!finite(v3(s.position))||!finite(v3(h.position))||
@@ -71,7 +70,7 @@ bool denoiseCompatible(const GPUDISurface& s,const DenoiseHistory& h,const GPUDe
         if(!(spec.flags&SPECULAR_SAMPLE_VALID)||(spec.flags&SPECULAR_SAMPLE_ERROR)||
            stochastic!=bool(h.flags&DENOISE_HISTORY_STOCHASTIC)||!std::isfinite(h.roughness)||!std::isfinite(s.roughness)||
            std::abs(h.roughness-(lobe?denoiseLobeRoughness(s.roughness,denoiseStableLobeKey(specularSampleLobeKey(spec.flags),*lobe),*lobe):s.roughness))>p.roughnessThreshold||!std::isfinite(spec.hitDistance)||spec.hitDistance<0)return false;
-        // F15.1 lobe contract: history accumulated from another sampled lobe (id or axis) is a different signal.
+        // lobe contract: history accumulated from another sampled lobe (id or axis) is a different signal.
         if(lobe&&h.lobe!=denoiseStableLobeKey(specularSampleLobeKey(spec.flags),*lobe))return false;
         // A fresh GGX ray can legitimately hit another object, miss, or have
         // zero contribution. Primary geometry and source revisions above own
@@ -82,14 +81,14 @@ bool denoiseCompatible(const GPUDISurface& s,const DenoiseHistory& h,const GPUDe
     return true;
 }
 DenoiseHistory denoiseTemporal(const GPUDISurface& s,glm::vec3 current,const DenoiseHistory& old,const GPUDenoiseParams& p,glm::vec3 low,glm::vec3 high,const GPUSpecularSample& spec,float neighborhoodVariance,
-                                   glm::vec3 mean,glm::vec3 sigma,const DenoiseLobeGuide* lobe,EndpointMatch endpoint){
-    DenoiseHistory h{};h.signal=p.signal;h.viewID=p.viewID;h.historyEpoch=p.historyEpoch;h.signalRevision=p.signalRevision;
+                                   glm::vec3 mean,glm::vec3 sigma,const DenoiseLobeGuide* lobe,bool endpointMatched){
+    DenoiseHistory h{};h.viewID=p.viewID;
     if(p.signal==DENOISE_SIGNAL_SPECULAR&&(spec.flags&SPECULAR_SAMPLE_STOCHASTIC)&&!(p.flags&DENOISE_DIAGNOSTIC_ENDPOINTS))h.flags|=DENOISE_HISTORY_STOCHASTIC;
     if(!s.valid)return h;
     const auto rawNormal=signalNormal(s,p.signal);if(!finite(current)||!finite(rawNormal)||glm::dot(rawNormal,rawNormal)<=0){h.flags=1;return h;}
     current=glm::max(current,glm::vec3(0));if(p.signal==DENOISE_SIGNAL_AO)current=glm::clamp(current,glm::vec3(0),glm::vec3(1));
-    const bool exactHistory=endpoint==EndpointMatch::Smooth;
-    bool reuse=denoiseCompatible(s,old,p,spec,lobe,endpoint==EndpointMatch::None);glm::vec3 previous=v3(old.color);
+    const bool exactHistory=endpointMatched&&denoiseExactEndpoint(s.roughness);
+    bool reuse=denoiseCompatible(s,old,p,spec,lobe,!endpointMatched);glm::vec3 previous=v3(old.color);
     if(reuse&&(p.flags&DENOISE_CLAMP_HISTORY)&&finite(low)&&finite(high))previous=glm::clamp(previous,glm::min(low,high),glm::max(low,high));
     // Shader mirror of DENOISE_SOFT_CHANGE: keep history only inside the current neighbourhood.
     if(reuse&&!exactHistory&&(p.flags&DENOISE_SOFT_CHANGE)&&sigma.x>=0)for(u32 i=0;i<3;++i)
@@ -128,8 +127,8 @@ int denoiseEndpointSelect(const GPUSpecularSample& center,float footprint,const 
 float denoiseSpatialWeight(const GPUDISurface& a,const GPUDISurface& b,float la,float lb,float variance,const GPUDenoiseParams& p,const DenoiseLobePixel* lobeA,const DenoiseLobePixel* lobeB){
     if(!a.valid||!b.valid||!std::isfinite(la)||!std::isfinite(lb)||!std::isfinite(variance)||variance<0)return 0;
     const bool lobes=lobeA&&lobeB&&p.signal==DENOISE_SIGNAL_SPECULAR;
-    const u32 ka=lobes?denoiseStableLobeKey(specularSampleLobeKey(lobeA->sampleFlags),lobeA->guide):0u,kb=lobes?denoiseStableLobeKey(specularSampleLobeKey(lobeB->sampleFlags),lobeB->guide):0u;
-    if(lobes&&ka!=kb)return 0; // F15.1 lobe contract: never filter across sampled lobes
+    const u32 ka=lobes?denoiseStableLobeKey(specularSampleLobeKey(lobeA->sample.flags),lobeA->guide):0u,kb=lobes?denoiseStableLobeKey(specularSampleLobeKey(lobeB->sample.flags),lobeB->guide):0u;
+    if(lobes&&!denoisePairAccepted(p,denoiseFilterFlags(lobeA->sample.flags,ka),denoiseFilterFlags(lobeB->sample.flags,kb),lobeA->sample,lobeB->sample))return 0;
     const auto na=lobes?denoiseLobeAxis(a,ka,lobeA->guide):signalGuide(a,p.signal),nb=lobes?denoiseLobeAxis(b,kb,lobeB->guide):signalGuide(b,p.signal);if(!finite(na)||!finite(nb)||glm::dot(na,na)<=0||glm::dot(nb,nb)<=0)return 0;
     const float cosine=glm::dot(glm::normalize(na),glm::normalize(nb));const float normal=denoiseNormalWeight(cosine,p.normalPhi);
     const float depth=denoiseDepthWeight(a.depth,b.depth,p.depthThreshold,p.atrousStep);

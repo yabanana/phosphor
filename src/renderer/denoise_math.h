@@ -1,6 +1,7 @@
 #pragma once
 // Denoiser weights and temporal rule, compiled by both C++ (renderer/denoise_settings.cpp) and MSL (shaders/denoise.metal).
 #include "renderer/gpu_types.h"
+#include "renderer/transmission_math.h"
 #ifndef __METAL_VERSION__
 #include <algorithm>
 #include <cmath>
@@ -11,10 +12,29 @@ namespace phosphor {
 #ifdef __METAL_VERSION__
 namespace denoise_std = metal;
 #define PHOSPHOR_DENOISE_PARAMS constant const GPUDenoiseParams&
+#define PHOSPHOR_DENOISE_SAMPLE device const GPUSpecularSample&
 #else
 namespace denoise_std = std;
 #define PHOSPHOR_DENOISE_PARAMS const GPUDenoiseParams&
+#define PHOSPHOR_DENOISE_SAMPLE const GPUSpecularSample&
 #endif
+
+// The flags of a specular sample with the key of the lobe its pixel is filtered as in place of the sampled one
+// (0 for a filter without the lobe contract, which therefore never compares lobes).
+inline u32 denoiseFilterFlags(u32 flags, u32 lobeKey) {
+    return (flags & ~SPECULAR_SAMPLE_LOBE_KEY_MASK) | (lobeKey << SPECULAR_SAMPLE_LOBE_SHIFT);
+}
+
+// Whether the spatial filter may mix two specular samples, given with their denoiseFilterFlags.  A deterministic
+// sample is known by the surface its ray reached; the endpoint of a Monte Carlo sample says nothing about its pixel.
+inline bool denoisePairAccepted(PHOSPHOR_DENOISE_PARAMS p, u32 flagsA, u32 flagsB, PHOSPHOR_DENOISE_SAMPLE a,
+                                PHOSPHOR_DENOISE_SAMPLE b) {
+    if (((flagsA | flagsB) & SPECULAR_SAMPLE_ERROR) ||
+        ((flagsA ^ flagsB) & (SPECULAR_SAMPLE_STOCHASTIC | SPECULAR_SAMPLE_LOBE_KEY_MASK)))
+        return false;
+    if ((flagsA & SPECULAR_SAMPLE_STOCHASTIC) && !(p.flags & DENOISE_DIAGNOSTIC_ENDPOINTS)) return true;
+    return a.path == b.path && a.secondarySlot == b.secondarySlot && a.secondaryGeneration == b.secondaryGeneration;
+}
 
 // Edge-stopping weight of two guide axes, from the cosine between them.
 inline float denoiseNormalWeight(float cosine, float phi) {
@@ -40,6 +60,12 @@ inline float denoiseRoughnessWeight(float cosine, float a, float b, float boundR
     return denoise_std::exp(-denoise_std::abs(a - b) / denoise_std::max(threshold, 1e-6f)) *
            denoise_std::exp(-denoise_std::max(0.0f, 1.0f - cosine) / (alpha * alpha));
 }
+
+// Whether a refracted endpoint tells exactly which point a pixel sees: only through a smooth interface.
+inline bool denoiseExactEndpoint(float roughness) { return roughness * roughness <= kTransmissionSmoothAlpha; }
+
+// Threadgroup width of the a-trous kernels that cache their stencil; stride 4 needs a wide halo and caches fewer pixels.
+constexpr u32 denoiseTileWidth(u32 stride) { return stride < 4 ? 16 : 8; }
 
 struct DenoiseTemporalStep {
     u32 frames;                // accumulated frames, this one included
