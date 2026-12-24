@@ -7,8 +7,8 @@ meshlet/visibility path draws.
 
 Each case runs its fixture as it is and once more with --debug-meshlets 1 --debug-meshlets-corrupt count, which draws every frame
 through the fallback; the meshlet self-check then fails by design (exit 1).  An image passes when every mean difference is at most
-LIMIT.  The words of EXTRA_ARGS end the command of both runs, so they win over the options of the case.  A case has the name of the script that the recorded F16 battery steps start; those
-steps also read the printed lines."""
+LIMIT.  The words of EXTRA_ARGS end the command of both runs, so they win over the options of the case.  A case has the name of the
+script that the recorded F16 battery steps start; those steps also read the printed lines."""
 import argparse
 import math
 import os
