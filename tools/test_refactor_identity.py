@@ -22,13 +22,14 @@ def report(barriers=7, gpu_ms=1.0):
 
 
 class Fixture(unittest.TestCase):
-    """History A (src v1), B (docs), C (docs), D (src v2); the candidate is D, its parent C."""
+    """History O (docs), A (src v1), B (docs), C (docs), D (src v2); the candidate is D, its parent C, the last link B."""
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.repo = pathlib.Path(temporary.name)
         self.git("init", "-q")
+        self.o = self.commit("docs/o", "o")
         self.a = self.commit("src/x", "1")
         self.b = self.commit("docs/b", "b")
         self.c = self.commit("docs/c", "c")
@@ -48,40 +49,45 @@ class Fixture(unittest.TestCase):
         self.git("commit", "-q", "-m", name)
         return self.git("rev-parse", "HEAD")
 
-    def capture(self, name, commit, barriers=7, gpu_ms=1.0):
+    def capture(self, name, commit):
         folder = self.repo / name
         (folder / "bench1").mkdir(parents=True)
         (folder / "bench1/frame.png").write_bytes(b"png pixels")
         (folder / "bench1/graph.dot").write_text("digraph {}")
-        (folder / "bench1/report.json").write_text(json.dumps(report(barriers, gpu_ms)))
-        (folder / "run.json").write_text(json.dumps({"commit": commit, "build": "Release", "layers": {}}))
+        (folder / "bench1/report.json").write_text(json.dumps(report()))
+        self.describe(folder, commit)
         return folder
+
+    @staticmethod
+    def describe(folder, commit, build="Release", layers={}):
+        (folder / "run.json").write_text(json.dumps({"commit": commit, "build": build, "layers": layers}))
 
     def tool(self, *args):
         return subprocess.run([sys.executable, "-I", str(TOOL), *map(str, args)], cwd=self.repo,
                               capture_output=True, text=True)
 
-    def freeze(self, folder, commit, parent, *changed):
-        return self.tool("freeze", folder, "--commit", commit, "--parent", parent, "--ticket", "07",
-                         *(["--changed", *changed] if changed else []))
+    def freeze(self, folder, *changed):
+        return self.tool("freeze", folder, "--ticket", "07", *(["--changed", *changed] if changed else []))
 
     def two_links(self):
-        for commit, parent in ((self.a, "none"), (self.b, self.a)):
-            result = self.freeze(self.base, commit, parent)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for folder in (self.capture("first", self.a), self.base):
+            self.assert_exit(0, self.freeze(folder))
 
-    def compare(self, *args, parent=None):
-        return self.tool("compare", self.base, self.new, "--parent", parent or self.b, *args)
+    def links(self):
+        return json.loads((self.repo / MANIFEST).read_text())
+
+    def compare(self, *args):
+        return self.tool("compare", self.base, self.new, *args)
+
+    def assert_exit(self, status, result, needle=""):
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        self.assertIn(needle, result.stdout)
 
 
 class Compare(Fixture):
     def setUp(self):
         super().setUp()
         self.two_links()
-
-    def assert_exit(self, status, result, needle=""):
-        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
-        self.assertIn(needle, result.stdout)
 
     def test_equal_folders_with_other_times_pass(self):
         (self.new / "bench1/report.json").write_text(json.dumps(report(gpu_ms=9.0)))
@@ -94,6 +100,12 @@ class Compare(Fixture):
         self.assert_exit(1, result, "bench1/frame.png")
         self.assertIn("graph.barriers 7 -> 8", result.stdout)
 
+    def test_another_timed_unit(self):
+        other = report()
+        other["passes"].append({"name": "Transparent", "gpu_ms": 0.0})
+        (self.new / "bench1/report.json").write_text(json.dumps(other))
+        self.assert_exit(1, self.compare(), "timed units ['Forward'] -> ['Forward', 'Transparent']")
+
     def test_file_on_one_side_only(self):
         (self.new / "bench1/extra.pfm").write_bytes(b"x")
         self.assert_exit(1, self.compare(), "bench1/extra.pfm")
@@ -102,44 +114,71 @@ class Compare(Fixture):
         self.assert_exit(1, self.compare("--flip-byte"), "bench1/frame.png")
         self.assertEqual((self.new / "bench1/frame.png").read_bytes(), b"png pixels")
 
-    def test_wrong_declared_parent(self):
-        self.assert_exit(2, self.compare(parent=self.a), "last link")
-
     def test_base_folder_is_not_the_recorded_one(self):
         (self.base / "bench1/graph.dot").write_text("digraph { x }")
         self.assert_exit(2, self.compare(), "BASE")
 
+    def test_a_manifest_without_links(self):
+        (self.repo / MANIFEST).unlink()
+        self.assert_exit(2, self.compare(), "last link")
+
     def test_two_runs_of_the_linked_commit(self):
-        self.assertEqual(self.freeze(self.base, self.d, self.b).returncode, 0)
-        self.assert_exit(0, self.compare(parent=self.d))
+        self.assert_exit(0, self.freeze(self.new))
+        self.assert_exit(0, self.compare())
+
+
+class Follows(Fixture):
+    """Both commands refuse a NEW that is not the next step after the last link."""
+
+    def setUp(self):
+        super().setUp()
+        self.two_links()
+
+    def assert_refused(self, needle):
+        self.assert_exit(2, self.compare(), needle)
+        self.assert_exit(2, self.freeze(self.new), needle)
+        self.assertEqual(len(self.links()), 2)
 
     def test_skipped_link(self):
-        self.commit("src/x", "3")
-        e = self.commit("docs/e", "e")
-        (self.new / "run.json").write_text(json.dumps({"commit": e, "build": "Release", "layers": {}}))
-        self.assert_exit(2, self.compare(), "skipped")
+        for name in ("src/x", "shaders/x"):
+            with self.subTest(name=name):
+                self.git("reset", "-q", "--hard", self.c)
+                self.commit(name, "3")
+                self.describe(self.new, self.commit("docs/e", "e"))
+                self.assert_refused("skipped")
 
     def test_other_build_type(self):
-        (self.new / "run.json").write_text(json.dumps({"commit": self.d, "build": "Debug", "layers": {}}))
-        self.assert_exit(2, self.compare(), "build")
+        self.describe(self.new, self.d, build="Debug")
+        self.assert_refused("build")
+
+    def test_other_validation_layers(self):
+        self.describe(self.new, self.d, layers={"MTL_DEBUG_LAYER": "1"})
+        self.assert_refused("layers")
+
+    def test_a_commit_that_git_does_not_know(self):
+        self.describe(self.new, "0" * 40)
+        self.assert_refused("0" * 40)
 
 
 class Freeze(Fixture):
-    def links(self):
-        return json.loads((self.repo / MANIFEST).read_text())
+    def test_links_name_the_captured_commits(self):
+        self.two_links()
+        self.assert_exit(0, self.freeze(self.new))
+        self.assertEqual([(link["commit"], link["parent"]) for link in self.links()],
+                         [(self.a, self.o), (self.b, self.a), (self.d, self.b)])
 
     def test_chain_grows_only_by_declared_changes(self):
         self.two_links()
         (self.new / "bench1/frame.png").write_bytes(b"other")
-        self.assertEqual(self.freeze(self.new, self.d, self.b).returncode, 1)
-        self.assertEqual(self.freeze(self.new, self.d, self.b, "bench1/frame.png", "bench1/graph.dot").returncode, 1)
+        self.assert_exit(1, self.freeze(self.new))
+        self.assert_exit(1, self.freeze(self.new, "bench1/frame.png", "bench1/graph.dot"))
         self.assertEqual(len(self.links()), 2)
-        self.assertEqual(self.freeze(self.new, self.d, self.b, "bench1/frame.png").returncode, 0)
+        self.assert_exit(0, self.freeze(self.new, "bench1/frame.png"))
         self.assertEqual(self.links()[-1]["changed"], ["bench1/frame.png"])
 
-    def test_parent_is_not_the_last_link(self):
+    def test_the_same_commit_is_not_a_second_link(self):
         self.two_links()
-        self.assertEqual(self.freeze(self.new, self.d, self.a).returncode, 2)
+        self.assert_exit(2, self.freeze(self.base), "already")
         self.assertEqual(len(self.links()), 2)
 
 
@@ -185,15 +224,15 @@ class Run(Fixture):
         super().setUp()
         build = self.repo / "build"
         build.mkdir()
-        (build / "CMakeCache.txt").write_text("CMAKE_BUILD_TYPE:STRING=Release\n")
+        (build / "CMakeCache.txt").write_text(f"CMAKE_BUILD_TYPE:STRING=Release\nCMAKE_HOME_DIRECTORY:INTERNAL={self.repo}\n")
         self.binary = build / "phosphor"
         self.binary.write_text(FAKE_BINARY)
         self.binary.chmod(0o755)
         (self.repo / "cases.json").write_text(json.dumps(self.CASES))
 
-    def run_cases(self, out="out", **environment):
-        return subprocess.run([sys.executable, "-I", str(TOOL), "run", str(self.binary), out, "--cases", "cases.json"],
-                              cwd=self.repo, capture_output=True, text=True, env={**os.environ, **environment})
+    def run_cases(self, out="out", cwd=None, **environment):
+        return subprocess.run([sys.executable, "-I", str(TOOL), "run", str(self.binary), self.repo / out, "--cases", self.repo / "cases.json"],
+                              cwd=cwd or self.repo, capture_output=True, text=True, env={**os.environ, **environment})
 
     def test_two_runs_give_identical_folders(self):
         for out in ("one", "two"):
@@ -206,6 +245,25 @@ class Run(Fixture):
         self.assertEqual(refactor_identity.outputs(one), refactor_identity.outputs(two))
         info = json.loads((one / "run.json").read_text())
         self.assertEqual((info["commit"], info["build"], info["layers"]["MTL_DEBUG_LAYER"]), (self.d, "Release", "1"))
+
+    def test_the_commit_is_the_one_of_the_sources_of_the_binary(self):
+        with tempfile.TemporaryDirectory() as elsewhere:
+            subprocess.run(["git", "clone", "-q", str(self.repo), elsewhere], check=True)
+            subprocess.run(["git", "-C", elsewhere, "checkout", "-q", self.a], check=True)
+            self.assert_exit(0, self.run_cases(cwd=elsewhere))
+        self.assertEqual(json.loads((self.repo / "out/run.json").read_text())["commit"], self.d)
+
+    def test_a_modified_tree_is_refused(self):
+        for name in ("src/x", "src/new", "shaders/new", "cmake/new", "CMakeLists.txt"):
+            with self.subTest(name=name):
+                (self.repo / name).parent.mkdir(exist_ok=True)
+                (self.repo / name).write_text("modified")
+                refused = self.run_cases()
+                self.git("checkout", "-q", "src")
+                self.git("clean", "-qfd", "src", "shaders", "cmake", "CMakeLists.txt")
+                self.assert_exit(2, refused, name.split("/")[0])
+                self.assertFalse((self.repo / "out").exists())
+        self.assert_exit(0, self.run_cases())  # captures and other files of the folder are not sources
 
     def assert_failed(self, result, needle):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)

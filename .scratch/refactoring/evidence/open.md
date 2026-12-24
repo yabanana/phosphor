@@ -36,7 +36,7 @@ Che cosa resta dopo l'unione dei ticket 40a, 60b, 79, 83 e 91. Un punto chiuso s
 - **Scritture non controllate alla chiusura del file:** `offline_reference.cpp`, `fog_export_files.h`, `linear_capture.cpp`, `direct_lighting_passes.cpp`.
 - **`--debug-opaque-depth`** senza controlli non fallisce e `--debug-post-curves` non è fra gli autocontrolli richiesti.
 - **glTF con indice di mesh o materiale fuori intervallo:** `std::out_of_range` esce dal lettore, senza testo d'errore, e le entità già create restano.
-- **`tools/refactor_identity.py`** accetta una cattura fatta con un altro commit, un albero modificato o un'altra build. La catena contiene un caso: `run-batch2a` (f67c7efe).
+- **Catena d'identità:** l'anello f67c7efe (`run-batch2a`) viene da un albero modificato, e il contenuto della modifica non è registrato. `tools/refactor_identity.py run` ora rifiuta un albero modificato.
 - **`tests/test_cull_math.cpp`:** la tolleranza di 1e-3 px vale per tutte le posizioni e lascia passare un difetto. Serve solo a `FarCamera`.
 
 ## Controlli da rimettere
