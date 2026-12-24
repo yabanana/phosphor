@@ -1350,9 +1350,7 @@ PHOSPHOR_STATIC_ASSERT(sizeof(GPUDenoiseEndpointHistory) == 16, "GPUDenoiseEndpo
 // F14: ALL positions/radii/heights/distances are WORLD METRES; extinction and
 // scattering coefficients are m^-1. RGB radiance and irradiance remain linear
 // and pre-exposure. Atmosphere planet centre maps world origin to local ground.
-PHOSPHOR_GPU_CONSTANT u32 ATMOSPHERE_SCHEMA = 1u;
 PHOSPHOR_GPU_CONSTANT u32 ATMOSPHERE_ENABLE_MOON = 1u;
-PHOSPHOR_GPU_CONSTANT u32 ATMOSPHERE_ENABLE_STARS = 2u;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_HISTORY_VALID = 1u;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_SHADOW_CSM = 2u;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_SHADOW_RT = 4u;

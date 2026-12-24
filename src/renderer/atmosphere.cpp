@@ -235,7 +235,7 @@ GPUAtmosphereParams makeAtmosphereParams(const AtmosphereSettings& a,const DayNi
     p.transmittanceWidth=a.transmittanceWidth;p.transmittanceHeight=a.transmittanceHeight;p.multiWidth=a.multiWidth;p.multiHeight=a.multiHeight;
     p.skyWidth=a.skyWidth;p.skyHeight=a.skyHeight;p.marchSteps=a.marchSteps;p.multiDirections=a.multiDirections;p.outputWidth=w;p.outputHeight=h;
     p.frameIndex=frame;p.viewID=view;
-    p.flags=ATMOSPHERE_ENABLE_MOON|ATMOSPHERE_ENABLE_STARS; // for tools/volume_snapshot_check.py: the kernels always have both
+    p.flags=ATMOSPHERE_ENABLE_MOON; // read by tools/volume_snapshot_check.py alone: the kernels always draw the moon
     p.starIntensity=float(settings.starIntensity);p.starRotation=float(state.starRotation);p.exposureEv100=float(state.exposureEv100);
     return p;
 }
