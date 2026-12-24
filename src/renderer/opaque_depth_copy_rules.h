@@ -62,10 +62,6 @@ private:
     u64  deferred_ = 0;
 };
 
-/// The check frames of --debug-opaque-depth N: N-1, 2N-1, ... of the 0-based presented-frame index (frames 3 and 7 for N = 4).
-/// Period 0 has none.
-[[nodiscard]] constexpr bool opaqueDepthCheckFrame(u64 frame, u32 period) { return period != 0 && (frame + 1) % period == 0; }
-
 /// Declares the copy pass (and the check pass on a check frame) and returns the copy's written version.  When the state is not
 /// present nothing is added and the ref is invalid.
 ///   source      the depth version the copy reads

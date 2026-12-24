@@ -3,6 +3,7 @@
 #include "app/engine.h"
 #include "core/log.h"
 #include "diagnostics/bench_report.h"
+#include "diagnostics/self_check.h"
 #include "options/launch_options_f16.h"
 #include "platform/metal/acceleration_structures.h"
 #include "platform/metal/opaque_depth_copy.h"
@@ -47,7 +48,7 @@ void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
     if (store_->rasterVolumeInstances() > 0u) consumers |= OpaqueDepthCopy::RasterVolume; // F16 ticket 27b (A7): a routed volume reads the copy
     if (store_->liquidInstances() > 0u) consumers |= OpaqueDepthCopy::Liquid; // F16 ticket 28 (A7): a routed liquid reads the copy for its path length
     depthCopy_->setConsumers(consumers);
-    depthCopy_->prepareFrame(renderBackingWidth_, renderBackingHeight_, opaqueDepthCheckFrame(presentedFrames_, options_.debugOpaqueDepth));
+    depthCopy_->prepareFrame(renderBackingWidth_, renderBackingHeight_, isCheckFrame(presentedFrames_, options_.debugOpaqueDepth));
     if (transparency_) transparency_->setParticleDepthCopy(depthCopy_->present()); // F16 ticket 35b: the particle draw's R20 term (before prepareF16Transparency)
     // A routed raster-transport instance samples the pyramid.
     opaquePyramid_->setRequested(options_.debugOpaquePyramid || store_->rasterTransportInstances() > 0u);

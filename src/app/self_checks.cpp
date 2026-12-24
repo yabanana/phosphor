@@ -101,9 +101,8 @@ bool SelfChecks::checkScene(const FrameObservation& frame, const CheckFrame& che
 }
 
 bool SelfChecks::checkParticles(u32 presented) {
-    // The cadence of --debug-gpu-scene: frame 599 for N = 600, every frame for N = 1.
     ParticlePasses* particles = modules_.particles;
-    if (!particles || options_.debugParticles == 0 || (presented + 1) % options_.debugParticles != 0) return true;
+    if (!particles || !isCheckFrame(presented, options_.debugParticles)) return true;
     const ParticlePasses::CheckOutcome outcome = particles->check(presented);
     if (!outcome.checked) return true; // nothing was stepped this frame: no line
     std::printf("%s\n", formatParticleCheckLine(outcome.result, outcome.order).c_str());
@@ -117,7 +116,7 @@ bool SelfChecks::checkParticles(u32 presented) {
 
 bool SelfChecks::checkOpaqueDepth(u32 presented) {
     OpaqueDepthCopy* copy = modules_.depthCopy;
-    if (!copy || !opaqueDepthCheckFrame(presented, options_.debugOpaqueDepth)) return true;
+    if (!copy || !isCheckFrame(presented, options_.debugOpaqueDepth)) return true;
     if (!copy->checkEncoded()) {
         // The copy was absent (pipeline not final yet): not a check, never a pass.
         std::printf("%s\n", formatOpaqueDepthAbsent(presented).c_str());
@@ -133,7 +132,7 @@ bool SelfChecks::checkOpaqueDepth(u32 presented) {
 
 bool SelfChecks::checkDecals(const FrameObservation& frame, const float* motionSinCos) {
     DecalPasses* decals = modules_.decals;
-    if (!decals || options_.debugDecals == 0 || (frame.presented + 1) % options_.debugDecals != 0) return true;
+    if (!decals || !isCheckFrame(frame.presented, options_.debugDecals)) return true;
     if (!decals->snapshotEncoded(frame.slot)) {
         // The pass was absent on this frame (a kernel not final yet): not a check, never a pass.
         std::printf("%s\n", formatDecalAbsent(frame.presented).c_str());
@@ -251,7 +250,7 @@ bool SelfChecks::slotCompleted(u32 slot) {
         ++lighting_.failures;
         passed = false;
     }
-    if (modules_.shadows && options_.debugLighting && (recorded.frame + 1) % options_.debugLighting == 0) {
+    if (modules_.shadows && isCheckFrame(recorded.frame, options_.debugLighting)) {
         ++lighting_.checks;
         const bool pass = modules_.shadows->check(slot) && (!modules_.directLighting || modules_.directLighting->check(slot)) &&
                           (!modules_.gi || modules_.gi->check(slot)) && reflectionPassed && volumePassed &&

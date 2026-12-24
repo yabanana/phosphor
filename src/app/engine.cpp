@@ -14,6 +14,7 @@
 #include "core/timer.h"
 #include "core/write_file.h"
 #include "diagnostics/frame_stats.h"
+#include "diagnostics/self_check.h"
 #include "imgui/imgui_renderer.h"
 #include "core/profile.h"
 #include "platform/metal/gpu_capture.h"
@@ -1400,7 +1401,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     const Clock::time_point s1 = Clock::now();
     // F5.1: O(changed) sync of the persistent scene, then the ECS change
     // lists are cleared (every component change of this frame is consumed).
-    const bool checkScene = options_.debugGpuScene > 0 && (presentedFrames_ + 1) % options_.debugGpuScene == 0;
+    const bool checkScene = isCheckFrame(presentedFrames_, options_.debugGpuScene);
     if (checkScene && options_.debugGpuSceneCorrupt == SceneCorruption::Touch) corruptUntrackedTransform(*ecs_);
     {
         PH_ZONE("Scene sync");
@@ -1601,8 +1602,8 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     // statistics with its window -- and listed in scene.full_upload_frames with its reasons.
     const u32 wholeUpload = renderer_->buffers().lastWholeUpload();
     if (wholeUpload != WholeUploadNone) recorder_.frameFlags |= FrameFullUpload;
-    const bool meshletCheckFrame = mesh_ && options_.debugMeshlets > 0 && (presentedFrames_ + 1) % options_.debugMeshlets == 0;
-    const bool lobeGuideCheckFrame = directLighting_ && options_.debugLobeGuide > 0 && (presentedFrames_ + 1) % options_.debugLobeGuide == 0;
+    const bool meshletCheckFrame = mesh_ && isCheckFrame(presentedFrames_, options_.debugMeshlets);
+    const bool lobeGuideCheckFrame = directLighting_ && isCheckFrame(presentedFrames_, options_.debugLobeGuide);
     const TransparentListFacts transparent = transparentListFacts(options_.visibility, options_.transparency, *store_);
     if (mesh_) {
         MeshRenderer::FrameParams mp;
@@ -1655,7 +1656,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             frame.slot, renderWidth, renderHeight, renderBackingWidth_, renderBackingHeight_, *store_,
             {textures_->getDefaultWhite(), textures_->getDefaultNormal(), textures_->getDefaultMR()},
             constants.exposure, constants.debugMode, temporal, constants, lights_);
-    const bool rtCheckFrame = rt_ && options_.debugRt > 0 && (presentedFrames_ + 1) % options_.debugRt == 0;
+    const bool rtCheckFrame = rt_ && isCheckFrame(presentedFrames_, options_.debugRt);
     if (rt_) {
         if (options_.debugRtDeform && framesOnBench_ >= 8 && gpuScene_->getMeshCount() > 0) {
             const auto& vertices = gpuScene_->vertices();

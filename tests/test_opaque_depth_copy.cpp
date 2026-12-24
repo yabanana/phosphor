@@ -1,6 +1,7 @@
 // F16 ticket 23b: the portable rules of the opaque depth copy (presence accounting, check frames, graph shape, comparison, output
 // lines), the capture-signal producer predicate and the launcher's acceptance of the eight rig command lines.  Every number is typed
 // from the ticket, never produced by the code under test.  Portable doctests, no GPU.
+#include "diagnostics/self_check.h"
 #include "options/launch_options.h"
 #include "options/launch_options_f16.h"
 #include "renderer/f16_names.h"
@@ -117,7 +118,7 @@ TEST_CASE("F16 23b: check frames flip the version at the check frame and the fra
     StateUnderTest s;
     const u64 expected[8] = {1, 1, 1, 2, 3, 3, 3, 4};
     for (u32 f = 0; f < 8; ++f) {
-        s.update(kDebug, true, opaqueDepthCheckFrame(f, 4), 1280, 720);
+        s.update(kDebug, true, isCheckFrame(f, 4), 1280, 720);
         CAPTURE(f);
         CHECK(s.version() == expected[f]);
         CHECK(s.checkPresent() == (f == 3 || f == 7));
@@ -150,19 +151,6 @@ TEST_CASE("F16 23b: bytes at 1080p") {
     CHECK(s.bytes() == 8294400);
     CHECK(s.width() == 1920);
     CHECK(s.height() == 1080);
-}
-
-TEST_CASE("F16 23b: opaqueDepthCheckFrame") {
-    std::vector<u64> frames;
-    for (u64 f = 0; f < 8; ++f)
-        if (opaqueDepthCheckFrame(f, 4)) frames.push_back(f);
-    REQUIRE(frames.size() == 2);
-    CHECK(frames[0] == 3);
-    CHECK(frames[1] == 7);
-    for (u64 f = 0; f < 1000; ++f) CHECK_FALSE(opaqueDepthCheckFrame(f, 0));
-    for (u64 f = 0; f < 10; ++f) CHECK(opaqueDepthCheckFrame(f, 1));
-    for (u64 f = 0; f < 384; ++f) CHECK_FALSE(opaqueDepthCheckFrame(f, 1000));
-    CHECK(opaqueDepthCheckFrame(999, 1000));
 }
 
 TEST_CASE("F16 23b: word comparison by bit pattern") {
