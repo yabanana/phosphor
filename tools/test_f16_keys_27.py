@@ -741,7 +741,7 @@ class GrazingRegistry(Env):
         header = (REPO / "src" / "testbench" / "transparency_validation.h").read_text()
         self.assertEqual(float(re.search(r"RasterGrazingYawDegrees = ([0-9.]+)f;", header).group(1)), GRAZING_YAW)
         self.assertEqual([(p[0], p[1]) for p in compare.PANES["ras-thin-smooth"]], list(PANE_CENTRES))
-        source = (REPO / "src" / "testbench" / "transparency_validation.cpp").read_text()
+        source = (REPO / "src" / "testbench" / "particle_validation.cpp").read_text()  # unitQuad(), the mesh of the panes
         self.assertIn("MeshData unitQuad()", source)
         self.assertIn("{{-0.5f, -0.5f, 0.0f}, {0.5f, -0.5f, 0.0f}, {0.5f, 0.5f, 0.0f}, {-0.5f, 0.5f, 0.0f}}", source)  # UNIT_QUAD_HALF = 0.5
 

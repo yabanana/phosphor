@@ -56,7 +56,7 @@ Rejected: omitting the field. Readers that use `get(key, 0)` would read zero aga
 `finiteOrZero`, the local `num` lambda and the fixed 192-byte buffer of `summaryToJson`.
 
 ## Callers, dependencies, risks
-- Python readers get `None`. Arithmetic on it raises `TypeError`, which is the wanted loud failure. `tools/f16_decal_texture.py:133` and `tools/f16_decal_overflow.py:334` already turn that error into an invalid run.
+- Python readers get `None`. Arithmetic on it raises `TypeError`, which is the wanted loud failure. `run_tool` of `tools/capture_run.py` already turns that error into an invalid run of the decal and blend ray checks.
 - `tools/perf_record.sh:76` selects the values different from `null`, so a mean of runs would silently use fewer runs: 47a corrects it first. `tools/scenario_table.py:58-60` would fall back from `gpu_frame_span_ms` to `gpu_ms`: 50 deletes that file. If D12 keeps the optimiser, `load_reports` must refuse a `null` before this ticket is merged.
 - `bench_report.cpp` is also changed by F17 report tickets: rebase, do not regenerate.
 

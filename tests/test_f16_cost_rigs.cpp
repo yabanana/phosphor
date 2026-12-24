@@ -145,7 +145,6 @@ TEST_CASE("F16 45 C1: the cost rigs are bench scenes outside every other list") 
         CAPTURE(form.scenario);
         REQUIRE(TransparencyValidation::validScenario(form.scenario));
         const TransparencyScenarioSpec s = TransparencyValidation::spec(form.scenario);
-        CHECK(s.base == form.base);
         CHECK(s.cost == form.base);
         CHECK(s.bg == form.bg);
         CHECK(s.costVolume == form.volume);

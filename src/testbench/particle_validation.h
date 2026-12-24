@@ -4,6 +4,7 @@
 #include "renderer/particle_resim.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
+#include "scene/procedural.h"
 #include "testbench/testbench.h"
 
 #include <glm/glm.hpp>
@@ -93,6 +94,10 @@ struct ParticleRigEmitter {
     glm::vec3                position{0.0f};
     glm::quat                rotation{1.0f, 0.0f, 0.0f, 0.0f};
 };
+EntityID spawnEmitter(ECS& ecs, const ParticleRigEmitter& emitter);
+
+/// A 1 x 1 quad in the XY plane, normal +Z.
+[[nodiscard]] MeshData unitQuad();
 
 /// A rig with its `/key=value` fields resolved.  Portable: the same script drives the bench and `particle_resim_cli`.
 struct ParticleRigSpec {

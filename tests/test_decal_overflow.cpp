@@ -16,6 +16,8 @@
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
 #include "testbench/scenario_catalogue.h"
+#include "support/decal_cases.h"
+#include "support/source_text.h"
 
 #include <doctest/doctest.h>
 
@@ -34,24 +36,22 @@
 #include <vector>
 
 using namespace phosphor;
+using phosphor::test::decal::parseArgs;
+using phosphor::test::decal::validInstanceCount;
+using phosphor::test::decal::frozenBase;
+using phosphor::test::decal::modeArgs;
+using phosphor::test::decal::frozenCommand;
+using phosphor::test::decal::expectAccepted;
+using phosphor::test::decal::computeDesc;
+using phosphor::test::decal::ModuleGuard;
+using phosphor::test::decal::sameDesc;
+using phosphor::test::source::countOf;
 
 namespace {
 
 constexpr u32 kTT = FEATURE_UNION_TEXTURE_TRANSFORM;
 constexpr u32 kVC = FEATURE_UNION_VERTEX_COLOR;
 constexpr u32 kDecals = FEATURE_UNION_DECALS;
-
-pipe::PipelineDesc computeDesc(const std::string& name) {
-    pipe::PipelineDesc d;
-    d.kind = pipe::PipelineKind::Compute;
-    d.label = name;
-    d.functions = {name, "", ""};
-    return d;
-}
-
-bool sameDesc(const pipe::PipelineDesc& a, const pipe::PipelineDesc& b) {
-    return pipe::canonicalString(a) == pipe::canonicalString(b) && a.label == b.label;
-}
 
 std::vector<pipe::FunctionConstant> constantsOf(const pipe::PipelineDesc& d) {
     return std::vector<pipe::FunctionConstant>(d.constants.begin(), d.constants.begin() + static_cast<std::ptrdiff_t>(d.constantCount));
@@ -189,20 +189,6 @@ TEST_CASE("F16 38c O1: withDecals still throws for everything that is not an ind
 // ---- O2: the served fallback -------------------------------------------------------------------------------------------------------
 
 namespace {
-
-// The module globals are process-wide: set in the constructor, the defaults (false / true) back in the destructor.
-struct ModuleGuard {
-    ModuleGuard(bool exactAll, bool exactModule) {
-        pipe::forward::setExactModuleAllScenes(exactAll);
-        pipe::forward::setExactMaterialModule(exactModule);
-    }
-    ModuleGuard(const ModuleGuard&) = delete;
-    ModuleGuard& operator=(const ModuleGuard&) = delete;
-    ~ModuleGuard() {
-        pipe::forward::setExactModuleAllScenes(false);
-        pipe::forward::setExactMaterialModule(true);
-    }
-};
 
 // The expected constants of a served fallback, typed from the ticket: 23 = sss, 22 = lobes, 26, 27, 29 in that order.
 std::vector<pipe::FunctionConstant> expectedFallbackConstants(u32 sss, u32 mask) {
@@ -380,12 +366,6 @@ struct Rig {
     }
 };
 
-u32 validInstances(const SceneStore& store) {
-    u32 n = 0;
-    for (const GPUInstance& i : store.instances()) n += (i.flags & INSTANCE_FLAG_VALID) != 0u ? 1u : 0u;
-    return n;
-}
-
 bool sameRows(const DecalTable& a, const DecalTable& b) {
     if (a.rows.size() != b.rows.size()) return false;
     for (size_t i = 0; i < a.rows.size(); ++i)
@@ -450,7 +430,7 @@ TEST_CASE("F16 38c O5: the specs of decal-footprint-vc and decal-toggle") {
 TEST_CASE("F16 38c O5: decal-footprint-vc carries a white COLOR_0 stream parallel to the vertices, its plain twin none, through the real store") {
     const Rig vc("decal-footprint-vc");
     const Rig plain("decal-footprint");
-    CHECK(validInstances(vc.store) == 2u);
+    CHECK(validInstanceCount(vc.store) == 2u);
     CHECK(vc.store.vertexColorInUse());
     CHECK(vc.store.pipelineFeatureUnion() == FEATURE_UNION_VERTEX_COLOR);
     REQUIRE(vc.scene.vertexColors().size() == 1650u); // 33 x 33 floor + 33 x 17 wall
@@ -494,56 +474,6 @@ TEST_CASE("F16 38c O5: decal-toggle creates its three decals at update N and des
 // ---- O6: the launcher --------------------------------------------------------------------------------------------------------------
 
 namespace {
-
-bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
-    args.insert(args.begin(), "phosphor");
-    std::vector<const char*> argv;
-    argv.reserve(args.size());
-    for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
-}
-
-std::vector<std::string> frozenBase(const std::string& scenario) {
-    return {"--scene", "procedural", "--bench", "2", "--material-scenario", scenario, "--render-path", "visibility", "--geometry-path", "mesh",
-            "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--lighting-seed", "1", "--no-ui", "--no-vsync",
-            "--no-gpu-timing", "--pipeline-sync", "--offscreen"};
-}
-
-std::vector<std::string> modeArgs(char mode) {
-    if (mode == 'U')
-        return {"--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
-    return {"--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
-}
-
-// The frozen command of brief 38c1: the base, the mode, the extras (appended; an option already present has its value replaced) and the capture tail.
-std::vector<std::string> frozenCommand(const std::string& scenario, char mode, const std::string& signal, const std::vector<std::string>& extra) {
-    std::vector<std::string> a = frozenBase(scenario);
-    const std::vector<std::string> m = modeArgs(mode);
-    a.insert(a.end(), m.begin(), m.end());
-    for (size_t i = 0; i < extra.size();) {
-        const bool hasValue = i + 1 < extra.size() && extra[i + 1].rfind("--", 0) != 0;
-        const auto at = std::find(a.begin(), a.end(), extra[i]);
-        if (at == a.end()) {
-            a.push_back(extra[i]);
-            if (hasValue) a.push_back(extra[i + 1]);
-        } else if (hasValue) {
-            *(at + 1) = extra[i + 1];
-        }
-        i += hasValue ? 2 : 1;
-    }
-    const std::vector<std::string> tail = {"--capture-linear", "out/capture.pfm", "--capture-linear-frame", "127", "--capture-linear-signal", signal, "--report", "out/report.json"};
-    a.insert(a.end(), tail.begin(), tail.end());
-    return a;
-}
-
-void expectAccepted(const std::vector<std::string>& command, const std::string& label) {
-    LaunchOptions o;
-    std::string error;
-    const bool ok = parseArgs(command, o, error);
-    CAPTURE(label);
-    CAPTURE(error);
-    CHECK(ok);
-}
 
 // The activation command of brief 38c1 (the script adds the frame counts and the trace).
 std::vector<std::string> activationCommand(const std::vector<std::string>& extra) {
@@ -616,12 +546,6 @@ std::vector<std::string> trimmedLines(const std::string& text) {
     std::string line;
     while (std::getline(in, line)) lines.push_back(trimmedLine(line));
     return lines;
-}
-
-size_t countOf(const std::string& text, const std::string& needle) {
-    size_t n = 0;
-    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
-    return n;
 }
 
 // The line without its `//` comment (no string literal of the scanned lines holds two slashes).

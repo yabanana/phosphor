@@ -299,7 +299,7 @@ ParticleRigEmitter clipAdditiveEmitter() {
 }
 
 // One library material: unlit and opaque, lowered onto the emission path (lowerUnlit, as the glTF loader does for
-// KHR_materials_unlit); a local copy of the helper of transparency_validation.cpp.
+// KHR_materials_unlit).
 u32 addUnlitMaterial(GpuScene& scene, const std::string& name, float colour) {
     MaterialDescription d;
     d.base.baseColor = {colour, colour, colour, 1.0f};
@@ -356,6 +356,8 @@ u32 addLitMaterialColour(GpuScene& scene, const std::string& name, float colour)
     return index;
 }
 
+} // namespace
+
 MeshData unitQuad() {
     MeshData m;
     m.positions = {{-0.5f, -0.5f, 0.0f}, {0.5f, -0.5f, 0.0f}, {0.5f, 0.5f, 0.0f}, {-0.5f, 0.5f, 0.0f}};
@@ -369,8 +371,6 @@ MeshData unitQuad() {
 EntityID spawnEmitter(ECS& ecs, const ParticleRigEmitter& r) {
     return spawn(ecs, Trs{r.position, r.rotation}.matrix(), r.component);
 }
-
-} // namespace
 
 // ---- spec ------------------------------------------------------------------------------------------------------------
 

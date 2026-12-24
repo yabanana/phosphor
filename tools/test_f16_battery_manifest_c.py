@@ -2,10 +2,10 @@
 """Tests for the final-battery manifest files of briefs 17b, 19, 19b, 26b, 27, 27a1, 27b, 30, 30b, 31a-35b1, 36-45 and B0 (F16 ticket 46, brief 46a5).
 
 CPU only: `check_manifest` in its per-brief mode, the files read as JSON, the briefs folder read for the procedure hashes and the weight-2 gates,
-and three pure functions called in process (`f16_decal_check.build_command` / `footprint_runs`, `f16_clip_check.decal_clip_command` / `DECAL_CASES`,
+and three pure functions called in process (`decal_check.build_command` / `RIGS`, `f16_clip_check.decal_clip_command` / `DECAL_CASES`,
 `f16_check.load_registry` / `select`).  No runner is started, no subprocess, no GPU; every control works on a temporary copy or a deep copy.  Every
 expected value is typed from brief 46a5 (C2-C4); the procedure rule of M2 is typed here from 46a2 B2 and is not imported.  Registered under uv with
-numpy because `f16_decal_check` imports numpy (M7).
+numpy because `decal_check` imports numpy (M7).
 """
 import copy
 import hashlib
@@ -25,7 +25,7 @@ import f16_battery as fb  # noqa: E402
 import f16_brief  # noqa: E402
 import f16_check  # noqa: E402
 import f16_clip_check  # noqa: E402
-import f16_decal_check  # noqa: E402
+import decal_check  # noqa: E402
 
 MANIFEST = REPO / "tools" / "f16_battery"
 BRIEFS = REPO / ".scratch" / "f16" / "briefs"
@@ -282,8 +282,8 @@ class ManifestCTests(unittest.TestCase):
 
     def test_m7_decal_leaks_command(self):
         entry = next(e for e in load_entries() if e["id"] == "38b1.h6")
-        run = f16_decal_check.footprint_runs(f16_decal_check.FOOTPRINT, False)[0]
-        expected = ["{LOCK}", "leaks", "--atExit", "--", *f16_decal_check.build_command("{BIN}", "{STEP}", run, "R", False)]
+        run = decal_check.RIGS["footprint"]["runs"][0]
+        expected = ["{LOCK}", "leaks", "--atExit", "--", *decal_check.build_command("{BIN}", "{STEP}", run)]
         self.assertEqual(entry["argv"], expected)
 
     def test_m8_command_forms(self):
@@ -316,6 +316,13 @@ class ManifestCTests(unittest.TestCase):
         self.assertEqual(by_id["19b.c1"]["argv"], ["python3", "-I", "tools/f16_vc_assets.py", "--module", "19"])
         self.assertEqual(by_id["19b.c1"]["phase"], "pre")
         self.assertIn("{STEP of 22.19b.c11.api}/lit-shadow-alpha1@rt@overflow/report.json", by_id["19b.c12"]["argv"])
+
+    def test_every_tool_a_step_starts_exists(self):
+        for path in sorted(MANIFEST.glob("*.json")):
+            for entry in json.loads(path.read_text(encoding="utf-8")).get("steps", []):
+                started = [*entry.get("argv", []), *entry.get("run", {}).get("argv", []), entry.get("check", {}).get("process_set", "")]
+                tools = re.findall(r"(?<![\w/.-])tools/[\w./-]*\w", " ".join(started))
+                self.assertEqual([tool for tool in tools if not (REPO / tool).exists()], [], entry["id"])
 
     def test_m9_derived_argv_and_variant_only_keys(self):
         self.assertEqual([case for case in f16_clip_check.DECAL_CASES if case[0] == "decal-custom"], [DERIVED["42b.d"]])

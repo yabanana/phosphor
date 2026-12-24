@@ -27,6 +27,7 @@ REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402
+import capture_run  # noqa: E402
 import f15_check  # noqa: E402
 import f16_blend_ray as blend  # noqa: E402
 
@@ -511,7 +512,7 @@ class ArmRule(Harness):
 
     def test_b2_a_foreign_gpu_process_an_exhausted_budget_and_an_existing_output_are_invalid(self):
         self.prepare("ghost-A")
-        with mock.patch.object(blend.gpu_lock, "running_gpu_processes", return_value=["99:phosphor"]):
+        with mock.patch("gpu_lock.running_gpu_processes", return_value=["99:phosphor"]):
             self.invalid("99:phosphor")
         self.assertEqual(self.calls(), [])
         self.prepare("ghost-A")
@@ -789,7 +790,7 @@ class MainCases(Harness):
 
     def test_b7_an_unwritable_summary_is_an_invalid_run(self):
         self.prepare("ghost-A")
-        with mock.patch.object(blend.dc, "write_summary", side_effect=OSError("disk full")):
+        with mock.patch.object(capture_run, "write_summary", side_effect=OSError("disk full")):
             code = self.run_main()
         self.assertEqual(code, 3)
         self.assertIn("cannot write summary.json", self.stderr)

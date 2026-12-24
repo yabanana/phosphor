@@ -9,6 +9,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace phosphor::test::source {
@@ -74,7 +75,7 @@ inline std::string stripNonCode(const std::string& s) {
 // The code of a source file: comments, literals and preprocessor lines removed.
 inline std::string code(const std::filesystem::path& path) { return stripNonCode(read(path)); }
 
-inline size_t countOf(const std::string& text, const std::string& needle) {
+inline size_t countOf(const std::string& text, std::string_view needle) {
     size_t n = 0;
     for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
     return n;

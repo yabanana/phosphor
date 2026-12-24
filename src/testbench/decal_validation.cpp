@@ -175,8 +175,8 @@ std::vector<DecalRigDecal> costDecals() {
     return out;
 }
 
-// One lit, single-sided library material authored as a description (the route of ticket 06, as 04's addLibraryMaterial): the scene is
-// given a placeholder record first and the description route fills it.
+// One lit, single-sided library material authored as a description: the scene is given a placeholder record first and the description
+// route fills it.
 u32 addLitMaterial(GpuScene& scene, const std::string& name, float roughness, float metallic) {
     MaterialDescription d;
     d.base.baseColor = {0.5f, 0.5f, 0.5f, 1.0f};

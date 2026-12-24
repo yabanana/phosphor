@@ -22,6 +22,8 @@
 #include "testbench/decal_validation.h"
 #include "testbench/scenario_catalogue.h"
 #include "support/decal_constant_path.h"
+#include "support/decal_cases.h"
+#include "support/source_text.h"
 
 #include <doctest/doctest.h>
 
@@ -47,13 +49,24 @@
 #include <vector>
 
 using namespace phosphor;
+using phosphor::test::decal::parseArgs;
+using phosphor::test::decal::frozenBase;
+using phosphor::test::decal::modeArgs;
+using phosphor::test::decal::frozenCommand;
+using phosphor::test::decal::expectAccepted;
+using phosphor::test::decal::seededRng;
+using phosphor::test::decal::passesNamed;
+using phosphor::test::decal::passIndex;
+using phosphor::test::decal::isIdentChar;
+using phosphor::test::decal::wordCount;
+using phosphor::test::decal::shaderViolations;
+using phosphor::test::source::read;
+using phosphor::test::source::stripNonCode;
+using phosphor::test::source::countOf;
 
 namespace {
 
 // ---- helpers --------------------------------------------------------------------------------------------------------------------
-
-// The fixtures name their seeds (mt19937 seed N); a function parameter keeps the fixed sequence reproducible.
-std::mt19937 seededRng(u32 seed) { return std::mt19937(seed); }
 
 DecalMat4 matrixOf(const glm::mat4& m) {
     DecalMat4 out{};
@@ -93,18 +106,6 @@ glm::dvec3 applyRows(const float* r, const glm::dvec3& p) {
 }
 
 bool within(double a, double b, double tolerance) { return std::fabs(a - b) <= tolerance * std::max(1.0, std::fabs(b)); }
-
-size_t passesNamed(const rg::RenderGraph& g, const std::string& name) {
-    size_t n = 0;
-    for (const rg::PassNode& p : g.passes()) n += p.name == name ? 1 : 0;
-    return n;
-}
-
-int passIndex(const rg::RenderGraph& g, const std::string& name) {
-    for (size_t i = 0; i < g.passes().size(); ++i)
-        if (g.passes()[i].name == name) return static_cast<int>(i);
-    return -1;
-}
 
 bool sameRowsOf(const DecalTable& a, const DecalTable& b) {
     if (a.rows.size() != b.rows.size()) return false;
@@ -996,56 +997,6 @@ TEST_CASE("F16 41 T13b: the twin of decal-attached puts the panel centre at the 
 
 namespace {
 
-bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
-    args.insert(args.begin(), "phosphor");
-    std::vector<const char*> argv;
-    argv.reserve(args.size());
-    for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
-}
-
-std::vector<std::string> frozenBase(const std::string& scenario) {
-    return {"--scene", "procedural", "--bench", "2", "--material-scenario", scenario, "--render-path", "visibility", "--geometry-path", "mesh",
-            "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--lighting-seed", "1", "--no-ui", "--no-vsync",
-            "--no-gpu-timing", "--pipeline-sync", "--offscreen"};
-}
-
-std::vector<std::string> modeArgs(char mode) {
-    if (mode == 'U')
-        return {"--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
-    return {"--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
-}
-
-// The frozen command of brief 41b: the base, the mode, the extras (appended; an option already present has its value replaced) and the capture tail.
-std::vector<std::string> frozenCommand(const std::string& scenario, char mode, const std::string& signal, const std::vector<std::string>& extra) {
-    std::vector<std::string> a = frozenBase(scenario);
-    const std::vector<std::string> m = modeArgs(mode);
-    a.insert(a.end(), m.begin(), m.end());
-    for (size_t i = 0; i < extra.size();) {
-        const bool hasValue = i + 1 < extra.size() && extra[i + 1].rfind("--", 0) != 0;
-        const auto at = std::find(a.begin(), a.end(), extra[i]);
-        if (at == a.end()) {
-            a.push_back(extra[i]);
-            if (hasValue) a.push_back(extra[i + 1]);
-        } else if (hasValue) {
-            *(at + 1) = extra[i + 1];
-        }
-        i += hasValue ? 2 : 1;
-    }
-    const std::vector<std::string> tail = {"--capture-linear", "out/capture.pfm", "--capture-linear-frame", "127", "--capture-linear-signal", signal, "--report", "out/report.json"};
-    a.insert(a.end(), tail.begin(), tail.end());
-    return a;
-}
-
-void expectAccepted(const std::vector<std::string>& command, const std::string& label) {
-    LaunchOptions o;
-    std::string error;
-    const bool ok = parseArgs(command, o, error);
-    CAPTURE(label);
-    CAPTURE(error);
-    CHECK(ok);
-}
-
 char modeOf(const std::string& name) { return name.size() >= 6 && name.compare(name.size() - 6, 6, "-unlit") == 0 ? 'U' : 'R'; }
 
 } // namespace
@@ -1100,94 +1051,6 @@ TEST_CASE("F16 41 T14: the launcher accepts every command of the runner side") {
 // ---- T15: source scans ------------------------------------------------------------------------------------------------------------
 
 namespace {
-
-std::string readSource(const std::string& relative) {
-    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
-    REQUIRE(in.good());
-    std::stringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
-// Removes `//` and `/* */` comments, string and character literals and preprocessor lines (with their backslash continuations).
-// Newlines are kept.  (The stripper of tests/test_decal_mask.cpp.)
-std::string stripNonCode(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    bool lineStart = true;
-    size_t i = 0;
-    while (i < s.size()) {
-        const char c = s[i];
-        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
-            lineStart = false;
-            if (c == '#') {
-                while (i < s.size() && s[i] != '\n') {
-                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
-                    ++i;
-                }
-                continue;
-            }
-        }
-        if (c == '\n') {
-            out += c;
-            lineStart = true;
-            ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
-            while (i < s.size() && s[i] != '\n') ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
-            i += 2;
-            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
-                if (s[i] == '\n') out += '\n';
-                ++i;
-            }
-            i += 2;
-            out += ' ';
-        } else if (c == '"' || c == '\'') {
-            ++i;
-            while (i < s.size() && s[i] != c) {
-                if (s[i] == '\\') ++i;
-                ++i;
-            }
-            ++i;
-            out += ' ';
-        } else {
-            out += c;
-            ++i;
-        }
-    }
-    return out;
-}
-
-bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
-
-size_t wordCount(const std::string& code, const std::string& word) {
-    size_t n = 0;
-    for (size_t at = code.find(word); at != std::string::npos; at = code.find(word, at + 1)) {
-        if (at > 0 && isIdentChar(code[at - 1])) continue;
-        const size_t end = at + word.size();
-        if (end < code.size() && isIdentChar(code[end])) continue;
-        ++n;
-    }
-    return n;
-}
-
-size_t countOf(const std::string& text, const std::string& needle) {
-    size_t n = 0;
-    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
-    return n;
-}
-
-// 37's rule for decals.metal: no floating-point type or library call, no division, no unbounded loop, exactly one `for`.
-std::vector<std::string> shaderViolations(const std::string& source) {
-    const std::string code = stripNonCode(source);
-    std::vector<std::string> found;
-    if (code.find('/') != std::string::npos) found.push_back("operator /");
-    for (const char* word : {"float", "half", "double", "fma", "sqrt", "precise", "fast", "exp", "exp2", "log", "pow", "sin", "cos", "floor",
-                             "ceil", "round", "fract", "mix", "normalize", "length", "dot", "abs", "fabs", "while", "do"})
-        if (wordCount(code, word) != 0) found.push_back(word);
-    if (wordCount(code, "for") != 1) found.push_back("for count");
-    return found;
-}
 
 // The text between the braces that follow `header` (balanced), empty when `header` is absent.
 std::string bodyAfter(const std::string& code, const std::string& header) {
@@ -1244,7 +1107,7 @@ std::string replacedOnce(std::string text, const std::string& from, const std::s
 } // namespace
 
 TEST_CASE("F16 41 T15a: decals.metal holds three kernels and the rows kernel is the specified one") {
-    const std::string source = readSource("shaders/decals.metal");
+    const std::string source = read("shaders/decals.metal");
     CHECK(rowsKernelProblems(source).empty());
     // Canaries.
     CHECK_FALSE(rowsKernelProblems(replacedOnce(source, "    if (i >= count) return;\n    const GPUDecal row", "    for (;;) {}\n    if (i >= count) return;\n    const GPUDecal row")).empty());
@@ -1255,7 +1118,7 @@ TEST_CASE("F16 41 T15a: decals.metal holds three kernels and the rows kernel is 
 }
 
 TEST_CASE("F16 41 T15b: the hook takes the slot test from the frame flag") {
-    const std::string source = readSource("shaders/decal_hook.h");
+    const std::string source = read("shaders/decal_hook.h");
     CHECK(hookSlotProblems(source).empty());
     // Canary: a hook that never reads the flag.
     const std::string base = "static uint applyDecalParameters() {\n    const DecalMaskPair mask = decalMaskAt(f.tileMasks, f.tilesX, f.tilesY, in.pixel.x, in.pixel.y);\n}\n";
@@ -1369,7 +1232,7 @@ std::string swapped(std::string text, const std::string& a, const std::string& b
 } // namespace
 
 TEST_CASE("F16 41 T15c: decal_passes.cpp activates the rows pass, joins readiness and binds the instance buffer") {
-    const std::string source = readSource("src/platform/metal/decal_passes.cpp");
+    const std::string source = read("src/platform/metal/decal_passes.cpp");
     CHECK(passesProblems(source).empty());
     // Canary: activateRows without the readiness push.
     CHECK_FALSE(passesProblems(replacedOnce(source, "    readiness_.push_back(rowsPipeline_);\n", "")).empty());
@@ -1381,17 +1244,17 @@ TEST_CASE("F16 41 T15c: decal_passes.cpp activates the rows pass, joins readines
 }
 
 TEST_CASE("F16 41 T15d: the lane calls the rows check and gives both readers the rows") {
-    const std::string source = readSource("src/app/engine_f16_decals.cpp");
+    const std::string source = read("src/app/engine_f16_decals.cpp");
     CHECK(lanePassesProblems(source).empty());
-    CHECK(countOf(stripComments(readSource("src/app/self_checks.cpp")), "checkRows(frame.slot, *modules_.store, motionSinCos)") == 1);
+    CHECK(countOf(stripNonCode(read("src/app/self_checks.cpp")), "checkRows(frame.slot, *modules_.store, motionSinCos)") == 1);
     CHECK_FALSE(lanePassesProblems(replacedOnce(source, "    if (directLighting_) directLighting_->setDecalRows(rows);\n", "")).empty());
 }
 
 TEST_CASE("F16 41 T15e: the readers declare the resolved rows next to their mask reads") {
-    const std::string visibility = readSource("src/platform/metal/visibility_renderer.cpp");
+    const std::string visibility = read("src/platform/metal/visibility_renderer.cpp");
     CHECK(visibilityProblems(visibility).empty());
     CHECK_FALSE(visibilityProblems(swapped(visibility, "b.read(decalRows_, Usage::ShaderRead, StageDispatch);", "b.read(decalRows_, Usage::ShaderRead, StageFragment);")).empty());
-    const std::string direct = readSource("src/platform/metal/direct_lighting_passes.cpp");
+    const std::string direct = read("src/platform/metal/direct_lighting_passes.cpp");
     CHECK(directProblems(direct).empty());
     CHECK_FALSE(directProblems(swapped(direct, "b.read(decalRows,Usage::ShaderRead,StageDispatch);", "b.read(decalRows,Usage::ShaderRead,StageFragment);")).empty());
 }

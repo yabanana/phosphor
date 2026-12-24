@@ -528,6 +528,7 @@ TEST_CASE("F16 closure OIT5 second review 1(e): activation-toggle/grow=1 -- a ru
         CHECK(icb > TRANSPARENT_ORDER_MIN_COMMANDS);
         // The spawned spheres took the destroyed ones' slots (the same bucket, its holes) and ids.
         const std::vector<EntityID> spawned(r.bench.activationGrowSpheres().begin(), r.bench.activationGrowSpheres().end());
+        CHECK(spawned.size() == small);
         CHECK(slotsOf(r.store, spawned) == firstSlots);
         CHECK(std::set<EntityID>(spawned.begin(), spawned.end()) == std::set<EntityID>(firstIds.begin(), firstIds.end()));
         if (!gateOpen) { // held: the bound's capacity covered them; opening the gate applies every held edit within the commands

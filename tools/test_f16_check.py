@@ -761,7 +761,7 @@ class Overflow(Env):
         self.assertIn("order_shortfall_frames is 1", rule({"transparency": {"order_shortfall_frames": 1, "order_shortfall_first_frame": 7}})[0])
         self.assertIn("first frame 7", rule({"transparency": {"order_shortfall_frames": 1, "order_shortfall_first_frame": 7}})[0])
         self.assertEqual(len(rule({"transparency": {"order_shortfall_frames": True}})), 1)  # a bool is not a count
-        # The shared forced-overflow rule (tools/f16_blend_ray.py, f16_depth_copy_check.py, f16_decal_overflow.py) rejects a nonzero count.
+        # The shared forced-overflow rule (tools/f16_blend_ray.py, f16_depth_copy_check.py, decal_check.py) rejects a nonzero count.
         report = {"meshlets": {"overflow_frames": 8}, "transparency": {"order_shortfall_frames": 2}}
         self.assertTrue(any("order_shortfall_frames" in p for p in f16_check.overflow_problems(1, OVERFLOW_LOG, report)))
         report["transparency"]["order_shortfall_frames"] = 0
@@ -836,7 +836,7 @@ class Scripts(Env):
         self.assertEqual(self.run_key(0, 1), 0, self.stderr)
         first = self.recorded[0]
         self.assertEqual(first[0], "zsh")
-        self.assertTrue(first[1].endswith("tools/f16_decal_overflow_check.sh"))
+        self.assertTrue(first[1].endswith("tools/decal_check.sh"))
         self.assertEqual(first[2], str(self.binary.resolve()))
         self.assertTrue(first[3].endswith("dec-overflow_rig_decal-attached"))
         self.assertEqual(first[4], "decal-attached")  # /rig=decal-attached reaches the backend's third argument
@@ -997,7 +997,7 @@ class ValidateForwarding(Env):
 
     def test_an_async_readiness_rig_gets_no_pipeline_sync_and_is_judged_on_validation_only(self):
         self.module("38c", 'KEYS = {"dec-nosync": {"gate": None, "kind": "script", "owner": "38c", "threshold": None, "controls": ["c"], '
-                           '"scene": None, "gated": True, "script": "tools/f16_decal_overflow_check.sh", "rig": "late", "async": True, '
+                           '"scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": "late", "async": True, '
                            '"async_why": "the rig asserts deferred frames of a run without --pipeline-sync"}}\n'
                            'ACTIVATES = ["dec-overflow", "dec-nosync"]\n')
         out = self.out()
