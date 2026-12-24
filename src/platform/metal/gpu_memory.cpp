@@ -119,12 +119,16 @@ auto GpuMemory::place(const MTL::SizeAndAlign& footprint, MemoryCategory categor
     return resource;
 }
 
-template <class R>
-R* GpuMemory::standalone(R* resource, MemoryCategory category) {
-    // Memoryless textures live in tile memory only: nothing to make resident.
-    if (resource && resource->storageMode() != MTL::StorageModeMemoryless)
-        context_.makeResident(resource, residencyClass(category));
-    return resource;
+MTL::Texture* GpuMemory::newPlacedTexture(MTL::Heap* heap, const MTL::TextureDescriptor* descriptor, u64 offset,
+                                          MemoryCategory category) {
+    MTL::Texture* texture = heap->newTexture(descriptor, offset);
+    // The heap makes its textures resident, but the Metal 4 validation layer
+    // rejects a heap-backed render target that is later bound through an
+    // argument table in a render pass ("attachment texture ... is not added to
+    // any residency set") unless the texture is in a residency set itself.
+    if (texture && (descriptor->usage() & MTL::TextureUsageRenderTarget))
+        context_.makeResident(texture, residencyClass(category));
+    return texture;
 }
 
 u64 GpuMemory::countedBytes(const MTL::Resource* resource) const {
@@ -148,9 +152,11 @@ void GpuMemory::count(MemoryCategory category, i64 bytes, i32 allocations) {
 // Tracy: every resource (standalone or placed in a heap page) is reported by its pointer and size in its category pool. Heaps are
 // reported in separate pools (caller-owned heaps per category, internal pages in "GPU heap pages"), so a page and the resources
 // placed in it are never counted in one pool.
-void GpuMemory::adopt(MTL::Resource* resource, MemoryCategory category, const char* label, bool ownEntry) {
+void GpuMemory::adopt(MTL::Resource* resource, MemoryCategory category, const char* label) {
+    // What is placed is resident with its heap, and memoryless textures live in tile memory only.
+    if (!placements_.contains(resource) && resource->storageMode() != MTL::StorageModeMemoryless)
+        context_.makeResident(resource, residencyClass(category));
     resource->setLabel(str(label));
-    if (ownEntry) context_.makeResident(resource, residencyClass(category));
     const u64 bytes = countedBytes(resource);
     ++allocationCount_;
     if (traceGpuAllocations())
@@ -168,7 +174,7 @@ MTL::Buffer* GpuMemory::newBuffer(u64 length, MTL::ResourceOptions options, Memo
         buffer = place(context_.device()->heapBufferSizeAndAlign(length, options), category,
                        [&](MTL::Heap* heap, u64 offset) { return heap->newBuffer(length, options, offset); });
     }
-    if (!buffer) buffer = standalone(context_.device()->newBuffer(length, options), category);
+    if (!buffer) buffer = context_.device()->newBuffer(length, options);
     if (!buffer) {
         LOG_ERROR("GpuMemory: failed to allocate %llu-byte buffer '%s'", static_cast<unsigned long long>(length), label);
         return nullptr;
@@ -183,7 +189,7 @@ MTL::AccelerationStructure* GpuMemory::newAccelerationStructure(u64 size, Memory
     MTL::AccelerationStructure* structure =
         place(context_.device()->heapAccelerationStructureSizeAndAlign(size), category,
               [&](MTL::Heap* heap, u64 offset) { return heap->newAccelerationStructure(size, offset); });
-    if (!structure) structure = standalone(context_.device()->newAccelerationStructure(size), category);
+    if (!structure) structure = context_.device()->newAccelerationStructure(size);
     if (!structure) {
         LOG_ERROR("GpuMemory: failed to allocate %llu-byte acceleration structure '%s'",
                   static_cast<unsigned long long>(size), label);
@@ -199,7 +205,7 @@ MTL::IntersectionFunctionTable* GpuMemory::newTable(u32 count, MemoryCategory ca
     descriptor->setFunctionCount(count);
     MTL::IntersectionFunctionTable* table = create(descriptor);
     descriptor->release();
-    if (table) adopt(table, category, label, true);
+    if (table) adopt(table, category, label);
     return table;
 }
 
@@ -219,7 +225,7 @@ MTL::Buffer *GpuMemory::newSharedBuffer(void *mapping, u64 length, void (^deallo
     auto *buffer = context_.device()->newBuffer(mapping, length, MTL::ResourceStorageModeShared, deallocator);
     if (!buffer)
         throw std::runtime_error("Failed to import GPU shared mapping");
-    adopt(buffer, category, label, true);
+    adopt(buffer, category, label);
     return buffer;
 }
 
@@ -232,7 +238,7 @@ MTL::Texture* GpuMemory::newTextureView(MTL::Texture* source, MTL::PixelFormat f
         return nullptr;
     }
     viewParents_.emplace(view, source->retain());
-    adopt(view, category, label, true);
+    adopt(view, category, label);
     return view;
 }
 
@@ -241,28 +247,23 @@ MTL::Texture* GpuMemory::newTexture(const MTL::TextureDescriptor* descriptor, Me
     MTL::Texture* texture = nullptr;
     if (descriptor->storageMode() == MTL::StorageModePrivate) {
         texture = place(context_.device()->heapTextureSizeAndAlign(descriptor), category,
-                        [&](MTL::Heap* heap, u64 offset) { return heap->newTexture(descriptor, offset); });
+                        [&](MTL::Heap* heap, u64 offset) { return newPlacedTexture(heap, descriptor, offset, category); });
     }
-    // Metal 4 validation can reject heap-backed attachments unless the
-    // texture itself is in a residency set (also required by graph RTs).
-    // Imported/offscreen/post targets must obey the same contract.
-    const bool placedTarget = texture && (descriptor->usage() & MTL::TextureUsageRenderTarget);
-    if (!texture) texture = standalone(context_.device()->newTexture(descriptor), category);
+    if (!texture) texture = context_.device()->newTexture(descriptor);
     if (!texture) {
         LOG_ERROR("GpuMemory: failed to allocate %lux%lu texture '%s'",
                   static_cast<unsigned long>(descriptor->width()),
                   static_cast<unsigned long>(descriptor->height()), label);
         return nullptr;
     }
-    adopt(texture, category, label, placedTarget);
+    adopt(texture, category, label);
     return texture;
 }
 
 MTL::IndirectCommandBuffer* GpuMemory::newIndirectCommandBuffer(const MTL::IndirectCommandBufferDescriptor* descriptor,
                                                                u32 maxCommands, MTL::ResourceOptions options,
                                                                MemoryCategory category, const char* label) {
-    MTL::IndirectCommandBuffer* icb =
-        standalone(context_.device()->newIndirectCommandBuffer(descriptor, maxCommands, options), category);
+    MTL::IndirectCommandBuffer* icb = context_.device()->newIndirectCommandBuffer(descriptor, maxCommands, options);
     if (!icb) {
         LOG_ERROR("GpuMemory: failed to create a %u-command indirect command buffer '%s'", maxCommands, label);
         return nullptr;

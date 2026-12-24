@@ -54,7 +54,7 @@ MTL::Texture* TransientHeap::createTexture(const MTL::TextureDescriptor* descrip
         return nullptr;
     }
     if (!fits(offset, sizeAndAlign(descriptor), label)) return nullptr;
-    MTL::Texture* texture = heap_->newTexture(descriptor, offset);
+    MTL::Texture* texture = context_.memory().newPlacedTexture(heap_, descriptor, offset, MemoryCategory::Transient);
     if (texture) texture->setLabel(str(label));
     return texture;
 }

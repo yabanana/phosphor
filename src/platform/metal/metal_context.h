@@ -163,14 +163,8 @@ public:
     [[nodiscard]] const UploadRing& frameUploads() const { return *frameUploads_; }
     [[nodiscard]] const UploadRing& staging() const { return *staging_; }
 
-    /// Register a long-lived allocation for residency; committed before the
-    /// next command buffer commit, so it may be used by the frame being recorded.
-    void makeResident(const MTL::Allocation* allocation, ResidencyClass cls = ResidencyClass::Static);
-    /// Release an object that no frame uses any more.  If it is in a residency
-    /// set it leaves it first (committed lazily).
-    void release(NS::Object* object);
-    /// release() once all frames currently in flight have finished.  Null is
-    /// ignored.
+    /// Release an object once all frames currently in flight have finished.
+    /// Null is ignored.
     void deferRelease(NS::Object* object);
     /// Run `fn` once all frames currently in flight have finished (owners
     /// whose release is more than a plain `release`, e.g. MetalFX scalers).
@@ -234,6 +228,15 @@ public:
     void commitResidency();
 
 private:
+    friend class GpuMemory; // makes the residency entries, and releases heaps that no frame uses
+
+    /// Register a long-lived allocation for residency; committed before the
+    /// next command buffer commit, so it may be used by the frame being recorded.
+    void makeResident(const MTL::Allocation* allocation, ResidencyClass cls);
+    /// Release an object that no frame uses any more.  If it is in a residency
+    /// set it leaves it first (committed lazily).
+    void release(NS::Object* object);
+
     struct FeedbackSpan;
     void onFrameFeedback(u64 index, MTL4::CommitFeedback *feedback, bool timed, bool graphics,
                          const std::shared_ptr<FeedbackSpan> &span);

@@ -101,6 +101,10 @@ public:
     /// places aliasing resources at offsets it chooses).  Made resident as one
     /// allocation and accounted under `category` with its full size.
     [[nodiscard]] MTL::Heap* newPlacementHeap(u64 size, MemoryCategory category, const char* label);
+    /// A texture at `offset` of a placement heap, without a label and not
+    /// counted.  Null on failure.
+    [[nodiscard]] MTL::Texture* newPlacedTexture(MTL::Heap* heap, const MTL::TextureDescriptor* descriptor, u64 offset,
+                                                 MemoryCategory category);
     /// Deferred release of a heap from newPlacementHeap().
     void releaseHeap(MTL::Heap* heap, MemoryCategory category);
 
@@ -146,13 +150,10 @@ private:
     /// creates a standalone resource.
     template <class Create>
     auto place(const MTL::SizeAndAlign& footprint, MemoryCategory category, Create create) -> decltype(create(nullptr, 0));
-    /// Make a resource (or null) that is in no heap page resident.
-    template <class R> R* standalone(R* resource, MemoryCategory category);
     template <class Create>
     MTL::IntersectionFunctionTable* newTable(u32 count, MemoryCategory category, const char* label, Create create);
-    /// The end of every creation: label and accounting.  `ownEntry`: the
-    /// resource is not resident yet and gets an entry of its own.
-    void adopt(MTL::Resource* resource, MemoryCategory category, const char* label, bool ownEntry = false);
+    /// The end of every creation: residency, label and accounting.
+    void adopt(MTL::Resource* resource, MemoryCategory category, const char* label);
     /// A view has no storage of its own.
     [[nodiscard]] u64 countedBytes(const MTL::Resource* resource) const;
     /// The only change of a category's bytes and count.  Logs when the category

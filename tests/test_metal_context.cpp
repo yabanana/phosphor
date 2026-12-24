@@ -111,18 +111,18 @@ TEST_CASE("GpuMemory: what happens to each kind of resource from its creation to
         {"resident. labelled A. ", "evicted. freed. ", LARGE, [&] { return m.newAccelerationStructure(LARGE, Category::Other, "A"); }},
         {"labelled A. ", "freed. ", 16384, [&] { return m.newTexture(textureOf(64, MTL::StorageModePrivate, usage), Category::Other, "A"); }},
         // Metal 4 validation can reject a heap-backed attachment that is not itself in a residency set.
-        {"labelled A. resident. ", "evicted. freed. ", 16384,
+        {"resident. labelled A. ", "evicted. freed. ", 16384,
          [&] { return m.newTexture(textureOf(64, MTL::StorageModePrivate, MTL::TextureUsageRenderTarget), Category::Other, "A"); }},
         {"resident. labelled A. ", "evicted. freed. ", LARGE * 2 / 25 * 16, // 8192 x 8192
          [&] { return m.newTexture(textureOf(8192, MTL::StorageModePrivate, MTL::TextureUsageRenderTarget), Category::Other, "A"); }},
         {"labelled A. ", "freed. ", 0,
          [&] { return m.newTexture(textureOf(64, MTL::StorageModeMemoryless, MTL::TextureUsageRenderTarget), Category::Other, "A"); }},
-        {"labelled A. resident. ", "evicted. freed. ", 0,
+        {"resident. labelled A. ", "evicted. freed. ", 0,
          [&] { return m.newTextureView(parent, MTL::PixelFormatRGBA8Unorm, MTL::TextureType2D, ONE, ONE, Category::Other, "A"); }},
-        {"labelled A. resident. ", "evicted. freed. ", 192, [&] { return m.newIntersectionFunctionTable(&compute, 3, Category::Other, "A"); }},
-        {"labelled A. resident. ", "evicted. freed. ", 192,
+        {"resident. labelled A. ", "evicted. freed. ", 192, [&] { return m.newIntersectionFunctionTable(&compute, 3, Category::Other, "A"); }},
+        {"resident. labelled A. ", "evicted. freed. ", 192,
          [&] { return m.newIntersectionFunctionTable(&render, MTL::RenderStageFragment, 3, Category::Other, "A"); }},
-        {"labelled A. resident. ", "evicted. freed. ", 77, [&] { return m.newSharedBuffer(&rig, 77, nullptr, Category::Other, "A"); }},
+        {"resident. labelled A. ", "evicted. freed. ", 77, [&] { return m.newSharedBuffer(&rig, 77, nullptr, Category::Other, "A"); }},
         {"resident. labelled A. ", "evicted. freed. ", 160,
          [&] { return m.newIndirectCommandBuffer(nullptr, 10, MTL::ResourceStorageModePrivate, Category::Other, "A"); }},
     };
@@ -312,7 +312,7 @@ TEST_CASE("GpuMemory: any sequence of creations and releases ends with no byte, 
                 MTL::Resource* resource;
                 Category category;
                 u64 bytes;
-                MTL::Texture* parent; // of a view
+                bool attachment;
             };
             std::vector<Held> held;
             std::array<GpuMemory::CategoryStats, MEMORY_CATEGORY_COUNT> expected;
@@ -336,7 +336,7 @@ TEST_CASE("GpuMemory: any sequence of creations and releases ends with no byte, 
                     r = m.newTextureView(parent, MTL::PixelFormatRGBA8Unorm, MTL::TextureType2D, ONE, ONE, category, "View");
                 }
                 if (r) {
-                    held.push_back({r, category, parent ? 0 : r->allocatedSize(), parent});
+                    held.push_back({r, category, parent ? 0 : r->allocatedSize(), (action == 2 || action == 3) && usage == MTL::TextureUsageRenderTarget});
                     expected[u32(category)].bytes += held.back().bytes;
                     ++expected[u32(category)].count;
                 }
@@ -357,8 +357,12 @@ TEST_CASE("GpuMemory: any sequence of creations and releases ends with no byte, 
                     REQUIRE(m.stats(Category(c)).bytes == expected[c].bytes);
                     REQUIRE(m.stats(Category(c)).count == expected[c].count);
                 }
-                for (const Held& h : held) // what is held can be used by the GPU, through itself or its heap
-                    REQUIRE((h.parent || h.resource->bytes < LARGE || host_metal::resident.contains(h.resource)));
+                for (const Held& h : held) { // resident through its heap or, without one and as an attachment, itself
+                    const MTL::Allocation* heap = h.resource->heap;
+                    REQUIRE((!heap || host_metal::resident.contains(heap)));
+                    REQUIRE(host_metal::resident.contains(h.resource) ==
+                            (h.resource->mode != MTL::StorageModeMemoryless && (!heap || h.attachment)));
+                }
             }
             host_metal::failHeaps = host_metal::failPlaced = false;
             for (const Held& h : held) m.release(h.resource, h.category);
@@ -374,14 +378,17 @@ TEST_CASE("GpuMemory: any sequence of creations and releases ends with no byte, 
     }
 }
 
-TEST_CASE("MetalContext: a released object first leaves the residency set, whoever registered it") {
+TEST_CASE("MetalContext: a released object first leaves the residency set, if it is in one") {
     Rig rig;
     TransientHeap heap(rig.context);
     REQUIRE(heap.reserve(1 << 20));
     MTL::Buffer* plain = heap.createBuffer(1000, 0, "Plain");
-    MTL::Buffer* registered = heap.createBuffer(1000, 4096, "Registered");
-    const unsigned plainId = plain->id, registeredId = registered->id;
-    rig.context.makeResident(registered);
+    MTL::Texture* sampled = heap.createTexture(textureOf(16, MTL::StorageModePrivate, MTL::TextureUsageShaderRead), 4096, "Sampled");
+    MTL::Texture* target = heap.createTexture(textureOf(16, MTL::StorageModePrivate, MTL::TextureUsageRenderTarget), 8192, "Target");
+    REQUIRE((plain && sampled && target));
+    CHECK_FALSE(host_metal::resident.contains(sampled)); // but its heap is
+    CHECK(host_metal::resident.contains(target));
+    const unsigned plainId = plain->id, targetId = target->id;
     for (u32 f = 0; f < 4; ++f) rig.frame();
     const u64 generation = rig.context.residency().generation(), rebuilds = rig.context.commandBufferRebuilds();
     const u32 resident = rig.context.residency().stats(ResidencyClass::Static).allocations;
@@ -389,20 +396,21 @@ TEST_CASE("MetalContext: a released object first leaves the residency set, whoev
     // The command buffers are rebuilt when the residency set shrinks, and only then.
     taken();
     rig.context.deferRelease(plain);
+    rig.context.deferRelease(sampled);
     rig.context.deferRelease(new MTL::Library);
     const int objects = host_metal::objects;
     for (u32 f = 0; f < METAL_FRAMES_IN_FLIGHT; ++f) rig.frame();
-    CHECK(host_metal::objects >= objects); // the frames in flight may use both
+    CHECK(host_metal::objects >= objects); // the frames in flight may use them
     CHECK(storyOf(taken(), plainId) == "");
     for (u32 f = 0; f < 4; ++f) rig.frame();
     CHECK(storyOf(taken(), plainId) == "freed. ");
     CHECK(rig.context.residency().generation() == generation);
     CHECK(rig.context.commandBufferRebuilds() == rebuilds);
 
-    rig.context.deferRelease(registered);
+    rig.context.deferRelease(target);
     for (u32 f = 0; f < 4; ++f) rig.frame();
     const auto lines = taken();
-    CHECK(storyOf(lines, registeredId) == "evicted. freed. ");
+    CHECK(storyOf(lines, targetId) == "evicted. freed. ");
     CHECK(countOf(lines, "residency committed") == 1); // the set keeps the object alive until then
     CHECK(rig.context.residency().stats(ResidencyClass::Static).allocations == resident - 1);
     CHECK(rig.context.residency().generation() == generation + 1);

@@ -143,6 +143,7 @@ struct Allocation : NS::Object {
 };
 struct Resource : Allocation {
     StorageMode mode = StorageModePrivate;
+    const Allocation* heap = nullptr; // that it is placed in
     [[nodiscard]] StorageMode storageMode() const { return mode; }
 };
 struct Buffer : NS::Class<Buffer, Resource> {
@@ -178,6 +179,7 @@ struct Texture : NS::Class<Texture, Resource> {
         if (host_metal::failStandalone) return nullptr;
         auto* view = new Texture;
         view->bytes = bytes; // the driver reports the storage of the parent
+        view->mode = mode;
         host_metal::record("#%u is a view of #%u", view->id, id);
         return view;
     }
@@ -216,6 +218,7 @@ T* created(const char* kind, SizeAndAlign sa, StorageMode mode, const Allocation
     T* t = new T;
     t->bytes = sa.size;
     t->mode = mode;
+    t->heap = heap;
     if (heap)
         host_metal::record("#%u is a %s of %lu bytes at %lu of #%u", t->id, kind, sa.size, offset, heap->id);
     else
