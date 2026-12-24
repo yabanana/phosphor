@@ -317,14 +317,16 @@ TEST_CASE("the injected faults of the volumes reach the frame that is examined")
     LaunchOptions options = everyVolume();
     options.debugLighting = 1; // every frame
     options.debugVolumeCorrupt = VOLUME_CORRUPT_HISTORY;
-    {
+    for (const bool clouds : {false, true}) {
         Rig rig(options);
-        for (const bool reused : {false, false, true}) { // the second frame is a cut, with the look-up tables of the third
-            rig.frame.cut = rig.frame.explicitCut = rig.frame.index == 2;
-            rig.draw();
-            CHECK(rig.foreignCloud == reused);
-            CHECK(rig.foreignFog == reused);
-        }
+        rig.draw();
+        CHECK_FALSE((rig.foreignCloud || rig.foreignFog)); // there is no history yet
+        rig.draw();
+        CHECK((rig.foreignCloud && rig.foreignFog));
+        (clouds ? rig.frame.cut : rig.frame.explicitCut) = true; // only the clouds, or only the fog, still read theirs
+        rig.draw();
+        CHECK(rig.foreignCloud == clouds);
+        CHECK(rig.foreignFog == !clouds);
     }
     options.debugVolumeCorrupt = VOLUME_CORRUPT_OMIT_LUT;
     {

@@ -23,6 +23,7 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 
 namespace phosphor {
 namespace {
@@ -86,8 +87,8 @@ struct AtmospherePasses::Impl {
     MTL::GPUAddress atmosphereAddress=0,fogAddress=0,cloudAddress=0;
     // What the passes depend on besides the options and the extent of the frame.
     struct GraphInputs {
-        u32 foreignHistories=0; // that the diagnostic overwrites: 1 fog, 2 clouds
         bool fillPhysics=false,fillSky=false,fogUsesRt=false,diagnosticSelected=false;
+        bool foreignFog=false,foreignClouds=false; // the diagnostic overwrites the history that the frame reads
         bool operator==(const GraphInputs&)const=default;
     } graphInputs;
     u64 fogCells=0,graphVersion=1;
@@ -198,8 +199,9 @@ struct AtmospherePasses::Impl {
         if(!lightingPrepared)throw std::logic_error("F14 prepareLighting must precede scene/volume preparation");
         if(f.slot>=slots.size()||f.view>=views.size()||!f.width||!f.height||f.index==std::numeric_limits<u64>::max())throw std::invalid_argument("Invalid F14 frame/view or completion timeline");
         auto& slot=slots[f.slot];if(slot.recorded&&c.frameEvent()->signaledValue()<=slot.recordedIndex)throw std::logic_error("F14 frame slot still GPU-owned");
-        frame=f;lightingPrepared=false;const GraphInputs lastInputs=graphInputs;
-        auto& view=views[f.view];const bool filledBefore=view.skyFilled!=0;
+        frame=f;lightingPrepared=false;
+        const GraphInputs lastInputs=std::exchange(graphInputs,{});
+        auto& view=views[f.view];
         const u32 pipelineGeneration=pipelines.generation(),physicsRevision=pipelineGeneration+1;
         const glm::dvec3 camera(glm::make_vec3(f.constants.cameraPosition));
         if(const SkyInputs sky{celestialLight(celestial),camera,physicsRevision};view.skyInputs!=sky){view.skyInputs=sky;++view.skyRevision;}
@@ -207,7 +209,7 @@ struct AtmospherePasses::Impl {
         const glm::mat4 inverse=glm::inverse(glm::make_mat4(f.constants.viewProjection));
         atmosphereParams=makeAtmosphereParams(atmosphere,clockSettings,celestial,camera,glm::value_ptr(inverse),f.constants.viewProjection,f.width,f.height,u32(f.index),f.view);
         atmosphereParams.parameterRevision=physicsRevision;atmosphereParams.skyRevision=view.skyRevision;
-        const auto originalAtmosphere=atmosphereParams;
+        GPUAtmosphereParams expected=atmosphereParams; // what the diagnostic computes its references from
         graphInputs.diagnosticSelected=diagnostics&&(f.index+1)%options.debugLighting==0;bool diagnosticArmed=false;
         const u32 fault=graphInputs.diagnosticSelected?diagnostics->corruption():0u;
         if(fault==VOLUME_CORRUPT_UNITS){atmosphereParams.corruption=fault;graphInputs.fillPhysics=graphInputs.fillSky=true;diagnosticArmed=true;}
@@ -216,7 +218,15 @@ struct AtmospherePasses::Impl {
             // Change the disk's phase divisor while preserving the irradiance used by the sky LUT.
             atmosphereParams.moonPhase*=0.5f;diagnosticArmed=true;
         }
-        if(fault==VOLUME_CORRUPT_OMIT_LUT&&filledBefore){for(auto& value:atmosphereParams.rayleighScattering)value*=1.5f;++atmosphereParams.parameterRevision;++atmosphereParams.skyRevision;graphInputs.fillPhysics=graphInputs.fillSky=false;diagnosticArmed=true;}
+        if(fault==VOLUME_CORRUPT_OMIT_LUT&&view.skyFilled!=0){
+            for(auto& value:atmosphereParams.rayleighScattering)value*=1.5f;
+            ++atmosphereParams.parameterRevision;
+            ++atmosphereParams.skyRevision;
+            expected=atmosphereParams;
+            graphInputs.fillPhysics=false;
+            graphInputs.fillSky=false;
+            diagnosticArmed=true;
+        }
         atmosphereAddress=lighting::upload(c,atmosphereParams);
         if(options.fog){
             graphInputs.fogUsesRt=rt&&rt->active();
@@ -247,7 +257,11 @@ struct AtmospherePasses::Impl {
                              (gi?VOLUME_ENABLE_GI:0u)|(fogParams.lightCount?VOLUME_ENABLE_LOCAL_LIGHTS:0u);
             if(!options.fogHistory)fogParams.flags&=~VOLUME_HISTORY_VALID; // full-rate control without froxel history
             if(diagnostics&&diagnostics->homogeneousFog()){fogParams.heightFalloff=options.fogFixtureFalloff>0?options.fogFixtureFalloff:0.0f;fogParams.heightBase=0;fogParams.densityAtBase=0.01f;fogParams.flags&=~VOLUME_HISTORY_VALID;}
-            if(fault==VOLUME_CORRUPT_HISTORY&&(fogParams.flags&VOLUME_HISTORY_VALID)){fogParams.corruption=fault;diagnosticArmed=true;}
+            if(fault==VOLUME_CORRUPT_HISTORY&&(fogParams.flags&VOLUME_HISTORY_VALID)){
+                fogParams.corruption=fault;
+                graphInputs.foreignFog=true;
+                diagnosticArmed=true;
+            }
             fogAddress=lighting::upload(c,fogParams);
             if(fogExport&&fogExport->prepare(f.slot,f.index,fogParams))++graphVersion; // F16 ticket 17: the snapshot pass of --export-fog
             if(graphInputs.fogUsesRt)fogConsumer->prepare(f.slot,fogRtHandle);
@@ -280,14 +294,18 @@ struct AtmospherePasses::Impl {
             if(options.atmosphere)cloudParams.flags|=CLOUD_SCENE_HAS_ATMOSPHERE;
             if(options.captureLinearSignal==11)cloudParams.flags|=CLOUD_EXPORT_TRANSMITTANCE;
             if(diagnostics&&diagnostics->corruption()==VOLUME_CORRUPT_CLOUD_EDGE)cloudParams.corruption=diagnostics->corruption();
-            if(fault==VOLUME_CORRUPT_HISTORY&&(cloudParams.flags&VOLUME_HISTORY_VALID)){cloudParams.corruption=fault;diagnosticArmed=true;}
+            if(fault==VOLUME_CORRUPT_HISTORY&&(cloudParams.flags&VOLUME_HISTORY_VALID)){
+                cloudParams.corruption=fault;
+                graphInputs.foreignClouds=true;
+                diagnosticArmed=true;
+            }
             cloudAddress=lighting::upload(c,cloudParams);
         }
-        const bool fogReused=(fogParams.flags&VOLUME_HISTORY_VALID)!=0,cloudsReused=(cloudParams.flags&VOLUME_HISTORY_VALID)!=0;
-        graphInputs.foreignHistories=fault==VOLUME_CORRUPT_HISTORY?(fogReused?1u:0u)|(cloudsReused?2u:0u):0u;
         if(diagnostics){
-            diagnostics->prepare(f.slot,f.index,f.view,fault==VOLUME_CORRUPT_OMIT_LUT&&diagnosticArmed?atmosphereParams:originalAtmosphere,atmosphereParams,fogParams,diagnosticArmed);
-            diagnostics->temporalState(celestial,options.atmoFreezeClock,fogReused,cloudsReused);}
+            diagnostics->prepare(f.slot,f.index,f.view,expected,atmosphereParams,fogParams,diagnosticArmed);
+            diagnostics->temporalState(celestial,options.atmoFreezeClock,(fogParams.flags&VOLUME_HISTORY_VALID)!=0,
+                                       (cloudParams.flags&VOLUME_HISTORY_VALID)!=0);
+        }
         if(graphInputs!=lastInputs)++graphVersion;
         if(f.index==0)LOG_INFO("F14 SI: atmosphere=%u fog=%u range=%.1fm shadow=%s locals=%u GI=%u clouds=%u full-reference=%u physical-HDR=RGBA32Float",
                               unsigned(options.atmosphere),unsigned(options.fog),double(fogParams.farDistance),graphInputs.fogUsesRt?"RT-own-IFT":"CSM-bounded120m",
@@ -373,7 +391,7 @@ struct AtmospherePasses::Impl {
             const rg::BufferDesc history{cloudCapacity*sizeof(GPUCloudHistory)};
             cloudPreviousRef=graph.importBuffer("Cloud history previous per view",history,ImportContentsDefined);
             cloudNextRef=graph.importBuffer("Cloud history next per view",history,ImportOutput);
-            if(graphInputs.foreignHistories&2u)diagnostics->foreignHistory(graph,cloudPreviousRef,cloudBuffers.at(frame.view).previous,cloudParams.width*cloudParams.height,true);
+            if(graphInputs.foreignClouds)diagnostics->foreignHistory(graph,cloudPreviousRef,cloudBuffers.at(frame.view).previous,cloudParams.width*cloudParams.height,true);
             const TextureRef raw=cloudRaw,guide=cloudGuide;
             graph.addPass("Cloud wind-advection temporal reconstruction",PassType::Compute,[&,raw,guide](PassBuilder& b){b.read(raw,Usage::ShaderRead,StageDispatch);b.read(guide,Usage::ShaderRead,StageDispatch);b.read(cloudPreviousRef,Usage::ShaderRead,StageDispatch);cloudNextRef=b.write(cloudNextRef,Usage::ShaderWrite,StageDispatch);counterAccess(b);cloudFiltered=b.createTexture("Cloud reconstructed radiance and T",{Format::RGBA32Float,cloudParams.width,cloudParams.height});cloudFiltered=b.write(cloudFiltered,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("clouds_temporal");
             },[this,raw,guide](PassContext& ctx){auto* t=slots[frame.slot].tables[CloudTemporal];const auto& [previous,next]=cloudBuffers.at(frame.view);cloudBindings(t);t->setAddress(next->gpuAddress(),2);t->setAddress(previous->gpuAddress(),3);texture(t,ctx,raw,3);texture(t,ctx,guide,4);texture(t,ctx,cloudFiltered,5);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[CloudTemporal],t,cloudParams.width,cloudParams.height);
@@ -393,7 +411,7 @@ struct AtmospherePasses::Impl {
         fogIntegratedRef=graph.importBuffer("Integrated froxel volume",{fogCells*sizeof(GPUFogIntegrated)},ImportPerFrame);
         fogHistoryRef=graph.importBuffer("Persistent froxel history for view",{fogCells*sizeof(GPUFogCell)},ImportContentsDefined|ImportOutput);
         graph.addPass(graphInputs.fogUsesRt?"Froxel source with independent RT visibility":"Froxel source with bounded CSM visibility",PassType::Compute,[&](PassBuilder& b){fogInputAccess(b);counterAccess(b);fogFreshRef=b.write(fogFreshRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders(graphInputs.fogUsesRt?"fog_inject_rt":"fog_inject");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[FogInject];fogBindings(t,ctx);t->setAddress(slots[frame.slot].fogFresh->gpuAddress(),1);if(diagnostics&&diagnostics->homogeneousFog()){diagnostics->homogeneous(ctx,slots[frame.slot].fogFresh,fogAddress);return;}dispatch3D(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,graphInputs.fogUsesRt?fogRtHandle:handles[FogInject],t,fog.gridX,fog.gridY,fog.gridZ);});
-        if(graphInputs.foreignHistories&1u)diagnostics->foreignHistory(graph,fogHistoryRef,views[frame.view].fog,u32(fogCells),false);
+        if(graphInputs.foreignFog)diagnostics->foreignHistory(graph,fogHistoryRef,views[frame.view].fog,u32(fogCells),false);
         graph.addPass("Froxel temporal source",PassType::Compute,[&](PassBuilder& b){b.read(fogFreshRef,Usage::ShaderRead,StageDispatch);b.read(fogHistoryRef,Usage::ShaderRead,StageDispatch);counterAccess(b);fogFilteredRef=b.write(fogFilteredRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("fog_temporal");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[FogTemporal];t->setAddress(fogAddress,0);t->setAddress(slots[frame.slot].fogFiltered->gpuAddress(),1);t->setAddress(slots[frame.slot].fogFresh->gpuAddress(),2);t->setAddress(views[frame.view].fog->gpuAddress(),16);t->setAddress(slots[frame.slot].counter->gpuAddress(),15);dispatch3D(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[FogTemporal],t,fog.gridX,fog.gridY,fog.gridZ);});
         graph.addPass("Froxel exponential front-to-back integration",PassType::Compute,[&](PassBuilder& b){b.read(fogFilteredRef,Usage::ShaderRead,StageDispatch);fogIntegratedRef=b.write(fogIntegratedRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("fog_integrate");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[FogIntegrate];t->setAddress(fogAddress,0);t->setAddress(slots[frame.slot].fogIntegrated->gpuAddress(),1);t->setAddress(slots[frame.slot].fogFiltered->gpuAddress(),2);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[FogIntegrate],t,fog.gridX,fog.gridY);});
         graph.addPass("Froxel history snapshot",PassType::Blit,[&](PassBuilder& b){b.read(fogFilteredRef,Usage::CopySrc,StageBlit);fogHistoryRef=b.write(fogHistoryRef,Usage::CopyDst,StageBlit);},[this](PassContext& ctx){auto* e=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());e->copyFromBuffer(slots[frame.slot].fogFiltered,0,views[frame.view].fog,0,fogCells*sizeof(GPUFogCell));fogHistory.write(frame.view,frame.constants.viewProjection);std::copy_n(frame.constants.view,16,views[frame.view].fogPreviousView.begin());});
