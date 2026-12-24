@@ -1,5 +1,6 @@
 #include "renderer/denoise_settings.h"
 #include "renderer/view_change_tracker.h"
+#include "support/source_text.h"
 #include <initializer_list>
 #include <doctest/doctest.h>
 #include <cmath>
@@ -401,6 +402,14 @@ TEST_CASE("F15.1 neighbours are rejected across sampled lobe ids and axes"){
     CHECK(denoiseSpatialWeight(a,b,2,2,1,p)==doctest::Approx(denoiseSpatialWeight(a,b,2,2,1,p,&base,&base)));
     // DI never uses lobes
     const auto d=denoiseParameters({},4,4,DENOISE_SIGNAL_DI,0,1,1,false);CHECK(denoiseSpatialWeight(a,b,2,2,1,d,&base,&coat)>.99f);
+}
+TEST_CASE("the cached a-trous stencils reject a neighbour of another sampled lobe"){
+    const auto shader=test::source::compactCode("shaders/denoise.metal");
+    for(const char* stencil:{"DN_FN(denoiseAtrousTile)(","DN_KERNEL(denoise_atrous_guide4)("}){CAPTURE(stencil);
+        const size_t open=shader.find('{',shader.find(stencil));REQUIRE(open!=std::string::npos);
+        const auto body=shader.substr(open,test::source::matching(shader,open)-open);
+        CHECK(test::source::countOf(body,"if(((centerMeta.y^meta.y)&SPECULAR_SAMPLE_LOBE_KEY_MASK)!=0u)continue;")==1);
+    }
 }
 TEST_CASE("F15.1 the edge-stopping roughness follows the sampled lobe"){
     DenoiseLobeGuide guide;guide.ior=1.5f;guide.clearcoatRoughness=.04f;

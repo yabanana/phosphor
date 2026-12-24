@@ -439,6 +439,9 @@ kernel void DN_KERNEL(denoise_atrous_guide4)(constant GPUDenoiseParams& p [[buff
         const float3 color=input.read(uint2(q)).rgb;if(!all(isfinite(color))||!(meta.y&DENOISE_TILE_VALID))continue;
         if(denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR){
             if((centerMeta.y|meta.y)&SPECULAR_SAMPLE_ERROR||((centerMeta.y^meta.y)&SPECULAR_SAMPLE_STOCHASTIC))continue;
+#ifdef PHOSPHOR_DENOISE_LOBE
+            if(((centerMeta.y^meta.y)&SPECULAR_SAMPLE_LOBE_KEY_MASK)!=0u)continue; // lobe contract: never filter across sampled lobes
+#endif
             if(!(centerMeta.y&SPECULAR_SAMPLE_STOCHASTIC)||(p.flags&DENOISE_DIAGNOSTIC_ENDPOINTS)){
                 const GPUSpecularSample a=specular[tid],b=specular[uint(q.y)*p.width+uint(q.x)];
                 if(a.path!=b.path||a.secondarySlot!=b.secondarySlot||a.secondaryGeneration!=b.secondaryGeneration)continue;
