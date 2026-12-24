@@ -8,6 +8,7 @@
 #include "pipeline/pipeline_registry.h"
 
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -79,8 +80,7 @@ public:
     [[nodiscard]] const FrameTrace& trace() const { return trace_; }
 
     /// The frame graph was compiled: the per-pass statistics restart.
-    void configurePasses(const rg::TimingPlan& plan, const std::vector<std::string>& passNames,
-                         const std::vector<std::string>& passShaders);
+    void configurePasses(const rg::TimingPlan& plan, std::span<const rg::PassNode> passes);
     /// The GPU times of one completed frame, measured or not.
     void addPassTimes(u64 frame, const float* ms, const bool* valid, float spanMs);
     [[nodiscard]] const PassTimings& passTimings() const { return passTimings_; }
@@ -92,9 +92,8 @@ public:
 private:
     FrameTrace       trace_;
     PassTimings      passTimings_;
-    u64              firstFrame_         = ~0ull;
-    u64              lastFrame_          = ~0ull;
-    bool             passMeasureStarted_ = false;
+    u64              firstFrame_ = ~0ull;
+    u64              lastFrame_  = ~0ull;
     MeasurementStart start_;
     HeapUse          heapAtStart_;
 };

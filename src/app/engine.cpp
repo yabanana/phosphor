@@ -2402,15 +2402,7 @@ void Engine::buildFrameGraph(u32 width, u32 height) {
         throw std::runtime_error("Failed to compile the frame graph");
     }
     if (timestamps_) {
-        passNames_.clear();
-        passShaders_.clear();
-        for (const PassNode& pass : frameGraph_.passes()) {
-            passNames_.push_back(pass.name);
-            std::string shaders;
-            for (const std::string& f : pass.profileShaders) shaders += (shaders.empty() ? "" : ",") + f;
-            passShaders_.push_back(std::move(shaders));
-        }
-        recorder_.configurePasses(timestamps_->plan(), passNames_, passShaders_);
+        recorder_.configurePasses(timestamps_->plan(), frameGraph_.passes());
         tracyGpu_.configure(timestamps_->plan(), timestamps_->tickNs(), mach_absolute_time());
     }
     if (graphDebug_) graphDebug_->onCompiled(frameGraph_, graphExecutor_->compiled());

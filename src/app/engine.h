@@ -369,8 +369,6 @@ private:
     std::unique_ptr<SelfChecks>          checks_;
     BenchmarkRecorder                    recorder_;
     TracyGpuZones                        tracyGpu_;
-    std::vector<std::string>             passNames_;    // per graph pass (PassTimings::configure)
-    std::vector<std::string>             passShaders_;
     std::unique_ptr<DebugOverlays>       overlays_;    // F4.7 heatmaps
     std::unique_ptr<MemoryPressureMonitor> pressure_;
 

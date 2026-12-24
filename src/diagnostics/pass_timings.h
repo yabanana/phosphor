@@ -3,12 +3,14 @@
 #include "core/types.h"
 #include "diagnostics/bench_report.h"
 
+#include <span>
 #include <string>
 #include <vector>
 
 namespace phosphor {
 
 namespace rg {
+struct PassNode;
 struct TimingPlan;
 }
 
@@ -24,9 +26,10 @@ struct TimingPlan;
 // Two consumers:
 //   * the rolling window (last kWindow frames, average and maximum) for the
 //     Pass Timings panel and the overlay;
-//   * the measured frames of a benchmark run (beginMeasure/endMeasure),
+//   * the measured frames of a benchmark run (addFrame's `measured`),
 //     summarised into BenchReport::passes.
-// configure() and reserveMeasure() allocate; addFrame() never does (O7).
+// configure() and reserveMeasure() allocate; addFrame() does not within what
+// they reserved (O7).
 // ---------------------------------------------------------------------------
 
 /// Duration in ms of every unit of one frame: end tick - start tick, where
@@ -51,15 +54,14 @@ public:
         u32   samples = 0;  // valid samples in the window
     };
 
-    /// Reset for a new plan (graph recompiled): names, queues, fused flags,
-    /// DRAM bytes and pass names are copied; windows and measurements cleared.
-    void configure(const rg::TimingPlan& plan, const std::vector<std::string>& passNames,
-                   const std::vector<std::string>& passShaders);
+    /// Reset for a new plan of the graph's `passes`: what the statistics show is
+    /// copied; windows and measured frames cleared.
+    void configure(const rg::TimingPlan& plan, std::span<const rg::PassNode> passes);
 
     /// One resolved frame: `ms`/`valid` have unitCount() entries.  `frameSpanMs`
     /// = graphics queue span of the frame (first commit start to last unit end),
-    /// negative if unknown.
-    void addFrame(u64 frameIndex, const float* ms, const bool* valid, float frameSpanMs);
+    /// negative if unknown.  A `measured` frame is kept for the report.
+    void addFrame(const float* ms, const bool* valid, float frameSpanMs, bool measured);
 
     [[nodiscard]] u32 unitCount() const { return static_cast<u32>(units_.size()); }
     [[nodiscard]] const std::string& unitName(u32 unit) const { return units_[unit].name; }
@@ -70,15 +72,11 @@ public:
     /// Sum over the units of their window averages (valid samples only).
     [[nodiscard]] float rollingSumMs() const;
     [[nodiscard]] float rollingSpanMs() const;
-    /// Last frame index added (~0 if none).
-    [[nodiscard]] u64 lastFrame() const { return lastFrame_; }
 
-    /// Room to measure `frames` frames of the current units.
+    /// Room for `frames` measured frames of the current units.
     void reserveMeasure(u32 frames);
-    /// Keep every frame added from now on (up to `frames`) for the report.
-    void beginMeasure(u32 frames);
-    /// Stop keeping frames; returns how many were kept.
-    u32 endMeasure();
+    /// Measured frames kept since the last configure().
+    [[nodiscard]] u32 measuredFrames() const { return static_cast<u32>(measuredSum_.size()); }
     /// Per-unit summaries of the measured frames (TimingSummary nearest rank,
     /// invalid samples skipped) plus the per-frame sum.
     void summarize(std::vector<PassReport>& out, TimingSummary& sum, TimingSummary& span) const;
@@ -95,18 +93,13 @@ private:
         u64         dramBytes = 0;
         std::vector<std::string> passes;
         std::vector<std::string> shaders;
-        float window[kWindow] = {};
-        bool  windowValid[kWindow] = {};
+        float window[kWindow] = {}; // ms, NaN = invalid
     };
     std::vector<Unit> units_;
-    float spanWindow_[kWindow] = {};
+    float spanWindow_[kWindow] = {}; // negative = unknown
     u32   windowCount_ = 0;        // frames in the window (<= kWindow)
     u32   windowHead_  = 0;        // next slot
-    u64   lastFrame_   = ~0ull;
 
-    bool  measuring_ = false;
-    u32   measureCapacity_ = 0;
-    u32   measured_ = 0;
     std::vector<float> measuredMs_;    // [frame * units + unit], NaN = invalid
     std::vector<float> measuredSum_;
     std::vector<float> measuredSpan_;

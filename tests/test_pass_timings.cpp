@@ -1,4 +1,5 @@
 #include "diagnostics/pass_timings.h"
+#include "rendergraph/render_graph.h"
 #include "rendergraph/timing_plan.h"
 
 #include <doctest/doctest.h>
@@ -30,12 +31,20 @@ rg::TimingPlan twoUnitPlan() {
     return plan;
 }
 
-const std::vector<std::string> kNames   = {"Forward", "Overlay", "Async reduce"};
-const std::vector<std::string> kShaders = {"fwd_v, fwd_f", "imgui_v,fwd_f", "reduce"};
+std::vector<rg::PassNode> threePasses() {
+    std::vector<rg::PassNode> passes(3);
+    passes[0].name = "Forward";
+    passes[0].profileShaders = {"fwd_v", "fwd_f"};
+    passes[1].name = "Overlay";
+    passes[1].profileShaders = {"imgui_v", "fwd_f"};
+    passes[2].name = "Async reduce";
+    passes[2].profileShaders = {"reduce"};
+    return passes;
+}
 
 PassTimings makeTimings() {
     PassTimings t;
-    t.configure(twoUnitPlan(), kNames, kShaders);
+    t.configure(twoUnitPlan(), threePasses());
     return t;
 }
 
@@ -106,14 +115,12 @@ TEST_CASE("PassTimings: configure copies unit metadata") {
     PassTimings t = makeTimings();
     REQUIRE(t.unitCount() == 2);
     CHECK(t.unitName(0) == "Forward + Overlay");
-    CHECK(t.lastFrame() == ~0ull);
     CHECK(t.rollingSumMs() == 0.0f);
 
-    t.beginMeasure(1);
     const float ms[]  = {1.0f, 0.5f};
     const bool  ok[]  = {true, true};
-    t.addFrame(3, ms, ok, 2.0f);
-    CHECK(t.endMeasure() == 1);
+    t.addFrame(ms, ok, 2.0f, true);
+    CHECK(t.measuredFrames() == 1);
     std::vector<PassReport> reports;
     TimingSummary sum, span;
     t.summarize(reports, sum, span);
@@ -122,7 +129,7 @@ TEST_CASE("PassTimings: configure copies unit metadata") {
     CHECK(reports[0].fused);
     CHECK(reports[0].dramBytes == 1000);
     CHECK(reports[0].passes == std::vector<std::string>{"Forward", "Overlay"});
-    // union of the members' shader lists, in first-seen order, trimmed
+    // union of the members' shader lists, in first-seen order
     CHECK(reports[0].shaders == std::vector<std::string>{"fwd_v", "fwd_f", "imgui_v"});
     CHECK(reports[1].queue == "async");
     CHECK_FALSE(reports[1].fused);
@@ -136,9 +143,8 @@ TEST_CASE("PassTimings: rolling average, max, sum and span skip invalid samples"
     const bool  v0[] = {true, true};
     const float f1[] = {3.0f, 99.0f};
     const bool  v1[] = {true, false};
-    t.addFrame(0, f0, v0, 4.0f);
-    t.addFrame(1, f1, v1, -1.0f); // unknown span
-    CHECK(t.lastFrame() == 1);
+    t.addFrame(f0, v0, 4.0f, false);
+    t.addFrame(f1, v1, -1.0f, false); // unknown span
     const PassTimings::UnitStats a = t.rolling(0);
     CHECK(a.samples == 2);
     CHECK(a.avgMs == doctest::Approx(2.0f));
@@ -159,9 +165,8 @@ TEST_CASE("PassTimings: window wraps after kWindow frames") {
     for (u32 i = 0; i < 100; ++i) {
         const float v = i < 40 ? 100.0f : 2.0f;
         const float ms[] = {v, v};
-        t.addFrame(i, ms, ok, v);
+        t.addFrame(ms, ok, v, false);
     }
-    CHECK(t.lastFrame() == 99);
     const PassTimings::UnitStats s = t.rolling(0);
     CHECK(s.samples == PassTimings::kWindow);
     CHECK(s.avgMs == doctest::Approx(2.0f));
@@ -174,21 +179,21 @@ TEST_CASE("PassTimings: partially filled window") {
     PassTimings t = makeTimings();
     const bool ok[]  = {true, true};
     const float ms[] = {4.0f, 1.0f};
-    for (u32 i = 0; i < 5; ++i) t.addFrame(i, ms, ok, 5.0f);
+    for (u32 i = 0; i < 5; ++i) t.addFrame(ms, ok, 5.0f, false);
     CHECK(t.rolling(0).samples == 5);
     CHECK(t.rolling(0).avgMs == doctest::Approx(4.0f));
     CHECK(t.rollingSumMs() == doctest::Approx(5.0f));
 }
 
-TEST_CASE("PassTimings: measured frames summarised, invalid skipped, overflow dropped") {
+TEST_CASE("PassTimings: measured frames summarised, invalid skipped, the others only in the window") {
     PassTimings t = makeTimings();
-    t.beginMeasure(10);
-    for (u32 i = 1; i <= 12; ++i) { // 12 frames into a capacity of 10
+    for (u32 i = 0; i <= 12; ++i) { // frames 1..10 are measured
         const float ms[] = {static_cast<float>(i), 1.0f};
         const bool  ok[] = {true, i % 2 == 0}; // unit 1 valid on even frames only
-        t.addFrame(i, ms, ok, static_cast<float>(i) * 2.0f);
+        t.addFrame(ms, ok, static_cast<float>(i) * 2.0f, i >= 1 && i <= 10);
     }
-    CHECK(t.endMeasure() == 10);
+    CHECK(t.measuredFrames() == 10);
+    CHECK(t.rolling(0).samples == 13);
     std::vector<PassReport> reports;
     TimingSummary sum, span;
     t.summarize(reports, sum, span);
@@ -210,11 +215,9 @@ TEST_CASE("PassTimings: measured frames summarised, invalid skipped, overflow dr
 
 TEST_CASE("PassTimings: unmeasured or unknown values summarise to zero") {
     PassTimings t = makeTimings();
-    t.beginMeasure(4);
     const float ms[] = {0.0f, 0.0f};
     const bool  bad[] = {false, false};
-    t.addFrame(0, ms, bad, -1.0f);
-    t.endMeasure();
+    t.addFrame(ms, bad, -1.0f, true);
     std::vector<PassReport> reports;
     TimingSummary sum, span;
     t.summarize(reports, sum, span);
@@ -226,59 +229,28 @@ TEST_CASE("PassTimings: unmeasured or unknown values summarise to zero") {
     PassTimings empty; // never configured
     empty.summarize(reports, sum, span);
     CHECK(reports.empty());
-    empty.addFrame(1, nullptr, nullptr, 1.0f); // no units: no access
-    CHECK(empty.lastFrame() == 1);
-}
-
-TEST_CASE("PassTimings: measure capacity is fixed, overflow frames are dropped") {
-    PassTimings t = makeTimings();
-    t.beginMeasure(50);
-    // beginMeasure() reserves frames x units; addFrame() only appends inside
-    // that capacity and drops the rest, the window uses fixed arrays.  The
-    // capacity itself is private, so this checks the observable contract:
-    // exactly `capacity` frames kept, the earliest ones.
-    const bool ok[] = {true, true};
-    for (u32 i = 0; i < 80; ++i) {
-        const float ms[] = {1.0f + static_cast<float>(i), 2.0f};
-        t.addFrame(i, ms, ok, 3.0f);
-    }
-    CHECK(t.endMeasure() == 50);
-    std::vector<PassReport> reports;
-    TimingSummary sum, span;
-    t.summarize(reports, sum, span);
-    CHECK(reports[0].gpuMs.max == doctest::Approx(50.0f));
-    CHECK(reports[0].gpuMs.min == doctest::Approx(1.0f));
-
-    // Restarting a measurement discards the previous one.
-    t.beginMeasure(2);
-    const float ms[] = {9.0f, 9.0f};
-    t.addFrame(100, ms, ok, 1.0f);
-    CHECK(t.endMeasure() == 1);
-    t.summarize(reports, sum, span);
-    CHECK(reports[0].gpuMs.max == doctest::Approx(9.0f));
+    empty.addFrame(nullptr, nullptr, 1.0f, false); // no units: no access
 }
 
 TEST_CASE("PassTimings: configure resets windows and measurements") {
     PassTimings t = makeTimings();
     const bool ok[]  = {true, true};
     const float ms[] = {1.0f, 1.0f};
-    t.beginMeasure(3);
-    t.addFrame(0, ms, ok, 1.0f);
-    t.configure(twoUnitPlan(), kNames, kShaders);
-    CHECK(t.lastFrame() == ~0ull);
+    t.addFrame(ms, ok, 1.0f, true);
+    t.configure(twoUnitPlan(), threePasses());
     CHECK(t.rolling(0).samples == 0);
-    CHECK(t.endMeasure() == 0);
+    CHECK(t.rollingSpanMs() == 0.0f);
+    CHECK(t.measuredFrames() == 0);
 }
 
 TEST_CASE("PassTimings: per-frame CSV keeps every measured frame and marks invalid samples") {
     PassTimings t = makeTimings();
-    t.beginMeasure(3);
     const float f0[] = {1.0f, 0.5f}, f1[] = {2.25f, 0.0f}, f2[] = {0.125f, 0.75f};
     const bool v0[] = {true, true}, v1[] = {true, false}, v2[] = {true, true};
-    t.addFrame(10, f0, v0, 2.0f);
-    t.addFrame(11, f1, v1, -1.0f); // unknown span, invalid async unit
-    t.addFrame(12, f2, v2, 1.0f);
-    CHECK(t.endMeasure() == 3);
+    t.addFrame(f0, v0, 2.0f, true);
+    t.addFrame(f1, v1, -1.0f, true); // unknown span, invalid async unit
+    t.addFrame(f2, v2, 1.0f, true);
+    CHECK(t.measuredFrames() == 3);
     const std::string csv = t.framesCsv();
     CHECK(csv == "frame,span_ms,sum_ms,\"Forward + Overlay\",\"Async reduce\"\n"
                  "0,2.000000,1.500000,1.000000,0.500000\n"

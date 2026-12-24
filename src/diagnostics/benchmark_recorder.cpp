@@ -33,23 +33,16 @@ void BenchmarkRecorder::addFrame(FrameRecord record, const std::optional<SwitchR
     trace_.addFrame(record);
 }
 
-void BenchmarkRecorder::configurePasses(const rg::TimingPlan& plan, const std::vector<std::string>& passNames,
-                                        const std::vector<std::string>& passShaders) {
-    passTimings_.configure(plan, passNames, passShaders);
-    passMeasureStarted_ = false;
+void BenchmarkRecorder::configurePasses(const rg::TimingPlan& plan, std::span<const rg::PassNode> passes) {
+    passTimings_.configure(plan, passes);
+    if (started()) passTimings_.reserveMeasure(static_cast<u32>(lastFrame_ - firstFrame_ + 1));
 }
 
 void BenchmarkRecorder::addPassTimes(u64 frame, const float* ms, const bool* valid, float spanMs) {
-    if (measured(frame) && !passMeasureStarted_) {
-        passTimings_.beginMeasure(static_cast<u32>(lastFrame_ - firstFrame_ + 1));
-        passMeasureStarted_ = true;
-    }
-    passTimings_.addFrame(frame, ms, valid, spanMs);
-    if (passMeasureStarted_ && frame == lastFrame_) passTimings_.endMeasure();
+    passTimings_.addFrame(ms, valid, spanMs, measured(frame));
 }
 
 std::optional<PartialPasses> BenchmarkRecorder::close(BenchReport& report, const std::vector<float>& gpuMs) {
-    const u32 passFrames = passTimings_.endMeasure();
     trace_.setGpuTimes(gpuMs);
     summarizeSamples(trace_.frames(), report);
     memory.fill(report.memory);
@@ -100,6 +93,7 @@ std::optional<PartialPasses> BenchmarkRecorder::close(BenchReport& report, const
 
     if (!report.gpuTiming) return std::nullopt;
     passTimings_.summarize(report.passes, report.gpuPassSumMs, report.gpuFrameSpanMs);
+    const u32 passFrames = passTimings_.measuredFrames();
     if (passFrames >= frameCount()) return std::nullopt;
     return PartialPasses{passFrames, frameCount()};
 }

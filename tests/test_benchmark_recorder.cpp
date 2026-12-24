@@ -1,4 +1,5 @@
 #include "diagnostics/benchmark_recorder.h"
+#include "rendergraph/render_graph.h"
 #include "rendergraph/timing_plan.h"
 
 #include <doctest/doctest.h>
@@ -44,7 +45,9 @@ void configure(BenchmarkRecorder& r) {
     unit.passes = {0};
     plan.units          = {unit};
     plan.unitOfPosition = {0};
-    r.configurePasses(plan, {"Forward"}, {"fwd"});
+    std::vector<rg::PassNode> passes(1);
+    passes[0].name = "Forward";
+    r.configurePasses(plan, passes);
 }
 
 void passTimes(BenchmarkRecorder& r, u64 frame) {
