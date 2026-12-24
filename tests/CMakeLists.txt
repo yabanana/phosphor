@@ -45,6 +45,7 @@ add_executable(phosphor_tests
     test_launch_options.cpp
     test_linear_ring.cpp
     test_memory_budget.cpp
+    test_metal_context.cpp
     test_meshlet_builder.cpp
     test_meshlet_cull.cpp
     test_meshlet_check.cpp
@@ -124,6 +125,9 @@ set_source_files_properties(test_bsdf_energy.cpp test_radiance_cache.cpp test_re
     COMPILE_OPTIONS "-ffp-contract=off;-fdeclspec")
 # This test compiles a Metal host file against recording stand-ins for the Metal objects, which no other source may see.
 set_source_files_properties(test_denoise_passes.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/support/recording_metal")
+# The same for the context, its memory and its timestamps, whose headers name block types.
+set_source_files_properties(test_metal_context.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/support/host_metal" COMPILE_OPTIONS "-fblocks")
 # test_pipeline_script.cpp reads the committed shaders/pipelines.mtl4-json.
 target_compile_definitions(phosphor_tests PRIVATE PHOSPHOR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 # F15.2: test_material_classes.cpp runs the generator and compares with the build's generated table.

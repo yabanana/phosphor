@@ -56,13 +56,16 @@ struct ComputeCommandEncoder {
 };
 } // namespace MTL4
 
+// test_metal_context.cpp has the real classes in the same program: these need symbols of their own.
+#define RECORDING_STAND_IN [[gnu::abi_tag("recording")]]
+
 namespace phosphor {
 constexpr u32 METAL_FRAMES_IN_FLIGHT = 3;
 
-struct GpuMemory {
+struct RECORDING_STAND_IN GpuMemory {
     void release(MTL::Buffer* buffer, MemoryCategory) { delete buffer; }
 };
-class MetalContext {
+class RECORDING_STAND_IN MetalContext {
   public:
     GpuMemory& memory() { return memory_; }
     MTL::SharedEvent* frameEvent() { return &event; }
@@ -73,7 +76,7 @@ class MetalContext {
   private:
     GpuMemory memory_;
 };
-class PipelineCache {
+class RECORDING_STAND_IN PipelineCache {
   public:
     pipe::PipelineHandle request(const pipe::PipelineDesc& desc) {
         states_.push_back({desc.functions[0]});
