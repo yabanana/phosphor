@@ -632,9 +632,7 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
     graph.addPass(
         std::string(f16::pass::kTransparency), rg::PassType::Raster,
         [&](rg::PassBuilder& b) {
-            b.setTileSize(OIT_TILE_WIDTH, OIT_TILE_HEIGHT);
-            b.setStandalone();
-            b.setExplicitImageblock(OIT_EXPLICIT_BYTES);
+            b.setExplicitImageblock(OIT_TILE_WIDTH, OIT_TILE_HEIGHT, OIT_EXPLICIT_BYTES);
             const rg::TextureRef acc = b.createTexture("Transparent accumulation", {rg::Format::RGBA16Float, depthDesc.width, depthDesc.height});
             rg::ClearValue clear;
             clear.color[3]    = 1.0f;

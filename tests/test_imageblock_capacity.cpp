@@ -48,9 +48,7 @@ void declare(RenderGraph& g, u32 tw, u32 th, u32 explicitBytes, const std::vecto
     g.addPass(
         "Probe", PassType::Raster,
         [&, tw, th, explicitBytes, depth](PassBuilder& b) {
-            b.setTileSize(tw, th);
-            b.setStandalone();
-            b.setExplicitImageblock(explicitBytes);
+            b.setExplicitImageblock(tw, th, explicitBytes);
             u32 slot = 0;
             for (const Format f : colours) {
                 TextureRef t = b.createTexture("colour" + std::to_string(slot), attachmentDesc(f));
@@ -166,9 +164,7 @@ TEST_CASE("f16 07: only Depth32Float is accepted as the depth of an explicit-ima
         g.addPass(
             "Probe", PassType::Raster,
             [&](PassBuilder& b) {
-                b.setTileSize(32, 16);
-                b.setStandalone();
-                b.setExplicitImageblock(48);
+                b.setExplicitImageblock(32, 16, 48);
                 TextureRef c = b.createTexture("colour", attachmentDesc(C16));
                 b.writeColor(c, 0, LoadIntent::Clear);
                 TextureRef d = b.createTexture("depth", attachmentDesc(depthFormat));
@@ -236,43 +232,37 @@ TEST_CASE("f16 07: predicate-no-rounding control disagrees with two measured ref
     CHECK_FALSE(compileRow(32, 32, 28, {R8, R8}).ok);
 }
 
-TEST_CASE("f16 07: setExplicitImageblock needs a raster pass, a tile size and standalone, in that order") {
-    {
-        RenderGraph g; // no tile size
-        g.addPass("P", PassType::Raster, [&](PassBuilder& b) {
-            b.setStandalone();
-            b.setExplicitImageblock(24);
-            TextureRef t = b.createTexture("c", attachmentDesc(C16));
-            b.writeColor(t, 0, LoadIntent::Clear);
+TEST_CASE("f16 07: an explicit imageblock declares a standalone raster pass with one tile size") {
+    RenderGraph g;
+    declare(g, 32, 16, 48, {C16});
+    REQUIRE(g.errors().empty());
+    CHECK(g.passes()[0].standalone);
+    CHECK(g.passes()[0].tileWidth == 32);
+    CHECK(g.passes()[0].tileHeight == 16);
+    CHECK(g.passes()[0].imageblockBytes == 48);
+
+    const auto refused = [](PassType type, const RenderGraph::SetupFn& setup) {
+        RenderGraph h;
+        h.addPass("P", type, [&](PassBuilder& b) {
+            setup(b);
+            if (type == PassType::Raster) b.writeColor(b.createTexture("c", attachmentDesc(C16)), 0, LoadIntent::Clear);
             b.setSideEffect();
         }, nullptr);
-        const CompiledGraph c = compile(g);
-        CHECK_FALSE(c.ok);
-        CHECK(anyErrorContains(c, "explicit imageblock"));
-    }
-    {
-        RenderGraph g; // not standalone
-        g.addPass("P", PassType::Raster, [&](PassBuilder& b) {
-            b.setTileSize(32, 16);
-            b.setExplicitImageblock(24);
-            TextureRef t = b.createTexture("c", attachmentDesc(C16));
-            b.writeColor(t, 0, LoadIntent::Clear);
-            b.setSideEffect();
-        }, nullptr);
-        const CompiledGraph c = compile(g);
-        CHECK_FALSE(c.ok);
-        CHECK(anyErrorContains(c, "explicit imageblock"));
-    }
-    {
-        RenderGraph g; // a compute pass
-        g.addPass("P", PassType::Compute, [&](PassBuilder& b) {
-            b.setExplicitImageblock(24);
-            b.setSideEffect();
-        }, nullptr);
-        const CompiledGraph c = compile(g);
-        CHECK_FALSE(c.ok);
-        CHECK(anyErrorContains(c, "explicit imageblock"));
-    }
+        return !compile(h).ok;
+    };
+    CHECK(refused(PassType::Compute, [](PassBuilder& b) { b.setExplicitImageblock(32, 16, 24); }));
+    // Tiles whose capacity was not measured.
+    CHECK(refused(PassType::Raster, [](PassBuilder& b) { b.setExplicitImageblock(16, 32, 24); }));
+    CHECK(refused(PassType::Raster, [](PassBuilder& b) { b.setExplicitImageblock(8, 8, 24); }));
+    // The capacity holds for one tile size.
+    CHECK(refused(PassType::Raster, [](PassBuilder& b) {
+        b.setExplicitImageblock(32, 16, 24);
+        b.setTileSize(32, 32);
+    }));
+    CHECK_FALSE(refused(PassType::Raster, [](PassBuilder& b) {
+        b.setExplicitImageblock(32, 16, 24);
+        b.setTileSize(32, 16);
+    }));
 }
 
 TEST_CASE("f16 07: an explicit imageblock group keeps its sample length with transient aliasing") {

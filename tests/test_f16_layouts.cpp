@@ -43,7 +43,6 @@ TEST_CASE("f16 02: the grown structs have their frozen sizes") {
 #include <fstream>
 #include <map>
 #include <regex>
-#include <span>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -235,8 +234,6 @@ TEST_CASE("f16 02: OitBlendingArray members") {
     CHECK(OIT_EXPLICIT_BYTES == sizeof(OitBlendingArray));
     CHECK(OIT_ACCUMULATION_BYTES == 8);
     CHECK(OIT_SAMPLE_BYTES == 56);
-    CHECK(IMAGEBLOCK_SAMPLE_LIMIT == 64);
-    CHECK(IMAGEBLOCK_TILE_MEMORY_LIMIT == 32768);
 }
 
 TEST_CASE("f16 02: grown structs keep every earlier offset") {
@@ -457,91 +454,6 @@ TEST_CASE("f16 02: candidate-kernel slots") {
     std::vector<u32> broken = trans;
     broken[0] = 13;
     CHECK_FALSE(valid(base, broken));
-}
-
-namespace {
-
-struct FitsRow {
-    u32 tileWidth, tileHeight, explicitBytes;
-    std::vector<u32> colours;
-    bool fits;
-};
-
-const std::vector<FitsRow>& fitsRows() {
-    static const std::vector<FitsRow> rows = {
-        {32, 32, 24, {4}, true},       {32, 32, 28, {4}, false},      {32, 16, 56, {4}, true},       {32, 16, 60, {4}, false},
-        {16, 16, 56, {4}, true},       {16, 16, 60, {4}, false},      {32, 16, 48, {8}, true},       {32, 16, 48, {16}, true},
-        {32, 32, 24, {8}, true},       {32, 32, 24, {16}, false},     {16, 16, 56, {8}, true},       {16, 16, 56, {16}, false},
-        {16, 16, 50, {8}, true},       {16, 16, 50, {16}, false},     {32, 32, 24, {1, 1}, true},    {32, 32, 28, {1, 1}, false},
-    };
-    return rows;
-}
-
-// Negative-control predicates (the three ways the predicate can be wrong).
-bool fitsNoRound(const FitsRow& r) {
-    u32 sum = 0;
-    for (const u32 c : r.colours) sum += c;
-    const u32 sample = r.explicitBytes + sum;
-    return sample <= 64u && r.tileWidth * r.tileHeight * sample <= 32768u;
-}
-bool fitsNoTileMemory(const FitsRow& r) {
-    u32 sum = 0;
-    for (const u32 c : r.colours) sum += c;
-    const u32 sample = r.explicitBytes + ((sum + 7u) & ~7u);
-    return sample <= 64u;
-}
-bool fitsAlways(const FitsRow&) { return true; }
-
-} // namespace
-
-TEST_CASE("f16 02: imageblockFits returns the 16 rows of the ticket") {
-    REQUIRE(fitsRows().size() == 16);
-    u32 no = 0;
-    for (const FitsRow& r : fitsRows()) {
-        const std::span<const u32> c(r.colours);
-        CAPTURE(r.tileWidth);
-        CAPTURE(r.tileHeight);
-        CAPTURE(r.explicitBytes);
-        CHECK(imageblockFits(r.tileWidth, r.tileHeight, r.explicitBytes, c) == r.fits);
-        if (!r.fits) ++no;
-    }
-    CHECK(no == 7);
-}
-
-TEST_CASE("f16 02: imageblockSampleBytes rounds the colour sum up to 8") {
-    const u32 r8r8[] = {1, 1};
-    const u32 rgba8[] = {4};
-    const u32 rgba32[] = {16};
-    const u32 none[] = {0};
-    CHECK(imageblockSampleBytes(24, std::span<const u32>(r8r8)) == 32);
-    CHECK(imageblockSampleBytes(56, std::span<const u32>(rgba8)) == 64);
-    CHECK(imageblockSampleBytes(48, std::span<const u32>(rgba32)) == 64);
-    CHECK(imageblockSampleBytes(OIT_EXPLICIT_BYTES, std::span<const u32>(none)) == OIT_EXPLICIT_BYTES);
-    CHECK(imageblockSampleBytes(OIT_EXPLICIT_BYTES, std::span<const u32>()) == OIT_EXPLICIT_BYTES);
-    const u32 accumulation[] = {OIT_ACCUMULATION_BYTES};
-    CHECK(imageblockSampleBytes(OIT_EXPLICIT_BYTES, std::span<const u32>(accumulation)) == OIT_SAMPLE_BYTES);
-    CHECK(imageblockFits(OIT_TILE_WIDTH, OIT_TILE_HEIGHT, OIT_EXPLICIT_BYTES, std::span<const u32>(accumulation)));
-}
-
-TEST_CASE("f16 02: imageblockFits accepts only the measured tiles") {
-    const u32 rgba8[] = {4};
-    CHECK_FALSE(imageblockFits(8, 8, 24, std::span<const u32>(rgba8)));
-    CHECK_FALSE(imageblockFits(16, 32, 24, std::span<const u32>(rgba8)));
-    CHECK_FALSE(imageblockFits(64, 16, 24, std::span<const u32>(rgba8)));
-    CHECK(imageblockFits(16, 16, 24, std::span<const u32>(rgba8)));
-}
-
-TEST_CASE("f16 02: imageblockFits negative controls disagree with the ticket's rows") {
-    const std::vector<FitsRow>& rows = fitsRows();
-    // Without roundUp8: (32x16, 60, [RGBA8]) and (32x32, 28, [R8, R8]) come out wrong.
-    CHECK(fitsNoRound(rows[3]) != rows[3].fits);
-    CHECK(fitsNoRound(rows[15]) != rows[15].fits);
-    // Ignoring the tile memory: (32x32, 24, [RGBA32F]) comes out wrong.
-    CHECK(fitsNoTileMemory(rows[9]) != rows[9].fits);
-    // Always true: every "no" row disagrees.
-    u32 disagree = 0;
-    for (const FitsRow& r : rows) disagree += fitsAlways(r) != r.fits ? 1u : 0u;
-    CHECK(disagree == 7);
 }
 
 namespace {

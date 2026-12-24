@@ -650,9 +650,7 @@ TEST_CASE("tbdr f16 07: an explicit imageblock pass never fuses with a neighbour
         b.setSideEffect();
     }, nullptr);
     g.addPass("Imageblock", PassType::Raster, [&](PassBuilder &b) {
-        b.setTileSize(32, 16);
-        b.setStandalone();
-        b.setExplicitImageblock(48);
+        b.setExplicitImageblock(32, 16, 48);
         second = b.createTexture("ib", colorDesc(256, 128, Format::RGBA16Float));
         second = b.writeColor(second, 0, LoadIntent::Clear);
         b.setSideEffect();

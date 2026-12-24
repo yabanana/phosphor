@@ -143,9 +143,10 @@ void PassBuilder::readDepth(TextureRef target) {
 
 void PassBuilder::setTileSize(u32 width, u32 height) {
     auto &p = graph_.passes_[pass_];
-    if (p.type != PassType::Raster ||
-        !((width == 16 && height == 16) || (width == 32 && (height == 16 || height == 32)))) {
-        graph_.error("Tile dispatch requires a raster pass and supported 16x16, 32x16 or 32x32 tile");
+    const bool supported = (width == 16 && height == 16) || (width == 32 && (height == 16 || height == 32));
+    const bool another   = p.tileWidth != 0 && (p.tileWidth != width || p.tileHeight != height);
+    if (p.type != PassType::Raster || !supported || another) {
+        graph_.error("pass '" + p.name + "': a tile size needs a raster pass, and is one of 16x16, 32x16 and 32x32");
         return;
     }
     p.tileWidth = width;
@@ -161,25 +162,10 @@ void PassBuilder::setStandalone() {
     p.standalone = true;
 }
 
-void PassBuilder::setExplicitImageblock(u32 bytes) {
-    auto &p = graph_.passes_[pass_];
-    if (p.type != PassType::Raster) {
-        graph_.error("pass '" + p.name + "': an explicit imageblock needs a raster pass");
-        return;
-    }
-    if (p.tileWidth == 0 || p.tileHeight == 0) {
-        graph_.error("pass '" + p.name + "': an explicit imageblock needs setTileSize first (a fixed tile size)");
-        return;
-    }
-    if (!p.standalone) {
-        graph_.error("pass '" + p.name + "': an explicit imageblock needs setStandalone first (its own render group)");
-        return;
-    }
-    if (bytes == 0) {
-        graph_.error("pass '" + p.name + "': an explicit imageblock of 0 bytes (leave it undeclared instead)");
-        return;
-    }
-    p.imageblockBytes = bytes;
+void PassBuilder::setExplicitImageblock(u32 tileWidth, u32 tileHeight, u32 bytes) {
+    setTileSize(tileWidth, tileHeight);
+    setStandalone();
+    graph_.passes_[pass_].imageblockBytes = bytes;
 }
 
 void PassBuilder::readColor(TextureRef target, u32 slot, Stages stages) {

@@ -241,11 +241,10 @@ struct PassNode {
     /// Fixed tile size for a raster pass containing a tile dispatch. Zero
     /// leaves the driver's choice; fused members must agree when nonzero.
     u32 tileWidth = 0, tileHeight = 0;
-    /// F15.1 (ticket 15): a raster pass that never shares a render group (its own render encoder): its pipelines and state do not fit
-    /// the attachment set of any neighbour (a pipeline without a colour output must not run in an encoder that has a colour attachment).
+    /// A raster pass that never shares a render group (its own render encoder): its pipelines and state do not fit the
+    /// attachment set of any neighbour (a pipeline without a colour output must not run in an encoder that has a colour attachment).
     bool standalone = false;
-    /// F16 (ticket 07): explicit imageblock bytes per sample (sizeof of the master struct; 0 = none).  Needs a raster pass with a fixed
-    /// tile size that is standalone (PassBuilder::setExplicitImageblock).
+    /// Bytes per sample of the explicit imageblock; 0 = none.  Such a pass is standalone and has a tile size.
     u32 imageblockBytes = 0;
     /// F4: shader functions the pass runs (profiling only: maps Metal System
     /// Trace's per-shader timeline to passes; no effect on compilation).
@@ -275,11 +274,10 @@ public:
     /// wrote it in tile memory.
     void readColor(TextureRef target, u32 slot, Stages stages = StageFragment);
     void setTileSize(u32 width, u32 height);
-    /// F15.1 (ticket 15): the pass gets its own render group (see PassNode::standalone).
+    /// The pass gets its own render group (see PassNode::standalone).
     void setStandalone();
-    /// F16 (ticket 07): the pass declares an explicit imageblock of `bytes` per sample.  Must be called after setTileSize and
-    /// setStandalone on a raster pass; the compiler refuses a group that does not fit (oit_layout.h imageblockFits).
-    void setExplicitImageblock(u32 bytes);
+    /// The pass is standalone, with this tile size and an explicit imageblock of `bytes` (the size of its struct) per sample.
+    void setExplicitImageblock(u32 tileWidth, u32 tileHeight, u32 bytes);
 
     // --- Shader / copy accesses ----------------------------------------------
     void       read(TextureRef texture, Usage usage, Stages stages);
@@ -400,8 +398,8 @@ struct RenderGroup {
     u32 lastPosition  = 0;   // inclusive
     u32 width = 0, height = 0, sampleCount = 1;
     u32 tileWidth = 0, tileHeight = 0;
-    /// F16 (ticket 07): declared explicit bytes and the per-sample length the driver reserves (explicit + rounded colour bytes);
-    /// both 0 for every group without an explicit imageblock.
+    /// Declared explicit bytes and the per-sample length the driver reserves (explicit + rounded colour bytes); both 0 for
+    /// every group without an explicit imageblock.
     u32 imageblockBytes = 0, sampleLength = 0;
     std::vector<AttachmentPlan> attachments;
 };
