@@ -10,9 +10,9 @@ holder of tools/heavy_lock.py holds too, and then waits while another GPU proces
 excluding the caller's own process tree (ancestors and descendants).
   blocking=True   waits for the lock and for the processes.
   blocking=False  raises GpuBusy at once when the file is held or such a process runs.
-A second flock below a holder would never succeed, so a process whose ancestor holds the lock takes none; the wait for other GPU
-processes still runs.  The ancestor says so in the environment: `tools/heavy_lock.py run --weight 2` with F16_HEAVY_LOCK_WEIGHT=2,
-the command form above with PHOSPHOR_GPU_LOCK_HELD=1.
+A second flock below a holder would never succeed, so a nested hold takes none; the wait for other GPU processes still runs.  The
+holder says so in the environment that its children get: `hold()` with PHOSPHOR_GPU_LOCK_HELD=1, `tools/heavy_lock.py run --weight 2`
+with F16_HEAVY_LOCK_WEIGHT=2.
 
 Test-only variables: F16_GPU_LOCK_PS_FILE (a file whose text replaces the `ps -axo pid=,ppid=,comm=` output) and
 F16_GPU_LOCK_POLL (seconds between process checks, default 5).
@@ -35,10 +35,6 @@ class GpuBusy(RuntimeError):
 
 def lock_path():
     return os.environ.get("F16_GPU_LOCK_FILE") or "/tmp/phosphor-gpu-verification.lock"
-
-
-def held_by_ancestor():
-    return os.environ.get("F16_HEAVY_LOCK_WEIGHT") == "2" or os.environ.get("PHOSPHOR_GPU_LOCK_HELD") == "1"
 
 
 def _ps_text():
@@ -92,12 +88,13 @@ def hold(blocking=True):
     poll = float(os.environ.get("F16_GPU_LOCK_POLL", "5"))
     handle = None
     try:
-        if not held_by_ancestor():
+        if os.environ.get("F16_HEAVY_LOCK_WEIGHT") != "2" and os.environ.get("PHOSPHOR_GPU_LOCK_HELD") != "1":
             handle = open(lock_path(), "a+")
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise GpuBusy("another cooperating Phosphor GPU verification owns the lock")
+            os.environ["PHOSPHOR_GPU_LOCK_HELD"] = "1"
         if blocking:
             while running_gpu_processes():
                 time.sleep(poll)
@@ -106,6 +103,7 @@ def hold(blocking=True):
         yield
     finally:
         if handle is not None:
+            os.environ.pop("PHOSPHOR_GPU_LOCK_HELD", None)
             fcntl.flock(handle, fcntl.LOCK_UN)
             handle.close()
 
@@ -117,7 +115,7 @@ def main(argv=None):
         return 2
     with hold(blocking=True):
         try:
-            code = subprocess.run(command, env={**os.environ, "PHOSPHOR_GPU_LOCK_HELD": "1"}).returncode
+            code = subprocess.run(command).returncode
         except FileNotFoundError:
             print(f"gpu_lock: command not found: {command[0]}", file=sys.stderr)
             return 127

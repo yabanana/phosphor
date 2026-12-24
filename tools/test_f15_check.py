@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import io
 import contextlib
+import fcntl
 import json
 import math
 import os
@@ -1036,7 +1037,8 @@ class RunnerLogic(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             binary = pathlib.Path(tmp) / "phosphor"
             binary.write_bytes(b"x")
-            with private_lock(tmp), gpu_lock.hold(blocking=False), contextlib.redirect_stderr(io.StringIO()):
+            with private_lock(tmp), open(gpu_lock.lock_path(), "a+") as holder, contextlib.redirect_stderr(io.StringIO()):
+                fcntl.flock(holder, fcntl.LOCK_EX)
                 code = check.main(["--run", "--binary", str(binary), "--out", str(pathlib.Path(tmp) / "o")])
             self.assertEqual(code, check.EXIT_GPU_BUSY)
 

@@ -158,6 +158,20 @@ class GpuLockTest(unittest.TestCase):
         done = self.run_tool([sys.executable, "-I", "-c", inner, str(TOOL.parent)], env=clean_env(self.lock, self.ps))
         self.assertEqual((done.returncode, done.stdout), (0, "held\n"), done.stderr)
 
+    def test_a_nested_hold_and_a_child_take_no_second_flock_until_the_hold_ends(self):
+        inner = "import sys; sys.path.insert(0, sys.argv[1]); import gpu_lock\nwith gpu_lock.hold(blocking=False): print('held')"
+        child = [sys.executable, "-I", "-c", inner, str(TOOL.parent)]
+        with self.env():
+            with gpu_lock.hold(blocking=False):
+                with gpu_lock.hold(blocking=False):
+                    pass
+                done = subprocess.run(child, capture_output=True, text=True, timeout=60)
+            self.assertEqual((done.returncode, done.stdout), (0, "held\n"), done.stderr)
+            self.hold_file()
+            with self.assertRaises(gpu_lock.GpuBusy):
+                with gpu_lock.hold(blocking=False):
+                    pass
+
     def test_command_form_blocks_until_the_file_is_released(self):
         self.hold_file()
         proc = subprocess.Popen([sys.executable, "-I", str(TOOL), sys.executable, "-I", "-c", "raise SystemExit(0)"],
