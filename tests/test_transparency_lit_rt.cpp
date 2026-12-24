@@ -557,7 +557,7 @@ bool consumerOk(const std::string& consumer, const std::string& rawConsumer, con
 const char* const TRACE_HEAD = "voidAccelerationStructures::declareTraceReads(rg::PassBuilder&b,rg::Stagesstages)const{";
 const char* const TRACE_BODY =
     "usingnamespacerg;if(!impl_->enabled||!impl_->tlas.valid())throwstd::logic_error();b.read(impl_->tlas,Usage::ShaderRead,stages);"
-    "for(autoref:impl_->blasRefs)if(ref.valid())b.read(ref,Usage::ShaderRead,stages);"
+    "for(autoref:impl_->blasRefs)b.read(ref,Usage::ShaderRead,stages);"
     "b.read(impl_->renderer.dataRef(),Usage::ShaderRead,stages);b.read(impl_->vertexRef,Usage::ShaderRead,stages);"
     "b.read(impl_->indexRef,Usage::ShaderRead,stages);b.read(impl_->meshTableRef,Usage::ShaderRead,stages);";
 

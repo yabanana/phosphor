@@ -317,7 +317,6 @@ struct AccelerationStructures::Impl {
             sourceBlasBytes += b.sizes.accelerationStructureSize;
             ++stats.blasCount;
         }
-        if (resources.empty()) return;
         auto* scratch = buffer(scratchBytes, false, "RT initial disjoint BLAS scratch");
         auto* compactSizes = buffer(blases.size() * sizeof(u64), true, "RT compacted sizes (64 bit)");
         std::memset(compactSizes->contents(), 0, compactSizes->length());
@@ -788,7 +787,7 @@ struct AccelerationStructures::Impl {
             [&](PassBuilder& b) {
                 b.read(descriptorRef, Usage::ShaderRead, StageAccelerationStructure);
                 tlasScratchRef = b.write(tlasScratchRef, Usage::ShaderWrite, StageAccelerationStructure);
-                for (auto ref : blasRefs) if (ref.valid()) b.read(ref, Usage::ShaderRead, StageAccelerationStructure);
+                for (auto ref : blasRefs) b.read(ref, Usage::ShaderRead, StageAccelerationStructure);
                 // Read-write permits both build and in-place refit with the
                 // same compiled graph; physical memory is unique per slot.
                 b.read(tlas, Usage::ShaderRead, StageAccelerationStructure);
@@ -850,7 +849,7 @@ struct AccelerationStructures::Impl {
         graph.addPass(secondary ? "RT primary setup" : "RT probe primary", PassType::Compute,
             [&](PassBuilder& b) {
                 b.read(tlas, Usage::ShaderRead, StageDispatch);
-                for (auto ref : blasRefs) if (ref.valid()) b.read(ref, Usage::ShaderRead, StageDispatch);
+                for (auto ref : blasRefs) b.read(ref, Usage::ShaderRead, StageDispatch);
                 b.read(primaryRaysRef, Usage::ShaderRead, StageDispatch);
                 b.read(renderer.dataRef(), Usage::ShaderRead, StageDispatch);
                 b.read(meshTableRef, Usage::ShaderRead, StageDispatch);
@@ -891,7 +890,7 @@ struct AccelerationStructures::Impl {
         graph.addPass(std::string("RT probe ") + rtProbeName(options.rtProbe), PassType::Compute,
             [&](PassBuilder& b) {
                 b.read(tlas, Usage::ShaderRead, StageDispatch);
-                for (auto ref : blasRefs) if (ref.valid()) b.read(ref, Usage::ShaderRead, StageDispatch);
+                for (auto ref : blasRefs) b.read(ref, Usage::ShaderRead, StageDispatch);
                 b.read(raysRef, Usage::ShaderRead, StageDispatch);
                 b.read(renderer.dataRef(), Usage::ShaderRead, StageDispatch);
                 b.read(meshTableRef, Usage::ShaderRead, StageDispatch);
@@ -959,8 +958,7 @@ struct AccelerationStructures::Impl {
         executor.bindAccelerationStructure(tlas, f.tlas);
         executor.bindBuffer(tlasScratchRef, f.scratch);
         for (u32 mesh = 0; mesh < blasRefs.size(); ++mesh)
-            if (blasRefs[mesh].valid())
-                executor.bindAccelerationStructure(blasRefs[mesh], resources.at(ledger.mesh(mesh).resourceID));
+            executor.bindAccelerationStructure(blasRefs[mesh], resources.at(ledger.mesh(mesh).resourceID));
         for (u32 i = 0; i < sourceRefs.size(); ++i)
             if (sourceRefs[i].valid()) executor.bindAccelerationStructure(sourceRefs[i], maintenance[i].source);
         if (uploadRef.valid()) executor.bindBuffer(uploadRef, vertexUpload.buffer);
@@ -1009,7 +1007,7 @@ void AccelerationStructures::declareTraceReads(rg::PassBuilder& b, rg::Stages st
     using namespace rg;
     if (!impl_->enabled || !impl_->tlas.valid()) throw std::logic_error("RT consumer has no graph TLAS");
     b.read(impl_->tlas, Usage::ShaderRead, stages);
-    for (auto ref : impl_->blasRefs) if (ref.valid()) b.read(ref, Usage::ShaderRead, stages);
+    for (auto ref : impl_->blasRefs) b.read(ref, Usage::ShaderRead, stages);
     b.read(impl_->renderer.dataRef(), Usage::ShaderRead, stages);
     b.read(impl_->vertexRef, Usage::ShaderRead, stages);
     b.read(impl_->indexRef, Usage::ShaderRead, stages);
