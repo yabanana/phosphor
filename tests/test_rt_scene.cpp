@@ -131,15 +131,17 @@ TEST_CASE("RT TLAS rebuild policy tracks capacity, table publication and explici
 TEST_CASE("RT retired structure is released once its retirement frame is done") {
     RtScene scene(3);
     scene.add(100, 4096);
+    scene.add(200, 4096);
     CHECK(scene.updateTlas(0, 10, 0, 0) == RtTlasAction::Build);
     CHECK(scene.updateTlas(1, 10, 1, 0) == RtTlasAction::Build);
-    scene.queueCompaction(0, 2048, scene.mesh(0).version);
-    scene.replace(0, 101, 2048, 2); // The copy reads the old AS in frame 2.
+    for (u32 mesh : {0u, 1u}) scene.queueCompaction(mesh, 2048, scene.mesh(mesh).version);
+    scene.replace(0, 101, 2048, 2); // The copies read the old structures in frame 2.
+    scene.replace(1, 201, 2048, 2);
     CHECK(scene.updateTlas(2, 10, 2, 0) == RtTlasAction::Build);
     CHECK(collect(scene, 2).empty()); // Frames 0 and 1 are done.
-    CHECK(collect(scene, 3) == std::vector<u64>{100});
+    CHECK(collect(scene, 3) == std::vector<u64>{100, 200});
     CHECK(collect(scene, 3).empty());
-    // Slots 0 and 1 still hold a TLAS over the old AS: no frame can trace one before rebuilding it.
+    // Slots 0 and 1 still hold a TLAS over the old structures: no frame can trace one before rebuilding it.
     CHECK(scene.updateTlas(0, 10, 3, 0) == RtTlasAction::Build);
     CHECK(scene.updateTlas(1, 10, 4, 0) == RtTlasAction::Build);
     CHECK(scene.updateTlas(2, 10, 5, 0) == RtTlasAction::Refit);
