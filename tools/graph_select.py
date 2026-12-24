@@ -16,9 +16,8 @@ plans file never makes a scenario slower than its measurement.
       [--scenarios 0,1,2,3] [--views 1] [--rounds 3] [--frames 600] \\
       [--out shaders/graph-plans.json] [--report table.md] [--work DIR]
 
-Refuses to start while another phosphor / soc_bench process runs
-(measured trap: concurrent load makes frame times bimodal).  Exit 1 on any
-image difference or failed run.
+Each run waits until no other GPU job runs (measured trap: concurrent load
+makes frame times bimodal).  Exit 1 on any image difference or failed run.
 """
 import argparse
 import glob
@@ -27,21 +26,15 @@ import os
 import statistics
 import subprocess
 import sys
+import gpu_lock
 
 SCENARIO_NAMES = ["deferred", "forward-plus", "post-chain", "async-compute"]
-
-
-def busy():
-    for name in ("phosphor", "soc_bench"):
-        if subprocess.run(["pgrep", "-x", name], capture_output=True).returncode == 0:
-            return name
-    return None
 
 
 def run(app, args, report, capture, log):
     cmd = [app] + args + ["--frames", str(ARGS.frames), "--warmup", "120", "--no-ui", "--no-vsync",
                           "--report", report, "--capture", capture]
-    with open(log, "w") as f:
+    with gpu_lock.hold(), open(log, "w") as f:
         rc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT).returncode
     if rc != 0:
         raise RuntimeError(f"run failed ({rc}): {' '.join(cmd)} (log {log})")
@@ -73,10 +66,6 @@ def main():
     p.add_argument("--report", default=None)
     p.add_argument("--work", default="build/graph-select")
     ARGS = p.parse_args()
-    other = busy()
-    if other:
-        print(f"graph_select: '{other}' is running: measurements would be bimodal; stop it first", file=sys.stderr)
-        return 2
     os.makedirs(ARGS.work, exist_ok=True)
     files = []
     for d in ARGS.candidates:

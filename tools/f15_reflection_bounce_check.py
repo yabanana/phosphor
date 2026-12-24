@@ -16,7 +16,7 @@ Gates (fixed here BEFORE any engine comparison, decision 11; never loosened):
   background  mean of the class-0 pixels within BACKGROUND_TOLERANCE of the declared environment 0.5
 Negative control `--reflection-bounces 0` (the F13 single bounce): classes >= 2 must EXCEED the gate (they are dark), class 1 still passes.
 
-Run under the GPU lock (this script does not take it): python3 gpulock.py python3 tools/f15_reflection_bounce_check.py --binary build/release/phosphor
+Run: python3 tools/f15_reflection_bounce_check.py --binary build/release/phosphor
 Exit codes: 0 gates hold (and the control fails as it must), 1 a gate failed, 3 the control did not fail, 5 fixture/model problem, 6 capture failed.
 """
 from __future__ import annotations
@@ -33,6 +33,7 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+import gpu_lock  # noqa: E402
 import pfm  # noqa: E402
 import f15_corpus as corpus  # noqa: E402  (the declared capture command)
 import f15_reflection_bounce_model as model  # noqa: E402
@@ -113,7 +114,7 @@ class CaptureFailed(Exception):
 
 
 def capture(binary, scene, folder, bounces):
-    """One capture (the caller holds the GPU lock); returns (pfm path, log text)."""
+    """One capture; returns (pfm path, log text)."""
     folder.mkdir(parents=True, exist_ok=True)
     corpus.MODELS["fixture"] = {"tier": "A", "view": (0, 0), "shows": "reflection bounce fixture", "resolution": f"{WIDTH}x{HEIGHT}"}
     corpus.gltf_path = lambda corpus_dir, name: scene
@@ -123,7 +124,7 @@ def capture(binary, scene, folder, bounces):
     command += ["--capture-linear", str(folder / "engine.pfm"), "--capture-linear-frame", str(WARMUP + FRAMES - 1), "--capture-linear-signal", "hdr",
                 "--reflection-bounces", str(bounces), "--debug-lighting", "1"]
     env = {k: v for k, v in os.environ.items() if k not in corpus.VALIDATION_ENV}
-    with (folder / "engine.log").open("w") as log:
+    with gpu_lock.hold(), (folder / "engine.log").open("w") as log:
         code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, env=env).returncode
     if code != 0 or not (folder / "engine.pfm").is_file():
         raise CaptureFailed(f"capture failed with exit {code}: {folder / 'engine.log'}")

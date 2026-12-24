@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import statistics
 import subprocess
+import gpu_lock
 from run_checked import run_checked
 
 
@@ -38,7 +39,8 @@ def main():
             cmd = [str(a.build/'phosphor'), '--offscreen', '--no-ui', '--no-vsync', '--fixed-timestep', '--resolution', '1920x1080',
                    '--warmup', str(a.warmup), '--frames', str(a.frames), '--post', '--upscaler', 'temporal', '--render-scale', '.75',
                    '--auto-exposure', '--material-binning', 'off', *flags, '--report', str(report)]
-            status = run_checked(cmd, a.out/f'{name}-{replica+1}.log', env=env, timeout=120)
+            with gpu_lock.hold():
+                status = run_checked(cmd, a.out/f'{name}-{replica+1}.log', env=env, timeout=120)
             if not status['passed']:
                 raise RuntimeError(status['failures'])
             r = json.loads(report.read_text())

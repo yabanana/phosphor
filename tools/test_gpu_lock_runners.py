@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Every tool that starts the renderer itself obeys tools/gpu_lock.py.  No GPU: the renderer is a script that leaves a mark, the
+"""The Python tools in RUNNERS start the renderer and obey tools/gpu_lock.py.  No GPU: the renderer is a script that leaves a mark, the
 lock file and the process list are temporary files.
 
-A tool that takes no lock says who holds it: tools/gpu_lock.py around a shell script, tools/f16_check.py around its backends."""
+A shell script that starts the renderer and a backend of tools/f16_check.py run under the lock of their caller: they are not here."""
 import concurrent.futures
 import contextlib
 import fcntl
@@ -19,18 +19,21 @@ from unittest import mock
 TOOLS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 import gpu_lock  # noqa: E402
+import rt_archive_reload_check  # noqa: E402
 
 WAITS = None  # a runner that waits for its turn instead of leaving with a busy status
 
-# command line: exit status when the GPU is busy.  {BIN} the fake renderer, {DIR} its folder, {OUT} a new folder, {GLTF} a file.
+# command line: exit status when the GPU is busy.  {BIN} the fake renderer, {DIR} its folder, {OUT} a new folder.
 RUNNERS = {
     "f7_f8_check.py --build {DIR} --out {OUT}": 1,
     "f9_check.py --build {DIR} --out {OUT} --only native-bench1": 1,
     "f10_f12_check.py --app {BIN} --output {OUT} --run --only f11_brute": 1,
     "f13_f14_check.py --binary {BIN} --out {OUT} --run --only mirror-ssr --source-root {DIR}": 1,
     "f13_ao_temporal_check.py --binary {BIN} --out {OUT} --run --source-root {DIR}": 1,
+    "f15_aniso_lobe_check.py --run --binary {BIN} --out {OUT}": WAITS,
     "f15_check.py --run --binary {BIN} --out {OUT} --only base-grid-sun": 4,
     "f15_chess_check.py --run --binary {BIN} --out {OUT} --gltf {GLTF}": 4,
+    "f15_chess_validate.py run {OUT} {BIN} --gltf {GLTF}": WAITS,
     "f15_clip_check.py --run --binary {BIN} --out {OUT} --only adapt-off": 3,
     "f15_corpus.py --run --binary {BIN} --out {OUT} --corpus {CORPUS} --only ToyCar": 4,
     "f15_costs.py run --binary {BIN} --out {OUT} --gltf {GLTF} --rest 0": 4,
@@ -38,15 +41,33 @@ RUNNERS = {
     "f15_encoding_check.py --binary {BIN} --out {OUT}": WAITS,
     "f15_export_manifests.py --binary {BIN} --out {OUT} --corpus {CORPUS} --only chess-shadow": 3,
     "f15_gi_environment_check.py --binary {BIN} --out {OUT}": WAITS,
+    "f15_gi_glass_shadow_check.py --run --binary {BIN} --out {OUT}": WAITS,
     "f15_glass_receiver_check.py --run --binary {BIN} --out {OUT}": 4,
     "f15_layers_archive.py harvest --binary {BIN} --out {OUT}": 3,
+    "f15_lobe_guide_coplanar_check.py run {OUT} {BIN}": WAITS,
     "f15_permutations.py harvest --binary {BIN} --out {OUT} --only chess:chess-shadow": 3,
     "f15_reactive_check.py --run --binary {BIN} --out {OUT}": 3,
+    "f15_reflection_bounce_check.py --binary {BIN} --out {OUT}": WAITS,
     "f15_residue_check.py --binary {BIN} --out {OUT}": WAITS,
     "f15_shadowed_hit_check.py --binary {BIN} --out {OUT}": WAITS,
+    "f15_spot_falloff_check.py run {OUT} {BIN}": WAITS,
+    "f15_spot_falloff_check.py arms-run {OUT} {BIN}": WAITS,
+    "f15_texture_transform_check.py --run --binary {BIN} --out {OUT}": WAITS,
+    "f15_texture_transform_layers.py --run --binary {BIN} --out {OUT}": WAITS,
+    "f15_texture_transform_secondary.py --run --binary {BIN} --out {OUT}": WAITS,
     "f15_thin_gi_back_check.py --run --binary {BIN} --out {OUT}": 4,
     "f15_transport_check.py masked --binary {BIN} --out {OUT}": WAITS,
+    "f15_unlit_gi_check.py run {OUT} {BIN}": WAITS,
+    "f15_unlit_lights_check.py run {OUT} {BIN}": WAITS,
+    "f15_vertex_color_check.py run {OUT} {BIN}": WAITS,
+    "f15_vertex_color_secondary.py --run --binary {BIN} --out {OUT}": WAITS,
     "f15_walk_clip_check.py --run --binary {BIN} --out {OUT}": 4,
+    "f16_check.py --run --only oit-planes-4 --binary {BIN} --out {OUT}": 4,
+    "f16_clip_check.py --run --only blend --binary {BIN} --out {OUT}": 4,
+    "f9_bench.py --suite tlas --build {DIR} --out {OUT}": WAITS,
+    "graph_select.py --app {BIN} --candidates {PLANS} --scenarios 0 --work {OUT}": WAITS,
+    "metalfx_isolation_bench.py --build {DIR} --out {OUT}": WAITS,
+    "metalfx_lifetime_check.py --build {DIR} --out {OUT}": WAITS,
     "overflow_check.py f15_subsurface_overflow_check {BIN} {OUT}": 3,
 }
 ONE_JOB_PER_HOLD = ("f13_ao_temporal_check.py", "f15_corpus.py")  # the others look for GPU processes again before each job
@@ -82,9 +103,12 @@ class Machine:
         for model in ("ToyCar", "ABeautifulGame"):
             (corpus / model / "glTF").mkdir(parents=True)
             (corpus / model / "glTF" / f"{model}.gltf").write_text("{}")
+        plans = folder / "plans"
+        plans.mkdir()
+        (plans / "plans_0.json").write_text('{"plans": [{"family": "scenario:deferred:x:v1:x"}]}')
         self.log, self.heavy = folder / "runner.log", folder / "heavy"
         self.words = {"{BIN}": str(renderer), "{DIR}": str(renderer.parent), "{OUT}": str(folder / "out"), "{GLTF}": str(gltf),
-                      "{CORPUS}": str(corpus)}
+                      "{CORPUS}": str(corpus), "{PLANS}": str(plans)}
         self.env = {k: v for k, v in os.environ.items() if k not in ("F16_HEAVY_LOCK_WEIGHT", "PHOSPHOR_GPU_LOCK_HELD")}
         self.env.update(F16_GPU_LOCK_FILE=str(self.lock), F16_GPU_LOCK_PS_FILE=str(self.ps), F16_GPU_LOCK_POLL="0.05",
                         KHRONOS_CORPUS_DIR=str(corpus))
@@ -195,6 +219,20 @@ class Runners(unittest.TestCase):
                 starts, _, text = self.several_cases(tool, lambda machine: machine.ps.write_text("4242 1 /elsewhere/phosphor\n"))
                 self.assertEqual(starts, 1)
                 self.assertIn("4242:phosphor", text)
+
+    def test_the_reload_check_holds_the_lock_while_the_renderer_runs(self):
+        """Its command line needs a Release build."""
+        machine = self.machine()
+
+        def renderer(_, log, **__):
+            log.write_text("")
+            with machine.lock.open("a+") as other, self.assertRaises(BlockingIOError):
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return {"passed": True, "failures": []}
+
+        with (mock.patch.dict(os.environ, machine.env, clear=True), mock.patch.object(rt_archive_reload_check, "run_checked", renderer),
+              contextlib.redirect_stdout(io.StringIO())):
+            rt_archive_reload_check.run_case("positive", ["phosphor"], machine.lock.parent, {}, {}, 1, False)
 
 
 if __name__ == "__main__":

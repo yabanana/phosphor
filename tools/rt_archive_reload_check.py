@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F9 Release check: Compiler lookupArchives must not hide a changed alpha function.
 
-Run explicitly on the Mac, with no other GPU workload:
+Run explicitly on the Mac:
   mise exec -- python3 tools/rt_archive_reload_check.py \
       --build build/release --out build/f9-validation/archive-reload
 
@@ -31,6 +31,7 @@ import sys
 import tempfile
 import time
 
+import gpu_lock
 from run_checked import run_checked, scrub_allowed_error_lines
 
 
@@ -185,9 +186,10 @@ def run_case(name: str, command: list[str], out: Path, env: dict[str, str], immu
     log = out / f'{name}.log'
     report_path = out / f'{name}.json'
     command = [*command, '--report', str(report_path), '--capture', str(out / f'{name}.png')]
-    status = run_checked(command, log, expected=int(negative), timeout=timeout, env=env,
-                         required=(r'^HOT-RELOAD .*\| PASS$', SUMMARY),
-                         allowed_error_lines=ALLOWED_ERROR_LINES)
+    with gpu_lock.hold():
+        status = run_checked(command, log, expected=int(negative), timeout=timeout, env=env,
+                             required=(r'^HOT-RELOAD .*\| PASS$', SUMMARY),
+                             allowed_error_lines=ALLOWED_ERROR_LINES)
     report = json.loads(report_path.read_text()) if report_path.is_file() else {}
     errors = list(status['failures']) + assess(log.read_text(errors='replace'), report, negative)
     assert_unchanged(immutable)

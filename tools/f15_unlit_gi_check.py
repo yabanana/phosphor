@@ -10,8 +10,8 @@ lights nothing: the settled DDGI of two runs of the same scene differs by less, 
 be above 0.05 (the control: the emissive twin does light the wall, so the patch can see a panel emission at all).  `none'` is a second capture of
 the dark twin (the noise floor of the settled GI).
 
-  python3 "$H/gpulock.py" python3 -I tools/f15_unlit_gi_check.py run OUTDIR [BINARY]
-  python3 "$H/gpulock.py" python3 -I tools/f15_unlit_gi_check.py validate OUTDIR [BINARY]   (the unlit scene under API + shader validation: no message)
+  python3 -I tools/f15_unlit_gi_check.py run OUTDIR [BINARY]
+  python3 -I tools/f15_unlit_gi_check.py validate OUTDIR [BINARY]   (the unlit scene under API + shader validation: no message)
 """
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f15_unlit_lights_check as base  # noqa: E402
+import gpu_lock  # noqa: E402
 import pfm  # noqa: E402
 
 RES = (1280, 720)
@@ -89,7 +90,7 @@ def capture(binary, scene_path, folder, name, validation=False):
         env.update({"MTL_DEBUG_LAYER": "1", "MTL_SHADER_VALIDATION": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"})
         cmd.append("--no-pipeline-archive")
     log = folder / f"{name}.log"
-    with log.open("w") as f:
+    with gpu_lock.hold(), log.open("w") as f:
         code = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=900).returncode
     return code, log.read_text(errors="replace")
 

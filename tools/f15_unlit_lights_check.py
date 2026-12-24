@@ -2,7 +2,7 @@
 """F15 closure (loader-misc): GPU fixtures of KHR_materials_unlit and KHR_lights_punctual, with their negative controls.
 
   python3 -I tools/f15_unlit_lights_check.py gen OUTDIR          write the glTF fixtures (no GPU)
-  python3 "$H/gpulock.py" python3 -I tools/f15_unlit_lights_check.py run  OUTDIR BINARY    capture every case (GPU, serial) and verify
+  python3 -I tools/f15_unlit_lights_check.py run  OUTDIR BINARY    capture every case (GPU, serial) and verify
   python3 -I tools/f15_unlit_lights_check.py verify OUTDIR       re-verify the captures of a previous run (CPU only)
 
 Criteria are fixed from independent facts before any capture is compared:
@@ -37,6 +37,7 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+import gpu_lock  # noqa: E402
 import pfm  # noqa: E402
 RES = (1280, 720)
 BASE = 0.8
@@ -206,7 +207,7 @@ def capture(binary, scene, folder, name, rig):
     env = {k: v for k, v in os.environ.items() if k not in ("MTL_SHADER_VALIDATION",)}
     env["MTL_DEBUG_LAYER"] = "1"
     env["MTL_DEBUG_LAYER_WARNING_MODE"] = "nslog"
-    with log.open("w") as f:
+    with gpu_lock.hold(), log.open("w") as f:
         code = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=300).returncode
     text = log.read_text(errors="replace")
     return code, text
