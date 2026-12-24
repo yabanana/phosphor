@@ -102,7 +102,6 @@ kernel void clouds_temporal(constant GPUCloudParams& p [[buffer(0)]],device GPUC
         // invisible: the position test still rejects (measured 2026-11-12).
         const bool edgeFault=p.corruption==VOLUME_CORRUPT_CLOUD_EDGE&&clip.w>0&&!(all(uv>=0)&&all(uv<1));
         if(clip.w>0&&(edgeFault||(all(uv>=0)&&all(uv<1)))){const uint2 at=min(uint2((edgeFault?fract(uv):uv)*float2(p.width,p.height)),uint2(p.width-1,p.height-1));GPUCloudHistory old=previous[at.y*p.width+at.x];
-            if(p.corruption==VOLUME_CORRUPT_HISTORY)old.generation^=1u;
             const bool identity=old.generation==p.generation;
             accepted=old.valid&&(identity||p.corruption==VOLUME_CORRUPT_HISTORY)&&
                 all(isfinite(float4(old.radiance[0],old.radiance[1],old.radiance[2],old.transmittance)))&&
