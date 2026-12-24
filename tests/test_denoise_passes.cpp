@@ -239,13 +239,13 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
         LaunchOptions options = everySignal();
         if (sequence % 2) options.ao = AoMode::Off; // without AO the diffuse signals are filtered one by one
         Rig                                                rig(options);
-        std::array<std::array<std::optional<Seen>, 4>, 2>  seen{};
+        std::array<std::array<std::optional<Seen>, 4>, HistoryRegistry::MaxViews> seen{};
         std::array<u32, 4>                                 storage{}, capacity{};
         bool                                               endpoint = false;
         u64                                                resets = 0; // of every view, while a frame draws and cuts one
         for (u32 i = 0; i < 40; ++i) {
             auto& f = rig.frame;
-            f.view  = below(3) == 0;
+            f.view  = below(3) ? 0 : below(HistoryRegistry::MaxViews);
             f.cut = f.reset = false;
             switch (below(2) ? Keep : Event(below(Events))) {
             case Cut: f.cut = true; break;
