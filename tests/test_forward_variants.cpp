@@ -3,6 +3,7 @@
 #include "pipeline/forward_variants.generated.h"
 #include "pipeline/forward_variants.h"
 #include "renderer/gpu_types.h"
+#include "support/pipeline_controls.h"
 
 #include <set>
 #include <string>
@@ -195,14 +196,13 @@ TEST_CASE("the material module decides which scenes shade with the exact-maths k
     for (const Row& row : rows) {
         CAPTURE(row.featureless);
         CAPTURE(row.features);
-        setMaterialModule(row.module);
+        const test::ModuleGuard guard(row.module);
         CHECK(inExactModuleIfAllScenes(resolve).functions[0] == row.featureless);
         CHECK(inExactModuleIfAllScenes(clear).functions[0] == "visibility_clear");
         CHECK(servedDesc(resolve, MATERIAL_FEATURE_SHEEN).functions[0] == row.features);
         CHECK(servedDesc(resolve, FEATURE_UNION_DECALS).functions[0] == row.decals);
         CHECK(servedDesc(resolve, MATERIAL_FEATURE_SHEEN | FEATURE_UNION_DECALS).functions[0] == row.featureDecals);
     }
-    setMaterialModule(MaterialModule::Exact);
 }
 
 // F16 (ticket 02): the reserved constants TRANSPARENCY (28) and DECALS (29); not axes, 30 stays free.

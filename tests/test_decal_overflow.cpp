@@ -16,6 +16,7 @@
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
 #include "testbench/scenario_catalogue.h"
+#include "support/pipeline_controls.h"
 
 #include <doctest/doctest.h>
 
@@ -191,14 +192,7 @@ TEST_CASE("F16 38c O1: withDecals still throws for everything that is not an ind
 namespace {
 
 using pipe::forward::MaterialModule;
-
-// The module is process-wide: set in the constructor, the product's back in the destructor.
-struct ModuleGuard {
-    explicit ModuleGuard(MaterialModule module) { pipe::forward::setMaterialModule(module); }
-    ModuleGuard(const ModuleGuard&) = delete;
-    ModuleGuard& operator=(const ModuleGuard&) = delete;
-    ~ModuleGuard() { pipe::forward::setMaterialModule(MaterialModule::Exact); }
-};
+using test::ModuleGuard;
 
 // The expected constants of a served fallback, typed from the ticket: 23 = sss, 22 = lobes, 26, 27, 29 in that order.
 std::vector<pipe::FunctionConstant> expectedFallbackConstants(u32 sss, u32 mask) {

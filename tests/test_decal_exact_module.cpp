@@ -18,6 +18,7 @@
 #include "testbench/decal_validation.h"
 #include "testbench/scenario_catalogue.h"
 #include "support/decal_constant_path.h"
+#include "support/pipeline_controls.h"
 
 #include <doctest/doctest.h>
 #include <json.hpp>
@@ -53,14 +54,7 @@ pipe::PipelineDesc computeDesc(const std::string& name) {
 }
 
 using pipe::forward::MaterialModule;
-
-// The module is process-wide: set in the constructor, the product's back in the destructor.
-struct ModuleGuard {
-    explicit ModuleGuard(MaterialModule module) { pipe::forward::setMaterialModule(module); }
-    ModuleGuard(const ModuleGuard&) = delete;
-    ModuleGuard& operator=(const ModuleGuard&) = delete;
-    ~ModuleGuard() { pipe::forward::setMaterialModule(MaterialModule::Exact); }
-};
+using test::ModuleGuard;
 
 bool sameDesc(const pipe::PipelineDesc& a, const pipe::PipelineDesc& b) {
     return pipe::canonicalString(a) == pipe::canonicalString(b) && a.label == b.label;

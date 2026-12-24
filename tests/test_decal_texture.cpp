@@ -20,6 +20,7 @@
 #include "testbench/decal_validation.h"
 #include "testbench/scenario_catalogue.h"
 #include "support/decal_constant_path.h"
+#include "support/pipeline_controls.h"
 
 #include <doctest/doctest.h>
 
@@ -1049,14 +1050,7 @@ TEST_CASE("F16 39 T11: the hook, the texture file and the maths headers hold the
 
 namespace {
 
-// Sets the test-only control and removes it when the scope ends.
-class DecalCorruptionGuard {
-public:
-    explicit DecalCorruptionGuard(u32 corrupt) { pipe::forward::setDecalCorruption(corrupt); }
-    ~DecalCorruptionGuard() { pipe::forward::setDecalCorruption(DECAL_CORRUPT_NONE); }
-    DecalCorruptionGuard(const DecalCorruptionGuard&) = delete;
-    DecalCorruptionGuard& operator=(const DecalCorruptionGuard&) = delete;
-};
+using test::DecalCorruptionGuard;
 
 pipe::PipelineDesc computeDesc(const std::string& name) {
     pipe::PipelineDesc d;
