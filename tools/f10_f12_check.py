@@ -42,6 +42,8 @@ def jobs(app, out, frames=64):
     add('f10_offscreen_caster', ['--bench','6','--lighting-scene','offscreen-caster','--shadows','csm'], frame=frames-1)
     add('f10_indexed_floor', ['--bench','6','--lighting-scene','offscreen-caster','--shadows','csm','--force-family','apple9'], frame=frames-1)
     add('f10_caster_negative', ['--bench','6','--lighting-scene','offscreen-caster','--shadows','csm','--debug-lighting-corrupt','caster'], True)
+    # The caster moves on every frame from 32 to 63.
+    add('f10_moving_caster', ['--bench','6','--lighting-scene','motion-rest','--shadows','csm'], frame=frames-1)
     add('f10_solar_bias', ['--bench','6','--lighting-scene','shadow-bias','--shadows','rt','--contact-shadows','on'], frame=frames-1)
     add('f10_solar_bias_negative', ['--bench','6','--lighting-scene','shadow-bias','--shadows','rt','--contact-shadows','on','--debug-lighting-corrupt','bias'], frame=frames-1,
         quality_control={'kind':'image_oracle_negative','positive_job':'f10_solar_bias',
