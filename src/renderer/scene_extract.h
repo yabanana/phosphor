@@ -61,7 +61,7 @@ GPUMaterial toGPUMaterial(const MaterialComponent& material);
 void extractLights(const ECS& ecs, std::vector<GPULight>& out);
 
 /// Lights that extractLights cannot place as authored: under a parent or a motion, which only instances follow, or
-/// with a matrix that leaves no forward direction.
+/// a directional or spot light with a matrix that leaves no forward direction.
 u32 unsupportedLights(const ECS& ecs);
 
 /// F16 ticket 14a: the light list of the lit transparent fragments (at most `limit` local lights, unshadowed).  Returns false when

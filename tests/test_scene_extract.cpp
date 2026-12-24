@@ -317,6 +317,18 @@ TEST_CASE("rf.90.unsupported_lights_are_counted") {
     CHECK(unsupportedLights(ecs) == 3);
 }
 
+TEST_CASE("a point light needs no direction") {
+    ECS ecs;
+    const EntityID e = ecs.createEntity();
+    ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = {4.0f, 5.0f, 6.0f}, .scale = {1.0f, 1.0f, 0.0f}}.matrix()});
+    ecs.addComponent(e, LightComponent{.type = LightType::Point});
+    std::vector<GPULight> lights;
+    extractLights(ecs, lights);
+    REQUIRE(lights.size() == 1);
+    CHECK(glm::vec3(lights[0].position[0], lights[0].position[1], lights[0].position[2]) == glm::vec3(4.0f, 5.0f, 6.0f));
+    CHECK(unsupportedLights(ecs) == 0);
+}
+
 TEST_CASE("procedural materials start opaque and opt into alpha test") {
     MaterialComponent material;
     CHECK(material.alphaCutoff == 0.0f);

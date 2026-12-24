@@ -83,9 +83,11 @@ u32 unsupportedLights(const ECS& ecs) {
     const auto& hierarchies = ecs.getArray<HierarchyComponent>();
     const auto& motions     = ecs.getArray<MotionComponent>();
     u32 count = 0;
-    for (const EntityID entity : ecs.getArray<LightComponent>().entities()) {
+    const auto& lights = ecs.getArray<LightComponent>();
+    for (const EntityID entity : lights.entities()) {
         const TransformComponent* xform = transforms.tryGet(entity);
-        if (hierarchies.has(entity) || motions.has(entity) || (xform && !lightDirection(xform->worldMatrix))) ++count;
+        const bool aimed = lights.get(entity).type != LightType::Point;
+        if (hierarchies.has(entity) || motions.has(entity) || (aimed && xform && !lightDirection(xform->worldMatrix))) ++count;
     }
     return count;
 }
