@@ -129,6 +129,19 @@ class ReportReaders(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("| 2 ± 1 (50%) | - |", result.stdout)
 
+    def test_the_table_of_one_report_tells_null_from_absent(self):
+        report = reports()[1]
+        report["fps"] = None
+        del report["gpu_pass_sum_ms"]
+        for metric, field in (("frame_ms", "mean"), ("cpu_ms", "p99"), ("wait_ms", "p99"), ("passes.Forward.gpu_ms", "max")):
+            null(report, metric, field)
+        path = self.root / "report.json"
+        path.write_text(json.dumps(report))
+        printed = subprocess.run(["python3", "-I", str(TOOLS / "perf_table.py"), "report", str(path)], capture_output=True, text=True,
+                                 check=True).stdout
+        self.assertIn("| null | null | 2 (-, null) | 2 (-, 4) | 0 (null) | - |", printed)
+        self.assertIn("| Forward | - | no | 2 | 4 | null | - |", printed)
+
 
 if __name__ == "__main__":
     unittest.main()
