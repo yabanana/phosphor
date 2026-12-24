@@ -879,6 +879,36 @@ TEST_CASE("rf.19.gltf-refuses-file") {
     CHECK(ecs.entityCount() == 0);
 }
 
+TEST_CASE("rf.sc02.index_out_of_range: a mesh or a material that does not exist is skipped, like a missing node") {
+    bool material = false;
+    SUBCASE("mesh") {}
+    SUBCASE("material") { material = true; }
+    for (const int bad : {1, 2, 1'000'000'000}) { // the file has one mesh and one material
+        CAPTURE(bad);
+        FullQuad quad;
+        if (!material) {
+            quad.model["nodes"] = {{{"mesh", 0}}, {{"mesh", bad}, {"children", {2}}}, {{"mesh", 0}}};
+            quad.model["scenes"][0]["nodes"] = {0, 1};
+        } else {
+            quad.model["materials"] = {{{"pbrMetallicRoughness", {{"baseColorFactor", {0, 1, 0, 1}}}}}};
+            json& primitives = quad.model["meshes"][0]["primitives"];
+            primitives.push_back(primitives[0]);
+            primitives[1]["material"] = bad; // the implicit default, as for primitives[0]
+        }
+        const auto path = std::filesystem::temp_directory_path() / "phosphor_index_out_of_range.gltf";
+        { std::ofstream(path) << quad.model; }
+        GpuScene scene;
+        NullTextureManager textures;
+        textures.createDefaultTextures();
+        ECS ecs;
+        CHECK(refusalOf(path, scene, textures, ecs) == "");
+        std::filesystem::remove(path);
+        CHECK(ecs.entityCount() == 2);
+        REQUIRE(scene.materials().size() == 1);
+        CHECK(scene.materials()[0].baseColor[0] == 1.0f);
+    }
+}
+
 TEST_CASE("rf.11.node_cycle") {
     FullQuad quad;
     quad.model["nodes"] = {{{"mesh", 0}, {"children", {1, 7}}}, {{"mesh", 0}, {"children", {0}}}};

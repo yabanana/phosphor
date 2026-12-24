@@ -32,6 +32,13 @@ namespace phosphor {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/// The element that a glTF index names, nullptr when the file has none (-1 is tinygltf's "absent").
+template <typename T>
+static const T* elementAt(const std::vector<T>& list, int index) {
+    const auto at = static_cast<size_t>(index); // a negative index wraps past the end
+    return at < list.size() ? &list[at] : nullptr;
+}
+
 struct AccessorView {
     const tinygltf::Accessor& accessor;
     const u8* data; // first element
@@ -40,11 +47,12 @@ struct AccessorView {
 
 /// The accessor and where its elements are, once all of them are known to lie inside their buffer.
 static std::optional<AccessorView> viewAccessor(const tinygltf::Model& model, int index, std::string& problem) {
-    if (index < 0 || static_cast<size_t>(index) >= model.accessors.size()) {
+    const tinygltf::Accessor* found = elementAt(model.accessors, index);
+    if (!found) {
         problem = "accessor index out of range";
         return std::nullopt;
     }
-    const auto& accessor = model.accessors[static_cast<size_t>(index)];
+    const tinygltf::Accessor& accessor = *found;
     const int componentSize = tinygltf::GetComponentSizeInBytes(static_cast<u32>(accessor.componentType));
     const int components = tinygltf::GetNumComponentsInType(static_cast<u32>(accessor.type));
     if (componentSize <= 0 || components <= 0) {
@@ -55,27 +63,23 @@ static std::optional<AccessorView> viewAccessor(const tinygltf::Model& model, in
         problem = "sparse accessor not supported";
         return std::nullopt;
     }
-    if (accessor.bufferView < 0 || static_cast<size_t>(accessor.bufferView) >= model.bufferViews.size()) {
-        problem = "no buffer view";
+    const tinygltf::BufferView* view = elementAt(model.bufferViews, accessor.bufferView);
+    const tinygltf::Buffer* buffer = view ? elementAt(model.buffers, view->buffer) : nullptr;
+    if (!buffer) {
+        problem = "no buffer view, or one without a buffer";
         return std::nullopt;
     }
-    const auto& view = model.bufferViews[static_cast<size_t>(accessor.bufferView)];
-    if (view.buffer < 0 || static_cast<size_t>(view.buffer) >= model.buffers.size()) {
-        problem = "buffer view without a buffer";
-        return std::nullopt;
-    }
-    const auto& bytes = model.buffers[static_cast<size_t>(view.buffer)].data;
     const size_t element = static_cast<size_t>(componentSize) * static_cast<size_t>(components);
-    const size_t stride = view.byteStride ? view.byteStride : element;
+    const size_t stride = view->byteStride ? view->byteStride : element;
     // Subtractions and a division, so that no value from the file can wrap the arithmetic.
-    const size_t size = bytes.size();
-    const bool startsInside = view.byteOffset <= size && accessor.byteOffset <= size - view.byteOffset;
-    const size_t available = startsInside ? size - view.byteOffset - accessor.byteOffset : 0;
+    const size_t size = buffer->data.size();
+    const bool startsInside = view->byteOffset <= size && accessor.byteOffset <= size - view->byteOffset;
+    const size_t available = startsInside ? size - view->byteOffset - accessor.byteOffset : 0;
     if (accessor.count == 0 || element > available || accessor.count - 1 > (available - element) / stride) {
         problem = "empty or reading outside its buffer";
         return std::nullopt;
     }
-    return AccessorView{accessor, bytes.data() + view.byteOffset + accessor.byteOffset, stride};
+    return AccessorView{accessor, buffer->data.data() + view->byteOffset + accessor.byteOffset, stride};
 }
 
 /// Whether an attribute may be stored as normalised unsigned byte or short besides float.
@@ -288,29 +292,33 @@ void GltfLoader::processNode(const tinygltf::Model& model,
                               glm::mat4 parentTransform,
                               std::vector<bool>& visited) {
     // glTF nodes form strict trees: an index met twice is a second parent or a cycle.
-    const auto index = static_cast<size_t>(nodeIndex); // a negative index wraps past the end
-    if (index >= model.nodes.size() || visited[index]) {
+    const tinygltf::Node* found = elementAt(model.nodes, nodeIndex);
+    if (!found || visited[static_cast<size_t>(nodeIndex)]) {
         LOG_WARN("glTF node %d skipped: out of range or already visited", nodeIndex);
         return;
     }
-    visited[index] = true;
-    const tinygltf::Node& node = model.nodes[index];
+    visited[static_cast<size_t>(nodeIndex)] = true;
+    const tinygltf::Node& node = *found;
 
     glm::mat4 localTransform = nodeTransform(node);
     glm::mat4 worldTransform = parentTransform * localTransform;
 
     // A draw has one material: keep each glTF primitive separate. Nodes
     // referencing the same mesh reuse the per-primitive geometry cache.
-    if (node.mesh >= 0) {
-        const auto& mesh = model.meshes.at(static_cast<size_t>(node.mesh));
-        for (size_t p = 0; p < mesh.primitives.size(); ++p) {
+    const tinygltf::Mesh* mesh = elementAt(model.meshes, node.mesh);
+    if (!mesh && node.mesh != -1)
+        LOG_WARN("glTF node '%s' references mesh %d which does not exist", node.name.c_str(), node.mesh);
+    if (mesh) {
+        for (size_t p = 0; p < mesh->primitives.size(); ++p) {
             const MeshHandle handle = processPrimitive(model, node.mesh, p);
             if (handle == INVALID_MESH_HANDLE) continue;
-            const int material = mesh.primitives[p].material;
+            const int material = mesh->primitives[p].material;
             u32 materialIndex;
-            if (material >= 0) {
-                materialIndex = processMaterial(model, model.materials.at(static_cast<size_t>(material)));
+            if (const tinygltf::Material* explicitMaterial = elementAt(model.materials, material)) {
+                materialIndex = processMaterial(model, *explicitMaterial);
             } else {
+                if (material != -1)
+                    LOG_WARN("Mesh '%s': material %d does not exist, the default one is used", mesh->name.c_str(), material);
                 // The implicit glTF default must not alias an unrelated
                 // explicit material at index zero.
                 constexpr int defaultKey = -1;
@@ -331,11 +339,12 @@ void GltfLoader::processNode(const tinygltf::Model& model,
     }
 
     // KHR_lights_punctual: the light sits at the node origin and shines along its local -Z (extractLights).
-    if (importLights_ && node.light >= 0) {
-        if (node.light >= static_cast<int>(model.lights.size())) {
+    if (importLights_ && node.light != -1) {
+        const tinygltf::Light* light = elementAt(model.lights, node.light);
+        if (!light) {
             LOG_WARN("glTF node '%s' references light %d which does not exist", node.name.c_str(), node.light);
         } else {
-            const auto converted = convertPunctualLight(model.lights[static_cast<size_t>(node.light)], photometricToEngine_);
+            const auto converted = convertPunctualLight(*light, photometricToEngine_);
             for (const std::string& w : converted.warnings) LOG_WARN("glTF node '%s': %s", node.name.c_str(), w.c_str());
             if (converted.valid) {
                 if (converted.light.type == LightType::Spot && !spotFalloffNoted_) {
@@ -555,24 +564,16 @@ static std::vector<u8> toUnorm8(const std::vector<u8>& bytes) {
 u32 GltfLoader::processTexture(const tinygltf::Model& model, int textureIndex,
                                 bool sRGB) {
     // Unresolvable textures (index out of range, no image that tinygltf could decode) are "no texture".
-    if (textureIndex < 0 || textureIndex >= static_cast<int>(model.textures.size())) {
-        return INVALID_TEXTURE_INDEX;
-    }
+    const tinygltf::Texture* texture = elementAt(model.textures, textureIndex);
+    const tinygltf::Image* found = texture ? elementAt(model.images, texture->source) : nullptr;
+    if (!found || found->image.empty()) return INVALID_TEXTURE_INDEX;
+    const tinygltf::Image& image = *found;
 
     const u64 key = (static_cast<u64>(textureIndex) << 1) | (sRGB ? 1u : 0u);
     auto it = textureCache_.find(key);
     if (it != textureCache_.end()) {
         return it->second;
     }
-
-    const auto& tex = model.textures[static_cast<size_t>(textureIndex)];
-    if (tex.source < 0 || tex.source >= static_cast<int>(model.images.size())) {
-        return INVALID_TEXTURE_INDEX;
-    }
-
-    const auto& image = model.images[static_cast<size_t>(tex.source)];
-
-    if (image.image.empty()) return INVALID_TEXTURE_INDEX;
 
     const auto upload = [&](const std::vector<u8>& texels) {
         return textures_.loadTextureFromMemory(texels.data(), static_cast<u32>(image.width),
