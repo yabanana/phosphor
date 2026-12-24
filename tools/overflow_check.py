@@ -7,7 +7,7 @@ meshlet/visibility path draws.
 
 Each case runs its fixture as it is and once more with --debug-meshlets 1 --debug-meshlets-corrupt count, which draws every frame
 through the fallback; the meshlet self-check then fails by design (exit 1).  An image passes when every mean difference is at most
-LIMIT.  The words of EXTRA_ARGS go to both runs.  A case has the name of the script that the recorded F16 battery steps start; those
+LIMIT.  The words of EXTRA_ARGS end the command of both runs, so they win over the options of the case.  A case has the name of the script that the recorded F16 battery steps start; those
 steps also read the printed lines."""
 import argparse
 import math
@@ -153,7 +153,8 @@ def run(command, file, forced):
     gpu_lock.require_idle(file.stem)
     log = file.with_suffix(".log")
     with log.open("w") as output:
-        code = subprocess.run([*command, file, *(FORCED if forced else [])], stdout=output, stderr=subprocess.STDOUT).returncode
+        code = subprocess.run([*command, file, *(FORCED if forced else []), *os.environ.get("EXTRA_ARGS", "").split()],
+                              stdout=output, stderr=subprocess.STDOUT).returncode
     text = log.read_text(errors="replace")
     draws = re.findall(r"fallbacks \d+ \(draws (\d+)\)", text)
     frames = re.findall(r"\| overflow frames (\d+) \|", text)
@@ -175,7 +176,7 @@ def main(argv=None):
         parser.error(f"{args.case} has one fixture")
     if not args.binary.is_file():
         parser.error(f"no renderer at {args.binary}")
-    command = [args.binary.resolve(), *os.environ.get("EXTRA_ARGS", "").split(), *options.format(scenario=args.scenario or scenario).split()]
+    command = [args.binary.resolve(), *options.format(scenario=args.scenario or scenario).split()]
     args.outdir.mkdir(parents=True, exist_ok=True)
     files = [args.outdir / (name + (".bin" if check is guide_check else ".pfm")) for name in ("normal", "overflow")]
     try:

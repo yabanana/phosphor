@@ -100,6 +100,15 @@ class OverflowCheck(unittest.TestCase):
         for run in ("normal", "overflow"):
             self.assertIn("--force-family\napple9\n", (self.root / f"{run}.arguments").read_text())
 
+    def test_the_extra_options_win_over_the_case(self):
+        """The renderer takes the last value of an option."""
+        self.prepare_images()
+        with mock.patch.dict(os.environ, EXTRA_ARGS="--reflections ssr"):
+            self.assertEqual(self.judge("f16_overflow_environment_check")[0], 0)
+        for run in ("normal", "overflow"):
+            words = (self.root / f"{run}.arguments").read_text().split()
+            self.assertEqual([words[k + 1] for k, word in enumerate(words) if word == "--reflections"][-1], "ssr")
+
     def test_the_limit_is_two_thousandths(self):
         for case in IMAGES:
             for sign in (1, -1):
