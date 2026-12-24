@@ -42,17 +42,18 @@ class Rig final : rg::PassContext {
         encoder_.run = [this](const std::string& kernel, const MTL4::ArgumentTable& t, MTL::Size groups, MTL::Size group) {
             dispatch(kernel, t, groups, group);
         };
-        frame.width = frame.height = frame.backingWidth = frame.backingHeight = 8;
+        frame.width = frame.backingWidth = 8;
+        frame.height = frame.backingHeight = 12; // not a whole number of tiles
         frame.unjitteredVP[0] = 1;
     }
     ShadowPasses::Frame        frame;
     DenoisePasses::FrameInputs inputs{.revisions = {1, 1, 1, 1}, .localLights = true, .lobeFeatures = 0, .lobeGuide = false, .softChange = false};
     DenoisePasses              passes;
 
-    std::map<u32, std::vector<std::string>> strides; // the filter kernels of each signal in the last frame
+    std::map<u32, std::vector<std::string>> filters; // the a-trous kernels of each signal in the last frame
 
     std::map<u32, Read> draw() {
-        strides.clear();
+        filters.clear();
         frame.slot = u32(frame.index % METAL_FRAMES_IN_FLIGHT);
         const glm::mat4 view = glm::lookAt(eye(), glm::vec3(0), glm::vec3(0, 1, 0));
         std::memcpy(frame.constants.view, &view, sizeof view);
@@ -69,15 +70,24 @@ class Rig final : rg::PassContext {
         context_.uploads.clear();
         return std::exchange(reads_, {});
     }
-    // Whether the signal handed back to be composed is the output of its last a-trous stride.
-    [[nodiscard]] bool filtered(u32 sig) const {
-        const u32         resource = signals_[sig].resource;
-        const std::string name = graph_.resources()[resource].name, number = std::to_string(sig);
-        return (name.starts_with("F13 filtered signal " + number) || name == "F13 filtered diffuse " + number) &&
-               std::ranges::none_of(graph_.passes(), [&](const rg::PassNode& pass) {
-                   return pass.name.find("atrous") != std::string::npos &&
-                          std::ranges::any_of(pass.reads, [&](const rg::Access& access) { return access.resource == resource; });
-               });
+    // The a-trous strides between the temporal pass of a signal and the texture handed back to be composed; 0 when it came back as it was.
+    [[nodiscard]] u32 strides(u32 sig) const {
+        const std::string number = std::to_string(sig), temporal = "F13 temporal signal " + number, filtered = "F13 filtered signal " + number;
+        u32               resource = signals_[sig].resource;
+        for (u32 count = 0;; ++count) {
+            const auto writer = std::ranges::find_if(graph_.passes(), [&](const rg::PassNode& pass) {
+                return std::ranges::find(pass.writes, resource, &rg::Access::resource) != pass.writes.end();
+            });
+            const std::string& name = graph_.resources()[resource].name;
+            if (writer == graph_.passes().end() || name == temporal) return count;
+            CHECK((name.starts_with(filtered) || name == "F13 filtered diffuse " + number)); // one pass filters all the diffuse signals
+            const auto input = std::ranges::find_if(writer->reads, [&](const rg::Access& access) {
+                const std::string& read = graph_.resources()[access.resource].name;
+                return read == temporal || read.starts_with(filtered);
+            });
+            REQUIRE(input != writer->reads.end());
+            resource = input->resource;
+        }
     }
 
   private:
@@ -94,7 +104,16 @@ class Rig final : rg::PassContext {
         REQUIRE(graph_.errors().empty());
     }
     void dispatch(const std::string& kernel, const MTL4::ArgumentTable& t, MTL::Size groups, MTL::Size group) {
-        const auto& p = *reinterpret_cast<const GPUDenoiseParams*>(t.buffers[0]);
+        const auto& p        = *reinterpret_cast<const GPUDenoiseParams*>(t.buffers[0]);
+        const bool  temporal = kernel.starts_with("denoise_temporal"), specular = p.signal == DENOISE_SIGNAL_SPECULAR;
+        const bool  lobe     = specular && inputs.lobeGuide && inputs.lobeFeatures != 0;
+        if (temporal || kernel.starts_with("denoise_atrous")) {
+            CHECK(kernel.ends_with("_lobe") == lobe);
+            CHECK(t.buffers[1] == dummy_.gpuAddress());
+            if (specular) CHECK(t.buffers[3] == dummy_.gpuAddress());
+            if (lobe) CHECK(t.buffers[temporal ? 9 : 4] == dummy_.gpuAddress());
+            if (group.width == 1) CHECK(groups.width == p.width * p.height);
+        }
         for (const auto& [cached, stride] : {std::pair{"denoise_atrous_tile1", 1u}, {"denoise_atrous_tile2", 2u}, {"denoise_atrous_guide4", 4u}, {"denoise_atrous_diffuse4", 4u}}) {
             if (!kernel.starts_with(cached)) continue;
             CHECK(p.atrousStep == stride);
@@ -103,7 +122,7 @@ class Rig final : rg::PassContext {
             CHECK((groups.width * group.width >= p.width && (groups.width - 1) * group.width < p.width));
             CHECK((groups.height * group.height >= p.height && (groups.height - 1) * group.height < p.height));
         }
-        if (kernel.starts_with("denoise_atrous")) strides[p.signal].push_back(kernel);
+        if (kernel.starts_with("denoise_atrous")) filters[p.signal].push_back(kernel);
         if (kernel.starts_with("denoise_check")) {
             CHECK(words(t.buffers[3], 4)[0] == tag(0));
             CHECK(words(t.buffers[1], 4)[0] == tag(1));
@@ -112,12 +131,12 @@ class Rig final : rg::PassContext {
             counts[6]    = p.viewID;
             counts[7]    = p.frameIndex;
         }
-        if (!kernel.starts_with("denoise_temporal")) return;
+        if (!temporal) return;
         const auto&     row = p.currentViewDepthRow;
         const glm::vec3 point(3, 5, 7);
         CHECK(-(row[0] * point.x + row[1] * point.y + row[2] * point.z + row[3]) ==
               doctest::Approx(glm::dot(point - eye(), -glm::normalize(eye()))));
-        const bool endpoint = kernel.ends_with("_lobe") && (inputs.lobeFeatures & MATERIAL_FEATURE_TRANSMISSION);
+        const bool endpoint = lobe && (inputs.lobeFeatures & MATERIAL_FEATURE_TRANSMISSION);
         const bool added = reads_.emplace(p.signal, Read{(p.flags & DENOISE_RESET) != 0, (p.flags & DENOISE_STATIONARY) != 0,
                                                          (p.flags & DENOISE_SOFT_CHANGE) != 0, turnHistory(p, t, endpoint)}).second;
         CHECK(added);
@@ -184,7 +203,7 @@ TEST_CASE("the denoised signals are the ones the options and the local lights pr
     for (const auto gi : {GiMode::Off, GiMode::DDGI, GiMode::Cache, GiMode::ReSTIR}) for (const bool ddgiDenoise : {false, true})
     for (const auto reflections : {ReflectionMode::Off, ReflectionMode::SSR, ReflectionMode::RT, ReflectionMode::Probes})
     for (const auto ao : {AoMode::Off, AoMode::GTAO, AoMode::RTAO}) for (const bool lit : {false, true}) {
-        LaunchOptions options;
+        LaunchOptions options  = everySignal();
         options.directLighting = direct;
         options.gi             = gi;
         options.ddgiDenoise    = ddgiDenoise;
@@ -197,7 +216,7 @@ TEST_CASE("the denoised signals are the ones the options and the local lights pr
         CHECK(reads.contains(DENOISE_SIGNAL_GI) == (gi == GiMode::Cache || gi == GiMode::ReSTIR || (gi == GiMode::DDGI && ddgiDenoise)));
         CHECK(reads.contains(DENOISE_SIGNAL_SPECULAR) == (reflections != ReflectionMode::Off));
         CHECK(reads.contains(DENOISE_SIGNAL_AO) == (ao != AoMode::Off));
-        for (u32 sig = 0; sig < 4; ++sig) CHECK(rig.filtered(sig) == reads.contains(sig));
+        for (u32 sig = 0; sig < 4; ++sig) CHECK(rig.strides(sig) == (reads.contains(sig) ? 3 : 0));
     }
 }
 
@@ -246,7 +265,7 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
                 CAPTURE(i);
                 CAPTURE(sig);
                 REQUIRE(reads.contains(sig) == (sig == DENOISE_SIGNAL_DI ? rig.inputs.localLights : sig != DENOISE_SIGNAL_AO || sequence % 2 == 0));
-                CHECK(rig.filtered(sig) == reads.contains(sig));
+                CHECK(rig.strides(sig) == (reads.contains(sig) ? 3 : 0));
                 if (!reads.contains(sig)) continue;
                 const bool wantsEndpoint = sig == DENOISE_SIGNAL_SPECULAR && rig.inputs.lobeGuide && rig.inputs.lobeFeatures != 0;
                 if (pixels > capacity[sig] || (sig == DENOISE_SIGNAL_SPECULAR && wantsEndpoint != endpoint)) ++storage[sig];
@@ -302,23 +321,23 @@ TEST_CASE("the frames a history holds start again at one after a reset") {
 }
 
 TEST_CASE("the reference diagnostics filter the cached strides with the generic kernel") {
-    const auto strides = [&](const char* guide4, const char* all) {
+    const auto filters = [](const char* guide4, const char* all) {
         ::setenv("PHOSPHOR_DIAGNOSTIC_DENOISE_GUIDE4_REFERENCE", guide4, 1);
         ::setenv("PHOSPHOR_DIAGNOSTIC_DENOISE_REFERENCE", all, 1);
         Rig rig(everySignal());
         ::unsetenv("PHOSPHOR_DIAGNOSTIC_DENOISE_GUIDE4_REFERENCE");
         ::unsetenv("PHOSPHOR_DIAGNOSTIC_DENOISE_REFERENCE");
         (void)rig.draw();
-        return rig.strides;
+        return rig.filters;
     };
     using Kernels = std::vector<std::string>;
     const Kernels reference(3, "denoise_atrous");
-    CHECK(strides("0", "0")[DENOISE_SIGNAL_SPECULAR] == Kernels{"denoise_atrous_tile1", "denoise_atrous_tile2", "denoise_atrous_guide4"});
-    CHECK(strides("0", "0")[DENOISE_SIGNAL_GI] == Kernels{"denoise_atrous_tile1", "denoise_atrous_tile2", "denoise_atrous_diffuse4"});
+    CHECK(filters("0", "0")[DENOISE_SIGNAL_SPECULAR] == Kernels{"denoise_atrous_tile1", "denoise_atrous_tile2", "denoise_atrous_guide4"});
+    CHECK(filters("0", "0")[DENOISE_SIGNAL_GI] == Kernels{"denoise_atrous_tile1", "denoise_atrous_tile2", "denoise_atrous_diffuse4"});
     for (const u32 sig : {DENOISE_SIGNAL_DI, DENOISE_SIGNAL_GI, DENOISE_SIGNAL_SPECULAR, DENOISE_SIGNAL_AO}) {
-        CHECK(strides("1", "0")[sig] == Kernels{"denoise_atrous_tile1", "denoise_atrous_tile2", "denoise_atrous"});
-        CHECK(strides("0", "1")[sig] == reference);
-        CHECK(strides("1", "1")[sig] == reference);
+        CHECK(filters("1", "0")[sig] == Kernels{"denoise_atrous_tile1", "denoise_atrous_tile2", "denoise_atrous"});
+        CHECK(filters("0", "1")[sig] == reference);
+        CHECK(filters("1", "1")[sig] == reference);
     }
 }
 
