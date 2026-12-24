@@ -153,7 +153,6 @@ def run(args):
         return result.returncode
     with gpu_lock.hold(blocking=False):
         for mode in ("on", "off", "nogi"):
-            gpu_lock.require_idle()
             folder = out / mode
             folder.mkdir(parents=True, exist_ok=True)
             status = fc.capture(capture_command(binary, folder, mode, args.seed, gi_mode, path), folder / "engine.log", args.timeout)

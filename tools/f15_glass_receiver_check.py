@@ -459,10 +459,10 @@ def run(args, which):
         jobs = harvested
     with gpu_lock.hold(blocking=False):
         for key, command in jobs:
-            gpu_lock.require_idle()
             folder = out / key
             folder.mkdir(parents=True, exist_ok=True)
             if args.harvest:
+                gpu_lock.require_idle()
                 result = subprocess.run(command, stdout=open(args.harvest / key / "app.log", "w"), stderr=subprocess.STDOUT, timeout=args.timeout)
                 print(f"harvest {key}: exit {result.returncode}")
                 continue

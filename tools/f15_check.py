@@ -2374,8 +2374,9 @@ def seed_reference_from_cache(cache_folder, folder):
 
 
 def capture(command, log, timeout):
-    """One renderer process through run_checked (tests replace this)."""
+    """One renderer process through run_checked; GpuBusy when another GPU process runs."""
     from run_checked import run_checked
+    gpu_lock.require_idle()
     return run_checked(command, log, timeout=timeout)
 
 
@@ -2399,7 +2400,7 @@ def build_parser():
 
 
 def run_captures(parser, args, names, out, binary):
-    """Serial captures under the lock; the GPU guard runs before EVERY capture."""
+    """Serial captures under one hold of the GPU lock."""
     if not binary.is_file():
         parser.error("--run requires an existing compiled renderer; this runner never builds")
     folders = {n: out / n for n in names}
@@ -2408,7 +2409,6 @@ def run_captures(parser, args, names, out, binary):
             parser.error(f"{folder} is not empty: choose a new --out")
     with gpu_lock.hold(blocking=False):
         for position, n in enumerate(names):
-            gpu_lock.require_idle()
             folders[n].mkdir(parents=True, exist_ok=True)
             status = capture(capture_command(binary, n, folders[n], args.seed, args.engine_arg), folders[n] / "engine.log", args.timeout)
             if not status["passed"]:

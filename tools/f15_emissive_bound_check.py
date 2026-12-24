@@ -62,7 +62,6 @@ def main(argv=None):
         with gpu_lock.hold(blocking=False):
             for rt in (True, False):
                 folder = args.out / ("rt" if rt else "no-rt")
-                gpu_lock.require_idle()
                 folder.mkdir(parents=True, exist_ok=True)
                 status = fc.capture(command(args.binary, args.gltf, rt, args.resolution, folder / "report.json"), folder / "engine.log",
                                     args.timeout)

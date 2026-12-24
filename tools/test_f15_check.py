@@ -930,7 +930,7 @@ class RunnerLogic(unittest.TestCase):
             self.assertEqual(raised.exception.code, check.EXIT_USAGE)
 
     def run_with(self, tmp, argv, busy_sequence, captures):
-        """Run --run with the GPU guard and the capture replaced; returns (exit code, guard calls, capture names)."""
+        """Run --run with the GPU guard and the renderer replaced; returns (exit code, guard calls, capture names)."""
         binary = pathlib.Path(tmp) / "phosphor"
         binary.write_bytes(b"x")
         guard_calls = []
@@ -946,7 +946,7 @@ class RunnerLogic(unittest.TestCase):
             pathlib.Path(log).write_text(result.pop("log", "PIPELINES requests 3 | archive hits 3, misses 0 | fallbacks 0 (draws 0) | failures 0\n"))
             return result
 
-        with (private_lock(tmp), mock.patch.object(gpu_lock, "running_gpu_processes", guard), mock.patch.object(check, "capture", capture),
+        with (private_lock(tmp), mock.patch.object(gpu_lock, "running_gpu_processes", guard), mock.patch("run_checked.run_checked", capture),
               mock.patch.object(check.time, "sleep"), contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO())):
             code = check.main(["--run", "--binary", str(binary), "--out", str(pathlib.Path(tmp) / "o"), *argv])
         return code, guard_calls, captured
