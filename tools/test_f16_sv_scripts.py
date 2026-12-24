@@ -217,7 +217,7 @@ class RealTree(unittest.TestCase):
         self.assertEqual(sorted(rel for rel, entry in fb.SV_SCRIPTS.items() if entry.get("async_when")),
                          ["tools/f16_lag_resets.py", "tools/hot_reload_check.sh"])
         self.assertIn(63, fb.scan_script(REPO, "tools/f16_lag_resets.py").sites)
-        self.assertIn(189, fb.scan_script(REPO, "tools/hot_reload_check.sh").sites)
+        self.assertIn(188, fb.scan_script(REPO, "tools/hot_reload_check.sh").sites)
 
 
 class F13Runner(unittest.TestCase):
