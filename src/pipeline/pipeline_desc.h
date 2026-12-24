@@ -84,7 +84,8 @@ struct PipelineDesc {
     /// only when non-zero; the cache refuses a pipeline whose driver-reported length differs or exceeds 64 B.
     u32 imageblockSampleLength = 0;
 
-    /// Append a constant; throws std::logic_error naming the function, the index and the limit when MAX_FUNCTION_CONSTANTS are set.
+    /// Set the constant `index`: in place when it is already there, else after the others.  A new index beyond MAX_FUNCTION_CONSTANTS
+    /// throws std::logic_error naming the function, the index and the limit.
     PipelineDesc& constant(u16 index, ConstantType type, u32 bits);
     /// Set colour attachment `index` (colorCount grows to cover it).
     PipelineDesc& output(u32 index, rg::Format format, ColorOutput::Blend blend = ColorOutput::Blend::Disabled);

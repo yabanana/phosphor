@@ -149,6 +149,14 @@ TEST_CASE("pipeline desc: builders") {
     CHECK_FALSE(d.isGeneric());
 }
 
+TEST_CASE("pipeline desc: a constant has one value and keeps its place") {
+    PipelineDesc d;
+    d.constant(5, ConstantType::UInt, 1).constant(6, ConstantType::Bool, 1).constant(5, ConstantType::UInt, 2);
+    REQUIRE(d.constantCount == 2);
+    CHECK(d.constants[0] == FunctionConstant{5, ConstantType::UInt, 2});
+    CHECK(d.constants[1] == FunctionConstant{6, ConstantType::Bool, 1});
+}
+
 TEST_CASE("pipeline desc: flexible") {
     const PipelineDesc a = baseDesc();
     CHECK_FALSE(a.isFlexible());
@@ -346,15 +354,16 @@ TEST_CASE("pipeline desc: the thirteenth constant throws and names function, ind
     d.label = "forward";
     for (u16 i = 2; i < 12; ++i) d.constant(static_cast<u16>(20 + i), ConstantType::UInt, i);
     REQUIRE(d.constantCount == 12);
-    CHECK_THROWS_AS(d.constant(30, ConstantType::UInt, 1), std::logic_error);
+    CHECK_THROWS_AS(d.constant(32, ConstantType::UInt, 1), std::logic_error);
     CHECK(d.constantCount == 12); // not appended
+    CHECK_NOTHROW(d.constant(30, ConstantType::UInt, 1)); // already there: the limit does not apply
     try {
-        d.constant(30, ConstantType::UInt, 1);
+        d.constant(32, ConstantType::UInt, 1);
         FAIL("the thirteenth constant must throw");
     } catch (const std::logic_error& e) {
         const std::string what = e.what();
         CHECK(what.find("PipelineDesc::constant") != std::string::npos);
-        CHECK(what.find("30") != std::string::npos);
+        CHECK(what.find("32") != std::string::npos);
         CHECK(what.find("12") != std::string::npos);
     }
 }

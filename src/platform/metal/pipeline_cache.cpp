@@ -6,6 +6,7 @@
 #include "core/profile.h"
 #include "core/write_file.h"
 #include "pipeline/compile_retry.h"
+#include "pipeline/forward_variants.generated.h"
 #include "platform/metal/metal_context.h"
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/metalfx_lifetime.h"
@@ -434,19 +435,13 @@ static bool runsShadeSurface(const pipe::PipelineDesc& desc) {
 
 // The descriptor with SPECULAR_MS = 1 when the option is on and the pipeline runs shadeSurface (also applied to the generic variant a fallback
 // or the fallback decision looks for: the generic forward pipeline carries the constant too, or every request would look "not ready").
-static pipe::PipelineDesc withSpecularMsConstant(const pipe::PipelineDesc& desc, bool on) {
-    constexpr u16 kSpecularMsConstant = 25; // reserved SPECULAR_MS (shaders/variants.def)
-    if (!on || !runsShadeSurface(desc)) return desc;
-    for (u32 i = 0; i < desc.constantCount; ++i)
-        if (desc.constants[i].index == kSpecularMsConstant) return desc;
-    pipe::PipelineDesc out = desc;
-    out.constant(kSpecularMsConstant, pipe::ConstantType::UInt, 1u);
-    return out;
+static pipe::PipelineDesc withSpecularMsConstant(pipe::PipelineDesc desc, bool on) {
+    if (on && runsShadeSurface(desc)) desc.constant(pipe::forward::gen::kSpecularMsConstantIndex, pipe::ConstantType::UInt, 1u);
+    return desc;
 }
 
 pipe::PipelineHandle PipelineCache::request(const pipe::PipelineDesc& requested, bool loading) {
-    const pipe::PipelineDesc patched = withSpecularMsConstant(requested, options_.specularMs);
-    const pipe::PipelineDesc& desc = patched;
+    const pipe::PipelineDesc desc = withSpecularMsConstant(requested, options_.specularMs);
     const Clock::time_point requestStart = Clock::now();
     struct AddTime {
         double& total;

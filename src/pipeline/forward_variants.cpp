@@ -111,12 +111,6 @@ PipelineDesc inExactModuleIfAllScenes(const PipelineDesc& desc) { return exactMo
 PipelineDesc withMaterialFeatures(const PipelineDesc& desc, u32 mask) {
     if (mask == 0) return desc;
     PipelineDesc out = inExactModule(desc);
-    for (u32 i = 0; i < out.constantCount; ++i) {
-        if (out.constants[i].index == gen::kMaterialFeaturesConstantIndex) {
-            out.constants[i].bits = mask;
-            return out;
-        }
-    }
     out.constant(gen::kMaterialFeaturesConstantIndex, ConstantType::UInt, mask);
     return out;
 }
@@ -125,12 +119,6 @@ u16 textureTransformConstantIndex() { return gen::kTextureTransformConstantIndex
 
 PipelineDesc withTextureTransform(const PipelineDesc& desc) {
     PipelineDesc out = desc;
-    for (u32 i = 0; i < out.constantCount; ++i) {
-        if (out.constants[i].index == gen::kTextureTransformConstantIndex) {
-            out.constants[i].bits = 1u;
-            return out;
-        }
-    }
     out.constant(gen::kTextureTransformConstantIndex, ConstantType::UInt, 1u);
     return out;
 }
@@ -176,12 +164,6 @@ void applyVertexColorTwins(PipelineDesc& out) {
 PipelineDesc withVertexColor(const PipelineDesc& desc) {
     PipelineDesc out = desc;
     applyVertexColorTwins(out);
-    for (u32 i = 0; i < out.constantCount; ++i) {
-        if (out.constants[i].index == gen::kVertexColorConstantIndex) {
-            out.constants[i].bits = 1u;
-            return out;
-        }
-    }
     out.constant(gen::kVertexColorConstantIndex, ConstantType::UInt, 1u);
     return out;
 }
@@ -233,12 +215,6 @@ PipelineDesc withDecals(const PipelineDesc& desc) {
         out.functions[0] = decalModuleKernel(desc.functions[0]);
     }
     const u32 bits = out.functions[0] == "phx_decal::material_lighting_guides" ? (DECALS_APPLY | decalDebugBits()) : DECALS_APPLY; // F16 ticket 39: the test-only debug bits reach the guides-kernel twin only
-    for (u32 i = 0; i < out.constantCount; ++i) {
-        if (out.constants[i].index == gen::kDecalsConstantIndex) {
-            out.constants[i].bits = bits;
-            return out;
-        }
-    }
     out.constant(gen::kDecalsConstantIndex, ConstantType::UInt, bits);
     return out;
 }
@@ -265,21 +241,12 @@ PipelineDesc genericDesc(rg::Format color) {
     return desc;
 }
 
-// F16 (ticket 02): pipelineDesc below fills the constant array directly (the axes and the salt).
-static_assert(gen::kAxisCount + 1 <= MAX_FUNCTION_CONSTANTS, "the forward axes and the salt must fit the descriptor's constant array");
-
 PipelineDesc pipelineDesc(const Variant& v, rg::Format color, u32 salt) {
     PipelineDesc desc = genericDesc(color);
     desc.label = "Forward v" + std::to_string(variantIndex(v));
-    // Filled directly (not through PipelineDesc::constant) to stay independent
-    // of the descriptor's helper methods.
     const gen::AxisValues values = toValues(v);
-    for (u32 i = 0; i < gen::kAxisCount; ++i) {
-        desc.constants[desc.constantCount++] = FunctionConstant{gen::kAxes[i].constantIndex, gen::kAxes[i].type, values[i]};
-    }
-    if (salt != 0) {
-        desc.constants[desc.constantCount++] = FunctionConstant{gen::kSaltConstantIndex, ConstantType::UInt, salt};
-    }
+    for (u32 i = 0; i < gen::kAxisCount; ++i) desc.constant(gen::kAxes[i].constantIndex, gen::kAxes[i].type, values[i]);
+    if (salt != 0) desc.constant(gen::kSaltConstantIndex, ConstantType::UInt, salt);
     return desc;
 }
 

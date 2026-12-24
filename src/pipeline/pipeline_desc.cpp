@@ -1,5 +1,6 @@
 #include "pipeline/pipeline_desc.h"
 
+#include <algorithm>
 #include <cassert>
 #include <stdexcept>
 #include <string>
@@ -12,11 +13,16 @@ bool isUsed(const ColorOutput& o) { return o.unspecialized || o.format != rg::Fo
 } // namespace
 
 PipelineDesc& PipelineDesc::constant(u16 index, ConstantType type, u32 bits) {
-    if (constantCount >= MAX_FUNCTION_CONSTANTS) {
-        throw std::logic_error("PipelineDesc::constant: function constant index " + std::to_string(index) + " exceeds the limit of " +
-                               std::to_string(MAX_FUNCTION_CONSTANTS) + " constants per pipeline");
+    const auto end = constants.begin() + constantCount;
+    const auto at  = std::find_if(constants.begin(), end, [index](const FunctionConstant& c) { return c.index == index; });
+    if (at == end) {
+        if (constantCount == MAX_FUNCTION_CONSTANTS) {
+            throw std::logic_error("PipelineDesc::constant: function constant index " + std::to_string(index) + " exceeds the limit of " +
+                                   std::to_string(MAX_FUNCTION_CONSTANTS) + " constants per pipeline");
+        }
+        ++constantCount;
     }
-    constants[constantCount++] = FunctionConstant{index, type, bits};
+    *at = FunctionConstant{index, type, bits};
     return *this;
 }
 
