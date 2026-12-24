@@ -44,7 +44,8 @@ const char* queueName(Queue q) { return q == Queue::AsyncCompute ? "async comput
 
 const char* usageName(Usage u) {
     switch (u) {
-    case Usage::ColorAttachment: return "ColorAttachment";
+    case Usage::ColorAttachment:
+    case Usage::ColorRead:       return "ColorAttachment";
     case Usage::DepthAttachment: return "DepthAttachment";
     case Usage::DepthRead:       return "DepthRead";
     case Usage::ShaderRead:      return "ShaderRead";

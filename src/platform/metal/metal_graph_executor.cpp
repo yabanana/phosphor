@@ -236,6 +236,7 @@ bool MetalGraphExecutor::compile(const rg::RenderGraph& graph, const rg::Compile
             for (const rg::Access& a : *list) {
                 switch (a.usage) {
                 case rg::Usage::ColorAttachment:
+                case rg::Usage::ColorRead:
                 case rg::Usage::DepthAttachment:
                 case rg::Usage::DepthRead:   usage_[a.resource] |= MTL::TextureUsageRenderTarget; break;
                 case rg::Usage::ShaderRead:  usage_[a.resource] |= MTL::TextureUsageShaderRead; break;

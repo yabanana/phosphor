@@ -11,7 +11,8 @@ constexpr u32 kNone = ~0u;
 
 const char* usageLabel(Usage u) {
     switch (u) {
-    case Usage::ColorAttachment: return "color attachment";
+    case Usage::ColorAttachment:
+    case Usage::ColorRead:       return "color attachment";
     case Usage::DepthAttachment: return "depth attachment";
     case Usage::DepthRead:       return "read-only depth attachment";
     case Usage::ShaderRead:      return "sampled/shader read";

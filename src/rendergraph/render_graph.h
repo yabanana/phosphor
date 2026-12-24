@@ -111,9 +111,10 @@ struct BufferDesc {
 
 // How a pass uses a resource.  Decides load/store deduction and bandwidth.
 enum class Usage : u8 {
-    ColorAttachment,   // raster: render target (write; Preserve = blending/load)
-    DepthAttachment,   // raster: depth/stencil target, read + write
-    DepthRead,         // raster: read-only depth attachment (test, no write)
+    ColorAttachment,   // raster: render target (write)
+    ColorRead,         // raster: contents of a colour attachment, loaded or read per pixel
+    DepthAttachment,   // raster: depth/stencil target (write)
+    DepthRead,         // raster: contents of the depth attachment, loaded or tested
     ShaderRead,        // sampled texture / device buffer read in `stages`
     ShaderWrite,       // storage texture / device buffer written in `stages`
     CopySrc,           // blit source
@@ -219,11 +220,8 @@ enum PassHint : u32 {
     HintFragmentHeavy = 1u << 1,
 };
 
-// A Preserve attachment write also appears in `reads` (version consumed)
-// with usage ColorAttachment or DepthRead: an attachment load.  A
-// ColorAttachment read without a write of the same resource in the pass is a
-// per-pixel read of the attachment (PassBuilder::readColor); its `slot` is
-// the attachment index.
+// A Preserve attachment write also appears in `reads` (version consumed) with
+// usage ColorRead or DepthRead: an attachment load.
 struct PassNode {
     std::string name;
     PassType    type  = PassType::Raster;
@@ -340,7 +338,8 @@ private:
     friend class PassBuilder;
     u32  addResource(const std::string& name, ResourceKind kind, const TextureDesc& t, const BufferDesc& b,
                      bool imported, u32 flags);
-    void addRead(u32 pass, u32 resource, u32 version, Usage usage, Stages stages);
+    bool checkAttachment(const PassNode& pass, const ResourceNode& resource, bool depth);
+    void addRead(u32 pass, u32 resource, u32 version, Usage usage, Stages stages, u32 slot = 0);
     u32  addWrite(u32 pass, u32 resource, u32 version, Usage usage, Stages stages, u32 slot, LoadIntent load,
                   const ClearValue& clear);
     void error(const std::string& message);

@@ -68,10 +68,7 @@ PassAttachments collectAttachments(const RenderGraph& graph, const PassNode& pas
         if (isAttachment(w.usage)) add(w.resource, w.usage == Usage::DepthAttachment, w.slot);
     }
     for (const Access& r : pass.reads) {
-        if (r.usage == Usage::DepthRead) add(r.resource, true, 0);
-        // Per-pixel read of a color attachment the pass does not write
-        // (PassBuilder::readColor; a Preserve write was added above).
-        if (r.usage == Usage::ColorAttachment) add(r.resource, false, r.slot);
+        if (isAttachment(r.usage)) add(r.resource, r.usage == Usage::DepthRead, r.slot);
     }
     if (out.list.empty()) {
         out.error = "pass '" + pass.name + "': raster pass without attachments";
@@ -234,7 +231,7 @@ RenderGroup buildGroup(const RenderGraph& graph, const CompiledGraph& c, u32 fir
             }
         }
         for (const Access& r : pass.reads) {
-            if (r.usage != Usage::DepthRead && r.usage != Usage::ColorAttachment) continue;
+            if (!isAttachment(r.usage)) continue;
             const size_t i = find(r.resource);
             if (i == group.attachments.size()) {
                 // First use is a read-only depth test or a per-pixel color

@@ -96,7 +96,7 @@ struct GroupModel {
                 else atts.push_back({w.resource, w.load == LoadIntent::Preserve, w.version});
             }
             for (const Access& r : p.reads) {
-                if (r.usage != Usage::DepthRead && r.usage != Usage::ColorAttachment) continue;
+                if (!isAttachment(r.usage)) continue;
                 if (A* a = find(r.resource)) a->finalVersion = std::max(a->finalVersion, r.version);
                 else atts.push_back({r.resource, true, r.version});
             }

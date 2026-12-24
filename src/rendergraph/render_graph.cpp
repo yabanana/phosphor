@@ -93,7 +93,8 @@ bool isWrite(Usage usage) {
 }
 
 bool isAttachment(Usage usage) {
-    return usage == Usage::ColorAttachment || usage == Usage::DepthAttachment || usage == Usage::DepthRead;
+    return usage == Usage::ColorAttachment || usage == Usage::ColorRead || usage == Usage::DepthAttachment ||
+           usage == Usage::DepthRead;
 }
 
 // --- Setup ------------------------------------------------------------------
@@ -182,29 +183,7 @@ void PassBuilder::setExplicitImageblock(u32 bytes) {
 }
 
 void PassBuilder::readColor(TextureRef target, u32 slot, Stages stages) {
-    RenderGraph& g = graph_;
-    PassNode& p = g.passes_[pass_];
-    if (target.resource >= g.resources_.size()) {
-        g.error("pass '" + p.name + "': read of an invalid resource handle");
-        return;
-    }
-    const ResourceNode& r = g.resources_[target.resource];
-    if (p.type != PassType::Raster) {
-        g.error("pass '" + p.name + "': attachments need a raster pass");
-        return;
-    }
-    if (r.kind != ResourceKind::Texture || isDepthFormat(r.texture.format)) {
-        g.error("pass '" + p.name + "': '" + r.name + "' is not a color texture");
-        return;
-    }
-    // Recorded like the paired read of a Preserve write: added as a shader
-    // read (validation of the version), then given the attachment usage.
-    const size_t before = p.reads.size();
-    g.addRead(pass_, target.resource, target.version, Usage::ShaderRead, stages);
-    if (p.reads.size() > before) {
-        p.reads.back().usage = Usage::ColorAttachment;
-        p.reads.back().slot  = slot;
-    }
+    graph_.addRead(pass_, target.resource, target.version, Usage::ColorRead, stages, slot);
 }
 
 void PassBuilder::read(TextureRef texture, Usage usage, Stages stages) {
@@ -327,7 +306,19 @@ u32 RenderGraph::addResource(const std::string& name, ResourceKind kind, const T
 
 void RenderGraph::error(const std::string& message) { errors_.push_back(message); }
 
-void RenderGraph::addRead(u32 pass, u32 resource, u32 version, Usage usage, Stages stages) {
+bool RenderGraph::checkAttachment(const PassNode& pass, const ResourceNode& resource, bool depth) {
+    if (pass.type != PassType::Raster) {
+        error("pass '" + pass.name + "': attachments need a raster pass");
+        return false;
+    }
+    if (resource.kind != ResourceKind::Texture || isDepthFormat(resource.texture.format) != depth) {
+        error("pass '" + pass.name + "': '" + resource.name + "' is not a " + (depth ? "depth" : "color") + " texture");
+        return false;
+    }
+    return true;
+}
+
+void RenderGraph::addRead(u32 pass, u32 resource, u32 version, Usage usage, Stages stages, u32 slot) {
     PassNode& p = passes_[pass];
     if (resource >= resources_.size()) {
         error("pass '" + p.name + "': read of an invalid resource handle");
@@ -346,19 +337,13 @@ void RenderGraph::addRead(u32 pass, u32 resource, u32 version, Usage usage, Stag
         error("pass '" + p.name + "': '" + r.name + "' read before anything wrote it");
         return;
     }
-    if (usage == Usage::DepthRead && (r.kind != ResourceKind::Texture || !isDepthFormat(r.texture.format))) {
-        error("pass '" + p.name + "': '" + r.name + "' is not a depth texture");
-        return;
-    }
-    if (usage == Usage::DepthRead && p.type != PassType::Raster) {
-        error("pass '" + p.name + "': depth attachments need a raster pass");
-        return;
-    }
+    if (isAttachment(usage) && !checkAttachment(p, r, usage == Usage::DepthRead)) return;
     Access a;
     a.resource = resource;
     a.version  = version;
     a.usage    = usage;
     a.stages   = stages;
+    a.slot     = slot;
     p.reads.push_back(a);
 }
 
@@ -386,25 +371,10 @@ u32 RenderGraph::addWrite(u32 pass, u32 resource, u32 version, Usage usage, Stag
         }
     }
     if (isAttachment(usage)) {
-        if (p.type != PassType::Raster) {
-            error("pass '" + p.name + "': attachments need a raster pass");
-            return version;
-        }
         const bool depth = usage == Usage::DepthAttachment;
-        if (r.kind != ResourceKind::Texture || isDepthFormat(r.texture.format) != depth) {
-            error("pass '" + p.name + "': '" + r.name + (depth ? "' is not a depth texture" : "' is not a color texture"));
-            return version;
-        }
-        if (load == LoadIntent::Preserve) {
-            // Blending/loading reads the previous contents: recorded as a read
-            // with the attachment usage (an attachment load, see PassNode).
-            const size_t before = p.reads.size();
-            addRead(pass, resource, version, depth ? Usage::DepthRead : Usage::ShaderRead, stages);
-            if (p.reads.size() > before) {
-                p.reads.back().usage = depth ? Usage::DepthRead : Usage::ColorAttachment;
-                p.reads.back().slot  = slot;
-            }
-        }
+        if (!checkAttachment(p, r, depth)) return version;
+        if (load == LoadIntent::Preserve)
+            addRead(pass, resource, version, depth ? Usage::DepthRead : Usage::ColorRead, stages, slot);
     }
     Access a;
     a.resource = resource;

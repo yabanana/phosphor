@@ -454,7 +454,7 @@ TEST_CASE("render graph: Preserve attachment write reads the previous version, C
         REQUIRE(g.errors().empty());
         REQUIRE(g.passes()[0].reads.empty());
         REQUIRE(g.passes()[1].reads.size() == 1);
-        CHECK(g.passes()[1].reads[0].usage == Usage::ColorAttachment);
+        CHECK(g.passes()[1].reads[0].usage == Usage::ColorRead);
         CHECK(g.passes()[1].reads[0].version == 1);
         CHECK(g.passes()[1].reads[0].resource == t1.resource);
         CHECK(g.passes()[2].reads.empty());
