@@ -607,7 +607,7 @@ struct UriSandbox : TemporaryDirectory {
     explicit UriSandbox(bool image) : TemporaryDirectory("phosphor_uri_sandbox") {
         fs::create_directories(root / "asset" / "data");
         fs::create_directories(root / "outside");
-        for (const char* name : {"quad", "a+b", "c d", "50%", "e%20f"}) put(root / "asset" / "data" / name, image, 1);
+        for (const char* name : {"quad", "a+b", "c d", "50%", "e%20f", "g%2z"}) put(root / "asset" / "data" / name, image, 1);
         put(root / "outside" / "secret", image, 9);
         fs::create_directory_symlink(root / "outside", root / "asset" / "link");
         fs::create_directory_symlink(root / "outside", root / "asset" / "ra%77"); // the URI ra%77 names "raw"
@@ -649,7 +649,9 @@ TEST_CASE("rf.sc01.external_uris: a URI is decoded once and names a file of the 
             {"data/a+b", kLoaded}, // only a form encodes a space as '+'
             {"data/c%20d", kLoaded},
             {"data/e%2520f", kLoaded},
+            {"data/qua%64", kLoaded},
             {"data/50%", kLoaded}, // not an escape
+            {"data/g%2z", kLoaded}, // nor is half of one
             {"data/absent", kMissing},
             {"secret", kMissing},       // in the current directory
             {"ra%77/secret", kMissing}, // the undecoded name leads outside
@@ -734,6 +736,13 @@ struct FullQuad {
         model["accessors"].push_back({{"bufferView", model["bufferViews"].size() - 1}, {"componentType", componentType},
                                       {"count", count}, {"type", type}});
         return model["accessors"].size() - 1;
+    }
+    // Hangs the node of the quad below a light and another light below it.
+    void putBetweenLights(const char* type) {
+        const json light = {{"extensions", {{"KHR_lights_punctual", {{"light", 0}}}}}};
+        model["extensions"] = {{"KHR_lights_punctual", {{"lights", {{{"type", type}, {"spot", json::object()}}}}}}};
+        model["nodes"]      = {light, {{"mesh", 0}, {"children", {2}}}, light};
+        model["nodes"][0]["children"] = {1};
     }
 };
 } // namespace
@@ -883,8 +892,7 @@ TEST_CASE("rf.19.gltf-refuses-file") {
     const json small = primitives[0];
     primitives.push_back({{"attributes", {{"POSITION", quad.add(positions, 5126, "VEC3", positions.size() / 3)}}}});
     primitives.push_back(small);
-    quad.model["extensions"] = {{"KHR_lights_punctual", {{"lights", {{{"type", "point"}}}}}}};
-    quad.model["nodes"] = {{{"extensions", {{"KHR_lights_punctual", {{"light", 0}}}}}, {"children", {1}}}, {{"mesh", 0}}};
+    quad.putBetweenLights("point");
     const auto path = std::filesystem::temp_directory_path() / "phosphor_meshlet_limit.gltf";
     { std::ofstream out(path); out << quad.model; }
 
@@ -907,10 +915,29 @@ TEST_CASE("rf.19.gltf-refuses-file") {
     ecs.addComponent(earlier, TransformComponent{}); // throws for a destroyed entity
 }
 
+TEST_CASE("rf.19.any_error: an error of any type refuses the file") {
+    struct : TextureManager {
+        u32 textureCount() const override { return 0; }
+        u32 createTexture(const u8*, u32, u32, bool) override { throw std::logic_error("no device"); }
+    } textures;
+    FullQuad quad;
+    quad.putBetweenLights("point");
+    quad.model["images"]    = {{{"uri", kTinyPng}}};
+    quad.model["textures"]  = {{{"source", 0}}};
+    quad.model["materials"] = {{{"normalTexture", {{"index", 0}}}}};
+    quad.model["meshes"][0]["primitives"][0]["material"] = 0;
+    const auto path = std::filesystem::temp_directory_path() / "phosphor_any_error.gltf";
+    { std::ofstream(path) << quad.model; }
+    GpuScene scene;
+    ECS ecs;
+    CHECK(refusalOf(path, scene, textures, ecs) == "refusing to load glTF " + path.string() + ": no device");
+    std::filesystem::remove(path);
+    CHECK(ecs.entityCount() == 0);
+}
+
 TEST_CASE("rf.sc08.entities: a load returns the entities of its file, in the order of the nodes") {
     FullQuad quad;
-    quad.model["extensions"] = {{"KHR_lights_punctual", {{"lights", {{{"type", "point"}}}}}}};
-    quad.model["nodes"] = {{{"extensions", {{"KHR_lights_punctual", {{"light", 0}}}}}, {"children", {1}}}, {{"mesh", 0}}};
+    quad.putBetweenLights("spot");
     const auto path = std::filesystem::temp_directory_path() / "phosphor_entities.gltf";
     { std::ofstream(path) << quad.model; }
     GpuScene scene;
@@ -920,13 +947,14 @@ TEST_CASE("rf.sc08.entities: a load returns the entities of its file, in the ord
     ecs.createEntity();
     const std::vector<EntityID> entities = loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
-    REQUIRE(entities.size() == 2);
+    REQUIRE(entities.size() == 3);
     CHECK(ecs.hasComponent<LightComponent>(entities[0]));
     CHECK(ecs.hasComponent<MeshInstanceComponent>(entities[1]));
-    CHECK(ecs.entityCount() == 3);
+    CHECK(ecs.hasComponent<LightComponent>(entities[2]));
+    CHECK(ecs.entityCount() == 4);
 }
 
-TEST_CASE("rf.sc08.viewer: a refused default asset leaves nothing to the next one, a refused required scene gives the reason") {
+TEST_CASE("rf.sc08.viewer: the first default asset that loads is the scene, a refused required one gives the reason") {
     const TemporaryDirectory directory("phosphor_viewer_assets");
     fs::create_directories(directory.root / "assets" / "sponza");
     FullQuad quad;
@@ -935,7 +963,7 @@ TEST_CASE("rf.sc08.viewer: a refused default asset leaves nothing to the next on
     primitives[0]["indices"] = quad.add<u16>({0, 1, 2}, 5123, "SCALAR", 3);
     primitives[0]["material"] = 0;
     quad.model["materials"] = {{{"name", "rock"}, {"pbrMetallicRoughness", {{"roughnessFactor", 0.75}}}}};
-    { std::ofstream(directory.root / "assets/sponza/Sponza.gltf") << quad.model; }
+    for (const char* asset : {"assets/sponza/Sponza.gltf", "assets/FlightHelmet.gltf"}) std::ofstream(directory.root / asset) << quad.model;
     quad.model["materials"][0]["pbrMetallicRoughness"]["roughnessFactor"] = 0.25;
     primitives.push_back(twoTriangles);
     { std::ofstream(directory.root / "assets/Sponza.gltf") << quad.model; }
@@ -956,6 +984,8 @@ TEST_CASE("rf.sc08.viewer: a refused default asset leaves nothing to the next on
 
     CHECK_THROWS_WITH_AS(SceneViewer("assets/Sponza.gltf").setup(ecs, scene, textures),
                          doctest::Contains("refusing to load glTF assets/Sponza.gltf: GpuScene::uploadMesh: the mesh cooks into 2 meshlets"), std::runtime_error);
+    CHECK_THROWS_WITH_AS(SceneViewer("procedural", "edits.json").setup(ecs, scene, textures),
+                         "--material-overrides needs a loaded glTF scene: edits.json", std::runtime_error);
 }
 
 TEST_CASE("rf.sc08.viewer_light: a file is lit by its own lights, or by the sun of the declared rig") {
@@ -1025,6 +1055,24 @@ TEST_CASE("rf.sc09.skipped_primitive_adds_no_material") {
     REQUIRE(loadModelJson(quad.model, scene, "phosphor_skipped_primitive.gltf"));
     CHECK(scene.getMeshCount() == 1);
     CHECK(scene.materialNames() == std::vector<std::string>{"drawn"});
+}
+
+TEST_CASE("rf.sc09.own_material: the texture coordinates follow the material of their primitive") {
+    FullQuad quad;
+    quad.model["images"]    = {{{"uri", kTinyPng}}};
+    quad.model["textures"]  = {{{"source", 0}}};
+    quad.model["materials"] = json::parse(
+        R"([{"normalTexture":{"index":0,"extensions":{"KHR_texture_transform":{"offset":[5,0]}}}}, {}])");
+    json& primitives = quad.model["meshes"][0]["primitives"];
+    primitives.push_back(primitives[0]);
+    primitives[0]["material"] = 0;
+    primitives[1]["material"] = 1;
+    GpuScene scene;
+    scene.addMaterial(GPUMaterial{}); // an index of the file is not one of the scene
+    REQUIRE(loadModelJson(quad.model, scene, "phosphor_own_material.gltf"));
+    REQUIRE(scene.vertices().size() == 8);
+    const float u[] = {5, 6, 6, 5, 0, 1, 1, 0};
+    for (size_t i = 0; i < 8; ++i) CHECK(scene.vertices()[i].u == u[i]);
 }
 
 TEST_CASE("rf.sc15.node_transform: translation * rotation * scale, an absent part is the identity") {
