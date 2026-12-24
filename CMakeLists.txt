@@ -218,11 +218,10 @@ target_compile_definitions(meshlet_cook PRIVATE PHOSPHOR_BUILD_TYPE="$<CONFIG>")
 target_compile_options(meshlet_cook PRIVATE ${PHOSPHOR_WARNINGS})
 
 # --- macOS app ---------------------------------------------------------------
-if(PHOSPHOR_BUILD_APP)
-    if(NOT APPLE)
-        message(FATAL_ERROR "PHOSPHOR_BUILD_APP requires macOS (Metal 4).")
-    endif()
+if(APPLE)
     include(cmake/App.cmake)
+elseif(PHOSPHOR_BUILD_APP)
+    message(FATAL_ERROR "PHOSPHOR_BUILD_APP requires macOS (Metal 4).")
 endif()
 
 # --- Metal syntax check (Linux) ---------------------------------------------

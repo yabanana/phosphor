@@ -57,20 +57,18 @@ Exit codes: 0 every expectation met, 1 an expectation failed, 2 usage, 3 GPU bus
 from __future__ import annotations
 
 import argparse
-import contextlib
-import fcntl
 import hashlib
 import json
 import math
 import pathlib
 import re
-import subprocess
 import sys
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import gpu_lock  # noqa: E402
 import pfm  # noqa: E402
 from f13_f14_check import THRESHOLDS, enforce_gates  # noqa: E402
 from run_checked import run_checked  # noqa: E402
@@ -94,14 +92,9 @@ ADAPT_FRAMES = 24
 GRID_IOR = [0.0, 1.0, 1.33, 1.5, 2.4]
 GRID_FACTOR = [1.0, 0.5, 1.0, 0.5, 0.5]
 GRID_COLOR = [(1, 1, 1), (1, 1, 1), (2, 2, 2), (2, 1, 0.5), (2, 2, 2)]
-GPU_PROCESS = re.compile(r"^(phosphor|soc_bench|f\d+_spike)$")
 GPU_ERROR = re.compile(r"GPU timeout|command buffers failed|Shader Validation Error|Metal Validation Error|failed assertion", re.I)
 CHECK_LINE = re.compile(r"LIGHTING check frame (\d+)\s*\|\s*(PASS|FAIL)")
 LOBE_LINE = "F15 specular denoiser: lobe-contract kernels"
-
-
-class GpuBusy(RuntimeError):
-    pass
 
 
 class CaptureFailed(RuntimeError):
@@ -378,24 +371,6 @@ def case_table(out, binary, control_seeds=CONTROL_DEFAULT_SEEDS):
 
 
 # --- guard and execution ---------------------------------------------------------------------------------------------------
-@contextlib.contextmanager
-def gpu_lock(path):
-    with pathlib.Path(path).open("a+") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise GpuBusy("another cooperating Phosphor GPU verification owns the lock")
-        try:
-            yield
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
-
-
-def running_gpu_processes():
-    text = subprocess.run(["ps", "-axo", "comm="], capture_output=True, text=True, check=True).stdout
-    return sorted({pathlib.Path(line.strip()).name for line in text.splitlines() if GPU_PROCESS.match(pathlib.Path(line.strip()).name)})
-
-
 def run_cases(cases, timeout):
     import os
     env = dict(os.environ, MTL_DEBUG_LAYER="1", MTL_SHADER_VALIDATION="1", MTL_DEBUG_LAYER_WARNING_MODE="nslog")
@@ -404,11 +379,9 @@ def run_cases(cases, timeout):
         if folder.exists() and any(folder.iterdir()):
             raise CaptureFailed(f"{folder} is not empty: choose a new --out")
     out = pathlib.Path(cases[0]["folder"]).parent if cases else None
-    with gpu_lock(pathlib.Path("/tmp/phosphor-gpu-verification.lock")):
+    with gpu_lock.hold(blocking=False):
         for position, case in enumerate(cases):
-            busy = running_gpu_processes()
-            if busy:
-                raise GpuBusy(f"refusing to start {case['name']}: other GPU jobs are running: {', '.join(busy)}")
+            gpu_lock.require_idle()
             folder = pathlib.Path(case["folder"])
             folder.mkdir(parents=True, exist_ok=True)
             status = run_checked(case["command"], folder / "log.txt", timeout=timeout, env=dict(env, **case["env"]))
@@ -796,7 +769,7 @@ def main(argv=None):
         adaptive["functional_errors"] = {n: e for n, e in errors.items() if e and n.startswith("adapt")}
         adaptive["passed"] = adaptive["passed"] and not adaptive["functional_errors"]
         ok, entries = verdict(clips, adaptive)
-    except GpuBusy as error:
+    except gpu_lock.GpuBusy as error:
         print(f"GPU busy: {error}", file=sys.stderr)
         return EXIT_BUSY
     except CaptureFailed as error:

@@ -31,7 +31,7 @@ Paths: `mesh` (visibility + meshlets, resolve kernels and the visibility alpha p
 --debug-meshlets 1 --debug-meshlets-corrupt count, exit 1 by design) and `forward` (--render-path forward: forward_vs / forward_fs, PNG capture compared
 in the display domain, UNLIT and CUTOUT only) and `meshforward` (--render-path forward --geometry-path mesh: the meshlet mesh stages and forward_fs).
 
-  python3 "$H/gpulock.py" python3 -I tools/f15_vertex_color_check.py run OUTDIR [BINARY]
+  python3 -I tools/f15_vertex_color_check.py run OUTDIR [BINARY]
   python3 -I tools/f15_vertex_color_check.py verify OUTDIR
 """
 from __future__ import annotations
@@ -52,6 +52,7 @@ import zlib
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+import gpu_lock  # noqa: E402
 import pfm  # noqa: E402
 
 N = 4            # quads per side
@@ -238,7 +239,7 @@ def capture(binary, folder, path, name, gltf, pitch=0, shadows="rt"):
     env = {k: v for k, v in os.environ.items() if not k.startswith("MTL_")}
     env["MTL_DEBUG_LAYER"] = "1"
     env["MTL_DEBUG_LAYER_WARNING_MODE"] = "nslog"
-    with open(str(out) + ".log", "w") as f:
+    with gpu_lock.hold(), open(str(out) + ".log", "w") as f:
         code = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=300).returncode
     return code
 

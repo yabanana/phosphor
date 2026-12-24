@@ -1,7 +1,7 @@
 #!/bin/zsh
 # F16 01a: the complete F13/F14 corpus on a build: the frozen plan with the d4-fallback ROI configuration, the frozen
 # reference clips of the F15 round-5 corpus (`docs/F15_HANDOFF.md`, "F13/F14 corpus (MS references, fixed F14 oracle)",
-# build/f15-corpus-r5), the run with a retry while the GPU lock is busy (exit 4 of tools/f13_f14_check.py).
+# build/f15-corpus-r5), the run.
 # References: since F15 round 2 multiple-scattering compensation is on by default (ADR-0007), so every scene whose clip sees
 # rough specular uses the MS-aware re-render (--clips-ms: mirror, roughness, moving-light, disocclusion, rough-emitter,
 # probe-box); the ao-cavity clips and the ROI configuration stay the F13/F14 closure ones (--clips).  The pre-MS F13 clips of
@@ -13,8 +13,6 @@
 #   OUTDIR must not exist (exit 2 otherwise).  --clips defaults to <main checkout>/build/f13-reference-clips-20261110 and
 #   --clips-ms to <main checkout>/build/f15-reference-clips-ms (<scene>/clip each; the main checkout is the first entry of
 #   `git worktree list --porcelain`).
-#   Under the heavy lock (F16_HEAVY_LOCK_WEIGHT=2) the checker takes a private lock file inside OUTDIR: the heavy lock already
-#   holds the shared GPU lock file and a second flock on it would never succeed.
 # Starts GPU processes: run it under `python3 tools/gpu_lock.py zsh tools/f16_corpus_freeze.sh ...`.
 # Exit: the corpus run's exit code (0 green), 2 usage.
 set -e
@@ -43,8 +41,6 @@ done
 METALLIB=${B:h}/shaders/phosphor.metallib
 O=$CLIPS
 cd $ROOT
-GPULOCK=()
-[[ ${F16_HEAVY_LOCK_WEIGHT:-} == 2 ]] && GPULOCK=(--gpu-lock $P/gpu.lock)
 python3 tools/f13_f14_check.py --binary $B --metallib $METALLIB --out $P --roi-config $O/roi-config-d4-fallback.json | tail -1
 ARGS=()
 M=$CLIPS_MS
@@ -57,12 +53,8 @@ git -C $ROOT rev-parse HEAD > $P/head.txt; git -C $ROOT diff > $P/worktree.diff
 shasum -a 256 $B $METALLIB > $P/binary.sha256
 cp $O/roi-config-d4-fallback.json $P/
 set +e
-while true; do
-  python3 tools/f13_f14_check.py --binary $B --metallib $METALLIB --run --manifest $P/frozen-manifest.json --out $P --references $P/refs.json $GPULOCK > $P.log 2>&1
-  rc=$?
-  [[ $rc -eq 4 ]] && { sleep 60; continue; }
-  break
-done
+python3 tools/f13_f14_check.py --binary $B --metallib $METALLIB --run --manifest $P/frozen-manifest.json --out $P --references $P/refs.json > $P.log 2>&1
+rc=$?
 echo "corpus exit $rc" >> $P.log
 # 7c 23.2: keep the authored probe faces (tools/probe_pfm_author.py): the recorded probe-cooked commands read them, so their O7 twins need them
 find $P -name "*.pfm" ! -path "*/probe-inputs/*" -delete

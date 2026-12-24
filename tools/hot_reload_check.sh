@@ -43,9 +43,8 @@ out_dir="$build_dir/hot-reload-check"
 mkdir -p "$out_dir"
 failures=0
 
-unexpected() { # log -> count of lines that are not ours / not expected
-    grep -Ev '^\[INFO\]|^BENCH|^SCENE|^EXIT 0$|^MESHLET |^PIPELINES|^STARTUP|^HOT-RELOAD|^GRAPH-TRANSIENTS|^ASYNC-COMPUTE|Validation Enabled' "$1" |
-        grep -Ev "${2:-^$}" | grep -c . || true
+unexpected() { # log, pattern of further expected lines -> count of the other lines
+    grep -Evc -f "$repo_dir/tools/testdata/metal_log_allowlist.txt" -e '^HOT-RELOAD' -e "${2:-^$}" "$1" || true
 }
 
 # --- F9: targeted RT/IFT reload -------------------------------------------------
@@ -76,7 +75,7 @@ if [[ $rt_only -eq 1 ]]; then
     positive_log="$rt_out/positive.log"
     positive_report="$rt_out/positive.json"
     "${python_cmd[@]}" "$repo_dir/tools/run_checked.py" --log "$positive_log" --timeout 180 \
-        --require '^HOT-RELOAD .*PASS$' --require '^RT checks [1-9][0-9]* failures 0 \| PASS$' \
+        --require '^HOT-RELOAD .*PASS$' --require '^RT checks [1-9][0-9]* failures 0 \| PASS \|' \
         --require '^PIPELINES .*reloads 1 \(failed 0\)' -- env MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 \
         MTL_DEBUG_LAYER_WARNING_MODE=nslog "$app" --bench 4 --scene "$scene" --rt on --debug-rt 1 \
         --rt-probe primary --frames-in-flight 3 --frames 120 --warmup 0 --no-ui --offscreen --resolution 640x360 \
@@ -191,7 +190,7 @@ MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog \
     --debug-hot-reload "$probe" --debug-split-encoding --debug-async-compute --debug-graph-transients \
     >"$log" 2>&1 || status=$?
 n=$(unexpected "$log")
-if [[ $status -eq 0 && $n -eq 0 ]] && grep -q '^HOT-RELOAD .*PASS' "$log" && grep -q '^GRAPH-TRANSIENTS .*PASS' "$log" &&
+if [[ $status -eq 0 && $n == 0 ]] && grep -q '^HOT-RELOAD .*PASS' "$log" && grep -q '^GRAPH-TRANSIENTS .*PASS' "$log" &&
    grep -q '^ASYNC-COMPUTE .*PASS' "$log"; then
     echo "self-test: PASS ($(grep '^HOT-RELOAD' "$log"))"
 else
@@ -243,7 +242,7 @@ wait "$pid" || status=$?
 pid=
 # The failed build prints the compiler's diagnostics (expected here).
 n=$(unexpected "$log" '^\[ERROR\].*build failed|In file included from|forward\.metal:[0-9]+:[0-9]+: error|^this is not metal|^[[:space:]]*\^|errors? generated|^[[:space:]]*$')
-if [[ $status -eq 0 && $n -eq 0 ]] && grep -q 'build failed, pipelines unchanged' "$log" &&
+if [[ $status -eq 0 && $n == 0 ]] && grep -q 'build failed, pipelines unchanged' "$log" &&
    grep -q 'Shaders reloaded: generation' "$log" && grep -q '^PIPELINES .*reloads 1 (failed 0)' "$log"; then
     echo "watcher: PASS (broken edit rejected, valid edit reloaded once)"
 else

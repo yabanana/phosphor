@@ -13,11 +13,11 @@ import pathlib
 import struct
 import subprocess
 import sys
-import time
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
-import f15_corpus as corpus  # noqa: E402  (the runner's GPU guard and the declared capture command)
+import f15_corpus as corpus  # noqa: E402  (the declared capture command)
+import gpu_lock  # noqa: E402
 from f15_shadowed_hit_check import read_png_gray, region_mean  # noqa: E402,F401
 
 WIDTH, HEIGHT = 1024, 768
@@ -148,8 +148,7 @@ def set_flag(command, flag, value):
 
 
 def capture(binary, scene, folder, flags=None, extra=None, name="fixture"):
-    """One serial capture under the runner's GPU guard; returns the PNG path.  `flags` replaces declared flag values ({flag: value}),
-    `extra` appends further arguments."""
+    """One capture; returns the PNG path.  `flags` replaces declared flag values ({flag: value}), `extra` appends further arguments."""
     corpus.MODELS[name] = {"tier": "A", "view": (0, 0), "shows": "generated fixture"}
     corpus.gltf_path = lambda corpus_dir, n: scene
     folder = pathlib.Path(folder)
@@ -158,22 +157,9 @@ def capture(binary, scene, folder, flags=None, extra=None, name="fixture"):
     for flag, value in (flags or {}).items():
         set_flag(command, flag, value)
     command += list(extra or [])
-    deadline = time.monotonic() + 3600
-    while True:
-        try:
-            if corpus.running_gpu_processes():
-                raise corpus.GpuBusy("a GPU job runs")
-            with corpus.gpu_lock("/tmp/phosphor-gpu-verification.lock"):
-                if corpus.running_gpu_processes():
-                    raise corpus.GpuBusy("a GPU job runs")
-                env = {k: v for k, v in os.environ.items() if k not in corpus.VALIDATION_ENV}
-                with (folder / "engine.log").open("w") as log:
-                    code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, env=env).returncode
-                break
-        except corpus.GpuBusy:
-            if time.monotonic() > deadline:
-                raise
-            time.sleep(5)
+    env = {k: v for k, v in os.environ.items() if k not in corpus.VALIDATION_ENV}
+    with gpu_lock.hold(), (folder / "engine.log").open("w") as log:
+        code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, env=env).returncode
     if code != 0 or not (folder / "engine.png").is_file():
         raise corpus.CaptureFailed(f"capture failed with exit {code}: {folder / 'engine.log'}")
     return folder / "engine.png"

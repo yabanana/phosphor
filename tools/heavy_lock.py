@@ -9,7 +9,7 @@ with non-blocking flock; a weight-1 request never waits while holding anything; 
 acquires again.  A weight-2 request publishes a "pending" marker (a flock'd file) so new weight-1
 requests wait behind it.  All locks are flock(2): the kernel drops them when the process dies.
 
-  heavy_lock.py run --weight {1,2} --holder NAME [--try] [--timeout S] [--dir D] [--gpu-lock F] -- CMD...
+  heavy_lock.py run --weight {1,2} --holder NAME [--try] [--timeout S] [--dir D] -- CMD...
   heavy_lock.py status [--dir D]
 Exit codes: child's exit code; 4 = busy (--try, or --timeout expired); 2 = usage; 127 = command not found.
 """
@@ -23,8 +23,10 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gpu_lock  # noqa: E402
+
 DEFAULT_DIR = "/tmp/phosphor-heavy-lock"
-DEFAULT_GPU_LOCK = "/tmp/phosphor-gpu-verification.lock"
 EXIT_BUSY = 4
 NSLOTS = 2
 
@@ -93,9 +95,9 @@ def live_pending(d):
 class Acquire:
     """Holds the fds of an acquisition; context manager releases in reverse order."""
 
-    def __init__(self, d, weight, holder, gpu_lock, timeout, try_only):
+    def __init__(self, d, weight, holder, timeout, try_only):
         self.d, self.weight, self.holder = d, weight, holder
-        self.gpu_lock, self.timeout, self.try_only = gpu_lock, timeout, try_only
+        self.timeout, self.try_only = timeout, try_only
         self.fds = []          # slot fds
         self.gpu_fd = None
         self.state_fd = None
@@ -169,7 +171,7 @@ class Acquire:
                 return False
             if n == 0 and test_delay:
                 time.sleep(test_delay)
-        self.gpu_fd = os.open(self.gpu_lock, os.O_RDWR | os.O_CREAT, 0o666)
+        self.gpu_fd = os.open(gpu_lock.lock_path(), os.O_RDWR | os.O_CREAT, 0o666)
         while not try_flock(self.gpu_fd):
             if not self._wait():
                 return False
@@ -220,8 +222,7 @@ def cmd_run(args):
         print("heavy_lock: no command", file=sys.stderr)
         return 2
     d = lock_dir(args.dir)
-    gpu_lock = args.gpu_lock or os.environ.get("F16_GPU_LOCK_FILE") or DEFAULT_GPU_LOCK
-    acq = Acquire(d, args.weight, args.holder, gpu_lock, args.timeout, args.try_)
+    acq = Acquire(d, args.weight, args.holder, args.timeout, args.try_)
     child = None
 
     def forward(signum, _frame):
@@ -304,7 +305,6 @@ def main(argv=None):
     r.add_argument("--try", dest="try_", action="store_true")
     r.add_argument("--timeout", type=float)
     r.add_argument("--dir")
-    r.add_argument("--gpu-lock")
     r.add_argument("cmd", nargs=argparse.REMAINDER)
     s = sub.add_parser("status")
     s.add_argument("--dir")

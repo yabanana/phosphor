@@ -9,7 +9,7 @@ attachments keep the LAST one (primitive order), and the guide buffer, a device 
 Scene `lobe-guide-coplanar` (src/testbench/material_validation.cpp): ONE draw of 16 coplanar, fully overlapping quads (identical positions,
 one depth per pixel) whose vertex normals are tilted by a different angle per layer, so the layer of a fragment shows in its shading normal.
 The overflow receivers are forced with `--debug-meshlets 1 --debug-meshlets-corrupt count` (the meshlet self-check then FAILs by design:
-exit 1, see tools/f15_lobe_guide_overflow_check.sh).  `--debug-lobe-guide 1` compares the guide with its CPU reconstruction on every frame;
+exit 1, see tools/overflow_check.py).  `--debug-lobe-guide 1` compares the guide with its CPU reconstruction on every frame;
 for a coat-only material the coat normal of the guide IS the shading normal of the fragment that wrote it and the check compares it with the
 shading normal of the colour attachments (the layer shown).
 
@@ -21,7 +21,7 @@ the fragments in order and the control PASSES (`norog` is not a proof); the dela
 captures): `rog` and `rog-delay`: every checked frame passes and at least 32 000 pixels are extended; `norog-delay` must FAIL on at least one
 frame (otherwise the fixture does not prove the need).
 
-  python3 "$H/gpulock.py" python3 -I tools/f15_lobe_guide_coplanar_check.py run OUTDIR [BINARY] [--frames N]
+  python3 -I tools/f15_lobe_guide_coplanar_check.py run OUTDIR [BINARY] [--frames N]
 """
 from __future__ import annotations
 
@@ -32,6 +32,9 @@ import subprocess
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "tools"))
+import gpu_lock  # noqa: E402
+
 W, H = 1280, 720
 MIN_EXTENDED = 32000
 
@@ -50,7 +53,7 @@ def capture(binary, folder, variant, frames):
         cmd += ["--debug-lobe-guide-no-rog"]
     if delay:
         cmd += ["--debug-lobe-guide-delay"]
-    with (folder / "run.log").open("w") as f:
+    with gpu_lock.hold(), (folder / "run.log").open("w") as f:
         code = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=600).returncode
     return code, (folder / "run.log").read_text(errors="replace")
 

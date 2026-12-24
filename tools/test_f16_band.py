@@ -606,6 +606,18 @@ class RunTest(BandBase):
         rc, _, _ = self.band(self.run_args(self.dir / "out4b", a, b))
         self.assertEqual(rc, 4)
 
+    def test_a_gpu_process_that_appears_between_two_runs_makes_run_exit_4(self):
+        a = self.fakes.make("fake_a", series([10.0] * 5))
+        b = self.fakes.make("fake_b", series([10.0] * 5))
+        with a.open("a") as script:
+            script.write(f"open({str(self.ps)!r}, 'w').write('4242 1 /elsewhere/phosphor\\n')\n")
+        out = self.dir / "out4c"
+        rc, _, err = self.band(self.run_args(out, a, b), env=child_env(self.lock, self.ps, self.empty))
+        self.assertEqual(rc, 4, err)
+        self.assertIn("other GPU jobs are running: 4242:phosphor", err)
+        self.assertEqual(json.loads((out / "quiet.json").read_text())["exit"], 4)
+        self.assertFalse((out / "r1-b.json").exists())
+
     def test_disturbed_window_is_void_exit_7(self):
         a = self.fakes.make("fake_a", series([10.0] * 5))
         b = self.fakes.make("fake_b", series([10.0] * 5))

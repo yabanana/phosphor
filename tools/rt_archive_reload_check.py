@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F9 Release check: Compiler lookupArchives must not hide a changed alpha function.
 
-Run explicitly on the Mac, with no other GPU workload:
+Run explicitly on the Mac:
   mise exec -- python3 tools/rt_archive_reload_check.py \
       --build build/release --out build/f9-validation/archive-reload
 
@@ -25,13 +25,13 @@ import math
 import os
 from pathlib import Path
 import re
-import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
 
+import gpu_lock
 from run_checked import run_checked, scrub_allowed_error_lines
 
 
@@ -39,6 +39,7 @@ VALIDATION_ERROR = re.compile(
     r'failed assertion|\[ERROR\]|GPU timeout|command buffers failed|Shader Validation Error|'
     r'Metal Validation Error|\berror:')
 CHECK = re.compile(r'^RT check frame (\d+).*?opaque-alpha (\d+).*?\| (PASS|FAIL)(?:$|:)', re.M)
+SUMMARY = r'^RT checks [1-9][0-9]* failures \d+ \| (PASS|FAIL) \|'
 RELOAD = re.compile(r'Shaders reloaded: generation')
 
 
@@ -72,61 +73,20 @@ def read_cache(path: Path) -> dict[str, str]:
     return result
 
 
-def metal_flags(app_cmake: str, cache: dict[str, str], repo: Path, build: Path) -> list[str]:
-    """Read the Release flag list actually declared by cmake/App.cmake."""
-    match = re.search(r'set\(PHOSPHOR_METAL_FLAGS\s+(.*?)\)', app_cmake, re.S)
-    if not match:
-        raise ValueError('cannot find PHOSPHOR_METAL_FLAGS in cmake/App.cmake')
-    deployment = cache.get('CMAKE_OSX_DEPLOYMENT_TARGET', '')
-    if not deployment:
-        raise ValueError('CMAKE_OSX_DEPLOYMENT_TARGET is missing from the build cache')
-    variables = {'CMAKE_OSX_DEPLOYMENT_TARGET': deployment,
-                 'CMAKE_SOURCE_DIR': str(repo), 'CMAKE_BINARY_DIR': str(build)}
-    def expand(token):
-        def value(match):
-            name = match[1]
-            if name not in variables:
-                raise ValueError(f'unsupported Metal flag variable {name}; update the runner explicitly')
-            return variables[name]
-        return re.sub(r'\$\{([^}]+)\}', value, token)
-    # Expand after tokenizing: a source/build path containing spaces remains
-    # one argument, just as an unquoted CMake path variable does.
-    flags = [expand(token) for token in shlex.split(match[1], comments=True)]
-    if '-fpreserve-invariance' not in flags or not any(flag.startswith('-std=metal') for flag in flags):
-        raise ValueError('Metal standard/invariance contract changed; inspect App.cmake before running')
-    return flags
+def shader_modules(table: str) -> dict[str, list[str]]:
+    """{module: its compiler flags} in link order, from build/generated/shader_modules.inc: rows `{"name", {"flag", ...}},`."""
+    rows = [re.findall(r'"([^"]*)"', line) for line in table.splitlines()]
+    return {name: flags for name, *flags in rows}
 
 
-def shader_modules(app_cmake: str, repo: Path) -> list[str]:
-    """Follow the shader GLOB and explicit REMOVE/PREPEND operations in App.cmake."""
-    sources = sorted((repo/'shaders').glob('*.metal'))
-    for operation, arguments in re.findall(r'list\((REMOVE_ITEM|PREPEND)\s+PHOSPHOR_METAL_SHADERS\s+(.*?)\)', app_cmake, re.S):
-        paths = []
-        for token in shlex.split(arguments, comments=True):
-            expanded = token.replace('${CMAKE_SOURCE_DIR}', str(repo))
-            if '${' in expanded:
-                raise ValueError('unsupported shader-list variable in App.cmake: '+token)
-            paths.append(Path(expanded))
-        if operation == 'REMOVE_ITEM':
-            sources = [path for path in sources if path not in paths]
-        else:
-            sources = paths + sources
-    modules = [path.stem+'.air' for path in sources]
-    if not modules or modules[0] != 'material_passes.air' or len(modules) != len(set(modules)):
-        raise ValueError('unexpected CMake shader link order or duplicate modules')
-    return modules
-
-
-def ordered_probe_air(probe_dir: Path, replacement: Path, modules: list[str]) -> list[Path]:
-    # Follow the CMake link list, not globbed build leftovers. In particular,
-    # older forward.air/visibility_resolve.air can exist on disk even though
-    # these source files are now included by the first-linked material module.
-    if 'material_passes.air' not in modules or 'rt_intersections.air' not in modules:
-        raise ValueError('current CMake shader list lacks the material or RT module')
-    missing = [name for name in modules if not (probe_dir/name).is_file()]
+def ordered_probe_air(probe_dir: Path, replacement: Path, modules: dict[str, list[str]]) -> list[Path]:
+    # The table, not the files on disk: AIR of a source that is no module any more can remain there.
+    if 'rt_intersections' not in modules:
+        raise ValueError('the shader module table lacks the RT module')
+    missing = [name for name in modules if not (probe_dir/f'{name}.air').is_file()]
     if missing:
         raise ValueError('probe AIR files are incomplete; build phosphor_probe_shaders first: '+str(missing))
-    return [replacement if name == 'rt_intersections.air' else probe_dir/name for name in modules]
+    return [replacement if name == 'rt_intersections' else probe_dir/f'{name}.air' for name in modules]
 
 
 def poison_alpha(source: str) -> str:
@@ -226,9 +186,10 @@ def run_case(name: str, command: list[str], out: Path, env: dict[str, str], immu
     log = out / f'{name}.log'
     report_path = out / f'{name}.json'
     command = [*command, '--report', str(report_path), '--capture', str(out / f'{name}.png')]
-    status = run_checked(command, log, expected=int(negative), timeout=timeout, env=env,
-                         required=(r'^HOT-RELOAD .*\| PASS$', r'^RT checks [1-9][0-9]* failures \d+ \| (PASS|FAIL)$'),
-                         allowed_error_lines=ALLOWED_ERROR_LINES)
+    with gpu_lock.hold():
+        status = run_checked(command, log, expected=int(negative), timeout=timeout, env=env,
+                             required=(r'^HOT-RELOAD .*\| PASS$', SUMMARY),
+                             allowed_error_lines=ALLOWED_ERROR_LINES)
     report = json.loads(report_path.read_text()) if report_path.is_file() else {}
     errors = list(status['failures']) + assess(log.read_text(errors='replace'), report, negative)
     assert_unchanged(immutable)
@@ -246,28 +207,16 @@ def self_test() -> None:
         for name in ('a.air', 'material_passes.air', 'rt_intersections.air', 'rt_scene.air', 'z.air'):
             (probe/name).write_bytes(b'test')
         replacement = root / 'poison.air'
-        shaders = root/'shaders'; shaders.mkdir()
-        for name in ('a.metal', 'forward.metal', 'material_passes.metal', 'rt_intersections.metal', 'rt_scene.metal', 'visibility_resolve.metal', 'z.metal'):
-            (shaders/name).write_text('// test')
-        cmake = ('list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/forward.metal '
-                 '${CMAKE_SOURCE_DIR}/shaders/visibility_resolve.metal ${CMAKE_SOURCE_DIR}/shaders/material_passes.metal)\n'
-                 'list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes.metal)')
-        modules = shader_modules(cmake, root)
-        assert modules == ['material_passes.air', 'a.air', 'rt_intersections.air', 'rt_scene.air', 'z.air']
-        linked = ordered_probe_air(probe, replacement, modules)
-        assert linked[0].name == 'material_passes.air' and linked.count(replacement) == 1
-        assert probe/'rt_intersections.air' not in linked
-        assert probe/'rt_scene.air' in linked
-        (probe/'forward.air').write_bytes(b'stale')
-        assert probe/'forward.air' not in ordered_probe_air(probe, replacement, modules)
-        flags = metal_flags('set(PHOSPHOR_METAL_FLAGS -std=metal4.0 -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}\n'
-                            ' -I ${CMAKE_SOURCE_DIR}/src -I ${CMAKE_BINARY_DIR}/generated -Wall -fpreserve-invariance)',
-                            {'CMAKE_OSX_DEPLOYMENT_TARGET': '26.0'}, root/'source with spaces', root/'build with spaces')
-        assert str(root/'source with spaces/src') in flags and '-mmacosx-version-min=26.0' in flags
+        modules = shader_modules('{"material_passes", {"-std=metal4.0", }},\n{"a", {"-std=metal4.0", }},\n'
+                                 '{"rt_intersections", {"-std=metal4.0", "-I", "/source with spaces/src", }},\n{"z", {}},\n')
+        assert modules['rt_intersections'] == ['-std=metal4.0', '-I', '/source with spaces/src']
+        linked = ordered_probe_air(probe, replacement, modules)  # rt_scene.air on disk is no module
+        assert linked == [probe/'material_passes.air', probe/'a.air', replacement, probe/'z.air']
         assert poison_alpha('    ++payload.alphaTests;\n').count('++payload.opaqueAlphaTests;') == 1
         report = {'pipelines': {'archiveHits': 25, 'archiveMisses': 2, 'compilerCalls': 2, 'reloads': 1, 'reloadFailures': 0,
                                 'failures': 0, 'renderThreadCompiles': 0},
                   'rt': {'enabled': True, 'checks': 4, 'alpha_tests': 12, 'check_failures': 0, 'opaque_alpha_tests': 0}}
+        assert re.search(SUMMARY, 'RT checks 4 failures 4 | FAIL | edge-excluded rays 0 of 2048') and not re.search(SUMMARY, 'RT checks 0 failures 0 | FAIL | edge')
         before = 'RT check frame 0 | checked 512 | opaque-alpha 0 invalid-mesh 0 | PASS\n'
         reload = 'Shaders reloaded: generation 2\n'
         after = ''.join(f'RT check frame {i} | checked 512 | opaque-alpha 0 invalid-mesh 0 | PASS\n' for i in (6, 7, 8))
@@ -326,10 +275,9 @@ def main() -> int:
         parser.error('build CMAKE_HOME_DIRECTORY does not match this source checkout')
     if out.exists():
         parser.error('--out already exists; old evidence must not be overwritten')
-    cmake_path = repo/'cmake/App.cmake'
-    cmake_source = cmake_path.read_text()
-    flags = metal_flags(cmake_source, cache, repo, build)
-    modules = shader_modules(cmake_source, repo)
+    table_path = build/'generated/shader_modules.inc'
+    modules = shader_modules(table_path.read_text())
+    flags = modules['rt_intersections']
     app = build/'phosphor'
     library = build/'shaders/phosphor.metallib'
     archive = build/'shaders/phosphor-archive.metallib'
@@ -340,7 +288,7 @@ def main() -> int:
     original_common = repo/'shaders/rt_common.h'
     poison_air, poison_library = out/'rt_intersections-poison.air', out/'poison.metallib'
     linked_air = ordered_probe_air(build/'shaders/probe', poison_air, modules)
-    inputs = [app, library, archive, normal_probe, scene, cache_path, cmake_path,
+    inputs = [app, library, archive, normal_probe, scene, cache_path, table_path,
               original_scene, original_common, repo/'src/renderer/gpu_types.h',
               *sorted((build/'shaders/probe').glob('*.air')), *sorted(generated.rglob('*.h'))]
     for path in inputs:
@@ -363,7 +311,7 @@ def main() -> int:
               '--frames', str(args.frames), '--resolution', '640x360', '--debug-frame-delay-ms', str(args.frame_delay_ms),
               '--pipeline-archive', str(archive)]
     manifest = {'created_utc': datetime.now(timezone.utc).isoformat(), 'scope': 'F9 archive-hint IFT hot reload',
-                'build': str(build), 'build_type': cache['CMAKE_BUILD_TYPE'], 'metal_flags': flags, 'linked_probe_modules': modules,
+                'build': str(build), 'build_type': cache['CMAKE_BUILD_TYPE'], 'metal_flags': flags, 'linked_probe_modules': list(modules),
                 'immutable_inputs': immutable, 'state': 'RUNNING', 'results': [], 'compile_steps': []}
     manifest_path = out/'summary.json'
     def save():

@@ -28,6 +28,7 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f15_check as fc  # noqa: E402
+import gpu_lock  # noqa: E402
 
 FRAMES, WARMUP = 96, 24
 RESOLUTION = "1280x720"
@@ -138,7 +139,7 @@ def run(args):
         for name in CASES:
             shutil.rmtree(out / name, ignore_errors=True)
         try:
-            with fc.gpu_lock(args.gpu_lock):
+            with gpu_lock.hold(blocking=False):
                 sums = {"a": None, "b": None}
                 counts = {"a": 0, "b": 0}
                 for k in range(0 if reuse else CONTROL_SEEDS):
@@ -166,7 +167,7 @@ def run(args):
                     if report.get("effective") != "rt-walk":
                         print(f"{name}: subsurface.effective is {report.get('effective')!r} (reason {report.get('fallback_reason')!r}): capture error", file=sys.stderr)
                         return 5
-        except fc.GpuBusy as error:
+        except gpu_lock.GpuBusy as error:
             print(f"GPU busy: {error}", file=sys.stderr)
             return 4
     result, code = evaluate(out)
@@ -179,7 +180,6 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", type=pathlib.Path, default=REPO / "build/release/phosphor")
     parser.add_argument("--out", type=pathlib.Path, default=REPO / "build/f15-walk-clip")
-    parser.add_argument("--gpu-lock", type=pathlib.Path, default=pathlib.Path("/tmp/phosphor-gpu-verification.lock"))
     parser.add_argument("--timeout", type=float, default=900)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--run", action="store_true")

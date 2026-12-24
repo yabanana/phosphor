@@ -4,10 +4,12 @@
 The renderer draws every scene instant many times (--settled-reference); the mean of the repeats is what a moving frame of that
 instant would converge to.  Nothing here starts the renderer.
 
-  plan OUT                        command lines: reference, one-view and two-view candidate of every signal
+  plan OUT --app BINARY           command lines: reference, one-view and two-view candidate of every signal
   reduce RAW OUT --signal NAME    OUT/{mean,variance,first,second}: one frame per instant; deletes the raw frames
   judge REFERENCE CANDIDATE       temporal_light_metrics on the protocol's segments and regions (view 0 only)
 
+variance is the noise of one repeat, which is lost with the raw frames.  judge does not read it: the gate on the noise of a shorter
+history (.scratch/refactoring/tickets/45a-local-motion.md) does.
 judge first compares two independent estimates of the reference with the RMSE limits; if they differ more, the signal has no
 reference.  The estimates are first and second, the means of the two halves of the averaged repeats.  A signal whose repeats
 are one recursive history has no independent halves: its protocol names noise_instants, instants of one still pose, each
@@ -100,7 +102,7 @@ def judge(reference, candidate, protocol, signal, views=1):
     instants, spec = protocol["instants"], protocol["signals"][signal]
     means = clip(Path(reference) / "mean", instants)
     # The support ghost reads a static bias under a monotone trend as lag; the ghost gates on the change of the error.
-    rois = [{"name": name, "normalized": box, "scale": spec["scale"], "thresholds": protocol["thresholds"],
+    rois = [{"name": name, "normalized": box, "scale": 1, "thresholds": protocol["thresholds"],
              "ghost_metric": "error-change"} for name, box in protocol["rois"].items()]
     config = {key: protocol[key] for key in ("linear", "frozen_before_run", "reconstruction_support_radius")}
     config["rois"] = rois
@@ -136,7 +138,7 @@ def main(argv=None):
     modes = parser.add_subparsers(dest="mode", required=True)
     plan = modes.add_parser("plan")
     plan.add_argument("out")
-    plan.add_argument("--app", default="build/app/phosphor")
+    plan.add_argument("--app", required=True)
     reducer = modes.add_parser("reduce")
     reducer.add_argument("raw")
     reducer.add_argument("out")

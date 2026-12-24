@@ -17,20 +17,6 @@ RECORD = {'cwd': '/repo', 'started_utc': '2026-11-19T10:00:00+00:00', 'ended_utc
           'signal': None, 'returncode': 1}
 
 
-def allowlist_sync_errors(allowlist_path, script_path):
-    """Differences between the allowlist file and the alternatives of the grep -Ev pattern in visual_check.sh."""
-    line = next(l for l in Path(script_path).read_text().splitlines() if 'messages=$(grep -Ev' in l)
-    pattern = re.search(r"grep -Ev '([^']*)'", line).group(1)
-    alternatives = re.split(r'(?<!\\)\|', pattern)
-    listed = [l for l in Path(allowlist_path).read_text().splitlines() if l]
-    errors = []
-    if alternatives != listed:
-        errors = [f'script has {len(alternatives)} alternatives, file {len(listed)}']
-        errors += [f'only in script: {a}' for a in alternatives if a not in listed]
-        errors += [f'only in file: {a}' for a in listed if a not in alternatives]
-    return errors
-
-
 class RunDirCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -43,21 +29,10 @@ class RunDirCase(unittest.TestCase):
 
 
 class AllowlistTest(unittest.TestCase):
-    def test_in_sync_with_visual_check(self):
-        self.assertEqual(allowlist_sync_errors(C.ALLOWLIST_FILE, HERE/'visual_check.sh'), [])
-
-    def test_negative_control_corrupted_allowlist_is_detected(self):
-        with tempfile.TemporaryDirectory() as folder:
-            lines = C.ALLOWLIST_FILE.read_text().splitlines()
-            for corrupt in (lines[1:], lines+['^extra'], [lines[0]+'x']+lines[1:]):
-                path = Path(folder)/'a.txt'
-                path.write_text('\n'.join(corrupt)+'\n')
-                self.assertTrue(allowlist_sync_errors(path, HERE/'visual_check.sh'))
-
     def test_allowlist_matches_known_lines(self):
         patterns = C.load_allowlist()
         self.assertTrue(any(p.search('[INFO] hello') for p in patterns))
-        self.assertTrue(any(p.search('RT checks 3 failures 0 | PASS') for p in patterns))
+        self.assertTrue(any(p.search('RT checks 3 failures 0 | PASS | edge-excluded rays 0 of 2048') for p in patterns))
         # decal-attached-orphan*: the rejection is the rig's expected outcome (rerun of 22.1 on 7041e71f, 2026-12-17)
         orphan = ('[WARN] [2026-12-17 05:47:27] /r/src/renderer/decal_scene.cpp:93: decal entity 5 rejected: the attached '
                   'instance was destroyed or its id recycled (incarnation mismatch)')

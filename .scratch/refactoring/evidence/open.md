@@ -38,7 +38,7 @@ Le revisioni di recupero hanno aggiunto altri ticket: [follow-ups.md](follow-ups
 - **`hizViewParams_`** (`mesh_renderer.cpp`) è un solo buffer riscritto a ogni frame mentre la GPU può leggerlo. Solo con `--debug-view hiz`.
 - **Scritture non controllate alla chiusura del file:** `offline_reference.cpp`, `fog_export_files.h`, `linear_capture.cpp`, `direct_lighting_passes.cpp`.
 - **`--debug-opaque-depth`** senza controlli non fallisce e `--debug-post-curves` non è fra gli autocontrolli richiesti.
-- **La catena delle identità contiene una cattura registrata con il commit sbagliato:** `run-batch2a` (f67c7efe).
+- **Catena d'identità:** l'anello f67c7efe (`run-batch2a`) viene da un albero modificato, e il contenuto della modifica non è registrato. `tools/refactor_identity.py run` ora rifiuta un albero modificato.
 
 ## Controlli da rimettere
 

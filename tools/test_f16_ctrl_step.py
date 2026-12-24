@@ -99,16 +99,20 @@ class Script(unittest.TestCase):
             "(d / 'done-ovf.json').write_text(json.dumps({'rc': 5}))\n"
             f"(d / 'check' / 'results.json').write_text(json.dumps({{'entries': [{{'key': {KEY!r}, 'result': {{'pass': False, 'evaluator_error': True, 'reason': 'x'}}}}]}}))\n"
             "class Ctx:\n"
-            "    holding = False\n"
             "    def pair(self, *a, **k): return d\n"
             "ctrl_step.rc.Context = lambda ns: Ctx()\n"
             "import contextlib, gpu_lock\n"
-            "gpu_lock.hold = lambda blocking=True: contextlib.nullcontext()\n"
+            "@contextlib.contextmanager\n"
+            "def hold():\n"
+            "    print('held')\n"
+            "    yield\n"
+            "gpu_lock.hold = hold\n"
             f"sys.argv = ['ctrl_step.py', '12.c2', '--bin', '/b/phosphor', '--out', {str(tmp / 'out')!r}]\n"
             "sys.exit(ctrl_step.main())\n")
-        env = {"PATH": "/usr/bin:/bin", "F16_HEAVY_LOCK_WEIGHT": "2"}
+        env = {"PATH": "/usr/bin:/bin"}
         done = subprocess.run([sys.executable, "-I", str(runner)], capture_output=True, text=True, timeout=60, env=env)
         self.assertEqual(done.returncode, ctrl_step.EXIT_ERROR, done.stdout + done.stderr)
+        self.assertIn("held\n", done.stdout)
         self.assertIn("CTRL-STEP 12.c2 ERROR: RuntimeError: oit-partial-render/over=1@ovf: the evaluator failed (exit 5)", done.stdout)
         self.assertNotIn("RED", done.stdout)
 

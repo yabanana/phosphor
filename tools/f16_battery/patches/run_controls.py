@@ -15,9 +15,7 @@ verdict per control:
 Usage (ONE GPU session: the script takes the GPU verification lock of tools/gpu_lock.py itself, blocking, and keeps it until the last control ends; the
 heavy lock is not used, builds keep their weight-1 slots):
   python3 -I tools/f16_battery/patches/run_controls.py --bins build/ctrl-bins --out build/ctrl-runs [--only ID ...] [--evaluate]
-Every child (f16_check.py, the phosphor processes) runs inside that hold: f16_check would otherwise try to take the same flock from a descendant and report
-GPU busy, so children get F16_HEAVY_LOCK_WEIGHT=2, the nested-hold exception documented in tools/gpu_lock.py (no second flock; the wait for GPU processes
-outside the own tree still runs).  Do NOT wrap this script in `gpu_lock.py` or `heavy_lock.py`.
+Every child (f16_check.py, the phosphor processes) runs inside that hold.
 `--evaluate` re-reads the folders of an earlier run and rewrites verdicts.json / verdicts.md without any process (CPU only, no lock).
 Correctness only: no timing is read anywhere.
 """
@@ -143,7 +141,6 @@ class Context:
         self.out = pathlib.Path(args.out).resolve()
         self.out.mkdir(parents=True, exist_ok=True)
         self.evaluate_only = args.evaluate
-        self.holding = False  # set by main() inside the gpu_lock hold
 
     def binary(self, name):
         if name.startswith("/"):
@@ -200,8 +197,6 @@ class Context:
     def run(self, argv, log, timeout, env=None):
         e = dict(os.environ)
         e.update(env or {})
-        if self.holding:
-            e["F16_HEAVY_LOCK_WEIGHT"] = "2"  # nested hold of tools/gpu_lock.py: the parent (this script) owns the flock
         t0 = time.time()
         try:
             with open(log, "w") as f:
@@ -671,7 +666,6 @@ def main():
     import gpu_lock  # noqa: E402  (tools/gpu_lock.py)
     hold = contextlib.nullcontext() if args.evaluate else gpu_lock.hold(blocking=True)
     with hold:
-        ctx.holding = not args.evaluate
         verdicts = run_all(ctx, args)
     return finish(ctx, verdicts)
 

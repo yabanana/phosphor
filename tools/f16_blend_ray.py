@@ -339,7 +339,7 @@ def _judge_coverage_shadow(key, gate_id, gate_name, ring, control, data, summary
     seeded = None
     if control is not None and outdir.name == f"control-{control}":  # the gate's reference is reused when f15's cache check accepts it
         seeded = f15_check.seed_reference_from_cache(outdir.parent / "coverage", folder)
-    entry = f15_check.evaluate_shadow_scenario(np, key, folder, "green")
+    entry = f15_check.evaluate_shadow_scenario(np, key, folder)
     if ring is not None:  # brief 18b1 R4: f15's cache check ignores the coverage ring, so the reference's own report is checked
         reported = json.loads((folder / "reference" / "reference.json").read_text()).get("coverage_ring_m")
         if reported != ring:

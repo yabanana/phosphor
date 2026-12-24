@@ -16,8 +16,8 @@
 #     same round: must be 0 pixels (printed, and counted as a failure);
 #   * one run per scenario, views and mode under the Metal debug layer and
 #     shader validation (debug-dir binary, MTL_DEBUG_LAYER=1
-#     MTL_SHADER_VALIDATION=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog): the
-#     non-INFO lines of its log are counted (must be 0);
+#     MTL_SHADER_VALIDATION=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog): the lines
+#     of its log outside testdata/metal_log_allowlist.txt are counted (must be 0);
 #   * tools/scenario_table.py summary (GPU frame span p50 = median of rounds,
 #     CV between rounds, DRAM / heap / max live MiB, render passes,
 #     memoryless, barriers, plan status, deltas vs off, diff and validation).
@@ -176,7 +176,6 @@ for round in $(seq 1 "$rounds"); do
 done
 
 # Validation: one run per scenario, views and mode with the debug build.
-ignore='^\[INFO\]|^BENCH|^EXIT 0$|^SCENE|^PIPELINES|^STARTUP|^SWITCH|^GRAPH-TRANSIENTS|^ASYNC-COMPUTE|Validation Enabled'
 if [[ $validate == 1 ]]; then
     for s in $scenarios; do
         for v in $views; do
@@ -188,10 +187,10 @@ if [[ $validate == 1 ]]; then
                 MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog \
                     "$debug_dir/phosphor" "${args[@]}" --frames 30 --warmup 5 --no-ui --no-vsync \
                     --report "$out_dir/$tag.report" >"$out_dir/$tag.log" 2>&1 || status=$?
-                lines=$(grep -Ev "$ignore" "$out_dir/$tag.log" | grep -c . || true)
+                lines=$(grep -Evc -f "$script_dir/testdata/metal_log_allowlist.txt" -e '^$' "$out_dir/$tag.log")
                 [[ $status -eq 0 ]] || lines=$((lines + 1))
-                echo "validation s$s v$v $mode: $lines non-INFO line(s) (exit $status)"
-                [[ $lines -eq 0 ]] || failures=$((failures + 1))
+                echo "validation s$s v$v $mode: $lines unexpected line(s) (exit $status)"
+                [[ $lines == 0 ]] || failures=$((failures + 1))
                 printf '%s\t%s\t%s\t%s\n' "$s" "$v" "$mode" "$lines" >>"$out_dir/validation.tsv"
             done
         done

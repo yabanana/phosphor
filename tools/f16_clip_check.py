@@ -248,9 +248,7 @@ def run_cases(cases, timeout):
             raise ValueError(f"{folder} is not empty: choose a new --out")
     with gpu_lock.hold(blocking=False):
         for case in cases:
-            busy = gpu_lock.running_gpu_processes()
-            if busy:
-                raise GpuBusy(f"refusing to start {case['name']}: other GPU jobs are running: {', '.join(busy)}")
+            gpu_lock.require_idle()
             folder = pathlib.Path(case["folder"])
             folder.mkdir(parents=True, exist_ok=True)
             status = capture(case["command"], folder / "log.txt", timeout, dict(os.environ, **case.get("env", {})))
@@ -821,11 +819,10 @@ DECAL_ROI_SCALE = 1.0                              # predeclared radiance scale 
 DECAL_EVENT_WINDOW, DECAL_EVENT_STABLE = 16, 2     # the F15 clip events (tools/f15_clip_check.py:156)
 DECAL_SEEDS_VARIABLE, DECAL_SEED_COUNTS, DECAL_SEED_BASE = "F16_CLIP_DECAL_SEEDS", (16, 32, 64), 1000
 DECAL_SEED_BLOCK = 8                               # seeds per --run invocation (even: fold_seed's halves keep the global parity; R8)
-# Renderer switches read from the environment (src: getenv of PHOSPHOR_DIAGNOSTIC_* and PHOSPHOR_METALFX_UNVERIFIED /
-# PHOSPHOR_METALFX_DENOISED_PLAIN_RELEASE, metalfx_lifetime.cpp:75, :182): refused while set (R10)
+# Renderer switches read from the environment (src: getenv of PHOSPHOR_DIAGNOSTIC_* and PHOSPHOR_METALFX_UNVERIFIED): refused while set (R10)
 DECAL_REFUSED_PREFIXES = ("PHOSPHOR_DIAGNOSTIC_", "PHOSPHOR_METALFX_")
 DECAL_CANDIDATE, DECAL_UNLIT_CASE = "decal-custom", "decal-clip-unlit-temporal"
-# (name, --lighting-denoise, --lighting-seed, extra tokens): brief 42's frozen cases (tests/test_decal_probe.cpp:1000-1013)
+# (name, --lighting-denoise, --lighting-seed, extra tokens): "the launcher accepts every frozen command of the decal clip" (tests/test_decal_probe.cpp)
 DECAL_CASES = (
     ("decal-custom", "custom", "1", ()),
     ("decal-stale", "custom", "1", ("--debug-decals-corrupt", "stale")),

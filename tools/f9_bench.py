@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import statistics
 import subprocess
+import gpu_lock
 from run_checked import run_checked
 
 
@@ -87,7 +88,8 @@ def main():
         command = [str(binary), *common, *flags, '--report', str(report_path)]
         manifest['order'].append({'name': name, 'command': command})
         (a.out/'manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
-        result = run_checked(command, a.out/(name+'.log'), timeout=300, env=env)
+        with gpu_lock.hold():
+            result = run_checked(command, a.out/(name+'.log'), timeout=300, env=env)
         if not result['passed']:
             raise RuntimeError(f'{name}: {result["failures"]}')
         report = json.loads(report_path.read_text())

@@ -188,7 +188,7 @@ TEST_CASE("F15.3 the bench and the runner (tools/f15_check.py) list the same sce
     const std::string source = text.str();
     const size_t start = source.find("SCENARIOS = {");
     REQUIRE(start != std::string::npos);
-    const size_t end = source.find("\nGPU_PROCESS", start);
+    const size_t end = source.find("\nMS_SCENARIOS = {", start);
     REQUIRE(end != std::string::npos);
     const std::string block = source.substr(start, end - start);
     std::set<std::string> runner;

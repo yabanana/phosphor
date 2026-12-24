@@ -37,6 +37,7 @@ import time
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
+import gpu_lock  # noqa: E402
 
 SCENARIO = "subsurface-thin-gi-back"
 WALL_ALBEDO = 0.8
@@ -132,7 +133,6 @@ def run(args):
     import f15_check as fc
     out = args.out.resolve()
     binary = args.binary.resolve()
-    import contextlib
     import subprocess
     if args.harvest:  # targeted archive update: the `on` capture command of this GI mode and path, harvesting instead of capturing
         command = capture_command(binary, out / "on", "on", args.seed, gi_mode, path)
@@ -147,14 +147,12 @@ def run(args):
         kept[kept.index("--frames") + 1] = "12"
         args.harvest.mkdir(parents=True, exist_ok=True)
         raw = args.harvest / f"{gi_mode}-{path}.raw.json"
-        result = subprocess.run(kept + ["--harvest-pipelines", str(raw)], stdout=open(args.harvest / f"{gi_mode}-{path}.log", "w"), stderr=subprocess.STDOUT, timeout=args.timeout)
+        with gpu_lock.hold(blocking=False), (args.harvest / f"{gi_mode}-{path}.log").open("w") as log:
+            result = subprocess.run(kept + ["--harvest-pipelines", str(raw)], stdout=log, stderr=subprocess.STDOUT, timeout=args.timeout)
         print(f"harvest {gi_mode}-{path}: exit {result.returncode}")
         return result.returncode
-    with (contextlib.nullcontext() if args.no_lock else fc.gpu_lock(args.gpu_lock)):
+    with gpu_lock.hold(blocking=False):
         for mode in ("on", "off", "nogi"):
-            busy = fc.running_gpu_processes()
-            if busy:
-                raise fc.GpuBusy(f"other GPU jobs are running: {', '.join(busy)}")
             folder = out / mode
             folder.mkdir(parents=True, exist_ok=True)
             status = fc.capture(capture_command(binary, folder, mode, args.seed, gi_mode, path), folder / "engine.log", args.timeout)
@@ -176,10 +174,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", type=pathlib.Path, default=REPO / "build" / "release" / "phosphor")
     parser.add_argument("--out", type=pathlib.Path, required=True)
-    parser.add_argument("--gpu-lock", default="/tmp/phosphor-gpu-verification.lock")
     parser.add_argument("--timeout", type=float, default=900.0)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--no-lock", action="store_true", help="do not take the GPU lock (the caller holds it, gpulock.py)")
     parser.add_argument("--harvest", type=pathlib.Path, default=None, help="write the --harvest-pipelines output of the `on` command here instead of capturing")
     parser.add_argument("--gi", choices=("ddgi", "cache", "restir"), default="ddgi")
     parser.add_argument("--path", choices=("composite", "resolve"), default="composite")
@@ -191,9 +187,9 @@ def main(argv=None):
         return evaluate(args.out.resolve())
     try:
         return run(args)
-    except Exception as error:  # GpuBusy
+    except Exception as error:
         print(f"{type(error).__name__}: {error}")
-        return 4 if type(error).__name__ == "GpuBusy" else 5
+        return 4 if isinstance(error, gpu_lock.GpuBusy) else 5
 
 
 if __name__ == "__main__":

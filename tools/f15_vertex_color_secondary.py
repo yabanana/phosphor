@@ -28,7 +28,7 @@ Thresholds, fixed here before any capture was compared (criterion independent of
   3. control: the control capture must NOT pass the sign gate and must differ from `baked` by at least `th` (otherwise the fixture cannot tell
      COLOR_0 from its absence and the run exits 3).
 
-Modes: --selftest (CPU), --run (GPU lock: wrap with gpulock.py), --evaluate.  Exit codes: 0 ok, 1 gate failed, 2 usage, 3 non-discriminating control,
+Modes: --selftest (CPU), --run (GPU), --evaluate.  Exit codes: 0 ok, 1 gate failed, 2 usage, 3 non-discriminating control,
 6 capture failed.
 """
 from __future__ import annotations
@@ -47,6 +47,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import f15_texture_transform_check as base  # noqa: E402
 import f15_texture_transform_secondary as sec  # noqa: E402
+import gpu_lock  # noqa: E402
 
 LIN_RED = (0.79, 0.021, 0.021)
 LIN_GREEN = (0.021, 0.79, 0.021)
@@ -281,7 +282,7 @@ def main(argv=None):
                     pathlib.Path(a.harvest).mkdir(parents=True, exist_ok=True)
                     harvest = str(pathlib.Path(a.harvest) / f"{case}-{variant}.raw.json")
                 log = out / "engine.log"
-                with log.open("w") as stream:
+                with gpu_lock.hold(), log.open("w") as stream:
                     code = subprocess.run(capture_command(a.binary, out / "scene.gltf", out, case, harvest), stdout=stream, stderr=subprocess.STDOUT).returncode
                 text = log.read_text(errors="replace")
                 if code != 0 or not (out / "engine.png").is_file() or not re.search(r"^EXIT 0$", text, re.M) or ("Failed with error:" in text and not os.environ.get("F15_VC_ALLOW_MISS")):

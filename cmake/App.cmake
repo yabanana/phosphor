@@ -1,55 +1,6 @@
-# App.cmake -- the macOS Metal 4 application (included only on Apple hosts).
+# App.cmake -- the shader modules and the macOS Metal 4 application (included only on Apple hosts).
 
-# --- metal-cpp (header-only) ---
-add_library(metal_cpp INTERFACE)
-target_include_directories(metal_cpp SYSTEM INTERFACE ${metal_cpp_SOURCE_DIR})
-target_link_libraries(metal_cpp INTERFACE
-    "-framework Foundation"
-    "-framework Metal"
-    "-framework MetalFX"
-    "-framework QuartzCore"
-)
-
-# --- Dear ImGui with the SDL3 platform backend ---
-# The renderer backend is Phosphor's own (src/imgui/imgui_renderer.cpp, Metal 4).
-add_library(imgui STATIC
-    ${imgui_SOURCE_DIR}/imgui.cpp
-    ${imgui_SOURCE_DIR}/imgui_draw.cpp
-    ${imgui_SOURCE_DIR}/imgui_tables.cpp
-    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
-    ${imgui_SOURCE_DIR}/imgui_demo.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
-)
-target_include_directories(imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
-target_link_libraries(imgui PUBLIC SDL3::SDL3)
-
-# --- Metal toolchain check ---
-# Since Xcode 26 the Metal compiler ships as a separate component; fail at
-# configure time with the fix instead of halfway through the build.
-set(PHOSPHOR_METAL_TOOLCHAIN_DIR "" CACHE PATH "Optional official Metal.xctoolchain directory")
-if(PHOSPHOR_METAL_TOOLCHAIN_DIR)
-    set(PHOSPHOR_METAL_COMMAND "${PHOSPHOR_METAL_TOOLCHAIN_DIR}/usr/bin/metal")
-    set(PHOSPHOR_METALLIB_COMMAND "${PHOSPHOR_METAL_TOOLCHAIN_DIR}/usr/bin/metallib")
-    set(PHOSPHOR_METAL_ARCH_COMMAND "${PHOSPHOR_METAL_TOOLCHAIN_DIR}/usr/bin/metal-arch")
-else()
-    set(PHOSPHOR_METAL_COMMAND xcrun -sdk macosx metal)
-    set(PHOSPHOR_METALLIB_COMMAND xcrun -sdk macosx metallib)
-    set(PHOSPHOR_METAL_ARCH_COMMAND xcrun metal-arch)
-endif()
-execute_process(
-    COMMAND ${PHOSPHOR_METAL_COMMAND} --version
-    RESULT_VARIABLE _metal_rc
-    OUTPUT_QUIET ERROR_QUIET
-)
-if(NOT _metal_rc EQUAL 0)
-    message(FATAL_ERROR
-        "The Metal Toolchain is not installed, so shaders cannot be compiled.\n"
-        "Install it with:\n"
-        "    xcodebuild -downloadComponent MetalToolchain\n"
-        "then re-run CMake.")
-endif()
-
-# --- Shaders: .metal -> .air -> phosphor.metallib ---
+# --- Shader modules ---
 file(GLOB PHOSPHOR_METAL_SHADERS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/shaders/*.metal)
 # F7/F8: one first-linked material module avoids the measured metal-tt
 # private-metadata relocation failure with separate forward/resolve modules.
@@ -113,9 +64,72 @@ endif()
 set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact -fmetal-math-mode=safe -DPHOSPHOR_EXACT_MODULE=1 -Wno-modules-import-nested-redundant)
 # F16 ticket 38b2: the exact-decal module takes the exact module's maths mode (it refuses to compile without it).
 set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact_decals -fmetal-math-mode=safe)
-set(PHOSPHOR_AIR_FILES)
-# The same modules, in link order, with their flags: the table ShaderReloader rebuilds from.
+# The modules in link order, with their flags: the table that ShaderReloader, the reload checks and the decal-module test read.
 set(PHOSPHOR_SHADER_MODULE_ROWS "")
+foreach(shader IN LISTS PHOSPHOR_METAL_SHADERS)
+    get_filename_component(name ${shader} NAME_WE)
+    set(flags "")
+    foreach(flag IN LISTS PHOSPHOR_METAL_FLAGS PHOSPHOR_METAL_EXTRA_FLAGS_${name})
+        string(APPEND flags "\"${flag}\", ")
+    endforeach()
+    string(APPEND PHOSPHOR_SHADER_MODULE_ROWS "{\"${name}\", {${flags}}},\n")
+endforeach()
+file(CONFIGURE OUTPUT ${PHOSPHOR_GENERATED_DIR}/shader_modules.inc CONTENT "${PHOSPHOR_SHADER_MODULE_ROWS}" @ONLY)
+if(NOT PHOSPHOR_BUILD_APP)
+    return()  # the tests read the table in such a tree too
+endif()
+
+# --- metal-cpp (header-only) ---
+add_library(metal_cpp INTERFACE)
+target_include_directories(metal_cpp SYSTEM INTERFACE ${metal_cpp_SOURCE_DIR})
+target_link_libraries(metal_cpp INTERFACE
+    "-framework Foundation"
+    "-framework Metal"
+    "-framework MetalFX"
+    "-framework QuartzCore"
+)
+
+# --- Dear ImGui with the SDL3 platform backend ---
+# The renderer backend is Phosphor's own (src/imgui/imgui_renderer.cpp, Metal 4).
+add_library(imgui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/imgui_demo.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
+)
+target_include_directories(imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+target_link_libraries(imgui PUBLIC SDL3::SDL3)
+
+# --- Metal toolchain check ---
+# Since Xcode 26 the Metal compiler ships as a separate component; fail at
+# configure time with the fix instead of halfway through the build.
+set(PHOSPHOR_METAL_TOOLCHAIN_DIR "" CACHE PATH "Optional official Metal.xctoolchain directory")
+if(PHOSPHOR_METAL_TOOLCHAIN_DIR)
+    set(PHOSPHOR_METAL_COMMAND "${PHOSPHOR_METAL_TOOLCHAIN_DIR}/usr/bin/metal")
+    set(PHOSPHOR_METALLIB_COMMAND "${PHOSPHOR_METAL_TOOLCHAIN_DIR}/usr/bin/metallib")
+    set(PHOSPHOR_METAL_ARCH_COMMAND "${PHOSPHOR_METAL_TOOLCHAIN_DIR}/usr/bin/metal-arch")
+else()
+    set(PHOSPHOR_METAL_COMMAND xcrun -sdk macosx metal)
+    set(PHOSPHOR_METALLIB_COMMAND xcrun -sdk macosx metallib)
+    set(PHOSPHOR_METAL_ARCH_COMMAND xcrun metal-arch)
+endif()
+execute_process(
+    COMMAND ${PHOSPHOR_METAL_COMMAND} --version
+    RESULT_VARIABLE _metal_rc
+    OUTPUT_QUIET ERROR_QUIET
+)
+if(NOT _metal_rc EQUAL 0)
+    message(FATAL_ERROR
+        "The Metal Toolchain is not installed, so shaders cannot be compiled.\n"
+        "Install it with:\n"
+        "    xcodebuild -downloadComponent MetalToolchain\n"
+        "then re-run CMake.")
+endif()
+
+# --- Shaders: .metal -> .air -> phosphor.metallib ---
+set(PHOSPHOR_AIR_FILES)
 foreach(shader IN LISTS PHOSPHOR_METAL_SHADERS)
     get_filename_component(name ${shader} NAME_WE)
     set(air ${PHOSPHOR_SHADER_OUT}/${name}.air)
@@ -129,13 +143,7 @@ foreach(shader IN LISTS PHOSPHOR_METAL_SHADERS)
         VERBATIM
     )
     list(APPEND PHOSPHOR_AIR_FILES ${air})
-    set(flags "")
-    foreach(flag IN LISTS PHOSPHOR_METAL_FLAGS PHOSPHOR_METAL_EXTRA_FLAGS_${name})
-        string(APPEND flags "\"${flag}\", ")
-    endforeach()
-    string(APPEND PHOSPHOR_SHADER_MODULE_ROWS "{\"${name}\", {${flags}}},\n")
 endforeach()
-file(CONFIGURE OUTPUT ${PHOSPHOR_GENERATED_DIR}/shader_modules.inc CONTENT "${PHOSPHOR_SHADER_MODULE_ROWS}" @ONLY)
 
 add_custom_command(
     OUTPUT ${PHOSPHOR_METALLIB}

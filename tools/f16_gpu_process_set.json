@@ -73,16 +73,7 @@
    "name": "soc_roofline.sh"
   },
   {
-   "name": "f13_overflow_emission_check.sh"
-  },
-  {
-   "name": "f15_lobe_guide_overflow_check.sh"
-  },
-  {
-   "name": "f15_subsurface_overflow_check.sh"
-  },
-  {
-   "name": "f15_transport_overflow_check.sh"
+   "name": "overflow_check.py"
   },
   {
    "name": "f16_exact.sh"

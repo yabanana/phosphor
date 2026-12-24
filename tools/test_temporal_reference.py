@@ -123,8 +123,9 @@ class Clips(unittest.TestCase):
     def test_plan_repeats_only_the_reference(self):
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed):
-            self.assertEqual(temporal_reference.main(["plan", str(self.root)]), 0)
+            self.assertEqual(temporal_reference.main(["plan", str(self.root), "--app", "/build/phosphor"]), 0)
         lines = iter(printed.getvalue().splitlines())
+        self.assertEqual({line.split()[0] for line in printed.getvalue().splitlines()}, {"/build/phosphor"})
         common = shlex.join(PROTOCOL["common"])
         for signal in PROTOCOL["signals"].values():
             raw, candidate, two_views = next(lines), next(lines), next(lines)

@@ -151,7 +151,7 @@ class Cameras(unittest.TestCase):
             self.assertGreater(float(centre @ toward), 0.9999)
 
 
-class EdgesAndCache(unittest.TestCase):
+class Edges(unittest.TestCase):
     def floor(self):
         position, directions = g.camera_rays(np, g.EDGE_CAMERA)
         return g.floor_points(np, position, directions)

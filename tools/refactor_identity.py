@@ -2,16 +2,16 @@
 """Identity of a binary's images, graph dumps and counters against the parent revision (refactoring ticket 07).
 
   refactor_identity.py run BINARY OUT [--cases FILE]
-  refactor_identity.py compare BASE NEW --parent SHA [--flip-byte]
-  refactor_identity.py freeze NEW --commit SHA --parent SHA --ticket ID [--changed NAME ...]
+  refactor_identity.py compare BASE NEW [--flip-byte]
+  refactor_identity.py freeze NEW --ticket ID [--changed NAME ...]
 
-Only run starts the renderer, one case at a time; wrap it in tools/gpu_lock.py.  OUT must not exist.  A cases file is a
-JSON list of entries like those of CASES.  Run from the checkout of the candidate: git and the manifest are read from the
-current directory.  The candidate is one commit on top of the branch it will join (squash or merge commit), so its first
-parent is the revision it started from.
-The first link is a freeze on a manifest without links: any --parent is taken and there is nothing to declare.  To
-check that it repeats, freeze the first run, compare a second one with --parent equal to the frozen commit, and commit
-the manifest only if it passes.
+Only run starts the renderer; each case waits for the GPU lock.  It records the HEAD of the source tree that
+CMakeCache.txt beside BINARY names.  Nothing in the binary names its commit: build it at that HEAD first.
+OUT must not exist.  A cases file is a JSON list of entries like those of CASES.  Run from the checkout of the candidate:
+git and the manifest are read from the current directory.  The candidate is one commit on top of the branch it will join
+(squash or merge commit), so its first parent is the revision it started from.
+The first link is a freeze on a manifest without links: there is nothing to declare.  To check that it repeats, freeze
+the first run, compare a second one with it, and commit the manifest only if it passes.
 Exit: 0 ok, 1 a difference, 2 refused.
 """
 import argparse
@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -27,6 +28,7 @@ import tempfile
 
 TOOLS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
+import gpu_lock  # noqa: E402
 from run_checked import run_checked  # noqa: E402
 
 MANIFEST = pathlib.Path(".scratch/refactoring/baseline/manifest.json")
@@ -112,7 +114,10 @@ def differing(old, new):
 
 
 def git(*args):
-    return subprocess.run(["git", *args], capture_output=True, text=True)
+    result = subprocess.run(["git", *args], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise Refused(result.stderr.strip())
+    return result.stdout.strip()
 
 
 def load_links():
@@ -162,13 +167,17 @@ def run_case(binary, case, folder):
 def run(args):
     binary, out = pathlib.Path(args.binary).resolve(), pathlib.Path(args.out).resolve()
     cases = json.loads(pathlib.Path(args.cases).read_text()) if args.cases else CASES
-    cache = (binary.parent / "CMakeCache.txt").read_text()
-    info = {"commit": git("rev-parse", "HEAD").stdout.strip(),
-            "build": next(line.split("=", 1)[1] for line in cache.splitlines() if line.startswith("CMAKE_BUILD_TYPE:")),
+    cache = dict(re.findall(r"^(\w+):\w+=(.*)$", (binary.parent / "CMakeCache.txt").read_text(), re.M))
+    source = cache["CMAKE_HOME_DIRECTORY"]
+    modified = git("-C", source, "status", "--porcelain", "--", "src", "shaders", "cmake", "CMakeLists.txt")
+    if modified:
+        raise Refused(f"no commit has the sources of {binary}: {source} is modified\n{modified}")
+    info = {"commit": git("-C", source, "rev-parse", "HEAD"), "build": cache["CMAKE_BUILD_TYPE"],
             "layers": {name: os.environ[name] for name in LAYER_VARIABLES if name in os.environ}}
     out.mkdir(parents=True)  # files of an earlier capture would enter the comparison
     for case in cases:
-        failure = run_case(binary, case, out / case["name"])
+        with gpu_lock.hold():
+            failure = run_case(binary, case, out / case["name"])
         if failure:
             print(f"{case['name']}: {failure}")
             return 1
@@ -177,21 +186,13 @@ def run(args):
     return 0
 
 
-def check_base(base, new, parent):
-    links = load_links()
-    if not links or links[-1]["commit"] != parent:
-        raise Refused(f"the last link of {MANIFEST} is not {parent}")
-    link = links[-1]
-    if digests(outputs(base)) != link["files"]:
-        raise Refused(f"the files of BASE {base} do not match the last link")
-    info = run_info(new)
+def check_follows(info, link):
+    """Refuses a run that is neither the next step after `link` nor another run of its commit."""
     if (info["build"], info["layers"]) != (link["build"], link["layers"]):
         raise Refused(f"build type or validation layers differ: link {link['build']} {link['layers']}, "
                       f"NEW {info['build']} {info['layers']}")
-    # A second run of the linked commit itself is its own parent for this test.
-    start = parent if info["commit"] == parent else info["commit"] + "^"
-    if git("diff", "--quiet", parent, start, "--", "src", "shaders").returncode != 0:
-        raise Refused(f"src or shaders differ between {parent} and the parent of {info['commit']}: a link was skipped")
+    if info["commit"] != link["commit"] and git("diff", "--name-only", link["commit"], info["commit"] + "^", "--", "src", "shaders"):
+        raise Refused(f"src or shaders differ between {link['commit']} and the parent of {info['commit']}: a link was skipped")
 
 
 def report_differences(base, new):
@@ -209,8 +210,10 @@ def report_differences(base, new):
 
 
 def compare(args):
-    base, new = pathlib.Path(args.base), pathlib.Path(args.new)
-    check_base(base, new, args.parent)
+    base, new, links = pathlib.Path(args.base), pathlib.Path(args.new), load_links()
+    if not links or digests(outputs(base)) != links[-1]["files"]:
+        raise Refused(f"the files of BASE {base} do not match the last link of {MANIFEST}")
+    check_follows(run_info(new), links[-1])
     if not args.flip_byte:
         return report_differences(base, new)
     with tempfile.TemporaryDirectory() as folder:
@@ -224,17 +227,18 @@ def compare(args):
 
 def freeze(args):
     new = pathlib.Path(args.new)
-    links = load_links()
+    links, info = load_links(), run_info(new)
     files = digests(outputs(new))
     if links:
-        if links[-1]["commit"] != args.parent:
-            raise Refused(f"--parent {args.parent} is not the last link, {links[-1]['commit']}")
+        if info["commit"] == links[-1]["commit"]:
+            raise Refused(f"{info['commit']} is already the last link")
+        check_follows(info, links[-1])
         changed = differing(links[-1]["files"], files)
         if changed != sorted(args.changed):
             print(f"changed files {changed} are not the declared ones {sorted(args.changed)}")
             return 1
-    info = run_info(new)
-    links.append({"commit": args.commit, "parent": args.parent, "ticket": args.ticket, "changed": sorted(args.changed),
+    parent = links[-1]["commit"] if links else git("rev-parse", info["commit"] + "^")
+    links.append({"commit": info["commit"], "parent": parent, "ticket": args.ticket, "changed": sorted(args.changed),
                   "build": info["build"], "layers": info["layers"], "files": files})
     MANIFEST.parent.mkdir(parents=True, exist_ok=True)
     MANIFEST.write_text(json.dumps(links, indent=2) + "\n")
@@ -252,13 +256,10 @@ def main(argv):
     command = commands.add_parser("compare")
     command.add_argument("base")
     command.add_argument("new")
-    command.add_argument("--parent", required=True)
     command.add_argument("--flip-byte", action="store_true", help="negative control: alter one byte of a copy of NEW")
     command.set_defaults(action=compare)
     command = commands.add_parser("freeze")
     command.add_argument("new")
-    command.add_argument("--commit", required=True)
-    command.add_argument("--parent", required=True)
     command.add_argument("--ticket", required=True)
     command.add_argument("--changed", nargs="+", default=[])
     command.set_defaults(action=freeze)

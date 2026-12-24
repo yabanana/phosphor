@@ -8,7 +8,6 @@ that must fail):
   rt-shadow     an alpha-masked quad (MASK, cut-out pattern in the alpha channel of the base colour texture, a per-slot transform on that slot and
                 DIFFERENT transforms on two decoy slots) casts the sun's shadow on a floor behind it with --shadows rt (the RT any-hit alpha test);
   csm-shadow    the same scene with --shadows csm (the shadow-map alpha test, shadow_depth_fragment);
-
   reflection    a palette-textured quad (base colour slot transformed, decoys on two other slots) seen in a mirror floor with --reflections rt
                 (the RT hit surface, reflectionMaterial).
 
@@ -24,7 +23,7 @@ footprint are wider than the edge margin of the other cases), >= 0.95 (reflectio
 fixture does not discriminate and the run exits 3.  Valid pixels keep >= 0.15 cell from a cell edge and the caster / reflection borders; the shadow cases count only floor pixels whose sun ray
 crosses the caster (the others do not depend on the alpha test).
 
-Modes: --selftest (CPU), --run (GPU lock: wrap with gpulock.py), --evaluate.  Exit codes: 0 ok, 1 gate failed, 2 usage, 3 non-discriminating
+Modes: --selftest (CPU), --run (GPU), --evaluate.  Exit codes: 0 ok, 1 gate failed, 2 usage, 3 non-discriminating
 control, 6 capture failed.
 """
 from __future__ import annotations
@@ -41,6 +40,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import f15_texture_transform_check as base  # noqa: E402
+import gpu_lock  # noqa: E402
 
 # Region-mean cases (coarse, a wrong UV still flips them): `th` = the measured difference that counts as a difference, in display units (0..1) of
 # the captured image; `model_min` = the normalised model difference that counts as a prediction.  Thresholds follow from the discrimination math
@@ -597,7 +597,7 @@ def main(argv=None):
             if a.harvest:
                 pathlib.Path(a.harvest).mkdir(parents=True, exist_ok=True)
                 harvest = str(pathlib.Path(a.harvest) / f"{case}.raw.json")
-            with log.open("w") as stream:
+            with gpu_lock.hold(), log.open("w") as stream:
                 code = subprocess.run(capture_command(a.binary, gltf, out, case, a.no_archive, harvest), stdout=stream, stderr=subprocess.STDOUT).returncode
             text = log.read_text(errors="replace")
             if code != 0 or not (out / "engine.png").is_file() or not re.search(r"^EXIT 0$", text, re.M):

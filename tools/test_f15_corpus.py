@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Unit tests of tools/f15_corpus.py and tools/f15_corpus_page.py (stdlib only; no GPU, no corpus needed: a fake model is built in a temp folder)."""
+import contextlib
 import json
 import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import f15_corpus as c  # noqa: E402
@@ -19,8 +21,8 @@ Redundant call to setViewport.
 PIPELINES requests 148 | archive hits 145, misses 3, unavailable 0 (miss rate 2.0%) | compiler calls 3 (1.0 ms, max 1.0 ms) | render-thread compiles 2 (1.0 ms) | fallbacks 0 (draws 0) | failures 0 | reloads 0 (failed 0)
 EXIT 0
 """
-REFUSED = ("[ERROR] [2026-11-14 10:00:00] /a/src/scene/gltf_loader.cpp:152: glTF /m.gltf requires extension(s) that cannot be honoured: "
-           "KHR_materials_unlit (not understood by this loader); refusing to load\n[ERROR] [2026-11-14 10:00:00] /a/src/main.cpp:33: Fatal: Required scene failed to load: /m.gltf\nEXIT 1\n")
+REFUSED = ("[ERROR] [2026-11-14 10:00:00] /a/src/main.cpp:38: Fatal: refusing to load glTF /m.gltf: requires extension(s) that cannot be honoured: "
+           "KHR_materials_unlit (not understood by this loader)\nEXIT 1\n")
 
 
 class LogTest(unittest.TestCase):
@@ -33,9 +35,18 @@ class LogTest(unittest.TestCase):
         self.assertIn("has no POSITION attribute, skipping", scan["loader_messages"][0])  # F16 ticket 43 (R03)
 
     def test_an_unknown_error_or_validation_failure_is_not_swallowed(self):
-        scan = c.scan_log(LOG + "[ERROR] [t] /a/src/platform/metal/x.cpp:9: boom\nfailed assertion `Draw Errors Validation'\n")
+        scan = c.scan_log(LOG + "[ERROR] [t] /a/src/platform/metal/x.cpp:9: boom with Validation Enabled\nfailed assertion `Draw Errors Validation'\n")
         self.assertTrue(any("boom" in line for line in scan["other_messages"]))
         self.assertTrue(scan["validation_failures"])
+
+    def test_the_warnings_of_the_shared_list_are_messages(self):
+        samples = (pathlib.Path(c.REPO) / "tools/testdata/metal_log_samples.txt").read_text()
+        scan = c.scan_log(samples + "REFLECTION mirror bounces slot 0 | extra specular bounces traced 4 | chains ended by the bound 0\n")
+        self.assertEqual(scan["other_messages"], [line for line in samples.splitlines() if line.startswith("[WARN]")])
+
+    def test_an_error_after_many_messages_is_kept(self):
+        error = "[ERROR] [t] /a/src/platform/metal/x.cpp:9: boom"
+        self.assertIn(error, c.scan_log("unknown line\n" * 64 + error)["other_messages"])
 
     def test_pipelines_summary(self):
         found = c.PIPELINES_LINE.findall(LOG)[-1]
@@ -44,14 +55,9 @@ class LogTest(unittest.TestCase):
         self.assertIsNone(c.fallback_draws("nothing"))
 
     def test_refusal_reason(self):
-        reason = c.refusal_reason(REFUSED)
-        self.assertIn("KHR_materials_unlit", reason)
-        self.assertTrue(reason.endswith("refusing to load"))
+        self.assertEqual(c.refusal_reason(REFUSED), "Fatal: refusing to load glTF /m.gltf: requires extension(s) that cannot be honoured: "
+                                                    "KHR_materials_unlit (not understood by this loader)")
         self.assertIsNone(c.refusal_reason(LOG))
-
-    def test_gpu_guard_names_other_jobs(self):
-        ps = "100 /bin/zsh\n200 /x/build/release/phosphor\n300 /x/soc_bench\n400 /x/f9_spike\n500 /x/phosphor-helper\n"
-        self.assertEqual(c.running_gpu_processes(ps), ["200:phosphor", "300:soc_bench", "400:f9_spike"])
 
     def test_rig_line(self):
         line = "CORPUS_RIG: 27 instances, bounds min (-7.3578 -6.2500 -0.0600) max (3.1000 6.8545 1.0500), camera distance 13.2657"
@@ -194,13 +200,10 @@ class EngineArgTest(unittest.TestCase):
             seen.append((name, list(engine_args)))
             return {"model": name, "status": "rendered", "reason": None}
 
-        original_run_one, original_ps = c.run_one, c.running_gpu_processes
-        c.run_one, c.running_gpu_processes = fake_run_one, lambda ps_output=None: []
-        self.addCleanup(setattr, c, "run_one", original_run_one)
-        self.addCleanup(setattr, c, "running_gpu_processes", original_ps)
-        args = types.SimpleNamespace(corpus=self.corpus, out=self.folder / "out", binary=self.binary, gpu_lock=self.folder / "gpu.lock",
+        args = types.SimpleNamespace(corpus=self.corpus, out=self.folder / "out", binary=self.binary,
                                      wait_busy_minutes=0, timeout=1.0, engine_arg=["--transparency", "off"])
-        records = c.run_models(args, ["ClearCoatTest"], "run")
+        with mock.patch.object(c, "run_one", fake_run_one), mock.patch.object(c.gpu_lock, "hold", lambda blocking: contextlib.nullcontext()):
+            records = c.run_models(args, ["ClearCoatTest"], "run")
         self.assertEqual(seen, [("ClearCoatTest", ["--transparency", "off"])])
         self.assertEqual(records[0]["status"], "rendered")
 

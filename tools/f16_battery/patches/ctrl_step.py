@@ -18,12 +18,9 @@ not (the patched build must), exit 4 when a run did not complete.  The line name
   09b1.d3         the capture at --debug-oit-skew N must equal the plain capture on the mesh route AND on the forced-overflow indexed vertex route (09b1.d2)
   29.g5           every non-dispersive ras-* capture must equal --base-bin's, byte for byte                       (identity run)
 
-Correctness only; takes the GPU verification lock of tools/gpu_lock.py itself (blocking), unless the caller already holds it
-(F16_HEAVY_LOCK_WEIGHT=2, the nested-hold exception of tools/gpu_lock.py).  Correctness only: no timing is read.
+Takes the GPU verification lock of tools/gpu_lock.py itself (blocking).  Correctness only: no timing is read.
 """
 import argparse
-import contextlib
-import os
 import pathlib
 import sys
 import types
@@ -180,10 +177,8 @@ def main():
     ctx = rc.Context(ns)
     sys.path.insert(0, str(rc.ROOT / "tools"))
     import gpu_lock  # noqa: E402
-    hold = contextlib.nullcontext() if os.environ.get("F16_HEAVY_LOCK_WEIGHT") == "2" else gpu_lock.hold(blocking=True)
     try:
-        with hold:
-            ctx.holding = True
+        with gpu_lock.hold():
             met, text = JUDGES[a.id](ctx, a)
     except Exception as e:  # noqa: BLE001
         print(f"CTRL-STEP {a.id} ERROR: {type(e).__name__}: {e}", flush=True)

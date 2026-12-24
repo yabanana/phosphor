@@ -49,6 +49,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f15_corpus as corpus  # noqa: E402
 import f15_corpus_page as page  # noqa: E402
+import gpu_lock  # noqa: E402
 
 BLEND_MODELS = ("ClearCoatTest", "DiffuseTransmissionTest", "IridescenceDielectricSpheres", "IridescenceMetallicSpheres")
 TRANSMISSION_MODELS = ("TransmissionTest", "TransmissionRoughnessTest", "TransmissionThinwallTestGrid", "AttenuationTest", "IORTestGrid",
@@ -2078,7 +2079,6 @@ def prepare(args):
     args.baseline, args.apple9_baseline, args.manifest = absolute(args.baseline), absolute(args.apple9_baseline), absolute(args.manifest)
     args.f16_baseline = absolute(args.f16_baseline) if args.f16_baseline else None
     args.c3_overrides = {model: absolute(path) for model, path in args.c3_override}
-    args.gpu_lock = pathlib.Path(args.gpu_lock)
 
 
 def check_targets(args, family, mode):
@@ -2233,13 +2233,10 @@ def capture_plan(args, plan, timeout):
         deadline = time.monotonic() + 60 * args.wait_busy_minutes
         while True:  # the guard of tools/f15_corpus.py run_models: other cooperating GPU jobs are waited for, never killed
             try:
-                with corpus.gpu_lock(args.gpu_lock):
-                    busy = corpus.running_gpu_processes()
-                    if busy:
-                        raise corpus.GpuBusy(f"refusing to start {folder}/{model}: other GPU jobs are running: {', '.join(busy)}")
+                with gpu_lock.hold(blocking=False):
                     record = run_capture(command, args.out / folder / model, timeout, env)
                 break
-            except corpus.GpuBusy:
+            except gpu_lock.GpuBusy:
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(15)
@@ -2539,7 +2536,6 @@ def build_parser():
     parser.add_argument("--only", action="append", default=[], choices=sorted(corpus.MODELS))
     parser.add_argument("--summary", type=pathlib.Path, default=None)
     parser.add_argument("--notes", type=pathlib.Path, default=REPO / "tools/f15_corpus_notes.json")
-    parser.add_argument("--gpu-lock", type=pathlib.Path, default=pathlib.Path("/tmp/phosphor-gpu-verification.lock"))
     parser.add_argument("--timeout", type=float, default=None)
     parser.add_argument("--wait-busy-minutes", type=float, default=0)
     return parser
@@ -2580,7 +2576,7 @@ def main(argv=None):
     except CorpusError as error:
         print(str(error), file=sys.stderr)
         return EXIT_USAGE
-    except corpus.GpuBusy as error:
+    except gpu_lock.GpuBusy as error:
         print(f"GPU busy: {error}", file=sys.stderr)
         return EXIT_BUSY
     except Exception:  # noqa: BLE001 - exit code 5 is the contract

@@ -53,7 +53,7 @@ BUDGET_SECONDS = 270  # below the runner's 300 s: the runner's timeout kills onl
 RUN_TIMEOUT_SECONDS = 120
 USAGE = "usage: f16_guide_capture_check.py BINARY OUTDIR RIG [--control pre-pack]"
 
-# The fixture of ticket 38a (the command of tools/f15_lobe_guide_overflow_check.sh), without the binary; the arm tokens replace an
+# The fixture of ticket 38a (tools/overflow_check.py's lobe-guide command), without the binary; the arm tokens replace an
 # option in place or are appended.  The extent is parsed from its --resolution value.
 FIXTURE = ("--scene procedural --bench 2 --material-scenario specular-grid-sun --render-path visibility --geometry-path mesh --rt off "
            "--shadows off --lighting legacy --gi off --reflections ssr --ao off --lighting-denoise custom --lighting-seed 1 --post "

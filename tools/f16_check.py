@@ -852,9 +852,7 @@ def run_captures(registry, names, args, out, binary, suffix):
     try:
         with gpu_lock.hold(blocking=bool(getattr(args, "wait_lock", False))):
             for n in jobs:
-                busy = gpu_lock.running_gpu_processes()
-                if busy:
-                    raise GpuBusy(f"refusing to start {n}: other GPU jobs are running: {', '.join(busy)}")
+                gpu_lock.require_idle()
                 spec, folder = registry.keys[n], key_dir(out, n, suffix)
                 folder.mkdir(parents=True, exist_ok=True)
                 if spec["kind"] == "script":
@@ -915,8 +913,9 @@ def backend_validation_problems(folder, modes, text, unfinished, metalfx_defect=
 # setComputePipelineState" warnings logged inside MetalFX's encode call, and MetalFX's own two "[MetalFX] UBFNet / dBFNet fused-MXU path
 # ACTIVE" lines.  The engine passes nothing that sizes that buffer.  Only these three forms, each with its MetalFX identifiers, are
 # removed: the warning only between the engine's METALFX-ENCODE begin/end markers of the same thread (PHOSPHOR_METALFX_ENCODE_MARKERS,
-# src/platform/metal/metalfx_denoise.cpp: the API layer names no encoder in it), the invalid load only with its function and its
-# MetalFX allocation stack.  Every other line goes to the shared allowlist unchanged.  Review 4 (2026-12-07): only on the MetalFX versions
+# src/platform/metal/metalfx_denoise.cpp of 930df4ce, the last revision with the scaler: the API layer names no encoder in it), the
+# invalid load only with its function and its MetalFX allocation stack.  Every other line goes to the shared allowlist unchanged.
+# Review 4 (2026-12-07): only on the MetalFX versions
 # metalfx_lifetime verifies (VerifiedFrameworkVersions, src/platform/metal/metalfx_lifetime.cpp), only the observed 12672-byte buffer read
 # at offset 12672, and the encode brackets are tracked per thread (interleaved brackets of two threads are not an error).
 METALFX_DEFECT_KEYS = ("reactive-pane-denoised",)

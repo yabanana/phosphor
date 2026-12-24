@@ -23,7 +23,7 @@ STUBS = {
     "pmset": "echo AC Power",
     "stat": "echo 1",
 }
-FRAME_METRICS = ("frame_ms", "cpu_ms", "gpu_ms", "gpu_pass_sum_ms")
+METRICS = ("frame_ms", "cpu_ms", "gpu_ms", "gpu_pass_sum_ms", "wait_ms", "passes.Forward.gpu_ms", "passes.Copy.gpu_ms")
 APP = 'while [ "$1" != --report ]; do shift; done\ncp "$ROOT/run${2##*-run}" "$2"'
 
 
@@ -35,8 +35,15 @@ def reports():
     return [{"bench": "Stub", "width": 8, "height": 8, "ui": False, "frames": 600, "fps": 500.0,
              "frame_ms": summary(2.0), "cpu_ms": summary(2.0), "wait_ms": summary(0.0),
              "gpu_ms": summary(gpu), "gpu_pass_sum_ms": summary(gpu),
-             "passes": [{"name": "Forward", "fused": False, "gpu_ms": summary(gpu)}]}
+             "passes": [{"name": name, "fused": False, "gpu_ms": summary(gpu)} for name in ("Forward", "Copy", "Copy")]}
             for gpu in (1.0, 2.0, 3.0)]
+
+
+def null(report, metric, field):
+    """Makes one field null: of a frame metric, or of the first pass with that name."""
+    name = metric.removeprefix("passes.").removesuffix(".gpu_ms")
+    owner = report[metric] if metric in report else next(p for p in report["passes"] if p["name"] == name)["gpu_ms"]
+    owner[field] = None
 
 
 @unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "needs jq and bash")
@@ -76,21 +83,16 @@ class ReportReaders(unittest.TestCase):
         self.assertEqual((rows[0]["gpu_mean"], rows[0]["gpu_sd"], rows[0]["gpupass_mean"]), ("2", "1", "2"))
 
     def test_record_refuses_a_null_metric(self):
-        cases = []
-        for metric in FRAME_METRICS:
-            runs = reports()
-            runs[1][metric]["mean"] = None
-            cases.append((runs, f"{metric}.mean"))
-        runs = reports()
-        runs[1]["passes"][0]["gpu_ms"]["p99"] = None
-        cases.append((runs, "passes.Forward.gpu_ms.p99"))
-        for runs, field in cases:
-            with self.subTest(field=field):
+        for metric, field in itertools.product(METRICS, ("mean", "p99")):
+            with self.subTest(metric=metric, field=field):
+                self.setUp()
+                runs = reports()
+                null(runs[1], metric, field)
                 result = self.run_tool("perf_record.sh", runs)
                 self.assertEqual(self.rows("perf-history.csv"), [])
                 self.assertEqual(self.rows("perf-history-passes.csv"), [])
                 self.assertEqual(result.returncode, 1)
-                self.assertIn(f"bench1-vsync-run2.json: {field} is null", result.stderr)
+                self.assertIn(f"bench1-vsync-run2.json: {metric}.{field} is null", result.stderr)
 
     def test_record_leaves_an_absent_metric_empty(self):
         runs = reports()
@@ -109,12 +111,13 @@ class ReportReaders(unittest.TestCase):
 
     def test_stats_refuses_a_null_metric(self):
         # Run 2 is the median run, whose row is printed first; run 3 only reaches the statistics.
-        for run, metric in itertools.product((2, 3), FRAME_METRICS):
+        for run, metric in itertools.product((2, 3), METRICS):
             with self.subTest(run=run, metric=metric):
                 runs = reports()
-                runs[run - 1][metric]["mean"] = None
-                result = self.run_tool("bench_all.sh", runs, "--stats")
+                null(runs[run - 1], metric, "mean")
+                result = self.run_tool("bench_all.sh", runs, "--stats", "--passes")
                 self.assertNotIn("±", result.stdout)
+                self.assertNotIn("Forward", result.stdout)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(f"bench1-run{run}.json: {metric}.mean is null", result.stderr)
 
@@ -125,6 +128,19 @@ class ReportReaders(unittest.TestCase):
         result = self.run_tool("bench_all.sh", runs, "--stats")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("| 2 ± 1 (50%) | - |", result.stdout)
+
+    def test_the_table_of_one_report_tells_null_from_absent(self):
+        report = reports()[1]
+        report["fps"] = None
+        del report["gpu_pass_sum_ms"]
+        for metric, field in (("frame_ms", "mean"), ("cpu_ms", "p99"), ("wait_ms", "p99"), ("passes.Forward.gpu_ms", "max")):
+            null(report, metric, field)
+        path = self.root / "report.json"
+        path.write_text(json.dumps(report))
+        printed = subprocess.run(["python3", "-I", str(TOOLS / "perf_table.py"), "report", str(path)], capture_output=True, text=True,
+                                 check=True).stdout
+        self.assertIn("| null | null | 2 (-, null) | 2 (-, 4) | 0 (null) | - |", printed)
+        self.assertIn("| Forward | - | no | 2 | 4 | null | - |", printed)
 
 
 if __name__ == "__main__":

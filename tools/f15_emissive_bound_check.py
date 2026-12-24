@@ -21,6 +21,7 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f15_check as fc  # noqa: E402
+import gpu_lock  # noqa: E402
 
 SCENARIO = "chess-sidelight/mask=1/emit=1"
 BOUND_MS = 100.0
@@ -52,18 +53,14 @@ def main(argv=None):
     parser.add_argument("--resolution", default="1280x720")
     parser.add_argument("--out", type=pathlib.Path, required=True)
     parser.add_argument("--bound-ms", type=float, default=BOUND_MS)
-    parser.add_argument("--gpu-lock", default="/tmp/phosphor-gpu-verification.lock")
     parser.add_argument("--timeout", type=float, default=120)
     args = parser.parse_args(argv)
     if not args.binary.is_file() or not args.gltf.is_file():
         parser.error("needs an existing renderer binary and glTF")
     failed = False
     try:
-        with fc.gpu_lock(args.gpu_lock):
+        with gpu_lock.hold(blocking=False):
             for rt in (True, False):
-                busy = fc.running_gpu_processes()
-                if busy:
-                    raise fc.GpuBusy(f"other GPU jobs are running: {', '.join(busy)}")
                 folder = args.out / ("rt" if rt else "no-rt")
                 folder.mkdir(parents=True, exist_ok=True)
                 status = fc.capture(command(args.binary, args.gltf, rt, args.resolution, folder / "report.json"), folder / "engine.log",
@@ -77,7 +74,7 @@ def main(argv=None):
                 print(f"{'FAIL' if failures else 'PASS'} rt={'on' if rt else 'off'}: worst GPU frame {report['gpu_ms']['max']:.2f} ms "
                       f"(mean {report['gpu_ms']['mean']:.2f}), allocations {report.get('gpu_allocations')}", *failures)
                 failed |= bool(failures)
-    except fc.GpuBusy as error:
+    except gpu_lock.GpuBusy as error:
         print(f"BUSY: {error}")
         return 3
     return 1 if failed else 0

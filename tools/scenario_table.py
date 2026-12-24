@@ -14,7 +14,7 @@ status) and the deltas against the base mode (off) for span, DRAM and heap.
 --diffs: TSV "scenario<TAB>views<TAB>mode<TAB>pixels" (image_diff of the
 capture against the base mode, -1 = capture missing/unreadable).  A mode with
 pixels != 0 is flagged "**DIFF n**" and the exit status is 1.
---validation: TSV "scenario<TAB>views<TAB>mode<TAB>lines" (non-INFO lines of
+--validation: TSV "scenario<TAB>views<TAB>mode<TAB>lines" (unexpected lines of
 the run under the Metal debug layer + shader validation); lines != 0 is
 flagged "**n**" and the exit status is 1.  Exit 2: no reports, or a report
 whose span is null.

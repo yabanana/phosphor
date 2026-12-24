@@ -31,7 +31,6 @@ from f12_reference import read_pfm, snapshot, write_pfm  # noqa: E402
 
 KEYS = [k for k in check.SCENARIOS if k.startswith("transmissive-shadow-")]
 GATED = list(KEYS)  # every key has a gate (the curved one a qualitative gate)
-PENDING = []  # the RT, DI and curved keys landed with ticket 14, the CSM keys with ticket 15: nothing is pending
 CURVED = "transmissive-shadow-curved@rt"
 TRUTH_KEYS = [k for k in KEYS if k != CURVED]
 
@@ -218,16 +217,14 @@ class Runner(unittest.TestCase):
             "transmissive-shadow-point@restir", "transmissive-shadow-curved@rt"]))
         for key in TRUTH_KEYS:
             spec = check.SCENARIOS[key]
-            self.assertNotIn("pending", spec, key)  # tickets 14 and 15 landed: every key is gated green
-            self.assertNotIn("pending_matches", spec, key)
+            self.assertNotIn("must_fail", spec, key)
             self.assertIn("transmittance-ignored", spec["controls"])
             self.assertTrue(set(spec["controls"]) <= set(sr.CONTROLS), key)
             self.assertEqual(spec["envelope"], "csm" if key.endswith("@csm") else "rt", key)
             self.assertEqual(spec["reflections"], "off")
         curved = check.SCENARIOS[CURVED]
         self.assertEqual(curved["kind"], "transmissive-shadow-curved")
-        self.assertNotIn("pending", curved)
-        self.assertNotIn("always_green", curved)
+        self.assertNotIn("must_fail", curved)
         self.assertEqual(curved["controls"], ["shadow-ignored", "transmittance-ignored"])
         self.assertEqual(curved["reference_args"], ["--no-ground-truth"])
         for key in KEYS:  # orchestrator decision: the CSM keys gate the transmittance ratio, the others the absolute bound
@@ -283,8 +280,8 @@ class Runner(unittest.TestCase):
 
 
 class EndToEnd(unittest.TestCase):
-    """The runner's own evaluation of every gated key on a 320 x 180 crop: an engine with opaque shadows (the control of today's
-    engine) is red for the right reason, the declared model is green, and every control discriminates."""
+    """The runner's own evaluation of every gated key on a 320 x 180 crop: an engine that renders the declared model is green and
+    every control discriminates."""
 
     @classmethod
     def setUpClass(cls):
@@ -300,28 +297,19 @@ class EndToEnd(unittest.TestCase):
             code = quiet_main(["render", str(folder / "snapshot"), "--out", str(folder / "reference"), "--margin", str(margin),
                                *spec.get("reference_args", []), "--controls", *spec["controls"]])
             assert code == 0, key
-            # The engine of the red state shadows opaquely (transmittance-ignored): the pending CSM keys; the keys that landed take the
-            # declared model as their engine (an engine implementing the declaration), which every gate must pass.
-            today = "transmittance-ignored" if key in PENDING else None
-            source = folder / "reference" / (f"control-{today}.pfm" if today else "model.pfm")
-            write_pfm(folder / "engine.pfm", read_pfm(source))
-            cls.entries[key] = check.evaluate_shadow_scenario(np, key, folder, "green")
+            write_pfm(folder / "engine.pfm", read_pfm(folder / "reference" / "model.pfm"))
+            cls.entries[key] = check.evaluate_shadow_scenario(np, key, folder)
 
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def test_pending_keys_fail_with_the_ignored_control_and_landed_keys_pass_with_the_model(self):
+    def test_every_key_passes_with_the_declared_model(self):
         for key in GATED:
             e = self.entries[key]
-            self.assertEqual(e["gates_pass"], key not in PENDING, key)
+            self.assertTrue(e["gates_pass"], key)
             self.assertTrue(e["expectation_met"], key)
-            if key in PENDING:
-                self.assertTrue(e["pending_matches_met"], key)
-                self.assertEqual(e["pending"], check.SCENARIOS[key]["pending"])
-            else:
-                self.assertIsNone(e["pending"], key)
-        self.assertEqual(check.verdict([self.entries[k] for k in KEYS], "green"), ("GREEN", check.EXIT_OK))
+        self.assertEqual(check.verdict([self.entries[k] for k in KEYS]), ("GREEN", check.EXIT_OK))
 
     def test_every_control_is_discriminating_and_the_declared_model_is_feasible(self):
         for key in GATED:
@@ -388,13 +376,12 @@ class EndToEnd(unittest.TestCase):
         pick = masks["roi"] & (masks["sphere"] == objects[0]["instance"])
         wrong[pick] *= 1.08
         self.assertFalse(check.evaluate(np, "transmissive-shadow-ratio", wrong, reference, masks, objects)["pass"])
-        # the opaque engine of today: T = 0 against the truth's T fails; against the ignored twin it passes with the truth's floor
+        # an engine with opaque shadows: T = 0 against the truth's T fails
         control = read_pfm(folder / "reference" / "control-transmittance-ignored.pfm")
         self.assertFalse(check.evaluate(np, "transmissive-shadow-ratio", control, reference, masks, objects)["pass"])
-        self.assertTrue(check.evaluate_shadow_ratio(np, control, control, masks, objects, floor_from=reference)["pass"])
 
     def test_the_declared_model_engine_would_be_green(self):
-        # an engine that renders the declared straight-line model passes every gated gate (it is not pending then)
+        # an engine that renders the declared straight-line model passes every gate
         for key in GATED:
             folder = self.folders[key]
             reference = read_pfm(folder / "reference" / "reference.pfm")
@@ -403,22 +390,6 @@ class EndToEnd(unittest.TestCase):
             objects = json.loads((folder / "reference" / "reference.json").read_text())["objects"]
             result = check.evaluate(np, check.SCENARIOS[key]["kind"], model, reference, masks, objects)
             self.assertTrue(result["pass"], (key, result["worst_mean"], result["worst_p95"]))
-
-    def test_the_floor_comes_from_the_truth_not_from_the_candidate(self):
-        # the all-black twin has floor 0 of its own: the opaque engine must still be judged against the truth's floor
-        key = "transmissive-shadow-pane-sun@rt"
-        folder = self.folders[key]
-        masks = dict(np.load(folder / "reference" / "masks.npz"))
-        objects = json.loads((folder / "reference" / "reference.json").read_text())["objects"]
-        black = read_pfm(folder / "reference" / "control-transmittance-ignored.pfm")
-        reference = read_pfm(folder / "reference" / "reference.pfm")
-        twin = check.evaluate_transmission(np, black, black, masks, objects, "transmissive_shadow", "transmissive-shadow", reference)
-        self.assertTrue(twin["pass"])
-        self.assertGreater(twin["floor"], 0.0)
-        noisy = black.copy()
-        noisy[masks["roi"]] += 0.5 * twin["floor"]  # half the floor everywhere: 50 % of the floor per pixel
-        self.assertFalse(check.evaluate_transmission(np, noisy, black, masks, objects, "transmissive_shadow", "transmissive-shadow",
-                                                     reference)["pass"])
 
     def test_noise_and_settings_are_recorded(self):
         for key in TRUTH_KEYS:
@@ -580,14 +551,14 @@ class Coverage(unittest.TestCase):
                            str(check.SHADOW_ENVELOPE[spec["envelope"]]), *spec.get("reference_args", []), "--controls", *spec["controls"]])
         self.assertEqual(code, 0)
         write_pfm(folder / "engine.pfm", read_pfm(folder / "reference" / "model.pfm"))
-        entry = check.evaluate_shadow_scenario(np, COVERAGE_KEY, folder, "green")
+        entry = check.evaluate_shadow_scenario(np, COVERAGE_KEY, folder)
         objects = {o["instance"]: o for o in entry["result"]["objects"]}
         self.assertGreaterEqual(objects[self.checker]["pixels"], 400)
         self.assertTrue(entry["gates_pass"], entry["result"])
         self.assertTrue(entry["discriminating"], entry["controls"])
         self.assertTrue(entry["controls"]["caster-opaque"]["fails_gate"])
         write_pfm(folder / "engine.pfm", read_pfm(folder / "reference" / "control-caster-opaque.pfm"))
-        self.assertFalse(check.evaluate_shadow_scenario(np, COVERAGE_KEY, folder, "green")["gates_pass"])
+        self.assertFalse(check.evaluate_shadow_scenario(np, COVERAGE_KEY, folder)["gates_pass"])
 
 
 CSM_KEY = "coverage-shadow-panes-sun@csm"
@@ -652,12 +623,12 @@ class CsmCoverage(unittest.TestCase):
                            str(check.SHADOW_ENVELOPE[spec["envelope"]]), *spec.get("reference_args", []), "--controls", *spec["controls"]])
         self.assertEqual(code, 0)
         write_pfm(folder / "engine.pfm", read_pfm(folder / "reference" / "model.pfm"))
-        entry = check.evaluate_shadow_scenario(np, CSM_KEY, folder, "green")
+        entry = check.evaluate_shadow_scenario(np, CSM_KEY, folder)
         self.assertTrue(entry["gates_pass"], entry["result"])
         self.assertTrue(entry["discriminating"], entry["controls"])
         self.assertTrue(entry["controls"]["caster-opaque"]["fails_gate"])
         write_pfm(folder / "engine.pfm", read_pfm(folder / "reference" / "control-caster-opaque.pfm"))
-        self.assertFalse(check.evaluate_shadow_scenario(np, CSM_KEY, folder, "green")["gates_pass"])
+        self.assertFalse(check.evaluate_shadow_scenario(np, CSM_KEY, folder)["gates_pass"])
 
     def test_g3_the_key_facts(self):
         spec = check.SCENARIOS[CSM_KEY]

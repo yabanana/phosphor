@@ -5,7 +5,7 @@ Fixtures are the scenes of the committed manifests (shaders/material_classes/*.j
 an appended manifest -- chess, Khronos corpus -- is picked up the same way) and, for each of them, every key of
 tools/f15_check.py SCENARIOS that uses the scene (lighting variants exercise `visibility_lit_resolve`; a scene without a
 key runs the base-grid-sun command with the scene substituted).  Every GPU process runs serially under the shared
-verification lock (exit 3 when it is held or another phosphor/soc_bench/f*_spike runs: wait and retry, never kill).
+lock of tools/gpu_lock.py (exit 3 when it is held or another GPU process runs: wait and retry, never kill).
 
   harvest      --out DIR   one `--harvest-pipelines` run per fixture scene (binning on, archive ignored): DIR/<scene>.json,
                            then the targeted archive update is one command:
@@ -35,7 +35,6 @@ Results: DIR/<mode>.json.  Exit codes: 0 ok, 1 a gate failed, 2 usage, 3 GPU bus
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import pathlib
 import re
@@ -47,19 +46,15 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import f15_check as fc  # noqa: E402
 import f15_export_manifests as ext  # noqa: E402
+import gpu_lock  # noqa: E402
 import pfm  # noqa: E402
 
 MANIFEST_DIR = REPO / "shaders/material_classes"
-LOCK = pathlib.Path("/tmp/phosphor-gpu-verification.lock")
 EQUIV_FRAMES, EQUIV_RESOLUTION = 8, "640x360"
 RELATIVE_TOLERANCE = 0.0  # exact (ticket 21): the exact-maths module makes class pipelines bit-identical to the all-lobes pipeline; an independent criterion, never loosened
 IMAGE_DIFF = REPO / "build/release/image_diff"
 BUDGET_WARMUP, BUDGET_FRAMES = 64, 32
 DROP_ALL = "511"
-
-
-class Busy(RuntimeError):
-    pass
 
 
 class RunFailed(RuntimeError):
@@ -142,9 +137,7 @@ def base_command(binary, case, folder, frames, resolution, capture=True):
 
 
 def run(cmd, log, timeout):
-    busy = fc.running_gpu_processes()
-    if busy:
-        raise Busy("other GPU jobs are running: " + ", ".join(busy))
+    gpu_lock.require_idle()
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("wb") as out:
         try:
@@ -423,14 +416,9 @@ def main(argv=None):
         parser.error(f"{out} is not empty: choose a new --out")
     out.mkdir(parents=True, exist_ok=True)
     try:
-        with LOCK.open("a+") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                print("GPU busy: the verification lock is held", file=sys.stderr)
-                return 3
+        with gpu_lock.hold(blocking=False):
             return {"harvest": do_harvest, "equivalence": do_equivalence, "budget": do_budget}[args.mode](args, binary, out)
-    except Busy as error:
+    except gpu_lock.GpuBusy as error:
         print(f"GPU busy: {error}", file=sys.stderr)
         return 3
     except RunFailed as error:

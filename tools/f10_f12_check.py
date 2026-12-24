@@ -23,6 +23,7 @@ import re
 import sys
 import tempfile
 
+import gpu_lock
 from run_checked import run_checked
 
 
@@ -41,6 +42,8 @@ def jobs(app, out, frames=64):
     add('f10_offscreen_caster', ['--bench','6','--lighting-scene','offscreen-caster','--shadows','csm'], frame=frames-1)
     add('f10_indexed_floor', ['--bench','6','--lighting-scene','offscreen-caster','--shadows','csm','--force-family','apple9'], frame=frames-1)
     add('f10_caster_negative', ['--bench','6','--lighting-scene','offscreen-caster','--shadows','csm','--debug-lighting-corrupt','caster'], True)
+    # The caster moves on every frame from 32 to 63.
+    add('f10_moving_caster', ['--bench','6','--lighting-scene','motion-rest','--shadows','csm'], frame=frames-1)
     add('f10_solar_bias', ['--bench','6','--lighting-scene','shadow-bias','--shadows','rt','--contact-shadows','on'], frame=frames-1)
     add('f10_solar_bias_negative', ['--bench','6','--lighting-scene','shadow-bias','--shadows','rt','--contact-shadows','on','--debug-lighting-corrupt','bias'], frame=frames-1,
         quality_control={'kind':'image_oracle_negative','positive_job':'f10_solar_bias',
@@ -335,43 +338,45 @@ def main():
     manifest['state']='RUNNING';save_manifest(path,manifest)
     failures=[]
     try:
-        for job in planned:
-            job['state']='RUNNING';job['started_utc']=datetime.now(timezone.utc).isoformat()
-            archive = pathlib.Path(job['argv'][0]).parent/'shaders/phosphor-archive.metallib'
-            job['additional_input_artifacts'] = [file_record(archive)] if archive.is_file() else []
-            save_manifest(path,manifest) # A killed/interrupted process remains identifiable.
-            log=out/(job['name']+'.log')
-            expected_word='FAIL' if job['expected_exit'] else 'PASS'
-            status=run_checked(job['argv'],log,expected=job['expected_exit'],
-                               required=(rf'^LIGHTING check frame \d+ \| {expected_word}$',),
-                               timeout=args.timeout,env=env)
-            job['status_file']=str(log.with_suffix('.log.status.json'))
-            job['execution']=status # source/binary/shader hashes and raw exit from shared helper
-            report_path=pathlib.Path(option(job['argv'],'--report'))
-            try:
-                report=json.loads(report_path.read_text())
-            except (OSError,ValueError) as error:
-                report=None;job['report_error']=str(error)
-            result=evaluate(job,status,log.read_text(errors='replace'),report)
-            for item in job['additional_input_artifacts']:
-                original = pathlib.Path(item['path'])
-                if not original.is_file() or file_record(original)['sha256'] != item['sha256']:
-                    result['functional_passed']=False;result['state']='FAIL'
-                    result['failures'].append('pipeline archive changed during the run')
-            job.update(result)
-            job['artifacts']=[file_record(log)]
-            if report_path.is_file():job['artifacts'].append(file_record(report_path))
-            if result['functional_passed']:
+        with gpu_lock.hold(blocking=False):
+            for job in planned:
+                gpu_lock.require_idle()
+                job['state']='RUNNING';job['started_utc']=datetime.now(timezone.utc).isoformat()
+                archive = pathlib.Path(job['argv'][0]).parent/'shaders/phosphor-archive.metallib'
+                job['additional_input_artifacts'] = [file_record(archive)] if archive.is_file() else []
+                save_manifest(path,manifest) # A killed/interrupted process remains identifiable.
+                log=out/(job['name']+'.log')
+                expected_word='FAIL' if job['expected_exit'] else 'PASS'
+                status=run_checked(job['argv'],log,expected=job['expected_exit'],
+                                   required=(rf'^LIGHTING check frame \d+ \| {expected_word}$',),
+                                   timeout=args.timeout,env=env)
+                job['status_file']=str(log.with_suffix('.log.status.json'))
+                job['execution']=status # source/binary/shader hashes and raw exit from shared helper
+                report_path=pathlib.Path(option(job['argv'],'--report'))
                 try:
-                    job['artifacts'].extend(collect_outputs(job))
-                except (OSError,ValueError,KeyError,TypeError) as error:
-                    job['functional_passed']=False;job['state']='FAIL';job['failures'].append(str(error))
-            job['finished_utc']=datetime.now(timezone.utc).isoformat()
-            save_manifest(path,manifest)
-            print(f"{job['state']}: {job['name']}",flush=True)
-            if not job['functional_passed']:
-                failures.append(job['name'])
-                break # Never retry or continue after an unexplained failure.
+                    report=json.loads(report_path.read_text())
+                except (OSError,ValueError) as error:
+                    report=None;job['report_error']=str(error)
+                result=evaluate(job,status,log.read_text(errors='replace'),report)
+                for item in job['additional_input_artifacts']:
+                    original = pathlib.Path(item['path'])
+                    if not original.is_file() or file_record(original)['sha256'] != item['sha256']:
+                        result['functional_passed']=False;result['state']='FAIL'
+                        result['failures'].append('pipeline archive changed during the run')
+                job.update(result)
+                job['artifacts']=[file_record(log)]
+                if report_path.is_file():job['artifacts'].append(file_record(report_path))
+                if result['functional_passed']:
+                    try:
+                        job['artifacts'].extend(collect_outputs(job))
+                    except (OSError,ValueError,KeyError,TypeError) as error:
+                        job['functional_passed']=False;job['state']='FAIL';job['failures'].append(str(error))
+                job['finished_utc']=datetime.now(timezone.utc).isoformat()
+                save_manifest(path,manifest)
+                print(f"{job['state']}: {job['name']}",flush=True)
+                if not job['functional_passed']:
+                    failures.append(job['name'])
+                    break # Never retry or continue after an unexplained failure.
         manifest['functional_passed']=not failures
         manifest['state']='FUNCTIONAL_RUN_ONLY' if not failures else 'FAILED'
     except (KeyboardInterrupt,OSError,ValueError,RuntimeError,TypeError,KeyError) as error:

@@ -7,8 +7,12 @@ import os
 from pathlib import Path
 import socket
 import struct
+import sys
 import tempfile
 import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gpu_lock  # noqa: E402
 
 
 def exact(sock, count):
@@ -32,7 +36,7 @@ def main():
     slot=((size+16383)//16384)*16384;total=slot*3
     results=[]
     for name,version,idle in [('invalid-version',2,0),('idle',1,35)]:
-        with tempfile.TemporaryFile() as shared,(a.out/(name+'.log')).open('wb') as log:
+        with gpu_lock.hold(),tempfile.TemporaryFile() as shared,(a.out/(name+'.log')).open('wb') as log:
             shared.truncate(total)
             parent,child=socket.socketpair();parent.settimeout(30)
             high=[fcntl.fcntl(fd,fcntl.F_DUPFD_CLOEXEC,10) for fd in (child.fileno(),shared.fileno(),log.fileno())]
