@@ -46,6 +46,7 @@ RUNNERS = {
     "f15_thin_gi_back_check.py": (["--run", "--binary", "{BIN}", "--out", "{OUT}"], 4),
     "f15_transport_check.py": (["masked", "--binary", "{BIN}", "--out", "{OUT}"], WAITS),
     "f15_walk_clip_check.py": (["--run", "--binary", "{BIN}", "--out", "{OUT}"], 4),
+    "overflow_check.py": (["f15_subsurface_overflow_check", "{BIN}", "{OUT}"], 3),
 }
 # Runners of a list of cases, with arguments that select more than one.
 SEVERAL_CASES = {
@@ -53,7 +54,7 @@ SEVERAL_CASES = {
     "f9_check": ["--build", "{DIR}", "--out", "{OUT}", "--only", "native-bench1", "--only", "native-bench5"],
     "f10_f12_check": ["--app", "{BIN}", "--output", "{OUT}", "--run", "--only", "f11_brute", "--only", "f11_clustered"],
 }
-NEEDS_NUMPY = {"f15_walk_clip_check.py"}
+NEEDS_NUMPY = {"f15_walk_clip_check.py", "overflow_check.py"}
 
 
 class Runners(unittest.TestCase):

@@ -5,7 +5,7 @@ The mask is the R8Unorm "Reactive mask" resolve output that MetalFX temporal rea
 the visibility resolve (shaders/visibility_resolve.metal, plain and lit) and, for the indexed overflow fallback, by the
 forward surface fragments (shaders/forward.metal, plain and lit).  `--capture-linear-signal reactive` reads it back (PFM, the
 R value of the pixel: 0.75 for a transmissive or cut-out pixel with a valid history, 0 for an opaque one, 1 where the history
-is invalid or nothing is drawn).  The overflow path is forced like tools/f13_overflow_emission_check.sh
+is invalid or nothing is drawn).  The overflow path is forced like tools/overflow_check.py
 (`--debug-meshlets 1 --debug-meshlets-corrupt count`: every frame goes through the fallback, the meshlet self-check
 reports FAIL and the exit code is 1 by design).
 

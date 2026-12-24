@@ -9,7 +9,7 @@ attachments keep the LAST one (primitive order), and the guide buffer, a device 
 Scene `lobe-guide-coplanar` (src/testbench/material_validation.cpp): ONE draw of 16 coplanar, fully overlapping quads (identical positions,
 one depth per pixel) whose vertex normals are tilted by a different angle per layer, so the layer of a fragment shows in its shading normal.
 The overflow receivers are forced with `--debug-meshlets 1 --debug-meshlets-corrupt count` (the meshlet self-check then FAILs by design:
-exit 1, see tools/f15_lobe_guide_overflow_check.sh).  `--debug-lobe-guide 1` compares the guide with its CPU reconstruction on every frame;
+exit 1, see tools/overflow_check.py).  `--debug-lobe-guide 1` compares the guide with its CPU reconstruction on every frame;
 for a coat-only material the coat normal of the guide IS the shading normal of the fragment that wrote it and the check compares it with the
 shading normal of the colour attachments (the layer shown).
 
