@@ -1,6 +1,5 @@
 #include "renderer/denoise_math.h"
 #include "renderer/denoise_settings.h"
-#include "options/launch_options.h"
 #include "renderer/view_change_tracker.h"
 #include "support/source_text.h"
 #include <initializer_list>
@@ -421,20 +420,6 @@ TEST_CASE("every specular a-trous kernel takes the one pair rule and the centre'
         const bool symmetric=std::string(stencil).find("DN_")!=0;
         CHECK(test::source::countOf(body,"denoiseGuideWeight(p,center,centerMeta,neighbor,meta,as_type<float>(centerMeta.x),lum,diLuminance(color),variance)")==(symmetric?0:1));
         CHECK(test::source::countOf(body,"denoiseWeightSym(p,center,centerMeta,neighbor,meta,lum,diLuminance(color),variance,moments.read(uint2(q)).z)")==(symmetric?1:0));
-    }
-}
-TEST_CASE("the denoised signals are the ones the options and the local lights produce"){
-    for(const auto direct:{DirectLightingMode::Legacy,DirectLightingMode::BruteForce,DirectLightingMode::Clustered,DirectLightingMode::ReSTIR})
-    for(const auto gi:{GiMode::Off,GiMode::DDGI,GiMode::Cache,GiMode::ReSTIR})for(const bool ddgiDenoise:{false,true})
-    for(const auto reflections:{ReflectionMode::Off,ReflectionMode::SSR,ReflectionMode::RT,ReflectionMode::Probes})
-    for(const auto ao:{AoMode::Off,AoMode::GTAO,AoMode::RTAO})for(const bool lit:{false,true}){
-        LaunchOptions o;o.directLighting=direct;o.gi=gi;o.ddgiDenoise=ddgiDenoise;o.reflections=reflections;o.ao=ao;
-        const u32 signals=denoisedSignals(o,lit);
-        CHECK((signals>>DENOISE_SIGNAL_DI&1u)==(lit&&direct!=DirectLightingMode::Legacy));
-        CHECK((signals>>DENOISE_SIGNAL_GI&1u)==(gi==GiMode::Cache||gi==GiMode::ReSTIR||(gi==GiMode::DDGI&&ddgiDenoise)));
-        CHECK((signals>>DENOISE_SIGNAL_SPECULAR&1u)==(reflections!=ReflectionMode::Off));
-        CHECK((signals>>DENOISE_SIGNAL_AO&1u)==(ao!=AoMode::Off));
-        CHECK(signals<16u);
     }
 }
 TEST_CASE("F15.1 the edge-stopping roughness follows the sampled lobe"){

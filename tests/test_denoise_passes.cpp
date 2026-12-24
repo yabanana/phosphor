@@ -167,6 +167,28 @@ class Rig final : rg::PassContext {
 
 } // namespace
 
+TEST_CASE("the denoised signals are the ones the options and the local lights produce") {
+    for (const auto direct : {DirectLightingMode::Legacy, DirectLightingMode::BruteForce, DirectLightingMode::Clustered, DirectLightingMode::ReSTIR})
+    for (const auto gi : {GiMode::Off, GiMode::DDGI, GiMode::Cache, GiMode::ReSTIR}) for (const bool ddgiDenoise : {false, true})
+    for (const auto reflections : {ReflectionMode::Off, ReflectionMode::SSR, ReflectionMode::RT, ReflectionMode::Probes})
+    for (const auto ao : {AoMode::Off, AoMode::GTAO, AoMode::RTAO}) for (const bool lit : {false, true}) {
+        LaunchOptions options;
+        options.directLighting = direct;
+        options.gi             = gi;
+        options.ddgiDenoise    = ddgiDenoise;
+        options.reflections    = reflections;
+        options.ao             = ao;
+        Rig rig(options);
+        rig.localLights  = lit;
+        const auto reads = rig.draw();
+        CHECK(reads.contains(DENOISE_SIGNAL_DI) == (lit && direct != DirectLightingMode::Legacy));
+        CHECK(reads.contains(DENOISE_SIGNAL_GI) == (gi == GiMode::Cache || gi == GiMode::ReSTIR || (gi == GiMode::DDGI && ddgiDenoise)));
+        CHECK(reads.contains(DENOISE_SIGNAL_SPECULAR) == (reflections != ReflectionMode::Off));
+        CHECK(reads.contains(DENOISE_SIGNAL_AO) == (ao != AoMode::Off));
+        for (u32 sig = 0; sig < 4; ++sig) CHECK(rig.filtered(sig) == reads.contains(sig));
+    }
+}
+
 // A signal reads history only when nothing it depends on changed since the last frame of its view, and then reads what that frame wrote.
 TEST_CASE("each denoised signal reads what the last frame of its view wrote, or nothing") {
     enum Event : u32 { Keep, Cut, Reset, Width, Grow, Content, Lights, Guide, Transmission, Camera, Soft, Events };
@@ -205,13 +227,13 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
             case Soft: rig.softChange = true; break;
             default: break;
             }
-            const auto reads   = rig.draw();
-            const u32  signals = denoisedSignals(options, rig.localLights), pixels = f.backingWidth * f.backingHeight;
+            const auto reads  = rig.draw();
+            const u32  pixels = f.backingWidth * f.backingHeight;
             for (u32 sig = 0; sig < 4; ++sig) {
                 CAPTURE(sequence);
                 CAPTURE(i);
                 CAPTURE(sig);
-                REQUIRE(reads.contains(sig) == ((signals >> sig) & 1u));
+                REQUIRE(reads.contains(sig) == (sig == DENOISE_SIGNAL_DI ? rig.localLights : sig != DENOISE_SIGNAL_AO || sequence % 2 == 0));
                 CHECK(rig.filtered(sig) == reads.contains(sig));
                 if (!reads.contains(sig)) continue;
                 const bool wantsEndpoint = sig == DENOISE_SIGNAL_SPECULAR && rig.lobeGuide && rig.lobeFeatures != 0;

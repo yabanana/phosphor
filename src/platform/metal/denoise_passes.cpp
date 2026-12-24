@@ -41,7 +41,7 @@ struct DenoisePasses::Impl {
         } checkpoint;
     };
     std::array<std::array<SlotSignal,Signals>,METAL_FRAMES_IN_FLIGHT> slots{};
-    std::array<u32,METAL_FRAMES_IN_FLIGHT> activeSignals{}; // denoisedSignals() of the frame in the slot
+    std::array<std::array<bool,Signals>,METAL_FRAMES_IN_FLIGHT> activeSignals{}; // of the frame in the slot, by DENOISE_SIGNAL_*
     struct Signal {
         HistoryRegistry history;ViewHistories<MTL::Buffer*> views;
         u64 capacity=0;bool endpoint=false; // of every buffer in `views`: its pixels, and whether the endpoint extension follows them
@@ -122,7 +122,7 @@ struct DenoisePasses::Impl {
         LOG_INFO("F15 specular denoiser: %s kernels (feature union %u)",lobeActive?"lobe-contract":"base",lobeMask);
         if(options.lightingDenoiseEnergy)++graphVersion; // the energy a-trous passes are declared for the base kernels only
     }
-    [[nodiscard]] bool active(u32 slot,u32 sig)const{return ((activeSignals.at(slot)>>sig)&1u)!=0;}
+    [[nodiscard]] bool active(u32 slot,u32 sig)const{return activeSignals.at(slot)[sig];}
     [[nodiscard]] bool lobeFor(u32 sig)const{return sig==DENOISE_SIGNAL_SPECULAR&&lobeActive;}
     [[nodiscard]] pipe::PipelineHandle temporalKernel(u32 sig)const{return lobeFor(sig)?lobeKernels.temporal:kernels[sig].temporal;}
     [[nodiscard]] pipe::PipelineHandle atrousKernel(u32 sig)const{return lobeFor(sig)?lobeKernels.atrous:kernels[sig].atrous;}
@@ -155,7 +155,8 @@ struct DenoisePasses::Impl {
         resolveLobe(lobeMask,lobeGuide);
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=Views||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 denoise frame extent or view");
-        activeSignals[f.slot]=denoisedSignals(options,localLights);
+        // The direct signal holds local lights only: without any it is exactly zero.
+        activeSignals[f.slot]={localLights&&options.directLighting!=DirectLightingMode::Legacy,denoisesGi(options),options.reflections!=ReflectionMode::Off,options.ao!=AoMode::Off};
         for(u32 sig=0;sig<Signals;++sig){auto& tag=slots[f.slot][sig].checkpoint;
             if(tag.scheduled&&c.frameEvent()->signaledValue()<=tag.frame)throw std::logic_error("Denoise checkpoint slot is still GPU-owned");
             tag.scheduled=false;
