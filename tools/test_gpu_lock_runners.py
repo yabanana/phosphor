@@ -78,6 +78,8 @@ RUNNERS = {
     "overflow_check.py f15_subsurface_overflow_check {BIN} {OUT}": 3,
     "refactor_identity.py run {BIN} {OUT}": WAITS,
 }
+# The runners that steps of the F16 battery start: a refusal must end such a step BUSY, not FAIL.
+BATTERY = (*f16_battery.HEAVY_AWARE_TOOLS, *f16_battery.GPU_LOCK_TOOLS)
 # The other runners that do not wait look for GPU processes again before each job of their hold.
 ONE_JOB_PER_HOLD = ("f13_ao_temporal_check.py", "f15_corpus.py", "f15_thin_gi_back_check.py --run --harvest")
 # Runners of a list of cases, with arguments that select more than one.
@@ -165,8 +167,8 @@ class Runners(unittest.TestCase):
         code, started, text = machine.start(line, prefix, timeout=3 if RUNNERS[line] is WAITS else 60)
         self.assertFalse(started, f"the renderer started\n{text}")
         self.assertEqual(code, RUNNERS[line], text)
-        tool = line.split()[0]
-        self.assertEqual(f16_battery.is_busy(["python3", "-I", f"tools/{tool}"], code, text), tool in f16_battery.BUSY_RULES, text)
+        tool = f"tools/{line.split()[0]}"
+        self.assertEqual(f16_battery.is_busy(["python3", "-I", tool], code, text), code is not None and tool in BATTERY, text)
 
     def runs(self, machine, line, prefix=()):
         _, started, text = machine.start(line, prefix)

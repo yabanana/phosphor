@@ -367,6 +367,9 @@ class ExecutorTests(TmpCase):
         self.assertTrue(fb.is_busy(UV_U + ["tools/f16_check.py", "--run"], 4, BUSY_TEXT))
         self.assertFalse(fb.is_busy(UV_U + ["tools/f16_check.py", "--run"], 4, "no busy text"))
         self.assertEqual(fb.BUSY_RULES["f15_clip_check.py"], 3)
+        for tool in fb.GPU_LOCK_TOOLS:
+            if "overflow" in tool:
+                self.assertTrue(fb.is_busy(["zsh", tool, "build/release/phosphor", "out"], 3, BUSY_TEXT), tool)
 
     def test_expect_exit_list_and_regex(self):
         runner = FakeRunner({"r": (8, "ok line\n"), "q": (8, "other\n")})

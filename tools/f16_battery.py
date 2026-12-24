@@ -186,7 +186,9 @@ TIMING_TOOLS = ("tools/f16_costs.py", "tools/f16_band.py")   # closure round: ti
 # BUSY_RULES: the busy exit code of each tool (module docstrings / lines of brief 46a "Code at the base"; NOT all 4).
 BUSY_RULES = {"f16_check.py": 4, "f16_clip_check.py": 4, "f16_costs.py": 4, "f16_band.py": 4, "f16_corpus.py": 4, "f15_check.py": 4,
               "f15_chess_check.py": 4, "f15_glass_receiver_check.py": 4, "f15_walk_clip_check.py": 4,
-              "f15_permutations.py": 3, "f15_reactive_check.py": 3, "f15_clip_check.py": 3, "f13_f14_check.py": 1}
+              "f15_permutations.py": 3, "f15_reactive_check.py": 3, "f15_clip_check.py": 3, "f13_f14_check.py": 1, "f7_f8_check.py": 1,
+              "f13_overflow_emission_check.sh": 3, "f15_lobe_guide_overflow_check.sh": 3, "f15_subsurface_overflow_check.sh": 3,
+              "f15_transport_overflow_check.sh": 3, "f16_overflow_environment_check.sh": 3}
 BUSY_REGEX = re.compile(r"another cooperating Phosphor GPU verification owns the lock|other GPU jobs are running")
 
 # --- the manifest layer (brief 46a2 B1-B4): every name and number with its source ---------------------------------------------------------
