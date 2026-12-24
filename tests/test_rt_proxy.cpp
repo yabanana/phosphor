@@ -286,7 +286,7 @@ TEST_CASE("RT proxy does not mistake glTF fallback white for active emission") {
     std::array<GPUMaterial, 7> materials{};
     std::array<GPUInstance, 7> instances{};
     for (u32 i = 0; i < materials.size(); ++i) {
-        materials[i].emissiveTex = 5; // GltfLoader defaultWhite with emissiveFactor=(0,0,0).
+        materials[i].emissiveTex = 5; // The default white of a glTF with emissiveFactor=(0,0,0).
         instances[i].meshIndex = instances[i].materialIndex = i;
     }
     materials[1].emissiveTex = 17; // An explicit emissive texture times zero still emits nothing.

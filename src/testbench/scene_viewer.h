@@ -26,9 +26,9 @@ private:
     void setupProceduralFallback(ECS& ecs, GpuScene& gpuScene, TextureManager& textures);
 
     std::string scenePath_;
-    std::string materialOverridesPath_; // F15.1 --material-overrides (empty = none)
+    std::string materialOverridesPath_; // --material-overrides (empty = none)
     std::string loadedPath_; // empty: the procedural fallback
-    CorpusRigRequest rig_;      // F15.3 ticket 22 (--corpus-rig)
+    CorpusRigRequest rig_;      // --corpus-rig
     CorpusRigView    rigView_;  // framing computed at setup from the loaded entities' world bounds
 };
 

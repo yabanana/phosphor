@@ -1,6 +1,6 @@
 #pragma once
 
-// F15.1/F15.3 (ticket 04): glTF material description parsing.
+// glTF material description parsing.
 //
 // tinygltf v2.9.7 keeps every KHR_materials_* extension as an unparsed
 // `tinygltf::Value` tree (texture references inside extensions are plain Value

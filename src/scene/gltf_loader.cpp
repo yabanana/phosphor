@@ -350,7 +350,7 @@ std::optional<GltfImport::Drawable> GltfImport::processPrimitive(const tinygltf:
     if (!authored && prim.material != -1)
         LOG_WARN("Mesh '%s': material %d does not exist, the default one is used", mesh.name.c_str(), prim.material);
 
-    // KHR_texture_transform and texCoord (F15.1 ticket 22).  The engine has ONE UV stream per mesh (UV0), so the UV set that every
+    // KHR_texture_transform and texCoord.  The engine has ONE UV stream per mesh (UV0), so the UV set that every
     // texture of the primitive's material samples (glTF texCoord, usually 0) is copied into UV0 when it is another one; a material
     // that mixes UV sets is reported unsupported and keeps UV0.  A transform shared by every texture of the material is baked into
     // UV0 (affine maps commute with interpolation: exact); anything else (slots that differ, transformed and plain slots mixed) is

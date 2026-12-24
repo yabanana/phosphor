@@ -47,7 +47,7 @@ void SceneViewer::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) 
         }
     }
 
-    // F15.1 (ticket 05): --material-overrides edits the loaded materials before the
+    // --material-overrides edits the loaded materials before the
     // scene store mirrors the library, so the edited records are the scene's first
     // upload (later edits go through the same setMaterialDescription path as deltas).
     if (!materialOverridesPath_.empty()) {
@@ -76,7 +76,7 @@ void SceneViewer::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) 
         setupProceduralFallback(ecs, gpuScene, textures);
     }
 
-    // F15.3 (ticket 22): --corpus-rig frames the loaded model from its world bounds (the mesh-local boxes through each instance's world
+    // --corpus-rig frames the loaded model from its world bounds (the mesh-local boxes through each instance's world
     // matrix) and replaces the default sun by the declared one (testbench/corpus_rig.h).
     if (rig_.enabled) {
         glm::vec3 minimum(std::numeric_limits<float>::max()), maximum(std::numeric_limits<float>::lowest());

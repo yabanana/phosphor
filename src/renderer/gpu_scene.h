@@ -50,7 +50,7 @@ public:
 
     void sealGeometry() { geometrySealed_ = true; }
 
-    /// F15 closure (COLOR_0): the per-vertex colour stream, parallel to vertices() (RGBA float, white for the vertices of meshes without
+    /// The per-vertex colour stream (COLOR_0), parallel to vertices() (RGBA float, white for the vertices of meshes without
     /// COLOR_0).  EMPTY until a mesh with COLOR_0 is uploaded: a scene without vertex colours has no stream, no buffer and no cost.
     [[nodiscard]] const std::vector<glm::vec4>& vertexColors() const { return vertexColors_; }
     [[nodiscard]] bool hasVertexColors() const { return !vertexColors_.empty(); }
@@ -62,12 +62,12 @@ public:
     /// Instances whose entity has no MaterialComponent index this library.
     u32 addMaterial(const GPUMaterial& material);
 
-    /// F15.1: append one material together with its description, name and
+    /// Append one material together with its description, name and
     /// support report (kept in vectors parallel to the library).
     u32 addMaterial(const GPUMaterial& material, MaterialDescription description, std::string name,
                     MaterialSupportReport support);
 
-    /// F15.1: replace the description of a material and refresh the GPU base
+    /// Replace the description of a material and refresh the GPU base
     /// record fields it describes: the parameters (the emissive factor is
     /// clamped to >= 0 on the GPU; the description keeps the authored value),
     /// the texture of every slot (a slot without a texture, e.g. one an
@@ -108,7 +108,7 @@ public:
     /// Drop all geometry, materials and lights (used when switching benches).
     void clear();
 
-    /// F6.1: cook options of the meshlets of meshes uploaded from now on
+    /// Cook options of the meshlets of meshes uploaded from now on
     /// (must pass validateMeshletOptions).  uploadMesh refuses a mesh that
     /// cooks into more than maxMeshletsPerMesh: a path that draws meshlets
     /// would silently drop the rest.  Both are kept across clear().

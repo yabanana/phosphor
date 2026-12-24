@@ -25,7 +25,7 @@ constexpr const char* EXT_DIFFUSE_TRANSMISSION = "KHR_materials_diffuse_transmis
 constexpr const char* EXT_SCATTER      = "KHR_materials_scatter"; // draft, PR #2579 head a6cd5b4
 constexpr const char* EXT_TEXTURE_TRANSFORM = "KHR_texture_transform";
 constexpr const char* EXT_UNLIT        = "KHR_materials_unlit";
-constexpr const char* EXT_DISPERSION   = "KHR_materials_dispersion"; // F16 ticket 29 (depends on KHR_materials_volume)
+constexpr const char* EXT_DISPERSION   = "KHR_materials_dispersion"; // depends on KHR_materials_volume
 constexpr const char* EXT_LIGHTS_PUNCTUAL = "KHR_lights_punctual"; // asset level, handled by the loader's light import
 
 // Radius reported for a medium that does not attenuate (attenuationDistance
@@ -176,7 +176,7 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
     for (size_t i = 0; i < 3 && i < material.emissiveFactor.size(); ++i)
         b.emissive[i] = static_cast<float>(material.emissiveFactor[i]);
     b.alphaCutoff = material.alphaMode == "MASK" ? static_cast<float>(material.alphaCutoff) : 0.0f;
-    // F16 (ticket 06): the glTF alpha mode itself (BLEND reaches the GPU as MATERIAL_FLAG_BLEND).
+    // BLEND reaches the GPU as MATERIAL_FLAG_BLEND.
     b.alphaMode = material.alphaMode == "MASK"    ? MaterialAlphaMode::Mask
                   : material.alphaMode == "BLEND" ? MaterialAlphaMode::Blend
                                                   : MaterialAlphaMode::Opaque;
@@ -300,7 +300,7 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
         d.volume = vb;
     }
 
-    // F16 (ticket 29): KHR_materials_dispersion extends KHR_materials_volume (its dependency): the value joins the volume block; without
+    // KHR_materials_dispersion extends KHR_materials_volume (its dependency): the value joins the volume block; without
     // one it is dropped with a warning.
     if (const Value* v = find(EXT_DISPERSION); objectOrWarn(v, EXT_DISPERSION)) {
         float dispersion = 0.0f;

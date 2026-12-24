@@ -1,6 +1,6 @@
 #pragma once
 
-// F15 closure: KHR_lights_punctual import.
+// KHR_lights_punctual import.
 //
 // Maps a glTF punctual light onto the engine's LightComponent (portable, no Metal).  Units: the engine's light
 // intensity is radiometric (directional W/m^2, point and spot W/sr); the glTF values are photometric (lux, candela)
