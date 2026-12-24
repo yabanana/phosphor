@@ -977,6 +977,22 @@ TEST_CASE("rf.sc02.index_out_of_range: a mesh or a material that does not exist 
     }
 }
 
+TEST_CASE("rf.sc09.skipped_primitive_adds_no_material") {
+    FullQuad quad;
+    quad.model["materials"] = {{{"name", "unused"}}, {{"name", "drawn"}}};
+    json& primitives = quad.model["meshes"][0]["primitives"];
+    primitives[0]["material"] = 1;
+    json skipped = primitives[0];
+    skipped["material"] = 0;
+    SUBCASE("without positions") { skipped["attributes"].erase("POSITION"); }
+    SUBCASE("with unusable indices") { skipped["indices"] = quad.add<u16>({0, 1, 4}, 5123, "SCALAR", 3); }
+    primitives.insert(primitives.begin(), skipped);
+    GpuScene scene;
+    REQUIRE(loadModelJson(quad.model, scene, "phosphor_skipped_primitive.gltf"));
+    CHECK(scene.getMeshCount() == 1);
+    CHECK(scene.materialNames() == std::vector<std::string>{"drawn"});
+}
+
 TEST_CASE("rf.11.node_cycle") {
     FullQuad quad;
     quad.model["nodes"] = {{{"mesh", 0}, {"children", {1, 7}}}, {{"mesh", 0}, {"children", {0}}}};

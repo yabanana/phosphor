@@ -12,11 +12,11 @@ namespace phosphor {
 /// The bindless index of each core slot.  The caller chooses them: what a slot without a texture binds differs
 /// by caller.
 struct BaseTextures {
-    u32 baseColor;
-    u32 metallicRoughness;
-    u32 normal;
-    u32 occlusion;
-    u32 emissive;
+    u32 baseColor         = INVALID_TEXTURE_INDEX;
+    u32 metallicRoughness = INVALID_TEXTURE_INDEX;
+    u32 normal            = INVALID_TEXTURE_INDEX;
+    u32 occlusion         = INVALID_TEXTURE_INDEX;
+    u32 emissive          = INVALID_TEXTURE_INDEX;
 };
 
 /// The record bits that come from the base material.
