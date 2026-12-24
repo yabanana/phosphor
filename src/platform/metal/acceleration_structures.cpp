@@ -72,7 +72,7 @@ struct AccelerationStructures::Impl {
         MTL::Buffer *primaryRays = nullptr, *primaryHits = nullptr, *rays = nullptr, *hits = nullptr;
         MTL::Buffer *instanceReadback = nullptr, *materialReadback = nullptr, *querySizes = nullptr;
         std::vector<std::pair<u32, u64>> queried;
-        RtTlasAction action = RtTlasAction::None;
+        RtTlasAction action = RtTlasAction::Build;
         MTL::AccelerationStructure* tlas = nullptr;
         MTL4::InstanceAccelerationStructureDescriptor* descriptor = nullptr;
         MTL::AccelerationStructureSizes sizes{};
@@ -109,7 +109,7 @@ struct AccelerationStructures::Impl {
     std::vector<Blas> blases;
     std::unordered_map<u64, MTL::AccelerationStructure*> resources;
     std::vector<RtWork> work;
-    std::vector<RtRetiredBlas> retired;
+    std::vector<u64> retired;
     std::vector<Maintenance> maintenance;
     std::vector<VertexUpdate> vertexUpdates, pendingVertexUpdates;
     std::array<FrameSet, METAL_FRAMES_IN_FLIGHT> frames{};
@@ -311,8 +311,7 @@ struct AccelerationStructures::Impl {
             if (!as) throw std::runtime_error("RT BLAS allocation failed");
             const u64 id = resourceID(as);
             resources.emplace(id, as);
-            ledger.request(m, 1);
-            ledger.markBuilt(m, id, b.sizes.accelerationStructureSize, context.frameIndex());
+            ledger.add(id, b.sizes.accelerationStructureSize);
             ++stats.blasBuilds;
             table.blasLo = static_cast<u32>(id);
             table.blasHi = static_cast<u32>(id >> 32);
@@ -346,13 +345,8 @@ struct AccelerationStructures::Impl {
         LOG_INFO("RT BLAS load: %u structures, GPU build %.3f ms, CPU build+query wall %.3f ms", stats.blasCount,
                  static_cast<double>(stats.blasBuildMs), wallMs);
         const auto* sizes = static_cast<const u64*>(compactSizes->contents());
-        for (u32 m = 0; m < blases.size(); ++m) {
-            if (!blases[m].descriptor) continue;
-            const auto bytes = sizes[m];
-            if (!bytes || bytes > ledger.mesh(m).bytes)
-                throw std::runtime_error("Invalid 64-bit compacted BLAS size");
-            ledger.queueCompaction(m, bytes, ledger.mesh(m).version);
-        }
+        for (u32 m = 0; m < blases.size(); ++m)
+            ledger.queueCompaction(m, sizes[m], ledger.mesh(m).version);
         context.memory().release(scratch, kCategory);
         context.memory().release(compactSizes, kCategory);
         compactEligibleFrame = context.frameIndex() + 1;
@@ -448,50 +442,47 @@ struct AccelerationStructures::Impl {
         pendingVertexUpdates.clear();
         auto& f = frames[frame.slot];
         f.queried.clear();
-        RtWorkBudget budget;
         // Initial compaction happens in a frame following the build/query.
-        budget.compactions = frame.index >= compactEligibleFrame ? ~0u : 0;
-        ledger.plan(budget, work);
+        ledger.plan(frame.index >= compactEligibleFrame, work);
         u64 scratchBytes = 0;
         for (const auto& w : work) {
+            const auto& record = ledger.mesh(w.mesh);
+            const auto& sizes = blases[w.mesh].sizes;
             Maintenance job;
             job.work = w;
-            const auto& old = ledger.mesh(w.mesh);
-            job.source = old.resourceID ? resources.at(old.resourceID) : nullptr;
-            if (w.kind == RtWorkKind::Compact) {
-                job.destination = context.memory().newAccelerationStructure(old.compactBytes, kCategory, "RT compacted BLAS");
-            } else if (w.kind == RtWorkKind::Build) {
-                job.destination = context.memory().newAccelerationStructure(blases[w.mesh].sizes.accelerationStructureSize,
-                                                                            kCategory, "RT rebuilt BLAS");
-            } else job.destination = job.source;
-            if (!job.destination) throw std::runtime_error("RT maintenance destination missing");
-            if (w.kind != RtWorkKind::Refit) resources.emplace(resourceID(job.destination), job.destination);
+            job.source = resources.at(record.resourceID);
             if (w.kind != RtWorkKind::Compact) {
-                const auto& sizes = blases[w.mesh].sizes;
                 job.scratchBytes = std::max<u64>(w.kind == RtWorkKind::Build ? sizes.buildScratchBufferSize
                                                                                             : sizes.refitScratchBufferSize, 16);
                 job.scratchOffset = alignUp(scratchBytes, 256);
                 scratchBytes = job.scratchOffset + job.scratchBytes;
             }
-            maintenance.push_back(job);
-            // Publish the destination before descriptor generation. The graph
-            // makes it ready before TLAS build; the old AS remains in resources
-            // until ALL snapshots abandon its resource ID and readers complete.
-            if (w.kind == RtWorkKind::Compact) {
-                if (!ledger.markCompacted(w.mesh, w.version, resourceID(job.destination), old.compactBytes, frame.index))
-                    throw std::logic_error("RT compaction publication became stale on render thread");
-                ++stats.compactions;
-            } else if (w.kind == RtWorkKind::Build) {
-                ledger.markBuilt(w.mesh, resourceID(job.destination), blases[w.mesh].sizes.accelerationStructureSize, frame.index);
-                ++stats.blasBuilds;
-                f.queried.emplace_back(w.mesh, ledger.mesh(w.mesh).version);
-            } else {
+            if (w.kind == RtWorkKind::Refit) {
+                job.destination = job.source;
                 ledger.markRefitted(w.mesh, frame.index);
                 ++stats.blasRefits;
+            } else {
+                const bool compact = w.kind == RtWorkKind::Compact;
+                const u64 bytes = compact ? record.compactBytes : sizes.accelerationStructureSize;
+                job.destination = context.memory().newAccelerationStructure(bytes, kCategory,
+                                                                            compact ? "RT compacted BLAS" : "RT rebuilt BLAS");
+                if (!job.destination) throw std::runtime_error("RT maintenance destination missing");
+                const u64 id = resourceID(job.destination);
+                resources.emplace(id, job.destination);
+                // Publish the destination before descriptor generation. The graph
+                // makes it ready before TLAS build; the old AS remains in resources
+                // until ALL snapshots abandon its resource ID and readers complete.
+                ledger.replace(w.mesh, id, bytes, frame.index);
+                meshTable[w.mesh].blasLo = static_cast<u32>(id);
+                meshTable[w.mesh].blasHi = static_cast<u32>(id >> 32);
+                if (compact) {
+                    ++stats.compactions;
+                } else {
+                    ++stats.blasBuilds;
+                    f.queried.emplace_back(w.mesh, record.version);
+                }
             }
-            const auto id = ledger.mesh(w.mesh).resourceID;
-            meshTable[w.mesh].blasLo = static_cast<u32>(id);
-            meshTable[w.mesh].blasHi = static_cast<u32>(id >> 32);
+            maintenance.push_back(job);
         }
         if (!f.queried.empty() && !f.querySizes) {
             f.querySizes = buffer(blases.size() * sizeof(u64), true, "RT maintenance compact size queries");
@@ -545,24 +536,14 @@ struct AccelerationStructures::Impl {
             stats.probeRays += c.rays;
             stats.alphaTests += c.alphaTests;
             stats.opaqueAlphaTests += c.opaqueAlphaTests;
-            if (f.querySizes) {
-                const auto* sizes = static_cast<const u64*>(f.querySizes->contents());
-                for (auto [mesh, version] : f.queried) {
-                    if (ledger.mesh(mesh).version != version) continue;
-                    const auto bytes = sizes[mesh];
-                    if (!bytes || bytes > ledger.mesh(mesh).bytes)
-                        throw std::runtime_error("Invalid asynchronous RT compact size query");
-                    ledger.queueCompaction(mesh, bytes, version);
-                }
-            }
+            for (auto [mesh, version] : f.queried)
+                ledger.queueCompaction(mesh, static_cast<const u64*>(f.querySizes->contents())[mesh], version);
             f.accounted = true;
         }
         ledger.collectRetired(retired);
-        for (const auto& old : retired) {
-            const auto it = resources.find(old.resourceID);
-            if (it == resources.end()) throw std::logic_error("RT retired resource not owned by backend");
-            context.memory().release(it->second, kCategory);
-            resources.erase(it);
+        for (const u64 id : retired) {
+            context.memory().release(resources.at(id), kCategory);
+            resources.erase(id);
         }
     }
 
@@ -763,7 +744,7 @@ struct AccelerationStructures::Impl {
             else queryRef = {};
             for (u32 i = 0; i < maintenance.size(); ++i) {
                 const auto& job = maintenance[i];
-                if (job.source && job.work.kind != RtWorkKind::Build)
+                if (job.work.kind != RtWorkKind::Build)
                     sourceRefs[i] = graph.importAccelerationStructure("RT previous BLAS " + std::to_string(job.work.mesh),
                                             job.source->size(), ImportContentsDefined);
             }
@@ -838,10 +819,10 @@ struct AccelerationStructures::Impl {
                 if (current.action == RtTlasAction::Build) {
                     e->buildAccelerationStructure(current.tlas, current.descriptor, range(current.scratch));
                     ++stats.tlasBuilds;
-                } else if (current.action == RtTlasAction::Refit) {
+                } else {
                     e->refitAccelerationStructure(current.tlas, current.descriptor, current.tlas, range(current.scratch));
                     ++stats.tlasRefits;
-                } else throw std::logic_error("RT TLAS pass has no work");
+                }
                 ledger.commitSnapshot(frame.slot, slots, frame.index, current.action);
                 current.recorded = true;
             });
@@ -1080,7 +1061,7 @@ RtReport AccelerationStructures::report() const {
     out.blasBytes = 0;
     for (const auto& [id, as] : impl_->resources) { (void)id; out.blasBytes += as->allocatedSize(); }
     out.compactedCount = 0;
-    for (const auto& m : impl_->ledger.meshes()) if (m.state == RtBlasState::Compacted) ++out.compactedCount;
+    for (const auto& m : impl_->ledger.meshes()) out.compactedCount += m.compacted;
     out.tlasBytes = out.tlasScratchBytes = 0;
     for (const auto& f : impl_->frames) {
         if (f.tlas) out.tlasBytes += f.tlas->allocatedSize();
@@ -1106,16 +1087,13 @@ const RtProxyGeometry& AccelerationStructures::geometry() const { return impl_->
 std::span<const GPUVertex> AccelerationStructures::vertices() const { return *impl_->cpuVertices; }
 u64 AccelerationStructures::geometryRevision() const { return impl_->geometryVersion; }
 
-void AccelerationStructures::updateVertices(u32 mesh, std::span<const GPUVertex> vertices, u64 revision, bool forceRebuild) {
+void AccelerationStructures::updateVertices(u32 mesh, std::span<const GPUVertex> vertices, bool forceRebuild) {
     auto& state = *impl_;
     const auto& blas = state.blases.at(mesh);
     if (!blas.descriptor || vertices.size() != blas.vertexCount)
         throw std::invalid_argument("RT vertex update must preserve the mesh vertex range");
     if (state.proxy.selections[mesh].level != RtProxyLevel::Full)
         throw std::invalid_argument("RT proxy deformation has no validated error; reload full geometry before updating");
-    const auto& record = state.ledger.mesh(mesh);
-    if (revision == record.vertexRevision || revision == record.requestedVertices)
-        throw std::invalid_argument("RT vertex update needs a new content revision");
     for (const auto& v : vertices)
         if (!std::isfinite(v.px) || !std::isfinite(v.py) || !std::isfinite(v.pz))
             throw std::invalid_argument("RT vertex update contains nonfinite position");
@@ -1128,8 +1106,7 @@ void AccelerationStructures::updateVertices(u32 mesh, std::span<const GPUVertex>
                            [&](const auto& old) { return old.mesh == mesh; });
     if (it == state.pendingVertexUpdates.end()) state.pendingVertexUpdates.push_back(update);
     else *it = update;
-    state.ledger.request(mesh, revision);
-    if (forceRebuild) state.ledger.requestRebuild(mesh);
+    state.ledger.request(mesh, forceRebuild);
     ++state.geometryVersion;
 }
 

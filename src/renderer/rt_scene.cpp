@@ -5,189 +5,79 @@
 
 namespace phosphor {
 
-RtScene::RtScene(u32 frameSlots) : slots_(frameSlots) {
-    if (!frameSlots) throw std::invalid_argument("RT scene needs at least one frame slot");
-}
-
-void RtScene::request(u32 index, u64 vertices) {
-    if (index >= meshes_.size()) meshes_.resize(size_t(index) + 1);
-    auto& m = meshes_[index];
-    if (m.state == RtBlasState::CompactionQueued && m.requestedVertices != vertices) {
-        m.state = RtBlasState::Built;
-        m.compactBytes = 0; // The queried size no longer describes this content.
-    }
-    m.requested = true;
-    m.requestedVertices = vertices;
-}
-
-void RtScene::retire(u32 index, u64 frame) {
-    auto& m = meshes_.at(index);
-    if (m.resourceID)
-        retired_.push_back({index, m.version, m.resourceID, m.bytes, std::max(frame, m.lastReader)});
-}
-
-void RtScene::remove(u32 index, u64 frame) {
-    auto& m = meshes_.at(index);
-    if (!m.requested && !m.resourceID) return;
-    retire(index, frame);
-    m = {};
-    ++tableGeneration_;
-}
-
-void RtScene::requestRebuild(u32 index) {
-    auto& m = meshes_.at(index);
-    if (!m.requested) throw std::logic_error("RT rebuild was not requested for this mesh");
-    m.forceRebuild = true;
-    if (m.state == RtBlasState::CompactionQueued) m.state = RtBlasState::Built;
-    m.compactBytes = 0;
-}
-
-void RtScene::plan(const RtWorkBudget& budget, std::vector<RtWork>& out) const {
-    out.clear();
-    u32 builds = 0, refits = 0, compactions = 0;
-    for (u32 i = 0; i < meshes_.size(); ++i) {
-        const auto& m = meshes_[i];
-        if (!m.requested) continue;
-        const bool build = m.forceRebuild || !m.resourceID;
-        const bool refit = !build && m.vertexRevision != m.requestedVertices;
-        if (build && builds < budget.builds) {
-            out.push_back({i, RtWorkKind::Build, m.version});
-            ++builds;
-        } else if (refit && refits < budget.refits) {
-            out.push_back({i, RtWorkKind::Refit, m.version});
-            ++refits;
-        } else if (!build && !refit && m.state == RtBlasState::CompactionQueued && compactions < budget.compactions) {
-            out.push_back({i, RtWorkKind::Compact, m.version});
-            ++compactions;
-        }
-    }
-}
-
-std::vector<RtWork> RtScene::plan(const RtWorkBudget& budget) const {
-    std::vector<RtWork> out;
-    plan(budget, out);
-    return out;
-}
-
-void RtScene::validateDestination(u64 id, u64 bytes) const {
+// A new table entry: every TLAS that names the previous table needs a rebuild.
+void RtScene::claim(u64 id, u64 bytes) {
     if (!id || !bytes) throw std::invalid_argument("RT publication requires a resource and nonzero size");
-    if (std::any_of(meshes_.begin(), meshes_.end(), [&](const auto& m) { return m.resourceID == id; }) ||
-        std::any_of(retired_.begin(), retired_.end(), [&](const auto& m) { return m.resourceID == id; }))
+    const auto owns = [id](const auto& entry) { return entry.resourceID == id; };
+    if (std::any_of(meshes_.begin(), meshes_.end(), owns) || std::any_of(retired_.begin(), retired_.end(), owns))
         throw std::invalid_argument("RT resource ID already owned");
+    ++tableGeneration_;
 }
 
-void RtScene::markBuilt(u32 index, u64 id, u64 bytes, u64 frame) {
+void RtScene::add(u64 id, u64 bytes) {
+    claim(id, bytes);
+    meshes_.push_back({.resourceID = id, .bytes = bytes});
+}
+
+void RtScene::request(u32 index, bool rebuild) {
+    auto& due = meshes_.at(index).due;
+    due = std::max(due, rebuild ? RtWorkKind::Build : RtWorkKind::Refit);
+}
+
+void RtScene::plan(bool compact, std::vector<RtWork>& out) const {
+    const auto lowest = compact ? RtWorkKind::Compact : RtWorkKind::Refit;
+    out.clear();
+    for (u32 i = 0; i < meshes_.size(); ++i)
+        if (meshes_[i].due >= lowest) out.push_back({i, meshes_[i].due});
+}
+
+void RtScene::replace(u32 index, u64 id, u64 bytes, u64 frame) {
     auto& m = meshes_.at(index);
-    if (!m.requested) throw std::logic_error("RT build was not requested");
-    validateDestination(id, bytes);
-    retire(index, frame);
-    m.state = RtBlasState::Built;
-    m.forceRebuild = false;
-    m.version = nextVersion_++;
-    m.resourceID = id;
-    m.bytes = bytes;
-    m.compactBytes = 0;
-    m.vertexRevision = m.requestedVertices;
-    m.lastReader = frame;
-    ++tableGeneration_;
+    claim(id, bytes);
+    retired_.push_back({index, m.resourceID, std::max(frame, m.lastReader)}); // A copy reads the old AS in this frame.
+    m = {.resourceID = id, .bytes = bytes, .version = m.version + 1, .lastReader = frame,
+         .compacted = m.due == RtWorkKind::Compact};
 }
 
 void RtScene::markRefitted(u32 index, u64 frame) {
     auto& m = meshes_.at(index);
-    if (!m.requested || !m.resourceID || m.forceRebuild)
-        throw std::logic_error("RT refit requires a built AS with no pending rebuild");
-    m.vertexRevision = m.requestedVertices;
-    m.version = nextVersion_++; // Invalidate size/copy results for older contents.
+    if (m.due == RtWorkKind::Build) throw std::logic_error("RT refit cannot serve a pending rebuild");
+    m.due = RtWorkKind::None;
+    ++m.version;
     m.lastReader = std::max(frame, m.lastReader);
-    if (m.state == RtBlasState::CompactionQueued) m.state = RtBlasState::Built;
-    m.compactBytes = 0;
-    // Resource/table generation stays unchanged: TLAS refit is sufficient.
+    // The table generation stays unchanged: a TLAS refit is sufficient.
 }
 
-void RtScene::queueCompaction(u32 index, u64 bytes) {
+void RtScene::queueCompaction(u32 index, u64 bytes, u64 version) {
     auto& m = meshes_.at(index);
-    if (!m.resourceID || m.forceRebuild || m.state != RtBlasState::Built || !bytes || bytes > m.bytes ||
-        m.vertexRevision != m.requestedVertices)
-        throw std::logic_error("RT compaction requires a current built AS and valid compact size");
+    if (m.version != version) return;
+    if (!bytes || bytes > m.bytes) throw std::runtime_error("RT compacted size is zero or exceeds its BLAS");
     m.compactBytes = bytes;
-    m.state = RtBlasState::CompactionQueued;
-}
-
-bool RtScene::queueCompaction(u32 index, u64 bytes, u64 expectedVersion) {
-    const auto& m = meshes_.at(index);
-    // A completed query can arrive after a new update was requested but
-    // before that update publishes a new version. It is obsolete already.
-    if (m.version != expectedVersion || !m.requested || m.forceRebuild ||
-        m.vertexRevision != m.requestedVertices)
-        return false;
-    queueCompaction(index, bytes);
-    return true;
-}
-
-bool RtScene::markCompacted(u32 index, u64 expected, u64 id, u64 bytes, u64 frame) {
-    auto& m = meshes_.at(index);
-    if (!m.requested || m.version != expected || m.state != RtBlasState::CompactionQueued)
-        return false;
-    if (bytes != m.compactBytes) throw std::invalid_argument("RT compact size differs from queued query");
-    validateDestination(id, bytes);
-    retire(index, frame); // This frame's copy is itself a reader of the old AS.
-    m.state = RtBlasState::Compacted;
-    m.version = nextVersion_++;
-    m.resourceID = id;
-    m.bytes = bytes;
-    m.compactBytes = 0;
-    m.lastReader = frame;
-    ++tableGeneration_;
-    return true;
-}
-
-void RtScene::ensureSlotIdle(const Snapshot& s) const {
-    if (s.valid && (!completedFrame_ || *completedFrame_ < s.frame))
-        throw std::logic_error("RT snapshot slot still has GPU readers");
+    m.due = std::max(m.due, RtWorkKind::Compact);
 }
 
 RtTlasAction RtScene::tlasAction(u32 slot, u32 capacity, u64 frame, u32 rebuildEvery) const {
     const auto& s = slots_.at(slot);
-    if (!capacity) return RtTlasAction::None;
-    if (!s.valid || s.capacity != capacity || s.tableGeneration != tableGeneration_ ||
-        (rebuildEvery && frame >= s.lastBuild && frame - s.lastBuild >= rebuildEvery))
-        return RtTlasAction::Build;
-    return RtTlasAction::Refit;
+    const bool current = s.capacity == capacity && s.tableGeneration == tableGeneration_;
+    const bool due = rebuildEvery && frame - s.lastBuild >= rebuildEvery;
+    return current && !due ? RtTlasAction::Refit : RtTlasAction::Build;
 }
 
 void RtScene::commitSnapshot(u32 slot, u32 capacity, u64 frame, RtTlasAction action) {
     auto& s = slots_.at(slot);
-    ensureSlotIdle(s);
-    if (!capacity) {
-        if (action != RtTlasAction::None) throw std::logic_error("Empty RT snapshot cannot build/refit");
-        clearSnapshot(slot);
-        return;
-    }
-    if (action == RtTlasAction::None || (action == RtTlasAction::Refit &&
-        tlasAction(slot, capacity, frame) == RtTlasAction::Build))
+    if (s.capacity && (!completedFrame_ || *completedFrame_ < s.frame))
+        throw std::logic_error("RT snapshot slot still has GPU readers");
+    if (action == RtTlasAction::Refit && tlasAction(slot, capacity, frame, 0) == RtTlasAction::Build)
         throw std::logic_error("RT snapshot action incompatible with BLAS table/capacity");
     s.resources.resize(meshes_.size());
     for (size_t i = 0; i < meshes_.size(); ++i) {
-        auto& m = meshes_[i];
-        s.resources[i] = m.resourceID;
-        if (m.resourceID) m.lastReader = std::max(frame, m.lastReader);
+        s.resources[i] = meshes_[i].resourceID;
+        meshes_[i].lastReader = std::max(frame, meshes_[i].lastReader);
     }
-    s.valid = true;
     s.capacity = capacity;
     s.frame = frame;
     s.tableGeneration = tableGeneration_;
     if (action == RtTlasAction::Build) s.lastBuild = frame;
-}
-
-void RtScene::commitSnapshot(u32 slot, u32 capacity, u64 frame) {
-    commitSnapshot(slot, capacity, frame, tlasAction(slot, capacity, frame));
-}
-
-void RtScene::clearSnapshot(u32 slot) {
-    auto& s = slots_.at(slot);
-    ensureSlotIdle(s);
-    s.valid = false;
-    s.resources.clear(); // Keep capacity for subsequent snapshots.
 }
 
 void RtScene::completeFrame(u64 frame) {
@@ -196,23 +86,16 @@ void RtScene::completeFrame(u64 frame) {
     completedFrame_ = frame;
 }
 
-void RtScene::collectRetired(std::vector<RtRetiredBlas>& out) {
+void RtScene::collectRetired(std::vector<u64>& out) {
     out.clear();
     if (!completedFrame_) return;
-    std::erase_if(retired_, [&](const auto& old) {
+    std::erase_if(retired_, [&](const Retired& old) {
         if (old.lastReader > *completedFrame_) return false;
         for (const auto& s : slots_)
-            if (s.valid && old.mesh < s.resources.size() && s.resources[old.mesh] == old.resourceID)
-                return false;
-        out.push_back(old);
+            if (old.mesh < s.resources.size() && s.resources[old.mesh] == old.resourceID) return false;
+        out.push_back(old.resourceID);
         return true;
     });
-}
-
-std::vector<RtRetiredBlas> RtScene::collectRetired() {
-    std::vector<RtRetiredBlas> out;
-    collectRetired(out);
-    return out;
 }
 
 } // namespace phosphor

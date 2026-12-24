@@ -97,7 +97,7 @@ public:
     // upload before BLAS maintenance. Caller owns raster/meshlet bound updates;
     // F9 diagnostics use RT view with meshlet culling disabled. Proxy meshes
     // cannot deform without a new error measurement: non-Full is rejected.
-    void updateVertices(u32 mesh, std::span<const GPUVertex> vertices, u64 revision, bool forceRebuild = false);
+    void updateVertices(u32 mesh, std::span<const GPUVertex> vertices, bool forceRebuild);
 
 private:
     struct Impl;

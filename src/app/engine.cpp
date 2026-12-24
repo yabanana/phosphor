@@ -1730,7 +1730,7 @@ bool Engine::frame(float dt) {
                 vertex.py += 0.08f * std::sin(vertex.px * 3.0f + static_cast<float>(frame.index) * 0.13f);
                 rtDeformedVertices_[i] = vertex;
             }
-            rt_->updateVertices(0, rtDeformedVertices_, frame.index + 2, (framesOnBench_ % 16) == 0);
+            rt_->updateVertices(0, rtDeformedVertices_, (framesOnBench_ % 16) == 0);
         }
         AccelerationStructures::FrameParams rp;
         rp.slot = frame.slot;
