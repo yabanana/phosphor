@@ -31,7 +31,6 @@ void SceneViewer::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) 
         // A declared rig (--corpus-rig) lights every model with the same sun: the file's own punctual lights are not imported.
         loadGltf(path, gpuScene, textures, ecs, rig_.enabled ? PunctualLights::Ignore : PunctualLights::Import);
         loadedPath_ = path;
-        LOG_INFO("SceneViewer: loaded '%s' successfully", path.c_str());
     };
     if (!scenePath_.empty()) {
         if (scenePath_ != "procedural") load(scenePath_);
