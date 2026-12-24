@@ -41,7 +41,7 @@ COMMANDS = {
     "decal-mask-near": BASE.replace("decal-mask-64", "decal-mask-near"),
     "decal-mask-behind": BASE.replace("decal-mask-64", "decal-mask-behind"),
     "decal-mask-appear": APPEAR,
-    "decal-mask-appear-nosync": APPEAR.replace("--frames 64", "--frames 536").replace(" --pipeline-sync", "") + " --no-pipeline-archive",
+    "decal-mask-appear-nosync": APPEAR.replace("--frames 64", "--frames 4000").replace(" --pipeline-sync", "") + " --no-pipeline-archive",
     "decal-mask-64-apple9": BASE + " --force-family apple9",
     "decal-mask-64-async": BASE + " --debug-async-compute",
     "decal-mask-64-transients": BASE + " --debug-graph-transients",
@@ -68,7 +68,7 @@ class Canned:
     """The good run of a case; a mutant edits it."""
 
     def __init__(self, case):
-        total = {"decal-mask-appear": 128, "decal-mask-appear-nosync": 600}.get(case, 64)
+        total = {"decal-mask-appear": 128, "decal-mask-appear-nosync": 4064}.get(case, 64)
         absent = {"decal-mask-appear": 60, "decal-mask-appear-nosync": 62}.get(case, 0)
         self.kinds = ["absent"] * absent + ["PASS"] * (total - absent)
         self.lines = [check_line(frame, kind) for frame, kind in enumerate(self.kinds)]

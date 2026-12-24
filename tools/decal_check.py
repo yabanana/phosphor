@@ -1515,8 +1515,8 @@ TILE_CASES = {
     "decal-mask-near": TileCase("--material-scenario decal-mask-near", count=1, tiles=3600, no_allocations=True),  # 80 x 45 tiles
     "decal-mask-behind": TileCase("--material-scenario decal-mask-behind", count=1, tiles=0, no_allocations=True),
     "decal-mask-appear": TileCase(APPEAR + " --frames 64", count=1, no_allocations=True, appears=True),
-    # 600 frames in all: the pipelines compiled cold must be final before the last one
-    "decal-mask-appear-nosync": TileCase(APPEAR + " --frames 536 --no-pipeline-archive", count=1, no_allocations=True, appears=True, cold=True),
+    # Frames of 0.2 ms until the decal pipelines are ready, and one of them alone can take 100 ms to compile: 536 frames were too few.
+    "decal-mask-appear-nosync": TileCase(APPEAR + " --frames 4000 --no-pipeline-archive", count=1, no_allocations=True, appears=True, cold=True),
     "decal-mask-64-apple9": TileCase("--force-family apple9", no_allocations=True),
     "decal-mask-64-async": TileCase("--debug-async-compute"),
     "decal-mask-64-transients": TileCase("--debug-graph-transients"),
