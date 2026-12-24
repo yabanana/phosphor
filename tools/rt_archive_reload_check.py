@@ -91,9 +91,9 @@ def ordered_probe_air(probe_dir: Path, replacement: Path, modules: dict[str, lis
 
 def poison_alpha(source: str) -> str:
     needle = '    ++payload.alphaTests;'
-    if source.count(needle) != 1:
-        raise ValueError('alpha counter anchor changed; refusing an ambiguous shader edit')
-    return source.replace(needle, needle + '\n    ++payload.opaqueAlphaTests; // F9 archive-hint reload negative control', 1)
+    if needle not in source:
+        raise ValueError('no alpha function counts its tests any more')
+    return source.replace(needle, needle + '\n    ++payload.opaqueAlphaTests; // F9 archive-hint reload negative control')
 
 
 def archive_environment() -> dict[str, str]:
@@ -212,7 +212,9 @@ def self_test() -> None:
         assert modules['rt_intersections'] == ['-std=metal4.0', '-I', '/source with spaces/src']
         linked = ordered_probe_air(probe, replacement, modules)  # rt_scene.air on disk is no module
         assert linked == [probe/'material_passes.air', probe/'a.air', replacement, probe/'z.air']
-        assert poison_alpha('    ++payload.alphaTests;\n').count('++payload.opaqueAlphaTests;') == 1
+        shader = (Path(__file__).resolve().parents[1]/'shaders/rt_intersections.metal').read_text()
+        functions = re.split(r'\[\[intersection\(', poison_alpha(shader))[1:]
+        assert functions and all('    ++payload.opaqueAlphaTests; //' in body for body in functions)
         report = {'pipelines': {'archiveHits': 25, 'archiveMisses': 2, 'compilerCalls': 2, 'reloads': 1, 'reloadFailures': 0,
                                 'failures': 0, 'renderThreadCompiles': 0},
                   'rt': {'enabled': True, 'checks': 4, 'alpha_tests': 12, 'check_failures': 0, 'opaque_alpha_tests': 0}}
