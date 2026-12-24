@@ -2363,19 +2363,16 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
     REQUIRE_FALSE(oit.empty());
     REQUIRE_FALSE(engine.empty());
     REQUIRE_FALSE(glass.empty());
-    CHECK(countOf(oit, "f16HeldBefore_=store_->heldEditCount();") == 1u);
-    CHECK(countOf(oit, "f16AppliedBefore_=store_->heldAppliedCount();") == 1u); // R7 residual review 7
-    CHECK(countOf(oit, "f16Gate_.sync(f16HeldBefore_,held,f16AppliedBefore_,store_->heldAppliedCount());") == 1u);
-    CHECK(countOf(oit, "constu32held=store_->heldEditCount();") == 1u);
+    CHECK(countOf(oit, "f16Gate_.sync(heldBefore,store_->heldEditCount(),appliedBefore,store_->heldAppliedCount());") == 1u);
+    CHECK(countOf(oit, "constboolheld=store_->heldEditCount()>0u;") == 1u);
     CHECK(countOf(oit, "heldBlendMaterialCount()") == 0u);
     CHECK(countOf(oit, "constu32targetUnion=transparentTargetUnion(list,store_->pipelineFeatureUnion());") == 1u); // R7 residual review 1
     // The routed half covers the target union's lit pairs, else the current union's (a rebuild re-places what is drawn), and reports the
     // depth copy for routed volumes.
-    CHECK(countOf(oit, "constu32currentUnion=store_->pipelineFeatureUnion();constu32targetUnion=transparentTargetUnion(facts,currentUnion);") == 1u);
-    CHECK(countOf(oit, "in.targetUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());") == 1u); // the BLEND gate's lit terms
+    CHECK(countOf(oit, "in.currentUnion=store_->pipelineFeatureUnion();in.targetUnion=transparentTargetUnion(facts,in.currentUnion);") == 1u);
     // ras-volume-toggle@deferral: the TEST --debug-route-depth-unheld drops the copy term (and only it), never in the product.
     // F16.46 (WP UNION) review round 3 (LIT): the copy term reads gateReady (final, failed or usable), the presence keeps pipelinesFinal.
-    CHECK(countOf(oit, "constbooldepthCopyFinal=options_.debugRouteDepthUnheld||(depthCopy_&&depthCopy_->pipelinesGateReady());") == 1u);
+    CHECK(countOf(oit, "in.depthCopy=options_.debugRouteDepthUnheld||depthCopy_->pipelinesGateReady();") == 1u);
     CHECK(countOf(oit, "debugRouteDepthUnheld") == 1u);
     CHECK(countOf(oit, "transparentHeldEdits(") == 2u); // kernels, lit pair
     CHECK(countOf(oit, "heldBlendMaterials>0u") == 0u);

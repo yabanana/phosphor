@@ -364,7 +364,7 @@ TEST_CASE("F16 closure OIT5 third review item 5: a run-time growth of the order 
     CHECK(countOf(header, "[[nodiscard]]u64transparentAllocations()const{returntransparentAllocations_;}") == 1u);
 
     const std::string lane = codeOf("src/app/engine_f16_oit.cpp");
-    const std::string prepare = bodyAfter(lane, "boolEngine::prepareF16TransparentList(){");
+    const std::string prepare = bodyAfter(lane, "boolEngine::prepareF16TransparentList(constTransparentListFacts&facts){");
     REQUIRE_FALSE(prepare.empty());
     const std::string counted = "if(mesh_->transparentAllocations()!=before&&recorder_.started())++recorder_.scene.structureChanges;";
     const std::vector<std::string> needles = {"mesh_->setTransparentOrderBound(transparentOrderBound(*store_));",
@@ -467,7 +467,7 @@ TEST_CASE("F16 closure OIT5: the Transparency pass executes the order ICB alone 
     CHECK(inOrderOnce(init, {"if(transparency_&&renderer_&&mesh_&&transparency_->sunRay())renderer_->setIcbRayTracing(true);",
                              "if(transparency_&&mesh_&&transparency_->sunRay())mesh_->setTransparentOrderIcbRayTracing(true);"}));
     // The engine's bound reaches the renderer before the frame's requests (a growth stays in the activation accounting).
-    const std::string prepare = bodyAfter(engine, "boolEngine::prepareF16TransparentList(){");
+    const std::string prepare = bodyAfter(engine, "boolEngine::prepareF16TransparentList(constTransparentListFacts&facts){");
     CHECK(inOrderOnce(prepare, {"mesh_->setTransparentOrderBound(transparentOrderBound(*store_));", "mesh_->requestTransparentKernels(false);"}));
     const std::string load = bodyAfter(engine, "voidEngine::loadF16TransparentList(){");
     CHECK(inOrderOnce(load, {"mesh_->setTransparentOrderBound(transparentOrderBound(*store_));", "mesh_->requestTransparentKernels(true);"}));

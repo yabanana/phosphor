@@ -1211,7 +1211,7 @@ TEST_CASE("F16 33b P4: the particle draw's encoding") {
 
 namespace {
 bool lanesOk(const std::string& oit, const std::string& particles) {
-    const std::string prepare = bodyAfter(oit, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
+    const std::string prepare = bodyAfter(oit, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
     if (!inOrderOnce(prepare, {"shadows_->prewarmCoverageMap(false);", "if(particles_&&particles_->capacity()!=0u)transparency_->requestParticles(false);",
                                "noteF16ActivationAllocations(allocationsBefore,true);", "facts.forcePresent=",
                                "facts.particleEmitters=particles_&&particles_->present();", "transparency_->prepareFrame(facts,params);"}))
@@ -1222,8 +1222,7 @@ bool lanesOk(const std::string& oit, const std::string& particles) {
                            "draw.particlePool=particle.pool;draw.particleLists=particle.lists;}",
                            "visibility_->replaceColor(transparency_->addToGraph(frameGraph_,visibility_->color(),visibility_->depth(),draw));"}))
         return false;
-    const std::string note = bodyAfter(oit, "voidEngine::noteF16TransparencyFrame(){");
-    if (!endsWith(note, "f16Gate_.frame(store_->blendedInstanceCount(),transparency_->present()&&transparency_->wanted(),!shadows_||shadows_->coverageSunReady());") ||
+    if (!endsWith(prepare, "f16Gate_.frame(store_->blendedInstanceCount(),transparency_->present()&&transparency_->wanted(),!shadows_||shadows_->coverageSunReady());") ||
         countOf(oit, "f16Gate_.frame(") != 1)
         return false;
     const std::string init = bodyAfter(particles, "voidEngine::initF16Particles(){");

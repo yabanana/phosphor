@@ -1383,6 +1383,7 @@ bool Engine::frame(float dt) {
     camera_->updateMatrices();
 
     const Clock::time_point s0 = Clock::now();
+    bool toggled = false;
     {
         PH_ZONE("Simulation");
         activeBench_->setSimulationStep(f16ParticleStep()); // F16 ticket 31a: the particle step index (ticket 30 rule 6)
@@ -1394,10 +1395,10 @@ bool Engine::frame(float dt) {
         noteF16ToggleTimeout(activeBench_->takeToggleTimeout()); // F16.46: a flip the wait bound released fails the run
         // F16 ticket 04: a toggle event of the bench is recorded like a switch with fromBench == toBench, so the hitch analysis
         // applies unchanged (tools/f16_activation_check.sh).  The flag is always consumed; a bench switch of this frame wins.
-        f16ToggleThisFrame_ = activeBench_->takeToggleEvent(); // F16 ticket 22 / rule O7: a toggle's presence change is listed (noteF16TransparencyFrame)
-        if (f16ToggleThisFrame_) // rule O7 (WP EXCL review 3): the first activation's window starts at the rig's first toggle frame
+        toggled = activeBench_->takeToggleEvent();
+        if (toggled) // rule O7 (WP EXCL review 3): the first activation's window starts at the rig's first toggle frame
             LOG_INFO("Bench toggle (frame %llu)", static_cast<unsigned long long>(context_->frameIndex()));
-        if (f16ToggleThisFrame_ && recorder_.started() && !pendingSwitch_) {
+        if (toggled && recorder_.started() && !pendingSwitch_) {
             const u32 bench = static_cast<u32>(currentBench_);
             pendingSwitch_  = SwitchRecord{.fromBench = bench, .toBench = bench}; // the load times stay 0
         }
@@ -1794,7 +1795,7 @@ bool Engine::frame(float dt) {
         settings_.overlay = static_cast<int>(overlayMode_);
     }
     prepareF16Glass(renderWidth, renderHeight); // F16 tickets 23b / 23: the depth copy's consumers, presence and check frame, the pyramid's request and presence, before the key reads their versions
-    prepareF16Transparency(transparent, renderWidth, renderHeight, temporal.mipBias);
+    prepareF16Transparency(transparent, toggled, renderWidth, renderHeight, temporal.mipBias);
 #pragma clang diagnostic push
 #pragma clang diagnostic error "-Wmissing-designated-field-initializers"
     const GraphKey key{

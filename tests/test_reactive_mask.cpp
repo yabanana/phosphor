@@ -324,7 +324,7 @@ bool moduleReactiveOk(const std::string& code, const std::string& header) {
 }
 
 const char* const LANE_PASSES = "voidEngine::addF16TransparencyPasses(){";
-const char* const LANE_PREPARE = "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){";
+const char* const LANE_PREPARE = "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){";
 const char* const LANE_MODE =
     "params.reactive=transparencyReactiveMode(options_.temporalUpscale,options_.debugTransparencyCorrupt);";
 const char* const LANE_IN = "draw.reactive=visibility_->reactiveMask();";

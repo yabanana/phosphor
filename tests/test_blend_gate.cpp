@@ -1054,7 +1054,7 @@ const std::vector<std::string>& ownerAnswers() {
 
 const std::vector<std::string>& frameOrder() {
     static const std::vector<std::string> order = {
-        "transparency_->noteHeldFrame(held);if(held){recorder_.frameFlags|=FrameHeldBlend;markF16ActivationFrame();}",
+        "transparency_->noteHeldFrame(held);if(held){recorder_.frameFlags|=FrameHeldBlend;f16Activated_=f16ActivationPending_=true;}",
         "constu64allocationsBefore=context_->memory().allocationCount();",
         "transparency_->setListBits(transparentListBits(list));",
         "transparency_->requestAll(false);if(transparentKernelsWanted(list))transparency_->requestLit(false,store_->pipelineFeatureUnion());",
@@ -1063,8 +1063,10 @@ const std::vector<std::string>& frameOrder() {
         "if(shadows_&&transparentKernelsWanted(list))shadows_->prewarmCoverageMap(false);",
         "noteF16ActivationAllocations(allocationsBefore,true);",
         "facts.forcePresent=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT;",
-        "transparency_->prepareFrame(facts,params);",
-        "noteF16TransparencyFrame();"};
+        "constu64version=transparency_->version();transparency_->prepareFrame(facts,params);if(transparency_->version()!=version){",
+        "if(f16Activated_&&recorder_.started()&&!pendingSwitch_){",
+        "if(f16Activated_||toggled)f16ActivationPending_=true;}",
+        "f16Gate_.frame(store_->blendedInstanceCount(),transparency_->present()&&transparency_->wanted(),!shadows_||shadows_->coverageSunReady());"};
     return order;
 }
 
@@ -1083,19 +1085,13 @@ const std::vector<std::string>& loadOrder() {
     return order;
 }
 
-const std::vector<std::string>& transparencyFrameNeedles() {
-    static const std::vector<std::string> needles = {"if(version!=f16TransparencyVersion_&&recorder_.started()&&!pendingSwitch_&&f16Activated_){",
-                                                     "if(version!=f16TransparencyVersion_&&f16Activated_)markF16ActivationFrame();"};
-    return needles;
-}
-
 bool finishHolds(const std::string& body) {
     return inOrderOnce(body, {"flushF16ActivationFrame();", "blendGateLine(", "if(!imageblockProbe_)returntrue;"});
 }
 
 bool flushHolds(const std::string& body) {
     return inOrderOnce(body, {"constu64now=context_->memory().allocationCount()+TemporalWorker::totalGpuAllocations();",
-                              "activationLine(f16ActivationFrame_,now-f16FrameAllocations_,f16ActivationMeasured_).c_str());", "f16FrameAllocations_=now;"});
+                              "activationLine(presentedFrames_-1u,now-f16FrameAllocations_,recorder_.frameCount()!=0u).c_str());", "f16FrameAllocations_=now;"});
 }
 
 // Whitespace-free code with the string literals removed (codeOf): the descriptor literal of the sun kernel is gone from these texts.
@@ -1177,11 +1173,12 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     CHECK_FALSE(eachOnce(damage(answers, "&&shadows_->coverageMapPrewarmed()", ""), ownerAnswers()));
     CHECK_FALSE(eachOnce(damage(answers, "u32featureUnion,u32listBits", "u32listBits,u32featureUnion"), ownerAnswers()));
     // (c) prepareF16Transparency.
-    const std::string frameBody = bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,u32renderWidth,u32renderHeight,floatmipBias){");
+    const std::string frameBody = bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
     CHECK(inOrderOnce(frameBody, frameOrder()));
-    const std::string movedFrame = damage(damage(frameBody, "noteF16TransparencyFrame();", ""), "transparency_->prepareFrame(facts,params);",
-                                          "noteF16TransparencyFrame();transparency_->prepareFrame(facts,params);");
-    CHECK_FALSE(inOrderOnce(movedFrame, frameOrder()));
+    // The apply frame's switch never replaces one the frame already carries and needs a run-time activation; the toggle alone lists.
+    CHECK_FALSE(inOrderOnce(damage(frameBody, "&&recorder_.started()&&!pendingSwitch_){", "&&recorder_.started()){"), frameOrder()));
+    CHECK_FALSE(inOrderOnce(damage(frameBody, "if(f16Activated_&&recorder_.started()", "if(recorder_.started()"), frameOrder()));
+    CHECK_FALSE(inOrderOnce(damage(frameBody, "if(f16Activated_||toggled)", "if(f16Activated_)"), frameOrder()));
     // (d) prepareF16TransparentList.
     const std::string listBody = bodyAfter(lane, "boolEngine::prepareF16TransparentList(constTransparentListFacts&facts){");
     CHECK(inOrderOnce(listBody, kernelPrewarmOrder()));
@@ -1194,24 +1191,6 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
                             loadOrder()));
     CHECK_FALSE(inOrderOnce(damage(loadBody, "prewarmCoverageSun(true)", "prewarmCoverageSun(false)"), loadOrder()));
     CHECK_FALSE(inOrderOnce(damage(loadBody, "prewarmCoverageMap(true)", "prewarmCoverageMap(false)"), loadOrder()));
-    // (g) noteF16TransparencyFrame.
-    const std::string transparencyFrame = bodyAfter(lane, "voidEngine::noteF16TransparencyFrame(){");
-    CHECK(inOrderOnce(transparencyFrame, transparencyFrameNeedles()));
-    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "&&!pendingSwitch_&&f16Activated_", "&&f16Activated_"), transparencyFrameNeedles()));
-    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "&&!pendingSwitch_&&f16Activated_", "&&!pendingSwitch_"), transparencyFrameNeedles())); // A2
-    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "if(version!=f16TransparencyVersion_&&f16Activated_)markF16ActivationFrame();",
-                                   "if(version!=f16TransparencyVersion_)markF16ActivationFrame();"),
-                            transparencyFrameNeedles()));
-    // Rule O7 (WP EXCL decision 5): a presence change on a bench toggle frame of a run not yet activated is listed (pending mark, the
-    // frame, measured) without marking the run activated; canaries: the toggle condition dropped, the run marked activated.
-    const std::vector<std::string> toggleNeedles = {
-        "if(version!=f16TransparencyVersion_&&f16Activated_)markF16ActivationFrame();elseif(version!=f16TransparencyVersion_&&"
-        "f16ToggleThisFrame_&&!f16ActivationPending_){f16ActivationPending_=true;f16ActivationFrame_=presentedFrames_;"
-        "f16ActivationMeasured_=recorder_.started();}"};
-    CHECK(inOrderOnce(transparencyFrame, toggleNeedles));
-    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "&&f16ToggleThisFrame_&&", "&&"), toggleNeedles));
-    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "{f16ActivationPending_=true;", "{f16Activated_=true;f16ActivationPending_=true;"),
-                            toggleNeedles));
     // (i) finishF16Oit: the flush, then the line, both before the probe's early return.
     const std::string finishBody = bodyAfter(lane, "boolEngine::finishF16Oit(){");
     CHECK(finishHolds(finishBody));
@@ -1222,7 +1201,7 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     CHECK(flushHolds(flushBody));
     CHECK_FALSE(flushHolds(damage(flushBody, "+TemporalWorker::totalGpuAllocations()", "")));
     const std::string allocationsBody = bodyAfter(lane, "voidEngine::noteF16ActivationAllocations(u64before,boolstructureChange){");
-    CHECK(countOf(allocationsBody, "markF16ActivationFrame();") == 1);
+    CHECK(countOf(allocationsBody, "f16Activated_=f16ActivationPending_=true;") == 1);
     CHECK(countOf(allocationsBody, "activationLine(") == 0);
     CHECK(countOf(lane, "activationLine(") == 1);
     // (p) the full-payload sun kernel and (p') the coverage map.
@@ -1755,8 +1734,8 @@ TEST_CASE("F16.46 (WP UNION) review round 3 (LIT): every BLEND-gate pipeline ter
     CHECK(countOf(shadow, "coverageMapReady()") == 1u); // its definition; the engine's gate term is its only reader
     const std::string lane = codeOf("src/app/engine_f16_oit.cpp");
     CHECK(countOf(lane, "shadows_->coverageMapReady()") == 1u);
-    // The pass term of both gates and the routed half's depth-copy term.
-    CHECK(countOf(lane, "in.pass=transparency_->passGateReady();") == 1u);
+    // The pass term of both halves and the routed half's depth-copy term.
+    CHECK(countOf(lane, "in.formsReady=transparency_->passGateReady()&&") == 1u);
     CHECK(countOf(lane, "passReady()") == 0u);
     CHECK(countOf(lane, "depthCopy_->pipelinesGateReady()") == 1u);
     CHECK(countOf(lane, "pipelinesFinal()") == 0u);

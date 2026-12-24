@@ -190,13 +190,13 @@ bool Engine::prepareF16TransparentList(const TransparentListFacts& facts) {
     return transparentListRuns(facts, options_.debugMeshlets); // F16 ticket 09b: 08's staging operand is deleted, the list runs on product frames
 }
 
-void Engine::prepareF16Transparency(const TransparentListFacts& list, u32 renderWidth, u32 renderHeight, float mipBias) {
+void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggled, u32 renderWidth, u32 renderHeight, float mipBias) {
     if (!transparency_) return;
     const bool held = store_->heldEditCount() > 0u;
     transparency_->noteHeldFrame(held);
     if (held) {
         recorder_.frameFlags |= FrameHeldBlend;
-        markF16ActivationFrame();
+        f16Activated_ = f16ActivationPending_ = true;
     }
     // A material that becomes blended at run time requests on its first frame (planner decision 2; 22 drives the gate).
     const u64 allocationsBefore = context_->memory().allocationCount(); // F16 ticket 22
@@ -257,8 +257,20 @@ void Engine::prepareF16Transparency(const TransparentListFacts& list, u32 render
     // F16.43 decision C: the coverage footprint of this frame's opaque alpha test (MeshRenderer's visibility_alpha_lit_* with lighting
     // receivers, visibility_alpha_* with legacy lighting), from the predicate engine.cpp hands MeshRenderer::Options.
     params.explicitFootprint = opaqueLightingReceivers(options_);
+    const u64 version = transparency_->version();
     transparency_->prepareFrame(facts, params);
-    noteF16TransparencyFrame(); // F16 ticket 22: the apply record and the per-frame gate counters
+    if (transparency_->version() != version) {
+        // A held edit that this frame shows is a switch for the hitch analysis, unless the frame already carries one.
+        if (f16Activated_ && recorder_.started() && !pendingSwitch_) {
+            const u32 bench = static_cast<u32>(currentBench_);
+            pendingSwitch_  = SwitchRecord{.fromBench = bench, .toBench = bench}; // the load times stay 0
+        }
+        // The graph recompiles: its allocations are listed after a run-time activation and on a bench toggle, which alone is no
+        // activation.  The first presence of a declared scene is neither.
+        if (f16Activated_ || toggled) f16ActivationPending_ = true;
+    }
+    // An emitter alone keeps the pass present without the blended instances, which are then applied but absent.
+    f16Gate_.frame(store_->blendedInstanceCount(), transparency_->present() && transparency_->wanted(), !shadows_ || shadows_->coverageSunReady());
 }
 
 void Engine::addF16TransparencyPasses() {
@@ -402,59 +414,23 @@ bool Engine::debugDropDrawable() {
 }
 
 void Engine::noteF16ActivationAllocations(u64 before, bool structureChange) {
-    // F16 ticket 22 (decision 11): the lane's run-time requests allocated (08's lists, 10's counters, 14a's dummies): this frame is
-    // listed with its whole-frame allocations (flushF16ActivationFrame); `structureChange` also counts a measured structure change.
     if (context_->memory().allocationCount() == before) return;
-    markF16ActivationFrame();
+    f16Activated_ = f16ActivationPending_ = true;
     if (structureChange && recorder_.started()) ++recorder_.scene.structureChanges;
 }
 
-void Engine::markF16ActivationFrame() {
-    // F16 ticket 22: the frame being produced is listed at the next syncScene (or at the end of the run).
-    f16Activated_ = true;
-    if (f16ActivationPending_) return;
-    f16ActivationPending_  = true;
-    f16ActivationFrame_    = presentedFrames_;
-    f16ActivationMeasured_ = recorder_.started();
-}
-
 void Engine::flushF16ActivationFrame() {
-    // F16 ticket 22 (decision 11, orchestrator decision): the GPU allocations from the marked frame's syncScene to now --
-    // the rest of its sync and prepare, its graph compile (transient heap growth) and encode, and the next frame up to its sync --
-    // listed when non-zero and counted; the report's own sum (gpu_allocations, engine.cpp:883-884) is the same expression.
+    // The GPU allocations from the marked frame's syncScene to now: the rest of its sync and prepare, its graph compile (transient
+    // heap growth) and encode, and the next iterations up to a sync.  The marked frame is the last one presented: a frame is only
+    // marked after its drawable was acquired.  The sum is the one of the report's gpu_allocations.
     const u64 now = context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations();
     if (f16ActivationPending_ && now != f16FrameAllocations_) {
         f16Gate_.activationAllocations += now - f16FrameAllocations_;
-        std::printf("%s\n", activationLine(f16ActivationFrame_, now - f16FrameAllocations_, f16ActivationMeasured_).c_str());
+        std::printf("%s\n", activationLine(presentedFrames_ - 1u, now - f16FrameAllocations_, recorder_.frameCount() != 0u).c_str());
         std::fflush(stdout);
     }
     f16ActivationPending_ = false;
     f16FrameAllocations_  = now;
-}
-
-void Engine::noteF16TransparencyFrame() {
-    // F16 ticket 22: a presence change without a bench toggle event in this frame (the frame the gate applies a held edit) is recorded
-    // like the toggle (fromBench == toBench, FrameBenchSwitch), so analyzeHitches covers the frames after it (the SWITCH line).
-    const u64 version = transparency_->version();
-    if (version != f16TransparencyVersion_ && recorder_.started() && !pendingSwitch_ && f16Activated_) {
-        const u32 bench = static_cast<u32>(currentBench_);
-        pendingSwitch_  = SwitchRecord{.fromBench = bench, .toBench = bench}; // the load times stay 0
-    }
-    // A presence change after the run's first marked frame (a held edit, or lane requests that allocated) is listed too: the apply
-    // frame's graph recompile; a scene that never edits BLEND at run time and allocates nothing in the lane is never listed.
-    if (version != f16TransparencyVersion_ && f16Activated_) markF16ActivationFrame();
-    else if (version != f16TransparencyVersion_ && f16ToggleThisFrame_ && !f16ActivationPending_) {
-        // Rule O7 (closure attempt 7, WP EXCL decision 5): a presence change on a bench toggle frame is listed as well -- the graph
-        // recompile of a declared scene's toggle (its transient heap growth), whose lane allocates nothing -- without marking the run
-        // activated (no SWITCH record for later presence changes); the line prints only when the frame allocated.
-        f16ActivationPending_  = true;
-        f16ActivationFrame_    = presentedFrames_;
-        f16ActivationMeasured_ = recorder_.started();
-    }
-    f16TransparencyVersion_ = version;
-    // F16 ticket 33b: blended instances are applied-absent unless the SURFACE part of the pass is present (an emitter alone keeps the pass
-    // present without them); without an emitter present() implies wanted(), so the argument is the base's.
-    f16Gate_.frame(store_->blendedInstanceCount(), transparency_->present() && transparency_->wanted(), !shadows_ || shadows_->coverageSunReady());
 }
 
 } // namespace phosphor

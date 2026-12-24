@@ -592,7 +592,7 @@ bool laneOk14a(const std::string& lane, const std::string& scene, const std::str
                      {"if(transparency_)transparency_->setListBits(transparentListBits(facts));", "transparency_->requestAll(true);",
                       "transparency_->requestLit(true,store_->pipelineFeatureUnion());"}))
         return false;
-    const std::string prepare = bodyAfter(lane, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
+    const std::string prepare = bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
     if (!inOrderOnce(prepare, {"constFrameConstants&sceneConstants=renderer_->frameConstantsData();", "params.lights=lights_;",
                                "params.sceneConstants=&sceneConstants;", "params.sceneConstantsAddress=renderer_->frameConstantsAddress();",
                                "params.sceneLightsAddress=renderer_->lightsAddress();", "if(shadows_&&visibility_){",
