@@ -30,7 +30,7 @@ static constexpr uint kMaterialFeatures = ~0u;
 
 namespace {
 
-// Roughness 0.5, N.V 0.7, white base and transmission colour, metallic 0, ior 1.5 unless a case says otherwise.
+// Roughness 0.5, N.V 0.7, white transmission colour, and unless a case says otherwise white base, metallic 0, ior 1.5.
 const float3 kN(0, 0, 1);
 const float3 kV(std::sqrt(0.51f), 0, 0.7f);
 const float3 kWhite(1.0f);
@@ -61,6 +61,8 @@ template <class F> Sides integrate(F f) {
 constexpr float kCoatRoughness = 0.3f;
 struct Material {
     float t = 0, w = 0, ior = 1.5f, specular = 1.0f, film = 0.0f, sheen = 0.0f, coat = 0.0f, coatRoughness = kCoatRoughness;
+    float3 albedo = kWhite;
+    float metallic = 0.0f;
 };
 const float3 kNc(0.28f, 0.0f, 0.96f); // the coat normal differs from the base normal
 
@@ -76,7 +78,8 @@ constexpr float kSheenRoughness = 0.5f;
 // One light through the resolve: thinSurfaceLight, and for an opaque front (w 0) the material under the sheen and the coat.
 float3 resolveAt(const Material& m, float3 L, float sunRadius = 0.0f) {
     ThinSurface s{};
-    s.albedo = kWhite;
+    s.albedo = m.albedo;
+    s.metallic = m.metallic;
     s.roughness = kRoughness;
     s.spec = specOf(m);
     s.specExt = m.ior != 1.5f || m.specular != 1.0f;
@@ -87,7 +90,7 @@ float3 resolveAt(const Material& m, float3 L, float sunRadius = 0.0f) {
     s.irid = iridOf(m);
     s.layers = {m.sheen > 0, {float3(m.sheen), kSheenRoughness}, m.coat > 0, {m.coat, m.coatRoughness, kNc}};
     if (s.thinOn || (s.thinWalledGlass && L.z < 0)) return thinSurfaceLight(s, kN, kV, L, sunRadius, SheenTable);
-    float3 front = evaluateLightSpec(kN, kV, L, kWhite, kWhite, 0, kRoughness, s.spec, s.irid, 1 - m.t);
+    float3 front = evaluateLightSpec(kN, kV, L, kWhite, m.albedo, m.metallic, kRoughness, s.spec, s.irid, 1 - m.t);
     return layerLight(front, kN, kV, L, s.layers, sunRadius, SheenTable);
 }
 
@@ -99,7 +102,10 @@ float3 diAt(const Material& m, float3 L, float coatWeight = 1.0f, bool specularM
     surface.viewDirection[0] = kV.x;
     surface.viewDirection[2] = kV.z;
     surface.roughness = kRoughness;
-    surface.albedo[0] = surface.albedo[1] = surface.albedo[2] = 1;
+    surface.albedo[0] = m.albedo.x;
+    surface.albedo[1] = m.albedo.y;
+    surface.albedo[2] = m.albedo.z;
+    surface.metallic = m.metallic;
     DILobe lobe{};
     lobe.extended = true;
     lobe.specularMs = specularMs;
@@ -175,6 +181,8 @@ TEST_CASE("RF 06 di equals resolve: ReSTIR DI and the resolve on the same light 
             for (float w : {0.0f, 0.5f, 1.0f}) {
                 m.t = t;
                 m.w = w;
+                m.albedo = {0.9f, 0.6f, 0.3f};
+                m.metallic = 0.25f;
                 CAPTURE(m.ior);
                 CAPTURE(m.specular);
                 CAPTURE(m.film);
