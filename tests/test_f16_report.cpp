@@ -24,17 +24,15 @@ bool parseArgs(std::vector<const char*> args, LaunchOptions& out, std::string& e
     return parseLaunchOptions(static_cast<int>(args.size()), args.data(), 8, out, error);
 }
 
-/// The report the engine builds for `args`: state from the options, facts derived the way an options-only caller can.
-BenchReport reportFor(std::vector<const char*> args, F16SceneFacts* factsOut = nullptr) {
+/// The report the engine builds for `args`, with the acceleration structures serving the frame under --rt on unless `rtActive` is false.
+BenchReport reportFor(std::vector<const char*> args, bool rtActive = true) {
     LaunchOptions o;
     std::string error;
     const bool ok = parseArgs(std::move(args), o, error);
     CAPTURE(error);
     REQUIRE(ok);
-    F16SceneFacts facts = f16FactsFromOptions(o);
-    if (factsOut) facts = *factsOut;
     BenchReport report;
-    fillF16ReportState(o, facts, report);
+    fillF16ReportState(o, {.rtActive = o.rtEnabled && rtActive}, report);
     return report;
 }
 
@@ -237,14 +235,11 @@ TEST_CASE("F16 03 report: options off are reported as such") {
 }
 
 TEST_CASE("F16 03 report: --transparency off silences particles (glass review m10), the control without the rule reports effective") {
-    F16SceneFacts emitters;
-    emitters.visibilityPath = true;
-    emitters.emittersPresent = true; // an emitter scene state
-    const BenchReport off = reportFor({"--render-path", "visibility", "--transparency", "off"}, &emitters);
+    const BenchReport off = reportFor({"--render-path", "visibility", "--transparency", "off"});
     CHECK(off.particles.effective == false);
     CHECK(off.particles.reason == "transparency off");
     CHECK(off.particles.requested == true); // --particles itself is on
-    const BenchReport on = reportFor({"--render-path", "visibility"}, &emitters);
+    const BenchReport on = reportFor({"--render-path", "visibility"});
     CHECK(on.particles.effective == true);
     CHECK(on.particles.reason.empty());
 
@@ -253,13 +248,13 @@ TEST_CASE("F16 03 report: --transparency off silences particles (glass review m1
     LaunchOptions o;
     std::string error;
     REQUIRE(parseArgs({"--render-path", "visibility", "--transparency", "off"}, o, error));
-    const auto particleRuleWithoutM10 = [](const LaunchOptions& options, const F16SceneFacts& facts) {
+    const auto particleRuleWithoutM10 = [](const LaunchOptions& options) {
         ParticlesReport p;
-        p.reason = !options.particles ? "off" : !facts.visibilityPath ? "forward path" : ""; // the m10 branch is gone
+        p.reason = !options.particles ? "off" : !options.visibility ? "forward path" : ""; // the m10 branch is gone
         p.effective = p.reason.empty();
         return p;
     };
-    const ParticlesReport control = particleRuleWithoutM10(o, emitters);
+    const ParticlesReport control = particleRuleWithoutM10(o);
     CHECK(control.effective == true);
     CHECK(control.reason.empty());
     CHECK(control.effective != off.particles.effective);
@@ -291,10 +286,7 @@ TEST_CASE("F16 03 report: transmission requested and effective") {
     CHECK(raster.transparency.transmissionRequested == "raster");
     CHECK(raster.transparency.transmissionEffective == "raster");
     // RT requested but not serving the frame: auto falls back to the probes (the engine passes the real state).
-    F16SceneFacts noRt;
-    noRt.visibilityPath = true;
-    noRt.rtActive = false;
-    CHECK(reportFor({"--rt", "on", "--render-path", "visibility"}, &noRt).transparency.transmissionEffective == "probes");
+    CHECK(reportFor({"--rt", "on", "--render-path", "visibility"}, false).transparency.transmissionEffective == "probes");
 }
 
 TEST_CASE("F16 03 report: the particles and decals objects repeat the support-table entries") {

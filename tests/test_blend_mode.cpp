@@ -536,20 +536,15 @@ TEST_CASE("F16 06: fillF16ReportState copies the presence facts into the transpa
     LaunchOptions o;
     std::string error;
     REQUIRE_MESSAGE(parseArgs({"--render-path", "visibility"}, o, error), error);
-    F16SceneFacts facts = f16FactsFromOptions(o);
-    CHECK(facts.blendedInstances == 0); // an options-only caller leaves the counters at zero
-    CHECK(facts.heldBlendMaterials == 0);
-    facts.blendedInstances   = 7;
-    facts.heldBlendMaterials = 2;
     BenchReport report;
-    fillF16ReportState(o, facts, report);
+    fillF16ReportState(o, {.blendedInstances = 7, .heldBlendMaterials = 2}, report);
     const nlohmann::json doc = nlohmann::json::parse(reportToJson(report));
     CHECK(doc.at("transparency").at("blended_instances_last") == 7);
     CHECK(doc.at("transparency").at("held_blend_materials_last") == 2);
 
     SUBCASE("negative control: zero facts report zero") {
         BenchReport zero;
-        fillF16ReportState(o, f16FactsFromOptions(o), zero);
+        fillF16ReportState(o, {}, zero);
         const nlohmann::json z = nlohmann::json::parse(reportToJson(zero));
         CHECK(z.at("transparency").at("blended_instances_last") == 0);
         CHECK(z.at("transparency").at("held_blend_materials_last") == 0);
@@ -563,24 +558,23 @@ TEST_CASE("F16 06: the opaque-blend warning: causes, precedence, silence and the
     REQUIRE_MESSAGE(parseArgs({"--render-path", "visibility", "--transparency", "off"}, off, error), error);
     REQUIRE(on.transparency);
     REQUIRE_FALSE(off.transparency);
+    LaunchOptions forward = on, forwardOff = off;
+    forward.visibility = forwardOff.visibility = false;
 
-    CHECK(f16OpaqueBlendWarning(off, true, 3) == "blended materials rendered opaque: 3 instance(s) (--transparency off)");
-    CHECK(f16OpaqueBlendWarning(on, false, 1) == "blended materials rendered opaque: 1 instance(s) (legacy forward path)");
-    CHECK(f16OpaqueBlendWarning(off, false, 5) == "blended materials rendered opaque: 5 instance(s) (--transparency off)"); // the option wins
-    CHECK(f16OpaqueBlendWarning(on, true, 9).empty());   // effective: the blended instances are composited, nothing to warn about
-    CHECK(f16OpaqueBlendWarning(off, true, 0).empty());  // no blended instance at all
-    CHECK(f16OpaqueBlendWarning(on, false, 0).empty());
+    CHECK(f16OpaqueBlendWarning(off, 3) == "blended materials rendered opaque: 3 instance(s) (--transparency off)");
+    CHECK(f16OpaqueBlendWarning(forward, 1) == "blended materials rendered opaque: 1 instance(s) (legacy forward path)");
+    CHECK(f16OpaqueBlendWarning(forwardOff, 5) == "blended materials rendered opaque: 5 instance(s) (--transparency off)"); // the option wins
+    CHECK(f16OpaqueBlendWarning(on, 9).empty());       // effective: the blended instances are composited, nothing to warn about
+    CHECK(f16OpaqueBlendWarning(off, 0).empty());      // no blended instance at all
+    CHECK(f16OpaqueBlendWarning(forward, 0).empty());
 
     SUBCASE("the cause follows the report's reason") {
         BenchReport r;
-        F16SceneFacts facts;
-        facts.visibilityPath = true;
-        fillF16ReportState(off, facts, r);
+        fillF16ReportState(off, {}, r);
         CHECK(r.transparency.reason == "off");
-        fillF16ReportState(on, facts, r);
+        fillF16ReportState(on, {}, r);
         CHECK(r.transparency.reason.empty());
-        facts.visibilityPath = false;
-        fillF16ReportState(on, facts, r);
+        fillF16ReportState(forward, {}, r);
         CHECK(r.transparency.reason == "forward path");
     }
 }

@@ -43,7 +43,7 @@ std::vector<std::string> forwardCommand(const std::vector<std::string>& path, co
 
 nlohmann::json reportOf(const LaunchOptions& o) {
     BenchReport report;
-    fillF16ReportState(o, f16FactsFromOptions(o), report);
+    fillF16ReportState(o, {}, report); // --rt off, nothing blended
     return nlohmann::json::parse(reportToJson(report)).at("transparency");
 }
 

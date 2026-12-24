@@ -813,7 +813,6 @@ void Engine::fillModuleReport(BenchReport& report) const {
         // F16 ticket 03: requested / effective state of the transparency, particle and decal objects (every report, both paths) and
         // GpuMemory per category over the measured frames.
         F16SceneFacts facts;
-        facts.visibilityPath = options_.visibility;
         facts.rtActive = rt_ && rt_->active();
         facts.blendedInstances = store_->blendedInstanceCount();
         facts.heldBlendMaterials = store_->heldBlendMaterialCount() + store_->strippedBlendMaterialCount(); // review round 3 (L1): stripped too

@@ -47,7 +47,7 @@ bool requestDecalSites(bool requestGuides, VisibilityRenderer& visibility, Direc
 void Engine::initF16Decals() {
     // Nothing is allocated or requested here.
     // Test-only control; a misuse throws before anything is built (main prints the [ERROR] Fatal line).
-    const bool available = decalsInactiveReason(options_, visibility_ != nullptr).empty();
+    const bool available = decalsInactiveReason(options_).empty();
     const bool classNoMarker = decalClassNoMarker(std::getenv(kDecalClassNoMarkerDiagnostic), available, options_.materialBinning);
     if (!available) return;
     DecalPasses::Config config;
