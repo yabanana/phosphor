@@ -474,7 +474,7 @@ pipe::PipelineHandle PipelineCache::request(const pipe::PipelineDesc& requested,
     // pipeline makes the validation layer print "blending substate ... is
     // ignored" for each attachment with blending disabled (measured with a
     // minimal repro, whatever the base configuration), so the path is used
-    // only where it buys something.  --debug-pipeline-fallback forces it.
+    // only where it buys something.  --debug-flexible-pipelines forces it.
     const auto genericReady = [&] {
         return registry_.isFinal(registry_.find(pipe::pipelineKey(withSpecularMsConstant(desc.generic(), options_.specularMs))));
     };

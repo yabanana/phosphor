@@ -65,6 +65,21 @@ struct Recorder {
 
 } // namespace
 
+TEST_CASE("compile queue: waitIdle waits for a running job with nothing queued") {
+    CompileQueue q(1);
+    Gate         gate;
+    Started      started;
+    q.submit(CompilePriority::Urgent, [&] {
+        started.arrive();
+        gate.wait();
+    });
+    started.waitFor(1);
+    std::future<void> idle = std::async(std::launch::async, [&] { q.waitIdle(); });
+    CHECK(idle.wait_for(std::chrono::milliseconds(50)) == std::future_status::timeout);
+    gate.open();
+    idle.get();
+}
+
 TEST_CASE("compile queue: priority order with one worker") {
     CompileQueue q(1);
     CHECK(q.workerCount() == 1);
