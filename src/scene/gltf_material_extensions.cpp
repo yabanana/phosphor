@@ -28,12 +28,6 @@ constexpr const char* EXT_UNLIT        = "KHR_materials_unlit";
 constexpr const char* EXT_DISPERSION   = "KHR_materials_dispersion"; // F16 ticket 29 (depends on KHR_materials_volume)
 constexpr const char* EXT_LIGHTS_PUNCTUAL = "KHR_lights_punctual"; // asset level, handled by the loader's light import
 
-constexpr const char* kMaterialExtensions[] = {
-    EXT_CLEARCOAT, EXT_SHEEN, EXT_ANISOTROPY, EXT_TRANSMISSION, EXT_VOLUME, EXT_IOR,
-    EXT_SPECULAR, EXT_IRIDESCENCE, EXT_EMISSIVE, EXT_DIFFUSE_TRANSMISSION, EXT_SCATTER, EXT_UNLIT,
-    EXT_DISPERSION, // F16 ticket 29
-};
-
 // Radius reported for a medium that does not attenuate (attenuationDistance
 // infinite or attenuationColor 1): effectively infinite mean free path.
 constexpr float MAX_MEAN_FREE_PATH = 1.0e6f;
@@ -191,9 +185,8 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
     // --- extensions ----------------------------------------------------------
     for (const auto& [name, value] : material.extensions) {
         info.extensions.push_back(name);
-        const bool known = std::find_if(std::begin(kMaterialExtensions), std::end(kMaterialExtensions),
-                                        [&](const char* k) { return name == k; }) != std::end(kMaterialExtensions);
-        if (!known) info.unknownExtensions.push_back(name);
+        // The asset-level extensions mean nothing on a material.
+        if (!name.starts_with("KHR_materials_") || !extensionSupport(name)) info.unknownExtensions.push_back(name);
     }
     auto find = [&](const char* name) -> const Value* {
         const auto it = material.extensions.find(name);
@@ -397,15 +390,8 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
     return out;
 }
 
-bool isSupportedGltfExtension(const std::string& name) {
-    if (name == EXT_TEXTURE_TRANSFORM || name == EXT_LIGHTS_PUNCTUAL) return true;
-    return std::find_if(std::begin(kMaterialExtensions), std::end(kMaterialExtensions),
-                        [&](const char* k) { return name == k; }) != std::end(kMaterialExtensions);
-}
-
-bool isExtensionRendered(const std::string& name, const MaterialSupportTable& table) {
-    auto rendered = [](const FeatureSupportEntry& e) { return e.level != SupportLevel::Unsupported; };
-    auto feature = [&](MaterialFeature f) { return rendered(table.features[static_cast<size_t>(f)]); };
+std::optional<SupportLevel> extensionSupport(std::string_view name, const MaterialSupportTable& table) {
+    auto feature = [&](MaterialFeature f) { return table.features[static_cast<size_t>(f)].level; };
     if (name == EXT_CLEARCOAT) return feature(MaterialFeature::Clearcoat);
     if (name == EXT_SHEEN) return feature(MaterialFeature::Sheen);
     if (name == EXT_ANISOTROPY) return feature(MaterialFeature::Anisotropy);
@@ -414,22 +400,23 @@ bool isExtensionRendered(const std::string& name, const MaterialSupportTable& ta
     if (name == EXT_IOR || name == EXT_SPECULAR) return feature(MaterialFeature::SpecularIor);
     if (name == EXT_IRIDESCENCE) return feature(MaterialFeature::Iridescence);
     if (name == EXT_DIFFUSE_TRANSMISSION) return feature(MaterialFeature::Subsurface);
-    if (name == EXT_SCATTER) return rendered(table.scatterDraft);
-    if (name == EXT_DISPERSION) return rendered(table.dispersion); // F16 ticket 29: 03's dispersion entry
-    if (name == EXT_EMISSIVE) return rendered(table.emissiveStrength);
-    if (name == EXT_TEXTURE_TRANSFORM) return rendered(table.textureTransformUniform);
-    if (name == EXT_UNLIT) return rendered(table.unlit);
-    if (name == EXT_LIGHTS_PUNCTUAL) return rendered(table.punctualLights); // imported by GltfLoader as ECS LightComponents
-    return false;
+    if (name == EXT_SCATTER) return SupportLevel::Unsupported; // parsed, but not drawn
+    if (name == EXT_DISPERSION) return table.dispersion.level;
+    if (name == EXT_EMISSIVE) return table.emissiveStrength.level;
+    if (name == EXT_TEXTURE_TRANSFORM) return table.textureTransformUniform.level;
+    if (name == EXT_UNLIT) return table.unlit.level;
+    if (name == EXT_LIGHTS_PUNCTUAL) return table.punctualLights.level;
+    return std::nullopt;
 }
 
 std::vector<RequiredExtensionProblem> unsupportedRequiredExtensions(const tinygltf::Model& model,
                                                                     const MaterialSupportTable& table) {
     std::vector<RequiredExtensionProblem> out;
     for (const std::string& name : model.extensionsRequired) {
-        if (!isSupportedGltfExtension(name)) {
+        const std::optional<SupportLevel> support = extensionSupport(name, table);
+        if (!support) {
             out.push_back({name, "not understood by this loader"});
-        } else if (!isExtensionRendered(name, table)) {
+        } else if (*support == SupportLevel::Unsupported) {
             out.push_back({name, "parsed, but its feature is not rendered yet"});
         } else if (name == EXT_TEXTURE_TRANSFORM) {
             // Uniform transforms are baked into UV0, per-slot ones are evaluated on the GPU; a material mixing UV sets is not rendered.
@@ -449,7 +436,7 @@ std::vector<RequiredExtensionProblem> unsupportedRequiredExtensions(const tinygl
 std::vector<std::string> unknownOptionalExtensions(const tinygltf::Model& model) {
     std::vector<std::string> out;
     for (const std::string& name : model.extensionsUsed) {
-        if (isSupportedGltfExtension(name)) continue;
+        if (extensionSupport(name)) continue;
         if (std::find(model.extensionsRequired.begin(), model.extensionsRequired.end(), name) !=
             model.extensionsRequired.end())
             continue;

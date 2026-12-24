@@ -610,6 +610,42 @@ TEST_CASE("glTF materials: the scatter draft is reported unsupported and refused
     CHECK(subsurfaceLevel(drawn) == SupportLevel::Approximated);
 }
 
+TEST_CASE("rf.sc13.extension_domain: every extension has its own entry of the support table") {
+    MaterialSupportTable table; // nothing is rendered
+    const auto feature = [&](MaterialFeature f) { return &table.features[static_cast<size_t>(f)]; };
+    const std::pair<const char*, FeatureSupportEntry*> understood[] = {
+        {"KHR_materials_clearcoat", feature(MaterialFeature::Clearcoat)},
+        {"KHR_materials_sheen", feature(MaterialFeature::Sheen)},
+        {"KHR_materials_anisotropy", feature(MaterialFeature::Anisotropy)},
+        {"KHR_materials_transmission", feature(MaterialFeature::Transmission)},
+        {"KHR_materials_volume", feature(MaterialFeature::Volume)},
+        {"KHR_materials_ior", feature(MaterialFeature::SpecularIor)},
+        {"KHR_materials_specular", feature(MaterialFeature::SpecularIor)},
+        {"KHR_materials_iridescence", feature(MaterialFeature::Iridescence)},
+        {"KHR_materials_diffuse_transmission", feature(MaterialFeature::Subsurface)},
+        {"KHR_materials_dispersion", &table.dispersion},
+        {"KHR_materials_emissive_strength", &table.emissiveStrength},
+        {"KHR_materials_unlit", &table.unlit},
+        {"KHR_texture_transform", &table.textureTransformUniform},
+        {"KHR_lights_punctual", &table.punctualLights}};
+    for (const auto& [name, entry] : understood) {
+        CAPTURE(name);
+        CHECK(extensionSupport(name, table) == SupportLevel::Unsupported);
+        entry->level = SupportLevel::Approximated;
+        CHECK(extensionSupport(name, table) == SupportLevel::Approximated);
+        entry->level = SupportLevel::Unsupported;
+        // On a material the two extensions of the asset mean nothing.
+        const bool ofMaterials = std::string(name).starts_with("KHR_materials_");
+        CHECK(parseOne(withExt(name, "{}")).info.unknownExtensions.empty() == ofMaterials);
+    }
+    CHECK(extensionSupport("KHR_materials_scatter") == SupportLevel::Unsupported);
+    for (const char* name : {"KHR_materials_variants", "KHR_materials_", "VENDOR_unknown"}) {
+        CAPTURE(name);
+        CHECK_FALSE(extensionSupport(name).has_value());
+        CHECK(parseOne(withExt(name, "{}")).info.unknownExtensions == std::vector<std::string>{name});
+    }
+}
+
 TEST_CASE("glTF extensions: required extensions must be rendered, not merely parsed, or the asset is refused") {
     const std::string irid = R"({"asset":{"version":"2.0"},
         "extensionsUsed":["KHR_materials_transmission"],"extensionsRequired":["KHR_materials_transmission"]})";
@@ -631,27 +667,6 @@ TEST_CASE("glTF extensions: required extensions must be rendered, not merely par
         entry.level = SupportLevel::Approximated;
         entry.approximation = "test-approx";
         CHECK(unsupportedRequiredExtensions(loadModel(irid), table).empty());
-    }
-    SUBCASE("every material extension maps to its own feature") {
-        struct Case { const char* name; MaterialFeature feature; };
-        const Case cases[] = {
-            {"KHR_materials_clearcoat", MaterialFeature::Clearcoat}, {"KHR_materials_sheen", MaterialFeature::Sheen},
-            {"KHR_materials_anisotropy", MaterialFeature::Anisotropy},
-            {"KHR_materials_transmission", MaterialFeature::Transmission}, {"KHR_materials_volume", MaterialFeature::Volume},
-            {"KHR_materials_ior", MaterialFeature::SpecularIor}, {"KHR_materials_specular", MaterialFeature::SpecularIor},
-            {"KHR_materials_iridescence", MaterialFeature::Iridescence},
-            {"KHR_materials_diffuse_transmission", MaterialFeature::Subsurface}};
-        for (const Case& c : cases) {
-            MaterialSupportTable table = currentSupportTable();
-            // (ior/specular are approximated since F15.1 ticket 05: reset the entry under test)
-            table.features[static_cast<size_t>(c.feature)].level = SupportLevel::Unsupported;
-            CHECK_FALSE(isExtensionRendered(c.name, table));
-            table.features[static_cast<size_t>(c.feature)].level = SupportLevel::Implemented;
-            CHECK_MESSAGE(isExtensionRendered(c.name, table), c.name);
-        }
-        MaterialSupportTable scatter = currentSupportTable(); // the draft has its own entry, not the subsurface one
-        scatter.scatterDraft.level = SupportLevel::Implemented;
-        CHECK(isExtensionRendered("KHR_materials_scatter", scatter));
     }
     SUBCASE("emissive strength and a uniform texture transform are rendered today") {
         const auto m = loadModel(R"({"asset":{"version":"2.0"},

@@ -15,7 +15,9 @@
 #include <glm/glm.hpp>
 
 #include <functional>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace tinygltf {
@@ -48,9 +50,10 @@ struct GltfMaterialParse {
 [[nodiscard]] GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material,
                                                   const GltfTextureResolver& resolve);
 
-/// Extension names this loader understands (material-level KHR_materials_*
-/// and KHR_texture_transform).
-[[nodiscard]] bool isSupportedGltfExtension(const std::string& name);
+/// What the renderer does with the feature that a glTF extension encodes; none
+/// for an extension the loader does not understand.
+[[nodiscard]] std::optional<SupportLevel> extensionSupport(std::string_view name,
+                                                           const MaterialSupportTable& table = currentSupportTable());
 
 /// One required extension the loader cannot honour, with the reason.
 struct RequiredExtensionProblem {
@@ -58,18 +61,11 @@ struct RequiredExtensionProblem {
     std::string reason;
 };
 
-/// Does the renderer currently RENDER the feature this extension encodes
-/// (support level implemented or approximated in `table`), as opposed to only
-/// parsing it?  False for extensions the loader does not know.
-[[nodiscard]] bool isExtensionRendered(const std::string& name,
-                                       const MaterialSupportTable& table = currentSupportTable());
-
 /// glTF 2.0 section 3.2: an asset whose `extensionsRequired` lists an
 /// extension that cannot be honoured should not be loaded.  An extension is
-/// honoured only when its feature is rendered (see isExtensionRendered), and a
-/// required KHR_texture_transform additionally needs every material's
-/// transforms to be uniform (bakeable into UV0).  Returns the problems (empty
-/// = loadable).
+/// honoured only when its feature is rendered (implemented or approximated),
+/// and a required KHR_texture_transform additionally needs every material to
+/// sample a single UV set.  Returns the problems (empty = loadable).
 [[nodiscard]] std::vector<RequiredExtensionProblem> unsupportedRequiredExtensions(
     const tinygltf::Model& model, const MaterialSupportTable& table = currentSupportTable());
 

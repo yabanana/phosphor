@@ -330,12 +330,12 @@ MaterialSupportReport buildSupportReport(const MaterialDescription& desc, const 
         std::string source;
         InputLabel  label = InputLabel::Ratified;
         describeSource(f, desc, info, source, label);
-        const FeatureSupportEntry* support = &table.features[i];
+        FeatureSupportEntry support = table.features[i];
         if (f == MaterialFeature::Subsurface && desc.subsurface) {
-            if (desc.subsurface->mode == SubsurfaceMode::Volumetric) support = &table.subsurfaceVolumetric;
-            if (desc.subsurface->source == SubsurfaceSource::KhrMaterialsScatterDraft) support = &table.scatterDraft;
+            if (desc.subsurface->mode == SubsurfaceMode::Volumetric) support = table.subsurfaceVolumetric;
+            if (desc.subsurface->source == SubsurfaceSource::KhrMaterialsScatterDraft) support = {}; // parsed, but not drawn
         }
-        r.features.push_back(entry(featureName(f), *support, source, label));
+        r.features.push_back(entry(featureName(f), support, source, label));
     }
     // glTF encodings that carry no material feature of their own.
     if (info.emissiveStrengthUsed)

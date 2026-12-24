@@ -445,5 +445,5 @@ TEST_CASE("lights: the spot falloff deviation from the informative t^2 is declar
     const MaterialSupportTable& t = currentSupportTable();
     CHECK(t.punctualLights.level == SupportLevel::Approximated);
     CHECK(std::string(t.punctualLights.approximation) == "spot_falloff_smoothstep_not_informative_t2");
-    CHECK(isExtensionRendered("KHR_lights_punctual", t));
+    CHECK(extensionSupport("KHR_lights_punctual") == SupportLevel::Approximated);
 }

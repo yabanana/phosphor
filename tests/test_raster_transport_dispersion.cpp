@@ -321,8 +321,6 @@ TEST_CASE("F16 29 D2: the glTF loader parses KHR_materials_dispersion into the v
     CHECK_FALSE(bare.description.volume.has_value());
     CHECK(anyWarning(bare, "KHR_materials_dispersion requires KHR_materials_volume"));
 
-    CHECK(isSupportedGltfExtension("KHR_materials_dispersion"));
-    CHECK(isExtensionRendered("KHR_materials_dispersion", currentSupportTable()));
     const tinygltf::Model required = loadModel(
         R"({"asset":{"version":"2.0"},"extensionsUsed":["KHR_materials_dispersion"],"extensionsRequired":["KHR_materials_dispersion"]})");
     CHECK(unsupportedRequiredExtensions(required).empty());
@@ -330,7 +328,6 @@ TEST_CASE("F16 29 D2: the glTF loader parses KHR_materials_dispersion into the v
     // Control (the answer comes from 03's entry): a table that does not render dispersion refuses the required asset.
     MaterialSupportTable table = currentSupportTable();
     table.dispersion.level     = SupportLevel::Unsupported;
-    CHECK_FALSE(isExtensionRendered("KHR_materials_dispersion", table));
     const std::vector<RequiredExtensionProblem> problems = unsupportedRequiredExtensions(required, table);
     REQUIRE(problems.size() == 1u);
     CHECK(problems[0].name == "KHR_materials_dispersion");
