@@ -481,11 +481,11 @@ Engine::~Engine() {
     if (reacquireFulls_ > 0)
         LOG_INFO("At exit: %llu whole-mirror uploads after an unacquired iteration (logged: the first %llu, then powers of two)",
                  static_cast<unsigned long long>(reacquireFulls_), static_cast<unsigned long long>(kReacquireFullLogs));
-    if (context_ && context_->missingDrawables() > 0)
+    if (context_->missingDrawables() > 0)
         LOG_INFO("At exit: %llu frames without a drawable (logged: the first %llu, then powers of two)",
                  static_cast<unsigned long long>(context_->missingDrawables()),
                  static_cast<unsigned long long>(MetalContext::kMissingDrawableLogs));
-    if (context_) context_->waitIdle();
+    context_->waitIdle();
 
     // Each right member uses the left one, some of them while being destroyed; members are destroyed bottom-up.
 #pragma clang diagnostic push
@@ -781,7 +781,7 @@ void Engine::finishBenchmark() {
 }
 
 void Engine::fillModuleReport(BenchReport& report) const {
-    report.bench  = activeBench_ ? activeBench_->getName() : "";
+    report.bench  = activeBench_->getName();
     report.device = context_->gpuName();
     report.width  = context_->width();
     report.height = context_->height();
@@ -1376,10 +1376,10 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     {
         PH_ZONE("Simulation");
         activeBench_->setSimulationStep(f16ParticleStep()); // F16 ticket 31a: the particle step index (ticket 30 rule 6)
-        activeBench_->observePipelineUnion(store_ ? store_->pipelineFeatureUnion() : 0u); // F16.46 review round 3 (L1): the hold rigs' union line
+        activeBench_->observePipelineUnion(store_->pipelineFeatureUnion()); // F16.46 review round 3 (L1): the hold rigs' union line
         // R7 residual review N1: the routed instances after the previous frame's sync (a held delta never moves the route).
-        activeBench_->observeRoutedInstances(store_ ? store_->rasterTransportInstances() : 0u);
-        activeBench_->observeBlendGate(presentedFrames_, store_ ? store_->heldEditCount() : 0u); // F16 R7 (third closing review, item 1; residual: every held delta)
+        activeBench_->observeRoutedInstances(store_->rasterTransportInstances());
+        activeBench_->observeBlendGate(presentedFrames_, store_->heldEditCount()); // F16 R7 (third closing review, item 1; residual: every held delta)
         activeBench_->update(dt, *ecs_);
         noteF16ToggleTimeout(activeBench_->takeToggleTimeout()); // F16.46: a flip the wait bound released fails the run
         // F16 ticket 04: a toggle event of the bench is recorded like a switch with fromBench == toBench, so the hitch analysis
@@ -1645,13 +1645,13 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         const glm::mat4 projection = unjittered * glm::inverse(view);
         visibility_->setSubsurface(true, camera_->getNear(), 1.0f / projection[0][0], 1.0f / projection[1][1]);
     }
-    if (!options_.exportClassManifest.empty() && !classManifestExported_ && store_ && store_->instanceCount() > 0) {
+    if (!options_.exportClassManifest.empty() && !classManifestExported_ && store_->instanceCount() > 0) {
         // F15.2 (ticket 21): the feature-class manifest of the scene the app runs (one scene entry, family "app"); the generator takes it
         // as one more `manifest` input of shaders/material_classes.def.
         classManifestExported_ = true;
         matclass::Manifest manifest;
-        manifest.source = std::string("phosphor --export-class-manifest (") + (activeBench_ ? activeBench_->getName() : "") + ")";
-        manifest.scenes.push_back(matclass::entryFromStore(std::string("app:") + (activeBench_ ? activeBench_->getName() : "scene"), "app", *store_));
+        manifest.source = std::string("phosphor --export-class-manifest (") + activeBench_->getName() + ")";
+        manifest.scenes.push_back(matclass::entryFromStore(std::string("app:") + activeBench_->getName(), "app", *store_));
         if (writeOutput(options_.exportClassManifest, matclass::serialize(manifest)))
             LOG_INFO("Class manifest written to %s (%zu material classes)", options_.exportClassManifest.c_str(), manifest.scenes[0].classes.size());
     }
@@ -1710,7 +1710,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         sf.constants=constants;sf.nearPlane=camera_->getNear();std::memcpy(sf.unjitteredVP,&unjittered[0][0],64);
         sf.jitterPixels={temporal.jitter[0],temporal.jitter[1]};
         shadows_->prepareFrame(*store_,lights_,sf);
-        if(directLighting_){directLighting_->setSubsurfaceWalk(visibility_&&visibility_->subsurfaceWalkActive()&&!options_.debugSubsurfaceDiDiffuse);
+        if(directLighting_){directLighting_->setSubsurfaceWalk(visibility_->subsurfaceWalkActive()&&!options_.debugSubsurfaceDiDiffuse);
             const u64 guideActivations=directLighting_->guideActivations(),allocationsBefore=context_->memory().allocationCount();
             directLighting_->prepareFrame(*gpuScene_,*store_,lights_,sf);
             // F16 R7 (review finding 2): a lobe guide that appears after the load's first frame (the latch's union going 0 -> non-zero at
@@ -1736,7 +1736,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         const auto lightEpoch=surfaceLightingEpoch_.update(lights_,environment,directLighting_?directLighting_->lightRevision():0);
         const SurfaceSignal signal{sceneEpoch_,surfaceGeometryEpoch_,surfaceMaterialEpoch_,rt_?rt_->geometryRevision():gpuScene_->geometryVersion(),lightEpoch,pipelines_->generation()};
         if(!(signal==previousSurfaceSignal_)){++surfaceSignalEpoch_;previousSurfaceSignal_=signal;}
-        if(reflections_&&reflections_->ready()){reflections_->setEnvironment(environment.skyRadiance);reflections_->setSubsurfaceWalk(visibility_&&visibility_->subsurfaceWalkActive());reflections_->prepareFrame(*store_,sf,surfaceSignalEpoch_);}
+        if(reflections_&&reflections_->ready()){reflections_->setEnvironment(environment.skyRadiance);reflections_->setSubsurfaceWalk(visibility_->subsurfaceWalkActive());reflections_->prepareFrame(*store_,sf,surfaceSignalEpoch_);}
         if(atmosphere_)atmosphere_->prepareFrame(sf,surfaceGeometryEpoch_,surfaceMaterialEpoch_);
         const u32 flags=(options_.shadows!=ShadowMode::Off?1u:0u) | (options_.directLighting!=DirectLightingMode::Legacy?2u:0u) | (options_.gi!=GiMode::Off?4u:0u) | (gi_&&gi_->backAvailable()?RESOLVE_GI_BACK:0u) |
                         (options_.reflections!=ReflectionMode::Off && reflections_&&reflections_->ready()?8u:0u) | (reflections_&&reflections_->ready()?16u|RESOLVE_EXTERNAL_DIFFUSE:0u) |
@@ -2272,9 +2272,9 @@ rg::TextureRef Engine::captureSource(rg::TextureRef opaque) const {
     case CAPTURE_SIGNAL_REACTIVE:                  return visibility_->reactiveMask();
     case CAPTURE_SIGNAL_OPAQUE:                    return opaque; // the colour the pyramid reads, on every visibility frame
     case CAPTURE_SIGNAL_OPAQUE_PYRAMID:
-        return produced(opaquePyramid_ ? opaquePyramid_->texture() : rg::TextureRef{}, "the opaque colour pyramid");
+        return produced(opaquePyramid_->texture(), "the opaque colour pyramid");
     case CAPTURE_SIGNAL_OPAQUE_DEPTH:
-        return produced(depthCopy_ ? depthCopy_->texture() : rg::TextureRef{}, "the opaque depth copy");
+        return produced(depthCopy_->texture(), "the opaque depth copy");
     case CAPTURE_SIGNAL_GUIDE_ALBEDO:
     case CAPTURE_SIGNAL_GUIDE_NORMAL:
     case CAPTURE_SIGNAL_GUIDE_MATERIAL:

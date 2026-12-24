@@ -582,9 +582,9 @@ bool litHostOk(const std::string& code) {
 
 // P8: the lane hands the union, the scene renderer's record and the resolve's lighting words over; the two records it reads.
 bool laneOk14a(const std::string& lane, const std::string& scene, const std::string& visibility) {
-    if (!eachOnce(lane, {"transparency_->requestAll(true);if(transparency_&&transparentKernelsWanted(facts))transparency_->requestLit(true,"
+    if (!eachOnce(lane, {"transparency_->requestAll(true);if(!wanted)return;transparency_->requestLit(true,"
                          "store_->pipelineFeatureUnion());",
-                         "transparency_->requestAll(false);if(transparentKernelsWanted(list))transparency_->requestLit(false,"
+                         "transparency_->requestAll(false);transparency_->requestLit(false,"
                          "store_->pipelineFeatureUnion());"}))
         return false;
     // The load: the list bits first, then the waited-for loading requests (decision 11 R7; the 24 review's reload case).
@@ -595,8 +595,7 @@ bool laneOk14a(const std::string& lane, const std::string& scene, const std::str
     const std::string prepare = bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
     if (!inOrderOnce(prepare, {"constFrameConstants&sceneConstants=renderer_->frameConstantsData();", "params.lights=lights_;",
                                "params.sceneConstants=&sceneConstants;", "params.sceneConstantsAddress=renderer_->frameConstantsAddress();",
-                               "params.sceneLightsAddress=renderer_->lightsAddress();", "if(shadows_&&visibility_){",
-                               "constGPUResolveLightingParams&resolve=visibility_->lightingParams();",
+                               "params.sceneLightsAddress=renderer_->lightsAddress();", "if(shadows_){constGPUResolveLightingParams&resolve=visibility_->lightingParams();",
                                "params.sunIndex=shadows_->sunIndex();", "params.physicalGI=(resolve.flags&16u)!=0u;",
                                "transparency_->prepareFrame(facts,params);"}))
         return false;
@@ -696,12 +695,12 @@ TEST_CASE("F16 14a P8: the lane hands the union, the scene renderer's record and
     const std::string visibility = codeOf("src/platform/metal/visibility_renderer.cpp");
     REQUIRE(lane.find("voidEngine::prepareF16Transparency(") != std::string::npos);
     CHECK(laneOk14a(lane, scene, visibility));
-    CHECK_FALSE(laneOk14a(damage(lane, "if(transparency_&&transparentKernelsWanted(facts))transparency_->requestLit(true,store_->pipelineFeatureUnion());", ""),
+    CHECK_FALSE(laneOk14a(damage(lane, "transparency_->requestLit(true,store_->pipelineFeatureUnion());", ""),
                           scene, visibility));
     CHECK_FALSE(laneOk14a(damage(lane, "params.sceneConstants=&sceneConstants;", ""), scene, visibility));
     // Canary: the load's lit request before its list bits.
     const std::string bits = "if(transparency_)transparency_->setListBits(transparentListBits(facts));";
-    const std::string litLoad = "if(transparency_&&transparentKernelsWanted(facts))transparency_->requestLit(true,store_->pipelineFeatureUnion());";
+    const std::string litLoad = "transparency_->requestLit(true,store_->pipelineFeatureUnion());";
     CHECK_FALSE(laneOk14a(damage(damage(lane, bits, ""), litLoad, litLoad + bits), scene, visibility));
     CHECK_FALSE(laneOk14a(lane, damage(scene, "frameConstantsData_=frameConstantsData;", ""), visibility));
     CHECK_FALSE(laneOk14a(lane, scene, damage(visibility, "lightingRecord_=p;", "")));

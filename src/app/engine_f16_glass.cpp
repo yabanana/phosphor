@@ -23,12 +23,16 @@
 namespace phosphor {
 
 void Engine::initF16Glass() {
-    if (visibility_) visibility_->setTransparencyEffective(options_.visibility && options_.transparency); // F16 ticket 18a: the glass walk's blended-caster rule
-    // Creates nothing on the GPU: the argument table and the pipeline come with the first consumer bit (R20).
-    if (visibility_) depthCopy_ = std::make_unique<OpaqueDepthCopy>(*context_, *pipelines_);
-    if (visibility_) opaquePyramid_ = std::make_unique<OpaquePyramid>(*context_, *pipelines_); // ticket 23: creates and requests nothing too
-    if (transparency_ && opaquePyramid_) transparency_->setPyramidSource(opaquePyramid_.get()); // F16 ticket 26: the raster transport's pyramid
-    if (transparency_ && depthCopy_) transparency_->setDepthCopySource(depthCopy_.get()); // F16 ticket 27b: the foreground test's copy
+    if (visibility_) {
+        visibility_->setTransparencyEffective(options_.transparency); // the glass walk's blended-caster rule
+        // Both create nothing on the GPU: tables and pipelines come with the first consumer.
+        depthCopy_     = std::make_unique<OpaqueDepthCopy>(*context_, *pipelines_);
+        opaquePyramid_ = std::make_unique<OpaquePyramid>(*context_, *pipelines_);
+    }
+    if (transparency_) {
+        transparency_->setPyramidSource(opaquePyramid_.get());
+        transparency_->setDepthCopySource(depthCopy_.get()); // the foreground test's copy
+    }
     if (options_.debugRouteDepthUnheld)
         LOG_INFO("F16 TEST --debug-route-depth-unheld: routed volumes do not wait for the opaque depth copy (R20's deferral covers its compile)");
 }
@@ -40,45 +44,44 @@ void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
     // 27b RasterVolume, 28 Liquid, 34 ParticleCollision, 35b SoftParticles add their bits here.
     if (particles_ && particles_->collidesWithDepth()) consumers |= OpaqueDepthCopy::ParticleCollision; // F16 ticket 34
     if (particles_ && particles_->softFade()) consumers |= OpaqueDepthCopy::SoftParticles; // F16 ticket 35b
-    if (store_ && store_->rasterVolumeInstances() > 0u) consumers |= OpaqueDepthCopy::RasterVolume; // F16 ticket 27b (A7): a routed volume reads the copy
-    if (store_ && store_->liquidInstances() > 0u) consumers |= OpaqueDepthCopy::Liquid; // F16 ticket 28 (A7): a routed liquid reads the copy for its path length
+    if (store_->rasterVolumeInstances() > 0u) consumers |= OpaqueDepthCopy::RasterVolume; // F16 ticket 27b (A7): a routed volume reads the copy
+    if (store_->liquidInstances() > 0u) consumers |= OpaqueDepthCopy::Liquid; // F16 ticket 28 (A7): a routed liquid reads the copy for its path length
     depthCopy_->setConsumers(consumers);
     depthCopy_->prepareFrame(renderBackingWidth_, renderBackingHeight_, opaqueDepthCheckFrame(presentedFrames_, options_.debugOpaqueDepth));
     if (transparency_) transparency_->setParticleDepthCopy(depthCopy_->present()); // F16 ticket 35b: the particle draw's R20 term (before prepareF16Transparency)
-    if (opaquePyramid_) {
-        // Ticket 23: --debug-opaque-pyramid requests the pyramid; ticket 24: so does a routed raster-transport instance (read by 26).
-        opaquePyramid_->setRequested(options_.debugOpaquePyramid || (store_ && store_->rasterTransportInstances() > 0u));
-        // F16 ticket 26 (brief 22's "Consequences"): a held routed edit prewarms the two pipelines the BLEND gate waits for (never the pass).
-        if (store_ && store_->pendingRasterTransportInstances() > 0u) opaquePyramid_->prewarm(false);
-        // F16 R7 residual: a held delta that adds a routed volume boundary prewarms the copy's pipeline the routed half waits for (not
-        // under the TEST --debug-route-depth-unheld, whose half does not wait for it: the copy's first consumer frame requests it, R20).
-        if (!options_.debugRouteDepthUnheld && store_ && store_->pendingRasterVolumeInstances() > 0u) depthCopy_->prewarm(false);
-        opaquePyramid_->prepareFrame(renderWidth, renderHeight, options_.debugOpaquePyramidCorrupt);
-    }
+    // A routed raster-transport instance samples the pyramid.
+    opaquePyramid_->setRequested(options_.debugOpaquePyramid || store_->rasterTransportInstances() > 0u);
+    // A held routed edit prewarms the pyramid's two pipelines (never the pass).
+    if (store_->pendingRasterTransportInstances() > 0u) opaquePyramid_->prewarm(false);
+    // A held delta that adds a routed volume boundary prewarms the copy's pipeline the routed half waits for (not under the TEST
+    // --debug-route-depth-unheld, whose half does not wait for it: the copy's first consumer frame requests it).
+    if (!options_.debugRouteDepthUnheld && store_->pendingRasterVolumeInstances() > 0u) depthCopy_->prewarm(false);
+    opaquePyramid_->prepareFrame(renderWidth, renderHeight, options_.debugOpaquePyramidCorrupt);
 }
 
 void Engine::addF16GlassPasses(rg::TextureRef meshletDepth) {
-    if (!depthCopy_) return;
     // --debug-opaque-depth-corrupt meshlet-depth: the copy reads the depth version that precedes the receiver prepass and the overflow
     // fallback; the check still compares the copy with the final version, so a forced-overflow frame must FAIL.
     const rg::TextureRef source = options_.debugOpaqueDepthCorrupt == OPAQUE_DEPTH_CORRUPT_MESHLET_DEPTH ? meshletDepth : visibility_->depth();
     depthCopy_->addToGraph(frameGraph_, source, visibility_->depth());
-    if (opaquePyramid_) opaquePyramid_->addToGraph(frameGraph_, visibility_->color());
+    opaquePyramid_->addToGraph(frameGraph_, visibility_->color());
 }
 
 void Engine::fillF16GlassReport(BenchReport& report) const {
-    report.transparency.opaqueDepthBytes               = depthCopy_ ? depthCopy_->bytes() : 0;
-    report.transparency.opaqueDepthDeferredFramesTotal = depthCopy_ ? depthCopy_->deferredFrames() : 0;
-    report.transparency.pyramidLevels                  = opaquePyramid_ ? opaquePyramid_->levels() : 0;
-    report.transparency.pyramidWidth                   = opaquePyramid_ ? opaquePyramid_->width() : 0;
-    report.transparency.pyramidHeight                  = opaquePyramid_ ? opaquePyramid_->height() : 0;
-    report.transparency.pyramidBytes                   = opaquePyramid_ ? opaquePyramid_->bytes() : 0;
-    report.transparency.pyramidDeferredFramesTotal     = opaquePyramid_ ? opaquePyramid_->deferredFrames() : 0;
+    if (depthCopy_) { // the visibility path has both
+        report.transparency.opaqueDepthBytes               = depthCopy_->bytes();
+        report.transparency.opaqueDepthDeferredFramesTotal = depthCopy_->deferredFrames();
+        report.transparency.pyramidLevels                  = opaquePyramid_->levels();
+        report.transparency.pyramidWidth                   = opaquePyramid_->width();
+        report.transparency.pyramidHeight                  = opaquePyramid_->height();
+        report.transparency.pyramidBytes                   = opaquePyramid_->bytes();
+        report.transparency.pyramidDeferredFramesTotal     = opaquePyramid_->deferredFrames();
+    }
     // F16 ticket 24: the routed counts (report object of 03) and the transport of every transmissive material in the materials JSON
     // (written by the report before this call only when a valid support report exists).
-    report.transparency.rasterTransportMaterials = store_ ? store_->rasterTransportMaterials() : 0;
-    report.transparency.rasterTransportInstances = store_ ? store_->rasterTransportInstances() : 0;
-    if (!report.materialsJson.empty() && store_) {
+    report.transparency.rasterTransportMaterials = store_->rasterTransportMaterials();
+    report.transparency.rasterTransportInstances = store_->rasterTransportInstances();
+    if (!report.materialsJson.empty()) {
         const std::vector<MaterialSupportReport>& support = gpuScene_->materialSupport();
         std::vector<u8> routed(support.size(), u8{0});
         for (size_t i = 0; i < support.size(); ++i) routed[i] = store_->routedToRasterTransport(static_cast<u32>(i)) ? u8{1} : u8{0};

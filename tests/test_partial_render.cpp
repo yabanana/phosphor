@@ -747,9 +747,8 @@ bool meshRendererSourceOk(const std::string& code) {
 const char* const kFillReportBody =
     "if(transparency_)transparency_->fillReport(report.transparency);if(mesh_){constMeshRenderer::TransparentCapcap=mesh_->transparentCapLast();"
     "report.transparency.trianglesLast=cap.trianglesDrawn;report.transparency.cappedTriangles=cap.trianglesCapped;"
-    "report.transparency.cappedInstances=cap.instancesCapped;report.transparency.cappedFramesTotal=mesh_->transparentCappedFrames();}"
-    // F16 closure (OIT5, second review: guard = detection): the order ICB's short frames after ticket 12's block.
-    "if(mesh_){report.transparency.orderShortfallFrames=mesh_->transparentOrderShortFrames();"
+    "report.transparency.cappedInstances=cap.instancesCapped;report.transparency.cappedFramesTotal=mesh_->transparentCappedFrames();"
+    "report.transparency.orderShortfallFrames=mesh_->transparentOrderShortFrames();"
     "report.transparency.orderShortfallFirstFrame=mesh_->transparentOrderShortFirstFrame();}";
 
 bool engineHookOk(const std::string& code) {
@@ -760,7 +759,7 @@ bool laneOk(const std::string& code) {
     if (bodyAfter(code, "voidEngine::fillF16OitReport(BenchReport&report)const{") != kFillReportBody) return false;
     const std::string initBody = bodyAfter(code, "voidEngine::initF16Oit(){");
     return inOrderOnce(initBody, {"transparency_->setIndexedEveryFrame(true);}",
-                                  "if(transparency_&&options_.debugOitBurst)transparency_->setBurst(true);"});
+                                  "if(options_.debugOitBurst)transparency_->setBurst(true);"});
 }
 
 // P4: the module.
@@ -1395,7 +1394,7 @@ TEST_CASE("F16 12 P3: the engine hook and the lane") {
     CHECK_FALSE(engineHookOk(damage(engine, "mesh_->consumeTransparentOrder(slot);mesh_->consumeTransparentCap(slot);",
                                     "mesh_->consumeTransparentCap(slot);mesh_->consumeTransparentOrder(slot);")));
     CHECK_FALSE(laneOk(damage(lane, "cappedTriangles=cap.trianglesCapped", "cappedTriangles=cap.trianglesDrawn")));
-    CHECK_FALSE(laneOk(damage(lane, "if(transparency_&&options_.debugOitBurst)", "if(transparency_)")));
+    CHECK_FALSE(laneOk(damage(lane, "if(options_.debugOitBurst)", "if(transparency_)")));
 }
 
 TEST_CASE("F16 12 P4: the module binds the admission words and switches to the burst pipeline") {

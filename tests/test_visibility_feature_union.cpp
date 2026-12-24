@@ -779,7 +779,7 @@ TEST_CASE("F16 R7 second review: bindings, activation accounting, DECALS prewarm
     CHECK(countOf(direct, "options.decals") == 0u);
     CHECK(countOf(decals, "if(directLighting_)directLighting_->prewarmDecalActivation(*store_);") == 1u);
     const size_t loadAt = decals.find("voidEngine::loadF16Decals(){"), callAt = decals.find("directLighting_->prewarmDecalActivation(");
-    const size_t syncAt = decals.find("voidEngine::syncF16Decals(){"), rowsAt = decals.find("if(decals_->hasRows()&&visibility_){", loadAt);
+    const size_t syncAt = decals.find("voidEngine::syncF16Decals(){"), rowsAt = decals.find("if(decals_->hasRows()){", loadAt);
     REQUIRE(loadAt != std::string::npos);
     REQUIRE(callAt != std::string::npos);
     REQUIRE(syncAt != std::string::npos);
@@ -801,7 +801,7 @@ TEST_CASE("F16 R7 third review 1: an un-routing edit is never held, so a routed 
     REQUIRE_FALSE(oit.empty());
     REQUIRE_FALSE(reflection.empty());
     REQUIRE_FALSE(denoise.empty());
-    CHECK(countOf(oit, "if(transparency_&&transparentBlendReachable(facts)&&(transparentListBits(facts)&TRANSPARENCY_RASTER_TRANSPORT)!=0u)" // closing review, item 3
+    CHECK(countOf(oit, "if(transparentBlendReachable(facts)&&(transparentListBits(facts)&TRANSPARENCY_RASTER_TRANSPORT)!=0u)" // closing review, item 3
                        "transparency_->prewarmLitLoading(store_->pipelineFeatureUnion(),TRANSPARENCY_BLEND);") == 1u);
     const std::string passes = withoutSpaces(readSource("src/platform/metal/transparency_passes.cpp"));
     REQUIRE_FALSE(passes.empty());
@@ -2379,12 +2379,12 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
     CHECK(countOf(engine, "store_->setRoutedBlendGate(true);") == 1u); // the load reopens both halves
     CHECK(engine.find("store_->setRoutedBlendGate(true);") > engine.find("store_->setBlendGate(options_.visibility&&options_.transparency);"));
     CHECK(engine.find("store_->setRoutedBlendGate(true);") < engine.find("store_->sync(*ecs_,*gpuScene_);", engine.find("store_->setBlendGate(options_.visibility&&options_.transparency);")));
-    CHECK(countOf(engine, "activeBench_->observeBlendGate(presentedFrames_,store_?store_->heldEditCount():0u);") == 1u);
+    CHECK(countOf(engine, "activeBench_->observeBlendGate(presentedFrames_,store_->heldEditCount());") == 1u);
     // R7 residual review N1: the routed instances, right before the held count (the bench reads both before its update).
-    CHECK(countOf(engine, "activeBench_->observeRoutedInstances(store_?store_->rasterTransportInstances():0u);"
-                          "activeBench_->observeBlendGate(presentedFrames_,store_?store_->heldEditCount():0u);") == 1u);
+    CHECK(countOf(engine, "activeBench_->observeRoutedInstances(store_->rasterTransportInstances());"
+                          "activeBench_->observeBlendGate(presentedFrames_,store_->heldEditCount());") == 1u);
     CHECK(countOf(engine, "store_->setDebugUnrouteHeld(options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_HELD_UNROUTE);") == 1u);
-    CHECK(countOf(glass, "if(!options_.debugRouteDepthUnheld&&store_&&store_->pendingRasterVolumeInstances()>0u)depthCopy_->prewarm(false);") == 1u);
+    CHECK(countOf(glass, "if(!options_.debugRouteDepthUnheld&&store_->pendingRasterVolumeInstances()>0u)depthCopy_->prewarm(false);") == 1u);
     CHECK(countOf(glass, "options_.debugRouteDepthUnheld") == 2u); // the held prewarm and the start-up notice, nothing else
     CHECK(countOf(engine, "debugRouteDepthUnheld") == 0u);
 }

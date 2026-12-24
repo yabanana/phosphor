@@ -1002,13 +1002,13 @@ TEST_CASE("F16.46 activation-toggle host: the hold before the update, the timeou
     const std::string lane   = codeOf("src/app/engine_f16_oit.cpp");
     // Merge of R7 residual into phase/f16: the observed count is every held delta (SceneStore::heldEditCount: BLEND edits, routed edits,
     // placements), the engine's one held count.
-    const std::vector<std::string> update = {"activeBench_->observeBlendGate(presentedFrames_,store_?store_->heldEditCount():0u);"
+    const std::vector<std::string> update = {"activeBench_->observeBlendGate(presentedFrames_,store_->heldEditCount());"
                                              "activeBench_->update(dt,*ecs_);"
                                              "noteF16ToggleTimeout(activeBench_->takeToggleTimeout());"};
     const std::vector<std::string> finish = {"if(!finishF16ActivationToggle())exitCode_=1;if(!finishF16Oit())exitCode_=1;"};
     CHECK(inOrderOnce(engine, update));
     CHECK(inOrderOnce(engine, finish));
-    CHECK_FALSE(inOrderOnce(damage(engine, "activeBench_->observeBlendGate(presentedFrames_,store_?store_->heldEditCount():0u);", ""),
+    CHECK_FALSE(inOrderOnce(damage(engine, "activeBench_->observeBlendGate(presentedFrames_,store_->heldEditCount());", ""),
                             update));
     CHECK_FALSE(inOrderOnce(damage(engine, "noteF16ToggleTimeout(activeBench_->takeToggleTimeout());", ""), update));
     CHECK_FALSE(inOrderOnce(damage(engine, "if(!finishF16ActivationToggle())exitCode_=1;", ""), finish));
@@ -1057,10 +1057,9 @@ const std::vector<std::string>& frameOrder() {
         "transparency_->noteHeldFrame(held);if(held){recorder_.frameFlags|=FrameHeldBlend;f16Activated_=f16ActivationPending_=true;}",
         "constu64allocationsBefore=context_->memory().allocationCount();",
         "transparency_->setListBits(transparentListBits(list));",
-        "transparency_->requestAll(false);if(transparentKernelsWanted(list))transparency_->requestLit(false,store_->pipelineFeatureUnion());",
-        "if(transparentHeldEdits(list)>0u)transparency_->prewarmLit(targetUnion,transparentGateBits(list));", // F16 R7 residual: any held delta, the target union
-        "if(shadows_&&transparentKernelsWanted(list))shadows_->prewarmCoverageSun(false);",
-        "if(shadows_&&transparentKernelsWanted(list))shadows_->prewarmCoverageMap(false);",
+        "if(transparentKernelsWanted(list)){transparency_->requestAll(false);transparency_->requestLit(false,store_->pipelineFeatureUnion());",
+        "if(transparentHeldEdits(list)>0u)transparency_->prewarmLit(targetUnion,transparentGateBits(list));",
+        "if(shadows_){shadows_->prewarmCoverageSun(false);shadows_->prewarmCoverageMap(false);}}",
         "noteF16ActivationAllocations(allocationsBefore,true);",
         "facts.forcePresent=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT;",
         "constu64version=transparency_->version();transparency_->prepareFrame(facts,params);if(transparency_->version()!=version){",
@@ -1078,10 +1077,10 @@ const std::vector<std::string>& kernelPrewarmOrder() {
 
 const std::vector<std::string>& loadOrder() {
     static const std::vector<std::string> order = {
-        "if(transparency_&&(transparentKernelsWanted(facts)||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT))transparency_->requestAll(true);",
-        "if(transparency_&&transparentKernelsWanted(facts))transparency_->requestLit(true,store_->pipelineFeatureUnion());",
-        "if(shadows_&&transparentKernelsWanted(facts))shadows_->prewarmCoverageSun(true);",
-        "if(shadows_&&transparentKernelsWanted(facts))shadows_->prewarmCoverageMap(true);"};
+        "constboolwanted=transparentKernelsWanted(facts);",
+        "if(transparency_&&(wanted||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT))transparency_->requestAll(true);if(!wanted)return;",
+        "transparency_->requestLit(true,store_->pipelineFeatureUnion());",
+        "if(shadows_){shadows_->prewarmCoverageSun(true);shadows_->prewarmCoverageMap(true);}"};
     return order;
 }
 
@@ -1186,9 +1185,7 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     // (f) loadF16TransparentList.
     const std::string loadBody = bodyAfter(lane, "voidEngine::loadF16TransparentList(){");
     CHECK(inOrderOnce(loadBody, loadOrder()));
-    CHECK_FALSE(inOrderOnce(damage(loadBody, loadOrder()[1],
-                                   "if(transparency_&&(transparentKernelsWanted(facts)||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT))transparency_->requestLit(true,store_->pipelineFeatureUnion());"),
-                            loadOrder()));
+    CHECK_FALSE(inOrderOnce(damage(loadBody, "if(!wanted)return;", ""), loadOrder())); // the always-present control requests no lit pair
     CHECK_FALSE(inOrderOnce(damage(loadBody, "prewarmCoverageSun(true)", "prewarmCoverageSun(false)"), loadOrder()));
     CHECK_FALSE(inOrderOnce(damage(loadBody, "prewarmCoverageMap(true)", "prewarmCoverageMap(false)"), loadOrder()));
     // (i) finishF16Oit: the flush, then the line, both before the probe's early return.

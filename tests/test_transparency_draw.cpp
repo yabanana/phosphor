@@ -1016,8 +1016,8 @@ TEST_CASE("F16 09b1 D8: the skipped-draw warning fires once per episode") {
 namespace {
 
 const char* const LANE_REF_SCENE = "draw.sceneData=renderer_->dataRef();";
-const char* const LANE_REF_LISTS = "draw.frameLists=mesh_?mesh_->frameListsRef():rg::BufferRef{};";
-const char* const LANE_REF_HIZ   = "draw.hiz=mesh_?mesh_->hizFinalRef():rg::TextureRef{};";
+const char* const LANE_REF_LISTS = "draw.frameLists=mesh_->frameListsRef();";
+const char* const LANE_REF_HIZ   = "draw.hiz=mesh_->hizFinalRef();";
 const char* const LANE_ADD =
     "visibility_->replaceColor(transparency_->addToGraph(frameGraph_,visibility_->color(),visibility_->depth(),draw));";
 

@@ -659,8 +659,8 @@ TEST_CASE("F16 28 P5: the glass lane sets the Liquid bit") {
 
     const auto glassOk = [](const std::string& c) {
         return inOrderOnce(bodyAfter(c, "voidEngine::prepareF16Glass(u32renderWidth,u32renderHeight){"),
-                           {"if(store_&&store_->rasterVolumeInstances()>0u)consumers|=OpaqueDepthCopy::RasterVolume;",
-                            "if(store_&&store_->liquidInstances()>0u)consumers|=OpaqueDepthCopy::Liquid;", "depthCopy_->setConsumers(consumers);"});
+                           {"if(store_->rasterVolumeInstances()>0u)consumers|=OpaqueDepthCopy::RasterVolume;",
+                            "if(store_->liquidInstances()>0u)consumers|=OpaqueDepthCopy::Liquid;", "depthCopy_->setConsumers(consumers);"});
     };
     CHECK(glassOk(glass));
 

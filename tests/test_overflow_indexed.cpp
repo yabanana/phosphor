@@ -454,7 +454,7 @@ bool drawBuildOk(const std::string& code) {
                               DISPATCH, "count(0,3);"});
 }
 
-const char* const LANE_S7_IF = "if(transparency_&&renderer_&&options_.debugTransparencyIndexed){";
+const char* const LANE_S7_IF = "if(options_.debugTransparencyIndexed){";
 
 bool laneS7Ok(const std::string& code) {
     const std::string body = bodyAfter(code, "voidEngine::initF16Oit(){");
@@ -757,7 +757,7 @@ TEST_CASE("F16 13b P4 c: --debug-transparency-indexed selects the every-frame IC
     REQUIRE(lane.find("voidEngine::initF16Oit(){") != std::string::npos);
     CHECK(laneS7Ok(lane));
     // Canary: the condition without the option.
-    CHECK_FALSE(laneS7Ok(damage(lane, LANE_S7_IF, "if(transparency_&&renderer_){")));
+    CHECK_FALSE(laneS7Ok(damage(lane, LANE_S7_IF, "if(renderer_){")));
 }
 
 // F16 battery triage 2026-12-03 (18.16.b3, OVF-1 at 0 ULP): the indexed twins of the transparent meshlet draws compute the clip position

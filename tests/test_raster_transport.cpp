@@ -748,12 +748,12 @@ bool lanesOk(const LaneCode& l) {
     const std::string prepareFrame = bodyAfter(l.pyramid, "voidOpaquePyramid::prepareFrame(u32width,u32height,u32corrupt){");
     const std::string startOfFrame = "constboolfinal=pipelinesFinal();update(requested_,final,width,height);";
     return inOrderOnce(initGlass, {"opaquePyramid_=std::make_unique<OpaquePyramid>(*context_,*pipelines_);",
-                                   "if(transparency_&&opaquePyramid_)transparency_->setPyramidSource(opaquePyramid_.get());"}) &&
-           inOrderOnce(prepareGlass, {"opaquePyramid_->setRequested(options_.debugOpaquePyramid||(store_&&store_->rasterTransportInstances()>0u));",
-                                      "if(store_&&store_->pendingRasterTransportInstances()>0u)opaquePyramid_->prewarm(false);",
+                                   "if(transparency_){transparency_->setPyramidSource(opaquePyramid_.get());"}) &&
+           inOrderOnce(prepareGlass, {"opaquePyramid_->setRequested(options_.debugOpaquePyramid||store_->rasterTransportInstances()>0u);",
+                                      "if(store_->pendingRasterTransportInstances()>0u)opaquePyramid_->prewarm(false);",
                                       "opaquePyramid_->prepareFrame(renderWidth,renderHeight,options_.debugOpaquePyramidCorrupt);"}) &&
-           countOf(load, "if(opaquePyramid_&&transparentKernelsWanted(facts)&&facts.rasterTransportInstances+facts.pendingRasterTransportInstances>0u)opaquePyramid_->prewarm(true);") == 1 &&
-           inOrderOnce(prepareOit, {"params.gi=transparency_->giLookup();", "params.pyramidLevels=opaquePyramid_?opaquePyramid_->levels():0u;",
+           countOf(load, "if(facts.rasterTransportInstances+facts.pendingRasterTransportInstances>0u)opaquePyramid_->prewarm(true);") == 1 &&
+           inOrderOnce(prepareOit, {"params.gi=transparency_->giLookup();", "params.pyramidLevels=opaquePyramid_->levels();",
                                     "transparency_->prepareFrame(facts,params);"}) &&
            bodyAfter(l.pyramid, "voidOpaquePyramid::prewarm(boolloading){") ==
                "if(level0_==pipe::INVALID_PIPELINE)level0_=pipelines_.request(kernelDesc(),loading);if(reduce_==pipe::INVALID_PIPELINE)reduce_=pipelines_.request(kernelDesc(),loading);if(!loading)return;pipelines_.waitReady(level0_);pipelines_.waitReady(reduce_);" &&
@@ -815,7 +815,7 @@ TEST_CASE("F16 26 P6: the lanes and the pyramid module") {
     blocking.glass    = damage(l.glass, "opaquePyramid_->prewarm(false);", "opaquePyramid_->prewarm(true);");
     CHECK_FALSE(lanesOk(blocking));
     LaneCode noLevels = l;
-    noLevels.oit      = damage(l.oit, "params.pyramidLevels=opaquePyramid_?opaquePyramid_->levels():0u;", "");
+    noLevels.oit      = damage(l.oit, "params.pyramidLevels=opaquePyramid_->levels();", "");
     CHECK_FALSE(lanesOk(noLevels));
 }
 

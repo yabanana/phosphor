@@ -1226,16 +1226,16 @@ bool lanesOk(const std::string& oit, const std::string& particles) {
         countOf(oit, "f16Gate_.frame(") != 1)
         return false;
     const std::string init = bodyAfter(particles, "voidEngine::initF16Particles(){");
-    if (!endsWith(init, "if(transparency_)transparency_->setParticleSource(particles_.get());")) return false;
+    if (!endsWith(init, "transparency_->setParticleSource(particles_.get());")) return false;
     const std::string load = bodyAfter(particles, "voidEngine::loadF16Particles(){");
-    if (!inOrderOnce(load, {"if(particles_)particles_->loadScene(*ecs_);",
-                            "if(particles_&&mesh_&&particles_->capacity()!=mesh_->particleCapacity())mesh_->setParticleCapacity(particles_->capacity());",
-                            "if(particles_&&transparency_&&particles_->capacity()!=0u)transparency_->requestParticles(true);"}))
+    if (!inOrderOnce(load, {"if(!particles_)return;particles_->loadScene(*ecs_);",
+                            "if(particles_->capacity()!=mesh_->particleCapacity())mesh_->setParticleCapacity(particles_->capacity());",
+                            "if(particles_->capacity()!=0u)transparency_->requestParticles(true);"}))
         return false;
     const std::string sync = bodyAfter(particles, "voidEngine::syncF16Particles(floatdt){");
-    if (!endsWith(sync, "if(mesh_&&particles_->capacity()!=mesh_->particleCapacity())mesh_->setParticleCapacity(particles_->capacity());")) return false;
+    if (!endsWith(sync, "if(particles_->capacity()!=mesh_->particleCapacity())mesh_->setParticleCapacity(particles_->capacity());")) return false;
     const std::string report = bodyAfter(particles, "voidEngine::fillF16ParticleReport(ParticlesReport&report)const{");
-    if (countOf(report, "if(transparency_)report.drawnLast=transparency_->particleDrawnLast();") != 1) return false;
+    if (countOf(report, "report.drawnLast=transparency_->particleDrawnLast();") != 1) return false;
     return countOf(particles, "setParticleCapacity(") == 2;
 }
 } // namespace
@@ -1245,7 +1245,7 @@ TEST_CASE("F16 33b P5: the lanes") {
     const std::string particles = codeOf("src/app/engine_f16_particles.cpp");
     CHECK(lanesOk(oit, particles));
     CHECK_FALSE(lanesOk(oit, damage(particles, "transparency_->requestParticles(true);", "transparency_->requestParticles(false);")));
-    CHECK_FALSE(lanesOk(oit, damage(particles, "if(mesh_&&particles_->capacity()!=mesh_->particleCapacity())mesh_->setParticleCapacity(particles_->capacity());", "")));
+    CHECK_FALSE(lanesOk(oit, damage(particles, "if(particles_->capacity()!=mesh_->particleCapacity())mesh_->setParticleCapacity(particles_->capacity());", "")));
     CHECK_FALSE(lanesOk(damage(damage(oit, "facts.particleEmitters=particles_&&particles_->present();", ""), "transparency_->prepareFrame(facts,params);",
                                 "transparency_->prepareFrame(facts,params);facts.particleEmitters=particles_&&particles_->present();"),
                         particles));

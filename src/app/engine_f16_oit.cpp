@@ -38,35 +38,32 @@ void Engine::initF16Oit() {
                  "drawn opaque by this pass if the frame overflows");
     // F16 ticket 09a: the Transparency module exists on the visibility path with --transparency on; it creates and requests nothing until
     // a scene declares (or holds) a blended material.
-    if (visibility_ && options_.transparency) transparency_ = std::make_unique<TransparencyPasses>(*context_, *pipelines_);
-    if (transparency_) transparency_->setDrawSource(mesh_.get()); // F16 ticket 09b: the transparent list's draw bindings
-    if (transparency_) transparency_->setIndexedSource(renderer_.get()); // F16 ticket 13b: the F5 ICB of the indexed overflow draw
-    // F16 ticket 15a: with RT on (rt_ exists for the whole run) and --shadows not off the lit pair is the RT pair: one lite any-hit
-    // shadow ray towards the sun centre per transparent fragment.
-    if (transparency_ && options_.shadows != ShadowMode::Off) transparency_->setSunRaySource(rt_.get());
-    // F16 ticket 15b: with --shadows csm and no RT (rt_ is null without --rt on, for the whole run) the lit pair is the CSM pair: the
-    // hard comparison with the cascade depth maps per transparent fragment.
-    if (transparency_ && !rt_ && options_.shadows == ShadowMode::CSM) transparency_->setSunCsm(true);
-    // F16 ticket 16: with a GI mode (gi_ exists for the whole run) the lit fragments read the probe atlas (DDGI irradiance).
-    if (transparency_ && gi_) transparency_->setGiSource(gi_.get());
-    // F16 ticket 17: with --fog on (the atmosphere module owns the froxel fog for the whole run) the lit fragments fog their rows;
-    // --debug-transparency-corrupt fog-opaque-depth moves the fog to the composite at the opaque depth (FOG-1's control).
-    if (transparency_ && atmosphere_ && options_.fog)
-        transparency_->setFogSource(atmosphere_.get(), options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH);
-    // F16 ticket 13b (directive S7): --debug-transparency-indexed selects the every-frame transparent ICB (allocated by the
-    // scene build, dispatched by "Draw build") in place of the meshlet transparent draw; without it nothing is allocated.
-    if (transparency_ && renderer_ && options_.debugTransparencyIndexed) {
-        renderer_->setTransparentIcb(true);
-        transparency_->setIndexedEveryFrame(true);
+    if (visibility_ && options_.transparency) {
+        transparency_ = std::make_unique<TransparencyPasses>(*context_, *pipelines_);
+        transparency_->setDrawSource(mesh_.get());
+        transparency_->setIndexedSource(renderer_.get()); // the F5 ICB of the indexed overflow draw
+        // With RT on (rt_ exists for the whole run) and --shadows not off the lit pair is the RT pair: one lite any-hit shadow ray
+        // towards the sun centre per transparent fragment.  With --shadows csm and no RT it is the CSM pair: the hard comparison with
+        // the cascade depth maps.
+        if (options_.shadows != ShadowMode::Off) transparency_->setSunRaySource(rt_.get());
+        if (!rt_ && options_.shadows == ShadowMode::CSM) transparency_->setSunCsm(true);
+        if (gi_) transparency_->setGiSource(gi_.get());
+        // The atmosphere module owns the froxel fog; fog-opaque-depth moves the fog to the composite at the opaque depth.
+        if (atmosphere_ && options_.fog)
+            transparency_->setFogSource(atmosphere_.get(), options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH);
+        // The every-frame transparent ICB (allocated by the scene build, dispatched by "Draw build") in place of the meshlet draw.
+        if (options_.debugTransparencyIndexed) {
+            renderer_->setTransparentIcb(true);
+            transparency_->setIndexedEveryFrame(true);
+        }
+        // With the sun ray on, the indexed draw executes the RT indexed pipeline inside the Scene ICB (the overflow draw), the
+        // transparent ICB and the transparent order ICBs: all are created with supportRayTracing, after this.
+        if (transparency_->sunRay()) {
+            renderer_->setIcbRayTracing(true);
+            mesh_->setTransparentOrderIcbRayTracing(true);
+        }
+        if (options_.debugOitBurst) transparency_->setBurst(true); // the burst pipeline replaces the lit mesh pipeline
     }
-    // F16 ticket 15a2: with the sun ray on, 13b's indexed draw (encoded only with the mesh path's transparent list: drawReady needs
-    // mesh_) executes the RT indexed pipeline inside the Scene ICB (the overflow draw) or the transparent ICB (directive S7): both are
-    // created with supportRayTracing (the first scene load comes later).
-    if (transparency_ && renderer_ && mesh_ && transparency_->sunRay()) renderer_->setIcbRayTracing(true);
-    // F16 closure (OIT-5 on the indexed overflow path): the overflow draw executes the same RT indexed pipeline inside the mesh
-    // renderer's transparent order ICBs (allocated with the transparent lists, after this).
-    if (transparency_ && mesh_ && transparency_->sunRay()) mesh_->setTransparentOrderIcbRayTracing(true);
-    if (transparency_ && options_.debugOitBurst) transparency_->setBurst(true); // F16 ticket 12: the burst pipeline replaces the lit mesh pipeline (decision 03's fixture)
     if (options_.debugImageblock == 0) return;
     // The declaration alone, compiled on the CPU before any pipeline is requested: a declaration that does not fit (N = 60: 68 B per
     // sample) is refused by the graph compiler with the four numbers, like every other start that cannot run, and the GPU is never asked.
@@ -119,7 +116,7 @@ bool Engine::finishF16Oit() {
         std::fflush(stdout);
     }
     // F16 R7 residual: the routed holds started over the run (material edits, placements) and those still held at the end.
-    if (transparency_ && store_ && store_->routeHoldEdits() + store_->routeHoldPlacements() > 0u) {
+    if (transparency_ && store_->routeHoldEdits() + store_->routeHoldPlacements() > 0u) {
         std::printf("TRANSPARENCY-ROUTE-HOLD edits %llu | placements %llu | held-last %u\n", static_cast<unsigned long long>(store_->routeHoldEdits()),
                     static_cast<unsigned long long>(store_->routeHoldPlacements()), store_->heldRouteMaterialCount() + store_->heldPlacementCount());
         std::fflush(stdout);
@@ -150,25 +147,29 @@ void Engine::loadF16TransparentList() {
     if (!mesh_) return;
     mesh_->setTransparentOrderBound(transparentOrderBound(*store_)); // F16 closure (OIT5, review R1): sizes the order ICBs at the load
     const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
-    // Prewarm: the scene load waits for the final kernels.
-    if (transparentKernelsWanted(facts)) mesh_->requestTransparentKernels(true);
-    if (transparentKernelsWanted(facts)) mesh_->retargetTransparentKernels(transparentListBits(facts), true); // F16 ticket 24: the kernels of the scene's list bits, waited for
-    if (transparentKernelsWanted(facts)) visibility_->prewarmOverflowFallback(*store_); // wanted only on the visibility path
-    if (transparency_) transparency_->setListBits(transparentListBits(facts)); // F16 ticket 24: before requestAll / requestLit (14a: the lit pair carries the bits)
-    if (transparency_ && (transparentKernelsWanted(facts) || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT)) transparency_->requestAll(true); // F16 ticket 09a: prewarm, a declared scene never defers (decision 11, R7); ticket 22: the always-present control requests 09a's three
-    if (transparency_ && transparentKernelsWanted(facts)) transparency_->requestLit(true, store_->pipelineFeatureUnion()); // F16 ticket 14a: the lit pair of the scene's union and bits and the dummies, loading requests waited for (decision 11, R7); ticket 14b: the pipeline union (COLOR_0 / KHR_texture_transform markers)
-    // F16 R7 (third review, finding 1): a routed load can lose its last routed instance through an edit the BLEND gate never holds (removing
-    // BLEND): with another blended material the same frame draws with TRANSPARENCY_BLEND, so that lit pair is waited for at the load too.
-    // Closing review, item 3: only with a declared blended material (transparentBlendReachable); without one the bits never reach BLEND
-    // unless a material becomes blended, a held edit whose forms the BLEND gate prewarms.
-    if (transparency_ && transparentBlendReachable(facts) && (transparentListBits(facts) & TRANSPARENCY_RASTER_TRANSPORT) != 0u)
+    // A declared scene never defers: everything its first frame binds is requested and waited for here.
+    const bool wanted = transparentKernelsWanted(facts); // only with the Transparency module
+    if (wanted) {
+        mesh_->requestTransparentKernels(true);
+        mesh_->retargetTransparentKernels(transparentListBits(facts), true);
+        visibility_->prewarmOverflowFallback(*store_);
+    }
+    if (transparency_) transparency_->setListBits(transparentListBits(facts)); // before requestAll / requestLit: the lit pair carries the bits
+    if (transparency_ && (wanted || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT)) transparency_->requestAll(true);
+    if (!wanted) return;
+    transparency_->requestLit(true, store_->pipelineFeatureUnion());
+    // A routed load can lose its last routed instance through an edit the BLEND gate never holds (removing BLEND): with another blended
+    // material the same frame draws with TRANSPARENCY_BLEND.  Without a declared blended material the bits never reach BLEND unless a
+    // material becomes blended, a held edit whose forms the gate prewarms.
+    if (transparentBlendReachable(facts) && (transparentListBits(facts) & TRANSPARENCY_RASTER_TRANSPORT) != 0u)
         transparency_->prewarmLitLoading(store_->pipelineFeatureUnion(), TRANSPARENCY_BLEND);
-    if (shadows_ && transparentKernelsWanted(facts)) shadows_->prewarmCoverageSun(true); // F16 ticket 22: the full-payload RT sun kernel of blended casters, waited for (item 5a)
-    if (shadows_ && transparentKernelsWanted(facts)) shadows_->prewarmCoverageMap(true); // F16 ticket 22: 18b's transmittance-map pipelines, waited for (item 5b)
-    // F16 ticket 26 (decision 11, R7): a declared routed scene waits for the opaque colour pyramid's two pipelines (its raster rows sample it).
-    if (opaquePyramid_ && transparentKernelsWanted(facts) && facts.rasterTransportInstances + facts.pendingRasterTransportInstances > 0u) opaquePyramid_->prewarm(true);
-    // F16 ticket 27b (decision 11, R7): a declared routed-volume scene waits for the opaque depth copy's pipeline (its foreground test reads the copy).
-    if (depthCopy_ && transparentKernelsWanted(facts) && store_->rasterVolumeInstances() > 0u) depthCopy_->prewarm(true);
+    if (shadows_) {
+        shadows_->prewarmCoverageSun(true);
+        shadows_->prewarmCoverageMap(true);
+    }
+    // The raster rows sample the pyramid; the foreground test of a routed volume reads the depth copy.
+    if (facts.rasterTransportInstances + facts.pendingRasterTransportInstances > 0u) opaquePyramid_->prewarm(true);
+    if (store_->rasterVolumeInstances() > 0u) depthCopy_->prewarm(true);
 }
 
 bool Engine::prepareF16TransparentList(const TransparentListFacts& facts) {
@@ -198,14 +199,18 @@ void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggl
     // A material that becomes blended at run time requests on its first frame (planner decision 2; 22 drives the gate).
     const u64 allocationsBefore = context_->memory().allocationCount(); // F16 ticket 22
     transparency_->setListBits(transparentListBits(list)); // F16 ticket 24
-    if (transparentKernelsWanted(list)) transparency_->requestAll(false);
-    if (transparentKernelsWanted(list)) transparency_->requestLit(false, store_->pipelineFeatureUnion()); // F16 ticket 14a: a union or list-bits change requests its pair; ticket 14b: markers included
-    // F16 R7 residual: the target union -- requestLit's once the held deltas apply (pipelineFeatureUnion alone while nothing is held).
-    const u32 targetUnion = transparentTargetUnion(list, store_->pipelineFeatureUnion());
-    if (transparentHeldEdits(list) > 0u) transparency_->prewarmLit(targetUnion, transparentGateBits(list)); // F16 ticket 22: the lit pair of the gate bits of a held edit; ticket 14b: requestLit's union
-    if (transparentBlendFormsWanted(list)) transparency_->prewarmLit(targetUnion, TRANSPARENCY_BLEND); // F16 R7 (second closing review, item 1): the BLEND lit pair the gate waits for
-    if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageSun(false); // F16 ticket 22: the full-payload RT sun kernel (item 5a), requested once
-    if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageMap(false); // F16 ticket 22: 18b's transmittance-map pipelines (item 5b), requested once
+    if (transparentKernelsWanted(list)) {
+        transparency_->requestAll(false);
+        transparency_->requestLit(false, store_->pipelineFeatureUnion()); // a union or list-bits change requests its pair
+        // The target union is requestLit's once the held deltas apply.
+        const u32 targetUnion = transparentTargetUnion(list, store_->pipelineFeatureUnion());
+        if (transparentHeldEdits(list) > 0u) transparency_->prewarmLit(targetUnion, transparentGateBits(list));
+        if (transparentBlendFormsWanted(list)) transparency_->prewarmLit(targetUnion, TRANSPARENCY_BLEND);
+        if (shadows_) {
+            shadows_->prewarmCoverageSun(false);
+            shadows_->prewarmCoverageMap(false);
+        }
+    }
     if (particles_ && particles_->capacity() != 0u) transparency_->requestParticles(false); // F16 ticket 33b: an active particle module: 09a's three, the particle draw and its counters, requested once
     noteF16ActivationAllocations(allocationsBefore, true); // F16 ticket 22: 10's counters and 14a's dummies at the first activation
     TransparencyFrameFacts facts;
@@ -215,7 +220,7 @@ void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggl
     facts.forcePresent = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT; // F16 ticket 22: the absence control
     facts.particleEmitters = particles_ && particles_->present(); // F16 ticket 33b: the presence set gains "emitter" (the particle passes are in this graph)
     // Ticket 08's list this frame (since ticket 09b it runs on product frames too: the pass follows the product list).
-    facts.listRuns = mesh_ && mesh_->transparentFrameBits() != 0u;
+    facts.listRuns = mesh_->transparentFrameBits() != 0u;
     TransparencyFrameParams params;
     params.width = renderBackingWidth_;
     params.height = renderBackingHeight_;
@@ -234,7 +239,7 @@ void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggl
     params.sceneConstants        = &sceneConstants;
     params.sceneConstantsAddress = renderer_->frameConstantsAddress();
     params.sceneLightsAddress    = renderer_->lightsAddress();
-    if (shadows_ && visibility_) {
+    if (shadows_) {
         const GPUResolveLightingParams& resolve = visibility_->lightingParams();
         params.sunIndex         = shadows_->sunIndex();
         params.physicalGI       = (resolve.flags & 16u) != 0u; // the resolve's bit 16 (engine.cpp composes it; visibility_resolve.metal reads it)
@@ -246,7 +251,7 @@ void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggl
     params.reactive = transparencyReactiveMode(options_.temporalUpscale, options_.debugTransparencyCorrupt); // F16 ticket 20a
     params.sunCsm = transparency_->sunCsm(); // F16 ticket 15b: TRANSPARENCY_PARAM_SUN_CSM (transparencyLitParams)
     params.gi = transparency_->giLookup(); // F16 ticket 16: TRANSPARENCY_PARAM_GI (transparencyLitParams)
-    params.pyramidLevels = opaquePyramid_ ? opaquePyramid_->levels() : 0u; // F16 ticket 26: GPUTransparencyParams::pyramidLevels (0 while absent)
+    params.pyramidLevels = opaquePyramid_->levels(); // GPUTransparencyParams::pyramidLevels (0 while the pyramid is absent)
     params.fog = transparency_->fogRows(); // F16 ticket 17: TRANSPARENCY_PARAM_FOG (transparencyLitParams)
     // F16.43: the opaque passes' derivative footprint, the frame's GPUTemporalParams::mipBias handed over by Engine::frame (as to
     // prepareF16Decals): PostProcessor::prepareFrame's value, 0 without post.
@@ -272,13 +277,13 @@ void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggl
 
 void Engine::addF16TransparencyPasses() {
     // Only while present (R20: no pass without final pipelines, never a pass that records nothing).
-    if (!transparency_ || !transparency_->present() || !visibility_) return;
+    if (!transparency_ || !transparency_->present()) return;
     // F16 ticket 09b: the transparent draw reads the scene data, the meshlet frame lists (the transparent list, its range
     // and arguments) and, with two-phase culling, the Hi-Z history after "Hi-Z final".
     TransparencyDrawRefs draw;
     draw.sceneData  = renderer_->dataRef();
-    draw.frameLists = mesh_ ? mesh_->frameListsRef() : rg::BufferRef{};
-    draw.hiz        = mesh_ ? mesh_->hizFinalRef() : rg::TextureRef{};
+    draw.frameLists = mesh_->frameListsRef();
+    draw.hiz        = mesh_->hizFinalRef();
     // F16 ticket 13b: the indexed overflow draw executes the F5 ICB written by "Draw build" (IndirectArgs at Vertex).
     draw.sceneLists = renderer_->frameListsRef();
     // F16 closure (OIT5, review R4): every Transparency pass encodes the indexed draw (the Vertex reads of the order ICB follow it).
@@ -303,14 +308,12 @@ void Engine::addF16TransparencyPasses() {
 
 void Engine::fillF16OitReport(BenchReport& report) const {
     if (transparency_) transparency_->fillReport(report.transparency);
-    if (mesh_) { // F16 ticket 12: the counted cap of the last completed frame that ran the list, and the frames that capped
+    if (mesh_) { // the cap of the last completed frame that ran the list; the frames short of the order ICB's commands
         const MeshRenderer::TransparentCap cap = mesh_->transparentCapLast();
         report.transparency.trianglesLast     = cap.trianglesDrawn;
         report.transparency.cappedTriangles   = cap.trianglesCapped;
         report.transparency.cappedInstances   = cap.instancesCapped;
         report.transparency.cappedFramesTotal = mesh_->transparentCappedFrames();
-    }
-    if (mesh_) { // F16 closure (OIT5, second review: guard = detection): frames short of the order ICB's commands, and the first one
         report.transparency.orderShortfallFrames     = mesh_->transparentOrderShortFrames();
         report.transparency.orderShortfallFirstFrame = mesh_->transparentOrderShortFirstFrame();
     }

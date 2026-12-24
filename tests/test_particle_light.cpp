@@ -1148,7 +1148,7 @@ bool lanes35Ok(const std::string& oit, const std::string& particles, const std::
     const std::string init = bodyAfter(particles, "voidEngine::initF16Particles(){");
     if (!inOrderOnce(init, {"particles_=std::make_unique<ParticlePasses>(*context_,*pipelines_,options_);",
                             "particles_->setLightingSources(rt_.get(),gi_.get());",
-                            "if(transparency_)transparency_->setParticleSource(particles_.get());"}))
+                            "transparency_->setParticleSource(particles_.get());"}))
         return false;
     const std::string lighting = bodyAfter(particles, "voidEngine::prepareF16ParticleLighting(constGiEnvironment&environment){");
     if (lighting != "if(particles_)particles_->setLightingFrame(lights_,environment.skyRadiance,store_->slotCapacity());") return false;

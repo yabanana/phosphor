@@ -893,8 +893,8 @@ TEST_CASE("F16 24 R11: the lane statements of engine_f16_oit.cpp") {
 
     const std::string load = bodyAfter(code, "voidEngine::loadF16TransparentList(){");
     REQUIRE_FALSE(load.empty());
-    const std::vector<std::string> loadNeedles{"if(transparentKernelsWanted(facts))mesh_->requestTransparentKernels(true);",
-                                               "if(transparentKernelsWanted(facts))mesh_->retargetTransparentKernels(transparentListBits(facts),true);",
+    const std::vector<std::string> loadNeedles{"if(wanted){mesh_->requestTransparentKernels(true);",
+                                               "mesh_->retargetTransparentKernels(transparentListBits(facts),true);",
                                                "if(transparency_)transparency_->setListBits(transparentListBits(facts));",
                                                "transparency_->requestAll(true);"};
     CHECK(inOrderOnce(load, loadNeedles));
@@ -966,7 +966,7 @@ TEST_CASE("F16 24 R11: TransparencyPasses replaces the draw handles and requests
 TEST_CASE("F16 24 R11: the glass lane, the engine hunk and the self-check carry the routed bits") {
     const std::string glass = codeOf("src/app/engine_f16_glass.cpp");
     const std::string pyramid =
-        "opaquePyramid_->setRequested(options_.debugOpaquePyramid||(store_&&store_->rasterTransportInstances()>0u));";
+        "opaquePyramid_->setRequested(options_.debugOpaquePyramid||store_->rasterTransportInstances()>0u);";
     CHECK(countOf(glass, pyramid) == 1);
     CHECK(countOf(damage(glass, pyramid, "opaquePyramid_->setRequested(options_.debugOpaquePyramid);"), pyramid) == 0);
 

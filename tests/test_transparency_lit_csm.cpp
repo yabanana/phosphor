@@ -554,7 +554,7 @@ bool hostOk(const std::string& lit, const std::string& header, const std::string
         return false;
     if (!inOrderOnce(bodyAfter(lane, "voidEngine::initF16Oit(){"),
                      {"transparency_->setSunRaySource(rt_.get());",
-                      "if(transparency_&&!rt_&&options_.shadows==ShadowMode::CSM)transparency_->setSunCsm(true);"}))
+                      "if(!rt_&&options_.shadows==ShadowMode::CSM)transparency_->setSunCsm(true);"}))
         return false;
     if (!inOrderOnce(bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){"),
                      {"params.sunRay=transparency_->sunRay();", "params.sunCsm=transparency_->sunCsm();",
@@ -633,8 +633,8 @@ TEST_CASE("F16 15b P5: requestLit requests the CSM pair while the lookup is on; 
                        header, rawCache, lane));
     CHECK_FALSE(hostOk(lit, damage(header, "transparencySun(sunRay(),sunCsm_)", "transparencySun(sunRay(),false)"), rawCache, lane));
     CHECK_FALSE(hostOk(lit, header, rawCache,
-                       damage(lane, "if(transparency_&&!rt_&&options_.shadows==ShadowMode::CSM)",
-                              "if(transparency_&&options_.shadows==ShadowMode::CSM)")));
+                       damage(lane, "if(!rt_&&options_.shadows==ShadowMode::CSM)",
+                              "if(options_.shadows==ShadowMode::CSM)")));
     CHECK_FALSE(hostOk(lit, header, rawCache,
                        damage(lane, "if(shadows_&&transparency_->sunCsm())draw.cascadeMaps=shadows_->readResources().maps;", "")));
     REQUIRE(countOf(rawCache, ", \"transparency_lit_csm_fs\"") == 1);

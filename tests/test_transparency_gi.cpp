@@ -315,7 +315,7 @@ bool hostOk(const std::string& code, const std::string& gi, const std::string& h
 bool laneOk(const std::string& lane, const std::string& rawCmake) {
     if (!inOrderOnce(bodyAfter(lane, "voidEngine::initF16Oit(){"),
                      {"transparency_->setSunRaySource(rt_.get());", "transparency_->setSunCsm(true);",
-                      "if(transparency_&&gi_)transparency_->setGiSource(gi_.get());"}))
+                      "if(gi_)transparency_->setGiSource(gi_.get());"}))
         return false;
     if (!inOrderOnce(bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){"),
                      {"params.sunRay=transparency_->sunRay();", "params.sunCsm=transparency_->sunCsm();",
@@ -472,7 +472,7 @@ TEST_CASE("F16 16 P3: the lane sets the GI source once and hands the switch over
     REQUIRE(lane.find("voidEngine::initF16Oit(){") != std::string::npos);
     CHECK(laneOk(lane, cmake));
     CHECK_FALSE(laneOk(damage(lane, "params.gi=transparency_->giLookup();", ""), cmake));
-    CHECK_FALSE(laneOk(damage(lane, "if(transparency_&&gi_)transparency_->setGiSource(gi_.get());", ""), cmake));
+    CHECK_FALSE(laneOk(damage(lane, "if(gi_)transparency_->setGiSource(gi_.get());", ""), cmake));
     CHECK_FALSE(laneOk(lane, damage(cmake, "    src/platform/metal/transparency_passes_gi.cpp\n", "")));
 }
 

@@ -82,9 +82,9 @@ void Engine::loadF16Decals() {
     // F16 closure (rule O7): a bench that creates its decals after setup (decal-clip, decal-appear, decal-mask-appear, decal-toggle with a toggle
     // period) takes the module's per-slot buffers here, not at the update that creates the first row (frame 60 of a clip: 9 GPU allocations
     // inside the measured frames).  The module stays inactive: its first row still activates it, as a counted structure change (syncF16Decals).
-    if (activeBench_ && activeBench_->createsDecalsLate()) decals_->reserve(width, height);
+    if (activeBench_->createsDecalsLate()) decals_->reserve(width, height);
     // F16 ticket 38b1: prewarm the DECALS site handles (requested, never waited for); prepareF16Decals asks isFinal every frame.
-    if (decals_->hasRows() && visibility_) {
+    if (decals_->hasRows()) {
         (void)requestDecalSites(decalGuidesRequested(directLighting_ != nullptr, options_.debugDecalsCorrupt), *visibility_, directLighting_.get(), *pipelines_, *store_);
         // F16 R7 (second review, finding 4): a routed-only scene whose guide appears at run time serves the full-union DECALS producers.
         if (directLighting_) directLighting_->prewarmDecalActivation(*store_);
@@ -106,7 +106,7 @@ void Engine::prepareF16Decals(FrameConstants& constants, u32 slot, u32 renderWid
     // F16 ticket 38b1: the DECALS site handles of the frame (requested, never served here) decide the presence together with 37's kernels.
     const bool requestGuides = decalGuidesRequested(directLighting_ != nullptr, options_.debugDecalsCorrupt);
     bool sitesReady = false;
-    if (decals_->hasRows() && visibility_) sitesReady = requestDecalSites(requestGuides, *visibility_, directLighting_.get(), *pipelines_, *store_);
+    if (decals_->hasRows()) sitesReady = requestDecalSites(requestGuides, *visibility_, directLighting_.get(), *pipelines_, *store_);
     decals_->setSitesReady(sitesReady);
     const u64 events = decals_->allocationEvents();
     decals_->prepareFrame(slot, constants, camera_->getNear(), renderWidth, renderHeight, renderBackingWidth_, renderBackingHeight_, mipBias);
@@ -114,7 +114,7 @@ void Engine::prepareF16Decals(FrameConstants& constants, u32 slot, u32 renderWid
     if (decals_->allocationEvents() != events && recorder_.started()) ++recorder_.scene.structureChanges; // a growth of the mask capacity
     // The sites take the DECALS marker exactly while the pass is present: all or nothing.
     const bool applied = decals_->present();
-    if (visibility_) visibility_->setDecalsApplied(applied);
+    visibility_->setDecalsApplied(applied);
     if (directLighting_) directLighting_->setDecalsApplied(applied && requestGuides);
 }
 
@@ -128,10 +128,10 @@ void Engine::addF16DecalPasses() {
     const bool present = decals_->present();
     if (present) decals_->addToGraph(frameGraph_);
     const rg::BufferRef masks = present ? decals_->masksRef() : rg::BufferRef{};
-    if (visibility_) visibility_->setDecalMasks(masks);
+    visibility_->setDecalMasks(masks);
     if (directLighting_) directLighting_->setDecalMasks(masks);
     const rg::BufferRef rows = present ? decals_->rowsRef() : rg::BufferRef{}; // F16 ticket 41: "Decal rows (resolved)", invalid without the pass
-    if (visibility_) visibility_->setDecalRows(rows);
+    visibility_->setDecalRows(rows);
     if (directLighting_) directLighting_->setDecalRows(rows);
 }
 

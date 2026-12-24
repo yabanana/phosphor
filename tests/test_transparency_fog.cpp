@@ -532,7 +532,7 @@ bool headerDeclaresOk(const std::string& header) {
 bool laneOk(const std::string& lane, const std::string& rawCmake) {
     if (!inOrderOnce(bodyAfter(lane, "voidEngine::initF16Oit(){"),
                      {"transparency_->setSunCsm(true);",
-                      "if(transparency_&&atmosphere_&&options_.fog)transparency_->setFogSource(atmosphere_.get(),"
+                      "if(atmosphere_&&options_.fog)transparency_->setFogSource(atmosphere_.get(),"
                       "options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH);"}))
         return false;
     if (!inOrderOnce(bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){"),

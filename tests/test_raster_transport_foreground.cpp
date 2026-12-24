@@ -713,12 +713,12 @@ TEST_CASE("F16 27b P4: the consumer bit, the serving rule, the read and the bind
     // engine_f16_glass.cpp: the copy handed to the pass, the consumer bit after 35b's line and before setConsumers.
     const std::string glass   = codeOf("src/app/engine_f16_glass.cpp");
     const auto        glassOk = [](const std::string& c) {
-        if (!inOrderOnce(bodyAfter(c, "voidEngine::initF16Glass(){"), {"if(transparency_&&opaquePyramid_)transparency_->setPyramidSource(opaquePyramid_.get());",
-                                                                       "if(transparency_&&depthCopy_)transparency_->setDepthCopySource(depthCopy_.get());"}))
+        if (!inOrderOnce(bodyAfter(c, "voidEngine::initF16Glass(){"), {"if(transparency_){transparency_->setPyramidSource(opaquePyramid_.get());",
+                                                                       "transparency_->setDepthCopySource(depthCopy_.get());"}))
             return false;
         return inOrderOnce(bodyAfter(c, "voidEngine::prepareF16Glass(u32renderWidth,u32renderHeight){"),
                            {"if(particles_&&particles_->softFade())consumers|=OpaqueDepthCopy::SoftParticles;",
-                            "if(store_&&store_->rasterVolumeInstances()>0u)consumers|=OpaqueDepthCopy::RasterVolume;", "depthCopy_->setConsumers(consumers);"});
+                            "if(store_->rasterVolumeInstances()>0u)consumers|=OpaqueDepthCopy::RasterVolume;", "depthCopy_->setConsumers(consumers);"});
     };
     CHECK(glassOk(glass));
 
@@ -754,8 +754,8 @@ TEST_CASE("F16 27b P5: the opaque depth copy's load prewarm") {
         if (countOf(raw, "#include \"platform/metal/opaque_depth_copy.h\"") != 1u) return false;
         return inOrderOnce(
             bodyAfter(c, "voidEngine::loadF16TransparentList(){"),
-            {"if(opaquePyramid_&&transparentKernelsWanted(facts)&&facts.rasterTransportInstances+facts.pendingRasterTransportInstances>0u)opaquePyramid_->prewarm(true);",
-             "if(depthCopy_&&transparentKernelsWanted(facts)&&store_->rasterVolumeInstances()>0u)depthCopy_->prewarm(true);"});
+            {"if(facts.rasterTransportInstances+facts.pendingRasterTransportInstances>0u)opaquePyramid_->prewarm(true);",
+             "if(store_->rasterVolumeInstances()>0u)depthCopy_->prewarm(true);"});
     };
     CHECK(laneOk(lane));
 

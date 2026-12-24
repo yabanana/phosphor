@@ -839,7 +839,7 @@ bool rtParamsHold(const std::string& text) {
 }
 
 bool glassInitHolds(const std::string& text) {
-    const std::string call = "setTransparencyEffective(options_.visibility && options_.transparency)";
+    const std::string call = "setTransparencyEffective(options_.transparency)"; // inside the visibility block
     if (countOf(text, call) != 1u) return false;
     const std::string init = functionText(text, "void Engine::initF16Glass() {");
     return !init.empty() && countOf(init, call) == 1u;

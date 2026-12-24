@@ -265,6 +265,9 @@ private:
         ~Host();
     } host_;
 
+    // Which modules exist follows from the options and holds for the whole run: visibility_ comes with mesh_, depthCopy_ and
+    // opaquePyramid_; shadows_, transparency_ and decals_ need visibility_, directLighting_ needs shadows_, particles_ needs
+    // transparency_.  A graph scenario has none of them.
     std::unique_ptr<MetalContext>        context_;
     std::unique_ptr<PipelineCache>       pipelines_; // F3: every pipeline of the engine
     std::unique_ptr<ShaderReloader>      reloader_;  // F3.6 hot reload (Debug)

@@ -566,11 +566,11 @@ bool traceAndLaneOk(const std::string& rtCode, const std::string& rtHeader, cons
     if (countOf(rtCode, TRACE_HEAD) != 1 || bodyAfter(rtCode, TRACE_HEAD) != TRACE_BODY) return false;
     if (countOf(rtHeader, "voiddeclareTraceReads(rg::PassBuilder&,rg::Stagesstages=rg::StageDispatch)const;") != 1) return false;
     if (!inOrderOnce(bodyAfter(lane, "voidEngine::initF16Oit(){"),
-                     {"if(transparency_)transparency_->setIndexedSource(renderer_.get());",
-                      "if(transparency_&&options_.shadows!=ShadowMode::Off)transparency_->setSunRaySource(rt_.get());"}))
+                     {"transparency_->setIndexedSource(renderer_.get());",
+                      "if(options_.shadows!=ShadowMode::Off)transparency_->setSunRaySource(rt_.get());"}))
         return false;
     return inOrderOnce(bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){"),
-                       {"if(shadows_&&visibility_){", "params.shadowParamsAddress=shadows_->readResources().params;}",
+                       {"if(shadows_){constGPUResolveLightingParams&", "params.shadowParamsAddress=shadows_->readResources().params;}",
                         "params.sunRay=transparency_->sunRay();", "transparency_->prepareFrame(facts,params);"});
 }
 
@@ -660,8 +660,8 @@ TEST_CASE("F16 15a P8: declareTraceReads takes the consumer's stages; the lane s
     CHECK_FALSE(traceAndLaneOk(damage(rtCode, "b.read(impl_->tlas,Usage::ShaderRead,stages);", "b.read(impl_->tlas,Usage::ShaderRead,StageDispatch);"),
                                rtHeader, lane));
     CHECK_FALSE(traceAndLaneOk(rtCode, damage(rtHeader, "rg::Stagesstages=rg::StageDispatch", "rg::Stagesstages=rg::StageFragment"), lane));
-    CHECK_FALSE(traceAndLaneOk(rtCode, rtHeader, damage(lane, "if(transparency_&&options_.shadows!=ShadowMode::Off)transparency_->setSunRaySource(rt_.get());",
-                                                        "if(transparency_)transparency_->setSunRaySource(rt_.get());")));
+    CHECK_FALSE(traceAndLaneOk(rtCode, rtHeader, damage(lane, "if(options_.shadows!=ShadowMode::Off)transparency_->setSunRaySource(rt_.get());",
+                                                        "transparency_->setSunRaySource(rt_.get());")));
     CHECK_FALSE(traceAndLaneOk(rtCode, rtHeader, damage(lane, "params.sunRay=transparency_->sunRay();", "")));
 }
 
@@ -676,8 +676,8 @@ namespace {
 const char* const ICB_DESC_ALLOC = "MTL::IndirectCommandBufferDescriptor*d=MTL::IndirectCommandBufferDescriptor::alloc()->init();";
 const char* const ICB_LAST_LIMIT = "d->setMaxFragmentBufferBindCount(0);";
 const char* const ICB_RT_LINE    = "if(icbRayTracing_)d->setSupportRayTracing(true);";
-const char* const LANE_SUN_RAY   = "if(transparency_&&options_.shadows!=ShadowMode::Off)transparency_->setSunRaySource(rt_.get());";
-const char* const LANE_ICB_RT    = "if(transparency_&&renderer_&&mesh_&&transparency_->sunRay())renderer_->setIcbRayTracing(true);";
+const char* const LANE_SUN_RAY   = "if(options_.shadows!=ShadowMode::Off)transparency_->setSunRaySource(rt_.get());";
+const char* const LANE_ICB_RT    = "if(transparency_->sunRay()){renderer_->setIcbRayTracing(true);";
 const char* const LANE_EARLY_RET = "if(options_.debugImageblock==0)return;";
 const char* const FIRST_BENCH    = "switchTestBench(options_.bench?static_cast<TestBenchType>(*options_.bench):TestBenchType::TorusDemo);";
 const char* const CAPTURE_WAIT   = "if(captures_->pngDue()&&!options_.debugFlexiblePipelines)pipelines_->waitAllFinal();";
@@ -773,16 +773,13 @@ TEST_CASE("F16 15a2 C2: the lane sets the ICB switch once, after the sun-ray sou
     REQUIRE(countOf(lane, LANE_SUN_RAY) == 1);
     CHECK(icbSwitchOk(buffersHeader, sceneHeader, lane, engine));
     // Canaries: the switch set before the source (sunRay() is still false there: never set); set in every run with the module (the
-    // descriptors of runs without the RT pair change); set without the mesh_ term (the draw's precondition dropped); set after the
+    // descriptors of runs without the RT pair change); set after the
     // imageblock early return (only imageblock runs would set it); the setter ignoring its argument; the module initialised after the
     // first scene build (the first ICBs would miss the flag).
     CHECK_FALSE(icbSwitchOk(buffersHeader, sceneHeader,
                             damage(damage(lane, LANE_ICB_RT, ""), LANE_SUN_RAY, std::string(LANE_ICB_RT) + LANE_SUN_RAY), engine));
     CHECK_FALSE(icbSwitchOk(buffersHeader, sceneHeader,
-                            damage(lane, LANE_ICB_RT, "if(transparency_&&renderer_)renderer_->setIcbRayTracing(true);"), engine));
-    CHECK_FALSE(icbSwitchOk(
-        buffersHeader, sceneHeader,
-        damage(lane, LANE_ICB_RT, "if(transparency_&&renderer_&&transparency_->sunRay())renderer_->setIcbRayTracing(true);"), engine));
+                            damage(lane, LANE_ICB_RT, "{renderer_->setIcbRayTracing(true);"), engine));
     CHECK_FALSE(icbSwitchOk(buffersHeader, sceneHeader,
                             damage(damage(lane, LANE_ICB_RT, ""), LANE_EARLY_RET, std::string(LANE_EARLY_RET) + LANE_ICB_RT), engine));
     CHECK_FALSE(icbSwitchOk(damage(buffersHeader, "{icbRayTracing_=on;}", "{icbRayTracing_=true;}"), sceneHeader, lane, engine));

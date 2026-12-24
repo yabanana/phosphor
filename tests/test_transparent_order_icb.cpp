@@ -464,8 +464,7 @@ TEST_CASE("F16 closure OIT5: the Transparency pass executes the order ICB alone 
 
     const std::string engine = codeOf("src/app/engine_f16_oit.cpp");
     const std::string init   = bodyAfter(engine, "voidEngine::initF16Oit(){");
-    CHECK(inOrderOnce(init, {"if(transparency_&&renderer_&&mesh_&&transparency_->sunRay())renderer_->setIcbRayTracing(true);",
-                             "if(transparency_&&mesh_&&transparency_->sunRay())mesh_->setTransparentOrderIcbRayTracing(true);"}));
+    CHECK(inOrderOnce(init, {"if(transparency_->sunRay()){renderer_->setIcbRayTracing(true);mesh_->setTransparentOrderIcbRayTracing(true);}"}));
     // The engine's bound reaches the renderer before the frame's requests (a growth stays in the activation accounting).
     const std::string prepare = bodyAfter(engine, "boolEngine::prepareF16TransparentList(constTransparentListFacts&facts){");
     CHECK(inOrderOnce(prepare, {"mesh_->setTransparentOrderBound(transparentOrderBound(*store_));", "mesh_->requestTransparentKernels(false);"}));
