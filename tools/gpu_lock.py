@@ -10,9 +10,7 @@ holder of tools/heavy_lock.py holds too, and then waits while another GPU proces
 excluding the caller's own process tree (ancestors and descendants).
   blocking=True   waits for the lock and for the processes.
   blocking=False  raises GpuBusy at once when the file is held or such a process runs.
-A second flock below a holder would never succeed, so a nested hold takes none; the wait for other GPU processes still runs.  The
-holder says so in the environment that its children get: `hold()` with PHOSPHOR_GPU_LOCK_HELD=1, `tools/heavy_lock.py run --weight 2`
-with F16_HEAVY_LOCK_WEIGHT=2.
+A second flock below a holder would never succeed, so a nested hold takes none; the wait for other GPU processes still runs.
 
 Test-only variables: F16_GPU_LOCK_PS_FILE (a file whose text replaces the `ps -axo pid=,ppid=,comm=` output) and
 F16_GPU_LOCK_POLL (seconds between process checks, default 5).
@@ -27,6 +25,8 @@ import time
 from pathlib import Path
 
 GPU_PROCESS = re.compile(r"^(phosphor|soc_bench|\w+_spike)$")
+# Either variable in the environment says that an ancestor holds the lock: hold() sets the first, `tools/heavy_lock.py run --weight 2` the other.
+HELD = {"PHOSPHOR_GPU_LOCK_HELD": "1", "F16_HEAVY_LOCK_WEIGHT": "2"}
 
 
 class GpuBusy(RuntimeError):
@@ -88,7 +88,7 @@ def hold(blocking=True):
     poll = float(os.environ.get("F16_GPU_LOCK_POLL", "5"))
     handle = None
     try:
-        if os.environ.get("F16_HEAVY_LOCK_WEIGHT") != "2" and os.environ.get("PHOSPHOR_GPU_LOCK_HELD") != "1":
+        if all(os.environ.get(name) != value for name, value in HELD.items()):
             handle = open(lock_path(), "a+")
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB)

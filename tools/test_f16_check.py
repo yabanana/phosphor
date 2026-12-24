@@ -23,6 +23,7 @@ from unittest import mock
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f16_check  # noqa: E402
+import gpu_lock  # noqa: E402
 
 IDS = [
     "OIT-1", "OIT-2", "OIT-3", "OIT-4", "OIT-5",
@@ -381,12 +382,12 @@ class Commands(Env):
 class Runs(Env):
     def setUp(self):
         super().setUp()
-        # Closure attempt 7 (WP D1, device run of 10.10): these cases test a process that holds no GPU lock yet; the battery runs
-        # f6_check's ctest inside its weight-2 GPU hold, whose F16_HEAVY_LOCK_WEIGHT=2 makes the tools (rightly) skip their own lock.
+        # A process below no holder: CTest itself can run inside a GPU hold (tools/f6_check.sh).
         env = mock.patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop("F16_HEAVY_LOCK_WEIGHT", None)
+        for name in gpu_lock.HELD:
+            os.environ.pop(name, None)
 
     def test_red_state_run_and_evaluate_confirm_red_and_green_exits_1(self):
         out = self.out()

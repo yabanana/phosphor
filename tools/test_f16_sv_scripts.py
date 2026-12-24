@@ -22,6 +22,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 import f16_battery as fb  # noqa: E402
+import gpu_lock  # noqa: E402
 
 SYNC = {"sites": 1, "why": "fixture: every launch carries both flags"}
 
@@ -235,7 +236,8 @@ class F13Runner(unittest.TestCase):
 
     def runner(self, *args, **environment):
         return subprocess.run([sys.executable, str(HERE / "f13_f14_check.py"), "--binary", str(self.binary), *args], capture_output=True, text=True,
-                              cwd=REPO, timeout=120, env={**os.environ, **environment})
+                              cwd=REPO, timeout=120,
+                              env={**{k: v for k, v in os.environ.items() if k not in gpu_lock.HELD}, **environment})
 
     def test_shader_validated_cases_carry_both_flags_and_the_api_pair_neither(self):
         result = self.runner("--out", str(self.dir / "freeze"), "--only", "fog-slicing", "--only", "daynight-r1")

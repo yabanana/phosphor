@@ -169,7 +169,7 @@ def run(args):
     cases = json.loads(pathlib.Path(args.cases).read_text()) if args.cases else CASES
     cache = dict(re.findall(r"^(\w+):\w+=(.*)$", (binary.parent / "CMakeCache.txt").read_text(), re.M))
     source = cache["CMAKE_HOME_DIRECTORY"]
-    modified = git("-C", source, "status", "--porcelain", "--", "src", "shaders", "cmake", "CMakeLists.txt")
+    modified = git("-C", source, "status", "--porcelain", "--", "src", "shaders", "cmake", "tools/variant_gen", "CMakeLists.txt")
     if modified:
         raise Refused(f"no commit has the sources of {binary}: {source} is modified\n{modified}")
     info = {"commit": git("-C", source, "rev-parse", "HEAD"), "build": cache["CMAKE_BUILD_TYPE"],

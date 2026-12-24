@@ -405,7 +405,7 @@ def make_bench_snapshot(folder, name, width, height):
 
 def private_lock(folder):
     """The lock file of the runner under test in `folder`, held by nobody above it."""
-    environment = {k: v for k, v in os.environ.items() if k not in ("F16_HEAVY_LOCK_WEIGHT", "PHOSPHOR_GPU_LOCK_HELD")}
+    environment = {k: v for k, v in os.environ.items() if k not in gpu_lock.HELD}
     ps = pathlib.Path(folder) / "ps.txt"
     ps.write_text("")
     return mock.patch.dict(os.environ, {**environment, "F16_GPU_LOCK_FILE": str(pathlib.Path(folder) / "gpu.lock"), "F16_GPU_LOCK_PS_FILE": str(ps)},

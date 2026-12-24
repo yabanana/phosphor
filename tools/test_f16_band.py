@@ -17,6 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import f16_band  # noqa: E402,F401  (importable module is part of the contract)
+import gpu_lock  # noqa: E402
 
 TOOL = HERE / "f16_band.py"
 REPLICAS = 5
@@ -26,8 +27,7 @@ NO_REVERSE_LINE = "FAIL: schedule-replica-2-not-reversed"
 def child_env(lock_file, ps_file=None, quiet_ps_file=None, weight=None):
     """Explicit child environment: no heavy-lock variables of the caller, a temporary lock file, test process lists."""
     env = dict(os.environ)
-    for key in ("F16_HEAVY_LOCK_WEIGHT", "F16_HEAVY_LOCK_HOLDER", "F16_GPU_LOCK_FILE", "F16_GPU_LOCK_PS_FILE",
-                "F16_QUIET_GATE_PS_FILE"):
+    for key in (*gpu_lock.HELD, "F16_HEAVY_LOCK_HOLDER", "F16_GPU_LOCK_FILE", "F16_GPU_LOCK_PS_FILE", "F16_QUIET_GATE_PS_FILE"):
         env.pop(key, None)
     env["F16_GPU_LOCK_FILE"] = str(lock_file)
     if ps_file is not None:

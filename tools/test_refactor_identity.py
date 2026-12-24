@@ -255,13 +255,13 @@ class Run(Fixture):
         self.assertEqual(json.loads((self.repo / "out/run.json").read_text())["commit"], self.d)
 
     def test_a_modified_tree_is_refused(self):
-        for name in ("src/x", "src/new", "shaders/new", "cmake/new", "CMakeLists.txt"):
+        for name in ("src/x", "src/new", "shaders/new", "cmake/new", "tools/variant_gen/new", "CMakeLists.txt"):
             with self.subTest(name=name):
-                (self.repo / name).parent.mkdir(exist_ok=True)
+                (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
                 (self.repo / name).write_text("modified")
                 refused = self.run_cases()
                 self.git("checkout", "-q", "src")
-                self.git("clean", "-qfd", "src", "shaders", "cmake", "CMakeLists.txt")
+                self.git("clean", "-qfd", "src", "shaders", "cmake", "tools", "CMakeLists.txt")
                 self.assert_exit(2, refused, name.split("/")[0])
                 self.assertFalse((self.repo / "out").exists())
         self.assert_exit(0, self.run_cases())  # captures and other files of the folder are not sources

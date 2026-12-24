@@ -30,6 +30,7 @@ import f16_battery as fb  # noqa: E402
 import f16_check  # noqa: E402
 import f16_o7_shim  # noqa: E402
 import f16_user_presets  # noqa: E402
+import gpu_lock  # noqa: E402
 import gpu_process_watch  # noqa: E402
 
 SHA = "a" * 40
@@ -2678,12 +2679,12 @@ class GpuHold(TmpCase):
 
     def setUp(self):
         super().setUp()
-        # Closure attempt 7 (WP D1, device run of 10.10): these cases test a process that holds no GPU lock yet; the battery runs
-        # f6_check's ctest inside its weight-2 GPU hold, whose F16_HEAVY_LOCK_WEIGHT=2 makes the tools (rightly) skip their own lock.
+        # A process below no holder: CTest itself can run inside a GPU hold (tools/f6_check.sh).
         env = unittest.mock.patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop("F16_HEAVY_LOCK_WEIGHT", None)
+        for name in gpu_lock.HELD:
+            os.environ.pop(name, None)
 
     def heavy(self, holder):
         return ["python3", "-I", f"{REPO}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", f"battery:gpu:{holder}",

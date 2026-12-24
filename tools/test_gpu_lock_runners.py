@@ -67,6 +67,7 @@ RUNNERS = {
     "f15_vertex_color_check.py run {OUT} {BIN}": WAITS,
     "f15_vertex_color_secondary.py --run --binary {BIN} --out {OUT}": WAITS,
     "f15_walk_clip_check.py --run --binary {BIN} --out {OUT}": 4,
+    "f16_battery/patches/run_controls.py --bins {BINS} --out {OUT} --only 28.h": WAITS,
     "f16_check.py --run --only oit-planes-4 --binary {BIN} --out {OUT}": 4,
     "f16_clip_check.py --run --only blend --binary {BIN} --out {OUT}": 4,
     "f16_threadgroup_limits.py {BIN} {OUT}": WAITS,
@@ -110,6 +111,8 @@ class Machine:
         renderer.write_text(f"#!/bin/sh\ntouch '{self.mark}'\necho 'EXIT 9'\nexit 9\n")
         renderer.chmod(0o755)
         (renderer.parent / "CMakeCache.txt").write_text(f"CMAKE_BUILD_TYPE:STRING=Release\nCMAKE_HOME_DIRECTORY:INTERNAL={sources}\n")
+        for control in ("base", "28.h"):
+            (folder / control).symlink_to(renderer.parent)
         gltf, corpus = folder / "scene.gltf", folder / "corpus"
         gltf.write_text("{}")
         for model in ("ToyCar", "ABeautifulGame"):
@@ -120,8 +123,8 @@ class Machine:
         (plans / "plans_0.json").write_text('{"plans": [{"family": "scenario:deferred:x:v1:x"}]}')
         self.log, self.heavy = folder / "runner.log", folder / "heavy"
         self.words = {"{BIN}": str(renderer), "{DIR}": str(renderer.parent), "{OUT}": str(folder / "out"), "{GLTF}": str(gltf),
-                      "{CORPUS}": str(corpus), "{PLANS}": str(plans)}
-        self.env = {k: v for k, v in os.environ.items() if k not in ("F16_HEAVY_LOCK_WEIGHT", "PHOSPHOR_GPU_LOCK_HELD")}
+                      "{CORPUS}": str(corpus), "{PLANS}": str(plans), "{BINS}": str(folder)}
+        self.env = {k: v for k, v in os.environ.items() if k not in gpu_lock.HELD}
         self.env.update(F16_GPU_LOCK_FILE=str(self.lock), F16_GPU_LOCK_PS_FILE=str(self.ps), F16_GPU_LOCK_POLL="0.05",
                         KHRONOS_CORPUS_DIR=str(corpus), TMPDIR=str(folder))
 

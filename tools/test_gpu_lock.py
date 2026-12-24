@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gpu_lock  # noqa: E402
 
 TOOL = Path(__file__).resolve().parent / "gpu_lock.py"
-CLEAN = ("F16_HEAVY_LOCK_WEIGHT", "F16_HEAVY_LOCK_HOLDER", "PHOSPHOR_GPU_LOCK_HELD", "F16_GPU_LOCK_PS_FILE", "F16_GPU_LOCK_FILE")
+CLEAN = (*gpu_lock.HELD, "F16_HEAVY_LOCK_HOLDER", "F16_GPU_LOCK_PS_FILE", "F16_GPU_LOCK_FILE")
 
 
 def clean_env(lockfile, ps_file=None, weight=None):
