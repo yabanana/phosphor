@@ -267,20 +267,19 @@ TEST_CASE("budget: per-pass bytes add up to the graph estimate and to the tiers"
     const CompiledGraph c = compile(d.graph);
     REQUIRE(c.ok);
     const GraphBudget b = analyzeBudget(d.graph, c);
-    const BandwidthReport r = estimateBandwidth(d.graph, c);
-    CHECK(b.totalBytes() == r.totalBytes());
-    u64 sum = 0;
-    for (const PassBytes& p : b.passes) sum += p.total();
-    CHECK(sum == b.totalBytes());
-    CHECK(b.passes.size() == c.order.size());
+    u64 passes = 0, resources = 0;
+    for (const Traffic& t : b.traffic.passes) passes += t.total();
+    for (const Traffic& t : b.traffic.resources) resources += t.total();
+    CHECK(passes == b.traffic.total.total());
+    CHECK(resources == b.traffic.total.total());
     // drawable written once; albedo stored by the group and read by blur.
     const u64 drawable = u64(kW) * kH * 4;
     const u64 albedo   = u64(kW) * kH * 4;
-    CHECK(b.totalWriteBytes == drawable + albedo);
-    CHECK(b.totalReadBytes == albedo);
+    CHECK(b.traffic.total.writeBytes == drawable + albedo);
+    CHECK(b.traffic.total.readBytes == albedo);
     REQUIRE(b.tiers.size() == 4);
     for (const TierBudget& t : b.tiers) {
-        CHECK(t.share == doctest::Approx(double(b.totalBytes()) / (t.tier.gbPerSecond * 1e9 / 60.0)));
+        CHECK(t.share == doctest::Approx(double(b.traffic.total.total()) / (t.tier.gbPerSecond * 1e9 / 60.0)));
     }
 }
 
@@ -316,13 +315,10 @@ TEST_CASE("slc: working sets above the estimate and adjacent reuse candidates") 
     const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
     const GraphBudget b = analyzeBudget(g, c);
-    REQUIRE(b.workingSets.size() == 3);
-    CHECK(b.workingSets[0].total() == 65 * kMiB);
-    CHECK_FALSE(b.workingSets[0].aboveSlc);
-    CHECK(b.workingSets[1].total() == 81 * kMiB);
-    CHECK(b.workingSets[1].aboveSlc);
-    CHECK(b.workingSets[2].total() == 80 * kMiB);
-    CHECK(b.workingSets[2].aboveSlc);
+    CHECK(b.traffic.passes[0].total() == 65 * kMiB);
+    CHECK(b.traffic.passes[1].total() == 81 * kMiB);
+    CHECK(b.traffic.passes[2].total() == 80 * kMiB);
+    CHECK(b.aboveSlc == std::vector<u32>{1, 2});
     // reduce -> shade through the 1 MiB buffer fits; shade -> sink through 80 MiB does not.
     REQUIRE(b.reuse.size() == 1);
     CHECK(g.passes()[b.reuse[0].producer].name == "reduce");
@@ -337,7 +333,7 @@ TEST_CASE("slc: working sets above the estimate and adjacent reuse candidates") 
     huge.slcBytes = 1024 * kMiB;
     const GraphBudget h = analyzeBudget(g, c, huge);
     CHECK(h.reuse.size() == 2);
-    for (const WorkingSet& w : h.workingSets) CHECK_FALSE(w.aboveSlc);
+    CHECK(h.aboveSlc.empty());
     // The printed lines say the SLC size is an estimate.
     bool saw = false;
     for (const std::string& l : budgetSummaryLines(g, b)) saw = saw || (contains(l, "SLC") && contains(l, "ESTIMATE"));
@@ -355,7 +351,6 @@ TEST_CASE("slc: render passes fused in one group are not reuse candidates") {
     CHECK(d.graph.passes()[b.reuse[0].producer].name == "gbuffer");
     CHECK(d.graph.passes()[b.reuse[0].consumer].name == "blur");
     CHECK(d.graph.resources()[b.reuse[0].resource].name == "albedo");
-    CHECK(b.workingSets.size() == 1);
 }
 
 TEST_CASE("dump: lint findings, bytes per pass and budget lines reach the graph") {
@@ -385,8 +380,7 @@ TEST_CASE("budget: the four scenarios at 1 view, 60 fps") {
         const CompiledGraph c = compile(g);
         REQUIRE(c.ok);
         const GraphBudget b = analyzeBudget(g, c);
-        CHECK(b.totalBytes() > 0);
-        CHECK(b.totalBytes() == estimateBandwidth(g, c).totalBytes());
+        CHECK(b.traffic.total.total() > 0);
         for (const TierBudget& t : b.tiers) CHECK_FALSE(t.over); // a 1-view scenario fits every tier
     }
 }

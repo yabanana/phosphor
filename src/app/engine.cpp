@@ -2347,7 +2347,7 @@ void Engine::buildFrameGraph(u32 width, u32 height) {
     if (graphDebug_) graphDebug_->onCompiled(frameGraph_, graphExecutor_->compiled());
     if (scenario_) scenario_->onCompiled(frameGraph_, graphExecutor_->compiled());
     if (asyncProbe_) asyncProbe_->onCompiled(frameGraph_, graphExecutor_->compiled());
-    const BandwidthReport traffic = estimateBandwidth(frameGraph_, graphExecutor_->compiled());
+    const Traffic traffic = estimateBandwidth(frameGraph_, graphExecutor_->compiled()).total;
     {
         const CompiledGraph& c = graphExecutor_->compiled();
         graphReport_.passes       = static_cast<u32>(c.order.size());
@@ -2355,7 +2355,7 @@ void Engine::buildFrameGraph(u32 width, u32 height) {
         graphReport_.memoryless   = static_cast<u32>(std::count(c.memoryless.begin(), c.memoryless.end(), true));
         graphReport_.barrierCount = 0;
         for (const PassBarriers& pb : c.barriers) graphReport_.barrierCount += static_cast<u32>(pb.barriers.size());
-        graphReport_.dramBytes          = traffic.totalBytes();
+        graphReport_.dramBytes          = traffic.total();
         graphReport_.heapBytes          = c.aliasing.heapSize;
         graphReport_.heapUnaliasedBytes = c.aliasing.unaliasedSize;
         graphReport_.maxLiveBytes       = c.aliasing.maxLiveSize;
@@ -2366,9 +2366,9 @@ void Engine::buildFrameGraph(u32 width, u32 height) {
                  static_cast<double>(graphReport_.maxLiveBytes) / (1 << 20), graphReport_.barrierCount);
     }
     LOG_INFO("Render graph %ux%u: estimated DRAM traffic %.2f MiB/frame (read %.2f, write %.2f)", width, height,
-             static_cast<double>(traffic.totalBytes()) / (1 << 20),
-             static_cast<double>(traffic.totalReadBytes) / (1 << 20),
-             static_cast<double>(traffic.totalWriteBytes) / (1 << 20));
+             static_cast<double>(traffic.total()) / (1 << 20),
+             static_cast<double>(traffic.readBytes) / (1 << 20),
+             static_cast<double>(traffic.writeBytes) / (1 << 20));
     if (!options_.dumpGraphPath.empty()) {
         if (writeOutput(options_.dumpGraphPath, dumpGraphviz(frameGraph_, graphExecutor_->compiled())))
             LOG_INFO("Render graph written to %s", options_.dumpGraphPath.c_str());

@@ -200,6 +200,10 @@ struct ResourceNode {
     bool         imported = false;
     u32          importFlags = ImportNone;
     u32          versions = 1; // number of versions created so far (>= 1)
+    /// Estimated bytes of one full copy.
+    [[nodiscard]] u64 estimatedBytes() const {
+        return kind == ResourceKind::Texture ? texture.estimatedBytes() : buffer.size;
+    }
 };
 
 /// OPT-1: work of a pass for the graph cost model (optimizer/cost_model.h),

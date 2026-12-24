@@ -44,7 +44,7 @@ struct TimedUnit {
     u32           lastPosition  = 0;
     bool          fused         = false; // more than one pass in one render group
     std::vector<u32> passes;         // pass indices (RenderGraph::passes()) covered
-    u64           dramBytes     = 0; // estimatePassBandwidth summed over `passes`
+    u64           dramBytes     = 0; // estimateBandwidth summed over `passes`
     // Union of explicitly declared read/write stages of the covered passes.
     // Resource kind and pass name do not imply a stage: tracing an AS at
     // Dispatch stays Dispatch; an AS build/refit carries StageAccelerationStructure.
@@ -68,19 +68,5 @@ struct TimingPlan {
 /// commit-start queries (MetalContext::MAX_FRAME_SUBMISSIONS in the engine).
 /// Culled passes are not covered.
 [[nodiscard]] TimingPlan buildTimingPlan(const RenderGraph& graph, const CompiledGraph& compiled, u32 maxCommits);
-
-/// Estimated DRAM bytes per pass (index = RenderGraph pass index; culled
-/// passes 0).  Same model as estimateBandwidth() (graph_dump.h): attachment
-/// load/store traffic of a render group is charged to the pass that performs
-/// it (loads to the first member that touches the attachment, stores to the
-/// last), memoryless resources cost nothing; shader reads/writes and copies
-/// are charged to their pass.  The per-pass sum equals
-/// estimateBandwidth().totalBytes().
-struct PassTraffic {
-    u64 readBytes  = 0;
-    u64 writeBytes = 0;
-    [[nodiscard]] u64 total() const { return readBytes + writeBytes; }
-};
-[[nodiscard]] std::vector<PassTraffic> estimatePassBandwidth(const RenderGraph& graph, const CompiledGraph& compiled);
 
 } // namespace phosphor::rg

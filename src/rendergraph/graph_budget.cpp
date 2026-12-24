@@ -1,7 +1,5 @@
 #include "rendergraph/graph_budget.h"
 
-#include "rendergraph/timing_plan.h"
-
 #include <algorithm>
 #include <cstdio>
 
@@ -15,11 +13,38 @@ std::string mib(u64 bytes) {
     return buf;
 }
 
-u64 resourceBytes(const ResourceNode& node) {
-    return node.kind == ResourceKind::Texture ? node.texture.estimatedBytes() : node.buffer.size;
-}
-
 } // namespace
+
+BandwidthEstimate estimateBandwidth(const RenderGraph& graph, const CompiledGraph& compiled) {
+    const auto& passes = graph.passes();
+    BandwidthEstimate out;
+    out.passes.resize(passes.size());
+    out.resources.resize(graph.resources().size());
+    const auto move = [&](u32 pass, u32 resource, u64 Traffic::*direction) {
+        const u64 bytes = graph.resources()[resource].estimatedBytes();
+        for (Traffic* t : {&out.passes[pass], &out.resources[resource], &out.total}) t->*direction += bytes;
+    };
+    for (const u32 p : compiled.order) {
+        for (const Access& a : passes[p].accesses()) {
+            if (!isAttachment(a.usage)) move(p, a.resource, isWrite(a.usage) ? &Traffic::writeBytes : &Traffic::readBytes);
+        }
+    }
+    for (const RenderGroup& g : compiled.renderGroups) {
+        for (const AttachmentPlan& a : g.attachments) {
+            const auto attaches = [&](u32 position) {
+                return std::ranges::any_of(passes[compiled.order[position]].accesses(), [&](const Access& x) {
+                    return x.resource == a.resource && isAttachment(x.usage);
+                });
+            };
+            u32 first = g.firstPosition, last = g.lastPosition;
+            while (!attaches(first)) ++first;
+            while (!attaches(last)) --last;
+            if (a.load == LoadAction::Load) move(compiled.order[first], a.resource, &Traffic::readBytes);
+            if (a.store == StoreAction::Store) move(compiled.order[last], a.resource, &Traffic::writeBytes);
+        }
+    }
+    return out;
+}
 
 const std::vector<BandwidthTier>& bandwidthTiers() {
     static const std::vector<BandwidthTier> tiers = {
@@ -50,30 +75,11 @@ TierBudget makeTierBudget(const BandwidthTier& tier, u64 frameBytes, double fps,
 }
 
 GraphBudget analyzeBudget(const RenderGraph& graph, const CompiledGraph& compiled, const BudgetOptions& options) {
-    GraphBudget out;
-    const std::vector<PassTraffic> traffic = estimatePassBandwidth(graph, compiled);
-    for (u32 pos = 0; pos < compiled.order.size(); ++pos) {
-        const u32 p = compiled.order[pos];
-        PassBytes pb;
-        pb.pass       = p;
-        pb.position   = pos;
-        pb.readBytes  = p < traffic.size() ? traffic[p].readBytes : 0;
-        pb.writeBytes = p < traffic.size() ? traffic[p].writeBytes : 0;
-        out.totalReadBytes += pb.readBytes;
-        out.totalWriteBytes += pb.writeBytes;
-        out.passes.push_back(pb);
-    }
-    // OPT-1.7: working set of every compute pass (traffic read + written).
     const auto& passes = graph.passes();
-    for (const PassBytes& pb : out.passes) {
-        if (passes[pb.pass].type != PassType::Compute) continue;
-        WorkingSet w;
-        w.pass       = pb.pass;
-        w.position   = pb.position;
-        w.readBytes  = pb.readBytes;
-        w.writeBytes = pb.writeBytes;
-        w.aboveSlc   = w.total() > options.slcBytes;
-        out.workingSets.push_back(w);
+    GraphBudget out;
+    out.traffic = estimateBandwidth(graph, compiled);
+    for (const u32 p : compiled.order) {
+        if (passes[p].type == PassType::Compute && out.traffic.passes[p].total() > options.slcBytes) out.aboveSlc.push_back(p);
     }
     // Reuse candidates: the pass at position p+1 reads a version written by
     // the work that ends at position p (the pass itself, or any member of the
@@ -82,22 +88,18 @@ GraphBudget analyzeBudget(const RenderGraph& graph, const CompiledGraph& compile
     // would make it free anyway), resource not memoryless and within the SLC.
     for (u32 pos = 0; pos + 1 < compiled.order.size(); ++pos) {
         const u32 cons = compiled.order[pos + 1];
-        const u32 gp = pos < compiled.groupOfPosition.size() ? compiled.groupOfPosition[pos] : ~0u;
-        const u32 gc = pos + 1 < compiled.groupOfPosition.size() ? compiled.groupOfPosition[pos + 1] : ~0u;
-        if (gp != ~0u && gp == gc) continue;
-        u32 first = pos;
-        if (gp != ~0u && gp < compiled.renderGroups.size()) first = compiled.renderGroups[gp].firstPosition;
+        const Lifetime work = compiled.groupSpan(pos);
+        if (work.last > pos) continue;
         std::vector<u32> seen;
-        for (u32 q = pos + 1; q-- > first;) { // newest producer first
+        for (u32 q = pos + 1; q-- > work.first;) { // newest producer first
             const u32 prod = compiled.order[q];
             if (passes[prod].queue != passes[cons].queue) continue;
             for (const Access& w : passes[prod].writes) {
-                if (w.resource >= graph.resources().size()) continue;
-                if (w.resource < compiled.memoryless.size() && compiled.memoryless[w.resource]) continue;
+                if (compiled.memoryless[w.resource]) continue;
                 for (const Access& r : passes[cons].reads) {
                     if (r.resource != w.resource || r.version != w.version) continue;
                     if (std::find(seen.begin(), seen.end(), w.resource) != seen.end()) continue;
-                    const u64 bytes = resourceBytes(graph.resources()[w.resource]);
+                    const u64 bytes = graph.resources()[w.resource].estimatedBytes();
                     if (bytes == 0 || bytes > options.slcBytes) continue;
                     seen.push_back(w.resource);
                     ReuseCandidate rc;
@@ -105,14 +107,14 @@ GraphBudget analyzeBudget(const RenderGraph& graph, const CompiledGraph& compile
                     rc.consumer = cons;
                     rc.resource = w.resource;
                     rc.bytes    = bytes;
-                    rc.consumerFits = out.passes[pos + 1].total() <= options.slcBytes;
+                    rc.consumerFits = out.traffic.passes[cons].total() <= options.slcBytes;
                     out.reuse.push_back(rc);
                 }
             }
         }
     }
     for (const BandwidthTier& t : bandwidthTiers()) {
-        out.tiers.push_back(makeTierBudget(t, out.totalBytes(), options.fps, options.fraction));
+        out.tiers.push_back(makeTierBudget(t, out.traffic.total.total(), options.fps, options.fraction));
     }
     return out;
 }
@@ -120,14 +122,14 @@ GraphBudget analyzeBudget(const RenderGraph& graph, const CompiledGraph& compile
 std::vector<std::string> budgetSummaryLines(const RenderGraph& graph, const GraphBudget& budget,
                                             const BudgetOptions& options) {
     std::vector<std::string> lines;
-    lines.push_back("DRAM estimate per frame: " + mib(budget.totalReadBytes) + " read + " +
-                    mib(budget.totalWriteBytes) + " write = " + mib(budget.totalBytes()) +
+    const Traffic& frame = budget.traffic.total;
+    lines.push_back("DRAM estimate per frame: " + mib(frame.readBytes) + " read + " + mib(frame.writeBytes) +
+                    " write = " + mib(frame.total()) +
                     " (graph estimate, not a hardware counter)");
     for (const TierBudget& t : budget.tiers) lines.push_back(t.line);
     const auto& passes = graph.passes();
-    for (const WorkingSet& w : budget.workingSets) {
-        if (!w.aboveSlc) continue;
-        lines.push_back("SLC: compute pass '" + passes[w.pass].name + "' working set " + mib(w.total()) +
+    for (const u32 p : budget.aboveSlc) {
+        lines.push_back("SLC: compute pass '" + passes[p].name + "' working set " + mib(budget.traffic.passes[p].total()) +
                         " is above the SLC estimate " + mib(options.slcBytes) + " (ESTIMATE from a fit, not documented)");
     }
     for (const ReuseCandidate& r : budget.reuse) {

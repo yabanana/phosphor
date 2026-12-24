@@ -12,8 +12,8 @@ namespace phosphor::rg {
 // compiled graph (O1, S-MEM-1, S-MEM-2).
 //
 // IMPORTANT: every byte count here is an ESTIMATE OF THE GRAPH, derived from
-// the declared accesses and the load/store plan (estimatePassBandwidth): no
-// hardware counter reads it (none exists headless, F4.4).  OPT-1 spike 1
+// the declared accesses and the load/store plan (estimateBandwidth): no
+// hardware counter reads it (none exists headless).  OPT-1 spike 1
 // checked the model against the GPU: measured pass time >= bytes / bandwidth
 // for 69/69 timed units, i.e. the estimate does not under-count enough to
 // beat the DRAM bound.  It is not a measurement of the traffic.
@@ -26,6 +26,24 @@ namespace phosphor::rg {
 // The SLC size (71.4 MiB) is an ESTIMATE from a fit of the B-xx latency/
 // bandwidth curve (docs/soc-model.md), not a documented hardware number.
 // ---------------------------------------------------------------------------
+
+struct Traffic {
+    u64 readBytes  = 0;
+    u64 writeBytes = 0;
+    [[nodiscard]] u64 total() const { return readBytes + writeBytes; }
+};
+
+struct BandwidthEstimate {
+    std::vector<Traffic> passes;    // per RenderGraph pass, culled ones 0
+    std::vector<Traffic> resources; // per resource
+    Traffic              total;     // the sum of either
+};
+
+/// Estimated DRAM traffic of a frame.  An attachment is read when its render
+/// group loads it, by the first member that uses it, and written when the group
+/// stores it, by the last one: Clear, DontCare and tile memory cost nothing.
+/// Every other access moves one full copy.
+[[nodiscard]] BandwidthEstimate estimateBandwidth(const RenderGraph& graph, const CompiledGraph& compiled);
 
 struct BandwidthTier {
     std::string name;
@@ -47,14 +65,6 @@ struct BudgetOptions {
     u64    slcBytes = kSlcEstimateBytes;
 };
 
-struct PassBytes {
-    u32 pass     = 0;      // RenderGraph pass index
-    u32 position = ~0u;    // execution position
-    u64 readBytes  = 0;
-    u64 writeBytes = 0;
-    [[nodiscard]] u64 total() const { return readBytes + writeBytes; }
-};
-
 struct TierBudget {
     BandwidthTier tier;
     double fps         = 60.0;
@@ -64,16 +74,6 @@ struct TierBudget {
     bool   over        = false;
     /// One readable line, always ending with the measured / external flag.
     std::string line;
-};
-
-/// A compute pass and the data it touches (traffic read + written).
-struct WorkingSet {
-    u32  pass       = 0;
-    u32  position   = 0;
-    u64  readBytes  = 0;
-    u64  writeBytes = 0;
-    bool aboveSlc   = false; // readBytes + writeBytes > SLC estimate
-    [[nodiscard]] u64 total() const { return readBytes + writeBytes; }
 };
 
 /// Producer -> consumer of the same resource version, adjacent in execution
@@ -89,12 +89,9 @@ struct ReuseCandidate {
 };
 
 struct GraphBudget {
-    std::vector<PassBytes>     passes;       // live passes, execution order
-    u64 totalReadBytes  = 0;
-    u64 totalWriteBytes = 0;
-    [[nodiscard]] u64 totalBytes() const { return totalReadBytes + totalWriteBytes; }
-    std::vector<TierBudget>    tiers;        // one per bandwidthTiers()
-    std::vector<WorkingSet>    workingSets;  // compute passes, execution order
+    BandwidthEstimate           traffic;
+    std::vector<TierBudget>     tiers;    // one per bandwidthTiers()
+    std::vector<u32>            aboveSlc; // compute passes that move more than the SLC estimate, execution order
     std::vector<ReuseCandidate> reuse;
 };
 
