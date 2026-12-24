@@ -10,7 +10,9 @@
 #include <tiny_gltf.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
 #include <string>
 
 using namespace phosphor;
@@ -233,13 +235,33 @@ TEST_CASE("rf.14.invalid-ior") {
     CHECK(ior("0").description.specular->ior == 0.0f);
     CHECK(ior("1").description.specular->ior == 1.0f);
 
-    for (const char* bad : {"0", "0.5"}) {
+    for (const char* bad : {"0", "0.5", "1e39"}) {
         CAPTURE(bad);
         const auto p = parseOne(withExt("KHR_materials_iridescence",
                                         (std::string(R"({"iridescenceIor":)") + bad + "}").c_str()));
         CHECK(p.description.iridescence->ior == 1.3f);
         CHECK(anyWarning(p, "iridescence.ior"));
     }
+    CHECK(parseOne(withExt("KHR_materials_iridescence", R"({"iridescenceIor":1})")).description.iridescence->ior == 1.0f);
+}
+
+TEST_CASE("rf.14.infinite: a value with only a lower bound must still be finite") {
+    // 1e39 is infinite as a float.
+    for (const auto& [extension, key, name] : {std::array{"KHR_materials_iridescence", "iridescenceThicknessMinimum", "iridescence.thicknessMin"},
+                                               std::array{"KHR_materials_iridescence", "iridescenceThicknessMaximum", "iridescence.thicknessMax"},
+                                               std::array{"KHR_materials_volume", "thicknessFactor", "volume.thickness"}}) {
+        CAPTURE(key);
+        const auto p = parseOne(withExt(extension, std::string("{\"") + key + "\":1e39}"));
+        CHECK(anyWarning(p, std::string(name) + " is not finite"));
+    }
+    MaterialDescription d;
+    CHECK(validate(d).empty());
+    d.base.emissive[1] = std::numeric_limits<float>::infinity();
+    REQUIRE(validate(d).size() == 1);
+    CHECK(validate(d)[0] == "base.emissive is not finite");
+    d.base.emissive[1] = -1.0f;
+    REQUIRE(validate(d).size() == 1);
+    CHECK(validate(d)[0].find("base.emissive -1") == 0);
 }
 
 TEST_CASE("glTF materials: KHR_materials_iridescence") {
