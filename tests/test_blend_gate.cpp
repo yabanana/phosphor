@@ -1412,7 +1412,7 @@ bool unacquiredHolds(const std::string& engine) {
                "if(store_->stats().hasGpuWork())store_->requestFullUpload();if(recorder_.started()){++recorder_.scene.unacquiredFrames;"
                "if(store_->stats().ownStructure)++recorder_.scene.structureChanges;}"
                "if(rtProxyTransition_)rtProxyTransition_->noteUnacquired();"
-               "if(particles_)particles_->dropUnsubmittedSync();pool->release();returnfalse;";
+               "if(particles_)particles_->dropUnsubmittedSync();pool->release();returnstd::nullopt;";
 }
 
 } // namespace

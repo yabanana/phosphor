@@ -210,24 +210,30 @@ private:
     void bindF16Decals();
     /// Adds the "Decal tile mask" pass (and the snapshot with --debug-decals) to the frame graph while present (R20); called from declareFrameGraph.
     void addF16DecalPasses();
-    /// The counter of the slot's previous frame (tiles_touched_last).
-    void consumeF16Decals(u32 slot);
+    /// The counter of the slot's previous frame (tiles_touched_last); `overflowed`: it was measured and its meshlet lists overflowed.
+    void consumeF16Decals(u32 slot, bool overflowed);
     /// The seven run totals of the decals report object.
     void fillF16DecalReport(DecalsReport& report) const;
     // F16 section: decals end
-    /// Simulate and render one frame; false if nothing was presented.
-    bool frame(float dt);
+    /// What one presented frame reports to the iteration that produced it.
+    struct FrameCost {
+        std::chrono::steady_clock::duration wait; // blocked on the frame slot and the drawable
+        float graphCompileMs;
+    };
+    /// Simulate and render one frame; nothing if none was presented.
+    [[nodiscard]] std::optional<FrameCost> frame(float dt);
     /// One iteration of the main loop; false when the run is over.
     bool step();
     /// Describe the frame as a render graph and compile it; only when the
     /// graph key changes (resize, UI or capture toggled).
     void buildFrameGraph(u32 width, u32 height);
-    /// The texture --capture-linear-signal reads; throws on a capture frame whose producer is absent.
-    [[nodiscard]] rg::TextureRef captureSource() const;
+    /// The texture --capture-linear-signal reads; throws on a capture frame whose producer is absent.  `opaque`: the colour before the
+    /// transparent work, which the visibility renderer no longer names.
+    [[nodiscard]] rg::TextureRef captureSource(rg::TextureRef opaque) const;
     /// Declare every pass of the frame graph (reset first); no compilation.
     void declareFrameGraph(u32 width, u32 height);
     void drawUi();
-    void recordBenchmarkFrame(float dt, float cpuMs, float waitMs);
+    void recordBenchmarkFrame(const FrameRecord& record);
     /// Hand a hot-reloaded shader library to the pipeline cache (frame start).
     void pollShaderReload();
     /// Path of the pipeline archive to load ("" = none), from the options.
@@ -267,7 +273,6 @@ private:
     std::unique_ptr<AccelerationStructures> rt_;
     std::unique_ptr<RtProxyTransitionCheck> rtProxyTransition_;
     std::unique_ptr<RtVisibilityChecker> rtVisibility_;
-    std::vector<GPUVertex> rtDeformedVertices_;
     std::array<GPURtCounters, METAL_FRAMES_IN_FLIGHT> rtCounters_{}; // per slot, of its last completed frame
     std::unique_ptr<VisibilityRenderer> visibility_;
     std::unique_ptr<ShadowPasses> shadows_;
@@ -283,13 +288,11 @@ private:
     /// pyramid's request, presence and level parameters at the logical render size renderWidth x renderHeight.
     void prepareF16Glass(u32 renderWidth, u32 renderHeight);
     /// Adds the glass lane's passes, first in the F16 block of declareFrameGraph; `meshletDepth` is the depth version returned by
-    /// MeshRenderer::addRasterPasses (the source of --debug-opaque-depth-corrupt meshlet-depth).  Ticket 23: then the opaque colour
-    /// pyramid of the colour at that point (kept in opaqueColour_ for the capture signal opaque).
+    /// MeshRenderer::addRasterPasses (the source of --debug-opaque-depth-corrupt meshlet-depth).  Then the pyramid of the opaque colour.
     void addF16GlassPasses(rg::TextureRef meshletDepth);
     void fillF16GlassReport(BenchReport& report) const;
     std::unique_ptr<OpaqueDepthCopy> depthCopy_; // the opaque depth copy (ticket 23b, single owner, directive A8)
     std::unique_ptr<OpaquePyramid> opaquePyramid_; // the opaque colour pyramid (ticket 23, single owner)
-    rg::TextureRef opaqueColour_; // the colour the pyramid reads (capture signal opaque), set by addF16GlassPasses
     // F16 section: glass end
     GiLightingEpoch surfaceLightingEpoch_;
     u64 surfaceGeometryEpoch_=1,surfaceMaterialEpoch_=1,surfaceSignalEpoch_=1;
@@ -341,8 +344,6 @@ private:
     std::unique_ptr<SceneStore> store_;       // F5.1 CPU mirror of the GPU scene
     std::vector<GPULight>       lights_;      // extracted every frame (few)
     double                      sceneTime_ = 0.0; // simulated seconds since the bench started (motion)
-    std::array<float, SCENE_MOTION_CLASSES * 2> motionSinCos_{};
-    GPUCullParams               cullParams_{};
     std::unique_ptr<Camera>     camera_;
     std::unique_ptr<Input>      input_;
     std::unique_ptr<Timer>      timer_;
@@ -360,8 +361,6 @@ private:
     u32                      droppedBefore_   = ~0u; // --debug-drop-drawable: the produced frame whose drop iteration ran
     u64                      reacquireFulls_  = 0;   // whole-mirror uploads after an unacquired iteration (paced log, exit count)
     u32                      ignoredInputEvents_ = 0; // benchmark mode ignores input
-    // CPU time spent blocked in beginFrame() (slot + drawable waits).
-    std::chrono::steady_clock::duration frameWait_{};
     std::array<u64, 3> slotFrame_{~0ull, ~0ull, ~0ull}; // frame index last submitted per slot
     GPUSceneCounters lastCounters_{};
     u32  lastCpuCommands_  = 0;
@@ -381,10 +380,8 @@ private:
     u32 shaderGeneration_ = ~u32{0};
     HiZHistory &history() { return histories_[currentView_]; }
     const HiZHistory &history() const { return histories_[currentView_]; }
-    GPUMeshletCounters lastMeshletCounters_{};
 
     // F3 hitch measurement: per-frame records and bench-switch phases.
-    float                       graphCompileMs_ = 0.0f; // F16.46 (6.38c.d1): buildFrameGraph time of the frame being produced
     std::optional<SwitchRecord> pendingSwitch_;         // until the frame that shows it is recorded
     /// The pipeline counters when the iteration started, or the one that performed the pending switch.
     struct PipelineCosts {
@@ -393,7 +390,6 @@ private:
     } costsBefore_;
     bool                        classManifestExported_ = false; // --export-class-manifest (F15.2): written once, after the first scene sync
     std::chrono::steady_clock::time_point launch_;
-    float eventPumpMs_ = 0.0f;
     bool                        neverArrivesLogged_ = false; // F16.46 (WP UNION) review round 4 (R4-2): once per episode
     float                       startupPipelinesMs_ = 0.0f;
     bool                        hotReloadRequested_ = false; // --debug-hot-reload issued

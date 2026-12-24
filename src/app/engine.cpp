@@ -592,7 +592,7 @@ bool Engine::step() {
     }
     const Clock::time_point start = Clock::now();
     recorder_.frameFlags = 0;
-    graphCompileMs_ = 0.0f;
+    float eventMs = 0.0f;
     if (!pendingSwitch_)
         costsBefore_ = {pipelines_->stats().requests, pipelines_->requestMs(), pipelines_->stats().renderThreadCompileMs};
     {
@@ -604,7 +604,7 @@ bool Engine::step() {
         const auto eventsStart = Clock::now();
         processEvents();
         eventPool->release();
-        eventPumpMs_ = toMs(Clock::now() - eventsStart);
+        eventMs = toMs(Clock::now() - eventsStart);
     }
     if (!running_) return false;
 
@@ -617,9 +617,9 @@ bool Engine::step() {
     timer_->tick();
     const float measuredDt = timer_->getDeltaTime();
     const float simDt = options_.fixedTimestep ? 1.0f / 60.0f : measuredDt;
-    const bool presented = frame(simDt);
+    const std::optional<FrameCost> cost = frame(simDt);
     input_->resetMotion();
-    if (!presented) return running_;
+    if (!cost) return running_;
     ++presentedFrames_;
     ++framesOnBench_;
     if (options_.simulatePressure) {
@@ -642,7 +642,14 @@ bool Engine::step() {
             pendingBench_ = static_cast<TestBenchType>((static_cast<int>(currentBench_) + 1) % testBenchCount());
         }
     }
-    if (options_.benchmark()) recordBenchmarkFrame(measuredDt, toMs(Clock::now() - start - frameWait_), toMs(frameWait_));
+    if (options_.benchmark()) {
+        recordBenchmarkFrame({.bench          = static_cast<u32>(currentBench_),
+                              .frameMs        = measuredDt * 1000.0f,
+                              .cpuMs          = toMs(Clock::now() - start - cost->wait),
+                              .waitMs         = toMs(cost->wait),
+                              .eventMs        = eventMs,
+                              .graphCompileMs = cost->graphCompileMs});
+    }
     if (options_.debugFrameDelayMs) std::this_thread::sleep_for(std::chrono::milliseconds(options_.debugFrameDelayMs));
     if (options_.debugCompileStorm && recorder_.frameCount() == 60) {
         // F3.1 spike: 42 background compiles while frames are measured.
@@ -690,18 +697,11 @@ void Engine::beginMeasurement(u64 firstFrame) {
     recorder_.begin(firstFrame, options_.frames, switches, start, heapUsage);
 }
 
-void Engine::recordBenchmarkFrame(float dt, float cpuMs, float waitMs) {
+void Engine::recordBenchmarkFrame(const FrameRecord& record) {
     if (presentedFrames_ == options_.warmup) {
         // GPU times are recorded from the next submitted frame on.
         beginMeasurement(context_->frameIndex());
     } else if (presentedFrames_ > options_.warmup) {
-        FrameRecord record;
-        record.bench   = static_cast<u32>(currentBench_);
-        record.frameMs = dt * 1000.0f;
-        record.cpuMs   = cpuMs;
-        record.eventMs = eventPumpMs_;
-        record.waitMs  = waitMs;
-        record.graphCompileMs = graphCompileMs_;
         if (pendingSwitch_) {
             const pipe::PipelineStats& ps = pipelines_->stats();
             pendingSwitch_->pipelinesRequested    = ps.requests - costsBefore_.requests;
@@ -1163,12 +1163,6 @@ void Engine::switchTestBench(TestBenchType type) {
         const u32 reserveWidth = scaledRenderExtent(context_->width(), scale), reserveHeight = scaledRenderExtent(context_->height(), scale);
         if (reserveWidth <= MAX_RENDER_DIMENSION && reserveHeight <= MAX_RENDER_DIMENSION) captures_->reserveLinear(reserveWidth, reserveHeight);
     }
-    if (options_.debugRtDeform && gpuScene_->getMeshCount()) {
-        const u32 first = gpuScene_->meshInfos()[0].vertexOffset;
-        const u32 end = gpuScene_->getMeshCount() > 1 ? gpuScene_->meshInfos()[1].vertexOffset
-                                                     : static_cast<u32>(gpuScene_->vertices().size());
-        rtDeformedVertices_.assign(gpuScene_->vertices().begin() + first, gpuScene_->vertices().begin() + end);
-    }
     sceneTime_ = 0.0;
     const Clock::time_point t4 = Clock::now();
     // The previous bench's resources are unused now: free their heap ranges
@@ -1286,7 +1280,7 @@ void Engine::aimCamera(const CameraSetup& setup) {
     }
 }
 
-bool Engine::frame(float dt) {
+std::optional<Engine::FrameCost> Engine::frame(float dt) {
     NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
     // Quality reference: reconstruct one fixed scene for a complete jitter
     // cycle, with no history from a different logical scene frame.
@@ -1470,7 +1464,7 @@ bool Engine::frame(float dt) {
     MetalContext::Frame frame;
     const Clock::time_point waitStart = Clock::now();
     const bool acquired = !debugDropDrawable() && context_->beginFrame(frame);
-    frameWait_ = Clock::now() - waitStart;
+    const Clock::duration wait = Clock::now() - waitStart;
     if (!acquired) {
         // F16 closure (OIT5, third review item 1): this iteration's scene sync never reaches the GPU and the next sync clears its
         // deltas, so the next sync sends the whole mirror (one-off: scene.forced_full_uploads and its bytes, no structure change).
@@ -1486,7 +1480,7 @@ bool Engine::frame(float dt) {
         // rebuilt and uploaded whole every frame.)
         if (particles_) particles_->dropUnsubmittedSync();
         pool->release();
-        return false;
+        return std::nullopt;
     }
     pipelines_->setFrame(frame.index); // the frame of report pipelines.lastFallbackFrame (closure attempt 7, WP EXCL)
     // F5: the slot's previous frame has completed: its scene counters.
@@ -1587,22 +1581,21 @@ bool Engine::frame(float dt) {
     captures_->schedule(presentedFrames_);
 
     // F5.2/F5.5: the motion table of this frame and the cull parameters.
-    motionSinCosTable(sceneTime_, motionSinCos_.data());
-    {
-        u32 flags = CULL_FLAG_FRUSTUM;
-        if (options_.cullDistance > 0.0f) flags |= CULL_FLAG_DISTANCE;
-        if (options_.cullMinPixels > 0.0f) flags |= CULL_FLAG_SIZE;
-        cullParams_ = makeCullParams(projected, camera_->getProjection()[1][1], renderHeight, camPos,
-                                     camera_->getFront(), camera_->getNear(), flags, options_.cullDistance,
-                                     options_.cullMinPixels, store_->slotCapacity());
-    }
+    std::array<float, SCENE_MOTION_CLASSES * 2> motionSinCos;
+    motionSinCosTable(sceneTime_, motionSinCos.data());
+    u32 cullFlags = CULL_FLAG_FRUSTUM;
+    if (options_.cullDistance > 0.0f) cullFlags |= CULL_FLAG_DISTANCE;
+    if (options_.cullMinPixels > 0.0f) cullFlags |= CULL_FLAG_SIZE;
+    const GPUCullParams cullParams = makeCullParams(projected, camera_->getProjection()[1][1], renderHeight, camPos,
+                                                    camera_->getFront(), camera_->getNear(), cullFlags, options_.cullDistance,
+                                                    options_.cullMinPixels, store_->slotCapacity());
     SceneRenderer::FrameParams sceneParams;
     sceneParams.slot         = frame.slot;
     sceneParams.width = renderWidth;
     sceneParams.height = renderHeight;
     sceneParams.mode         = options_.gpuDriven;
-    sceneParams.cull         = cullParams_;
-    sceneParams.motionSinCos = motionSinCos_.data();
+    sceneParams.cull         = cullParams;
+    sceneParams.motionSinCos = motionSinCos.data();
     sceneParams.corrupt      = checkScene ? options_.debugGpuSceneCorrupt : SceneCorruption::None;
     // Bench switch or capacity growth (prepareFrame may reallocate): staged
     // before the graph so a recompilation sees the new capacities.
@@ -1628,7 +1621,7 @@ bool Engine::frame(float dt) {
         mp.allocationHeight = renderBackingHeight_;
         mp.viewIndex = currentView_;
         std::memcpy(mp.cull.viewProj, &projected[0][0], sizeof(mp.cull.viewProj));
-        std::memcpy(mp.cull.planes, cullParams_.planes, sizeof(mp.cull.planes));
+        std::memcpy(mp.cull.planes, cullParams.planes, sizeof(mp.cull.planes));
         mp.cull.cameraPosition[0] = camPos.x;
         mp.cull.cameraPosition[1] = camPos.y;
         mp.cull.cameraPosition[2] = camPos.z;
@@ -1686,14 +1679,14 @@ bool Engine::frame(float dt) {
             constants.exposure, constants.debugMode, temporal, constants);
     const bool rtCheckFrame = rt_ && options_.debugRt > 0 && (presentedFrames_ + 1) % options_.debugRt == 0;
     if (rt_) {
-        if (options_.debugRtDeform && framesOnBench_ >= 8 && !rtDeformedVertices_.empty()) {
-            const auto first = gpuScene_->meshInfos()[0].vertexOffset;
-            for (size_t i = 0; i < rtDeformedVertices_.size(); ++i) {
-                auto vertex = gpuScene_->vertices()[first + i];
+        if (options_.debugRtDeform && framesOnBench_ >= 8 && gpuScene_->getMeshCount() > 0) {
+            const auto& vertices = gpuScene_->vertices();
+            const size_t first = gpuScene_->meshInfos()[0].vertexOffset;
+            const size_t end = gpuScene_->getMeshCount() > 1 ? gpuScene_->meshInfos()[1].vertexOffset : vertices.size();
+            std::vector<GPUVertex> deformed(vertices.begin() + first, vertices.begin() + end);
+            for (GPUVertex& vertex : deformed)
                 vertex.py += 0.08f * std::sin(vertex.px * 3.0f + static_cast<float>(frame.index) * 0.13f);
-                rtDeformedVertices_[i] = vertex;
-            }
-            rt_->updateVertices(0, rtDeformedVertices_, (framesOnBench_ % 16) == 0);
+            rt_->updateVertices(0, deformed, (framesOnBench_ % 16) == 0);
         }
         AccelerationStructures::FrameParams rp;
         rp.slot = frame.slot;
@@ -1717,7 +1710,7 @@ bool Engine::frame(float dt) {
         ShadowPasses::Frame sf;sf.slot=frame.slot;sf.index=frame.index;sf.view=currentView_;sf.scene=sceneEpoch_;
         sf.width=renderWidth;sf.height=renderHeight;sf.backingWidth=renderBackingWidth_;sf.backingHeight=renderBackingHeight_;
         sf.cut=viewCameraCut;sf.explicitCut=explicitCut;sf.reset=(options_.historyResetEvery && presentedFrames_%options_.historyResetEvery==0) || (atmosphere_&&atmosphere_->clockReset());
-        sf.motionSinCos=motionSinCos_;sf.motionSinCosValid=true;
+        sf.motionSinCos=motionSinCos;sf.motionSinCosValid=true;
         sf.constants=constants;sf.nearPlane=camera_->getNear();std::memcpy(sf.unjitteredVP,&unjittered[0][0],64);
         sf.jitterPixels={temporal.jitter[0],temporal.jitter[1]};
         shadows_->prepareFrame(*store_,lights_,sf);
@@ -1824,6 +1817,7 @@ bool Engine::frame(float dt) {
         .transparencyResources = transparency_ ? transparency_->version() : 0,
     };
 #pragma clang diagnostic pop
+    float graphCompileMs = 0.0f;
     if (!(key == graphKey_) || !graphExecutor_->valid()) {
         recorder_.frameFlags |= FrameGraphCompile;
         if (key.width != graphKey_.width || key.height != graphKey_.height) recorder_.frameFlags |= FrameResize;
@@ -1837,7 +1831,7 @@ bool Engine::frame(float dt) {
         graphKey_ = key;
         const Clock::time_point compileStart = Clock::now();
         buildFrameGraph(width, height);
-        graphCompileMs_ += std::chrono::duration<float, std::milli>(Clock::now() - compileStart).count(); // F16.46 (6.38c.d1)
+        graphCompileMs = toMs(Clock::now() - compileStart);
     }
 
     // Captures are deterministic: the captured frame draws with the final
@@ -1916,8 +1910,8 @@ bool Engine::frame(float dt) {
                            .rt = rtCheckFrame,
                            .lobeGuide = lobeGuideCheckFrame,
                            .reflections = graphKey_.reflectionReady,
-                           .cull = cullParams_,
-                           .motionSinCos = motionSinCos_.data()};
+                           .cull = cullParams,
+                           .motionSinCos = motionSinCos.data()};
     if (!checks_->submitted(observation, check)) exitCode_ = 1;
     if (post_)
         post_->finishFrame(&unjittered[0][0]);
@@ -1940,7 +1934,7 @@ bool Engine::frame(float dt) {
         std::fflush(stdout);
     }
     pool->release();
-    return true;
+    return FrameCost{.wait = wait, .graphCompileMs = graphCompileMs};
 }
 
 void Engine::onFrameTimes(const GpuTimestamps::Resolved& r) {
@@ -2058,12 +2052,12 @@ void Engine::onSceneCounters(u32 slot) {
     captures_->slotCompleted(slot);
     if (!checks_->slotCompleted(slot)) exitCode_ = 1;
     lastCounters_ = renderer_->counters(slot);
+    bool overflowed = false; // the meshlet lists of a measured frame
     if (mesh_) {
-        lastMeshletCounters_ = mesh_->counters(slot);
         mesh_->consumeTransparentOrder(slot); // F16 ticket 11: transparency.unsorted_frames_total
         mesh_->consumeTransparentCap(slot); // F16 ticket 12: transparency.triangles_last, capped_*
         if (measured) {
-            const GPUMeshletCounters& c = lastMeshletCounters_;
+            const GPUMeshletCounters c = mesh_->counters(slot);
             BenchmarkRecorder::MeshletSamples& ms = recorder_.meshlets;
             ms.candidates.push_back(static_cast<float>(c.candidates));
             ms.drawnA.push_back(static_cast<float>(c.drawnA));
@@ -2076,7 +2070,8 @@ void Engine::onSceneCounters(u32 slot) {
             // Without the triangle cull every triangle of a drawn meshlet is emitted.
             ms.emitted.push_back(static_cast<float>(options_.meshletTriangleCull ? c.emitted : c.primitivesA + c.primitivesB));
             ms.sizeCulled.push_back(static_cast<float>(c.sizeCulled));
-            if (c.overflow) ++ms.overflowFrames;
+            overflowed = c.overflow != 0u;
+            if (overflowed) ++ms.overflowFrames;
         }
     }
     if (measured) {
@@ -2098,7 +2093,7 @@ void Engine::onSceneCounters(u32 slot) {
         }
     }
     consumeF16Particles(slot); // F16 ticket 31a: the slot's frame has completed
-    consumeF16Decals(slot); // F16 ticket 37: the slot's counter (tiles_touched_last)
+    consumeF16Decals(slot, overflowed);
     consumeF16Transparency(slot); // F16 ticket 10: the slot's covered / overflow pixel counts
     slotFrame_[slot] = ~0ull;
 }
@@ -2182,10 +2177,11 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
             visibility_->addResolve(frameGraph_, color, shadows_?shadows_->depth():depth);
             if(graphKey_.reflectionReady){reflections_->setSubsurfaceGain(visibility_->subsurfaceGain());visibility_->replaceColor(reflections_->addToGraph(frameGraph_,visibility_->color(),visibility_->depth()));}
             if(atmosphere_)visibility_->replaceColor(atmosphere_->addToGraph(frameGraph_,visibility_->color(),visibility_->depth()));
+            const rg::TextureRef opaque = visibility_->color();
             addF16GlassPasses(depth); // F16 ticket 23b: first in the F16 block (the opaque depth copy)
             addF16ParticlePasses(); // F16 ticket 31a: after the atmosphere (23b's "Opaque depth copy" goes before this line), before the reconstruction
             addF16TransparencyPasses(); // F16 ticket 09a: after the particle passes, before the reconstruction
-            if(captures_->writesLinear())captures_->addLinearToGraph(frameGraph_,captureSource());
+            if(captures_->writesLinear())captures_->addLinearToGraph(frameGraph_,captureSource(opaque));
             color = post_ ? post_->addToGraph(frameGraph_, *visibility_, drawableRef_, graphKey_.outputFormat)
                           : visibility_->addPresent(frameGraph_, drawableRef_);
             visibility_->addChecks(frameGraph_,post_?post_->exposureInput():visibility_->color());
@@ -2255,7 +2251,7 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
     }
 }
 
-rg::TextureRef Engine::captureSource() const {
+rg::TextureRef Engine::captureSource(rg::TextureRef opaque) const {
     // An absent producer leaves the reference invalid, which LinearCapture accepts on a frame that does not capture.
     const u32 id = options_.captureLinearSignal;
     const auto produced = [this, id](rg::TextureRef ref, const char* absent) {
@@ -2278,7 +2274,7 @@ rg::TextureRef Engine::captureSource() const {
     case CAPTURE_SIGNAL_SPECULAR_FILTERED:         return reflections_->filteredSpecular();
     case CAPTURE_SIGNAL_CLOUD_TRANSMITTANCE:       return atmosphere_->readResources().cloudTransmittance;
     case CAPTURE_SIGNAL_REACTIVE:                  return visibility_->reactiveMask();
-    case CAPTURE_SIGNAL_OPAQUE:                    return opaqueColour_; // the colour the pyramid reads, on every visibility frame
+    case CAPTURE_SIGNAL_OPAQUE:                    return opaque; // the colour the pyramid reads, on every visibility frame
     case CAPTURE_SIGNAL_OPAQUE_PYRAMID:
         return produced(opaquePyramid_ ? opaquePyramid_->texture() : rg::TextureRef{}, "the opaque colour pyramid");
     case CAPTURE_SIGNAL_OPAQUE_DEPTH:

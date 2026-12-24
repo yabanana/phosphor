@@ -1270,7 +1270,7 @@ TEST_CASE("F16 11 P4: the unsorted flag reaches the cull parameters only on a fr
 TEST_CASE("F16 11 P5: the engine hooks") {
     const std::string code = codeOf("src/app/engine.cpp");
     const std::string flagLine = "mp.transparentList=prepareF16TransparentList(transparent);mp.transparentUnsorted=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_UNSORTED;mesh_->requestCheckReadback(meshletCheckFrame);";
-    const std::string consumeLine = "lastMeshletCounters_=mesh_->counters(slot);mesh_->consumeTransparentOrder(slot);";
+    const std::string consumeLine = "if(mesh_){mesh_->consumeTransparentOrder(slot);";
     const std::string reportLine = "fillF16OitReport(report);if(mesh_)report.transparency.unsortedFramesTotal=mesh_->transparentUnsortedFrames();fillF16ParticleReport(report.particles);";
     CHECK(countOf(code, flagLine) == 1u);
     CHECK(countOf(code, consumeLine) == 1u);

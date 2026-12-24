@@ -923,7 +923,7 @@ namespace {
 
 bool hooksCodeOk(const std::string& engine, const std::string& lane) {
     if (countOf(engine, "bindF16Decals();bindF16Transparency(frame.slot);") != 1) return false;
-    if (countOf(engine, "consumeF16Decals(slot);consumeF16Transparency(slot);") != 1) return false;
+    if (countOf(engine, "consumeF16Decals(slot,overflowed);consumeF16Transparency(slot);") != 1) return false;
     if (!inOrderOnce(engine, {"prepareF16Transparency(transparent,toggled,renderWidth,renderHeight,temporal.mipBias);", "bindF16Transparency(frame.slot);",
                               "graphExecutor_->execute(frame);"}))
         return false;
@@ -941,5 +941,5 @@ TEST_CASE("F16 10 P5: the hooks and the lane") {
                                        "prepareF16Transparency(transparent,toggled,renderWidth,renderHeight,temporal.mipBias);",
                                        "bindF16Transparency(frame.slot);prepareF16Transparency(transparent,toggled,renderWidth,renderHeight,temporal.mipBias);");
     CHECK_FALSE(hooksCodeOk(earlier, lane));
-    CHECK_FALSE(hooksCodeOk(damage(engine, "consumeF16Decals(slot);consumeF16Transparency(slot);", "consumeF16Decals(slot);"), lane));
+    CHECK_FALSE(hooksCodeOk(damage(engine, "consumeF16Decals(slot,overflowed);consumeF16Transparency(slot);", "consumeF16Decals(slot,overflowed);"), lane));
 }

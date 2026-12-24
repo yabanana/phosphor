@@ -63,9 +63,7 @@ void Engine::addF16GlassPasses(rg::TextureRef meshletDepth) {
     // fallback; the check still compares the copy with the final version, so a forced-overflow frame must FAIL.
     const rg::TextureRef source = options_.debugOpaqueDepthCorrupt == OPAQUE_DEPTH_CORRUPT_MESHLET_DEPTH ? meshletDepth : visibility_->depth();
     depthCopy_->addToGraph(frameGraph_, source, visibility_->depth());
-    // Ticket 23: the opaque colour pyramid of the colour at this point of the frame (the capture signal opaque reads the same version).
-    opaqueColour_ = visibility_->color();
-    if (opaquePyramid_) opaquePyramid_->addToGraph(frameGraph_, opaqueColour_);
+    if (opaquePyramid_) opaquePyramid_->addToGraph(frameGraph_, visibility_->color());
 }
 
 void Engine::fillF16GlassReport(BenchReport& report) const {

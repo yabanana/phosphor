@@ -135,9 +135,9 @@ void Engine::addF16DecalPasses() {
     if (directLighting_) directLighting_->setDecalRows(rows);
 }
 
-void Engine::consumeF16Decals(u32 slot) {
-    if (decals_)
-        decals_->consume(slot, mesh_ && recorder_.measured(slotFrame_[slot]) && lastMeshletCounters_.overflow != 0u && options_.debugDecalsCorrupt == DECAL_CORRUPT_NO_OVERFLOW); // F16 ticket 38c (R28 closed): an overflow frame is undecorated only under the no-overflow control
+void Engine::consumeF16Decals(u32 slot, bool overflowed) {
+    // An overflow frame is undecorated only under the no-overflow control.
+    if (decals_) decals_->consume(slot, overflowed && options_.debugDecalsCorrupt == DECAL_CORRUPT_NO_OVERFLOW);
 }
 
 void Engine::fillF16DecalReport(DecalsReport& report) const {
