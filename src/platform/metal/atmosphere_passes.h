@@ -7,7 +7,6 @@
 namespace phosphor {
 class DirectLightingPasses;
 class GiPasses;
-// SOURCE WRITING ONLY; no acceptance/measurement is implied by this adapter.
 // Physical composition returns RGBA32Float before exposure/upscaling/UI.
 class AtmospherePasses {
   public:
