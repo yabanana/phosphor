@@ -99,10 +99,9 @@ private:
     void injectSyntheticInput();
     void handleShortcut(SDL_Scancode key);
     void switchTestBench(TestBenchType type);
-    /// The render scale of the frame numbered `presented`: the post path's render scale, the dynamic scale or an entry of the resolution
+    /// The render scale of the next presented frame: the post path's render scale, the dynamic scale or an entry of the resolution
     /// script; the reference scale overrides them all and a path without post renders at 1.0.  The one rule behind frame()'s internal extent
     /// and the capture reservation at scene load.  The dynamic scale starts at the render scale (dynamicScale_, set with the post path).
-    /// The render scale of the next presented frame.
     [[nodiscard]] float renderScale() const;
     void aimCamera(const CameraSetup& setup);
     void logMemory() const;
@@ -161,7 +160,7 @@ private:
     /// F16 ticket 22: after the lane's run-time requests: when they allocated since `before`, the frame is marked (its whole-frame
     /// allocations are listed); `structureChange` also counts a measured structure change.
     void noteF16ActivationAllocations(u64 before, bool structureChange);
-    /// F16 ticket 22: prints the TRANSPARENCY-ACTIVATION line of a marked frame (allocations since its syncScene, when
+    /// Prints the TRANSPARENCY-ACTIVATION line of a marked frame (allocations since its syncScene, when
     /// non-zero), counts them, and starts the next frame's window.
     void flushF16ActivationFrame();
     // F16 section: oit end
@@ -319,7 +318,7 @@ private:
     std::unique_ptr<ImageblockProbePass> imageblockProbe_; // --debug-imageblock (ticket 07); declared after context_ and pipelines_
     std::unique_ptr<TransparencyPasses> transparency_; // F16 ticket 09a; declared after context_ and pipelines_ (destroyed before them)
     BlendGateCounters f16Gate_{};      // F16 ticket 22: the TRANSPARENCY-GATE counters
-    u64  f16FrameAllocations_ = 0;     // F16 ticket 22: GPU allocations (memory + temporal workers) at this frame's syncScene
+    u64  f16FrameAllocations_ = 0;     // GPU allocations (memory + temporal workers) at this frame's syncScene
     // F16 R7 residual review 1: --debug-blend-gate-lag's syncs into the held episode, the syncs it closed the BLEND gate, and the syncs
     // (any run) whose BLEND gate was closed while the routed half was open with a held delta (BLEND-GATE-LAG line).
     u32  f16LagSyncs_ = 0;
@@ -327,7 +326,7 @@ private:
     // F16.46 (WP UNION): syncs whose held deltas moved the pipeline union, and those the owners' term closed the gate (UNION-GATE line).
     u64  f16UnionMoves_ = 0, f16UnionWaits_ = 0;
     u64  f16UnionTransmissionWaits_ = 0; u32 f16UnionTransmissionMask_ = 0; // review round 2 (D2): syncs with one waiting, their union
-    bool f16ActivationPending_ = false;  // F16 ticket 22: the frame since the last syncScene is marked
+    bool f16ActivationPending_ = false;  // the frame since the last syncScene is marked
     bool f16Activated_ = false;        // F16 ticket 22: a frame of this run was marked (presence changes are listed from then on)
     // F16 section: oit members end
     // F16 section: particles members begin

@@ -21,7 +21,7 @@ void Engine::initF16Particles() {
     if (!transparency_ || !options_.particles) return;
     particles_ = std::make_unique<ParticlePasses>(*context_, *pipelines_, options_);
     particles_->setLightingSources(rt_.get(), gi_.get()); // F16 ticket 35a: run-constant (rt_ with --rt on, gi_ with a GI mode)
-    transparency_->setParticleSource(particles_.get()); // F16 ticket 33b: the pool the particle draw reads (initF16Oit ran before)
+    transparency_->setParticleSource(particles_.get()); // the pool the particle draw reads (initF16Oit ran before)
 }
 
 void Engine::loadF16Particles() {
@@ -40,7 +40,7 @@ void Engine::syncF16Particles(float dt) {
     if (!particles_) return;
     // Ticket 31b (review M5, ticket 30 rules 1, 5, 6): a paused bench holds the particle clock: dt = 0 reaches the emitter table and the step.
     const float particleDt = activeBench_->particlesPaused() ? 0.0f : dt;
-    particles_->setDepthCopyReady(depthCopy_->ready()); // ticket 34 (R20): the copy's pipeline was final at its last update
+    particles_->setDepthCopyReady(depthCopy_->ready()); // the copy's pipeline was final at its last update
     if (!particles_->sync(*ecs_, particleDt, static_cast<u32>(presentedFrames_))) {
         // The previous frame advanced the particle clocks and never reached the GPU (a failed beginFrame): the pool no longer matches the
         // step index, which every comparison to the CPU re-simulation relies on.
@@ -98,7 +98,7 @@ void Engine::consumeF16Particles(u32 slot) {
 
 void Engine::fillF16ParticleReport(ParticlesReport& report) const {
     if (!particles_) return;
-    report.drawnLast = transparency_->particleDrawnLast(); // F16 ticket 33b: particles.drawn_last (03's field)
+    report.drawnLast = transparency_->particleDrawnLast(); // particles.drawn_last
     report.checks = particles_->checks();
     report.checkFailures = particles_->checkFailures();
     report.sorted = particles_->orderRan();

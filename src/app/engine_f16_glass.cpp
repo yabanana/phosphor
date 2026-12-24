@@ -45,8 +45,8 @@ void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
     // 27b RasterVolume, 28 Liquid, 34 ParticleCollision, 35b SoftParticles add their bits here.
     if (particles_ && particles_->collidesWithDepth()) consumers |= OpaqueDepthCopy::ParticleCollision; // F16 ticket 34
     if (particles_ && particles_->softFade()) consumers |= OpaqueDepthCopy::SoftParticles; // F16 ticket 35b
-    if (store_->rasterVolumeInstances() > 0u) consumers |= OpaqueDepthCopy::RasterVolume; // F16 ticket 27b (A7): a routed volume reads the copy
-    if (store_->liquidInstances() > 0u) consumers |= OpaqueDepthCopy::Liquid; // F16 ticket 28 (A7): a routed liquid reads the copy for its path length
+    if (store_->rasterVolumeInstances() > 0u) consumers |= OpaqueDepthCopy::RasterVolume; // a routed volume reads the copy
+    if (store_->liquidInstances() > 0u) consumers |= OpaqueDepthCopy::Liquid; // a routed liquid reads the copy for its path length
     depthCopy_->setConsumers(consumers);
     depthCopy_->prepareFrame(renderBackingWidth_, renderBackingHeight_, isCheckFrame(presentedFrames_, options_.debugOpaqueDepth));
     if (transparency_) transparency_->setParticleDepthCopy(depthCopy_->present()); // F16 ticket 35b: the particle draw's R20 term (before prepareF16Transparency)

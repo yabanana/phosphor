@@ -108,7 +108,7 @@ bool Engine::finishF16ActivationToggle() {
 }
 
 bool Engine::finishF16Oit() {
-    flushF16ActivationFrame(); // F16 ticket 22: the last marked frame's allocations (no later syncScene reads them)
+    flushF16ActivationFrame(); // the last marked frame's allocations (no later syncScene reads them)
     // F16 ticket 22: the gate's counters (only when the gate held, applied or counted something, or under the gate-off control).
     if (transparency_ && blendGateLineWanted(f16Gate_, transparency_->heldFrames(),
                                              options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF)) {

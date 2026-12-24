@@ -1374,16 +1374,16 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     {
         PH_ZONE("Simulation");
         activeBench_->setSimulationStep(f16ParticleStep()); // F16 ticket 31a: the particle step index (ticket 30 rule 6)
-        activeBench_->observePipelineUnion(store_->pipelineFeatureUnion()); // F16.46 review round 3 (L1): the hold rigs' union line
+        activeBench_->observePipelineUnion(store_->pipelineFeatureUnion()); // the hold rigs' union line
         // R7 residual review N1: the routed instances after the previous frame's sync (a held delta never moves the route).
         activeBench_->observeRoutedInstances(store_->rasterTransportInstances());
-        activeBench_->observeBlendGate(presentedFrames_, store_->heldEditCount()); // F16 R7 (third closing review, item 1; residual: every held delta)
+        activeBench_->observeBlendGate(presentedFrames_, store_->heldEditCount()); // every held delta
         activeBench_->update(dt, *ecs_);
         noteF16ToggleTimeout(activeBench_->takeToggleTimeout()); // F16.46: a flip the wait bound released fails the run
         // F16 ticket 04: a toggle event of the bench is recorded like a switch with fromBench == toBench, so the hitch analysis
         // applies unchanged (tools/f16_activation_check.sh).  The flag is always consumed; a bench switch of this frame wins.
         toggled = activeBench_->takeToggleEvent();
-        if (toggled) // rule O7 (WP EXCL review 3): the first activation's window starts at the rig's first toggle frame
+        if (toggled) // the first activation's window starts at the rig's first toggle frame
             LOG_INFO("Bench toggle (frame %llu)", static_cast<unsigned long long>(context_->frameIndex()));
         if (toggled && recorder_.started() && !pendingSwitch_) {
             const u32 bench = static_cast<u32>(currentBench_);
@@ -1465,7 +1465,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         // Fourth review item 2: only when the lost sync produced GPU work (a lost forced full does: its full flags), so a static
         // scene behind a hidden window never forces one (no structure re-send, no history reset).
         if (store_->stats().hasGpuWork()) store_->requestFullUpload();
-        if (recorder_.started()) { // fourth review item 3: report scene.unacquired_frames
+        if (recorder_.started()) { // report scene.unacquired_frames
             ++recorder_.scene.unacquiredFrames;
             if (store_->stats().ownStructure) ++recorder_.scene.structureChanges; // fifth review item 3: the lost sync's own change
         }
