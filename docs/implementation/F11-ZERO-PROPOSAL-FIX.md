@@ -1,5 +1,7 @@
 # F11 counted zero-domain proposals — NON VERIFIED
 
+Historical note. The reservoir has no such field any more: `docs/implementation/F11-CONTRACT.md` states the present rule.
+
 No tests/build/MSL/GPU execution. Fixed M normalization in CPU and GPU helpers
 AND temporal/spatial prefilters. GPUDIReservoir.pad[1] now separates a counted
 proposal-domain record from a selected positive endpoint. A same-epoch empty

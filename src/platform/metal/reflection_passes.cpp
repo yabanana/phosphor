@@ -225,9 +225,9 @@ struct ReflectionPasses::Impl {
         const bool nextAO=options.ao==AoMode::RTAO&&nextRT,nextCapture=options.reflectionCaptureProbe&&nextRT;
         const bool captureChanged=nextCapture!=rtCapture;
         if(nextReflection!=rtReflection||nextAO!=rtAO||captureChanged){rtReflection=nextReflection;rtAO=nextAO;rtCapture=nextCapture;++graphVersion;}
+        const bool placed=store.stats().fullInstances||store.stats().fullNodes||!store.instanceDeltas().empty()||!store.nodeDeltas().empty();
         if(work.probe){
-            const bool recordsChanged=staticStructure!=store.structureVersion()||store.stats().fullInstances||store.stats().fullNodes||store.materialsChanged()||
-                !store.instanceDeltas().empty()||!store.nodeDeltas().empty();
+            const bool recordsChanged=staticStructure!=store.structureVersion()||placed||store.materialsChanged();
             if(recordsChanged)buildStatic(store);
             if(recordsChanged||captureChanged)probePlacementDirty=true;
             // RT captures live geometry. A moving root moves every descendant even
@@ -300,8 +300,7 @@ struct ReflectionPasses::Impl {
         if(rtReflection)reflectionConsumer->prepare(frame.slot,transportServed);if(rtAO)aoConsumer->prepare(frame.slot,rtao);if(rtCapture&&probeDirty)captureConsumer->prepare(frame.slot,captureRT);
         auto& slot=slots[frame.slot];slot.customUsed=custom;slot.expected=frame.width*frame.height;
         if(store.materialsChanged())++materialRevision;
-        if(store.stats().fullInstances||store.stats().fullNodes||!store.instanceDeltas().empty()||!store.nodeDeltas().empty()||!store.motionSlots().empty()||
-           !store.dirtyRoots().empty())++geometryRevision;
+        if(placed||!store.motionSlots().empty()||!store.dirtyRoots().empty())++geometryRevision;
         // Every counter only grows, so a sum changes when one of its terms does.  Lights and environment enter only the revision of the
         // signals they light; a global epoch would restart AO under a moving sun.
         if(custom){

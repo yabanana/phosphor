@@ -301,6 +301,13 @@ TEST_CASE("the triangles of a visible instance with an emissive material of its 
     CHECK(count() == 0);
     ecs.getComponent<MaterialComponent>(entity).emissiveFactor = glm::vec3(0, 1, 0);
     CHECK(count() == cube.indices.size() / 3);
+    // The same triangles with other vertices are the same lights on other emitters.
+    const auto before = lights.lights;
+    const u32 revision = lights.revision;
+    ecs.getComponent<MeshInstanceComponent>(entity).meshHandle = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+    CHECK(count() == before.size());
+    CHECK(std::memcmp(lights.lights.data(), before.data(), before.size() * sizeof(GPUSampledLight)) == 0);
+    CHECK(lights.revision == revision + 1);
     ecs.getComponent<MeshInstanceComponent>(entity).setVisible(false);
     CHECK(count() == 0);
 }

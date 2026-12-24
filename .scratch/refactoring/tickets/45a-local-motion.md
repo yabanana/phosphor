@@ -15,8 +15,8 @@
  "needs": ["owner","gpu-window"],
  "decisions": ["D01","D04"],
  "lane": "lighting",
- "owns": ["src/renderer/view_change_tracker.h","src/platform/metal/shadow_passes.cpp","src/platform/metal/gi_passes.cpp","src/platform/metal/denoise_passes.cpp","src/platform/metal/reflection_passes.cpp","tests/test_denoise.cpp","docs/implementation/F10-CONTRACT.md","docs/implementation/F12-CONTRACT.md"],
- "shares": ["src/renderer/view_change_tracker.h","src/platform/metal/shadow_passes.cpp","src/platform/metal/gi_passes.cpp","src/platform/metal/denoise_passes.cpp","src/platform/metal/reflection_passes.cpp","tests/test_denoise.cpp","docs/implementation/F10-CONTRACT.md","docs/implementation/F12-CONTRACT.md"],
+ "owns": ["src/platform/metal/shadow_passes.cpp","src/platform/metal/gi_passes.cpp","src/platform/metal/denoise_passes.cpp","src/platform/metal/reflection_passes.cpp","tests/test_denoise.cpp","docs/implementation/F10-CONTRACT.md","docs/implementation/F12-CONTRACT.md"],
+ "shares": ["src/platform/metal/shadow_passes.cpp","src/platform/metal/gi_passes.cpp","src/platform/metal/denoise_passes.cpp","src/platform/metal/reflection_passes.cpp","tests/test_denoise.cpp","docs/implementation/F10-CONTRACT.md","docs/implementation/F12-CONTRACT.md"],
  "anchors": [
   {"file":"src/platform/metal/shadow_passes.cpp","find":"if(!(signal==lastSignal)){++signalEpoch;lastSignal=signal;}const u64 signalRevision=signalEpoch;","why":"any caster change resets the sun history"},
   {"file":"src/platform/metal/gi_passes.cpp","find":"if(!(signal==lastSignal)){++radianceGeneration;lastSignal=signal;if(!continuousSky)atlasValid=false;}","why":"any change discards the probe atlas"},
@@ -55,7 +55,7 @@ While an object moves, sun, DI, GI, AO and the probes keep a short history, and 
 
 ## Solution
 - **Rule**: for 8 updates of a view after the last soft change (motion, light, environment) the history weighs at most 4 samples. After 8 updates (3/4)^8 = 0.100 of the step is left, however short the change was.
-- **State**: `ViewChangeTracker` (ticket 25) returns the number of updates since the last change instead of a yes or no. Specular uses "0", the others "less than 8". The probe atlas is one for all views: it uses one entry.
+- **State**: the specular history stores the signal epoch of its last write (`writtenEpoch` in `denoise_passes.cpp`). In its place, store the number of updates since the last change. Specular uses "0", the others "less than 8". The probe atlas is one for all views: it uses one entry.
 - **Use**, no new parameter for the shaders: `historyMaxSamples = min(…, 4)` for the sun, `maxHistory = min(…, 4)` for DI, GI and AO, `hysteresis = min(…, 0.75)` for DDGI.
 - **Hard key**: the tuple that specular already uses (scene, structure, materials, pipelines). Motion no longer changes `geometryGeneration`.
 

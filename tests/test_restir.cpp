@@ -254,10 +254,9 @@ TEST_CASE("F11 motion history uses input pixels and rejects invalid reprojection
 TEST_CASE("the epoch of the direct-light history covers the scene, its light and geometry") {
     const auto host = test::source::compactCode("src/platform/metal/direct_lighting_passes.cpp");
     CHECK(test::source::eachOnce(host, {
-        "structSignal{u64scene,domain,geometry;u32light;booloperator==(constSignal&)const=default;};",
         "if(emissiveDomain.update(lightScene.emitters,emissiveWorlds))++sceneSignal;",
         "if(s.stats().structure||s.materialsChanged())++sceneSignal;",
-        "constSignalsignal{f.scene,sceneSignal,rt?rt->geometryRevision():g.geometryVersion(),lightScene.revision};if(!(signal==lastSignal)){++signalEpoch;lastSignal=signal;}constu64revision=signalEpoch;",
+        "constu64revision=f.scene+sceneSignal+(rt?rt->geometryRevision():g.geometryVersion())+lightScene.revision;",
         "history.begin(f.view,{f.width,f.height,f.backingWidth,f.backingHeight},revision,f.cut,f.reset);",
         "params.historyEpoch=history.get(f.view).generation;",
         "|(decision.reset?DI_RESET_HISTORY:0u);",
@@ -316,6 +315,33 @@ TEST_CASE("a pixel without a receiver keeps no reservoir") {
     image.spatial(temporal);
     CHECK(image.output[5].M == 0); CHECK_FALSE(chosen(image.output[5]));
     CHECK(image.output[6].M > temporal[6].M);
+}
+
+TEST_CASE("a pixel merges a neighbour once and never itself, and stores a finalised reservoir") {
+    Image image(2, 1, {lamp(0, 2)});
+    u32 merged = 0;
+    for (u32 frame = 0; frame < 64; ++frame) {
+        image.p.frameIndex = frame;
+        image.spatial({proposals(0, 1, 1, 4), proposals(0, 1, 1, 8)});
+        const auto &a = image.output[0], &b = image.output[1];
+        CAPTURE(frame);
+        REQUIRE((a.M == 4 || a.M == 12)); REQUIRE((b.M == 8 || b.M == 12));
+        merged += a.M == 12;
+        for (const auto& r : image.output) REQUIRE(r.normalization == doctest::Approx(double(r.weightSum) / r.M / r.target));
+    }
+    CHECK(merged > 0);
+}
+
+TEST_CASE("without a mask every pixel draws white noise of its own") {
+    // bench/f9_spike/s8_engine_di.cpp runs the light walk without one.
+    DiParams p{};
+    const std::vector<uint> ranks(64);
+    std::vector<float> drawn;
+    for (uint x = 0; x < ranks.size(); ++x) drawn.push_back(diRandom(uint2(x, 0), 40, p, ranks.data()));
+    std::ranges::sort(drawn);
+    CHECK(drawn.front() >= 0);
+    CHECK(drawn.back() < 1);
+    CHECK(std::ranges::adjacent_find(drawn) == drawn.end());
 }
 
 TEST_CASE("rf.24.static_history_has_no_period") {

@@ -230,9 +230,7 @@ def _history(files, shaders, metrics, report):
         ("shaders/denoise.metal", "denoise_temporal", "=", denoise),
         ("src/renderer/denoise_settings.cpp", "denoiseTemporal", "=", denoise),
         ("shaders/restir_common.h", "diCompatible", "!=", di),
-        ("src/renderer/reservoir.h", "compatible", "!=", di),
         ("shaders/restir_gi.metal", "giReusable", "==", gi),
-        ("src/renderer/gi_reservoir.h", "giHistoryCompatible", "==", gi),
     ):
         text = shaders[path] if path in shaders else _clean(files.get(path, ""))
         start, body = _body(text, name)

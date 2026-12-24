@@ -126,8 +126,6 @@ struct DirectLightingPasses::Impl {
     di::StbnMask stbn;MTL::Buffer* ranks=nullptr;
     u64 pixelCapacity=0,lightCapacity=0,graphVersion=1;u64 sceneSignal=0;
     bool emptyLocalLighting=false;
-    struct Signal {u64 scene, domain, geometry;u32 light;bool operator==(const Signal&)const=default;};
-    Signal lastSignal{~u64{0},0,0,0};u64 signalEpoch=1;
     GPUDIParams params{};GPULightClusterParams clusterParams{};GPUEmissiveUpdateParams emitterParams{};
     MTL::GPUAddress paramsAddress=0,clusterAddress=0,emitterAddress=0;
     rg::BufferRef sourceRef{},lightsRef{},emittersRef{},aliasRef{},surfaceRef{},freshRef{},temporalRef{},spatialRef{},cellRef{},indexRef{},historyRef{},previousSurfaceRef{},rankRef{},poseRef{};
@@ -276,9 +274,8 @@ struct DirectLightingPasses::Impl {
             if(emissiveDomain.update(lightScene.emitters,emissiveWorlds))++sceneSignal;
         }
         if(s.stats().structure||s.materialsChanged())++sceneSignal;
-        const Signal signal{f.scene,sceneSignal,rt?rt->geometryRevision():g.geometryVersion(),lightScene.revision};
-        if(!(signal==lastSignal)){++signalEpoch;lastSignal=signal;}
-        const u64 revision=signalEpoch;
+        // Every counter only grows, so the sum changes when one of them does.
+        const u64 revision=f.scene+sceneSignal+(rt?rt->geometryRevision():g.geometryVersion())+lightScene.revision;
         views.prepare(history,f.view,[this]{return ViewBuffers{
             lighting::buffer(c,(plan.view.diReservoirs?pixelCapacity:1)*sizeof(GPUDIReservoir),"DI reservoir per view"),
             lighting::buffer(c,(plan.view.diSurfaces?pixelCapacity:1)*sizeof(GPUDISurface),"DI surfaces per view")};});
