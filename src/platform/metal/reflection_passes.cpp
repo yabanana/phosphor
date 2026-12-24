@@ -553,8 +553,9 @@ std::string ReflectionPasses::completedSignalCheckpoint(u32 slot,u32 signal)cons
     return impl_->denoise.completedCheckpoint(slot,signal);
 }
 const char* ReflectionPasses::probeSource()const{
-    const auto& o=impl_->options;
-    if(!impl_->work.probe)return "analytic-environment"; // the kernels read no probe
-    return o.reflectionCaptureProbe?(impl_->rtCapture?"actual-scene-rt":"actual-static-raster-unshadowed"):o.reflectionProbePath.empty()?"analytic-environment":"cooked-linear-pfm";
+    const auto& i=*impl_;const auto& o=i.options;
+    if(i.work.probe&&o.reflectionCaptureProbe)return i.rtCapture?"actual-scene-rt":"actual-static-raster-unshadowed";
+    if(i.work.probe&&!o.reflectionProbePath.empty())return "cooked-linear-pfm";
+    return "analytic-environment"; // also when the run asks for a probe that no kernel reads
 }
 } // namespace phosphor
