@@ -122,7 +122,7 @@ SHADOW_FN float shadowFilterWeight(const SHADOW_AS GPUShadowParams& p, GPUShadow
 template <typename History>
 SHADOW_FN bool shadowHistoryMatches(const SHADOW_AS GPUShadowParams& p,
                                    GPUShadowSurface s, History h) {
-    if (!s.valid || !h.valid || !(p.flags & SHADOW_FLAG_HISTORY_VALID) ||
+    if (!s.valid || !h.samples || !(p.flags & SHADOW_FLAG_HISTORY_VALID) ||
         s.slot != h.slot || s.generation != h.generation)
         return false;
     const float nd=s.geometricNormal[0]*h.geometricNormal[0]+s.geometricNormal[1]*h.geometricNormal[1]+

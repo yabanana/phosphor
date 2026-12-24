@@ -41,7 +41,7 @@ GPUShadowSurface historySurface() {
     return s;
 }
 GPUShadowHistory historyOf(const GPUShadowSurface& s) {
-    GPUShadowHistory h{}; h.slot=s.slot; h.generation=s.generation; h.valid=1;
+    GPUShadowHistory h{}; h.slot=s.slot; h.generation=s.generation; h.samples=1;
     for(u32 i=0;i<3;++i) { h.position[i]=s.position[i]; h.geometricNormal[i]=s.geometricNormal[i]; }
     return h;
 }
@@ -177,7 +177,7 @@ double accumulatedEdgeDisplacement(glm::dvec3 n,double height,u32 edgeRow,double
             for(int k=0;k<3;++k) { s.position[k]=float(current[k]); s.geometricNormal[k]=float(n[k]); }
             auto h=historyOf(s);
             const float lit=pixelOf(rasterProjection({}),current).y>edgeRow;
-            h.visibility=lit; h.samples=1;
+            h.visibility=lit;
             const double y=pixelOf(before,current).y-first;
             GPUShadowHistory old{};
             if(frame && shadowHistoryRead(p,s,previous.data(),0.5f,float(y),old)) shadowHistoryAccumulate(p,h,old);
@@ -270,7 +270,7 @@ TEST_CASE("rf.21.newly_revealed_pixels_restart_the_history") {
             s.slot=foreground?1:2; s.position[0]=u*0.01f;
             const float lit=foreground || (int(std::floor(u/40))&1);
             auto h=historyOf(s);
-            h.visibility=lit; h.samples=1;
+            h.visibility=lit;
             GPUShadowHistory old{};
             if(frame && shadowHistoryRead(p,s,previous.data(),x+0.5f-(foreground?0:motion),0.5f,old))
                 shadowHistoryAccumulate(p,h,old);
@@ -303,7 +303,6 @@ TEST_CASE("rf.63.scalar_is_prefix_of_rgb") {
     CHECK(offsetof(GPUShadowHistoryScalar, slot) == offsetof(GPUShadowHistory, slot));
     CHECK(offsetof(GPUShadowHistoryScalar, generation) == offsetof(GPUShadowHistory, generation));
     CHECK(offsetof(GPUShadowHistoryScalar, samples) == offsetof(GPUShadowHistory, samples));
-    CHECK(offsetof(GPUShadowHistoryScalar, valid) == offsetof(GPUShadowHistory, valid));
     const GPUShadowParams p = historyParams();
     const GPUShadowSurface s = historySurface();
     GPUShadowHistory rgb = historyOf(s);
@@ -463,6 +462,7 @@ TEST_CASE("F10 shadow history is isolated by incarnation and geometry") {
     SUBCASE("normal discontinuity") { h.geometricNormal[1]=-1; }
     SUBCASE("camera cut reset") { p.flags&=~SHADOW_FLAG_HISTORY_VALID; }
     SUBCASE("invalid sky") { s.valid=0; }
+    SUBCASE("nothing observed") { h.samples=0; }
     CHECK_FALSE(shadowHistoryMatches(p,s,h));
 }
 TEST_CASE("rf.63.epoch_implies_tags") {
