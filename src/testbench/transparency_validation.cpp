@@ -650,16 +650,6 @@ std::vector<u8> liquidBedTexels() {
 glm::quat aboutX(float degrees) { return glm::angleAxis(glm::radians(degrees), glm::vec3(1.0f, 0.0f, 0.0f)); }
 glm::quat aboutY(float degrees) { return glm::angleAxis(glm::radians(degrees), glm::vec3(0.0f, 1.0f, 0.0f)); }
 
-MeshData unitQuad() {
-    MeshData m;
-    m.positions = {{-0.5f, -0.5f, 0.0f}, {0.5f, -0.5f, 0.0f}, {0.5f, 0.5f, 0.0f}, {-0.5f, 0.5f, 0.0f}};
-    m.normals.assign(4, glm::vec3(0.0f, 0.0f, 1.0f));
-    m.tangents.assign(4, glm::vec4(1.0f, 0.0f, 0.0f, 1.0f)); // bitangent = cross(N, T) towards decreasing V: V = 0 at the top
-    m.uvs = {{0.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, 0.0f}};
-    m.indices = {0, 1, 2, 0, 2, 3}; // counter-clockwise about +Z
-    return m;
-}
-
 // A static instance of a library material.
 EntityID spawnStatic(ECS& ecs, const GpuScene& scene, MeshHandle mesh, const Trs& pose, u32 material) {
     return spawn(ecs, scene, {.mesh = mesh, .local = pose.matrix(), .material = LibraryMaterial{material}, .isStatic = true});

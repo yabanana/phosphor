@@ -356,6 +356,8 @@ u32 addLitMaterialColour(GpuScene& scene, const std::string& name, float colour)
     return index;
 }
 
+} // namespace
+
 MeshData unitQuad() {
     MeshData m;
     m.positions = {{-0.5f, -0.5f, 0.0f}, {0.5f, -0.5f, 0.0f}, {0.5f, 0.5f, 0.0f}, {-0.5f, 0.5f, 0.0f}};
@@ -365,8 +367,6 @@ MeshData unitQuad() {
     m.indices = {0, 1, 2, 0, 2, 3}; // counter-clockwise about +Z
     return m;
 }
-
-} // namespace
 
 EntityID spawnEmitter(ECS& ecs, const ParticleRigEmitter& r) {
     return spawn(ecs, Trs{r.position, r.rotation}.matrix(), r.component);
