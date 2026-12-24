@@ -424,3 +424,26 @@ TEST_CASE("barriers minimal: a wait at another stage of the pass is no evidence 
     REQUIRE(c.aliasing.heapSize == 512);
     CHECK(conflictsOrdered(threeFrames(g, c)));
 }
+
+// "read" waits for "draw" only at Vertex, which writes Q.  The Fragment work of "draw" can still read Q then: U, over the
+// bytes of Q, waits for it too.
+TEST_CASE("barriers minimal: a wait for one stage of a use is no evidence of order for its other stage") {
+    RenderGraph g;
+    BufferRef   q;
+    addPass(g, "write", PassType::Compute, [&](PassBuilder& b) {
+        q = b.write(b.createBuffer("Q", {256}), Usage::ShaderWrite, StageDispatch);
+    });
+    addPass(g, "draw", PassType::Raster, [&](PassBuilder& b) {
+        b.read(q, Usage::ShaderRead, StageFragment);
+        q = b.write(q, Usage::ShaderWrite, StageVertex);
+        clearDummy(b);
+    });
+    addPass(g, "read", PassType::Compute, [&](PassBuilder& b) { b.read(q, Usage::ShaderRead, StageDispatch); });
+    addPass(g, "reuse", PassType::Compute, [&](PassBuilder& b) {
+        b.write(b.createBuffer("U", {256}), Usage::ShaderWrite, StageDispatch);
+    });
+    const CompiledGraph c = compileForOracle(g, {.barrierPolicy = BarrierPolicy::Minimal});
+    REQUIRE(c.ok);
+    REQUIRE(c.aliasing.heapSize == 256);
+    CHECK(conflictsOrdered(threeFrames(g, c)));
+}
