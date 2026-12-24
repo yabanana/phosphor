@@ -64,8 +64,7 @@ void loadMaterials(const json& materials, GpuScene& scene, NullTextureManager& t
     const auto path = std::filesystem::temp_directory_path() / "phosphor_material_record.gltf";
     { std::ofstream(path) << model; }
     ECS ecs;
-    GltfLoader loader(scene, textures, ecs);
-    REQUIRE(loader.loadFromFile(path.string()));
+    loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
 }
 

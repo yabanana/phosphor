@@ -18,18 +18,16 @@ public:
   void setup(ECS &ecs, GpuScene &gpuScene, TextureManager &textures) override;
   void update(float dt, ECS &ecs) override;
 
-  [[nodiscard]] const char *assetSource() const override { return loadedGltf_ ? loadedPath_.c_str() : "procedural"; }
+  [[nodiscard]] const char *assetSource() const override { return loadedPath_.empty() ? "procedural" : loadedPath_.c_str(); }
   [[nodiscard]] const char *getName() const override { return "Scene Viewer (glTF)"; }
   [[nodiscard]] CameraSetup getDefaultCamera() const override;
 
 private:
     void setupProceduralFallback(ECS& ecs, GpuScene& gpuScene, TextureManager& textures);
 
-    bool loadedGltf_ = false;
-    u32  importedLights_ = 0;
     std::string scenePath_;
     std::string materialOverridesPath_; // F15.1 --material-overrides (empty = none)
-    std::string loadedPath_;
+    std::string loadedPath_; // empty: the procedural fallback
     CorpusRigRequest rig_;      // F15.3 ticket 22 (--corpus-rig)
     CorpusRigView    rigView_;  // framing computed at setup from the loaded entities' world bounds
 };

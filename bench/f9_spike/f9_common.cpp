@@ -154,14 +154,11 @@ bool loadSponza(SceneData& out, std::string& error) {
     NullTextureManager tex;
     tex.createDefaultTextures();
     phosphor::ECS ecs;
-    phosphor::GltfLoader loader(out.scene, tex, ecs);
-    bool loaded = false;
-    {
+    try {
         const QuietStderr quiet; // the loader logs every mesh upload
-        loaded = loader.loadFromFile(path.string());
-    }
-    if (!loaded) {
-        error = "GltfLoader failed on " + path.string();
+        phosphor::loadGltf(path.string(), out.scene, tex, ecs);
+    } catch (const std::exception& refusal) {
+        error = refusal.what();
         return false;
     }
     phosphor::FrameScene frame;

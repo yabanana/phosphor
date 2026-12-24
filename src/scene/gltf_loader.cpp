@@ -182,122 +182,75 @@ static glm::mat4 nodeTransform(const tinygltf::Node& node) {
     return T * R * S;
 }
 
-// ---------------------------------------------------------------------------
-// Construction
-// ---------------------------------------------------------------------------
-
-GltfLoader::GltfLoader(GpuScene& gpuScene, TextureManager& textures, ECS& ecs)
-    : gpuScene_(gpuScene)
-    , textures_(textures)
-    , ecs_(ecs)
-{
-}
-
-// ---------------------------------------------------------------------------
-// loadFromFile
-// ---------------------------------------------------------------------------
-
-bool GltfLoader::loadFromFile(const std::string& path) {
-    lastError_.clear();
+/// The file as tinygltf reads it, with a default scene that exists.
+static tinygltf::Model readModel(const std::string& path) {
     tinygltf::Model model;
     tinygltf::TinyGLTF loader;
-    std::string err, warn;
-
-    containFileSystem(loader, path, lastError_);
-
-    bool ok = false;
-    if (path.size() >= 4 && path.substr(path.size() - 4) == ".glb") {
-        ok = loader.LoadBinaryFromFile(&model, &err, &warn, path);
-    } else {
-        ok = loader.LoadASCIIFromFile(&model, &err, &warn, path);
-    }
-
-    if (!warn.empty()) {
-        LOG_WARN("glTF warning (%s): %s", path.c_str(), warn.c_str());
-    }
-    if (!lastError_.empty()) {
-        LOG_ERROR("glTF %s: %s; refusing to load", path.c_str(), lastError_.c_str());
-        return false;
-    }
-    if (!ok) {
-        lastError_ = err;
-        LOG_ERROR("Failed to load glTF: %s (%s)", path.c_str(), err.c_str());
-        return false;
-    }
+    std::string error, warning;
+    containFileSystem(loader, path);
+    const bool read = path.ends_with(".glb") ? loader.LoadBinaryFromFile(&model, &error, &warning, path)
+                                             : loader.LoadASCIIFromFile(&model, &error, &warning, path);
+    if (!warning.empty()) LOG_WARN("glTF warning (%s): %s", path.c_str(), warning.c_str());
+    if (!read) throw std::runtime_error(error);
 
     // glTF 2.0 section 3.2: an asset requiring an extension we do not support
     // SHOULD NOT be loaded.
     if (const auto required = unsupportedRequiredExtensions(model); !required.empty()) {
         std::string names;
         for (const auto& n : required) names += (names.empty() ? "" : ", ") + n.name + " (" + n.reason + ")";
-        lastError_ = "requires extension(s) that cannot be honoured: " + names;
-        LOG_ERROR("glTF %s %s; refusing to load", path.c_str(), lastError_.c_str());
-        return false;
+        throw std::runtime_error("requires extension(s) that cannot be honoured: " + names);
     }
-    const int sceneIdx = model.defaultScene >= 0 ? model.defaultScene : 0;
-    if (sceneIdx >= static_cast<int>(model.scenes.size())) {
-        lastError_ = "scene " + std::to_string(sceneIdx) + " does not exist (the file has " +
-                     std::to_string(model.scenes.size()) + ")";
-        LOG_ERROR("glTF %s: %s", path.c_str(), lastError_.c_str());
-        return false;
-    }
-    const auto unknownOptional = unknownOptionalExtensions(model);
-    gpuScene_.addAssetUnknownExtensions(unknownOptional);
-
-    // Clear per-file caches
-    meshCache_.clear();
-    createdEntities_.clear();
-    importedLights_ = 0;
-    materialCache_.clear();
-    parsedMaterials_.clear();
-    materialParseCount_ = 0;
-    textureCache_.clear();
-    // The documented texture defaults a material description falls back to when a
-    // slot has no texture (also what an override that removes a texture binds).
-    gpuScene_.setBaseTextureDefaults(textures_.getDefaultWhite(), textures_.getDefaultMR(),
-                                     textures_.getDefaultNormal());
-
-    // Process the default scene (or scene 0)
-    const auto& scene = model.scenes[static_cast<size_t>(sceneIdx)];
-    std::vector<bool> visited(model.nodes.size());
-    try {
-        for (int nodeIdx : scene.nodes) {
-            processNode(model, nodeIdx, glm::mat4{1.0f}, visited);
-        }
-    } catch (const std::runtime_error& refusal) {
-        lastError_ = refusal.what();
-        for (const EntityID entity : createdEntities_) ecs_.destroyEntity(entity);
-        createdEntities_.clear();
-        importedLights_ = 0;
-        LOG_ERROR("glTF %s: %s; refusing to load", path.c_str(), lastError_.c_str());
-        return false;
-    }
-
-    LOG_INFO("%s", formatSupportSummary(gpuScene_.materialSupport(), gpuScene_.assetUnknownExtensions()).c_str());
-    for (const auto& report : gpuScene_.materialSupport())
-        if (report.valid()) LOG_DEBUG("%s", formatSupportDetail(report).c_str());
-
-    LOG_INFO("Loaded glTF: %s (%zu meshes, %zu materials, %zu textures)",
-             path.c_str(), model.meshes.size(), model.materials.size(),
-             model.textures.size());
-    return true;
+    model.defaultScene = std::max(model.defaultScene, 0);
+    if (!elementAt(model.scenes, model.defaultScene))
+        throw std::runtime_error("scene " + std::to_string(model.defaultScene) + " does not exist (the file has " +
+                                 std::to_string(model.scenes.size()) + ")");
+    return model;
 }
+
+namespace {
+
+/// One file on its way into the scene.  The caches keep an object that several nodes or primitives share single.
+class GltfImport {
+public:
+    GltfImport(const tinygltf::Model& model, GpuScene& gpuScene, TextureManager& textures, ECS& ecs,
+               PunctualLights lights, std::vector<EntityID>& entities)
+        : model_(model), gpuScene_(gpuScene), textures_(textures), ecs_(ecs), lights_(lights), entities_(entities) {}
+
+    /// Adds what the node and its descendants draw to the scene and the entities to the caller's list.
+    void processNode(int nodeIndex, const glm::mat4& parentTransform);
+
+private:
+    MeshHandle processPrimitive(int meshIndex, size_t primitiveIndex);
+    u32  processMaterial(const tinygltf::Material& material);
+    /// Parsed description of glTF material `index`, cached per file.
+    const GltfMaterialParse& parsedMaterial(int index);
+    u32  processTexture(int textureIndex, bool sRGB);
+
+    const tinygltf::Model& model_;
+    GpuScene&              gpuScene_;
+    TextureManager&        textures_;
+    ECS&                   ecs_;
+    PunctualLights         lights_;
+    std::vector<EntityID>& entities_;
+    std::vector<bool>      visited_ = std::vector<bool>(model_.nodes.size());
+    std::unordered_map<u64, MeshHandle>        meshCache_;
+    std::unordered_map<int, u32>               materialCache_;
+    std::unordered_map<int, GltfMaterialParse> parsedMaterials_;
+    std::unordered_map<u64, u32>               textureCache_;
+};
 
 // ---------------------------------------------------------------------------
 // Node processing (recursive)
 // ---------------------------------------------------------------------------
 
-void GltfLoader::processNode(const tinygltf::Model& model,
-                              int nodeIndex,
-                              glm::mat4 parentTransform,
-                              std::vector<bool>& visited) {
+void GltfImport::processNode(int nodeIndex, const glm::mat4& parentTransform) {
     // glTF nodes form strict trees: an index met twice is a second parent or a cycle.
-    const tinygltf::Node* found = elementAt(model.nodes, nodeIndex);
-    if (!found || visited[static_cast<size_t>(nodeIndex)]) {
+    const tinygltf::Node* found = elementAt(model_.nodes, nodeIndex);
+    if (!found || visited_[static_cast<size_t>(nodeIndex)]) {
         LOG_WARN("glTF node %d skipped: out of range or already visited", nodeIndex);
         return;
     }
-    visited[static_cast<size_t>(nodeIndex)] = true;
+    visited_[static_cast<size_t>(nodeIndex)] = true;
     const tinygltf::Node& node = *found;
 
     glm::mat4 localTransform = nodeTransform(node);
@@ -305,17 +258,17 @@ void GltfLoader::processNode(const tinygltf::Model& model,
 
     // A draw has one material: keep each glTF primitive separate. Nodes
     // referencing the same mesh reuse the per-primitive geometry cache.
-    const tinygltf::Mesh* mesh = elementAt(model.meshes, node.mesh);
+    const tinygltf::Mesh* mesh = elementAt(model_.meshes, node.mesh);
     if (!mesh && node.mesh != -1)
         LOG_WARN("glTF node '%s' references mesh %d which does not exist", node.name.c_str(), node.mesh);
     if (mesh) {
         for (size_t p = 0; p < mesh->primitives.size(); ++p) {
-            const MeshHandle handle = processPrimitive(model, node.mesh, p);
+            const MeshHandle handle = processPrimitive(node.mesh, p);
             if (handle == INVALID_MESH_HANDLE) continue;
             const int material = mesh->primitives[p].material;
             u32 materialIndex;
-            if (const tinygltf::Material* explicitMaterial = elementAt(model.materials, material)) {
-                materialIndex = processMaterial(model, *explicitMaterial);
+            if (const tinygltf::Material* explicitMaterial = elementAt(model_.materials, material)) {
+                materialIndex = processMaterial(*explicitMaterial);
             } else {
                 if (material != -1)
                     LOG_WARN("Mesh '%s': material %d does not exist, the default one is used", mesh->name.c_str(), material);
@@ -334,34 +287,32 @@ void GltfLoader::processNode(const tinygltf::Model& model,
                     materialCache_[defaultKey] = materialIndex;
                 }
             }
-            createdEntities_.push_back(spawn(ecs_, gpuScene_, {.mesh = handle, .local = worldTransform, .material = LibraryMaterial{materialIndex}}));
+            entities_.push_back(spawn(ecs_, gpuScene_, {.mesh = handle, .local = worldTransform, .material = LibraryMaterial{materialIndex}}));
         }
     }
 
     // KHR_lights_punctual: the light sits at the node origin and shines along its local -Z (extractLights).
-    if (importLights_ && node.light != -1) {
-        const tinygltf::Light* light = elementAt(model.lights, node.light);
+    if (lights_ == PunctualLights::Import && node.light != -1) {
+        const tinygltf::Light* light = elementAt(model_.lights, node.light);
         if (!light) {
             LOG_WARN("glTF node '%s' references light %d which does not exist", node.name.c_str(), node.light);
         } else {
-            const auto converted = convertPunctualLight(*light, photometricToEngine_);
+            const auto converted = convertPunctualLight(*light);
             for (const std::string& w : converted.warnings) LOG_WARN("glTF node '%s': %s", node.name.c_str(), w.c_str());
             if (converted.valid) {
-                if (converted.light.type == LightType::Spot && !spotFalloffNoted_) {
-                    spotFalloffNoted_ = true;
+                if (converted.light.type == LightType::Spot) {
                     const FeatureSupportEntry& e = currentSupportTable().punctualLights;
                     LOG_INFO("KHR_lights_punctual: %s (%s): spot cone falloff is smoothstep(cosOuter, cosInner), the informative formula of the extension is t^2",
                              supportLevelName(e.level), e.approximation);
                 }
-                createdEntities_.push_back(spawn(ecs_, worldTransform, converted.light));
-                ++importedLights_;
+                entities_.push_back(spawn(ecs_, worldTransform, converted.light));
             }
         }
     }
 
     // Recurse into children
     for (int childIdx : node.children) {
-        processNode(model, childIdx, worldTransform, visited);
+        processNode(childIdx, worldTransform);
     }
 }
 
@@ -369,9 +320,8 @@ void GltfLoader::processNode(const tinygltf::Model& model,
 // Mesh processing
 // ---------------------------------------------------------------------------
 
-MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
-                                        int meshIndex, size_t primitiveIndex) {
-    const auto& mesh = model.meshes.at(static_cast<size_t>(meshIndex));
+MeshHandle GltfImport::processPrimitive(int meshIndex, size_t primitiveIndex) {
+    const auto& mesh = model_.meshes.at(static_cast<size_t>(meshIndex));
     const u64 key = (static_cast<u64>(meshIndex) << 32) | static_cast<u64>(primitiveIndex);
     // A skipped primitive stays cached as invalid, so it is reported once however many nodes use it.
     const auto [cached, first] = meshCache_.try_emplace(key, INVALID_MESH_HANDLE);
@@ -398,7 +348,7 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
             return INVALID_MESH_HANDLE;
         }
         std::string problem;
-        geom.positions = readFloats<glm::vec3>(model, posIt->second, Integers::Refused, problem);
+        geom.positions = readFloats<glm::vec3>(model_, posIt->second, Integers::Refused, problem);
         if (geom.positions.empty()) {
             LOG_WARN("Mesh '%s': primitive skipped, POSITION unusable (%s)", mesh.name.c_str(), problem.c_str());
             return INVALID_MESH_HANDLE;
@@ -409,7 +359,7 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
     // Indices (generate sequential ones for non-indexed primitives)
     if (prim.indices >= 0) {
         std::string problem;
-        geom.indices = readIndices(model, prim.indices, vertexCount, problem);
+        geom.indices = readIndices(model_, prim.indices, vertexCount, problem);
         if (geom.indices.empty()) {
             LOG_WARN("Mesh '%s': primitive skipped, indices unusable (%s)", mesh.name.c_str(), problem.c_str());
             return INVALID_MESH_HANDLE;
@@ -429,7 +379,7 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
         const auto attribute = prim.attributes.find(name);
         if (attribute == prim.attributes.end()) return false;
         std::string problem;
-        auto values = readFloats<Vec>(model, attribute->second, integers, problem, minComponents);
+        auto values = readFloats<Vec>(model_, attribute->second, integers, problem, minComponents);
         if (problem.empty() && values.size() != vertexCount) problem = "vertex count differs from POSITION";
         if (!problem.empty()) {
             LOG_WARN("Mesh '%s': %s ignored (%s)", mesh.name.c_str(), name.c_str(), problem.c_str());
@@ -454,8 +404,8 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
     // that mixes UV sets is reported unsupported and keeps UV0.  A transform shared by every texture of the material is baked into
     // UV0 (affine maps commute with interpolation: exact); anything else (slots that differ, transformed and plain slots mixed) is
     // evaluated per slot on the GPU from the material's transform block and leaves the UVs untouched.
-    if (prim.material >= 0 && prim.material < static_cast<int>(model.materials.size())) {
-        const auto analysis = analyzeTextureTransforms(parsedMaterial(model, prim.material).description);
+    if (prim.material >= 0 && prim.material < static_cast<int>(model_.materials.size())) {
+        const auto analysis = analyzeTextureTransforms(parsedMaterial(prim.material).description);
         if (analysis.status != TextureTransformStatus::Unsupported && analysis.uvSet != 0) {
             const std::string name = "TEXCOORD_" + std::to_string(analysis.uvSet);
             if (readOptional(name, geom.uvs, Integers::Normalised)) hasUVs = true;
@@ -477,8 +427,8 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
 
     // KHR_materials_anisotropy needs a tangent frame at every vertex: supplied tangents that are degenerate (zero,
     // parallel to the normal, non-finite) and MikkTSpace results on degenerate UVs would shade it as strength 0.
-    if (prim.material >= 0 && prim.material < static_cast<int>(model.materials.size()) &&
-        parsedMaterial(model, prim.material).description.anisotropy) {
+    if (prim.material >= 0 && prim.material < static_cast<int>(model_.materials.size()) &&
+        parsedMaterial(prim.material).description.anisotropy) {
         if (const u32 repaired = repairTangentFrames(geom); repaired > 0)
             LOG_WARN("Mesh '%s': %u vertices had no usable tangent frame, a perpendicular of the normal was substituted "
                      "(KHR_materials_anisotropy)", mesh.name.c_str(), repaired);
@@ -492,22 +442,20 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
 // Material processing
 // ---------------------------------------------------------------------------
 
-const GltfMaterialParse& GltfLoader::parsedMaterial(const tinygltf::Model& model, int index) {
+const GltfMaterialParse& GltfImport::parsedMaterial(int index) {
     const auto found = parsedMaterials_.find(index);
     if (found != parsedMaterials_.end()) return found->second;
-    ++materialParseCount_;
     // Texture slots resolve through the same cache as everything else: core
     // slots first, then the extension slots.
-    GltfMaterialParse parsed = parseGltfMaterial(model.materials.at(static_cast<size_t>(index)),
+    GltfMaterialParse parsed = parseGltfMaterial(model_.materials.at(static_cast<size_t>(index)),
                                                  [&](int textureIndex, bool sRGB) {
-                                                     return processTexture(model, textureIndex, sRGB);
+                                                     return processTexture(textureIndex, sRGB);
                                                  });
     return parsedMaterials_.emplace(index, std::move(parsed)).first->second;
 }
 
-u32 GltfLoader::processMaterial(const tinygltf::Model& model,
-                                 const tinygltf::Material& material) {
-    int matIdx = static_cast<int>(&material - model.materials.data());
+u32 GltfImport::processMaterial(const tinygltf::Material& material) {
+    int matIdx = static_cast<int>(&material - model_.materials.data());
     auto it = materialCache_.find(matIdx);
     if (it != materialCache_.end()) {
         return it->second;
@@ -516,7 +464,7 @@ u32 GltfLoader::processMaterial(const tinygltf::Model& model,
     // F15: the description of the material (core slots, extensions, texture
     // slots) is parsed once per material; KHR_materials_emissive_strength is
     // folded into the emissive factor.
-    const GltfMaterialParse& parsed = parsedMaterial(model, matIdx);
+    const GltfMaterialParse& parsed = parsedMaterial(matIdx);
     const BaseMaterial& base = parsed.description.base;
     for (const std::string& w : parsed.info.warnings)
         LOG_WARN("glTF material '%s': %s", material.name.c_str(), w.c_str());
@@ -551,7 +499,7 @@ u32 GltfLoader::processMaterial(const tinygltf::Model& model,
 // ---------------------------------------------------------------------------
 
 /// The texels of a 16-bit image as 8-bit ones, each rounded to the nearest.
-static std::vector<u8> toUnorm8(const std::vector<u8>& bytes) {
+std::vector<u8> toUnorm8(const std::vector<u8>& bytes) {
     std::vector<u8> texels(bytes.size() / sizeof(u16));
     for (size_t i = 0; i < texels.size(); ++i) {
         u16 value;
@@ -561,11 +509,10 @@ static std::vector<u8> toUnorm8(const std::vector<u8>& bytes) {
     return texels;
 }
 
-u32 GltfLoader::processTexture(const tinygltf::Model& model, int textureIndex,
-                                bool sRGB) {
+u32 GltfImport::processTexture(int textureIndex, bool sRGB) {
     // Unresolvable textures (index out of range, no image that tinygltf could decode) are "no texture".
-    const tinygltf::Texture* texture = elementAt(model.textures, textureIndex);
-    const tinygltf::Image* found = texture ? elementAt(model.images, texture->source) : nullptr;
+    const tinygltf::Texture* texture = elementAt(model_.textures, textureIndex);
+    const tinygltf::Image* found = texture ? elementAt(model_.images, texture->source) : nullptr;
     if (!found || found->image.empty()) return INVALID_TEXTURE_INDEX;
     const tinygltf::Image& image = *found;
 
@@ -580,6 +527,33 @@ u32 GltfLoader::processTexture(const tinygltf::Model& model, int textureIndex,
                                                static_cast<u32>(image.height), static_cast<u32>(image.component), sRGB);
     };
     return textureCache_[key] = image.bits == 16 ? upload(toUnorm8(image.image)) : upload(image.image);
+}
+
+} // namespace
+
+std::vector<EntityID> loadGltf(const std::string& path, GpuScene& gpuScene, TextureManager& textures, ECS& ecs,
+                               PunctualLights lights) {
+    std::vector<EntityID> entities;
+    try {
+        const tinygltf::Model model = readModel(path);
+        gpuScene.addAssetUnknownExtensions(unknownOptionalExtensions(model));
+        // The documented texture defaults a material description falls back to when a
+        // slot has no texture (also what an override that removes a texture binds).
+        gpuScene.setBaseTextureDefaults(textures.getDefaultWhite(), textures.getDefaultMR(), textures.getDefaultNormal());
+
+        GltfImport import(model, gpuScene, textures, ecs, lights, entities);
+        for (const int node : elementAt(model.scenes, model.defaultScene)->nodes) import.processNode(node, glm::mat4{1.0f});
+
+        LOG_INFO("%s", formatSupportSummary(gpuScene.materialSupport(), gpuScene.assetUnknownExtensions()).c_str());
+        for (const auto& report : gpuScene.materialSupport())
+            if (report.valid()) LOG_DEBUG("%s", formatSupportDetail(report).c_str());
+        LOG_INFO("Loaded glTF: %s (%zu meshes, %zu materials, %zu textures)", path.c_str(), model.meshes.size(),
+                 model.materials.size(), model.textures.size());
+        return entities;
+    } catch (const std::exception& reason) {
+        for (const EntityID entity : entities) ecs.destroyEntity(entity);
+        throw std::runtime_error("refusing to load glTF " + path + ": " + reason.what());
+    }
 }
 
 } // namespace phosphor

@@ -208,12 +208,10 @@ def fallback_draws(text):
 
 
 def refusal_reason(text):
-    """The loader's stated reason when the scene did not load (None when it loaded): the `refusing to load` line, else the scene viewer's
-    `Required scene failed to load` line."""
-    for marker in ("refusing to load", "Required scene failed to load", "failed to load"):
-        for line in text.splitlines():
-            if marker in line and "[ERROR]" in line or marker in line and "[WARN" in line:
-                return re.sub(r"^\[[A-Z]+\] \[[^\]]*\] [^ ]+:\d+: ", "", line).strip()
+    """The loader's stated reason when the scene did not load (None when it loaded)."""
+    for line in text.splitlines():
+        if "refusing to load" in line and "[ERROR]" in line:
+            return re.sub(r"^\[[A-Z]+\] \[[^\]]*\] [^ ]+:\d+: ", "", line).strip()
     return None
 
 

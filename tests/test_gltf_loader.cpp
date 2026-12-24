@@ -5,6 +5,7 @@
 #include "scene/gltf_loader.h"
 #include "renderer/material_description.h"
 #include "renderer/meshlet_layout.h"
+#include "testbench/scene_viewer.h"
 
 #include <doctest/doctest.h>
 #include <json.hpp>
@@ -12,6 +13,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -93,8 +96,7 @@ TEST_CASE("glTF loader: missing normals and tangents are generated per the spec"
     NullTextureManager textures;
     textures.createDefaultTextures();
     ECS ecs;
-    GltfLoader loader(scene, textures, ecs);
-    REQUIRE(loader.loadFromFile(path.string()));
+    loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
 
     REQUIRE(scene.getMeshCount() == 1);
@@ -130,8 +132,7 @@ TEST_CASE("glTF loader: doubleSided materials carry the flag to the GPU material
         NullTextureManager textures;
         textures.createDefaultTextures();
         ECS ecs;
-        GltfLoader loader(scene, textures, ecs);
-        REQUIRE(loader.loadFromFile(path.string()));
+        loadGltf(path.string(), scene, textures, ecs);
         std::filesystem::remove(path);
 
         REQUIRE(!scene.materials().empty());
@@ -154,8 +155,7 @@ TEST_CASE("glTF loader preserves primitive materials and reuses geometry across 
     NullTextureManager textures;
     textures.createDefaultTextures();
     ECS ecs;
-    GltfLoader loader(scene, textures, ecs);
-    REQUIRE(loader.loadFromFile(path.string()));
+    loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
     const auto created = std::as_const(ecs).getArray<MeshInstanceComponent>().entities();
     REQUIRE(created.size() == 4);
@@ -184,8 +184,7 @@ TEST_CASE("glTF alpha cutoff applies only to MASK, never OPAQUE") {
         NullTextureManager textures;
         textures.createDefaultTextures();
         ECS ecs;
-        GltfLoader loader(scene, textures, ecs);
-        REQUIRE(loader.loadFromFile(path.string()));
+        loadGltf(path.string(), scene, textures, ecs);
         std::filesystem::remove(path);
         CHECK(scene.materials().back().alphaCutoff == doctest::Approx(std::string(mode) == "MASK" ? 0.7f : 0.0f));
     }
@@ -202,8 +201,7 @@ TEST_CASE("glTF implicit default material does not reuse a preceding explicit ma
     NullTextureManager textures;
     textures.createDefaultTextures();
     ECS ecs;
-    GltfLoader loader(scene, textures, ecs);
-    REQUIRE(loader.loadFromFile(path.string()));
+    loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
     const auto instances = std::as_const(ecs).getArray<MeshInstanceComponent>().data();
     REQUIRE(instances.size() == 2);
@@ -226,8 +224,7 @@ TEST_CASE("glTF texture reuse keeps sRGB and linear interpretations distinct") {
     NullTextureManager textures;
     textures.createDefaultTextures();
     ECS ecs;
-    GltfLoader loader(scene, textures, ecs);
-    REQUIRE(loader.loadFromFile(path.string()));
+    loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
     const auto& material = scene.materials().back();
     REQUIRE(material.baseColorTex != material.normalTex);
@@ -238,8 +235,12 @@ TEST_CASE("glTF texture reuse keeps sRGB and linear interpretations distinct") {
 namespace {
 /// Why the file is refused; empty when it is loaded.
 std::string refusalOf(const std::filesystem::path& path, GpuScene& scene, TextureManager& textures, ECS& ecs) {
-    GltfLoader loader(scene, textures, ecs);
-    return loader.loadFromFile(path.string()) ? std::string{} : loader.lastError();
+    try {
+        loadGltf(path.string(), scene, textures, ecs);
+        return {};
+    } catch (const std::runtime_error& refusal) {
+        return refusal.what();
+    }
 }
 
 bool loadModelJson(const nlohmann::json& model, GpuScene& scene, const char* name) {
@@ -448,8 +449,7 @@ TEST_CASE("glTF loader: a texture index out of range is no texture, with a warni
     const auto path = std::filesystem::temp_directory_path() / "phosphor_f15_oob_texture.gltf";
     { std::ofstream out(path); out << model; }
     ECS ecs;
-    GltfLoader loader(scene, textures, ecs);
-    REQUIRE(loader.loadFromFile(path.string()));
+    loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
     const auto& d = scene.materialDescriptions()[0];
     CHECK_FALSE(d.base.baseColorTexture.present());
@@ -475,12 +475,10 @@ TEST_CASE("glTF loader: each material is parsed once, however many primitives us
     NullTextureManager textures;
     textures.createDefaultTextures();
     ECS ecs;
-    GltfLoader loader(scene, textures, ecs);
-    REQUIRE(loader.loadFromFile(path.string()));
+    loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
     CHECK(ecs.entityCount() == 6); // two nodes x three primitives
     CHECK(scene.materials().size() == 1);
-    CHECK(loader.materialParseCount() == 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -544,8 +542,7 @@ TEST_CASE("rf.12.png16: a 16-bit image is rounded to 8 bits, an 8-bit one is pas
     NullTextureManager textures;
     textures.createDefaultTextures();
     ECS ecs;
-    GltfLoader loader(scene, textures, ecs);
-    REQUIRE(loader.loadFromFile((dir / "model.gltf").string()));
+    loadGltf((dir / "model.gltf").string(), scene, textures, ecs);
     std::filesystem::remove_all(dir);
 
     const GPUMaterial& material = scene.materials()[0];
@@ -571,8 +568,7 @@ TEST_CASE("rf.12.missing_texture_per_slot: a missing image leaves every slot on 
     NullTextureManager textures;
     textures.createDefaultTextures();
     ECS ecs;
-    GltfLoader loader(scene, textures, ecs);
-    REQUIRE(loader.loadFromFile(path.string()));
+    loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
 
     const GPUMaterial& material = scene.materials()[0];
@@ -589,24 +585,32 @@ TEST_CASE("rf.12.missing_texture_per_slot: a missing image leaves every slot on 
 namespace {
 namespace fs = std::filesystem;
 
-// An asset directory next to an outside one.  The files outside are as valid as those inside, so a wrong path that is
-// followed shows in what is loaded.
-struct UriSandbox {
-    fs::path root = fs::temp_directory_path() / "phosphor_uri_sandbox";
+// An empty directory; it and any change of the current one are undone at the end.
+struct TemporaryDirectory {
+    fs::path root;
     fs::path cwd = fs::current_path();
 
-    explicit UriSandbox(bool image) {
+    explicit TemporaryDirectory(const char* name) : root(fs::temp_directory_path() / name) {
         fs::remove_all(root);
+        fs::create_directories(root);
+    }
+    ~TemporaryDirectory() {
+        fs::current_path(cwd);
+        fs::remove_all(root);
+    }
+};
+
+// An asset directory next to an outside one.  The files outside are as valid as those inside, so a wrong path that is
+// followed shows in what is loaded.
+struct UriSandbox : TemporaryDirectory {
+    explicit UriSandbox(bool image) : TemporaryDirectory("phosphor_uri_sandbox") {
         fs::create_directories(root / "asset" / "data");
         fs::create_directories(root / "outside");
         for (const char* name : {"quad", "a+b", "c d", "50%"}) put(root / "asset" / "data" / name, image, 1);
         put(root / "outside" / "secret", image, 9);
         fs::create_directory_symlink(root / "outside", root / "asset" / "link");
         fs::create_directory_symlink(root / "outside", root / "asset" / "ra%77"); // the URI ra%77 names "raw"
-    }
-    ~UriSandbox() {
-        fs::current_path(cwd);
-        fs::remove_all(root);
+        fs::create_symlink("loop", root / "asset" / "loop");
     }
     static void put(const fs::path& path, bool image, u16 texel) {
         if (image) return writePng(path, 1, 1, 8, {texel, texel, texel, 255});
@@ -657,6 +661,7 @@ TEST_CASE("rf.sc01.external_uris: a URI is decoded once and names a file of the 
             {"file:secret", "file:secret' is absolute or has a scheme"},
             {"http://example.com/secret", "http://example.com/secret' is absolute or has a scheme"},
             {"link/secret", "link/secret' resolves outside the asset directory"},
+            {"loop/secret", "symbolic links"}, // the words of the system for a path without an end
             {"data/quad%00.bin", "data/quad%00.bin' contains a NUL byte"},
         };
         for (const Case& c : cases) {
@@ -867,6 +872,8 @@ TEST_CASE("rf.19.gltf-refuses-file") {
     const json small = primitives[0];
     primitives.push_back({{"attributes", {{"POSITION", quad.add(positions, 5126, "VEC3", positions.size() / 3)}}}});
     primitives.push_back(small);
+    quad.model["extensions"] = {{"KHR_lights_punctual", {{"lights", {{{"type", "point"}}}}}}};
+    quad.model["nodes"] = {{{"extensions", {{"KHR_lights_punctual", {{"light", 0}}}}}, {"children", {1}}}, {{"mesh", 0}}};
     const auto path = std::filesystem::temp_directory_path() / "phosphor_meshlet_limit.gltf";
     { std::ofstream out(path); out << quad.model; }
 
@@ -877,13 +884,67 @@ TEST_CASE("rf.19.gltf-refuses-file") {
     NullTextureManager textures;
     textures.createDefaultTextures();
     ECS ecs;
+    const EntityID earlier = ecs.createEntity();
     const std::string refusal = refusalOf(path, scene, textures, ecs);
     std::filesystem::remove(path);
 
+    CHECK(refusal.starts_with("refusing to load glTF " + path.string() + ": "));
     CHECK(refusal.find("65537 meshlets") != std::string::npos);
     CHECK(refusal.find("at most 65536") != std::string::npos);
     CHECK(scene.getMeshCount() == 1); // nothing is uploaded after the refusal
-    CHECK(ecs.entityCount() == 0);
+    CHECK(ecs.entityCount() == 1);
+    ecs.addComponent(earlier, TransformComponent{}); // throws for a destroyed entity
+}
+
+TEST_CASE("rf.sc08.entities: a load returns the entities of its file, in the order of the nodes") {
+    FullQuad quad;
+    quad.model["extensions"] = {{"KHR_lights_punctual", {{"lights", {{{"type", "point"}}}}}}};
+    quad.model["nodes"] = {{{"extensions", {{"KHR_lights_punctual", {{"light", 0}}}}}, {"children", {1}}}, {{"mesh", 0}}};
+    const auto path = std::filesystem::temp_directory_path() / "phosphor_entities.gltf";
+    { std::ofstream(path) << quad.model; }
+    GpuScene scene;
+    NullTextureManager textures;
+    textures.createDefaultTextures();
+    ECS ecs;
+    ecs.createEntity();
+    const std::vector<EntityID> entities = loadGltf(path.string(), scene, textures, ecs);
+    std::filesystem::remove(path);
+    REQUIRE(entities.size() == 2);
+    CHECK(ecs.hasComponent<LightComponent>(entities[0]));
+    CHECK(ecs.hasComponent<MeshInstanceComponent>(entities[1]));
+    CHECK(ecs.entityCount() == 3);
+}
+
+TEST_CASE("rf.sc08.viewer: a refused default asset leaves nothing to the next one, a refused required scene gives the reason") {
+    const TemporaryDirectory directory("phosphor_viewer_assets");
+    fs::create_directories(directory.root / "assets" / "sponza");
+    FullQuad quad;
+    json& primitives = quad.model["meshes"][0]["primitives"];
+    json twoTriangles = primitives[0];
+    primitives[0]["indices"] = quad.add<u16>({0, 1, 2}, 5123, "SCALAR", 3);
+    primitives[0]["material"] = 0;
+    quad.model["materials"] = {{{"name", "rock"}, {"pbrMetallicRoughness", {{"roughnessFactor", 0.75}}}}};
+    { std::ofstream(directory.root / "assets/sponza/Sponza.gltf") << quad.model; }
+    quad.model["materials"][0]["pbrMetallicRoughness"]["roughnessFactor"] = 0.25;
+    primitives.push_back(twoTriangles);
+    { std::ofstream(directory.root / "assets/Sponza.gltf") << quad.model; }
+
+    GpuScene scene;
+    MeshletBuildOptions cook;
+    cook.maxTriangles = 1;
+    scene.setMeshletOptions(cook, 1);
+    NullTextureManager textures;
+    ECS ecs;
+    fs::current_path(directory.root);
+    SceneViewer viewer;
+    viewer.setup(ecs, scene, textures);
+    CHECK(std::string(viewer.assetSource()) == "assets/sponza/Sponza.gltf");
+    const std::optional<u32> rock = scene.findMaterial("rock");
+    REQUIRE(rock.has_value());
+    CHECK(scene.materials()[*rock].roughness == 0.75f);
+
+    CHECK_THROWS_WITH_AS(SceneViewer("assets/Sponza.gltf").setup(ecs, scene, textures), doctest::Contains("2 meshlets"),
+                         std::runtime_error);
 }
 
 TEST_CASE("rf.sc02.index_out_of_range: a mesh or a material that does not exist is skipped, like a missing node") {
@@ -926,8 +987,7 @@ TEST_CASE("rf.11.node_cycle") {
     NullTextureManager textures;
     textures.createDefaultTextures();
     ECS ecs;
-    GltfLoader loader(scene, textures, ecs);
-    REQUIRE(loader.loadFromFile(path.string()));
+    loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
     CHECK(ecs.entityCount() == 2);
 }

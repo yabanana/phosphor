@@ -10,6 +10,7 @@
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace phosphor {
 
@@ -27,24 +28,23 @@ void SceneViewer::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) 
 
     const auto load = [&](const std::string &path) {
         LOG_INFO("SceneViewer: loading '%s'...", path.c_str());
-        GltfLoader loader(gpuScene, textures, ecs);
         // A declared rig (--corpus-rig) lights every model with the same sun: the file's own punctual lights are not imported.
-        loader.setImportPunctualLights(!rig_.enabled);
-        if (!loader.loadFromFile(path))
-            return false;
-        importedLights_ = loader.importedLightCount();
-        loadedGltf_ = true;
+        loadGltf(path, gpuScene, textures, ecs, rig_.enabled ? PunctualLights::Ignore : PunctualLights::Import);
         loadedPath_ = path;
         LOG_INFO("SceneViewer: loaded '%s' successfully", path.c_str());
-        return true;
     };
-    if (!scenePath_.empty() && scenePath_ != "procedural") {
-        if (!load(scenePath_))
-            throw std::runtime_error("Required scene failed to load: " + scenePath_);
-    } else if (scenePath_.empty()) {
+    if (!scenePath_.empty()) {
+        if (scenePath_ != "procedural") load(scenePath_);
+    } else {
         for (const char *path : kAssetPaths) {
-            if (std::filesystem::exists(path) && load(path))
+            if (!std::filesystem::exists(path)) continue;
+            try {
+                load(path);
                 break;
+            } catch (const std::exception &refusal) {
+                LOG_ERROR("%s", refusal.what());
+                gpuScene.clear(); // or findMaterial would answer with a material of the refused file
+            }
         }
     }
 
@@ -52,7 +52,7 @@ void SceneViewer::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) 
     // scene store mirrors the library, so the edited records are the scene's first
     // upload (later edits go through the same setMaterialDescription path as deltas).
     if (!materialOverridesPath_.empty()) {
-        if (!loadedGltf_)
+        if (loadedPath_.empty())
             throw std::runtime_error("--material-overrides needs a loaded glTF scene: " + materialOverridesPath_);
         std::ifstream file(materialOverridesPath_, std::ios::binary);
         if (!file)
@@ -72,7 +72,7 @@ void SceneViewer::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) 
                  static_cast<unsigned long long>(gpuScene.materialEditVersion() - before));
     }
 
-    if (!loadedGltf_) {
+    if (loadedPath_.empty()) {
         LOG_INFO("SceneViewer: no glTF assets found, creating procedural fallback");
         setupProceduralFallback(ecs, gpuScene, textures);
     }
@@ -103,7 +103,7 @@ void SceneViewer::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) 
 
     // --- Directional light ---
     // A file that brought its own KHR_lights_punctual lights is lit by them, not by the default sun.
-    if (importedLights_ > 0) return;
+    if (std::as_const(ecs).getArray<LightComponent>().size() > 0) return;
     const glm::vec3 travel = rig_.enabled ? -rigView_.towardSun : glm::normalize(glm::vec3(-0.4f, -1.0f, -0.4f));
     const glm::vec3 up = std::abs(travel.y) > 0.999f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
     spawn(ecs, Trs{{10.0f, 20.0f, 10.0f}, glm::quatLookAt(travel, up)}.matrix(),
@@ -117,21 +117,21 @@ void SceneViewer::update([[maybe_unused]] float dt, [[maybe_unused]] ECS& ecs) {
 
 CameraSetup SceneViewer::getDefaultCamera() const {
     CameraSetup cam{};
-    if (rig_.enabled && loadedGltf_) {
+    if (loadedPath_.empty()) {
+        // Procedural fallback
+        cam.position = glm::vec3(0.0f, 4.0f, 10.0f);
+        cam.target   = glm::vec3(0.0f, 1.0f, 0.0f);
+        cam.distance = 10.0f;
+        cam.orbit    = false;
+    } else if (rig_.enabled) {
         cam.position = rigView_.position;
         cam.target   = rigView_.target;
         cam.distance = rigView_.distance;
         cam.orbit    = false;
-    } else if (loadedGltf_) {
+    } else {
         // Sponza-style interior
         cam.position = glm::vec3(0.0f, 3.0f, 0.0f);
         cam.target   = glm::vec3(0.0f, 3.0f, -5.0f);
-        cam.distance = 10.0f;
-        cam.orbit    = false;
-    } else {
-        // Procedural fallback
-        cam.position = glm::vec3(0.0f, 4.0f, 10.0f);
-        cam.target   = glm::vec3(0.0f, 1.0f, 0.0f);
         cam.distance = 10.0f;
         cam.orbit    = false;
     }

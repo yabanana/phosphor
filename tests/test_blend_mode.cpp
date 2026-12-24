@@ -89,7 +89,6 @@ struct Loaded {
     GpuScene scene;
     NullTextureManager textures;
     ECS ecs;
-    bool ok = false;
 };
 
 // One temp file per load (phosphor_f16_06_<n>.gltf), removed after the load.
@@ -102,8 +101,7 @@ void load(Loaded& l, const std::string& json) {
         out << json;
     }
     l.textures.createDefaultTextures();
-    GltfLoader loader(l.scene, l.textures, l.ecs);
-    l.ok = loader.loadFromFile(path.string());
+    loadGltf(path.string(), l.scene, l.textures, l.ecs);
     std::filesystem::remove(path);
 }
 
@@ -139,7 +137,6 @@ TEST_CASE("F16 06: glTF alphaMode reaches the GPU flag byte and the cutoff") {
         q.extra        = c.extra;
         Loaded l;
         load(l, quadJson(q));
-        REQUIRE(l.ok);
         REQUIRE(l.scene.materials().size() == 1);
         const GPUMaterial& m = l.scene.materials()[0];
         CHECK((m.flags & kFlagByte) == c.flags);
@@ -155,7 +152,6 @@ TEST_CASE("F16 06: glTF alphaMode reaches the description and the support report
         q.extra        = c.extra;
         Loaded l;
         load(l, quadJson(q));
-        REQUIRE(l.ok);
         REQUIRE(l.scene.materialDescriptions().size() == 1);
         CHECK(l.scene.materialDescriptions()[0].base.alphaMode == c.mode);
         // The description of a loaded material always passes validate() (the cutoff rule included).
@@ -172,7 +168,6 @@ TEST_CASE("F16 06: a glTF MASK material with an explicit cutoff of 0 is reported
     q.materialJson = R"({"alphaMode":"MASK","alphaCutoff":0})";
     Loaded l;
     load(l, quadJson(q));
-    REQUIRE(l.ok);
     REQUIRE(l.scene.materialSupport().size() == 1);
     bool saw = false;
     for (const std::string& w : l.scene.materialSupport()[0].warnings) saw |= w.find("alphaMode mask requires base.alphaCutoff > 0") != std::string::npos;

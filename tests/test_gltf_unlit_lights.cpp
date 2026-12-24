@@ -96,8 +96,6 @@ struct Loaded {
     GpuScene scene;
     NullTextureManager textures;
     ECS ecs;
-    u32 lights = 0;
-    bool ok = false;
 };
 
 void load(Loaded& l, const std::string& json, const char* name) {
@@ -107,9 +105,7 @@ void load(Loaded& l, const std::string& json, const char* name) {
         out << json;
     }
     l.textures.createDefaultTextures();
-    GltfLoader loader(l.scene, l.textures, l.ecs);
-    l.ok = loader.loadFromFile(path.string());
-    l.lights = loader.importedLightCount();
+    loadGltf(path.string(), l.scene, l.textures, l.ecs);
     std::filesystem::remove(path);
 }
 
@@ -203,7 +199,6 @@ TEST_CASE("unlit: the loader sets the GPU flag, folds alpha and the quad is no s
     q.extra = R"("extensionsUsed":["KHR_materials_unlit","KHR_materials_clearcoat"],"extensionsRequired":["KHR_materials_unlit"],)";
     Loaded l;
     load(l, quadJson(q), "phosphor_unlit_quad.gltf");
-    REQUIRE(l.ok); // a required KHR_materials_unlit is no longer refused
     REQUIRE(l.scene.materials().size() == 1);
     const GPUMaterial& m = l.scene.materials()[0];
     CHECK((m.flags & MATERIAL_FLAG_UNLIT) != 0);
@@ -217,7 +212,6 @@ TEST_CASE("unlit: the loader sets the GPU flag, folds alpha and the quad is no s
     lit.materialJson = R"({"emissiveFactor":[0.9,0.9,0.9]})";
     Loaded l2;
     load(l2, quadJson(lit), "phosphor_lit_quad.gltf");
-    REQUIRE(l2.ok);
     CHECK((l2.scene.materials()[0].flags & MATERIAL_FLAG_UNLIT) == 0); // negative control
 }
 
@@ -294,8 +288,7 @@ TEST_CASE("lights: nodes become LightComponents shining along the node's -Z") {
           {"type":"directional","intensity":3}]}},)";
     Loaded l;
     load(l, quadJson(q), "phosphor_lights_nodes.gltf");
-    REQUIRE(l.ok);
-    CHECK(l.lights == 3);
+    CHECK(std::as_const(l.ecs).getArray<LightComponent>().size() == 3);
     CHECK(l.scene.assetUnknownExtensions().empty());
 
     std::vector<GPULight> lights;
@@ -347,8 +340,7 @@ TEST_CASE("lights: importing can be switched off (declared rig) and a missing li
     {
         Loaded l;
         load(l, quadJson(q), "phosphor_lights_missing.gltf");
-        REQUIRE(l.ok);
-        CHECK(l.lights == 1);
+        CHECK(std::as_const(l.ecs).getArray<LightComponent>().size() == 1);
     }
     {
         const std::filesystem::path path = std::filesystem::temp_directory_path() / "phosphor_lights_off.gltf";
@@ -360,11 +352,8 @@ TEST_CASE("lights: importing can be switched off (declared rig) and a missing li
         NullTextureManager textures;
         textures.createDefaultTextures();
         ECS ecs;
-        GltfLoader loader(scene, textures, ecs);
-        loader.setImportPunctualLights(false);
-        REQUIRE(loader.loadFromFile(path.string()));
+        loadGltf(path.string(), scene, textures, ecs, PunctualLights::Ignore);
         std::filesystem::remove(path);
-        CHECK(loader.importedLightCount() == 0);
         CHECK(ecs.getArray<LightComponent>().size() == 0);
     }
 }
@@ -387,7 +376,6 @@ TEST_CASE("tangent frames: degenerate tangents are repaired on anisotropic primi
         q.extra = R"("extensionsUsed":["KHR_materials_anisotropy"],)";
         Loaded l;
         load(l, quadJson(q), "phosphor_tangent_zero_aniso.gltf");
-        REQUIRE(l.ok);
         REQUIRE(l.scene.vertices().size() == 4);
         for (const GPUVertex& v : l.scene.vertices()) {
             CHECK(usable(v));
@@ -403,7 +391,6 @@ TEST_CASE("tangent frames: degenerate tangents are repaired on anisotropic primi
         plain.extra.clear();
         Loaded p;
         load(p, quadJson(plain), "phosphor_tangent_zero_plain.gltf");
-        REQUIRE(p.ok);
         REQUIRE(p.scene.vertices().size() == 4);
         for (const GPUVertex& v : p.scene.vertices()) CHECK_FALSE(usable(v));
     }
@@ -414,7 +401,6 @@ TEST_CASE("tangent frames: degenerate tangents are repaired on anisotropic primi
         q.extra = R"("extensionsUsed":["KHR_materials_anisotropy"],)";
         Loaded l;
         load(l, quadJson(q), "phosphor_tangent_parallel.gltf");
-        REQUIRE(l.ok);
         u32 minusOne = 0, usableCount = 0;
         for (const GPUVertex& v : l.scene.vertices()) {
             usableCount += usable(v) ? 1u : 0u;
@@ -434,7 +420,6 @@ TEST_CASE("tangent frames: degenerate tangents are repaired on anisotropic primi
         q.extra = R"("extensionsUsed":["KHR_materials_anisotropy"],)";
         Loaded l;
         load(l, quadJson(q), "phosphor_tangent_degenerate_uv.gltf");
-        REQUIRE(l.ok);
         REQUIRE(l.scene.vertices().size() >= 4);
         for (const GPUVertex& v : l.scene.vertices()) CHECK(usable(v));
     }

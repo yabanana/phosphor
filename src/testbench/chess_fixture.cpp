@@ -173,10 +173,7 @@ void ChessFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
     if (scenePath_.empty() || scenePath_ == "procedural")
         throw std::runtime_error("the chess fixture needs --scene <ABeautifulGame.gltf> (the pinned Khronos asset)");
     textures.createDefaultTextures();
-    {
-        GltfLoader loader(scene, textures, ecs);
-        if (!loader.loadFromFile(scenePath_)) throw std::runtime_error("Required scene failed to load: " + scenePath_ + ": " + loader.lastError());
-    }
+    loadGltf(scenePath_, scene, textures, ecs);
     const std::filesystem::path assetDir = std::filesystem::path(scenePath_).parent_path();
 
     const std::vector<std::string> names = scene.materialNames();

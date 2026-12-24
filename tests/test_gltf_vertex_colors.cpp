@@ -66,15 +66,13 @@ struct Loaded {
     GpuScene scene;
     NullTextureManager textures;
     ECS ecs;
-    bool ok = false;
 };
 
 void load(Loaded& l, const std::string& json, const char* name) {
     const auto path = std::filesystem::temp_directory_path() / name;
     { std::ofstream(path) << json; }
     l.textures.createDefaultTextures();
-    GltfLoader loader(l.scene, l.textures, l.ecs);
-    l.ok = loader.loadFromFile(path.string());
+    loadGltf(path.string(), l.scene, l.textures, l.ecs);
     std::filesystem::remove(path);
 }
 
@@ -85,7 +83,6 @@ TEST_CASE("COLOR_0: float VEC4 is imported as is, the second (uncoloured) mesh i
     put(raw, std::vector<float>{1, 0, 0, 1, 0, 1, 0, 0.5f, 0, 0, 1, 0.25f, 0.2f, 0.4f, 0.6f, 0.8f});
     Loaded l;
     load(l, twoQuads("VEC4", 5126, false, raw), "phosphor_color0_float4.gltf");
-    REQUIRE(l.ok);
     REQUIRE(l.scene.hasVertexColors());
     REQUIRE(l.scene.vertexColors().size() == l.scene.vertices().size());
     CHECK(l.scene.vertices().size() == 8);
@@ -103,14 +100,12 @@ TEST_CASE("COLOR_0: VEC3 gets alpha 1, normalised unsigned byte and short are di
         put(raw, std::vector<float>{0.1f, 0.2f, 0.3f, 1, 1, 1, 0, 0, 0, 0.5f, 0.5f, 0.5f});
         Loaded l;
         load(l, twoQuads("VEC3", 5126, false, raw), "phosphor_color0_float3.gltf");
-        REQUIRE(l.ok);
         CHECK(l.scene.vertexColors()[0] == glm::vec4(0.1f, 0.2f, 0.3f, 1.0f));
     }
     SUBCASE("unsigned byte VEC4 normalised") {
         std::vector<unsigned char> raw = {255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 0, 51, 102, 153, 204};
         Loaded l;
         load(l, twoQuads("VEC4", 5121, true, raw), "phosphor_color0_ubyte.gltf");
-        REQUIRE(l.ok);
         const auto& c = l.scene.vertexColors();
         CHECK(c[1].g == doctest::Approx(1.0f));
         CHECK(c[1].a == doctest::Approx(128.0f / 255.0f));
@@ -122,7 +117,6 @@ TEST_CASE("COLOR_0: VEC3 gets alpha 1, normalised unsigned byte and short are di
         put(raw, std::vector<unsigned short>{65535, 0, 0, 0, 65535, 0, 0, 0, 65535, 32768, 32768, 32768});
         Loaded l;
         load(l, twoQuads("VEC3", 5123, true, raw), "phosphor_color0_ushort.gltf");
-        REQUIRE(l.ok);
         const auto& c = l.scene.vertexColors();
         CHECK(c[0] == glm::vec4(1, 0, 0, 1));
         CHECK(c[3].r == doctest::Approx(32768.0f / 65535.0f));
@@ -134,7 +128,6 @@ TEST_CASE("COLOR_0: a scene without vertex colours has no stream (zero cost), an
     {
         Loaded l;
         load(l, twoQuads("VEC4", 5126, false, {}, false), "phosphor_color0_none.gltf");
-        REQUIRE(l.ok);
         CHECK_FALSE(l.scene.hasVertexColors());
         CHECK(l.scene.vertexColors().empty());
     }
@@ -143,7 +136,6 @@ TEST_CASE("COLOR_0: a scene without vertex colours has no stream (zero cost), an
         put(raw, std::vector<float>{1, 2, 3, 4});
         Loaded l;
         load(l, twoQuads("SCALAR", 5126, false, raw), "phosphor_color0_scalar.gltf");
-        REQUIRE(l.ok);
         CHECK_FALSE(l.scene.hasVertexColors());
     }
 }
@@ -167,7 +159,6 @@ TEST_CASE("COLOR_0: the scene store marks the pipeline union only for a coloured
         put(raw, std::vector<float>{1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1});
         Loaded l;
         load(l, twoQuads("VEC4", 5126, false, raw), "phosphor_color0_store.gltf");
-        REQUIRE(l.ok);
         SceneStore store;
         store.sync(l.ecs, l.scene);
         CHECK(store.vertexColorInUse());
@@ -177,7 +168,6 @@ TEST_CASE("COLOR_0: the scene store marks the pipeline union only for a coloured
     {   // negative control: no COLOR_0, no marker, the union is what it was before this feature
         Loaded l;
         load(l, twoQuads("VEC4", 5126, false, {}, false), "phosphor_color0_store_none.gltf");
-        REQUIRE(l.ok);
         SceneStore store;
         store.sync(l.ecs, l.scene);
         CHECK_FALSE(store.vertexColorInUse());
