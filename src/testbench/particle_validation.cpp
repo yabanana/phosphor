@@ -299,7 +299,7 @@ ParticleRigEmitter clipAdditiveEmitter() {
 }
 
 // One library material: unlit and opaque, lowered onto the emission path (lowerUnlit, as the glTF loader does for
-// KHR_materials_unlit); a local copy of the helper of transparency_validation.cpp.
+// KHR_materials_unlit).
 u32 addUnlitMaterial(GpuScene& scene, const std::string& name, float colour) {
     MaterialDescription d;
     d.base.baseColor = {colour, colour, colour, 1.0f};

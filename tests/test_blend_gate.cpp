@@ -811,7 +811,7 @@ TEST_CASE("F16 22 G8: the activation rigs, their names, their data and their sto
         CHECK(rig.w.store.instanceCount() == instances[k]);
         CHECK(rig.w.store.blendMaterialCount() == blendMaterials[k]);
         CHECK(rig.w.store.blendedInstanceCount() == blendedCounts[k]);
-        // The brief typed 0 for every rig; the unlit tiny quad (04's addLibraryMaterial, lowerUnlit adds a specular block of factor 0:
+        // The brief typed 0 for every rig; the unlit tiny quad (lowerUnlit adds a specular block of factor 0:
         // src/renderer/material_description.cpp:66-70) carries MATERIAL_FEATURE_SPECULAR_IOR (1), the other six rigs 0 (report, deviation D1).
         CHECK(rig.w.store.featureUnion() == (rigName == "tiny-quad" ? MATERIAL_FEATURE_SPECULAR_IOR : 0u));
     }
