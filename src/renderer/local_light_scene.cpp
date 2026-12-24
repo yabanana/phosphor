@@ -5,14 +5,15 @@
 #include <cmath>
 namespace phosphor {
 void LocalLightScene::rebuild(const GpuScene& scene,const SceneStore& store,std::span<const GPULight> punctual) {
-    lights.clear();emitters.clear();weights_.clear();
+    lights.clear();emitters.clear();
     auto append=[&](GPUSampledLight l,GPUEmissiveSurface e={}) {l.id=lights.size();lights.push_back(l);emitters.push_back(e);};
-    for(const auto& l:punctual)if(l.type==LIGHT_POINT || l.type==LIGHT_SPOT)append(di::fromPunctual(l,lights.size(),1));
+    for(const auto& l:punctual)if(l.type==LIGHT_POINT || l.type==LIGHT_SPOT)append(di::fromPunctual(l));
     for(const auto& l:scene.sampledLights())append(l);
-    const auto materials=store.materials();const auto instances=store.instances();
+    const auto materials=store.materials();
+    const auto instances=store.hasEmissive()?store.instances():std::span<const GPUInstance>{};
     for(u32 slot=0;slot<instances.size();++slot) {
         const auto& i=instances[slot];
-        if(!(i.flags&INSTANCE_FLAG_VALID) || !(i.flags&1u) || i.meshIndex>=scene.meshInfos().size() || i.materialIndex>=materials.size())continue;
+        if(!(i.flags&INSTANCE_FLAG_VALID) || !(i.flags&INSTANCE_FLAG_VISIBLE) || i.meshIndex>=scene.meshInfos().size() || i.materialIndex>=materials.size())continue;
         const auto& material=materials[i.materialIndex];
         if(material.flags&MATERIAL_FLAG_UNLIT)continue;
         if(material.flags&MATERIAL_FLAG_BLEND)continue; // F16 ticket 18a (decision 10): a blended emissive mesh is not a sampled light
@@ -38,9 +39,6 @@ void LocalLightScene::rebuild(const GpuScene& scene,const SceneStore& store,std:
     u64 hash=1469598103934665603ull;
     auto hashBytes=[&](const void* data,size_t bytes){const auto* p=static_cast<const unsigned char*>(data);for(size_t k=0;k<bytes;++k){hash^=p[k];hash*=1099511628211ull;}};
     hashBytes(lights.data(),lights.size()*sizeof(GPUSampledLight));hashBytes(emitters.data(),emitters.size()*sizeof(GPUEmissiveSurface));
-    // Proposal weights may be local-area based: they are sampling heuristics,
-    // while exact transformed area/PDF is evaluated by the shader integrand.
-    for(const auto& l:lights)weights_.push_back(di::powerWeight(l));
     if(hash!=radianceHash_){++radianceRevision;radianceHash_=hash;}
     // Rigid light movement keeps the discrete/area domain and can reuse DI.
     // The radiance cache still sees the FULL content revision above.
@@ -51,6 +49,12 @@ void LocalLightScene::rebuild(const GpuScene& scene,const SceneStore& store,std:
         const double a=di::area(l);hashBytes(&a,sizeof a);
     }
     hashBytes(emitters.data(),emitters.size()*sizeof(GPUEmissiveSurface));
-    if(hash!=hash_){++revision;hash_=hash;}alias.rebuild(weights_,revision);
+    if(hash==hash_)return;
+    ++revision;hash_=hash;
+    // Everything powerWeight reads is hashed above.  The weights may use the local area: they are sampling heuristics,
+    // while the shader integrand evaluates the exact transformed area and PDF.
+    std::vector<double> weights;
+    for(const auto& l:lights)weights.push_back(di::powerWeight(l));
+    alias=di::aliasTable(weights);
 }
 } // namespace phosphor

@@ -5,11 +5,15 @@
 #include "renderer/reservoir.h"
 #include "renderer/scene_store.h"
 #include "renderer/stochastic_sampling.h"
+#include "scene/components.h"
+#include "scene/ecs.h"
+#include "scene/procedural.h"
 #include "support/source_text.h"
 #include <doctest/doctest.h>
 #include <array>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -53,48 +57,42 @@ glm::dvec4 emitterTexture(u32 index, glm::dvec2 uv, void*) {
 }
 
 TEST_CASE("F11 alias probabilities match quantized table and a deterministic histogram") {
-    di::AliasTable table;
     const std::array<double, 4> weights{1, 2, 4, 0};
-    table.rebuild(weights, 42);
-    CHECK(table.revision == 42);
-    REQUIRE(table.entries.size() == weights.size());
+    const auto table = di::aliasTable(weights);
+    REQUIRE(table.size() == weights.size());
     std::array<double, 4> reconstructed{};
-    for (u32 i = 0; i < table.entries.size(); ++i) {
-        const auto& e = table.entries[i];
+    for (u32 i = 0; i < table.size(); ++i) {
+        const auto& e = table[i];
         REQUIRE(e.probability >= 0);
         REQUIRE(e.probability <= 1);
-        REQUIRE(e.alias < table.entries.size());
+        REQUIRE(e.alias < table.size());
+        CHECK(e.lightIndex == i);
         reconstructed[i] += e.probability / 4.0;
         reconstructed[e.alias] += (1 - e.probability) / 4.0;
     }
     for (u32 i = 0; i < 4; ++i) {
-        CHECK(table.entries[i].selectionPdf == doctest::Approx(reconstructed[i]).epsilon(1e-6));
-        CHECK(table.entries[i].selectionPdf > 0); // full support, including zero weight
+        CHECK(table[i].selectionPdf == doctest::Approx(reconstructed[i]).epsilon(1e-6));
+        CHECK(table[i].selectionPdf > 0); // full support, including zero weight
     }
     std::array<u32, 4> histogram{};
     constexpr u32 bins = 8192;
     for (u32 x = 0; x < 4; ++x) for (u32 y = 0; y < bins; ++y)
-        ++histogram[table.sample((x + 0.5) / 4.0, (y + 0.5) / bins)];
+        ++histogram[(y + 0.5) / bins < table[x].probability ? x : table[x].alias];
     for (u32 i = 0; i < 4; ++i)
-        CHECK(std::abs(double(histogram[i]) / (4 * bins) - table.entries[i].selectionPdf) <= 1.0 / bins);
+        CHECK(std::abs(double(histogram[i]) / (4 * bins) - table[i].selectionPdf) <= 1.0 / bins);
     // Negative control: uniform sampling gives the wrong dominant-light PDF.
-    CHECK(std::abs(0.25 - table.entries[2].selectionPdf) > 0.25);
+    CHECK(std::abs(0.25 - table[2].selectionPdf) > 0.25);
 }
 
 TEST_CASE("F11 alias handles zero invalid dominant and overflowing input scales") {
-    di::AliasTable table;
     const std::array<double, 4> invalid{0, -1, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()};
-    table.rebuild(invalid, 1);
-    for (const auto& e : table.entries) CHECK(e.selectionPdf == doctest::Approx(0.25));
+    for (const auto& e : di::aliasTable(invalid)) CHECK(e.selectionPdf == doctest::Approx(0.25));
     const std::array<double, 3> dominant{std::numeric_limits<double>::max(), 1, 0};
-    table.rebuild(dominant, 2);
-    CHECK(table.entries[0].selectionPdf > 0.999);
-    CHECK(table.entries[1].selectionPdf > 0);
-    CHECK(table.entries[2].selectionPdf > 0);
-    CHECK(table.sample(-0.1, 0.4) == ~0u);
-    CHECK(table.sample(0.5, 1.0) == ~0u);
-    table.rebuild({}, 3);
-    CHECK(table.sample(0.4, 0.5) == ~0u);
+    const auto table = di::aliasTable(dominant);
+    CHECK(table[0].selectionPdf > 0.999);
+    CHECK(table[1].selectionPdf > 0);
+    CHECK(table[2].selectionPdf > 0);
+    CHECK(di::aliasTable({}).empty());
 }
 
 TEST_CASE("F11 rectangle area samples expose area and solid-angle Jacobians") {
@@ -349,6 +347,63 @@ TEST_CASE("losing the last local light and getting it back change both light rev
     }
     const std::vector<std::pair<u32, u32>> edges{{2, 2}, {3, 3}, {4, 4}, {4, 4}, {5, 5}, {5, 5}};
     CHECK(seen == edges);
+}
+
+TEST_CASE("the proposal table is built when an input of a light's weight changes and only then") {
+    GpuScene scene; const SceneStore store; LocalLightScene lights;
+    std::array<GPUSampledLight, 2> set{rectangle(), rectangle()};
+    set[1].type = LIGHT_SPOT; set[1].outerCone = 0.5f;
+    const auto rebuild = [&] {
+        scene.updateSampledLights({set.begin(), set.end()});
+        lights.rebuild(scene, store, {});
+    };
+    const auto current = [&] {
+        const std::array<double, 2> weights{di::powerWeight(lights.lights[0]), di::powerWeight(lights.lights[1])};
+        const auto fresh = di::aliasTable(weights);
+        return lights.alias.size() == 2 && std::memcmp(lights.alias.data(), fresh.data(), 2 * sizeof(GPUAliasEntry)) == 0;
+    };
+    rebuild();
+    CHECK(current());
+    const std::array<void (*)(decltype(set)&), 5> inputs{
+        [](auto& s) { s[0].emission[1] = 9; },   [](auto& s) { s[0].flags = DI_LIGHT_TWO_SIDED; },
+        [](auto& s) { s[0].axisU[0] = 3; },      [](auto& s) { s[0].type = DI_LIGHT_TRIANGLE; },
+        [](auto& s) { s[1].outerCone = 0.75f; },
+    };
+    for (u32 i = 0; i < inputs.size(); ++i) {
+        CAPTURE(i);
+        const u32 revision = lights.revision;
+        lights.alias[0].probability = -1; // a build would write it
+        rebuild();
+        CHECK(lights.revision == revision);
+        CHECK(lights.alias[0].probability == -1);
+        inputs[i](set);
+        rebuild();
+        CHECK(lights.revision == revision + 1);
+        CHECK(current());
+    }
+}
+
+TEST_CASE("the triangles of a visible instance with an emissive material of its own are local lights") {
+    GpuScene scene; ECS ecs; SceneStore store; LocalLightScene lights;
+    const MeshData cube = ProceduralMeshes::generateCube(1.0f);
+    MeshInstanceComponent instance{};
+    instance.meshHandle = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+    instance.setVisible(true);
+    const EntityID entity = ecs.createEntity();
+    ecs.addComponent(entity, TransformComponent{});
+    ecs.addComponent(entity, std::move(instance));
+    ecs.addComponent(entity, MaterialComponent{});
+    const auto count = [&] {
+        store.sync(ecs, scene);
+        ecs.endFrame();
+        lights.rebuild(scene, store, {});
+        return lights.lights.size();
+    };
+    CHECK(count() == 0);
+    ecs.getComponent<MaterialComponent>(entity).emissiveFactor = glm::vec3(0, 1, 0);
+    CHECK(count() == cube.indices.size() / 3);
+    ecs.getComponent<MeshInstanceComponent>(entity).setVisible(false);
+    CHECK(count() == 0);
 }
 
 TEST_CASE("F11 motion history uses input pixels and rejects invalid reprojection") {

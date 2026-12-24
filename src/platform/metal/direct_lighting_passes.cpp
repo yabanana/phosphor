@@ -268,7 +268,7 @@ struct DirectLightingPasses::Impl {
             slot.traceRowBytes=row;slot.tracePlaneBytes=plane;slot.traceStageBytes=stage;slot.traceFrame=f.index;
             slot.traceWidth=f.width;slot.traceHeight=f.height;slot.traceRecorded=0;
         }
-        if(n){std::memcpy(slot.source->contents(),lightScene.lights.data(),n*sizeof(GPUSampledLight));std::memcpy(slot.emitters->contents(),lightScene.emitters.data(),n*sizeof(GPUEmissiveSurface));std::memcpy(slot.alias->contents(),lightScene.alias.entries.data(),n*sizeof(GPUAliasEntry));}
+        if(n){std::memcpy(slot.source->contents(),lightScene.lights.data(),n*sizeof(GPUSampledLight));std::memcpy(slot.emitters->contents(),lightScene.emitters.data(),n*sizeof(GPUEmissiveSurface));std::memcpy(slot.alias->contents(),lightScene.alias.data(),n*sizeof(GPUAliasEntry));}
         const bool hasEmissive=std::any_of(lightScene.emitters.begin(),lightScene.emitters.end(),[](const auto& e){return e.valid!=0;});
         if(hasEmissive) {
             if(!s.motionSlots().empty()&&!f.motionSinCosValid)throw std::logic_error("DI emitter domain requires exact uploaded motion phases");

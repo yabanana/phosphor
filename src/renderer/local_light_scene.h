@@ -10,10 +10,9 @@ public:
     void rebuild(const GpuScene&,const SceneStore&,std::span<const GPULight> punctual);
     std::vector<GPUSampledLight> lights;
     std::vector<GPUEmissiveSurface> emitters;
-    di::AliasTable alias;
+    std::vector<GPUAliasEntry> alias;
     u32 revision=1, radianceRevision=1;
 private:
-    std::vector<double> weights_;
     u64 hash_=0, radianceHash_=0;
 };
 } // namespace phosphor
