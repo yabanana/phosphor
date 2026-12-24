@@ -10,12 +10,15 @@ class DenoisePasses {
 public:
     DenoisePasses(MetalContext&,PipelineCache&,const LaunchOptions&);
     ~DenoisePasses();
-    /// Decides the frame's active signals and starts their histories.  `revisions`, indexed by DENOISE_SIGNAL_*, changes with everything
-    /// that makes the signal's history worthless, the scene included.  `lobeFeatures`: the material features the specular lobe kernels
-    /// are specialised by (0 = base kernels); they are requested whenever it is nonzero and serve once `lobeGuide` (the transport
-    /// serves its lobe variants) holds.  `softChange`: something the specular history does not restart for moved since the view's last frame.
-    void prepareFrame(const ShadowPasses::Frame&,const std::array<u64,4>& revisions,bool localLights,
-                      u32 lobeFeatures,bool lobeGuide,bool softChange);
+    struct FrameInputs {
+        std::array<u64,4> revisions; // by DENOISE_SIGNAL_*: changes with all that makes the signal's history worthless, the scene included
+        bool localLights;            // the direct signal holds something
+        u32 lobeFeatures;            // the material features the specular lobe kernels are requested for, 0 = none
+        bool lobeGuide;              // the transport serves its lobe variants, so the lobe kernels may serve too
+        bool softChange;             // something the specular history does not restart for moved since the view's last frame
+    };
+    /// Decides the frame's active signals and starts their histories.
+    void prepareFrame(const ShadowPasses::Frame&,const FrameInputs&);
     /// Frames the signal's history of the current view holds, counting this one (1 = reset now).
     [[nodiscard]] u32 historyFrames(u32 signal)const;
     /// Declares the filters of the prepared frame's active signals.  `signals` is indexed by DENOISE_SIGNAL_*; an inactive one is returned

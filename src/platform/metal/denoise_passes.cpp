@@ -150,19 +150,18 @@ struct DenoisePasses::Impl {
         s.params.frameIndex=u32(frame.index);s.address=lighting::upload(c,s.params);
         for(u32 i=0;i<settings.atrousIterations;++i){auto p=s.params;p.atrousStep=1u<<i;s.atrousAddress[i]=lighting::upload(c,p);}
     }
-    void prepare(const ShadowPasses::Frame& f,const std::array<u64,Signals>& revisions,bool localLights,
-                 u32 lobeMask,bool lobeGuide,bool softChange){frame=f;
-        resolveLobe(lobeMask,lobeGuide);
+    void prepare(const ShadowPasses::Frame& f,const FrameInputs& in){frame=f;
+        resolveLobe(in.lobeFeatures,in.lobeGuide);
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=Views||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 denoise frame extent or view");
         // The direct signal holds local lights only: without any it is exactly zero.
-        activeSignals[f.slot]={localLights&&options.directLighting!=DirectLightingMode::Legacy,denoisesGi(options),options.reflections!=ReflectionMode::Off,options.ao!=AoMode::Off};
+        activeSignals[f.slot]={in.localLights&&options.directLighting!=DirectLightingMode::Legacy,denoisesGi(options),options.reflections!=ReflectionMode::Off,options.ao!=AoMode::Off};
         for(u32 sig=0;sig<Signals;++sig){auto& tag=slots[f.slot][sig].checkpoint;
             if(tag.scheduled&&c.frameEvent()->signaledValue()<=tag.frame)throw std::logic_error("Denoise checkpoint slot is still GPU-owned");
             tag.scheduled=false;
             if(!active(f.slot,sig))continue;
             // The specular history carries the endpoint extension only while the lobe kernels are wanted on a scene with transmission.
-            updateSignal(sig,revisions[sig],sig==DENOISE_SIGNAL_SPECULAR&&lobeGuide&&(lobeMask&MATERIAL_FEATURE_TRANSMISSION)!=0u,softChange);
+            updateSignal(sig,in.revisions[sig],sig==DENOISE_SIGNAL_SPECULAR&&in.lobeGuide&&(in.lobeFeatures&MATERIAL_FEATURE_TRANSMISSION)!=0u,in.softChange);
         }
     }
     void texture(MTL4::ArgumentTable* t,rg::PassContext& ctx,rg::TextureRef r,u32 index){
@@ -301,8 +300,7 @@ struct DenoisePasses::Impl {
 };
 DenoisePasses::DenoisePasses(MetalContext& c,PipelineCache& p,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,o)){}
 DenoisePasses::~DenoisePasses()=default;
-void DenoisePasses::prepareFrame(const ShadowPasses::Frame& f,const std::array<u64,4>& revisions,bool localLights,
-                                u32 lobeFeatures,bool lobeGuide,bool softChange){impl_->prepare(f,revisions,localLights,lobeFeatures,lobeGuide,softChange);}
+void DenoisePasses::prepareFrame(const ShadowPasses::Frame& f,const FrameInputs& in){impl_->prepare(f,in);}
 std::array<rg::TextureRef,4> DenoisePasses::addSignals(rg::RenderGraph& g,const std::array<rg::TextureRef,4>& s,rg::TextureRef m,rg::BufferRef b,rg::BufferRef metadata,rg::BufferRef lobeGuide){return impl_->addSignals(g,s,m,b,metadata,lobeGuide);}
 void DenoisePasses::prewarmLobe(u32 featureMask){impl_->prewarmLobe(featureMask);}
 bool DenoisePasses::lobeReady(u32 featureMask){auto& i=*impl_; // review round 1 (T3): the portable body (renderer/union_owner_readiness.h)

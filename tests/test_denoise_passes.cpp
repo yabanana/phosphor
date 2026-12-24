@@ -43,18 +43,16 @@ class Rig final : rg::PassContext {
         frame.width = frame.height = frame.backingWidth = frame.backingHeight = 8;
         frame.unjitteredVP[0] = 1;
     }
-    ShadowPasses::Frame frame;
-    std::array<u64, 4>  revisions{1, 1, 1, 1};
-    bool                localLights = true, lobeGuide = false, softChange = false;
-    u32                 lobeFeatures = 0;
-    DenoisePasses       passes;
+    ShadowPasses::Frame        frame;
+    DenoisePasses::FrameInputs inputs{.revisions = {1, 1, 1, 1}, .localLights = true, .lobeFeatures = 0, .lobeGuide = false, .softChange = false};
+    DenoisePasses              passes;
 
     std::map<u32, Read> draw() {
         frame.slot = u32(frame.index % METAL_FRAMES_IN_FLIGHT);
         const glm::mat4 view = glm::lookAt(eye(), glm::vec3(0), glm::vec3(0, 1, 0));
         std::memcpy(frame.constants.view, &view, sizeof view);
-        passes.prepareFrame(frame, revisions, localLights, lobeFeatures, lobeGuide, softChange);
-        const std::array<u64, 5> key{passes.version(), localLights, lobeGuide, frame.width, 1};
+        passes.prepareFrame(frame, inputs);
+        const std::array<u64, 5> key{passes.version(), inputs.localLights, inputs.lobeGuide, frame.width, 1};
         if (key != built_) build(key);
         passes.bindFrame(executor_);
         executor_.bindBuffer(input_, &dummy_);
@@ -87,7 +85,7 @@ class Rig final : rg::PassContext {
         executor_.buffers.clear();
         const auto image = graph_.importTexture("input", {rg::Format::RGBA32Float, frame.width, frame.height}, rg::ImportContentsDefined);
         input_           = graph_.importBuffer("input", {64}, rg::ImportContentsDefined);
-        signals_         = passes.addSignals(graph_, {image, image, image, image}, image, input_, input_, lobeGuide ? input_ : rg::BufferRef{});
+        signals_         = passes.addSignals(graph_, {image, image, image, image}, image, input_, input_, inputs.lobeGuide ? input_ : rg::BufferRef{});
         REQUIRE(graph_.errors().empty());
     }
     void dispatch(const std::string& kernel, const MTL4::ArgumentTable& t) {
@@ -105,7 +103,7 @@ class Rig final : rg::PassContext {
         const glm::vec3 point(3, 5, 7);
         CHECK(-(row[0] * point.x + row[1] * point.y + row[2] * point.z + row[3]) ==
               doctest::Approx(glm::dot(point - eye(), -glm::normalize(eye()))));
-        const bool endpoint = kernel.ends_with("_lobe") && (lobeFeatures & MATERIAL_FEATURE_TRANSMISSION);
+        const bool endpoint = kernel.ends_with("_lobe") && (inputs.lobeFeatures & MATERIAL_FEATURE_TRANSMISSION);
         const bool added = reads_.emplace(p.signal, Read{(p.flags & DENOISE_RESET) != 0, (p.flags & DENOISE_STATIONARY) != 0,
                                                          (p.flags & DENOISE_SOFT_CHANGE) != 0, turnHistory(p, t, endpoint)}).second;
         CHECK(added);
@@ -179,8 +177,8 @@ TEST_CASE("the denoised signals are the ones the options and the local lights pr
         options.reflections    = reflections;
         options.ao             = ao;
         Rig rig(options);
-        rig.localLights  = lit;
-        const auto reads = rig.draw();
+        rig.inputs.localLights = lit;
+        const auto reads       = rig.draw();
         CHECK(reads.contains(DENOISE_SIGNAL_DI) == (lit && direct != DirectLightingMode::Legacy));
         CHECK(reads.contains(DENOISE_SIGNAL_GI) == (gi == GiMode::Cache || gi == GiMode::ReSTIR || (gi == GiMode::DDGI && ddgiDenoise)));
         CHECK(reads.contains(DENOISE_SIGNAL_SPECULAR) == (reflections != ReflectionMode::Off));
@@ -213,18 +211,18 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
         for (u32 i = 0; i < 40; ++i) {
             auto& f = rig.frame;
             f.view  = below(3) == 0;
-            f.cut = f.reset = rig.softChange = false;
+            f.cut = f.reset = rig.inputs.softChange = false;
             switch (below(2) ? Keep : Event(below(Events))) {
             case Cut: f.cut = true; break;
             case Reset: f.reset = true; break;
             case Width: f.width = 1 + below(f.backingWidth); break;
             case Grow: f.backingWidth += 4; break;
-            case Content: ++rig.revisions[below(4)]; break;
-            case Lights: rig.localLights = !rig.localLights; ++rig.revisions[DENOISE_SIGNAL_DI]; break;
-            case Guide: rig.lobeGuide = !rig.lobeGuide; break;
-            case Transmission: rig.lobeFeatures ^= MATERIAL_FEATURE_TRANSMISSION; break;
+            case Content: ++rig.inputs.revisions[below(4)]; break;
+            case Lights: rig.inputs.localLights = !rig.inputs.localLights; ++rig.inputs.revisions[DENOISE_SIGNAL_DI]; break;
+            case Guide: rig.inputs.lobeGuide = !rig.inputs.lobeGuide; break;
+            case Transmission: rig.inputs.lobeFeatures ^= MATERIAL_FEATURE_TRANSMISSION; break;
             case Camera: ++f.unjitteredVP[0]; break;
-            case Soft: rig.softChange = true; break;
+            case Soft: rig.inputs.softChange = true; break;
             default: break;
             }
             const auto reads  = rig.draw();
@@ -233,23 +231,23 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
                 CAPTURE(sequence);
                 CAPTURE(i);
                 CAPTURE(sig);
-                REQUIRE(reads.contains(sig) == (sig == DENOISE_SIGNAL_DI ? rig.localLights : sig != DENOISE_SIGNAL_AO || sequence % 2 == 0));
+                REQUIRE(reads.contains(sig) == (sig == DENOISE_SIGNAL_DI ? rig.inputs.localLights : sig != DENOISE_SIGNAL_AO || sequence % 2 == 0));
                 CHECK(rig.filtered(sig) == reads.contains(sig));
                 if (!reads.contains(sig)) continue;
-                const bool wantsEndpoint = sig == DENOISE_SIGNAL_SPECULAR && rig.lobeGuide && rig.lobeFeatures != 0;
+                const bool wantsEndpoint = sig == DENOISE_SIGNAL_SPECULAR && rig.inputs.lobeGuide && rig.inputs.lobeFeatures != 0;
                 if (pixels > capacity[sig] || (sig == DENOISE_SIGNAL_SPECULAR && wantsEndpoint != endpoint)) ++storage[sig];
                 capacity[sig] = std::max(capacity[sig], pixels);
                 if (sig == DENOISE_SIGNAL_SPECULAR) endpoint = wantsEndpoint;
                 auto&        last = seen[f.view][sig];
                 const Read&  read = reads.at(sig);
                 const Extent extent{f.width, f.backingWidth, f.backingHeight};
-                const bool   same = last && last->storage == storage[sig] && last->revision == rig.revisions[sig] && last->extent == extent;
+                const bool   same = last && last->storage == storage[sig] && last->revision == rig.inputs.revisions[sig] && last->extent == extent;
                 CHECK(read.reset == (f.cut || f.reset || !same));
-                CHECK(read.soft == (sig == DENOISE_SIGNAL_SPECULAR && rig.softChange));
-                CHECK(read.still == (sig == DENOISE_SIGNAL_SPECULAR && !rig.softChange && last && last->camera == f.unjitteredVP[0]));
+                CHECK(read.soft == (sig == DENOISE_SIGNAL_SPECULAR && rig.inputs.softChange));
+                CHECK(read.still == (sig == DENOISE_SIGNAL_SPECULAR && !rig.inputs.softChange && last && last->camera == f.unjitteredVP[0]));
                 if (!read.reset) CHECK(read.writer == last->writer);
                 reused += !read.reset;
-                last = Seen{storage[sig], rig.revisions[sig], extent, u32(f.index), f.unjitteredVP[0]};
+                last = Seen{storage[sig], rig.inputs.revisions[sig], extent, u32(f.index), f.unjitteredVP[0]};
             }
         }
     }
@@ -260,13 +258,13 @@ TEST_CASE("the checkpoint of a signal tells the epoch and the revision of its hi
     LaunchOptions options = everySignal();
     options.debugLighting = true;
     Rig rig(options);
-    rig.revisions   = {3, 5, 7, 11};
+    rig.inputs.revisions   = {3, 5, 7, 11};
     const auto told = [&](const std::string& change, u32 epoch, bool reset) {
         CAPTURE(change);
         (void)rig.draw();
         for (u32 sig = 0; sig < 4; ++sig) {
             const std::string text = rig.passes.completedCheckpoint(rig.frame.slot, sig);
-            CHECK(text.ends_with(",\"epoch\":" + std::to_string(epoch) + ",\"revision\":" + std::to_string(rig.revisions[sig]) +
+            CHECK(text.ends_with(",\"epoch\":" + std::to_string(epoch) + ",\"revision\":" + std::to_string(rig.inputs.revisions[sig]) +
                                  ",\"reset\":" + (reset ? "true" : "false") + ",\"atrous_iterations\":3}"));
         }
     };
@@ -276,7 +274,7 @@ TEST_CASE("the checkpoint of a signal tells the epoch and the revision of its hi
     rig.frame.cut   = true;
     told("a cut on a frame that rebuilds the graph", 3, true);
     rig.frame.cut = false;
-    for (auto& revision : rig.revisions) ++revision;
+    for (auto& revision : rig.inputs.revisions) ++revision;
     told("the content", 4, true);
 }
 
@@ -293,7 +291,9 @@ TEST_CASE("the frames a history holds start again at one after a reset") {
 TEST_CASE("the revision of each denoised signal covers the scene, the geometry and the light it depends on") {
     const auto reflection = test::source::compactCode("src/platform/metal/reflection_passes.cpp");
     CHECK(test::source::eachOnce(reflection, {
-        "denoise.prepareFrame(frame,{geometryEpoch+direct.lightRevision(),geometryEpoch+giRevision,specularEpoch,geometryEpoch},",
+        "denoise.prepareFrame(frame,{.revisions={geometryEpoch+direct.lightRevision(),geometryEpoch+giRevision,specularEpoch,geometryEpoch},",
+        ".localLights=!direct.emptyLocalLighting(),",
+        ".softChange=change.softChange}",
         "geometryContent{f.scene,store.structureVersion(),rt?rt->geometryRevision():0,instanceRevision,nodeRevision,materialRevision,motionRevision,p.generation()};",
         "SpecularContentspecular{f.scene,store.structureVersion(),materialRevision,p.generation()};",
         "if(lastGeometry!=geometryContent){lastGeometry=geometryContent;++geometryEpoch;}",
