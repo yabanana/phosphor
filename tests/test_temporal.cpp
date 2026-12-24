@@ -30,6 +30,26 @@ TEST_CASE("rf.58.history.resets") {
     CHECK(registry.get(0).sample == 0);
     CHECK_THROWS(registry.begin(0, {}, 1));
 }
+// A frame draws one view, so an event of one frame reaches the others through their histories.
+TEST_CASE("an invalidation of every view restarts each of them until its next history is written") {
+    HistoryRegistry registry;
+    const HistoryRegistry::Extent extent{640, 360, 1280, 720};
+    const float matrix[16] = {};
+    const auto drawEveryView = [&](bool restarts) {
+        for (u32 view = 0; view < HistoryRegistry::MaxViews; ++view) {
+            CAPTURE(view);
+            CHECK(registry.begin(view, extent, 1).reset == restarts); // this frame is lost before it writes
+            CHECK(registry.begin(view, extent, 1).reset == restarts);
+            registry.write(view, matrix);
+        }
+    };
+    drawEveryView(true);
+    drawEveryView(false);
+    for (u32 view = 0; view < HistoryRegistry::MaxViews; ++view)
+        registry.invalidate(view, "explicit reset");
+    drawEveryView(true);
+    drawEveryView(false);
+}
 TEST_CASE("rf.18.view-reads-its-own-history") {
     SubsurfaceHistories histories;
     std::array<u32, SubsurfaceHistories::Slots> writer{};
