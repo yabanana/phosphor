@@ -10,7 +10,6 @@
 #include "renderer/reflection_probe.h"
 #include "core/log.h"
 #include "renderer/scene_store.h"
-#include "renderer/view_change_tracker.h"
 #include "renderer/gpu_scene.h"
 #include "pipeline/forward_variants.h"
 #include "renderer/cull_math.h"
@@ -69,7 +68,6 @@ struct ReflectionPasses::Impl {
     std::pair<u64,u64> publishedComponents{};u64 publishedVersion=1;
     struct SpecularContent {u64 scene=0,structure=0,materials=0,pipelines=0;bool operator==(const SpecularContent&)const=default;};
     std::optional<SpecularContent> lastSpecular;u64 specularEpoch=0;
-    ViewChangeTracker views;
     std::array<float,3> environment{};ReflectionSettings settings;AOSettings aoSettings;GPUReflectionProbe probe{};GPUReflectionParams params{};GPUAOParams aoParams{};
     GPUReflectionReduceParams reduceParams{};GPUReflectionComposeParams composeParams{},preComposeParams{};
     MTL::GPUAddress aoAddress=0,reduceAddress=0,composeAddress=0,preComposeAddress=0,probeAddress=0,giDummyAddress=0,extraDummyAddress=0;
@@ -320,7 +318,7 @@ struct ReflectionPasses::Impl {
         // signals they light; a global epoch would restart AO under a moving sun.
         if(custom){const u64 giRevision=gi&&options.gi!=GiMode::Off?gi->readResources().parameters.cacheGeneration:0;
             denoise.prepareFrame(frame,{.revisions={geometryEpoch+direct.lightRevision(),geometryEpoch+giRevision,specularEpoch,geometryEpoch},
-                .localLights=!direct.emptyLocalLighting(),.lobeFeatures=(lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,.lobeGuide=lobeGuide,.softChange=views.observe(f.view,signalEpoch)});}
+                .localLights=!direct.emptyLocalLighting(),.lobeFeatures=(lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,.lobeGuide=lobeGuide,.signalEpoch=signalEpoch});}
         // F13.6 start-up boost: the first frames of a specular history (after a
         // reset or camera cut) take more RT-band samples, so the denoised signal
         // converges within the F8 recovery bound instead of ~20 frames.

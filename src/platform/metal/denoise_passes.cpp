@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <string>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 namespace phosphor {
@@ -23,7 +24,7 @@ struct DenoisePasses::Impl {
     // The first iterations (strides 1, 2 and 4) cache their stencil in threadgroup memory; the wider ones run denoise_atrous.
     static constexpr std::array<const char*,3> Cached{"denoise_atrous_tile1","denoise_atrous_tile2","denoise_atrous_guide4"};
     MetalContext& c;PipelineCache& pipelines;LaunchOptions options;DenoiseSettings settings;
-    ShadowPasses::Frame frame{};u64 graphVersion=1;
+    ShadowPasses::Frame frame{};u64 graphVersion=1,signalEpoch=0;
     u64 resets=0; // part of every revision: a frame draws one view, but its reset is for all of them
     bool diagnosticHistory=false,diagnosticEndpoints=false,diagnosticGeneric=false;
     u32 cachedIterations=Cached.size(); // fewer under the reference diagnostics
@@ -49,6 +50,7 @@ struct DenoisePasses::Impl {
     std::array<std::array<bool,Signals>,METAL_FRAMES_IN_FLIGHT> activeSignals{}; // of the frame in the slot, by DENOISE_SIGNAL_*
     struct Signal {
         HistoryRegistry history;ViewHistories<MTL::Buffer*> views;
+        std::array<std::optional<u64>,HistoryRegistry::MaxViews> writtenEpoch{}; // the signal epoch of the frame that wrote each history
         u64 capacity=0;bool endpoint=false; // of every buffer in `views`: its pixels, and whether the endpoint extension follows them
         GPUDenoiseParams params{};MTL::GPUAddress address=0;
         std::array<MTL::GPUAddress,MaxAtrous> atrousAddress{};
@@ -128,7 +130,7 @@ struct DenoisePasses::Impl {
     [[nodiscard]] bool active(u32 slot,u32 sig)const{return activeSignals.at(slot)[sig];}
     [[nodiscard]] bool lobeFor(u32 sig)const{return sig==DENOISE_SIGNAL_SPECULAR&&lobeActive;}
     [[nodiscard]] const Kernels& filters(u32 sig)const{return lobeFor(sig)?lobeKernels:kernels[sig];}
-    void updateSignal(u32 sig,u64 revision,bool endpoint,bool softChange){auto& s=signal[sig];
+    void updateSignal(u32 sig,u64 revision,bool endpoint){auto& s=signal[sig];
         if(const u64 count=u64(frame.backingWidth)*frame.backingHeight;count>s.capacity||endpoint!=s.endpoint){
             releaseViews(s);s.capacity=std::max(count,s.capacity);s.endpoint=endpoint;++graphVersion;
         }
@@ -139,9 +141,9 @@ struct DenoisePasses::Impl {
             // Its history survives continuous scene changes, which are judged per pixel, and has its own cap, --specular-max-history,
             // above or below the preset's.
             s.params.maxHistory=options.specularMaxHistory;
-            // Stationary: no soft change and the unjittered camera of the frame that wrote the history; reflections are view-dependent,
+            // Stationary: the signal epoch and the unjittered camera of the frame that wrote the history; reflections are view-dependent,
             // so camera motion alone keeps the temporalAlpha floor.
-            if(softChange)s.params.flags|=DENOISE_SOFT_CHANGE;
+            if(s.writtenEpoch[frame.view]!=signalEpoch)s.params.flags|=DENOISE_SOFT_CHANGE;
             else if(std::memcmp(s.history.get(frame.view).previousViewProjection.data(),frame.unjitteredVP,sizeof(frame.unjitteredVP))==0)s.params.flags|=DENOISE_STATIONARY;
             if(diagnosticEndpoints)s.params.flags|=DENOISE_DIAGNOSTIC_ENDPOINTS;
         }
@@ -150,7 +152,7 @@ struct DenoisePasses::Impl {
         s.params.frameIndex=u32(frame.index);s.address=lighting::upload(c,s.params);
         for(u32 i=0;i<settings.atrousIterations;++i){auto p=s.params;p.atrousStep=1u<<i;s.atrousAddress[i]=lighting::upload(c,p);}
     }
-    void prepare(const ShadowPasses::Frame& f,const FrameInputs& in){frame=f;resets+=f.reset;
+    void prepare(const ShadowPasses::Frame& f,const FrameInputs& in){frame=f;resets+=f.reset;signalEpoch=in.signalEpoch;
         resolveLobe(in.lobeFeatures,in.lobeGuide);
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=HistoryRegistry::MaxViews||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 denoise frame extent or view");
@@ -161,7 +163,7 @@ struct DenoisePasses::Impl {
             tag.scheduled=false;
             if(!active(f.slot,sig))continue;
             // The specular history carries the endpoint extension only while the lobe kernels are wanted on a scene with transmission.
-            updateSignal(sig,in.revisions[sig]+resets,sig==DENOISE_SIGNAL_SPECULAR&&in.lobeGuide&&(in.lobeFeatures&MATERIAL_FEATURE_TRANSMISSION)!=0u,in.softChange);
+            updateSignal(sig,in.revisions[sig]+resets,sig==DENOISE_SIGNAL_SPECULAR&&in.lobeGuide&&(in.lobeFeatures&MATERIAL_FEATURE_TRANSMISSION)!=0u);
         }
     }
     void texture(MTL4::ArgumentTable* t,rg::PassContext& ctx,rg::TextureRef r,u32 index){
@@ -202,7 +204,7 @@ struct DenoisePasses::Impl {
             if(s.lobeGuide.valid())t->setAddress(static_cast<MTL::Buffer*>(ctx.buffer(s.lobeGuide))->gpuAddress(),9);
             texture(t,ctx,s.raw,0);texture(t,ctx,s.motion,1);texture(t,ctx,s.temporalOutput,2);texture(t,ctx,s.moments,3);
             lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,filters(sig).temporal,t,frame.width*frame.height);
-            s.history.write(frame.view,frame.unjitteredVP);
+            s.history.write(frame.view,frame.unjitteredVP);s.writtenEpoch[frame.view]=signalEpoch;
         });
         s.filtered=s.temporalOutput;
         // Specular may run fewer strides: the reflection-lobe bound leaves the

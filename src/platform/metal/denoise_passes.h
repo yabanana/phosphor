@@ -15,7 +15,7 @@ public:
         bool localLights;            // the direct signal holds something
         u32 lobeFeatures;            // the material features the specular lobe kernels are requested for, 0 = none
         bool lobeGuide;              // the transport serves its lobe variants, so the lobe kernels may serve too
-        bool softChange;             // something the specular history does not restart for moved since the view's last frame
+        u64 signalEpoch;             // changes with all that a signal depends on, also where its history does not restart for it
     };
     /// Decides the frame's active signals and starts their histories.
     void prepareFrame(const ShadowPasses::Frame&,const FrameInputs&);

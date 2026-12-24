@@ -47,7 +47,7 @@ class Rig final : rg::PassContext {
         frame.unjitteredVP[0] = 1;
     }
     ShadowPasses::Frame        frame;
-    DenoisePasses::FrameInputs inputs{.revisions = {1, 1, 1, 1}, .localLights = true, .lobeFeatures = 0, .lobeGuide = false, .softChange = false};
+    DenoisePasses::FrameInputs inputs{.revisions = {1, 1, 1, 1}, .localLights = true, .lobeFeatures = 0, .lobeGuide = false, .signalEpoch = 1};
     DenoisePasses              passes;
 
     std::map<u32, std::vector<std::string>> filters; // the a-trous kernels of each signal in the last frame
@@ -229,6 +229,7 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
         u64    revision;
         Extent extent;
         u32    writer;
+        u64    epoch;
         float  camera;
     };
     std::mt19937 random(7);
@@ -245,7 +246,7 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
         for (u32 i = 0; i < 40; ++i) {
             auto& f = rig.frame;
             f.view  = below(3) == 0;
-            f.cut = f.reset = rig.inputs.softChange = false;
+            f.cut = f.reset = false;
             switch (below(2) ? Keep : Event(below(Events))) {
             case Cut: f.cut = true; break;
             case Reset: f.reset = true; ++resets; break;
@@ -256,7 +257,7 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
             case Guide: rig.inputs.lobeGuide = !rig.inputs.lobeGuide; break;
             case Transmission: rig.inputs.lobeFeatures ^= MATERIAL_FEATURE_TRANSMISSION; break;
             case Camera: ++f.unjitteredVP[0]; break;
-            case Soft: rig.inputs.softChange = true; break;
+            case Soft: ++rig.inputs.signalEpoch; break;
             default: break;
             }
             const auto reads  = rig.draw();
@@ -277,15 +278,27 @@ TEST_CASE("each denoised signal reads what the last frame of its view wrote, or 
                 const Extent extent{f.width, f.backingWidth, f.backingHeight};
                 const bool   same = last && last->storage == storage[sig] && last->revision == rig.inputs.revisions[sig] + resets && last->extent == extent;
                 CHECK(read.reset == (f.cut || !same));
-                CHECK(read.soft == (sig == DENOISE_SIGNAL_SPECULAR && rig.inputs.softChange));
-                CHECK(read.still == (sig == DENOISE_SIGNAL_SPECULAR && !rig.inputs.softChange && last && last->camera == f.unjitteredVP[0]));
+                const bool   kept = last && last->epoch == rig.inputs.signalEpoch;
+                CHECK(read.soft == (sig == DENOISE_SIGNAL_SPECULAR && !kept));
+                CHECK(read.still == (sig == DENOISE_SIGNAL_SPECULAR && kept && last->camera == f.unjitteredVP[0]));
                 if (!read.reset) CHECK(read.writer == last->writer);
                 reused += !read.reset;
-                last = Seen{storage[sig], rig.inputs.revisions[sig] + resets, extent, u32(f.index), f.unjitteredVP[0]};
+                last = Seen{storage[sig], rig.inputs.revisions[sig] + resets, extent, u32(f.index), rig.inputs.signalEpoch, f.unjitteredVP[0]};
             }
         }
     }
     CHECK(reused > 1000);
+}
+
+// The epoch belongs to what the history holds, so preparing a frame does not consume a change.
+TEST_CASE("a specular history sees a change until a frame has written it") {
+    Rig rig(everySignal());
+    (void)rig.draw();
+    CHECK(rig.draw().at(DENOISE_SIGNAL_SPECULAR).still);
+    ++rig.inputs.signalEpoch;
+    rig.passes.prepareFrame(rig.frame, rig.inputs);
+    CHECK(rig.draw().at(DENOISE_SIGNAL_SPECULAR).soft);
+    CHECK(rig.draw().at(DENOISE_SIGNAL_SPECULAR).still);
 }
 
 TEST_CASE("the checkpoint of a signal tells the epoch and the revision of its history") {
@@ -348,7 +361,7 @@ TEST_CASE("the revision of each denoised signal covers the scene, the geometry a
     CHECK(test::source::eachOnce(reflection, {
         "denoise.prepareFrame(frame,{.revisions={geometryEpoch+direct.lightRevision(),geometryEpoch+giRevision,specularEpoch,geometryEpoch},",
         ".localLights=!direct.emptyLocalLighting(),",
-        ".softChange=views.observe(f.view,signalEpoch)}",
+        ".signalEpoch=signalEpoch}",
         "geometryContent{f.scene,store.structureVersion(),rt?rt->geometryRevision():0,instanceRevision,nodeRevision,materialRevision,motionRevision,p.generation()};",
         "SpecularContentspecular{f.scene,store.structureVersion(),materialRevision,p.generation()};",
         "if(lastGeometry!=geometryContent){lastGeometry=geometryContent;++geometryEpoch;}",

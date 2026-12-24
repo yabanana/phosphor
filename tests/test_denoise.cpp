@@ -1,6 +1,5 @@
 #include "renderer/denoise_math.h"
 #include "renderer/denoise_settings.h"
-#include "renderer/view_change_tracker.h"
 #include "support/source_text.h"
 #include <initializer_list>
 #include <doctest/doctest.h>
@@ -323,14 +322,6 @@ TEST_CASE("rf.25.radiance-step-is-forgotten"){
     CHECK(pixel.history.length==7); // ceil(1 / (2 temporalAlpha))
     for(u32 i=0;i<64;++i)pixel.frame(2,DENOISE_STATIONARY);
     CHECK(2-pixel.history.color[0]<.1f); // share of the old radiance left
-}
-
-TEST_CASE("rf.25.every-view-sees-the-change"){
-    for(u32 views=1;views<=HistoryRegistry::MaxViews;++views){
-        ViewChangeTracker tracker;
-        for(const auto& [epoch,changed]:{std::pair<u64,bool>{0,true},{0,false},{1,true},{1,false}})
-            for(u32 view=0;view<views;++view)CHECK(tracker.observe(view,epoch)==changed);
-    }
 }
 
 // F15.1 (ticket 08): the lobe contract of the specular denoiser. The base rule (null lobe pointers) is untouched.
