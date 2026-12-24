@@ -469,18 +469,27 @@ void MetalGraphExecutor::bindAccelerationStructure(rg::AccelerationStructureRef 
 void MetalGraphExecutor::encodeBarriers(MTL4::CommandEncoder* encoder, u32 position) const {
     // ResourceAlias goes in a barrier of its own: a queue barrier that carries it does not wait for what an earlier
     // encoder did before a Precise timestamp, and the GPU timing writes those (barrier_spike, commits_precise_*).
-    const auto order = [encoder](rg::BarrierScope scope, MTL::Stages after, MTL::Stages before, bool aliasing) {
-        const auto barrier = scope == rg::BarrierScope::Encoder ? &MTL4::CommandEncoder::barrierAfterEncoderStages
-                                                                : &MTL4::CommandEncoder::barrierAfterQueueStages;
-        (encoder->*barrier)(after, before, MTL4::VisibilityOptionDevice);
-        if (aliasing) (encoder->*barrier)(after, before, MTL4::VisibilityOptionResourceAlias);
+    const auto order = [encoder](rg::BarrierScope scope, MTL::Stages after, MTL::Stages before,
+                                 MTL4::VisibilityOptions visibility) {
+        if (scope == rg::BarrierScope::Encoder) {
+            encoder->barrierAfterEncoderStages(after, before, visibility);
+        } else {
+            encoder->barrierAfterQueueStages(after, before, visibility);
+        }
     };
     // Before the early return: the frame barrier does not depend on the planned ones.
-    if (rg::firstOnQueue(compiled_, position)) order(rg::BarrierScope::Queue, MTL::StageAll, MTL::StageAll, true);
+    if (rg::firstOnQueue(compiled_, position)) {
+        order(rg::BarrierScope::Queue, MTL::StageAll, MTL::StageAll, MTL4::VisibilityOptionDevice);
+        order(rg::BarrierScope::Queue, MTL::StageAll, MTL::StageAll, MTL4::VisibilityOptionResourceAlias);
+    }
     const u32 index = barrierIndex_[position];
     if (index == kNone) return;
-    for (const rg::Barrier& b : compiled_.barriers[index].barriers)
-        order(b.scope, toMetalStages(b.afterStages), toMetalStages(b.beforeStages), b.aliasing);
+    for (const rg::Barrier& b : compiled_.barriers[index].barriers) {
+        const MTL::Stages after  = toMetalStages(b.afterStages);
+        const MTL::Stages before = toMetalStages(b.beforeStages);
+        order(b.scope, after, before, MTL4::VisibilityOptionDevice);
+        if (b.aliasing) order(b.scope, after, before, MTL4::VisibilityOptionResourceAlias);
+    }
 }
 
 void MetalGraphExecutor::runPass(MTL4::CommandEncoder* encoder, u32 position, const MetalContext::Frame& frame,
