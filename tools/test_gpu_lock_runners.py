@@ -2,7 +2,8 @@
 """The Python tools in RUNNERS start the renderer and obey tools/gpu_lock.py.  No GPU: the renderer is a script that leaves a mark, the
 lock file and the process list are temporary files.
 
-A shell script that starts the renderer and a backend of tools/f16_check.py run under the lock of their caller: they are not here."""
+A shell script that starts the renderer, a backend of tools/f16_check.py and a tool whose docstring says so run under the lock of their
+caller: they are not here."""
 import concurrent.futures
 import contextlib
 import fcntl
@@ -68,6 +69,7 @@ RUNNERS = {
     "f15_walk_clip_check.py --run --binary {BIN} --out {OUT}": 4,
     "f16_check.py --run --only oit-planes-4 --binary {BIN} --out {OUT}": 4,
     "f16_clip_check.py --run --only blend --binary {BIN} --out {OUT}": 4,
+    "f16_threadgroup_limits.py {BIN} {OUT}": WAITS,
     "f9_bench.py --suite tlas --build {DIR} --out {OUT}": WAITS,
     "graph_select.py --app {BIN} --candidates {PLANS} --scenarios 0 --work {OUT}": WAITS,
     "metalfx_isolation_bench.py --build {DIR} --out {OUT}": WAITS,
