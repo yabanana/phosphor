@@ -158,24 +158,27 @@ TransientAliasResult runTransientAliasTest(MetalContext& context) {
     const auto blitToBlit = [](MTL4::ComputeCommandEncoder* enc, MTL4::VisibilityOptions visibility) {
         enc->barrierAfterEncoderStages(MTL::StageBlit, MTL::StageBlit, visibility);
     };
-    const MTL4::VisibilityOptions alias =
-        static_cast<MTL4::VisibilityOptions>(MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias);
+    // The next resource takes over the memory of the previous one.
+    const auto takeOver = [&blitToBlit](MTL4::ComputeCommandEncoder* enc) {
+        blitToBlit(enc, MTL4::VisibilityOptionDevice);
+        blitToBlit(enc, MTL4::VisibilityOptionResourceAlias);
+    };
     context.submitAndWait([&](MTL4::ComputeCommandEncoder* enc) {
         enc->fillBuffer(a, NS::Range::Make(0, kBufferBytes), 0xAA);
         blitToBlit(enc, MTL4::VisibilityOptionDevice);
         enc->copyFromBuffer(a, 0, readA, 0, kBufferBytes);
-        blitToBlit(enc, alias); // B takes over A's memory
+        takeOver(enc); // B takes over A's memory
         enc->fillBuffer(b, NS::Range::Make(0, kBufferBytes), 0x55);
         blitToBlit(enc, MTL4::VisibilityOptionDevice);
         enc->copyFromBuffer(b, 0, readB, 0, kBufferBytes);
         // Diagnostic only (undefined for textures): A's view of the shared bytes.
-        blitToBlit(enc, alias);
+        takeOver(enc);
         enc->copyFromBuffer(a, 0, readA2, 0, kBufferBytes);
 
         enc->copyFromBuffer(p1.buffer, p1.offset, kSide * 4, 0, extent, ta, 0, 0, zero);
         blitToBlit(enc, MTL4::VisibilityOptionDevice);
         enc->copyFromTexture(ta, 0, 0, zero, extent, readTA, 0, kSide * 4, kTextureBytes);
-        blitToBlit(enc, alias); // TB takes over TA's memory
+        takeOver(enc); // TB takes over TA's memory
         enc->copyFromBuffer(p2.buffer, p2.offset, kSide * 4, 0, extent, tb, 0, 0, zero);
         blitToBlit(enc, MTL4::VisibilityOptionDevice);
         enc->copyFromTexture(tb, 0, 0, zero, extent, readTB, 0, kSide * 4, kTextureBytes);

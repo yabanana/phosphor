@@ -34,7 +34,7 @@ namespace phosphor::rg {
 // A planned barrier never names Tile, which Metal accepts but which
 // synchronises nothing (spike below).
 //
-// F2.3 spike (bench/barrier_spike, README has the full 110-row table):
+// F2.3 spike (bench/barrier_spike, README has the full table):
 // Apple M5 Max (Apple10), macOS 27.2 (26B5091g), 2026-09-29, Debug build,
 // MTL_DEBUG_LAYER=1 + MTL_SHADER_VALIDATION=1 and without validation; 20
 // racing repetitions per variant, ~9 ms producers; "wrong" = repetitions

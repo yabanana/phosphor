@@ -261,8 +261,8 @@ Only the coordinator may run device checks or record integration.
   `enqueueUpload` / `flushUploads`. Never call `device->newBuffer/newTexture`
   elsewhere. Frame-lifetime intermediates go in `TransientHeap` at offsets
   chosen by the render graph (aliasing: first use after another resource
-  needs a barrier with `VisibilityOptionResourceAlias`). Insert explicit
-  stage-to-stage barriers (no hazard tracking).
+  needs a Device barrier, then one with `VisibilityOptionResourceAlias`
+  alone). Insert explicit stage-to-stage barriers (no hazard tracking).
 - Benchmark mode (`--frames`) ignores keyboard/mouse input: the window takes
   focus at launch; `tools/visual_check.sh` injects input to prove it.
 - Benchmarks report `GPU allocations` during the measured frames: it must be

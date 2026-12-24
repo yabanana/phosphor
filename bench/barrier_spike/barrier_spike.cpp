@@ -177,8 +177,7 @@ struct Barrier {
     char kind = 'n';
     MTL::Stages after  = 0;
     MTL::Stages before = 0;
-    MTL4::VisibilityOptions vis = MTL4::VisibilityOptionDevice;
-    bool aliasAfter = false;  // a second barrier with VisibilityOptionResourceAlias alone
+    std::vector<MTL4::VisibilityOptions> visibilities{MTL4::VisibilityOptionDevice};  // one barrier for each
 };
 
 std::vector<std::string> split(const std::string& s, char sep) {
@@ -218,10 +217,10 @@ Barrier parseBarrier(const std::string& variant) {
     b.after  = parseStages(t[1]);
     b.before = parseStages(t[2]);
     if (t.size() > 3) {
-        if (t[3] == "alias") b.vis = MTL4::VisibilityOptionResourceAlias;
-        else if (t[3] == "both") b.vis = MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias;
-        else if (t[3] == "none") b.vis = MTL4::VisibilityOptionNone;
-        else if (t[3] == "split") b.aliasAfter = true;
+        if (t[3] == "alias") b.visibilities = {MTL4::VisibilityOptionResourceAlias};
+        else if (t[3] == "both") b.visibilities = {MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias};
+        else if (t[3] == "none") b.visibilities = {MTL4::VisibilityOptionNone};
+        else if (t[3] == "split") b.visibilities = {MTL4::VisibilityOptionDevice, MTL4::VisibilityOptionResourceAlias};
         else die("bad visibility '" + t[3] + "'");
     }
     return b;
@@ -230,18 +229,17 @@ Barrier parseBarrier(const std::string& variant) {
 // Consumer-side (start of the consumer encoder).
 void barrierBefore(MTL4::CommandEncoder* enc, const Barrier& b) {
     if (b.kind != 'q') return;
-    enc->barrierAfterQueueStages(b.after, b.before, b.vis);
-    if (b.aliasAfter) enc->barrierAfterQueueStages(b.after, b.before, MTL4::VisibilityOptionResourceAlias);
+    for (const auto visibility : b.visibilities) enc->barrierAfterQueueStages(b.after, b.before, visibility);
 }
 // Producer-side (end of the producer encoder).
 void barrierAtEnd(MTL4::CommandEncoder* enc, const Barrier& b) {
-    if (b.kind == 'p') enc->barrierAfterStages(b.after, b.before, b.vis);
+    if (b.kind != 'p') return;
+    for (const auto visibility : b.visibilities) enc->barrierAfterStages(b.after, b.before, visibility);
 }
 // Inside one encoder, between two commands.
 void barrierBetween(MTL4::CommandEncoder* enc, const Barrier& b) {
     if (b.kind != 'e') return;
-    enc->barrierAfterEncoderStages(b.after, b.before, b.vis);
-    if (b.aliasAfter) enc->barrierAfterEncoderStages(b.after, b.before, MTL4::VisibilityOptionResourceAlias);
+    for (const auto visibility : b.visibilities) enc->barrierAfterEncoderStages(b.after, b.before, visibility);
 }
 
 // ---------------------------------------------------------------------------

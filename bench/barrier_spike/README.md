@@ -5,10 +5,10 @@ real device, which Metal 4 barrier stage pairs are accepted, which ones are
 actually needed, and what the cost is.  It is not engine code: it creates
 resources directly with `MTL::Device` and compiles its MSL at run time.
 
-Measured on: 2026-09-29, Apple M5 Max (40 GPU cores, Metal 4), macOS 27.2;
-`frame_*` rows: 2026-12-22, same machine, macOS 27.3
-(build 26B5091g), Debug build, one process per case/variant; `commits_*` cases, `split` rows and `intra_compute`
-`e_dispatch_dispatch_both`: 2026-12-24, same machine and system, Release build.
+Measured on an Apple M5 Max (40 GPU cores, Metal 4), one process per case/variant:
+2026-09-29, macOS 27.2 (26B5091g), Debug build; `frame_*` rows: 2026-12-22, macOS 27.3 (26C5047e),
+Debug build; `commits_*` cases, `split` rows and `intra_compute` `e_dispatch_dispatch_both`:
+2026-12-24, macOS 27.3 (26C5047e), Release build.
 
 ## Usage
 
@@ -87,7 +87,7 @@ Caveats when reading the table:
 Two full runs of `run_all.sh` were made; the wrong-repetition counts of the
 correct-barrier variants and all validation messages are identical between
 them.  Only the racy `none` counts differ (`blit_to_fragment none`,
-`cost_queue none`, `cost_render none`).  The rows of 2026-12-24 come from one run.  Run A:
+`cost_queue none`, `cost_render none`).  Each row of 2026-12-24 was measured once.  Run A:
 
 | case | variant | validation messages | wrong reps (validation) | wrong reps (no validation) | GPU ms |
 |---|---|---|---|---|---|
@@ -233,21 +233,17 @@ them.  Only the racy `none` counts differ (`blit_to_fragment none`,
 
 Wrong repetitions of 20, with validation and without; no case prints a validation message.  In the 36 cases without a
 Precise timestamp in the encoder of the barrier every barrier gives 0, and `none` is wrong at least once without
-validation.  The other 12:
+validation.  Of the other 12, the four `_middle` cases prove nothing: there `none` is right too.  The other eight:
 
 | case | none | q_all_all | q_all_all_alias | q_all_all_both | q_all_all_split |
 |---|---|---|---|---|---|
 | commits_precise_barrier_dispatch_read_after_write | 15, 20 | 0, 0 | 12, 13 | 12, 14 | 0, 0 |
-| commits_precise_barrier_dispatch_read_after_write_middle | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
 | commits_precise_barrier_dispatch_read_after_write_carried | 0, 2 | 0, 0 | 20, 20 | 17, 20 | 0, 0 |
 | commits_precise_barrier_dispatch_write_after_read | 7, 18 | 0, 0 | 6, 2 | 4, 4 | 0, 0 |
-| commits_precise_barrier_dispatch_write_after_read_middle | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
 | commits_precise_barrier_dispatch_write_after_read_carried | 1, 3 | 0, 0 | 9, 17 | 12, 17 | 0, 0 |
 | commits_precise_barrier_copy_read_after_write | 3, 20 | 0, 0 | 0, 18 | 0, 20 | 0, 0 |
-| commits_precise_barrier_copy_read_after_write_middle | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
 | commits_precise_barrier_copy_read_after_write_carried | 0, 1 | 0, 0 | 3, 20 | 3, 20 | 0, 0 |
 | commits_precise_barrier_copy_write_after_read | 2, 6 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
-| commits_precise_barrier_copy_write_after_read_middle | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
 | commits_precise_barrier_copy_write_after_read_carried | 1, 3 | 0, 0 | 2, 10 | 0, 11 | 0, 0 |
 
 ## Findings
@@ -298,10 +294,10 @@ Effect on hazards (no validation, the table's last-but-one column):
 * **ResourceAlias undoes a queue barrier whose encoder writes a Precise timestamp** (`commits_precise_barrier_*`).
   Such a barrier at the head of its encoder, with ResourceAlias alone or with Device, may not wait for the work before it;
   Device alone waits, and so does Device followed by a barrier with ResourceAlias alone.  A timestamp in the encoder of
-  the earlier work changes nothing.  In the middle of an encoder the `none` of the four cases is right too: they prove no
-  barrier.  The SDK header describes the option as a cache flush and names no such limit.  Measured for All -> All in a
+  the earlier work changes nothing.  The SDK header describes the option as a cache flush and names no such limit.  Measured for All -> All in a
   compute encoder; narrower stages are covered only by the image cases, and so are render encoders, whose timestamps are
-  Relaxed in the engine.  The executor never puts the two options in one barrier.  A zero in the table is not a proof of
+  Relaxed in the engine.  The executor never puts the two options in one barrier.
+  Not measured: a barrier at the head of an encoder, then unrelated work with its own timestamp, then the consumer.  A zero in the table is not a proof of
   order: with the barrier at the head of the encoder of the dispatch, "dispatch after a copy that reads" never fails
   here, yet in the engine the scene update of a frame overtook the copy that read the scene buffers in the frame before
   (`decal-attached-orphan`, reference export of frame 59: 20 of 20 exports wrong, 0 of 20 with `split`).
