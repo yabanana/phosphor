@@ -32,7 +32,7 @@ class AllowlistTest(unittest.TestCase):
     def test_allowlist_matches_known_lines(self):
         patterns = C.load_allowlist()
         self.assertTrue(any(p.search('[INFO] hello') for p in patterns))
-        self.assertTrue(any(p.search('RT checks 3 failures 0 | PASS') for p in patterns))
+        self.assertTrue(any(p.search('RT checks 3 failures 0 | PASS | edge-excluded rays 0 of 2048') for p in patterns))
         # decal-attached-orphan*: the rejection is the rig's expected outcome (rerun of 22.1 on 7041e71f, 2026-12-17)
         orphan = ('[WARN] [2026-12-17 05:47:27] /r/src/renderer/decal_scene.cpp:93: decal entity 5 rejected: the attached '
                   'instance was destroyed or its id recycled (incarnation mismatch)')

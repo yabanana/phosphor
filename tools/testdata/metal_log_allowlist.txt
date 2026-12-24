@@ -2,7 +2,7 @@
 ^BENCH
 ^SCENE
 ^RT [0-9]+ BLAS 
-^RT checks [1-9][0-9]* failures 0 \| PASS$
+^RT checks [1-9][0-9]* failures 0 \| PASS \|
 ^RT check frame .* \| PASS$
 ^RT visibility frame .* \| MEASURED$
 ^EXIT 0$

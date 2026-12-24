@@ -39,6 +39,7 @@ VALIDATION_ERROR = re.compile(
     r'failed assertion|\[ERROR\]|GPU timeout|command buffers failed|Shader Validation Error|'
     r'Metal Validation Error|\berror:')
 CHECK = re.compile(r'^RT check frame (\d+).*?opaque-alpha (\d+).*?\| (PASS|FAIL)(?:$|:)', re.M)
+SUMMARY = r'^RT checks [1-9][0-9]* failures \d+ \| (PASS|FAIL) \|'
 RELOAD = re.compile(r'Shaders reloaded: generation')
 
 
@@ -227,7 +228,7 @@ def run_case(name: str, command: list[str], out: Path, env: dict[str, str], immu
     report_path = out / f'{name}.json'
     command = [*command, '--report', str(report_path), '--capture', str(out / f'{name}.png')]
     status = run_checked(command, log, expected=int(negative), timeout=timeout, env=env,
-                         required=(r'^HOT-RELOAD .*\| PASS$', r'^RT checks [1-9][0-9]* failures \d+ \| (PASS|FAIL)$'),
+                         required=(r'^HOT-RELOAD .*\| PASS$', SUMMARY),
                          allowed_error_lines=ALLOWED_ERROR_LINES)
     report = json.loads(report_path.read_text()) if report_path.is_file() else {}
     errors = list(status['failures']) + assess(log.read_text(errors='replace'), report, negative)
@@ -268,6 +269,7 @@ def self_test() -> None:
         report = {'pipelines': {'archiveHits': 25, 'archiveMisses': 2, 'compilerCalls': 2, 'reloads': 1, 'reloadFailures': 0,
                                 'failures': 0, 'renderThreadCompiles': 0},
                   'rt': {'enabled': True, 'checks': 4, 'alpha_tests': 12, 'check_failures': 0, 'opaque_alpha_tests': 0}}
+        assert re.search(SUMMARY, 'RT checks 4 failures 4 | FAIL | edge-excluded rays 0 of 2048') and not re.search(SUMMARY, 'RT checks 0 failures 0 | FAIL | edge')
         before = 'RT check frame 0 | checked 512 | opaque-alpha 0 invalid-mesh 0 | PASS\n'
         reload = 'Shaders reloaded: generation 2\n'
         after = ''.join(f'RT check frame {i} | checked 512 | opaque-alpha 0 invalid-mesh 0 | PASS\n' for i in (6, 7, 8))

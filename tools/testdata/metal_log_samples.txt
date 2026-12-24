@@ -2,7 +2,7 @@
 BENCH Torus Demo | 3200x1800 vsync=on ui=off | 1 frames | 2372.5 fps | frame 0.421 ms (p95 0.421 p99 0.421)
 SCENE gpu-driven on | instances 2 slots 128 buckets 2 materials 3 commands 5 | upload 1.3 KiB/frame (p99 1.3) | records 1 | visible 2
 RT 2 BLAS (1616 bytes, 2 compacted) | 10 instances/192 slots | TLAS 4 builds 45 refits | update 0.0000 ms
-RT checks 3 failures 0 | PASS
+RT checks 4 failures 0 | PASS | edge-excluded rays 0 of 2048
 RT check frame 7 | checked 512 ambiguous 0 edge-excluded 0 skipped 0 unsupported 0 | failures 0 opaque-alpha 0 invalid-mesh 0 | PASS
 RT visibility frame 7 | 286918/518400 mismatches (hit/miss 286918 slot 0 depth 0) | max relative distance 0 tolerance 0.0002 | MEASURED
 EXIT 0

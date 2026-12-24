@@ -75,7 +75,7 @@ if [[ $rt_only -eq 1 ]]; then
     positive_log="$rt_out/positive.log"
     positive_report="$rt_out/positive.json"
     "${python_cmd[@]}" "$repo_dir/tools/run_checked.py" --log "$positive_log" --timeout 180 \
-        --require '^HOT-RELOAD .*PASS$' --require '^RT checks [1-9][0-9]* failures 0 \| PASS$' \
+        --require '^HOT-RELOAD .*PASS$' --require '^RT checks [1-9][0-9]* failures 0 \| PASS \|' \
         --require '^PIPELINES .*reloads 1 \(failed 0\)' -- env MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 \
         MTL_DEBUG_LAYER_WARNING_MODE=nslog "$app" --bench 4 --scene "$scene" --rt on --debug-rt 1 \
         --rt-probe primary --frames-in-flight 3 --frames 120 --warmup 0 --no-ui --offscreen --resolution 640x360 \
