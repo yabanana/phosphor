@@ -293,6 +293,14 @@ TEST_CASE("the clouds and the fog read what the last frame of their view wrote, 
     CHECK(fogs > 300);
 }
 
+TEST_CASE("the fog is refused without the direct lighting that has its local lights") {
+    MetalContext   context;
+    PipelineCache  pipelines;
+    SceneRenderer  scene;
+    ShadowPasses   shadows;
+    CHECK_THROWS_AS(AtmospherePasses(context, pipelines, scene, nullptr, nullptr, nullptr, shadows, everyVolume()), std::invalid_argument);
+}
+
 TEST_CASE("the fog reads the probes of the GI when there is one") {
     LaunchOptions options = everyVolume();
     for (const GiMode gi : {GiMode::Off, GiMode::DDGI}) {

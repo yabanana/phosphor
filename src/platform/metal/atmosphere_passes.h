@@ -20,8 +20,9 @@ class AtmospherePasses {
         MTL::Buffer *fogIntegrated=nullptr,*fogCells=nullptr;
         MTL::GPUAddress fogParams=0;
     }; // borrowed, read-only: caller declares graph readback and completion
+    // The fog is refused without the direct lighting, which has its local lights.
     AtmospherePasses(MetalContext&,PipelineCache&,SceneRenderer&,DirectLightingPasses*,AccelerationStructures*,
-                     GiPasses*,ShadowPasses&,const LaunchOptions&); // the fog needs the direct lighting for its local lights
+                     GiPasses*,ShadowPasses&,const LaunchOptions&);
     ~AtmospherePasses();
     AtmospherePasses(const AtmospherePasses&)=delete;
     AtmospherePasses& operator=(const AtmospherePasses&)=delete;

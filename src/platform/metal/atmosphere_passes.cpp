@@ -133,6 +133,7 @@ struct AtmospherePasses::Impl {
     }
     Impl(MetalContext& context,PipelineCache& p,SceneRenderer& s,DirectLightingPasses* d,AccelerationStructures* a,GiPasses* g,ShadowPasses& sh,const LaunchOptions& o)
         :c(context),pipelines(p),scene(s),direct(d),rt(a),gi(g),shadows(sh),options(o),atmosphere(atmosphereSettings(o)),clockSettings(celestialSettings(o)),clock(clockSettings) {
+        if(o.fog&&!d)throw std::invalid_argument("The fog needs the direct lighting for its local lights");
         if(o.cloudFullRate&&!o.clouds)throw std::invalid_argument("Cloud full-rate reference requires clouds enabled");
         if(o.forceApple9){fog.gridX=32;fog.gridY=18;}
         // F14.2 validation controls (unset keeps the product fog).
