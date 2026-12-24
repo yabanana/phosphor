@@ -150,6 +150,7 @@ TEST_CASE("F16 closure OIT5 fifth review item 4: a promotion whose iteration was
         // That iteration had no drawable: its deltas never reached the GPU; the engine requests a whole upload.
         control.noteUnacquired();
         CHECK(control.status().stage == Stage::Undo);
+        CHECK(control.line().find(" applied 0 promoted 0 verified 0 ") != std::string::npos);
         CHECK(control.status().unacquiredRedos == 1u);
         f.store.requestFullUpload();
         REQUIRE(control.beforeSync(9,f.ecs,f.scene,f.store)); // the forced full: the undo waits
@@ -309,6 +310,7 @@ TEST_CASE("RT proxy transition keeps a promotion whose own frame reached the GPU
         CHECK(control.line().find(" applied 1 promoted 1 verified 0 ") != std::string::npos);
         REQUIRE(control.afterReadback(f.store.instances(),f.store.materials(),true));
         CHECK(control.complete());
+        CHECK(control.line().find(" applied 1 promoted 1 verified 1 ") != std::string::npos);
     }
 }
 
