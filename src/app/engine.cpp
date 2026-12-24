@@ -1127,7 +1127,7 @@ void Engine::switchTestBench(TestBenchType type) {
     store_->clear();
     // F16 ticket 06 (R7): the BLEND gate is closed for the whole run with --transparency off and on the legacy forward path (bit 4 never
     // reaches the GPU there); otherwise open for the build (ticket 22: build-time materials are applied and prewarmed, a declared scene never
-    // defers) and set before every later sync from the readiness of what a held edit needs (beginF16BlendSync).
+    // defers) and set before every later sync from the readiness of what a held edit needs (syncScene).
     store_->setBlendGate(options_.visibility && options_.transparency);
     store_->setTransmissionRouting(options_.visibility && options_.transparency, options_.transmission == TransmissionTransport::Raster && options_.debugTransmissionRoute); // F16 ticket 24: routing on the visibility path with --transparency on; --transmission raster routes every transmissive material
     store_->setRoutedBlendGate(true); // F16 R7 residual review (LOW): the routed half too, open and covering everything for the build
@@ -1414,8 +1414,7 @@ bool Engine::frame(float dt) {
     if (checkScene && options_.debugGpuSceneCorrupt == SceneCorruption::Touch) corruptUntrackedTransform(*ecs_);
     {
         PH_ZONE("Scene sync");
-        beginF16BlendSync(); // F16 ticket 22 (directive R7): the BLEND gate of this sync, from the readiness of the pipelines a held edit needs
-        store_->sync(*ecs_, *gpuScene_);
+        syncScene();
         // F16.46 (WP UNION) review round 3 (L1): without the Transparency module nothing waits for a gate that never opens.  Product
         // code, like the other invariant checks that set exitCode_ (the run fails, it does not stop).  Review round 4 (R4-2): the error
         // is logged once per episode (from the first frame it holds until a frame holds nothing again), exitCode_ set every frame.
@@ -1487,7 +1486,9 @@ bool Engine::frame(float dt) {
             if (store_->stats().ownStructure) ++recorder_.scene.structureChanges; // fifth review item 3: the lost sync's own change
         }
         if (rtProxyTransition_) rtProxyTransition_->noteUnacquired(); // fifth review item 4: a promotion whose deltas were lost
-        noteF16UnacquiredSync(); // F16 ticket 22c: the apply of this frame's sync (prepareF16Transparency does not run)
+        // The particle step of this sync is undone: the iteration is a dt = 0 frame for the pool.  (The emitter, decal and light tables are
+        // rebuilt and uploaded whole every frame.)
+        if (particles_) particles_->dropUnsubmittedSync();
         pool->release();
         return false;
     }
@@ -1620,6 +1621,7 @@ bool Engine::frame(float dt) {
     if (wholeUpload != WholeUploadNone) recorder_.frameFlags |= FrameFullUpload;
     const bool meshletCheckFrame = mesh_ && options_.debugMeshlets > 0 && (presentedFrames_ + 1) % options_.debugMeshlets == 0;
     const bool lobeGuideCheckFrame = directLighting_ && options_.debugLobeGuide > 0 && (presentedFrames_ + 1) % options_.debugLobeGuide == 0;
+    const TransparentListFacts transparent = transparentListFacts(options_.visibility, options_.transparency, *store_);
     if (mesh_) {
         MeshRenderer::FrameParams mp;
         mp.slot   = frame.slot;
@@ -1637,11 +1639,11 @@ bool Engine::frame(float dt) {
         mp.cull.nearPlane         = camera_->getNear();
         std::memcpy(mp.prevViewProj, hizHistory().previousViewProjection.data(), sizeof(mp.prevViewProj));
         mp.historyValid = hizHistory().valid;
-        mp.transparentList = prepareF16TransparentList(); // F16 ticket 08
+        mp.transparentList = prepareF16TransparentList(transparent);
         mp.transparentUnsorted = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNSORTED; // F16 ticket 11: OIT-5's control
         mesh_->requestCheckReadback(meshletCheckFrame);
         mesh_->prepareFrame(*store_, *gpuScene_, mp);
-        prewarmF16UnionOwners(); // the compiles start on the frame that holds the delta
+        prewarmF16UnionOwners(transparent); // the compiles start on the frame that holds the delta
         temporal.overflowSkipBits =
             options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE ? 0u : mesh_->transparentFrameBits();
         if (mesh_->usingFallbackPipeline()) recorder_.frameFlags |= FrameFallbackDraw;
@@ -1792,7 +1794,7 @@ bool Engine::frame(float dt) {
         settings_.overlay = static_cast<int>(overlayMode_);
     }
     prepareF16Glass(renderWidth, renderHeight); // F16 tickets 23b / 23: the depth copy's consumers, presence and check frame, the pyramid's request and presence, before the key reads their versions
-    prepareF16Transparency(renderWidth, renderHeight, temporal.mipBias); // F16 ticket 09a: presence and parameters of the Transparency passes (F16.43: mipBias)
+    prepareF16Transparency(transparent, renderWidth, renderHeight, temporal.mipBias);
 #pragma clang diagnostic push
 #pragma clang diagnostic error "-Wmissing-designated-field-initializers"
     const GraphKey key{

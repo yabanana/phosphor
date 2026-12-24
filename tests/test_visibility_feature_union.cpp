@@ -883,9 +883,7 @@ TEST_CASE("F16 R7 second closing review 1: the late rigs are accepted; the lane 
     // Third closing review, item 2: blend-gate-off is a gate-only control again (the requests stay under it).
     CHECK(countOf(oit, "if(transparentBlendFormsWanted(list))transparency_->prewarmLit(targetUnion,TRANSPARENCY_BLEND);") == 1u); // R7 residual: the target union
     CHECK(countOf(oit, "transparentBlendFormsWanted(") == 1u); // the request site above, nothing else
-    // blendGateOpen's control operand (the gate and, third closing review item 4, its routed half) and the TRANSPARENCY-GATE line only.
-    CHECK(countOf(oit, "TRANSPARENCY_CORRUPT_BLEND_GATE_OFF") == 4u); // R7 residual review 4: f16BlendGateUnion's ~0u
-    CHECK(countOf(oit, "return{blendGateOpen(true,false,c.readiness),c.litTarget?targetUnion:currentUnion,depthCopyFinal};") == 1u); // R7 residual: gate-off returns earlier
+    CHECK(countOf(oit, "TRANSPARENCY_CORRUPT_BLEND_GATE_OFF") == 2u); // the gate and the TRANSPARENCY-GATE line only
 }
 
 TEST_CASE("F16 R7 second closing review 6: the load prewarms wait for the final pipeline, not a flexible object") {
@@ -1281,19 +1279,10 @@ TEST_CASE("F16 R7 third closing review 4: the routed half of the gate holds a BL
         CHECK(bits() == (toggle % 2 == 1 ? (TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT) : TRANSPARENCY_BLEND));
     }
 
-    // The wiring: the routed half is set right after the gate, from the routed gate value's composition.
+    // The wiring: the routed half waits for the forms of the routed list bits, whatever the BLEND half says.
     const std::string oit = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
     REQUIRE_FALSE(oit.empty());
-    // R7 residual review: generalised -- the target union, the depth copy, what it covers (the residual test below).
-    CHECK(countOf(oit, "store_->setBlendGate(f16GateOpen_,f16BlendGateUnion());constF16RoutedGaterouted=f16RoutedBlendGate();") == 1u);
-    CHECK(countOf(oit, "store_->setRoutedBlendGate(routed.open,routed.coveredUnion,routed.coveredDepthCopy);") == 1u);
-    CHECK(countOf(oit, "if(gateOff||!transparency_||!mesh_||!store_->transmissionRoutingEnabled())return{gateOff||f16GateOpen_,~0u,true};") == 1u);
-    CHECK(countOf(oit, "if(!f16GateOpen_)return{false") == 0u); // R7 residual: independent of the BLEND gate's state
-    // Second re-review, INFO: the composition is composeRoutedGate (renderer/blend_gate.h; the behavioural test "the routed half's
-    // composition"); the routed half hands it its own inputs.
-    CHECK(countOf(oit, "in.blendForms=transparentBlendFrameReachable(facts)||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_DRAWN_HELD;") ==
-          1u); // R7 residual review 2 and its control
-    CHECK(countOf(oit, "in.gateBits=transparencyListBits(true,1u,facts.routeAll);in.targetUnion=targetUnion;in.currentUnion=currentUnion;") == 1u);
+    CHECK(countOf(oit, "in.routed={transparencyListBits(true,1u,facts.routeAll),transparentBlendFrameReachable(facts)||corrupt==TRANSPARENCY_CORRUPT_DRAWN_HELD};") == 1u);
 }
 
 namespace {
@@ -2690,46 +2679,29 @@ TEST_CASE("F16 R7 residual review (second re-review, INFO): an own-slot apply in
 }
 
 TEST_CASE("F16.46 (WP UNION): the union-keyed owners' term of both halves of the gate") {
-    // unionOwnersCover: nothing moves, the owners are ready for the target, or the negative control (nothing waited for).
-    CHECK(unionOwnersCover(TRANS, TRANS, false, false));
-    CHECK_FALSE(unionOwnersCover(TRANS, TRANS | SHEEN, false, false));
-    CHECK(unionOwnersCover(TRANS, TRANS | SHEEN, true, false));
-    CHECK(unionOwnersCover(TRANS, TRANS | SHEEN, false, true));
-    CHECK_FALSE(unionOwnersCover(TRANS | SHEEN, TRANS, false, false)); // a held delta that shrinks the union waits too
-    // The BLEND gate: closed while the owners do not cover its (target) union; the gate-off control stays open, no module stays closed.
-    TransparencyReadiness r;
-    r.pass = r.lit = r.kernels = r.coverageSun = r.coverageMap = true;
-    CHECK(blendGateOpenForUnion(true, false, r, true));
-    CHECK_FALSE(blendGateOpenForUnion(true, false, r, false));
-    CHECK(blendGateOpenForUnion(true, true, r, false));
-    CHECK_FALSE(blendGateOpenForUnion(false, false, r, true));
-    r.lit = false;
-    CHECK_FALSE(blendGateOpenForUnion(true, false, r, true));
-    // The routed half: without the owners' cover it covers the current union only (litTarget false), and then the current union's lit
-    // pairs must be final -- the target's being final is not enough.
-    constexpr u32 target = TRANS | VOLUME | SHEEN, current = TRANS | VOLUME;
-    RoutedGateInputs in;
-    in.gateBits     = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
-    in.targetUnion  = target;
-    in.currentUnion = current;
-    in.pass = in.coverageSun = in.coverageMap = true;
+    // Without it the BLEND half is closed, and the routed half covers the current union alone, whose lit pairs must then be ready: the
+    // target's are not enough.
+    SyncGateInputs in;
+    in.currentUnion = TRANS | VOLUME;
+    in.targetUnion  = TRANS | VOLUME | SHEEN;
+    in.unionReady = in.formsReady = true;
+    in.blend.listBits = in.routed.listBits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
     u32 missingLitUnion = ~0u;
-    const auto lit     = [&](u32 featureUnion, u32) { return featureUnion != missingLitUnion; };
-    const auto kernels = [](u32) { return true; };
-    RoutedGateComposition c = composeRoutedGate(in, lit, kernels);
-    CHECK(c.litTarget); // the default (unionCover true): the composition before WP UNION
-    in.unionCover = false;
-    c = composeRoutedGate(in, lit, kernels);
-    CHECK_FALSE(c.litTarget);
-    CHECK(transparencyReady(c.readiness));
-    missingLitUnion = current;
-    c = composeRoutedGate(in, lit, kernels);
-    CHECK_FALSE(c.litTarget);
-    CHECK_FALSE(transparencyReady(c.readiness)); // the current union's pair is not final: the half is closed
-    in.unionCover = true;
-    c = composeRoutedGate(in, lit, kernels);
-    CHECK(c.litTarget); // the target's pair is final: the half covers the target
-    CHECK(transparencyReady(c.readiness));
+    const auto gates = [&] {
+        return composeSyncGates(in, [&](u32 featureUnion, u32) { return featureUnion != missingLitUnion; }, [](u32) { return true; });
+    };
+    CHECK(gates().blendOpen);
+    CHECK(gates().routedOpen);
+    CHECK(gates().routedUnion == in.targetUnion);
+    in.unionReady = false;
+    CHECK_FALSE(gates().blendOpen);
+    CHECK(gates().routedOpen);
+    CHECK(gates().routedUnion == in.currentUnion);
+    missingLitUnion = in.currentUnion;
+    CHECK_FALSE(gates().routedOpen);
+    in.unionReady = true;
+    CHECK(gates().routedOpen);
+    CHECK(gates().routedUnion == in.targetUnion);
 }
 
 TEST_CASE("F16.46 (WP UNION): the engine asks every union-keyed owner, both halves read the term, the control drops prewarm, wait and serve") {
@@ -2739,9 +2711,9 @@ TEST_CASE("F16.46 (WP UNION): the engine asks every union-keyed owner, both halv
     REQUIRE_FALSE(oit.empty());
     REQUIRE_FALSE(engine.empty());
     REQUIRE_FALSE(serve.empty());
-    for (const char* owner : {"if(renderer_)ready=renderer_->unionPipelinesReady(target)&&ready;",
-                              "if(visibility_)ready=visibility_->unionPipelinesReady(*store_,target,transmissionWaiting)&&ready;", // review round 2 (D2)
-                              "if(mesh_)ready=mesh_->unionPipelinesReady(target)&&ready;",
+    for (const char* owner : {"ready=renderer_->unionPipelinesReady(target);",
+                              "ready=visibility_->unionPipelinesReady(*store_,target,transmissionWaiting)&&ready;", // review round 2 (D2)
+                              "ready=mesh_->unionPipelinesReady(target)&&ready;",
                               "if(directLighting_)ready=directLighting_->unionPipelinesReady(*store_,target)&&ready;",
                               "if(reflections_)ready=reflections_->unionPipelinesReady(target)&&ready;",
                               "if(shadows_)ready=shadows_->unionPipelinesReady(*store_,target,transmissionWaiting)&&ready;"}) {
@@ -2749,14 +2721,12 @@ TEST_CASE("F16.46 (WP UNION): the engine asks every union-keyed owner, both halv
         CHECK(countOf(oit, owner) == 1u);
     }
     CHECK(countOf(oit, "unionPipelinesReady(") == 6u);
-    // The term: a target equal to the current union covers; otherwise the owners' readiness, the control covering without either.
-    CHECK(countOf(oit, "constboolcover=unionOwnersCover(current,target,!unwaited&&f16UnionOwnersReady(target,&transmission),unwaited);") == 1u);
-    CHECK(countOf(oit, "returnblendGateOpenForUnion(transparency_!=nullptr,options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,r,f16UnionCover_);") == 1u);
-    CHECK(countOf(oit, "in.unionCover=f16UnionCover_;") == 1u);
-    CHECK(countOf(oit, "f16UnionCover_=f16UnionCover();") == 1u);
+    // The term: a target equal to the current union covers; otherwise the owners' readiness, the control covering without asking.
+    CHECK(countOf(oit, "if(target==current)returntrue;") == 1u);
+    CHECK(countOf(oit, "constboolcover=unwaited||f16UnionOwnersReady(target,&transmission);") == 1u);
     // The prewarm after the sync, skipped under the control.
     CHECK(countOf(oit, "if(!transparency_||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_UNION_UNWAITED)return;") == 1u);
-    CHECK(countOf(engine, "prewarmF16UnionOwners();") == 1u);
+    CHECK(countOf(engine, "prewarmF16UnionOwners(transparent);") == 1u);
     // The control also drops the last final serve (PipelineCache::Options::featureLastFinal), and nothing else reads it.
     CHECK(countOf(engine, "pipelineOptions.featureLastFinal=options_.debugTransparencyCorrupt!=TRANSPARENCY_CORRUPT_UNION_UNWAITED;") == 1u);
     CHECK(countOf(serve, "state.lastFinalServes=cache.featureLastFinal()&&") == 1u);
@@ -2820,55 +2790,53 @@ TEST_CASE("F16 R7 residual review (second re-review, INFO): the routed half's co
     struct Owners {
         std::vector<std::pair<u32, u32>> missingLit;
         std::vector<u32>                 missingKernels, askedBits;
-        RoutedGateComposition compose(const RoutedGateInputs& in) {
+        SyncGates compose(const SyncGateInputs& in) {
             const auto isFinal = [this](const auto& missing, const auto& form, u32 listBits) {
                 askedBits.push_back(listBits);
                 return std::find(missing.begin(), missing.end(), form) == missing.end();
             };
-            return composeRoutedGate(
+            return composeSyncGates(
                 in, [&](u32 featureUnion, u32 listBits) { return isFinal(missingLit, std::pair{featureUnion, listBits}, listBits); },
                 [&](u32 listBits) { return isFinal(missingKernels, listBits, listBits); });
         }
     };
     constexpr u32 routedBits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
     constexpr u32 target = TRANS | VOLUME | SHEEN, current = TRANS | VOLUME;
-    RoutedGateInputs in;
-    in.gateBits = routedBits;
+    SyncGateInputs in;
+    in.blend.listBits = in.routed.listBits = routedBits;
     in.targetUnion = target;
     in.currentUnion = current;
-    in.pass = in.coverageSun = in.coverageMap = true;
+    in.unionReady = in.formsReady = true;
     const std::vector<std::pair<u32, u32>> litBlend{{target, TRANSPARENCY_BLEND}, {current, TRANSPARENCY_BLEND}};
     const Owners allBlendMissing{litBlend, {TRANSPARENCY_BLEND}, {}};
     SUBCASE("no reachable BLEND frame: the TRANSPARENCY_BLEND forms are neither asked for nor waited for") {
         Owners o = allBlendMissing;
-        in.blendForms = false;
-        const RoutedGateComposition c = o.compose(in);
-        CHECK(transparencyReady(c.readiness));
-        CHECK(c.litTarget);
+        const SyncGates gates = o.compose(in);
+        CHECK(gates.routedOpen);
+        CHECK(gates.routedUnion == target);
         CHECK(std::count(o.askedBits.begin(), o.askedBits.end(), TRANSPARENCY_BLEND) == 0);
     }
     SUBCASE("a reachable BLEND frame: each owner's TRANSPARENCY_BLEND form is waited for") {
-        in.blendForms = true;
-        CHECK_FALSE(transparencyReady(Owners{litBlend, {}, {}}.compose(in).readiness));
-        CHECK_FALSE(transparencyReady(Owners{{}, {TRANSPARENCY_BLEND}, {}}.compose(in).readiness));
+        in.routed.blend = true;
+        CHECK_FALSE(Owners{litBlend, {}, {}}.compose(in).routedOpen);
+        CHECK_FALSE(Owners{{}, {TRANSPARENCY_BLEND}, {}}.compose(in).routedOpen);
     }
     SUBCASE("the lit pairs of the target union, else of the current one") {
-        in.blendForms = true;
+        in.routed.blend = true;
         Owners o;
         o.missingLit = {{target, TRANSPARENCY_BLEND}};
-        RoutedGateComposition c = o.compose(in);
-        CHECK_FALSE(c.litTarget);
-        CHECK(c.readiness.lit); // the current union's pairs are final
+        const SyncGates gates = o.compose(in);
+        CHECK(gates.routedOpen); // the current union's pairs are final
+        CHECK(gates.routedUnion == current);
         o.missingLit.emplace_back(current, routedBits);
-        c = o.compose(in);
-        CHECK_FALSE(c.readiness.lit);
+        CHECK_FALSE(o.compose(in).routedOpen);
     }
-    SUBCASE("the engine's blendForms from the store: a liquid-only scene reaches no BLEND frame until a BLEND edit is held") {
+    SUBCASE("the reachable BLEND frame from the store: a liquid-only scene reaches no BLEND frame until a BLEND edit is held") {
         LiquidScene s;
         CHECK_FALSE(transparentBlendFrameReachable(transparentListFacts(true, true, s.w.store)));
-        in.blendForms = transparentBlendFrameReachable(transparentListFacts(true, true, s.w.store));
+        in.routed.blend = transparentBlendFrameReachable(transparentListFacts(true, true, s.w.store));
         Owners o = allBlendMissing;
-        CHECK(transparencyReady(o.compose(in).readiness)); // a spawn or a rebuild there never waits for BLEND forms
+        CHECK(o.compose(in).routedOpen); // a spawn or a rebuild there never waits for BLEND forms
         s.w.store.setBlendGate(false);
         editLibrary(s.w, s.liquid, [](MaterialDescription& d) {
             d.base.alphaMode = MaterialAlphaMode::Blend;
@@ -2876,9 +2844,9 @@ TEST_CASE("F16 R7 residual review (second re-review, INFO): the routed half's co
         });
         syncChecked(s.w);
         REQUIRE(s.w.store.heldBlendMaterialCount() == 1u);
-        in.blendForms = transparentBlendFrameReachable(transparentListFacts(true, true, s.w.store));
-        CHECK(in.blendForms);
-        CHECK_FALSE(transparencyReady(o.compose(in).readiness));
+        in.routed.blend = transparentBlendFrameReachable(transparentListFacts(true, true, s.w.store));
+        CHECK(in.routed.blend);
+        CHECK_FALSE(o.compose(in).routedOpen);
     }
 }
 
@@ -3329,8 +3297,8 @@ TEST_CASE("F16.46 (WP UNION) review 1, bug 1: a held route edit whose material l
         const u32 before = w.store.pipelineFeatureUnion();
         REQUIRE((before & COAT) == COAT);
         REQUIRE((before & SHEEN) == 0u);
-        // What Engine::beginF16BlendSync sets while the owners are NOT ready for the target union: the BLEND gate closed (its term), the
-        // routed half closed or covering the current union only (litTarget false).
+        // What Engine::syncScene sets while the owners are NOT ready for the target union: the BLEND gate closed (its term), the
+        // routed half closed or covering the current union only .
         w.store.setBlendGate(false, before);
         if (routedHalfOpenForCurrent) w.store.setRoutedBlendGate(true, before, true);
         else w.store.setRoutedBlendGate(false, before, true);
@@ -3451,7 +3419,7 @@ TEST_CASE("F16.46 (WP UNION) review 2, P1: a library material added at run time 
         syncChecked(w);
         const u32 before = w.store.pipelineFeatureUnion();
         REQUIRE((before & SHEEN) == 0u);
-        // Engine: nothing held, target == current (f16UnionCover true): both halves open for the current union exactly; or closed (another
+        // Engine: nothing held, target == current : both halves open for the current union exactly; or closed (another
         // held delta's owners not ready).
         w.store.setBlendGate(gateOpenForCurrent, before);
         w.store.setRoutedBlendGate(gateOpenForCurrent, before, true);
@@ -3501,7 +3469,7 @@ TEST_CASE("F16.46 (WP UNION) review 2, P2: a rebuild keeps held a held BLEND add
 
 // =================================================================================================================================
 // F16.46 (WP UNION) review round 3 (L1): without the Transparency module (--transparency off, the legacy forward path) the BLEND gate is
-// closed for the whole run (Engine::loadBench: setBlendGate(visibility && transparency); beginF16BlendSync keeps both halves closed, routing
+// closed for the whole run (Engine::loadBench: setBlendGate(visibility && transparency); syncScene keeps both halves closed, routing
 // off).  Every rule keyed by a BLEND add then held for ever: the review's probes, the store as the engine configured it before this round.
 // The engine now sets setBlendNeverArrives: BLEND is stripped for the run (ticket 06) and the rest of each edit applies on its sync.
 namespace {
@@ -3512,7 +3480,7 @@ void noModule(HoldScene& h, bool never) {
     h.w.store.setBlendNeverArrives(never);
     syncChecked(h.w);
     h.w.store.setBlendGate(false);
-    h.w.store.setRoutedBlendGate(false); // Engine::f16RoutedBlendGate without the module: {f16GateOpen_, ~0u, true}
+    h.w.store.setRoutedBlendGate(false); // SyncGates{}: Engine::syncGates without the module
 }
 
 constexpr int kWholeRun = 20; // syncs standing for "the whole run" (no gate ever opens)

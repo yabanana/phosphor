@@ -36,7 +36,7 @@ inline constexpr const char* KERNEL_TRANSPARENT_ORDER_WRITE  = "transparent_orde
 /// F16.46 (WP UNION): the pipelines --debug-pipeline-delay N delays under --debug-pipeline-delay-scope union: a descriptor keyed by the
 /// pipeline feature union -- a non-zero material-feature constant (22), the texture-transform (26) or vertex-colour (27) constant set
 /// (pipe::forward::servedDesc) -- that is not a BLEND form (transparencyBlendFormDesc: the lit pair stays with the
-/// blend scope).  So a held delta that moves the union is held by the feature-union owners' term alone (Engine::f16UnionCover).
+/// blend scope).  So a held delta that moves the union is held by the feature-union owners' term alone (Engine::unionOwnersCover).
 /// Review round 2 (D2): and every other pipeline the owners' term waits for (renderer/union_owner_readiness.h) that carries no such
 /// constant, selected by its function (unionOwnerFunctionForms): the transmission-dependent full kernels (shadow_temporal, shadow_sun_rt,
 /// subsurface_walk_glass) and the texture-transform raster forms chosen by fragment function (the visibility alpha and overflow shadow

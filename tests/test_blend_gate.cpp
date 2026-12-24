@@ -324,25 +324,6 @@ bool sameMaterials(const SceneStore& a, const SceneStore& b) {
     return ma.size() == mb.size() && !ma.empty() && std::memcmp(ma.data(), mb.data(), ma.size_bytes()) == 0;
 }
 
-// The five members of the readiness, by bit: pass 0, lit 1, kernels 2, coverageSun 3, coverageMap 4.
-TransparencyReadiness readinessOf(u32 combination) {
-    TransparencyReadiness r;
-    r.pass              = (combination & 1u) != 0u;
-    r.lit               = (combination & 2u) != 0u;
-    r.kernels           = (combination & 4u) != 0u;
-    r.coverageSun       = (combination & 8u) != 0u;
-    r.coverageMap       = (combination & 16u) != 0u;
-    return r;
-}
-
-bool readyWithoutCoverage(const TransparencyReadiness& r) {
-    return r.pass && r.lit && r.kernels && r.coverageMap;
-}
-
-bool readyWithoutMap(const TransparencyReadiness& r) {
-    return r.pass && r.lit && r.kernels && r.coverageSun;
-}
-
 // --- 22c: a fake pipeline cache ------------------------------------------------------------------------------------------------------
 class FakeCache {
 public:
@@ -458,35 +439,51 @@ std::vector<Line> frozenLines() {
 } // namespace
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-// G1: the readiness and the gate.
+// G1: the two halves of a sync's gate.
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-TEST_CASE("F16 22 G1: the readiness is the conjunction of five members and the gate follows it") {
-    bool readyMatches = true, closedWithoutModule = true, openUnderControl = true, gateFollows = true;
-    u32 readyCount = 0;
-    for (u32 combination = 0; combination < 32u; ++combination) {
-        const TransparencyReadiness r = readinessOf(combination);
-        const bool all                = combination == 31u; // the index of the one combination with all five members true
-        readyMatches                  = readyMatches && transparencyReady(r) == all;
-        if (transparencyReady(r)) ++readyCount;
-        closedWithoutModule = closedWithoutModule && !blendGateOpen(false, false, r) && !blendGateOpen(false, true, r);
-        openUnderControl    = openUnderControl && blendGateOpen(true, true, r);
-        gateFollows         = gateFollows && blendGateOpen(true, false, r) == all;
+TEST_CASE("a sync's gate opens a half exactly when every form its first frame binds is ready, on every combination of the answers") {
+    constexpr u32 blendBits = 7u, routedBits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT; // any two values but TRANSPARENCY_BLEND
+    constexpr u32 current = 1u, target = 3u;
+    u32 differences = 0, blendOpen = 0, routedOnTarget = 0, routedOnCurrent = 0;
+    for (u32 answers = 0; answers < (1u << 14); ++answers) {
+        const auto bit = [answers](u32 i) { return ((answers >> i) & 1u) != 0u; };
+        // The answer for one key: bits 0-2 the target's lit pairs, 3-5 the current union's, 6-8 the kernels.
+        const auto keyOf   = [](u32 listBits) { return listBits == blendBits ? 0u : listBits == routedBits ? 1u : 2u; };
+        const auto lit     = [&](u32 featureUnion, u32 listBits) { return bit((featureUnion == target ? 0u : 3u) + keyOf(listBits)); };
+        const auto kernels = [&](u32 listBits) { return bit(6u + keyOf(listBits)); };
+        SyncGateInputs in;
+        in.currentUnion = current;
+        in.targetUnion  = target;
+        in.unionReady   = bit(9);
+        in.formsReady   = bit(10);
+        in.depthCopy    = bit(11);
+        in.blend        = {blendBits, bit(12)};
+        in.routed       = {routedBits, bit(13)};
+        const SyncGates gates = composeSyncGates(in, lit, kernels);
+
+        // The rule per key: not one of the forms a half binds is missing.
+        const auto missing = [&](u32 featureUnion, const GateForms& f) {
+            u32 n = in.formsReady ? 0u : 1u;
+            for (u32 listBits : {f.listBits, u32{TRANSPARENCY_BLEND}})
+                if (listBits == f.listBits || f.blend) n += (lit(featureUnion, listBits) ? 0u : 1u) + (kernels(listBits) ? 0u : 1u);
+            return n;
+        };
+        const bool blend         = in.unionReady && missing(target, in.blend) == 0u;
+        const bool routedTarget  = in.unionReady && missing(target, in.routed) == 0u;
+        const bool routedCurrent = missing(current, in.routed) == 0u;
+        bool same = gates.blendOpen == blend && gates.blendUnion == target && gates.depthCopy == in.depthCopy &&
+                    gates.routedOpen == (routedTarget || routedCurrent);
+        if (gates.routedOpen) same = same && gates.routedUnion == (routedTarget ? target : current);
+        if (!same) ++differences;
+        blendOpen += blend ? 1u : 0u;
+        routedOnTarget += routedTarget ? 1u : 0u;
+        routedOnCurrent += routedCurrent && !routedTarget ? 1u : 0u;
     }
-    CHECK(readyMatches);
-    CHECK(readyCount == 1u);
-    CHECK(closedWithoutModule);
-    CHECK(openUnderControl);
-    CHECK(gateFollows);
-    // Controls: the conjunctions without one member disagree with transparencyReady on the combination where only that member is false.
-    const TransparencyReadiness onlySunFalse = readinessOf(31u & ~8u);
-    const TransparencyReadiness onlyMapFalse = readinessOf(31u & ~16u);
-    CHECK(readyWithoutCoverage(onlySunFalse));
-    CHECK_FALSE(transparencyReady(onlySunFalse));
-    CHECK(readyWithoutMap(onlyMapFalse));
-    CHECK_FALSE(transparencyReady(onlyMapFalse));
-    CHECK_FALSE(blendGateOpen(true, false, onlySunFalse));
-    CHECK_FALSE(blendGateOpen(true, false, onlyMapFalse));
+    CHECK(differences == 0u);
+    CHECK(blendOpen > 0u);
+    CHECK(routedOnTarget > 0u);
+    CHECK(routedOnCurrent > 0u);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -1031,32 +1028,33 @@ TEST_CASE("F16.46 activation-toggle host: the hold before the update, the timeou
 namespace {
 
 bool engineHolds(const std::string& code) {
-    return countOf(code, "beginF16BlendSync();store_->sync(*ecs_,*gpuScene_);") == 1 &&
+    return countOf(code, "syncScene();") == 1 && countOf(code, "store_->sync(*ecs_,*gpuScene_);") == 1 && // the scene load's own
            countOf(code, "store_->setBlendGate(options_.visibility&&options_.transparency);") == 1;
 }
 
-// Engine::f16BlendGateOpen hands the composition the gate bits and the target union as both unions.
-bool gateOpenHolds(const std::string& body) {
-    return eachOnce(body, {"in.gateBits=transparentGateBits(facts);",
-                           "in.targetUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());in.currentUnion=in.targetUnion;",
-                           "in.blendForms=transparentGateNeedsBlendForms(facts);", "r=composeBlendGate(in).readiness;"}) &&
-           // And the union-keyed owners' term of the union it covers (f16UnionCover_).
-           endsWith(body, "returnblendGateOpenForUnion(transparency_!=nullptr,options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,r,"
-                          "f16UnionCover_);");
+// The gate is set from this frame's readiness right before the sync it is for, and the sync is counted whether a frame follows or not.
+const std::vector<std::string>& syncOrder() {
+    static const std::vector<std::string> order = {
+        "flushF16ActivationFrame();", "heldBefore=store_->heldEditCount();", "appliedBefore=store_->heldAppliedCount();", "gates=syncGates();",
+        "store_->setBlendGate(gates.blendOpen,gates.blendUnion);", "store_->setRoutedBlendGate(gates.routedOpen,gates.routedUnion,gates.depthCopy);",
+        "store_->sync(*ecs_,*gpuScene_);", "f16Gate_.sync(heldBefore,store_->heldEditCount(),appliedBefore,store_->heldAppliedCount());"};
+    return order;
 }
 
-// The one list of owners both gates wait for.
-bool composeHolds(const std::string& body) {
-    return eachOnce(body, {"returncomposeRoutedGate(in,[&](u32featureUnion,u32listBits){returntransparency_->litReadyFor(featureUnion,listBits);},"
-                           "[&](u32listBits){returnmesh_->transparentKernelsReadyFor(listBits);});",
-                           "in.pass=transparency_->passGateReady();", // final, failed or usable (the frame: passReady)
-                           "in.coverageSun=!shadows_||shadows_->coverageSunPrewarmed();",
-                           "in.coverageMap=!shadows_||(shadows_->coverageMapReady()&&shadows_->coverageMapPrewarmed());"});
+// The owners behind each answer of the gate.
+const std::vector<std::string>& ownerAnswers() {
+    static const std::vector<std::string> needles = {
+        "in.unionReady=unionOwnersCover(in.currentUnion,in.targetUnion);", "in.formsReady=transparency_->passGateReady()&&",
+        "shadows_->coverageSunPrewarmed()", "shadows_->coverageMapReady()&&shadows_->coverageMapPrewarmed()",
+        "in.blend={transparentGateBits(facts),transparentGateNeedsBlendForms(facts)};",
+        "[&](u32featureUnion,u32listBits){returntransparency_->litReadyFor(featureUnion,listBits);}",
+        "[&](u32listBits){returnmesh_->transparentKernelsReadyFor(listBits);}"};
+    return needles;
 }
 
 const std::vector<std::string>& frameOrder() {
     static const std::vector<std::string> order = {
-        "noteF16BlendSync();",
+        "transparency_->noteHeldFrame(held);if(held){recorder_.frameFlags|=FrameHeldBlend;markF16ActivationFrame();}",
         "constu64allocationsBefore=context_->memory().allocationCount();",
         "transparency_->setListBits(transparentListBits(list));",
         "transparency_->requestAll(false);if(transparentKernelsWanted(list))transparency_->requestLit(false,store_->pipelineFeatureUnion());",
@@ -1165,27 +1163,27 @@ bool meshHolds(const std::string& code) {
 TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the frame flag are in place") {
     const std::string engine = codeOf("src/app/engine.cpp");
     const std::string lane   = codeOf("src/app/engine_f16_oit.cpp");
-    // (a) the engine: the call before the sync, the load line.
+    // (a) the engine: one per-frame sync, the load line.
     CHECK(engineHolds(engine));
-    CHECK_FALSE(engineHolds(damage(engine, "beginF16BlendSync();store_->sync(*ecs_,*gpuScene_);", "store_->sync(*ecs_,*gpuScene_);beginF16BlendSync();")));
-    // (b) the readiness composition.
-    const std::string gateBody = bodyAfter(lane, "boolEngine::f16BlendGateOpen()const{");
-    CHECK(gateOpenHolds(gateBody));
-    CHECK_FALSE(gateOpenHolds(damage(gateBody, "in.currentUnion=in.targetUnion;", "")));
-    const std::string composeBody = bodyAfter(lane, "RoutedGateCompositionEngine::composeBlendGate(RoutedGateInputsin)const{");
-    CHECK(composeHolds(composeBody));
-    CHECK_FALSE(composeHolds(damage(composeBody, "in.coverageSun=!shadows_||shadows_->coverageSunPrewarmed();", "")));
-    CHECK_FALSE(composeHolds(damage(composeBody, "coverageSunPrewarmed()", "coverageSunReady()")));
-    CHECK_FALSE(composeHolds(damage(composeBody, "&&shadows_->coverageMapPrewarmed()", "")));
-    CHECK_FALSE(composeHolds(damage(composeBody, "u32featureUnion,u32listBits", "u32listBits,u32featureUnion")));
+    // (b) the gate of that sync and the owners it asks.
+    const std::string sceneSync = bodyAfter(lane, "voidEngine::syncScene(){");
+    CHECK(inOrderOnce(sceneSync, syncOrder()));
+    CHECK_FALSE(inOrderOnce(damage(damage(sceneSync, "store_->sync(*ecs_,*gpuScene_);", ""), "store_->setBlendGate(", "store_->sync(*ecs_,*gpuScene_);store_->setBlendGate("),
+                            syncOrder()));
+    const std::string answers = bodyAfter(lane, "SyncGatesEngine::syncGates(){");
+    CHECK(startsWith(answers, "if(!transparency_)return{};"));
+    CHECK(eachOnce(answers, ownerAnswers()));
+    CHECK_FALSE(eachOnce(damage(answers, "coverageSunPrewarmed()", "coverageSunReady()"), ownerAnswers()));
+    CHECK_FALSE(eachOnce(damage(answers, "&&shadows_->coverageMapPrewarmed()", ""), ownerAnswers()));
+    CHECK_FALSE(eachOnce(damage(answers, "u32featureUnion,u32listBits", "u32listBits,u32featureUnion"), ownerAnswers()));
     // (c) prepareF16Transparency.
-    const std::string frameBody = bodyAfter(lane, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
+    const std::string frameBody = bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,u32renderWidth,u32renderHeight,floatmipBias){");
     CHECK(inOrderOnce(frameBody, frameOrder()));
     const std::string movedFrame = damage(damage(frameBody, "noteF16TransparencyFrame();", ""), "transparency_->prepareFrame(facts,params);",
                                           "noteF16TransparencyFrame();transparency_->prepareFrame(facts,params);");
     CHECK_FALSE(inOrderOnce(movedFrame, frameOrder()));
     // (d) prepareF16TransparentList.
-    const std::string listBody = bodyAfter(lane, "boolEngine::prepareF16TransparentList(){");
+    const std::string listBody = bodyAfter(lane, "boolEngine::prepareF16TransparentList(constTransparentListFacts&facts){");
     CHECK(inOrderOnce(listBody, kernelPrewarmOrder()));
     CHECK_FALSE(inOrderOnce(damage(listBody, kernelPrewarmOrder()[1], ""), kernelPrewarmOrder()));
     // (f) loadF16TransparentList.
@@ -1214,25 +1212,12 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "&&f16ToggleThisFrame_&&", "&&"), toggleNeedles));
     CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "{f16ActivationPending_=true;", "{f16Activated_=true;f16ActivationPending_=true;"),
                             toggleNeedles));
-    // (h) noteF16BlendSync.
-    const std::string syncBody = bodyAfter(lane, "voidEngine::noteF16BlendSync(){");
-    const std::vector<std::string> syncNeedles = {"transparency_->noteHeldFrame(held>0u);", "if(held>0u){recorder_.frameFlags|=FrameHeldBlend;markF16ActivationFrame();}"};
-    CHECK(inOrderOnce(syncBody, syncNeedles));
-    CHECK_FALSE(inOrderOnce(damage(syncBody, "FrameHeldBlend;markF16ActivationFrame();", "FrameHeldBlend;"), syncNeedles));
     // (i) finishF16Oit: the flush, then the line, both before the probe's early return.
     const std::string finishBody = bodyAfter(lane, "boolEngine::finishF16Oit(){");
     CHECK(finishHolds(finishBody));
     CHECK_FALSE(finishHolds(damage(damage(finishBody, "flushF16ActivationFrame();", ""), "if(!imageblockProbe_)returntrue;",
                                    "flushF16ActivationFrame();if(!imageblockProbe_)returntrue;")));
     // (o) the allocation lines.
-    const std::string beginBody = bodyAfter(lane, "voidEngine::beginF16BlendSync(){");
-    // F16.46 (WP UNION): the owners' term first (both halves read it).
-    CHECK(startsWith(beginBody, "flushF16ActivationFrame();f16UnionCover_=f16UnionCover();f16GateOpen_=f16BlendGateOpen();"));
-    CHECK_FALSE(startsWith(damage(damage(beginBody, "flushF16ActivationFrame();", ""), "store_->setBlendGate(f16GateOpen_,f16BlendGateUnion());",
-                                  "store_->setBlendGate(f16GateOpen_,f16BlendGateUnion());flushF16ActivationFrame();"),
-                           "flushF16ActivationFrame();f16UnionCover_=f16UnionCover();f16GateOpen_=f16BlendGateOpen();"));
-    CHECK_FALSE(startsWith(damage(beginBody, "f16UnionCover_=f16UnionCover();", ""),
-                           "flushF16ActivationFrame();f16UnionCover_=f16UnionCover();f16GateOpen_=f16BlendGateOpen();"));
     const std::string flushBody = bodyAfter(lane, "voidEngine::flushF16ActivationFrame(){");
     CHECK(flushHolds(flushBody));
     CHECK_FALSE(flushHolds(damage(flushBody, "+TemporalWorker::totalGpuAllocations()", "")));
@@ -1339,14 +1324,17 @@ struct KernelBook {
 
 enum class Flip22c { None, Blend, Opaque };
 
-// One engine frame: Engine::beginF16BlendSync (the gate from the kernel readiness of the gate bits; the other members true: the
+// One engine frame: Engine::syncScene's gate (from the kernel readiness of the gate bits; the other members true: the
 // lit pairs keep every pair they requested), the bench edit, SceneStore::sync, the kernel calls of
 // prepareF16TransparentList, the compiles finished at the end.  `opened` receives the frame's gate; returns the held count after the sync.
 u32 replayFrame22c(World& w, u32 material, KernelBook& book, bool fixedRule, Flip22c flip, bool& opened) {
     const u32 gateBits = transparentGateBits(transparentListFacts(true, true, w.store));
-    TransparencyReadiness r = readinessOf(255u);
-    r.kernels               = fixedRule ? book.readyFor(gateBits) : book.baseReadyFor(gateBits);
-    opened                  = blendGateOpen(true, false, r);
+    SyncGateInputs in;
+    in.unionReady = in.formsReady = true;
+    in.blend.listBits             = gateBits;
+    opened = composeSyncGates(in, [](u32, u32) { return true; },
+                              [&](u32 listBits) { return fixedRule ? book.readyFor(listBits) : book.baseReadyFor(listBits); })
+                 .blendOpen;
     w.store.setBlendGate(opened);
     if (flip == Flip22c::Blend) w.edit(material, MaterialAlphaMode::Blend);
     if (flip == Flip22c::Opaque) w.edit(material, MaterialAlphaMode::Opaque);
@@ -1437,12 +1425,7 @@ bool portableHeader22c(const std::string& text) {
     return includeTargets(text) == want;
 }
 
-const char* const kUnacquiredBody22c =
-    "if(transparency_)f16Gate_.sync(f16HeldBefore_,store_->heldEditCount(),f16AppliedBefore_,store_->heldAppliedCount());"; // R7 residual review 7
-// F16 closure (OIT5, third review item 1): the unacquired iteration's particle step is undone after 22c's count.
-const char* const kUnacquiredParticles = "if(particles_)particles_->dropUnsubmittedSync();";
-
-bool unacquiredHolds(const std::string& engine, const std::string& lane, const std::string& header) {
+bool unacquiredHolds(const std::string& engine) {
     // F16 closure (OIT5, third review item 1): the block first requests the next sync's whole scene upload.
     // Fourth review item 2: only when the lost sync produced GPU work.  Fifth review item 3: the lost sync's own structure change is
     // counted here (measured).
@@ -1450,9 +1433,7 @@ bool unacquiredHolds(const std::string& engine, const std::string& lane, const s
                "if(store_->stats().hasGpuWork())store_->requestFullUpload();if(recorder_.started()){++recorder_.scene.unacquiredFrames;"
                "if(store_->stats().ownStructure)++recorder_.scene.structureChanges;}"
                "if(rtProxyTransition_)rtProxyTransition_->noteUnacquired();"
-               "noteF16UnacquiredSync();pool->release();returnfalse;" &&
-           countOf(engine, "noteF16UnacquiredSync();") == 1 && countOf(header, "voidnoteF16UnacquiredSync();") == 1 &&
-           bodyAfter(lane, "voidEngine::noteF16UnacquiredSync(){") == std::string(kUnacquiredBody22c) + kUnacquiredParticles;
+               "if(particles_)particles_->dropUnsubmittedSync();pool->release();returnfalse;";
 }
 
 } // namespace
@@ -1527,31 +1508,23 @@ TEST_CASE("F16 22c C1: route-toggle replay -- a later BLEND flip of a routed mat
 
 TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is counted; that iteration is not a held frame") {
     const std::string engine = codeOf("src/app/engine.cpp");
-    const std::string lane   = codeOf("src/app/engine_f16_oit.cpp");
-    const std::string header = codeOf("src/app/engine.h");
-    CHECK(unacquiredHolds(engine, lane, header));
-    // Canaries: ticket 22's block (no call); the function also counting a held frame.
-    CHECK_FALSE(unacquiredHolds(damage(engine, "noteF16UnacquiredSync();pool->release();", "pool->release();"), lane, header));
-    std::string heldToo = "transparency_->noteHeldFrame(true);";
-    heldToo += kUnacquiredBody22c;
-    CHECK_FALSE(unacquiredHolds(engine, damage(lane, kUnacquiredBody22c, heldToo), header));
+    CHECK(unacquiredHolds(engine));
     // F16 closure (OIT5, third review item 1) canaries: no whole upload requested; the particle step not undone.
-    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", ""), lane, header));
-    CHECK_FALSE(unacquiredHolds(damage(engine, "++recorder_.scene.unacquiredFrames;if", "if"), lane, header)); // fourth review item 3
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", "")));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "++recorder_.scene.unacquiredFrames;if", "if"))); // fourth review item 3
     // Fifth review item 3 canaries: the lost sync's own structure change not counted; counted from stats().structure.
-    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++recorder_.scene.structureChanges;", ""), lane, header));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++recorder_.scene.structureChanges;", "")));
     CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++recorder_.scene.structureChanges;",
-                                       "if(store_->stats().structure)++recorder_.scene.structureChanges;"), lane, header));
+                                       "if(store_->stats().structure)++recorder_.scene.structureChanges;")));
     // Fifth review item 4 canary: the RT proxy transition check not told (a promotion whose deltas were lost would pass).
-    CHECK_FALSE(unacquiredHolds(damage(engine, "if(rtProxyTransition_)rtProxyTransition_->noteUnacquired();", ""), lane, header));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(rtProxyTransition_)rtProxyTransition_->noteUnacquired();", "")));
     // ... and the store reaches its beforeSync (the edit waits while a forced full is pending).
     CHECK(countOf(engine, "rtProxyTransition_->beforeSync(framesOnBench_,*ecs_,*gpuScene_,*store_)") == 1u);
     // The measured block counts the sync's own structure change (a forced full's override is none).
     CHECK(countOf(engine, "if(st.ownStructure)++ss.structureChanges;") == 1u);
     CHECK(countOf(engine, "if(st.structure)++ss.structureChanges;") == 0u);
     // Fourth review item 2 canaries: the unconditional request (a static hidden scene would force a full and reset histories).
-    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", "store_->requestFullUpload();"),
-                                lane, header));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", "store_->requestFullUpload();")));
     // The RT proxy rescan reads the sync's own instance/material changes (a forced full alone does not rescan); canary: the old
     // trigger, which a forced full always meets.
     const std::string rescan = "if(rt_&&rt_->geometry().manifestApplied&&store_->stats().instancesOrMaterialsChanged){";
@@ -1559,7 +1532,7 @@ TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is cou
     CHECK(countOf(engine, "store_->stats().fullMaterials||store_->stats().fullInstances") == 0u);
     CHECK(countOf(damage(engine, "store_->stats().instancesOrMaterialsChanged){", "store_->stats().fullMaterials||store_->stats().fullInstances){"),
                   rescan) == 0u);
-    CHECK_FALSE(unacquiredHolds(engine, damage(lane, kUnacquiredParticles, ""), header));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(particles_)particles_->dropUnsubmittedSync();", "")));
 
     // Documentation of the counting rule (not a control): the real store and BlendGateCounters over frame A (held), frame B (not
     // acquired, its sync applies), frame C.
@@ -1827,42 +1800,4 @@ TEST_CASE("F16.46 (WP UNION) review round 4 (R4-4): one source for the six trans
                              "return{kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderPrefix_,kTOrderSort_,kTOrderWrite_};")));
     CHECK_FALSE(holds(damage(code, "if(!state||state->maxTotalThreadsPerThreadgroup()<transparentKernelThreads(i))returnfalse;}returntrue;}voidMeshRenderer::prewarmTransparentKernels",
                              "if(!state||state->maxTotalThreadsPerThreadgroup()<MESHLET_SCAN_GROUP)returnfalse;}returntrue;}voidMeshRenderer::prewarmTransparentKernels")));
-}
-
-// The BLEND gate is composeRoutedGate with the current union equal to the target union.  The reference is the gate's rule spelled out:
-// every owner at the gate bits and, when a BLEND frame is reachable, at TRANSPARENCY_BLEND.
-TEST_CASE("rf.73.same-gate: the BLEND gate is the composition over one union, on every combination of its terms") {
-    constexpr u32 gateBits     = TRANSPARENCY_RASTER_TRANSPORT; // any value but TRANSPARENCY_BLEND
-    constexpr u32 featureUnion = 5u;
-    u32 differences = 0, open = 0;
-    for (u32 combination = 0; combination < (1u << 8); ++combination) {
-        // Bits 0-3: the two owners' answers at the gate bits and at TRANSPARENCY_BLEND; 4-6: the shared members; 7: blendForms.
-        const auto bit = [combination](u32 i) { return ((combination >> i) & 1u) != 0u; };
-        const bool blendForms = bit(7);
-
-        TransparencyReadiness reference;
-        reference.pass        = bit(4);
-        reference.lit         = bit(0) && (!blendForms || bit(1));
-        reference.kernels     = bit(2) && (!blendForms || bit(3));
-        reference.coverageSun = bit(5);
-        reference.coverageMap = bit(6);
-
-        RoutedGateInputs in;
-        in.gateBits     = gateBits;
-        in.targetUnion  = featureUnion;
-        in.currentUnion = featureUnion;
-        in.blendForms   = blendForms;
-        in.pass         = bit(4);
-        in.coverageSun  = bit(5);
-        in.coverageMap  = bit(6);
-        const RoutedGateComposition c = composeRoutedGate(
-            in, [&](u32 u, u32 listBits) { return u == featureUnion && bit(listBits == TRANSPARENCY_BLEND ? 1u : 0u); },
-            [&](u32 listBits) { return bit(listBits == TRANSPARENCY_BLEND ? 3u : 2u); });
-
-        if (transparencyReady(c.readiness) != transparencyReady(reference)) ++differences;
-        if (transparencyReady(reference)) ++open;
-    }
-    CHECK(differences == 0u);
-    CHECK(open > 0u);
-    CHECK(open < (1u << 8));
 }

@@ -60,6 +60,7 @@ class VisibilityRenderer;
 class PostProcessor;
 class MeshRenderer;
 class SceneStore;
+struct TransparentListFacts;
 class Timer;
 class AccelerationStructures;
 class RtProxyTransitionCheck;
@@ -123,10 +124,10 @@ private:
     /// F16 ticket 08: after the scene load (mesh path loaded): requests the transparent candidate kernels and waits for them when the scene declares a blended material.
     void loadF16TransparentList();
     /// F16 ticket 08: per frame before MeshRenderer::prepareFrame: requests the kernels for a late blended material; returns whether the transparent list runs (staging, Q20).
-    [[nodiscard]] bool prepareF16TransparentList();
+    [[nodiscard]] bool prepareF16TransparentList(const TransparentListFacts& facts);
     /// F16 ticket 09a: per frame before the graph key: requests the pipelines of a declared scene and updates the Transparency module's presence and parameters.
     /// F16.43: `mipBias` is the frame's GPUTemporalParams::mipBias (the value prepareF16Decals takes), the lit fragments' derivative footprint.
-    void prepareF16Transparency(u32 renderWidth, u32 renderHeight, float mipBias);
+    void prepareF16Transparency(const TransparentListFacts& list, u32 renderWidth, u32 renderHeight, float mipBias);
     /// F16 ticket 09a: from declareFrameGraph, after the particle passes: adds the Transparency passes while present and replaces the visibility colour.
     void addF16TransparencyPasses();
     /// F16 ticket 09a: when the report is filled: the Transparency module's pass_present, deferred_frames_total, rows and tile size.
@@ -137,43 +138,20 @@ private:
     /// F16 ticket 10: when a frame slot's frame has completed (onSceneCounters): that frame's covered / overflow pixel
     /// counts.
     void consumeF16Transparency(u32 slot);
-    /// F16 ticket 22: the BLEND gate of this frame's sync (renderer/blend_gate.h): closed without the module, open under blend-gate-off,
-    /// otherwise transparencyReady over the gate bits (renderer/transparent_list.h transparentGateBits).
-    [[nodiscard]] bool f16BlendGateOpen() const;
-    /// The readiness both gates wait for, composed by composeRoutedGate over the owners' answers: the one list of the pipelines a held
-    /// BLEND edit needs.  The caller sets the bits, the unions and blendForms (the routed half also unionCover); the members common to both gates are set here.
-    [[nodiscard]] RoutedGateComposition composeBlendGate(RoutedGateInputs in) const;
-    /// F16 R7 residual review 4: the pipeline feature union f16BlendGateOpen found the forms final for (SceneStore::setBlendGate's
-    /// coveredUnion): transparentTargetUnion, ~0u under blend-gate-off or without the module.
-    [[nodiscard]] u32 f16BlendGateUnion() const;
-    /// F16 R7 (third closing review, item 4; residual review: generalised): the routed half of this sync's gate
-    /// (SceneStore::setRoutedBlendGate): open once the routed gate value's and TRANSPARENCY_BLEND's union-independent forms are final and
-    /// their lit pairs are final for the target union (pipelineFeatureUnion | heldFeatureUnion, then covered) or else for the current
-    /// union (covered: the routed records already drawn); coveredDepthCopy = the opaque depth copy is final.
-    struct F16RoutedGate {
-        bool open = true;
-        u32  coveredUnion = ~0u;
-        bool coveredDepthCopy = true;
-    };
-    [[nodiscard]] F16RoutedGate f16RoutedBlendGate() const;
+    /// The two halves of this sync's gate, from what the owners of the pipelines answer.
+    [[nodiscard]] SyncGates syncGates();
     /// Requests (never serves, never waits for) every union-keyed pipeline the owners serve for the pipeline union `target` and returns
     /// whether each is ready: final, failed or usable under --debug-flexible-pipelines.  `transmissionWaiting` collects the
     /// transmission-dependent kernels found not ready (union_owners::WAIT_*).
     bool f16UnionOwnersReady(u32 target, u32* transmissionWaiting = nullptr);
-    /// F16.46 (WP UNION): the owners' term of both halves of this sync's gate (renderer/blend_gate.h unionOwnersCover): true when the held
-    /// deltas leave the pipeline union unchanged, else once f16UnionOwnersReady(target) holds (true under union-unwaited, the control).
-    bool f16UnionCover();
+    /// The owners' term of both halves: whether the union-keyed pipelines of a frame at the `target` union are ready.  Counts a
+    /// union that moves; true without asking under the control union-unwaited.
+    bool unionOwnersCover(u32 current, u32 target);
     /// F16.46 (WP UNION): after the sync, the requests of f16UnionOwnersReady for a held delta that moves the union (none under the
     /// control), so the compiles start on the frame that holds it.
-    void prewarmF16UnionOwners();
-    /// F16 ticket 22: right before the per-frame SceneStore::sync: lists the previous frame if marked, sets the gate, remembers the
-    /// held count.
-    void beginF16BlendSync();
-    /// F16 ticket 22: first statement of prepareF16Transparency (module present): a held frame (deferred_draws, FrameHeldBlend), an apply.
-    void noteF16BlendSync();
-    /// F16 ticket 22c: Engine::frame returns after the sync without its drawable (prepareF16Transparency does not run): counts that
-    /// sync's apply; the iteration produces no frame, so it is neither a held frame nor marked.
-    void noteF16UnacquiredSync();
+    void prewarmF16UnionOwners(const TransparentListFacts& facts);
+    /// The per-frame SceneStore::sync under its gate: a held delta applies only once the pipelines its frames bind are final.
+    void syncScene();
     /// F16 closure (OIT5, third review item 1): --debug-drop-drawable N: true for one loop iteration before every N-th produced frame
     /// (that iteration's beginFrame is treated as unacquired, as with a hidden or occluded window).
     bool debugDropDrawable();
@@ -184,7 +162,7 @@ private:
     void noteF16TransparencyFrame();
     /// F16 ticket 22: marks the frame being produced: flushF16ActivationFrame lists its whole-frame GPU allocations.
     void markF16ActivationFrame();
-    /// F16 ticket 22: prints the TRANSPARENCY-ACTIVATION line of a marked frame (allocations since its beginF16BlendSync, when
+    /// F16 ticket 22: prints the TRANSPARENCY-ACTIVATION line of a marked frame (allocations since its syncScene, when
     /// non-zero), counts them, and starts the next frame's window.
     void flushF16ActivationFrame();
     // F16 section: oit end
@@ -338,20 +316,16 @@ private:
     BlendGateCounters f16Gate_{};      // F16 ticket 22: the TRANSPARENCY-GATE counters
     u64  f16TransparencyVersion_ = 0;  // F16 ticket 22: TransparencyPasses::version() at the previous frame
     bool f16ToggleThisFrame_ = false;  // rule O7 (WP EXCL): the bench took a toggle event in this frame's simulation
-    u64  f16FrameAllocations_ = 0;     // F16 ticket 22: GPU allocations (memory + temporal workers) at this frame's beginF16BlendSync
+    u64  f16FrameAllocations_ = 0;     // F16 ticket 22: GPU allocations (memory + temporal workers) at this frame's syncScene
     u64  f16ActivationFrame_ = 0;      // F16 ticket 22: presentedFrames_ of the marked frame
-    u32  f16HeldBefore_ = 0;           // F16 ticket 22: SceneStore::heldBlendMaterialCount() before this frame's sync
-    u64  f16AppliedBefore_ = 0;        // F16 R7 residual review 7: SceneStore::heldAppliedCount() before this frame's sync
     // F16 R7 residual review 1: --debug-blend-gate-lag's syncs into the held episode, the syncs it closed the BLEND gate, and the syncs
     // (any run) whose BLEND gate was closed while the routed half was open with a held delta (BLEND-GATE-LAG line).
     u32  f16LagSyncs_ = 0;
     u64  f16LagClosed_ = 0, f16SplitSyncs_ = 0;
-    bool f16GateOpen_ = false;         // F16 ticket 22: the gate of this frame's sync
-    bool f16UnionCover_ = true;        // F16.46 (WP UNION): the owners' term of this sync's gate (f16UnionCover)
     // F16.46 (WP UNION): syncs whose held deltas moved the pipeline union, and those the owners' term closed the gate (UNION-GATE line).
     u64  f16UnionMoves_ = 0, f16UnionWaits_ = 0;
     u64  f16UnionTransmissionWaits_ = 0; u32 f16UnionTransmissionMask_ = 0; // review round 2 (D2): syncs with one waiting, their union
-    bool f16ActivationPending_ = false;  // F16 ticket 22: the frame since the last beginF16BlendSync is marked
+    bool f16ActivationPending_ = false;  // F16 ticket 22: the frame since the last syncScene is marked
     bool f16ActivationMeasured_ = false; // F16 ticket 22: the marked frame is measured
     bool f16Activated_ = false;        // F16 ticket 22: a frame of this run was marked (presence changes are listed from then on)
     // F16 section: oit members end

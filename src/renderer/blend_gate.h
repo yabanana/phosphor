@@ -1,9 +1,8 @@
 #pragma once
 // ---------------------------------------------------------------------------
-// F16 ticket 22 -- the BLEND gate of the run-time activation (directive R7, decision 11) and its counters.  SceneStore holds the gate
-// (ticket 06's hook, setBlendGate); the engine sets it before every per-frame sync from the readiness below, composed by the OIT lane
-// (src/app/engine_f16_oit.cpp) from the modules that own the pipelines: a held BLEND edit is applied only by a sync whose readiness is
-// complete, so its first frame binds final pipelines only (directive R20).  Portable: no Metal or Apple header.
+// The gate of the run-time activation of transparency and its counters.  The engine sets it before every per-frame SceneStore::sync
+// (Engine::syncScene) from the modules that own the pipelines: a held delta is applied only by a sync whose readiness is complete, so
+// its first frame binds final pipelines only.  Portable: no Metal or Apple header.
 // ---------------------------------------------------------------------------
 #include "core/types.h"
 #include "renderer/gpu_types.h"
@@ -13,75 +12,54 @@
 
 namespace phosphor {
 
-/// Readiness of the pipelines a held BLEND edit needs, for the frame's gate bits (transparentGateBits, renderer/transparent_list.h)
-/// and the scene's feature union.  Every member defaults to false; the lane reports an absent owner as true.
-struct TransparencyReadiness {
-    bool pass              = false; // TransparencyPasses::passReady(): 09a's clear, resolve and composite and the argument tables
-    bool lit               = false; // TransparencyPasses::litReadyFor(union, bits): 14a's lit mesh and indexed pair and its dummies
-    bool kernels           = false; // MeshRenderer::transparentKernelsReadyFor(bits): 08's candidate and 11's order kernels
-    bool coverageSun       = false; // ShadowPasses::coverageSunPrewarmed(): 18a's full-payload RT sun kernel is final (true without one)
-    bool coverageMap       = false; // ShadowPasses::coverageMapReady() && coverageMapPrewarmed(): 18b's transmittance-map pipelines
-                                    // are final (true without a shadow module or off the cascaded path)
+/// The two halves of the gate of one SceneStore::sync (setBlendGate, setRoutedBlendGate): each is open or closed and covers one
+/// pipeline feature union (~0u: every union).  The default is the gate of a run without the Transparency module, closed for the
+/// whole run.
+struct SyncGates {
+    bool blendOpen   = false;
+    u32  blendUnion  = ~0u;
+    bool routedOpen  = false;
+    u32  routedUnion = ~0u;
+    bool depthCopy   = true; // the opaque depth copy, which a routed volume also reads, is final
 };
 
-/// Ticket 22's transparencyReady(): every member is true.
-[[nodiscard]] inline bool transparencyReady(const TransparencyReadiness& r) {
-    return r.pass && r.lit && r.kernels && r.coverageSun && r.coverageMap;
-}
-
-/// The gate of one sync: closed without the Transparency module (--transparency off, the forward path: ticket 06's whole-run rule),
-/// open under the control --debug-transparency-corrupt blend-gate-off (ticket 03), otherwise transparencyReady(r).
-[[nodiscard]] inline bool blendGateOpen(bool module, bool gateOffControl, const TransparencyReadiness& r) {
-    return module && (gateOffControl || transparencyReady(r));
-}
-
-/// F16.46 (WP UNION): whether the union-keyed owners cover the target union of the held deltas (transparentTargetUnion: the pipeline union
-/// once every held delta applies) -- the visibility resolve and overflow fallback, the alpha raster variants, the DI guide producers and
-/// lobe kernels, the shadow receiver variants and transmission kernels, the reflection and denoiser lobe kernels (each owner's
-/// unionPipelinesReady).  True when the target is the current union (nothing moves), when every union-keyed pipeline a frame at the target
-/// binds is final or can never become final (`ownersReady`: a failed compile does not hold forever), or under the negative control
-/// --debug-transparency-corrupt union-unwaited (the owners are neither prewarmed nor waited for: the state before WP UNION).
-[[nodiscard]] inline bool unionOwnersCover(u32 currentUnion, u32 targetUnion, bool ownersReady, bool unwaitedControl) {
-    return unwaitedControl || targetUnion == currentUnion || ownersReady;
-}
-
-/// F16.46 (WP UNION): the BLEND gate with the owners' term.  The gate covers the target union (Engine::f16BlendGateUnion), so it stays
-/// closed while the owners do not cover it: a held delta that leaves that union would apply before its union-keyed pipelines are final.
-/// The gate-off control stays open (nothing is waited for).
-[[nodiscard]] inline bool blendGateOpenForUnion(bool module, bool gateOffControl, const TransparencyReadiness& r, bool unionCover) {
-    return blendGateOpen(module, gateOffControl, r) && (gateOffControl || unionCover);
-}
-
-/// The readiness of the pipelines a gate waits for, composed here so a portable test checks it by behaviour.  Both gates use it: the BLEND
-/// gate (Engine::f16BlendGateOpen, one union as current and target) and the routed one (Engine::f16RoutedBlendGate).  The forms of
-/// `gateBits` always count; the TRANSPARENCY_BLEND forms only when `blendForms` (a scene that cannot reach a BLEND frame never requests
-/// them, so it must not wait for them).  The lit pairs are those of the target union when final, else those of the current union (litTarget
-/// says which).  `lit(featureUnion, listBits)` and `kernels(listBits)` answer for one owner and one list-bit value.
-struct RoutedGateInputs {
-    u32  gateBits = 0, targetUnion = 0, currentUnion = 0;
-    bool blendForms = false;
-    bool pass = false, coverageSun = false, coverageMap = false; // union- and bit-independent members
-    // unionOwnersCover for the target union; false: only the current union's lit pairs count, so a delta that moves the union waits.
-    bool unionCover = true;
+/// The forms a half waits for: those of its list bits and, when a blended frame can follow, those of TRANSPARENCY_BLEND.  A scene
+/// that cannot reach one never requests the latter, so its half must not wait for them.
+struct GateForms {
+    u32  listBits = 0;
+    bool blend    = false;
 };
-struct RoutedGateComposition {
-    TransparencyReadiness readiness;
-    bool litTarget = false; // the target union's lit pairs are final
+
+/// What a frame that applies the held deltas would bind.  Ready means final, failed (a failed compile does not hold forever) or
+/// usable under --debug-flexible-pipelines; an absent owner is ready.
+struct SyncGateInputs {
+    u32  currentUnion = 0;     // the pipeline feature union drawn now
+    u32  targetUnion  = 0;     // the one every held delta leaves once applied
+    bool unionReady   = false; // the target union is the current one, or its union-keyed pipelines are ready
+    bool formsReady   = false; // the pipelines keyed by neither a union nor list bits are ready
+    bool depthCopy    = false;
+    GateForms blend, routed;
 };
+
+/// `lit(union, listBits)` and `kernels(listBits)` answer whether the lit pair and the list kernels of one key are ready.
+///
+/// The BLEND half opens for the target union alone: nothing requests the current union's pair at new list bits, so waiting for it
+/// would hold the edit forever.  The routed half falls back on the current union: a run-time rebuild places the routed instances
+/// drawn now again while the pipelines of a held delta compile.
 template <class Lit, class Kernels>
-[[nodiscard]] RoutedGateComposition composeRoutedGate(const RoutedGateInputs& in, Lit&& lit, Kernels&& kernels) {
-    const auto litOf = [&](u32 featureUnion) {
-        return lit(featureUnion, in.gateBits) && (!in.blendForms || lit(featureUnion, TRANSPARENCY_BLEND));
+[[nodiscard]] SyncGates composeSyncGates(const SyncGateInputs& in, Lit&& lit, Kernels&& kernels) {
+    const auto litReady = [&](const GateForms& f, u32 featureUnion) {
+        return lit(featureUnion, f.listBits) && (!f.blend || lit(featureUnion, TRANSPARENCY_BLEND));
     };
-    RoutedGateComposition c;
-    c.litTarget                     = in.unionCover && litOf(in.targetUnion);
-    TransparencyReadiness& r        = c.readiness;
-    r.pass                          = in.pass;
-    r.lit                           = c.litTarget || litOf(in.currentUnion);
-    r.kernels                       = kernels(in.gateBits) && (!in.blendForms || kernels(TRANSPARENCY_BLEND));
-    r.coverageSun                   = in.coverageSun;
-    r.coverageMap                   = in.coverageMap;
-    return c;
+    const auto othersReady = [&](const GateForms& f) {
+        return in.formsReady && kernels(f.listBits) && (!f.blend || kernels(TRANSPARENCY_BLEND));
+    };
+    const bool routedTarget = in.unionReady && litReady(in.routed, in.targetUnion);
+    return {.blendOpen   = in.unionReady && othersReady(in.blend) && litReady(in.blend, in.targetUnion),
+            .blendUnion  = in.targetUnion,
+            .routedOpen  = othersReady(in.routed) && (routedTarget || litReady(in.routed, in.currentUnion)),
+            .routedUnion = routedTarget ? in.targetUnion : in.currentUnion,
+            .depthCopy   = in.depthCopy};
 }
 
 /// The run's gate counters (the TRANSPARENCY-GATE line).  The held frames are TransparencyPassState::heldFrames().
@@ -125,7 +103,7 @@ struct BlendGateCounters {
 
 /// "TRANSPARENCY-ACTIVATION frame F | allocations N | measured 0|1": F = the 0-based index of the marked frame among ALL produced
 /// frames (Engine::presentedFrames_ while it was produced, warm-up included), N = the GPU allocations from that frame's
-/// beginF16BlendSync to the next one (or to the end of the run), measured = Engine::measuring() on that frame.
+/// sync to the next one (or to the end of the run).
 [[nodiscard]] inline std::string activationLine(u64 frame, u64 allocations, bool measured) {
     char buf[160] = {};
     std::snprintf(buf, sizeof(buf), "TRANSPARENCY-ACTIVATION frame %llu | allocations %llu | measured %u",
