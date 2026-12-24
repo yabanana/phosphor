@@ -33,14 +33,13 @@ void allocationExtent(u32 backingWidth, u32 backingHeight, u32 drawableWidth, u3
 // through requestDecalResolve, the DI receivers beside the guides kernel.
 bool requestDecalSites(bool requestGuides, VisibilityRenderer& visibility, DirectLightingPasses* direct, PipelineCache& pipelines,
                        const SceneStore& store) {
-    const bool resolveFinal = visibility.requestDecalResolve(store);
-    bool guidesFinal = false;
+    bool ready = visibility.requestDecalResolve(store);
     if (requestGuides) {
         const pipe::PipelineHandle guides = direct->requestDecalGuides(store);
         const pipe::PipelineHandle receivers = direct->requestDecalReceiver(store); // the DI receivers (slot 201)
-        guidesFinal = pipelines.isFinal(guides) && pipelines.isFinal(receivers);
+        ready = ready && pipelines.isFinal(guides) && pipelines.isFinal(receivers);
     }
-    return decalSitesReady(requestGuides, resolveFinal, guidesFinal);
+    return ready;
 }
 
 } // namespace

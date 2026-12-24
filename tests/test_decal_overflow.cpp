@@ -669,13 +669,15 @@ bool overflowPassReadsMasks(const std::vector<std::string>& lines) {
     return hits == 1u && inside;
 }
 
-// (e): requestDecalSites requests the receivers once, before asking isFinal on them, and never inlines the handle.
+// (e): requestDecalSites requests the receivers once, before asking isFinal on them, never inlines the handle, and is ready only when
+// the resolve and both guide handles are final.
 bool laneRequestsReceivers(const std::string& source) {
     const std::string body = codeOf(between(source, "bool requestDecalSites(", "} // namespace"));
     const size_t request = body.find("requestDecalReceiver(store)");
     const size_t final = body.find("pipelines.isFinal(receivers)");
     return !body.empty() && countOf(body, "requestDecalReceiver(store)") == 1u && request != std::string::npos && final != std::string::npos && request < final &&
-           countOf(body, "isFinal(direct->") == 0u;
+           countOf(body, "isFinal(direct->") == 0u && countOf(body, "bool ready = visibility.requestDecalResolve(store);") == 1u &&
+           countOf(body, "ready = ready && pipelines.isFinal(guides) && pipelines.isFinal(receivers);") == 1u;
 }
 
 } // namespace

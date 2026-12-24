@@ -16,8 +16,6 @@ bool decalGuidesRequested(bool guidesKernel, u32 debugDecalsCorrupt) {
     return guidesKernel && debugDecalsCorrupt != DECAL_CORRUPT_AFTER_GUIDES;
 }
 
-bool decalSitesReady(bool requestGuides, bool resolveFinal, bool guidesFinal) { return resolveFinal && (!requestGuides || guidesFinal); }
-
 // ---- F16 ticket 38b2 ------------------------------------------------------------------------------------------------------------------
 
 namespace {

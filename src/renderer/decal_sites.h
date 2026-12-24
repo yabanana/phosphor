@@ -13,9 +13,6 @@ namespace phosphor {
 /// Whether the frame requests the guides kernel with DECALS: there is one and `--debug-decals-corrupt after-guides` is off.
 [[nodiscard]] bool decalGuidesRequested(bool guidesKernel, u32 debugDecalsCorrupt);
 
-/// The resolve is final, and the guides handles too when requested.
-[[nodiscard]] bool decalSitesReady(bool requestGuides, bool resolveFinal, bool guidesFinal);
-
 // ---- F16 ticket 38b2: the DECALS twins of the resolve ------------------------------------------------------------------------------
 
 /// What decides which resolve pipelines can serve a frame (VisibilityRenderer::prepareFrame's inputs).

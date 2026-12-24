@@ -105,15 +105,6 @@ TEST_CASE("rf.54.sites") {
     CHECK_FALSE(decalGuidesRequested(false, plain.debugDecalsCorrupt));
     CHECK_FALSE(decalGuidesRequested(true, afterGuides.debugDecalsCorrupt));
     CHECK_FALSE(decalGuidesRequested(false, afterGuides.debugDecalsCorrupt));
-
-    CHECK(decalSitesReady(false, true, false));
-    CHECK(decalSitesReady(false, true, true));
-    CHECK_FALSE(decalSitesReady(false, false, false));
-    CHECK_FALSE(decalSitesReady(false, false, true));
-    CHECK(decalSitesReady(true, true, true));
-    CHECK_FALSE(decalSitesReady(true, true, false));
-    CHECK_FALSE(decalSitesReady(true, false, true));
-    CHECK_FALSE(decalSitesReady(true, false, false));
 }
 
 // ---- A11: source scans ----------------------------------------------------------------------------------------------------------------
