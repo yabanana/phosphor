@@ -9,15 +9,10 @@ std::vector<RtWork> plan(const RtScene& scene, bool compact = true) {
     scene.plan(compact, work);
     return work;
 }
-std::vector<u64> collect(RtScene& scene) {
+std::vector<u64> collect(RtScene& scene, u64 framesDone) {
     std::vector<u64> ids;
-    scene.collectRetired(ids);
+    scene.collectRetired(framesDone, ids);
     return ids;
-}
-RtTlasAction trace(RtScene& scene, u32 slot, u32 capacity, u64 frame) {
-    const auto action = scene.tlasAction(slot, capacity, frame, 0);
-    scene.commitSnapshot(slot, capacity, frame, action);
-    return action;
 }
 } // namespace
 
@@ -115,41 +110,39 @@ TEST_CASE("rf.56a.forced_rebuild_covers_topology") {
 TEST_CASE("RT TLAS rebuild policy tracks capacity, table publication and explicit interval") {
     RtScene scene(1);
     scene.add(100, 4096);
-    CHECK(trace(scene, 0, 100, 0) == RtTlasAction::Build);
-    scene.completeFrame(0);
-    CHECK(scene.tlasAction(0, 100, 3, 0) == RtTlasAction::Refit);
-    CHECK(scene.tlasAction(0, 101, 3, 0) == RtTlasAction::Build);
-    CHECK(scene.tlasAction(0, 100, 1000, 0) == RtTlasAction::Refit);
-    CHECK(scene.tlasAction(0, 100, 11, 12) == RtTlasAction::Refit);
-    CHECK(scene.tlasAction(0, 100, 12, 12) == RtTlasAction::Build);
-    scene.commitSnapshot(0, 100, 12, RtTlasAction::Build);
-    scene.completeFrame(12);
-    CHECK(scene.tlasAction(0, 100, 13, 12) == RtTlasAction::Refit);
+    CHECK(scene.updateTlas(0, 100, 0, 0) == RtTlasAction::Build);
+    CHECK(scene.updateTlas(0, 100, 3, 0) == RtTlasAction::Refit);
+    CHECK(scene.updateTlas(0, 100, 1000, 0) == RtTlasAction::Refit);
+    CHECK(scene.updateTlas(0, 100, 11, 12) == RtTlasAction::Refit);
+    CHECK(scene.updateTlas(0, 100, 12, 12) == RtTlasAction::Build);
+    CHECK(scene.updateTlas(0, 100, 13, 12) == RtTlasAction::Refit);
+    CHECK(scene.updateTlas(0, 101, 14, 0) == RtTlasAction::Build);
+    CHECK(scene.updateTlas(0, 100, 15, 0) == RtTlasAction::Build);
     scene.request(0, false);
     scene.markRefitted(0); // In place: the TLAS still names the same AS.
-    CHECK(scene.tlasAction(0, 100, 13, 0) == RtTlasAction::Refit);
+    CHECK(scene.updateTlas(0, 100, 16, 0) == RtTlasAction::Refit);
     scene.request(0, true);
-    scene.replace(0, 101, 2048, 13);
-    CHECK(scene.tlasAction(0, 100, 14, 0) == RtTlasAction::Build);
-    CHECK_THROWS(scene.commitSnapshot(0, 100, 14, RtTlasAction::Refit));
+    scene.replace(0, 101, 2048, 17);
+    CHECK(scene.updateTlas(0, 100, 17, 0) == RtTlasAction::Build);
+    scene.add(200, 4096);
+    CHECK(scene.updateTlas(0, 100, 18, 0) == RtTlasAction::Build);
 }
 
 TEST_CASE("RT retired structure is released once its retirement frame is done") {
     RtScene scene(3);
     scene.add(100, 4096);
-    trace(scene, 0, 10, 0);
-    trace(scene, 1, 10, 1);
+    CHECK(scene.updateTlas(0, 10, 0, 0) == RtTlasAction::Build);
+    CHECK(scene.updateTlas(1, 10, 1, 0) == RtTlasAction::Build);
     scene.queueCompaction(0, 2048, scene.mesh(0).version);
     scene.replace(0, 101, 2048, 2); // The copy reads the old AS in frame 2.
-    CHECK(trace(scene, 2, 10, 2) == RtTlasAction::Build);
-    scene.completeFrame(1);
-    CHECK(collect(scene).empty());
+    CHECK(scene.updateTlas(2, 10, 2, 0) == RtTlasAction::Build);
+    CHECK(collect(scene, 2).empty()); // Frames 0 and 1 are done.
+    CHECK(collect(scene, 3) == std::vector<u64>{100});
+    CHECK(collect(scene, 3).empty());
     // Slots 0 and 1 still hold a TLAS over the old AS: no frame can trace one before rebuilding it.
-    CHECK(scene.tlasAction(0, 10, 3, 0) == RtTlasAction::Build);
-    CHECK(scene.tlasAction(1, 10, 4, 0) == RtTlasAction::Build);
-    scene.completeFrame(2);
-    CHECK(collect(scene) == std::vector<u64>{100});
-    CHECK(collect(scene).empty());
+    CHECK(scene.updateTlas(0, 10, 3, 0) == RtTlasAction::Build);
+    CHECK(scene.updateTlas(1, 10, 4, 0) == RtTlasAction::Build);
+    CHECK(scene.updateTlas(2, 10, 5, 0) == RtTlasAction::Refit);
 }
 
 TEST_CASE("RT retirement in frame zero waits for its completion") {
@@ -157,12 +150,11 @@ TEST_CASE("RT retirement in frame zero waits for its completion") {
     scene.add(1, 4096);
     scene.queueCompaction(0, 1024, scene.mesh(0).version);
     scene.replace(0, 2, 1024, 0);
-    CHECK(collect(scene).empty()); // Frame zero is not implicitly done.
-    scene.completeFrame(0);
-    CHECK(collect(scene) == std::vector<u64>{1});
+    CHECK(collect(scene, 0).empty());
+    CHECK(collect(scene, 1) == std::vector<u64>{1});
 }
 
-TEST_CASE("RT registry enforces ownership and safe ring replacement") {
+TEST_CASE("RT registry enforces ownership and valid sizes") {
     RtScene scene(1);
     CHECK_THROWS(scene.add(0, 4096));
     CHECK_THROWS(scene.add(1, 0));
@@ -171,16 +163,11 @@ TEST_CASE("RT registry enforces ownership and safe ring replacement") {
     CHECK_THROWS(scene.replace(0, 1, 4096, 1)); // The current AS cannot retire itself.
     CHECK_THROWS(scene.queueCompaction(0, 0, scene.mesh(0).version));
     CHECK_THROWS(scene.queueCompaction(0, 8192, scene.mesh(0).version));
-    trace(scene, 0, 1, 0);
-    CHECK_THROWS(trace(scene, 0, 1, 1));
-    scene.completeFrame(0);
+    CHECK_THROWS((void)scene.updateTlas(1, 1, 0, 0));
     scene.replace(0, 2, 4096, 1);
     CHECK_THROWS(scene.add(1, 4096)); // A retired ID is still owned.
-    trace(scene, 0, 1, 1);
-    scene.completeFrame(1);
-    CHECK(collect(scene) == std::vector<u64>{1});
+    CHECK(collect(scene, 2) == std::vector<u64>{1});
     CHECK_NOTHROW(scene.add(1, 4096));
-    CHECK_THROWS(scene.completeFrame(0));
 }
 
 TEST_CASE("RT output work vectors reuse preallocated capacity") {

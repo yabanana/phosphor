@@ -526,7 +526,6 @@ struct AccelerationStructures::Impl {
     }
     void collectCompleted() {
         const u64 value = context.frameEvent()->signaledValue();
-        if (value) ledger.completeFrame(value - 1); // Every RT pass is on graphics.
         for (u32 slot = 0; slot < frames.size(); ++slot) {
             auto& f = frames[slot];
             if (!f.recorded || f.accounted || value <= f.frame) continue;
@@ -538,7 +537,7 @@ struct AccelerationStructures::Impl {
                 ledger.queueCompaction(mesh, static_cast<const u64*>(f.querySizes->contents())[mesh], version);
             f.accounted = true;
         }
-        ledger.collectRetired(retired);
+        ledger.collectRetired(value, retired); // Every RT pass is on graphics.
         for (const u64 id : retired) {
             context.memory().release(resources.at(id), kCategory);
             resources.erase(id);
@@ -653,7 +652,7 @@ struct AccelerationStructures::Impl {
             bindRayTable(f, TraceFinal, f.rays, f.hits, f.probeCounters);
             bindRayTable(f, Debug, secondary ? f.rays : f.primaryRays, secondary ? f.hits : f.primaryHits, f.probeCounters);
         }
-        f.action = ledger.tlasAction(p.slot, slots, p.index, options.rtTlasRebuildEvery);
+        f.action = ledger.updateTlas(p.slot, slots, p.index, options.rtTlasRebuildEvery);
         f.frame = p.index;
         f.instancesUsed = slots; f.materialsUsed = materialCount; f.raysUsed = rayCount;
         f.recorded = false; f.accounted = false;
@@ -810,7 +809,6 @@ struct AccelerationStructures::Impl {
                     e->refitAccelerationStructure(current.tlas, current.descriptor, current.tlas, range(current.scratch));
                     ++stats.tlasRefits;
                 }
-                ledger.commitSnapshot(frame.slot, slots, frame.index, current.action);
                 current.recorded = true;
             });
         if (diagnostic) {

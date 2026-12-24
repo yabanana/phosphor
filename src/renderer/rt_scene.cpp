@@ -5,13 +5,13 @@
 
 namespace phosphor {
 
-// A new table entry: every TLAS that names the previous table needs a rebuild.
+// A new table entry: every TLAS names an older table now.
 void RtScene::claim(u64 id, u64 bytes) {
     if (!id || !bytes) throw std::invalid_argument("RT publication requires a resource and nonzero size");
     const auto owns = [id](const auto& entry) { return entry.resourceID == id; };
     if (std::any_of(meshes_.begin(), meshes_.end(), owns) || std::any_of(retired_.begin(), retired_.end(), owns))
         throw std::invalid_argument("RT resource ID already owned");
-    ++tableGeneration_;
+    for (auto& tlas : slots_) tlas.capacity = 0;
 }
 
 void RtScene::add(u64 id, u64 bytes) {
@@ -43,7 +43,7 @@ void RtScene::markRefitted(u32 index) {
     if (m.due == RtWorkKind::Build) throw std::logic_error("RT refit cannot serve a pending rebuild");
     m.due = RtWorkKind::None;
     ++m.version;
-    // The table generation stays unchanged: a TLAS refit is sufficient.
+    // The table is unchanged: a TLAS refit is sufficient.
 }
 
 void RtScene::queueCompaction(u32 index, u64 bytes, u64 version) {
@@ -54,35 +54,18 @@ void RtScene::queueCompaction(u32 index, u64 bytes, u64 version) {
     m.due = std::max(m.due, RtWorkKind::Compact);
 }
 
-RtTlasAction RtScene::tlasAction(u32 slot, u32 capacity, u64 frame, u32 rebuildEvery) const {
-    const auto& s = slots_.at(slot);
-    const bool current = s.capacity == capacity && s.tableGeneration == tableGeneration_;
-    const bool due = rebuildEvery && frame - s.lastBuild >= rebuildEvery;
-    return current && !due ? RtTlasAction::Refit : RtTlasAction::Build;
+RtTlasAction RtScene::updateTlas(u32 slot, u32 capacity, u64 frame, u32 rebuildEvery) {
+    auto& tlas = slots_.at(slot);
+    const bool aged = rebuildEvery && frame - tlas.lastBuild >= rebuildEvery;
+    if (tlas.capacity == capacity && !aged) return RtTlasAction::Refit;
+    tlas = {capacity, frame};
+    return RtTlasAction::Build;
 }
 
-void RtScene::commitSnapshot(u32 slot, u32 capacity, u64 frame, RtTlasAction action) {
-    auto& s = slots_.at(slot);
-    if (s.capacity && (!completedFrame_ || *completedFrame_ < s.frame))
-        throw std::logic_error("RT snapshot slot still has GPU readers");
-    if (action == RtTlasAction::Refit && tlasAction(slot, capacity, frame, 0) == RtTlasAction::Build)
-        throw std::logic_error("RT snapshot action incompatible with BLAS table/capacity");
-    s.capacity = capacity;
-    s.frame = frame;
-    s.tableGeneration = tableGeneration_;
-    if (action == RtTlasAction::Build) s.lastBuild = frame;
-}
-
-void RtScene::completeFrame(u64 frame) {
-    if (completedFrame_ && frame < *completedFrame_)
-        throw std::invalid_argument("RT completed frame cannot go backwards");
-    completedFrame_ = frame;
-}
-
-void RtScene::collectRetired(std::vector<u64>& out) {
+void RtScene::collectRetired(u64 framesDone, std::vector<u64>& out) {
     out.clear();
     std::erase_if(retired_, [&](const Retired& old) {
-        const bool done = completedFrame_ && old.frame <= *completedFrame_;
+        const bool done = old.frame < framesDone;
         if (done) out.push_back(old.resourceID);
         return done;
     });

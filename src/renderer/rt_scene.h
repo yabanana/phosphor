@@ -2,7 +2,6 @@
 
 #include "core/types.h"
 
-#include <optional>
 #include <span>
 #include <vector>
 
@@ -25,13 +24,12 @@ struct RtBlasRecord {
 };
 
 // Portable ownership ledger; the backend owns the actual GPU resources.
-// All calls are on the rendering thread. Publication happens only after an
-// AS build/copy has been scheduled; frame is its submission frame. Calls that
-// modify an AS in place must be ordered by the render graph after its readers.
-// Resource IDs must be unique among active AND retired resources. The backend
-// releases an old resource only after collectRetired returns it, then still
-// uses GpuMemory's deferred release. completeFrame means ALL relevant queues
-// completed that frame; never just that CPU encoding ended.
+// All calls are on the rendering thread, in the order of the frames. A call
+// that names a frame describes work of that frame, which must encode it; work
+// that modifies an AS in place is ordered by the render graph after its
+// readers. Resource IDs must be unique among active AND retired resources. The
+// backend releases an old resource only after collectRetired returns it, then
+// still uses GpuMemory's deferred release.
 class RtScene {
 public:
     explicit RtScene(u32 frameSlots) : slots_(frameSlots) {}
@@ -47,32 +45,29 @@ public:
     // The answer to a size query of that content version; a stale one is ignored.
     void queueCompaction(u32 mesh, u64 compactBytes, u64 version);
 
-    [[nodiscard]] RtTlasAction tlasAction(u32 slot, u32 capacity, u64 frame, u32 rebuildEvery) const;
-    // Records a successfully encoded TLAS snapshot of the CURRENT BLAS table.
-    // A busy slot cannot be overwritten.
-    void commitSnapshot(u32 slot, u32 capacity, u64 frame, RtTlasAction action);
-    void completeFrame(u64 frame);
-    void collectRetired(std::vector<u64>& resourceIDs);
+    // What brings the slot's TLAS up to date with the BLAS table of this frame.
+    // No earlier frame of the slot may still be in flight.
+    [[nodiscard]] RtTlasAction updateTlas(u32 slot, u32 capacity, u64 frame, u32 rebuildEvery);
+    // framesDone counts the frames completed on ALL queues, not just encoded.
+    void collectRetired(u64 framesDone, std::vector<u64>& resourceIDs);
 
     [[nodiscard]] std::span<const RtBlasRecord> meshes() const { return meshes_; }
     [[nodiscard]] const RtBlasRecord& mesh(u32 index) const { return meshes_.at(index); }
 
 private:
-    // No frame after its retirement reads a resource: that frame publishes the new
-    // table, and a TLAS that names an older table is rebuilt before it is traced.
+    // The frame of its retirement is the last that reads a resource: a TLAS that
+    // names it is rebuilt before a later frame traces it.
     struct Retired {
         u64 resourceID = 0, frame = 0;
     };
-    struct Snapshot {
-        u32 capacity = 0; // Zero: never built.
-        u64 frame = 0, lastBuild = 0, tableGeneration = 0;
+    struct Tlas {
+        u32 capacity = 0; // Zero: names no table or an older one.
+        u64 lastBuild = 0;
     };
     void claim(u64 resourceID, u64 bytes);
     std::vector<RtBlasRecord> meshes_;
     std::vector<Retired> retired_;
-    std::vector<Snapshot> slots_;
-    std::optional<u64> completedFrame_;
-    u64 tableGeneration_ = 0;
+    std::vector<Tlas> slots_;
 };
 
 } // namespace phosphor
