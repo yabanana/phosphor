@@ -808,6 +808,8 @@ TEST_CASE("rf.11.unreadable_stream") {
         quad.attributes().erase("TEXCOORD_0");
         meshes = 1;
     }
+    SUBCASE("past the end of its view, inside the buffer") { quad.model["bufferViews"][0]["byteLength"] = 36; }
+    SUBCASE("a view past the end of the buffer") { quad.model["bufferViews"][0]["byteLength"] = quad.bytes.size() + 1; }
     SUBCASE("not float") { position["componentType"] = 5123; }
     SUBCASE("an unreadable optional stream is only ignored") {
         quad.model["accessors"][1]["componentType"] = 5123; // TEXCOORD_0, integers that are not marked normalised
@@ -829,6 +831,7 @@ TEST_CASE("rf.11.index_range") {
     SUBCASE("an index outside the vertices") { primitive["indices"] = quad.add<u16>({0, 1, 2, 0, 2, 4}, 5123, "SCALAR", 6); }
     SUBCASE("a component type that cannot index") { quad.model["accessors"][2]["componentType"] = 5122; }
     SUBCASE("no buffer view") { quad.model["accessors"][2].erase("bufferView"); }
+    SUBCASE("past the end of the view, inside the buffer") { quad.model["bufferViews"][2]["byteLength"] = 6; }
     GpuScene scene;
     REQUIRE(loadModelJson(quad.model, scene, "phosphor_index_range.gltf"));
     CHECK(scene.getMeshCount() == 0);

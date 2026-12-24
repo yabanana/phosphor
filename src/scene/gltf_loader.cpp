@@ -45,7 +45,7 @@ struct AccessorView {
     size_t stride;
 };
 
-/// The accessor and where its elements are, once all of them are known to lie inside their buffer.
+/// The accessor and where its elements are, once all of them are known to lie inside their buffer view.
 static std::optional<AccessorView> viewAccessor(const tinygltf::Model& model, int index, std::string& problem) {
     const tinygltf::Accessor* found = elementAt(model.accessors, index);
     if (!found) {
@@ -73,10 +73,10 @@ static std::optional<AccessorView> viewAccessor(const tinygltf::Model& model, in
     const size_t stride = view->byteStride ? view->byteStride : element;
     // Subtractions and a division, so that no value from the file can wrap the arithmetic.
     const size_t size = buffer->data.size();
-    const bool startsInside = view->byteOffset <= size && accessor.byteOffset <= size - view->byteOffset;
-    const size_t available = startsInside ? size - view->byteOffset - accessor.byteOffset : 0;
+    const bool viewInside = view->byteOffset <= size && view->byteLength <= size - view->byteOffset;
+    const size_t available = viewInside && accessor.byteOffset <= view->byteLength ? view->byteLength - accessor.byteOffset : 0;
     if (accessor.count == 0 || element > available || accessor.count - 1 > (available - element) / stride) {
-        problem = "empty or reading outside its buffer";
+        problem = "empty or reading outside its buffer view";
         return std::nullopt;
     }
     return AccessorView{accessor, buffer->data.data() + view->byteOffset + accessor.byteOffset, stride};
