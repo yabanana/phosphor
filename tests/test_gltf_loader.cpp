@@ -811,6 +811,10 @@ TEST_CASE("rf.11.unreadable_stream") {
     SUBCASE("past the end of its view, inside the buffer") { quad.model["bufferViews"][0]["byteLength"] = 36; }
     SUBCASE("a view past the end of the buffer") { quad.model["bufferViews"][0]["byteLength"] = quad.bytes.size() + 1; }
     SUBCASE("not float") { position["componentType"] = 5123; }
+    SUBCASE("integers marked normalised, which only texture coordinates and colours may be") {
+        quad.attributes()["POSITION"] = quad.add<u16>({0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0}, 5123, "VEC3", 4);
+        quad.model["accessors"].back()["normalized"] = true;
+    }
     SUBCASE("an unreadable optional stream is only ignored") {
         quad.model["accessors"][1]["componentType"] = 5123; // TEXCOORD_0, integers that are not marked normalised
         meshes = 1;
