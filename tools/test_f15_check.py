@@ -1312,7 +1312,7 @@ class BenchMirror(unittest.TestCase):
                  ("clearcoat-grid-point", False), ("furnace-clearcoat@resolve", True))
 
     def coat_engine(self, key, ignored):
-        """The engine image of the model (coat) or of today's engine (coat ignored), for one runner key."""
+        """The image of an engine with the coat, or without it (ignored), for one runner key."""
         declared = key in ("clearcoat-grid-env-resolve", "furnace-clearcoat@resolve")
         model = ref.CONTROLS["coat-ignored"] if ignored else ref.SPECULAR_EXT
         environment = None
@@ -1330,7 +1330,7 @@ class BenchMirror(unittest.TestCase):
             self.assertEqual(check.verdict([entry]), ("GREEN", check.EXIT_OK), key)
 
     def test_clearcoat_keys_fail_with_a_coat_blind_engine(self):
-        # The old engine (coat ignored) fails the gate of every key but the furnace upper bound of the transport.
+        # An engine without the coat fails the gate of every key but the furnace upper bound of the transport.
         for key, _ in self.COAT_KEYS:
             model, environment = self.coat_engine(key, ignored=True)
             entry = self.scenario(check.bench_scenario(key), model, environment=environment, tag="-" + key + "-blind",
@@ -1364,7 +1364,7 @@ class BenchMirror(unittest.TestCase):
         self.assertEqual(check.verdict([wrong])[1], check.EXIT_UNEXPECTED)
 
     # --- F15.3 (ticket 10): the sheen harness, same method as the clearcoat one (the "engine" images are reference
-    # renders of the model the engine will have (sheen) or has today (sheen-ignored)).
+    # renders of an engine with the sheen or without it (sheen-ignored)).
 
     SHEEN_KEYS = ("sheen-grid-sun", "sheen-grid-env-resolve", "sheen-grid-env", "sheen-grid-env@probes",
                   "sheen-grid-point", "furnace-sheen@resolve")
@@ -1391,7 +1391,7 @@ class BenchMirror(unittest.TestCase):
             self.assertEqual(check.verdict([entry]), ("GREEN", check.EXIT_OK), key)
 
     def test_sheen_keys_fail_with_a_sheen_blind_engine(self):
-        # The old engine (sheen ignored) fails the gate of every key (the furnace bound is an upper bound: it holds).
+        # An engine without the sheen fails the gate of every key (the furnace bound is an upper bound: it holds).
         for key in self.SHEEN_KEYS:
             entry = self.sheen_entry(key, True, "-blind")
             self.assertFalse(entry["gates_pass"], key)
@@ -1430,7 +1430,7 @@ class BenchMirror(unittest.TestCase):
         self.assertEqual(check.verdict([wrong])[1], check.EXIT_UNEXPECTED)
 
     # --- F15.3 (ticket 11): the anisotropy harness, same method as the sheen one (the "engine" images are reference
-    # renders of the model the engine will have (anisotropy) or has today (aniso-ignored)).
+    # renders of an engine with the anisotropy or without it (aniso-ignored)).
 
     ANISO_KEYS = ("aniso-grid-sun", "aniso-grid-env-resolve", "aniso-grid-env", "aniso-grid-point", "furnace-aniso@resolve",
                   "aniso-mirrored-sun")
@@ -1457,7 +1457,7 @@ class BenchMirror(unittest.TestCase):
             self.assertEqual(check.verdict([entry]), ("GREEN", check.EXIT_OK), key)
 
     def test_aniso_keys_fail_with_an_anisotropy_blind_engine(self):
-        # The old engine (anisotropy ignored) fails the gate of every key except the furnace bound, an upper bound that it holds.
+        # An engine without the anisotropy fails the gate of every key except the furnace bound, an upper bound that it holds.
         for key in self.ANISO_KEYS:
             entry = self.aniso_entry(key, True, "-blind")
             self.assertFalse(entry["gates_pass"], key)
@@ -1537,7 +1537,7 @@ class BenchMirror(unittest.TestCase):
             self.assertEqual(check.verdict([entry]), ("GREEN", check.EXIT_OK), key)
 
     def test_iridescence_keys_fail_with_a_film_blind_engine(self):
-        # The old engine (film ignored) fails the gate of every key listed here (the furnace bound of the transport is not).
+        # An engine without the film fails the gate of every key listed here (the furnace bound of the transport is not).
         for key in self.IRID_KEYS:
             entry = self.irid_entry(key, True, "-blind")
             self.assertFalse(entry["gates_pass"], key)
@@ -1603,7 +1603,7 @@ class BenchMirror(unittest.TestCase):
             self.assertEqual(check.verdict([entry]), ("GREEN", check.EXIT_OK), key)
 
     def test_thin_subsurface_keys_fail_with_a_transmission_blind_engine(self):
-        # The old engine (transmission ignored) fails the gate of every key listed here (the furnace bound of the transport is not).
+        # An engine without the transmission fails the gate of every key listed here (the furnace bound of the transport is not).
         for key in self.THIN_KEYS:
             entry = self.thin_entry(key, True, "-blind")
             self.assertFalse(entry["gates_pass"], key)
@@ -1956,8 +1956,8 @@ class VolumetricSubsurfaceRunner(unittest.TestCase):
         self.assertTrue(entry["discriminating"])
         self.assertEqual(check.verdict([entry])[1], check.EXIT_UNEXPECTED)
         self.assertTrue(all(v["fails_gate"] for v in entry["controls"].values()))
-        today = self.write_folder(key + "-off", controls["subsurface-off"], truth, controls, masks, spheres)
-        entry = check.evaluate_scenario(np, key, today)
+        without_subsurface = self.write_folder(key + "-off", controls["subsurface-off"], truth, controls, masks, spheres)
+        entry = check.evaluate_scenario(np, key, without_subsurface)
         self.assertFalse(entry["gates_pass"])
         self.assertEqual(check.verdict([entry]), ("GREEN", 0))
         # The same for the bound key.
