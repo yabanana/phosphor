@@ -211,6 +211,36 @@ TEST_CASE("a per-frame GPU report without GPU timing is refused before the run")
     CHECK(parse({"--report", "r.json", "--frames", "1", "--no-gpu-timing"}, o, err));
 }
 
+TEST_CASE("an output that a memory self-test would never write is refused") {
+    LaunchOptions o;
+    std::string err;
+    const std::vector<std::vector<const char*>> tests = {{"--transient-test"}, {"--memory-stress", "10"}};
+    const std::vector<std::vector<const char*>> outputs = {
+        {"--frames", "1", "--report", "out"},
+        {"--frames", "1", "--report-frames", "out"},
+        {"--frames", "1", "--frame-trace", "out"},
+        {"--frames", "1", "--capture", "out"},
+        {"--frames", "1", "--capture-sequence", "out"},
+        {"--frames", "1", "--render-path", "visibility", "--capture-linear", "out"},
+        {"--frames", "1", "--render-path", "visibility", "--capture-linear-sequence", "out"},
+        {"--frames", "1", "--render-path", "visibility", "--export-reference", "out"},
+        {"--dump-graph", "out"},
+        {"--export-class-manifest", "out"},
+        {"--harvest-pipelines", "out"}};
+    for (const auto& test : tests) {
+        CAPTURE(test[0]);
+        CHECK(parse(test, o, err));
+        for (const auto& output : outputs) {
+            CAPTURE(output[output.size() - 2]);
+            CHECK(parse(output, o, err));
+            std::vector<const char*> both = test;
+            both.insert(both.end(), output.begin(), output.end());
+            CHECK_FALSE(parse(both, o, err));
+            CHECK(err.find("--memory-stress and --transient-test") != std::string::npos);
+        }
+    }
+}
+
 TEST_CASE("launch options: F4 observability switches") {
     LaunchOptions o;
     std::string err;

@@ -1317,6 +1317,15 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     }
     // F16 ticket 03: every "refused when" row of the F16 options and the capture-signal refusals (options/launch_options_f16.cpp).
     if (!validateF16Options(out, particlesGiven, error)) return false;
+    if (out.transientTest || out.memoryStress > 0) {
+        for (const std::string* const output :
+             {&out.reportPath, &out.reportFramesPath, &out.frameTracePath, &out.capturePath, &out.captureSequence, &out.captureLinear,
+              &out.captureLinearSequence, &out.exportReference, &out.dumpGraphPath, &out.exportClassManifest, &out.harvestPipelinesPath}) {
+            if (output->empty()) continue;
+            error = "--memory-stress and --transient-test exit before the first frame and cannot write " + *output;
+            return false;
+        }
+    }
     if (!out.reportFramesPath.empty() && !out.gpuTiming) {
         error = "--report-frames cannot be combined with --no-gpu-timing: it is the GPU time of every pass";
         return false;
