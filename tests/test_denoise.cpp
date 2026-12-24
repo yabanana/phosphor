@@ -425,7 +425,7 @@ TEST_CASE("every specular a-trous kernel takes the one pair rule and the centre'
     const auto shader=test::source::compactCode("shaders/denoise.metal");
     CHECK(test::source::countOf(shader,"denoiseFilterFlags(flags,l.key)")==1);
     CHECK(test::source::countOf(shader,"phosphor::denoisePairAccepted(p,centerMeta.y,meta.y,specular[i],specular[j])")==1);
-    for(const char* stencil:{"DN_KERNEL(denoise_atrous)(","DN_FN(denoiseAtrousTile)(","DN_KERNEL(denoise_atrous_guide4)(","denoise_atrous_norm(","denoise_atrous_energy("}){CAPTURE(std::string(stencil));
+    for(const char* stencil:{"DN_KERNEL(denoise_atrous)(","DN_FN(denoiseAtrousTile)(","denoise_atrous_norm(","denoise_atrous_energy("}){CAPTURE(std::string(stencil));
         const size_t open=shader.find('{',shader.find(stencil));REQUIRE(open!=std::string::npos);
         const auto body=shader.substr(open,test::source::matching(shader,open)-open);
         CHECK(test::source::countOf(body,"if(!denoiseTapAccepted(p,specular,tid,uint(q.y)*p.width+uint(q.x),centerMeta,meta,color))continue;")==1);
