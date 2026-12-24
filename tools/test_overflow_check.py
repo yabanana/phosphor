@@ -121,11 +121,11 @@ class OverflowCheck(unittest.TestCase):
 
     def test_a_local_difference_is_seen(self):
         """A region of the case fails while the mean of the frame passes."""
-        centre = {"f13_overflow_emission_check": (28, 28), "f15_transport_overflow_check": (18, 32)}
-        for case in IMAGES:
-            with self.subTest(case=case):
-                image = np.zeros((36, 64, 3), np.float32) if case not in centre else self.image()
-                y, x = centre.get(case, (3, 3))
+        regions = [("f13_overflow_emission_check", 28, 28), ("f13_overflow_emission_check", 28, 36), ("f15_transport_overflow_check", 18, 32),
+                   ("f15_subsurface_overflow_check", 3, 3), ("f16_overflow_environment_check", 3, 3)]
+        for case, y, x in regions:
+            with self.subTest(case=case, x=x):
+                image = np.zeros((36, 64, 3), np.float32) if (y, x) == (3, 3) else self.image()
                 image[y, x] = 1.0
                 self.prepare("normal", image)
                 image[y, x] += 0.5
@@ -222,6 +222,10 @@ class OverflowCheck(unittest.TestCase):
                     self.assertEqual(words[words.index(name) + 1], value)
         with self.assertRaises(SystemExit) as usage:
             self.judge("f13_overflow_emission_check", "roughness-extremes")
+        self.assertEqual(usage.exception.code, 2)
+        self.renderer.chmod(0o644)
+        with self.assertRaises(SystemExit) as usage:
+            self.judge("f13_overflow_emission_check")
         self.assertEqual(usage.exception.code, 2)
 
     def test_the_recorded_battery_steps_name_the_cases(self):

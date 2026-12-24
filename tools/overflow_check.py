@@ -174,7 +174,7 @@ def main(argv=None):
     options, scenario, check = CASES[args.case]
     if args.scenario and not scenario:
         parser.error(f"{args.case} has one fixture")
-    if not args.binary.is_file():
+    if not (args.binary.is_file() and os.access(args.binary, os.X_OK)):
         parser.error(f"no renderer at {args.binary}")
     command = [args.binary.resolve(), *options.format(scenario=args.scenario or scenario).split()]
     args.outdir.mkdir(parents=True, exist_ok=True)
