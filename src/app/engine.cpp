@@ -491,8 +491,8 @@ Engine::~Engine() {
     // Each right member uses the left one, some of them while being destroyed; members are destroyed bottom-up.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
-    static_assert(offsetof(Engine, host_) < offsetof(Engine, context_));
-    static_assert(offsetof(Engine, context_) < offsetof(Engine, pipelines_));
+    static_assert(offsetof(Engine, context_) == sizeof(Host)); // the window first, then the context: before every module
+    static_assert(offsetof(Engine, options_) < offsetof(Engine, pipelines_));
     static_assert(offsetof(Engine, pipelines_) < offsetof(Engine, post_));
     static_assert(offsetof(Engine, mesh_) < offsetof(Engine, rtVisibility_));
     static_assert(offsetof(Engine, mesh_) < offsetof(Engine, visibility_));

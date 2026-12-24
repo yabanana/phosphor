@@ -270,6 +270,7 @@ private:
     // opaquePyramid_; shadows_, transparency_ and decals_ need visibility_, directLighting_ needs shadows_, particles_ needs
     // transparency_.  A graph scenario has no visibility_.
     std::unique_ptr<MetalContext>        context_;
+    LaunchOptions                        options_; // the modules keep a reference to it
     std::unique_ptr<PipelineCache>       pipelines_; // F3: every pipeline of the engine
     std::unique_ptr<ShaderReloader>      reloader_;  // F3.6 hot reload (Debug)
     std::unique_ptr<SceneRenderer>       renderer_;
@@ -357,7 +358,6 @@ private:
     TestBenchType              currentBench_ = TestBenchType::TorusDemo;
     std::optional<TestBenchType> pendingBench_;
 
-    LaunchOptions  options_;
     // Benchmark mode (--frames): presented frames so far and measured samples.
     u32                      presentedFrames_ = 0;
     u32                      framesOnBench_   = 0; // for --switch-every
