@@ -172,14 +172,12 @@ public:
     /// new generation; false if a reload is already pending.
     bool reload(MTL::Library* library);
     [[nodiscard]] bool reloadPending() const { return registry_.reloadPending(); }
-    /// Library of the generation being served.
-    [[nodiscard]] MTL::Library* library() const { return library_; }
     /// --specular-ms: the shading pipelines run with SPECULAR_MS = 1 (CPU references of their outputs need it).
     [[nodiscard]] bool specularMs() const { return options_.specularMs; }
 
 private:
-    void submit(pipe::CompilePriority priority, pipe::PipelineHandle handle, const pipe::PipelineDesc& desc, u32 generation,
-                MTL::Library* library, bool allowFallback);
+    /// Queue the job that resolves an entry for the newest generation: the pending one during a reload, else the served one.
+    void submit(pipe::CompilePriority priority, pipe::PipelineHandle handle, bool allowFallback);
     void resolve(pipe::PipelineHandle handle, const pipe::PipelineDesc& desc, u32 generation,
                  MTL::Library* library, bool allowFallback);
     /// The full compile of an entry; posts its result, an object or a failure.

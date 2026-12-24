@@ -454,14 +454,12 @@ pipe::PipelineHandle PipelineCache::request(const pipe::PipelineDesc& requested,
 
     handle = registry_.add(key, desc);
     LOG_INFO("Pipeline requested: %s (key %016llx)", desc.label.c_str(), static_cast<unsigned long long>(key));
-    const u32 generation = registry_.pendingGeneration();
-    MTL::Library* library = registry_.reloadPending() ? pendingLibrary_ : library_;
 
     if (options_.sync) {
-        // Negative control: the render thread resolves the request itself.
+        // Negative control: the render thread resolves the request itself.  reload() refuses this mode, so the served library is the only one.
         const u32 callsBefore = registry_.stats().compilerCalls;
         const Clock::time_point start = Clock::now();
-        resolve(handle, desc, generation, library, /*allowFallback*/ false);
+        resolve(handle, desc, registry_.generation(), library_, /*allowFallback*/ false);
         drain();
         const float ms = msSince(start);
         if (startupDone_ && !registry_.isFinal(handle)) LOG_ERROR("Pipeline %s failed", desc.label.c_str());
@@ -481,14 +479,15 @@ pipe::PipelineHandle PipelineCache::request(const pipe::PipelineDesc& requested,
         return registry_.isFinal(registry_.find(pipe::pipelineKey(withSpecularMsConstant(desc.generic(), options_.specularMs))));
     };
     const bool allowFallback = desc.allowsFlexibleFallback() && (options_.fallbackOnly || (startupDone_ && !loading && !genericReady()));
-    submit(pipe::CompilePriority::Urgent, handle, desc, generation, library, allowFallback);
+    submit(pipe::CompilePriority::Urgent, handle, allowFallback);
     return handle;
 }
 
-void PipelineCache::submit(pipe::CompilePriority priority, pipe::PipelineHandle handle, const pipe::PipelineDesc& desc, u32 generation,
-                           MTL::Library* library, bool allowFallback) {
+void PipelineCache::submit(pipe::CompilePriority priority, pipe::PipelineHandle handle, bool allowFallback) {
+    const pipe::PipelineDesc& desc = registry_.desc(handle);
+    const u32 generation = registry_.pendingGeneration();
     queue_->submit(priority,
-                   [this, handle, desc, generation, library = NS::RetainPtr(library), allowFallback] {
+                   [this, handle, desc, generation, library = NS::RetainPtr(registry_.reloadPending() ? pendingLibrary_ : library_), allowFallback] {
                        PH_ZONE("Pipeline resolve");
                        resolve(handle, desc, generation, library.get(), allowFallback);
                    },
@@ -795,7 +794,7 @@ bool PipelineCache::reload(MTL::Library* library) {
     const u32 generation = registry_.beginGeneration();
     // The archive is keyed by function hash: unchanged functions still hit, changed ones compile.
     for (u32 h = 0; h < registry_.size(); ++h)
-        submit(pipe::CompilePriority::Specialize, h, registry_.desc(h), generation, library, /*allowFallback*/ false);
+        submit(pipe::CompilePriority::Specialize, h, /*allowFallback*/ false);
     LOG_INFO("Shader reload: recompiling %u pipelines (generation %u)", registry_.size(), generation);
     return true;
 }
