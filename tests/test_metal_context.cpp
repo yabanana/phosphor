@@ -558,7 +558,13 @@ TEST_CASE("GpuTimestamps: a frame recorded with a plan that was replaced is neve
     CHECK_FALSE(rig.timestamps.enabled());
     taken();
     CHECK_FALSE(rig.record(4, marks).valid);
+    CHECK_FALSE(rig.record(7, marks).valid); // the frame before it in the slot had no timestamps
     CHECK(taken().empty());
+}
+
+TEST_CASE("GpuTimestamps: before the first graph no slot holds a frame") {
+    TimingRig rig;
+    for (u32 slot = 0; slot < METAL_FRAMES_IN_FLIGHT; ++slot) CHECK_FALSE(rig.timestamps.resolve(slot).valid);
 }
 
 TEST_CASE("GpuTimestamps: the commands of a commit start and of each kind of unit") {

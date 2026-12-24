@@ -7,6 +7,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace phosphor {
@@ -101,8 +102,6 @@ public:
     [[nodiscard]] const rg::TimingPlan& plan() const { return plan_; }
 
 private:
-    static constexpr u64 NO_FRAME = ~0ull;
-
     [[nodiscard]] u32 unitCount() const { return static_cast<u32>(plan_.units.size()); }
     /// The heap entry of `unit`'s end.  The unit starts at the latest query on
     /// its queue, and the next one on the queue at this one.
@@ -115,7 +114,7 @@ private:
     NS::String*          commitLabel_ = nullptr; // label of the commit-start encoder
     u32                  stride_ = 0;       // queries per slot range
     double               tickNs_ = 41.666666;
-    std::array<u64, METAL_FRAMES_IN_FLIGHT> frames_{}; // recorded in each slot and not resolved, or NO_FRAME
+    std::array<std::optional<u64>, METAL_FRAMES_IN_FLIGHT> frames_; // recorded in each slot and not resolved
 
     // The queries of a frame, relative to its slot.  Every frame of a plan
     // records the same units and commits in the same order, hence the same

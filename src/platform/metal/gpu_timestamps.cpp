@@ -30,7 +30,7 @@ GpuTimestamps::~GpuTimestamps() {
 
 void GpuTimestamps::configure(const rg::TimingPlan& plan) {
     plan_ = plan;
-    frames_.fill(NO_FRAME); // those in flight used the previous plan
+    frames_ = {}; // those in flight used the previous plan
     const u32 needed = plan.queriesPerFrame();
     if (needed > stride_) {
         // Frames in flight may still write into the old heap: release it
@@ -62,8 +62,8 @@ void GpuTimestamps::configure(const rg::TimingPlan& plan) {
 }
 
 GpuTimestamps::Resolved GpuTimestamps::resolve(u32 slot) {
-    const u64 frame = std::exchange(frames_[slot], NO_FRAME);
-    if (frame == NO_FRAME) return {};
+    const std::optional<u64> frame = std::exchange(frames_[slot], std::nullopt);
+    if (!frame) return {};
 
     const u32 units = unitCount(), commits = static_cast<u32>(commitQueue_.size());
     std::fill(ticks_.begin(), ticks_.end(), 0);
@@ -81,7 +81,7 @@ GpuTimestamps::Resolved GpuTimestamps::resolve(u32 slot) {
     }
     computeUnitTimes(ticks_.data(), startQuery_.data(), units, tickNs_, ms_.data(), valid_.get());
 
-    Resolved r{.valid = true, .frame = frame, .units = units, .startTicks = startTicks_.data(), .endTicks = ticks_.data(),
+    Resolved r{.valid = true, .frame = *frame, .units = units, .startTicks = startTicks_.data(), .endTicks = ticks_.data(),
                .ms = ms_.data(), .unitValid = valid_.get()};
     u64 lastGraphicsEnd = 0;
     for (u32 u = 0; u < units; ++u) {
