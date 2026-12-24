@@ -1,7 +1,6 @@
 #include "renderer/scene_extract.h"
 #include "core/profile.h"
 #include "renderer/gpu_scene.h"
-#include "renderer/material_extension_pack.h"
 #include "renderer/material_record.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
@@ -35,15 +34,11 @@ GPUMaterial toGPUMaterial(const MaterialComponent& mat) {
     base.alphaCutoff       = mat.alphaCutoff;
     if (mat.blend) base.alphaMode = MaterialAlphaMode::Blend;
     base.doubleSided = mat.doubleSided;
-    GPUMaterial gm = baseRecord(base, {.baseColor         = mat.baseColorTexIndex,
-                                       .metallicRoughness = mat.metallicRoughnessTexIndex,
-                                       .normal            = mat.normalTexIndex,
-                                       .occlusion         = mat.occlusionTexIndex,
-                                       .emissive          = mat.emissiveTexIndex});
-    // F15.1: feature bits follow the extension; the extension group index is
-    // assigned by SceneStore (the legacy FrameScene path has no extension buffer).
-    if (mat.extension) gm.flags |= featureFlags(*mat.extension);
-    return gm;
+    return baseRecord(base, {.baseColor         = mat.baseColorTexIndex,
+                             .metallicRoughness = mat.metallicRoughnessTexIndex,
+                             .normal            = mat.normalTexIndex,
+                             .occlusion         = mat.occlusionTexIndex,
+                             .emissive          = mat.emissiveTexIndex});
 }
 
 void extractLights(const ECS& ecs, std::vector<GPULight>& out) {

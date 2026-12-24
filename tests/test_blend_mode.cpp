@@ -198,21 +198,21 @@ TEST_CASE("F16 06: toGPUMaterial of a blended component sets bit 4 and drops the
     }
 }
 
-TEST_CASE("F16 06: setMaterialDescription sets and clears bit 4 and keeps the other flags") {
+TEST_CASE("F16 06: setMaterialDescription replaces the flags of the record") {
     GpuScene scene;
     GPUMaterial g{};
-    g.flags = MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_SCENE_THICKNESS; // flags the description does not own
+    g.flags = MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_SCENE_THICKNESS; // SceneStore derives them from the description
     const u32 index = scene.addMaterial(g, MaterialDescription{}, "m", MaterialSupportReport{});
 
     MaterialDescription d;
     d.base.alphaMode   = MaterialAlphaMode::Blend;
     d.base.doubleSided = true;
     REQUIRE(scene.setMaterialDescription(index, d));
-    CHECK(scene.materials()[index].flags == (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_SCENE_THICKNESS | MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_BLEND));
+    CHECK(scene.materials()[index].flags == (MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_BLEND));
 
     d.base.alphaMode = MaterialAlphaMode::Opaque;
     REQUIRE(scene.setMaterialDescription(index, d));
-    CHECK(scene.materials()[index].flags == (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_SCENE_THICKNESS | MATERIAL_FLAG_DOUBLE_SIDED));
+    CHECK(scene.materials()[index].flags == MATERIAL_FLAG_DOUBLE_SIDED);
 
     d.base.alphaMode   = MaterialAlphaMode::Mask; // mask is a cutoff, not a flag
     d.base.alphaCutoff = 0.5f;
@@ -225,7 +225,7 @@ TEST_CASE("F16 06: setMaterialDescription sets and clears bit 4 and keeps the ot
     d.base.unlit       = true;
     REQUIRE(scene.setMaterialDescription(index, d));
     CHECK((scene.materials()[index].flags & kFlagByte) ==
-          (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_SCENE_THICKNESS | MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_UNLIT | MATERIAL_FLAG_BLEND));
+          (MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_UNLIT | MATERIAL_FLAG_BLEND));
     CHECK(scene.materials()[index].alphaCutoff == 0.0f);
 }
 

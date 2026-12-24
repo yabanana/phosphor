@@ -63,10 +63,10 @@ struct World {
     u32 library(const std::string& name, bool blend, bool transmission, bool thick) {
         GPUMaterial g{};
         g.roughness = 0.5f;
-        if (thick) g.flags |= MATERIAL_FLAG_SCENE_THICKNESS;
         MaterialDescription d;
         d.base.alphaMode = blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
         if (transmission) d.transmission = TransmissionBlock{1.0f};
+        if (thick) d.volume = VolumeBlock{.thicknessSource = ThicknessSource::SceneDepth};
         const u32 index = scene.addMaterial(g, d, name, MaterialSupportReport{});
         REQUIRE(scene.setMaterialDescription(index, d));
         return index;

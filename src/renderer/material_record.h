@@ -35,12 +35,8 @@ struct BaseTextures {
         .emissive          = slot(b.emissiveTexture, current.emissive, defaults.emissive)};
 }
 
-/// The record bits that come from the base material.
-inline constexpr u32 BASE_FLAGS = MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_UNLIT | MATERIAL_FLAG_BLEND;
-
-/// The record bits that only the material description decides.  MATERIAL_FLAG_SCENE_THICKNESS is not one of
-/// them: setDescriptionFlags can set it, but a record that already carries it keeps it.
-inline constexpr u32 DESCRIPTION_FLAGS = (MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT) |
+/// The record bits that setDescriptionFlags decides; the other ones come from the base material.
+inline constexpr u32 DESCRIPTION_FLAGS = (MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT) | MATERIAL_FLAG_SCENE_THICKNESS |
                                          MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM;
 
 /// The transform flags of a material: MATERIAL_FLAG_TEXTURE_TRANSFORM for a PerSlot one (its direct users keep
@@ -54,7 +50,7 @@ inline constexpr u32 DESCRIPTION_FLAGS = (MATERIAL_FEATURES_ALL << MATERIAL_FEAT
            (layerTarget && (perSlot || st == TextureTransformStatus::Uniform) ? MATERIAL_FLAG_LAYER_TRANSFORM : 0u);
 }
 
-/// Replaces the DESCRIPTION_FLAGS of a record and adds the thickness bit (nullptr = no description).  `library`
+/// Replaces the DESCRIPTION_FLAGS of a record (nullptr = no description).  `library`
 /// resolves the layers of a stack; `layerTarget`: the material is itself a layer of one.
 inline void setDescriptionFlags(GPUMaterial& g, const MaterialDescription* d,
                                 const std::vector<MaterialDescription>& library, bool layerTarget) {

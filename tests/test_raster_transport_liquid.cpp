@@ -191,12 +191,10 @@ struct World {
         mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
     }
 
-    // A library material whose record and description agree.  `rawThick` sets MATERIAL_FLAG_SCENE_THICKNESS on the record given to
-    // addMaterial (setMaterialDescription keeps every bit it does not own); `volume` is the description's volume block.
-    u32 library(const std::string& name, bool blend, bool transmission, bool rawThick, const std::optional<VolumeBlock>& volume) {
+    // A library material whose record and description agree.
+    u32 library(const std::string& name, bool blend, bool transmission, const std::optional<VolumeBlock>& volume) {
         GPUMaterial g{};
         g.roughness = 0.5f;
-        if (rawThick) g.flags |= MATERIAL_FLAG_SCENE_THICKNESS;
         MaterialDescription d;
         d.base.alphaMode = blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
         if (transmission) d.transmission = TransmissionBlock{1.0f};
@@ -471,19 +469,21 @@ TEST_CASE("F16 28 S1: SceneStore sets the liquid flag from the description and c
     VolumeBlock water2        = water;
     water2.thickness          = 0.05f;
 
-    const u32 glass     = w.library("glass", false, true, false, std::nullopt);
-    const u32 waterMat  = w.library("water", false, true, false, water);
-    const u32 water2Mat = w.library("water2", true, true, false, water2);
-    const u32 hint      = w.library("hint", false, true, false, VolumeBlock{0.2f});
-    const u32 raw       = w.library("raw", false, true, true, std::nullopt); // the raw record carries the flag itself (24's fixture)
+    const u32 glass     = w.library("glass", false, true, std::nullopt);
+    const u32 waterMat  = w.library("water", false, true, water);
+    const u32 water2Mat = w.library("water2", true, true, water2);
+    const u32 hint      = w.library("hint", false, true, VolumeBlock{0.2f});
+    GPUMaterial flagged{};
+    flagged.flags       = MATERIAL_FLAG_SCENE_THICKNESS;
+    const u32 raw       = w.scene.addMaterial(flagged, transmissive(), "raw", MaterialSupportReport{}); // no volume in the description
     w.instance(glass);    // e0
     w.instance(waterMat); // e1
     const EntityID e2 = w.instance(water2Mat);
     const EntityID e3 = w.instance(hint);
-    w.instance(raw); // e4: the raw record's own flag, no volume feature
+    w.instance(raw); // e4
     w.ownLiquid();   // e5: a component material with a scene-depth description
 
-    step(w, "sync", 4u, 3u, 3u, 4u);
+    step(w, "sync", 3u, 3u, 3u, 3u);
 
     // The producer is the store: the library record never carries the flag, the applied one does (and the volume feature bit).
     const auto applied = w.store.materials();
@@ -492,17 +492,17 @@ TEST_CASE("F16 28 S1: SceneStore sets the liquid flag from the description and c
     CHECK((applied[waterMat].flags & (MATERIAL_FEATURE_VOLUME << MATERIAL_FEATURE_SHIFT)) != 0u);
     CHECK((w.scene.materials()[waterMat].flags & MATERIAL_FLAG_SCENE_THICKNESS) == 0u);
     CHECK((applied[hint].flags & MATERIAL_FLAG_SCENE_THICKNESS) == 0u);
-    CHECK((applied[raw].flags & MATERIAL_FLAG_SCENE_THICKNESS) != 0u); // kept (the OR rule)
+    CHECK((applied[raw].flags & MATERIAL_FLAG_SCENE_THICKNESS) == 0u);
 
     w.ecs.getComponent<MeshInstanceComponent>(e3).materialIndex = waterMat;
-    step(w, "e3 -> water", 5u, 4u, 4u, 4u);
+    step(w, "e3 -> water", 4u, 4u, 4u, 3u);
 
     // water re-described with source Hint: thickness 0, so no volume feature and no flag.
     REQUIRE(w.scene.setMaterialDescription(waterMat, withVolume(w.scene.materialDescriptions()[waterMat], ThicknessSource::Hint, 0.0f)));
-    step(w, "water re-described with Hint", 3u, 2u, 2u, 3u);
+    step(w, "water re-described with Hint", 2u, 2u, 2u, 2u);
 
     w.ecs.destroyEntity(e2);
-    step(w, "e2 destroyed", 2u, 1u, 1u, 3u);
+    step(w, "e2 destroyed", 1u, 1u, 1u, 2u);
 
     // The final state with routing disabled.
     SceneStore off;

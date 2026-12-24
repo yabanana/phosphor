@@ -203,12 +203,10 @@ struct World {
         mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
     }
 
-    // A library material whose record and description agree.  `thick` sets MATERIAL_FLAG_SCENE_THICKNESS on the record given to
-    // addMaterial (setMaterialDescription keeps every bit it does not own); `volume` adds a volume block.
-    u32 library(const std::string& name, bool blend, bool transmission, bool thick, bool volume) {
+    // A library material whose record and description agree.
+    u32 library(const std::string& name, bool blend, bool transmission, bool volume) {
         GPUMaterial g{};
         g.roughness = 0.5f;
-        if (thick) g.flags |= MATERIAL_FLAG_SCENE_THICKNESS;
         MaterialDescription d;
         d.base.alphaMode = blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
         if (transmission) d.transmission = TransmissionBlock{1.0f};
@@ -358,10 +356,10 @@ TEST_CASE("F16 27b M3: the on-screen test and the integer texel of the region") 
 TEST_CASE("F16 27b M4: SceneStore::rasterVolumeInstances follows every instance, material and routing write") {
     World w;
     w.store.setTransmissionRouting(true, false);
-    const u32 glass    = w.library("glass", true, true, false, false);
-    const u32 vol      = w.library("vol", false, true, false, true);
-    const u32 blendVol = w.library("blendVol", true, true, false, true);
-    const u32 volOnly  = w.library("volOnly", true, false, false, true);
+    const u32 glass    = w.library("glass", true, true, false);
+    const u32 vol      = w.library("vol", false, true, true);
+    const u32 blendVol = w.library("blendVol", true, true, true);
+    const u32 volOnly  = w.library("volOnly", true, false, true);
     const EntityID e0  = w.instance(glass);
     const EntityID e1  = w.instance(vol);
     const EntityID e2  = w.instance(blendVol);

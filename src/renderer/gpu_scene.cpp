@@ -167,11 +167,7 @@ bool GpuScene::setMaterialDescription(u32 index, const MaterialDescription& auth
                              .normal            = g.normalTex,
                              .occlusion         = g.occlusionTex,
                              .emissive          = g.emissiveTex};
-    GPUMaterial record = baseRecord(d.base, bindBaseTextures(d.base, bound, baseTextureDefaults_));
-    record.flags |= g.flags & ~BASE_FLAGS;
-    record.extensionIndex        = g.extensionIndex;
-    record.textureTransformIndex = g.textureTransformIndex;
-    g = record;
+    g = baseRecord(d.base, bindBaseTextures(d.base, bound, baseTextureDefaults_));
     materialDescriptions_[index] = d;
     ++materialEditVersion_;
 

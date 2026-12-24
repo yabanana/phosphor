@@ -50,6 +50,7 @@ namespace {
 
 constexpr u32 COAT  = MATERIAL_FEATURE_CLEARCOAT;
 constexpr u32 TRANS = MATERIAL_FEATURE_TRANSMISSION;
+constexpr u32 VOL   = MATERIAL_FEATURE_VOLUME;
 constexpr u32 SHEEN = MATERIAL_FEATURE_SHEEN;
 constexpr u32 IRID  = MATERIAL_FEATURE_IRIDESCENCE;
 constexpr u32 ANISO = MATERIAL_FEATURE_ANISOTROPY;
@@ -65,6 +66,7 @@ MaterialDescription describe(const Row& r) {
     MaterialDescription d;
     d.base.alphaMode = r.blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
     if (r.transmission) d.transmission = TransmissionBlock{1.0f};
+    if (r.thick) d.volume = VolumeBlock{.thicknessSource = ThicknessSource::SceneDepth};
     if (r.extra == COAT) d.clearcoat = ClearcoatBlock{0.5f};
     if (r.extra == SHEEN) {
         d.sheen.emplace();
@@ -86,12 +88,10 @@ struct World {
         mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
     }
 
-    // A library material whose record and description agree; `thick` sets MATERIAL_FLAG_SCENE_THICKNESS on the record (a liquid:
-    // setMaterialDescription keeps every bit it does not own).
+    // A library material whose record and description agree.
     u32 library(const Row& r) {
         GPUMaterial g{};
         g.roughness = 0.5f;
-        if (r.thick) g.flags |= MATERIAL_FLAG_SCENE_THICKNESS;
         const MaterialDescription d = describe(r);
         const u32 index = scene.addMaterial(g, d, r.name, MaterialSupportReport{});
         REQUIRE(scene.setMaterialDescription(index, d));
@@ -154,7 +154,7 @@ void step(World& w, const char* what, u32 full, u32 visibility, bool enabled, bo
 }
 
 // The scene: `coat` (opaque, clearcoat), `glass` (opaque, transmission), `blend-sheen` (Blend, transmission, sheen), `liquid-irid`
-// (opaque liquid, transmission, iridescence), `unused-aniso` (Blend, transmission, anisotropy, never referenced); one instance each
+// (opaque liquid: transmission, volume, iridescence), `unused-aniso` (Blend, transmission, anisotropy, never referenced); one instance each
 // except `unused-aniso`.
 struct Scene {
     World w;
@@ -173,7 +173,7 @@ struct Scene {
     }
 };
 
-constexpr u32 FULL = COAT | TRANS | SHEEN | IRID | ANISO;
+constexpr u32 FULL = COAT | TRANS | VOL | SHEEN | IRID | ANISO;
 
 std::string readSource(const std::string& relative) {
     std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
@@ -510,7 +510,7 @@ TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
         const char* rig;
         u32 load, flipped;
     };
-    const u32 VOL = MATERIAL_FEATURE_VOLUME, SSS = MATERIAL_FEATURE_SUBSURFACE, SPEC = MATERIAL_FEATURE_SPECULAR_IOR; // SPEC: the unlit cells
+    const u32 SSS = MATERIAL_FEATURE_SUBSURFACE, SPEC = MATERIAL_FEATURE_SPECULAR_IOR; // SPEC: the unlit cells
     for (const Expect& e : {Expect{"route-toggle", SPEC | TRANS | VOL, SPEC | TRANS | VOL}, Expect{"route-toggle/routed=1", TRANS, 0u},
                             Expect{"route-toggle/routed=1/blend=1", 0u, TRANS}, Expect{"route-toggle/routed=1/blend=1/thin=1", 0u, TRANS | SSS},
                             Expect{"route-toggle/blend=1/solo=1", 0u, TRANS}, Expect{"route-toggle/solo=1", TRANS, 0u}}) {
@@ -633,7 +633,6 @@ TEST_CASE("F16 R7 review 5: a material gaining or losing TRANSMISSION or the liq
         d.volume->thicknessSource = ThicknessSource::SceneDepth;
         REQUIRE(w.scene.setMaterialDescription(coat, d));
     }
-    const u32 VOL = MATERIAL_FEATURE_VOLUME;
     w.store.setTransmissionRouting(true, false);
     step(w, "liquid without transmission", COAT | VOL, COAT | VOL, true, false);
     CHECK_FALSE(w.store.routedToRasterTransport(coat));
