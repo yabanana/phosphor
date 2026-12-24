@@ -69,10 +69,12 @@ u32 g_decalDebugBits = 0;
 void setMaterialModule(MaterialModule module) { g_materialModule = module; }
 
 void setDecalCorruption(u32 corrupt) {
-    g_decalDebugBits = corrupt == DECAL_CORRUPT_QUAD_DERIVATIVES ? DECALS_DEBUG_QUAD_DERIVATIVES
-                       : corrupt == DECAL_CORRUPT_NORMAL_LERP    ? DECALS_DEBUG_NORMAL_LERP
-                       : corrupt == DECAL_CORRUPT_EMISSION_GUIDE ? DECALS_DEBUG_EMISSION_GUIDE
-                                                                 : 0u;
+    switch (corrupt) {
+    case DECAL_CORRUPT_QUAD_DERIVATIVES: g_decalDebugBits = DECALS_DEBUG_QUAD_DERIVATIVES; break;
+    case DECAL_CORRUPT_NORMAL_LERP:      g_decalDebugBits = DECALS_DEBUG_NORMAL_LERP; break;
+    case DECAL_CORRUPT_EMISSION_GUIDE:   g_decalDebugBits = DECALS_DEBUG_EMISSION_GUIDE; break;
+    default:                             g_decalDebugBits = 0u; break;
+    }
 }
 
 std::string exactModuleKernel(const std::string& name) {
