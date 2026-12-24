@@ -20,9 +20,8 @@ TlsfAllocator::TlsfAllocator(u64 capacity) : capacity_(capacity) {
     for (auto& row : heads_) row.fill(NONE);
     if (capacity_ == 0) return;
 
-    const u32 node = newNode();
-    nodes_[node].size = capacity_;
-    insertFree(node);
+    nodes_.emplace_back().size = capacity_;
+    insertFree(0);
 }
 
 // Sizes below SL_COUNT map linearly into first level 0; larger sizes use the
@@ -43,17 +42,6 @@ bool TlsfAllocator::mappingSearch(u64 size, Index& index) {
     }
     index = mappingInsert(size);
     return index.fl < FL_COUNT;
-}
-
-u32 TlsfAllocator::newNode() {
-    if (freeNodes_.empty()) {
-        nodes_.emplace_back();
-        return static_cast<u32>(nodes_.size() - 1);
-    }
-    const u32 node = freeNodes_.back();
-    freeNodes_.pop_back();
-    nodes_[node] = Node{};
-    return node;
 }
 
 void TlsfAllocator::insertFree(u32 node) {
@@ -99,7 +87,13 @@ u32 TlsfAllocator::findFree(Index& index) const {
 
 u32 TlsfAllocator::splitTail(u32 node, u64 size) {
     if (nodes_[node].size == size) return NONE;
-    const u32 tail = newNode(); // may reallocate nodes_: index, don't hold references
+    u32 tail = static_cast<u32>(nodes_.size());
+    if (freeNodes_.empty()) {
+        nodes_.emplace_back();
+    } else {
+        tail = freeNodes_.back();
+        freeNodes_.pop_back();
+    }
     Node& n = nodes_[node];
     Node& t = nodes_[tail];
     t.offset   = n.offset + size;

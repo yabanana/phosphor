@@ -98,7 +98,6 @@ private:
     static Index mappingInsert(u64 size);
     static bool  mappingSearch(u64 size, Index& index);
 
-    u32  newNode();
     void insertFree(u32 node);
     void removeFree(u32 node);
     u32  findFree(Index& index) const;
