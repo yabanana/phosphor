@@ -32,10 +32,11 @@ static float cloudToLight(float3 point,float3 towardLight,constant GPUCloudParam
     return exp(-tau);
 }
 // What one light adds to the cloud at a point, for unit irradiance outside the atmosphere.
-static float3 cloudLight(float3 point,float3 ray,float3 towardLight,constant GPUCloudParams& p,constant GPUAtmosphereParams& a,
-                         texture2d<float> trans,texture2d<float> multi) {
+static float3 cloudLight(float3 point,float3 ray,float3 towardLight,constant GPUCloudParams& p,
+                         constant GPUAtmosphereParams& a,texture2d<float> trans,texture2d<float> multi) {
     const float3 T=atmoTransmittance(point,towardLight,a,trans);
-    const float visible=any(T>0)?cloudToLight(point,towardLight,p,a):0.0f; // no march toward a light behind the planet
+    // No march toward a light behind the planet.
+    const float visible=any(T>0)?cloudToLight(point,towardLight,p,a):0.0f;
     return T*visible*atmoHgPhase(dot(ray,towardLight),p.anisotropy)+atmoMultiple(point,towardLight,a,multi);
 }
 static float cloudOpaque(uint2 pixel,constant GPUCloudParams& p,texture2d<float,access::read> depth) {
@@ -63,7 +64,9 @@ kernel void clouds_march(constant GPUCloudParams& p [[buffer(0)]],constant GPUAt
         const float jitter=reference?0.5f:volumeRandom(volumeHash(index,p.frameIndex,0,p.seed));
         const float3 sun=atmoVec(a.sunDirection),moon=atmoVec(a.moonDirection);
         for(uint i=0;i<steps;++i){const float distance=cloudDistanceAt((float(i)+jitter)*ds,intervals);
-            const float3 point=camera+ray*distance;float density=cloudDensity(point,p,a);if(p.corruption==VOLUME_CORRUPT_UNITS)density*=1000;
+            const float3 point=camera+ray*distance;
+            float density=cloudDensity(point,p,a);
+            if(p.corruption==VOLUME_CORRUPT_UNITS)density*=1000;
             const float sigma=density*p.extinction;if(sigma<=0)continue;
             const float segment=exp(-sigma*ds),factor=volumeIntegralFactor(sigma,ds);
             if(reference||T>p.terminationTransmittance){
@@ -92,7 +95,9 @@ kernel void clouds_temporal(constant GPUCloudParams& p [[buffer(0)]],device GPUC
     const float3 point=atmoVec(p.cameraPosition)+ray*depths.x;
     h.worldPosition[0]=point.x;h.worldPosition[1]=point.y;h.worldPosition[2]=point.z;h.opaqueDistance=depths.y;
     h.radiance[0]=raw.x;h.radiance[1]=raw.y;h.radiance[2]=raw.z;h.transmittance=raw.w;
-    h.generation=p.generation;h.valid=depths.x>0&&raw.w<1&&all(isfinite(raw));bool accepted=false;
+    h.generation=p.generation;
+    h.valid=depths.x>0&&raw.w<1&&all(isfinite(raw));
+    bool accepted=false;
     if((p.flags&VOLUME_HISTORY_VALID)&&h.valid){const float3 oldPoint=point-atmoVec(p.wind)*(p.timeSeconds-p.previousTimeSeconds);
         const float4 clip=atmoMatrix(p.previousViewProjection)*float4(oldPoint,1);const float2 uv=clip.xy/max(clip.w,1e-6f)*float2(0.5f,-0.5f)+0.5f;
         // Negative control, no edge rejection at all: an off-screen

@@ -149,7 +149,8 @@ inline float3 ddgiReceiver(uint2 pixel,bool back,constant GPUProbeGridParams& p,
                            texture2d<float,access::read> positions,texture2d<float,access::read> normals,
                            texture2d<float> irradiance,texture2d<float> moments) {
     const float4 point=positions.read(pixel),normal=normals.read(pixel);
-    return (point.w>0.0f && normal.w>0.0f)?giIrradiance(point.xyz,back?-normal.xyz:normal.xyz,p,states,irradiance,moments,true):float3(0.0f);
+    if(!(point.w>0.0f && normal.w>0.0f)) return 0.0f;
+    return giIrradiance(point.xyz,back?-normal.xyz:normal.xyz,p,states,irradiance,moments,true);
 }
 inline half4 ddgiBackTexel(float3 E) { return half4(half3(min(E,float3(65000.0f))),1.0h); }
 
@@ -160,12 +161,13 @@ kernel void ddgi_resolve(constant GPUProbeGridParams& p [[buffer(0)]],
                          texture2d<float> irradiance [[texture(2)]],texture2d<float> moments [[texture(3)]],
                          texture2d<float,access::write> indirectIrradiance [[texture(4)]],uint2 pixel [[thread_position_in_grid]]) {
     if(pixel.x>=p.width || pixel.y>=p.height) return;
-    indirectIrradiance.write(float4(ddgiReceiver(pixel,false,p,states,positions,normals,irradiance,moments),1.0f),pixel);
+    const float3 E=ddgiReceiver(pixel,false,p,states,positions,normals,irradiance,moments);
+    indirectIrradiance.write(float4(E,1.0f),pixel);
 }
 
-// F15.1 (ticket 19): the second probe-grid irradiance of the thin-walled subsurface lobe, E(-N), written only for the pixels whose lobe
-// guide carries a thin subsurface lobe (the volumetric mode does not transmit); every other texel is 0 and never read.  Not a new signal:
-// the probe atlas is the denoised quantity, the lookup is smooth.
+// The second probe-grid irradiance of the thin-walled subsurface lobe, E(-N), written only for the pixels whose lobe
+// guide carries a thin subsurface lobe (the volumetric mode does not transmit); every other texel is 0 and never read.
+// Not a new signal: the probe atlas is the denoised quantity, the lookup is smooth.
 kernel void ddgi_resolve_back(constant GPUProbeGridParams& p [[buffer(0)]],
                               const device GPUProbeState* states [[buffer(1)]],
                               const device GPULobeGuide* guides [[buffer(2)]],
@@ -176,7 +178,8 @@ kernel void ddgi_resolve_back(constant GPUProbeGridParams& p [[buffer(0)]],
     if(pixel.x>=p.width || pixel.y>=p.height) return;
     const uint features=guides[pixel.y*p.width+pixel.x].features;
     const bool thin=(features&MATERIAL_FEATURE_SUBSURFACE)!=0u && (features&LOBE_GUIDE_FLAG_SUBSURFACE_VOLUMETRIC)==0u;
-    backIrradiance.write(ddgiBackTexel(thin?ddgiReceiver(pixel,true,p,states,positions,normals,irradiance,moments):float3(0.0f)),pixel);
+    const float3 E=thin?ddgiReceiver(pixel,true,p,states,positions,normals,irradiance,moments):float3(0.0f);
+    backIrradiance.write(ddgiBackTexel(E),pixel);
 }
 
 // F15 closure (ticket 19): the same lookup for EVERY valid receiver (no lobe guide): the legacy resolve shades thin-walled subsurface

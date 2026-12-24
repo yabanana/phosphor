@@ -86,7 +86,7 @@ std::array<GPULight,2> atmosphereDirectionalLights(const AtmosphereSettings&,con
 double proceduralStarRadiance(glm::dvec3 direction,double rotation,double angularFootprint,u32 seed=0x51a7u);
 
 // Of validated settings. The owner of the look-up tables sets the revisions.
-GPUAtmosphereParams makeAtmosphereParams(const AtmosphereSettings&,const DayNightSettings&,const DayNightState&,glm::dvec3 cameraPosition,
-                                         const float* inverseViewProjection,const float* viewProjection,
-                                         u32 width,u32 height,u32 frame,u32 view);
+GPUAtmosphereParams makeAtmosphereParams(const AtmosphereSettings&,const DayNightSettings&,const DayNightState&,
+                                         glm::dvec3 cameraPosition,const float* inverseViewProjection,
+                                         const float* viewProjection,u32 width,u32 height,u32 frame,u32 view);
 } // namespace phosphor

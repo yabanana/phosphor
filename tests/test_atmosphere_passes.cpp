@@ -42,7 +42,8 @@ class Rig final : rg::PassContext {
         shadows_.resources.parameters.cascades[3].splitFar = 100;
         gi_.resources.states = &input_;
         gi_.resources.params = input_.gpuAddress() + 32;
-        passes.emplace(context_, pipelines_, scene_, o.fog ? &direct_ : nullptr, &rt, o.gi == GiMode::Off ? nullptr : &gi_, shadows_, o);
+        passes.emplace(context_, pipelines_, scene_, o.fog ? &direct_ : nullptr, &rt,
+                       o.gi == GiMode::Off ? nullptr : &gi_, shadows_, o);
         encoder_.run = [this](const std::string& kernel, const MTL4::ArgumentTable& t, MTL::Size threads, MTL::Size) { dispatch(kernel, t, threads); };
         frame.index = 1; // the first frame of an application logs its settings
         frame.width = frame.backingWidth = 16;
@@ -79,7 +80,8 @@ class Rig final : rg::PassContext {
         const std::array<u64, 5> key{passes->version(), frame.width, frame.height, frame.backingWidth, frame.backingHeight};
         if (key != built_) build(key);
         passes->bindFrame(executor_);
-        for (const auto ref : {scene_.data, direct_.lightsInGraph, direct_.emittersInGraph, gi_.resources.stateRef}) executor_.bindBuffer(ref, &input_);
+        for (const auto ref : {scene_.data, direct_.lightsInGraph, direct_.emittersInGraph, gi_.resources.stateRef})
+            executor_.bindBuffer(ref, &input_);
         for (const u32 pass : order_) {
             pass_ = &graph_.passes()[pass];
             pass_->execute(*this);
@@ -298,7 +300,8 @@ TEST_CASE("the fog is refused without the direct lighting that has its local lig
     PipelineCache  pipelines;
     SceneRenderer  scene;
     ShadowPasses   shadows;
-    CHECK_THROWS_AS(AtmospherePasses(context, pipelines, scene, nullptr, nullptr, nullptr, shadows, everyVolume()), std::invalid_argument);
+    CHECK_THROWS_AS(AtmospherePasses(context, pipelines, scene, nullptr, nullptr, nullptr, shadows, everyVolume()),
+                    std::invalid_argument);
 }
 
 TEST_CASE("the fog reads the probes of the GI when there is one") {

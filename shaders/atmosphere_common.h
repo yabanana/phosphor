@@ -83,29 +83,34 @@ static uint atmoSteps(constant GPUAtmosphereParams& p){return clamp(p.marchSteps
 static void atmoGround(thread float3& radiance,float3 transmittance,float3 point,float3 towardLight,float3 irradiance,
                        constant GPUAtmosphereParams& p,texture2d<float> trans) {
     const float3 up=normalize(point-atmoVec(p.planetCenter));
-    radiance+=transmittance*atmoVec(p.groundAlbedo)/M_PI_F*irradiance*atmoTransmittance(point+up*0.5f,towardLight,p,trans)*max(0.0f,dot(up,towardLight));
+    radiance+=transmittance*atmoVec(p.groundAlbedo)/M_PI_F*irradiance*
+        atmoTransmittance(point+up*0.5f,towardLight,p,trans)*max(0.0f,dot(up,towardLight));
 }
 struct AtmoIntegral {float3 radiance,transmittance;};
 // Sunlight and moonlight that the air of a segment scatters along the ray.
-static AtmoIntegral atmoInScatter(float3 world,float3 ray,AtmoSegment segment,uint steps,constant GPUAtmosphereParams& p,
-                                  texture2d<float> trans,texture2d<float> multi) {
-    AtmoIntegral out{float3(0),float3(1)};if(!segment.valid)return out;
+static AtmoIntegral atmoInScatter(float3 world,float3 ray,AtmoSegment segment,uint steps,
+                                  constant GPUAtmosphereParams& p,texture2d<float> trans,texture2d<float> multi) {
+    AtmoIntegral out{float3(0),float3(1)};
+    if(!segment.valid)return out;
     const float3 sun=atmoVec(p.sunDirection),solar=atmoVec(p.sunIrradiance),moon=atmoVec(p.moonDirection);
     for(uint i=0;i<steps;++i) {
-        const AtmoStep s=atmoStep(world,ray,segment,i,steps);const AtmoMedium m=atmoMedium(s.point,p);
+        const AtmoStep s=atmoStep(world,ray,segment,i,steps);
+        const AtmoMedium m=atmoMedium(s.point,p);
         const float3 scattering=m.rayleigh+m.mie;
         const float3 phase=m.rayleigh*atmoRayleighPhase(dot(ray,sun))+m.mie*atmoHgPhase(dot(ray,sun),p.mieG);
         float3 source=solar*atmoTransmittance(s.point,sun,p,trans)*phase;
         source+=solar*atmoMultiple(s.point,sun,p,multi)*scattering;
         const float3 moonPhase=m.rayleigh*atmoRayleighPhase(dot(ray,moon))+m.mie*atmoHgPhase(dot(ray,moon),p.mieG);
-        source+=atmoVec(p.moonIrradiance)*(atmoTransmittance(s.point,moon,p,trans)*moonPhase+atmoMultiple(s.point,moon,p,multi)*scattering);
+        source+=atmoVec(p.moonIrradiance)*
+            (atmoTransmittance(s.point,moon,p,trans)*moonPhase+atmoMultiple(s.point,moon,p,multi)*scattering);
         out.radiance+=out.transmittance*source*atmoIntegralFactor(m.extinction,s.length);
         out.transmittance*=exp(-m.extinction*s.length);
     }
     return out;
 }
 // The sky up to a distance, with the ground when the planet is nearer.
-static AtmoIntegral atmoSky(float3 world,float3 ray,constant GPUAtmosphereParams& p,texture2d<float> trans,texture2d<float> multi,float limit=1e8f) {
+static AtmoIntegral atmoSky(float3 world,float3 ray,constant GPUAtmosphereParams& p,texture2d<float> trans,
+                            texture2d<float> multi,float limit=1e8f) {
     const AtmoSegment segment=atmoSegment(world,ray,p,limit);
     AtmoIntegral out=atmoInScatter(world,ray,segment,atmoSteps(p),p,trans,multi);
     if(segment.ground) {

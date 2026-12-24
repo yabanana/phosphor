@@ -150,7 +150,9 @@ void VolumeDiagnostics::temporalState(const DayNightState& clock,bool frozen,boo
 void VolumeDiagnostics::beginGraph(rg::RenderGraph& g){impl_->begin(g);}
 void VolumeDiagnostics::stamp(rg::RenderGraph& g,rg::TextureRef t,u32 kind){impl_->stampProducer(g,t,kind);}
 void VolumeDiagnostics::homogeneous(rg::PassContext& c,MTL::Buffer* b,MTL::GPUAddress p){impl_->homogeneous(c,b,p);}
-void VolumeDiagnostics::foreignHistory(rg::RenderGraph& g,rg::BufferRef& r,MTL::Buffer*,u32 count,bool cloud){impl_->foreign(g,r,count,cloud);}
+void VolumeDiagnostics::foreignHistory(rg::RenderGraph& g,rg::BufferRef& r,MTL::Buffer*,u32 count,bool cloud){
+    impl_->foreign(g,r,count,cloud);
+}
 void VolumeDiagnostics::collect(rg::RenderGraph& g,const Sources& s){impl_->collect(g,s);}
 void VolumeDiagnostics::bindFrame(MetalGraphExecutor& e){e.bindBuffer(impl_->globalRef,impl_->globalProduced);e.bindBuffer(impl_->skyRef,impl_->skyProduced[impl_->view]);if(impl_->samplesRef.valid())e.bindBuffer(impl_->samplesRef,impl_->slots[impl_->slot].samples);
     if(impl_->applyRef.valid())e.bindBuffer(impl_->applyRef,impl_->slots[impl_->slot].applySamples);}

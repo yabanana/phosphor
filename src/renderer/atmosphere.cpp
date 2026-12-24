@@ -222,7 +222,8 @@ double proceduralStarRadiance(glm::dvec3 ray,double rotation,double footprint,u3
     return result;
 }
 GPUAtmosphereParams makeAtmosphereParams(const AtmosphereSettings& a,const DayNightSettings& settings,const DayNightState& state,
-                                         glm::dvec3 camera,const float* inverse,const float* vp,u32 w,u32 h,u32 frame,u32 view) {
+                                         glm::dvec3 camera,const float* inverse,const float* vp,u32 w,u32 h,
+                                         u32 frame,u32 view) {
     if(!inverse||!vp||!w||!h||!finite(camera))throw std::invalid_argument("invalid atmosphere frame");
     GPUAtmosphereParams p{};copy3(p.planetCenter,a.planetCenter);p.bottomRadius=float(a.bottomRadius);p.topRadius=float(a.topRadius);
     p.rayleighScaleHeight=float(a.rayleighScaleHeight);p.mieScaleHeight=float(a.mieScaleHeight);p.mieG=float(a.mieG);
@@ -236,7 +237,9 @@ GPUAtmosphereParams makeAtmosphereParams(const AtmosphereSettings& a,const DayNi
     p.skyWidth=a.skyWidth;p.skyHeight=a.skyHeight;p.marchSteps=a.marchSteps;p.multiDirections=a.multiDirections;p.outputWidth=w;p.outputHeight=h;
     p.frameIndex=frame;p.viewID=view;
     p.flags=ATMOSPHERE_ENABLE_MOON; // read by tools/volume_snapshot_check.py alone: the kernels always draw the moon
-    p.starIntensity=float(settings.starIntensity);p.starRotation=float(state.starRotation);p.exposureEv100=float(state.exposureEv100);
+    p.starIntensity=float(settings.starIntensity);
+    p.starRotation=float(state.starRotation);
+    p.exposureEv100=float(state.exposureEv100);
     return p;
 }
 } // namespace phosphor

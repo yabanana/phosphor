@@ -1,7 +1,8 @@
 #include "atmosphere_common.h"
 
 // The air in front of a surface, without the ground of the planet.
-static AtmoIntegral atmoAerial(float3 world,float3 ray,float distance,constant GPUAtmosphereParams& p,texture2d<float> trans,texture2d<float> multi) {
+static AtmoIntegral atmoAerial(float3 world,float3 ray,float distance,constant GPUAtmosphereParams& p,
+                               texture2d<float> trans,texture2d<float> multi) {
     const AtmoSegment segment=atmoSegment(world,ray,p,distance);
     // A short segment does not need the budget of a ray through the whole atmosphere:
     // 128 samples per shortest density scale height, and at least eight.
@@ -10,14 +11,18 @@ static AtmoIntegral atmoAerial(float3 world,float3 ray,float distance,constant G
     return atmoInScatter(world,ray,segment,uint(clamp(required,float(min(8u,steps)),float(steps))),p,trans,multi);
 }
 struct AtmoReturn {float3 radiance,factor;};
-// One direction of the isotropic closure: the light that a sun of unit irradiance sends back after one scattering, and the share
-// of an isotropic unit radiance that comes back.
-static AtmoReturn atmoReturn(float3 world,float3 ray,float3 sun,constant GPUAtmosphereParams& p,texture2d<float> trans) {
-    AtmoReturn out{float3(0),float3(0)};float3 transmittance=1;
-    const AtmoSegment segment=atmoSegment(world,ray,p);if(!segment.valid)return out;
+// One direction of the isotropic closure: the light that a sun of unit irradiance sends back after one scattering,
+// and the share of an isotropic unit radiance that comes back.
+static AtmoReturn atmoReturn(float3 world,float3 ray,float3 sun,constant GPUAtmosphereParams& p,
+                             texture2d<float> trans) {
+    AtmoReturn out{float3(0),float3(0)};
+    const AtmoSegment segment=atmoSegment(world,ray,p);
+    if(!segment.valid)return out;
+    float3 transmittance=1;
     const uint steps=atmoSteps(p);
     for(uint i=0;i<steps;++i) {
-        const AtmoStep s=atmoStep(world,ray,segment,i,steps);const AtmoMedium m=atmoMedium(s.point,p);
+        const AtmoStep s=atmoStep(world,ray,segment,i,steps);
+        const AtmoMedium m=atmoMedium(s.point,p);
         const float3 scattering=m.rayleigh+m.mie,factor=atmoIntegralFactor(m.extinction,s.length);
         out.radiance+=transmittance*(atmoTransmittance(s.point,sun,p,trans)*(scattering/(4*M_PI_F)))*factor;
         out.factor+=transmittance*scattering*factor;

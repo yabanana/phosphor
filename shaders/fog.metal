@@ -54,46 +54,76 @@ static GPUFogCell fogCell(uint3 cell,constant GPUFogParams& p,thread float3& ray
     out.viewID=p.viewID;out.generation=p.generation;out.age=1;out.valid=all(isfinite(point))&&isfinite(out.extinction)&&out.extinction>=0;
     return out;
 }
-// What the lights lose on the way to a cell. The cascades are those of the sun, so they shadow nothing else; a ray shadows any light.
+// What the lights lose on the way to a cell. The cascades are those of the sun, so they shadow nothing else; a ray
+// shadows any light.
 struct FogCascades {
-    constant GPUShadowParams* shadows;depth2d<float> m0,m1,m2,m3;
-    METAL_FUNC float3 celestial(float3 point,float3 ray,constant GPUFogParams& p,constant GPUAtmosphereParams& atmosphere,texture2d<float> transmittance)const {
-        const float3 sun=atmoVec(p.sunDirection),moon=atmoVec(p.moonDirection);float3 incident=0;
+    constant GPUShadowParams* shadows;
+    depth2d<float> m0,m1,m2,m3;
+    METAL_FUNC float3 celestial(float3 point,float3 ray,constant GPUFogParams& p,
+                                constant GPUAtmosphereParams& atmosphere,texture2d<float> transmittance)const {
+        const float3 sun=atmoVec(p.sunDirection),moon=atmoVec(p.moonDirection);
+        float3 incident=0;
         const float visibility=(p.flags&VOLUME_SHADOW_CSM)?fogCsm(point,*shadows,m0,m1,m2,m3):1.0f;
-        incident+=atmoVec(p.sunIrradiance)*atmoTransmittance(point,sun,atmosphere,transmittance)*atmoHgPhase(dot(ray,sun),p.anisotropy)*visibility;
-        incident+=atmoVec(p.moonIrradiance)*atmoTransmittance(point,moon,atmosphere,transmittance)*atmoHgPhase(dot(ray,moon),p.anisotropy);
+        incident+=atmoVec(p.sunIrradiance)*atmoTransmittance(point,sun,atmosphere,transmittance)*
+            atmoHgPhase(dot(ray,sun),p.anisotropy)*visibility;
+        incident+=atmoVec(p.moonIrradiance)*atmoTransmittance(point,moon,atmosphere,transmittance)*
+            atmoHgPhase(dot(ray,moon),p.anisotropy);
         return incident;
     }
     float local(float3,DISample,constant GPUFogParams&)const {return 1;}
 };
 struct FogRays {
-    instance_acceleration_structure tlas;intersection_function_table<triangle_data,instancing> ift;
-    const device GPUInstance* instances;device atomic_uint* counters;
-    METAL_FUNC float3 celestial(float3 point,float3 ray,constant GPUFogParams& p,constant GPUAtmosphereParams& atmosphere,texture2d<float> transmittance)const {
-        const float3 sun=atmoVec(p.sunDirection),moon=atmoVec(p.moonDirection);float3 incident=0;
+    instance_acceleration_structure tlas;
+    intersection_function_table<triangle_data,instancing> ift;
+    const device GPUInstance* instances;
+    device atomic_uint* counters;
+    METAL_FUNC float3 celestial(float3 point,float3 ray,constant GPUFogParams& p,
+                                constant GPUAtmosphereParams& atmosphere,texture2d<float> transmittance)const {
+        const float3 sun=atmoVec(p.sunDirection),moon=atmoVec(p.moonDirection);
+        float3 incident=0;
         const float3 solar=atmoVec(p.sunIrradiance)*atmoTransmittance(point,sun,atmosphere,transmittance);
         const float3 lunar=atmoVec(p.moonIrradiance)*atmoTransmittance(point,moon,atmosphere,transmittance);
-        if(any(solar>0))incident+=solar*atmoHgPhase(dot(ray,sun),p.anisotropy)*fogRtVisibility(point,sun,p.maxTraceDistance,tlas,ift,instances,p,counters);
-        if(any(lunar>0))incident+=lunar*atmoHgPhase(dot(ray,moon),p.anisotropy)*fogRtVisibility(point,moon,p.maxTraceDistance,tlas,ift,instances,p,counters);
+        if(any(solar>0))incident+=solar*atmoHgPhase(dot(ray,sun),p.anisotropy)*reach(point,sun,p.maxTraceDistance,p);
+        if(any(lunar>0))incident+=lunar*atmoHgPhase(dot(ray,moon),p.anisotropy)*reach(point,moon,p.maxTraceDistance,p);
         return incident;
     }
-    float local(float3 point,DISample sample,constant GPUFogParams& p)const {return fogRtVisibility(point,sample.wi,sample.distance,tlas,ift,instances,p,counters);}
+    float local(float3 point,DISample sample,constant GPUFogParams& p)const {
+        return reach(point,sample.wi,sample.distance,p);
+    }
+    float reach(float3 point,float3 direction,float distance,constant GPUFogParams& p)const {
+        return fogRtVisibility(point,direction,distance,tlas,ift,instances,p,counters);
+    }
 };
 template<typename Visibility>
-METAL_FUNC void fogInject(constant GPUFogParams& p,device GPUFogCell* cells,constant GPUProbeGridParams& probes,const device GPUProbeState* states,
-    const device GPUSampledLight* lights,const device GPUEmissiveSurface* emitters,const device GPUMaterial* materials,const device DITextureHandle* textures,
-    constant GPUAtmosphereParams& atmosphere,device atomic_uint* counters,texture2d<float> irradiance,texture2d<float> moments,
-    texture2d<float> transmittance,uint3 cell,Visibility visibility) {
-    if(any(cell>=uint3(p.gridX,p.gridY,p.gridZ)))return;float3 ray;GPUFogCell out=fogCell(cell,p,ray);
-    const float3 point=float3(out.worldPosition[0],out.worldPosition[1],out.worldPosition[2]);float3 incident=0;
-    if(out.valid&&out.extinction>0){incident=visibility.celestial(point,ray,p,atmosphere,transmittance);
+METAL_FUNC void fogInject(constant GPUFogParams& p,device GPUFogCell* cells,constant GPUProbeGridParams& probes,
+    const device GPUProbeState* states,const device GPUSampledLight* lights,const device GPUEmissiveSurface* emitters,
+    const device GPUMaterial* materials,const device DITextureHandle* textures,constant GPUAtmosphereParams& atmosphere,
+    device atomic_uint* counters,texture2d<float> irradiance,texture2d<float> moments,texture2d<float> transmittance,
+    uint3 cell,Visibility visibility) {
+    if(any(cell>=uint3(p.gridX,p.gridY,p.gridZ)))return;
+    float3 ray;
+    GPUFogCell out=fogCell(cell,p,ray);
+    const float3 point=float3(out.worldPosition[0],out.worldPosition[1],out.worldPosition[2]);
+    float3 incident=0;
+    if(out.valid&&out.extinction>0){
+        incident=visibility.celestial(point,ray,p,atmosphere,transmittance);
         if(p.flags&VOLUME_ENABLE_GI)incident+=fogGi(point,ray,p.anisotropy,probes,states,irradiance,moments);
-        if((p.flags&VOLUME_ENABLE_LOCAL_LIGHTS)&&p.lightCount){uint seed=giHash(fogIndex(cell,p)^p.frameIndex*7919u);const uint samples=clamp(p.maxLocalLights,1u,16u);
-            for(uint i=0;i<samples;++i){float proposal;const DISample sample=fogLocalSample(point,lights,emitters,materials,textures,p,seed,proposal);
-                if(sample.valid&&proposal>0)incident+=diIncident(sample)*atmoHgPhase(dot(ray,sample.wi),p.anisotropy)*visibility.local(point,sample,p)/(proposal*float(samples));}}
+        if((p.flags&VOLUME_ENABLE_LOCAL_LIGHTS)&&p.lightCount){
+            uint seed=giHash(fogIndex(cell,p)^p.frameIndex*7919u);
+            const uint samples=clamp(p.maxLocalLights,1u,16u);
+            for(uint i=0;i<samples;++i){
+                float proposal;
+                const DISample sample=fogLocalSample(point,lights,emitters,materials,textures,p,seed,proposal);
+                if(sample.valid&&proposal>0)
+                    incident+=diIncident(sample)*atmoHgPhase(dot(ray,sample.wi),p.anisotropy)*
+                        visibility.local(point,sample,p)/(proposal*float(samples));
+            }
+        }
     }
-    const float3 source=incident*out.extinction*atmoVec(p.albedo);out.source[0]=source.x;out.source[1]=source.y;out.source[2]=source.z;
-    if(!all(isfinite(source))||!out.valid)volumeCount(counters,0,1);cells[fogIndex(cell,p)]=out;
+    const float3 source=incident*out.extinction*atmoVec(p.albedo);
+    out.source[0]=source.x;out.source[1]=source.y;out.source[2]=source.z;
+    if(!all(isfinite(source))||!out.valid)volumeCount(counters,0,1);
+    cells[fogIndex(cell,p)]=out;
 }
 #define FOG_COMMON_ARGS \
     constant GPUFogParams& p [[buffer(0)]],device GPUFogCell* cells [[buffer(1)]], \
@@ -105,13 +135,13 @@ METAL_FUNC void fogInject(constant GPUFogParams& p,device GPUFogCell* cells,cons
     texture2d<float> transmittance [[texture(12)]],uint3 cell [[thread_position_in_grid]]
 kernel void fog_inject(FOG_COMMON_ARGS,constant GPUShadowParams& shadows [[buffer(13)]],
     depth2d<float> csm0 [[texture(8)]],depth2d<float> csm1 [[texture(9)]],depth2d<float> csm2 [[texture(10)]],depth2d<float> csm3 [[texture(11)]]) {
-    fogInject(p,cells,probes,states,lights,emitters,materials,textures,atmosphere,counters,irradiance,moments,transmittance,cell,
-              FogCascades{&shadows,csm0,csm1,csm2,csm3});
+    fogInject(p,cells,probes,states,lights,emitters,materials,textures,atmosphere,counters,irradiance,moments,
+              transmittance,cell,FogCascades{&shadows,csm0,csm1,csm2,csm3});
 }
 kernel void fog_inject_rt(FOG_COMMON_ARGS,const device GPUInstance* instances [[buffer(10)]],instance_acceleration_structure tlas [[buffer(11)]],
     intersection_function_table<triangle_data,instancing> ift [[buffer(12)]]) {
-    fogInject(p,cells,probes,states,lights,emitters,materials,textures,atmosphere,counters,irradiance,moments,transmittance,cell,
-              FogRays{tlas,ift,instances,counters});
+    fogInject(p,cells,probes,states,lights,emitters,materials,textures,atmosphere,counters,irradiance,moments,
+              transmittance,cell,FogRays{tlas,ift,instances,counters});
 }
 #undef FOG_COMMON_ARGS
 kernel void fog_temporal(constant GPUFogParams& p [[buffer(0)]],device GPUFogCell* output [[buffer(1)]],
