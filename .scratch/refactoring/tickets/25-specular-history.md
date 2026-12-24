@@ -25,7 +25,7 @@
   {"id":"rf.25.radiance-step-is-forgotten","level":"L1","mutant":"apply the cap with temporalAlpha instead of the doubled soft-change alpha: the length after the step is 13 instead of 7"},
   {"id":"F13.6 stationary specular history is a running mean up to its cap","level":"L1","mutant":"apply the cap also to stationary frames: the length after 100 static frames is 13 instead of 100"},
   {"id":"rf.25.every-view-sees-the-change","level":"L1","mutant":"store one epoch for all views: with two views the second one reports softChange false and stationary true"},
-  {"id":"rf.25.every-view-sees-a-reset","level":"L1","mutant":"return the reset argument of the current call: the second view reports no reset"}
+  {"id":"each denoised signal reads what the last frame of its view wrote, or nothing","level":"L1","mutant":"leave the resets out of the revision: the second view reads a history from before the reset"}
  ],
  "gates": [
   {"id":"RF25-1","level":"L3","metric":"error against a converged reference 64 frames after the camera stops, reflections rt with the custom denoiser","threshold":"open:the parent revision measured in the same session","control":"the parent revision must be worse than the change"},
@@ -96,7 +96,7 @@ CPU twin, one sample per pixel. "Target" is the same probe run with this rule.
 - **Stop if:** any other existing assertion of `test_denoise.cpp` changes, or `F13.6 stationary specular history is a running mean up to its cap` was not green before the change.
 ### Step 2 — One observation per view
 - **Do:** create the tracker as a stub that shares the epoch and returns the reset argument, with the last two tests; then keep both per view and use them in `prepareFrame`.
-- **Red:** `rf.25.every-view-sees-the-change` reports `softChange == false` for view 1; `rf.25.every-view-sees-a-reset` reports `reset == false` for view 1.
+- **Red:** `rf.25.every-view-sees-the-change` reports `softChange == false` for view 1; the reset test (now "each denoised signal reads what the last frame of its view wrote, or nothing", tests/test_denoise_passes.cpp) reports `reset == false` for view 1.
 - **Green:** both pass for 2, 3 and 4 views; one view gives the same decisions as before.
 - **Stop if:** `prepareFrame` is called more than once per frame for one view: the second call would hide the change.
 
@@ -106,7 +106,7 @@ CPU twin, one sample per pixel. "Target" is the same probe run with this rule.
 - Device, for the coordinator: RF25-1 to RF25-3, API validation; the static single-view cases of ticket 07 identical to the parent revision. Run `tools/f15_aniso_lobe_check.py` again: it requires a long history, with a static camera, so it must still pass.
 
 ## Done when
-- `cmake -S . -B build/cpu -G Ninja && cmake --build build/cpu --target phosphor_tests` exits 0, then `build/cpu/tests/phosphor_tests -tc="rf.25.*"` reports 4 passed, and the `F13.6 stationary specular history` case passes.
+- `cmake -S . -B build/cpu -G Ninja && cmake --build build/cpu --target phosphor_tests` exits 0, then `build/cpu/tests/phosphor_tests -tc="rf.25.*"` reports 3 passed, and the `F13.6 stationary specular history` case passes.
 - `cmake --build build/cpu --target metal_syntax_check` exits 0 (Linux; on macOS build the `phosphor` target instead, which also compiles the shaders).
 - Coordinator only: RF25-1 to RF25-3 recorded with their controls. New baseline recorded with the tool of ticket 07: sha of the parent, list of the captures that changed (reflections with motion, soft change or several views). Any other changed capture is a failure.
 

@@ -926,8 +926,8 @@
    },
    {
     "planned": "rf.25.every-view-sees-a-reset",
-    "actual": "rf.25.every-view-sees-a-reset",
-    "where": "tests/test_denoise.cpp:341"
+    "actual": "each denoised signal reads what the last frame of its view wrote, or nothing (since ticket wave13)",
+    "where": "tests/test_denoise_passes.cpp:224"
    }
   ],
   "red": "Author statement in ev/25.json: 128 == 13 and 128 == 7; the stub tracker gave softChange and reset false for view 1.",
@@ -1346,7 +1346,8 @@
   "limits": "Defect found on 2026-12-24 after the ticket was accepted: with the GPU timing on, which is the default, the frame barrier did not wait: it carried Device and ResourceAlias together, in an encoder that ends with a Precise timestamp. The frames then raced: 20 of 20 reference exports of decal-attached-orphan at frame 59 fail; 0 of 20 on the build before the ticket, on the defective build with the timing off and on the repaired one (links/analysis/ev/queue-barrier/export20). RF40-1 had no timestamp and could not see it. Ticket queue-barrier repairs it. Four mutants of the fusion and barrier rules survive the CPU tests.",
   "missing": [
    "tests for the four surviving mutants",
-   "RF40-4 on Sponza in a quiet window"
+   "RF40-4 on Sponza in a quiet window",
+   "an image case that fails when encodeBarriers loses the frame barrier: the reference export of decal-attached-orphan fails on the build whose barrier did not wait, no build without the barrier was run"
   ],
   "status": "integrated, limit open"
  },

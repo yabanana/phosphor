@@ -83,11 +83,11 @@ constant int& p [[buffer(3)]], device int *q [[buffer(2)]]) {}""",
         path = "shaders/denoise.metal"
         files = {
             path: """inline bool DN_FN(denoiseCompatible)(A s, B h, C p) {
-    if(h.viewID != p.viewID || h.historyEpoch != p.historyEpoch ||
+    if(h.viewID != p.viewID ||
        h.instanceGeneration != s.instanceGeneration || h.materialRevision != s.materialRevision) return false;
     return true;
 }
-kernel void DN_KERNEL(denoise_temporal)() { h.viewID=p.viewID; h.historyEpoch=p.historyEpoch;
+kernel void DN_KERNEL(denoise_temporal)() { h.viewID=p.viewID;
 h.instanceGeneration=s.instanceGeneration; h.materialRevision=s.materialRevision; }""",
             "src/platform/metal/pass.cpp": "history.begin(f.view, ext); views[f.view].slots[f.slot];",
         }

@@ -437,11 +437,11 @@ struct ReflectionPasses::Impl {
                 if(rtReflection)rt->declareTraceReads(b);
                 if(single){
                     metadata=b.write(metadata,Usage::ShaderWrite,StageDispatch);b.read(errorsRef,Usage::ShaderRead,StageDispatch);errorsRef=b.write(errorsRef,Usage::ShaderWrite,StageDispatch);
-                    writeSpecular(b);sampleScratch=specular;sampleDistance=distance;
+                    writeSpecular(b);sampleRadiance=specular;sampleDistance=distance;
                 }else{
                     sampleRef=b.write(sampleRef,Usage::ShaderWrite,StageDispatch);
-                    sampleScratch=b.createTexture("F13 raw sample scratch",{Format::RGBA32Float,frame.width,frame.height});sampleDistance=b.createTexture("F13 sample distance scratch",{Format::R32Float,frame.width,frame.height});
-                    sampleScratch=b.write(sampleScratch,Usage::ShaderWrite,StageDispatch);sampleDistance=b.write(sampleDistance,Usage::ShaderWrite,StageDispatch);
+                    sampleRadiance=b.createTexture("F13 raw sample scratch",{Format::RGBA32Float,frame.width,frame.height});sampleDistance=b.createTexture("F13 sample distance scratch",{Format::R32Float,frame.width,frame.height});
+                    sampleRadiance=b.write(sampleRadiance,Usage::ShaderWrite,StageDispatch);sampleDistance=b.write(sampleDistance,Usage::ShaderWrite,StageDispatch);
                 }
                 b.setProfileShaders(options.reflections==ReflectionMode::Probes?"reflection_probe_only":rtReflection?"reflection_rt":"reflection_ssr");
             },[this,single](PassContext& ctx){
@@ -452,7 +452,7 @@ struct ReflectionPasses::Impl {
                 for(u32 sample=0;sample<options.reflectionSamples;++sample){auto* t=slot.sampleTables[sample];commonTable(t,ctx,sampleAddress[sample]);t->setAddress(guideAddress(ctx),20);
                     t->setAddress(extensions?extensions:dummyBuffer->gpuAddress(),21); // ior, transmission and volume of the glass that refracted rays cross
                     t->setAddress(records+u64(sample)*pixels*sizeof(GPUSpecularSample),17);t->setAddress(slot.errors->gpuAddress(),19);
-                    if(rtReflection)reflectionConsumer->bind(t,2,3);bindSources(t,ctx);texture(t,ctx,sampleScratch,5);texture(t,ctx,sampleDistance,6);
+                    if(rtReflection)reflectionConsumer->bind(t,2,3);bindSources(t,ctx);texture(t,ctx,sampleRadiance,5);texture(t,ctx,sampleDistance,6);
                     if(sample)e->barrierAfterEncoderStages(MTL::StageDispatch,MTL::StageDispatch,MTL4::VisibilityOptionDevice); // the samples share the scratch textures
                     e->setArgumentTable(t);e->dispatchThreads(MTL::Size::Make(count,1,1),MTL::Size::Make(std::min<u32>(8,count),1,1));
                 }
@@ -487,7 +487,7 @@ struct ReflectionPasses::Impl {
         },[this](PassContext& ctx){auto* t=slots[frame.slot].checkTable;t->setAddress(composeAddress,0);t->setAddress(slots[frame.slot].metadata->gpuAddress(),1);t->setAddress(slots[frame.slot].errors->gpuAddress(),2);texture(t,ctx,output,0);texture(t,ctx,specular,1);texture(t,ctx,ao,2);texture(t,ctx,distance,3);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,checker,t,frame.width*frame.height);});
         return output;
     }
-    std::array<MTL::GPUAddress,8> sampleAddress{};rg::TextureRef sampleScratch{},sampleDistance{};
+    std::array<MTL::GPUAddress,8> sampleAddress{};rg::TextureRef sampleRadiance{},sampleDistance{};
     void bind(MetalGraphExecutor& executor){auto& slot=slots[frame.slot];executor.bindBuffer(errorsRef,slot.errors);executor.bindBuffer(sampleRef,slot.samples);executor.bindBuffer(metadata,slot.metadata);executor.bindBuffer(probeRef,probeMetadata);executor.bindBuffer(probeFaultRef,probeFault);executor.bindBuffer(staticRef,staticSlots);executor.bindBuffer(dummyRef,dummyBuffer);
         executor.bindTexture(rawRef,rawCube);executor.bindTexture(filteredRef,filteredCube);executor.bindTexture(dummyTexRef,dummyTexture);if(options.debugReflectionCorrupt==3)executor.bindBuffer(receivers,slot.testSurfaces);
         for(u32 i=0;i<6;++i)executor.bindTexture(faceRef[i],faceViews[i]);for(u32 i=0;i<ProbeMips;++i)executor.bindTexture(mipRef[i],mipViews[i]);if(custom)denoise.bindFrame(executor);

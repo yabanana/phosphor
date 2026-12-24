@@ -221,7 +221,7 @@ def _history(files, shaders, metrics, report):
             report("history-slot", path, match.start(), match[0], "Check that history uses a view ID, not a frame slot.")
 
     # Scope the check to the named function. A comparison in a diagnostic kernel proves nothing here.
-    denoise = ("viewID", "historyEpoch", "instanceGeneration", "materialRevision")
+    denoise = ("viewID", "instanceGeneration", "materialRevision")
     di = ("instanceGeneration", "materialRevision")
     gi = ("viewRevision",)
     for path, name, op, keys in (
