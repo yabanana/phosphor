@@ -31,6 +31,13 @@ static float cloudToLight(float3 point,float3 towardLight,constant GPUCloudParam
     for(uint i=0;i<count;++i)tau+=cloudDensity(point+towardLight*cloudDistanceAt((float(i)+0.5f)*ds,intervals),p,atmosphere)*p.extinction*ds;
     return exp(-tau);
 }
+// What one light adds to the cloud at a point, for unit irradiance outside the atmosphere.
+static float3 cloudLight(float3 point,float3 ray,float3 towardLight,constant GPUCloudParams& p,constant GPUAtmosphereParams& a,
+                         texture2d<float> trans,texture2d<float> multi) {
+    const float3 T=atmoTransmittance(point,towardLight,a,trans);
+    const float visible=any(T>0)?cloudToLight(point,towardLight,p,a):0.0f; // no march toward a light behind the planet
+    return T*visible*atmoHgPhase(dot(ray,towardLight),p.anisotropy)+atmoMultiple(point,towardLight,a,multi);
+}
 static float cloudOpaque(uint2 pixel,constant GPUCloudParams& p,texture2d<float,access::read> depth) {
     const uint2 begin=pixel*uint2(p.outputWidth,p.outputHeight)/uint2(p.width,p.height);
     const uint2 end=min(((pixel+1u)*uint2(p.outputWidth,p.outputHeight)+uint2(p.width,p.height)-1u)/uint2(p.width,p.height),uint2(p.outputWidth,p.outputHeight));
@@ -55,13 +62,13 @@ kernel void clouds_march(constant GPUCloudParams& p [[buffer(0)]],constant GPUAt
         const bool reference=p.width==p.outputWidth&&p.height==p.outputHeight;
         const float jitter=reference?0.5f:volumeRandom(volumeHash(index,p.frameIndex,0,p.seed));
         const float3 sun=atmoVec(a.sunDirection),moon=atmoVec(a.moonDirection);
-        for(uint i=0;i<steps;++i){const float distance=cloudDistanceAt((float(i)+jitter)*ds,intervals),pointDensityDistance=distance;
-            const float3 point=camera+ray*pointDensityDistance;float density=cloudDensity(point,p,a);if(p.corruption==VOLUME_CORRUPT_UNITS)density*=1000;
+        for(uint i=0;i<steps;++i){const float distance=cloudDistanceAt((float(i)+jitter)*ds,intervals);
+            const float3 point=camera+ray*distance;float density=cloudDensity(point,p,a);if(p.corruption==VOLUME_CORRUPT_UNITS)density*=1000;
             const float sigma=density*p.extinction;if(sigma<=0)continue;
             const float segment=exp(-sigma*ds),factor=volumeIntegralFactor(sigma,ds);
             if(reference||T>p.terminationTransmittance){
-                float3 incident=atmoVec(a.sunIrradiance)*(atmoTransmittance(point,sun,a,trans)*cloudToLight(point,sun,p,a)*atmoHgPhase(dot(ray,sun),p.anisotropy)+atmoMultiple(point,sun,a,multi));
-                incident+=atmoVec(a.moonIrradiance)*(atmoTransmittance(point,moon,a,trans)*cloudToLight(point,moon,p,a)*atmoHgPhase(dot(ray,moon),p.anisotropy)+atmoMultiple(point,moon,a,multi));
+                float3 incident=atmoVec(a.sunIrradiance)*cloudLight(point,ray,sun,p,a,trans,multi);
+                incident+=atmoVec(a.moonIrradiance)*cloudLight(point,ray,moon,p,a,trans,multi);
                 radiance+=T*incident*(sigma*p.albedo)*factor;
             }
             const float scatteringWeight=T*(1-segment);weightedDistance+=scatteringWeight*distance;weightSum+=scatteringWeight;T*=segment;

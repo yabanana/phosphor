@@ -115,12 +115,13 @@ add_executable(phosphor_tests
     test_transmission_math.cpp
     test_subsurface_walk_math.cpp
     test_visibility_math.cpp
+    test_volume_shaders.cpp
     test_worker_pool.cpp
     test_write_file.cpp
 )
 target_link_libraries(phosphor_tests PRIVATE phosphor_core doctest::doctest)
 # These tests run shader code on the CPU against a scalar metal_stdlib that no other source may see (its swizzles are properties).
-set_source_files_properties(test_bsdf_energy.cpp test_radiance_cache.cpp test_receiver_own_uv.cpp test_restir.cpp PROPERTIES
+set_source_files_properties(test_bsdf_energy.cpp test_radiance_cache.cpp test_receiver_own_uv.cpp test_restir.cpp test_volume_shaders.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/support/msl;${CMAKE_SOURCE_DIR}/shaders"
     COMPILE_OPTIONS "-ffp-contract=off;-fdeclspec")
 # This test compiles a Metal host file against recording stand-ins for the Metal objects, which no other source may see.
