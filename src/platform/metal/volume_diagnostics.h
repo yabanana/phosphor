@@ -18,16 +18,16 @@ class VolumeDiagnostics {
     };
     VolumeDiagnostics(MetalContext&,PipelineCache&,Config);
     ~VolumeDiagnostics();
-    void prepare(u32 slot,u64 frame,u32 view,const GPUAtmosphereParams& expected,const GPUAtmosphereParams& submitted,const GPUFogParams& fog,bool armed);
+    bool prepare(u32 slot,u64 frame,u32 view,const GPUAtmosphereParams& expected,const GPUAtmosphereParams& submitted,const GPUFogParams& fog,bool armed);
     void temporalState(const DayNightState&,bool clockFrozen,bool fogHistoryEligible,bool cloudHistoryEligible);
     void beginGraph(rg::RenderGraph&);
     void stamp(rg::RenderGraph&,rg::TextureRef actualProducerOutput,u32 kind);
     void homogeneous(rg::PassContext&,MTL::Buffer* cells,MTL::GPUAddress fogParams);
-    void foreignHistory(rg::RenderGraph&,rg::BufferRef& history,u32 cellCount,bool cloud);
+    void foreignHistory(rg::RenderGraph&,rg::BufferRef& history,MTL::Buffer* physical,u32 cellCount,bool cloud);
     void collect(rg::RenderGraph&,const Sources&);
     void bindFrame(MetalGraphExecutor&);
     bool consume(u32 completedSlot); // true also when no matching capture exists
-    [[nodiscard]] bool captures(u64 frame)const;
+    [[nodiscard]] bool selected()const;
     [[nodiscard]] bool homogeneousFog()const;
     [[nodiscard]] u32 corruption()const;
   private:
