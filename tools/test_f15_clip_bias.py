@@ -11,6 +11,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import f15_clip_bias as clip  # noqa: E402
 
 GATES = {"linear_rmse_p95_max": 0.06, "linear_rmse_max": 0.15, "residual_flicker_mean_max": 0.02}
 SCALE = 2.0
@@ -29,14 +30,10 @@ def make(bias, candidate_sigma, sigma, seed=1):
 
 
 class CorrectedMetrics(unittest.TestCase):
-    def setUp(self):
-        import f15_clip_bias as bias
-        self.bias = bias
-
     def test_unbiased_candidate_is_zero_while_the_raw_value_reads_the_control_noise(self):
         # control noise per sample: sigma / sqrt(16) = 0.5 * 2 = ... choose sigma so the raw RMSE / scale is well above the gate
         candidate, control, a, b = make(0.0, 0.0, sigma=0.6)
-        m = self.bias.corrected_metrics(candidate, control, a, b, SCALE)
+        m = clip.corrected_metrics(candidate, control, a, b, SCALE)
         self.assertGreater(m["raw_p95"], 0.06)  # the raw judge would fail an exact candidate
         self.assertLess(m["p95"], 0.03)  # resolution limit: the control noise energy is itself estimated (about 4 percent each way)
         self.assertLess(m["max"], 0.04)
@@ -46,19 +43,19 @@ class CorrectedMetrics(unittest.TestCase):
     def test_a_known_bias_is_recovered(self):
         for offset in (0.06, 0.2):
             candidate, control, a, b = make(offset, 0.0, sigma=0.6, seed=3)
-            m = self.bias.corrected_metrics(candidate, control, a, b, SCALE)
+            m = clip.corrected_metrics(candidate, control, a, b, SCALE)
             self.assertAlmostEqual(m["p95"], offset / SCALE, delta=0.02)  # RMSE of a constant offset / scale
 
     def test_candidate_noise_is_kept_and_control_noise_is_not(self):
         candidate, control, a, b = make(0.0, 0.2, sigma=0.6, seed=5)
-        m = self.bias.corrected_metrics(candidate, control, a, b, SCALE)
+        m = clip.corrected_metrics(candidate, control, a, b, SCALE)
         self.assertAlmostEqual(m["p95"], 0.2 / SCALE, delta=0.025)  # the candidate's own noise, sqrt(3 * 0.2^2) RMS over RGB-free samples
         self.assertGreater(m["raw_p95"], m["p95"])
 
     def test_negative_control_still_fails_after_the_correction(self):
         candidate, control, a, b = make(0.3, 0.1, sigma=0.6, seed=7)  # a bad candidate (bias 0.3)
-        m = self.bias.corrected_metrics(candidate, control, a, b, SCALE)
-        verdict = self.bias.judge(m, GATES)
+        m = clip.corrected_metrics(candidate, control, a, b, SCALE)
+        verdict = clip.judge(m, GATES)
         self.assertFalse(verdict["passed"])
         self.assertFalse(verdict["checks"]["spatial_p95"])
         self.assertFalse(verdict["checks"]["worst_frame"])
@@ -66,20 +63,20 @@ class CorrectedMetrics(unittest.TestCase):
     def test_the_flicker_correction_removes_control_flicker_only(self):
         rng = np.random.default_rng(11)
         candidate, control, a, b = make(0.0, 0.0, sigma=0.6, seed=9)
-        m = self.bias.corrected_metrics(candidate, control, a, b, SCALE)
+        m = clip.corrected_metrics(candidate, control, a, b, SCALE)
         self.assertGreater(m["raw_flicker"], 0.05)
         self.assertLess(m["flicker"], 0.2 * m["raw_flicker"])
         flickering = candidate + rng.normal(0.0, 0.3, candidate.shape)
-        m2 = self.bias.corrected_metrics(flickering, control, a, b, SCALE)
+        m2 = clip.corrected_metrics(flickering, control, a, b, SCALE)
         self.assertGreater(m2["flicker"], 0.1)
 
     def test_not_judgeable_when_the_control_floor_exceeds_a_gate(self):
         candidate, control, a, b = make(0.0, 0.0, sigma=0.6, seed=13)
-        m = self.bias.corrected_metrics(candidate, control, a, b, SCALE)
-        self.assertFalse(self.bias.judge(m, GATES)["judgeable"])
+        m = clip.corrected_metrics(candidate, control, a, b, SCALE)
+        self.assertFalse(clip.judge(m, GATES)["judgeable"])
         candidate, control, a, b = make(0.0, 0.0, sigma=0.01, seed=13)
-        m = self.bias.corrected_metrics(candidate, control, a, b, SCALE)
-        self.assertTrue(self.bias.judge(m, GATES)["judgeable"])
+        m = clip.corrected_metrics(candidate, control, a, b, SCALE)
+        self.assertTrue(clip.judge(m, GATES)["judgeable"])
 
 
 if __name__ == "__main__":

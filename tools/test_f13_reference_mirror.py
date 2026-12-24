@@ -20,6 +20,7 @@ import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import f13_reference as reference  # noqa: E402
 import f15_reflection_bounce_model as model  # noqa: E402
 
 WIDTH, HEIGHT = 160, 90
@@ -84,8 +85,6 @@ def class_errors(reference_image, description, spp, f0=model.MIRROR_F0, classes=
 class MirrorContinuation(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        import f13_reference as reference
-        cls.reference = reference
         cls.folder = tempfile.TemporaryDirectory()
         cls.root = pathlib.Path(cls.folder.name)
         cls.description = CORRIDOR
@@ -96,7 +95,7 @@ class MirrorContinuation(unittest.TestCase):
         cls.folder.cleanup()
 
     def render(self, bounces, spp=8):
-        context = self.reference.Context(self.root, self.data, 2, "regularized", mirror_bounces=bounces)
+        context = reference.Context(self.root, self.data, 2, "regularized", mirror_bounces=bounces)
         return context.render_pass(1, spp), spp
 
     def test_three_bounces_match_the_analytic_two_mirror_model(self):
@@ -126,7 +125,7 @@ class MirrorContinuation(unittest.TestCase):
             data = write_snapshot(root, self.description, dielectric=True)
             results = {}
             for bounces in (0, 3):
-                context = self.reference.Context(root, data, 2, "regularized", mirror_bounces=bounces)
+                context = reference.Context(root, data, 2, "regularized", mirror_bounces=bounces)
                 results[bounces] = class_errors(context.render_pass(1, 16), self.description, 16, f0=model.DIELECTRIC_F0, classes=(1, 2))
         self.assertGreaterEqual(results[3][2][0], MIN_PIXELS, results)
         self.assertLessEqual(results[3][1][1], GATE, results)
@@ -136,7 +135,7 @@ class MirrorContinuation(unittest.TestCase):
 
     def test_argument_is_validated(self):
         with self.assertRaises(ValueError):
-            self.reference.Context(self.root, self.data, 2, "regularized", mirror_bounces=9)
+            reference.Context(self.root, self.data, 2, "regularized", mirror_bounces=9)
 
 
 class Plumbing(unittest.TestCase):
