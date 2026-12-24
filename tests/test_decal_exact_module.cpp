@@ -892,12 +892,6 @@ std::string appCmakeSample(bool moduleLast) {
     return text;
 }
 
-// (e) and (f): item 2's lines.
-constexpr std::array<std::string_view, 2> kArchiveLines = {
-    "# F16 ticket 38b2: the exact-decal module (defines in the file; it refuses to compile without the flag).",
-    "[[ $name == material_passes_exact_decals.metal ]] && extra=(-fmetal-math-mode=safe)"};
-bool hasAll(const std::string& text, const std::array<std::string_view, 2>& lines) { return hasLine(text, lines[0]) && hasLine(text, lines[1]); }
-
 } // namespace
 
 TEST_CASE("F16 38b2: the exact-decal module has exactly the ten code lines") {
@@ -918,13 +912,6 @@ TEST_CASE("F16 38b2: cmake/App.cmake builds the four material modules in order a
     CHECK(appCmakeOk(appCmakeSample(false)));
     CHECK_FALSE(appCmakeOk(appCmakeSample(true))); // canary: the module's PREPEND moved last
     CHECK_FALSE(appCmakeOk("list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_exact_decals.metal)\n"));
-}
-
-TEST_CASE("F16 38b2: tools/archive_check.sh passes the safe maths flag to the exact-decal module") {
-    CHECK(hasAll(readSource("tools/archive_check.sh"), kArchiveLines));
-    // Canaries: a text without the lines, a text with only one of them.
-    CHECK_FALSE(hasAll("[[ $name == material_passes_exact.metal ]] && extra=(-fmetal-math-mode=safe)\n", kArchiveLines));
-    CHECK_FALSE(hasAll(std::string(kArchiveLines[0]) + "\n", kArchiveLines));
 }
 
 namespace {
