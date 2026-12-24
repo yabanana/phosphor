@@ -1226,6 +1226,12 @@ class BenchMirror(unittest.TestCase):
             code = check.main(["--evaluate", "--out", self.tmp.name, "--only", "base-grid-sun"])
         self.assertEqual(code, check.EXIT_OK, printed.getvalue()[-2000:])
 
+    def test_a_control_that_passes_the_gate_blocks_the_run(self):
+        with mock.patch.dict(ref.CONTROLS, {"engine-f0-blend": ref.APPENDIX_B}):  # the control is the reference itself
+            entry = self.scenario("base-grid-sun", ref.APPENDIX_B, tag="-blind-control")
+        self.assertTrue(entry["gates_pass"])
+        self.assertEqual(check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", check.EXIT_NON_DISCRIMINATING))
+
     def test_corrected_model_is_green_and_controls_discriminate(self):
         entries = [self.scenario(name, ref.APPENDIX_B, tag="-corrected") for name in ("base-grid-sun", "base-grid-env",
                                                                                       "roughness-extremes")]

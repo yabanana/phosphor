@@ -11,6 +11,7 @@ import unittest
 TOOLS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 from f16_collect import load_allowlist  # noqa: E402
+import rt_archive_reload_check  # noqa: E402
 from rt_archive_reload_check import shader_modules  # noqa: E402
 
 LIST = TOOLS / "testdata" / "metal_log_allowlist.txt"
@@ -29,11 +30,21 @@ class AllowlistTest(unittest.TestCase):
                 alone.add(accepting[0])
         self.assertEqual(alone, {pattern.pattern for pattern in load_allowlist()})
 
+    def test_a_failed_check_is_no_allowed_line(self):
+        for line in SAMPLES.splitlines():
+            if "PASS" in line and not line.startswith(("GRAPH-TRANSIENTS", "ASYNC-COMPUTE")):  # the exit status tells these two
+                self.assertFalse([p.pattern for p in load_allowlist() if p.search(line.replace("PASS", "FAIL"))], line)
+
     def test_grep_reads_the_patterns_as_python_does(self):
         damaged = [line[1:] for line in SAMPLES.splitlines()] + [line + " x" for line in SAMPLES.splitlines()]
         text = SAMPLES + "\n".join(damaged) + "\n" + UNKNOWN
         kept = subprocess.run(["grep", "-Ev", "-f", str(LIST)], input=text, capture_output=True, text=True).stdout
         self.assertEqual(kept.splitlines(), [line for line in text.splitlines() if not any(p.search(line) for p in load_allowlist())])
+
+
+class RtArchiveReloadTest(unittest.TestCase):
+    def test_the_check_of_the_tool_itself(self):
+        rt_archive_reload_check.self_test()
 
 
 class ShellToolsTest(unittest.TestCase):
