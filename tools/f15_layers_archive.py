@@ -24,6 +24,7 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f15_check as fc  # noqa: E402
+import gpu_lock  # noqa: E402
 
 
 def keys():
@@ -41,22 +42,13 @@ def command(binary, key, folder, binning):
 
 
 def harvest(args):
-    import fcntl
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    with pathlib.Path(args.gpu_lock).open("a+") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("GPU lock held", file=sys.stderr)
-            return 3
+    with gpu_lock.hold(blocking=False):
         for key in keys():
             for binning in (False, True):
-                busy = fc.running_gpu_processes()
-                if busy:
-                    print(f"GPU busy: {busy}", file=sys.stderr)
-                    return 3
                 folder = out / f"{key}-{'bin' if binning else 'union'}"
+                gpu_lock.require_idle(folder.name)
                 folder.mkdir(parents=True, exist_ok=True)
                 with (folder / "engine.log").open("wb") as log:
                     status = subprocess.run(command(args.binary.resolve(), key, folder, binning), stdout=log, stderr=subprocess.STDOUT).returncode
@@ -105,7 +97,6 @@ def main(argv=None):
     h = sub.add_parser("harvest")
     h.add_argument("--out", type=pathlib.Path, required=True)
     h.add_argument("--binary", type=pathlib.Path, default=REPO / "build/release/phosphor")
-    h.add_argument("--gpu-lock", type=pathlib.Path, default=pathlib.Path("/tmp/phosphor-gpu-verification.lock"))
     u = sub.add_parser("update")
     u.add_argument("--harvest", type=pathlib.Path, required=True)
     u.add_argument("--plan", type=pathlib.Path, default=REPO / "build/release/generated/pipeline/material_class_plan.json")
@@ -115,4 +106,8 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        sys.exit(main())
+    except gpu_lock.GpuBusy as error:
+        print(f"GPU busy: {error}", file=sys.stderr)
+        sys.exit(3)

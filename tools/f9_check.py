@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sequential F9 engine correctness checks; never run another GPU job concurrently.
+"""Sequential F9 engine correctness checks under the lock of tools/gpu_lock.py.
 
 Each case preserves its command, raw process status, EXIT marker, renderer
 report and validation log. No retries and no automatic acceptance of a failed
@@ -25,6 +25,7 @@ import re
 import shlex
 import sys
 
+import gpu_lock
 from run_checked import run_checked
 
 
@@ -446,27 +447,29 @@ def main() -> int:
         if any(case.proxy or case.transition for case in cases) and not proxy_manifest.is_file():
             raise RuntimeError(f"proxy manifest required by selected cases: {proxy_manifest}")
         env = {**os.environ, **plan["validation_env"]}
-        for case, entry in zip(cases, entries):
-            expected_word = "FAIL" if case.negative else "PASS"
-            required = (rf"^RT checks [1-9]\d* failures \d+ \| {expected_word}\b",)
-            status = run_checked(entry["command"], Path(entry["log"]), expected=entry["expected_exit"],
-                                 required=required, timeout=args.timeout, env=env)
-            text = Path(entry["log"]).read_text(errors="replace")
-            report, error = read_report(Path(entry["report"]))
-            result = evaluate(case, status, text, report, error)
-            if case.capture:
-                capture = out / f"{case.name}.png"
-                if not capture.is_file() or not capture.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
-                    result["passed"] = False
-                    result["failures"].append("requested RT debug capture is missing or is not PNG")
-                result["capture"] = str(capture)
-            result.update(command=entry["command"], raw_status=entry["log"] + ".status.json",
-                          log=entry["log"], report=entry["report"] if report is not None else None)
-            summary["results"].append(result)
-            save()
-            print(("PASS" if result["passed"] else "FAIL") + ": " + case.name, flush=True)
-            if not result["passed"]:
-                raise RuntimeError("; ".join(result["failures"]))
+        with gpu_lock.hold(blocking=False):
+            for case, entry in zip(cases, entries):
+                gpu_lock.require_idle(case.name)
+                expected_word = "FAIL" if case.negative else "PASS"
+                required = (rf"^RT checks [1-9]\d* failures \d+ \| {expected_word}\b",)
+                status = run_checked(entry["command"], Path(entry["log"]), expected=entry["expected_exit"],
+                                     required=required, timeout=args.timeout, env=env)
+                text = Path(entry["log"]).read_text(errors="replace")
+                report, error = read_report(Path(entry["report"]))
+                result = evaluate(case, status, text, report, error)
+                if case.capture:
+                    capture = out / f"{case.name}.png"
+                    if not capture.is_file() or not capture.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+                        result["passed"] = False
+                        result["failures"].append("requested RT debug capture is missing or is not PNG")
+                    result["capture"] = str(capture)
+                result.update(command=entry["command"], raw_status=entry["log"] + ".status.json",
+                              log=entry["log"], report=entry["report"] if report is not None else None)
+                summary["results"].append(result)
+                save()
+                print(("PASS" if result["passed"] else "FAIL") + ": " + case.name, flush=True)
+                if not result["passed"]:
+                    raise RuntimeError("; ".join(result["failures"]))
         summary["state"] = "FUNCTIONAL_CASES_PASSED"
         summary["passed"] = True
     except (RuntimeError, OSError, ValueError, KeyboardInterrupt) as error:

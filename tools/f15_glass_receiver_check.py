@@ -54,6 +54,7 @@ import time
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
+import gpu_lock  # noqa: E402
 
 RESOLUTION = (1280, 720)
 FRAMES = 64
@@ -456,12 +457,9 @@ def run(args, which):
             (args.harvest / key).mkdir(parents=True, exist_ok=True)
             harvested.append((key, kept + ["--harvest-pipelines", str(args.harvest / key / "raw.json")]))
         jobs = harvested
-    import contextlib
-    with (contextlib.nullcontext() if args.no_lock else fc.gpu_lock(args.gpu_lock)):  # --no-lock: the caller holds the lock (gpulock.py)
+    with gpu_lock.hold(blocking=False):
         for key, command in jobs:
-            busy = fc.running_gpu_processes()
-            if busy:
-                raise fc.GpuBusy(f"other GPU jobs are running: {', '.join(busy)}")
+            gpu_lock.require_idle(key)
             folder = out / key
             folder.mkdir(parents=True, exist_ok=True)
             if args.harvest:
@@ -506,10 +504,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", type=pathlib.Path, default=REPO / "build" / "release" / "phosphor")
     parser.add_argument("--out", type=pathlib.Path, required=True)
-    parser.add_argument("--gpu-lock", default="/tmp/phosphor-gpu-verification.lock")
     parser.add_argument("--timeout", type=float, default=900.0)
     parser.add_argument("--harvest", type=pathlib.Path, default=None, help="write pipeline harvests (--harvest-pipelines) of every capture command here instead of capturing")
-    parser.add_argument("--no-lock", action="store_true", help="do not take the GPU lock (run under tools of the caller that holds it)")
     parser.add_argument("--only", choices=("all", "btdf", "stack", "edge"), default="all")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--run", action="store_true")
@@ -521,7 +517,7 @@ def main(argv=None):
         return run(args, args.only)
     except Exception as error:
         print(f"{type(error).__name__}: {error}")
-        return 4 if type(error).__name__ == "GpuBusy" else 5
+        return 4 if isinstance(error, gpu_lock.GpuBusy) else 5
 
 
 if __name__ == "__main__":

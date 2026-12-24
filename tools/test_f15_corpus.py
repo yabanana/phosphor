@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Unit tests of tools/f15_corpus.py and tools/f15_corpus_page.py (stdlib only; no GPU, no corpus needed: a fake model is built in a temp folder)."""
+import contextlib
 import json
 import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import f15_corpus as c  # noqa: E402
@@ -48,10 +50,6 @@ class LogTest(unittest.TestCase):
         self.assertIn("KHR_materials_unlit", reason)
         self.assertTrue(reason.endswith("refusing to load"))
         self.assertIsNone(c.refusal_reason(LOG))
-
-    def test_gpu_guard_names_other_jobs(self):
-        ps = "100 /bin/zsh\n200 /x/build/release/phosphor\n300 /x/soc_bench\n400 /x/f9_spike\n500 /x/phosphor-helper\n"
-        self.assertEqual(c.running_gpu_processes(ps), ["200:phosphor", "300:soc_bench", "400:f9_spike"])
 
     def test_rig_line(self):
         line = "CORPUS_RIG: 27 instances, bounds min (-7.3578 -6.2500 -0.0600) max (3.1000 6.8545 1.0500), camera distance 13.2657"
@@ -194,13 +192,10 @@ class EngineArgTest(unittest.TestCase):
             seen.append((name, list(engine_args)))
             return {"model": name, "status": "rendered", "reason": None}
 
-        original_run_one, original_ps = c.run_one, c.running_gpu_processes
-        c.run_one, c.running_gpu_processes = fake_run_one, lambda ps_output=None: []
-        self.addCleanup(setattr, c, "run_one", original_run_one)
-        self.addCleanup(setattr, c, "running_gpu_processes", original_ps)
-        args = types.SimpleNamespace(corpus=self.corpus, out=self.folder / "out", binary=self.binary, gpu_lock=self.folder / "gpu.lock",
+        args = types.SimpleNamespace(corpus=self.corpus, out=self.folder / "out", binary=self.binary,
                                      wait_busy_minutes=0, timeout=1.0, engine_arg=["--transparency", "off"])
-        records = c.run_models(args, ["ClearCoatTest"], "run")
+        with mock.patch.object(c, "run_one", fake_run_one), mock.patch.object(c.gpu_lock, "hold", lambda blocking: contextlib.nullcontext()):
+            records = c.run_models(args, ["ClearCoatTest"], "run")
         self.assertEqual(seen, [("ClearCoatTest", ["--transparency", "off"])])
         self.assertEqual(records[0]["status"], "rendered")
 

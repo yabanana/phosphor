@@ -3,7 +3,7 @@
 
 Functional readbacks and negative controls are separate from temporal clips.
 Every renderer invocation preserves raw exit status and a binary/asset manifest.
-Do not run another GPU workload concurrently. --quality takes longer and writes
+It holds the lock of tools/gpu_lock.py. --quality takes longer and writes
 480 deterministic frames per clip; these are quality data, never timings.
 """
 import argparse
@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import gpu_lock
 from run_checked import run_checked
 
 
@@ -34,6 +35,10 @@ def main():
     parser.add_argument('--no-pane',action='store_true',help="leave out ticket 20b's pane entry (not with --context-quality)")
     args=parser.parse_args();args.out.mkdir(parents=True,exist_ok=True)
     if args.no_pane and args.context_quality:parser.error('--no-pane stops before the --context-quality cases')
+    with gpu_lock.hold(blocking=False):check(args)
+
+
+def check(args):
     app=str(args.build/'phosphor')
     common=['--offscreen','--no-ui','--no-vsync','--fixed-timestep','--warmup','0']
     results=[]
@@ -45,6 +50,7 @@ def main():
         # validation) and --pipeline-sync (its captures, compared exactly below, come from final pipelines, never from a validated
         # compile still running); the unvalidated runs (clips, held-out views) are unchanged.
         sv=['--no-pipeline-archive','--pipeline-sync'] if validation else []
+        gpu_lock.require_idle(name)
         result=run_checked([app,*common,*flags,*sv],args.out/(name+'.log'),expected=expected,required=required,env=env,timeout=120)
         results.append({'name':name,'passed':result['passed'],'status':name+'.log.status.json'})
         print(('PASS' if result['passed'] else 'FAIL')+': '+name,flush=True)
@@ -53,6 +59,7 @@ def main():
         strict_run=run
         def run(name, flags, expected=0, required=(), validation=True):
             try:strict_run(name,flags,expected,required,validation)
+            except gpu_lock.GpuBusy:raise
             except RuntimeError:pass  # its result is already in results (passed false) and FAIL is printed
     # F16 closure (F78): the bench-1 temporal cases whose scene has constant base-model materials must check at least one analytic
     # guide sample, like history-1/2/3 (a case whose samples are all skipped would otherwise pass without comparing the guides).

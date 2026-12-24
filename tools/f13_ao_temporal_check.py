@@ -15,7 +15,8 @@ import math
 import os
 from pathlib import Path
 import re
-from f13_f14_check import gpu_lock,json_bytes,sha,source_hash,GPU_ERROR
+import gpu_lock
+from f13_f14_check import json_bytes,sha,source_hash,GPU_ERROR
 from run_checked import run_checked
 from temporal_light_metrics import read_pfm,percentile
 
@@ -204,7 +205,7 @@ def main(argv=None):
     parser.add_argument("--binary",type=Path,default=Path("build/release/phosphor"));parser.add_argument("--out",type=Path,required=True)
     parser.add_argument("--run",action="store_true");parser.add_argument("--manifest",type=Path)
     parser.add_argument("--source-root",type=Path,default=Path(__file__).resolve().parents[1]);parser.add_argument("--metallib",type=Path)
-    parser.add_argument("--timeout",type=float,default=300);parser.add_argument("--gpu-lock",type=Path,default=Path("/tmp/phosphor-gpu-verification.lock"))
+    parser.add_argument("--timeout",type=float,default=300)
     args=parser.parse_args(argv);protocol,protocol_sha=load_protocol()
     if not math.isfinite(args.timeout) or args.timeout<=0:parser.error("positive finite outer timeout required")
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True);capture=out/"linear";report=out/"renderer.json";log=out/"renderer.log"
@@ -241,7 +242,7 @@ def main(argv=None):
     if metallib_sha is None:env.pop("PHOSPHOR_METALLIB_SHA",None)
     else:env["PHOSPHOR_METALLIB_SHA"]=metallib_sha
     errors=[];evaluation=None
-    with gpu_lock(args.gpu_lock):
+    with gpu_lock.hold(blocking=False):
         if sha(args.binary)!=binary_sha or source_hash(args.source_root.resolve())!=source_sha:raise RuntimeError("source/binary changed before AO control")
         if metallib.is_file()!=(metallib_sha is not None) or metallib_sha is not None and sha(metallib)!=metallib_sha:raise RuntimeError("metallib changed before AO control")
         status=run_checked(command,log,expected=0,timeout=args.timeout,env=env);errors+=status["failures"]

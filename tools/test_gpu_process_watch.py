@@ -135,8 +135,8 @@ class WatchProcessTest(unittest.TestCase):
         return [r for r in gpw.read_records(self.out) if r["kind"] == "offender"]
 
     def heavy(self, weight, cmd):
-        p = subprocess.Popen([PY, "-I", LOCK, "run", "--weight", str(weight), "--holder", "t", "--dir", self.lockdir,
-                              "--gpu-lock", self.gpulock, "--"] + cmd)
+        p = subprocess.Popen([PY, "-I", LOCK, "run", "--weight", str(weight), "--holder", "t", "--dir", self.lockdir, "--"] + cmd,
+                             env=dict(os.environ, F16_GPU_LOCK_FILE=self.gpulock))
         self.procs.append(p)
         return p
 

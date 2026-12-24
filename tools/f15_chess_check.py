@@ -49,7 +49,8 @@ import traceback
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
-import f15_check as fc  # noqa: E402  (capture, lock and log helpers shared with the material runner)
+import f15_check as fc  # noqa: E402  (capture and log helpers shared with the material runner)
+import gpu_lock  # noqa: E402
 from f15_common import sha256_file  # noqa: E402
 
 EXIT_OK, EXIT_UNEXPECTED, EXIT_USAGE, EXIT_NON_DISCRIMINATING, EXIT_GPU_BUSY, EXIT_INTERNAL, EXIT_CAPTURE_FAILED = range(7)
@@ -673,7 +674,6 @@ def build_parser():
     parser.add_argument("--expect", choices=["red", "green"], default="green")
     parser.add_argument("--reference-from", type=pathlib.Path, default=None,
                         help="sssbound: a run folder whose <view>-w100/reference was rendered from the same snapshot, script and settings (reused)")
-    parser.add_argument("--gpu-lock", type=pathlib.Path, default=pathlib.Path("/tmp/phosphor-gpu-verification.lock"))
     parser.add_argument("--timeout", type=float, default=900)
     parser.add_argument("--seed", type=int, default=1)
     return parser
@@ -686,11 +686,9 @@ def run_serial(parser, args, items, make_command, out, binary):
         folder = out / n
         if folder.exists() and any(folder.iterdir()):
             parser.error(f"{folder} is not empty: choose a new --out")
-    with fc.gpu_lock(args.gpu_lock):
+    with gpu_lock.hold(blocking=False):
         for position, n in enumerate(items):
-            busy = fc.running_gpu_processes()
-            if busy:
-                raise fc.GpuBusy(f"refusing to start {n}: other GPU jobs are running: {', '.join(busy)}")
+            gpu_lock.require_idle(n)
             (out / n).mkdir(parents=True, exist_ok=True)
             status = fc.capture(make_command(n, out / n), out / n / "engine.log", args.timeout)
             if not status["passed"]:
@@ -769,7 +767,7 @@ def main(argv=None):
         return run(argv)
     except SystemExit:
         raise
-    except fc.GpuBusy as error:
+    except gpu_lock.GpuBusy as error:
         print(f"GPU busy: {error}", file=sys.stderr)
         return EXIT_GPU_BUSY
     except fc.CaptureFailed as error:

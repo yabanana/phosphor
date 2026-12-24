@@ -24,19 +24,17 @@ shasum, image_diff, the briefs of the direct gates) goes through the injectable 
 GPU hold (F16.46, WP EXCL review, coordinator decision of 2026-12-07; defence in depth beside the activation rigs' deferred flips): every GPU job of a
 correctness row -- a command step, a direct gate and its control, each 23.2 twin -- runs inside `tools/heavy_lock.py run --weight 2 --holder
 battery:gpu:<step>`, so no build (weight 1) overlaps it: a build that loads the CPU stretches a cold pipeline compile past the frames an activation
-window allows (attempt 7's O7-LATE of activation-matrix@csm, reproduced with 24 busy loops).  `gpu_hold` picks the GPU lock file of the hold:
-`shared` (heavy_lock's default) for the `{LOCK}` steps and the heavy-aware tools (tools/gpu_lock.py sees F16_HEAVY_LOCK_WEIGHT=2 and takes no
-flock, it still waits for other GPU processes); `private` (a file in OUT) for the raw-flock tools, which take the shared lock themselves; none for
-CPU steps, the weight-2 wrappers already there, tools/f16_gates.py (it holds the heavy lock per gate; a holder never acquires again) and row 24
+window allows (attempt 7's O7-LATE of activation-matrix@csm, reproduced with 24 busy loops).  `gpu_hold` picks the hold: `shared` for the
+`{LOCK}` steps and the self-locking tools (tools/gpu_lock.py sees F16_HEAVY_LOCK_WEIGHT=2 and takes no flock, it still waits for other GPU
+processes); none for CPU steps, the weight-2 wrappers already there, tools/f16_gates.py (it holds the heavy lock per gate; a holder never acquires again) and row 24
 (the timing window runs alone after its quiet check).  The plan lists the held steps in one `# GPU hold` line; the judged argv stays the step's.
 The wait for the hold is bounded (review 2 of WP EXCL, finding 4): heavy_lock polls the GPU file without blocking while it holds both slots,
 so a blocking tools/gpu_lock.py waiter can win every release and the hold would block every build until the step's timeout.  Every hold
 passes `--timeout GPU_HOLD_WAIT_SECONDS` (the runner's budget grows by the same bound: the wait is never charged to the command), and
 heavy_lock's busy exit (4, `heavy_lock: busy (weight 2, holder battery:gpu:...)`) ends the step BUSY (hold_busy), never FAIL.  A blocking
 flock after the slots was not taken: it has no timeout and a tools/gpu_lock.py holder whose command asks for a heavy slot would deadlock it.
-Under an outer weight-2 holder (the battery itself wrapped by heavy_lock) both slots and the shared GPU file are already held: `shared` and
-unheld steps run as they are, a `private` step is REFUSED (UsageError) -- its raw-flock tool takes the shared file itself and would find it
-held by the outer holder.
+Under an outer weight-2 holder (the battery itself wrapped by heavy_lock) both slots and the shared GPU file are already held: every step runs
+as it is.
 
 Row 24 (the D2 band and costs) is a separate invocation: `--row 24` never combines with another row or `--from`.
 Exit codes of `plan` / `run`: 0 every executed step met its expectation (PASS, OPEN-OWNER, MANUAL, SKIPPED), 1 a step failed or the invocation was
@@ -160,8 +158,8 @@ UV_U = "uv run --offline --no-project --python 3.13 --with numpy --with pillow p
 UV_M = "uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I".split()
 
 # --- lock classes (A4; the membership is the evidence of brief 46a "Code at the base") -------------------------------------------------
-HEAVY_AWARE_TOOLS = ("tools/f16_check.py", "tools/f16_clip_check.py", "tools/f16_band.py", "tools/f16_costs.py", "tools/f16_apple9.sh")
-RAW_FLOCK_TOOLS = ("tools/f15_check.py", "tools/f15_clip_check.py", "tools/f16_corpus.py", "tools/f16_corpus_freeze.sh", "tools/f13_f14_check.py",
+HEAVY_AWARE_TOOLS = ("tools/f16_check.py", "tools/f16_clip_check.py", "tools/f16_band.py", "tools/f16_costs.py", "tools/f16_apple9.sh",
+                   "tools/f15_check.py", "tools/f15_clip_check.py", "tools/f16_corpus.py", "tools/f16_corpus_freeze.sh", "tools/f13_f14_check.py",
                    "tools/f15_permutations.py", "tools/f15_reactive_check.py", "tools/f15_transport_check.py", "tools/f15_glass_receiver_check.py",
                    "tools/f15_walk_clip_check.py", "tools/f15_chess_check.py", "tools/f15_shadowed_hit_check.py", "tools/f15_residue_check.py",
                    "tools/f15_gi_environment_check.py")
@@ -190,7 +188,7 @@ BUSY_RULES = {"f16_check.py": 4, "f16_clip_check.py": 4, "f16_costs.py": 4, "f16
               "f15_chess_check.py": 4, "f15_transport_check.py": 4, "f15_glass_receiver_check.py": 4, "f15_shadowed_hit_check.py": 4,
               "f15_walk_clip_check.py": 4, "f15_residue_check.py": 4, "f15_gi_environment_check.py": 4,
               "f15_permutations.py": 3, "f15_reactive_check.py": 3, "f15_clip_check.py": 3, "f13_f14_check.py": 1}
-BUSY_REGEX = re.compile(r"GPU busy|another cooperating Phosphor GPU verification owns the lock")
+BUSY_REGEX = re.compile(r"GPU busy|another cooperating Phosphor GPU verification owns the lock|other GPU jobs are running|GPU process running")
 
 # --- the manifest layer (brief 46a2 B1-B4): every name and number with its source ---------------------------------------------------------
 SCHEMA_BRIEF = "phos.f16-battery-brief.v1"          # B2: the schema ids of the five file kinds
@@ -258,7 +256,7 @@ def _base(path):
 
 def _tables():
     table = {}
-    for names, cls in ((HEAVY_AWARE_TOOLS, "self"), (RAW_FLOCK_TOOLS, "self"), ((GATES_TOOL,), "self"), (GPU_LOCK_TOOLS, "gpu_lock"),
+    for names, cls in ((HEAVY_AWARE_TOOLS, "self"), ((GATES_TOOL,), "self"), (GPU_LOCK_TOOLS, "gpu_lock"),
                        (GPU_LOCK_COMMANDS, "gpu_lock"), (HEAVY2_TOOLS, "heavy2"), (NONE_TOOLS, "none"), (NONE_COMMANDS, "none")):
         for name in names:
             table[_base(name)] = cls
@@ -368,7 +366,7 @@ class Step:
     plan_text: str = None
     declared_lock: str = None
     min_free_gib: float = None
-    hold: str = None                   # F16.46: the GPU hold of the step's jobs (gpu_hold: shared | private | None), set at plan time
+    hold: str = None                   # F16.46: the GPU hold of the step's jobs (gpu_hold: shared | None), set at plan time
 
 
 @dataclass
@@ -647,16 +645,14 @@ GPU_HOLD_EXEMPT_ROWS = (24,)   # the timing window: alone after 24.pre0's quiet 
 GPU_HOLD_WAIT_SECONDS = 1800   # review 2 of WP EXCL, finding 4: the longest a hold waits for the slots and the GPU file (heavy_lock --timeout)
 HEAVY_BUSY_EXIT = 4            # tools/heavy_lock.py EXIT_BUSY
 HEAVY_BUSY = re.compile(r"^heavy_lock: busy \(weight 2, holder battery:gpu:", re.M)
-PRIVATE_GPU_LOCK = "gpu-hold-private.lock"   # the GPU lock file of a `private` hold (OUT/<this>): never the shared one
 # The tools a `zsh -c` string declared `self` may name, by hold (beside the A4 tables, which stay brief 46a's evidence):
 OWN_HEAVY_TOOLS = (GATES_TOOL, "tools/linux_container_check.sh")   # they take tools/heavy_lock.py themselves (its --heavy-lock: weight 1)
-HOLD_RAW_TOOLS = (*RAW_FLOCK_TOOLS, "tools/f15_corpus.py")          # tools/f15_corpus.py:89-99: a non-blocking flock of the shared file
-HOLD_AWARE_TOOLS = (*HEAVY_AWARE_TOOLS, "tools/f16_battery/patches/ctrl_step.py")   # ctrl_step.py:191-192 skips gpu_lock.hold at weight 2
+HOLD_AWARE_TOOLS = (*HEAVY_AWARE_TOOLS, "tools/f15_corpus.py", "tools/f16_battery/patches/ctrl_step.py")   # ctrl_step.py:191-192 skips gpu_lock.hold at weight 2
 
 
 def gpu_hold(argv, declared=None):
-    """The GPU lock file of the weight-2 hold an expanded command needs: "shared", "private" or None (no hold).  A `zsh -c` string declared
-    `self` must name a tool of OWN_HEAVY_TOOLS, HOLD_RAW_TOOLS or HOLD_AWARE_TOOLS (PlanError otherwise: no GPU job runs unheld by omission)."""
+    """The weight-2 hold an expanded command needs: "shared" or None (no hold).  A `zsh -c` string declared `self` must name a tool of
+    OWN_HEAVY_TOOLS or HOLD_AWARE_TOOLS (PlanError otherwise: no GPU job runs unheld by omission)."""
     wrapper, inner = strip_wrapper(argv)
     if wrapper == "heavy2":
         return None   # a build or archive_build_time.py: already weight 2
@@ -667,18 +663,14 @@ def gpu_hold(argv, declared=None):
         if declared != "self":
             return None   # declared none: CPU only (a declared gpu_lock string has the wrapper, above)
         text = extra or ""
-        own, raw, aware = ([_base(t) for t in table if _base(t) in text] for table in (OWN_HEAVY_TOOLS, HOLD_RAW_TOOLS, HOLD_AWARE_TOOLS))
+        own, aware = ([_base(t) for t in table if _base(t) in text] for table in (OWN_HEAVY_TOOLS, HOLD_AWARE_TOOLS))
         if own:
-            if raw or aware:
-                raise PlanError(f"GPU hold: a `zsh -c` string names {own}, which take the heavy lock themselves, beside GPU tools {raw + aware}")
+            if aware:
+                raise PlanError(f"GPU hold: a `zsh -c` string names {own}, which take the heavy lock themselves, beside GPU tools {aware}")
             return None
-        if raw and aware:
-            raise PlanError(f"GPU hold: a `zsh -c` string names raw-flock tools {raw} and heavy-aware tools {aware}: split the step")
-        if not raw and not aware:
+        if not aware:
             raise PlanError("GPU hold: a `zsh -c` string declared self names no tool of a known GPU hold: " + text[:200])
-        return "private" if raw else "shared"
-    if name in {_base(t) for t in RAW_FLOCK_TOOLS}:
-        return "private"   # it takes the shared lock itself, non-blocking: a hold of that file would make it busy
+        return "shared"
     if name in {_base(t) for t in HEAVY_AWARE_TOOLS}:
         return "shared"
     return None   # CPU-only tools and tools/f16_gates.py (it takes the heavy lock per gate)
@@ -694,12 +686,9 @@ class HoldBusy(Exception):
     """A builtin's GPU job could not get its hold within GPU_HOLD_WAIT_SECONDS: the step is BUSY (run_builtin)."""
 
 
-def gpu_hold_words(ctx, holder, mode):
-    words = ["python3", "-I", f"{ctx.phase}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", f"battery:gpu:{holder}",
-             "--timeout", str(GPU_HOLD_WAIT_SECONDS)]
-    if mode == "private":
-        words += ["--gpu-lock", str(pathlib.Path(ctx.out) / PRIVATE_GPU_LOCK)]
-    return [*words, "--"]
+def gpu_hold_words(ctx, holder):
+    return ["python3", "-I", f"{ctx.phase}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", f"battery:gpu:{holder}",
+            "--timeout", str(GPU_HOLD_WAIT_SECONDS), "--"]
 
 
 def expand_text(text, ctx, step_id=None, k=None, strict=False, check=None):
@@ -843,7 +832,7 @@ def lock_class(argv, declared=None):
 
 
 def _scan_shell_string(text, declared):
-    self_names = [_base(t) for t in (*HEAVY_AWARE_TOOLS, *RAW_FLOCK_TOOLS, GATES_TOOL)]
+    self_names = [_base(t) for t in (*HEAVY_AWARE_TOOLS, GATES_TOOL)]
     gpu_names = [_base(t) for t in GPU_LOCK_TOOLS]
     self_hits = [t for t in self_names if t in text]
     # `phosphor` / `leaks` count as a hit only in COMMAND position (start, after ; & | ( { do then exec, past NAME=value words): a path argument such
@@ -856,7 +845,7 @@ def _scan_shell_string(text, declared):
         raise PlanError(f"zsh -c step declared lock self but the string names gpu_lock tools {gpu_hits}")
 
 
-def _gate_selection(inner, read_brief):
+def _check_gate_ids(inner, read_brief):
     ticket, only = None, []
     for i, word in enumerate(inner):
         if word == "--ticket" and i + 1 < len(inner):
@@ -866,11 +855,9 @@ def _gate_selection(inner, read_brief):
     if ticket is None:
         raise PlanError("tools/f16_gates.py step without --ticket")
     brief = read_brief(ticket)
-    gates = [g for g in brief["gates"] if not only or g["id"] in only]
-    missing = sorted(set(only) - {g["id"] for g in gates})
+    missing = sorted(set(only) - {g["id"] for g in brief["gates"]})
     if missing:
         raise PlanError(f"ticket {ticket}: unknown gate ids {missing}")
-    return gates
 
 
 def validate_step(step, read_brief=None):
@@ -885,13 +872,7 @@ def validate_step(step, read_brief=None):
         if wrapper:
             raise PlanError(f"{name} is never wrapped in a lock (it takes the heavy lock per gate)")
         reader = read_brief or (lambda ticket: f16_brief.read_from_phase(ticket))
-        raw = [_base(t) for t in RAW_FLOCK_TOOLS]
-        for gate in _gate_selection(inner, reader):
-            for command in (gate["cmd"], gate["control"]["cmd"]):
-                text = " ".join(command)
-                for tool in raw:
-                    if tool in text:
-                        raise PlanError(f"gate {gate['id']} names raw-flock tool {tool}: run it as a gate-direct step, never through f16_gates.py")
+        _check_gate_ids(inner, reader)
         return cls
     expected = {"self": None, "none": None, "gpu_lock": "gpu_lock", "heavy2": "heavy2"}[cls]
     if cls == "self" and wrapper:
@@ -4879,10 +4860,9 @@ class Battery:
             if index + 1 == len(rows) or rows[index + 1] != row + 1:
                 spans.append(str(start) if start == row else f"{start}-{row}")
                 start = None
-        held = {mode: [s.id for s in steps if s.hold == mode] for mode in ("shared", "private")}
-        if held["shared"] or held["private"]:
-            lines.append(f"# GPU hold (tools/heavy_lock.py run --weight 2 per job, F16.46): shared GPU lock {len(held['shared'])} step(s) "
-                         f"{' '.join(held['shared']) or '-'}; private GPU lock file {len(held['private'])} step(s) {' '.join(held['private']) or '-'}")
+        held = [s.id for s in steps if s.hold]
+        if held:
+            lines.append(f"# GPU hold (tools/heavy_lock.py run --weight 2 per job, F16.46): {len(held)} step(s) {' '.join(held)}")
         owners = {s.owner for s in steps if s.owner and self.manifest.owner_answers.get(s.owner) is None}
         manual = sum(1 for s in steps if s.kind == "manual")
         markers = list(self.manifest.markers)
@@ -4902,14 +4882,11 @@ class Battery:
             return list(argv)
         outer = os.environ.get("F16_HEAVY_LOCK_WEIGHT")
         if outer == "2":
-            if mode == "private":   # review 2 of WP EXCL, finding 5: a raw-flock tool takes the shared file itself; the outer holder holds it
-                raise UsageError(f"the battery runs under a weight-2 heavy_lock holder, which holds the shared GPU lock file: the raw-flock tool of "
-                                 f"{holder} (a `private` hold) would find it held and report busy; run this step without an outer holder")
             return list(argv)   # the battery itself runs under a weight-2 holder: both slots and the shared GPU file are already held
         if outer:
             raise UsageError(f"the battery runs under a weight-{outer} heavy_lock holder: the weight-2 GPU hold of {holder} would wait for its "
                              "own slot")
-        return [*gpu_hold_words(self.ctx, holder, mode), *argv]
+        return [*gpu_hold_words(self.ctx, holder), *argv]
 
     @staticmethod
     def held_wait(mode, seconds):

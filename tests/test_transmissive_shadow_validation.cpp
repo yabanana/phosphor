@@ -23,7 +23,7 @@ std::vector<std::string> runnerKeys() {
     std::stringstream text;
     text << in.rdbuf();
     const std::string source = text.str();
-    const size_t start = source.find("SCENARIOS = {"), end = source.find("\nGPU_PROCESS", start);
+    const size_t start = source.find("SCENARIOS = {"), end = source.find("\nMS_SCENARIOS = {", start);
     std::vector<std::string> keys;
     if (start == std::string::npos || end == std::string::npos) return keys;
     const std::string block = source.substr(start, end - start);

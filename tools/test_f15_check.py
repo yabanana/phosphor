@@ -25,6 +25,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -32,6 +33,7 @@ sys.path.insert(0, str(HERE))
 import numpy as np  # noqa: E402
 import f15_check as check  # noqa: E402
 import f15_reference as ref  # noqa: E402
+import gpu_lock  # noqa: E402
 from f12_reference import write_pfm  # noqa: E402
 
 try:
@@ -404,6 +406,15 @@ def make_bench_snapshot(folder, name, width, height):
         data["lights"].append(POINT_LIGHT if spec["point"] is True else spec["point"])
     (folder / "snapshot" / "scene.json").write_text(json.dumps(data))
     return folder
+
+
+def private_lock(folder):
+    """The lock file of the runner under test in `folder`, held by nobody above it."""
+    environment = {k: v for k, v in os.environ.items() if k not in ("F16_HEAVY_LOCK_WEIGHT", "PHOSPHOR_GPU_LOCK_HELD")}
+    ps = pathlib.Path(folder) / "ps.txt"
+    ps.write_text("")
+    return mock.patch.dict(os.environ, {**environment, "F16_GPU_LOCK_FILE": str(pathlib.Path(folder) / "gpu.lock"), "F16_GPU_LOCK_PS_FILE": str(ps)},
+                           clear=True)
 
 
 class RunnerLogic(unittest.TestCase):
@@ -918,34 +929,15 @@ class RunnerLogic(unittest.TestCase):
                 self.assertTrue(line.startswith(("build/release/phosphor", str(pathlib.Path("build/release/phosphor").resolve())))
                                 or line.startswith("uv ") or line.startswith("NOT_EXECUTED"), line)
 
-    def test_process_guard_and_lock(self):
-        ps = "  1 /sbin/launchd\n 4242 /Users/x/build/release/phosphor\n 77 /usr/bin/python3\n 88 f13_spike\n 99 soc_bench\n"
-        self.assertEqual(check.running_gpu_processes(ps), ["4242:phosphor", "88:f13_spike", "99:soc_bench"])
-        self.assertEqual(check.running_gpu_processes("1 launchd\n2 phosphor_tests\n"), [])
-        with tempfile.TemporaryDirectory() as tmp:
-            lock = pathlib.Path(tmp) / "gpu.lock"
-            with check.gpu_lock(lock):
-                with self.assertRaises(RuntimeError):
-                    with check.gpu_lock(lock):
-                        pass
-            with check.gpu_lock(lock):  # released afterwards
-                pass
-
     def test_run_refuses_while_another_gpu_job_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
             binary = pathlib.Path(tmp) / "phosphor"
             binary.write_bytes(b"x")
-            original = check.running_gpu_processes
-            check.running_gpu_processes = lambda *a, **k: ["31337:phosphor"]
-            try:
-                err = io.StringIO()
-                with contextlib.redirect_stderr(err):
-                    code = check.main(["--run", "--binary", str(binary), "--out", str(pathlib.Path(tmp) / "o"),
-                                       "--gpu-lock", str(pathlib.Path(tmp) / "l")])
-            finally:
-                check.running_gpu_processes = original
+            err = io.StringIO()
+            with private_lock(tmp), mock.patch.object(gpu_lock, "running_gpu_processes", lambda: ["31337:phosphor"]), contextlib.redirect_stderr(err):
+                code = check.main(["--run", "--binary", str(binary), "--out", str(pathlib.Path(tmp) / "o")])
             self.assertEqual(code, check.EXIT_GPU_BUSY)
-            self.assertIn("refusing to start", err.getvalue())
+            self.assertIn("31337:phosphor", err.getvalue())
 
     def test_exit_codes_are_distinct_and_documented(self):
         codes = [check.EXIT_OK, check.EXIT_UNEXPECTED, check.EXIT_USAGE, check.EXIT_NON_DISCRIMINATING,
@@ -987,14 +979,9 @@ class RunnerLogic(unittest.TestCase):
             pathlib.Path(log).write_text(result.pop("log", "PIPELINES requests 3 | archive hits 3, misses 0 | fallbacks 0 (draws 0) | failures 0\n"))
             return result
 
-        saved = (check.running_gpu_processes, check.capture, check.time.sleep)
-        check.running_gpu_processes, check.capture, check.time.sleep = guard, capture, lambda *_: None
-        try:
-            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
-                code = check.main(["--run", "--binary", str(binary), "--out", str(pathlib.Path(tmp) / "o"),
-                                   "--gpu-lock", str(pathlib.Path(tmp) / "l"), *argv])
-        finally:
-            check.running_gpu_processes, check.capture, check.time.sleep = saved
+        with (private_lock(tmp), mock.patch.object(gpu_lock, "running_gpu_processes", guard), mock.patch.object(check, "capture", capture),
+              mock.patch.object(check.time, "sleep"), contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO())):
+            code = check.main(["--run", "--binary", str(binary), "--out", str(pathlib.Path(tmp) / "o"), *argv])
         return code, guard_calls, captured
 
     def test_gpu_guard_runs_before_every_capture(self):
@@ -1002,10 +989,10 @@ class RunnerLogic(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             # Free for the first scenario, busy for the second: exit 4 after exactly one capture.
             code, guards, captured = self.run_with(tmp, ["--only", "base-grid-sun", "--only", "base-grid-env"],
-                                                   [[], ["999:phosphor"]], ok)
+                                                   [[], [], ["999:phosphor"]], ok)
             self.assertEqual(code, check.EXIT_GPU_BUSY)
             self.assertEqual(captured, ["base-grid-sun"])
-            self.assertEqual(len(guards), 2)  # one guard call before each capture attempt
+            self.assertEqual(len(guards), 3)  # one for the lock, then one before each capture attempt
         with tempfile.TemporaryDirectory() as tmp:
             code, guards, captured = self.run_with(tmp, ["--only", "base-grid-sun"], [["999:phosphor"]], ok)
             self.assertEqual((code, captured, len(guards)), (check.EXIT_GPU_BUSY, [], 1))  # busy before the first
@@ -1080,12 +1067,10 @@ class RunnerLogic(unittest.TestCase):
 
     def test_lock_held_by_another_verification_exits_4(self):
         with tempfile.TemporaryDirectory() as tmp:
-            lock = pathlib.Path(tmp) / "l"
             binary = pathlib.Path(tmp) / "phosphor"
             binary.write_bytes(b"x")
-            with check.gpu_lock(lock), contextlib.redirect_stderr(io.StringIO()):
-                code = check.main(["--run", "--binary", str(binary), "--out", str(pathlib.Path(tmp) / "o"),
-                                   "--gpu-lock", str(lock)])
+            with private_lock(tmp), gpu_lock.hold(blocking=False), contextlib.redirect_stderr(io.StringIO()):
+                code = check.main(["--run", "--binary", str(binary), "--out", str(pathlib.Path(tmp) / "o")])
             self.assertEqual(code, check.EXIT_GPU_BUSY)
 
     def test_verdict_exit_codes(self):

@@ -19,20 +19,15 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import pathlib
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f15_fixture_scene as fx  # noqa: E402
+import gpu_lock  # noqa: E402
 
 corpus = fx.corpus
-
-if os.environ.get("F15_GPU_LOCK_HELD"):  # the caller holds the shared GPU lock for the whole run (gpulock.py): no nested lock, no polling
-    import contextlib
-    corpus.gpu_lock = lambda *_a, **_k: contextlib.nullcontext()
-    corpus.running_gpu_processes = lambda *_a, **_k: []
 
 # (name, centre x, kind, weight, colour, anisotropy): the values of the three spheres
 DIFFUSE = [("dt-orange", -2.4, 0.60, (1.0, 0.50, 0.25)), ("dt-white", 0.0, 0.85, (1.0, 1.0, 1.0))]
@@ -121,7 +116,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         ok, controls_differ, result = run(args.binary.resolve(), args.out)
-    except corpus.GpuBusy:
+    except gpu_lock.GpuBusy:
         print("GPU busy")
         return 4
     except corpus.CaptureFailed as error:

@@ -401,12 +401,6 @@ class ManifestValidation(Base):
         unknown = entry("02.c", row=16, type="gate", ticket="02", gates=["02-NOPE"])
         self.assertProblem(self.mutate(add(unknown))[0], "02.c", "02-NOPE")
 
-        def raw_flock_brief(root):
-            text = brief_md("44c", "# Brief 44c\n", [dict(gate("44c-RAW"), cmd=["python3", "-I", "tools/f16_corpus.py", "--run"])])
-            (root / ".scratch/f16/briefs/44c.md").write_text(text)
-        raw = entry("02.c", row=16, type="gate", ticket="44c", gates=["44c-RAW"])
-        self.assertProblem(self.mutate(add(raw), setup=raw_flock_brief)[0], "02.c", "f16_corpus")
-
     # decision D1 refined (2026-12-06, orchestrator): a shader-validated run always needs --no-pipeline-archive, and --pipeline-sync
     # unless it declares `async: true` with `async_why`; an async step's images are never compared (they depend on compile timing)
     SV_PLAIN = command("02.c", ["{LOCK}", "{BIN}", "--no-pipeline-archive", "--report", "{STEP}/report.json"], env={"MTL_SHADER_VALIDATION": "1"})
@@ -534,7 +528,7 @@ class PerBriefMode(Base):
 
 # --- plan-level tests ---------------------------------------------------------------------------------------------------------------
 def fake_brief(ticket):
-    """read_brief of the planner (row 24's f16_gates steps read the gates of their ticket): gates that name no raw-flock tool."""
+    """read_brief of the planner (row 24's f16_gates steps read the gates of their ticket): synthetic gates."""
     return {"ticket": ticket, "gates": [gate_of(g) for g in ("01a-QUIET", "01A-RUN", "45-SMOKE-A", "45-SMOKE-B")]}
 
 

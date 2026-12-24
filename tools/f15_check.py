@@ -179,11 +179,11 @@ import subprocess
 import sys
 import time
 import traceback
-from contextlib import contextmanager
 from datetime import datetime, timezone
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+import gpu_lock  # noqa: E402
 from f15_common import sha256_file  # noqa: E402
 
 EXIT_OK, EXIT_UNEXPECTED, EXIT_USAGE, EXIT_NON_DISCRIMINATING, EXIT_GPU_BUSY, EXIT_INTERNAL, EXIT_CAPTURE_FAILED = range(7)
@@ -196,10 +196,6 @@ EXIT_CODES_HELP = """exit codes:
   5  internal error (any exception inside this tool)
   6  scenario capture failed
 """
-
-
-class GpuBusy(RuntimeError):
-    """Another cooperating GPU verification owns the lock, or another GPU job is running."""
 
 
 class CaptureFailed(RuntimeError):
@@ -1099,7 +1095,6 @@ TERRAIN_MATERIALS_ENV = "TERRAIN_MATERIALS_DIR"
 
 def terrain_materials_dir():
     """The unpacked CC0 terrain sets (tools/fetch_terrain_materials.py) or None: the `cc0` keys are skipped without them."""
-    import os
     candidate = os.environ.get(TERRAIN_MATERIALS_ENV)
     path = pathlib.Path(candidate) if candidate else REPO / "build" / "terrain-materials"
     return path if (path / "Grass004").is_dir() else None
@@ -1302,8 +1297,6 @@ def _product_keys():
 
 
 SCENARIOS.update(_product_keys())
-# Red-state expectations (before ticket 03): direct metallic rows 0 and 1 pass, intermediate rows fail.
-GPU_PROCESS = re.compile(r"^(phosphor|soc_bench|f\d+_spike)$")
 
 # F15 closure (--specular-ms): runner keys on the scenes of the base families (`scene`), merged here like the layer keys: they are not bench
 # scenarios of their own (tests/test_material_validation.cpp lists the literal block above against the bench).
@@ -1349,33 +1342,7 @@ MS_SCENARIOS = {
 SCENARIOS.update(MS_SCENARIOS)
 
 
-# --- guard and manifest -------------------------------------------------------
-
-@contextmanager
-def gpu_lock(path):
-    import fcntl
-    with pathlib.Path(path).open("a+") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise GpuBusy("another cooperating Phosphor GPU verification owns the lock")
-        try:
-            yield
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
-
-
-def running_gpu_processes(ps_output=None):
-    """Names of other GPU jobs (`phosphor`, `soc_bench`, `f<N>_spike`) from `ps -axo pid=,comm=`."""
-    if ps_output is None:
-        ps_output = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True).stdout
-    found = []
-    for line in ps_output.splitlines():
-        parts = line.strip().split(None, 1)
-        if len(parts) == 2 and parts[0] != str(os.getpid()) and GPU_PROCESS.match(pathlib.Path(parts[1]).name):
-            found.append(f"{parts[0]}:{pathlib.Path(parts[1]).name}")
-    return found
-
+# --- manifest -----------------------------------------------------------------
 
 def command_text(command):
     try:
@@ -2568,7 +2535,6 @@ def build_parser():
     mode.add_argument("--run", action="store_true", help="capture every scenario serially, then evaluate")
     mode.add_argument("--evaluate", action="store_true", help="evaluate existing captures (no GPU process)")
     parser.add_argument("--expect", choices=["red", "green"], default="red")
-    parser.add_argument("--gpu-lock", type=pathlib.Path, default=pathlib.Path("/tmp/phosphor-gpu-verification.lock"))
     parser.add_argument("--timeout", type=float, default=300)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--reference-cache", type=pathlib.Path, default=None,
@@ -2586,11 +2552,9 @@ def run_captures(parser, args, names, out, binary):
     for n, folder in folders.items():  # before anything starts: a stale folder is a usage error
         if folder.exists() and any(folder.iterdir()):
             parser.error(f"{folder} is not empty: choose a new --out")
-    with gpu_lock(args.gpu_lock):
+    with gpu_lock.hold(blocking=False):
         for position, n in enumerate(names):
-            busy = running_gpu_processes()
-            if busy:
-                raise GpuBusy(f"refusing to start {n}: other GPU jobs are running: {', '.join(busy)}")
+            gpu_lock.require_idle(n)
             folders[n].mkdir(parents=True, exist_ok=True)
             status = capture(capture_command(binary, n, folders[n], args.seed, args.engine_arg), folders[n] / "engine.log", args.timeout)
             if not status["passed"]:
@@ -2663,7 +2627,7 @@ def main(argv=None):
         return run(argv)
     except SystemExit:
         raise  # argparse: usage error (2) or --help (0)
-    except GpuBusy as error:
+    except gpu_lock.GpuBusy as error:
         print(f"GPU busy: {error}", file=sys.stderr)
         return EXIT_GPU_BUSY
     except CaptureFailed as error:

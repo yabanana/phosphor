@@ -11,7 +11,6 @@ read-only data: it is only loaded, never copied or executed.  A model that fails
 Exit codes: 0 ok, 3 GPU busy, 6 a run failed.
 """
 import argparse
-import fcntl
 import json
 import pathlib
 import subprocess
@@ -20,9 +19,8 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import f15_corpus as corpus_tool  # noqa: E402
-import f15_check as fc  # noqa: E402
+import gpu_lock  # noqa: E402
 
-LOCK = pathlib.Path("/tmp/phosphor-gpu-verification.lock")
 OVERRIDES = REPO / "fixtures/chess/chess-subsurface.overrides.json"
 CHESS_SCENARIOS = ["chess-backlight", "chess-sidelight", "chess-shadow"]
 COMMON = ["--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--reflections", "off", "--lighting-denoise", "custom", "--post", "--upscaler", "native", "--frames", "2", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync",
@@ -45,9 +43,7 @@ def scene_command(binary, family, name, corpus, frames=2, warmup=0):
 
 
 def run(command, log):
-    busy = fc.running_gpu_processes()
-    if busy:
-        raise RuntimeError("busy: " + ", ".join(busy))
+    gpu_lock.require_idle(log.stem)
     with open(log, "wb") as out:
         return subprocess.run(command, stdout=out, stderr=subprocess.STDOUT, timeout=600).returncode
 
@@ -78,12 +74,7 @@ def main(argv=None):
     tmp = pathlib.Path("/tmp") / f"f15-export-manifests-{__import__('os').getpid()}"
     tmp.mkdir(parents=True)
     skipped, chess, corpus = [], [], []
-    with LOCK.open("a+") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("GPU busy: the verification lock is held", file=sys.stderr)
-            return 3
+    with gpu_lock.hold(blocking=False):
         for scenario in CHESS_SCENARIOS:
             if args.only and scenario not in args.only:
                 continue
@@ -120,4 +111,8 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except gpu_lock.GpuBusy as error:
+        print(f"GPU busy: {error}", file=sys.stderr)
+        sys.exit(3)

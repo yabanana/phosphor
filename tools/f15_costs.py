@@ -13,13 +13,11 @@ usable when the sentinel does not move between the A runs.
   python3 -I tools/f15_costs.py run --out build/f15-costs/run [--only ITEM,...] [--replicas 3]
   python3 -I tools/f15_costs.py summarize --out DIR                    rebuild results.json + summary.md from the reports
 
-`run` takes the shared GPU lock (/tmp/phosphor-gpu-verification.lock, the same file as tools/f15_check.py and the orchestrator's gpulock.py: do not
-wrap it in gpulock.py) and refuses to start, or stops, while another phosphor / soc_bench / f<N>_spike process runs.  The binary is only read.
+`run` takes the lock of tools/gpu_lock.py and refuses to start, or stops (exit 4), while another phosphor / soc_bench / f<N>_spike process runs.  The binary is only read.
 """
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 import os
 import pathlib
@@ -31,6 +29,7 @@ import time
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+import gpu_lock  # noqa: E402
 import pfm  # noqa: E402
 
 FRAMES, WARMUP, REPLICAS = 256, 64, 3
@@ -390,7 +389,6 @@ def main(argv=None):
     parser.add_argument("--only", default="", help="comma-separated item names (default: all)")
     parser.add_argument("--timeout", type=float, default=1200.0)
     parser.add_argument("--rest", type=float, default=3.0, help="seconds of rest between runs")
-    parser.add_argument("--gpu-lock", type=pathlib.Path, default=pathlib.Path("/tmp/phosphor-gpu-verification.lock"))
     parser.add_argument("--frames", type=int, default=FRAMES, help="measured frames (smoke tests only; the record uses 256)")
     parser.add_argument("--warmup", type=int, default=WARMUP)
     args = parser.parse_args(argv)
@@ -414,33 +412,18 @@ def main(argv=None):
         (out / "summary.md").write_text(markdown(result, meta))
         print(markdown(result, meta))
         return 0
-    import f15_check
     if not args.binary.is_file() or not args.gltf.is_file():
         parser.error("binary or glTF missing")
     out.mkdir(parents=True, exist_ok=True)
     meta = {"binary": str(args.binary), "started": time.strftime("%Y-%m-%d %H:%M:%S"), "load": [round(x, 2) for x in os.getloadavg()], "replicas": args.replicas,
             "frames": FRAMES, "warmup": WARMUP}
     (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
-    busy = f15_check.running_gpu_processes()
-    if busy:
-        print(f"GPU busy: {busy}", file=sys.stderr)
-        return 4
-    try:
-        lock = f15_check.gpu_lock(args.gpu_lock)
-        lock.__enter__()
-    except f15_check.GpuBusy as error:
-        print(f"GPU busy: {error}", file=sys.stderr)
-        return 4
-    with contextlib.ExitStack() as stack:
-        stack.push(lock)
+    with gpu_lock.hold(blocking=False):
         for name in names:
             item = ITEMS[name]
             for run in schedule(item, args.replicas):
-                busy = f15_check.running_gpu_processes()
-                if busy:
-                    print(f"GPU busy: {busy}", file=sys.stderr)
-                    return 4
                 folder = run_dir(out, name, run)
+                gpu_lock.require_idle(f"{name} {run['slot']}")
                 if (folder / "report.json").exists():
                     continue  # resume
                 folder.mkdir(parents=True, exist_ok=True)
@@ -475,4 +458,8 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        sys.exit(main())
+    except gpu_lock.GpuBusy as error:
+        print(f"GPU busy: {error}", file=sys.stderr)
+        sys.exit(4)

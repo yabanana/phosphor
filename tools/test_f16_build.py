@@ -112,8 +112,7 @@ class BuildScriptTest(unittest.TestCase):
 
     def test_waits_while_gpu_run_holds_both_slots(self):
         hold = subprocess.Popen([sys.executable, "-I", os.path.join(TOOLS, "heavy_lock.py"), "run", "--weight", "2",
-                                 "--holder", "gpu", "--dir", self.lockdir, "--gpu-lock", self.env["F16_GPU_LOCK_FILE"],
-                                 "--", "sleep", "30"])
+                                 "--holder", "gpu", "--dir", self.lockdir, "--", "sleep", "30"], env=self.env)
         try:
             import time
             time.sleep(1.0)

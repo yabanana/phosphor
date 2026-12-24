@@ -41,12 +41,12 @@ import pathlib
 import struct
 import subprocess
 import sys
-import time
 import zlib
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
-import f15_corpus as corpus  # noqa: E402  (the runner's GPU guard and the declared capture command)
+import f15_corpus as corpus  # noqa: E402  (the declared capture command)
+import gpu_lock  # noqa: E402
 from temporal_light_metrics import read_pfm  # noqa: E402
 
 WIDTH, HEIGHT = 1024, 768
@@ -198,39 +198,12 @@ def pixel_box(rect, centre, distance, z=0.0):
 
 # --- capture ---------------------------------------------------------------------------------------------------------
 
-_HELD = False
-
-
-class held_lock:
-    """Hold the shared GPU verification lock across a whole check (all its captures and the control-binary captures): a BLOCKING flock (a
-    polling lock is starved by the blocking waiters of the other agents), then no other phosphor / soc_bench / f<N>_spike process (the
-    orchestrator's gpulock.py rule).  Captures of one check are short (about a minute each)."""
-
-    def __enter__(self):
-        import fcntl
-        global _HELD
-        self.file = open("/tmp/phosphor-gpu-verification.lock", "a+")
-        fcntl.flock(self.file, fcntl.LOCK_EX)
-        while corpus.running_gpu_processes():
-            time.sleep(3)
-        _HELD = True
-        return self
-
-    def __exit__(self, *exc):
-        global _HELD
-        _HELD = False
-        self.file.close()
-
-
 def run_locked(command, folder, env_extra=None):
     folder = pathlib.Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    if not _HELD:
-        with held_lock():
-            return run_locked(command, folder, env_extra)
     env = {k: v for k, v in os.environ.items() if k not in corpus.VALIDATION_ENV}
     env.update(env_extra or {})
-    with (folder / "engine.log").open("w") as log:
+    with gpu_lock.hold(), (folder / "engine.log").open("w") as log:
         return subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, env=env).returncode
 
 
@@ -898,7 +871,7 @@ def main(argv=None):
                 result["control_binary_fails_gate"] = not before_pass
                 if before_pass:
                     status = 3
-    except corpus.GpuBusy:
+    except gpu_lock.GpuBusy:
         print("GPU busy")
         return 4
     except corpus.CaptureFailed as error:

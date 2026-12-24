@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gpu_lock  # noqa: E402
 
 TOOL = Path(__file__).resolve().parent / "gpu_lock.py"
-CLEAN = ("F16_HEAVY_LOCK_WEIGHT", "F16_HEAVY_LOCK_HOLDER", "F16_GPU_LOCK_PS_FILE", "F16_GPU_LOCK_FILE")
+CLEAN = ("F16_HEAVY_LOCK_WEIGHT", "F16_HEAVY_LOCK_HOLDER", "PHOSPHOR_GPU_LOCK_HELD", "F16_GPU_LOCK_PS_FILE", "F16_GPU_LOCK_FILE")
 
 
 def clean_env(lockfile, ps_file=None, weight=None):
@@ -24,6 +24,7 @@ def clean_env(lockfile, ps_file=None, weight=None):
     for key in CLEAN:
         env.pop(key, None)
     env["F16_GPU_LOCK_FILE"] = str(lockfile)
+    env["F16_GPU_LOCK_POLL"] = "0.05"
     if ps_file is not None:
         env["F16_GPU_LOCK_PS_FILE"] = str(ps_file)
     if weight is not None:
@@ -77,7 +78,7 @@ class GpuLockTest(unittest.TestCase):
         threading.Timer(0.4, self.release_file).start()
         start = time.monotonic()
         with self.env():
-            with gpu_lock.hold(blocking=True, poll=0.05):
+            with gpu_lock.hold(blocking=True):
                 pass
         self.assertGreaterEqual(time.monotonic() - start, 0.3)
 
@@ -100,7 +101,7 @@ class GpuLockTest(unittest.TestCase):
         threading.Timer(0.4, lambda: self.ps.write_text("")).start()
         start = time.monotonic()
         with self.env(weight=2):
-            with gpu_lock.hold(blocking=True, poll=0.05):
+            with gpu_lock.hold(blocking=True):
                 pass
         self.assertGreaterEqual(time.monotonic() - start, 0.3)
 
@@ -123,10 +124,17 @@ class GpuLockTest(unittest.TestCase):
         ps = f"100 1 /x/phosphor\n{me} 100 python3\n"
         self.assertEqual(gpu_lock.running_gpu_processes(ps_output=ps, own_pid=me), [])
 
-    def test_pattern_matches_the_f15_check_set(self):
+    def test_pattern_matches_whole_names_only(self):
         ps = "10 1 /a/phosphor\n11 1 /a/soc_bench\n12 1 /a/f9_spike\n13 1 /a/f16_spike\n14 1 /a/phosphor_helper\n15 1 /a/other\n"
         names = sorted(item.split(":")[1] for item in gpu_lock.running_gpu_processes(ps_output=ps, own_pid=999))
         self.assertEqual(names, ["f16_spike", "f9_spike", "phosphor", "soc_bench"])
+
+    def test_require_idle_names_the_job_and_the_process(self):
+        with self.env():
+            gpu_lock.require_idle("sun")
+            self.ps.write_text("4242 1 /somewhere/phosphor\n")
+            with self.assertRaisesRegex(gpu_lock.GpuBusy, "sun.*4242:phosphor"):
+                gpu_lock.require_idle("sun")
 
     def run_tool(self, args, **kw):
         return subprocess.run([sys.executable, "-I", str(TOOL)] + args, capture_output=True, text=True, timeout=60, **kw)
@@ -144,6 +152,11 @@ class GpuLockTest(unittest.TestCase):
         self.hold_file()
         done = self.run_tool([sys.executable, "-I", "-c", "raise SystemExit(0)"], env=clean_env(self.lock, self.ps, weight=2))
         self.assertEqual(done.returncode, 0)
+
+    def test_a_command_below_the_command_form_takes_no_second_flock(self):
+        inner = "import sys; sys.path.insert(0, sys.argv[1]); import gpu_lock\nwith gpu_lock.hold(blocking=False): print('held')"
+        done = self.run_tool([sys.executable, "-I", "-c", inner, str(TOOL.parent)], env=clean_env(self.lock, self.ps))
+        self.assertEqual((done.returncode, done.stdout), (0, "held\n"), done.stderr)
 
     def test_command_form_blocks_until_the_file_is_released(self):
         self.hold_file()

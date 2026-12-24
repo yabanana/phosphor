@@ -36,7 +36,8 @@ import zlib
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
-import f15_corpus as corpus  # noqa: E402  (the runner's GPU guard and the declared capture command)
+import f15_corpus as corpus  # noqa: E402  (the declared capture command)
+import gpu_lock  # noqa: E402
 
 WIDTH, HEIGHT = 1024, 768
 FOV_Y = math.radians(60.0)
@@ -200,16 +201,12 @@ def capture(binary, scene, folder, flags=None):
     deadline = time.monotonic() + 3600
     while True:
         try:
-            if corpus.running_gpu_processes():
-                raise corpus.GpuBusy("a GPU job runs")
-            with corpus.gpu_lock("/tmp/phosphor-gpu-verification.lock"):
-                if corpus.running_gpu_processes():
-                    raise corpus.GpuBusy("a GPU job runs")
+            with gpu_lock.hold(blocking=False):
                 env = {k: v for k, v in os.environ.items() if k not in corpus.VALIDATION_ENV}
                 with (folder / "engine.log").open("w") as log:
                     code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, env=env).returncode
                 break
-        except corpus.GpuBusy:
+        except gpu_lock.GpuBusy:
             if time.monotonic() > deadline:
                 raise
             time.sleep(5)
@@ -268,7 +265,7 @@ def main(argv=None):
         if args.control_binary and not control_failed:
             return 3
         return 0
-    except corpus.GpuBusy:
+    except gpu_lock.GpuBusy:
         print("GPU busy")
         return 4
     except corpus.CaptureFailed as error:

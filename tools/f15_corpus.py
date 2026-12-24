@@ -33,14 +33,13 @@ import subprocess
 import sys
 import time
 import traceback
-from contextlib import contextmanager
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+import gpu_lock  # noqa: E402
 
 RESOLUTION = "1024x768"
 WARMUP, FRAMES = 48, 48  # warmup frames let transient and cache allocations settle: O7 counts the allocations of the measured frames
-GPU_PROCESS = re.compile(r"^(phosphor|soc_bench|f\d+_spike)$")
 VALIDATION_ENV = {"MTL_DEBUG_LAYER": "1", "MTL_SHADER_VALIDATION": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"}
 
 # Declared camera per model: (yaw, pitch) in degrees around the bounds, yaw 0 = from +Z (the glTF front).  Test grids are authored as
@@ -75,40 +74,8 @@ MODELS = {
 }
 
 
-class GpuBusy(RuntimeError):
-    """Another GPU job runs or the verification lock is held."""
-
-
 class CaptureFailed(RuntimeError):
     """The renderer process itself failed in a way no model-level reason explains."""
-
-
-# --- guard --------------------------------------------------------------------
-
-@contextmanager
-def gpu_lock(path):
-    import fcntl
-    with pathlib.Path(path).open("a+") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise GpuBusy("another cooperating Phosphor GPU verification owns the lock")
-        try:
-            yield
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
-
-
-def running_gpu_processes(ps_output=None):
-    """`pid:name` of other GPU jobs (`phosphor`, `soc_bench`, `f<N>_spike`) from `ps -axo pid=,comm=`."""
-    if ps_output is None:
-        ps_output = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True).stdout
-    found = []
-    for line in ps_output.splitlines():
-        parts = line.strip().split(None, 1)
-        if len(parts) == 2 and parts[0] != str(os.getpid()) and GPU_PROCESS.match(pathlib.Path(parts[1]).name):
-            found.append(f"{parts[0]}:{pathlib.Path(parts[1]).name}")
-    return found
 
 
 # --- static audit -------------------------------------------------------------
@@ -315,13 +282,10 @@ def run_models(args, names, folder_name, validation=False, harvest=False):
         deadline = time.monotonic() + 60 * args.wait_busy_minutes
         while True:  # the guard runs before EVERY capture; other cooperating GPU jobs are waited for, never killed
             try:
-                with gpu_lock(args.gpu_lock):
-                    busy = running_gpu_processes()
-                    if busy:
-                        raise GpuBusy(f"refusing to start {name}: other GPU jobs are running: {', '.join(busy)}")
+                with gpu_lock.hold(blocking=False):
                     record = run_one(binary, corpus, name, base / name, args.timeout, validation, harvest_path, args.engine_arg)
                 break
-            except GpuBusy:
+            except gpu_lock.GpuBusy:
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(15)
@@ -406,7 +370,6 @@ def build_parser():
                         help="an extra launch argument of every capture, placed before --capture; repeatable, use the --engine-arg=--flag form "
                              "(e.g. --engine-arg=--transparency --engine-arg=off); recorded in the summary as engine_args")
     parser.add_argument("--constant", type=int, action="append", default=None)
-    parser.add_argument("--gpu-lock", type=pathlib.Path, default=pathlib.Path("/tmp/phosphor-gpu-verification.lock"))
     parser.add_argument("--timeout", type=float, default=600)
     parser.add_argument("--wait-busy-minutes", type=float, default=0, help="wait this long for other GPU jobs before each capture (default 0: exit 4 at once)")
     return parser
@@ -444,7 +407,7 @@ def main(argv=None):
         records = run_models(args, names, folder, validation=args.validate)
         write_summary(args.out.resolve() / summary_name, records, args)
         return 0 if all(r["status"] in ("rendered", "refused") for r in records) else 1
-    except GpuBusy as error:
+    except gpu_lock.GpuBusy as error:
         print(f"GPU busy: {error}", file=sys.stderr)
         return 4
     except SystemExit:

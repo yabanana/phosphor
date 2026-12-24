@@ -40,6 +40,7 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f15_fixture_scene as fx  # noqa: E402
+import gpu_lock  # noqa: E402
 
 corpus = fx.corpus
 
@@ -273,7 +274,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         code, report = run(args)
-    except corpus.GpuBusy:
+    except gpu_lock.GpuBusy:
         print("GPU busy")
         return 4
     except corpus.CaptureFailed as error:

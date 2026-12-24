@@ -7,7 +7,6 @@ Missing independent reference/control evidence remains pending and cannot pass.
 """
 from __future__ import annotations
 import argparse
-from contextlib import contextmanager
 from datetime import datetime,timezone
 import fnmatch
 import hashlib
@@ -18,6 +17,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import gpu_lock
 from run_checked import run_checked
 from temporal_light_metrics import analyse_paths,bounds,clip_files,homogeneous_fog,read_pfm
 from volume_snapshot_check import VOLUME_GATES,native_volume_evidence
@@ -523,16 +523,6 @@ def numeric_evidence(case,evidence,binary_hash,manifest_hash):
     return {"passed":not errors,"errors":errors}
 
 
-@contextmanager
-def gpu_lock(path):
-    import fcntl
-    with Path(path).open("a+") as lock:
-        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        except BlockingIOError:raise RuntimeError("another cooperating Phosphor GPU verification owns the lock")
-        try:yield
-        finally:fcntl.flock(lock,fcntl.LOCK_UN)
-
-
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary",type=Path,default=Path("build/release/phosphor"));parser.add_argument("--out",type=Path,required=True)
@@ -542,7 +532,7 @@ def main(argv=None):
     parser.add_argument("--frames",type=int,default=300);parser.add_argument("--resolution",default="640x360")
     parser.add_argument("--roi-config",type=Path);parser.add_argument("--references",type=Path);parser.add_argument("--numeric-evidence",type=Path)
     parser.add_argument("--probe-dir",type=Path,help="external authored cooked six-PFM input; internal capture does not export files")
-    parser.add_argument("--timeout",type=float,default=300);parser.add_argument("--gpu-lock",type=Path,default=Path("/tmp/phosphor-gpu-verification.lock"))
+    parser.add_argument("--timeout",type=float,default=300)
     args=parser.parse_args(argv)
     if not math.isfinite(args.timeout) or args.timeout<=0:parser.error("positive finite timeout required")
     if args.frames<2 or not re.fullmatch(r"[1-9]\d*x[1-9]\d*",args.resolution):parser.error("positive resolution and >=2 frames required")
@@ -617,8 +607,9 @@ def main(argv=None):
     results=[];env=dict(os.environ,MTL_DEBUG_LAYER="1",MTL_SHADER_VALIDATION="1",MTL_DEBUG_LAYER_WARNING_MODE="nslog",
         PHOSPHOR_SOURCE_SHA=source_sha,PHOSPHOR_BINARY_SHA=binary_hash,PHOSPHOR_MANIFEST_SHA=manifest_hash)
     try:
-        with gpu_lock(args.gpu_lock):
+        with gpu_lock.hold(blocking=False):
             for case in cases:
+                gpu_lock.require_idle(case["name"])
                 if sha(args.binary)!=binary_hash:raise RuntimeError("binary changed between corpus cases")
                 if metallib.is_file()!=(metallib_hash is not None) or metallib_hash is not None and sha(metallib)!=metallib_hash:
                     raise RuntimeError("metallib changed between corpus cases")
