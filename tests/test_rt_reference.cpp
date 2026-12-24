@@ -65,6 +65,41 @@ TEST_CASE("RT reference uses mesh-local indices and global stream offsets") {
     CHECK(ref.triangleCount() == 2);
 }
 
+TEST_CASE("RT reference names the vertices of a hit in barycentric order") {
+    RtReference ref;
+    auto vertices = square();
+    for (auto v : square()) { // The second mesh reuses the local indices over its own range and texture coordinates.
+        v.u = 8 + 4 * v.u;
+        v.v = 8 + 2 * v.v;
+        vertices.push_back(v);
+    }
+    const std::array<u32, 12> indices{0,1,2,0,2,3, 1,2,0,3,0,2};
+    std::array<GPURtMesh, 2> meshes{};
+    meshes[0].indexCount = meshes[1].indexCount = 6;
+    meshes[1].vertexOffset = 4;
+    meshes[1].indexOffset = 6;
+    ref.setGeometry(vertices, indices, meshes);
+    const GPUMaterial material{};
+    ref.setMaterials(std::span(&material, 1));
+    std::array<GPUInstance, 2> instances{instance(), instance(5)};
+    instances[1].meshIndex = 1;
+    ref.setInstances(instances);
+    for (u32 mesh : {0u, 1u}) for (float side : {-1.0f, 1.0f}) {
+        CAPTURE(mesh);
+        CAPTURE(side);
+        const float x = -0.25f * side, y = 0.5f * side;
+        const auto h = ref.nearest(ray(x + 5.0f * float(mesh), y));
+        REQUIRE(h.hit());
+        REQUIRE(h.mesh == mesh);
+        const auto [a, b, c] = ref.hitVertices(h);
+        const double w = 1 - h.u - h.v;
+        CHECK(w * a->px + h.u * b->px + h.v * c->px == doctest::Approx(x));
+        CHECK(w * a->py + h.u * b->py + h.v * c->py == doctest::Approx(y));
+        CHECK(w * a->u + h.u * b->u + h.v * c->u == doctest::Approx(h.texU));
+        CHECK(w * a->v + h.u * b->v + h.v * c->v == doctest::Approx(h.texV));
+    }
+}
+
 TEST_CASE("RT watertight shared edge and vertices always hit") {
     RtReference ref;
     geometry(ref);

@@ -66,6 +66,8 @@ public:
     // is relaxed: an interior miss, or a GPU result matching neither, fails.
     [[nodiscard]] RtHitCheck check(const GPURtRay& ray, const GPURtHit& hit, const Filter& accept = {},
                                    double tTolerance = 2e-4, double baryTolerance = 1e-5) const;
+    // The vertices of a hit of THIS reference: weights 1-u-v, u and v, borrowed until the next setGeometry.
+    [[nodiscard]] std::array<const GPUVertex*, 3> hitVertices(const RtReferenceHit& hit) const;
     [[nodiscard]] size_t meshCount() const;
     [[nodiscard]] size_t instanceCount() const;
     [[nodiscard]] size_t triangleCount() const; // unique geometry, not instanced

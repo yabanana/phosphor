@@ -178,6 +178,30 @@ TEST_CASE("RT primary cone uses real mip chain while shadow alpha always uses LO
     CHECK_FALSE(s.check(r,h).ok());
 }
 
+TEST_CASE("RT primary cone measures the texture density of the hit mesh") {
+    Scene s;
+    s.vertices.resize(8);
+    for (u32 k = 0; k < 4; ++k) {
+        s.vertices[4 + k] = s.vertices[k];
+        s.vertices[k].u *= 1e-3f; // Magnified in the first mesh: any cone stays at LOD0 there.
+        s.vertices[k].v *= 1e-3f;
+    }
+    const std::array<u32, 12> indices{0,1,2,0,2,3, 0,1,2,0,2,3};
+    std::array<GPURtMesh, 2> meshes{};
+    meshes[0].indexCount = meshes[1].indexCount = 6;
+    meshes[1].vertexOffset = 4;
+    meshes[1].indexOffset = 6;
+    s.checker.setGeometry(s.vertices, indices, meshes);
+    s.reference.setGeometry(s.vertices, indices, meshes);
+    s.instances[0].meshIndex = 1;
+    s.materials[0].alphaCutoff = 0.4f; // Mip average 128/255 passes, texel zero of the base level fails.
+    s.refresh();
+    auto r = ray();
+    r.coneWidth = 1;
+    CHECK(s.check(r, s.expected(r, true)).ok());
+    CHECK_FALSE(s.check(r, s.expected(r, false)).ok());
+}
+
 TEST_CASE("RT checker validates nonnearest shadow occluders and reports unsupported textures") {
     Scene s;
     auto r = ray(0.5f);

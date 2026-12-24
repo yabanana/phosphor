@@ -50,9 +50,6 @@ public:
                         std::span<const RtCpuTexture> textures, std::span<const u32> masks = {});
 private:
     RtReference reference_;
-    std::vector<GPUVertex> vertices_;
-    std::vector<u32> indices_;
-    std::vector<GPURtMesh> meshes_;
 };
 
 } // namespace phosphor

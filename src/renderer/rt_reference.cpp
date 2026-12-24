@@ -497,6 +497,10 @@ RtHitCheck RtReference::checkWith(const GPURtRay& gpuRay, const GPURtHit& gpu, c
     return result;
 }
 
+std::array<const GPUVertex*, 3> RtReference::hitVertices(const RtReferenceHit& hit) const {
+    const auto& v = impl_->meshes.at(hit.mesh).triangles.at(hit.primitive).vertices;
+    return {&impl_->vertices[v[0]], &impl_->vertices[v[1]], &impl_->vertices[v[2]]};
+}
 size_t RtReference::meshCount() const { return impl_->meshes.size(); }
 size_t RtReference::instanceCount() const { return impl_->instances.size(); }
 size_t RtReference::triangleCount() const { return impl_->triangleCount; }
