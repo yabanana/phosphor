@@ -23,7 +23,7 @@ class BuildScriptTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = os.path.join(self.tmp.name, "repo-x")
         os.makedirs(os.path.join(self.root, "tools"))
-        for name in ("f16_build.sh", "heavy_lock.py"):
+        for name in ("f16_build.sh", "gpu_lock.py", "heavy_lock.py"):
             shutil.copy(os.path.join(TOOLS, name), os.path.join(self.root, "tools", name))
         self.bin = os.path.join(self.tmp.name, "bin")
         os.makedirs(self.bin)
