@@ -32,7 +32,7 @@ glm::vec3 denoiseLobeAxis(const GPUDISurface& s,u32 key,const DenoiseLobeGuide& 
     const auto n=v3(s.shadingNormal),v=v3(s.viewDirection);if(!finite(n)||!finite(v)||glm::dot(n,n)<=0||glm::dot(v,v)<=0)return {};
     const auto nn=glm::normalize(n),vv=glm::normalize(v);const auto reflected=glm::reflect(-vv,nn);
     if(!(key&4u))return reflected;
-    if(!(g.volumeThickness>0))return -vv; // ticket 13: a thin-walled surface keeps the ray straight: the refracted image sits along -V
+    if(!(g.volumeThickness>0))return -vv; // a thin-walled surface keeps the ray straight: the refracted image sits along -V
     const float ior=std::isfinite(g.ior)&&g.ior>=1?g.ior:1.5f;const auto t=glm::refract(-vv,nn,1.f/ior);
     return glm::dot(t,t)>0?glm::normalize(t):reflected;
 }
@@ -70,7 +70,7 @@ bool denoiseCompatible(const GPUDISurface& s,const DenoiseHistory& h,const GPUDe
         if(!(spec.flags&SPECULAR_SAMPLE_VALID)||(spec.flags&SPECULAR_SAMPLE_ERROR)||
            stochastic!=bool(h.flags&DENOISE_HISTORY_STOCHASTIC)||!std::isfinite(h.roughness)||!std::isfinite(s.roughness)||
            std::abs(h.roughness-(lobe?denoiseLobeRoughness(s.roughness,denoiseStableLobeKey(specularSampleLobeKey(spec.flags),*lobe),*lobe):s.roughness))>p.roughnessThreshold||!std::isfinite(spec.hitDistance)||spec.hitDistance<0)return false;
-        // F15.1 lobe contract: history accumulated from another sampled lobe (id or axis) is a different signal.
+        // lobe contract: history accumulated from another sampled lobe (id or axis) is a different signal.
         if(lobe&&h.lobe!=denoiseStableLobeKey(specularSampleLobeKey(spec.flags),*lobe))return false;
         // A fresh GGX ray can legitimately hit another object, miss, or have
         // zero contribution. Primary geometry and source revisions above own

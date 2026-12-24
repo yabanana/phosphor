@@ -1,5 +1,5 @@
 #pragma once
-// F13 denoise history layout helpers, shared by C++ and MSL (gpu_types.h holds
+// Denoise history layout helpers, shared by C++ and MSL (gpu_types.h holds
 // the structs). The state word of GPUDenoiseHistoryRecord packs
 //   bits  0-15 length (<= maxHistory <= 256)
 //   bits 16-19 flags  (bit0 numerical error, DENOISE_HISTORY_STOCHASTIC)

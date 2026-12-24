@@ -1,13 +1,12 @@
 #include "restir_common.h"
 #include "renderer/denoise_history_layout.h"
 #include "renderer/denoise_math.h"
-// F15.1 (ticket 08): the specular kernels also exist as "<name>_lobe" entry points (denoise_lobe.metal compiles this file with
+// The specular kernels also exist as "<name>_lobe" entry points (denoise_lobe.metal compiles this file with
 // PHOSPHOR_DENOISE_LOBE, linked into the material module like the DI and reflection lobe kernels).  They carry the reserved
 // MATERIAL_FEATURES constant (never referenced by the base kernels: metal-tt cannot lower such a descriptor) and bind the lobe
-// guide (buffer 9 of the temporal kernel, buffer 4 of the atrous kernels).  The lobe contract (decision 06): a pixel's sampled lobe
+// guide (buffer 9 of the temporal kernel, buffer 4 of the atrous kernels).  The lobe contract: a pixel's sampled lobe
 // (id, axis: GPUSpecularSample.flags) selects the edge-stopping roughness and the spatial guide axis, neighbours and history with
-// another (id, axis) key are rejected, and the history stores the key.  The transport keys the pixel (ticket 09: the stable coat-or-base key; reflect only until ticket 13), so the
-// lobe kernels compute the base results; src/renderer/denoise_settings.cpp is the CPU mirror of every rule marked "lobe contract".
+// another (id, axis) key are rejected, and the history stores the key.  src/renderer/denoise_settings.cpp is the CPU mirror of every rule marked "lobe contract".
 #ifdef PHOSPHOR_DENOISE_LOBE
 #ifndef PHOSPHOR_DI_LOBE
 #error "PHOSPHOR_DENOISE_LOBE needs the lobe-mode restir_common.h (kMaterialFeatures)"
@@ -16,7 +15,7 @@
 #define DN_FN(name) name##_lobe // helpers whose body differs between the two modes: distinct symbols (no ODR merge)
 #define DN_GUIDE_PARAM(index) , const device GPULobeGuide* guides [[buffer(index)]]
 #define DN_GUIDES guides
-// F15.1 ticket 13: the endpoint history extension (previous 10, next 11); allocated only when the feature union has transmission, touched only then
+// The endpoint history extension (previous 10, next 11); allocated only when the feature union has transmission, touched only then
 #define DN_ENDPOINT_PARAM ,const device GPUDenoiseEndpointHistory* previousEndpoint [[buffer(10)]],device GPUDenoiseEndpointHistory* nextEndpoint [[buffer(11)]]
 #else
 #define DN_KERNEL(name) name
@@ -62,16 +61,16 @@ inline DenoiseLobe DN_FN(denoiseLobeLoad)(constant GPUDenoiseParams& p,const dev
     DenoiseLobe l{0u,s.roughness,denoiseGuide(s,denoiseSignal(p))};
 #ifdef PHOSPHOR_DENOISE_LOBE
     uint real=specularSampleLobeKey(flags);
-    // F15.1 (ticket 13): a transmissive pixel (factor >= 0.5) has ONE key, the refract key, whichever branch of the one-sample reflect/refract estimator this
+    // A transmissive pixel (factor >= 0.5) has ONE key, the refract key, whichever branch of the one-sample reflect/refract estimator this
     // frame drew (denoiseStableLobeKey of the CPU mirror).  Only scenes that resolve transmission pay the guide read.
     if((kMaterialFeatures&MATERIAL_FEATURE_TRANSMISSION)!=0u){const LobeParams t0=unpackLobeGuide(guides[index]);
         if(isfinite(t0.transmissionFactor)&&t0.transmissionFactor>=0.5f)real=SPECULAR_LOBE_TRANSMISSION|4u;}
-    // F15.1 (ticket 13) negative: a refract-axis sample handled as a reflect-axis one (key without the axis bit, reflect spatial axis).
+    // Negative control: a refract-axis sample handled as a reflect-axis one (key without the axis bit, reflect spatial axis).
     if(p.flags&DENOISE_DIAGNOSTIC_LOBE_REFLECT_AXIS)real&=~4u;
     l.key=denoiseLobeCompareKey(p,pixel,real);
     if(real!=0u){ // the guide is only read for a sampled lobe other than the base reflection
         const LobeParams u=unpackLobeGuide(guides[index]);const uint id=real&3u;
-        if(id==SPECULAR_LOBE_CLEARCOAT)l.roughness=isfinite(u.clearcoatRoughness)?min(s.roughness,clamp(u.clearcoatRoughness,0.0f,1.0f)):s.roughness; // ticket 09: stable key = significant coat; the sharper lobe sets the edge-stopping roughness
+        if(id==SPECULAR_LOBE_CLEARCOAT)l.roughness=isfinite(u.clearcoatRoughness)?min(s.roughness,clamp(u.clearcoatRoughness,0.0f,1.0f)):s.roughness; // stable key = significant coat; the sharper lobe sets the edge-stopping roughness
         else if(id==SPECULAR_LOBE_TRANSMISSION)l.roughness=(isfinite(u.ior)&&isfinite(s.roughness))?s.roughness*clamp(2.0f*(u.ior>=1.0f?u.ior:1.5f)-2.0f,0.0f,1.0f):s.roughness;
         if(real&4u){
             const float3 n=diVec(s.shadingNormal),v=diVec(s.viewDirection);
@@ -83,7 +82,7 @@ inline DenoiseLobe DN_FN(denoiseLobeLoad)(constant GPUDenoiseParams& p,const dev
     return l;
 }
 #ifdef PHOSPHOR_DENOISE_LOBE
-// F15.1 (ticket 13, temporal clip): endpoint-matched history of a transmissive pixel (renderer/denoise_endpoint.h, CPU mirror
+// Endpoint-matched history of a transmissive pixel (renderer/denoise_endpoint.h, CPU mirror
 // denoiseEndpointSelect).  Only the transmission-specialised lobe kernels compile it: kMaterialFeatures is a pipeline constant.
 constant bool kDenoiseEndpoints=(kMaterialFeatures&MATERIAL_FEATURE_TRANSMISSION)!=0u;
 inline bool denoiseSampleHasEndpoint(GPUSpecularSample s){return (s.flags&SPECULAR_SAMPLE_ENDPOINT)&&(s.flags&SPECULAR_SAMPLE_VALID)&&!(s.flags&SPECULAR_SAMPLE_ERROR)&&
@@ -115,7 +114,7 @@ inline bool DN_FN(denoiseCompatible)(GPUDISurface s,DenoiseHistory h,constant GP
         h.slot!=s.instanceSlot||h.instanceGeneration!=s.instanceGeneration||h.materialRevision!=s.materialRevision||
         !isfinite(s.depth)||!isfinite(h.depth)||s.depth<=0||h.depth<=0||!all(isfinite(diVec(h.color)))||
         !isfinite(h.firstMoment)||!isfinite(h.secondMoment))return false;
-    if(surfaceChecks){ // F15.1 ticket 13: an endpoint-matched candidate skips the receiver geometry tests (the lobe kernels only)
+    if(surfaceChecks){ // an endpoint-matched candidate skips the receiver geometry tests (the lobe kernels only)
     const float3 n=denoiseNormal(s,denoiseSignal(p)),old=diVec(h.normal);if(!all(isfinite(n))||!all(isfinite(old))||dot(n,n)<=0||dot(old,old)<=0||dot(normalize(n),normalize(old))<p.normalThreshold)return false;
     // Compare both receivers in this camera's space; stored h.depth belongs
     // to the previous camera and can change for an unchanged world surface.
@@ -162,7 +161,7 @@ kernel void DN_KERNEL(denoise_temporal)(constant GPUDenoiseParams& p [[buffer(0)
         if(!(p.flags&DENOISE_RESET)){const float2 delta=motion.read(pixel).xy,center=float2(pixel)+.5f+delta;
             if(all(isfinite(delta))&&all(center>=0)&&all(center<float2(p.width,p.height))){const uint2 q=uint2(center);uint found=q.y*p.width+q.x;bool matched=true;
 #ifdef PHOSPHOR_DENOISE_LOBE
-                // F15.1 ticket 13: a transmissive pixel matches the previous pixel by its refracted endpoint (no history when none is accepted)
+                // A transmissive pixel matches the previous pixel by its refracted endpoint (no history when none is accepted)
                 endpointMatch=kDenoiseEndpoints&&lobe.key==(SPECULAR_LOBE_TRANSMISSION|4u)&&(spec.flags&SPECULAR_SAMPLE_ENDPOINT)!=0u;
                 if(endpointMatch)matched=denoiseEndpointFind(p,specular,previousEndpoint,pixel,int2(q),spec,found);
 #endif
@@ -253,7 +252,7 @@ kernel void DN_KERNEL(denoise_atrous)(constant GPUDenoiseParams& p [[buffer(0)]]
 }
 
 #ifndef PHOSPHOR_DENOISE_LOBE
-// F13.4 experiment (--lighting-denoise-energy on): ENERGY-PRESERVING a-trous, two dispatches per iteration.
+// Experiment (--lighting-denoise-energy on): ENERGY-PRESERVING a-trous, two dispatches per iteration.
 // The weight is SYMMETRIC, w(p,q)==w(q,p) bit for bit: tap product, normal term, depth term (max of both depths), luminance term with the
 // MEAN of the two variances, specular roughness term with the MINIMUM roughness for the lobe bound, and symmetric pair rejection rules.
 // Pass 1 (denoise_atrous_norm): W(p) = sum_q w(p,q) over the 5x5 stride footprint (the sender's total).
