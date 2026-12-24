@@ -50,8 +50,8 @@ inline constexpr u32 DESCRIPTION_FLAGS = (MATERIAL_FEATURES_ALL << MATERIAL_FEAT
            (layerTarget && (perSlot || st == TextureTransformStatus::Uniform) ? MATERIAL_FLAG_LAYER_TRANSFORM : 0u);
 }
 
-/// Replaces the DESCRIPTION_FLAGS of a record (nullptr = no description).  `library`
-/// resolves the layers of a stack; `layerTarget`: the material is itself a layer of one.
+/// Replaces the DESCRIPTION_FLAGS of a record (nullptr = no description).  `library` resolves the layers of a stack;
+/// `layerTarget`: the material is itself a layer of one.
 inline void setDescriptionFlags(GPUMaterial& g, const MaterialDescription* d,
                                 const std::vector<MaterialDescription>& library, bool layerTarget) {
     g.flags &= ~DESCRIPTION_FLAGS;

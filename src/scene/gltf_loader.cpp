@@ -16,15 +16,14 @@
 #include "core/log.h"
 
 #include <glm/glm.hpp>
-#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
-#include <cassert>
 #include <cstring>
 #include <optional>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace phosphor {
 
