@@ -456,7 +456,7 @@ pipe::PipelineHandle PipelineCache::request(const pipe::PipelineDesc& requested,
     LOG_INFO("Pipeline requested: %s (key %016llx)", desc.label.c_str(), static_cast<unsigned long long>(key));
 
     if (options_.sync) {
-        // Negative control: the render thread resolves the request itself.  reload() refuses this mode, so the served library is the only one.
+        // Negative control: the render thread resolves the request itself.  reload() refuses this mode, so there is one library.
         const u32 callsBefore = registry_.stats().compilerCalls;
         const Clock::time_point start = Clock::now();
         resolve(handle, desc, registry_.generation(), library_, /*allowFallback*/ false);

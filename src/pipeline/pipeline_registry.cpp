@@ -228,7 +228,7 @@ u32 PipelineRegistry::drain() {
 }
 
 u32 PipelineRegistry::beginGeneration() {
-    if (reloadPending()) abandonReload(); // superseded, not counted as a failure
+    abandonReload(); // one still pending is superseded, not counted as a failure
     pendingGeneration_ = ++lastIssued_;
     return pendingGeneration_;
 }
