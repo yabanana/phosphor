@@ -180,6 +180,44 @@ TEST_CASE("rf.05.exhaustive") {
     CHECK(enumerate(3, false, {}, minimal).violating == 0);
 }
 
+TEST_CASE("the hazard oracle reports a lost wait") {
+    SUBCASE("at Fragment, behind a pass that waits at Object and Mesh") {
+        RenderGraph g;
+        TextureRef  h;
+        BufferRef   p;
+        addPass(g, "write", PassType::Compute, [&](PassBuilder& b) {
+            h = b.write(b.createTexture("H", kTexture), Usage::ShaderWrite, StageDispatch);
+            p = b.write(b.createBuffer("P", {256}), Usage::ShaderWrite, StageDispatch);
+        });
+        addPass(g, "mesh", PassType::Raster, [&](PassBuilder& b) {
+            b.read(p, Usage::ShaderRead, StageObject | StageMesh);
+            clearDummy(b);
+        });
+        addPass(g, "fullscreen", PassType::Raster, [&](PassBuilder& b) {
+            b.read(h, Usage::ShaderRead, StageFragment);
+            clearDummy(b);
+        });
+        CompiledGraph c = compileForOracle(g);
+        REQUIRE(c.ok);
+        CHECK(conflictsOrdered(threeFrames(g, c)));
+        REQUIRE(std::erase_if(c.barriers, [](const PassBarriers& at) { return at.position == 2; }) == 1);
+        CHECK_FALSE(conflictsOrdered(threeFrames(g, c)));
+    }
+
+    SUBCASE("for an acceleration structure build") {
+        RenderGraph g;
+        BufferRef   tlas = g.importBuffer("TLAS", {256}, kPersistent);
+        addPass(g, "build", PassType::Compute,
+                [&](PassBuilder& b) { tlas = b.write(tlas, Usage::ShaderWrite, StageAccelerationStructure); });
+        addPass(g, "trace", PassType::Compute, [&](PassBuilder& b) { b.read(tlas, Usage::ShaderRead, StageDispatch); });
+        CompiledGraph c = compileForOracle(g);
+        REQUIRE(c.ok);
+        CHECK(conflictsOrdered(threeFrames(g, c)));
+        c.barriers.clear();
+        CHECK_FALSE(conflictsOrdered(threeFrames(g, c)));
+    }
+}
+
 // Graphs that the enumeration does not contain: render groups over several slots, two resources in one heap, Blit,
 // Object and Mesh stages, a change of graph.
 TEST_CASE("rf.05.witnesses") {
