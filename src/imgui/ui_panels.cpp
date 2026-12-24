@@ -40,7 +40,7 @@ void UIPanels::drawPerformancePanel(const FrameStats& stats, const RendererInfo&
         ImGui::Text("%u x %u", info.width, info.height);
         ImGui::Separator();
 
-        ImGui::Text("FPS %.1f   Frame %.2f ms   GPU %.2f ms", stats.getFPS(), stats.getCpuMs(), info.gpuMs);
+        ImGui::Text("FPS %.1f   Frame %.2f ms   GPU %.2f ms", stats.meanFPS(), stats.getCpuMs(), info.gpuMs);
 
         const u32 count = stats.getSampleCount();
         if (count > 0) {

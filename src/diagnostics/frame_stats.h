@@ -26,7 +26,7 @@ public:
     [[nodiscard]] float getCpuMs() const { return frames_ == 0 ? 0.0f : cpuHistory_[(frames_ - 1) % HISTORY_SIZE]; }
 
     /// Mean over the last 60 frames.
-    [[nodiscard]] float getFPS() const {
+    [[nodiscard]] float meanFPS() const {
         const u32 samples = std::min(getSampleCount(), 60u);
         float ms = 0.0f;
         for (u32 i = 1; i <= samples; ++i) ms += cpuHistory_[(frames_ - i) % HISTORY_SIZE];

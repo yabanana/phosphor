@@ -8,9 +8,11 @@
 #include "testbench/testbench.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <string_view>
 
 namespace phosphor {
@@ -134,7 +136,7 @@ Read storeBench(LaunchOptions& out, std::string_view value, std::string& refusal
 
 // The benches --switch-every visits, in order and cyclically, 1-based like --bench.
 Read storeSwitchSequence(LaunchOptions& out, std::string_view value, std::string& refusal) {
-    std::vector<u32> benches = readList<readU32>(value, ',');
+    std::vector<u32> benches = readList(value, ',', readU32);
     if (benches.empty() || std::ranges::min(benches) < 1 || std::ranges::max(benches) > static_cast<u32>(testBenchCount())) {
         refusal = "--switch-sequence: expected a comma list of benches 1.." + std::to_string(testBenchCount());
         return Read::Rejected;
@@ -147,43 +149,31 @@ Read storeSwitchSequence(LaunchOptions& out, std::string_view value, std::string
 // WxH, both in 64..Max.
 template <auto Width, auto Height, u32 Max>
 Read storeSize(LaunchOptions& out, std::string_view value, std::string&) {
-    const auto size = readList<readU32>(value, 'x');
+    const auto size = readList(value, 'x', readU32);
     if (size.size() != 2 || std::ranges::min(size) < 64 || std::ranges::max(size) > Max) return Read::Rejected;
     out.*Width  = size[0];
     out.*Height = size[1];
     return Read::Ok;
 }
 
-Read storeScenarioWork(LaunchOptions& out, std::string_view value, std::string&) {
-    const auto work = readFloat(value);
-    if (!work || !(*work > 0.0f) || *work > 64.0f) return Read::Rejected;
-    out.scenarioWork = *work;
+// A number in (0, Max]; one refusal answers every other text.
+template <auto Member, float Max = std::numeric_limits<float>::max()>
+Read storePositive(LaunchOptions& out, std::string_view value, std::string&) {
+    const auto number = readFloat(value);
+    if (!number || *number <= 0.0f || *number > Max) return Read::Rejected;
+    out.*Member = *number;
     return Read::Ok;
 }
 
-Read storeCaptureOver(LaunchOptions& out, std::string_view value, std::string&) {
-    const auto ms = readFloat(value);
-    if (!ms || !(*ms > 0.0f)) return Read::Rejected;
-    out.gpuCaptureOverMs = *ms;
-    return Read::Ok;
-}
-
-Read storeReferenceScale(LaunchOptions& out, std::string_view value, std::string& refusal) {
-    const Read read = count<&LaunchOptions::referenceScale>(out, value, refusal);
-    const u32  n    = out.referenceScale;
-    if (read != Read::Ok) return read;
-    return n == 1 || n == 2 || n == 4 || n == 8 ? Read::Ok : Read::Rejected;
-}
-
-Read storeTransmittanceDivisor(LaunchOptions& out, std::string_view value, std::string& refusal) {
-    const Read read = count<&LaunchOptions::shadowTransmittanceDivisor>(out, value, refusal);
-    const u32  n    = out.shadowTransmittanceDivisor;
-    if (read != Read::Ok) return read;
-    return n == 1 || n == 2 || n == 4 ? Read::Ok : Read::Rejected;
+// 1, 2, 4 ... Max.
+template <auto Member, u32 Max>
+Read storePowerOfTwo(LaunchOptions& out, std::string_view value, std::string& refusal) {
+    const Read read = count<Member, 1, Max>(out, value, refusal);
+    return read == Read::Ok && !std::has_single_bit(out.*Member) ? Read::Rejected : read;
 }
 
 Read storeGiAnchor(LaunchOptions& out, std::string_view value, std::string&) {
-    const auto anchor = readList<readFloat>(value, ',');
+    const auto anchor = readList(value, ',', readFloat);
     if (anchor.size() != 3) return Read::Rejected;
     std::ranges::copy(anchor, out.giAnchor);
     out.giProbeAnchor = true;
@@ -191,7 +181,7 @@ Read storeGiAnchor(LaunchOptions& out, std::string_view value, std::string&) {
 }
 
 Read storeGiGrid(LaunchOptions& out, std::string_view value, std::string&) {
-    const auto grid = readList<readU32>(value, 'x');
+    const auto grid = readList(value, 'x', readU32);
     if (grid.size() != 3 || std::ranges::min(grid) < 2 || std::ranges::max(grid) > 32) return Read::Rejected;
     std::ranges::copy(grid, out.giGrid);
     return Read::Ok;
@@ -355,7 +345,7 @@ constexpr Option kOptions[] = {
     {"--gpu-capture-frame", "N", "capture presented frame N (0-based; implies --gpu-capture)",
      count<&LaunchOptions::gpuCaptureFrame>},
     {"--gpu-capture-over", "MS", "capture the frame after one whose timed passes exceed MS (implies --gpu-capture)",
-     storeCaptureOver, "--gpu-capture-over: expected a positive number of ms", Reply::Quoted},
+     storePositive<&LaunchOptions::gpuCaptureOverMs>, "--gpu-capture-over: expected a positive number of ms", Reply::Quoted},
     {"--gpu-capture-dir", "DIR", "where .gputrace documents go (default captures)", text<&LaunchOptions::gpuCaptureDir>},
     {"--gpu-capture-max", "N", "at most N captures per run (default 1)", count<&LaunchOptions::gpuCaptureMax>},
     {"--overlay", "none|overdraw|lights|tilecost|timings", "debug overlay", listed<&LaunchOptions::overlay, kOverlays>,
@@ -366,7 +356,8 @@ constexpr Option kOptions[] = {
     {"--graph-scenario-size", "WxH", "internal resolution of the scenario (default 2560x1440)",
      storeSize<&LaunchOptions::scenarioWidth, &LaunchOptions::scenarioHeight, 16384>,
      "--graph-scenario-size: expected WxH (64..16384)", Reply::Quoted},
-    {"--graph-scenario-work", "F", "scale of the scenario's ALU work and triangles, in (0, 64]", storeScenarioWork,
+    {"--graph-scenario-work", "F", "scale of the scenario's ALU work and triangles, in (0, 64]",
+     storePositive<&LaunchOptions::scenarioWork, 64.0f>,
      "--graph-scenario-work: expected a factor in (0, 64]", Reply::Quoted},
     {"--graph-scenario-wide", "", "RGBA32Float instead of RGBA16Float intermediates (twice the bytes, same work)",
      flag<&LaunchOptions::scenarioWide>},
@@ -545,7 +536,7 @@ constexpr Option kOptions[] = {
     {"--shadow-map-size", "N", "cascade shadow map resolution, a power of two (default 2048)",
      count<&LaunchOptions::shadowMapResolution>},
     {"--shadow-transmittance-divisor", "N", "the transmittance map has (shadow map size / N) squared texels (default 2)",
-     storeTransmittanceDivisor, "--shadow-transmittance-divisor: expected 1, 2 or 4"},
+     storePowerOfTwo<&LaunchOptions::shadowTransmittanceDivisor, 4>, "--shadow-transmittance-divisor: expected 1, 2 or 4"},
     {"--lighting-seed", "N", "seed of the stochastic lighting (default 1)", count<&LaunchOptions::lightingSeed>},
     {"--lighting-candidates", "N", "light candidates per pixel (default 8)", count<&LaunchOptions::lightingCandidates>},
     {"--lighting-spatial-samples", "N", "spatial reuse samples (default 4)", count<&LaunchOptions::lightingSpatialSamples>},
@@ -751,7 +742,7 @@ constexpr Option kOptions[] = {
     {"--tonemap", "aces|agx|custom", "tone curve (default aces)",
      listed<&LaunchOptions::tonemap, kTonemaps>, "--tonemap: expected ", {}, Needs::Post},
     {"--reference-scale", "N", "supersampled reference at N times the output resolution (1, 2, 4 or 8)",
-     storeReferenceScale, "--reference-scale: expected 1, 2, 4 or 8", {}, Needs::Post},
+     storePowerOfTwo<&LaunchOptions::referenceScale, 8>, "--reference-scale: expected 1, 2, 4 or 8", {}, Needs::Post},
     {"--settled-reference", "N", "settle a temporal reference over N samples", count<&LaunchOptions::settledReference, 16, 64>,
      "--settled-reference: expected 16..64 samples"},
     {"--metalfx-mode", "isolated|direct", "MetalFX in process (default) or in isolated worker processes",

@@ -38,12 +38,11 @@ namespace phosphor {
 }
 
 /// Every field of a separated list, or none when one of them cannot be read.
-template <auto ReadField>
-[[nodiscard]] auto readList(std::string_view text, char separator) {
-    std::vector<typename decltype(ReadField(text))::value_type> list;
+[[nodiscard]] auto readList(std::string_view text, char separator, auto readField) {
+    std::vector<typename decltype(readField(text))::value_type> list;
     while (true) {
         const size_t end   = text.find(separator);
-        const auto   field = ReadField(text.substr(0, end));
+        const auto   field = readField(text.substr(0, end));
         if (!field) return decltype(list){};
         list.push_back(*field);
         if (end == std::string_view::npos) return list;
@@ -187,7 +186,7 @@ Read known(LaunchOptions& out, std::string_view value, std::string&) {
 /// A comma-separated list; empty entries are skipped.
 template <auto Member>
 Read names(LaunchOptions& out, std::string_view value, std::string&) {
-    out.*Member = readList<[](std::string_view name) { return std::optional<std::string>(name); }>(value, ',');
+    out.*Member = readList(value, ',', [](std::string_view name) { return std::optional<std::string>(name); });
     std::erase(out.*Member, "");
     return Read::Ok;
 }

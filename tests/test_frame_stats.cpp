@@ -6,17 +6,17 @@ using namespace phosphor;
 
 TEST_CASE("the frame rate is the mean of the last 60 frames, or of the ones there are") {
     FrameStats stats;
-    CHECK(stats.getFPS() == 0.0f);
+    CHECK(stats.meanFPS() == 0.0f);
     CHECK(stats.getCpuMs() == 0.0f);
     CHECK(stats.getSampleCount() == 0);
     stats.update(10.0f, 4.0f);
     stats.update(30.0f, 5.0f);
-    CHECK(stats.getFPS() == doctest::Approx(50.0f)); // two frames in 40 ms, not the mean of 100 and 33
+    CHECK(stats.meanFPS() == doctest::Approx(50.0f)); // two frames in 40 ms, not the mean of 100 and 33
     CHECK(stats.getCpuMs() == 30.0f);
     for (int i = 0; i < 59; ++i) stats.update(20.0f, 0.0f);
-    CHECK(stats.getFPS() == doctest::Approx(1000.0f * 60 / (30 + 59 * 20)));
+    CHECK(stats.meanFPS() == doctest::Approx(1000.0f * 60 / (30 + 59 * 20)));
     stats.update(20.0f, 0.0f);
-    CHECK(stats.getFPS() == doctest::Approx(50.0f)); // the slow frame has left the window
+    CHECK(stats.meanFPS() == doctest::Approx(50.0f)); // the slow frame has left the window
 }
 
 TEST_CASE("the frame history keeps the last frames in a ring") {
@@ -32,5 +32,5 @@ TEST_CASE("the frame history keeps the last frames in a ring") {
 TEST_CASE("frames that took no measurable time give no frame rate") {
     FrameStats stats;
     stats.update(0.0f, 0.0f);
-    CHECK(stats.getFPS() == 0.0f);
+    CHECK(stats.meanFPS() == 0.0f);
 }

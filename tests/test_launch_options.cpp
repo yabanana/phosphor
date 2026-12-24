@@ -914,6 +914,27 @@ TEST_CASE("a list of numbers is read whole, with one separator between two of th
     }
 }
 
+TEST_CASE("a scale is a power of two or a positive number, up to its limit") {
+    LaunchOptions o;
+    std::string err;
+    for (const char* scale : {"1", "2", "4", "8"}) CHECK(parse({"--reference-scale", scale}, o, err));
+    CHECK(o.referenceScale == 8);
+    for (const char* bad : {"0", "3", "6", "16"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(parse({"--reference-scale", bad}, o, err));
+        CHECK(err == "--reference-scale: expected 1, 2, 4 or 8");
+    }
+    CHECK_FALSE(parse({"--shadow-transmittance-divisor", "8"}, o, err));
+    CHECK(err == "--shadow-transmittance-divisor: expected 1, 2 or 4");
+    CHECK(parse({"--graph-scenario-work", "64"}, o, err));
+    CHECK(o.scenarioWork == 64.0f);
+    for (const char* bad : {"0", "-1", "64.5", "x", ""}) {
+        CAPTURE(bad);
+        CHECK_FALSE(parse({"--graph-scenario-work", bad}, o, err));
+        CHECK(err == "--graph-scenario-work: expected a factor in (0, 64], got '" + std::string(bad) + "'");
+    }
+}
+
 TEST_CASE("launch options: F6 meshlet cook bounds") {
     LaunchOptions o;
     std::string err;
@@ -1732,6 +1753,30 @@ TEST_CASE("F13/F14 budget defaults are the measured ones") {
     LaunchOptions ddgi;REQUIRE(parse(with({"ddgi"}),ddgi,error));CHECK_FALSE(denoisesGi(ddgi));
     LaunchOptions cache;REQUIRE(parse(with({"cache"}),cache,error));CHECK(denoisesGi(cache));
     CHECK_FALSE(parse({"--ddgi-denoise","maybe"},bad,error));
+}
+
+TEST_CASE("an explicit zero, off or default is not the same as an option left out") {
+    LaunchOptions o;
+    std::string error;
+    REQUIRE(parse({}, o, error));
+    CHECK_FALSE(o.subsurfaceWalkShadows);
+    CHECK_FALSE(o.planetCameraHeight);
+    REQUIRE(parse({"--subsurface-walk-shadows", "off"}, o, error));
+    CHECK(o.subsurfaceWalkShadows == false);
+    REQUIRE(parse({"--subsurface-walk-shadows", "on"}, o, error));
+    CHECK(o.subsurfaceWalkShadows == true);
+    REQUIRE(parse({"--frames", "10", "--fog", "on", "--planet-camera-height", "0", "--camera-climb", "1"}, o, error));
+    CHECK(o.planetCameraHeight == 0.0f);
+    CHECK_FALSE(parse({"--planet-camera-height", "0"}, o, error));
+    CHECK(error == "Planetary camera control requires F14");
+    CHECK_FALSE(parse({"--camera-pitch", "0"}, o, error));
+    CHECK(error == "Camera controls require --frames and F14");
+    CHECK_FALSE(parse({"--camera-aim-sun", "0"}, o, error));
+    CHECK(error == "Camera controls require --frames and F14");
+    CHECK_FALSE(parse({"--frames", "10", "--atmosphere", "on", "--camera-aim-sun", "0", "--camera-pitch", "0"}, o, error));
+    CHECK(error == "--camera-aim-sun requires --atmosphere on and excludes --camera-pitch");
+    CHECK_FALSE(parse({"--particles", "off", "--particle-sort", "on"}, o, error)); // on is the default
+    CHECK(error == "--particle-sort is refused with --particles off");
 }
 
 TEST_CASE("F14.2/F14.3 validation controls keep product defaults") {
