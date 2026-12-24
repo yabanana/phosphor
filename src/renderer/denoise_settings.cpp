@@ -1,5 +1,6 @@
 #include "renderer/denoise_settings.h"
 #include "renderer/denoise_math.h"
+#include "options/launch_options.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -35,6 +36,10 @@ glm::vec3 denoiseLobeAxis(const GPUDISurface& s,u32 key,const DenoiseLobeGuide& 
     if(!(g.volumeThickness>0))return -vv; // ticket 13: a thin-walled surface keeps the ray straight: the refracted image sits along -V
     const float ior=std::isfinite(g.ior)&&g.ior>=1?g.ior:1.5f;const auto t=glm::refract(-vv,nn,1.f/ior);
     return glm::dot(t,t)>0?glm::normalize(t):reflected;
+}
+u32 denoisedSignals(const LaunchOptions& o,bool localLights){
+    return u32(localLights&&o.directLighting!=DirectLightingMode::Legacy)<<DENOISE_SIGNAL_DI|u32(denoisesGi(o))<<DENOISE_SIGNAL_GI|
+        u32(o.reflections!=ReflectionMode::Off)<<DENOISE_SIGNAL_SPECULAR|u32(o.ao!=AoMode::Off)<<DENOISE_SIGNAL_AO;
 }
 bool validDenoiseSettings(const DenoiseSettings& s){return std::isfinite(s.temporalAlpha)&&s.temporalAlpha>0&&s.temporalAlpha<=1&&
     std::isfinite(s.momentsAlpha)&&s.momentsAlpha>0&&s.momentsAlpha<=1&&std::isfinite(s.depthThreshold)&&s.depthThreshold>0&&

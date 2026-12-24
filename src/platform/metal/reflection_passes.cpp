@@ -92,7 +92,6 @@ struct ReflectionPasses::Impl {
     struct Draw {GPUMeshInfo mesh;u32 staticIndex;CullClass cull;};std::vector<Draw> draws;std::vector<u32> staticIDs;std::vector<GPUMeshInfo> geometry;std::vector<MeshLocalBounds> geometryBounds;std::vector<float> probeWorlds;
     struct Slot {
         MTL::Buffer *samples=nullptr,*metadata=nullptr,*errors=nullptr,*testSurfaces=nullptr;bool customUsed=false;u32 expected=0;
-        bool skipLocalDenoise=false;
         std::array<MTL4::ArgumentTable*,8> sampleTables{};std::array<MTL4::ArgumentTable*,6> captureTables{};
         std::array<MTL4::ArgumentTable*,ProbeMips> filterTables{},validateTables{};
         std::vector<MTL4::ArgumentTable*> drawTables;
@@ -101,7 +100,8 @@ struct ReflectionPasses::Impl {
     };std::array<Slot,METAL_FRAMES_IN_FLIGHT> slots{};
     rg::BufferRef sampleRef{},metadata{},errorsRef{},probeRef{},probeFaultRef{},staticRef{},dummyRef{};
     rg::BufferRef receivers{};rg::TextureRef motion{};
-    rg::TextureRef residual{},base{},depth{},specular{},ao{},distance{},specSelected{},aoSelected{},directSelected{},giSelected{},filteredIndirect{},output{},rawRef{},filteredRef{},dummyTexRef{},sssGain{};
+    rg::TextureRef residual{},base{},depth{},specular{},ao{},distance{},filteredIndirect{},output{},rawRef{},filteredRef{},dummyTexRef{},sssGain{};
+    std::array<rg::TextureRef,4> selected{}; // indexed by DENOISE_SIGNAL_*: what the composite reads, filtered or raw
     bool sssWalk=false; // F15.1 (ticket 17, RT tier): the walk's gain target feeds the composite's diffuse factor
     std::array<rg::TextureRef,6> faceRef{};std::array<rg::TextureRef,ProbeMips> mipRef{};
     Impl(MetalContext& context,PipelineCache& pipelines,SceneRenderer& s,DirectLightingPasses& d,AccelerationStructures* a,GiPasses* g,const LaunchOptions& o)
@@ -183,7 +183,7 @@ struct ReflectionPasses::Impl {
         probePlaced=true;probePlacementDirty=false;return changed;
     }
     void load(const GpuScene& geometrySource,const SceneStore& store){c.waitIdle();releaseProbe();
-        // F16 R7 (third review): the custom denoiser selects its specular lobe kernels from the guide's union (configureLobe below); a scene
+        // F16 R7 (third review): the custom denoiser selects its specular lobe kernels from the guide's union (prepareFrame below); a scene
         // whose guide appears at run time (featured materials all routed at the load) waits for them here, so that frame never falls back.
         if(options.lightingDenoise==LightingDenoiseMode::Custom){const u32 activation=direct.activationFeatureUnion(store);
             if(activation&LOBE_GUIDE_RESOLVED_FEATURES)denoise.prewarmLobe(activation);}geometryBounds.assign(geometrySource.meshLocalBounds().begin(),geometrySource.meshLocalBounds().end());geometry.assign(geometrySource.meshInfos().begin(),geometrySource.meshInfos().end());buildStatic(store);
@@ -313,7 +313,6 @@ struct ReflectionPasses::Impl {
         if(!store.motionSlots().empty()||!store.dirtyRoots().empty())++motionRevision;
         const GeometryContent geometryContent{f.scene,store.structureVersion(),rt?rt->geometryRevision():0,instanceRevision,nodeRevision,materialRevision,motionRevision,p.generation()};
         if(!geometryKnown||lastGeometry!=geometryContent){lastGeometry=geometryContent;geometryKnown=true;++geometryEpoch;}
-        slots[f.slot].skipLocalDenoise = direct.emptyLocalLighting();
         // Specular history: hard reset only when the scene, its structure, its
         // materials or the pipelines change; motion of geometry or lights is a
         // soft change judged per pixel by the temporal pass.
@@ -324,9 +323,8 @@ struct ReflectionPasses::Impl {
         const auto change=views.observe(f.view,signalEpoch,f.unjitteredVP,f.reset);
         frame.reset=change.reset;
         // Lights and environment enter only the revision of the signals they light; a global epoch would restart AO under a moving sun.
-        if(custom){denoise.configureLobe((lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,lobeGuide);const std::array<u64,4> revisions{direct.lightRevision(),gi&&options.gi!=GiMode::Off?gi->readResources().parameters.cacheGeneration:0,specularEpoch,geometryEpoch};
-            denoise.prepareFrame(frame,geometryEpoch,revisions,options.directLighting!=DirectLightingMode::Legacy&&!slots[f.slot].skipLocalDenoise,
-                                 1u<<DENOISE_SIGNAL_SPECULAR,change.softChange,change.sameCamera);}
+        if(custom){const std::array<u64,4> revisions{direct.lightRevision(),gi&&options.gi!=GiMode::Off?gi->readResources().parameters.cacheGeneration:0,specularEpoch,geometryEpoch};
+            denoise.prepareFrame(frame,geometryEpoch,revisions,!direct.emptyLocalLighting(),(lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,lobeGuide,change);}
         // F13.6 start-up boost: the first frames of a specular history (after a
         // reset or camera cut) take more RT-band samples, so the denoised signal
         // converges within the F8 recovery bound instead of ~20 frames.
@@ -479,32 +477,24 @@ struct ReflectionPasses::Impl {
         }
         if(options.ao!=AoMode::Off)graph.addPass(rtAO?"F13 world-radius RTAO":"F13 world-radius GTAO",PassType::Compute,[this](PassBuilder& b){b.read(receivers,Usage::ShaderRead,StageDispatch);b.read(depth,Usage::ShaderRead,StageDispatch);if(rtAO)rt->declareTraceReads(b);writeAO(b);b.setProfileShaders(rtAO?"ao_rtao":"ao_gtao");},[this](PassContext& ctx){auto* t=slots[frame.slot].aoTable;t->setAddress(aoAddress,0);t->setAddress(static_cast<MTL::Buffer*>(ctx.buffer(receivers))->gpuAddress(),1);
             if(rtAO){aoConsumer->bind(t,2,3);t->setAddress(rt->traceResources(frame.slot).instances->gpuAddress(),4);}texture(t,ctx,depth,0);texture(t,ctx,ao,1);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,rtAO?rtao:gtao,t,frame.width*frame.height);});
-        directSelected=direct.direct();giSelected=gi&&options.gi!=GiMode::Off?gi->irradiance():dummyTexRef;specSelected=specular;aoSelected=ao;
-        if(custom){const bool useDirectLighting=options.directLighting!=DirectLightingMode::Legacy&&!slots[frame.slot].skipLocalDenoise;
-            const bool diffuseBatch=gi&&denoisesGi(options)&&options.ao!=AoMode::Off;
-            if(diffuseBatch){const auto filtered=denoise.addDiffuseSignals(graph,{direct.direct(),gi->irradiance(),ao},motion,receivers,useDirectLighting);
-                directSelected=filtered[0];giSelected=filtered[1];aoSelected=filtered[2];}
-            else{if(useDirectLighting)directSelected=denoise.addSignal(graph,DENOISE_SIGNAL_DI,direct.direct(),motion,receivers);
-                if(gi&&denoisesGi(options))giSelected=denoise.addSignal(graph,DENOISE_SIGNAL_GI,gi->irradiance(),motion,receivers);
-                if(options.ao!=AoMode::Off)aoSelected=denoise.addSignal(graph,DENOISE_SIGNAL_AO,ao,motion,receivers);}
-            if(options.reflections!=ReflectionMode::Off)specSelected=denoise.addSignal(graph,DENOISE_SIGNAL_SPECULAR,specular,motion,receivers,metadata,direct.lobeGuideRef());
-        }
+        selected={direct.direct(),gi&&options.gi!=GiMode::Off?gi->irradiance():dummyTexRef,specular,ao};
+        if(custom)selected=denoise.addSignals(graph,selected,motion,receivers,metadata,direct.lobeGuideRef());
         if(options.captureLinearSignal==8){
             if(!custom||!gi||options.gi==GiMode::Off)throw std::logic_error("Filtered indirect capture requires GI and custom denoising");
             graph.addPass("F13 actual filtered indirect diffuse Lo export",PassType::Compute,[this](PassBuilder& b){
-                b.read(giSelected,Usage::ShaderRead,StageDispatch);b.read(receivers,Usage::ShaderRead,StageDispatch);
+                b.read(selected[DENOISE_SIGNAL_GI],Usage::ShaderRead,StageDispatch);b.read(receivers,Usage::ShaderRead,StageDispatch);
                 filteredIndirect=b.createTexture("Actual filtered indirect diffuse reflected radiance",{Format::RGBA32Float,frame.width,frame.height});
                 filteredIndirect=b.write(filteredIndirect,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("reflection_filtered_indirect_diffuse");
             },[this](PassContext& ctx){auto* t=slots[frame.slot].filteredIndirectTable;t->setAddress(composeAddress,0);
-                t->setAddress(static_cast<MTL::Buffer*>(ctx.buffer(receivers))->gpuAddress(),1);texture(t,ctx,giSelected,0);texture(t,ctx,filteredIndirect,1);
+                t->setAddress(static_cast<MTL::Buffer*>(ctx.buffer(receivers))->gpuAddress(),1);texture(t,ctx,selected[DENOISE_SIGNAL_GI],0);texture(t,ctx,filteredIndirect,1);
                 lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,filteredIndirectExport,t,frame.width*frame.height);});
         }
         auto finalDescriptor=hdrDescriptor;finalDescriptor.format=Format::RGBA32Float;
         graph.addPass("F13 single-count positive lighting composite",PassType::Compute,[this,finalDescriptor,giBackRef](PassBuilder& b){readGuide(b);if(giBackRef.valid())b.read(giBackRef,Usage::ShaderRead,StageDispatch);b.read(sssGain.valid()?sssGain:dummyTexRef,Usage::ShaderRead,StageDispatch);b.read(residual,Usage::ShaderRead,StageDispatch);b.read(receivers,Usage::ShaderRead,StageDispatch);
-            for(auto ref:{directSelected,giSelected,specSelected,aoSelected})b.read(ref,Usage::ShaderRead,StageDispatch);
+            for(auto ref:selected)b.read(ref,Usage::ShaderRead,StageDispatch);
             b.read(errorsRef,Usage::ShaderRead,StageDispatch);errorsRef=b.write(errorsRef,Usage::ShaderWrite,StageDispatch);output=b.createTexture("F13 composed linear HDR",finalDescriptor);output=b.write(output,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("reflection_composite");
         },[this,giBackRef](PassContext& ctx){auto* t=slots[frame.slot].composeTable;t->setAddress(composeAddress,0);t->setAddress(guideAddress(ctx),3);t->setAddress(static_cast<MTL::Buffer*>(ctx.buffer(receivers))->gpuAddress(),1);t->setAddress(slots[frame.slot].errors->gpuAddress(),2);
-            texture(t,ctx,residual,0);texture(t,ctx,directSelected,2);texture(t,ctx,giSelected,4);texture(t,ctx,specSelected,5);texture(t,ctx,aoSelected,6);texture(t,ctx,output,7);texture(t,ctx,giBackRef.valid()?giBackRef:dummyTexRef,8);texture(t,ctx,sssGain.valid()?sssGain:dummyTexRef,9);
+            texture(t,ctx,residual,0);texture(t,ctx,selected[DENOISE_SIGNAL_DI],2);texture(t,ctx,selected[DENOISE_SIGNAL_GI],4);texture(t,ctx,selected[DENOISE_SIGNAL_SPECULAR],5);texture(t,ctx,selected[DENOISE_SIGNAL_AO],6);texture(t,ctx,output,7);texture(t,ctx,giBackRef.valid()?giBackRef:dummyTexRef,8);texture(t,ctx,sssGain.valid()?sssGain:dummyTexRef,9);
             lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,composeServed,t,frame.backingWidth*frame.backingHeight);});
         if(options.debugLighting)graph.addPass("F13 raw and composed independent checks",PassType::Compute,[this](PassBuilder& b){for(auto ref:{output,specular,ao,distance})b.read(ref,Usage::ShaderRead,StageDispatch);if(options.reflections!=ReflectionMode::Off)b.read(metadata,Usage::ShaderRead,StageDispatch);
             b.read(errorsRef,Usage::ShaderRead,StageDispatch);errorsRef=b.write(errorsRef,Usage::ShaderWrite,StageDispatch);
@@ -558,12 +548,9 @@ bool ReflectionPasses::ready()const{const auto& i=*impl_;const auto& o=i.options
     if(o.reflectionCaptureProbe&&!(i.rt?bool(i.p.compute(i.captureRT)):bool(i.p.render(i.captureRaster))))return false;
     if(o.debugLighting&&!i.p.compute(i.checker))return false;return o.lightingDenoise==LightingDenoiseMode::Off||i.denoise.ready();}
 rg::TextureRef ReflectionPasses::hitDistance()const{return impl_->distance;}rg::TextureRef ReflectionPasses::rawSpecular()const{return impl_->specular;}rg::TextureRef ReflectionPasses::rawAO()const{return impl_->ao;}
-rg::TextureRef ReflectionPasses::filteredSpecular()const{return impl_->specSelected;}rg::TextureRef ReflectionPasses::filteredAO()const{return impl_->aoSelected;}rg::BufferRef ReflectionPasses::metadataRef()const{return impl_->metadata;}
+rg::TextureRef ReflectionPasses::filteredSpecular()const{return impl_->selected[DENOISE_SIGNAL_SPECULAR];}rg::TextureRef ReflectionPasses::filteredAO()const{return impl_->selected[DENOISE_SIGNAL_AO];}rg::BufferRef ReflectionPasses::metadataRef()const{return impl_->metadata;}
 rg::TextureRef ReflectionPasses::filteredIndirectDiffuse()const{return impl_->filteredIndirect;}
 std::string ReflectionPasses::completedAOCheckpoint(u32 slot)const{return impl_->denoise.completedCheckpoint(slot,DENOISE_SIGNAL_AO);}
-std::string ReflectionPasses::completedSignalCheckpoint(u32 slot,u32 signal)const{
-    if(signal==DENOISE_SIGNAL_DI&&impl_->slots.at(slot).skipLocalDenoise)return {};
-    return impl_->denoise.completedCheckpoint(slot,signal);
-}
+std::string ReflectionPasses::completedSignalCheckpoint(u32 slot,u32 signal)const{return impl_->denoise.completedCheckpoint(slot,signal);}
 const char* ReflectionPasses::probeSource()const{return impl_->source.c_str();}
 } // namespace phosphor

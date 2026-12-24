@@ -17,38 +17,36 @@
 namespace phosphor {
 struct DenoisePasses::Impl {
     static constexpr u32 Signals=4,Views=4,MaxAtrous=5;
+    static constexpr std::array<u32,3> Diffuse{DENOISE_SIGNAL_DI,DENOISE_SIGNAL_GI,DENOISE_SIGNAL_AO}; // in the binding order of denoise_atrous_diffuse4
     MetalContext& c;PipelineCache& pipelines;LaunchOptions options;DenoiseSettings settings;
-    ShadowPasses::Frame frame{};u64 geometryEpoch=0,graphVersion=1;
+    ShadowPasses::Frame frame{};u64 graphVersion=1;
     bool diagnosticHistory=false,diagnosticEndpoints=false,diagnosticReference=false,diagnosticGuide4Reference=false,diagnosticGeneric=false;
     struct Kernels {pipe::PipelineHandle temporal{},atrous{},guide4{},checker{},norm{},energy{};std::array<pipe::PipelineHandle,2> tiled{};};
     std::array<Kernels,Signals> kernels{};
     // F15.1 (ticket 08): lobe-contract variants of the specular kernels ("<name>_lobe", shaders/denoise.metal), specialised by the
     // scene feature union (FeaturePipelines slots 214..218).  The five switch together: lobeActive is true only when all of them are
     // served by lobe variants (history keys written by one kernel are read by the others).  Scenes without features never request them.
-    FeaturePipelines features;u32 lobeMask=0;bool lobeWanted=false,lobeActive=false;u32 lobeDiagnostic=0;
+    FeaturePipelines features;bool lobeActive=false;u32 lobeDiagnostic=0;
     struct LobeKernels {pipe::PipelineHandle temporal{},atrous{},guide4{};std::array<pipe::PipelineHandle,2> tiled{};} lobeKernels;
     pipe::PipelineHandle clear{},corrupt{},poisonNext{};
     std::array<pipe::PipelineHandle,2> diffuse4{};
     bool diagnosticUnbatched=false;
     std::array<MTL4::ArgumentTable*,METAL_FRAMES_IN_FLIGHT> diffuseTables{};
     std::array<HistoryRegistry,Signals> registries{};
-    u32 softSignals=0;bool softChange=false,stationary=false;
-    struct Age {u64 frame=~u64{0};u32 frames=0;}; // frames accumulated since the last reset, including that frame
-    std::array<std::array<Age,Signals>,Views> ages{};
     struct Content {u64 scene=0,external=0,revision=0;bool operator==(const Content&)const=default;};
     struct History {MTL::Buffer* pair[2]{};u64 capacity=0,contentEpoch=0;u32 lastWritten=0;Content content{};bool contentKnown=false;bool endpoint=false;};
     std::array<std::array<History,Signals>,Views> histories{};
     struct SlotSignal {
         std::array<MTL4::ArgumentTable*,2*MaxAtrous+5> tables{}; // [MaxAtrous+5+i]: the energy experiment's weight-sum pass of iteration i
-        MTL::Buffer* check=nullptr;bool used=false;u32 expected=0;
+        MTL::Buffer* check=nullptr;
         struct Checkpoint {
             u64 frame=0;u32 view=0,pixels=0,epoch=0,revision=0,atrousIterations=0;
             bool reset=false,scheduled=false;
         } checkpoint;
     };
     std::array<std::array<SlotSignal,Signals>,METAL_FRAMES_IN_FLIGHT> slots{};
+    std::array<u32,METAL_FRAMES_IN_FLIGHT> activeSignals{}; // denoisedSignals() of the frame in the slot
     struct Signal {
-        bool defined=false;
         u32 readSide=0,writeSide=1;
         GPUDenoiseParams params{};MTL::GPUAddress address=0;
         std::array<MTL::GPUAddress,MaxAtrous> atrousAddress{};
@@ -58,7 +56,6 @@ struct DenoisePasses::Impl {
         std::array<rg::TextureRef,MaxAtrous> atrousInput{},atrousOutput{};
     };
     std::array<Signal,Signals> signal{};
-    std::array<u64,Signals> revisions{};
     Impl(MetalContext& context,PipelineCache& p,const LaunchOptions& o):c(context),pipelines(p),options(o){
         features.setExactLobes(MATERIAL_FEATURE_TRANSMISSION); // F16.46 (WP UNION): reserve() sizes the specular history from TRANSMISSION
         if(const char* value=std::getenv("PHOSPHOR_DIAGNOSTIC_DENOISE_HISTORY");value&&std::strcmp(value,"1")==0){
@@ -106,10 +103,7 @@ struct DenoisePasses::Impl {
         for(auto& slot:slots)for(auto& s:slot){for(auto* t:s.tables)if(t)t->release();c.memory().release(s.check,MemoryCategory::RayTracing);}
         for(auto* table:diffuseTables)if(table)table->release();}
     void invalidate(const char* reason){for(auto& r:registries)for(u32 v=0;v<Views;++v)r.invalidate(v,reason);}
-    void reserve(u32 sig){auto& h=histories.at(frame.view).at(sig);const u64 count=u64(frame.backingWidth)*frame.backingHeight;
-        // F15.1 ticket 13: the specular history carries the endpoint extension only while the scene's feature union has transmission (lobe kernels wanted);
-        // a change of that union reallocates like a growth.  Every other history and every featureless scene keeps the base size.
-        const bool endpoint=sig==DENOISE_SIGNAL_SPECULAR&&lobeWanted&&(lobeMask&MATERIAL_FEATURE_TRANSMISSION)!=0u;
+    void reserve(u32 sig,bool endpoint){auto& h=histories.at(frame.view).at(sig);const u64 count=u64(frame.backingWidth)*frame.backingHeight;
         if(count<=h.capacity&&endpoint==h.endpoint)return;h.endpoint=endpoint;for(auto* b:h.pair)c.memory().release(b,MemoryCategory::RayTracing);
         h.capacity=std::max<u64>(count,h.capacity);h.lastWritten=0;for(auto*& b:h.pair)b=lighting::buffer(c,denoiseHistoryBytes(std::max<u64>(count,h.capacity),sig==DENOISE_SIGNAL_SPECULAR,endpoint),"F13 view signal history");
         registries[sig].invalidate(frame.view,"denoise allocation growth");++graphVersion;
@@ -120,7 +114,7 @@ struct DenoisePasses::Impl {
     // F16 R7 (third review): the five lobe kernels of `mask`, requested and waited for (the load of a scene whose lobe guide appears at run time).
     void prewarmLobe(u32 mask){if(!mask)return;
         for(const auto& [slot,name,rt]:union_owners::kDenoiseLobes)pipelines.waitReady(features.request(pipelines,slot,mask,[&]{return lobeKernelDesc(name);}));}
-    void resolveLobe(){
+    void resolveLobe(u32 lobeMask,bool lobeGuide){
         const bool wasActive=lobeActive;lobeActive=false;
         if(lobeMask){const auto& base=kernels[DENOISE_SIGNAL_SPECULAR];
             auto serve=[&](u32 slot,pipe::PipelineHandle handle,const char* name){
@@ -129,66 +123,62 @@ struct DenoisePasses::Impl {
             const std::array<pipe::PipelineHandle,lobes.size()> bases{base.temporal,base.atrous,base.guide4,base.tiled[0],base.tiled[1]}; // the order of the list
             std::array<pipe::PipelineHandle,lobes.size()> served{};bool all=true;
             for(size_t k=0;k<lobes.size();++k){served[k]=serve(lobes[k].slot,bases[k],lobes[k].name);all=all&&served[k]!=bases[k];}
-            if(lobeWanted&&all){lobeKernels={served[0],served[1],served[2],{served[3],served[4]}};lobeActive=true;}
+            if(lobeGuide&&all){lobeKernels={served[0],served[1],served[2],{served[3],served[4]}};lobeActive=true;}
         }
         if(lobeActive==wasActive)return;
         LOG_INFO("F15 specular denoiser: %s kernels (feature union %u)",lobeActive?"lobe-contract":"base",lobeMask);
         if(options.lightingDenoiseEnergy)++graphVersion; // the energy a-trous passes are declared for the base kernels only
     }
+    [[nodiscard]] bool active(u32 slot,u32 sig)const{return ((activeSignals.at(slot)>>sig)&1u)!=0;}
     [[nodiscard]] bool lobeFor(u32 sig)const{return sig==DENOISE_SIGNAL_SPECULAR&&lobeActive;}
     [[nodiscard]] pipe::PipelineHandle temporalKernel(u32 sig)const{return lobeFor(sig)?lobeKernels.temporal:kernels[sig].temporal;}
     [[nodiscard]] pipe::PipelineHandle atrousKernel(u32 sig)const{return lobeFor(sig)?lobeKernels.atrous:kernels[sig].atrous;}
     [[nodiscard]] pipe::PipelineHandle guide4Kernel(u32 sig)const{return lobeFor(sig)?lobeKernels.guide4:kernels[sig].guide4;}
     [[nodiscard]] pipe::PipelineHandle tiledKernel(u32 sig,u32 i)const{return lobeFor(sig)?lobeKernels.tiled[i]:kernels[sig].tiled[i];}
-    void updateSignal(u32 sig){reserve(sig);auto& h=histories[frame.view][sig];auto& s=signal[sig];
-        // Soft signals keep history across continuous scene changes: only their
-        // own hard revision resets them; the change is then judged per pixel.
-        const bool soft=(softSignals>>sig)&1u;
-        const Content content{frame.scene,soft?0:geometryEpoch,revisions[sig]};if(!h.contentKnown||h.content!=content){h.content=content;h.contentKnown=true;++h.contentEpoch;}
+    void updateSignal(u32 sig,u64 geometryEpoch,u64 revision,const ViewChangeTracker::Change& change){auto& h=histories[frame.view][sig];auto& s=signal[sig];
+        // Specular keeps its history across continuous scene changes: only its
+        // own hard revision resets it; the change is then judged per pixel.
+        const bool soft=sig==DENOISE_SIGNAL_SPECULAR;
+        const Content content{frame.scene,soft?0:geometryEpoch,revision};if(!h.contentKnown||h.content!=content){h.content=content;h.contentKnown=true;++h.contentEpoch;}
         const auto decision=registries[sig].begin(frame.view,{frame.width,frame.height,frame.backingWidth,frame.backingHeight},h.contentEpoch,frame.cut,frame.reset);
         s.params=denoiseParameters(settings,frame.width,frame.height,sig,frame.view,u32(decision.generation),u32(h.contentEpoch),decision.reset);
-        {auto& age=ages[frame.view][sig];if(age.frame!=frame.index||decision.reset){age.frames=decision.reset?1u:age.frames+1u;age.frame=frame.index;}}
-        if(soft&&softChange)s.params.flags|=DENOISE_SOFT_CHANGE;
-        // A soft signal (specular) uses its own history cap, --specular-max-history,
-        // above or below the preset's.
-        if(soft){s.params.maxHistory=options.specularMaxHistory;if(stationary)s.params.flags|=DENOISE_STATIONARY;}
+        if(soft){
+            // Its own history cap, --specular-max-history, above or below the preset's.
+            s.params.maxHistory=options.specularMaxHistory;
+            if(change.softChange)s.params.flags|=DENOISE_SOFT_CHANGE;
+            else if(change.sameCamera)s.params.flags|=DENOISE_STATIONARY;
+            if(diagnosticEndpoints)s.params.flags|=DENOISE_DIAGNOSTIC_ENDPOINTS;
+        }
         for(u32 c=0;c<4;++c)s.params.currentViewDepthRow[c]=frame.constants.view[c*4+2];
-        if(diagnosticEndpoints&&sig==DENOISE_SIGNAL_SPECULAR)s.params.flags|=DENOISE_DIAGNOSTIC_ENDPOINTS;
         s.params.flags|=lobeDiagnostic; // read by the lobe kernels only
         s.params.frameIndex=u32(frame.index);s.address=lighting::upload(c,s.params);s.readSide=h.lastWritten;s.writeSide=1u-s.readSide;
         for(u32 i=0;i<settings.atrousIterations;++i){auto p=s.params;p.atrousStep=1u<<i;s.atrousAddress[i]=lighting::upload(c,p);}
-        slots[frame.slot][sig].expected=frame.width*frame.height;
     }
-    void prepare(const ShadowPasses::Frame& f,u64 currentGeometryEpoch,const std::array<u64,Signals>& currentRevisions,
-                 bool useDirectLighting,u32 soft,bool change,bool still){frame=f;geometryEpoch=currentGeometryEpoch;revisions=currentRevisions;softSignals=soft;softChange=change;stationary=still&&!change;
-        resolveLobe();
+    void prepare(const ShadowPasses::Frame& f,u64 geometryEpoch,const std::array<u64,Signals>& revisions,bool localLights,
+                 u32 lobeMask,bool lobeGuide,const ViewChangeTracker::Change& change){frame=f;
+        resolveLobe(lobeMask,lobeGuide);
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=Views||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 denoise frame extent or view");
-        if (!useDirectLighting && signal[DENOISE_SIGNAL_DI].defined) {
-            signal[DENOISE_SIGNAL_DI].defined = false;
-            for (u32 view = 0; view < Views; ++view)
-                registries[DENOISE_SIGNAL_DI].invalidate(view, "empty local lighting");
+        activeSignals[f.slot]=denoisedSignals(options,localLights);
+        for(u32 sig=0;sig<Signals;++sig){auto& tag=slots[f.slot][sig].checkpoint;
+            if(tag.scheduled&&c.frameEvent()->signaledValue()<=tag.frame)throw std::logic_error("Denoise checkpoint slot is still GPU-owned");
+            tag.scheduled=false;
+            if(!active(f.slot,sig))continue;
+            // Before the graph callbacks: first use and resize allocate, steady frames do not.
+            // The specular history carries the endpoint extension only while the lobe kernels are wanted on a scene with transmission.
+            reserve(sig,sig==DENOISE_SIGNAL_SPECULAR&&lobeGuide&&(lobeMask&MATERIAL_FEATURE_TRANSMISSION)!=0u);
+            updateSignal(sig,geometryEpoch,revisions[sig],change);
         }
-        for(u32 sig=0;sig<Signals;++sig){auto& state=slots.at(frame.slot)[sig];
-            if(state.checkpoint.scheduled&&c.frameEvent()->signaledValue()<=state.checkpoint.frame)throw std::logic_error("Denoise checkpoint slot is still GPU-owned");
-            state.checkpoint.scheduled=false;state.used=signal[sig].defined;if(state.used)updateSignal(sig);}
-        // Allocate only signals selected for this view, before graph callbacks.
-        // First use/resize is a resource event; steady frames allocate nothing.
-        if(useDirectLighting)reserve(DENOISE_SIGNAL_DI);
-        if(denoisesGi(options))reserve(DENOISE_SIGNAL_GI);
-        if(options.reflections!=ReflectionMode::Off)reserve(DENOISE_SIGNAL_SPECULAR);
-        if(options.ao!=AoMode::Off)reserve(DENOISE_SIGNAL_AO);
     }
     void texture(MTL4::ArgumentTable* t,rg::PassContext& ctx,rg::TextureRef r,u32 index){
         t->setTexture(static_cast<MTL::Texture*>(ctx.texture(r))->gpuResourceID(),index);
     }
-    rg::TextureRef add(rg::RenderGraph& g,u32 sig,rg::TextureRef raw,rg::TextureRef motion,rg::BufferRef surfaces,rg::BufferRef metadata,bool deferFinal=false,rg::BufferRef lobeGuide={}){
-        using namespace rg;if(sig>=Signals||!raw.valid()||!motion.valid()||!surfaces.valid())throw std::invalid_argument("invalid denoise signal graph inputs");
+    rg::TextureRef add(rg::RenderGraph& g,u32 sig,rg::TextureRef raw,rg::TextureRef motion,rg::BufferRef surfaces,rg::BufferRef metadata,rg::BufferRef lobeGuide,bool deferFinal){
+        using namespace rg;if(!raw.valid()||!motion.valid()||!surfaces.valid())throw std::invalid_argument("invalid denoise signal graph inputs");
         if(sig==DENOISE_SIGNAL_SPECULAR&&!metadata.valid())throw std::invalid_argument("specular denoise requires hit metadata");
-        reserve(sig);auto& h=histories.at(frame.view).at(sig);auto& s=signal[sig];auto& state=slots[frame.slot][sig];state.used=true;state.expected=frame.width*frame.height;
-        s.defined=true;updateSignal(sig);
         if(lobeFor(sig)&&!lobeGuide.valid())throw std::logic_error("lobe denoiser kernels need the lobe guide");
-        s.raw=raw;s.motion=motion;s.surface=surfaces;s.metadata=metadata;s.lobeGuide=sig==DENOISE_SIGNAL_SPECULAR?lobeGuide:rg::BufferRef{}; // declared whenever it exists: the graph does not depend on which kernels serve
+        auto& h=histories[frame.view][sig];auto& s=signal[sig];
+        s.raw=raw;s.motion=motion;s.surface=surfaces;s.metadata=metadata;s.lobeGuide=lobeGuide; // declared whenever it exists: the graph does not depend on which kernels serve
         const std::string label="F13 denoise "+std::to_string(sig);
         s.previous=g.importBuffer(label+" previous history",{denoiseHistoryBytes(h.capacity,sig==DENOISE_SIGNAL_SPECULAR,h.endpoint)},ImportContentsDefined);
         s.next=g.importBuffer(label+" next history",{denoiseHistoryBytes(h.capacity,sig==DENOISE_SIGNAL_SPECULAR,h.endpoint)},ImportOutput);
@@ -280,48 +270,47 @@ struct DenoisePasses::Impl {
                 state.checkpoint={frame.index,s.params.viewID,s.params.width*s.params.height,s.params.historyEpoch,s.params.signalRevision,
                                   settings.atrousIterations,(s.params.flags&DENOISE_RESET)!=0,true};});}
     }
-    std::array<rg::TextureRef,3> addDiffuse(rg::RenderGraph& g,std::array<rg::TextureRef,3> raw,rg::TextureRef motion,rg::BufferRef surfaces,bool withDI){
-        using namespace rg;constexpr std::array<u32,3> signals{DENOISE_SIGNAL_DI,DENOISE_SIGNAL_GI,DENOISE_SIGNAL_AO};
-        const bool batch=settings.atrousIterations==3&&!options.lightingDenoiseEnergy&&options.aoAtrousIterations>=3&&!diagnosticUnbatched&&!diagnosticReference&&!diagnosticGuide4Reference;
-        const u32 first=withDI?0u:1u;
-        for(u32 i=first;i<3;++i)raw[i]=add(g,signals[i],raw[i],motion,surfaces,{},batch);
-        if(batch){
-            g.addPass("F13 denoise diffuse atrous 2",PassType::Compute,[this,first,signals](PassBuilder& b){
+    std::array<rg::TextureRef,Signals> addSignals(rg::RenderGraph& g,std::array<rg::TextureRef,Signals> signals,rg::TextureRef motion,
+                                                  rg::BufferRef surfaces,rg::BufferRef metadata,rg::BufferRef lobeGuide){
+        using namespace rg;const u32 slot=frame.slot;const bool withDI=active(slot,DENOISE_SIGNAL_DI);
+        const bool batch=active(slot,DENOISE_SIGNAL_GI)&&active(slot,DENOISE_SIGNAL_AO)&&settings.atrousIterations==3&&!options.lightingDenoiseEnergy&&
+            options.aoAtrousIterations>=3&&!diagnosticUnbatched&&!diagnosticReference&&!diagnosticGuide4Reference;
+        for(const u32 sig:Diffuse)if(active(slot,sig))signals[sig]=add(g,sig,signals[sig],motion,surfaces,{},{},batch);
+        if(batch){const u32 first=withDI?0u:1u;
+            g.addPass("F13 denoise diffuse atrous 2",PassType::Compute,[this,first](PassBuilder& b){
                 b.read(signal[DENOISE_SIGNAL_GI].surface,Usage::ShaderRead,StageDispatch);
-                for(u32 i=first;i<3;++i){const auto sig=signals[i];auto& s=signal[sig];s.atrousInput[2]=s.filtered;
+                for(u32 i=first;i<3;++i){const auto sig=Diffuse[i];auto& s=signal[sig];s.atrousInput[2]=s.filtered;
                     b.read(s.atrousInput[2],Usage::ShaderRead,StageDispatch);b.read(s.moments,Usage::ShaderRead,StageDispatch);
                     s.atrousOutput[2]=b.createTexture("F13 filtered diffuse "+std::to_string(sig),{Format::RGBA32Float,frame.width,frame.height});
                     s.atrousOutput[2]=b.write(s.atrousOutput[2],Usage::ShaderWrite,StageDispatch);s.filtered=s.atrousOutput[2];}
                 b.setProfileShaders("denoise_atrous_diffuse4");
-            },[this,first,signals,withDI](PassContext& ctx){auto* table=diffuseTables[frame.slot];table->setAddress(signal[DENOISE_SIGNAL_GI].atrousAddress[2],0);
+            },[this,first,withDI](PassContext& ctx){auto* table=diffuseTables[frame.slot];table->setAddress(signal[DENOISE_SIGNAL_GI].atrousAddress[2],0);
                 table->setAddress(static_cast<MTL::Buffer*>(ctx.buffer(signal[DENOISE_SIGNAL_GI].surface))->gpuAddress(),1);
-                for(u32 index=first;index<3;++index){const auto& s=signal[signals[index]];
+                for(u32 index=first;index<3;++index){const auto& s=signal[Diffuse[index]];
                     texture(table,ctx,s.atrousInput[2],index);texture(table,ctx,s.moments,index+3);texture(table,ctx,s.filtered,index+6);}
                 auto* encoder=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());encoder->setComputePipelineState(pipelines.compute(diffuse4[withDI]));encoder->setArgumentTable(table);
                 encoder->dispatchThreadgroups(MTL::Size::Make((frame.width+7)/8,(frame.height+7)/8,1),MTL::Size::Make(8,8,1));
             });
-            for(u32 i=first;i<3;++i){if(options.debugLighting)addChecks(g,signals[i]);raw[i]=signal[signals[i]].filtered;}
+            for(u32 i=first;i<3;++i){const auto sig=Diffuse[i];if(options.debugLighting)addChecks(g,sig);signals[sig]=signal[sig].filtered;}
         }
-        return raw;
+        if(active(slot,DENOISE_SIGNAL_SPECULAR))signals[DENOISE_SIGNAL_SPECULAR]=add(g,DENOISE_SIGNAL_SPECULAR,signals[DENOISE_SIGNAL_SPECULAR],motion,surfaces,metadata,lobeGuide,false);
+        return signals;
     }
-    void bind(MetalGraphExecutor& e){for(u32 sig=0;sig<Signals;++sig){if(!slots[frame.slot][sig].used)continue;const auto& s=signal[sig];const auto& h=histories[frame.view][sig];
+    void bind(MetalGraphExecutor& e){for(u32 sig=0;sig<Signals;++sig){if(!active(frame.slot,sig))continue;const auto& s=signal[sig];const auto& h=histories[frame.view][sig];
         e.bindBuffer(s.previous,h.pair[s.readSide]);e.bindBuffer(s.next,h.pair[s.writeSide]);if(options.debugLighting)e.bindBuffer(s.counts,slots[frame.slot][sig].check);}}
 };
 DenoisePasses::DenoisePasses(MetalContext& c,PipelineCache& p,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,o)){}
 DenoisePasses::~DenoisePasses()=default;
-void DenoisePasses::prepareFrame(const ShadowPasses::Frame& f,u64 geometryEpoch,const std::array<u64,4>& revisions,
-                                bool useDirectLighting,u32 softSignals,bool softChange,bool stationary){impl_->prepare(f,geometryEpoch,revisions,useDirectLighting,softSignals,softChange,stationary);}
+void DenoisePasses::prepareFrame(const ShadowPasses::Frame& f,u64 geometryEpoch,const std::array<u64,4>& revisions,bool localLights,
+                                u32 lobeFeatures,bool lobeGuide,const ViewChangeTracker::Change& change){impl_->prepare(f,geometryEpoch,revisions,localLights,lobeFeatures,lobeGuide,change);}
 void DenoisePasses::invalidateAll(const char* reason){impl_->invalidate(reason);}
-rg::TextureRef DenoisePasses::addSignal(rg::RenderGraph& g,u32 s,rg::TextureRef r,rg::TextureRef m,rg::BufferRef b,rg::BufferRef metadata,rg::BufferRef lobeGuide){return impl_->add(g,s,r,m,b,metadata,false,lobeGuide);}
-void DenoisePasses::configureLobe(u32 featureMask,bool enable){impl_->lobeMask=featureMask;impl_->lobeWanted=enable;}
+std::array<rg::TextureRef,4> DenoisePasses::addSignals(rg::RenderGraph& g,const std::array<rg::TextureRef,4>& s,rg::TextureRef m,rg::BufferRef b,rg::BufferRef metadata,rg::BufferRef lobeGuide){return impl_->addSignals(g,s,m,b,metadata,lobeGuide);}
 void DenoisePasses::prewarmLobe(u32 featureMask){impl_->prewarmLobe(featureMask);}
 bool DenoisePasses::lobeReady(u32 featureMask){auto& i=*impl_; // review round 1 (T3): the portable body (renderer/union_owner_readiness.h)
     return union_owners::denoiseLobeReady(i.pipelines,i.features,featureMask,[&](const char* name){return i.lobeKernelDesc(name);});}
-bool DenoisePasses::lobeKernelsActive()const{return impl_->lobeActive;}
-std::array<rg::TextureRef,3> DenoisePasses::addDiffuseSignals(rg::RenderGraph& g,std::array<rg::TextureRef,3> r,rg::TextureRef m,rg::BufferRef b,bool withDI){return impl_->addDiffuse(g,r,m,b,withDI);}
 void DenoisePasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}u64 DenoisePasses::version()const{return impl_->graphVersion;}
 bool DenoisePasses::check(u32 slot)const{if(!impl_->options.debugLighting)return true; // checks not encoded
-    for(u32 sig=0;sig<Impl::Signals;++sig){const auto& s=impl_->slots.at(slot)[sig];if(!s.used)continue;const auto& tag=s.checkpoint;
+    for(u32 sig=0;sig<Impl::Signals;++sig){if(!impl_->active(slot,sig))continue;const auto& s=impl_->slots[slot][sig];const auto& tag=s.checkpoint;
     if(!tag.scheduled||impl_->c.frameEvent()->signaledValue()<=tag.frame){std::fprintf(stderr,"DENOISE check slot %u before completed GPU frame %llu\n",slot,static_cast<unsigned long long>(tag.frame));return false;}
     const auto* words=static_cast<const u32*>(s.check->contents());
     if(impl_->diagnosticHistory&&words&&words[0]==tag.pixels&&words[6]==tag.view&&words[7]==u32(tag.frame)) {
@@ -333,8 +322,9 @@ bool DenoisePasses::check(u32 slot)const{if(!impl_->options.debugLighting)return
     }
     if(!words||words[0]!=tag.pixels||words[2]||words[3]||words[6]!=tag.view||words[7]!=u32(tag.frame)){if(words)std::fprintf(stderr,"DENOISE check slot %u expected %u pixels %u valid %u stateErrors %u outputErrors %u view %u/%u frame %u/%u\n",slot,tag.pixels,words[0],words[1],words[2],words[3],words[6],tag.view,words[7],u32(tag.frame));return false;}}return true;}
 std::string DenoisePasses::completedCheckpoint(u32 slot,u32 sig)const{
-    const auto& state=impl_->slots.at(slot).at(sig);const auto& tag=state.checkpoint;
-    if(!state.used||!tag.scheduled)throw std::logic_error("Denoise checkpoint was not actually encoded for this slot/signal");
+    if(!impl_->active(slot,sig))return {};
+    const auto& state=impl_->slots[slot][sig];const auto& tag=state.checkpoint;
+    if(!tag.scheduled)throw std::logic_error("Denoise checkpoint was not actually encoded for this slot/signal");
     if(impl_->c.frameEvent()->signaledValue()<=tag.frame)throw std::logic_error("Denoise checkpoint read before real GPU completion");
     const auto* words=static_cast<const u32*>(state.check->contents());
     if(!words||words[0]!=tag.pixels||words[6]!=tag.view||words[7]!=u32(tag.frame))throw std::logic_error("Denoise checkpoint GPU frame/view/pixel identity mismatch");
@@ -343,9 +333,7 @@ std::string DenoisePasses::completedCheckpoint(u32 slot,u32 sig)const{
         <<",\"epoch\":"<<tag.epoch<<",\"revision\":"<<tag.revision<<",\"reset\":"<<(tag.reset?"true":"false")
         <<",\"atrous_iterations\":"<<tag.atrousIterations<<'}';return out.str();
 }
-u32 DenoisePasses::historyFrames(u32 sig)const{
-    // Before the signal is prepared for this frame, report the frame it will be.
-    const auto& age=impl_->ages.at(impl_->frame.view).at(sig);return age.frame==impl_->frame.index?age.frames:age.frames+1u;}
+u32 DenoisePasses::historyFrames(u32 sig)const{return impl_->registries.at(sig).get(impl_->frame.view).sample+1u;}
 bool DenoisePasses::ready()const{
     for(const auto& k:impl_->kernels){
         for(auto h:{k.temporal,k.atrous,k.guide4,k.checker,k.tiled[0],k.tiled[1]})if(!impl_->pipelines.compute(h))return false;

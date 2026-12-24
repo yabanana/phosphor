@@ -256,8 +256,6 @@ struct DirectLightingPasses::Impl {
         if (empty != emptyLocalLighting) {
             emptyLocalLighting = empty;
             ++graphVersion;
-            for (u32 view = 0; view < HistoryRegistry::MaxViews; ++view)
-                history.invalidate(view, "local light domain transition");
         }
         if(traceMotion){
             if(!options.debugLighting||u64(f.width)*f.height>16384)throw std::logic_error("Motion readback diagnostic requires --debug-lighting and <=16384 active pixels");

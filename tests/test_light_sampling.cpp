@@ -1,6 +1,9 @@
+#include "renderer/gpu_scene.h"
 #include "renderer/light_budget.h"
 #include "renderer/light_sampling.h"
+#include "renderer/local_light_scene.h"
 #include "renderer/reservoir.h"
+#include "renderer/scene_store.h"
 #include "renderer/stochastic_sampling.h"
 #include <doctest/doctest.h>
 #include <array>
@@ -317,6 +320,20 @@ TEST_CASE("F11 history rejects deleted lights views epochs and mismatched geomet
     b = a; b.geometricNormal[2] = -1; CHECK_FALSE(di::compatible(a, b, 0.02f, 0.9f, true));
     b = a; b.position[2] = 0.2f; CHECK_FALSE(di::compatible(a, b, 0.02f, 0.9f, true));
     b = a; b.position[0] = std::numeric_limits<float>::quiet_NaN(); CHECK_FALSE(di::compatible(a, b, 0.02f, 0.9f, true));
+}
+
+TEST_CASE("losing the last local light and getting it back change both light revisions") {
+    // The histories have no other sign that the local signal was absent in between.
+    const GpuScene scene; const SceneStore store; LocalLightScene lights;
+    GPULight lamp{}; lamp.type = LIGHT_POINT; lamp.intensity = lamp.range = 1;
+    std::vector<std::pair<u32, u32>> seen;
+    for (const u32 count : {1u, 0u, 1u, 1u, 0u, 0u}) {
+        lights.rebuild(scene, store, {&lamp, count});
+        REQUIRE(lights.lights.size() == count);
+        seen.emplace_back(lights.revision, lights.radianceRevision);
+    }
+    const std::vector<std::pair<u32, u32>> edges{{2, 2}, {3, 3}, {4, 4}, {4, 4}, {5, 5}, {5, 5}};
+    CHECK(seen == edges);
 }
 
 TEST_CASE("F11 motion history uses input pixels and rejects invalid reprojection") {
