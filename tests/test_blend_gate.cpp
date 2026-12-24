@@ -1014,9 +1014,9 @@ TEST_CASE("F16.46 activation-toggle host: the hold before the update, the timeou
     CHECK(inOrderOnce(timeout, {"if(waited==0u)return;", "std::printf(", "exitCode_=1;"}));
     CHECK_FALSE(inOrderOnce(damage(timeout, "exitCode_=1;", ""), {"if(waited==0u)return;", "std::printf(", "exitCode_=1;"}));
     const std::string end = bodyAfter(lane, "boolEngine::finishF16ActivationToggle(){");
-    CHECK(inOrderOnce(end, {"if(!activeBench_||!activeBench_->pendingToggle(waited))returntrue;", "std::printf(", "returnfalse;"}));
+    CHECK(inOrderOnce(end, {"if(!activeBench_->pendingToggle(waited))returntrue;", "std::printf(", "returnfalse;"}));
     CHECK_FALSE(inOrderOnce(damage(end, "returnfalse;", "returntrue;"),
-                            {"if(!activeBench_||!activeBench_->pendingToggle(waited))returntrue;", "std::printf(", "returnfalse;"}));
+                            {"if(!activeBench_->pendingToggle(waited))returntrue;", "std::printf(", "returnfalse;"}));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -1052,7 +1052,7 @@ const std::vector<std::string>& ownerAnswers() {
 
 const std::vector<std::string>& frameOrder() {
     static const std::vector<std::string> order = {
-        "transparency_->noteHeldFrame(held);if(held){recorder_.frameFlags|=FrameHeldBlend;f16Activated_=f16ActivationPending_=true;}",
+        "transparency_->noteHeldFrame(held);if(held){recorder_.frameFlags|=FrameHeldBlend;f16Activated_=true;f16ActivationPending_=true;}",
         "constu64allocationsBefore=context_->memory().allocationCount();",
         "transparency_->setListBits(transparentListBits(list));",
         "if(transparentKernelsWanted(list)){transparency_->requestAll(false);transparency_->requestLit(false,store_->pipelineFeatureUnion());",
@@ -1076,7 +1076,7 @@ const std::vector<std::string>& kernelPrewarmOrder() {
 const std::vector<std::string>& loadOrder() {
     static const std::vector<std::string> order = {
         "constboolwanted=transparentKernelsWanted(facts);",
-        "if(transparency_&&(wanted||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT))transparency_->requestAll(true);if(!wanted)return;",
+        "if(wanted||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT)transparency_->requestAll(true);if(!wanted)return;",
         "transparency_->requestLit(true,store_->pipelineFeatureUnion());",
         "if(shadows_){shadows_->prewarmCoverageSun(true);shadows_->prewarmCoverageMap(true);}"};
     return order;
@@ -1196,7 +1196,7 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     CHECK(flushHolds(flushBody));
     CHECK_FALSE(flushHolds(damage(flushBody, "+TemporalWorker::totalGpuAllocations()", "")));
     const std::string allocationsBody = bodyAfter(lane, "voidEngine::noteF16ActivationAllocations(u64before,boolstructureChange){");
-    CHECK(countOf(allocationsBody, "f16Activated_=f16ActivationPending_=true;") == 1);
+    CHECK(countOf(allocationsBody, "f16Activated_=true;f16ActivationPending_=true;") == 1);
     CHECK(countOf(allocationsBody, "activationLine(") == 0);
     CHECK(countOf(lane, "activationLine(") == 1);
     // (p) the full-payload sun kernel and (p') the coverage map.

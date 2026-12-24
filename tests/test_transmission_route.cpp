@@ -895,7 +895,7 @@ TEST_CASE("F16 24 R11: the lane statements of engine_f16_oit.cpp") {
     REQUIRE_FALSE(load.empty());
     const std::vector<std::string> loadNeedles{"if(wanted){mesh_->requestTransparentKernels(true);",
                                                "mesh_->retargetTransparentKernels(transparentListBits(facts),true);",
-                                               "if(transparency_)transparency_->setListBits(transparentListBits(facts));",
+                                               "transparency_->setListBits(transparentListBits(facts));",
                                                "transparency_->requestAll(true);"};
     CHECK(inOrderOnce(load, loadNeedles));
     CHECK_FALSE(inOrderOnce(damage(load, loadNeedles[1], ""), loadNeedles));

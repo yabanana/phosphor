@@ -589,7 +589,7 @@ bool laneOk14a(const std::string& lane, const std::string& scene, const std::str
         return false;
     // The load: the list bits first, then the waited-for loading requests (decision 11 R7; the 24 review's reload case).
     if (!inOrderOnce(bodyAfter(lane, "voidEngine::loadF16TransparentList(){"),
-                     {"if(transparency_)transparency_->setListBits(transparentListBits(facts));", "transparency_->requestAll(true);",
+                     {"transparency_->setListBits(transparentListBits(facts));", "transparency_->requestAll(true);",
                       "transparency_->requestLit(true,store_->pipelineFeatureUnion());"}))
         return false;
     const std::string prepare = bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
@@ -699,7 +699,7 @@ TEST_CASE("F16 14a P8: the lane hands the union, the scene renderer's record and
                           scene, visibility));
     CHECK_FALSE(laneOk14a(damage(lane, "params.sceneConstants=&sceneConstants;", ""), scene, visibility));
     // Canary: the load's lit request before its list bits.
-    const std::string bits = "if(transparency_)transparency_->setListBits(transparentListBits(facts));";
+    const std::string bits = "transparency_->setListBits(transparentListBits(facts));";
     const std::string litLoad = "transparency_->requestLit(true,store_->pipelineFeatureUnion());";
     CHECK_FALSE(laneOk14a(damage(damage(lane, bits, ""), litLoad, litLoad + bits), scene, visibility));
     CHECK_FALSE(laneOk14a(lane, damage(scene, "frameConstantsData_=frameConstantsData;", ""), visibility));
