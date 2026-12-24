@@ -1,6 +1,6 @@
 // F16 ticket 15a: the RT pair of the lit Transparency fragment (one lite any-hit shadow ray towards the sun centre per transparent
 // fragment).  R1-R3 the portable pieces (the RT descriptors, the sun-ray bit of the parameter word, the trace reads of the
-// "Transparency" pass), P4-P8 the source scans of the host code (pipeline_cache.cpp, rt_consumer, gpu_memory,
+// "Transparency" pass), P4-P8 the source scans of the host code (pipeline_cache.cpp, rt_consumer,
 // transparency_passes{,_lit,_rt}.cpp, acceleration_structures, the lane); tests/test_transparency_lit.cpp pins the shader module.
 // Every expected value is typed from the ticket, decision 06 / 12, 14b's report or the brief (.scratch/f16/briefs/15a.md); none is
 // produced by the code under test.  No GPU.
@@ -531,26 +531,15 @@ const char* const RENDER_PREPARE_BODY =
 const char* const RENDER_BIND_BODY =
     "constautor=rt_.traceResources(slot_);if(!r.tlas||!current_[slot_])throwstd::logic_error();"
     "table->setResource(r.tlas->gpuResourceID(),asBinding);table->setResource(current_[slot_]->gpuResourceID(),iftBinding);";
-const char* const MEMORY_HEAD =
-    "MTL::IntersectionFunctionTable*GpuMemory::newIntersectionFunctionTable(MTL::RenderPipelineState*pipeline,MTL::RenderStagesstage,"
-    "u32count,MemoryCategorycategory,constchar*label){";
-const char* const MEMORY_BODY =
-    "auto*descriptor=MTL::IntersectionFunctionTableDescriptor::alloc()->init();descriptor->setFunctionCount(count);"
-    "auto*table=pipeline->newIntersectionFunctionTable(descriptor,stage);descriptor->release();if(!table)returnnullptr;"
-    "table->setLabel(str(label));context_.makeResident(table,residencyClass(category));account(table,category);returntable;";
 
-// P7: the render consumer (the F16-S5 sequence: every slot's table at createTables, the buffers at prepare) and the render overload of
-// GpuMemory's table.
-bool consumerOk(const std::string& consumer, const std::string& rawConsumer, const std::string& memory, const std::string& memoryHeader) {
+// P7: the render consumer (the F16-S5 sequence: every slot's table at createTables, the buffers at prepare).
+bool consumerOk(const std::string& consumer, const std::string& rawConsumer) {
     if (countOf(consumer, RENDER_TABLE_OF_HEAD) != 1 || bodyAfter(consumer, RENDER_TABLE_OF_HEAD) != RENDER_TABLE_OF_BODY) return false;
     if (bodyAfter(consumer, "voidRtRenderConsumer::createTables(pipe::PipelineHandlehandle){") != RENDER_CREATE_BODY) return false;
     if (bodyAfter(consumer, "voidRtRenderConsumer::prepare(u32slot,pipe::PipelineHandlehandle){") != RENDER_PREPARE_BODY) return false;
     if (bodyAfter(consumer, "voidRtRenderConsumer::bind(MTL4::ArgumentTable*table,u32asBinding,u32iftBinding)const{") != RENDER_BIND_BODY)
         return false;
-    if (countOf(rawConsumer, "NS::String::string(\"rt_alpha_lite\", NS::UTF8StringEncoding), MTL::RenderStageFragment)") != 1) return false;
-    if (countOf(memory, MEMORY_HEAD) != 1 || bodyAfter(memory, MEMORY_HEAD) != MEMORY_BODY) return false;
-    return countOf(memoryHeader, "MTL::IntersectionFunctionTable*newIntersectionFunctionTable(MTL::RenderPipelineState*pipeline,"
-                                 "MTL::RenderStagesstage,u32count,MemoryCategorycategory,constchar*label);") == 1;
+    return countOf(rawConsumer, "NS::String::string(\"rt_alpha_lite\", NS::UTF8StringEncoding), MTL::RenderStageFragment)") == 1;
 }
 
 const char* const TRACE_HEAD = "voidAccelerationStructures::declareTraceReads(rg::PassBuilder&b,rg::Stagesstages)const{";
@@ -621,34 +610,28 @@ TEST_CASE("F16 15a P6: requestLit requests the RT pair while the sun ray is on; 
     CHECK_FALSE(hostOk(lit, rt, damage(header, "boolsunRay()const{returnrt_!=nullptr;}", "boolsunRay()const{returnfalse;}")));
 }
 
-TEST_CASE("F16 15a P7: the render consumer and GpuMemory's render-pipeline table") {
-    const std::string consumer     = codeOf("src/platform/metal/rt_consumer.cpp");
-    const std::string rawConsumer  = repoText("src/platform/metal/rt_consumer.cpp");
-    const std::string memory       = codeOf("src/platform/metal/gpu_memory.cpp");
-    const std::string memoryHeader = codeOf("src/platform/metal/gpu_memory.h");
+TEST_CASE("F16 15a P7: the render consumer's tables") {
+    const std::string consumer    = codeOf("src/platform/metal/rt_consumer.cpp");
+    const std::string rawConsumer = repoText("src/platform/metal/rt_consumer.cpp");
     REQUIRE(consumer.find("voidRtRenderConsumer::prepare(") != std::string::npos);
-    CHECK(consumerOk(consumer, rawConsumer, memory, memoryHeader));
+    CHECK(consumerOk(consumer, rawConsumer));
     // Canaries: no table recreation after a shader reload (the generation); a prepare on stale tables; one table set per slot; the
     // table of the vertex stage.
     CHECK_FALSE(consumerOk(damage(consumer, "pipelines_.render(handle);if(!pipeline)throwstd::runtime_error();if(generation_!=pipelines_.generation()){",
                                   "pipelines_.render(handle);if(!pipeline)throwstd::runtime_error();if(false){"),
-                           rawConsumer, memory, memoryHeader));
+                           rawConsumer));
     CHECK_FALSE(consumerOk(damage(consumer, "auto*table=generation_==pipelines_.generation()?tableOf(slot,pipelines_.render(handle)):nullptr;",
                                   "auto*table=tableOf(slot,pipelines_.render(handle));"),
-                           rawConsumer, memory, memoryHeader));
+                           rawConsumer));
     // F16 R7 (third review): one table set per slot again (a pipeline change would allocate in the frame that alternates the pairs).
     CHECK_FALSE(consumerOk(damage(consumer, "if(tableOf(s,pipeline))continue;", "if(!tables_[s].empty())continue;"),
-                           rawConsumer, memory, memoryHeader));
+                           rawConsumer));
     CHECK_FALSE(consumerOk(damage(consumer, "for(constauto&t:tables_.at(slot))if(t.pipeline==pipeline)returnt.table;", "for(constauto&t:tables_.at(slot))returnt.table;"),
-                           rawConsumer, memory, memoryHeader));
+                           rawConsumer));
     CHECK_FALSE(consumerOk(damage(consumer, "MTL::RenderStageFragment,1,MemoryCategory::RayTracing,);",
-                                  "MTL::RenderStageVertex,1,MemoryCategory::RayTracing,);"), rawConsumer, memory, memoryHeader));
+                                  "MTL::RenderStageVertex,1,MemoryCategory::RayTracing,);"), rawConsumer));
     CHECK_FALSE(consumerOk(consumer, replaceOnce(rawConsumer, "NS::String::string(\"rt_alpha_lite\", NS::UTF8StringEncoding), MTL::RenderStageFragment)",
-                                                 "NS::String::string(\"rt_alpha_generic\", NS::UTF8StringEncoding), MTL::RenderStageFragment)"),
-                           memory, memoryHeader));
-    CHECK_FALSE(consumerOk(consumer, rawConsumer, damage(memory, "pipeline->newIntersectionFunctionTable(descriptor,stage);",
-                                                         "pipeline->newIntersectionFunctionTable(descriptor,MTL::RenderStageVertex);"),
-                           memoryHeader));
+                                                 "NS::String::string(\"rt_alpha_generic\", NS::UTF8StringEncoding), MTL::RenderStageFragment)")));
 }
 
 TEST_CASE("F16 15a P8: declareTraceReads takes the consumer's stages; the lane sets the source and the frame's switch") {

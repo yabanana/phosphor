@@ -245,7 +245,7 @@ TEST_CASE("GpuMemory: a creation that fails costs nothing") {
 }
 
 TEST_CASE("GpuMemory: a category that crosses a level of its budget warns once, whatever it holds") {
-    for (const bool heaps : {false}) {
+    for (const bool heaps : {false, true}) {
         CAPTURE(heaps);
         Rig rig;
         const u64 limit = rig.context.budget().limit(Category::Transient);

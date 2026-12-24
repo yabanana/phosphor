@@ -126,11 +126,10 @@ private:
     struct Placement {
         u32                   heap   = 0;
         TlsfAllocator::Handle handle = TlsfAllocator::INVALID_HANDLE;
-        u64                   offset = 0;
     };
-    struct Heap {
+    struct Heap { // a trimmed one is null and has no room
         MTL::Heap*     heap = nullptr;
-        TlsfAllocator  tlsf;
+        TlsfAllocator  tlsf{0};
         ResidencyClass cls = ResidencyClass::Static;
     };
     struct Pending {
@@ -138,22 +137,35 @@ private:
         u64            afterFrame = 0;
     };
 
-    /// Reserve `size` bytes aligned to `align` in a heap page, creating one if
-    /// needed.  False: the caller creates a standalone resource (larger than a
-    /// page, or no heap could be created).
-    bool place(u64 size, u64 align, ResidencyClass cls, Placement& out);
-    void account(MTL::Resource* resource, MemoryCategory category);
-    void unaccount(MTL::Resource* resource, MemoryCategory category);
-    void destroy(MTL::Resource* resource);
+    /// A labelled, resident heap counted as an allocation but in no category.
+    MTL::Heap* createHeap(u64 size, ResidencyClass cls, const char* label);
+    /// A range for `footprint` in heap page `index`, created if needed.  Invalid:
+    /// larger than a page, or no heap could be created.
+    TlsfAllocator::Allocation reserve(const MTL::SizeAndAlign& footprint, ResidencyClass cls, u32& index);
+    /// What `create(heap, offset)` makes in a heap page.  Null: the caller
+    /// creates a standalone resource.
+    template <class Create>
+    auto place(const MTL::SizeAndAlign& footprint, MemoryCategory category, Create create) -> decltype(create(nullptr, 0));
+    /// Make a resource (or null) that is in no heap page resident.
+    template <class R> R* standalone(R* resource, MemoryCategory category);
+    template <class Create>
+    MTL::IntersectionFunctionTable* newTable(u32 count, MemoryCategory category, const char* label, Create create);
+    /// The end of every creation: label and accounting.  `ownEntry`: the
+    /// resource is not resident yet and gets an entry of its own.
+    void adopt(MTL::Resource* resource, MemoryCategory category, const char* label, bool ownEntry = false);
+    /// A view has no storage of its own.
+    [[nodiscard]] u64 countedBytes(const MTL::Resource* resource) const;
+    /// The only change of a category's bytes and count.  Logs when the category
+    /// crosses into Warning or Over (once per crossing).
+    void count(MemoryCategory category, i64 bytes, i32 allocations);
 
     MetalContext& context_;
     std::array<CategoryStats, MEMORY_CATEGORY_COUNT> stats_{};
-    std::array<MemoryBudget::Level, MEMORY_CATEGORY_COUNT> reportedLevel_{}; // last level logged
     u64 allocationCount_ = 0;
     std::vector<Heap> heaps_; // released heaps leave a null entry (indices stay stable)
     std::unordered_map<const MTL::Resource*, Placement> placements_;
     std::vector<Pending> pending_;
-    std::unordered_map<MTL::Resource*,MTL::Texture*> viewParents_;
+    std::unordered_map<const MTL::Resource*, MTL::Texture*> viewParents_; // each view keeps its parent alive
 };
 
 } // namespace phosphor

@@ -15,10 +15,6 @@ NS::String* str(const char* s) {
     return NS::String::string(s, NS::UTF8StringEncoding);
 }
 
-bool isMemoryless(const MTL::Resource* resource) {
-    return resource->storageMode() == MTL::StorageModeMemoryless;
-}
-
 // Storage mode bits of MTLResourceOptions (MTLResourceStorageModeShift = 4);
 // metal-cpp exposes the values but no mask.
 constexpr MTL::ResourceOptions kStorageModeMask = 0xF0;
@@ -58,261 +54,7 @@ GpuMemory::~GpuMemory() {
     }
 }
 
-bool GpuMemory::place(u64 size, u64 align, ResidencyClass cls, Placement& out) {
-    for (u32 i = 0; i < heaps_.size(); ++i) {
-        if (!heaps_[i].heap || heaps_[i].cls != cls) continue;
-        const bool wasEmpty = heaps_[i].tlsf.allocationCount() == 0;
-        const TlsfAllocator::Allocation a = heaps_[i].tlsf.allocate(size, align);
-        if (a.valid()) {
-            // A spare heap may have been left volatile by trimEmptyHeaps():
-            // take it back before placing anything in it.
-            if (wasEmpty) heaps_[i].heap->setPurgeableState(MTL::PurgeableStateNonVolatile);
-            out = {i, a.handle, a.offset};
-            return true;
-        }
-    }
-
-    // Allocate before creating the heap: a request that an empty page cannot
-    // hold stays standalone instead of leaving an unused heap behind.
-    TlsfAllocator tlsf(context_.budget().heapPageSize());
-    const TlsfAllocator::Allocation a = tlsf.allocate(size, align);
-    if (!a.valid()) return false;
-
-    MTL::HeapDescriptor* desc = MTL::HeapDescriptor::alloc()->init();
-    desc->setType(MTL::HeapTypePlacement);
-    desc->setStorageMode(MTL::StorageModePrivate);
-    desc->setHazardTrackingMode(MTL::HazardTrackingModeUntracked);
-    desc->setSize(tlsf.capacity());
-    MTL::Heap* heap = context_.device()->newHeap(desc);
-    desc->release();
-    if (!heap) {
-        LOG_ERROR("GpuMemory: failed to create a placement heap for %llu bytes",
-                  static_cast<unsigned long long>(size));
-        return false;
-    }
-    heap->setLabel(str("Placement heap"));
-    context_.makeResident(heap, cls); // one residency entry for everything placed in it
-    ++allocationCount_;
-    if (traceGpuAllocations())
-        LOG_INFO("GPU allocation %llu (frame %llu): placement heap %llu bytes", static_cast<unsigned long long>(allocationCount_),
-                 static_cast<unsigned long long>(context_.frameIndex()), static_cast<unsigned long long>(heap->size()));
-    PH_ALLOC(heap, heap->size(), "GPU heap pages");
-
-    // Reuse a slot left by a trimmed heap so indices stay small.
-    u32 index = static_cast<u32>(heaps_.size());
-    for (u32 i = 0; i < heaps_.size(); ++i) {
-        if (!heaps_[i].heap) {
-            index = i;
-            break;
-        }
-    }
-    Heap entry{heap, std::move(tlsf), cls};
-    if (index == heaps_.size()) {
-        heaps_.push_back(std::move(entry));
-    } else {
-        heaps_[index] = std::move(entry);
-    }
-    out = {index, a.handle, a.offset};
-    return true;
-}
-
-// Tracy: every resource (standalone or placed in a heap page) is reported by its pointer and size in its category pool. Heaps are
-// reported in separate pools (caller-owned heaps per category, internal pages in "GPU heap pages"), so a page and the resources
-// placed in it are never counted in one pool.
-void GpuMemory::account(MTL::Resource* resource, MemoryCategory category) {
-    const u32 c = static_cast<u32>(category);
-    CategoryStats& s = stats_[c];
-    const u64 bytes=viewParents_.contains(resource)?0:resource->allocatedSize();
-    s.bytes += bytes;
-    ++s.count;
-    ++allocationCount_;
-    if (traceGpuAllocations()) {
-        const NS::String* label = resource->label();
-        LOG_INFO("GPU allocation %llu (frame %llu): %s '%s' %llu bytes", static_cast<unsigned long long>(allocationCount_),
-                 static_cast<unsigned long long>(context_.frameIndex()), memoryCategoryInfo(category).name,
-                 label ? label->utf8String() : "(no label)", static_cast<unsigned long long>(bytes));
-    }
-    PH_ALLOC(resource, bytes, memoryCategoryInfo(category).tracyPool);
-
-    // Log when a category crosses into Warning or Over (once per crossing).
-    const MemoryBudget::Level level = context_.budget().level(category, s.bytes);
-    if (level > reportedLevel_[c]) {
-        LOG_WARN("GPU memory budget: %s at %.1f of %.1f MiB (%s)", memoryCategoryInfo(category).name,
-                 static_cast<double>(s.bytes) / (1 << 20),
-                 static_cast<double>(context_.budget().limit(category)) / (1 << 20),
-                 level == MemoryBudget::Level::Over ? "over budget" : "warning");
-    }
-    reportedLevel_[c] = level;
-}
-
-void GpuMemory::unaccount(MTL::Resource* resource, MemoryCategory category) {
-    const u32 c = static_cast<u32>(category);
-    CategoryStats& s = stats_[c];
-    s.bytes -= viewParents_.contains(resource)?0:resource->allocatedSize();
-    --s.count;
-    PH_FREE(resource, memoryCategoryInfo(category).tracyPool);
-    reportedLevel_[c] = std::min(reportedLevel_[c], context_.budget().level(category, s.bytes));
-}
-
-MTL::Buffer* GpuMemory::newBuffer(u64 length, MTL::ResourceOptions options, MemoryCategory category,
-                                  const char* label) {
-    MTL::Buffer* buffer = nullptr;
-    const bool isPrivate = (options & kStorageModeMask) == MTL::ResourceStorageModePrivate;
-    if (isPrivate) {
-        const MTL::SizeAndAlign sa = context_.device()->heapBufferSizeAndAlign(length, options);
-        Placement p;
-        if (place(sa.size, sa.align, residencyClass(category), p)) {
-            buffer = heaps_[p.heap].heap->newBuffer(length, options, p.offset);
-            if (buffer) {
-                placements_[buffer] = p;
-            } else {
-                heaps_[p.heap].tlsf.free(p.handle);
-            }
-        }
-    }
-    if (!buffer) {
-        buffer = context_.device()->newBuffer(length, options);
-        if (!buffer) {
-            LOG_ERROR("GpuMemory: failed to allocate %llu-byte buffer '%s'",
-                      static_cast<unsigned long long>(length), label);
-            return nullptr;
-        }
-        context_.makeResident(buffer, residencyClass(category));
-    }
-    buffer->setLabel(str(label));
-    account(buffer, category);
-    return buffer;
-}
-
-MTL::AccelerationStructure* GpuMemory::newAccelerationStructure(u64 size, MemoryCategory category,
-                                                                const char* label) {
-    if (!size) return nullptr;
-    MTL::AccelerationStructure* structure = nullptr;
-    const auto sa = context_.device()->heapAccelerationStructureSizeAndAlign(size);
-    Placement p;
-    if (place(sa.size, sa.align, residencyClass(category), p)) {
-        structure = heaps_[p.heap].heap->newAccelerationStructure(size, p.offset);
-        if (structure) placements_[structure] = p;
-        else heaps_[p.heap].tlsf.free(p.handle);
-    }
-    if (!structure) {
-        structure = context_.device()->newAccelerationStructure(size);
-        if (!structure) {
-            LOG_ERROR("GpuMemory: failed to allocate %llu-byte acceleration structure '%s'",
-                      static_cast<unsigned long long>(size), label);
-            return nullptr;
-        }
-        context_.makeResident(structure, residencyClass(category));
-    }
-    structure->setLabel(str(label));
-    account(structure, category);
-    return structure;
-}
-
-MTL::IntersectionFunctionTable* GpuMemory::newIntersectionFunctionTable(MTL::ComputePipelineState* pipeline,
-                                                                       u32 count, MemoryCategory category,
-                                                                       const char* label) {
-    auto* descriptor = MTL::IntersectionFunctionTableDescriptor::alloc()->init();
-    descriptor->setFunctionCount(count);
-    auto* table = pipeline->newIntersectionFunctionTable(descriptor);
-    descriptor->release();
-    if (!table) return nullptr;
-    table->setLabel(str(label));
-    context_.makeResident(table, residencyClass(category));
-    account(table, category);
-    return table;
-}
-
-MTL::IntersectionFunctionTable* GpuMemory::newIntersectionFunctionTable(MTL::RenderPipelineState* pipeline, MTL::RenderStages stage,
-                                                                       u32 count, MemoryCategory category, const char* label) {
-    auto* descriptor = MTL::IntersectionFunctionTableDescriptor::alloc()->init();
-    descriptor->setFunctionCount(count);
-    auto* table = pipeline->newIntersectionFunctionTable(descriptor, stage); // F16 ticket 15a
-    descriptor->release();
-    if (!table) return nullptr;
-    table->setLabel(str(label));
-    context_.makeResident(table, residencyClass(category));
-    account(table, category);
-    return table;
-}
-
-MTL::Buffer *GpuMemory::newSharedBuffer(void *mapping, u64 length, void (^deallocator)(void *, NS::UInteger),
-                                        MemoryCategory category, const char *label) {
-    auto *buffer = context_.device()->newBuffer(mapping, length, MTL::ResourceStorageModeShared, deallocator);
-    if (!buffer)
-        throw std::runtime_error("Failed to import GPU shared mapping");
-    buffer->setLabel(str(label));
-    context_.makeResident(buffer, residencyClass(category));
-    account(buffer, category);
-    return buffer;
-}
-
-MTL::Texture* GpuMemory::newTextureView(MTL::Texture* source,MTL::PixelFormat format,MTL::TextureType type,
-                                        NS::Range levels,NS::Range slices,MemoryCategory category,const char* label) {
-    if(!source || !levels.length || !slices.length)return nullptr;
-    auto* view=source->newTextureView(format,type,levels,slices);
-    if(!view){LOG_ERROR("GpuMemory: failed texture view '%s'",label);return nullptr;}
-    source->retain();viewParents_.emplace(view,source);view->setLabel(str(label));
-    context_.makeResident(view,residencyClass(category));account(view,category);return view;
-}
-
-MTL::Texture* GpuMemory::newTexture(const MTL::TextureDescriptor* descriptor, MemoryCategory category,
-                                    const char* label) {
-    MTL::Texture* texture = nullptr;
-    if (descriptor->storageMode() == MTL::StorageModePrivate) {
-        const MTL::SizeAndAlign sa = context_.device()->heapTextureSizeAndAlign(descriptor);
-        Placement p;
-        if (place(sa.size, sa.align, residencyClass(category), p)) {
-            texture = heaps_[p.heap].heap->newTexture(descriptor, p.offset);
-            if (texture) {
-                placements_[texture] = p;
-            } else {
-                heaps_[p.heap].tlsf.free(p.handle);
-            }
-        }
-    }
-    if (!texture) {
-        texture = context_.device()->newTexture(descriptor);
-        if (!texture) {
-            LOG_ERROR("GpuMemory: failed to allocate %lux%lu texture '%s'",
-                      static_cast<unsigned long>(descriptor->width()),
-                      static_cast<unsigned long>(descriptor->height()), label);
-            return nullptr;
-        }
-        // Memoryless textures live in tile memory only: nothing to make resident.
-        if (!isMemoryless(texture)) context_.makeResident(texture, residencyClass(category));
-    }
-    texture->setLabel(str(label));
-    // Metal 4 validation can reject heap-backed attachments unless the
-    // texture itself is in a residency set (also required by graph RTs).
-    // Imported/offscreen/post targets must obey the same contract.
-    if (placements_.contains(texture) && (descriptor->usage() & MTL::TextureUsageRenderTarget))
-        context_.makeResident(texture, residencyClass(category));
-    account(texture, category);
-    return texture;
-}
-
-MTL::IndirectCommandBuffer* GpuMemory::newIndirectCommandBuffer(const MTL::IndirectCommandBufferDescriptor* descriptor,
-                                                               u32 maxCommands, MTL::ResourceOptions options,
-                                                               MemoryCategory category, const char* label) {
-    MTL::IndirectCommandBuffer* icb = context_.device()->newIndirectCommandBuffer(descriptor, maxCommands, options);
-    if (!icb) {
-        LOG_ERROR("GpuMemory: failed to create a %u-command indirect command buffer '%s'", maxCommands, label);
-        return nullptr;
-    }
-    context_.makeResident(icb, residencyClass(category));
-    icb->setLabel(str(label));
-    account(icb, category);
-    return icb;
-}
-
-void GpuMemory::release(MTL::Resource* resource, MemoryCategory category) {
-    if (!resource) return;
-    unaccount(resource, category);
-    pending_.push_back({resource, context_.frameIndex()});
-}
-
-MTL::Heap* GpuMemory::newPlacementHeap(u64 size, MemoryCategory category, const char* label) {
+MTL::Heap* GpuMemory::createHeap(u64 size, ResidencyClass cls, const char* label) {
     MTL::HeapDescriptor* desc = MTL::HeapDescriptor::alloc()->init();
     desc->setType(MTL::HeapTypePlacement);
     desc->setStorageMode(MTL::StorageModePrivate);
@@ -326,65 +68,251 @@ MTL::Heap* GpuMemory::newPlacementHeap(u64 size, MemoryCategory category, const 
         return nullptr;
     }
     heap->setLabel(str(label));
-    context_.makeResident(heap, residencyClass(category));
-    CategoryStats& s = stats_[static_cast<u32>(category)];
-    s.bytes += heap->size();
-    ++s.count;
+    context_.makeResident(heap, cls); // one residency entry for everything placed in it
     ++allocationCount_;
+    return heap;
+}
+
+TlsfAllocator::Allocation GpuMemory::reserve(const MTL::SizeAndAlign& footprint, ResidencyClass cls, u32& index) {
+    for (index = 0; index < heaps_.size(); ++index) {
+        Heap& h = heaps_[index];
+        if (h.cls != cls) continue;
+        const bool wasEmpty = h.tlsf.allocationCount() == 0;
+        const TlsfAllocator::Allocation range = h.tlsf.allocate(footprint.size, footprint.align);
+        if (!range.valid()) continue;
+        // A spare heap may have been left volatile by trimEmptyHeaps():
+        // take it back before placing anything in it.
+        if (wasEmpty) h.heap->setPurgeableState(MTL::PurgeableStateNonVolatile);
+        return range;
+    }
+
+    // Reserve before creating the heap: a request that an empty page cannot
+    // hold stays standalone instead of leaving an unused heap behind.
+    TlsfAllocator tlsf(context_.budget().heapPageSize());
+    const TlsfAllocator::Allocation range = tlsf.allocate(footprint.size, footprint.align);
+    if (!range.valid()) return range;
+    MTL::Heap* heap = createHeap(tlsf.capacity(), cls, "Placement heap");
+    if (!heap) return {};
+    if (traceGpuAllocations())
+        LOG_INFO("GPU allocation %llu (frame %llu): placement heap %llu bytes", static_cast<unsigned long long>(allocationCount_),
+                 static_cast<unsigned long long>(context_.frameIndex()), static_cast<unsigned long long>(heap->size()));
+    PH_ALLOC(heap, heap->size(), "GPU heap pages");
+
+    // Reuse a slot left by a trimmed heap so indices stay small.
+    index = static_cast<u32>(std::ranges::find(heaps_, nullptr, &Heap::heap) - heaps_.begin());
+    if (index == heaps_.size()) heaps_.emplace_back();
+    heaps_[index] = {heap, std::move(tlsf), cls};
+    return range;
+}
+
+template <class Create>
+auto GpuMemory::place(const MTL::SizeAndAlign& footprint, MemoryCategory category, Create create) -> decltype(create(nullptr, 0)) {
+    u32 heap = 0;
+    const TlsfAllocator::Allocation range = reserve(footprint, residencyClass(category), heap);
+    if (!range.valid()) return nullptr;
+    auto* resource = create(heaps_[heap].heap, range.offset);
+    if (resource) {
+        placements_[resource] = {heap, range.handle};
+    } else {
+        heaps_[heap].tlsf.free(range.handle);
+    }
+    return resource;
+}
+
+template <class R>
+R* GpuMemory::standalone(R* resource, MemoryCategory category) {
+    // Memoryless textures live in tile memory only: nothing to make resident.
+    if (resource && resource->storageMode() != MTL::StorageModeMemoryless)
+        context_.makeResident(resource, residencyClass(category));
+    return resource;
+}
+
+u64 GpuMemory::countedBytes(const MTL::Resource* resource) const {
+    return viewParents_.contains(resource) ? 0 : resource->allocatedSize();
+}
+
+void GpuMemory::count(MemoryCategory category, i64 bytes, i32 allocations) {
+    const MemoryBudget& budget = context_.budget();
+    CategoryStats& s = stats_[static_cast<u32>(category)];
+    const MemoryBudget::Level before = budget.level(category, s.bytes);
+    s.bytes += bytes;
+    s.count += allocations;
+    const MemoryBudget::Level level = budget.level(category, s.bytes);
+    if (level > before) {
+        LOG_WARN("GPU memory budget: %s at %.1f of %.1f MiB (%s)", memoryCategoryInfo(category).name,
+                 static_cast<double>(s.bytes) / (1 << 20), static_cast<double>(budget.limit(category)) / (1 << 20),
+                 level == MemoryBudget::Level::Over ? "over budget" : "warning");
+    }
+}
+
+// Tracy: every resource (standalone or placed in a heap page) is reported by its pointer and size in its category pool. Heaps are
+// reported in separate pools (caller-owned heaps per category, internal pages in "GPU heap pages"), so a page and the resources
+// placed in it are never counted in one pool.
+void GpuMemory::adopt(MTL::Resource* resource, MemoryCategory category, const char* label, bool ownEntry) {
+    resource->setLabel(str(label));
+    if (ownEntry) context_.makeResident(resource, residencyClass(category));
+    const u64 bytes = countedBytes(resource);
+    ++allocationCount_;
+    if (traceGpuAllocations())
+        LOG_INFO("GPU allocation %llu (frame %llu): %s '%s' %llu bytes", static_cast<unsigned long long>(allocationCount_),
+                 static_cast<unsigned long long>(context_.frameIndex()), memoryCategoryInfo(category).name, label,
+                 static_cast<unsigned long long>(bytes));
+    PH_ALLOC(resource, bytes, memoryCategoryInfo(category).tracyPool);
+    count(category, bytes, 1);
+}
+
+MTL::Buffer* GpuMemory::newBuffer(u64 length, MTL::ResourceOptions options, MemoryCategory category,
+                                  const char* label) {
+    MTL::Buffer* buffer = nullptr;
+    if ((options & kStorageModeMask) == MTL::ResourceStorageModePrivate) {
+        buffer = place(context_.device()->heapBufferSizeAndAlign(length, options), category,
+                       [&](MTL::Heap* heap, u64 offset) { return heap->newBuffer(length, options, offset); });
+    }
+    if (!buffer) buffer = standalone(context_.device()->newBuffer(length, options), category);
+    if (!buffer) {
+        LOG_ERROR("GpuMemory: failed to allocate %llu-byte buffer '%s'", static_cast<unsigned long long>(length), label);
+        return nullptr;
+    }
+    adopt(buffer, category, label);
+    return buffer;
+}
+
+MTL::AccelerationStructure* GpuMemory::newAccelerationStructure(u64 size, MemoryCategory category,
+                                                                const char* label) {
+    if (!size) return nullptr;
+    MTL::AccelerationStructure* structure =
+        place(context_.device()->heapAccelerationStructureSizeAndAlign(size), category,
+              [&](MTL::Heap* heap, u64 offset) { return heap->newAccelerationStructure(size, offset); });
+    if (!structure) structure = standalone(context_.device()->newAccelerationStructure(size), category);
+    if (!structure) {
+        LOG_ERROR("GpuMemory: failed to allocate %llu-byte acceleration structure '%s'",
+                  static_cast<unsigned long long>(size), label);
+        return nullptr;
+    }
+    adopt(structure, category, label);
+    return structure;
+}
+
+template <class Create>
+MTL::IntersectionFunctionTable* GpuMemory::newTable(u32 count, MemoryCategory category, const char* label, Create create) {
+    auto* descriptor = MTL::IntersectionFunctionTableDescriptor::alloc()->init();
+    descriptor->setFunctionCount(count);
+    MTL::IntersectionFunctionTable* table = create(descriptor);
+    descriptor->release();
+    if (table) adopt(table, category, label, true);
+    return table;
+}
+
+MTL::IntersectionFunctionTable* GpuMemory::newIntersectionFunctionTable(MTL::ComputePipelineState* pipeline,
+                                                                       u32 count, MemoryCategory category,
+                                                                       const char* label) {
+    return newTable(count, category, label, [&](const auto* d) { return pipeline->newIntersectionFunctionTable(d); });
+}
+
+MTL::IntersectionFunctionTable* GpuMemory::newIntersectionFunctionTable(MTL::RenderPipelineState* pipeline, MTL::RenderStages stage,
+                                                                       u32 count, MemoryCategory category, const char* label) {
+    return newTable(count, category, label, [&](const auto* d) { return pipeline->newIntersectionFunctionTable(d, stage); });
+}
+
+MTL::Buffer *GpuMemory::newSharedBuffer(void *mapping, u64 length, void (^deallocator)(void *, NS::UInteger),
+                                        MemoryCategory category, const char *label) {
+    auto *buffer = context_.device()->newBuffer(mapping, length, MTL::ResourceStorageModeShared, deallocator);
+    if (!buffer)
+        throw std::runtime_error("Failed to import GPU shared mapping");
+    adopt(buffer, category, label, true);
+    return buffer;
+}
+
+MTL::Texture* GpuMemory::newTextureView(MTL::Texture* source, MTL::PixelFormat format, MTL::TextureType type,
+                                        NS::Range levels, NS::Range slices, MemoryCategory category, const char* label) {
+    if (!source || !levels.length || !slices.length) return nullptr;
+    MTL::Texture* view = source->newTextureView(format, type, levels, slices);
+    if (!view) {
+        LOG_ERROR("GpuMemory: failed texture view '%s'", label);
+        return nullptr;
+    }
+    viewParents_.emplace(view, source->retain());
+    adopt(view, category, label, true);
+    return view;
+}
+
+MTL::Texture* GpuMemory::newTexture(const MTL::TextureDescriptor* descriptor, MemoryCategory category,
+                                    const char* label) {
+    MTL::Texture* texture = nullptr;
+    if (descriptor->storageMode() == MTL::StorageModePrivate) {
+        texture = place(context_.device()->heapTextureSizeAndAlign(descriptor), category,
+                        [&](MTL::Heap* heap, u64 offset) { return heap->newTexture(descriptor, offset); });
+    }
+    // Metal 4 validation can reject heap-backed attachments unless the
+    // texture itself is in a residency set (also required by graph RTs).
+    // Imported/offscreen/post targets must obey the same contract.
+    const bool placedTarget = texture && (descriptor->usage() & MTL::TextureUsageRenderTarget);
+    if (!texture) texture = standalone(context_.device()->newTexture(descriptor), category);
+    if (!texture) {
+        LOG_ERROR("GpuMemory: failed to allocate %lux%lu texture '%s'",
+                  static_cast<unsigned long>(descriptor->width()),
+                  static_cast<unsigned long>(descriptor->height()), label);
+        return nullptr;
+    }
+    adopt(texture, category, label, placedTarget);
+    return texture;
+}
+
+MTL::IndirectCommandBuffer* GpuMemory::newIndirectCommandBuffer(const MTL::IndirectCommandBufferDescriptor* descriptor,
+                                                               u32 maxCommands, MTL::ResourceOptions options,
+                                                               MemoryCategory category, const char* label) {
+    MTL::IndirectCommandBuffer* icb =
+        standalone(context_.device()->newIndirectCommandBuffer(descriptor, maxCommands, options), category);
+    if (!icb) {
+        LOG_ERROR("GpuMemory: failed to create a %u-command indirect command buffer '%s'", maxCommands, label);
+        return nullptr;
+    }
+    adopt(icb, category, label);
+    return icb;
+}
+
+void GpuMemory::release(MTL::Resource* resource, MemoryCategory category) {
+    if (!resource) return;
+    PH_FREE(resource, memoryCategoryInfo(category).tracyPool);
+    count(category, -i64(countedBytes(resource)), -1);
+    pending_.push_back({resource, context_.frameIndex()});
+}
+
+MTL::Heap* GpuMemory::newPlacementHeap(u64 size, MemoryCategory category, const char* label) {
+    MTL::Heap* heap = createHeap(size, residencyClass(category), label);
+    if (!heap) return nullptr;
     if (traceGpuAllocations())
         LOG_INFO("GPU allocation %llu (frame %llu): %s heap '%s' %llu bytes", static_cast<unsigned long long>(allocationCount_),
                  static_cast<unsigned long long>(context_.frameIndex()), memoryCategoryInfo(category).name, label,
                  static_cast<unsigned long long>(heap->size()));
     PH_ALLOC(heap, heap->size(), memoryCategoryInfo(category).tracyHeapPool);
+    count(category, heap->size(), 1);
     return heap;
 }
 
 void GpuMemory::releaseHeap(MTL::Heap* heap, MemoryCategory category) {
     if (!heap) return;
-    CategoryStats& s = stats_[static_cast<u32>(category)];
-    s.bytes -= heap->size();
-    --s.count;
     PH_FREE(heap, memoryCategoryInfo(category).tracyHeapPool);
+    count(category, -i64(heap->size()), -1);
     context_.deferRelease(heap);
 }
 
-void GpuMemory::destroy(MTL::Resource* resource) {
-    if(auto found=viewParents_.find(resource);found!=viewParents_.end()) {
-        auto* parent=found->second;context_.release(resource);viewParents_.erase(found);parent->release();return;
-    }
-    const auto it = placements_.find(resource);
-    if (it != placements_.end()) {
-        // The heap is resident as a whole; the range is reusable once the
-        // resource object is gone.
-        context_.release(resource);
-        heaps_[it->second.heap].tlsf.free(it->second.handle);
-        placements_.erase(it);
-        return;
-    }
-    context_.release(resource);
-}
-
 void GpuMemory::releaseCompleted(u64 completedFrame) {
+    const auto destroyed = [&](const Pending& p) {
+        // A parent owns storage used by its live views, including views that
+        // outlive the frame in which the caller retired the parent handle.
+        if (p.afterFrame > completedFrame ||
+            std::ranges::any_of(viewParents_, [&](const auto& view) { return view.second == p.resource; }))
+            return false;
+        context_.release(p.resource);
+        // What it used is free only once the object is gone: its range in a page, the parent of a view.
+        if (const auto placed = placements_.extract(p.resource)) heaps_[placed.mapped().heap].tlsf.free(placed.mapped().handle);
+        if (const auto view = viewParents_.extract(p.resource)) view.mapped()->release();
+        return true;
+    };
     // Repeat while a pass destroys something: a retired parent may precede its
     // last view in the list and becomes destroyable only after it.
-    for (bool destroyed = true; destroyed;) {
-        size_t kept = 0;
-        for (size_t i = 0; i < pending_.size(); ++i) {
-            const Pending p = pending_[i];
-            if (completedFrame != ~u64{0} && p.afterFrame > completedFrame) {
-                pending_[kept++] = p;
-                continue;
-            }
-            // A parent owns storage used by its live views, including views that
-            // outlive the frame in which the caller retired the parent handle.
-            if(std::any_of(viewParents_.begin(),viewParents_.end(),[&](const auto& view){return view.second==p.resource;})) {
-                pending_[kept++]=p;continue;
-            }
-            destroy(p.resource);
-        }
-        destroyed = kept < pending_.size();
-        pending_.resize(kept);
-    }
+    while (std::erase_if(pending_, destroyed) != 0) {}
 }
 
 u64 GpuMemory::trimEmptyHeaps(bool keepSpare) {
@@ -404,8 +332,7 @@ u64 GpuMemory::trimEmptyHeaps(bool keepSpare) {
         freed += h.heap->size();
         PH_FREE(h.heap, "GPU heap pages");
         context_.release(h.heap);
-        h.heap = nullptr;
-        h.tlsf = TlsfAllocator(0);
+        h = {};
     }
     if (freed > 0) {
         LOG_INFO("GpuMemory: trimmed %llu MiB of empty heaps", static_cast<unsigned long long>(freed >> 20));
