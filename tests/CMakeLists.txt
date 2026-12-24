@@ -148,6 +148,7 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME f15_material_class_archive COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_material_class_archive.py)
     add_test(NAME f15_permutations_runner COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_f15_permutations.py)
     add_test(NAME reference_test_gate COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_reference_test_gate.py)
+    add_test(NAME gltf_load_log COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_gltf_load_log.py $<TARGET_FILE:phosphor_tests>)
     set_tests_properties(f15_material_class_archive PROPERTIES
         ENVIRONMENT "PHOSPHOR_CLASS_PLAN=${CMAKE_BINARY_DIR}/generated/pipeline/material_class_plan.json")
 endif()

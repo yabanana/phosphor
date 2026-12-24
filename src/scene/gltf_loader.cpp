@@ -24,6 +24,7 @@
 #include <optional>
 #include <stdexcept>
 #include <unordered_map>
+#include <utility>
 
 namespace phosphor {
 
@@ -256,14 +257,7 @@ void GltfImport::processNode(int nodeIndex, const glm::mat4& parentTransform) {
             std::vector<std::string> warnings;
             const std::optional<LightComponent> converted = convertPunctualLight(*light, warnings);
             for (const std::string& w : warnings) LOG_WARN("glTF node '%s': %s", node.name.c_str(), w.c_str());
-            if (converted) {
-                if (converted->type == LightType::Spot) {
-                    const FeatureSupportEntry& e = currentSupportTable().punctualLights;
-                    LOG_INFO("KHR_lights_punctual: %s (%s): spot cone falloff is smoothstep(cosOuter, cosInner), the informative formula of the extension is t^2",
-                             supportLevelName(e.level), e.approximation);
-                }
-                entities_.push_back(spawn(ecs_, worldTransform, *converted));
-            }
+            if (converted) entities_.push_back(spawn(ecs_, worldTransform, *converted));
         }
     }
 
@@ -474,6 +468,14 @@ std::vector<EntityID> loadGltf(const std::string& path, GpuScene& gpuScene, Text
         GltfImport import(model, gpuScene, textures, ecs, lights, entities);
         for (const int node : elementAt(model.scenes, model.defaultScene)->nodes) import.processNode(node, glm::mat4{1.0f});
 
+        const auto isSpot = [&world = std::as_const(ecs)](EntityID entity) {
+            return world.hasComponent<LightComponent>(entity) && world.getComponent<LightComponent>(entity).type == LightType::Spot;
+        };
+        if (std::any_of(entities.begin(), entities.end(), isSpot)) {
+            const FeatureSupportEntry& e = currentSupportTable().punctualLights;
+            LOG_INFO("KHR_lights_punctual: %s (%s): spot cone falloff is smoothstep(cosOuter, cosInner), the informative formula of the extension is t^2",
+                     supportLevelName(e.level), e.approximation);
+        }
         LOG_INFO("%s", formatSupportSummary(gpuScene.materialSupport(), gpuScene.assetUnknownExtensions()).c_str());
         for (const auto& report : gpuScene.materialSupport())
             if (report.valid()) LOG_DEBUG("%s", formatSupportDetail(report).c_str());
