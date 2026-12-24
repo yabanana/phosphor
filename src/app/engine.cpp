@@ -1936,7 +1936,7 @@ void Engine::onFrameTimes(const GpuTimestamps::Resolved& r) {
         if (updateParts == 2) recorder_.rt.tlasMs.push_back(update);
         // onSceneCounters took them when the frame completed, before its times.  The ring index does not depend on
         // --frames-in-flight (MetalContext).
-        const u32 rays = rtCounters_[r.frame % METAL_FRAMES_IN_FLIGHT].rays;
+        const u32 rays = rtRays_[r.frame % METAL_FRAMES_IN_FLIGHT];
         if (probeValid && rays) {
             recorder_.rt.probeMs.push_back(probe);
             recorder_.rt.probeNsPerRay.push_back(probe * 1000000.0f / static_cast<float>(rays));
@@ -2017,7 +2017,8 @@ void Engine::onSceneCounters(u32 slot) {
     if (slotFrame_[slot] == ~0ull) return;
     const bool measured = recorder_.measured(slotFrame_[slot]);
     if (rt_) {
-        const GPURtCounters& c = rtCounters_[slot] = rt_->counters(slot);
+        const GPURtCounters c = rt_->counters(slot);
+        rtRays_[slot] = c.rays;
         if (measured) {
             recorder_.rt.probeRays += c.rays;
             recorder_.rt.alphaTests += c.alphaTests;

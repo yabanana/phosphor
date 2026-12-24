@@ -277,7 +277,7 @@ private:
     std::unique_ptr<AccelerationStructures> rt_;
     std::unique_ptr<RtProxyTransitionCheck> rtProxyTransition_;
     std::unique_ptr<RtVisibilityChecker> rtVisibility_;
-    std::array<GPURtCounters, METAL_FRAMES_IN_FLIGHT> rtCounters_{}; // per slot, of its last completed frame
+    std::array<u32, METAL_FRAMES_IN_FLIGHT> rtRays_{}; // per slot, of its last completed frame
     std::unique_ptr<VisibilityRenderer> visibility_;
     std::unique_ptr<ShadowPasses> shadows_;
     std::unique_ptr<DirectLightingPasses> directLighting_;
