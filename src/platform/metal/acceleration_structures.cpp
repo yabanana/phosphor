@@ -53,14 +53,6 @@ u32 probeType(RtProbe p) {
     default: return RT_PROBE_PRIMARY;
     }
 }
-const char* probeName(u32 p) {
-    switch (p) {
-    case RT_PROBE_SHADOW: return "shadow";
-    case RT_PROBE_AO: return "ao";
-    case RT_PROBE_DIFFUSE: return "diffuse";
-    default: return "primary";
-    }
-}
 } // namespace
 
 struct AccelerationStructures::Impl {
@@ -80,9 +72,9 @@ struct AccelerationStructures::Impl {
         MTL::ComputePipelineState* iftPipeline = nullptr; // Borrowed from PipelineCache.
         std::array<MTL4::ArgumentTable*, TableCount> tables{};
         u32 capacity = 0, rayCapacity = 0, instanceReadbackCapacity = 0, materialReadbackCapacity = 0;
-        u32 raysUsed = 0, instancesUsed = 0, materialsUsed = 0, width = 0, height = 0, type = RT_PROBE_PRIMARY;
+        u32 raysUsed = 0, instancesUsed = 0, materialsUsed = 0, width = 0, height = 0;
         u64 frame = 0, geometryRevision = 0;
-        bool recorded = false, accounted = false, check = false, secondary = false;
+        bool recorded = false, accounted = false;
         std::shared_ptr<const std::vector<GPUVertex>> geometrySnapshot;
     };
     struct Blas {
@@ -100,7 +92,16 @@ struct AccelerationStructures::Impl {
     MetalContext& context;
     PipelineCache& pipelines;
     SceneRenderer& renderer;
-    LaunchOptions options;
+    const LaunchOptions options;
+    const bool debugView = options.debugView == MeshletDebugView::RT;
+    // The value is the cadence of the CPU check: the GPU snapshots are taken in every frame.
+    const bool diagnostic = options.debugRt > 0;
+    // A debug view, probe or check: the product only builds the structures.
+    const bool wantTrace = debugView || diagnostic || options.rtProbe != RtProbe::None;
+    const u32 selectedProbe = probeType(options.rtProbe);
+    const bool secondary = selectedProbe != RT_PROBE_PRIMARY;
+    // A check alone needs a sample of the image, not every pixel.
+    const bool sampled = diagnostic && !debugView && options.rtProbe == RtProbe::None && !options.visibility;
     MetalTextureManager* textures = nullptr;
     RtScene ledger{METAL_FRAMES_IN_FLIGHT};
     RtProxyGeometry proxy;
@@ -118,10 +119,8 @@ struct AccelerationStructures::Impl {
     u64 graphVersion = 1, geometryVersion = 1, compactEligibleFrame = 0;
     u64 maintenanceScratchCapacity = 0, sourceBlasBytes = 0;
     FrameParams frame{};
-    u32 slots = 0, materialCount = 0, rayCount = 0, selectedProbe = RT_PROBE_PRIMARY;
-    bool enabled = false, secondary = false, diagnostic = false;
-    bool debugView = false, sampled = false;
-    bool wantTrace = false; // A debug view, probe or check: the product only builds the structures.
+    u32 slots = 0, materialCount = 0, rayCount = 0;
+    bool enabled = false;
     u64 lastGraphSignature = ~u64{0};
     RtReport stats{};
 
@@ -139,13 +138,11 @@ struct AccelerationStructures::Impl {
 
     Impl(MetalContext& c, PipelineCache& p, SceneRenderer& r, const LaunchOptions& o)
         : context(c), pipelines(p), renderer(r), options(o) {
-        debugView = o.debugView == MeshletDebugView::RT;
         stats.present = o.rtEnabled;
         stats.enabled = o.rtEnabled;
         if (!o.rtEnabled) return;
         clearPipeline = p.request(kernelDesc("rt_clear_counters"));
         instancePipeline = p.request(kernelDesc("rt_write_instances"));
-        wantTrace = debugView || o.rtProbe != RtProbe::None || o.debugRt != 0;
         if (wantTrace) {
             generatePrimary = p.request(kernelDesc("rt_generate_primary"));
             generateSecondary = p.request(kernelDesc("rt_generate_secondary"));
@@ -212,7 +209,7 @@ struct AccelerationStructures::Impl {
         ledger = RtScene{METAL_FRAMES_IN_FLIGHT};
         proxy = {};
         cpuVertices = std::make_shared<std::vector<GPUVertex>>();
-        enabled = secondary = diagnostic = false;
+        enabled = false;
         sourceBlasBytes = 0;
         textures = nullptr;
         ++graphVersion;
@@ -354,7 +351,7 @@ struct AccelerationStructures::Impl {
         stats.alphaStrategy = "generic-ift";
         stats.effectiveFamily = context.effectiveFamilyName();
         stats.proxyMode = proxy.manifestApplied ? "manifest" : "off";
-        stats.probe = rtProbeName(options.rtProbe);
+        stats.probe = rtProbeName(wantTrace && !secondary ? RtProbe::Primary : options.rtProbe);
         stats.fullTriangles = proxy.fullTriangles;
         stats.proxyTriangles = proxy.proxyTriangles;
         stats.uncompactedBytes = sourceBlasBytes;
@@ -371,19 +368,20 @@ struct AccelerationStructures::Impl {
         for (auto h : {clearPipeline, instancePipeline}) pipelines.waitReady(h);
         if (wantTrace)
             for (auto h : {generatePrimary, generateSecondary, tracePipeline, debugPipeline}) pipelines.waitReady(h);
-        const bool wantFull = debugView || options.rtProbe != RtProbe::None || options.visibility;
         const u64 fullPixels = u64(context.width()) * context.height();
         if (fullPixels > std::numeric_limits<u32>::max()) throw std::invalid_argument("RT ray capacity overflow");
-        const u32 initialRays = wantTrace ? static_cast<u32>(wantFull ? fullPixels : std::min<u64>(512, fullPixels)) : 0;
         for (auto& f : frames) {
-            reserveFrame(f, store.slotCapacity(), initialRays, initialRays, options.debugRt != 0,
-                         static_cast<u32>(store.materials().size()));
+            reserveFrame(f, store.slotCapacity(), raysFor(fullPixels), static_cast<u32>(store.materials().size()));
             updateIft(f);
         }
         ++graphVersion;
     }
 
-    void reserveFrame(FrameSet& f, u32 capacity, u32 raysNeeded, u32 allocationRays, bool check, u32 materials) {
+    u32 raysFor(u64 pixels) const {
+        if (!wantTrace) return 0;
+        return static_cast<u32>(sampled ? std::min<u64>(512, pixels) : pixels);
+    }
+    void reserveFrame(FrameSet& f, u32 capacity, u32 rays, u32 materials) {
         if (!f.params) {
             f.params = buffer(sizeof(GPURtParams), true, "RT frame parameters");
             f.probe = buffer(sizeof(GPURtProbeParams), true, "RT probe parameters");
@@ -412,22 +410,22 @@ struct AccelerationStructures::Impl {
             f.capacity = capacity;
             ++graphVersion;
         }
-        if (raysNeeded && allocationRays > f.rayCapacity) {
+        if (rays > f.rayCapacity) {
             for (auto** b : {&f.primaryRays, &f.primaryHits, &f.rays, &f.hits}) release(*b);
-            f.primaryRays = buffer(u64(allocationRays) * sizeof(GPURtRay), true, "RT primary rays");
-            f.primaryHits = buffer(u64(allocationRays) * sizeof(GPURtHit), true, "RT primary hits");
-            f.rays = buffer(u64(allocationRays) * sizeof(GPURtRay), true, "RT secondary rays");
-            f.hits = buffer(u64(allocationRays) * sizeof(GPURtHit), true, "RT secondary hits");
-            f.rayCapacity = allocationRays;
+            f.primaryRays = buffer(u64(rays) * sizeof(GPURtRay), true, "RT primary rays");
+            f.primaryHits = buffer(u64(rays) * sizeof(GPURtHit), true, "RT primary hits");
+            f.rays = buffer(u64(rays) * sizeof(GPURtRay), true, "RT secondary rays");
+            f.hits = buffer(u64(rays) * sizeof(GPURtHit), true, "RT secondary hits");
+            f.rayCapacity = rays;
             ++graphVersion;
         }
-        if (check && capacity > f.instanceReadbackCapacity) {
+        if (diagnostic && capacity > f.instanceReadbackCapacity) {
             release(f.instanceReadback);
             f.instanceReadback = buffer(u64(capacity) * sizeof(GPUInstance), true, "RT same-frame instance readback");
             f.instanceReadbackCapacity = capacity;
             ++graphVersion;
         }
-        if (check && materials > f.materialReadbackCapacity) {
+        if (diagnostic && materials > f.materialReadbackCapacity) {
             release(f.materialReadback);
             f.materialReadback = buffer(u64(materials) * sizeof(GPUMaterial), true, "RT same-frame material readback");
             f.materialReadbackCapacity = materials;
@@ -518,7 +516,7 @@ struct AccelerationStructures::Impl {
             out.hits = c.hits;
             out.alphaTests = c.alphaTests;
             out.opaqueAlphaTests = c.opaqueAlphaTests;
-            if (f.secondary) {
+            if (secondary) {
                 const auto& primary = *static_cast<const GPURtCounters*>(f.primaryCounters->contents());
                 out.alphaTests += primary.alphaTests;
                 out.opaqueAlphaTests += primary.opaqueAlphaTests;
@@ -609,20 +607,11 @@ struct AccelerationStructures::Impl {
                     throw std::invalid_argument("RT dynamic material texture index is outside bindless table");
         slots = store.slotCapacity();
         materialCount = static_cast<u32>(store.materials().size());
-        // Keep the diagnostic graph/resources stable. --debug-rt N controls
-        // CPU checking cadence; GPU snapshots are produced in every frame.
-        diagnostic = options.debugRt > 0;
-        selectedProbe = options.rtProbe != RtProbe::None ? probeType(options.rtProbe) : RT_PROBE_PRIMARY;
-        stats.probe = wantTrace ? probeName(selectedProbe) : "none";
-        secondary = wantTrace && selectedProbe != RT_PROBE_PRIMARY;
-        sampled = diagnostic && !debugView && options.rtProbe == RtProbe::None && !options.visibility;
         const u64 pixels = u64(p.width) * p.height;
         const u64 allocationPixels = u64(std::max(p.width, p.allocationWidth)) * std::max(p.height, p.allocationHeight);
         if (allocationPixels > std::numeric_limits<u32>::max()) throw std::invalid_argument("RT image exceeds ray index range");
-        rayCount = wantTrace ? static_cast<u32>(sampled ? std::min<u64>(512, pixels) : pixels) : 0;
-        const u32 allocationRays = sampled ? std::min<u32>(512, static_cast<u32>(allocationPixels))
-                                           : static_cast<u32>(allocationPixels);
-        reserveFrame(f, slots, rayCount, allocationRays, diagnostic, materialCount);
+        rayCount = raysFor(pixels);
+        reserveFrame(f, slots, raysFor(allocationPixels), materialCount);
         prepareMaintenance();
         // The descriptor count follows logical slots (masked holes included),
         // while backing buffers/AS may retain a larger capacity after shrink.
@@ -667,8 +656,7 @@ struct AccelerationStructures::Impl {
         f.action = ledger.tlasAction(p.slot, slots, p.index, options.rtTlasRebuildEvery);
         f.frame = p.index; f.width = p.width; f.height = p.height;
         f.instancesUsed = slots; f.materialsUsed = materialCount; f.raysUsed = rayCount;
-        f.check = diagnostic; f.secondary = secondary;
-        f.type = selectedProbe; f.recorded = false; f.accounted = false;
+        f.recorded = false; f.accounted = false;
         f.geometrySnapshot = diagnostic ? cpuVertices : nullptr;
         f.geometryRevision = geometryVersion;
         stats.instances = store.instanceCount();
@@ -677,7 +665,6 @@ struct AccelerationStructures::Impl {
         // parameters and frame counters are runtime data in per-slot buffers.
         u64 signature = 1469598103934665603ull;
         auto hash = [&](u64 v) { signature ^= v; signature *= 1099511628211ull; };
-        hash(secondary); hash(selectedProbe); hash(diagnostic); hash(!maintenance.empty()); hash(!vertexUpdates.empty());
         hash(slots); hash(meshTable.size()); hash(f.rayCapacity); hash(materialCount);
         hash(maintenance.size()); hash(f.queried.size()); hash(vertexUpload ? vertexUpload.buffer->length() : 0);
         if (debugView) { hash(p.width); hash(p.height); }
@@ -908,7 +895,7 @@ struct AccelerationStructures::Impl {
                 dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), generateSecondary,
                          frames[frame.slot].tables[GenerateSecondary], rayCount);
             });
-        graph.addPass(std::string("RT probe ") + probeName(selectedProbe), PassType::Compute,
+        graph.addPass(std::string("RT probe ") + rtProbeName(options.rtProbe), PassType::Compute,
             [&](PassBuilder& b) {
                 b.read(tlas, Usage::ShaderRead, StageDispatch);
                 for (auto ref : blasRefs) if (ref.valid()) b.read(ref, Usage::ShaderRead, StageDispatch);
@@ -1039,18 +1026,18 @@ void AccelerationStructures::declareTraceReads(rg::PassBuilder& b, rg::Stages st
 
 AccelerationStructures::Readback AccelerationStructures::readback(u32 slot) const {
     const auto& f = impl_->frames.at(slot);
-    if (!f.recorded || !f.check || impl_->context.frameEvent()->signaledValue() <= f.frame) return {};
-    const auto* rays = static_cast<const GPURtRay*>((f.secondary ? f.rays : f.primaryRays)->contents());
-    const auto* hits = static_cast<const GPURtHit*>((f.secondary ? f.hits : f.primaryHits)->contents());
+    if (!f.recorded || !impl_->diagnostic || impl_->context.frameEvent()->signaledValue() <= f.frame) return {};
+    const auto* rays = static_cast<const GPURtRay*>((impl_->secondary ? f.rays : f.primaryRays)->contents());
+    const auto* hits = static_cast<const GPURtHit*>((impl_->secondary ? f.hits : f.primaryHits)->contents());
     Readback out;
     out.valid = true;
     out.frame = f.frame;
-    out.width = f.width; out.height = f.height; out.probeType = f.type;
+    out.width = f.width; out.height = f.height; out.probeType = impl_->selectedProbe;
     out.rays = {rays, f.raysUsed};
     out.hits = {hits, f.raysUsed};
     out.instances = {static_cast<const GPUInstance*>(f.instanceReadback->contents()), f.instancesUsed};
     if (f.materialsUsed) out.materials = {static_cast<const GPUMaterial*>(f.materialReadback->contents()), f.materialsUsed};
-    if (f.geometrySnapshot) out.vertices = *f.geometrySnapshot;
+    out.vertices = *f.geometrySnapshot;
     out.geometryRevision = f.geometryRevision;
     return out;
 }
@@ -1070,10 +1057,10 @@ RtReport AccelerationStructures::report() const {
     return out;
 }
 MTL::Buffer* AccelerationStructures::rayBuffer(u32 slot) const {
-    const auto& f = impl_->frames.at(slot); return f.secondary ? f.rays : f.primaryRays;
+    const auto& f = impl_->frames.at(slot); return impl_->secondary ? f.rays : f.primaryRays;
 }
 MTL::Buffer* AccelerationStructures::hitBuffer(u32 slot) const {
-    const auto& f = impl_->frames.at(slot); return f.secondary ? f.hits : f.primaryHits;
+    const auto& f = impl_->frames.at(slot); return impl_->secondary ? f.hits : f.primaryHits;
 }
 MTL::Buffer* AccelerationStructures::primaryRayBuffer(u32 slot) const { return impl_->frames.at(slot).primaryRays; }
 MTL::Buffer* AccelerationStructures::primaryHitBuffer(u32 slot) const { return impl_->frames.at(slot).primaryHits; }
