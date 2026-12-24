@@ -20,6 +20,8 @@
 #include "testbench/decal_validation.h"
 #include "testbench/scenario_catalogue.h"
 #include "support/decal_constant_path.h"
+#include "support/decal_cases.h"
+#include "support/source_text.h"
 
 #include <doctest/doctest.h>
 
@@ -42,16 +44,23 @@
 #include <vector>
 
 using namespace phosphor;
+using phosphor::test::decal::parseArgs;
+using phosphor::test::decal::aim;
+using phosphor::test::decal::floatsOf;
+using phosphor::test::decal::StandIn;
+using phosphor::test::decal::View;
+using phosphor::test::decal::viewOf;
+using phosphor::test::decal::standIn;
+using phosphor::test::decal::Ray;
+using phosphor::test::decal::pixelRay;
+using phosphor::test::decal::PlaneHit;
+using phosphor::test::decal::nearestPlane;
+using phosphor::test::decal::floatPoint;
+using phosphor::test::decal::shaderBase;
+using phosphor::test::decal::validInstanceCount;
+using phosphor::test::source::read;
 
 namespace {
-
-bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
-    args.insert(args.begin(), "phosphor");
-    std::vector<const char*> argv;
-    argv.reserve(args.size());
-    for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
-}
 
 // Row A of the brief (C1): the free row of decal-clip's decal, field by field.
 GPUDecal rowA() {
@@ -174,20 +183,6 @@ TEST_CASE("F16 42: the decal bench lists decal-clip at position 26") {
 
 namespace {
 
-// The engine's camera (Camera(radians(60), aspect, 0.05, 1000)), aimed as Engine::aimCamera.
-void aim(Camera& camera, glm::vec3 position, glm::vec3 dir) {
-    camera.setPosition(position);
-    camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));
-    camera.updateMatrices();
-}
-
-std::array<float, 16> floatsOf(const glm::mat4& m) {
-    std::array<float, 16> out{};
-    for (size_t c = 0; c < 4; ++c)
-        for (size_t r = 0; r < 4; ++r) out[c * 4 + r] = m[static_cast<int>(c)][static_cast<int>(r)];
-    return out;
-}
-
 // A bench set up on a CPU scene, its decal table extracted as the engine does.
 struct Rig {
     GpuScene                 scene;
@@ -214,87 +209,8 @@ struct Rig {
     }
 };
 
-struct StandIn {
-    std::array<DecalTileRect, DECAL_MAX> rects{};
-    std::vector<u32>                     masks;
-    u32                                  counter = 0;
-};
-
-struct View {
-    std::array<float, 16> viewProjection{};
-    glm::dmat4            inverseViewProjection{1.0};
-    glm::dvec3            eye{0.0};
-    float                 nearPlane = 0.0f;
-    u32                   width = 0, height = 0;
-};
-
-View viewOf(const DecalValidation& bench, u32 width, u32 height) {
-    const CameraSetup setup = bench.getDefaultCamera();
-    Camera camera(glm::radians(60.0f), static_cast<float>(width) / static_cast<float>(height), 0.05f, 1000.0f);
-    aim(camera, setup.position, glm::normalize(setup.target - setup.position));
-    View v;
-    v.viewProjection = floatsOf(camera.getProjection() * camera.getView());
-    v.inverseViewProjection = glm::inverse(glm::dmat4(camera.getProjection() * camera.getView()));
-    v.eye = glm::dvec3(camera.getPosition());
-    v.nearPlane = camera.getNear();
-    v.width = width;
-    v.height = height;
-    return v;
-}
-
-StandIn standIn(const std::vector<GPUDecal>& rows, const View& v) {
-    StandIn s;
-    s.masks.assign(decalMaskWords(v.width, v.height), 0u);
-    decalMasksOnCpu(rows, v.viewProjection, v.width, v.height, false, s.rects, s.masks, s.counter);
-    return s;
-}
-
 constexpr u32 kTilesX = 80; // 1280 / 16
 constexpr u32 kTilesY = 45; // 720 / 16
-
-struct Ray {
-    glm::dvec3 origin, dir;
-};
-
-// The ray through the centre of pixel (x, y), double precision (the parameter t = 1 is the near plane, t > 1 lies beyond it).
-Ray pixelRay(const View& v, u32 x, u32 y) {
-    const double xNdc = 2.0 * (static_cast<double>(x) + 0.5) / static_cast<double>(v.width) - 1.0;
-    const double yNdc = 1.0 - 2.0 * (static_cast<double>(y) + 0.5) / static_cast<double>(v.height);
-    const glm::dvec4 q = v.inverseViewProjection * glm::dvec4(xNdc, yNdc, 1.0, 1.0);
-    const glm::dvec3 world = glm::dvec3(q) / q.w;
-    return {v.eye, world - v.eye};
-}
-
-// The stage planes: floor y = 0 (|x|, |z| <= 4) and wall z = -2 (|x| <= 4, 0 <= y <= 4).  plane 1 = floor, 2 = wall, 0 = none.
-struct PlaneHit {
-    u8         plane = 0;
-    double     t = 0.0;
-    glm::dvec3 point{0.0};
-};
-
-PlaneHit nearestPlane(const Ray& r) {
-    PlaneHit best;
-    if (r.dir.y != 0.0) {
-        const double t = -r.origin.y / r.dir.y;
-        const glm::dvec3 p = r.origin + t * r.dir;
-        if (t > 1.0 && std::abs(p.x) <= 4.0 && std::abs(p.z) <= 4.0) {
-            best.plane = 1;
-            best.t = t;
-            best.point = p;
-        }
-    }
-    if (r.dir.z != 0.0) {
-        const double t = (-2.0 - r.origin.z) / r.dir.z;
-        const glm::dvec3 p = r.origin + t * r.dir;
-        const bool onWall = t > 1.0 && std::abs(p.x) <= 4.0 && p.y >= 0.0 && p.y <= 4.0;
-        if (onWall && (best.plane == 0 || t < best.t)) {
-            best.plane = 2;
-            best.t = t;
-            best.point = p;
-        }
-    }
-    return best;
-}
 
 // The analytic sphere of decal-clip: centre (-2.0, 0.5, -0.5), radius 0.5.  The nearest hit beyond the near plane.
 bool hitSphere(const Ray& r, double& t) {
@@ -310,38 +226,10 @@ bool hitSphere(const Ray& r, double& t) {
     return t > 1.0;
 }
 
-DecalVec3 floatPoint(const glm::dvec3& p) {
-    DecalVec3 out;
-    out.x = static_cast<float>(p.x);
-    out.y = static_cast<float>(p.y);
-    out.z = static_cast<float>(p.z);
-    return out;
-}
-
-// What shadeSurface derives from a featureless material record without textures: factor x texel 1.0, clamp, saturate and
-// mix(1, texel 1, occlusionStrength).
-DecalSurface shaderBase(const GPUMaterial& m) {
-    DecalSurface s;
-    s.r = m.baseColor[0] * 1.0f;
-    s.g = m.baseColor[1] * 1.0f;
-    s.b = m.baseColor[2] * 1.0f;
-    s.roughness = std::fmin(std::fmax(m.roughness * 1.0f, 0.04f), 1.0f);
-    s.metallic = std::fmin(std::fmax(m.metallic * 1.0f, 0.0f), 1.0f);
-    const float one = 1.0f, texel = 1.0f;
-    s.occlusion = one + (texel - one) * m.occlusionStrength; // mix(1, texel, strength)
-    return s;
-}
-
 GPUMaterial recordOf(const Rig& rig, const std::string& name) {
     const std::optional<u32> index = rig.scene.findMaterial(name);
     if (!index) throw std::logic_error("material not found in the rig: " + name);
     return rig.store.materials()[*index];
-}
-
-u32 validInstances(const SceneStore& store) {
-    u32 n = 0;
-    for (const GPUInstance& i : store.instances()) n += (i.flags & INSTANCE_FLAG_VALID) != 0u ? 1u : 0u;
-    return n;
 }
 
 } // namespace
@@ -395,7 +283,7 @@ TEST_CASE("F16 42: decal-clip declares the stage, the sphere, the point light an
 
 TEST_CASE("F16 42: decal-clip through the real store: three instances, the sun and the point light") {
     Rig rig("decal-clip");
-    CHECK(validInstances(rig.store) == 3u);
+    CHECK(validInstanceCount(rig.store) == 3u);
     u32 sphereInstances = 0;
     for (const GPUInstance& i : rig.store.instances()) {
         if ((i.flags & INSTANCE_FLAG_VALID) == 0u) continue;
@@ -689,14 +577,6 @@ namespace {
 
 constexpr size_t kMissing = std::string::npos;
 
-std::string readSource(const std::string& relative) {
-    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
-    REQUIRE(in.good());
-    std::stringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
 // The index after the comment or literal that starts at `i`, or `i` when none starts there.
 size_t skipNonCode(const std::string& s, size_t i) {
     const char c = s[i];
@@ -895,7 +775,7 @@ TEST_CASE("F16 42: the scanner finds a body by brace depth, skipping comments an
 TEST_CASE("F16 42: decal_passes.cpp keeps the stale copy before the rebuild and uploads the chosen rows (C11 d)") {
     const std::string kPassesGood = passesGood();
     CHECK(passesProblems(kPassesGood).empty());
-    const std::vector<std::string> real = passesProblems(readSource("src/platform/metal/decal_passes.cpp"));
+    const std::vector<std::string> real = passesProblems(read("src/platform/metal/decal_passes.cpp"));
     CHECK(real.empty());
     for (const std::string& p : real) MESSAGE(p);
     // Canaries.
@@ -915,7 +795,7 @@ TEST_CASE("F16 42: decal_passes.cpp keeps the stale copy before the rebuild and 
 TEST_CASE("F16 42: engine_f16_decals.cpp sets the stale flag before the pass is built (C11 e)") {
     const std::string kLaneGood = laneGood();
     CHECK(laneProblems(kLaneGood).empty());
-    const std::vector<std::string> real = laneProblems(readSource("src/app/engine_f16_decals.cpp"));
+    const std::vector<std::string> real = laneProblems(read("src/app/engine_f16_decals.cpp"));
     CHECK(real.empty());
     for (const std::string& p : real) MESSAGE(p);
     const std::string lateStale = replaced(replaced(kLaneGood, "    config.stale = options_.debugDecalsCorrupt == DECAL_CORRUPT_STALE;\n", ""),

@@ -20,6 +20,8 @@
 #include "testbench/decal_validation.h"
 #include "testbench/material_validation.h"
 #include "testbench/scenario_catalogue.h"
+#include "support/decal_cases.h"
+#include "support/source_text.h"
 
 #include <doctest/doctest.h>
 
@@ -40,19 +42,22 @@
 #include <vector>
 
 using namespace phosphor;
+using phosphor::test::decal::parseArgs;
+using phosphor::test::decal::aim;
+using phosphor::test::decal::floatsOf;
+using phosphor::test::decal::Rig;
+using phosphor::test::decal::StandIn;
+using phosphor::test::decal::seededRng;
+using phosphor::test::decal::passesNamed;
+using phosphor::test::decal::passIndex;
+using phosphor::test::decal::isIdentChar;
+using phosphor::test::decal::wordCount;
+using phosphor::test::decal::shaderViolations;
+using phosphor::test::decal::viewProjectionOf;
+using phosphor::test::source::read;
+using phosphor::test::source::stripNonCode;
 
 namespace {
-
-// The fixtures name their seeds (mt19937 seed N); a function parameter keeps the fixed sequence reproducible.
-std::mt19937 seededRng(u32 seed) { return std::mt19937(seed); }
-
-bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
-    args.insert(args.begin(), "phosphor");
-    std::vector<const char*> argv;
-    argv.reserve(args.size());
-    for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
-}
 
 // The common head of the rig commands (brief 37, item 13 j): the `mask-64` command.
 std::vector<std::string> baseArgs() {
@@ -82,21 +87,6 @@ std::vector<std::string> withScenario(const std::string& scenario) {
 
 // --- cameras (the engine's: Camera(radians(60), aspect, 0.05, 1000), aimed as Engine::aimCamera) -----------------------------
 
-void aim(Camera& camera, glm::vec3 position, glm::vec3 dir) {
-    camera.setPosition(position);
-    camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));
-    camera.updateMatrices();
-}
-
-glm::dmat4 viewProjectionOf(const Camera& camera) { return glm::dmat4(camera.getProjection() * camera.getView()); }
-
-std::array<float, 16> floatsOf(const glm::mat4& m) {
-    std::array<float, 16> out{};
-    for (size_t c = 0; c < 4; ++c)
-        for (size_t r = 0; r < 4; ++r) out[c * 4 + r] = m[static_cast<int>(c)][static_cast<int>(r)];
-    return out;
-}
-
 glm::dvec2 projectToPixels(const glm::dmat4& viewProjection, const glm::dvec3& p, u32 width, u32 height) {
     const glm::dvec4 clip = viewProjection * glm::dvec4(p, 1.0);
     const double x = clip.x / clip.w, y = clip.y / clip.w;
@@ -109,18 +99,6 @@ glm::dvec3 rayOf(const DecalRayBasis& b, double x, double y) {
 }
 
 // --- graph helpers ---------------------------------------------------------------------------------------------------------------
-
-size_t passesNamed(const rg::RenderGraph& g, const std::string& name) {
-    size_t n = 0;
-    for (const rg::PassNode& p : g.passes()) n += p.name == name ? 1 : 0;
-    return n;
-}
-
-int passIndex(const rg::RenderGraph& g, const std::string& name) {
-    for (size_t i = 0; i < g.passes().size(); ++i)
-        if (g.passes()[i].name == name) return static_cast<int>(i);
-    return -1;
-}
 
 const rg::PassBarriers* barriersAt(const rg::CompiledGraph& c, u32 position) {
     for (const rg::PassBarriers& pb : c.barriers)
@@ -655,37 +633,6 @@ TEST_CASE("F16 37: decalCoverage on hand cases") {
 
 namespace {
 
-// A bench set up on a CPU scene, its decal table extracted as the engine does.
-struct Rig {
-    GpuScene                 scene;
-    ECS                      ecs;
-    SceneStore               store;
-    test::NullTextureManager textures;
-    DecalValidation          bench;
-    DecalTable               table;
-
-    explicit Rig(const std::string& name) : bench(name) {
-        bench.setup(ecs, scene, textures);
-        resync();
-    }
-    void resync() {
-        store.sync(ecs, scene);
-        extractDecals(ecs, store, table);
-    }
-    void update(int calls) {
-        for (int i = 0; i < calls; ++i) {
-            bench.update(1.0f / 60.0f, ecs);
-            resync();
-        }
-    }
-};
-
-struct StandIn {
-    std::array<DecalTileRect, DECAL_MAX> rects{};
-    std::vector<u32>                     masks;
-    u32                                  counter = 0;
-};
-
 struct View {
     std::array<float, 16> viewProjection{};
     std::array<float, 3>  eye{};
@@ -981,95 +928,8 @@ TEST_CASE("F16 37: the decal bench names, the declared environment and the unkno
 
 // ---- 13 d: the kernels' source -----------------------------------------------------------------------------------------------------
 
-namespace {
-
-std::string readSource(const std::string& relative) {
-    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
-    REQUIRE(in.good());
-    std::stringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
-// Removes `//` and `/* */` comments, string and character literals and preprocessor lines (with their backslash continuations).
-// Newlines are kept.  (The stripper of tests/test_particle_math.cpp.)
-std::string stripNonCode(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    bool lineStart = true;
-    size_t i = 0;
-    while (i < s.size()) {
-        const char c = s[i];
-        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
-            lineStart = false;
-            if (c == '#') {
-                while (i < s.size() && s[i] != '\n') {
-                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
-                    ++i;
-                }
-                continue;
-            }
-        }
-        if (c == '\n') {
-            out += c;
-            lineStart = true;
-            ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
-            while (i < s.size() && s[i] != '\n') ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
-            i += 2;
-            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
-                if (s[i] == '\n') out += '\n';
-                ++i;
-            }
-            i += 2;
-            out += ' ';
-        } else if (c == '"' || c == '\'') {
-            ++i;
-            while (i < s.size() && s[i] != c) {
-                if (s[i] == '\\') ++i;
-                ++i;
-            }
-            ++i;
-            out += ' ';
-        } else {
-            out += c;
-            ++i;
-        }
-    }
-    return out;
-}
-
-bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
-
-size_t wordCount(const std::string& code, const std::string& word) {
-    size_t n = 0;
-    for (size_t at = code.find(word); at != std::string::npos; at = code.find(word, at + 1)) {
-        if (at > 0 && isIdentChar(code[at - 1])) continue;
-        const size_t end = at + word.size();
-        if (end < code.size() && isIdentChar(code[end])) continue;
-        ++n;
-    }
-    return n;
-}
-
-// What the kernels' code must not contain: a floating-point type or library call, a division, an unbounded loop, more than the one
-// `for` of the matrix copy.  Every floating-point operation of the pass is a call of decal_math.h.
-std::vector<std::string> shaderViolations(const std::string& source) {
-    const std::string code = stripNonCode(source);
-    std::vector<std::string> found;
-    if (code.find('/') != std::string::npos) found.push_back("operator /");
-    for (const char* word : {"float", "half", "double", "fma", "sqrt", "precise", "fast", "exp", "exp2", "log", "pow", "sin", "cos", "floor",
-                             "ceil", "round", "fract", "mix", "normalize", "length", "dot", "abs", "fabs", "while", "do"})
-        if (wordCount(code, word) != 0) found.push_back(word);
-    if (wordCount(code, "for") != 1) found.push_back("for count");
-    return found;
-}
-
-} // namespace
-
 TEST_CASE("F16 37: the decal kernels contain no floating-point type, no division, no library call and one bounded loop") {
-    const std::string source = readSource("shaders/decals.metal");
+    const std::string source = read("shaders/decals.metal");
     const std::string code = stripNonCode(source);
     CHECK(wordCount(code, "kernel") == 3); // F16 ticket 41: decal_rows_resolve
     CHECK(code.find("kernel void decal_rects(") != std::string::npos);
