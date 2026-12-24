@@ -34,12 +34,15 @@ class Rig final : rg::PassContext {
     PipelineCache        pipelines_;
     SceneRenderer        scene_;
     DirectLightingPasses direct_;
+    GiPasses             gi_;
     ShadowPasses         shadows_;
 
   public:
     explicit Rig(const LaunchOptions& o) {
         shadows_.resources.parameters.cascades[3].splitFar = 100;
-        passes.emplace(context_, pipelines_, scene_, o.fog ? &direct_ : nullptr, &rt, nullptr, shadows_, o);
+        gi_.resources.states = &input_;
+        gi_.resources.params = input_.gpuAddress() + 32;
+        passes.emplace(context_, pipelines_, scene_, o.fog ? &direct_ : nullptr, &rt, o.gi == GiMode::Off ? nullptr : &gi_, shadows_, o);
         encoder_.run = [this](const std::string& kernel, const MTL4::ArgumentTable& t, MTL::Size threads, MTL::Size) { dispatch(kernel, t, threads); };
         frame.index = 1; // the first frame of an application logs its settings
         frame.width = frame.backingWidth = 16;
@@ -58,6 +61,7 @@ class Rig final : rg::PassContext {
     // Of the last frame.
     std::vector<std::string> tables; // the look-up tables it filled
     std::optional<Read>      cloud, fog;
+    bool                     probes = false; // the fog read the probes of the GI
     bool                     foreignCloud = false, foreignFog = false; // the diagnostic overwrote the history that the pass read
     bool                     examined = false;                         // the diagnostic took its samples
     u32                      graphs = 0;                               // built since the start
@@ -75,7 +79,7 @@ class Rig final : rg::PassContext {
         const std::array<u64, 5> key{passes->version(), frame.width, frame.height, frame.backingWidth, frame.backingHeight};
         if (key != built_) build(key);
         passes->bindFrame(executor_);
-        for (const auto ref : {scene_.data, direct_.lightsInGraph, direct_.emittersInGraph}) executor_.bindBuffer(ref, &input_);
+        for (const auto ref : {scene_.data, direct_.lightsInGraph, direct_.emittersInGraph, gi_.resources.stateRef}) executor_.bindBuffer(ref, &input_);
         for (const auto& pass : graph_.passes()) {
             pass_ = &pass;
             pass.execute(*this);
@@ -99,6 +103,9 @@ class Rig final : rg::PassContext {
         scene_.data           = buffer("scene");
         direct_.lightsInGraph = buffer("lights");
         direct_.emittersInGraph = buffer("emitters");
+        gi_.resources.stateRef   = buffer("probe states");
+        gi_.resources.irradiance = image("probe irradiance");
+        gi_.resources.moments    = image("probe moments");
         (void)passes->addToGraph(graph_, image("scene radiance"), image("scene depth"));
         REQUIRE(graph_.errors().empty());
     }
@@ -121,9 +128,9 @@ class Rig final : rg::PassContext {
         if (kernel.starts_with("fog_inject")) {
             CHECK(kernel == (rt.ready ? "fog_inject_rt" : "fog_inject"));
             CHECK(pass_->name.ends_with(rt.ready ? "RT visibility" : "CSM visibility"));
-            // Without GI the probes are a volume of zeroes.
-            for (const auto& [binding, bytes] : {std::pair{3, sizeof(GPUProbeGridParams)}, {4, sizeof(GPUProbeState)}})
-                CHECK(std::ranges::all_of(words(t.buffers[binding], bytes), [](u32 word) { return word == 0; }));
+            probes = (reinterpret_cast<const GPUFogParams*>(t.buffers[0])->flags & VOLUME_ENABLE_GI) != 0;
+            if (probes) CHECK((t.buffers[3] == gi_.resources.params && t.buffers[4] == input_.gpuAddress()));
+            CHECK((t.buffers[3] && t.buffers[4]));
         }
         if (kernel == "fog_temporal") {
             const auto& p = *reinterpret_cast<const GPUFogParams*>(t.buffers[0]);
@@ -275,6 +282,16 @@ TEST_CASE("the clouds and the fog read what the last frame of their view wrote, 
     }
     CHECK(clouds > 500);
     CHECK(fogs > 300);
+}
+
+TEST_CASE("the fog reads the probes of the GI when there is one") {
+    LaunchOptions options = everyVolume();
+    for (const GiMode gi : {GiMode::Off, GiMode::DDGI}) {
+        options.gi = gi;
+        Rig rig(options);
+        rig.draw();
+        CHECK(rig.probes == (gi != GiMode::Off));
+    }
 }
 
 TEST_CASE("the full-rate clouds keep no history") {

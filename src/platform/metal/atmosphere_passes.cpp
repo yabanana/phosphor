@@ -58,7 +58,6 @@ struct AtmospherePasses::Impl {
     std::unique_ptr<VolumeDiagnostics> diagnostics;
     std::unique_ptr<FogExport> fogExport; // F16 ticket 17: --export-fog DIR (null without the option)
     MTL::Texture *transmittance=nullptr,*multiscattering=nullptr;
-    MTL::Buffer* noProbes=nullptr; // the zeroes that the fog reads without GI: a probe grid of no strength and its state
     HistoryRegistry fogHistory,cloudHistory;
     // The revision that a look-up table holds; 0 when it was never filled. The settings are fixed, so transmittance and
     // multiscattering, which are filled together, change with the pipelines alone.
@@ -159,7 +158,6 @@ struct AtmospherePasses::Impl {
             for(auto& v:views)v.sky=lutTexture(c,atmosphere.skyWidth,atmosphere.skyHeight,"Sky view linear radiance per view");
             for(auto& slot:slots){for(auto*& table:slot.tables)table=lighting::table(c);slot.counter=volumeBuffer(c,sizeof(GPUVolumeCounters),"F14 volume diagnostics",true);}
             if(o.fog){fogCells=u64(fog.gridX)*fog.gridY*fog.gridZ;
-                if(!gi){constexpr u64 bytes=std::max(sizeof(GPUProbeGridParams),sizeof(GPUProbeState));noProbes=volumeBuffer(c,bytes,"Fog without GI",true);std::memset(noProbes->contents(),0,bytes);}
                 for(auto& slot:slots){slot.fogFresh=volumeBuffer(c,fogCells*sizeof(GPUFogCell),"Current froxel source");slot.fogFiltered=volumeBuffer(c,fogCells*sizeof(GPUFogCell),"Filtered froxel source");slot.fogIntegrated=volumeBuffer(c,fogCells*sizeof(GPUFogIntegrated),"Integrated front-to-back froxels");}
                 for(auto& view:views)view.fog=volumeBuffer(c,fogCells*sizeof(GPUFogCell),"Persistent froxel history per view");}
             if(o.fog&&!o.exportFog.empty())fogExport=std::make_unique<FogExport>(c,o.exportFog,fogExportFrame(o.warmup,o.frames,!o.captureLinear.empty(),o.captureLinearFrame),fogCells); // F16 ticket 17
@@ -171,7 +169,6 @@ struct AtmospherePasses::Impl {
         for(auto& view:views){c.memory().release(view.sky,MemoryCategory::RenderTargets);c.memory().release(view.fog,MemoryCategory::RenderTargets);}
         releaseClouds();
         c.memory().release(transmittance,MemoryCategory::RenderTargets);c.memory().release(multiscattering,MemoryCategory::RenderTargets);
-        c.memory().release(noProbes,MemoryCategory::RenderTargets);
     }
     ~Impl(){c.waitIdle();releaseOwned();}
     glm::dvec3 groundReference()const{return atmosphere.planetCenter+glm::dvec3(0,atmosphere.bottomRadius+2,0);}
@@ -312,7 +309,12 @@ struct AtmospherePasses::Impl {
     void fogBindings(MTL4::ArgumentTable* table,rg::PassContext& ctx) {
         auto& slot=slots[frame.slot];table->setAddress(fogAddress,0);table->setAddress(slot.counter->gpuAddress(),15);table->setAddress(atmosphereAddress,14);
         if(gi){const auto g=gi->readResources();table->setAddress(g.params,3);table->setAddress(g.states->gpuAddress(),4);texture(table,ctx,g.irradiance,0);texture(table,ctx,g.moments,1);}
-        else {table->setAddress(noProbes->gpuAddress(),3);table->setAddress(noProbes->gpuAddress(),4);texture(table,ctx,transRef,0);texture(table,ctx,transRef,1);}
+        else { // not read without VOLUME_ENABLE_GI; every declared slot is bound
+            table->setAddress(fogAddress,3);
+            table->setAddress(fogAddress,4);
+            texture(table,ctx,transRef,0);
+            texture(table,ctx,transRef,1);
+        }
         table->setAddress(direct->lightsBuffer()->gpuAddress(),5);table->setAddress(direct->emittersBuffer()->gpuAddress(),7);
         table->setAddress(scene.buffers().materials()->gpuAddress(),8);table->setAddress(scene.textureTableAddress(),9);
         table->setAddress(scene.buffers().instances()->gpuAddress(),10);texture(table,ctx,transRef,12);
