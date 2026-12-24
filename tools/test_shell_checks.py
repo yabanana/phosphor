@@ -128,6 +128,20 @@ while [ $# -gt 0 ]; do if [ "$1" = -o ]; then touch "$2"; fi; shift; done""")
             self.assertEqual(calls, [f"{' '.join(flags)} -c {stale}/{name}.metal -o {stale}/{name}.air" for name, flags in modules.items()]
                              + [" ".join(f"{stale}/{name}.air" for name in modules) + f" -o {stale}/stale.metallib"])
 
+    def test_variant_check_forces_every_variant_of_the_build(self):
+        self.program("build/phosphor", """while [ $# -gt 0 ]; do if [ "$1" = --force-variant ]; then forced=$2; fi; shift; done
+echo "Forward variant ${forced:-0} requested: light types 0x1, emissive 0, debug mode 0"
+if [ -n "$forced" ]; then echo "$forced" >> '""" + str(self.root / "forced") + "'; fi")
+        table = self.root / "build/generated/pipeline/forward_variants.generated.h"
+        table.parent.mkdir(parents=True)
+        for count in (2, 5):
+            (self.root / "forced").write_text("")
+            table.write_text(f"inline constexpr u32 kAxisCount = 3;\ninline constexpr u32 kVariantCount = {count};\n")
+            self.assertIn(f"{8 * count} compatible", self.output("variant_check.sh", "build", log=""))
+            self.assertEqual((self.root / "forced").read_text().split(), [str(v) for v in range(count)] * 8)
+        table.write_text("")
+        self.assertNotIn("all pass", self.output("variant_check.sh", "build", log=""))
+
     def test_f6_check(self):
         self.program("bin/mise", "shift 2; exec \"$@\"")
         self.judges("f6_check.sh", "build", "build", "--quick", accepts="ok: switch \\+ resize", refuses="FAIL: switch \\+ resize: exit 0, 1 messages")
