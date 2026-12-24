@@ -1,3 +1,4 @@
+#include "core/capture_signals.h"
 #include "diagnostics/bench_report.h"
 #include "options/launch_options.h"
 #include "options/option_table.h"
@@ -871,6 +872,48 @@ TEST_CASE("launch options: F6 --resolution parsing and bounds") {
     }
 }
 
+TEST_CASE("a list of numbers is read whole, with one separator between two of them") {
+    LaunchOptions o;
+    std::string err;
+    const auto accepts = [&](const char* option, const char* value, std::vector<const char*> needs = {}) {
+        needs.insert(needs.end(), {option, value});
+        return parse(needs, o, err);
+    };
+    const std::vector<const char*> gi{"--render-path", "visibility", "--rt", "on", "--lighting", "brute", "--gi", "ddgi"};
+    CHECK(accepts("--graph-scenario-size", "64x16384"));
+    CHECK(o.scenarioWidth == 64);
+    CHECK(o.scenarioHeight == 16384);
+    CHECK(accepts("--gi-grid", "2x3x32", gi));
+    CHECK(o.giGrid[0] == 2);
+    CHECK(o.giGrid[1] == 3);
+    CHECK(o.giGrid[2] == 32);
+    CHECK(accepts("--gi-probe-anchor", "1, -2.5,0x1p3", gi)); // std::strtof skips leading blanks
+    CHECK(o.giProbeAnchor);
+    CHECK(o.giAnchor[0] == 1.0f);
+    CHECK(o.giAnchor[1] == -2.5f);
+    CHECK(o.giAnchor[2] == 8.0f);
+    for (const char* bad : {"64x63", "16385x64", "64", "64x", "x64", "64x64x", "64x64x64", "64X64", "+64x64", " 64x64", ""}) {
+        CAPTURE(bad);
+        CHECK_FALSE(accepts("--graph-scenario-size", bad));
+        CHECK(err == "--graph-scenario-size: expected WxH (64..16384), got '" + std::string(bad) + "'");
+    }
+    for (const char* bad : {"1x2x2", "2x2x33", "2x2", "2x2x2x2", "2x2x2x", "x2x2", "+2x2x2", "2,2,2", ""}) {
+        CAPTURE(bad);
+        CHECK_FALSE(accepts("--gi-grid", bad, gi));
+        CHECK(err == "--gi-grid: expected 2..32 x 2..32 x 2..32");
+    }
+    for (const char* bad : {"1,2", "1,2,3,4", "1,2,3,", ",1,2", "1,,2", "1 ,2,3", "nan,1,2", "1,2,1e99", "x,1,2", ""}) {
+        CAPTURE(bad);
+        CHECK_FALSE(accepts("--gi-probe-anchor", bad, gi));
+        CHECK(err == "--gi-probe-anchor: expected finite X,Y,Z");
+    }
+    for (const char* bad : {"", ",", "2,", ",2", "2,,4", "0", "2,9", "2, 4", "2x4"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(accepts("--switch-sequence", bad, {"--bench", "2", "--switch-every", "20"}));
+        CHECK(err == "--switch-sequence: expected a comma list of benches 1..8, got '" + std::string(bad) + "'");
+    }
+}
+
 TEST_CASE("launch options: F6 meshlet cook bounds") {
     LaunchOptions o;
     std::string err;
@@ -1166,6 +1209,154 @@ TEST_CASE("rf.43.not_explicit: implications still apply to choices that were not
     CHECK_FALSE(o.visibility);
     CHECK(o.geometryPath == GeometryPath::Mesh);
     REQUIRE(parse({"--render-path", "forward", "--geometry-path", "indexed"}, o, error));
+}
+
+TEST_CASE("the first option written that needs the post chain is the one a refusal names") {
+    LaunchOptions o;
+    std::string error;
+    struct Case {
+        std::vector<const char*> args;
+        const char*              named;
+    };
+    for (Case c : {Case{{"--sharpen", "0.5", "--auto-exposure"}, "--sharpen"},
+                   Case{{"--auto-exposure", "--sharpen", "0.5"}, "--auto-exposure"},
+                   Case{{"--render-scale", "1", "--post"}, "--render-scale"},
+                   Case{{"--post", "--render-scale", "1"}, "--post"},
+                   Case{{"--auto-exposure", "--fog", "on"}, "--fog"}}) { // a volume is named before them
+        CAPTURE(c.named);
+        c.args.insert(c.args.end(), {"--render-path", "forward"});
+        CHECK_FALSE(parse(c.args, o, error));
+        CHECK(error == std::string("--render-path forward cannot be combined with ") + c.named + ": it needs the visibility path");
+    }
+}
+
+TEST_CASE("an option of the post chain turns it on, whatever its value") {
+    LaunchOptions o;
+    std::string error;
+    for (const std::vector<const char*>& args : std::vector<std::vector<const char*>>{
+             {"--output", "sdr"}, {"--debug-upscaler-reset"}, {"--debug-exposure-corrupt", "--debug-visibility"}, {"--debug-post-curves"},
+             {"--debug-neutral-mip-bias"}, {"--post"}, {"--upscaler", "native"}, {"--auto-exposure"}, {"--tonemap", "aces"},
+             {"--reference-scale", "1"}, {"--render-scale", "1"}, {"--sharpen", "0"}, {"--tone-white", "4"}, {"--dynamic-resolution"},
+             {"--drs-budget", "14"}, {"--resolution-script", "0"}, {"--temporal-views", "1"}, {"--atmosphere", "on"}, {"--fog", "on"},
+             {"--clouds", "on"}}) {
+        CAPTURE(args[0]);
+        CHECK(parse(args, o, error));
+        CHECK(o.post);
+        CHECK(o.visibility);
+    }
+    for (const std::vector<const char*>& args : std::vector<std::vector<const char*>>{
+             {"--debug-visibility"}, {"--exposure-script"}, {"--fog", "off"}, {"--scene", "--post"}}) { // a value is not an option
+        CAPTURE(args[0]);
+        CHECK(parse(args, o, error));
+        CHECK_FALSE(o.post);
+    }
+}
+
+TEST_CASE("an option of the ray tracing needs --rt on, whatever its value") {
+    LaunchOptions o;
+    std::string error;
+    for (const std::vector<const char*>& args : std::vector<std::vector<const char*>>{
+             {"--rt-tlas-rebuild-every", "0"}, {"--rt-proxy-manifest", "p"}, {"--debug-rt", "0"}, {"--debug-rt-proxy-transition", "mask"},
+             {"--debug-rt-deform"}, {"--debug-rt-corrupt", "mask"}, {"--rt-probe", "ao"}}) {
+        CAPTURE(args[0]);
+        CHECK_FALSE(parse(args, o, error));
+        CHECK(error == "RT settings / --debug-view rt require --rt on");
+    }
+    CHECK(parse({"--rt-proxy", "off"}, o, error));
+    CHECK(parse({"--scene", "--debug-rt"}, o, error)); // a value is not an option
+}
+
+TEST_CASE("every signal of the linear capture is refused without its producer") {
+    struct Row {
+        const char*              signal;
+        std::vector<const char*> with, without;
+        const char*              refusal; // nullptr: the visibility path is enough
+    };
+    const char* const guides = "Guide capture requires the direct-lighting module (--lighting clustered|brute|restir, --gi, --reflections, --ao, "
+                               "--lighting-denoise or --fog)";
+    const Row rows[] = {
+        {"hdr", {}, {}, nullptr},
+        {"indirect-diffuse", {"--rt", "on", "--lighting", "brute", "--gi", "ddgi"}, {"--rt", "on", "--lighting", "brute"},
+         "Indirect linear signal requires --gi"},
+        {"direct", {"--rt", "on", "--lighting", "brute"}, {"--shadows", "csm"}, "Direct linear signal requires --lighting"},
+        {"shadow", {"--shadows", "csm"}, {"--ao", "gtao"}, "Shadow linear signal requires --shadows csm|rt"},
+        {"shadow-position", {"--ao", "gtao"}, {}, "Receiver guide capture requires a lighting producer"},
+        {"shadow-normal", {"--ao", "gtao"}, {}, "Receiver guide capture requires a lighting producer"},
+        {"specular", {"--reflections", "ssr"}, {"--ao", "gtao"}, "Specular capture requires --reflections"},
+        {"ao", {"--ao", "gtao"}, {"--reflections", "ssr"}, "AO capture requires --ao"},
+        {"indirect-diffuse-filtered", {"--rt", "on", "--lighting", "brute", "--gi", "ddgi", "--lighting-denoise", "custom"},
+         {"--rt", "on", "--lighting", "brute", "--gi", "ddgi"}, "Filtered indirect capture requires GI and --lighting-denoise custom"},
+        {"ao-filtered", {"--ao", "gtao", "--lighting-denoise", "custom"}, {"--reflections", "ssr", "--lighting-denoise", "custom"},
+         "Filtered AO capture requires AO and --lighting-denoise custom"},
+        {"specular-filtered", {"--reflections", "ssr", "--lighting-denoise", "custom"}, {"--ao", "gtao", "--lighting-denoise", "custom"},
+         "Filtered specular capture requires reflections and --lighting-denoise custom"},
+        {"cloud-transmittance", {"--clouds", "on"}, {"--fog", "on"}, "Cloud transmittance capture requires --clouds on and a linear capture"},
+        {"reactive", {}, {}, nullptr},
+        {"opaque", {}, {"--transparency", "off"}, "--capture-linear-signal opaque is refused with --transparency off"},
+        {"opaque-pyramid", {}, {"--transparency", "off"}, "--capture-linear-signal opaque-pyramid is refused with --transparency off"},
+        {"opaque-depth", {}, {"--transparency", "off"}, "--capture-linear-signal opaque-depth is refused with --transparency off"},
+        {"guide-albedo", {"--ao", "gtao"}, {"--shadows", "csm"}, guides},
+        {"guide-normal", {"--ao", "gtao"}, {"--shadows", "csm"}, guides},
+        {"guide-material", {"--ao", "gtao"}, {"--shadows", "csm"}, guides},
+        {"guide-emission", {"--ao", "gtao"}, {"--shadows", "csm"}, guides},
+        {"resolve-normal", {}, {}, nullptr},
+    };
+    CHECK(std::size(rows) == CAPTURE_SIGNALS.size());
+    LaunchOptions o;
+    std::string error;
+    for (const Row& row : rows) {
+        CAPTURE(row.signal);
+        const auto capture = [&](const std::vector<const char*>& extra) {
+            std::vector<const char*> args{"--render-path", "visibility", "--frames", "4", "--capture-linear", "c.pfm", "--capture-linear-signal", row.signal};
+            args.insert(args.end(), extra.begin(), extra.end());
+            return parse(args, o, error);
+        };
+        CHECK_MESSAGE(capture(row.with), error);
+        if (row.refusal == nullptr) continue;
+        CHECK_FALSE(capture(row.without));
+        CHECK(error == row.refusal);
+    }
+    CHECK_FALSE(parse({"--clouds", "on", "--frames", "4", "--capture-linear-signal", "cloud-transmittance"}, o, error)); // no capture
+}
+
+TEST_CASE("of two broken rules the refusal names the one that is checked first") {
+    LaunchOptions o;
+    std::string error;
+    const auto refusal = [&](std::vector<const char*> args) {
+        args.insert(args.end(), {"--render-path", "visibility", "--frames", "4", "--capture-linear", "c.pfm"});
+        CHECK_FALSE(parse(args, o, error));
+        return error;
+    };
+    // The rules of the capture signals are not one block: these three stand between them.
+    CHECK(refusal({"--capture-linear-signal", "ao-filtered", "--ao", "gtao", "--lighting-denoise-energy", "on"}) ==
+          "--lighting-denoise-energy on requires --lighting-denoise custom");
+    CHECK(refusal({"--capture-linear-signal", "ao-filtered", "--ao", "gtao", "--cloud-full-rate"}) == "--cloud-full-rate requires --clouds on");
+    CHECK(refusal({"--capture-linear-signal", "ao", "--corpus-rig", "0,0"}) == "AO capture requires --ao");
+    CHECK(refusal({"--capture-linear-signal", "shadow", "--corpus-rig", "0,0"}) == "--corpus-rig requires --bench 4 and a glTF --scene");
+}
+
+TEST_CASE("the name of a mode is the word that selects it") {
+    LaunchOptions o;
+    std::string error;
+    const auto check = [&](const char* option, std::vector<const char*> words, const auto& name, std::vector<const char*> needs = {}) {
+        for (const char* word : words) {
+            CAPTURE(option);
+            CAPTURE(word);
+            std::vector<const char*> args = needs;
+            args.insert(args.end(), {option, word});
+            REQUIRE_MESSAGE(parse(args, o, error), error);
+            CHECK(std::string_view(name(o)) == word);
+        }
+    };
+    check("--shadows", {"off", "csm", "rt"}, [](const LaunchOptions& x) { return shadowModeName(x.shadows); }, {"--render-path", "visibility", "--rt", "on"});
+    check("--lighting", {"legacy", "brute", "clustered", "restir"}, [](const LaunchOptions& x) { return directLightingModeName(x.directLighting); },
+          {"--render-path", "visibility", "--rt", "on"});
+    check("--gi", {"off", "ddgi", "cache", "restir"}, [](const LaunchOptions& x) { return giModeName(x.gi); },
+          {"--render-path", "visibility", "--rt", "on", "--lighting", "brute"});
+    check("--graph-opt", {"off", "greedy", "plan"}, [](const LaunchOptions& x) { return graphOptModeName(x.graphOpt); });
+    check("--transmission", {"auto", "probes"}, [](const LaunchOptions& x) { return transmissionTransportName(x.transmission); });
+    check("--transmission", {"rt", "raster"}, [](const LaunchOptions& x) { return transmissionTransportName(x.transmission); },
+          {"--render-path", "visibility", "--rt", "on"});
 }
 
 TEST_CASE("MetalFX runs in process by default; isolated workers stay opt-in") {
