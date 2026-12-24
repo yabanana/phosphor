@@ -248,9 +248,7 @@ def run_cases(cases, timeout):
             raise ValueError(f"{folder} is not empty: choose a new --out")
     with gpu_lock.hold(blocking=False):
         for case in cases:
-            busy = gpu_lock.running_gpu_processes()
-            if busy:
-                raise GpuBusy(f"refusing to start {case['name']}: other GPU jobs are running: {', '.join(busy)}")
+            gpu_lock.require_idle()
             folder = pathlib.Path(case["folder"])
             folder.mkdir(parents=True, exist_ok=True)
             status = capture(case["command"], folder / "log.txt", timeout, dict(os.environ, **case.get("env", {})))

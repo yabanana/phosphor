@@ -50,7 +50,7 @@ def check(args):
         # validation) and --pipeline-sync (its captures, compared exactly below, come from final pipelines, never from a validated
         # compile still running); the unvalidated runs (clips, held-out views) are unchanged.
         sv=['--no-pipeline-archive','--pipeline-sync'] if validation else []
-        gpu_lock.require_idle(name)
+        gpu_lock.require_idle()
         result=run_checked([app,*common,*flags,*sv],args.out/(name+'.log'),expected=expected,required=required,env=env,timeout=120)
         results.append({'name':name,'passed':result['passed'],'status':name+'.log.status.json'})
         print(('PASS' if result['passed'] else 'FAIL')+': '+name,flush=True)

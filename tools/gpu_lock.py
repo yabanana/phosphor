@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The one lock of GPU verification: at most one process tree runs renderer work.
 
-Module:   `hold(blocking=True)` context manager, `require_idle(job)`, `running_gpu_processes()`.
+Module:   `hold(blocking=True)` context manager, `require_idle()`, `running_gpu_processes()`.
 Command:  python3 -I tools/gpu_lock.py CMD ARGS...   runs CMD holding the lock (blocking wait), exit code of CMD
           (127 command not found, 126 not executable, 2 usage).
 
@@ -77,11 +77,11 @@ def running_gpu_processes(ps_output=None, own_pid=None):
     return [f"{pid}:{Path(comm).name}" for pid, _, comm in rows if pid not in tree and GPU_PROCESS.match(Path(comm).name)]
 
 
-def require_idle(job):
+def require_idle():
     """Raise GpuBusy when another GPU process runs: before each job of a held lock, which binds only the tools that take it."""
     others = running_gpu_processes()
     if others:
-        raise GpuBusy(f"refusing to start {job}: other GPU jobs are running: {', '.join(others)}")
+        raise GpuBusy(f"other GPU jobs are running: {', '.join(others)}")
 
 
 @contextlib.contextmanager
@@ -95,13 +95,11 @@ def hold(blocking=True):
                 fcntl.flock(handle, fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise GpuBusy("another cooperating Phosphor GPU verification owns the lock")
-        while True:
-            others = running_gpu_processes()
-            if not others:
-                break
-            if not blocking:
-                raise GpuBusy(f"GPU process running: {' '.join(others)}")
-            time.sleep(poll)
+        if blocking:
+            while running_gpu_processes():
+                time.sleep(poll)
+        else:
+            require_idle()
         yield
     finally:
         if handle is not None:

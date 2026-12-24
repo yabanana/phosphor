@@ -449,7 +449,7 @@ def main() -> int:
         env = {**os.environ, **plan["validation_env"]}
         with gpu_lock.hold(blocking=False):
             for case, entry in zip(cases, entries):
-                gpu_lock.require_idle(case.name)
+                gpu_lock.require_idle()
                 expected_word = "FAIL" if case.negative else "PASS"
                 required = (rf"^RT checks [1-9]\d* failures \d+ \| {expected_word}\b",)
                 status = run_checked(entry["command"], Path(entry["log"]), expected=entry["expected_exit"],

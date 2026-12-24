@@ -459,7 +459,7 @@ def run(args, which):
         jobs = harvested
     with gpu_lock.hold(blocking=False):
         for key, command in jobs:
-            gpu_lock.require_idle(key)
+            gpu_lock.require_idle()
             folder = out / key
             folder.mkdir(parents=True, exist_ok=True)
             if args.harvest:

@@ -48,7 +48,7 @@ def harvest(args):
         for key in keys():
             for binning in (False, True):
                 folder = out / f"{key}-{'bin' if binning else 'union'}"
-                gpu_lock.require_idle(folder.name)
+                gpu_lock.require_idle()
                 folder.mkdir(parents=True, exist_ok=True)
                 with (folder / "engine.log").open("wb") as log:
                     status = subprocess.run(command(args.binary.resolve(), key, folder, binning), stdout=log, stderr=subprocess.STDOUT).returncode

@@ -340,7 +340,7 @@ def main():
     try:
         with gpu_lock.hold(blocking=False):
             for job in planned:
-                gpu_lock.require_idle(job['name'])
+                gpu_lock.require_idle()
                 job['state']='RUNNING';job['started_utc']=datetime.now(timezone.utc).isoformat()
                 archive = pathlib.Path(job['argv'][0]).parent/'shaders/phosphor-archive.metallib'
                 job['additional_input_artifacts'] = [file_record(archive)] if archive.is_file() else []

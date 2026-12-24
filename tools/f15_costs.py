@@ -423,7 +423,7 @@ def main(argv=None):
             item = ITEMS[name]
             for run in schedule(item, args.replicas):
                 folder = run_dir(out, name, run)
-                gpu_lock.require_idle(f"{name} {run['slot']}")
+                gpu_lock.require_idle()
                 if (folder / "report.json").exists():
                     continue  # resume
                 folder.mkdir(parents=True, exist_ok=True)

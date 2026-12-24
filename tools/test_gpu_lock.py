@@ -129,12 +129,12 @@ class GpuLockTest(unittest.TestCase):
         names = sorted(item.split(":")[1] for item in gpu_lock.running_gpu_processes(ps_output=ps, own_pid=999))
         self.assertEqual(names, ["f16_spike", "f9_spike", "phosphor", "soc_bench"])
 
-    def test_require_idle_names_the_job_and_the_process(self):
+    def test_require_idle_names_the_processes(self):
         with self.env():
-            gpu_lock.require_idle("sun")
-            self.ps.write_text("4242 1 /somewhere/phosphor\n")
-            with self.assertRaisesRegex(gpu_lock.GpuBusy, "sun.*4242:phosphor"):
-                gpu_lock.require_idle("sun")
+            gpu_lock.require_idle()
+            self.ps.write_text("4242 1 /somewhere/phosphor\n4343 1 /somewhere/f9_spike\n")
+            with self.assertRaisesRegex(gpu_lock.GpuBusy, "^other GPU jobs are running: 4242:phosphor, 4343:f9_spike$"):
+                gpu_lock.require_idle()
 
     def run_tool(self, args, **kw):
         return subprocess.run([sys.executable, "-I", str(TOOL)] + args, capture_output=True, text=True, timeout=60, **kw)

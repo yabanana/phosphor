@@ -852,9 +852,7 @@ def run_captures(registry, names, args, out, binary, suffix):
     try:
         with gpu_lock.hold(blocking=bool(getattr(args, "wait_lock", False))):
             for n in jobs:
-                busy = gpu_lock.running_gpu_processes()
-                if busy:
-                    raise GpuBusy(f"refusing to start {n}: other GPU jobs are running: {', '.join(busy)}")
+                gpu_lock.require_idle()
                 spec, folder = registry.keys[n], key_dir(out, n, suffix)
                 folder.mkdir(parents=True, exist_ok=True)
                 if spec["kind"] == "script":

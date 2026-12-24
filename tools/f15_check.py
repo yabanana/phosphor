@@ -2408,7 +2408,7 @@ def run_captures(parser, args, names, out, binary):
             parser.error(f"{folder} is not empty: choose a new --out")
     with gpu_lock.hold(blocking=False):
         for position, n in enumerate(names):
-            gpu_lock.require_idle(n)
+            gpu_lock.require_idle()
             folders[n].mkdir(parents=True, exist_ok=True)
             status = capture(capture_command(binary, n, folders[n], args.seed, args.engine_arg), folders[n] / "engine.log", args.timeout)
             if not status["passed"]:

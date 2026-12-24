@@ -171,7 +171,7 @@ def run_cases(cases, timeout):
             raise CaptureFailed(f"{folder} is not empty: choose a new --out")
     with gpu_lock.hold(blocking=False):
         for position, case in enumerate(cases):
-            gpu_lock.require_idle(case["name"])
+            gpu_lock.require_idle()
             folder = pathlib.Path(case["folder"])
             folder.mkdir(parents=True, exist_ok=True)
             status = run_checked(case["command"], folder / "log.txt", expected=case["expected_exit"], timeout=timeout, env=env)

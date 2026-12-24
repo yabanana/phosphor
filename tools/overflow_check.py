@@ -150,7 +150,7 @@ CASES = {
 def run(command, file, forced):
     """(log, fallback draws) of one run that wrote `file`."""
     file.unlink(missing_ok=True)
-    gpu_lock.require_idle(file.stem)
+    gpu_lock.require_idle()
     log = file.with_suffix(".log")
     with log.open("w") as output:
         code = subprocess.run([*command, file, *(FORCED if forced else []), *os.environ.get("EXTRA_ARGS", "").split()],

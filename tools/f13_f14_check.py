@@ -609,7 +609,7 @@ def main(argv=None):
     try:
         with gpu_lock.hold(blocking=False):
             for case in cases:
-                gpu_lock.require_idle(case["name"])
+                gpu_lock.require_idle()
                 if sha(args.binary)!=binary_hash:raise RuntimeError("binary changed between corpus cases")
                 if metallib.is_file()!=(metallib_hash is not None) or metallib_hash is not None and sha(metallib)!=metallib_hash:
                     raise RuntimeError("metallib changed between corpus cases")

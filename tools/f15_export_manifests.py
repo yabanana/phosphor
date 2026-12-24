@@ -43,7 +43,7 @@ def scene_command(binary, family, name, corpus, frames=2, warmup=0):
 
 
 def run(command, log):
-    gpu_lock.require_idle(log.stem)
+    gpu_lock.require_idle()
     with open(log, "wb") as out:
         return subprocess.run(command, stdout=out, stderr=subprocess.STDOUT, timeout=600).returncode
 

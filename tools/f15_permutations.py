@@ -137,7 +137,7 @@ def base_command(binary, case, folder, frames, resolution, capture=True):
 
 
 def run(cmd, log, timeout):
-    gpu_lock.require_idle(log.stem)
+    gpu_lock.require_idle()
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("wb") as out:
         try:

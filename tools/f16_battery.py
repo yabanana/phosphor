@@ -188,7 +188,7 @@ BUSY_RULES = {"f16_check.py": 4, "f16_clip_check.py": 4, "f16_costs.py": 4, "f16
               "f15_chess_check.py": 4, "f15_transport_check.py": 4, "f15_glass_receiver_check.py": 4, "f15_shadowed_hit_check.py": 4,
               "f15_walk_clip_check.py": 4, "f15_residue_check.py": 4, "f15_gi_environment_check.py": 4,
               "f15_permutations.py": 3, "f15_reactive_check.py": 3, "f15_clip_check.py": 3, "f13_f14_check.py": 1}
-BUSY_REGEX = re.compile(r"GPU busy|another cooperating Phosphor GPU verification owns the lock|other GPU jobs are running|GPU process running")
+BUSY_REGEX = re.compile(r"GPU busy|another cooperating Phosphor GPU verification owns the lock|other GPU jobs are running")
 
 # --- the manifest layer (brief 46a2 B1-B4): every name and number with its source ---------------------------------------------------------
 SCHEMA_BRIEF = "phos.f16-battery-brief.v1"          # B2: the schema ids of the five file kinds

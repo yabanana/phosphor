@@ -688,7 +688,7 @@ def run_serial(parser, args, items, make_command, out, binary):
             parser.error(f"{folder} is not empty: choose a new --out")
     with gpu_lock.hold(blocking=False):
         for position, n in enumerate(items):
-            gpu_lock.require_idle(n)
+            gpu_lock.require_idle()
             (out / n).mkdir(parents=True, exist_ok=True)
             status = fc.capture(make_command(n, out / n), out / n / "engine.log", args.timeout)
             if not status["passed"]:

@@ -381,7 +381,7 @@ def run_cases(cases, timeout):
     out = pathlib.Path(cases[0]["folder"]).parent if cases else None
     with gpu_lock.hold(blocking=False):
         for position, case in enumerate(cases):
-            gpu_lock.require_idle(case["name"])
+            gpu_lock.require_idle()
             folder = pathlib.Path(case["folder"])
             folder.mkdir(parents=True, exist_ok=True)
             status = run_checked(case["command"], folder / "log.txt", timeout=timeout, env=dict(env, **case["env"]))
