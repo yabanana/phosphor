@@ -672,7 +672,7 @@ static void shadowTemporalImpl(constant GPUShadowParams& p,
     if(pixel.x>=p.width || pixel.y>=p.height) return;
     const uint index=pixel.y*p.width+pixel.x;
     const GPUShadowSurface s=surfaces[index];
-    // F15.1 (ticket 14): the raw mask is the RGB transmittance; the scalar the variance estimator works on is its luminance (the value itself
+    // The raw mask is the RGB transmittance, 1 without a sun; the scalar the variance estimator works on is its luminance (the value itself
     // while the three channels are equal, which they are without transmissive casters).
     const float3 raw3=saturate(raw.read(pixel).xyz);
     const float value=(raw3.x==raw3.y&&raw3.y==raw3.z)?raw3.x:dot(raw3,float3(0.2126f,0.7152f,0.0722f));

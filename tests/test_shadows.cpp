@@ -458,7 +458,7 @@ TEST_CASE("F10 shadow history is isolated by incarnation and geometry") {
     SUBCASE("normal discontinuity") { h.geometricNormal[1]=-1; }
     SUBCASE("camera cut reset") { p.flags&=~SHADOW_FLAG_HISTORY_VALID; }
     SUBCASE("invalid sky") { s.valid=0; }
-    SUBCASE("nothing observed") { h.samples=0; }
+    SUBCASE("record of a pixel without a surface") { h.samples=0; }
     CHECK_FALSE(shadowHistoryMatches(p,s,h));
 }
 TEST_CASE("rf.63.epoch_implies_tags") {
