@@ -5,10 +5,11 @@
   refactor_identity.py compare BASE NEW [--flip-byte]
   refactor_identity.py freeze NEW --ticket ID [--changed NAME ...]
 
-Only run starts the renderer, one case at a time; wrap it in tools/gpu_lock.py.  OUT must not exist.  A cases file is a
-JSON list of entries like those of CASES.  Run from the checkout of the candidate: git and the manifest are read from the
-current directory.  The candidate is one commit on top of the branch it will join (squash or merge commit), so its first
-parent is the revision it started from.
+Only run starts the renderer, one case at a time; wrap it in tools/gpu_lock.py.  It records the HEAD of the source tree
+that CMakeCache.txt beside BINARY names.  Nothing in the binary names its commit: build it at that HEAD first.
+OUT must not exist.  A cases file is a JSON list of entries like those of CASES.  Run from the checkout of the candidate:
+git and the manifest are read from the current directory.  The candidate is one commit on top of the branch it will join
+(squash or merge commit), so its first parent is the revision it started from.
 The first link is a freeze on a manifest without links: there is nothing to declare.  To check that it repeats, freeze
 the first run, compare a second one with it, and commit the manifest only if it passes.
 Exit: 0 ok, 1 a difference, 2 refused.
