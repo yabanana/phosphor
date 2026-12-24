@@ -39,6 +39,15 @@ class LogTest(unittest.TestCase):
         self.assertTrue(any("boom" in line for line in scan["other_messages"]))
         self.assertTrue(scan["validation_failures"])
 
+    def test_the_warnings_of_the_shared_list_are_messages(self):
+        samples = (pathlib.Path(c.REPO) / "tools/testdata/metal_log_samples.txt").read_text()
+        scan = c.scan_log(samples + "REFLECTION mirror bounces slot 0 | extra specular bounces traced 4 | chains ended by the bound 0\n")
+        self.assertEqual(scan["other_messages"], [line for line in samples.splitlines() if line.startswith("[WARN]")])
+
+    def test_an_error_after_many_messages_is_kept(self):
+        error = "[ERROR] [t] /a/src/platform/metal/x.cpp:9: boom"
+        self.assertIn(error, c.scan_log("unknown line\n" * 64 + error)["other_messages"])
+
     def test_pipelines_summary(self):
         found = c.PIPELINES_LINE.findall(LOG)[-1]
         self.assertEqual((found[1], found[2], found[5], found[6]), ("145", "3", "0", "0"))

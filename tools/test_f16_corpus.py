@@ -1633,6 +1633,16 @@ class EvaluateTest(unittest.TestCase):
         write_folder(clean.out / "validate-c1" / CC, report=make_report(pass_present=True, covered=16), log_extra=GATE_LINE + "\n" + notices)
         self.check(clean, "VALIDATE-C1", "PASS", code=0, family="validate", columns="c1", only=[CC])
 
+    def test_a_validation_capture_that_warns_of_a_missing_transparent_draw_fails(self):
+        samples = (TOOLS / "testdata" / "metal_log_samples.txt").read_text().splitlines()
+        for words in ("Transparent draw skipped", "Transparent order kernel"):
+            with self.subTest(words=words):
+                fx = self.fixture()
+                fx.write_inputs()
+                warning = next(line for line in samples if words in line)
+                write_folder(fx.out / "validate-c1" / CC, report=make_report(pass_present=False), log_extra=warning + "\n")
+                self.check(fx, "VALIDATE-C1", "FAIL", [f"{CC}:other-messages"], code=1, family="validate", columns="c1", only=[CC])
+
 
 SURFACE, BACKGROUND, BLENDED, ROW, EMPTY = (90, 90, 90), (10, 10, 10), (120, 60, 60), (165, 165, 165), (0, 0, 0)
 ROW2 = (206, 206, 206)  # two occupied rows (fc.ROW_LEVELS)
