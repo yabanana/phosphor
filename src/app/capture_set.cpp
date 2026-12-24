@@ -53,19 +53,13 @@ CaptureSet::CaptureSet(MetalContext& context, PipelineCache& pipelines, const La
     // carry no history metadata.
     if (options.debugLighting && options.reflectionScene == "ao-temporal-wall" &&
         options.captureLinearSignal == CAPTURE_SIGNAL_AO_FILTERED) {
-        config.completedMetadata = [reflections](u32 slot) { return reflections->completedAOCheckpoint(slot); };
+        config.completedMetadata = [reflections](u32 slot) { return reflections->completedSignalCheckpoint(slot, DENOISE_SIGNAL_AO); };
     } else if (options.debugLighting && options.temporalScript && options.lightingDenoise != LightingDenoiseMode::Off) {
-        config.completedMetadata = [this, reflections](u32 slot) {
+        config.completedMetadata = [reflections](u32 slot) {
             nlohmann::json signals = nlohmann::json::object();
-            for (const auto& [enabled, signal] : std::array<std::pair<bool, u32>, 4>{{
-                     {options_.directLighting != DirectLightingMode::Legacy, DENOISE_SIGNAL_DI},
-                     {denoisesGi(options_), DENOISE_SIGNAL_GI},
-                     {options_.reflections != ReflectionMode::Off, DENOISE_SIGNAL_SPECULAR},
-                     {options_.ao != AoMode::Off, DENOISE_SIGNAL_AO}}})
-                if (enabled) {
-                    const auto checkpoint = reflections->completedSignalCheckpoint(slot, signal);
-                    if (!checkpoint.empty()) signals[std::to_string(signal)] = nlohmann::json::parse(checkpoint);
-                }
+            for (const u32 signal : {DENOISE_SIGNAL_DI, DENOISE_SIGNAL_GI, DENOISE_SIGNAL_SPECULAR, DENOISE_SIGNAL_AO})
+                if (const auto checkpoint = reflections->completedSignalCheckpoint(slot, signal); !checkpoint.empty())
+                    signals[std::to_string(signal)] = nlohmann::json::parse(checkpoint);
             return signals.dump();
         };
     }

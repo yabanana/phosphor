@@ -536,7 +536,6 @@ bool ReflectionPasses::ready()const{const auto& i=*impl_;const auto& o=i.options
 rg::TextureRef ReflectionPasses::hitDistance()const{return impl_->distance;}rg::TextureRef ReflectionPasses::rawSpecular()const{return impl_->specular;}rg::TextureRef ReflectionPasses::rawAO()const{return impl_->ao;}
 rg::TextureRef ReflectionPasses::filteredSpecular()const{return impl_->selected[DENOISE_SIGNAL_SPECULAR];}rg::TextureRef ReflectionPasses::filteredAO()const{return impl_->selected[DENOISE_SIGNAL_AO];}rg::BufferRef ReflectionPasses::metadataRef()const{return impl_->metadata;}
 rg::TextureRef ReflectionPasses::filteredIndirectDiffuse()const{return impl_->filteredIndirect;}
-std::string ReflectionPasses::completedAOCheckpoint(u32 slot)const{return impl_->denoise.completedCheckpoint(slot,DENOISE_SIGNAL_AO);}
 std::string ReflectionPasses::completedSignalCheckpoint(u32 slot,u32 signal)const{return impl_->denoise.completedCheckpoint(slot,signal);}
 const char* ReflectionPasses::probeSource()const{
     const auto& i=*impl_;const auto& o=i.options;
