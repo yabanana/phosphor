@@ -6,7 +6,7 @@
 
 namespace phosphor::pipe {
 
-/// F3 robustness: under heavy machine load the macOS Metal compiler service
+/// Under heavy machine load the macOS Metal compiler service
 /// connection can drop; the compile then fails with an error whose text holds
 /// "Compilation failed due to an interrupted connection:
 /// XPC_ERROR_CONNECTION_INTERRUPTED" and the same call succeeds when repeated.

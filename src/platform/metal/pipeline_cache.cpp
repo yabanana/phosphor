@@ -199,7 +199,7 @@ MTL4::PipelineDescriptor* buildDescriptor(const pipe::PipelineDesc& desc, MTL::L
         return d;
     }
     if (desc.kind == pipe::PipelineKind::Mesh) {
-        // F6.3: [optional object] + mesh + fragment; the limits are part of
+        // [optional object] + mesh + fragment; the limits are part of
         // the key (pipe::MeshPipelineLimits).
         MTL4::MeshRenderPipelineDescriptor* d = MTL4::MeshRenderPipelineDescriptor::alloc()->init();
         if (!desc.label.empty()) d->setLabel(str(desc.label.c_str()));
@@ -289,7 +289,7 @@ PipelineCache::PipelineCache(MetalContext& context, const Options& options)
     MTL4::CompilerDescriptor* compilerDesc = MTL4::CompilerDescriptor::alloc()->init();
     compilerDesc->setLabel(str("Phosphor pipeline compiler"));
     if (!options_.harvestPath.empty()) {
-        // F3.4: record every descriptor compiled from now on.
+        // Record every descriptor compiled from now on.
         MTL4::PipelineDataSetSerializerDescriptor* sd = MTL4::PipelineDataSetSerializerDescriptor::alloc()->init();
         sd->setConfiguration(MTL4::PipelineDataSetSerializerConfigurationCaptureDescriptors);
         serializer_ = device->newPipelineDataSetSerializer(sd);
@@ -330,7 +330,7 @@ PipelineCache::PipelineCache(MetalContext& context, const Options& options)
     const u32 workers = std::max<u32>(1, static_cast<u32>(device->maximumConcurrentCompilationTaskCount()));
     const bool interactive = options_.interactiveQos;
     queue_ = std::make_unique<pipe::CompileQueue>(workers, [interactive](u32 worker) {
-        // F3.1: the compiler inherits the calling thread's QoS; keep it below
+        // The compiler inherits the calling thread's QoS; keep it below
         // the render thread's (user-interactive).
         pthread_set_qos_class_self_np(interactive ? QOS_CLASS_USER_INTERACTIVE : QOS_CLASS_UTILITY, 0);
         if (worker == 0) {
@@ -530,7 +530,7 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
         LOG_INFO("Pipeline linked %s (compiler by policy, never archived): %s",
                  desc.kind == pipe::PipelineKind::Compute ? "compute" : "render", desc.label.c_str());
 
-    // 1. Archive (F3.4): no compiler API invocation on a direct hit.
+    // 1. Archive: no compiler API invocation on a direct hit.
     if (archive_ && !options_.fallbackOnly && !linked) {
         NS::Error* error = nullptr;
         if (NS::Object* object = archiveLookup(desc, library, &error)) {
@@ -543,7 +543,7 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
         LOG_INFO("Pipeline archive miss: %s (%s)", desc.label.c_str(), reason(error).c_str());
     }
 
-    // 2. Fallback (F3.2): the flexible generic pipeline specialised to this
+    // 2. Fallback: the flexible generic pipeline specialised to this
     //    output state, usable while the full variant compiles.
     if (allowFallback) {
         pipe::Completion fallback{.handle = handle, .generation = generation, .fallback = true};

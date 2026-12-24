@@ -210,7 +210,7 @@ PipelineDesc genericDesc(rg::Format color) {
     desc.functions = {"forward_vs", "forward_fs"};
     desc.color[0] = ColorOutput{color, false, ColorOutput::Blend::Disabled, 0xF};
     desc.colorCount = 1;
-    // F5.3: the same pipeline draws the CPU path and the GPU-built ICB.
+    // The same pipeline draws the CPU path and the GPU-built ICB.
     desc.indirectCommandBuffers = true;
     return desc;
 }

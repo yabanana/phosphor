@@ -13,7 +13,7 @@
 namespace phosphor::pipe {
 
 // ---------------------------------------------------------------------------
-// CompileQueue -- dedicated pipeline-compilation threads (F3.1).
+// CompileQueue -- dedicated pipeline-compilation threads.
 //
 // Apple's guidance for MTL4Compiler: use maximumConcurrentCompilationTaskCount
 // threads whose QoS is LOWER than the render thread's (the compiler inherits

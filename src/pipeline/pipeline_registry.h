@@ -12,7 +12,7 @@
 namespace phosphor::pipe {
 
 // ---------------------------------------------------------------------------
-// PipelineRegistry -- portable bookkeeping of the pipeline cache (F3.2, F3.5).
+// PipelineRegistry -- portable bookkeeping of the pipeline cache.
 //
 // Threading model (the backend relies on it):
 //   * add / find / get / drain / beginGeneration run on the RENDER thread only.
@@ -29,7 +29,7 @@ namespace phosphor::pipe {
 // to the entry's output state, usable at once) and a FINAL object (archive hit
 // or full compile), which replaces it.  get() returns the one held, or null.
 //
-// Generations (hot reload, F3.6): beginGeneration() starts generation g+1.
+// Generations (hot reload): beginGeneration() starts generation g+1.
 // Every entry keeps serving its current objects; completions tagged g+1 are
 // STAGED.  When every entry has a staged final object, drain() swaps all of
 // them at once and releases the old ones.  The first g+1 completion that
@@ -43,9 +43,9 @@ namespace phosphor::pipe {
 using PipelineHandle = u32;
 constexpr PipelineHandle INVALID_PIPELINE = ~0u;
 
-/// How a FINAL object was obtained with respect to the archive (F3.5).
+/// How a FINAL object was obtained with respect to the archive.
 enum class ArchiveOutcome : u8 {
-    NotTried,     // fallback results, or lookups skipped (--pipeline-sync, reload)
+    NotTried,     // no direct lookup: a fallback, a harvest, a pipeline with linked functions, a job that threw
     Hit,          // served by the MTL4Archive: no compilation
     Miss,         // archive open, descriptor not found (or incompatible entry)
     Unavailable,  // no usable archive (absent, --no-pipeline-archive, rejected at open)

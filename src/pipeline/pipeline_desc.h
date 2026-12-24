@@ -10,10 +10,10 @@
 namespace phosphor::pipe {
 
 // ---------------------------------------------------------------------------
-// PipelineDesc -- API-agnostic description of a pipeline state (F3.2).
+// PipelineDesc -- API-agnostic description of a pipeline state.
 //
 // Everything that selects a distinct GPU binary is here: the kind, the
-// function names, the function-constant values (F3.3 variants) and the
+// function names, the function-constant values (the variants) and the
 // colour output state.  The Metal backend turns it into an MTL4 descriptor;
 // the portable code hashes it into a PipelineKey (pipeline_key.h).
 //
@@ -22,7 +22,7 @@ namespace phosphor::pipe {
 // output state by the backend (newRenderPipelineStateBySpecialization).
 // ---------------------------------------------------------------------------
 
-/// F6.3: Mesh = object (optional) + mesh + fragment stages.
+/// Mesh = object (optional) + mesh + fragment stages.
 enum class PipelineKind : u8 { Render, Compute, Mesh, Tile };
 
 /// Type of a function constant, as declared in MSL.
@@ -52,7 +52,7 @@ struct ColorOutput {
     bool operator==(const ColorOutput&) const = default;
 };
 
-/// F6.3: threadgroup/payload limits of a mesh pipeline.  They select the
+/// Threadgroup/payload limits of a mesh pipeline.  They select the
 /// binary (MTL4::MeshRenderPipelineDescriptor), so they are part of the key.
 struct MeshPipelineLimits {
     u32 objectThreads = 0; // maxTotalThreadsPerObjectThreadgroup (0: no object stage)
@@ -68,8 +68,7 @@ struct PipelineDesc {
     /// Render: [0] vertex, [1] fragment.  Compute: [0] kernel.  Mesh: [0]
     /// object ("" = none), [1] mesh, [2] fragment.  Unused entries are empty.
     std::array<std::string, 3> functions;
-    /// F9 static intersection functions. Order is significant and part of the
-    /// cache key; empty preserves every pre-F9 key/archive entry.
+    /// Statically linked intersection functions.  Their order is part of the key.
     std::vector<std::string> linkedFunctions;
     /// Mesh pipelines only.
     MeshPipelineLimits mesh{};

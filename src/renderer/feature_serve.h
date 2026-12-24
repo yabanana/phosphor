@@ -1,6 +1,6 @@
 #pragma once
 // ---------------------------------------------------------------------------
-// F16.46 (WP UNION) -- portable rules of the union-keyed pipelines (platform/metal/feature_pipelines.h serves them).
+// Portable rules of the union-keyed pipelines (feature_pipelines.h serves them).
 //
 // A shading pipeline specialised by a pipeline feature union (MATERIAL_FEATURES = the lobe bits, plus the TEXTURE_TRANSFORM,
 // VERTEX_COLOR and DECALS markers) is correct for every scene whose union it covers: a lobe compiled in that no material uses is dead
@@ -28,20 +28,20 @@ namespace phosphor {
     return (servedMask & mask & superset) == (mask & superset);
 }
 
-/// F16.46 (WP UNION) review round 2 (D1): whether the all-lobes reference of a mask whose lobes are `lobes` serves it for a caller whose
-/// resources follow `exactLobes` (featureMaskServes' rule for the lobes; the markers ride along with the reference's request, and the
-/// DECALS marker reaches serve() only once its specialisation is final -- ticket 38b1's readiness rule).
+/// Whether the all-lobes reference of a mask whose lobes are `lobes` serves it for a caller whose resources follow `exactLobes`
+/// (featureMaskServes' rule for the lobes; the markers ride along with the reference's request, and the DECALS marker reaches serve()
+/// only once its specialisation is final).
 [[nodiscard]] inline bool allLobesServes(u32 lobes, u32 exactLobes) { return (MATERIAL_FEATURES_ALL & exactLobes) == (lobes & exactLobes); }
 
 /// What FeaturePipelines::serve binds for a non-zero mask, in order: the specialisation when final, the all-lobes reference when
-/// final and allLobesServes (review round 2, D1), (WP UNION) the slot's last final pipeline when featureMaskServes, the flexible fallback object of either (render pipelines
-/// only), otherwise the union-0 base (a counted fallback use).
+/// final and allLobesServes, the slot's last final pipeline when featureMaskServes, the flexible fallback object of either (render
+/// pipelines only), otherwise the union-0 base (a counted fallback use).
 enum class FeatureServe : u8 { Spec, AllLobes, LastFinal, SpecFlexible, AllFlexible, Base };
 struct FeatureServeState {
     bool specFinal = false, allFinal = false, allValid = false;
-    // F16.46 (WP UNION) review round 2 (D1): the all-lobes reference agrees with the frame's mask on the caller's exact lobes
-    // (allLobesServes): never bound otherwise, final or flexible -- the specular denoiser sizes its history from TRANSMISSION, and the
-    // reference (TRANSMISSION compiled in) read and wrote the endpoint records past a history allocated without them.
+    // The all-lobes reference agrees with the frame's mask on the caller's exact lobes (allLobesServes): never bound otherwise, final or
+    // flexible -- the specular denoiser sizes its history from TRANSMISSION, and the reference (TRANSMISSION compiled in) reads and
+    // writes endpoint records past a history allocated without them.
     bool allServes = true;
     bool lastFinalServes = false; // the slot's last final pipeline is still final and featureMaskServes(its mask, mask)
     bool specAvailable = false, allAvailable = false;

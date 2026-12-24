@@ -12,7 +12,7 @@
 namespace phosphor::pipe::forward {
 
 // ---------------------------------------------------------------------------
-// Forward-pass variants (F3.3, O11).
+// Forward-pass variants.
 //
 // The axes are declared once in shaders/variants.def; tools/variant_gen turns
 // them into `pipeline/forward_variants.generated.h` (C++ table: axes,
@@ -32,7 +32,7 @@ namespace phosphor::pipe::forward {
 //
 // A reserved constant (gen::kSaltConstantIndex, uint) is declared too:
 // --pipeline-salt sets it on specialised variants so the OS shader cache
-// cannot serve them (cold-compile measurements, F3.1).
+// cannot serve them (cold-compile measurements).
 // ---------------------------------------------------------------------------
 
 constexpr u32 LIGHT_DIRECTIONAL_BIT = 1u;
@@ -62,9 +62,9 @@ struct Variant {
 /// descriptor without it keeps its pipeline, its key and its archive entry.
 
 /// `desc` specialised with the feature union of a scene (bit n = MaterialFeature n).
-/// mask == 0 returns `desc` unchanged (byte-identical descriptor and key: scenes without
-/// features request exactly the pre-F15 pipelines).  Any other mask appends constant 22 (an
-/// existing constant 22 is replaced).
+/// mask == 0 returns `desc` unchanged: a scene without features shares the pipelines, keys and
+/// archive entries that know no feature.  Any other mask is constant 22, on the exact-maths kernel
+/// when `desc` has one (inExactModule).
 [[nodiscard]] PipelineDesc withMaterialFeatures(const PipelineDesc& desc, u32 mask);
 /// The visibility resolve kernels of a scene with material features come from the exact-maths copy of the module
 /// (shaders/material_passes_exact.metal, namespace phx_exact): "visibility_resolve" -> "phx_exact::visibility_resolve", likewise the lit
@@ -94,9 +94,8 @@ inline constexpr std::string_view kExactDecalModulePrefix = "phx_exact_decal::";
 /// module.  ANY other name (an already-prefixed name, `phx_exact::material_lighting_guides`, `visibility_adaptive`, `visibility_tile`, a
 /// forward fragment) throws std::logic_error naming it (raster pipelines map through withDecals' indexed-overflow pairs).
 [[nodiscard]] std::string decalModuleKernel(const std::string& name);
-/// `desc` with constant 29 = DECALS_APPLY (an existing constant 29 is replaced in place, the order of the other constants is kept) and
-/// its functions mapped into the decal module: a single kernel through decalModuleKernel; a Render descriptor whose stages are an
-/// indexed-overflow pair (`forward_surface_vs[_vc]` with `forward_surface_[lit_]fs`, `forward_di_receiver_fs`,
+/// `desc` with constant 29 = DECALS_APPLY and its functions mapped into the decal module: a single kernel through decalModuleKernel; a
+/// Render descriptor whose stages are an indexed-overflow pair (`forward_surface_vs[_vc]` with `forward_surface_[lit_]fs`, `forward_di_receiver_fs`,
 /// `forward_di_receiver_guide[_norog]_fs` of the same suffix, no third or linked function) gets BOTH stages prefixed with `phx_decal::`.
 /// Anything else with a second or third function or a linked function throws std::logic_error: a pipeline takes all its functions from
 /// one module (metal-tt cannot relocate private metadata between material modules).  The label is unchanged.

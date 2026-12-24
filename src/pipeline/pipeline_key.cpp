@@ -8,16 +8,16 @@ namespace phosphor::pipe {
 
 // Canonical format (STABLE: changing it invalidates every harvested key):
 //   <kind>|<function0>|<function1>|<constants>|<outputs>[|icb][|linked=<n>:<name>...][|ib<N>]
-//   kind       "R" (render) or "C" (compute)
-// F6.3 mesh pipelines (no existing key changes):
-//   M|<object>|<mesh>|<fragment>|<constants>|<outputs>|mesh=<ot>,<mt>,<payload>,<groups>[|icb]
+//   kind       "R" (render), "C" (compute) or "T" (tile); a mesh pipeline adds its third function and its limits:
+//   M|<object>|<mesh>|<fragment>|<constants>|<outputs>|mesh=<ot>,<mt>,<payload>,<groups>[|icb][|linked=<n>:<name>...][|ib<N>]
 //   constants  comma separated "c<index>:<t>=<value>" in declaration order,
 //              t = b (bool, 0/1) | u (uint, decimal) | i (int, signed decimal)
 //                | f (float, "0x" + 8 hex digits of the bit pattern)
 //   outputs    comma separated, only used attachments:
-//              "o<i>=unspecialized" or "o<i>=<rg::formatName>/<none|over>/<mask hex>"
-// `|ib<N>` is appended at the very end (after |icb and |linked=), only when the descriptor declares an explicit
-// imageblock sample length N != 0, so every existing key and the committed harvest are unchanged.
+//              "o<i>=unspecialized" or "o<i>=<rg::formatName>/<none|over|tmap>/<mask hex>"
+//   linked     per linked function, in order: the length of its name and the name
+//   ib         the explicit imageblock sample length
+// A bracketed suffix is written only when its field is set: the keys of the pipelines without it, and the committed harvest, do not depend on it.
 std::string canonicalString(const PipelineDesc& desc) {
     std::string s;
     s.reserve(96);
@@ -86,15 +86,12 @@ std::string canonicalString(const PipelineDesc& desc) {
                       desc.mesh.payloadBytes, desc.mesh.meshGroups);
         s += buf;
     }
-    // F5.3: only pipelines usable from ICBs carry the suffix, so every other
-    // key (and the committed harvest) is unchanged.
     if (desc.indirectCommandBuffers) s += "|icb";
     if (!desc.linkedFunctions.empty()) {
         s += "|linked=";
         for (const auto& name : desc.linkedFunctions)
             s += std::to_string(name.size()) + ":" + name;
     }
-    // Only pipelines of an explicit-imageblock pass carry the suffix, so every other key is unchanged.
     if (desc.imageblockSampleLength != 0) s += "|ib" + std::to_string(desc.imageblockSampleLength);
     return s;
 }

@@ -7,7 +7,7 @@
 namespace phosphor::pipe {
 
 // ---------------------------------------------------------------------------
-// PipelineKey -- 64-bit hash of a PipelineDesc (F3.2).
+// PipelineKey -- 64-bit hash of a PipelineDesc.
 //
 // The hash covers exactly the fields that select a GPU binary (kind,
 // functions, constants in declaration order, colour outputs) and nothing else

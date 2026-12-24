@@ -31,23 +31,23 @@ class MetalContext;
 class TemporalWorker;
 
 // ---------------------------------------------------------------------------
-// PipelineCache -- Metal 4 pipeline creation off the render thread (F3).
+// PipelineCache -- Metal 4 pipeline creation off the render thread.
 //
 // Every pipeline of the engine is requested here with a portable
 // pipe::PipelineDesc and used through a stable handle.  The render thread
-// never calls the compiler or the archive after startup (O9):
+// never calls the compiler or the archive after startup:
 //
-//   request(desc)  -> new entry -> job on the compile threads (F3.1:
-//                     maximumConcurrentCompilationTaskCount workers, QoS
+//   request(desc)  -> new entry -> job on the compile threads
+//                     (maximumConcurrentCompilationTaskCount workers, QoS
 //                     utility, lower than the render thread's):
-//     1. MTL4Archive lookup of the full descriptor (F3.4) -> final object;
-//     2. on a miss (F3.5, reason recorded) the full compile.  Meanwhile the
+//     1. MTL4Archive lookup of the full descriptor -> final object;
+//     2. on a miss (reason logged) the full compile.  Meanwhile the
 //        renderer draws a new variant with its GENERIC pipeline (same output
-//        state, already final, bit-identical to the pre-F3 forward).  Only
+//        state, already final, the same pixels).  Only
 //        when no generic pipeline with that output state is ready does the
 //        request get a Metal 4 FLEXIBLE fallback: the generic variant
 //        compiled once with an unspecialized output state and specialised
-//        to the real one (newRenderPipelineStateBySpecialization, F3.2).
+//        to the real one (newRenderPipelineStateBySpecialization).
 //        Measured: that path makes the validation layer warn and changes up
 //        to 300k pixels by 1 LSB, so it is the exception, not the rule
 //        (--debug-flexible-pipelines forces it).
@@ -61,7 +61,7 @@ class TemporalWorker;
 // Harvest (--harvest-pipelines): the compiler records every descriptor with a
 // MTL4PipelineDataSetSerializer, written as a .mtl4-json script for metal-tt
 // (the archive is ignored so that every pipeline is really compiled).
-// Hot reload (F3.6): reload(library) recompiles every entry against the new
+// Hot reload: reload(library) recompiles every entry against the new
 // library as a new generation, committed atomically at a frame start.
 // --pipeline-sync (negative control) resolves requests on the render thread.
 // ---------------------------------------------------------------------------
@@ -72,7 +72,7 @@ public:
         std::string archivePath;          // empty: no archive
         std::string harvestPath;          // non-empty: record descriptors
         bool        sync           = false;
-        bool        interactiveQos = false; // negative control (F3.1)
+        bool        interactiveQos = false; // negative control
         bool        fallbackOnly   = false; // debug: never apply final objects
         u32         debugXpcFail   = 0;     // debug: first N compile attempts fail with a synthetic XPC interruption
         bool        specularMs     = false; // --specular-ms: shading pipelines (forward_*, resolve) get SPECULAR_MS = 1 (variants.def)
@@ -136,7 +136,7 @@ public:
     u32 beginFrame();
     /// Count a draw/dispatch that used a fallback object.
     void noteFallbackUse(const char* site = nullptr) { registry_.noteFallbackUse(site); }
-    void setFrame(u64 frame) { registry_.setFrame(frame); } // PipelineRegistry::setFrame (closure attempt 7, WP EXCL)
+    void setFrame(u64 frame) { registry_.setFrame(frame); } // PipelineRegistry::setFrame
     /// Mark the end of startup: from now on compiles the render thread waits
     /// for are reported as render-thread compiles (hitches).
     void startupDone() { startupDone_ = true; }
@@ -148,7 +148,7 @@ public:
     [[nodiscard]] double requestMs() const { return requestMs_; }
     [[nodiscard]] const std::string& archiveStatus() const { return archiveStatus_; }
 
-    // F8: framework compilation shares the utility-QoS workers/compiler.
+    // Framework compilation shares the utility-QoS workers/compiler.
     // The future owns its result; discarding an obsolete request releases it.
     std::future<std::shared_ptr<MTL4FX::TemporalScaler>>
     requestTemporalScaler(MTLFX::TemporalScalerDescriptor *descriptor);
@@ -160,14 +160,14 @@ public:
 
     std::future<std::shared_ptr<TemporalWorker>> requestTemporalWorker(std::shared_ptr<TemporalWorker> worker);
 
-    // --- F3.4 harvest -----------------------------------------------------------
+    // --- harvest ----------------------------------------------------------------
     [[nodiscard]] bool harvesting() const { return serializer_ != nullptr; }
     [[nodiscard]] u32 generation() const { return registry_.generation(); }
     /// Write the recorded descriptors (every compile so far) as a pipelines
     /// script; false on error (logged).
     bool writeHarvest();
 
-    // --- F3.6 hot reload ------------------------------------------------------
+    // --- hot reload -----------------------------------------------------------
     /// Recompile every entry against `library` (retained by the cache) as a
     /// new generation; false if a reload is already pending.
     bool reload(MTL::Library* library);
