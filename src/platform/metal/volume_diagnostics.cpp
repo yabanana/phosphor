@@ -82,8 +82,8 @@ struct VolumeDiagnostics::Impl {
             [this,kind](PassContext& ctx){auto& s=slots[slot];auto* t=s.stampTables[kind];t->setAddress(s.atmosphereAddress,0);t->setAddress(s.stampAddress[kind],17);t->setAddress((kind==2?skyProduced[view]:globalProduced)->gpuAddress(),18);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,stamp,t,1);});}
     void homogeneous(rg::PassContext& ctx,MTL::Buffer* cells,MTL::GPUAddress fogAddress){auto& s=slots[slot];auto* t=s.fixtureTable;t->setAddress(fogAddress,0);t->setAddress(cells->gpuAddress(),1);t->setAddress(s.diagnosticAddress,17);
         auto* e=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());e->setComputePipelineState(p.compute(fixture));e->setArgumentTable(t);e->dispatchThreads(MTL::Size::Make(params.fogX,params.fogY,params.fogZ),MTL::Size::Make(4,4,4));}
-    void foreign(rg::RenderGraph& g,rg::BufferRef& history,MTL::Buffer* buffer,u32 count,bool cloud){if(!capture||config.corruption!=VOLUME_CORRUPT_HISTORY)return;using namespace rg;
-        (void)buffer;const BufferRef input=history;
+    void foreign(rg::RenderGraph& g,rg::BufferRef& history,u32 count,bool cloud){using namespace rg;
+        const BufferRef input=history;
         g.addPass(cloud?"Negative actual foreign cloud history":"Negative actual foreign fog history",PassType::Compute,[&](PassBuilder& b){b.read(history,Usage::ShaderRead,StageDispatch);history=b.write(history,Usage::ShaderWrite,StageDispatch);},
             [this,input,count,cloud](PassContext& ctx){auto& s=slots[slot];auto diag=s.expected.diagnostics;if(cloud)diag.fogIndices[0]=count;
                 auto* t=s.foreignTables[cloud?1:0];t->setAddress(lighting::upload(c,diag),17);t->setAddress(static_cast<MTL::Buffer*>(ctx.buffer(input))->gpuAddress(),18);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,cloud?foreignCloud:foreignFog,t,count);});}
@@ -150,7 +150,7 @@ void VolumeDiagnostics::temporalState(const DayNightState& clock,bool frozen,boo
 void VolumeDiagnostics::beginGraph(rg::RenderGraph& g){impl_->begin(g);}
 void VolumeDiagnostics::stamp(rg::RenderGraph& g,rg::TextureRef t,u32 kind){impl_->stampProducer(g,t,kind);}
 void VolumeDiagnostics::homogeneous(rg::PassContext& c,MTL::Buffer* b,MTL::GPUAddress p){impl_->homogeneous(c,b,p);}
-void VolumeDiagnostics::foreignHistory(rg::RenderGraph& g,rg::BufferRef& r,MTL::Buffer* p,u32 count,bool cloud){impl_->foreign(g,r,p,count,cloud);}
+void VolumeDiagnostics::foreignHistory(rg::RenderGraph& g,rg::BufferRef& r,MTL::Buffer*,u32 count,bool cloud){impl_->foreign(g,r,count,cloud);}
 void VolumeDiagnostics::collect(rg::RenderGraph& g,const Sources& s){impl_->collect(g,s);}
 void VolumeDiagnostics::bindFrame(MetalGraphExecutor& e){e.bindBuffer(impl_->globalRef,impl_->globalProduced);e.bindBuffer(impl_->skyRef,impl_->skyProduced[impl_->view]);if(impl_->samplesRef.valid())e.bindBuffer(impl_->samplesRef,impl_->slots[impl_->slot].samples);
     if(impl_->applyRef.valid())e.bindBuffer(impl_->applyRef,impl_->slots[impl_->slot].applySamples);}
