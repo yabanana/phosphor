@@ -280,7 +280,7 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: MeshRenderer awaits the visibility alp
                                   [&](bool, bool) { ++logged; });
         };
         CHECK(everyRequestAwaited(run) == 1u);
-        CHECK(logged == 2u); // one request per run (the all-final run and the one missing run)
+        CHECK(logged == 3u); // one request per run: the pipeline final, compiling, broken
         CHECK(everySelected(readyRun(run))); // review round 2 (D2)
         const pipe::PipelineDesc raster = rasterDesc("visibility_mesh", k.fs);
         CHECK(readyRun(run).requested(k.vc ? pipe::forward::withVertexColor(raster) : raster));
