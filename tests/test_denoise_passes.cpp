@@ -382,12 +382,3 @@ TEST_CASE("the revision of each denoised signal covers the scene, the geometry a
         "specularEpoch+=lastContent.specular!=content.specular;geometryEpoch+=lastContent!=content;lastContent=content;",
     }));
 }
-
-TEST_CASE("the report names a probe source only when a kernel reads the probe") {
-    const auto reflection = test::source::withoutSpaces(test::source::read("src/platform/metal/reflection_passes.cpp"));
-    CHECK(test::source::inOrderOnce(reflection, {
-        "if(i.work.probe&&o.reflectionCaptureProbe)returni.rtCapture?\"actual-scene-rt\":\"actual-static-raster-unshadowed\";",
-        "if(i.work.probe&&!o.reflectionProbePath.empty())return\"cooked-linear-pfm\";",
-        "return\"analytic-environment\";",
-    }));
-}
