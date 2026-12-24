@@ -80,9 +80,9 @@ class Rig final : rg::PassContext {
         if (key != built_) build(key);
         passes->bindFrame(executor_);
         for (const auto ref : {scene_.data, direct_.lightsInGraph, direct_.emittersInGraph, gi_.resources.stateRef}) executor_.bindBuffer(ref, &input_);
-        for (const auto& pass : graph_.passes()) {
-            pass_ = &pass;
-            pass.execute(*this);
+        for (const u32 pass : order_) {
+            pass_ = &graph_.passes()[pass];
+            pass_->execute(*this);
         }
         context_.event.value = ++frame.index;
         context_.uploads.clear();
@@ -106,8 +106,16 @@ class Rig final : rg::PassContext {
         gi_.resources.stateRef   = buffer("probe states");
         gi_.resources.irradiance = image("probe irradiance");
         gi_.resources.moments    = image("probe moments");
-        (void)passes->addToGraph(graph_, image("scene radiance"), image("scene depth"));
-        REQUIRE(graph_.errors().empty());
+        const rg::TextureRef composed = passes->addToGraph(graph_, image("scene radiance"), image("scene depth"));
+        const auto present = [&](rg::PassBuilder& b) {
+            b.read(composed, rg::Usage::ShaderRead, rg::StageDispatch);
+            b.setSideEffect();
+        };
+        graph_.addPass("present", rg::PassType::Compute, present, [](rg::PassContext&) {});
+        const rg::CompiledGraph compiled = rg::compile(graph_);
+        REQUIRE(compiled.ok);
+        order_ = compiled.order;
+        CHECK(order_.size() == graph_.passes().size()); // what a pass writes is read, or kept for later frames
     }
     void dispatch(const std::string& kernel, const MTL4::ArgumentTable& t, MTL::Size threads) {
         if (kernel == "atmosphere_transmittance" || kernel == "atmosphere_multiscattering" || kernel == "atmosphere_sky_view") {
@@ -173,6 +181,7 @@ class Rig final : rg::PassContext {
     mutable std::map<u32, MTL::Texture> images_; // that no pass of the volumes owns
     MTL::Buffer                         input_{std::vector<unsigned char>(64)};
     rg::RenderGraph                     graph_;
+    std::vector<u32>                    order_;
     const rg::PassNode*                 pass_ = nullptr; // the one being run
     MetalGraphExecutor                  executor_;
     std::array<u64, 5>                  built_{};
