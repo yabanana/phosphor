@@ -171,8 +171,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     }
     settings_.vsync = options_.vsync;
     settings_.debugMode = static_cast<int>(options_.debugMode);
-    overlayMode_ = options_.overlay;
-    settings_.overlay = static_cast<int>(overlayMode_);
+    settings_.overlay = static_cast<int>(options_.overlay);
 
     // F16-B0: --debug-shader-log needs the separately built diagnostic library;
     // fail before any window or Metal context exists (the throw is logged as
@@ -1714,7 +1713,7 @@ bool Engine::frame(float dt) {
             rtVisibility_->prepareFrame(frame.slot, renderWidth, renderHeight, constants);
     }
     prepareF16ParticleCollision(constants, renderWidth, renderHeight); // F16 ticket 34: the jittered view-projection and the active region of the depth collision
-    overlays_->prepareFrame(overlayMode_, constants.lightCount, width, height);
+    overlays_->prepareFrame(overlay(), constants.lightCount, width, height);
     if (f16ParticleLightingWanted()) prepareF16ParticleLighting(declaredEnvironment(atmosphere_.get(), options_)); // F16 ticket 35a: the step constants' lighting words; 35b: evaluated only with a lit emitter
     prepareF16Particles(frame.slot, frame.index); // F16 ticket 31a
     if(captures_->linearNeedsFinalPipelines())pipelines_->waitAllFinal();
@@ -1788,11 +1787,10 @@ bool Engine::frame(float dt) {
         recorder_.frameFlags |= FrameFallbackDraw;
     const Clock::time_point s4 = Clock::now();
 
-    if (mesh_ && overlayMode_ != OverlayMode::None && overlayMode_ != OverlayMode::Timings) {
+    if (mesh_ && overlay() != OverlayMode::None && overlay() != OverlayMode::Timings) {
         // F4.7 scene overlays redraw with the indexed path: not in the mesh path.
-        LOG_WARN("Overlay %s is not available with --geometry-path mesh (use --debug-view)", overlayName(overlayMode_));
-        overlayMode_      = OverlayMode::None;
-        settings_.overlay = static_cast<int>(overlayMode_);
+        LOG_WARN("Overlay %s is not available with --geometry-path mesh (use --debug-view)", overlayName(overlay()));
+        settings_.overlay = static_cast<int>(OverlayMode::None);
     }
     prepareF16Glass(renderWidth, renderHeight); // F16 tickets 23b / 23: the depth copy's consumers, presence and check frame, the pyramid's request and presence, before the key reads their versions
     prepareF16Transparency(transparent, toggled, renderWidth, renderHeight, temporal.mipBias);
@@ -1801,7 +1799,7 @@ bool Engine::frame(float dt) {
     const GraphKey key{
         .width                 = width,
         .height                = height,
-        .overlay               = overlayMode_,
+        .overlay               = overlay(),
         .sceneBuffers          = renderer_->buffers().version(),
         .meshletBuffers        = mesh_ ? mesh_->version() : 0,
         .outputFormat          = target->pixelFormat() == MTL::PixelFormatRGBA16Float ? rg::Format::RGBA16Float
@@ -2005,14 +2003,13 @@ void Engine::drawUi() {
     info.gpuMs       = context_->lastGpuMs();
     UIPanels::drawPerformancePanel(*frameStats_, info);
     {
-        const DebugOverlays::Legend legend = DebugOverlays::legend(overlayMode_);
+        const DebugOverlays::Legend legend = DebugOverlays::legend(overlay());
         settings_.overlayQuantity = legend.quantity;
         settings_.overlayMax      = legend.maxValue;
         settings_.overlayLog      = legend.logScale;
         settings_.overlayNote     = legend.note;
     }
     UIPanels::drawRenderPanel(settings_);
-    overlayMode_ = static_cast<OverlayMode>(settings_.overlay);
     fillMemoryInfo();
     UIPanels::drawMemoryPanel(memoryInfo_);
     PipelinePanelInfo pipelineInfo;
@@ -2046,7 +2043,7 @@ void Engine::drawUi() {
     }
     UIPanels::drawPassTimingsPanel(timestamps_ ? &recorder_.passTimings() : nullptr, context_->lastGpuMs(),
                                    options_.gpuTimingUnfused);
-    if (overlayMode_ == OverlayMode::Timings) UIPanels::drawTimingsOverlay(timestamps_ ? &recorder_.passTimings() : nullptr);
+    if (overlay() == OverlayMode::Timings) UIPanels::drawTimingsOverlay(timestamps_ ? &recorder_.passTimings() : nullptr);
 
     ImGui::Render();
 }
@@ -2235,7 +2232,7 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
 
     captures_->addReferenceToGraph(frameGraph_);
 
-    if (!scenario_ && !mesh_) color = overlays_->addToGraph(frameGraph_, color, width, height, overlayMode_, *renderer_);
+    if (!scenario_ && !mesh_) color = overlays_->addToGraph(frameGraph_, color, width, height, overlay(), *renderer_);
 
     if (rt_ && rt_->active() && options_.debugView == MeshletDebugView::RT)
         color = rt_->addDebugPresent(frameGraph_, color, graphKey_.outputFormat);

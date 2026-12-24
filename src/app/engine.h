@@ -428,12 +428,13 @@ private:
     GraphKey        graphKey_{};
     GraphReport     graphReport_;                 // OPT-1: how the graph was compiled
     std::vector<rg::GraphPlan> graphPlans_;       // --graph-opt plan
-    OverlayMode     overlayMode_ = OverlayMode::None; // --overlay, changed from the Rendering panel
     rg::TextureRef  drawableRef_;
 
     MemoryPanelInfo memoryInfo_; // reused every frame (keeps vector capacity)
     std::vector<GpuMemory::HeapStats> heapStatsScratch_;
     RenderSettings settings_;
+    /// --overlay, changed from the Rendering panel.
+    [[nodiscard]] OverlayMode overlay() const { return static_cast<OverlayMode>(settings_.overlay); }
     bool           orbitMode_ = false;
     bool           running_   = true;
     int            exitCode_  = 0;
