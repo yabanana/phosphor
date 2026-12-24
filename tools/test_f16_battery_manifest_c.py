@@ -317,6 +317,13 @@ class ManifestCTests(unittest.TestCase):
         self.assertEqual(by_id["19b.c1"]["phase"], "pre")
         self.assertIn("{STEP of 22.19b.c11.api}/lit-shadow-alpha1@rt@overflow/report.json", by_id["19b.c12"]["argv"])
 
+    def test_every_tool_a_step_starts_exists(self):
+        for path in sorted(MANIFEST.glob("*.json")):
+            for entry in json.loads(path.read_text(encoding="utf-8")).get("steps", []):
+                started = [*entry.get("argv", []), *entry.get("run", {}).get("argv", []), entry.get("check", {}).get("process_set", "")]
+                tools = re.findall(r"(?<![\w/.-])tools/[\w./-]*\w", " ".join(started))
+                self.assertEqual([tool for tool in tools if not (REPO / tool).exists()], [], entry["id"])
+
     def test_m9_derived_argv_and_variant_only_keys(self):
         self.assertEqual([case for case in f16_clip_check.DECAL_CASES if case[0] == "decal-custom"], [DERIVED["42b.d"]])
         entries = load_entries()
