@@ -437,7 +437,8 @@ struct AccelerationStructures::Impl {
             const auto& record = ledger.mesh(mesh);
             const auto kind = record.due;
             // Initial compaction happens in a frame following the build/query.
-            if (kind == RtWorkKind::None || (kind == RtWorkKind::Compact && frame.index < compactEligibleFrame)) continue;
+            const bool early = kind == RtWorkKind::Compact && frame.index < compactEligibleFrame;
+            if (kind == RtWorkKind::None || early) continue;
             const auto& sizes = blases[mesh].sizes;
             Maintenance job{.mesh = mesh, .kind = kind, .source = resources.at(record.resourceID)};
             if (kind != RtWorkKind::Compact) {
@@ -452,7 +453,8 @@ struct AccelerationStructures::Impl {
                 ++stats.blasRefits;
             } else {
                 const bool compact = kind == RtWorkKind::Compact;
-                job.destination = context.memory().newAccelerationStructure(compact ? record.compactBytes : record.bytes, kCategory,
+                const u64 bytes = compact ? record.compactBytes : record.bytes;
+                job.destination = context.memory().newAccelerationStructure(bytes, kCategory,
                                                                             compact ? "RT compacted BLAS" : "RT rebuilt BLAS");
                 if (!job.destination) throw std::runtime_error("RT maintenance destination missing");
                 const u64 id = resourceID(job.destination);
