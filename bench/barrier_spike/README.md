@@ -38,7 +38,7 @@ The visibility option defaults to `VisibilityOptionDevice`; `alias` =
 ## Method
 
 Each case runs 20 independent repetitions (own resources), in one command
-buffer except for `frame_*`.  The producer is slow on purpose (a
+buffer except for `frame_*` and `commits_*`.  The producer is slow on purpose (a
 3000-iteration dependent ALU loop per element over 4M elements or a
 2048x2048 target, about 9 ms per producer); its value is `val(i, salt)` (non-zero, exact in float32), unknowable to the
 compiler because the loop result is masked with a run-time zero.  Consumers
@@ -64,11 +64,12 @@ turn) that holds the only barrier over unrelated work; the consumer, with no
 barrier of its own, is the next encoder of commit 2, or of commit 3 in the
 `_commit` variants.
 
-`commits[_<granularity>_<where>]_<first>_<order>[_carried]` orders the work of two commits.  Commit 1 draws a slow
+`commits[_<granularity>_<where>]_<first>_<order>[_<place>]` orders the work of two commits.  Commit 1 draws a slow
 fullscreen triangle and then does the first work, a dispatch or a copy; commit 2 does a dispatch.  The barrier opens the
-encoder of that dispatch or, with `_carried`, an encoder of unrelated work before it.  `<granularity>_<where>` writes a
-Relaxed or Precise timestamp at the end of the encoder of the first work (`first`), of the encoder that holds the
-barrier (`barrier`), or of the two (`both`), as the GPU timing of the engine does.
+encoder of that dispatch; with `_middle` it follows unrelated work in that encoder; with `_carried` it opens an encoder
+of unrelated work before that one.  `<granularity>_<where>` writes a Relaxed or Precise timestamp at the end of the
+encoder of the first work (`first`) or after each work of the encoder that holds the barrier (`barrier`), as the GPU
+timing of the engine does.
 
 Caveats when reading the table:
 
@@ -86,7 +87,7 @@ Caveats when reading the table:
 Two full runs of `run_all.sh` were made; the wrong-repetition counts of the
 correct-barrier variants and all validation messages are identical between
 them.  Only the racy `none` counts differ (`blit_to_fragment none`,
-`cost_queue none`, `cost_render none`).  Run A:
+`cost_queue none`, `cost_render none`).  The rows of 2026-12-24 come from one run.  Run A:
 
 | case | variant | validation messages | wrong reps (validation) | wrong reps (no validation) | GPU ms |
 |---|---|---|---|---|---|
@@ -230,29 +231,24 @@ them.  Only the racy `none` counts differ (`blit_to_fragment none`,
 
 ### Timestamps and ResourceAlias (`commits_*`)
 
-Wrong repetitions of 20, with validation and without; no case prints a validation message.  Without a timestamp, with a
-Relaxed one anywhere, and with a Precise one only in the encoder of the first work, every barrier gives 0 in all 32
-cases.  `none` is wrong in at least 2 of 20 in each of the 48 cases without validation, so every case can fail.  With a
-Precise timestamp in the encoder that holds the barrier:
+Wrong repetitions of 20, with validation and without; no case prints a validation message.  In the 36 cases without a
+Precise timestamp in the encoder of the barrier every barrier gives 0, and `none` is wrong at least once without
+validation.  The other 12:
 
 | case | none | q_all_all | q_all_all_alias | q_all_all_both | q_all_all_split |
 |---|---|---|---|---|---|
-| commits_precise_barrier_dispatch_read_after_write | 10, 20 | 0, 0 | 12, 13 | 14, 12 | 0, 0 |
-| commits_precise_barrier_dispatch_read_after_write_carried | 1, 2 | 0, 0 | 17, 20 | 20, 20 | 0, 0 |
-| commits_precise_barrier_dispatch_write_after_read | 8, 17 | 0, 0 | 0, 4 | 0, 2 | 0, 0 |
-| commits_precise_barrier_dispatch_write_after_read_carried | 0, 8 | 0, 0 | 14, 14 | 9, 19 | 0, 0 |
-| commits_precise_barrier_copy_read_after_write | 2, 20 | 0, 0 | 0, 20 | 0, 19 | 0, 0 |
-| commits_precise_barrier_copy_read_after_write_carried | 0, 5 | 0, 0 | 1, 20 | 7, 20 | 0, 0 |
-| commits_precise_barrier_copy_write_after_read | 1, 12 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
-| commits_precise_barrier_copy_write_after_read_carried | 1, 2 | 0, 0 | 2, 11 | 3, 12 | 0, 0 |
-| commits_precise_both_dispatch_read_after_write | 6, 20 | 0, 0 | 2, 14 | 10, 16 | 0, 0 |
-| commits_precise_both_dispatch_read_after_write_carried | 7, 8 | 0, 0 | 13, 20 | 14, 20 | 0, 0 |
-| commits_precise_both_dispatch_write_after_read | 7, 18 | 0, 0 | 1, 1 | 2, 3 | 0, 0 |
-| commits_precise_both_dispatch_write_after_read_carried | 4, 9 | 0, 0 | 11, 19 | 14, 20 | 0, 0 |
-| commits_precise_both_copy_read_after_write | 3, 20 | 0, 0 | 0, 19 | 0, 19 | 0, 0 |
-| commits_precise_both_copy_read_after_write_carried | 1, 7 | 0, 0 | 9, 20 | 8, 20 | 0, 0 |
-| commits_precise_both_copy_write_after_read | 0, 14 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
-| commits_precise_both_copy_write_after_read_carried | 0, 2 | 0, 0 | 3, 10 | 0, 8 | 0, 0 |
+| commits_precise_barrier_dispatch_read_after_write | 15, 20 | 0, 0 | 12, 13 | 12, 14 | 0, 0 |
+| commits_precise_barrier_dispatch_read_after_write_middle | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+| commits_precise_barrier_dispatch_read_after_write_carried | 0, 2 | 0, 0 | 20, 20 | 17, 20 | 0, 0 |
+| commits_precise_barrier_dispatch_write_after_read | 7, 18 | 0, 0 | 6, 2 | 4, 4 | 0, 0 |
+| commits_precise_barrier_dispatch_write_after_read_middle | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+| commits_precise_barrier_dispatch_write_after_read_carried | 1, 3 | 0, 0 | 9, 17 | 12, 17 | 0, 0 |
+| commits_precise_barrier_copy_read_after_write | 3, 20 | 0, 0 | 0, 18 | 0, 20 | 0, 0 |
+| commits_precise_barrier_copy_read_after_write_middle | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+| commits_precise_barrier_copy_read_after_write_carried | 0, 1 | 0, 0 | 3, 20 | 3, 20 | 0, 0 |
+| commits_precise_barrier_copy_write_after_read | 2, 6 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+| commits_precise_barrier_copy_write_after_read_middle | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+| commits_precise_barrier_copy_write_after_read_carried | 1, 3 | 0, 0 | 2, 10 | 0, 11 | 0, 0 |
 
 ## Findings
 
@@ -299,16 +295,16 @@ Effect on hazards (no validation, the table's last-but-one column):
   even `VisibilityOptionNone` all gave 0/20 wrong here, so the option did not
   change the outcome on this device (keep ResourceAlias for correctness on
   other hardware; this run cannot show its effect).
-* **ResourceAlias undoes a queue barrier whose encoder ends with a Precise timestamp** (`commits_precise_barrier_*`).
-  Such a barrier, with ResourceAlias alone or with Device, may not wait for the work before it; Device alone waits, and
-  so does Device followed by a barrier with ResourceAlias alone.  A timestamp in the encoder of the earlier work changes
-  nothing.  The SDK header describes the option as a cache flush and names no such limit.  Measured for All -> All, with a
-  dispatch or a copy before and a dispatch after; narrower stages and render encoders, whose timestamps are Relaxed in
-  the engine, are covered only by the image cases.  Two encoders of one commit behave the same (scratch run without
-  `commitAndContinue`: `q_all_all_both` wrong in up to 10 of 20, `q_all_all_split` in none).  The executor never puts
-  the two options in one barrier.  A zero in the table is not a proof of order: "dispatch after a copy that reads" hardly
-  fails here, yet in the engine the scene update of a frame overtook the copy that read the scene buffers in the frame
-  before (`decal-attached-orphan`, reference export of frame 59).
+* **ResourceAlias undoes a queue barrier whose encoder writes a Precise timestamp** (`commits_precise_barrier_*`).
+  Such a barrier at the head of its encoder, with ResourceAlias alone or with Device, may not wait for the work before it;
+  Device alone waits, and so does Device followed by a barrier with ResourceAlias alone.  A timestamp in the encoder of
+  the earlier work changes nothing.  In the middle of an encoder the `none` of the four cases is right too: they prove no
+  barrier.  The SDK header describes the option as a cache flush and names no such limit.  Measured for All -> All in a
+  compute encoder; narrower stages are covered only by the image cases, and so are render encoders, whose timestamps are
+  Relaxed in the engine.  The executor never puts the two options in one barrier.  A zero in the table is not a proof of
+  order: with the barrier at the head of the encoder of the dispatch, "dispatch after a copy that reads" never fails
+  here, yet in the engine the scene update of a frame overtook the copy that read the scene buffers in the frame before
+  (`decal-attached-orphan`, reference export of frame 59: 20 of 20 exports wrong, 0 of 20 with `split`).
 
 Cost (median of runs, GPU time; see caveats):
 

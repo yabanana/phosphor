@@ -104,9 +104,9 @@ void buildQueueSyncs(const RenderGraph& graph, CompiledGraph& compiled);
 /// encoderOfPosition; call after buildQueueSyncs, before buildBarrierPlan.
 void splitEncodersAtQueueSyncs(CompiledGraph& compiled);
 
-/// True when `position` opens the first encoder of its queue in the frame.  The executor puts a queue barrier with
+/// True when `position` opens the first encoder of its queue in the frame.  The executor puts queue barriers with
 /// every stage on both sides there (the `frame_*` cases of the spike): the frame starts after all earlier work of that
-/// queue, whatever an earlier graph or frame left in the same memory.  The barrier is constant and not part of
+/// queue, whatever an earlier graph or frame left in the same memory.  They are constant and not part of
 /// compiled.barriers.
 /// That encoder must record work: the driver drops an empty one, and whether its barriers then still hold was not
 /// measured.

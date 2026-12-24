@@ -975,21 +975,43 @@ Result caseFrame(Rig& r, const Barrier& b, Consumer consumer, bool consumerInNex
     return res;
 }
 
-// 10: two commits.  The first draws a slow triangle and then, in a compute encoder that waits for it, does a dispatch or
-// a copy; the second does a dispatch.  The barrier opens the encoder of that dispatch or, with `carried`, an encoder of
-// unrelated work before it.  `firstStamp` and `barrierStamp` write a timestamp at the end of the encoder of the first
-// work and of the encoder with the barrier, as the GPU timing of the engine does.
+// 10: two commits.  The first draws a slow triangle and then, in a compute encoder that waits for it, does a dispatch
+// or a copy; the second does a dispatch.
 //   read_after_write: the first work fills `buf`, the second reads it.
 //   write_after_read: the first work reads `buf`, the second overwrites it; the first must still see the old values.
-using Stamp = std::optional<MTL4::TimestampGranularity>;
-Result caseCommits(Rig& r, const Barrier& b, bool firstCopies, bool writeAfterRead, bool carried, Stamp firstStamp,
-                   Stamp barrierStamp) {
+struct CommitCase {
+    enum class Place {
+        Opens,   // the barrier opens the encoder of the second work
+        Middle,  // it follows unrelated work (and its timestamp) in that encoder
+        Carried, // it opens an encoder of unrelated work before that one
+    };
+    using Stamp = std::optional<MTL4::TimestampGranularity>;
+    bool  firstCopies = false;
+    bool  writeAfterRead = false;
+    Place place = Place::Opens;
+    Stamp first;   // at the end of the encoder of the first work
+    Stamp barrier; // after each work of the encoder that holds the barrier
+
+    std::string name() const {
+        const auto stamp = [](const Stamp& s, const char* where) {
+            if (!s) return std::string();
+            return std::string(*s == MTL4::TimestampGranularityPrecise ? "_precise_" : "_relaxed_") + where;
+        };
+        return "commits" + stamp(first, "first") + stamp(barrier, "barrier") + (firstCopies ? "_copy" : "_dispatch") +
+               (writeAfterRead ? "_write_after_read" : "_read_after_write") +
+               (place == Place::Middle ? "_middle" : place == Place::Carried ? "_carried" : "");
+    }
+};
+
+Result caseCommits(Rig& r, const Barrier& b, const CommitCase& c) {
+    using Place = CommitCase::Place;
     Result res;
     const u32 reps = g_cfg.reps;
     ParamBlock pb = makeParams(r, reps);
-    MTL4::CounterHeap* stamps = r.timestamps(reps * 2);
+    MTL4::CounterHeap* stamps = r.timestamps(reps * 3);
     MTL::RenderPipelineState* slow = r.render("v_fullscreen", "f_write_color", MTL::PixelFormatR32Float);
     MTL::ComputePipelineState* copy = r.compute("k_copy");
+    MTL::ComputePipelineState* inc = r.compute("k_inc");
     const auto dispatchCopy = [&](MTL4::ComputeCommandEncoder* enc, MTL::Buffer* from, MTL::Buffer* to, u64 prm) {
         MTL4::ArgumentTable* t = r.table(3, 0);
         t->setAddress(from->gpuAddress(), 0);
@@ -1023,34 +1045,34 @@ Result caseCommits(Rig& r, const Barrier& b, bool firstCopies, bool writeAfterRe
         MTL4::ComputeCommandEncoder* ce = r.computeEncoder();
         ce->barrierAfterQueueStages(MTL::StageFragment, MTL::StageDispatch | MTL::StageBlit,
                                     MTL4::VisibilityOptionDevice);
-        MTL::Buffer* from = writeAfterRead ? buf : newer;
-        MTL::Buffer* to = writeAfterRead ? out : buf;
-        if (firstCopies) ce->copyFromBuffer(from, 0, to, 0, kN * 4);
+        MTL::Buffer* from = c.writeAfterRead ? buf : newer;
+        MTL::Buffer* to = c.writeAfterRead ? out : buf;
+        if (c.firstCopies) ce->copyFromBuffer(from, 0, to, 0, kN * 4);
         else dispatchCopy(ce, from, to, prm);
-        if (firstStamp) ce->writeTimestamp(*firstStamp, stamps, k * 2);
+        if (c.first) ce->writeTimestamp(*c.first, stamps, k * 3);
         ce->endEncoding();
         r.commitAndContinue();
 
         ce = r.computeEncoder();
-        barrierBefore(ce, b);
-        if (carried) {
+        if (c.place != Place::Middle) barrierBefore(ce, b);
+        if (c.place != Place::Opens) {
             t = r.table(1, 0);
             t->setAddress(other->gpuAddress(), 0);
-            ce->setComputePipelineState(r.compute("k_inc"));
+            ce->setComputePipelineState(inc);
             ce->setArgumentTable(t);
             ce->dispatchThreads(MTL::Size::Make(1024, 1, 1), kGroup1D);
-        } else {
-            dispatchCopy(ce, writeAfterRead ? newer : buf, writeAfterRead ? buf : out, prm);
+            if (c.barrier) ce->writeTimestamp(*c.barrier, stamps, k * 3 + 1);
         }
-        if (barrierStamp) ce->writeTimestamp(*barrierStamp, stamps, k * 2 + 1);
-        ce->endEncoding();
-        if (carried) {
-            ce = r.computeEncoder();
-            dispatchCopy(ce, writeAfterRead ? newer : buf, writeAfterRead ? buf : out, prm);
+        if (c.place == Place::Middle) barrierBefore(ce, b);
+        if (c.place == Place::Carried) {
             ce->endEncoding();
+            ce = r.computeEncoder();
         }
+        dispatchCopy(ce, c.writeAfterRead ? newer : buf, c.writeAfterRead ? buf : out, prm);
+        if (c.barrier && c.place != Place::Carried) ce->writeTimestamp(*c.barrier, stamps, k * 3 + 2);
+        ce->endEncoding();
         res.gpuMs += r.run();
-        checkBuffer(res, out, writeAfterRead ? oldSalt : newSalt);
+        checkBuffer(res, out, c.writeAfterRead ? oldSalt : newSalt);
     }
     return res;
 }
@@ -1184,19 +1206,20 @@ std::vector<CaseDef> makeCases() {
                          // parseBarrier ignores the _commit suffix.
                          return caseFrame(r, parseBarrier(v), consumer, v.ends_with("_commit"));
                      }, false});
-    const Stamp relaxed = MTL4::TimestampGranularityRelaxed, precise = MTL4::TimestampGranularityPrecise;
-    struct Stamps { const char* suffix; Stamp first, barrier; };
-    for (const Stamps& s : {Stamps{"", {}, {}}, Stamps{"_relaxed_first", relaxed, {}}, Stamps{"_precise_first", precise, {}},
-                            Stamps{"_relaxed_barrier", {}, relaxed}, Stamps{"_precise_barrier", {}, precise}, Stamps{"_precise_both", precise, precise}})
+    using Place = CommitCase::Place;
+    for (const CommitCase& proto : {CommitCase{}, CommitCase{.first = MTL4::TimestampGranularityPrecise},
+                             CommitCase{.barrier = MTL4::TimestampGranularityRelaxed},
+                             CommitCase{.barrier = MTL4::TimestampGranularityPrecise}})
         for (const bool firstCopies : {false, true})
             for (const bool writeAfterRead : {false, true})
-                for (const bool carried : {false, true})
-                    c.push_back({std::string("commits") + s.suffix + (firstCopies ? "_copy" : "_dispatch") +
-                                     (writeAfterRead ? "_write_after_read" : "_read_after_write") + (carried ? "_carried" : ""),
+                for (const Place place : {Place::Opens, Place::Middle, Place::Carried}) {
+                    const CommitCase commit{firstCopies, writeAfterRead, place, proto.first, proto.barrier};
+                    c.push_back({commit.name(),
                                  {"none", "q_all_all", "q_all_all_alias", "q_all_all_both", "q_all_all_split"},
-                                 [=](Rig& r, const std::string& v) {
-                                     return caseCommits(r, parseBarrier(v), firstCopies, writeAfterRead, carried, s.first, s.barrier);
+                                 [commit](Rig& r, const std::string& v) {
+                                     return caseCommits(r, parseBarrier(v), commit);
                                  }, false});
+                }
     c.push_back({"legality",
                  {"render_q_dispatch_vertex", "render_q_dispatch_fragment", "render_q_dispatch_tile",
                   "render_q_dispatch_dispatch", "render_q_dispatch_blit", "render_q_dispatch_object",

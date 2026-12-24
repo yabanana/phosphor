@@ -467,8 +467,8 @@ void MetalGraphExecutor::bindAccelerationStructure(rg::AccelerationStructureRef 
 }
 
 void MetalGraphExecutor::encodeBarriers(MTL4::CommandEncoder* encoder, u32 position) const {
-    // ResourceAlias goes in a barrier of its own: a queue barrier that carries it may not wait when its encoder writes a
-    // Precise timestamp, as the GPU timing does in an encoder of several passes (barrier_spike, commits_precise_barrier_*).
+    // ResourceAlias goes in a barrier of its own: a queue barrier that carries it may not wait when its encoder writes
+    // a Precise timestamp, as the GPU timing does in an encoder of several passes (barrier_spike, commits_*).
     const auto order = [encoder](rg::BarrierScope scope, MTL::Stages after, MTL::Stages before,
                                  MTL4::VisibilityOptions visibility) {
         if (scope == rg::BarrierScope::Encoder) {
