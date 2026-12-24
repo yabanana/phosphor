@@ -577,7 +577,6 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
             }
         }
     }
-    c.memoryless.assign(resources.size(), false);
     c.ok = true;
     return c;
 }
@@ -586,12 +585,11 @@ CompiledGraph compile(const RenderGraph& graph, const CompileOptions& options) {
     CompiledGraph c = compileOrder(graph, options.order);
     if (!c.ok) return c;
     buildRenderGroups(graph, c, options.fuseRasterPasses);
-    if (!c.ok) return c;
-    if (options.sizer) c.aliasing = planAliasing(graph, c, *options.sizer, options.alias, options.aliasPolicy);
-    // Queue syncs first: their positions become encoder boundaries, which
-    // decide the scope of the barriers.
+    // Queue syncs before encoders: their positions are encoder boundaries,
+    // which decide the scope of the barriers.
     buildQueueSyncs(graph, c);
-    splitEncodersAtQueueSyncs(c);
+    buildEncoders(graph, c);
+    if (options.sizer) c.aliasing = planAliasing(graph, c, *options.sizer, options.alias, options.aliasPolicy);
     buildBarrierPlan(graph, c, options.barrierPolicy);
     if (options.lint != LintMode::Off) {
         for (const LintFinding& f : lintGraph(graph, c)) {

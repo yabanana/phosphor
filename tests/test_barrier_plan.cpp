@@ -1,3 +1,4 @@
+#include "rendergraph/aliasing.h"
 #include "rendergraph/barrier_plan.h"
 #include "rendergraph/optimizer/optimizer.h"
 #include "rendergraph/render_graph.h"
@@ -23,41 +24,16 @@ struct EncSpec {
     u32      last;
 };
 
-// Hand-built F2.4 output: one encoder per spec; raster encoders get one
-// render group each.
-void assignEncoders(const RenderGraph& graph, CompiledGraph& c, const std::vector<EncSpec>& specs) {
-    const size_t n = c.order.size();
-    c.encoders.clear();
-    c.renderGroups.clear();
-    c.encoderOfPosition.assign(n, ~0u);
-    c.groupOfPosition.assign(n, ~0u);
-    for (const EncSpec& s : specs) {
-        EncoderPlan e;
-        e.type          = s.type;
-        e.queue         = graph.passes()[c.order[s.first]].queue;
-        e.firstPosition = s.first;
-        e.lastPosition  = s.last;
-        if (s.type == PassType::Raster) {
-            RenderGroup g;
-            g.firstPosition = s.first;
-            g.lastPosition  = s.last;
-            e.renderGroup   = static_cast<u32>(c.renderGroups.size());
-            c.renderGroups.push_back(g);
-        }
-        const u32 index = static_cast<u32>(c.encoders.size());
-        c.encoders.push_back(e);
-        for (u32 p = s.first; p <= s.last; ++p) {
-            c.encoderOfPosition[p] = index;
-            if (s.type == PassType::Raster) c.groupOfPosition[p] = e.renderGroup;
-        }
-    }
-}
-
-CompiledGraph plan(const RenderGraph& graph, const std::vector<EncSpec>& specs) {
-    CompiledGraph c = compileOrder(graph);
+// Compiles `graph`, whose encoders the caller states: they decide the scope of the barriers.
+CompiledGraph plan(const RenderGraph& graph, const std::vector<EncSpec>& encoders, const CompileOptions& options = {}) {
+    CompiledGraph c = compile(graph, options);
     REQUIRE(c.ok);
-    assignEncoders(graph, c, specs);
-    buildBarrierPlan(graph, c);
+    REQUIRE(c.encoders.size() == encoders.size());
+    for (size_t i = 0; i < encoders.size(); ++i) {
+        CHECK(c.encoders[i].type == encoders[i].type);
+        CHECK(c.encoders[i].firstPosition == encoders[i].first);
+        CHECK(c.encoders[i].lastPosition == encoders[i].last);
+    }
     return c;
 }
 
@@ -232,8 +208,8 @@ TEST_CASE("barriers: passes fused in one render group need no barrier") {
         tex = b.writeColor(b.createTexture("tex", colorDesc()), 0, LoadIntent::Clear);
     }, {});
     g.addPass("light", PassType::Raster, [&](PassBuilder& b) {
-        b.read(tex, Usage::ShaderRead, StageFragment);
-        b.writeColor(target, 0, LoadIntent::Clear);
+        b.readColor(tex, 0);
+        b.writeColor(target, 1, LoadIntent::Clear);
     }, {});
     const CompiledGraph c = plan(g, {{PassType::Raster, 0, 1}});
     CHECK(c.dependencies.size() == 1);
@@ -248,18 +224,19 @@ TEST_CASE("barriers: dependencies at one position merge into one barrier") {
         x = b.write(b.createBuffer("x", bufDesc()), Usage::ShaderWrite, StageDispatch);
         y = b.write(b.createBuffer("y", bufDesc()), Usage::ShaderWrite, StageBlit);
     }, {});
-    g.addPass("b", PassType::Compute, [&](PassBuilder& b) {
-        b.read(y, Usage::ShaderRead, StageDispatch);
-        b.read(x, Usage::ShaderRead, StageDispatch);
+    g.addPass("b", PassType::Raster, [&](PassBuilder& b) {
+        b.read(y, Usage::ShaderRead, StageFragment);
+        b.read(x, Usage::ShaderRead, StageFragment);
+        b.writeColor(b.createTexture("scratch", colorDesc()), 0, LoadIntent::Clear);
         b.setSideEffect();
     }, {});
-    const CompiledGraph c = plan(g, {{PassType::Compute, 0, 0}, {PassType::Compute, 1, 1}});
+    const CompiledGraph c = plan(g, {{PassType::Compute, 0, 0}, {PassType::Raster, 1, 1}});
     REQUIRE(c.barriers.size() == 1);
     REQUIRE(c.barriers[0].barriers.size() == 1);
     const Barrier& b = c.barriers[0].barriers[0];
     CHECK(b.scope == BarrierScope::Queue);
     CHECK(b.afterStages == (StageDispatch | StageBlit));
-    CHECK(b.beforeStages == StageDispatch);
+    CHECK(b.beforeStages == StageFragment);
     CHECK(b.resources == std::vector<u32>{0, 1});
 }
 
@@ -301,14 +278,17 @@ TEST_CASE("barriers: aliased first use gets an aliasing barrier with the union o
     }, {});
     g.addPass("c", PassType::Raster, [&](PassBuilder& b) {
         t2 = b.writeColor(b.createTexture("t2", colorDesc()), 0, LoadIntent::Clear);
+    }, {});
+    g.addPass("d", PassType::Compute, [&](PassBuilder& b) {
+        b.read(t2, Usage::ShaderRead, StageDispatch);
         b.setSideEffect();
     }, {});
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
-    assignEncoders(g, c, {{PassType::Compute, 0, 1}, {PassType::Raster, 2, 2}});
+    const EstimatedSizer sizer;
+    const CompiledGraph  c = plan(g, {{PassType::Compute, 0, 1}, {PassType::Raster, 2, 2}, {PassType::Compute, 3, 3}},
+                                  {.sizer = &sizer});
     // resource ids: out = 0, t1 = 1, t2 = 2
-    c.aliasing.placements = {{1, 0, 1024, false}, {2, 0, 1024, true}};
-    buildBarrierPlan(g, c);
+    REQUIRE(c.aliasing.placements.size() == 2);
+    REQUIRE(rangesIntersect(c.aliasing.placements[0], c.aliasing.placements[1]));
 
     // Position 2: aliasing barrier before the render encoder.
     const PassBarriers* pb = at(c, 2);
@@ -340,12 +320,9 @@ TEST_CASE("barriers: aliasing inside a compute encoder needs no queue barrier") 
         t3 = b.write(b.createBuffer("t3", bufDesc()), Usage::ShaderWrite, StageBlit);
         b.setSideEffect();
     }, {});
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
-    assignEncoders(g, c, {{PassType::Compute, 0, 2}});
-    // resource ids: out = 0, t1 = 1, t3 = 2
-    c.aliasing.placements = {{1, 0, 1024, false}, {2, 0, 1024, true}};
-    buildBarrierPlan(g, c);
+    const EstimatedSizer sizer;
+    const CompiledGraph  c = plan(g, {{PassType::Compute, 0, 2}}, {.sizer = &sizer});
+    REQUIRE(c.aliasing.heapSize == 1024); // t3 reuses the bytes of t1
     const PassBarriers* pb = at(c, 2);
     REQUIRE(pb);
     REQUIRE(pb->barriers.size() == 1); // a queue barrier does not wait for its own encoder
@@ -353,32 +330,6 @@ TEST_CASE("barriers: aliasing inside a compute encoder needs no queue barrier") 
     CHECK(pb->barriers[0].aliasing);
     CHECK(pb->barriers[0].afterStages == StageDispatch);
     CHECK(pb->barriers[0].beforeStages == StageBlit);
-}
-
-TEST_CASE("barriers: a barrier inside a render encoder is an error, even after a stage that Metal accepts") {
-    RenderGraph g;
-    BufferRef  list;
-    TextureRef target = g.importTexture("target", colorDesc(), ImportOutput | ImportPerFrame);
-    g.addPass("write", PassType::Raster, [&](PassBuilder& b) {
-        list = b.write(b.createBuffer("list", bufDesc()), Usage::ShaderWrite, StageVertex);
-        b.writeColor(b.createTexture("other", colorDesc()), 0, LoadIntent::Clear);
-    }, {});
-    g.addPass("read", PassType::Raster, [&](PassBuilder& b) {
-        b.read(list, Usage::ShaderRead, StageFragment);
-        b.writeColor(target, 0, LoadIntent::Clear);
-    }, {});
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
-    // One render encoder that (incorrectly) holds two render groups.
-    c.renderGroups = {RenderGroup{0, 0, 64, 64, 1, {}}, RenderGroup{1, 1, 64, 64, 1, {}}};
-    c.groupOfPosition = {0, 1};
-    c.encoders = {EncoderPlan{PassType::Raster, Queue::Graphics, 0, 1, 0}};
-    c.encoderOfPosition = {0, 0};
-    buildBarrierPlan(g, c);
-    CHECK_FALSE(c.ok);
-    REQUIRE_FALSE(c.errors.empty());
-    CHECK(c.errors[0].find("vertex") != std::string::npos);
-    CHECK(c.barriers.empty());
 }
 
 TEST_CASE("barriers: cross-queue dependencies become queue syncs and no barriers") {
@@ -395,9 +346,8 @@ TEST_CASE("barriers: cross-queue dependencies become queue syncs and no barriers
         b.read(y, Usage::ShaderRead, StageDispatch);
         b.setSideEffect();
     }, {});
-    CompiledGraph c = plan(g, {{PassType::Compute, 0, 0}, {PassType::Compute, 1, 1}, {PassType::Compute, 2, 2}});
+    const CompiledGraph c = plan(g, {{PassType::Compute, 0, 0}, {PassType::Compute, 1, 1}, {PassType::Compute, 2, 2}});
     CHECK(c.barriers.empty());
-    buildQueueSyncs(g, c);
     REQUIRE(c.queueSyncs.size() == 2);
     CHECK(c.queueSyncs[0].signalAfterPosition == 0);
     CHECK(c.queueSyncs[0].waitBeforePosition == 1);
@@ -426,8 +376,8 @@ TEST_CASE("barriers: a consumer waits only for the highest value of the other qu
         b.read(z, Usage::ShaderRead, StageDispatch);
         b.setSideEffect();
     }, {});
-    CompiledGraph c = plan(g, {{PassType::Compute, 0, 0}, {PassType::Compute, 1, 2}, {PassType::Compute, 3, 3}});
-    buildQueueSyncs(g, c);
+    const CompiledGraph c = plan(g, {{PassType::Compute, 0, 0}, {PassType::Compute, 1, 1}, {PassType::Compute, 2, 2},
+                                     {PassType::Compute, 3, 3}});
     REQUIRE(c.queueSyncs.size() == 3);
     CHECK(c.queueSyncs[0].waitBeforePosition == 1);
     CHECK(c.queueSyncs[0].value == 1);
@@ -475,8 +425,7 @@ TEST_CASE("barriers: same-queue dependencies produce no queue sync") {
         b.read(x, Usage::ShaderRead, StageDispatch);
         b.setSideEffect();
     }, {});
-    CompiledGraph c = plan(g, {{PassType::Compute, 0, 1}});
-    buildQueueSyncs(g, c);
+    const CompiledGraph c = plan(g, {{PassType::Compute, 0, 1}});
     CHECK(c.queueSyncs.empty());
 }
 
@@ -580,21 +529,29 @@ TEST_CASE("rf.40.first_on_queue") {
     CHECK_FALSE(firstOnQueue(c, 2));
 }
 
-TEST_CASE("barriers: splitEncodersAtQueueSyncs cuts before waits and after signals only") {
-    CompiledGraph c;
-    c.order = {0, 1, 2, 3, 4};
-    c.encoders = {EncoderPlan{PassType::Compute, Queue::Graphics, 0, 4, ~0u}};
-    c.encoderOfPosition.assign(5, 0);
-    c.queueSyncs = {QueueSync{1, 3, 1}}; // signal after 1, wait before 3 (other queue elsewhere)
-    splitEncodersAtQueueSyncs(c);
-    REQUIRE(c.encoders.size() == 3);
-    CHECK(c.encoders[0].firstPosition == 0);
-    CHECK(c.encoders[0].lastPosition == 1);
-    CHECK(c.encoders[1].firstPosition == 2);
-    CHECK(c.encoders[1].lastPosition == 2);
-    CHECK(c.encoders[2].firstPosition == 3);
-    CHECK(c.encoders[2].lastPosition == 4);
-    CHECK(c.encoderOfPosition == std::vector<u32>{0, 0, 1, 2, 2});
+TEST_CASE("barriers: a compute run ends before a wait and after a signal, and nowhere else") {
+    RenderGraph g;
+    BufferRef   first, last;
+    const auto  compute = [&](const char* name, Queue queue, const RenderGraph::SetupFn& setup) {
+        g.addPass(name, PassType::Compute, queue, [&](PassBuilder& b) {
+            setup(b);
+            b.setSideEffect();
+        }, {});
+    };
+    const auto nothing = [](PassBuilder&) {};
+    compute("async before", Queue::AsyncCompute,
+            [&](PassBuilder& b) { first = b.write(b.createBuffer("first", bufDesc()), Usage::ShaderWrite, StageDispatch); });
+    compute("1", Queue::Graphics, nothing);
+    compute("2 signals", Queue::Graphics,
+            [&](PassBuilder& b) { last = b.write(b.createBuffer("last", bufDesc()), Usage::ShaderWrite, StageDispatch); });
+    compute("3", Queue::Graphics, nothing);
+    compute("4", Queue::Graphics, nothing);
+    compute("5 waits", Queue::Graphics, [&](PassBuilder& b) { b.read(first, Usage::ShaderRead, StageDispatch); });
+    compute("6", Queue::Graphics, nothing);
+    compute("async after", Queue::AsyncCompute, [&](PassBuilder& b) { b.read(last, Usage::ShaderRead, StageDispatch); });
+    const CompiledGraph c = plan(g, {{PassType::Compute, 0, 0}, {PassType::Compute, 1, 2}, {PassType::Compute, 3, 4},
+                                     {PassType::Compute, 5, 6}, {PassType::Compute, 7, 7}});
+    CHECK(c.encoderOfPosition == std::vector<u32>{0, 1, 1, 2, 2, 3, 3, 4});
 }
 
 // ---------------------------------------------------------------------------
@@ -608,23 +565,6 @@ const Barrier* findBarrier(const CompiledGraph& c, u32 position, BarrierScope sc
     if (!pb) return nullptr;
     for (const Barrier& b : pb->barriers) if (b.scope == scope && b.aliasing == aliasing) return &b;
     return nullptr;
-}
-
-struct Pair {
-    CompiledGraph conservative, minimal;
-};
-
-// Plans `g` with the given encoders and aliasing placements under both policies.
-Pair planBoth(const RenderGraph& g, const std::vector<EncSpec>& specs, const std::vector<Placement>& placements) {
-    Pair r;
-    r.conservative = compileOrder(g);
-    REQUIRE(r.conservative.ok);
-    assignEncoders(g, r.conservative, specs);
-    r.conservative.aliasing.placements = placements;
-    r.minimal = r.conservative;
-    buildBarrierPlan(g, r.conservative, BarrierPolicy::Conservative);
-    buildBarrierPlan(g, r.minimal, BarrierPolicy::Minimal);
-    return r;
 }
 
 // Minimal plans no barrier that Conservative does not, and none that waits for more.
@@ -676,21 +616,26 @@ TEST_CASE("barriers minimal: compute to raster alias waits only for the ordered-
     }, {});
     g.addPass("C", PassType::Raster, [&](PassBuilder& b) {
         t2 = b.writeColor(b.createTexture("t2", colorDesc()), 0, LoadIntent::Clear);
+    }, {});
+    g.addPass("D", PassType::Compute, [&](PassBuilder& b) {
+        b.read(t2, Usage::ShaderRead, StageDispatch);
         b.setSideEffect();
     }, {});
-    const std::vector<EncSpec> specs = {{PassType::Compute, 0, 0}, {PassType::Raster, 1, 1}, {PassType::Raster, 2, 2}};
-    // ids: out = 0, t1 = 1, t2 = 2
-    const Pair r = planBoth(g, specs, {{1, 0, 1024, false}, {2, 0, 1024, true}});
-    const Barrier* c = findBarrier(r.conservative, 2, BarrierScope::Queue, true);
-    const Barrier* m = findBarrier(r.minimal, 2, BarrierScope::Queue, true);
+    const std::vector<EncSpec> encoders = {
+        {PassType::Compute, 0, 0}, {PassType::Raster, 1, 1}, {PassType::Raster, 2, 2}, {PassType::Compute, 3, 3}};
+    const EstimatedSizer sizer;
+    const CompiledGraph  conservative = plan(g, encoders, {.sizer = &sizer});
+    const CompiledGraph  minimal      = plan(g, encoders, {.sizer = &sizer, .barrierPolicy = BarrierPolicy::Minimal});
+    const Barrier* c = findBarrier(conservative, 2, BarrierScope::Queue, true);
+    const Barrier* m = findBarrier(minimal, 2, BarrierScope::Queue, true);
     REQUIRE(c);
     REQUIRE(m);
     CHECK(c->afterStages == (StageDispatch | StageFragment));
     CHECK(m->afterStages == StageFragment);
     CHECK(m->beforeStages == c->beforeStages);
     CHECK(m->resources == c->resources);
-    CHECK_FALSE(findBarrier(r.minimal, 0, BarrierScope::Queue, false));
-    CHECK(compareBarriers(r.conservative, r.minimal) == 1);
+    CHECK_FALSE(findBarrier(minimal, 0, BarrierScope::Queue, false));
+    CHECK(compareBarriers(conservative, minimal) == 1);
 }
 
 TEST_CASE("barriers minimal: first uses are planned in the order of the frame, not of the resources") {

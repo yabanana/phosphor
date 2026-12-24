@@ -23,18 +23,13 @@ namespace phosphor::rg {
 // Per attachment of a group (in the group's first-use order):
 //   load  = Clear if the first access clears, Load if it preserves (or is
 //           DepthRead), DontCare if it discards;
-//   store = Store if the version left by the group is read by a live pass
-//           after the group or the resource is ImportOutput, else DontCare.
-// A transient texture whose every access is an attachment access inside a
-// single group, with no Load and no Store, is memoryless.
-//
-// Also builds the encoder plan: every render group is one Raster encoder;
-// runs of consecutive Compute/Blit passes on the same queue share one
-// Compute encoder.
+//   store = Store if a live pass after the group reads what the group left or
+//           the resource is ImportOutput, else DontCare.
+// A transient whose every access is an attachment access inside a single
+// group is memoryless.
 // ---------------------------------------------------------------------------
 
-/// Fills renderGroups, groupOfPosition, memoryless, encoders and
-/// encoderOfPosition of `compiled` (output of compileOrder()).
+/// Fills renderGroups, groupOfPosition and memoryless of `compiled` (output of compileOrder()).
 void buildRenderGroups(const RenderGraph& graph, CompiledGraph& compiled, bool fuse);
 
 /// May raster pass `pass` run after the raster passes `members` in their render group?

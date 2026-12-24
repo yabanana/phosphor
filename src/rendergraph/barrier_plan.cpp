@@ -2,14 +2,14 @@
 #include "rendergraph/aliasing.h"
 
 #include <algorithm>
+#include <iterator>
 #include <map>
+#include <set>
 #include <tuple>
 
 namespace phosphor::rg {
 
 namespace {
-
-constexpr u32 kNone = ~0u;
 
 Stages stagesOf(const std::vector<Access>& accesses, u32 resource) {
     Stages s = StageNone;
@@ -25,7 +25,6 @@ Stages replaceTile(Stages stages, Stages by) {
 } // namespace
 
 void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, BarrierPolicy policy) {
-    compiled.barriers.clear();
     const auto& passes = graph.passes();
 
     // The stages of every access of the pass at `pos` to `resource`.
@@ -46,16 +45,7 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, Barrier
     };
     // The accesses of `to` to `resource` wait for the stages `after` of `from`.
     auto add = [&](u32 from, u32 to, bool aliasing, Stages after, u32 resource) {
-        const Key key = keyOf(from, to, aliasing);
-        if (std::get<BarrierScope>(key) == BarrierScope::Encoder &&
-            compiled.encoders[compiled.encoderOfPosition[to]].type == PassType::Raster) {
-            compiled.errors.push_back("barrier '" + passes[compiled.order[from]].name + "' -> '" +
-                                      passes[compiled.order[to]].name + "' on resource " + std::to_string(resource) +
-                                      ": inside a render encoder, after stages " + stagesName(after));
-            compiled.ok = false;
-            return;
-        }
-        Barrier& b = merged[key];
+        Barrier& b = merged[keyOf(from, to, aliasing)];
         b.afterStages  |= after;
         b.beforeStages |= stagesAt(to, resource);
         b.resources.push_back(resource);
@@ -138,33 +128,37 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, Barrier
 }
 
 void buildQueueSyncs(const RenderGraph& graph, CompiledGraph& compiled) {
-    compiled.queueSyncs.clear();
     const auto& passes = graph.passes();
-
-    struct Edge { u32 signal, wait; Queue producerQueue; };
-    std::vector<Edge> edges;
-    std::vector<u32>  signals;
+    std::set<u32>      signals; // positions
+    std::map<u32, u32> waits;   // position -> the last signal it needs
     for (const Dependency& d : compiled.dependencies) {
         if (passes[d.from].queue == passes[d.to].queue) continue;
         // A render encoder can only signal after it ends and wait before it starts.
         const u32 signal = compiled.groupSpan(compiled.position(d.from)).last;
-        const u32 wait   = compiled.groupSpan(compiled.position(d.to)).first;
-        edges.push_back({signal, wait, passes[d.from].queue});
-        signals.push_back(signal);
+        u32&      needed = waits[compiled.groupSpan(compiled.position(d.to)).first];
+        needed           = std::max(needed, signal);
+        signals.insert(signal);
     }
-    std::sort(signals.begin(), signals.end());
-    signals.erase(std::unique(signals.begin(), signals.end()), signals.end());
+    for (const auto& [wait, signal] : waits) {
+        const auto value = std::distance(signals.begin(), signals.find(signal)) + 1;
+        compiled.queueSyncs.push_back({signal, wait, static_cast<u32>(value)});
+    }
+}
 
-    std::map<std::pair<u32, u8>, QueueSync> best; // (wait position, producer queue) -> highest value
-    for (const Edge& e : edges) {
-        const u32 value = static_cast<u32>(std::lower_bound(signals.begin(), signals.end(), e.signal) - signals.begin()) + 1;
-        QueueSync& s = best[{e.wait, static_cast<u8>(e.producerQueue)}];
-        if (value > s.value) s = QueueSync{e.signal, e.wait, value};
+void buildEncoders(const RenderGraph& graph, CompiledGraph& compiled) {
+    std::vector<bool> cut(compiled.order.size() + 1, false); // a sync falls just before the position
+    for (const QueueSync& s : compiled.queueSyncs) cut[s.waitBeforePosition] = cut[s.signalAfterPosition + 1] = true;
+    for (u32 pos = 0; pos < compiled.order.size(); ++pos) {
+        const PassNode& pass = graph.passes()[compiled.order[pos]];
+        const PassType  type = pass.type == PassType::Blit ? PassType::Compute : pass.type;
+        const auto      continuesRun = [&](const EncoderPlan& e) {
+            return type == PassType::Compute && e.type == type && e.queue == pass.queue && !cut[pos];
+        };
+        const bool joins = compiled.groupSpan(pos).first < pos || (pos > 0 && continuesRun(compiled.encoders.back()));
+        if (!joins) compiled.encoders.push_back({type, pass.queue, pos, pos});
+        compiled.encoders.back().lastPosition = pos;
+        compiled.encoderOfPosition.push_back(static_cast<u32>(compiled.encoders.size() - 1));
     }
-    for (const auto& [key, s] : best) compiled.queueSyncs.push_back(s);
-    std::sort(compiled.queueSyncs.begin(), compiled.queueSyncs.end(), [](const QueueSync& a, const QueueSync& b) {
-        return std::tie(a.waitBeforePosition, a.value) < std::tie(b.waitBeforePosition, b.value);
-    });
 }
 
 bool firstOnQueue(const CompiledGraph& compiled, u32 position) {
@@ -190,46 +184,6 @@ std::string stagesName(Stages stages) {
         s += n.name;
     }
     return s.empty() ? "none" : s;
-}
-
-void splitEncodersAtQueueSyncs(CompiledGraph& compiled) {
-    if (compiled.queueSyncs.empty()) return;
-    const u32 count = static_cast<u32>(compiled.order.size());
-    std::vector<bool> waitBefore(count, false), signalAfter(count, false);
-    for (const QueueSync& q : compiled.queueSyncs) {
-        if (q.waitBeforePosition < count) waitBefore[q.waitBeforePosition] = true;
-        if (q.signalAfterPosition < count) signalAfter[q.signalAfterPosition] = true;
-    }
-    std::vector<EncoderPlan> split;
-    for (const EncoderPlan& e : compiled.encoders) {
-        if (e.type == PassType::Raster) {
-            split.push_back(e);
-            continue;
-        }
-        EncoderPlan run = e;
-        for (u32 pos = e.firstPosition; pos <= e.lastPosition; ++pos) {
-            const bool cutBefore = pos > run.firstPosition && waitBefore[pos];
-            if (cutBefore) {
-                run.lastPosition = pos - 1;
-                split.push_back(run);
-                run.firstPosition = pos;
-            }
-            if (signalAfter[pos] && pos < e.lastPosition) {
-                run.lastPosition = pos;
-                split.push_back(run);
-                run.firstPosition = pos + 1;
-            }
-        }
-        run.lastPosition = e.lastPosition;
-        if (run.firstPosition <= run.lastPosition) split.push_back(run);
-    }
-    compiled.encoders = std::move(split);
-    compiled.encoderOfPosition.assign(count, kNone);
-    for (u32 i = 0; i < compiled.encoders.size(); ++i) {
-        for (u32 pos = compiled.encoders[i].firstPosition; pos <= compiled.encoders[i].lastPosition; ++pos) {
-            compiled.encoderOfPosition[pos] = i;
-        }
-    }
 }
 
 } // namespace phosphor::rg

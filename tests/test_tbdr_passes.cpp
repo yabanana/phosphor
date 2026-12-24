@@ -28,9 +28,8 @@ ClearValue clearColor(float r) {
 }
 
 CompiledGraph build(const RenderGraph& graph, bool fuse = true) {
-    CompiledGraph c = compileOrder(graph);
+    CompiledGraph c = compile(graph, {.fuseRasterPasses = fuse});
     REQUIRE(c.ok);
-    buildRenderGroups(graph, c, fuse);
     return c;
 }
 
@@ -104,7 +103,6 @@ TEST_CASE("tbdr: engine frame fuses Forward and ImGui into one render pass") {
     CHECK(c.groupOfPosition == std::vector<u32>{0, 0});
     REQUIRE(c.encoders.size() == 1);
     CHECK(c.encoders[0].type == PassType::Raster);
-    CHECK(c.encoders[0].renderGroup == 0);
     CHECK(c.encoders[0].firstPosition == 0);
     CHECK(c.encoders[0].lastPosition == 1);
     CHECK(c.encoderOfPosition == std::vector<u32>{0, 0});
@@ -276,7 +274,6 @@ TEST_CASE("tbdr: a compute pass between raster passes separates the groups") {
     CHECK(c.encoders[0].type == PassType::Raster);
     CHECK(c.encoders[1].type == PassType::Compute);
     CHECK(c.encoders[2].type == PassType::Raster);
-    CHECK(c.encoders[2].renderGroup == 1);
     CHECK(c.encoderOfPosition == std::vector<u32>{0, 1, 2});
 }
 

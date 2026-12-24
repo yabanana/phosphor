@@ -75,34 +75,32 @@ namespace phosphor::rg {
 //     geometry stages (Vertex covers everything after it), after -> Fragment.
 //     Tile-shader data flow itself was not measured.
 //   * Inside a render encoder the producer side may only be geometry
-//     stages.  The plan uses none: the executor encodes the barriers of a
-//     render encoder where it opens, so one inside it is an error.
+//     stages.  The plan has none: fused passes share only attachments, and
+//     two transients alive in one render group share no memory.
 //   * Inside a compute encoder only Dispatch/Blit/AccelerationStructure.
 //   * Aliasing barriers keep VisibilityOptionResourceAlias (the API contract
 //     asks for it; no benefit is observable on M5 Max), in a second barrier:
 //     in the same one as Device it can undo the wait.
 // ---------------------------------------------------------------------------
 
-/// Fills compiled.barriers (sorted by position, only positions with at least
-/// one barrier).  Needs renderGroups/encoders (buildRenderGroups) and, for
-/// aliasing barriers, compiled.aliasing.  Adds an error for a barrier inside a
-/// render encoder; the fusion rules and the placements exclude it.
-void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled,
-                      BarrierPolicy policy = BarrierPolicy::Conservative);
+// Stages of compile(), in this order after the render groups; the aliasing
+// plan comes before the barriers.
 
 /// Fills compiled.queueSyncs for dependencies whose passes run on different
 /// queues: one signal per producer position (values increasing with
 /// position, starting at 1), and per consumer position one wait for the
-/// highest value it needs from each other queue.
+/// highest value it needs.
 void buildQueueSyncs(const RenderGraph& graph, CompiledGraph& compiled);
 
-/// Metal 4 synchronises queues only between commits: split every Compute
-/// encoder at the positions where a QueueSync waits (before) or signals
-/// (after), so that each sync point is an encoder boundary the executor can
-/// turn into a submission boundary.  Render groups are already bounded by
-/// their syncs (hoisted to group start/end).  Rebuilds encoders and
-/// encoderOfPosition; call after buildQueueSyncs, before buildBarrierPlan.
-void splitEncodersAtQueueSyncs(CompiledGraph& compiled);
+/// Fills compiled.encoders and encoderOfPosition: a render group, an External
+/// pass, or a run of Compute/Blit passes on one queue.  Metal 4 synchronises
+/// queues only between commits, so a run ends where a QueueSync waits or
+/// signals: the executor turns that boundary into a submission boundary.
+void buildEncoders(const RenderGraph& graph, CompiledGraph& compiled);
+
+/// Fills compiled.barriers (sorted by position, only positions with at least
+/// one barrier).
+void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, BarrierPolicy policy);
 
 /// True when `position` opens the first encoder of its queue in the frame.  The executor puts queue barriers with
 /// every stage on both sides there (the `frame_*` cases of the spike): the frame starts after all earlier work of that

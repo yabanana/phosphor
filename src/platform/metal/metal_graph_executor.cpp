@@ -679,7 +679,7 @@ void MetalGraphExecutor::execute(MetalContext::Frame& frame) {
         MTL4::CommandBuffer* target = async ? asyncCmd : cmd;
 
         if (plan.type == rg::PassType::Raster) {
-            const u32 groupIndex = plan.renderGroup;
+            const u32 groupIndex = compiled_.groupOfPosition[plan.firstPosition];
             if (splitPosition_[groupIndex] != kNone) {
                 cmd = encodeSplitGroup(frame, cmd, groupIndex, splitPosition_[groupIndex]);
             } else {

@@ -193,12 +193,8 @@ void buildRenderGroups(const RenderGraph& graph, CompiledGraph& compiled, bool f
     const std::span<const u32> order(compiled.order);
     const u32                  count    = static_cast<u32>(order.size());
     const auto                 isRaster = [&](u32 pos) { return passes[order[pos]].type == PassType::Raster; };
-    compiled.renderGroups.clear();
-    compiled.encoders.clear();
     compiled.groupOfPosition.assign(count, kNone);
-    compiled.encoderOfPosition.assign(count, kNone);
     compiled.memoryless.assign(graph.resources().size(), false);
-    if (!compiled.ok) return;
 
     // --- Render groups.
     for (u32 first = 0, next = 0; first < count; first = next) {
@@ -221,47 +217,6 @@ void buildRenderGroups(const RenderGraph& graph, CompiledGraph& compiled, bool f
         for (const Access& a : passes[p].accesses()) {
             if (!isAttachment(a.usage)) compiled.memoryless[a.resource] = false;
         }
-    }
-
-    // --- Encoders: a render group is one Raster encoder; consecutive
-    // Compute/Blit positions on the same queue share a Compute encoder.
-    u32 groupsSeen = 0;
-    for (u32 pos = 0; pos < count; ++pos) {
-        const PassNode& pass = passes[compiled.order[pos]];
-        if (pass.type == PassType::Raster) {
-            const u32 g = compiled.groupOfPosition[pos];
-            if (g == groupsSeen) {
-                EncoderPlan e;
-                e.type          = PassType::Raster;
-                e.queue         = Queue::Graphics;
-                e.firstPosition = compiled.renderGroups[g].firstPosition;
-                e.lastPosition  = compiled.renderGroups[g].lastPosition;
-                e.renderGroup   = g;
-                compiled.encoders.push_back(e);
-                ++groupsSeen;
-            }
-        } else if (pass.type == PassType::External) {
-            EncoderPlan e;
-            e.type = PassType::External;
-            e.queue = pass.queue;
-            e.firstPosition = e.lastPosition = pos;
-            compiled.encoders.push_back(e);
-        } else {
-            const bool extend = !compiled.encoders.empty() && compiled.encoders.back().type == PassType::Compute &&
-                                compiled.encoders.back().queue == pass.queue &&
-                                compiled.encoders.back().lastPosition + 1 == pos;
-            if (extend) {
-                compiled.encoders.back().lastPosition = pos;
-            } else {
-                EncoderPlan e;
-                e.type          = PassType::Compute;
-                e.queue         = pass.queue;
-                e.firstPosition = pos;
-                e.lastPosition  = pos;
-                compiled.encoders.push_back(e);
-            }
-        }
-        compiled.encoderOfPosition[pos] = static_cast<u32>(compiled.encoders.size() - 1);
     }
 }
 

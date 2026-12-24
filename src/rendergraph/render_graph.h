@@ -413,7 +413,6 @@ struct EncoderPlan {
     Queue    queue = Queue::Graphics;
     u32 firstPosition = 0;
     u32 lastPosition  = 0;             // inclusive
-    u32 renderGroup   = ~0u;           // index into renderGroups for Raster
 };
 
 // --- F2.3: barriers -----------------------------------------------------
@@ -513,13 +512,13 @@ struct CompiledGraph {
     std::vector<bool> culled;          // per pass
     std::vector<Dependency> dependencies; // between live passes, deduplicated
     std::vector<Lifetime> lifetimes;   // per resource, over positions
-    /// Per resource: its texture is only ever used as an attachment inside one
-    /// render group and is not imported -> memoryless (no memory at all).
-    std::vector<bool> memoryless;
 
     std::vector<RenderGroup>  renderGroups;   // F2.4
     /// Per position: index into renderGroups, or ~0u for non-raster passes.
     std::vector<u32>          groupOfPosition;
+    /// Per resource: its texture is only ever used as an attachment inside one
+    /// render group and is not imported -> memoryless (no memory at all).
+    std::vector<bool>         memoryless;
     std::vector<EncoderPlan>  encoders;       // F2.4, in execution order
     std::vector<u32>          encoderOfPosition;
     std::vector<PassBarriers> barriers;       // F2.3, sorted by position
