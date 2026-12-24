@@ -864,7 +864,6 @@ static_assert([] {
     return true;
 }(), "two options have the same name");
 
-// The options that mean nothing without --rt on.
 const Option* findOption(std::string_view name) {
     const auto* found = std::ranges::find(kOptions, name, &Option::name);
     return found == std::end(kOptions) ? nullptr : found;

@@ -89,7 +89,7 @@ u32 TlsfAllocator::splitTail(u32 node, u64 size) {
     if (nodes_[node].size == size) return NONE;
     u32 tail = static_cast<u32>(nodes_.size());
     if (freeNodes_.empty()) {
-        nodes_.emplace_back();
+        nodes_.emplace_back(); // moves the nodes: the references below come after
     } else {
         tail = freeNodes_.back();
         freeNodes_.pop_back();
