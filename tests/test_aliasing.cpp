@@ -318,8 +318,10 @@ struct Interval {
 };
 
 // One pass per position; resource i is written in pass first and read
-// in pass last (write-only when first == last).
+// in pass last (write-only when first == last).  The raster passes clear one
+// imported target: they stay apart.
 std::vector<BufferRef> buildIntervals(RenderGraph& g, const std::vector<Interval>& iv) {
+    TextureRef target = g.importTexture("target", {Format::RGBA8Unorm, 64, 64}, ImportOutput);
     u32 passes = 1;
     for (const Interval& i : iv) passes = std::max(passes, i.last + 1);
     std::vector<BufferRef> refs(iv.size());
@@ -333,6 +335,7 @@ std::vector<BufferRef> buildIntervals(RenderGraph& g, const std::vector<Interval
                 if (iv[i].last == p && iv[i].first != p) b.read(refs[i], Usage::ShaderRead, st);
                 if (iv[i].first == p) refs[i] = b.write(b.createBuffer("r", {iv[i].size}), Usage::ShaderWrite, st);
             }
+            if (raster) target = b.writeColor(target, 0, LoadIntent::Clear);
             b.setSideEffect();
         }, nullptr);
     }

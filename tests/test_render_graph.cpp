@@ -707,7 +707,10 @@ TEST_CASE("rf.41.stage_refused: a pass declares stages its encoder runs") {
     const auto read = [](PassType type, Stages stages) {
         RenderGraph g;
         const BufferRef data = g.importBuffer("data", kBuf, ImportContentsDefined);
-        g.addPass("kernel", type, [&](PassBuilder& p) { p.read(data, Usage::ShaderRead, stages); }, nullptr);
+        g.addPass("kernel", type, [&](PassBuilder& p) {
+            p.read(data, Usage::ShaderRead, stages);
+            if (type == PassType::Raster) p.writeColor(p.createTexture("color", colorDesc()), 0, LoadIntent::Clear);
+        }, nullptr);
         return g.errors();
     };
     for (const Stages stages : {Stages(StageNone), Stages(StageFragment), StageDispatch | StageVertex}) {

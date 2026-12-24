@@ -2,7 +2,10 @@
 
 #include "core/types.h"
 
+#include <array>
 #include <functional>
+#include <ranges>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -185,7 +188,7 @@ struct Access {
     Stages     stages   = StageNone;
     // Attachments only.
     u32        slot     = 0;  // color attachment index
-    LoadIntent load     = LoadIntent::Discard;
+    LoadIntent load     = LoadIntent::Preserve; // a read needs the contents
     ClearValue clear;
 };
 
@@ -228,6 +231,8 @@ struct PassNode {
     Queue       queue = Queue::Graphics;
     std::vector<Access> reads;
     std::vector<Access> writes;
+    /// Every access, the writes first.
+    [[nodiscard]] auto accesses() const { return std::array{std::span(writes), std::span(reads)} | std::views::join; }
     bool        sideEffect = false;
     u32         hints      = HintNone;
     /// F2.5: the pass may be encoded as `parallelChunks` independent pieces

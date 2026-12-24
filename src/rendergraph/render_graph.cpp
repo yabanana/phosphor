@@ -275,13 +275,14 @@ u32 RenderGraph::addPass(const std::string& name, PassType type, Queue queue, co
     PassBuilder builder(*this, index);
     if (setup) setup(builder);
     const Stages legal = legalStages(type);
-    for (const auto* accesses : {&node.reads, &node.writes}) {
-        for (const Access& a : *accesses) {
-            if (a.stages == StageNone || (a.stages & ~legal)) {
-                error("pass '" + name + "': '" + resources_[a.resource].name + "' declared at stages " +
-                      stagesName(a.stages) + "; this pass type needs " + stagesName(legal));
-            }
+    for (const Access& a : node.accesses()) {
+        if (a.stages == StageNone || (a.stages & ~legal)) {
+            error("pass '" + name + "': '" + resources_[a.resource].name + "' declared at stages " +
+                  stagesName(a.stages) + "; this pass type needs " + stagesName(legal));
         }
+    }
+    if (type == PassType::Raster) {
+        if (const std::string why = attachmentError(*this, index); !why.empty()) error("pass '" + name + "': " + why);
     }
     return index;
 }

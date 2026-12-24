@@ -189,6 +189,7 @@ TEST_CASE("barriers: WAR uses the reader's stages on the after side") {
     BufferRef buf = g.importBuffer("buf", bufDesc(), ImportContentsDefined | ImportPerFrame);
     g.addPass("reader", PassType::Raster, [&](PassBuilder& b) {
         b.read(buf, Usage::ShaderRead, StageVertex);
+        b.writeColor(b.createTexture("scratch", colorDesc()), 0, LoadIntent::Clear);
         b.setSideEffect();
     }, {});
     g.addPass("writer", PassType::Compute, [&](PassBuilder& b) {
@@ -272,11 +273,11 @@ TEST_CASE("barriers: consumers inside a group are hoisted to its start and merge
     }, {});
     g.addPass("r1", PassType::Raster, [&](PassBuilder& b) {
         b.read(x, Usage::ShaderRead, StageVertex);
-        b.writeColor(target, 0, LoadIntent::Clear);
+        target = b.writeColor(target, 0, LoadIntent::Clear);
     }, {});
     g.addPass("r2", PassType::Raster, [&](PassBuilder& b) {
         b.read(y, Usage::ShaderRead, StageFragment);
-        b.setSideEffect();
+        b.writeColor(target, 0, LoadIntent::Preserve);
     }, {});
     const CompiledGraph c = plan(g, {{PassType::Compute, 0, 0}, {PassType::Raster, 1, 2}});
     REQUIRE(c.barriers.size() == 1);
@@ -665,13 +666,13 @@ TEST_CASE("barriers minimal: compute to raster alias waits only for the ordered-
     RenderGraph g;
     BufferRef t1;
     TextureRef t2;
-    BufferRef out = g.importBuffer("out", bufDesc(), ImportOutput | ImportPerFrame);
+    TextureRef out = g.importTexture("out", colorDesc(), ImportOutput | ImportPerFrame);
     g.addPass("A", PassType::Compute, [&](PassBuilder& b) {
         t1 = b.write(b.createBuffer("t1", bufDesc()), Usage::ShaderWrite, StageDispatch);
     }, {});
     g.addPass("B", PassType::Raster, [&](PassBuilder& b) {
         b.read(t1, Usage::ShaderRead, StageFragment);
-        b.write(out, Usage::ShaderWrite, StageFragment);
+        b.writeColor(out, 0, LoadIntent::Clear);
     }, {});
     g.addPass("C", PassType::Raster, [&](PassBuilder& b) {
         t2 = b.writeColor(b.createTexture("t2", colorDesc()), 0, LoadIntent::Clear);

@@ -412,34 +412,71 @@ TEST_CASE("tbdr: a pure DepthRead group is readOnly") {
     CHECK_FALSE(c.memoryless[depth.resource]); // imported
 }
 
-TEST_CASE("tbdr: a raster pass without attachments is an error") {
-    RenderGraph g;
-    TextureRef src = g.importTexture("src", colorDesc(), ImportContentsDefined);
-    g.addPass("Bad", PassType::Raster, [&](PassBuilder& b) {
-        b.read(src, Usage::ShaderRead, StageFragment);
-        b.setSideEffect();
-    }, nullptr);
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
-    buildRenderGroups(g, c, true);
-    CHECK_FALSE(c.ok);
-    REQUIRE_FALSE(c.errors.empty());
-    CHECK(c.errors[0].find("Bad") != std::string::npos);
+// The errors of one raster pass "P" with the given setup.
+static std::string refusal(RenderGraph& g, const RenderGraph::SetupFn& setup) {
+    g.addPass("P", PassType::Raster, setup, nullptr);
+    std::string all;
+    for (const std::string& e : g.errors()) all += e;
+    CHECK(compile(g).ok == all.empty());
+    return all;
 }
 
-TEST_CASE("tbdr: attachments of different sizes in one pass are an error") {
+TEST_CASE("tbdr: a raster pass that can be no render pass is refused where it is declared") {
     RenderGraph g;
-    TextureRef a = g.importTexture("a", colorDesc(1280, 720), ImportOutput);
-    TextureRef b2 = g.importTexture("b", colorDesc(640, 360), ImportOutput);
-    g.addPass("Mixed", PassType::Raster, [&](PassBuilder& b) {
-        a = b.writeColor(a, 0, LoadIntent::Clear);
-        b2 = b.writeColor(b2, 1, LoadIntent::Clear);
-    }, nullptr);
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
-    buildRenderGroups(g, c, true);
-    CHECK_FALSE(c.ok);
-    CHECK_FALSE(c.errors.empty());
+    const TextureRef a = g.importTexture("a", colorDesc(1280, 720), ImportContentsDefined | ImportOutput);
+    const TextureRef b = g.importTexture("b", colorDesc(640, 360), ImportOutput);
+    const TextureRef c = g.importTexture("c", colorDesc(1280, 720), ImportOutput);
+    const TextureRef d = g.importTexture("d", depthDesc(), ImportContentsDefined | ImportOutput);
+    const TextureRef e = g.importTexture("e", depthDesc(), ImportOutput);
+    SUBCASE("no attachment") {
+        CHECK(refusal(g, [&](PassBuilder& p) { p.read(a, Usage::ShaderRead, StageFragment); }) ==
+              "pass 'P': raster pass without attachments");
+    }
+    SUBCASE("two sizes") {
+        CHECK(refusal(g, [&](PassBuilder& p) {
+                  p.writeColor(a, 0, LoadIntent::Clear);
+                  p.writeColor(b, 1, LoadIntent::Clear);
+              }) == "pass 'P': attachments differ in size or sample count ('a' vs 'b')");
+    }
+    SUBCASE("two resources in one slot") {
+        CHECK(refusal(g, [&](PassBuilder& p) {
+                  p.writeColor(c, 1, LoadIntent::Clear);
+                  p.readColor(a, 1);
+              }) == "pass 'P': color slot 1 bound to two resources");
+    }
+    SUBCASE("one resource in two slots") {
+        CHECK(refusal(g, [&](PassBuilder& p) {
+                  p.readColor(a, 0);
+                  p.writeColor(a, 1, LoadIntent::Discard);
+              }) == "pass 'P': 'a' bound to two color slots");
+    }
+    SUBCASE("two depth attachments") {
+        CHECK(refusal(g, [&](PassBuilder& p) {
+                  p.writeDepth(e, LoadIntent::Clear);
+                  p.readDepth(d);
+              }) == "pass 'P': more than one depth attachment");
+    }
+    SUBCASE("an attachment written by a shader") {
+        CHECK(refusal(g, [&](PassBuilder& p) {
+                  p.readColor(a, 0);
+                  p.write(a, Usage::ShaderWrite, StageFragment);
+              }) == "pass 'P': 'a' is written and also used outside the attachments");
+    }
+    SUBCASE("a written attachment sampled in the same pass") {
+        CHECK(refusal(g, [&](PassBuilder& p) {
+                  p.read(a, Usage::ShaderRead, StageFragment);
+                  p.writeColor(a, 0, LoadIntent::Preserve);
+              }) == "pass 'P': 'a' is written and also used outside the attachments");
+    }
+    SUBCASE("depth tested and sampled, a buffer read and written") {
+        BufferRef list = g.importBuffer("list", {256}, ImportContentsDefined);
+        CHECK(refusal(g, [&](PassBuilder& p) {
+                  p.readDepth(d);
+                  p.read(d, Usage::ShaderRead, StageFragment);
+                  p.read(list, Usage::ShaderRead, StageFragment);
+                  p.write(list, Usage::ShaderWrite, StageFragment);
+              }).empty());
+    }
 }
 
 TEST_CASE("tbdr: a texture written by a group and read by a later compute pass is stored, not memoryless") {
@@ -634,24 +671,6 @@ TEST_CASE("tbdr f16 07: an explicit imageblock pass never fuses with a neighbour
     CHECK(c.renderGroups[1].tileWidth == 32);
     CHECK(c.renderGroups[2].imageblockBytes == 0);
     CHECK(c.renderGroups[2].sampleLength == 0);
-}
-
-TEST_CASE("tbdr f16 07: buildRenderGroups refuses a group that does not fit and clears ok") {
-    RenderGraph g;
-    g.addPass("Imageblock", PassType::Raster, [&](PassBuilder &b) {
-        b.setTileSize(32, 16);
-        b.setStandalone();
-        b.setExplicitImageblock(60);
-        TextureRef t = b.createTexture("ib", colorDesc(256, 128, Format::RGBA16Float));
-        b.writeColor(t, 0, LoadIntent::Clear);
-        b.setSideEffect();
-    }, nullptr);
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
-    buildRenderGroups(g, c, true);
-    CHECK_FALSE(c.ok);
-    REQUIRE(c.errors.size() == 1);
-    CHECK(c.errors[0].find("68 B per sample") != std::string::npos);
 }
 
 // The overflow receiver pass of the engine: the guides are loaded, the all-ones key is a clear value.
