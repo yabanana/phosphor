@@ -1318,7 +1318,7 @@ TEST_CASE("F16 12 B1: the burst pipeline descriptor") {
     CHECK(d.imageblockSampleLength == 56u);
     CHECK(d.constantCount == 1u);
     CHECK(d.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
-    CHECK_FALSE(d.allowsFlexibleFallback(true));
+    CHECK_FALSE(d.allowsFlexibleFallback());
     CHECK(transparencyBurstMeshDesc(3u).constants[0].bits == 11u);
     // Control (code under test): the burst pipeline is not the lit mesh pipeline.
     CHECK(pipe::pipelineKey(d) != pipe::pipelineKey(transparencyLitMeshDesc(0u)));

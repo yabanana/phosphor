@@ -3,7 +3,6 @@
 #include "pipeline/forward_variants.generated.h"
 #include "renderer/gpu_types.h"
 #include "renderer/render_modes.h"
-#include "renderer/scene_extract.h"
 
 #include <algorithm>
 #include <array>
@@ -62,21 +61,6 @@ Variant sceneVariant(std::span<const GPULight> lights, bool emissive, u32 debugM
     return v;
 }
 
-Variant sceneVariant(const FrameScene& scene, u32 debugMode) {
-    bool emissive = false;
-    for (const GPUMaterial& m : scene.materials) {
-        if (m.emissive[0] != 0.0f || m.emissive[1] != 0.0f || m.emissive[2] != 0.0f) {
-            emissive = true;
-            break;
-        }
-    }
-    return sceneVariant(scene.lights, emissive, debugMode);
-}
-
-u16 saltConstantIndex() { return gen::kSaltConstantIndex; }
-
-u16 materialFeaturesConstantIndex() { return gen::kMaterialFeaturesConstantIndex; }
-
 namespace {
 MaterialModule g_materialModule = MaterialModule::Exact;
 u32 g_decalDebugBits = 0;
@@ -111,15 +95,11 @@ PipelineDesc withMaterialFeatures(const PipelineDesc& desc, u32 mask) {
     return out;
 }
 
-u16 textureTransformConstantIndex() { return gen::kTextureTransformConstantIndex; }
-
 PipelineDesc withTextureTransform(const PipelineDesc& desc) {
     PipelineDesc out = desc;
     out.constant(gen::kTextureTransformConstantIndex, ConstantType::UInt, 1u);
     return out;
 }
-
-u16 vertexColorConstantIndex() { return gen::kVertexColorConstantIndex; }
 
 namespace {
 // The entry points that have a vertex-colour twin (shaders/forward_plain.inc, forward_surface.inc, meshlet.metal): their stage interface carries the
@@ -163,8 +143,6 @@ PipelineDesc withVertexColor(const PipelineDesc& desc) {
     out.constant(gen::kVertexColorConstantIndex, ConstantType::UInt, 1u);
     return out;
 }
-
-u16 decalsConstantIndex() { return gen::kDecalsConstantIndex; }
 
 namespace {
 // F16 ticket 38c: the indexed-overflow pairs of shaders/forward_surface.inc that the decal module compiles (forward.metal in
@@ -222,8 +200,6 @@ PipelineDesc servedDesc(const PipelineDesc& desc, u32 mask) {
     if ((mask & FEATURE_UNION_DECALS) != 0u) out = withDecals(out);
     return out;
 }
-
-PipelineDesc withAllLobes(const PipelineDesc& desc) { return withMaterialFeatures(desc, MATERIAL_FEATURES_ALL); }
 
 PipelineDesc genericDesc(rg::Format color) {
     PipelineDesc desc;

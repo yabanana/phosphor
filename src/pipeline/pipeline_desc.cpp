@@ -7,11 +7,6 @@
 
 namespace phosphor::pipe {
 
-namespace {
-// An attachment slot is "used" when it has a format or was made flexible.
-bool isUsed(const ColorOutput& o) { return o.unspecialized || o.format != rg::Format::Unknown; }
-} // namespace
-
 PipelineDesc& PipelineDesc::constant(u16 index, ConstantType type, u32 bits) {
     const auto end = constants.begin() + constantCount;
     const auto at  = std::find_if(constants.begin(), end, [index](const FunctionConstant& c) { return c.index == index; });
@@ -38,21 +33,10 @@ PipelineDesc& PipelineDesc::output(u32 index, rg::Format format, ColorOutput::Bl
     return *this;
 }
 
-bool PipelineDesc::isFlexible() const {
-    for (u32 i = 0; i < colorCount; ++i) {
-        if (color[i].unspecialized) return true;
-    }
-    return false;
-}
-
-bool PipelineDesc::allowsFlexibleFallback(bool requested) const {
-    return requested && imageblockSampleLength == 0;
-}
-
 PipelineDesc PipelineDesc::flexible() const {
     PipelineDesc copy = *this;
     for (u32 i = 0; i < copy.colorCount; ++i) {
-        if (isUsed(copy.color[i])) copy.color[i].unspecialized = true;
+        if (copy.color[i].used()) copy.color[i].unspecialized = true;
     }
     return copy;
 }

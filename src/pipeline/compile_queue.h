@@ -3,8 +3,8 @@
 #include "core/types.h"
 
 #include <condition_variable>
-#include <deque>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -24,7 +24,7 @@ namespace phosphor::pipe {
 //
 // Jobs run in priority order (Urgent < Specialize < Prewarm), FIFO within a
 // priority.  Every submitted job runs, except those not started when the queue
-// is destroyed.  Submission allocates (std::function, deque node): it happens
+// is destroyed.  Submission allocates (std::function, map node): it happens
 // on pipeline requests, never in the steady-state frame loop.
 // ---------------------------------------------------------------------------
 
@@ -58,15 +58,12 @@ public:
     [[nodiscard]] u32    workerCount() const { return static_cast<u32>(threads_.size()); }
     /// Jobs queued (not started) + running.
     [[nodiscard]] size_t outstanding() const;
-    /// Jobs completed since construction.
-    [[nodiscard]] u64    completed() const;
 
 private:
     struct Item {
         Job job;
         Job onThrow;
     };
-    static constexpr u32 PRIORITY_COUNT = 3;
 
     void workerMain(u32 id);
 
@@ -76,10 +73,9 @@ private:
     mutable std::mutex      mutex_;
     std::condition_variable workCv_;
     std::condition_variable idleCv_;
-    std::deque<Item>        queues_[PRIORITY_COUNT];
-    u32                     running_   = 0;
-    u64                     completed_ = 0;
-    bool                    stop_      = false;
+    std::multimap<CompilePriority, Item> queue_; // jobs of one priority stay in submission order
+    u32                     running_ = 0;
+    bool                    stop_    = false;
 };
 
 } // namespace phosphor::pipe

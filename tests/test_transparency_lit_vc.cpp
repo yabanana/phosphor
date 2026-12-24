@@ -347,7 +347,7 @@ TEST_CASE("F16 14b V2: the lit descriptors take TEXTURE_TRANSFORM (26) and VERTE
     CHECK(vc.functions[2] == "transparency_lit_fs_vc");
     CHECK(vc.mesh == pipe::MeshPipelineLimits{32, 128, 384, 32});
     CHECK(vc.imageblockSampleLength == 56u);
-    CHECK_FALSE(vc.allowsFlexibleFallback(true));
+    CHECK_FALSE(vc.allowsFlexibleFallback());
     REQUIRE(vc.constantCount == 2u);
     CHECK(vc.constants[0] == uintConstant(28, 9));
     CHECK(vc.constants[1] == uintConstant(27, 1));

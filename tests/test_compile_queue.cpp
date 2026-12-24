@@ -128,7 +128,6 @@ TEST_CASE("compile queue: N workers run N jobs concurrently") {
     gate.open();
     q.waitIdle();
     CHECK(peak.load() == n);
-    CHECK(q.completed() == n);
 }
 
 TEST_CASE("compile queue: zero workers is treated as one") {
@@ -149,7 +148,6 @@ TEST_CASE("compile queue: waitIdle after many jobs") {
     }
     q.waitIdle();
     CHECK(ran.load() == total);
-    CHECK(q.completed() == total);
     CHECK(q.outstanding() == 0);
     q.waitIdle(); // idle queue returns immediately
 }
@@ -169,7 +167,6 @@ TEST_CASE("compile queue: waitIdle under concurrent submitters") {
     for (auto& p : producers) p.join();
     q.waitIdle();
     CHECK(ran.load() == 800);
-    CHECK(q.completed() == 800);
 }
 
 TEST_CASE("compile queue: counts") {
@@ -177,7 +174,6 @@ TEST_CASE("compile queue: counts") {
     Gate         gate;
     Started      started;
     CHECK(q.outstanding() == 0);
-    CHECK(q.completed() == 0);
     q.submit(CompilePriority::Urgent, [&] {
         started.arrive();
         gate.wait();
@@ -186,11 +182,9 @@ TEST_CASE("compile queue: counts") {
     q.submit(CompilePriority::Urgent, [] {});
     q.submit(CompilePriority::Urgent, [] {});
     CHECK(q.outstanding() == 3);
-    CHECK(q.completed() == 0);
     gate.open();
     q.waitIdle();
     CHECK(q.outstanding() == 0);
-    CHECK(q.completed() == 3);
 }
 
 TEST_CASE("compile queue: threadInit runs once per worker on the worker thread") {
@@ -275,7 +269,6 @@ TEST_CASE("compile queue: a job may submit another job") {
     });
     q.waitIdle(); // includes the chained jobs: the queue is never idle in between
     CHECK(ran.load() == 3);
-    CHECK(q.completed() == 3);
 }
 
 TEST_CASE("compile queue: destructor with a job that keeps submitting does not hang") {
@@ -304,7 +297,6 @@ TEST_CASE("rf.17.throwing_job_runs_its_failure_handler") {
     q.waitIdle();
     CHECK(failed.load() == 2);
     CHECK(ran.load() == 1);
-    CHECK(q.completed() == 4);
     q.submit(CompilePriority::Urgent, [&] { ran.fetch_add(1); });
     q.waitIdle();
     CHECK(ran.load() == 2);

@@ -3,10 +3,10 @@
 #include "pipeline/forward_variants.generated.h"
 #include "pipeline/forward_variants.h"
 #include "renderer/gpu_types.h"
-#include "renderer/scene_extract.h"
 
 #include <set>
 #include <string>
+#include <vector>
 
 using namespace phosphor;
 using namespace phosphor::pipe;
@@ -18,14 +18,6 @@ GPULight makeLight(u32 type) {
     GPULight l{};
     l.type = type;
     return l;
-}
-
-GPUMaterial makeMaterial(float er, float eg, float eb) {
-    GPUMaterial m{};
-    m.emissive[0] = er;
-    m.emissive[1] = eg;
-    m.emissive[2] = eb;
-    return m;
 }
 
 } // namespace
@@ -84,36 +76,23 @@ TEST_CASE("generated axis table matches variants.def") {
 
     CHECK(gen::kVariantCount == 42);
     CHECK(gen::kSaltConstantIndex == 31);
-    CHECK(saltConstantIndex() == 31);
 }
 
-TEST_CASE("sceneVariant derives the variant from lights, materials and debug mode") {
-    FrameScene scene;
-    // Empty scene: directional bit, no emissive.
-    Variant v = sceneVariant(scene, 0);
-    CHECK(v.lightTypes == LIGHT_DIRECTIONAL_BIT);
-    CHECK_FALSE(v.emissive);
-    CHECK(v.debugMode == 0);
+TEST_CASE("sceneVariant derives the variant from lights, emission and debug mode") {
+    std::vector<GPULight> lights;
+    // No light: the directional bit.
+    CHECK(sceneVariant(lights, false, 0) == Variant{LIGHT_DIRECTIONAL_BIT, false, 0});
+    CHECK(sceneVariant(lights, true, 0) == Variant{LIGHT_DIRECTIONAL_BIT, true, 0});
 
-    scene.lights.push_back(makeLight(LIGHT_POINT));
-    scene.lights.push_back(makeLight(LIGHT_POINT));
-    v = sceneVariant(scene, 1);
-    CHECK(v.lightTypes == LIGHT_POINT_BIT);
-    CHECK(v.debugMode == 1);
+    lights = {makeLight(LIGHT_POINT), makeLight(LIGHT_POINT)};
+    CHECK(sceneVariant(lights, false, 1) == Variant{LIGHT_POINT_BIT, false, 1});
 
-    scene.lights.push_back(makeLight(LIGHT_SPOT));
-    scene.lights.push_back(makeLight(LIGHT_DIRECTIONAL));
-    v = sceneVariant(scene, 2);
-    CHECK(v.lightTypes == (LIGHT_DIRECTIONAL_BIT | LIGHT_POINT_BIT | LIGHT_SPOT_BIT));
-
-    scene.materials.push_back(makeMaterial(0, 0, 0));
-    CHECK_FALSE(sceneVariant(scene, 0).emissive);
-    scene.materials.push_back(makeMaterial(0, 0, 0.5f));
-    CHECK(sceneVariant(scene, 0).emissive);
+    lights.push_back(makeLight(LIGHT_SPOT));
+    lights.push_back(makeLight(LIGHT_DIRECTIONAL));
+    CHECK(sceneVariant(lights, false, 2) == Variant{LIGHT_DIRECTIONAL_BIT | LIGHT_POINT_BIT | LIGHT_SPOT_BIT, false, 2});
 
     // Debug modes beyond the axis are clamped.
-    CHECK(sceneVariant(scene, 99).debugMode == 2);
-    CHECK(variantIndex(sceneVariant(scene, 99)) < variantCount());
+    CHECK(sceneVariant(lights, false, 99).debugMode == 2);
 }
 
 TEST_CASE("pipelineDesc sets every axis constant, genericDesc none") {
@@ -127,18 +106,16 @@ TEST_CASE("pipelineDesc sets every axis constant, genericDesc none") {
     CHECK(d.constants[0] == FunctionConstant{0, ConstantType::UInt, 6});
     CHECK(d.constants[1] == FunctionConstant{1, ConstantType::Bool, 0});
     CHECK(d.constants[2] == FunctionConstant{2, ConstantType::UInt, 2});
-    CHECK_FALSE(d.isGeneric());
     REQUIRE(d.colorCount == 1);
     CHECK(d.color[0].format == rg::Format::BGRA8Srgb);
     CHECK(d.color[0].blend == ColorOutput::Blend::Disabled);
 
     const PipelineDesc s = pipelineDesc(v, rg::Format::BGRA8Srgb, 1234);
     REQUIRE(s.constantCount == 4);
-    CHECK(s.constants[3] == FunctionConstant{saltConstantIndex(), ConstantType::UInt, 1234});
+    CHECK(s.constants[3] == FunctionConstant{gen::kSaltConstantIndex, ConstantType::UInt, 1234});
 
     const PipelineDesc g = genericDesc(rg::Format::BGRA8Srgb);
     CHECK(g.constantCount == 0);
-    CHECK(g.isGeneric());
     CHECK(g.functions[0] == "forward_vs");
     CHECK(g.functions[1] == "forward_fs");
     REQUIRE(g.colorCount == 1);
@@ -150,7 +127,6 @@ TEST_CASE("pipelineDesc sets every axis constant, genericDesc none") {
 
 TEST_CASE("reserved constant MATERIAL_FEATURES: index 22, not an axis, the 42 variants are unchanged") {
     CHECK(gen::kMaterialFeaturesConstantIndex == 22);
-    CHECK(materialFeaturesConstantIndex() == 22);
     CHECK(gen::kAxisCount == 3);
     CHECK(gen::kVariantCount == 42);
     CHECK(MATERIAL_FEATURES_ALL == 0x1FFu);
@@ -166,7 +142,6 @@ TEST_CASE("withMaterialFeatures: union 0 keeps the descriptor and its key byte f
     }
     const PipelineDesc generic = genericDesc(rg::Format::BGRA8Srgb);
     CHECK(canonicalString(withMaterialFeatures(generic, 0)) == canonicalString(generic));
-    CHECK(withMaterialFeatures(generic, 0).isGeneric());
 }
 
 TEST_CASE("withMaterialFeatures: a union appends constant 22; all-lobes is a distinct reference descriptor") {
@@ -180,7 +155,7 @@ TEST_CASE("withMaterialFeatures: a union appends constant 22; all-lobes is a dis
     for (u32 i = 0; i < base.constantCount; ++i) CHECK(spec.constants[i] == base.constants[i]);
     CHECK(pipelineKey(spec) != pipelineKey(base));
 
-    const PipelineDesc all = withAllLobes(base);
+    const PipelineDesc all = withMaterialFeatures(base, MATERIAL_FEATURES_ALL);
     CHECK(all.constants[all.constantCount - 1].bits == MATERIAL_FEATURES_ALL);
     CHECK(pipelineKey(all) != pipelineKey(spec));
     CHECK(pipelineKey(all) != pipelineKey(base));
@@ -194,7 +169,6 @@ TEST_CASE("withMaterialFeatures: a union appends constant 22; all-lobes is a dis
     // The generic pipeline gets only constant 22: it is no longer "generic".
     const PipelineDesc g = withMaterialFeatures(genericDesc(rg::Format::BGRA8Srgb), MATERIAL_FEATURES_ALL);
     CHECK(g.constantCount == 1);
-    CHECK_FALSE(g.isGeneric());
     // Stripping constants (the compile fallback of the cache) yields the base generic pipeline.
     CHECK(canonicalString(spec.generic()) == canonicalString(genericDesc(rg::Format::BGRA8Srgb)));
 }

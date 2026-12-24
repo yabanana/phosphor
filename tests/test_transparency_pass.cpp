@@ -509,7 +509,7 @@ TEST_CASE("F16 09a C: the three pipeline descriptors") {
     CHECK(clear.imageblockSampleLength == 56u);
     CHECK(clear.constantCount == 1u);
     CHECK(clear.constants[0] == constant28);
-    CHECK_FALSE(clear.allowsFlexibleFallback(true));
+    CHECK_FALSE(clear.allowsFlexibleFallback());
 
     const pipe::PipelineDesc resolve = transparencyResolveDesc();
     CHECK(resolve.kind == pipe::PipelineKind::Render);
@@ -522,7 +522,7 @@ TEST_CASE("F16 09a C: the three pipeline descriptors") {
     CHECK(resolve.imageblockSampleLength == 56u);
     CHECK(resolve.constantCount == 1u);
     CHECK(resolve.constants[0] == constant28);
-    CHECK_FALSE(resolve.allowsFlexibleFallback(true));
+    CHECK_FALSE(resolve.allowsFlexibleFallback());
 
     const pipe::PipelineDesc composite = transparencyCompositeDesc();
     CHECK(composite.kind == pipe::PipelineKind::Compute);

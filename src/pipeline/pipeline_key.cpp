@@ -64,7 +64,7 @@ std::string canonicalString(const PipelineDesc& desc) {
     bool first = true;
     for (u32 i = 0; i < desc.colorCount && i < MAX_COLOR_ATTACHMENTS; ++i) {
         const ColorOutput& o = desc.color[i];
-        if (!o.unspecialized && o.format == rg::Format::Unknown) continue;
+        if (!o.used()) continue;
         if (!first) s += ',';
         first = false;
         s += 'o';
@@ -99,9 +99,9 @@ std::string canonicalString(const PipelineDesc& desc) {
     return s;
 }
 
-u64 hashBytes(const void* data, size_t size, u64 seed) {
-    // FNV-1a 64 (seed xored into the offset basis), then a splitmix64 finalizer.
-    u64 h = 0xcbf29ce484222325ull ^ seed;
+u64 hashBytes(const void* data, size_t size) {
+    // FNV-1a 64, then a splitmix64 finalizer.
+    u64 h = 0xcbf29ce484222325ull;
     const auto* p = static_cast<const unsigned char*>(data);
     for (size_t i = 0; i < size; ++i) {
         h ^= p[i];
@@ -115,10 +115,9 @@ u64 hashBytes(const void* data, size_t size, u64 seed) {
     return h;
 }
 
-PipelineKey pipelineKey(const PipelineDesc& desc, u32 salt) {
+PipelineKey pipelineKey(const PipelineDesc& desc) {
     const std::string s = canonicalString(desc);
-    // Seed 0 is the plain hash, so salt 0 and generic descriptors agree.
-    return hashBytes(s.data(), s.size(), desc.isGeneric() ? 0 : static_cast<u64>(salt));
+    return hashBytes(s.data(), s.size());
 }
 
 } // namespace phosphor::pipe

@@ -480,7 +480,7 @@ TEST_CASE("F16 13b I1: the indexed pipeline descriptor and its request") {
     CHECK(d.constantCount == 1u);
     CHECK(d.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
     CHECK(d.mesh == pipe::MeshPipelineLimits{});
-    CHECK_FALSE(d.allowsFlexibleFallback(true));
+    CHECK_FALSE(d.allowsFlexibleFallback());
     CHECK(pipe::pipelineKey(d) != pipe::pipelineKey(transparencyLitMeshDesc(0u))); // F16 ticket 14a: two pipelines of one lit pair
     const std::vector<pipe::PipelineDesc> list = transparencyRequestList();
     REQUIRE(list.size() == 3); // F16 ticket 14a: the lit pair is requested per feature union and list bits by requestLit
@@ -494,7 +494,7 @@ TEST_CASE("F16 13b I1: the indexed pipeline descriptor and its request") {
     CHECK(pipe::pipelineKey(noIcb) != pipe::pipelineKey(d));
     pipe::PipelineDesc bare = transparencyLitIndexedDesc(0u);
     bare.imageblockSampleLength = 0;
-    CHECK(bare.allowsFlexibleFallback(true));
+    CHECK(bare.allowsFlexibleFallback());
 }
 
 // ===== I2: the unstaging through the real rules and SceneStore ====================================================================

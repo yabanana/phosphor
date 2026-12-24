@@ -47,6 +47,8 @@ struct ColorOutput {
     /// TransmittanceMap (F15.1 ticket 15, CSM transmittance map): RGB sums (One, One, Add), alpha keeps the maximum (Max).
     enum class Blend : u8 { Disabled, AlphaOver, TransmittanceMap } blend = Blend::Disabled;
     u8         writeMask      = 0xF;   // RGBA bits
+    /// The slot holds an attachment, with its format or left open.
+    [[nodiscard]] bool used() const { return unspecialized || format != rg::Format::Unknown; }
     bool operator==(const ColorOutput&) const = default;
 };
 
@@ -90,12 +92,8 @@ struct PipelineDesc {
     /// Set colour attachment `index` (colorCount grows to cover it).
     PipelineDesc& output(u32 index, rg::Format format, ColorOutput::Blend blend = ColorOutput::Blend::Disabled);
 
-    [[nodiscard]] bool isGeneric() const { return constantCount == 0; }
-    /// True if any colour output is unspecialized (a flexible pipeline).
-    [[nodiscard]] bool isFlexible() const;
-    /// F16 (ticket 07): `requested` unless the descriptor declares an explicit imageblock sample length: such a pipeline is final-only
-    /// (a flexible pipeline leaves the colour format open and the sample length depends on it).
-    [[nodiscard]] bool allowsFlexibleFallback(bool requested) const;
+    /// A render pipeline without an explicit imageblock: a flexible pipeline leaves the colour format open and the sample length depends on it.
+    [[nodiscard]] bool allowsFlexibleFallback() const { return kind == PipelineKind::Render && imageblockSampleLength == 0; }
     /// Copy with every colour output unspecialized (the flexible pipeline this
     /// one can be specialised from).
     [[nodiscard]] PipelineDesc flexible() const;

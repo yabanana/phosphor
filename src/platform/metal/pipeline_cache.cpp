@@ -125,7 +125,7 @@ void setColorOutputs(MTL4::RenderPipelineColorAttachmentDescriptorArray* attachm
     }
     for (u32 i = 0; i < desc.colorCount; ++i) {
         const pipe::ColorOutput& out = desc.color[i];
-        if (out.format == rg::Format::Unknown && !out.unspecialized) continue;
+        if (!out.used()) continue;
         MTL4::RenderPipelineColorAttachmentDescriptor* color = attachments->object(i);
         if (out.unspecialized) {
             // Metal 4 flexible pipeline: output state chosen at specialisation.
@@ -480,8 +480,7 @@ pipe::PipelineHandle PipelineCache::request(const pipe::PipelineDesc& requested,
     const auto genericReady = [&] {
         return registry_.isFinal(registry_.find(pipe::pipelineKey(withSpecularMsConstant(desc.generic(), options_.specularMs))));
     };
-    const bool allowFallback = desc.kind == pipe::PipelineKind::Render && desc.allowsFlexibleFallback(true) &&
-                               (options_.fallbackOnly || (startupDone_ && !loading && !genericReady()));
+    const bool allowFallback = desc.allowsFlexibleFallback() && (options_.fallbackOnly || (startupDone_ && !loading && !genericReady()));
     submit(pipe::CompilePriority::Urgent, handle, desc, generation, library, allowFallback);
     return handle;
 }
@@ -617,7 +616,6 @@ NS::Object* PipelineCache::compileWithRetry(const std::string& label, NS::Error*
                                             const std::function<NS::Object*(NS::Error**)>& call) {
     NS::Object* object = nullptr;
     std::string why;
-    u32 retry = 0;
     pipe::retryTransientCompile(
         pipe::COMPILE_RETRY_LIMIT, why,
         [&](std::string& reasonOut) {
@@ -638,13 +636,11 @@ NS::Object* PipelineCache::compileWithRetry(const std::string& label, NS::Error*
             return object != nullptr;
         },
         [&](u32 n, const std::string& text) {
-            retry = n;
             registry_.noteCompileRetry();
             LOG_WARN("Pipeline %s: compiler service interrupted, retry %u/%u (%s)", label.c_str(), n,
                      pipe::COMPILE_RETRY_LIMIT, text.c_str());
             std::this_thread::sleep_for(std::chrono::milliseconds(50u << (n - 1))); // 50, 100, 200 ms
         });
-    (void)retry;
     return object;
 }
 

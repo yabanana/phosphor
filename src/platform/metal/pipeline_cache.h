@@ -146,7 +146,6 @@ public:
     [[nodiscard]] u32  entryCount() const { return registry_.size(); }
     /// Render-thread time spent inside request() so far (ms).
     [[nodiscard]] double requestMs() const { return requestMs_; }
-    [[nodiscard]] bool archiveLoaded() const { return archive_ != nullptr; }
     [[nodiscard]] const std::string& archiveStatus() const { return archiveStatus_; }
 
     // F8: framework compilation shares the utility-QoS workers/compiler.

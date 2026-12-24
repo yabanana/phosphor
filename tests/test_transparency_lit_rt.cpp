@@ -186,7 +186,7 @@ TEST_CASE("F16 15a R1: the RT pair's descriptors are the lit pair's with the RT 
     CHECK_FALSE(m.indirectCommandBuffers);
     REQUIRE(m.constantCount == 1u);
     CHECK(m.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
-    CHECK_FALSE(m.allowsFlexibleFallback(true));
+    CHECK_FALSE(m.allowsFlexibleFallback());
     const pipe::PipelineDesc x = transparencyLitRtIndexedDesc(0u);
     CHECK(x.kind == pipe::PipelineKind::Render);
     CHECK(x.label == "Transparency lit rt indexed");
@@ -198,7 +198,7 @@ TEST_CASE("F16 15a R1: the RT pair's descriptors are the lit pair's with the RT 
     CHECK(x.imageblockSampleLength == 56u);
     REQUIRE(x.constantCount == 1u);
     CHECK(x.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
-    CHECK_FALSE(x.allowsFlexibleFallback(true));
+    CHECK_FALSE(x.allowsFlexibleFallback());
     // A feature union and ticket 24's routed bits: constant 28 = 7 | 8 = 15, constant 22 = the lobe union (14a's L1 / L2 values).
     const pipe::PipelineDesc f = transparencyLitRtMeshDesc(MATERIAL_FEATURE_SPECULAR_IOR, 7u);
     REQUIRE(f.constantCount == 2u);
