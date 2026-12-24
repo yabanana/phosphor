@@ -11,10 +11,6 @@ namespace phosphor {
 enum class RtWorkKind : u8 { None, Compact, Refit, Build };
 enum class RtTlasAction : u8 { Build, Refit };
 
-struct RtWork {
-    u32 mesh = 0;
-    RtWorkKind kind = RtWorkKind::None;
-};
 struct RtBlasRecord {
     u64 resourceID = 0, bytes = 0;
     u64 compactBytes = 0; // The destination size while a compaction is due.
@@ -37,19 +33,17 @@ public:
     void add(u64 resourceID, u64 bytes);
     // New vertices for a mesh; a refit cannot express a topology change.
     void request(u32 mesh, bool rebuild);
-    // The work that is due; a compaction only when `compact`. The caller serves
-    // each item with replace or markRefitted before the next request for its
-    // mesh: a request in between would be lost.
-    void plan(bool compact, std::vector<RtWork>& out) const;
 
-    // A built or compacted AS takes the place of the mesh's current one.
+    // The work that is due is served before the next request for its mesh: a
+    // rebuild or a compaction by the AS that takes the place of the current one,
+    // a refit in place.
     void replace(u32 mesh, u64 resourceID, u64 bytes, u64 frame);
     void markRefitted(u32 mesh);
     // The answer to a size query of that content version; a stale one is ignored.
     void queueCompaction(u32 mesh, u64 compactBytes, u64 version);
 
-    // What brings the slot's TLAS up to date with the BLAS table of this frame.
-    // No earlier frame of the slot may still be in flight.
+    // What brings the slot's TLAS, of nonzero capacity, up to date with the BLAS
+    // table of this frame. No earlier frame of the slot may still be in flight.
     [[nodiscard]] RtTlasAction updateTlas(u32 slot, u32 capacity, u64 frame, u32 rebuildEvery);
     // framesDone counts the frames completed on ALL queues, not just encoded.
     void collectRetired(u64 framesDone, std::vector<u64>& resourceIDs);

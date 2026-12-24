@@ -24,13 +24,6 @@ void RtScene::request(u32 index, bool rebuild) {
     due = std::max(due, rebuild ? RtWorkKind::Build : RtWorkKind::Refit);
 }
 
-void RtScene::plan(bool compact, std::vector<RtWork>& out) const {
-    const auto lowest = compact ? RtWorkKind::Compact : RtWorkKind::Refit;
-    out.clear();
-    for (u32 i = 0; i < meshes_.size(); ++i)
-        if (meshes_[i].due >= lowest) out.push_back({i, meshes_[i].due});
-}
-
 void RtScene::replace(u32 index, u64 id, u64 bytes, u64 frame) {
     auto& m = meshes_.at(index);
     claim(id, bytes);

@@ -83,7 +83,8 @@ struct AccelerationStructures::Impl {
         u32 vertexCount = 0;
     };
     struct Maintenance {
-        RtWork work;
+        u32 mesh = 0;
+        RtWorkKind kind = RtWorkKind::None;
         MTL::AccelerationStructure *source = nullptr, *destination = nullptr;
         u64 scratchOffset = 0, scratchBytes = 0;
     };
@@ -109,7 +110,6 @@ struct AccelerationStructures::Impl {
     std::vector<GPURtMesh> meshTable;
     std::vector<Blas> blases;
     std::unordered_map<u64, MTL::AccelerationStructure*> resources;
-    std::vector<RtWork> work;
     std::vector<u64> retired;
     std::vector<Maintenance> maintenance;
     std::vector<VertexUpdate> vertexUpdates, pendingVertexUpdates;
@@ -201,7 +201,7 @@ struct AccelerationStructures::Impl {
         for (auto& [id, as] : resources) context.memory().release(as, kCategory);
         resources.clear();
         for (auto& b : blases) if (b.descriptor) b.descriptor->release();
-        blases.clear(); meshTable.clear(); work.clear(); retired.clear(); maintenance.clear(); vertexUpdates.clear(); pendingVertexUpdates.clear();
+        blases.clear(); meshTable.clear(); retired.clear(); maintenance.clear(); vertexUpdates.clear(); pendingVertexUpdates.clear();
         release(indexBuffer);
         release(maintenanceScratch);
         maintenanceScratchCapacity = 0;
@@ -433,27 +433,26 @@ struct AccelerationStructures::Impl {
         vertexUpdates.swap(pendingVertexUpdates);
         auto& f = frames[frame.slot];
         f.queried.clear();
-        // Initial compaction happens in a frame following the build/query.
-        ledger.plan(frame.index >= compactEligibleFrame, work);
         u64 scratchBytes = 0;
-        for (const auto& w : work) {
-            const auto& record = ledger.mesh(w.mesh);
-            const auto& sizes = blases[w.mesh].sizes;
-            Maintenance job;
-            job.work = w;
-            job.source = resources.at(record.resourceID);
-            if (w.kind != RtWorkKind::Compact) {
-                job.scratchBytes = std::max<u64>(w.kind == RtWorkKind::Build ? sizes.buildScratchBufferSize
-                                                                                            : sizes.refitScratchBufferSize, 16);
+        for (u32 mesh = 0; mesh < blases.size(); ++mesh) {
+            const auto& record = ledger.mesh(mesh);
+            const auto kind = record.due;
+            // Initial compaction happens in a frame following the build/query.
+            if (kind == RtWorkKind::None || (kind == RtWorkKind::Compact && frame.index < compactEligibleFrame)) continue;
+            const auto& sizes = blases[mesh].sizes;
+            Maintenance job{.mesh = mesh, .kind = kind, .source = resources.at(record.resourceID)};
+            if (kind != RtWorkKind::Compact) {
+                job.scratchBytes = std::max<u64>(kind == RtWorkKind::Build ? sizes.buildScratchBufferSize
+                                                                          : sizes.refitScratchBufferSize, 16);
                 job.scratchOffset = alignUp(scratchBytes, 256);
                 scratchBytes = job.scratchOffset + job.scratchBytes;
             }
-            if (w.kind == RtWorkKind::Refit) {
+            if (kind == RtWorkKind::Refit) {
                 job.destination = job.source;
-                ledger.markRefitted(w.mesh);
+                ledger.markRefitted(mesh);
                 ++stats.blasRefits;
             } else {
-                const bool compact = w.kind == RtWorkKind::Compact;
+                const bool compact = kind == RtWorkKind::Compact;
                 const u64 bytes = compact ? record.compactBytes : sizes.accelerationStructureSize;
                 job.destination = context.memory().newAccelerationStructure(bytes, kCategory,
                                                                             compact ? "RT compacted BLAS" : "RT rebuilt BLAS");
@@ -463,14 +462,14 @@ struct AccelerationStructures::Impl {
                 // Publish the destination before descriptor generation. The graph
                 // makes it ready before TLAS build; the old AS remains in resources
                 // until this frame, its last reader, completes.
-                ledger.replace(w.mesh, id, bytes, frame.index);
-                meshTable[w.mesh].blasLo = static_cast<u32>(id);
-                meshTable[w.mesh].blasHi = static_cast<u32>(id >> 32);
+                ledger.replace(mesh, id, bytes, frame.index);
+                meshTable[mesh].blasLo = static_cast<u32>(id);
+                meshTable[mesh].blasHi = static_cast<u32>(id >> 32);
                 if (compact) {
                     ++stats.compactions;
                 } else {
                     ++stats.blasBuilds;
-                    f.queried.emplace_back(w.mesh, record.version);
+                    f.queried.emplace_back(mesh, record.version);
                 }
             }
             maintenance.push_back(job);
@@ -658,7 +657,7 @@ struct AccelerationStructures::Impl {
         hash(slots); hash(f.rayCapacity); hash(materialCount);
         hash(vertexUpload ? vertexUpload.buffer->length() : 0);
         if (debugView) { hash(p.width); hash(p.height); }
-        for (const auto& job : maintenance) { hash(job.work.mesh); hash(static_cast<u32>(job.work.kind)); }
+        for (const auto& job : maintenance) { hash(job.mesh); hash(static_cast<u32>(job.kind)); }
         if (signature != lastGraphSignature) { ++graphVersion; lastGraphSignature = signature; }
     }
 
@@ -709,7 +708,7 @@ struct AccelerationStructures::Impl {
         sourceRefs.resize(maintenance.size());
         if (!maintenance.empty()) {
             const bool needsScratch = std::any_of(maintenance.begin(), maintenance.end(),
-                [](const auto& job) { return job.work.kind != RtWorkKind::Compact; });
+                [](const auto& job) { return job.kind != RtWorkKind::Compact; });
             if (needsScratch)
                 scratchRef = graph.importBuffer("RT BLAS maintenance scratch", {maintenanceScratchCapacity}, ImportContentsDefined);
             else scratchRef = {};
@@ -718,8 +717,8 @@ struct AccelerationStructures::Impl {
             else queryRef = {};
             for (u32 i = 0; i < maintenance.size(); ++i) {
                 const auto& job = maintenance[i];
-                if (job.work.kind != RtWorkKind::Build)
-                    sourceRefs[i] = graph.importAccelerationStructure("RT previous BLAS " + std::to_string(job.work.mesh),
+                if (job.kind != RtWorkKind::Build)
+                    sourceRefs[i] = graph.importAccelerationStructure("RT previous BLAS " + std::to_string(job.mesh),
                                             job.source->size(), ImportContentsDefined);
             }
             graph.addPass("RT BLAS maintenance", PassType::Compute,
@@ -731,21 +730,21 @@ struct AccelerationStructures::Impl {
                     for (u32 i = 0; i < maintenance.size(); ++i) {
                         const auto& job = maintenance[i];
                         if (sourceRefs[i].valid()) b.read(sourceRefs[i], Usage::ShaderRead, StageAccelerationStructure);
-                        auto& ref = blasRefs[job.work.mesh];
-                        if (job.work.kind == RtWorkKind::Refit) b.read(ref, Usage::ShaderRead, StageAccelerationStructure);
+                        auto& ref = blasRefs[job.mesh];
+                        if (job.kind == RtWorkKind::Refit) b.read(ref, Usage::ShaderRead, StageAccelerationStructure);
                         ref = b.write(ref, Usage::ShaderWrite, StageAccelerationStructure);
                     }
                 },
                 [this](PassContext& ctx) {
                     auto* e = static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());
                     for (const auto& job : maintenance) {
-                        if (job.work.kind == RtWorkKind::Compact) {
+                        if (job.kind == RtWorkKind::Compact) {
                             e->copyAndCompactAccelerationStructure(job.source, job.destination);
-                        } else if (job.work.kind == RtWorkKind::Build) {
-                            e->buildAccelerationStructure(job.destination, blases[job.work.mesh].descriptor,
+                        } else if (job.kind == RtWorkKind::Build) {
+                            e->buildAccelerationStructure(job.destination, blases[job.mesh].descriptor,
                                                           range(maintenanceScratch, job.scratchOffset, job.scratchBytes));
                         } else {
-                            e->refitAccelerationStructure(job.source, blases[job.work.mesh].descriptor, job.destination,
+                            e->refitAccelerationStructure(job.source, blases[job.mesh].descriptor, job.destination,
                                                           range(maintenanceScratch, job.scratchOffset, job.scratchBytes));
                         }
                     }

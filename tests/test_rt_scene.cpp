@@ -4,11 +4,6 @@
 using namespace phosphor;
 
 namespace {
-std::vector<RtWork> plan(const RtScene& scene, bool compact = true) {
-    std::vector<RtWork> work;
-    scene.plan(compact, work);
-    return work;
-}
 std::vector<u64> collect(RtScene& scene, u64 framesDone) {
     std::vector<u64> ids;
     scene.collectRetired(framesDone, ids);
@@ -20,27 +15,18 @@ TEST_CASE("RT lifecycle plans compaction, refit and rebuild in priority order") 
     RtScene scene(3);
     scene.add(100, 4096);
     scene.add(200, 4096);
-    CHECK(plan(scene).empty());
+    CHECK(scene.mesh(0).due == RtWorkKind::None);
     scene.queueCompaction(0, 2048, scene.mesh(0).version);
-    scene.queueCompaction(1, 1024, scene.mesh(1).version);
-    CHECK(plan(scene, false).empty());
-    auto work = plan(scene);
-    REQUIRE(work.size() == 2);
-    CHECK(work[0].mesh == 0);
-    CHECK(work[0].kind == RtWorkKind::Compact);
-    CHECK(work[1].mesh == 1);
+    CHECK(scene.mesh(0).due == RtWorkKind::Compact);
+    CHECK(scene.mesh(1).due == RtWorkKind::None);
     scene.request(0, false);
-    work = plan(scene, false);
-    REQUIRE(work.size() == 1);
-    CHECK(work[0].kind == RtWorkKind::Refit);
+    CHECK(scene.mesh(0).due == RtWorkKind::Refit);
     scene.request(0, true);
     scene.request(0, false); // The rebuild is still due: its triangles are not in the AS yet.
-    work = plan(scene, false);
-    REQUIRE(work.size() == 1);
-    CHECK(work[0].kind == RtWorkKind::Build);
+    CHECK(scene.mesh(0).due == RtWorkKind::Build);
     CHECK_THROWS(scene.markRefitted(0));
     scene.replace(0, 101, 4096, 1);
-    CHECK(plan(scene, false).empty());
+    CHECK(scene.mesh(0).due == RtWorkKind::None);
     CHECK_FALSE(scene.mesh(0).compacted);
 }
 
@@ -51,7 +37,7 @@ TEST_CASE("RT compacted structures stay compacted across refits until a rebuild"
     CHECK(scene.mesh(0).compactBytes == 2048);
     scene.replace(0, 101, 2048, 0);
     CHECK(scene.mesh(0).compacted);
-    CHECK(plan(scene).empty());
+    CHECK(scene.mesh(0).due == RtWorkKind::None);
     scene.request(0, false);
     scene.markRefitted(0);
     CHECK(scene.mesh(0).compacted);
@@ -68,29 +54,28 @@ TEST_CASE("RT late size queries never compact newer content") {
         scene.request(0, false);
         scene.markRefitted(0);
         scene.queueCompaction(0, 2048, queried);
-        CHECK(plan(scene).empty());
+        CHECK(scene.mesh(0).due == RtWorkKind::None);
         scene.queueCompaction(0, 2048, scene.mesh(0).version);
-        REQUIRE(plan(scene).size() == 1);
-        CHECK(plan(scene)[0].kind == RtWorkKind::Compact);
+        CHECK(scene.mesh(0).due == RtWorkKind::Compact);
     }
     SUBCASE("rebuilt since") {
         scene.request(0, true);
         scene.replace(0, 101, 8192, 1);
         scene.queueCompaction(0, 2048, queried);
-        CHECK(plan(scene).empty());
+        CHECK(scene.mesh(0).due == RtWorkKind::None);
     }
     SUBCASE("compacted since") {
         scene.queueCompaction(0, 2048, queried);
         scene.replace(0, 101, 2048, 1);
         scene.queueCompaction(0, 1024, queried);
-        CHECK(plan(scene).empty());
+        CHECK(scene.mesh(0).due == RtWorkKind::None);
     }
     SUBCASE("refit requested, not encoded") {
         scene.request(0, false);
         scene.queueCompaction(0, 2048, queried);
-        CHECK(plan(scene)[0].kind == RtWorkKind::Refit);
+        CHECK(scene.mesh(0).due == RtWorkKind::Refit);
         scene.markRefitted(0);
-        CHECK(plan(scene).empty());
+        CHECK(scene.mesh(0).due == RtWorkKind::None);
     }
 }
 
@@ -99,12 +84,10 @@ TEST_CASE("rf.56a.forced_rebuild_covers_topology") {
     scene.add(100, 4096);
     scene.queueCompaction(0, 2048, scene.mesh(0).version);
     scene.request(0, true); // The size describes the old triangles.
-    const auto work = plan(scene);
-    REQUIRE(work.size() == 1);
-    CHECK(work[0].kind == RtWorkKind::Build);
+    CHECK(scene.mesh(0).due == RtWorkKind::Build);
     CHECK_THROWS(scene.markRefitted(0));
     scene.replace(0, 101, 4096, 1);
-    CHECK(plan(scene).empty());
+    CHECK(scene.mesh(0).due == RtWorkKind::None);
 }
 
 TEST_CASE("RT TLAS rebuild policy tracks capacity, table publication and explicit interval") {
@@ -170,19 +153,4 @@ TEST_CASE("RT registry enforces ownership and valid sizes") {
     CHECK_THROWS(scene.add(1, 4096)); // A retired ID is still owned.
     CHECK(collect(scene, 2) == std::vector<u64>{1});
     CHECK_NOTHROW(scene.add(1, 4096));
-}
-
-TEST_CASE("RT output work vectors reuse preallocated capacity") {
-    RtScene scene(1);
-    scene.add(1, 4096);
-    scene.request(0, false);
-    std::vector<RtWork> work;
-    work.reserve(8);
-    const auto* address = work.data();
-    scene.plan(true, work);
-    CHECK(work.size() == 1);
-    scene.markRefitted(0);
-    scene.plan(true, work);
-    CHECK(work.empty());
-    CHECK(work.data() == address);
 }
