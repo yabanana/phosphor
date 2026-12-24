@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <initializer_list>
 #include <system_error>
 
 #ifndef PHOSPHOR_SRC_DIR
@@ -26,12 +27,12 @@ namespace fs = std::filesystem;
 namespace {
 
 struct ShaderModule {
-    const char*              name;
-    std::vector<std::string> flags;
+    const char*                        name;
+    std::initializer_list<const char*> flags;
 };
 
 // cmake/App.cmake writes the rows; the syntax check does not run it.
-const std::vector<ShaderModule> kModules = {
+constexpr std::initializer_list<ShaderModule> kModules = {
 #ifndef PHOSPHOR_METAL_SYNTAX_CHECK
 #include "shader_modules.inc"
 #endif
