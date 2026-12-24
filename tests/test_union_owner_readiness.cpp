@@ -22,17 +22,19 @@ using namespace phosphor::union_owners;
 namespace {
 
 // The cache methods the bodies (and FeaturePipelines / TransmissionPipelines) use.  One pipeline may be "missing": requested, not final
-// (compiling), not failed, no flexible object usable.
+// (compiling), not failed, no flexible object usable.  Another may be "broken": its compile failed.
 struct FakeCache {
     std::vector<pipe::PipelineDesc> descs;
     pipe::PipelineHandle missing = pipe::INVALID_PIPELINE;
+    pipe::PipelineHandle broken  = pipe::INVALID_PIPELINE;
     pipe::PipelineHandle request(const pipe::PipelineDesc& d, bool /*loading*/ = false) {
         descs.push_back(d);
         return static_cast<pipe::PipelineHandle>(descs.size() - 1);
     }
-    [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const { return h < descs.size() && h != missing; }
-    [[nodiscard]] bool failed(pipe::PipelineHandle) const { return false; }
+    [[nodiscard]] virtual bool isFinal(pipe::PipelineHandle h) const { return h < descs.size() && h != missing && h != broken; }
+    [[nodiscard]] bool failed(pipe::PipelineHandle h) const { return h < descs.size() && h == broken; }
     [[nodiscard]] bool fallbackOnlyUsable(pipe::PipelineHandle) const { return false; }
+    [[nodiscard]] bool gateReady(pipe::PipelineHandle h) const { return isFinal(h) || failed(h); }
     [[nodiscard]] bool available(pipe::PipelineHandle h) const { return isFinal(h); }
     [[nodiscard]] bool featureLastFinal() const { return true; }
     void noteFallbackUse(const char* = nullptr) {}
@@ -60,8 +62,8 @@ pipe::PipelineDesc rasterDesc(const char* vs, const char* fs) {
     return d;
 }
 
-// Runs `run(cache)` with every pipeline final (ready, n requests), then once per request with that one missing (not ready, the same
-// requests).  Returns n.
+// Runs `run(cache)` with every pipeline final (ready, n requests), then per request with that one missing (not ready, the same
+// requests) and with that one broken (ready: nothing better will come).  Returns n.
 template <typename Run>
 size_t everyRequestAwaited(Run&& run) {
     FakeCache all;
@@ -74,6 +76,9 @@ size_t everyRequestAwaited(Run&& run) {
         CAPTURE(all.descs[k].label);
         CHECK_FALSE(run(one));
         CHECK(one.descs.size() == n);
+        FakeCache other;
+        other.broken = one.missing;
+        CHECK(run(other));
     }
     return n;
 }
@@ -147,8 +152,7 @@ TEST_CASE("F16.46 (WP UNION) review 1 R5: requestServed makes serve()'s requests
     struct CountingCache : FakeCache {
         u32 uses = 0;
         std::vector<bool> finals;
-        [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const { return h < finals.size() && finals[h]; }
-        [[nodiscard]] bool available(pipe::PipelineHandle h) const { return isFinal(h); }
+        [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return h < finals.size() && finals[h]; }
         void noteFallbackUse(const char* = nullptr) { ++uses; }
         pipe::PipelineHandle request(const pipe::PipelineDesc& d, bool loading = false) {
             finals.push_back(finalNext);
@@ -199,8 +203,7 @@ TEST_CASE("rf.61.serve_and_readiness_agree") {
     // The pipelines of one function are still compiling: its specialisation and its all-lobes reference.
     struct CompilingCache : FakeCache {
         std::string compiling;
-        [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const { return h < descs.size() && descs[h].functions[0] != compiling; }
-        [[nodiscard]] bool available(pipe::PipelineHandle h) const { return isFinal(h); }
+        [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return h < descs.size() && descs[h].functions[0] != compiling; }
     };
     constexpr pipe::PipelineHandle base = 1000000u;
     constexpr u32 target = SHEEN;
@@ -277,7 +280,7 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: MeshRenderer awaits the visibility alp
                                   [&](bool, bool) { ++logged; });
         };
         CHECK(everyRequestAwaited(run) == 1u);
-        CHECK(logged == 2u); // one request per run (the all-final run and the one missing run)
+        CHECK(logged == 3u); // one request per run: the pipeline final, compiling, broken
         CHECK(everySelected(readyRun(run))); // review round 2 (D2)
         const pipe::PipelineDesc raster = rasterDesc("visibility_mesh", k.fs);
         CHECK(readyRun(run).requested(k.vc ? pipe::forward::withVertexColor(raster) : raster));

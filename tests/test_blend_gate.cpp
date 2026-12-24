@@ -13,7 +13,6 @@
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
 #include "renderer/blend_gate.h"
-#include "renderer/feature_serve.h" // F16.46 (WP UNION) review round 3 (LIT): unionPipelineReady
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
@@ -1767,15 +1766,10 @@ bool frameTermHolds(const std::string& body) { return !body.empty() && countOf(b
 } // namespace
 
 TEST_CASE("F16.46 (WP UNION) review round 3 (LIT): every BLEND-gate pipeline term is final, failed or usable; the frame stays final-only") {
-    // The cache's rule is the owners' (renderer/feature_serve.h unionPipelineReady), its truth table driven here.
+    // The cache's rule is the owners' (renderer/feature_serve.h unionPipelineReady, its truth table in test_visibility_feature_union.cpp).
     const std::string cache = codeOf("src/platform/metal/pipeline_cache.h");
-    CHECK(countOf(cache, "[[nodiscard]]boolgateReady(pipe::PipelineHandleh)const{returnh!=pipe::INVALID_PIPELINE&&"
-                         "unionPipelineReady(true,isFinal(h),failed(h),fallbackOnlyUsable(h));}") == 1u);
-    CHECK(unionPipelineReady(true, true, false, false));
-    CHECK(unionPipelineReady(true, false, true, false));
-    CHECK(unionPipelineReady(true, false, false, true));
-    CHECK_FALSE(unionPipelineReady(true, false, false, false)); // compiling: the gate waits
-    CHECK_FALSE(unionPipelineReady(false, true, true, true));   // not requested
+    CHECK(countOf(cache, "[[nodiscard]]boolgateReady(pipe::PipelineHandleh)const{"
+                         "returnunionPipelineReady(true,isFinal(h),failed(h),fallbackOnlyUsable(h));}") == 1u);
     for (const GateTerm& t : gateTerms()) {
         CAPTURE(t.head);
         const std::string code = codeOf(t.file);

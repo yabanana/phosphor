@@ -412,11 +412,8 @@ TEST_CASE("F16 33b L3: the particle draw pipeline descriptor") {
     REQUIRE(d.colorCount == 1u);
     CHECK(d.color[0].format == rg::Format::RGBA16Float);
     CHECK(d.imageblockSampleLength == OIT_SAMPLE_BYTES);
-    CHECK(d.isGeneric());
-    CHECK_FALSE(d.allowsFlexibleFallback(true));
-    pipe::PipelineDesc specialised = particleDrawMeshDesc();
-    specialised.constant(28, pipe::ConstantType::UInt, 9u);
-    CHECK_FALSE(specialised.isGeneric());
+    CHECK(d.constantCount == 0u);
+    CHECK_FALSE(d.allowsFlexibleFallback());
 }
 
 TEST_CASE("F16 33b L4: the view words of the near cull") {

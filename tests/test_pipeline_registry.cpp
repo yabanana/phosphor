@@ -59,15 +59,18 @@ TEST_CASE("registry: add and find") {
     const PipelineHandle h = f.addEntry(5);
     CHECK(f.reg.find(5) == h);
     CHECK(f.reg.size() == 1);
-    CHECK(f.reg.key(h) == 5);
     CHECK(f.reg.desc(h).functions[0] == "vs");
-    CHECK(f.reg.state(h) == PipelineState::Pending);
     CHECK(f.reg.get(h) == nullptr);
     CHECK_FALSE(f.reg.isFinal(h));
+    CHECK_FALSE(f.reg.failed(h));
     CHECK(f.reg.stats().requests == 1);
     const PipelineHandle h2 = f.addEntry(6);
     CHECK(h2 != h);
     CHECK(f.reg.stats().requests == 2);
+    // A handle that was never requested has no object and no result.
+    CHECK(f.reg.get(INVALID_PIPELINE) == nullptr);
+    CHECK_FALSE(f.reg.isFinal(INVALID_PIPELINE));
+    CHECK_FALSE(f.reg.failed(INVALID_PIPELINE));
 }
 
 TEST_CASE("registry: completions are invisible until drain") {
@@ -86,15 +89,14 @@ TEST_CASE("registry: fallback then final") {
     f.post(h, f.obj(0), true, 0, ArchiveOutcome::NotTried, 1, 2.0f);
     CHECK(f.reg.drain() == 1);
     CHECK(f.reg.get(h) == f.obj(0));
-    CHECK(f.reg.state(h) == PipelineState::Fallback);
     CHECK_FALSE(f.reg.isFinal(h));
+    CHECK_FALSE(f.reg.failed(h));
     CHECK(f.reg.stats().fallbacksServed == 1);
     CHECK(f.reg.stats().archiveHits + f.reg.stats().archiveMisses + f.reg.stats().archiveUnavailable == 0);
 
     f.post(h, f.obj(1), false, 0, ArchiveOutcome::Miss, 1, 5.0f);
     CHECK(f.reg.drain() == 1);
     CHECK(f.reg.get(h) == f.obj(1));
-    CHECK(f.reg.state(h) == PipelineState::Ready);
     CHECK(f.reg.isFinal(h));
     CHECK(f.releasedCount(0) == 1); // fallback dropped
     CHECK(f.releasedCount(1) == 0);
@@ -129,12 +131,21 @@ TEST_CASE("registry: failed final keeps the fallback") {
     f.post(h, f.obj(0), true);
     f.post(h, nullptr, false, 0, ArchiveOutcome::Unavailable);
     f.reg.drain();
-    CHECK(f.reg.state(h) == PipelineState::Failed);
+    CHECK(f.reg.failed(h));
     CHECK(f.reg.get(h) == f.obj(0));
     CHECK_FALSE(f.reg.isFinal(h));
     CHECK(f.reg.stats().failures == 1);
+    CHECK(f.reg.stats().reloadFailures == 0); // no reload is pending
     CHECK(f.reg.stats().archiveUnavailable == 1);
     CHECK(f.releaseCalls == 0);
+    // A second fallback replaces the first and is not another entry served by a fallback; a final object ends the failure.
+    f.post(h, f.obj(1), true);
+    f.post(h, f.obj(2), false);
+    f.reg.drain();
+    CHECK(f.releasedCount(0) == 1);
+    CHECK(f.releasedCount(1) == 1);
+    CHECK(f.reg.stats().fallbacksServed == 1);
+    CHECK_FALSE(f.reg.failed(h));
 }
 
 TEST_CASE("registry: stale generation completions are released") {
@@ -208,18 +219,43 @@ TEST_CASE("registry: hot reload abandoned on failure") {
     CHECK(f.reg.stats().reloads == 0);
     CHECK(f.reg.stats().failures == 1);
 
-    // The abandoned generation's late results are dropped; a new reload works.
+    // The abandoned generation's late results are dropped, its other failures are not counted again; a new reload works.
     f.post(b, f.obj(3), false, g);
+    f.post(a, nullptr, false, g);
     f.reg.drain();
     CHECK(f.releasedCount(3) == 1);
+    CHECK_FALSE(f.reg.failed(a));
+    CHECK(f.reg.stats().reloadFailures == 1);
     const u32 g2 = f.reg.beginGeneration();
     CHECK(g2 > g);
-    f.post(a, f.obj(4), false, g2);
     f.post(b, f.obj(5), false, g2);
     f.reg.drain();
+    CHECK(f.reg.reloadPending()); // the abandoned result of a does not stand for the new one
+    f.post(a, f.obj(4), false, g2);
+    f.reg.drain();
+    CHECK(f.releasedCount(2) == 1);
     CHECK(f.reg.generation() == g2);
     CHECK(f.reg.get(a) == f.obj(4));
     CHECK(f.reg.stats().reloads == 1);
+}
+
+TEST_CASE("registry: a second reload supersedes a pending one") {
+    Fixture f;
+    const PipelineHandle a = f.addEntry(1);
+    const PipelineHandle b = f.addEntry(2);
+    const u32 g = f.reg.beginGeneration();
+    f.post(a, f.obj(0), false, g);
+    f.reg.drain();
+    const u32 g2 = f.reg.beginGeneration();
+    CHECK(f.releasedCount(0) == 1); // staged for the first reload
+    CHECK(f.reg.stats().reloadFailures == 0);
+    f.post(b, f.obj(1), false, g2);
+    f.reg.drain();
+    CHECK(f.reg.reloadPending());
+    f.post(a, f.obj(2), false, g2);
+    f.reg.drain();
+    CHECK(f.reg.generation() == g2);
+    CHECK(f.reg.get(a) == f.obj(2));
 }
 
 TEST_CASE("registry: entry added during a pending reload") {
@@ -248,6 +284,70 @@ TEST_CASE("registry: entry added during a pending reload") {
     f.reg.drain();
     CHECK(f.reg.get(n) == f.obj(3));
     CHECK(f.releasedCount(1) == 1);
+}
+
+TEST_CASE("registry: a reload waits for the final object of every entry") {
+    Fixture f;
+    const PipelineHandle a = f.addEntry(1);
+    f.post(a, f.obj(0), true); // still on its fallback when the reload starts
+    f.reg.drain();
+    const u32 g = f.reg.beginGeneration();
+    const PipelineHandle n = f.addEntry(2);
+    f.post(a, f.obj(1), true, g); // no fallback stands for the final object of a reload
+    f.post(n, f.obj(2), true, g); // the added entry has nothing older: it serves its fallback
+    CHECK(f.reg.drain() == 1);
+    CHECK(f.releasedCount(1) == 1);
+    CHECK(f.reg.get(n) == f.obj(2));
+    f.post(a, f.obj(3), false, g);
+    f.reg.drain();
+    CHECK(f.reg.reloadPending());
+    CHECK(f.reg.get(a) == f.obj(0));
+    CHECK_FALSE(f.reg.isFinal(a));
+
+    f.post(n, f.obj(4), false, g);
+    f.reg.drain();
+    CHECK_FALSE(f.reg.reloadPending());
+    CHECK(f.reg.get(a) == f.obj(3));
+    CHECK(f.reg.isFinal(a));
+    CHECK(f.reg.get(n) == f.obj(4));
+    CHECK(f.reg.isFinal(n));
+}
+
+TEST_CASE("registry: a failed entry added during a reload abandons it") {
+    Fixture f;
+    const PipelineHandle a = f.addEntry(1), b = f.addEntry(2);
+    f.post(a, f.obj(0), false);
+    f.post(b, f.obj(1), false);
+    f.reg.drain();
+    const u32 g = f.reg.beginGeneration();
+    const PipelineHandle n = f.addEntry(3);
+    f.post(a, f.obj(2), false, g);
+    f.post(n, nullptr, false, g);
+    f.post(b, f.obj(3), false, g); // after the failure, in the same drain
+    CHECK(f.reg.drain() == 0);
+    CHECK_FALSE(f.reg.reloadPending());
+    CHECK(f.reg.failed(n));
+    CHECK(f.reg.get(a) == f.obj(0));
+    CHECK(f.reg.get(b) == f.obj(1));
+    CHECK(f.releasedCount(2) == 1);
+    CHECK(f.releasedCount(3) == 1);
+    CHECK(f.reg.stats().reloadFailures == 1);
+}
+
+TEST_CASE("registry: a failed reload does not fail an entry that still compiles for the served generation") {
+    Fixture f;
+    const PipelineHandle a = f.addEntry(1);
+    f.post(a, f.obj(0), true);
+    f.reg.drain();
+    const u32 g = f.reg.beginGeneration();
+    f.post(a, nullptr, false, g);
+    f.reg.drain();
+    CHECK_FALSE(f.reg.reloadPending());
+    CHECK_FALSE(f.reg.failed(a)); // a wait for the final object goes on
+    f.post(a, f.obj(1), false);
+    f.reg.drain();
+    CHECK(f.reg.get(a) == f.obj(1));
+    CHECK(f.reg.isFinal(a));
 }
 
 TEST_CASE("registry: a result of the served generation is applied while a reload is pending") {
@@ -419,7 +519,7 @@ TEST_CASE("registry: stats counters and render-thread compile") {
     f.post(h, nullptr, true); // failed fallback
     f.reg.drain();
     CHECK(f.reg.stats().failures == 1);
-    CHECK(f.reg.state(h) == PipelineState::Pending);
+    CHECK_FALSE(f.reg.failed(h)); // the final object is still to come
 }
 
 TEST_CASE("compile retry: transient XPC interruptions are retried, a bounded number of times") {

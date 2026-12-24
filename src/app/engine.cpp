@@ -243,8 +243,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     pipelineOptions.publishDelayChosen = options_.debugPipelineDelayUnion ? &unionKeyedFormDesc : &transparencyBlendFormDesc; // F16.46 (WP UNION)
     pipelineOptions.specularMs     = options_.specularMs;
     pipelineOptions.featureLastFinal = options_.debugTransparencyCorrupt != TRANSPARENCY_CORRUPT_UNION_UNWAITED; // F16.46 (WP UNION): its control
-    pipe::forward::setExactMaterialModule(!options_.debugMaterialModuleFast);
-    pipe::forward::setExactModuleAllScenes(options_.debugMaterialModuleAll);
+    pipe::forward::setMaterialModule(options_.debugMaterialModule);
     pipelines_     = std::make_unique<PipelineCache>(*context_, pipelineOptions);
     renderer_      = std::make_unique<SceneRenderer>(*context_, *pipelines_, options_.pipelineSalt,
                                                      /*genericOnly*/ options_.debugPipelineFallback,

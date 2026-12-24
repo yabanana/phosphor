@@ -200,7 +200,7 @@ TEST_CASE("F16 14a L1: the lit mesh pipeline descriptor, for union 0 and for a f
     CHECK_FALSE(d.indirectCommandBuffers);
     CHECK(d.constantCount == 1u);
     CHECK(d.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
-    CHECK_FALSE(d.allowsFlexibleFallback(true));
+    CHECK_FALSE(d.allowsFlexibleFallback());
     // A feature union with a marker bit: MATERIAL_FEATURES (22) = the lobe bits, then (ticket 14b) TEXTURE_TRANSFORM (26) for the
     // marker; the object stage keeps its name (no exact-module rename).
     const pipe::PipelineDesc f = transparencyLitMeshDesc(MATERIAL_FEATURE_SPECULAR_IOR | FEATURE_UNION_TEXTURE_TRANSFORM);
@@ -236,7 +236,7 @@ TEST_CASE("F16 14a L2: the lit indexed pipeline descriptor (13b's draw)") {
     CHECK(d.imageblockSampleLength == 56u);
     CHECK(d.constantCount == 1u);
     CHECK(d.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
-    CHECK_FALSE(d.allowsFlexibleFallback(true));
+    CHECK_FALSE(d.allowsFlexibleFallback());
     const pipe::PipelineDesc f = transparencyLitIndexedDesc(MATERIAL_FEATURE_CLEARCOAT);
     REQUIRE(f.constantCount == 2u);
     CHECK(f.constants[1] == pipe::FunctionConstant{22, pipe::ConstantType::UInt, 2});

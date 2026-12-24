@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/types.h"
+#include "pipeline/material_module.h"
 #include "pipeline/pipeline_desc.h"
 #include "renderer/gpu_types.h"
 
@@ -8,14 +9,10 @@
 #include <string>
 #include <string_view>
 
-namespace phosphor {
-struct FrameScene;
-}
-
 namespace phosphor::pipe::forward {
 
 // ---------------------------------------------------------------------------
-// Forward-pass variants (F3.3, O11).
+// Forward-pass variants.
 //
 // The axes are declared once in shaders/variants.def; tools/variant_gen turns
 // them into `pipeline/forward_variants.generated.h` (C++ table: axes,
@@ -31,11 +28,11 @@ namespace phosphor::pipe::forward {
 //   LIGHT_TYPES  uint 1..7  bitmask of light types present (1 dir, 2 point, 4 spot)
 //   EMISSIVE     bool       any material with a non-zero emissive factor
 //   DEBUG_MODE   uint 0..2  FrameConstants::debugMode (F1/F2/F3 keys)
-// => 7 * 2 * 3 = 42 variants.  Per-material (per-draw) variants are F15.
+// => 7 * 2 * 3 = 42 variants.  The material features are a reserved constant.
 //
-// A reserved constant (index SALT_CONSTANT_INDEX, uint) is declared too:
+// A reserved constant (gen::kSaltConstantIndex, uint) is declared too:
 // --pipeline-salt sets it on specialised variants so the OS shader cache
-// cannot serve them (cold-compile measurements, F3.1).
+// cannot serve them (cold-compile measurements).
 // ---------------------------------------------------------------------------
 
 constexpr u32 LIGHT_DIRECTIONAL_BIT = 1u;
@@ -55,63 +52,41 @@ struct Variant {
 [[nodiscard]] u32     variantIndex(const Variant& v);
 [[nodiscard]] Variant variantAt(u32 index);
 
-/// Variant needed to draw `scene` (lights and materials of the frame) with
-/// `debugMode`.  A scene without lights uses LIGHT_DIRECTIONAL_BIT (the light
-/// loop runs zero times either way).
-[[nodiscard]] Variant sceneVariant(const FrameScene& scene, u32 debugMode);
-/// F5: the same choice from the frame's lights and whether any material of
-/// the persistent scene is emissive (SceneStore::hasEmissive).
+/// Variant needed to draw the frame's lights, with an emissive material in the
+/// persistent scene or not (SceneStore::hasEmissive), in `debugMode`.  A scene
+/// without lights uses LIGHT_DIRECTIONAL_BIT (the light loop runs zero times
+/// either way).
 [[nodiscard]] Variant sceneVariant(std::span<const GPULight> lights, bool emissive, u32 debugMode);
 
-/// Reserved function-constant index of the salt (uint).
-[[nodiscard]] u16 saltConstantIndex();
-
-/// F15.1: reserved constant MATERIAL_FEATURES (uint, index 22; shaders/variants.def,
-/// NOT an axis).  MSL semantics: undefined => 0 (no extension lobes), so a
-/// descriptor without it is today's pipeline and keeps its key and archive entry.
-[[nodiscard]] u16 materialFeaturesConstantIndex();
+/// The withX functions set the reserved constants of shaders/variants.def, which are not axes.  In MSL an undefined constant is 0, so a
+/// descriptor without it keeps its pipeline, its key and its archive entry.
 
 /// `desc` specialised with the feature union of a scene (bit n = MaterialFeature n).
-/// mask == 0 returns `desc` unchanged (byte-identical descriptor and key: scenes without
-/// features request exactly the pre-F15 pipelines).  Any other mask appends constant 22 (an
-/// existing constant 22 is replaced).
+/// mask == 0 returns `desc` unchanged: a scene without features shares the pipelines, keys and
+/// archive entries that know no feature.  Any other mask is constant 22, on the exact-maths kernel
+/// when `desc` has one (inExactModule).
 [[nodiscard]] PipelineDesc withMaterialFeatures(const PipelineDesc& desc, u32 mask);
-/// F15.2 (ticket 21): the visibility resolve kernels of a scene with material features come from the exact-maths copy of the module
+/// The visibility resolve kernels of a scene with material features come from the exact-maths copy of the module
 /// (shaders/material_passes_exact.metal, namespace phx_exact): "visibility_resolve" -> "phx_exact::visibility_resolve", likewise the lit
 /// kernel; any other name is returned unchanged.  Both the class pipelines and the all-lobes pipeline use it, so they are bit-identical.
-/// DEBUG ONLY (--debug-material-module exact|fast): false makes exactModuleKernel the identity, so scenes with material features keep the base
-/// fast-maths resolve kernels.  Default true (the product).  Process-wide, set once before the first pipeline request; the fast kernels with a
-/// feature mask are not in the archive and compile at run time (use --pipeline-sync).
-void setExactMaterialModule(bool exact);
-[[nodiscard]] bool exactMaterialModule();
 [[nodiscard]] std::string exactModuleKernel(const std::string& name);
 /// `desc` with its first function mapped through exactModuleKernel.
 [[nodiscard]] PipelineDesc inExactModule(const PipelineDesc& desc);
-/// TEST ONLY (--debug-material-module exact-all, F15 closure round 4, owner decision 2026-11-17): the BASE resolve pipelines a scene without
-/// material features uses (generic + legacy classes) also come from the exact-maths module, so a layer stack (exact module) and its
-/// featureless single-material pair are compared in one maths mode.  Default false (the product: featureless scenes keep the fast module).
-void setExactModuleAllScenes(bool all);
-[[nodiscard]] bool exactModuleAllScenes();
-/// F16 ticket 39, TEST ONLY: debug bits of the reserved constant DECALS (02's DECALS_DEBUG_*) that withDecals ORs into constant 29 of
-/// the guides-kernel twin phx_decal::material_lighting_guides; 0 (the default) leaves every descriptor as before.  Set once at start-up by the
-/// decal lane (--debug-decals-corrupt quad-derivatives -> DECALS_DEBUG_QUAD_DERIVATIVES); process-wide like setExactModuleAllScenes.
-void setDecalDebugBits(u32 bits);
-[[nodiscard]] u32 decalDebugBits();
-/// `desc` through inExactModule when exactModuleAllScenes(), else unchanged (byte-identical descriptor and archive key).
+/// Process-wide, set on the render thread before the first pipeline request.
+void setMaterialModule(MaterialModule module);
+/// TEST ONLY (--debug-decals-corrupt): the DECAL_CORRUPT_* control whose DECALS_DEBUG_* bit withDecals adds to constant 29 of the
+/// guides-kernel twin; any other control adds none.  Process-wide, set on the render thread before the decal pipelines are requested.
+void setDecalCorruption(u32 corrupt);
+/// `desc` through inExactModule under MaterialModule::ExactAll, else unchanged (byte-identical descriptor and archive key).
 [[nodiscard]] PipelineDesc inExactModuleIfAllScenes(const PipelineDesc& desc);
-/// F15.1 (ticket 22): reserved constant TEXTURE_TRANSFORM (uint, index 26): 1 = per-slot KHR_texture_transform compiled in.
-[[nodiscard]] u16 textureTransformConstantIndex();
-/// `desc` with TEXTURE_TRANSFORM = 1 (an existing constant is replaced).
+/// `desc` with TEXTURE_TRANSFORM = 1: per-slot KHR_texture_transform compiled in.
 [[nodiscard]] PipelineDesc withTextureTransform(const PipelineDesc& desc);
-/// F15 closure (COLOR_0): reserved constant VERTEX_COLOR (uint, index 27) = 1: the per-vertex colour stream is read and multiplied into the base colour.
-[[nodiscard]] u16 vertexColorConstantIndex();
+/// `desc` with VERTEX_COLOR = 1 and its stages renamed to their vertex-colour twins: the per-vertex colour stream (COLOR_0) is read and
+/// multiplied into the base colour.
 [[nodiscard]] PipelineDesc withVertexColor(const PipelineDesc& desc);
-/// F16 ticket 38b1: reserved constant DECALS (uint, index 29; shaders/variants.def): DECALS_APPLY (1) = constant decals are applied by the
-/// decal module's resolve and guides kernels.  Undefined => 0 => no decal code.
-[[nodiscard]] u16 decalsConstantIndex();
-/// The decal module (shaders/material_passes_decals.metal, namespace phx_decal): the kernels of ticket 38b1 live there only.
+/// The decal module (shaders/material_passes_decals.metal, namespace phx_decal): the kernels that apply decals live there only.
 inline constexpr std::string_view kDecalModulePrefix = "phx_decal::";
-/// The exact-decal module (shaders/material_passes_exact_decals.metal, namespace phx_exact_decal, F16 ticket 38b2): the exact-maths copy of the
+/// The exact-decal module (shaders/material_passes_exact_decals.metal, namespace phx_exact_decal): the exact-maths copy of the
 /// resolve kernels with the decal blocks.  Feature scenes and every class bin resolve there once decals are applied.
 inline constexpr std::string_view kExactDecalModulePrefix = "phx_exact_decal::";
 /// `phx_exact::visibility_resolve` / `..._lit_resolve` (feature scenes, every class bin) map to the exact-decal module; the plain resolve
@@ -119,22 +94,16 @@ inline constexpr std::string_view kExactDecalModulePrefix = "phx_exact_decal::";
 /// module.  ANY other name (an already-prefixed name, `phx_exact::material_lighting_guides`, `visibility_adaptive`, `visibility_tile`, a
 /// forward fragment) throws std::logic_error naming it (raster pipelines map through withDecals' indexed-overflow pairs).
 [[nodiscard]] std::string decalModuleKernel(const std::string& name);
-/// `desc` with constant 29 = DECALS_APPLY (an existing constant 29 is replaced in place, the order of the other constants is kept) and
-/// its functions mapped into the decal module: a single kernel through decalModuleKernel; a Render descriptor whose stages are an
-/// indexed-overflow pair (F16 ticket 38c: `forward_surface_vs[_vc]` with `forward_surface_[lit_]fs`, `forward_di_receiver_fs`,
+/// `desc` with constant 29 = DECALS_APPLY and its functions mapped into the decal module: a single kernel through decalModuleKernel; a
+/// Render descriptor whose stages are an indexed-overflow pair (`forward_surface_vs[_vc]` with `forward_surface_[lit_]fs`, `forward_di_receiver_fs`,
 /// `forward_di_receiver_guide[_norog]_fs` of the same suffix, no third or linked function) gets BOTH stages prefixed with `phx_decal::`.
 /// Anything else with a second or third function or a linked function throws std::logic_error: a pipeline takes all its functions from
-/// one module (F7 / F8: metal-tt cannot relocate private metadata between material modules).  The label is unchanged.
-/// F16 ticket 39: the guides-kernel twin phx_decal::material_lighting_guides gets constant 29 = DECALS_APPLY | decalDebugBits() (0 unless the
-/// test-only control runs); every other descriptor gets DECALS_APPLY.
+/// one module (metal-tt cannot relocate private metadata between material modules).  The label is unchanged.
+/// The guides-kernel twin phx_decal::material_lighting_guides also gets the debug bit of setDecalCorruption.
 [[nodiscard]] PipelineDesc withDecals(const PipelineDesc& desc);
-/// F16 ticket 38b2: the descriptor FeaturePipelines serves for a served mask: MATERIAL_FEATURES = mask & ALL through withMaterialFeatures,
+/// The descriptor FeaturePipelines serves for a served mask: MATERIAL_FEATURES = mask & ALL through withMaterialFeatures,
 /// then TEXTURE_TRANSFORM, VERTEX_COLOR and, last, DECALS (the module rename follows the exact-module rename and the vertex-colour twins).
 [[nodiscard]] PipelineDesc servedDesc(const PipelineDesc& desc, u32 mask);
-
-/// The reference / compile-fallback pipeline: constant 22 = every feature bit.  Distinct from
-/// `desc` itself, which (undefined => 0) has no extension lobes.
-[[nodiscard]] PipelineDesc withAllLobes(const PipelineDesc& desc);
 
 /// Descriptor of the forward pipeline for `v` (constants set) and of the
 /// generic one (no constants), drawing into one colour attachment `color`.

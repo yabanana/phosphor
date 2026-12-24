@@ -313,20 +313,6 @@ inline pipe::PipelineDesc computeDesc(const std::string& name) {
     return d;
 }
 
-// The module globals are process-wide: set in the constructor, the defaults (false / true) back in the destructor.
-struct ModuleGuard {
-    ModuleGuard(bool exactAll, bool exactModule) {
-        pipe::forward::setExactModuleAllScenes(exactAll);
-        pipe::forward::setExactMaterialModule(exactModule);
-    }
-    ModuleGuard(const ModuleGuard&) = delete;
-    ModuleGuard& operator=(const ModuleGuard&) = delete;
-    ~ModuleGuard() {
-        pipe::forward::setExactModuleAllScenes(false);
-        pipe::forward::setExactMaterialModule(true);
-    }
-};
-
 inline bool sameDesc(const pipe::PipelineDesc& a, const pipe::PipelineDesc& b) {
     return pipe::canonicalString(a) == pipe::canonicalString(b) && a.label == b.label;
 }
@@ -458,15 +444,6 @@ inline DecalSurface typedSurface() {
     s.occlusion = 1.0f;
     return s;
 }
-
-// Sets the test-only debug bits and restores 0 when the scope ends.
-class DecalDebugBitsGuard {
-public:
-    explicit DecalDebugBitsGuard(u32 bits) { pipe::forward::setDecalDebugBits(bits); }
-    ~DecalDebugBitsGuard() { pipe::forward::setDecalDebugBits(0u); }
-    DecalDebugBitsGuard(const DecalDebugBitsGuard&) = delete;
-    DecalDebugBitsGuard& operator=(const DecalDebugBitsGuard&) = delete;
-};
 
 // The value of constant 29 (0xFFFFFFFF when absent).
 inline u32 constant29(const pipe::PipelineDesc& d) {

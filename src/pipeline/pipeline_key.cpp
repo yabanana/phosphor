@@ -8,16 +8,16 @@ namespace phosphor::pipe {
 
 // Canonical format (STABLE: changing it invalidates every harvested key):
 //   <kind>|<function0>|<function1>|<constants>|<outputs>[|icb][|linked=<n>:<name>...][|ib<N>]
-//   kind       "R" (render) or "C" (compute)
-// F6.3 mesh pipelines (no existing key changes):
-//   M|<object>|<mesh>|<fragment>|<constants>|<outputs>|mesh=<ot>,<mt>,<payload>,<groups>[|icb]
+//   kind       "R" (render), "C" (compute) or "T" (tile); a mesh pipeline adds its third function and its limits:
+//   M|<object>|<mesh>|<fragment>|<constants>|<outputs>|mesh=<ot>,<mt>,<payload>,<groups>[|icb][|linked=<n>:<name>...][|ib<N>]
 //   constants  comma separated "c<index>:<t>=<value>" in declaration order,
 //              t = b (bool, 0/1) | u (uint, decimal) | i (int, signed decimal)
 //                | f (float, "0x" + 8 hex digits of the bit pattern)
 //   outputs    comma separated, only used attachments:
-//              "o<i>=unspecialized" or "o<i>=<rg::formatName>/<none|over>/<mask hex>"
-// F16 (ticket 07): `|ib<N>` is appended at the very end (after |icb and |linked=), only when the descriptor declares an explicit
-// imageblock sample length N != 0, so every existing key and the committed harvest are unchanged.
+//              "o<i>=unspecialized" or "o<i>=<rg::formatName>/<none|over|tmap>/<mask hex>"
+//   linked     per linked function, in order: the length of its name and the name
+//   ib         the explicit imageblock sample length
+// A bracketed suffix is written only when its field is set: the keys of the pipelines without it, and the committed harvest, do not depend on it.
 std::string canonicalString(const PipelineDesc& desc) {
     std::string s;
     s.reserve(96);
@@ -64,7 +64,7 @@ std::string canonicalString(const PipelineDesc& desc) {
     bool first = true;
     for (u32 i = 0; i < desc.colorCount && i < MAX_COLOR_ATTACHMENTS; ++i) {
         const ColorOutput& o = desc.color[i];
-        if (!o.unspecialized && o.format == rg::Format::Unknown) continue;
+        if (!o.used()) continue;
         if (!first) s += ',';
         first = false;
         s += 'o';
@@ -86,22 +86,19 @@ std::string canonicalString(const PipelineDesc& desc) {
                       desc.mesh.payloadBytes, desc.mesh.meshGroups);
         s += buf;
     }
-    // F5.3: only pipelines usable from ICBs carry the suffix, so every other
-    // key (and the committed harvest) is unchanged.
     if (desc.indirectCommandBuffers) s += "|icb";
     if (!desc.linkedFunctions.empty()) {
         s += "|linked=";
         for (const auto& name : desc.linkedFunctions)
             s += std::to_string(name.size()) + ":" + name;
     }
-    // F16 (ticket 07): only pipelines of an explicit-imageblock pass carry the suffix, so every other key is unchanged.
     if (desc.imageblockSampleLength != 0) s += "|ib" + std::to_string(desc.imageblockSampleLength);
     return s;
 }
 
-u64 hashBytes(const void* data, size_t size, u64 seed) {
-    // FNV-1a 64 (seed xored into the offset basis), then a splitmix64 finalizer.
-    u64 h = 0xcbf29ce484222325ull ^ seed;
+u64 hashBytes(const void* data, size_t size) {
+    // FNV-1a 64, then a splitmix64 finalizer.
+    u64 h = 0xcbf29ce484222325ull;
     const auto* p = static_cast<const unsigned char*>(data);
     for (size_t i = 0; i < size; ++i) {
         h ^= p[i];
@@ -115,10 +112,9 @@ u64 hashBytes(const void* data, size_t size, u64 seed) {
     return h;
 }
 
-PipelineKey pipelineKey(const PipelineDesc& desc, u32 salt) {
+PipelineKey pipelineKey(const PipelineDesc& desc) {
     const std::string s = canonicalString(desc);
-    // Seed 0 is the plain hash, so salt 0 and generic descriptors agree.
-    return hashBytes(s.data(), s.size(), desc.isGeneric() ? 0 : static_cast<u64>(salt));
+    return hashBytes(s.data(), s.size());
 }
 
 } // namespace phosphor::pipe

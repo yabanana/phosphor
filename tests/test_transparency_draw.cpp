@@ -524,13 +524,12 @@ TEST_CASE("F16 09b D1 (ticket 14a: lit replaces unlit): the transparent mesh pip
     CHECK(d.imageblockSampleLength == 56u);
     CHECK(d.constantCount == 1u);
     CHECK(d.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
-    CHECK_FALSE(d.allowsFlexibleFallback(true));
+    CHECK_FALSE(d.allowsFlexibleFallback());
     CHECK_FALSE(d.indirectCommandBuffers); // F16 ticket 14a: TRANSPARENCY_UNLIT_PIPELINE is gone (the lit pair is requested per union and bits)
-    // Control (code under test): without the explicit sample length the pipeline is another one and may fall back.
+    // Control (code under test): without the explicit sample length the pipeline is another one.
     pipe::PipelineDesc bare    = transparencyLitMeshDesc(0u);
     bare.imageblockSampleLength = 0;
     CHECK(pipe::pipelineKey(bare) != pipe::pipelineKey(d));
-    CHECK(bare.allowsFlexibleFallback(true));
 }
 
 // ===== D3: the draw accounting ====================================================================================================

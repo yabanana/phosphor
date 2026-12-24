@@ -21,6 +21,7 @@
 #include "testbench/scenario_catalogue.h"
 #include "support/decal_constant_path.h"
 #include "support/decal_cases.h"
+#include "support/pipeline_controls.h"
 #include "support/source_text.h"
 
 #include <doctest/doctest.h>
@@ -62,8 +63,8 @@ using phosphor::test::decal::dv;
 using phosphor::test::decal::RecordedCall;
 using phosphor::test::decal::CountingFetch;
 using phosphor::test::decal::typedSurface;
-using phosphor::test::decal::DecalDebugBitsGuard;
 using phosphor::test::decal::constant29;
+using phosphor::test::DecalCorruptionGuard;
 using phosphor::test::decal::nearQuat;
 using phosphor::test::source::read;
 using phosphor::test::source::countOf;
@@ -1001,11 +1002,9 @@ TEST_CASE("F16 39 T10: the debug bits reach constant 29 of the guides-kernel twi
         const pipe::PipelineDesc plain = pipe::forward::servedDesc(guides, FEATURE_UNION_DECALS);
         CHECK(plain.functions[0] == "phx_decal::material_lighting_guides");
         CHECK(constant29(plain) == 1u);
-        CHECK(pipe::forward::decalDebugBits() == 0u);
     }
     {
-        const DecalDebugBitsGuard guard(DECALS_DEBUG_QUAD_DERIVATIVES);
-        CHECK(pipe::forward::decalDebugBits() == 512u);
+        const DecalCorruptionGuard guard(DECAL_CORRUPT_QUAD_DERIVATIVES);
         const pipe::PipelineDesc twin = pipe::forward::servedDesc(guides, FEATURE_UNION_DECALS);
         CHECK(twin.functions[0] == "phx_decal::material_lighting_guides");
         CHECK(constant29(twin) == 513u);
@@ -1025,7 +1024,6 @@ TEST_CASE("F16 39 T10: the debug bits reach constant 29 of the guides-kernel twi
         CHECK(replaced.constantCount == carrying.constantCount);
     }
     // After the scope: back to 1.
-    CHECK(pipe::forward::decalDebugBits() == 0u);
     CHECK(constant29(pipe::forward::servedDesc(guides, FEATURE_UNION_DECALS)) == 1u);
 }
 
@@ -1110,29 +1108,9 @@ std::vector<std::string> blockMovedTo(const std::vector<std::string>& lines, siz
     return out;
 }
 
-constexpr std::string_view kSetBitsLine = "pipe::forward::setDecalDebugBits(quadDerivatives ? DECALS_DEBUG_QUAD_DERIVATIVES : 0u);";
-
-// (e) the setDecalDebugBits line once, inside Engine::initF16Decals, after the early return.
-bool lanePlacementOk(const std::string& text) {
-    const std::vector<std::string> lines = trimmedLines(text);
-    if (linesEqual(lines, kSetBitsLine) != 1) return false;
-    const size_t begin = firstStarting(lines, "void Engine::initF16Decals()", 0);
-    if (begin == lines.size()) return false;
-    const size_t end = firstStarting(lines, "void Engine::", begin + 1);
-    size_t early = lines.size();
-    for (size_t i = begin; i < end; ++i)
-        if (lines[i].find("if (!available) return;") != std::string::npos) {
-            early = i;
-            break;
-        }
-    if (early == lines.size()) return false;
-    const size_t at = static_cast<size_t>(std::find(lines.begin(), lines.end(), std::string(kSetBitsLine)) - lines.begin());
-    return at > early && at < end;
-}
-
 } // namespace
 
-TEST_CASE("F16 39 T11: the quad-derivative block sits in the guides kernel after the guide write, the lane sets the bits after the early return") {
+TEST_CASE("F16 39 T11: the quad-derivative block sits in the guides kernel after the guide write, the lane hands its control over") {
     const std::string resolve = read("shaders/visibility_resolve.metal");
     CHECK(quadBlockOk(resolve));
     const std::vector<std::string> lines = trimmedLines(resolve);
@@ -1153,19 +1131,8 @@ TEST_CASE("F16 39 T11: the quad-derivative block sits in the guides kernel after
     wrongCondition.replace(wrongCondition.find("DECALS_DEBUG_QUAD_DERIVATIVES) != 0u"), 36, "DECALS_APPLY) != 0u");
     CHECK_FALSE(quadBlockOk(wrongCondition));
 
-    const std::string lane = read("src/app/engine_f16_decals.cpp");
-    CHECK(lanePlacementOk(lane));
-    const std::vector<std::string> laneLines = trimmedLines(lane);
-    const size_t setAt = static_cast<size_t>(std::find(laneLines.begin(), laneLines.end(), std::string(kSetBitsLine)) - laneLines.begin());
-    size_t early = laneLines.size();
-    for (size_t i = 0; i < laneLines.size() && early == laneLines.size(); ++i)
-        if (laneLines[i].find("if (!available) return;") != std::string::npos) early = i;
-    REQUIRE(setAt < laneLines.size());
-    REQUIRE(early < laneLines.size());
-    std::vector<std::string> before = laneLines;
-    before.erase(before.begin() + static_cast<std::ptrdiff_t>(setAt));
-    before.insert(before.begin() + static_cast<std::ptrdiff_t>(early), std::string(kSetBitsLine));
-    CHECK_FALSE(lanePlacementOk(joinLines(before)));
+    const std::vector<std::string> lane = trimmedLines(read("src/app/engine_f16_decals.cpp"));
+    CHECK(linesEqual(lane, "pipe::forward::setDecalCorruption(options_.debugDecalsCorrupt);") == 1);
 }
 
 // ---- T9: the launcher ----------------------------------------------------------------------------------------------------------------

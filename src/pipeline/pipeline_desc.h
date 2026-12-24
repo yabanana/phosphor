@@ -10,10 +10,10 @@
 namespace phosphor::pipe {
 
 // ---------------------------------------------------------------------------
-// PipelineDesc -- API-agnostic description of a pipeline state (F3.2).
+// PipelineDesc -- API-agnostic description of a pipeline state.
 //
 // Everything that selects a distinct GPU binary is here: the kind, the
-// function names, the function-constant values (F3.3 variants) and the
+// function names, the function-constant values (the variants) and the
 // colour output state.  The Metal backend turns it into an MTL4 descriptor;
 // the portable code hashes it into a PipelineKey (pipeline_key.h).
 //
@@ -22,7 +22,7 @@ namespace phosphor::pipe {
 // output state by the backend (newRenderPipelineStateBySpecialization).
 // ---------------------------------------------------------------------------
 
-/// F6.3: Mesh = object (optional) + mesh + fragment stages.
+/// Mesh = object (optional) + mesh + fragment stages.
 enum class PipelineKind : u8 { Render, Compute, Mesh, Tile };
 
 /// Type of a function constant, as declared in MSL.
@@ -35,7 +35,7 @@ struct FunctionConstant {
     bool operator==(const FunctionConstant&) const = default;
 };
 
-// F16 (ticket 02): 3 axes + salt + 22, 23, 25, 26, 27, 28, 29 = 11 on an indexed-overflow fragment: 12 leaves one free slot.
+// 3 axes + salt + 22, 23, 25, 26, 27, 28, 29 = 11 on an indexed-overflow fragment: 12 leaves one free slot.
 constexpr u32 MAX_FUNCTION_CONSTANTS = 12;
 constexpr u32 MAX_COLOR_ATTACHMENTS  = 8;
 
@@ -44,13 +44,15 @@ constexpr u32 MAX_COLOR_ATTACHMENTS  = 8;
 struct ColorOutput {
     rg::Format format         = rg::Format::Unknown;
     bool       unspecialized  = false; // format, blend and write mask left open
-    /// TransmittanceMap (F15.1 ticket 15, CSM transmittance map): RGB sums (One, One, Add), alpha keeps the maximum (Max).
+    /// TransmittanceMap (the CSM transmittance map): RGB sums (One, One, Add), alpha keeps the maximum (Max).
     enum class Blend : u8 { Disabled, AlphaOver, TransmittanceMap } blend = Blend::Disabled;
     u8         writeMask      = 0xF;   // RGBA bits
+    /// The slot holds an attachment; one left open keeps its format here.
+    [[nodiscard]] bool used() const { return format != rg::Format::Unknown; }
     bool operator==(const ColorOutput&) const = default;
 };
 
-/// F6.3: threadgroup/payload limits of a mesh pipeline.  They select the
+/// Threadgroup/payload limits of a mesh pipeline.  They select the
 /// binary (MTL4::MeshRenderPipelineDescriptor), so they are part of the key.
 struct MeshPipelineLimits {
     u32 objectThreads = 0; // maxTotalThreadsPerObjectThreadgroup (0: no object stage)
@@ -66,8 +68,7 @@ struct PipelineDesc {
     /// Render: [0] vertex, [1] fragment.  Compute: [0] kernel.  Mesh: [0]
     /// object ("" = none), [1] mesh, [2] fragment.  Unused entries are empty.
     std::array<std::string, 3> functions;
-    /// F9 static intersection functions. Order is significant and part of the
-    /// cache key; empty preserves every pre-F9 key/archive entry.
+    /// Statically linked intersection functions.  Their order is part of the key.
     std::vector<std::string> linkedFunctions;
     /// Mesh pipelines only.
     MeshPipelineLimits mesh{};
@@ -77,24 +78,21 @@ struct PipelineDesc {
     u32 constantCount = 0;
     std::array<ColorOutput, MAX_COLOR_ATTACHMENTS> color{};
     u32 colorCount = 0;
-    /// F5.3 render pipelines: usable from indirect command buffers (the
+    /// Render pipelines: usable from indirect command buffers (the
     /// scene's draws inherit the pipeline from the render encoder).
     bool indirectCommandBuffers = false;
-    /// F16 (ticket 07): expected explicit imageblock length per sample (0 = the pipeline uses no explicit imageblock).  Part of the key
+    /// Expected explicit imageblock length per sample (0 = the pipeline uses no explicit imageblock).  Part of the key
     /// only when non-zero; the cache refuses a pipeline whose driver-reported length differs or exceeds 64 B.
     u32 imageblockSampleLength = 0;
 
-    /// Append a constant; throws std::logic_error naming the function, the index and the limit when MAX_FUNCTION_CONSTANTS are set.
+    /// Set the constant `index`: in place when it is already there, else after the others.  A new index beyond MAX_FUNCTION_CONSTANTS
+    /// throws std::logic_error naming the function, the index and the limit.
     PipelineDesc& constant(u16 index, ConstantType type, u32 bits);
     /// Set colour attachment `index` (colorCount grows to cover it).
     PipelineDesc& output(u32 index, rg::Format format, ColorOutput::Blend blend = ColorOutput::Blend::Disabled);
 
-    [[nodiscard]] bool isGeneric() const { return constantCount == 0; }
-    /// True if any colour output is unspecialized (a flexible pipeline).
-    [[nodiscard]] bool isFlexible() const;
-    /// F16 (ticket 07): `requested` unless the descriptor declares an explicit imageblock sample length: such a pipeline is final-only
-    /// (a flexible pipeline leaves the colour format open and the sample length depends on it).
-    [[nodiscard]] bool allowsFlexibleFallback(bool requested) const;
+    /// A render pipeline without an explicit imageblock: a flexible pipeline leaves the colour format open and the sample length depends on it.
+    [[nodiscard]] bool allowsFlexibleFallback() const { return kind == PipelineKind::Render && imageblockSampleLength == 0; }
     /// Copy with every colour output unspecialized (the flexible pipeline this
     /// one can be specialised from).
     [[nodiscard]] PipelineDesc flexible() const;

@@ -894,12 +894,18 @@ TEST_CASE("F16 R7 second closing review 6: the load prewarms wait for the final 
     // review, item 2: every wait first exempts its entry from --debug-pipeline-delay (expedite).
     const std::string cache = withoutSpaces(readSource("src/platform/metal/pipeline_cache.cpp"));
     REQUIRE_FALSE(cache.empty());
-    const std::string waitFinal = "voidPipelineCache::waitFinal(pipe::PipelineHandlehandle){registry_.expedite(handle);waitForCompletions([&]{"
-                                  "if(registry_.isFinal(handle)||registry_.state(handle)==pipe::PipelineState::Failed)returntrue;"
-                                  "returnoptions_.fallbackOnly&&registry_.get(handle)!=nullptr;});}";
-    CHECK(countOf(cache, waitFinal) == 1u);
+    CHECK(countOf(cache, "voidPipelineCache::waitFinal(pipe::PipelineHandlehandle){registry_.expedite(handle);"
+                         "waitForCompletions([&]{returngateReady(handle);});}") == 1u);
     // Control: waitReady's predicate (usable) is not waitFinal's.
-    CHECK(countOf(cache, "returnregistry_.get(handle)!=nullptr||registry_.state(handle)==pipe::PipelineState::Failed;") == 1u);
+    CHECK(countOf(cache, "returnregistry_.get(handle)!=nullptr||registry_.failed(handle);") == 1u);
+}
+
+TEST_CASE("pipeline cache: under fallbackOnly a job stops before the final compile only after it delivered the fallback") {
+    // A job that posts nothing leaves its entry pending for ever, and the waits never return.
+    const std::string cache = withoutSpaces(readSource("src/platform/metal/pipeline_cache.cpp"));
+    REQUIRE_FALSE(cache.empty());
+    CHECK(countOf(cache, "if(fallback.object)complete(fallback);") == 1u);
+    CHECK(countOf(cache, "if(options_.fallbackOnly&&fallback.object)return;") == 1u);
 }
 
 // ---------------------------------------------------------------------------
@@ -977,7 +983,7 @@ TEST_CASE("F16 R7 third closing review 2: --debug-pipeline-delay publishes the c
     CHECK(countOf(cache, "u32PipelineCache::beginFrame(){registry_.advanceFrame();") == 1u);
     CHECK(countOf(cache, "voidPipelineCache::waitReady(pipe::PipelineHandlehandle){registry_.expedite(handle);") == 1u);
     CHECK(countOf(cache, "voidPipelineCache::waitAllReady(){registry_.expediteAll();") == 1u);
-    CHECK(countOf(cache, "registry_.expediteAll();for(;;){if(queue_)queue_->waitIdle();") == 1u); // waitAllFinal
+    CHECK(countOf(cache, "registry_.expediteAll();queue_->waitIdle();drain();}") == 1u); // waitAllFinal
     CHECK(countOf(engine, "pipelineOptions.publishDelay=options_.debugPipelineDelay;") == 1u);
     CHECK(countOf(engine, "pipelineOptions.publishDelayChosen=options_.debugPipelineDelayUnion?&unionKeyedFormDesc:&transparencyBlendFormDesc;") == 1u);
 }

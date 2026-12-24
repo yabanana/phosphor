@@ -242,10 +242,10 @@ TEST_CASE("F15.1 ticket 22: the store allocates a transform block, flags the mat
 
 TEST_CASE("F15.1 ticket 22: withTextureTransform appends constant 26 once; a descriptor without it keeps its key") {
     using namespace pipe::forward;
-    CHECK(textureTransformConstantIndex() == 26);
     const pipe::PipelineDesc base = genericDesc(rg::Format::BGRA8Srgb);
     const pipe::PipelineDesc tt = withTextureTransform(base);
-    CHECK(tt.constantCount == base.constantCount + 1);
+    REQUIRE(tt.constantCount == base.constantCount + 1);
+    CHECK(tt.constants[base.constantCount] == pipe::FunctionConstant{26, pipe::ConstantType::UInt, 1});
     CHECK(pipe::canonicalString(tt) != pipe::canonicalString(base));
     const pipe::PipelineDesc again = withTextureTransform(tt);
     CHECK(again.constantCount == tt.constantCount);

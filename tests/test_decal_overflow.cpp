@@ -17,6 +17,7 @@
 #include "testbench/decal_validation.h"
 #include "testbench/scenario_catalogue.h"
 #include "support/decal_cases.h"
+#include "support/pipeline_controls.h"
 #include "support/source_text.h"
 
 #include <doctest/doctest.h>
@@ -43,7 +44,7 @@ using phosphor::test::decal::modeArgs;
 using phosphor::test::decal::frozenCommand;
 using phosphor::test::decal::expectAccepted;
 using phosphor::test::decal::computeDesc;
-using phosphor::test::decal::ModuleGuard;
+using phosphor::test::ModuleGuard;
 using phosphor::test::decal::sameDesc;
 using phosphor::test::source::countOf;
 
@@ -190,6 +191,8 @@ TEST_CASE("F16 38c O1: withDecals still throws for everything that is not an ind
 
 namespace {
 
+using pipe::forward::MaterialModule;
+
 // The expected constants of a served fallback, typed from the ticket: 23 = sss, 22 = lobes, 26, 27, 29 in that order.
 std::vector<pipe::FunctionConstant> expectedFallbackConstants(u32 sss, u32 mask) {
     std::vector<pipe::FunctionConstant> out;
@@ -217,7 +220,7 @@ void checkServedFallback(bool lighting, u32 sss, u32 mask) {
 } // namespace
 
 TEST_CASE("F16 38c O2: the served overflow fallback is the F15 composition plus DECALS, both stages in the decal module") {
-    const ModuleGuard guard(false, true);
+    const ModuleGuard guard(MaterialModule::Exact);
     const std::array<u32, 8> masks = {0u, 2u, MATERIAL_FEATURES_ALL, kTT, kVC, kTT | kVC, 2u | kVC, MATERIAL_FEATURES_ALL | kTT | kVC};
     for (const bool lighting : {false, true}) {
         for (const u32 sss : {0u, 1u, 2u}) {
@@ -237,11 +240,10 @@ TEST_CASE("F16 38c O2: the served overflow fallback is the F15 composition plus 
     CHECK(sameDesc(pipe::forward::servedDesc(fallbackShape(true, 0), kVC | kDecals), litVc));
 }
 
-TEST_CASE("F16 38c O2: the fallback stages are the same under the exact-all guard and under the fast guard") {
-    const std::array<bool, 2> exactAll = {true, false};
-    for (const bool all : exactAll) {
-        const ModuleGuard guard(all, !all);
-        CAPTURE(all);
+TEST_CASE("F16 38c O2: the fallback stages are the same under every material module") {
+    for (const MaterialModule module : {MaterialModule::Fast, MaterialModule::Exact, MaterialModule::ExactAll}) {
+        const ModuleGuard guard(module);
+        CAPTURE(static_cast<u32>(module));
         const pipe::PipelineDesc d = pipe::forward::servedDesc(fallbackShape(true, 0), MATERIAL_FEATURES_ALL | kDecals);
         CHECK(d.functions[0] == "phx_decal::forward_surface_vs");
         CHECK(d.functions[1] == "phx_decal::forward_surface_lit_fs");
@@ -249,7 +251,7 @@ TEST_CASE("F16 38c O2: the fallback stages are the same under the exact-all guar
 }
 
 TEST_CASE("F16 38c O2: the ticket's table of the overflow fallbacks") {
-    const ModuleGuard guard(false, true);
+    const ModuleGuard guard(MaterialModule::Exact);
     struct Row {
         const char* rig;
         bool lighting;

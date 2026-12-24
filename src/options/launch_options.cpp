@@ -107,6 +107,8 @@ constexpr Words<GpuDrivenMode, 2> kGpuDriven{{{"off", GpuDrivenMode::Off}, {"on"
 constexpr Words<u32, 3> kBurstMaterials{{{"own", 1}, {"none", 2}, {"random", 0}}};
 constexpr Words<SceneCorruption, 5> kSceneCorruptions{{{"delta", SceneCorruption::Delta}, {"plane", SceneCorruption::Plane},
     {"command", SceneCorruption::Command}, {"touch", SceneCorruption::Touch}, {"extension", SceneCorruption::Extension}}};
+constexpr Words<pipe::forward::MaterialModule, 3> kMaterialModules{{{"exact", pipe::forward::MaterialModule::Exact},
+    {"fast", pipe::forward::MaterialModule::Fast}, {"exact-all", pipe::forward::MaterialModule::ExactAll}}};
 constexpr Words<GeometryPath, 2> kGeometryPaths{{{"indexed", GeometryPath::Indexed}, {"mesh", GeometryPath::Mesh}}};
 constexpr Words<MeshletCull, 3> kMeshletCulls{{{"off", MeshletCull::Off}, {"frustum", MeshletCull::Frustum},
     {"two-phase", MeshletCull::TwoPhase}}};
@@ -205,13 +207,6 @@ Read storeSwitchSequence(LaunchOptions& out, std::string_view value, int benchCo
         out.switchSequence.push_back(*bench - 1);
         begin = end + 1;
     }
-    return Read::Ok;
-}
-
-Read storeMaterialModule(LaunchOptions& out, std::string_view value, int, std::string&) {
-    if (value != "exact" && value != "fast" && value != "exact-all") return Read::Rejected;
-    out.debugMaterialModuleFast = value == "fast";
-    out.debugMaterialModuleAll  = value == "exact-all";
     return Read::Ok;
 }
 
@@ -425,7 +420,7 @@ constexpr Option kOptions[] = {
      flag<&LaunchOptions::debugPipelineFallback>},
     {"--debug-material-module", "exact|fast|exact-all",
      "resolve module: exact maths where materials need it (default), fast (needs --pipeline-sync), or exact-all",
-     storeMaterialModule, "--debug-material-module: expected exact, fast or exact-all", Reply::Quoted},
+     listed<&LaunchOptions::debugMaterialModule, kMaterialModules>, "--debug-material-module: expected ", Reply::Quoted},
     {"--debug-pipeline-xpc-fail", "N",
      "the first N pipeline compile attempts fail with a synthetic interrupted connection (up to 3 are retried)",
      count<&LaunchOptions::debugPipelineXpcFail>},

@@ -19,6 +19,7 @@
 #include "testbench/scenario_catalogue.h"
 #include "support/decal_constant_path.h"
 #include "support/decal_cases.h"
+#include "support/pipeline_controls.h"
 #include "support/source_text.h"
 
 #include <doctest/doctest.h>
@@ -50,7 +51,6 @@ using phosphor::test::decal::frozenBase;
 using phosphor::test::decal::expectAccepted;
 using phosphor::test::decal::tagOf;
 using phosphor::test::decal::computeDesc;
-using phosphor::test::decal::ModuleGuard;
 using phosphor::test::decal::sameDesc;
 using phosphor::test::decal::splitLines;
 using phosphor::test::decal::trimRight;
@@ -58,9 +58,12 @@ using phosphor::test::decal::trimLeft;
 using phosphor::test::decal::codeLines;
 using phosphor::test::source::read;
 using phosphor::test::source::stripNonCode;
+using phosphor::test::ModuleGuard;
 using phosphor::test::source::countOf;
 
 namespace {
+
+using pipe::forward::MaterialModule;
 
 bool constantOf(const pipe::PipelineDesc& d, u16 index, u32& bits) {
     for (u32 i = 0; i < d.constantCount; ++i) {
@@ -121,7 +124,7 @@ std::vector<std::string> frozenCommand(const std::string& scenario, char mode, c
 // ---- B1: the descriptor mapping ----------------------------------------------------------------------------------------------------
 
 TEST_CASE("F16 38b2: decalModuleKernel maps the exact names into the exact-decal module and the plain names into the decal module") {
-    const ModuleGuard guard(false, true);
+    const ModuleGuard guard(MaterialModule::Exact);
     CHECK(pipe::forward::kExactDecalModulePrefix.size() == 17);
     CHECK(pipe::forward::decalModuleKernel("phx_exact::visibility_resolve") == "phx_exact_decal::visibility_resolve");
     CHECK(pipe::forward::decalModuleKernel("phx_exact::visibility_lit_resolve") == "phx_exact_decal::visibility_lit_resolve");
@@ -137,7 +140,7 @@ TEST_CASE("F16 38b2: decalModuleKernel maps the exact names into the exact-decal
 }
 
 TEST_CASE("F16 38b2: under exact-all the plain resolve names go to the exact-decal module and the guides kernel stays in the decal module") {
-    const ModuleGuard guard(true, true);
+    const ModuleGuard guard(MaterialModule::ExactAll);
     CHECK(pipe::forward::decalModuleKernel("visibility_resolve") == "phx_exact_decal::visibility_resolve");
     CHECK(pipe::forward::decalModuleKernel("visibility_lit_resolve") == "phx_exact_decal::visibility_lit_resolve");
     CHECK(pipe::forward::decalModuleKernel("material_lighting_guides") == "phx_decal::material_lighting_guides");
@@ -145,7 +148,7 @@ TEST_CASE("F16 38b2: under exact-all the plain resolve names go to the exact-dec
 }
 
 TEST_CASE("F16 38b2: under --debug-material-module fast a feature scene stays in the decal module with constant 22") {
-    const ModuleGuard guard(false, false);
+    const ModuleGuard guard(MaterialModule::Fast);
     const pipe::PipelineDesc out = pipe::forward::servedDesc(computeDesc("visibility_resolve"), MATERIAL_FEATURE_CLEARCOAT | kDecals);
     CHECK(out.functions[0] == "phx_decal::visibility_resolve");
     u32 bits = 0;
@@ -179,7 +182,7 @@ pipe::PipelineDesc chainOf(const pipe::PipelineDesc& base, u32 mask) {
 } // namespace
 
 TEST_CASE("F16 38b2: servedDesc is the F15 composition plus DECALS last") {
-    const ModuleGuard guard(false, true);
+    const ModuleGuard guard(MaterialModule::Exact);
     std::vector<pipe::PipelineDesc> bases;
     bases.push_back(computeDesc("visibility_resolve"));
     bases.push_back(computeDesc("visibility_lit_resolve"));
@@ -326,7 +329,7 @@ u32 offsetOfSss(u32 sss) { return sss == 2u ? 100u : (sss == 1u ? 50u : 0u); }
 } // namespace
 
 TEST_CASE("F16 38b2: every resolve family has exactly one twin, built through servedDesc") {
-    const ModuleGuard guard(false, true);
+    const ModuleGuard guard(MaterialModule::Exact);
     u32 grid = 0;
     forEachFacts([&](const DecalResolveFacts& f) {
         ++grid;
@@ -366,7 +369,7 @@ TEST_CASE("F16 38b2: every resolve family has exactly one twin, built through se
     });
     CHECK(grid == 768u);
     {   // exact-all: every featureless twin is in the exact-decal module
-        const ModuleGuard exactAll(true, true);
+        const ModuleGuard exactAll(MaterialModule::ExactAll);
         forEachFacts([&](const DecalResolveFacts& f) {
             const DecalTwinRequests list = decalResolveTwins(f);
             for (u32 i = 0; i < list.count; ++i) {
@@ -378,7 +381,7 @@ TEST_CASE("F16 38b2: every resolve family has exactly one twin, built through se
         });
     }
     {   // --debug-material-module fast: every feature twin is in the decal module with constant 22
-        const ModuleGuard fast(false, false);
+        const ModuleGuard fast(MaterialModule::Fast);
         forEachFacts([&](const DecalResolveFacts& f) {
             const DecalTwinRequests list = decalResolveTwins(f);
             for (u32 i = 0; i < list.count; ++i) {
@@ -396,7 +399,7 @@ TEST_CASE("F16 38b2: every resolve family has exactly one twin, built through se
 // ---- B5: the class bins ------------------------------------------------------------------------------------------------------------
 
 TEST_CASE("F16 38b2: every class-plan pipeline maps into the exact-decal module, and the order of describe matters") {
-    const ModuleGuard guard(false, true);
+    const ModuleGuard guard(MaterialModule::Exact);
     std::ifstream in(std::string(PHOSPHOR_BINARY_DIR) + "/generated/pipeline/material_class_plan.json");
     REQUIRE(in.good());
     const nlohmann::json plan = nlohmann::json::parse(in);
@@ -434,11 +437,11 @@ TEST_CASE("F16 38b2: every class-plan pipeline maps into the exact-decal module,
 // ---- B6: the guides kernel ---------------------------------------------------------------------------------------------------------
 
 TEST_CASE("F16 38b2: the guides kernel is served by the decal module in every scene") {
-    for (const bool exactAll : {false, true}) {
-        const ModuleGuard guard(exactAll, true);
+    for (const MaterialModule module : {MaterialModule::Fast, MaterialModule::Exact, MaterialModule::ExactAll}) {
+        const ModuleGuard guard(module);
         const pipe::PipelineDesc base = computeDesc("material_lighting_guides");
         for (const u32 m : {0u, 2u, MATERIAL_FEATURES_ALL, kTT | kVC, 2u | kTT}) {
-            CAPTURE(exactAll);
+            CAPTURE(static_cast<u32>(module));
             CAPTURE(m);
             const pipe::PipelineDesc twin = pipe::forward::servedDesc(base, m | kDecals);
             CHECK(twin.functions[0] == "phx_decal::material_lighting_guides");

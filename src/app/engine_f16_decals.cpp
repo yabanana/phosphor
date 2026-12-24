@@ -65,15 +65,12 @@ void Engine::initF16Decals() {
     if (overflowNoMarker) LOG_INFO("Decals: the overflow fallback and the DI receivers are served without DECALS (--debug-decals-corrupt no-overflow, ticket 38c)");
     if (config.creationOrder) LOG_INFO("Decals: the decal table is left in component creation order (--debug-decals-corrupt order, ticket 41)");
     if (config.noSlotTest) LOG_INFO("Decals: the attachment slot test is skipped (--debug-decals-corrupt attach, ticket 41)");
-    const bool quadDerivatives = options_.debugDecalsCorrupt == DECAL_CORRUPT_QUAD_DERIVATIVES; // F16 ticket 39: test-only control
-    pipe::forward::setDecalDebugBits(quadDerivatives ? DECALS_DEBUG_QUAD_DERIVATIVES : 0u);
-    if (quadDerivatives) LOG_INFO("Decals: the guides kernel applies decals with 2x2-quad UV differences (--debug-decals-corrupt quad-derivatives, ticket 39)");
-    const u32 shadeBits = (options_.debugDecalsCorrupt == DECAL_CORRUPT_NORMAL_LERP ? DECALS_DEBUG_NORMAL_LERP : 0u) |
-                          (options_.debugDecalsCorrupt == DECAL_CORRUPT_EMISSION_GUIDE ? DECALS_DEBUG_EMISSION_GUIDE : 0u); // F16 ticket 40: test-only controls
-    pipe::forward::setDecalDebugBits(pipe::forward::decalDebugBits() | shadeBits);
-    if (shadeBits == DECALS_DEBUG_NORMAL_LERP)
+    pipe::forward::setDecalCorruption(options_.debugDecalsCorrupt);
+    if (options_.debugDecalsCorrupt == DECAL_CORRUPT_QUAD_DERIVATIVES)
+        LOG_INFO("Decals: the guides kernel applies decals with 2x2-quad UV differences (--debug-decals-corrupt quad-derivatives, ticket 39)");
+    if (options_.debugDecalsCorrupt == DECAL_CORRUPT_NORMAL_LERP)
         LOG_INFO("Decals: the guides kernel blends decal normals with the projector direction (--debug-decals-corrupt normal-lerp, ticket 40)");
-    if (shadeBits == DECALS_DEBUG_EMISSION_GUIDE)
+    if (options_.debugDecalsCorrupt == DECAL_CORRUPT_EMISSION_GUIDE)
         LOG_INFO("Decals: the guides kernel adds the decal emission to the DI emission guide (--debug-decals-corrupt emission-guide, ticket 40)");
 }
 

@@ -186,7 +186,7 @@ TEST_CASE("F16 15a R1: the RT pair's descriptors are the lit pair's with the RT 
     CHECK_FALSE(m.indirectCommandBuffers);
     REQUIRE(m.constantCount == 1u);
     CHECK(m.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
-    CHECK_FALSE(m.allowsFlexibleFallback(true));
+    CHECK_FALSE(m.allowsFlexibleFallback());
     const pipe::PipelineDesc x = transparencyLitRtIndexedDesc(0u);
     CHECK(x.kind == pipe::PipelineKind::Render);
     CHECK(x.label == "Transparency lit rt indexed");
@@ -198,7 +198,7 @@ TEST_CASE("F16 15a R1: the RT pair's descriptors are the lit pair's with the RT 
     CHECK(x.imageblockSampleLength == 56u);
     REQUIRE(x.constantCount == 1u);
     CHECK(x.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
-    CHECK_FALSE(x.allowsFlexibleFallback(true));
+    CHECK_FALSE(x.allowsFlexibleFallback());
     // A feature union and ticket 24's routed bits: constant 28 = 7 | 8 = 15, constant 22 = the lobe union (14a's L1 / L2 values).
     const pipe::PipelineDesc f = transparencyLitRtMeshDesc(MATERIAL_FEATURE_SPECULAR_IOR, 7u);
     REQUIRE(f.constantCount == 2u);
@@ -412,7 +412,7 @@ TEST_CASE("F16 15a R3: the trace reads of the RT pair are declared at the Fragme
 
 namespace {
 
-const char* const LINK_HEAD = "MTL4::StaticLinkingDescriptor*fragmentLinking(constpipe::PipelineDesc&desc,MTL::Library*library){";
+const char* const LINK_HEAD = "MTL4::StaticLinkingDescriptor*staticLinking(constpipe::PipelineDesc&desc,MTL::Library*library){";
 const char* const LINK_BODY =
     "if(desc.linkedFunctions.empty())returnnullptr;std::vector<NS::Object*>functions;functions.reserve(desc.linkedFunctions.size());"
     "for(constauto&name:desc.linkedFunctions)functions.push_back(desc.constantCount?functionDescriptor(name,desc,library):"
@@ -420,7 +420,7 @@ const char* const LINK_BODY =
     "link->setFunctionDescriptors(NS::Array::array(functions.data(),functions.size()));"
     "for(auto*function:functions)function->release();returnlink;";
 const char* const LINK_USE =
-    "if(MTL4::StaticLinkingDescriptor*link=fragmentLinking(desc,library)){d->setFragmentStaticLinkingDescriptor(link);link->release();}";
+    "if(MTL4::StaticLinkingDescriptor*link=staticLinking(desc,library)){d->setFragmentStaticLinkingDescriptor(link);link->release();}";
 const char* const RESOLVE_HEAD =
     "voidPipelineCache::resolve(pipe::PipelineHandlehandle,constpipe::PipelineDesc&desc,u32generation,MTL::Library*library,"
     "boolallowFallback){";
@@ -439,9 +439,8 @@ bool cacheOk(const std::string& code, const std::string& raw) {
     if (!inOrderOnce(tail, {"d->setFragmentFunctionDescriptor(fs);", "fs->release();", LINK_USE, "setColorOutputs(d->colorAttachments(),desc);"}))
         return false;
     if (!inOrderOnce(bodyAfter(code, RESOLVE_HEAD),
-                     {"constboollinkedCompute=desc.kind==pipe::PipelineKind::Compute&&!desc.linkedFunctions.empty();",
-                      "constboollinked=!desc.linkedFunctions.empty();", "if(serializer_||linked)done.archive=pipe::ArchiveOutcome::NotTried;",
-                      "if(linkedCompute)LOG_INFO(", "if(linked&&!linkedCompute)LOG_INFO(", "if(archive_&&!options_.fallbackOnly&&!linked){"}))
+                     {"constboollinked=!desc.linkedFunctions.empty();", "if(serializer_||linked)done.archive=pipe::ArchiveOutcome::NotTried;",
+                      "if(linked)LOG_INFO(", "if(archive_&&!options_.fallbackOnly&&!linked){"}))
         return false;
     const std::string head = "static constexpr const char* names[] = {";
     const size_t at        = raw.find(head);
@@ -586,7 +585,7 @@ TEST_CASE("F16 15a P4: the cache links the fragment stage of mesh and render pip
                                "fs->release();d->setMaxTotalThreadsPerMeshThreadgroup("), raw));
     CHECK_FALSE(cacheOk(damage(code, std::string("fs->release();") + LINK_USE + "setColorOutputs(d->colorAttachments(),desc);if(desc.indirectCommandBuffers)",
                                "fs->release();setColorOutputs(d->colorAttachments(),desc);if(desc.indirectCommandBuffers)"), raw));
-    CHECK_FALSE(cacheOk(damage(code, "if(archive_&&!options_.fallbackOnly&&!linked){", "if(archive_&&!options_.fallbackOnly&&!linkedCompute){"), raw));
+    CHECK_FALSE(cacheOk(damage(code, "if(archive_&&!options_.fallbackOnly&&!linked){", "if(archive_&&!options_.fallbackOnly){"), raw));
     CHECK_FALSE(cacheOk(damage(code, std::string(LINK_HEAD) + "if(desc.linkedFunctions.empty())returnnullptr;",
                                std::string(LINK_HEAD) + "returnnullptr;"), raw));
     REQUIRE(countOf(raw, ", \"transparency_lit_rt_fs\"") == 1);
@@ -739,7 +738,7 @@ bool prepareRemakesOk(const std::string& rt, const std::string& engine, const st
         return false;
     if (!inOrderOnce(engine, {"prepareF16Transparency(renderWidth,renderHeight,temporal.mipBias);", CAPTURE_WAIT, "bindF16Transparency(frame.slot);"}))
         return false;
-    return bodyAfter(cache, "voidPipelineCache::waitAllFinal(){").find("if(queue_)queue_->waitIdle();drain();") != std::string::npos;
+    return bodyAfter(cache, "voidPipelineCache::waitAllFinal(){").find("queue_->waitIdle();drain();") != std::string::npos;
 }
 
 // C3 (raw text): the code-form scans strip preprocessor lines only, so a needle under an inserted `#if 0` would still match them; the

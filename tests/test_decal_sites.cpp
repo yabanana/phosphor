@@ -40,7 +40,6 @@ using phosphor::test::source::countOf;
 // ---- A9: descriptors ---------------------------------------------------------------------------------------------------------------
 
 TEST_CASE("F16 38b1: withDecals maps the three kernels into the decal module and sets constant 29") {
-    CHECK(pipe::forward::decalsConstantIndex() == 29);
     CHECK(pipe::forward::kDecalModulePrefix.size() == 11);
     for (const char* name : {"visibility_resolve", "visibility_lit_resolve", "material_lighting_guides"}) {
         CAPTURE(name);
