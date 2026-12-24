@@ -96,11 +96,13 @@ HistoryTally walkHistories(bool withheld) {
     }
     return tally;
 }
-// The mean of `samples` observations as shadow_temporal forms it: the new sample pulled towards the previous mean.
+// The mean of `samples` observations: `previous` over all but the last one.
 float temporalMean(float previous,float observation,u32 samples) {
+    auto p=historyParams();
+    p.historyMaxSamples=samples;
     GPUShadowHistoryScalar mean{}, old{};
-    mean.visibility=observation; old.visibility=previous;
-    shadowHistoryBlend(mean,old,1-1.0f/float(samples));
+    mean.visibility=observation; old.visibility=previous; old.samples=samples-1;
+    shadowHistoryAccumulate(p,mean,old);
     return mean.visibility;
 }
 // A still camera at a 1920x1080, 60 degree view under the real temporal jitter.
@@ -178,10 +180,7 @@ double accumulatedEdgeDisplacement(glm::dvec3 n,double height,u32 edgeRow,double
             h.visibility=lit; h.samples=1;
             const double y=pixelOf(before,current).y-first;
             GPUShadowHistory old{};
-            if(frame && shadowHistoryRead(p,s,previous.data(),0.5f,float(y),old)) {
-                h.samples=std::min(old.samples+1,p.historyMaxSamples);
-                shadowHistoryBlend(h,old,1-1.0f/h.samples);
-            }
+            if(frame && shadowHistoryRead(p,s,previous.data(),0.5f,float(y),old)) shadowHistoryAccumulate(p,h,old);
             next[row]=h;
             dark+=1-h.visibility;
         }
@@ -239,6 +238,20 @@ TEST_CASE("rf.21.history_read_blends_the_matching_taps") {
     ++previous[0].generation;
     CHECK_FALSE(shadowHistoryRead(p,s,previous.data(),1.0f,0.5f,mean));
 }
+TEST_CASE("sun history: the mean of its observations up to the limit, exponential from then on") {
+    auto p=historyParams();
+    p.historyMaxSamples=4;
+    GPUShadowHistory h{};
+    h.visibility=h.secondMoment=h.transmittance[2]=1; h.samples=1;
+    // One lit observation, then only dark ones.
+    for(const auto& [samples,mean] : {std::pair{2u,1/2.0f},{3u,1/3.0f},{4u,1/4.0f},{4u,3/16.0f},{4u,9/64.0f}}) {
+        const auto previous=h;
+        h={};
+        shadowHistoryAccumulate(p,h,previous);
+        CHECK(h.samples==samples);
+        for(const float value : {h.visibility,h.secondMoment,h.transmittance[2]}) CHECK(value==doctest::Approx(mean));
+    }
+}
 // A still foreground covers the first 60 pixels of a line whose background, a shadow pattern of 40 px stripes, moves
 // away from it at half a pixel per frame: the background next to the silhouette was hidden one frame earlier and must
 // not inherit its few neighbours as converged.
@@ -259,10 +272,8 @@ TEST_CASE("rf.21.newly_revealed_pixels_restart_the_history") {
             auto h=historyOf(s);
             h.visibility=lit; h.samples=1;
             GPUShadowHistory old{};
-            if(frame && shadowHistoryRead(p,s,previous.data(),x+0.5f-(foreground?0:motion),0.5f,old)) {
-                h.samples=std::min(old.samples+1,p.historyMaxSamples);
-                shadowHistoryBlend(h,old,1-1.0f/h.samples);
-            }
+            if(frame && shadowHistoryRead(p,s,previous.data(),x+0.5f-(foreground?0:motion),0.5f,old))
+                shadowHistoryAccumulate(p,h,old);
             next[x]=h;
             if(frame>=settled && x>=edge && x<edge+band) error+=std::abs(h.visibility-lit);
         }

@@ -691,8 +691,7 @@ static void shadowTemporalImpl(constant GPUShadowParams& p,
                 // mean to one noisy raw neighborhood contracts penumbrae
                 // even with a static scene; stale history is rejected by
                 // shadowHistoryMatches rather than by sample extrema.
-                h.samples=min(prev.samples+1u,clamp(p.historyMaxSamples,1u,64u));
-                shadowHistoryBlend(h,prev,1.0f-1.0f/float(h.samples));
+                shadowHistoryAccumulate(p,h,prev);
             }
         }
         shadowCount(counters,accepted?3u:4u,1u);
