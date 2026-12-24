@@ -1,7 +1,6 @@
 """F16 ticket 38b1: the decal-module text test (no GPU, no lock).
 
-Usage: python3 -I tools/test_f16_decal_module.py <generated-header-folder>   (of a build with the app: its shader_modules.inc names the
-modules and their flags)
+Usage: python3 -I tools/test_f16_decal_module.py <generated-header-folder>   (its shader_modules.inc names the modules and their flags)
 
 The shader hook of ticket 38b1 exists only in a NEW module, shaders/material_passes_decals.metal, which defines PHOSPHOR_DECAL_MODULE
 before it includes shaders/visibility_resolve.metal in namespace phx_decal.  This test proves the structure with the compiler's
