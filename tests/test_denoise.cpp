@@ -435,12 +435,6 @@ TEST_CASE("every specular a-trous kernel takes the one pair rule and the centre'
         CHECK(test::source::countOf(body,"denoiseWeightSym(p,center,centerMeta,neighbor,meta,lum,diLuminance(color),variance,moments.read(uint2(q)).z)")==(symmetric?1:0));
     }
 }
-TEST_CASE("building the denoiser's graph starts no history and uploads nothing"){
-    // Two begin() calls on one camera cut would raise the epoch twice.
-    const auto host=test::source::compactCode("src/platform/metal/denoise_passes.cpp");
-    CHECK(test::source::inOrderOnce(host,{".begin(frame.view","voidprepare(","updateSignal(sig","rg::TextureRefadd("}));
-    CHECK(host.find("lighting::upload(",host.find("rg::TextureRefadd("))==std::string::npos);
-}
 TEST_CASE("the denoised signals are the ones the options and the local lights produce"){
     for(const auto direct:{DirectLightingMode::Legacy,DirectLightingMode::BruteForce,DirectLightingMode::Clustered,DirectLightingMode::ReSTIR})
     for(const auto gi:{GiMode::Off,GiMode::DDGI,GiMode::Cache,GiMode::ReSTIR})for(const bool ddgiDenoise:{false,true})

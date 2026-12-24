@@ -1,0 +1,189 @@
+// The host side of the denoiser on recording Metal objects: which history each pass is given, frame by frame.
+#include "../src/platform/metal/denoise_passes.cpp"
+
+#include "support/source_text.h"
+
+#include <doctest/doctest.h>
+
+#include <optional>
+#include <random>
+#include <tuple>
+
+using namespace phosphor;
+
+namespace {
+
+LaunchOptions everySignal() {
+    LaunchOptions o;
+    o.directLighting = DirectLightingMode::ReSTIR;
+    o.gi             = GiMode::ReSTIR;
+    o.reflections    = ReflectionMode::RT;
+    o.ao             = AoMode::RTAO;
+    return o;
+}
+
+// What the temporal pass of one signal was given.
+struct Read {
+    bool reset, endpoint;
+    u32  epoch;
+    u32  writer; // 1 + the frame that wrote the bound previous history, 0 = nothing did
+};
+
+class Rig final : rg::PassContext {
+    MetalContext  context_;
+    PipelineCache pipelines_;
+
+  public:
+    explicit Rig(const LaunchOptions& o) : passes(context_, pipelines_, o) {
+        encoder_.run = [this](const std::string& kernel, const MTL4::ArgumentTable& t) { dispatch(kernel, t); };
+        frame.width = frame.height = frame.backingWidth = frame.backingHeight = 8;
+    }
+    ShadowPasses::Frame frame;
+    std::array<u64, 4>  revisions{1, 1, 1, 1};
+    bool                localLights = true, lobeGuide = false;
+    u32                 lobeFeatures = 0;
+    DenoisePasses       passes;
+
+    std::map<u32, Read> draw() {
+        frame.slot = u32(frame.index % METAL_FRAMES_IN_FLIGHT);
+        passes.prepareFrame(frame, revisions, localLights, lobeFeatures, lobeGuide, {});
+        const std::array<u64, 5> key{passes.version(), localLights, lobeGuide, frame.width, 1};
+        if (key != built_) build(key);
+        passes.bindFrame(executor_);
+        executor_.bindBuffer(input_, &dummy_);
+        for (const auto& pass : graph_.passes()) pass.execute(*this);
+        context_.event.value = ++frame.index;
+        context_.uploads.clear();
+        return std::exchange(reads_, {});
+    }
+
+  private:
+    void build(const std::array<u64, 5>& key) {
+        built_ = key;
+        graph_.reset();
+        executor_.buffers.clear();
+        const auto image = graph_.importTexture("input", {rg::Format::RGBA32Float, frame.width, frame.height}, rg::ImportContentsDefined);
+        input_           = graph_.importBuffer("input", {64}, rg::ImportContentsDefined);
+        (void)passes.addSignals(graph_, {image, image, image, image}, image, input_, input_, lobeGuide ? input_ : rg::BufferRef{});
+        REQUIRE(graph_.errors().empty());
+    }
+    void dispatch(const std::string& kernel, const MTL4::ArgumentTable& t) {
+        if (!kernel.starts_with("denoise_temporal")) return;
+        const auto& p        = *reinterpret_cast<const GPUDenoiseParams*>(t.buffers[0]);
+        const auto& previous = *reinterpret_cast<const GPUDenoiseHistoryHeader*>(t.buffers[5]);
+        auto&       next     = *reinterpret_cast<GPUDenoiseHistoryHeader*>(t.buffers[6]);
+        REQUIRE(&previous != &next);
+        const bool added = reads_.emplace(p.signal, Read{(p.flags & DENOISE_RESET) != 0, t.buffers[10] != t.buffers[5], p.historyEpoch,
+                                                         previous.pad[0]}).second;
+        CHECK(added);
+        next.pad[0] = u32(frame.index + 1);
+    }
+    [[nodiscard]] void* encoder() const override { return const_cast<MTL4::ComputeCommandEncoder*>(&encoder_); }
+    [[nodiscard]] void* texture(rg::TextureRef) const override { return const_cast<MTL::Texture*>(&image_); }
+    [[nodiscard]] void* buffer(rg::BufferRef ref) const override { return executor_.buffers.at(ref.resource); }
+    [[nodiscard]] u32   chunk() const override { return 0; }
+    [[nodiscard]] u32   chunkCount() const override { return 1; }
+    [[nodiscard]] u64   frameIndex() const override { return frame.index; }
+
+    MTL4::ComputeCommandEncoder encoder_;
+    MTL::Texture                image_;
+    MTL::Buffer                 dummy_{std::vector<unsigned char>(64)};
+    rg::RenderGraph             graph_;
+    MetalGraphExecutor          executor_;
+    rg::BufferRef               input_{};
+    std::array<u64, 5>          built_{};
+    std::map<u32, Read>         reads_;
+};
+
+} // namespace
+
+// A signal reads history only when nothing it depends on changed since the last frame of its view, and then reads what that frame wrote.
+TEST_CASE("each denoised signal reads what the last frame of its view wrote, or nothing") {
+    enum Event : u32 { Keep, Cut, Reset, Width, Grow, Content, Lights, Guide, Transmission, Events };
+    using Extent = std::array<u32, 3>;
+    struct Seen {
+        u32    storage;
+        u64    revision;
+        Extent extent;
+        u32    writer;
+    };
+    std::mt19937 random(7);
+    const auto   below = [&](u32 n) { return u32(random() % n); };
+    u32          reused = 0;
+    for (u32 sequence = 0; sequence < 200; ++sequence) {
+        LaunchOptions options = everySignal();
+        if (sequence % 2) options.ao = AoMode::Off; // without AO the diffuse signals are filtered one by one
+        Rig                                                rig(options);
+        std::array<std::array<std::optional<Seen>, 4>, 2>  seen{};
+        std::array<u32, 4>                                 storage{}, capacity{};
+        bool                                               endpoint = false;
+        for (u32 i = 0; i < 40; ++i) {
+            auto& f = rig.frame;
+            f.view  = below(3) == 0;
+            f.cut = f.reset = false;
+            switch (below(2) ? Keep : Event(below(Events))) {
+            case Cut: f.cut = true; break;
+            case Reset: f.reset = true; break;
+            case Width: f.width = 1 + below(f.backingWidth); break;
+            case Grow: f.backingWidth += 4; break;
+            case Content: ++rig.revisions[below(4)]; break;
+            case Lights: rig.localLights = !rig.localLights; ++rig.revisions[DENOISE_SIGNAL_DI]; break;
+            case Guide: rig.lobeGuide = !rig.lobeGuide; break;
+            case Transmission: rig.lobeFeatures ^= MATERIAL_FEATURE_TRANSMISSION; break;
+            default: break;
+            }
+            const auto reads   = rig.draw();
+            const u32  signals = denoisedSignals(options, rig.localLights), pixels = f.backingWidth * f.backingHeight;
+            for (u32 sig = 0; sig < 4; ++sig) {
+                CAPTURE(sequence);
+                CAPTURE(i);
+                CAPTURE(sig);
+                REQUIRE(reads.contains(sig) == ((signals >> sig) & 1u));
+                if (!reads.contains(sig)) continue;
+                const bool wantsEndpoint = sig == DENOISE_SIGNAL_SPECULAR && rig.lobeGuide && rig.lobeFeatures != 0;
+                if (pixels > capacity[sig] || (sig == DENOISE_SIGNAL_SPECULAR && wantsEndpoint != endpoint)) ++storage[sig];
+                capacity[sig] = std::max(capacity[sig], pixels);
+                if (sig == DENOISE_SIGNAL_SPECULAR) endpoint = wantsEndpoint;
+                auto&        last = seen[f.view][sig];
+                const Read&  read = reads.at(sig);
+                const Extent extent{f.width, f.backingWidth, f.backingHeight};
+                const bool   same = last && last->storage == storage[sig] && last->revision == rig.revisions[sig] && last->extent == extent;
+                CHECK(read.reset == (f.cut || f.reset || !same));
+                CHECK(read.endpoint == wantsEndpoint);
+                if (!read.reset) CHECK(read.writer == last->writer);
+                reused += !read.reset;
+                last = Seen{storage[sig], rig.revisions[sig], extent, u32(f.index)};
+            }
+        }
+    }
+    CHECK(reused > 1000);
+}
+
+TEST_CASE("a camera cut on a frame that rebuilds the graph raises each epoch once") {
+    Rig        rig(everySignal());
+    const auto before = rig.draw();
+    rig.frame.width   = 4;
+    rig.frame.cut     = true;
+    const auto after  = rig.draw();
+    REQUIRE(after.size() == 4);
+    for (const auto& [sig, read] : after) CHECK(read.epoch == before.at(sig).epoch + 1);
+}
+
+TEST_CASE("the frames a history holds start again at one after a reset") {
+    Rig rig(everySignal());
+    for (const auto& [cut, frames] : {std::pair{false, 1u}, {false, 2u}, {false, 3u}, {true, 1u}, {false, 2u}}) {
+        rig.frame.cut = cut;
+        (void)rig.draw();
+        CHECK(rig.passes.historyFrames(DENOISE_SIGNAL_SPECULAR) == frames + 1); // asked after the frame: the next one
+    }
+}
+
+// The histories know their content only by the revision the caller gives: whatever changes the image of a signal has to be in it.
+TEST_CASE("the revision of each denoised signal covers the scene, the geometry and the light it depends on") {
+    const auto reflection = test::source::compactCode("src/platform/metal/reflection_passes.cpp");
+    CHECK(test::source::eachOnce(reflection, {
+        "denoise.prepareFrame(frame,{geometryEpoch+direct.lightRevision(),geometryEpoch+giRevision,specularEpoch,geometryEpoch},",
+        "geometryContent{f.scene,store.structureVersion(),rt?rt->geometryRevision():0,instanceRevision,nodeRevision,materialRevision,motionRevision,p.generation()};",
+        "SpecularContentspecular{f.scene,store.structureVersion(),materialRevision,p.generation()};",
+    }));
+}

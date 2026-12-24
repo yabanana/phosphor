@@ -12,12 +12,12 @@ class DenoisePasses {
 public:
     DenoisePasses(MetalContext&,PipelineCache&,const LaunchOptions&);
     ~DenoisePasses();
-    /// Decides the frame's active signals and starts their histories.  `lobeFeatures`: the material features the specular lobe kernels
+    /// Decides the frame's active signals and starts their histories.  `revisions`, indexed by DENOISE_SIGNAL_*, changes with everything
+    /// that makes the signal's history worthless, the scene included.  `lobeFeatures`: the material features the specular lobe kernels
     /// are specialised by (0 = base kernels); they are requested whenever it is nonzero and serve once `lobeGuide` (the transport
     /// serves its lobe variants) holds.
-    void prepareFrame(const ShadowPasses::Frame&,u64 geometryEpoch,const std::array<u64,4>& revisions,bool localLights,
+    void prepareFrame(const ShadowPasses::Frame&,const std::array<u64,4>& revisions,bool localLights,
                       u32 lobeFeatures,bool lobeGuide,const ViewChangeTracker::Change&);
-    void invalidateAll(const char* reason);
     /// Frames the signal's history of the current view holds, counting this one (1 = reset now).
     [[nodiscard]] u32 historyFrames(u32 signal)const;
     /// Declares the filters of the prepared frame's active signals.  `signals` is indexed by DENOISE_SIGNAL_*; an inactive one is returned

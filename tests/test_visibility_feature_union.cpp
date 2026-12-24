@@ -420,8 +420,7 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
                           "composeAddress=lighting::upload(c,composeParams);if(work.preComposite){preComposeParams=composeParams;"
                           "preComposeParams.flags&=REFLECT_COMPOSE_DI|REFLECT_COMPOSE_GI|REFLECT_COMPOSE_LOBE_GUIDE_VALID|"
                           "REFLECT_COMPOSE_GI_BACK|REFLECT_COMPOSE_SSS|REFLECT_COMPOSE_SPECULAR_MS;") < addAt);
-    CHECK(countOf(reflection, "denoise.prepareFrame(frame,geometryEpoch,revisions,!direct.emptyLocalLighting(),"
-                              "(lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,lobeGuide,change);") == 1u);
+    CHECK(countOf(reflection, "!direct.emptyLocalLighting(),(lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,lobeGuide,change);") == 1u);
     // Shadows (routed glass still casts transmitted shadows) and the load-time GI back-irradiance decision: the full union.
     CHECK(countOf(shadows, "store.visibilityFeatureUnion()") == 0u);
     CHECK(countOf(shadows, "store.lobeFeatureUnion(") == 0u);

@@ -204,7 +204,7 @@ struct ReflectionPasses::Impl {
             uploadFace(face,rgba);}
         auto zeroSlice=c.stagingAllocate(16);std::memset(zeroSlice.cpu,0,16);auto* zeroTarget=dummyTexture;c.enqueueUpload([zeroSlice,zeroTarget](MTL4::ComputeCommandEncoder* e){e->copyFromBuffer(zeroSlice.buffer,zeroSlice.offset,16,16,MTL::Size::Make(1,1,1),zeroTarget,0,0,MTL::Origin::Make(0,0,0));});c.flushUploads();
         source=options.reflectionCaptureProbe?(rt?"actual-scene-rt":"actual-static-raster-unshadowed"):options.reflectionProbePath.empty()?"analytic-environment":"cooked-linear-pfm";
-        probeDirty=work.probe;probeNeedsCapture=work.probe&&options.reflectionCaptureProbe;sceneEpoch=0;denoise.invalidateAll("F13 scene load");++graphVersion;
+        probeDirty=work.probe;probeNeedsCapture=work.probe&&options.reflectionCaptureProbe;sceneEpoch=0;++graphVersion;
     }
     void reserve(){const u64 count=u64(frame.backingWidth)*frame.backingHeight;if(count<=pixels)return;pixels=count;
         for(auto& f:slots){c.memory().release(f.samples,MemoryCategory::RayTracing);c.memory().release(f.metadata,MemoryCategory::RayTracing);
@@ -212,7 +212,7 @@ struct ReflectionPasses::Impl {
             // the per-sample buffer is then a one-record placeholder.
             f.samples=lighting::buffer(c,options.reflectionSamples==1?sizeof(GPUSpecularSample):pixels*options.reflectionSamples*sizeof(GPUSpecularSample),"F13 per-sample raw reflection records");f.metadata=lighting::buffer(c,pixels*sizeof(GPUSpecularSample),"F13 reduced reflection hit metadata",options.debugLighting);} // shared under --debug-lighting: the record self-check below reads it (F15.2 ticket 21)
         if(options.debugReflectionCorrupt==3)for(auto& f:slots){c.memory().release(f.testSurfaces,MemoryCategory::RayTracing);f.testSurfaces=lighting::buffer(c,pixels*sizeof(GPUDISurface),"F13 independent negative normal guides");}
-        denoise.invalidateAll("F13 signal allocation growth");++graphVersion;
+        ++graphVersion;
     }
     void prepare(const SceneStore& store,const ShadowPasses::Frame& f,u64 signalEpoch){
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=4||
@@ -322,9 +322,11 @@ struct ReflectionPasses::Impl {
         // view-dependent, so camera motion alone keeps the temporalAlpha floor.
         const auto change=views.observe(f.view,signalEpoch,f.unjitteredVP,f.reset);
         frame.reset=change.reset;
-        // Lights and environment enter only the revision of the signals they light; a global epoch would restart AO under a moving sun.
-        if(custom){const std::array<u64,4> revisions{direct.lightRevision(),gi&&options.gi!=GiMode::Off?gi->readResources().parameters.cacheGeneration:0,specularEpoch,geometryEpoch};
-            denoise.prepareFrame(frame,geometryEpoch,revisions,!direct.emptyLocalLighting(),(lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,lobeGuide,change);}
+        // Every counter only grows, so a sum changes when one of its terms does.  Lights and environment enter only the revision of the
+        // signals they light; a global epoch would restart AO under a moving sun.
+        if(custom){const u64 giRevision=gi&&options.gi!=GiMode::Off?gi->readResources().parameters.cacheGeneration:0;
+            denoise.prepareFrame(frame,{geometryEpoch+direct.lightRevision(),geometryEpoch+giRevision,specularEpoch,geometryEpoch},
+                                 !direct.emptyLocalLighting(),(lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,lobeGuide,change);}
         // F13.6 start-up boost: the first frames of a specular history (after a
         // reset or camera cut) take more RT-band samples, so the denoised signal
         // converges within the F8 recovery bound instead of ~20 frames.
