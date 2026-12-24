@@ -39,7 +39,6 @@ ResidencyManager::~ResidencyManager() {
 }
 
 void ResidencyManager::add(const MTL::Allocation* allocation, ResidencyClass cls) {
-    if (!allocation) return;
     const u32 c = static_cast<u32>(cls);
     sets_[c]->addAllocation(allocation);
     owner_[allocation] = cls;
