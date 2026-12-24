@@ -184,8 +184,14 @@ TEST_CASE("rf.27.rewind: a step repeated after rewindStep spawns what it spawned
         const u32 expected = 1u + i % 2u;
         CHECK(reference.sync(ecs, kDt)[0].spawnCount == expected);
         table.sync(ecs, kDt);
-        table.rewindStep();
+        for (int twice = 0; twice < 2; ++twice) { // the second call has nothing left to undo
+            table.rewindStep();
+            CHECK(table.emitters()[0].spawnCount == 0u);
+            CHECK(table.totalSpawn() == 0u);
+            CHECK(table.emitted(0) == reference.emitted(0) - expected);
+        }
         CHECK(frame(table, ecs, kDt)[0].spawnCount == expected);
+        CHECK(table.emitted(0) == reference.emitted(0));
     }
 }
 
@@ -296,8 +302,10 @@ TEST_CASE("F16.3 a component removed and added again in one ECS frame is a new e
     frame(table, ecs, kDt);
     frame(table, ecs, kDt);
     const u32 gen = table.emitters()[0].generation;
-    ecs.getArray<ParticleEmitterComponent>().remove(a);
-    ecs.addComponent(a, ParticleEmitterComponent(spec(60.0f, 5)));
+    for (const u32 seed : {4u, 5u}) { // twice in the frame: still one new emitter
+        ecs.getArray<ParticleEmitterComponent>().remove(a);
+        ecs.addComponent(a, ParticleEmitterComponent(spec(60.0f, seed)));
+    }
     const auto emitters = frame(table, ecs, kDt);
     CHECK(emitters[0].generation == gen + 1u);
     CHECK(emitters[0].firstBirthIndex == 0u);

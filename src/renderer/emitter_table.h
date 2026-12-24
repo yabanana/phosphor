@@ -74,13 +74,10 @@ public:
 private:
     struct SlotState {
         EntityID entity = INVALID_ENTITY;
-        u32      incarnation = 0;
-        bool     used = false;
-        bool     rebind = false;
+        u32      incarnation = 0; // 0: of no living entity
         double   phase = 0.0;
-        u64      emitted = 0;
-        double   phaseBefore = 0.0; // phase and emitted before the last sync (rewindStep)
-        u64      emittedBefore = 0;
+        u64      emitted = 0;       // the spawnCount of the last sync included
+        double   phaseBefore = 0.0; // phase before the last sync (rewindStep)
     };
 
     void   release(u32 slot);
