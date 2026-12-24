@@ -22,8 +22,6 @@ Correctness only; takes the GPU verification lock of tools/gpu_lock.py itself (b
 (F16_HEAVY_LOCK_WEIGHT=2, the nested-hold exception of tools/gpu_lock.py).  Correctness only: no timing is read.
 """
 import argparse
-import contextlib
-import os
 import pathlib
 import sys
 import types
@@ -180,9 +178,8 @@ def main():
     ctx = rc.Context(ns)
     sys.path.insert(0, str(rc.ROOT / "tools"))
     import gpu_lock  # noqa: E402
-    hold = contextlib.nullcontext() if os.environ.get("F16_HEAVY_LOCK_WEIGHT") == "2" else gpu_lock.hold(blocking=True)
     try:
-        with hold:
+        with gpu_lock.hold():
             ctx.holding = True
             met, text = JUDGES[a.id](ctx, a)
     except Exception as e:  # noqa: BLE001
