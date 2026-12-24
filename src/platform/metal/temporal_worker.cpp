@@ -635,7 +635,6 @@ int runTemporalWorker() {
         for (auto *t : textures)
             context.memory().release(t, MemoryCategory::RenderTargets);
         context.memory().release(bridge, MemoryCategory::Other);
-        context.memory().releaseCompleted(~u64{0});
     } catch (const std::exception &e) {
         LOG_ERROR("MetalFX worker failed: %s", e.what());
         exitCode = 2;

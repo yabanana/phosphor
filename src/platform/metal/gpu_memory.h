@@ -9,6 +9,7 @@
 
 #include <array>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace phosphor {
@@ -65,10 +66,11 @@ public:
                                          const char* label);
     [[nodiscard]] MTL::Texture* newTexture(const MTL::TextureDescriptor* descriptor, MemoryCategory category,
                                            const char* label);
-    // A view owns no new storage; its parent texture must remain owned through
-    // all readers. Residency/accounting and deferred release still belong here.
-    [[nodiscard]] MTL::Texture* newTextureView(MTL::Texture* source,MTL::PixelFormat format,MTL::TextureType type,
-                                              NS::Range levels,NS::Range slices,MemoryCategory category,const char* label);
+    /// A view of a texture from newTexture() or of another view, in the memory
+    /// of its source.  The source may be released first: it is destroyed after
+    /// its last view.
+    [[nodiscard]] MTL::Texture* newTextureView(MTL::Texture* source, MTL::PixelFormat format, MTL::TextureType type,
+                                               NS::Range levels, NS::Range slices, MemoryCategory category, const char* label);
     /// Placed or standalone like a private buffer, with the device-reported AS
     /// alignment; release() owns retirement.
     [[nodiscard]] MTL::AccelerationStructure* newAccelerationStructure(u64 size, MemoryCategory category,
@@ -108,10 +110,6 @@ public:
     /// Deferred release of a heap from newPlacementHeap().
     void releaseHeap(MTL::Heap* heap, MemoryCategory category);
 
-    /// Called by MetalContext once frame `completedFrame` has finished on the
-    /// GPU (~0 = everything, at shutdown).
-    void releaseCompleted(u64 completedFrame);
-
     /// Release placement heaps that hold no resources, keeping one empty
     /// spare per residency class unless `keepSpare` is false.  GPU must be
     /// idle.  Returns the bytes given back.
@@ -136,10 +134,6 @@ private:
         TlsfAllocator  tlsf{0};
         ResidencyClass cls = ResidencyClass::Static;
     };
-    struct Pending {
-        MTL::Resource* resource   = nullptr;
-        u64            afterFrame = 0;
-    };
 
     /// A labelled, resident heap counted as an allocation but in no category.
     MTL::Heap* createHeap(u64 size, ResidencyClass cls, const char* label);
@@ -152,6 +146,8 @@ private:
     auto place(const MTL::SizeAndAlign& footprint, MemoryCategory category, Create create) -> decltype(create(nullptr, 0));
     template <class Create>
     MTL::IntersectionFunctionTable* newTable(u32 count, MemoryCategory category, const char* label, Create create);
+    /// The end of release(), once no frame uses the resource.
+    void destroy(MTL::Resource* resource);
     /// The end of every creation: residency, label and accounting.
     void adopt(MTL::Resource* resource, MemoryCategory category, const char* label);
     /// A view has no storage of its own.
@@ -165,8 +161,8 @@ private:
     u64 allocationCount_ = 0;
     std::vector<Heap> heaps_; // released heaps leave a null entry (indices stay stable)
     std::unordered_map<const MTL::Resource*, Placement> placements_;
-    std::vector<Pending> pending_;
-    std::unordered_map<const MTL::Resource*, MTL::Texture*> viewParents_; // each view keeps its parent alive
+    std::unordered_map<const MTL::Resource*, MTL::Texture*> viewParents_; // of every view until it is destroyed
+    std::unordered_set<const MTL::Resource*> retiredParents_;              // destroyed with their last view
 };
 
 } // namespace phosphor

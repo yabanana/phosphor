@@ -39,7 +39,6 @@ ResidencyClass GpuMemory::residencyClass(MemoryCategory category) {
 }
 
 GpuMemory::~GpuMemory() {
-    releaseCompleted(~u64{0});
     for (u32 c = 0; c < MEMORY_CATEGORY_COUNT; ++c) {
         if (stats_[c].count != 0) {
             LOG_WARN("GpuMemory: %u %s allocations (%llu bytes) still alive at shutdown", stats_[c].count,
@@ -237,7 +236,7 @@ MTL::Texture* GpuMemory::newTextureView(MTL::Texture* source, MTL::PixelFormat f
         LOG_ERROR("GpuMemory: failed texture view '%s'", label);
         return nullptr;
     }
-    viewParents_.emplace(view, source->retain());
+    viewParents_.emplace(view, source);
     adopt(view, category, label);
     return view;
 }
@@ -276,7 +275,20 @@ void GpuMemory::release(MTL::Resource* resource, MemoryCategory category) {
     if (!resource) return;
     PH_FREE(resource, memoryCategoryInfo(category).tracyPool);
     count(category, -i64(countedBytes(resource)), -1);
-    pending_.push_back({resource, context_.frameIndex()});
+    context_.deferCall([this, resource] { destroy(resource); });
+}
+
+void GpuMemory::destroy(MTL::Resource* resource) {
+    // A parent owns storage used by its live views, including views that
+    // outlive the frame in which the caller retired the parent handle.
+    if (std::ranges::any_of(viewParents_, [&](const auto& view) { return view.second == resource; })) {
+        retiredParents_.insert(resource);
+        return;
+    }
+    context_.release(resource);
+    // What it used is free only once the object is gone: its range in a page, the parent of a view.
+    if (const auto placed = placements_.extract(resource)) heaps_[placed.mapped().heap].tlsf.free(placed.mapped().handle);
+    if (const auto view = viewParents_.extract(resource); view && retiredParents_.erase(view.mapped()) != 0) destroy(view.mapped());
 }
 
 MTL::Heap* GpuMemory::newPlacementHeap(u64 size, MemoryCategory category, const char* label) {
@@ -296,24 +308,6 @@ void GpuMemory::releaseHeap(MTL::Heap* heap, MemoryCategory category) {
     PH_FREE(heap, memoryCategoryInfo(category).tracyHeapPool);
     count(category, -i64(heap->size()), -1);
     context_.deferRelease(heap);
-}
-
-void GpuMemory::releaseCompleted(u64 completedFrame) {
-    const auto destroyed = [&](const Pending& p) {
-        // A parent owns storage used by its live views, including views that
-        // outlive the frame in which the caller retired the parent handle.
-        if (p.afterFrame > completedFrame ||
-            std::ranges::any_of(viewParents_, [&](const auto& view) { return view.second == p.resource; }))
-            return false;
-        context_.release(p.resource);
-        // What it used is free only once the object is gone: its range in a page, the parent of a view.
-        if (const auto placed = placements_.extract(p.resource)) heaps_[placed.mapped().heap].tlsf.free(placed.mapped().handle);
-        if (const auto view = viewParents_.extract(p.resource)) view.mapped()->release();
-        return true;
-    };
-    // Repeat while a pass destroys something: a retired parent may precede its
-    // last view in the list and becomes destroyable only after it.
-    while (std::erase_if(pending_, destroyed) != 0) {}
 }
 
 u64 GpuMemory::trimEmptyHeaps(bool keepSpare) {

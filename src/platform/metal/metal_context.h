@@ -272,8 +272,7 @@ private:
         u64                   afterFrame = 0;
     };
     std::deque<PendingCall> pendingCalls_;
-    /// Run every call whose frame is <= `completedFrame` (all if ~0) and let
-    /// GpuMemory release what it can.
+    /// Run every call whose frame is <= `completedFrame` (all if ~0).
     void releaseCompleted(u64 completedFrame);
 
     std::unique_ptr<ResidencyManager> residency_;

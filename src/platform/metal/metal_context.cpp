@@ -117,7 +117,7 @@ MetalContext::~MetalContext() {
         memory_->release(target, MemoryCategory::RenderTargets);
     staging_.reset();
     frameUploads_.reset();
-    releaseCompleted(~u64{0});
+    releaseCompleted(~u64{0}); // while memory_ exists: its releases are among the calls
     memory_.reset();
     for (u32 i = 0; i < METAL_FRAMES_IN_FLIGHT; ++i) {
         commandBuffers_[i]->release();
@@ -217,7 +217,6 @@ void MetalContext::releaseCompleted(u64 completedFrame) {
         pendingCalls_.pop_front(); // before the call, which may defer again
         fn();
     }
-    memory_->releaseCompleted(completedFrame);
 }
 
 void MetalContext::commitResidency() {
