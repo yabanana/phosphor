@@ -242,7 +242,6 @@ Read storeCaptureOver(LaunchOptions& out, std::string_view value, int, std::stri
     const auto ms = readFloat(value);
     if (!ms || !(*ms > 0.0f)) return Read::Rejected;
     out.gpuCaptureOverMs = *ms;
-    out.gpuCapture       = true;
     return Read::Ok;
 }
 
@@ -400,7 +399,7 @@ constexpr Option kOptions[] = {
     {"--no-pipeline-archive", "", "ignore any archive: every pipeline is compiled", flag<&LaunchOptions::noPipelineArchive>},
     {"--debug-shader-log", "",
      "load the shader library built with MSL logging and print its messages; implies --no-pipeline-archive",
-     also<&LaunchOptions::noPipelineArchive, flag<&LaunchOptions::debugShaderLog>>},
+     flag<&LaunchOptions::debugShaderLog>},
     {"--harvest-pipelines", "FILE",
      "record every pipeline descriptor the app creates, plus the whole variant table (.mtl4-json)",
      text<&LaunchOptions::harvestPipelinesPath>},
@@ -452,7 +451,7 @@ constexpr Option kOptions[] = {
      count<&LaunchOptions::debugGpuCost>},
     {"--gpu-capture", "", "insert the Metal capture layer; F12 captures the next frame", flag<&LaunchOptions::gpuCapture>},
     {"--gpu-capture-frame", "N", "capture presented frame N (0-based; implies --gpu-capture)",
-     also<&LaunchOptions::gpuCapture, count<&LaunchOptions::gpuCaptureFrame>>},
+     count<&LaunchOptions::gpuCaptureFrame>},
     {"--gpu-capture-over", "MS", "capture the frame after one whose timed passes exceed MS (implies --gpu-capture)",
      storeCaptureOver, "--gpu-capture-over: expected a positive number of ms", Reply::Quoted},
     {"--gpu-capture-dir", "DIR", "where .gputrace documents go (default captures)", text<&LaunchOptions::gpuCaptureDir>},
@@ -772,27 +771,29 @@ constexpr Option kOptions[] = {
      listed<&LaunchOptions::debugLightingCorrupt, kLightingCorruptions>,
      "--debug-lighting-corrupt: expected "},
     {"--rt-tlas-rebuild-every", "N", "rebuild the TLAS every N frames (0 = on structural changes only)",
-     count<&LaunchOptions::rtTlasRebuildEvery>},
+     count<&LaunchOptions::rtTlasRebuildEvery>, {}, {}, Needs::RayTracing},
     {"--rt-proxy", "off|manifest", "ray-tracing geometry: full geometry (default) or measured proxies",
      listed<&LaunchOptions::rtProxyManifest, kRtProxies>, "--rt-proxy: expected "},
     {"--rt-proxy-manifest", "FILE", "explicit proxy manifest (needs --rt-proxy manifest)",
-     path<&LaunchOptions::rtProxyManifestPath>, "--rt-proxy-manifest requires a non-empty file path"},
+     path<&LaunchOptions::rtProxyManifestPath>, "--rt-proxy-manifest requires a non-empty file path", {}, Needs::RayTracing},
     {"--material-overrides", "FILE", "name-keyed material overrides (JSON) applied over the loaded glTF",
      path<&LaunchOptions::materialOverridesPath>, "--material-overrides requires a non-empty file path"},
     {"--terrain-textures", "DIR", "unpacked CC0 terrain texture sets for a terrain scenario",
      path<&LaunchOptions::terrainTexturesPath>, "--terrain-textures requires a directory"},
     {"--corpus-rig", "YAW,PITCH", "declared light rig and bounds framing, camera yaw and pitch in degrees", storeCorpusRig,
      "--corpus-rig: expected YAW,PITCH in degrees"},
-    {"--debug-rt", "N", "every N frames compare ray hits with the CPU reference (0 = off)", count<&LaunchOptions::debugRt>},
+    {"--debug-rt", "N", "every N frames compare ray hits with the CPU reference (0 = off)", count<&LaunchOptions::debugRt>, {}, {},
+     Needs::RayTracing},
     {"--debug-rt-proxy-transition", "mask|emissive|reassign|full-upload",
      "material transition on a measured proxy (needs --debug-rt and manifest proxies)",
      listed<&LaunchOptions::debugRtProxyTransition, kProxyTransitions>,
-     "--debug-rt-proxy-transition: expected "},
-    {"--debug-rt-deform", "", "deform mesh 0 to exercise the BLAS lifecycle", flag<&LaunchOptions::debugRtDeform>},
+     "--debug-rt-proxy-transition: expected ", {}, Needs::RayTracing},
+    {"--debug-rt-deform", "", "deform mesh 0 to exercise the BLAS lifecycle", flag<&LaunchOptions::debugRtDeform>, {}, {},
+     Needs::RayTracing},
     {"--debug-rt-corrupt", "transform|mask|blas", "negative control of --debug-rt",
-     listed<&LaunchOptions::debugRtCorrupt, kRtCorruptions>, "--debug-rt-corrupt: expected "},
+     listed<&LaunchOptions::debugRtCorrupt, kRtCorruptions>, "--debug-rt-corrupt: expected ", {}, Needs::RayTracing},
     {"--rt-probe", "primary|shadow|ao|diffuse", "measure ray traversal of this ray type",
-     listed<&LaunchOptions::rtProbe, kRtProbes>, "--rt-probe: expected "},
+     listed<&LaunchOptions::rtProbe, kRtProbes>, "--rt-probe: expected ", {}, Needs::RayTracing},
     {"--debug-view", "none|meshlets|cull|hiz|rt",
      "mesh-path view: meshlet colours, cull decisions or Hi-Z levels; rt shows primary hits",
      listed<&LaunchOptions::debugView, kDebugViews>, "--debug-view: expected ", Reply::Quoted},
@@ -823,32 +824,31 @@ constexpr Option kOptions[] = {
      "Feedback delay is limited to 1000 ms"},
     {"--debug-feedback-error", "N", "report a feedback error on frame N", count<&LaunchOptions::feedbackFailFrame>},
     {"--output", "sdr|edr|auto", "display output (implies the post chain)",
-     also<&LaunchOptions::post, listed<&LaunchOptions::displayOutput, kOutputs>>, "--output: expected "},
+     listed<&LaunchOptions::displayOutput, kOutputs>, "--output: expected ", {}, Needs::Post},
     {"--tile-resolve", "", "tile-shader visibility resolve (experiment)", flag<&LaunchOptions::tileResolve>},
     {"--adaptive-shading", "", "adaptive shading (experiment)", flag<&LaunchOptions::adaptiveShading>},
     {"--debug-adaptive-no-history", "", "adaptive shading without history", flag<&LaunchOptions::debugAdaptiveNoHistory>},
     {"--debug-upscaler-reset", "", "reset the upscaler history every frame",
-     also<&LaunchOptions::post, flag<&LaunchOptions::debugUpscalerReset>>},
+     flag<&LaunchOptions::debugUpscalerReset>, {}, {}, Needs::Post},
     {"--debug-visibility", "", "check the visibility buffer on the CPU", flag<&LaunchOptions::debugVisibility>},
     {"--debug-exposure-corrupt", "", "negative control of the exposure check",
-     also<&LaunchOptions::post, flag<&LaunchOptions::debugExposureCorrupt>>},
+     flag<&LaunchOptions::debugExposureCorrupt>, {}, {}, Needs::Post},
     {"--debug-motion-corrupt", "", "negative control of the motion vector check", flag<&LaunchOptions::debugMotionCorrupt>},
     {"--debug-guide-corrupt", "", "negative control of the guide check", flag<&LaunchOptions::debugGuideCorrupt>},
     {"--debug-history-corrupt", "", "negative control of the history check", flag<&LaunchOptions::debugHistoryCorrupt>},
     {"--debug-post-curves", "", "check the post curves on the GPU",
-     also<&LaunchOptions::post, flag<&LaunchOptions::debugPostCurves>>},
+     flag<&LaunchOptions::debugPostCurves>, {}, {}, Needs::Post},
     {"--debug-post-curves-corrupt", "", "negative control of --debug-post-curves", flag<&LaunchOptions::debugPostCurvesCorrupt>},
     {"--debug-neutral-mip-bias", "", "no mip bias while upscaling",
-     also<&LaunchOptions::post, flag<&LaunchOptions::debugNeutralMipBias>>},
-    {"--post", "", "post-processing chain on the visibility path", flag<&LaunchOptions::post>},
+     flag<&LaunchOptions::debugNeutralMipBias>, {}, {}, Needs::Post},
+    {"--post", "", "post-processing chain on the visibility path", flag<&LaunchOptions::post>, {}, {}, Needs::Post},
     {"--upscaler", "native|temporal", "native or MetalFX temporal reconstruction",
-     also<&LaunchOptions::post, listed<&LaunchOptions::temporalUpscale, kUpscalers>>, "--upscaler: expected "},
-    {"--auto-exposure", "", "automatic exposure", also<&LaunchOptions::post, flag<&LaunchOptions::autoExposure>>},
+     listed<&LaunchOptions::temporalUpscale, kUpscalers>, "--upscaler: expected ", {}, Needs::Post},
+    {"--auto-exposure", "", "automatic exposure", flag<&LaunchOptions::autoExposure>, {}, {}, Needs::Post},
     {"--tonemap", "aces|agx|custom", "tone curve (default aces)",
-     also<&LaunchOptions::post, listed<&LaunchOptions::tonemap, kTonemaps>>,
-     "--tonemap: expected "},
+     listed<&LaunchOptions::tonemap, kTonemaps>, "--tonemap: expected ", {}, Needs::Post},
     {"--reference-scale", "N", "supersampled reference at N times the output resolution (1, 2, 4 or 8)",
-     also<&LaunchOptions::post, storeReferenceScale>, "--reference-scale: expected 1, 2, 4 or 8"},
+     storeReferenceScale, "--reference-scale: expected 1, 2, 4 or 8", {}, Needs::Post},
     {"--settled-reference", "N", "settle a temporal reference over N samples", count<&LaunchOptions::settledReference, 16, 64>,
      "--settled-reference: expected 16..64 samples"},
     {"--metalfx-mode", "isolated|direct", "MetalFX in process (default) or in isolated worker processes",
@@ -862,24 +862,19 @@ constexpr Option kOptions[] = {
     {"--debug-metalfx-worker-crash", "N", "crash the isolated MetalFX worker on frame N",
      count<&LaunchOptions::debugMetalFXWorkerCrash>},
     {"--render-scale", "S", "internal resolution as a fraction of the output",
-     also<&LaunchOptions::post, real<&LaunchOptions::renderScale, [](float v) { return v >= 0.5f && v <= 1; }>>,
-     "--render-scale: expected 0.5..1"},
+     real<&LaunchOptions::renderScale, [](float v) { return v >= 0.5f && v <= 1; }>, "--render-scale: expected 0.5..1", {}, Needs::Post},
     {"--sharpen", "S", "sharpening amount",
-     also<&LaunchOptions::post, real<&LaunchOptions::sharpening, [](float v) { return v >= 0 && v <= 1; }>>,
-     "--sharpen: expected 0..1"},
+     real<&LaunchOptions::sharpening, [](float v) { return v >= 0 && v <= 1; }>, "--sharpen: expected 0..1", {}, Needs::Post},
     {"--tone-white", "W", "white point of the tone curve",
-     also<&LaunchOptions::post, real<&LaunchOptions::toneWhite, [](float v) { return v >= 0.1f && v <= 100; }>>,
-     "--tone-white: expected 0.1..100"},
+     real<&LaunchOptions::toneWhite, [](float v) { return v >= 0.1f && v <= 100; }>, "--tone-white: expected 0.1..100", {}, Needs::Post},
     {"--dynamic-resolution", "", "adjust the render scale to the GPU time budget",
-     also<&LaunchOptions::post, flag<&LaunchOptions::dynamicResolution>>},
+     flag<&LaunchOptions::dynamicResolution>, {}, {}, Needs::Post},
     {"--drs-budget", "MS", "GPU time budget of dynamic resolution (default 14)",
-     also<&LaunchOptions::post, real<&LaunchOptions::drsBudget, [](float v) { return v >= 0.1f && v <= 100; }>>,
-     "--drs-budget: expected 0.1..100 ms"},
+     real<&LaunchOptions::drsBudget, [](float v) { return v >= 0.1f && v <= 100; }>, "--drs-budget: expected 0.1..100 ms", {}, Needs::Post},
     {"--resolution-script", "N", "cycle the render scale every N frames",
-     also<&LaunchOptions::post, count<&LaunchOptions::resolutionScript>>},
+     count<&LaunchOptions::resolutionScript>, {}, {}, Needs::Post},
     {"--temporal-views", "N", "independent temporal views rendered in turn",
-     also<&LaunchOptions::post, count<&LaunchOptions::temporalViews, 1, 4>>,
-     "--temporal-views: expected 1..4"},
+     count<&LaunchOptions::temporalViews, 1, 4>, "--temporal-views: expected 1..4", {}, Needs::Post},
     {"--render-path", "forward|visibility", "forward (default) or visibility buffer",
      listed<&LaunchOptions::visibility, kRenderPaths>, "--render-path: expected "},
     {"--material-binning", "on|off", "bin the visibility resolve by material (default off)",
@@ -976,10 +971,6 @@ static_assert([] {
 }(), "two options have the same name");
 
 // The options that mean nothing without --rt on.
-constexpr std::array<std::string_view, 7> kRtSettings{
-    "--rt-tlas-rebuild-every", "--rt-proxy-manifest", "--debug-rt", "--debug-rt-proxy-transition",
-    "--debug-rt-deform", "--debug-rt-corrupt", "--rt-probe"};
-
 const Option* findOption(std::string_view name) {
     const auto* found = std::ranges::find(kOptions, name, &Option::name);
     return found == std::end(kOptions) ? nullptr : found;
@@ -995,12 +986,18 @@ std::string refusalText(const Option& option, Read read, std::string_view value,
     return option.reply == Reply::Quoted ? refusal + got : refusal;
 }
 
+// The first option written that has this need, or nullptr.
+const char* firstNeeding(const GivenOptions& given, Needs need) {
+    const auto found = std::ranges::find(given, need, &Option::needs);
+    return found == given.end() ? nullptr : (*found)->name.data();
+}
+
 // The option that needs post-processing, or nullptr.
-const char* postUser(const LaunchOptions& o, const char* postOption) {
+const char* postUser(const LaunchOptions& o, const GivenOptions& given) {
     if (o.atmosphere) return "--atmosphere";
     if (o.fog) return "--fog";
     if (o.clouds) return "--clouds";
-    return postOption;
+    return firstNeeding(given, Needs::Post);
 }
 
 } // namespace
@@ -1026,10 +1023,7 @@ std::string launchOptionsHelp() {
 bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
                         LaunchOptions& out, std::string& error) {
     out = LaunchOptions{};
-    bool rtSettingsSpecified = false;
-    bool renderPathSpecified = false, geometryPathSpecified = false;
-    GivenParticleOptions particlesGiven;
-    const char* postOption = nullptr;
+    GivenOptions given;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (!arg.starts_with("--")) continue;
@@ -1050,12 +1044,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             error = refusalText(*option, read, value, std::move(refusal));
             return false;
         }
-        rtSettingsSpecified |= std::ranges::find(kRtSettings, arg) != kRtSettings.end();
-        renderPathSpecified |= arg == "--render-path";
-        geometryPathSpecified |= arg == "--geometry-path";
-        particlesGiven.capacity |= arg == "--particle-capacity";
-        particlesGiven.sort |= arg == "--particle-sort";
-        if (out.post && !postOption) postOption = option->name.data();
+        given.push_back(option);
     }
     if ((out.debugMotionCorrupt || out.debugExposureCorrupt || out.debugGuideCorrupt || out.debugHistoryCorrupt) &&
         !out.debugVisibility) {
@@ -1098,11 +1087,13 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         return false;
     }
     // Read before the implications: a path that was asked for is refused below, never overridden.
-    const bool forwardRequested = renderPathSpecified && !out.visibility;
-    const bool indexedRequested = geometryPathSpecified && out.geometryPath == GeometryPath::Indexed;
+    const bool forwardRequested = isGiven(given, "--render-path") && !out.visibility;
+    const bool indexedRequested = isGiven(given, "--geometry-path") && out.geometryPath == GeometryPath::Indexed;
     // Applied after the loop, so that no earlier or later option can undo them.
-    const char* const forPost = postUser(out, postOption);
+    const char* const forPost = postUser(out, given);
     out.post = forPost != nullptr;
+    out.noPipelineArchive |= out.debugShaderLog;
+    out.gpuCapture |= out.gpuCaptureFrame.has_value() || out.gpuCaptureOverMs > 0;
     const char* const unbinned = out.tileResolve       ? "--tile-resolve"
                                  : out.adaptiveShading ? "--adaptive-shading"
                                                        : nullptr;
@@ -1255,7 +1246,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         return false;
     }
     // F9: diagnostics must never appear accepted when their graph is absent.
-    if (!out.rtEnabled && (rtSettingsSpecified || out.rtProxyManifest || out.debugView == MeshletDebugView::RT)) {
+    if (!out.rtEnabled && (firstNeeding(given, Needs::RayTracing) || out.rtProxyManifest || out.debugView == MeshletDebugView::RT)) {
         error = "RT settings / --debug-view rt require --rt on";
         return false;
     }
@@ -1316,7 +1307,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         return false;
     }
     // F16 ticket 03: every "refused when" row of the F16 options and the capture-signal refusals (options/launch_options_f16.cpp).
-    if (!validateF16Options(out, particlesGiven, error)) return false;
+    if (!validateF16Options(out, given, error)) return false;
     // These corruptions act only in the frames of their check.
     if (out.debugGpuSceneCorrupt != SceneCorruption::None && out.debugGpuScene == 0) {
         error = "--debug-gpu-scene-corrupt requires --debug-gpu-scene N";

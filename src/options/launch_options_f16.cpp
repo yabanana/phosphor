@@ -138,9 +138,9 @@ bool transparencyToggleAccepted(std::string_view scenario, bool hasToggleTarget)
 // ---- F16 section: particles begin ------------------------------------------------------------------------------------------
 // --particles, --particle-capacity, --particle-sort, --debug-particles, --debug-particles-corrupt, --debug-particles-dump.
 
-static bool validateParticlesLane(const LaunchOptions& o, const GivenParticleOptions& given, std::string& error) {
-    if (given.capacity && !o.particles) return refuse(error, "--particle-capacity is refused with --particles off");
-    if (given.sort && !o.particles) return refuse(error, "--particle-sort is refused with --particles off");
+static bool validateParticlesLane(const LaunchOptions& o, const GivenOptions& given, std::string& error) {
+    if (isGiven(given, "--particle-capacity") && !o.particles) return refuse(error, "--particle-capacity is refused with --particles off");
+    if (isGiven(given, "--particle-sort") && !o.particles) return refuse(error, "--particle-sort is refused with --particles off");
     if (o.debugParticles != 0) {
         // With --transparency off no particles exist (glass review m10): the self-check has nothing to check.
         if (!o.particles) return refuse(error, "--debug-particles is refused with --particles off");
@@ -213,7 +213,7 @@ static bool validateExportLane(const LaunchOptions& o, std::string& error) {
 }
 // ---- F16 section: export end -----------------------------------------------------------------------------------------------
 
-bool validateF16Options(const LaunchOptions& o, const GivenParticleOptions& given, std::string& error) {
+bool validateF16Options(const LaunchOptions& o, const GivenOptions& given, std::string& error) {
     // The order of the lanes decides which of several refusals is reported.
     return validateTransparencyLane(o, error) && validateParticlesLane(o, given, error) && validateDecalsLane(o, error) &&
            validateCaptureLane(o, error) && validateExportLane(o, error);

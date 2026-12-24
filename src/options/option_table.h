@@ -5,6 +5,7 @@
 #include "core/types.h"
 #include "options/launch_options.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -14,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace phosphor {
 
@@ -48,6 +50,13 @@ enum class Reply : u8 {
 /// Reads `value` into the options.  A reader with more than one refusal replaces or completes `refusal`.
 using Store = Read (*)(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal);
 
+/// What an option asks for when it is written, whatever its value.
+enum class Needs : u8 {
+    Nothing,
+    Post,       // the post chain, which it turns on
+    RayTracing, // --rt on, or the option is refused
+};
+
 struct Option {
     std::string_view name;
     std::string_view value; // placeholder shown by --help; empty: the option takes no value
@@ -55,7 +64,15 @@ struct Option {
     Store            store;
     std::string_view refusal{};
     Reply            reply = Reply::Rejected;
+    Needs            needs = Needs::Nothing;
 };
+
+/// The options of a command line, in the order they were written.
+using GivenOptions = std::vector<const Option*>;
+
+[[nodiscard]] inline bool isGiven(const GivenOptions& given, std::string_view name) {
+    return std::ranges::find(given, name, &Option::name) != given.end();
+}
 
 /// Every option the command line accepts.
 [[nodiscard]] std::span<const Option> launchOptionTable();
@@ -160,14 +177,6 @@ Read names(LaunchOptions& out, std::string_view value, int, std::string&) {
         start = comma + 1;
     }
     return Read::Ok;
-}
-
-/// An accepted option that also sets the boolean member Also.
-template <auto Also, Store Inner>
-Read also(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
-    const Read read = Inner(out, value, benchCount, refusal);
-    if (read == Read::Ok) out.*Also = true;
-    return read;
 }
 
 } // namespace phosphor
