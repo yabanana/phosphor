@@ -29,7 +29,7 @@ Three checks, each with its negative control (a control must FAIL, otherwise the
 
 Usage: python3 -I tools/f15_transport_check.py {volume|masked|thin-backlit} --binary B [--control-binary B0] --out DIR [--evaluate]
 Exit codes: 0 gates hold (and every control fails as it must; a control binary, when given, fails the gate), 1 a gate failed, 3 a control did not
-fail, 4 GPU busy, 6 capture failed.
+fail, 6 capture failed.
 """
 from __future__ import annotations
 
@@ -859,21 +859,17 @@ def main(argv=None):
     args.use_control = False
     run = {"volume": run_volume, "masked": run_masked, "thin-backlit": run_thin_backlit, "glass-weights": run_glass_weights, "csm-thin": run_csm_thin}[args.check]
     try:
-        if True:
-            result = run(args)
-            gates_pass, controls_fail = verdict(result, args.check)
-            status = 0 if gates_pass and controls_fail else 1 if not gates_pass else 3
-            if args.control_binary:
-                args.use_control = True
-                before = run(args)
-                result["control_binary"] = before
-                before_pass = all(g["pass"] for g in before["gates"].values())
-                result["control_binary_fails_gate"] = not before_pass
-                if before_pass:
-                    status = 3
-    except gpu_lock.GpuBusy:
-        print("GPU busy")
-        return 4
+        result = run(args)
+        gates_pass, controls_fail = verdict(result, args.check)
+        status = 0 if gates_pass and controls_fail else 1 if not gates_pass else 3
+        if args.control_binary:
+            args.use_control = True
+            before = run(args)
+            result["control_binary"] = before
+            before_pass = all(g["pass"] for g in before["gates"].values())
+            result["control_binary_fails_gate"] = not before_pass
+            if before_pass:
+                status = 3
     except corpus.CaptureFailed as error:
         print(error)
         return 6
