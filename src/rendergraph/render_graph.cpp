@@ -549,9 +549,9 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
                 return c;
             }
         }
-        ready.clear();
+        ready.clear(); // the order is complete
     }
-    while (!ready.empty() && forcedOrder.empty()) {
+    while (!ready.empty()) {
         auto pick = std::min_element(ready.begin(), ready.end());
         if (!c.order.empty() && (passes[c.order.back()].hints & HintFragmentHeavy)) {
             for (auto it = ready.begin(); it != ready.end(); ++it) {
