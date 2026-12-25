@@ -119,9 +119,8 @@ RenderGroup buildGroup(const RenderGraph& graph, const CompiledGraph& c, u32 fir
         const bool output = (resources[a.resource].importFlags & ImportOutput) != 0;
         a.store = output || readAfter(graph, c, last, a.resource) ? StoreAction::Store : StoreAction::DontCare;
     }
-    group.imageblockBytes = passes[members.front()].imageblockBytes; // a standalone pass
-    if (group.imageblockBytes != 0)
-        group.sampleLength = imageblockSampleLength(graph, group.imageblockBytes, group.attachments);
+    if (const u32 bytes = passes[members.front()].imageblockBytes) // a standalone pass
+        group.sampleLength = imageblockSampleLength(graph, bytes, group.attachments);
     return group;
 }
 

@@ -131,7 +131,6 @@ void checkRows(const std::vector<Row>& rows, bool withDepth) {
         CHECK(c.ok == r.fits);
         if (r.fits) {
             REQUIRE(c.renderGroups.size() == 1);
-            CHECK(c.renderGroups[0].imageblockBytes == r.explicitBytes);
             CHECK(c.renderGroups[0].sampleLength == r.sampleLength);
             CHECK(c.errors.empty());
         } else {
@@ -200,7 +199,6 @@ TEST_CASE("f16 07: control, the same graph with 56 B compiles and reports 64 B")
     const CompiledGraph c = compileRow(32, 16, 56, {C16});
     REQUIRE(c.ok);
     REQUIRE(c.renderGroups.size() == 1);
-    CHECK(c.renderGroups[0].imageblockBytes == 56);
     CHECK(c.renderGroups[0].sampleLength == 64);
 }
 
@@ -284,8 +282,6 @@ TEST_CASE("f16 07: an explicit imageblock group keeps its sample length with tra
     const CompiledGraph c = compile(g, {}, &sizer);
     REQUIRE(c.ok);
     REQUIRE(c.renderGroups.size() == 2);
-    CHECK(c.renderGroups[0].imageblockBytes == 48);
     CHECK(c.renderGroups[0].sampleLength == 56);
-    CHECK(c.renderGroups[1].imageblockBytes == 0);
     CHECK(c.renderGroups[1].sampleLength == 0);
 }

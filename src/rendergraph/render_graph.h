@@ -401,9 +401,9 @@ struct RenderGroup {
     u32 lastPosition  = 0;   // inclusive
     u32 width = 0, height = 0, sampleCount = 1;
     u32 tileWidth = 0, tileHeight = 0;
-    /// Declared explicit bytes and the per-sample length the driver reserves (explicit + rounded colour bytes); both 0 for
-    /// every group without an explicit imageblock.
-    u32 imageblockBytes = 0, sampleLength = 0;
+    /// With an explicit imageblock: bytes per sample that the driver reserves,
+    /// its own and the colour attachments rounded up.  0 without one.
+    u32 sampleLength = 0;
     std::vector<AttachmentPlan> attachments;
     /// The plan of a resource that a member attaches.
     [[nodiscard]] const AttachmentPlan& attachment(u32 resource) const {

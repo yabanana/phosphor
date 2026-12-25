@@ -742,7 +742,6 @@ TEST_CASE("F16 09a F: the two passes, their accesses, the render group and the b
     CHECK(group.height == 720u);
     CHECK(group.tileWidth == 32u);
     CHECK(group.tileHeight == 16u);
-    CHECK(group.imageblockBytes == 48u);
     CHECK(group.sampleLength == 56u);
     CHECK(group.sampleLength == transparencyResolveDesc().imageblockSampleLength);
     CHECK(group.sampleLength == transparencyClearRowsDesc().imageblockSampleLength);

@@ -639,7 +639,7 @@ TEST_CASE("tbdr: incompatible tile sizes split render groups") {
 
 // --- F16 ticket 07: explicit imageblocks ---------------------------------------------------------------------------------------
 
-TEST_CASE("tbdr f16 07: groups of the existing graph shapes keep imageblockBytes and sampleLength at 0") {
+TEST_CASE("tbdr f16 07: groups of the existing graph shapes keep sampleLength at 0") {
     {
         RenderGraph g;
         TextureRef drawable, depthOut;
@@ -649,10 +649,7 @@ TEST_CASE("tbdr f16 07: groups of the existing graph shapes keep imageblockBytes
         for (const bool fuse : {true, false}) {
             const CompiledGraph c = build(g, fuse);
             REQUIRE_FALSE(c.renderGroups.empty());
-            for (const RenderGroup& group : c.renderGroups) {
-                CHECK(group.imageblockBytes == 0);
-                CHECK(group.sampleLength == 0);
-            }
+            for (const RenderGroup& group : c.renderGroups) CHECK(group.sampleLength == 0);
         }
     }
     {
@@ -671,7 +668,6 @@ TEST_CASE("tbdr f16 07: groups of the existing graph shapes keep imageblockBytes
         const CompiledGraph c = build(g);
         REQUIRE(c.renderGroups.size() == 1);
         CHECK(c.renderGroups[0].tileWidth == 16);
-        CHECK(c.renderGroups[0].imageblockBytes == 0);
         CHECK(c.renderGroups[0].sampleLength == 0);
     }
 }
@@ -698,11 +694,9 @@ TEST_CASE("tbdr f16 07: an explicit imageblock pass never fuses with a neighbour
     const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
     REQUIRE(c.renderGroups.size() == 3);
-    CHECK(c.renderGroups[0].imageblockBytes == 0);
-    CHECK(c.renderGroups[1].imageblockBytes == 48);
+    CHECK(c.renderGroups[0].sampleLength == 0);
     CHECK(c.renderGroups[1].sampleLength == 56);
     CHECK(c.renderGroups[1].tileWidth == 32);
-    CHECK(c.renderGroups[2].imageblockBytes == 0);
     CHECK(c.renderGroups[2].sampleLength == 0);
 }
 
