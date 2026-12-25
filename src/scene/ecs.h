@@ -128,8 +128,8 @@ private:
         return indexOf_[entity];
     }
 
-    // Whether `list`, added_ or changed_, holds the entity.  It is never in both, so one position serves the two lists; the position
-    // of an entity in neither is stale and leads to another entity or past the end.
+    // Whether `list`, added_ or changed_, holds the entity.  No entity is in both, so one position serves the two lists.
+    // The position of an entity in neither is stale: it leads to another entity or past the end.
     [[nodiscard]] bool listed(const std::vector<EntityID>& list, EntityID entity) const {
         const u32 p = listPos_[entity];
         return p < list.size() && list[p] == entity;
