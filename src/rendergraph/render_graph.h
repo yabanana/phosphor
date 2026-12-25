@@ -246,7 +246,8 @@ struct PassNode {
     /// leaves the driver's choice; fused members must agree when nonzero.
     u32 tileWidth = 0, tileHeight = 0;
     /// A raster pass that never shares a render group (its own render encoder): its pipelines and state do not fit the
-    /// attachment set of any neighbour (a pipeline without a colour output must not run in an encoder that has a colour attachment).
+    /// attachment set of any neighbour (a pipeline without a colour output must not run in an encoder that has a
+    /// colour attachment).
     bool standalone = false;
     /// Bytes per sample of the explicit imageblock; 0 = none.  Such a pass is standalone and has a tile size.
     u32 imageblockBytes = 0;
@@ -280,7 +281,8 @@ public:
     void setTileSize(u32 width, u32 height);
     /// The pass gets its own render group (see PassNode::standalone).
     void setStandalone();
-    /// The pass is standalone, with this tile size and an explicit imageblock of `bytes` (the size of its struct) per sample.
+    /// The pass is standalone, with this tile size and an explicit imageblock of `bytes` (the size of its struct) per
+    /// sample.
     void setExplicitImageblock(u32 tileWidth, u32 tileHeight, u32 bytes);
 
     // --- Shader / copy accesses ----------------------------------------------

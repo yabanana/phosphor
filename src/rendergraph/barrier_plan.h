@@ -103,8 +103,8 @@ void buildEncoders(const RenderGraph& graph, CompiledGraph& compiled);
 void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, BarrierPolicy policy);
 
 /// True when `position` opens the first encoder of its queue in the frame.  The executor puts queue barriers with
-/// every stage on both sides there (the `frame_*` cases of bench/barrier_spike): the frame starts after all earlier work of that
-/// queue, whatever an earlier graph or frame left in the same memory.  They are constant and not part of
+/// every stage on both sides there (the `frame_*` cases of bench/barrier_spike): the frame starts after all earlier
+/// work of that queue, whatever an earlier graph or frame left in the same memory.  They are constant and not part of
 /// compiled.barriers.
 /// That encoder must record work: the driver drops an empty one, and whether its barriers then still hold was not
 /// measured.

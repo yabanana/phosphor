@@ -162,7 +162,8 @@ void ScenarioPasses::createPersistent(const rg::RenderGraph& graph) {
         // A HistoryRead import opens a pair, its HistoryWrite closes it.
         const u32 i = imp.role == rg::ScenarioImport::Role::HistoryRead ? 0 : 1;
         if (i == 0) history_.push_back({nullptr, nullptr});
-        history_.back()[i] = newTexture(desc, MemoryCategory::RenderTargets, i ? "Scenario history B" : "Scenario history A");
+        history_.back()[i] = newTexture(desc, MemoryCategory::RenderTargets,
+                                        i ? "Scenario history B" : "Scenario history A");
         fill(history_.back()[i], seed++);
     }
 }

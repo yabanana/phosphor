@@ -221,7 +221,8 @@ TEST_CASE("lint: the four scenarios have no error and every note names its reaso
 
 TEST_CASE("budget: a frame is set against what each memory moves at 60 fps, and only one memory was measured") {
     GraphBudget frame;
-    frame.traffic.total = {.readBytes = 1'500'000'000, .writeBytes = 500'000'000}; // 120 GB/s: too much for the M3 base alone
+    // 120 GB/s: too much for the M3 base alone.
+    frame.traffic.total = {.readBytes = 1'500'000'000, .writeBytes = 500'000'000};
     const std::vector<std::string> lines = budgetSummaryLines(RenderGraph{}, frame);
     REQUIRE(lines.size() == 5);
     CHECK(contains(lines[0], "1430.51 MiB read + 476.84 MiB write = 1907.35 MiB"));
@@ -341,6 +342,6 @@ TEST_CASE("budget: the four scenarios at 1 view, 60 fps") {
         REQUIRE(c.ok);
         const GraphBudget b = analyzeBudget(g, c);
         CHECK(b.traffic.total.total() > 0);
-        for (const std::string& line : budgetSummaryLines(g, b)) CHECK_FALSE(contains(line, "OVER BUDGET")); // fits every tier
+        for (const std::string& line : budgetSummaryLines(g, b)) CHECK_FALSE(contains(line, "OVER BUDGET"));
     }
 }

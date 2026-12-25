@@ -123,8 +123,9 @@ std::vector<std::string> budgetSummaryLines(const RenderGraph& graph, const Grap
     }
     const auto& passes = graph.passes();
     for (const u32 p : budget.aboveSlc) {
-        lines.push_back("SLC: compute pass '" + passes[p].name + "' working set " + mib(budget.traffic.passes[p].total()) +
-                        " is above the SLC estimate " + mib(kSlcEstimateBytes) + " (ESTIMATE from a fit, not documented)");
+        lines.push_back("SLC: compute pass '" + passes[p].name + "' working set " +
+                        mib(budget.traffic.passes[p].total()) + " is above the SLC estimate " +
+                        mib(kSlcEstimateBytes) + " (ESTIMATE from a fit, not documented)");
     }
     for (const ReuseCandidate& r : budget.reuse) {
         lines.push_back("SLC reuse candidate: '" + passes[r.producer].name + "' -> '" + passes[r.consumer].name +

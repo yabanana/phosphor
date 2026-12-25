@@ -172,7 +172,8 @@ TEST_CASE("COLOR_0: the scene store marks the pipeline union only for a coloured
         CHECK_FALSE(store.vertexColorInUse());
         CHECK(store.pipelineFeatureUnion() == store.featureUnion());
     }
-    // Every pair of stages that the engine asks for with the vertex colour: the stage that emits the vertices and the fragment stage change together.
+    // Every pair of stages that the engine asks for with the vertex colour: the stage that emits the vertices and the
+    // fragment stage change together.
     using Stages = std::array<std::string, 3>;
     const auto check = [](const Stages& plain, const Stages& expected) {
         CAPTURE(plain[0]);
@@ -186,19 +187,24 @@ TEST_CASE("COLOR_0: the scene store marks the pipeline union only for a coloured
         CHECK(pipe::forward::withVertexColor(twin).functions == expected);
     };
     check({"forward_vs", "forward_fs", ""}, {"forward_vs_vc", "forward_fs_vc", ""});
-    for (const std::string fragment : {"forward_surface_fs", "forward_surface_lit_fs", "forward_shadow_receiver_fs", "forward_shadow_receiver_tt_fs",
-                                       "forward_di_receiver_fs", "forward_di_receiver_guide_fs", "forward_di_receiver_guide_norog_fs"})
+    for (const std::string fragment :
+         {"forward_surface_fs", "forward_surface_lit_fs", "forward_shadow_receiver_fs", "forward_shadow_receiver_tt_fs",
+          "forward_di_receiver_fs", "forward_di_receiver_guide_fs", "forward_di_receiver_guide_norog_fs"})
         check({"forward_surface_vs", fragment, ""}, {"forward_surface_vs_vc", fragment + "_vc", ""});
-    check({"reflection_probe_capture_vs", "reflection_probe_capture_fs", ""}, {"reflection_probe_capture_vs_vc", "reflection_probe_capture_fs_vc", ""});
-    check({"shadow_depth_vertex", "shadow_depth_fragment", ""}, {"shadow_depth_vertex_vc", "shadow_depth_fragment_vc", ""});
+    check({"reflection_probe_capture_vs", "reflection_probe_capture_fs", ""},
+          {"reflection_probe_capture_vs_vc", "reflection_probe_capture_fs_vc", ""});
+    check({"shadow_depth_vertex", "shadow_depth_fragment", ""},
+          {"shadow_depth_vertex_vc", "shadow_depth_fragment_vc", ""});
     check({"", "shadow_depth_mesh", "shadow_depth_fragment"}, {"", "shadow_depth_mesh_vc", "shadow_depth_fragment_vc"});
     check({"meshlet_object", "meshlet_mesh", "forward_fs"}, {"meshlet_object", "meshlet_mesh_vc", "forward_fs_vc"});
-    check({"meshlet_object", "meshlet_mesh_tricull", "forward_fs"}, {"meshlet_object", "meshlet_mesh_tricull_vc", "forward_fs_vc"});
+    check({"meshlet_object", "meshlet_mesh_tricull", "forward_fs"},
+          {"meshlet_object", "meshlet_mesh_tricull_vc", "forward_fs_vc"});
     check({"", "meshlet_mesh_direct", "forward_fs"}, {"", "meshlet_mesh_direct_vc", "forward_fs_vc"});
     for (const std::string kind : {"", "_lit", "_tt", "_lit_tt"})
         check({"visibility_object_alpha", "visibility_mesh", "visibility_alpha" + kind + "_fs"},
               {"visibility_object_alpha", "visibility_mesh_vc", "visibility_alpha" + kind + "_vc_fs"});
     // Stages without twins and kernels only get the constant.
-    check({"meshlet_object", "meshlet_mesh_debug", "meshlet_debug_fs"}, {"meshlet_object", "meshlet_mesh_debug", "meshlet_debug_fs"});
+    check({"meshlet_object", "meshlet_mesh_debug", "meshlet_debug_fs"},
+          {"meshlet_object", "meshlet_mesh_debug", "meshlet_debug_fs"});
     check({"visibility_lit_resolve", "", ""}, {"visibility_lit_resolve", "", ""});
 }

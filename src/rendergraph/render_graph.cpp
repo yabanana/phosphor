@@ -163,8 +163,9 @@ void PassBuilder::setTileSize(u32 width, u32 height) {
         return;
     }
     if (p.tileWidth != 0 && (p.tileWidth != width || p.tileHeight != height)) {
-        graph_.error("pass '" + p.name + "': tile size " + std::to_string(width) + "x" + std::to_string(height) + " after " +
-                     std::to_string(p.tileWidth) + "x" + std::to_string(p.tileHeight) + ", but a pass has one tile size");
+        graph_.error("pass '" + p.name + "': tile size " + std::to_string(width) + "x" + std::to_string(height) +
+                     " after " + std::to_string(p.tileWidth) + "x" + std::to_string(p.tileHeight) +
+                     ", but a pass has one tile size");
         return;
     }
     p.tileWidth = width;
@@ -184,7 +185,8 @@ void PassBuilder::setExplicitImageblock(u32 tileWidth, u32 tileHeight, u32 bytes
     setTileSize(tileWidth, tileHeight);
     setStandalone();
     PassNode& p = graph_.passes_[pass_];
-    if (bytes == 0) graph_.error("pass '" + p.name + "': an explicit imageblock of 0 bytes (leave it undeclared instead)");
+    if (bytes == 0)
+        graph_.error("pass '" + p.name + "': an explicit imageblock of 0 bytes (leave it undeclared instead)");
     p.imageblockBytes = bytes;
 }
 

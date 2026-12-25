@@ -172,8 +172,9 @@ TEST_CASE("graph cost model: bytes, fixed costs and the frame") {
     REQUIRE(plan.units.size() == e.cost.units.size());
     double sum = 0;
     for (size_t i = 0; i < plan.units.size(); ++i) {
-        const double memMs   = static_cast<double>(plan.units[i].dramBytes) / (params.dramGBs * 1e6);
-        const double fixedUs = plan.units[i].kind == TimestampKind::RenderEnd ? params.renderPassUs : params.computePassUs;
+        const TimedUnit& u       = plan.units[i];
+        const double     memMs   = static_cast<double>(u.dramBytes) / (params.dramGBs * 1e6);
+        const double     fixedUs = u.kind == TimestampKind::RenderEnd ? params.renderPassUs : params.computePassUs;
         CHECK(e.cost.units[i].ms >= memMs + fixedUs * 1e-3 - 1e-9); // never below the bandwidth bound
         sum += e.cost.units[i].ms;
     }
@@ -361,8 +362,8 @@ TEST_CASE("graph optimiser: matches exhaustive search on a small graph") {
 }
 
 TEST_CASE("graph optimiser: the search weighs the bytes of a render group against the fixed cost of a render pass") {
-    // The two passes on the big target can be neighbours, or the passes of both small pairs can: the second pass of either
-    // side needs a flag from the first one of the other.  The small pairs save one render pass more, 11.3 us.
+    // The two passes on the big target can be neighbours, or the passes of both small pairs can: the second pass of
+    // either side needs a flag from the first one of the other.  The small pairs save one render pass more, 11.3 us.
     const auto bigTogether = [](u32 height, bool contentsKept) {
         const auto build = [&](const BuildChoices&, RenderGraph& g, std::string*) {
             TextureRef             big;
@@ -419,7 +420,7 @@ TEST_CASE("graph optimiser: the search weighs the bytes of a render group agains
     };
     // A store and a load of 4 MiB, 7.4 us each: neither decides alone.
     CHECK(bigTogether(1024, true));
-    // 14.8 us each, but the second pass replaces the contents and only the first one reads them: there is nothing to save.
+    // 14.8 us each, but the second pass replaces the contents and only the first one reads them: nothing to save.
     CHECK_FALSE(bigTogether(2048, false));
 }
 

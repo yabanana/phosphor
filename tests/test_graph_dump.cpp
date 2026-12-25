@@ -75,7 +75,8 @@ TEST_CASE("bandwidth: without fusion the drawable is stored twice and loaded onc
 
 TEST_CASE("bandwidth: a group loads for its first user, once, and every sample of an attachment moves") {
     RenderGraph g;
-    TextureRef  colour = g.importTexture("colour", {Format::RGBA16Float, 64, 32, 1, 1, 4}, ImportContentsDefined | ImportOutput);
+    TextureRef  colour =
+        g.importTexture("colour", {Format::RGBA16Float, 64, 32, 1, 1, 4}, ImportContentsDefined | ImportOutput);
     TextureRef  other  = g.importTexture("other", {Format::R8Unorm, 64, 32, 1, 1, 4}, ImportOutput);
     const auto  draw   = [&](const char* name, bool usesColour) {
         g.addPass(name, PassType::Raster, [&](PassBuilder& b) {
@@ -226,7 +227,8 @@ TEST_CASE("dump: an attachment shows the load and store of its render pass, in a
         b.writeColor(b.createTexture("cleared", desc), 2, LoadIntent::Clear);
     }, nullptr);
     const TextureRef unused = g.importTexture("unused", desc, ImportContentsDefined);
-    g.addPass("culled", PassType::Raster, [&](PassBuilder& b) { b.writeColor(unused, 0, LoadIntent::Preserve); }, nullptr);
+    g.addPass("culled", PassType::Raster,
+              [&](PassBuilder& b) { b.writeColor(unused, 0, LoadIntent::Preserve); }, nullptr);
     const std::string dot = dumpGraphviz(g, compile(g));
     CHECK(contains(dot, "p0 -> r0_v1 [label=\"ColorAttachment load=Load store=Store\"];"));
     CHECK(contains(dot, "p0 -> r1_v1 [label=\"ColorAttachment load=DontCare store=DontCare\"];"));

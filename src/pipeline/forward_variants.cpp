@@ -104,9 +104,10 @@ PipelineDesc withTextureTransform(const PipelineDesc& desc) {
 }
 
 namespace {
-// The entry points that have a vertex-colour twin and the name of the twin (shaders/forward_plain.inc, forward_surface.inc, meshlet.metal, shadows.metal,
-// reflection_probes.metal, transparency_lit_vc.metal): their stage interface carries the colour only in the twin, so no function-constant interface member
-// is needed (metal-tt cannot lower one in a constant-free descriptor).
+// The entry points that have a vertex-colour twin and the name of the twin (shaders/forward_plain.inc,
+// forward_surface.inc, meshlet.metal, shadows.metal, reflection_probes.metal, transparency_lit_vc.metal): their stage
+// interface carries the colour only in the twin, so no function-constant interface member is needed (metal-tt cannot
+// lower one in a constant-free descriptor).
 struct VertexColorTwin {
     std::string_view name, twin;
 };
@@ -139,7 +140,8 @@ constexpr VertexColorTwin kVertexColorTwins[] = {
     {"transparency_lit_fs", "transparency_lit_fs_vc"},
 };
 
-// The stage that emits the vertices and the fragment stage share the interface, so they change together or not at all.  The object stage emits no vertex.
+// The stage that emits the vertices and the fragment stage share the interface, so they change together or not at all.
+// The object stage emits no vertex.
 void applyVertexColorTwins(PipelineDesc& out) {
     const size_t fragment = out.functions[2].empty() ? 1 : 2;
     const auto   vertices = std::ranges::find(kVertexColorTwins, out.functions[fragment - 1], &VertexColorTwin::name);

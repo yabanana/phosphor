@@ -61,7 +61,8 @@ struct GraphPlan {
 /// CompileOptions::order (pass indices) for `graph` from `plan`.  Nothing, and
 /// `*error` set, if a planned name is missing or duplicated, or the key does
 /// not match.  Dependencies are checked by compile().
-[[nodiscard]] std::optional<std::vector<u32>> planOrder(const RenderGraph& graph, const GraphPlan& plan, std::string* error = nullptr);
+[[nodiscard]] std::optional<std::vector<u32>> planOrder(const RenderGraph& graph, const GraphPlan& plan,
+                                                        std::string* error = nullptr);
 
 [[nodiscard]] std::string toJson(const std::vector<GraphPlan>& plans);
 /// false (and *error) on malformed JSON, another schema or unknown policies.

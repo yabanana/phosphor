@@ -69,8 +69,9 @@ struct Bits {
     bool operator==(const Bits&) const = default;
 };
 
-// DRAM time of the loads and stores of a render group plus the fixed cost of a render pass, in ms.  The passes that will
-// follow the group have no order yet: a version decides the store, not the first later use as in buildRenderGroups.
+// DRAM time of the loads and stores of a render group plus the fixed cost of a render pass, in ms.  The passes that
+// will follow the group have no order yet: a version decides the store, not the first later use as in
+// buildRenderGroups.
 struct GroupModel {
     const RenderGraph& graph;
     const GraphCostParams& params;

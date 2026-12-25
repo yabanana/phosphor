@@ -26,17 +26,19 @@ std::string conflict(const RenderGraph& graph, const Access& x, const Access& y)
     const bool samePoint = depth == isDepthFormat(b.texture.format) && x.slot == y.slot;
     if (samePoint == (x.resource == y.resource)) return "";
     if (!samePoint) return "'" + a.name + "' bound to two color slots";
-    return depth ? "more than one depth attachment" : "color slot " + std::to_string(x.slot) + " bound to two resources";
+    return depth ? "more than one depth attachment"
+                 : "color slot " + std::to_string(x.slot) + " bound to two resources";
 }
 
 // The colour formats whose cost in an explicit imageblock was measured.  A
 // Depth32Float attachment costs nothing.
-constexpr Format kImageblockColours[]   = {Format::RGBA8Unorm, Format::R8Unorm, Format::RGBA16Float, Format::RGBA32Float};
+constexpr Format kImageblockColours[] = {Format::RGBA8Unorm, Format::R8Unorm, Format::RGBA16Float, Format::RGBA32Float};
 constexpr u32    kImageblockSampleLimit = 64;
 constexpr u32    kImageblockTileLimit   = 32768;
 
 // Bytes per sample that the driver reserves: the explicit struct plus the colour attachments, these rounded up to 8.
-u32 imageblockSampleLength(const RenderGraph& graph, u32 explicitBytes, const std::vector<AttachmentPlan>& attachments) {
+u32 imageblockSampleLength(const RenderGraph& graph, u32 explicitBytes,
+                           const std::vector<AttachmentPlan>& attachments) {
     u32 colour = 0;
     for (const AttachmentPlan& a : attachments) {
         if (!a.depth) colour += bytesPerPixel(graph.resources()[a.resource].texture.format);
@@ -45,7 +47,8 @@ u32 imageblockSampleLength(const RenderGraph& graph, u32 explicitBytes, const st
 }
 
 // A pass over the limits runs nothing, without an error of Metal.
-std::string imageblockError(const RenderGraph& graph, const PassNode& pass, const std::vector<AttachmentPlan>& attachments) {
+std::string imageblockError(const RenderGraph& graph, const PassNode& pass,
+                            const std::vector<AttachmentPlan>& attachments) {
     if (pass.imageblockBytes == 0) return "";
     for (const AttachmentPlan& a : attachments) {
         const Format format   = graph.resources()[a.resource].texture.format;
@@ -81,8 +84,9 @@ bool canFuse(const RenderGraph& graph, const PassNode& earlier, const PassNode& 
     return true;
 }
 
-// Does a pass after `position` read what is in `resource` there?  The first later pass that uses the resource decides: a
-// read of an older version would come before the write that replaced it.  What that pass writes itself it may read back.
+// Does a pass after `position` read what is in `resource` there?  The first later pass that uses the resource decides:
+// a read of an older version would come before the write that replaced it.  What that pass writes itself it may read
+// back.
 bool readAfter(const RenderGraph& graph, const CompiledGraph& c, u32 position, u32 resource) {
     for (u32 pos = position + 1; pos < c.order.size(); ++pos) {
         const PassNode& pass  = graph.passes()[c.order[pos]];
@@ -177,7 +181,8 @@ void buildRenderGroups(const RenderGraph& graph, CompiledGraph& compiled, bool f
     for (u32 first = 0, next = 0; first < count; first = next) {
         next = first + 1;
         if (!isRaster(first)) continue;
-        while (fuse && next < count && isRaster(next) && canJoinGroup(graph, order.subspan(first, next - first), order[next]))
+        while (fuse && next < count && isRaster(next) &&
+               canJoinGroup(graph, order.subspan(first, next - first), order[next]))
             ++next;
         std::fill(compiled.groupOfPosition.begin() + first, compiled.groupOfPosition.begin() + next,
                   static_cast<u32>(compiled.renderGroups.size()));
@@ -188,7 +193,8 @@ void buildRenderGroups(const RenderGraph& graph, CompiledGraph& compiled, bool f
     // render group, which then neither loads nor stores them.
     for (u32 r = 0; r < compiled.lifetimes.size(); ++r) {
         const Lifetime& life   = compiled.lifetimes[r];
-        compiled.memoryless[r] = life.used() && !graph.resources()[r].imported && compiled.groupSpan(life.first).last >= life.last;
+        compiled.memoryless[r] = life.used() && !graph.resources()[r].imported &&
+                                 compiled.groupSpan(life.first).last >= life.last;
     }
     for (const u32 p : order) {
         for (const Access& a : passes[p].accesses()) {

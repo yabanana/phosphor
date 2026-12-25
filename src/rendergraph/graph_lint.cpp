@@ -129,10 +129,12 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
             const AttachmentPlan& plan = grp.attachment(r);
             const std::string gname = "group " + std::to_string(gi);
             if (plan.load == LoadIntent::Preserve) {
-                reasons.push_back("loaded in " + gname + (plan.readOnly ? " (read-only attachment use)" : " (Preserve)"));
+                reasons.push_back("loaded in " + gname +
+                                  (plan.readOnly ? " (read-only attachment use)" : " (Preserve)"));
             }
             if (plan.store == StoreAction::Store) {
-                const Reader rd = laterReader(graph, compiled, grp.lastPosition, r, versionLeft(graph, compiled, grp, r));
+                const Reader rd =
+                    laterReader(graph, compiled, grp.lastPosition, r, versionLeft(graph, compiled, grp, r));
                 if (rd.pass != kNone) {
                     reasons.push_back("stored by " + gname + " because read later as " + usageName(rd.usage) +
                                       " by pass '" + passes[rd.pass].name + "'");

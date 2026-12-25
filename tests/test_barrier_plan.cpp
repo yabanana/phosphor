@@ -533,16 +533,18 @@ TEST_CASE("barriers: a compute run ends before a wait and after a signal, and no
         }, {});
     };
     const auto nothing = [](PassBuilder&) {};
-    compute("async before", Queue::AsyncCompute,
-            [&](PassBuilder& b) { first = b.write(b.createBuffer("first", bufDesc()), Usage::ShaderWrite, StageDispatch); });
+    const auto write   = [](PassBuilder& b) {
+        return b.write(b.createBuffer("buffer", bufDesc()), Usage::ShaderWrite, StageDispatch);
+    };
+    compute("async before", Queue::AsyncCompute, [&](PassBuilder& b) { first = write(b); });
     compute("1", Queue::Graphics, nothing);
-    compute("2 signals", Queue::Graphics,
-            [&](PassBuilder& b) { last = b.write(b.createBuffer("last", bufDesc()), Usage::ShaderWrite, StageDispatch); });
+    compute("2 signals", Queue::Graphics, [&](PassBuilder& b) { last = write(b); });
     compute("3", Queue::Graphics, nothing);
     compute("4", Queue::Graphics, nothing);
     compute("5 waits", Queue::Graphics, [&](PassBuilder& b) { b.read(first, Usage::ShaderRead, StageDispatch); });
     compute("6", Queue::Graphics, nothing);
-    compute("async after", Queue::AsyncCompute, [&](PassBuilder& b) { b.read(last, Usage::ShaderRead, StageDispatch); });
+    compute("async after", Queue::AsyncCompute,
+            [&](PassBuilder& b) { b.read(last, Usage::ShaderRead, StageDispatch); });
     const CompiledGraph c = plan(g, {{PassType::Compute, 0, 0}, {PassType::Compute, 1, 2}, {PassType::Compute, 3, 4},
                                      {PassType::Compute, 5, 6}, {PassType::Compute, 7, 7}});
     CHECK(c.encoderOfPosition == std::vector<u32>{0, 1, 1, 2, 2, 3, 3, 4});
@@ -755,7 +757,8 @@ TEST_CASE("a graph that compiles is complete") {
     }
     for (u32 index = 0; index < scenarioCount(); ++index) {
         RenderGraph g;
-        const TextureRef drawable = g.importTexture("Drawable", {Format::BGRA8Srgb, 1920, 1080}, ImportOutput | ImportPerFrame);
+        const TextureRef drawable =
+            g.importTexture("Drawable", {Format::BGRA8Srgb, 1920, 1080}, ImportOutput | ImportPerFrame);
         Scenario s;
         std::string error;
         REQUIRE_MESSAGE(buildScenario(index, {}, g, drawable, s, {}, &error), error);
