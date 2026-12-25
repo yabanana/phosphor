@@ -885,7 +885,7 @@ TEST_CASE("F16 08 T8: identity, no procedural bench wants the kernels or the lis
         const auto type = static_cast<TestBenchType>(i);
         CAPTURE(testBenchName(type));
         TestBenchParams params;
-        params.instances = 1000;
+        params.million.instances = 1000;
         std::unique_ptr<TestBench> bench = createTestBench(type, params);
         REQUIRE(bench);
         const IdentityHalves halves = identityHalves(std::move(bench));

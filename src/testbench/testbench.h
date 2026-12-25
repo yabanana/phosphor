@@ -3,6 +3,7 @@
 #include "core/oit_order.h"
 #include "core/types.h"
 #include "testbench/corpus_rig.h"
+#include "testbench/million_instances_params.h"
 #include <glm/glm.hpp>
 #include <memory>
 #include <string>
@@ -122,8 +123,7 @@ public:
     }
 };
 
-/// F5.6: parameters of the benches that take any (bench 8, "1M Instances");
-/// the other benches ignore them.  Zero / negative = the bench's default.
+/// What the command line can change in a bench; each bench reads its own fields.
 struct TestBenchParams {
     std::string scenePath;
     std::string terrainTexturesPath;   // F15.4 ticket 23: unpacked CC0 terrain sets (empty = the procedural stand-ins)
@@ -137,22 +137,8 @@ struct TestBenchParams {
     OitOrder oitOrder;           // F16 ticket 03: --debug-oit-order, the creation order of the transparency bench's blended instances (04)
     u32 localLightCount = 1024;
     bool areaLights = false, stationaryLights = false;
-    u32   instances         = 0;     // --instances
-    u32   meshes            = 0;     // --scene-meshes
-    float dynamicCpuPercent = -1.0f; // --dynamic-cpu (0..100)
-    u32   churn             = 0;     // --churn: instances destroyed + created per frame
-    u32   blendEvery        = 0;     // --scene-blend: every N-th library material BLEND (F16 closure, OIT5; 0 = none)
-    u32   burst             = 0;     // --scene-burst: extra leaf instances created once (F16 closure, OIT5 fifth review; 0 = none)
-    u32   burstAt           = 0;     // --scene-burst-at: the bench update (0-based, every iteration) that creates them
-    // F16 closure (OIT5, sixth review): rigs of the GPU scene upload paths (bench 8 only; defaults = the fifth-review burst).
-    u32   burstCount        = 1;     // --scene-burst-count: bursts, burstEvery updates apart
-    u32   burstEvery        = 0;     // --scene-burst-every: updates between bursts (>= 1 when burstCount > 1)
-    u32   burstMesh         = ~0u;   // --scene-burst-mesh K: burst k's roots all use mesh (K + k) % meshes (~0u = random)
-    u32   burstMaterial     = 0;     // --scene-burst-material: 0 random (~1 % own, the default), 1 own (every root), 2 none
-    bool  burstMotion       = false; // --scene-burst-motion: burst roots carry a MotionComponent (OIT5 seventh review)
-    bool  staticHierarchy   = false; // --scene-static-hierarchy: the satellites hang off static roots instead of moving ones
-    bool  staticTouch       = false; // --scene-static-touch: every static parent moves once, on update 0 (its children recomputed)
-    bool  cullingScript     = false; // --culling-script: bench 7's scripted F6 scenario
+    MillionInstancesParams million;
+    bool cullingScript = false; // --culling-script: bench 7's scripted F6 scenario
 };
 
 /// Factory: create a concrete TestBench by type enum.

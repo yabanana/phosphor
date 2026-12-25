@@ -2065,7 +2065,7 @@ TEST_CASE("scene store: every bench syncs consistently and marks only what it mo
         phosphor::test::NullTextureManager textures;
         SceneStore store;
         TestBenchParams params;
-        params.instances = 4000;
+        params.million.instances = 4000;
         auto bench = createTestBench(type, params);
         REQUIRE(bench);
         bench->setup(ecs, scene, textures);

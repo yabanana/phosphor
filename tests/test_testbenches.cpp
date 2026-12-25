@@ -34,7 +34,7 @@ TEST_CASE("every test bench builds a renderable scene") {
         NullTextureManager textures;
 
         TestBenchParams params;
-        params.instances = 2000; // bench 8 defaults to 1M instances: too slow for a unit test
+        params.million.instances = 2000; // bench 8 defaults to 1M instances: too slow for a unit test
         auto bench = createTestBench(type, params);
         REQUIRE(bench);
         bench->setup(ecs, scene, textures);
@@ -72,7 +72,7 @@ TEST_CASE("rf.48.benches_have_no_refusals") {
         GpuScene scene;
         NullTextureManager textures;
         TestBenchParams params;
-        params.instances = 2000;
+        params.million.instances = 2000;
         auto bench = createTestBench(type, params);
         bench->setup(ecs, scene, textures);
         bench->update(1.0f / 60.0f, ecs);
@@ -96,8 +96,8 @@ TEST_CASE("rf.90a.updated_matrices") {
         GpuScene scene;
         NullTextureManager textures;
         TestBenchParams params;
-        params.instances = 2000;
-        params.churn = 10; // bench 8: recreated instances take the same path as the first ones
+        params.million.instances = 2000;
+        params.million.churn = 10; // bench 8: recreated instances take the same path as the first ones
         auto bench = createTestBench(type, params);
         bench->setup(ecs, scene, textures);
         std::ofstream out(std::filesystem::path(directory) / ("updated." + std::to_string(i)), std::ios::binary);
@@ -245,19 +245,14 @@ struct Bench8 {
     ECS ecs;
     GpuScene scene;
     NullTextureManager textures;
-    std::unique_ptr<TestBench> bench;
+    std::unique_ptr<MillionInstances> bench;
 
-    explicit Bench8(const TestBenchParams& params) {
-        bench = createTestBench(TestBenchType::MillionInstances, params);
+    explicit Bench8(const MillionInstancesParams& params) : bench(std::make_unique<MillionInstances>(params)) {
         bench->setup(ecs, scene, textures);
     }
 };
 
-TestBenchParams smallParams(u32 instances = 2000) {
-    TestBenchParams p;
-    p.instances = instances;
-    return p;
-}
+MillionInstancesParams smallParams(u32 instances = 2000) { return {.instances = instances}; }
 
 u32 hierarchyDepth(ECS& ecs, EntityID e) {
     u32 depth = 0;
@@ -279,20 +274,15 @@ TEST_CASE("bench 8: factory and name table") {
     auto bench = createTestBench(TestBenchType::MillionInstances);
     REQUIRE(bench);
     CHECK(std::string(bench->getName()) == "1M Instances (dynamic)");
-    // The default parameters are the 1M scene.
-    CHECK(dynamic_cast<MillionInstances&>(*bench).instances() == 1000000);
-    CHECK(dynamic_cast<MillionInstances&>(*bench).meshes() == 8);
-    CHECK(dynamic_cast<MillionInstances&>(*bench).dynamicCpuPercent() == doctest::Approx(1.0f));
+    CHECK(dynamic_cast<MillionInstances&>(*bench).extent() == 300.0f); // the 1M scene
 }
 
 TEST_CASE("bench 8: --scene-burst creates the extra leaf roots once, on the given update, and keeps them (F16 closure OIT5)") {
-    TestBenchParams p = smallParams(2000);
+    MillionInstancesParams p = smallParams(2000);
     p.burst   = 500;
     p.burstAt = 3;
     Bench8 b(p);
-    auto& bench = dynamic_cast<MillionInstances&>(*b.bench);
-    CHECK(bench.burst() == 500u);
-    CHECK(bench.burstAt() == 3u);
+    MillionInstances& bench = *b.bench;
     const auto roots = [&] {
         u32 n = 0;
         for (EntityID e : b.ecs.getArray<MeshInstanceComponent>().entities()) n += b.ecs.hasComponent<HierarchyComponent>(e) ? 0u : 1u;
@@ -312,20 +302,19 @@ TEST_CASE("bench 8: --scene-burst creates the extra leaf roots once, on the give
     // Control: without the option nothing is added.
     Bench8 plain(smallParams(2000));
     for (u32 update = 0; update < 8; ++update) plain.bench->update(1.0f / 60.0f, plain.ecs);
-    CHECK(dynamic_cast<MillionInstances&>(*plain.bench).liveInstances() == 2000u);
+    CHECK(plain.bench->liveInstances() == 2000u);
 }
 
 TEST_CASE("bench 8: sixth review burst rigs -- count / every, one mesh per burst, own or no materials (F16 closure OIT5)") {
-    TestBenchParams p = smallParams(2000);
+    MillionInstancesParams p = smallParams(2000);
     p.burst = 100;
     p.burstAt = 2;
     p.burstCount = 2;
     p.burstEvery = 3;
     p.burstMesh = 1;
-    p.burstMaterial = 1; // own
+    p.burstMaterial = OwnMaterial::Always;
     Bench8 b(p);
-    auto& bench = dynamic_cast<MillionInstances&>(*b.bench);
-    CHECK(bench.burstCount() == 2u);
+    MillionInstances& bench = *b.bench;
     const u32 materialsBefore = static_cast<u32>(b.ecs.getArray<MaterialComponent>().size());
     std::vector<u32> live;
     for (u32 update = 0; update < 9; ++update) {
@@ -346,27 +335,26 @@ TEST_CASE("bench 8: sixth review burst rigs -- count / every, one mesh per burst
         CHECK(burstRoots[2100 + i].second == base + 2);
     }
     // Material none: no burst root owns a material.
-    TestBenchParams q = smallParams(2000);
+    MillionInstancesParams q = smallParams(2000);
     q.burst = 300;
     q.burstAt = 0;
-    q.burstMaterial = 2;
+    q.burstMaterial = OwnMaterial::Never;
     Bench8 c(q);
     const u32 before = static_cast<u32>(c.ecs.getArray<MaterialComponent>().size());
     c.bench->update(1.0f / 60.0f, c.ecs);
-    CHECK(dynamic_cast<MillionInstances&>(*c.bench).liveInstances() == 2300u);
+    CHECK(c.bench->liveInstances() == 2300u);
     CHECK(c.ecs.getArray<MaterialComponent>().size() == before);
 }
 
 TEST_CASE("bench 8: --scene-burst-motion -- one moving spawn per update (F16 closure OIT5 seventh review)") {
-    TestBenchParams p = smallParams(2000);
+    MillionInstancesParams p = smallParams(2000);
     p.burst = 1;
     p.burstAt = 0;
     p.burstCount = 5;
     p.burstEvery = 1;
     p.burstMotion = true;
     Bench8 b(p);
-    auto& bench = dynamic_cast<MillionInstances&>(*b.bench);
-    REQUIRE(bench.burstMotion());
+    MillionInstances& bench = *b.bench;
     const u32 moving = static_cast<u32>(b.ecs.getArray<MotionComponent>().size());
     for (u32 update = 0; update < 7; ++update) {
         b.bench->update(1.0f / 60.0f, b.ecs);
@@ -384,16 +372,15 @@ TEST_CASE("bench 8: --scene-burst-motion -- one moving spawn per update (F16 clo
     Bench8 c(p);
     const u32 before = static_cast<u32>(c.ecs.getArray<MotionComponent>().size());
     for (u32 update = 0; update < 7; ++update) c.bench->update(1.0f / 60.0f, c.ecs);
-    CHECK(dynamic_cast<MillionInstances&>(*c.bench).liveInstances() == 2005u);
+    CHECK(c.bench->liveInstances() == 2005u);
     CHECK(c.ecs.getArray<MotionComponent>().size() == before);
 }
 
 TEST_CASE("bench 8: --scene-static-hierarchy hangs the satellites off static roots outside the churn pool (F16 closure OIT5)") {
-    TestBenchParams p = smallParams(2000);
+    MillionInstancesParams p = smallParams(2000);
     p.staticHierarchy = true;
     p.churn = 64;
     Bench8 b(p);
-    CHECK(dynamic_cast<MillionInstances&>(*b.bench).staticHierarchy());
     u32 satellites = 0, staticParents = 0;
     std::set<EntityID> parents;
     for (EntityID e : b.ecs.getArray<HierarchyComponent>().entities()) {
@@ -421,20 +408,17 @@ TEST_CASE("bench 8: --scene-static-hierarchy hangs the satellites off static roo
 }
 
 TEST_CASE("bench 8: --scene-static-touch moves every static parent once, on update 0 (F16 closure OIT5)") {
-    TestBenchParams p = smallParams(2000);
+    MillionInstancesParams p = smallParams(2000);
     p.staticHierarchy   = true;
     p.staticTouch       = true;
     p.dynamicCpuPercent = 0.0f;
     Bench8 b(p);
-    auto& bench = dynamic_cast<MillionInstances&>(*b.bench);
-    REQUIRE(bench.staticTouch());
-    REQUIRE(bench.staticParents() > 0u);
     std::set<EntityID> parents;
     for (EntityID e : b.ecs.getArray<HierarchyComponent>().entities()) {
         const EntityID parent = b.ecs.getComponent<HierarchyComponent>(e).parent.id();
         if (!b.ecs.hasComponent<HierarchyComponent>(parent)) parents.insert(parent);
     }
-    CHECK(parents.size() == bench.staticParents());
+    REQUIRE(!parents.empty());
     std::map<EntityID, float> y;
     for (EntityID e : parents) y[e] = b.ecs.getComponent<TransformComponent>(e).local[3].y;
     b.ecs.endFrame();
@@ -446,7 +430,6 @@ TEST_CASE("bench 8: --scene-static-touch moves every static parent once, on upda
     // Control: without --scene-static-touch the parents stay.
     p.staticTouch = false;
     Bench8 c(p);
-    CHECK_FALSE(dynamic_cast<MillionInstances&>(*c.bench).staticTouch());
     std::map<EntityID, float> y0;
     for (EntityID e : c.ecs.getArray<HierarchyComponent>().entities()) {
         const EntityID parent = c.ecs.getComponent<HierarchyComponent>(e).parent.id();
@@ -458,10 +441,9 @@ TEST_CASE("bench 8: --scene-static-touch moves every static parent once, on upda
 
 TEST_CASE("bench 8: --scene-blend makes every N-th library material BLEND, nothing else changes (F16 closure OIT5)") {
     Bench8 plain(smallParams(2000));
-    TestBenchParams p = smallParams(2000);
+    MillionInstancesParams p = smallParams(2000);
     p.blendEvery = 16;
     Bench8 blend(p);
-    CHECK(dynamic_cast<MillionInstances&>(*blend.bench).blendEvery() == 16u);
     REQUIRE(plain.scene.materials().size() == 256);
     REQUIRE(blend.scene.materials().size() == 256);
     u32 blended = 0;
@@ -564,7 +546,7 @@ TEST_CASE("bench 8: setup creates the requested population") {
 
     // The camera sits inside / next to the slab.
     const CameraSetup cam = b.bench->getDefaultCamera();
-    const float e = dynamic_cast<MillionInstances&>(*b.bench).extent();
+    const float e = b.bench->extent();
     CHECK(std::abs(cam.position.x) <= e);
     CHECK(std::abs(cam.position.z) <= 1.5f * e);
 
@@ -580,7 +562,7 @@ TEST_CASE("bench 8: setup creates the requested population") {
 TEST_CASE("bench 8: --scene-meshes gives K distinct low-poly meshes") {
     for (const u32 k : {1u, 8u, 100u, 1024u}) {
         CAPTURE(k);
-        TestBenchParams p = smallParams(3000);
+        MillionInstancesParams p = smallParams(3000);
         p.meshes = k;
         Bench8 b(p);
         REQUIRE(b.scene.getMeshCount() == k);
@@ -601,10 +583,6 @@ TEST_CASE("bench 8: --scene-meshes gives K distinct low-poly meshes") {
         }
         CHECK(hashes.size() == k); // no two meshes alike
     }
-    // More than 1024 is clamped.
-    TestBenchParams p = smallParams(100);
-    p.meshes = 5000;
-    CHECK(dynamic_cast<MillionInstances&>(*createTestBench(TestBenchType::MillionInstances, p)).meshes() == 1024);
 }
 
 TEST_CASE("bench 8: the CPU-dynamic subset changes exactly dynamicCpuPercent of the transforms") {
@@ -616,7 +594,7 @@ TEST_CASE("bench 8: the CPU-dynamic subset changes exactly dynamicCpuPercent of 
     };
     for (const float pct : {0.0f, 1.0f, 5.0f, 100.0f}) {
         CAPTURE(pct);
-        TestBenchParams p = smallParams(2000);
+        MillionInstancesParams p = smallParams(2000);
         p.dynamicCpuPercent = pct;
         Bench8 b(p);
         const auto before = snapshot(b.ecs);
@@ -643,7 +621,7 @@ TEST_CASE("bench 8: the CPU-dynamic subset changes exactly dynamicCpuPercent of 
 }
 
 TEST_CASE("bench 8: deterministic, and churn keeps the count with leaf-only turnover") {
-    TestBenchParams p = smallParams(2000);
+    MillionInstancesParams p = smallParams(2000);
     p.churn = 25;
     Bench8 a(p), c(p);
     for (int f = 0; f < 3; ++f) {

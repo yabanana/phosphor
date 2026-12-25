@@ -1085,22 +1085,9 @@ void Engine::switchTestBench(TestBenchType type) {
     benchParams.terrainTexturesPath = options_.terrainTexturesPath;
     benchParams.oitOrder = options_.debugOitOrder; // F16 ticket 03 (consumed by the transparency bench of 04)
     benchParams.materialToggleEvery=options_.materialToggleEvery;benchParams.runUpdates=options_.benchmark()?options_.warmup+options_.frames:0u;benchParams.transmissionMotion=options_.transmissionMotion;benchParams.materialMotion=options_.materialMotion;benchParams.materialScenario=options_.materialScene;benchParams.lightingScenario=options_.lightingScene;benchParams.reflectionScenario=options_.reflectionScene;
-    benchParams.instances         = options_.sceneInstances;
+    benchParams.million = options_.million;
     benchParams.localLightCount=options_.localLightCount;benchParams.areaLights=options_.areaLights;benchParams.stationaryLights=options_.stationaryLights;
-    benchParams.meshes            = options_.sceneMeshes;
-    benchParams.dynamicCpuPercent = options_.dynamicCpuPercent;
-    benchParams.churn             = options_.churn;
-    benchParams.blendEvery        = options_.sceneBlendEvery; // F16 closure (OIT5, third review item 1)
-    benchParams.burst             = options_.sceneBurst;      // F16 closure (OIT5, fifth review item 1)
-    benchParams.burstAt           = options_.sceneBurstAt;
-    benchParams.burstCount        = options_.sceneBurstCount;  // F16 closure (OIT5, sixth review): upload-path rigs
-    benchParams.burstEvery        = options_.sceneBurstEvery;
-    benchParams.burstMesh         = options_.sceneBurstMesh;
-    benchParams.burstMaterial     = options_.sceneBurstMaterial;
-    benchParams.burstMotion       = options_.sceneBurstMotion;  // seventh review: a moving spawn per burst
-    benchParams.staticHierarchy   = options_.sceneStaticHierarchy;
-    benchParams.staticTouch       = options_.sceneStaticTouch;
-    benchParams.cullingScript     = options_.cullingScript;
+    benchParams.cullingScript = options_.cullingScript;
     activeBench_ = createTestBench(type, benchParams);
     LOG_INFO("Switching to test bench: %s", activeBench_->getName());
     activeBench_->setup(*ecs_, *gpuScene_, *textures_);

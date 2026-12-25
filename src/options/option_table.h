@@ -11,6 +11,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -92,11 +93,11 @@ using GivenOptions = std::vector<const Option*>;
 /// Every option the command line accepts.
 [[nodiscard]] std::span<const Option> launchOptionTable();
 
-// Readers.  `Member` is a pointer to the member of LaunchOptions the option writes.
+// Readers.  `Member` is what the option writes: a pointer to a member of LaunchOptions, or a function that returns the field.
 
 template <auto Member, bool Value = true>
 Read flag(LaunchOptions& out, std::string_view, std::string&) {
-    out.*Member = Value;
+    std::invoke(Member, out) = Value;
     return Read::Ok;
 }
 
@@ -117,7 +118,7 @@ template <auto Member, const auto& Table>
 Read choice(LaunchOptions& out, std::string_view text, std::string&) {
     for (const auto& [word, value] : Table) {
         if (text == word) {
-            out.*Member = value;
+            std::invoke(Member, out) = value;
             return Read::Ok;
         }
     }
@@ -142,7 +143,7 @@ Read count(LaunchOptions& out, std::string_view text, std::string&) {
     const auto number = readU32(text);
     if (!number) return Read::NotInteger;
     if (*number < Min || *number > Max) return Read::Rejected;
-    out.*Member = *number;
+    std::invoke(Member, out) = *number;
     return Read::Ok;
 }
 
@@ -160,13 +161,13 @@ Read real(LaunchOptions& out, std::string_view text, std::string&) {
     const auto number = readFloat(text);
     if (!number) return Read::NotNumber;
     if (!Valid(*number)) return Read::Rejected;
-    out.*Member = *number;
+    std::invoke(Member, out) = *number;
     return Read::Ok;
 }
 
 template <auto Member>
 Read text(LaunchOptions& out, std::string_view value, std::string&) {
-    out.*Member = value;
+    std::invoke(Member, out) = value;
     return Read::Ok;
 }
 
@@ -174,7 +175,7 @@ Read text(LaunchOptions& out, std::string_view value, std::string&) {
 template <auto Member>
 Read path(LaunchOptions& out, std::string_view value, std::string&) {
     if (value.empty() || value.starts_with("--")) return Read::Rejected;
-    out.*Member = value;
+    std::invoke(Member, out) = value;
     return Read::Ok;
 }
 
@@ -182,15 +183,15 @@ Read path(LaunchOptions& out, std::string_view value, std::string&) {
 template <auto Member, auto Valid>
 Read known(LaunchOptions& out, std::string_view value, std::string&) {
     if (!Valid(value)) return Read::Rejected;
-    out.*Member = value;
+    std::invoke(Member, out) = value;
     return Read::Ok;
 }
 
 /// A comma-separated list; empty entries are skipped.
 template <auto Member>
 Read names(LaunchOptions& out, std::string_view value, std::string&) {
-    out.*Member = readList(value, ',', +[](std::string_view name) { return std::optional<std::string>(name); });
-    std::erase(out.*Member, "");
+    std::invoke(Member, out) = readList(value, ',', +[](std::string_view name) { return std::optional<std::string>(name); });
+    std::erase(std::invoke(Member, out), "");
     return Read::Ok;
 }
 

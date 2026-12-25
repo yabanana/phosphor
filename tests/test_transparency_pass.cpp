@@ -852,7 +852,7 @@ TEST_CASE("F16 09a G: no procedural bench requests the kernels or wants the pass
         const auto type = static_cast<TestBenchType>(i);
         CAPTURE(testBenchName(type));
         TestBenchParams params;
-        params.instances = 1000;
+        params.million.instances = 1000;
         std::unique_ptr<TestBench> bench = createTestBench(type, params);
         REQUIRE(bench);
         ECS ecs;

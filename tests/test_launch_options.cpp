@@ -562,8 +562,8 @@ TEST_CASE("launch options: F5 scene switches") {
     std::string err;
     REQUIRE(parse({}, o, err));
     CHECK(o.gpuDriven == GpuDrivenMode::On); // F5 default
-    CHECK(o.sceneInstances == 0);
-    CHECK(o.dynamicCpuPercent < 0.0f); // bench default
+    CHECK(o.million.instances == 1000000);
+    CHECK(o.million.dynamicCpuPercent == 1.0f);
     CHECK(o.debugGpuSceneCorrupt == SceneCorruption::None);
 
     REQUIRE(parse({"--bench", "8", "--gpu-driven", "on", "--instances", "250000", "--scene-meshes", "64",
@@ -572,10 +572,10 @@ TEST_CASE("launch options: F5 scene switches") {
                   o, err));
     CHECK(o.bench == 7);
     CHECK(o.gpuDriven == GpuDrivenMode::On);
-    CHECK(o.sceneInstances == 250000);
-    CHECK(o.sceneMeshes == 64);
-    CHECK(o.dynamicCpuPercent == doctest::Approx(2.5f));
-    CHECK(o.churn == 100);
+    CHECK(o.million.instances == 250000);
+    CHECK(o.million.meshes == 64);
+    CHECK(o.million.dynamicCpuPercent == doctest::Approx(2.5f));
+    CHECK(o.million.churn == 100);
     CHECK(o.cullDistance == doctest::Approx(150.5f));
     CHECK(o.cullMinPixels == doctest::Approx(2.0f));
     CHECK(o.debugGpuScene == 30);
@@ -583,7 +583,7 @@ TEST_CASE("launch options: F5 scene switches") {
 
     REQUIRE(parse({"--gpu-driven", "off", "--dynamic-cpu", "0"}, o, err));
     CHECK(o.gpuDriven == GpuDrivenMode::Off);
-    CHECK(o.dynamicCpuPercent == 0.0f); // explicit 0 differs from the default (< 0)
+    CHECK(o.million.dynamicCpuPercent == 0.0f);
     for (const auto& [text, kind] : {std::pair<const char*, SceneCorruption>{"delta", SceneCorruption::Delta},
                                      {"plane", SceneCorruption::Plane},
                                      {"command", SceneCorruption::Command},
@@ -621,10 +621,10 @@ TEST_CASE("launch options: F16 closure OIT5 --debug-drop-drawable and --scene-bl
     LaunchOptions o;
     std::string err;
     CHECK(o.debugDropDrawable == 0u); // off by default: every iteration acquires
-    CHECK(o.sceneBlendEvery == 0u);   // bench 8's library stays opaque
+    CHECK(o.million.blendEvery == 0u);   // bench 8's library stays opaque
     REQUIRE(parse({"--bench", "8", "--debug-drop-drawable", "5", "--scene-blend", "16"}, o, err));
     CHECK(o.debugDropDrawable == 5u);
-    CHECK(o.sceneBlendEvery == 16u);
+    CHECK(o.million.blendEvery == 16u);
     CHECK_FALSE(parse({"--debug-drop-drawable", "-1"}, o, err));
     CHECK_FALSE(parse({"--debug-drop-drawable"}, o, err));
     CHECK_FALSE(parse({"--scene-blend", "x"}, o, err));
@@ -633,11 +633,11 @@ TEST_CASE("launch options: F16 closure OIT5 --debug-drop-drawable and --scene-bl
 TEST_CASE("launch options: F16 closure OIT5 fifth review --scene-burst and --scene-burst-at") {
     LaunchOptions o;
     std::string err;
-    CHECK(o.sceneBurst == 0u); // no burst by default
-    CHECK(o.sceneBurstAt == 0u);
+    CHECK(o.million.burst == 0u); // no burst by default
+    CHECK(o.million.burstAt == 0u);
     REQUIRE(parse({"--bench", "8", "--scene-burst", "300000", "--scene-burst-at", "39"}, o, err));
-    CHECK(o.sceneBurst == 300000u);
-    CHECK(o.sceneBurstAt == 39u);
+    CHECK(o.million.burst == 300000u);
+    CHECK(o.million.burstAt == 39u);
     CHECK_FALSE(parse({"--scene-burst", "-1"}, o, err));
     CHECK_FALSE(parse({"--scene-burst"}, o, err));
     CHECK_FALSE(parse({"--scene-burst-at", "x"}, o, err));
@@ -646,39 +646,39 @@ TEST_CASE("launch options: F16 closure OIT5 fifth review --scene-burst and --sce
 TEST_CASE("launch options: F16 closure OIT5 sixth review burst rigs and --scene-static-hierarchy") {
     LaunchOptions o;
     std::string err;
-    CHECK(o.sceneBurstCount == 1u); // defaults: the fifth review's single random burst
-    CHECK(o.sceneBurstEvery == 0u);
-    CHECK(o.sceneBurstMesh == ~0u);
-    CHECK(o.sceneBurstMaterial == 0u);
-    CHECK_FALSE(o.sceneStaticHierarchy);
+    CHECK(o.million.burstCount == 1u); // defaults: the fifth review's single random burst
+    CHECK(o.million.burstEvery == 0u);
+    CHECK(o.million.burstMesh == ~0u);
+    CHECK(o.million.burstMaterial == OwnMaterial::Random);
+    CHECK_FALSE(o.million.staticHierarchy);
     REQUIRE(parse({"--bench", "8", "--scene-burst", "9000", "--scene-burst-count", "2", "--scene-burst-every", "10",
                    "--scene-burst-mesh", "3", "--scene-burst-material", "none", "--scene-static-hierarchy"}, o, err));
-    CHECK(o.sceneBurstCount == 2u);
-    CHECK(o.sceneBurstEvery == 10u);
-    CHECK(o.sceneBurstMesh == 3u);
-    CHECK(o.sceneBurstMaterial == 2u);
-    CHECK(o.sceneStaticHierarchy);
+    CHECK(o.million.burstCount == 2u);
+    CHECK(o.million.burstEvery == 10u);
+    CHECK(o.million.burstMesh == 3u);
+    CHECK(o.million.burstMaterial == OwnMaterial::Never);
+    CHECK(o.million.staticHierarchy);
     REQUIRE(parse({"--scene-burst-material", "own"}, o, err));
-    CHECK(o.sceneBurstMaterial == 1u);
+    CHECK(o.million.burstMaterial == OwnMaterial::Always);
     REQUIRE(parse({"--scene-burst-material", "random"}, o, err));
-    CHECK(o.sceneBurstMaterial == 0u);
+    CHECK(o.million.burstMaterial == OwnMaterial::Random);
     CHECK_FALSE(parse({"--scene-burst-material", "some"}, o, err));
     CHECK_FALSE(parse({"--scene-burst-count", "0"}, o, err));
     CHECK_FALSE(parse({"--scene-burst-count", "2"}, o, err)); // needs --scene-burst-every
     CHECK(err.find("--scene-burst-every") != std::string::npos);
     CHECK_FALSE(parse({"--scene-burst-mesh", "x"}, o, err));
     LaunchOptions t;
-    CHECK_FALSE(t.sceneStaticTouch);
+    CHECK_FALSE(t.million.staticTouch);
     REQUIRE(parse({"--scene-static-hierarchy", "--scene-static-touch"}, t, err));
-    CHECK(t.sceneStaticTouch);
+    CHECK(t.million.staticTouch);
     LaunchOptions u;
     CHECK_FALSE(parse({"--scene-static-touch"}, u, err)); // needs --scene-static-hierarchy
     CHECK(err.find("--scene-static-hierarchy") != std::string::npos);
     // Seventh review: --scene-burst-motion (needs a burst).
     LaunchOptions m;
-    CHECK_FALSE(m.sceneBurstMotion);
+    CHECK_FALSE(m.million.burstMotion);
     REQUIRE(parse({"--scene-burst", "1", "--scene-burst-motion"}, m, err));
-    CHECK(m.sceneBurstMotion);
+    CHECK(m.million.burstMotion);
     LaunchOptions n;
     CHECK_FALSE(parse({"--scene-burst-motion"}, n, err));
     CHECK(err.find("--scene-burst N") != std::string::npos);

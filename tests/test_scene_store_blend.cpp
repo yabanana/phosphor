@@ -391,7 +391,7 @@ TEST_CASE("F16 06: every procedural bench has no blended material, no blended in
         phosphor::test::NullTextureManager textures;
         SceneStore store;
         TestBenchParams params;
-        params.instances = 1000;
+        params.million.instances = 1000;
         auto bench = createTestBench(type, params);
         REQUIRE(bench);
         bench->setup(ecs, scene, textures);
