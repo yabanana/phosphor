@@ -214,8 +214,6 @@ struct PassCost {
     double flops       = 0; // FP32, FMA = 2
     double intOps      = 0; // integer ops (IMAD = 1)
     double triangles   = 0; // rasterised triangles
-    double invocations = 0; // fragments / threads (informational)
-    [[nodiscard]] bool empty() const { return flops == 0 && intOps == 0 && triangles == 0; }
 };
 
 class PassContext; // defined in render_graph_exec.h (backend-facing)

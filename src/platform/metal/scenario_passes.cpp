@@ -148,12 +148,13 @@ void ScenarioPasses::fill(MTL::Texture* texture, u32 seed) {
     context_.flushUploads();
 }
 
-void ScenarioPasses::createPersistent() {
+void ScenarioPasses::createPersistent(const rg::RenderGraph& graph) {
     if (!history_.empty() || !statics_.empty()) return; // created once, reused by every rebuild
     u32 seed = 0xC0FFEEu;
     for (const rg::ScenarioImport& imp : scenario_.imports) {
+        const rg::TextureDesc& desc = graph.resources()[imp.resource].texture;
         if (imp.role == rg::ScenarioImport::Role::Static) {
-            MTL::Texture* t = newTexture(imp.desc, MemoryCategory::RenderTargets, "Scenario persistent input");
+            MTL::Texture* t = newTexture(desc, MemoryCategory::RenderTargets, "Scenario persistent input");
             fill(t, seed++);
             statics_.push_back(t);
             continue;
@@ -161,7 +162,7 @@ void ScenarioPasses::createPersistent() {
         // A HistoryRead import opens a pair, its HistoryWrite closes it.
         const u32 i = imp.role == rg::ScenarioImport::Role::HistoryRead ? 0 : 1;
         if (i == 0) history_.push_back({nullptr, nullptr});
-        history_.back()[i] = newTexture(imp.desc, MemoryCategory::RenderTargets, i ? "Scenario history B" : "Scenario history A");
+        history_.back()[i] = newTexture(desc, MemoryCategory::RenderTargets, i ? "Scenario history B" : "Scenario history A");
         fill(history_.back()[i], seed++);
     }
 }
@@ -180,7 +181,7 @@ void ScenarioPasses::build(rg::RenderGraph& graph, rg::TextureRef drawable) {
     if (!rg::buildScenario(index_, params_, graph, drawable, scenario_, factory, &error)) {
         throw std::runtime_error("Graph scenario: " + error);
     }
-    createPersistent();
+    createPersistent(graph);
 }
 
 void ScenarioPasses::onCompiled(const rg::RenderGraph& graph, const rg::CompiledGraph& compiled) {

@@ -83,7 +83,6 @@ struct SynthPass {
     std::vector<u32>        fetched;  // color slots read per pixel (framebuffer fetch)
     // Writes
     std::vector<SynthColor> colors;   // color attachments written (raster)
-    TextureRef              depthTarget; // Geometry: depth attachment (valid() if any)
     std::vector<SynthColor> storage;  // Compute: storage textures written (<= 2)
     u32 signalDepthInput = ~0u;       // input giving the depth of depthOnly outputs (non-Geometry)
     u32 width = 0, height = 0;        // raster target / dispatch size
@@ -120,13 +119,11 @@ struct ScenarioImport {
         HistoryRead,  // ping-pong history: the texture written last frame
         HistoryWrite, // ping-pong history: the texture written this frame
     };
-    u32         resource = ~0u;
-    Role        role     = Role::Static;
-    TextureDesc desc;
+    u32  resource = ~0u;
+    Role role     = Role::Static;
 };
 
 struct Scenario {
-    std::string name;
     std::vector<SynthPass>      synth;    // per graph pass (kind None if not synthetic)
     std::vector<ScenarioImport> imports;  // bound by the backend every frame
     TextureRef                  output;   // final LDR image of the last view (before the present pass)
@@ -160,11 +157,6 @@ inline constexpr double kSynthBaseOps = 100.0;
 
 /// Work of a synthetic pass for the cost model: IMADs (one per LCG step and
 /// chain: 4 per step, plus kSynthBaseOps per invocation), triangles drawn.
-struct SynthWork {
-    double intOps    = 0;
-    double triangles = 0;
-    double invocations = 0;
-};
-[[nodiscard]] SynthWork synthWork(const SynthPass& pass);
+[[nodiscard]] PassCost synthWork(const SynthPass& pass);
 
 } // namespace phosphor::rg

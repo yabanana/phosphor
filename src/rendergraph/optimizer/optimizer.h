@@ -57,15 +57,10 @@ struct OptimizeOptions {
     bool   tryPolicies      = true;    // also compile with the OPT-1 policies
 };
 
-/// One evaluated candidate (for reports).
+/// One evaluated candidate: a loadable plan and its whole cost (for reports).
 struct PlanCandidate {
-    BuildChoices choices;
-    std::string  method;   // "greedy", "dp", "dp-beam", "anneal"
-    AliasPolicy   aliasPolicy   = AliasPolicy::Greedy;
-    BarrierPolicy barrierPolicy = BarrierPolicy::Conservative;
-    GraphCost    cost;
-    std::vector<std::string> order;
-    GraphPlan    plan;     // this candidate as a loadable plan (key, metrics)
+    GraphPlan plan;
+    GraphCost cost;
 };
 
 struct OptimizeResult {
@@ -88,9 +83,8 @@ struct OptimizeResult {
 [[nodiscard]] std::vector<GraphPlan> topPlans(const OptimizeResult& result, size_t k);
 
 /// Compile `graph` with `order` (empty: greedy) and the given policies using
-/// the estimated sizer, then evaluate it.  `ok` false if compilation fails.
+/// the estimated sizer, then evaluate it.  No cost if compilation fails.
 struct Evaluation {
-    bool ok = false;
     CompiledGraph compiled;
     GraphCost     cost;
 };

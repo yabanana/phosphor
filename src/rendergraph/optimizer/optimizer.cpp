@@ -160,8 +160,7 @@ struct LiveModel {
 
 struct DpOutcome {
     std::vector<u32> order; // live indices
-    bool   exact  = true;
-    size_t states = 0;
+    bool             exact = true;
 };
 
 // Layered DP: state = (done set, open render group); per state a Pareto front
@@ -252,7 +251,6 @@ DpOutcome dpSearch(const RenderGraph& g, const Dag& d, const GraphCostParams& P,
                 }
             }
         }
-        out.states += next.size();
         if (next.size() > cap) {
             out.exact = false;
             auto best = [&](const State& st) {
@@ -297,7 +295,7 @@ std::vector<u32> anneal(const RenderGraph& g, const Dag& d, std::vector<u32> ord
     auto reindex = [&] { for (u32 k = 0; k < d.n; ++k) pos[order[k]] = k; };
     reindex();
     const Evaluation first = evaluateOrder(g, toPasses(d, order), alias, barriers, P);
-    if (!first.ok) return order;
+    if (!first.compiled.ok) return order;
     double cur = first.cost.J, bestJ = cur;
     std::vector<u32> best = order;
     const double t0 = 0.02, t1 = 0.0002; // ms
@@ -314,7 +312,7 @@ std::vector<u32> anneal(const RenderGraph& g, const Dag& d, std::vector<u32> ord
         cand.erase(cand.begin() + pos[v]);
         cand.insert(cand.begin() + target, v);
         const Evaluation e = evaluateOrder(g, toPasses(d, cand), alias, barriers, P);
-        if (!e.ok) continue;
+        if (!e.compiled.ok) continue;
         const double delta = e.cost.J - cur;
         if (delta <= 0 || std::uniform_real_distribution<double>(0, 1)(rng) < std::exp(-delta / temp)) {
             order = std::move(cand);
@@ -366,8 +364,8 @@ std::vector<GraphPlan> topPlans(const OptimizeResult& result, size_t k) {
     std::vector<GraphPlan> out;
     const PlanCandidate* baseline = nullptr;
     for (const PlanCandidate* c : sorted) {
-        const bool isBaseline = c->method == "greedy" && c->aliasPolicy == AliasPolicy::Greedy &&
-                                c->barrierPolicy == BarrierPolicy::Conservative &&
+        const bool isBaseline = c->plan.method == "greedy" && c->plan.aliasPolicy == AliasPolicy::Greedy &&
+                                c->plan.barrierPolicy == BarrierPolicy::Conservative &&
                                 c->cost.J == result.baseline.J;
         if (isBaseline && !baseline) baseline = c;
         if (out.size() >= k) continue;
@@ -392,8 +390,7 @@ Evaluation evaluateOrder(const RenderGraph& graph, const std::vector<u32>& order
     opt.barrierPolicy = barriers;
     Evaluation e;
     e.compiled = compile(graph, opt, &sizer);
-    e.ok       = e.compiled.ok;
-    if (e.ok) e.cost = evaluateGraph(graph, e.compiled, params);
+    if (e.compiled.ok) e.cost = evaluateGraph(graph, e.compiled, params);
     return e;
 }
 
@@ -406,33 +403,30 @@ OptimizeResult optimize(const std::string& family, const GraphBuilder& builder, 
         policies.push_back({AliasPolicy::Coloring, BarrierPolicy::Minimal}); // annealing uses the last
     }
 
+    const auto metrics = [](const GraphCost& c) {
+        return PlanMetrics{c.dramBytes, c.heapBytes, c.maxLiveBytes, c.frameMs};
+    };
     double bestJ = 1e300;
     auto consider = [&](const RenderGraph& g, const BuildChoices& ch, const std::string& method,
                         const std::vector<u32>& order, const Policy& pol) {
         const Evaluation e = evaluateOrder(g, order, pol.alias, pol.barriers, options.cost);
-        if (!e.ok) return;
-        PlanCandidate cand;
-        cand.choices       = ch;
-        cand.method        = method;
-        cand.aliasPolicy   = pol.alias;
-        cand.barrierPolicy = pol.barriers;
-        cand.cost          = e.cost;
-        cand.order         = namesOf(g, e.compiled.order);
-        GraphPlan& plan    = cand.plan;
+        if (!e.compiled.ok) return;
+        GraphPlan plan;
         plan.family        = family;
-        plan.order         = cand.order;
+        plan.order         = namesOf(g, e.compiled.order);
         plan.remat         = ch.remat;
         plan.async         = ch.async;
         plan.aliasPolicy   = pol.alias;
         plan.barrierPolicy = pol.barriers;
         plan.method        = method;
         plan.key           = graphKey(g, plan.order);
-        plan.predicted     = {e.cost.dramBytes, e.cost.heapBytes, e.cost.maxLiveBytes, e.cost.frameMs};
+        plan.predicted     = metrics(e.cost);
+        plan.baseline      = metrics(result.baseline);
         if (e.cost.J < bestJ - 1e-12) {
             bestJ       = e.cost.J;
             result.plan = plan;
         }
-        result.candidates.push_back(std::move(cand));
+        result.candidates.push_back({std::move(plan), e.cost});
     };
 
     // Baseline: the end-of-F4 compiler on the scenario's default choices.
@@ -440,8 +434,8 @@ OptimizeResult optimize(const std::string& family, const GraphBuilder& builder, 
         RenderGraph g;
         if (!builder(options.baselineChoices, g, &result.error)) return result;
         const Evaluation base = evaluateOrder(g, {}, AliasPolicy::Greedy, BarrierPolicy::Conservative, options.cost);
-        if (!base.ok) {
-            result.error = base.compiled.errors.empty() ? "baseline does not compile" : base.compiled.errors.front();
+        if (!base.compiled.ok) {
+            result.error = base.compiled.errors.front();
             return result;
         }
         result.baseline = base.cost;
@@ -479,9 +473,6 @@ OptimizeResult optimize(const std::string& family, const GraphBuilder& builder, 
         result.error = "no candidate compiled";
         return result;
     }
-    result.plan.baseline = {result.baseline.dramBytes, result.baseline.heapBytes, result.baseline.maxLiveBytes,
-                            result.baseline.frameMs};
-    for (PlanCandidate& c : result.candidates) c.plan.baseline = result.plan.baseline;
     result.ok = true;
     return result;
 }

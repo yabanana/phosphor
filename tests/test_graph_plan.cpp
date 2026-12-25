@@ -159,7 +159,7 @@ TEST_CASE("graph cost model: bytes, fixed costs and the frame") {
     RenderGraph g;
     buildScenarioGraph(g, 0);
     const Evaluation e = evaluateOrder(g, {}, AliasPolicy::Greedy, BarrierPolicy::Conservative, {});
-    REQUIRE(e.ok);
+    REQUIRE(e.compiled.ok);
     CHECK(e.cost.units.size() > 10);
     CHECK(e.cost.dramBytes > 0);
     CHECK(e.cost.heapBytes >= e.cost.maxLiveBytes);
@@ -191,7 +191,7 @@ TEST_CASE("graph cost model: ranks the async scenario as the device did") {
         std::ranges::stable_partition(
             order, [&](u32 p) { return std::ranges::find(first, g.passes()[p].name) != first.end(); });
         const Evaluation e = evaluateOrder(g, order, AliasPolicy::Greedy, BarrierPolicy::Conservative, {});
-        REQUIRE(e.ok);
+        REQUIRE(e.compiled.ok);
         return e.cost.frameMs;
     };
     const std::vector<std::string> compute = {"GI probe update", "Particle simulation"};
@@ -296,7 +296,7 @@ TEST_CASE("graph optimiser: matches exhaustive search on a small graph") {
         if (order.size() == n) {
             ++orders;
             const Evaluation e = evaluateOrder(g, order, AliasPolicy::Greedy, BarrierPolicy::Conservative, {});
-            if (e.ok) best = std::min(best, e.cost.J);
+            if (e.compiled.ok) best = std::min(best, e.cost.J);
             return;
         }
         for (const u32 p : c.order) {

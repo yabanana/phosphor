@@ -63,7 +63,7 @@ private:
     };
 
     void execute(u32 pass, rg::PassContext& ctx);
-    void createPersistent();
+    void createPersistent(const rg::RenderGraph& graph);
     void fill(MTL::Texture* texture, u32 seed);
     [[nodiscard]] MTL::Texture* newTexture(const rg::TextureDesc& desc, MemoryCategory category, const char* label);
 
