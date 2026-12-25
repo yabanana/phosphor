@@ -33,7 +33,7 @@ EntityID addInstance(ECS& ecs, MeshHandle mesh, u32 materialIndex, bool withMate
 TEST_CASE("per-entity materials are appended after the library") {
     GpuScene scene;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-    const MeshHandle mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+    const MeshHandle mesh = scene.uploadMesh(cube);
     GPUMaterial lib{};
     lib.roughness = 0.9f;
     scene.addMaterial(lib); // library index 0
@@ -55,7 +55,7 @@ TEST_CASE("per-entity materials are appended after the library") {
 TEST_CASE("invisible instances, unknown meshes and bad material indices are handled") {
     GpuScene scene;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-    const MeshHandle mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+    const MeshHandle mesh = scene.uploadMesh(cube);
 
     ECS ecs;
     addInstance(ecs, mesh, 0, false, /*visible*/ false);
@@ -74,8 +74,8 @@ TEST_CASE("instances are sorted by mesh and grouped into batches") {
     GpuScene scene;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
     const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
-    const MeshHandle a = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
-    const MeshHandle b = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
+    const MeshHandle a = scene.uploadMesh(cube);
+    const MeshHandle b = scene.uploadMesh(plane);
 
     ECS ecs;
     addInstance(ecs, b, 0, true);
@@ -124,7 +124,7 @@ TEST_CASE("lights take position and forward direction from their transform") {
 TEST_CASE("instances with a negative-determinant transform are flagged as mirrored") {
     GpuScene scene;
     const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
-    const MeshHandle mesh = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
+    const MeshHandle mesh = scene.uploadMesh(plane);
 
     ECS ecs;
     addInstance(ecs, mesh, 0, false);
@@ -152,7 +152,7 @@ void mirror(ECS& ecs, EntityID e) {
 TEST_CASE("mirrored instances get their own BackMirrored batch") {
     GpuScene scene;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-    const MeshHandle mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+    const MeshHandle mesh = scene.uploadMesh(cube);
     ECS ecs;
     addInstance(ecs, mesh, 0, false);
     mirror(ecs, addInstance(ecs, mesh, 0, false));
@@ -170,7 +170,7 @@ TEST_CASE("mirrored instances get their own BackMirrored batch") {
 TEST_CASE("double-sided materials disable culling, even for mirrored instances") {
     GpuScene scene;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-    const MeshHandle mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+    const MeshHandle mesh = scene.uploadMesh(cube);
     GPUMaterial lib{};
     lib.flags = MATERIAL_FLAG_DOUBLE_SIDED;
     scene.addMaterial(lib);
@@ -200,8 +200,8 @@ TEST_CASE("mixed instances of several meshes produce contiguous, consistent batc
     GpuScene scene;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
     const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
-    const MeshHandle a = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
-    const MeshHandle b = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
+    const MeshHandle a = scene.uploadMesh(cube);
+    const MeshHandle b = scene.uploadMesh(plane);
     GPUMaterial single{};
     GPUMaterial dbl{};
     dbl.flags = MATERIAL_FLAG_DOUBLE_SIDED;
@@ -243,8 +243,8 @@ TEST_CASE("forward pass work counts draws, indices and unique vertices per insta
     GpuScene scene;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
     const MeshData cube2 = ProceduralMeshes::generateSphere(1.0f, 12, 8); // different vertex count
-    const MeshHandle a = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
-    const MeshHandle b = scene.uploadMesh(cube2.positions, cube2.normals, cube2.tangents, cube2.uvs, cube2.indices);
+    const MeshHandle a = scene.uploadMesh(cube);
+    const MeshHandle b = scene.uploadMesh(cube2);
     GPUMaterial lib{};
     scene.addMaterial(lib);
     ECS ecs;

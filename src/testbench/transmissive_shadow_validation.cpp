@@ -334,10 +334,10 @@ const ShadowScenarioSpec& TransmissiveShadowValidation::spec(std::string_view sc
 
 void TransmissiveShadowValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
     const auto& s = spec(scenario_);
-    const MeshHandle sphereMesh = addMesh(scene, ProceduralMeshes::generateSphere(TransmissionValidation::SphereRadius, TransmissionValidation::SphereSlices,
+    const MeshHandle sphereMesh = scene.uploadMesh(ProceduralMeshes::generateSphere(TransmissionValidation::SphereRadius, TransmissionValidation::SphereSlices,
                                                                                   TransmissionValidation::SphereStacks));
-    const MeshHandle cubeMesh = addMesh(scene, ProceduralMeshes::generateCube(SlabHalfExtent));
-    const MeshHandle planeMesh = addMesh(scene, ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square facing +Y, scaled per instance
+    const MeshHandle cubeMesh = scene.uploadMesh(ProceduralMeshes::generateCube(SlabHalfExtent));
+    const MeshHandle planeMesh = scene.uploadMesh(ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square facing +Y, scaled per instance
     // The alpha checker (64 x 64 RGBA8, linear, rgb 255) only when a caster of the spec wants it.
     u32 checkerTexture = INVALID_TEXTURE_INDEX;
     if (std::any_of(s.casters.begin(), s.casters.end(), [](const ShadowCaster& c) { return c.checker; })) {

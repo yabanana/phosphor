@@ -10,7 +10,7 @@ void StressTest::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     LOG_INFO("StressTest: setting up %u instances...", INSTANCE_COUNT);
 
     // Low-poly sphere (8 slices x 6 stacks = ~96 triangles)
-    const MeshHandle sphere = addMesh(gpuScene, ProceduralMeshes::generateSphere(0.5f, 8, 6));
+    const MeshHandle sphere = gpuScene.uploadMesh(ProceduralMeshes::generateSphere(0.5f, 8, 6));
 
     std::mt19937 rng(42); // deterministic seed for reproducibility
     std::uniform_real_distribution<float> colorDist(0.1f, 1.0f);

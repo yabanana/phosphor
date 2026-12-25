@@ -250,7 +250,7 @@ void ChessFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
     }
 
     if (options_.rig == ChessOptions::Rig::Backlight && options_.panel && !options_.mask) {
-        const MeshHandle plane = addMesh(scene, ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square facing +Y
+        const MeshHandle plane = scene.uploadMesh(ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square facing +Y
         auto quad = [&](glm::vec3 centre, float width, float height, float emission) { // faces -Z, towards the camera
             spawn(ecs, scene, {.mesh     = plane,
                                .local    = Trs{centre, glm::angleAxis(-pi * 0.5f, glm::vec3(1, 0, 0)), {width, 1.0f, height}}.matrix(),

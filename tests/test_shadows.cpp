@@ -6,6 +6,7 @@
 #include "renderer/cull_math.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/visibility_math.h"
+#include "scene/procedural.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -492,9 +493,9 @@ TEST_CASE("F10 Bernoulli temporal mean preserves penumbra expectation at the his
 }
 TEST_CASE("F10 indexed and meshlet receivers decode the same world triangle and analytic pixel") {
     GpuScene scene;
-    scene.uploadMesh({{-1,-1,-2},{1,-1,-2},{0,1,-2}},{},{},{},{0,1,2});
-    const auto handle=scene.uploadMesh({{-2,-1,-3},{2,-1,-4},{2,1,-4},{-2,1,-3}},
-                                        {},{},{},{0,1,2,0,2,3});
+    scene.uploadMesh({.positions={{-1,-1,-2},{1,-1,-2},{0,1,-2}},.indices={0,1,2}});
+    const auto handle=scene.uploadMesh({.positions={{-2,-1,-3},{2,-1,-4},{2,1,-4},{-2,1,-3}},
+                                        .indices={0,1,2,0,2,3}});
     const auto& mesh=scene.meshInfos()[handle];
     REQUIRE(mesh.indexOffset>0);REQUIRE(mesh.vertexOffset>0);
     const glm::mat4 vp=glm::inverse(cameraAt().inverseViewProjection);

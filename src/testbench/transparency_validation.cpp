@@ -902,7 +902,7 @@ glm::vec3 TransparencyValidation::backdropColour(u32 column, u32 row) {
 void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
     scene_ = &scene;
     const TransparencyScenarioSpec& s = spec_;
-    mesh_ = addMesh(scene, unitQuad());
+    mesh_ = scene.uploadMesh(unitQuad());
 
     if (s.paneRoom) return setupPaneRoom(ecs, scene, textures);
     if (!s.fog.empty()) return setupFog(ecs, scene);
@@ -951,7 +951,7 @@ void TransparencyValidation::setupPlanes(ECS& ecs, GpuScene& scene) {
         listing_ = order;
         if (s.partialFar) blended_.push_back(placeQuad(kPartialFar, mesh_, blend("oit-partial-far", kPartialFar)));
         if (s.partialBursts > 0) {
-            const MeshHandle grid = addMesh(scene, burstGrid());
+            const MeshHandle grid = scene.uploadMesh(burstGrid());
             const u32 burst       = blend("oit-partial-burst", kPartialBurst);
             for (u32 k = 0; k < s.partialBursts; ++k) blended_.push_back(placeQuad(kPartialBurst, grid, burst));
         }
@@ -1090,8 +1090,8 @@ void TransparencyValidation::setupRoute(ECS& ecs, GpuScene& scene, TextureManage
     };
     const u32 bright = cell("route-checker-bright", PyramidBright), dim = cell("route-checker-dim", PyramidDim);
     addCheckerWall(ecs, scene, backdrop_, mesh_, kPyramidWall, bright, dim);
-    const MeshHandle slab   = addMesh(scene, ProceduralMeshes::generateCube(0.5f));
-    const MeshHandle sphere = addMesh(scene, ProceduralMeshes::generateSphere(RouteSphereRadius, RouteSphereSlices, RouteSphereStacks));
+    const MeshHandle slab   = scene.uploadMesh(ProceduralMeshes::generateCube(0.5f));
+    const MeshHandle sphere = scene.uploadMesh(ProceduralMeshes::generateSphere(RouteSphereRadius, RouteSphereSlices, RouteSphereStacks));
 
     // /hold=nb-*: no blended material -- the slab a routed liquid, the sphere opaque and featureless.
     const bool noBlend = hold.starts_with("nb-");
@@ -1187,7 +1187,7 @@ void TransparencyValidation::setupRasterVolume(ECS& ecs, GpuScene& scene) {
     // The slabs are instances of one cube.  ras-absorption: one emissive quad (backdrop_), then the six slabs row by row.  The
     // other rigs: the narrow checker (backdrop_), then two yawed slabs; /mirror=1 mirrors slab 0 in its local space, the position kept.
     // ras-volume-toggle is ras-volume-slab with an entity material on slab 0 (/state=absent: no slab 0).
-    const MeshHandle cube = addMesh(scene, ProceduralMeshes::generateCube(VolumeCubeHalfExtent));
+    const MeshHandle cube = scene.uploadMesh(ProceduralMeshes::generateCube(VolumeCubeHalfExtent));
     const float mirror = s.mirror ? -1.0f : 1.0f;
     if (s.rasterVolume == RasterAbsorption) {
         backdrop_.push_back(spawnStatic(ecs, scene, mesh_, {.position = {0.0f, CameraY, BackdropZ},
@@ -1236,7 +1236,7 @@ void TransparencyValidation::setupRasterExit(ECS& ecs, GpuScene& scene) {
     const TransparencyScenarioSpec& s = spec_;
     // The slab and the post are instances of one cube.  In backdrop_: the emissive checker (wide for ras-offscreen) and the post of
     // ras-foreground.  Then the slab and, with /emitter=, the emitter.
-    const MeshHandle cube = addMesh(scene, ProceduralMeshes::generateCube(VolumeCubeHalfExtent));
+    const MeshHandle cube = scene.uploadMesh(ProceduralMeshes::generateCube(VolumeCubeHalfExtent));
     if (s.rasterExit == RasterOffscreen) {
         addRasterBackdrop(ecs, scene, backdrop_, mesh_, kRasterWideWall);
         const u32 slab = addDescribed(scene, "ras-off-slab", glass({.roughness = 0.0f}, OffscreenIor, VolumeBlock{OffscreenThickness}));
@@ -1268,14 +1268,14 @@ void TransparencyValidation::setupRasterLiquid(ECS& ecs, GpuScene& scene, Textur
     const TransparencyScenarioSpec& s = spec_;
     // The bed (backdrop_) and the water are instances of the unit plane (normal +Y); /mirror=1 scales the water's x by -1 about its
     // own centre, /hint=0 replaces it by the closed box whose top face covers the same footprint at y = 0.
-    const MeshHandle plane = addMesh(scene, ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1));
+    const MeshHandle plane = scene.uploadMesh(ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1));
     BaseMaterial bed{.unlit = true}; // 8-bit sRGB texels, the material sampler's repeat: every visible lookup is interior
     bed.baseColorTexture.index = textures.loadTextureFromMemory(liquidBedTexels().data(), LiquidBedTextureSide, LiquidBedTextureSide, 4, true);
     backdrop_.push_back(spawnStatic(ecs, scene, plane, {.position = {0.0f, LiquidBedY, LiquidBedZ}, .scale = {LiquidBedSide, 1.0f, LiquidBedSide}},
                                     addMaterial(scene, "ras-liquid-bed", bed)));
     // Every lit body discards the back faces of a single-sided material, so the closed box is double-sided.
     const bool box = s.liquidHintZero;
-    const MeshHandle mesh = box ? addMesh(scene, ProceduralMeshes::generateCube(0.5f)) : plane;
+    const MeshHandle mesh = box ? scene.uploadMesh(ProceduralMeshes::generateCube(0.5f)) : plane;
     const u32 water = addDescribed(scene, box ? "ras-liquid-water-0" : "ras-liquid-water",
                                    glass({.roughness = 0.0f, .doubleSided = box}, LiquidIor,
                                          liquidVolume(box ? 0.0f : LiquidHint, s.liquidDispersion)));
@@ -1287,8 +1287,8 @@ void TransparencyValidation::setupRasterLiquid(ECS& ecs, GpuScene& scene, Textur
 void TransparencyValidation::setupLitShadow(ECS& ecs, GpuScene& scene) {
     const TransparencyScenarioSpec& s = spec_;
     // Floor, pane (blended unless lit-shadow-opaque; none with /bg=1), a bar, a plate and a sphere (opaque casters), the sun.
-    const MeshHandle cube = addMesh(scene, ProceduralMeshes::generateCube(0.5f));
-    const MeshHandle sphere = addMesh(scene, ProceduralMeshes::generateSphere(0.5f, MaterialValidation::SphereSlices, MaterialValidation::SphereStacks));
+    const MeshHandle cube = scene.uploadMesh(ProceduralMeshes::generateCube(0.5f));
+    const MeshHandle sphere = scene.uploadMesh(ProceduralMeshes::generateSphere(0.5f, MaterialValidation::SphereSlices, MaterialValidation::SphereStacks));
     const u32 floor = addMaterial(scene, "lit-shadow-floor", {.baseColor = grey(LitShadowFloorAlbedo), .metallic = 0.0f});
     const u32 pane = addMaterial(scene, "lit-shadow-pane", {.baseColor = grey(LitShadowPaneAlbedo, s.litAlpha), .metallic = 0.0f,
                                                             .roughness = LitShadowPaneRoughness, .alphaMode = s.litBlend ? Blend : Opaque});
@@ -1308,7 +1308,7 @@ void TransparencyValidation::setupLitShadow(ECS& ecs, GpuScene& scene) {
 void TransparencyValidation::setupGiRoom(ECS& ecs, GpuScene& scene) {
     const TransparencyScenarioSpec& s = spec_;
     // Five opaque walls, three patches (blended unless gi-room-opaque; none with /bg=1), the sun.
-    const MeshHandle cube = addMesh(scene, ProceduralMeshes::generateCube(0.5f));
+    const MeshHandle cube = scene.uploadMesh(ProceduralMeshes::generateCube(0.5f));
     const std::vector<ShadowCaster> walls = TransmissiveShadowValidation::roomCasters();
     for (size_t i = 0; i < kGiRoomWalls.size(); ++i)
         spawnStatic(ecs, scene, cube, {.position = walls[i].glass.center, .scale = walls[i].glass.scale},
@@ -1334,7 +1334,7 @@ void TransparencyValidation::setupGiRoom(ECS& ecs, GpuScene& scene) {
 void TransparencyValidation::setupLitGrid(ECS& ecs, GpuScene& scene, TextureManager& textures) {
     const TransparencyScenarioSpec& s = spec_;
     if (!s.bg) {
-        const MeshHandle sphere = addMesh(scene, ProceduralMeshes::generateSphere(MaterialValidation::SphereRadius, MaterialValidation::SphereSlices,
+        const MeshHandle sphere = scene.uploadMesh(ProceduralMeshes::generateSphere(MaterialValidation::SphereRadius, MaterialValidation::SphereSlices,
                                                                           MaterialValidation::SphereStacks));
         const bool features = s.litMaterials == TransparencyScenarioSpec::LitMaterials::Features;
         const bool textured = s.litMaterials == TransparencyScenarioSpec::LitMaterials::Textured;
@@ -1434,7 +1434,7 @@ void TransparencyValidation::setupCost(ECS& ecs, GpuScene& scene) {
             for (glm::vec3& p : quad.positions) p = glm::vec3(p.x * r.size.x, p.y * r.size.y, 0.0f);
             MaterialDescription d = glass({.roughness = CostGlassRoughness, .doubleSided = true}, CostGlassIor);
             if (s.costVolume) d.volume = VolumeBlock{CostGlassThickness};
-            const MeshHandle mesh = addMesh(scene, quad);
+            const MeshHandle mesh = scene.uploadMesh(quad);
             spawnStatic(ecs, scene, mesh, {.position = r.centre}, addDescribed(scene, "cost-glass", d));
         }
         if (s.cost == CostParticles)
@@ -1448,7 +1448,7 @@ void TransparencyValidation::setupActivation(ECS& ecs, GpuScene& scene) {
     // Opaque lit spheres row by row, the declared unused BLEND material, the pane (an entity material that update() flips) or the tiny
     // quad, then the sun.
     constexpr std::array<float, 4> paneColour{ActivationPaneR, ActivationPaneG, ActivationPaneB, ActivationPaneAlpha};
-    const MeshHandle sphere = addMesh(scene, ProceduralMeshes::generateSphere(ActivationSphereRadius, ActivationSphereSlices, ActivationSphereStacks));
+    const MeshHandle sphere = scene.uploadMesh(ProceduralMeshes::generateSphere(ActivationSphereRadius, ActivationSphereSlices, ActivationSphereStacks));
     const u32 sphereMaterial = addMaterial(scene, "activation-sphere", {.baseColor = grey(ActivationSphereBase), .metallic = 0.0f,
                                                                         .roughness = ActivationSphereRoughness});
     for (u32 row = 0; row < ActivationRows; ++row)
@@ -1496,7 +1496,7 @@ void TransparencyValidation::setupCull(ECS& ecs, GpuScene& scene, TextureManager
         const std::array<CullQuad, 8>& quads = kCullClassQuads;
         q5Double_ = pane("cull-q5", quads[4].colour, true);
         q5Single_ = pane("cull-q5-single", quads[4].colour, false);
-        const MeshHandle cube = addMesh(scene, ProceduralMeshes::generateCube(0.5f));
+        const MeshHandle cube = scene.uploadMesh(ProceduralMeshes::generateCube(0.5f));
         for (u32 k = 0; k < 8; ++k) {
             if (k == 6) // the cube between Q6 and Q7
                 cullPrimitives_.push_back(spawnStatic(ecs, scene, cube, {.position = {0.0f, CullCubeY, 0.0f},

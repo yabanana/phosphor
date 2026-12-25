@@ -140,7 +140,7 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
 
     // --- Meshes: K distinct ones (shape = k % 8, variant = k / 8) ---
     for (u32 k = 0; k < meshes_; ++k) {
-        const MeshHandle h = addMesh(gpuScene, makeShape(k % kShapeCount, k / kShapeCount));
+        const MeshHandle h = gpuScene.uploadMesh(makeShape(k % kShapeCount, k / kShapeCount));
         if (k == 0) meshBase_ = h;
     }
 

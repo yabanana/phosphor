@@ -80,11 +80,11 @@ EntityID CullingViz::addWall(ECS& ecs) const {
 
 void CullingViz::setupScript(ECS& ecs, GpuScene& gpuScene) {
     scene_        = &gpuScene;
-    buildingMesh_ = addMesh(gpuScene, subdividedBox(12));
-    cubeMesh_     = addMesh(gpuScene, ProceduralMeshes::generateCube(1.0f));
-    const MeshHandle sphere = addMesh(gpuScene, ProceduralMeshes::generateSphere(2.0f, 32, 16));
+    buildingMesh_ = gpuScene.uploadMesh(subdividedBox(12));
+    cubeMesh_     = gpuScene.uploadMesh(ProceduralMeshes::generateCube(1.0f));
+    const MeshHandle sphere = gpuScene.uploadMesh(ProceduralMeshes::generateSphere(2.0f, 32, 16));
     const float gridTotalSize = GRID_DIM * (BLOCK_SIZE + STREET_WIDTH);
-    const MeshHandle ground = addMesh(gpuScene, ProceduralMeshes::generatePlane(gridTotalSize, gridTotalSize, 1, 1));
+    const MeshHandle ground = gpuScene.uploadMesh(ProceduralMeshes::generatePlane(gridTotalSize, gridTotalSize, 1, 1));
     spawn(ecs, gpuScene, {.mesh         = ground,
                           .material     = MaterialComponent{.baseColorFactor = {0.3f, 0.3f, 0.32f, 1.0f}, .roughnessFactor = 0.95f},
                           .castsShadows = false,
@@ -182,8 +182,8 @@ void CullingViz::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
 void CullingViz::setupCity(ECS& ecs, GpuScene& gpuScene, const TextureManager& textures) {
     LOG_INFO("CullingViz: generating %u buildings in city grid...", GRID_DIM * GRID_DIM);
     const float gridTotalSize = GRID_DIM * (BLOCK_SIZE + STREET_WIDTH);
-    const MeshHandle cube   = addMesh(gpuScene, ProceduralMeshes::generateCube(1.0f));
-    const MeshHandle ground = addMesh(gpuScene, ProceduralMeshes::generatePlane(gridTotalSize, gridTotalSize, 1, 1));
+    const MeshHandle cube   = gpuScene.uploadMesh(ProceduralMeshes::generateCube(1.0f));
+    const MeshHandle ground = gpuScene.uploadMesh(ProceduralMeshes::generatePlane(gridTotalSize, gridTotalSize, 1, 1));
     spawn(ecs, gpuScene, {.mesh         = ground,
                           .material     = withDefaultTextures(textures, {.baseColorFactor = {0.3f, 0.3f, 0.32f, 1.0f},
                                                                          .roughnessFactor = 0.95f}),

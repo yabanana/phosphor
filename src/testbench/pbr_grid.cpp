@@ -4,7 +4,7 @@
 namespace phosphor {
 
 void PBRGrid::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
-    const MeshHandle sphere = addMesh(gpuScene, ProceduralMeshes::generateSphere(0.4f, 32, 16));
+    const MeshHandle sphere = gpuScene.uploadMesh(ProceduralMeshes::generateSphere(0.4f, 32, 16));
 
     const glm::vec4 red(0.9f, 0.2f, 0.2f, 1.0f);
     const float spacing = 1.2f;

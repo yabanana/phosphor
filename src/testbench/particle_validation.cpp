@@ -515,9 +515,9 @@ ParticleValidation::ParticleValidation(std::string scenario)
     name_ = "Particle validation: " + scenario_;
 }
 
-void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
+void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager&) {
     const ParticleRigSpec& s = script_.spec();
-    const MeshHandle quad = addMesh(scene, unitQuad());
+    const MeshHandle quad = scene.uploadMesh(unitQuad());
     auto instance = [&](MeshHandle mesh, const Trs& pose, u32 material) {
         // The snapshot reader requires the visible and shadow roles to be equal.
         spawn(ecs, scene, {.mesh = mesh, .local = pose.matrix(), .material = LibraryMaterial{material}, .isStatic = true});
@@ -538,7 +538,7 @@ void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
         if (s.bounceLit) spawn(ecs, sunPose(glm::normalize(glm::vec3(0.3f, -1.0f, 0.2f))), LightComponent{.intensity = 3.0f});
     }
     if (s.litSun || s.litGi) { // single-sided lit opaque materials and one cube mesh (half extent 0.5, scaled per box)
-        const MeshHandle cube = addMesh(scene, ProceduralMeshes::generateCube(0.5f));
+        const MeshHandle cube = scene.uploadMesh(ProceduralMeshes::generateCube(0.5f));
         if (s.litSun) {
             const u32 dark = addLitMaterialColour(scene, "particles-lit-dark", 0.02f);
             instance(quad, {{}, minusNinetyAboutX(), {20.0f, 20.0f, 1.0f}}, dark);

@@ -167,8 +167,8 @@ void LightingValidation::exterior(const Builder& objects) {
 void LightingValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
     const Builder objects{.ecs   = ecs,
                           .scene = scene,
-                          .plane = addMesh(scene, ProceduralMeshes::generatePlane(1, 1, 1, 1)),
-                          .cube  = addMesh(scene, ProceduralMeshes::generateCube(0.5f))};
+                          .plane = scene.uploadMesh(ProceduralMeshes::generatePlane(1, 1, 1, 1)),
+                          .cube  = scene.uploadMesh(ProceduralMeshes::generateCube(0.5f))};
     if (scenario_.starts_with("polar-panel")) polarPanel(objects);
     else if (scenario_ == "cornell" || scenario_ == "thin-walls" || scenario_ == "moving-emissive" ||
              scenario_ == "disocclusion" || scenario_ == "emissive-step") room(objects);

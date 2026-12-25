@@ -30,7 +30,7 @@ struct World {
 
     World() {
         const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-        mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+        mesh = scene.uploadMesh(cube);
     }
 
     // A library material whose record and description agree (a double-sided difference would rebuild the store).

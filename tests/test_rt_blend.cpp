@@ -212,7 +212,7 @@ struct LightRig {
     u32 materials = 0;
     LightRig() {
         const MeshData m = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
-        planeMesh = scene.uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices);
+        planeMesh = scene.uploadMesh(m);
     }
     void addEmissivePlane(bool blend) {
         const EntityID e = ecs.createEntity();

@@ -75,7 +75,7 @@ struct World {
         const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
         const MeshData sphere = ProceduralMeshes::generateSphere(0.5f, 8, 6);
         for (const MeshData* m : {&cube, &plane, &sphere}) {
-            meshes.push_back(scene.uploadMesh(m->positions, m->normals, m->tangents, m->uvs, m->indices));
+            meshes.push_back(scene.uploadMesh(*m));
         }
         for (u32 i = 0; i < libMaterials; ++i) {
             GPUMaterial g{};

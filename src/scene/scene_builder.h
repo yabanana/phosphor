@@ -25,10 +25,6 @@ struct MeshObject {
     bool isStatic     = false;
 };
 
-inline MeshHandle addMesh(GpuScene& scene, const MeshData& mesh) {
-    return scene.uploadMesh(mesh.positions, mesh.normals, mesh.tangents, mesh.uvs, mesh.indices);
-}
-
 // `material` sampling the 1x1 default textures.
 inline MaterialComponent withDefaultTextures(const TextureManager& textures, MaterialComponent material) {
     material.baseColorTexIndex         = textures.getDefaultWhite();
@@ -41,7 +37,7 @@ inline MaterialComponent withDefaultTextures(const TextureManager& textures, Mat
 // not in `scene`.
 inline EntityID spawn(ECS& ecs, const GpuScene& scene, MeshObject object) {
     if (object.mesh >= scene.getMeshCount()) {
-        throw std::invalid_argument("spawn: unknown mesh; upload it with addMesh first");
+        throw std::invalid_argument("spawn: unknown mesh; upload it with GpuScene::uploadMesh first");
     }
     const LibraryMaterial* shared = std::get_if<LibraryMaterial>(&object.material);
     if (shared && shared->index >= scene.materials().size()) {

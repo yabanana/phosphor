@@ -894,9 +894,9 @@ void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
             ? ProceduralMeshes::generateCombedSphere(SphereRadius, SphereSlices, SphereStacks, glm::vec3(1.0f, 0.0f, 0.0f), handedness)
             : ProceduralMeshes::generateSphere(SphereRadius, SphereSlices, SphereStacks);
     };
-    const MeshHandle handle = addMesh(scene, carrier(-1.0f));
+    const MeshHandle handle = scene.uploadMesh(carrier(-1.0f));
     MeshHandle handlePlus = handle;
-    if (std::find(s.tangentHandedness.begin(), s.tangentHandedness.end(), 1.0f) != s.tangentHandedness.end()) handlePlus = addMesh(scene, carrier(1.0f));
+    if (std::find(s.tangentHandedness.begin(), s.tangentHandedness.end(), 1.0f) != s.tangentHandedness.end()) handlePlus = scene.uploadMesh(carrier(1.0f));
     const FixtureTextures fixtureTextures = makeFixtureTextures(textures, s.textureFixture);
     for (u32 row = 0; row < s.metallic.size(); ++row)
         for (u32 column = 0; column < s.roughness.size(); ++column) {
@@ -1080,7 +1080,7 @@ void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
     if (s.giBackWall) {
         // The wall faces the camera (generatePlane normal +Y rotated +90 degrees about X); the anchor is an unlit-black speck out of view.
         auto addPlane = [&](float side, glm::vec3 position, glm::vec3 albedo) {
-            spawn(ecs, scene, {.mesh     = addMesh(scene, ProceduralMeshes::generatePlane(side, side, 8, 8)),
+            spawn(ecs, scene, {.mesh     = scene.uploadMesh(ProceduralMeshes::generatePlane(side, side, 8, 8)),
                                .local    = Trs{position, glm::angleAxis(0.5f * pi, glm::vec3(1.0f, 0.0f, 0.0f))}.matrix(),
                                .material = MaterialComponent{.baseColorFactor = glm::vec4(albedo, 1.0f), .roughnessFactor = 1.0f},
                                .isStatic = true});

@@ -377,11 +377,11 @@ float TransmissionValidation::environmentRadiance(std::string_view scenario) {
     return validScenario(scenario) ? spec(scenario).environment : 0.0f;
 }
 
-void TransmissionValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
+void TransmissionValidation::setup(ECS& ecs, GpuScene& scene, TextureManager&) {
     const auto& s = spec(scenario_);
-    const MeshHandle sphereMesh = addMesh(scene, ProceduralMeshes::generateSphere(SphereRadius, SphereSlices, SphereStacks));
-    const MeshHandle cubeMesh = addMesh(scene, ProceduralMeshes::generateCube(CubeHalfExtent));
-    const MeshHandle planeMesh = addMesh(scene, ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square, scaled per instance
+    const MeshHandle sphereMesh = scene.uploadMesh(ProceduralMeshes::generateSphere(SphereRadius, SphereSlices, SphereStacks));
+    const MeshHandle cubeMesh = scene.uploadMesh(ProceduralMeshes::generateCube(CubeHalfExtent));
+    const MeshHandle planeMesh = scene.uploadMesh(ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square, scaled per instance
     for (const GlassObject& g : s.glass) {
         auto description = std::make_shared<MaterialDescription>();
         description->specular.emplace();

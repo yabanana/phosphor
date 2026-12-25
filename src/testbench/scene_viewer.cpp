@@ -136,9 +136,9 @@ CameraSetup SceneViewer::getDefaultCamera() const {
 }
 
 void SceneViewer::setupProceduralFallback(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
-    const MeshHandle cube   = addMesh(gpuScene, ProceduralMeshes::generateCube(1.0f));
-    const MeshHandle sphere = addMesh(gpuScene, ProceduralMeshes::generateSphere(0.8f, 32, 16));
-    const MeshHandle ground = addMesh(gpuScene, ProceduralMeshes::generatePlane(30.0f, 30.0f, 1, 1));
+    const MeshHandle cube   = gpuScene.uploadMesh(ProceduralMeshes::generateCube(1.0f));
+    const MeshHandle sphere = gpuScene.uploadMesh(ProceduralMeshes::generateSphere(0.8f, 32, 16));
+    const MeshHandle ground = gpuScene.uploadMesh(ProceduralMeshes::generatePlane(30.0f, 30.0f, 1, 1));
 
     spawn(ecs, gpuScene, {.mesh         = ground,
                           .material     = withDefaultTextures(textures, {.baseColorFactor = {0.5f, 0.5f, 0.5f, 1.0f},

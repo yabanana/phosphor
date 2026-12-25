@@ -542,7 +542,7 @@ TEST_CASE("F16 04: the blended instances of a rig share one mesh and their Scene
         TransparencyValidation bench("oit-planes-4", order);
         bench.setup(w.ecs, w.scene, w.textures);
         const MeshData quad = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
-        const u32 second = w.scene.uploadMesh(quad.positions, quad.normals, quad.tangents, quad.uvs, quad.indices);
+        const u32 second = w.scene.uploadMesh(quad);
         for (size_t i = 0; i < bench.blended().size(); ++i)
             if (bench.blendedListing()[i] == 2) w.ecs.getComponent<MeshInstanceComponent>(bench.blended()[i]).meshHandle = second;
         CHECK_FALSE(slotsFollowCreation(w, bench));

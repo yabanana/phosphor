@@ -39,7 +39,7 @@ struct Fixture {
 
     explicit Fixture(bool extended = false) {
         const MeshData cube = ProceduralMeshes::generateCube(0.5f);
-        const MeshHandle mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+        const MeshHandle mesh = scene.uploadMesh(cube);
         scene.addMaterial(GPUMaterial{});
         EntityID parent = INVALID_ENTITY;
         for (u32 i = 0; i < 40; ++i) {

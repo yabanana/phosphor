@@ -37,7 +37,7 @@ void ReflectionValidation::setup(ECS& ecs,GpuScene& scene,TextureManager& textur
     const auto add=[&](MeshHandle mesh,const Trs& pose,MaterialComponent material,bool isStatic=true) {
         return spawn(ecs,scene,{.mesh=mesh,.local=pose.matrix(),.material=std::move(material),.isStatic=isStatic});
     };
-    const MeshHandle plane=addMesh(scene,ProceduralMeshes::generatePlane(1,1,1,1));
+    const MeshHandle plane=scene.uploadMesh(ProceduralMeshes::generatePlane(1,1,1,1));
     const glm::quat towardCamera=glm::angleAxis(pi*.5f,glm::vec3(1,0,0)); // the plane's +Y normal to +Z
     const glm::vec3 black(0),towardSun(-0.35f,0.85f,0.4f);
     if(scenario_=="specular-environment") {
@@ -55,8 +55,8 @@ void ReflectionValidation::setup(ECS& ecs,GpuScene& scene,TextureManager& textur
         occluder_=add(plane,{{.8f,0,0},glm::angleAxis(pi*.5f,glm::vec3(0,0,1)),AOWallSize},wall);
         return;
     }
-    const MeshHandle cube=addMesh(scene,ProceduralMeshes::generateCube(0.5f));
-    const MeshHandle sphere=addMesh(scene,ProceduralMeshes::generateSphere(0.5f,32,16));
+    const MeshHandle cube=scene.uploadMesh(ProceduralMeshes::generateCube(0.5f));
+    const MeshHandle sphere=scene.uploadMesh(ProceduralMeshes::generateSphere(0.5f,32,16));
     GPUMaterial fallback{};fallback.baseColor[3]=1;
     fallback.baseColorTex=fallback.normalTex=fallback.metallicRoughnessTex=fallback.occlusionTex=fallback.emissiveTex=INVALID_TEXTURE_INDEX;
     scene.addMaterial(fallback);

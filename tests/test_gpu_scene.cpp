@@ -12,10 +12,6 @@ using namespace phosphor;
 
 namespace {
 
-MeshHandle upload(GpuScene& scene, const MeshData& m) {
-    return scene.uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices);
-}
-
 // Separate triangles cooked one per meshlet: the triangle count is the meshlet count.
 MeshHandle uploadMeshlets(GpuScene& scene, u32 count) {
     MeshData m;
@@ -24,7 +20,7 @@ MeshHandle uploadMeshlets(GpuScene& scene, u32 count) {
         m.positions.insert(m.positions.end(), {{x, 0, 0}, {x + 0.5f, 0, 0}, {x, 1, 0}});
         m.indices.insert(m.indices.end(), {3 * i, 3 * i + 1, 3 * i + 2});
     }
-    return upload(scene, m);
+    return scene.uploadMesh(m);
 }
 
 MeshletBuildOptions oneTrianglePerMeshlet() {
@@ -41,8 +37,8 @@ TEST_CASE("uploadMesh records per-mesh offsets into the global arrays") {
     const MeshData sphere = ProceduralMeshes::generateSphere(1.0f, 16, 8);
 
     const u64 v0 = scene.geometryVersion();
-    const MeshHandle a = upload(scene, cube);
-    const MeshHandle b = upload(scene, sphere);
+    const MeshHandle a = scene.uploadMesh(cube);
+    const MeshHandle b = scene.uploadMesh(sphere);
     CHECK(scene.geometryVersion() > v0);
 
     REQUIRE(a == 0);
@@ -64,8 +60,8 @@ TEST_CASE("uploadMesh records per-mesh offsets into the global arrays") {
 
 TEST_CASE("meshlet data stays inside the global buffers") {
     GpuScene scene;
-    upload(scene, ProceduralMeshes::generateTorus(1.5f, 0.5f, 32, 16));
-    upload(scene, ProceduralMeshes::generatePlane(4.0f, 4.0f, 8, 8));
+    scene.uploadMesh(ProceduralMeshes::generateTorus(1.5f, 0.5f, 32, 16));
+    scene.uploadMesh(ProceduralMeshes::generatePlane(4.0f, 4.0f, 8, 8));
 
     const auto& meshlets = scene.meshlets();
     REQUIRE(!meshlets.empty());
@@ -96,7 +92,7 @@ TEST_CASE("addMaterial appends to the library and clear resets everything") {
     GPUMaterial m{};
     CHECK(scene.addMaterial(m) == 0);
     CHECK(scene.addMaterial(m) == 1);
-    upload(scene, ProceduralMeshes::generateCube(0.5f));
+    scene.uploadMesh(ProceduralMeshes::generateCube(0.5f));
 
     const u64 before = scene.geometryVersion();
     scene.clear();
@@ -108,22 +104,22 @@ TEST_CASE("addMaterial appends to the library and clear resets everything") {
 
 TEST_CASE("rf.31.sealed_upload_throws") {
     GpuScene scene;
-    upload(scene, ProceduralMeshes::generatePlane(2.0f, 2.0f, 1, 1));
+    scene.uploadMesh(ProceduralMeshes::generatePlane(2.0f, 2.0f, 1, 1));
     scene.sealGeometry();
 
-    CHECK_THROWS_AS(upload(scene, ProceduralMeshes::generateCube(1.0f)), std::logic_error);
+    CHECK_THROWS_AS(scene.uploadMesh(ProceduralMeshes::generateCube(1.0f)), std::logic_error);
     CHECK(scene.getMeshCount() == 1);
 }
 
 TEST_CASE("rf.31.refusal_changes_nothing") {
     GpuScene scene;
-    upload(scene, ProceduralMeshes::generatePlane(2.0f, 2.0f, 1, 1));
+    scene.uploadMesh(ProceduralMeshes::generatePlane(2.0f, 2.0f, 1, 1));
     scene.sealGeometry();
     const u64    version  = scene.geometryVersion();
     const u32    meshes   = scene.getMeshCount();
     const size_t vertices = scene.vertices().size();
 
-    CHECK_THROWS(upload(scene, ProceduralMeshes::generateCube(1.0f)));
+    CHECK_THROWS(scene.uploadMesh(ProceduralMeshes::generateCube(1.0f)));
     CHECK(scene.geometryVersion() == version);
     CHECK(scene.getMeshCount() == meshes);
     CHECK(scene.vertices().size() == vertices);
@@ -134,7 +130,7 @@ TEST_CASE("rf.31.clear_reopens") {
     scene.sealGeometry();
     scene.clear();
 
-    upload(scene, ProceduralMeshes::generateCube(1.0f));
+    scene.uploadMesh(ProceduralMeshes::generateCube(1.0f));
     CHECK(scene.getMeshCount() == 1);
 }
 
@@ -303,7 +299,7 @@ TEST_CASE("rf.19.indexed-accepts") {
 TEST_CASE("rf.19.limit-refused-unchanged") {
     GpuScene scene;
     scene.setMeshletOptions(oneTrianglePerMeshlet(), MESHLET_MAX_PER_MESH);
-    upload(scene, ProceduralMeshes::generateCube(1.0f));
+    scene.uploadMesh(ProceduralMeshes::generateCube(1.0f));
     const u64    version   = scene.geometryVersion();
     const size_t vertices  = scene.vertices().size();
     const size_t indices   = scene.indices().size();

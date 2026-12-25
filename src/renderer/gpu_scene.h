@@ -16,6 +16,8 @@
 
 namespace phosphor {
 
+struct MeshData;
+
 using MeshHandle = u32;
 constexpr MeshHandle INVALID_MESH_HANDLE = ~0u;
 
@@ -41,12 +43,7 @@ public:
     /// GPUInstance::meshIndex.
     /// Throws std::runtime_error, changing nothing, when the mesh cooks into more
     /// meshlets than the limit of setMeshletOptions.
-    MeshHandle uploadMesh(const std::vector<glm::vec3>& positions,
-                          const std::vector<glm::vec3>& normals,
-                          const std::vector<glm::vec4>& tangents,
-                          const std::vector<glm::vec2>& uvs,
-                          const std::vector<u32>& indices,
-                          const std::vector<glm::vec4>& colors = {});
+    MeshHandle uploadMesh(const MeshData& mesh);
 
     void sealGeometry() { geometrySealed_ = true; }
 

@@ -647,7 +647,7 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
         whiteTexture_ = textures.loadTextureFromMemory(white.data(), 4, 4, 4, true);
     }
 
-    const auto instance = [&](const MeshData& mesh, const Trs& pose, u32 material) { return addInstance(ecs, scene, addMesh(scene, mesh), pose, material); };
+    const auto instance = [&](const MeshData& mesh, const Trs& pose, u32 material) { return addInstance(ecs, scene, scene.uploadMesh(mesh), pose, material); };
 
     if (spec_.floor)
         instance(ProceduralMeshes::generatePlane(8.0f, 8.0f, 32, 32), {}, addLitMaterial(scene, "decal-floor", 0.8f, 0.0f));
@@ -668,9 +668,8 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
         const u32 stage = addStageMaterial(scene, "decal-stage", {0.5f, 0.5f, 0.5f, 1.0f}, 0.8f, 0.0f);
         const glm::vec3 one(1.0f);
         const glm::vec3 floorScale = spec_.mirroredFloor ? glm::vec3(-1.0f, 1.0f, 1.0f) : one;
-        const MeshData floorMesh = ProceduralMeshes::generatePlane(8.0f, 8.0f, 32, 32);
-        const std::vector<glm::vec4> floorColours =
-            spec_.floorVertexColor ? std::vector<glm::vec4>(floorMesh.positions.size(), glm::vec4(1.0f)) : std::vector<glm::vec4>{};
+        MeshData floorMesh = ProceduralMeshes::generatePlane(8.0f, 8.0f, 32, 32);
+        if (spec_.floorVertexColor) floorMesh.colors.assign(floorMesh.positions.size(), glm::vec4(1.0f));
         if (spec_.floorPatches) { // F16 ticket 40: three patches (plain, normal map, normal map with a per-slot transform), each scaled by floorScale
             const u32 mapped = addPatchMaterial(scene, "decal-normal-map", materialNormalTexture_, INVALID_TEXTURE_INDEX, false);
             const u32 rotated = addPatchMaterial(scene, "decal-normal-map-rotated", materialNormalTexture_, whiteTexture_, true);
@@ -678,8 +677,7 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
             instance(ProceduralMeshes::generatePlane(2.6f, 8.0f, 10, 32), {.scale = floorScale}, mapped);
             instance(ProceduralMeshes::generatePlane(2.7f, 8.0f, 11, 32), {.position = {2.65f, 0.0f, 0.0f}, .scale = floorScale}, rotated);
         } else {
-            addInstance(ecs, scene, scene.uploadMesh(floorMesh.positions, floorMesh.normals, floorMesh.tangents, floorMesh.uvs, floorMesh.indices, floorColours),
-                        {.scale = floorScale}, stage);
+            instance(floorMesh, {.scale = floorScale}, stage);
         }
         instance(ProceduralMeshes::generatePlane(8.0f, 4.0f, 32, 16),
                  {{0.0f, 2.0f, -2.0f}, glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f))}, stage);
@@ -701,7 +699,7 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
                 ecs.addComponent(attachTarget_, HierarchyComponent{ecs.ref(post_)});
             else
                 ecs.addComponent(attachTarget_, MotionComponent{glm::vec3(0.0f, 0.3f, 0.0f), 0.2f, 0.0f, 0.0f, 40u});
-            if (spec_.reuseAtUpdate >= 0) reuseMesh_ = addMesh(scene, ProceduralMeshes::generatePlane(0.5f, 0.5f, 1, 1));
+            if (spec_.reuseAtUpdate >= 0) reuseMesh_ = scene.uploadMesh(ProceduralMeshes::generatePlane(0.5f, 0.5f, 1, 1));
         }
         if (spec_.sphere) {
             const u32 material = spec_.sphereDecalParameters

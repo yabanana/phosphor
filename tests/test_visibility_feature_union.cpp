@@ -85,7 +85,7 @@ struct World {
 
     World() {
         const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-        mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+        mesh = scene.uploadMesh(cube);
     }
 
     // A library material whose record and description agree.
@@ -2985,7 +2985,7 @@ TEST_CASE("F16 R7 final review 2: a run-time rebuild keeps N1's whole hold -- a 
         syncChecked(h.w);
         REQUIRE(h.w.store.heldBlendMaterialCount() == 1u);
         const MeshData cube = ProceduralMeshes::generateCube(0.5f);
-        h.w.scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices); // a rebuild (geometry version)
+        h.w.scene.uploadMesh(cube); // a rebuild (geometry version)
         syncChecked(h.w);
         CHECK(h.w.store.heldBlendMaterialCount() == 1u);
         CHECK(h.w.store.materials()[h.pane].flags == drawn.flags);
@@ -3097,7 +3097,7 @@ EntityID ownEntity(World& w, u32 mesh, bool blend, bool transmission, bool liqui
 
 u32 sphereMesh(World& w) {
     const MeshData s = ProceduralMeshes::generateSphere(1.0f, 8, 6);
-    return w.scene.uploadMesh(s.positions, s.normals, s.tangents, s.uvs, s.indices);
+    return w.scene.uploadMesh(s);
 }
 
 } // namespace

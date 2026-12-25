@@ -102,9 +102,9 @@ const GlassReceiverSpec& GlassReceiverValidation::spec(std::string_view scenario
     throw std::invalid_argument("Unknown glass receiver validation scenario: " + std::string(scenario));
 }
 
-void GlassReceiverValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
+void GlassReceiverValidation::setup(ECS& ecs, GpuScene& scene, TextureManager&) {
     const auto& s = spec(scenario_);
-    const MeshHandle plane = addMesh(scene, ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square facing +Y, scaled per instance
+    const MeshHandle plane = scene.uploadMesh(ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square facing +Y, scaled per instance
     for (const GlassReceiverPane& pane : s.panes) {
         auto description = std::make_shared<MaterialDescription>();
         description->specular.emplace();
@@ -123,7 +123,7 @@ void GlassReceiverValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& t
                                             .isStatic = true}));
     }
     // The anchor: a black opaque cube so that the scene is not one flat pane (the reflection probe capture rejects a zero-volume scene).
-    anchor_ = spawn(ecs, scene, {.mesh     = addMesh(scene, ProceduralMeshes::generateCube(AnchorHalfExtent)),
+    anchor_ = spawn(ecs, scene, {.mesh     = scene.uploadMesh(ProceduralMeshes::generateCube(AnchorHalfExtent)),
                                  .local    = Trs{.position = AnchorCenter}.matrix(),
                                  .material = MaterialComponent{.baseColorFactor = {0.0f, 0.0f, 0.0f, 1.0f}, .roughnessFactor = 1.0f},
                                  .isStatic = true});

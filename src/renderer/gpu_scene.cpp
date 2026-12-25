@@ -1,5 +1,6 @@
 #include "renderer/gpu_scene.h"
 #include "core/log.h"
+#include "scene/procedural.h"
 
 #include <algorithm>
 #include <cassert>
@@ -8,17 +9,11 @@
 
 namespace phosphor {
 
-MeshHandle GpuScene::uploadMesh(
-    const std::vector<glm::vec3>& positions,
-    const std::vector<glm::vec3>& normals,
-    const std::vector<glm::vec4>& tangents,
-    const std::vector<glm::vec2>& uvs,
-    const std::vector<u32>& indices,
-    const std::vector<glm::vec4>& colors) {
-
+MeshHandle GpuScene::uploadMesh(const MeshData& mesh) {
     if (geometrySealed_)
         throw std::logic_error("GpuScene::uploadMesh: geometry is immutable after the scene is loaded; upload every mesh in setup()");
 
+    const auto& [positions, normals, tangents, uvs, indices, colors] = mesh;
     assert(!positions.empty());
     assert(indices.size() % 3 == 0);
 
@@ -26,6 +21,7 @@ MeshHandle GpuScene::uploadMesh(
     const bool hasNormals  = normals.size() == vertexCount;
     const bool hasTangents = tangents.size() == vertexCount;
     const bool hasUVs      = uvs.size() == vertexCount;
+    const bool hasColors   = colors.size() == vertexCount;
 
     const u32 vertexOffset        = static_cast<u32>(vertices_.size());
     const u32 indexOffset         = static_cast<u32>(indices_.size());
@@ -45,10 +41,9 @@ MeshHandle GpuScene::uploadMesh(
 
     vertices_.reserve(vertices_.size() + vertexCount);
     // COLOR_0: the stream appears with the first coloured mesh (earlier vertices become white) and then stays parallel to vertices_.
-    const bool coloured = colors.size() == vertexCount && !colors.empty();
-    if (coloured || !vertexColors_.empty()) {
+    if (hasColors || !vertexColors_.empty()) {
         if (vertexColors_.empty()) vertexColors_.assign(vertices_.size(), glm::vec4(1.0f));
-        if (coloured) vertexColors_.insert(vertexColors_.end(), colors.begin(), colors.end());
+        if (hasColors) vertexColors_.insert(vertexColors_.end(), colors.begin(), colors.end());
         else vertexColors_.insert(vertexColors_.end(), vertexCount, glm::vec4(1.0f));
     }
     for (size_t i = 0; i < vertexCount; ++i) {

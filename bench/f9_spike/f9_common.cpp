@@ -172,10 +172,7 @@ bool loadSponza(SceneData& out, std::string& error) {
 
 phosphor::MeshHandle addMesh(SceneData& s, const std::vector<glm::vec3>& pos, const std::vector<u32>& idx) {
     const QuietStderr quiet;
-    std::vector<glm::vec3> n(pos.size(), glm::vec3(0, 1, 0));
-    std::vector<glm::vec4> t(pos.size(), glm::vec4(1, 0, 0, 1));
-    std::vector<glm::vec2> u(pos.size(), glm::vec2(0));
-    return s.scene.uploadMesh(pos, n, t, u, idx);
+    return s.scene.uploadMesh({.positions = pos, .indices = idx});
 }
 
 void proceduralScene(SceneData& s) {
@@ -192,7 +189,7 @@ void proceduralScene(SceneData& s) {
     s.materials.push_back(mat);
     for (u32 i = 0; i < meshes.size(); ++i) {
         const phosphor::MeshData& m = meshes[i];
-        const phosphor::MeshHandle h = s.scene.uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices);
+        const phosphor::MeshHandle h = s.scene.uploadMesh(m);
         phosphor::GPUInstance inst{};
         const glm::mat4 w = glm::translate(glm::mat4(1.0f), glm::vec3(3.0f * float(i), 0.0f, 0.0f));
         std::memcpy(inst.modelMatrix, glm::value_ptr(w), sizeof(inst.modelMatrix));

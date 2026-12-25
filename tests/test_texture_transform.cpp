@@ -152,7 +152,7 @@ struct TtWorld {
 
     TtWorld() {
         const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
-        mesh = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
+        mesh = scene.uploadMesh(plane);
         GPUMaterial g{};
         scene.addMaterial(g);
     }
@@ -283,7 +283,7 @@ TEST_CASE("F15.4 ticket 22: a material used directly AND as a layer is never tra
         ECS ecs;
         SceneStore store;
         const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
-        const MeshHandle mesh = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
+        const MeshHandle mesh = scene.uploadMesh(plane);
         MaterialDescription sub;
         sub.base.baseColorTexture.index = 4;
         sub.base.baseColorTexture.transform = makeTransform(0.1f, 0.0f, 0.0f, 2.0f, 2.0f);

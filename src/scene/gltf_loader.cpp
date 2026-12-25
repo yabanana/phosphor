@@ -284,7 +284,7 @@ std::optional<GltfImport::Drawable> GltfImport::processPrimitive(const tinygltf:
 
     // Read the primitive into local streams (indices local to it), fill
     // what glTF allows to omit, then append to the mesh.
-    GeometryStreams geom;
+    MeshData geom;
 
     // Positions (required)
     {
@@ -320,29 +320,27 @@ std::optional<GltfImport::Drawable> GltfImport::processPrimitive(const tinygltf:
     }
     if (geom.indices.empty()) return std::nullopt;
 
-    // Fills an optional vertex stream.  False, with `out` untouched, when the attribute is absent or unusable.
+    // Fills an optional vertex stream; leaves it as it is when the attribute is absent or unusable.
     const auto readOptional = [&]<typename Vec>(const std::string& name, std::vector<Vec>& out, Integers integers,
                                                 int minComponents = Vec::length()) {
         const auto attribute = prim.attributes.find(name);
-        if (attribute == prim.attributes.end()) return false;
+        if (attribute == prim.attributes.end()) return;
         std::string problem;
         auto values = readFloats<Vec>(model_, attribute->second, integers, problem, minComponents);
         if (problem.empty() && values.size() != vertexCount) problem = "vertex count differs from POSITION";
         if (!problem.empty()) {
             LOG_WARN("Mesh '%s': %s ignored (%s)", mesh.name.c_str(), name.c_str(), problem.c_str());
-            return false;
+            return;
         }
         out = std::move(values);
-        return true;
     };
 
     // Normals (optional: flat normals are generated, as the spec requires)
-    const bool hasNormals = readOptional("NORMAL", geom.normals, Integers::Refused);
+    readOptional("NORMAL", geom.normals, Integers::Refused);
     // Tangents (optional: MikkTSpace, as the spec recommends)
-    const bool hasTangents = readOptional("TANGENT", geom.tangents, Integers::Refused);
-    // UVs (optional)
-    bool hasUVs = readOptional("TEXCOORD_0", geom.uvs, Integers::Normalised);
-    if (!hasUVs) geom.uvs.assign(vertexCount, glm::vec2{0.0f});
+    readOptional("TANGENT", geom.tangents, Integers::Refused);
+    // UVs (optional: zero without)
+    readOptional("TEXCOORD_0", geom.uvs, Integers::Normalised);
     // COLOR_0, VEC3 or VEC4: base colour = factor x texture x COLOR_0.  Higher sets are ignored, like extra UV sets.
     readOptional("COLOR_0", geom.colors, Integers::Normalised, 3);
 
@@ -359,18 +357,18 @@ std::optional<GltfImport::Drawable> GltfImport::processPrimitive(const tinygltf:
     const MaterialDescription& description = gpuScene_.materialDescriptions()[material];
     const auto analysis = analyzeTextureTransforms(description);
     if (analysis.status != TextureTransformStatus::Unsupported && analysis.uvSet != 0) {
-        const std::string name = "TEXCOORD_" + std::to_string(analysis.uvSet);
-        if (readOptional(name, geom.uvs, Integers::Normalised)) hasUVs = true;
+        readOptional("TEXCOORD_" + std::to_string(analysis.uvSet), geom.uvs, Integers::Normalised);
     }
-    if (hasUVs && analysis.status == TextureTransformStatus::Uniform) {
+    if (!geom.uvs.empty() && analysis.status == TextureTransformStatus::Uniform) {
         bakeUvTransform(analysis.transform, geom.uvs);
         // Supplied tangents describe the ORIGINAL uvs: turn them into the axes of the baked ones, as the per-slot GPU path turns the
         // frame of a transformed normal slot (generated tangents come from the baked uvs and need nothing).
-        if (hasNormals && hasTangents) bakeTangentFrame(analysis.transform, geom.normals, geom.tangents);
+        bakeTangentFrame(analysis.transform, geom.normals, geom.tangents);
     }
 
+    const bool hasNormals = !geom.normals.empty(), hasTangents = !geom.tangents.empty();
     if (!hasNormals || !hasTangents) {
-        completeGeometry(geom, hasNormals, hasTangents, hasUVs);
+        completeGeometry(geom);
         LOG_INFO("Mesh '%s': generated%s%s (%zu vertices)", mesh.name.c_str(),
                  hasNormals ? "" : " flat normals", hasTangents ? "" : " MikkTSpace tangents",
                  geom.positions.size());
@@ -384,7 +382,7 @@ std::optional<GltfImport::Drawable> GltfImport::processPrimitive(const tinygltf:
                      "(KHR_materials_anisotropy)", mesh.name.c_str(), repaired);
     }
 
-    return Drawable{gpuScene_.uploadMesh(geom.positions, geom.normals, geom.tangents, geom.uvs, geom.indices, geom.colors), material};
+    return Drawable{gpuScene_.uploadMesh(geom), material};
 }
 
 // ---------------------------------------------------------------------------

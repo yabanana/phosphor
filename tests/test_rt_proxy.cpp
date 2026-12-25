@@ -2,6 +2,7 @@
 
 #include "renderer/gpu_scene.h"
 #include "renderer/rt_proxy.h"
+#include "scene/procedural.h"
 
 #include <json.hpp>
 
@@ -42,16 +43,14 @@ Grid grid(u32 n = 12) {
 }
 void addGrid(GpuScene& scene, u32 n = 12, float translateX = 0) {
     auto g = grid(n);
-    std::vector<glm::vec3> positions, normals;
-    std::vector<glm::vec4> tangents;
-    std::vector<glm::vec2> uvs;
+    MeshData mesh{.indices = g.indices};
     for (const auto& v : g.vertices) {
-        positions.push_back({v.px + translateX, v.py, v.pz});
-        normals.push_back({v.nx, v.ny, v.nz});
-        tangents.push_back({v.tx, v.ty, v.tz, v.tw});
-        uvs.push_back({v.u, v.v});
+        mesh.positions.push_back({v.px + translateX, v.py, v.pz});
+        mesh.normals.push_back({v.nx, v.ny, v.nz});
+        mesh.tangents.push_back({v.tx, v.ty, v.tz, v.tw});
+        mesh.uvs.push_back({v.u, v.v});
     }
-    scene.uploadMesh(positions, normals, tangents, uvs, g.indices);
+    scene.uploadMesh(mesh);
 }
 std::map<std::pair<u32, u32>, u32> borders(std::span<const u32> indices) {
     std::map<std::pair<u32, u32>, u32> edges;

@@ -187,7 +187,7 @@ struct Fuzz {
     void addMesh(u32 kind) {
         const MeshData m = kind % 2 == 0 ? ProceduralMeshes::generateCube(0.5f + 0.1f * static_cast<float>(meshes.size()))
                                          : ProceduralMeshes::generateOctahedron(0.5f);
-        meshes.push_back(scene->uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices));
+        meshes.push_back(scene->uploadMesh(m));
     }
     void addLibrary(bool plain = false) { // plain: an opaque featureless material (its rebuild cannot move the union by itself)
         GPUMaterial placeholder{};

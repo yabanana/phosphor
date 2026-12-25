@@ -301,7 +301,7 @@ TEST_CASE("the triangles of a visible instance with an emissive material of its 
     GpuScene scene; ECS ecs; SceneStore store; LocalLightScene lights;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
     MeshInstanceComponent instance{};
-    instance.meshHandle = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+    instance.meshHandle = scene.uploadMesh(cube);
     instance.setVisible(true);
     const EntityID entity = ecs.createEntity();
     ecs.addComponent(entity, TransformComponent{});
@@ -319,7 +319,7 @@ TEST_CASE("the triangles of a visible instance with an emissive material of its 
     // The same triangles with other vertices are the same lights on other emitters.
     const auto before = lights.lights;
     const u32 revision = lights.revision;
-    ecs.getComponent<MeshInstanceComponent>(entity).meshHandle = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+    ecs.getComponent<MeshInstanceComponent>(entity).meshHandle = scene.uploadMesh(cube);
     CHECK(count() == before.size());
     CHECK(std::memcmp(lights.lights.data(), before.data(), before.size() * sizeof(GPUSampledLight)) == 0);
     CHECK(lights.revision == revision + 1);

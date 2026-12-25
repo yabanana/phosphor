@@ -477,7 +477,7 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
             for (glm::vec2& uv : mesh.uvs) uv *= scale;
         }
     } else mesh = terrain::makePatch(PatchGrid, o.single >= 0 ? terrain::layerSpec(static_cast<u32>(o.single)).uvScale : 1.0f);
-    const MeshHandle handle = addMesh(scene, mesh);
+    const MeshHandle handle = scene.uploadMesh(mesh);
 
     MaterialComponent owner;
     if (o.ownerOnly) {
@@ -594,11 +594,11 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
 
     if (o.hit) {
         // A mirror sphere above the quad and a white wall at its far edge (both are ordinary materials without features).
-        spawn(ecs, scene, {.mesh     = addMesh(scene, ProceduralMeshes::generateSphere(1.0f, 48, 24)),
+        spawn(ecs, scene, {.mesh     = scene.uploadMesh(ProceduralMeshes::generateSphere(1.0f, 48, 24)),
                            .local    = Trs{.position = {0.0f, 1.2f, -0.6f}}.matrix(),
                            .material = plainComponent(1.0f, 1.0f, 0.04f),
                            .isStatic = true});
-        spawn(ecs, scene, {.mesh     = addMesh(scene, ProceduralMeshes::generatePlane(8.0f, 3.0f, 1, 1)),
+        spawn(ecs, scene, {.mesh     = scene.uploadMesh(ProceduralMeshes::generatePlane(8.0f, 3.0f, 1, 1)),
                            .local    = Trs{{0.0f, 1.5f, -3.9f}, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0))}.matrix(),
                            .material = plainComponent(0.8f, 0.0f, 0.9f),
                            .isStatic = true});

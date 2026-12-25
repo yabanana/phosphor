@@ -12,8 +12,8 @@ Trs tallBoxPose(float angle) {
 } // namespace
 
 void CornellBox::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
-    const MeshHandle plane = addMesh(gpuScene, ProceduralMeshes::generatePlane(5.0f, 5.0f, 1, 1));
-    const MeshHandle cube  = addMesh(gpuScene, ProceduralMeshes::generateCube(1.0f));
+    const MeshHandle plane = gpuScene.uploadMesh(ProceduralMeshes::generatePlane(5.0f, 5.0f, 1, 1));
+    const MeshHandle cube  = gpuScene.uploadMesh(ProceduralMeshes::generateCube(1.0f));
 
     const auto wall = [&](const Trs& pose, const MaterialComponent& material) {
         spawn(ecs, gpuScene, {.mesh = plane, .local = pose.matrix(), .material = material, .castsShadows = false, .isStatic = true});

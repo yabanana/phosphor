@@ -10,19 +10,9 @@ using namespace phosphor;
 
 namespace {
 
-GeometryStreams fromMesh(const MeshData& m, bool keepNormals, bool keepTangents, bool keepUVs) {
-    GeometryStreams g;
-    g.positions = m.positions;
-    if (keepNormals) g.normals = m.normals;
-    if (keepTangents) g.tangents = m.tangents;
-    if (keepUVs) g.uvs = m.uvs;
-    g.indices = m.indices;
-    return g;
-}
-
 // Same rules as tests/test_procedural.cpp: T along +U, B = cross(N, T) * w
 // towards decreasing V (glTF UV origin top-left).  Returns wrong triangles.
-u32 wrongTangentFrames(const GeometryStreams& g) {
+u32 wrongTangentFrames(const MeshData& g) {
     u32 wrong = 0;
     for (size_t t = 0; t + 2 < g.indices.size(); t += 3) {
         const u32 i0 = g.indices[t], i1 = g.indices[t + 1], i2 = g.indices[t + 2];
@@ -48,7 +38,7 @@ u32 wrongTangentFrames(const GeometryStreams& g) {
     return wrong;
 }
 
-void checkUnitOrthogonal(const GeometryStreams& g) {
+void checkUnitOrthogonal(const MeshData& g) {
     for (size_t v = 0; v < g.positions.size(); ++v) {
         const glm::vec3 t(g.tangents[v]);
         CHECK(glm::length(g.normals[v]) == doctest::Approx(1.0f).epsilon(1e-3));
@@ -62,8 +52,8 @@ void checkUnitOrthogonal(const GeometryStreams& g) {
 
 TEST_CASE("mesh processing: complete geometry is left untouched") {
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-    GeometryStreams g = fromMesh(cube, true, true, true);
-    completeGeometry(g, true, true, true);
+    MeshData g = cube;
+    completeGeometry(g);
     CHECK(g.positions.size() == cube.positions.size());
     CHECK(g.indices == cube.indices);
 }
@@ -71,8 +61,8 @@ TEST_CASE("mesh processing: complete geometry is left untouched") {
 TEST_CASE("mesh processing: missing normals become flat, CCW normals") {
     // A plane without normals or tangents: flat +Y, shared vertices welded back.
     const MeshData plane = ProceduralMeshes::generatePlane(2.0f, 2.0f, 2, 2);
-    GeometryStreams g = fromMesh(plane, false, false, true);
-    completeGeometry(g, false, false, true);
+    MeshData g{.positions = plane.positions, .uvs = plane.uvs, .indices = plane.indices};
+    completeGeometry(g);
     CHECK(g.positions.size() == plane.positions.size()); // nothing split
     CHECK(g.indices.size() == plane.indices.size());
     for (const glm::vec3& n : g.normals) CHECK(n.y == doctest::Approx(1.0f));
@@ -82,8 +72,8 @@ TEST_CASE("mesh processing: missing normals become flat, CCW normals") {
     // A cube without normals: every face keeps its own 4 vertices and gets
     // the normal of its face.
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-    GeometryStreams c = fromMesh(cube, false, false, true);
-    completeGeometry(c, false, false, true);
+    MeshData c{.positions = cube.positions, .uvs = cube.uvs, .indices = cube.indices};
+    completeGeometry(c);
     CHECK(c.positions.size() == 24);
     for (size_t t = 0; t < c.indices.size(); t += 3) {
         const glm::vec3 p0 = c.positions[c.indices[t]];
@@ -102,8 +92,9 @@ TEST_CASE("mesh processing: MikkTSpace tangents follow the glTF/engine conventio
     for (const MeshData& mesh : {ProceduralMeshes::generateSphere(1.0f, 24, 12),
                                  ProceduralMeshes::generateTorus(1.5f, 0.5f, 32, 16)}) {
         CAPTURE(which++); // 0 = sphere, 1 = torus
-        GeometryStreams g = fromMesh(mesh, true, false, true);
-        completeGeometry(g, true, false, true);
+        MeshData g = mesh;
+        g.tangents.clear();
+        completeGeometry(g);
         CHECK(wrongTangentFrames(g) == 0);
         checkUnitOrthogonal(g);
 
@@ -130,8 +121,20 @@ TEST_CASE("mesh processing: MikkTSpace tangents follow the glTF/engine conventio
 
 TEST_CASE("mesh processing: no UVs gives any orthonormal tangent") {
     const MeshData sphere = ProceduralMeshes::generateSphere(1.0f, 8, 6);
-    GeometryStreams g = fromMesh(sphere, true, false, false);
-    g.uvs.clear();
-    completeGeometry(g, true, false, false);
+    MeshData g{.positions = sphere.positions, .normals = sphere.normals, .indices = sphere.indices};
+    completeGeometry(g);
     checkUnitOrthogonal(g);
+}
+
+TEST_CASE("mesh processing: a completed primitive has every attribute, and colours follow their vertices") {
+    MeshData g{.positions = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}}, .indices = {0, 1, 2, 2, 1, 3}};
+    for (const glm::vec3& p : g.positions) g.colors.emplace_back(p, 1.0f);
+    completeGeometry(g);
+    const size_t count = g.positions.size();
+    CHECK(count == 4);
+    CHECK(g.normals.size() == count);
+    CHECK(g.tangents.size() == count);
+    CHECK(g.uvs == std::vector<glm::vec2>(count, glm::vec2(0.0f)));
+    REQUIRE(g.colors.size() == count);
+    for (size_t v = 0; v < count; ++v) CHECK(g.colors[v] == glm::vec4(g.positions[v], 1.0f));
 }

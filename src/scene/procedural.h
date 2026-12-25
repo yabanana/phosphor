@@ -6,12 +6,14 @@
 
 namespace phosphor {
 
+// A triangle list.  An attribute has one entry per position, or none when the mesh lacks it.
 struct MeshData {
     std::vector<glm::vec3> positions;
     std::vector<glm::vec3> normals;
     std::vector<glm::vec4> tangents; // xyz = tangent direction, w = handedness (+1 or -1)
     std::vector<glm::vec2> uvs;
     std::vector<u32>       indices;
+    std::vector<glm::vec4> colors;   // linear RGBA, multiplies the base colour
 };
 
 // Every generator follows the glTF conventions the whole engine uses:

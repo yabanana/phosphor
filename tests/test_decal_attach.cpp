@@ -374,7 +374,7 @@ TEST_CASE("F16 41 T5: an attached decal becomes an attached row with the slot of
     ECS ecs;
     SceneStore store;
     const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
-    const u32 mesh = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
+    const u32 mesh = scene.uploadMesh(plane);
     GPUMaterial placeholder{};
     placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
     const u32 material = scene.addMaterial(placeholder, MaterialDescription{}, "attach-test", MaterialSupportReport{});
@@ -801,7 +801,7 @@ TEST_CASE("F16 41 T7: a dead, recycled or unslotted instance rejects its decal")
     ECS ecs;
     SceneStore store;
     const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
-    const u32 mesh = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
+    const u32 mesh = scene.uploadMesh(plane);
     GPUMaterial placeholder{};
     placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
     const u32 material = scene.addMaterial(placeholder, MaterialDescription{}, "t7", MaterialSupportReport{});

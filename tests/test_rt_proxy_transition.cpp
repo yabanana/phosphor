@@ -6,6 +6,7 @@
 #include "renderer/gpu_scene.h"
 #include "renderer/scene_store.h"
 #include "scene/ecs.h"
+#include "scene/procedural.h"
 
 using namespace phosphor;
 using Stage = RtProxyTransitionStage;
@@ -18,15 +19,14 @@ struct Fixture {
     RtProxyManifest manifest;
     RtProxyGeometry proxy;
     Fixture() {
-        std::vector<glm::vec3> positions;
-        std::vector<u32> indices;
+        MeshData grid;
         constexpr u32 n = 12;
-        for (u32 y = 0; y <= n; ++y) for (u32 x = 0; x <= n; ++x) positions.emplace_back(x,0,y);
+        for (u32 y = 0; y <= n; ++y) for (u32 x = 0; x <= n; ++x) grid.positions.emplace_back(x,0,y);
         for (u32 y = 0; y < n; ++y) for (u32 x = 0; x < n; ++x) {
             const u32 a = y*(n+1)+x, b=a+1, c=a+n+1, d=c+1;
-            indices.insert(indices.end(),{a,c,b,b,c,d});
+            grid.indices.insert(grid.indices.end(),{a,c,b,b,c,d});
         }
-        scene.uploadMesh(positions, {}, {}, {}, indices);
+        scene.uploadMesh(grid);
         auto material = GPUMaterial{};
         material.baseColor[3] = 1;
         material.baseColorTex = material.normalTex = material.metallicRoughnessTex =

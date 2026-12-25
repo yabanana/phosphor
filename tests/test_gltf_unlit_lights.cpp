@@ -425,7 +425,7 @@ TEST_CASE("tangent frames: degenerate tangents are repaired on anisotropic primi
 }
 
 TEST_CASE("tangent frames: repairTangentFrames unit behaviour") {
-    GeometryStreams g;
+    MeshData g;
     g.normals  = {{0, 0, 1}, {0, 1, 0}, {0, 0, 1}, {0, 0, 1}};
     g.tangents = {{0, 0, 0, 1}, {0, 5, 0, -1}, {1, 0, 0, 1}, {std::nanf(""), 0, 0, 1}};
     CHECK_FALSE(tangentFrameUsable(g.normals[0], g.tangents[0]));

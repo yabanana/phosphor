@@ -310,7 +310,7 @@ TEST_CASE("ecs: destroyEntity records removals in every array, endFrame clears t
 TEST_CASE("ecs: a full scene extraction pass marks nothing (static scene = zero changes)") {
     GpuScene scene;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-    const MeshHandle mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+    const MeshHandle mesh = scene.uploadMesh(cube);
     scene.addMaterial(GPUMaterial{});
 
     ECS ecs;
