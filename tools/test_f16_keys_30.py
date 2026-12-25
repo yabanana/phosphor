@@ -199,7 +199,7 @@ class Backend(Env):
         self.commands = []
 
     def fake(self, gate, control):
-        def backend(command, log, timeout):
+        def backend(command, log, timeout, env=None):
             self.commands.append(list(command))
             cases, code = gate if command[1] == "-u" else control
             if cases is not None:

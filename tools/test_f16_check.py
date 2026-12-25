@@ -525,29 +525,25 @@ class Runs(Env):
             (folder / "engine.log").write_text("\n".join(allowed + [bad]) + "\n")
             self.assertEqual(len(f16_check.validation_problems(folder, None)), 1, bad)
 
-    def test_a_capture_frame_inside_the_warm_up_is_not_measured(self):
-        measured = f16_check.capture_frame_measured
-        self.assertTrue(measured(["x", "--warmup", "0", "--capture-linear-frame", "7"]))
-        self.assertTrue(measured(["x", "--capture-linear-frame", "7"]))
-        self.assertTrue(measured(["x", "--warmup", "120", "--capture-linear-frame", "120"]))
-        self.assertFalse(measured(["x", "--warmup", "120", "--capture-linear-frame", "119"]))
-        self.assertFalse(measured(["x", "--warmup", "0"]))
+    def test_the_measured_window_decides_only_when_it_holds_every_judged_frame(self):
         report = {"pipelines": {"fallbackDraws": 8, "measured": {"fallbackDraws": 0}}}
         log = "PIPELINES requests 3 | fallbacks 0 (draws 8)\n"
-        self.assertEqual(f16_check.captured_fallback_draws(log, report, True), 0)
-        self.assertEqual(f16_check.captured_fallback_draws(log, report, False), 8)  # control: outside the window the log total
+        for options, draws in ((["--warmup", "0", "--capture-linear-frame", "7"], 0), (["--capture-linear-frame", "7"], 0),
+                               (["--warmup", "120", "--capture-linear-frame", "120"], 0), (["--warmup", "0"], 0),
+                               (["--warmup", "120", "--capture-linear-frame", "119"], 8), (["--warmup", "120"], 8)):
+            self.assertEqual(f16_check.process_fallback_draws(log, report, ["x", *options]), draws, options)
+        self.assertEqual(f16_check.process_fallback_draws(log, None, ["x"]), 8)  # no report: the start-up total
+        self.assertIsNone(f16_check.process_fallback_draws("nothing\n", None, ["x"]))
 
     def test_a_fallback_draw_in_a_captured_frame_inside_the_warm_up_fails(self):
-        """Closure attempt 7 (WP EXCL, task 2), failing first.  `particles-pool-late@async-compile` captures frame 7 inside a warm-up of 128 and
-        omits --pipeline-sync.  The WP STEPS rule judged it on the measured window (frames >= 128), so a fallback draw IN frame 7 passed: the
-        engine waits for the final pipelines only before a --capture frame and a linear capture of signal >= 6, not before an hdr capture.
-        The report's pipelines.lastFallbackFrame (src/pipeline/pipeline_registry.h) judges the captured frames."""
+        """A run that captures frame 7 inside a warm-up of 128 and omits --pipeline-sync.  Its measured window (frames >= 128) does not hold the
+        captured frame: the engine waits for the final pipelines only before a --capture frame and a linear capture of signal >= 6, not before
+        an hdr capture.  The report's pipelines.lastFallbackFrame (src/pipeline/pipeline_registry.h) judges the captured frames."""
         late = ["x", "--warmup", "128", "--capture-linear", "e.pfm", "--capture-linear-frame", "7", "--export-reference", "s",
                 "--export-reference-frame", "7"]
         log = "PIPELINES requests 3 | fallbacks 0 (draws 8)\n"
         injected = {"pipelines": {"fallbackDraws": 8, "lastFallbackFrame": 7, "measured": {"fallbackDraws": 0}}}
-        self.assertEqual(f16_check.captured_fallback_draws(log, injected, True), 0)  # the WP STEPS rule accepted the injected draw
-        self.assertEqual(f16_check.process_fallback_draws(log, injected, late), 8)  # now it fails
+        self.assertEqual(f16_check.process_fallback_draws(log, injected, late), 8)
         first_frame_only = {"pipelines": {"fallbackDraws": 8, "lastFallbackFrame": 0, "measured": {"fallbackDraws": 0}}}
         self.assertEqual(f16_check.process_fallback_draws(log, first_frame_only, late), 0)  # the F3 first-frame draws precede the capture
         self.assertEqual(f16_check.process_fallback_draws(log, {"pipelines": {"fallbackDraws": 8, "lastFallbackFrame": 6}}, late), 0)
@@ -564,7 +560,7 @@ class Runs(Env):
             folder.mkdir()
             (folder / "engine.log").write_text(log)
             (folder / "report.json").write_text(json.dumps(report))
-            self.assertEqual(len(f16_check.capture_problems("k", spec, folder, status, command=late)), problems)
+            self.assertEqual(len(f16_check.capture_problems(spec, folder, status, late)), problems)
 
     def test_the_judged_start_is_the_first_judged_frame_or_the_warm_up(self):
         first = f16_check.first_judged_frame
@@ -582,8 +578,6 @@ class Runs(Env):
         # history: a key judged on its measured window before is never judged on fewer frames (warm-up 0, capture frame 7)
         plain = ["x", "--warmup", "0", "--capture-linear", "e", "--capture-linear-frame", "7"]
         self.assertEqual(f16_check.process_fallback_draws(log, {"pipelines": {"fallbackDraws": 8, "lastFallbackFrame": 3}}, plain), 8)
-        self.assertTrue(f16_check.capture_window_measured(["x", "--warmup", "120", "--capture-linear-frame", "120"]))
-        self.assertFalse(f16_check.capture_window_measured(["x", "--warmup", "120", "--capture-linear-frame", "119"]))
 
     def test_a_capture_without_a_pipeline_summary_exits_6(self):
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(log="nothing\n")), 6)
@@ -784,7 +778,7 @@ class Scripts(Env):
         self.recorded = []
 
     def backend(self, gate, control, summary=True):
-        def fake(command, log, timeout):
+        def fake(command, log, timeout, env=None):
             self.recorded.append(list(command))
             if summary:  # the summary JSON the script writes in the directory it is given (item 18)
                 pathlib.Path(command[3]).mkdir(parents=True, exist_ok=True)
@@ -835,7 +829,7 @@ class Forwarding(Env):
         self.recorded = []
 
     def backend(self, start_renderer=True, effective="apple9"):
-        def fake(command, log, timeout):
+        def fake(command, log, timeout, env=None):
             self.recorded.append(list(command))
             folder = pathlib.Path(command[3])
             folder.mkdir(parents=True, exist_ok=True)

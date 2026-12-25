@@ -325,19 +325,24 @@ def option_groups(tokens):
     return groups
 
 
+def option_span(command, option):
+    """(start, end) of `option` and its values in a command that has it."""
+    start = command.index(option)
+    end = start + 1
+    while end < len(command) and not command[end].startswith("--"):
+        end += 1
+    return start, end
+
+
 def replace_options(command, tokens):
     """An option of `tokens` already in `command` has its values replaced (no duplicate); a new one goes before --capture-linear."""
     command = list(command)
     for option, values in option_groups(tokens):
         if option in command:
-            start = command.index(option)
-            end = start + 1
-            while end < len(command) and not command[end].startswith("--"):
-                end += 1
-            command[start + 1:end] = values
+            start, end = option_span(command, option)
         else:
-            at = command.index("--capture-linear") if "--capture-linear" in command else len(command)
-            command[at:at] = [option, *values]
+            start = end = command.index("--capture-linear") if "--capture-linear" in command else len(command)
+        command[start:end] = [option, *values]
     return command
 
 
@@ -367,10 +372,7 @@ def capture_command(binary, spec, folder, variant=None, signal=None, family=None
         command = replace_options(command, tokens)
     for option in spec.get("omit", []):  # the omitted options go with their values, whether or not the key has extras
         if option in command:
-            start = command.index(option)
-            end = start + 1
-            while end < len(command) and not command[end].startswith("--"):
-                end += 1
+            start, end = option_span(command, option)
             del command[start:end]
     if family == "apple9":
         command += ["--force-family", "apple9"]
@@ -519,7 +521,7 @@ def family_problems(folder, family, processes):
 
 def run_backend(command, log, timeout, env=None):
     """One backend process (a `script` or `ctest` key); returns its exit status (tests replace this).  `env` is added to the inherited
-    environment (VALIDATE_ENV under --validate; the runner passes it only then).
+    environment.
 
     The backend leads its own process group and a timeout kills the whole group before the GPU lock is released: a
     script key is `zsh` exec'ing `uv`, whose python child starts the renderer processes, so killing only the direct
@@ -558,11 +560,10 @@ def _command_count(command, option):
     return None
 
 
-def capture_frame_measured(command):
-    """True when the capture frame (--capture-linear-frame) is not before the warm-up (--warmup, default 0): the report's
-    `pipelines.measured` counters, which start after the warm-up, then cover the captured frame."""
-    capture = _command_count(command, "--capture-linear-frame")
-    return capture is not None and capture >= (_command_count(command, "--warmup") or 0)
+def command_frames(command):
+    """The `--frames` value of a capture command (FRAMES when it has none)."""
+    frames = _command_count(command, "--frames")
+    return FRAMES if frames is None else frames
 
 
 CAPTURE_FRAME_OPTIONS = (("--capture-linear", "--capture-linear-frame"), ("--export-reference", "--export-reference-frame"))
@@ -593,50 +594,24 @@ def first_judged_frame(command, report=None):
     return min(frames) if frames else 0
 
 
-def capture_window_measured(command, report=None):
-    """True when the report's measured window (the frames from --warmup on, `pipelines.measured`) holds every judged frame
-    (first_judged_frame).  Closure attempt 7 (WP EXCL, task 2) replaces the WP STEPS branch (a capture inside the warm-up of a command
-    without --pipeline-sync judged on the measured window): that branch left the captured frame itself unjudged, and the engine waits
-    for the final pipelines only before a --capture frame and a linear capture of signal >= 6 (src/app/engine.cpp, waitAllFinal), not
-    before an hdr linear capture, so a fallback draw in a captured frame inside the warm-up passed it."""
-    return first_judged_frame(command, report) >= (_command_count(command, "--warmup") or 0)
-
-
-def process_fallback_draws(log_text, report, command=()):
-    """The fallback draws that can reach the evidence of one renderer process (closure attempt 7, WP EXCL, task 2): with the report's
-    `pipelines.lastFallbackFrame` (the frame of the last fallback draw, src/pipeline/pipeline_registry.h) none when it lies before the
-    judged start, else the measured window when it holds every judged frame, else the start-up total (captured_fallback_draws).  The
-    judged start is the first judged frame (first_judged_frame) or the warm-up, whichever comes first: a frame before a captured one can
-    reach it through history, and no command is judged on fewer frames than by the measured window it was judged on before.  Without a
-    command (a canned result) the start-up total, as before."""
-    if not command:
-        return fallback_draws(log_text)
+def process_fallback_draws(log_text, report, command):
+    """The fallback draws that can reach the evidence of one renderer process.  The PIPELINES summary line counts from start-up: a run
+    without --pipeline-sync draws its first frames with the generic pipelines, image-identical by design, while the specialised ones are
+    published.  The frames that count start at the first judged frame (first_judged_frame) or at the warm-up, whichever comes first: a
+    frame before a captured one can reach it through history.  The report's `pipelines.lastFallbackFrame` decides when its total agrees
+    with the log's: no draw counts when the last one lies before that start, else all of them do.  Without it the report's measured
+    window (the frames from --warmup on) decides when it holds every judged frame, else the start-up total."""
+    total = fallback_draws(log_text)
+    pipelines = (report or {}).get("pipelines") or {}
     warmup = _command_count(command, "--warmup") or 0
     first = first_judged_frame(command, report)
-    return captured_fallback_draws(log_text, report, first >= warmup, first_frame=min(first, warmup))
-
-
-def captured_fallback_draws(log_text, report, measured_capture, first_frame=None):
-    """Fallback draws that can reach the captured image (battery attempt 4, 2026-12-04).  The PIPELINES summary line counts from
-    start-up: a key that omits --pipeline-sync draws its first frame with the generic forward pipeline while the specialised variants
-    are published (F3, image-identical by design), so that total condemned every late / async-compile capture although the frames
-    it judges drew none.  `first_frame` (closure attempt 7, WP EXCL): the first judged frame; when the report carries
-    `pipelines.lastFallbackFrame` and its `fallbackDraws` equals the log total, the count is 0 when no draw used a fallback or the last
-    one lies before `first_frame`, else that total (a fallback draw in a judged frame).  Otherwise, when the judged frames lie in the
-    measured window (`measured_capture`), the report's `pipelines.measured.fallbackDraws`; otherwise, or when the report lacks it, the
-    start-up total as before."""
-    pipelines = (report or {}).get("pipelines") or {}
-    if first_frame is not None and "lastFallbackFrame" in pipelines:
-        total, last = pipelines.get("fallbackDraws"), pipelines.get("lastFallbackFrame")
-        if type(total) is int and total >= 0 and total == fallback_draws(log_text):
-            if total == 0 or (type(last) is int and 0 <= last < first_frame):
-                return 0
-            return total
-    if measured_capture:
-        measured = (pipelines.get("measured") or {}).get("fallbackDraws")
-        if type(measured) is int and measured >= 0:
-            return measured
-    return fallback_draws(log_text)
+    if "lastFallbackFrame" in pipelines and type(pipelines.get("fallbackDraws")) is int and pipelines["fallbackDraws"] == total:
+        last = pipelines["lastFallbackFrame"]
+        return 0 if type(last) is int and 0 <= last < min(first, warmup) else total
+    measured = (pipelines.get("measured") or {}).get("fallbackDraws")
+    if first >= warmup and type(measured) is int and measured >= 0:
+        return measured
+    return total
 
 
 def read_report(folder):
@@ -740,21 +715,8 @@ def validation_problems(folder, variant, text=None):
     return [f"{found['unmatched_count']} Metal validation or unexpected log message(s), first: {found['unmatched_sample'][0][:120]}"]
 
 
-def command_frames(command):
-    """The `--frames` value of a capture command (FRAMES when it has none)."""
-    if "--frames" in command:
-        at = command.index("--frames") + 1
-        if at < len(command) and command[at].isdigit():
-            return int(command[at])
-    return FRAMES
-
-
-def capture_problems(name, spec, folder, status, variant=None, family=None, validate=False, frames=FRAMES, measured_capture=False,
-                     command=(), order_shortfall=True):
+def capture_problems(spec, folder, status, command, variant=None, family=None, validate=False, order_shortfall=True):
     """Process-level evidence of one capture: exit, fallback draws, forced overflow, bench-scene presence, effective family.
-    `frames`: the `--frames` of the command (the forced-overflow check compares `meshlets.overflow_frames` to it);
-    `command` (closure attempt 7, WP EXCL): the capture command, whose judged frames decide the fallback draws (process_fallback_draws);
-    without it `measured_capture` (the capture frame is not before the warm-up), see captured_fallback_draws.
     `order_shortfall` False (binary_reports_order_shortfall: a binary built before the key existed): the key is not required; a value
     the report does carry is still judged."""
     folder = pathlib.Path(folder)
@@ -766,13 +728,13 @@ def capture_problems(name, spec, folder, status, variant=None, family=None, vali
     # (the order ICB ran), not only in --variant overflow.
     required = order_shortfall and (variant == "overflow" or reported_overflow_frames(report) > 0)
     if variant == "overflow":
-        problems += overflow_problems(status.get("returncode"), text, report, frames=frames)
+        problems += overflow_problems(status.get("returncode"), text, report, frames=command_frames(command))
         problems += [p for p in order_shortfall_problems(report, required=required) if p not in problems]
     else:
         problems += order_shortfall_problems(report, required=required)
         if not status.get("passed"):
             problems.append(f"capture failed: {status.get('failures')}")
-    draws = process_fallback_draws(text, report, command) if command else captured_fallback_draws(text, report, measured_capture)
+    draws = process_fallback_draws(text, report, command)
     if draws is None or draws > 0:
         problems.append(f"capture served fallback pipelines (fallback draws {draws}); its image is not the engine's")
     if family == "apple9" and "apple9" not in str(((report or {}).get("hardware") or {}).get("effective_capabilities", "")).lower():
@@ -826,25 +788,36 @@ def run_captures(registry, names, args, out, binary, suffix):
                 gpu_lock.require_idle()
                 spec, folder = registry.keys[n], key_dir(out, n, suffix)
                 folder.mkdir(parents=True, exist_ok=True)
+                result = None
                 if spec["kind"] == "script":
-                    run_script(spec, n, folder, binary, args.timeout, forward, family, env,
-                               metalfx_defect=bool(getattr(args, "metalfx_defect_allowlist", False)))
-                    continue
-                if spec["kind"] == "ctest":
-                    run_ctest(spec, n, folder, binary, args.timeout)
-                    continue
-                if spec.get("self_check"):
-                    run_self_check(spec, n, folder, binary, args.timeout, env, tokens, family, validate)
-                    continue
-                command = capture_command(binary, spec, folder, variant, args.signal, family, extras)
-                status = capture(command, folder / "engine.log", args.timeout, 1 if variant == "overflow" else 0, env)
-                problems = capture_problems(n, spec, folder, status, variant, family, validate, frames=command_frames(command),
-                                            command=command, order_shortfall=order_shortfall)
+                    result, problems = run_script(spec, n, folder, binary, args.timeout, forward, family, env,
+                                                  metalfx_defect=bool(getattr(args, "metalfx_defect_allowlist", False)))
+                elif spec["kind"] == "ctest":
+                    result, problems = run_ctest(spec, n, folder, binary, args.timeout), []
+                elif spec.get("self_check"):
+                    result, problems = run_self_check(spec, n, folder, binary, args.timeout, env, tokens, family)
+                else:
+                    command = capture_command(binary, spec, folder, variant, args.signal, family, extras)
+                    status = capture(command, folder / "engine.log", args.timeout, 1 if variant == "overflow" else 0, env)
+                    problems = capture_problems(spec, folder, status, command, variant, family, validate, order_shortfall)
+                if result is not None:
+                    (folder / "script-result.json").write_text(json.dumps(result, indent=2) + "\n")
                 if problems:
                     raise CaptureFailed(f"{n}: {'; '.join(problems)}")
     finally:
         if forward is not None:
             forward.close()
+
+
+def run_gate_and_controls(spec, folder, outcome):
+    """The exits of a backend key: `outcome(control, directory)` of the gate run (control None) in the key folder, then of every control in
+    its `control-<name>` directory.  0 = gate met, 1 = gate failed; an invalid run raises, and then nothing is recorded for the key."""
+    result = {"exit": outcome(None, folder), "controls": {}}
+    for control in spec["controls"]:
+        directory = folder / f"control-{control}"
+        directory.mkdir(parents=True, exist_ok=True)
+        result["controls"][control] = outcome(control, directory)
+    return result
 
 
 def script_rig(name, spec):
@@ -972,66 +945,64 @@ def metalfx_defect_filter(text):
 
 
 def run_script(spec, name, folder, binary, timeout, forward=None, family=None, env=None, metalfx_defect=False):
-    """`zsh <script> <binary> <folder> <rig> [--control NAME]`: the gate run, then one run per control (which must fail).  With
-    --family / --extra / --validate the backend is given the ForwardedBinary's wrapper instead of the binary (closure attempt 7,
-    WP EXCL); the renderer processes it started and the forwarded tokens are recorded in script-result.json, and under --family
-    apple9 a run in which no renderer process went through the wrapper, or a report that is not effective apple9, is invalid
-    (family_problems).  Under --validate (`env` = VALIDATE_ENV, decision 2) every backend run gets `env`, the validation modes of
-    the renderer processes are recorded, and the gate run must be a clean validated run (backend_validation_problems); a control
-    run's messages are counted in script-result.json (a control is meant to fail its gate, not to be judged)."""
+    """(script-result.json, problems) of `zsh <script> <binary> <folder> <rig> [--control NAME]`, the gate run and one run per control.
+    With --family / --extra / --validate the backend is given the ForwardedBinary's wrapper instead of the binary; the renderer processes
+    it started and the forwarded tokens are recorded, and under --family apple9 a run in which no renderer process went through the
+    wrapper, or a report that is not effective apple9, is invalid (family_problems).  Under --validate (`env` = VALIDATE_ENV) every
+    backend run gets `env`, the validation modes of the renderer processes are recorded, and the gate run must be a clean validated run
+    (backend_validation_problems); a control run's messages are only counted (a control is meant to fail its gate, not to be judged)."""
     rig = script_rig(name, spec)
     if not spec.get("script") or not rig:
         raise RegistryError(f"script key {name!r} has no script or no rig (set `rig` or name it `{name}/rig=NAME`)")
-    script = str(REPO / spec["script"])
-    given = str(forward.path) if forward is not None else str(binary)
+    given = str(forward.path if forward is not None else binary)
     before = forward.processes() if forward is not None else 0
-    validating = forward is not None and forward.validate
-    asynchronous = validating and spec.get("async") is True   # decision D1: an async-readiness rig, judged on validation only
-    backend_env = {"env": {**env, FORWARD_SYNC_ENV: "0" if asynchronous else "1", **(METALFX_MARKERS_ENV if metalfx_defect else {})}} \
-        if validating and env else {}
-    if validating:
+    asynchronous = env is not None and spec.get("async") is True   # an async-readiness rig: under --validate only the validation is judged
+    validation = {}
+    if env is not None:
+        env = {**env, FORWARD_SYNC_ENV: "0" if asynchronous else "1", **(METALFX_MARKERS_ENV if metalfx_defect else {})}
         forward.take_stderr(wait_s=0)  # nothing left from an earlier key
-    result = {"exit": run_backend(["zsh", script, given, str(folder), rig], folder / "backend.log", timeout, **backend_env), "controls": {}}
-    validation = []
-    if validating:
-        modes = forward.modes(before)
+
+    def validate_run(control, directory, start):
+        modes = forward.modes(start)
         text, unfinished = forward.take_stderr()
-        defect = {} if metalfx_defect else None
-        validation = backend_validation_problems(folder, modes, text, unfinished, defect)
-        result["validation"] = {"modes": modes, "problems": validation, "controls": {}, **({"metalfx_defect": defect} if metalfx_defect else {})}
-    if result["exit"] not in (0, 1):
-        raise CaptureFailed(f"{name}: backend exit {result['exit']} is an invalid run")
-    if result["exit"] == 0:  # `summary.json` is the summary the script writes in the directory it is given
-        try:
-            json.loads((folder / "summary.json").read_text())
-        except (OSError, ValueError) as error:
-            raise CaptureFailed(f"{name}: backend exit 0 without a readable summary.json ({error}): an invalid run") from error
-    for control in spec["controls"]:
-        control_dir = folder / f"control-{control}"
-        control_dir.mkdir(parents=True, exist_ok=True)
-        start = forward.processes() if validating else 0
-        code = run_backend(["zsh", script, given, str(control_dir), rig, "--control", control], control_dir / "backend.log", timeout,
-                           **backend_env)
-        if validating:
-            text, _ = forward.take_stderr()
-            defect = {}
+        defect = {}
+        if control is None:
+            validation.update(modes=modes, problems=backend_validation_problems(directory, modes, text, unfinished,
+                                                                                defect if metalfx_defect else None), controls={})
+            record = validation
+        else:
             if metalfx_defect:
-                text, counts = metalfx_defect_filter(text)
-                defect = {"metalfx_defect": {"counts": counts}}
-            result["validation"]["controls"][control] = {"modes": forward.modes(start), "messages": len(validation_problems(control_dir, None, text)),
-                                                         **defect}
+                text, defect["counts"] = metalfx_defect_filter(text)
+            record = validation["controls"][control] = {"modes": modes, "messages": len(validation_problems(directory, None, text))}
+        if metalfx_defect:
+            record["metalfx_defect"] = defect
+
+    def outcome(control, directory):
+        start = forward.processes() if env is not None else 0
+        code = run_backend(["zsh", str(REPO / spec["script"]), given, str(directory), rig, *(["--control", control] if control else [])],
+                           directory / "backend.log", timeout, env)
+        if env is not None:
+            validate_run(control, directory, start)
         if code not in (0, 1):
-            raise CaptureFailed(f"{name}: backend control {control} exit {code} is an invalid run")
-        result["controls"][control] = code
+            raise CaptureFailed(f"{name}: backend {f'control {control} ' if control else ''}exit {code} is an invalid run")
+        if code == 0 and control is None:  # `summary.json` is the summary the script writes in the directory it is given
+            try:
+                json.loads((directory / "summary.json").read_text())
+            except (OSError, ValueError) as error:
+                raise CaptureFailed(f"{name}: backend exit 0 without a readable summary.json ({error}): an invalid run") from error
+        return code
+
+    result = run_gate_and_controls(spec, folder, outcome)
+    if validation:
+        result["validation"] = validation
+    problems = []
     if forward is not None:
-        result["forward"] = {"tokens": forward.tokens, "renderer_processes": forward.processes() - before}
+        processes = forward.processes() - before
+        result["forward"] = {"tokens": forward.tokens, "renderer_processes": processes}
+        problems = family_problems(folder, family, processes)
     if asynchronous:
         result["judged"] = "validation-only"   # eval_backend: the backend's own verdict and the controls' are recorded, not judged
-    (folder / "script-result.json").write_text(json.dumps(result, indent=2) + "\n")
-    problems = family_problems(folder, family, result["forward"]["renderer_processes"]) if forward is not None else []
-    problems += validation
-    if problems:
-        raise CaptureFailed(f"{name}: {'; '.join(problems)}")
+    return result, problems + validation.get("problems", [])
 
 
 def self_check_outcome(code, text, line):
@@ -1044,51 +1015,38 @@ def self_check_outcome(code, text, line):
     return None
 
 
-def validation_env(command):
-    """The --validate environment of one renderer command: API + shader validation, RT kernels included (decision D1, 2026-12-06: the
-    earlier API-layer-only rule for a command that runs an RT kernel is lifted)."""
-    return VALIDATE_ENV
-
-
 def validation_command(command):
     """Decision D1: a shader-validated renderer command carries --pipeline-sync (and VALIDATE_ARGS, which the tokens already add)."""
     return command if "--pipeline-sync" in command else [*command, "--pipeline-sync"]
 
 
-def run_self_check(spec, name, folder, binary, timeout, env=None, tokens=(), family=None, validate=False):
-    """The engine run named by the key (no linear capture): the gate run, then one run per control with its extra arguments (it must
-    FAIL).  `self_check` = {"args": [...], "line": "<prefix of the PASS/FAIL line>", "control_args": {control: [...]}}.  The
-    --family / --extra / --validate tokens (forwarded_tokens) end every command line (closure attempt 7, WP EXCL).  Under --validate
-    (decision 2, refined by D1) every command runs under API + shader validation with --pipeline-sync (validation_env,
-    validation_command), and the gate run's log must hold no message outside the shared allowlist (validation_problems)."""
+def run_self_check(spec, name, folder, binary, timeout, env=None, tokens=(), family=None):
+    """(script-result.json, problems) of the engine run named by the key (no linear capture) and of one run per control with its extra
+    arguments (it must FAIL).  `self_check` = {"args": [...], "line": "<prefix of the PASS/FAIL line>", "control_args": {control: [...]}}.
+    The --family / --extra / --validate tokens (forwarded_tokens) end every command line.  Under --validate (`env` = VALIDATE_ENV) every
+    command carries --pipeline-sync (validation_command), and the gate run's log must hold no message outside the shared allowlist
+    (validation_problems)."""
     check = spec["self_check"]
     if not check.get("args") or not check.get("line"):
         raise RegistryError(f"self-check key {name!r} needs self_check args and line")
-    result = {"exit": None, "controls": {}}
-    runs = [(None, folder, [])] + [(c, folder / f"control-{c}", check.get("control_args", {}).get(c)) for c in spec["controls"]]
     validation = []
-    for control, directory, extra in runs:
+
+    def outcome(control, directory):
+        extra = check.get("control_args", {}).get(control) if control else []
         if extra is None:
             raise RegistryError(f"self-check key {name!r} has no control_args for control {control!r}")
-        directory.mkdir(parents=True, exist_ok=True)
         command = [str(binary), *check["args"], *extra, *tokens]
-        command = validation_command(command) if validate else command
-        status = capture(command, directory / "engine.log", timeout, 0, validation_env(command) if validate else env)
-        text = (directory / "engine.log").read_text(errors="replace")
-        if validate and control is None:
-            validation = validation_problems(directory, None)
-        outcome = self_check_outcome(status.get("returncode"), text, check["line"])
-        if outcome is None:
+        status = capture(validation_command(command) if env else command, directory / "engine.log", timeout, 0, env)
+        if env and control is None:
+            validation.extend(validation_problems(directory, None))
+        code = self_check_outcome(status.get("returncode"), (directory / "engine.log").read_text(errors="replace"), check["line"])
+        if code is None:
             raise CaptureFailed(f"{name}: {'control ' + control if control else 'gate'} run is invalid (exit {status.get('returncode')}, "
                                 f"no `{check['line']} ... | PASS|FAIL` line to match)")
-        if control is None:
-            result["exit"] = outcome
-        else:
-            result["controls"][control] = outcome
-    (folder / "script-result.json").write_text(json.dumps(result, indent=2) + "\n")
-    problems = family_problems(folder, family, len(runs)) + validation
-    if problems:
-        raise CaptureFailed(f"{name}: {'; '.join(problems)}")
+        return code
+
+    result = run_gate_and_controls(spec, folder, outcome)
+    return result, family_problems(folder, family, 1 + len(result["controls"])) + validation
 
 
 # ticket 30 (brief 30b): the control runs of a ctest key and the validity of every ctest run
@@ -1124,31 +1082,24 @@ def ctest_outcome(junit, test, code):
 
 
 def run_ctest(spec, name, folder, binary, timeout):
-    """The gate run of a ctest key without CTEST_CONTROL_ENV, then one run per control with CTEST_CONTROL_ENV=<control> in
-    `<folder>/control-<control>` (the test reads the variable and must FAIL): `ctest --test-dir <binary's directory> -R ^<ctest>$
-    --output-on-failure --output-junit <dir>/ctest.xml` through `env`, so run_backend keeps its signature.  Records the outcome of each
-    run (0 met / 1 failed, `ctest_outcome`) in script-result.json, as run_script does; an invalid run raises CaptureFailed."""
+    """script-result.json of a ctest key: the gate run without CTEST_CONTROL_ENV, then one run per control with CTEST_CONTROL_ENV=<control>
+    (the test reads the variable and must FAIL), each `ctest --test-dir <binary's directory> -R ^<ctest>$ --output-on-failure
+    --output-junit <dir>/ctest.xml` judged by ctest_outcome."""
     if not spec.get("ctest"):
         raise RegistryError(f"ctest key {name!r} has no `ctest` test name")
-    folder = pathlib.Path(folder)
-    result = {"exit": None, "controls": {}}
-    for control in [None, *spec["controls"]]:
-        directory = folder if control is None else folder / f"control-{control}"
-        directory.mkdir(parents=True, exist_ok=True)
-        environment = ["env", "-u", CTEST_CONTROL_ENV] if control is None else ["env", f"{CTEST_CONTROL_ENV}={control}"]
+
+    def outcome(control, directory):
+        environment = ["env", f"{CTEST_CONTROL_ENV}={control}"] if control else ["env", "-u", CTEST_CONTROL_ENV]
         junit = directory / "ctest.xml"
         code = run_backend([*environment, "ctest", "--test-dir", str(pathlib.Path(binary).parent), "-R", f"^{spec['ctest']}$",
                             "--output-on-failure", "--output-junit", str(junit)], directory / "ctest.log", timeout)
-        outcome = ctest_outcome(junit, spec["ctest"], code)
-        if outcome is None:
-            which = "gate" if control is None else f"control {control}"
-            raise CaptureFailed(f"{name}: {which} ctest run is invalid (ctest exit {code}; {junit} must hold exactly one run of "
-                                f"{spec['ctest']})")
-        if control is None:
-            result["exit"] = outcome
-        else:
-            result["controls"][control] = outcome
-    (folder / "script-result.json").write_text(json.dumps(result, indent=2) + "\n")
+        met = ctest_outcome(junit, spec["ctest"], code)
+        if met is None:
+            raise CaptureFailed(f"{name}: {f'control {control}' if control else 'gate'} ctest run is invalid (ctest exit {code}; {junit} "
+                                f"must hold exactly one run of {spec['ctest']})")
+        return met
+
+    return run_gate_and_controls(spec, folder, outcome)
 
 
 # --- evaluation ---------------------------------------------------------------------------------------------------------------

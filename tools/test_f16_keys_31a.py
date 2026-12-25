@@ -162,7 +162,7 @@ class Commands(Env):
         self.assertIn("--pipeline-sync", counts)
         # closure attempt 7 (WP EXCL): the held-frame key captures its last frame (599), in its measured window
         self.assertEqual(async_compile, [("599" if t == "7" else t) for t in counts if t != "--pipeline-sync"])
-        self.assertTrue(f16_check.capture_window_measured(async_compile))
+        self.assertGreaterEqual(f16_check.first_judged_frame(async_compile), int(async_compile[async_compile.index("--warmup") + 1]))
 
     def test_omit_also_applies_to_a_key_without_extras_and_removes_the_values_of_the_option(self):
         spec = dict(self.registry.keys["particles-pool@counts"], extra=[], omit=["--resolution", "--no-ui"])
@@ -202,8 +202,8 @@ class Frames(Env):
         (folder / "engine.log").write_text(OVERFLOW_LOG)
         (folder / "report.json").write_text(json.dumps(folder_report))
         spec = self.registry.keys["particles-pool@counts"]
-        return f16_check.capture_problems("particles-pool@counts", spec, folder, {"returncode": 1, "passed": False, "failures": []}, variant,
-                                          frames=frames)
+        return f16_check.capture_problems(spec, folder, {"returncode": 1, "passed": False, "failures": []}, ["phosphor", "--frames", str(frames)],
+                                          variant)
 
     def test_the_frames_of_a_command(self):
         self.assertEqual(f16_check.command_frames(LITERALS["particles-pool@counts"]), 600)
