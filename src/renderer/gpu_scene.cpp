@@ -18,10 +18,12 @@ MeshHandle GpuScene::uploadMesh(const MeshData& mesh) {
     assert(indices.size() % 3 == 0);
 
     const size_t vertexCount = positions.size();
-    const bool hasNormals  = normals.size() == vertexCount;
-    const bool hasTangents = tangents.size() == vertexCount;
-    const bool hasUVs      = uvs.size() == vertexCount;
-    const bool hasColors   = colors.size() == vertexCount;
+    const auto has = [&](const auto& attribute) {
+        if (!attribute.empty() && attribute.size() != vertexCount)
+            throw std::invalid_argument("GpuScene::uploadMesh: an attribute needs one entry per position, or none");
+        return !attribute.empty();
+    };
+    const bool hasNormals = has(normals), hasTangents = has(tangents), hasUVs = has(uvs), hasColors = has(colors);
 
     const u32 vertexOffset        = static_cast<u32>(vertices_.size());
     const u32 indexOffset         = static_cast<u32>(indices_.size());

@@ -58,6 +58,42 @@ TEST_CASE("uploadMesh records per-mesh offsets into the global arrays") {
     CHECK(scene.indices().size() == cube.indices.size() + sphere.indices.size());
 }
 
+TEST_CASE("uploadMesh stores the attributes a mesh has, fills in the others and refuses one of another length") {
+    const MeshData whole{.positions = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}},
+                         .normals   = {{0, 0, 1}, {0, 0, 1}, {1, 0, 0}},
+                         .tangents  = {{1, 0, 0, -1}, {1, 0, 0, -1}, {0, 1, 0, -1}},
+                         .uvs       = {{0, 1}, {1, 1}, {0, 0.5f}},
+                         .indices   = {0, 1, 2},
+                         .colors    = {{1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1}}};
+    GpuScene scene;
+    scene.uploadMesh(whole);
+    scene.uploadMesh({.positions = whole.positions, .indices = whole.indices});
+    REQUIRE(scene.vertices().size() == 6);
+    REQUIRE(scene.vertexColors().size() == 6);
+    for (size_t i = 0; i < 6; ++i) {
+        CAPTURE(i);
+        const bool given = i < 3;
+        const GPUVertex& v = scene.vertices()[i];
+        CHECK(glm::vec3(v.px, v.py, v.pz) == whole.positions[i % 3]);
+        CHECK(glm::vec3(v.nx, v.ny, v.nz) == (given ? whole.normals[i] : glm::vec3(0, 1, 0)));
+        CHECK(glm::vec4(v.tx, v.ty, v.tz, v.tw) == (given ? whole.tangents[i] : glm::vec4(1, 0, 0, 1)));
+        CHECK(glm::vec2(v.u, v.v) == (given ? whole.uvs[i] : glm::vec2(0)));
+        CHECK(scene.vertexColors()[i] == (given ? whole.colors[i] : glm::vec4(1)));
+    }
+
+    const auto refused = [&](auto attribute) {
+        MeshData shorter = whole;
+        (shorter.*attribute).pop_back();
+        CHECK_THROWS_AS(scene.uploadMesh(shorter), std::invalid_argument);
+    };
+    refused(&MeshData::normals);
+    refused(&MeshData::tangents);
+    refused(&MeshData::uvs);
+    refused(&MeshData::colors);
+    CHECK(scene.getMeshCount() == 2);
+    CHECK(scene.vertices().size() == 6);
+}
+
 TEST_CASE("meshlet data stays inside the global buffers") {
     GpuScene scene;
     scene.uploadMesh(ProceduralMeshes::generateTorus(1.5f, 0.5f, 32, 16));
