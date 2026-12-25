@@ -201,7 +201,7 @@ def line_reasons(run, checks, summaries, dumps):
         if alive[check["frame"]] > 0 and check["skipped"] <= 0:
             reasons.append(f"frame {check['frame']}: the state field has no `(K skipped: depth collision)` note with {alive[check['frame']]} particles alive")
             break
-    if len(summaries) != 1 or summaries[0] != (len(checks), 0, "PASS"):
+    if summaries != [(len(checks), 0, "PASS")]:
         reasons.append(f"the summary lines {summaries}, expected exactly one `checks {len(checks)} | failures 0 | PASS`")
     for name, expected in (("checks", len(checks)), ("check_failures", 0)):
         if run.particles(name) != expected:

@@ -109,7 +109,7 @@ def gate_reasons(rig, checks, summaries, report):
             reasons.append(f"frame {check['frame']}: step {check['step']} is not the step the {rig} rig must reach")
             break
     if checks:
-        if len(summaries) != 1 or summaries[0] != (len(checks), 0, "PASS"):
+        if summaries != [(len(checks), 0, "PASS")]:
             reasons.append(f"the summary lines {summaries}, expected exactly one `checks {len(checks)} | failures 0 | PASS`")
     elif summaries:
         reasons.append(f"summary lines {summaries} although no check ran")
