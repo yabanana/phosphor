@@ -17,50 +17,43 @@ GraphCostParams GraphCostParams::fromSoc(const soc::SocCostModel& m) {
 
 GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const GraphCostParams& P) {
     GraphCost out;
-    if (!c.ok) return out;
     const auto& passes = graph.passes();
     const TimingPlan plan = buildTimingPlan(graph, c, 1024);
 
     for (const PassBarriers& pb : c.barriers) out.barriers += static_cast<u32>(pb.barriers.size());
 
     const size_t n = plan.units.size();
-    std::vector<Stages> unitStages(n, StageNone);
     std::vector<Stages> unitWait(n, StageNone);
     out.units.resize(n);
     for (size_t i = 0; i < n; ++i) {
         const TimedUnit& tu = plan.units[i];
         UnitCost& u = out.units[i];
-        u.name  = tu.name;
-        u.queue = tu.queue;
-        u.bytes = static_cast<double>(tu.dramBytes);
         double intOps = 0, flops = 0, tris = 0;
         for (const u32 p : tu.passes) {
             intOps += passes[p].cost.intOps;
             flops  += passes[p].cost.flops;
             tris   += passes[p].cost.triangles;
-            for (const auto* list : {&passes[p].reads, &passes[p].writes}) {
-                for (const Access& a : *list) unitStages[i] |= a.stages;
-            }
         }
         // Queue and encoder barriers alike make the pass wait for earlier work in their stages.
         for (u32 pos = tu.firstPosition; pos <= tu.lastPosition; ++pos) {
             for (const Barrier& b : c.barriersAt(pos)) unitWait[i] |= b.afterStages;
         }
-        u.memMs   = u.bytes / (P.dramGBs * 1e9) * 1e3;
-        u.aluMs   = (intOps / (P.imadTops * 1e12) + flops / (P.fmaTflops * 1e12)) * 1e3;
-        u.geoMs   = tris / P.trianglesPerSecond * 1e3;
+        const double bytes = static_cast<double>(tu.dramBytes);
+        const double aluMs = (intOps / (P.imadTops * 1e12) + flops / (P.fmaTflops * 1e12)) * 1e3;
+        const double geoMs = tris / P.trianglesPerSecond * 1e3;
+        u.memMs   = bytes / (P.dramGBs * 1e9) * 1e3;
         u.fixedMs = (tu.kind == TimestampKind::RenderEnd ? P.renderPassUs : P.computePassUs) * 1e-3;
-        const double work = std::max(u.memMs, u.aluMs + u.geoMs);
+        const double work = std::max(u.memMs, aluMs + geoMs);
         u.ms = work + u.fixedMs;
         if (work <= 0) {
             u.bound = Bound::Fixed;
-        } else if (u.memMs >= u.aluMs + u.geoMs) {
+        } else if (u.memMs >= aluMs + geoMs) {
             u.bound = Bound::Memory;
         } else {
-            u.bound = u.geoMs > u.aluMs ? Bound::Geometry : Bound::Alu;
+            u.bound = geoMs > aluMs ? Bound::Geometry : Bound::Alu;
         }
         out.sumMs += u.ms;
-        out.dramBytes += u.bytes;
+        out.dramBytes += bytes;
     }
 
     // Queue simulation, by the rules in the header.
@@ -69,12 +62,12 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
     double finished = 0;
     for (size_t i = 0; i < n; ++i) {
         const TimedUnit& tu = plan.units[i];
-        UnitCost& u = out.units[i];
+        const UnitCost& u = out.units[i];
         const int q = tu.queue == Queue::AsyncCompute ? 1 : 0;
         double start = issued[q];
         for (size_t j = 0; j < i; ++j) {
-            if (out.units[j].queue != u.queue) continue;
-            if (unitWait[i] & unitStages[j]) start = std::max(start, end[j]);
+            if (plan.units[j].queue != tu.queue) continue;
+            if (unitWait[i] & plan.units[j].stages) start = std::max(start, end[j]);
         }
         for (const QueueSync& s : c.queueSyncs) {
             if (s.waitBeforePosition < tu.firstPosition || s.waitBeforePosition > tu.lastPosition) continue;
@@ -82,7 +75,7 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
         }
         double penalty = 0, latest = start;
         for (size_t j = 0; j < i; ++j) {
-            if (out.units[j].queue != u.queue || end[j] <= start) continue;
+            if (plan.units[j].queue != tu.queue || end[j] <= start) continue;
             const double len = std::min(end[j] - start, u.ms);
             const UnitCost& o = out.units[j];
             const bool different = o.bound != u.bound && o.bound != Bound::Fixed && u.bound != Bound::Fixed;
@@ -104,7 +97,7 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
     double shared = 0;
     for (size_t k = 1; k < edges.size(); ++k) {
         const auto running = [&](size_t i, Queue queue) {
-            return out.units[i].queue == queue && begin[i] <= edges[k - 1] && edges[k] <= end[i];
+            return plan.units[i].queue == queue && begin[i] <= edges[k - 1] && edges[k] <= end[i];
         };
         double largest = 0;
         for (size_t i = 0; i < n; ++i) {

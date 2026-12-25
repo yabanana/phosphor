@@ -2,7 +2,6 @@
 
 #include "rendergraph/render_graph.h"
 
-#include <string>
 #include <vector>
 
 namespace phosphor::soc {
@@ -65,11 +64,8 @@ struct GraphCostParams {
 enum class Bound : u8 { Fixed, Memory, Alu, Geometry };
 
 struct UnitCost {
-    std::string name;
-    Queue  queue = Queue::Graphics;
-    double bytes = 0;
-    double memMs = 0, aluMs = 0, geoMs = 0, fixedMs = 0;
-    double ms    = 0;         // standalone: max(mem, alu + geo) + fixed
+    double memMs = 0, fixedMs = 0;
+    double ms    = 0;         // standalone: max(mem, ALU + geometry) + fixed
     Bound  bound = Bound::Fixed;
 };
 
