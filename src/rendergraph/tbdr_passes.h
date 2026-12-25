@@ -29,6 +29,10 @@ namespace phosphor::rg {
 // group is memoryless.
 // ---------------------------------------------------------------------------
 
+/// The attachments of a render pass that runs the raster passes `members` in this order, in the order of their first
+/// access, which decides the load action.  The store actions depend on the passes that follow and are not set.
+[[nodiscard]] std::vector<AttachmentPlan> attachmentsOf(const RenderGraph& graph, std::span<const u32> members);
+
 /// Fills renderGroups, groupOfPosition and memoryless of `compiled` (output of compileOrder()).
 void buildRenderGroups(const RenderGraph& graph, CompiledGraph& compiled, bool fuse);
 

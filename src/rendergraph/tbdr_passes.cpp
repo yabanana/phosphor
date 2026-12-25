@@ -91,28 +91,6 @@ LoadAction loadAction(LoadIntent intent) {
     return LoadAction::DontCare;
 }
 
-// The attachments of a render pass that runs `members`, in the order of their first access, which decides the load action.
-std::vector<AttachmentPlan> attachmentsOf(const RenderGraph& graph, std::span<const u32> members) {
-    std::vector<AttachmentPlan> out;
-    for (const u32 m : members) {
-        for (const Access& a : graph.passes()[m].accesses()) {
-            if (!isAttachment(a.usage)) continue;
-            auto plan = std::ranges::find(out, a.resource, &AttachmentPlan::resource);
-            if (plan == out.end()) {
-                plan           = out.insert(plan, AttachmentPlan{});
-                plan->resource = a.resource;
-                plan->depth    = isDepthFormat(graph.resources()[a.resource].texture.format);
-                plan->slot     = a.slot;
-                plan->load     = loadAction(a.load);
-                plan->clear    = a.clear;
-                plan->readOnly = true;
-            }
-            if (isWrite(a.usage)) plan->readOnly = false;
-        }
-    }
-    return out;
-}
-
 // May one render encoder run the raster passes `earlier` and `later`, in this order?
 bool canFuse(const RenderGraph& graph, const PassNode& earlier, const PassNode& later) {
     if (earlier.standalone || later.standalone) return false;
@@ -174,6 +152,27 @@ RenderGroup buildGroup(const RenderGraph& graph, const CompiledGraph& c, u32 fir
 }
 
 } // namespace
+
+std::vector<AttachmentPlan> attachmentsOf(const RenderGraph& graph, std::span<const u32> members) {
+    std::vector<AttachmentPlan> out;
+    for (const u32 m : members) {
+        for (const Access& a : graph.passes()[m].accesses()) {
+            if (!isAttachment(a.usage)) continue;
+            auto plan = std::ranges::find(out, a.resource, &AttachmentPlan::resource);
+            if (plan == out.end()) {
+                plan           = out.insert(plan, AttachmentPlan{});
+                plan->resource = a.resource;
+                plan->depth    = isDepthFormat(graph.resources()[a.resource].texture.format);
+                plan->slot     = a.slot;
+                plan->load     = loadAction(a.load);
+                plan->clear    = a.clear;
+                plan->readOnly = true;
+            }
+            if (isWrite(a.usage)) plan->readOnly = false;
+        }
+    }
+    return out;
+}
 
 std::string attachmentError(const RenderGraph& graph, u32 pass) {
     const PassNode&                   node        = graph.passes()[pass];

@@ -69,50 +69,37 @@ struct Bits {
     bool operator==(const Bits&) const = default;
 };
 
-// Attachment load/store bytes of a render group (same rules as
-// tbdr_passes.cpp: load if the first access loads; store if the version the
-// group leaves is read outside it or the resource is an output) + the fixed
-// cost of a render pass, in ms; `memorylessBytes` of textures that never
-// leave the tile.
+// DRAM time of the loads and stores of a render group plus the fixed cost of a render pass, in ms.  The passes that will
+// follow the group have no order yet: a version decides the store, not the first later use as in buildRenderGroups.
 struct GroupModel {
     const RenderGraph& graph;
     const GraphCostParams& params;
 
-    [[nodiscard]] double cost(const std::vector<u32>& members) const {
+    // Does a pass outside `members` read the version of `resource` that they leave?
+    [[nodiscard]] bool readOutside(const std::vector<u32>& members, u32 resource) const {
         const auto& passes = graph.passes();
-        const auto& res    = graph.resources();
-        struct A { u32 r; bool load; u32 finalVersion; };
-        std::vector<A> atts;
-        auto find = [&](u32 r) -> A* {
-            for (A& a : atts) if (a.r == r) return &a;
-            return nullptr;
-        };
+        u32 left = 0;
         for (const u32 m : members) {
-            const PassNode& p = passes[m];
-            for (const Access& w : p.writes) {
-                if (!isAttachment(w.usage)) continue;
-                if (A* a = find(w.resource)) a->finalVersion = std::max(a->finalVersion, w.version);
-                else atts.push_back({w.resource, w.load == LoadIntent::Preserve, w.version});
-            }
-            for (const Access& r : p.reads) {
-                if (!isAttachment(r.usage)) continue;
-                if (A* a = find(r.resource)) a->finalVersion = std::max(a->finalVersion, r.version);
-                else atts.push_back({r.resource, true, r.version});
+            for (const Access& a : passes[m].accesses()) {
+                if (a.resource == resource) left = std::max(left, a.version);
             }
         }
-        double bytes = 0;
-        for (const A& a : atts) {
-            const ResourceNode& node = res[a.r];
-            const double size = static_cast<double>(node.texture.estimatedBytes());
-            bool store = node.imported && (node.importFlags & ImportOutput);
-            for (u32 q = 0; q < passes.size() && !store; ++q) {
-                if (std::find(members.begin(), members.end(), q) != members.end()) continue;
-                for (const Access& r : passes[q].reads) {
-                    if (r.resource == a.r && r.version == a.finalVersion) store = true;
-                }
+        for (u32 p = 0; p < passes.size(); ++p) {
+            if (std::ranges::find(members, p) != members.end()) continue;
+            for (const Access& r : passes[p].reads) {
+                if (r.resource == resource && r.version == left) return true;
             }
-            if (a.load) bytes += size;
-            if (store) bytes += size;
+        }
+        return false;
+    }
+
+    [[nodiscard]] double cost(const std::vector<u32>& members) const {
+        double bytes = 0;
+        for (const AttachmentPlan& a : attachmentsOf(graph, members)) {
+            const ResourceNode& node = graph.resources()[a.resource];
+            const double        size = static_cast<double>(node.estimatedBytes());
+            if (a.load == LoadAction::Load) bytes += size;
+            if ((node.importFlags & ImportOutput) || readOutside(members, a.resource)) bytes += size;
         }
         return bytes / (params.dramGBs * 1e9) * 1e3 + params.renderPassUs * 1e-3;
     }
