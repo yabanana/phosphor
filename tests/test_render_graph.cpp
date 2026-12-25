@@ -185,7 +185,7 @@ TEST_CASE("render graph: WAW orders two writers of the same resource") {
     });
     const CompiledGraph d = compileOrder(h);
     REQUIRE(d.ok);
-    CHECK(d.culled[0]);
+    CHECK(d.culled(0));
     CHECK(d.order == std::vector<u32>{1});
 }
 
@@ -223,11 +223,11 @@ TEST_CASE("render graph: culling keeps side effects and needed writers, drops de
         addCompute(g, "lonely", [&](PassBuilder& p) { p.setSideEffect(); });
         const CompiledGraph c = compileOrder(g);
         REQUIRE(c.ok);
-        CHECK(c.culled[0]);
+        CHECK(c.culled(0));
         CHECK(c.position(0) == kCulled);
-        CHECK_FALSE(c.culled[1]);
-        CHECK_FALSE(c.culled[2]);
-        CHECK_FALSE(c.culled[3]);
+        CHECK_FALSE(c.culled(1));
+        CHECK_FALSE(c.culled(2));
+        CHECK_FALSE(c.culled(3));
         CHECK(c.order == std::vector<u32>{1, 2, 3});
         CHECK_FALSE(c.lifetimes[dead.resource].used());
     }
@@ -243,9 +243,9 @@ TEST_CASE("render graph: culling keeps side effects and needed writers, drops de
         REQUIRE(g.errors().empty());
         const CompiledGraph c = compileOrder(g);
         REQUIRE(c.ok);
-        CHECK(c.culled[0]);
-        CHECK(c.culled[1]);
-        CHECK_FALSE(c.culled[2]);
+        CHECK(c.culled(0));
+        CHECK(c.culled(1));
+        CHECK_FALSE(c.culled(2));
         CHECK(c.order == std::vector<u32>{2});
     }
     SUBCASE("writers needed transitively by a live reader are kept") {
@@ -266,7 +266,6 @@ TEST_CASE("render graph: culling keeps side effects and needed writers, drops de
         const CompiledGraph c = compileOrder(g);
         REQUIRE(c.ok);
         CHECK(c.order == std::vector<u32>{0, 1, 2});
-        CHECK(c.culled == std::vector<bool>{false, false, false});
     }
 }
 
@@ -284,10 +283,10 @@ TEST_CASE("render graph: WAR is kept through a culled intermediate writer") {
     REQUIRE(g.errors().empty());
     const CompiledGraph c = compileOrder(g);
     REQUIRE(c.ok);
-    CHECK(c.culled[2]);
-    CHECK_FALSE(c.culled[0]);
-    CHECK_FALSE(c.culled[1]);
-    CHECK_FALSE(c.culled[3]);
+    CHECK(c.culled(2));
+    CHECK_FALSE(c.culled(0));
+    CHECK_FALSE(c.culled(1));
+    CHECK_FALSE(c.culled(3));
     CHECK(hasDep(c, 1, 3, a0.resource, DepKind::WAR));
     CHECK(hasDep(c, 0, 3, a0.resource, DepKind::WAW));
     CHECK(c.position(1) < c.position(3));

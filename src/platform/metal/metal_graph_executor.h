@@ -76,8 +76,8 @@ public:
   [[nodiscard]] const rg::CompiledGraph &compiled() const { return compiled_; }
   [[nodiscard]] bool valid() const { return graph_ && compiled_.ok; }
 
-  /// F4.1: time the units of the graph (null: no timestamps).  Takes effect
-  /// at the next compile().
+  /// F4.1: time the units of the graph (null: no timestamps).  Call it before
+  /// compile(), which gives them the plan that execute() follows.
   void setTimestamps(GpuTimestamps *timestamps) { timestamps_ = timestamps; }
 
   void bindTexture(rg::TextureRef texture, MTL::Texture *physical);
@@ -121,7 +121,6 @@ private:
     MetalContext&            context_;
     TransientHeap            heap_;
     GpuTimestamps*           timestamps_ = nullptr;
-    std::vector<u32>         unitOfPosition_;   // F4.1: timed unit ending at a position, or ~0u
     const rg::RenderGraph*   graph_ = nullptr;
     rg::CompiledGraph        compiled_;
 
@@ -134,7 +133,6 @@ private:
     std::vector<NS::String*>   groupLabels_;   // per render group
     std::vector<NS::String*>   passLabels_;    // per pass
     std::vector<NS::String*>   encoderLabels_; // per compute encoder (null for raster)
-    std::vector<u32>           barrierIndex_;  // per position: index into compiled_.barriers or ~0u
     std::vector<u32>           splitPosition_; // per render group: position of its split pass or ~0u
     // F2.6: timeline offsets (QueueSync::value) per position, 0 = none.
     std::vector<u32>           waitBefore_;

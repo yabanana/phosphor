@@ -122,7 +122,7 @@ void AsyncComputeProbe::onCompiled(const rg::RenderGraph& graph, const rg::Compi
     for (u32 pass = 0; pass < graph.passes().size(); ++pass) {
         const rg::PassNode& node = graph.passes()[pass];
         if (node.name == "Async reduce") {
-            asyncPass_ = node.queue == rg::Queue::AsyncCompute && !compiled.culled[pass];
+            asyncPass_ = node.queue == rg::Queue::AsyncCompute && !compiled.culled(pass);
         }
     }
     compiled_ = true;

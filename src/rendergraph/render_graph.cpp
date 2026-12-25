@@ -414,6 +414,7 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
     const auto& passes    = graph.passes();
     const auto& resources = graph.resources();
     const u32 passCount = static_cast<u32>(passes.size());
+    c.positionOfPass.assign(passCount, kNone);
 
     if (!graph.errors().empty()) {
         c.errors = graph.errors();
@@ -502,7 +503,6 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
         ++liveCount;
         if (indegree[p] == 0) ready.push_back(p);
     }
-    c.positionOfPass.assign(passCount, kNone);
     if (!forcedOrder.empty()) {
         // OPT-1.1: an order chosen by a plan.  Accepted only if it is a
         // topological order of exactly the live passes.
@@ -561,8 +561,6 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
         return c;
     }
 
-    c.culled.resize(passCount);
-    for (u32 p = 0; p < passCount; ++p) c.culled[p] = !live[p];
     c.dependencies = std::move(deps);
 
     // --- Lifetimes over positions.

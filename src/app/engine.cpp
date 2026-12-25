@@ -2330,8 +2330,7 @@ void Engine::buildFrameGraph(u32 width, u32 height) {
         // follow in declaration order.
         const CompiledGraph live = compileOrder(frameGraph_);
         for (u32 p = 0; p < frameGraph_.passes().size(); ++p) {
-            const bool culled = p < live.culled.size() && live.culled[p];
-            if (!culled &&
+            if (!live.culled(p) &&
                 std::find(compileOptions.order.begin(), compileOptions.order.end(), p) == compileOptions.order.end()) {
                 compileOptions.order.push_back(p);
             }

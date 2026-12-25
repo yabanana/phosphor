@@ -175,7 +175,7 @@ TEST_CASE("timing plan: culled passes are not covered and cost nothing") {
                                nullptr);
     const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
-    REQUIRE(c.culled[dead]);
+    REQUIRE(c.culled(dead));
     const TimingPlan plan = buildTimingPlan(g, c, 1);
     REQUIRE(plan.units.size() == 1);
     CHECK(plan.units[0].name == "Live");
@@ -310,7 +310,7 @@ TEST_CASE("timing stages unite every fused raster member and exclude culled AS w
     }, nullptr);
     const auto compiled = compile(graph);
     REQUIRE(compiled.ok);
-    REQUIRE(compiled.culled[dead]);
+    REQUIRE(compiled.culled(dead));
     const auto plan = buildTimingPlan(graph, compiled, 1);
     REQUIRE(plan.units.size() == 1);
     const auto& unit = plan.units[0];

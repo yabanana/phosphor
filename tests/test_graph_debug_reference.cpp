@@ -33,7 +33,7 @@ TEST_CASE("graph debug chain: the greedy plan shares memory and nothing is culle
     options.sizer = &sizer;
     const CompiledGraph c = compile(g, options);
     REQUIRE(c.ok);
-    for (const bool culled : c.culled) CHECK_FALSE(culled);
+    CHECK(c.order.size() == g.passes().size());
     CHECK(c.order.size() == 5);
 
     // Compute, compute, compute, raster, compute: three encoders' worth of

@@ -270,7 +270,7 @@ TEST_CASE("aliasing: randomized graphs keep the placement invariants") {
         // Lifetimes as widened by the async rule.
         std::vector<Lifetime> life = c.lifetimes;
         for (u32 pi = 0; pi < g.passes().size(); ++pi) {
-            if (g.passes()[pi].queue != Queue::AsyncCompute || c.culled[pi]) continue;
+            if (g.passes()[pi].queue != Queue::AsyncCompute || c.culled(pi)) continue;
             for (const Access& a : g.passes()[pi].reads) life[a.resource] = {0, u32(c.order.size() - 1)};
             for (const Access& a : g.passes()[pi].writes) life[a.resource] = {0, u32(c.order.size() - 1)};
         }
@@ -345,7 +345,7 @@ std::vector<BufferRef> buildIntervals(RenderGraph& g, const std::vector<Interval
 std::vector<Lifetime> widenedLifetimes(const RenderGraph& g, const CompiledGraph& c) {
     std::vector<Lifetime> life = c.lifetimes;
     for (u32 pi = 0; pi < g.passes().size(); ++pi) {
-        if (g.passes()[pi].queue != Queue::AsyncCompute || c.culled[pi]) continue;
+        if (g.passes()[pi].queue != Queue::AsyncCompute || c.culled(pi)) continue;
         for (const Access& a : g.passes()[pi].reads) life[a.resource] = {0, u32(c.order.size() - 1)};
         for (const Access& a : g.passes()[pi].writes) life[a.resource] = {0, u32(c.order.size() - 1)};
     }
@@ -383,7 +383,7 @@ bool planIsValid(const RenderGraph& g, const CompiledGraph& c, const AliasingPla
 u32 stageClassOf(const RenderGraph& g, const CompiledGraph& c, u32 resource) {
     u32 k = 0;
     for (u32 pi = 0; pi < g.passes().size(); ++pi) {
-        if (c.culled[pi]) continue;
+        if (c.culled(pi)) continue;
         auto add = [&](const Access& a) {
             if (a.resource != resource) return;
             if (a.stages & StageRaster) k |= 1u;

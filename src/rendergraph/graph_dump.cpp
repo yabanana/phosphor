@@ -139,21 +139,10 @@ std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled
     const GraphBudget budget = analyzeBudget(graph, compiled, budgetOptions);
     const std::vector<LintFinding> findings = lintGraph(graph, compiled);
 
-    auto isCulled = [&](u32 p) {
-        return (p < compiled.culled.size() && compiled.culled[p]) || compiled.position(p) == ~0u;
-    };
     auto placementOf = [&](u32 resource) -> const Placement* {
         for (const Placement& pl : compiled.aliasing.placements) {
             if (pl.resource == resource) {
                 return &pl;
-            }
-        }
-        return nullptr;
-    };
-    auto barriersOf = [&](u32 position) -> const PassBarriers* {
-        for (const PassBarriers& pb : compiled.barriers) {
-            if (pb.position == position) {
-                return &pb;
             }
         }
         return nullptr;
@@ -185,21 +174,16 @@ std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled
         const PassNode& pass = passes[p];
         std::string label = esc(pass.name) + "\\n" + passTypeName(pass.type) + ", " + queueName(pass.queue);
         std::string style;
-        if (isCulled(p)) {
+        if (compiled.culled(p)) {
             label += "\\nculled";
             style = ", style=dashed, color=gray, fontcolor=gray";
         } else {
             const u32 pos = compiled.position(p);
             label += "\\n@" + std::to_string(pos);
             label += dramLine(traffic.passes[p]);
-            if (const PassBarriers* pb = barriersOf(pos)) {
-                for (const Barrier& b : pb->barriers) {
-                    label += std::string("\\nbarrier ") + (b.scope == BarrierScope::Encoder ? "encoder " : "queue ") +
-                             stageList(b.afterStages) + "->" + stageList(b.beforeStages);
-                    if (b.aliasing) {
-                        label += " alias";
-                    }
-                }
+            for (const Barrier& b : compiled.barriersAt(pos)) {
+                label += std::string("\\nbarrier ") + (b.scope == BarrierScope::Encoder ? "encoder " : "queue ") +
+                         stageList(b.afterStages) + "->" + stageList(b.beforeStages) + (b.aliasing ? " alias" : "");
             }
         }
         return std::string(indent) + "p" + std::to_string(p) + " [shape=box, label=\"" + label + "\"" + style +
@@ -279,7 +263,7 @@ std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled
         const PassNode& pass = passes[p];
         const RenderGroup* grp = groupOf(compiled, p);
         const std::string pn = "p" + std::to_string(p);
-        const char* culledStyle = isCulled(p) ? ", style=dashed, color=gray, fontcolor=gray" : "";
+        const char* culledStyle = compiled.culled(p) ? ", style=dashed, color=gray, fontcolor=gray" : "";
 
         auto label = [&](const Access& a, bool write) {
             std::string l = usageName(a.usage);

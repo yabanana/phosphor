@@ -319,7 +319,7 @@ TEST_CASE("graph plan: unplanned culled passes are left out of the order") {
     const std::vector<u32> order = planOrder(g, plan, &error);
     REQUIRE_MESSAGE(!order.empty(), error);
     bool listsCulled = false;
-    for (const u32 q : order) listsCulled = listsCulled || c.culled[q];
+    for (const u32 q : order) listsCulled = listsCulled || c.culled(q);
     CHECK_FALSE(listsCulled);
     CompileOptions opt;
     opt.order = order;

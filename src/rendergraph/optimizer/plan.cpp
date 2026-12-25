@@ -157,8 +157,7 @@ std::vector<u32> planOrder(const RenderGraph& graph, const GraphPlan& plan, std:
     // culls (a forced order may only list live passes).
     const CompiledGraph live = compileOrder(graph);
     for (u32 p = 0; p < passes.size(); ++p) {
-        const bool culled = p < live.culled.size() && live.culled[p];
-        if (!used[p] && !culled) order.push_back(p);
+        if (!used[p] && !live.culled(p)) order.push_back(p);
     }
     return order;
 }

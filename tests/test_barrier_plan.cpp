@@ -37,11 +37,6 @@ CompiledGraph plan(const RenderGraph& graph, const std::vector<EncSpec>& encoder
     return c;
 }
 
-const PassBarriers* at(const CompiledGraph& c, u32 position) {
-    for (const PassBarriers& pb : c.barriers) if (pb.position == position) return &pb;
-    return nullptr;
-}
-
 TextureDesc colorDesc() { return {Format::RGBA8Unorm, 64, 64, 1, 1, 1}; }
 TextureDesc depthDesc() { return {Format::Depth32Float, 64, 64, 1, 1, 1}; }
 BufferDesc  bufDesc()   { return {1024}; }
@@ -291,10 +286,8 @@ TEST_CASE("barriers: aliased first use gets an aliasing barrier with the union o
     REQUIRE(rangesIntersect(c.aliasing.placements[0], c.aliasing.placements[1]));
 
     // Position 2: aliasing barrier before the render encoder.
-    const PassBarriers* pb = at(c, 2);
-    REQUIRE(pb);
-    REQUIRE(pb->barriers.size() == 1);
-    const Barrier& b = pb->barriers[0];
+    REQUIRE(c.barriersAt(2).size() == 1);
+    const Barrier& b = c.barriersAt(2)[0];
     CHECK(b.scope == BarrierScope::Queue);
     CHECK(b.aliasing);
     CHECK(b.afterStages == StageDispatch);
@@ -302,7 +295,7 @@ TEST_CASE("barriers: aliased first use gets an aliasing barrier with the union o
     CHECK(b.resources == std::vector<u32>{2});
 
     // Nothing held t1's bytes before it in the frame.
-    CHECK_FALSE(at(c, 0));
+    CHECK(c.barriersAt(0).empty());
 }
 
 TEST_CASE("barriers: aliasing inside a compute encoder needs no queue barrier") {
@@ -323,13 +316,12 @@ TEST_CASE("barriers: aliasing inside a compute encoder needs no queue barrier") 
     const EstimatedSizer sizer;
     const CompiledGraph  c = plan(g, {{PassType::Compute, 0, 2}}, {.sizer = &sizer});
     REQUIRE(c.aliasing.heapSize == 1024); // t3 reuses the bytes of t1
-    const PassBarriers* pb = at(c, 2);
-    REQUIRE(pb);
-    REQUIRE(pb->barriers.size() == 1); // a queue barrier does not wait for its own encoder
-    CHECK(pb->barriers[0].scope == BarrierScope::Encoder);
-    CHECK(pb->barriers[0].aliasing);
-    CHECK(pb->barriers[0].afterStages == StageDispatch);
-    CHECK(pb->barriers[0].beforeStages == StageBlit);
+    REQUIRE(c.barriersAt(2).size() == 1); // a queue barrier does not wait for its own encoder
+    const Barrier& b = c.barriersAt(2)[0];
+    CHECK(b.scope == BarrierScope::Encoder);
+    CHECK(b.aliasing);
+    CHECK(b.afterStages == StageDispatch);
+    CHECK(b.beforeStages == StageBlit);
 }
 
 TEST_CASE("barriers: cross-queue dependencies become queue syncs and no barriers") {
@@ -561,9 +553,7 @@ TEST_CASE("barriers: a compute run ends before a wait and after a signal, and no
 namespace {
 
 const Barrier* findBarrier(const CompiledGraph& c, u32 position, BarrierScope scope, bool aliasing) {
-    const PassBarriers* pb = at(c, position);
-    if (!pb) return nullptr;
-    for (const Barrier& b : pb->barriers) if (b.scope == scope && b.aliasing == aliasing) return &b;
+    for (const Barrier& b : c.barriersAt(position)) if (b.scope == scope && b.aliasing == aliasing) return &b;
     return nullptr;
 }
 

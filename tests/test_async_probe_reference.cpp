@@ -72,7 +72,7 @@ TEST_CASE("async probe chain: two cross-queue syncs, no cull, whole-frame async 
     const CompiledGraph c = compile(p.graph, options);
     for (const std::string& e : c.errors) MESSAGE(e);
     REQUIRE(c.ok);
-    for (const bool culled : c.culled) CHECK_FALSE(culled);
+    REQUIRE(c.order.size() == p.graph.passes().size());
     REQUIRE(c.order.size() == 4);
 
     const u32 seed = passIndex(p.graph, "Async seed");

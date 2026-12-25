@@ -243,7 +243,7 @@ TEST_CASE("F16 38a: graph, a capture nothing reads is culled and changes no othe
     REQUIRE(c.ok);
     const int capture = passIndex(with.g, "Guide capture signal");
     REQUIRE(capture >= 0);
-    CHECK(c.culled[static_cast<size_t>(capture)]);
+    CHECK(c.culled(static_cast<u32>(capture)));
     CHECK(c.position(static_cast<u32>(capture)) == ~0u);
     for (const rg::Dependency& d : c.dependencies) {
         CHECK(d.from != static_cast<u32>(capture));

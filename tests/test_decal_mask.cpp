@@ -476,8 +476,7 @@ TEST_CASE("F16 37: graph, present: one compute pass with exact accesses, kept li
 
     const rg::CompiledGraph c = rg::compile(g);
     REQUIRE(c.ok);
-    REQUIRE(c.culled.size() == 1);
-    CHECK_FALSE(c.culled[0]);
+    CHECK_FALSE(c.culled(0));
     CHECK(c.position(0) != ~0u);
 }
 
@@ -493,8 +492,7 @@ TEST_CASE("F16 37: graph, control: the same declaration with the counters not an
     }, {});
     const rg::CompiledGraph c = rg::compile(g);
     REQUIRE(c.ok);
-    REQUIRE(c.culled.size() == 1);
-    CHECK(c.culled[0]);
+    CHECK(c.culled(0));
     CHECK(c.position(0) == ~0u);
 }
 

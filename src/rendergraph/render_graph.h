@@ -2,6 +2,7 @@
 
 #include "core/types.h"
 
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <ranges>
@@ -513,7 +514,6 @@ struct CompiledGraph {
     /// index of pass p in `order`, or ~0u if culled.
     std::vector<u32> order;
     std::vector<u32> positionOfPass;
-    std::vector<bool> culled;          // per pass
     std::vector<Dependency> dependencies; // between live passes, deduplicated
     std::vector<Lifetime> lifetimes;   // per resource, over positions
 
@@ -532,8 +532,13 @@ struct CompiledGraph {
     /// are also in `errors` and compilation fails.
     std::vector<std::string>  lint;
 
-    [[nodiscard]] u32 position(u32 pass) const {
-        return pass < positionOfPass.size() ? positionOfPass[pass] : ~0u;
+    [[nodiscard]] u32 position(u32 pass) const { return positionOfPass[pass]; }
+    [[nodiscard]] bool culled(u32 pass) const { return position(pass) == ~0u; }
+
+    [[nodiscard]] std::span<const Barrier> barriersAt(u32 position) const {
+        const auto at = std::ranges::lower_bound(barriers, position, {}, &PassBarriers::position);
+        if (at == barriers.end() || at->position != position) return {};
+        return at->barriers;
     }
 
     /// The positions of the render group that holds `position`, or `position` alone.

@@ -37,7 +37,7 @@ AliasingPlan planAliasing(const RenderGraph& graph, const CompiledGraph& compile
     // Resources touched by a live AsyncCompute pass live for the whole frame.
     std::vector<bool> async(resources.size(), false);
     for (u32 p = 0; p < passes.size(); ++p) {
-        if (p < compiled.culled.size() && compiled.culled[p]) continue;
+        if (compiled.culled(p)) continue;
         if (passes[p].queue != Queue::AsyncCompute) continue;
         for (const Access& a : passes[p].reads)  if (a.resource < async.size()) async[a.resource] = true;
         for (const Access& a : passes[p].writes) if (a.resource < async.size()) async[a.resource] = true;
@@ -46,7 +46,7 @@ AliasingPlan planAliasing(const RenderGraph& graph, const CompiledGraph& compile
     // Stage classes of the live accesses of each resource.
     std::vector<u32> classes(resources.size(), 0);
     for (u32 p = 0; p < passes.size(); ++p) {
-        if (p < compiled.culled.size() && compiled.culled[p]) continue;
+        if (compiled.culled(p)) continue;
         auto add = [&](const Access& a) {
             if (a.resource >= classes.size()) return;
             u32 k = 0;
