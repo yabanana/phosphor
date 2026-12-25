@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
@@ -102,11 +103,12 @@ Read flag(LaunchOptions& out, std::string_view, std::string&) {
 template <class T, size_t N>
 using Words = std::array<std::pair<std::string_view, T>, N>;
 
-/// The word that selects a value, or "none" when no word does.
+/// The word that selects a value, which the table must hold.
 template <class T, size_t N>
 [[nodiscard]] const char* nameOf(const Words<T, N>& table, T value) {
     const auto found = std::ranges::find(table, value, &std::pair<std::string_view, T>::second);
-    return found == table.end() ? "none" : found->first.data();
+    assert(found != table.end());
+    return found->first.data();
 }
 
 inline constexpr Words<bool, 2> kOnOff{{{"on", true}, {"off", false}}};

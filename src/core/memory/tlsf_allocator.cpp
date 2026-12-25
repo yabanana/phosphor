@@ -41,7 +41,7 @@ bool TlsfAllocator::mappingSearch(u64 size, Index& index) {
         size += round;
     }
     index = mappingInsert(size);
-    return index.fl < FL_COUNT;
+    return true;
 }
 
 void TlsfAllocator::insertFree(u32 node) {
@@ -76,7 +76,8 @@ u32 TlsfAllocator::findFree(Index& index) const {
     u32 slMap = slBitmaps_[index.fl] & (~0u << index.sl);
     if (slMap == 0) {
         // Any larger first level.
-        const u64 flMap = index.fl + 1 < 64 ? flBitmap_ & (~u64{0} << (index.fl + 1)) : 0;
+        static_assert(FL_COUNT < 64); // the shift stays inside the word
+        const u64 flMap = flBitmap_ & (~u64{0} << (index.fl + 1));
         if (flMap == 0) return NONE;
         index.fl = static_cast<u32>(std::countr_zero(flMap));
         slMap    = slBitmaps_[index.fl];

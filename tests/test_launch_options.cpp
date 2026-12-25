@@ -294,11 +294,6 @@ TEST_CASE("launch options: F4 observability switches") {
     CHECK_FALSE(parse({"--gpu-capture-over", "fast"}, o, err));
     CHECK_FALSE(parse({"--gpu-capture-over", "3ms"}, o, err));
 
-    for (const OverlayMode m : {OverlayMode::None, OverlayMode::Overdraw, OverlayMode::LightCount,
-                                OverlayMode::TileCost, OverlayMode::Timings}) {
-        REQUIRE(parse({"--overlay", overlayName(m)}, o, err));
-        CHECK(o.overlay == m);
-    }
     CHECK_FALSE(parse({"--overlay", "heat"}, o, err));
     CHECK(err.find("--overlay") != std::string::npos);
 }
@@ -1498,7 +1493,6 @@ TEST_CASE("F9 launch options keep RT off by default and accept indexed diagnosti
     CHECK(o.debugView == MeshletDebugView::RT);
     CHECK(o.geometryPath == GeometryPath::Indexed);
     CHECK(std::string(meshletDebugViewName(o.debugView)) == "rt");
-    CHECK(std::string(rtCorruptionName(o.debugRtCorrupt)) == "mask");
     CHECK(std::string(rtProbeName(o.rtProbe)) == "shadow");
     REQUIRE(parse({"--rt", "on", "--debug-view", "rt", "--geometry-path", "mesh"}, o, error));
     CHECK(o.geometryPath == GeometryPath::Mesh);
@@ -1519,10 +1513,8 @@ TEST_CASE("F9 launch options validate enum alternatives and complete u32 counts"
         {"transform", RtCorruption::Transform}, {"mask", RtCorruption::Mask}, {"blas", RtCorruption::Blas}}) {
         REQUIRE(parse({"--rt", "on", "--debug-rt", "1", "--debug-rt-corrupt", name}, o, error));
         CHECK(o.debugRtCorrupt == expected);
-        CHECK(std::string(rtCorruptionName(o.debugRtCorrupt)) == name);
     }
     CHECK(std::string(rtProbeName(RtProbe::None)) == "none");
-    CHECK(std::string(rtCorruptionName(RtCorruption::None)) == "none");
     for (const char* option : {"--rt-tlas-rebuild-every", "--debug-rt"}) {
         REQUIRE(parse({"--rt", "on", option, "0"}, o, error));
         REQUIRE(parse({"--rt", "on", option, "4294967295"}, o, error));

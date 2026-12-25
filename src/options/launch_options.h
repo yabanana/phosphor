@@ -20,7 +20,6 @@ namespace phosphor {
 [[nodiscard]] const char* meshletCullName(MeshletCull cull);
 [[nodiscard]] const char* hizPathName(HiZPath path);
 [[nodiscard]] const char* meshletDebugViewName(MeshletDebugView view);
-[[nodiscard]] const char* rtCorruptionName(RtCorruption corruption);
 [[nodiscard]] const char* rtProbeName(RtProbe probe);
 [[nodiscard]] const char* shadowModeName(ShadowMode);
 [[nodiscard]] const char* directLightingModeName(DirectLightingMode);

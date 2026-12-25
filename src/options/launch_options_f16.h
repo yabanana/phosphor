@@ -5,12 +5,15 @@
 #include "core/capture_signals.h"
 #include "core/types.h"
 #include "options/launch_options.h"
-#include "options/option_table.h"
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace phosphor {
+
+struct Option;
+using GivenOptions = std::vector<const Option*>; // the options written on the command line
 
 // `--debug-opaque-depth-corrupt` (23b).
 inline constexpr u32 OPAQUE_DEPTH_CORRUPT_NONE          = 0;

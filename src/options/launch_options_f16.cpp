@@ -2,6 +2,7 @@
 // (the format `tools/f16_ticket_ready.py` reads for `allow_section`).  The options themselves are rows of launch_options.cpp.
 
 #include "options/launch_options_f16.h"
+#include "options/option_table.h"
 #include "testbench/scenario_catalogue.h"
 
 #include <array>

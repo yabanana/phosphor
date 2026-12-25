@@ -110,8 +110,7 @@ const char* geometryPathName(GeometryPath path) { return nameOf(kGeometryPaths, 
 const char* meshletCullName(MeshletCull cull) { return nameOf(kMeshletCulls, cull); }
 const char* hizPathName(HiZPath path) { return nameOf(kHiZPaths, path); }
 const char* meshletDebugViewName(MeshletDebugView view) { return nameOf(kDebugViews, view); }
-const char* rtCorruptionName(RtCorruption corruption) { return nameOf(kRtCorruptions, corruption); }
-const char* rtProbeName(RtProbe probe) { return nameOf(kRtProbes, probe); }
+const char* rtProbeName(RtProbe probe) { return probe == RtProbe::None ? "none" : nameOf(kRtProbes, probe); }
 const char* shadowModeName(ShadowMode mode) { return nameOf(kShadowModes, mode); }
 const char* directLightingModeName(DirectLightingMode mode) { return nameOf(kLightingModes, mode); }
 const char* giModeName(GiMode mode) { return nameOf(kGiModes, mode); }
@@ -158,11 +157,8 @@ Read storeSize(LaunchOptions& out, std::string_view value, std::string&) {
 
 // A number in (0, Max]; one refusal answers every other text.
 template <auto Member, float Max = std::numeric_limits<float>::max()>
-Read storePositive(LaunchOptions& out, std::string_view value, std::string&) {
-    const auto number = readFloat(value);
-    if (!number || *number <= 0.0f || *number > Max) return Read::Rejected;
-    out.*Member = *number;
-    return Read::Ok;
+Read storePositive(LaunchOptions& out, std::string_view value, std::string& refusal) {
+    return real<Member, [](float v) { return v > 0 && v <= Max; }>(out, value, refusal) == Read::Ok ? Read::Ok : Read::Rejected;
 }
 
 // 1, 2, 4 ... Max.
@@ -756,15 +752,19 @@ constexpr Option kOptions[] = {
     {"--debug-metalfx-worker-crash", "N", "crash the isolated MetalFX worker on frame N",
      count<&LaunchOptions::debugMetalFXWorkerCrash>},
     {"--render-scale", "S", "internal resolution as a fraction of the output",
-     real<&LaunchOptions::renderScale, [](float v) { return v >= 0.5f && v <= 1; }>, "--render-scale: expected 0.5..1", {}, Needs::Post},
+     real<&LaunchOptions::renderScale, [](float v) { return v >= 0.5f && v <= 1; }>,
+     "--render-scale: expected 0.5..1", {}, Needs::Post},
     {"--sharpen", "S", "sharpening amount",
-     real<&LaunchOptions::sharpening, [](float v) { return v >= 0 && v <= 1; }>, "--sharpen: expected 0..1", {}, Needs::Post},
+     real<&LaunchOptions::sharpening, [](float v) { return v >= 0 && v <= 1; }>,
+     "--sharpen: expected 0..1", {}, Needs::Post},
     {"--tone-white", "W", "white point of the tone curve",
-     real<&LaunchOptions::toneWhite, [](float v) { return v >= 0.1f && v <= 100; }>, "--tone-white: expected 0.1..100", {}, Needs::Post},
+     real<&LaunchOptions::toneWhite, [](float v) { return v >= 0.1f && v <= 100; }>,
+     "--tone-white: expected 0.1..100", {}, Needs::Post},
     {"--dynamic-resolution", "", "adjust the render scale to the GPU time budget",
      flag<&LaunchOptions::dynamicResolution>, {}, {}, Needs::Post},
     {"--drs-budget", "MS", "GPU time budget of dynamic resolution (default 14)",
-     real<&LaunchOptions::drsBudget, [](float v) { return v >= 0.1f && v <= 100; }>, "--drs-budget: expected 0.1..100 ms", {}, Needs::Post},
+     real<&LaunchOptions::drsBudget, [](float v) { return v >= 0.1f && v <= 100; }>,
+     "--drs-budget: expected 0.1..100 ms", {}, Needs::Post},
     {"--resolution-script", "N", "cycle the render scale every N frames",
      count<&LaunchOptions::resolutionScript>, {}, {}, Needs::Post},
     {"--temporal-views", "N", "independent temporal views rendered in turn",
