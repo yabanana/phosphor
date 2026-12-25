@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 using namespace phosphor;
@@ -129,22 +130,24 @@ TEST_CASE("a camera setter shows in the next matrix read") {
     CHECK(cam.getProjection()[1][1] == wide[1][1]);
 }
 
-TEST_CASE("a camera walks to its right, stops short of the vertical and orbits its target") {
-    Input keyD, wheel;
-    SDL_Event event{};
-    event.type         = SDL_EVENT_KEY_DOWN;
-    event.key.scancode = SDL_SCANCODE_D;
-    keyD.processEvent(event, false);
-    event         = {};
-    event.type    = SDL_EVENT_MOUSE_WHEEL;
-    event.wheel.y = -1.0f; // away
-    wheel.processEvent(event, false);
+TEST_CASE("each key walks a camera its own way") {
+    const std::pair<SDL_Scancode, glm::vec3> keys[] = {{SDL_SCANCODE_W, {0, 0, -5}}, {SDL_SCANCODE_S, {0, 0, 5}}, {SDL_SCANCODE_A, {-5, 0, 0}},
+                                                       {SDL_SCANCODE_D, {5, 0, 0}},  {SDL_SCANCODE_E, {0, 5, 0}}, {SDL_SCANCODE_Q, {0, -5, 0}}};
+    for (const auto& [key, metres] : keys) {
+        CAPTURE(int(key));
+        SDL_Event event{};
+        event.type         = SDL_EVENT_KEY_DOWN;
+        event.key.scancode = key;
+        Input input;
+        input.processEvent(event, false);
+        Camera cam = makeCamera({0, 0, 0}, -90.0f, 0.0f); // along -Z
+        cam.updateFPS(input, 1.0f);
+        CHECK(glm::length(cam.getPosition() - metres) < 1e-5f);
+    }
+}
 
-    Camera cam = makeCamera({0, 0, 0}, -90.0f, 0.0f); // along -Z
-    cam.updateFPS(keyD, 1.0f);
-    CHECK(glm::length(cam.getPosition() - glm::vec3(5, 0, 0)) < 1e-5f);
-
-    cam.setYawPitch(-90.0f, 120.0f);
+TEST_CASE("a camera stops short of the vertical and orbits its target") {
+    Camera cam = makeCamera({0, 0, 0}, -90.0f, 120.0f);
     CHECK(cam.getFront().y == doctest::Approx(std::sin(glm::radians(89.0f))));
 
     const glm::vec3 target(1, 2, 3);
@@ -153,6 +156,11 @@ TEST_CASE("a camera walks to its right, stops short of the vertical and orbits i
     cam.updateOrbit(Input{});
     CHECK(glm::length(cam.getPosition() - glm::vec3(96, 2, 3)) < 1e-4f);
     CHECK(glm::length(cam.getFront() - glm::vec3(-1, 0, 0)) < 1e-6f);
+    SDL_Event event{};
+    event.type    = SDL_EVENT_MOUSE_WHEEL;
+    event.wheel.y = -1.0f; // away
+    Input wheel;
+    wheel.processEvent(event, false);
     cam.updateOrbit(wheel); // 104.5 is too far
     CHECK(glm::length(cam.getPosition() - target) == doctest::Approx(100.0f));
 }
