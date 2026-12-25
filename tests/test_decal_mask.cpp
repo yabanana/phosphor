@@ -101,12 +101,6 @@ glm::dvec3 rayOf(const DecalRayBasis& b, double x, double y) {
 
 // --- graph helpers ---------------------------------------------------------------------------------------------------------------
 
-const rg::PassBarriers* barriersAt(const rg::CompiledGraph& c, u32 position) {
-    for (const rg::PassBarriers& pb : c.barriers)
-        if (pb.position == position) return &pb;
-    return nullptr;
-}
-
 DecalGraphShape presentShape(bool snapshot) {
     DecalGraphShape shape;
     shape.present = true;
@@ -529,10 +523,8 @@ TEST_CASE("F16 37: graph, snapshot: a blit pass right after the mask pass reads 
     REQUIRE(maskPosition != ~0u);
     REQUIRE(snapshotPosition != ~0u);
     CHECK(maskPosition < snapshotPosition);
-    const rg::PassBarriers* pb = barriersAt(c, snapshotPosition);
-    REQUIRE(pb != nullptr);
     bool found = false;
-    for (const rg::Barrier& b : pb->barriers)
+    for (const rg::Barrier& b : c.barriersAt(snapshotPosition))
         if ((b.afterStages & rg::StageDispatch) != 0 && (b.beforeStages & rg::StageBlit) != 0) found = true;
     CHECK(found);
 }
