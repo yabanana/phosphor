@@ -1,6 +1,7 @@
 #include "rendergraph/graph_dump.h"
 
 #include "rendergraph/barrier_plan.h"
+#include "rendergraph/graph_budget.h"
 #include "rendergraph/graph_lint.h"
 #include "rendergraph/tbdr_passes.h"
 
@@ -63,10 +64,10 @@ std::string dramLine(const Traffic& t) {
 
 } // namespace
 
-std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled, const BudgetOptions& budgetOptions) {
+std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled) {
     const auto& passes = graph.passes();
     const auto& resources = graph.resources();
-    const GraphBudget budget = analyzeBudget(graph, compiled, budgetOptions);
+    const GraphBudget budget = analyzeBudget(graph, compiled);
     const std::vector<LintFinding> findings = lintGraph(graph, compiled);
 
     std::string out;
@@ -77,7 +78,7 @@ std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled
                              mebibytes(traffic.total.writeBytes) + " MiB write\\ntransient heap: " +
                              mebibytes(compiled.aliasing.heapSize) + " MiB aliased, " +
                              mebibytes(compiled.aliasing.unaliasedSize) + " MiB unaliased";
-    for (const std::string& line : budgetSummaryLines(graph, budget, budgetOptions)) {
+    for (const std::string& line : budgetSummaryLines(graph, budget)) {
         graphLabel += "\\n" + esc(line);
     }
     if (findings.empty()) {

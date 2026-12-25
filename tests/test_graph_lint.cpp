@@ -219,43 +219,21 @@ TEST_CASE("lint: the four scenarios have no error and every note names its reaso
 // OPT-1.5 budget
 // ---------------------------------------------------------------------------
 
-TEST_CASE("budget: tiers flag which bandwidth is measured") {
-    const auto& tiers = bandwidthTiers();
-    REQUIRE(tiers.size() == 4);
-    int measured = 0;
-    for (const BandwidthTier& t : tiers) {
-        if (t.measured) {
-            ++measured;
-            CHECK(t.name == "T2 M5 Max");
-            CHECK(t.gbPerSecond == doctest::Approx(569.0));
-        } else {
-            CHECK(contains(t.source, "external"));
-        }
-    }
-    CHECK(measured == 1);
+TEST_CASE("budget: a frame is set against what each memory moves at 60 fps, and only one memory was measured") {
+    GraphBudget frame;
+    frame.traffic.total = {.readBytes = 1'500'000'000, .writeBytes = 500'000'000}; // 120 GB/s: too much for the M3 base alone
+    const std::vector<std::string> lines = budgetSummaryLines(RenderGraph{}, frame);
+    REQUIRE(lines.size() == 5);
+    CHECK(contains(lines[0], "1430.51 MiB read + 476.84 MiB write = 1907.35 MiB"));
+    const std::string external = " GB/s [NOT measured, external]: budget ";
+    const std::string rest     = " MiB/frame at 60 fps x 1.00, frame 1907.35 MiB = ";
+    CHECK(lines[1] == "T0 M5 base 153.6" + external + "2441.41" + rest + "78.12%");
+    CHECK(lines[2] == "T1 M5 Pro 307.0" + external + "4879.63" + rest + "39.09%");
+    CHECK(lines[3] == "T2 M5 Max 569.0 GB/s [measured]: budget 9044.01" + rest + "21.09%");
+    CHECK(lines[4] == "M3 base 100.0" + external + "1589.46" + rest + "120.00% OVER BUDGET");
 }
 
-TEST_CASE("budget: arithmetic of budget per frame, fraction and share") {
-    const BandwidthTier t2{"T2 M5 Max", 569.0, true, "measured, B-08"};
-    const TierBudget b = makeTierBudget(t2, 100'000'000, 60.0, 1.0);
-    CHECK(b.budgetBytes == doctest::Approx(569e9 / 60.0));
-    CHECK(b.share == doctest::Approx(1e8 / (569e9 / 60.0)));
-    CHECK_FALSE(b.over);
-    CHECK(contains(b.line, "[measured]"));
-
-    const TierBudget half = makeTierBudget(t2, 100'000'000, 60.0, 0.5);
-    CHECK(half.budgetBytes == doctest::Approx(569e9 / 60.0 / 2));
-    CHECK(half.share == doctest::Approx(b.share * 2));
-
-    const BandwidthTier m3{"M3 base", 100.0, false, "external: Apple specifications"};
-    const TierBudget over = makeTierBudget(m3, 2'000'000'000, 60.0, 1.0); // 2 GB/frame at 60 fps = 120 GB/s
-    CHECK(over.over);
-    CHECK(over.share == doctest::Approx(1.2));
-    CHECK(contains(over.line, "NOT measured, external"));
-    CHECK(contains(over.line, "OVER BUDGET"));
-}
-
-TEST_CASE("budget: per-pass bytes add up to the graph estimate and to the tiers") {
+TEST_CASE("budget: per-pass and per-resource bytes add up to the graph estimate") {
     Deferred d(true);
     const CompiledGraph c = compile(d.graph);
     REQUIRE(c.ok);
@@ -270,10 +248,6 @@ TEST_CASE("budget: per-pass bytes add up to the graph estimate and to the tiers"
     const u64 albedo   = u64(kW) * kH * 4;
     CHECK(b.traffic.total.writeBytes == drawable + albedo);
     CHECK(b.traffic.total.readBytes == albedo);
-    REQUIRE(b.tiers.size() == 4);
-    for (const TierBudget& t : b.tiers) {
-        CHECK(t.share == doctest::Approx(double(b.traffic.total.total()) / (t.tier.gbPerSecond * 1e9 / 60.0)));
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -305,12 +279,16 @@ TEST_CASE("slc: working sets above the estimate and adjacent reuse candidates") 
                   b.setSideEffect();
               },
               nullptr);
+    // A render pass works tile by tile: what it moves is not its working set.
+    const TextureRef target = g.importTexture("target", {Format::RGBA8Unorm, 8192, 4096}, ImportOutput);
+    g.addPass("draw", PassType::Raster, [&](PassBuilder& b) { b.writeColor(target, 0, LoadIntent::Clear); }, nullptr);
     const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
     const GraphBudget b = analyzeBudget(g, c);
     CHECK(b.traffic.passes[0].total() == 65 * kMiB);
     CHECK(b.traffic.passes[1].total() == 81 * kMiB);
     CHECK(b.traffic.passes[2].total() == 80 * kMiB);
+    CHECK(b.traffic.passes[3].total() == 128 * kMiB);
     CHECK(b.aboveSlc == std::vector<u32>{1, 2});
     // reduce -> shade through the 1 MiB buffer fits; shade -> sink through 80 MiB does not.
     REQUIRE(b.reuse.size() == 1);
@@ -318,15 +296,6 @@ TEST_CASE("slc: working sets above the estimate and adjacent reuse candidates") 
     CHECK(g.passes()[b.reuse[0].consumer].name == "shade");
     CHECK(g.resources()[b.reuse[0].resource].name == "mid");
     CHECK(b.reuse[0].consumerFits == false); // shade moves 81 MiB
-    // A smaller SLC drops the candidate; a bigger one flags nothing.
-    BudgetOptions tiny;
-    tiny.slcBytes = kMiB / 2;
-    CHECK(analyzeBudget(g, c, tiny).reuse.empty());
-    BudgetOptions huge;
-    huge.slcBytes = 1024 * kMiB;
-    const GraphBudget h = analyzeBudget(g, c, huge);
-    CHECK(h.reuse.size() == 2);
-    CHECK(h.aboveSlc.empty());
     // The printed lines say the SLC size is an estimate.
     bool saw = false;
     for (const std::string& l : budgetSummaryLines(g, b)) saw = saw || (contains(l, "SLC") && contains(l, "ESTIMATE"));
@@ -344,6 +313,7 @@ TEST_CASE("slc: render passes fused in one group are not reuse candidates") {
     CHECK(d.graph.passes()[b.reuse[0].producer].name == "gbuffer");
     CHECK(d.graph.passes()[b.reuse[0].consumer].name == "blur");
     CHECK(d.graph.resources()[b.reuse[0].resource].name == "albedo");
+    CHECK(b.reuse[0].consumerFits); // blur moves the albedo alone
 }
 
 TEST_CASE("dump: lint findings, bytes per pass and budget lines reach the graph") {
@@ -356,9 +326,6 @@ TEST_CASE("dump: lint findings, bytes per pass and budget lines reach the graph"
     CHECK(contains(dot, "SLC reuse candidate: 'gbuffer' -> 'blur' via 'albedo'"));
     CHECK(contains(dot, "[NOT measured, external]"));
     CHECK(contains(dot, "DRAM R 0.000 / W 1.758 MiB")); // light: drawable + albedo stores (640x360x4 each)
-    BudgetOptions o;
-    o.fps = 120.0;
-    CHECK(contains(dumpGraphviz(d.graph, c, o), "at 120 fps"));
 }
 
 TEST_CASE("budget: the four scenarios at 1 view, 60 fps") {
@@ -374,6 +341,6 @@ TEST_CASE("budget: the four scenarios at 1 view, 60 fps") {
         REQUIRE(c.ok);
         const GraphBudget b = analyzeBudget(g, c);
         CHECK(b.traffic.total.total() > 0);
-        for (const TierBudget& t : b.tiers) CHECK_FALSE(t.over); // a 1-view scenario fits every tier
+        for (const std::string& line : budgetSummaryLines(g, b)) CHECK_FALSE(contains(line, "OVER BUDGET")); // fits every tier
     }
 }

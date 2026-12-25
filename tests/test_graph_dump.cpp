@@ -1,4 +1,5 @@
 #include "rendergraph/barrier_plan.h"
+#include "rendergraph/graph_budget.h"
 #include "rendergraph/graph_dump.h"
 #include "rendergraph/render_graph.h"
 

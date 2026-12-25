@@ -7,6 +7,20 @@ namespace phosphor::rg {
 
 namespace {
 
+struct BandwidthTier {
+    const char* name;
+    double      gbPerSecond;
+    bool        measured;
+};
+constexpr BandwidthTier kTiers[] = {
+    {"T0 M5 base", 153.6, false},
+    {"T1 M5 Pro", 307.0, false},
+    {"T2 M5 Max", 569.0, true},
+    {"M3 base", 100.0, false},
+};
+
+constexpr u64 kSlcEstimateBytes = 74868326ull; // 71.4 MiB
+
 std::string mib(u64 bytes) {
     char buf[32];
     std::snprintf(buf, sizeof(buf), "%.2f MiB", static_cast<double>(bytes) / (1024.0 * 1024.0));
@@ -47,40 +61,13 @@ BandwidthEstimate estimateBandwidth(const RenderGraph& graph, const CompiledGrap
     return out;
 }
 
-const std::vector<BandwidthTier>& bandwidthTiers() {
-    static const std::vector<BandwidthTier> tiers = {
-        {"T0 M5 base", 153.6, false, "external: Apple specifications"},
-        {"T1 M5 Pro", 307.0, false, "external: Apple specifications"},
-        {"T2 M5 Max", 569.0, true, "measured, B-08"},
-        {"M3 base", 100.0, false, "external: Apple specifications"},
-    };
-    return tiers;
-}
-
-TierBudget makeTierBudget(const BandwidthTier& tier, u64 frameBytes, double fps, double fraction) {
-    TierBudget b;
-    b.tier        = tier;
-    b.fps         = fps;
-    b.fraction    = fraction;
-    b.budgetBytes = fps > 0 ? tier.gbPerSecond * 1e9 / fps * fraction : 0.0;
-    b.share       = b.budgetBytes > 0 ? static_cast<double>(frameBytes) / b.budgetBytes : 0.0;
-    b.over        = b.share > 1.0;
-    char buf[320];
-    std::snprintf(buf, sizeof(buf),
-                  "%s %.1f GB/s [%s]: budget %.2f MiB/frame at %.0f fps x %.2f, frame %.2f MiB = %.2f%%%s",
-                  tier.name.c_str(), tier.gbPerSecond, tier.measured ? "measured" : "NOT measured, external",
-                  b.budgetBytes / (1024.0 * 1024.0), fps, fraction, static_cast<double>(frameBytes) / (1024.0 * 1024.0),
-                  b.share * 100.0, b.over ? " OVER BUDGET" : "");
-    b.line = buf;
-    return b;
-}
-
-GraphBudget analyzeBudget(const RenderGraph& graph, const CompiledGraph& compiled, const BudgetOptions& options) {
+GraphBudget analyzeBudget(const RenderGraph& graph, const CompiledGraph& compiled) {
     const auto& passes = graph.passes();
     GraphBudget out;
     out.traffic = estimateBandwidth(graph, compiled);
     for (const u32 p : compiled.order) {
-        if (passes[p].type == PassType::Compute && out.traffic.passes[p].total() > options.slcBytes) out.aboveSlc.push_back(p);
+        if (passes[p].type == PassType::Compute && out.traffic.passes[p].total() > kSlcEstimateBytes)
+            out.aboveSlc.push_back(p);
     }
     // Reuse candidates: the pass at position p+1 reads a version written by
     // the work that ends at position p (the pass itself, or any member of the
@@ -101,43 +88,49 @@ GraphBudget analyzeBudget(const RenderGraph& graph, const CompiledGraph& compile
                     if (r.resource != w.resource || r.version != w.version) continue;
                     if (std::find(seen.begin(), seen.end(), w.resource) != seen.end()) continue;
                     const u64 bytes = graph.resources()[w.resource].estimatedBytes();
-                    if (bytes == 0 || bytes > options.slcBytes) continue;
+                    if (bytes == 0 || bytes > kSlcEstimateBytes) continue;
                     seen.push_back(w.resource);
                     ReuseCandidate rc;
                     rc.producer = prod;
                     rc.consumer = cons;
                     rc.resource = w.resource;
                     rc.bytes    = bytes;
-                    rc.consumerFits = out.traffic.passes[cons].total() <= options.slcBytes;
+                    rc.consumerFits = out.traffic.passes[cons].total() <= kSlcEstimateBytes;
                     out.reuse.push_back(rc);
                 }
             }
         }
     }
-    for (const BandwidthTier& t : bandwidthTiers()) {
-        out.tiers.push_back(makeTierBudget(t, out.traffic.total.total(), options.fps, options.fraction));
-    }
     return out;
 }
 
-std::vector<std::string> budgetSummaryLines(const RenderGraph& graph, const GraphBudget& budget,
-                                            const BudgetOptions& options) {
+std::vector<std::string> budgetSummaryLines(const RenderGraph& graph, const GraphBudget& budget) {
     std::vector<std::string> lines;
     const Traffic& frame = budget.traffic.total;
     lines.push_back("DRAM estimate per frame: " + mib(frame.readBytes) + " read + " + mib(frame.writeBytes) +
                     " write = " + mib(frame.total()) +
                     " (graph estimate, not a hardware counter)");
-    for (const TierBudget& t : budget.tiers) lines.push_back(t.line);
+    for (const BandwidthTier& t : kTiers) {
+        const double budgetBytes = t.gbPerSecond * 1e9 / 60.0;
+        const double share       = static_cast<double>(frame.total()) / budgetBytes;
+        char buf[320];
+        std::snprintf(buf, sizeof(buf),
+                      "%s %.1f GB/s [%s]: budget %.2f MiB/frame at 60 fps x 1.00, frame %.2f MiB = %.2f%%%s",
+                      t.name, t.gbPerSecond, t.measured ? "measured" : "NOT measured, external",
+                      budgetBytes / (1024.0 * 1024.0), static_cast<double>(frame.total()) / (1024.0 * 1024.0),
+                      share * 100.0, share > 1.0 ? " OVER BUDGET" : "");
+        lines.push_back(buf);
+    }
     const auto& passes = graph.passes();
     for (const u32 p : budget.aboveSlc) {
         lines.push_back("SLC: compute pass '" + passes[p].name + "' working set " + mib(budget.traffic.passes[p].total()) +
-                        " is above the SLC estimate " + mib(options.slcBytes) + " (ESTIMATE from a fit, not documented)");
+                        " is above the SLC estimate " + mib(kSlcEstimateBytes) + " (ESTIMATE from a fit, not documented)");
     }
     for (const ReuseCandidate& r : budget.reuse) {
         lines.push_back("SLC reuse candidate: '" + passes[r.producer].name + "' -> '" + passes[r.consumer].name +
                         "' via '" + graph.resources()[r.resource].name + "' (" + mib(r.bytes) + " <= SLC estimate " +
-                        mib(options.slcBytes) + (r.consumerFits ? ", consumer working set fits" : ", consumer working set does NOT fit") +
-                        ")");
+                        mib(kSlcEstimateBytes) +
+                        (r.consumerFits ? ", consumer working set fits)" : ", consumer working set does NOT fit)"));
     }
     return lines;
 }

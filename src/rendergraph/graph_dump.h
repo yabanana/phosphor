@@ -1,10 +1,8 @@
 #pragma once
 
-#include "rendergraph/graph_budget.h"
 #include "rendergraph/render_graph.h"
 
 #include <string>
-#include <vector>
 
 namespace phosphor::rg {
 
@@ -17,7 +15,6 @@ namespace phosphor::rg {
 /// pass box also shows its estimated DRAM bytes; the graph label adds the tier
 /// budget lines (measured / external flagged), SLC flags and reuse candidates
 /// (graph_budget.h), and the lint findings (graph_lint.h).
-[[nodiscard]] std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled,
-                                       const BudgetOptions& budget = {});
+[[nodiscard]] std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled);
 
 } // namespace phosphor::rg
