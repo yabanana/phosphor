@@ -241,28 +241,34 @@ TEST_CASE("f16 07: an explicit imageblock declares a standalone raster pass with
     CHECK(g.passes()[0].tileHeight == 16);
     CHECK(g.passes()[0].imageblockBytes == 48);
 
-    const auto refused = [](PassType type, const RenderGraph::SetupFn& setup) {
+    // The first error; empty when the pass is accepted.
+    const auto refusal = [](PassType type, const RenderGraph::SetupFn& setup) -> std::string {
         RenderGraph h;
         h.addPass("P", type, [&](PassBuilder& b) {
             setup(b);
             if (type == PassType::Raster) b.writeColor(b.createTexture("c", attachmentDesc(C16)), 0, LoadIntent::Clear);
             b.setSideEffect();
         }, nullptr);
-        return !compile(h).ok;
+        const CompiledGraph c = compile(h);
+        return c.ok ? "" : c.errors.front();
     };
-    CHECK(refused(PassType::Compute, [](PassBuilder& b) { b.setExplicitImageblock(32, 16, 24); }));
+    const std::string tile = "pass 'P': a tile size needs a raster pass, and is one of 16x16, 32x16 and 32x32";
+    CHECK(refusal(PassType::Compute, [](PassBuilder& b) { b.setExplicitImageblock(32, 16, 24); }) == tile);
     // Tiles whose capacity was not measured.
-    CHECK(refused(PassType::Raster, [](PassBuilder& b) { b.setExplicitImageblock(16, 32, 24); }));
-    CHECK(refused(PassType::Raster, [](PassBuilder& b) { b.setExplicitImageblock(8, 8, 24); }));
+    CHECK(refusal(PassType::Raster, [](PassBuilder& b) { b.setExplicitImageblock(16, 32, 24); }) == tile);
+    CHECK(refusal(PassType::Raster, [](PassBuilder& b) { b.setExplicitImageblock(8, 8, 24); }) == tile);
     // The capacity holds for one tile size.
-    CHECK(refused(PassType::Raster, [](PassBuilder& b) {
-        b.setExplicitImageblock(32, 16, 24);
-        b.setTileSize(32, 32);
-    }));
-    CHECK_FALSE(refused(PassType::Raster, [](PassBuilder& b) {
-        b.setExplicitImageblock(32, 16, 24);
-        b.setTileSize(32, 16);
-    }));
+    const auto thenTile = [&](u32 width, u32 height) {
+        return refusal(PassType::Raster, [&](PassBuilder& b) {
+            b.setExplicitImageblock(32, 16, 24);
+            b.setTileSize(width, height);
+        });
+    };
+    CHECK(thenTile(32, 32) == "pass 'P': tile size 32x32 after 32x16, but a pass has one tile size");
+    CHECK(thenTile(16, 16) == "pass 'P': tile size 16x16 after 32x16, but a pass has one tile size");
+    CHECK(thenTile(32, 16) == "");
+    CHECK(refusal(PassType::Raster, [](PassBuilder& b) { b.setExplicitImageblock(32, 16, 0); }) ==
+          "pass 'P': an explicit imageblock of 0 bytes (leave it undeclared instead)");
 }
 
 TEST_CASE("f16 07: an explicit imageblock group keeps its sample length with transient aliasing") {

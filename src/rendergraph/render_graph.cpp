@@ -158,9 +158,13 @@ void PassBuilder::readDepth(TextureRef target) {
 void PassBuilder::setTileSize(u32 width, u32 height) {
     auto &p = graph_.passes_[pass_];
     const bool supported = (width == 16 && height == 16) || (width == 32 && (height == 16 || height == 32));
-    const bool another   = p.tileWidth != 0 && (p.tileWidth != width || p.tileHeight != height);
-    if (p.type != PassType::Raster || !supported || another) {
+    if (p.type != PassType::Raster || !supported) {
         graph_.error("pass '" + p.name + "': a tile size needs a raster pass, and is one of 16x16, 32x16 and 32x32");
+        return;
+    }
+    if (p.tileWidth != 0 && (p.tileWidth != width || p.tileHeight != height)) {
+        graph_.error("pass '" + p.name + "': tile size " + std::to_string(width) + "x" + std::to_string(height) + " after " +
+                     std::to_string(p.tileWidth) + "x" + std::to_string(p.tileHeight) + ", but a pass has one tile size");
         return;
     }
     p.tileWidth = width;
@@ -179,7 +183,9 @@ void PassBuilder::setStandalone() {
 void PassBuilder::setExplicitImageblock(u32 tileWidth, u32 tileHeight, u32 bytes) {
     setTileSize(tileWidth, tileHeight);
     setStandalone();
-    graph_.passes_[pass_].imageblockBytes = bytes;
+    PassNode& p = graph_.passes_[pass_];
+    if (bytes == 0) graph_.error("pass '" + p.name + "': an explicit imageblock of 0 bytes (leave it undeclared instead)");
+    p.imageblockBytes = bytes;
 }
 
 void PassBuilder::readColor(TextureRef target, u32 slot, Stages stages) {
