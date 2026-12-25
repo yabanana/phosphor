@@ -43,8 +43,11 @@ struct GPUInstance {
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUInstance) == 80, "GPUInstance layout");
 
-// GPUInstance::flags: bits 0-2 mirror MeshInstanceComponent (visible, casts
-// shadows, static); the renderer adds the bits below.
+// GPUInstance::flags.  The scene sets the first three (MeshInstanceComponent),
+// the renderer the others.
+PHOSPHOR_GPU_CONSTANT u32 INSTANCE_FLAG_VISIBLE       = 1u << 0;
+PHOSPHOR_GPU_CONSTANT u32 INSTANCE_FLAG_CASTS_SHADOWS = 1u << 1;
+PHOSPHOR_GPU_CONSTANT u32 INSTANCE_FLAG_STATIC        = 1u << 2; // it does not move while the scene runs
 // Mirrored: the model matrix has a negative determinant, which reverses the
 // triangle winding on screen, so front_facing must be inverted.
 PHOSPHOR_GPU_CONSTANT u32 INSTANCE_FLAG_MIRRORED = 1u << 3;

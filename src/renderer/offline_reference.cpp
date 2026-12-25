@@ -99,7 +99,7 @@ ReferenceExportResult validateReferenceScene(const OfflineReferenceScene& s) {
         const float det=m[0]*(m[5]*m[10]-m[9]*m[6])-m[4]*(m[1]*m[10]-m[9]*m[2])+m[8]*(m[1]*m[6]-m[5]*m[2]);
         if(std::abs(det)<1e-12f || m[3]!=0||m[7]!=0||m[11]!=0||m[15]!=1)
             return fail("noninvertible or nonaffine reference world matrix");
-        if(i.flags&3u) ++live; // Visible OR shadow-only caster: preserve ray roles.
+        if(i.flags&(INSTANCE_FLAG_VISIBLE|INSTANCE_FLAG_CASTS_SHADOWS)) ++live; // Visible OR shadow-only caster: preserve ray roles.
     }
     for(const auto& l:s.lights) if(l.type>LIGHT_SPOT || !finite(l.position,3)||!finite(l.direction,3)||
         !finite(l.color,3)||!std::isfinite(l.intensity)||!std::isfinite(l.range)||!std::isfinite(l.innerCone)||
@@ -248,7 +248,7 @@ ReferenceExportResult exportOfflineReference(const OfflineReferenceScene& s,cons
     out<<"]},\"mesh_version\":"<<REFERENCE_MESH_VERSION<<",\"meshes\":[";
     for(size_t k=0;k<s.meshes.size();++k) {if(k) out<<',';out<<"\"mesh_"<<k<<".ply\"";}
     out<<"],\"instances\":[";bool first=true;
-    for(size_t k=0;k<s.worldInstances.size();++k) {const auto& i=s.worldInstances[k];if(!(i.flags&INSTANCE_FLAG_VALID)||!(i.flags&3u)) continue;
+    for(size_t k=0;k<s.worldInstances.size();++k) {const auto& i=s.worldInstances[k];if(!(i.flags&INSTANCE_FLAG_VALID)||!(i.flags&(INSTANCE_FLAG_VISIBLE|INSTANCE_FLAG_CASTS_SHADOWS))) continue;
         if(!first) out<<',';first=false;
         out<<"{\"slot\":"<<k<<",\"generation\":"<<i.generation<<",\"flags\":"<<i.flags<<",\"mesh\":"<<i.meshIndex
            <<",\"material\":"<<i.materialIndex<<",\"world\":";numberArray(out,i.modelMatrix,16);out<<'}';}

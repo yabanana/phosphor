@@ -22,7 +22,7 @@ void reflectionProbeStaticSlots(std::span<const GPUInstance> instances,std::span
         u32 current=slot;bool eligible=false;
         for(u32 level=0;level<SCENE_MAX_LEVELS;++level) {
             const auto& instance=instances[current];const auto& node=nodes[current];
-            if(!(instance.flags&INSTANCE_FLAG_VALID)||!(instance.flags&1u)||!(instance.flags&4u)||moving[current])break;
+            if(!(instance.flags&INSTANCE_FLAG_VALID)||!(instance.flags&INSTANCE_FLAG_VISIBLE)||!(instance.flags&INSTANCE_FLAG_STATIC)||moving[current])break;
             if(node.depth==0){eligible=true;break;}
             if(node.depth>=SCENE_MAX_LEVELS||node.parentSlot>=instances.size()||nodes[node.parentSlot].depth+1!=node.depth)break;
             current=node.parentSlot;
@@ -36,7 +36,7 @@ std::optional<ReflectionProbeBounds> reflectionProbeWorldBounds(std::span<const 
     glm::vec3 low(std::numeric_limits<float>::infinity()),high(-std::numeric_limits<float>::infinity());bool any=false;
     const auto add=[&](u32 slot) {
         if(slot>=instances.size())throw std::invalid_argument("Probe selection outside scene");
-        const auto& instance=instances[slot];if(!(instance.flags&INSTANCE_FLAG_VALID)||!(instance.flags&1u)||instance.meshIndex>=meshes.size())return;
+        const auto& instance=instances[slot];if(!(instance.flags&INSTANCE_FLAG_VALID)||!(instance.flags&INSTANCE_FLAG_VISIBLE)||instance.meshIndex>=meshes.size())return;
         const auto* world=worlds.data()+size_t(slot)*16;
         if(!std::all_of(world,world+16,[](float x){return std::isfinite(x);}))throw std::invalid_argument("Nonfinite probe world matrix");
         const auto& box=meshes[instance.meshIndex];

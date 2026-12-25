@@ -325,8 +325,8 @@ void RtReference::setInstances(std::span<const GPUInstance> instances) {
             dst.gpu.materialIndex >= impl_->materials.size()) continue;
         const auto& mesh = impl_->meshes[dst.gpu.meshIndex];
         if (mesh.triangles.empty()) continue;
-        dst.mask = (dst.gpu.flags & 1u ? RT_MASK_PRIMARY | RT_MASK_INDIRECT : 0u) |
-                   (dst.gpu.flags & 2u ? RT_MASK_SHADOW : 0u);
+        dst.mask = (dst.gpu.flags & INSTANCE_FLAG_VISIBLE ? RT_MASK_PRIMARY | RT_MASK_INDIRECT : 0u) |
+                   (dst.gpu.flags & INSTANCE_FLAG_CASTS_SHADOWS ? RT_MASK_SHADOW : 0u);
         if (!dst.mask) continue;
         dst.world = glm::dmat4(glm::make_mat4(dst.gpu.modelMatrix));
         bool validMatrix = true;

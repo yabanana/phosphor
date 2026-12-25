@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/types.h"
+#include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -62,15 +63,18 @@ struct MotionComponent {
 struct MeshInstanceComponent {
     u32 meshHandle    = ~0u;
     u32 materialIndex = ~0u;
-    u32 flags         = 0; // bit 0: visible, bit 1: casts shadows, bit 2: static
+    u32 flags         = 0; // INSTANCE_FLAG_VISIBLE | CASTS_SHADOWS | STATIC
 
-    [[nodiscard]] bool isVisible()      const { return (flags & (1u << 0)) != 0; }
-    [[nodiscard]] bool castsShadows()   const { return (flags & (1u << 1)) != 0; }
-    [[nodiscard]] bool isStatic()       const { return (flags & (1u << 2)) != 0; }
+    [[nodiscard]] bool isVisible()    const { return (flags & INSTANCE_FLAG_VISIBLE) != 0; }
+    [[nodiscard]] bool castsShadows() const { return (flags & INSTANCE_FLAG_CASTS_SHADOWS) != 0; }
+    [[nodiscard]] bool isStatic()     const { return (flags & INSTANCE_FLAG_STATIC) != 0; }
 
-    void setVisible(bool v)    { v ? (flags |= (1u << 0)) : (flags &= ~(1u << 0)); }
-    void setCastsShadows(bool v){ v ? (flags |= (1u << 1)) : (flags &= ~(1u << 1)); }
-    void setStatic(bool v)     { v ? (flags |= (1u << 2)) : (flags &= ~(1u << 2)); }
+    void setVisible(bool v)      { set(INSTANCE_FLAG_VISIBLE, v); }
+    void setCastsShadows(bool v) { set(INSTANCE_FLAG_CASTS_SHADOWS, v); }
+    void setStatic(bool v)       { set(INSTANCE_FLAG_STATIC, v); }
+
+private:
+    void set(u32 flag, bool on) { flags = on ? flags | flag : flags & ~flag; }
 };
 
 struct MaterialComponent {
@@ -109,7 +113,6 @@ struct LightComponent {
     float     range      = 10.0f;
     float     innerConeAngle = 0.0f;      // for spot lights
     float     outerConeAngle = 0.7854f;   // ~45 degrees
-    u32       shadowMapIndex = ~0u;
 };
 
 // F16.3 (ticket 30): a particle emitter.  The authored parameters of GPUEmitter plus the spawn `rate`; the emitter

@@ -193,7 +193,7 @@ struct ShadowPasses::Impl {
         bool transmissive=false,featured=false;const auto materials=store.materials();
         bool blended=false; // F16 ticket 18b: a casting instance whose material has MATERIAL_FLAG_BLEND applied and a positive base alpha (shadowCoverageActivates: its coverage needs the map)
         for(u32 slot=0;slot<count;++slot) {
-            const auto& instance=instances[slot];const bool casts=(instance.flags&INSTANCE_FLAG_VALID) && (instance.flags&2u) && instance.meshIndex<geometry.size();
+            const auto& instance=instances[slot];const bool casts=(instance.flags&INSTANCE_FLAG_VALID) && (instance.flags&INSTANCE_FLAG_CASTS_SHADOWS) && instance.meshIndex<geometry.size();
             if(casts && !featured && instance.materialIndex<materials.size())featured=materials[instance.materialIndex].extensionIndex!=MATERIAL_EXTENSION_INVALID;
             if(casts && !transmissive && instance.materialIndex<materials.size()) {
                 const auto& material=materials[instance.materialIndex];
@@ -318,7 +318,7 @@ struct ShadowPasses::Impl {
             auto& slot=slots[f.slot];slot.expectedCount=plan.cascades?params.slotCount:0u; // flags exist only where casters are selected
             for(u32 i=0;i<slot.expectedCount;++i) {
                 u32 flags=0;const auto& instance=store.instances()[i];
-                if((instance.flags&INSTANCE_FLAG_VALID)&&(instance.flags&2u)&&instance.meshIndex<geometry.size()) {
+                if((instance.flags&INSTANCE_FLAG_VALID)&&(instance.flags&INSTANCE_FLAG_CASTS_SHADOWS)&&instance.meshIndex<geometry.size()) {
                     const auto sphere=cullWorldSphere(worldMatrices.data()+size_t(i)*16,geometry[instance.meshIndex].boundingSphere);
                     for(u32 cascade=0;cascade<4;++cascade)if(shadowCasterIntersects(params.cascades[cascade],sphere.x,sphere.y,sphere.z,sphere.r))flags|=1u<<cascade;
                 }

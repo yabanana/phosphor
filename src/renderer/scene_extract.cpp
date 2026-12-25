@@ -73,7 +73,7 @@ void extractLights(const ECS& ecs, std::vector<GPULight>& out) {
         gl.range          = lc.range;
         gl.innerCone      = lc.innerConeAngle;
         gl.outerCone      = lc.outerConeAngle;
-        gl.shadowMapIndex = lc.shadowMapIndex;
+        gl.shadowMapIndex = ~0u;
         out.push_back(gl);
     }
 }
