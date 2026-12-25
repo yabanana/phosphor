@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "core/input.h"
 #include "renderer/cull_math.h"
 #include "renderer/cull_reference.h"
 #include "renderer/meshlet_cull_math.h"
@@ -126,6 +127,34 @@ TEST_CASE("a camera setter shows in the next matrix read") {
     cam.setAspect(8.0f / 9.0f); // half the width
     CHECK(cam.getProjection()[0][0] == doctest::Approx(2.0f * wide[0][0]));
     CHECK(cam.getProjection()[1][1] == wide[1][1]);
+}
+
+TEST_CASE("a camera walks to its right, stops short of the vertical and orbits its target") {
+    Input keyD, wheel;
+    SDL_Event event{};
+    event.type         = SDL_EVENT_KEY_DOWN;
+    event.key.scancode = SDL_SCANCODE_D;
+    keyD.processEvent(event, false);
+    event         = {};
+    event.type    = SDL_EVENT_MOUSE_WHEEL;
+    event.wheel.y = -1.0f; // away
+    wheel.processEvent(event, false);
+
+    Camera cam = makeCamera({0, 0, 0}, -90.0f, 0.0f); // along -Z
+    cam.updateFPS(keyD, 1.0f);
+    CHECK(glm::length(cam.getPosition() - glm::vec3(5, 0, 0)) < 1e-5f);
+
+    cam.setYawPitch(-90.0f, 120.0f);
+    CHECK(cam.getFront().y == doctest::Approx(std::sin(glm::radians(89.0f))));
+
+    const glm::vec3 target(1, 2, 3);
+    cam.setYawPitch(0.0f, 0.0f); // seen from +X
+    cam.setOrbit(target, 95.0f);
+    cam.updateOrbit(Input{});
+    CHECK(glm::length(cam.getPosition() - glm::vec3(96, 2, 3)) < 1e-4f);
+    CHECK(glm::length(cam.getFront() - glm::vec3(-1, 0, 0)) < 1e-6f);
+    cam.updateOrbit(wheel); // 104.5 is too far
+    CHECK(glm::length(cam.getPosition() - target) == doctest::Approx(100.0f));
 }
 
 TEST_CASE("frustum planes: unit normals, near normal is the camera forward axis, 5 planes in order") {

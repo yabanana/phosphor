@@ -51,10 +51,14 @@ void checkUnitOrthogonal(const MeshData& g) {
 } // namespace
 
 TEST_CASE("mesh processing: complete geometry is left untouched") {
-    const MeshData cube = ProceduralMeshes::generateCube(1.0f);
+    MeshData cube = ProceduralMeshes::generateCube(1.0f);
+    for (glm::vec4& t : cube.tangents) t = -t; // not the ones that would be generated
     MeshData g = cube;
     completeGeometry(g);
-    CHECK(g.positions.size() == cube.positions.size());
+    CHECK(g.positions == cube.positions);
+    CHECK(g.normals == cube.normals);
+    CHECK(g.tangents == cube.tangents);
+    CHECK(g.uvs == cube.uvs);
     CHECK(g.indices == cube.indices);
 }
 

@@ -142,6 +142,7 @@ TEST_CASE("F13 static probe hierarchy matches independently flattened world geom
     // Static flag / visibility membership changes need no slot or topology move.
     instances[0].flags&=~4u;reflectionProbeStaticSlots(instances,nodes,{},selected);CHECK(selected.empty());
     instances[0].flags|=4u;instances[1].flags&=~1u;reflectionProbeStaticSlots(instances,nodes,{},selected);CHECK(selected==std::vector<u32>{0});
+    const auto withoutChild=reflectionProbeWorldBounds(instances,meshes,worlds);REQUIRE(withoutChild);CHECK(withoutChild->maximum.x==doctest::Approx(101));
     instances[1].flags|=1u;nodes[1].parentSlot=1;reflectionProbeStaticSlots(instances,nodes,{},selected);CHECK(selected==std::vector<u32>{0});
 }
 

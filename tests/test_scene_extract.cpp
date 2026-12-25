@@ -119,6 +119,7 @@ TEST_CASE("lights take position and forward direction from their transform") {
     CHECK(glm::vec3(frame.lights[0].position[0], frame.lights[0].position[1], frame.lights[0].position[2]) == glm::vec3(1.0f, 2.0f, 3.0f));
     CHECK(frame.lights[0].direction[2] == doctest::Approx(-1.0f));
     CHECK(frame.lights[0].intensity == doctest::Approx(5.0f));
+    CHECK(frame.lights[0].shadowMapIndex == ~0u);
 }
 
 TEST_CASE("instances with a negative-determinant transform are flagged as mirrored") {

@@ -28,6 +28,7 @@ TEST_CASE("a new texture manager holds the default textures") {
     CHECK(tm.textureCount() == 4);
     CHECK(tm.getDefaultWhite() != tm.getDefaultNormal());
     CHECK(tm.uploads[tm.getDefaultNormal()].rgba == std::vector<u8>{128, 128, 255, 255});
+    CHECK_FALSE(tm.uploads[tm.getDefaultNormal()].sRGB);
     CHECK(tm.uploads[tm.getDefaultWhite()].sRGB);
     CHECK_FALSE(tm.uploads[tm.getDefaultMR()].sRGB);
     // Neutral for glTF factor multiplication: roughness (G) and metallic (B) = 1.
