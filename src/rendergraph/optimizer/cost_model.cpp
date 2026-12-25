@@ -20,8 +20,6 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
     const auto& passes = graph.passes();
     const TimingPlan plan = buildTimingPlan(graph, c, 1024);
 
-    for (const PassBarriers& pb : c.barriers) out.barriers += static_cast<u32>(pb.barriers.size());
-
     const size_t n = plan.units.size();
     std::vector<Stages> unitWait(n, StageNone);
     out.units.resize(n);
@@ -41,18 +39,17 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
         const double bytes = static_cast<double>(tu.dramBytes);
         const double aluMs = (intOps / (P.imadTops * 1e12) + flops / (P.fmaTflops * 1e12)) * 1e3;
         const double geoMs = tris / P.trianglesPerSecond * 1e3;
-        u.memMs   = bytes / (P.dramGBs * 1e9) * 1e3;
-        u.fixedMs = (tu.kind == TimestampKind::RenderEnd ? P.renderPassUs : P.computePassUs) * 1e-3;
-        const double work = std::max(u.memMs, aluMs + geoMs);
-        u.ms = work + u.fixedMs;
+        const double memMs = bytes / (P.dramGBs * 1e9) * 1e3;
+        const double fixedMs = (tu.kind == TimestampKind::RenderEnd ? P.renderPassUs : P.computePassUs) * 1e-3;
+        const double work = std::max(memMs, aluMs + geoMs);
+        u.ms = work + fixedMs;
         if (work <= 0) {
             u.bound = Bound::Fixed;
-        } else if (u.memMs >= aluMs + geoMs) {
+        } else if (memMs >= aluMs + geoMs) {
             u.bound = Bound::Memory;
         } else {
             u.bound = geoMs > aluMs ? Bound::Geometry : Bound::Alu;
         }
-        out.sumMs += u.ms;
         out.dramBytes += bytes;
     }
 
@@ -115,8 +112,6 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
     out.frameMs      = finished + shared;
     out.heapBytes    = static_cast<double>(c.aliasing.heapSize);
     out.maxLiveBytes = static_cast<double>(c.aliasing.maxLiveSize);
-    out.renderPasses = static_cast<u32>(c.renderGroups.size());
-    for (const bool m : c.memoryless) out.memoryless += m ? 1 : 0;
     out.J = out.frameMs + P.gammaMsPerGiB * out.heapBytes / (1024.0 * 1024.0 * 1024.0) +
             P.betaMsPerGiB * out.dramBytes / (1024.0 * 1024.0 * 1024.0);
     return out;

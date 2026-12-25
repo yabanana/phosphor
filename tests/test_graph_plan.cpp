@@ -2,6 +2,7 @@
 #include "rendergraph/optimizer/optimizer.h"
 #include "rendergraph/optimizer/plan.h"
 #include "rendergraph/scenario.h"
+#include "rendergraph/timing_plan.h"
 
 #include <doctest/doctest.h>
 
@@ -164,14 +165,17 @@ TEST_CASE("graph cost model: bytes, fixed costs and the frame") {
     CHECK(e.cost.dramBytes > 0);
     CHECK(e.cost.heapBytes >= e.cost.maxLiveBytes);
     CHECK(e.cost.maxLiveBytes > 0);
+    const GraphCostParams params;
+    const TimingPlan      plan = buildTimingPlan(g, e.compiled, 1);
+    REQUIRE(plan.units.size() == e.cost.units.size());
     double sum = 0;
-    for (const UnitCost& u : e.cost.units) {
-        CHECK(u.ms >= u.memMs);                 // never below the bandwidth bound
-        CHECK(u.ms >= u.fixedMs);
-        sum += u.ms;
+    for (size_t i = 0; i < plan.units.size(); ++i) {
+        const double memMs   = static_cast<double>(plan.units[i].dramBytes) / (params.dramGBs * 1e6);
+        const double fixedUs = plan.units[i].kind == TimestampKind::RenderEnd ? params.renderPassUs : params.computePassUs;
+        CHECK(e.cost.units[i].ms >= memMs + fixedUs * 1e-3 - 1e-9); // never below the bandwidth bound
+        sum += e.cost.units[i].ms;
     }
-    CHECK(e.cost.sumMs == doctest::Approx(sum));
-    CHECK(e.cost.frameMs <= e.cost.sumMs + 1e-9); // one queue: overlap only removes time
+    CHECK(e.cost.frameMs <= sum + 1e-9); // one queue: overlap only removes time
 
     // Twice the bandwidth: the memory part halves, the frame cannot grow.
     GraphCostParams fast;
@@ -272,8 +276,9 @@ TEST_CASE("graph cost model: a frame never takes longer than its units one after
         }
         const GraphCost cost = evaluateGraph(g, c);
         INFO("graph " << graph);
-        const double events = GraphCostParams{}.eventLatencyMs * static_cast<double>(c.queueSyncs.size());
-        CHECK(cost.frameMs <= cost.sumMs + events + 1e-9);
+        double inTurn = GraphCostParams{}.eventLatencyMs * static_cast<double>(c.queueSyncs.size());
+        for (const UnitCost& u : cost.units) inTurn += u.ms;
+        CHECK(cost.frameMs <= inTurn + 1e-9);
     }
 }
 
@@ -400,9 +405,11 @@ TEST_CASE("graph optimiser: the search weighs the bytes of a render group agains
         OptimizeOptions o;
         o.tryPolicies      = false;
         o.annealIterations = 0; // the exact search alone
+        RenderGraph declared;
+        build({}, declared, nullptr);
+        CHECK(compile(declared).renderGroups.size() == 6); // neither side: the answer comes from the search
         const OptimizeResult r = optimize("t", build, o);
         REQUIRE_MESSAGE(r.ok, r.error);
-        CHECK(r.baseline.renderPasses == 6); // neither side: the answer comes from the search
         REQUIRE(r.plan.order.size() == 6);
         const auto first = std::ranges::find(r.plan.order, "big 1");
         REQUIRE(first < r.plan.order.end() - 1);

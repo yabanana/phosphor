@@ -64,21 +64,16 @@ struct GraphCostParams {
 enum class Bound : u8 { Fixed, Memory, Alu, Geometry };
 
 struct UnitCost {
-    double memMs = 0, fixedMs = 0;
-    double ms    = 0;         // standalone: max(mem, ALU + geometry) + fixed
+    double ms    = 0; // standalone: max(mem, ALU + geometry) + fixed
     Bound  bound = Bound::Fixed;
 };
 
 struct GraphCost {
     std::vector<UnitCost> units;  // encode order (TimingPlan units)
     double frameMs      = 0;      // simulated
-    double sumMs        = 0;      // sum of standalone unit times
     double dramBytes    = 0;
     double heapBytes    = 0;
     double maxLiveBytes = 0;
-    u32    renderPasses = 0;
-    u32    memoryless   = 0;
-    u32    barriers     = 0;      // planned barriers (after merging)
     double J            = 0;
 };
 
