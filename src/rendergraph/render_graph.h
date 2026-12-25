@@ -382,14 +382,13 @@ struct Lifetime {
 
 // --- TBDR pass fusion and attachment actions ------------------------------
 
-enum class LoadAction : u8 { DontCare, Load, Clear };
 enum class StoreAction : u8 { DontCare, Store };
 
 struct AttachmentPlan {
     u32         resource = 0;
     bool        depth    = false; // depth/stencil attachment, else color
     u32         slot     = 0;     // color slot
-    LoadAction  load     = LoadAction::DontCare;
+    LoadIntent  load     = LoadIntent::Preserve; // of the first member that attaches it
     StoreAction store    = StoreAction::DontCare;
     ClearValue  clear;
     bool        readOnly = false; // only read in the whole group (DepthRead / readColor)

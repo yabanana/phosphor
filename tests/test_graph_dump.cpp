@@ -216,6 +216,24 @@ TEST_CASE("dump: names are escaped and culled passes are dashed") {
     CHECK(count(dot, '{') == count(dot, '}'));
 }
 
+TEST_CASE("dump: an attachment shows the load and store of its render pass, in a culled pass the load alone") {
+    RenderGraph      g;
+    const TextureDesc desc{Format::RGBA8Unorm, 8, 8};
+    const TextureRef out = g.importTexture("out", desc, ImportContentsDefined | ImportOutput);
+    g.addPass("live", PassType::Raster, [&](PassBuilder& b) {
+        b.writeColor(out, 0, LoadIntent::Preserve);
+        b.writeColor(b.createTexture("discarded", desc), 1, LoadIntent::Discard);
+        b.writeColor(b.createTexture("cleared", desc), 2, LoadIntent::Clear);
+    }, nullptr);
+    const TextureRef unused = g.importTexture("unused", desc, ImportContentsDefined);
+    g.addPass("culled", PassType::Raster, [&](PassBuilder& b) { b.writeColor(unused, 0, LoadIntent::Preserve); }, nullptr);
+    const std::string dot = dumpGraphviz(g, compile(g));
+    CHECK(contains(dot, "p0 -> r0_v1 [label=\"ColorAttachment load=Load store=Store\"];"));
+    CHECK(contains(dot, "p0 -> r1_v1 [label=\"ColorAttachment load=DontCare store=DontCare\"];"));
+    CHECK(contains(dot, "p0 -> r2_v1 [label=\"ColorAttachment load=Clear store=DontCare\"];"));
+    CHECK(contains(dot, "p1 -> r3_v1 [label=\"ColorAttachment load=Load\", style=dashed"));
+}
+
 TEST_CASE("dump: cross-queue syncs are drawn as event edges") {
     RenderGraph g;
     BufferRef s, r;

@@ -614,11 +614,11 @@ TEST_CASE("render graph: full compile of the engine frame (forward + overlay + c
     CHECK(c.encoders[1].type == PassType::Compute);
     for (const AttachmentPlan& a : c.renderGroups[0].attachments) {
         if (a.depth) {
-            CHECK(a.load == LoadAction::Clear);
+            CHECK(a.load == LoadIntent::Clear);
             CHECK(a.store == StoreAction::DontCare);
             CHECK(c.memoryless[a.resource]);
         } else {
-            CHECK(a.load == LoadAction::Clear);
+            CHECK(a.load == LoadIntent::Clear);
             CHECK(a.store == StoreAction::Store);
         }
     }

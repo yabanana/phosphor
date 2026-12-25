@@ -98,7 +98,7 @@ struct GroupModel {
         for (const AttachmentPlan& a : attachmentsOf(graph, members)) {
             const ResourceNode& node = graph.resources()[a.resource];
             const double        size = static_cast<double>(node.estimatedBytes());
-            if (a.load == LoadAction::Load) bytes += size;
+            if (a.load == LoadIntent::Preserve) bytes += size;
             if ((node.importFlags & ImportOutput) || readOutside(members, a.resource)) bytes += size;
         }
         return bytes / (params.dramGBs * 1e9) * 1e3 + params.renderPassUs * 1e-3;

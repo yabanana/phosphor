@@ -54,7 +54,7 @@ BandwidthEstimate estimateBandwidth(const RenderGraph& graph, const CompiledGrap
             u32 first = g.firstPosition, last = g.lastPosition;
             while (!attaches(first)) ++first;
             while (!attaches(last)) --last;
-            if (a.load == LoadAction::Load) move(compiled.order[first], a.resource, false);
+            if (a.load == LoadIntent::Preserve) move(compiled.order[first], a.resource, false);
             if (a.store == StoreAction::Store) move(compiled.order[last], a.resource, true);
         }
     }

@@ -22,11 +22,11 @@ NS::String* retainedString(const std::string& s) {
 
 bool hasStencil(rg::Format format) { return format == rg::Format::Depth32FloatStencil8; }
 
-MTL::LoadAction toMetal(rg::LoadAction action) {
-    switch (action) {
-    case rg::LoadAction::DontCare: return MTL::LoadActionDontCare;
-    case rg::LoadAction::Load:     return MTL::LoadActionLoad;
-    case rg::LoadAction::Clear:    return MTL::LoadActionClear;
+MTL::LoadAction toMetal(rg::LoadIntent load) {
+    switch (load) {
+    case rg::LoadIntent::Clear:    return MTL::LoadActionClear;
+    case rg::LoadIntent::Preserve: return MTL::LoadActionLoad;
+    case rg::LoadIntent::Discard:  return MTL::LoadActionDontCare;
     }
     return MTL::LoadActionDontCare;
 }

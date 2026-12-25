@@ -45,14 +45,6 @@ const AttachmentPlan* findAttachment(const RenderGroup& g, u32 resource) {
 
 } // namespace
 
-TEST_CASE("tbdr: names of load and store actions") {
-    CHECK(std::string(loadActionName(LoadAction::DontCare)) == "DontCare");
-    CHECK(std::string(loadActionName(LoadAction::Load)) == "Load");
-    CHECK(std::string(loadActionName(LoadAction::Clear)) == "Clear");
-    CHECK(std::string(storeActionName(StoreAction::DontCare)) == "DontCare");
-    CHECK(std::string(storeActionName(StoreAction::Store)) == "Store");
-}
-
 // The real frame: Forward (drawable Clear + transient depth Clear) then ImGui
 // (drawable Preserve).
 static void buildEngineFrame(RenderGraph& g, TextureRef& drawable, TextureRef& depthOut) {
@@ -89,14 +81,14 @@ TEST_CASE("tbdr: engine frame fuses Forward and ImGui into one render pass") {
     REQUIRE(col);
     CHECK_FALSE(col->depth);
     CHECK(col->slot == 0);
-    CHECK(col->load == LoadAction::Clear);
+    CHECK(col->load == LoadIntent::Clear);
     CHECK(col->store == StoreAction::Store);
     CHECK(col->clear.color[0] == doctest::Approx(0.1f));
 
     const AttachmentPlan* dep = findAttachment(grp, depth.resource);
     REQUIRE(dep);
     CHECK(dep->depth);
-    CHECK(dep->load == LoadAction::Clear);
+    CHECK(dep->load == LoadIntent::Clear);
     CHECK(dep->store == StoreAction::DontCare);
     CHECK_FALSE(dep->readOnly);
 
@@ -119,11 +111,11 @@ TEST_CASE("tbdr: fuse=false keeps two groups, depth stays memoryless") {
     REQUIRE(c.renderGroups.size() == 2);
     const AttachmentPlan* fwd = findAttachment(c.renderGroups[0], drawable.resource);
     REQUIRE(fwd);
-    CHECK(fwd->load == LoadAction::Clear);
+    CHECK(fwd->load == LoadIntent::Clear);
     CHECK(fwd->store == StoreAction::Store); // read by the overlay's load
     const AttachmentPlan* ov = findAttachment(c.renderGroups[1], drawable.resource);
     REQUIRE(ov);
-    CHECK(ov->load == LoadAction::Load);
+    CHECK(ov->load == LoadIntent::Preserve);
     CHECK(ov->store == StoreAction::Store); // ImportOutput
     CHECK(c.renderGroups[1].attachments.size() == 1);
     const AttachmentPlan* dep = findAttachment(c.renderGroups[0], depth.resource);
@@ -151,11 +143,11 @@ TEST_CASE("tbdr: sampling an attachment of the previous pass breaks fusion") {
     const AttachmentPlan* a = findAttachment(c.renderGroups[0], mid.resource);
     REQUIRE(a);
     CHECK(a->store == StoreAction::Store);
-    CHECK(a->load == LoadAction::Clear);
+    CHECK(a->load == LoadIntent::Clear);
     CHECK_FALSE(c.memoryless[mid.resource]);
     const AttachmentPlan* o = findAttachment(c.renderGroups[1], out.resource);
     REQUIRE(o);
-    CHECK(o->load == LoadAction::DontCare); // Discard
+    CHECK(o->load == LoadIntent::Discard);
     CHECK(o->store == StoreAction::Store);
 }
 
@@ -335,7 +327,7 @@ TEST_CASE("tbdr: Discard loads as DontCare") {
     }, nullptr);
     const CompiledGraph c = build(g);
     REQUIRE(c.renderGroups.size() == 1);
-    CHECK(c.renderGroups[0].attachments[0].load == LoadAction::DontCare);
+    CHECK(c.renderGroups[0].attachments[0].load == LoadIntent::Discard);
     CHECK(c.renderGroups[0].attachments[0].store == StoreAction::Store);
 }
 
@@ -362,7 +354,7 @@ TEST_CASE("tbdr: a DepthRead-only group has a read-only depth loaded and stored 
     REQUIRE(d);
     CHECK(d->depth);
     CHECK(d->readOnly);
-    CHECK(d->load == LoadAction::Load);
+    CHECK(d->load == LoadIntent::Preserve);
     CHECK(d->store == StoreAction::DontCare); // nobody reads it after the group
     CHECK_FALSE(c.memoryless[depth.resource]);
     // The prepass stores it: the compute pass and the shading pass read it.
@@ -412,7 +404,7 @@ TEST_CASE("tbdr: a pure DepthRead group is readOnly") {
     REQUIRE(d);
     CHECK(d->readOnly);
     CHECK(d->depth);
-    CHECK(d->load == LoadAction::Load);
+    CHECK(d->load == LoadIntent::Preserve);
     CHECK(d->store == StoreAction::DontCare);
     CHECK_FALSE(c.memoryless[depth.resource]); // imported
 }
@@ -568,7 +560,7 @@ TEST_CASE("tbdr: a transient used as attachment in two groups is not memoryless"
     CHECK_FALSE(c.memoryless[t.resource]);
     REQUIRE(c.renderGroups.size() == 2);
     CHECK(c.renderGroups[0].attachments[0].store == StoreAction::Store);
-    CHECK(c.renderGroups[1].attachments[0].load == LoadAction::Load);
+    CHECK(c.renderGroups[1].attachments[0].load == LoadIntent::Preserve);
 }
 
 TEST_CASE("tbdr: culled passes are ignored") {
@@ -743,6 +735,6 @@ TEST_CASE("rf.60a.clear-value-exact") {
 
 TEST_CASE("rf.60a.clear-beside-preserve") {
     const auto [keys, guide] = buildKeyClear();
-    CHECK(keys.load == LoadAction::Clear);
-    CHECK(guide.load == LoadAction::Load);
+    CHECK(keys.load == LoadIntent::Clear);
+    CHECK(guide.load == LoadIntent::Preserve);
 }

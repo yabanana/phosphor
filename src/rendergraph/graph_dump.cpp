@@ -3,7 +3,6 @@
 #include "rendergraph/barrier_plan.h"
 #include "rendergraph/graph_budget.h"
 #include "rendergraph/graph_lint.h"
-#include "rendergraph/tbdr_passes.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -27,14 +26,17 @@ const char* passTypeName(PassType t) {
 
 const char* queueName(Queue q) { return q == Queue::AsyncCompute ? "async compute" : "graphics"; }
 
-const char* intentName(LoadIntent l) {
-    switch (l) {
+// The names of the Metal actions.
+const char* loadName(LoadIntent load) {
+    switch (load) {
     case LoadIntent::Clear:    return "Clear";
-    case LoadIntent::Preserve: return "Preserve";
-    case LoadIntent::Discard:  return "Discard";
+    case LoadIntent::Preserve: return "Load";
+    case LoadIntent::Discard:  return "DontCare";
     }
     return "?";
 }
+
+const char* storeName(StoreAction store) { return store == StoreAction::Store ? "Store" : "DontCare"; }
 
 // Escapes for a double-quoted dot string.  Real newlines become the two
 // characters "\n" (a dot line break).
@@ -180,9 +182,9 @@ std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled
                 if (!compiled.culled(p)) {
                     const RenderGroup& group = compiled.renderGroups[compiled.groupOfPosition[compiled.position(p)]];
                     const AttachmentPlan& plan = group.attachment(a.resource);
-                    l += std::string(" load=") + loadActionName(plan.load) + " store=" + storeActionName(plan.store);
+                    l += std::string(" load=") + loadName(plan.load) + " store=" + storeName(plan.store);
                 } else if (write) {
-                    l += std::string(" load=") + intentName(a.load);
+                    l += std::string(" load=") + loadName(a.load);
                 }
             }
             return l;

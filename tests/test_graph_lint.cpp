@@ -186,7 +186,7 @@ TEST_CASE("lint: a missing Store and a memoryless attachment that loads are erro
     CompiledGraph c2 = compile(e.graph);
     REQUIRE(c2.ok);
     for (AttachmentPlan& a : c2.renderGroups[0].attachments) {
-        if (a.resource == e.depth.resource) a.load = LoadAction::Load;
+        if (a.resource == e.depth.resource) a.load = LoadIntent::Preserve;
     }
     CHECK(anyFinding(lintGraph(e.graph, c2), true, "'depth' is memoryless but"));
 }

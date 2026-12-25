@@ -6,23 +6,6 @@
 
 namespace phosphor::rg {
 
-const char* loadActionName(LoadAction action) {
-    switch (action) {
-    case LoadAction::DontCare: return "DontCare";
-    case LoadAction::Load:     return "Load";
-    case LoadAction::Clear:    return "Clear";
-    }
-    return "?";
-}
-
-const char* storeActionName(StoreAction action) {
-    switch (action) {
-    case StoreAction::DontCare: return "DontCare";
-    case StoreAction::Store:    return "Store";
-    }
-    return "?";
-}
-
 namespace {
 
 constexpr u32 kNone = ~0u;
@@ -80,15 +63,6 @@ std::string imageblockError(const RenderGraph& graph, const PassNode& pass, cons
            " B per sample at tile " + std::to_string(pass.tileWidth) + "x" + std::to_string(pass.tileHeight) + " (" +
            std::to_string(tile) + " B) exceeds " + std::to_string(kImageblockSampleLimit) + " B per sample or " +
            std::to_string(kImageblockTileLimit) + " B per tile";
-}
-
-LoadAction loadAction(LoadIntent intent) {
-    switch (intent) {
-    case LoadIntent::Clear:    return LoadAction::Clear;
-    case LoadIntent::Preserve: return LoadAction::Load;
-    case LoadIntent::Discard:  return LoadAction::DontCare;
-    }
-    return LoadAction::DontCare;
 }
 
 // May one render encoder run the raster passes `earlier` and `later`, in this order?
@@ -164,7 +138,7 @@ std::vector<AttachmentPlan> attachmentsOf(const RenderGraph& graph, std::span<co
                 plan->resource = a.resource;
                 plan->depth    = isDepthFormat(graph.resources()[a.resource].texture.format);
                 plan->slot     = a.slot;
-                plan->load     = loadAction(a.load);
+                plan->load     = a.load;
                 plan->clear    = a.clear;
                 plan->readOnly = true;
             }

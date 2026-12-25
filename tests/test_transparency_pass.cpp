@@ -754,12 +754,12 @@ TEST_CASE("F16 09a F: the two passes, their accesses, the render group and the b
             sawDepth = true;
             CHECK(a.resource == s.depth.resource);
             CHECK(a.readOnly);
-            CHECK(a.load == rg::LoadAction::Load);
+            CHECK(a.load == rg::LoadIntent::Preserve);
             CHECK(a.store == rg::StoreAction::Store);
         } else {
             sawColour = true;
             CHECK(a.resource == s.refs.accumulation.resource);
-            CHECK(a.load == rg::LoadAction::Clear);
+            CHECK(a.load == rg::LoadIntent::Clear);
             CHECK(a.store == rg::StoreAction::Store);
         }
     }

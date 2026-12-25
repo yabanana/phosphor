@@ -90,10 +90,10 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
                         "; conservative: a load-only attachment is not assumed to still be in memory"});
             }
             if (compiled.memoryless[a.resource] &&
-                (a.load == LoadAction::Load || a.store == StoreAction::Store)) {
+                (a.load == LoadIntent::Preserve || a.store == StoreAction::Store)) {
                 out.push_back({true,
                     "error: '" + node.name + "' is memoryless but " + groupName(graph, compiled, g) + " " +
-                        (a.load == LoadAction::Load ? "loads" : "stores") + " it"});
+                        (a.load == LoadIntent::Preserve ? "loads" : "stores") + " it"});
             }
         }
     }
@@ -128,7 +128,7 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
             const RenderGroup& grp = compiled.renderGroups[gi];
             const AttachmentPlan& plan = grp.attachment(r);
             const std::string gname = "group " + std::to_string(gi);
-            if (plan.load == LoadAction::Load) {
+            if (plan.load == LoadIntent::Preserve) {
                 reasons.push_back("loaded in " + gname + (plan.readOnly ? " (read-only attachment use)" : " (Preserve)"));
             }
             if (plan.store == StoreAction::Store) {

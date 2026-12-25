@@ -4,6 +4,7 @@
 
 #include <span>
 #include <string>
+#include <vector>
 
 namespace phosphor::rg {
 
@@ -21,8 +22,7 @@ namespace phosphor::rg {
 // The accesses of one pass obey the last two points as well (attachmentError).
 //
 // Per attachment of a group (in the group's first-use order):
-//   load  = Clear if the first access clears, Load if it preserves (or is
-//           DepthRead), DontCare if it discards;
+//   load  = what the first access asks for (a read preserves);
 //   store = Store if a live pass after the group reads what the group left or
 //           the resource is ImportOutput, else DontCare.
 // A transient whose every access is an attachment access inside a single
@@ -42,8 +42,5 @@ void buildRenderGroups(const RenderGraph& graph, CompiledGraph& compiled, bool f
 /// Why raster pass `pass` can be no render pass: its attachments, a resource that is attached and written elsewhere
 /// in the pass, or an explicit imageblock that does not fit.  Empty when it can.
 [[nodiscard]] std::string attachmentError(const RenderGraph& graph, u32 pass);
-
-[[nodiscard]] const char* loadActionName(LoadAction action);
-[[nodiscard]] const char* storeActionName(StoreAction action);
 
 } // namespace phosphor::rg
