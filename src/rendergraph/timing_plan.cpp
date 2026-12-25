@@ -11,14 +11,15 @@ TimingPlan buildTimingPlan(const RenderGraph& graph, const CompiledGraph& compil
     const auto& passes = graph.passes();
     const std::vector<Traffic> traffic = estimateBandwidth(graph, compiled).passes;
 
-    auto addUnit = [&](u32 encoderIndex, const EncoderPlan& e, u32 first, u32 last, TimestampKind kind) {
+    const auto addUnit = [&](u32 encoder, u32 first, u32 last, TimestampKind kind) {
+        const EncoderPlan& e = compiled.encoders[encoder];
         TimedUnit unit;
         unit.queue         = e.queue;
         unit.kind          = kind;
-        unit.encoder       = encoderIndex;
+        unit.encoder       = encoder;
         unit.firstPosition = first;
         unit.lastPosition  = last;
-        unit.fused         = last > first && kind == TimestampKind::RenderEnd;
+        unit.fused         = last > first;
         for (u32 pos = first; pos <= last; ++pos) {
             const u32 p = compiled.order[pos];
             unit.name += (unit.name.empty() ? "" : " + ") + passes[p].name;
@@ -35,14 +36,11 @@ TimingPlan buildTimingPlan(const RenderGraph& graph, const CompiledGraph& compil
     for (u32 i = 0; i < compiled.encoders.size(); ++i) {
         const EncoderPlan& e = compiled.encoders[i];
         if (e.type == PassType::Raster) {
-            addUnit(i, e, e.firstPosition, e.lastPosition, TimestampKind::RenderEnd);
-        } else if (e.firstPosition == e.lastPosition) {
-            addUnit(i, e, e.firstPosition, e.lastPosition, TimestampKind::ComputeEnd);
-        } else {
-            for (u32 pos = e.firstPosition; pos <= e.lastPosition; ++pos) {
-                addUnit(i, e, pos, pos, TimestampKind::ComputePassEnd);
-            }
+            addUnit(i, e.firstPosition, e.lastPosition, TimestampKind::RenderEnd);
+            continue;
         }
+        const auto kind = e.firstPosition == e.lastPosition ? TimestampKind::ComputeEnd : TimestampKind::ComputePassEnd;
+        for (u32 pos = e.firstPosition; pos <= e.lastPosition; ++pos) addUnit(i, pos, pos, kind);
     }
     return plan;
 }
