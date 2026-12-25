@@ -58,6 +58,7 @@
 #include "renderer/scene_upload_route.h"
 #include "renderer/material_class_export.h"
 #include "renderer/transform_math.h"
+#include "rendergraph/graph_budget.h"
 #include "rendergraph/graph_dump.h"
 #include "rendergraph/graph_lint.h"
 #include "rendergraph/optimizer/plan.h"
