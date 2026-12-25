@@ -20,13 +20,14 @@ BandwidthEstimate estimateBandwidth(const RenderGraph& graph, const CompiledGrap
     BandwidthEstimate out;
     out.passes.resize(passes.size());
     out.resources.resize(graph.resources().size());
-    const auto move = [&](u32 pass, u32 resource, u64 Traffic::*direction) {
+    const auto move = [&](u32 pass, u32 resource, bool write) {
         const u64 bytes = graph.resources()[resource].estimatedBytes();
-        for (Traffic* t : {&out.passes[pass], &out.resources[resource], &out.total}) t->*direction += bytes;
+        for (Traffic* t : {&out.passes[pass], &out.resources[resource], &out.total})
+            (write ? t->writeBytes : t->readBytes) += bytes;
     };
     for (const u32 p : compiled.order) {
         for (const Access& a : passes[p].accesses()) {
-            if (!isAttachment(a.usage)) move(p, a.resource, isWrite(a.usage) ? &Traffic::writeBytes : &Traffic::readBytes);
+            if (!isAttachment(a.usage)) move(p, a.resource, isWrite(a.usage));
         }
     }
     for (const RenderGroup& g : compiled.renderGroups) {
@@ -39,8 +40,8 @@ BandwidthEstimate estimateBandwidth(const RenderGraph& graph, const CompiledGrap
             u32 first = g.firstPosition, last = g.lastPosition;
             while (!attaches(first)) ++first;
             while (!attaches(last)) --last;
-            if (a.load == LoadAction::Load) move(compiled.order[first], a.resource, &Traffic::readBytes);
-            if (a.store == StoreAction::Store) move(compiled.order[last], a.resource, &Traffic::writeBytes);
+            if (a.load == LoadAction::Load) move(compiled.order[first], a.resource, false);
+            if (a.store == StoreAction::Store) move(compiled.order[last], a.resource, true);
         }
     }
     return out;
