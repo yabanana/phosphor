@@ -207,6 +207,36 @@ TEST_CASE("graph cost model: ranks the async scenario as the device did") {
     }
 }
 
+TEST_CASE("graph cost model: a barrier waits for the stages that it names, on its own queue") {
+    // "long" and "last" compute for 10 ms each; "last" reads what "short" wrote at `stage`.
+    const auto frameMs = [](Queue longQueue, Stages stage) {
+        const PassCost work{.intOps = 10e-3 * GraphCostParams{}.imadTops * 1e12};
+        RenderGraph g;
+        BufferRef   out;
+        g.addPass("long", PassType::Compute, longQueue, [&](PassBuilder& b) {
+            b.setSideEffect();
+            b.setCost(work);
+            b.write(b.createBuffer("other", {16}), Usage::ShaderWrite, StageDispatch);
+        }, {});
+        g.addPass("short", PassType::Compute, [&](PassBuilder& b) {
+            out = b.write(b.createBuffer("out", {16}), stage == StageBlit ? Usage::CopyDst : Usage::ShaderWrite, stage);
+        }, {});
+        g.addPass("last", PassType::Compute, [&](PassBuilder& b) {
+            b.setSideEffect();
+            b.setCost(work);
+            b.read(out, Usage::ShaderRead, StageDispatch);
+        }, {});
+        const CompiledGraph c = compile(g);
+        REQUIRE(c.ok);
+        return evaluateGraph(g, c).frameMs;
+    };
+    // "last" waits for all the dispatches of its queue, so for "long" too: 10 + 10.  Beside "long", work of the same
+    // bound costs 1 - overlapSame of the time that they share: 10 + 8.4.
+    CHECK(frameMs(Queue::Graphics, StageDispatch) == doctest::Approx(20.0).epsilon(0.005));
+    CHECK(frameMs(Queue::Graphics, StageBlit) == doctest::Approx(18.4).epsilon(0.005));
+    CHECK(frameMs(Queue::AsyncCompute, StageDispatch) == doctest::Approx(18.4).epsilon(0.005));
+}
+
 // Only the latency of the cross-queue events comes on top of the units.
 TEST_CASE("graph cost model: a frame never takes longer than its units one after another") {
     std::mt19937 rng(1);
@@ -321,6 +351,56 @@ TEST_CASE("graph optimiser: matches exhaustive search on a small graph") {
     const double planJ = r.plan.predicted.timeMs + o.cost.gammaMsPerGiB * r.plan.predicted.heapBytes / (1024.0 * 1024 * 1024);
     MESSAGE("topological orders: ", orders, ", exhaustive best J ", best, ", optimiser ", planJ, " (", r.plan.method, ")");
     CHECK(planJ <= best + 1e-9);
+}
+
+TEST_CASE("graph optimiser: the search weighs the bytes of a render group against the fixed cost of a render pass") {
+    // The two passes on the big target can be neighbours, or the passes of each small pair can: the second pass of either
+    // side needs a flag from the first one of the other.  The big pair saves a store and a load of 4 MiB, 7.4 us each, and
+    // the small ones save one render pass more, 11.3 us: neither the store nor the load decides alone.
+    const auto build = [](const BuildChoices&, RenderGraph& g, std::string*) {
+        TextureRef             big;
+        BufferRef              bigFlag;
+        std::vector<BufferRef> smallFlags;
+        const auto pass = [&](const std::string& name, const RenderGraph::SetupFn& setup) {
+            g.addPass(name, PassType::Raster, [&](PassBuilder& b) {
+                b.setSideEffect();
+                setup(b);
+            }, {});
+        };
+        const auto flag = [](PassBuilder& b) {
+            return b.write(b.createBuffer("flag", {16}), Usage::ShaderWrite, StageFragment);
+        };
+        pass("big 1", [&](PassBuilder& b) {
+            big     = b.writeColor(b.createTexture("big", {Format::RGBA8Unorm, 1024, 1024}), 0, LoadIntent::Clear);
+            bigFlag = flag(b);
+        });
+        for (const u32 size : {32u, 64u}) {
+            const TextureDesc desc{Format::RGBA8Unorm, size, size};
+            pass("small 1 " + std::to_string(size), [&](PassBuilder& b) {
+                b.writeColor(b.createTexture("small", desc), 0, LoadIntent::Clear);
+                smallFlags.push_back(flag(b));
+            });
+            pass("small 2 " + std::to_string(size), [&](PassBuilder& b) {
+                b.writeColor(b.createTexture("small", desc), 1, LoadIntent::Clear);
+                b.read(bigFlag, Usage::ShaderRead, StageVertex);
+            });
+        }
+        pass("big 2", [&](PassBuilder& b) {
+            b.readColor(big, 0);
+            for (const BufferRef f : smallFlags) b.read(f, Usage::ShaderRead, StageVertex);
+        });
+        return true;
+    };
+    OptimizeOptions o;
+    o.tryPolicies      = false;
+    o.annealIterations = 0; // the exact search alone
+    const OptimizeResult r = optimize("t", build, o);
+    REQUIRE_MESSAGE(r.ok, r.error);
+    CHECK(r.baseline.renderPasses == 4);
+    REQUIRE(r.plan.order.size() == 6);
+    const auto first = std::ranges::find(r.plan.order, "big 1");
+    REQUIRE(first < r.plan.order.end() - 1);
+    CHECK(*(first + 1) == "big 2");
 }
 
 TEST_CASE("graph plan: the live passes without a place in the order follow in declaration order") {
