@@ -65,7 +65,7 @@ void repeatShading(::soc::Context& ctx, ::soc::Report& rep, const char* kernel, 
                       glm::rotate(glm::mat4(1), glm::radians(90.0f), glm::vec3(1, 0, 0)) * glm::scale(glm::mat4(1), glm::vec3(1.0f, 2.0f, 1.0f));
     std::memcpy(instance.modelMatrix, glm::value_ptr(model), sizeof instance.modelMatrix);
     instance.generation = 1;
-    instance.flags = INSTANCE_FLAG_VALID | 3u;
+    instance.flags = INSTANCE_FLAG_VALID | INSTANCE_FLAG_VISIBLE | INSTANCE_FLAG_CASTS_SHADOWS;
     GPUMaterial material{};
     material.baseColor[3] = 1;
     material.baseColorTex = INVALID_TEXTURE_INDEX;

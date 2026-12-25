@@ -318,7 +318,7 @@ static_assert(MATERIAL_FEATURE_SPECULAR_IOR == (1u << static_cast<u32>(MaterialF
 
 /// Shared, immutable reference to a description: the per-entity form of the
 /// extension data (MaterialComponent::extension).  An edit creates a new
-/// description and swaps the pointer through ECS modify access.
+/// description and swaps the pointer (ECS::getComponent).
 using MaterialDescriptionPtr = std::shared_ptr<const MaterialDescription>;
 
 /// Human-readable problems (empty = valid): ranges per specification and

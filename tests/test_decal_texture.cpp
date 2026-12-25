@@ -74,7 +74,7 @@ namespace {
 // --- cameras (the engine's: Camera(radians(60), aspect, 0.05), aimed as Engine::aimCamera) ------------------------------------
 
 // The frame block of the writer (decalFrameBlock) for a 1280 x 720 render area and the camera's matrix (the floats of
-// getProjection() * getView(), jitter included when set).
+// getProjection() * getView()).
 GPUDecalFrame frameOfMatrix(const glm::mat4& viewProjection) {
     DecalFrameInputs in;
     in.width = 1280;

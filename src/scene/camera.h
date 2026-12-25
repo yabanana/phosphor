@@ -36,7 +36,7 @@ private:
     void turn(glm::vec2 mouseDelta);
 
     glm::vec3 position_{0.0f, 0.0f, 5.0f};
-    glm::vec3 front_; // an orbiting camera takes it from its position, not from yaw and pitch: the last bits differ
+    glm::vec3 front_; // while orbiting, yaw and pitch point from the target to the camera, the opposite way
     float     yaw_   = -90.0f; // degrees, -90 = looking along -Z
     float     pitch_ = 0.0f;   // degrees
 
