@@ -160,6 +160,42 @@ TEST_CASE("aliasing: mixed alignments are respected") {
     CHECK(plan.heapSize <= plan.unaliasedSize);
 }
 
+TEST_CASE("aliasing: the lower bound counts the bytes of the resources, not the padding between them") {
+    struct : ResourceSizer {
+        SizeAlign textureSize(u32, const TextureDesc& d) const override { return {d.estimatedBytes(), 256}; }
+        SizeAlign bufferSize(u32, const BufferDesc& d) const override { return {d.size, 256}; }
+    } sizer;
+    RenderGraph g;
+    consume(g, "read", produce(g, "A", 100));
+    const AliasingPlan plan = placed(g, sizer).aliasing;
+    CHECK(plan.heapSize == 100);
+    CHECK(plan.maxLiveSize == 100);
+}
+
+TEST_CASE("aliasing: the resources of a render group are alive in the whole group") {
+    RenderGraph g;
+    BufferRef   s      = produce(g, "S", 64 * 64 * 4);
+    TextureRef  screen = g.importTexture("screen", {Format::RGBA8Unorm, 64, 64}, ImportOutput), t;
+    g.addPass("reads S", PassType::Raster, [&](PassBuilder& b) {
+        b.read(s, Usage::ShaderRead, StageFragment);
+        b.writeColor(screen, 0, LoadIntent::Clear);
+    }, nullptr);
+    g.addPass("clears T", PassType::Raster, [&](PassBuilder& b) {
+        t = b.writeColor(b.createTexture("T", {Format::RGBA8Unorm, 64, 64}), 1, LoadIntent::Clear);
+    }, nullptr);
+    g.addPass("reads T", PassType::Compute, [&](PassBuilder& b) {
+        b.read(t, Usage::ShaderRead, StageDispatch);
+        b.setSideEffect();
+    }, nullptr);
+    const FakeSizer     sizer;
+    const CompiledGraph fused = placed(g, sizer);
+    REQUIRE(fused.renderGroups.size() == 1); // its clear of T comes before the read of S
+    CHECK_FALSE(rangesIntersect(*find(fused.aliasing, s.resource), *find(fused.aliasing, t.resource)));
+    const CompiledGraph apart = compile(g, {.fuseRasterPasses = false}, &sizer);
+    REQUIRE(apart.renderGroups.size() == 2);
+    CHECK(rangesIntersect(*find(apart.aliasing, s.resource), *find(apart.aliasing, t.resource)));
+}
+
 TEST_CASE("aliasing: AliasPolicy::None lays resources back to back without aliased flags") {
     RenderGraph g;
     BufferRef a = produce(g, "A", 10000);
@@ -420,25 +456,6 @@ TEST_CASE("coloring: Greedy above the lower bound, Coloring reaches it") {
     CHECK(planIsValid(g, c, coloring, sizer));
 }
 
-TEST_CASE("coloring: a tie keeps Greedy's layout") {
-    RenderGraph g;
-    BufferRef a = produce(g, "A", 10000);
-    consume(g, "readA", a);
-    BufferRef b = produce(g, "B", 8000);
-    consume(g, "readB", b);
-    const CompiledGraph c = compile(g);
-    REQUIRE(c.ok);
-    FakeSizer sizer;
-    const AliasingPlan greedy   = placed(g, sizer, AliasPolicy::Greedy).aliasing;
-    const AliasingPlan coloring = placed(g, sizer, AliasPolicy::Coloring).aliasing;
-    REQUIRE(greedy.placements.size() == coloring.placements.size());
-    for (size_t i = 0; i < greedy.placements.size(); ++i) {
-        CHECK(greedy.placements[i].offset == coloring.placements[i].offset);
-        CHECK(greedy.placements[i].aliased == coloring.placements[i].aliased);
-    }
-    CHECK(greedy.heapSize == coloring.heapSize);
-}
-
 TEST_CASE("coloring: random interval sets never exceed Greedy, plans are valid") {
     std::mt19937 rng(777);
     auto rnd = [&](u32 lo, u32 hi) { return std::uniform_int_distribution<u32>(lo, hi)(rng); };
@@ -479,7 +496,11 @@ TEST_CASE("coloring: random interval sets never exceed Greedy, plans are valid")
         CHECK(std::ranges::none_of(none.placements, &Placement::aliased));
         const AliasingPlan again = placed(g, sizer, AliasPolicy::Coloring).aliasing;
         CHECK(again.heapSize == coloring.heapSize); // deterministic
-        if (coloring.heapSize < greedy.heapSize) ++strictlySmaller;
+        if (coloring.heapSize < greedy.heapSize) {
+            ++strictlySmaller;
+        } else { // a tie keeps Greedy's layout
+            CHECK(std::ranges::equal(coloring.placements, greedy.placements, {}, &Placement::offset, &Placement::offset));
+        }
         if (coloring.heapSize == coloring.maxLiveSize) ++reachedBound;
     }
     MESSAGE("coloring smaller than greedy in " << strictlySmaller << "/" << cases << ", at the bound in " << reachedBound);
