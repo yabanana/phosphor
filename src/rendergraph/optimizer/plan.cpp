@@ -27,11 +27,12 @@ struct Fnv {
     }
 };
 
+// Formats and usages by name: a value inserted in their enum must not refuse the committed plans.
 void hashAccess(Fnv& f, const RenderGraph& g, const Access& a) {
     const ResourceNode& r = g.resources()[a.resource];
     f.s(r.name);
     f.u(a.version);
-    f.u(static_cast<u64>(a.usage));
+    f.s(usageName(a.usage));
     f.u(a.stages);
     f.u(a.slot);
     f.u(static_cast<u64>(a.load));
@@ -43,7 +44,7 @@ void hashResource(Fnv& f, const ResourceNode& r) {
     f.u(r.imported ? 1 : 0);
     f.u(r.importFlags);
     if (r.kind == ResourceKind::Texture) {
-        f.u(static_cast<u64>(r.texture.format));
+        f.s(formatName(r.texture.format));
         // A per-frame import (the drawable) follows the window: its size does
         // not change what a plan orders.
         const bool perFrame = r.imported && (r.importFlags & ImportPerFrame);

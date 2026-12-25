@@ -128,6 +128,7 @@ enum class Usage : u8 {
 
 [[nodiscard]] bool isWrite(Usage usage);
 [[nodiscard]] bool isAttachment(Usage usage);
+[[nodiscard]] const char* usageName(Usage usage);
 
 // What an attachment write needs from the previous contents.
 enum class LoadIntent : u8 {

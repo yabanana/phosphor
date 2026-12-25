@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <functional>
 #include <random>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -47,6 +48,30 @@ TEST_CASE("graph plan: key is stable and follows the structure") {
     remat.remat = {"Velocity"};
     buildScenarioGraph(d, 0, remat);
     CHECK(graphKey(a) != graphKey(d)); // build choices change the key
+}
+
+TEST_CASE("graph plan: a key depends on names and values, not on the order of an enum") {
+    const auto build = [](RenderGraph& g, Format format) {
+        const BufferRef in = g.importBuffer("in", {64}, ImportContentsDefined);
+        g.addPass("P", PassType::Raster, [&](PassBuilder& b) {
+            b.read(in, Usage::ShaderRead, StageVertex);
+            b.writeColor(b.createTexture("T", {format, 8, 4}), 0, LoadIntent::Clear);
+        }, {});
+    };
+    RenderGraph rgba, bgra;
+    build(rgba, Format::RGBA8Unorm);
+    build(bgra, Format::BGRA8Unorm);
+    // FNV-1a 64 of the bytes that hashAccess and hashResource describe, computed outside the engine.
+    CHECK(graphKey(rgba) == 0x81974e6d6bc37ba0ull);
+    CHECK(graphKey(bgra) == 0xfa44ce8da0010220ull); // same bytes per pixel
+
+    std::set<std::string> formats, usages;
+    constexpr u32 formatCount = static_cast<u32>(Format::Depth32FloatStencil8) + 1;
+    constexpr u32 usageCount  = static_cast<u32>(Usage::IndirectArgs) + 1;
+    for (u32 i = 0; i < formatCount; ++i) formats.insert(formatName(static_cast<Format>(i)));
+    for (u32 i = 0; i < usageCount; ++i) usages.insert(usageName(static_cast<Usage>(i)));
+    CHECK(formats.size() == formatCount);
+    CHECK(usages.size() == usageCount);
 }
 
 TEST_CASE("graph plan: JSON round trip") {

@@ -97,6 +97,21 @@ bool isAttachment(Usage usage) {
            usage == Usage::DepthRead;
 }
 
+const char* usageName(Usage usage) {
+    switch (usage) {
+    case Usage::ColorAttachment: return "ColorAttachment";
+    case Usage::ColorRead:       return "ColorRead";
+    case Usage::DepthAttachment: return "DepthAttachment";
+    case Usage::DepthRead:       return "DepthRead";
+    case Usage::ShaderRead:      return "ShaderRead";
+    case Usage::ShaderWrite:     return "ShaderWrite";
+    case Usage::CopySrc:         return "CopySrc";
+    case Usage::CopyDst:         return "CopyDst";
+    case Usage::IndirectArgs:    return "IndirectArgs";
+    }
+    return "unknown";
+}
+
 // --- Setup ------------------------------------------------------------------
 
 namespace {

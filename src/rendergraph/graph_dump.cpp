@@ -38,21 +38,6 @@ const char* passTypeName(PassType t) {
 
 const char* queueName(Queue q) { return q == Queue::AsyncCompute ? "async compute" : "graphics"; }
 
-const char* usageName(Usage u) {
-    switch (u) {
-    case Usage::ColorAttachment:
-    case Usage::ColorRead:       return "ColorAttachment";
-    case Usage::DepthAttachment: return "DepthAttachment";
-    case Usage::DepthRead:       return "DepthRead";
-    case Usage::ShaderRead:      return "ShaderRead";
-    case Usage::ShaderWrite:     return "ShaderWrite";
-    case Usage::CopySrc:         return "CopySrc";
-    case Usage::CopyDst:         return "CopyDst";
-    case Usage::IndirectArgs:    return "IndirectArgs";
-    }
-    return "?";
-}
-
 const char* intentName(LoadIntent l) {
     switch (l) {
     case LoadIntent::Clear:    return "Clear";
