@@ -764,6 +764,32 @@ TEST_CASE("rf.11.uv_float_unchanged") {
     for (size_t i = 0; i < 4; ++i) CHECK(std::memcmp(&scene.vertices()[i].u, &uvs[2 * i], 2 * sizeof(float)) == 0);
 }
 
+TEST_CASE("glTF loader: supplied tangents turn with the UVs that a shared transform is baked into") {
+    FullQuad quad;
+    quad.model["materials"] = json::parse(R"([{"pbrMetallicRoughness":{"baseColorTexture":{"index":0,"extensions":{
+        "KHR_texture_transform":{"rotation":1.57079632679}}}}}])");
+    quad.model["textures"] = {{{"source", 0}}};
+    quad.model["images"]   = {{{"uri", kTinyPng}}};
+    json& primitives = quad.model["meshes"][0]["primitives"];
+    primitives[0]["material"] = 0;
+    primitives.push_back(primitives[0]);
+    primitives[1]["attributes"].erase("TEXCOORD_0"); // no UVs to turn: the tangents stay
+    GpuScene scene;
+    REQUIRE(loadModelJson(quad.model, scene, "phosphor_tangent_bake.gltf"));
+    REQUIRE(scene.vertices().size() == 8);
+    for (size_t i = 0; i < 8; ++i) {
+        CAPTURE(i);
+        const GPUVertex& v = scene.vertices()[i];
+        const glm::vec4 tangent(v.tx, v.ty, v.tz, v.tw);
+        if (i < 4) {
+            CHECK(v.u == doctest::Approx((v.py - 1) / 2)); // the turned U grows with y
+            CHECK(glm::length(tangent - glm::vec4(0, 1, 0, 1)) < 1e-6f);
+        } else {
+            CHECK(tangent == glm::vec4(1, 0, 0, 1));
+        }
+    }
+}
+
 TEST_CASE("rf.11.stride") {
     FullQuad quad;
     // Position and normal interleaved in one view.
