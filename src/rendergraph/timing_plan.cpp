@@ -11,12 +11,10 @@ TimingPlan buildTimingPlan(const RenderGraph& graph, const CompiledGraph& compil
     const auto& passes = graph.passes();
     const std::vector<Traffic> traffic = estimateBandwidth(graph, compiled).passes;
 
-    const auto addUnit = [&](u32 encoder, u32 first, u32 last, TimestampKind kind) {
-        const EncoderPlan& e = compiled.encoders[encoder];
+    const auto addUnit = [&](const EncoderPlan& e, u32 first, u32 last, TimestampKind kind) {
         TimedUnit unit;
         unit.queue         = e.queue;
         unit.kind          = kind;
-        unit.encoder       = encoder;
         unit.firstPosition = first;
         unit.lastPosition  = last;
         unit.fused         = last > first;
@@ -33,14 +31,13 @@ TimingPlan buildTimingPlan(const RenderGraph& graph, const CompiledGraph& compil
         plan.units.push_back(std::move(unit));
     };
 
-    for (u32 i = 0; i < compiled.encoders.size(); ++i) {
-        const EncoderPlan& e = compiled.encoders[i];
+    for (const EncoderPlan& e : compiled.encoders) {
         if (e.type == PassType::Raster) {
-            addUnit(i, e.firstPosition, e.lastPosition, TimestampKind::RenderEnd);
+            addUnit(e, e.firstPosition, e.lastPosition, TimestampKind::RenderEnd);
             continue;
         }
         const auto kind = e.firstPosition == e.lastPosition ? TimestampKind::ComputeEnd : TimestampKind::ComputePassEnd;
-        for (u32 pos = e.firstPosition; pos <= e.lastPosition; ++pos) addUnit(i, pos, pos, kind);
+        for (u32 pos = e.firstPosition; pos <= e.lastPosition; ++pos) addUnit(e, pos, pos, kind);
     }
     return plan;
 }

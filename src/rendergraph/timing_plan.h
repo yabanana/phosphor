@@ -39,7 +39,6 @@ struct TimedUnit {
     std::string   name;              // pass name, or "A + B" for a fused render group
     Queue         queue = Queue::Graphics;
     TimestampKind kind  = TimestampKind::RenderEnd;
-    u32           encoder       = 0; // index into CompiledGraph::encoders
     u32           firstPosition = 0; // positions (CompiledGraph::order) covered, inclusive
     u32           lastPosition  = 0;
     bool          fused         = false; // more than one pass in one render group

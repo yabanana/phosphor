@@ -76,7 +76,6 @@ TEST_CASE("timing plan: fused engine frame is one render unit") {
     CHECK(u.fused);
     CHECK(u.kind == TimestampKind::RenderEnd);
     CHECK(u.queue == Queue::Graphics);
-    CHECK(u.encoder == 0);
     CHECK(u.firstPosition == 0);
     CHECK(u.lastPosition == 1);
     CHECK(u.passes == std::vector<u32>{f.forward, f.overlay});
@@ -115,7 +114,6 @@ TEST_CASE("timing plan: capture blit is a ComputeEnd unit after the render unit"
     CHECK(plan.units[0].kind == TimestampKind::RenderEnd);
     CHECK(plan.units[1].kind == TimestampKind::ComputeEnd);
     CHECK(plan.units[1].name == "Capture");
-    CHECK(plan.units[1].encoder == 1);
     CHECK_FALSE(plan.units[1].fused);
     CHECK(plan.units[1].dramBytes == u64(kW) * kH * 4 * 2); // read the drawable, write the readback
     CHECK(plan.unitOfPosition == std::vector<u32>{0, 0, 1});
@@ -153,8 +151,6 @@ TEST_CASE("timing plan: compute encoder with several passes has one unit per pas
     CHECK(plan.units[1].name == "K1");
     CHECK(plan.units[0].passes == std::vector<u32>{p0});
     CHECK(plan.units[1].passes == std::vector<u32>{p1});
-    CHECK(plan.units[0].encoder == 0);
-    CHECK(plan.units[1].encoder == 0);
     CHECK_FALSE(plan.units[0].fused);
     CHECK(plan.unitOfPosition == std::vector<u32>{0, 1});
     CHECK(plan.units[0].dramBytes == 8192);
@@ -268,10 +264,7 @@ TEST_CASE("timing stages preserve AS build and refit without reclassifying compu
     CHECK(plan.units[2].passes == std::vector<u32>{trace});
     CHECK(plan.units[2].stages == StageDispatch); // Typed AS does not imply AS-stage work.
     CHECK_FALSE(plan.units[2].needsAccelerationStructureAnchor);
-    for (const auto& unit : plan.units) {
-        CHECK(unit.kind == TimestampKind::ComputePassEnd);
-        CHECK(unit.encoder == 0);
-    }
+    for (const auto& unit : plan.units) CHECK(unit.kind == TimestampKind::ComputePassEnd);
 }
 
 TEST_CASE("timing stages include reads of an imported AS in a single compute unit") {
