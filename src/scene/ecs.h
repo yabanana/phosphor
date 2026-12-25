@@ -1,19 +1,18 @@
 #pragma once
 
-#include "core/types.h"
+#include "scene/components.h"
+
 #include <span>
 #include <stdexcept>
-#include <typeindex>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
-#include <any>
-#include <functional>
 
 namespace phosphor {
 
 // ---------------------------------------------------------------------------
-// Per-frame change lists of one component array (F5.1).
+// Per-frame change lists of one component array.
 //
 //  - changed: entities whose component was (possibly) written since the last
 //    clearChanges(), through the non-const get().  An entity appears at most
@@ -40,7 +39,7 @@ struct ComponentChanges {
 // Entity IDs map to packed indices via an unordered_map. Removal uses
 // swap-and-pop to keep the array dense (cache-friendly for GPU upload).
 //
-// Change tracking (F5.1) costs O(1) per write and O(changes) per frame: two
+// Change tracking costs O(1) per write and O(changes) per frame: two
 // per-index positions (into the changed / added lists, ~0u = not listed)
 // live next to the dense data and move with it on swap-and-pop.  READ one
 // component through a const reference (std::as_const, const ECS&): the
@@ -177,25 +176,8 @@ private:
     std::vector<EntityID>   changed_, added_, removed_;
 };
 
-// An entity and its incarnation, made by ECS::ref().
-class EntityRef {
-public:
-    EntityRef() = default; // refers to nothing
-    [[nodiscard]] EntityID id() const { return id_; }
-
-private:
-    friend class ECS;
-    EntityRef(EntityID id, u32 incarnation) : id_(id), incarnation_(incarnation) {}
-
-    EntityID id_          = INVALID_ENTITY;
-    u32      incarnation_ = 0;
-};
-
 // ---------------------------------------------------------------------------
-// ECS -- Manages entities and heterogeneous component arrays.
-// Different ComponentArray<T> instances are stored via std::any, keyed by
-// std::type_index. A parallel vector of "remove" callbacks enables
-// destroyEntity to clean up across all arrays without knowing the types.
+// ECS -- Manages entities and one array for each component type.
 //
 // The non-const getComponent() hands out mutable access and therefore marks
 // the component changed; read through const references.
@@ -203,7 +185,7 @@ private:
 class ECS {
 public:
     ECS() = default;
-    ECS(const ECS&)            = delete; // the removal callbacks point back at their ECS
+    ECS(const ECS&)            = delete;
     ECS& operator=(const ECS&) = delete;
 
     EntityID createEntity();
@@ -212,36 +194,10 @@ public:
     void     clear();
 
     template <typename T>
-    ComponentArray<T>& getArray() {
-        std::type_index ti(typeid(T));
-        auto it = arrays_.find(ti);
-        if (it == arrays_.end()) {
-            arrays_[ti] = ComponentArray<T>{};
-            // Register a removal callback so destroyEntity can clean up
-            removers_.push_back([ti, this](EntityID e) {
-                auto& arr = std::any_cast<ComponentArray<T>&>(arrays_.at(ti));
-                arr.remove(e);
-            });
-            enders_.push_back([ti, this]() {
-                std::any_cast<ComponentArray<T>&>(arrays_.at(ti)).clearChanges();
-            });
-            it = arrays_.find(ti);
-        }
-        return std::any_cast<ComponentArray<T>&>(it->second);
-    }
+    [[nodiscard]] ComponentArray<T>& getArray() { return std::get<ComponentArray<T>>(arrays_); }
 
-    /// Read-only view of an array: never registers it and never marks
-    /// changes.  An unregistered type gives a shared empty array.
     template <typename T>
-    [[nodiscard]] const ComponentArray<T>& getArray() const {
-        std::type_index ti(typeid(T));
-        auto it = arrays_.find(ti);
-        if (it == arrays_.end()) {
-            static const ComponentArray<T> kEmpty;
-            return kEmpty;
-        }
-        return std::any_cast<const ComponentArray<T>&>(it->second);
-    }
+    [[nodiscard]] const ComponentArray<T>& getArray() const { return std::get<ComponentArray<T>>(arrays_); }
 
     template <typename T>
     T& addComponent(EntityID entity, T&& component) {
@@ -253,27 +209,13 @@ public:
 
     /// Mutable access: marks the entity's component changed.
     template <typename T>
-    [[nodiscard]] T& getComponent(EntityID entity) {
-        return getArray<T>().get(entity);
-    }
+    [[nodiscard]] T& getComponent(EntityID entity) { return getArray<T>().get(entity); }
 
     template <typename T>
-    [[nodiscard]] const T& getComponent(EntityID entity) const {
-        std::type_index ti(typeid(T));
-        auto it = arrays_.find(ti);
-        if (it == arrays_.end()) {
-            throw std::runtime_error("ECS::getComponent -- component type not registered");
-        }
-        return std::any_cast<const ComponentArray<T>&>(it->second).get(entity);
-    }
+    [[nodiscard]] const T& getComponent(EntityID entity) const { return getArray<T>().get(entity); }
 
     template <typename T>
-    [[nodiscard]] bool hasComponent(EntityID entity) const {
-        std::type_index ti(typeid(T));
-        auto it = arrays_.find(ti);
-        if (it == arrays_.end()) return false;
-        return std::any_cast<const ComponentArray<T>&>(it->second).has(entity);
-    }
+    [[nodiscard]] bool hasComponent(EntityID entity) const { return getArray<T>().has(entity); }
 
     /// Clear every array's change lists; the engine calls it once per frame
     /// after the scene sync consumed them.
@@ -303,9 +245,10 @@ private:
     std::vector<EntityID> freeIds_; // destroyed ids, reused by createEntity (LIFO)
     std::vector<u8>       alive_;   // per id
 
-    std::unordered_map<std::type_index, std::any>   arrays_;
-    std::vector<std::function<void(EntityID)>>      removers_;
-    std::vector<std::function<void()>>              enders_;
+    std::tuple<ComponentArray<TransformComponent>, ComponentArray<HierarchyComponent>, ComponentArray<MotionComponent>,
+               ComponentArray<MeshInstanceComponent>, ComponentArray<MaterialComponent>, ComponentArray<LightComponent>,
+               ComponentArray<ParticleEmitterComponent>, ComponentArray<DecalComponent>>
+        arrays_;
 };
 
 } // namespace phosphor

@@ -2,12 +2,25 @@
 
 #include "core/types.h"
 #include "renderer/material_description.h"
-#include "scene/ecs.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace phosphor {
+
+// An entity and its incarnation, made by ECS::ref().
+class EntityRef {
+public:
+    EntityRef() = default; // refers to nothing
+    [[nodiscard]] EntityID id() const { return id_; }
+
+private:
+    friend class ECS;
+    EntityRef(EntityID id, u32 incarnation) : id_(id), incarnation_(incarnation) {}
+
+    EntityID id_          = INVALID_ENTITY;
+    u32      incarnation_ = 0;
+};
 
 struct Trs {
     glm::vec3 position{0.0f};

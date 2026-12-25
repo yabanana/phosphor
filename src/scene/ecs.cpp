@@ -28,9 +28,7 @@ EntityID ECS::createEntity() {
 void ECS::destroyEntity(EntityID entity) {
     // Destroying twice must not hand the id out twice.
     if (!isAlive(entity)) return;
-    for (auto& remover : removers_) {
-        remover(entity);
-    }
+    std::apply([entity](auto&... array) { (array.remove(entity), ...); }, arrays_);
     alive_[entity] = 0;
     freeIds_.push_back(entity);
     if (entityCount_ > 0) {
@@ -44,9 +42,7 @@ void ECS::clear() {
 }
 
 void ECS::endFrame() {
-    for (auto& ender : enders_) {
-        ender();
-    }
+    std::apply([](auto&... array) { (array.clearChanges(), ...); }, arrays_);
 }
 
 } // namespace phosphor

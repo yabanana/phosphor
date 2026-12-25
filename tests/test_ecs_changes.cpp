@@ -226,14 +226,43 @@ TEST_CASE("ecs: const access marks nothing, non-const getComponent marks") {
     CHECK(c.getArray<TransformComponent>().changes().empty());
 }
 
-TEST_CASE("ecs: const getArray of an unregistered type is an empty view and does not register it") {
+TEST_CASE("ecs: a component type nobody used is an empty array") {
     ECS ecs;
     const ECS& c = ecs;
     const auto& arr = c.getArray<MotionComponent>();
     CHECK(arr.size() == 0);
     CHECK(arr.changes().empty());
     CHECK_FALSE(c.hasComponent<MotionComponent>(0));
-    ecs.endFrame(); // nothing registered: no-op
+    CHECK_THROWS_AS((void)c.getComponent<MotionComponent>(0), std::runtime_error);
+}
+
+namespace {
+template <typename T>
+void checkArrayLife() {
+    ECS ecs;
+    const ECS& c = ecs;
+    const EntityID a = ecs.createEntity(), b = ecs.createEntity();
+    for (EntityID e : {a, b}) ecs.addComponent(e, T{});
+    ecs.endFrame();
+    CHECK(c.getArray<T>().changes().empty());
+    ecs.destroyEntity(a);
+    CHECK_FALSE(c.hasComponent<T>(a));
+    CHECK(c.hasComponent<T>(b));
+    CHECK(sorted(c.getArray<T>().changes().removed) == V{a});
+    ecs.endFrame();
+    CHECK(c.getArray<T>().changes().empty());
+}
+} // namespace
+
+TEST_CASE("ecs: destroyEntity and endFrame reach the array of every component type") {
+    checkArrayLife<TransformComponent>();
+    checkArrayLife<HierarchyComponent>();
+    checkArrayLife<MotionComponent>();
+    checkArrayLife<MeshInstanceComponent>();
+    checkArrayLife<MaterialComponent>();
+    checkArrayLife<LightComponent>();
+    checkArrayLife<ParticleEmitterComponent>();
+    checkArrayLife<DecalComponent>();
 }
 
 TEST_CASE("ecs: destroyEntity records removals in every array, endFrame clears them") {
@@ -331,19 +360,17 @@ TEST_CASE("ecs: destroyed ids are reused and a double destroy hands nothing out 
     CHECK(maxId <= d);
 }
 
-
-
 static_assert(!std::is_copy_constructible_v<ECS> && !std::is_move_constructible_v<ECS>,
-              "the removal callbacks point back at their ECS");
+              "a function that takes a world by value would edit a copy");
 
 TEST_CASE("rf.30.double_add: a second component of one type is refused and stores nothing") {
     ECS ecs;
     const EntityID a = ecs.createEntity(), b = ecs.createEntity();
-    ecs.addComponent(a, Value{1});
-    ecs.addComponent(b, Value{2});
-    CHECK_THROWS_AS(ecs.addComponent(a, Value{3}), std::runtime_error);
-    CHECK(std::as_const(ecs).getArray<Value>().size() == 2u);
-    CHECK(std::as_const(ecs).getComponent<Value>(a).v == 1);
+    ecs.addComponent(a, LightComponent{.intensity = 1.0f});
+    ecs.addComponent(b, LightComponent{.intensity = 2.0f});
+    CHECK_THROWS_AS(ecs.addComponent(a, LightComponent{.intensity = 3.0f}), std::runtime_error);
+    CHECK(std::as_const(ecs).getArray<LightComponent>().size() == 2u);
+    CHECK(std::as_const(ecs).getComponent<LightComponent>(a).intensity == 1.0f);
 }
 
 TEST_CASE("rf.30.dead_id: a destroyed or never created id takes no component and no reference") {
@@ -353,14 +380,14 @@ TEST_CASE("rf.30.dead_id: a destroyed or never created id takes no component and
     CHECK(ecs.alive(first));
     ecs.destroyEntity(a);
     CHECK_FALSE(ecs.alive(first));
-    CHECK_THROWS_AS(ecs.addComponent(a, Value{1}), std::runtime_error);
-    CHECK_THROWS_AS(ecs.addComponent(a + 1u, Value{1}), std::runtime_error);
-    CHECK_THROWS_AS(ecs.addComponent(INVALID_ENTITY, Value{1}), std::runtime_error);
+    CHECK_THROWS_AS(ecs.addComponent(a, LightComponent{}), std::runtime_error);
+    CHECK_THROWS_AS(ecs.addComponent(a + 1u, LightComponent{}), std::runtime_error);
+    CHECK_THROWS_AS(ecs.addComponent(INVALID_ENTITY, LightComponent{}), std::runtime_error);
     CHECK_THROWS_AS((void)ecs.ref(a), std::runtime_error);
     CHECK_THROWS_AS((void)ecs.ref(a + 1u), std::runtime_error);
     const EntityID recycled = ecs.createEntity();
     REQUIRE(recycled == a);
-    CHECK_FALSE(ecs.hasComponent<Value>(recycled));
+    CHECK_FALSE(ecs.hasComponent<LightComponent>(recycled));
     CHECK(ecs.alive(ecs.ref(recycled)));
     CHECK_FALSE(ecs.alive(first));
     CHECK_FALSE(ECS{}.alive(first)); // in a world that never had the id
