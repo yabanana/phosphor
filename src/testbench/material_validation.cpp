@@ -1057,11 +1057,9 @@ void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
               LightComponent{.type = LightType::Point, .intensity = point.intensity, .range = point.range});
 }
 
-void MaterialValidation::update(float, ECS& ecs) {
-    if (toggleEvery_ == 0) return;
-    if (++updates_ % toggleEvery_ != 0) return;
-    toggleEvent_ = true; // the engine records this frame as a switch event (F16 ticket 04)
-    const u32 event = updates_ / toggleEvery_; // 1, 2, 3 ...
+BenchEvents MaterialValidation::update(const BenchStep& step, ECS& ecs) {
+    if (toggleEvery_ == 0 || (step.update + 1) % toggleEvery_ != 0) return {};
+    const u32 event = (step.update + 1) / toggleEvery_; // 1, 2, 3 ...
     auto edited = [&](u32 index, auto&& change) {
         auto& m = ecs.getComponent<MaterialComponent>(spheres_[index]); // mutable access marks the change
         auto d = std::make_shared<MaterialDescription>(*m.extension);
@@ -1076,6 +1074,7 @@ void MaterialValidation::update(float, ECS& ecs) {
         if (strong) b.specularColor = odd ? std::array<float, 3>{25.0f, 25.0f, 25.0f} : std::array<float, 3>{1.0f, 1.0f, 1.0f};
         else b.specularFactor = odd ? 0.6f : 0.5f;
     });
+    return {.toggled = true};
 }
 
 CameraSetup MaterialValidation::getDefaultCamera() const {

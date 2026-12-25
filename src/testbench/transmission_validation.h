@@ -73,7 +73,7 @@ public:
     [[nodiscard]] static float environmentRadiance(std::string_view scenario);
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
-    void update(float dt, ECS& ecs) override;
+    BenchEvents update(const BenchStep& step, ECS& ecs) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-transmission-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -108,7 +108,6 @@ private:
     std::vector<EntityID> glass_, emitters_;
     bool motion_;
     EntityID movingPanel_ = INVALID_ENTITY;
-    double time_ = 0.0;
 };
 
 } // namespace phosphor

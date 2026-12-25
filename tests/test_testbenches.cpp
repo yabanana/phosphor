@@ -8,6 +8,7 @@
 #include "scene/scene_builder.h"
 #include "testbench/million_instances.h"
 #include "testbench/testbench.h"
+#include "support/bench_clock.h"
 
 #include <algorithm>
 #include <cmath>
@@ -36,9 +37,10 @@ TEST_CASE("every test bench builds a renderable scene") {
         TestBenchParams params;
         params.million.instances = 2000; // bench 8 defaults to 1M instances: too slow for a unit test
         auto bench = createTestBench(type, params);
+        BenchClock clock;
         REQUIRE(bench);
         bench->setup(ecs, scene, textures);
-        bench->update(1.0f / 60.0f, ecs);
+        bench->update(clock.advance(1.0f / 60.0f), ecs);
 
         FrameScene frame;
         extractFrameScene(ecs, scene, frame);
@@ -74,8 +76,9 @@ TEST_CASE("rf.48.benches_have_no_refusals") {
         TestBenchParams params;
         params.million.instances = 2000;
         auto bench = createTestBench(type, params);
+        BenchClock clock;
         bench->setup(ecs, scene, textures);
-        bench->update(1.0f / 60.0f, ecs);
+        bench->update(clock.advance(1.0f / 60.0f), ecs);
 
         SceneStore store;
         store.sync(ecs, scene);
@@ -99,10 +102,11 @@ TEST_CASE("rf.90a.updated_matrices") {
         params.million.instances = 2000;
         params.million.churn = 10; // bench 8: recreated instances take the same path as the first ones
         auto bench = createTestBench(type, params);
+        BenchClock clock;
         bench->setup(ecs, scene, textures);
         std::ofstream out(std::filesystem::path(directory) / ("updated." + std::to_string(i)), std::ios::binary);
         for (int update = 1; update <= 3; ++update) {
-            bench->update(1.0f / 60.0f, ecs);
+            bench->update(clock.advance(1.0f / 60.0f), ecs);
             const auto& transforms = std::as_const(ecs).getArray<TransformComponent>();
             for (u32 k = 0; k < transforms.size(); ++k) {
                 out << update << ' ' << transforms.entities()[k] << std::hexfloat;
@@ -208,6 +212,7 @@ TEST_CASE("rf.91.torus_demo_store_is_unchanged") {
     NullTextureManager expectedTextures, actualTextures;
     const EntityID torus = explicitTorusScene(expected, expectedScene, expectedTextures);
     auto bench = createTestBench(TestBenchType::TorusDemo);
+    BenchClock clock;
     bench->setup(actual, actualScene, actualTextures);
     CHECK(sameBytes(actualScene.vertices(), expectedScene.vertices()));
     CHECK(sameBytes(actualScene.indices(), expectedScene.indices()));
@@ -229,7 +234,7 @@ TEST_CASE("rf.91.torus_demo_store_is_unchanged") {
     compare();
 
     constexpr float dt = 1.0f / 60.0f;
-    bench->update(dt, actual);
+    bench->update(clock.advance(dt), actual);
     expected.getComponent<TransformComponent>(torus).local =
         Trs{{0.0f, 1.5f, 0.0f}, glm::angleAxis(dt * 0.5f, glm::vec3(0.0f, 1.0f, 0.0f))}.matrix();
     compare();
@@ -246,6 +251,7 @@ struct Bench8 {
     GpuScene scene;
     NullTextureManager textures;
     std::unique_ptr<MillionInstances> bench;
+    BenchClock clock;
 
     explicit Bench8(const MillionInstancesParams& params) : bench(std::make_unique<MillionInstances>(params)) {
         bench->setup(ecs, scene, textures);
@@ -302,18 +308,18 @@ TEST_CASE("bench 8: --scene-burst creates the extra leaf roots once, on the give
     };
     const u32 rootsBefore = roots();
     for (u32 update = 0; update < 3; ++update) {
-        b.bench->update(1.0f / 60.0f, b.ecs);
+        b.bench->update(b.clock.advance(1.0f / 60.0f), b.ecs);
         CHECK(bench.liveInstances() == 2000u); // updates 0..2: no burst
     }
-    b.bench->update(1.0f / 60.0f, b.ecs); // update 3
+    b.bench->update(b.clock.advance(1.0f / 60.0f), b.ecs); // update 3
     CHECK(bench.liveInstances() == 2500u);
     CHECK(b.ecs.getArray<MeshInstanceComponent>().size() == 2500u);
     CHECK(roots() == rootsBefore + 500u); // leaf roots: no parent
-    for (u32 update = 4; update < 8; ++update) b.bench->update(1.0f / 60.0f, b.ecs);
+    for (u32 update = 4; update < 8; ++update) b.bench->update(b.clock.advance(1.0f / 60.0f), b.ecs);
     CHECK(bench.liveInstances() == 2500u); // once
     // Control: without the option nothing is added.
     Bench8 plain(smallParams(2000));
-    for (u32 update = 0; update < 8; ++update) plain.bench->update(1.0f / 60.0f, plain.ecs);
+    for (u32 update = 0; update < 8; ++update) plain.bench->update(plain.clock.advance(1.0f / 60.0f), plain.ecs);
     CHECK(plain.bench->liveInstances() == 2000u);
 }
 
@@ -330,7 +336,7 @@ TEST_CASE("bench 8: sixth review burst rigs -- count / every, one mesh per burst
     const u32 materialsBefore = static_cast<u32>(b.ecs.getArray<MaterialComponent>().size());
     std::vector<u32> live;
     for (u32 update = 0; update < 9; ++update) {
-        b.bench->update(1.0f / 60.0f, b.ecs);
+        b.bench->update(b.clock.advance(1.0f / 60.0f), b.ecs);
         live.push_back(bench.liveInstances());
     }
     CHECK(live == std::vector<u32>{2000, 2000, 2100, 2100, 2100, 2200, 2200, 2200, 2200}); // updates 2 and 5
@@ -353,7 +359,7 @@ TEST_CASE("bench 8: sixth review burst rigs -- count / every, one mesh per burst
     q.burstMaterial = OwnMaterial::Never;
     Bench8 c(q);
     const u32 before = static_cast<u32>(c.ecs.getArray<MaterialComponent>().size());
-    c.bench->update(1.0f / 60.0f, c.ecs);
+    c.bench->update(c.clock.advance(1.0f / 60.0f), c.ecs);
     CHECK(c.bench->liveInstances() == 2300u);
     CHECK(c.ecs.getArray<MaterialComponent>().size() == before);
 }
@@ -369,7 +375,7 @@ TEST_CASE("bench 8: --scene-burst-motion -- one moving spawn per update (F16 clo
     MillionInstances& bench = *b.bench;
     const u32 moving = static_cast<u32>(b.ecs.getArray<MotionComponent>().size());
     for (u32 update = 0; update < 7; ++update) {
-        b.bench->update(1.0f / 60.0f, b.ecs);
+        b.bench->update(b.clock.advance(1.0f / 60.0f), b.ecs);
         CHECK(bench.liveInstances() == 2000u + std::min(update + 1, 5u));
         CHECK(b.ecs.getArray<MotionComponent>().size() == moving + std::min(update + 1, 5u)); // one moving root per update
     }
@@ -383,7 +389,7 @@ TEST_CASE("bench 8: --scene-burst-motion -- one moving spawn per update (F16 clo
     p.burstMotion = false;
     Bench8 c(p);
     const u32 before = static_cast<u32>(c.ecs.getArray<MotionComponent>().size());
-    for (u32 update = 0; update < 7; ++update) c.bench->update(1.0f / 60.0f, c.ecs);
+    for (u32 update = 0; update < 7; ++update) c.bench->update(c.clock.advance(1.0f / 60.0f), c.ecs);
     CHECK(c.bench->liveInstances() == 2005u);
     CHECK(c.ecs.getArray<MotionComponent>().size() == before);
 }
@@ -405,7 +411,7 @@ TEST_CASE("bench 8: --scene-static-hierarchy hangs the satellites off static roo
     CHECK(satellites == 200u);
     CHECK(staticParents > 0u);
     // The churn never destroys a parent: every satellite keeps its parent over many updates.
-    for (u32 update = 0; update < 40; ++update) b.bench->update(1.0f / 60.0f, b.ecs);
+    for (u32 update = 0; update < 40; ++update) b.bench->update(b.clock.advance(1.0f / 60.0f), b.ecs);
     for (EntityID e : b.ecs.getArray<HierarchyComponent>().entities())
         CHECK(b.ecs.getArray<MeshInstanceComponent>().has(b.ecs.getComponent<HierarchyComponent>(e).parent.id()));
     CHECK(b.ecs.getArray<HierarchyComponent>().size() == 200u);
@@ -434,10 +440,10 @@ TEST_CASE("bench 8: --scene-static-touch moves every static parent once, on upda
     std::map<EntityID, float> y;
     for (EntityID e : parents) y[e] = b.ecs.getComponent<TransformComponent>(e).local[3].y;
     b.ecs.endFrame();
-    b.bench->update(1.0f / 60.0f, b.ecs); // update 0: every static parent moves, nothing else
+    b.bench->update(b.clock.advance(1.0f / 60.0f), b.ecs); // update 0: every static parent moves, nothing else
     for (EntityID e : parents) CHECK(b.ecs.getComponent<TransformComponent>(e).local[3].y == doctest::Approx(y[e] + 0.5f));
     b.ecs.endFrame();
-    b.bench->update(1.0f / 60.0f, b.ecs); // update 1: once
+    b.bench->update(b.clock.advance(1.0f / 60.0f), b.ecs); // update 1: once
     for (EntityID e : parents) CHECK(b.ecs.getComponent<TransformComponent>(e).local[3].y == doctest::Approx(y[e] + 0.5f));
     // Control: without --scene-static-touch the parents stay.
     p.staticTouch = false;
@@ -447,7 +453,7 @@ TEST_CASE("bench 8: --scene-static-touch moves every static parent once, on upda
         const EntityID parent = c.ecs.getComponent<HierarchyComponent>(e).parent.id();
         if (!c.ecs.hasComponent<HierarchyComponent>(parent)) y0[parent] = c.ecs.getComponent<TransformComponent>(parent).local[3].y;
     }
-    c.bench->update(1.0f / 60.0f, c.ecs);
+    c.bench->update(c.clock.advance(1.0f / 60.0f), c.ecs);
     for (const auto& [e, value] : y0) CHECK(c.ecs.getComponent<TransformComponent>(e).local[3].y == value);
 }
 
@@ -610,7 +616,7 @@ TEST_CASE("bench 8: the CPU-dynamic subset changes exactly dynamicCpuPercent of 
         p.dynamicCpuPercent = pct;
         Bench8 b(p);
         const auto before = snapshot(b.ecs);
-        b.bench->update(1.0f / 60.0f, b.ecs);
+        b.bench->update(b.clock.advance(1.0f / 60.0f), b.ecs);
         const auto after = snapshot(b.ecs);
         u32 changed = 0;
         for (const auto& [e, q] : before) changed += after.at(e) != q;
@@ -621,7 +627,7 @@ TEST_CASE("bench 8: the CPU-dynamic subset changes exactly dynamicCpuPercent of 
     std::set<EntityID> touched;
     auto prev = snapshot(b.ecs);
     for (int f = 0; f < 100; ++f) {
-        b.bench->update(1.0f / 60.0f, b.ecs);
+        b.bench->update(b.clock.advance(1.0f / 60.0f), b.ecs);
         const auto now = snapshot(b.ecs);
         for (const auto& [e, q] : now) {
             if (q != prev.at(e)) touched.insert(e);
@@ -637,8 +643,8 @@ TEST_CASE("bench 8: deterministic, and churn keeps the count with leaf-only turn
     p.churn = 25;
     Bench8 a(p), c(p);
     for (int f = 0; f < 3; ++f) {
-        a.bench->update(1.0f / 60.0f, a.ecs);
-        c.bench->update(1.0f / 60.0f, c.ecs);
+        a.bench->update(a.clock.advance(1.0f / 60.0f), a.ecs);
+        c.bench->update(c.clock.advance(1.0f / 60.0f), c.ecs);
     }
     auto& xa = a.ecs.getArray<TransformComponent>();
     auto& xc = c.ecs.getArray<TransformComponent>();
@@ -658,7 +664,7 @@ TEST_CASE("bench 8: deterministic, and churn keeps the count with leaf-only turn
                      parents.count(e) > 0};
     }
     a.ecs.endFrame(); // only this frame's changes below
-    a.bench->update(1.0f / 60.0f, a.ecs);
+    a.bench->update(a.clock.advance(1.0f / 60.0f), a.ecs);
     auto& inst = a.ecs.getArray<MeshInstanceComponent>();
     CHECK(inst.size() == 2000);
     // Ids are recycled (ECS free list): count the removals and additions

@@ -59,7 +59,7 @@ struct ReflectionValidation::Scene {
     std::string_view name;
     void(ReflectionValidation::*build)(const Builder&);
     CameraSetup camera=RoomCamera;
-    void(ReflectionValidation::*animate)(ECS&)=nullptr; // null: a static scene
+    void(ReflectionValidation::*animate)(const BenchStep&,ECS&)=nullptr; // null: a static scene
     CameraShot(*path)(double time)=nullptr; // of a scripted camera
     bool planesOnly=false; // no cube, no sphere and no fallback material
 };
@@ -225,29 +225,27 @@ void ReflectionValidation::disocclusion(const Builder& objects) {
     mirrorAndEmitter(objects,true);
     occluder_=objects.add(objects.cube,{.position={0,1.25f,2.0f},.scale=OccluderSize},dielectric({0.5f,0.45f,0.2f},0.9f),false);
 }
-void ReflectionValidation::update(float dt,ECS& ecs) {
-    if(!std::isfinite(dt)||dt<0)throw std::invalid_argument("Reflection fixture dt must be finite nonnegative");
-    if(dt==0)return;
-    time_+=dt;
-    if(scene_.animate)(this->*scene_.animate)(ecs);
+BenchEvents ReflectionValidation::update(const BenchStep& step,ECS& ecs) {
+    if(scene_.animate&&step.dt>0)(this->*scene_.animate)(step,ecs);
+    return {};
 }
-void ReflectionValidation::stepWall(ECS& ecs) {
+void ReflectionValidation::stepWall(const BenchStep&,ECS& ecs) {
     if(positiveUpdates_++==AOWallStep)move(ecs,occluder_,{{8,0,0},glm::angleAxis(pi*.5f,glm::vec3(0,0,1)),AOWallSize});
 }
-void ReflectionValidation::moveLight(ECS& ecs) {
-    const float phase=float(std::fmod(time_,ScriptPeriodSeconds));
+void ReflectionValidation::moveLight(const BenchStep& step,ECS& ecs) {
+    const float phase=float(std::fmod(step.now,ScriptPeriodSeconds));
     move(ecs,panel_,{.position={1.0f+0.7f*std::sin(phase),1.3f,8.4f},.scale=EmitterSize});
     setLocal(ecs,sun_,Trs{.rotation=orientLight({-0.35f+0.3f*std::sin(phase*0.6f),0.85f,0.4f})}.matrix());
-    const u32 step=u32(time_/LightStepSeconds)%4u;
-    if(step!=lightStep_) {
+    const auto colourAt=[](double time){return u32(time/LightStepSeconds)%4u;};
+    const u32 colour=colourAt(step.now);
+    if(colour!=colourAt(step.before)) {
         auto& m=ecs.getComponent<MaterialComponent>(panel_);
-        m.emissiveFactor=step==1u?glm::vec3(0):step==2u?glm::vec3(0.2f,0.5f,8):glm::vec3(8,0.4f,0.2f);
-        ecs.getComponent<LightComponent>(sun_).intensity=step==1u?6.f:12.f;
-        lightStep_=step;
+        m.emissiveFactor=colour==1u?glm::vec3(0):colour==2u?glm::vec3(0.2f,0.5f,8):glm::vec3(8,0.4f,0.2f);
+        ecs.getComponent<LightComponent>(sun_).intensity=colour==1u?6.f:12.f;
     }
 }
-void ReflectionValidation::moveOccluder(ECS& ecs) {
-    const float phase=float(std::fmod(time_,ScriptPeriodSeconds));
+void ReflectionValidation::moveOccluder(const BenchStep& step,ECS& ecs) {
+    const float phase=float(std::fmod(step.now,ScriptPeriodSeconds));
     const float x=phase<2?0:phase<4?1.8f*(phase-2)/2:1.8f;
     move(ecs,occluder_,{.position={x,1.25f,2},.scale=OccluderSize});
 }

@@ -22,6 +22,7 @@
 #include "testbench/transparency_validation.h"
 
 #include "null_texture_manager.h"
+#include "support/bench_clock.h"
 
 #include <algorithm>
 #include <array>
@@ -464,6 +465,7 @@ struct ActivationRig {
     SceneStore               store;
     test::NullTextureManager textures;
     TransparencyValidation   bench;
+    BenchClock               clock;
     ActivationRig(const std::string& name, u32 every, bool gateOpen) : bench(name, OitOrder{}, every) {
         store.setBlendGate(gateOpen);
         bench.setup(ecs, scene, textures);
@@ -506,7 +508,7 @@ TEST_CASE("F16 closure OIT5 second review 1(e): activation-toggle/grow=1 -- a ru
         u32 icb = 0, grownAt = 0, firstAt = 0;
         for (u32 update = 1; update <= 2u * every + 3u; ++update) {
             CAPTURE(update);
-            r.bench.update(1.0f / 60.0f, r.ecs);
+            r.bench.update(r.clock.advance(1.0f / 60.0f), r.ecs);
             r.sync();
             // Recycled: no slot, material record or bucket is added by the edits (no store growth, no GPU buffer growth).
             CHECK(r.store.slotCapacity() == slots);
@@ -545,7 +547,7 @@ TEST_CASE("F16 closure OIT5 second review 1(e): activation-toggle/grow=1 -- a ru
     plain.sync();
     u32 icb = 0;
     for (u32 update = 1; update <= 2u * every + 3u; ++update) {
-        plain.bench.update(1.0f / 60.0f, plain.ecs);
+        plain.bench.update(plain.clock.advance(1.0f / 60.0f), plain.ecs);
         plain.sync();
         if (plain.need() != 0u) icb = transparentOrderIcbCommands(icb, plain.need(), transparentOrderBound(plain.store).slots);
     }

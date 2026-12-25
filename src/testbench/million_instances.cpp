@@ -256,7 +256,7 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
              static_cast<u32>(records_.size()) - roots);
 }
 
-void MillionInstances::update(float dt, ECS& ecs) {
+BenchEvents MillionInstances::update(const BenchStep& step, ECS& ecs) {
     const u32 n = static_cast<u32>(records_.size());
 
     // CPU-driven transform changes: a window of `count` instances that
@@ -265,8 +265,8 @@ void MillionInstances::update(float dt, ECS& ecs) {
     // (translation 0, placed by their motion) stay valid.
     const u32 count = std::min(n, static_cast<u32>(std::llround(static_cast<double>(n) * params_.dynamicCpuPercent / 100.0)));
     if (count > 0) {
-        const glm::quat spin = glm::angleAxis(dt * 0.5f, glm::vec3(0.0f, 1.0f, 0.0f));
-        u64 at = (frame_ * count) % n;
+        const glm::quat spin = glm::angleAxis(step.dt * 0.5f, glm::vec3(0.0f, 1.0f, 0.0f));
+        u64 at = u64(step.update) * count % n;
         for (u32 i = 0; i < count; ++i) {
             Record& record = records_[at];
             record.pose.rotation = glm::normalize(spin * record.pose.rotation);
@@ -276,7 +276,7 @@ void MillionInstances::update(float dt, ECS& ecs) {
     }
 
     // The store lists a moved static parent as dirty and the GPU recomputes its subtree, so a later failure is not of this path.
-    if (params_.staticTouch && frame_ == 0) {
+    if (params_.staticTouch && step.update == 0) {
         for (u32 r : staticParents_) {
             records_[r].pose.position.y += 0.5f;
             setLocal(ecs, records_[r].entity, records_[r].pose.matrix());
@@ -287,7 +287,7 @@ void MillionInstances::update(float dt, ECS& ecs) {
     // a parent), so the instance count stays constant.
     const u32 churn = std::min<u32>(params_.churn, static_cast<u32>(leaves_.size()));
     if (churn > 0) {
-        std::mt19937 rng(static_cast<u32>(0x9E3779B9u * (frame_ + 1)));
+        std::mt19937 rng(0x9E3779B9u * (step.update + 1));
         // Distinct victims: a partial Fisher-Yates shuffle of the pool.
         for (u32 i = 0; i < churn; ++i) {
             const size_t j = i + std::uniform_int_distribution<size_t>(0, leaves_.size() - 1 - i)(rng);
@@ -300,7 +300,7 @@ void MillionInstances::update(float dt, ECS& ecs) {
     // A burst past the buckets' slack relocates buckets and grows the slot capacity: the GPU scene buffers are reallocated on the
     // next acquired frame.  Its own RNG: the churn draws stay unchanged.
     if (params_.burst > 0 && burstsDone_ < params_.burstCount &&
-        frame_ == params_.burstAt + u64(burstsDone_) * params_.burstEvery) {
+        step.update == params_.burstAt + u64(burstsDone_) * params_.burstEvery) {
         std::mt19937 rng(static_cast<u32>(0xB0B5EEDu ^ params_.burst) + burstsDone_);
         const u32 mesh = params_.burstMesh == ~0u ? ~0u : (params_.burstMesh + burstsDone_) % params_.meshes;
         records_.reserve(records_.size() + params_.burst);
@@ -321,10 +321,10 @@ void MillionInstances::update(float dt, ECS& ecs) {
             }
         }
         ++burstsDone_;
-        LOG_INFO("MillionInstances: burst of %u leaf instances on update %llu (--scene-burst, %u live)", params_.burst,
-                 static_cast<unsigned long long>(frame_), static_cast<u32>(records_.size()));
+        LOG_INFO("MillionInstances: burst of %u leaf instances on update %u (--scene-burst, %u live)", params_.burst,
+                 step.update, static_cast<u32>(records_.size()));
     }
-    ++frame_;
+    return {};
 }
 
 CameraSetup MillionInstances::getDefaultCamera() const {

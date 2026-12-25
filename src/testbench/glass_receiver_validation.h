@@ -51,7 +51,6 @@ public:
     [[nodiscard]] static const GlassReceiverSpec& spec(std::string_view scenario); // throws std::invalid_argument when unknown
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
-    void update(float, ECS&) override {}
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-glass-receiver-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;

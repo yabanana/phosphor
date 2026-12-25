@@ -40,7 +40,7 @@ public:
     explicit MillionInstances(const MillionInstancesParams& params);
 
     void setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) override;
-    void update(float dt, ECS& ecs) override;
+    BenchEvents update(const BenchStep& step, ECS& ecs) override;
 
     [[nodiscard]] const char* getName() const override { return "1M Instances (dynamic)"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -74,7 +74,6 @@ private:
     std::vector<Record>   records_;   // every live instance (roots + satellites)
     std::vector<u32>      leaves_;    // indices into records_: churnable leaf roots
     std::vector<u32>      staticParents_; // staticHierarchy: indices into records_ of the static parents
-    u64  frame_ = 0;
 };
 
 } // namespace phosphor

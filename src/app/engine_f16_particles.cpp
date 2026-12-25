@@ -38,10 +38,8 @@ u64 Engine::f16ParticleStep() const { return particles_ ? particles_->stepIndex(
 
 void Engine::syncF16Particles(float dt) {
     if (!particles_) return;
-    // Ticket 31b (review M5, ticket 30 rules 1, 5, 6): a paused bench holds the particle clock: dt = 0 reaches the emitter table and the step.
-    const float particleDt = activeBench_->particlesPaused() ? 0.0f : dt;
     particles_->setDepthCopyReady(depthCopy_->ready()); // the copy's pipeline was final at its last update
-    if (!particles_->sync(*ecs_, particleDt, static_cast<u32>(presentedFrames_))) {
+    if (!particles_->sync(*ecs_, dt, static_cast<u32>(presentedFrames_))) {
         // The previous frame advanced the particle clocks and never reached the GPU (a failed beginFrame): the pool no longer matches the
         // step index, which every comparison to the CPU re-simulation relies on.
         LOG_ERROR("Particle step: a step was lost (the frame that advanced the step clock was never submitted)");

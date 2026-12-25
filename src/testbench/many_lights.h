@@ -15,7 +15,7 @@ class ManyLights final : public TestBench {
 public:
     explicit ManyLights(const TestBenchParams& p = {}) : lightCount_(p.localLightCount), areaLights_(p.areaLights), stationary_(p.stationaryLights) {}
     void setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) override;
-    void update(float dt, ECS& ecs) override;
+    BenchEvents update(const BenchStep& step, ECS& ecs) override;
 
     [[nodiscard]] const char* getName() const override { return "Many Lights (1024)"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;

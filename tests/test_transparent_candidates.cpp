@@ -19,6 +19,7 @@
 #include "testbench/transparency_validation.h"
 
 #include "null_texture_manager.h"
+#include "support/bench_clock.h"
 
 #include <algorithm>
 #include <array>
@@ -407,13 +408,14 @@ IdentityHalves identityHalves(std::unique_ptr<TestBench> bench) {
     GpuScene scene;
     test::NullTextureManager textures;
     SceneStore store;
+    BenchClock clock;
     bench->setup(ecs, scene, textures);
     store.sync(ecs, scene);
     ecs.endFrame();
     IdentityHalves halves;
     for (int f = 0; f < 4; ++f) {
         if (f > 0) {
-            bench->update(1.0f / 60.0f, ecs);
+            bench->update(clock.advance(1.0f / 60.0f), ecs);
             store.sync(ecs, scene);
         }
         const TransparentListFacts facts = transparentListFacts(true, true, store);

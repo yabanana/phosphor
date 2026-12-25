@@ -1365,22 +1365,25 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     camera_->setAspect(static_cast<float>(context_->width()) / static_cast<float>(std::max(context_->height(), 1u)));
 
     const Clock::time_point s0 = Clock::now();
-    bool toggled = false;
+    BenchEvents events;
     {
         PH_ZONE("Simulation");
-        activeBench_->setSimulationStep(f16ParticleStep()); // F16 ticket 31a: the particle step index (ticket 30 rule 6)
-        activeBench_->observePipelineUnion(store_->pipelineFeatureUnion()); // the hold rigs' union line
-        // R7 residual review N1: the routed instances after the previous frame's sync (a held delta never moves the route).
-        activeBench_->observeRoutedInstances(store_->rasterTransportInstances());
-        activeBench_->observeBlendGate(presentedFrames_, store_->heldEditCount()); // every held delta
-        activeBench_->update(dt, *ecs_);
-        noteF16ToggleTimeout(activeBench_->takeToggleTimeout()); // F16.46: a flip the wait bound released fails the run
-        // F16 ticket 04: a toggle event of the bench is recorded like a switch with fromBench == toBench, so the hitch analysis
-        // applies unchanged (tools/f16_activation_check.sh).  The flag is always consumed; a bench switch of this frame wins.
-        toggled = activeBench_->takeToggleEvent();
-        if (toggled) // the first activation's window starts at the rig's first toggle frame
+        events = activeBench_->update({.update          = benchUpdates_,
+                                       .before          = sceneTime_,
+                                       .now             = sceneTime_ + dt,
+                                       .dt              = dt,
+                                       .particleStep    = f16ParticleStep(),
+                                       .frame           = presentedFrames_,
+                                       .heldEdits       = store_->heldEditCount(),
+                                       .routedInstances = store_->rasterTransportInstances(),
+                                       .featureUnion    = store_->pipelineFeatureUnion()},
+                                      *ecs_);
+        noteF16ToggleTimeout(events.timedOutAfter); // a flip the wait bound released fails the run
+        // A toggle is recorded like a switch with fromBench == toBench, so the hitch analysis applies unchanged
+        // (tools/f16_activation_check.sh); a bench switch of this frame wins.
+        if (events.toggled) // the first activation's window starts at the rig's first toggle frame
             LOG_INFO("Bench toggle (frame %llu)", static_cast<unsigned long long>(context_->frameIndex()));
-        if (toggled && recorder_.started() && !pendingSwitch_) {
+        if (events.toggled && recorder_.started() && !pendingSwitch_) {
             const u32 bench = static_cast<u32>(currentBench_);
             pendingSwitch_  = SwitchRecord{.fromBench = bench, .toBench = bench}; // the load times stay 0
         }
@@ -1411,7 +1414,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             neverArrivesLogged_ = false;
         }
         extractLights(*ecs_, lights_);
-        syncF16Particles(dt); // F16 ticket 31a: before ecs_->endFrame (the emitter table reads the ECS change lists)
+        syncF16Particles(events.particlesPaused ? 0.0f : dt); // before ecs_->endFrame (the emitter table reads the ECS change lists)
         syncF16Decals(); // F16 ticket 37: the decal table (a const read of the ECS)
         if(atmosphere_) {
             const double clock=atmosphereClockSeconds(sceneTime_,presentedFrames_,options_.atmoDayLength,options_.timeJumpEveryN,options_.atmoFreezeClock);
@@ -1753,7 +1756,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         settings_.overlay = static_cast<int>(OverlayMode::None);
     }
     prepareF16Glass(renderWidth, renderHeight); // F16 tickets 23b / 23: the depth copy's consumers, presence and check frame, the pyramid's request and presence, before the key reads their versions
-    prepareF16Transparency(transparent, toggled, renderWidth, renderHeight, temporal.mipBias);
+    prepareF16Transparency(transparent, events.toggled, renderWidth, renderHeight, temporal.mipBias);
 #pragma clang diagnostic push
 #pragma clang diagnostic error "-Wmissing-designated-field-initializers"
     const GraphKey key{

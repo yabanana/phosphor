@@ -19,13 +19,12 @@ public:
     [[nodiscard]] static std::vector<std::string_view> scenarios();
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
-    void update(float dt, ECS&) override;
+    BenchEvents update(const BenchStep& step, ECS& ecs) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-lighting-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
     [[nodiscard]] std::optional<CameraShot> scriptedCamera(double time, u32 update) const override;
 
-    [[nodiscard]] double elapsedSeconds() const { return time_; }
     [[nodiscard]] EntityID emissivePanel() const { return panel_; }
     [[nodiscard]] EntityID sun() const { return sun_; }
     [[nodiscard]] EntityID movingCaster() const { return mover_; }
@@ -64,19 +63,17 @@ private:
     void shadowBias(const Builder&);
     void sunlitBoxes(const Builder&);
 
-    float phase() const;
-    void stepEmission(ECS&);
-    void moveSun(ECS&);
-    void movePanel(ECS&);
-    void moveRestingBox(ECS&);
-    void moveOccluder(ECS&);
+    void stepEmission(const BenchStep&, ECS&);
+    void moveSun(const BenchStep&, ECS&);
+    void movePanel(const BenchStep&, ECS&);
+    void moveRestingBox(const BenchStep&, ECS&);
+    void moveOccluder(const BenchStep&, ECS&);
 
     const Scene& scene_;
     std::string name_;
     EntityID panel_ = INVALID_ENTITY, sun_ = INVALID_ENTITY, mover_ = INVALID_ENTITY;
     EntityID alphaReceiver_ = INVALID_ENTITY;
     EntityID thinWall_ = INVALID_ENTITY, embeddedSolid_ = INVALID_ENTITY;
-    double time_ = 0;
     u64 positiveStepUpdates_ = 0;
 };
 

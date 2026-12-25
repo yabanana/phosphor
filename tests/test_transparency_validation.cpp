@@ -16,6 +16,7 @@
 #include "testbench/particle_validation.h"
 #include "testbench/scenario_catalogue.h"
 #include "null_texture_manager.h"
+#include "support/bench_clock.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -706,10 +707,12 @@ TEST_CASE("transparency bench: a held edit is watched up to the bound") {
         CAPTURE(scenario);
         World w;
         TransparencyValidation bench(scenario, {}, 2, 8); // the edit at update 2, 5 more updates to apply it
+        BenchClock clock;
         bench.setup(w.ecs, w.scene, w.textures);
         for (u32 frame = 1; frame <= 12; ++frame) {
-            bench.observeBlendGate(frame, frame > 2 ? 1 : 0);
-            bench.update(0.0f, w.ecs);
+            clock.step.frame = frame;
+            clock.step.heldEdits = frame > 2 ? 1 : 0;
+            bench.update(clock.advance(0.0f), w.ecs);
         }
         CHECK(bench.lateBound() == 5);
         CHECK(bench.holdRouteChecks() == 5);
@@ -3156,6 +3159,7 @@ TEST_CASE("F16 27b R3: ras-offscreen builds the wide checker and the far slab") 
 TEST_CASE("F16 27b R4: ras-volume-toggle is ras-volume-slab with an entity material on slab 0") {
     World plain, toggle;
     TransparencyValidation slabs("ras-volume-slab"), toggled("ras-volume-toggle");
+    BenchClock clock;
     slabs.setup(plain.ecs, plain.scene, plain.textures);
     toggled.setup(toggle.ecs, toggle.scene, toggle.textures);
     plain.store.sync(plain.ecs, plain.scene);
@@ -3212,13 +3216,13 @@ TEST_CASE("F16 27b R4: ras-volume-toggle is ras-volume-slab with an entity mater
     {
         World w;
         TransparencyValidation bench("ras-volume-toggle", OitOrder{}, 20);
+        BenchClock clock;
         bench.setup(w.ecs, w.scene, w.textures);
         const EntityID e = instanceAt(w, slab0At);
         REQUIRE(e != INVALID_ENTITY);
         for (u32 call = 1; call <= 45; ++call) {
             CAPTURE(call);
-            bench.update(0.0f, w.ecs);
-            CHECK(bench.takeToggleEvent() == (call == 20 || call == 40));
+            CHECK(bench.update(clock.advance(0.0f), w.ecs).toggled == (call == 20 || call == 40));
             CHECK(std::as_const(w.ecs).getComponent<MaterialComponent>(e).blend == (call >= 20 && call < 40));
         }
     }
@@ -3226,8 +3230,7 @@ TEST_CASE("F16 27b R4: ras-volume-toggle is ras-volume-slab with an entity mater
     const EntityID plainSlab0 = instanceAt(plain, slab0At);
     REQUIRE(plainSlab0 != INVALID_ENTITY);
     CHECK_FALSE(std::as_const(plain.ecs).getArray<MaterialComponent>().has(plainSlab0));
-    for (u32 call = 1; call <= 45; ++call) toggled.update(0.0f, toggle.ecs);
-    CHECK_FALSE(toggled.takeToggleEvent());
+    for (u32 call = 1; call <= 45; ++call) CHECK_FALSE(toggled.update(clock.advance(0.0f), toggle.ecs).toggled);
     CHECK_FALSE(std::as_const(toggle.ecs).getComponent<MaterialComponent>(slab0).blend);
 }
 
@@ -4060,12 +4063,14 @@ TEST_CASE("rf.75b.parsed_once") {
     // The bench outlives the string it was named by: the held rebuild of update 3 compares the stored kind again.
     std::string name = "route-toggle/hold=nb-liquid-rebuild";
     TransparencyValidation bench(name, {}, 2);
+    BenchClock clock;
     name.assign(name.size(), 'x');
     World w;
     bench.setup(w.ecs, w.scene, w.textures);
     for (u32 frame = 1; frame <= 3; ++frame) {
-        bench.observeBlendGate(frame, frame == 3 ? 1 : 0);
-        REQUIRE_NOTHROW(bench.update(0.0f, w.ecs));
+        clock.step.frame = frame;
+        clock.step.heldEdits = frame == 3 ? 1 : 0;
+        REQUIRE_NOTHROW(bench.update(clock.advance(0.0f), w.ecs));
     }
     CHECK(bench.scenario() == "route-toggle/hold=nb-liquid-rebuild");
     CHECK(bench.holdRebuildFrame() == 3);

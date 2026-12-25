@@ -555,15 +555,14 @@ void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager&) {
     if (!s.late && s.createFrame == 0) script_.createEmitters(ecs);
 }
 
-void ParticleValidation::update(float, ECS& ecs) {
-    ++updates_;
-    // The late rig creates its emitters at its 121st call (frame 120, frame-keyed: no step precedes it).
-    if (script_.spec().late && !script_.created() && updates_ == LateCreationFrame + 1) script_.createEmitters(ecs);
-    if (script_.spec().createFrame != 0 && !script_.created() && updates_ == script_.spec().createFrame + 1)
-        script_.createEmitters(ecs); // ticket 34
-    if (clipSun_ != INVALID_ENTITY) // the clip's sun at this frame's step index (setSimulationStep ran before update)
-        setLocal(ecs, clipSun_, sunPose(clipLightDirection(step_)));
-    script_.beforeStep(ecs, step_);
+BenchEvents ParticleValidation::update(const BenchStep& step, ECS& ecs) {
+    const ParticleRigSpec& s = script_.spec();
+    // Keyed on the update: no particle step precedes the creation.
+    if (s.late && !script_.created() && step.update == LateCreationFrame) script_.createEmitters(ecs);
+    if (s.createFrame != 0 && !script_.created() && step.update == s.createFrame) script_.createEmitters(ecs);
+    if (clipSun_ != INVALID_ENTITY) setLocal(ecs, clipSun_, sunPose(clipLightDirection(step.particleStep)));
+    script_.beforeStep(ecs, step.particleStep);
+    return {.particlesPaused = s.pause && step.update >= PauseFirstFrame && step.update < PauseFirstFrame + PauseFrames};
 }
 
 CameraSetup ParticleValidation::getDefaultCamera() const {

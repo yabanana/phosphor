@@ -513,7 +513,6 @@ TEST_CASE("F16 33a c: the image rigs") {
         CHECK(camera.position == glm::vec3(0.0f, 1.5f, 6.0f));
         CHECK(camera.target == glm::vec3(0.0f, 1.5f, 0.0f));
         CHECK_FALSE(bench.scriptedCamera(0.0, 0));
-        CHECK_FALSE(bench.particlesPaused());
     }
 }
 

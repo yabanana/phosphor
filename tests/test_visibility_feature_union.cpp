@@ -32,6 +32,7 @@
 #include "testbench/transparency_validation.h"
 
 #include "null_texture_manager.h"
+#include "support/bench_clock.h"
 
 #include <algorithm>
 #include <array>
@@ -521,6 +522,7 @@ TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
         SceneStore store;
         test::NullTextureManager textures;
         TransparencyValidation bench(rig, OitOrder{}, 2);
+        BenchClock clock;
         bench.setup(ecs, scene, textures);
         store.setTransmissionRouting(true, false);
         store.sync(ecs, scene);
@@ -528,9 +530,8 @@ TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
         ecs.endFrame();
         CHECK(store.visibilityFeatureUnion() == e.load);
         CHECK(store.lobeFeatureUnion(false, false) == (e.load != 0u ? store.featureUnion() : 0u));
-        bench.update(0.0f, ecs);
-        bench.update(0.0f, ecs); // the 2nd update toggles the pane
-        CHECK(bench.takeToggleEvent());
+        bench.update(clock.advance(0.0f), ecs);
+        CHECK(bench.update(clock.advance(0.0f), ecs).toggled); // the 2nd update toggles the pane
         store.sync(ecs, scene);
         REQUIRE(store.verifyAgainstEcs(ecs, scene).empty());
         ecs.endFrame();
@@ -544,6 +545,7 @@ TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
         SceneStore store;
         test::NullTextureManager textures;
         TransparencyValidation bench("route-toggle/blend=1/solo=1", OitOrder{}, 2);
+        BenchClock clock;
         bench.setup(ecs, scene, textures);
         store.setTransmissionRouting(true, false);
         const auto sync = [&] {
@@ -557,9 +559,8 @@ TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
         CHECK(store.visibilityFeatureUnion() == 0u);
         CHECK(bits() == (TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT));
         for (int toggle = 1; toggle <= 4; ++toggle) {
-            bench.update(0.0f, ecs);
-            bench.update(0.0f, ecs);
-            CHECK(bench.takeToggleEvent());
+            bench.update(clock.advance(0.0f), ecs);
+            CHECK(bench.update(clock.advance(0.0f), ecs).toggled);
             sync();
             CAPTURE(toggle);
             const bool unblended = toggle % 2 == 1;
@@ -575,6 +576,7 @@ TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
         SceneStore store;
         test::NullTextureManager textures;
         TransparencyValidation bench("route-toggle/strip=1", OitOrder{}, 2);
+        BenchClock clock;
         bench.setup(ecs, scene, textures);
         store.setTransmissionRouting(true, false);
         const auto sync = [&] {
@@ -588,9 +590,8 @@ TEST_CASE("F16 R7 review 2: the route-toggle fields of the flip rig") {
         LobeGuideLatch latch;
         CHECK(latch.update(1u, store.lobeFeatureUnion(false, false), store.featureUnion()) == TRANS);
         for (int toggle = 1; toggle <= 4; ++toggle) {
-            bench.update(0.0f, ecs);
-            bench.update(0.0f, ecs);
-            CHECK(bench.takeToggleEvent());
+            bench.update(clock.advance(0.0f), ecs);
+            CHECK(bench.update(clock.advance(0.0f), ecs).toggled);
             sync();
             const u32 want = toggle % 2 == 1 ? 0u : TRANS;
             CAPTURE(toggle);
@@ -1160,6 +1161,7 @@ TEST_CASE("F16 R7 third closing review 1: route-toggle/late=1 un-routes only onc
         SceneStore store;
         test::NullTextureManager textures;
         TransparencyValidation bench("route-toggle/late=1", OitOrder{}, 2);
+        BenchClock clock;
         bench.setup(ecs, scene, textures);
         store.setTransmissionRouting(true, false);
         const auto sync = [&] {
@@ -1173,8 +1175,8 @@ TEST_CASE("F16 R7 third closing review 1: route-toggle/late=1 un-routes only onc
         for (u32 update = 1; update <= 2u + heldUpdates + 3u && update < 2u + TransparencyValidation::LateApplyBound + 10u; ++update) {
             // The gate stays closed for `heldUpdates` syncs after the add (update 2), then opens.
             store.setBlendGate(update < 2u || update >= 2u + heldUpdates);
-            bench.observeBlendGate(update, store.heldBlendMaterialCount()); // Engine::frame, right before the bench's update
-            bench.update(0.0f, ecs);
+            clock.step.heldEdits = store.heldBlendMaterialCount();
+            bench.update(clock.advance(0.0f), ecs);
             sync();
             if (unrouteUpdate == 0u && store.rasterTransportInstances() == 0u) unrouteUpdate = update;
         }
@@ -1260,6 +1262,7 @@ TEST_CASE("F16 R7 third closing review 4: the routed half of the gate holds a BL
     SceneStore store;
     test::NullTextureManager textures;
     TransparencyValidation bench("route-toggle/solo=1", OitOrder{}, 2);
+    BenchClock clock;
     bench.setup(ecs, scene, textures);
     store.setTransmissionRouting(true, false);
     const auto benchSync = [&] {
@@ -1271,9 +1274,8 @@ TEST_CASE("F16 R7 third closing review 4: the routed half of the gate holds a BL
     benchSync();
     CHECK(bits() == TRANSPARENCY_BLEND);
     for (int toggle = 1; toggle <= 4; ++toggle) {
-        bench.update(0.0f, ecs);
-        bench.update(0.0f, ecs);
-        CHECK(bench.takeToggleEvent());
+        bench.update(clock.advance(0.0f), ecs);
+        CHECK(bench.update(clock.advance(0.0f), ecs).toggled);
         benchSync();
         CAPTURE(toggle);
         CHECK(bits() == (toggle % 2 == 1 ? (TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT) : TRANSPARENCY_BLEND));
@@ -2293,6 +2295,7 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
         SceneStore store;
         test::NullTextureManager textures;
         TransparencyValidation bench(rig, OitOrder{}, 2, 40u);
+        BenchClock clock;
         CHECK(bench.lateBound() == 37u); // 40 - 2 - 1: clamped to the run
         bench.setup(ecs, scene, textures);
         store.setTransmissionRouting(true, false);
@@ -2316,9 +2319,10 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
         for (u32 update = 1; update <= 8u; ++update) {
             store.setRoutedBlendGate(update < 5u ? false : true); // closed for the edit (update 2) and two more syncs
             if (glass) store.setBlendGate(update >= 5u);          // nb-glass: the BLEND gate too (the edit adds no routed form)
-            bench.observeRoutedInstances(store.rasterTransportInstances()); // Engine::frame's order
-            bench.observeBlendGate(update, store.heldEditCount());
-            bench.update(0.0f, ecs);
+            clock.step.frame = update;
+            clock.step.heldEdits = store.heldEditCount();
+            clock.step.routedInstances = store.rasterTransportInstances();
+            bench.update(clock.advance(0.0f), ecs);
             sync();
             if (store.heldEditCount() > 0u && heldSyncs++ == 0u) unionWhileHeld = store.pipelineFeatureUnion();
         }
@@ -2379,10 +2383,11 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
     CHECK(countOf(engine, "store_->setRoutedBlendGate(true);") == 1u); // the load reopens both halves
     CHECK(engine.find("store_->setRoutedBlendGate(true);") > engine.find("store_->setBlendGate(options_.visibility&&options_.transparency);"));
     CHECK(engine.find("store_->setRoutedBlendGate(true);") < engine.find("store_->sync(*ecs_,*gpuScene_);", engine.find("store_->setBlendGate(options_.visibility&&options_.transparency);")));
-    CHECK(countOf(engine, "activeBench_->observeBlendGate(presentedFrames_,store_->heldEditCount());") == 1u);
-    // R7 residual review N1: the routed instances, right before the held count (the bench reads both before its update).
-    CHECK(countOf(engine, "activeBench_->observeRoutedInstances(store_->rasterTransportInstances());"
-                          "activeBench_->observeBlendGate(presentedFrames_,store_->heldEditCount());") == 1u);
+    // What the bench reads of the previous frame's sync.
+    CHECK(countOf(engine, ".frame=presentedFrames_,"
+                          ".heldEdits=store_->heldEditCount(),"
+                          ".routedInstances=store_->rasterTransportInstances(),"
+                          ".featureUnion=store_->pipelineFeatureUnion()},*ecs_);") == 1u);
     CHECK(countOf(engine, "store_->setDebugUnrouteHeld(options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_HELD_UNROUTE);") == 1u);
     CHECK(countOf(glass, "if(!options_.debugRouteDepthUnheld&&store_->pendingRasterVolumeInstances()>0u)depthCopy_->prewarm(false);") == 1u);
     CHECK(countOf(glass, "options_.debugRouteDepthUnheld") == 2u); // the held prewarm and the start-up notice, nothing else
@@ -2844,6 +2849,7 @@ TEST_CASE("F16 R7 residual review N1: route-toggle/hold=nb-glass keeps the drawn
         SceneStore store;
         test::NullTextureManager textures;
         TransparencyValidation bench("route-toggle/hold=nb-glass", OitOrder{}, 2, 40u);
+        BenchClock clock;
         bench.setup(ecs, scene, textures);
         store.setTransmissionRouting(true, false);
         store.setDebugUnrouteHeld(control);
@@ -2858,9 +2864,10 @@ TEST_CASE("F16 R7 residual review N1: route-toggle/hold=nb-glass keeps the drawn
         for (u32 update = 1; update <= 8u; ++update) {
             store.setBlendGate(update >= 5u); // closed for the edit (update 2) and two more syncs
             store.setRoutedBlendGate(update >= 5u);
-            bench.observeRoutedInstances(store.rasterTransportInstances());
-            bench.observeBlendGate(update, store.heldEditCount());
-            bench.update(0.0f, ecs);
+            clock.step.frame = update;
+            clock.step.heldEdits = store.heldEditCount();
+            clock.step.routedInstances = store.rasterTransportInstances();
+            bench.update(clock.advance(0.0f), ecs);
             sync();
             if (store.heldEditCount() > 0u) {
                 ++heldSyncs;
@@ -3036,6 +3043,7 @@ TEST_CASE("F16 R7 final review 2: route-toggle/hold=nb-liquid-rebuild keeps the 
         SceneStore store;
         test::NullTextureManager textures;
         TransparencyValidation bench("route-toggle/hold=nb-liquid-rebuild", OitOrder{}, 2, 40u);
+        BenchClock clock;
         bench.setup(ecs, scene, textures);
         store.setTransmissionRouting(true, false);
         store.setDebugRebuildUnroute(control);
@@ -3050,9 +3058,10 @@ TEST_CASE("F16 R7 final review 2: route-toggle/hold=nb-liquid-rebuild keeps the 
         for (u32 update = 1; update <= 8u; ++update) {
             store.setBlendGate(update >= 5u);
             store.setRoutedBlendGate(update >= 5u);
-            bench.observeRoutedInstances(store.rasterTransportInstances());
-            bench.observeBlendGate(update, store.heldEditCount());
-            bench.update(0.0f, ecs);
+            clock.step.frame = update;
+            clock.step.heldEdits = store.heldEditCount();
+            clock.step.routedInstances = store.rasterTransportInstances();
+            bench.update(clock.advance(0.0f), ecs);
             sync();
             if (store.heldEditCount() > 0u) {
                 ++heldSyncs;

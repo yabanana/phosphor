@@ -82,15 +82,16 @@ void ManyLights::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     LOG_INFO("ManyLights: %u lights created", lightCount_);
 }
 
-void ManyLights::update(float dt, ECS& ecs) {
-    if(stationary_)return;
-    time_ += dt;
+BenchEvents ManyLights::update(const BenchStep& step, ECS& ecs) {
+    if(stationary_)return {};
+    time_ += step.dt;
     for (auto& anim : lightAnims_) {
         float angle = anim.phase + time_ * anim.orbitSpeed;
         const glm::vec3 position(anim.center.x + anim.orbitRadius * std::cos(angle), anim.yOffset,
                                  anim.center.z + anim.orbitRadius * std::sin(angle));
         setLocal(ecs, anim.entity, Trs{.position = position}.matrix());
     }
+    return {};
 }
 
 CameraSetup ManyLights::getDefaultCamera() const {

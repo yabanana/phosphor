@@ -24,6 +24,7 @@
 #include "testbench/transparency_validation.h"
 
 #include "null_texture_manager.h"
+#include "support/bench_clock.h"
 
 #include <algorithm>
 #include <array>
@@ -854,6 +855,7 @@ TEST_CASE("F16 09a G: no procedural bench requests the kernels or wants the pass
         TestBenchParams params;
         params.million.instances = 1000;
         std::unique_ptr<TestBench> bench = createTestBench(type, params);
+        BenchClock clock;
         REQUIRE(bench);
         ECS ecs;
         GpuScene scene;
@@ -864,7 +866,7 @@ TEST_CASE("F16 09a G: no procedural bench requests the kernels or wants the pass
         ecs.endFrame();
         for (int f = 0; f < 4; ++f) {
             if (f > 0) {
-                bench->update(1.0f / 60.0f, ecs);
+                bench->update(clock.advance(1.0f / 60.0f), ecs);
                 store.sync(ecs, scene);
             }
             CHECK_FALSE(transparentKernelsWanted(transparentListFacts(true, true, store)));

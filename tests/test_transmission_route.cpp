@@ -23,6 +23,7 @@
 #include "testbench/transparency_validation.h"
 
 #include "null_texture_manager.h"
+#include "support/bench_clock.h"
 
 #include <json.hpp>
 
@@ -1082,26 +1083,22 @@ TEST_CASE("F16 24 R9: the rigs through a real store: routed counts, bits, mirror
     for (const bool routeAll : {false, true}) {
         RigWorld w;
         TransparencyValidation bench("route-toggle", OitOrder{}, 20);
+        BenchClock clock;
         bench.setup(w.ecs, w.scene, w.textures);
         w.store.setTransmissionRouting(true, routeAll);
         syncRig(w);
         CHECK(rigCounts(w.store).routed == (routeAll ? RtCounts{3, 3} : RtCounts{0, 0}));
-        for (u32 i = 0; i < 19; ++i) bench.update(0.0f, w.ecs);
-        CHECK_FALSE(bench.takeToggleEvent());
+        for (u32 i = 0; i < 19; ++i) CHECK_FALSE(bench.update(clock.advance(0.0f), w.ecs).toggled);
         syncRig(w);
         CHECK(rigCounts(w.store).routed == (routeAll ? RtCounts{3, 3} : RtCounts{0, 0}));
-        bench.update(0.0f, w.ecs); // the 20th
-        CHECK(bench.takeToggleEvent());
-        CHECK_FALSE(bench.takeToggleEvent());
+        CHECK(bench.update(clock.advance(0.0f), w.ecs).toggled); // the 20th
         syncRig(w);
         const RigCounts flipped = rigCounts(w.store);
         CHECK(flipped.routed == (routeAll ? RtCounts{3, 3} : RtCounts{1, 1}));
         CHECK(flipped.blended == 1u);
         CHECK(flipped.bits == (routeAll ? 7u : 3u));
-        for (u32 i = 0; i < 19; ++i) bench.update(0.0f, w.ecs);
-        CHECK_FALSE(bench.takeToggleEvent());
-        bench.update(0.0f, w.ecs); // the 40th
-        CHECK(bench.takeToggleEvent());
+        for (u32 i = 0; i < 19; ++i) CHECK_FALSE(bench.update(clock.advance(0.0f), w.ecs).toggled);
+        CHECK(bench.update(clock.advance(0.0f), w.ecs).toggled); // the 40th
         syncRig(w);
         const RigCounts back = rigCounts(w.store);
         CHECK(back.routed == (routeAll ? RtCounts{3, 3} : RtCounts{0, 0}));

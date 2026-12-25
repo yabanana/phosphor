@@ -9,6 +9,7 @@
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "null_texture_manager.h"
+#include "support/bench_clock.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -296,6 +297,7 @@ TEST_CASE("F15.1 --material-toggle-every edits one sphere's weight and flips ano
     GpuScene scene;
     test::NullTextureManager textures;
     MaterialValidation f{"specular-grid-sun", 4};
+    BenchClock clock;
     f.setup(ecs, scene, textures);
     SceneStore store;
     store.sync(ecs, scene);
@@ -316,13 +318,13 @@ TEST_CASE("F15.1 --material-toggle-every edits one sphere's weight and flips ano
     CHECK(baseWeight == 0.5f);
 
     for (u32 frame = 1; frame <= 3; ++frame) { // updates 1..3: nothing yet
-        f.update(0.0f, ecs);
+        f.update(clock.advance(0.0f), ecs);
         store.sync(ecs, scene);
         CHECK_FALSE(store.materialsChanged());
         CHECK(store.verifyAgainstEcs(ecs, scene).empty());
         ecs.endFrame();
     }
-    f.update(0.0f, ecs); // event 1: feature on, weight 0.6
+    f.update(clock.advance(0.0f), ecs); // event 1: feature on, weight 0.6
     store.sync(ecs, scene);
     CHECK(store.materialsChanged());
     CHECK((store.materials()[store.materialIndexOf(featureSphere)].flags >> MATERIAL_FEATURE_SHIFT) ==
@@ -335,7 +337,7 @@ TEST_CASE("F15.1 --material-toggle-every edits one sphere's weight and flips ano
     CHECK(store.verifyAgainstEcs(ecs, scene).empty());
     ecs.endFrame();
     for (u32 i = 0; i < 4; ++i) { // event 2: the feature goes off again, the group stays
-        f.update(0.0f, ecs);
+        f.update(clock.advance(0.0f), ecs);
         store.sync(ecs, scene);
         ecs.endFrame();
     }
@@ -511,20 +513,21 @@ TEST_CASE("F15.1 the clip fixture's toggle is the strong edit: ior 2.4 on the fe
     GpuScene scene;
     test::NullTextureManager textures;
     MaterialValidation f{"specular-grid-edit", 2};
+    BenchClock clock;
     f.setup(ecs, scene, textures);
     const EntityID featureSphere = f.spheres()[MaterialValidation::toggleFeatureSphere()];
     const EntityID parameterSphere = f.spheres()[MaterialValidation::toggleParameterSphere()];
     auto block = [&](EntityID e) { return *ecs.getComponent<MaterialComponent>(e).extension->specular; };
     CHECK(block(featureSphere).ior == 1.5f);
     CHECK(block(parameterSphere).specularColor == std::array<float, 3>{1.0f, 1.0f, 1.0f});
-    f.update(0.0f, ecs); // update 1: nothing
+    f.update(clock.advance(0.0f), ecs); // update 1: nothing
     CHECK(block(featureSphere).ior == 1.5f);
-    f.update(0.0f, ecs); // update 2 = event 1
+    f.update(clock.advance(0.0f), ecs); // update 2 = event 1
     CHECK(block(featureSphere).ior == 2.4f);
     CHECK(block(parameterSphere).specularColor == std::array<float, 3>{25.0f, 25.0f, 25.0f});
     CHECK(block(parameterSphere).specularFactor == 0.5f); // the weight is not touched by the strong edit
-    f.update(0.0f, ecs);
-    f.update(0.0f, ecs); // event 2: back
+    f.update(clock.advance(0.0f), ecs);
+    f.update(clock.advance(0.0f), ecs); // event 2: back
     CHECK(block(featureSphere).ior == 1.5f);
     CHECK(block(parameterSphere).specularColor == std::array<float, 3>{1.0f, 1.0f, 1.0f});
     // the rough adaptive fixture: reuse domain of visibility_adaptive (roughness >= 0.75, metallic <= 0.05), every extension of the grid

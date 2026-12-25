@@ -5,7 +5,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace phosphor {
@@ -167,13 +166,11 @@ public:
     [[nodiscard]] static const MaterialScenarioSpec& spec(std::string_view scenario);
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
-    void update(float, ECS&) override;
+    BenchEvents update(const BenchStep& step, ECS& ecs) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-material-validation-v2"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
     [[nodiscard]] std::optional<CameraShot> scriptedCamera(double time, u32 update) const override;
-    /// F16 ticket 04: the specular-grid toggle raises the engine's toggle event (activation script, hitch analysis).
-    bool takeToggleEvent() override { return std::exchange(toggleEvent_, false); }
 
     [[nodiscard]] std::span<const EntityID> spheres() const { return spheres_; } // row-major: row * columns + column
 
@@ -193,8 +190,7 @@ private:
     const MaterialScenarioSpec& spec_;
     std::string name_;
     bool motion_;
-    u32 toggleEvery_, updates_ = 0;
-    bool toggleEvent_ = false;
+    u32 toggleEvery_;
     std::vector<EntityID> spheres_;
 };
 

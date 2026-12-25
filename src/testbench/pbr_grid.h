@@ -14,7 +14,7 @@ namespace phosphor {
 class PBRGrid final : public TestBench {
 public:
     void setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) override;
-    void update(float dt, ECS& ecs) override;
+    BenchEvents update(const BenchStep& step, ECS& ecs) override;
 
     [[nodiscard]] const char* getName() const override { return "PBR Material Grid"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;

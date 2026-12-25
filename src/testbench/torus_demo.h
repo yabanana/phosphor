@@ -12,7 +12,7 @@ namespace phosphor {
 class TorusDemo final : public TestBench {
 public:
     void setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) override;
-    void update(float dt, ECS& ecs) override;
+    BenchEvents update(const BenchStep& step, ECS& ecs) override;
 
     [[nodiscard]] const char* getName() const override { return "Torus Demo"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;

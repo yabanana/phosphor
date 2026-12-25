@@ -18,6 +18,7 @@
 
 #include "null_texture_manager.h"
 #include "support/source_text.h"
+#include "support/bench_clock.h"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -733,7 +734,7 @@ struct EngineOrderResult {
     u32 lostSteps = 0;
 };
 
-// The engine's per-frame order with a CPU stand-in for the GPU: setSimulationStep, bench update, activation, sync, endFrame, then a
+// The engine's per-frame order with a CPU stand-in for the GPU: bench update, activation, sync, endFrame, then a
 // ParticleResim stepped with stepDt() and recordSlot(frame % 3) whenever present().  `finalFrame`: the first frame whose pipelines
 // are final.  `skipStandIn(frame)` makes the stand-in skip its step (the negative control `step-on-held`).
 template <class Skip>
@@ -742,6 +743,7 @@ EngineOrderResult runEngineOrder(const char* scenario, u32 frames, u32 finalFram
     GpuScene scene;
     test::NullTextureManager textures;
     std::unique_ptr<TestBench> bench = std::make_unique<ParticleValidation>(scenario);
+    BenchClock clock;
     bench->setup(ecs, scene, textures);
     ecs.endFrame();
     ParticleStepControl control(3);
@@ -749,8 +751,8 @@ EngineOrderResult runEngineOrder(const char* scenario, u32 frames, u32 finalFram
     bool active = false;
     EngineOrderResult out;
     for (u32 f = 0; f < frames; ++f) {
-        bench->setSimulationStep(control.stepIndex());
-        bench->update(kDt, ecs);
+        clock.step.particleStep = control.stepIndex();
+        bench->update(clock.advance(kDt), ecs);
         if (!active && ParticleStepControl::wantsActivation(ecs)) {
             active = true;
             control.noteActivated();

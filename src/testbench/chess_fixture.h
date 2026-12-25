@@ -64,7 +64,6 @@ public:
     [[nodiscard]] static float environmentRadiance(std::string_view scenario);
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
-    void update(float, ECS&) override {}
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return scenePath_.c_str(); }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;

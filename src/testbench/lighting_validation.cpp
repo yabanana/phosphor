@@ -22,6 +22,10 @@ glm::vec3 motionRestBox(long frame) {
 // "polar-panel-x" is "polar-panel" turned so that its axis is +X instead of +Z.
 const glm::quat PolarAlongZ(1, 0, 0, 0), PolarAlongX = glm::angleAxis(pi * 0.5f, glm::vec3(0, 1, 0));
 
+// All animation frequencies are integer multiples of 1/20 rad/s; keep
+// trigonometric inputs bounded even for a large finite scripted dt.
+float phase(double time) { return float(std::fmod(time, 40.0 * double(pi))); }
+
 CameraSetup polarCamera(const glm::quat& turn) {
     return {turn * glm::vec3(1.2f, 2, 1.5f), turn * glm::vec3(0, 2, -2), 3.7f, false};
 }
@@ -83,8 +87,8 @@ struct LightingValidation::Scene {
     std::string_view name;
     void (LightingValidation::*build)(const Builder&);
     CameraSetup camera;
-    void (LightingValidation::*animate)(ECS&) = nullptr; // null: a deterministic static reference
-    CameraShot (*path)(double time)           = nullptr; // of a scripted camera
+    void (LightingValidation::*animate)(const BenchStep&, ECS&) = nullptr; // null: a deterministic static reference
+    CameraShot (*path)(double time) = nullptr;                             // of a scripted camera
 };
 
 std::span<const LightingValidation::Scene> LightingValidation::scenes() {
@@ -239,40 +243,34 @@ void LightingValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
                            .cube     = scene.uploadMesh(ProceduralMeshes::generateCube(0.5f))});
 }
 
-void LightingValidation::update(float dt, ECS& ecs) {
-    if (!std::isfinite(dt) || dt < 0) throw std::invalid_argument("Lighting fixture dt must be finite and nonnegative");
-    if (dt == 0) return;
-    time_ += dt;
-    if (scene_.animate) (this->*scene_.animate)(ecs);
+BenchEvents LightingValidation::update(const BenchStep& step, ECS& ecs) {
+    if (scene_.animate && step.dt > 0) (this->*scene_.animate)(step, ecs);
+    return {};
 }
-// All animation frequencies are integer multiples of 1/20 rad/s; keep
-// trigonometric inputs bounded even for a large finite scripted dt.
-float LightingValidation::phase() const { return float(std::fmod(time_, 40.0 * double(pi))); }
-
-void LightingValidation::stepEmission(ECS& ecs) {
+void LightingValidation::stepEmission(const BenchStep&, ECS& ecs) {
     // The first positive update precedes render frame0, hence update257 is frame256.
     if (positiveStepUpdates_++ == EmissiveStepFrame) ecs.getComponent<MaterialComponent>(panel_).emissiveFactor = glm::vec3(6.0f);
 }
-void LightingValidation::moveSun(ECS& ecs) {
-    const float t = phase();
+void LightingValidation::moveSun(const BenchStep& step, ECS& ecs) {
+    const float t = phase(step.now);
     const glm::vec3 towardSun(0.6f * std::sin(t * 0.5f), 1, 0.6f * std::cos(t * 0.5f));
     setLocal(ecs, sun_, Trs{.rotation = orientLight(towardSun)}.matrix());
 }
-void LightingValidation::movePanel(ECS& ecs) {
-    const float t = phase();
+void LightingValidation::movePanel(const BenchStep& step, ECS& ecs) {
+    const float t = phase(step.now);
     setLocal(ecs, panel_, Trs{{0.9f * std::sin(t * 0.7f), 3.98f, -0.3f + 0.45f * std::sin(t * 0.4f)},
                               glm::angleAxis(pi, glm::vec3(0, 0, 1)), EmissivePanelSize}.matrix());
     ecs.getComponent<MaterialComponent>(panel_).emissiveFactor = glm::vec3(12.0f + 4.0f * std::sin(t * 0.35f));
 }
-void LightingValidation::moveRestingBox(ECS& ecs) {
+void LightingValidation::moveRestingBox(const BenchStep& step, ECS& ecs) {
     // Frame f is drawn at time (f+1)/60; rounding keeps the rest intervals exact.
-    const glm::vec3 position = motionRestBox(std::lround(time_ * 60) - 1);
+    const glm::vec3 position = motionRestBox(std::lround(step.now * 60) - 1);
     if (glm::vec3(std::as_const(ecs).getComponent<TransformComponent>(mover_).local[3]) != position)
         setLocal(ecs, mover_, Trs{.position = position, .scale = MotionRestCasterSize}.matrix());
 }
-void LightingValidation::moveOccluder(ECS& ecs) {
+void LightingValidation::moveOccluder(const BenchStep& step, ECS& ecs) {
     setLocal(ecs, mover_,
-             Trs{.position = {1.3f * std::sin(phase() * 1.2f), 1.8f, 1.1f}, .scale = DisocclusionCasterSize}.matrix());
+             Trs{.position = {1.3f * std::sin(phase(step.now) * 1.2f), 1.8f, 1.1f}, .scale = DisocclusionCasterSize}.matrix());
 }
 
 CameraSetup LightingValidation::getDefaultCamera() const { return scene_.camera; }

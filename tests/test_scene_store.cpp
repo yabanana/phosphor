@@ -13,6 +13,7 @@
 #include "scene/procedural.h"
 #include "testbench/testbench.h"
 #include "null_texture_manager.h"
+#include "support/bench_clock.h"
 
 #include <algorithm>
 #include <atomic>
@@ -2067,6 +2068,7 @@ TEST_CASE("scene store: every bench syncs consistently and marks only what it mo
         TestBenchParams params;
         params.million.instances = 4000;
         auto bench = createTestBench(type, params);
+        BenchClock clock;
         REQUIRE(bench);
         bench->setup(ecs, scene, textures);
         store.sync(ecs, scene);
@@ -2075,7 +2077,7 @@ TEST_CASE("scene store: every bench syncs consistently and marks only what it mo
 
         u32 maxChanged = 0;
         for (int f = 0; f < 6; ++f) {
-            bench->update(1.0f / 60.0f, ecs);
+            bench->update(clock.advance(1.0f / 60.0f), ecs);
             maxChanged = std::max(maxChanged, static_cast<u32>(std::as_const(ecs).getArray<TransformComponent>().changes().changed.size()));
             store.sync(ecs, scene);
             CHECK(store.verifyAgainstEcs(ecs, scene).empty());

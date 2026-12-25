@@ -111,9 +111,9 @@ void CullingViz::setupScript(ECS& ecs, GpuScene& gpuScene) {
              buildings_.size());
 }
 
-void CullingViz::updateScript(float dt, ECS& ecs) {
-    time_ += dt;
-    const double phase = std::fmod(time_, kLoop);
+BenchEvents CullingViz::update(const BenchStep& step, ECS& ecs) {
+    if (!script_) return {};
+    const double phase = std::fmod(step.now, kLoop);
     // The wall: present in [0, 3) and [10, 13) of the loop.
     const bool wallWanted = phase < 3.0 || (phase >= 10.0 && phase < 13.0);
     if (wallWanted && wall_ == INVALID_ENTITY) wall_ = addWall(ecs);
@@ -122,12 +122,11 @@ void CullingViz::updateScript(float dt, ECS& ecs) {
         wall_ = INVALID_ENTITY;
     }
     // The fast sphere: 150 units/s along x in front of the first street.
-    const float x = -150.0f + 300.0f * static_cast<float>(std::fmod(time_ * 0.5, 1.0));
+    const float x = -150.0f + 300.0f * static_cast<float>(std::fmod(step.now * 0.5, 1.0));
     setLocal(ecs, sphere_, Trs{.position = {x, 3.0f, 40.0f}}.matrix());
-    // Churn: destroy 20 buildings and re-create them in their cells with a
+    // Churn, every quarter of a second: destroy 20 buildings and re-create them in their cells with a
     // new height (recycled entities, reused slots, no overlap).
-    while (time_ >= nextChurn_) {
-        nextChurn_ += 0.25;
+    for (auto quarter = static_cast<u64>(step.before * 4.0); quarter < static_cast<u64>(step.now * 4.0); ++quarter) {
         for (u32 k = 0; k < 20; ++k) {
             const size_t i = static_cast<size_t>(nextRandom(churnRng_) % buildings_.size());
             ecs.destroyEntity(buildings_[i]);
@@ -135,6 +134,7 @@ void CullingViz::updateScript(float dt, ECS& ecs) {
                                         0.3f + unit(churnRng_) * 0.5f, 0.7f);
         }
     }
+    return {};
 }
 
 std::optional<CameraShot> CullingViz::scriptedCamera(double time, u32) const {
@@ -204,11 +204,6 @@ void CullingViz::setupCity(ECS& ecs, GpuScene& gpuScene, const TextureManager& t
         }
     }
     LOG_INFO("CullingViz: setup complete (%u instances)", ecs.entityCount());
-}
-
-void CullingViz::update(float dt, ECS& ecs) {
-    // Static scene -- culling is the focus, not animation (except the F6 script)
-    if (script_) updateScript(dt, ecs);
 }
 
 CameraSetup CullingViz::getDefaultCamera() const {

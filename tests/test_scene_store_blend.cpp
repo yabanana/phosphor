@@ -8,6 +8,7 @@
 #include "scene/ecs.h"
 #include "scene/procedural.h"
 #include "testbench/testbench.h"
+#include "support/bench_clock.h"
 
 #include <doctest/doctest.h>
 
@@ -393,6 +394,7 @@ TEST_CASE("F16 06: every procedural bench has no blended material, no blended in
         TestBenchParams params;
         params.million.instances = 1000;
         auto bench = createTestBench(type, params);
+        BenchClock clock;
         REQUIRE(bench);
         bench->setup(ecs, scene, textures);
         store.sync(ecs, scene);
@@ -403,7 +405,7 @@ TEST_CASE("F16 06: every procedural bench has no blended material, no blended in
         CHECK(store.heldBlendMaterialCount() == 0);
         CHECK(store.heldBlendInstanceCount() == 0);
         for (int f = 0; f < 3; ++f) {
-            bench->update(1.0f / 60.0f, ecs);
+            bench->update(clock.advance(1.0f / 60.0f), ecs);
             store.sync(ecs, scene);
             CHECK(store.verifyAgainstEcs(ecs, scene).empty());
             CHECK(store.blendedInstanceCount() == 0);

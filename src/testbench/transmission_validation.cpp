@@ -447,14 +447,11 @@ float TransmissionValidation::orbitYawRadians(double t) {
 glm::vec3 TransmissionValidation::movingPanelCenter(double t) {
     return {PanelAmplitude * float(std::sin(double(PanelRate) * t)), PanelY, PanelMotionZ};
 }
-void TransmissionValidation::update(float dt, ECS& ecs) {
-    if (!std::isfinite(dt) || dt < 0.0f) throw std::invalid_argument("Transmission fixture dt must be finite nonnegative");
-    if (!motion_ || dt == 0.0f) return;
-    const glm::vec3 old = movingPanelCenter(time_);
-    time_ += dt;
-    const glm::vec3 p = movingPanelCenter(time_);
-    if (p == old) return; // an unwritten transform keeps the pixel history
-    setLocal(ecs, movingPanel_, movingPanelPose(p).matrix());
+BenchEvents TransmissionValidation::update(const BenchStep& step, ECS& ecs) {
+    const glm::vec3 p = movingPanelCenter(step.now);
+    if (motion_ && p != movingPanelCenter(step.before)) // an unwritten transform keeps the pixel history
+        setLocal(ecs, movingPanel_, movingPanelPose(p).matrix());
+    return {};
 }
 std::optional<CameraShot> TransmissionValidation::scriptedCamera(double time, u32) const {
     if (!motion_) return std::nullopt;

@@ -15,7 +15,7 @@ public:
     static bool validScenario(std::string_view);
     static std::vector<std::string_view> scenarios();
     void setup(ECS&,GpuScene&,TextureManager&) override;
-    void update(float dt,ECS&) override;
+    BenchEvents update(const BenchStep& step,ECS& ecs) override;
     const char* getName()const override{return name_.c_str();}
     const char* assetSource()const override{return "procedural-reflection-validation-v1";}
     CameraSetup getDefaultCamera()const override;
@@ -25,7 +25,6 @@ public:
     EntityID emissivePanel()const{return panel_;}
     EntityID sun()const{return sun_;}
     EntityID occluder()const{return occluder_;}
-    double elapsedSeconds()const{return time_;}
     bool aoTemporalControl()const;
     u64 aoTemporalOrdinal()const{return positiveUpdates_?positiveUpdates_-1:0;}
     float aoTemporalWallX()const{return aoTemporalOrdinal()<AOWallStep?.8f:8.f;}
@@ -55,14 +54,14 @@ private:
     void probeBox(const Builder&);
     void coatEmitter(const Builder&);
 
-    void stepWall(ECS&);
-    void moveLight(ECS&);
-    void moveOccluder(ECS&);
+    void stepWall(const BenchStep&,ECS&);
+    void moveLight(const BenchStep&,ECS&);
+    void moveOccluder(const BenchStep&,ECS&);
 
     const Scene& scene_;
     std::string name_;
     std::vector<EntityID> roughness_;
     EntityID mirror_=INVALID_ENTITY,panel_=INVALID_ENTITY,sun_=INVALID_ENTITY,occluder_=INVALID_ENTITY;
-    double time_=0;u32 lightStep_=0;u64 positiveUpdates_=0;
+    u64 positiveUpdates_=0;
 };
 } // namespace phosphor

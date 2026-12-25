@@ -13,7 +13,7 @@ namespace phosphor {
 class CornellBox final : public TestBench {
 public:
     void setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) override;
-    void update(float dt, ECS& ecs) override;
+    BenchEvents update(const BenchStep& step, ECS& ecs) override;
 
     [[nodiscard]] const char* getName() const override { return "Cornell Box (GI)"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
