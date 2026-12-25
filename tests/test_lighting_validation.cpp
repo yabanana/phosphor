@@ -155,7 +155,6 @@ TEST_CASE("lighting fixture: moving sources and disoccluder touch exact ECS stat
         f.bench.update(0.75f, f.ecs);
         CHECK(f.read().getComponent<TransformComponent>(actor).worldMatrix != before);
         const auto changes = f.read().getArray<TransformComponent>().changes();
-        CHECK_FALSE(changes.all);
         CHECK(changes.changed.size() == 1);
         CHECK(f.read().getArray<MaterialComponent>().changes().changed.size() ==
               (name == "moving-emissive" ? 1 : 0));
@@ -302,7 +301,6 @@ TEST_CASE("F12 emissive step: only radiance changes before render frame256 and s
         CHECK(f.read().getComponent<TransformComponent>(panel).worldMatrix == initialWorld);
         CHECK(f.read().getArray<TransformComponent>().changes().empty());
         const auto changes = f.read().getArray<MaterialComponent>().changes();
-        CHECK_FALSE(changes.all);
         CHECK(changes.changed.size() == (frame == 256 ? 1 : 0));
         totalMaterialChanges += static_cast<u32>(changes.changed.size());
         if (frame == 255 || frame == 256) {
@@ -337,7 +335,6 @@ TEST_CASE("rf.07a.rest_has_no_change: motion-rest writes a transform only when t
         f.bench.update(0, f.ecs); // a repeated instant of a settled reference
         const bool moving = frame >= 32 && frame < 64;
         const auto changes = f.read().getArray<TransformComponent>().changes();
-        CHECK_FALSE(changes.all);
         CHECK(changes.changed.size() == (moving || frame == 96 ? 1 : 0));
         CHECK(f.read().getArray<MaterialComponent>().changes().empty());
         const glm::vec3 position(f.read().getComponent<TransformComponent>(f.bench.movingCaster()).worldMatrix[3]);

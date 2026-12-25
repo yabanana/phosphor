@@ -1354,9 +1354,6 @@ struct SceneStore::Impl {
     void gather() {
         auto addAll = [&](const auto& arr) {
             const ComponentChanges ch = arr.changes();
-            if (ch.all) {
-                for (EntityID e : arr.entities()) { ensureEnt(e); enqueue(e); }
-            }
             for (EntityID e : ch.added)   { ensureEnt(e); enqueue(e); }
             for (EntityID e : ch.removed) { ensureEnt(e); enqueue(e); }
             for (EntityID e : ch.changed) { ensureEnt(e); enqueue(e); }
@@ -1658,8 +1655,6 @@ struct SceneStore::Impl {
                 const auto mark = [&](EntityID e) {
                     if (e < ent_.size() && ent_[e].matSlot != NONE && libRegion_ + ent_[e].matSlot < editedNow.size()) editedNow[libRegion_ + ent_[e].matSlot] = 1;
                 };
-                if (ch.all)
-                    for (u32 e = 0; e < ent_.size(); ++e) mark(e);
                 for (EntityID e : ch.added) mark(e);
                 for (EntityID e : ch.removed) mark(e);
                 for (EntityID e : ch.changed) mark(e);

@@ -16,25 +16,22 @@ namespace phosphor {
 // Per-frame change lists of one component array (F5.1).
 //
 //  - changed: entities whose component was (possibly) written since the last
-//    clearChanges(): the non-const get()/modify()/markChanged().  An entity
-//    appears at most once and never while it is in `added` (an added entity
-//    is re-read by the consumer anyway).
+//    clearChanges(), through the non-const get().  An entity appears at most
+//    once and never while it is in `added` (an added entity is re-read by
+//    the consumer anyway).
 //  - added / removed: add() / remove().  Net semantics against the state the
 //    consumer last saw: add then remove in the same frame cancels (neither
 //    list); remove then add reports the entity in BOTH lists (drop the old
 //    component, take the new one); remove, add, remove reports it only in
 //    `removed`.  Removing an entity also drops it from `changed`.
-//  - all: a bulk writer took the non-const data() span, so every entity of
-//    the array must be treated as changed (conservative fallback).
 // ---------------------------------------------------------------------------
 struct ComponentChanges {
     std::span<const EntityID> changed;
     std::span<const EntityID> added;
     std::span<const EntityID> removed;
-    bool                      all = false;
 
     [[nodiscard]] bool empty() const {
-        return !all && changed.empty() && added.empty() && removed.empty();
+        return changed.empty() && added.empty() && removed.empty();
     }
 };
 
@@ -45,9 +42,10 @@ struct ComponentChanges {
 //
 // Change tracking (F5.1) costs O(1) per write and O(changes) per frame: two
 // per-index positions (into the changed / added lists, ~0u = not listed)
-// live next to the dense data and move with it on swap-and-pop.  READ
-// through const references (std::as_const, const ECS&): the non-const
-// accessors mark the entity changed.
+// live next to the dense data and move with it on swap-and-pop.  READ one
+// component through a const reference (std::as_const, const ECS&): the
+// non-const get() marks it changed.  Do not write through a reference kept
+// across clearChanges(): nothing lists that write.
 // ---------------------------------------------------------------------------
 template <typename T>
 class ComponentArray {
@@ -68,7 +66,7 @@ public:
         return data_.back();
     }
 
-    /// Mutable access: marks the entity changed.
+    /// Mutable access, the only one: marks the entity changed.
     [[nodiscard]] T& get(EntityID entity) {
         auto it = entityToIndex_.find(entity);
         if (it == entityToIndex_.end()) {
@@ -77,9 +75,6 @@ public:
         markIndex(it->second);
         return data_[it->second];
     }
-
-    /// Same as the non-const get(), spelled as intent.
-    [[nodiscard]] T& modify(EntityID entity) { return get(entity); }
 
     [[nodiscard]] const T& get(EntityID entity) const {
         auto it = entityToIndex_.find(entity);
@@ -93,13 +88,6 @@ public:
     [[nodiscard]] const T* tryGet(EntityID entity) const {
         auto it = entityToIndex_.find(entity);
         return it == entityToIndex_.end() ? nullptr : &data_[it->second];
-    }
-
-    /// Mark an entity changed after writing through a raw pointer/reference
-    /// obtained without get() (no-op if the entity has no such component).
-    void markChanged(EntityID entity) {
-        auto it = entityToIndex_.find(entity);
-        if (it != entityToIndex_.end()) markIndex(it->second);
     }
 
     [[nodiscard]] bool has(EntityID entity) const {
@@ -139,8 +127,6 @@ public:
         entityToIndex_.erase(it);
     }
 
-    /// Bulk mutable access: the whole array is assumed changed.
-    [[nodiscard]] std::span<T> data() { all_ = true; return data_; }
     [[nodiscard]] std::span<const T> data() const { return data_; }
 
     [[nodiscard]] std::span<const EntityID> entities() const { return entities_; }
@@ -149,7 +135,7 @@ public:
 
     // --- Change tracking -------------------------------------------------------
     [[nodiscard]] Changes changes() const {
-        return Changes{changed_, added_, removed_, all_};
+        return Changes{changed_, added_, removed_};
     }
 
     /// Forget this frame's changes (O(changes)).
@@ -159,7 +145,6 @@ public:
         changed_.clear();
         added_.clear();
         removed_.clear();
-        all_ = false;
     }
 
 private:
@@ -190,7 +175,6 @@ private:
     std::vector<u32>        changedPos_; // per dense index: position in changed_
     std::vector<u32>        addedPos_;   // per dense index: position in added_
     std::vector<EntityID>   changed_, added_, removed_;
-    bool                    all_ = false;
 };
 
 // An entity and its incarnation, made by ECS::ref().
@@ -213,8 +197,8 @@ private:
 // std::type_index. A parallel vector of "remove" callbacks enables
 // destroyEntity to clean up across all arrays without knowing the types.
 //
-// Non-const getComponent()/getArray() hand out mutable access and therefore
-// mark changes (see ComponentArray); read through const references.
+// The non-const getComponent() hands out mutable access and therefore marks
+// the component changed; read through const references.
 // ---------------------------------------------------------------------------
 class ECS {
 public:
@@ -290,11 +274,6 @@ public:
         if (it == arrays_.end()) return false;
         return std::any_cast<const ComponentArray<T>&>(it->second).has(entity);
     }
-
-    /// Mark an entity's component changed after writing it without
-    /// getComponent() (raw pointer, cached reference).
-    template <typename T>
-    void markChanged(EntityID entity) { getArray<T>().markChanged(entity); }
 
     /// Clear every array's change lists; the engine calls it once per frame
     /// after the scene sync consumed them.

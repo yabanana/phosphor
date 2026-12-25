@@ -375,9 +375,10 @@ struct Churn {
                 else ecs.getComponent<MotionComponent>(e) = randomMotion();
             }
             break;
-        case 10: // bulk writer: the whole transform array is "changed"
+        case 10: // a writer that takes every transform and changes some
             if (rnd(40) == 0) {
-                for (TransformComponent& t : ecs.getArray<TransformComponent>().data()) {
+                for (const EntityID each : std::as_const(ecs).getArray<TransformComponent>().entities()) {
+                    TransformComponent& t = ecs.getComponent<TransformComponent>(each);
                     if (rnd(4) == 0) t.worldMatrix[3].x += 0.25f;
                 }
             }
@@ -1111,7 +1112,7 @@ TEST_CASE("scene store: negative control, verifyAgainstEcs reports a change the 
     CHECK(w.store.stats().instanceRecords == 0);
     CHECK_FALSE(w.verify().empty());
     w.ecs.endFrame();
-    w.ecs.markChanged<TransformComponent>(a); // marking it afterwards repairs the mirror
+    (void)w.ecs.getComponent<TransformComponent>(a); // marking it afterwards repairs the mirror
     w.sync();
     CHECK(w.verify().empty());
     w.ecs.endFrame();
@@ -1121,7 +1122,7 @@ TEST_CASE("scene store: negative control, verifyAgainstEcs reports a change the 
     w.sync();
     CHECK_FALSE(w.verify().empty());
     w.ecs.endFrame();
-    w.ecs.markChanged<MaterialComponent>(b);
+    (void)w.ecs.getComponent<MaterialComponent>(b);
     w.sync();
     CHECK(w.verify().empty());
     w.ecs.endFrame();
@@ -1238,13 +1239,12 @@ TEST_CASE("scene store: a change costs records for the changed entities only") {
     CHECK(w.verify().empty());
 }
 
-TEST_CASE("scene store: a bulk non-const data() write is treated as all changed") {
+TEST_CASE("scene store: of forty transforms handed out, only the written one is uploaded") {
     World w;
     for (u32 i = 0; i < 40; ++i) w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0));
     w.frame();
-    // Takes the mutable span but changes only entity-0's position: still correct.
-    auto xs = w.ecs.getArray<TransformComponent>().data();
-    xs[0].worldMatrix[3].y = 3.0f;
+    for (const EntityID e : w.all) (void)w.ecs.getComponent<TransformComponent>(e);
+    w.ecs.getComponent<TransformComponent>(w.all[0]).worldMatrix[3].y = 3.0f;
     w.sync();
     CHECK(w.verify().empty());
     CHECK(w.store.stats().instanceRecords == 1);
@@ -1871,7 +1871,7 @@ TEST_CASE("rf.13.static_is_free") {
     placeAt(w, atOrigin, glm::vec3(0));
     const EntityID away = w.add(0, glm::vec3(2, 0, 0));
     w.frame();
-    for (const EntityID e : {atOrigin, away}) w.ecs.markChanged<TransformComponent>(e);
+    for (const EntityID e : {atOrigin, away}) (void)w.ecs.getComponent<TransformComponent>(e);
     w.sync();
     CHECK(w.store.stats().instanceRecords == 0);
     CHECK_FALSE(w.store.stats().fullInstances);
@@ -2075,7 +2075,6 @@ TEST_CASE("scene store: every bench syncs consistently and marks only what it mo
         for (int f = 0; f < 6; ++f) {
             bench->update(1.0f / 60.0f, ecs);
             maxChanged = std::max(maxChanged, static_cast<u32>(std::as_const(ecs).getArray<TransformComponent>().changes().changed.size()));
-            CHECK_FALSE(std::as_const(ecs).getArray<TransformComponent>().changes().all);
             store.sync(ecs, scene);
             CHECK(store.verifyAgainstEcs(ecs, scene).empty());
             ecs.endFrame();

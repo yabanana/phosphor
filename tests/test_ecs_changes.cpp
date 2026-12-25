@@ -46,12 +46,11 @@ TEST_CASE("ecs changes: add is reported in `added`, not `changed`") {
     CHECK(sorted(ch.added) == V{0, 1});
     CHECK(ch.changed.empty());
     CHECK(ch.removed.empty());
-    CHECK_FALSE(ch.all);
     a.clearChanges();
     CHECK(a.changes().empty());
 }
 
-TEST_CASE("ecs changes: non-const get/modify/markChanged mark once, const does not") {
+TEST_CASE("ecs changes: non-const get marks once, const does not") {
     ComponentArray<Value> a = makeArray(4);
     const ComponentArray<Value>& c = a;
 
@@ -62,37 +61,32 @@ TEST_CASE("ecs changes: non-const get/modify/markChanged mark once, const does n
 
     a.get(1).v = 10;
     a.get(1).v = 11;       // deduplicated
-    a.modify(1).v = 12;
-    a.modify(3).v = 13;
-    a.markChanged(2);
-    a.markChanged(2);
-    a.markChanged(99);     // unknown entity: ignored
+    a.get(1).v = 12;
+    a.get(3).v = 13;
+    (void)a.get(2);
+    (void)a.get(2);
     CHECK(sorted(a.changes().changed) == V{1, 2, 3});
     CHECK(a.changes().added.empty());
     CHECK(a.changes().removed.empty());
 
     a.clearChanges();
     CHECK(a.changes().empty());
-    a.modify(1).v = 5; // marks again after the clear
+    a.get(1).v = 5; // marks again after the clear
     CHECK(sorted(a.changes().changed) == V{1});
 }
 
-TEST_CASE("ecs changes: non-const data() sets the all flag, const data() does not") {
-    ComponentArray<Value> a = makeArray(3);
-    const ComponentArray<Value>& c = a;
-    (void)c.data();
-    CHECK_FALSE(a.changes().all);
-    for (Value& v : a.data()) v.v += 1;
-    CHECK(a.changes().all);
-    CHECK_FALSE(a.changes().empty());
-    a.clearChanges();
-    CHECK_FALSE(a.changes().all);
+TEST_CASE("ecs changes: reading the whole array marks nothing, also through a mutable ECS") {
+    ECS ecs;
+    ecs.addComponent(ecs.createEntity(), TransformComponent{});
+    ecs.endFrame();
+    CHECK(ecs.getArray<TransformComponent>().data().size() == 1);
+    CHECK(ecs.getArray<TransformComponent>().changes().empty());
 }
 
 TEST_CASE("ecs changes: removal drops the entity from changed and reports it") {
     ComponentArray<Value> a = makeArray(4);
-    (void)a.modify(1);
-    (void)a.modify(2);
+    (void)a.get(1);
+    (void)a.get(2);
     a.remove(1);
     const auto ch = a.changes();
     CHECK(sorted(ch.changed) == V{2});
@@ -136,7 +130,7 @@ TEST_CASE("ecs changes: remove then add is reported in both lists") {
 
 TEST_CASE("ecs changes: the change flag moves with swap-and-pop") {
     ComponentArray<Value> a = makeArray(5); // dense index == entity id
-    (void)a.modify(4);                            // last element, changed
+    (void)a.get(4);                            // last element, changed
     a.add(5, Value{5});                     // added (dense index 5)
     a.remove(0);                            // 5 swaps into index 0 (pending add moves with it)
     a.remove(1);                            // 4 swaps into index 1 (pending change moves with it)
@@ -145,8 +139,8 @@ TEST_CASE("ecs changes: the change flag moves with swap-and-pop") {
     CHECK(sorted(a.changes().removed) == V{0, 1});
 
     // The moved entities are still deduplicated at their new index.
-    (void)a.modify(4);
-    (void)a.modify(5);
+    (void)a.get(4);
+    (void)a.get(5);
     CHECK(sorted(a.changes().changed) == V{4});
     CHECK(a.changes().added.size() == 1);
 
@@ -154,13 +148,13 @@ TEST_CASE("ecs changes: the change flag moves with swap-and-pop") {
     a.remove(4);
     CHECK(a.changes().changed.empty());
     a.clearChanges();
-    (void)a.modify(2);
-    (void)a.modify(3);
+    (void)a.get(2);
+    (void)a.get(3);
     CHECK(sorted(a.changes().changed) == V{2, 3});
     a.remove(2);
     CHECK(sorted(a.changes().changed) == V{3});
     a.clearChanges();
-    (void)a.modify(3);
+    (void)a.get(3);
     CHECK(sorted(a.changes().changed) == V{3});
 }
 
@@ -191,7 +185,7 @@ TEST_CASE("ecs changes: randomised bookkeeping matches a reference model") {
             break;
         case 2:
             if (present[e]) {
-                (void)a.modify(e);
+                (void)a.get(e);
                 if (!added[e]) changed[e] = 1;
             }
             break;
@@ -230,9 +224,6 @@ TEST_CASE("ecs: const access marks nothing, non-const getComponent marks") {
     CHECK(c.getArray<TransformComponent>().changes().changed.size() == 1);
     ecs.endFrame();
     CHECK(c.getArray<TransformComponent>().changes().empty());
-
-    ecs.markChanged<TransformComponent>(e);
-    CHECK(c.getArray<TransformComponent>().changes().changed.size() == 1);
 }
 
 TEST_CASE("ecs: const getArray of an unregistered type is an empty view and does not register it") {

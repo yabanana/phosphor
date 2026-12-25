@@ -447,11 +447,8 @@ TEST_CASE("F16 35b R1: the soft rule") {
     CHECK(particleSceneSoft(std::as_const(ecs)));
     CHECK(view.getArray<ParticleEmitterComponent>().size() == sizeBefore);
     CHECK(view.getArray<ParticleEmitterComponent>().changes().empty());
-    // Control (the probe sees a write): the mutable bulk span marks the whole array changed.
-    ecs.endFrame();
-    CHECK(particleSceneSoft(ecs));
-    const std::span<ParticleEmitterComponent> bulk = ecs.getArray<ParticleEmitterComponent>().data();
-    CHECK(bulk.size() == sizeBefore);
+    // Control: the probe sees mutable access.
+    (void)ecs.getComponent<ParticleEmitterComponent>(again);
     CHECK_FALSE(view.getArray<ParticleEmitterComponent>().changes().empty());
 
     // The readiness term (directive R20).
