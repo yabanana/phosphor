@@ -174,8 +174,10 @@ TEST_CASE("GpuMemory: heaps are resident as one allocation, an owner's heap is c
     taken();
     const u64 made = rig.memory.allocationCount();
     const std::string frame = " (frame " + std::to_string(rig.context.frameIndex()) + "): ";
+    const u32 engineEntries = rig.context.residency().stats(ResidencyClass::Static).allocations;
     MTL::Heap* heap = rig.memory.newPlacementHeap(4096, "Owned");
     REQUIRE(heap);
+    CHECK(rig.context.residency().stats(ResidencyClass::Static).allocations == engineEntries + 1);
     const unsigned owned = heap->id;
     auto lines = taken();
     CHECK(storyOf(lines, owned) == "is a heap of 4096 bytes. labelled Owned. resident. ");
