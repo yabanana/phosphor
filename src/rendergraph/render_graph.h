@@ -434,7 +434,7 @@ struct Barrier {
     Stages       afterStages    = StageNone; // producer side
     Stages       beforeStages   = StageNone; // consumer side
     bool         aliasing       = false;     // VisibilityOptionResourceAlias
-    std::vector<u32> resources;              // resources that caused it (debug/dump)
+    std::vector<u32> resources;              // that caused it: for the tests, not encoded
 };
 
 // Barriers to encode right before the pass at `position` records its
@@ -561,14 +561,14 @@ struct CompileOptions {
 };
 
 /// Validate, cull, sort, compute lifetimes, then plan the render groups, the
-/// queue syncs (and the encoder split at sync points), the aliasing and the
-/// barriers.  Without a sizer transients are not placed: nothing can share
-/// memory and `aliasing` stays empty.
+/// queue syncs, the encoders (a sync ends one), the aliasing and the barriers.
+/// Without a sizer transients are not placed: nothing can share memory and
+/// `aliasing` stays empty.
 CompiledGraph compile(const RenderGraph& graph, const CompileOptions& options = {},
                       const ResourceSizer* sizer = nullptr);
 
-/// Stage 1 only: validation, culling, stable Kahn order, dependencies,
-/// lifetimes.  Used by compile() and by the tests of the later stages.
+/// The first stage of compile() alone: validation, culling, order,
+/// dependencies and lifetimes.
 CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& forcedOrder = {});
 
 } // namespace phosphor::rg
