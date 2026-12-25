@@ -49,9 +49,9 @@ TEST_CASE("barriers: stagesName") {
     CHECK(stagesName(StageNone) == "none");
     CHECK(stagesName(StageVertex) == "vertex");
     CHECK(stagesName(StageVertex | StageFragment) == "vertex|fragment");
-    CHECK(stagesName(StageAccelerationStructure | StageBlit | StageDispatch | StageMesh | StageObject | StageTile |
-                     StageFragment | StageVertex) ==
-          "vertex|fragment|tile|object|mesh|dispatch|blit|accel");
+    CHECK(stagesName(StageMachineLearning | StageAccelerationStructure | StageBlit | StageDispatch | StageMesh |
+                     StageObject | StageTile | StageFragment | StageVertex) ==
+          "vertex|fragment|tile|object|mesh|dispatch|blit|accel|ml");
     CHECK(stagesName(StageGeometry) == "vertex|object|mesh");
 }
 

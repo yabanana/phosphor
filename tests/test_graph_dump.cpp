@@ -1,3 +1,4 @@
+#include "rendergraph/barrier_plan.h"
 #include "rendergraph/graph_dump.h"
 #include "rendergraph/render_graph.h"
 
@@ -125,6 +126,23 @@ TEST_CASE("bandwidth: a shader access moves the whole buffer, a culled pass noth
     CHECK(b.total.readBytes == kMiB);
     CHECK(b.resources[buf.resource].readBytes == kMiB);
     CHECK(b.resources[out.resource].writeBytes == 3 * kMiB);
+}
+
+TEST_CASE("dump: a stage has the name of the error messages") {
+    RenderGraph g;
+    BufferRef weights;
+    g.addPass("write", PassType::Compute, [&](PassBuilder& b) {
+        weights = b.write(b.createBuffer("weights", {64}), Usage::ShaderWrite, StageDispatch);
+    }, nullptr);
+    g.addPass("network", PassType::External, [&](PassBuilder& b) {
+        b.read(weights, Usage::ShaderRead, StageExternal);
+        b.setSideEffect();
+    }, nullptr);
+    const CompiledGraph c = compile(g);
+    REQUIRE(c.ok);
+    const std::string waits = stagesName(StageDispatch) + "->" + stagesName(StageExternal);
+    CHECK(waits.find("ml") != std::string::npos);
+    CHECK(dumpGraphviz(g, c).find("barrier queue " + waits) != std::string::npos);
 }
 
 TEST_CASE("dump: graphviz of the engine frame has clusters, flags and totals") {

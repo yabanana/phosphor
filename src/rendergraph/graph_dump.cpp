@@ -1,6 +1,8 @@
 #include "rendergraph/graph_dump.h"
 
+#include "rendergraph/barrier_plan.h"
 #include "rendergraph/graph_lint.h"
+#include "rendergraph/tbdr_passes.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -31,40 +33,6 @@ const char* intentName(LoadIntent l) {
     case LoadIntent::Discard:  return "Discard";
     }
     return "?";
-}
-
-const char* loadName(LoadAction a) {
-    switch (a) {
-    case LoadAction::DontCare: return "DontCare";
-    case LoadAction::Load:     return "Load";
-    case LoadAction::Clear:    return "Clear";
-    }
-    return "?";
-}
-
-const char* storeName(StoreAction a) { return a == StoreAction::Store ? "Store" : "DontCare"; }
-
-std::string stageList(Stages s) {
-    static const struct {
-        Stages bit;
-        const char* name;
-    } kNames[] = {
-        {StageVertex, "vertex"},      {StageFragment, "fragment"},
-        {StageTile, "tile"},          {StageObject, "object"},
-        {StageMesh, "mesh"},          {StageDispatch, "dispatch"},
-        {StageBlit, "blit"},          {StageAccelerationStructure, "accel"},
-        {StageMachineLearning, "ML"},
-    };
-    std::string out;
-    for (const auto& n : kNames) {
-        if (s & n.bit) {
-            if (!out.empty()) {
-                out += '|';
-            }
-            out += n.name;
-        }
-    }
-    return out.empty() ? "none" : out;
 }
 
 // Escapes for a double-quoted dot string.  Real newlines become the two
@@ -136,7 +104,7 @@ std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled
             label += dramLine(traffic.passes[p]);
             for (const Barrier& b : compiled.barriersAt(pos)) {
                 label += std::string("\\nbarrier ") + (b.scope == BarrierScope::Encoder ? "encoder " : "queue ") +
-                         stageList(b.afterStages) + "->" + stageList(b.beforeStages) + (b.aliasing ? " alias" : "");
+                         stagesName(b.afterStages) + "->" + stagesName(b.beforeStages) + (b.aliasing ? " alias" : "");
             }
         }
         return std::string(indent) + "p" + std::to_string(p) + " [shape=box, label=\"" + label + "\"" + style +
@@ -211,7 +179,7 @@ std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled
                 if (!compiled.culled(p)) {
                     const RenderGroup& group = compiled.renderGroups[compiled.groupOfPosition[compiled.position(p)]];
                     const AttachmentPlan& plan = group.attachment(a.resource);
-                    l += std::string(" load=") + loadName(plan.load) + " store=" + storeName(plan.store);
+                    l += std::string(" load=") + loadActionName(plan.load) + " store=" + storeActionName(plan.store);
                 } else if (write) {
                     l += std::string(" load=") + intentName(a.load);
                 }

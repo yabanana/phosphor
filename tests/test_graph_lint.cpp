@@ -117,7 +117,7 @@ TEST_CASE("lint: a stored transient explains why it is not memoryless") {
     const auto findings = lintGraph(d.graph, c);
     CHECK(errorCount(findings) == 0);
     REQUIRE(anyFinding(findings, false, "transient 'albedo'"));
-    CHECK(anyFinding(findings, false, "read later as sampled/shader read by pass 'blur'"));
+    CHECK(anyFinding(findings, false, "read later as ShaderRead by pass 'blur'"));
     CHECK_FALSE(anyFinding(findings, false, "transient 'depth'"));
 }
 
@@ -131,7 +131,7 @@ TEST_CASE("lint: a compute pass between two raster passes splits the group and i
     REQUIRE(anyFinding(findings, false, "transient 'depth'"));
     CHECK(anyFinding(findings, false, "spans render groups 0/1 because pass 'hist' sits between them"));
     CHECK(anyFinding(findings, false, "loaded in group 1 (read-only attachment use)"));
-    CHECK(anyFinding(findings, false, "stored by group 0 because read later as sampled/shader read by pass 'hist'"));
+    CHECK(anyFinding(findings, false, "stored by group 0 because read later as ShaderRead by pass 'hist'"));
 }
 
 TEST_CASE("lint: a read-only attachment stored again is a conservative note, not an error") {

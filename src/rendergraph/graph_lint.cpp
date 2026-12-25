@@ -9,21 +9,6 @@ namespace {
 
 constexpr u32 kNone = ~0u;
 
-const char* usageLabel(Usage u) {
-    switch (u) {
-    case Usage::ColorAttachment:
-    case Usage::ColorRead:       return "color attachment";
-    case Usage::DepthAttachment: return "depth attachment";
-    case Usage::DepthRead:       return "read-only depth attachment";
-    case Usage::ShaderRead:      return "sampled/shader read";
-    case Usage::ShaderWrite:     return "shader write";
-    case Usage::CopySrc:         return "copy source";
-    case Usage::CopyDst:         return "copy destination";
-    case Usage::IndirectArgs:    return "indirect arguments";
-    }
-    return "?";
-}
-
 std::string mib(u64 bytes) {
     char buf[32];
     std::snprintf(buf, sizeof(buf), "%.1f MiB", static_cast<double>(bytes) / (1024.0 * 1024.0));
@@ -109,7 +94,7 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
                     "note: " + groupName(graph, compiled, g) + " stores read-only attachment '" + node.name +
                         "' again (" + mib(node.estimatedBytes()) + ", contents unchanged) because " +
                         (reader.pass != kNone ? "pass '" + passes[reader.pass].name + "' reads it later as " +
-                                                    usageLabel(reader.usage)
+                                                    usageName(reader.usage)
                                               : std::string("it is a graph output")) +
                         "; conservative: a load-only attachment is not assumed to still be in memory");
             }
@@ -128,7 +113,7 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
         if (node.imported || node.kind != ResourceKind::Texture || compiled.memoryless[r]) continue;
 
         std::vector<u32> groups;        // groups (in order) using it as an attachment
-        std::vector<std::string> other; // non-attachment accesses
+        std::vector<std::pair<std::string, bool>> other; // non-attachment accesses, and whether they write
         for (u32 pos = 0; pos < compiled.order.size(); ++pos) {
             const PassNode& pass = passes[compiled.order[pos]];
             for (const auto* list : {&pass.reads, &pass.writes}) {
@@ -138,7 +123,7 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
                         const u32 g = compiled.groupOfPosition[pos];
                         if (groups.empty() || groups.back() != g) groups.push_back(g);
                     } else {
-                        std::string s = std::string(usageLabel(a.usage)) + " by pass '" + pass.name + "'";
+                        const std::pair s{usageName(a.usage) + (" by pass '" + pass.name + "'"), isWrite(a.usage)};
                         if (std::find(other.begin(), other.end(), s) == other.end()) other.push_back(s);
                     }
                 }
@@ -158,7 +143,7 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
             if (plan.store == StoreAction::Store) {
                 const Reader rd = laterReader(graph, compiled, grp.lastPosition, r, leftBy(graph, compiled, grp, r).version);
                 if (rd.pass != kNone) {
-                    reasons.push_back("stored by " + gname + " because read later as " + usageLabel(rd.usage) +
+                    reasons.push_back("stored by " + gname + " because read later as " + usageName(rd.usage) +
                                       " by pass '" + passes[rd.pass].name + "'");
                     storeExplained = true;
                 } else {
@@ -179,12 +164,9 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
                                   "' could not fuse with the previous group)");
             }
         }
-        // Non-attachment accesses: a sampled read after a store is that
-        // store's reason; everything else is listed.
-        for (const std::string& s : other) {
-            const bool isRead = s.rfind("sampled", 0) == 0 || s.rfind("copy source", 0) == 0 ||
-                                s.rfind("indirect", 0) == 0;
-            if (!(storeExplained && isRead)) reasons.push_back("also used as " + s);
+        // A read after a store is that store's reason; everything else is listed.
+        for (const auto& [use, write] : other) {
+            if (write || !storeExplained) reasons.push_back("also used as " + use);
         }
         std::string msg = "note: transient '" + node.name + "' (" + formatName(node.texture.format) + " " +
                           std::to_string(node.texture.width) + "x" + std::to_string(node.texture.height) + ", " +
