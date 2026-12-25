@@ -78,7 +78,8 @@ std::string imageblockError(const RenderGraph& graph, const PassNode& pass, cons
     return "explicit imageblock " + std::to_string(pass.imageblockBytes) + " B + colour " +
            std::to_string(sample - pass.imageblockBytes) + " B (rounded) = " + std::to_string(sample) +
            " B per sample at tile " + std::to_string(pass.tileWidth) + "x" + std::to_string(pass.tileHeight) + " (" +
-           std::to_string(tile) + " B) exceeds 64 B per sample or 32768 B per tile";
+           std::to_string(tile) + " B) exceeds " + std::to_string(kImageblockSampleLimit) + " B per sample or " +
+           std::to_string(kImageblockTileLimit) + " B per tile";
 }
 
 LoadAction loadAction(LoadIntent intent) {
