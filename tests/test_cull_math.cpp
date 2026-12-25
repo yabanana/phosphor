@@ -257,11 +257,10 @@ struct Adversarial {
     u32 rejected        = 0;
 };
 
-// Inside a 1920x1080 viewport by more than 1e-3 px: the rounding of the camera translation, which the
-// margin of the sphere does not cover, stays below that.
-bool inViewport(const glm::vec4& clip) {
-    return clip.w > kNear && (1.0f - std::fabs(clip.x / clip.w)) * 960.0f > 1.0e-3f &&
-           (1.0f - std::fabs(clip.y / clip.w)) * 540.0f > 1.0e-3f;
+// Inside a 1920x1080 viewport by more than `slack` pixels.
+bool inViewport(const glm::vec4& clip, float slack) {
+    return clip.w > kNear && (clip.w - std::fabs(clip.x)) * 960.0f > slack * clip.w &&
+           (clip.w - std::fabs(clip.y)) * 540.0f > slack * clip.w;
 }
 
 // Spheres lying just outside one side plane of a random camera.  The tested
@@ -277,6 +276,8 @@ Adversarial adversarial(Placement placement, double distance, double jitter) {
             if (l > 0.05 && l <= 1.0) return v / l;
         }
     };
+    // The margin of the sphere does not cover the rounding of the camera translation, which stays below this.
+    const float slack = placement == Placement::FarCamera ? 1.0e-3f : 0.0f;
     Adversarial out;
     for (int t = 0; t < 20000; ++t) {
         const double eyeDistance = placement == Placement::Cancelling ? 3.0 : distance;
@@ -339,31 +340,24 @@ Adversarial adversarial(Placement placement, double distance, double jitter) {
             continue;
         ++out.rejected;
         const glm::vec4 v(vertex, 1.0f);
-        out.visibleRejected += inViewport(vp * (m * v)) || inViewport((vp * m) * v);
+        out.visibleRejected += inViewport(vp * (m * v), slack) || inViewport((vp * m) * v, slack);
     }
     return out;
 }
 
 } // namespace
 
-TEST_CASE("rf.20.visible_vertex_kept") {
+TEST_CASE("rf.20.visible_vertex_kept: the sphere of a visible vertex stays, one well outside is still culled") {
     for (Placement placement : {Placement::FarInstance, Placement::FarMesh, Placement::Cancelling, Placement::FarCamera})
-        for (double distance : {10.0, 100.0, 1000.0, 10000.0, 100000.0}) {
-            CAPTURE(int(placement));
-            CAPTURE(distance);
-            CHECK(adversarial(placement, distance, 0.0).visibleRejected == 0);
-        }
-}
-
-TEST_CASE("rf.20.margin_still_culls") {
-    for (Placement placement : {Placement::FarInstance, Placement::FarMesh, Placement::Cancelling, Placement::FarCamera})
-        for (double distance : {10.0, 100.0, 1000.0, 10000.0, 100000.0}) {
-            CAPTURE(int(placement));
-            CAPTURE(distance);
-            const Adversarial result = adversarial(placement, distance, 1e-5);
-            CHECK(result.visibleRejected == 0);
-            CHECK(result.rejected > 1000);
-        }
+        for (double distance : {10.0, 100.0, 1000.0, 10000.0, 100000.0})
+            for (double jitter : {0.0, 1e-5}) {
+                CAPTURE(int(placement));
+                CAPTURE(distance);
+                CAPTURE(jitter);
+                const Adversarial result = adversarial(placement, distance, jitter);
+                CHECK(result.visibleRejected == 0);
+                if (jitter > 0.0) CHECK(result.rejected > 1000);
+            }
 }
 
 // ---- cullSphere / margins -----------------------------------------------------------------
