@@ -659,22 +659,22 @@
    {
     "planned": "rf.20.visible-vertex-kept",
     "actual": "rf.20.visible_vertex_kept",
-    "where": "tests/test_cull_math.cpp:333"
+    "where": "tests/test_cull_math.cpp:387"
    },
    {
     "planned": "rf.20.margin-still-culls",
-    "actual": "rf.20.margin_still_culls",
-    "where": "tests/test_cull_math.cpp:342"
+    "actual": "Merged by deep-scene into rf.20.visible_vertex_kept, which also checks that a sphere well outside is culled",
+    "where": "tests/test_cull_math.cpp:387"
    },
    {
     "planned": "rf.20.one-sphere",
-    "actual": "rf.20.one_sphere",
-    "where": "tests/test_meshlet_cull.cpp:200"
+    "actual": "Removed by deep-scene: one function gives the sphere to the instance and to the meshlet",
+    "where": "src/renderer/cull_math.h"
    }
   ],
   "red": "Author statement in ev/20.json: 39 of 60 assertions failed; one_sphere failed at i=0.",
   "negativeControl": "Author statement, on the final candidate: CULL_ROUNDING 0 fails 27 of 10060 assertions, CULL_ROUNDING 1 fails 20 (margin test), the old formula in meshletWorldSphere fails the memcmp.",
-  "testsNow": "-tc=\"rf.20.*\": 3 cases, 10060 assertions, all passed.",
+  "testsNow": "-tc=\"rf.20.*\": 1 case, 60 assertions, all passed (163c207b and later; three cases with 10060 assertions before deep-scene merged them).",
   "reviews": "One reviewer, one round, on 4a61fa25: changes requested. The final commit 52be96f4 changes a header comment and tests; not reviewed. Two reviewers, behaviour and design, read the final revision again on 2026-12-23: one approves, one asks for changes (follow-ups.md).",
   "finalRevisionReviewed": "yes",
   "device": "RF20-1: only the collective identity link of batch-1, indexed path. The mesh-path captures and the control CULL_ROUNDING=1 were never run. RF20-2: run on the build of ticket 28a with API validation: GPU-SCENE 12 checks, 0 failures (indexed and mesh); MESHLETS 12 PASS; the corrupt id and command controls fail 12 of 12 with exit 1 (build/links/gates/mid/*.log, gates.md:29). Recovered on 2026-12-23: all eight benches on the mesh path, the last build without the ticket against the first with it: 0 pixels. Control of the culling: half the radius changes 54,842 pixels. The planned control (CULL_ROUNDING 1) cannot change an image through the culling, but it moves the probe volume of an animated scene with DDGI; it was run only on a scene that does not move. Matrix of 2026-12-24: the wider sphere moves the last digit of DDGI in the 8 scenes with a moving panel (18,509 pixels, at most 2.2e-6 on values of 0.28; found by bisection of batch 1). Without DDGI: 0 pixels. Recovered on 2026-12-24: sun with cascades, cost-glass-pane/volume=1: 9 pixels, at most 1.7e-04. The bisection over 24 merges stops at this ticket; the mechanism was not isolated.",
@@ -2555,8 +2555,8 @@
    },
    {
     "planned": "rf.90.light_follows_the_matrix",
-    "actual": "Renamed by 90b: rf.90b.light_from_the_matrix_alone",
-    "where": "tests/test_scene_extract.cpp:279"
+    "actual": "Renamed by 90b, then by deep-scene: lights take position and forward direction from their transform",
+    "where": "tests/test_scene_extract.cpp:104"
    },
    {
     "planned": "rf.90.zero_scale_light_is_finite",
@@ -2619,8 +2619,8 @@
   "testMap": [
    {
     "planned": "rf.90b.light_from_the_matrix_alone",
-    "actual": "rf.90b.light_from_the_matrix_alone",
-    "where": "tests/test_scene_extract.cpp:279"
+    "actual": "Renamed by deep-scene: lights take position and forward direction from their transform",
+    "where": "tests/test_scene_extract.cpp:104"
    }
   ],
   "red": "None, as the ticket plans: the check is the compiler after the fields are deleted.",
