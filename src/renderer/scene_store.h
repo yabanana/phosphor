@@ -186,7 +186,7 @@ public:
     /// Apply this frame's ECS changes (then the caller clears the ECS change
     /// lists with ECS::endFrame()).  `scene` gives the mesh infos and the
     /// material library.
-    void sync(ECS& ecs, const GpuScene& scene);
+    void sync(const ECS& ecs, const GpuScene& scene);
 
     /// Refused references since the last clear(); the first one is logged.
     [[nodiscard]] u32 refusals() const;

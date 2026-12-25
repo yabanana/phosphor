@@ -1602,16 +1602,15 @@ struct SceneStore::Impl {
         heldStart_.clear();
     }
 
-    void sync(ECS& ecs, const GpuScene& scene) {
+    void sync(const ECS& ecs, const GpuScene& scene) {
         ecs_ = &ecs;
         snapshotHeld(); // R7 residual review 7
         features_.vertexColors = scene.hasVertexColors();
-        const ECS& c = ecs; // const access: reading must not mark changes
-        xf_   = &c.getArray<TransformComponent>();
-        mi_   = &c.getArray<MeshInstanceComponent>();
-        mat_  = &c.getArray<MaterialComponent>();
-        hier_ = &c.getArray<HierarchyComponent>();
-        mot_  = &c.getArray<MotionComponent>();
+        xf_   = &ecs.getArray<TransformComponent>();
+        mi_   = &ecs.getArray<MeshInstanceComponent>();
+        mat_  = &ecs.getArray<MaterialComponent>();
+        hier_ = &ecs.getArray<HierarchyComponent>();
+        mot_  = &ecs.getArray<MotionComponent>();
         scene_ = &scene;
 
         ++frame_;
@@ -2201,7 +2200,7 @@ void SceneStore::clear() {
     ++impl_->structureVersion_; // a rebuilt scene is a structure change for the host
 }
 
-void SceneStore::sync(ECS& ecs, const GpuScene& scene) { impl_->sync(ecs, scene); }
+void SceneStore::sync(const ECS& ecs, const GpuScene& scene) { impl_->sync(ecs, scene); }
 u32  SceneStore::refusals() const { return impl_->refusals_; }
 
 std::span<const GPUInstance>      SceneStore::instances() const { return impl_->instances_; }
