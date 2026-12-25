@@ -148,7 +148,9 @@ TEST_CASE("graph plan: order applies only to the graph it was made for") {
     CHECK_FALSE(planOrder(g, unknown, &error));
     GraphPlan dup = plan;
     dup.order.push_back(dup.order.front());
+    dup.key = graphKey(g, dup.order); // the pass alone is wrong
     CHECK_FALSE(planOrder(g, dup, &error));
+    CHECK(error.find("listed twice") != std::string::npos);
 
     // An order that violates a dependency is rejected by the compiler.
     std::vector<u32> bad = *order;
@@ -440,8 +442,14 @@ TEST_CASE("graph plan: the live passes without a place in the order follow in de
         REQUIRE(planned.ok);
         CHECK(planned.order == expected);
     }
-    const auto culled = std::ranges::find_if(c.positionOfPass, [](u32 position) { return position == ~0u; });
-    CHECK_FALSE(compile(g, {.order = {static_cast<u32>(culled - c.positionOfPass.begin())}}).ok);
+    const u32  passes  = static_cast<u32>(g.passes().size());
+    const u32  live    = c.order.front();
+    const u32  culled  = static_cast<u32>(std::ranges::find(c.positionOfPass, ~0u) - c.positionOfPass.begin());
+    const auto refusal = [&](std::vector<u32> order) { return compile(g, {.order = std::move(order)}).errors; };
+    using Errors       = std::vector<std::string>;
+    CHECK(refusal({culled}) == Errors{"forced order: '" + g.passes()[culled].name + "' is culled"});
+    CHECK(refusal({live, live}) == Errors{"forced order: '" + g.passes()[live].name + "' listed twice"});
+    CHECK(refusal({passes}) == Errors{"forced order: pass index out of range"});
 }
 
 TEST_CASE("scenarios: a depth read only to rematerialise is not part of the value") {

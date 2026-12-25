@@ -309,6 +309,7 @@ TEST_CASE("timing stages unite every fused raster member and exclude culled AS w
     const auto& unit = plan.units[0];
     CHECK(unit.fused);
     CHECK(unit.passes == std::vector<u32>{forward,overlay});
+    CHECK(unit.dramBytes == 128 + 128 + u64(kW) * kH * 4); // the buffer of each member and the target
     CHECK(unit.kind == TimestampKind::RenderEnd);
     CHECK(unit.stages == (StageVertex | StageObject | StageMesh | StageFragment));
     CHECK((unit.stages & StageAccelerationStructure) == 0);
