@@ -104,38 +104,49 @@ PipelineDesc withTextureTransform(const PipelineDesc& desc) {
 }
 
 namespace {
-// The entry points that have a vertex-colour twin (shaders/forward_plain.inc, forward_surface.inc, meshlet.metal): their stage interface carries the
-// colour only in the twin, so no function-constant interface member is needed (metal-tt cannot lower one in a constant-free descriptor).  A twin is only
-// used for a consistent pair: the indexed vertex stages with their fragments, the visibility mesh stage with the alpha tests, or the meshlet forward mesh stage with forward_fs.
+// The entry points that have a vertex-colour twin and the name of the twin (shaders/forward_plain.inc, forward_surface.inc, meshlet.metal, shadows.metal,
+// reflection_probes.metal, transparency_lit_vc.metal): their stage interface carries the colour only in the twin, so no function-constant interface member
+// is needed (metal-tt cannot lower one in a constant-free descriptor).
+struct VertexColorTwin {
+    std::string_view name, twin;
+};
+constexpr VertexColorTwin kVertexColorTwins[] = {
+    {"forward_vs", "forward_vs_vc"},
+    {"forward_fs", "forward_fs_vc"},
+    {"forward_surface_vs", "forward_surface_vs_vc"},
+    {"forward_surface_fs", "forward_surface_fs_vc"},
+    {"forward_surface_lit_fs", "forward_surface_lit_fs_vc"},
+    {"forward_shadow_receiver_fs", "forward_shadow_receiver_fs_vc"},
+    {"forward_shadow_receiver_tt_fs", "forward_shadow_receiver_tt_fs_vc"},
+    {"forward_di_receiver_fs", "forward_di_receiver_fs_vc"},
+    {"forward_di_receiver_guide_fs", "forward_di_receiver_guide_fs_vc"},
+    {"forward_di_receiver_guide_norog_fs", "forward_di_receiver_guide_norog_fs_vc"},
+    {"reflection_probe_capture_vs", "reflection_probe_capture_vs_vc"},
+    {"reflection_probe_capture_fs", "reflection_probe_capture_fs_vc"},
+    {"shadow_depth_vertex", "shadow_depth_vertex_vc"},
+    {"shadow_depth_mesh", "shadow_depth_mesh_vc"},
+    {"shadow_depth_fragment", "shadow_depth_fragment_vc"},
+    {"meshlet_mesh", "meshlet_mesh_vc"},
+    {"meshlet_mesh_tricull", "meshlet_mesh_tricull_vc"},
+    {"meshlet_mesh_direct", "meshlet_mesh_direct_vc"},
+    {"visibility_mesh", "visibility_mesh_vc"},
+    {"visibility_alpha_fs", "visibility_alpha_vc_fs"},
+    {"visibility_alpha_lit_fs", "visibility_alpha_lit_vc_fs"},
+    {"visibility_alpha_tt_fs", "visibility_alpha_tt_vc_fs"},
+    {"visibility_alpha_lit_tt_fs", "visibility_alpha_lit_tt_vc_fs"},
+    {"transparency_vs", "transparency_vs_vc"},
+    {"transparency_mesh", "transparency_mesh_vc"},
+    {"transparency_lit_fs", "transparency_lit_fs_vc"},
+};
+
+// The stage that emits the vertices and the fragment stage share the interface, so they change together or not at all.  The object stage emits no vertex.
 void applyVertexColorTwins(PipelineDesc& out) {
-    const std::string vertexStage = out.functions[0];
-    const bool indexed = vertexStage == "forward_vs" || vertexStage == "forward_surface_vs" || vertexStage == "reflection_probe_capture_vs" ||
-                         vertexStage == "shadow_depth_vertex";
-    const bool visibility = out.functions[1] == "visibility_mesh";
-    const bool shadowMesh = out.functions[1] == "shadow_depth_mesh";
-    const bool meshForward = out.functions[2] == "forward_fs" && out.functions[1].rfind("meshlet_mesh", 0) == 0;
-    // The two lit pipelines of the Transparency pass (the mesh or the indexed stage with the lit fragment)
-    // rename both stages to their twins of shaders/transparency_lit_vc.metal; the object stage emits no vertex and keeps its name.
-    const bool transparentMesh    = out.functions[1] == "transparency_mesh" && out.functions[2] == "transparency_lit_fs";
-    const bool transparentIndexed = vertexStage == "transparency_vs" && out.functions[1] == "transparency_lit_fs";
-    static const char* const suffixed[] = {"forward_vs", "forward_fs", "forward_surface_vs", "forward_shadow_receiver_fs", "forward_shadow_receiver_tt_fs",
-                                           "forward_surface_fs", "forward_surface_lit_fs", "forward_di_receiver_fs", "forward_di_receiver_guide_fs",
-                                           "forward_di_receiver_guide_norog_fs", "reflection_probe_capture_vs", "reflection_probe_capture_fs", "shadow_depth_vertex", "shadow_depth_fragment"};
-    static const char* const alpha[] = {"visibility_alpha_fs", "visibility_alpha_lit_fs", "visibility_alpha_tt_fs", "visibility_alpha_lit_tt_fs"};
-    for (auto& f : out.functions) {
-        if (indexed)
-            for (const char* name : suffixed)
-                if (f == name) f += "_vc";
-        if (shadowMesh && (f == out.functions[1] || f == "shadow_depth_fragment")) f += "_vc";
-        if (meshForward && (f == out.functions[1] || f == "forward_fs")) f += "_vc"; // the meshlet forward pipeline: mesh stage + forward_fs
-        if (transparentMesh && (f == "transparency_mesh" || f == "transparency_lit_fs")) f += "_vc";
-        if (transparentIndexed && (f == "transparency_vs" || f == "transparency_lit_fs")) f += "_vc";
-        if (visibility) {
-            if (f == "visibility_mesh") f = "visibility_mesh_vc";
-            for (const char* name : alpha)
-                if (f == name) f = f.substr(0, f.size() - 3) + "_vc_fs";
-        }
-    }
+    const size_t fragment = out.functions[2].empty() ? 1 : 2;
+    const auto   vertices = std::ranges::find(kVertexColorTwins, out.functions[fragment - 1], &VertexColorTwin::name);
+    const auto   shaded   = std::ranges::find(kVertexColorTwins, out.functions[fragment], &VertexColorTwin::name);
+    if (vertices == std::end(kVertexColorTwins) || shaded == std::end(kVertexColorTwins)) return;
+    out.functions[fragment - 1] = vertices->twin;
+    out.functions[fragment]     = shaded->twin;
 }
 } // namespace
 
