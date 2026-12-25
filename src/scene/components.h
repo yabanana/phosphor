@@ -36,7 +36,8 @@ struct Trs {
 };
 
 struct TransformComponent {
-    glm::mat4 local{1.0f}; // the world matrix, unless the entity has a HierarchyComponent or a MotionComponent
+    // Relative to the parent, to the motion or to the instance that a decal is attached to; without any, the world matrix.
+    glm::mat4 local{1.0f};
 };
 
 // The GPU computes the entity's world matrix, world(parent) * local

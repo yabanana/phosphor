@@ -57,11 +57,12 @@ class GpuScene;
 //
 // Hierarchy (F5.2): an entity with a HierarchyComponent is a child: its
 // slot has a GPUTransformNode (TransformComponent::local, parent slot,
-// depth) and its world matrix is computed on the GPU; the store keeps the CSR child lists in slot space and, per
-// frame, the dirty roots (queue 0): roots whose world matrix changed this
-// frame (CPU delta or procedural motion) and that have children.  The cull
-// class of a child comes from the product of the determinant signs along
-// its chain (the CPU decides the bucket, the GPU never reads back).
+// depth) and its world matrix is computed on the GPU; the store keeps the CSR
+// child lists in slot space and, per frame, the dirty roots (queue 0): roots
+// whose world matrix changed this frame (CPU delta or procedural motion) and
+// that have children.  The cull class of a child comes from the product of the
+// determinant signs along its chain (the CPU decides the bucket, the GPU never
+// reads back).
 //
 // Motion (F5.6): roots with a MotionComponent get a GPUMotion record (base =
 // TransformComponent::local) and are listed in motionSlots(); the

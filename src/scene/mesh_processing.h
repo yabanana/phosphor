@@ -11,9 +11,10 @@ namespace phosphor {
 ///    cross(N, T) * w points towards decreasing V (engine convention, see
 ///    tests/test_procedural.cpp).  Without UVs any unit vector
 ///    perpendicular to the normal is used (no normal map can apply).
-/// The primitive is expanded per
-/// triangle, completed and re-welded, so shared vertices stay shared unless
-/// a new flat normal or tangent splits them.  No-op when nothing is missing.
+/// The primitive is expanded per triangle, completed and re-welded, so shared
+/// vertices stay shared unless a new flat normal or tangent splits them; the
+/// result has UVs too, zero if it had none.  No-op on a mesh with normals and
+/// tangents.
 void completeGeometry(MeshData& geometry);
 
 /// A tangent frame is usable when the tangent projected on the plane of the normal is finite and not (nearly) zero.
