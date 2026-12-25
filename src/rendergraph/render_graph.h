@@ -369,6 +369,7 @@ struct Dependency {
     u32     to       = 0;
     u32     resource = 0;
     DepKind kind     = DepKind::RAW;
+    auto operator<=>(const Dependency&) const = default;
 };
 
 // Lifetime of a resource over the execution order (positions in

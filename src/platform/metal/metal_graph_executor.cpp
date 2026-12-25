@@ -599,7 +599,7 @@ MTL4::CommandBuffer* MetalGraphExecutor::encodeSplitGroup(MetalContext::Frame& f
     for (u32 pos = splitPosition + 1; pos <= plan.lastPosition; ++pos) runPass(tail, pos, frame);
     // The whole render pass is one timed unit; its timestamp lands at the end
     // of the pass (measured), so it goes into the resuming tail encoder.
-    if (timestamps_) timestamps_->endUnit(tail, timestamps_->plan().unitOfPosition[plan.lastPosition]);
+    if (timestamps_) timestamps_->endUnit(tail, plan.lastPosition);
     tail->endEncoding();
     // Measured: another encoder after the resumed pass in the same command
     // buffer makes the whole commit fail (MTL4CommandQueueErrorDomain 1), so
@@ -679,7 +679,7 @@ void MetalGraphExecutor::execute(MetalContext::Frame& frame) {
                 // Barriers of every member were hoisted to the group start.
                 encodeBarriers(enc, group.firstPosition);
                 for (u32 pos = plan.firstPosition; pos <= plan.lastPosition; ++pos) runPass(enc, pos, frame);
-                if (timestamps_) timestamps_->endUnit(enc, timestamps_->plan().unitOfPosition[plan.lastPosition]);
+                if (timestamps_) timestamps_->endUnit(enc, plan.lastPosition);
                 metal_state::end(enc);
                 enc->endEncoding();
             }
@@ -728,7 +728,7 @@ void MetalGraphExecutor::execute(MetalContext::Frame& frame) {
             after->waitForFence(externalFence_, MTL::StageDispatch);
             after->setComputePipelineState(anchor);
             after->dispatchThreadgroups(MTL::Size::Make(1, 1, 1), MTL::Size::Make(1, 1, 1));
-            if (timestamps_) timestamps_->endUnit(after, timestamps_->plan().unitOfPosition[plan.lastPosition]);
+            if (timestamps_) timestamps_->endUnit(after, plan.lastPosition);
             after->endEncoding();
         } else {
             MTL4::ComputeCommandEncoder* enc = target->computeCommandEncoder();
@@ -738,7 +738,7 @@ void MetalGraphExecutor::execute(MetalContext::Frame& frame) {
                 // Non-raster passes with chunks run them in sequence.
                 const u32 chunks = graph_->passes()[compiled_.order[pos]].parallelChunks;
                 for (u32 c = 0; c < chunks; ++c) runPass(enc, pos, frame, c, chunks);
-                if (timestamps_) timestamps_->endUnit(enc, timestamps_->plan().unitOfPosition[pos]);
+                if (timestamps_) timestamps_->endUnit(enc, pos);
             }
             enc->endEncoding();
         }

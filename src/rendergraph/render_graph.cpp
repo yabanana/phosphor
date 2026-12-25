@@ -498,15 +498,8 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
             }
         }
     }
-    std::sort(deps.begin(), deps.end(), [](const Dependency& a, const Dependency& b) {
-        return std::tie(a.from, a.to, a.resource, a.kind) < std::tie(b.from, b.to, b.resource, b.kind);
-    });
-    deps.erase(std::unique(deps.begin(), deps.end(),
-                           [](const Dependency& a, const Dependency& b) {
-                               return a.from == b.from && a.to == b.to && a.resource == b.resource &&
-                                      a.kind == b.kind;
-                           }),
-               deps.end());
+    std::ranges::sort(deps);
+    deps.erase(std::unique(deps.begin(), deps.end()), deps.end());
 
     // --- Stable Kahn: among ready passes, declaration order wins, except that
     // a geometry-heavy pass is preferred right after a fragment-heavy one

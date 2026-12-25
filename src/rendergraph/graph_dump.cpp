@@ -70,7 +70,7 @@ std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled
     const auto& passes = graph.passes();
     const auto& resources = graph.resources();
     const GraphBudget budget = analyzeBudget(graph, compiled);
-    const std::vector<LintFinding> findings = lintGraph(graph, compiled);
+    const std::vector<std::string> findings = lintGraph(graph, compiled);
 
     std::string out;
     out += "digraph RenderGraph {\n";
@@ -87,7 +87,7 @@ std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled
         graphLabel += "\\nlint: no findings";
     } else {
         graphLabel += "\\nlint: " + std::to_string(findings.size()) + " finding(s)";
-        for (const LintFinding& f : findings) graphLabel += "\\n" + esc(f.message);
+        for (const std::string& f : findings) graphLabel += "\\n" + esc(f);
     }
     out += "  label=\"" + graphLabel + "\";\n";
     out += "  labelloc=t;\n";

@@ -49,11 +49,9 @@ struct BandwidthEstimate {
 /// one render group), whose resource fits in the SLC: the consumer can hit
 /// the SLC instead of DRAM (measured: -7% on the consumer pass).
 struct ReuseCandidate {
-    u32  producer = 0;       // pass indices
-    u32  consumer = 0;
-    u32  resource = 0;
-    u64  bytes    = 0;       // resource footprint
-    bool consumerFits = false; // the consumer's whole working set also fits
+    u32 producer = 0; // pass indices
+    u32 consumer = 0;
+    u32 resource = 0;
 };
 
 struct GraphBudget {

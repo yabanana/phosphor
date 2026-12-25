@@ -92,10 +92,10 @@ public:
     // --- Encoding (MetalGraphExecutor, render thread) -------------------------
     /// First command in `cmd`, which starts a commit on `queue`.
     void commitStart(MTL4::CommandBuffer* cmd, rg::Queue queue);
-    /// End of timed unit `unit` (last command of a render encoder).
-    void endUnit(MTL4::RenderCommandEncoder* encoder, u32 unit);
-    /// End of timed unit `unit` in a compute encoder.
-    void endUnit(MTL4::ComputeCommandEncoder* encoder, u32 unit);
+    /// End of the timed unit whose last pass is at `position` in the graph's order: the last command of the render encoder,
+    /// or the last command of the unit in the compute encoder.
+    void endUnit(MTL4::RenderCommandEncoder* encoder, u32 position);
+    void endUnit(MTL4::ComputeCommandEncoder* encoder, u32 position);
 
     [[nodiscard]] bool   enabled() const { return heap_ != nullptr && !plan_.units.empty(); }
     [[nodiscard]] double tickNs()  const { return tickNs_; }

@@ -20,14 +20,13 @@ constexpr u32 kH = 360;
 
 bool contains(const std::string& s, const std::string& what) { return s.find(what) != std::string::npos; }
 
-bool anyFinding(const std::vector<LintFinding>& f, bool error, const std::string& what) {
-    return std::any_of(f.begin(), f.end(),
-                       [&](const LintFinding& x) { return x.error == error && contains(x.message, what); });
+bool isError(const std::string& finding) { return finding.starts_with("error: "); }
+
+bool anyFinding(const std::vector<std::string>& f, bool error, const std::string& what) {
+    return std::ranges::any_of(f, [&](const std::string& x) { return isError(x) == error && contains(x, what); });
 }
 
-size_t errorCount(const std::vector<LintFinding>& f) {
-    return size_t(std::count_if(f.begin(), f.end(), [](const LintFinding& x) { return x.error; }));
-}
+size_t errorCount(const std::vector<std::string>& f) { return size_t(std::ranges::count_if(f, isError)); }
 
 // gbuffer (albedo + depth) -> light (drawable, reads albedo per pixel), one
 // render group: albedo and depth are memoryless.  With `sampleAlbedo` a
@@ -204,12 +203,12 @@ TEST_CASE("lint: the four scenarios have no error and every note names its reaso
         REQUIRE(c.ok);
         const auto findings = lintGraph(g, c);
         CHECK(errorCount(findings) == 0);
-        for (const LintFinding& f : findings) {
-            CAPTURE(f.message);
-            CHECK_FALSE(f.message.empty());
-            if (contains(f.message, "is not memoryless")) {
-                CHECK((contains(f.message, "loaded") || contains(f.message, "stored") ||
-                       contains(f.message, "spans") || contains(f.message, "also used")));
+        for (const std::string& f : findings) {
+            CAPTURE(f);
+            CHECK_FALSE(f.empty());
+            if (contains(f, "is not memoryless")) {
+                CHECK((contains(f, "loaded") || contains(f, "stored") ||
+                       contains(f, "spans") || contains(f, "also used")));
             }
         }
     }
@@ -227,7 +226,7 @@ TEST_CASE("budget: a frame is set against what each memory moves at 60 fps, and 
     REQUIRE(lines.size() == 5);
     CHECK(contains(lines[0], "1430.51 MiB read + 476.84 MiB write = 1907.35 MiB"));
     const std::string external = " GB/s [NOT measured, external]: budget ";
-    const std::string rest     = " MiB/frame at 60 fps x 1.00, frame 1907.35 MiB = ";
+    const std::string rest     = " MiB/frame at 60 fps, frame 1907.35 MiB = ";
     CHECK(lines[1] == "T0 M5 base 153.6" + external + "2441.41" + rest + "78.12%");
     CHECK(lines[2] == "T1 M5 Pro 307.0" + external + "4879.63" + rest + "39.09%");
     CHECK(lines[3] == "T2 M5 Max 569.0 GB/s [measured]: budget 9044.01" + rest + "21.09%");
@@ -296,7 +295,7 @@ TEST_CASE("slc: working sets above the estimate and adjacent reuse candidates") 
     CHECK(g.passes()[b.reuse[0].producer].name == "reduce");
     CHECK(g.passes()[b.reuse[0].consumer].name == "shade");
     CHECK(g.resources()[b.reuse[0].resource].name == "mid");
-    CHECK(b.reuse[0].consumerFits == false); // shade moves 81 MiB
+    CHECK(contains(budgetSummaryLines(g, b).back(), "consumer working set does NOT fit")); // shade moves 81 MiB
     // The printed lines say the SLC size is an estimate.
     bool saw = false;
     for (const std::string& l : budgetSummaryLines(g, b)) saw = saw || (contains(l, "SLC") && contains(l, "ESTIMATE"));
@@ -314,7 +313,7 @@ TEST_CASE("slc: render passes fused in one group are not reuse candidates") {
     CHECK(d.graph.passes()[b.reuse[0].producer].name == "gbuffer");
     CHECK(d.graph.passes()[b.reuse[0].consumer].name == "blur");
     CHECK(d.graph.resources()[b.reuse[0].resource].name == "albedo");
-    CHECK(b.reuse[0].consumerFits); // blur moves the albedo alone
+    CHECK(contains(budgetSummaryLines(d.graph, b).back(), "consumer working set fits")); // blur moves the albedo alone
 }
 
 TEST_CASE("dump: lint findings, bytes per pass and budget lines reach the graph") {

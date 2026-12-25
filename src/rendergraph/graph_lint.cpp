@@ -54,8 +54,8 @@ std::string groupName(const RenderGraph& graph, const CompiledGraph& c, u32 g) {
 
 } // namespace
 
-std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph& compiled) {
-    std::vector<LintFinding> out;
+std::vector<std::string> lintGraph(const RenderGraph& graph, const CompiledGraph& compiled) {
+    std::vector<std::string> out;
     const auto& resources = graph.resources();
     const auto& passes    = graph.passes();
 
@@ -69,31 +69,27 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
             const Reader reader = laterReader(graph, compiled, grp.lastPosition, a.resource, version);
             const bool needed = isOutput || reader.pass != kNone;
             if (a.store == StoreAction::Store && !needed) {
-                out.push_back({true,
-                    "error: " + groupName(graph, compiled, g) + " stores '" + node.name + "' (version " +
-                        std::to_string(version) + ") but no later pass reads that version and it is not a graph "
-                        "output (wasted " + mib(node.estimatedBytes()) + " of DRAM writes)"});
+                out.push_back("error: " + groupName(graph, compiled, g) + " stores '" + node.name + "' (version " +
+                    std::to_string(version) + ") but no later pass reads that version and it is not a graph "
+                    "output (wasted " + mib(node.estimatedBytes()) + " of DRAM writes)");
             } else if (a.store == StoreAction::DontCare && needed) {
-                out.push_back({true,
-                    "error: " + groupName(graph, compiled, g) + " drops '" + node.name + "' (version " +
-                        std::to_string(version) + ") but " +
-                        (isOutput ? std::string("it is a graph output")
-                                  : "pass '" + passes[reader.pass].name + "' reads it later")});
+                out.push_back("error: " + groupName(graph, compiled, g) + " drops '" + node.name + "' (version " +
+                    std::to_string(version) + ") but " +
+                    (isOutput ? std::string("it is a graph output")
+                              : "pass '" + passes[reader.pass].name + "' reads it later"));
             }
             if (a.store == StoreAction::Store && a.readOnly && needed) {
-                out.push_back({false,
-                    "note: " + groupName(graph, compiled, g) + " stores read-only attachment '" + node.name +
-                        "' again (" + mib(node.estimatedBytes()) + ", contents unchanged) because " +
-                        (reader.pass != kNone ? "pass '" + passes[reader.pass].name + "' reads it later as " +
-                                                    usageName(reader.usage)
-                                              : std::string("it is a graph output")) +
-                        "; conservative: a load-only attachment is not assumed to still be in memory"});
+                out.push_back("note: " + groupName(graph, compiled, g) + " stores read-only attachment '" + node.name +
+                    "' again (" + mib(node.estimatedBytes()) + ", contents unchanged) because " +
+                    (reader.pass != kNone ? "pass '" + passes[reader.pass].name + "' reads it later as " +
+                                                usageName(reader.usage)
+                                          : std::string("it is a graph output")) +
+                    "; conservative: a load-only attachment is not assumed to still be in memory");
             }
             if (compiled.memoryless[a.resource] &&
                 (a.load == LoadIntent::Preserve || a.store == StoreAction::Store)) {
-                out.push_back({true,
-                    "error: '" + node.name + "' is memoryless but " + groupName(graph, compiled, g) + " " +
-                        (a.load == LoadIntent::Preserve ? "loads" : "stores") + " it"});
+                out.push_back("error: '" + node.name + "' is memoryless but " + groupName(graph, compiled, g) + " " +
+                    (a.load == LoadIntent::Preserve ? "loads" : "stores") + " it");
             }
         }
     }
@@ -165,7 +161,7 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
                           std::to_string(node.texture.width) + "x" + std::to_string(node.texture.height) + ", " +
                           mib(node.estimatedBytes()) + ") is not memoryless: ";
         for (size_t i = 0; i < reasons.size(); ++i) msg += (i ? "; " : "") + reasons[i];
-        out.push_back({false, std::move(msg)});
+        out.push_back(std::move(msg));
     }
     return out;
 }

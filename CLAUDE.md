@@ -291,8 +291,8 @@ Only the coordinator may run device checks or record integration.
   keyed by family + structural `graphKey` and applied only when the built
   graph matches (else logged fallback); plans name passes, so renaming a
   pass or changing its accesses invalidates them (regenerate with
-  `graph_opt` + `graph_select.py`).  `AliasPolicy`/`BarrierPolicy`/
-  `LintMode` in `CompileOptions`; `BarrierPolicy::Minimal` is proven by
+  `graph_opt` + `graph_select.py`).  `AliasPolicy` and `BarrierPolicy`
+  are in `CompileOptions`; `BarrierPolicy::Minimal` is proven by
   argument and tests, not by a GPU race (OPT-1.4), so the engine default
   stays Conservative.
 - Pipelines (F3): create every render/compute pipeline through

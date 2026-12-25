@@ -37,13 +37,13 @@ constexpr u32    kImageblockSampleLimit = 64;
 constexpr u32    kImageblockTileLimit   = 32768;
 
 // Bytes per sample that the driver reserves: the explicit struct plus the colour attachments, these rounded up to 8.
-u32 imageblockSampleLength(const RenderGraph& graph, u32 explicitBytes,
+u64 imageblockSampleLength(const RenderGraph& graph, u32 explicitBytes,
                            const std::vector<AttachmentPlan>& attachments) {
     u32 colour = 0;
     for (const AttachmentPlan& a : attachments) {
         if (!a.depth) colour += bytesPerPixel(graph.resources()[a.resource].texture.format);
     }
-    return explicitBytes + ((colour + 7u) & ~7u);
+    return u64{explicitBytes} + ((colour + 7u) & ~7u);
 }
 
 // A pass over the limits runs nothing, without an error of Metal.
@@ -58,8 +58,8 @@ std::string imageblockError(const RenderGraph& graph, const PassNode& pass,
             return std::string(a.depth ? "depth" : "colour") + " format " + formatName(format) +
                    " not measured for explicit imageblocks";
     }
-    const u32 sample = imageblockSampleLength(graph, pass.imageblockBytes, attachments);
-    const u64 tile   = u64{sample} * pass.tileWidth * pass.tileHeight;
+    const u64 sample = imageblockSampleLength(graph, pass.imageblockBytes, attachments);
+    const u64 tile   = sample * pass.tileWidth * pass.tileHeight;
     if (sample <= kImageblockSampleLimit && tile <= kImageblockTileLimit) return "";
     return "explicit imageblock " + std::to_string(pass.imageblockBytes) + " B + colour " +
            std::to_string(sample - pass.imageblockBytes) + " B (rounded) = " + std::to_string(sample) +
@@ -124,7 +124,7 @@ RenderGroup buildGroup(const RenderGraph& graph, const CompiledGraph& c, u32 fir
         a.store = output || readAfter(graph, c, last, a.resource) ? StoreAction::Store : StoreAction::DontCare;
     }
     if (const u32 bytes = passes[members.front()].imageblockBytes) // a standalone pass
-        group.sampleLength = imageblockSampleLength(graph, bytes, group.attachments);
+        group.sampleLength = static_cast<u32>(imageblockSampleLength(graph, bytes, group.attachments));
     return group;
 }
 

@@ -2347,7 +2347,7 @@ void Engine::buildFrameGraph(u32 width, u32 height) {
         graphReport_.heapUnaliasedBytes = c.aliasing.unaliasedSize;
         graphReport_.maxLiveBytes       = c.aliasing.maxLiveSize;
         if (options_.graphOpt != GraphOptMode::Off) {
-            for (const LintFinding& f : lintGraph(frameGraph_, c)) LOG_INFO("Render graph lint: %s", f.message.c_str());
+            for (const std::string& f : lintGraph(frameGraph_, c)) LOG_INFO("Render graph lint: %s", f.c_str());
         }
         LOG_INFO("Render graph mode %s (plan %s, alias %s, barriers %s): heap %.2f MiB, max live %.2f MiB, %u barriers",
                  graphReport_.mode.c_str(), graphReport_.plan.c_str(), graphReport_.alias.c_str(),

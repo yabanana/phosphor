@@ -46,14 +46,12 @@ public:
     /// Bind the persistent textures of frame `frameIndex`.
     void bind(MetalGraphExecutor& executor, u64 frameIndex);
 
-    [[nodiscard]] const rg::Scenario& scenario() const { return scenario_; }
     /// Plan family of the scenario (rg::scenarioFamily, without build choices).
     [[nodiscard]] std::string family() const { return rg::scenarioFamily(index_, defaults_); }
     /// Build choices of a plan for the next build(); reset: the
     /// launch parameters.
     void setBuildChoices(const std::vector<std::string>& remat, const std::vector<std::string>& async);
     void resetBuildChoices() { params_ = defaults_; }
-    [[nodiscard]] const rg::ScenarioParams& params() const { return params_; }
 
 private:
     struct PassState {

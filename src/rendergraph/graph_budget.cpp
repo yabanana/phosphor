@@ -73,31 +73,19 @@ GraphBudget analyzeBudget(const RenderGraph& graph, const CompiledGraph& compile
     // the work that ends at position p (the pass itself, or any member of the
     // render group ending there: attachments reach DRAM at the group's end),
     // same queue, not fused with the consumer in one render group (tile memory
-    // would make it free anyway), resource not memoryless and within the SLC.
+    // would make it free anyway), resource within the SLC.
     for (u32 pos = 0; pos + 1 < compiled.order.size(); ++pos) {
         const u32 cons = compiled.order[pos + 1];
         const Lifetime work = compiled.groupSpan(pos);
-        if (work.last > pos) continue;
-        std::vector<u32> seen;
+        if (work.last > pos || passes[compiled.order[pos]].queue != passes[cons].queue) continue;
         for (u32 q = pos + 1; q-- > work.first;) { // newest producer first
             const u32 prod = compiled.order[q];
-            if (passes[prod].queue != passes[cons].queue) continue;
             for (const Access& w : passes[prod].writes) {
-                if (compiled.memoryless[w.resource]) continue;
-                for (const Access& r : passes[cons].reads) {
-                    if (r.resource != w.resource || r.version != w.version) continue;
-                    if (std::find(seen.begin(), seen.end(), w.resource) != seen.end()) continue;
-                    const u64 bytes = graph.resources()[w.resource].estimatedBytes();
-                    if (bytes == 0 || bytes > kSlcEstimateBytes) continue;
-                    seen.push_back(w.resource);
-                    ReuseCandidate rc;
-                    rc.producer = prod;
-                    rc.consumer = cons;
-                    rc.resource = w.resource;
-                    rc.bytes    = bytes;
-                    rc.consumerFits = out.traffic.passes[cons].total() <= kSlcEstimateBytes;
-                    out.reuse.push_back(rc);
-                }
+                const u64  bytes = graph.resources()[w.resource].estimatedBytes();
+                const bool read  = std::ranges::any_of(passes[cons].reads, [&](const Access& r) {
+                    return r.resource == w.resource && r.version == w.version;
+                });
+                if (read && bytes != 0 && bytes <= kSlcEstimateBytes) out.reuse.push_back({prod, cons, w.resource});
             }
         }
     }
@@ -115,7 +103,7 @@ std::vector<std::string> budgetSummaryLines(const RenderGraph& graph, const Grap
         const double share       = static_cast<double>(frame.total()) / budgetBytes;
         char buf[320];
         std::snprintf(buf, sizeof(buf),
-                      "%s %.1f GB/s [%s]: budget %.2f MiB/frame at 60 fps x 1.00, frame %.2f MiB = %.2f%%%s",
+                      "%s %.1f GB/s [%s]: budget %.2f MiB/frame at 60 fps, frame %.2f MiB = %.2f%%%s",
                       t.name, t.gbPerSecond, t.measured ? "measured" : "NOT measured, external",
                       budgetBytes / (1024.0 * 1024.0), static_cast<double>(frame.total()) / (1024.0 * 1024.0),
                       share * 100.0, share > 1.0 ? " OVER BUDGET" : "");
@@ -129,9 +117,10 @@ std::vector<std::string> budgetSummaryLines(const RenderGraph& graph, const Grap
     }
     for (const ReuseCandidate& r : budget.reuse) {
         lines.push_back("SLC reuse candidate: '" + passes[r.producer].name + "' -> '" + passes[r.consumer].name +
-                        "' via '" + graph.resources()[r.resource].name + "' (" + mib(r.bytes) + " <= SLC estimate " +
-                        mib(kSlcEstimateBytes) +
-                        (r.consumerFits ? ", consumer working set fits)" : ", consumer working set does NOT fit)"));
+                        "' via '" + graph.resources()[r.resource].name + "' (" +
+                        mib(graph.resources()[r.resource].estimatedBytes()) + " <= SLC estimate " +
+                        mib(kSlcEstimateBytes) + ", consumer working set " +
+                        (budget.traffic.passes[r.consumer].total() <= kSlcEstimateBytes ? "fits)" : "does NOT fit)"));
     }
     return lines;
 }

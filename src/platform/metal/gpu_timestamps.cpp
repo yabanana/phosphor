@@ -143,13 +143,15 @@ u32 GpuTimestamps::closeUnit(u32 unit) {
     return base_ + unit;
 }
 
-void GpuTimestamps::endUnit(MTL4::RenderCommandEncoder* encoder, u32 unit) {
+void GpuTimestamps::endUnit(MTL4::RenderCommandEncoder* encoder, u32 position) {
     if (!enabled()) return;
-    encoder->writeTimestamp(MTL4::TimestampGranularityRelaxed, MTL::RenderStageFragment, heap_, closeUnit(unit));
+    encoder->writeTimestamp(MTL4::TimestampGranularityRelaxed, MTL::RenderStageFragment, heap_,
+                            closeUnit(plan_.unitOfPosition[position]));
 }
 
-void GpuTimestamps::endUnit(MTL4::ComputeCommandEncoder* encoder, u32 unit) {
+void GpuTimestamps::endUnit(MTL4::ComputeCommandEncoder* encoder, u32 position) {
     if (!enabled()) return;
+    const u32 unit = plan_.unitOfPosition[position];
     const bool acceleration = plan_.units[unit].needsAccelerationStructureAnchor;
     if (acceleration) {
         // A compute timestamp has no AS stage selector. Join AS work through

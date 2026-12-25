@@ -180,6 +180,16 @@ private:
     PassType     type_;
 };
 
+/// Work of a synthetic pass for the cost model: IMADs (one per LCG step and chain: 4 per step) and triangles drawn.
+/// An invocation costs 100 more, which hash its inputs and outputs: calibrated on a Present pass (5.76 Mpx, no ALU
+/// steps, 0.147 ms).
+PassCost synthWork(const SynthPass& p) {
+    const double invocations = static_cast<double>(p.width) * p.height;
+    const auto   rematInputs = std::ranges::count(p.inputs, true, &SynthInput::remat);
+    const double steps = p.aluIterations + static_cast<double>(p.rematIterations) * static_cast<double>(rematInputs);
+    return {.intOps = invocations * (steps * 4.0 + 100.0), .triangles = static_cast<double>(p.triangles)};
+}
+
 u32 addSynth(Ctx& c, const std::string& name, SynthKind kind, Queue queue, const std::function<void(Setup&)>& fn) {
     const u32 index = static_cast<u32>(c.graph.passes().size());
     SynthPass sp;
@@ -298,7 +308,7 @@ TextureRef tonemapAndUi(Ctx& c, const std::vector<TextureRef>& inputs) {
 
 // 0: deferred renderer: cascaded shadows, G-buffer, SSAO, deferred lighting
 // (framebuffer fetch of the G-buffer), bloom, TAA, tonemap, UI.
-void buildDeferred(Ctx& c) {
+TextureRef buildDeferred(Ctx& c) {
     const std::vector<TextureRef> shadows = shadowCascades(c, 4, 400000);
     TextureRef depth, albedo, normal, material;
     Signal velocity;
@@ -337,12 +347,12 @@ void buildDeferred(Ctx& c) {
     });
     const TextureRef bloomed = bloom(c, hdr, 5);
     const TextureRef resolved = taa(c, hdr, velocity, depth);
-    c.scenario.output = tonemapAndUi(c, {resolved, bloomed});
+    return tonemapAndUi(c, {resolved, bloomed});
 }
 
 // 1: forward+ with cascaded shadows: depth prepass, light grid, forward
 // opaque (depth test only), sky, transparents, short bloom, TAA, tonemap, UI.
-void buildForwardPlus(Ctx& c) {
+TextureRef buildForwardPlus(Ctx& c) {
     const std::vector<TextureRef> shadows = shadowCascades(c, 3, 400000);
     TextureRef depth;
     addSynth(c, "Depth prepass", SynthKind::Geometry, [&](Setup& s) {
@@ -380,12 +390,12 @@ void buildForwardPlus(Ctx& c) {
     });
     const TextureRef bloomed = bloom(c, hdr, 3);
     const TextureRef resolved = taa(c, hdr, velocity, depth);
-    c.scenario.output = tonemapAndUi(c, {resolved, bloomed});
+    return tonemapAndUi(c, {resolved, bloomed});
 }
 
 // 2: long post-processing chain on a forward scene: depth of field, motion
 // blur, bloom, lens flare, exposure, tonemap, grain, FXAA, UI.
-void buildPostChain(Ctx& c) {
+TextureRef buildPostChain(Ctx& c) {
     TextureRef depth, hdr;
     Signal velocity;
     addSynth(c, "Scene", SynthKind::Geometry, [&](Setup& s) {
@@ -476,12 +486,12 @@ void buildPostChain(Ctx& c) {
         aa = s.color(aa, 0, LoadIntent::Preserve);
         s.alu(4);
     });
-    c.scenario.output = aa;
+    return aa;
 }
 
 // 3: async compute: shadows, G-buffer + lighting (fusable), a bandwidth-bound
 // GI update and an ALU-bound particle simulation that the lighting consumes.
-void buildAsync(Ctx& c) {
+TextureRef buildAsync(Ctx& c) {
     const std::vector<TextureRef> shadows = shadowCascades(c, 4, 500000);
     TextureRef depth, albedo, normal, material;
     addSynth(c, "G-buffer", SynthKind::Geometry, [&](Setup& s) {
@@ -523,12 +533,12 @@ void buildAsync(Ctx& c) {
         s.alu(96);
         s.hints(HintFragmentHeavy);
     });
-    c.scenario.output = tonemapAndUi(c, {hdr, depth});
+    return tonemapAndUi(c, {hdr, depth});
 }
 
 struct ScenarioInfo {
     const char* name;
-    void (*build)(Ctx&);
+    TextureRef (*build)(Ctx&); // returns the final image of the view
     std::vector<std::string> remat;
     std::vector<std::string> async;
 };
@@ -598,8 +608,7 @@ bool buildScenario(u32 index, const ScenarioParams& params, RenderGraph& graph, 
         // (own names, seeds and geometry), composited by the present pass.
         c.suffix       = v == 0 ? std::string() : " [v" + std::to_string(v) + "]";
         c.geometryBase = v * 1000;
-        scenarios()[index].build(c);
-        outputs.push_back(out.output);
+        outputs.push_back(scenarios()[index].build(c));
     }
     c.suffix.clear();
     if (drawable.valid()) {
@@ -614,13 +623,6 @@ bool buildScenario(u32 index, const ScenarioParams& params, RenderGraph& graph, 
         return false;
     }
     return true;
-}
-
-PassCost synthWork(const SynthPass& p) {
-    const double invocations = static_cast<double>(p.width) * p.height;
-    const auto   rematInputs = std::ranges::count(p.inputs, true, &SynthInput::remat);
-    const double steps = p.aluIterations + static_cast<double>(p.rematIterations) * static_cast<double>(rematInputs);
-    return {.intOps = invocations * (steps * 4.0 + kSynthBaseOps), .triangles = static_cast<double>(p.triangles)};
 }
 
 } // namespace phosphor::rg

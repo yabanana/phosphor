@@ -15,14 +15,10 @@ namespace phosphor::rg {
 //     the finding says why not (a load, a store, a second render group, a
 //     non-attachment access);
 //   * conservative stores (read-only attachments stored again) are noted.
-// Findings are text for logs and the dump: none stops the frame.
+// Findings are lines for logs and the dump that name the resource and start with
+// "error: " or "note: ": none stops the frame.
 // ---------------------------------------------------------------------------
 
-struct LintFinding {
-    bool        error = false;
-    std::string message; // names the resource
-};
-
-[[nodiscard]] std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph& compiled);
+[[nodiscard]] std::vector<std::string> lintGraph(const RenderGraph& graph, const CompiledGraph& compiled);
 
 } // namespace phosphor::rg

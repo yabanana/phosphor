@@ -414,6 +414,20 @@ TEST_CASE("render graph: setup error, color/depth attachment format mismatch") {
                   nullptr);
         expectSetupError(g, "not a depth texture");
     }
+    SUBCASE("a pass reads the attachment back as the other kind") {
+        RenderGraph g;
+        const TextureRef color = g.importTexture("c", colorDesc(), ImportContentsDefined);
+        const TextureRef depth = g.importTexture("d", depthDesc(), ImportContentsDefined);
+        const auto read = [&](auto setup) { g.addPass("P", PassType::Raster, [&](PassBuilder& p) { setup(p); p.setSideEffect(); }, nullptr); };
+        SUBCASE("colour as depth") {
+            read([&](PassBuilder& p) { p.readDepth(color); });
+            expectSetupError(g, "not a depth texture");
+        }
+        SUBCASE("depth as colour") {
+            read([&](PassBuilder& p) { p.readColor(depth, 0); });
+            expectSetupError(g, "not a color texture");
+        }
+    }
 }
 
 TEST_CASE("render graph: setup error, attachment in a compute pass") {

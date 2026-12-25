@@ -331,6 +331,22 @@ TEST_CASE("tbdr: Discard loads as DontCare") {
     CHECK(c.renderGroups[0].attachments[0].store == StoreAction::Store);
 }
 
+TEST_CASE("tbdr: a pass that clears its attachments and reads them back loads nothing") {
+    RenderGraph g;
+    g.addPass("P", PassType::Raster, [&](PassBuilder& b) {
+        b.readColor(b.writeColor(b.createTexture("color", colorDesc()), 0, LoadIntent::Clear, clearColor(0.5f)), 0);
+        b.readDepth(b.writeDepth(b.createTexture("depth", depthDesc()), LoadIntent::Clear));
+        b.setSideEffect();
+    }, nullptr);
+    const CompiledGraph c = build(g);
+    REQUIRE(c.renderGroups.size() == 1);
+    REQUIRE(c.renderGroups[0].attachments.size() == 2);
+    for (const AttachmentPlan& a : c.renderGroups[0].attachments) {
+        CHECK(a.load == LoadIntent::Clear);
+        CHECK_FALSE(a.readOnly);
+    }
+}
+
 TEST_CASE("tbdr: a DepthRead-only group has a read-only depth loaded and stored when needed later") {
     RenderGraph g;
     TextureRef out = g.importTexture("out", colorDesc(), ImportOutput);
@@ -531,7 +547,7 @@ TEST_CASE("tbdr: a later pass that reads back its own write needs the old conten
         const CompiledGraph c = build(g);
         REQUIRE(c.renderGroups.size() == 1);
         CHECK(c.renderGroups[0].attachments[0].store == (old ? StoreAction::Store : StoreAction::DontCare));
-        CHECK(std::ranges::none_of(lintGraph(g, c), &LintFinding::error));
+        CHECK(std::ranges::none_of(lintGraph(g, c), [](const std::string& f) { return f.starts_with("error: "); }));
     }
 }
 

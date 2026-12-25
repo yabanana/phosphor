@@ -126,7 +126,6 @@ struct ScenarioImport {
 struct Scenario {
     std::vector<SynthPass>      synth;    // per graph pass (kind None if not synthetic)
     std::vector<ScenarioImport> imports;  // bound by the backend every frame
-    TextureRef                  output;   // final LDR image of the last view (before the present pass)
 };
 
 /// Execute callback factory: the backend turns pass index -> callback.
@@ -149,14 +148,5 @@ using SynthExecFactory = std::function<ExecuteFn(u32 pass)>;
 /// graph reports a setup error.
 bool buildScenario(u32 index, const ScenarioParams& params, RenderGraph& graph, TextureRef drawable,
                    Scenario& out, const SynthExecFactory& factory, std::string* error = nullptr);
-
-/// Base cost of one synthetic invocation (hashing of inputs and outputs), in
-/// IMAD-equivalents: calibrated on a Present pass
-/// (5.76 Mpx, no ALU steps, 0.147 ms).
-inline constexpr double kSynthBaseOps = 100.0;
-
-/// Work of a synthetic pass for the cost model: IMADs (one per LCG step and
-/// chain: 4 per step, plus kSynthBaseOps per invocation), triangles drawn.
-[[nodiscard]] PassCost synthWork(const SynthPass& pass);
 
 } // namespace phosphor::rg

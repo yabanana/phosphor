@@ -24,6 +24,7 @@
 
 #include <doctest/doctest.h>
 
+#include <numeric>
 #include <random>
 
 using namespace phosphor;
@@ -533,6 +534,8 @@ struct TimingRig : Rig {
     ~TimingRig() { host_metal::clock = [] { return u64{0}; }; }
     void configure(std::vector<rg::TimedUnit> units) {
         plan.units = std::move(units);
+        plan.unitOfPosition.resize(plan.units.size()); // one pass per unit
+        std::iota(plan.unitOfPosition.begin(), plan.unitOfPosition.end(), 0u);
         plan.commitStartQueries = MetalContext::MAX_FRAME_SUBMISSIONS;
         timestamps.configure(plan);
     }
