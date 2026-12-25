@@ -253,7 +253,7 @@ def run_image_rig(binary, out, rig_name, summary, deadline):
         raise InvalidRun(f"reference refused: {error}") from error
     summary["reference"], summary["judge"] = rendered.summary, judge
     if rendered.summary["order_matches_rule"] is not True:
-        raise InvalidRun("the order file is not the rule order for the dumped params: its own check should have failed")
+        raise InvalidRun("the order file is not ticket 32's rule order for the dumped params: its own check should have failed")
     text = judge_text(judge, name)
     return (EXIT_FAILED, text) if text else (EXIT_MET, "")
 

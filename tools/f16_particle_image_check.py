@@ -190,7 +190,7 @@ def reference_judge(out, summary, control=None):
         rendered = ref.render(dump, camera, background_image, control)
         summary["reference"] = rendered.summary
         if rendered.summary["order_matches_rule"] is not True:
-            raise InvalidRun("the order file is not the rule order for the dumped params: its own check should have failed")
+            raise InvalidRun("the order file is not ticket 32's rule order for the dumped params: its own check should have failed")
         judge = ref.par4_judge(engine, rendered)
     except ref.ReferenceRefused as error:
         raise InvalidRun(f"reference refused: {error}") from error

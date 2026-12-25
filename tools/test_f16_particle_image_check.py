@@ -522,7 +522,7 @@ class ImageRigs(Base):
         files["order-119.bin"] = np.asarray([0, 1, 2], dtype="<u4").tobytes()  # a permutation, but not ticket 32's order [2, 1, 0]
         canned = image_canned(scene)
         canned["main"]["dump"] = files
-        self.invalid(canned, "not the rule order")
+        self.invalid(canned, "not ticket 32's rule order")
 
     def test_a_busy_gpu_is_invalid_and_starts_nothing(self):
         self.invalid(image_canned(Scene()), "another GPU process", busy=["999 1 phosphor"])

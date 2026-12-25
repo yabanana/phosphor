@@ -237,7 +237,7 @@ def run_lit_rig(binary, out, rig, control, summary, deadline):
         rendered = ref.render(dump, camera, background_image, light=light, exclude=model["edge"])
         summary["reference"] = rendered.summary
         if rendered.summary["order_matches_rule"] is not True:
-            raise InvalidRun("the order file is not the rule order for the dumped params: its own check should have failed")
+            raise InvalidRun("the order file is not ticket 32's rule order for the dumped params: its own check should have failed")
         judge_b = ref.par5_composite_judge(engine, rendered)
         acceptance = ref.lit_acceptance(records, model, spec["light"])
         precheck = ref.furnace_precheck(dump) if spec["light"] == "gi" else None
