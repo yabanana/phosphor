@@ -30,7 +30,7 @@ TEST_CASE("lighting fixture: all named scenarios are explicit and invalid choice
     for (std::string_view name : LightingValidation::scenarios()) {
         CHECK(LightingValidation::validScenario(name));
         LightingValidation scene{std::string(name)};
-        CHECK(scene.scenario() == name);
+        CHECK(scene.getName() == "Lighting validation: " + std::string(name));
         CHECK(std::string(scene.getName()).find(name) != std::string::npos);
     }
     CHECK_FALSE(LightingValidation::validScenario(""));

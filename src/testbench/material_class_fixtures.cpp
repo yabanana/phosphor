@@ -33,7 +33,7 @@ private:
 
 std::vector<std::string> fixtureFamilies() { return {"material", "transmission", "shadow", "terrain"}; }
 
-std::span<const std::string_view> fixtureScenarios(std::string_view family) {
+std::vector<std::string_view> fixtureScenarios(std::string_view family) {
     if (family == "material") return MaterialValidation::scenarios();
     if (family == "transmission") return TransmissionValidation::scenarios();
     if (family == "shadow") return TransmissiveShadowValidation::scenarios();

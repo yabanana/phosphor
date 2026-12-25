@@ -11,52 +11,12 @@
 
 namespace phosphor {
 namespace {
-// The names are mirrored by tools/f15_check.py SCENARIOS (tests/test_material_validation.cpp compares both).
-constexpr std::array<std::string_view, 95> kScenarios{"base-grid-sun",  "base-grid-env",       "base-grid-env-resolve",
-                                                      "furnace-base",   "furnace-resolve",     "roughness-extremes",
-                                                      "roughness-extremes-sun", "specular-grid-sun",
-                                                      "specular-grid-env-resolve", "specular-grid-point", "specular-grid-env", "furnace-specular",
-                                                      "clearcoat-grid-sun", "clearcoat-grid-env-resolve", "clearcoat-grid-env",
-                                                      "clearcoat-grid-point", "furnace-clearcoat",
-                                                      "specular-grid-edit", "specular-grid-rough",
-                                                      "sheen-grid-sun", "sheen-grid-env-resolve", "sheen-grid-env",
-                                                      "sheen-grid-point", "furnace-sheen",
-                                                      "aniso-grid-sun", "aniso-grid-env-resolve", "aniso-grid-env",
-                                                      "aniso-grid-point", "furnace-aniso", "aniso-mirrored-sun",
-                                                      "iridescence-grid-sun", "iridescence-grid-env-resolve", "iridescence-grid-env",
-                                                      "iridescence-grid-point", "furnace-iridescence",
-                                                      "subsurface-thin-sun", "subsurface-thin-env-resolve", "subsurface-thin-env",
-                                                      "subsurface-thin-point", "furnace-thin-subsurface",
-                                                      "subsurface-volumetric-sun", "subsurface-volumetric-radius",
-                                                      "subsurface-volumetric-subpixel", "subsurface-volumetric-subpixel-off",
-                                                      "subsurface-volumetric-backlit", "subsurface-volumetric-rough",
-                                                      "subsurface-volumetric-env", "subsurface-volumetric-env-off", "subsurface-volumetric-hemi",
-                                                      "subsurface-volumetric-hemi-off", "subsurface-volumetric-point",
-                                                      "combo-coat-sheen-sun", "combo-coat-sheen-env", "combo-aniso-coat-sun",
-                                                      "combo-aniso-coat-env", "combo-aniso-sheen-sun", "combo-aniso-sheen-env",
-                                                      "combo-specular-sheen-sun", "combo-specular-sheen-env", "combo-irid-coat-sun",
-                                                      "combo-irid-coat-env", "combo-irid-sheen-sun", "combo-irid-sheen-env",
-                                                      "combo-irid-aniso-sun", "combo-irid-aniso-env", "combo-irid-specular-sun",
-                                                      "combo-irid-specular-env", "combo-thin-coat-sun", "combo-thin-coat-env",
-                                                      "combo-all-lobes-sun", "combo-all-lobes-env", "furnace-combinations",
-                                                      "subsurface-thin-gi-back",
-                                                      "iridescence-cost-nofilm", "iridescence-cost-lights8", "iridescence-cost-nofilm-lights8", "clearcoat-grid-coat-only-sun", "lobe-guide-coplanar",
-                                                      "texture-coat-sun", "texture-coat-env-resolve", "texture-aniso-sun",
-                                                      "texture-aniso-env-resolve", "texture-irid-sun", "texture-irid-env-resolve",
-                                                      "texture-sheen-sun", "texture-sheen-env-resolve", "texture-thin-sun",
-                                                      "texture-thin-env-resolve", "combo-aniso-panel-sun", "combo-aniso-panel-env", "aniso-narrow-sun", "sheen-probe-env", "combo-thin-lobes-sun", "combo-thin-lobes-env", "aniso-bent-env"};
 constexpr float pi = 3.14159265358979323846f;
 
 // F15.3 (ticket 19): the critical lobe combinations (tools/f15_reference.py composes them from the layering text of
 // research/khr-materials.md section 12).  Every combination is a grid of texture-free spheres whose cells carry the lobes in play and
 // their neutral neighbours (a cell with one lobe neutral reduces to the other, so the same grid also pins the single lobes).
 using Cell = MaterialScenarioSpec::ComboCell;
-// The scenario name as the string_view of its literal in kScenarios (the specs hold views; a name that is not declared there is a bug).
-std::string_view declaredName(const std::string& wanted) {
-    for (const std::string_view name : kScenarios)
-        if (name == wanted) return name;
-    throw std::logic_error("combination scenario not declared in kScenarios: " + wanted);
-}
 Cell withSpecular(Cell c, float ior, float factor, glm::vec3 color) {
     c.hasSpecular = true; c.ior = ior; c.specularFactor = factor; c.specularColor = color;
     return c;
@@ -86,7 +46,7 @@ struct ComboLook {
 // transport, and, captured with --reflections off, the declared resolve model).  The grids share the base-grid rig.
 void addCombination(std::vector<MaterialScenarioSpec>& out, const std::string& name, const ComboLook& look) {
     MaterialScenarioSpec sun;
-    sun.name           = declaredName("combo-" + name + "-sun");
+    sun.name           = "combo-" + name + "-sun";
     sun.roughness      = look.roughness;
     sun.metallic       = look.metallic;
     sun.baseColor      = look.base;
@@ -100,7 +60,7 @@ void addCombination(std::vector<MaterialScenarioSpec>& out, const std::string& n
     sun.carrierRollDegrees = look.rollDegrees;
     out.push_back(sun);
     MaterialScenarioSpec env = sun;
-    env.name          = declaredName("combo-" + name + "-env");
+    env.name          = "combo-" + name + "-env";
     env.sun           = false;
     env.sunIrradiance = 0.0f;
     env.environment   = 0.5f;
@@ -194,7 +154,7 @@ void addTextureScenarios(std::vector<MaterialScenarioSpec>& out) {
     auto add = [&](const char* sunName, const char* envName, TF fixture, float baseRoughness, glm::vec3 base, glm::vec3 sunDirection,
                    const std::vector<float>& rows, std::vector<TC> cells) {
         MaterialScenarioSpec sun;
-        sun.name           = declaredName(sunName);
+        sun.name           = sunName;
         sun.roughness      = std::vector<float>(3, baseRoughness);
         sun.metallic       = rows;
         sun.baseColor      = base;
@@ -207,7 +167,7 @@ void addTextureScenarios(std::vector<MaterialScenarioSpec>& out) {
         sun.textureCells   = std::move(cells);
         out.push_back(sun);
         MaterialScenarioSpec env = sun;
-        env.name          = declaredName(envName);
+        env.name          = envName;
         env.sun           = false;
         env.sunIrradiance = 0.0f;
         env.environment   = 0.5f;
@@ -428,7 +388,7 @@ void addCombinations(std::vector<MaterialScenarioSpec>& out) {
             withThin(withCoat(none, 1.0f, 0.3f), 1.0f, white),                                                            // thin + coat
             withAniso(withSheen(withCoat(withIrid(withSpecular(none, 1.8f, 0.7f, glm::vec3(1.0f, 0.8f, 0.6f)), 1.0f, 1.3f, 400.0f), 1.0f, 0.3f), white, 0.4f), 1.0f, quarter)};
         MaterialScenarioSpec furnace;
-        furnace.name           = declaredName("furnace-combinations");
+        furnace.name           = "furnace-combinations";
         furnace.roughness      = {0.2f, 0.35f, 0.5f, 0.7f, 0.9f};
         furnace.metallic       = {0.0f, 0.0f, 1.0f, 1.0f};
         furnace.baseColor      = glm::vec3(1.0f);
@@ -439,6 +399,7 @@ void addCombinations(std::vector<MaterialScenarioSpec>& out) {
     }
 }
 
+// Every scenario of the bench; tools/f15_check.py SCENARIOS mirrors the names (tests/test_material_validation.cpp).
 const std::vector<MaterialScenarioSpec>& specs() {
     // roughness 0.1 and 0.2 have alpha < 0.05: the sun disk uses the declared
     // spiral quadrature there (the reference's quadrature mask).
@@ -839,21 +800,23 @@ const std::vector<MaterialScenarioSpec>& specs() {
 }
 }
 
-MaterialValidation::MaterialValidation(std::string scenario, u32 toggleEvery)
-    : scenario_(std::move(scenario)), toggleEvery_(toggleEvery) {
-    if (!validScenario(scenario_)) throw std::invalid_argument("Unknown material validation scenario: " + scenario_);
-    if (toggleEvery_ > 0 && !spec(scenario_).hasSpecularGrid())
+MaterialValidation::MaterialValidation(std::string_view scenario, u32 toggleEvery, bool motion)
+    : spec_(spec(scenario)), name_("Material validation: " + spec_.name), motion_(motion), toggleEvery_(toggleEvery) {
+    if (toggleEvery_ > 0 && !spec_.hasSpecularGrid())
         throw std::invalid_argument("material toggling needs a specular grid scenario");
-    name_ = "Material validation: " + scenario_;
 }
 bool MaterialValidation::validScenario(std::string_view scenario) {
-    return std::find(kScenarios.begin(), kScenarios.end(), scenario) != kScenarios.end();
+    return std::ranges::find(specs(), scenario, &MaterialScenarioSpec::name) != specs().end();
 }
-std::span<const std::string_view> MaterialValidation::scenarios() { return kScenarios; }
+std::vector<std::string_view> MaterialValidation::scenarios() {
+    std::vector<std::string_view> names;
+    for (const auto& s : specs()) names.push_back(s.name);
+    return names;
+}
 const MaterialScenarioSpec& MaterialValidation::spec(std::string_view scenario) {
-    for (const auto& s : specs())
-        if (s.name == scenario) return s;
-    throw std::invalid_argument("Unknown material validation scenario: " + std::string(scenario));
+    const auto s = std::ranges::find(specs(), scenario, &MaterialScenarioSpec::name);
+    if (s == specs().end()) throw std::invalid_argument("Unknown material validation scenario: " + std::string(scenario));
+    return *s;
 }
 glm::vec3 MaterialValidation::sphereCenter(const MaterialScenarioSpec& s, u32 column, u32 row) {
     const float x0 = -0.5f * Spacing * float(s.roughness.size() - 1);
@@ -861,7 +824,7 @@ glm::vec3 MaterialValidation::sphereCenter(const MaterialScenarioSpec& s, u32 co
 }
 
 void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    const auto& s = spec(scenario_);
+    const auto& s = spec_;
     // The anisotropy grids use combed spheres (one mesh per tangent handedness: -1 the engine's UV sphere convention).
     auto carrier = [&](float handedness) {
         // The thin point-light fixture uses single-sided quads (generatePlane lies in XZ with normal +Y; the
@@ -1106,7 +1069,7 @@ void MaterialValidation::update(float, ECS& ecs) {
         m.extension = std::move(d);
     };
     // Odd events: the feature sphere becomes active (ior 1.33), even events neutral again.
-    const bool strong = spec(scenario_).strongEdit, odd = event % 2 == 1;
+    const bool strong = spec_.strongEdit, odd = event % 2 == 1;
     edited(toggleFeatureSphere(), [&](SpecularBlock& b) { b.ior = strong ? (odd ? 2.4f : 1.5f) : (odd ? 1.33f : 1.5f); });
     // The parameter sphere alternates its weight 0.5 / 0.6 (a record rewrite without a bit change).
     edited(toggleParameterSphere(), [&](SpecularBlock& b) {
@@ -1118,7 +1081,7 @@ void MaterialValidation::update(float, ECS& ecs) {
 CameraSetup MaterialValidation::getDefaultCamera() const {
     // 16:9 frame, 60 degree vertical field of view (engine default): the
     // distance keeps the whole grid plus a margin in view.
-    const auto& s = spec(scenario_);
+    const auto& s = spec_;
     const float centreY = 0.5f * Spacing * float(s.metallic.size() - 1);
     const float distance = s.cameraDistance > 0.0f ? s.cameraDistance : (s.roughness.size() > 2 ? 5.5f : 4.0f);
     return {{0.0f, centreY, distance}, {0.0f, centreY, 0.0f}, distance, false};

@@ -105,16 +105,16 @@ std::vector<std::string> openGhostCommand(const std::string& scenario, const std
 
 TEST_CASE("F16 18c OG1: the open ghost scenes are the ghost rig without the room, the pane above the camera's near field") {
     using Bench = TransmissiveShadowValidation;
-    REQUIRE(Bench::openGhostScenarios().size() == 2u);
-    CHECK(Bench::openGhostScenarios()[0] == "blend-ghost-open");
-    CHECK(Bench::openGhostScenarios()[1] == "blend-ghost-open-none");
-    for (const std::string_view name : Bench::openGhostScenarios()) {
+    REQUIRE(Bench::scenarios(ShadowSuite::OpenGhost).size() == 2u);
+    CHECK(Bench::scenarios(ShadowSuite::OpenGhost)[0] == "blend-ghost-open");
+    CHECK(Bench::scenarios(ShadowSuite::OpenGhost)[1] == "blend-ghost-open-none");
+    for (const std::string_view name : Bench::scenarios(ShadowSuite::OpenGhost)) {
         CHECK(Bench::validScenario(name));
-        for (const std::string_view other : Bench::blendedScenarios()) CHECK(name != other);
+        for (const std::string_view other : Bench::scenarios(ShadowSuite::Blended)) CHECK(name != other);
         for (const std::string_view other : Bench::scenarios()) CHECK(name != other);
     }
     // The earlier lists are untouched (the pinned sizes of tests/test_rt_blend.cpp and the planar keys' five names).
-    CHECK(Bench::blendedScenarios().size() == 4u);
+    CHECK(Bench::scenarios(ShadowSuite::Blended).size() == 4u);
     CHECK(Bench::scenarios().size() == 5u);
     const ShadowScenarioSpec& pane = Bench::spec("blend-ghost-open");
     const ShadowScenarioSpec& none = Bench::spec("blend-ghost-open-none");

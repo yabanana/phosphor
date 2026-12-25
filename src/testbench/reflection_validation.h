@@ -11,9 +11,9 @@ namespace phosphor {
 // independent reference does not silently change ray-role semantics.
 class ReflectionValidation final : public TestBench {
 public:
-    explicit ReflectionValidation(std::string scenario);
+    explicit ReflectionValidation(std::string_view scenario);
     static bool validScenario(std::string_view);
-    static std::span<const std::string_view> scenarios();
+    static std::vector<std::string_view> scenarios();
     void setup(ECS&,GpuScene&,TextureManager&) override;
     void update(float dt,ECS&) override;
     const char* getName()const override{return name_.c_str();}
@@ -26,7 +26,7 @@ public:
     EntityID sun()const{return sun_;}
     EntityID occluder()const{return occluder_;}
     double elapsedSeconds()const{return time_;}
-    bool aoTemporalControl()const{return scenario_=="ao-temporal-wall";}
+    bool aoTemporalControl()const;
     u64 aoTemporalOrdinal()const{return positiveUpdates_?positiveUpdates_-1:0;}
     float aoTemporalWallX()const{return aoTemporalOrdinal()<AOWallStep?.8f:8.f;}
     static constexpr u64 AOWallStep=32;
@@ -35,7 +35,32 @@ public:
     static constexpr float MirrorPlaneZ=0.0f;
     static constexpr double LightStepSeconds=2.0,CameraCutSeconds=4.0,ScriptPeriodSeconds=8.0;
 private:
-    std::string scenario_,name_;
+    struct Builder; // the scene under construction and its meshes
+    struct Scene;   // a scenario: its name, builder, camera and motion
+    static std::span<const Scene> scenes();
+    static const Scene& sceneNamed(std::string_view name);
+
+    void mirrorAndEmitter(const Builder&,bool staticEmitter);
+    void mirrorRoom(const Builder&);
+    void roughnessRow(const Builder&);
+    void aoCavity(const Builder&);
+    void probeParallax(const Builder&);
+    void movingLight(const Builder&);
+    void disocclusion(const Builder&);
+    void wideEmission(const Builder&);
+    void aoTemporalWall(const Builder&);
+    void specularEnvironment(const Builder&);
+    void fogDepths(const Builder&);
+    void roughEmitter(const Builder&);
+    void probeBox(const Builder&);
+    void coatEmitter(const Builder&);
+
+    void stepWall(ECS&);
+    void moveLight(ECS&);
+    void moveOccluder(ECS&);
+
+    const Scene& scene_;
+    std::string name_;
     std::vector<EntityID> roughness_;
     EntityID mirror_=INVALID_ENTITY,panel_=INVALID_ENTITY,sun_=INVALID_ENTITY,occluder_=INVALID_ENTITY;
     double time_=0;u32 lightStep_=0;u64 positiveUpdates_=0;

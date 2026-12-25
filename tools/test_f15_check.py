@@ -1060,25 +1060,16 @@ class RunnerLogic(unittest.TestCase):
                              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")  # FIPS 180-2 vector
 
     def test_scenario_names_match_the_bench(self):
-        source = (HERE.parent / "src" / "testbench" / "material_validation.cpp").read_text()
-        import re
-        block = source[source.index("kScenarios{"):source.index("};", source.index("kScenarios{"))]
+        # the committed manifests are the lists of the bench classes (tests/test_material_classes.cpp)
+        names = {scene["name"].partition(":")[2] for family in ("material", "transmission", "shadow")
+                 for scene in json.loads((HERE.parent / "shaders" / "material_classes" / f"{family}.json").read_text())["scenes"]}
+        names.add("coverage-shadow-panes-sun")  # the only blended-instance rig with a reference key
         # the two clip fixtures of ticket 08 belong to tools/f15_clip_check.py, not to this reference runner
         # ticket 19: the GI back-lookup fixture belongs to tools/f15_thin_gi_back_check.py (it needs DDGI; the runner captures with --gi off)
         clip_only = {"specular-grid-edit", "specular-grid-rough", "subsurface-thin-gi-back"}
         # F15 closure (tickets 09, 12): cost twins and the coat-only fixture have no reference and no gate (tools/f15_costs.py, tools/f15_unlit_lights_check.py)
         clip_only |= {"iridescence-cost-nofilm", "iridescence-cost-lights8", "iridescence-cost-nofilm-lights8", "clearcoat-grid-coat-only-sun", "lobe-guide-coplanar"}
-        # ticket 13: the transmission scenarios are the separate bench class TransmissionValidation
-        transmission = (HERE.parent / "src" / "testbench" / "transmission_validation.cpp").read_text()
-        names = transmission[transmission.index("kAll{"):transmission.index("};", transmission.index("kAll{"))]
-        # tickets 14/15: the transmissive-shadow scenarios are the separate bench class TransmissiveShadowValidation
-        shadow = (HERE.parent / "src" / "testbench" / "transmissive_shadow_validation.cpp").read_text()
-        shadow_names = shadow[shadow.index("kAll{"):shadow.index("};", shadow.index("kAll{"))]
-        # F16 ticket 18a: the blended rigs are blendedScenarios() (kBlended); only coverage-shadow-panes-sun has a reference key (brief 18a1 R5)
-        blended = shadow[shadow.index("kBlended{"):shadow.index("};", shadow.index("kBlended{"))]
-        shadow_names += " " + " ".join(f'"{n}"' for n in re.findall(r'"([a-z0-9-]+)"', blended) if n == "coverage-shadow-panes-sun")
-        self.assertEqual(sorted((set(re.findall(r'"([a-z0-9-]+)"', block)) - clip_only) | set(re.findall(r'"([a-z0-9-]+)"', names)) |
-                                set(re.findall(r'"([a-z0-9-]+)"', shadow_names))),
+        self.assertEqual(sorted(names - clip_only),
                          sorted({check.bench_scenario(name) for name in check.SCENARIOS if check.SCENARIOS[name]["kind"] not in check.LAYER_KINDS}))
 
     def test_layer_keys_use_terrain_scenarios_the_cpp_test_parses(self):

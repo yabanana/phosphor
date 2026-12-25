@@ -231,6 +231,46 @@
             "clearcoat"
           ],
           "mask": 2,
+          "materials": 25
+        }
+      ],
+      "family": "material",
+      "name": "material:clearcoat-grid-coat-only-sun",
+      "union": 2,
+      "volumetric": false
+    },
+    {
+      "classes": [
+        {
+          "lobes": [],
+          "mask": 0,
+          "materials": 1
+        },
+        {
+          "lobes": [
+            "clearcoat"
+          ],
+          "mask": 2,
+          "materials": 1
+        }
+      ],
+      "family": "material",
+      "name": "material:lobe-guide-coplanar",
+      "union": 2,
+      "volumetric": false
+    },
+    {
+      "classes": [
+        {
+          "lobes": [],
+          "mask": 0,
+          "materials": 13
+        },
+        {
+          "lobes": [
+            "clearcoat"
+          ],
+          "mask": 2,
           "materials": 20
         },
         {
@@ -427,6 +467,26 @@
         }
       ],
       "family": "material",
+      "name": "material:sheen-probe-env",
+      "union": 4,
+      "volumetric": false
+    },
+    {
+      "classes": [
+        {
+          "lobes": [],
+          "mask": 0,
+          "materials": 11
+        },
+        {
+          "lobes": [
+            "sheen"
+          ],
+          "mask": 4,
+          "materials": 15
+        }
+      ],
+      "family": "material",
       "name": "material:sheen-grid-env",
       "union": 4,
       "volumetric": false
@@ -488,6 +548,46 @@
       ],
       "family": "material",
       "name": "material:aniso-grid-sun",
+      "union": 8,
+      "volumetric": false
+    },
+    {
+      "classes": [
+        {
+          "lobes": [],
+          "mask": 0,
+          "materials": 15
+        },
+        {
+          "lobes": [
+            "anisotropy"
+          ],
+          "mask": 8,
+          "materials": 16
+        }
+      ],
+      "family": "material",
+      "name": "material:aniso-bent-env",
+      "union": 8,
+      "volumetric": false
+    },
+    {
+      "classes": [
+        {
+          "lobes": [],
+          "mask": 0,
+          "materials": 15
+        },
+        {
+          "lobes": [
+            "anisotropy"
+          ],
+          "mask": 8,
+          "materials": 16
+        }
+      ],
+      "family": "material",
+      "name": "material:aniso-narrow-sun",
       "union": 8,
       "volumetric": false
     },
@@ -687,6 +787,66 @@
         }
       ],
       "family": "material",
+      "name": "material:iridescence-cost-nofilm",
+      "union": 16,
+      "volumetric": false
+    },
+    {
+      "classes": [
+        {
+          "lobes": [],
+          "mask": 0,
+          "materials": 10
+        },
+        {
+          "lobes": [
+            "iridescence"
+          ],
+          "mask": 16,
+          "materials": 36
+        }
+      ],
+      "family": "material",
+      "name": "material:iridescence-cost-lights8",
+      "union": 16,
+      "volumetric": false
+    },
+    {
+      "classes": [
+        {
+          "lobes": [],
+          "mask": 0,
+          "materials": 10
+        },
+        {
+          "lobes": [
+            "iridescence"
+          ],
+          "mask": 16,
+          "materials": 36
+        }
+      ],
+      "family": "material",
+      "name": "material:iridescence-cost-nofilm-lights8",
+      "union": 16,
+      "volumetric": false
+    },
+    {
+      "classes": [
+        {
+          "lobes": [],
+          "mask": 0,
+          "materials": 10
+        },
+        {
+          "lobes": [
+            "iridescence"
+          ],
+          "mask": 16,
+          "materials": 36
+        }
+      ],
+      "family": "material",
       "name": "material:furnace-iridescence",
       "union": 16,
       "volumetric": false
@@ -796,6 +956,26 @@
         {
           "lobes": [],
           "mask": 0,
+          "materials": 4
+        },
+        {
+          "lobes": [
+            "subsurface"
+          ],
+          "mask": 128,
+          "materials": 3
+        }
+      ],
+      "family": "material",
+      "name": "material:subsurface-thin-gi-back",
+      "union": 128,
+      "volumetric": false
+    },
+    {
+      "classes": [
+        {
+          "lobes": [],
+          "mask": 0,
           "materials": 5
         },
         {
@@ -866,27 +1046,6 @@
       "name": "material:subsurface-volumetric-subpixel-off",
       "union": 0,
       "volumetric": false
-    },
-    {
-      "classes": [
-        {
-          "lobes": [],
-          "mask": 0,
-          "materials": 2
-        },
-        {
-          "lobes": [
-            "volume",
-            "subsurface"
-          ],
-          "mask": 192,
-          "materials": 4
-        }
-      ],
-      "family": "material",
-      "name": "material:subsurface-volumetric-backlit",
-      "union": 192,
-      "volumetric": true
     },
     {
       "classes": [
@@ -995,6 +1154,27 @@
       ],
       "family": "material",
       "name": "material:subsurface-volumetric-point",
+      "union": 192,
+      "volumetric": true
+    },
+    {
+      "classes": [
+        {
+          "lobes": [],
+          "mask": 0,
+          "materials": 2
+        },
+        {
+          "lobes": [
+            "volume",
+            "subsurface"
+          ],
+          "mask": 192,
+          "materials": 4
+        }
+      ],
+      "family": "material",
+      "name": "material:subsurface-volumetric-backlit",
       "union": 192,
       "volumetric": true
     },
@@ -1164,6 +1344,78 @@
       "family": "material",
       "name": "material:combo-aniso-sheen-env",
       "union": 12,
+      "volumetric": false
+    },
+    {
+      "classes": [
+        {
+          "lobes": [],
+          "mask": 0,
+          "materials": 2
+        },
+        {
+          "lobes": [
+            "anisotropy"
+          ],
+          "mask": 8,
+          "materials": 2
+        },
+        {
+          "lobes": [
+            "clearcoat",
+            "anisotropy"
+          ],
+          "mask": 10,
+          "materials": 2
+        },
+        {
+          "lobes": [
+            "sheen",
+            "anisotropy"
+          ],
+          "mask": 12,
+          "materials": 2
+        }
+      ],
+      "family": "material",
+      "name": "material:combo-aniso-panel-sun",
+      "union": 14,
+      "volumetric": false
+    },
+    {
+      "classes": [
+        {
+          "lobes": [],
+          "mask": 0,
+          "materials": 2
+        },
+        {
+          "lobes": [
+            "anisotropy"
+          ],
+          "mask": 8,
+          "materials": 2
+        },
+        {
+          "lobes": [
+            "clearcoat",
+            "anisotropy"
+          ],
+          "mask": 10,
+          "materials": 2
+        },
+        {
+          "lobes": [
+            "sheen",
+            "anisotropy"
+          ],
+          "mask": 12,
+          "materials": 2
+        }
+      ],
+      "family": "material",
+      "name": "material:combo-aniso-panel-env",
+      "union": 14,
       "volumetric": false
     },
     {
@@ -1512,6 +1764,96 @@
         {
           "lobes": [
             "specular_ior",
+            "subsurface"
+          ],
+          "mask": 129,
+          "materials": 2
+        },
+        {
+          "lobes": [
+            "sheen",
+            "subsurface"
+          ],
+          "mask": 132,
+          "materials": 2
+        },
+        {
+          "lobes": [
+            "anisotropy",
+            "subsurface"
+          ],
+          "mask": 136,
+          "materials": 2
+        },
+        {
+          "lobes": [
+            "iridescence",
+            "subsurface"
+          ],
+          "mask": 144,
+          "materials": 4
+        }
+      ],
+      "family": "material",
+      "name": "material:combo-thin-lobes-sun",
+      "union": 157,
+      "volumetric": false
+    },
+    {
+      "classes": [
+        {
+          "lobes": [],
+          "mask": 0,
+          "materials": 3
+        },
+        {
+          "lobes": [
+            "specular_ior",
+            "subsurface"
+          ],
+          "mask": 129,
+          "materials": 2
+        },
+        {
+          "lobes": [
+            "sheen",
+            "subsurface"
+          ],
+          "mask": 132,
+          "materials": 2
+        },
+        {
+          "lobes": [
+            "anisotropy",
+            "subsurface"
+          ],
+          "mask": 136,
+          "materials": 2
+        },
+        {
+          "lobes": [
+            "iridescence",
+            "subsurface"
+          ],
+          "mask": 144,
+          "materials": 4
+        }
+      ],
+      "family": "material",
+      "name": "material:combo-thin-lobes-env",
+      "union": 157,
+      "volumetric": false
+    },
+    {
+      "classes": [
+        {
+          "lobes": [],
+          "mask": 0,
+          "materials": 3
+        },
+        {
+          "lobes": [
+            "specular_ior",
             "clearcoat",
             "sheen"
           ],
@@ -1660,126 +2002,6 @@
       "family": "material",
       "name": "material:furnace-combinations",
       "union": 159,
-      "volumetric": false
-    },
-    {
-      "classes": [
-        {
-          "lobes": [],
-          "mask": 0,
-          "materials": 4
-        },
-        {
-          "lobes": [
-            "subsurface"
-          ],
-          "mask": 128,
-          "materials": 3
-        }
-      ],
-      "family": "material",
-      "name": "material:subsurface-thin-gi-back",
-      "union": 128,
-      "volumetric": false
-    },
-    {
-      "classes": [
-        {
-          "lobes": [],
-          "mask": 0,
-          "materials": 10
-        },
-        {
-          "lobes": [
-            "iridescence"
-          ],
-          "mask": 16,
-          "materials": 36
-        }
-      ],
-      "family": "material",
-      "name": "material:iridescence-cost-nofilm",
-      "union": 16,
-      "volumetric": false
-    },
-    {
-      "classes": [
-        {
-          "lobes": [],
-          "mask": 0,
-          "materials": 10
-        },
-        {
-          "lobes": [
-            "iridescence"
-          ],
-          "mask": 16,
-          "materials": 36
-        }
-      ],
-      "family": "material",
-      "name": "material:iridescence-cost-lights8",
-      "union": 16,
-      "volumetric": false
-    },
-    {
-      "classes": [
-        {
-          "lobes": [],
-          "mask": 0,
-          "materials": 10
-        },
-        {
-          "lobes": [
-            "iridescence"
-          ],
-          "mask": 16,
-          "materials": 36
-        }
-      ],
-      "family": "material",
-      "name": "material:iridescence-cost-nofilm-lights8",
-      "union": 16,
-      "volumetric": false
-    },
-    {
-      "classes": [
-        {
-          "lobes": [],
-          "mask": 0,
-          "materials": 13
-        },
-        {
-          "lobes": [
-            "clearcoat"
-          ],
-          "mask": 2,
-          "materials": 25
-        }
-      ],
-      "family": "material",
-      "name": "material:clearcoat-grid-coat-only-sun",
-      "union": 2,
-      "volumetric": false
-    },
-    {
-      "classes": [
-        {
-          "lobes": [],
-          "mask": 0,
-          "materials": 1
-        },
-        {
-          "lobes": [
-            "clearcoat"
-          ],
-          "mask": 2,
-          "materials": 1
-        }
-      ],
-      "family": "material",
-      "name": "material:lobe-guide-coplanar",
-      "union": 2,
       "volumetric": false
     },
     {
@@ -1980,228 +2202,6 @@
       "family": "material",
       "name": "material:texture-thin-env-resolve",
       "union": 128,
-      "volumetric": false
-    },
-    {
-      "classes": [
-        {
-          "lobes": [],
-          "mask": 0,
-          "materials": 2
-        },
-        {
-          "lobes": [
-            "anisotropy"
-          ],
-          "mask": 8,
-          "materials": 2
-        },
-        {
-          "lobes": [
-            "clearcoat",
-            "anisotropy"
-          ],
-          "mask": 10,
-          "materials": 2
-        },
-        {
-          "lobes": [
-            "sheen",
-            "anisotropy"
-          ],
-          "mask": 12,
-          "materials": 2
-        }
-      ],
-      "family": "material",
-      "name": "material:combo-aniso-panel-sun",
-      "union": 14,
-      "volumetric": false
-    },
-    {
-      "classes": [
-        {
-          "lobes": [],
-          "mask": 0,
-          "materials": 2
-        },
-        {
-          "lobes": [
-            "anisotropy"
-          ],
-          "mask": 8,
-          "materials": 2
-        },
-        {
-          "lobes": [
-            "clearcoat",
-            "anisotropy"
-          ],
-          "mask": 10,
-          "materials": 2
-        },
-        {
-          "lobes": [
-            "sheen",
-            "anisotropy"
-          ],
-          "mask": 12,
-          "materials": 2
-        }
-      ],
-      "family": "material",
-      "name": "material:combo-aniso-panel-env",
-      "union": 14,
-      "volumetric": false
-    },
-    {
-      "classes": [
-        {
-          "lobes": [],
-          "mask": 0,
-          "materials": 15
-        },
-        {
-          "lobes": [
-            "anisotropy"
-          ],
-          "mask": 8,
-          "materials": 16
-        }
-      ],
-      "family": "material",
-      "name": "material:aniso-narrow-sun",
-      "union": 8,
-      "volumetric": false
-    },
-    {
-      "classes": [
-        {
-          "lobes": [],
-          "mask": 0,
-          "materials": 11
-        },
-        {
-          "lobes": [
-            "sheen"
-          ],
-          "mask": 4,
-          "materials": 15
-        }
-      ],
-      "family": "material",
-      "name": "material:sheen-probe-env",
-      "union": 4,
-      "volumetric": false
-    },
-    {
-      "classes": [
-        {
-          "lobes": [],
-          "mask": 0,
-          "materials": 3
-        },
-        {
-          "lobes": [
-            "specular_ior",
-            "subsurface"
-          ],
-          "mask": 129,
-          "materials": 2
-        },
-        {
-          "lobes": [
-            "sheen",
-            "subsurface"
-          ],
-          "mask": 132,
-          "materials": 2
-        },
-        {
-          "lobes": [
-            "anisotropy",
-            "subsurface"
-          ],
-          "mask": 136,
-          "materials": 2
-        },
-        {
-          "lobes": [
-            "iridescence",
-            "subsurface"
-          ],
-          "mask": 144,
-          "materials": 4
-        }
-      ],
-      "family": "material",
-      "name": "material:combo-thin-lobes-sun",
-      "union": 157,
-      "volumetric": false
-    },
-    {
-      "classes": [
-        {
-          "lobes": [],
-          "mask": 0,
-          "materials": 3
-        },
-        {
-          "lobes": [
-            "specular_ior",
-            "subsurface"
-          ],
-          "mask": 129,
-          "materials": 2
-        },
-        {
-          "lobes": [
-            "sheen",
-            "subsurface"
-          ],
-          "mask": 132,
-          "materials": 2
-        },
-        {
-          "lobes": [
-            "anisotropy",
-            "subsurface"
-          ],
-          "mask": 136,
-          "materials": 2
-        },
-        {
-          "lobes": [
-            "iridescence",
-            "subsurface"
-          ],
-          "mask": 144,
-          "materials": 4
-        }
-      ],
-      "family": "material",
-      "name": "material:combo-thin-lobes-env",
-      "union": 157,
-      "volumetric": false
-    },
-    {
-      "classes": [
-        {
-          "lobes": [],
-          "mask": 0,
-          "materials": 15
-        },
-        {
-          "lobes": [
-            "anisotropy"
-          ],
-          "mask": 8,
-          "materials": 16
-        }
-      ],
-      "family": "material",
-      "name": "material:aniso-bent-env",
-      "union": 8,
       "volumetric": false
     }
   ],

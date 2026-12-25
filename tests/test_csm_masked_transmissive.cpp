@@ -226,9 +226,9 @@ void expectIdentityClass(const std::span<const std::string_view>& names) {
 
 TEST_CASE("F16 44a: the F15 transmissive-shadow and glass-receiver rigs have no masked transmissive slot") {
     expectIdentityClass<TransmissiveShadowValidation>(TransmissiveShadowValidation::scenarios());
-    expectIdentityClass<TransmissiveShadowValidation>(TransmissiveShadowValidation::indirectScenarios());
-    expectIdentityClass<TransmissiveShadowValidation>(TransmissiveShadowValidation::blendedScenarios());
-    expectIdentityClass<TransmissiveShadowValidation>(TransmissiveShadowValidation::openGhostScenarios()); // F16 closure (D12): the open-ghost pair
+    expectIdentityClass<TransmissiveShadowValidation>(TransmissiveShadowValidation::scenarios(ShadowSuite::Indirect));
+    expectIdentityClass<TransmissiveShadowValidation>(TransmissiveShadowValidation::scenarios(ShadowSuite::Blended));
+    expectIdentityClass<TransmissiveShadowValidation>(TransmissiveShadowValidation::scenarios(ShadowSuite::OpenGhost)); // F16 closure (D12): the open-ghost pair
     expectIdentityClass<GlassReceiverValidation>(GlassReceiverValidation::scenarios());
 }
 

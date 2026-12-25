@@ -2,7 +2,9 @@
 
 #include "testbench/testbench.h"
 #include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace phosphor {
 // F10/F12 analytic scene corpus. SOURCE ONLY / NON VERIFIED: these are test
@@ -12,9 +14,9 @@ namespace phosphor {
 // Root registers this subclass for --lighting-scene SCENARIO with bench6.
 class LightingValidation final : public TestBench {
 public:
-    explicit LightingValidation(std::string scenario);
+    explicit LightingValidation(std::string_view scenario);
     [[nodiscard]] static bool validScenario(std::string_view scenario);
-    [[nodiscard]] static std::span<const std::string_view> scenarios();
+    [[nodiscard]] static std::vector<std::string_view> scenarios();
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
     void update(float dt, ECS&) override;
@@ -23,7 +25,6 @@ public:
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
     bool scriptedCamera(double time, glm::vec3& position, glm::vec3& target, bool& cut) const override;
 
-    [[nodiscard]] std::string_view scenario() const { return scenario_; }
     [[nodiscard]] double elapsedSeconds() const { return time_; }
     [[nodiscard]] EntityID emissivePanel() const { return panel_; }
     [[nodiscard]] EntityID sun() const { return sun_; }
@@ -45,18 +46,39 @@ public:
 
 private:
     struct Builder; // the scene under construction and its two meshes
-    void room(const Builder&);
-    void exterior(const Builder&);
-    void motionRest(const Builder&);
-    void polarPanel(const Builder&);
+    struct Scene;   // a scenario: its name, builder, camera and motion
+    static std::span<const Scene> scenes();
+    static const Scene& sceneNamed(std::string_view name);
 
-    std::string scenario_, name_;
+    void cornell(const Builder&);
+    void thinWalls(const Builder&);
+    void movablePanel(const Builder&);
+    void disocclusion(const Builder&);
+    void polarPanel(const Builder&, const glm::quat& turn);
+    void polarPanelZ(const Builder&);
+    void polarPanelX(const Builder&);
+    void motionRest(const Builder&);
+    void offscreenCaster(const Builder&);
+    void shadowPenumbra(const Builder&);
+    void alphaMipShadow(const Builder&);
+    void shadowBias(const Builder&);
+    void sunlitBoxes(const Builder&);
+
+    float phase() const;
+    void stepEmission(ECS&);
+    void moveSun(ECS&);
+    void movePanel(ECS&);
+    void moveRestingBox(ECS&);
+    void moveOccluder(ECS&);
+
+    const Scene& scene_;
+    std::string name_;
     EntityID panel_ = INVALID_ENTITY, sun_ = INVALID_ENTITY, mover_ = INVALID_ENTITY;
     EntityID alphaReceiver_ = INVALID_ENTITY;
     EntityID thinWall_ = INVALID_ENTITY, embeddedSolid_ = INVALID_ENTITY;
     double time_ = 0;
     mutable u32 cameraSegment_ = ~0u;
-    u32 positiveStepUpdates_ = 0;
+    u64 positiveStepUpdates_ = 0;
 };
 
 } // namespace phosphor

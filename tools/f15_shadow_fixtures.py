@@ -72,7 +72,7 @@ SCENARIOS = {
         sun=(to_sun(25.0), 3.0), points=[]),
 }
 
-# F16 ticket 18a (brief 18a1): the coverage rigs of TransmissiveShadowValidation::blendedScenarios() (bench :227-250).
+# F16 ticket 18a (brief 18a1): the coverage rigs of TransmissiveShadowValidation (ShadowSuite::Blended).
 CHECKER_SIDE, CHECKER_CELL, CHECKER_ALPHA_LOW, CHECKER_ALPHA_HIGH = 64, 8, 51, 204  # TransmissiveShadowValidation::Checker*, transmissive_shadow_validation.h:100-101
 CHECKER_TEXTURE_ID = 1  # any id the materials reference; the engine's index is not pinned
 COVERAGE_CAMERA = dict(elevation=35.0, distance=6.0, target=(0.0, 0.4, 0.0))

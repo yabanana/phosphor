@@ -12,7 +12,7 @@ so EVERY sun ray that can reach anything below it crosses the pane.  Light trans
 (direct, one bounce, any number of bounces) is the radiance of the SAME scene without the pane times the pane's transmittance T, per channel,
 T_c = (1 - F_Schlick(cos 30 degrees, f0 = 0.04)) x tint_c  (the thin pane has ONE Fresnel surface, ticket 14).  The pane lies outside the
 probe grid (the fixture pins the grid to y < 8 m), where the atlas lookup is 0, so it adds no bounce of its own (ray length 100 m: the sun
-shadow ray of a secondary hit reaches it).  Scenes (bench class TransmissiveShadowValidation::indirectScenarios, `-open` = no pane):
+shadow ray of a secondary hit reaches it).  Scenes (bench class TransmissiveShadowValidation, ShadowSuite::Indirect, `-open` = no pane):
   gi        a 1 m opaque cube on the floor; the camera sees its +Z face, which the sun (from -Z, 30 degrees from the vertical) never reaches:
             the face is lit by the floor's bounce ONLY.  Region = the inner 60 % of the face.  Modes: ddgi, cache, restir (GI = the site).
   refl      a polished metal wall (roughness 0.02, base 1, metallic 1) at z = -1.5 facing +Z, the sun behind it: the camera sees the sunlit

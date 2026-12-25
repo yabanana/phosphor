@@ -260,7 +260,7 @@ TEST_CASE("F15.3 tickets 14/15: the camera sees the floor shadows and never the 
 }
 
 TEST_CASE("F15.1 ticket 14 round 3: the indirect-light fixtures (tools/f15_gi_glass_shadow_check.py) are valid, outside the planar list, and geometrically closed") {
-    const auto names = TransmissiveShadowValidation::indirectScenarios();
+    const auto names = TransmissiveShadowValidation::scenarios(ShadowSuite::Indirect);
     REQUIRE(names.size() == 6);
     std::string runner;
     {

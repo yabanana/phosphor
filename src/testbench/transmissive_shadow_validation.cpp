@@ -3,7 +3,6 @@
 #include "scene/scene_builder.h"
 #include "testbench/sun.h"
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <memory>
 #include <stdexcept>
@@ -11,16 +10,6 @@
 
 namespace phosphor {
 namespace {
-// The names are mirrored by tools/f15_check.py SCENARIOS (tests/test_transmissive_shadow_validation.cpp compares both).
-// transmissive-shadow-curved (the last) is the report-only curved-glass case.
-constexpr std::array<std::string_view, 5> kAll{"transmissive-shadow-pane-sun", "transmissive-shadow-water-sun", "transmissive-shadow-volume-pane",
-                                               "transmissive-shadow-point", "transmissive-shadow-curved"};
-constexpr std::array<std::string_view, 6> kIndirect{"transmissive-shadow-gi-pane", "transmissive-shadow-gi-open", "transmissive-shadow-refl-pane",
-                                                    "transmissive-shadow-refl-open", "transmissive-shadow-sss-pane", "transmissive-shadow-sss-open"};
-// F16 ticket 18a: the rigs of the ray rules of blended instances (not in kAll: the planar keys keep their five names).
-constexpr std::array<std::string_view, 4> kBlended{"coverage-shadow-panes-sun", "coverage-shadow-opaque-twin", "blend-ghost", "blend-ghost-none"};
-// F16 closure round (decision D12, coverage gap): the ghost rig without a room, so the F14 clock sun reaches the froxels the pane could shadow.
-constexpr std::array<std::string_view, 2> kOpenGhost{"blend-ghost-open", "blend-ghost-open-none"};
 
 // A horizontal thin-walled pane (one quad facing +Y, double sided: it is seen from below by the shadow rays).
 ShadowCaster thinPane(float x, float side, glm::vec3 tint) {
@@ -174,6 +163,7 @@ std::vector<ShadowScenarioSpec> specs() {
     for (const bool refl : {false, true}) {
         for (const bool withPane : {true, false}) {
             ShadowScenarioSpec s;
+            s.suite = ShadowSuite::Indirect;
             s.name = refl ? (withPane ? "transmissive-shadow-refl-pane" : "transmissive-shadow-refl-open")
                           : (withPane ? "transmissive-shadow-gi-pane" : "transmissive-shadow-gi-open");
             if (withPane) s.casters.push_back(hugePane(green2, 30.0f));
@@ -198,6 +188,7 @@ std::vector<ShadowScenarioSpec> specs() {
     //    (towards the camera) so the camera sees the lit side; the same pane as above.
     for (const bool withPane : {true, false}) {
         ShadowScenarioSpec s;
+        s.suite = ShadowSuite::Indirect;
         s.name = withPane ? "transmissive-shadow-sss-pane" : "transmissive-shadow-sss-open";
         if (withPane) s.casters.push_back(hugePane(green2, 30.0f, -1.0f));
         ShadowCaster ball = glassSphere(0.0f, TransmissionValidation::SphereRadius, 1.5f);
@@ -217,6 +208,7 @@ std::vector<ShadowScenarioSpec> specs() {
     //    (0.2 / 0.8) under the sun; coverage-shadow-opaque-twin: the alpha-1 pane (index 3) authored opaque.
     for (const bool twin : {false, true}) {
         ShadowScenarioSpec s;
+        s.suite = ShadowSuite::Blended;
         s.name = twin ? "coverage-shadow-opaque-twin" : "coverage-shadow-panes-sun";
         s.casters = {blendPane(-3.2f, 0.25f, false), blendPane(-1.6f, 0.5f, false), blendPane(0.0f, 0.75f, false), blendPane(1.6f, 1.0f, false),
                      blendPane(3.2f, 1.0f, true)};
@@ -240,6 +232,7 @@ std::vector<ShadowScenarioSpec> specs() {
     //    is the same room without the pane.
     for (const bool withPane : {true, false}) {
         ShadowScenarioSpec s;
+        s.suite = ShadowSuite::Blended;
         s.name = withPane ? "blend-ghost" : "blend-ghost-none";
         s.floorPlane = false;
         s.casters = TransmissiveShadowValidation::roomCasters();
@@ -276,6 +269,7 @@ std::vector<ShadowScenarioSpec> specs() {
     //     blend-ghost-open-none is the same scene without the pane.
     for (const bool withPane : {true, false}) {
         ShadowScenarioSpec s;
+        s.suite = ShadowSuite::OpenGhost;
         s.name = withPane ? "blend-ghost-open" : "blend-ghost-open-none";
         ShadowCaster sphere = opaqueSlab(0.0f, 0.0f, 1.0f, 1.0f);
         sphere.glass.shape = GlassObject::Shape::Sphere;
@@ -307,19 +301,17 @@ const std::vector<ShadowScenarioSpec>& table() {
 }
 } // namespace
 
-TransmissiveShadowValidation::TransmissiveShadowValidation(std::string scenario) : scenario_(std::move(scenario)) {
-    if (!validScenario(scenario_)) throw std::invalid_argument("Unknown transmissive shadow validation scenario: " + scenario_);
-    name_ = "Transmissive shadow validation: " + scenario_;
-}
+TransmissiveShadowValidation::TransmissiveShadowValidation(std::string_view scenario)
+    : spec_(spec(scenario)), name_("Transmissive shadow validation: " + std::string(scenario)) {}
 bool TransmissiveShadowValidation::validScenario(std::string_view scenario) {
-    return std::find(kAll.begin(), kAll.end(), scenario) != kAll.end() || std::find(kIndirect.begin(), kIndirect.end(), scenario) != kIndirect.end() ||
-           std::find(kBlended.begin(), kBlended.end(), scenario) != kBlended.end() ||
-           std::find(kOpenGhost.begin(), kOpenGhost.end(), scenario) != kOpenGhost.end();
+    return std::ranges::find(table(), scenario, &ShadowScenarioSpec::name) != table().end();
 }
-std::span<const std::string_view> TransmissiveShadowValidation::scenarios() { return kAll; }
-std::span<const std::string_view> TransmissiveShadowValidation::indirectScenarios() { return kIndirect; }
-std::span<const std::string_view> TransmissiveShadowValidation::blendedScenarios() { return kBlended; }
-std::span<const std::string_view> TransmissiveShadowValidation::openGhostScenarios() { return kOpenGhost; }
+std::vector<std::string_view> TransmissiveShadowValidation::scenarios(ShadowSuite suite) {
+    std::vector<std::string_view> names;
+    for (const auto& s : table())
+        if (s.suite == suite) names.push_back(s.name);
+    return names;
+}
 std::vector<ShadowCaster> TransmissiveShadowValidation::roomCasters() {
     // Interior x in [-2, 2], y in [0, 3], z in [-2, 2], walls 0.1 m, front open: floor, ceiling, back, left, right.
     return {roomBox({0.0f, -0.05f, -0.05f}, {4.2f, 0.1f, 4.1f}, {0.7f, 0.7f, 0.7f}), roomBox({0.0f, 3.05f, -0.05f}, {4.2f, 0.1f, 4.1f}, {0.7f, 0.7f, 0.7f}),
@@ -327,13 +319,13 @@ std::vector<ShadowCaster> TransmissiveShadowValidation::roomCasters() {
             roomBox({2.05f, 1.5f, 0.0f}, {0.1f, 3.0f, 4.0f}, {0.1f, 0.8f, 0.1f})};
 }
 const ShadowScenarioSpec& TransmissiveShadowValidation::spec(std::string_view scenario) {
-    for (const auto& s : table())
-        if (s.name == scenario) return s;
-    throw std::invalid_argument("Unknown transmissive shadow validation scenario: " + std::string(scenario));
+    const auto s = std::ranges::find(table(), scenario, &ShadowScenarioSpec::name);
+    if (s == table().end()) throw std::invalid_argument("Unknown transmissive shadow validation scenario: " + std::string(scenario));
+    return *s;
 }
 
 void TransmissiveShadowValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    const auto& s = spec(scenario_);
+    const auto& s = spec_;
     const MeshHandle sphereMesh = scene.uploadMesh(ProceduralMeshes::generateSphere(TransmissionValidation::SphereRadius, TransmissionValidation::SphereSlices,
                                                                                   TransmissionValidation::SphereStacks));
     const MeshHandle cubeMesh = scene.uploadMesh(ProceduralMeshes::generateCube(SlabHalfExtent));
@@ -418,7 +410,7 @@ void TransmissiveShadowValidation::setup(ECS& ecs, GpuScene& scene, TextureManag
 }
 
 CameraSetup TransmissiveShadowValidation::getDefaultCamera() const {
-    const auto& s = spec(scenario_);
+    const auto& s = spec_;
     const float elevation = glm::radians(s.cameraElevationDegrees);
     const glm::vec3 offset = s.cameraDistance * glm::vec3(0.0f, std::sin(elevation), std::cos(elevation));
     return {s.cameraTarget + offset, s.cameraTarget, s.cameraDistance, false};

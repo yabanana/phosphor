@@ -28,7 +28,7 @@ struct MaterialPointLight {
 };
 
 struct MaterialScenarioSpec {
-    std::string_view name;
+    std::string name;
     std::vector<float> roughness; // one grid column each (left to right)
     std::vector<float> metallic;  // one grid row each (bottom to top)
     glm::vec3 baseColor{1.0f};    // linear albedo
@@ -159,9 +159,10 @@ public:
     // is edited (a parameter change on one, a feature toggle on the other: a counted record rewrite,
     // never a reallocation); 0 = static scene.  The edit of event k is visible in the capture of frame
     // k * N - 1 (the update of frame f runs before frame f is rendered; frames count from 0).
-    explicit MaterialValidation(std::string scenario, u32 toggleEvery = 0);
+    // With `motion` the camera strafes +-1.5 m sideways looking at the scene target.
+    explicit MaterialValidation(std::string_view scenario, u32 toggleEvery = 0, bool motion = false);
     [[nodiscard]] static bool validScenario(std::string_view scenario);
-    [[nodiscard]] static std::span<const std::string_view> scenarios();
+    [[nodiscard]] static std::vector<std::string_view> scenarios();
     // Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static const MaterialScenarioSpec& spec(std::string_view scenario);
 
@@ -170,13 +171,10 @@ public:
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-material-validation-v2"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
-    /// F15.1 (ticket 17/18, walk clip): with `motion` the camera strafes +-1.5 m sideways looking at the scene target (--material-motion), never a camera cut.
     bool scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const override;
-    void setMotion(bool motion) { motion_ = motion; }
     /// F16 ticket 04: the specular-grid toggle raises the engine's toggle event (activation script, hitch analysis).
     bool takeToggleEvent() override { return std::exchange(toggleEvent_, false); }
 
-    [[nodiscard]] std::string_view scenario() const { return scenario_; }
     [[nodiscard]] std::span<const EntityID> spheres() const { return spheres_; } // row-major: row * columns + column
 
     // Probe spheres of the toggle test (row-major index): the neutral sphere whose feature bit flips
@@ -192,9 +190,10 @@ public:
     [[nodiscard]] static glm::vec3 sphereCenter(const MaterialScenarioSpec&, u32 column, u32 row);
 
 private:
-    std::string scenario_, name_;
-    bool motion_ = false;
-    u32 toggleEvery_ = 0, updates_ = 0;
+    const MaterialScenarioSpec& spec_;
+    std::string name_;
+    bool motion_;
+    u32 toggleEvery_, updates_ = 0;
     bool toggleEvent_ = false;
     std::vector<EntityID> spheres_;
 };
