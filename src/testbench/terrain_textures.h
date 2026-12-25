@@ -1,13 +1,13 @@
 #pragma once
 
-// F15.4 (ticket 23): the data of the procedural terrain patch fixture (testbench/terrain_fixture.h), portable and deterministic.
+// The data of the procedural terrain patch fixture (testbench/terrain_fixture.h), portable and deterministic.
 //
 //  * the heightfield of the patch (`heightAt`, metres) and the RGBA weight mask / cavity map derived from it (noise + height
 //    and slope rules; the seed is `kSeed`, no RNG state, every texel is a pure function of its coordinates),
 //  * the PROCEDURAL STAND-IN textures of the four layers (tileable value-noise images: colour, tangent-space normal from the
 //    height, roughness in the G channel like glTF metallicRoughness, occlusion, height),
 //  * the declared constants of the four layers shared with the CC0 sets: asset name, uv tiling (powers of two, so that the
-//    equivalence fixture can scale mesh uvs exactly), factors and the height-contrast amplitude.
+//    equivalence fixture can scale mesh uvs exactly) and the height-contrast amplitude.
 //
 // The CC0 ambientCG sets (Grass004, Rock030, Ground037, Snow006, 1K JPG; tools/fetch_terrain_materials.py) replace the stand-ins
 // through `--terrain-textures DIR` without any code change: the file names follow the ambientCG convention
@@ -38,9 +38,7 @@ struct LayerSpec {
     const char* name;      // layer material name
     const char* asset;     // ambientCG asset directory
     float uvScale;         // texture tiling over the patch (a power of two)
-    float roughness;       // factor on the roughness texture (G)
     float heightContrast;  // metres: amplitude of the height-contrast blend of this layer
-    float normalScale;
 };
 
 [[nodiscard]] const LayerSpec& layerSpec(u32 layer);

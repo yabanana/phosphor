@@ -1,4 +1,4 @@
-#include "scene/terrain_textures.h"
+#include "testbench/terrain_textures.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,10 +8,10 @@ namespace phosphor::terrain {
 namespace {
 
 constexpr std::array<LayerSpec, kLayerCount> kLayers{{
-    {"terrain_grass", "Grass004", 16.0f, 1.0f, 0.03f, 1.0f},
-    {"terrain_rock", "Rock030", 8.0f, 1.0f, 0.06f, 1.0f},
-    {"terrain_ground", "Ground037", 16.0f, 1.0f, 0.04f, 1.0f},
-    {"terrain_snow", "Snow006", 8.0f, 1.0f, 0.02f, 1.0f},
+    {"terrain_grass", "Grass004", 16.0f, 0.03f},
+    {"terrain_rock", "Rock030", 8.0f, 0.06f},
+    {"terrain_ground", "Ground037", 16.0f, 0.04f},
+    {"terrain_snow", "Snow006", 8.0f, 0.02f},
 }};
 
 // --- deterministic value noise -------------------------------------------------

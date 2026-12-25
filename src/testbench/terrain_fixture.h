@@ -12,9 +12,9 @@ namespace phosphor {
 
 // F15.4 (ticket 23) terrain patch fixture: the layered-material consumer (decision 12).  Bench 2 with
 // `--material-scenario terrain[/key=value...]` (optionally `--terrain-textures DIR`, the unpacked CC0 sets of
-// tools/fetch_terrain_materials.py; without it the deterministic procedural stand-ins of scene/terrain_textures.h).
+// tools/fetch_terrain_materials.py; without it the deterministic procedural stand-ins of testbench/terrain_textures.h).
 //
-// `terrain` is an 8 m heightfield patch (scene/terrain_textures.h: heightAt, 128 x 128 quads) whose one material carries a layer
+// `terrain` is an 8 m heightfield patch (testbench/terrain_textures.h: heightAt, 128 x 128 quads) whose one material carries a layer
 // stack: four layers (grass, rock, ground, snow: ordinary materials of the library with their own textures, tiled by a power-of-two
 // uvScale), the generated RGBA weight mask (slope / height / noise rules, seed declared in terrain_textures.h), the height
 // contrast of each layer (metres) and, on the stack's own description, a clearcoat "cavity coat" finish (R of the cavity map =

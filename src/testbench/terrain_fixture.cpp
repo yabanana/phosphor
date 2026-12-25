@@ -3,8 +3,8 @@
 #include "renderer/material_description.h"
 #include "renderer/scene_extract.h"
 #include "scene/scene_builder.h"
-#include "scene/terrain_textures.h"
 #include "testbench/sun.h"
+#include "testbench/terrain_textures.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -100,14 +100,10 @@ LayerTextures layerTextures(TextureManager& textures, u32 layer, const std::stri
     return t;
 }
 
-MaterialComponent layerComponent(u32 layer, const LayerTextures& t) {
-    const terrain::LayerSpec& spec = terrain::layerSpec(layer);
+MaterialComponent layerComponent(const LayerTextures& t) {
     MaterialComponent m;
-    m.baseColorFactor = glm::vec4(1.0f);
     m.metallicFactor = 0.0f;
-    m.roughnessFactor = spec.roughness;
-    m.normalScale = spec.normalScale;
-    m.occlusionStrength = 1.0f;
+    m.roughnessFactor = 1.0f; // the texture's
     m.baseColorTexIndex = t.color;
     m.normalTexIndex = t.normal;
     m.metallicRoughnessTexIndex = t.roughness; // grey: G = roughness, B ignored (metallic factor 0)
@@ -440,7 +436,7 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
     } else {
         for (u32 i = 0; i < terrain::kLayerCount; ++i) {
             layerTex.push_back(layerTextures(textures, i, texturesDir_));
-            layers.push_back(layerComponent(i, layerTex.back()));
+            layers.push_back(layerComponent(layerTex.back()));
         }
         if (o.layerBlocks) {
             using B = TerrainOptions::Block;

@@ -1,12 +1,12 @@
-// F15.4 (ticket 23): the terrain fixture and its procedural data (scene/terrain_textures.h, testbench/terrain_fixture.h).
+// F15.4 (ticket 23): the terrain fixture and its procedural data (testbench/terrain_textures.h, testbench/terrain_fixture.h).
 #include <doctest/doctest.h>
 #include "renderer/gpu_scene.h"
 #include "renderer/material_extension_pack.h"
 #include "renderer/scene_store.h"
 #include "scene/ecs.h"
-#include "scene/terrain_textures.h"
 #include "scene/texture_manager.h"
 #include "testbench/terrain_fixture.h"
+#include "testbench/terrain_textures.h"
 
 #include <array>
 #include <cmath>
