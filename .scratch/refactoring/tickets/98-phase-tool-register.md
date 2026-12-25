@@ -38,6 +38,11 @@ The owner decides once which unreached phase scripts leave the tree.
   - f12: `fixture_regions`, `gi_cost`, `grid_compare`, `oracle_compare`, `oracle_render`, `oracle_texture_check`, `oracle_validate`, `receiver_probe`, `recovery_compare`, `step_snapshot_check`, `thin_compare`, `thin_reference`;
   - f13: `ao_reference`, `sdk_channels_quality`;
   - f15: `coat_emitter_check`, `coat_only_check`, `encoding_check`, `layers_archive`, `layers_timing`, `lobe_guide_coplanar_check`, `module_ab`, `subsurface_emulation`.
+- Six more files (418 lines) fall outside that name pattern, and no build file, test or runbook reaches them:
+  - named nowhere: `restir_expiry_oracle.py`, `patches/f12-grid-counts-before-fit.patch`;
+  - named only in documents: `exact_module_archive.py` (F15 and F16 briefs), `harvest_lighting_pipelines.sh` (`docs/implementation/F10-F12-DELIVERY.md`), `harvest_f13_f14_pipelines.sh` (`HANDOFF.md`, ticket 53b), `stbn_consumer_check.py` (`docs/research/2026-10-07-stbn-consumer-spectrum.md`).
+- `layers_archive` in the list above has two users: `tools/f16_gpu_process_set.json` and `tools/test_gpu_lock_runners.py`. Deleting it changes both.
+- The two harvest scripts share their body and differ in the mode table, the scene and the merge options. If both stay, one script with two tables saves about 20 lines.
 - The search is by name: it can miss a composed name and can count a comment as a use.
 - Counterexample to deleting by count: `tools/phase_plan.py` is reached by no build file, but 91 other files cite it.
 - `test_f15_encoding_check.py` and `test_f15_chess_subsurface_reference.py` pass when run directly but are not registered.
@@ -52,7 +57,7 @@ One list, one decision, one commit. The coordinator recounts the list at the wor
 Rejected: a register file with a checker and three tests (the first version of this ticket). It adds a program and a table to maintain and changes no outcome while everything stays. Finding unreached scripts takes one search, which 99 can repeat.
 
 ## Removable
-At most 26 scripts and 3,947 lines. The real number depends on the owner.
+At most 32 files and 4,365 lines. The real number depends on the owner.
 
 ## Callers, dependencies, risks
 - 53b waits for "the register" of this ticket. It needs only the answer for the runner it names, and can carry it itself.
@@ -60,7 +65,7 @@ At most 26 scripts and 3,947 lines. The real number depends on the owner.
 - Risk: a script is run by hand by a person. Only the owner can say.
 
 ## Metrics
-- Initial: 26 unreached scripts, 2 unregistered tests that pass. Target: the number the owner decides; 0 unregistered tests of kept scripts that can run in the test environment.
+- Initial: 32 unreached files, 2 unregistered tests that pass. Target: the number the owner decides; 0 unregistered tests of kept scripts that can run in the test environment.
 
 ## Steps
 ### Step 1 — Register the tests of kept scripts
