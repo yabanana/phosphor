@@ -221,7 +221,8 @@ public:
     /// after the scene sync consumed them.
     void endFrame();
 
-    [[nodiscard]] u32 incarnation(EntityID entity) const { return alive_.at(entity) ? incarnation_.at(entity) : 0; }
+    /// 0 for a destroyed entity; throws for an id that was never handed out.
+    [[nodiscard]] u32 incarnation(EntityID entity) const { return incarnation_.at(entity); }
     /// False for a default reference and once its entity is destroyed.
     [[nodiscard]] bool alive(EntityRef ref) const {
         return isAlive(ref.id_) && incarnation_[ref.id_] == ref.incarnation_;
@@ -233,17 +234,14 @@ public:
         }
         return {entity, incarnation_[entity]};
     }
-    [[nodiscard]] u32 entityCount() const { return entityCount_; }
+    [[nodiscard]] u32 entityCount() const { return static_cast<u32>(incarnation_.size() - freeIds_.size()); }
 
 private:
-    [[nodiscard]] bool isAlive(EntityID entity) const { return entity < alive_.size() && alive_[entity]; }
+    [[nodiscard]] bool isAlive(EntityID entity) const { return entity < incarnation_.size() && incarnation_[entity] != 0; }
 
-    EntityID nextEntity_  = 0;
-    u32      entityCount_ = 0;
-    u32 nextIncarnation_ = 1;
-    std::vector<u32> incarnation_;
-    std::vector<EntityID> freeIds_; // destroyed ids, reused by createEntity (LIFO)
-    std::vector<u8>       alive_;   // per id
+    u32                   nextIncarnation_ = 1;
+    std::vector<u32>      incarnation_; // per id, 0 = free
+    std::vector<EntityID> freeIds_;     // reused by createEntity (LIFO)
 
     std::tuple<ComponentArray<TransformComponent>, ComponentArray<HierarchyComponent>, ComponentArray<MotionComponent>,
                ComponentArray<MeshInstanceComponent>, ComponentArray<MaterialComponent>, ComponentArray<LightComponent>,

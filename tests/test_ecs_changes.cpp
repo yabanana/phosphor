@@ -392,3 +392,47 @@ TEST_CASE("rf.30.dead_id: a destroyed or never created id takes no component and
     CHECK_FALSE(ecs.alive(first));
     CHECK_FALSE(ECS{}.alive(first)); // in a world that never had the id
 }
+
+TEST_CASE("ecs: every short life of three ids matches a table of live ids") {
+    // Each step creates an entity or destroys one of the ids 0..2; all sequences of up to eight steps.
+    struct Life {
+        EntityRef ref;
+        EntityID  id;
+        bool      alive;
+    };
+    constexpr u32 kSteps = 8, kActions = 4;
+    u32 total = 1;
+    for (u32 s = 0; s < kSteps; ++s) total *= kActions;
+    for (u32 sequence = 0; sequence < total; ++sequence) {
+        ECS ecs;
+        std::vector<Life> lives;
+        std::vector<EntityID> freed; // the last one destroyed is handed out first
+        EntityID neverUsed = 0;
+        u32 newest = 0, live = 0;
+        bool same = true;
+        for (u32 s = 0, code = sequence; s < kSteps; ++s, code /= kActions) {
+            if (code % kActions == kActions - 1) {
+                const EntityID expected = freed.empty() ? neverUsed++ : freed.back();
+                if (!freed.empty()) freed.pop_back();
+                const EntityID id = ecs.createEntity();
+                same = same && id == expected && ecs.incarnation(id) > newest;
+                newest = ecs.incarnation(id);
+                lives.push_back({ecs.ref(id), id, true});
+                ++live;
+            } else {
+                const EntityID id = code % kActions;
+                ecs.destroyEntity(id);
+                for (Life& l : lives) {
+                    if (l.id != id || !l.alive) continue;
+                    l.alive = false;
+                    freed.push_back(id);
+                    --live;
+                    same = same && ecs.incarnation(id) == 0;
+                }
+            }
+            same = same && ecs.entityCount() == live;
+            for (const Life& l : lives) same = same && ecs.alive(l.ref) == l.alive;
+        }
+        REQUIRE_MESSAGE(same, "sequence " << sequence);
+    }
+}
