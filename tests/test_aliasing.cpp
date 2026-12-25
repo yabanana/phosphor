@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <random>
 
 using namespace phosphor;
@@ -166,15 +167,14 @@ TEST_CASE("aliasing: padding is no part of the lower bound, and a tie above it k
         SizeAlign bufferSize(u32, const BufferDesc& d) const override { return {d.size, 256}; }
     } sizer;
     RenderGraph g;
-    const BufferRef a = produce(g, "A", 100), b = produce(g, "B", 100);
-    consume(g, "read A", a);
-    consume(g, "read B", b);
+    std::array<BufferRef, 5> buffers;
+    for (BufferRef& b : buffers) b = produce(g, "produce", 100);
+    for (const BufferRef& b : buffers) consume(g, "read", b);
     for (const AliasPolicy policy : {AliasPolicy::Greedy, AliasPolicy::Coloring}) {
         const AliasingPlan plan = placed(g, sizer, policy).aliasing;
-        CHECK(plan.maxLiveSize == 200);
-        CHECK(plan.heapSize == 356);
-        CHECK(find(plan, a.resource)->offset == 0);
-        CHECK(find(plan, b.resource)->offset == 256);
+        CHECK(plan.maxLiveSize == 5 * 100);
+        CHECK(plan.heapSize == 4 * 256 + 100);
+        for (size_t i = 0; i < buffers.size(); ++i) CHECK(find(plan, buffers[i].resource)->offset == i * 256);
     }
 }
 
