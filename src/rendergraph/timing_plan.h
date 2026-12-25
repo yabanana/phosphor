@@ -56,7 +56,7 @@ struct TimedUnit {
 
 struct TimingPlan {
     std::vector<TimedUnit> units;
-    /// Per position: the unit that covers it (~0u for none).
+    /// Per position: the unit that covers it.
     std::vector<u32> unitOfPosition;
     /// Commit-start queries reserved per frame (after the unit queries).
     u32 commitStartQueries = 0;

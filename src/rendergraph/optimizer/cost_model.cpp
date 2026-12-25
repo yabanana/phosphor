@@ -21,15 +21,7 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
     const auto& passes = graph.passes();
     const TimingPlan plan = buildTimingPlan(graph, c, 1024);
 
-    // Barrier after-stages per position (queue and encoder scope alike: both
-    // make the pass wait for earlier work in those stages).
-    std::vector<Stages> waitAfter(c.order.size(), StageNone);
-    for (const PassBarriers& pb : c.barriers) {
-        for (const Barrier& b : pb.barriers) {
-            if (pb.position < waitAfter.size()) waitAfter[pb.position] |= b.afterStages;
-            ++out.barriers;
-        }
-    }
+    for (const PassBarriers& pb : c.barriers) out.barriers += static_cast<u32>(pb.barriers.size());
 
     const size_t n = plan.units.size();
     std::vector<Stages> unitStages(n, StageNone);
@@ -50,8 +42,9 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
                 for (const Access& a : *list) unitStages[i] |= a.stages;
             }
         }
-        for (u32 pos = tu.firstPosition; pos <= tu.lastPosition && pos < waitAfter.size(); ++pos) {
-            unitWait[i] |= waitAfter[pos];
+        // Queue and encoder barriers alike make the pass wait for earlier work in their stages.
+        for (u32 pos = tu.firstPosition; pos <= tu.lastPosition; ++pos) {
+            for (const Barrier& b : c.barriersAt(pos)) unitWait[i] |= b.afterStages;
         }
         u.memMs   = u.bytes / (P.dramGBs * 1e9) * 1e3;
         u.aluMs   = (intOps / (P.imadTops * 1e12) + flops / (P.fmaTflops * 1e12)) * 1e3;
@@ -74,9 +67,6 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
     std::vector<double> begin(n, 0.0), end(n, 0.0);
     double issued[2] = {0.0, 0.0};
     double finished = 0;
-    auto unitAt = [&](u32 position) -> size_t {
-        return position < plan.unitOfPosition.size() ? plan.unitOfPosition[position] : ~size_t{0};
-    };
     for (size_t i = 0; i < n; ++i) {
         const TimedUnit& tu = plan.units[i];
         UnitCost& u = out.units[i];
@@ -88,9 +78,7 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
         }
         for (const QueueSync& s : c.queueSyncs) {
             if (s.waitBeforePosition < tu.firstPosition || s.waitBeforePosition > tu.lastPosition) continue;
-            const size_t producer = unitAt(s.signalAfterPosition);
-            if (producer == ~size_t{0} || producer >= n) continue;
-            start = std::max(start, end[producer] + P.eventLatencyMs);
+            start = std::max(start, end[plan.unitOfPosition[s.signalAfterPosition]] + P.eventLatencyMs);
         }
         double penalty = 0, latest = start;
         for (size_t j = 0; j < i; ++j) {

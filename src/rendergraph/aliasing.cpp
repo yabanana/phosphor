@@ -39,8 +39,8 @@ AliasingPlan planAliasing(const RenderGraph& graph, const CompiledGraph& compile
     for (u32 p = 0; p < passes.size(); ++p) {
         if (compiled.culled(p)) continue;
         if (passes[p].queue != Queue::AsyncCompute) continue;
-        for (const Access& a : passes[p].reads)  if (a.resource < async.size()) async[a.resource] = true;
-        for (const Access& a : passes[p].writes) if (a.resource < async.size()) async[a.resource] = true;
+        for (const Access& a : passes[p].reads)  async[a.resource] = true;
+        for (const Access& a : passes[p].writes) async[a.resource] = true;
     }
 
     // Stage classes of the live accesses of each resource.
@@ -48,7 +48,6 @@ AliasingPlan planAliasing(const RenderGraph& graph, const CompiledGraph& compile
     for (u32 p = 0; p < passes.size(); ++p) {
         if (compiled.culled(p)) continue;
         auto add = [&](const Access& a) {
-            if (a.resource >= classes.size()) return;
             u32 k = 0;
             if (a.stages & StageRaster) k |= 1u;
             if (a.stages & (StageDispatch | StageBlit | StageAccelerationStructure)) k |= 2u;
@@ -61,9 +60,7 @@ AliasingPlan planAliasing(const RenderGraph& graph, const CompiledGraph& compile
     std::vector<Candidate> candidates;
     for (u32 r = 0; r < resources.size(); ++r) {
         const ResourceNode& node = resources[r];
-        if (node.imported) continue;
-        if (r >= compiled.lifetimes.size() || !compiled.lifetimes[r].used()) continue;
-        if (r < compiled.memoryless.size() && compiled.memoryless[r]) continue;
+        if (node.imported || !compiled.lifetimes[r].used() || compiled.memoryless[r]) continue;
 
         const SizeAlign sa = node.kind == ResourceKind::Texture ? sizer.textureSize(r, node.texture)
                                                                 : sizer.bufferSize(r, node.buffer);
@@ -75,7 +72,7 @@ AliasingPlan planAliasing(const RenderGraph& graph, const CompiledGraph& compile
         c.life     = {compiled.groupSpan(compiled.lifetimes[r].first).first,
                       compiled.groupSpan(compiled.lifetimes[r].last).last};
         c.classes  = classes[r];
-        if (async[r] && !compiled.order.empty()) {
+        if (async[r]) {
             c.life.first = 0;
             c.life.last  = static_cast<u32>(compiled.order.size() - 1);
         }

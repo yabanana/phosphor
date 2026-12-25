@@ -30,24 +30,21 @@ std::string mib(u64 bytes) {
     return buf;
 }
 
-u64 resourceBytes(const ResourceNode& node) {
-    return node.kind == ResourceKind::Texture ? node.texture.estimatedBytes() : node.buffer.size;
-}
-
-// The last version of `resource` written or attachment-read by a member of the
-// group (the version the group leaves).  Re-derived here, not copied from
-// buildRenderGroups, so the lint is an independent check of its store rule.
-u32 finalVersionInGroup(const RenderGraph& graph, const CompiledGraph& c, const RenderGroup& g, u32 resource) {
+// What the group leaves in an attachment and the last pass that used it (charged with the store).  Derived here again,
+// so the lint is an independent check of the store rule of buildRenderGroups.
+struct Left {
     u32 version = 0;
-    for (u32 pos = g.firstPosition; pos <= g.lastPosition && pos < c.order.size(); ++pos) {
-        const PassNode& pass = graph.passes()[c.order[pos]];
-        for (const auto* list : {&pass.reads, &pass.writes}) {
-            for (const Access& a : *list) {
-                if (a.resource == resource && isAttachment(a.usage)) version = std::max(version, a.version);
-            }
+    u32 pass    = kNone;
+};
+
+Left leftBy(const RenderGraph& graph, const CompiledGraph& c, const RenderGroup& g, u32 resource) {
+    Left left;
+    for (u32 pos = g.firstPosition; pos <= g.lastPosition; ++pos) {
+        for (const Access& a : graph.passes()[c.order[pos]].accesses()) {
+            if (a.resource == resource && isAttachment(a.usage)) left = {std::max(left.version, a.version), c.order[pos]};
         }
     }
-    return version;
+    return left;
 }
 
 struct Reader {
@@ -65,24 +62,10 @@ Reader laterReader(const RenderGraph& graph, const CompiledGraph& c, u32 after, 
     return {};
 }
 
-// Last pass of the group touching the attachment (the one charged its store).
-u32 lastToucher(const RenderGraph& graph, const CompiledGraph& c, const RenderGroup& g, u32 resource) {
-    u32 found = kNone;
-    for (u32 pos = g.firstPosition; pos <= g.lastPosition && pos < c.order.size(); ++pos) {
-        const PassNode& pass = graph.passes()[c.order[pos]];
-        for (const auto* list : {&pass.reads, &pass.writes}) {
-            for (const Access& a : *list) {
-                if (a.resource == resource && isAttachment(a.usage)) found = c.order[pos];
-            }
-        }
-    }
-    return found;
-}
-
 std::string groupName(const RenderGraph& graph, const CompiledGraph& c, u32 g) {
     const RenderGroup& grp = c.renderGroups[g];
     std::string names;
-    for (u32 pos = grp.firstPosition; pos <= grp.lastPosition && pos < c.order.size(); ++pos) {
+    for (u32 pos = grp.firstPosition; pos <= grp.lastPosition; ++pos) {
         if (!names.empty()) names += " + ";
         names += graph.passes()[c.order[pos]].name;
     }
@@ -95,33 +78,25 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
     std::vector<LintFinding> out;
     const auto& resources = graph.resources();
     const auto& passes    = graph.passes();
-    if (!compiled.ok) return out;
 
     const auto add = [&](bool error, u32 resource, u32 pass, std::string message) {
-        LintFinding f;
-        f.error    = error;
-        f.resource = resource;
-        f.pass     = pass;
-        f.message  = std::move(message);
-        out.push_back(std::move(f));
+        out.push_back({error, resource, pass, std::move(message)});
     };
 
     // --- (a) store justification (and its converse), (c) conservative stores.
     for (u32 g = 0; g < compiled.renderGroups.size(); ++g) {
         const RenderGroup& grp = compiled.renderGroups[g];
         for (const AttachmentPlan& a : grp.attachments) {
-            if (a.resource >= resources.size()) continue;
             const ResourceNode& node = resources[a.resource];
-            const u32 version = finalVersionInGroup(graph, compiled, grp, a.resource);
+            const auto [version, toucher] = leftBy(graph, compiled, grp, a.resource);
             const bool isOutput = node.imported && (node.importFlags & ImportOutput);
             const Reader reader = laterReader(graph, compiled, grp.lastPosition, a.resource, version);
-            const u32 toucher = lastToucher(graph, compiled, grp, a.resource);
             const bool needed = isOutput || reader.pass != kNone;
             if (a.store == StoreAction::Store && !needed) {
                 add(true, a.resource, toucher,
                     "error: " + groupName(graph, compiled, g) + " stores '" + node.name + "' (version " +
                         std::to_string(version) + ") but no later pass reads that version and it is not a graph "
-                        "output (wasted " + mib(resourceBytes(node)) + " of DRAM writes)");
+                        "output (wasted " + mib(node.estimatedBytes()) + " of DRAM writes)");
             } else if (a.store == StoreAction::DontCare && needed) {
                 add(true, a.resource, toucher,
                     "error: " + groupName(graph, compiled, g) + " drops '" + node.name + "' (version " +
@@ -132,13 +107,13 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
             if (a.store == StoreAction::Store && a.readOnly && needed) {
                 add(false, a.resource, toucher,
                     "note: " + groupName(graph, compiled, g) + " stores read-only attachment '" + node.name +
-                        "' again (" + mib(resourceBytes(node)) + ", contents unchanged) because " +
+                        "' again (" + mib(node.estimatedBytes()) + ", contents unchanged) because " +
                         (reader.pass != kNone ? "pass '" + passes[reader.pass].name + "' reads it later as " +
                                                     usageLabel(reader.usage)
                                               : std::string("it is a graph output")) +
                         "; conservative: a load-only attachment is not assumed to still be in memory");
             }
-            if (a.resource < compiled.memoryless.size() && compiled.memoryless[a.resource] &&
+            if (compiled.memoryless[a.resource] &&
                 (a.load == LoadAction::Load || a.store == StoreAction::Store)) {
                 add(true, a.resource, toucher,
                     "error: '" + node.name + "' is memoryless but " + groupName(graph, compiled, g) + " " +
@@ -150,23 +125,18 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
     // --- (b) transient textures used as attachments that are not memoryless.
     for (u32 r = 0; r < resources.size(); ++r) {
         const ResourceNode& node = resources[r];
-        if (node.imported || node.kind != ResourceKind::Texture) continue;
-        if (r < compiled.memoryless.size() && compiled.memoryless[r]) continue;
+        if (node.imported || node.kind != ResourceKind::Texture || compiled.memoryless[r]) continue;
 
         std::vector<u32> groups;        // groups (in order) using it as an attachment
         std::vector<std::string> other; // non-attachment accesses
-        bool attachment = false;
         for (u32 pos = 0; pos < compiled.order.size(); ++pos) {
             const PassNode& pass = passes[compiled.order[pos]];
             for (const auto* list : {&pass.reads, &pass.writes}) {
                 for (const Access& a : *list) {
                     if (a.resource != r) continue;
                     if (isAttachment(a.usage)) {
-                        attachment = true;
-                        const u32 g = pos < compiled.groupOfPosition.size() ? compiled.groupOfPosition[pos] : kNone;
-                        if (g != kNone && std::find(groups.begin(), groups.end(), g) == groups.end()) {
-                            groups.push_back(g);
-                        }
+                        const u32 g = compiled.groupOfPosition[pos];
+                        if (groups.empty() || groups.back() != g) groups.push_back(g);
                     } else {
                         std::string s = std::string(usageLabel(a.usage)) + " by pass '" + pass.name + "'";
                         if (std::find(other.begin(), other.end(), s) == other.end()) other.push_back(s);
@@ -174,26 +144,19 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
                 }
             }
         }
-        if (!attachment) continue;
+        if (groups.empty()) continue;
 
         std::vector<std::string> reasons;
         bool storeExplained = false;
-        u32 reportPass = kNone;
         for (const u32 gi : groups) {
             const RenderGroup& grp = compiled.renderGroups[gi];
-            const AttachmentPlan* plan = nullptr;
-            for (const AttachmentPlan& a : grp.attachments) {
-                if (a.resource == r) plan = &a;
-            }
-            if (!plan) continue;
-            if (reportPass == kNone) reportPass = lastToucher(graph, compiled, grp, r);
+            const AttachmentPlan& plan = grp.attachment(r);
             const std::string gname = "group " + std::to_string(gi);
-            if (plan->load == LoadAction::Load) {
-                reasons.push_back("loaded in " + gname + (plan->readOnly ? " (read-only attachment use)" : " (Preserve)"));
+            if (plan.load == LoadAction::Load) {
+                reasons.push_back("loaded in " + gname + (plan.readOnly ? " (read-only attachment use)" : " (Preserve)"));
             }
-            if (plan->store == StoreAction::Store) {
-                const u32 version = finalVersionInGroup(graph, compiled, grp, r);
-                const Reader rd = laterReader(graph, compiled, grp.lastPosition, r, version);
+            if (plan.store == StoreAction::Store) {
+                const Reader rd = laterReader(graph, compiled, grp.lastPosition, r, leftBy(graph, compiled, grp, r).version);
                 if (rd.pass != kNone) {
                     reasons.push_back("stored by " + gname + " because read later as " + usageLabel(rd.usage) +
                                       " by pass '" + passes[rd.pass].name + "'");
@@ -223,12 +186,11 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
                                 s.rfind("indirect", 0) == 0;
             if (!(storeExplained && isRead)) reasons.push_back("also used as " + s);
         }
-        if (reasons.empty()) reasons.push_back("no attachment-only use found");
         std::string msg = "note: transient '" + node.name + "' (" + formatName(node.texture.format) + " " +
                           std::to_string(node.texture.width) + "x" + std::to_string(node.texture.height) + ", " +
-                          mib(node.texture.estimatedBytes()) + ") is not memoryless: ";
+                          mib(node.estimatedBytes()) + ") is not memoryless: ";
         for (size_t i = 0; i < reasons.size(); ++i) msg += (i ? "; " : "") + reasons[i];
-        add(false, r, reportPass, std::move(msg));
+        add(false, r, leftBy(graph, compiled, compiled.renderGroups[groups.front()], r).pass, std::move(msg));
     }
     return out;
 }

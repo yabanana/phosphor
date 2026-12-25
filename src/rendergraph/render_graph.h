@@ -408,6 +408,10 @@ struct RenderGroup {
     /// every group without an explicit imageblock.
     u32 imageblockBytes = 0, sampleLength = 0;
     std::vector<AttachmentPlan> attachments;
+    /// The plan of a resource that a member attaches.
+    [[nodiscard]] const AttachmentPlan& attachment(u32 resource) const {
+        return *std::ranges::find(attachments, resource, &AttachmentPlan::resource);
+    }
 };
 
 // An encoder of the executed frame: one render group, or a run of
@@ -506,6 +510,9 @@ enum class BarrierPolicy : u8 {
 };
 
 struct CompiledGraph {
+    /// True: complete, every position has its encoder, every raster one its
+    /// render group and every used resource its lifetime, so readers check
+    /// nothing.  False: only `errors` is meaningful.
     bool ok = false;
     std::vector<std::string> errors;
 
@@ -539,7 +546,7 @@ struct CompiledGraph {
 
     /// The positions of the render group that holds `position`, or `position` alone.
     [[nodiscard]] Lifetime groupSpan(u32 position) const {
-        const u32 group = position < groupOfPosition.size() ? groupOfPosition[position] : ~0u;
+        const u32 group = groupOfPosition[position];
         if (group == ~0u) return {position, position};
         return {renderGroups[group].firstPosition, renderGroups[group].lastPosition};
     }

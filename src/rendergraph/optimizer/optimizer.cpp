@@ -44,7 +44,6 @@ Dag buildDag(const RenderGraph& g) {
     d.succs.resize(d.n);
     for (const Dependency& dep : c.dependencies) {
         const u32 a = d.index[dep.from], b = d.index[dep.to];
-        if (a == ~0u || b == ~0u) continue;
         if (std::find(d.preds[b].begin(), d.preds[b].end(), a) == d.preds[b].end()) {
             d.preds[b].push_back(a);
             d.succs[a].push_back(b);
@@ -133,8 +132,7 @@ struct LiveModel {
         users.resize(res.size());
         for (u32 r = 0; r < res.size(); ++r) {
             if (!res[r].imported) {
-                size[r] = static_cast<double>(res[r].kind == ResourceKind::Texture ? res[r].texture.estimatedBytes()
-                                                                                   : res[r].buffer.size);
+                size[r] = static_cast<double>(res[r].estimatedBytes());
             }
         }
         for (u32 i = 0; i < d.n; ++i) {

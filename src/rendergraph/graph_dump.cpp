@@ -11,20 +11,6 @@ namespace phosphor::rg {
 
 namespace {
 
-bool isMemoryless(const CompiledGraph& c, u32 resource) {
-    return resource < c.memoryless.size() && c.memoryless[resource];
-}
-
-// Render group of a live pass, or nullptr if the group stage did not run.
-const RenderGroup* groupOf(const CompiledGraph& c, u32 pass) {
-    const u32 pos = c.position(pass);
-    if (pos == ~0u || pos >= c.groupOfPosition.size()) {
-        return nullptr;
-    }
-    const u32 g = c.groupOfPosition[pos];
-    return g < c.renderGroups.size() ? &c.renderGroups[g] : nullptr;
-}
-
 const char* passTypeName(PassType t) {
     switch (t) {
     case PassType::Raster:  return "raster";
@@ -107,15 +93,6 @@ std::string dramLine(const Traffic& t) {
     return "\\nDRAM R " + mebibytes(t.readBytes) + " / W " + mebibytes(t.writeBytes) + " MiB";
 }
 
-const AttachmentPlan* findAttachment(const RenderGroup& g, u32 resource) {
-    for (const AttachmentPlan& a : g.attachments) {
-        if (a.resource == resource) {
-            return &a;
-        }
-    }
-    return nullptr;
-}
-
 } // namespace
 
 std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled, const BudgetOptions& budgetOptions) {
@@ -123,15 +100,6 @@ std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled
     const auto& resources = graph.resources();
     const GraphBudget budget = analyzeBudget(graph, compiled, budgetOptions);
     const std::vector<LintFinding> findings = lintGraph(graph, compiled);
-
-    auto placementOf = [&](u32 resource) -> const Placement* {
-        for (const Placement& pl : compiled.aliasing.placements) {
-            if (pl.resource == resource) {
-                return &pl;
-            }
-        }
-        return nullptr;
-    };
 
     std::string out;
     out += "digraph RenderGraph {\n";
@@ -176,26 +144,17 @@ std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled
     };
 
     // Passes: fused ones in a cluster per render group.
-    std::vector<bool> emitted(passes.size(), false);
     for (u32 g = 0; g < compiled.renderGroups.size(); ++g) {
         const RenderGroup& grp = compiled.renderGroups[g];
         out += "  subgraph cluster_group" + std::to_string(g) + " {\n";
         out += "    label=\"render pass " + std::to_string(g) + " " + std::to_string(grp.width) + "x" +
                std::to_string(grp.height) + "\";\n";
         out += "    style=rounded;\n";
-        for (u32 pos = grp.firstPosition; pos <= grp.lastPosition && pos < compiled.order.size(); ++pos) {
-            const u32 p = compiled.order[pos];
-            if (p < passes.size() && !emitted[p]) {
-                emitted[p] = true;
-                out += passNode(p, "    ");
-            }
-        }
+        for (u32 pos = grp.firstPosition; pos <= grp.lastPosition; ++pos) out += passNode(compiled.order[pos], "    ");
         out += "  }\n";
     }
     for (u32 p = 0; p < passes.size(); ++p) {
-        if (!emitted[p]) {
-            out += passNode(p, "  ");
-        }
+        if (compiled.culled(p) || passes[p].type != PassType::Raster) out += passNode(p, "  ");
     }
 
     // Resource version nodes (only the versions some pass touches).
@@ -209,9 +168,6 @@ std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled
         }
     }
     for (const auto& [r, v] : versions) {
-        if (r >= resources.size()) {
-            continue;
-        }
         const ResourceNode& res = resources[r];
         std::string label = esc(res.name) + "@" + std::to_string(v) + "\\n";
         if (res.kind != ResourceKind::Texture) {
@@ -225,16 +181,16 @@ std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled
         if (res.imported) {
             flags += (res.importFlags & ImportPerFrame) ? " [imported, per-frame]" : " [imported]";
         }
-        if (isMemoryless(compiled, r)) {
+        if (compiled.memoryless[r]) {
             flags += " [memoryless]";
         }
-        if (const Placement* pl = placementOf(r); pl && r < compiled.lifetimes.size()) {
-            const auto life = compiled.lifetimes[r];
-            label += "\\n[placement offset " + std::to_string(pl->offset) + " size " + std::to_string(pl->size) +
-                     " life " + std::to_string(life.first) + ".." + std::to_string(life.last) + "]";
-        }
-        if (const Placement* pl = placementOf(r); pl && pl->aliased) {
-            flags += " [aliased @" + std::to_string(pl->offset) + "]";
+        const auto placement = std::ranges::find(compiled.aliasing.placements, r, &Placement::resource);
+        if (placement != compiled.aliasing.placements.end()) {
+            const Lifetime& life = compiled.lifetimes[r];
+            label += "\\n[placement offset " + std::to_string(placement->offset) + " size " +
+                     std::to_string(placement->size) + " life " + std::to_string(life.first) + ".." +
+                     std::to_string(life.last) + "]";
+            if (placement->aliased) flags += " [aliased @" + std::to_string(placement->offset) + "]";
         }
         if (!flags.empty()) {
             label += "\\n" + flags.substr(1);
@@ -246,16 +202,16 @@ std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled
     // Edges.
     for (u32 p = 0; p < passes.size(); ++p) {
         const PassNode& pass = passes[p];
-        const RenderGroup* grp = groupOf(compiled, p);
         const std::string pn = "p" + std::to_string(p);
         const char* culledStyle = compiled.culled(p) ? ", style=dashed, color=gray, fontcolor=gray" : "";
 
         auto label = [&](const Access& a, bool write) {
             std::string l = usageName(a.usage);
             if (isAttachment(a.usage)) {
-                const AttachmentPlan* plan = grp ? findAttachment(*grp, a.resource) : nullptr;
-                if (plan) {
-                    l += std::string(" load=") + loadName(plan->load) + " store=" + storeName(plan->store);
+                if (!compiled.culled(p)) {
+                    const RenderGroup& group = compiled.renderGroups[compiled.groupOfPosition[compiled.position(p)]];
+                    const AttachmentPlan& plan = group.attachment(a.resource);
+                    l += std::string(" load=") + loadName(plan.load) + " store=" + storeName(plan.store);
                 } else if (write) {
                     l += std::string(" load=") + intentName(a.load);
                 }
@@ -275,9 +231,6 @@ std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled
     // Cross-queue events (F2.6): the producer's queue signals after the
     // signalling pass, the consumer's queue waits before the waiting pass.
     for (const QueueSync& q : compiled.queueSyncs) {
-        if (q.signalAfterPosition >= compiled.order.size() || q.waitBeforePosition >= compiled.order.size()) {
-            continue;
-        }
         out += "  p" + std::to_string(compiled.order[q.signalAfterPosition]) + " -> p" +
                std::to_string(compiled.order[q.waitBeforePosition]) + " [label=\"event " + std::to_string(q.value) +
                "\", style=dashed, color=blue, fontcolor=blue, constraint=false];\n";

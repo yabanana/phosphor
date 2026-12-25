@@ -3,6 +3,7 @@
 #include "rendergraph/optimizer/optimizer.h"
 #include "rendergraph/render_graph.h"
 #include "rendergraph/scenario.h"
+#include "rendergraph/timing_plan.h"
 
 #include <doctest/doctest.h>
 
@@ -703,6 +704,86 @@ void buildRandomGraph(RenderGraph& g, u64 seed, u32 passCount) {
 }
 
 } // namespace
+
+namespace {
+
+// What every reader of a compiled graph relies on without checking it.
+void checkComplete(const RenderGraph& g, const CompiledGraph& c) {
+    const auto& passes = g.passes();
+    REQUIRE(c.ok);
+    REQUIRE(c.positionOfPass.size() == passes.size());
+    REQUIRE(c.lifetimes.size() == g.resources().size());
+    REQUIRE(c.memoryless.size() == g.resources().size());
+    REQUIRE(c.groupOfPosition.size() == c.order.size());
+    REQUIRE(c.encoderOfPosition.size() == c.order.size());
+    const TimingPlan timing = buildTimingPlan(g, c, 1);
+    REQUIRE(timing.unitOfPosition.size() == c.order.size());
+    for (u32 pos = 0; pos < c.order.size(); ++pos) {
+        const PassNode& pass = passes[c.order[pos]];
+        CHECK(c.position(c.order[pos]) == pos);
+        REQUIRE(c.encoderOfPosition[pos] < c.encoders.size());
+        const EncoderPlan& encoder = c.encoders[c.encoderOfPosition[pos]];
+        CHECK((encoder.firstPosition <= pos && pos <= encoder.lastPosition));
+        CHECK(encoder.queue == pass.queue);
+        CHECK(encoder.type == (pass.type == PassType::Blit ? PassType::Compute : pass.type));
+        if (pass.type == PassType::External) CHECK(encoder.firstPosition == encoder.lastPosition);
+        REQUIRE(timing.unitOfPosition[pos] < timing.units.size());
+        const TimedUnit& unit = timing.units[timing.unitOfPosition[pos]];
+        CHECK((unit.firstPosition <= pos && pos <= unit.lastPosition));
+        CHECK((c.groupOfPosition[pos] != ~0u) == (pass.type == PassType::Raster));
+        if (pass.type == PassType::Raster) REQUIRE(c.groupOfPosition[pos] < c.renderGroups.size());
+        for (const Access& a : pass.accesses()) {
+            CHECK((c.lifetimes[a.resource].first <= pos && pos <= c.lifetimes[a.resource].last));
+            if (!isAttachment(a.usage)) continue;
+            const RenderGroup& group = c.renderGroups[c.groupOfPosition[pos]];
+            CHECK((group.firstPosition == encoder.firstPosition && group.lastPosition == encoder.lastPosition));
+            CHECK(std::ranges::count(group.attachments, a.resource, &AttachmentPlan::resource) == 1);
+        }
+    }
+    CHECK(std::ranges::is_sorted(c.barriers, std::ranges::less_equal{}, &PassBarriers::position));
+    for (const PassBarriers& at : c.barriers) CHECK((at.position < c.order.size() && !at.barriers.empty()));
+}
+
+} // namespace
+
+TEST_CASE("a graph that compiles is complete") {
+    const EstimatedSizer sizer;
+    for (u64 seed = 1; seed <= 300; ++seed) {
+        RenderGraph g;
+        buildRandomGraph(g, seed * 104729, 1 + static_cast<u32>(seed % 17));
+        checkComplete(g, compile(g, {.fuseRasterPasses = seed % 2 == 0}, &sizer));
+    }
+    for (u32 index = 0; index < scenarioCount(); ++index) {
+        RenderGraph g;
+        const TextureRef drawable = g.importTexture("Drawable", {Format::BGRA8Srgb, 1920, 1080}, ImportOutput | ImportPerFrame);
+        Scenario s;
+        std::string error;
+        REQUIRE_MESSAGE(buildScenario(index, {}, g, drawable, s, {}, &error), error);
+        checkComplete(g, compile(g, {}, &sizer));
+    }
+    RenderGraph g;
+    TextureRef  image;
+    g.addPass("culled", PassType::Raster, [&](PassBuilder& b) {
+        b.writeColor(b.createTexture("unused", colorDesc()), 0, LoadIntent::Clear);
+    }, {});
+    g.addPass("draw", PassType::Raster, [&](PassBuilder& b) {
+        image = b.writeColor(b.createTexture("image", colorDesc()), 0, LoadIntent::Clear);
+    }, {});
+    for (const char* name : {"framework", "framework again"}) {
+        g.addPass(name, PassType::External, [&](PassBuilder& b) {
+            b.read(image, Usage::ShaderRead, StageExternal);
+            b.setSideEffect();
+        }, {});
+    }
+    g.addPass("other queue", PassType::Compute, Queue::AsyncCompute, [&](PassBuilder& b) {
+        b.read(image, Usage::ShaderRead, StageDispatch);
+        b.setSideEffect();
+    }, {});
+    const CompiledGraph c = compile(g, {}, &sizer);
+    REQUIRE(c.culled(0));
+    checkComplete(g, c);
+    checkComplete(RenderGraph{}, compile(RenderGraph{}, {}, &sizer));
+}
 
 TEST_CASE("barriers minimal: random graphs, stages are a subset of conservative") {
     EstimatedSizer sizer;
