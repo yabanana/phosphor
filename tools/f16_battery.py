@@ -933,7 +933,7 @@ def rigless_script(spec, name):
 
 
 def rest(registry):
-    return [n for n, s in registry.keys.items() if n not in registry.retired and not variant_only(s, n) and not rigless_script(s, n)]
+    return [n for n, s in registry.keys.items() if not variant_only(s, n) and not rigless_script(s, n)]
 
 
 def capture_rest(registry):
@@ -973,14 +973,14 @@ def validation_stripped(name, spec):
 
 
 def backend_rest(registry, validate=False):
-    """The active script and self-check keys of the rest selector whose shape applies to row 19 (--family apple9) or, with `validate`,
+    """The script and self-check keys of the rest selector whose shape applies to row 19 (--family apple9) or, with `validate`,
     row 22: not a key that forces the family itself (`apple9` in its name), and under `validate` not a strip-all rig
     (validation_stripped)."""
     out = []
     for name in rest(registry):
         spec = registry.keys[name]
         backend = spec["kind"] == "script" or bool(spec.get("self_check"))
-        if not backend or f16_check.key_state(registry, name) != "active" or "apple9" in name:
+        if not backend or "apple9" in name:
             continue
         if validate and validation_stripped(name, spec):
             continue
@@ -997,7 +997,7 @@ def rt_capture(spec):
 
 def default_partition(registry, derived=DEFAULT_DERIVED_RIG_KEYS):
     capture = capture_rest(registry)
-    variants = [n for n, s in registry.keys.items() if n not in registry.retired and variant_only(s, n)]
+    variants = [n for n, s in registry.keys.items() if variant_only(s, n)]
     plain, api, shader = split_validate(registry, Invocation(step_id="22.1", only=capture, validate=True))
     return {"18": [Invocation(step_id="18.1", only=[*rest(registry), *derived]), Invocation(step_id="18.2", only=variants, variant="overflow")],
             "19": [Invocation(step_id="19.1", only=capture, family="apple9")],
@@ -2025,10 +2025,11 @@ def entry_step(entry):
         token = "{CHECK}" if spec["out"] == "row18" else "{STEP}"
         binary = "{MBIN}" if entry.marker else "{BIN}"
         timeout = TIMEOUT_ROW18 if spec["out"] == "row18" else DEFAULT_TIMEOUT
-        args = dict(flags, type="f16-run", inv=inv, out=spec["out"], out_token=token, expect=spec["expect"], binary=binary)
+        marker_expect = spec["expect"] if entry.cwd == "marker" else None
+        args = dict(flags, type="f16-run", inv=inv, out=spec["out"], out_token=token, marker_expect=marker_expect, binary=binary)
         if inv.validate:
             return Step(id=eid, row=entry.row, name=name, kind="composite", args=dict(args, composite="f16-run"), timeout=timeout, cwd=cwd, **common)
-        return command_step(eid, name, _check_step(None, inv, entry.row, token, spec["expect"], binary), timeout=timeout, cwd=cwd, args=args, **common)
+        return command_step(eid, name, _check_step(None, inv, entry.row, token, marker_expect, binary), timeout=timeout, cwd=cwd, args=args, **common)
     if etype == "command":
         return command_step(eid, name, spec["argv"], env=dict(spec.get("env", {})), cwd=cwd, expect_exit=spec["expect_exit"], expect_regex=spec.get("expect_regex"),
                             reject_regex=spec.get("reject_regex"), timeout=spec.get("timeout", DEFAULT_TIMEOUT), disk_gib=spec.get("disk_gib"),
@@ -2113,9 +2114,8 @@ def _capture_eligible(spec, name):
 
 def automatic_keys(registry):
     """B2 `automatic`: per row exactly the keys 46a's selectors drop by rule that the row would otherwise select."""
-    live = [name for name in registry.keys if name not in registry.retired]
-    row18 = [n for n in live if rigless_script(registry.keys[n], n) or variant_only(registry.keys[n], n)]
-    capture = [n for n in live if variant_only(registry.keys[n], n) and _capture_eligible(registry.keys[n], n)]
+    row18 = [n for n in registry.keys if rigless_script(registry.keys[n], n) or variant_only(registry.keys[n], n)]
+    capture = [n for n in registry.keys if variant_only(registry.keys[n], n) and _capture_eligible(registry.keys[n], n)]
     return {"18": row18, "19": capture, "22": capture}
 
 
@@ -2220,7 +2220,7 @@ def f16_run_parts(step, registry):
             items.append(f"# {part.step_id} skipped: no selected keys")
             continue
         own = part.api_only or part.shader_rt
-        argv = _check_step(None, part, step.row, "{STEP}" if own else args["out_token"], args["expect"], args["binary"])
+        argv = _check_step(None, part, step.row, "{STEP}" if own else args["out_token"], args["marker_expect"], args["binary"])
         post = []
         if part.api_only:
             argv = ["env", "MTL_DEBUG_LAYER=1", "MTL_DEBUG_LAYER_WARNING_MODE=nslog", *argv]
@@ -2273,7 +2273,7 @@ def patch_run_steps(step, ctx, commit):
     else:
         inv = Invocation(step_id=step.id, only=list(run["only"]), variant=run.get("variant"), family=run.get("family"), signal=run.get("signal"),
                          timeout=run.get("timeout"), extras=list(run.get("extra", [])))
-        item = command_step(step.id, step.name, _check_step(None, inv, step.row, "{STEP}", run["expect"]), cwd="{ROOT}", timeout=DEFAULT_TIMEOUT,
+        item = command_step(step.id, step.name, _check_step(None, inv, step.row, "{STEP}"), cwd="{ROOT}", timeout=DEFAULT_TIMEOUT,
                             args=dict(flags, inv=inv, out="own"), pre=ready, **common)
     return [build, item]
 
@@ -3089,8 +3089,8 @@ def completeness(registry, documents, exclusions=None, required_controls=None, g
     by_key = {}
     for variant, e in entries:
         by_key.setdefault(e["key"], []).append((variant, e))
-    found.data.update(pending=[], listed=[], excluded=[])
-    for name in [*(n for n in registry.keys if n not in registry.retired), *derived]:  # (1) an entry per key, with the credit rules
+    found.data.update(excluded=[])
+    for name in [*registry.keys, *derived]:  # (1) an entry per key, with the credit rules
         if name in exclusions:
             found.notes.append(f"excluded for row 18: {name} ({exclusions[name]})")
             found.data["excluded"].append(name)
@@ -3104,28 +3104,21 @@ def completeness(registry, documents, exclusions=None, required_controls=None, g
             covered = name in by_key
         if not covered:
             found.add(name, "no row-18 entry" + (" in a --variant overflow document" if spec is not None and variant_only(spec, name) else ""))
-    for variant, e in entries:  # (2) pending keys and (3) expectations
-        if e.get("state") == "pending":
-            label = f"{e['key']} (owner {e.get('owner')})"
-            if e.get("gated"):
-                found.add(e["key"], f"gated key is pending (owner {e.get('owner')})")
-                found.data["pending"].append(label)
-            else:
-                found.data["listed"].append(label)
+    for _, e in entries:  # (2) expectations
         if not (e.get("expectation") or {}).get("met", False):
             found.add(e["key"], "expectation not met")
-    for gate_id in gate_ids:  # (4) a passing gated entry with failing controls per id
+    for gate_id in gate_ids:  # (3) a passing gated entry with failing controls per id
         gated = [e for _, e in entries if e.get("gate") == gate_id and e.get("gated")]
-        passing = [e for e in gated if e.get("state") == "active" and (e.get("result") or {}).get("pass")]
+        passing = [e for e in gated if (e.get("result") or {}).get("pass")]
         if not passing:
             # An id whose every live gated key is excluded for row 18 ("one judging entry per key": its own step judges it, e.g.
             # PAR-5 -> 46c.PAR5-35a-p5k1) has no row-18 entry by construction; that step's own verdict counts in its row (attempt 7b
             # 18.C named PAR-5 although 18.46c.PAR5-35a-p5k1 passed).
-            own = sorted(n for n, s in registry.keys.items() if n not in registry.retired and s.get("gate") == gate_id and s.get("gated"))
+            own = sorted(n for n, s in registry.keys.items() if s.get("gate") == gate_id and s.get("gated"))
             if not gated and own and all(n in exclusions for n in own):
                 found.notes.append(f"{gate_id}: every gated key is excluded for row 18 and judged by its own step ({' '.join(own)})")
                 continue
-            found.add(gate_id, "no passing gated active entry")
+            found.add(gate_id, "no passing gated entry")
             continue
         for e in gated:
             for control, result in (e.get("controls") or {}).items():
@@ -3133,8 +3126,8 @@ def completeness(registry, documents, exclusions=None, required_controls=None, g
                     found.add(gate_id, f"key {e['key']}: control {control} does not fail the gate")
         if not any(e.get("controls") for e in passing):
             found.add(gate_id, "no passing gated entry carries a control")
-    for gate_id, config in required.items():  # (5) the ticket's required controls
-        passing = [e for _, e in entries if e.get("gate") == gate_id and e.get("gated") and e.get("state") == "active" and (e.get("result") or {}).get("pass")]
+    for gate_id, config in required.items():  # (4) the ticket's required controls
+        passing = [e for _, e in entries if e.get("gate") == gate_id and e.get("gated") and (e.get("result") or {}).get("pass")]
         for control in config["controls"]:
             for key in (config.get("keys") or (None,)):
                 scope = [e for e in passing if key is None or _base_key(e["key"]) == key]
@@ -4277,14 +4270,9 @@ def write_outputs(ctx, manifest=EMPTY_MANIFEST):
                 owners.setdefault(item["owner"], set()).add(item["row"])
     owner_open = {k: sorted(v) for k, v in sorted(owners.items())}
     manual = [{"id": r.id, "name": r.name} for r in newest.values() if r.verdict == "MANUAL"]
-    pending = []
-    completeness_runs = [r for r in newest.values() if r.id == "18.C"]
-    if completeness_runs:
-        detail = _json(step_folder(out, "18.C", completeness_runs[-1].k) / "completeness.json")
-        pending = (detail or {}).get("pending", [])
     steps = [{"id": r.id, "row": r.row, "run": r.k, "exit": r.exit, "verdict": r.verdict, "name": r.name} for r in newest.values()]
     out.mkdir(parents=True, exist_ok=True)
-    (out / "summary.json").write_text(json.dumps({"rows": rows, "steps": steps, "owner_open": owner_open, "manual": manual, "pending_keys": pending,
+    (out / "summary.json").write_text(json.dumps({"rows": rows, "steps": steps, "owner_open": owner_open, "manual": manual,
                                                   "markers": list(manifest.markers), "binary": binary}, indent=2) + "\n")
     head = (f"phosphor {binary['phosphor']['sha256'][:16]}..., metallib {binary['metallib']['sha256'][:16]}..., archive {binary['archive']['sha256'][:16]}..."
             if len(binary) >= 3 else "binary.sha256: not recorded yet")
@@ -4293,7 +4281,6 @@ def write_outputs(ctx, manifest=EMPTY_MANIFEST):
         lines.append(f"| {r['row']} {r['title']} | {r['origin']} | {' '.join(r['steps']) or '-'} | {' '.join(map(str, r['exits'])) or '-'} | {r['verdict']} | {r['folder']} |")
     lines += ["", "## Open owner items"] + ([f"- {k}: rows {v}" for k, v in owner_open.items()] or ["- none"])
     lines += ["", "## Manual steps"] + ([f"- {m['id']}: {m['name']}" for m in manual] or ["- none"])
-    lines += ["", "## Pending keys"] + ([f"- {p}" for p in pending] or ["- none"])
     lines += ["", "## Manifest coverage"] + ([f"- {brief} {sid} {cls}: {why}" for brief, sid, cls, why in manifest.coverage] or ["- none"])
     markers = []
     for name in manifest.markers:
@@ -5122,8 +5109,10 @@ def row_1(battery):
     return plan
 
 
-def _check_step(battery, inv, row, out_token, expect="green", binary="{BIN}"):
-    argv = ["{M}", "tools/f16_check.py", "--run", "--expect", expect, "--binary", binary, "--out", out_token]
+def _check_step(battery, inv, row, out_token, marker_expect=None, binary="{BIN}"):
+    argv = ["{M}", "tools/f16_check.py", "--run", "--binary", binary, "--out", out_token]
+    if marker_expect:  # only the runner of a marker tree has pending keys and this option
+        argv += ["--expect", marker_expect]
     if inv.family:
         argv += ["--family", inv.family]
     if inv.variant:
@@ -5166,7 +5155,7 @@ def row_18(battery):
     plan = [builtin_step("18.pre0", "attempt folder", "attempt", fatal=True)]
     plan += battery.hook(18, "pre")
     plan += _partition_steps(battery, 18)
-    determinism = ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{BIN}", "--out", "{STEP}"]
+    determinism = ["{M}", "tools/f16_check.py", "--run", "--binary", "{BIN}", "--out", "{STEP}"]
     keys = ("oit-planes-4", "oit-backdrop", "particles-image-sparse", "dec-equal-unlit")
     for key in keys:
         determinism += ["--only", key]
@@ -5902,26 +5891,25 @@ def b_f13_states(battery, step, k, folder):
 @builtin("covered")
 def b_covered(battery, step, k, folder):
     registry = battery.registry
-    live = [n for n in registry.keys if n not in registry.retired]
     lines = []
     for gate_id in step.args.get("gates", []):
-        lines.append(f"{gate_id}: " + (" ".join(n for n in live if registry.keys[n]["gate"] == gate_id) or "no key"))
+        lines.append(f"{gate_id}: " + (" ".join(n for n in registry.keys if registry.keys[n]["gate"] == gate_id) or "no key"))
     for pattern in step.args.get("patterns", []):
-        lines.append(f"/{pattern}/: " + (" ".join(n for n in live if re.search(pattern, n)) or "no key"))
+        lines.append(f"/{pattern}/: " + (" ".join(n for n in registry.keys if re.search(pattern, n)) or "no key"))
     for name in step.args.get("keys", []):
         lines.append(f"{name}: {'in the registry' if name in registry.keys or '/rig=' in name else 'absent from the registry'}")
     return True, "\n".join([*lines, "reported only: judged in 18.C"])
 
 
 def synthetic_documents(registry, drop_gate=None):
-    """The synthetic all-green row-18 documents of a registry (self-test control 5): every non-retired key active and passing, every control failing."""
+    """The synthetic all-green row-18 documents of a registry (self-test control 5): every key passing, every control failing."""
     plain, variant = [], []
 
     def make(name, spec):
-        return {"key": name, "gate": spec["gate"], "kind": spec["kind"], "state": "active", "owner": spec["owner"], "gated": spec["gated"],
+        return {"key": name, "gate": spec["gate"], "kind": spec["kind"], "gated": spec["gated"],
                 "result": {"pass": True}, "controls": {c: {"fails_gate": True} for c in spec["controls"]}, "expectation": {"met": True}}
     for name, spec in registry.keys.items():
-        if name in registry.retired or (drop_gate and spec["gate"] == drop_gate) or rigless_script(spec, name):
+        if (drop_gate and spec["gate"] == drop_gate) or rigless_script(spec, name):
             continue
         (variant if variant_only(spec, name) else plain).append(make(name, spec))
     for name in DEFAULT_DERIVED_RIG_KEYS:
@@ -5949,10 +5937,9 @@ def b_completeness(battery, step, k, folder):
         problems.append(f"no row-18 results copies for {attempt.name}")
     exclusions = battery.manifest.exclusions.get(18) or battery.manifest.exclusions.get("18") or {}
     found = completeness(battery.registry, documents, exclusions)
-    (folder / "completeness.json").write_text(json.dumps({"attempt": attempt.name, "problems": [str(p) for p in found.problems], "pending": found.data["pending"],
-                                                          "listed": found.data["listed"], "excluded": found.data["excluded"]}, indent=2) + "\n")
-    lines = [f"completeness of {attempt.name} over {len(documents)} document(s)", *problems, *[f"  {p}" for p in found.problems], *[f"  note: {n}" for n in found.notes],
-             *[f"  gated pending: {p}" for p in found.data["pending"]], *[f"  listed (not gated): {p}" for p in found.data["listed"]]]
+    (folder / "completeness.json").write_text(json.dumps({"attempt": attempt.name, "problems": [str(p) for p in found.problems],
+                                                          "excluded": found.data["excluded"]}, indent=2) + "\n")
+    lines = [f"completeness of {attempt.name} over {len(documents)} document(s)", *problems, *[f"  {p}" for p in found.problems], *[f"  note: {n}" for n in found.notes]]
     return not problems and found.ok, "\n".join(lines)
 
 
@@ -6303,22 +6290,19 @@ def battery_self_test(out, inputs, image_diff, repo=None, query=None):
         target["gates_pass"] = not target["gates_pass"]
         return f15_states(base, candidate, expected_red=None).names() == ["base-grid-sun"]
 
-    def control_green_on_red():  # R8: the ticket's "red folder of ticket 04" does not exist; the CPU fact is shown in process on the real 04.py
-        keys = out / "green-on-red" / "keys"
-        keys.mkdir(parents=True, exist_ok=True)
-        link = keys / "04.py"
-        if not link.is_symlink() and not link.exists():
-            link.symlink_to(repo / "tools" / "f16_keys" / "04.py")
+    def control_green_on_red():  # the recorded failure of a gated key must turn the run red
+        folder = out / "green-on-red" / "absence"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "script-result.json").write_text(json.dumps({"exit": 1, "controls": {"always-present": 1}}) + "\n")
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            code = f16_check.main(["--evaluate", "--expect", "green", "--keys-dir", str(keys), "--out", str(out / "green-on-red" / "red"), "--only", "oit-planes-4"])
+            code = f16_check.main(["--evaluate", "--out", str(folder.parent), "--only", "absence"])
         return code == 1
 
     def control_completeness():
         gate_ids = ("ST-1", "ST-2", "ST-3")
         registry = f16_check.Registry()
-        registry.keys = {f"st-{n}": {"gate": gid, "kind": "support", "owner": "st", "threshold": None, "controls": ["c"], "scene": "s", "gated": True}
+        registry.keys = {f"st-{n}": {"gate": gid, "kind": "capture", "threshold": None, "controls": ["c"], "scene": "s", "gated": True}
                          for n, gid in enumerate(gate_ids, start=1)}
-        registry.activated = set(registry.keys)
         positive = completeness(registry, synthetic_documents_of(registry), {}, {}, gate_ids=gate_ids, derived=())
         real = f16_check.load_registry(repo / "tools" / "f16_keys")
         kept = completeness(real, synthetic_documents(real), {}, None)
@@ -6352,7 +6336,7 @@ def battery_self_test(out, inputs, image_diff, repo=None, query=None):
 
 def synthetic_documents_of(registry):
     """One all-green plain document of a small typed registry (self-test control 5, positive half)."""
-    entries = [{"key": n, "gate": s["gate"], "kind": s["kind"], "state": "active", "owner": s["owner"], "gated": s["gated"], "result": {"pass": True},
+    entries = [{"key": n, "gate": s["gate"], "kind": s["kind"], "gated": s["gated"], "result": {"pass": True},
                 "controls": {c: {"fails_gate": True} for c in s["controls"]}, "expectation": {"met": True}} for n, s in registry.keys.items()]
     return [{"variant": None, "entries": entries}]
 

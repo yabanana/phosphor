@@ -441,8 +441,8 @@ class KeyBase(unittest.TestCase):
     def run_key(self, parent, *extra):
         stdout, stderr = io.StringIO(), io.StringIO()
         with self.patched(), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            code = f16_check.main(["--evaluate", "--only", "clip-decal", "--out", str(parent), "--keys-dir", str(self.keys), "--binary", "/b/phosphor",
-                                   "--expect", "green", *extra])
+            code = f16_check.main(["--evaluate", "--only", "clip-decal", "--out", str(parent), "--binary", "/b/phosphor",
+                                   *extra])
         results = parent / "results.json"
         return code, (json.loads(results.read_text())["entries"][0] if results.is_file() else None)
 
@@ -478,7 +478,7 @@ class KeyOutcomes(KeyBase):
         parent = self.copy_set()
         code, entry = self.run_key(parent)
         self.assertEqual(code, 0)
-        self.assertEqual((entry["state"], entry["result"]["outcome"]), ("active", "A"))
+        self.assertEqual(entry["result"]["outcome"], "A")
         self.assertEqual(sorted(entry["controls"]), ["decal-stale", "stale-clip"])
         code, entry = self.run_key(parent, "--family", "apple9")  # native-only: the key judges the suffix-free folder
         self.assertEqual(code, 0)
@@ -617,40 +617,14 @@ class KeyInvalid(KeyBase):
 class Registry(Tmp):
     """Item 4 (g): the registry facts."""
 
-    def keys_folder(self, *names):
-        folder = self.tmp / "keys"
-        folder.mkdir(exist_ok=True)
-        for name in names:
-            shutil.copy(REPO / "tools" / "f16_keys" / name, folder / name)
-        return folder
-
     def test_the_real_registry(self):
         registry = f16_check.load_registry()
         spec = dict(registry.keys["clip-decal"])
         self.assertEqual(spec.pop("module"), "42")
-        self.assertEqual(spec, {"gate": "temporal", "kind": "decal-clip", "owner": "42", "threshold": None,
+        self.assertEqual(spec, {"gate": "temporal", "kind": "decal-clip", "threshold": None,
                                 "controls": ["stale-clip", "decal-stale"], "scene": None, "gated": True})
         self.assertEqual(f16_check._numbers(spec), [])
-        self.assertEqual(f16_check.key_state(registry, "clip-decal"), "active")
-        self.assertEqual(f16_check.key_state(registry, "pending:temporal:42"), "retired")
         self.assertEqual(registry.kinds["decal-clip"].__module__, "f16_keys_42")
-
-    def test_the_key_needs_its_module(self):
-        registry = f16_check.load_registry(self.keys_folder("04.py"))
-        with self.assertRaises(f16_check.RegistryError):
-            f16_check.select(registry, ["clip-decal"])
-
-    def test_the_module_retires_the_placeholder_and_the_temporal_row_stays_pending(self):
-        registry = f16_check.load_registry(self.keys_folder("04.py", "42.py"))
-        self.assertEqual(f16_check.key_state(registry, "clip-decal"), "active")
-        self.assertEqual(f16_check.key_state(registry, "pending:temporal:42"), "retired")
-        self.assertIs(f16_check.gate_table(registry)["temporal"]["active"], False)  # 20b / 26b / 35b are pending
-
-    def test_the_module_must_carry_its_ticket_stem(self):
-        folder = self.keys_folder("04.py")
-        shutil.copyfile(KEY_PATH, folder / "42c.py")
-        with self.assertRaisesRegex(f16_check.RegistryError, "owned by ticket 42"):
-            f16_check.load_registry(folder)
 
     def test_plan_mode_lists_the_key_without_a_capture(self):
         stdout = io.StringIO()
@@ -658,7 +632,7 @@ class Registry(Tmp):
             code = f16_check.main(["--out", str(self.tmp / "plan"), "--only", "clip-decal"])
         self.assertEqual(code, 0)
         lines = stdout.getvalue().splitlines()
-        self.assertEqual(lines[0], "# clip-decal: active (ticket 42, gate temporal)")
+        self.assertEqual(lines[0], "# clip-decal: gate temporal")
         self.assertTrue(lines[1].startswith("NOT_EXECUTED"), lines[1])
 
 

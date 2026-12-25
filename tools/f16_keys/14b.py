@@ -80,32 +80,29 @@ def gltf_extra(name, *more):
 
 # f16-keys begin
 KEYS = {
-    "vc-lit-blend-opaque": {"gate": None, "kind": "gltf-scene", "owner": "14b", "threshold": None, "controls": [], "scene": "vc-lit-blend-opaque", "gated": False, "extra": gltf_extra("vc-lit-blend-opaque"), "omit": ["--material-scenario"]},
-    "vc-lit-blend-alpha1": {"gate": None, "kind": "gltf-scene", "owner": "14b", "threshold": None, "controls": [], "scene": "vc-lit-blend-alpha1", "gated": False, "extra": gltf_extra("vc-lit-blend-alpha1"), "omit": ["--material-scenario"]},
-    "vc-lit-blend-alpha1@sun": {"gate": None, "kind": "gltf-scene", "owner": "14b", "threshold": None, "controls": [], "scene": "vc-lit-blend-alpha1", "gated": False, "extra": gltf_extra("vc-lit-blend-alpha1@sun", "--debug-transparency-corrupt", "sun"), "omit": ["--material-scenario"]},
-    "vc-lit-blend-nocolor": {"gate": None, "kind": "gltf-scene", "owner": "14b", "threshold": None, "controls": [], "scene": "vc-lit-blend-nocolor", "gated": False, "extra": gltf_extra("vc-lit-blend-nocolor"), "omit": ["--material-scenario"]},
-    "vc-lit-blend": {"gate": "LIT-1", "kind": "vc-lit-pair", "owner": "14b", "threshold": "lit1", "controls": ["sun", "nocolor"], "scene": None, "gated": True, "own_capture": False, "needs": ["vc-lit-blend-opaque", "vc-lit-blend-alpha1", "vc-lit-blend-alpha1@sun", "vc-lit-blend-nocolor"]},
-    "vc-unlit-blend@alpha1": {"gate": None, "kind": "gltf-scene", "owner": "14b", "threshold": None, "controls": [], "scene": "vc-unlit-blend", "gated": False, "extra": gltf_extra("vc-unlit-blend@alpha1"), "omit": ["--material-scenario"]},
-    "vc-unlit-blend-nocolor": {"gate": None, "kind": "gltf-scene", "owner": "14b", "threshold": None, "controls": [], "scene": "vc-unlit-blend-nocolor", "gated": False, "extra": gltf_extra("vc-unlit-blend-nocolor"), "omit": ["--material-scenario"]},
-    "vc-unlit-blend": {"gate": None, "kind": "vc-unlit", "owner": "14b", "threshold": None, "controls": ["nocolor"], "scene": None, "gated": True, "own_capture": False, "needs": ["vc-unlit-blend@alpha1", "vc-unlit-blend-nocolor"]},
-    "lit-features-opaque": {"gate": None, "kind": "support", "owner": "14b", "threshold": None, "controls": [], "scene": "lit-features-opaque", "gated": False, "extra": LIT_EXTRA},
-    "lit-features-alpha1": {"gate": None, "kind": "support", "owner": "14b", "threshold": None, "controls": [], "scene": "lit-features-alpha1", "gated": False, "extra": LIT_EXTRA},
-    "lit-features": {"gate": None, "kind": "lit-stats", "owner": "14b", "threshold": "lit1", "controls": [], "scene": "lit-features-alpha1", "gated": False, "own_capture": False, "needs": ["lit-features-opaque", "lit-features-alpha1"]},
-    "lit-textured-opaque": {"gate": None, "kind": "support", "owner": "14b", "threshold": None, "controls": [], "scene": "lit-textured-opaque", "gated": False, "extra": LIT_EXTRA},
-    "lit-textured-alpha1": {"gate": None, "kind": "support", "owner": "14b", "threshold": None, "controls": [], "scene": "lit-textured-alpha1", "gated": False, "extra": LIT_EXTRA},
-    "lit-textured": {"gate": None, "kind": "lit-stats", "owner": "14b", "threshold": "lit1", "controls": [], "scene": "lit-textured-alpha1", "gated": False, "own_capture": False, "needs": ["lit-textured-opaque", "lit-textured-alpha1"]},
-    "lit-textured-alpha1/tt-twin=1": {"gate": None, "kind": "support", "owner": "14b", "threshold": None, "controls": [], "scene": "lit-textured-alpha1/tt-twin=1", "gated": False, "extra": LIT_EXTRA},
-    "lit-textured-alpha1/tt-plain=1": {"gate": None, "kind": "support", "owner": "14b", "threshold": None, "controls": [], "scene": "lit-textured-alpha1/tt-plain=1", "gated": False, "extra": LIT_EXTRA},
-    "lit-textured-alpha1/xf-candidate=1": {"gate": None, "kind": "support", "owner": "14b", "threshold": None, "controls": [], "scene": "lit-textured-alpha1/xf-candidate=1", "gated": False, "extra": LIT_EXTRA},
-    "lit-textured-alpha1/xf-twin=1": {"gate": None, "kind": "support", "owner": "14b", "threshold": None, "controls": [], "scene": "lit-textured-alpha1/xf-twin=1", "gated": False, "extra": LIT_EXTRA},
-    "lit-textured-alpha1/xf-candidate=1@tt-gradient": {"gate": None, "kind": "support", "owner": "14b", "threshold": None, "controls": [], "scene": "lit-textured-alpha1/xf-candidate=1", "gated": False, "extra": [*LIT_EXTRA, "--debug-transparency-corrupt", "tt-gradient"]},
-    "lit-textured-tt": {"gate": None, "kind": "tt-twin", "owner": "14b", "threshold": None, "controls": ["plain"], "scene": "lit-textured-alpha1", "gated": True, "own_capture": False, "needs": ["lit-textured-alpha1", "lit-textured-alpha1/tt-twin=1", "lit-textured-alpha1/tt-plain=1"]},
-    "lit-textured-xf": {"gate": None, "kind": "tt-xf", "owner": "14b", "threshold": None, "controls": ["tt-gradient"], "scene": "lit-textured-alpha1/xf-candidate=1", "gated": True, "own_capture": False, "needs": ["lit-textured-alpha1/xf-candidate=1", "lit-textured-alpha1/xf-twin=1", "lit-textured-alpha1/xf-candidate=1@tt-gradient"]},
+    "vc-lit-blend-opaque": {"gate": None, "kind": "gltf-scene", "threshold": None, "controls": [], "scene": "vc-lit-blend-opaque", "gated": False, "extra": gltf_extra("vc-lit-blend-opaque"), "omit": ["--material-scenario"]},
+    "vc-lit-blend-alpha1": {"gate": None, "kind": "gltf-scene", "threshold": None, "controls": [], "scene": "vc-lit-blend-alpha1", "gated": False, "extra": gltf_extra("vc-lit-blend-alpha1"), "omit": ["--material-scenario"]},
+    "vc-lit-blend-alpha1@sun": {"gate": None, "kind": "gltf-scene", "threshold": None, "controls": [], "scene": "vc-lit-blend-alpha1", "gated": False, "extra": gltf_extra("vc-lit-blend-alpha1@sun", "--debug-transparency-corrupt", "sun"), "omit": ["--material-scenario"]},
+    "vc-lit-blend-nocolor": {"gate": None, "kind": "gltf-scene", "threshold": None, "controls": [], "scene": "vc-lit-blend-nocolor", "gated": False, "extra": gltf_extra("vc-lit-blend-nocolor"), "omit": ["--material-scenario"]},
+    "vc-lit-blend": {"gate": "LIT-1", "kind": "vc-lit-pair", "threshold": "lit1", "controls": ["sun", "nocolor"], "scene": None, "gated": True, "own_capture": False, "needs": ["vc-lit-blend-opaque", "vc-lit-blend-alpha1", "vc-lit-blend-alpha1@sun", "vc-lit-blend-nocolor"]},
+    "vc-unlit-blend@alpha1": {"gate": None, "kind": "gltf-scene", "threshold": None, "controls": [], "scene": "vc-unlit-blend", "gated": False, "extra": gltf_extra("vc-unlit-blend@alpha1"), "omit": ["--material-scenario"]},
+    "vc-unlit-blend-nocolor": {"gate": None, "kind": "gltf-scene", "threshold": None, "controls": [], "scene": "vc-unlit-blend-nocolor", "gated": False, "extra": gltf_extra("vc-unlit-blend-nocolor"), "omit": ["--material-scenario"]},
+    "vc-unlit-blend": {"gate": None, "kind": "vc-unlit", "threshold": None, "controls": ["nocolor"], "scene": None, "gated": True, "own_capture": False, "needs": ["vc-unlit-blend@alpha1", "vc-unlit-blend-nocolor"]},
+    "lit-features-opaque": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "lit-features-opaque", "gated": False, "extra": LIT_EXTRA},
+    "lit-features-alpha1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "lit-features-alpha1", "gated": False, "extra": LIT_EXTRA},
+    "lit-features": {"gate": None, "kind": "lit-stats", "threshold": "lit1", "controls": [], "scene": "lit-features-alpha1", "gated": False, "own_capture": False, "needs": ["lit-features-opaque", "lit-features-alpha1"]},
+    "lit-textured-opaque": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "lit-textured-opaque", "gated": False, "extra": LIT_EXTRA},
+    "lit-textured-alpha1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "lit-textured-alpha1", "gated": False, "extra": LIT_EXTRA},
+    "lit-textured": {"gate": None, "kind": "lit-stats", "threshold": "lit1", "controls": [], "scene": "lit-textured-alpha1", "gated": False, "own_capture": False, "needs": ["lit-textured-opaque", "lit-textured-alpha1"]},
+    "lit-textured-alpha1/tt-twin=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "lit-textured-alpha1/tt-twin=1", "gated": False, "extra": LIT_EXTRA},
+    "lit-textured-alpha1/tt-plain=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "lit-textured-alpha1/tt-plain=1", "gated": False, "extra": LIT_EXTRA},
+    "lit-textured-alpha1/xf-candidate=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "lit-textured-alpha1/xf-candidate=1", "gated": False, "extra": LIT_EXTRA},
+    "lit-textured-alpha1/xf-twin=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "lit-textured-alpha1/xf-twin=1", "gated": False, "extra": LIT_EXTRA},
+    "lit-textured-alpha1/xf-candidate=1@tt-gradient": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "lit-textured-alpha1/xf-candidate=1", "gated": False, "extra": [*LIT_EXTRA, "--debug-transparency-corrupt", "tt-gradient"]},
+    "lit-textured-tt": {"gate": None, "kind": "tt-twin", "threshold": None, "controls": ["plain"], "scene": "lit-textured-alpha1", "gated": True, "own_capture": False, "needs": ["lit-textured-alpha1", "lit-textured-alpha1/tt-twin=1", "lit-textured-alpha1/tt-plain=1"]},
+    "lit-textured-xf": {"gate": None, "kind": "tt-xf", "threshold": None, "controls": ["tt-gradient"], "scene": "lit-textured-alpha1/xf-candidate=1", "gated": True, "own_capture": False, "needs": ["lit-textured-alpha1/xf-candidate=1", "lit-textured-alpha1/xf-twin=1", "lit-textured-alpha1/xf-candidate=1@tt-gradient"]},
 }
 # f16-keys end
-
-ACTIVATES = ["vc-lit-blend-opaque", "vc-lit-blend-alpha1", "vc-lit-blend-alpha1@sun", "vc-lit-blend-nocolor", "vc-lit-blend",
-             "vc-unlit-blend@alpha1", "vc-unlit-blend-nocolor", "vc-unlit-blend", "lit-features", "lit-textured", "lit-textured-tt", "lit-textured-xf"]
 
 
 def sibling(folder, own_name, other_name):

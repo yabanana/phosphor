@@ -696,7 +696,7 @@
   "argv": [
    "zsh",
    "-c",
-   "set +e; d={STEP}; mkdir -p $d; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_check.py --run --expect green --timeout 120 --binary {MBIN} --extra=--no-pipeline-archive --only ras-volume-slab@model --only ras-volume-slab/double-sided=1 --out $d/run; r=$?; jq -e '([.entries[] | select(.key == \"ras-volume-slab@model\") | .result | ((((.reason // \"\") | contains(\"missing\")) | not) and .routing == \"ok\" and .raster_transport_instances == 2 and .pass == false)] + [.entries[] | select(.key == \"ras-volume-slab/double-sided=1\") | .result.differing_pixels > 0]) | length == 2 and all' $d/run/results.json || exit 2; exit $r",
+   "set +e; d={STEP}; mkdir -p $d; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_check.py --run --timeout 120 --binary {MBIN} --extra=--no-pipeline-archive --only ras-volume-slab@model --only ras-volume-slab/double-sided=1 --out $d/run; r=$?; jq -e '([.entries[] | select(.key == \"ras-volume-slab@model\") | .result | ((((.reason // \"\") | contains(\"missing\")) | not) and .routing == \"ok\" and .raster_transport_instances == 2 and .pass == false)] + [.entries[] | select(.key == \"ras-volume-slab/double-sided=1\") | .result.differing_pixels > 0]) | length == 2 and all' $d/run/results.json || exit 2; exit $r",
    "pre-27-control"
   ],
   "lock": "self",
@@ -716,7 +716,7 @@
   "argv": [
    "zsh",
    "-c",
-   "set +e; d={STEP}; mkdir -p $d; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_check.py --run --expect green --timeout 120 --binary {MBIN} --extra=--no-pipeline-archive --only ras-absorption --out $d/run; r=$?; print -r -- \"ras-absorption on the pre-27 engine: runner exit $r\"; [[ $r == 0 || $r == 1 ]]",
+   "set +e; d={STEP}; mkdir -p $d; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_check.py --run --timeout 120 --binary {MBIN} --extra=--no-pipeline-archive --only ras-absorption --out $d/run; r=$?; print -r -- \"ras-absorption on the pre-27 engine: runner exit $r\"; [[ $r == 0 || $r == 1 ]]",
    "ras-absorption-recorded"
   ],
   "lock": "self",
@@ -736,7 +736,7 @@
   "argv": [
    "zsh",
    "-c",
-   "set +e; d={STEP}; mkdir -p $d; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_check.py --run --expect green --timeout 120 --binary {MBIN} --extra=--no-pipeline-archive --only ras-foreground@model --only ras-offscreen@fallback --only ras-foreground@emitter --out $d/run; r=$?; jq -e '[.entries[] | select(.key == \"ras-foreground@model\" or .key == \"ras-offscreen@fallback\" or .key == \"ras-foreground@emitter\") | .result | ((((.reason // \"\") | (contains(\"missing\") or contains(\"precondition\"))) | not) and .routing == \"ok\" and .pass == false and (if .evidence == null then true else .evidence.ok end))] | length == 3 and all' $d/run/results.json || exit 2; jq -e '[.entries[] | select(.key == \"ras-foreground@model\" or .key == \"ras-foreground@emitter\") | .controls[\"no-foreground-test\"].fails_gate == false] + [.entries[] | select(.key == \"ras-offscreen@fallback\") | .controls[\"edge-clamp\"].fails_gate == false] | length == 3 and all' $d/run/results.json || exit 2; print -r -- \"pre-27b runner exit $r\"; [[ $r == 3 ]] || exit 2; exit 1",
+   "set +e; d={STEP}; mkdir -p $d; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_check.py --run --timeout 120 --binary {MBIN} --extra=--no-pipeline-archive --only ras-foreground@model --only ras-offscreen@fallback --only ras-foreground@emitter --out $d/run; r=$?; jq -e '[.entries[] | select(.key == \"ras-foreground@model\" or .key == \"ras-offscreen@fallback\" or .key == \"ras-foreground@emitter\") | .result | ((((.reason // \"\") | (contains(\"missing\") or contains(\"precondition\"))) | not) and .routing == \"ok\" and .pass == false and (if .evidence == null then true else .evidence.ok end))] | length == 3 and all' $d/run/results.json || exit 2; jq -e '[.entries[] | select(.key == \"ras-foreground@model\" or .key == \"ras-foreground@emitter\") | .controls[\"no-foreground-test\"].fails_gate == false] + [.entries[] | select(.key == \"ras-offscreen@fallback\") | .controls[\"edge-clamp\"].fails_gate == false] | length == 3 and all' $d/run/results.json || exit 2; print -r -- \"pre-27b runner exit $r\"; [[ $r == 3 ]] || exit 2; exit 1",
    "pre-27b-control"
   ],
   "lock": "self",
@@ -756,7 +756,7 @@
   "argv": [
    "zsh",
    "-c",
-   "set +e; d={STEP}; mkdir -p $d; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_check.py --run --expect green --timeout 120 --binary {MBIN} --extra=--no-pipeline-archive --only ras-dispersion --only ras-dispersion@opaque --only ras-dispersion@model --out $d/run; r=$?; jq -e '[.entries[] | select(.key == \"ras-dispersion@model\") | ((.result | ((((.reason // \"\") | contains(\"missing\")) | not) and .routing == \"ok\" and .raster_transport_instances == 2 and .pass == false)) and .controls[\"single-ior\"].fails_gate == false)] | length == 1 and all' $d/run/results.json || exit 2; print -r -- \"pre-29 runner exit $r\"; [[ $r == 3 ]] || exit 2; exit 3",
+   "set +e; d={STEP}; mkdir -p $d; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_check.py --run --timeout 120 --binary {MBIN} --extra=--no-pipeline-archive --only ras-dispersion --only ras-dispersion@opaque --only ras-dispersion@model --out $d/run; r=$?; jq -e '[.entries[] | select(.key == \"ras-dispersion@model\") | ((.result | ((((.reason // \"\") | contains(\"missing\")) | not) and .routing == \"ok\" and .raster_transport_instances == 2 and .pass == false)) and .controls[\"single-ior\"].fails_gate == false)] | length == 1 and all' $d/run/results.json || exit 2; print -r -- \"pre-29 runner exit $r\"; [[ $r == 3 ]] || exit 2; exit 3",
    "pre-29-control"
   ],
   "lock": "self",
@@ -798,8 +798,6 @@
    "{M}",
    "tools/f16_check.py",
    "--run",
-   "--expect",
-   "green",
    "--binary",
    "{MBIN}",
    "--out",
@@ -855,8 +853,6 @@
    "{M}",
    "tools/f16_check.py",
    "--run",
-   "--expect",
-   "green",
    "--binary",
    "{MBIN}",
    "--out",
@@ -928,8 +924,6 @@
    "{M}",
    "tools/f16_check.py",
    "--run",
-   "--expect",
-   "green",
    "--binary",
    "{MBIN}",
    "--out",
@@ -973,8 +967,6 @@
    "{M}",
    "tools/f16_check.py",
    "--run",
-   "--expect",
-   "green",
    "--binary",
    "{MBIN}",
    "--out",

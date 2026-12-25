@@ -566,23 +566,21 @@ class ParticleCheck(unittest.TestCase):
         expected = {"particles-pool": "pool", "particles-pool@overflow": "overflow", "particles-pool@apple9": "apple9",
                     "particles-pool@rt": "rt", "particles-pool@async": "async", "particles-pool@transients": "transients",
                     "particles-pool-late": "late", "particles-pool-pause": "pause", "particles-check@no-emitter": "no-emitter"}
-        owned = {name for name, spec in registry.keys.items() if spec["owner"] == "31b" and spec["kind"] == "script"}
+        owned = {name for name, spec in registry.keys.items() if spec["module"] == "31b" and spec["kind"] == "script"}
         self.assertEqual(owned, set(expected))
         for name, rig in expected.items():
             spec = registry.keys[name]
             with self.subTest(key=name):
                 self.assertEqual(spec["module"], "31b")
-                self.assertIn(name, registry.activated)
                 self.assertEqual(spec["rig"], rig)
                 self.assertIn(rig, backend.RIGS)
                 self.assertEqual(spec["script"], "tools/f16_particle_check.sh")
                 self.assertIsNone(spec["scene"])
                 self.assertEqual(f16_check._numbers(spec), [])
-        self.assertIn("pending:PAR-1:31b", registry.retired)
 
     def test_registry_gates_and_controls(self):
         registry = f16_check.load_registry()
-        par1 = {name for name, spec in registry.keys.items() if spec["gate"] == "PAR-1" and name not in registry.retired}
+        par1 = {name for name, spec in registry.keys.items() if spec["gate"] == "PAR-1"}
         self.assertEqual(par1, {"particles-pool", "particles-pool@overflow", "particles-pool@apple9", "particles-pool@rt",
                                 "particles-pool@async", "particles-pool@transients"})
         for name in par1:

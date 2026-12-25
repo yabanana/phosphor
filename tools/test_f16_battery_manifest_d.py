@@ -60,7 +60,7 @@ MARKERS = {  # name -> (commit, source)
     "pre-29": ("4384eacc4450a852ed702b411674c44a28cbdf76", "branch f16-battery/pre-29"),
     "at-27b1": ("aec1051f04879ff3ba8f92313d44ebefc6c81c9d", "commit aec1051f04879ff3ba8f92313d44ebefc6c81c9d")}
 LAST_46A3_MARKER = "at-22"
-AT27B1_OWNER = "27b"
+AT27B1_MODULE = "27b"
 INDEXED = ["--debug-transparency-indexed"]
 VALIDATE_RUNS = {  # id -> (only, extra, variant)
     "27b1.c3": (["ras-foreground@model", "ras-offscreen@fallback"], INDEXED, None),
@@ -139,26 +139,26 @@ def selection(registry, only):
     return scratch, names
 
 
-def foreign_marker_runs(entries, registry, marker, accepts_owner):
-    """The ids (sorted) of the runs on `marker` whose selection holds a key whose owner `accepts_owner` refuses."""
+def foreign_marker_runs(entries, registry, marker, accepts):
+    """The ids (sorted) of the runs on `marker` whose selection holds a key whose module `accepts` refuses."""
     found = []
     for entry in entries:
         if entry.get("class") != "marker" or entry.get("marker") != marker:
             continue
         scratch, names = selection(registry, entry["only"])
-        if any(not accepts_owner(scratch.keys[name]["owner"]) for name in names):
+        if any(not accepts(scratch.keys[name]["module"]) for name in names):
             found.append(entry["id"])
     return sorted(found)
 
 
 def pre27c_foreign(entries, registry):
-    """The `pre-27c` marker runs whose selection holds a key of owner `27b` (27b1's rigs do not exist at c8844988)."""
-    return foreign_marker_runs(entries, registry, "pre-27c", lambda owner: owner != AT27B1_OWNER)
+    """The `pre-27c` marker runs whose selection holds a key of module `27b` (27b1's rigs do not exist at c8844988)."""
+    return foreign_marker_runs(entries, registry, "pre-27c", lambda module: module != AT27B1_MODULE)
 
 
 def at27b1_foreign(entries, registry):
-    """The `at-27b1` marker runs whose selection holds a key whose owner is not 27b (the marker holds 27b1's rigs only)."""
-    return foreign_marker_runs(entries, registry, "at-27b1", lambda owner: owner == AT27B1_OWNER)
+    """The `at-27b1` marker runs whose selection holds a key whose module is not 27b (the marker holds 27b1's rigs only)."""
+    return foreign_marker_runs(entries, registry, "at-27b1", lambda module: module == AT27B1_MODULE)
 
 
 def rt_validated(entries, registry):

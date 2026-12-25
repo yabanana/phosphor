@@ -23,7 +23,7 @@ the generated quads are sorted on the overflow path too and the control would eq
 The forced-overflow run of the generated quads (`--variant overflow` appends `--debug-meshlets 1 --debug-meshlets-corrupt count`, every
 frame overflows and draws through the indexed path) with its control and the same-sequence key:
 
-    f16_check.py --run --binary <BIN> --out <STEP> --variant overflow --expect green --extra=--no-pipeline-archive
+    f16_check.py --run --binary <BIN> --out <STEP> --variant overflow --extra=--no-pipeline-archive
       --only oit-quads --only oit-backdrop --only oit-quads@unsorted --only oit-quads@same-sequence
 
 - `oit-quads@overflow`: OIT-5 (05's `oit-blend` over the overflow pixels) p99 <= 0.5 %; phase binary (attempt 6, a2eb6287):
@@ -36,7 +36,7 @@ for the sorted stream, as directive R9 already shows for `/order=sorted`).
 
 ### The seven transparent lists of oit-planes-4 (OIT5.c)
 
-    f16_check.py --run --binary <BIN> --out <STEP> --expect green --extra=--no-pipeline-archive --only oit-planes-4@lists
+    f16_check.py --run --binary <BIN> --out <STEP> --extra=--no-pipeline-archive --only oit-planes-4@lists
 
 Key `oit-planes-4@lists` (tools/f16_keys/11.py): the seven `--debug-oit-order` values of OIT-2 (generated, reversed, shuffle:1..5)
 on `oit-planes-4` with `--debug-meshlets 1`; each capture's self-check passes and prints the dump
@@ -47,7 +47,7 @@ the key fails.  Row 18.1's rest selector also runs this key (it is a live plain 
 
 ### Validation (OIT5.d)
 
-    f16_check.py --run --binary <BIN> --out <STEP> --variant overflow --validate --expect green --only oit-quads --only oit-backdrop
+    f16_check.py --run --binary <BIN> --out <STEP> --variant overflow --validate --only oit-quads --only oit-backdrop
       --only oit-quads/order=front --only lit-shadow-half@rt
 
 API + shader validation on the order ICB's draws: the unlit quads (generated and front) and the RT sun-ray rig `lit-shadow-half@rt`

@@ -269,7 +269,7 @@ class PatchRunPlan(ClosureBattery):
         self.assertEqual(build, "4.01a.p.build builtin patch-tree")
         run = next(line for line in lines if line.startswith("4.01a.p "))
         self.assertIn(f"--binary {tree}/build/release/phosphor", run)
-        self.assertIn("--expect green", run)
+        self.assertNotIn("--expect", run)
         step = next(s for s in battery.planned if s.id == "4.01a.p")
         self.assertEqual((step.args["expect"], step.args["base_root"], battery.ctx_for(step).root), ("red", str(self.out / "root"), tree))
         self.assertEqual(step.pre[0][0], "patch-tree-ready")

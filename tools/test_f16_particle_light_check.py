@@ -814,22 +814,16 @@ class Registry(unittest.TestCase):
         for name in NAMES:
             with self.subTest(key=name):
                 spec = registry.keys[name]
-                self.assertEqual((spec["module"], spec["owner"], spec["kind"], spec["scene"], spec["gated"]), ("35a", "35a", "script", None, True))
+                self.assertEqual((spec["module"], spec["kind"], spec["scene"], spec["gated"]), ("35a", "script", None, True))
                 self.assertEqual((spec["script"], spec["rig"]), ("tools/f16_particle_light_check.sh", RIG_OF[name]))
                 self.assertIn(spec["rig"], check.RIGS)
                 self.assertEqual(list(check.RIGS[spec["rig"]]["controls"]), spec["controls"])
-                self.assertEqual(f16_check.key_state(registry, name), "active")
                 self.assertEqual(f16_check._numbers(spec), [])
                 self.assertEqual(spec["gate"] == "PAR-5", spec["threshold"] == "par5")
 
-    def test_the_par5_placeholder_is_retired_and_the_gate_is_active(self):
-        registry = f16_check.load_registry()
-        self.assertEqual(f16_check.key_state(registry, "pending:PAR-5:35a"), "retired")
-        self.assertTrue(f16_check.gate_table(registry)["PAR-5"]["active"])
-
     def test_the_module_owns_exactly_the_twelve_keys(self):
         registry = f16_check.load_registry()
-        owned = sorted(name for name, spec in registry.keys.items() if spec["owner"] == "35a" and not name.startswith("pending:"))
+        owned = sorted(name for name, spec in registry.keys.items() if spec["module"] == "35a")
         self.assertEqual(owned, sorted(NAMES))
 
 

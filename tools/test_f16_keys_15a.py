@@ -83,22 +83,14 @@ class Env(unittest.TestCase):
 
 
 class Registry(Env):
-    def test_a_the_key_is_active_and_the_placeholder_is_retired(self):
-        self.assertIn("lit-shadow@rt", self.registry.activated)
-        self.assertEqual(f16_check.key_state(self.registry, "lit-shadow@rt"), "active")
-        self.assertEqual(self.registry.keys["lit-shadow@rt"]["owner"], "15a")
+    def test_a_the_key_and_its_gate(self):
         self.assertEqual(self.registry.keys["lit-shadow@rt"]["module"], "15a")
-        self.assertIn("pending:LIT-2:15a", self.registry.retired)
-        self.assertEqual(f16_check.key_state(self.registry, "pending:LIT-2:15a"), "retired")
-        self.assertEqual(f16_check.key_state(self.registry, "pending:LIT-2:15b"), "retired")  # retired by ticket 15b's keys (brief 15b1)
         table = f16_check.gate_table(self.registry)
         # with ticket 15b's keys (brief 15b1) the LIT-2 row holds both active keys
         self.assertEqual(sorted(table["LIT-2"]["keys"]), ["lit-shadow@csm", "lit-shadow@rt"])
-        self.assertTrue(table["LIT-2"]["active"])
         self.assertIn("lit2-pair", self.registry.kinds)
         for name in SIX:
             self.assertEqual(f16_check._numbers(self.registry.keys[name]), [], name)
-            self.assertEqual(self.registry.keys[name]["owner"], "15a", name)
             self.assertEqual(self.registry.keys[name]["module"], "15a", name)
 
 
@@ -106,7 +98,7 @@ class PlanMode(Env):
     def test_b_lit_shadow_is_planned_with_its_four_long_captures(self):
         code, lines, document, out = self.plan("lit-shadow@rt")
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# lit-shadow@rt: active (ticket 15a, gate LIT-2)", lines)
+        self.assertIn("# lit-shadow@rt: gate LIT-2", lines)
         plan = document["plan"]
         for name in NEEDS:
             self.assertIn(name, plan)
@@ -292,7 +284,7 @@ class Evaluators(Env):
         self.assertTrue(result["pass"])
         self.assertFalse(result["controls"]["visibility"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "green"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
 
 if __name__ == "__main__":

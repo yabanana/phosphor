@@ -16,17 +16,14 @@ No decision-12 id applies (ticket 20a: the temporal gates are 20b's); the bounds
 
 # f16-keys begin
 KEYS = {
-    "reactive-pane": {"gate": None, "kind": "script", "owner": "20a", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane"},
-    "reactive-pane-denoised": {"gate": None, "kind": "script", "owner": "20a", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-denoised"},
-    "reactive-pane@native": {"gate": None, "kind": "script", "owner": "20a", "threshold": None, "controls": ["temporal"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-native"},
-    "reactive-pane@graph": {"gate": None, "kind": "script", "owner": "20a", "threshold": None, "controls": ["opaque-pass"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-graph"},
-    "reactive-pane@overflow": {"gate": None, "kind": "script", "owner": "20a", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-overflow"},
-    "reactive-pane@apple9": {"gate": None, "kind": "script", "owner": "20a", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-apple9"},
-    "reactive-pane@async": {"gate": None, "kind": "script", "owner": "20a", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-async"},
-    "reactive-pane@transients": {"gate": None, "kind": "script", "owner": "20a", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-transients"},
-    "particles-image-sparse@temporal": {"gate": None, "kind": "script", "owner": "20a", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "particles-sparse"},
+    "reactive-pane": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane"},
+    "reactive-pane-denoised": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-denoised"},
+    "reactive-pane@native": {"gate": None, "kind": "script", "threshold": None, "controls": ["temporal"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-native"},
+    "reactive-pane@graph": {"gate": None, "kind": "script", "threshold": None, "controls": ["opaque-pass"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-graph"},
+    "reactive-pane@overflow": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-overflow"},
+    "reactive-pane@apple9": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-apple9"},
+    "reactive-pane@async": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-async"},
+    "reactive-pane@transients": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-transients"},
+    "particles-image-sparse@temporal": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "particles-sparse"},
 }
 # f16-keys end
-
-ACTIVATES = ["reactive-pane", "reactive-pane-denoised", "reactive-pane@native", "reactive-pane@graph", "reactive-pane@overflow",
-             "reactive-pane@apple9", "reactive-pane@async", "reactive-pane@transients", "particles-image-sparse@temporal"]

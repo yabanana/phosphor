@@ -10,12 +10,10 @@ clock sun never reaches the room, so the control was 0 ULP).  Every key has `"sc
 
 # f16-keys begin
 KEYS = {
-    "shd2-coverage@csm": {"gate": "SHD-2", "kind": "script", "scene": None, "owner": "18b", "threshold": "shd2", "controls": ["caster-opaque"], "gated": True, "script": "tools/f16_blend_ray_check.sh", "rig": "coverage-csm"},
-    "shd2-coverage@csm-apple9": {"gate": None, "kind": "script", "scene": None, "owner": "18b", "threshold": None, "controls": ["caster-opaque"], "gated": True, "script": "tools/f16_blend_ray_check.sh", "rig": "coverage-csm-apple9"},
-    "coverage-csm-async": {"gate": None, "kind": "script", "scene": None, "owner": "18b", "threshold": None, "controls": ["caster-opaque"], "gated": True, "script": "tools/f16_blend_ray_check.sh", "rig": "coverage-csm-async"},
-    "coverage-csm-transients": {"gate": None, "kind": "script", "scene": None, "owner": "18b", "threshold": None, "controls": ["caster-opaque"], "gated": True, "script": "tools/f16_blend_ray_check.sh", "rig": "coverage-csm-transients"},
-    "blend-ghost@csm": {"gate": None, "kind": "script", "scene": None, "owner": "18b", "threshold": None, "controls": ["caster-opaque"], "gated": True, "script": "tools/f16_blend_ray_check.sh", "rig": "ghost-csm"},
+    "shd2-coverage@csm": {"gate": "SHD-2", "kind": "script", "scene": None, "threshold": "shd2", "controls": ["caster-opaque"], "gated": True, "script": "tools/f16_blend_ray_check.sh", "rig": "coverage-csm"},
+    "shd2-coverage@csm-apple9": {"gate": None, "kind": "script", "scene": None, "threshold": None, "controls": ["caster-opaque"], "gated": True, "script": "tools/f16_blend_ray_check.sh", "rig": "coverage-csm-apple9"},
+    "coverage-csm-async": {"gate": None, "kind": "script", "scene": None, "threshold": None, "controls": ["caster-opaque"], "gated": True, "script": "tools/f16_blend_ray_check.sh", "rig": "coverage-csm-async"},
+    "coverage-csm-transients": {"gate": None, "kind": "script", "scene": None, "threshold": None, "controls": ["caster-opaque"], "gated": True, "script": "tools/f16_blend_ray_check.sh", "rig": "coverage-csm-transients"},
+    "blend-ghost@csm": {"gate": None, "kind": "script", "scene": None, "threshold": None, "controls": ["caster-opaque"], "gated": True, "script": "tools/f16_blend_ray_check.sh", "rig": "ghost-csm"},
 }
 # f16-keys end
-
-ACTIVATES = list(KEYS) + ["pending:SHD-2:18b"]

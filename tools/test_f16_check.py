@@ -126,6 +126,11 @@ def threshold_differences(actual, expected):
     return [k for k in sorted(set(actual) | set(expected)) if k != "par2" and actual.get(k) != expected.get(k)]
 
 
+# A report-only key for every gate id: the registries of these tests hold 04.py alone, and the runner refuses a gate without a key.
+COVER = (f'KEYS = {{"cover-" + g: {{"gate": g, "kind": "capture", "threshold": None, "controls": ["c"], "scene": None, "gated": False}}\n'
+         f'        for g in {[*sorted(IDS), "temporal"]!r}}}\n')
+
+
 class Env(unittest.TestCase):
     """A temporary output folder, key registry folder and GPU lock; the machine's own lock and process table never matter."""
 
@@ -135,6 +140,7 @@ class Env(unittest.TestCase):
         self.keys = self.tmp / "keys"
         self.keys.mkdir()
         shutil.copy(REPO / "tools/f16_keys/04.py", self.keys / "04.py")
+        self.module("cover", COVER)
         (self.tmp / "ps.txt").write_text("")
         self.binary = self.tmp / "phosphor"
         self.binary.write_text("#!/bin/sh\n")
@@ -142,6 +148,9 @@ class Env(unittest.TestCase):
                                            "F16_GPU_LOCK_POLL": "0.01"})
         env.start()
         self.addCleanup(env.stop)
+        writes = mock.patch.object(sys, "dont_write_bytecode", True)  # two modules of one size written in one second share a .pyc stamp
+        writes.start()
+        self.addCleanup(writes.stop)
         self.calls = []
         self.out_counter = 0
 
@@ -241,76 +250,44 @@ class Thresholds(unittest.TestCase):
 
 
 class Registry(Env):
-    def test_on_this_tree_every_gate_is_pending_and_green_exits_1(self):
-        registry = f16_check.load_registry(self.keys)
-        self.assertEqual(registry.activated, set())
-        table = f16_check.gate_table(registry)
-        self.assertFalse(any(row["active"] for row in table.values()))
-        self.assertEqual(set(table), {*IDS, "temporal"})
+    def test_every_listed_key_can_be_selected_and_judged(self):
+        registry = f16_check.load_registry()
+        for name, spec in registry.keys.items():
+            with self.subTest(key=name):
+                self.assertIn(name, f16_check.select(registry, [name]))
+                self.assertIn(spec["kind"], {**f16_check.BUILTIN_EVALUATORS, **registry.kinds})
 
-    def test_the_owners_of_the_oit_keys_and_the_per_owner_placeholders(self):
-        registry = f16_check.load_registry(self.keys)
-        k = registry.keys
-        self.assertEqual({n: k[n]["owner"] for n in ("oit-planes-1", "oit-planes-4@orders", "oit-occluded")}, {"oit-planes-1": "09b", "oit-planes-4@orders": "09b", "oit-occluded": "09b"})
-        self.assertEqual(k["oit-quads/order=sorted"]["owner"], "10")
-        self.assertEqual(k["oit-quads"]["owner"], "11")
-        self.assertEqual(k["oit-quads@count"]["owner"], "10")
-        self.assertEqual(k["pending:LIT-2:15b"]["scene"], None)
-        for owner in ("20b", "26b", "35b", "42"):
-            self.assertIn(f"pending:temporal:{owner}", k)
-        for name in ("oit-partial-render", "ras-dispersion@model", "ras-dispersion@overflow", "particles-fog", "particles-soft", "dec-overflow",
-                     "dec-overflow-textured", "dec-overflow-normal", "lit-grid-half/bg=1", "vc-unlit-blend/bg=1", "fog-pane@csm",
-                     "cull-lit/normal-tex=1", "activation-sequence", "absence", "clip-blend-orbit/lag=1", "blend-fog"):
-            self.assertIn(name, k)
-        for name, spec in k.items():
-            self.assertEqual(len(spec["owner"].split()), 1, name)
-
-    def test_a_module_activating_one_key_activates_that_key_and_not_its_gate(self):
-        self.module("10", 'KEYS = {}\nACTIVATES = ["oit-quads/order=sorted"]\n')
-        registry = f16_check.load_registry(self.keys)
-        self.assertEqual(f16_check.key_state(registry, "oit-quads/order=sorted"), "active")
-        self.assertEqual(f16_check.key_state(registry, "oit-quads"), "pending")
-        table = f16_check.gate_table(registry)
-        self.assertFalse(table["OIT-5"]["active"])
-
-    def test_a_module_activating_every_oit1_and_oit2_key_activates_exactly_those_two_ids(self):
-        keys = ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded", "oit-planes-4@orders"]
-        self.module("09b", f"KEYS = {{}}\nACTIVATES = {keys!r}\n")
-        registry = f16_check.load_registry(self.keys)
-        table = f16_check.gate_table(registry)
-        self.assertEqual(sorted(g for g, row in table.items() if row["active"]), ["OIT-1", "OIT-2"])
-
-    def test_an_unknown_key_and_a_key_of_another_owner_are_errors(self):
-        self.module("10", 'KEYS = {}\nACTIVATES = ["no-such-key"]\n')
-        with self.assertRaises(f16_check.RegistryError):
+    def test_a_gate_without_a_key_or_without_a_control_is_an_error(self):
+        self.assertEqual(set(f16_check.gate_table(f16_check.load_registry(self.keys))), {*IDS, "temporal"})
+        self.module("cover", COVER.replace('["c"]', '[]'))
+        with self.assertRaisesRegex(f16_check.RegistryError, "has no negative control"):
             f16_check.load_registry(self.keys)
-        self.assertEqual(self.main("--out", str(self.out())), 2)
-        self.module("10", 'KEYS = {}\nACTIVATES = ["oit-planes-1"]\n')  # owned by 09b
-        with self.assertRaises(f16_check.RegistryError):
+        (self.keys / "cover.py").unlink()
+        with self.assertRaisesRegex(f16_check.RegistryError, "has no key"):
             f16_check.load_registry(self.keys)
         self.assertEqual(self.main("--out", str(self.out())), 2)
 
-    def test_a_placeholder_is_retired_by_its_owner(self):
-        self.module("15b", 'KEYS = {"lit-real": {"gate": "LIT-2", "kind": "capture", "owner": "15b", "threshold": "lit2", "controls": ["visibility"], '
-                           '"scene": None, "gated": True}}\nACTIVATES = ["lit-real", "pending:LIT-2:15b"]\n')
-        registry = f16_check.load_registry(self.keys)
-        self.assertEqual(f16_check.key_state(registry, "pending:LIT-2:15b"), "retired")
-        self.assertEqual(f16_check.key_state(registry, "lit-real"), "active")
-        self.assertNotIn("pending:LIT-2:15b", f16_check.gate_table(registry)["LIT-2"]["keys"])
-        self.assertFalse(f16_check.gate_table(registry)["LIT-2"]["active"])  # 15a is still pending
+    def test_a_support_capture_with_a_gate_or_gated_is_an_error(self):
+        row = 'KEYS = {"s": {"gate": %s, "kind": "support", "threshold": None, "controls": [], "scene": "s", "gated": %s}}\n'
+        self.module("10", row % (None, False))
+        self.assertIn("s", f16_check.load_registry(self.keys).keys)
+        for gate, gated in (('"OIT-1"', False), (None, True)):
+            self.module("10", row % (gate, gated))
+            with self.assertRaisesRegex(f16_check.RegistryError, "a support capture has no gate"):
+                f16_check.load_registry(self.keys)
 
     def test_a_number_in_a_module_and_a_duplicate_key_are_errors(self):
-        self.module("15b", 'KEYS = {"lit-real": {"gate": "LIT-2", "kind": "capture", "owner": "15b", "threshold": "lit2", "controls": [], '
+        self.module("15b", 'KEYS = {"lit-real": {"gate": "LIT-2", "kind": "capture", "threshold": "lit2", "controls": [], '
                            '"scene": None, "gated": True, "tolerance": 0.01}}\n')
         with self.assertRaises(f16_check.RegistryError):
             f16_check.load_registry(self.keys)
-        self.module("15b", 'KEYS = {"oit-planes-1": {"gate": "OIT-1", "kind": "capture", "owner": "15b", "threshold": "oit1", "controls": [], '
+        self.module("15b", 'KEYS = {"oit-planes-1": {"gate": "OIT-1", "kind": "capture", "threshold": "oit1", "controls": [], '
                            '"scene": None, "gated": True}}\n')
         with self.assertRaises(f16_check.RegistryError):
             f16_check.load_registry(self.keys)
 
     def test_a_threshold_that_is_not_a_json_key_is_an_error(self):
-        self.module("15b", 'KEYS = {"lit-real": {"gate": "LIT-2", "kind": "capture", "owner": "15b", "threshold": "0.01", "controls": [], '
+        self.module("15b", 'KEYS = {"lit-real": {"gate": "LIT-2", "kind": "capture", "threshold": "0.01", "controls": [], '
                            '"scene": None, "gated": True}}\n')
         with self.assertRaises(f16_check.RegistryError):
             f16_check.load_registry(self.keys)
@@ -319,7 +296,7 @@ class Registry(Env):
         self.module("09b", "KEYS = {}\n")
         self.module("13b", "KEYS = {}\n")
         self.module("10", "KEYS = {}\n")
-        self.assertEqual(f16_check.load_registry(self.keys).modules, ["04", "09b", "10", "13b"])
+        self.assertEqual(f16_check.load_registry(self.keys).modules, ["04", "09b", "10", "13b", "cover"])
 
     def test_the_bench_scenes_of_the_registry_are_the_ten_names(self):
         registry = f16_check.load_registry(self.keys)
@@ -374,8 +351,6 @@ class Commands(Env):
         self.assertEqual(len([k for k, v in plan["plan"].items() if "capture" in v]), 23)
         self.assertEqual(self.calls, [])
         self.assertEqual(len(plan["gates"]), 40)
-        self.assertTrue(all(row["active"] is False for row in plan["gates"].values()))
-        self.assertEqual(plan["plan"]["particles-fog"]["state"], "pending")
         self.assertNotIn("capture", plan["plan"]["particles-fog"])  # no bench scene yet: listed, never captured
 
 
@@ -389,28 +364,21 @@ class Runs(Env):
         for name in gpu_lock.HELD:
             os.environ.pop(name, None)
 
-    def test_red_state_run_and_evaluate_confirm_red_and_green_exits_1(self):
+    def test_a_gated_key_without_an_evaluator_turns_the_run_red(self):
         out = self.out()
-        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(out)), 0, self.stderr + self.stdout)
+        selection = [token for name, spec in f16_check.load_registry(self.keys).keys.items() if f16_check.has_capture(spec) for token in ("--only", name)]
+        self.assertEqual(self.main("--run", "--out", str(out), *selection), 1, self.stderr + self.stdout)
         self.assertEqual(len(self.calls), 23)  # one process per capture
-        self.assertEqual(self.main("--evaluate", "--expect", "red", "--out", str(out)), 0)
-        self.assertEqual(self.main("--evaluate", "--expect", "green", "--out", str(out)), 1)
-        results = json.loads((out / "results.json").read_text())
-        pending = [e for e in results["entries"] if e["state"] == "pending"]
-        self.assertTrue(pending)
-        self.assertTrue(all(e["result"]["pass"] is False for e in pending))
+        self.assertEqual(self.main("--evaluate", "--out", str(out), *selection), 1)
+        entries = json.loads((out / "results.json").read_text())["entries"]
+        self.assertEqual([e["key"] for e in entries if not e["expectation"]["met"]], [e["key"] for e in entries if e["gated"]])
+        self.assertTrue(any(e["gated"] for e in entries) and not all(e["gated"] for e in entries))
 
     def test_a_successful_run_prints_nothing_the_gate_log_rule_forbids(self):
+        self.module("05", "KEYS = {}\n" + kind_module("oit-blend", True))
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-planes-2"), 0)
         for pattern in ("error:", "[ERROR]", "| FAIL", "failed assertion"):
             self.assertNotIn(pattern, self.stdout + self.stderr)
-
-    def test_a_pending_key_that_passes_its_gate_is_an_unexpected_green(self):
-        self.module("05", 'def passing(context, name, spec, folder):\n    return {"pass": True}\nKEYS = {}\nKINDS = {"oit-blend": passing}\n')
-        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2"), 1)
-        # control: without the evaluator the same pending key fails its gate and the red state is confirmed
-        (self.keys / "05.py").unlink()
-        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2"), 0)
 
     def test_a_refused_reference_is_a_failed_key_and_any_other_value_error_is_internal(self):
         # battery attempt 4 (2026-12-04): oit_exact refuses a jittered camera (--upscaler temporal) with f16_reference.ReferenceRefused
@@ -418,11 +386,11 @@ class Runs(Env):
                   'def refuse(context, name, spec, folder):\n    raise ReferenceRefused("m.json: a jittered camera is refused")\n'
                   'KEYS = {}\nKINDS = {"oit-blend": refuse}\n')
         self.module("05", refuse)
-        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2"), 0)
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-planes-2"), 1)
         self.assertIn("refused oit-planes-2: reference refused: m.json: a jittered camera is refused", self.stdout)
         # control: another ValueError of an evaluator is still an internal error, never a gate result
         self.module("05", refuse.replace("raise ReferenceRefused(", "raise ValueError("))
-        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2"), 5)
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-planes-2"), 5)
         self.assertNotIn("refused oit-planes-2", self.stdout)
 
     def test_an_invalid_key_run_does_not_hide_the_verdict_of_the_later_keys(self):
@@ -430,7 +398,7 @@ class Runs(Env):
         self.module("05", 'def voids(context, name, spec, folder):\n    if name == "oit-planes-2":\n        raise RuntimeError("precondition: the signal is below 1")\n'
                           '    return {"pass": True}\nKEYS = {}\nKINDS = {"oit-blend": voids}\n')
         out = self.out()
-        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(out), "--only", "oit-planes-2", "--only", "oit-planes-3"), 5)
+        self.assertEqual(self.main("--run", "--out", str(out), "--only", "oit-planes-2", "--only", "oit-planes-3"), 5)
         entries = {e["key"]: e for e in json.loads((out / "results.json").read_text())["entries"]}
         self.assertEqual(set(entries), {"oit-planes-2", "oit-planes-3"})
         self.assertIs(entries["oit-planes-2"]["result"]["evaluator_error"], True)
@@ -444,17 +412,17 @@ class Runs(Env):
         # (exit 1), not an evaluator error (exit 5)
         self.module("05", 'def reports(context, name, spec, folder):\n    return {"pass": False, "invalid": True, "reason": "a case is missing"}\n'
                           'KEYS = {}\nKINDS = {"oit-blend": reports}\n')
-        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "oit-planes-2", "--only", "oit-planes-3"), 1)
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-planes-2", "--only", "oit-planes-3"), 1)
         # control: a registry error raised from an evaluator still ends the invocation as a usage error, it is not an invalid key run
         self.module("05", 'import f16_check\ndef bad(context, name, spec, folder):\n    raise f16_check.RegistryError("malformed")\n'
                           'KEYS = {}\nKINDS = {"oit-blend": bad}\n')
-        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2", "--only", "oit-planes-3"), 2)
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-planes-2", "--only", "oit-planes-3"), 2)
 
     def test_a_control_that_passes_its_gate_exits_3(self):
         self.module("05", 'def bad(context, name, spec, folder):\n    return {"pass": False, "controls": {"submission-order": {"fails_gate": False}}}\n'
                           'KEYS = {}\nKINDS = {"oit-blend": bad}\n')
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-planes-2"), 3)
-        self.module("05", 'def good(context, name, spec, folder):\n    return {"pass": False, "controls": {"submission-order": {"fails_gate": True}}}\n'
+        self.module("05", 'def good(context, name, spec, folder):\n    return {"pass": True, "controls": {"submission-order": {"fails_gate": True}}}\n'
                           'KEYS = {}\nKINDS = {"oit-blend": good}\n')
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-planes-2"), 0)
 
@@ -726,14 +694,14 @@ class Overflow(Env):
 
     def test_the_non_discriminating_controls_are_listed_exactly(self):
         # Closure attempt 7b (46c CTRL-27b-f1 / CTRL-29-e1): a patched build equals the control it restores; the steps pin this list.
-        entries = [{"key": "b", "gate": "RAS-6", "state": "active", "gated": True, "result": {"pass": False}, "expectation": {"met": False},
+        entries = [{"key": "b", "gate": "RAS-6", "gated": True, "result": {"pass": False}, "expectation": {"met": False},
                     "controls": {"single-ior": {"fails_gate": False}, "other": {"fails_gate": True}}},
-                   {"key": "a", "gate": "RAS-1", "state": "active", "gated": True, "result": {"pass": False}, "expectation": {"met": False},
+                   {"key": "a", "gate": "RAS-1", "gated": True, "result": {"pass": False}, "expectation": {"met": False},
                     "controls": {"z": {"fails_gate": False}, "y": {}}},
-                   {"key": "c", "gate": None, "state": "support", "gated": False, "result": {"pass": True}, "expectation": {"met": True},
+                   {"key": "c", "gate": None, "gated": False, "result": {"pass": True}, "expectation": {"met": True},
                     "controls": {"x": {"fails_gate": False}}}]
         self.assertEqual(f16_check.non_discriminating_controls(entries), ["a:y", "a:z", "b:single-ior"])
-        self.assertEqual(f16_check.verdict(entries, "green", complete=False), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict(entries), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
         manifest = {"commit": "c", "dirty": False, "variant": None}
         text = f16_check.markdown(manifest, entries, "BLOCKED_NON_DISCRIMINATING_FIXTURE", {})
         self.assertIn("\nnon-discriminating controls: a:y, a:z, b:single-ior\n", text)
@@ -742,7 +710,7 @@ class Overflow(Env):
                 c["fails_gate"] = True
         self.assertEqual(f16_check.non_discriminating_controls(entries), [])
         self.assertNotIn("non-discriminating", f16_check.markdown(manifest, entries, "RED", {}))   # control: no line without one
-        self.assertEqual(f16_check.verdict(entries, "green", complete=False), ("RED", 1))
+        self.assertEqual(f16_check.verdict(entries), ("RED", 1))
 
     def test_order_shortfall_problems_rule(self):
         rule = f16_check.order_shortfall_problems
@@ -813,7 +781,6 @@ class BackendTimeout(unittest.TestCase):
 class Scripts(Env):
     def setUp(self):
         super().setUp()
-        self.module("38c", 'KEYS = {}\nACTIVATES = ["dec-overflow"]\n')
         self.recorded = []
 
     def backend(self, gate, control, summary=True):
@@ -826,12 +793,12 @@ class Scripts(Env):
         return fake
 
     def test_a_backend_exiting_0_without_a_summary_is_invalid_and_with_one_green(self):
-        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "dec-overflow/rig=decal-attached",
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "dec-overflow/rig=decal-attached",
                                    backend=self.backend(0, 1, summary=False)), 6)
         self.assertEqual(self.run_key(0, 1), 0)
 
-    def run_key(self, gate, control, name="dec-overflow/rig=decal-attached", mode="green"):
-        return self.main("--run", "--expect", mode, "--out", str(self.out()), "--only", name, backend=self.backend(gate, control))
+    def run_key(self, gate, control, name="dec-overflow/rig=decal-attached"):
+        return self.main("--run", "--out", str(self.out()), "--only", name, backend=self.backend(gate, control))
 
     def test_a_backend_exiting_0_makes_the_key_green_and_receives_the_binary_dir_and_rig(self):
         self.assertEqual(self.run_key(0, 1), 0, self.stderr)
@@ -855,12 +822,6 @@ class Scripts(Env):
     def test_a_script_key_without_a_rig_is_a_usage_error(self):
         self.assertEqual(self.run_key(0, 1, name="dec-overflow"), 2)
 
-    def test_a_pending_script_key_is_never_run(self):
-        (self.keys / "38c.py").unlink()
-        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "dec-overflow/rig=decal-attached",
-                                   backend=self.backend(0, 1)), 0)
-        self.assertEqual(self.recorded, [])
-
 
 class Forwarding(Env):
     """Closure attempt 7 (WP EXCL, task 1): run_script dropped --family / --extra, so a --family apple9 run of a script key was the native
@@ -868,7 +829,6 @@ class Forwarding(Env):
 
     def setUp(self):
         super().setUp()
-        self.module("38c", 'KEYS = {}\nACTIVATES = ["dec-overflow"]\n')
         self.binary.write_text('#!/bin/sh\nprintf \'%s\\n\' "$@" > "$F16_FORWARD_ARGS"\n')
         self.binary.chmod(0o755)
         (self.tmp / "particle_resim_cli").write_text("cli")
@@ -891,7 +851,7 @@ class Forwarding(Env):
 
     def run_key(self, *args, **kwargs):
         out = self.out()
-        code = self.main("--run", "--expect", "green", "--out", str(out), "--only", "dec-overflow/rig=decal-attached", *args,
+        code = self.main("--run", "--out", str(out), "--only", "dec-overflow/rig=decal-attached", *args,
                          backend=self.backend(**kwargs))
         return code, out
 
@@ -919,14 +879,14 @@ class Forwarding(Env):
         self.assertEqual(self.forwarded, ["--frames", "8"])
 
     def test_a_self_check_key_gets_the_tokens(self):
-        self.module("31b", f"KEYS = {{{SELF_CHECK_KEY}}}\nACTIVATES = ['sc']\n")
+        self.module("31b", f"KEYS = {{{SELF_CHECK_KEY}}}\n")
         def fake(command, log_path, timeout, expected=0, env=None):
             self.calls.append(list(command))
             code = 1 if "--debug-x-corrupt" in command else 0
             pathlib.Path(log_path).parent.mkdir(parents=True, exist_ok=True)
             pathlib.Path(log_path).write_text(f"PARTICLES checks 4 | {'FAIL' if code else 'PASS'}\nEXIT {code}\n")
             return {"passed": code == expected, "returncode": code, "failures": []}
-        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "sc", "--family", "apple9",
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "sc", "--family", "apple9",
                                    "--extra=--no-pipeline-archive", capture=fake), 0, self.stderr)
         self.assertEqual(self.calls[0][-3:], ["--no-pipeline-archive", "--force-family", "apple9"])
         self.assertEqual(self.calls[1][-5:], ["--debug-x-corrupt", "seed", "--no-pipeline-archive", "--force-family", "apple9"])
@@ -947,7 +907,6 @@ class ValidateForwarding(Env):
 
     def setUp(self):
         super().setUp()
-        self.module("38c", 'KEYS = {}\nACTIVATES = ["dec-overflow"]\n')
         self.binary.write_text(FAKE_RENDERER)
         self.binary.chmod(0o755)
         self.envs, self.stderr_lines = [], {}
@@ -968,7 +927,7 @@ class ValidateForwarding(Env):
 
     def run_key(self, *args, **kwargs):
         out = self.out()
-        code = self.main("--run", "--expect", "green", "--out", str(out), "--only", "dec-overflow/rig=decal-attached", *args,
+        code = self.main("--run", "--out", str(out), "--only", "dec-overflow/rig=decal-attached", *args,
                          backend=self.backend(**kwargs))
         return code, out / "dec-overflow_rig_decal-attached@validate"
 
@@ -997,16 +956,15 @@ class ValidateForwarding(Env):
         self.assertEqual(json.loads((folder / "script-result.json").read_text())["validation"]["modes"], {"shader": 1})
 
     def test_an_async_readiness_rig_gets_no_pipeline_sync_and_is_judged_on_validation_only(self):
-        self.module("38c", 'KEYS = {"dec-nosync": {"gate": None, "kind": "script", "owner": "38c", "threshold": None, "controls": ["c"], '
+        self.module("38c", 'KEYS = {"dec-nosync": {"gate": None, "kind": "script", "threshold": None, "controls": ["c"], '
                            '"scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": "late", "async": True, '
-                           '"async_why": "the rig asserts deferred frames of a run without --pipeline-sync"}}\n'
-                           'ACTIVATES = ["dec-overflow", "dec-nosync"]\n')
+                           '"async_why": "the rig asserts deferred frames of a run without --pipeline-sync"}}\n')
         out = self.out()
         gate = self.backend(args=("--rt", "on"))
         def failing(command, log, timeout, env=None):   # the backend's own verdict fails: set aside under --validate
             gate(command, log, timeout, env)
             return 1
-        code = self.main("--run", "--expect", "green", "--out", str(out), "--only", "dec-nosync", "--validate", backend=failing)
+        code = self.main("--run", "--out", str(out), "--only", "dec-nosync", "--validate", backend=failing)
         self.assertEqual(code, 0, self.stderr)
         folder = out / "dec-nosync@validate"
         self.assertEqual(self.envs[0][f16_check.FORWARD_SYNC_ENV], "0")
@@ -1014,20 +972,20 @@ class ValidateForwarding(Env):
         self.assertEqual((folder / "args.txt.env").read_text(), "debug=1 shader=1\n")
         self.assertEqual(json.loads((folder / "script-result.json").read_text())["judged"], "validation-only")
         # control: without --validate the same key is judged by its backend (exit 1 fails it)
-        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "dec-nosync", backend=failing), 1)
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "dec-nosync", backend=failing), 1)
         # control: a validation message still fails the async key
-        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "dec-nosync", "--validate",
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "dec-nosync", "--validate",
                                    backend=self.backend(stderr="Metal Validation Error: x")), 6)
 
     def test_async_needs_async_why_true_and_a_script_key(self):
-        base = ('"x": {"gate": None, "kind": "script", "owner": "38c", "threshold": None, "controls": [], "scene": None, "gated": True, '
+        base = ('"x": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, '
                 '"script": "tools/a.sh", "rig": "r"')
         for extra in (', "async": True', ', "async_why": "w"', ', "async": "yes", "async_why": "w"', ', "async": True, "async_why": ""',
                       ', "async": True, "async_why": "a\\nb"'):
             self.module("38c", f"KEYS = {{{base}{extra}}}}}\n")
             with self.assertRaises(f16_check.RegistryError, msg=extra):
                 f16_check.load_registry(self.keys)
-        self.module("38c", 'KEYS = {"x": {"gate": None, "kind": "capture", "owner": "38c", "threshold": None, "controls": [], "scene": "s", '
+        self.module("38c", 'KEYS = {"x": {"gate": None, "kind": "capture", "threshold": None, "controls": [], "scene": "s", '
                            '"gated": True, "async": True, "async_why": "w"}}\n')
         with self.assertRaises(f16_check.RegistryError):
             f16_check.load_registry(self.keys)
@@ -1048,13 +1006,13 @@ class ValidateForwarding(Env):
 
     def test_control_without_validate_the_backend_gets_no_environment(self):
         out = self.out()
-        code = self.main("--run", "--expect", "green", "--out", str(out), "--only", "dec-overflow/rig=decal-attached",
+        code = self.main("--run", "--out", str(out), "--only", "dec-overflow/rig=decal-attached",
                          backend=self.backend(stderr="Metal Validation Error: x"))
         self.assertEqual(code, 0, self.stderr)
         self.assertEqual(self.envs, [None, None])
 
     def test_a_self_check_gate_run_is_judged_and_an_rt_command_keeps_shader_validation(self):
-        self.module("31b", f"KEYS = {{{SELF_CHECK_KEY}}}\nACTIVATES = ['sc']\n")
+        self.module("31b", f"KEYS = {{{SELF_CHECK_KEY}}}\n")
         envs = []
         def fake(command, log_path, timeout, expected=0, env=None):
             envs.append(env)
@@ -1064,9 +1022,9 @@ class ValidateForwarding(Env):
             pathlib.Path(log_path).write_text(f"{extra}PARTICLES checks 4 | failures {code} | {'FAIL' if code else 'PASS'}\nEXIT {code}\n")
             return {"passed": code == expected, "returncode": code, "failures": []}
         self.dirty = True
-        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "sc", "--validate", capture=fake), 6)
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "sc", "--validate", capture=fake), 6)
         self.dirty = False
-        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "sc", "--validate",
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "sc", "--validate",
                                    "--extra=--rt", "--extra=on", capture=fake), 0, self.stderr)
         self.assertEqual(envs[0], f16_check.VALIDATE_ENV)
         self.assertEqual(envs[-1], f16_check.VALIDATE_ENV)   # decision D1: an RT command keeps shader validation
@@ -1207,12 +1165,11 @@ class MetalfxDefectAllowlist(Env):
 
         with mock.patch.object(f16_check, "METALFX_DEFECT_KEYS", ("dec-overflow/rig=decal-attached",)), \
                 mock.patch.object(f16_check, "metalfx_framework_version", lambda: "41.1"):
-            code = test.main("--run", "--expect", "green", "--out", str(out), "--only", "dec-overflow/rig=decal-attached", *args, backend=fake)
+            code = test.main("--run", "--out", str(out), "--only", "dec-overflow/rig=decal-attached", *args, backend=fake)
         return code, out / "dec-overflow_rig_decal-attached@validate", envs
 
     def setUp(self):
         super().setUp()
-        self.module("38c", 'KEYS = {}\nACTIVATES = ["dec-overflow"]\n')
         self.binary.write_text(FAKE_RENDERER)
         self.binary.chmod(0o755)
 
@@ -1233,11 +1190,11 @@ class MetalfxDefectAllowlist(Env):
         self.assertEqual(code, 6)
 
     def test_the_option_is_refused_outside_its_scope(self):
-        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "dec-overflow/rig=decal-attached",
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "dec-overflow/rig=decal-attached",
                                    "--validate", "--metalfx-defect-allowlist"), 2)   # not a MetalFX defect key
         self.assertIn("--metalfx-defect-allowlist needs --validate", self.stderr)
         with mock.patch.object(f16_check, "METALFX_DEFECT_KEYS", ("dec-overflow/rig=decal-attached",)):
-            self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "dec-overflow/rig=decal-attached",
+            self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "dec-overflow/rig=decal-attached",
                                        "--metalfx-defect-allowlist"), 2)   # without --validate
         self.assertEqual(f16_check.METALFX_DEFECT_KEYS, ("reactive-pane-denoised",))
 
@@ -1246,7 +1203,7 @@ def kind_module(kind, passes, extra=""):
     return f'def evaluator(context, name, spec, folder):\n    return {{"pass": {passes}}}\nKINDS = {{"{kind}": evaluator}}\n{extra}'
 
 
-UNGATED = ('"ug": {"gate": None, "kind": "ugk", "owner": "05b", "threshold": None, "controls": ["c"], "scene": "oit-planes-2", "gated": False}')
+UNGATED = ('"ug": {"gate": None, "kind": "ugk", "threshold": None, "controls": ["c"], "scene": "oit-planes-2", "gated": False}')
 
 
 class ScriptAlias(Env):
@@ -1264,7 +1221,7 @@ class ScriptAlias(Env):
         out = self.out()
         (out / "oit-planes-2").mkdir(parents=True)
         (out / "oit-planes-2" / "engine.log").write_text("PIPELINES requests 3 | fallbacks 0 (draws 0)\nEXIT 0\n")
-        args = ["--binary", str(self.binary), "--keys-dir", str(self.keys), "--evaluate", "--expect", "red", "--out", str(out), "--only", "oit-planes-2"]
+        args = ["--binary", str(self.binary), "--keys-dir", str(self.keys), "--evaluate", "--out", str(out), "--only", "oit-planes-2"]
         if alias:
             command = [sys.executable, "-I", str(self.SCRIPT), *args]
         else:  # the control: the same file without the alias line, still `__main__`
@@ -1301,59 +1258,32 @@ class ScriptAlias(Env):
 class ReportOnly(Env):
     """Item 13: a key with gated False is never asserted."""
 
-    def ungated(self, passes, active):
-        self.module("05b", f"KEYS = {{{UNGATED}}}\nACTIVATES = {['ug'] if active else []}\n" + kind_module("ugk", passes))
-
-    def test_an_ungated_pending_key_that_passes_is_not_an_unexpected_green(self):
-        self.ungated(True, active=False)
-        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "ug"), 0, self.stdout)
-
-    def test_an_ungated_pending_key_is_not_pending_for_green(self):
-        self.ungated(False, active=False)
-        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "ug"), 0)
-
     def test_a_failing_evaluator_on_an_ungated_key_never_changes_the_exit_code(self):
-        self.ungated(False, active=True)
-        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "ug"), 0)
-        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "ug"), 0)
-
-    def test_control_a_gated_pending_key_that_passes_is_still_an_unexpected_green(self):
-        self.module("05b", f"KEYS = {{}}\n" + kind_module("oit-blend", True))
-        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2"), 1)
+        self.module("05b", f"KEYS = {{{UNGATED}}}\n" + kind_module("ugk", False))
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "ug"), 0)
+        self.module("05b", f"KEYS = {{{UNGATED.replace('False', 'True')}}}\n" + kind_module("ugk", False))  # control: the same key, gated
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "ug"), 1)
 
 
 class Selections(Env):
-    """Item 14: filtered and unfiltered --expect green."""
+    """Filtered and unfiltered runs."""
 
     def test_a_filtered_run_is_partial_and_an_unfiltered_one_judges_every_gate(self):
+        (self.keys / "04.py").unlink()  # its script keys would start backends
+        self.module("10", 'KEYS = {"p": {"gate": "OIT-1", "kind": "k", "threshold": None, "controls": [], "scene": "oit-planes-2", "gated": True}}\n'
+                    + kind_module("k", True))
         out = self.out()
-        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(out)), 0)
-        self.assertEqual(self.main("--evaluate", "--expect", "green", "--out", str(out), "--only", "oit-backdrop"), 0)
+        self.assertEqual(self.main("--run", "--out", str(out), "--only", "cover-OIT-1"), 0)
         self.assertIn("partial selection: 39 of 39 gate ids not judged", self.stdout)
-        results = json.loads((out / "results.json").read_text())
-        self.assertIs(results["complete"], False)
-        self.assertEqual(self.main("--evaluate", "--expect", "green", "--out", str(out)), 1)
+        self.assertEqual(self.main("--run", "--out", str(out), "--only", "p"), 0)
+        self.assertIn("partial selection: 38 of 39 gate ids not judged", self.stdout)
+        self.assertIs(json.loads((out / "results.json").read_text())["complete"], False)
+        self.assertEqual(self.main("--evaluate", "--out", str(out)), 0)
         self.assertIs(json.loads((out / "results.json").read_text())["complete"], True)
         self.assertNotIn("partial selection", self.stdout)
 
-    def test_a_selected_pending_gated_key_makes_a_filtered_green_run_exit_1(self):
-        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "oit-planes-2"), 1)
-        self.assertIn("partial selection: 38 of 39 gate ids not judged", self.stdout)
 
-    def test_an_unfiltered_green_run_consults_the_gate_table(self):
-        # every selected entry is met (the pending gated keys fail, but only these two are active and pass) while 37 ids are pending
-        self.module("09b", 'KEYS = {}\nACTIVATES = ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded", "oit-planes-4@orders"]\n'
-                    + 'def only_active(context, name, spec, folder):\n    return {"pass": name in ACTIVATES}\nKINDS = {"oit-blend": only_active}\n')
-        out = self.out()
-        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(out)), 0, self.stdout)  # the six active keys pass, the pending ones fail
-        results = json.loads((out / "results.json").read_text())
-        self.assertEqual(sum(1 for e in results["entries"] if e["state"] == "active"), 6)
-        self.assertTrue(all(e["result"]["pass"] for e in results["entries"] if e["state"] == "active"))
-        self.assertEqual(self.main("--evaluate", "--expect", "green", "--out", str(out)), 1)
-        self.assertIn("RED", self.stdout)
-
-
-SELF_CHECK_KEY = ('"sc": {"gate": None, "kind": "self-check", "owner": "31b", "threshold": None, "controls": ["bad"], "scene": None, "gated": True, '
+SELF_CHECK_KEY = ('"sc": {"gate": None, "kind": "self-check", "threshold": None, "controls": ["bad"], "scene": None, "gated": True, '
                   '"self_check": {"args": ["--debug-x", "on"], "line": "PARTICLES checks", "control_args": {"bad": ["--debug-x-corrupt", "seed"]}}}')
 
 
@@ -1362,7 +1292,7 @@ class SelfCheck(Env):
 
     def setUp(self):
         super().setUp()
-        self.module("31b", f"KEYS = {{{SELF_CHECK_KEY}}}\nACTIVATES = ['sc']\n")
+        self.module("31b", f"KEYS = {{{SELF_CHECK_KEY}}}\n")
 
     def scripted(self, gate, control):
         """gate / control: (exit code, log text)."""
@@ -1375,7 +1305,7 @@ class SelfCheck(Env):
         return fake
 
     def run_key(self, gate, control):
-        return self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "sc", capture=self.scripted(gate, control))
+        return self.main("--run", "--out", str(self.out()), "--only", "sc", capture=self.scripted(gate, control))
 
     GOOD = (0, "PARTICLES checks 4 | PASS\n")
     BAD = (1, "PARTICLES checks 4 | FAIL\n")
@@ -1397,11 +1327,6 @@ class SelfCheck(Env):
 
     def test_a_control_that_passes_exits_3(self):
         self.assertEqual(self.run_key(self.GOOD, self.GOOD), 3)
-
-    def test_a_pending_self_check_without_a_command_runs_nothing(self):
-        (self.keys / "31b.py").unlink()
-        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "activation-sequence"), 0)
-        self.assertEqual(self.calls, [])
 
 
 class OverflowScan(Env):
@@ -1438,26 +1363,17 @@ class Validate(Env):
                                    capture=self.fake_capture(returncode=1, extra_log=OVERFLOW_LOG)), 0)
 
 
-class PendingNotEvaluated(Env):
-    def test_a_pending_key_without_its_captures_never_reaches_its_evaluator(self):
-        self.module("05", 'def boom(context, name, spec, folder):\n    raise RuntimeError("called")\nKEYS = {}\nKINDS = {"oit-blend": boom}\n')
-        out = self.out()
-        self.assertEqual(self.main("--evaluate", "--expect", "red", "--out", str(out), "--only", "oit-planes-2"), 0, self.stderr)
-        results = json.loads((out / "results.json").read_text())
-        self.assertEqual(results["entries"][0]["result"]["reason"], "pending: ticket 09b")
-
-
 class Apple9(Env):
     def setUp(self):
         super().setUp()
-        self.module("09b", 'KEYS = {"pd": {"gate": None, "kind": "oit-blend", "owner": "09b", "threshold": None, "controls": [], "scene": "oit-planes-2", '
-                    '"gated": True, "preset_dependent": True}}\nACTIVATES = ["oit-planes-2", "pd"]\n' + kind_module("oit-blend", True))
+        self.module("09b", 'KEYS = {"pd": {"gate": None, "kind": "oit-blend", "threshold": None, "controls": [], "scene": "oit-planes-2", '
+                    '"gated": True, "preset_dependent": True}}\n' + kind_module("oit-blend", True))
 
     def run_pair(self, key, change):
         out = self.out()
-        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(out), "--only", key), 0, self.stderr)
+        self.assertEqual(self.main("--run", "--out", str(out), "--only", key), 0, self.stderr)
         pfm = (lambda command: b"apple9-changed") if change else None
-        code = self.main("--run", "--family", "apple9", "--expect", "red", "--out", str(out), "--only", key, capture=self.fake_capture(pfm=pfm))
+        code = self.main("--run", "--family", "apple9", "--out", str(out), "--only", key, capture=self.fake_capture(pfm=pfm))
         return code, json.loads((out / "results.json").read_text())["entries"][0]
 
     def test_equal_captures_are_met(self):

@@ -2,8 +2,8 @@
 
 Kinds: `oit-blend` (OIT-1, OIT-2, OIT-4, OIT-5, dispatched on the key's gate) and `oit-count` (OIT-3), each `evaluator(context, name, spec,
 folder) -> {"pass", "reason"?, metrics..., "controls": {name: {"fails_gate": bool}}, "declared"?}` with plain Python values only (the runner
-writes the result with json.dumps).  This module owns no key: the OIT keys of tools/f16_keys/04.py stay pending until 09b, 10 and 11
-activate them in their own modules.  Module level is stdlib only (plan mode runs without numpy); numpy and f16_reference are imported
+writes the result with json.dumps).  The OIT keys are listed in tools/f16_keys/04.py.
+Module level is stdlib only (plan mode runs without numpy); numpy and f16_reference are imported
 inside the evaluators, and an ImportError is a RuntimeError naming the command to use (the runner exits 5, never a quiet "red").
 
 Background capture.  The model composites over the engine's capture of the `/bg=1` twin: `oit-occluded/bg=1` for the keys of the
@@ -242,6 +242,5 @@ def evaluate_oit_count(context, name, spec, folder):
 KEYS = {}
 # f16-keys end
 
-ACTIVATES = []
 
 KINDS = {"oit-blend": evaluate_oit_blend, "oit-count": evaluate_oit_count}

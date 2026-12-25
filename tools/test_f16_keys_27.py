@@ -105,26 +105,18 @@ class Env(unittest.TestCase):
 
 # --- (a) the registry ----------------------------------------------------------------------------------------------------------------
 class Registry(Env):
-    def test_a_states_owners_and_gates(self):
+    def test_a_kinds_and_gates(self):
+        for name in SUPPORT:
+            self.assertEqual(self.registry.keys[name]["kind"], "support", name)
         self.assertEqual(len(ALL13), 13)
         self.assertEqual(len(set(ALL13)), 13)
-        for name in SUPPORT:
-            self.assertEqual(f16_check.key_state(self.registry, name), "support", name)
-        for name in ACTIVE:
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
         for name in ALL13:
-            self.assertEqual(self.registry.keys[name]["owner"], "27", name)
             self.assertEqual(self.registry.keys[name]["module"], "27", name)
             self.assertEqual(f16_check._numbers(self.registry.keys[name]), [], name)
-        for name in ("pending:RAS-1:27", "pending:RAS-3:27"):
-            self.assertEqual(f16_check.key_state(self.registry, name), "retired", name)
-            self.assertIn(name, self.registry.retired)
         table = f16_check.gate_table(self.registry)
         self.assertIn("ras-absorption", table["RAS-3"]["keys"])
-        self.assertNotIn("pending:RAS-3:27", table["RAS-3"]["keys"])
         for name in ("ras-volume-slab@model", "ras-volume-slab@rt"):
             self.assertIn(name, table["RAS-1"]["keys"], name)
-        self.assertNotIn("pending:RAS-1:27", table["RAS-1"]["keys"])
         self.assertEqual(self.registry.keys["ras-volume-slab@model"]["controls"], ["lod-zero", "no-offset"])
         self.assertEqual(self.registry.keys["ras-absorption"]["controls"], ["attenuation-distance-doubled"])
 
@@ -158,7 +150,7 @@ class PlanMode(Env):
     def test_b_the_capture_lines_and_states(self):
         code, lines, document, out = self.plan(*ALL13)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# ras-volume-slab@model: active (ticket 27, gate RAS-1)", lines)
+        self.assertIn("# ras-volume-slab@model: gate RAS-1", lines)
         plan = document["plan"]
         texts = {name: " ".join(plan[name]["capture"]) + " " for name in ALL13}
         model = texts["ras-volume-slab@model"]
@@ -401,7 +393,7 @@ class Kinds(Env):
         result = self.kind(self.mod.ras1_volume, key, spec, folder)
         self.assertFalse(result["controls"]["lod-zero"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "red"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     def test_e_a_missing_opaque_capture_names_the_key_to_select(self):
         _, key, spec, folder = self.model_fixture(skip_opaque=True)
@@ -693,13 +685,11 @@ GOOD_REPORT = {"transparency": {"pass_present": True, "raster_transport_instance
 
 
 class GrazingRegistry(Env):
-    def test_f_states_owners_kind_and_fields(self):
+    def test_f_kind_and_fields(self):
         support, report = self.registry.keys[GRAZING_SUPPORT], self.registry.keys[GRAZING_REPORT]
-        self.assertEqual(f16_check.key_state(self.registry, GRAZING_SUPPORT), "support")
-        self.assertEqual(f16_check.key_state(self.registry, GRAZING_REPORT), "active")
         for spec in (support, report):
-            self.assertEqual((spec["owner"], spec["module"], spec["gate"], spec["threshold"], spec["controls"], spec["gated"]),
-                             ("27", "27", None, None, [], False))
+            self.assertEqual((spec["module"], spec["gate"], spec["threshold"], spec["controls"], spec["gated"]),
+                             ("27", None, None, [], False))
             self.assertEqual(spec["scene"], "ras-thin-smooth/grazing=1")
             self.assertEqual(f16_check._numbers(spec), [])
             self.assertNotIn("folder_extra", spec)
@@ -714,7 +704,7 @@ class GrazingRegistry(Env):
     def test_f_the_capture_lines(self):
         code, lines, document, out = self.plan(GRAZING_REPORT)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn(f"# {GRAZING_REPORT}: active (ticket 27, gate None)", lines)
+        self.assertIn(f"# {GRAZING_REPORT}: gate None", lines)
         plan = document["plan"]
         self.assertEqual(list(plan), [GRAZING_REPORT, GRAZING_SUPPORT])  # the need is selected with the key
         texts = {name: " ".join(plan[name]["capture"]) + " " for name in plan}
@@ -732,9 +722,7 @@ class GrazingRegistry(Env):
         names = f16_check.select(self.registry, report_only=True)
         self.assertIn(GRAZING_REPORT, names)
         self.assertIn("ras-volume-slab@fog", names)  # control: the other report-only key of this module is selected the same way
-        self.assertEqual(f16_check.expectation("active", "green", {"pass": False}, gated=False), {"asserted": False, "met": True})
-        entry = {"gated": False, "controls": {}, "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "red")[1], 0)
+        self.assertIs(self.registry.keys[GRAZING_REPORT]["gated"], False)
 
     def test_f_no_threshold_was_added_and_the_constants_match_the_bench(self):
         self.assertNotIn("grazing", (REPO / "tools" / "f16_thresholds.json").read_text().lower())
@@ -1025,8 +1013,6 @@ class GrazingKind(Env):
             result = f16_check.evaluate_key(self.registry, {"out": str(folder.parent)}, GRAZING_REPORT, folder)
         self.assertTrue(result["pass"], result)
         self.assertEqual(self.registry.kinds["ras-grazing-report"].__name__, "ras_grazing_report")
-        self.assertEqual(f16_check.expectation("active", "green", result, gated=False), {"asserted": False, "met": True})
-        self.assertEqual(f16_check.expectation("active", "green", {"pass": False}, gated=False), {"asserted": False, "met": True})
 
 
 if __name__ == "__main__":

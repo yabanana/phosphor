@@ -1,7 +1,7 @@
 """F16 ticket 28 (brief 28a1): the runner side of liquids with a scene-depth thickness -- RAS-4 on the flat-bed rigs `ras-liquid-flat-bed` and
 `ras-liquid-flat-bed/hint=0` (the closed form of a plane-parallel layer, `tools/f16_raster_reference.py liquid`, frozen control
 `thickness-from-hint`), the identity and report-only keys of the rig, the budget glass made liquid (`ras-budget-pane/liquid=1`, a cost capture)
-and the pending row of ticket 29's dispersive check -- with the rigs of `TransparencyValidation::rasterLiquidScenarios()`
+and the row of ticket 29's dispersive check -- with the rigs of `TransparencyValidation::rasterLiquidScenarios()`
 (src/testbench/transparency_validation.{h,cpp}).
 
 Kinds (evaluated over the captures of the key's folder and of its needs, which sit next to it):
@@ -13,7 +13,7 @@ Kinds (evaluated over the captures of the key's folder and of its needs, which s
   ras4-fog-report    report-only: the fogged rig beside the unfogged capture (finite, non-negative, ROI luminance statistics, two 8-bit images).
   ras4-route-report  report-only: the `--transparency off` run (`transparency.effective`, the routed count, the image's finiteness).
 `ras-identity` (`@async`, `@transients`) is registered by tools/f16_keys/26.py and evaluates the keys of this module as well;
-`ras4-liquid-dispersion` (key 11) is ticket 29's: tools/f16_keys/29.py registers the kind and activates the key.
+`ras4-liquid-dispersion` (key 11) is ticket 29's: tools/f16_keys/29.py registers the kind.
 Module level is stdlib only (plan mode runs without numpy); numpy, tools/f16_reference.py, tools/f16_raster_compare.py and
 tools/f16_raster_reference.py are imported inside the evaluators (an ImportError is a RuntimeError naming the command), and any other failure
 after the argument checks is an invalid run (RuntimeError, verdict 3).  No number appears in KEYS; the thresholds come from
@@ -45,24 +45,19 @@ INSTANCE_FLAG_MIRRORED = 8  # src/renderer/gpu_types.h:50 (1u << 3), as tools/f1
 
 # f16-keys begin
 KEYS = {
-    "ras-liquid-flat-bed": {"gate": "RAS-4", "kind": "ras4-liquid", "owner": "28", "threshold": "ras4", "controls": ["thickness-from-hint"], "scene": "ras-liquid-flat-bed", "gated": True, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto"]},
-    "ras-liquid-flat-bed/hint=0": {"gate": "RAS-4", "kind": "ras4-liquid", "owner": "28", "threshold": "ras4", "controls": ["thickness-from-hint"], "scene": "ras-liquid-flat-bed/hint=0", "gated": True, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto"]},
-    "ras-liquid-flat-bed@rt": {"gate": "RAS-4", "kind": "ras4-liquid", "owner": "28", "threshold": "ras4", "controls": [], "scene": "ras-liquid-flat-bed", "gated": True, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto", "--rt", "on", "--shadows", "rt", "--lighting", "restir"]},
-    "ras-liquid-flat-bed/mirror=1@opaque": {"gate": None, "kind": "support", "owner": "28", "threshold": None, "controls": [], "scene": "ras-liquid-flat-bed/mirror=1", "gated": False, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto", "--capture-linear-signal", "opaque"]},
-    "ras-liquid-flat-bed@mirrored": {"gate": None, "kind": "ras4-mirrored", "owner": "28", "threshold": "ras4", "controls": [], "scene": "ras-liquid-flat-bed/mirror=1", "gated": True, "needs": ["ras-liquid-flat-bed"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto"]},
-    "ras-liquid-flat-bed@async": {"gate": None, "kind": "ras-identity", "owner": "28", "threshold": None, "controls": [], "scene": "ras-liquid-flat-bed", "gated": True, "needs": ["ras-liquid-flat-bed"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto", "--debug-async-compute"]},
-    "ras-liquid-flat-bed@transients": {"gate": None, "kind": "ras-identity", "owner": "28", "threshold": None, "controls": [], "scene": "ras-liquid-flat-bed", "gated": True, "needs": ["ras-liquid-flat-bed"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto", "--debug-graph-transients"]},
-    "ras-liquid-flat-bed@fog": {"gate": None, "kind": "ras4-fog-report", "owner": "28", "threshold": None, "controls": [], "scene": "ras-liquid-flat-bed", "gated": False, "needs": ["ras-liquid-flat-bed"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto", "--atmosphere", "on", "--atmo-freeze-clock", "--start-hour", "12", "--fog", "on", "--clouds", "off", "--fog-homogeneous", "--debug-lighting", "1"], "folder_extra": ["--volume-oracle", "oracle"]},
-    "ras-liquid-flat-bed@transparency-off": {"gate": None, "kind": "ras4-route-report", "owner": "28", "threshold": None, "controls": [], "scene": "ras-liquid-flat-bed", "gated": False, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto", "--transparency", "off"]},
-    "ras-budget-pane/liquid=1@load-raster": {"gate": None, "kind": "support", "owner": "28", "threshold": None, "controls": [], "scene": "ras-budget-pane/liquid=1", "gated": False, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster", "--resolution", "1920x1080"]},
-    "ras-liquid-flat-bed/dispersion=20": {"gate": None, "kind": "ras4-liquid-dispersion", "owner": "29", "threshold": None, "controls": [], "scene": "ras-liquid-flat-bed/dispersion=20", "gated": False, "needs": ["ras-liquid-flat-bed"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto"]},
+    "ras-liquid-flat-bed": {"gate": "RAS-4", "kind": "ras4-liquid", "threshold": "ras4", "controls": ["thickness-from-hint"], "scene": "ras-liquid-flat-bed", "gated": True, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto"]},
+    "ras-liquid-flat-bed/hint=0": {"gate": "RAS-4", "kind": "ras4-liquid", "threshold": "ras4", "controls": ["thickness-from-hint"], "scene": "ras-liquid-flat-bed/hint=0", "gated": True, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto"]},
+    "ras-liquid-flat-bed@rt": {"gate": "RAS-4", "kind": "ras4-liquid", "threshold": "ras4", "controls": [], "scene": "ras-liquid-flat-bed", "gated": True, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto", "--rt", "on", "--shadows", "rt", "--lighting", "restir"]},
+    "ras-liquid-flat-bed/mirror=1@opaque": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "ras-liquid-flat-bed/mirror=1", "gated": False, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto", "--capture-linear-signal", "opaque"]},
+    "ras-liquid-flat-bed@mirrored": {"gate": None, "kind": "ras4-mirrored", "threshold": "ras4", "controls": [], "scene": "ras-liquid-flat-bed/mirror=1", "gated": True, "needs": ["ras-liquid-flat-bed"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto"]},
+    "ras-liquid-flat-bed@async": {"gate": None, "kind": "ras-identity", "threshold": None, "controls": [], "scene": "ras-liquid-flat-bed", "gated": True, "needs": ["ras-liquid-flat-bed"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto", "--debug-async-compute"]},
+    "ras-liquid-flat-bed@transients": {"gate": None, "kind": "ras-identity", "threshold": None, "controls": [], "scene": "ras-liquid-flat-bed", "gated": True, "needs": ["ras-liquid-flat-bed"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto", "--debug-graph-transients"]},
+    "ras-liquid-flat-bed@fog": {"gate": None, "kind": "ras4-fog-report", "threshold": None, "controls": [], "scene": "ras-liquid-flat-bed", "gated": False, "needs": ["ras-liquid-flat-bed"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto", "--atmosphere", "on", "--atmo-freeze-clock", "--start-hour", "12", "--fog", "on", "--clouds", "off", "--fog-homogeneous", "--debug-lighting", "1"], "folder_extra": ["--volume-oracle", "oracle"]},
+    "ras-liquid-flat-bed@transparency-off": {"gate": None, "kind": "ras4-route-report", "threshold": None, "controls": [], "scene": "ras-liquid-flat-bed", "gated": False, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto", "--transparency", "off"]},
+    "ras-budget-pane/liquid=1@load-raster": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "ras-budget-pane/liquid=1", "gated": False, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster", "--resolution", "1920x1080"]},
+    "ras-liquid-flat-bed/dispersion=20": {"gate": None, "kind": "ras4-liquid-dispersion", "threshold": None, "controls": [], "scene": "ras-liquid-flat-bed/dispersion=20", "gated": False, "needs": ["ras-liquid-flat-bed"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto"]},
 }
 # f16-keys end
-
-# pending:RAS-1:28 is retired WITHOUT a RAS-1 key of ticket 28 (brief 28a1 RB10, confirmed by the owner): ticket 28's frozen gates name
-# RAS-4 only, the RAS-1 model (tools/f16_raster_reference.py render) refuses liquids by design, and RAS-1 keeps the keys of 25b, 26, 27, 27b.
-ACTIVATES = ["pending:RAS-4:28", "pending:RAS-1:28", "ras-liquid-flat-bed", "ras-liquid-flat-bed/hint=0", "ras-liquid-flat-bed@rt", "ras-liquid-flat-bed@mirrored",
-             "ras-liquid-flat-bed@async", "ras-liquid-flat-bed@transients", "ras-liquid-flat-bed@fog", "ras-liquid-flat-bed@transparency-off"]
 
 
 def sanitize(name):

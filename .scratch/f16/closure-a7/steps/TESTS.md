@@ -28,19 +28,19 @@ path, whose report says effective true and an empty reason; the check must fail 
 ## (3) The asynchronous lit hold of late particles (box: 35a decision D9 coverage gap)
 
 (3a) `particles-lit-sun-late@async-compile`: the late-emitter run without `--pipeline-sync` (the lit kernels compile in the background), with
-the control `pipeline-sync` run by the runner (the held-frame count must disappear).  `--expect green`.  Run by row 18.1 (a registered script key in tools/f16_keys/35a.py), not by a separate step.
+the control `pipeline-sync` run by the runner (the held-frame count must disappear).  Must be green.  Run by row 18.1 (a registered script key in tools/f16_keys/35a.py), not by a separate step.
 
 ## (4) A routed volume beside a SOFT emitter in one frame (box: 27c final-battery row (4), case (iv))
 
 (4a) `ras-foreground@emitter-soft`: RAS-1 on the slab of `ras-foreground/emitter=soft` against the reference fed with the rig's own opaque
 capture, with the `particles.drawn_last >= 1` evidence, and the soft fade of the emitter over its footprint (the ratio of |soft - plain| to
-|hard - plain| strictly between 0.2 and 0.8); controls `no-foreground-test` and `no-fade` must fail.  `--expect green`.  Run by row 18.1 (a registered key in tools/f16_keys/27c.py), not by a separate step.
+|hard - plain| strictly between 0.2 and 0.8); controls `no-foreground-test` and `no-fade` must fail.  Must be green.  Run by row 18.1 (a registered key in tools/f16_keys/27c.py), not by a separate step.
 
 ## (5) The CSM froxel source with a ghost pane (box: 18b decision D12 coverage gap)
 
 (5a) `blend-ghost@csm-fog`: the open scenes `blend-ghost-open` and `blend-ghost-open-none` with F14 on (`--atmosphere on --atmo-freeze-clock --fog on`)
 in the CSM set, pane against none 0 ULP; the control `caster-opaque` (the pane in the CSM depth maps the froxel fog reads) must change more than 1 %
-of the pixels.  `--expect green`.  The pane of `blend-ghost-open` (center (0, 5.7, 0.5), y in [3.7, 7.7]) stands 30.9 degrees above the eye at its lower edge against a
+of the pixels.  Must be green.  The pane of `blend-ghost-open` (center (0, 5.7, 0.5), y in [3.7, 7.7]) stands 30.9 degrees above the eye at its lower edge against a
 view top of 24 degrees (60 degree field of view, 6 degrees of pitch): no part of it is in direct view, so the froxel source is the only image path (review of D12).
 Measured: pane against none 0 of 921,600 pixels differ (max ulp 0); the control changes 921,600 of 921,600.  Run by row 18.1 (a registered key in tools/f16_keys/18c.py), not by a separate step.
 
@@ -117,7 +117,7 @@ every 8 frames, 75 resets: the report lists the first 64 (the module's cap) and 
 `xf-twin=1` (the same sampled image from a pre-baked texture under an offset-only transform); mip selection depends on the transformed gradients, so a
 gradient defect in the transformed branch moves only the candidate.  The control `tt-gradient` (`--debug-transparency-corrupt tt-gradient`: record 0's
 bit 31, a runtime flag, no function constant) feeds the untransformed gradient and must leave the candidate outside the bound.  Under API and shader
-validation (the runner's `--validate`: `--no-pipeline-archive`, MTL_DEBUG_LAYER and MTL_SHADER_VALIDATION).  `--expect green`.  Measured (M5 Max, column 0, 35,996
+validation (the runner's `--validate`: `--no-pipeline-archive`, MTL_DEBUG_LAYER and MTL_SHADER_VALIDATION).  Must be green.  Measured (M5 Max, column 0, 35,996
 pixels): clean twin max abs 1.953e-3 (2^-9, one half-precision step, one pixel; p99.9 2.4e-4) against the bound 2^-8; control max abs 54.0, 38.8 % of the
 region over the bound (needs 25 %).  Without `--validate` the capture fails on the archive misses of these scenes ("Failed with error" INFO lines, the
 same for the existing `lit-textured-tt` on the baseline binary), so the step must use `--validate`.  Run by row 18.1 (a registered key in tools/f16_keys/14b.py; its `--validate` form runs in row 22), not by a separate step.

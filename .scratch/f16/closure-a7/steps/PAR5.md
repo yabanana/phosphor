@@ -26,7 +26,7 @@ no judged shadowed or no judged lit particle.  Expected: `FIXTURE-ROI PASS` (kep
 it exits 1 with exactly the device's kept fractions (0.7229 / 0.8861 / 0.8861 / 0.4699): the precondition is now caught before the GPU.
 
 Step 35a.p5k1: PAR-5 on the re-fixtured sheets: the six gated keys `particles-lit-sun`, `particles-lit-gi`, `particles-lit-sun@apple9`,
-`particles-lit-gi@apple9`, `particles-lit-sun@rt-off`, `particles-lit-sun@atmosphere` in their own `f16_check --run --expect green`
+`particles-lit-gi@apple9`, `particles-lit-sun@rt-off`, `particles-lit-sun@atmosphere` in their own `f16_check --run`
 invocation (gate (a) on the lit records, gate (b) on the composite, both must pass; the base keys run their control `lit-forced-unlit`,
 which must fail both judges: f16_check exits 3 otherwise).  Expected exit 0.  18.1 does not judge these six keys (rows.json row-18
 exclusions written by the merge from this step's `supersedes`): this step is their one judging entry.
@@ -62,7 +62,7 @@ furnace commands of the backend under `MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1
 
 ### Two runs of `particles-fog` and `particles-soft` (35b:164)
 
-Steps 35b.p5m1 / 35b.p5m2: two runs of `particles-fog` and `particles-soft` (two independent `f16_check --run --expect green`
+Steps 35b.p5m1 / 35b.p5m2: two runs of `particles-fog` and `particles-soft` (two independent `f16_check --run`
 invocations, controls included); steps 35b.p5m3 / 35b.p5m4 compare each key's `engine.pfm`, pool and order dumps between them byte for
 byte; step 35b.p5m5: `pipelines.fallbackDraws` 0 in both reports.  The validation half of the box is 35b.f1 / 35b.f2 (row 22, shader
 validation, archive off); `archive_check` / `hitch_check` / `pipelines script` are 35b.i1 / 35b.i2.

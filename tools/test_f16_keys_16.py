@@ -94,21 +94,14 @@ class Env(unittest.TestCase):
 
 
 class Registry(Env):
-    def test_a_the_keys_are_active_and_the_placeholder_is_retired(self):
+    def test_a_the_keys_and_their_gate(self):
         for key in ("gi-room@gi", "gi-room@gi@rt"):
-            self.assertIn(key, self.registry.activated)
-            self.assertEqual(f16_check.key_state(self.registry, key), "active")
-            self.assertEqual(self.registry.keys[key]["owner"], "16")
             self.assertEqual(self.registry.keys[key]["module"], "16")
-        self.assertIn("pending:LIT-3:16", self.registry.retired)
-        self.assertEqual(f16_check.key_state(self.registry, "pending:LIT-3:16"), "retired")
         table = f16_check.gate_table(self.registry)
         self.assertEqual(sorted(table["LIT-3"]["keys"]), ["gi-room@gi", "gi-room@gi@rt"])
-        self.assertTrue(table["LIT-3"]["active"])
         self.assertIn("lit3-pair", self.registry.kinds)
         for name in ELEVEN:
             self.assertEqual(f16_check._numbers(self.registry.keys[name]), [], name)
-            self.assertEqual(self.registry.keys[name]["owner"], "16", name)
             self.assertEqual(self.registry.keys[name]["module"], "16", name)
 
 
@@ -116,7 +109,7 @@ class PlanMode(Env):
     def test_b_gi_room_is_planned_with_its_four_long_captures(self):
         code, lines, document, out = self.plan("gi-room@gi")
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# gi-room@gi: active (ticket 16, gate LIT-3)", lines)
+        self.assertIn("# gi-room@gi: gate LIT-3", lines)
         plan = document["plan"]
         for name in NEEDS:
             self.assertIn(name, plan)
@@ -140,7 +133,7 @@ class PlanMode(Env):
     def test_b_the_rt_pair_uses_the_ray_traced_sun(self):
         code, lines, document, out = self.plan("gi-room@gi@rt")
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# gi-room@gi@rt: active (ticket 16, gate LIT-3)", lines)
+        self.assertIn("# gi-room@gi@rt: gate LIT-3", lines)
         plan = document["plan"]
         for name in NEEDS_RT:
             self.assertIn(name, plan)
@@ -328,7 +321,7 @@ class Evaluators(Env):
         self.assertTrue(result["pass"])
         self.assertFalse(result["controls"]["gi-normal"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "green"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
 
 if __name__ == "__main__":

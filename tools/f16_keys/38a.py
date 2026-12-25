@@ -9,13 +9,11 @@ fail).  No number appears here: the backend owns the frame, the extent and the b
 
 # f16-keys begin
 KEYS = {
-    "guide-capture": {"gate": None, "kind": "script", "owner": "38a", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_guide_capture_check.sh", "rig": "meshlet"},
-    "guide-capture@overflow": {"gate": None, "kind": "script", "owner": "38a", "threshold": None, "controls": ["pre-pack"], "scene": None, "gated": True, "script": "tools/f16_guide_capture_check.sh", "rig": "overflow"},
-    "guide-capture@apple9": {"gate": None, "kind": "script", "owner": "38a", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_guide_capture_check.sh", "rig": "apple9"},
-    "guide-capture@rt": {"gate": None, "kind": "script", "owner": "38a", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_guide_capture_check.sh", "rig": "rt"},
-    "guide-capture@async": {"gate": None, "kind": "script", "owner": "38a", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_guide_capture_check.sh", "rig": "async"},
-    "guide-capture@transients": {"gate": None, "kind": "script", "owner": "38a", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_guide_capture_check.sh", "rig": "transients"},
+    "guide-capture": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_guide_capture_check.sh", "rig": "meshlet"},
+    "guide-capture@overflow": {"gate": None, "kind": "script", "threshold": None, "controls": ["pre-pack"], "scene": None, "gated": True, "script": "tools/f16_guide_capture_check.sh", "rig": "overflow"},
+    "guide-capture@apple9": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_guide_capture_check.sh", "rig": "apple9"},
+    "guide-capture@rt": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_guide_capture_check.sh", "rig": "rt"},
+    "guide-capture@async": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_guide_capture_check.sh", "rig": "async"},
+    "guide-capture@transients": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_guide_capture_check.sh", "rig": "transients"},
 }
 # f16-keys end
-
-ACTIVATES = list(KEYS)

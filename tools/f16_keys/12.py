@@ -1,5 +1,5 @@
-"""F16 ticket 12 (runner side, brief 12b): lands PR-1 -- the row `oit-partial-render` of tools/f16_keys/04.py (owner 12, kind
-`pr-exact`) -- and adds the captures and the acceptance keys of the partial-render fixture at the 4 M-triangle cap (decision 03).
+"""F16 ticket 12 (runner side, brief 12b): PR-1 -- the row `oit-partial-render` of tools/f16_keys/04.py (kind
+`pr-exact`) -- and the captures and the acceptance keys of the partial-render fixture at the 4 M-triangle cap (decision 03).
 
 04's row has no scene ("listed, never captured"): its captures are keys of this module, read as SIBLING folders of the row's own
 folder (same out directory, same variant suffix: `sibling`); every kind FAILS CLOSED when a sibling file is missing (the reason
@@ -27,8 +27,7 @@ Every capture a kind judges outside --variant overflow must report meshlets.over
 `oit-partial-render/over=1@meshlets` is a self-check key of ticket 11's kind `oit-order-self-check` (tools/f16_keys/11.py): the
 transparent list compared with the CPU reference (the admitted tail) on every frame; control `--debug-meshlets-corrupt id`.
 Module level is stdlib only (plan mode runs without numpy); numpy and tools/f16_reference.py are imported inside the two kinds that
-build the reference, and an ImportError is a RuntimeError naming the command to use.  No number appears in KEYS.  The module is
-named after the ticket, not the brief: the runner lets a module activate only keys whose owner is its file stem.
+build the reference, and an ImportError is a RuntimeError naming the command to use.  No number appears in KEYS.
 """
 import json
 import pathlib
@@ -48,17 +47,17 @@ CHECK_ARGS = ["--scene", "procedural", "--bench", "2", "--material-scenario", "o
 
 # f16-keys begin
 KEYS = {
-    "oit-partial-render@cap": {"gate": None, "kind": "support", "owner": "12", "threshold": None, "controls": [], "scene": "oit-partial-render", "gated": False, "extra": BURST, "omit": NO_SNAPSHOT},
-    "oit-partial-render/bursts=0": {"gate": None, "kind": "support", "owner": "12", "threshold": None, "controls": [], "scene": "oit-partial-render/bursts=0", "gated": False, "extra": BURST},
-    "oit-partial-render/bg=1": {"gate": None, "kind": "support", "owner": "12", "threshold": None, "controls": [], "scene": "oit-partial-render/bg=1", "gated": False, "extra": BURST},
-    "oit-partial-render/no-far=1": {"gate": None, "kind": "support", "owner": "12", "threshold": None, "controls": [], "scene": "oit-partial-render/no-far=1", "gated": False, "extra": BURST, "omit": NO_SNAPSHOT},
-    "oit-partial-render/over=1": {"gate": None, "kind": "support", "owner": "12", "threshold": None, "controls": [], "scene": "oit-partial-render/over=1", "gated": False, "extra": BURST, "omit": NO_SNAPSHOT},
-    "oit-partial-render/over=1@counts-apple9": {"gate": None, "kind": "pr-capped-apple9", "owner": "12", "threshold": None, "controls": [], "scene": "oit-partial-render/over=1", "gated": True, "extra": [*CULL, "--force-family", "apple9"], "omit": NO_SNAPSHOT, "needs": ["oit-partial-render/over=1"]},
-    "oit-partial-render@n0": {"gate": None, "kind": "pr-n0", "owner": "12", "threshold": None, "controls": ["no-far"], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-partial-render@cap", "oit-partial-render/bursts=0", "oit-partial-render/bg=1", "oit-partial-render/no-far=1"]},
-    "oit-partial-render/over=1@capped": {"gate": None, "kind": "pr-capped", "owner": "12", "threshold": None, "controls": ["at-cap"], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-partial-render/over=1", "oit-partial-render/no-far=1", "oit-partial-render@cap"]},
-    "oit-partial-render@ovf": {"gate": None, "kind": "pr-ovf-pair", "owner": "12", "threshold": None, "controls": [], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-partial-render@cap"]},
-    "oit-partial-render/over=1@ovf": {"gate": None, "kind": "pr-ovf-pair", "owner": "12", "threshold": None, "controls": [], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-partial-render/over=1"]},
-    "oit-partial-render/over=1@meshlets": {"gate": None, "kind": "oit-order-self-check", "owner": "12", "threshold": None, "controls": ["id"], "scene": None, "gated": True, "self_check": {"args": CHECK_ARGS, "line": "MESHLETS checks", "control_args": {"id": ["--debug-meshlets-corrupt", "id"]}}},
+    "oit-partial-render@cap": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-partial-render", "gated": False, "extra": BURST, "omit": NO_SNAPSHOT},
+    "oit-partial-render/bursts=0": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-partial-render/bursts=0", "gated": False, "extra": BURST},
+    "oit-partial-render/bg=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-partial-render/bg=1", "gated": False, "extra": BURST},
+    "oit-partial-render/no-far=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-partial-render/no-far=1", "gated": False, "extra": BURST, "omit": NO_SNAPSHOT},
+    "oit-partial-render/over=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-partial-render/over=1", "gated": False, "extra": BURST, "omit": NO_SNAPSHOT},
+    "oit-partial-render/over=1@counts-apple9": {"gate": None, "kind": "pr-capped-apple9", "threshold": None, "controls": [], "scene": "oit-partial-render/over=1", "gated": True, "extra": [*CULL, "--force-family", "apple9"], "omit": NO_SNAPSHOT, "needs": ["oit-partial-render/over=1"]},
+    "oit-partial-render@n0": {"gate": None, "kind": "pr-n0", "threshold": None, "controls": ["no-far"], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-partial-render@cap", "oit-partial-render/bursts=0", "oit-partial-render/bg=1", "oit-partial-render/no-far=1"]},
+    "oit-partial-render/over=1@capped": {"gate": None, "kind": "pr-capped", "threshold": None, "controls": ["at-cap"], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-partial-render/over=1", "oit-partial-render/no-far=1", "oit-partial-render@cap"]},
+    "oit-partial-render@ovf": {"gate": None, "kind": "pr-ovf-pair", "threshold": None, "controls": [], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-partial-render@cap"]},
+    "oit-partial-render/over=1@ovf": {"gate": None, "kind": "pr-ovf-pair", "threshold": None, "controls": [], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-partial-render/over=1"]},
+    "oit-partial-render/over=1@meshlets": {"gate": None, "kind": "oit-order-self-check", "threshold": None, "controls": ["id"], "scene": None, "gated": True, "self_check": {"args": CHECK_ARGS, "line": "MESHLETS checks", "control_args": {"id": ["--debug-meshlets-corrupt", "id"]}}},
 }
 # f16-keys end
 
@@ -67,9 +66,6 @@ for _spec in KEYS.values():
     if _spec["scene"] is not None:
         _spec["preset_dependent"] = False
 
-ACTIVATES = ["oit-partial-render", "oit-partial-render/over=1@counts-apple9", "oit-partial-render@n0",
-             "oit-partial-render/over=1@capped", "oit-partial-render@ovf", "oit-partial-render/over=1@ovf",
-             "oit-partial-render/over=1@meshlets"]
 
 THRESHOLDS = pathlib.Path(__file__).resolve().parents[1] / "f16_thresholds.json"
 ROWS = 4  # K of decision 12 (the engine's four rows), tools/f16_keys/05.py DEFAULT_ROWS

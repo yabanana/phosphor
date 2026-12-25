@@ -539,16 +539,13 @@ class SelfTestTests(TmpCase):
     def test_apple9_that_sees_nothing(self):
         self.not_detected("apple9", swapped_same=True)
 
-    def test_green_on_red_runs_the_real_registry_file(self):
-        lines, ok = self.selftest(self.inputs())
-        self.assertIn("battery-self-test: green-on-red: detected", lines)
-        out, err = io.StringIO(), io.StringIO()
-        keys = self.dir / "keys04"
-        keys.mkdir()
-        (keys / "04.py").symlink_to(REPO / "tools/f16_keys/04.py")
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = f16_check.main(["--evaluate", "--expect", "green", "--keys-dir", str(keys), "--out", str(self.dir / "red"), "--only", "oit-planes-4"])
-        self.assertEqual(code, 1)
+    def test_green_on_red_needs_the_runner_to_refuse_a_recorded_failure(self):
+        inputs = self.inputs()
+        self.assertIn("battery-self-test: green-on-red: detected", self.selftest(inputs)[0])
+        with unittest.mock.patch.object(f16_check, "verdict", lambda entries: ("GREEN", 0)):
+            lines, ok = self.selftest(inputs)
+        self.assertFalse(ok)
+        self.assertIn("battery-self-test: comparator green-on-red did not detect a difference", lines)
 
     def test_apple9_names_exactly_the_swapped_scenario(self):
         inputs = self.inputs()
@@ -719,20 +716,18 @@ class RegistrationTests(TmpCase):
 
 
 # --- T10 ----------------------------------------------------------------------------------------------------------------------------
-def entry(key, gate_id, state="active", passed=True, controls=None, gated=True, met=True, owner="o"):
-    return {"key": key, "gate": gate_id, "kind": "k", "state": state, "owner": owner, "gated": gated, "result": {"pass": passed},
+def entry(key, gate_id, passed=True, controls=None, gated=True, met=True):
+    return {"key": key, "gate": gate_id, "kind": "k", "gated": gated, "result": {"pass": passed},
             "controls": {c: {"fails_gate": f} for c, f in (controls or {}).items()}, "expectation": {"met": met}}
 
 
 def spec(gate_id, controls=(), kind="oit-blend", gated=True, scene="s", **extra):
-    return dict({"gate": gate_id, "kind": kind, "owner": "o", "threshold": None, "controls": list(controls), "scene": scene, "gated": gated}, **extra)
+    return dict({"gate": gate_id, "kind": kind, "threshold": None, "controls": list(controls), "scene": scene, "gated": gated}, **extra)
 
 
-def synth_registry(keys, activated=None, retired=()):
+def synth_registry(keys):
     reg = f16_check.Registry()
     reg.keys = keys
-    reg.activated = set(keys if activated is None else activated)
-    reg.retired = set(retired)
     return reg
 
 
@@ -764,22 +759,6 @@ class CompletenessTests(TmpCase):
         reg = synth_registry({"k1": spec("G1", ["c1"]), "k1b": spec("G1", ["c1"]), "k8": spec("DEC-8", ["attach"]), "k3": spec("DEC-3", ["identity"])})
         partial = self.run_c(entries, reg=reg, exclusions={"k1": "judged elsewhere"})  # one live key of G1 is not excluded: named
         self.assertIn("G1", partial.names())
-
-    def test_gated_pending_key_names_key_and_owner(self):
-        entries = self.entries()
-        entries[0] = entry("k1", "G1", state="pending", passed=False, controls={"c1": True}, owner="30b", met=False)
-        found = self.run_c(entries)
-        self.assertIn("k1", found.names())
-        self.assertTrue(any("30b" in str(p) for p in found.problems))
-
-    def test_gated_false_pending_is_listed_only(self):
-        reg = self.registry()
-        reg.keys["kp"] = spec("G1", gated=False)
-        reg.activated.discard("kp")
-        entries = self.entries() + [entry("kp", "G1", state="pending", passed=False, gated=False, owner="19b")]
-        found = self.run_c(entries, reg)
-        self.assertEqual(found.names(), [])
-        self.assertIn("kp", " ".join(map(str, found.data["listed"])))
 
     def test_an_id_without_a_passing_gated_entry(self):
         entries = self.entries()
@@ -835,9 +814,9 @@ class CompletenessTests(TmpCase):
     def real_documents(self, reg, drop_gate=None):
         plain, variant = [], []
         for name, s in reg.keys.items():
-            if name in reg.retired or (drop_gate and s["gate"] == drop_gate):
+            if drop_gate and s["gate"] == drop_gate:
                 continue
-            e = {"key": name, "gate": s["gate"], "kind": s["kind"], "state": "active", "owner": s["owner"], "gated": s["gated"],
+            e = {"key": name, "gate": s["gate"], "kind": s["kind"], "gated": s["gated"],
                  "result": {"pass": True}, "controls": {c: {"fails_gate": True} for c in s["controls"]}, "expectation": {"met": True}}
             if fb.rigless_script(s, name):
                 continue
@@ -845,7 +824,7 @@ class CompletenessTests(TmpCase):
         for name in fb.DEFAULT_DERIVED_RIG_KEYS:
             base = reg.keys[name.split("/rig=")[0]]
             if not (drop_gate and base["gate"] == drop_gate):
-                plain.append({"key": name, "gate": base["gate"], "kind": "script", "state": "active", "owner": base["owner"], "gated": base["gated"],
+                plain.append({"key": name, "gate": base["gate"], "kind": "script", "gated": base["gated"],
                               "result": {"pass": True}, "controls": {c: {"fails_gate": True} for c in base["controls"]}, "expectation": {"met": True}})
         return [{"variant": None, "entries": plain}, {"variant": "overflow", "entries": variant}]
 
@@ -1047,9 +1026,7 @@ class SelectorsTests(TmpCase):
                          "rt-act": spec(None, kind="script", scene=None, script=toggle, rig="activation"),
                          "rt-def": spec(None, kind="script", scene=None, script=toggle, rig="deferral"),
                          "s@apple9": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r"),
-                         "sc": spec(None, kind="self-check", scene=None, self_check={"args": ["--x"], "line": "X"}),
-                         "dead": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r")})
-        reg.activated = set(reg.keys) - {"dead"}
+                         "sc": spec(None, kind="self-check", scene=None, self_check={"args": ["--x"], "line": "X"})})
         backend = ["withrig", "strip", "ag-seq", "ag-hitch", "ag-ovf", "rt-act", "rt-def", "sc"]
         self.assertEqual(fb.backend_rest(reg), backend)
         self.assertEqual(fb.backend_rest(reg, validate=True), ["withrig", "ag-ovf", "rt-def", "sc"])
@@ -1065,7 +1042,7 @@ class SelectorsTests(TmpCase):
 
     def test_validation_stripped_rigs_match_the_backends(self):
         """WP EXCL (c) item 1: VALIDATION_STRIPPED is pinned to the backends.  f16_activation_gate keeps the API layer only in judge_overflow
-        (debug_layer=True), f16_raster_toggle_check only in judge_deferral; every other handler's rig is listed, and every active registry
+        (debug_layer=True), f16_raster_toggle_check only in judge_deferral; every other handler's rig is listed, and every registry
         key of the two scripts names a handled rig.  The environments strip both variables (absence: always; gate: API layer only)."""
         import f16_absence
         import f16_activation_gate as ag
@@ -1085,7 +1062,7 @@ class SelectorsTests(TmpCase):
         reg = f16_check.load_registry()
         handled = {"tools/f16_activation_gate.sh": set(ag.HANDLERS), "tools/f16_raster_toggle_check.sh": set(rtc.HANDLERS)}
         for name, s in reg.keys.items():
-            if s.get("script") in handled and name not in reg.retired and f16_check.key_state(reg, name) == "active":
+            if s.get("script") in handled:
                 self.assertIn(f16_check.script_rig(name, s), handled[s["script"]], name)
 
     def test_predicates(self):
@@ -1131,8 +1108,7 @@ class SelectorsTests(TmpCase):
             self.assertIn(derived, only)
         for base in ("dec-overflow", "dec-overflow-textured", "dec-overflow-normal", "oit-planes-1@ovf"):
             self.assertNotIn(base, only)
-        self.assertIn("--expect", argv)
-        self.assertEqual(argv[argv.index("--expect") + 1], "green")
+        self.assertNotIn("--expect", argv)
         self.assertEqual(argv[argv.index("--out") + 1], f"{self.out}/f16-check/a1")
         variant_argv = self.argv_of("18.2")
         self.assertIn("--variant", variant_argv)

@@ -237,30 +237,21 @@ class CompareEvaluator(TempCase):
 
 
 class RegistryModule(TempCase):
-    def load(self):
-        folder = self.tmp / "keys"
-        folder.mkdir()
-        for name in ("04.py", "23.py"):
-            shutil.copy(REPO / "tools" / "f16_keys" / name, folder / name)
-        return f16_check.load_registry(folder)
-
-    def test_pyr_1_is_active_with_the_eight_keys(self):
-        registry = self.load()
+    def test_pyr_1_has_the_eight_keys(self):
+        registry = f16_check.load_registry()
         table = f16_check.gate_table(registry)["PYR-1"]
-        self.assertTrue(table["active"])
         self.assertEqual(sorted(table["keys"]), sorted(f"pyr-checker@{rig}" for rig in
                                                       ("levels", "overflow", "apple9", "rt", "temporal", "f14", "async", "transients")))
-        self.assertIn("pending:PYR-1:23", registry.retired)
 
     def test_the_control_box_is_on_the_levels_key_only(self):
-        registry = self.load()
+        registry = f16_check.load_registry()
         for name, spec in registry.keys.items():
-            if spec["owner"] == "23" and not name.startswith("pending:"):
+            if spec["module"] == "23":
                 self.assertEqual(spec["controls"], ["box"] if name == "pyr-checker@levels" else [], name)
 
     def test_thresholds_and_rigs_match_the_backend(self):
-        registry = self.load()
-        mine = {name: spec for name, spec in registry.keys.items() if spec["owner"] == "23" and not name.startswith("pending:")}
+        registry = f16_check.load_registry()
+        mine = {name: spec for name, spec in registry.keys.items() if spec["module"] == "23"}
         for name, spec in mine.items():
             self.assertEqual(spec["threshold"], compare.THRESHOLD_KEY, name)
             self.assertEqual(spec["script"], "tools/f16_pyramid_check.sh", name)

@@ -105,28 +105,20 @@ class Env(unittest.TestCase):
 
 # --- (a) the registry ----------------------------------------------------------------------------------------------------------------
 class Registry(Env):
-    def test_a_states_owners_and_gates(self):
+    def test_a_kinds_and_gates(self):
+        for name in SUPPORT:
+            self.assertEqual(self.registry.keys[name]["kind"], "support", name)
         self.assertEqual(len(ALL19), 19)
         self.assertEqual(len(set(ALL19)), 19)
         self.assertEqual(len(SUPPORT), 5)
         self.assertEqual(len(ACTIVE), 14)
-        for name in SUPPORT:
-            self.assertEqual(f16_check.key_state(self.registry, name), "support", name)
-        for name in ACTIVE:
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
         for name in ALL19:
-            self.assertEqual(self.registry.keys[name]["owner"], "27b", name)
             self.assertEqual(self.registry.keys[name]["module"], "27b", name)
             self.assertEqual(f16_check._numbers(self.registry.keys[name]), [], name)
-        for name in ("pending:RAS-1:27b", "pending:RAS-5:27b"):
-            self.assertEqual(f16_check.key_state(self.registry, name), "retired", name)
-            self.assertIn(name, self.registry.retired)
         table = f16_check.gate_table(self.registry)
         self.assertIn("ras-offscreen@fallback", table["RAS-5"]["keys"])
-        self.assertNotIn("pending:RAS-5:27b", table["RAS-5"]["keys"])
         for name in ("ras-foreground@model", "ras-offscreen@model", "ras-foreground@rt", "ras-foreground@emitter"):
             self.assertIn(name, table["RAS-1"]["keys"], name)
-        self.assertNotIn("pending:RAS-1:27b", table["RAS-1"]["keys"])
         self.assertEqual(sum(1 for name in ALL19 if self.registry.keys[name]["scene"] is not None), 17)
 
     def test_a_kinds_needs_controls_and_scripts(self):
@@ -165,9 +157,9 @@ class PlanMode(Env):
     def test_b_the_capture_lines_and_states(self):
         code, lines, document, out = self.plan(*ALL19)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# ras-foreground@model: active (ticket 27b, gate RAS-1)", lines)
-        self.assertIn("# ras-foreground/emitter=1@opaque: support (ticket 27b, gate None)", lines)
-        self.assertIn("# ras-offscreen@fallback: active (ticket 27b, gate RAS-5)", lines)
+        self.assertIn("# ras-foreground@model: gate RAS-1", lines)
+        self.assertIn("# ras-foreground/emitter=1@opaque: gate None", lines)
+        self.assertIn("# ras-offscreen@fallback: gate RAS-5", lines)
         plan = document["plan"]
         texts = {name: " ".join(plan[name]["capture"]) + " " for name in ALL19 if "capture" in plan[name]}
         self.assertEqual(len(texts), 17)
@@ -252,8 +244,6 @@ class ModuleText(unittest.TestCase):
         self.assertEqual(literal(path, "DEPTH_CONTROL_SCALE"), 1.0001)
         self.assertEqual(literal(path, "EXIT_RIGS"), {"ras-foreground": ("narrow", 1), "ras-offscreen": ("wide", 1)})
         self.assertEqual(literal(path, "EMITTER_FIELD"), "emitter=1")
-        self.assertEqual(literal(path, "ACTIVATES")[:2], ["pending:RAS-1:27b", "pending:RAS-5:27b"])
-        self.assertEqual(len(literal(path, "ACTIVATES")), 16)
 
 
 # --- (d) the kinds over synthetic sibling folders ------------------------------------------------------------------------------------------
@@ -416,7 +406,7 @@ class Kinds(Env):
         result = self.kind(self.mod.ras1_exit, key, spec, folder)
         self.assertFalse(result["controls"]["lod-zero"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "red"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     def test_d_a_missing_opaque_capture_names_the_key_to_select(self):
         _, key, spec, folder = self.model_fixture(skip_opaque=True)
@@ -562,7 +552,7 @@ class Kinds(Env):
         result = self.kind(self.mod.ras5_fallback, key, spec, folder)
         self.assertFalse(result["controls"]["edge-clamp"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "red"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
 
 # --- (e) the depth kind ----------------------------------------------------------------------------------------------------------------

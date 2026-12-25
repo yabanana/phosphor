@@ -84,20 +84,13 @@ class Env(unittest.TestCase):
 
 
 class Registry(Env):
-    def test_a_the_key_is_active_and_the_placeholder_is_retired(self):
-        self.assertIn(KEY, self.registry.activated)
-        self.assertEqual(f16_check.key_state(self.registry, KEY), "active")
-        self.assertEqual(self.registry.keys[KEY]["owner"], "15b")
+    def test_a_the_key_and_its_gate(self):
         self.assertEqual(self.registry.keys[KEY]["module"], "15b")
-        self.assertIn("pending:LIT-2:15b", self.registry.retired)
-        self.assertEqual(f16_check.key_state(self.registry, "pending:LIT-2:15b"), "retired")
         table = f16_check.gate_table(self.registry)
         self.assertEqual(sorted(table["LIT-2"]["keys"]), ["lit-shadow@csm", "lit-shadow@rt"])
-        self.assertTrue(table["LIT-2"]["active"])
         self.assertIn("lit2-csm-pair", self.registry.kinds)
         for name in SEVEN:
             self.assertEqual(f16_check._numbers(self.registry.keys[name]), [], name)
-            self.assertEqual(self.registry.keys[name]["owner"], "15b", name)
             self.assertEqual(self.registry.keys[name]["module"], "15b", name)
 
 
@@ -105,7 +98,7 @@ class PlanMode(Env):
     def test_b_lit_shadow_csm_is_planned_with_its_five_long_captures(self):
         code, lines, document, out = self.plan(KEY)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# lit-shadow@csm: active (ticket 15b, gate LIT-2)", lines)
+        self.assertIn("# lit-shadow@csm: gate LIT-2", lines)
         plan = document["plan"]
         for name in NEEDS:
             self.assertIn(name, plan)
@@ -328,7 +321,7 @@ class Evaluators(Env):
         self.assertTrue(result["pass"])
         self.assertFalse(result["controls"]["visibility"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "green"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
 
 if __name__ == "__main__":

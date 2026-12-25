@@ -122,23 +122,18 @@ CLI_EQUAL = ((4096, 4000, 20000, 100), (4096, 3999, 20001, 101))  # seed 0 equal
 
 
 class Registry(Env):
-    def test_the_real_registry_loads_and_the_six_count_keys_are_owned_and_activated_by_31a(self):
+    def test_the_six_count_keys_and_their_captures(self):
         for name in COUNT_KEYS:
-            self.assertEqual(self.registry.keys[name]["owner"], "31a", name)
             self.assertEqual(self.registry.keys[name]["module"], "31a", name)
-            self.assertIn(name, self.registry.activated)
-            self.assertEqual(f16_check.key_state(self.registry, name), "active")
             self.assertEqual(self.registry.keys[name]["controls"], ["seed-plus-one"])
             self.assertTrue(self.registry.keys[name]["gated"])
             self.assertIsNone(self.registry.keys[name]["gate"])
             self.assertIsNone(self.registry.keys[name]["threshold"])
         for name in SUPPORT_KEYS:
-            self.assertEqual(self.registry.keys[name]["owner"], "31a", name)
             self.assertEqual(self.registry.keys[name]["kind"], "support")
             self.assertEqual(self.registry.keys[name]["controls"], [])
             self.assertFalse(self.registry.keys[name]["gated"])
-            self.assertNotIn(name, self.registry.activated)
-        owned = sorted(n for n, s in self.registry.keys.items() if s["owner"] == "31a")
+        owned = sorted(n for n, s in self.registry.keys.items() if s["module"] == "31a")
         self.assertEqual(owned, sorted(COUNT_KEYS + SUPPORT_KEYS))
         kinds = {n: self.registry.keys[n]["kind"] for n in COUNT_KEYS}
         self.assertEqual(kinds["particles-pool-late@async-compile"], "particle-counts-held")

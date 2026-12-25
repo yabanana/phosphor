@@ -34,12 +34,10 @@ EMITTER_MIN_PIXELS = 500   # the footprint of the hard emitter spans thousands o
 
 # f16-keys begin
 KEYS = {
-    "ras-foreground/emitter=soft@opaque": {"gate": None, "kind": "support", "owner": "27c", "threshold": None, "controls": [], "scene": "ras-foreground/emitter=soft", "gated": False, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster", "--capture-linear-signal", "opaque"]},
-    "ras-foreground@emitter-soft": {"gate": "RAS-1", "kind": "ras1-exit-soft", "owner": "27c", "threshold": "ras1", "controls": ["no-foreground-test", "no-fade"], "scene": "ras-foreground/emitter=soft", "gated": True, "needs": ["ras-foreground/emitter=soft@opaque", "ras-foreground@emitter", "ras-foreground@model"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]},
+    "ras-foreground/emitter=soft@opaque": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "ras-foreground/emitter=soft", "gated": False, "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster", "--capture-linear-signal", "opaque"]},
+    "ras-foreground@emitter-soft": {"gate": "RAS-1", "kind": "ras1-exit-soft", "threshold": "ras1", "controls": ["no-foreground-test", "no-fade"], "scene": "ras-foreground/emitter=soft", "gated": True, "needs": ["ras-foreground/emitter=soft@opaque", "ras-foreground@emitter", "ras-foreground@model"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]},
 }
 # f16-keys end
-
-ACTIVATES = ["ras-foreground@emitter-soft"]
 
 
 def _module_27b():

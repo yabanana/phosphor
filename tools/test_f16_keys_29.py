@@ -48,8 +48,6 @@ ALL16 = [K0, K1, K2, K3, K4, K4B, K5, K6, K7, K8, K9, K10, K11, K12, K13, K14]
 SUPPORT = [K0, K1, K2, K4, K5, K9, K10, K12, K14]
 JUDGED = [K3, K4B, K6, K7, K8, K11, K13]
 MODEL, OVERFLOW, ROW11 = "ras-dispersion@model", "ras-dispersion@overflow", "ras-liquid-flat-bed/dispersion=20"
-# B4's ACTIVATES: 04's two rows, the five judged keys that need no variant evidence of their own and the keys of the module, then 28's row 11.
-ACTIVATED = [MODEL, OVERFLOW, K3, K4B, K6, K7, K8, K11, K13, ROW11]
 R11 = ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]
 RT = ["--rt", "on", "--shadows", "rt", "--lighting", "restir", "--reflections", "rt"]
 RT_TRANSPORT = ["--transmission", "rt", "--rt", "on", "--reflections", "rt", "--lighting-seed", "1", "--frames", "128", "--capture-linear-frame", "127",
@@ -58,11 +56,6 @@ PROBES = ["--transmission", "probes", "--rt", "off", "--reflections", "probes", 
 MIRRORED_FLAG = 8  # INSTANCE_FLAG_MIRRORED, src/renderer/gpu_types.h:50
 GATE = {"mean": 0.005, "p99": 0.02}  # gates.ras6 of tools/f16_thresholds.json
 COMMON = {"common": {"floor_fraction": 0.05, "roi_min_fraction": 0.9}}  # the common rules of decision 12
-# B4's ACTIVATES (ten names), byte for byte.
-ACTIVATES_TEXT = (
-    'ACTIVATES = ["ras-dispersion@model", "ras-dispersion@overflow", "ras-dispersion@rt", "ras-dispersion@apple9", "ras-dispersion@mirrored",\n'
-    '             "ras-dispersion@async", "ras-dispersion@transients", "ras-dispersion@rt-transport", "ras-dispersion@probes",\n'
-    '             "ras-liquid-flat-bed/dispersion=20"]')
 
 
 def load_module(stem, directory=KEYS_DIR, label=""):
@@ -125,22 +118,19 @@ class Env(unittest.TestCase):
 
 # --- (a) the registry ----------------------------------------------------------------------------------------------------------------
 class Registry(Env):
-    def test_a_the_sixteen_keys_their_states_owners_and_the_support_captures(self):
+    def test_a_the_sixteen_keys_and_the_support_captures(self):
         self.assertEqual(len(ALL16), 16)
         self.assertEqual(len(set(ALL16)), 16)
         self.assertEqual(sorted(SUPPORT + JUDGED), sorted(ALL16))
         for name in ALL16:
             spec = self.registry.keys[name]
-            self.assertEqual(spec["owner"], "29", name)
             self.assertEqual(spec["module"], "29", name)
             self.assertEqual(f16_check._numbers(spec), [], name)
             self.assertNotIn("folder_extra", spec, name)
         for name in SUPPORT:
-            self.assertEqual(f16_check.key_state(self.registry, name), "support", name)
             self.assertFalse(self.registry.keys[name]["gated"], name)
             self.assertEqual((self.registry.keys[name]["gate"], self.registry.keys[name]["threshold"]), (None, None), name)
         for name in JUDGED:
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
             self.assertTrue(self.registry.keys[name]["gated"], name)
         # Key 0 is the support capture that 04's rows read by name: the rig's hdr capture.
         key0 = self.registry.keys[K0]
@@ -151,24 +141,16 @@ class Registry(Env):
         self.assertEqual(self.registry.keys[K9]["scene"], "ras-dispersion/dispersion=0")
         self.assertEqual(self.registry.keys[K14]["scene"], "ras-budget-pane/thickness=0.05/dispersion=1")
 
-    def test_a_the_activation_covers_exactly_the_ten_names_and_ras6_becomes_active(self):
-        self.assertEqual(literal(KEYS_DIR / "29.py", "ACTIVATES"), ACTIVATED)
-        self.assertEqual(len(set(ACTIVATED)), 10)
-        activated = {name for name in self.registry.activated if self.registry.keys[name]["owner"] == "29"}
-        self.assertEqual(activated, set(ACTIVATED))
+    def test_a_the_keys_of_ras6_and_the_dispersive_row_of_28(self):
         table = f16_check.gate_table(self.registry)
         self.assertEqual(table["RAS-6"]["keys"], [MODEL, OVERFLOW, K3, K4B])  # 04's two rows first, then this module's two
-        self.assertTrue(table["RAS-6"]["active"])
-        self.assertEqual(f16_check.key_state(self.registry, MODEL), "active")
-        self.assertEqual(f16_check.key_state(self.registry, OVERFLOW), "active")  # no longer pending (13b is merged)
         for name in (K3, K4B):
             self.assertEqual((self.registry.keys[name]["gate"], self.registry.keys[name]["threshold"],
                               self.registry.keys[name]["controls"]), ("RAS-6", "ras6", ["single-ior"]), name)
-        # Row 11 of 28.py: active and not gated.
+        # Row 11 of 28.py is not gated.
         row = self.registry.keys[ROW11]
-        self.assertEqual(f16_check.key_state(self.registry, ROW11), "active")
-        self.assertEqual((row["module"], row["owner"], row["kind"], row["gate"], row["threshold"], row["gated"], row["controls"]),
-                         ("28", "29", "ras4-liquid-dispersion", None, None, False, []))
+        self.assertEqual((row["module"], row["kind"], row["gate"], row["threshold"], row["gated"], row["controls"]),
+                         ("28", "ras4-liquid-dispersion", None, None, False, []))
         self.assertEqual((row["scene"], row["needs"]), ("ras-liquid-flat-bed/dispersion=20", ["ras-liquid-flat-bed"]))
         self.assertEqual(row["extra"], ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto"])
 
@@ -176,8 +158,8 @@ class Registry(Env):
         for name in (MODEL, OVERFLOW):  # RB11: scene None, no needs, no extra, re-kinded in place
             spec = self.registry.keys[name]
             self.assertEqual(spec["module"], "04", name)
-            self.assertEqual((spec["gate"], spec["kind"], spec["owner"], spec["threshold"], spec["controls"], spec["gated"]),
-                             ("RAS-6", "ras6-dispersion", "29", "ras6", ["single-ior"], True), name)
+            self.assertEqual((spec["gate"], spec["kind"], spec["threshold"], spec["controls"], spec["gated"]),
+                             ("RAS-6", "ras6-dispersion", "ras6", ["single-ior"], True), name)
             self.assertIsNone(spec["scene"], name)
             self.assertNotIn("needs", spec, name)
             self.assertNotIn("extra", spec, name)
@@ -211,9 +193,9 @@ class PlanMode(Env):
     def test_b_the_capture_lines_and_states(self):
         code, lines, document, _ = self.plan(K0, K3, K4B, K9, K11, K13, K14)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# ras-dispersion@rt: active (ticket 29, gate RAS-6)", lines)
-        self.assertIn("# ras-dispersion: support (ticket 29, gate None)", lines)
-        self.assertIn("# ras-dispersion@probes: active (ticket 29, gate None)", lines)
+        self.assertIn("# ras-dispersion@rt: gate RAS-6", lines)
+        self.assertIn("# ras-dispersion: gate None", lines)
+        self.assertIn("# ras-dispersion@probes: gate None", lines)
         plan = document["plan"]
         for name in (K0, K2, K3, K4, K4B, K9, K10, K11, K12, K13, K14):  # the needs of K3, K4B, K11 and K13 come with them
             self.assertIn(name, plan, name)
@@ -280,13 +262,13 @@ class PlanMode(Env):
     def test_b_the_model_row_plans_no_capture_of_its_own(self):
         code, lines, document, _ = self.plan(MODEL)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# ras-dispersion@model: active (ticket 29, gate RAS-6)", lines)
+        self.assertIn("# ras-dispersion@model: gate RAS-6", lines)
         self.assertEqual(list(document["plan"]), [MODEL])  # scene None and no needs: listed, never captured (RB11)
         self.assertNotIn("capture", document["plan"][MODEL])
         self.assertEqual(document["plan"][MODEL]["needs"], [])
         code, lines, document, _ = self.plan(OVERFLOW, variant="overflow")
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# ras-dispersion@overflow: active (ticket 29, gate RAS-6)", lines)
+        self.assertIn("# ras-dispersion@overflow: gate RAS-6", lines)
         self.assertNotIn("capture", document["plan"][OVERFLOW])
 
     def test_b_the_overflow_variant_suffixes_the_selected_captures(self):
@@ -305,7 +287,7 @@ class PlanMode(Env):
 
 # --- (c) the module text -------------------------------------------------------------------------------------------------------------
 class ModuleText(unittest.TestCase):
-    def test_c_key_lines_imports_constants_and_activations(self):
+    def test_c_key_lines_imports_and_constants(self):
         path = KEYS_DIR / "29.py"
         text = path.read_text()
         block = text.split("# f16-keys begin\n", 1)[1].split("# f16-keys end", 1)[0]
@@ -336,8 +318,6 @@ class ModuleText(unittest.TestCase):
         self.assertEqual(literal(path, "LIQUID_ROUTED"), 1)
         self.assertEqual(literal(path, "VOLUME_BITS"), 96)  # TRANSMISSION 32 | VOLUME 64
         self.assertEqual(literal(path, "DISPERSION_WORD"), 17)  # GPUMaterialExt1::dispersion, offset 68 = word 17
-        self.assertIn(ACTIVATES_TEXT, text)  # the wrapping is binding
-        self.assertEqual(len(literal(path, "ACTIVATES")), 10)
         # The module's key lines carry the literal extras of the constants (the registry holds no references).
         by_name = {line.split('"')[1]: line for line in lines}
         self.assertEqual(sorted(by_name), sorted(ALL16))
@@ -600,7 +580,7 @@ class Kinds(Env):
         result = self.kind(self.mod.ras6_dispersion, f.key, f.spec, f.folder)
         self.assertFalse(result["controls"]["single-ior"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "red"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     def test_e_a_refusal_of_the_tool_is_an_invalid_run_naming_its_code(self):
         f = self.model_fixture(code=17)

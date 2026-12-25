@@ -698,72 +698,39 @@ class Usage(Base):
 KEY_NAMES = {"particles-image-sparse": ("PAR-4", "par4", "pool-order", "sparse"),
              "particles-image-dense": ("PAR-4", "par4", "pool-order", "dense"),
              "particles-budget@count": ("PAR-4b", "par4b", "skip-group", "budget-count")}
-ACTIVATION = ("ACTIVATES = [" + ", ".join(repr(name) for name in (*KEY_NAMES, "pending:PAR-4:33b", "pending:PAR-4b:33b")) + "]\nKEYS = {}\n")
 
 
 class Registry(unittest.TestCase):
-    """The registry facts of the three keys (never the real state: pending today, active once ticket 33b's module exists)."""
+    """The registry facts of the three keys."""
 
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-particle-image-keys-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        self.folder = self.tmp / "keys"
-        self.folder.mkdir()
-        for path in sorted(f16_check.KEYS_DIR.glob("*.py")):
-            if path.stem != "33b":
-                shutil.copy(path, self.folder / path.name)
 
     def test_the_real_registry_lists_the_three_keys(self):
         registry = f16_check.load_registry()
         for name, (gate, threshold, control, rig) in KEY_NAMES.items():
             with self.subTest(key=name):
                 spec = registry.keys[name]
-                self.assertEqual((spec["module"], spec["owner"], spec["gate"], spec["threshold"]), ("33a", "33b", gate, threshold))
+                self.assertEqual((spec["module"], spec["gate"], spec["threshold"]), ("33a", gate, threshold))
                 self.assertEqual((spec["kind"], spec["controls"], spec["scene"], spec["gated"]), ("script", [control], None, True))
                 self.assertEqual((spec["script"], spec["rig"]), ("tools/f16_particle_image_check.sh", rig))
                 self.assertIn(rig, check.RIGS)
                 self.assertIn(control, check.RIGS[rig]["controls"])
                 self.assertEqual(f16_check._numbers(spec), [])
 
-    def test_without_ticket_33b_the_keys_are_pending(self):
-        registry = f16_check.load_registry(self.folder)
-        for name in KEY_NAMES:
-            self.assertEqual(f16_check.key_state(registry, name), "pending")
-        table = f16_check.gate_table(registry)
-        self.assertFalse(table["PAR-4"]["active"])
-        self.assertFalse(table["PAR-4b"]["active"])
-        self.assertNotIn("pending:PAR-4:33b", registry.retired)
-
-    def test_a_module_of_ticket_33b_activates_the_keys_and_retires_the_placeholders(self):
-        (self.folder / "33b.py").write_text(ACTIVATION)
-        registry = f16_check.load_registry(self.folder)
-        for name in KEY_NAMES:
-            self.assertEqual(f16_check.key_state(registry, name), "active")
-        self.assertEqual(f16_check.key_state(registry, "pending:PAR-4:33b"), "retired")
-        self.assertEqual(f16_check.key_state(registry, "pending:PAR-4b:33b"), "retired")
-        table = f16_check.gate_table(registry)
-        self.assertTrue(table["PAR-4"]["active"])
-        self.assertTrue(table["PAR-4b"]["active"])
-
-    def test_the_same_activation_from_another_module_is_refused(self):
-        (self.folder / "33c.py").write_text(ACTIVATION)
-        with self.assertRaises(f16_check.RegistryError) as raised:
-            f16_check.load_registry(self.folder)
-        self.assertIn("owned by ticket 33b", str(raised.exception))
-
-    def test_plan_mode_prints_the_pending_state_and_no_capture_line(self):
+    def test_plan_mode_prints_no_capture_line(self):
         for name, (gate, _, _, _) in KEY_NAMES.items():
             with self.subTest(key=name):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
                     try:
-                        code = f16_check.main(["--out", str(self.tmp / "plan"), "--binary", "/b/phosphor", "--only", name, "--keys-dir",
-                                               str(self.folder)])
+                        code = f16_check.main(["--out", str(self.tmp / "plan"), "--binary", "/b/phosphor", "--only", name])
                     except SystemExit as exit_:
                         code = exit_.code
                 self.assertEqual(code, 0, out.getvalue())
                 lines = [line for line in out.getvalue().splitlines() if line.startswith("#") or "particle_image_check" in line]
-                self.assertEqual(lines, [f"# {name}: pending (ticket 33b, gate {gate})"])
+                self.assertEqual(lines, [f"# {name}: gate {gate}"])
 
 
 class Wrapper(unittest.TestCase):
@@ -1340,36 +1307,12 @@ class VariantRegistry(unittest.TestCase):
         for name, (gate, threshold, controls, gated, rig) in NEW_KEYS.items():
             with self.subTest(key=name):
                 spec = registry.keys[name]
-                self.assertEqual((spec["module"], spec["owner"], spec["gate"], spec["threshold"]), ("33b", "33b", gate, threshold))
+                self.assertEqual((spec["module"], spec["gate"], spec["threshold"]), ("33b", gate, threshold))
                 self.assertEqual((spec["kind"], spec["controls"], spec["scene"], spec["gated"]), ("script", controls, None, gated))
                 self.assertEqual((spec["script"], spec["rig"]), ("tools/f16_particle_image_check.sh", rig))
                 self.assertIn(rig, check.RIGS)
                 self.assertEqual(list(check.RIGS[rig]["controls"]), controls)
-                self.assertEqual(f16_check.key_state(registry, name), "active")
                 self.assertEqual(f16_check._numbers(spec), [])
-
-    def test_the_keys_of_33a_are_active_and_the_placeholders_retired(self):
-        registry = f16_check.load_registry()
-        for name in ("particles-image-sparse", "particles-image-dense", "particles-budget@count"):
-            self.assertEqual(f16_check.key_state(registry, name), "active")
-        self.assertEqual(f16_check.key_state(registry, "pending:PAR-4:33b"), "retired")
-        self.assertEqual(f16_check.key_state(registry, "pending:PAR-4b:33b"), "retired")
-        table = f16_check.gate_table(registry)
-        self.assertTrue(table["PAR-4"]["active"])
-        self.assertTrue(table["PAR-4b"]["active"])
-
-    def test_plan_mode_prints_the_active_state(self):
-        tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-particle-image-plan-"))
-        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            try:
-                code = f16_check.main(["--out", str(tmp / "plan"), "--binary", "/b/phosphor", "--only", "particles-image-sparse"])
-            except SystemExit as exit_:
-                code = exit_.code
-        self.assertEqual(code, 0, out.getvalue())
-        lines = [line for line in out.getvalue().splitlines() if line.startswith("# particles-image-sparse:")]
-        self.assertEqual(lines, ["# particles-image-sparse: active (ticket 33b, gate PAR-4)"])
 
 
 class JudgedFrameFallbacks(unittest.TestCase):

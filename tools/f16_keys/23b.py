@@ -8,15 +8,13 @@ overflow fallback: every check must print FAIL).  No number appears here: the ba
 
 # f16-keys begin
 KEYS = {
-    "depth-copy": {"gate": None, "kind": "script", "owner": "23b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_depth_copy_check.sh", "rig": "meshlet"},
-    "depth-copy@overflow": {"gate": None, "kind": "script", "owner": "23b", "threshold": None, "controls": ["meshlet-depth"], "scene": None, "gated": True, "script": "tools/f16_depth_copy_check.sh", "rig": "overflow"},
-    "depth-copy@rt": {"gate": None, "kind": "script", "owner": "23b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_depth_copy_check.sh", "rig": "rt"},
-    "depth-copy@temporal": {"gate": None, "kind": "script", "owner": "23b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_depth_copy_check.sh", "rig": "temporal"},
-    "depth-copy@f14": {"gate": None, "kind": "script", "owner": "23b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_depth_copy_check.sh", "rig": "f14"},
-    "depth-copy@async": {"gate": None, "kind": "script", "owner": "23b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_depth_copy_check.sh", "rig": "async"},
-    "depth-copy@transients": {"gate": None, "kind": "script", "owner": "23b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_depth_copy_check.sh", "rig": "transients"},
-    "depth-copy@apple9": {"gate": None, "kind": "script", "owner": "23b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_depth_copy_check.sh", "rig": "apple9"},
+    "depth-copy": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_depth_copy_check.sh", "rig": "meshlet"},
+    "depth-copy@overflow": {"gate": None, "kind": "script", "threshold": None, "controls": ["meshlet-depth"], "scene": None, "gated": True, "script": "tools/f16_depth_copy_check.sh", "rig": "overflow"},
+    "depth-copy@rt": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_depth_copy_check.sh", "rig": "rt"},
+    "depth-copy@temporal": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_depth_copy_check.sh", "rig": "temporal"},
+    "depth-copy@f14": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_depth_copy_check.sh", "rig": "f14"},
+    "depth-copy@async": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_depth_copy_check.sh", "rig": "async"},
+    "depth-copy@transients": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_depth_copy_check.sh", "rig": "transients"},
+    "depth-copy@apple9": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_depth_copy_check.sh", "rig": "apple9"},
 }
 # f16-keys end
-
-ACTIVATES = list(KEYS)

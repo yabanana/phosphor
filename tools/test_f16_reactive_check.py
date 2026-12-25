@@ -549,13 +549,10 @@ class Registry(unittest.TestCase):
         for name in self.NAMES:
             with self.subTest(key=name):
                 spec = registry.keys[name]
-                self.assertEqual(spec["owner"], "20a")
                 self.assertEqual(spec["kind"], "script")
-                self.assertIn(name, registry.activated)
-                self.assertEqual(f16_check.key_state(registry, name), "active")
                 self.assertIn(spec["rig"], check.RIGS)
                 self.assertEqual(tuple(spec["controls"]), check.RIGS[spec["rig"]]["controls"])
-        self.assertEqual(sorted(name for name, spec in registry.keys.items() if spec["owner"] == "20a"), sorted(self.NAMES))
+        self.assertEqual(sorted(name for name, spec in registry.keys.items() if spec["module"] == "20a"), sorted(self.NAMES))
 
     def test_the_plan_of_the_first_key(self):
         out = tempfile.mkdtemp(prefix="f16-reactive-plan-")
@@ -564,7 +561,7 @@ class Registry(unittest.TestCase):
         with contextlib.redirect_stdout(stdout):
             code = f16_check.main(["--out", out, "--only", "reactive-pane"])
         self.assertEqual(code, 0)
-        self.assertIn("# reactive-pane: active (ticket 20a, gate None)", stdout.getvalue().splitlines())
+        self.assertIn("# reactive-pane: gate None", stdout.getvalue().splitlines())
 
 
 if __name__ == "__main__":

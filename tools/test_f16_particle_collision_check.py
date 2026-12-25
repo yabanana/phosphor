@@ -648,12 +648,11 @@ class Registry(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.registry = backend.f16_check.load_registry()
-        cls.keys = {name: spec for name, spec in cls.registry.keys.items() if spec["owner"] == "34" and spec["module"] == "34"}
+        cls.keys = {name: spec for name, spec in cls.registry.keys.items() if spec["module"] == "34" and spec["module"] == "34"}
 
-    def test_fourteen_keys_owned_and_activated(self):
+    def test_the_fourteen_keys(self):
         self.assertEqual(len(self.keys), 14)
-        for name, spec in self.keys.items():
-            self.assertIn(name, self.registry.activated)
+        for spec in self.keys.values():
             self.assertEqual(spec["kind"], "script")
             self.assertEqual(spec["script"], "tools/f16_particle_collision_check.sh")
             self.assertIsNone(spec["scene"])
@@ -661,9 +660,6 @@ class Registry(unittest.TestCase):
             self.assertIn(spec["rig"], backend.RIGS)
         self.assertEqual(sorted(spec["rig"] for spec in self.keys.values()), sorted(backend.RIGS))
 
-    def test_the_placeholder_is_retired(self):
-        self.assertIn("pending:PAR-3:34", self.registry.retired)
-        self.assertIn("pending:PAR-3:34", self.registry.activated)
 
     def test_par3_is_covered_with_the_restitution_control(self):
         par3 = {name: spec for name, spec in self.keys.items() if spec["gate"] == "PAR-3"}

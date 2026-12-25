@@ -45,11 +45,10 @@ class Registry(unittest.TestCase):
 
     def test_the_keys_and_their_states(self):
         keys = self.registry.keys
-        self.assertEqual(f16_check.key_state(self.registry, SOFT_OPAQUE), "support")
-        self.assertEqual(f16_check.key_state(self.registry, SOFT), "active")
+        self.assertEqual(keys[SOFT_OPAQUE]["kind"], "support")
         spec = keys[SOFT]
-        self.assertEqual((spec["gate"], spec["threshold"], spec["owner"], spec["kind"], spec["scene"], spec["gated"]),
-                         ("RAS-1", "ras1", "27c", "ras1-exit-soft", "ras-foreground/emitter=soft", True))
+        self.assertEqual((spec["gate"], spec["threshold"], spec["kind"], spec["scene"], spec["gated"]),
+                         ("RAS-1", "ras1", "ras1-exit-soft", "ras-foreground/emitter=soft", True))
         self.assertEqual(spec["controls"], ["no-foreground-test", "no-fade"])
         self.assertEqual(spec["needs"], [SOFT_OPAQUE, HARD, MODEL])
         self.assertEqual(spec["extra"], keys[HARD]["extra"])  # the hard emitter's capture line, only the scene differs
@@ -82,7 +81,6 @@ class Registry(unittest.TestCase):
         module = load_module("27c")
         self.assertEqual((module.SOFT_RATIO_MIN, module.SOFT_RATIO_MAX), (0.2, 0.8))
         self.assertEqual((module.EMITTER_DELTA, module.EMITTER_MIN_PIXELS), (0.02, 500))
-        self.assertEqual(module.ACTIVATES, [SOFT])
 
 
 class SoftFade(unittest.TestCase):

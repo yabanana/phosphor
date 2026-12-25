@@ -30,20 +30,17 @@ TOTALS = re.compile(r"^TOTALS steps (\d+) capacity (\d+) alive (\d+) spawned (\d
 
 # f16-keys begin
 KEYS = {
-    "particles-pool@counts": {"gate": None, "kind": "particle-counts", "owner": "31a", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool", "gated": True, "extra": ["--frames", "600", "--particle-capacity", "4096"]},
-    "particles-pool@counts-rt": {"gate": None, "kind": "particle-counts", "owner": "31a", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool", "gated": True, "extra": ["--frames", "600", "--particle-capacity", "4096", "--rt", "on"]},
-    "particles-pool@counts-async": {"gate": None, "kind": "particle-counts", "owner": "31a", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool", "gated": True, "extra": ["--frames", "600", "--particle-capacity", "4096", "--debug-async-compute"]},
-    "particles-pool@counts-transients": {"gate": None, "kind": "particle-counts", "owner": "31a", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool", "gated": True, "extra": ["--frames", "600", "--particle-capacity", "4096", "--debug-graph-transients"]},
-    "particles-pool-late@counts": {"gate": None, "kind": "particle-counts", "owner": "31a", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool-late", "gated": True, "extra": ["--warmup", "128", "--frames", "472", "--particle-capacity", "4096"]},
-    "particles-pool-late@async-compile": {"gate": None, "kind": "particle-counts-held", "owner": "31a", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool-late", "gated": True, "extra": ["--warmup", "128", "--frames", "472", "--particle-capacity", "4096", "--capture-linear-frame", "599", "--export-reference-frame", "599"], "omit": ["--pipeline-sync"]},
-    "particles-budget": {"gate": None, "kind": "support", "owner": "31a", "threshold": None, "controls": [], "scene": "particles-budget", "gated": False, "extra": ["--resolution", "1920x1080"]},
-    "particles-budget/bg=1": {"gate": None, "kind": "support", "owner": "31a", "threshold": None, "controls": [], "scene": "particles-budget/bg=1", "gated": False, "extra": ["--resolution", "1920x1080"]},
-    "particles-budget/n=1048576": {"gate": None, "kind": "support", "owner": "31a", "threshold": None, "controls": [], "scene": "particles-budget/n=1048576", "gated": False, "extra": ["--resolution", "1920x1080", "--particle-capacity", "1048576"]},
+    "particles-pool@counts": {"gate": None, "kind": "particle-counts", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool", "gated": True, "extra": ["--frames", "600", "--particle-capacity", "4096"]},
+    "particles-pool@counts-rt": {"gate": None, "kind": "particle-counts", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool", "gated": True, "extra": ["--frames", "600", "--particle-capacity", "4096", "--rt", "on"]},
+    "particles-pool@counts-async": {"gate": None, "kind": "particle-counts", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool", "gated": True, "extra": ["--frames", "600", "--particle-capacity", "4096", "--debug-async-compute"]},
+    "particles-pool@counts-transients": {"gate": None, "kind": "particle-counts", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool", "gated": True, "extra": ["--frames", "600", "--particle-capacity", "4096", "--debug-graph-transients"]},
+    "particles-pool-late@counts": {"gate": None, "kind": "particle-counts", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool-late", "gated": True, "extra": ["--warmup", "128", "--frames", "472", "--particle-capacity", "4096"]},
+    "particles-pool-late@async-compile": {"gate": None, "kind": "particle-counts-held", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool-late", "gated": True, "extra": ["--warmup", "128", "--frames", "472", "--particle-capacity", "4096", "--capture-linear-frame", "599", "--export-reference-frame", "599"], "omit": ["--pipeline-sync"]},
+    "particles-budget": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "particles-budget", "gated": False, "extra": ["--resolution", "1920x1080"]},
+    "particles-budget/bg=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "particles-budget/bg=1", "gated": False, "extra": ["--resolution", "1920x1080"]},
+    "particles-budget/n=1048576": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "particles-budget/n=1048576", "gated": False, "extra": ["--resolution", "1920x1080", "--particle-capacity", "1048576"]},
 }
 # f16-keys end
-
-ACTIVATES = ["particles-pool@counts", "particles-pool@counts-rt", "particles-pool@counts-async", "particles-pool@counts-transients",
-             "particles-pool-late@counts", "particles-pool-late@async-compile"]
 
 
 def run_cli(context, scene, steps, seed_offset):

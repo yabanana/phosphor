@@ -500,11 +500,10 @@ class GuideCaptureCheck(unittest.TestCase):
         registry = f16_check.load_registry()
         expected = {"guide-capture": "meshlet", "guide-capture@overflow": "overflow", "guide-capture@apple9": "apple9",
                     "guide-capture@rt": "rt", "guide-capture@async": "async", "guide-capture@transients": "transients"}
-        ours = {name for name, spec in registry.keys.items() if spec["owner"] == "38a"}
+        ours = {name for name, spec in registry.keys.items() if spec["module"] == "38a"}
         self.assertEqual(ours, set(expected))
         for name, rig in expected.items():
             spec = registry.keys[name]
-            self.assertIn(name, registry.activated)
             self.assertEqual((spec["rig"], spec["kind"], spec["script"]), (rig, "script", "tools/f16_guide_capture_check.sh"))
             self.assertEqual(spec["controls"], ["pre-pack"] if name == "guide-capture@overflow" else [])
             self.assertFalse([v for v in spec.values() if isinstance(v, (int, float)) and not isinstance(v, bool)])

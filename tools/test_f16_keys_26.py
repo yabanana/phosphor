@@ -43,7 +43,6 @@ K = ["ras-thin-rough@opaque-apple9", "ras-thin-smooth@opaque-rt", "ras-blended-p
      "ras-thin-rough@async", "ras-thin-rough@transients", "ras-thin-smooth@mirrored", "ras-thin-overlap", "route-glass@model",
      "route-mixed@m1-roi", "ras-thin-smooth/mirror=1@opaque"]
 SUPPORT = K[:8] + [K[19]]
-ACTIVE = K[8:19]
 KEYS_22_25 = ["ras-thin-rough@model", "ras-blended-pane@model", "ras-thin-smooth@physics-mitsuba", "ras-thin-smooth@physics-rt"]
 RT = ["--rt", "on", "--shadows", "rt", "--lighting", "restir", "--reflections", "rt"]
 R11 = ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]
@@ -89,41 +88,31 @@ class Env(unittest.TestCase):
 
 
 class Registry(Env):
-    def test_a_states_owners_and_gates(self):
-        for name in KEYS_22_25:  # 25b lists them, ticket 26 activates them
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
-            self.assertEqual(self.registry.keys[name]["owner"], "26", name)
+    def test_a_kinds_and_gates(self):
+        for name in KEYS_22_25:
             self.assertEqual(self.registry.keys[name]["module"], "25b", name)
-        for name in ("pending:RAS-1:26", "pending:RAS-2:26"):
-            self.assertEqual(f16_check.key_state(self.registry, name), "retired", name)
-            self.assertIn(name, self.registry.retired)
         for name in SUPPORT:
-            self.assertEqual(f16_check.key_state(self.registry, name), "support", name)
-        for name in ACTIVE:
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
+            self.assertEqual(self.registry.keys[name]["kind"], "support", name)
         self.assertEqual(len(K), 20)
         self.assertEqual(len(set(K)), 20)
         for name in K:
             self.assertEqual(self.registry.keys[name]["module"], "26", name)
-            self.assertEqual(self.registry.keys[name]["owner"], "26", name)
             self.assertEqual(f16_check._numbers(self.registry.keys[name]), [], name)
         for kind in ("ras1-variant", "ras-identity", "ras-overlap", "m1-roi"):
             self.assertIn(kind, self.registry.kinds)
         table = f16_check.gate_table(self.registry)
         self.assertEqual(set(table["RAS-2"]["keys"]), {"ras-thin-smooth@physics-mitsuba", "ras-thin-smooth@physics-rt"})
-        self.assertTrue(table["RAS-2"]["active"])
         for name in K[8:13] + [K[17]] + KEYS_22_25[:2]:
             self.assertIn(name, table["RAS-1"]["keys"], name)
-        self.assertNotIn("pending:RAS-1:26", table["RAS-1"]["keys"])
 
 
 class PlanMode(Env):
     def test_b_the_capture_lines_and_states(self):
         code, lines, document, out = self.plan(*K)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# ras-thin-rough@model: active (ticket 26, gate RAS-1)", lines)
-        self.assertIn("# route-mixed@m1-roi: active (ticket 26, gate None)", lines)
-        index = lines.index("# route-mixed@m1-roi: active (ticket 26, gate None)")
+        self.assertIn("# ras-thin-rough@model: gate RAS-1", lines)
+        self.assertIn("# route-mixed@m1-roi: gate None", lines)
+        index = lines.index("# route-mixed@m1-roi: gate None")
         self.assertFalse(lines[index + 1].startswith(BIN), lines[index + 1])
         plan = document["plan"]
         self.assertNotIn("capture", plan["route-mixed@m1-roi"])
@@ -524,7 +513,7 @@ class Kinds(Env):
         self.assertEqual(result["opaque_outside_glass"]["differing_pixels"], 1)
 
     def test_f_a_rig_without_a_pane_map_is_not_checked(self):
-        spec = {"gate": "RAS-1", "kind": "ras1-variant", "owner": "26", "threshold": "ras1", "controls": [], "scene": "route-glass",
+        spec = {"gate": "RAS-1", "kind": "ras1-variant", "threshold": "ras1", "controls": [], "scene": "route-glass",
                 "gated": False, "needs": ["route-glass@opaque-rt"]}
         moved = self.base.copy()
         moved[0, 0, 0] = np.float32(0.9)

@@ -154,7 +154,7 @@ class Context:
         return d
 
     def check(self, control_id, arm, binary, only, *, variant=None, family=None, validate=False, extra=(), timeout=900, tag="", wipe=True):
-        """tools/f16_check.py --run --expect green on `binary`; the folder keeps the captures, results.json and the log.
+        """tools/f16_check.py --run on `binary`; the folder keeps the captures, results.json and the log.
         `tag` names a second invocation into the same --out (the overflow pairs need a plain run and a --variant overflow run)."""
         d = self.arm_dir(control_id, arm)
         done = d / f"done{tag}.json"
@@ -162,7 +162,7 @@ class Context:
             return d
         if wipe:
             shutil.rmtree(d / "check", ignore_errors=True)
-        argv = UV_M + ["tools/f16_check.py", "--run", "--expect", "green", "--binary", str(binary), "--out", str(d / "check"),
+        argv = UV_M + ["tools/f16_check.py", "--run", "--binary", str(binary), "--out", str(d / "check"),
                        "--timeout", str(timeout)]
         if variant:
             argv += ["--variant", variant]

@@ -644,12 +644,11 @@ class ParticleOrderCheck(unittest.TestCase):
 
     def test_registry_lists_the_twelve_keys(self):
         registry = f16_check.load_registry()
-        owned = {name for name, spec in registry.keys.items() if spec["owner"] == "32"}
+        owned = {name for name, spec in registry.keys.items() if spec["module"] == "32"}
         self.assertEqual(owned, set(KEYS))
         for name, rig in KEYS.items():
             with self.subTest(key=name):
                 spec = registry.keys[name]
-                self.assertIn(name, registry.activated)
                 self.assertEqual(spec["module"], "32")
                 self.assertEqual(spec["kind"], "script")
                 self.assertIsNone(spec["gate"])

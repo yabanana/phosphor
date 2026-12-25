@@ -12,8 +12,6 @@ No number appears here.
 
 # f16-keys begin
 KEYS = {
-    "blend-ghost@csm-fog": {"gate": None, "kind": "script", "scene": None, "owner": "18c", "threshold": None, "controls": ["caster-opaque"], "gated": True, "script": "tools/f16_blend_ray_check.sh", "rig": "ghost-csm-fog"},
+    "blend-ghost@csm-fog": {"gate": None, "kind": "script", "scene": None, "threshold": None, "controls": ["caster-opaque"], "gated": True, "script": "tools/f16_blend_ray_check.sh", "rig": "ghost-csm-fog"},
 }
 # f16-keys end
-
-ACTIVATES = list(KEYS)

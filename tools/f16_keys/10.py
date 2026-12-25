@@ -1,7 +1,6 @@
-"""F16 ticket 10 (runner side, brief 10b): lands the OIT-3, OIT-4 and OIT-5 keys of tools/f16_keys/04.py whose owner is
-10 and adds the `--oit-debug overflow` captures and the counter checks of the ticket.
+"""F16 ticket 10 (runner side, brief 10b): the `--oit-debug overflow` captures and the counter checks of the ticket.
 
-Activated keys of 04, evaluated by ticket 05's kinds (tools/f16_keys/05.py): `oit-quads@count` (OIT-3: the report counter
+Keys of 04, evaluated by ticket 05's kinds (tools/f16_keys/05.py): `oit-quads@count` (OIT-3: the report counter
 `transparency.overflow_pixels_last` against the reference count), `oit-absorbers` and its `/order=sorted`, `/order=front`
 twins (OIT-4), `oit-quads/order=sorted` (OIT-5; the declared unsorted arm reads the `oit-quads` capture, a key of ticket 11).
 Keys of this module:
@@ -15,8 +14,7 @@ Keys of this module:
                               and `covered_pixels_last` == the reference's covered count.
 Kinds: `oit-overflow-view`, `oit-counters`.  Module level is stdlib only (plan mode runs without numpy); numpy and
 tools/f16_reference.py are imported inside the evaluators, and an ImportError is a RuntimeError naming the command to use.
-No number appears in KEYS (OIT-3's threshold object in tools/f16_thresholds.json is {"count": "exact"}).  The module is
-named after the ticket, not the brief: the runner lets a module activate only keys whose owner is its file stem.
+No number appears in KEYS (OIT-3's threshold object in tools/f16_thresholds.json is {"count": "exact"}).
 """
 import json
 import pathlib
@@ -29,10 +27,10 @@ UV_COMMAND = ("uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1
 
 # f16-keys begin
 KEYS = {
-    "oit-quads@overflow-view": {"gate": "OIT-3", "kind": "oit-overflow-view", "owner": "10", "threshold": "oit3", "controls": ["rows-minus-one"], "scene": "oit-quads", "gated": True, "extra": ["--oit-debug", "overflow"]},
-    "oit-planes-6@overflow-view": {"gate": None, "kind": "oit-overflow-view", "owner": "10", "threshold": None, "controls": [], "scene": "oit-planes-6", "gated": True, "extra": ["--oit-debug", "overflow"]},
-    "oit-planes-8@overflow-view": {"gate": None, "kind": "oit-overflow-view", "owner": "10", "threshold": None, "controls": [], "scene": "oit-planes-8", "gated": True, "extra": ["--oit-debug", "overflow"]},
-    "oit-planes@counters": {"gate": None, "kind": "oit-counters", "owner": "10", "threshold": None, "controls": [], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4"]},
+    "oit-quads@overflow-view": {"gate": "OIT-3", "kind": "oit-overflow-view", "threshold": "oit3", "controls": ["rows-minus-one"], "scene": "oit-quads", "gated": True, "extra": ["--oit-debug", "overflow"]},
+    "oit-planes-6@overflow-view": {"gate": None, "kind": "oit-overflow-view", "threshold": None, "controls": [], "scene": "oit-planes-6", "gated": True, "extra": ["--oit-debug", "overflow"]},
+    "oit-planes-8@overflow-view": {"gate": None, "kind": "oit-overflow-view", "threshold": None, "controls": [], "scene": "oit-planes-8", "gated": True, "extra": ["--oit-debug", "overflow"]},
+    "oit-planes@counters": {"gate": None, "kind": "oit-counters", "threshold": None, "controls": [], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4"]},
 }
 # f16-keys end
 
@@ -40,9 +38,6 @@ KEYS = {
 for _spec in KEYS.values():
     if _spec["scene"] is not None:
         _spec["preset_dependent"] = False
-
-ACTIVATES = ["oit-quads@count", "oit-absorbers", "oit-absorbers/order=sorted", "oit-absorbers/order=front",
-             "oit-quads/order=sorted", *KEYS]
 
 
 def sanitize(name):

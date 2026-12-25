@@ -19,18 +19,16 @@ differently); they are judged on the `f16-battery/pre-14a` build at the final ba
 # f16-keys begin
 KEYS = {
     # RB3 (14a R29): the entries with gated False are report-only on this tree; judged on the f16-battery/pre-14a build at the final battery
-    "route-pair": {"gate": None, "kind": "script", "owner": "24", "threshold": None, "controls": ["route-off"], "scene": None, "gated": False, "script": "tools/f16_route_check.sh", "rig": "meshlet"},
-    "route-pair@overflow": {"gate": None, "kind": "script", "owner": "24", "threshold": None, "controls": [], "scene": None, "gated": False, "script": "tools/f16_route_check.sh", "rig": "overflow"},
-    "route-background@overflow": {"gate": None, "kind": "script", "owner": "24", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_route_check.sh", "rig": "overflow-background"},
-    "route-glass@overflow-drawn": {"gate": None, "kind": "script", "owner": "24", "threshold": None, "controls": [], "scene": None, "gated": False, "script": "tools/f16_route_check.sh", "rig": "overflow-drawn"},
-    "route-pair@apple9": {"gate": None, "kind": "script", "owner": "24", "threshold": None, "controls": [], "scene": None, "gated": False, "script": "tools/f16_route_check.sh", "rig": "apple9"},
-    "route-pair@mirror": {"gate": None, "kind": "script", "owner": "24", "threshold": None, "controls": [], "scene": None, "gated": False, "script": "tools/f16_route_check.sh", "rig": "mirror"},
-    "route-glass@async": {"gate": None, "kind": "script", "owner": "24", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_route_check.sh", "rig": "async"},
-    "route-glass@transients": {"gate": None, "kind": "script", "owner": "24", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_route_check.sh", "rig": "transients"},
-    "route-mixed": {"gate": None, "kind": "script", "owner": "24", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_route_check.sh", "rig": "mixed"},
-    "route-glass@rt": {"gate": None, "kind": "script", "owner": "24", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_route_check.sh", "rig": "rt"},
-    "route-support": {"gate": None, "kind": "script", "owner": "24", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_route_check.sh", "rig": "support"},
+    "route-pair": {"gate": None, "kind": "script", "threshold": None, "controls": ["route-off"], "scene": None, "gated": False, "script": "tools/f16_route_check.sh", "rig": "meshlet"},
+    "route-pair@overflow": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": False, "script": "tools/f16_route_check.sh", "rig": "overflow"},
+    "route-background@overflow": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_route_check.sh", "rig": "overflow-background"},
+    "route-glass@overflow-drawn": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": False, "script": "tools/f16_route_check.sh", "rig": "overflow-drawn"},
+    "route-pair@apple9": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": False, "script": "tools/f16_route_check.sh", "rig": "apple9"},
+    "route-pair@mirror": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": False, "script": "tools/f16_route_check.sh", "rig": "mirror"},
+    "route-glass@async": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_route_check.sh", "rig": "async"},
+    "route-glass@transients": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_route_check.sh", "rig": "transients"},
+    "route-mixed": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_route_check.sh", "rig": "mixed"},
+    "route-glass@rt": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_route_check.sh", "rig": "rt"},
+    "route-support": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_route_check.sh", "rig": "support"},
 }
 # f16-keys end
-
-ACTIVATES = list(KEYS)

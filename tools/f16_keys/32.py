@@ -12,19 +12,17 @@ gate id, and no number appears here: the backend owns the check frames and the c
 
 # f16-keys begin
 KEYS = {
-    "particles-pool-orbit": {"gate": None, "kind": "script", "owner": "32", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "orbit"},
-    "particles-pool-orbit@still": {"gate": None, "kind": "script", "owner": "32", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "still"},
-    "particles-pool-orbit@overflow": {"gate": None, "kind": "script", "owner": "32", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "overflow"},
-    "particles-pool-orbit@apple9": {"gate": None, "kind": "script", "owner": "32", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "apple9"},
-    "particles-pool-orbit@rt": {"gate": None, "kind": "script", "owner": "32", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "rt"},
-    "particles-pool-orbit@async": {"gate": None, "kind": "script", "owner": "32", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "async"},
-    "particles-pool-orbit@transients": {"gate": None, "kind": "script", "owner": "32", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "transients"},
-    "particles-pool-late@sort": {"gate": None, "kind": "script", "owner": "32", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "late"},
-    "particles-pool-late@sort-async-compile": {"gate": None, "kind": "script", "owner": "32", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "late-async", "async": True, "async_why": "rig late-async removes --pipeline-sync: it asserts the sorted pool from the first step with the pipelines compiled asynchronously"},
-    "particles-budget@sort": {"gate": None, "kind": "script", "owner": "32", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "budget"},
-    "particles-pool@sort-off": {"gate": None, "kind": "script", "owner": "32", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "sort-off"},
-    "particles-pool@sort-default": {"gate": None, "kind": "script", "owner": "32", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "default"},
+    "particles-pool-orbit": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "orbit"},
+    "particles-pool-orbit@still": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "still"},
+    "particles-pool-orbit@overflow": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "overflow"},
+    "particles-pool-orbit@apple9": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "apple9"},
+    "particles-pool-orbit@rt": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "rt"},
+    "particles-pool-orbit@async": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "async"},
+    "particles-pool-orbit@transients": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "transients"},
+    "particles-pool-late@sort": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "late"},
+    "particles-pool-late@sort-async-compile": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "late-async", "async": True, "async_why": "rig late-async removes --pipeline-sync: it asserts the sorted pool from the first step with the pipelines compiled asynchronously"},
+    "particles-budget@sort": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "budget"},
+    "particles-pool@sort-off": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "sort-off"},
+    "particles-pool@sort-default": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_order_check.sh", "rig": "default"},
 }
 # f16-keys end
-
-ACTIVATES = list(KEYS)

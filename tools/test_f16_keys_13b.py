@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""F16 ticket 13b (runner side, brief 13b1): tests of tools/f16_keys/13b.py, the module that activates the OVF-1 keys of
-tools/f16_keys/04.py owned by ticket 13b and adds the `ovf-pair` kind, the R9 raster-order key and the support captures (no GPU
+"""F16 ticket 13b (runner side, brief 13b1): tests of tools/f16_keys/13b.py, the module of the unlit OVF-1 keys, the
+`ovf-pair` kind, the R9 raster-order key and the support captures (no GPU
 process: the registry, the plan mode and synthetic captures in temporary folders).
 
 Every expected value below is typed from the ticket, from the lines of tools/f16_keys/04.py or from the brief, never produced by the
@@ -79,10 +79,6 @@ def load_module_13b(path=None):
     return module
 
 
-def active_gates(registry):
-    return {gate for gate, row in f16_check.gate_table(registry).items() if row["active"]}
-
-
 class Env(unittest.TestCase):
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-keys-13b-")).resolve()
@@ -93,15 +89,6 @@ class Env(unittest.TestCase):
     def fresh(self):
         self.counter += 1
         return self.tmp / f"out{self.counter}"
-
-    def keys_folder(self, include_13b):
-        self.counter += 1
-        folder = self.tmp / f"keys{self.counter}"
-        folder.mkdir()
-        for path in sorted(KEYS_DIR.glob("*.py")):
-            if path.name != "13b.py" or include_13b:
-                shutil.copy(path, folder / path.name)
-        return folder
 
     def plan(self, *keys, variant=None):
         """Plan mode of the runner on the real registry; returns (exit code, stdout lines, plan.json, resolved out folder)."""
@@ -123,15 +110,9 @@ class Env(unittest.TestCase):
 
 
 class Registry(Env):
-    def test_a_the_six_keys_are_activated_by_module_13b(self):
-        for name in SIX:
-            self.assertIn(name, self.registry.activated, name)
-            self.assertEqual(self.registry.keys[name]["owner"], "13b", name)
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
-        self.assertIn("pending:OVF-1:13b", self.registry.retired)
+    def test_a_the_six_keys_and_their_captures(self):
         for name in SUPPORT:
-            self.assertEqual(f16_check.key_state(self.registry, name), "support", name)
-            self.assertEqual(self.registry.keys[name]["owner"], "13b", name)
+            self.assertEqual(self.registry.keys[name]["kind"], "support", name)
         self.assertIn("ovf-pair", self.registry.kinds)
         for name in SIX + SUPPORT:
             self.assertEqual(f16_check._numbers(self.registry.keys[name]), [], name)
@@ -141,52 +122,16 @@ class Registry(Env):
             else:
                 self.assertIs(self.registry.keys[name]["preset_dependent"], False, name)
 
-    def test_a_the_gate_table_has_ovf_1_active_once_19c_retires_its_placeholder(self):
-        row = f16_check.gate_table(self.registry)["OVF-1"]
-        self.assertTrue(row["active"])  # brief 19c: tools/f16_keys/19c.py retires pending:OVF-1:19c
-        self.assertEqual(set(row["keys"]), set(OVF_KEYS) | {"cull-classes@ovf", "vc-unlit-blend/alpha=0.5@ovf", "lit-grid-half@ovf",
-                                                            "lit-shadow-half@rt@ovf", "lit-shadow-half@csm@ovf", "gi-room-half@gi@ovf",
-                                                            "fog-pane@fog@ovf"})
-        self.assertEqual(f16_check.key_state(self.registry, "pending:OVF-1:19"), "retired")
-
-    def test_a_the_r9_key_selects_its_three_needs_and_no_pending_key(self):
+    def test_a_the_r9_key_selects_its_three_needs(self):
         names = f16_check.select(self.registry, [R9_KEY])
         self.assertEqual(names, [R9_KEY, "oit-quads/order=sorted", "oit-quads@generated", "oit-quads/bg=1"])
-        for name in names:
-            self.assertNotEqual(f16_check.key_state(self.registry, name), "pending", name)
-        # control: the count key of ticket 10 pulls 11's oit-quads, whose state follows the existence of 11.py
-        pulled = f16_check.select(self.registry, ["oit-quads@count"])
-        self.assertIn("oit-quads", pulled)
-        expected = "active" if (KEYS_DIR / "11.py").is_file() else "pending"
-        self.assertEqual(f16_check.key_state(self.registry, "oit-quads"), expected)
-
-    def test_b_the_activation_comes_from_this_module_and_from_nothing_else(self):
-        without = f16_check.load_registry(self.keys_folder(include_13b=False))
-        self.assertNotIn("pending:OVF-1:13b", without.retired)
-        with self.assertRaises(f16_check.RegistryError):
-            f16_check.select(without, ["oit-planes-1@ovf"])
-        with_module = f16_check.load_registry(self.keys_folder(include_13b=True))
-        self.assertIn("pending:OVF-1:13b", with_module.retired)
-        self.assertEqual(f16_check.key_state(with_module, "oit-planes-1@ovf"), "active")
-        self.assertEqual(active_gates(with_module), active_gates(self.registry))
-        self.assertEqual(set(with_module.activated), set(self.registry.activated))
-
-    def test_c_a_module_named_13b1_may_not_activate_keys_owned_by_13b(self):
-        folder = self.tmp / "keys-owner"
-        folder.mkdir()
-        for name in ("04.py", "05.py"):
-            shutil.copy(KEYS_DIR / name, folder / name)
-        (folder / "13b1.py").write_text((KEYS_DIR / "13b.py").read_text())
-        with self.assertRaises(f16_check.RegistryError) as caught:
-            f16_check.load_registry(folder)
-        self.assertIn("owned by ticket 13b", str(caught.exception))
-
+        self.assertIn("oit-quads", f16_check.select(self.registry, ["oit-quads@count"]))  # control: another need is pulled the same way
 
 class PlanMode(Env):
     def test_d_the_ovf_key_is_planned_with_the_overflow_variant(self):
         code, lines, document, out = self.plan("oit-planes-1@ovf", variant="overflow")
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# oit-planes-1@ovf: active (ticket 13b, gate OVF-1)", lines)
+        self.assertIn("# oit-planes-1@ovf: gate OVF-1", lines)
         plan = document["plan"]
         self.assertNotIn("capture", plan["oit-planes-1@ovf"])
         self.assertEqual(plan["oit-planes-1@ovf"]["needs"], ["oit-planes-1", "oit-planes-1@overflow-opaque", "oit-planes-4/bg=1"])
@@ -202,7 +147,7 @@ class PlanMode(Env):
     def test_d_the_lit_support_capture_carries_the_lighting_fields(self):
         code, lines, document, out = self.plan("oit-planes-4/light=1")
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# oit-planes-4/light=1: support (ticket 13b, gate None)", lines)
+        self.assertIn("# oit-planes-4/light=1: gate None", lines)
         command = document["plan"]["oit-planes-4/light=1"]["capture"]
         self.assertEqual(command, literal("oit-planes-4/light=1", out / "oit-planes-4_light_1", lit=True))
         for option, value in (("--rt", "on"), ("--shadows", "rt"), ("--lighting", "clustered")):
@@ -316,7 +261,7 @@ class Evaluators(Env):
         result = self.evaluate("oit-planes-1@ovf", out, folder, spec)
         self.assertFalse(result["controls"]["overflow-opaque"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "green"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     def test_f_the_apple9_suffix(self):
         out, folder, spec = self.build(over="@overflow@apple9", plain="@apple9")
@@ -343,8 +288,8 @@ class Evaluators(Env):
         self.assertEqual(spec["needs"], ["oit-quads/order=sorted", "oit-quads@generated", "oit-quads/bg=1"])
         self.assertEqual(spec["controls"], ["generated-order"])
         generated = self.registry.keys["oit-quads@generated"]
-        self.assertEqual((generated["kind"], generated["owner"], generated["scene"], generated["gated"]),
-                         ("support", "13b", "oit-quads", False))
+        self.assertEqual((generated["kind"], generated["scene"], generated["gated"]),
+                         ("support", "oit-quads", False))
         # F16 closure (attempt 7): the overflow draw sorts the generated quads too; the control keeps creation order by the switch.
         self.assertEqual(generated["extra"], ["--debug-transparency-corrupt", "unsorted"])
         out, folder, spec = self.build(name=R9_KEY, control_log="")

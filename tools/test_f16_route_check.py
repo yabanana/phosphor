@@ -591,7 +591,6 @@ class RouteCheck(unittest.TestCase):
             line = next(l for l in text.splitlines() if l.strip().startswith(f'"{key}":'))
             self.assertIn(f'"rig": "{rig}"', line)
             self.assertIn('"script": "tools/f16_route_check.sh"', line)
-            self.assertIn('"owner": "24"', line)
             self.assertEqual(('"controls": ["route-off"]' in line), control)
             self.assertEqual(('"gated": True' in line), gated)
             self.assertIn(rig, backend.RIGS)

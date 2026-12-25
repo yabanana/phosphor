@@ -74,23 +74,16 @@ class Env(unittest.TestCase):
 
 
 class Registry(Env):
-    def test_a_the_keys_are_active_and_the_placeholder_is_retired(self):
+    def test_a_the_keys_and_their_gate(self):
         for name in ("lit-grid", "lit-limit"):
-            self.assertIn(name, self.registry.activated, name)
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
-            self.assertEqual(self.registry.keys[name]["owner"], "14a", name)
             self.assertEqual(self.registry.keys[name]["module"], "14a", name)
-        self.assertIn("pending:LIT-1:14a", self.registry.retired)
-        self.assertEqual(f16_check.key_state(self.registry, "pending:LIT-1:14a"), "retired")
         table = f16_check.gate_table(self.registry)
-        self.assertTrue(table["LIT-1"]["active"])
         self.assertEqual(table["LIT-1"]["keys"], ["lit-grid", "vc-lit-blend", "cull-lit"])
         self.assertIn("lit-pair", self.registry.kinds)
         self.assertIn("lit-limit", self.registry.kinds)
         for name in NINE:
             self.assertEqual(f16_check._numbers(self.registry.keys[name]), [], name)
         for name in NINE:
-            self.assertEqual(self.registry.keys[name]["owner"], "14a", name)
             self.assertEqual(self.registry.keys[name]["module"], "14a", name)
 
 
@@ -98,7 +91,7 @@ class PlanMode(Env):
     def test_b_lit_grid_is_planned_with_its_long_captures_and_the_sun_control(self):
         code, lines, document, out = self.plan("lit-grid")
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# lit-grid: active (ticket 14a, gate LIT-1)", lines)
+        self.assertIn("# lit-grid: gate LIT-1", lines)
         plan = document["plan"]
         for name in ("lit-grid-opaque", "lit-grid-alpha1", "lit-grid-alpha1@sun"):
             self.assertIn(name, plan)
@@ -280,7 +273,7 @@ class Evaluators(Env):
         self.assertTrue(result["pass"])
         self.assertFalse(result["controls"]["sun"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "green"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     def limit(self, flip_12=False, seven_same=False, skip=None):
         out = self.fresh()
@@ -318,7 +311,7 @@ class Evaluators(Env):
         self.assertTrue(result["pass"])
         self.assertFalse(result["controls"]["7ref"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "green"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     def test_g_a_missing_capture_names_the_key_to_select(self):
         result, _ = self.limit(skip="lit-limit-8ref")

@@ -1,6 +1,5 @@
-"""F16 ticket 13b (runner side, brief 13b1): lands OVF-1 for the unlit rigs (retires `pending:OVF-1:13b` of
-tools/f16_keys/04.py), the mesh-shader raster-order key of directive R9 and the support captures of the ticket's precondition
-and of ticket 13a's lit check (orchestrator note of 2026-11-25).
+"""F16 ticket 13b (runner side, brief 13b1): OVF-1 for the unlit rigs, the mesh-shader raster-order key of directive R9 and the
+support captures of the ticket's precondition and of ticket 13a's lit check (orchestrator note of 2026-11-25).
 
 Kind `ovf-pair` (stdlib only), evaluated in a `--variant overflow` run whose `--out` also holds the meshlet captures of the
 same keys from a run WITHOUT the variant (the folder suffix minus `@overflow`: `--family apple9` pairs `@overflow@apple9` with
@@ -14,8 +13,7 @@ byte for byte (OVF-1, `ovf1.unlit_ulp` = 0); the control's forced-overflow captu
 creation order beyond four fragments, the capture of the 13b-owned support key `oit-quads@generated`; F16 closure, attempt 7: the
 indexed overflow draw now submits the transparent list's back-to-front order, so the key carries
 `--debug-transparency-corrupt unsorted`, which keeps the list -- and that draw -- in slot = creation order).  A control capture
-whose size differs from the rig's is a ValueError.  No number appears in KEYS.  The module is named after the ticket, not the
-brief: the runner lets a module activate only keys whose owner is its file stem.
+whose size differs from the rig's is a ValueError.  No number appears in KEYS.
 """
 import json
 import pathlib
@@ -30,22 +28,22 @@ CONTROL_LINE = "overflow skip not served (--debug-transparency-corrupt overflow-
 
 # f16-keys begin
 KEYS = {
-    "oit-planes-1@ovf": {"gate": "OVF-1", "kind": "ovf-pair", "owner": "13b", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": "oit-planes-1", "gated": True, "own_capture": False, "needs": ["oit-planes-1", "oit-planes-1@overflow-opaque", "oit-planes-4/bg=1"]},
-    "oit-planes-2@ovf": {"gate": "OVF-1", "kind": "ovf-pair", "owner": "13b", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": "oit-planes-2", "gated": True, "own_capture": False, "needs": ["oit-planes-2", "oit-planes-2@overflow-opaque", "oit-planes-4/bg=1"]},
-    "oit-planes-3@ovf": {"gate": "OVF-1", "kind": "ovf-pair", "owner": "13b", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": "oit-planes-3", "gated": True, "own_capture": False, "needs": ["oit-planes-3", "oit-planes-3@overflow-opaque", "oit-planes-4/bg=1"]},
-    "oit-planes-4@ovf": {"gate": "OVF-1", "kind": "ovf-pair", "owner": "13b", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": "oit-planes-4", "gated": True, "own_capture": False, "needs": ["oit-planes-4", "oit-planes-4@overflow-opaque", "oit-planes-4/bg=1"]},
-    "oit-occluded@ovf": {"gate": "OVF-1", "kind": "ovf-pair", "owner": "13b", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": "oit-occluded", "gated": True, "own_capture": False, "needs": ["oit-occluded", "oit-occluded@overflow-opaque", "oit-occluded/bg=1"]},
-    "oit-quads/order=sorted@ovf": {"gate": None, "kind": "ovf-pair", "owner": "13b", "threshold": None, "controls": ["generated-order"], "scene": "oit-quads/order=sorted", "gated": True, "own_capture": False, "needs": ["oit-quads/order=sorted", "oit-quads@generated", "oit-quads/bg=1"]},
-    "oit-planes-1@overflow-opaque": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-planes-1", "gated": False, "extra": ["--debug-transparency-corrupt", "overflow-opaque"]},
-    "oit-planes-2@overflow-opaque": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-planes-2", "gated": False, "extra": ["--debug-transparency-corrupt", "overflow-opaque"]},
-    "oit-planes-3@overflow-opaque": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-planes-3", "gated": False, "extra": ["--debug-transparency-corrupt", "overflow-opaque"]},
-    "oit-planes-4@overflow-opaque": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "extra": ["--debug-transparency-corrupt", "overflow-opaque"]},
-    "oit-occluded@overflow-opaque": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-occluded", "gated": False, "extra": ["--debug-transparency-corrupt", "overflow-opaque"]},
-    "oit-quads@generated": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-quads", "gated": False, "extra": ["--debug-transparency-corrupt", "unsorted"]},
-    "oit-planes-4/bg=1": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-planes-4/bg=1", "gated": False},
-    "oit-quads/bg=1": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-quads/bg=1", "gated": False},
-    "oit-planes-4/light=1": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-planes-4/light=1", "gated": False},
-    "oit-planes-4/light=1/bg=1": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-planes-4/light=1/bg=1", "gated": False},
+    "oit-planes-1@ovf": {"gate": "OVF-1", "kind": "ovf-pair", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": "oit-planes-1", "gated": True, "own_capture": False, "needs": ["oit-planes-1", "oit-planes-1@overflow-opaque", "oit-planes-4/bg=1"]},
+    "oit-planes-2@ovf": {"gate": "OVF-1", "kind": "ovf-pair", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": "oit-planes-2", "gated": True, "own_capture": False, "needs": ["oit-planes-2", "oit-planes-2@overflow-opaque", "oit-planes-4/bg=1"]},
+    "oit-planes-3@ovf": {"gate": "OVF-1", "kind": "ovf-pair", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": "oit-planes-3", "gated": True, "own_capture": False, "needs": ["oit-planes-3", "oit-planes-3@overflow-opaque", "oit-planes-4/bg=1"]},
+    "oit-planes-4@ovf": {"gate": "OVF-1", "kind": "ovf-pair", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": "oit-planes-4", "gated": True, "own_capture": False, "needs": ["oit-planes-4", "oit-planes-4@overflow-opaque", "oit-planes-4/bg=1"]},
+    "oit-occluded@ovf": {"gate": "OVF-1", "kind": "ovf-pair", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": "oit-occluded", "gated": True, "own_capture": False, "needs": ["oit-occluded", "oit-occluded@overflow-opaque", "oit-occluded/bg=1"]},
+    "oit-quads/order=sorted@ovf": {"gate": None, "kind": "ovf-pair", "threshold": None, "controls": ["generated-order"], "scene": "oit-quads/order=sorted", "gated": True, "own_capture": False, "needs": ["oit-quads/order=sorted", "oit-quads@generated", "oit-quads/bg=1"]},
+    "oit-planes-1@overflow-opaque": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-planes-1", "gated": False, "extra": ["--debug-transparency-corrupt", "overflow-opaque"]},
+    "oit-planes-2@overflow-opaque": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-planes-2", "gated": False, "extra": ["--debug-transparency-corrupt", "overflow-opaque"]},
+    "oit-planes-3@overflow-opaque": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-planes-3", "gated": False, "extra": ["--debug-transparency-corrupt", "overflow-opaque"]},
+    "oit-planes-4@overflow-opaque": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "extra": ["--debug-transparency-corrupt", "overflow-opaque"]},
+    "oit-occluded@overflow-opaque": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-occluded", "gated": False, "extra": ["--debug-transparency-corrupt", "overflow-opaque"]},
+    "oit-quads@generated": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-quads", "gated": False, "extra": ["--debug-transparency-corrupt", "unsorted"]},
+    "oit-planes-4/bg=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-planes-4/bg=1", "gated": False},
+    "oit-quads/bg=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-quads/bg=1", "gated": False},
+    "oit-planes-4/light=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-planes-4/light=1", "gated": False},
+    "oit-planes-4/light=1/bg=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-planes-4/light=1/bg=1", "gated": False},
 }
 # f16-keys end
 
@@ -54,9 +52,6 @@ KEYS = {
 for _spec in KEYS.values():
     if "light=1" not in _spec["scene"].split("/")[1:]:
         _spec["preset_dependent"] = False
-
-ACTIVATES = ["pending:OVF-1:13b", "oit-planes-1@ovf", "oit-planes-2@ovf", "oit-planes-3@ovf", "oit-planes-4@ovf",
-             "oit-occluded@ovf", "oit-quads/order=sorted@ovf"]
 
 
 def sanitize(name):

@@ -15,8 +15,7 @@ validity encodes only what the code fixes: every lit report holds an integer, al
 
 The key is NATIVE-ONLY (R5): under `--family apple9`, `--variant`, `--signal` or `--validate` f16_check hands the evaluator a
 `clip-decal@...` folder that no clip run fills and has no not-applicable result form, so the evaluator judges the suffix-free folder of the
-same out and says so in a `note`.  The module is named `42` (not `42b`): load_registry lets a module activate only keys whose owner equals its
-file stem, and it retires 04's placeholder `pending:temporal:42`.  No number appears in KEYS.
+same out and says so in a `note`.  No number appears in KEYS.
 
 Module-level imports are json, pathlib, re and sys only: load_registry executes every module in every f16_check run (some under plain
 `python3 -I` without numpy); f16_clip_check, temporal_light_metrics and f15_clip_bias are imported inside the evaluator.
@@ -29,11 +28,10 @@ import sys
 
 # f16-keys begin
 KEYS = {
-    "clip-decal": {"gate": "temporal", "kind": "decal-clip", "owner": "42", "threshold": None, "controls": ["stale-clip", "decal-stale"], "scene": None, "gated": True},
+    "clip-decal": {"gate": "temporal", "kind": "decal-clip", "threshold": None, "controls": ["stale-clip", "decal-stale"], "scene": None, "gated": True},
 }
 # f16-keys end
 
-ACTIVATES = ["clip-decal", "pending:temporal:42"]
 
 SEED_PREFIX = "decal-control-"
 SEED_NAME = re.compile(r"decal-control-(0|[1-9][0-9]*)")

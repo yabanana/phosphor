@@ -156,30 +156,18 @@ class Env(unittest.TestCase):
 
 # --- (a) the registry ------------------------------------------------------------------------------------------------------------------
 class Registry(Env):
-    def test_a_the_keys_are_active_and_the_placeholders_are_retired(self):
+    def test_a_the_keys_and_their_gates(self):
         for name in ("fog-pane", "fog-pane@fog2", "fog-pane-csm", "fog-pane-400"):
-            self.assertIn(name, self.registry.activated, name)
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
-            self.assertEqual(self.registry.keys[name]["owner"], "17", name)
             self.assertEqual(self.registry.keys[name]["module"], "17", name)
-        for name in ("pending:FOG-1:17", "pending:FOG-2:17"):
-            self.assertIn(name, self.registry.retired, name)
-            self.assertEqual(f16_check.key_state(self.registry, name), "retired", name)
         table = f16_check.gate_table(self.registry)
         self.assertEqual(table["FOG-1"]["keys"], ["fog-pane", "fog-pane-csm"])
-        self.assertTrue(table["FOG-1"]["active"])
         self.assertEqual(table["FOG-2"]["keys"], ["fog-pane@fog2"])
-        self.assertTrue(table["FOG-2"]["active"])
         for kind in ("fog1", "fog2", "fog-ap-report"):
             self.assertIn(kind, self.registry.kinds)
         listed = sorted(name for name, spec in self.registry.keys.items() if spec["module"] == "17")
         self.assertEqual(listed, sorted(SIXTEEN))
         for name in SIXTEEN:
             self.assertEqual(f16_check._numbers(self.registry.keys[name]), [], name)
-            self.assertEqual(self.registry.keys[name]["owner"], "17", name)
-        # Control: 04's `fog-pane@csm` placeholder (no scene, no evaluator) stays pending; it is not activated.
-        self.assertEqual(f16_check.key_state(self.registry, "fog-pane@csm"), "pending")
-        self.assertNotIn("fog-pane@csm", self.registry.activated)
 
     def test_a_the_keys_carry_the_frozen_option_sets(self):
         keys = self.registry.keys
@@ -221,7 +209,7 @@ class PlanMode(Env):
     def test_b_fog_pane_is_planned_with_its_four_captures(self):
         code, lines, document, out = self.plan("fog-pane")
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# fog-pane: active (ticket 17, gate FOG-1)", lines)
+        self.assertIn("# fog-pane: gate FOG-1", lines)
         plan = document["plan"]
         for name in FOG1_NEEDS:
             self.assertIn(name, plan)
@@ -249,7 +237,7 @@ class PlanMode(Env):
     def test_b_fog_pane_csm_runs_the_csm_froxel_source(self):
         code, lines, document, out = self.plan("fog-pane-csm")
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# fog-pane-csm: active (ticket 17, gate FOG-1)", lines)
+        self.assertIn("# fog-pane-csm: gate FOG-1", lines)
         plan = document["plan"]
         self.assertNotIn("capture", plan["fog-pane-csm"])
         for name, text in self.texts(plan, CSM_NEEDS).items():
@@ -278,7 +266,7 @@ class PlanMode(Env):
 class FolderExtra(unittest.TestCase):
     @staticmethod
     def spec(folder_extra, extra=None):
-        spec = {"gate": None, "kind": "support", "owner": "99", "threshold": None, "controls": [], "scene": "oit-backdrop", "gated": False,
+        spec = {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-backdrop", "gated": False,
                 "folder_extra": folder_extra}
         if extra is not None:
             spec["extra"] = extra
@@ -647,7 +635,7 @@ class Fog1Kind(Synthetic):
         self.assertTrue(result["pass"])
         self.assertFalse(result["controls"]["fog-opaque-depth"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "green"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     def test_f_a_pane_fogged_at_the_opaque_depth_fails_the_gate(self):
         out = self.fresh()

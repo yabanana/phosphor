@@ -82,14 +82,12 @@ def run_main(argv, query=None):
 
 
 def spec(gate_id=None, kind="oit-blend", scene="s", **extra):
-    return dict({"gate": gate_id, "kind": kind, "owner": "o", "threshold": None, "controls": [], "scene": scene, "gated": True}, **extra)
+    return dict({"gate": gate_id, "kind": kind, "threshold": None, "controls": [], "scene": scene, "gated": True}, **extra)
 
 
-def synth_registry(keys, retired=()):
+def synth_registry(keys):
     reg = f16_check.Registry()
     reg.keys = keys
-    reg.activated = set(keys)
-    reg.retired = set(retired)
     return reg
 
 
@@ -876,8 +874,8 @@ class ValidateSplit(PlanCase):
         run = entry("01a.v", row=4, type="f16-run", only=["A", "D"], out="own", expect="green", validate=True)
         battery, lines = self.plan({"01a.json": brief_file("01a", steps=[run])}, (4,))
         binary = f"{self.out}/root/build/release/phosphor"
-        plain = f"4.01a.v self {UV_M} tools/f16_check.py --run --expect green --binary {binary} --out {self.out}/rows/04/4.01a.v/r1 --validate --only A"
-        api = (f"4.01a.v.api self env MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog {UV_M} tools/f16_check.py --run --expect green --binary {binary} "
+        plain = f"4.01a.v self {UV_M} tools/f16_check.py --run --binary {binary} --out {self.out}/rows/04/4.01a.v/r1 --validate --only A"
+        api = (f"4.01a.v.api self env MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog {UV_M} tools/f16_check.py --run --binary {binary} "
                f"--out {self.out}/rows/04/4.01a.v.api/r1 --only D")
         self.assertEqual(lines.index(plain) + 1, lines.index(api))
         step = next(s for s in battery.planned if s.id == "4.01a.v.api")
@@ -888,11 +886,11 @@ class ValidateSplit(PlanCase):
         _, lines = self.plan({"01a.json": brief_file("01a", steps=[run])}, (4,))
         self.assertIn("# 4.01a.v.api skipped: no selected keys", lines)
 
-    def test_expect_red_timeout_and_out_row18(self):
-        run = entry("01a.v", row=18, phase="post", type="f16-run", only=["A"], out="row18", expect="red", timeout=120, extra=["--debug-x", "1"], signal="shadow")
+    def test_timeout_and_out_row18(self):
+        run = entry("01a.v", row=18, phase="post", type="f16-run", only=["A"], out="row18", expect="green", timeout=120, extra=["--debug-x", "1"], signal="shadow")
         battery, lines = self.plan({"01a.json": brief_file("01a", steps=[run])}, (18,))
         line = next(line for line in lines if line.startswith("18.01a.v "))
-        self.assertIn(f"--expect red --binary {self.out}/root/build/release/phosphor --out {self.out}/f16-check/a1 --signal shadow --timeout 120 "
+        self.assertIn(f"--binary {self.out}/root/build/release/phosphor --out {self.out}/f16-check/a1 --signal shadow --timeout 120 "
                       "--extra=--debug-x --extra=1 --only A", line)
         self.assertEqual(next(s for s in battery.planned if s.id == "18.01a.v").timeout, 28800)
         own = entry("01a.w", row=4, type="f16-run", only=["A"], out="own", expect="green")

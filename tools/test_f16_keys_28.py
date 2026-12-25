@@ -33,22 +33,17 @@ import test_f16_reference as reftests  # noqa: E402
 KEYS_DIR = REPO / "tools" / "f16_keys"
 BIN = "/b/phosphor"
 SW, SH = 8, 6  # the small images of the kinds
-# The eleven keys of the brief's B3, in its order (key 11 has no scene: ticket 29's pending row).
+# The eleven keys of the brief's B3, in its order (key 11 is evaluated by ticket 29's kind).
 ALL11 = ["ras-liquid-flat-bed", "ras-liquid-flat-bed/hint=0", "ras-liquid-flat-bed@rt", "ras-liquid-flat-bed/mirror=1@opaque",
          "ras-liquid-flat-bed@mirrored", "ras-liquid-flat-bed@async", "ras-liquid-flat-bed@transients", "ras-liquid-flat-bed@fog",
          "ras-liquid-flat-bed@transparency-off", "ras-budget-pane/liquid=1@load-raster", "ras-liquid-flat-bed/dispersion=20"]
 SUPPORT = [ALL11[3], ALL11[9]]
-ACTIVE = [ALL11[k] for k in (0, 1, 2, 4, 5, 6, 7, 8)]
-PENDING = ALL11[10]
+DISPERSIVE = ALL11[10]
 LIQUID, HINT0, RT, MIRRORED, FOG, ROUTE = ALL11[0], ALL11[1], ALL11[2], ALL11[4], ALL11[7], ALL11[8]
 R11 = ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]
 R11_AUTO = ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "auto"]
 RT_TOKENS = ["--rt", "on", "--shadows", "rt", "--lighting", "restir"]
 MIRRORED_FLAG = 8  # INSTANCE_FLAG_MIRRORED, src/renderer/gpu_types.h:50
-# B3's two ACTIVATES lines, byte for byte (nine names).
-ACTIVATES_TEXT = (
-    'ACTIVATES = ["pending:RAS-4:28", "pending:RAS-1:28", "ras-liquid-flat-bed", "ras-liquid-flat-bed/hint=0", "ras-liquid-flat-bed@rt", "ras-liquid-flat-bed@mirrored",\n'
-    '             "ras-liquid-flat-bed@async", "ras-liquid-flat-bed@transients", "ras-liquid-flat-bed@fog", "ras-liquid-flat-bed@transparency-off"]')
 
 
 def load_module(stem, directory=KEYS_DIR, label=""):
@@ -99,44 +94,23 @@ class Env(unittest.TestCase):
 
 # --- (a) the registry ----------------------------------------------------------------------------------------------------------------
 class Registry(Env):
-    def test_a_states_owners_and_gates(self):
+    def test_a_kinds_and_gates(self):
+        for name in SUPPORT:
+            self.assertEqual(self.registry.keys[name]["kind"], "support", name)
         self.assertEqual(len(ALL11), 11)
         self.assertEqual(len(set(ALL11)), 11)
-        for name in SUPPORT:
-            self.assertEqual(f16_check.key_state(self.registry, name), "support", name)
-        for name in ACTIVE:
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
-            self.assertEqual(self.registry.keys[name]["owner"], "28", name)
-        for name in SUPPORT:
-            self.assertEqual(self.registry.keys[name]["owner"], "28", name)
         for name in ALL11:
             self.assertEqual(self.registry.keys[name]["module"], "28", name)
             self.assertEqual(f16_check._numbers(self.registry.keys[name]), [], name)
-        # Key 11 is ticket 29's dispersive liquid row: listed here, captured and activated by tools/f16_keys/29.py (brief 29a1 B3).
-        pending = self.registry.keys[PENDING]
-        self.assertEqual(f16_check.key_state(self.registry, PENDING), "active")
-        self.assertEqual((pending["owner"], pending["scene"], pending["kind"], pending["gate"], pending["gated"]),
-                         ("29", "ras-liquid-flat-bed/dispersion=20", "ras4-liquid-dispersion", None, False))
+        # Key 11 is ticket 29's dispersive liquid row: listed here, evaluated by the kind of tools/f16_keys/29.py.
+        dispersive = self.registry.keys[DISPERSIVE]
+        self.assertEqual((dispersive["scene"], dispersive["kind"], dispersive["gate"], dispersive["gated"]),
+                         ("ras-liquid-flat-bed/dispersion=20", "ras4-liquid-dispersion", None, False))
         self.assertEqual(sum(1 for name in ALL11 if self.registry.keys[name]["scene"] is not None), 11)
-        # The placeholder of ticket 28's RAS-4 row is retired by this module's activation.
-        self.assertEqual(f16_check.key_state(self.registry, "pending:RAS-4:28"), "retired")
-        self.assertIn("pending:RAS-4:28", self.registry.retired)
         table = f16_check.gate_table(self.registry)
         self.assertEqual(table["RAS-4"]["keys"], ALL11[:3])  # keys 1, 2, 3 in this order
-        self.assertTrue(table["RAS-4"]["active"])
-        self.assertNotIn("pending:RAS-4:28", table["RAS-4"]["keys"])
         for name in ("ras-thin-smooth@model", "ras-volume-slab@model", "ras-foreground@model"):  # 25b's, 27a1's, 27b1's keys stay in RAS-1
             self.assertIn(name, table["RAS-1"]["keys"], name)
-
-    def test_a_ras1_placeholder_rb10(self):
-        # Brief 28a1 RB10, confirmed by the owner: pending:RAS-1:28 is retired without a RAS-1 key of ticket 28.
-        self.assertIn("pending:RAS-1:28", literal(KEYS_DIR / "28.py", "ACTIVATES"))
-        self.assertEqual(f16_check.key_state(self.registry, "pending:RAS-1:28"), "retired")
-        table = f16_check.gate_table(self.registry)
-        self.assertNotIn("pending:RAS-1:28", table["RAS-1"]["keys"])
-        self.assertTrue(table["RAS-1"]["active"])
-        with self.assertRaisesRegex(f16_check.RegistryError, "unknown key 'pending:RAS-1:28'"):
-            f16_check.select(self.registry, only=["pending:RAS-1:28"])
 
     def test_a_kinds_gates_needs_and_controls(self):
         for kind in ("ras4-liquid", "ras4-mirrored", "ras4-fog-report", "ras4-route-report"):
@@ -174,11 +148,11 @@ class PlanMode(Env):
     def test_b_the_capture_lines_and_states(self):
         code, lines, document, out = self.plan(*ALL11)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# ras-liquid-flat-bed: active (ticket 28, gate RAS-4)", lines)
-        self.assertIn("# ras-liquid-flat-bed/mirror=1@opaque: support (ticket 28, gate None)", lines)
-        self.assertIn(f"# {PENDING}: active (ticket 29, gate None)", lines)
+        self.assertIn("# ras-liquid-flat-bed: gate RAS-4", lines)
+        self.assertIn("# ras-liquid-flat-bed/mirror=1@opaque: gate None", lines)
+        self.assertIn(f"# {DISPERSIVE}: gate None", lines)
         plan = document["plan"]
-        self.assertIn(" --material-scenario ras-liquid-flat-bed/dispersion=20 ", " ".join(plan[PENDING]["capture"]) + " ")  # brief 29a1: captured
+        self.assertIn(" --material-scenario ras-liquid-flat-bed/dispersion=20 ", " ".join(plan[DISPERSIVE]["capture"]) + " ")  # brief 29a1: captured
         texts = {name: " ".join(plan[name]["capture"]) + " " for name in ALL11[:10]}
         self.assertEqual(len(texts), 10)
         for name, text in texts.items():
@@ -236,7 +210,7 @@ class PlanMode(Env):
 
 # --- (c) the module text -------------------------------------------------------------------------------------------------------------
 class ModuleText(unittest.TestCase):
-    def test_c_key_lines_imports_constants_and_activations(self):
+    def test_c_key_lines_imports_and_constants(self):
         path = KEYS_DIR / "28.py"
         text = path.read_text()
         block = text.split("# f16-keys begin\n", 1)[1].split("# f16-keys end", 1)[0]
@@ -259,15 +233,6 @@ class ModuleText(unittest.TestCase):
         self.assertEqual(literal(path, "R11_AUTO"), R11_AUTO)
         self.assertEqual(literal(path, "RT_EXTRA"), RT_TOKENS)
         self.assertEqual(literal(path, "LIQUID_ROUTED"), 1)
-        activates = literal(path, "ACTIVATES")
-        self.assertEqual(activates[0], "pending:RAS-4:28")
-        for name in (ALL11[0], ALL11[1], ALL11[2], ALL11[4], ALL11[5], ALL11[6], ALL11[7], ALL11[8]):
-            self.assertIn(name, activates)
-        self.assertEqual(activates[1], "pending:RAS-1:28")  # brief 28a1 RB10, retired on the owner's confirmation
-        self.assertEqual(len(activates), 10)
-        for name in (ALL11[3], ALL11[9], ALL11[10]):  # the support captures and ticket 29's row need no activation here
-            self.assertNotIn(name, activates)
-        self.assertIn(ACTIVATES_TEXT, text)  # the wrapping is binding
 
 
 # --- (d) the kinds over synthetic sibling folders ------------------------------------------------------------------------------------------
@@ -430,7 +395,7 @@ class Kinds(Env):
         result = self.kind(self.mod.ras4_liquid, key, spec, folder)
         self.assertFalse(result["controls"]["thickness-from-hint"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "red"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     def test_d_a_missing_capture_names_the_key_to_select(self):
         _, key, spec, folder = self.liquid_fixture(skip_engine=True)

@@ -31,7 +31,6 @@ import unittest
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
-REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402
@@ -1111,72 +1110,46 @@ def load_module(path, name):
     return module
 
 
-def keys_without(folder, skip):
-    """A key folder of symlinks to every module of tools/f16_keys except `skip` (a registry that lacks one module)."""
-    folder.mkdir(parents=True)
-    for path in sorted((REPO / "tools" / "f16_keys").glob("*.py")):
-        if path.name != skip:
-            os.symlink(path, folder / path.name)
-    return folder
-
-
 class Registry(unittest.TestCase):
     def test_the_module_keys_are_the_twelve_script_keys_and_the_clip_key(self):
         registry = f16_check.load_registry()
         for name, gate, threshold, controls, rig in KEY_LINES:
             with self.subTest(name):
                 spec = registry.keys[name]
-                self.assertEqual((spec["module"], spec["owner"], spec["kind"], spec["scene"], spec["gated"]), ("35b", "35b", "script", None, True))
+                self.assertEqual((spec["module"], spec["kind"], spec["scene"], spec["gated"]), ("35b", "script", None, True))
                 self.assertEqual((spec["gate"], spec["threshold"], spec["controls"]), (gate, threshold, controls))
                 self.assertEqual((spec["script"], spec["rig"]), (SCRIPT, rig))
                 self.assertIn(spec["rig"], check.RIGS)
-                self.assertEqual(f16_check.key_state(registry, name), "active")
                 self.assertEqual(f16_check._numbers(spec), [])
                 self.assertNotIn("folder_extra", spec)   # RB11: dead on a script key
         clip = registry.keys["clip-particles-light"]
-        self.assertEqual((clip["module"], clip["owner"], clip["kind"], clip["gate"], clip["gated"]), ("35b", "35b", "particles-clip", "temporal", True))
+        self.assertEqual((clip["module"], clip["kind"], clip["gate"], clip["gated"]), ("35b", "particles-clip", "temporal", True))
         self.assertEqual(clip["controls"], ["stale-clip", "reseed"])
-        self.assertEqual(f16_check.key_state(registry, "clip-particles-light"), "active")
 
     def test_04s_two_rows_became_script_keys(self):
         registry = f16_check.load_registry()
         for name, gate, threshold, controls, rig, module in FOUR_ROWS:
             with self.subTest(name):
                 spec = registry.keys[name]
-                self.assertEqual(spec, {"gate": gate, "kind": "script", "owner": "35b", "threshold": threshold, "controls": controls,
+                self.assertEqual(spec, {"gate": gate, "kind": "script", "threshold": threshold, "controls": controls,
                                         "scene": None, "gated": True, "script": SCRIPT, "rig": rig, "module": module})
-                self.assertEqual(f16_check.key_state(registry, name), "active")
                 self.assertEqual(list(check.RIGS[rig]["controls"]), controls)
-        self.assertEqual(f16_check.key_state(registry, "pending:temporal:35b"), "retired")
 
-    def test_the_gates_par6_and_par7_are_active(self):
+    def test_the_keys_of_par6_and_par7(self):
         table = f16_check.gate_table(f16_check.load_registry())
-        self.assertTrue(table["PAR-6"]["active"])
-        self.assertTrue(table["PAR-7"]["active"])
         self.assertEqual(sorted(table["PAR-6"]["keys"]), ["particles-fog", "particles-fog@apple9", "particles-fog@rt-off"])
         self.assertEqual(sorted(table["PAR-7"]["keys"]), ["particles-soft", "particles-soft@overflow", "particles-soft@temporal"])
 
-    def test_the_module_owns_exactly_fifteen_keys(self):
+    def test_the_module_lists_exactly_thirteen_keys(self):
         registry = f16_check.load_registry()
-        owned = sorted(name for name, spec in registry.keys.items() if spec["owner"] == "35b" and not name.startswith("pending:"))
-        expected = sorted([row[0] for row in KEY_LINES] + ["particles-fog", "particles-soft", "clip-particles-light"])
+        owned = sorted(name for name, spec in registry.keys.items() if spec["module"] == "35b")
+        expected = sorted([row[0] for row in KEY_LINES] + ["clip-particles-light"])
         self.assertEqual(owned, expected)
-        self.assertEqual(len(owned), 15)
-        self.assertTrue(all(name in registry.activated for name in owned))
+        self.assertEqual(len(owned), 13)
 
-    def test_the_module_activates_in_this_order(self):
+    def test_the_module_registers_the_clip_kind(self):
         module = load_module(KEY_PATH, "f16_keys_35b")
-        self.assertEqual(module.ACTIVATES[:3], ["particles-fog", "particles-soft", "pending:temporal:35b"])
-        self.assertEqual(module.ACTIVATES[3:], list(module.KEYS))
         self.assertEqual(sorted(module.KINDS), ["particles-clip"])
-
-    def test_without_the_module_the_two_rows_are_pending_again(self):
-        with tempfile.TemporaryDirectory(prefix="f16-35b-keys-") as folder:
-            registry = f16_check.load_registry(keys_without(pathlib.Path(folder) / "keys", "35b.py"))
-            self.assertEqual(f16_check.key_state(registry, "particles-fog"), "pending")
-            self.assertEqual(f16_check.key_state(registry, "pending:temporal:35b"), "pending")
-            with self.assertRaises(f16_check.RegistryError):
-                f16_check.select(registry, ["particles-soft@temporal"])
 
     def test_plan_mode_prints_the_state_line_only_for_a_script_key(self):
         with tempfile.TemporaryDirectory(prefix="f16-35b-plan-") as folder:
@@ -1185,8 +1158,8 @@ class Registry(unittest.TestCase):
                 code = f16_check.main(["--out", str(pathlib.Path(folder) / "plan"), "--only", "particles-fog", "--only", "particles-soft-late"])
             self.assertEqual(code, 0)
             lines = stdout.getvalue().splitlines()
-            self.assertEqual(lines[0], "# particles-fog: active (ticket 35b, gate PAR-6)")
-            self.assertEqual(lines[1], "# particles-soft-late: active (ticket 35b, gate None)")
+            self.assertEqual(lines[0], "# particles-fog: gate PAR-6")
+            self.assertEqual(lines[1], "# particles-soft-late: gate None")
             self.assertTrue(lines[2].startswith("NOT_EXECUTED"), lines[2])
 
 
@@ -1217,7 +1190,7 @@ class ModuleText(unittest.TestCase):
     def test_no_numeric_value_in_the_registry_specs(self):
         registry = f16_check.load_registry()
         for name, spec in registry.keys.items():
-            if spec["owner"] == "35b":
+            if spec["module"] == "35b":
                 self.assertEqual(f16_check._numbers(spec), [], name)
 
 

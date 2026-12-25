@@ -1,8 +1,6 @@
 """F16 ticket 19 (runner side, brief 19b): the keys of the cull classes of the one transparent draw stream and the OVF-1 reruns of the
-rigs of 14a, 14b and 15a.  Retires `pending:OVF-1:19` of tools/f16_keys/04.py and lands 04's row `cull-lit/normal-tex=1` (kind
-`cull-lit-stats`); 04's placeholders `lit-grid-half/bg=1` (14a) and `vc-unlit-blend/bg=1` (14b) stay as their owners left them and the
-`@ovf-bg` captures below replace them (brief 19b R3: a row of 04.py stays self-contained).  The lit OVF-1 reruns on the rigs of 15b, 16 and
-17 are the placeholder `pending:OVF-1:19c` (a later runner brief, after those tickets and 44c).
+rigs of 14a, 14b and 15a.  The kind `cull-lit-stats` also evaluates 04's row `cull-lit/normal-tex=1`.  The lit OVF-1
+reruns on the rigs of 15b, 16 and 17 are in tools/f16_keys/19c.py.
 
 Rigs: the cull rigs of ticket 04's bench (`TransparencyValidation::cullScenarios()`, ticket 19's engine side), 14a's `lit-grid-half`,
 15a's `lit-shadow-half`, and the COLOR_0 plane documents ticket 14b's runner froze for this ticket (tools/f15_vertex_color_check.py
@@ -34,7 +32,7 @@ Kinds (evaluated over the captures of the key's needs, which sit next to the key
 The unlit OVF-1 keys use 13b's `ovf-pair` kind (tools/f16_keys/13b.py).  Module level is stdlib only (plan mode runs without numpy);
 numpy, tools/f16_reference.py, tools/f16_lit_compare.py and tools/f15_vertex_color_check.py are imported inside the evaluators (an
 ImportError is a RuntimeError naming the command), and any other failure after the argument checks is an invalid run (RuntimeError).
-No number appears in KEYS.  The module is named after the ticket: the runner lets a module activate only keys whose owner is its stem.
+No number appears in KEYS.
 """
 import hashlib
 import json
@@ -91,47 +89,46 @@ def gltf_extra(name, *more):
 # f16-keys begin
 KEYS = {
     # --- OIT-1 on cull-classes: Q1..Q8 and the cube against the reference over cull-classes/bg=1 ------------------------------------------
-    "cull-classes": {"gate": "OIT-1", "kind": "cull-blend", "owner": "19", "threshold": "oit1", "controls": ["submission-order", "cull-mirrored"], "scene": "cull-classes", "gated": True, "extra": CULL_EXTRA, "needs": ["cull-classes/bg=1", "cull-classes@cull-mirrored"]},
-    "cull-classes/bg=1": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-classes/bg=1", "gated": False, "extra": CULL_EXTRA},
-    "cull-classes@cull-mirrored": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-classes", "gated": False, "extra": CULL_EXTRA + ["--debug-transparency-corrupt", "cull-mirrored"]},
+    "cull-classes": {"gate": "OIT-1", "kind": "cull-blend", "threshold": "oit1", "controls": ["submission-order", "cull-mirrored"], "scene": "cull-classes", "gated": True, "extra": CULL_EXTRA, "needs": ["cull-classes/bg=1", "cull-classes@cull-mirrored"]},
+    "cull-classes/bg=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-classes/bg=1", "gated": False, "extra": CULL_EXTRA},
+    "cull-classes@cull-mirrored": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-classes", "gated": False, "extra": CULL_EXTRA + ["--debug-transparency-corrupt", "cull-mirrored"]},
     # --- OIT-5 on cull-mixed-overflow (meshlet path, sorted submission); unsorted declared ----------------------------------------------
-    "cull-mixed-overflow": {"gate": "OIT-5", "kind": "cull-blend", "owner": "19", "threshold": "oit5", "controls": ["cull-mirrored"], "scene": "cull-mixed-overflow", "gated": True, "extra": CULL_EXTRA, "needs": ["cull-mixed-overflow/bg=1", "cull-mixed-overflow@cull-mirrored", "cull-mixed-overflow@unsorted"]},
-    "cull-mixed-overflow/bg=1": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-mixed-overflow/bg=1", "gated": False, "extra": CULL_EXTRA},
-    "cull-mixed-overflow@cull-mirrored": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-mixed-overflow", "gated": False, "extra": CULL_EXTRA + ["--debug-transparency-corrupt", "cull-mirrored"]},
-    "cull-mixed-overflow@unsorted": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-mixed-overflow", "gated": False, "extra": CULL_EXTRA + ["--debug-transparency-corrupt", "unsorted"]},
+    "cull-mixed-overflow": {"gate": "OIT-5", "kind": "cull-blend", "threshold": "oit5", "controls": ["cull-mirrored"], "scene": "cull-mixed-overflow", "gated": True, "extra": CULL_EXTRA, "needs": ["cull-mixed-overflow/bg=1", "cull-mixed-overflow@cull-mirrored", "cull-mixed-overflow@unsorted"]},
+    "cull-mixed-overflow/bg=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-mixed-overflow/bg=1", "gated": False, "extra": CULL_EXTRA},
+    "cull-mixed-overflow@cull-mirrored": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-mixed-overflow", "gated": False, "extra": CULL_EXTRA + ["--debug-transparency-corrupt", "cull-mirrored"]},
+    "cull-mixed-overflow@unsorted": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-mixed-overflow", "gated": False, "extra": CULL_EXTRA + ["--debug-transparency-corrupt", "unsorted"]},
     # --- LIT-1 on cull-lit (untextured): alpha 1 against the opaque path; the --rt on --shadows rt rerun (LIT-2 thresholds) -------------
-    "cull-lit": {"gate": "LIT-1", "kind": "cull-lit-pair", "owner": "19", "threshold": "lit1", "controls": ["sun", "cull-mirrored"], "scene": "cull-lit-alpha1", "gated": True, "own_capture": False, "needs": ["cull-lit-opaque", "cull-lit-alpha1", "cull-lit-alpha1@sun", "cull-lit-alpha1@cull-mirrored"]},
-    "cull-lit-opaque": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-lit-opaque", "gated": False, "extra": LIT_EXTRA},
-    "cull-lit-alpha1": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-lit-alpha1", "gated": False, "extra": LIT_EXTRA},
-    "cull-lit-alpha1@sun": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-lit-alpha1", "gated": False, "extra": LIT_EXTRA + ["--debug-transparency-corrupt", "sun"]},
-    "cull-lit-alpha1@cull-mirrored": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-lit-alpha1", "gated": False, "extra": LIT_EXTRA + ["--debug-transparency-corrupt", "cull-mirrored"]},
-    "cull-lit@rt": {"gate": None, "kind": "cull-lit-pair", "owner": "19", "threshold": "lit2", "controls": ["sun"], "scene": "cull-lit-alpha1", "gated": True, "own_capture": False, "needs": ["cull-lit-opaque@rt", "cull-lit-alpha1@rt", "cull-lit-alpha1@rt@sun"]},
-    "cull-lit-opaque@rt": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-lit-opaque", "gated": False, "extra": LIT_RT_EXTRA},
-    "cull-lit-alpha1@rt": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-lit-alpha1", "gated": False, "extra": LIT_RT_EXTRA},
-    "cull-lit-alpha1@rt@sun": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-lit-alpha1", "gated": False, "extra": LIT_RT_EXTRA + ["--debug-transparency-corrupt", "sun"]},
+    "cull-lit": {"gate": "LIT-1", "kind": "cull-lit-pair", "threshold": "lit1", "controls": ["sun", "cull-mirrored"], "scene": "cull-lit-alpha1", "gated": True, "own_capture": False, "needs": ["cull-lit-opaque", "cull-lit-alpha1", "cull-lit-alpha1@sun", "cull-lit-alpha1@cull-mirrored"]},
+    "cull-lit-opaque": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-lit-opaque", "gated": False, "extra": LIT_EXTRA},
+    "cull-lit-alpha1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-lit-alpha1", "gated": False, "extra": LIT_EXTRA},
+    "cull-lit-alpha1@sun": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-lit-alpha1", "gated": False, "extra": LIT_EXTRA + ["--debug-transparency-corrupt", "sun"]},
+    "cull-lit-alpha1@cull-mirrored": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-lit-alpha1", "gated": False, "extra": LIT_EXTRA + ["--debug-transparency-corrupt", "cull-mirrored"]},
+    "cull-lit@rt": {"gate": None, "kind": "cull-lit-pair", "threshold": "lit2", "controls": ["sun"], "scene": "cull-lit-alpha1", "gated": True, "own_capture": False, "needs": ["cull-lit-opaque@rt", "cull-lit-alpha1@rt", "cull-lit-alpha1@rt@sun"]},
+    "cull-lit-opaque@rt": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-lit-opaque", "gated": False, "extra": LIT_RT_EXTRA},
+    "cull-lit-alpha1@rt": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-lit-alpha1", "gated": False, "extra": LIT_RT_EXTRA},
+    "cull-lit-alpha1@rt@sun": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-lit-alpha1", "gated": False, "extra": LIT_RT_EXTRA + ["--debug-transparency-corrupt", "sun"]},
     # --- ticket acceptance: the normal-textured statistics (04's row cull-lit/normal-tex=1 consumes these) and the toggle ----------------
-    "cull-lit-opaque/normal-tex=1": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-lit-opaque/normal-tex=1", "gated": False, "extra": LIT_EXTRA},
-    "cull-lit-alpha1/normal-tex=1": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-lit-alpha1/normal-tex=1", "gated": False, "extra": LIT_EXTRA},
-    "cull-toggle": {"gate": None, "kind": "cull-toggle", "owner": "19", "threshold": None, "controls": ["q5-present"], "scene": "cull-classes/toggle=1", "gated": True, "own_capture": False, "needs": ["cull-classes/toggle=1", "cull-classes", "cull-classes/toggle=1@f100", "cull-classes/q5-single=1@f100"]},
-    "cull-classes/toggle=1": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-classes/toggle=1", "gated": False, "extra": CULL_EXTRA},
-    "cull-classes/toggle=1@f100": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-classes/toggle=1", "gated": False, "extra": CULL_F100},
-    "cull-classes/q5-single=1@f100": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-classes/q5-single=1", "gated": False, "extra": CULL_F100},
+    "cull-lit-opaque/normal-tex=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-lit-opaque/normal-tex=1", "gated": False, "extra": LIT_EXTRA},
+    "cull-lit-alpha1/normal-tex=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-lit-alpha1/normal-tex=1", "gated": False, "extra": LIT_EXTRA},
+    "cull-toggle": {"gate": None, "kind": "cull-toggle", "threshold": None, "controls": ["q5-present"], "scene": "cull-classes/toggle=1", "gated": True, "own_capture": False, "needs": ["cull-classes/toggle=1", "cull-classes", "cull-classes/toggle=1@f100", "cull-classes/q5-single=1@f100"]},
+    "cull-classes/toggle=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-classes/toggle=1", "gated": False, "extra": CULL_EXTRA},
+    "cull-classes/toggle=1@f100": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-classes/toggle=1", "gated": False, "extra": CULL_F100},
+    "cull-classes/q5-single=1@f100": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-classes/q5-single=1", "gated": False, "extra": CULL_F100},
     # --- OVF-1, unlit rigs (13b's ovf-pair kind): cull-classes and 14b's vc-unlit-blend/alpha=0.5 ---------------------------------------
-    "cull-classes@ovf": {"gate": "OVF-1", "kind": "ovf-pair", "owner": "19", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": "cull-classes", "gated": True, "own_capture": False, "needs": ["cull-classes", "cull-classes@overflow-opaque", "cull-classes/bg=1"]},
-    "cull-classes@overflow-opaque": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "cull-classes", "gated": False, "extra": CULL_EXTRA + ["--debug-transparency-corrupt", "overflow-opaque"]},
-    "vc-unlit-blend/alpha=0.5@ovf": {"gate": "OVF-1", "kind": "ovf-pair", "owner": "19", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": None, "gated": True, "own_capture": False, "needs": ["vc-unlit-blend/alpha=0.5", "vc-unlit-blend/alpha=0.5@overflow-opaque", "vc-unlit-blend/bg=1@ovf-bg"]},
-    "vc-unlit-blend/alpha=0.5": {"gate": None, "kind": "vc-asset", "owner": "19", "threshold": None, "controls": [], "scene": "vc-unlit-blend", "gated": False, "extra": gltf_extra("vc-unlit-blend/alpha=0.5"), "omit": ["--material-scenario"]},
-    "vc-unlit-blend/alpha=0.5@overflow-opaque": {"gate": None, "kind": "vc-asset", "owner": "19", "threshold": None, "controls": [], "scene": "vc-unlit-blend", "gated": False, "extra": gltf_extra("vc-unlit-blend/alpha=0.5@overflow-opaque", "--debug-transparency-corrupt", "overflow-opaque"), "omit": ["--material-scenario"]},
-    "vc-unlit-blend/bg=1@ovf-bg": {"gate": None, "kind": "vc-asset", "owner": "19", "threshold": None, "controls": [], "scene": "vc-unlit-blend", "gated": False, "extra": gltf_extra("vc-unlit-blend/bg=1@ovf-bg"), "omit": ["--material-scenario"]},
+    "cull-classes@ovf": {"gate": "OVF-1", "kind": "ovf-pair", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": "cull-classes", "gated": True, "own_capture": False, "needs": ["cull-classes", "cull-classes@overflow-opaque", "cull-classes/bg=1"]},
+    "cull-classes@overflow-opaque": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "cull-classes", "gated": False, "extra": CULL_EXTRA + ["--debug-transparency-corrupt", "overflow-opaque"]},
+    "vc-unlit-blend/alpha=0.5@ovf": {"gate": "OVF-1", "kind": "ovf-pair", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": None, "gated": True, "own_capture": False, "needs": ["vc-unlit-blend/alpha=0.5", "vc-unlit-blend/alpha=0.5@overflow-opaque", "vc-unlit-blend/bg=1@ovf-bg"]},
+    "vc-unlit-blend/alpha=0.5": {"gate": None, "kind": "vc-asset", "threshold": None, "controls": [], "scene": "vc-unlit-blend", "gated": False, "extra": gltf_extra("vc-unlit-blend/alpha=0.5"), "omit": ["--material-scenario"]},
+    "vc-unlit-blend/alpha=0.5@overflow-opaque": {"gate": None, "kind": "vc-asset", "threshold": None, "controls": [], "scene": "vc-unlit-blend", "gated": False, "extra": gltf_extra("vc-unlit-blend/alpha=0.5@overflow-opaque", "--debug-transparency-corrupt", "overflow-opaque"), "omit": ["--material-scenario"]},
+    "vc-unlit-blend/bg=1@ovf-bg": {"gate": None, "kind": "vc-asset", "threshold": None, "controls": [], "scene": "vc-unlit-blend", "gated": False, "extra": gltf_extra("vc-unlit-blend/bg=1@ovf-bg"), "omit": ["--material-scenario"]},
     # --- OVF-1, lit rigs (mean abs <= ovf1.lit_mean_abs over the frame and each blended-object ROI): 14a's and 15a's -----------------------
-    "lit-grid-half@ovf": {"gate": "OVF-1", "kind": "ovf-lit", "owner": "19", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": "lit-grid-half", "gated": True, "own_capture": False, "needs": ["lit-grid-half", "lit-grid-half@overflow-opaque", "lit-grid-half/bg=1@ovf-bg"]},
-    "lit-grid-half@overflow-opaque": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "lit-grid-half", "gated": False, "extra": LIT_EXTRA + ["--debug-transparency-corrupt", "overflow-opaque"]},
-    "lit-grid-half/bg=1@ovf-bg": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "lit-grid-half/bg=1", "gated": False, "extra": LIT_EXTRA},
-    "lit-shadow-half@rt@ovf": {"gate": "OVF-1", "kind": "ovf-lit", "owner": "19", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": "lit-shadow-half", "gated": True, "own_capture": False, "needs": ["lit-shadow-half@rt", "lit-shadow-half@rt@overflow-opaque", "lit-shadow-half/bg=1@rt"]},
-    "lit-shadow-half@rt@overflow-opaque": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "lit-shadow-half", "gated": False, "extra": LIT_RT_EXTRA + ["--debug-transparency-corrupt", "overflow-opaque"]},
-    "lit-shadow-half/bg=1@rt": {"gate": None, "kind": "support", "owner": "19", "threshold": None, "controls": [], "scene": "lit-shadow-half/bg=1", "gated": False, "extra": LIT_RT_EXTRA},
+    "lit-grid-half@ovf": {"gate": "OVF-1", "kind": "ovf-lit", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": "lit-grid-half", "gated": True, "own_capture": False, "needs": ["lit-grid-half", "lit-grid-half@overflow-opaque", "lit-grid-half/bg=1@ovf-bg"]},
+    "lit-grid-half@overflow-opaque": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "lit-grid-half", "gated": False, "extra": LIT_EXTRA + ["--debug-transparency-corrupt", "overflow-opaque"]},
+    "lit-grid-half/bg=1@ovf-bg": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "lit-grid-half/bg=1", "gated": False, "extra": LIT_EXTRA},
+    "lit-shadow-half@rt@ovf": {"gate": "OVF-1", "kind": "ovf-lit", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": "lit-shadow-half", "gated": True, "own_capture": False, "needs": ["lit-shadow-half@rt", "lit-shadow-half@rt@overflow-opaque", "lit-shadow-half/bg=1@rt"]},
+    "lit-shadow-half@rt@overflow-opaque": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "lit-shadow-half", "gated": False, "extra": LIT_RT_EXTRA + ["--debug-transparency-corrupt", "overflow-opaque"]},
+    "lit-shadow-half/bg=1@rt": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "lit-shadow-half/bg=1", "gated": False, "extra": LIT_RT_EXTRA},
     # --- the lit OVF-1 reruns on the rigs of 15b (lit-shadow-half@csm), 16 (gi-room/alpha=0.5) and 17 (fog-pane): a later runner brief --------
-    "pending:OVF-1:19c": {"gate": "OVF-1", "kind": "pending", "owner": "19c", "threshold": "ovf1", "controls": ["overflow-opaque"], "scene": None, "gated": True},
 }
 # f16-keys end
 # The unlit cull captures (cull-classes and cull-mixed-overflow and their variants) run no preset-dependent pass (ticket 19, N2):
@@ -139,10 +136,6 @@ KEYS = {
 for _name, _spec in KEYS.items():
     if _spec["scene"] is not None and _spec["scene"].startswith(("cull-classes", "cull-mixed-overflow")):
         _spec["preset_dependent"] = False
-
-ACTIVATES = ["pending:OVF-1:19", "cull-classes", "cull-mixed-overflow", "cull-lit", "cull-lit@rt", "cull-lit/normal-tex=1", "cull-toggle",
-             "cull-classes@ovf", "vc-unlit-blend/alpha=0.5@ovf", "vc-unlit-blend/alpha=0.5", "vc-unlit-blend/alpha=0.5@overflow-opaque",
-             "vc-unlit-blend/bg=1@ovf-bg", "lit-grid-half@ovf", "lit-shadow-half@rt@ovf"]
 
 
 def sibling(folder, own_name, other_name):

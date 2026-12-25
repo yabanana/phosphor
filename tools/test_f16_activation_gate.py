@@ -1158,9 +1158,8 @@ class Registry(unittest.TestCase):
         for name, (script, rig, controls) in {**KEYS_22, **KEYS_04_OF_22}.items():
             with self.subTest(key=name):
                 spec = self.registry.keys[name]
-                self.assertEqual((spec["kind"], spec["owner"], spec["gate"], spec["scene"], spec["gated"]), ("script", "22", None, None, True))
+                self.assertEqual((spec["kind"], spec["gate"], spec["scene"], spec["gated"]), ("script", None, None, True))
                 self.assertEqual((spec["script"], spec["rig"], spec["controls"]), (script, rig, controls))
-                self.assertIn(name, self.registry.activated)
 
     def test_plan_mode_lists_the_21_names_as_active(self):
         out = pathlib.Path(tempfile.mkdtemp(prefix="f16-activation-plan-"))
@@ -1175,7 +1174,7 @@ class Registry(unittest.TestCase):
         lines = stdout.getvalue().splitlines()
         self.assertEqual(len(KEYS_22) + len(KEYS_04_OF_22), 21)
         for name in (*KEYS_22, *KEYS_04_OF_22):
-            self.assertIn(f"# {name}: active (ticket 22, gate None)", lines)
+            self.assertIn(f"# {name}: gate None", lines)
 
 
 class Allowlist(unittest.TestCase):

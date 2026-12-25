@@ -1,7 +1,6 @@
-"""F16 ticket 11 (runner side, brief 11b): lands OIT-5's generated-order key of tools/f16_keys/04.py (`oit-quads`, owner 11)
-and adds the keys of the back-to-front order of the transparent list.
+"""F16 ticket 11 (runner side, brief 11b): the keys of the back-to-front order of the transparent list.
 
-Activated key of 04, evaluated by ticket 05's `oit-blend` kind (tools/f16_keys/05.py): `oit-quads` -- the generated (randomly
+Key of 04, evaluated by ticket 05's `oit-blend` kind (tools/f16_keys/05.py): `oit-quads` -- the generated (randomly
 created) quads, which the engine now submits back to front, against the exact composite over the overflow pixels.
 Keys of this module:
   oit-quads@unsorted       OIT-5's control: the same rig with `--debug-transparency-corrupt unsorted` (the engine keeps slot
@@ -33,8 +32,7 @@ Kinds: `oit-unsorted-arm`, `oit-same-sequence`, `oit-sort-limit`, `oit-order-sel
 `self_check`, so the runner runs them as self-check runs; their kind adds the transparent evidence to the runner's verdict),
 `oit-lists-differ` (the key above).
 Module level is stdlib only (plan mode runs without numpy); 05's evaluators are loaded by file path inside a kind and need
-numpy, whose ImportError is a RuntimeError naming the command to use.  No number appears in KEYS.  The module is named after
-the ticket, not the brief: the runner lets a module activate only keys whose owner is its file stem.
+numpy, whose ImportError is a RuntimeError naming the command to use.  No number appears in KEYS.
 """
 import importlib.util
 import json
@@ -52,24 +50,24 @@ TEMPORAL_ARGS = ["temporal" if token == "native" else token for token in CHECK_A
 
 # f16-keys begin
 KEYS = {
-    "oit-quads@unsorted": {"gate": "OIT-5", "kind": "oit-unsorted-arm", "owner": "11", "threshold": "oit5", "controls": ["unsorted"], "scene": "oit-quads", "gated": True, "extra": ["--debug-transparency-corrupt", "unsorted"], "needs": ["oit-quads", "oit-backdrop"]},
-    "oit-quads@same-sequence": {"gate": None, "kind": "oit-same-sequence", "owner": "11", "threshold": None, "controls": ["unsorted"], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-quads", "oit-quads/order=sorted", "oit-quads/order=front", "oit-quads@unsorted"]},
-    "oit-quads/n=2048@limit": {"gate": None, "kind": "oit-sort-limit", "owner": "11", "threshold": None, "controls": ["above-limit"], "scene": "oit-quads/n=2048", "gated": True, "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"], "needs": ["oit-quads/n=3000@limit"]},
-    "oit-quads/n=3000@limit": {"gate": None, "kind": "oit-sort-limit", "owner": "11", "threshold": None, "controls": ["below-limit"], "scene": "oit-quads/n=3000", "gated": True, "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"], "needs": ["oit-quads/n=2048@limit"]},
-    "oit-quads@meshlets": {"gate": None, "kind": "oit-order-self-check", "owner": "11", "threshold": None, "controls": ["id"], "scene": None, "gated": True, "self_check": {"args": [*CHECK_ARGS[:4], "--material-scenario", "oit-quads", *CHECK_ARGS[4:]], "line": "MESHLETS checks", "control_args": {"id": ["--debug-meshlets-corrupt", "id"]}}},
-    "oit-planes-4@meshlets": {"gate": None, "kind": "oit-order-self-check", "owner": "11", "threshold": None, "controls": ["id"], "scene": None, "gated": True, "self_check": {"args": [*CHECK_ARGS[:4], "--material-scenario", "oit-planes-4", *CHECK_ARGS[4:]], "line": "MESHLETS checks", "control_args": {"id": ["--debug-meshlets-corrupt", "id"]}}},
-    "oit-quads@meshlets-apple9": {"gate": None, "kind": "oit-order-self-check", "owner": "11", "threshold": None, "controls": ["id"], "scene": None, "gated": True, "self_check": {"args": [*CHECK_ARGS[:4], "--material-scenario", "oit-quads", *CHECK_ARGS[4:], "--force-family", "apple9"], "line": "MESHLETS checks", "control_args": {"id": ["--debug-meshlets-corrupt", "id"]}}},
-    "oit-quads@meshlets-temporal": {"gate": None, "kind": "oit-order-self-check", "owner": "11", "threshold": None, "controls": ["id"], "scene": None, "gated": True, "self_check": {"args": [*TEMPORAL_ARGS[:4], "--material-scenario", "oit-quads", *TEMPORAL_ARGS[4:]], "line": "MESHLETS checks", "control_args": {"id": ["--debug-meshlets-corrupt", "id"]}}},
-    "oit-planes-4@lists": {"gate": None, "kind": "oit-lists-differ", "owner": "11", "threshold": None, "controls": ["sorted-keys"], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-planes-4@list-generated", "oit-planes-4@list-reversed", "oit-planes-4@list-shuffle-1", "oit-planes-4@list-shuffle-2", "oit-planes-4@list-shuffle-3", "oit-planes-4@list-shuffle-4", "oit-planes-4@list-shuffle-5", "oit-quads@list-generated", "oit-quads@list-reversed"]},
-    "oit-planes-4@list-generated": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
-    "oit-planes-4@list-reversed": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "reversed", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
-    "oit-planes-4@list-shuffle-1": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "shuffle:1", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
-    "oit-planes-4@list-shuffle-2": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "shuffle:2", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
-    "oit-planes-4@list-shuffle-3": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "shuffle:3", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
-    "oit-planes-4@list-shuffle-4": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "shuffle:4", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
-    "oit-planes-4@list-shuffle-5": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "shuffle:5", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
-    "oit-quads@list-generated": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-quads", "gated": False, "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
-    "oit-quads@list-reversed": {"gate": None, "kind": "support", "owner": "11", "threshold": None, "controls": [], "scene": "oit-quads", "gated": False, "order": "reversed", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-quads@unsorted": {"gate": "OIT-5", "kind": "oit-unsorted-arm", "threshold": "oit5", "controls": ["unsorted"], "scene": "oit-quads", "gated": True, "extra": ["--debug-transparency-corrupt", "unsorted"], "needs": ["oit-quads", "oit-backdrop"]},
+    "oit-quads@same-sequence": {"gate": None, "kind": "oit-same-sequence", "threshold": None, "controls": ["unsorted"], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-quads", "oit-quads/order=sorted", "oit-quads/order=front", "oit-quads@unsorted"]},
+    "oit-quads/n=2048@limit": {"gate": None, "kind": "oit-sort-limit", "threshold": None, "controls": ["above-limit"], "scene": "oit-quads/n=2048", "gated": True, "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"], "needs": ["oit-quads/n=3000@limit"]},
+    "oit-quads/n=3000@limit": {"gate": None, "kind": "oit-sort-limit", "threshold": None, "controls": ["below-limit"], "scene": "oit-quads/n=3000", "gated": True, "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"], "needs": ["oit-quads/n=2048@limit"]},
+    "oit-quads@meshlets": {"gate": None, "kind": "oit-order-self-check", "threshold": None, "controls": ["id"], "scene": None, "gated": True, "self_check": {"args": [*CHECK_ARGS[:4], "--material-scenario", "oit-quads", *CHECK_ARGS[4:]], "line": "MESHLETS checks", "control_args": {"id": ["--debug-meshlets-corrupt", "id"]}}},
+    "oit-planes-4@meshlets": {"gate": None, "kind": "oit-order-self-check", "threshold": None, "controls": ["id"], "scene": None, "gated": True, "self_check": {"args": [*CHECK_ARGS[:4], "--material-scenario", "oit-planes-4", *CHECK_ARGS[4:]], "line": "MESHLETS checks", "control_args": {"id": ["--debug-meshlets-corrupt", "id"]}}},
+    "oit-quads@meshlets-apple9": {"gate": None, "kind": "oit-order-self-check", "threshold": None, "controls": ["id"], "scene": None, "gated": True, "self_check": {"args": [*CHECK_ARGS[:4], "--material-scenario", "oit-quads", *CHECK_ARGS[4:], "--force-family", "apple9"], "line": "MESHLETS checks", "control_args": {"id": ["--debug-meshlets-corrupt", "id"]}}},
+    "oit-quads@meshlets-temporal": {"gate": None, "kind": "oit-order-self-check", "threshold": None, "controls": ["id"], "scene": None, "gated": True, "self_check": {"args": [*TEMPORAL_ARGS[:4], "--material-scenario", "oit-quads", *TEMPORAL_ARGS[4:]], "line": "MESHLETS checks", "control_args": {"id": ["--debug-meshlets-corrupt", "id"]}}},
+    "oit-planes-4@lists": {"gate": None, "kind": "oit-lists-differ", "threshold": None, "controls": ["sorted-keys"], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-planes-4@list-generated", "oit-planes-4@list-reversed", "oit-planes-4@list-shuffle-1", "oit-planes-4@list-shuffle-2", "oit-planes-4@list-shuffle-3", "oit-planes-4@list-shuffle-4", "oit-planes-4@list-shuffle-5", "oit-quads@list-generated", "oit-quads@list-reversed"]},
+    "oit-planes-4@list-generated": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-planes-4@list-reversed": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "reversed", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-planes-4@list-shuffle-1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "shuffle:1", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-planes-4@list-shuffle-2": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "shuffle:2", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-planes-4@list-shuffle-3": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "shuffle:3", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-planes-4@list-shuffle-4": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "shuffle:4", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-planes-4@list-shuffle-5": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "order": "shuffle:5", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-quads@list-generated": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-quads", "gated": False, "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
+    "oit-quads@list-reversed": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-quads", "gated": False, "order": "reversed", "extra": ["--debug-meshlets", "1"], "omit": ["--export-reference", "--export-reference-frame"]},
 }
 # f16-keys end
 
@@ -78,7 +76,6 @@ for _spec in KEYS.values():
     if _spec["scene"] is not None:
         _spec["preset_dependent"] = False
 
-ACTIVATES = ["oit-quads", *KEYS]
 
 MESHLET_SUMMARY = re.compile(r"^MESHLETS checks (\d+) \| failures (\d+) \| (PASS|FAIL)$", re.M)
 MESHLET_FRAME = re.compile(r"^MESHLETS frame \d+ \|.*$", re.M)  # SelfChecks::checkMeshlets, src/app/self_checks.cpp

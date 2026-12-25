@@ -81,24 +81,10 @@ class Env(unittest.TestCase):
 
 
 class Registry(Env):
-    def test_a_states_owners_and_gates(self):
-        for name in SUPPORT:
-            self.assertEqual(f16_check.key_state(self.registry, name), "support", name)
-            self.assertEqual(self.registry.keys[name]["owner"], "25b", name)
-        for name in ACTIVE:
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
-            self.assertEqual(self.registry.keys[name]["owner"], "25b", name)
-        for name in PENDING:
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
-            self.assertEqual(self.registry.keys[name]["owner"], "26", name)
-        self.assertEqual(f16_check.key_state(self.registry, "pending:RAS-1:25b"), "retired")
-        self.assertIn("pending:RAS-1:25b", self.registry.retired)
-        self.assertEqual(f16_check.key_state(self.registry, "pending:RAS-1:26"), "retired")
-        self.assertEqual(f16_check.key_state(self.registry, "pending:RAS-2:26"), "retired")
+    def test_a_kinds_and_gates(self):
         table = f16_check.gate_table(self.registry)
         for name in ("ras-thin-smooth@model", "ras-thin-rough@model", "ras-blended-pane@model"):
             self.assertIn(name, table["RAS-1"]["keys"], name)
-        self.assertNotIn("pending:RAS-1:25b", table["RAS-1"]["keys"])
         self.assertEqual(set(table["RAS-2"]["keys"]), {"ras-thin-smooth@physics-mitsuba", "ras-thin-smooth@physics-rt"})
         for kind in ("ras1-model", "ras2-mitsuba", "ras2-rt", "ras-residual", "ras-bg-absence"):
             self.assertIn(kind, self.registry.kinds)
@@ -113,8 +99,8 @@ class PlanMode(Env):
     def test_b_the_capture_lines_and_states(self):
         code, lines, document, out = self.plan(*ALL28)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# ras-thin-rough@model: active (ticket 26, gate RAS-1)", lines)
-        self.assertIn("# ras-thin-smooth@model: active (ticket 25b, gate RAS-1)", lines)
+        self.assertIn("# ras-thin-rough@model: gate RAS-1", lines)
+        self.assertIn("# ras-thin-smooth@model: gate RAS-1", lines)
         plan = document["plan"]
         texts = {name: " ".join(plan[name]["capture"]) + " " for name in ALL28}
         rough = texts["ras-thin-rough@model"]
@@ -348,7 +334,7 @@ class Kinds(Env):
         result, _ = self.model(control_scale=1.0)
         self.assertFalse(result["controls"]["lod-zero"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "red"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     def test_f_a_rig_without_geometry_is_not_checked(self):
         result, _ = self.model(routed=3, scene="route-glass")

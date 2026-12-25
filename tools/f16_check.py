@@ -5,11 +5,11 @@ This file holds the MECHANICS only: no threshold and no key of its own.
   thresholds  tools/f16_thresholds.json (the 39 ids and their frozen values of decision 12; a value changes only by an owner
               decision, only downwards); the temporal row is the f13_f14_check.THRESHOLDS object of tools/f16_clip_check.py
   keys        tools/f16_keys/<ticket>.py, one module per ticket (schema in the docstring of tools/f16_keys/04.py): its keys, the
-              keys it lands (ACTIVATES) and the evaluation kinds it adds (KINDS).  A key is `pending` until its owner activates it;
-              a gate id is active when all its keys are; the temporal row is gate "temporal".
+              evaluation kinds it adds (KINDS).  A gated key must pass; a key with "gated": false is published, never asserted; the
+              temporal row is gate "temporal".
 
 Modes (one `phosphor` process at a time, under the shared GPU lock of tools/gpu_lock.py, never wrapped in gpu_lock.py):
-  (default)      plan: writes <out>/plan.json (every key, its state, its commands) and prints the commands; no process runs
+  (default)      plan: writes <out>/plan.json (every key, its commands) and prints the commands; no process runs
   --run          capture every selected key that has a bench scene (and the captures its `needs` consume), serially, then evaluate
   --evaluate     evaluate existing captures (no GPU process)
 Selection: --only KEY (repeatable), --report-only (the keys with "gated": false).
@@ -40,12 +40,10 @@ A `ctest` key (ticket 30, brief 30b) names one ctest test in `ctest`: the gate r
 holds exactly that one test, passed, or failed with CTest's message "Failed" (never a timeout, a crash, a skip or a start failure), in
 agreement with ctest's exit status; anything else is an invalid run (exit 6).
 Every other kind is evaluated by the KINDS of the module that adds it; a key without an evaluator fails (no evaluator for its kind).
-Expectation: a `pending` key is asserted to FAIL in --expect red (a pending key that passes is an unexpected green) and can never be
-green; an active key must pass.  `--expect green` additionally requires every key active.
 
 exit codes:
-  0  expected state confirmed (red: pending keys fail and active keys pass; green: every key active and passing)
-  1  unexpected result
+  0  every gated key of the selection passes
+  1  a gated key fails
   2  usage error (also a registry error, a missing renderer, a non-empty key folder)
   3  a negative control does not fail its gate (non-discriminating fixture)
   4  GPU busy: the lock is held or another GPU job runs (with --wait-lock only when a GPU job starts between two keys)
@@ -87,7 +85,7 @@ OVERFLOW_ARGS = ["--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"]
 SIGNALS = ("hdr", "indirect-diffuse", "indirect-diffuse-filtered", "direct", "shadow", "shadow-position", "shadow-normal", "specular",
            "specular-filtered", "ao", "ao-filtered", "reactive", "cloud-transmittance", "opaque", "opaque-pyramid", "opaque-depth",
            "guide-albedo", "guide-normal", "guide-material", "guide-emission", "resolve-normal")
-REQUIRED_FIELDS = ("gate", "kind", "owner", "threshold", "controls", "scene", "gated")
+REQUIRED_FIELDS = ("gate", "kind", "threshold", "controls", "scene", "gated")
 OPTIONAL_FIELDS = ("needs", "own_capture", "order", "extra", "rig", "script", "ctest", "self_check", "preset_dependent", "omit", "folder_extra",
                    "async", "async_why")  # ticket 17 (brief 17b): folder_extra; closure attempt 7 (WP EXCL, decision D1): async / async_why
 
@@ -132,8 +130,6 @@ def temporal_thresholds():
 class Registry:
     def __init__(self):
         self.keys = {}          # name -> spec (a copy, with "module" = the ticket whose file lists it)
-        self.activated = set()  # keys landed by some module
-        self.retired = set()    # placeholders retired by their owner's activation
         self.kinds = {}         # kind -> evaluator, from the KINDS of the modules
         self.modules = []       # ticket ids in load order
 
@@ -171,8 +167,6 @@ def validate_key(name, spec, ticket, thresholds):
         raise RegistryError(f"{where}: unknown gate {spec['gate']!r}")
     if not isinstance(spec["kind"], str) or not spec["kind"]:
         raise RegistryError(f"{where}: kind must be a non-empty string")
-    if not isinstance(spec["owner"], str) or not spec["owner"] or " " in spec["owner"] or "," in spec["owner"]:
-        raise RegistryError(f"{where}: owner must be ONE ticket id")
     if spec["threshold"] is not None and spec["threshold"] not in thresholds["gates"]:
         raise RegistryError(f"{where}: threshold {spec['threshold']!r} is not a key of the threshold file")
     if not isinstance(spec["controls"], list) or not all(isinstance(c, str) for c in spec["controls"]):
@@ -181,6 +175,8 @@ def validate_key(name, spec, ticket, thresholds):
         raise RegistryError(f"{where}: scene must be a string or None")
     if not isinstance(spec["gated"], bool):
         raise RegistryError(f"{where}: gated must be a bool")
+    if spec["kind"] == "support" and (spec["gated"] or spec["gate"] is not None):
+        raise RegistryError(f"{where}: a support capture has no gate and is not gated")
     if "omit" in spec:
         omit = spec["omit"]
         if not isinstance(omit, list) or not all(isinstance(o, str) and o.startswith("--") for o in omit):
@@ -212,10 +208,9 @@ def validate_key(name, spec, ticket, thresholds):
 
 
 def load_registry(directory=KEYS_DIR, thresholds=None):
-    """Load every `<ticket>.py` of `directory` in name order; validate keys, activations and the 39-id coverage."""
+    """Load every `<ticket>.py` of `directory` in name order; validate keys and the 39-id coverage."""
     thresholds = THRESHOLDS if thresholds is None else thresholds
     registry = Registry()
-    activations = []
     for path in sorted(pathlib.Path(directory).glob("*.py"), key=lambda p: p.stem):
         ticket = path.stem
         spec = importlib.util.spec_from_file_location(f"f16_keys_{re.sub(r'[^0-9A-Za-z_]', '_', ticket)}", path)
@@ -232,21 +227,11 @@ def load_registry(directory=KEYS_DIR, thresholds=None):
             if name in registry.keys:
                 raise RegistryError(f"key {name!r} is listed by both {registry.keys[name]['module']} and {ticket}")
             registry.keys[name] = dict(entry, module=ticket)
-        for name in getattr(module, "ACTIVATES", []):
-            activations.append((ticket, name))
         for kind, evaluator in getattr(module, "KINDS", {}).items():
             if kind in registry.kinds:
                 raise RegistryError(f"evaluation kind {kind!r} is registered twice")
             registry.kinds[kind] = evaluator
         registry.modules.append(ticket)
-    for ticket, name in activations:
-        if name not in registry.keys:
-            raise RegistryError(f"{ticket} activates {name!r}, which no module lists")
-        if registry.keys[name]["owner"] != ticket:
-            raise RegistryError(f"{ticket} activates {name!r}, which is owned by ticket {registry.keys[name]['owner']}")
-        registry.activated.add(name)
-        if name.startswith("pending:"):
-            registry.retired.add(name)
     check_gate_coverage(registry, thresholds)
     return registry
 
@@ -254,29 +239,17 @@ def load_registry(directory=KEYS_DIR, thresholds=None):
 def check_gate_coverage(registry, thresholds):
     """Every one of the 39 ids and the temporal row has at least one key; every id has at least one negative control."""
     for gate_id in [*thresholds["ids"], TEMPORAL]:
-        keys = [n for n, s in registry.keys.items() if s["gate"] == gate_id and n not in registry.retired]
+        keys = [n for n, s in registry.keys.items() if s["gate"] == gate_id]
         if not keys:
             raise RegistryError(f"gate {gate_id} has no key")
         if not any(registry.keys[n]["controls"] for n in keys):
             raise RegistryError(f"gate {gate_id} has no negative control")
 
 
-def key_state(registry, name):
-    """support | retired | active | pending."""
-    if registry.keys[name]["kind"] == "support":
-        return "support"
-    if name in registry.retired:
-        return "retired"
-    return "active" if name in registry.activated else "pending"
-
-
 def gate_table(registry):
-    """{gate id: {"active": bool, "keys": [names]}} for the 39 ids and the temporal row."""
-    table = {}
-    for gate_id in [*GATE_IDS, TEMPORAL]:
-        keys = [n for n, s in registry.keys.items() if s["gate"] == gate_id and key_state(registry, n) in ("active", "pending")]
-        table[gate_id] = {"keys": keys, "active": bool(keys) and all(key_state(registry, n) == "active" for n in keys)}
-    return table
+    """{gate id: {"keys": [names]}} for the 39 ids and the temporal row."""
+    return {gate_id: {"keys": [n for n, s in registry.keys.items() if s["gate"] == gate_id]}
+            for gate_id in [*GATE_IDS, TEMPORAL]}
 
 
 # --- selection and commands ---------------------------------------------------------------------------------------------------
@@ -299,14 +272,12 @@ def expand(registry, names):
 
 
 def derive_rig_key(registry, name):
-    """`<script key>/rig=NAME` is the script key run on another rig (DEC-6: 41 runs `dec-overflow/rig=decal-attached`); it shares the
-    state of its base key.  Returns True when `name` was such a derived key (and registers it)."""
+    """`<script key>/rig=NAME` is the script key run on another rig (DEC-6: 41 runs `dec-overflow/rig=decal-attached`).
+    Returns True when `name` was such a derived key (and registers it)."""
     base, separator, rig = name.partition("/rig=")
     if not separator or not rig or "/" in rig or base not in registry.keys or registry.keys[base]["kind"] != "script":
         return False
     registry.keys[name] = dict(registry.keys[base], rig=rig)
-    if base in registry.activated:
-        registry.activated.add(name)
     return True
 
 
@@ -314,9 +285,9 @@ def select(registry, only=(), report_only=False):
     for name in only:
         if name not in registry.keys and derive_rig_key(registry, name):
             continue
-        if name not in registry.keys or name in registry.retired:
+        if name not in registry.keys:
             raise RegistryError(f"unknown key {name!r}")
-    names = list(only) if only else [n for n in registry.keys if n not in registry.retired]
+    names = list(only or registry.keys)
     if report_only:
         names = [n for n in names if not registry.keys[n]["gated"] and registry.keys[n]["kind"] != "support"]
     return expand(registry, names)
@@ -836,7 +807,7 @@ def run_captures(registry, names, args, out, binary, suffix):
 
     def backend_job(n):
         spec = registry.keys[n]
-        return key_state(registry, n) == "active" and (spec["kind"] in ("script", "ctest") or bool(spec.get("self_check")))
+        return spec["kind"] in ("script", "ctest") or bool(spec.get("self_check"))
 
     jobs = [n for n in names if has_capture(registry.keys[n]) or backend_job(n)]
     for n in jobs:  # before anything starts: a stale folder is a usage error
@@ -1224,16 +1195,6 @@ def evaluate_key(registry, context, name, folder):
         return {"pass": False, "evaluator_error": True, "reason": f"invalid run: {error}"}
 
 
-def expectation(state, mode, result, gated=True):
-    """A pending key is asserted to fail in red mode and is never green; an active key must pass.  A report-only key (`gated` false) and
-    a support capture are published, never asserted: they can turn the run neither red nor green."""
-    if state == "support" or not gated:
-        return {"asserted": False, "met": True}
-    if state == "pending":
-        return {"asserted": True, "expected_pass": False, "met": (not result["pass"]) and mode == "red"}
-    return {"asserted": True, "expected_pass": True, "met": bool(result["pass"])}
-
-
 def non_discriminating_controls(entries):
     """`key:control` of every control of a gated entry that did not fail its gate (the cause of BLOCKED_NON_DISCRIMINATING_FIXTURE),
     sorted.  On a build patched to restore the defect a control simulates, that control equals the engine by construction: the 46c
@@ -1242,28 +1203,18 @@ def non_discriminating_controls(entries):
                   if not c.get("fails_gate", False))
 
 
-def verdict(entries, mode, gates=None, complete=True):
-    """(status, exit code): non-discriminating controls of gated keys first, then the expectations; an unfiltered (`complete`) green
-    run additionally needs every gate id and the temporal row of `gates` active."""
+def verdict(entries):
+    """(status, exit code): an invalid run first, then the non-discriminating controls of gated keys, then the gated keys."""
     if any(e.get("result", {}).get("evaluator_error") for e in entries):
         return "INVALID_RUN", EXIT_INTERNAL
     if non_discriminating_controls(entries):
         return "BLOCKED_NON_DISCRIMINATING_FIXTURE", EXIT_NON_DISCRIMINATING
-    if all(e["expectation"]["met"] for e in entries):
-        if mode == "green" and complete and gates is not None and not all(row["active"] for row in gates.values()):
-            return "RED", EXIT_UNEXPECTED
-        return ("GREEN" if mode == "green" else "EXPECTED_RED_CONFIRMED"), EXIT_OK
-    return ("RED" if mode == "green" else "UNEXPECTED_RESULT"), EXIT_UNEXPECTED
+    return ("GREEN", EXIT_OK) if all(e["expectation"]["met"] for e in entries) else ("RED", EXIT_UNEXPECTED)
 
 
 def judged_gate_ids(entries):
     """The decision-12 ids that at least one selected gated key stands for."""
-    return {e["gate"] for e in entries if e["gate"] in GATE_IDS and e["gated"] and e["state"] != "support"}
-
-
-def has_result(folder):
-    folder = pathlib.Path(folder)
-    return (folder / "engine.log").is_file() or (folder / "script-result.json").is_file()
+    return {e["gate"] for e in entries if e["gate"] in GATE_IDS and e["gated"]}
 
 
 def apple9_comparison(spec, out, name, folder, native_suffix):
@@ -1277,27 +1228,21 @@ def apple9_comparison(spec, out, name, folder, native_suffix):
     return {"equal": equal, "native": str(native)}
 
 
-def evaluate(registry, names, out, mode, binary, suffix="", variant=None, family=None, native_suffix=""):
+def evaluate(registry, names, out, binary, suffix="", variant=None, family=None, native_suffix=""):
     context = {"out": pathlib.Path(out), "binary": binary, "variant": variant}
     entries = []
     for name in names:
-        spec, state = registry.keys[name], key_state(registry, name)
-        folder = key_dir(out, name, suffix)
-        if state == "pending" and not has_result(folder):  # a pending key is never evaluated without its captures
-            result = {"pass": False, "reason": f"pending: ticket {spec['owner']}"}
-        else:
-            result = evaluate_key(registry, context, name, folder)
-        if state == "pending" and result["pass"] is False and "reason" not in result:
-            result["reason"] = f"pending: ticket {spec['owner']}"
+        spec, folder = registry.keys[name], key_dir(out, name, suffix)
+        result = evaluate_key(registry, context, name, folder)
         if family == "apple9" and has_capture(spec):
             result["apple9"] = apple9_comparison(spec, out, name, folder, native_suffix)
             if result["apple9"].get("equal") is False:
                 result["pass"] = False
                 result.setdefault("reason", "the apple9 capture differs from the native capture")
         controls = result.pop("controls", {})
-        met = {"asserted": True, "met": False} if result.get("evaluator_error") else expectation(state, mode, result, spec["gated"])  # an invalid run meets nothing
-        entries.append({"key": name, "gate": spec["gate"], "kind": spec["kind"], "state": state, "owner": spec["owner"],
-                        "gated": spec["gated"], "result": result, "controls": controls, "expectation": met})
+        met = not result.get("evaluator_error") and (not spec["gated"] or bool(result["pass"]))  # an invalid run meets nothing
+        entries.append({"key": name, "gate": spec["gate"], "kind": spec["kind"], "gated": spec["gated"], "result": result,
+                        "controls": controls, "expectation": {"met": met}})
     return entries
 
 
@@ -1326,8 +1271,8 @@ def plan_entries(registry, names, out, binary, args, suffix):
     plan = {}
     for name in names:
         spec = registry.keys[name]
-        entry = {"state": key_state(registry, name), "owner": spec["owner"], "gate": spec["gate"], "kind": spec["kind"], "scene": spec["scene"],
-                 "controls": spec["controls"], "gated": spec["gated"], "needs": spec.get("needs", [])}
+        entry = {"gate": spec["gate"], "kind": spec["kind"], "scene": spec["scene"], "controls": spec["controls"], "gated": spec["gated"],
+                 "needs": spec.get("needs", [])}
         if has_capture(spec):
             entry["capture"] = capture_command(binary, spec, key_dir(out, name, suffix), args.variant, args.signal, args.family, args.extra)
         plan[name] = entry
@@ -1336,15 +1281,14 @@ def plan_entries(registry, names, out, binary, args, suffix):
 
 def markdown(manifest, entries, status, gates):
     lines = [f"# F16 gates: {status}", "", f"commit {manifest['commit']} (dirty {manifest['dirty']}); variant {manifest['variant']}", "",
-             "| key | gate | state | pass | expectation met |", "|---|---|---|---|---|"]
+             "| key | gate | pass | expectation met |", "|---|---|---|---|"]
     for e in entries:
-        lines.append(f"| {e['key']} | {e['gate']} | {e['state']} | {e['result']['pass']} | {e['expectation']['met']} |")
+        lines.append(f"| {e['key']} | {e['gate']} | {e['result']['pass']} | {e['expectation']['met']} |")
     blind = non_discriminating_controls(entries)
     if blind:  # closure attempt 7b: the exact list a patched-build step (46c CTRL-*) can pin, see verdict()
         lines += ["", f"non-discriminating controls: {', '.join(blind)}"]
-    lines += ["", "| gate | active | keys |", "|---|---|---|"]
-    for gate_id, row in gates.items():
-        lines.append(f"| {gate_id} | {row['active']} | {len(row['keys'])} |")
+    lines += ["", "| gate | keys |", "|---|---|"]
+    lines += [f"| {gate_id} | {len(row['keys'])} |" for gate_id, row in gates.items()]
     return "\n".join(lines) + "\n"
 
 
@@ -1359,7 +1303,6 @@ def build_parser():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--run", action="store_true", help="capture every selected key serially, then evaluate")
     mode.add_argument("--evaluate", action="store_true", help="evaluate existing captures (no GPU process)")
-    parser.add_argument("--expect", choices=["red", "green"], default="red")
     parser.add_argument("--variant", choices=["overflow"], default=None)
     parser.add_argument("--family", choices=["apple9"], default=None)
     parser.add_argument("--signal", choices=SIGNALS, default=None)
@@ -1398,11 +1341,10 @@ def run(argv=None):
         plan = {"state": "NOT_EXECUTED", **manifest, "gates": gates, "plan": plan_entries(registry, names, out, binary, args, suffix)}
         (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
         for name, entry in plan["plan"].items():
-            print(f"# {name}: {entry['state']} (ticket {entry['owner']}, gate {entry['gate']})")
+            print(f"# {name}: gate {entry['gate']}")
             if "capture" in entry:
                 print(" ".join(entry["capture"]))
-        pending = sorted(g for g, row in gates.items() if not row["active"])
-        print(f"NOT_EXECUTED: planned {len(names)} keys, {len(pending)} of {len(gates)} gates pending, plan at {out / 'plan.json'}")
+        print(f"NOT_EXECUTED: planned {len(names)} keys, plan at {out / 'plan.json'}")
         return EXIT_OK
     if args.run:
         if not binary.is_file():
@@ -1414,14 +1356,14 @@ def run(argv=None):
     for name in names:  # a capture that was not valid is never evaluated
         spec = registry.keys[name]
         folder = key_dir(out, name, suffix)
-        if args.evaluate and has_capture(spec) and not (folder / "engine.log").is_file() and key_state(registry, name) != "pending":
+        if args.evaluate and has_capture(spec) and not (folder / "engine.log").is_file():
             raise CaptureFailed(f"{name}: no capture in {folder}")
-    entries = evaluate(registry, names, out, args.expect, binary, suffix, args.variant, args.family, native_suffix)
+    entries = evaluate(registry, names, out, binary, suffix, args.variant, args.family, native_suffix)
     complete = not (args.only or args.report_only)
-    status, code = verdict(entries, args.expect, gates, complete)
+    status, code = verdict(entries)
     not_judged = len(GATE_IDS) - len(judged_gate_ids(entries))
     manifest["state"] = status
-    document = {**manifest, "mode": args.expect, "status": status, "complete": complete, "gate_ids_not_judged": not_judged,
+    document = {**manifest, "status": status, "complete": complete, "gate_ids_not_judged": not_judged,
                 "gates": gates, "entries": entries}
     out.mkdir(parents=True, exist_ok=True)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
