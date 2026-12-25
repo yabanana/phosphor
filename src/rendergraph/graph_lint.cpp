@@ -15,21 +15,16 @@ std::string mib(u64 bytes) {
     return buf;
 }
 
-// What the group leaves in an attachment and the last pass that used it (charged with the store).  Derived here again,
-// so the lint is an independent check of the store rule of buildRenderGroups.
-struct Left {
+// The version that the group leaves in an attachment.  Derived here again, so the lint is an independent check of the
+// store rule of buildRenderGroups.
+u32 versionLeft(const RenderGraph& graph, const CompiledGraph& c, const RenderGroup& g, u32 resource) {
     u32 version = 0;
-    u32 pass    = kNone;
-};
-
-Left leftBy(const RenderGraph& graph, const CompiledGraph& c, const RenderGroup& g, u32 resource) {
-    Left left;
     for (u32 pos = g.firstPosition; pos <= g.lastPosition; ++pos) {
         for (const Access& a : graph.passes()[c.order[pos]].accesses()) {
-            if (a.resource == resource && isAttachment(a.usage)) left = {std::max(left.version, a.version), c.order[pos]};
+            if (a.resource == resource && isAttachment(a.usage)) version = std::max(version, a.version);
         }
     }
-    return left;
+    return version;
 }
 
 struct Reader {
@@ -64,45 +59,41 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
     const auto& resources = graph.resources();
     const auto& passes    = graph.passes();
 
-    const auto add = [&](bool error, u32 resource, u32 pass, std::string message) {
-        out.push_back({error, resource, pass, std::move(message)});
-    };
-
     // --- (a) store justification (and its converse), (c) conservative stores.
     for (u32 g = 0; g < compiled.renderGroups.size(); ++g) {
         const RenderGroup& grp = compiled.renderGroups[g];
         for (const AttachmentPlan& a : grp.attachments) {
             const ResourceNode& node = resources[a.resource];
-            const auto [version, toucher] = leftBy(graph, compiled, grp, a.resource);
+            const u32 version = versionLeft(graph, compiled, grp, a.resource);
             const bool isOutput = node.imported && (node.importFlags & ImportOutput);
             const Reader reader = laterReader(graph, compiled, grp.lastPosition, a.resource, version);
             const bool needed = isOutput || reader.pass != kNone;
             if (a.store == StoreAction::Store && !needed) {
-                add(true, a.resource, toucher,
+                out.push_back({true,
                     "error: " + groupName(graph, compiled, g) + " stores '" + node.name + "' (version " +
                         std::to_string(version) + ") but no later pass reads that version and it is not a graph "
-                        "output (wasted " + mib(node.estimatedBytes()) + " of DRAM writes)");
+                        "output (wasted " + mib(node.estimatedBytes()) + " of DRAM writes)"});
             } else if (a.store == StoreAction::DontCare && needed) {
-                add(true, a.resource, toucher,
+                out.push_back({true,
                     "error: " + groupName(graph, compiled, g) + " drops '" + node.name + "' (version " +
                         std::to_string(version) + ") but " +
                         (isOutput ? std::string("it is a graph output")
-                                  : "pass '" + passes[reader.pass].name + "' reads it later"));
+                                  : "pass '" + passes[reader.pass].name + "' reads it later")});
             }
             if (a.store == StoreAction::Store && a.readOnly && needed) {
-                add(false, a.resource, toucher,
+                out.push_back({false,
                     "note: " + groupName(graph, compiled, g) + " stores read-only attachment '" + node.name +
                         "' again (" + mib(node.estimatedBytes()) + ", contents unchanged) because " +
                         (reader.pass != kNone ? "pass '" + passes[reader.pass].name + "' reads it later as " +
                                                     usageName(reader.usage)
                                               : std::string("it is a graph output")) +
-                        "; conservative: a load-only attachment is not assumed to still be in memory");
+                        "; conservative: a load-only attachment is not assumed to still be in memory"});
             }
             if (compiled.memoryless[a.resource] &&
                 (a.load == LoadAction::Load || a.store == StoreAction::Store)) {
-                add(true, a.resource, toucher,
+                out.push_back({true,
                     "error: '" + node.name + "' is memoryless but " + groupName(graph, compiled, g) + " " +
-                        (a.load == LoadAction::Load ? "loads" : "stores") + " it");
+                        (a.load == LoadAction::Load ? "loads" : "stores") + " it"});
             }
         }
     }
@@ -141,7 +132,7 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
                 reasons.push_back("loaded in " + gname + (plan.readOnly ? " (read-only attachment use)" : " (Preserve)"));
             }
             if (plan.store == StoreAction::Store) {
-                const Reader rd = laterReader(graph, compiled, grp.lastPosition, r, leftBy(graph, compiled, grp, r).version);
+                const Reader rd = laterReader(graph, compiled, grp.lastPosition, r, versionLeft(graph, compiled, grp, r));
                 if (rd.pass != kNone) {
                     reasons.push_back("stored by " + gname + " because read later as " + usageName(rd.usage) +
                                       " by pass '" + passes[rd.pass].name + "'");
@@ -172,7 +163,7 @@ std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph
                           std::to_string(node.texture.width) + "x" + std::to_string(node.texture.height) + ", " +
                           mib(node.estimatedBytes()) + ") is not memoryless: ";
         for (size_t i = 0; i < reasons.size(); ++i) msg += (i ? "; " : "") + reasons[i];
-        add(false, r, leftBy(graph, compiled, compiled.renderGroups[groups.front()], r).pass, std::move(msg));
+        out.push_back({false, std::move(msg)});
     }
     return out;
 }

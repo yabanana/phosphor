@@ -20,9 +20,7 @@ namespace phosphor::rg {
 
 struct LintFinding {
     bool        error = false;
-    u32         resource = ~0u; // or ~0u
-    u32         pass     = ~0u; // or ~0u
-    std::string message;
+    std::string message; // names the resource
 };
 
 [[nodiscard]] std::vector<LintFinding> lintGraph(const RenderGraph& graph, const CompiledGraph& compiled);

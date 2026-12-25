@@ -207,7 +207,6 @@ TEST_CASE("lint: the four scenarios have no error and every note names its reaso
         for (const LintFinding& f : findings) {
             CAPTURE(f.message);
             CHECK_FALSE(f.message.empty());
-            CHECK(f.resource != ~0u);
             if (contains(f.message, "is not memoryless")) {
                 CHECK((contains(f.message, "loaded") || contains(f.message, "stored") ||
                        contains(f.message, "spans") || contains(f.message, "also used")));
