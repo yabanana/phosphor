@@ -38,12 +38,10 @@ struct ComponentChanges {
 // Removal uses swap-and-pop to keep the array dense (cache-friendly for GPU
 // upload).
 //
-// Change tracking costs O(1) per write and O(changes) per frame: two
-// per-index positions (into the changed / added lists, ~0u = not listed)
-// live next to the dense data and move with it on swap-and-pop.  READ one
-// component through a const reference (std::as_const, const ECS&): the
-// non-const get() marks it changed.  Do not write through a reference kept
-// across clearChanges(): nothing lists that write.
+// Change tracking costs O(1) per write.  READ one component through a const
+// reference (std::as_const, const ECS&): the non-const get() marks it
+// changed.  Do not write through a reference kept across clearChanges():
+// nothing lists that write.
 // ---------------------------------------------------------------------------
 template <typename T>
 class ComponentArray {
@@ -52,20 +50,21 @@ public:
         if (has(entity)) {
             throw std::runtime_error("ComponentArray::add -- entity already has this component");
         }
-        if (entity >= indexOf_.size()) indexOf_.resize(size_t{entity} + 1, kAbsent);
+        if (entity >= indexOf_.size()) {
+            indexOf_.resize(size_t{entity} + 1, kAbsent);
+            listPos_.resize(size_t{entity} + 1);
+        }
         indexOf_[entity] = size();
         entities_.push_back(entity);
         data_.push_back(std::move(component));
-        changedPos_.push_back(kNotListed);
-        addedPos_.push_back(static_cast<u32>(added_.size()));
-        added_.push_back(entity);
+        enlist(added_, entity);
         return data_.back();
     }
 
     /// Mutable access, the only one: marks the entity changed.
     [[nodiscard]] T& get(EntityID entity) {
         const u32 index = indexOf(entity);
-        markIndex(index);
+        if (!listed(added_, entity) && !listed(changed_, entity)) enlist(changed_, entity);
         return data_[index];
     }
 
@@ -83,30 +82,24 @@ public:
     void remove(EntityID entity) {
         if (!has(entity)) return;
 
-        const u32 removedIndex = indexOf_[entity];
-        const u32 lastIndex    = size() - 1;
-
-        // Change lists first, while the entity -> index table is intact.
-        unlist(changed_, changedPos_, removedIndex);
-        if (addedPos_[removedIndex] != kNotListed) {
-            unlist(added_, addedPos_, removedIndex); // added and removed in one frame: cancels
+        if (listed(added_, entity)) {
+            unlist(added_, entity); // added and removed in one frame: cancels
         } else {
+            if (listed(changed_, entity)) unlist(changed_, entity);
             removed_.push_back(entity);
         }
 
+        const u32 removedIndex = indexOf_[entity];
+        const u32 lastIndex    = size() - 1;
         if (removedIndex != lastIndex) {
             // Swap the last element into the removed slot
-            data_[removedIndex]       = std::move(data_[lastIndex]);
-            entities_[removedIndex]   = entities_[lastIndex];
-            changedPos_[removedIndex] = changedPos_[lastIndex];
-            addedPos_[removedIndex]   = addedPos_[lastIndex];
+            data_[removedIndex]     = std::move(data_[lastIndex]);
+            entities_[removedIndex] = entities_[lastIndex];
             indexOf_[entities_[removedIndex]] = removedIndex;
         }
 
         data_.pop_back();
         entities_.pop_back();
-        changedPos_.pop_back();
-        addedPos_.pop_back();
         indexOf_[entity] = kAbsent;
     }
 
@@ -119,18 +112,15 @@ public:
     // --- Change tracking -------------------------------------------------------
     [[nodiscard]] ComponentChanges changes() const { return {changed_, added_, removed_}; }
 
-    /// Forget this frame's changes (O(changes)).
+    /// Forget this frame's changes.
     void clearChanges() {
-        for (EntityID e : changed_) changedPos_[indexOf_[e]] = kNotListed;
-        for (EntityID e : added_)   addedPos_[indexOf_[e]]   = kNotListed;
         changed_.clear();
         added_.clear();
         removed_.clear();
     }
 
 private:
-    static constexpr u32 kAbsent    = ~0u;
-    static constexpr u32 kNotListed = ~0u;
+    static constexpr u32 kAbsent = ~0u;
 
     [[nodiscard]] u32 indexOf(EntityID entity) const {
         if (!has(entity)) {
@@ -139,30 +129,33 @@ private:
         return indexOf_[entity];
     }
 
-    void markIndex(u32 index) {
-        if (addedPos_[index] != kNotListed || changedPos_[index] != kNotListed) return;
-        changedPos_[index] = static_cast<u32>(changed_.size());
-        changed_.push_back(entities_[index]);
+    // Whether `list`, added_ or changed_, holds the entity.  It is never in both, so one position serves the two lists; the position
+    // of an entity in neither is stale and leads to another entity or past the end.
+    [[nodiscard]] bool listed(const std::vector<EntityID>& list, EntityID entity) const {
+        const u32 p = listPos_[entity];
+        return p < list.size() && list[p] == entity;
     }
 
-    // Remove the entry of dense index `index` from `list` (swap-and-pop on
-    // the list), fixing the position of the entry that takes its place.
-    void unlist(std::vector<EntityID>& list, std::vector<u32>& pos, u32 index) {
-        const u32 p = pos[index];
-        if (p == kNotListed) return;
-        const EntityID moved = list.back();
-        list[p] = moved;
+    void enlist(std::vector<EntityID>& list, EntityID entity) {
+        listPos_[entity] = static_cast<u32>(list.size());
+        list.push_back(entity);
+    }
+
+    // The last entry of the list takes the place of the entity's.
+    void unlist(std::vector<EntityID>& list, EntityID entity) {
+        const u32 p = listPos_[entity];
+        list[p] = list.back();
+        listPos_[list[p]] = p;
         list.pop_back();
-        if (moved != entities_[index]) pos[indexOf_[moved]] = p;
-        pos[index] = kNotListed;
     }
 
-    std::vector<u32>        indexOf_; // per entity id, up to the highest one added: index into data_
-    std::vector<T>          data_;
-    std::vector<EntityID>   entities_;
-    std::vector<u32>        changedPos_; // per dense index: position in changed_
-    std::vector<u32>        addedPos_;   // per dense index: position in added_
-    std::vector<EntityID>   changed_, added_, removed_;
+    // Per entity id, up to the highest one added.
+    std::vector<u32>      indexOf_; // into data_ and entities_
+    std::vector<u32>      listPos_; // into added_ or changed_
+
+    std::vector<T>        data_;
+    std::vector<EntityID> entities_;
+    std::vector<EntityID> changed_, added_, removed_;
 };
 
 // ---------------------------------------------------------------------------
