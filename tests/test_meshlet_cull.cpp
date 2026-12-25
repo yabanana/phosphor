@@ -41,7 +41,7 @@ struct Rng {
     }
 };
 
-// Reverse-Z infinite projection, exactly as Camera::updateMatrices.
+// Reverse-Z infinite projection, exactly as Camera::getProjection.
 glm::mat4 reverseZ(float fovY, float aspect, float nearPlane) {
     const float f = 1.0f / std::tan(fovY * 0.5f);
     glm::mat4 proj(0.0f);

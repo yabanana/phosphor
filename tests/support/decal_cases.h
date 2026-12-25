@@ -57,7 +57,6 @@ inline bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::st
 inline void aim(Camera& camera, glm::vec3 position, glm::vec3 dir) {
     camera.setPosition(position);
     camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));
-    camera.updateMatrices();
 }
 
 inline std::array<float, 16> floatsOf(const glm::mat4& m) {

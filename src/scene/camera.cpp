@@ -1,6 +1,5 @@
 #include "scene/camera.h"
 #include "core/input.h"
-#include "renderer/cull_reference.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <SDL3/SDL_scancode.h>
@@ -9,155 +8,99 @@
 
 namespace phosphor {
 
+namespace {
+
+constexpr glm::vec3 WORLD_UP{0.0f, 1.0f, 0.0f};
+constexpr float MOVE_SPEED         = 5.0f; // metres per second
+constexpr float SPRINT_MULTIPLIER  = 3.0f;
+constexpr float MOUSE_SENSITIVITY  = 0.1f; // degrees per pixel
+constexpr float ORBIT_MIN_DISTANCE = 0.5f;
+constexpr float ORBIT_MAX_DISTANCE = 100.0f;
+
+glm::vec3 direction(float yaw, float pitch) {
+    const float yawRad   = glm::radians(yaw);
+    const float pitchRad = glm::radians(pitch);
+    return {std::cos(pitchRad) * std::cos(yawRad), std::sin(pitchRad), std::cos(pitchRad) * std::sin(yawRad)};
+}
+
+} // namespace
+
 Camera::Camera(float fovY, float aspect, float nearPlane)
     : fovY_(fovY)
     , aspect_(aspect)
     , nearPlane_(nearPlane)
 {
-    updateDirectionVectors();
-    updateMatrices();
+    setYawPitch(yaw_, pitch_);
 }
 
 // ---------------------------------------------------------------------------
 // FPS-style update: WASD movement, mouse look, shift to sprint
 // ---------------------------------------------------------------------------
 void Camera::updateFPS(const Input& input, float dt) {
-    orbitMode_ = false;
+    if (input.isMouseButtonDown(3)) turn(input.getMouseDelta()); // right mouse button
 
-    // --- Mouse look ---
-    glm::vec2 mouseDelta = input.getMouseDelta();
-    if (input.isMouseButtonDown(3)) { // right mouse button
-        yaw_   += mouseDelta.x * mouseSensitivity_;
-        pitch_ -= mouseDelta.y * mouseSensitivity_;
-        pitch_  = std::clamp(pitch_, -89.0f, 89.0f);
-        updateDirectionVectors();
-    }
-
-    // --- Movement ---
-    float speed = moveSpeed_ * dt;
+    float speed = MOVE_SPEED * dt;
     if (input.isKeyDown(SDL_SCANCODE_LSHIFT)) {
-        speed *= sprintMultiplier_;
+        speed *= SPRINT_MULTIPLIER;
     }
 
+    const glm::vec3 right = getRight();
     if (input.isKeyDown(SDL_SCANCODE_W)) position_ += front_ * speed;
     if (input.isKeyDown(SDL_SCANCODE_S)) position_ -= front_ * speed;
-    if (input.isKeyDown(SDL_SCANCODE_A)) position_ -= right_ * speed;
-    if (input.isKeyDown(SDL_SCANCODE_D)) position_ += right_ * speed;
-    if (input.isKeyDown(SDL_SCANCODE_E)) position_ += worldUp_ * speed;
-    if (input.isKeyDown(SDL_SCANCODE_Q)) position_ -= worldUp_ * speed;
+    if (input.isKeyDown(SDL_SCANCODE_A)) position_ -= right * speed;
+    if (input.isKeyDown(SDL_SCANCODE_D)) position_ += right * speed;
+    if (input.isKeyDown(SDL_SCANCODE_E)) position_ += WORLD_UP * speed;
+    if (input.isKeyDown(SDL_SCANCODE_Q)) position_ -= WORLD_UP * speed;
 }
 
-// ---------------------------------------------------------------------------
-// Orbit mode setup
-// ---------------------------------------------------------------------------
-void Camera::setOrbitMode(glm::vec3 target, float distance) {
-    orbitMode_    = true;
-    orbitTarget_  = target;
+void Camera::setOrbit(glm::vec3 target, float distance) {
+    orbitTarget_   = target;
     orbitDistance_ = distance;
 }
 
 // ---------------------------------------------------------------------------
 // Orbit update: left-drag rotates around target, scroll zooms
 // ---------------------------------------------------------------------------
-void Camera::updateOrbit(const Input& input, float dt) {
-    (void)dt;
-    if (!orbitMode_) return;
+void Camera::updateOrbit(const Input& input) {
+    if (input.isMouseButtonDown(1)) turn(input.getMouseDelta()); // left mouse button
 
-    // --- Drag to rotate ---
-    if (input.isMouseButtonDown(1)) { // left mouse button
-        glm::vec2 mouseDelta = input.getMouseDelta();
-        yaw_   += mouseDelta.x * mouseSensitivity_;
-        pitch_ -= mouseDelta.y * mouseSensitivity_;
-        pitch_  = std::clamp(pitch_, -89.0f, 89.0f);
-    }
-
-    // --- Scroll to zoom ---
-    float scroll = input.getScrollDelta();
+    const float scroll = input.getScrollDelta();
     if (scroll != 0.0f) {
         orbitDistance_ -= scroll * orbitDistance_ * 0.1f;
-        orbitDistance_  = std::clamp(orbitDistance_, orbitMinDist_, orbitMaxDist_);
+        orbitDistance_  = std::clamp(orbitDistance_, ORBIT_MIN_DISTANCE, ORBIT_MAX_DISTANCE);
     }
 
-    // --- Compute camera position from spherical coordinates ---
-    float yawRad   = glm::radians(yaw_);
-    float pitchRad = glm::radians(pitch_);
-
-    glm::vec3 offset;
-    offset.x = std::cos(pitchRad) * std::cos(yawRad);
-    offset.y = std::sin(pitchRad);
-    offset.z = std::cos(pitchRad) * std::sin(yawRad);
-
-    position_ = orbitTarget_ + offset * orbitDistance_;
-
-    // Point the camera at the target
-    front_ = glm::normalize(orbitTarget_ - position_);
-    right_ = glm::normalize(glm::cross(front_, worldUp_));
-    up_    = glm::normalize(glm::cross(right_, front_));
+    position_ = orbitTarget_ + direction(yaw_, pitch_) * orbitDistance_;
+    front_    = glm::normalize(orbitTarget_ - position_);
 }
 
-// ---------------------------------------------------------------------------
-// Recompute all matrices.
-// ---------------------------------------------------------------------------
-void Camera::updateMatrices() {
-    view_ = glm::lookAt(position_, position_ + front_, up_);
+glm::mat4 Camera::getView() const { return glm::lookAt(position_, position_ + front_, getUp()); }
 
-    // Reverse-Z infinite far plane projection for better depth precision.
-    // With GLM_FORCE_DEPTH_ZERO_TO_ONE this maps near to 1 and far to 0.
-    float f = 1.0f / std::tan(fovY_ * 0.5f);
-    projection_ = glm::mat4(0.0f);
-    projection_[0][0] =  f / aspect_;
-    projection_[1][1] =  f;
-    projection_[2][2] =  0.0f;              // reversed: far maps to 0
-    projection_[2][3] = -1.0f;              // perspective divide
-    projection_[3][2] =  nearPlane_;        // reversed: near maps to 1
-
-    // Apply sub-pixel jitter for TAA (in clip space)
-    projection_[2][0] += jitter_.x;
-    projection_[2][1] += jitter_.y;
-
-    viewProjection_ = projection_ * view_;
+// With GLM_FORCE_DEPTH_ZERO_TO_ONE this maps near to 1 and far to 0.
+glm::mat4 Camera::getProjection() const {
+    const float f = 1.0f / std::tan(fovY_ * 0.5f);
+    glm::mat4 projection(0.0f);
+    projection[0][0] =  f / aspect_;
+    projection[1][1] =  f;
+    projection[2][3] = -1.0f;      // perspective divide
+    projection[3][2] =  nearPlane_;
+    return projection;
 }
 
-// ---------------------------------------------------------------------------
-// Extract the 5 frustum planes of the reverse-Z infinite projection from the
-// view-projection matrix.  Planes are in world space, normals point inward.
-// Plane eq: dot(n,P)+d >= 0.  Order: left, right, bottom, top, near.
-// ---------------------------------------------------------------------------
-std::array<glm::vec4, 5> Camera::getFrustumPlanes() const {
-    // Reverse-Z infinite projection: left, right, bottom, top, near, no far
-    // plane (the OpenGL extraction's slot 4 is not the near plane here).  Taken
-    // from viewProjection_, TAA jitter included: it moves the side planes by
-    // less than a pixel.
-    return extractFrustumPlanesReverseZ(viewProjection_);
-}
+glm::vec3 Camera::getRight() const { return glm::normalize(glm::cross(front_, WORLD_UP)); }
+glm::vec3 Camera::getUp() const { return glm::normalize(glm::cross(getRight(), front_)); }
 
-// ---------------------------------------------------------------------------
-// Setters
-// ---------------------------------------------------------------------------
 void Camera::setAspect(float aspect) { aspect_ = aspect; }
-void Camera::setJitter(glm::vec2 jitter) { jitter_ = jitter; }
 void Camera::setPosition(glm::vec3 pos) { position_ = pos; }
 
 void Camera::setYawPitch(float yaw, float pitch) {
     yaw_   = yaw;
     pitch_ = std::clamp(pitch, -89.0f, 89.0f);
-    updateDirectionVectors();
+    front_ = glm::normalize(direction(yaw_, pitch_));
 }
 
-// ---------------------------------------------------------------------------
-// Internal: recompute front/right/up from yaw and pitch
-// ---------------------------------------------------------------------------
-void Camera::updateDirectionVectors() {
-    float yawRad   = glm::radians(yaw_);
-    float pitchRad = glm::radians(pitch_);
-
-    front_.x = std::cos(pitchRad) * std::cos(yawRad);
-    front_.y = std::sin(pitchRad);
-    front_.z = std::cos(pitchRad) * std::sin(yawRad);
-    front_   = glm::normalize(front_);
-
-    right_ = glm::normalize(glm::cross(front_, worldUp_));
-    up_    = glm::normalize(glm::cross(right_, front_));
+void Camera::turn(glm::vec2 mouseDelta) {
+    setYawPitch(yaw_ + mouseDelta.x * MOUSE_SENSITIVITY, pitch_ - mouseDelta.y * MOUSE_SENSITIVITY);
 }
 
 } // namespace phosphor

@@ -99,7 +99,6 @@ std::array<float, 16> engineVP() {
     const glm::vec3 dir = glm::normalize(glm::vec3(0.0f, 0.5f, 0.0f) - glm::vec3(0.0f, 6.0f, 8.0f));
     camera.setPosition(glm::vec3(0.0f, 6.0f, 8.0f));
     camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));
-    camera.updateMatrices();
     const glm::mat4 vp = camera.getProjection() * camera.getView();
     std::array<float, 16> out{};
     std::memcpy(out.data(), glm::value_ptr(vp), sizeof(out));

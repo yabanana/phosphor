@@ -1267,7 +1267,7 @@ void Engine::aimCamera(const CameraSetup& setup) {
     orbitMode_ = setup.orbit;
     if (setup.orbit) {
         // Orbit yaw/pitch describe the direction from the target to the camera.
-        camera_->setOrbitMode(setup.target, setup.distance);
+        camera_->setOrbit(setup.target, setup.distance);
         camera_->setYawPitch(glm::degrees(std::atan2(-dir.z, -dir.x)), glm::degrees(std::asin(-dir.y)));
     } else {
         camera_->setPosition(setup.position);
@@ -1336,7 +1336,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             setup.orbit    = false;
             aimCamera(setup);
         } else if (orbitMode_) {
-            camera_->updateOrbit(*input_, dt);
+            camera_->updateOrbit(*input_);
         } else {
             camera_->updateFPS(*input_, dt);
         }
@@ -1368,7 +1368,6 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         }
     }
     camera_->setAspect(static_cast<float>(context_->width()) / static_cast<float>(std::max(context_->height(), 1u)));
-    camera_->updateMatrices();
 
     const Clock::time_point s0 = Clock::now();
     bool toggled = false;
@@ -1492,7 +1491,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     currentView_ = post_ ? static_cast<u32>(presentedFrames_ % options_.temporalViews) : 0;
     const bool scriptedReset = options_.historyResetEvery && presentedFrames_ % options_.historyResetEvery == 0;
     const glm::vec3 offset(float(currentView_) * 2.0f, 0, 0);
-    if(options_.planetCameraHeight){auto position=camera_->getPosition();position.y=float(double(*options_.planetCameraHeight)+double(options_.cameraClimb)*sceneTime_);camera_->setPosition(position);camera_->updateMatrices();}
+    if(options_.planetCameraHeight){auto position=camera_->getPosition();position.y=float(double(*options_.planetCameraHeight)+double(options_.cameraClimb)*sceneTime_);camera_->setPosition(position);}
     const glm::mat4 view = camera_->getView() * glm::translate(glm::mat4(1), -offset);
     const glm::mat4 unjittered = camera_->getProjection() * view;
     const glm::vec3 camPos = camera_->getPosition() + offset;

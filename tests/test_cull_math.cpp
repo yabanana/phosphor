@@ -8,6 +8,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -34,7 +35,6 @@ Camera makeCamera(glm::vec3 pos, float yaw, float pitch) {
     Camera cam(glm::radians(60.0f), 16.0f / 9.0f, kNear);
     cam.setPosition(pos);
     cam.setYawPitch(yaw, pitch);
-    cam.updateMatrices();
     return cam;
 }
 
@@ -53,8 +53,12 @@ bool insidePlanes(const std::array<glm::vec4, 5>& planes, glm::vec3 p) {
     return true;
 }
 
+glm::mat4 viewProjectionOf(const Camera& cam) { return cam.getProjection() * cam.getView(); }
+
+std::array<glm::vec4, 5> planesOf(const Camera& cam) { return extractFrustumPlanesReverseZ(viewProjectionOf(cam)); }
+
 GPUCullParams paramsFor(const Camera& cam, u32 flags, float maxDistance = 100.0f, float minPixels = 2.0f, u32 slots = 1) {
-    return makeCullParams(cam.getViewProjection(), cam.getProjection()[1][1], 1080, cam.getPosition(), cam.getFront(), kNear, flags,
+    return makeCullParams(viewProjectionOf(cam), cam.getProjection()[1][1], 1080, cam.getPosition(), cam.getFront(), kNear, flags,
                           maxDistance, minPixels, slots);
 }
 
@@ -87,8 +91,8 @@ TEST_CASE("frustum planes of the reverse-Z infinite projection match clip-space 
     for (int pose = 0; pose < 6; ++pose) {
         const glm::vec3 pos(rng.range(-20, 20), rng.range(-5, 5), rng.range(-20, 20));
         const Camera cam = makeCamera(pos, rng.range(-180, 180), rng.range(-60, 60));
-        const auto planes = cam.getFrustumPlanes();
-        const glm::mat4& vp = cam.getViewProjection();
+        const auto planes = planesOf(cam);
+        const glm::mat4 vp = viewProjectionOf(cam);
         for (int i = 0; i < 5000; ++i) {
             glm::vec3 p = pos + glm::vec3(rng.range(-40, 40), rng.range(-40, 40), rng.range(-40, 40));
             if (i % 4 == 0) { // the slab between the camera and the near plane, where the OpenGL near plane is wrong
@@ -112,9 +116,21 @@ TEST_CASE("frustum planes of the reverse-Z infinite projection match clip-space 
     CHECK(behindRejected > 1000); // points behind the camera are classified outside
 }
 
+TEST_CASE("a camera setter shows in the next matrix read") {
+    Camera cam = makeCamera({0, 0, 0}, -90.0f, 0.0f);
+    cam.setPosition({1, 2, 3});
+    CHECK(glm::length(glm::vec3(cam.getView() * glm::vec4(1, 2, 3, 1))) < 1e-6f);
+    cam.setYawPitch(0.0f, 0.0f); // along +X
+    CHECK(glm::length(glm::vec3(cam.getView() * glm::vec4(2, 2, 3, 1)) - glm::vec3(0, 0, -1)) < 1e-6f);
+    const glm::mat4 wide = cam.getProjection();
+    cam.setAspect(8.0f / 9.0f); // half the width
+    CHECK(cam.getProjection()[0][0] == doctest::Approx(2.0f * wide[0][0]));
+    CHECK(cam.getProjection()[1][1] == wide[1][1]);
+}
+
 TEST_CASE("frustum planes: unit normals, near normal is the camera forward axis, 5 planes in order") {
     const Camera cam = makeCamera({1, 2, 3}, 30.0f, -20.0f);
-    const auto planes = cam.getFrustumPlanes();
+    const auto planes = planesOf(cam);
     static_assert(std::tuple_size_v<decltype(planes)> == 5);
     for (const glm::vec4& pl : planes) CHECK(glm::length(glm::vec3(pl)) == doctest::Approx(1.0f).epsilon(1e-5));
     CHECK(glm::length(glm::vec3(planes[4]) - cam.getFront()) < 1e-4f);
@@ -130,24 +146,24 @@ TEST_CASE("frustum planes: unit normals, near normal is the camera forward axis,
 
 TEST_CASE("negative control: the OpenGL near plane (row3 + row2) fails on a point behind the camera") {
     const Camera cam = makeCamera({0, 0, 0}, -90.0f, 0.0f); // looks along -Z
-    const glm::mat4& m = cam.getViewProjection();
+    const glm::mat4 m = viewProjectionOf(cam);
     const glm::vec4 glNear(m[0][3] + m[0][2], m[1][3] + m[1][2], m[2][3] + m[2][2], m[3][3] + m[3][2]);
     const glm::vec3 behind(0.0f, 0.0f, 0.04f); // behind the camera, z <= +near
     CHECK_FALSE(insideClip(m, behind));
     CHECK(planeDistance(glNear, behind) / glm::length(glm::vec3(glNear)) > 0.0f); // the old plane ACCEPTS it
-    CHECK_FALSE(insidePlanes(cam.getFrustumPlanes(), behind));                    // the fixed planes reject it
+    CHECK_FALSE(insidePlanes(planesOf(cam), behind));                             // the fixed planes reject it
     // The four side planes already reject the points behind the camera, so with the old near plane
     // the whole test is wrong only in the slab between the camera and the near plane (in front of
     // the camera, inside the pyramid): clip space rejects it, the old plane accepts it.
     Rng rng{42};
     u32 wrong = 0, wrongFixed = 0;
-    auto old = cam.getFrustumPlanes();
+    auto old = planesOf(cam);
     old[4]   = glNear / glm::length(glm::vec3(glNear));
     for (int i = 0; i < 2000; ++i) {
         const float depth = rng.range(0.002f, 0.9f * kNear);
         const glm::vec3 p(rng.range(-0.3f, 0.3f) * depth, rng.range(-0.3f, 0.3f) * depth, -depth);
         wrong += insidePlanes(old, p) != insideClip(m, p);
-        wrongFixed += insidePlanes(cam.getFrustumPlanes(), p) != insideClip(m, p);
+        wrongFixed += insidePlanes(planesOf(cam), p) != insideClip(m, p);
     }
     CHECK(wrong > 1900);
     CHECK(wrongFixed == 0);
@@ -277,13 +293,13 @@ Adversarial adversarial(Placement placement, double distance, double jitter) {
         const glm::dvec3 target = unit(); // within a metre of the origin
         if (placement == Placement::FarCamera) {
             // Slide the camera along the side plane's normal until the plane passes through the target.
-            const glm::dvec3 normal(cam.getFrustumPlanes()[side]);
+            const glm::dvec3 normal(planesOf(cam)[side]);
             eye += normal * glm::dot(normal, target - eye);
             cam = cameraAt(eye);
         }
         const GPUCullParams p = paramsFor(cam, CULL_FLAG_FRUSTUM);
-        const glm::mat4& vp   = cam.getViewProjection();
-        const glm::dvec4 plane(cam.getFrustumPlanes()[side]);
+        const glm::mat4 vp   = viewProjectionOf(cam);
+        const glm::dvec4 plane(planesOf(cam)[side]);
         const glm::dvec3 n(plane);
 
         const glm::dvec3 a = unit(), b = glm::normalize(glm::cross(a, unit())), c = glm::cross(a, b);
@@ -430,7 +446,7 @@ TEST_CASE("cullSphereEval: reason equals cullSphere, margin sign and boundary be
     // Culled by distance while the frustum plane is borderline: the small frustum margin limits the margin.
     const Camera cam0 = makeCamera({0, 0, 0}, -90.0f, 0.0f);
     GPUCullParams two = paramsFor(cam0, CULL_FLAG_FRUSTUM | CULL_FLAG_DISTANCE, 100.0f, 0.0f);
-    const auto planes = cam0.getFrustumPlanes();
+    const auto planes = planesOf(cam0);
     // Centre on the left plane at depth 200 (distance fails clearly): frustum margin ~ r/(r+1) at best, make r tiny.
     glm::vec3 onLeft = glm::vec3(-200.0f * std::tan(glm::radians(30.0f)) * 16.0f / 9.0f, 0.0f, -200.0f);
     CHECK(std::fabs(planeDistance(planes[0], onLeft)) < 1e-3f);
@@ -444,7 +460,7 @@ TEST_CASE("cullSphere is conservative: a sphere that touches the frustum is visi
         const glm::vec3 pos(rng.range(-30, 30), rng.range(-10, 10), rng.range(-30, 30));
         const Camera cam = makeCamera(pos, rng.range(-180, 180), rng.range(-50, 50));
         const GPUCullParams p = paramsFor(cam, CULL_FLAG_FRUSTUM);
-        const auto planes     = cam.getFrustumPlanes();
+        const auto planes     = planesOf(cam);
         u32 tested = 0;
         for (int i = 0; i < 20000; ++i) {
             const glm::vec3 inside = pos + glm::vec3(rng.range(-30, 30), rng.range(-30, 30), rng.range(-30, 30));
@@ -474,9 +490,9 @@ TEST_CASE("cullSphere is conservative: a sphere that touches the frustum is visi
 
 TEST_CASE("makeCullParams fills the contract fields") {
     const Camera cam = makeCamera({1, 2, 3}, 10.0f, 5.0f);
-    const GPUCullParams p = makeCullParams(cam.getViewProjection(), cam.getProjection()[1][1], 1080, cam.getPosition(), cam.getFront(),
+    const GPUCullParams p = makeCullParams(viewProjectionOf(cam), cam.getProjection()[1][1], 1080, cam.getPosition(), cam.getFront(),
                                            kNear, CULL_FLAG_FRUSTUM | CULL_FLAG_SIZE, 250.0f, 2.5f, 2049);
-    const auto planes = cam.getFrustumPlanes();
+    const auto planes = planesOf(cam);
     for (int i = 0; i < 5; ++i)
         for (int k = 0; k < 4; ++k) CHECK(p.planes[i * 4 + k] == planes[i][k]);
     CHECK(p.cameraPosition[0] == 1.0f);

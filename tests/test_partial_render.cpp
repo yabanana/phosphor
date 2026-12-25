@@ -457,8 +457,7 @@ GPUMeshletCullParams rigParams(const TransparencyValidation& bench) {
     const glm::vec3 dir = glm::normalize(setup.target - setup.position);
     camera.setPosition(setup.position);
     camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));
-    camera.updateMatrices();
-    const glm::mat4 m = camera.getViewProjection();
+    const glm::mat4 m = camera.getProjection() * camera.getView();
     GPUMeshletCullParams p{};
     std::memcpy(p.viewProj, &m[0][0], sizeof(p.viewProj));
     return p;

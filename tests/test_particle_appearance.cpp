@@ -200,7 +200,6 @@ Camera viewFrom(const glm::vec3& position, const glm::vec3& target, float width,
     const glm::vec3 dir = glm::normalize(target - position);
     camera.setPosition(position);
     camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));
-    camera.updateMatrices();
     return camera;
 }
 

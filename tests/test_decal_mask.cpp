@@ -12,6 +12,7 @@
 #include "renderer/decal_scene.h"
 #include "renderer/f16_names.h"
 #include "renderer/gpu_scene.h"
+#include "renderer/history_registry.h"
 #include "renderer/scene_store.h"
 #include "rendergraph/render_graph.h"
 #include "scene/camera.h"
@@ -159,8 +160,7 @@ namespace {
 
 // 1000 random pixels of 1280x720 for `pose` count: the point eye + 3 ray projects to the pixel centre and the view-axis component of
 // the ray is 1.
-void checkRayBasis(Camera& camera, std::mt19937& rng, u32 pose) {
-    const glm::dmat4 vp = viewProjectionOf(camera);
+void checkRayBasis(const Camera& camera, const glm::dmat4& vp, std::mt19937& rng, u32 pose) {
     const DecalRayBasis basis = decalRayBasis(glm::inverse(vp), 1280, 720);
     const glm::dvec3 eye(camera.getPosition());
     const glm::dvec3 front(camera.getFront());
@@ -187,11 +187,12 @@ TEST_CASE("F16 37: decalRayBasis, pixel centres, view-axis component 1, with and
         Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f);
         const float y = glm::radians(yaw(rng)), p = glm::radians(pitch(rng));
         aim(camera, {position(rng), position(rng), position(rng)}, {std::cos(p) * std::cos(y), std::sin(p), std::cos(p) * std::sin(y)});
-        checkRayBasis(camera, rng, pose);
-        // The jitter of camera.cpp:117-119 (clip space, a sub-pixel offset): the basis is built from the jittered matrix.
-        camera.setJitter({0.37f / 640.0f, -0.21f / 360.0f});
-        camera.updateMatrices();
-        checkRayBasis(camera, rng, pose);
+        const glm::mat4 unjittered = camera.getProjection() * camera.getView();
+        checkRayBasis(camera, unjittered, rng, pose);
+        // The engine builds the basis from the matrix it draws with, displaced by a fraction of a pixel.
+        glm::mat4 jittered;
+        applyRasterJitter(&jittered[0][0], &unjittered[0][0], 0.37f, 0.21f, 1280, 720);
+        checkRayBasis(camera, jittered, rng, pose);
     }
 }
 

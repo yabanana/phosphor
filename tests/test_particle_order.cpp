@@ -58,7 +58,6 @@ std::array<float, 16> viewFrom(const glm::vec3& position, const glm::vec3& targe
     const glm::vec3 dir = glm::normalize(target - position);
     camera.setPosition(position);
     camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));
-    camera.updateMatrices();
     std::array<float, 16> view{};
     std::memcpy(view.data(), &camera.getView()[0][0], sizeof(float) * 16);
     return view;
