@@ -4,6 +4,8 @@ La memoria condivisa è già nel repository. Usa il documento che possiede il fa
 
 ## Riprendere una sessione
 
+Per una nuova chat segui il [passaggio di coordinamento](orchestrazione.md). Recupera i fatti dal ramo e dai log, inclusi i fallimenti successivi alla review. Un esito storico positivo non sana un’anomalia successiva. Distingui sempre ramo preparato, ramo integrato e commit accettato.
+
 Per i [ticket registrati](controlli.md) esegui `./phosphor quality audit --ticket ID`. Confronta SHA, prove mancanti e dipendenze con la mappa. Allinea il riepilogo solo se ne sei responsabile. Se manca il registro locale recupera il report conservato nel passaggio di consegne e distingui le prove storiche da quelle riproducibili.
 
 1. Recupera richiesta e limiti correnti. Verifica radice Git del worktree, ramo, HEAD, base, diff e ruolo. Una cartella chiamata `main` o un checkout più vecchio possono raccontare una fase diversa. Se leggi un’altra revisione usa `git show <ref>:<percorso>` e dichiara a quale versione appartiene il fatto.

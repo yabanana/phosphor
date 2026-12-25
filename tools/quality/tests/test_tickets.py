@@ -262,7 +262,7 @@ class Tickets(unittest.TestCase):
         for status in ("pending", "fail"):
             extra = dict(row["runs"][0], status=status)
             ledger.write_text(json.dumps(dict(row, runs=[extra, *row["runs"]])))
-            self.assertIn("self-test", self.q("audit", status=2)["missing"])
+            self.assertIn("self-test", str(self.q("audit", status=2)["missing"]))
 
     def test_skipped_or_empty_runs_do_not_verify_a_commit(self):
         self.spec["scope"] = ["tools/"]
@@ -288,27 +288,79 @@ class Tickets(unittest.TestCase):
         self.assertEqual(report["metrics"]["reported_limits"], ["28a"])
         self.assertEqual(report["metrics"]["unstructured"], 1)
         self.start(status=2)
-        self.spec["criteria"] = {"rf.case": dict(stage="ready", unit="errors", op="==", threshold=0),
-                                 "RF-1": dict(stage="close", unit="pixels", op="==", threshold=1)}
+        self.spec["criteria"] = {"rf.case": dict(stage="ready", unit="errors", op="==", threshold=0,
+                                                kind="max", cases=["a"], field="errors"),
+                                 "RF-1": dict(stage="close", unit="pixels", op="==", threshold=1,
+                                              kind="pixels", cases=["a"])}
         self.start(status=2)
         self.spec["criteria"]["RF-1"]["threshold"] = 0
         self.start()
         self.change()
         self.checkpoint()
-        log = self.slot / ".git/facts"
-        log.write_text("RF case: 0 errors, 1 for the negative control")
-        facts = dict(commit=self.head, unit="errors", actual=0, control=1, command="check", log=str(log),
-                     sha256=sha256(log.read_bytes()).hexdigest())
-        args = ["ready", "--note", "controlled", "--evidence", ".git/evidence"]
-        for wrong in (dict(actual=1), dict(actual=True), dict(commit=self.base), dict(control=0), dict(unit="bytes")):
-            self.write(".git/evidence", json.dumps({"rf.case": dict(facts, **wrong)}))
+        args = ["measure", "--head", self.head, "--criterion", "rf.case",
+                "--actual", ".git/actual", "--control", ".git/control"]
+        record = dict(commit=self.head, criterion="rf.case", command="check", role="actual", cases={"a": "baseline.json"})
+        self.write(".git/baseline.json", '{"errors":0}')
+        self.write(".git/negative.json", '{"errors":1}')
+        self.write(".git/control", json.dumps(dict(record, role="control", cases={"a": "negative.json"})))
+        for wrong in (dict(actual=0), dict(cases={"a": 0}), dict(commit=self.base), dict(cases={}), dict(role="control")):
+            self.write(".git/actual", json.dumps(dict(record, **wrong)))
             self.q(*args, status=2)
-        self.write(".git/evidence", json.dumps({"rf.case": facts}))
-        self.q(*args)
+        self.write(".git/actual", json.dumps(record))
+        self.assertEqual(self.q(*args)["metrics"]["control"], 1)
+        self.q("ready", "--note", "controlled")
         self.approve()
         self.coordinator()
         self.integrate()
         self.q("close", "--handoff", "missing RF-1", "--residual", "none", cwd=self.coord, status=2)
+
+    def test_external_failure_blocks_previously_reviewed_head(self):
+        self.ready()
+        self.approve()
+        self.coordinator()
+        self.gate(cwd=self.coord)
+        self.write(".git/witness", "first mismatch")
+        args = ["incident", "--head", self.head, "--reason", "counterexample", "--artifact", ".git/witness"]
+        result = self.q(*args, status=1)
+        self.write(".git/witness", "rerun")
+        saved = next(iter(result["incident"]["outputs"]))
+        self.assertEqual(Path(saved).read_text(), "first mismatch")
+        self.gate(cwd=self.coord, status=2)
+        self.assertEqual(self.q("audit", status=2)["stage"], "BLOCKED")
+
+    def test_interruption_can_only_be_recovered_as_incomplete(self):
+        self.start()
+        self.change()
+        self.coordinator()
+        ledger = self.slot / ".git/phosphor-quality/v1/t1.json"
+        row = json.loads(ledger.read_text())
+        row["runs"].append(dict(status="pending", commit=self.head, check="self-test"))
+        ledger.write_text(json.dumps(row))
+        args = ["recover", "--head", self.head, "--reason", "job stopped", "--check", "self-test"]
+        kwargs = dict(cwd=self.coord, env=dict(PHOSPHOR_ROLE="coordinator"))
+        self.q(*args, status=2, **kwargs)
+        args.append("--legacy-confirm-stopped")
+        import fcntl
+        with ledger.with_suffix(".running").open("a") as live:
+            fcntl.flock(live, fcntl.LOCK_EX)
+            self.q(*args, status=2, **kwargs)
+        self.assertEqual(self.q(*args, **kwargs)["runs"][-1]["status"], "incomplete")
+        self.q("checkpoint", "--ack", self.ack, "--witness", "no evidence", status=2)
+
+    def test_missing_merge_ticket_blocks_preflight(self):
+        self.start()
+        self.change()
+        self.git("checkout", "-qb", "side")
+        self.change("((1))")
+        side = self.head
+        self.git("checkout", "-q", "-")
+        self.git("merge", "-q", "--no-ff", "-m", "unregistered", side)
+        self.head = self.git("rev-parse", "HEAD")
+        self.checkpoint()
+        self.q("ready", "--note", "unattributed side parent")
+        self.approve()
+        self.coordinator()
+        self.assertIn("unattributed merge parent", self.gate(cwd=self.coord, status=2)["reason"])
 
     def test_open_dependency_blocks_integration(self):
         self.start()

@@ -8,6 +8,8 @@ import re
 
 
 def add_arguments(parser):
+    parser.add_argument("--ticket", help="journal a failed comparison and preserve the first failing pair")
+    parser.add_argument("--head", help="exact candidate commit, required with --ticket")
     for side in ("before", "after"):
         parser.add_argument("--" + side, type=Path, required=True,
                             help="BenchReport JSON, PNG or directory with report.json, record.json and/or PNGs")
@@ -355,6 +357,7 @@ def _images(left, right, tolerance, result):
     metrics = result["metrics"]
     for name in sorted(left):
         p, q = left[name], right[name]
+        result["_pair"] = {"reference": str(p), "candidate": str(q)}
         result["source"] = str(q)
         old, new = _sidecar(p, result["before"]), _sidecar(q, result["after"])
         if old != new:
@@ -372,6 +375,9 @@ def _images(left, right, tolerance, result):
 
 
 def run(args):
+    ticket = getattr(args, "ticket", None)
+    if bool(ticket) != bool(getattr(args, "head", None)):
+        raise ValueError("Use --ticket and --head together")
     result = dict(status="pass", scope="recorded checks and pixels only, performance not assessed",
                   performance="not_assessed", findings=[], fields={},
                   before={"path": str(args.before)}, after={"path": str(args.after)},
@@ -385,5 +391,22 @@ def run(args):
                                        line=getattr(error, "lineno", 1) or 1, severity="error", message=str(error)))
     for side in ("before", "after"):
         result[side].pop("protocol", None)  # Keep raw command lines and environment variables private.
+    pair = result.pop("_pair", {})
+    if ticket and result["status"] != "pass":
+        import tickets
+        files = {k: Path(p) for k, p in pair.items()}
+        for side in ("before", "after"):
+            path = getattr(args, side)
+            if path.is_file():
+                files[side] = path
+            if not path.is_dir() and path.name not in ("report.json", "record.json"):
+                continue
+            for name in ("record.json", "report.json", "log.txt"):
+                item = path / name if path.is_dir() else path.parent / name
+                if item.is_file() and not item.is_symlink():
+                    files[side + "-" + name] = item
+        with tickets.locked(ticket) as row:
+            tickets.incident(row, args.head, result["findings"][0]["message"], files)
+            result["incident"] = row["incidents"][-1]
     del result["source"]
     return result

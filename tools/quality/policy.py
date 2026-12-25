@@ -46,7 +46,8 @@ def valid_suite(name):
 def contract(path):
     spec = json.loads(path.read_text(), object_pairs_hook=object_fields)
     required = {"owner", "goal", "invariant", "scope", "cpu", "depends_on"}
-    allowed = required | {"gpu", "gpu_na", "controls", "controls_na", "max_delta", "plan_ticket", "criteria"}
+    allowed = required | {"gpu", "gpu_na", "controls", "controls_na", "max_delta", "plan_ticket", "criteria",
+                          "members", "repairs", "state_model", "min_cases"}
     require(isinstance(spec, dict) and required <= spec.keys() <= allowed, "Missing or unknown contract fields")
     for field in ("owner", "goal", "invariant"):
         require(text(spec[field]), f"Expected nonempty {field}")
@@ -58,6 +59,9 @@ def contract(path):
         else:
             require(text(spec.get(field + "_na")), f"Name required {field} or justify {field}_na")
     require(spec["cpu"] and all(map(valid_suite, spec["cpu"])), f"Expected CPU suites from {CPU}")
+    counts = spec.get("min_cases", {})
+    require(isinstance(counts, dict) and counts.keys() <= set(spec["cpu"])
+            and all(type(n) is int and n >= 1 for n in counts.values()), "Freeze positive CPU case minima")
     require(set(spec.get("gpu", [])) <= set(integrations.GPU), "Unknown device check")
     require(spec["scope"] and all(not p.startswith(("/", "-")) and ".." not in Path(p).parts
             and str(Path(p)) == p.removesuffix("/") and p != "." for p in spec["scope"]),
@@ -73,6 +77,12 @@ def brief(spec, base):
              *(str(p) for p in sorted(Path("runbooks").glob("*.md"))),
              *(f".agents/skills/{name}/SKILL.md" for name in SKILLS)]
     files = {path: sha256(Path(path).read_bytes()).hexdigest() for path in paths}
+    driver = Path(__file__).resolve().parents[2]
+    if driver != Path.cwd():
+        sources = ["AGENTS.md", "CLAUDE.md", "engineering-style.md",
+                   *(str(p.relative_to(driver)) for p in (driver / "runbooks").glob("*.md")),
+                   *(f".agents/skills/{name}/SKILL.md" for name in SKILLS)]
+        files.update({"driver/" + p: digest(driver / p) for p in sources})
     payload = json.dumps([spec, base, files], sort_keys=True).encode()
     return dict(sha256=sha256(payload).hexdigest(), files=files)
 
@@ -114,7 +124,8 @@ def test_count(tool, steps):
         pattern = r"Ran (\d+) tests? in"
     else:
         pattern = r"100% tests passed, 0 tests failed out of (\d+)"
-    output = "\n".join(step["log"] for step in steps)
+    output = "\n".join(Path(step["log_path"]).read_text(errors="replace") if step.get("log_path")
+                       else step["log"] for step in steps)
     counts = re.findall(pattern, output)
     require(counts and int(counts[-1]) > 0, "No positive test count")
     require(not re.search(r"(?i)\*{3}skipped|not run|OK \(skipped=|unexpected success", output),

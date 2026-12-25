@@ -21,6 +21,8 @@ Usa [la CLI](../../../runbooks/qualita.md) sul percorso concreto. `architecture`
 
 ## Proprietà e durata
 
+Per una rappresentazione più piccola cerca l’evento che la smentisce tra due frame, dopo un reset e con una richiesta rifiutata. Conta anche lavoro aggiunto, memoria e controlli spostati sul chiamante nel [documento di progetto](../../../runbooks/controlli.md#stato-e-chiamanti).
+
 Indica proprietario, durata e invalidazione di ogni `span`, riferimento, puntatore e callback. Una vista presa da un vettore può scadere a crescita o riordino. Una lambda che cattura `this` merita una verifica di copia, spostamento e distruzione del proprietario. Usa valori e RAII quando bastano. Per lavoro asincrono dimostra anche chi garantisce completamento e rilascio dopo cancellazione o errore.
 
 Costruisci i dati temporanei e validali prima di pubblicare stato coordinato. Se la pubblicazione può restare parziale specifica quali effetti sono osservabili e come si riprova. Controlla range prima di moltiplicazioni, narrowing e offset in byte. Prova zero, ultimo valore valido, primo fuori limite e input non finiti dove pertinenti.

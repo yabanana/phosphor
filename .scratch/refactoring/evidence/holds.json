@@ -1,0 +1,12 @@
+{
+  "aec3e34a5caaa791ed41f68cd54fe29dd45b4a85": {
+    "wave15.materials": {
+      "reason": "Pause 2026-12-25, HANDOFF section 3. Nine of 359 material scenarios differ. Reconcile all 359 against the parent.",
+      "cases_sha256": "1a6b56c7495505e032b4b99f82869edbc6dea4ff10422b1a8b2bdb77953bac4c"
+    },
+    "wave15.alpha-poison": "Pause 2026-12-25, HANDOFF section 3. Archive reload returned zero expected probe pixels. Distinguish probe failure from product failure."
+  },
+  "fe1a23758bd4064c7083b24caf4773029d96f926": {
+    "lighting-3.parity": "Pause 2026-12-25, HANDOFF section 4. The device evidence contradicts the CPU-only parity claim. Locate the first divergent revision."
+  }
+}

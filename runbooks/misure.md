@@ -4,6 +4,8 @@ Scegli la misura che può decidere fra due soluzioni allo stesso problema. Conse
 
 ## Confronto mirato
 
+Conserva una serie per caso e separa riferimento, candidata e controllo negativo. Distingui righe rimosse per ritiro di funzionalità, trasformazioni tabellari e riduzioni a parità di comportamento. Prima di attribuire il guadagno al modulo, ricalcola il totale senza le due modifiche maggiori e includi i costi introdotti sui chiamanti.
+
 Nei [ticket](controlli.md) conserva il primo commit verde nella storia della candidata. Confronta `baseline`, `first.report` e `candidate.report`, inclusi `impacted` e gli aumenti locali. Fissa prima unità e soglia dei costi che contano. Un totale stabile può nascondere la crescita della funzione che il client deve capire.
 
 Per un intervento sostanziale fotografa la base, la prima versione che supera la prova pertinente e il diff finale dopo la review. Identifica ciascuna con SHA e modifiche locali, file nuovi inclusi. Se un punto manca, dichiaralo. Per nuova funzionalità confronta anche la soluzione minima funzionante con quella finale. Per una review di una sola versione riporta il perimetro assoluto.

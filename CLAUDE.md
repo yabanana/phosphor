@@ -2,6 +2,10 @@
 
 @AGENTS.md
 
+Only the designated top-level Claude coordinator may [consult Codex](runbooks/orchestrazione.md).
+Writers, reviewers, workflow agents and Codex itself must never relay a request.
+Pass the question to the coordinator. A pause applies to all lanes until explicitly lifted.
+
 For a critical change, state the observable contract, justify the smallest
 sufficient state and check the invariant against a counterexample. Use
 [proofs and state minimization](runbooks/dimostrazioni.md) for precise scope.

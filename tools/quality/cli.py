@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -34,6 +35,7 @@ def positive(text):
 
 def parser():
     main = argparse.ArgumentParser(prog="./phosphor quality", description=__doc__, allow_abbrev=False)
+    main.add_argument("--at", type=Path, help="apply this CLI to another worktree of the same Git repository")
     commands = main.add_subparsers(dest="command", required=True)
 
     def command(name, help_text):
@@ -60,6 +62,8 @@ def parser():
     import mutation
     import identity
     import writer_guard
+    import advisor
+    advisor.add_arguments(command("consult", "plan or request a bounded read-only Codex consultation"))
     identity.add_arguments(command("identity", "audit a refactor manifest and archived captures offline"))
     writer_guard.add_arguments(command("writer", "plan a guarded writer build or inspect its cache and link graph"))
     command("doctor", "check tool discovery and available project drivers")
@@ -140,6 +144,9 @@ def scan(args):
 
 
 def dispatch(args):
+    if args.command == "consult":
+        import advisor
+        return advisor.run(args)
     if args.command in tickets.COMMANDS or args.command == "review" and args.ticket:
         return tickets.run(args, scan)
     if args.command == "review" and any((args.reviewer, args.axis, args.verdict, args.note)):
@@ -252,8 +259,25 @@ def display(result, limit):
         show_findings(result["findings"], limit)
     if result.get("artifacts"):
         print("Artifacts:", result["artifacts"])
+    if result.get("advice"):
+        print(result["advice"])
     if result.get("scope") == "static":
         print("Static checks only. Warnings require review. No CPU, image or device acceptance.")
+
+
+def select_worktree(args):
+    if not args.at:
+        return
+    if args.command == "consult" or tickets.is_writer():
+        raise ValueError("Consultations and writer sessions stay in their own checkout")
+    root = args.at.resolve(strict=True)
+    trees = snapshot.git("worktree", "list", "--porcelain", "-z").split(b"\0")
+    if not args.at.is_absolute() or b"worktree " + os.fsencode(root) not in trees:
+        raise ValueError("Use the absolute root of a registered worktree from this repository")
+    common = tickets.directory()
+    os.chdir(root)
+    if common != tickets.directory():
+        raise ValueError("Worktree repository changed")
 
 
 def main():
@@ -263,6 +287,7 @@ def main():
         print(f"{e}. Install tools/quality/requirements.txt or use uv.", file=sys.stderr)
         return 2
     try:
+        select_worktree(args)
         if args.output and (args.output.exists() or args.output.is_symlink()):
             raise ValueError(f"Output already exists: {args.output}")
         result = dispatch(args)

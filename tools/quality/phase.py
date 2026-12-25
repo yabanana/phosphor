@@ -1,17 +1,15 @@
 """Read the existing refactor plan as data. Never execute a driver from a revision."""
 from collections import Counter
 import json
-import math
-import operator
 from pathlib import Path
 import re
 
 import policy
+import observations
 from policy import require, text
 import snapshot
 
 ROOT = ".scratch/refactoring/"
-OPS = {"==": operator.eq, "<=": operator.le, ">=": operator.ge}
 
 
 def documents(sha):
@@ -77,18 +75,12 @@ def audit(ref):
                 unstructured=prose, reported_limits=limits)
 
 
-def number(n):
-    return type(n) is int or type(n) is float and math.isfinite(n)
-
-
 def freeze(spec, sha, name, dependencies):
     """Keep the original natural-language requirements beside the operational thresholds."""
     entries = spec.get("criteria", {})
     require(isinstance(entries, dict), "Expected criteria keyed by id")
     for key, rule in entries.items():
-        require(text(key) and isinstance(rule, dict) and rule.keys() == {"stage", "unit", "op", "threshold"}
-                and rule["stage"] in ("ready", "close") and text(rule["unit"]) and rule["op"] in tuple(OPS)
-                and number(rule["threshold"]), f"Invalid numeric criterion {key}")
+        observations.schema(key, rule)
     tickets, prose, _ = read_plan(sha)
     reserved = tickets.keys() | {Path(p).name.partition("-")[0] for p in prose}
     require(name not in reserved or spec.get("plan_ticket", name) == name, "Cannot substitute the assigned ticket")
@@ -112,25 +104,3 @@ def freeze(spec, sha, name, dependencies):
     if "gpu-window" in item["needs"]:
         require(spec.get("gpu"), "The phase requires a device window")
     spec["plan"] = item
-
-
-def evidence(spec, stage, sha, path):
-    """Verify declared measurements against frozen thresholds and keep their raw logs addressable."""
-    rules = {k: v for k, v in spec.get("criteria", {}).items() if v["stage"] == stage}
-    if not rules and not path:
-        return {}
-    require(path and rules, f"Use --evidence only for the required {stage} criteria: {sorted(rules)}")
-    records = json.loads(path.read_text(), object_pairs_hook=policy.object_fields)
-    require(isinstance(records, dict) and records.keys() == rules.keys(), f"Expected exactly {sorted(rules)}")
-    for name, rule in rules.items():
-        record = records[name]
-        require(isinstance(record, dict) and record.get("commit") == sha and record.get("unit") == rule["unit"]
-                and number(record.get("actual")) and number(record.get("control")) and text(record.get("command"))
-                and text(record.get("log")) and Path(record["log"]).is_absolute(), f"Missing or mismatched evidence for {name}")
-        meets = OPS[rule["op"]]
-        require(meets(record["actual"], rule["threshold"]) and not meets(record["control"], rule["threshold"]),
-                f"Unmet threshold or ineffective negative control for {name}")
-        log = Path(record["log"])
-        require(log.stat().st_size and not log.is_symlink() and policy.digest(log) == record.get("sha256"),
-                f"Raw evidence mismatch for {name}")
-    return records
