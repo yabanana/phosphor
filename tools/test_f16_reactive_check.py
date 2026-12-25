@@ -33,6 +33,7 @@ import numpy as np  # noqa: E402
 import f16_check  # noqa: E402
 import f16_particles_reference as ref  # noqa: E402
 import f16_reactive_check as check  # noqa: E402
+import gpu_lock  # noqa: E402
 
 # --- the commands of the brief (item 1), typed ------------------------------------------------------------------------------------------
 TEMPORAL = ("--rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler temporal")
@@ -232,7 +233,7 @@ class Base(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             stack.enter_context(contextlib.redirect_stdout(out))
             stack.enter_context(contextlib.redirect_stderr(err))
-            stack.enter_context(mock.patch.object(check.gpu_lock, "running_gpu_processes", return_value=list(busy)))
+            stack.enter_context(mock.patch.object(gpu_lock, "running_gpu_processes", return_value=list(busy)))
             if small:
                 stack.enter_context(mock.patch.object(check, "WIDTH", width))
                 stack.enter_context(mock.patch.object(check, "HEIGHT", height))
