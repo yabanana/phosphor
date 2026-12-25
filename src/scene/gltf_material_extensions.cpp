@@ -157,7 +157,7 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
     MaterialSourceInfo& info = out.info;
     info.name = material.name;
 
-    // --- core (the same slot order the loader always used) -----------------
+    // --- core ----------------------------------------------------------------
     const auto& pbr = material.pbrMetallicRoughness;
     BaseMaterial& b = d.base;
     for (size_t i = 0; i < 4 && i < pbr.baseColorFactor.size(); ++i)

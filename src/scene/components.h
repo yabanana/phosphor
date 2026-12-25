@@ -90,13 +90,10 @@ struct MaterialComponent {
     u32   emissiveTexIndex        = ~0u;
     glm::vec3 emissiveFactor{0.0f};
     float alphaCutoff = 0.0f;              // opaque by default; MASK materials opt in
-    bool  blend       = false;             // glTF alphaMode BLEND: composited by the Transparency pass (F16)
+    bool  blend       = false;             // glTF alphaMode BLEND: composited by the Transparency pass
     bool  doubleSided            = false; // glTF doubleSided: no back-face culling, two-sided lighting
-    // F15.1: extension data (every F15 feature block) as a
-    // reference to a material description; only its feature blocks are read, the
-    // fields above stay the base model.  Null = no features.  An edit swaps the
-    // pointer through ECS modify access and reaches the GPU through SceneStore
-    // extension deltas.
+    // Only the feature blocks of the description are read; the fields above stay
+    // the base model.  Null = no features.  An edit points to another description.
     MaterialDescriptionPtr extension;
 };
 
@@ -115,7 +112,7 @@ struct LightComponent {
     float     outerConeAngle = 0.7854f;   // ~45 degrees
 };
 
-// F16.3 (ticket 30): a particle emitter.  The authored parameters of GPUEmitter plus the spawn `rate`; the emitter
+// A particle emitter.  The authored parameters of GPUEmitter plus the spawn `rate`; the emitter
 // frame (origin, orientation, mirroring) is the entity's TransformComponent::local, local +Z being the emission
 // axis.  renderer/emitter_table.h turns the components into the emitter table (stable slots and generations).
 struct ParticleEmitterComponent {
@@ -142,7 +139,7 @@ struct ParticleEmitterComponent {
     u32       flags = 0;                          // EMITTER_FLAG_ADDITIVE | COLLIDE_DEPTH | LIT (VALID is set by the table)
 };
 
-// F16.4 (ticket 36): a projected decal.  The box is the entity's TransformComponent::local applied to the unit cube
+// A projected decal.  The box is the entity's TransformComponent::local applied to the unit cube
 // [-0.5, 0.5]^3; the decal projects along its local Z and uv = decal.xy + 0.5.  Texture indices are bindless (~0u = none).
 // `channels` holds the DECAL_CHANNEL_* bits of renderer/gpu_types.h (base colour 1, normal 2, roughness 4, metallic 8,
 // occlusion 16, emission 32).  With `attachedTo` set, the decal's TransformComponent is LOCAL to that instance (the

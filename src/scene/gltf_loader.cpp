@@ -282,8 +282,6 @@ std::optional<GltfImport::Drawable> GltfImport::processPrimitive(const tinygltf:
         return std::nullopt;
     }
 
-    // Read the primitive into local streams (indices local to it), fill
-    // what glTF allows to omit, then append to the mesh.
     MeshData geom;
 
     // Positions (required)

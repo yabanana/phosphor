@@ -29,7 +29,7 @@ namespace ProceduralMeshes {
     // UV sphere centered at origin.
     MeshData generateSphere(float radius, u32 slices, u32 stacks);
 
-    // F15.3 (ticket 11): the UV sphere of generateSphere with a "combed" tangent field instead of the longitude
+    // The UV sphere of generateSphere with a "combed" tangent field instead of the longitude
     // one: the tangent of every vertex is the world direction `comb` projected onto its tangent plane (unit length,
     // exactly perpendicular to the normal), `handedness` is stored in w (the engine's UV sphere uses -1: B = cross(N, T) * w).
     // The field has its poles where the normal is +-comb; there (no projection left) the tangent is any unit
