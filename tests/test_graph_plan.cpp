@@ -372,17 +372,21 @@ TEST_CASE("graph optimiser: the search weighs the bytes of a render group agains
             };
             pass("big 1", [&](PassBuilder& b) {
                 big = b.writeColor(b.createTexture("big", {Format::RGBA8Unorm, 1024, height}), 0, LoadIntent::Clear);
-                b.readColor(big, 0);
+                if (!contentsKept) b.readColor(big, 0);
                 bigFlag = flag(b);
             });
+            const auto small = [](PassBuilder& b, u32 size, u32 slot) {
+                b.writeColor(b.createTexture("small", {Format::RGBA8Unorm, size, size}), slot, LoadIntent::Clear);
+            };
             for (const u32 size : {32u, 64u}) {
-                const TextureDesc desc{Format::RGBA8Unorm, size, size};
                 pass("small 1 " + std::to_string(size), [&](PassBuilder& b) {
-                    b.writeColor(b.createTexture("small", desc), 0, LoadIntent::Clear);
+                    small(b, size, 0);
                     smallFlags.push_back(flag(b));
                 });
+            }
+            for (const u32 size : {32u, 64u}) {
                 pass("small 2 " + std::to_string(size), [&](PassBuilder& b) {
-                    b.writeColor(b.createTexture("small", desc), 1, LoadIntent::Clear);
+                    small(b, size, 1);
                     b.read(bigFlag, Usage::ShaderRead, StageVertex);
                 });
             }
@@ -398,6 +402,7 @@ TEST_CASE("graph optimiser: the search weighs the bytes of a render group agains
         o.annealIterations = 0; // the exact search alone
         const OptimizeResult r = optimize("t", build, o);
         REQUIRE_MESSAGE(r.ok, r.error);
+        CHECK(r.baseline.renderPasses == 6); // neither side: the answer comes from the search
         REQUIRE(r.plan.order.size() == 6);
         const auto first = std::ranges::find(r.plan.order, "big 1");
         REQUIRE(first < r.plan.order.end() - 1);
