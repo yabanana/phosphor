@@ -12,7 +12,7 @@ namespace phosphor {
 // Which residency set an allocation belongs to.
 enum class ResidencyClass : u8 {
     Static,    // engine lifetime: upload rings, tables, render targets
-    Streaming, // level content: geometry and material textures (F22 streams these)
+    Streaming, // level content: geometry and material textures
     COUNT
 };
 
@@ -21,7 +21,7 @@ enum class ResidencyClass : u8 {
 // not make resources resident on their own).
 //
 // One set per ResidencyClass, all attached to the MTL4 queue (well below the
-// limit of 32 sets per queue, S-MEM-5).  add()/remove() only record changes;
+// limit of 32 sets per queue, S-MEM-5).  add()/release() only record changes;
 // commit() -- called by MetalContext right before each command-buffer commit
 // -- commits the sets that changed, so a frame costs at most one commit per
 // set and none when nothing changed.  Heaps count as one allocation each.
@@ -43,8 +43,8 @@ public:
     ResidencyManager& operator=(const ResidencyManager&) = delete;
 
     void add(const MTL::Allocation* allocation, ResidencyClass cls);
-    /// Remove from whichever set holds it, if any does.
-    void remove(const NS::Object* object);
+    /// Release an object that no frame uses any more, after it leaves the set that holds it, if any does.
+    void release(NS::Object* object);
     /// Commit the sets with pending changes.
     void commit();
 

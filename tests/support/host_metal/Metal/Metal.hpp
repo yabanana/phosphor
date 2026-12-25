@@ -26,7 +26,6 @@ inline std::unordered_map<const void*, unsigned> resident;        // ordinals of
 inline bool failHeaps = false, failPlaced = false, failStandalone = false;
 inline std::function<void(unsigned)> beforeFree = [](unsigned) {}; // the ordinal of an allocation about to disappear
 inline std::function<std::uint64_t()> clock = [] { return std::uint64_t{0}; }; // of each timestamp; 0: the GPU drops it
-inline std::uint64_t workingSet = std::uint64_t{64} << 30;
 
 template <class... Args>
 void record(const char* format, Args... args) {
@@ -138,7 +137,6 @@ struct Allocation : NS::Object {
         name = s->text;
         host_metal::record("#%u labelled %s", id, name.c_str());
     }
-    [[nodiscard]] NS::String* label() const { return NS::String::string(name.c_str(), NS::UTF8StringEncoding); }
     std::string name;
 };
 struct Resource : Allocation {
@@ -396,7 +394,7 @@ inline namespace host {
 struct Device : NS::Class<Device> {
     [[nodiscard]] NS::String* name() const { return NS::String::string("Host GPU", NS::UTF8StringEncoding); }
     [[nodiscard]] bool supportsFamily(GPUFamily) const { return true; }
-    [[nodiscard]] std::uint64_t recommendedMaxWorkingSetSize() const { return host_metal::workingSet; }
+    [[nodiscard]] std::uint64_t recommendedMaxWorkingSetSize() const { return std::uint64_t{64} << 30; }
     [[nodiscard]] std::uint64_t queryTimestampFrequency() const { return 1'000'000; } // a tick is a microsecond
 
     SizeAndAlign heapBufferSizeAndAlign(NS::UInteger length, ResourceOptions) const { return bufferFootprint(length); }

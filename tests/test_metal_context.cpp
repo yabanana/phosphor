@@ -54,7 +54,7 @@ struct Rig {
     }
     [[nodiscard]] u64 usedInHeaps() const {
         std::vector<GpuMemory::HeapStats> heaps;
-        const_cast<MetalContext&>(context).memory().heapStats(heaps);
+        memory.heapStats(heaps);
         u64 used = 0;
         for (const auto& h : heaps) used += h.tlsf.usedBytes;
         return used;
@@ -174,14 +174,14 @@ TEST_CASE("GpuMemory: heaps are resident as one allocation, an owner's heap is c
     taken();
     const u64 made = rig.memory.allocationCount();
     const std::string frame = " (frame " + std::to_string(rig.context.frameIndex()) + "): ";
-    MTL::Heap* heap = rig.memory.newPlacementHeap(4096, Category::Transient, "Owned");
+    MTL::Heap* heap = rig.memory.newPlacementHeap(4096, "Owned");
     REQUIRE(heap);
     const unsigned owned = heap->id;
     auto lines = taken();
     CHECK(storyOf(lines, owned) == "is a heap of 4096 bytes. labelled Owned. resident. ");
     CHECK(lines.back() == "info GPU allocation " + std::to_string(made + 1) + frame + "Transient heap 'Owned' 4096 bytes");
     CHECK(rig.memory.stats(Category::Transient).bytes == 4096);
-    rig.memory.releaseHeap(heap, Category::Transient);
+    rig.memory.releaseHeap(heap);
     CHECK(rig.memory.stats(Category::Transient).bytes == 0);
     CHECK(rig.memory.stats(Category::Transient).count == 0);
 
@@ -204,6 +204,45 @@ TEST_CASE("GpuMemory: heaps are resident as one allocation, an owner's heap is c
     rig.context.collectGarbage();
     CHECK(rig.memory.trimEmptyHeaps(false) == rig.context.budget().heapPageSize());
     CHECK(storyOf(taken(), owned + 1) == "evicted. freed. ");
+}
+
+TEST_CASE("GpuMemory: level content and engine data have residency sets and spare heaps of their own") {
+    Rig rig;
+    const auto entries = [&](ResidencyClass c) { return rig.context.residency().stats(c).allocations; };
+    for (u32 c = 0; c < MEMORY_CATEGORY_COUNT; ++c) {
+        const auto category = Category(c);
+        CAPTURE(memoryCategoryInfo(category).name);
+        const bool level = category == Category::Geometry || category == Category::Textures || category == Category::Scene ||
+                           category == Category::RayTracing;
+        const auto own = level ? ResidencyClass::Streaming : ResidencyClass::Static;
+        const auto other = level ? ResidencyClass::Static : ResidencyClass::Streaming;
+        // A page of the class exists before the entries are counted.
+        MTL::Buffer* placed = rig.memory.newBuffer(1000, MTL::ResourceStorageModePrivate, category, "Placed");
+        const u32 before = entries(own), others = entries(other);
+        MTL::Buffer* standalone = rig.memory.newBuffer(LARGE, MTL::ResourceStorageModePrivate, category, "Standalone");
+        MTL::Texture* target =
+            rig.memory.newTexture(textureOf(64, MTL::StorageModePrivate, MTL::TextureUsageRenderTarget), category, "Attachment");
+        CHECK(entries(own) == before + 2);
+        CHECK(entries(other) == others);
+        for (MTL::Resource* r : {static_cast<MTL::Resource*>(placed), static_cast<MTL::Resource*>(standalone), static_cast<MTL::Resource*>(target)})
+            rig.memory.release(r, category);
+    }
+    rig.context.collectGarbage();
+    rig.memory.trimEmptyHeaps(false);
+
+    // Two buffers that no page holds together: at least one page of each class is empty at the end.
+    const u64 page = rig.context.budget().heapPageSize();
+    for (const Category category : {Category::Geometry, Category::Other}) {
+        MTL::Buffer* first = rig.memory.newBuffer(page * 5 / 8, MTL::ResourceStorageModePrivate, category, "First");
+        MTL::Buffer* second = rig.memory.newBuffer(page * 5 / 8, MTL::ResourceStorageModePrivate, category, "Second");
+        REQUIRE((first->heap && second->heap && first->heap != second->heap));
+        rig.memory.release(first, category);
+        rig.memory.release(second, category);
+    }
+    rig.context.collectGarbage();
+    taken();
+    rig.memory.trimEmptyHeaps();
+    CHECK(countOf(taken(), " volatile") == 2); // one spare page of each class
 }
 
 TEST_CASE("GpuMemory: a creation that fails costs nothing") {
@@ -235,7 +274,7 @@ TEST_CASE("GpuMemory: a creation that fails costs nothing") {
     host_metal::failHeaps = true;
     MTL::Buffer* b = rig.memory.newBuffer(1000, MTL::ResourceStorageModePrivate, Category::Geometry, "B");
     REQUIRE(b);
-    CHECK(rig.memory.newPlacementHeap(4096, Category::Transient, "Owned") == nullptr);
+    CHECK(rig.memory.newPlacementHeap(4096, "Owned") == nullptr);
     CHECK(countOf(taken(), "error GpuMemory: failed to create a") == 2);
     host_metal::failHeaps = false;
     rig.memory.release(b, Category::Geometry);
@@ -251,7 +290,7 @@ TEST_CASE("GpuMemory: a category that crosses a level of its budget warns once, 
         const u64 limit = rig.context.budget().limit(Category::Transient);
         const auto grow = [&](u32 percent) -> NS::Object* {
             const u64 bytes = limit / 100 * percent;
-            if (heaps) return rig.memory.newPlacementHeap(bytes, Category::Transient, "Heap");
+            if (heaps) return rig.memory.newPlacementHeap(bytes, "Heap");
             return rig.memory.newBuffer(bytes, MTL::ResourceStorageModePrivate, Category::Transient, "Buffer");
         };
         const auto warned = [] { // the levels, in order
@@ -270,12 +309,12 @@ TEST_CASE("GpuMemory: a category that crosses a level of its budget warns once, 
         for (u32 again = 0; again < 2; ++again) {
             NS::Object* last = grow(10); // 105 %
             CHECK(warned() == "(over budget)");
-            if (heaps) rig.memory.releaseHeap(static_cast<MTL::Heap*>(last), Category::Transient);
+            if (heaps) rig.memory.releaseHeap(static_cast<MTL::Heap*>(last));
             else rig.memory.release(static_cast<MTL::Buffer*>(last), Category::Transient);
             CHECK(warned() == "");
         }
         for (NS::Object* o : held) {
-            if (heaps) rig.memory.releaseHeap(static_cast<MTL::Heap*>(o), Category::Transient);
+            if (heaps) rig.memory.releaseHeap(static_cast<MTL::Heap*>(o));
             else rig.memory.release(static_cast<MTL::Buffer*>(o), Category::Transient);
         }
     }
@@ -397,13 +436,19 @@ TEST_CASE("MetalContext: a released object first leaves the residency set, if it
     taken();
     rig.context.deferRelease(plain);
     rig.context.deferRelease(sampled);
-    rig.context.deferRelease(new MTL::Library);
-    const int objects = host_metal::objects;
+    struct Watched : MTL::Library {
+        bool& gone;
+        explicit Watched(bool& g) : gone(g) {}
+        ~Watched() override { gone = true; }
+    };
+    bool libraryGone = false;
+    rig.context.deferRelease(new Watched(libraryGone));
     for (u32 f = 0; f < METAL_FRAMES_IN_FLIGHT; ++f) rig.frame();
-    CHECK(host_metal::objects >= objects); // the frames in flight may use them
+    CHECK_FALSE(libraryGone); // the frames in flight may use it
     CHECK(storyOf(taken(), plainId) == "");
     for (u32 f = 0; f < 4; ++f) rig.frame();
     CHECK(storyOf(taken(), plainId) == "freed. ");
+    CHECK(libraryGone);
     CHECK(rig.context.residency().generation() == generation);
     CHECK(rig.context.commandBufferRebuilds() == rebuilds);
 
@@ -587,6 +632,41 @@ TEST_CASE("GpuTimestamps: a frame recorded with a plan that was replaced is neve
     CHECK_FALSE(rig.record(4, marks).valid);
     CHECK_FALSE(rig.record(7, marks).valid); // the frame before it in the slot had no timestamps
     CHECK(taken().empty());
+}
+
+TEST_CASE("GpuTimestamps: the counter heap that a larger graph replaces outlives the frames in flight") {
+    TimingRig rig;
+    rig.configure({unitOn(GFX)});
+    const auto objectsAfterFrame = [&] {
+        rig.frame();
+        NS::drainPool();
+        return host_metal::objects;
+    };
+    for (u32 f = 0; f < METAL_FRAMES_IN_FLIGHT; ++f) objectsAfterFrame();
+    const int objects = objectsAfterFrame();
+    rig.configure(std::vector<rg::TimedUnit>(100, unitOn(GFX)));
+    for (u32 f = 0; f < METAL_FRAMES_IN_FLIGHT; ++f) CHECK(objectsAfterFrame() == objects + 1);
+    CHECK(objectsAfterFrame() == objects);
+}
+
+TEST_CASE("GpuTimestamps: a frame that was begun and never encoded has no times") {
+    TimingRig rig;
+    rig.configure({unitOn(GFX), unitOn(GFX)});
+    rig.record(0, {});
+    const auto r = rig.timestamps.resolve(0);
+    REQUIRE(r.valid);
+    CHECK(timesOf(r) == std::vector<float>{0.0f, 0.0f});
+    CHECK_FALSE(r.unitValid[0]);
+    CHECK_FALSE(r.unitValid[1]);
+}
+
+TEST_CASE("GpuTimestamps: the end of a unit without a time does not delay the next frame") {
+    TimingRig rig;
+    rig.configure({unitOn(GFX), unitOn(GFX)});
+    rig.record(0, {{-1, GFX, 1000}, {0, GFX, 0}, {1, GFX, 9000}}); // the GPU dropped the end that unit 1 starts from
+    rig.record(1, {{-1, GFX, 8000}, {0, GFX, 10000}, {1, GFX, 11000}});
+    CHECK_FALSE(rig.timestamps.resolve(0).unitValid[1]);
+    CHECK(timesOf(rig.timestamps.resolve(1)) == std::vector<float>{2.0f, 1.0f});
 }
 
 TEST_CASE("GpuTimestamps: before the first graph no slot holds a frame") {

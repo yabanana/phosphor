@@ -25,7 +25,6 @@ struct MemoryCategoryInfo {
     const char* name;          // for people
     const char* key;           // in the JSON report
     const char* tracyPool;     // resources, in Tracy
-    const char* tracyHeapPool; // heaps of one owner, in Tracy
     float share;               // of the engine budget; the shares sum to 1
 };
 [[nodiscard]] MemoryCategoryInfo memoryCategoryInfo(MemoryCategory category);

@@ -8,17 +8,17 @@ namespace phosphor {
 MemoryCategoryInfo memoryCategoryInfo(MemoryCategory category) {
     // Textures dominate a game's footprint, geometry follows; rings and diagnostics are small.
     switch (category) {
-    case MemoryCategory::Geometry:      return {"Geometry", "Geometry", "GPU Geometry", "GPU heap Geometry", 0.20f};
-    case MemoryCategory::Textures:      return {"Textures", "Textures", "GPU Textures", "GPU heap Textures", 0.35f};
-    case MemoryCategory::Upload:        return {"Upload", "Upload", "GPU Upload", "GPU heap Upload", 0.03f};
-    case MemoryCategory::Transient:     return {"Transient", "Transient", "GPU Transient", "GPU heap Transient", 0.12f};
-    case MemoryCategory::RenderTargets: return {"Render targets", "RenderTargets", "GPU Render targets", "GPU heap Render targets", 0.12f};
-    case MemoryCategory::Scene:         return {"Scene", "Scene", "GPU Scene", "GPU heap Scene", 0.05f}; // ~0.2 GiB per million instances
-    case MemoryCategory::RayTracing:    return {"Ray tracing", "RayTracing", "GPU Ray tracing", "GPU heap Ray tracing", 0.10f};
-    case MemoryCategory::Other:         return {"Other", "Other", "GPU Other", "GPU heap Other", 0.03f};
+    case MemoryCategory::Geometry:      return {"Geometry", "Geometry", "GPU Geometry", 0.20f};
+    case MemoryCategory::Textures:      return {"Textures", "Textures", "GPU Textures", 0.35f};
+    case MemoryCategory::Upload:        return {"Upload", "Upload", "GPU Upload", 0.03f};
+    case MemoryCategory::Transient:     return {"Transient", "Transient", "GPU Transient", 0.12f};
+    case MemoryCategory::RenderTargets: return {"Render targets", "RenderTargets", "GPU Render targets", 0.12f};
+    case MemoryCategory::Scene:         return {"Scene", "Scene", "GPU Scene", 0.05f}; // ~0.2 GiB per million instances
+    case MemoryCategory::RayTracing:    return {"Ray tracing", "RayTracing", "GPU Ray tracing", 0.10f};
+    case MemoryCategory::Other:         return {"Other", "Other", "GPU Other", 0.03f};
     case MemoryCategory::COUNT:         break;
     }
-    return {"?", "?", "GPU ?", "GPU heap ?", 0.0f};
+    return {"?", "?", "GPU ?", 0.0f};
 }
 
 const char* hardwareTierName(std::string_view gpuName, bool apple10) {

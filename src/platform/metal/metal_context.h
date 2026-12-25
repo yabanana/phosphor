@@ -30,8 +30,8 @@ constexpr u32 METAL_FRAMES_IN_FLIGHT = 3;
 //
 // Frame protocol: the render graph records the frame into commandBuffer
 // (normally the only one), plus extra command buffers when a render pass is
-// split across threads (F2.5) and several submissions on two queues when the
-// graph uses async compute (F2.6, per-queue timeline events).  The graphics
+// split across threads and several submissions on two queues when the
+// graph uses async compute (per-queue timeline events).  The graphics
 // queue signals frameEvent() = n+1 once frame n has finished; the CPU waits
 // for frame n - METAL_FRAMES_IN_FLIGHT (and for its async work) before
 // reusing that slot's command allocators, upload memory and deferred
@@ -58,7 +58,7 @@ public:
 
     enum class SubmitQueue : u8 { Graphics, Async };
 
-    /// One commit of the frame (F2.5/F2.6).  Metal 4 synchronises queues only
+    /// One commit of the frame.  Metal 4 synchronises queues only
     /// between commits, so a frame whose graph crosses queues is several
     /// submissions.  Each queue has its own timeline event (values stay
     /// monotonic): a submission waits on the OTHER queue's timeline and
@@ -70,7 +70,7 @@ public:
         u64         waitValue   = 0; // other queue's timeline >= value before the commit (0: none)
         u64         signalValue = 0; // own timeline = value after the commit (0: none)
         u64         waitFrame   = 0; // frameEvent() >= value before the commit (0: none)
-        // F2.5 split render pass: a same-queue fence (wait before the commit,
+        // Split render pass: a same-queue fence (wait before the commit,
         // signal after it; 0: none).
         MTL::SharedEvent* fenceEvent  = nullptr;
         u64               fenceWait   = 0;
@@ -109,13 +109,13 @@ public:
 
     [[nodiscard]] MTL::Device*        device()       const { return device_; }
     [[nodiscard]] MTL4::CommandQueue* queue()        const { return queue_; }
-    /// First timeline value of frame `index` (F2.6).
+    /// First timeline value of frame `index`.
     [[nodiscard]] static u64 timelineBase(u64 index) { return (index + 1) * TIMELINE_STRIDE; }
     /// Async timeline value at which the last submitted frame's async work is
     /// done (0 if it had none).
     [[nodiscard]] u64 lastAsyncDoneValue() const { return lastAsyncDone_; }
     /// Shader library loaded at startup.  Pipelines are created only through
-    /// PipelineCache (F3), which also serves hot-reloaded libraries.
+    /// PipelineCache, which also serves hot-reloaded libraries.
     [[nodiscard]] MTL::Library*       library()      const { return library_; }
     [[nodiscard]] CA::MetalLayer*     layer()        const { return layer_; }
     [[nodiscard]] MTL::SharedEvent*   frameEvent()   const { return frameEvent_; }
@@ -126,14 +126,14 @@ public:
     /// PHYSICAL GPU family of the device (memory budget tier, reports).
     [[nodiscard]] bool                isApple9OrLater() const { return apple9_; }
     [[nodiscard]] bool                isApple10OrLater() const { return apple10_; }
-    /// F6: EFFECTIVE capabilities used to choose shaders and APIs.  Equal to
+    /// EFFECTIVE capabilities used to choose shaders and APIs.  Equal to
     /// the physical family unless restricted with forceApple9() (the app's
     /// --force-family apple9): Apple10 specialisations are then off and their
     /// fallbacks run on this device.  The physical family, name, memory and
     /// budget never change (not an emulation of an Apple9 GPU).
     [[nodiscard]] bool                effectiveApple10() const { return apple10_ && !forceApple9_; }
     void                              forceApple9() { forceApple9_ = true; }
-    /// F16-B0 (--debug-shader-log): create one MTL::LogState (level Debug, 1 MiB) whose
+    /// --debug-shader-log: create one MTL::LogState (level Debug, 1 MiB) whose
     /// handler prints every MSL log message through LOG_INFO("[shader] ...").  Frame
     /// command buffers begun through beginFrameCommandBuffer() then carry it.
     void                              enableShaderLog();
@@ -228,15 +228,6 @@ public:
     void commitResidency();
 
 private:
-    friend class GpuMemory; // makes the residency entries, and releases heaps that no frame uses
-
-    /// Register a long-lived allocation for residency; committed before the
-    /// next command buffer commit, so it may be used by the frame being recorded.
-    void makeResident(const MTL::Allocation* allocation, ResidencyClass cls);
-    /// Release an object that no frame uses any more.  If it is in a residency
-    /// set it leaves it first (committed lazily).
-    void release(NS::Object* object);
-
     struct FeedbackSpan;
     void onFrameFeedback(u64 index, MTL4::CommitFeedback *feedback, bool timed, bool graphics,
                          const std::shared_ptr<FeedbackSpan> &span);
@@ -247,12 +238,12 @@ private:
     MTL::Device*           device_      = nullptr;
     MTL4::CommandQueue*    queue_       = nullptr;
     MTL4::CommandQueue*    asyncQueue_  = nullptr; // async compute; shares the residency sets
-    MTL::SharedEvent*      graphicsTimeline_ = nullptr; // F2.6 cross-queue events
+    MTL::SharedEvent*      graphicsTimeline_ = nullptr; // cross-queue events
     MTL::SharedEvent*      asyncTimeline_    = nullptr;
     std::array<u64, METAL_FRAMES_IN_FLIGHT> asyncDone_{}; // per slot
     u64                    lastAsyncDone_ = 0;
     MTL::Library*          library_     = nullptr;
-    MTL::LogState*         shaderLogState_ = nullptr; // F16-B0, owned (released in the destructor)
+    MTL::LogState*         shaderLogState_ = nullptr; // owned
     MTL::SharedEvent*      frameEvent_  = nullptr;
     MTL::SharedEvent*      uploadEvent_ = nullptr;
     MTL4::CommandBuffer*   uploadCommandBuffer_ = nullptr;

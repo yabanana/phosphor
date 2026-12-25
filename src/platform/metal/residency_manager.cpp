@@ -45,14 +45,14 @@ void ResidencyManager::add(const MTL::Allocation* allocation, ResidencyClass cls
     dirty_[c] = true;
 }
 
-void ResidencyManager::remove(const NS::Object* object) {
-    const auto it = owner_.find(object);
-    if (it == owner_.end()) return;
-    const u32 c = static_cast<u32>(it->second);
-    sets_[c]->removeAllocation(static_cast<const MTL::Allocation*>(object));
-    owner_.erase(it);
-    dirty_[c] = true;
-    ++generation_;
+void ResidencyManager::release(NS::Object* object) {
+    if (const auto held = owner_.extract(object)) {
+        const u32 c = static_cast<u32>(held.mapped());
+        sets_[c]->removeAllocation(static_cast<const MTL::Allocation*>(object));
+        dirty_[c] = true;
+        ++generation_;
+    }
+    object->release();
 }
 
 void ResidencyManager::commit() {

@@ -95,7 +95,7 @@ MetalContext::MetalContext(CA::MetalLayer* layer, const std::string& libraryPath
         queue_->addResidencySet(layer_->residencySet());
     }
 
-    memory_       = std::make_unique<GpuMemory>(*this);
+    memory_       = std::make_unique<GpuMemory>(*this, *residency_);
     // An effect worker has no drawable/frame uploads or staging. It imports
     // its bounded bridge through GpuMemory and owns its command stream.
     if (layer_) {
@@ -177,15 +177,6 @@ const char* MetalContext::gpuName() const {
     return device_->name()->utf8String();
 }
 
-void MetalContext::makeResident(const MTL::Allocation* allocation, ResidencyClass cls) {
-    residency_->add(allocation, cls);
-}
-
-void MetalContext::release(NS::Object* object) {
-    residency_->remove(object);
-    object->release();
-}
-
 void MetalContext::refreshCommandBuffer(MTL4::CommandBuffer *&buffer, u64 &generation) {
     if (generation == residency_->generation())
         return;
@@ -204,7 +195,7 @@ void MetalContext::refreshCommandBuffer(MTL4::CommandBuffer *&buffer, u64 &gener
 }
 
 void MetalContext::deferRelease(NS::Object* object) {
-    if (object) deferCall([this, object] { release(object); });
+    if (object) deferCall([this, object] { residency_->release(object); });
 }
 
 void MetalContext::deferCall(std::function<void()> fn) {

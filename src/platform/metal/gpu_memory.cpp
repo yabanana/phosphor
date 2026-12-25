@@ -19,23 +19,25 @@ NS::String* str(const char* s) {
 // metal-cpp exposes the values but no mask.
 constexpr MTL::ResourceOptions kStorageModeMask = 0xF0;
 
+[[maybe_unused]] constexpr const char* kTransientHeapPool = "GPU heap Transient"; // of Tracy, which only its build reads
+
 // PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 logs every counted GPU allocation with its ordinal, the frame being recorded, category, label and
 // size, so that an allocation in a measured frame can be named (tools/f16_guide_allocations.py reads the lines).
 bool traceGpuAllocations() {
     static const bool on = [] { const char* v = std::getenv("PHOSPHOR_TRACE_GPU_ALLOCATIONS"); return v && v[0] == '1' && v[1] == '\0'; }();
     return on;
 }
-} // namespace
 
-GpuMemory::GpuMemory(MetalContext& context) : context_(context) {}
-
-ResidencyClass GpuMemory::residencyClass(MemoryCategory category) {
+ResidencyClass residencyClass(MemoryCategory category) {
     // Level content is rebuilt per bench.
     return category == MemoryCategory::Geometry || category == MemoryCategory::Textures ||
                    category == MemoryCategory::Scene || category == MemoryCategory::RayTracing
                ? ResidencyClass::Streaming
                : ResidencyClass::Static;
 }
+} // namespace
+
+GpuMemory::GpuMemory(MetalContext& context, ResidencyManager& residency) : context_(context), residency_(residency) {}
 
 GpuMemory::~GpuMemory() {
     for (u32 c = 0; c < MEMORY_CATEGORY_COUNT; ++c) {
@@ -48,7 +50,7 @@ GpuMemory::~GpuMemory() {
     for (Heap& h : heaps_) {
         if (!h.heap) continue;
         PH_FREE(h.heap, "GPU heap pages");
-        context_.release(h.heap);
+        residency_.release(h.heap);
     }
 }
 
@@ -66,7 +68,7 @@ MTL::Heap* GpuMemory::createHeap(u64 size, ResidencyClass cls, const char* label
         return nullptr;
     }
     heap->setLabel(str(label));
-    context_.makeResident(heap, cls); // one residency entry for everything placed in it
+    residency_.add(heap, cls); // one residency entry for everything placed in it
     ++allocationCount_;
     return heap;
 }
@@ -118,14 +120,14 @@ auto GpuMemory::place(const MTL::SizeAndAlign& footprint, MemoryCategory categor
 }
 
 MTL::Texture* GpuMemory::newPlacedTexture(MTL::Heap* heap, const MTL::TextureDescriptor* descriptor, u64 offset,
-                                          MemoryCategory category) {
+                                          ResidencyClass cls) {
     MTL::Texture* texture = heap->newTexture(descriptor, offset);
     // The heap makes its textures resident, but the Metal 4 validation layer
     // rejects a heap-backed render target that is later bound through an
     // argument table in a render pass ("attachment texture ... is not added to
     // any residency set") unless the texture is in a residency set itself.
     if (texture && (descriptor->usage() & MTL::TextureUsageRenderTarget))
-        context_.makeResident(texture, residencyClass(category));
+        residency_.add(texture, cls);
     return texture;
 }
 
@@ -148,12 +150,12 @@ void GpuMemory::count(MemoryCategory category, i64 bytes, i32 allocations) {
 }
 
 // Tracy: every resource (standalone or placed in a heap page) is reported by its pointer and size in its category pool. Heaps are
-// reported in separate pools (caller-owned heaps per category, internal pages in "GPU heap pages"), so a page and the resources
+// reported in separate pools (the heaps of newPlacementHeap() in one, internal pages in "GPU heap pages"), so a page and the resources
 // placed in it are never counted in one pool.
 void GpuMemory::adopt(MTL::Resource* resource, MemoryCategory category, const char* label) {
     // What is placed is resident with its heap, and memoryless textures live in tile memory only.
     if (!placements_.contains(resource) && resource->storageMode() != MTL::StorageModeMemoryless)
-        context_.makeResident(resource, residencyClass(category));
+        residency_.add(resource, residencyClass(category));
     resource->setLabel(str(label));
     const u64 bytes = countedBytes(resource);
     ++allocationCount_;
@@ -245,7 +247,7 @@ MTL::Texture* GpuMemory::newTexture(const MTL::TextureDescriptor* descriptor, Me
     MTL::Texture* texture = nullptr;
     if (descriptor->storageMode() == MTL::StorageModePrivate) {
         texture = place(context_.device()->heapTextureSizeAndAlign(descriptor), category,
-                        [&](MTL::Heap* heap, u64 offset) { return newPlacedTexture(heap, descriptor, offset, category); });
+                        [&](MTL::Heap* heap, u64 offset) { return newPlacedTexture(heap, descriptor, offset, residencyClass(category)); });
     }
     if (!texture) texture = context_.device()->newTexture(descriptor);
     if (!texture) {
@@ -284,28 +286,28 @@ void GpuMemory::destroy(MTL::Resource* resource) {
         retiredParents_.insert(resource);
         return;
     }
-    context_.release(resource);
+    residency_.release(resource);
     // What it used is free only once the object is gone: its range in a page, the parent of a view.
     if (const auto placed = placements_.extract(resource)) heaps_[placed.mapped().heap].tlsf.free(placed.mapped().handle);
     if (const auto view = viewParents_.extract(resource); view && retiredParents_.erase(view.mapped()) != 0) destroy(view.mapped());
 }
 
-MTL::Heap* GpuMemory::newPlacementHeap(u64 size, MemoryCategory category, const char* label) {
-    MTL::Heap* heap = createHeap(size, residencyClass(category), label);
+MTL::Heap* GpuMemory::newPlacementHeap(u64 size, const char* label) {
+    MTL::Heap* heap = createHeap(size, ResidencyClass::Static, label);
     if (!heap) return nullptr;
     if (traceGpuAllocations())
         LOG_INFO("GPU allocation %llu (frame %llu): %s heap '%s' %llu bytes", static_cast<unsigned long long>(allocationCount_),
-                 static_cast<unsigned long long>(context_.frameIndex()), memoryCategoryInfo(category).name, label,
+                 static_cast<unsigned long long>(context_.frameIndex()), memoryCategoryInfo(MemoryCategory::Transient).name, label,
                  static_cast<unsigned long long>(heap->size()));
-    PH_ALLOC(heap, heap->size(), memoryCategoryInfo(category).tracyHeapPool);
-    count(category, heap->size(), 1);
+    PH_ALLOC(heap, heap->size(), kTransientHeapPool);
+    count(MemoryCategory::Transient, heap->size(), 1);
     return heap;
 }
 
-void GpuMemory::releaseHeap(MTL::Heap* heap, MemoryCategory category) {
+void GpuMemory::releaseHeap(MTL::Heap* heap) {
     if (!heap) return;
-    PH_FREE(heap, memoryCategoryInfo(category).tracyHeapPool);
-    count(category, -i64(heap->size()), -1);
+    PH_FREE(heap, kTransientHeapPool);
+    count(MemoryCategory::Transient, -i64(heap->size()), -1);
     context_.deferRelease(heap);
 }
 
@@ -325,7 +327,7 @@ u64 GpuMemory::trimEmptyHeaps(bool keepSpare) {
         }
         freed += h.heap->size();
         PH_FREE(h.heap, "GPU heap pages");
-        context_.release(h.heap);
+        residency_.release(h.heap);
         h = {};
     }
     if (freed > 0) {

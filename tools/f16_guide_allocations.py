@@ -10,7 +10,7 @@ time.  A growth of an existing guide (a resize) is a resize reallocation and is 
 line from an older binary is still parsed.  A-B is the range of GpuMemory's allocation counter that frame's DI prepare used; N is the
 allocatedSize sum of the frame slots' 'Lobe guide' buffers.  The traced lines name each allocation K (since F16.42 4ccf292a the
 engine writes `GPU allocation K (frame F): ...` and an explicit heap as `CATEGORY heap 'LABEL'`; both forms are read):
-  `GPU allocation K: CATEGORY 'LABEL' BYTES bytes`  every resource (GpuMemory::account) and every heap of newPlacementHeap (the
+  `GPU allocation K: CATEGORY 'LABEL' BYTES bytes`  every resource that GpuMemory creates and every heap of newPlacementHeap (the
                                                     transient heap); CATEGORY may hold spaces (`Ray tracing`), LABEL apostrophes;
   `GPU allocation K: placement heap BYTES bytes`    a page heap of the placement sub-allocator (no label of its own), created for the
                                                     resource allocated right after it: accepted only when allocation K+1 of the same

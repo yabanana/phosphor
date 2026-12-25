@@ -30,7 +30,6 @@ TEST_CASE("memory budget: category shares cover the engine budget") {
         CHECK(info.share > 0.0f);
         total += info.share;
         CHECK(info.tracyPool == std::string("GPU ") + info.name);
-        CHECK(info.tracyHeapPool == std::string("GPU heap ") + info.name);
     }
     CHECK(total == doctest::Approx(1.0f));
 }

@@ -53,10 +53,7 @@ public:
         TlsfAllocator::Stats tlsf;
     };
 
-    /// Residency class of a category's allocations.
-    [[nodiscard]] static ResidencyClass residencyClass(MemoryCategory category);
-
-    explicit GpuMemory(MetalContext& context);
+    GpuMemory(MetalContext& context, ResidencyManager& residency);
     ~GpuMemory();
 
     GpuMemory(const GpuMemory&) = delete;
@@ -96,16 +93,17 @@ public:
     /// Release after the frames currently in flight complete.  Null is ignored.
     void release(MTL::Resource* resource, MemoryCategory category);
 
-    /// A private placement heap owned by the caller (e.g. TransientHeap, which
-    /// places aliasing resources at offsets it chooses).  Made resident as one
-    /// allocation and accounted under `category` with its full size.
-    [[nodiscard]] MTL::Heap* newPlacementHeap(u64 size, MemoryCategory category, const char* label);
-    /// A texture at `offset` of a placement heap, without a label and not
-    /// counted.  Null on failure.
+    /// A private placement heap whose owner places aliasing resources at offsets
+    /// it chooses.  Made resident as one allocation and accounted as Transient
+    /// with its full size.
+    [[nodiscard]] MTL::Heap* newPlacementHeap(u64 size, const char* label);
+    /// A texture at `offset` of a placement heap of class `cls`, without a label
+    /// and not counted: retire it with MetalContext::deferRelease(), not
+    /// release().  Null on failure.
     [[nodiscard]] MTL::Texture* newPlacedTexture(MTL::Heap* heap, const MTL::TextureDescriptor* descriptor, u64 offset,
-                                                 MemoryCategory category);
+                                                 ResidencyClass cls);
     /// Deferred release of a heap from newPlacementHeap().
-    void releaseHeap(MTL::Heap* heap, MemoryCategory category);
+    void releaseHeap(MTL::Heap* heap);
 
     /// Release placement heaps that hold no resources, keeping one empty
     /// spare per residency class unless `keepSpare` is false.  GPU must be
@@ -153,7 +151,8 @@ private:
     /// crosses into Warning or Over (once per crossing).
     void count(MemoryCategory category, i64 bytes, i32 allocations);
 
-    MetalContext& context_;
+    MetalContext&     context_;
+    ResidencyManager& residency_;
     std::array<CategoryStats, MEMORY_CATEGORY_COUNT> stats_{};
     u64 allocationCount_ = 0;
     std::vector<Heap> heaps_; // released heaps leave a null entry (indices stay stable)
