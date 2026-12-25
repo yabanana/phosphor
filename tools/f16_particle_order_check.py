@@ -3,7 +3,7 @@
 
   python3 -I tools/f16_particle_order_check.py BINARY OUTDIR RIG
 
-The runner (tools/f16_check.py, kind `script`) starts it through tools/f16_particle_order_check.sh while it holds the GPU lock, so this
+The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock, so this
 file takes no lock.  It runs ONE renderer process of the rig (TWO for `rt` and `overflow`: the plain `orbit` command into OUTDIR/base
 first, whose order lists the second run must reproduce byte for byte) and judges the `PARTICLES` lines of the log, the report fields,
 the dump of `--debug-particles-dump` (`pool-<f>.bin`, `order-<f>.bin`) and, for `sort-off` and `default`, the graph

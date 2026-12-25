@@ -2,7 +2,7 @@
 """F16 ticket 38a: tests of tools/f16_guide_capture_check.py (stdlib only).  A `fake-renderer` shell script appends its argv and the value
 of PHOSPHOR_DIAGNOSTIC_GUIDE_CAPTURE to a calls file, then serves the canned PFM, `.bin.surfaces` readback, report, log and exit code of the
 run named by the basename of its `--capture-linear` path; the backend's `main` runs in process on an 8x4 fixture.  No GPU process, no lock,
-no wrapper through zsh."""
+no uv."""
 import contextlib
 import io
 import json
@@ -489,12 +489,7 @@ class GuideCaptureCheck(unittest.TestCase):
         self.assertFalse((self.tmp / "calls.txt").exists())
         self.assertFalse((self.outdir / "summary.json").exists())
 
-    # --- the wrapper and the registry (static) --------------------------------------------------------------------------------
-
-    def test_wrapper_text(self):
-        text = (REPO / "tools" / "f16_guide_capture_check.sh").read_text()
-        self.assertTrue(text.startswith("#!/bin/zsh"))
-        self.assertIn('exec python3 -I "${0:A:h}/f16_guide_capture_check.py" "$@"', text)
+    # --- the registry (static) --------------------------------------------------------------------------------
 
     def test_registry_names_the_six_keys(self):
         registry = f16_check.load_registry()
@@ -504,7 +499,7 @@ class GuideCaptureCheck(unittest.TestCase):
         self.assertEqual(ours, set(expected))
         for name, rig in expected.items():
             spec = registry.keys[name]
-            self.assertEqual((spec["rig"], spec["kind"], spec["script"]), (rig, "script", "tools/f16_guide_capture_check.sh"))
+            self.assertEqual((spec["rig"], spec["kind"], spec["script"]), (rig, "script", "tools/f16_guide_capture_check.py"))
             self.assertEqual(spec["controls"], ["pre-pack"] if name == "guide-capture@overflow" else [])
             self.assertFalse([v for v in spec.values() if isinstance(v, (int, float)) and not isinstance(v, bool)])
 

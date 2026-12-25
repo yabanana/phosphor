@@ -1427,9 +1427,9 @@ class ImageComparisons(unittest.TestCase):
 
 
 class Keys(unittest.TestCase):
-    def test_every_key_of_the_wrapper_names_a_case(self):
+    def test_every_decal_key_names_a_case(self):
         registry = f16_check.load_registry()
-        keys = {name: spec for name, spec in registry.keys.items() if spec.get("script") == "tools/decal_check.sh"}
+        keys = {name: spec for name, spec in registry.keys.items() if spec.get("script") == "tools/decal_check.py"}
         self.assertLessEqual({"dec-overflow-normal", "dec-overflow-textured"}, set(keys))
         # the dec-overflow* keys name no case: they are run as <key>/rig=<case>
         by_rig = [rig for module in ("38c", "41") for rig in runpy.run_path(str(REPO / "tools" / "f16_keys" / f"{module}.py"))["DEC6_RIGS"]]
@@ -1451,8 +1451,6 @@ class Keys(unittest.TestCase):
                 gate = (None, None)
             gated = judge not in ("publish", "unlit", "fog", "temporal")
             self.assertEqual((spec["gate"], spec["threshold"], spec["gated"]), (*gate, gated), name)
-        wrapper = (REPO / "tools" / "decal_check.sh").read_text()
-        self.assertIn('exec uv run --offline --no-project --python 3.13 --with numpy python -I "${0:A:h}/decal_check.py" "$@"', wrapper)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 """F16 ticket 20a (brief 20a1): tests of tools/f16_reactive_check.py (the backend of the reactive-mask keys) and of the key module
 tools/f16_keys/20a.py.
 
-A `fake-renderer` shell script (a temporary folder, no GPU, no lock, the wrapper is never run) records its argv, prints the canned log, copies the
+A `fake-renderer` shell script (a temporary folder, no GPU, no lock) records its argv, prints the canned log, copies the
 canned report, dump files, PFM, graph dump and snapshot folder to the paths named by the options of its command line and exits with the canned
 code; the backend's `main` runs in process.  The canned set is chosen by the argv, first match wins: `--material-scenario pane-room/bg=1` or
 `--particles off` serves the background set, `--debug-meshlets` the overflow set, `--debug-transparency-corrupt` the control set, everything

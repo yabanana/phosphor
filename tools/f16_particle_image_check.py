@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backend of the PAR-4 / PAR-4b keys of tools/f16_keys/33a.py and 33b.py.
 
-  uv run ... python -I tools/f16_particle_image_check.py BINARY OUTDIR RIG [--control NAME]     (through tools/f16_particle_image_check.sh)
+  uv run ... python -I tools/f16_particle_image_check.py BINARY OUTDIR RIG [--control NAME]
 
 The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock, so this file takes none.  RIG:
   sparse | dense   PAR-4: two renderer processes (the image run into OUTDIR with its dump, linear capture and reference snapshot, and the

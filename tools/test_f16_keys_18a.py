@@ -59,7 +59,7 @@ class KeyModule(unittest.TestCase):
         for name, (gate, rig, controls) in TYPED.items():
             with self.subTest(key=name):
                 spec = keys[name]
-                self.assertEqual((spec["kind"], spec["script"], spec["scene"]), ("script", "tools/f16_blend_ray_check.sh", None))
+                self.assertEqual((spec["kind"], spec["script"], spec["scene"]), ("script", "tools/f16_blend_ray.py", None))
                 self.assertEqual((spec["gate"], spec["rig"], spec["controls"]), (gate, rig, controls))
                 self.assertTrue(spec["gated"])
                 self.assertIn(rig, blend.RIGS)

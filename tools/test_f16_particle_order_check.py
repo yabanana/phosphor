@@ -3,7 +3,7 @@
 canned log of the case, copies the canned report after `--report`, the canned dump files into the folder after
 `--debug-particles-dump` and the canned graph to the path after `--dump-graph`, and exits with the case's code; the backend's `main`
 runs in process.  The rigs `rt` and `overflow` run the renderer twice (the plain `orbit` command first): the fake serves the canned
-`base/` set to that first run and the canned `main/` set to every other run.  No GPU process, no lock, no wrapper through zsh."""
+`base/` set to that first run and the canned `main/` set to every other run.  No GPU process, no lock, no uv."""
 import contextlib
 import io
 import json
@@ -637,13 +637,7 @@ class ParticleOrderCheck(unittest.TestCase):
                 self.assertFalse((self.tmp / "argv-main.txt").exists())
                 self.assertFalse((self.outdir / "summary.json").exists())
 
-    # --- the wrapper and the registry --------------------------------------------------------------------------------------
-
-    def test_wrapper_text(self):
-        text = (REPO / "tools" / "f16_particle_order_check.sh").read_text()
-        self.assertTrue(text.startswith("#!/bin/zsh"))
-        self.assertIn('exec python3 -I "${0:A:h}/f16_particle_order_check.py" "$@"', text)
-        self.assertFalse(os.access(REPO / "tools" / "f16_particle_order_check.sh", os.X_OK))
+    # --- the registry --------------------------------------------------------------------------------------
 
     def test_registry_lists_the_twelve_keys(self):
         registry = f16_check.load_registry()
@@ -659,7 +653,7 @@ class ParticleOrderCheck(unittest.TestCase):
                 self.assertIsNone(spec["scene"])
                 self.assertEqual(spec["controls"], [])
                 self.assertTrue(spec["gated"])
-                self.assertEqual(spec["script"], "tools/f16_particle_order_check.sh")
+                self.assertEqual(spec["script"], "tools/f16_particle_order_check.py")
                 self.assertEqual(spec["rig"], rig)
                 self.assertIn(rig, backend.RIGS)
         self.assertEqual(sorted(KEYS.values()), sorted(backend.RIGS))

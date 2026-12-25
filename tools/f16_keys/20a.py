@@ -1,5 +1,5 @@
 """F16 ticket 20a (runner side, brief 20a1): the reactive-mask contract checks of ticket 20a and ticket 33b's `@temporal` item (moved here
-by brief 33b1, R2), all on tools/f16_reactive_check.sh (numpy, through uv):
+by brief 33b1, R2), all on tools/f16_reactive_check.py:
   reactive-pane                    MetalFX temporal: |mask - max(existing, min(1 - prod T, 0.9))| <= 1/255 outside the 2-pixel band
   reactive-pane-denoised           MetalFX temporal denoised (excluded mode, owner B3): 1 on the panes, the /bg=1 mask elsewhere; void unless ready.
                                    Only a binary of 930df4ce or older has the scaler: a later one refuses --lighting-denoise metalfx
@@ -16,14 +16,14 @@ No decision-12 id applies (ticket 20a: the temporal gates are 20b's); the bounds
 
 # f16-keys begin
 KEYS = {
-    "reactive-pane": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane"},
-    "reactive-pane-denoised": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-denoised"},
-    "reactive-pane@native": {"gate": None, "kind": "script", "threshold": None, "controls": ["temporal"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-native"},
-    "reactive-pane@graph": {"gate": None, "kind": "script", "threshold": None, "controls": ["opaque-pass"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-graph"},
-    "reactive-pane@overflow": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-overflow"},
-    "reactive-pane@apple9": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-apple9"},
-    "reactive-pane@async": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-async"},
-    "reactive-pane@transients": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "pane-transients"},
-    "particles-image-sparse@temporal": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.sh", "rig": "particles-sparse"},
+    "reactive-pane": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.py", "rig": "pane"},
+    "reactive-pane-denoised": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.py", "rig": "pane-denoised"},
+    "reactive-pane@native": {"gate": None, "kind": "script", "threshold": None, "controls": ["temporal"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.py", "rig": "pane-native"},
+    "reactive-pane@graph": {"gate": None, "kind": "script", "threshold": None, "controls": ["opaque-pass"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.py", "rig": "pane-graph"},
+    "reactive-pane@overflow": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.py", "rig": "pane-overflow"},
+    "reactive-pane@apple9": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.py", "rig": "pane-apple9"},
+    "reactive-pane@async": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.py", "rig": "pane-async"},
+    "reactive-pane@transients": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.py", "rig": "pane-transients"},
+    "particles-image-sparse@temporal": {"gate": None, "kind": "script", "threshold": None, "controls": ["reactive-off"], "scene": None, "gated": True, "script": "tools/f16_reactive_check.py", "rig": "particles-sparse"},
 }
 # f16-keys end

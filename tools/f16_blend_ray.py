@@ -2,7 +2,7 @@
 """F16 ticket 18a (brief 18a1): the backend of the `script` keys of tools/f16_keys/18a.py (SHD-1 coverage shadow, SHD-3 ghost identity and the
 acceptance keys of the ray and light-list rules of blended instances).
 
-  uv run ... python -I tools/f16_blend_ray.py BINARY OUTDIR RIG [--control NAME]     (through tools/f16_blend_ray_check.sh)
+  uv run ... python -I tools/f16_blend_ray.py BINARY OUTDIR RIG [--control NAME]
 
 Rigs (gate arms; judge) and controls (the arms the control runs; the same judge):
   coverage-rt          coverage (panes-sun, the f15 capture command of coverage-shadow-panes-sun@rt)      shd1

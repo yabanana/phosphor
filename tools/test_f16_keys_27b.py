@@ -145,7 +145,7 @@ class Registry(Env):
         for name, rig, control in (("ras-volume-toggle@activation", "activation", "no-toggle"), ("ras-volume-toggle@deferral", "deferral", "pipeline-sync")):
             spec = keys[name]
             self.assertEqual((spec["kind"], spec["scene"], spec["script"], spec["rig"], spec["controls"], spec["gated"]),
-                             ("script", None, "tools/f16_raster_toggle_check.sh", rig, [control], True), name)
+                             ("script", None, "tools/f16_raster_toggle_check.py", rig, [control], True), name)
             self.assertEqual(f16_check.script_rig(name, spec), rig)
         self.assertFalse(keys[ATMOSPHERE]["gated"])
         self.assertEqual(keys[ATMOSPHERE]["needs"], ["ras-offscreen@model"])

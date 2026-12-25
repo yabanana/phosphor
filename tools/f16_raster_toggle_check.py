@@ -2,7 +2,7 @@
 """F16 ticket 27b (brief 27b1): the backend of the script keys `ras-volume-toggle@activation` and `ras-volume-toggle@deferral` of
 tools/f16_keys/27b.py.
 
-  python3 -I tools/f16_raster_toggle_check.py BINARY OUTDIR RIG [--control NAME]        (through tools/f16_raster_toggle_check.sh)
+  python3 -I tools/f16_raster_toggle_check.py BINARY OUTDIR RIG [--control NAME]
 
 The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock, so this file takes no lock.  Stdlib only; the renderer
 processes run one after the other, through tools/f16_activation_gate.py's helpers (`Context`, `run_engine`, `frame_path`, `digest`, ...), which

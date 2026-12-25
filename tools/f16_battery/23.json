@@ -8,8 +8,8 @@
       "id": "23.a",
       "anchor": "add the backend (`tools/f16_pyramid_check.sh` / `.py`",
       "class": "prep",
-      "why": "23.md:697-698: the wrapper zsh tools/f16_pyramid_check.sh must be in the protected tools/f16_gpu_process_set.json; covered at ec00db64, no owner",
-      "check": {"process_set": "zsh tools/f16_pyramid_check.sh"}
+      "why": "23.md:697-698: the backend tools/f16_pyramid_check.py must be in the protected tools/f16_gpu_process_set.json; no owner",
+      "check": {"process_set": "python -I tools/f16_pyramid_check.py"}
     },
     {
       "id": "23.b",

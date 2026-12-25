@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backend of the reactive-mask keys of tools/f16_keys/20a.py.
 
-  uv run ... python -I tools/f16_reactive_check.py BINARY OUTDIR RIG [--control NAME]     (through tools/f16_reactive_check.sh)
+  uv run ... python -I tools/f16_reactive_check.py BINARY OUTDIR RIG [--control NAME]
 
 The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock, so this file takes none.  RIG:
   pane              MetalFX temporal: the pane-room mask against max(existing, min(1 - prod T, 0.9)) outside the 2-pixel band; `existing` is the

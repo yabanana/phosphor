@@ -1,5 +1,5 @@
 """F16 ticket 41 (runner side, brief 41b): the keys of attached decals and decal order, all `script` keys through the backend
-tools/decal_check.py (wrapper tools/decal_check.sh); the rig of a key is a case of that tool.
+tools/decal_check.py; the rig of a key is a case of that tool.
 
 `dec-attach` (DEC-8) runs its control `attach` and `dec-order` (DEC-9) its control `order` inside the key (the ticket's red keys `dec-attach-control` / `dec-order-control` are those controls).  The ticket's command names
 `decal-attached-unlit` and `decal-attached-apple9` are kept; `decal-attached`, `-hier` and `-mirrored` are realised by `dec-attached-footprint`,
@@ -9,20 +9,20 @@ DEC6_RIGS below documents them; 38c's module is not edited).  No number appears 
 
 # f16-keys begin
 KEYS = {
-    "dec-attach": {"gate": "DEC-8", "kind": "script", "threshold": "dec8", "controls": ["attach"], "scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": "attach"},
-    "dec-order": {"gate": "DEC-9", "kind": "script", "threshold": "dec9", "controls": ["order"], "scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": "order"},
-    "dec-attached-footprint": {"gate": "DEC-2", "kind": "script", "threshold": "dec2", "controls": ["box-scaled"], "scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": "attached-footprint"},
-    "dec-order-footprint": {"gate": "DEC-2", "kind": "script", "threshold": "dec2", "controls": ["box-scaled"], "scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": "order-footprint"},
-    "dec-attached-outside": {"gate": "DEC-3", "kind": "script", "threshold": "dec3", "controls": ["identity"], "scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": "attached-outside"},
-    "decal-attached-unlit": {"gate": "DEC-3", "kind": "script", "threshold": "dec3", "controls": [], "scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": "attached-outside-unlit"},
-    "decal-order-swapped": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": "order-swapped"},
-    "decal-attached-rows": {"gate": None, "kind": "script", "threshold": None, "controls": ["mask"], "scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": "attached-rows"},
-    "decal-attached-orphan": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": "attached-orphan"},
-    "decal-attached-orphan-reuse": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": "attached-orphan-reuse"},
-    "decal-attached-apple9": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": "attached-apple9"},
-    "decal-attached-async": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": "attached-async"},
-    "decal-attached-transients": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": "attached-transients"},
-    "decal-attached-unlit-temporal": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": False, "script": "tools/decal_check.sh", "rig": "attached-temporal"},
+    "dec-attach": {"gate": "DEC-8", "kind": "script", "threshold": "dec8", "controls": ["attach"], "scene": None, "gated": True, "script": "tools/decal_check.py", "rig": "attach"},
+    "dec-order": {"gate": "DEC-9", "kind": "script", "threshold": "dec9", "controls": ["order"], "scene": None, "gated": True, "script": "tools/decal_check.py", "rig": "order"},
+    "dec-attached-footprint": {"gate": "DEC-2", "kind": "script", "threshold": "dec2", "controls": ["box-scaled"], "scene": None, "gated": True, "script": "tools/decal_check.py", "rig": "attached-footprint"},
+    "dec-order-footprint": {"gate": "DEC-2", "kind": "script", "threshold": "dec2", "controls": ["box-scaled"], "scene": None, "gated": True, "script": "tools/decal_check.py", "rig": "order-footprint"},
+    "dec-attached-outside": {"gate": "DEC-3", "kind": "script", "threshold": "dec3", "controls": ["identity"], "scene": None, "gated": True, "script": "tools/decal_check.py", "rig": "attached-outside"},
+    "decal-attached-unlit": {"gate": "DEC-3", "kind": "script", "threshold": "dec3", "controls": [], "scene": None, "gated": True, "script": "tools/decal_check.py", "rig": "attached-outside-unlit"},
+    "decal-order-swapped": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/decal_check.py", "rig": "order-swapped"},
+    "decal-attached-rows": {"gate": None, "kind": "script", "threshold": None, "controls": ["mask"], "scene": None, "gated": True, "script": "tools/decal_check.py", "rig": "attached-rows"},
+    "decal-attached-orphan": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/decal_check.py", "rig": "attached-orphan"},
+    "decal-attached-orphan-reuse": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/decal_check.py", "rig": "attached-orphan-reuse"},
+    "decal-attached-apple9": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/decal_check.py", "rig": "attached-apple9"},
+    "decal-attached-async": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/decal_check.py", "rig": "attached-async"},
+    "decal-attached-transients": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/decal_check.py", "rig": "attached-transients"},
+    "decal-attached-unlit-temporal": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": False, "script": "tools/decal_check.py", "rig": "attached-temporal"},
 }
 # f16-keys end
 

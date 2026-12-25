@@ -4,7 +4,7 @@
   "procedure_sha256": "412d52b683969c4bd3fcf08754051235d38c4fdee8fc49a5f32015e0a8feea4c",
   "gates": {},
   "steps": [
-    {"id": "32b.a", "anchor": "add `tools/f16_particle_order_check.sh`", "class": "prep", "check": {"process_set": "zsh tools/f16_particle_order_check.sh"}, "why": "the wrapper is a GPU process of the protected set tools/f16_gpu_process_set.json, met by the glob f16_*_check.sh (.scratch/f16/briefs/32b.md:231-232)"},
+    {"id": "32b.a", "anchor": "add `tools/f16_particle_order_check.sh`", "class": "prep", "check": {"process_set": "python -I tools/f16_particle_order_check.py"}, "why": "the backend is a GPU process of the protected set tools/f16_gpu_process_set.json (.scratch/f16/briefs/32b.md:231-232)"},
     {"id": "32b.b", "anchor": "with one `--only` per key of `tools/f16_keys/32.py`", "class": "row", "row": 18, "why": "the particle ordering keys of tools/f16_keys/32.py run in 18.1 (.scratch/f16/briefs/32b.md:233)"},
     {"id": "32b.c", "anchor": "the `no-clear`", "class": "row", "row": 18, "why": "the no-clear local patch is 32.c (manual); the key particles-pool-orbit@still runs in 18.1 (.scratch/f16/briefs/32b.md:233-234)"},
     {"id": "32b.d1", "anchor": "`particles-pool-orbit` a second time", "class": "step", "row": 18, "type": "f16-run", "extra": ["--no-pipeline-archive"], "only": ["particles-pool-orbit"], "out": "own", "expect": "green", "why": "particles-pool-orbit a second time into its own out, compared by 32b.d2 (.scratch/f16/briefs/32b.md:234)"},

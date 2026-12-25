@@ -2,7 +2,7 @@
 """F16 ticket 35b (brief 35b1): tests of tools/f16_particle_media_check.py (the backend of the PAR-6 / PAR-7 keys and of the path matrix of
 ticket 35b) and of the key module tools/f16_keys/35b.py.
 
-A routed fake renderer (a temporary folder, no GPU, no lock, the wrapper is never run) records its argv, prints the canned log, copies the canned
+A routed fake renderer (a temporary folder, no GPU, no lock) records its argv, prints the canned log, copies the canned
 report, dump files, PFM, snapshot, fog export and oracle folders to the paths named by the options of its command line and exits with the canned
 code; it refuses an oracle directory that already exists, as the engine does (src/platform/metal/volume_diagnostics.cpp:142-143).  The backend's
 `main` runs in process.  The canned set is chosen by the folder of the `--report` path (`out` -> main, `out/background` -> background,
@@ -1102,7 +1102,7 @@ KEY_LINES = [  # (name, gate, threshold, controls, rig)
 ]
 FOUR_ROWS = [("particles-fog", "PAR-6", "par6", ["fog-at-opaque-depth"], "fog", "04"),
              ("particles-soft", "PAR-7", "par7", ["soft-fade-off"], "soft", "04")]
-SCRIPT = "tools/f16_particle_media_check.sh"
+SCRIPT = "tools/f16_particle_media_check.py"
 
 
 def load_module(path, name):
@@ -1187,15 +1187,6 @@ class ModuleText(unittest.TestCase):
         for name, spec in registry.keys.items():
             if spec["module"] == "35b":
                 self.assertEqual(f16_check._numbers(spec), [], name)
-
-
-class Wrapper(unittest.TestCase):
-    def test_the_wrapper_is_the_uv_line_of_the_light_wrapper_and_not_executable(self):
-        path = HERE / "f16_particle_media_check.sh"
-        lines = path.read_text().splitlines()
-        self.assertEqual(lines[0], "#!/bin/zsh")
-        self.assertIn('exec uv run --offline --no-project --python 3.13 --with numpy python -I "${0:A:h}/f16_particle_media_check.py" "$@"', lines)
-        self.assertFalse(os.access(path, os.X_OK))
 
 
 class Hygiene(unittest.TestCase):

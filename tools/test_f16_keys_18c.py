@@ -41,7 +41,7 @@ class KeyModule(unittest.TestCase):
         self.assertEqual(sorted(own), [KEY])
         spec = own[KEY]
         self.assertEqual((spec["kind"], spec["script"], spec["scene"], spec["gate"], spec["threshold"]),
-                         ("script", "tools/f16_blend_ray_check.sh", None, None, None))
+                         ("script", "tools/f16_blend_ray.py", None, None, None))
         self.assertEqual((spec["rig"], spec["controls"], spec["gated"]), ("ghost-csm-fog", ["caster-opaque"], True))
         self.assertEqual(f16_check.script_rig(KEY, spec), "ghost-csm-fog")
         self.assertIn(spec["rig"], blend.RIGS)

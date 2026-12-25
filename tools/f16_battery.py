@@ -949,20 +949,20 @@ def capture_rest(registry):
 # A rig whose every renderer process runs without the validation layers on purpose cannot be a --validate run (f16_check
 # backend_validation_problems refuses it as invalid: device sample 2026-12-06, activation-sequence and activation-hitch exit 6 with
 # modes {'none': N}).  VALIDATION_STRIPPED maps a backend script to its strip-all rigs ("*": every rig):
-#   f16_absence.sh            environment() strips MTL_DEBUG_LAYER / MTL_SHADER_VALIDATION from every run (tools/f16_absence.py:167-168).
-#   f16_activation_gate.sh    environment() strips both unless debug_layer (tools/f16_activation_gate.py:125-131); only judge_overflow
+#   f16_absence.py            environment() strips MTL_DEBUG_LAYER / MTL_SHADER_VALIDATION from every run (tools/f16_absence.py:167-168).
+#   f16_activation_gate.py    environment() strips both unless debug_layer (tools/f16_activation_gate.py:125-131); only judge_overflow
 #                             passes debug_layer=True (:606), so every other handler's rig strips all (judge_acceptance :573, the rest
 #                             through run_engine).  activation-matrix@overflow keeps the API layer and stays.
-#   f16_raster_toggle_check.sh  judge_activation runs tools/f16_activation_check.sh with ag.environment() (:96, the script unsets both
+#   f16_raster_toggle_check.py  judge_activation runs tools/f16_activation_check.sh with ag.environment() (:96, the script unsets both
 #                             itself, tools/f16_activation_check.sh:34); judge_deferral keeps the API layer (debug_layer=True, :149/:168/:200).
 # A rig missing here fails loudly (exit 6) instead of dropping out silently; tools/test_f16_battery.py pins the lists to the handlers.
 VALIDATION_STRIPPED = {
-    "tools/f16_absence.sh": "*",
-    "tools/f16_activation_gate.sh": ("sequence", "sequence-cold", "sequence-declared", "hitch", "hitch-declared", "toggle-acceptance",
+    "tools/f16_absence.py": "*",
+    "tools/f16_activation_gate.py": ("sequence", "sequence-cold", "sequence-declared", "hitch", "hitch-declared", "toggle-acceptance",
                                      "matrix-apple9", "matrix-rt", "matrix-csm", "matrix-temporal", "matrix-atmosphere", "matrix-async",
                                      "matrix-transients",
                                      "order-grow"),   # OIT5's rig (judge_order_grow: warm_row + run_engine, no debug_layer): rebase onto b5b1e31b
-    "tools/f16_raster_toggle_check.sh": ("activation",),
+    "tools/f16_raster_toggle_check.py": ("activation",),
 }
 
 
@@ -3968,7 +3968,7 @@ def _option_values(words, option):
 
 
 def _o7_backend_run(argv, scripts, status, cwds):
-    """(name, script, out folder, rig, rest, program) of the first `zsh|bash <registry script> <.../phosphor> <out> <rig> ...` in `argv`
+    """(name, script, out folder, rig, rest, program) of the first `zsh|bash <wrapper of a registry script> <.../phosphor> <out> <rig> ...` in `argv`
     (rest up to a shell operator), None without one or when its out folder does not exist."""
     for i in range(len(argv) - 4):
         script = argv[i + 1]
@@ -3980,17 +3980,19 @@ def _o7_backend_run(argv, scripts, status, cwds):
                 if SHELL_OPERATOR.match(word):
                     break
                 rest.append(word)
-            return (scripts[known], known, out, argv[i + 4], rest, argv[i + 2]) if out is not None and out.is_dir() else None
+            return (*scripts[known], out, argv[i + 4], rest, argv[i + 2]) if out is not None and out.is_dir() else None
     return None
 
 
 def o7_recorded_backends(roots, registry, cwds=(), plan=None):
     """The backend runs a status file records outside the f16_check outputs (WP EXCL): ([(folder, results-like doc)] of each `f16_check.py
     --run ... --out O` whose O holds no results.json (an aborted run), [(name, script, out folder, rig, rest, program)] of each `zsh
-    <registry script> <binary> <out> <rig> ...` (a gate's control run)).  Attempt 7b: also each such backend run that a line of `plan`
+    <wrapper> <binary> <out> <rig> ...` (a gate's control run)).  Attempt 7b: also each such backend run that a line of `plan`
     (plan.txt) starts directly -- 18.46c.OIT5-f / -g (tools/f16_activation_gate.sh order-grow) and STEPS2-20a (tools/f16_reactive_check.sh
     on a patch-run tree) were O7-MISSING."""
-    scripts = {spec["script"]: name for name, spec in registry.keys.items() if spec.get("kind") == "script" and spec.get("script")}
+    # a step names the shell wrapper of a backend, which has the stem of the Python file the key names
+    scripts = {str(pathlib.PurePosixPath(spec["script"]).with_suffix(".sh")): (name, spec["script"]) for name, spec in registry.keys.items()
+               if spec.get("kind") == "script" and spec.get("script")}
     checks, backends = [], []
     if plan is not None and pathlib.Path(plan).is_file():
         for line in pathlib.Path(plan).read_text(errors="replace").splitlines():
@@ -4133,7 +4135,7 @@ def o7_jobs(registry, check, binary, step_dir, keys18, shim="{SHIM}", roots=(), 
             continue
         label = "rec/" + hashlib.sha256("\0".join(identity[:2] + identity[2]).encode()).hexdigest()[:12]
         given = str(shim(()) if callable(shim) else shim)
-        recorded[identity] = O7Job(name, "script", label, ["zsh", script, given, str(pathlib.Path(step_dir) / label), rig, *rest], covers=[str(out)])
+        recorded[identity] = O7Job(name, "script", label, [*f16_check.SCRIPT_PYTHON, script, given, str(pathlib.Path(step_dir) / label), rig, *rest], covers=[str(out)])
         jobs.append(recorded[identity])
     for (program_name, why), covered_reports in sorted(other.items()):
         jobs.append(O7Job(program_name, "listed", "", [], covers=sorted(set(covered_reports)), why=why))
@@ -4150,11 +4152,11 @@ def _o7_script_job(jobs, scripts, name, spec, rig, folder, suffix, tokens, shim,
     given = str(shim(tokens) if callable(shim) else shim)
     out = pathlib.Path(step_dir) / folder
     script = spec["script"]   # relative: 23.2 runs in {ROOT}
-    job = O7Job(name, "script", folder, ["zsh", script, given, str(out), rig], covers=[cover], suffix=suffix, tokens=tokens)
+    job = O7Job(name, "script", folder, [*f16_check.SCRIPT_PYTHON, script, given, str(out), rig], covers=[cover], suffix=suffix, tokens=tokens)
     scripts[identity] = job
     jobs.append(job)
     for control in spec.get("controls", []):
-        jobs.append(O7Job(name, "script", folder, ["zsh", script, given, str(out / f"control-{control}"), rig, "--control", control],
+        jobs.append(O7Job(name, "script", folder, [*f16_check.SCRIPT_PYTHON, script, given, str(out / f"control-{control}"), rig, "--control", control],
                           suffix=suffix, tokens=tokens))
 
 
@@ -6019,7 +6021,7 @@ def b_o7(battery, step, k, folder):
             lines.append(f"{job.folder} (command, covers {len(job.covers)} report(s)): exit {code}, {verdict[0]}: {'met' if met else 'not met'}"
                          + (f"\n  {verdict[1]}" if verdict[1] else ""))
             continue
-        sub = pathlib.Path(job.argv[3])   # a script job: the backend's own verdict is not 23.2's, each twin report is classed by 23.1
+        sub = pathlib.Path(job.argv[len(f16_check.SCRIPT_PYTHON) + 2])   # a script job: the backend's own verdict is not 23.2's, each twin report is classed by 23.1
         if index in seeded:
             code = "seeded"
         else:

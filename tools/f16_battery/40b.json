@@ -6,7 +6,7 @@
   "steps": [
     {"id": "40b.a", "anchor": "At launch: substitute `1501d20089`", "class": "none", "why": "launch substitution and re-checks, no battery step (.scratch/f16/briefs/40b.md:448-451)"},
     {"id": "40b.b", "anchor": "40B-KEYS-PLANNED", "class": "merge-time", "why": "the weight-1 gate 40B-KEYS-PLANNED and its control run at the merge (.scratch/f16/briefs/40b.md:452-456)"},
-    {"id": "40b.c", "anchor": "add `tools/f16_decal_shade_check.sh`", "class": "prep", "check": {"process_set": "zsh tools/decal_check.sh"}, "why": "the wrapper, now tools/decal_check.sh, is a GPU process of the protected set tools/f16_gpu_process_set.json (.scratch/f16/briefs/40b.md:457)"},
+    {"id": "40b.c", "anchor": "add `tools/f16_decal_shade_check.sh`", "class": "prep", "check": {"process_set": "python -I tools/decal_check.py"}, "why": "the backend, now tools/decal_check.py, is a GPU process of the protected set tools/f16_gpu_process_set.json (.scratch/f16/briefs/40b.md:457)"},
     {"id": "40b.d", "anchor": "`--only dec-normal` (with its control)", "class": "row", "row": 18, "why": "dec-normal and the other keys of tools/f16_keys/40.py (the controls inside their keys) run in 18.1 (.scratch/f16/briefs/40b.md:458-462)"},
     {"id": "40b.e", "anchor": "the validation numbers of the reference", "class": "none", "why": "a record of the reference's validation numbers into the ticket's log, no battery step (.scratch/f16/briefs/40b.md:462)"}
   ]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F16 ticket 24 (brief 24b1): tests of tools/f16_route_check.py (stdlib only).  A `fake-renderer` shell script records its argv, prints the
 canned log of the invocation, copies the canned report and PFM to the paths after `--report` / `--capture-linear` and exits with the
-invocation's code; the backend's `main` runs in process.  No GPU process, no lock, no wrapper through zsh.
+invocation's code; the backend's `main` runs in process.  No GPU process, no lock, no uv.
 
 Every expected value is typed from the ticket, brief 24's frozen facts or brief 24b1 (never produced by the backend)."""
 import contextlib
@@ -572,12 +572,7 @@ class RouteCheck(unittest.TestCase):
         self.assert_verdict(self.run_case("meshlet", met_runs("meshlet"), patched_run=broken), 3)
         self.assertIn("PermissionError", self.summary()["reason"])
 
-    # --- the wrapper and the registry (static) -----------------------------------------------------------------------------------
-
-    def test_wrapper_text(self):
-        text = (REPO / "tools" / "f16_route_check.sh").read_text()
-        self.assertTrue(text.startswith("#!/bin/zsh"))
-        self.assertIn('exec python3 -I "${0:A:h}/f16_route_check.py" "$@"', text)
+    # --- the registry (static) -----------------------------------------------------------------------------------
 
     def test_registry_names_the_eleven_rigs(self):
         text = (REPO / "tools" / "f16_keys" / "24.py").read_text()
@@ -590,7 +585,7 @@ class RouteCheck(unittest.TestCase):
         for key, rig, control, gated in keys:
             line = next(l for l in text.splitlines() if l.strip().startswith(f'"{key}":'))
             self.assertIn(f'"rig": "{rig}"', line)
-            self.assertIn('"script": "tools/f16_route_check.sh"', line)
+            self.assertIn('"script": "tools/f16_route_check.py"', line)
             self.assertEqual(('"controls": ["route-off"]' in line), control)
             self.assertEqual(('"gated": True' in line), gated)
             self.assertIn(rig, backend.RIGS)

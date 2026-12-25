@@ -176,10 +176,6 @@
    "comment": "brief 22b orchestrator procedure (battery prep 22b.a1 / 22b.a2): the activation / absence backends run renderer processes"
   },
   {
-   "name": "f16_absence.sh",
-   "comment": "brief 22b orchestrator procedure (battery prep 22b.a1 / 22b.a2): the activation / absence backends run renderer processes"
-  },
-  {
    "name": "f16_absence.py",
    "comment": "brief 22b orchestrator procedure (battery prep 22b.a1 / 22b.a2): the activation / absence backends run renderer processes"
   },
@@ -187,7 +183,31 @@
    "glob": "f16_*_check.sh"
   },
   {
-   "name": "decal_check.sh"
+   "name": "decal_check.py"
+  },
+  {
+   "name": "f16_blend_ray.py"
+  },
+  {
+   "name": "f16_depth_copy_check.py"
+  },
+  {
+   "name": "f16_guide_capture_check.py"
+  },
+  {
+   "glob": "f16_particle_*check.py"
+  },
+  {
+   "name": "f16_pyramid_check.py"
+  },
+  {
+   "name": "f16_raster_toggle_check.py"
+  },
+  {
+   "name": "f16_reactive_check.py"
+  },
+  {
+   "name": "f16_route_check.py"
   },
   {
    "glob": "stbn_*_check.py"

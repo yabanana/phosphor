@@ -1,6 +1,6 @@
 """F16 ticket 31b (runner side, brief 31c): the runner keys of the particle readback check (registry schema: tools/f16_keys/04.py).
 
-Nine `script` keys, one per rig of the ticket; the backend is tools/f16_particle_check.sh (stdlib Python tools/f16_particle_check.py),
+Nine `script` keys, one per rig of the ticket; the backend is tools/f16_particle_check.py,
 which runs ONE renderer process of the rig (`--debug-particles` with the dump of every check frame) and at most two
 `particle_resim_cli` runs, and judges the `PARTICLES` lines, the report fields and the dumps against the CPU pools byte for byte.
 
@@ -13,14 +13,14 @@ the rig sizes.
 
 # f16-keys begin
 KEYS = {
-    "particles-pool": {"gate": "PAR-1", "kind": "script", "threshold": "par1", "controls": ["order", "seed", "drop"], "scene": None, "gated": True, "script": "tools/f16_particle_check.sh", "rig": "pool"},
-    "particles-pool@overflow": {"gate": "PAR-1", "kind": "script", "threshold": "par1", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_check.sh", "rig": "overflow"},
-    "particles-pool@apple9": {"gate": "PAR-1", "kind": "script", "threshold": "par1", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_check.sh", "rig": "apple9"},
-    "particles-pool@rt": {"gate": "PAR-1", "kind": "script", "threshold": "par1", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_check.sh", "rig": "rt"},
-    "particles-pool@async": {"gate": "PAR-1", "kind": "script", "threshold": "par1", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_check.sh", "rig": "async"},
-    "particles-pool@transients": {"gate": "PAR-1", "kind": "script", "threshold": "par1", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_check.sh", "rig": "transients"},
-    "particles-pool-late": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_check.sh", "rig": "late"},
-    "particles-pool-pause": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_check.sh", "rig": "pause"},
-    "particles-check@no-emitter": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_check.sh", "rig": "no-emitter"},
+    "particles-pool": {"gate": "PAR-1", "kind": "script", "threshold": "par1", "controls": ["order", "seed", "drop"], "scene": None, "gated": True, "script": "tools/f16_particle_check.py", "rig": "pool"},
+    "particles-pool@overflow": {"gate": "PAR-1", "kind": "script", "threshold": "par1", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_check.py", "rig": "overflow"},
+    "particles-pool@apple9": {"gate": "PAR-1", "kind": "script", "threshold": "par1", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_check.py", "rig": "apple9"},
+    "particles-pool@rt": {"gate": "PAR-1", "kind": "script", "threshold": "par1", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_check.py", "rig": "rt"},
+    "particles-pool@async": {"gate": "PAR-1", "kind": "script", "threshold": "par1", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_check.py", "rig": "async"},
+    "particles-pool@transients": {"gate": "PAR-1", "kind": "script", "threshold": "par1", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_check.py", "rig": "transients"},
+    "particles-pool-late": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_check.py", "rig": "late"},
+    "particles-pool-pause": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_check.py", "rig": "pause"},
+    "particles-check@no-emitter": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_check.py", "rig": "no-emitter"},
 }
 # f16-keys end

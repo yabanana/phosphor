@@ -525,8 +525,8 @@ def run_backend(command, log, timeout, env=None):
     environment.
 
     The backend leads its own process group and a timeout kills the whole group before the GPU lock is released: a
-    script key is `zsh` exec'ing `uv`, whose python child starts the renderer processes, so killing only the direct
-    child left an orphan starting GPU processes after the lock was gone (review of brief 38c1, 2026-11-27)."""
+    script key is `uv`, whose python child starts the renderer processes, so killing only the direct child would leave
+    an orphan starting GPU processes after the lock is gone."""
     import os
     import signal
     with pathlib.Path(log).open("wb") as output:
@@ -945,8 +945,12 @@ def metalfx_defect_filter(text):
     return "\n".join(kept) + ("\n" if kept else ""), counts
 
 
+# The interpreter of every `script` backend: the image judges need numpy, the ray references mitsuba.
+SCRIPT_PYTHON = ("uv", "run", "--offline", "--no-project", "--python", "3.13", "--with", "mitsuba==3.9.1", "--with", "numpy", "python", "-I")
+
+
 def run_script(spec, name, folder, binary, timeout, forward=None, family=None, env=None, metalfx_defect=False):
-    """(script-result.json, problems) of `zsh <script> <binary> <folder> <rig> [--control NAME]`, the gate run and one run per control.
+    """(script-result.json, problems) of `<script> <binary> <folder> <rig> [--control NAME]`, the gate run and one run per control.
     With --family / --extra / --validate the backend is given the ForwardedBinary's wrapper instead of the binary; the renderer processes
     it started and the forwarded tokens are recorded, and under --family apple9 a run in which no renderer process went through the
     wrapper, or a report that is not effective apple9, is invalid (family_problems).  Under --validate (`env` = VALIDATE_ENV) every
@@ -980,7 +984,7 @@ def run_script(spec, name, folder, binary, timeout, forward=None, family=None, e
 
     def outcome(control, directory):
         start = forward.processes() if env is not None else 0
-        code = run_backend(["zsh", str(REPO / spec["script"]), given, str(directory), rig, *(["--control", control] if control else [])],
+        code = run_backend([*SCRIPT_PYTHON, str(REPO / spec["script"]), given, str(directory), rig, *(["--control", control] if control else [])],
                            directory / "backend.log", timeout, env)
         if env is not None:
             validate_run(control, directory, start)

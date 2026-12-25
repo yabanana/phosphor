@@ -3,7 +3,7 @@
 argv, prints the canned log of the case, copies the canned report to the path after `--report` and the canned `dump/` folder into the
 folder after `--debug-particles-dump`, and exits with the case's code; a `particle_resim_cli` beside it records its argv, prints the
 canned totals and copies the canned pool files into the folder after `--dump`.  The backend's `main` runs in process.  No GPU process, no
-lock, no wrapper through zsh."""
+lock, no uv."""
 import contextlib
 import io
 import json
@@ -556,12 +556,7 @@ class ParticleCheck(unittest.TestCase):
             self.assertEqual(self.run_case(Scenario("pool")), 2)
         self.assertFalse((self.dir / "argv.txt").exists())
 
-    # --- the wrapper and the registry --------------------------------------------------------------------------------------
-
-    def test_wrapper_text(self):
-        text = (REPO / "tools" / "f16_particle_check.sh").read_text()
-        self.assertTrue(text.startswith("#!/bin/zsh"))
-        self.assertIn('exec python3 -I "${0:A:h}/f16_particle_check.py" "$@"', text)
+    # --- the registry --------------------------------------------------------------------------------------
 
     def test_registry_lists_the_nine_keys(self):
         registry = f16_check.load_registry()
@@ -576,7 +571,7 @@ class ParticleCheck(unittest.TestCase):
                 self.assertEqual(spec["module"], "31b")
                 self.assertEqual(spec["rig"], rig)
                 self.assertIn(rig, backend.RIGS)
-                self.assertEqual(spec["script"], "tools/f16_particle_check.sh")
+                self.assertEqual(spec["script"], "tools/f16_particle_check.py")
                 self.assertIsNone(spec["scene"])
                 self.assertEqual(f16_check._numbers(spec), [])
 

@@ -2,7 +2,7 @@
 """F16 ticket 35a (brief 35a1): tests of tools/f16_particle_light_check.py (the backend of the PAR-5 keys) and of the key module
 tools/f16_keys/35a.py.
 
-A routed fake renderer (a temporary folder, no GPU, no lock, the wrapper is never run) records its argv, prints the canned log, copies the canned
+A routed fake renderer (a temporary folder, no GPU, no lock) records its argv, prints the canned log, copies the canned
 report, dump files, PFM and snapshot folder to the paths named by the options of its command line and exits with the canned code; the backend's
 `main` runs in process.  The canned set is chosen by the folder of the `--report` path (`out` -> main, `out/background` -> background,
 `out/run-2` -> run-2, `out/plain` -> plain).  The canned scene is the sun fixture's camera at 1280 x 720 with three lit particles on the sheet
@@ -830,7 +830,7 @@ class Registry(unittest.TestCase):
             with self.subTest(key=name):
                 spec = registry.keys[name]
                 self.assertEqual((spec["module"], spec["kind"], spec["scene"], spec["gated"]), ("35a", "script", None, True))
-                self.assertEqual((spec["script"], spec["rig"]), ("tools/f16_particle_light_check.sh", RIG_OF[name]))
+                self.assertEqual((spec["script"], spec["rig"]), ("tools/f16_particle_light_check.py", RIG_OF[name]))
                 self.assertIn(spec["rig"], check.RIGS)
                 self.assertEqual(list(check.RIGS[spec["rig"]]["controls"]), spec["controls"])
                 self.assertEqual(f16_check._numbers(spec), [])
@@ -840,15 +840,6 @@ class Registry(unittest.TestCase):
         registry = f16_check.load_registry()
         owned = sorted(name for name, spec in registry.keys.items() if spec["module"] == "35a")
         self.assertEqual(owned, sorted(NAMES))
-
-
-class Wrapper(unittest.TestCase):
-    def test_the_wrapper_is_the_uv_line_of_the_image_wrapper_and_not_executable(self):
-        path = HERE / "f16_particle_light_check.sh"
-        lines = path.read_text().splitlines()
-        self.assertEqual(lines[0], "#!/bin/zsh")
-        self.assertIn('exec uv run --offline --no-project --python 3.13 --with numpy python -I "${0:A:h}/f16_particle_light_check.py" "$@"', lines)
-        self.assertFalse(os.access(path, os.X_OK))
 
 
 if __name__ == "__main__":

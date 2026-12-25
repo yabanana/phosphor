@@ -138,7 +138,7 @@ class Registry(Env):
         with self.assertRaises(f16_check.RegistryError):
             f16_check.validate_key(KEY, without, "30", thresholds)
         # control: the rule applies to ctest keys only
-        f16_check.validate_key("other", dict(without, kind="script", script="tools/f16_absence.sh", rig="structural"), "30", thresholds)
+        f16_check.validate_key("other", dict(without, kind="script", script="tools/f16_absence.py", rig="structural"), "30", thresholds)
 
     def test_f_plan_mode_lists_the_key_without_a_capture(self):
         out = self.fresh()

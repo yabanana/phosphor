@@ -37,6 +37,7 @@ SHA = "a" * 40
 GIB = 1 << 30
 UV_U = "uv run --offline --no-project --python 3.13 --with numpy --with pillow python -I".split()
 UV_M = "uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I".split()
+PY = f16_check.SCRIPT_PYTHON
 STEPS_LINE = re.compile(r"^\d\d:\d\d:\d\d row \d+ step \S+ r\d+ exit -?\d+ (PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) .+$")
 BUSY_TEXT = "GPU busy: another cooperating Phosphor GPU verification owns the lock"
 
@@ -992,8 +993,8 @@ class PlanPurityAndSteps(TmpCase):
 # --- T17 ----------------------------------------------------------------------------------------------------------------------------
 def selector_registry():
     keys = {
-        "rigless": spec(None, kind="script", scene=None, script="tools/a.sh"),
-        "withrig": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r"),
+        "rigless": spec(None, kind="script", scene=None, script="tools/a.py"),
+        "withrig": spec(None, kind="script", scene=None, script="tools/a.py", rig="r"),
         "ovf-pair-key": spec(None, kind="ovf-pair", scene="s-ovf"),
         "ovf-lit-key": spec(None, kind="ovf-lit", scene="s-lit", own_capture=False),
         "x@overflow": spec(None, kind="ras1-variant", scene="s-x"),
@@ -1018,14 +1019,14 @@ class SelectorsTests(TmpCase):
         (minus the keys that force the family, and under validate minus the strip-all rigs of VALIDATION_STRIPPED: every f16_absence rig,
         the activation-gate rigs but matrix-overflow, the raster-toggle activation rig); capture-rest is unchanged."""
         reg = selector_registry()
-        gate, toggle = "tools/f16_activation_gate.sh", "tools/f16_raster_toggle_check.sh"
-        reg.keys.update({"strip": spec(None, kind="script", scene=None, script="tools/f16_absence.sh", rig="r"),
+        gate, toggle = "tools/f16_activation_gate.py", "tools/f16_raster_toggle_check.py"
+        reg.keys.update({"strip": spec(None, kind="script", scene=None, script="tools/f16_absence.py", rig="r"),
                          "ag-seq": spec(None, kind="script", scene=None, script=gate, rig="sequence"),
                          "ag-hitch": spec(None, kind="script", scene=None, script=gate, rig="hitch"),
                          "ag-ovf": spec(None, kind="script", scene=None, script=gate, rig="matrix-overflow"),
                          "rt-act": spec(None, kind="script", scene=None, script=toggle, rig="activation"),
                          "rt-def": spec(None, kind="script", scene=None, script=toggle, rig="deferral"),
-                         "s@apple9": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r"),
+                         "s@apple9": spec(None, kind="script", scene=None, script="tools/a.py", rig="r"),
                          "sc": spec(None, kind="self-check", scene=None, self_check={"args": ["--x"], "line": "X"})})
         backend = ["withrig", "strip", "ag-seq", "ag-hitch", "ag-ovf", "rt-act", "rt-def", "sc"]
         self.assertEqual(fb.backend_rest(reg), backend)
@@ -1049,18 +1050,18 @@ class SelectorsTests(TmpCase):
         import f16_raster_toggle_check as rtc
         kept_gate = {rig for rig, handler in ag.HANDLERS.items() if handler == "judge_overflow"}
         self.assertEqual(kept_gate, {"matrix-overflow"})
-        self.assertEqual(set(fb.VALIDATION_STRIPPED["tools/f16_activation_gate.sh"]), set(ag.HANDLERS) - kept_gate)
+        self.assertEqual(set(fb.VALIDATION_STRIPPED["tools/f16_activation_gate.py"]), set(ag.HANDLERS) - kept_gate)
         kept_toggle = {rig for rig, handler in rtc.HANDLERS.items() if handler is rtc.judge_deferral}
         self.assertEqual(kept_toggle, {"deferral"})
-        self.assertEqual(set(fb.VALIDATION_STRIPPED["tools/f16_raster_toggle_check.sh"]), set(rtc.HANDLERS) - kept_toggle)
-        self.assertEqual(fb.VALIDATION_STRIPPED["tools/f16_absence.sh"], "*")
+        self.assertEqual(set(fb.VALIDATION_STRIPPED["tools/f16_raster_toggle_check.py"]), set(rtc.HANDLERS) - kept_toggle)
+        self.assertEqual(fb.VALIDATION_STRIPPED["tools/f16_absence.py"], "*")
         layers = {"MTL_DEBUG_LAYER": "1", "MTL_SHADER_VALIDATION": "1"}
         with unittest.mock.patch.dict(os.environ, layers):
             self.assertFalse(set(layers) & set(f16_absence.environment()))
             self.assertFalse(set(layers) & set(ag.environment()))
             self.assertEqual({k: v for k, v in ag.environment(debug_layer=True).items() if k in layers}, {"MTL_DEBUG_LAYER": "1"})
         reg = f16_check.load_registry()
-        handled = {"tools/f16_activation_gate.sh": set(ag.HANDLERS), "tools/f16_raster_toggle_check.sh": set(rtc.HANDLERS)}
+        handled = {"tools/f16_activation_gate.py": set(ag.HANDLERS), "tools/f16_raster_toggle_check.py": set(rtc.HANDLERS)}
         for name, s in reg.keys.items():
             if s.get("script") in handled:
                 self.assertIn(f16_check.script_rig(name, s), handled[s["script"]], name)
@@ -1373,7 +1374,7 @@ class Rows6And23(TmpCase):
         """Attempt 6's 23.1 shapes: a script key with a control, a ras1-variant @overflow key under --variant overflow, an @apple9-named
         capture key (every one O7-MISSING in attempt 6), and a capture_rest key of zero allocations."""
         reg = synth_registry({"plain": spec(None, kind="oit-blend", scene="s1"),
-                              "scr": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r", controls=["c1"]),
+                              "scr": spec(None, kind="script", scene=None, script="tools/a.py", rig="r", controls=["c1"]),
                               "ras@apple9": spec(None, kind="ras1-variant", scene="s2", extra=["--force-family", "apple9"]),
                               "ras@overflow": spec(None, kind="ras1-variant", scene="s2")})
         check = self.dir / "check"
@@ -1389,8 +1390,9 @@ class Rows6And23(TmpCase):
         reg, check, keys18 = self.o7_fixture()
         jobs = fb.o7_jobs(reg, check, "/b/phosphor", self.dir / "step", keys18, shim="/s/phosphor")
         self.assertEqual([(j.key, j.kind, j.folder) for j in jobs], [("scr", "script", "scr"), ("scr", "script", "scr")])
-        self.assertEqual(jobs[0].argv, ["zsh", "tools/a.sh", "/s/phosphor", str(self.dir / "step" / "scr"), "r"])
-        self.assertEqual(jobs[1].argv, ["zsh", "tools/a.sh", "/s/phosphor", str(self.dir / "step" / "scr" / "control-c1"), "r", "--control", "c1"])
+        self.assertEqual(jobs[0].argv, [*PY, "tools/a.py", "/s/phosphor", str(self.dir / "step" / "scr"), "r"])
+        self.assertEqual(jobs[1].argv,
+                         [*PY, "tools/a.py", "/s/phosphor", str(self.dir / "step" / "scr" / "control-c1"), "r", "--control", "c1"])
         # WP EXCL: the ras1-variant folders take the twins of their recorded capture commands (their own variant and family)
         commands = self.record_captures(reg, check, {"ras@apple9": None, "ras@overflow": "overflow"})
         jobs = fb.o7_jobs(reg, check, "/b/phosphor", self.dir / "step", keys18, shim="/s/phosphor", reports=sorted(check.rglob("*.json")),
@@ -1714,7 +1716,7 @@ class Rows6And23(TmpCase):
             out.mkdir(parents=True)
             if twin:
                 self.write_twin(out / "report.o7.json", 2, [(0, "A"), (1, "B")])
-            job = fb.O7Job(key, "script", key, ["zsh", "tools/x.sh", "/s/phosphor", str(out), "fog", "--control", control])
+            job = fb.O7Job(key, "script", key, [*PY, "tools/x.py", "/s/phosphor", str(out), "fog", "--control", control])
             battery = types.SimpleNamespace(
                 check_for=lambda *a: Path("/c"), o7_scope=lambda check: ([], [], []), o7_keys=lambda: [], registry=None,
                 ctx=types.SimpleNamespace(bin="/b/phosphor", b="/b", root=self.dir, out=self.dir, phase=self.dir),
@@ -2014,12 +2016,12 @@ class Rows6And23(TmpCase):
         asked = []
         rerun = self.dir / "rerun"
         jobs = fb.o7_jobs(reg, check, "/b/phosphor", rerun, items, shim=lambda tokens: asked.append(tokens) or f"/s{len(tokens)}/phosphor")
-        script = [(j.folder, j.tokens, j.argv[2]) for j in jobs if j.kind == "script"]
+        script = [(j.folder, j.tokens, j.argv[len(PY) + 1]) for j in jobs if j.kind == "script"]
         self.assertEqual(script, [("scr", (), "/s0/phosphor"), ("scr", (), "/s0/phosphor"),
                                   ("family-apple9/scr@apple9", ("--no-pipeline-archive", "--force-family", "apple9"), "/s3/phosphor"),
                                   ("family-apple9/scr@apple9", ("--no-pipeline-archive", "--force-family", "apple9"), "/s3/phosphor"),
                                   ("scr@validate", ("--no-pipeline-archive",), "/s1/phosphor"), ("scr@validate", ("--no-pipeline-archive",), "/s1/phosphor")])
-        self.assertEqual([j for j in jobs if j.kind == "script"][2].argv[3], str(rerun / "family-apple9" / "scr@apple9"))
+        self.assertEqual([j for j in jobs if j.kind == "script"][2].argv[len(PY) + 2], str(rerun / "family-apple9" / "scr@apple9"))
         for rel in ("family-apple9/scr@apple9/report.o7.json", "family-apple9/scr@apple9/control-c1/report.o7.json", "scr@validate/report.o7.json"):
             self.write_twin(rerun / rel, 2, [(0, "A"), (1, "B")])
         _, paths = fb.o7_classes(jobs, check, rerun)
@@ -2244,7 +2246,7 @@ class Rows6And23(TmpCase):
         backend run of the HEAD binary is re-run through the shim, one of a binary rows.json o7_binaries names is listed."""
         out = self.dir / "out"
         phase = self.dir
-        reg = synth_registry({"scr": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r")})
+        reg = synth_registry({"scr": spec(None, kind="script", scene=None, script="tools/a.py", rig="r")})
         head, patched = str(out / "root/build/release/phosphor"), str(phase / "build/f16-patch-cache/x-y/root/build/release/phosphor")
 
         def report(rel, alloc):
@@ -2274,7 +2276,7 @@ class Rows6And23(TmpCase):
                                  ("listed", ("rows/18/18.46c.G-b/r1/g/report.json",)),
                                  ("script", ("rows/18/18.46c.G-a/r1/g",))])
         rec = next(j for j in jobs if j.kind == "script")
-        self.assertEqual(rec.argv[:3] + rec.argv[4:], ["zsh", "tools/a.sh", "/s/phosphor", "r", "--control", "c1"])
+        self.assertEqual(rec.argv[:-4] + rec.argv[-3:], [*PY, "tools/a.py", "/s/phosphor", "r", "--control", "c1"])
         self.assertEqual(next(j for j in jobs if j.kind == "listed").why, "a patch-run tree (test)")
         # without plan.txt the backend runs are unknown and the logged-argv report keeps its twin (the attempt 7b behaviour for G-a / G-b)
         jobs = fb.o7_jobs(reg, None, head, self.dir / "step", [], shim="/s/phosphor", roots=roots, reports=[logged, noise, a, b],
@@ -2353,7 +2355,7 @@ class Rows6And23(TmpCase):
 
     def test_o7_keys_adds_the_script_keys_of_rows_19_and_22(self):
         reg = synth_registry({"cap": spec(None, kind="oit-blend", scene="s1"),
-                              "scr": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r")})
+                              "scr": spec(None, kind="script", scene=None, script="tools/a.py", rig="r")})
         parts = {18: [fb.Invocation(step_id="18.1", only=["cap", "scr"], extras=["--no-pipeline-archive"])],
                  19: [fb.Invocation(step_id="19.1", only=["cap", "scr"], family="apple9", extras=["--no-pipeline-archive"])],
                  22: [fb.Invocation(step_id="22.1", only=["cap", "scr"], validate=True),
@@ -2547,10 +2549,10 @@ class O7Rules7c(TmpCase):
 
     def test_o7_only_links_the_other_jobs_to_the_previous_run(self):
         previous, folder = self.dir / "r1", self.dir / "r2"
-        jobs = [fb.O7Job("pyr", "script", "pyr", ["zsh", "x.sh", "/s", str(folder / "pyr"), "r"]),
-                fb.O7Job("pyr", "script", "pyr", ["zsh", "x.sh", "/s", str(folder / "pyr" / "control-c"), "r", "--control", "c"]),
-                fb.O7Job("pyr@apple9", "script", "family-apple9/pyr@apple9", ["zsh", "x.sh", "/s", str(folder / "family-apple9/pyr@apple9"), "r"]),
-                fb.O7Job("decal", "script", "decal", ["zsh", "x.sh", "/s", str(folder / "decal"), "r"]),
+        jobs = [fb.O7Job("pyr", "script", "pyr", [*PY, "x.py", "/s", str(folder / "pyr"), "r"]),
+                fb.O7Job("pyr", "script", "pyr", [*PY, "x.py", "/s", str(folder / "pyr" / "control-c"), "r", "--control", "c"]),
+                fb.O7Job("pyr@apple9", "script", "family-apple9/pyr@apple9", [*PY, "x.py", "/s", str(folder / "family-apple9/pyr@apple9"), "r"]),
+                fb.O7Job("decal", "script", "decal", [*PY, "x.py", "/s", str(folder / "decal"), "r"]),
                 fb.O7Job("c1", "command", "cmd/aaa", ["/b/phosphor"]), fb.O7Job("c2", "command", "cmd/bbb", ["/b/phosphor"]),
                 fb.O7Job("base", "listed", "", [], why="a base binary")]
         for sub in ("pyr", "family-apple9/pyr@apple9", "decal", "cmd/aaa", "cmd/bbb"):

@@ -3,7 +3,7 @@
 
   python3 -I tools/f16_particle_collision_check.py BINARY OUTDIR RIG [--control restitution-1|onscreen]
 
-The runner (tools/f16_check.py, kind `script`) starts it through tools/f16_particle_collision_check.sh while it holds the GPU lock, so
+The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock, so
 this file takes no lock.  It runs ONE renderer process of the rig (two for the byte-identity rows: the plain lit run first) with the
 particle self-check `--debug-particles 1` and the dump of every check frame, and for the PAR-3 rigs one `particle_resim_cli` run (the
 declared scheme against the analytic plane y = 0, with a dump of every step next to the engine binary).

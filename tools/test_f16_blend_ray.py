@@ -4,7 +4,7 @@ tools/f16_keys/18a.py.
 
 B1 the plans (every rig's and control's arms and commands against literals typed below from tests/test_rt_blend.cpp:576-597 and the brief);
 B2 the per-arm rule through `main` against a fake renderer (a script in a temporary folder that prints exactly the forms the engine prints,
-Engine forms of the brief: no GPU, no lock, the wrapper is never run); B3-B7 the judges and `main`.
+Engine forms of the brief: no GPU, no lock); B3-B7 the judges and `main`.
 
 Run offline (also `ctest -R f16_blend_ray_python`):
   uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/test_f16_blend_ray.py [Class ...]

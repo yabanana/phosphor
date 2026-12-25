@@ -3,7 +3,7 @@
 
   python3 -I tools/f16_particle_check.py BINARY OUTDIR RIG [--control order|seed|drop]
 
-The runner (tools/f16_check.py, kind `script`) starts it through tools/f16_particle_check.sh while it holds the GPU lock, so this file
+The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock, so this file
 takes no lock.  It runs exactly ONE renderer process of the rig (the particle self-check `--debug-particles N` with the dump of every
 check frame) and at most two `particle_resim_cli` runs (the CPU re-simulation next to the engine binary), and judges the `PARTICLES`
 lines of the log, the report fields and the dumps against the CLI's pools, byte for byte (gate PAR-1, threshold ulp 0).

@@ -37,6 +37,8 @@ IDS = [
     "PAR-1", "PAR-2", "PAR-3", "PAR-4", "PAR-4b", "PAR-5", "PAR-6", "PAR-7",
     "DEC-1", "DEC-2", "DEC-3", "DEC-4", "DEC-5", "DEC-6", "DEC-7", "DEC-8", "DEC-9",
 ]
+BINARY = len(f16_check.SCRIPT_PYTHON) + 1  # a backend command: the interpreter, the script, the binary, the folder, the rig
+FOLDER = BINARY + 1
 COMMON = {"floor_fraction": 0.05, "tie_band_relative": 1e-5, "roi_min_fraction": 0.9}
 GATES = {
     "oit1": {"p99": 0.003, "max": 0.005},
@@ -798,8 +800,8 @@ class Scripts(Env):
         def fake(command, log, timeout, env=None):
             self.recorded.append(list(command))
             if summary:  # the summary JSON the script writes in the directory it is given (item 18)
-                pathlib.Path(command[3]).mkdir(parents=True, exist_ok=True)
-                (pathlib.Path(command[3]) / "summary.json").write_text('{"ok": true}')
+                pathlib.Path(command[FOLDER]).mkdir(parents=True, exist_ok=True)
+                (pathlib.Path(command[FOLDER]) / "summary.json").write_text('{"ok": true}')
             return control if "--control" in command else gate
         return fake
 
@@ -814,12 +816,27 @@ class Scripts(Env):
     def test_a_backend_exiting_0_makes_the_key_green_and_receives_the_binary_dir_and_rig(self):
         self.assertEqual(self.run_key(0, 1), 0, self.stderr)
         first = self.recorded[0]
-        self.assertEqual(first[0], "zsh")
-        self.assertTrue(first[1].endswith("tools/decal_check.sh"))
-        self.assertEqual(first[2], str(self.binary.resolve()))
-        self.assertTrue(first[3].endswith("dec-overflow_rig_decal-attached"))
-        self.assertEqual(first[4], "decal-attached")  # /rig=decal-attached reaches the backend's third argument
+        self.assertTrue(first[BINARY - 1].endswith("tools/decal_check.py"))
+        self.assertEqual(first[BINARY], str(self.binary.resolve()))
+        self.assertTrue(first[FOLDER].endswith("dec-overflow_rig_decal-attached"))
+        self.assertEqual(first[FOLDER + 1], "decal-attached")  # /rig=decal-attached reaches the backend's third argument
         self.assertEqual(self.recorded[1][-2:], ["--control", "no-overflow"])
+
+    def test_the_python_file_gets_its_arguments_whole_under_the_isolated_interpreter_with_numpy_and_mitsuba(self):
+        stub = self.tmp / "a stub.py"
+        stub.write_text('import importlib.util, json, pathlib, sys\n'
+                        'facts = {"argv": sys.argv[1:], "isolated": sys.flags.isolated,\n'
+                        '         "modules": [name for name in ("numpy", "mitsuba") if importlib.util.find_spec(name)]}\n'
+                        '(pathlib.Path(sys.argv[2]) / "summary.json").write_text(json.dumps(facts))\n'
+                        'sys.exit("--control" in sys.argv)\n')
+        self.module("stub", f'KEYS = {{"stub": {{"gate": None, "kind": "script", "threshold": None, "controls": ["c"], "scene": None, '
+                            f'"gated": True, "script": {str(stub)!r}, "rig": "two words"}}}}\n')
+        out = self.out()
+        self.assertEqual(self.main("--run", "--out", str(out), "--only", "stub"), 0, self.stdout + self.stderr)
+        facts = {name: json.loads((out / "stub" / name / "summary.json").read_text()) for name in ("", "control-c")}
+        for name, rest in (("", []), ("control-c", ["--control", "c"])):
+            self.assertEqual(facts[name], {"argv": [str(self.binary.resolve()), str((out / "stub" / name).resolve()), "two words", *rest],
+                                           "isolated": 1, "modules": ["numpy", "mitsuba"]})
 
     def test_a_backend_exiting_1_makes_the_key_red(self):
         self.assertEqual(self.run_key(1, 1), 1)
@@ -848,13 +865,13 @@ class Forwarding(Env):
     def backend(self, start_renderer=True, effective="apple9"):
         def fake(command, log, timeout, env=None):
             self.recorded.append(list(command))
-            folder = pathlib.Path(command[3])
+            folder = pathlib.Path(command[FOLDER])
             folder.mkdir(parents=True, exist_ok=True)
             if start_renderer:
                 args = folder / "args.txt"
-                subprocess.run([command[2], "--frames", "8"], env=dict(os.environ, F16_FORWARD_ARGS=str(args)), check=True)
+                subprocess.run([command[BINARY], "--frames", "8"], env=dict(os.environ, F16_FORWARD_ARGS=str(args)), check=True)
                 self.forwarded = args.read_text().splitlines()
-                self.sibling = (pathlib.Path(command[2]).parent / "particle_resim_cli").read_text()
+                self.sibling = (pathlib.Path(command[BINARY]).parent / "particle_resim_cli").read_text()
             (folder / "report.json").write_text(json.dumps({"hardware": {"effective_capabilities": effective}}))
             (folder / "summary.json").write_text("{}")
             return 1 if "--control" in command else 0
@@ -873,12 +890,12 @@ class Forwarding(Env):
     def test_a_family_run_gives_the_backend_a_wrapper_that_appends_the_tokens(self):
         code, out = self.run_key("--family", "apple9", "--extra=--no-pipeline-archive")
         self.assertEqual(code, 0, self.stderr)
-        self.assertNotEqual(self.recorded[0][2], str(self.binary.resolve()))
+        self.assertNotEqual(self.recorded[0][BINARY], str(self.binary.resolve()))
         self.assertEqual(self.forwarded, ["--frames", "8", "--no-pipeline-archive", "--force-family", "apple9"])
         self.assertEqual(self.sibling, "cli")  # the binary's siblings are reachable next to the wrapper
         result = json.loads((out / "family-apple9" / "dec-overflow_rig_decal-attached@apple9" / "script-result.json").read_text())
         self.assertEqual(result["forward"], {"tokens": ["--no-pipeline-archive", "--force-family", "apple9"], "renderer_processes": 2})
-        self.assertFalse(pathlib.Path(self.recorded[0][2]).exists())  # the wrapper directory is removed
+        self.assertFalse(pathlib.Path(self.recorded[0][BINARY]).exists())  # the wrapper directory is removed
 
     def test_a_family_run_without_a_renderer_process_or_with_a_native_report_is_invalid(self):
         self.assertEqual(self.run_key("--family", "apple9", start_renderer=False)[0], 6)
@@ -886,7 +903,7 @@ class Forwarding(Env):
 
     def test_control_a_plain_run_gives_the_backend_the_binary(self):
         self.assertEqual(self.run_key(effective="apple10")[0], 0, self.stderr)
-        self.assertEqual(self.recorded[0][2], str(self.binary.resolve()))
+        self.assertEqual(self.recorded[0][BINARY], str(self.binary.resolve()))
         self.assertEqual(self.forwarded, ["--frames", "8"])
 
     def test_a_self_check_key_gets_the_tokens(self):
@@ -925,12 +942,12 @@ class ValidateForwarding(Env):
     def backend(self, args=("--frames", "8"), strip=False, stderr=""):
         def fake(command, log, timeout, env=None):
             self.envs.append(env)
-            folder = pathlib.Path(command[3])
+            folder = pathlib.Path(command[FOLDER])
             folder.mkdir(parents=True, exist_ok=True)
             child = dict(os.environ, **(env or {}), F16_FORWARD_ARGS=str(folder / "args.txt"), F16_FAKE_STDERR=stderr)
             if strip:  # a timing backend: tools/f16_absence.py environment()
                 child = {k: v for k, v in child.items() if k not in ("MTL_DEBUG_LAYER", "MTL_SHADER_VALIDATION")}
-            done = subprocess.run([command[2], *args], env=child, capture_output=True, text=True, check=True)
+            done = subprocess.run([command[BINARY], *args], env=child, capture_output=True, text=True, check=True)
             self.stderr_lines[str(folder)] = done.stderr  # the backend still sees the renderer's stderr
             (folder / "summary.json").write_text("{}")
             return 1 if "--control" in command else 0
@@ -968,7 +985,7 @@ class ValidateForwarding(Env):
 
     def test_an_async_readiness_rig_gets_no_pipeline_sync_and_is_judged_on_validation_only(self):
         self.module("38c", 'KEYS = {"dec-nosync": {"gate": None, "kind": "script", "threshold": None, "controls": ["c"], '
-                           '"scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": "late", "async": True, '
+                           '"scene": None, "gated": True, "script": "tools/decal_check.py", "rig": "late", "async": True, '
                            '"async_why": "the rig asserts deferred frames of a run without --pipeline-sync"}}\n')
         out = self.out()
         gate = self.backend(args=("--rt", "on"))
@@ -990,7 +1007,7 @@ class ValidateForwarding(Env):
 
     def test_async_needs_async_why_true_and_a_script_key(self):
         base = ('"x": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, '
-                '"script": "tools/a.sh", "rig": "r"')
+                '"script": "tools/a.py", "rig": "r"')
         for extra in (', "async": True', ', "async_why": "w"', ', "async": "yes", "async_why": "w"', ', "async": True, "async_why": ""',
                       ', "async": True, "async_why": "a\\nb"'):
             self.module("38c", f"KEYS = {{{base}{extra}}}}}\n")
@@ -1167,10 +1184,10 @@ class MetalfxDefectAllowlist(Env):
 
         def fake(command, log, timeout, env=None):
             envs.append(env)
-            folder = pathlib.Path(command[3])
+            folder = pathlib.Path(command[FOLDER])
             folder.mkdir(parents=True, exist_ok=True)
             child = dict(os.environ, **(env or {}), F16_FORWARD_ARGS=str(folder / "args.txt"), F16_FAKE_STDERR=stderr)
-            subprocess.run([command[2], "--frames", "8"], env=child, capture_output=True, text=True, check=True)
+            subprocess.run([command[BINARY], "--frames", "8"], env=child, capture_output=True, text=True, check=True)
             (folder / "summary.json").write_text("{}")
             return 1 if "--control" in command else 0
 

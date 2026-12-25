@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backend of the PAR-6 / PAR-7 keys and of the path matrix of tools/f16_keys/35b.py: particles in fog and against a soft depth.
 
-  uv run ... python -I tools/f16_particle_media_check.py BINARY OUTDIR RIG [--control NAME]     (through tools/f16_particle_media_check.sh)
+  uv run ... python -I tools/f16_particle_media_check.py BINARY OUTDIR RIG [--control NAME]
 
 The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock, so this file takes none.  The reference and the judges are
 tools/f16_particles_reference.py (the model: fog `C T + L` for alpha rows and `C T` for additive ones from the closed form at the

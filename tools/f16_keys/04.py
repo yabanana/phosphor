@@ -67,15 +67,15 @@ KEYS = {
     "ras-dispersion@overflow": {"gate": "RAS-6", "kind": "ras6-dispersion", "threshold": "ras6", "controls": ["single-ior"], "scene": None, "gated": True},
     "cull-lit/normal-tex=1": {"gate": None, "kind": "cull-lit-stats", "threshold": "lit1", "controls": [], "scene": None, "gated": False},
     # --- PAR (30, 31b, 33b, 34, 35a, 35b) ----------------------------------------------------------------------------------------
-    "particles-fog": {"gate": "PAR-6", "kind": "script", "threshold": "par6", "controls": ["fog-at-opaque-depth"], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "fog"},
-    "particles-soft": {"gate": "PAR-7", "kind": "script", "threshold": "par7", "controls": ["soft-fade-off"], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "soft"},
+    "particles-fog": {"gate": "PAR-6", "kind": "script", "threshold": "par6", "controls": ["fog-at-opaque-depth"], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.py", "rig": "fog"},
+    "particles-soft": {"gate": "PAR-7", "kind": "script", "threshold": "par7", "controls": ["soft-fade-off"], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.py", "rig": "soft"},
     # --- DEC (38b1, 38c, 39, 40, 41) ---------------------------------------------------------------------------------------------
-    "dec-overflow": {"gate": "DEC-6", "kind": "script", "threshold": "dec6", "controls": ["no-overflow"], "scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": None},
-    "dec-overflow-textured": {"gate": "DEC-6", "kind": "script", "threshold": "dec6", "controls": ["no-overflow"], "scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": None},
-    "dec-overflow-normal": {"gate": "DEC-6", "kind": "script", "threshold": "dec6", "controls": ["no-overflow"], "scene": None, "gated": True, "script": "tools/decal_check.sh", "rig": None},
+    "dec-overflow": {"gate": "DEC-6", "kind": "script", "threshold": "dec6", "controls": ["no-overflow"], "scene": None, "gated": True, "script": "tools/decal_check.py", "rig": None},
+    "dec-overflow-textured": {"gate": "DEC-6", "kind": "script", "threshold": "dec6", "controls": ["no-overflow"], "scene": None, "gated": True, "script": "tools/decal_check.py", "rig": None},
+    "dec-overflow-normal": {"gate": "DEC-6", "kind": "script", "threshold": "dec6", "controls": ["no-overflow"], "scene": None, "gated": True, "script": "tools/decal_check.py", "rig": None},
     # --- rows of 22 (activation, absence) ----------------------------------------------------------------------------------------
-    "activation-sequence": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_activation_gate.sh", "rig": "sequence"},
-    "absence": {"gate": None, "kind": "script", "threshold": None, "controls": ["always-present"], "scene": None, "gated": True, "script": "tools/f16_absence.sh", "rig": "structural"},
+    "activation-sequence": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_activation_gate.py", "rig": "sequence"},
+    "absence": {"gate": None, "kind": "script", "threshold": None, "controls": ["always-present"], "scene": None, "gated": True, "script": "tools/f16_absence.py", "rig": "structural"},
     # --- temporal: the clip groups of tools/f16_clip_check.py (threshold: f13_f14_check.THRESHOLDS by import) ----------------------
     "clip-blend-orbit/lag=1": {"gate": "temporal", "kind": "clip", "threshold": None, "controls": ["stale-clip"], "scene": None, "gated": True},
     "blend-fog": {"gate": "temporal", "kind": "clip", "threshold": None, "controls": ["stale-clip"], "scene": None, "gated": True},

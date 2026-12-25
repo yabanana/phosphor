@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backend of the PAR-5 keys of tools/f16_keys/35a.py: lit particles against their analytic light model.
 
-  uv run ... python -I tools/f16_particle_light_check.py BINARY OUTDIR RIG [--control NAME]     (through tools/f16_particle_light_check.sh)
+  uv run ... python -I tools/f16_particle_light_check.py BINARY OUTDIR RIG [--control NAME]
 
 The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock, so this file takes none.  The reference and the judges are
 tools/f16_particles_reference.py (the analytic model: a lit particle shows `E_sun V / (4 pi) + Lbar`); the model's inputs come from the

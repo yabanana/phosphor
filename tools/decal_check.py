@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Device checks of the decals: `BINARY OUTDIR CASE [--control NAME]` (through tools/decal_check.sh), started by tools/f16_check.py
-(kind `script`) while it holds the GPU lock.  Exit status and summary.json: tools/capture_run.py.
+"""Device checks of the decals: `BINARY OUTDIR CASE [--control NAME]`, started by tools/f16_check.py (kind `script`)
+while it holds the GPU lock.  Exit status and summary.json: tools/capture_run.py.
 
 Capture cases (RIGS) run the renderer once per run of the case, each capturing a linear PFM and a report, and judge by kind:
   pair-px    A / B scenes: the 8-bit images of each signal differ on at most dec1.px pixels (`publish`: the numbers only)

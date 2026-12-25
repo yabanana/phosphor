@@ -2,7 +2,7 @@
 """F16 ticket 33a (brief 33a1): tests of tools/f16_particle_image_check.py (the backend of the PAR-4 / PAR-4b keys) and of the key module
 tools/f16_keys/33a.py.
 
-A `fake-renderer` shell script (a temporary folder, no GPU, no lock, the wrapper is never run) records its argv, prints the canned log, copies the
+A `fake-renderer` shell script (a temporary folder, no GPU, no lock) records its argv, prints the canned log, copies the
 canned report, dump files, PFM and snapshot folder to the paths named by the options of its command line and exits with the canned code; the
 backend's `main` runs in process.  The canned set is chosen by the argv: `--particles off` serves the background set, `--debug-particles-corrupt`
 the control set, everything else the main set.  The canned scene is a 256 x 160 camera at the origin looking along -z with three overlapping alpha
@@ -717,7 +717,7 @@ class Registry(unittest.TestCase):
                 spec = registry.keys[name]
                 self.assertEqual((spec["module"], spec["gate"], spec["threshold"]), ("33a", gate, threshold))
                 self.assertEqual((spec["kind"], spec["controls"], spec["scene"], spec["gated"]), ("script", [control], None, True))
-                self.assertEqual((spec["script"], spec["rig"]), ("tools/f16_particle_image_check.sh", rig))
+                self.assertEqual((spec["script"], spec["rig"]), ("tools/f16_particle_image_check.py", rig))
                 self.assertIn(rig, check.RIGS)
                 self.assertIn(control, check.RIGS[rig]["controls"])
                 self.assertEqual(f16_check._numbers(spec), [])
@@ -734,15 +734,6 @@ class Registry(unittest.TestCase):
                 self.assertEqual(code, 0, out.getvalue())
                 lines = [line for line in out.getvalue().splitlines() if line.startswith("#") or "particle_image_check" in line]
                 self.assertEqual(lines, [f"# {name}: gate {gate}"])
-
-
-class Wrapper(unittest.TestCase):
-    def test_the_wrapper_is_the_uv_line_of_the_decal_wrapper_and_not_executable(self):
-        path = HERE / "f16_particle_image_check.sh"
-        lines = path.read_text().splitlines()
-        self.assertEqual(lines[0], "#!/bin/zsh")
-        self.assertIn('exec uv run --offline --no-project --python 3.13 --with numpy python -I "${0:A:h}/f16_particle_image_check.py" "$@"', lines)
-        self.assertFalse(os.access(path, os.X_OK))
 
 
 # --- VariantRigs (ticket 33b, brief 33b1): the thirteen rows of tools/f16_keys/33b.py ----------------------------------------------------
@@ -1312,7 +1303,7 @@ class VariantRegistry(unittest.TestCase):
                 spec = registry.keys[name]
                 self.assertEqual((spec["module"], spec["gate"], spec["threshold"]), ("33b", gate, threshold))
                 self.assertEqual((spec["kind"], spec["controls"], spec["scene"], spec["gated"]), ("script", controls, None, gated))
-                self.assertEqual((spec["script"], spec["rig"]), ("tools/f16_particle_image_check.sh", rig))
+                self.assertEqual((spec["script"], spec["rig"]), ("tools/f16_particle_image_check.py", rig))
                 self.assertIn(rig, check.RIGS)
                 self.assertEqual(list(check.RIGS[rig]["controls"]), controls)
                 self.assertEqual(f16_check._numbers(spec), [])

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F16 ticket 22 (brief 22b): tests of tools/f16_png.py (the shared PNG module), of tools/f16_activation_gate.py (the backend of the activation
 keys of tools/f16_keys/22.py), of the registry module and of the two shared-allowlist lines.  Stdlib only.  The backend's `main` runs in
-process against a `fake-renderer` script of a temporary folder (no GPU process, no lock, no wrapper through zsh); the activation script of
+process against a `fake-renderer` script of a temporary folder (no GPU process, no lock, no uv); the activation script of
 `toggle-acceptance` is replaced by a fake through the backend's test seam F16_ACTIVATION_SCRIPT.  Every expected value is typed from the
 ticket or the brief (the frozen command lines are tests/test_blend_gate.cpp frozenLines())."""
 import contextlib
@@ -1127,27 +1127,27 @@ class BudgetAndUsage(Env):
 
 
 # --- (k) the registry, (l) the allowlist ------------------------------------------------------------------------------------------------------
-KEYS_22 = {"activation-hitch": ("tools/f16_activation_gate.sh", "hitch", ["sync-cold"]),
-           "activation-hitch@declared": ("tools/f16_activation_gate.sh", "hitch-declared", []),
-           "activation-toggle-acceptance": ("tools/f16_activation_gate.sh", "toggle-acceptance", ["no-toggle"]),
-           "activation-sequence@cold": ("tools/f16_activation_gate.sh", "sequence-cold", ["gate-off"]),
-           "activation-sequence@declared": ("tools/f16_activation_gate.sh", "sequence-declared", []),
-           "activation-matrix@overflow": ("tools/f16_activation_gate.sh", "matrix-overflow", []),
-           "activation-matrix@apple9": ("tools/f16_activation_gate.sh", "matrix-apple9", []),
-           "activation-matrix@rt": ("tools/f16_activation_gate.sh", "matrix-rt", []),
-           "activation-matrix@csm": ("tools/f16_activation_gate.sh", "matrix-csm", []),
-           "activation-matrix@temporal": ("tools/f16_activation_gate.sh", "matrix-temporal", []),
-           "activation-matrix@atmosphere": ("tools/f16_activation_gate.sh", "matrix-atmosphere", []),
-           "activation-matrix@async": ("tools/f16_activation_gate.sh", "matrix-async", []),
-           "activation-matrix@transients": ("tools/f16_activation_gate.sh", "matrix-transients", []),
-           "absence@exact": ("tools/f16_absence.sh", "structural-exact", []),
-           "absence@f15-sun": ("tools/f16_absence.sh", "structural-f15-sun", []),
-           "absence@f15-rt": ("tools/f16_absence.sh", "structural-f15-rt", []),
-           "absence@allocation": ("tools/f16_absence.sh", "allocation", ["always-present"]),
-           "absence@backdrop": ("tools/f16_absence.sh", "backdrop", []),
-           "tiny-quad@memory": ("tools/f16_absence.sh", "tiny-quad-memory", [])}
-KEYS_04_OF_22 = {"activation-sequence": ("tools/f16_activation_gate.sh", "sequence", []),
-                 "absence": ("tools/f16_absence.sh", "structural", ["always-present"])}
+KEYS_22 = {"activation-hitch": ("tools/f16_activation_gate.py", "hitch", ["sync-cold"]),
+           "activation-hitch@declared": ("tools/f16_activation_gate.py", "hitch-declared", []),
+           "activation-toggle-acceptance": ("tools/f16_activation_gate.py", "toggle-acceptance", ["no-toggle"]),
+           "activation-sequence@cold": ("tools/f16_activation_gate.py", "sequence-cold", ["gate-off"]),
+           "activation-sequence@declared": ("tools/f16_activation_gate.py", "sequence-declared", []),
+           "activation-matrix@overflow": ("tools/f16_activation_gate.py", "matrix-overflow", []),
+           "activation-matrix@apple9": ("tools/f16_activation_gate.py", "matrix-apple9", []),
+           "activation-matrix@rt": ("tools/f16_activation_gate.py", "matrix-rt", []),
+           "activation-matrix@csm": ("tools/f16_activation_gate.py", "matrix-csm", []),
+           "activation-matrix@temporal": ("tools/f16_activation_gate.py", "matrix-temporal", []),
+           "activation-matrix@atmosphere": ("tools/f16_activation_gate.py", "matrix-atmosphere", []),
+           "activation-matrix@async": ("tools/f16_activation_gate.py", "matrix-async", []),
+           "activation-matrix@transients": ("tools/f16_activation_gate.py", "matrix-transients", []),
+           "absence@exact": ("tools/f16_absence.py", "structural-exact", []),
+           "absence@f15-sun": ("tools/f16_absence.py", "structural-f15-sun", []),
+           "absence@f15-rt": ("tools/f16_absence.py", "structural-f15-rt", []),
+           "absence@allocation": ("tools/f16_absence.py", "allocation", ["always-present"]),
+           "absence@backdrop": ("tools/f16_absence.py", "backdrop", []),
+           "tiny-quad@memory": ("tools/f16_absence.py", "tiny-quad-memory", [])}
+KEYS_04_OF_22 = {"activation-sequence": ("tools/f16_activation_gate.py", "sequence", []),
+                 "absence": ("tools/f16_absence.py", "structural", ["always-present"])}
 
 
 class Registry(unittest.TestCase):

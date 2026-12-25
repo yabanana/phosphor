@@ -2,7 +2,7 @@
 """F16 ticket 34 (brief 34b): tests of tools/f16_particle_collision_check.py (stdlib only).  A `fake-renderer` shell script records its
 argv, prints the canned log of the case, copies the canned report, dump folder and graph to the paths of its argv and exits with the
 case's code; a `particle_resim_cli` beside it records its argv, prints a canned TOTALS line and copies canned `pool-s<n>.bin` files into
-the folder after `--dump`.  The backend's `main` runs in process.  No GPU process, no lock, no wrapper through zsh."""
+the folder after `--dump`.  The backend's `main` runs in process.  No GPU process, no lock, no uv."""
 import contextlib
 import io
 import json
@@ -638,12 +638,6 @@ class CollisionCheck(unittest.TestCase):
             self.assert_verdict(self.run_case("bounce"), 0)
 
     # --- the wrapper (static) --------------------------------------------------------------------------------------------------
-    def test_wrapper_text(self):
-        text = (REPO / "tools" / "f16_particle_collision_check.sh").read_text()
-        self.assertTrue(text.startswith("#!/bin/zsh"))
-        self.assertIn('exec python3 -I "${0:A:h}/f16_particle_collision_check.py" "$@"', text)
-        self.assertFalse(os.access(REPO / "tools" / "f16_particle_collision_check.sh", os.X_OK))
-
 
 class Registry(unittest.TestCase):
     """The real registry of tools/f16_check.py with the module tools/f16_keys/34.py."""
@@ -657,7 +651,7 @@ class Registry(unittest.TestCase):
         self.assertEqual(len(self.keys), 14)
         for spec in self.keys.values():
             self.assertEqual(spec["kind"], "script")
-            self.assertEqual(spec["script"], "tools/f16_particle_collision_check.sh")
+            self.assertEqual(spec["script"], "tools/f16_particle_collision_check.py")
             self.assertIsNone(spec["scene"])
             self.assertTrue(spec["gated"])
             self.assertIn(spec["rig"], backend.RIGS)

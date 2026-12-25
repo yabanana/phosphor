@@ -1,5 +1,5 @@
 """F16 ticket 35b (runner side, brief 35b1): the keys of ticket 35b's path matrix (the PAR-6 / PAR-7 rows `particles-fog` and
-`particles-soft` are in tools/f16_keys/04.py), acceptance and particle clip.  Twelve `script` keys on tools/f16_particle_media_check.sh (numpy, through uv; one process per renderer run, the
+`particles-soft` are in tools/f16_keys/04.py), acceptance and particle clip.  Twelve `script` keys on tools/f16_particle_media_check.py (one process per renderer run, the
 rigs and the judges are the backend's):
   particles-fog@apple9 / @rt-off        PAR-6 with that run's own fog export (forced Apple9; `--rt off --shadows off --lighting legacy`)
   particles-fog@additive                acceptance: the additive emitter's discs pass PAR-6's metric without an in-scatter term and miss it with one
@@ -25,18 +25,18 @@ from f16_evaluation import case_report, failed_checks
 
 # f16-keys begin
 KEYS = {
-    "particles-fog@apple9": {"gate": "PAR-6", "kind": "script", "threshold": "par6", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "fog-apple9"},
-    "particles-fog@rt-off": {"gate": "PAR-6", "kind": "script", "threshold": "par6", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "fog-rt-off"},
-    "particles-fog@additive": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "fog-additive"},
-    "particles-soft@overflow": {"gate": "PAR-7", "kind": "script", "threshold": "par7", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "soft-overflow"},
-    "particles-soft@temporal": {"gate": "PAR-7", "kind": "script", "threshold": "par7", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "soft-temporal"},
-    "particles-soft@apple9": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "soft-apple9"},
-    "particles-soft@async": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "soft-async"},
-    "particles-soft@transients": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "soft-transients"},
-    "particles-soft@transparency-off": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "soft-transparency-off"},
-    "particles-soft-late": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "soft-late"},
-    "particles-soft-late@async-compile": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "soft-late-async", "async": True, "async_why": "rig soft-late-async removes --pipeline-sync: it asserts the soft emitter's run-time activation with the pipelines compiled asynchronously"},
-    "particles-lit-sun@reseed": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "lit-reseed"},
+    "particles-fog@apple9": {"gate": "PAR-6", "kind": "script", "threshold": "par6", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.py", "rig": "fog-apple9"},
+    "particles-fog@rt-off": {"gate": "PAR-6", "kind": "script", "threshold": "par6", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.py", "rig": "fog-rt-off"},
+    "particles-fog@additive": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.py", "rig": "fog-additive"},
+    "particles-soft@overflow": {"gate": "PAR-7", "kind": "script", "threshold": "par7", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.py", "rig": "soft-overflow"},
+    "particles-soft@temporal": {"gate": "PAR-7", "kind": "script", "threshold": "par7", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.py", "rig": "soft-temporal"},
+    "particles-soft@apple9": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.py", "rig": "soft-apple9"},
+    "particles-soft@async": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.py", "rig": "soft-async"},
+    "particles-soft@transients": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.py", "rig": "soft-transients"},
+    "particles-soft@transparency-off": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.py", "rig": "soft-transparency-off"},
+    "particles-soft-late": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.py", "rig": "soft-late"},
+    "particles-soft-late@async-compile": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.py", "rig": "soft-late-async", "async": True, "async_why": "rig soft-late-async removes --pipeline-sync: it asserts the soft emitter's run-time activation with the pipelines compiled asynchronously"},
+    "particles-lit-sun@reseed": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.py", "rig": "lit-reseed"},
     "clip-particles-light": {"gate": "temporal", "kind": "particles-clip", "threshold": None, "controls": ["stale-clip", "reseed"], "scene": None, "gated": True},
 }
 # f16-keys end
