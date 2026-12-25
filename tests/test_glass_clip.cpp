@@ -55,7 +55,7 @@ EntityID instanceAt(const World26b& w, glm::vec3 at) {
     const auto& instances = std::as_const(w.ecs).getArray<MeshInstanceComponent>();
     for (u32 i = 0; i < instances.size(); ++i) {
         const EntityID e = instances.entities()[i];
-        if (std::as_const(w.ecs).getComponent<TransformComponent>(e).worldMatrix[3] == glm::vec4(at, 1.0f)) return e;
+        if (std::as_const(w.ecs).getComponent<TransformComponent>(e).local[3] == glm::vec4(at, 1.0f)) return e;
     }
     return INVALID_ENTITY;
 }
@@ -125,7 +125,7 @@ TEST_CASE("F16 26b G2: clip-glass-orbit builds the room, the checker wall and pa
     for (const Cell& c : cells) {
         CAPTURE(c.index);
         const EntityID e = bench.backdrop()[c.index];
-        CHECK(transformOf(w, e).worldMatrix == Trs{.position = {c.x, c.y, -3.0f}, .scale = {0.25f, 0.25f, 1.0f}}.matrix());
+        CHECK(transformOf(w, e).local == Trs{.position = {c.x, c.y, -3.0f}, .scale = {0.25f, 0.25f, 1.0f}}.matrix());
         CHECK(materialIndexOf(w, e) == c.material);
     }
     size_t onWall = 0;
@@ -136,7 +136,7 @@ TEST_CASE("F16 26b G2: clip-glass-orbit builds the room, the checker wall and pa
 
     const EntityID pane = instanceAt(w, glm::vec3(0.0f, 1.2f, 0.0f));
     REQUIRE(pane != INVALID_ENTITY);
-    CHECK(transformOf(w, pane).worldMatrix == Trs{.position = {0.0f, 1.2f, 0.0f}, .scale = {2.0f, 1.5f, 1.0f}}.matrix());
+    CHECK(transformOf(w, pane).local == Trs{.position = {0.0f, 1.2f, 0.0f}, .scale = {2.0f, 1.5f, 1.0f}}.matrix());
     const u32 glassIndex = namedMaterial(w, "clip-glass-orbit-pane-g");
     CHECK(materialIndexOf(w, pane) == glassIndex);
     const MaterialDescription& d = w.scene.materialDescriptions()[glassIndex];

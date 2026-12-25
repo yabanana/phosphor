@@ -601,7 +601,7 @@ bool DecalValidation::takeToggleEvent() {
 void DecalValidation::createOrderedDecals(ECS& ecs) {
     for (const DecalRigDecal& d : spec_.decals) {
         const EntityID e = ecs.createEntity();
-        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{d.centre, d.rotation, d.size}.matrix()});
+        ecs.addComponent(e, TransformComponent{.local = Trs{d.centre, d.rotation, d.size}.matrix()});
         decals_.push_back(e);
     }
     for (const u32 k : spec_.componentOrder) ecs.addComponent(decals_[k], DecalComponent(spec_.decals[k].component));

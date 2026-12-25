@@ -83,7 +83,7 @@ void SceneViewer::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) 
         const auto& instances = world.getArray<MeshInstanceComponent>();
         for (u32 i = 0; i < instances.size(); ++i) {
             const MeshLocalBounds& box = bounds[instances.data()[i].meshHandle];
-            const glm::mat4& local = world.getComponent<TransformComponent>(instances.entities()[i]).worldMatrix;
+            const glm::mat4& local = world.getComponent<TransformComponent>(instances.entities()[i]).local;
             for (u32 corner = 0; corner < 8; ++corner) {
                 const glm::vec3 point = glm::vec3(local * glm::vec4((corner & 1) ? box.maximum.x : box.minimum.x,
                                                                     (corner & 2) ? box.maximum.y : box.minimum.y,

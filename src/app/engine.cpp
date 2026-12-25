@@ -141,7 +141,7 @@ void corruptUntrackedTransform(const ECS& ecs) {
     for (const EntityID e : meshes.entities()) {
         if (!transforms.has(e)) continue;
         auto& t = const_cast<TransformComponent&>(transforms.get(e));
-        t.worldMatrix[3][0] += 1.0f;
+        t.local[3][0] += 1.0f;
         return;
     }
 }

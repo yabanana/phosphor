@@ -107,7 +107,7 @@ TEST_CASE("rf.90a.updated_matrices") {
             for (u32 k = 0; k < transforms.size(); ++k) {
                 out << update << ' ' << transforms.entities()[k] << std::hexfloat;
                 for (int column = 0; column < 4; ++column)
-                    for (int row = 0; row < 4; ++row) out << ' ' << transforms.data()[k].worldMatrix[column][row];
+                    for (int row = 0; row < 4; ++row) out << ' ' << transforms.data()[k].local[column][row];
                 out << std::defaultfloat << '\n';
             }
         }
@@ -233,7 +233,7 @@ TEST_CASE("rf.91.torus_demo_store_is_unchanged") {
 
     constexpr float dt = 1.0f / 60.0f;
     bench->update(dt, actual);
-    expected.getComponent<TransformComponent>(torus).worldMatrix =
+    expected.getComponent<TransformComponent>(torus).local =
         Trs{{0.0f, 1.5f, 0.0f}, glm::angleAxis(dt * 0.5f, glm::vec3(0.0f, 1.0f, 0.0f))}.matrix();
     compare();
 }
@@ -379,7 +379,7 @@ TEST_CASE("bench 8: --scene-burst-motion -- one moving spawn per update (F16 clo
     // The burst roots are moving roots: translation 0, the motion places them.
     u32 checked = 0;
     for (EntityID e : b.ecs.getArray<MotionComponent>().entities()) {
-        if (b.ecs.getComponent<TransformComponent>(e).worldMatrix[3] == glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)) ++checked;
+        if (b.ecs.getComponent<TransformComponent>(e).local[3] == glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)) ++checked;
     }
     CHECK(checked == static_cast<u32>(b.ecs.getArray<MotionComponent>().size()));
     // Control: without the option the burst roots have no motion.
@@ -439,13 +439,13 @@ TEST_CASE("bench 8: --scene-static-touch moves every static parent once, on upda
     }
     CHECK(parents.size() == bench.staticParents());
     std::map<EntityID, float> y;
-    for (EntityID e : parents) y[e] = b.ecs.getComponent<TransformComponent>(e).worldMatrix[3].y;
+    for (EntityID e : parents) y[e] = b.ecs.getComponent<TransformComponent>(e).local[3].y;
     b.ecs.endFrame();
     b.bench->update(1.0f / 60.0f, b.ecs); // update 0: every static parent moves, nothing else
-    for (EntityID e : parents) CHECK(b.ecs.getComponent<TransformComponent>(e).worldMatrix[3].y == doctest::Approx(y[e] + 0.5f));
+    for (EntityID e : parents) CHECK(b.ecs.getComponent<TransformComponent>(e).local[3].y == doctest::Approx(y[e] + 0.5f));
     b.ecs.endFrame();
     b.bench->update(1.0f / 60.0f, b.ecs); // update 1: once
-    for (EntityID e : parents) CHECK(b.ecs.getComponent<TransformComponent>(e).worldMatrix[3].y == doctest::Approx(y[e] + 0.5f));
+    for (EntityID e : parents) CHECK(b.ecs.getComponent<TransformComponent>(e).local[3].y == doctest::Approx(y[e] + 0.5f));
     // Control: without --scene-static-touch the parents stay.
     p.staticTouch = false;
     Bench8 c(p);
@@ -453,10 +453,10 @@ TEST_CASE("bench 8: --scene-static-touch moves every static parent once, on upda
     std::map<EntityID, float> y0;
     for (EntityID e : c.ecs.getArray<HierarchyComponent>().entities()) {
         const EntityID parent = c.ecs.getComponent<HierarchyComponent>(e).parent.id();
-        if (!c.ecs.hasComponent<HierarchyComponent>(parent)) y0[parent] = c.ecs.getComponent<TransformComponent>(parent).worldMatrix[3].y;
+        if (!c.ecs.hasComponent<HierarchyComponent>(parent)) y0[parent] = c.ecs.getComponent<TransformComponent>(parent).local[3].y;
     }
     c.bench->update(1.0f / 60.0f, c.ecs);
-    for (const auto& [e, value] : y0) CHECK(c.ecs.getComponent<TransformComponent>(e).worldMatrix[3].y == value);
+    for (const auto& [e, value] : y0) CHECK(c.ecs.getComponent<TransformComponent>(e).local[3].y == value);
 }
 
 TEST_CASE("bench 8: --scene-blend makes every N-th library material BLEND, nothing else changes (F16 closure OIT5)") {
@@ -533,13 +533,13 @@ TEST_CASE("bench 8: setup creates the requested population") {
         CHECK_FALSE(ecs.hasComponent<HierarchyComponent>(e));
         CHECK(motion.data()[i].speedClass < 64);
         CHECK(motion.data()[i].radius > 0.0f);
-        CHECK(ecs.getComponent<TransformComponent>(e).worldMatrix[3] == glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+        CHECK(ecs.getComponent<TransformComponent>(e).local[3] == glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
     }
 
     // ~5 % mirrored, ~1 % own materials, ~5 % of the library double sided.
     u32 mirrored = 0;
     for (const TransformComponent& t : xf.data()) {
-        if (glm::determinant(glm::mat3(t.worldMatrix)) < 0.0f) ++mirrored;
+        if (glm::determinant(glm::mat3(t.local)) < 0.0f) ++mirrored;
     }
     CHECK(mirrored > 20);
     CHECK(mirrored < 250);
@@ -614,7 +614,7 @@ TEST_CASE("bench 8: the CPU-dynamic subset changes exactly dynamicCpuPercent of 
     auto snapshot = [](ECS& ecs) {
         std::map<EntityID, glm::mat4> out;
         auto& a = ecs.getArray<TransformComponent>();
-        for (u32 i = 0; i < a.size(); ++i) out[a.entities()[i]] = a.data()[i].worldMatrix;
+        for (u32 i = 0; i < a.size(); ++i) out[a.entities()[i]] = a.data()[i].local;
         return out;
     };
     for (const float pct : {0.0f, 1.0f, 5.0f, 100.0f}) {
@@ -658,7 +658,7 @@ TEST_CASE("bench 8: deterministic, and churn keeps the count with leaf-only turn
     REQUIRE(xa.size() == xc.size());
     for (u32 i = 0; i < xa.size(); ++i) {
         CHECK(xa.entities()[i] == xc.entities()[i]);
-        CHECK(xa.data()[i].worldMatrix == xc.data()[i].worldMatrix);
+        CHECK(xa.data()[i].local == xc.data()[i].local);
     }
 
     // One more frame on `a`: what disappeared were plain leaves.

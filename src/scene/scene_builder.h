@@ -71,7 +71,7 @@ EntityID spawn(ECS& ecs, const glm::mat4& local, T component) {
 }
 
 inline void setLocal(ECS& ecs, EntityID entity, const glm::mat4& local) {
-    ecs.getComponent<TransformComponent>(entity).worldMatrix = local;
+    ecs.getComponent<TransformComponent>(entity).local = local;
 }
 
 } // namespace phosphor

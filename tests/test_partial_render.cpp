@@ -1286,12 +1286,12 @@ TEST_CASE("F16 12 R4: the rig's meshes, materials and transforms") {
     for (size_t k = 0; k < want.size(); ++k) {
         CAPTURE(k);
         const TransformComponent& t = ecs.getComponent<TransformComponent>(blended[k]);
-        CHECK(nearly(t.worldMatrix[3].x, 0.0));
-        CHECK(nearly(t.worldMatrix[3].y, 1.0));
-        CHECK(nearly(t.worldMatrix[3].z, want[k].z));
-        CHECK(nearly(t.worldMatrix[0].x, want[k].sx));
-        CHECK(nearly(t.worldMatrix[1].y, want[k].sy));
-        CHECK(nearly(t.worldMatrix[2].z, 1.0));
+        CHECK(nearly(t.local[3].x, 0.0));
+        CHECK(nearly(t.local[3].y, 1.0));
+        CHECK(nearly(t.local[3].z, want[k].z));
+        CHECK(nearly(t.local[0].x, want[k].sx));
+        CHECK(nearly(t.local[1].y, want[k].sy));
+        CHECK(nearly(t.local[2].z, 1.0));
     }
 }
 

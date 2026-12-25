@@ -51,13 +51,13 @@ glm::mat4 motionWorld(glm::vec3 centre, float r, float cp, float sp, float h, co
 glm::mat4 expectedWorld(const ECS& ecs, EntityID e) {
     const TransformComponent& xf = ecs.getComponent<TransformComponent>(e);
     if (ecs.hasComponent<HierarchyComponent>(e)) {
-        return expectedWorld(ecs, ecs.getComponent<HierarchyComponent>(e).parent.id()) * xf.worldMatrix;
+        return expectedWorld(ecs, ecs.getComponent<HierarchyComponent>(e).parent.id()) * xf.local;
     }
     if (ecs.hasComponent<MotionComponent>(e)) {
         const MotionComponent& m = ecs.getComponent<MotionComponent>(e);
-        return motionWorld(m.centre, m.radius, std::cos(m.phase), std::sin(m.phase), m.height, xf.worldMatrix);
+        return motionWorld(m.centre, m.radius, std::cos(m.phase), std::sin(m.phase), m.height, xf.local);
     }
-    return xf.worldMatrix;
+    return xf.local;
 }
 
 // ---------------------------------------------------------------------------
@@ -86,7 +86,7 @@ struct World {
     }
 
     static TransformComponent xform(glm::vec3 pos, glm::vec3 scale = glm::vec3(1.0f), float angle = 0.0f) {
-        return {.worldMatrix = Trs{pos, glm::angleAxis(angle, glm::vec3(0, 1, 0)), scale}.matrix()};
+        return {.local = Trs{pos, glm::angleAxis(angle, glm::vec3(0, 1, 0)), scale}.matrix()};
     }
 
     EntityID add(u32 meshIdx, glm::vec3 pos = glm::vec3(0.0f), glm::vec3 scale = glm::vec3(1.0f), u32 mat = 0,
@@ -141,7 +141,7 @@ struct World {
         ecs.endFrame();
     }
     void move(EntityID e, glm::vec3 pos) {
-        ecs.getComponent<TransformComponent>(e).worldMatrix[3] = glm::vec4(pos, 1.0f);
+        ecs.getComponent<TransformComponent>(e).local[3] = glm::vec4(pos, 1.0f);
     }
 };
 
@@ -379,7 +379,7 @@ struct Churn {
             if (rnd(40) == 0) {
                 for (const EntityID each : std::as_const(ecs).getArray<TransformComponent>().entities()) {
                     TransformComponent& t = ecs.getComponent<TransformComponent>(each);
-                    if (rnd(4) == 0) t.worldMatrix[3].x += 0.25f;
+                    if (rnd(4) == 0) t.local[3].x += 0.25f;
                 }
             }
             break;
@@ -1107,7 +1107,7 @@ TEST_CASE("scene store: negative control, verifyAgainstEcs reports a change the 
 
     // Unmarked write through a const_cast: the store does not see it.
     auto& xf = const_cast<TransformComponent&>(std::as_const(w.ecs).getComponent<TransformComponent>(a));
-    xf.worldMatrix[3].x = 99.0f;
+    xf.local[3].x = 99.0f;
     w.sync();
     CHECK(w.store.stats().instanceRecords == 0);
     CHECK_FALSE(w.verify().empty());
@@ -1193,7 +1193,7 @@ TEST_CASE("scene store: steady state does not allocate (static and animated)") {
 
     auto frame = [&](u32 i) {
         for (EntityID e : movers) {
-            w.ecs.getComponent<TransformComponent>(e).worldMatrix[3].y = (i & 1) ? 1.0f : 2.0f;
+            w.ecs.getComponent<TransformComponent>(e).local[3].y = (i & 1) ? 1.0f : 2.0f;
         }
         w.store.sync(w.ecs, w.scene);
         w.ecs.endFrame();
@@ -1244,7 +1244,7 @@ TEST_CASE("scene store: of forty transforms handed out, only the written one is 
     for (u32 i = 0; i < 40; ++i) w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0));
     w.frame();
     for (const EntityID e : w.all) (void)w.ecs.getComponent<TransformComponent>(e);
-    w.ecs.getComponent<TransformComponent>(w.all[0]).worldMatrix[3].y = 3.0f;
+    w.ecs.getComponent<TransformComponent>(w.all[0]).local[3].y = 3.0f;
     w.sync();
     CHECK(w.verify().empty());
     CHECK(w.store.stats().instanceRecords == 1);
@@ -1399,7 +1399,7 @@ TEST_CASE("scene store: a full bucket relocates at the end of the slot space, ke
     for (EntityID e : es) {
         const u32 s = w.store.slotOf(e);
         REQUIRE(s != NONE);
-        const glm::mat4 want = std::as_const(w.ecs).getComponent<TransformComponent>(e).worldMatrix;
+        const glm::mat4 want = std::as_const(w.ecs).getComponent<TransformComponent>(e).local;
         CHECK(std::memcmp(w.store.instances()[s].modelMatrix, &want[0][0], 64) == 0);
     }
     w.ecs.endFrame();
@@ -1570,7 +1570,7 @@ TEST_CASE("scene store: hierarchy CSR, depth, mirrored propagation") {
     CHECK(s.nodes()[sC1].parentSlot == sR);
     CHECK(s.nodes()[sG].parentSlot == sC1);
     CHECK(s.nodes()[sR].depth == 0);
-    const glm::mat4 local = w.ecs.getComponent<TransformComponent>(C1).worldMatrix;
+    const glm::mat4 local = w.ecs.getComponent<TransformComponent>(C1).local;
     CHECK(std::memcmp(s.nodes()[sC1].local, &local[0][0], 64) == 0);
 
     auto children = [&](u32 slot) {
@@ -1988,7 +1988,7 @@ TEST_CASE("scene store: motion records and slot list") {
     CHECK(m.sinPhase == std::sin(0.5f));
     CHECK(m.height == mc.height);
     CHECK(m.speedClass == 7u);
-    const glm::mat4 base = std::as_const(w.ecs).getComponent<TransformComponent>(a).worldMatrix;
+    const glm::mat4 base = std::as_const(w.ecs).getComponent<TransformComponent>(a).local;
     for (int c = 0; c < 4; ++c) {
         for (int r = 0; r < 3; ++r) CHECK(m.base[c * 3 + r] == base[c][r]);
     }

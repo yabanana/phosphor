@@ -113,7 +113,7 @@ void extractDecals(const ECS& ecs, const SceneStore& store, DecalTable& table) {
         if (!transforms.has(entity)) { reject(entity, DecalRejectReason::NoTransform); continue; }
 
         DecalMat4 box;
-        std::memcpy(box.m, glm::value_ptr(transforms.get(entity).worldMatrix), sizeof(box.m));
+        std::memcpy(box.m, glm::value_ptr(transforms.get(entity).local), sizeof(box.m));
         const DecalRows inverse = decalWorldToLocalRows(box);
         if (!(std::fabs(inverse.det) >= kSingularDet)) { reject(entity, DecalRejectReason::SingularMatrix); continue; }
 

@@ -210,7 +210,7 @@ void LightingValidation::update(float dt, ECS& ecs) {
     } else if (scenario_ == "motion-rest") {
         // Frame f is drawn at time (f+1)/60; rounding keeps the rest intervals exact.
         const glm::vec3 position = motionRestBox(std::lround(time_ * 60) - 1);
-        if (glm::vec3(std::as_const(ecs).getComponent<TransformComponent>(mover_).worldMatrix[3]) != position)
+        if (glm::vec3(std::as_const(ecs).getComponent<TransformComponent>(mover_).local[3]) != position)
             setLocal(ecs, mover_, Trs{.position = position, .scale = MotionRestCasterSize}.matrix());
     } else if (scenario_ == "disocclusion") {
         setLocal(ecs, mover_,

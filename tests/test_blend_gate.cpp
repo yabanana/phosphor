@@ -274,7 +274,7 @@ struct World {
     EntityID instance(u32 materialIndex) {
         const EntityID e = ecs.createEntity();
         ecs.addComponent(e, TransformComponent{
-            .worldMatrix = Trs{.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f)}.matrix()});
+            .local = Trs{.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f)}.matrix()});
         MeshInstanceComponent mi{};
         mi.meshHandle    = mesh;
         mi.materialIndex = materialIndex;
@@ -815,15 +815,15 @@ TEST_CASE("F16 22 G8: the activation rigs, their names, their data and their sto
         const ECS& ecs = rig.w.ecs;
         const std::span<const EntityID> spheres = rig.bench.activationSpheres();
         REQUIRE(spheres.size() == 20u);
-        const glm::vec3 first = ecs.getComponent<TransformComponent>(spheres[0]).worldMatrix[3];
-        const glm::vec3 fifth = ecs.getComponent<TransformComponent>(spheres[4]).worldMatrix[3];
-        const glm::vec3 last  = ecs.getComponent<TransformComponent>(spheres[19]).worldMatrix[3];
+        const glm::vec3 first = ecs.getComponent<TransformComponent>(spheres[0]).local[3];
+        const glm::vec3 fifth = ecs.getComponent<TransformComponent>(spheres[4]).local[3];
+        const glm::vec3 last  = ecs.getComponent<TransformComponent>(spheres[19]).local[3];
         CHECK(first == glm::vec3(-2.0f, 0.0f, -2.0f));
         CHECK(fifth == glm::vec3(2.0f, 0.0f, -2.0f));
         CHECK(last == glm::vec3(2.0f, 3.0f, -2.0f));
         REQUIRE(rig.bench.activationPane() != INVALID_ENTITY);
         const TransformComponent& pane = ecs.getComponent<TransformComponent>(rig.bench.activationPane());
-        CHECK(pane.worldMatrix == Trs{.position = {0.0f, 1.5f, 0.0f}, .scale = {2.0f, 1.5f, 1.0f}}.matrix());
+        CHECK(pane.local == Trs{.position = {0.0f, 1.5f, 0.0f}, .scale = {2.0f, 1.5f, 1.0f}}.matrix());
         CHECK(rig.bench.tinyQuad() == INVALID_ENTITY);
         std::vector<GPULight> lights;
         extractLights(ecs, lights);
@@ -841,7 +841,7 @@ TEST_CASE("F16 22 G8: the activation rigs, their names, their data and their sto
         REQUIRE(rig.bench.tinyQuad() != INVALID_ENTITY);
         const ECS& ecs = rig.w.ecs;
         const TransformComponent& quad = ecs.getComponent<TransformComponent>(rig.bench.tinyQuad());
-        CHECK(glm::mat3(quad.worldMatrix) == glm::mat3(Trs{.scale = {0.342f, 0.342f, 1.0f}}.matrix()));
+        CHECK(glm::mat3(quad.local) == glm::mat3(Trs{.scale = {0.342f, 0.342f, 1.0f}}.matrix()));
         CHECK(rig.bench.activationPane() == INVALID_ENTITY);
     }
 }

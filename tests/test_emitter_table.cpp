@@ -30,7 +30,7 @@ ParticleEmitterComponent spec(float rate, u32 seed = 1) {
 
 EntityID addEmitter(ECS& ecs, const ParticleEmitterComponent& c, glm::vec3 position = glm::vec3{0.0f}) {
     const EntityID e = ecs.createEntity();
-    ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = position}.matrix()});
+    ecs.addComponent(e, TransformComponent{.local = Trs{.position = position}.matrix()});
     ecs.addComponent(e, ParticleEmitterComponent(c));
     return e;
 }

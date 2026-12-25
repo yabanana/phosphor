@@ -391,7 +391,7 @@ TEST_CASE("F16 41 T5: an attached decal becomes an attached row with the slot of
 
     const EntityID decal = ecs.createEntity();
     ecs.addComponent(decal, TransformComponent{
-        .worldMatrix = Trs{.position = glm::vec3(0.0f), .scale = glm::vec3(0.8f, 0.8f, 0.5f)}.matrix()});
+        .local = Trs{.position = glm::vec3(0.0f), .scale = glm::vec3(0.8f, 0.8f, 0.5f)}.matrix()});
     DecalComponent component;
     component.channels = DECAL_CHANNEL_BASE_COLOR;
     component.attachedTo = ecs.ref(instance);
@@ -794,7 +794,7 @@ TEST_CASE("F16 41 T7: a dead, recycled or unslotted instance rejects its decal")
     CHECK(reuse.store.slotOf(reusedId) != ~0u);
     CHECK(reuse.ecs.incarnation(reusedId) != 0u);
     const TransformComponent& quad = reuse.ecs.getArray<TransformComponent>().get(reusedId);
-    CHECK(glm::vec3(quad.worldMatrix[3]) == glm::vec3(2.0f, 0.01f, 1.0f));
+    CHECK(glm::vec3(quad.local[3]) == glm::vec3(2.0f, 0.01f, 1.0f));
 
     // Synthetic: attached to an entity without a store slot, and the control with a mesh.
     GpuScene scene;

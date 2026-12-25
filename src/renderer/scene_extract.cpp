@@ -53,7 +53,7 @@ void extractLights(const ECS& ecs, std::vector<GPULight>& out) {
         glm::vec3 position{0.0f};
         glm::vec3 direction{0.0f, -1.0f, 0.0f};
         if (transforms.has(entity)) {
-            const glm::mat4& matrix = transforms.get(entity).worldMatrix;
+            const glm::mat4& matrix = transforms.get(entity).local;
             position  = glm::vec3(matrix[3]);
             direction = lightDirection(matrix).value_or(direction);
         }
@@ -87,7 +87,7 @@ u32 unsupportedLights(const ECS& ecs) {
     for (const EntityID entity : lights.entities()) {
         const TransformComponent* xform = transforms.tryGet(entity);
         const bool aimed = lights.get(entity).type != LightType::Point;
-        if (hierarchies.has(entity) || motions.has(entity) || (aimed && xform && !lightDirection(xform->worldMatrix))) ++count;
+        if (hierarchies.has(entity) || motions.has(entity) || (aimed && xform && !lightDirection(xform->local))) ++count;
     }
     return count;
 }
@@ -167,7 +167,7 @@ void extractFrameScene(ECS& ecs, const GpuScene& scene, FrameScene& out) {
         if (!transforms.has(entity)) continue;
         if (inst.meshHandle >= meshCount) continue;
 
-        const glm::mat4& world = transforms.get(entity).worldMatrix;
+        const glm::mat4& world = transforms.get(entity).local;
         GPUInstance gi{};
         std::memcpy(gi.modelMatrix, &world[0][0], sizeof(gi.modelMatrix));
         gi.meshIndex = inst.meshHandle;

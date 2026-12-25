@@ -220,7 +220,7 @@ struct World {
     EntityID instance(u32 materialIndex) {
         const EntityID e = ecs.createEntity();
         ecs.addComponent(e, TransformComponent{
-            .worldMatrix = Trs{.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f)}.matrix()});
+            .local = Trs{.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f)}.matrix()});
         MeshInstanceComponent mi{};
         mi.meshHandle    = mesh;
         mi.materialIndex = materialIndex;

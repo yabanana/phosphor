@@ -511,7 +511,7 @@ TEST_CASE("F16 20a M6: pane-room builds the floor checks, the wall, the two pane
     const glm::quat up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
     // Pane A: 2 x 1.5 m at (0, 1.2, 0), facing +z, unlit, blended, alpha 0.5, single-sided.
     const EntityID a = bench.blended()[0];
-    CHECK(transformOf(w, a).worldMatrix ==
+    CHECK(transformOf(w, a).local ==
           (Trs{glm::vec3(0.0f, 1.2f, 0.0f), identity, glm::vec3(2.0f, 1.5f, 1.0f)}.matrix()));
     CHECK(std::as_const(w.ecs).getComponent<MeshInstanceComponent>(a).meshHandle == bench.meshHandle());
     const GPUMaterial& ma = materialOf(w, a);
@@ -525,7 +525,7 @@ TEST_CASE("F16 20a M6: pane-room builds the floor checks, the wall, the two pane
     CHECK(std::as_const(w.ecs).getComponent<MeshInstanceComponent>(a).materialIndex == materialIndexOf(w, "pane-room-pane-a"));
     // Pane B: 1.5 x 1.5 m at (1.2, 1.2, -1), yaw -30 degrees, unlit, blended, alpha 0.8, double-sided.
     const EntityID b = bench.blended()[1];
-    CHECK(transformOf(w, b).worldMatrix ==
+    CHECK(transformOf(w, b).local ==
           (Trs{glm::vec3(1.2f, 1.2f, -1.0f), glm::angleAxis(glm::radians(-30.0f), glm::vec3(0.0f, 1.0f, 0.0f)), glm::vec3(1.5f, 1.5f, 1.0f)}.matrix()));
     const GPUMaterial& mb = materialOf(w, b);
     CHECK(mb.baseColor[3] == 0.8f);
@@ -543,7 +543,7 @@ TEST_CASE("F16 20a M6: pane-room builds the floor checks, the wall, the two pane
     for (size_t i = 0; i < checks.size(); ++i) {
         CAPTURE(checks[i].first);
         const EntityID e = bench.backdrop()[checks[i].first];
-        CHECK(transformOf(w, e).worldMatrix ==
+        CHECK(transformOf(w, e).local ==
               (Trs{checks[i].second, up, glm::vec3(1.0f, 1.0f, 1.0f)}.matrix()));
         CHECK(std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex == (darkCheck[i] ? dark : bright));
     }
@@ -555,7 +555,7 @@ TEST_CASE("F16 20a M6: pane-room builds the floor checks, the wall, the two pane
     CHECK(w.scene.materials()[bright].baseColor[0] == 0.7f);
     // The wall: 16 x 6 m from the floor up at z = -3, facing +z, base 0.5.
     const EntityID wall = bench.backdrop()[256];
-    CHECK(transformOf(w, wall).worldMatrix ==
+    CHECK(transformOf(w, wall).local ==
           (Trs{glm::vec3(0.0f, 3.0f, -3.0f), identity, glm::vec3(16.0f, 6.0f, 1.0f)}.matrix()));
     CHECK(materialOf(w, wall).baseColor[0] == 0.5f);
     CHECK((materialOf(w, wall).flags & (MATERIAL_FLAG_UNLIT | MATERIAL_FLAG_BLEND)) == 0u);

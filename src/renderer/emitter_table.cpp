@@ -144,7 +144,7 @@ std::span<const GPUEmitter> EmitterTable::sync(const ECS& ecs, float dt) {
         s.phaseBefore = s.phase;
         const ParticleEmitterComponent& c = array.get(s.entity);
         const TransformComponent* t       = transforms.tryGet(s.entity);
-        fill(g, c, t ? &t->worldMatrix : nullptr);
+        fill(g, c, t ? &t->local : nullptr);
         u64 count = 0;
         const double births = static_cast<double>(c.rate) * static_cast<double>(dt);
         if (step && births > 0.0) { // false for a zero, negative or NaN rate

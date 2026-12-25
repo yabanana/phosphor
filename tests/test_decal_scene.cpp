@@ -42,7 +42,7 @@ std::mt19937 seededRng(u32 seed) { return std::mt19937(seed); }
 // A decal with an integer translation and unit scale: its inverse is exact in float, so expected rows can be built by hand.
 EntityID createTransformed(ECS& ecs, const glm::vec3& position, const glm::quat& rotation, const glm::vec3& scale) {
     const EntityID e = ecs.createEntity();
-    ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation, scale}.matrix()});
+    ecs.addComponent(e, TransformComponent{.local = Trs{position, rotation, scale}.matrix()});
     return e;
 }
 
@@ -294,7 +294,7 @@ TEST_CASE("36: rows invert the entity matrix (rotation, scale, mirror) and keep 
     extractDecals(ecs, store, table);
     REQUIRE(table.rows.size() == 1);
     const GPUDecal& row = table.rows[0];
-    const glm::dmat4 world(ecs.getComponent<TransformComponent>(e).worldMatrix);
+    const glm::dmat4 world(ecs.getComponent<TransformComponent>(e).local);
     const glm::dmat4 inverse = glm::inverse(world);
     for (u32 r = 0; r < 3; ++r)
         for (u32 c = 0; c < 4; ++c) CHECK(std::abs(double(row.worldToDecal[r * 4 + c]) - inverse[c][r]) < 1e-5);

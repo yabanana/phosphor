@@ -411,7 +411,7 @@ TEST_CASE("F16 20b B4: clip-blend-orbit builds pane-room with two lit panes, pan
 
     // Pane A: (0, 1.2, 0), scale (2, 1.5, 1), lit, blended, single-sided, textured.
     const EntityID a = bench.blended()[0];
-    CHECK(transformOf(w, a).worldMatrix == Trs{.position = {0.0f, 1.2f, 0.0f}, .scale = {2.0f, 1.5f, 1.0f}}.matrix());
+    CHECK(transformOf(w, a).local == Trs{.position = {0.0f, 1.2f, 0.0f}, .scale = {2.0f, 1.5f, 1.0f}}.matrix());
     const u32 indexA = materialIndexOf(w, "clip-blend-orbit-pane-a");
     CHECK(std::as_const(w.ecs).getComponent<MeshInstanceComponent>(a).materialIndex == indexA);
     const GPUMaterial& ma = materialOf(w, a);
@@ -435,7 +435,7 @@ TEST_CASE("F16 20b B4: clip-blend-orbit builds pane-room with two lit panes, pan
 
     // Pane B: (1.2, 1.2, -1), lit, blended, double-sided, untextured.
     const EntityID b = bench.blended()[1];
-    CHECK(sameVec(glm::vec3(transformOf(w, b).worldMatrix[3]), glm::vec3(1.2f, 1.2f, -1.0f)));
+    CHECK(sameVec(glm::vec3(transformOf(w, b).local[3]), glm::vec3(1.2f, 1.2f, -1.0f)));
     const u32 indexB = materialIndexOf(w, "clip-blend-orbit-pane-b");
     CHECK(std::as_const(w.ecs).getComponent<MeshInstanceComponent>(b).materialIndex == indexB);
     const GPUMaterial& mb = materialOf(w, b);

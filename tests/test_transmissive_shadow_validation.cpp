@@ -82,9 +82,9 @@ TEST_CASE("F15.3 tickets 14/15: casters carry exact factors; the floor is an opa
         CHECK(floorMaterial.roughnessFactor == s.floorRoughness);
         CHECK(floorMaterial.emissiveFactor == glm::vec3(0.0f));
         const auto& floorTransform = std::as_const(ecs).getComponent<TransformComponent>(f.floor());
-        CHECK(glm::vec3(floorTransform.worldMatrix[3]) == glm::vec3(0.0f));
-        CHECK(floorTransform.worldMatrix[0].x >= 5.0f); // the reference tool recognises the receiver as the large plane
-        CHECK(floorTransform.worldMatrix[2].z >= 5.0f);
+        CHECK(glm::vec3(floorTransform.local[3]) == glm::vec3(0.0f));
+        CHECK(floorTransform.local[0].x >= 5.0f); // the reference tool recognises the receiver as the large plane
+        CHECK(floorTransform.local[2].z >= 5.0f);
         // Exactly one light: the sun or one point light.
         CHECK((s.sun ? 1 : 0) + int(s.pointLights.size()) == 1);
         CHECK((f.sun() != INVALID_ENTITY) == s.sun);

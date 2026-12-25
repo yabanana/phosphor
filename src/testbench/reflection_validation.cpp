@@ -24,7 +24,7 @@ MaterialComponent dielectric(glm::vec3 color,float roughness,glm::vec3 emission=
 }
 void move(ECS& ecs,EntityID e,const Trs& pose) {
     const glm::mat4 matrix=pose.matrix();
-    if(std::as_const(ecs).getComponent<TransformComponent>(e).worldMatrix!=matrix)setLocal(ecs,e,matrix);
+    if(std::as_const(ecs).getComponent<TransformComponent>(e).local!=matrix)setLocal(ecs,e,matrix);
 }
 }
 ReflectionValidation::ReflectionValidation(std::string scenario):scenario_(std::move(scenario)) {

@@ -987,7 +987,7 @@ TEST_CASE("F16 33b R2: the particles-cap rig creates the budget emitter") {
         CHECK(c.colorStart == glm::vec4(1.0f, 1.0f, 1.0f, 0.3f));
         CHECK(c.seed == 61u);
         CHECK(c.flags == 0u);
-        CHECK(glm::vec3(cecs.getComponent<TransformComponent>(emitters.entities()[0]).worldMatrix[3]) == glm::vec3(0.0f, 1.5f, -4.0f));
+        CHECK(glm::vec3(cecs.getComponent<TransformComponent>(emitters.entities()[0]).local[3]) == glm::vec3(0.0f, 1.5f, -4.0f));
     }
     World control;
     TransparencyValidation plain("oit-partial-render/bursts=0");

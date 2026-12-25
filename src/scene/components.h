@@ -35,20 +35,19 @@ struct Trs {
 };
 
 struct TransformComponent {
-    glm::mat4 worldMatrix{1.0f}; // local to the parent when there is one
+    glm::mat4 local{1.0f}; // the world matrix, unless the entity has a HierarchyComponent or a MotionComponent
 };
 
-// F5.2: the entity's TransformComponent is LOCAL to `parent` (its
-// worldMatrix field holds the local matrix); the GPU computes the world
-// matrix world(parent) * local (renderer/transform_math.h).  The child is
-// drawn only while `parent` is alive.  The parent must
-// have a MeshInstanceComponent (an instance slot); depth < SCENE_MAX_LEVELS.
+// The GPU computes the entity's world matrix, world(parent) * local
+// (renderer/transform_math.h).  The child is drawn only while `parent` is
+// alive.  The parent must have a MeshInstanceComponent (an instance slot);
+// depth < SCENE_MAX_LEVELS.
 struct HierarchyComponent {
     EntityRef parent;
 };
 
-// F5.6: procedural motion evaluated on the GPU every frame (no CPU work per
-// frame): world = translate(orbit(t)) * rotateY(a(t)) * transform.worldMatrix,
+// Procedural motion evaluated on the GPU every frame (no CPU work per
+// frame): world = translate(orbit(t)) * rotateY(a(t)) * transform.local,
 // orbit(t) = centre + (radius cos(a + phase), height, radius sin(a + phase)),
 // a(t) = the angle of `speedClass` at time t (renderer/transform_math.h).
 // Only roots (no HierarchyComponent) may move this way.
@@ -114,7 +113,7 @@ struct LightComponent {
 };
 
 // F16.3 (ticket 30): a particle emitter.  The authored parameters of GPUEmitter plus the spawn `rate`; the emitter
-// frame (origin, orientation, mirroring) is the entity's TransformComponent::worldMatrix, local +Z being the emission
+// frame (origin, orientation, mirroring) is the entity's TransformComponent::local, local +Z being the emission
 // axis.  renderer/emitter_table.h turns the components into the emitter table (stable slots and generations).
 struct ParticleEmitterComponent {
     u32       shape = 0;                          // EMITTER_SHAPE_* (POINT 0, SPHERE 1, BOX 2, DISC 3)
@@ -140,13 +139,12 @@ struct ParticleEmitterComponent {
     u32       flags = 0;                          // EMITTER_FLAG_ADDITIVE | COLLIDE_DEPTH | LIT (VALID is set by the table)
 };
 
-// F16.4 (ticket 36): a projected decal.  The box is the entity's TransformComponent::worldMatrix applied to the unit cube
+// F16.4 (ticket 36): a projected decal.  The box is the entity's TransformComponent::local applied to the unit cube
 // [-0.5, 0.5]^3; the decal projects along its local Z and uv = decal.xy + 0.5.  Texture indices are bindless (~0u = none).
 // `channels` holds the DECAL_CHANNEL_* bits of renderer/gpu_types.h (base colour 1, normal 2, roughness 4, metallic 8,
 // occlusion 16, emission 32).  With `attachedTo` set, the decal's TransformComponent is LOCAL to that instance (the
 // convention of HierarchyComponent), the decal follows the instance's current world matrix and decorates only its slot; a decal whose
 // instance was destroyed or has no store slot is counted as rejected.
-// No angle-fade field: angle fade is out of F16.
 struct DecalComponent {
     u32       baseColorTexIndex = ~0u; // base colour + alpha
     u32       normalTexIndex    = ~0u;

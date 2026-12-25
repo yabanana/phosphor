@@ -101,7 +101,7 @@ struct World {
     EntityID instance(u32 materialIndex) {
         const EntityID e = ecs.createEntity();
         ecs.addComponent(e, TransformComponent{
-            .worldMatrix = Trs{.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f)}.matrix()});
+            .local = Trs{.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f)}.matrix()});
         MeshInstanceComponent mi{};
         mi.meshHandle    = mesh;
         mi.materialIndex = materialIndex;
@@ -3175,7 +3175,7 @@ TEST_CASE("F16 R7 final review 2, item 2: a re-placed entity keeps its own route
             mc.doubleSided = !mc.doubleSided;
         } else if (change == 1) {
             TransformComponent& xf = w.ecs.getComponent<TransformComponent>(e);
-            xf.worldMatrix[0] = -xf.worldMatrix[0];
+            xf.local[0] = -xf.local[0];
         } else {
             w.ecs.getComponent<MeshInstanceComponent>(e).meshHandle = sphere;
         }

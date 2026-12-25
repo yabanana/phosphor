@@ -246,7 +246,7 @@ TEST_CASE("F16 37: decalBoxToWorld reproduces the entity's world matrix over the
                 t.scale.x = -t.scale.x;
                 ++mirrored;
             }
-            ecs.addComponent(e, TransformComponent{.worldMatrix = t.matrix()});
+            ecs.addComponent(e, TransformComponent{.local = t.matrix()});
             DecalComponent d;
             d.sortOrder = static_cast<i32>(i);
             ecs.addComponent(e, DecalComponent(d));
@@ -257,7 +257,7 @@ TEST_CASE("F16 37: decalBoxToWorld reproduces the entity's world matrix over the
         extractDecals(ecs, store, table);
         REQUIRE(table.rows.size() == count);
         for (u32 i = 0; i < count; ++i) {
-            const glm::mat4& world = ecs.getComponent<TransformComponent>(entities[i]).worldMatrix;
+            const glm::mat4& world = ecs.getComponent<TransformComponent>(entities[i]).local;
             const DecalMat4 box = decalBoxToWorld(table.rows[i]);
             for (int c = 0; c < 4; ++c) {
                 for (int r = 0; r < 4; ++r) {

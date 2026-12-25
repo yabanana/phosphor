@@ -68,7 +68,7 @@ void growVector(V& v, size_t n) {
 // Records shared by the incremental path and verifyAgainstEcs().
 GPUTransformNode makeNode(const TransformComponent& xf, u32 parentSlot, u32 depth) {
     GPUTransformNode n{};
-    std::memcpy(n.local, &xf.worldMatrix[0][0], sizeof(n.local));
+    std::memcpy(n.local, &xf.local[0][0], sizeof(n.local));
     n.parentSlot = parentSlot;
     n.depth      = depth;
     return n;
@@ -85,7 +85,7 @@ GPUMotion makeMotion(const MotionComponent& m, const TransformComponent& xf) {
     g.height      = m.height;
     g.speedClass  = m.speedClass;
     for (int c = 0; c < 4; ++c) {
-        for (int r = 0; r < 3; ++r) g.base[c * 3 + r] = xf.worldMatrix[c][r];
+        for (int r = 0; r < 3; ++r) g.base[c * 3 + r] = xf.local[c][r];
     }
     return g;
 }
@@ -832,9 +832,9 @@ struct SceneStore::Impl {
                               SCENE_MAX_LEVELS - 1, kLater);
                 return d;
             }
-            neg = pe.d.neg != negDet(xf->worldMatrix); // worldMatrix holds the local matrix of a child
+            neg = pe.d.neg != negDet(xf->local);
         } else {
-            neg = negDet(xf->worldMatrix);
+            neg = negDet(xf->local);
         }
 
         bool doubleSided;
@@ -1050,7 +1050,7 @@ struct SceneStore::Impl {
         }
 
         GPUInstance gi{};
-        if (!en.d.matrixOnGpu()) std::memcpy(gi.modelMatrix, &xf.worldMatrix[0][0], sizeof(gi.modelMatrix));
+        if (!en.d.matrixOnGpu()) std::memcpy(gi.modelMatrix, &xf.local[0][0], sizeof(gi.modelMatrix));
         else setIdentity(gi.modelMatrix);
         gi.generation = ecs_->incarnation(e);
         gi.meshIndex     = mi.meshHandle;
@@ -1856,10 +1856,10 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
             if (!ex[p].want) return;
             depth = ex[p].depth + 1;
             if (depth >= SCENE_MAX_LEVELS) return;
-            neg = ex[p].neg != negDet(t->worldMatrix);
+            neg = ex[p].neg != negDet(t->local);
             ex[e].parent = p;
         } else {
-            neg = negDet(t->worldMatrix);
+            neg = negDet(t->local);
         }
         Exp& y = ex[e];
         bool ds;
@@ -2008,7 +2008,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
             return fmt("entity %u (slot %u): instance mesh/material/flags differ", e, s);
         }
         const bool computed = x.depth > 0 || x.motion; // matrix written by the GPU
-        if (!computed && std::memcmp(gi.modelMatrix, &t.worldMatrix[0][0], sizeof(gi.modelMatrix)) != 0) {
+        if (!computed && std::memcmp(gi.modelMatrix, &t.local[0][0], sizeof(gi.modelMatrix)) != 0) {
             return fmt("entity %u (slot %u): model matrix differs from the ECS", e, s);
         }
         GPUTransformNode en2{};

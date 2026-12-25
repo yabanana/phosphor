@@ -165,7 +165,7 @@ TEST_CASE("glTF loader preserves primitive materials and reuses geometry across 
         CHECK(material.baseColor[0] == (i % 2 == 0 ? 1.0f : 0.0f));
         CHECK(material.baseColor[1] == (i % 2 == 0 ? 0.0f : 1.0f));
         if (i >= 2) {
-            const auto& matrix = ecs.getComponent<TransformComponent>(id).worldMatrix;
+            const auto& matrix = ecs.getComponent<TransformComponent>(id).local;
             CHECK(matrix[0][0] == -1.0f);
             CHECK(matrix[1][0] == 0.5f);
             CHECK(matrix[3][0] == 3.0f);
@@ -1096,7 +1096,7 @@ TEST_CASE("rf.sc15.node_transform: translation * rotation * scale, an absent par
     REQUIRE(entities.size() == expected.size());
     for (size_t i = 0; i < expected.size(); ++i) {
         CAPTURE(i);
-        CHECK(ecs.getComponent<TransformComponent>(entities[i]).worldMatrix == expected[i]);
+        CHECK(ecs.getComponent<TransformComponent>(entities[i]).local == expected[i]);
     }
 }
 

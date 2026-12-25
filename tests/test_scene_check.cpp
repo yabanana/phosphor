@@ -47,7 +47,7 @@ struct Fixture {
             Trs t;
             t.position = glm::vec3(float(i % 8) * 3.0f - 12.0f, 0.0f, -10.0f - float(i / 8) * 4.0f);
             if (i == 7) t.scale = glm::vec3(-1.0f, 1.0f, 1.0f); // mirrored
-            ecs.addComponent(e, TransformComponent{.worldMatrix = t.matrix()});
+            ecs.addComponent(e, TransformComponent{.local = t.matrix()});
             MeshInstanceComponent m;
             m.meshHandle    = mesh;
             m.materialIndex = 0;
@@ -175,7 +175,7 @@ TEST_CASE("scene check: negative controls, every corruption is reported") {
         Fixture f; // a change the ECS did not report (missed touch)
         const auto& transforms = std::as_const(f.ecs).getArray<TransformComponent>();
         auto& t = const_cast<TransformComponent&>(transforms.data()[0]);
-        t.worldMatrix[3][0] += 1.0f;
+        t.local[3][0] += 1.0f;
         const SceneCheckResult r = f.check();
         CHECK_FALSE(r.pass);
         CHECK_FALSE(r.ecs.empty());
