@@ -98,10 +98,6 @@ def write_clip(folder, frame_of, frames=FRAMES):
         write_pfm(folder / f"frame-{n:06d}.pfm", frame_of(n))
 
 
-def column_zero_imports(text):
-    return sorted(line.split()[1] for line in text.splitlines() if line.startswith(("import ", "from ")))
-
-
 def last_line_before_main(text):
     lines = text.splitlines()
     index = lines.index('if __name__ == "__main__":')
@@ -314,8 +310,6 @@ class Key(Tmp):
         key_lines = [line for line in block.splitlines() if line.startswith('    "')]
         self.assertEqual(len(key_lines), 1)
         self.assertLess(key_lines[0].index('"kind"'), key_lines[0].index('"scene"'))
-        self.assertEqual(column_zero_imports(text), ["json", "pathlib", "sys"])
-        self.assertNotEqual(column_zero_imports(text + "\nimport numpy\n"), ["json", "pathlib", "sys"])  # canary
 
 
 class Judge(Tmp):

@@ -73,6 +73,7 @@ if __name__ == "__main__":
     sys.modules.setdefault("f16_check", sys.modules[__name__])  # f16-check-script-alias
 import gpu_lock  # noqa: E402
 from f15_common import sha256_file  # noqa: E402
+from f16_evaluation import sanitize  # noqa: E402
 
 GpuBusy = gpu_lock.GpuBusy
 EXIT_OK, EXIT_UNEXPECTED, EXIT_USAGE, EXIT_NON_DISCRIMINATING, EXIT_GPU_BUSY, EXIT_INTERNAL, EXIT_CAPTURE_FAILED = range(7)
@@ -309,7 +310,7 @@ def key_dir(out, name, suffix=""):
     base = pathlib.Path(out)
     if "apple9" in suffix.split("@")[1:]:
         base = base / FAMILY_FOLDER
-    return base / (re.sub(r"[/:=]", "_", name) + suffix)
+    return base / (sanitize(name) + suffix)
 
 
 def option_groups(tokens):
@@ -1129,21 +1130,11 @@ def evaluate_key(registry, context, name, folder):
         return {"pass": False, "reason": f"no evaluator for kind {spec['kind']}"}
     try:
         return evaluator(context, name, spec, folder)
-    except ValueError as error:
-        # battery attempt 4 (2026-12-04): a reference that refuses its input by contract (f16_reference / f16_particles_reference
-        # ReferenceRefused, e.g. a jittered camera under --upscaler temporal) gives no result for the key: it fails, with the refusal
-        # as its reason, instead of ending the whole invocation as an internal error.  Any other ValueError stays internal.
-        if type(error).__name__ != "ReferenceRefused":
-            raise
-        return {"pass": False, "refused": True, "reason": f"reference refused: {error}"}
     except (RegistryError, CaptureFailed, GpuBusy):
         raise  # `main()` maps these to exit 2 / 6 / 4; the module alias at the top makes them the classes a key module raises when run as a script too
-    except RuntimeError as error:
-        # closure a7 (WP CSM): an evaluator's "invalid run" (a void precondition, a missing input) is raised as a RuntimeError.  It used to leave
-        # this function and end the whole invocation before the later keys were evaluated and before results.json was written (the run of
-        # `lit-shadow@csm` listed before `particles-soft` hid the latter's verdict).  It is now the key's own entry; `run` still maps any
-        # invalid entry to EXIT_INTERNAL (an invalid run is never a gate result), after every selected key has had its verdict.
-        return {"pass": False, "evaluator_error": True, "reason": f"invalid run: {error}"}
+    except Exception as error:  # noqa: BLE001 - never a gate result: the entry is invalid, the later keys still get their verdict and `run` exits 5
+        return {"pass": False, "evaluator_error": True,
+                "reason": f"invalid run: {spec['kind']}: invalid run: {type(error).__name__}: {error}"}
 
 
 def non_discriminating_controls(entries):

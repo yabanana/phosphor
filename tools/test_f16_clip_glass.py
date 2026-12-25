@@ -30,7 +30,7 @@ import f16_raster_compare as compare  # noqa: E402
 import f16_raster_reference  # noqa: E402
 import temporal_light_metrics as tlm  # noqa: E402
 from test_f16_clip_blend import (DECAL_HEADER, FRAMES, H, LOG_LINES, REGISTRATION, SECTION_HEADER as BLEND_HEADER, Tmp, W,  # noqa: E402
-                                 FakeCapture, checker_frame, column_zero_imports, last_line_before_main, pattern, write_clip)
+                                 FakeCapture, checker_frame, last_line_before_main, pattern, write_clip)
 
 HEADER = REPO / "src/testbench/transparency_validation.h"
 KEY_PATH = REPO / "tools/f16_keys/26b.py"
@@ -325,8 +325,6 @@ class Key(Tmp):
         self.assertEqual([line.split('"')[1] for line in key_lines], KEY_NAMES)
         for line in key_lines:
             self.assertLess(line.index('"kind"'), line.index('"scene"'))
-        self.assertEqual(column_zero_imports(text), ["json", "pathlib", "sys"])
-        self.assertNotEqual(column_zero_imports(text + "\nimport os\n"), ["json", "pathlib", "sys"])  # canary
 
 
 class Judge(Tmp):

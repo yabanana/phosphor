@@ -17,14 +17,13 @@ The key is NATIVE-ONLY (R5): under `--family apple9`, `--variant`, `--signal` or
 `clip-decal@...` folder that no clip run fills and has no not-applicable result form, so the evaluator judges the suffix-free folder of the
 same out and says so in a `note`.  No number appears in KEYS.
 
-Module-level imports are json, pathlib, re and sys only: load_registry executes every module in every f16_check run (some under plain
-`python3 -I` without numpy); f16_clip_check, temporal_light_metrics and f15_clip_bias are imported inside the evaluator.
+Module level is stdlib only: a plan runs without numpy.
 """
 
-import json
 import pathlib
 import re
-import sys
+
+from f16_evaluation import case_report, failed_checks
 
 # f16-keys begin
 KEYS = {
@@ -50,26 +49,9 @@ OUTCOMES = {
 }
 
 
-def _f16_clip_check():
-    tools = str(pathlib.Path(__file__).resolve().parents[1])
-    if tools not in sys.path:
-        sys.path.insert(0, tools)
-    import f16_clip_check
-    return f16_clip_check
-
-
-def _read_report(case_dir):
-    """The parsed report.json of a case folder, or None when missing or not JSON."""
-    try:
-        data = json.loads((pathlib.Path(case_dir) / "report.json").read_text())
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
-
-
 def case_problems(case_dir, lit):
     """Validity problems of one case folder (empty = valid): log, fallback draws, report, decals object, allocations."""
-    f16_clip_check = _f16_clip_check()
+    import f16_clip_check
     case_dir = pathlib.Path(case_dir)
     problems = []
     log = case_dir / "log.txt"
@@ -80,7 +62,7 @@ def case_problems(case_dir, lit):
         draws = f16_clip_check.fallback_draws(text)
         if draws is None or draws > 0:
             problems.append(f"fallback draws {draws} (the capture must have none)")
-    report = _read_report(case_dir)
+    report = case_report(case_dir)
     if report is None:
         problems.append("no readable report.json")
         return problems
@@ -133,7 +115,7 @@ def _validity(group, group_dir, f16_clip_check):
         found = case_problems(group_dir / name, lit)
         problems.extend(f"{name}: {p}" for p in found)
         if not found and lit:
-            valid_reports[name] = _read_report(group_dir / name)["gpu_allocations"]
+            valid_reports[name] = case_report(group_dir / name)["gpu_allocations"]
 
     for name in names:
         check(name, True)
@@ -163,13 +145,9 @@ def _validity(group, group_dir, f16_clip_check):
     return next(iter(seed_values.values()))
 
 
-def _failed_checks(result):
-    return sorted(f"{roi}.{check}" for roi, row in result["rois"].items() for check, ok in row["checks"].items() if not ok)
-
-
 def _gated(folder, group):
     """Steps 1-7 of the brief: validity and the judgement.  Returns a context dict; raises on any invalid run."""
-    f16_clip_check = _f16_clip_check()
+    import f16_clip_check
     import temporal_light_metrics  # noqa: F401  (a missing numpy-free dependency fails here, inside the gated try)
     group = group or f16_clip_check.CLIP_GROUPS["decal"]
     group_dir = pathlib.Path(folder) / group.name
@@ -207,6 +185,7 @@ def _error(error):
 
 def _table(ctx):
     """Step 8: the information table; every computation in its own try, never changing the verdict."""
+    import f16_clip_check
     group_dir, control, config = ctx["group_dir"], ctx["control"], ctx["config"]
     reused = {"decal-custom": ctx["candidate"], "decal-stale": ctx["stale"]}
     rows = {}
@@ -215,7 +194,7 @@ def _table(ctx):
         if not _captured(case_dir):
             rows[name] = {"captured": False}
             continue
-        report = _read_report(case_dir)
+        report = case_report(case_dir)
         row = {"captured": True, "gpu_allocations": report.get("gpu_allocations") if report else None}
         rows[name] = row
         if name == UNLIT_CASE:
@@ -231,7 +210,7 @@ def _table(ctx):
             row["rois"], row["passed"] = reused[name]["rois"], reused[name]["passed"]
         else:
             try:
-                result = _f16_clip_check().evaluate(control, case_dir / "linear", config)
+                result = f16_clip_check.evaluate(control, case_dir / "linear", config)
                 row["rois"], row["passed"] = result["rois"], result["passed"]
             except Exception as error:  # noqa: BLE001 - information only
                 row["error"] = f"{type(error).__name__}: {error}"
@@ -267,7 +246,7 @@ def judge_decal(folder, group=None):
     result["candidate"] = ctx["candidate"]
     result["cases"] = _table(ctx)
     if not ctx["a_met"]:
-        result["reason"] = f"outcome {outcome}: decal-custom failed {_failed_checks(ctx['candidate'])}"
+        result["reason"] = f"outcome {outcome}: decal-custom failed {failed_checks(ctx['candidate'])}"
     return result
 
 

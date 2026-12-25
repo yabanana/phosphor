@@ -343,6 +343,22 @@ class Commands(Env):
         self.assertEqual(overflow[-4:], ["--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"])
         self.assertEqual(overflow[:-4], literal_capture("oit-planes-4"))
 
+    def test_a_plan_loads_every_key_module_without_site_packages(self):
+        command = [sys.executable, "-S", "-I", str(REPO / "tools" / "f16_check.py"), "--binary", str(self.binary)]
+        done = subprocess.run(command, capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.module("05", "import numpy\nKEYS = {}\n" + kind_module("oit-blend", True))  # control: numpy at module level ends the plan
+        done = subprocess.run([*command, "--keys-dir", str(self.keys)], capture_output=True, text=True, timeout=120)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("numpy", done.stderr)
+
+    def test_an_evaluator_without_numpy_is_an_invalid_run_naming_the_command(self):
+        self.module("05", 'from f16_evaluation import import_tools\ndef needs(context, name, spec, folder):\n    import_tools("numpy")\n'
+                          'KEYS = {}\nKINDS = {"oit-blend": needs}\n')
+        with mock.patch.dict(sys.modules, {"numpy": None}):
+            self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-planes-2"), 5)
+        self.assertIn("uv run --offline", self.stderr)
+
     def test_plan_mode_lists_every_key_and_runs_nothing(self):
         out = self.out()
         self.assertEqual(self.main("--out", str(out)), 0)
@@ -380,34 +396,35 @@ class Runs(Env):
         for pattern in ("error:", "[ERROR]", "| FAIL", "failed assertion"):
             self.assertNotIn(pattern, self.stdout + self.stderr)
 
-    def test_a_refused_reference_is_a_failed_key_and_any_other_value_error_is_internal(self):
-        # battery attempt 4 (2026-12-04): oit_exact refuses a jittered camera (--upscaler temporal) with f16_reference.ReferenceRefused
-        refuse = ('class ReferenceRefused(ValueError):\n    pass\n'
+    def test_a_refused_reference_fails_only_a_kind_that_says_so_and_any_other_value_error_is_internal(self):
+        refuse = ('from f16_evaluation import refusal_fails\nclass ReferenceRefused(ValueError):\n    pass\n@refusal_fails\n'
                   'def refuse(context, name, spec, folder):\n    raise ReferenceRefused("m.json: a jittered camera is refused")\n'
                   'KEYS = {}\nKINDS = {"oit-blend": refuse}\n')
         self.module("05", refuse)
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-planes-2"), 1)
         self.assertIn("refused oit-planes-2: reference refused: m.json: a jittered camera is refused", self.stdout)
-        # control: another ValueError of an evaluator is still an internal error, never a gate result
-        self.module("05", refuse.replace("raise ReferenceRefused(", "raise ValueError("))
-        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-planes-2"), 5)
-        self.assertNotIn("refused oit-planes-2", self.stdout)
+        # controls: another ValueError, and a refusal under a kind that does not take it as a verdict, are never a gate result
+        for text in (refuse.replace("raise ReferenceRefused(", "raise ValueError("), refuse.replace("@refusal_fails\n", "")):
+            self.module("05", text)
+            self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-planes-2"), 5)
+            self.assertNotIn("refused oit-planes-2", self.stdout)
 
     def test_an_invalid_key_run_does_not_hide_the_verdict_of_the_later_keys(self):
-        # closure a7 (WP CSM): a void evaluator (RuntimeError) used to end the invocation: the keys after it got no verdict and no results.json
-        self.module("05", 'def voids(context, name, spec, folder):\n    if name == "oit-planes-2":\n        raise RuntimeError("precondition: the signal is below 1")\n'
-                          '    return {"pass": True}\nKEYS = {}\nKINDS = {"oit-blend": voids}\n')
-        out = self.out()
-        self.assertEqual(self.main("--run", "--out", str(out), "--only", "oit-planes-2", "--only", "oit-planes-3"), 5)
-        entries = {e["key"]: e for e in json.loads((out / "results.json").read_text())["entries"]}
-        self.assertEqual(set(entries), {"oit-planes-2", "oit-planes-3"})
-        self.assertIs(entries["oit-planes-2"]["result"]["evaluator_error"], True)
-        self.assertIn("precondition: the signal is below 1", entries["oit-planes-2"]["result"]["reason"])
-        self.assertIs(entries["oit-planes-2"]["expectation"]["met"], False)
-        self.assertIs(entries["oit-planes-3"]["result"]["pass"], True)   # the later key has its own verdict
-        self.assertNotIn("evaluator_error", entries["oit-planes-3"]["result"])
-        self.assertIn("invalid oit-planes-2: invalid run: precondition", self.stderr)
-        self.assertIn("INVALID_RUN (exit 5)", self.stdout)
+        for error, message in (("RuntimeError", "precondition: the signal is below 1"), ("KeyError", "report"), ("ValueError", "sizes differ"),
+                               ("OSError", "engine.pfm")):
+            self.module("05", f'def voids(context, name, spec, folder):\n    if name == "oit-planes-2":\n        raise {error}("{message}")\n'
+                              '    return {"pass": True}\nKEYS = {}\nKINDS = {"oit-blend": voids}\n')
+            out = self.out()
+            self.assertEqual(self.main("--run", "--out", str(out), "--only", "oit-planes-2", "--only", "oit-planes-3"), 5, error)
+            entries = {e["key"]: e for e in json.loads((out / "results.json").read_text())["entries"]}
+            self.assertEqual(set(entries), {"oit-planes-2", "oit-planes-3"})
+            self.assertIs(entries["oit-planes-2"]["result"]["evaluator_error"], True)
+            self.assertIn(message, entries["oit-planes-2"]["result"]["reason"])
+            self.assertIs(entries["oit-planes-2"]["expectation"]["met"], False)
+            self.assertIs(entries["oit-planes-3"]["result"]["pass"], True)   # the later key has its own verdict
+            self.assertNotIn("evaluator_error", entries["oit-planes-3"]["result"])
+            self.assertRegex(self.stderr, f"invalid oit-planes-2: invalid run: .*{error}: .*{message}")
+            self.assertIn("INVALID_RUN (exit 5)", self.stdout)
         # control: a key that REPORTS an invalid case through its result (`{"pass": False, "invalid": True}`, the decal / clip keys) is an ordinary failed key
         # (exit 1), not an evaluator error (exit 5)
         self.module("05", 'def reports(context, name, spec, folder):\n    return {"pass": False, "invalid": True, "reason": "a case is missing"}\n'
@@ -1246,7 +1263,7 @@ class ScriptAlias(Env):
         self.assertEqual(code, 5, stdout + stderr)
         entry = json.loads((out / "results.json").read_text())["entries"][0]
         self.assertIs(entry["result"]["evaluator_error"], True)
-        self.assertIn("invalid oit-planes-2: invalid run: precondition", stderr)
+        self.assertIn("RuntimeError: precondition", stderr)
 
 
 class ReportOnly(Env):

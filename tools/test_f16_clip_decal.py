@@ -92,10 +92,6 @@ def write_clip(folder, kind, frames=FRAMES, sign=1, amplitude=0.001):
         write_pfm(folder / f"frame-{frame:06d}.pfm", frame_image(kind, frame, sign, amplitude))
 
 
-def column_zero_imports(text):
-    return sorted(line.split()[1] for line in text.splitlines() if line.startswith(("import ", "from ")))
-
-
 def last_line_before_main(text):
     lines = text.splitlines()
     index = lines.index('if __name__ == "__main__":')
@@ -473,6 +469,7 @@ class KeyOutcomes(KeyBase):
         self.assertEqual(cases[UNLIT]["frames"], 24)
         self.assertIs(cases["decal-custom"]["passed"], True)
         self.assertIs(cases["decal-stale"]["passed"], False)
+        self.assertEqual([name for name in cases if "error" in cases[name]], [])
 
     def test_the_runner_accepts_the_clean_set_and_every_family(self):
         parent = self.copy_set()
@@ -639,14 +636,12 @@ class Registry(Tmp):
 class ModuleText(unittest.TestCase):
     """Item 4 (h): the module text rules, each with a canary that the same scan can fail."""
 
-    def test_the_key_line_and_the_imports(self):
+    def test_the_key_line(self):
         text = KEY_PATH.read_text()
         block = text.split("# f16-keys begin")[1].split("# f16-keys end")[0]
         key_lines = [l for l in block.splitlines() if l.startswith('    "')]
         self.assertEqual(len(key_lines), 1)
         self.assertLess(key_lines[0].index('"kind"'), key_lines[0].index('"scene"'))
-        self.assertEqual(column_zero_imports(text), ["json", "pathlib", "re", "sys"])
-        self.assertNotEqual(column_zero_imports(text + "\nimport numpy\n"), ["json", "pathlib", "re", "sys"])  # canary
 
     def test_the_section_of_the_clip_tool(self):
         text = CLIP_PATH.read_text()

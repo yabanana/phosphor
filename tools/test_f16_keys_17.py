@@ -13,7 +13,6 @@ Run offline (also `ctest -R f16_keys_17_python`):
 """
 from __future__ import annotations
 
-import ast
 import contextlib
 import importlib.util
 import io
@@ -834,22 +833,13 @@ class CommandLine(Synthetic):
 
 # --- (h) the module text ------------------------------------------------------------------------------------------------------------------
 class ModuleText(unittest.TestCase):
-    def test_h_sixteen_key_lines_and_stdlib_imports(self):
+    def test_h_sixteen_key_lines(self):
         text = (KEYS_DIR / "17.py").read_text()
         block = text.split("# f16-keys begin\n", 1)[1].split("# f16-keys end", 1)[0]
         lines = [line for line in block.splitlines() if line.strip().startswith('"')]
         self.assertEqual(len(lines), 16)
         for line in lines:
             self.assertLess(line.index('"kind"'), line.index('"scene"'), line)
-        imported = set()
-        for node in ast.parse(text).body:
-            if isinstance(node, ast.Import):
-                imported |= {alias.name for alias in node.names}
-            elif isinstance(node, ast.ImportFrom):
-                imported.add(node.module)
-        self.assertTrue(imported <= {"json", "pathlib", "re", "sys"}, imported)
-        self.assertNotIn("numpy", imported)
-        self.assertNotIn("f16_reference", imported)
 
 
 if __name__ == "__main__":

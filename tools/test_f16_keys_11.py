@@ -11,7 +11,6 @@ Run offline (also `ctest -R f16_keys_11_python`):
 """
 from __future__ import annotations
 
-import ast
 import contextlib
 import importlib.util
 import io
@@ -22,7 +21,6 @@ import shutil
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
@@ -33,7 +31,6 @@ import test_f16_reference as reftests  # noqa: E402
 
 KEYS_DIR = REPO / "tools" / "f16_keys"
 BIN = "/b/phosphor"
-UV = "uv run --offline"
 
 EIGHT = ["oit-quads@unsorted", "oit-quads@same-sequence", "oit-quads/n=2048@limit", "oit-quads/n=3000@limit", "oit-quads@meshlets",
          "oit-planes-4@meshlets", "oit-quads@meshlets-apple9", "oit-quads@meshlets-temporal"]
@@ -204,20 +201,13 @@ class PlanMode(Env):
 
 
 class ModuleText(unittest.TestCase):
-    def test_f_eight_key_lines_and_stdlib_imports(self):
+    def test_f_eight_key_lines(self):
         text = (KEYS_DIR / "11.py").read_text()
         block = text.split("# f16-keys begin\n", 1)[1].split("# f16-keys end", 1)[0]
         lines = [line for line in block.splitlines() if line.strip().startswith('"')]
         self.assertEqual(len(lines), 8 + 1 + len(LIST_KEYS) + len(LIST_CONTROL_KEYS))  # F16 closure: the lists key and its captures
         for line in lines:
             self.assertLess(line.index('"kind"'), line.index('"scene"'), line)
-        imported = set()
-        for node in ast.parse(text).body:
-            if isinstance(node, ast.Import):
-                imported |= {alias.name for alias in node.names}
-            elif isinstance(node, ast.ImportFrom):
-                imported.add(node.module)
-        self.assertEqual(imported, {"importlib.util", "json", "pathlib", "re", "sys"})
 
 
 class SelfCheck(Env):
@@ -497,20 +487,6 @@ class Evaluators(Env):
         folder.mkdir(parents=True)
         (folder / "engine.log").write_text(self.dump((0, 1), truncated=True) + "\nMESHLETS checks 8 | failures 0 | PASS\n")
         self.assertEqual(mod._list_of(folder, "k"), (("hash", "0000abcd"), None))
-
-    # --- (j) numpy ----------------------------------------------------------------------------------------------------------------
-    def test_j_the_arm_names_the_uv_command_without_numpy(self):
-        real_import = __import__
-
-        def refuse(name, *args, **kwargs):
-            if name == "numpy" or name.startswith("numpy."):
-                raise ImportError("no numpy")
-            return real_import(name, *args, **kwargs)
-
-        spec = self.registry.keys["oit-quads@unsorted"]
-        with mock.patch("builtins.__import__", side_effect=refuse):
-            with self.assertRaisesRegex(RuntimeError, UV):
-                self.mod.evaluate_unsorted_arm(None, "oit-quads@unsorted", spec, self.tmp / "none")
 
 
 if __name__ == "__main__":

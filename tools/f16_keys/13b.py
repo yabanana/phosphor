@@ -17,9 +17,8 @@ whose size differs from the rig's is a ValueError.  No number appears in KEYS.
 """
 import json
 import pathlib
-import re
 
-import pfm
+from f16_evaluation import byte_compare, finish, sanitize
 
 THRESHOLDS = pathlib.Path(__file__).resolve().parents[1] / "f16_thresholds.json"
 OVERFLOW = "@overflow"
@@ -54,34 +53,12 @@ for _spec in KEYS.values():
         _spec["preset_dependent"] = False
 
 
-def sanitize(name):
-    return re.sub(r"[/:=]", "_", name)
-
-
-def _finish(folder, result):
-    folder = pathlib.Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "evaluation.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
-    return result
-
-
-def compare(a, b):
-    """{"equal", "differing_pixels" (12-byte pixel records that differ; None when the sizes differ), "size"}."""
-    *size_a, pixels_a = pfm.read(a)
-    *size_b, pixels_b = pfm.read(b)
-    data_a, data_b = pixels_a.tobytes(), pixels_b.tobytes()
-    if size_a != size_b:
-        return {"equal": False, "differing_pixels": None, "size": None}
-    differing = sum(1 for at in range(0, len(data_a), 12) if data_a[at:at + 12] != data_b[at:at + 12])
-    return {"equal": differing == 0, "differing_pixels": differing, "size": size_a}
-
-
 def evaluate_ovf_pair(context, name, spec, folder):
     """The forced-overflow capture of the rig == its meshlet capture (bytes), after the log checks and the background
     precondition; the control's forced-overflow capture must differ from the rig's meshlet capture."""
     folder = pathlib.Path(folder)
     if context.get("variant") != "overflow":
-        return _finish(folder, {"pass": False, "controls": {},
+        return finish(folder, {"pass": False, "controls": {},
                                 "reason": "an ovf-pair key is evaluated in a --variant overflow run (its meshlet captures "
                                           "come from a run without the variant into the same --out)"})
     gate = json.loads(THRESHOLDS.read_text())["gates"]["ovf1"]
@@ -106,10 +83,10 @@ def evaluate_ovf_pair(context, name, spec, folder):
         path = capture(key, folder_suffix, file)
         if not path.is_file():
             where = "" if folder_suffix == suffix else " in a run without --variant overflow"
-            return _finish(folder, {"pass": False, "controls": {}, "reason": f"missing {path} ({label}): select {key}{where}"})
-    precondition = compare(capture(background, suffix), capture(background, plain))
-    pair = compare(capture(rig, suffix), capture(rig, plain))
-    control = compare(capture(control_key, suffix), capture(rig, plain))
+            return finish(folder, {"pass": False, "controls": {}, "reason": f"missing {path} ({label}): select {key}{where}"})
+    precondition = byte_compare(capture(background, suffix), capture(background, plain))
+    pair = byte_compare(capture(rig, suffix), capture(rig, plain))
+    control = byte_compare(capture(control_key, suffix), capture(rig, plain))
     if control["size"] is None:
         raise ValueError(f"ovf-pair: {capture(control_key, suffix)} and {capture(rig, plain)} differ in size "
                          "(the control is not a capture of the rig's view)")
@@ -138,7 +115,7 @@ def evaluate_ovf_pair(context, name, spec, folder):
         out["reason"] = f"the forced-overflow capture differs from the meshlet capture on {pair['differing_pixels']} pixels"
     else:
         out["pass"] = True
-    return _finish(folder, out)
+    return finish(folder, out)
 
 
 KINDS = {"ovf-pair": evaluate_ovf_pair}

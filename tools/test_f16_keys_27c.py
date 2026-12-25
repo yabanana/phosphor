@@ -143,16 +143,12 @@ class Kind(unittest.TestCase):
         outer = self
 
         class Stub:
-            _tools = staticmethod(outer.real._tools)
-            _load = staticmethod(outer.real._load)
-            _finish = staticmethod(outer.real._finish)
-
             @staticmethod
             def ras1_exit(context, name, spec, folder):
                 outer.seen.append(list(spec["controls"]))
                 return json.loads(json.dumps(outer.canned))
 
-        self.module._module_27b = lambda: Stub
+        self.module.key_module = lambda own_file, ticket: Stub
 
     def write(self, key, image):
         folder = f16_check.key_dir(self.tmp, key)
@@ -223,9 +219,8 @@ class Kind(unittest.TestCase):
         self.write(SOFT_OPAQUE, self.base)
         self.write(HARD, (self.base + self.patch).astype(np.float32))
         self.write(MODEL, self.base)
-        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(RuntimeError) as caught:
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(ValueError, "differ in size"):
             self.module.ras1_exit_soft(None, SOFT, dict(self.registry.keys[SOFT]), folder)
-        self.assertIn("ras1-exit-soft: invalid run", str(caught.exception))
 
     def test_the_real_27b_kind_judges_the_emitter_evidence_of_the_soft_scene(self):
         # 27b's ras1_exit reads the particle draw evidence for the soft scene too (EMITTER_SOFT_FIELD), through the real module

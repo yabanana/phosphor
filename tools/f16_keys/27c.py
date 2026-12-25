@@ -20,10 +20,11 @@ the same frame on the final binary by what the case protects:
 
 Run `--only ras-foreground/emitter=soft@opaque --only ras-foreground@emitter-soft --only ras-foreground@emitter
 --only ras-foreground/emitter=1@opaque --only ras-foreground@model --only ras-foreground@opaque` (the needs are captures of their own keys).
-Module level is stdlib only; numpy and the repository tools are imported through tools/f16_keys/27b.py inside the evaluator.
+Module level is stdlib only: a plan runs without numpy.
 """
-import importlib.util
 import pathlib
+
+from f16_evaluation import finish, import_tools, key_module, load_images
 
 # The soft-fade evidence (this closure round's own bounds, not decision-12 thresholds): the emitter plane is 3 m in front of the checker and
 # the soft distance 6 m, so the fade is about one half; the bounds only separate "the fade acts" from "hard" (ratio 1) and "absent" (ratio 0).
@@ -38,14 +39,6 @@ KEYS = {
     "ras-foreground@emitter-soft": {"gate": "RAS-1", "kind": "ras1-exit-soft", "threshold": "ras1", "controls": ["no-foreground-test", "no-fade"], "scene": "ras-foreground/emitter=soft", "gated": True, "needs": ["ras-foreground/emitter=soft@opaque", "ras-foreground@emitter", "ras-foreground@model"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]},
 }
 # f16-keys end
-
-
-def _module_27b():
-    """27b's module, loaded by path as the registry loads every module (the pattern of tools/f16_keys/27b.py `_keys_26`)."""
-    spec = importlib.util.spec_from_file_location("f16_keys_27b_for_27c", pathlib.Path(__file__).with_name("27b.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def soft_fade(np, own, hard, base):
@@ -63,36 +56,33 @@ def soft_fade(np, own, hard, base):
 
 def ras1_exit_soft(context, name, spec, folder):
     """RAS-1 of the slab beside the soft emitter (27b's `ras1_exit`, drawn evidence included) and the soft fade over the emitter's footprint."""
-    base_module = _module_27b()
+    base_module = key_module(__file__, "27b")
     folder = pathlib.Path(folder)
     plain = dict(spec, controls=[control for control in spec["controls"] if control != "no-fade"])
     result = base_module.ras1_exit(context, name, plain, folder)
     if "mean" not in result:  # a missing capture, or a column that does not apply: nothing more to judge
         return result
-    try:
-        np, ref, _ = base_module._tools()
-        needs = spec["needs"]
-        images, problem = base_module._load(ref, folder, name, needs[1:])
-        if problem:
-            return base_module._finish(folder, dict(problem, controls=result.get("controls", {})))
-        own = ref.read_pfm(folder / "engine.pfm")
-        hard, base = images[needs[1]], images[needs[2]]
-        if not (own.shape == hard.shape == base.shape):
-            raise ValueError("the captures differ in size")
-        evidence = soft_fade(np, own, hard, base)
-        control = soft_fade(np, hard, hard, base)  # no-fade: the soft capture replaced by the hard one
-        result["soft_fade"] = evidence
-        result["controls"]["no-fade"] = {"fails_gate": bool(not control["ok"]), "soft_ratio": control["soft_ratio"]}
-        if not evidence["ok"]:
-            result["pass"] = False
-            ratio = evidence["soft_ratio"]
-            reason = (f"soft fade: emitter footprint {evidence['emitter_pixels']} pixels (needs {EMITTER_MIN_PIXELS})" if ratio is None else
-                      f"soft fade: |soft - plain| / |hard - plain| = {ratio:.4f} outside ({SOFT_RATIO_MIN}, {SOFT_RATIO_MAX})")
-            result["reason"] = (result["reason"] + "; " if result.get("reason") else "") + reason
-        print(f"{name}: soft ratio {evidence['soft_ratio']} over {evidence['emitter_pixels']} emitter pixels")
-        return base_module._finish(folder, result)
-    except Exception as error:  # noqa: BLE001 - any failure after the argument checks is an invalid run
-        raise RuntimeError(f"ras1-exit-soft: invalid run: {type(error).__name__}: {error}") from error
+    np, ref = import_tools("numpy", "f16_reference")
+    needs = spec["needs"]
+    images, problem = load_images(ref, folder, name, needs[1:])
+    if problem:
+        return finish(folder, dict(problem, controls=result.get("controls", {})))
+    own = ref.read_pfm(folder / "engine.pfm")
+    hard, base = images[needs[1]], images[needs[2]]
+    if not (own.shape == hard.shape == base.shape):
+        raise ValueError("the captures differ in size")
+    evidence = soft_fade(np, own, hard, base)
+    control = soft_fade(np, hard, hard, base)  # no-fade: the soft capture replaced by the hard one
+    result["soft_fade"] = evidence
+    result["controls"]["no-fade"] = {"fails_gate": bool(not control["ok"]), "soft_ratio": control["soft_ratio"]}
+    if not evidence["ok"]:
+        result["pass"] = False
+        ratio = evidence["soft_ratio"]
+        reason = (f"soft fade: emitter footprint {evidence['emitter_pixels']} pixels (needs {EMITTER_MIN_PIXELS})" if ratio is None else
+                  f"soft fade: |soft - plain| / |hard - plain| = {ratio:.4f} outside ({SOFT_RATIO_MIN}, {SOFT_RATIO_MAX})")
+        result["reason"] = (result["reason"] + "; " if result.get("reason") else "") + reason
+    print(f"{name}: soft ratio {evidence['soft_ratio']} over {evidence['emitter_pixels']} emitter pixels")
+    return finish(folder, result)
 
 
 KINDS = {"ras1-exit-soft": ras1_exit_soft}

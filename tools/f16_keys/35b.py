@@ -16,13 +16,12 @@ must exceed the error-change ghost bound on some ROI and `reseed` (the engine's 
 `--debug-particles-corrupt reseed`) must exceed the flicker bound on `lit sheet`.  Every case folder must hold a valid capture: no fallback draw and a
 readable report with `particles.effective` (src/diagnostics/bench_report.cpp:241).
 
-Module-level imports are json, pathlib and sys only (load_registry executes every module in every f16_check run, some under plain `python3 -I`
-without numpy): f16_clip_check is imported inside the evaluator.  No number appears in this module.
+Module level is stdlib only: a plan runs without numpy.  No number appears in this module.
 """
 
-import json
 import pathlib
-import sys
+
+from f16_evaluation import case_report, failed_checks
 
 # f16-keys begin
 KEYS = {
@@ -45,26 +44,9 @@ KEYS = {
 CLIP_OUT = "clip-particles"   # the clip tool's --out inside the f16_check out (brief 35b1 RB6)
 
 
-def _f16_clip_check():
-    tools = str(pathlib.Path(__file__).resolve().parent.parent)
-    if tools not in sys.path:
-        sys.path.append(tools)
-    import f16_clip_check
-    return f16_clip_check
-
-
-def _read_report(case_dir):
-    """The parsed report.json of a case folder, or None when missing or not JSON."""
-    try:
-        data = json.loads((pathlib.Path(case_dir) / "report.json").read_text())
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
-
-
 def case_problems(case_dir, frames=None):
     """Validity problems of one case folder (empty = valid): log, fallback draws, report, effective particles, the frame count."""
-    f16_clip_check = _f16_clip_check()
+    import f16_clip_check
     case_dir = pathlib.Path(case_dir)
     problems = []
     log = case_dir / "log.txt"
@@ -74,7 +56,7 @@ def case_problems(case_dir, frames=None):
         draws = f16_clip_check.fallback_draws(log.read_text(errors="replace"))   # src/pipeline/pipeline_registry.cpp:24-30
         if draws is None or draws:
             problems.append(f"fallback draws {draws} (the capture must have none)")
-    report = _read_report(case_dir)
+    report = case_report(case_dir)
     if report is None:
         problems.append("no readable report.json")
     else:
@@ -90,7 +72,7 @@ def case_problems(case_dir, frames=None):
 
 def _validity(group, group_dir, reseed_case):
     """Raise CaptureFailed naming every `case: problem`."""
-    f16_clip_check = _f16_clip_check()
+    import f16_clip_check
     problems = []
     state = f16_clip_check.control_state(group_dir)
     a, b, names = state.get("A"), state.get("B"), state.get("seeds")
@@ -110,14 +92,10 @@ def _validity(group, group_dir, reseed_case):
         raise f16_clip_check.CaptureFailed("; ".join(problems))
 
 
-def _failed_checks(result):
-    return sorted(f"{roi}.{check}" for roi, row in result["rois"].items() for check, ok in row["checks"].items() if not ok)
-
-
 def judge_particles(folder, group=None):
     """The result dict for the clip runner's out `folder`; NEVER raises (an invalid run is `pass` false with `invalid` true)."""
     try:
-        f16_clip_check = _f16_clip_check()
+        import f16_clip_check
         folder = pathlib.Path(folder)
         group = group or f16_clip_check.CLIP_GROUPS[f16_clip_check.PARTICLES_GROUP]
         roi = f16_clip_check.PARTICLES_LIT_ROI
@@ -140,7 +118,7 @@ def judge_particles(folder, group=None):
                   "controls": {"stale-clip": {"fails_gate": entry["negative"]["fails_gate"], "rois": entry["negative"]["rois"]},
                                "reseed": {"fails_gate": reseed_fails, roi: reseed_result["rois"][roi]}}}
         if not candidate["passed"]:
-            result["reason"] = f"candidate failed {_failed_checks(candidate)}"
+            result["reason"] = f"candidate failed {failed_checks(candidate)}"
         return result
     except Exception as error:  # noqa: BLE001 - validity failures and every other failure are an invalid run
         return {"pass": False, "invalid": True, "reason": f"invalid run: {type(error).__name__}: {error}"}
