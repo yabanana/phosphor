@@ -359,7 +359,7 @@ const char* const APPLY_HEAD =
     "texture2d<float,access::read>depth[[texture(3)]],texture2d<float,access::write>output[[texture(4)]],"
     "uint2pixel[[thread_position_in_grid]]){";
 const char* const FOG_INCLUDE =
-    "#include \"fog_lookup.h\" // F16 ticket 17: fogSlice, fogIndex, fogRay and fogPrefix (moved verbatim, shared with the Transparency pass)";
+    "#include \"fog_lookup.h\"";
 
 bool lookupOk(const std::string& lookup, const std::string& fog, const std::string& rawFog) {
     if (!bodyIs(lookup, SLICE_HEAD, SLICE_BODY) || !bodyIs(lookup, INDEX_HEAD, INDEX_BODY) || !bodyIs(lookup, RAY_HEAD, RAY_BODY) ||
