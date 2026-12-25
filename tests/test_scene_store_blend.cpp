@@ -193,7 +193,7 @@ TEST_CASE("F16 06: scene store counts blended materials and referenced blended i
     CHECK_FALSE(hasBit(w, w.store.materialIndexOf(f.E3)));
 
     // An entity that drops its MaterialComponent leaves the blended count.
-    w.ecs.getArray<MaterialComponent>().remove(f.E4);
+    w.ecs.removeComponent<MaterialComponent>(f.E4);
     step(w, "E4 loses its material component");
     CHECK(w.store.blendedInstanceCount() == 0);
 
@@ -317,7 +317,7 @@ TEST_CASE("F16 06: a held entity material follows the component until the gate o
     step(w, "E0 removed");
     CHECK(w.store.heldBlendInstanceCount() == 2); // E1, E4 (L1 and E4's material)
     // An entity whose held material is freed leaves the held count.
-    w.ecs.getArray<MaterialComponent>().remove(f.E4);
+    w.ecs.removeComponent<MaterialComponent>(f.E4);
     step(w, "E4 loses its component");
     CHECK(w.store.heldBlendMaterialCount() == 2); // L1, L2
     w.store.setBlendGate(true);

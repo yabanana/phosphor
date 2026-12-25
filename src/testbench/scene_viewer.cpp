@@ -100,7 +100,7 @@ void SceneViewer::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) 
 
     // --- Directional light ---
     // A file that brought its own KHR_lights_punctual lights is lit by them, not by the default sun.
-    if (std::as_const(ecs).getArray<LightComponent>().size() > 0) return;
+    if (ecs.getArray<LightComponent>().size() > 0) return;
     const glm::vec3 travel = rig_.enabled ? -rigView_.towardSun : glm::normalize(glm::vec3(-0.4f, -1.0f, -0.4f));
     const glm::vec3 up = std::abs(travel.y) > 0.999f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
     spawn(ecs, Trs{{10.0f, 20.0f, 10.0f}, glm::quatLookAt(travel, up)}.matrix(),

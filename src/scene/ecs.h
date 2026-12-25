@@ -46,7 +46,7 @@ struct ComponentChanges {
 template <typename T>
 class ComponentArray {
 public:
-    T& add(EntityID entity, T&& component) {
+    void add(EntityID entity, T&& component) {
         if (has(entity)) {
             throw std::runtime_error("ComponentArray::add -- entity already has this component");
         }
@@ -58,7 +58,6 @@ public:
         entities_.push_back(entity);
         data_.push_back(std::move(component));
         enlist(added_, entity);
-        return data_.back();
     }
 
     /// Mutable access, the only one: marks the entity changed.
@@ -176,22 +175,23 @@ public:
     void     clear();
 
     template <typename T>
-    [[nodiscard]] ComponentArray<T>& getArray() { return std::get<ComponentArray<T>>(arrays_); }
-
-    template <typename T>
     [[nodiscard]] const ComponentArray<T>& getArray() const { return std::get<ComponentArray<T>>(arrays_); }
 
     template <typename T>
-    T& addComponent(EntityID entity, T&& component) {
+    void addComponent(EntityID entity, T&& component) {
         if (!isAlive(entity)) {
             throw std::runtime_error("ECS::addComponent -- entity is not alive");
         }
-        return getArray<T>().add(entity, std::move(component));
+        std::get<ComponentArray<T>>(arrays_).add(entity, std::move(component));
     }
+
+    /// Nothing happens without the component.
+    template <typename T>
+    void removeComponent(EntityID entity) { std::get<ComponentArray<T>>(arrays_).remove(entity); }
 
     /// Mutable access: marks the entity's component changed.
     template <typename T>
-    [[nodiscard]] T& getComponent(EntityID entity) { return getArray<T>().get(entity); }
+    [[nodiscard]] T& getComponent(EntityID entity) { return std::get<ComponentArray<T>>(arrays_).get(entity); }
 
     template <typename T>
     [[nodiscard]] const T& getComponent(EntityID entity) const { return getArray<T>().get(entity); }

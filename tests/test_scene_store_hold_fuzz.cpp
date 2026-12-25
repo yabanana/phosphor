@@ -275,7 +275,7 @@ struct Fuzz {
             if (live.empty()) return;
             const EntityID e = pick();
             if (ecs.hasComponent<MaterialComponent>(e)) {
-                ecs.getArray<MaterialComponent>().remove(e);
+                ecs.removeComponent<MaterialComponent>(e);
                 unionOp = true;
             }
             ecs.getComponent<MeshInstanceComponent>(e).materialIndex = rng.below(libSize);

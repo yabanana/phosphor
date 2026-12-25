@@ -356,12 +356,12 @@ struct Churn {
         case 6: ecs.getComponent<MeshInstanceComponent>(e).flags ^= 2u; break;
         case 7: // material component: add / remove / modify
             if (!ecs.hasComponent<MaterialComponent>(e)) ecs.addComponent(e, randomMaterial());
-            else if (rnd(2)) ecs.getArray<MaterialComponent>().remove(e);
+            else if (rnd(2)) ecs.removeComponent<MaterialComponent>(e);
             else ecs.getComponent<MaterialComponent>(e) = randomMaterial();
             break;
         case 8: // hierarchy: reparent under a root / detach
             if (ecs.hasComponent<HierarchyComponent>(e)) {
-                if (rnd(2)) { ecs.getArray<HierarchyComponent>().remove(e); gdepth[e] = 0; }
+                if (rnd(2)) { ecs.removeComponent<HierarchyComponent>(e); gdepth[e] = 0; }
                 else {
                     const EntityID p = alive[rnd(static_cast<u32>(alive.size()))];
                     if (gdepth[p] == 0 && p != e) { ecs.getComponent<HierarchyComponent>(e).parent = ecs.ref(p); gdepth[e] = 1; }
@@ -371,7 +371,7 @@ struct Churn {
         case 9: // motion on a root
             if (gdepth[e] == 0 && !ecs.hasComponent<HierarchyComponent>(e)) {
                 if (!ecs.hasComponent<MotionComponent>(e)) ecs.addComponent(e, randomMotion());
-                else if (rnd(2)) ecs.getArray<MotionComponent>().remove(e);
+                else if (rnd(2)) ecs.removeComponent<MotionComponent>(e);
                 else ecs.getComponent<MotionComponent>(e) = randomMotion();
             }
             break;
@@ -1102,7 +1102,7 @@ TEST_CASE("scene store: negative control, verifyAgainstEcs reports a change the 
     const EntityID a = w.add(0, glm::vec3(1, 0, 0));
     const EntityID b = w.add(1, glm::vec3(2, 0, 0), glm::vec3(1.0f), 0, true);
     w.addMotion(a);
-    w.ecs.getArray<MotionComponent>().remove(a);
+    w.ecs.removeComponent<MotionComponent>(a);
     w.frame();
 
     // Unmarked write through a const_cast: the store does not see it.
@@ -1479,7 +1479,7 @@ TEST_CASE("scene store: per-entity materials are persistent and re-sent only on 
     w.ecs.endFrame();
 
     // Removing the component frees the slot (zeroed) and falls back to the library index.
-    w.ecs.getArray<MaterialComponent>().remove(a);
+    w.ecs.removeComponent<MaterialComponent>(a);
     w.frame();
     CHECK(w.store.materialIndexOf(a) == 0);
     const GPUMaterial zero{};
@@ -1824,7 +1824,7 @@ TEST_CASE("rf.13.motion_to_root") {
         placeAt(w, m, at);
         w.addMotion(m);
         gpuFrame(w, sim);
-        w.ecs.getArray<MotionComponent>().remove(m);
+        w.ecs.removeComponent<MotionComponent>(m);
         gpuFrame(w, sim);
         CHECK(w.store.stats().instanceRecords == 1);
     }
@@ -1840,7 +1840,7 @@ TEST_CASE("rf.13.child_to_root") {
         const EntityID child = w.child(parent, 0, glm::vec3(0));
         placeAt(w, child, at);
         gpuFrame(w, sim);
-        w.ecs.getArray<HierarchyComponent>().remove(child);
+        w.ecs.removeComponent<HierarchyComponent>(child);
         gpuFrame(w, sim);
         CHECK(w.store.stats().instanceRecords == 1);
     }
@@ -1860,7 +1860,7 @@ TEST_CASE("rf.13.subtree") {
         const EntityID grandchild = w.child(child, 0, glm::vec3(0));
         placeAt(w, grandchild, glm::vec3(0, 1, 0));
         gpuFrame(w, sim);
-        w.ecs.getArray<MotionComponent>().remove(top);
+        w.ecs.removeComponent<MotionComponent>(top);
         gpuFrame(w, sim);
     }
 }
@@ -2023,7 +2023,7 @@ TEST_CASE("scene store: motion records and slot list") {
     w.frame();
     CHECK(s.motionSlots().size() == 2);
     CHECK(s.stats().structure);
-    w.ecs.getArray<MotionComponent>().remove(a);
+    w.ecs.removeComponent<MotionComponent>(a);
     w.sync();
     CHECK(s.motionSlots().size() == 1);
     CHECK(s.motionSlots()[0] == s.slotOf(b));
@@ -2279,7 +2279,7 @@ TEST_CASE("scene store: removing an extended material frees its group (zeroed) f
     ExtSim sim;
     CHECK(sim.apply(w.store));
 
-    w.ecs.getArray<MaterialComponent>().remove(a);
+    w.ecs.removeComponent<MaterialComponent>(a);
     w.frame();
     CHECK(w.store.featureUnion() == 0);
     for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) {

@@ -303,7 +303,7 @@ TEST_CASE("F16.3 a component removed and added again in one ECS frame is a new e
     frame(table, ecs, kDt);
     const u32 gen = table.emitters()[0].generation;
     for (const u32 seed : {4u, 5u}) { // twice in the frame: still one new emitter
-        ecs.getArray<ParticleEmitterComponent>().remove(a);
+        ecs.removeComponent<ParticleEmitterComponent>(a);
         ecs.addComponent(a, ParticleEmitterComponent(spec(60.0f, seed)));
     }
     const auto emitters = frame(table, ecs, kDt);
@@ -438,7 +438,7 @@ TEST_CASE("F31a W4-R10: an emitter that gains a hierarchy is released, its parti
     for (const GPUParticle& q : sim.pool()) ofParent += particleEmitterSlot(q.emitter) == 0u ? 1u : 0u;
     CHECK(ofParent > 0u);
 
-    ecs.getArray<HierarchyComponent>().remove(e);
+    ecs.removeComponent<HierarchyComponent>(e);
     table.sync(ecs, kDt);
     ecs.endFrame();
     CHECK(table.slotOf(e) != ~0u);

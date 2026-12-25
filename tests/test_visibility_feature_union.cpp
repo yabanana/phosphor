@@ -1515,7 +1515,7 @@ TEST_CASE("F16 R7 residual review: the routed half holds every delta that adds a
         CHECK(h.w.store.heldEditCount() == 0u);
         CHECK(h.w.store.rasterTransportInstances() == 2u);
         // The own material removed: back to the opaque transmissive library pane, un-routing, never held.
-        h.w.ecs.getArray<MaterialComponent>().remove(p);
+        h.w.ecs.removeComponent<MaterialComponent>(p);
         ++step; syncChecked(h.w);
         CHECK(h.w.store.heldEditCount() == 0u);
         CHECK(h.w.store.rasterTransportInstances() == 1u);
@@ -1532,7 +1532,7 @@ TEST_CASE("F16 R7 residual review: the routed half holds every delta that adds a
         ++step; syncChecked(h.w);
         CHECK(h.w.store.heldEditCount() == 0u);
         h.w.store.setRoutedBlendGate(true, h.w.store.pipelineFeatureUnion() & ~IRID, true);
-        h.w.ecs.getArray<MaterialComponent>().remove(p);
+        h.w.ecs.removeComponent<MaterialComponent>(p);
         h.w.ecs.getComponent<MeshInstanceComponent>(p).materialIndex = spare;
         ++step; syncChecked(h.w);
         CHECK(h.w.store.heldPlacementCount() == 1u);
@@ -1822,7 +1822,7 @@ TEST_CASE("scene store: the released union frees the desired record of a kept ow
     syncChecked(w);
     REQUIRE(w.store.materialHeld(w.store.materialIndexOf(e))); // still drawn with SHEEN
 
-    w.ecs.getArray<MaterialComponent>().remove(e);
+    w.ecs.removeComponent<MaterialComponent>(e);
     w.ecs.getComponent<MeshInstanceComponent>(e).materialIndex = glass;
     syncChecked(w);
     REQUIRE(w.store.placementHeld(e));

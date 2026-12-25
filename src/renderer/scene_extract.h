@@ -81,6 +81,6 @@ bool selectTransparentLights(std::span<const GPULight> lights, glm::vec3 camera,
 /// material appended after the scene's material library; otherwise
 /// MeshInstanceComponent::materialIndex indexes the library directly.
 /// Instances referencing unknown meshes are skipped.
-void extractFrameScene(ECS& ecs, const GpuScene& scene, FrameScene& out);
+void extractFrameScene(const ECS& ecs, const GpuScene& scene, FrameScene& out);
 
 } // namespace phosphor

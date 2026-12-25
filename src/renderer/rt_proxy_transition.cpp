@@ -62,7 +62,7 @@ bool RtProxyTransitionCheck::arm(RtProxyTransition mode, ECS& ecs, GpuScene& sce
         return fail("proxy transition mode is invalid");
     if (!geometry.manifestApplied) return fail("proxy transition requires an active measured manifest");
     if (geometry.meshes.size() != geometry.selections.size()) return fail("proxy transition geometry metadata is inconsistent");
-    const auto& meshes = std::as_const(ecs).getArray<MeshInstanceComponent>();
+    const auto& meshes = ecs.getArray<MeshInstanceComponent>();
     for (EntityID entity : meshes.entities()) {
         const auto& instance = meshes.get(entity);
         const u32 slot = store.slotOf(entity);

@@ -138,19 +138,16 @@ bool selectTransparentLights(std::span<const GPULight> lights, glm::vec3 camera,
 }
 
 
-void extractFrameScene(ECS& ecs, const GpuScene& scene, FrameScene& out) {
+void extractFrameScene(const ECS& ecs, const GpuScene& scene, FrameScene& out) {
     PH_ZONE("Scene extract");
     out.instances.clear();
     out.materials.clear();
     out.lights.clear();
     out.batches.clear();
 
-    // Const access only: a read through a mutable reference would mark every
-    // entity changed every frame (scene/ecs.h).
-    const ECS& cecs = ecs;
-    const auto& transforms = cecs.getArray<TransformComponent>();
-    const auto& meshInsts  = cecs.getArray<MeshInstanceComponent>();
-    const auto& materials  = cecs.getArray<MaterialComponent>();
+    const auto& transforms = ecs.getArray<TransformComponent>();
+    const auto& meshInsts  = ecs.getArray<MeshInstanceComponent>();
+    const auto& materials  = ecs.getArray<MaterialComponent>();
 
     const auto& library = scene.materials();
     out.materials.assign(library.begin(), library.end());
@@ -219,7 +216,7 @@ void extractFrameScene(ECS& ecs, const GpuScene& scene, FrameScene& out) {
         ++out.batches.back().instanceCount;
     }
 
-    extractLights(cecs, out.lights);
+    extractLights(ecs, out.lights);
 }
 
 ForwardWork forwardPassWork(const GpuScene& scene, const FrameScene& frame, u32 width, u32 height) {

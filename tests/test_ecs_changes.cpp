@@ -75,11 +75,13 @@ TEST_CASE("ecs changes: non-const get marks once, const does not") {
     CHECK(sorted(a.changes().changed) == V{1});
 }
 
-TEST_CASE("ecs changes: reading the whole array marks nothing, also through a mutable ECS") {
+TEST_CASE("ecs changes: reading an array marks nothing, also through a mutable ECS") {
     ECS ecs;
-    ecs.addComponent(ecs.createEntity(), TransformComponent{});
+    const EntityID e = ecs.createEntity();
+    ecs.addComponent(e, TransformComponent{});
     ecs.endFrame();
     CHECK(ecs.getArray<TransformComponent>().data().size() == 1);
+    CHECK(ecs.getArray<TransformComponent>().get(e).local == glm::mat4{1.0f});
     CHECK(ecs.getArray<TransformComponent>().changes().empty());
 }
 
@@ -345,10 +347,10 @@ TEST_CASE("ecs: a full scene extraction pass marks nothing (static scene = zero 
     CHECK(c.getArray<MaterialComponent>().changes().empty());
     CHECK(c.getArray<LightComponent>().changes().empty());
 
-    // Negative control: a mutable read of the same arrays does mark them.
-    auto& xf = ecs.getArray<TransformComponent>();
-    for (u32 i = 0; i < xf.size(); ++i) (void)xf.get(xf.entities()[i]);
-    CHECK(c.getArray<TransformComponent>().changes().changed.size() == 20);
+    // Negative control: a mutable read of the same components does mark them.
+    const auto& xf = c.getArray<TransformComponent>();
+    for (const EntityID e : xf.entities()) (void)ecs.getComponent<TransformComponent>(e);
+    CHECK(xf.changes().changed.size() == 20);
 }
 
 TEST_CASE("ecs: destroyed ids are reused and a double destroy hands nothing out twice") {
@@ -376,6 +378,9 @@ TEST_CASE("ecs: destroyed ids are reused and a double destroy hands nothing out 
 
 static_assert(!std::is_copy_constructible_v<ECS> && !std::is_move_constructible_v<ECS>,
               "a function that takes a world by value would edit a copy");
+static_assert(std::is_void_v<decltype(std::declval<ECS&>().addComponent(0, LightComponent{}))> &&
+                  std::is_same_v<decltype(std::declval<ECS&>().getArray<LightComponent>()), const ComponentArray<LightComponent>&>,
+              "only getComponent() gives a component to write: it alone lists the change");
 
 TEST_CASE("rf.30.double_add: a second component of one type is refused and stores nothing") {
     ECS ecs;
