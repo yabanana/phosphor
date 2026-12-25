@@ -832,8 +832,10 @@ class Scripts(Env):
         self.module("stub", f'KEYS = {{"stub": {{"gate": None, "kind": "script", "threshold": None, "controls": ["c"], "scene": None, '
                             f'"gated": True, "script": {str(stub)!r}, "rig": "two words"}}}}\n')
         out = self.out()
-        path = [p for p in os.environ["PATH"].split(":") if not (pathlib.Path(p).parent / "pyvenv.cfg").is_file()]  # not the environment of this test
-        with mock.patch.dict(os.environ, PATH=":".join(path)):
+        # not the environment that this test runs in: it has the same packages
+        path = [p for p in os.environ["PATH"].split(":") if not (pathlib.Path(p).parent / "pyvenv.cfg").is_file()]
+        outside = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"} | {"PATH": ":".join(path)}
+        with mock.patch.dict(os.environ, outside, clear=True):
             self.assertEqual(self.main("--run", "--out", str(out), "--only", "stub"), 0, self.stdout + self.stderr)
         facts = {name: json.loads((out / "stub" / name / "summary.json").read_text()) for name in ("", "control-c")}
         for name, rest in (("", []), ("control-c", ["--control", "c"])):
