@@ -92,6 +92,14 @@ class Evidence(unittest.TestCase):
         self.assertIn("return code 1, expected 0", particle_run.process_problems(run_of(PIPELINES, returncode=1, exit_line="EXIT 1")))
 
 
+    def test_one_summary_line_counts_the_checks(self):
+        report = {"particles": {"checks": 1, "check_failures": 0, "sorted": True}}
+        for problems in (particle_run.particles_problems, particle_run.late_particles_problems):
+            for lines, found in (([SUMMARY], False), ([], True), ([SUMMARY, SUMMARY], True), ([SUMMARY.replace("1", "2")], True)):
+                with self.subTest(rule=problems.__name__, lines=lines):
+                    self.assertEqual("summary lines" in "; ".join(problems(run_of(CHECK, *lines, report=report), 119)), found)
+
+
 class Processes(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix="particle-run-")
@@ -104,11 +112,11 @@ class Processes(unittest.TestCase):
         os.chmod(path, 0o755)
         return str(path)
 
-    def test_the_renderer_leaves_its_log_and_its_report(self):
-        renderer = self.program("renderer", 'echo to the log; echo "{\\"particles\\": {\\"checks\\": 4}}" > "$1"; exit 3\n')
-        with mock.patch.object(gpu_lock, "running_gpu_processes", return_value=[]):
+    def test_the_renderer_leaves_its_log_and_its_report_and_sees_no_diagnostic_switch_of_the_shell(self):
+        renderer = self.program("renderer", 'echo "diagnostic ${PHOSPHOR_DIAGNOSTIC_X-unset}"; echo "{\\"particles\\": {\\"checks\\": 4}}" > "$1"; exit 3\n')
+        with mock.patch.object(gpu_lock, "running_gpu_processes", return_value=[]), mock.patch.dict(os.environ, PHOSPHOR_DIAGNOSTIC_X="1"):
             run = particle_run.run_renderer([renderer, str(self.folder / "out" / "report.json")], self.folder / "out", 30)
-        self.assertEqual((run.returncode, run.text, run.particles("checks"), run.particles("absent")), (3, "to the log\n", 4, None))
+        self.assertEqual((run.returncode, run.text, run.particles("checks"), run.particles("absent")), (3, "diagnostic unset\n", 4, None))
 
     def test_no_renderer_starts_while_another_gpu_process_runs(self):
         with mock.patch.object(gpu_lock, "running_gpu_processes", return_value=["phosphor"]), self.assertRaisesRegex(InvalidRun, "another GPU process"):

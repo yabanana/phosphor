@@ -832,17 +832,20 @@ class Scripts(Env):
         self.module("stub", f'KEYS = {{"stub": {{"gate": None, "kind": "script", "threshold": None, "controls": ["c"], "scene": None, '
                             f'"gated": True, "script": {str(stub)!r}, "rig": "two words"}}}}\n')
         out = self.out()
-        self.assertEqual(self.main("--run", "--out", str(out), "--only", "stub"), 0, self.stdout + self.stderr)
+        path = [p for p in os.environ["PATH"].split(":") if not (pathlib.Path(p).parent / "pyvenv.cfg").is_file()]  # not the environment of this test
+        with mock.patch.dict(os.environ, PATH=":".join(path)):
+            self.assertEqual(self.main("--run", "--out", str(out), "--only", "stub"), 0, self.stdout + self.stderr)
         facts = {name: json.loads((out / "stub" / name / "summary.json").read_text()) for name in ("", "control-c")}
         for name, rest in (("", []), ("control-c", ["--control", "c"])):
             self.assertEqual(facts[name], {"argv": [str(self.binary.resolve()), str((out / "stub" / name).resolve()), "two words", *rest],
                                            "isolated": 1, "modules": ["numpy", "mitsuba"]})
 
-    def test_a_backend_exiting_1_makes_the_key_red(self):
+    def test_a_backend_exiting_1_makes_the_key_red_and_its_control_still_runs(self):
         self.assertEqual(self.run_key(1, 1), 1)
+        self.assertEqual(self.recorded[1][-2:], ["--control", "no-overflow"])
 
-    def test_a_backend_exiting_3_is_an_invalid_run(self):
-        self.assertEqual(self.run_key(3, 1), 6)
+    def test_a_backend_exiting_3_is_an_invalid_run_for_the_gate_and_for_the_control(self):
+        self.assertEqual([self.run_key(3, 1), self.run_key(0, 3)], [6, 6])
 
     def test_a_backend_that_exits_0_for_the_control_run_exits_3(self):
         self.assertEqual(self.run_key(0, 0), 3)

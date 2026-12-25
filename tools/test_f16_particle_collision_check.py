@@ -379,6 +379,11 @@ class CollisionCheck(unittest.TestCase):
         self.stage_par3(lines=lines)
         self.assert_verdict(self.run_case("bounce"), 1)
 
+    def test_a_second_summary_line_is_gate_failed(self):
+        self.stage_par3(extra=f"PARTICLES checks {len(STEPS)} | failures 0 | PASS\n")
+        self.assert_verdict(self.run_case("bounce"), 1)
+        self.assertIn("summary lines", self.summary()["reason"])
+
     def test_report_check_counts_must_match(self):
         self.stage_par3(report=report_of(checks=3))
         self.assert_verdict(self.run_case("bounce"), 1)
