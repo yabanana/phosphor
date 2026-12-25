@@ -162,7 +162,7 @@ TEST_CASE("ecs changes: the change flag moves with swap-and-pop") {
 
 TEST_CASE("ecs changes: randomised bookkeeping matches a reference model") {
     ComponentArray<Value> a;
-    std::vector<int> present(64, 0), changed(64, 0), added(64, 0), removed(64, 0);
+    std::vector<int> present(64, 0), value(64, 0), changed(64, 0), added(64, 0), removed(64, 0);
     u32 seed = 12345;
     auto rnd = [&](u32 n) { seed = seed * 1664525u + 1013904223u; return (seed >> 8) % n; };
     for (int step = 0; step < 4000; ++step) {
@@ -170,7 +170,8 @@ TEST_CASE("ecs changes: randomised bookkeeping matches a reference model") {
         switch (rnd(4)) {
         case 0:
             if (!present[e]) {
-                a.add(e, Value{});
+                a.add(e, Value{step});
+                value[e] = step;
                 present[e] = 1;
                 added[e] = 1;
                 changed[e] = 0; // an added entity is not listed as changed
@@ -187,7 +188,8 @@ TEST_CASE("ecs changes: randomised bookkeeping matches a reference model") {
             break;
         case 2:
             if (present[e]) {
-                (void)a.get(e);
+                a.get(e).v = step;
+                value[e] = step;
                 if (!added[e]) changed[e] = 1;
             }
             break;
@@ -208,6 +210,11 @@ TEST_CASE("ecs changes: randomised bookkeeping matches a reference model") {
         REQUIRE(c == changed);
         REQUIRE(ad == added);
         REQUIRE(rm == removed);
+        for (EntityID x = 0; x < 64; ++x) {
+            const Value* found = std::as_const(a).tryGet(x);
+            REQUIRE((found != nullptr) == (present[x] != 0));
+            if (found) REQUIRE(found->v == value[x]);
+        }
     }
 }
 
