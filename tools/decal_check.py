@@ -1647,7 +1647,7 @@ def run_case(binary, outdir, name, control, summary):
 
 
 def main(argv=None):
-    return run_tool(argv, usage=USAGE, label="decal case", check=check_case, run=run_case)
+    return run_tool(argv, usage=USAGE, label="decal case", check=lambda binary, name, control: check_case(name, control), run=run_case)
 
 
 if __name__ == "__main__":

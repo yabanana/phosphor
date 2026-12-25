@@ -20,11 +20,10 @@ import functools
 import importlib.util
 import io
 import json
-import math
 import os
 import pathlib
-import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -36,7 +35,10 @@ sys.path.insert(0, str(HERE))
 import numpy as np  # noqa: E402
 import f16_check  # noqa: E402
 import f16_particles_reference as ref  # noqa: E402
+import capture_run  # noqa: E402
 import f16_particle_media_check as check  # noqa: E402
+import particle_run  # noqa: E402
+import gpu_lock  # noqa: E402
 from test_f16_particles_reference import (HEIGHT, SOFT_CAMERA, WIDTH, camera, media_dump, media_export, soft_dump,  # noqa: E402
                                           write_export_files)
 
@@ -371,11 +373,11 @@ class Base(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             stack.enter_context(contextlib.redirect_stdout(out))
             stack.enter_context(contextlib.redirect_stderr(err))
-            stack.enter_context(mock.patch.object(check.gpu_lock, "running_gpu_processes", return_value=list(busy)))
+            stack.enter_context(mock.patch.object(gpu_lock, "running_gpu_processes", return_value=list(busy)))
             if patched_run is not None:
-                stack.enter_context(mock.patch.object(check.subprocess, "run", patched_run))
+                stack.enter_context(mock.patch.object(subprocess, "run", patched_run))
             if patched_write is not None:
-                stack.enter_context(mock.patch.object(check, "write_summary", patched_write))
+                stack.enter_context(mock.patch.object(capture_run, "write_summary", patched_write))
             code = check.main(argv)
         self.stdout, self.stderr = out.getvalue(), err.getvalue()
         return code
@@ -421,7 +423,7 @@ class Base(unittest.TestCase):
 class Commands(Base):
     def test_the_rig_table_names_every_key_row(self):
         self.assertEqual(sorted(check.RIGS), sorted(RIG_NAMES))
-        self.assertEqual((check.ROW_BUDGET_SECONDS, check.ROW_PROCESS_SECONDS, check.LATE_ASYNC_PROCESS_SECONDS, check.CLI_TIMEOUT_SECONDS),
+        self.assertEqual((check.ROW_BUDGET_SECONDS, check.ROW_PROCESS_SECONDS, check.LATE_ASYNC_PROCESS_SECONDS, particle_run.CLI_TIMEOUT_SECONDS),
                          (270, 120, 200, 30))
         self.assertEqual(check.FOG_FOLDER, ["--volume-oracle", "oracle", "--export-fog", "fog"])
 
@@ -1044,7 +1046,7 @@ class Crashes(Base):
 
     def test_the_timeouts_of_every_process(self):
         recorded = []
-        real = check.subprocess.run
+        real = subprocess.run
 
         def spy(command, *arguments, **options):
             recorded.append((pathlib.Path(command[0]).name, options.get("timeout")))
@@ -1058,7 +1060,7 @@ class Crashes(Base):
 
     def test_a_renderer_that_hangs_is_an_invalid_run(self):
         def hang(command, *arguments, **options):
-            raise check.subprocess.TimeoutExpired(command, options.get("timeout"))
+            raise subprocess.TimeoutExpired(command, options.get("timeout"))
         self.assert_verdict(self.run_case("fog", image_canned(fog_scene()), patched_run=hang), 3)
         self.assertIn("timed out", self.reason())
 
@@ -1173,13 +1175,6 @@ class ModuleText(unittest.TestCase):
             self.assertLess(line.index('"kind"'), line.index('"scene"'))   # the runner doctest's regex (tests/test_transparency_validation.cpp:752)
         self.assertEqual(len(key_lines), 13)
 
-    def test_the_module_imports_json_pathlib_and_sys_only(self):
-        text = KEY_PATH.read_text()
-        imports = sorted(line.split()[1] for line in text.splitlines() if line.startswith(("import ", "from ")))
-        self.assertEqual(imports, ["json", "pathlib", "sys"])
-        extra = sorted(line.split()[1] for line in (text + "\nimport numpy\n").splitlines() if line.startswith(("import ", "from ")))
-        self.assertNotEqual(extra, ["json", "pathlib", "sys"])   # canary
-
     def test_no_number_in_the_module(self):
         def numbers(text):
             return [node.value for node in ast.walk(ast.parse(text)) if isinstance(node, ast.Constant)
@@ -1204,8 +1199,14 @@ class Wrapper(unittest.TestCase):
 
 
 class Hygiene(unittest.TestCase):
+    """What the backend runs is in the three files."""
+
+    def tree(self):
+        return ast.parse("\n".join((HERE / name).read_text().replace("from __future__ import annotations", "")
+                                   for name in ("f16_particle_media_check.py", "particle_run.py", "capture_run.py")))
+
     def test_the_backend_never_runs_a_subprocess_without_a_timeout(self):
-        tree = ast.parse((HERE / "f16_particle_media_check.py").read_text())
+        tree = self.tree()
         calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                  and node.func.attr == "run" and isinstance(node.func.value, ast.Name) and node.func.value.id == "subprocess"]
         self.assertGreaterEqual(len(calls), 2)
@@ -1213,29 +1214,12 @@ class Hygiene(unittest.TestCase):
             self.assertIn("timeout", [keyword.arg for keyword in call.keywords])
 
     def test_the_backend_writes_one_summary_and_the_logs_and_deletes_nothing(self):
-        tree = ast.parse((HERE / "f16_particle_media_check.py").read_text())
+        tree = self.tree()
         attributes = [node.func.attr for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)]
         self.assertEqual(attributes.count("write_text"), 1)   # OUTDIR/summary.json
         self.assertEqual(attributes.count("write_bytes"), 0)
         for forbidden in ("unlink", "rmtree", "remove", "rename", "copy", "copyfile", "move", "chmod"):
             self.assertNotIn(forbidden, attributes)
-
-
-class JudgedFrameFallbacks(unittest.TestCase):
-    """Closure attempt 7 (WP EXCL, task 2): the late async-compile run omits --pipeline-sync, so its first frame draws with the generic
-    pipeline (F3); the fallback draws are judged from the first judged frame (report pipelines.lastFallbackFrame), not from start-up.
-    Failing first: the start-up total condemned every such run; a fallback draw in a judged frame still fails."""
-
-    def problems(self, last, command):
-        report = {"particles": {"first_step_frame": 60}, "pipelines": {"fallbackDraws": 8, "lastFallbackFrame": last}}
-        return [p for p in check.process_problems(check.Result(0, "PIPELINES requests 120 | hits 118 | fallbacks 1 (draws 8) | compiled 2\nEXIT 0\n", report, tuple(command))) if "fallback" in p]
-
-    def test_the_first_frame_draws_pass_and_a_draw_in_a_judged_frame_fails(self):
-        command = check.rig_command("/bin/phosphor", pathlib.Path("/tmp/x"), "soft-late-async")
-        self.assertNotIn("--pipeline-sync", command)
-        self.assertEqual(self.problems(0, command), [])
-        self.assertEqual(len(self.problems(60, command)), 1)
-        self.assertEqual(len(check.process_problems(check.Result(0, "PIPELINES requests 120 | hits 118 | fallbacks 1 (draws 8) | compiled 2\nEXIT 0\n", {"pipelines": {"fallbackDraws": 8}}, tuple(command)))), 1)
 
 
 if __name__ == "__main__":

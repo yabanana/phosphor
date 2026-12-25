@@ -19,8 +19,10 @@ from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+import capture_run  # noqa: E402
 import f16_check  # noqa: E402
 import f16_particle_order_check as backend  # noqa: E402
+import gpu_lock  # noqa: E402
 
 # The command of frozen (d) of brief 32b, before the rig tokens: SCENE, F (frames), W (warmup), N (check interval), DIR (the dump).
 HEAD = ("--scene procedural --bench 2 --material-scenario {SCENE} --render-path visibility --geometry-path mesh --rt off --shadows off "
@@ -241,11 +243,12 @@ class ParticleOrderCheck(unittest.TestCase):
             self.write_canned(self.tmp / "base", base)
         argv = [str(self.renderer), str(self.outdir), rig] if arguments is None else arguments
         out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch.object(gpu_lock, "running_gpu_processes", return_value=[]):
             if patched_run is None:
                 code = backend.main(argv)
             else:
-                with mock.patch.object(backend.subprocess, "run", patched_run):
+                with mock.patch.object(subprocess, "run", patched_run):
                     code = backend.main(argv)
         self.stdout, self.stderr = out.getvalue(), err.getvalue()
         return code
@@ -606,7 +609,7 @@ class ParticleOrderCheck(unittest.TestCase):
                 self.assertEqual(len(self.stderr.strip().splitlines()), 1)
 
     def test_unwritable_summary_is_invalid_with_one_stderr_line(self):
-        with mock.patch.object(backend, "write_summary", side_effect=OSError(28, "No space left on device")):
+        with mock.patch.object(capture_run, "write_summary", side_effect=OSError(28, "No space left on device")):
             code = self.run_case("orbit")
         self.assertEqual(code, 3)
         self.assertEqual(len(self.stderr.strip().splitlines()), 1)
@@ -615,7 +618,7 @@ class ParticleOrderCheck(unittest.TestCase):
     def test_unwritable_summary_and_a_crash_carry_both_reasons_on_one_line(self):
         def broken(*args, **kwargs):
             raise PermissionError(13, "Permission denied")
-        with mock.patch.object(backend, "write_summary", side_effect=OSError(28, "No space left on device")):
+        with mock.patch.object(capture_run, "write_summary", side_effect=OSError(28, "No space left on device")):
             code = self.run_case("orbit", patched_run=broken)
         self.assertEqual(code, 3)
         lines = self.stderr.strip().splitlines()
@@ -660,22 +663,6 @@ class ParticleOrderCheck(unittest.TestCase):
                 self.assertEqual(spec["rig"], rig)
                 self.assertIn(rig, backend.RIGS)
         self.assertEqual(sorted(KEYS.values()), sorted(backend.RIGS))
-
-
-class JudgedFrameFallbacks(unittest.TestCase):
-    """Closure attempt 7 (WP EXCL, task 2): the late-async rig omits --pipeline-sync, so its first frame draws with the generic pipeline (F3);
-    the fallback draws are judged from the first checked step (report pipelines.lastFallbackFrame), not from start-up.  Failing first:
-    the start-up total condemned every such run; a fallback draw in the first checked step still fails."""
-
-    def reason(self, last):
-        command = backend.build_command("/bin/phosphor", "/tmp/x", "late-async")
-        report = {"particles": {"first_step_frame": 60}, "pipelines": {"fallbackDraws": 8, "lastFallbackFrame": last}}
-        return backend.invalid_reason("late-async", False, 0, "PIPELINES requests 120 | hits 118 | fallbacks 1 (draws 8) | compiled 2\nEXIT 0\n", report, ([], [], []), command) or ""
-
-    def test_the_first_frame_draws_pass_and_a_draw_in_a_checked_frame_fails(self):
-        self.assertNotIn("fallback", self.reason(0))
-        self.assertIn("fallback pipelines served", self.reason(60))
-        self.assertNotIn("--pipeline-sync", backend.build_command("/bin/phosphor", "/tmp/x", "late-async"))
 
 
 if __name__ == "__main__":

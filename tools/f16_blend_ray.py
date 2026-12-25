@@ -506,7 +506,7 @@ def run_rig(binary, outdir, rig, control, summary):
 
 
 def main(argv=None):
-    return run_tool(argv, usage=USAGE, label="blend ray rig", check=plan, run=run_rig)
+    return run_tool(argv, usage=USAGE, label="blend ray rig", check=lambda binary, rig, control: plan(rig, control), run=run_rig)
 
 
 if __name__ == "__main__":

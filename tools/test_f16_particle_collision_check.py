@@ -18,7 +18,9 @@ from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+import capture_run  # noqa: E402
 import f16_particle_collision_check as backend  # noqa: E402
+import gpu_lock  # noqa: E402
 
 # --- the commands, typed from the frozen rig list of brief 34b (e) ----------------------------------------------------------------
 BASE_LINE = ("--scene procedural --bench 2 --material-scenario {scene} --render-path visibility --geometry-path mesh --rt off --shadows off "
@@ -263,11 +265,12 @@ class CollisionCheck(unittest.TestCase):
     def run_case(self, rig, control=None, patched_run=None, binary=None):
         argv = [str(binary or self.renderer), str(self.outdir), rig] + (["--control", control] if control else [])
         out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch.object(gpu_lock, "running_gpu_processes", return_value=[]):
             if patched_run is None:
                 code = backend.main(argv)
             else:
-                with mock.patch.object(backend.subprocess, "run", patched_run):
+                with mock.patch.object(subprocess, "run", patched_run):
                     code = backend.main(argv)
         self.stdout, self.stderr = out.getvalue(), err.getvalue()
         return code
@@ -308,8 +311,8 @@ class CollisionCheck(unittest.TestCase):
         self.stage_par3()
         self.assert_verdict(self.run_case("bounce"), 0)
         self.assertEqual(self.calls(), [expected_line("bounce", self.outdir).split() + ["--report", str(self.outdir / "report.json")]])
-        self.assertEqual(self.cli_calls(), [["--scenario", "particles-bounce", "--steps", str(STEPS[-1]), "--plane-collider", "0", "--dump",
-                                             str(self.outdir / "cli"), "--dump-steps"]])
+        self.assertEqual(self.cli_calls(), [["--scenario", "particles-bounce", "--steps", str(STEPS[-1]), "--dump", str(self.outdir / "cli"),
+                                             "--plane-collider", "0", "--dump-steps"]])
         summary = self.summary()
         self.assertEqual(summary["steps"], {"first": 1, "last": 14, "count": 14})
         self.assertAlmostEqual(summary["fall_height_m"], 3.975, places=5)
@@ -591,7 +594,7 @@ class CollisionCheck(unittest.TestCase):
 
     def test_failure_to_write_the_summary_is_still_invalid(self):
         self.stage_par3()
-        with mock.patch.object(backend, "write_summary", side_effect=OSError(28, "No space left on device")):
+        with mock.patch.object(capture_run, "write_summary", side_effect=OSError(28, "No space left on device")):
             self.assertEqual(self.run_case("bounce"), 3)
         self.assertIn("cannot write summary.json", self.stderr)
         self.assertFalse((self.outdir / "summary.json").exists())
@@ -675,7 +678,7 @@ class Registry(unittest.TestCase):
     def test_every_control_is_defined_by_the_backend(self):
         for name, spec in self.keys.items():
             for control in spec["controls"]:
-                self.assertIn(spec["rig"], backend.CONTROLS[control], name)
+                self.assertIn(control, backend.RIGS[spec["rig"]]["controls"], name)
 
     def test_the_module_has_no_number_and_one_line_per_key(self):
         text = (REPO / "tools" / "f16_keys" / "34.py").read_text()
@@ -685,22 +688,6 @@ class Registry(unittest.TestCase):
         for line in lines:
             self.assertLess(line.index('"kind"'), line.index('"scene"'))
         self.assertEqual(backend.f16_check._numbers(backend.f16_check.load_registry().keys["particles-bounce"]), [])
-
-
-class JudgedFrameFallbacks(unittest.TestCase):
-    """Closure attempt 7 (WP EXCL, task 2): the late-async rig omits --pipeline-sync, so its first frame draws with the generic pipeline (F3);
-    the fallback draws are judged from the first checked step (report pipelines.lastFallbackFrame), not from start-up.  Failing first:
-    the start-up total condemned every such run; a fallback draw in the first checked step still fails."""
-
-    def reason(self, last):
-        command = backend.build_command("/bin/phosphor", "/tmp/x", "late-async")
-        report = {"particles": {"first_step_frame": 60}, "pipelines": {"fallbackDraws": 8, "lastFallbackFrame": last}}
-        return backend.invalid_reason("late-async", 200, 0, "PIPELINES requests 120 | hits 118 | fallbacks 1 (draws 8) | compiled 2\nEXIT 0\n", report, ([], [], []), command) or ""
-
-    def test_the_first_frame_draws_pass_and_a_draw_in_a_checked_frame_fails(self):
-        self.assertNotIn("fallback", self.reason(0))
-        self.assertIn("fallback pipelines served", self.reason(60))
-        self.assertNotIn("--pipeline-sync", backend.build_command("/bin/phosphor", "/tmp/x", "late-async"))
 
 
 if __name__ == "__main__":

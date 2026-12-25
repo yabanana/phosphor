@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""F16 ticket 31b (runner side, brief 31c): the backend of the particle pool keys of tools/f16_keys/31b.py (`particles-pool`, ...).
+"""The backend of the particle pool keys of tools/f16_keys/31b.py (`particles-pool`, ...).
 
   python3 -I tools/f16_particle_check.py BINARY OUTDIR RIG [--control order|seed|drop]
 
 The runner (tools/f16_check.py, kind `script`) starts it through tools/f16_particle_check.sh while it holds the GPU lock, so this file
 takes no lock.  It runs exactly ONE renderer process of the rig (the particle self-check `--debug-particles N` with the dump of every
 check frame) and at most two `particle_resim_cli` runs (the CPU re-simulation next to the engine binary), and judges the `PARTICLES`
-lines of the log, the report fields of ticket 03 and the dumps against the CLI's pools, byte for byte (gate PAR-1, threshold ulp 0).
+lines of the log, the report fields and the dumps against the CLI's pools, byte for byte (gate PAR-1, threshold ulp 0).
 
   RIG      pool | late | pause | overflow | apple9 | rt | async | transients | no-emitter
   control  order | seed | drop (rig pool only): the engine's own corrupt switch must make a check FAIL in the field it breaks (the gate
@@ -22,23 +22,23 @@ from __future__ import annotations
 
 import json
 import pathlib
-import re
-import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from capture_run import EXIT_FAILED, EXIT_MET, InvalidRun, run_tool  # noqa: E402
 import f16_check  # noqa: E402
+from particle_run import (check_rig, cli_path, field_failed, invalid_reason, parse_particles, run_cli, run_renderer,  # noqa: E402
+                          scene_command)
 
-EXIT_MET, EXIT_FAILED, EXIT_USAGE, EXIT_INVALID = 0, 1, 2, 3
-TIMEOUT_SECONDS = 200  # 200 + 2 x CLI_TIMEOUT_SECONDS stays below the runner's 300 s: a hung renderer is never orphaned by it
-CLI_TIMEOUT_SECONDS = 30
+TIMEOUT_SECONDS = 200  # with two CLI runs of 30 s it stays below the runner's 300 s: a hung renderer is never orphaned by it
 USAGE = "usage: f16_particle_check.py BINARY OUTDIR RIG [--control order|seed|drop]"
 
 POOL_RIG = {"scene": "particles-pool", "frames": 600, "warmup": 0, "interval": 600, "tokens": [], "cli": "particles-pool",
             "expected": [599], "steps": "fixed"}
+CONTROLS = {"order": "order", "seed": "state", "drop": "drops"}  # control -> the field its check lines must mark FAIL
 RIGS = {
-    "pool": POOL_RIG,
+    "pool": dict(POOL_RIG, controls=tuple(CONTROLS)),
     "late": dict(POOL_RIG, scene="particles-pool-late", frames=472, warmup=128, cli="particles-pool-late", steps="free"),
     "pause": dict(POOL_RIG, scene="particles-pool/pause=1", frames=630, interval=1, expected=list(range(630)), steps="pause"),
     "overflow": dict(POOL_RIG, tokens=["--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"]),
@@ -48,37 +48,21 @@ RIGS = {
     "transients": dict(POOL_RIG, tokens=["--debug-graph-transients"]),
     "no-emitter": dict(POOL_RIG, scene="particles-budget/bg=1", frames=8, interval=None, cli=None, expected=[], steps="none"),
 }
-CONTROLS = {"order": "order", "seed": "state", "drop": "drops"}  # control -> the field its check lines must mark FAIL
-REQUIRED_FIELDS = ("count", "order", "drops", "state")
 PAUSE_RESUME_STEP = 400  # frames 399-429 hold step 400 (the pause window of `particles-pool/pause=1`)
 FIXED_STEP = 600  # the step index at frame 599 of the pool scene
 SIX = ("step", "alive", "capacity", "spawned", "dropped", "died")
 
-CHECK_HEAD = re.compile(r"^PARTICLES frame (\d+) step (\d+)$")
-SUMMARY_LINE = re.compile(r"^PARTICLES checks (\d+) \| failures (\d+) \| (PASS|FAIL)$")
-FIELD = re.compile(r"^([a-z]+) (ok|FAIL)\b")
-EXIT_LINE = re.compile(r"^EXIT (-?\d+)$")
-TOTALS = re.compile(r"^TOTALS steps (\d+) capacity (\d+) alive (\d+) spawned (\d+) dropped (\d+) died (\d+)$", re.M)
-
-
-def fixture(binary, outdir, rig):
-    """The command of the ticket, in its order (the rig tokens replace an option in place or are appended)."""
-    spec = RIGS[rig]
-    command = [str(binary), "--scene", "procedural", "--bench", "2", "--material-scenario", spec["scene"], "--render-path", "visibility",
-            "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off",
-            "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720",
-            "--frames", str(spec["frames"]), "--warmup", str(spec["warmup"]), "--fixed-timestep", "--no-ui", "--no-vsync",
-            "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--particle-capacity", "4096"]
-    if spec["interval"]:  # without emitters no check can run, and a requested check that never runs fails the run
-        command += ["--debug-particles", str(spec["interval"]), "--debug-particles-dump", str(pathlib.Path(outdir) / "dump")]
-    return command
-
 
 def build_command(binary, outdir, rig, control=None):
-    command = f16_check.replace_options(fixture(binary, outdir, rig), RIGS[rig]["tokens"])
+    """The rig tokens replace an option in place or are appended."""
+    spec, out = RIGS[rig], pathlib.Path(outdir)
+    command = scene_command(binary, spec["scene"], spec["frames"], spec["warmup"]) + ["--particle-capacity", "4096"]
+    if spec["interval"]:  # without emitters no check can run, and a requested check that never runs fails the run
+        command += ["--debug-particles", str(spec["interval"]), "--debug-particles-dump", str(out / "dump")]
+    command = f16_check.replace_options(command, spec["tokens"])
     if control:
         command += ["--debug-particles-corrupt", control]
-    return command + ["--report", str(pathlib.Path(outdir) / "report.json")]
+    return command + ["--report", str(out / "report.json")]
 
 
 def pause_step(frame):
@@ -97,99 +81,18 @@ def step_ok(rig, frame, step):
     return step == FIXED_STEP
 
 
-# --- the log -----------------------------------------------------------------------------------------------------------------------
+# --- the verdicts ------------------------------------------------------------------------------------------------------------------
 
-def parse_check(line):
-    """A check line as {frame, step, fields, verdict}, or None when it is malformed (every field `<name> ok|FAIL`, all four present)."""
-    parts = line.split(" | ")
-    head = CHECK_HEAD.match(parts[0]) if len(parts) >= 3 else None
-    verdict = parts[-1].strip()
-    if head is None or verdict not in ("PASS", "FAIL"):
-        return None
-    fields = {}
-    for part in parts[1:-1]:
-        match = FIELD.match(part)
-        if match is None:
-            return None
-        fields[match.group(1)] = match.group(2)
-    if any(name not in fields for name in REQUIRED_FIELDS):
-        return None
-    return {"frame": int(head.group(1)), "step": int(head.group(2)), "fields": fields, "verdict": verdict}
+def control_verdict(control, checks, returncode):
+    field = CONTROLS[control]
+    if returncode == 1 and not any(check["fields"].get(field) == "FAIL" for check in checks):
+        raise InvalidRun(f"control {control} failed, but no check line marks its field {field} FAIL: it failed for another reason")
+    failing = [check["frame"] for check in checks if field_failed(check)]
+    return (EXIT_FAILED, f"control {control}: the checks of the frames {failing} fail, as required") if failing else (EXIT_MET, "")
 
 
-def parse_particles(text):
-    """(check lines, summary lines as (checks, failures, verdict), malformed lines): every line that starts with PARTICLES is one of them."""
-    checks, summaries, malformed = [], [], []
-    for line in text.splitlines():
-        if not line.startswith("PARTICLES"):
-            continue
-        line = line.rstrip()
-        summary = SUMMARY_LINE.match(line)
-        if summary:
-            summaries.append((int(summary.group(1)), int(summary.group(2)), summary.group(3)))
-            continue
-        check = parse_check(line)
-        if check is None:
-            malformed.append(line)
-        else:
-            checks.append(check)
-    return checks, summaries, malformed
-
-
-def field_failed(check):
-    return check["verdict"] == "FAIL" or any(value == "FAIL" for value in check["fields"].values())
-
-
-def read_report_file(outdir):
-    try:
-        return f16_check.read_report(outdir)
-    except (OSError, ValueError):
-        return None
-
-
-def write_summary(outdir, summary):
-    (pathlib.Path(outdir) / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-
-
-def judge(rig, control, returncode, text, report, parsed):
-    """(verdict, reason): the decision on the log and the report of one renderer run (the CLI and the dumps come after, see `compare`)."""
-    checks, summaries, malformed = parsed
-    exit_lines = [m.group(1) for m in (EXIT_LINE.match(line) for line in text.splitlines()) if m]
-    if returncode is None:
-        return EXIT_INVALID, f"the renderer timed out after {TIMEOUT_SECONDS} s"
-    if returncode < 0 or returncode > 1:
-        return EXIT_INVALID, f"return code {returncode}"
-    if not exit_lines or int(exit_lines[-1]) != returncode:
-        return EXIT_INVALID, f"the last EXIT line ({exit_lines[-1] if exit_lines else 'missing'}) differs from the return code {returncode}"
-    draws = f16_check.fallback_draws(text)
-    if draws is None or draws > 0:
-        return EXIT_INVALID, f"fallback pipelines served (fallback draws {draws}): not the engine's own pipelines"
-    if report is None:
-        return EXIT_INVALID, "no readable report.json"
-    if malformed:
-        return EXIT_INVALID, f"malformed PARTICLES line: {malformed[0][:120]}"
-    if rig == "apple9":
-        effective = str(((report.get("hardware") or {}).get("effective_capabilities", ""))).lower()
-        if "apple9" not in effective:
-            return EXIT_INVALID, "hardware.effective_capabilities is not apple9"
-    verdict_fail = any(check["verdict"] == "FAIL" for check in checks)
-    if rig == "overflow":
-        without = "\n".join(line for line in text.splitlines() if not line.startswith("PARTICLES"))
-        spec = RIGS[rig]
-        problems = f16_check.overflow_problems(returncode, without, report, spec["frames"] + spec["warmup"])
-        if problems:
-            return EXIT_INVALID, "forced overflow: " + "; ".join(problems)
-    elif returncode == 1 and not verdict_fail:
-        return EXIT_INVALID, "exit 1 without a PARTICLES ... | FAIL line"
-    if returncode == 0 and (verdict_fail or any(failures > 0 or verdict == "FAIL" for _, failures, verdict in summaries)):
-        return EXIT_INVALID, "exit 0 although a PARTICLES line reports FAIL"
-    if control is not None:
-        field = CONTROLS[control]
-        if returncode == 1 and not any(check["fields"].get(field) == "FAIL" for check in checks):
-            return EXIT_INVALID, f"control {control} failed, but no check line marks its field {field} FAIL: it failed for another reason"
-        failing = [check["frame"] for check in checks if field_failed(check)]
-        return (EXIT_FAILED, f"control {control}: the checks of the frames {failing} fail, as required") if failing else (EXIT_MET, "")
-
+def gate_reasons(rig, checks, summaries, report):
+    """Why the check lines and the report are not the rig's (the CLI and the dumps come after, see `compare`)."""
     reasons = []
     spec = RIGS[rig]
     frames = [check["frame"] for check in checks]
@@ -220,69 +123,40 @@ def judge(rig, control, returncode, text, report, parsed):
         reasons.append(f"particles.steps_total is {particles.get('steps_total')}, expected {last_step}")
     if rig == "late" and report.get("gpu_allocations") != 0:
         reasons.append(f"gpu_allocations is {report.get('gpu_allocations')}, expected 0 (O7)")
-    return (EXIT_FAILED if reasons else EXIT_MET), "; ".join(reasons)
+    return reasons
 
 
 # --- the CLI and the dumps ---------------------------------------------------------------------------------------------------------
 
-def cli_path(binary):
-    return pathlib.Path(binary).parent / "particle_resim_cli"
-
-
-def run_cli(binary, scene, steps, cli_dir):
-    """(totals dict, None) of one `particle_resim_cli --dump` run, or (None, reason): an invalid run."""
-    cli_dir.mkdir(parents=True, exist_ok=True)
-    command = [str(cli_path(binary)), "--scenario", scene, "--steps", str(steps), "--dump", str(cli_dir)]
-    try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=CLI_TIMEOUT_SECONDS, check=False)
-    except subprocess.TimeoutExpired:
-        return None, f"particle_resim_cli --steps {steps} timed out after {CLI_TIMEOUT_SECONDS} s"
-    except OSError as error:
-        return None, f"particle_resim_cli did not run ({type(error).__name__}: {error})"
-    if done.returncode != 0:
-        return None, f"particle_resim_cli --steps {steps} exited {done.returncode}: {done.stderr.strip()[:200]}"
-    match = TOTALS.search(done.stdout)
-    if not match:
-        return None, f"particle_resim_cli --steps {steps} printed no TOTALS line"
-    values = dict(zip(("steps", "capacity", "alive", "spawned", "dropped", "died"), (int(v) for v in match.groups())))
-    if values["steps"] != steps:
-        return None, f"particle_resim_cli printed TOTALS for step {values['steps']}, asked for {steps}"
-    return values, None
-
-
-def load_json(path):
+def load_json(path, reasons):
+    """The JSON object of `path`, or None with its reason appended."""
     try:
         document = json.loads(path.read_text())
     except (OSError, ValueError) as error:
-        return None, f"{path.name}: {type(error).__name__}: {error}"
-    return (document, None) if isinstance(document, dict) else (None, f"{path.name}: not a JSON object")
+        reasons.append(f"{path.name}: {type(error).__name__}: {error}")
+        return None
+    if not isinstance(document, dict):
+        reasons.append(f"{path.name}: not a JSON object")
+        return None
+    return document
 
 
-def six_keys_differ(document, reference):
-    return [key for key in SIX if document.get(key) != reference.get(key)]
-
-
-def compare(binary, outdir, rig, parsed, report):
-    """(verdict, reason, cli steps, compared dump names): the CLI totals against the report (G6) and the dumps (G7) of a gate run."""
+def compare(binary, out, rig, checks, report, summary):
+    """Why the CLI's totals and pools are not the report's and the dumps'."""
     spec = RIGS[rig]
-    dump = pathlib.Path(outdir) / "dump"
-    checks = parsed[0]
     if spec["cli"] is None:
-        return EXIT_MET, "", [], []
-    last = checks[-1]["step"]
-    cli_dir = pathlib.Path(outdir) / "cli"
-    steps = [last] + ([PAUSE_RESUME_STEP] if rig == "pause" else [])
-    totals = {}
-    for step in steps:
-        values, why = run_cli(binary, spec["cli"], step, cli_dir)
-        if values is None:
-            return EXIT_INVALID, why, list(totals), []
-        totals[step] = values
-    reasons, compared = [], []
+        return []
+    dump, cli_dir = out / "dump", out / "cli"
+    pairs = [(checks[-1]["frame"], checks[-1]["step"])] + ([(PAUSE_RESUME_STEP - 1, PAUSE_RESUME_STEP)] if rig == "pause" else [])
+    totals = []
+    for _, step in pairs:
+        totals.append(run_cli(binary, spec["cli"], step, cli_dir))
+        summary["cli_steps"].append(step)
+    reasons, compared = [], summary["dumps_compared"]
     particles = report.get("particles") or {}
     for key, name in (("capacity", "capacity"), ("alive_last", "alive"), ("spawned_total", "spawned"), ("dropped_total", "dropped")):
-        if particles.get(key) != totals[last][name]:
-            reasons.append(f"particles.{key} is {particles.get(key)}, the CLI at step {last} has {name} {totals[last][name]}")
+        if particles.get(key) != totals[0][name]:
+            reasons.append(f"particles.{key} is {particles.get(key)}, the CLI at step {pairs[0][1]} has {name} {totals[0][name]}")
 
     documents = {}
     for check in checks:
@@ -291,34 +165,26 @@ def compare(binary, outdir, rig, parsed, report):
         if not binary_file.is_file():
             reasons.append(f"{binary_file.name} is missing")
             continue
-        document, why = load_json(json_file)
+        document = load_json(json_file, reasons)
         if document is None:
-            reasons.append(why)
             continue
         documents[frame] = document
         if document.get("frame") != frame or document.get("step") != check["step"]:
             reasons.append(f"{json_file.name}: frame {document.get('frame')} step {document.get('step')}, "
                            f"expected frame {frame} step {check['step']}")
 
-    def against_cli(frame, step):
-        name = f"pool-{frame}.bin"
-        document = documents.get(frame)
-        if document is None:
-            return
-        cli_document, why = load_json(cli_dir / f"pool-s{step}.json")
+    for frame, step in pairs:
+        cli_document = load_json(cli_dir / f"pool-s{step}.json", reasons) if frame in documents else None
         if cli_document is None:
-            reasons.append(why)
-            return
+            continue
+        name = f"pool-{frame}.bin"
         compared.append(name)
         if (dump / name).read_bytes() != (cli_dir / f"pool-s{step}.bin").read_bytes():
             reasons.append(f"{name} differs from the CLI's pool-s{step}.bin")
-        differing = six_keys_differ(document, cli_document)
+        differing = [key for key in SIX if documents[frame].get(key) != cli_document.get(key)]
         if differing:
             reasons.append(f"pool-{frame}.json differs from the CLI's pool-s{step}.json in {differing}")
-
-    against_cli(checks[-1]["frame"], last)
     if rig == "pause":
-        against_cli(399, PAUSE_RESUME_STEP)
         reference = dump / "pool-399.bin"
         for frame in range(400, 430):
             name = f"pool-{frame}.bin"
@@ -329,99 +195,40 @@ def compare(binary, outdir, rig, parsed, report):
                 reasons.append(f"{name} differs from pool-399.bin: the pool changed inside the pause")
             if documents[frame].get("step") != PAUSE_RESUME_STEP:
                 reasons.append(f"pool-{frame}.json: step {documents[frame].get('step')}, expected {PAUSE_RESUME_STEP}")
-    return (EXIT_FAILED if reasons else EXIT_MET), "; ".join(reasons), steps, compared
+    return reasons
 
 
 # --- the run -----------------------------------------------------------------------------------------------------------------------
 
-def parse_arguments(argv):
-    """(binary, outdir, rig, control) or an error text."""
-    arguments = list(argv)
-    control = None
-    if "--control" in arguments:
-        at = arguments.index("--control")
-        if at + 1 >= len(arguments):
-            return "--control needs a value"
-        control = arguments[at + 1]
-        del arguments[at:at + 2]
-    if len(arguments) != 3:
-        return "expected BINARY OUTDIR RIG"
-    binary, outdir, rig = arguments
-    if rig not in RIGS:
-        return f"unknown rig {rig!r} (one of {', '.join(RIGS)})"
-    if control is not None and control not in CONTROLS:
-        return f"unknown control {control!r} (one of {', '.join(CONTROLS)})"
-    if control is not None and rig != "pool":
-        return "the controls are defined for the rig pool only"
-    return binary, outdir, rig, control
+def check_case(binary, rig, control):
+    check_rig(RIGS, rig, control)
+    if f16_check.THRESHOLDS["gates"]["par1"]["ulp"] != 0:
+        raise ValueError("gates.par1.ulp is not 0: the engine compares bit for bit, no code applies a tolerance")
+    if RIGS[rig]["cli"] is not None and not cli_path(binary).is_file():
+        raise ValueError(f"no particle_resim_cli next to {binary}")
 
 
-def summary_of(rig, control, verdict, returncode, parsed, report, cli_steps, compared, reason):
-    checks, summaries, _ = parsed
-    return {
-        "rig": rig,
-        "control": control,
-        "exit": verdict,
-        "returncode": returncode,
-        "check_frames": [check["frame"] for check in checks],
-        "check_steps": [check["step"] for check in checks],
-        "failed_fields": [[name for name, value in check["fields"].items() if value == "FAIL"] for check in checks],
-        "summary_line": len(summaries) == 1,
-        "steps_total": ((report or {}).get("particles") or {}).get("steps_total"),
-        "cli_steps": cli_steps,
-        "dumps_compared": compared,
-        "threshold_ulp": f16_check.THRESHOLDS["gates"]["par1"]["ulp"],
-        "reason": reason,
-    }
+def run_rig(binary, outdir, rig, control, summary):
+    out, spec = pathlib.Path(outdir), RIGS[rig]
+    summary.update({"returncode": None, "check_frames": [], "check_steps": [], "failed_fields": [], "summary_line": False, "steps_total": None,
+                    "cli_steps": [], "dumps_compared": [], "threshold_ulp": f16_check.THRESHOLDS["gates"]["par1"]["ulp"]})
+    run = run_renderer(build_command(binary, out, rig, control), out, TIMEOUT_SECONDS)
+    checks, summaries, _ = parse_particles(run.text)
+    summary.update({"returncode": run.returncode, "check_frames": [check["frame"] for check in checks],
+                    "check_steps": [check["step"] for check in checks],
+                    "failed_fields": [[name for name, value in check["fields"].items() if value == "FAIL"] for check in checks],
+                    "summary_line": len(summaries) == 1, "steps_total": run.particles("steps_total")})
+    problem = invalid_reason(run, TIMEOUT_SECONDS, rig == "apple9", spec["frames"] + spec["warmup"] if rig == "overflow" else None)
+    if problem:
+        raise InvalidRun(problem)
+    if control:
+        return control_verdict(control, checks, run.returncode)
+    reasons = gate_reasons(rig, checks, summaries, run.report) or compare(binary, out, rig, checks, run.report, summary)
+    return (EXIT_FAILED if reasons else EXIT_MET), "; ".join(reasons)
 
 
 def main(argv=None):
-    parsed = parse_arguments(sys.argv[1:] if argv is None else argv)
-    if isinstance(parsed, str):
-        print(f"{USAGE}\nerror: {parsed}", file=sys.stderr)
-        return EXIT_USAGE
-    binary, outdir, rig, control = parsed
-    if f16_check.THRESHOLDS["gates"]["par1"]["ulp"] != 0:
-        print(f"{USAGE}\nerror: gates.par1.ulp is not 0: the engine compares bit for bit, no code applies a tolerance", file=sys.stderr)
-        return EXIT_USAGE
-    if RIGS[rig]["cli"] is not None and not cli_path(binary).is_file():
-        print(f"{USAGE}\nerror: no particle_resim_cli next to {binary}", file=sys.stderr)
-        return EXIT_USAGE
-    try:
-        return run(binary, pathlib.Path(outdir), rig, control)
-    except Exception as error:  # a crash of the backend is an invalid run (3), never a failed gate (1)
-        reason = f"{type(error).__name__}: {error}"
-        print(f"particle-check rig {rig}: backend crashed: {reason}", file=sys.stderr)
-        try:
-            pathlib.Path(outdir).mkdir(parents=True, exist_ok=True)
-            write_summary(outdir, summary_of(rig, control, EXIT_INVALID, None, ([], [], []), None, [], [], reason))
-        except Exception as write_error:  # the exit status still says invalid; the runner then refuses the missing summary too
-            print(f"particle-check: cannot write summary.json: {type(write_error).__name__}: {write_error}", file=sys.stderr)
-        return EXIT_INVALID
-
-
-def run(binary, outdir, rig, control):
-    """One renderer process and its verdict; any exception is turned into an invalid run by main."""
-    outdir.mkdir(parents=True, exist_ok=True)
-    command = build_command(binary, outdir, rig, control)
-    log = outdir / "engine.log"
-    returncode = None
-    with log.open("wb") as output:
-        try:
-            returncode = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, timeout=TIMEOUT_SECONDS, check=False).returncode
-        except subprocess.TimeoutExpired:
-            returncode = None
-    text = log.read_text(errors="replace")
-    report = read_report_file(outdir)
-    parsed = parse_particles(text)
-    verdict, reason = judge(rig, control, returncode, text, report, parsed)
-    cli_steps, compared = [], []
-    if verdict == EXIT_MET and control is None:
-        verdict, reason, cli_steps, compared = compare(binary, outdir, rig, parsed, report)
-    write_summary(outdir, summary_of(rig, control, verdict, returncode, parsed, report, cli_steps, compared, reason))
-    name = {EXIT_MET: "gate met", EXIT_FAILED: "gate failed", EXIT_INVALID: "invalid run"}[verdict]
-    print(f"particle-check rig {rig}{' control ' + control if control else ''}: {name}" + (f": {reason}" if reason else ""))
-    return verdict
+    return run_tool(argv, usage=USAGE, label="particle-check rig", check=check_case, run=run_rig)
 
 
 if __name__ == "__main__":

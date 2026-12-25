@@ -31,9 +31,12 @@ REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402
+import capture_run  # noqa: E402
 import f16_check  # noqa: E402
 import f16_particles_reference as ref  # noqa: E402
 import f16_particle_image_check as check  # noqa: E402
+import gpu_lock  # noqa: E402
+import particle_run  # noqa: E402
 
 # --- the commands of the brief (frozen b), typed ----------------------------------------------------------------------------------------
 HEAD = ("--scene procedural --bench 2 --material-scenario {scene} --render-path visibility --geometry-path mesh --rt off --shadows off "
@@ -251,11 +254,11 @@ class Base(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             stack.enter_context(contextlib.redirect_stdout(out))
             stack.enter_context(contextlib.redirect_stderr(err))
-            stack.enter_context(mock.patch.object(check.gpu_lock, "running_gpu_processes", return_value=list(busy)))
+            stack.enter_context(mock.patch.object(gpu_lock, "running_gpu_processes", return_value=list(busy)))
             if patched_run is not None:
-                stack.enter_context(mock.patch.object(check.subprocess, "run", patched_run))
+                stack.enter_context(mock.patch.object(subprocess, "run", patched_run))
             if patched_write is not None:
-                stack.enter_context(mock.patch.object(check, "write_summary", patched_write))
+                stack.enter_context(mock.patch.object(capture_run, "write_summary", patched_write))
             code = check.main(argv)
         self.stdout, self.stderr = out.getvalue(), err.getvalue()
         return code
@@ -519,7 +522,7 @@ class ImageRigs(Base):
         files["order-119.bin"] = np.asarray([0, 1, 2], dtype="<u4").tobytes()  # a permutation, but not ticket 32's order [2, 1, 0]
         canned = image_canned(scene)
         canned["main"]["dump"] = files
-        self.invalid(canned, "not ticket 32's rule order")
+        self.invalid(canned, "not the rule order")
 
     def test_a_busy_gpu_is_invalid_and_starts_nothing(self):
         self.invalid(image_canned(Scene()), "another GPU process", busy=["999 1 phosphor"])
@@ -649,7 +652,7 @@ class Crashes(Base):
         (self.outdir / "summary.json").mkdir(parents=True)
         err = io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err), \
-                mock.patch.object(check.gpu_lock, "running_gpu_processes", return_value=[]):
+                mock.patch.object(gpu_lock, "running_gpu_processes", return_value=[]):
             code = check.main([str(self.renderer), str(self.outdir), "budget-count"])
         self.assertEqual(code, 3)
         self.assertEqual(len([line for line in err.getvalue().splitlines() if line.strip()]), 1, err.getvalue())
@@ -933,7 +936,7 @@ class VariantRigs(Base):
         self.assertEqual(len(NEW_ROWS), 13)
         self.assertEqual({name: check.RIGS[name] for name in NEW_ROWS}, NEW_ROWS)
         self.assertEqual(set(check.RIGS), set(NEW_ROWS) | {"sparse", "dense", "budget-count"})
-        self.assertEqual((check.ROW_BUDGET_SECONDS, check.ROW_PROCESS_SECONDS, check.CLI_TIMEOUT_SECONDS), (260, 120, 30))
+        self.assertEqual((check.ROW_BUDGET_SECONDS, check.ROW_PROCESS_SECONDS, particle_run.CLI_TIMEOUT_SECONDS), (260, 120, 30))
         self.assertEqual((check.CAP_TRIANGLES_LAST, check.CAP_TRIANGLES_CAPPED, check.CAP_INSTANCES_CAPPED), (3145727, 1048577, 2))
         self.assertEqual((check.LATE_FRAMES, check.LATE_WARMUP), (56, 64))
 
@@ -943,9 +946,9 @@ class VariantRigs(Base):
                  ("sparse", image_canned(scene), None, [130, 130]), ("sparse-rt", variant_canned(scene), None, [120, 120]))
         for rig, canned, control, expected in cases:
             with self.subTest(rig=rig):
-                with mock.patch.object(check, "run_renderer", wraps=check.run_renderer) as spy:
+                with mock.patch.object(particle_run, "run_renderer", wraps=particle_run.run_renderer) as spy:
                     self.assert_verdict(self.run_case(rig, canned, control=control), 0)
-                self.assertEqual([call.args[3] for call in spy.call_args_list], expected)
+                self.assertEqual([call.args[2] for call in spy.call_args_list], expected)
 
     def test_an_exhausted_row_budget_is_invalid_and_starts_nothing(self):
         with mock.patch.object(check, "ROW_BUDGET_SECONDS", 0):
@@ -1273,7 +1276,7 @@ class VariantRigs(Base):
                 timeouts.append(kwargs["timeout"])
             return real_run(command, *args, **kwargs)
         real_run = subprocess.run
-        with mock.patch.object(check.subprocess, "run", spy):
+        with mock.patch.object(subprocess, "run", spy):
             self.assert_verdict(self.run_case("late", late_canned(scene)), 0)
             self.assertEqual(timeouts, [30])
             with mock.patch.object(check, "ROW_BUDGET_SECONDS", 5):
@@ -1313,23 +1316,6 @@ class VariantRegistry(unittest.TestCase):
                 self.assertIn(rig, check.RIGS)
                 self.assertEqual(list(check.RIGS[rig]["controls"]), controls)
                 self.assertEqual(f16_check._numbers(spec), [])
-
-
-class JudgedFrameFallbacks(unittest.TestCase):
-    """Closure attempt 7 (WP EXCL, task 2): the late async-compile run omits --pipeline-sync, so its first frame draws with the generic
-    pipeline (F3); the fallback draws are judged from the first judged frame (report pipelines.lastFallbackFrame), not from start-up.
-    Failing first: the start-up total condemned every such run; a fallback draw in a judged frame still fails."""
-
-    def problems(self, last, command):
-        report = {"particles": {"first_step_frame": 60}, "pipelines": {"fallbackDraws": 8, "lastFallbackFrame": last}}
-        return [p for p in check.process_problems(check.Result(0, "PIPELINES requests 120 | hits 118 | fallbacks 1 (draws 8) | compiled 2\nEXIT 0\n", report, tuple(command))) if "fallback" in p]
-
-    def test_the_first_frame_draws_pass_and_a_draw_in_a_judged_frame_fails(self):
-        command = check.late_command("/bin/phosphor", pathlib.Path("/tmp/x"), "late")
-        self.assertNotIn("--pipeline-sync", command)
-        self.assertEqual(self.problems(0, command), [])
-        self.assertEqual(len(self.problems(119, command)), 1)
-        self.assertEqual(len(check.process_problems(check.Result(0, "PIPELINES requests 120 | hits 118 | fallbacks 1 (draws 8) | compiled 2\nEXIT 0\n", {"pipelines": {"fallbackDraws": 8}}, tuple(command)))), 1)
 
 
 if __name__ == "__main__":

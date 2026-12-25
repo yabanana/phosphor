@@ -20,6 +20,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f16_check  # noqa: E402
 import f16_particle_check as backend  # noqa: E402
+import gpu_lock  # noqa: E402
 
 # The command typed from the ticket (frozen outputs of brief 31b, item d): the fixture, then the rig tokens, the control, the report.
 BASE = ("--scene procedural --bench 2 --material-scenario {scene} --render-path visibility --geometry-path mesh --rt off --shadows off "
@@ -190,11 +191,12 @@ class ParticleCheck(unittest.TestCase):
             (self.dir / "cli-exit.txt").write_text(str(scenario.cli_exit))
         argv = [str(self.renderer), str(self.outdir), rig or scenario.rig] + (["--control", control] if control else [])
         out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch.object(gpu_lock, "running_gpu_processes", return_value=[]):
             if patched_run is None:
                 code = backend.main(argv)
             else:
-                with mock.patch.object(backend.subprocess, "run", patched_run):
+                with mock.patch.object(subprocess, "run", patched_run):
                     code = backend.main(argv)
         self.stdout = out.getvalue() + err.getvalue()
         return code
@@ -275,7 +277,7 @@ class ParticleCheck(unittest.TestCase):
 
     def test_extra_named_field_is_accepted(self):
         scenario = Scenario("pool")
-        scenario.log_lines = [check_line(599, 600, PASS_FIELDS + " | sort ok")]
+        scenario.log_lines = [check_line(599, 600, PASS_FIELDS + " | sort ok (slices 1024, control 3) | extra ok")]
         self.assert_verdict(self.run_case(scenario), 0)
 
     def test_apple9_needs_the_effective_capability(self):
@@ -521,7 +523,7 @@ class ParticleCheck(unittest.TestCase):
         self.assertIn("OSError", self.summary()["reason"])
 
     def test_exception_after_the_run_is_invalid(self):
-        with mock.patch.object(backend, "judge", side_effect=RuntimeError("boom")):
+        with mock.patch.object(backend, "gate_reasons", side_effect=RuntimeError("boom")):
             self.assert_verdict(self.run_pool(), 3)
         self.assertIn("RuntimeError: boom", self.summary()["reason"])
 

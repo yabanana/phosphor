@@ -21,6 +21,7 @@ import math
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -33,7 +34,10 @@ sys.path.insert(0, str(HERE))
 import numpy as np  # noqa: E402
 import f16_check  # noqa: E402
 import f16_particles_reference as ref  # noqa: E402
+import capture_run  # noqa: E402
 import f16_particle_light_check as check  # noqa: E402
+import particle_run  # noqa: E402
+import gpu_lock  # noqa: E402
 
 # --- the commands of the brief (item 3), typed -------------------------------------------------------------------------------------------
 BASE = ("--scene procedural --bench 2 --material-scenario {scene} --render-path visibility --geometry-path mesh {lighting} --post --upscaler "
@@ -302,11 +306,11 @@ class Base(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             stack.enter_context(contextlib.redirect_stdout(out))
             stack.enter_context(contextlib.redirect_stderr(err))
-            stack.enter_context(mock.patch.object(check.gpu_lock, "running_gpu_processes", return_value=list(busy)))
+            stack.enter_context(mock.patch.object(gpu_lock, "running_gpu_processes", return_value=list(busy)))
             if patched_run is not None:
-                stack.enter_context(mock.patch.object(check.subprocess, "run", patched_run))
+                stack.enter_context(mock.patch.object(subprocess, "run", patched_run))
             if patched_write is not None:
-                stack.enter_context(mock.patch.object(check, "write_summary", patched_write))
+                stack.enter_context(mock.patch.object(capture_run, "write_summary", patched_write))
             code = check.main(argv)
         self.stdout, self.stderr = out.getvalue(), err.getvalue()
         return code
@@ -333,8 +337,8 @@ class Commands(Base):
     def test_the_rig_table_names_every_key_row(self):
         self.assertEqual(sorted(check.RIGS), sorted(["sun", "gi", "sun-apple9", "gi-apple9", "sun-rt-off", "sun-atmosphere", "sun-clouds",
                                                      "sun-overflow", "sun-async", "sun-transients", "sun-late", "sun-late-async"]))
-        self.assertEqual((check.ROW_BUDGET_SECONDS, check.ROW_PROCESS_SECONDS, check.CLI_TIMEOUT_SECONDS), (270, 120, 30))
-        self.assertEqual((check.SUN_FRAMES, check.GI_FRAMES, check.LATE_FRAMES, check.LATE_WARMUP, check.LATE_CHECK_FRAME), (120, 256, 56, 64, 119))
+        self.assertEqual((check.ROW_BUDGET_SECONDS, check.ROW_PROCESS_SECONDS, particle_run.CLI_TIMEOUT_SECONDS), (270, 120, 30))
+        self.assertEqual((check.SUN_FRAMES, check.GI_FRAMES, check.LATE_FRAMES, check.LATE_WARMUP, check.late_check_frame("sun-late")), (120, 256, 56, 64, 119))
         self.assertEqual((check.LATE_ASYNC_FRAMES, check.LATE_ASYNC_WARMUP, check.late_check_frame("sun-late-async")), (472, 128, 599))
         self.assertEqual(check.OVERFLOW_TOKENS, ("--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"))
 
@@ -739,6 +743,17 @@ class LateAsyncRow(Base):
         files["lit-62.bin"] = records_bytes((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
         self.assert_verdict(self.run_case("sun-late-async", late_canned(scene, files=files)), 1)
         self.assertIn("frame 62", self.reason())
+
+    def test_fallback_draws_count_from_the_first_step_or_the_warm_up(self):
+        self.shrink()
+        scene = LitScene()
+        for last, expected in ((59, 0), (60, 3)):  # the pool first steps at frame 60, the warm-up ends at frame 64
+            with self.subTest(last=last):
+                report = lit_report(particles={"checks": 3, "deferred_frames_total": 2, "first_step_frame": 60},
+                                    pipelines={"fallbackDraws": 8, "lastFallbackFrame": last})
+                canned = late_canned(scene, report=report)
+                canned["main"]["log"] = canned["main"]["log"].replace("fallbacks 0 (draws 0)", "fallbacks 1 (draws 8)")
+                self.assert_verdict(self.run_case("sun-late-async", canned), expected)
 
     def test_the_synchronous_rig_still_publishes_without_gating(self):
         scene = LitScene()
