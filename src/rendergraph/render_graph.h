@@ -13,7 +13,7 @@
 namespace phosphor::rg {
 
 // ---------------------------------------------------------------------------
-// Render graph (F2) -- portable description of a frame as passes that read
+// Render graph -- portable description of a frame as passes that read
 // and write virtual resources.  No Metal types here: the backend
 // (src/platform/metal/metal_graph_executor) executes a CompiledGraph.
 //
@@ -27,7 +27,7 @@ namespace phosphor::rg {
 // linear); writing a stale handle is a setup error.
 //
 // The graph is built rarely (resize, bench switch) and compiled once; the
-// per-frame work is only the execution of the cached CompiledGraph (O7).
+// per-frame work is only the execution of the cached CompiledGraph.
 // Imported resources (drawable, persistent buffers) are bound to physical
 // objects per frame by the executor.
 // ---------------------------------------------------------------------------
@@ -55,12 +55,12 @@ enum Stage : Stages {
 
 enum class Queue : u8 {
     Graphics,     // the frame's main queue
-    AsyncCompute, // second queue (F2.6); synchronised with events
+    AsyncCompute, // second queue, synchronised with events
 };
 
 // Encoder type a pass records into.
 enum class PassType : u8 {
-    Raster,   // render encoder; may be fused with adjacent raster passes (F2.4)
+    Raster,   // render encoder; may be fused with adjacent raster passes
     Compute,  // compute encoder (MTL4 compute encoders also do copies)
     Blit,     // copies only; recorded like Compute on Metal 4
     External, // framework owns encoders (MetalFX); explicit graph accesses + executor fence boundary
@@ -103,7 +103,7 @@ struct TextureDesc {
     u32    depth       = 1; // array layers for 2D arrays
     u32    mipLevels   = 1;
     u32    sampleCount = 1;
-    /// Estimated bytes of one full copy (all mips/layers/samples), for O1.
+    /// Estimated bytes of one full copy (all mips/layers/samples).
     [[nodiscard]] u64 estimatedBytes() const;
     bool operator==(const TextureDesc&) const = default;
 };
@@ -157,7 +157,7 @@ struct BufferRef {
     [[nodiscard]] bool valid() const { return resource != ~0u; }
     bool operator==(const BufferRef&) const = default;
 };
-/// F9 imported AS (or a coherently owned collection of BLAS). Never a buffer
+/// Imported acceleration structure (or a coherently owned collection of BLAS). Never a buffer
 /// allocation and never eligible for transient aliasing; bytes are diagnostic.
 struct AccelerationStructureRef {
     u32 resource = ~0u;
@@ -208,7 +208,7 @@ struct ResourceNode {
     }
 };
 
-/// OPT-1: work of a pass for the graph cost model (optimizer/cost_model.h),
+/// Work of a pass for the graph cost model (optimizer/cost_model.h),
 /// whole-pass totals.  Integer multiply-adds count once (one IMAD).
 struct PassCost {
     double flops       = 0; // FP32, FMA = 2
@@ -216,7 +216,7 @@ struct PassCost {
     double triangles   = 0; // rasterised triangles
 };
 
-class PassContext; // defined in render_graph_exec.h (backend-facing)
+class PassContext; // defined in pass_context.h (backend-facing)
 using ExecuteFn = std::function<void(PassContext&)>;
 
 // Scheduling hints (S-TBDR-6): after a fragment-heavy pass, a ready
@@ -239,7 +239,7 @@ struct PassNode {
     [[nodiscard]] auto accesses() const { return std::array{std::span(writes), std::span(reads)} | std::views::join; }
     bool        sideEffect = false;
     u32         hints      = HintNone;
-    /// F2.5: the pass may be encoded as `parallelChunks` independent pieces
+    /// The pass may be encoded as `parallelChunks` independent pieces
     /// on different threads (execute receives the chunk index).
     u32         parallelChunks = 1;
     /// Fixed tile size for a raster pass containing a tile dispatch. Zero
@@ -250,10 +250,10 @@ struct PassNode {
     bool standalone = false;
     /// Bytes per sample of the explicit imageblock; 0 = none.  Such a pass is standalone and has a tile size.
     u32 imageblockBytes = 0;
-    /// F4: shader functions the pass runs (profiling only: maps Metal System
+    /// Shader functions the pass runs (profiling only: maps Metal System
     /// Trace's per-shader timeline to passes; no effect on compilation).
     std::vector<std::string> profileShaders;
-    /// OPT-1: work the pass declares for the graph cost model (optional:
+    /// Work the pass declares for the graph cost model (optional:
     /// all zero -> the model counts only its DRAM bytes and fixed costs).
     PassCost    cost;
     ExecuteFn   execute;
@@ -272,7 +272,7 @@ public:
     TextureRef writeColor(TextureRef target, u32 slot, LoadIntent load, const ClearValue& clear = {});
     TextureRef writeDepth(TextureRef target, LoadIntent load, const ClearValue& clear = {});
     void       readDepth(TextureRef target);
-    /// OPT-1: read color attachment `slot` per pixel without writing it
+    /// Read color attachment `slot` per pixel without writing it
     /// (programmable blending / framebuffer fetch).  Bound as an attachment of
     /// the pass's render group: loaded unless an earlier member of the group
     /// wrote it in tile memory.
@@ -298,9 +298,9 @@ public:
     void setSideEffect();
     void setHints(u32 hints);
     void setParallelChunks(u32 chunks);
-    /// F4: comma-separated shader function names run by the pass (profiling).
+    /// Comma-separated shader function names run by the pass (profiling).
     void setProfileShaders(const std::string& functions);
-    /// OPT-1: declared work for the graph cost model.
+    /// Declared work for the graph cost model.
     void setCost(const PassCost& cost);
 
 private:
@@ -380,7 +380,7 @@ struct Lifetime {
     }
 };
 
-// --- F2.4: TBDR pass fusion and attachment actions ------------------------
+// --- TBDR pass fusion and attachment actions ------------------------------
 
 enum class LoadAction : u8 { DontCare, Load, Clear };
 enum class StoreAction : u8 { DontCare, Store };
@@ -423,7 +423,7 @@ struct EncoderPlan {
     u32 lastPosition  = 0;             // inclusive
 };
 
-// --- F2.3: barriers -----------------------------------------------------
+// --- Barriers ------------------------------------------------------------
 
 enum class BarrierScope : u8 {
     Encoder, // producer and consumer in the same encoder (barrierAfterEncoderStages)
@@ -445,7 +445,7 @@ struct PassBarriers {
     std::vector<Barrier> barriers;
 };
 
-// Cross-queue synchronisation (F2.6): the producer's queue signals `value`
+// Cross-queue synchronisation: the producer's queue signals `value`
 // on the graph's event after `signalAfterPosition`; the consumer's queue
 // waits for it before `waitBeforePosition`.  Values are 1-based per frame;
 // the executor offsets them by frame.
@@ -455,7 +455,7 @@ struct QueueSync {
     u32 value               = 0;
 };
 
-// --- F2.2: aliasing -----------------------------------------------------
+// --- Aliasing ------------------------------------------------------------
 
 struct SizeAlign {
     u64 size  = 0;
@@ -484,20 +484,19 @@ struct AliasingPlan {
     std::vector<Placement> placements; // transient, non-memoryless resources
     u64 heapSize      = 0;             // bytes needed by the aliased layout
     u64 unaliasedSize = 0;             // bytes without aliasing (for the dump)
-    /// OPT-1.3: max over positions of the footprints alive at that position
+    /// Max over positions of the footprints alive at that position
     /// (async resources alive all frame): the lower bound of any packing.
     u64 maxLiveSize   = 0;
 };
 
-// OPT-1.3: how transients are packed into the transient heap.
+// How transients are packed into the transient heap.
 enum class AliasPolicy : u8 {
     None,     // every resource has its own memory
-    Greedy,   // F2.2: size-descending first fit (the end-of-F4 behaviour)
-    Coloring, // OPT-1.3: interval colouring, never larger than Greedy
-    // OPT-1.3: Coloring where resources share memory only if the sets of
-    // stage classes (raster / compute) accessing them are equal (spike 5:
-    // mixing classes puts dispatch in raster first-use barriers).  May be
-    // larger than Greedy.
+    Greedy,   // size-descending first fit
+    Coloring, // interval colouring, never larger than Greedy
+    // Coloring where resources share memory only if the sets of stage classes
+    // (raster / compute) accessing them are equal: mixing classes puts dispatch
+    // in raster first-use barriers.  May be larger than Greedy.
     ColoringStageClass,
 };
 
@@ -521,17 +520,17 @@ struct CompiledGraph {
     std::vector<Dependency> dependencies; // between live passes, deduplicated
     std::vector<Lifetime> lifetimes;   // per resource, over positions
 
-    std::vector<RenderGroup>  renderGroups;   // F2.4
+    std::vector<RenderGroup>  renderGroups;
     /// Per position: index into renderGroups, or ~0u for non-raster passes.
     std::vector<u32>          groupOfPosition;
     /// Per resource: its texture is only ever used as an attachment inside one
     /// render group and is not imported -> memoryless (no memory at all).
     std::vector<bool>         memoryless;
-    std::vector<EncoderPlan>  encoders;       // F2.4, in execution order
+    std::vector<EncoderPlan>  encoders;       // in execution order
     std::vector<u32>          encoderOfPosition;
-    std::vector<PassBarriers> barriers;       // F2.3, sorted by position
-    std::vector<QueueSync>    queueSyncs;     // F2.6
-    AliasingPlan              aliasing;       // F2.2
+    std::vector<PassBarriers> barriers;       // sorted by position
+    std::vector<QueueSync>    queueSyncs;
+    AliasingPlan              aliasing;
 
     [[nodiscard]] u32 position(u32 pass) const { return positionOfPass[pass]; }
     [[nodiscard]] bool culled(u32 pass) const { return position(pass) == ~0u; }
@@ -551,7 +550,7 @@ struct CompiledGraph {
 };
 
 struct CompileOptions {
-    /// Fuse compatible adjacent raster passes (F2.4).
+    /// Fuse compatible adjacent raster passes.
     bool fuseRasterPasses = true;
     /// Execution order imposed by a plan (pass indices): the live passes that it
     /// does not name follow in declaration order.  A culled pass, a pass named
@@ -562,14 +561,14 @@ struct CompileOptions {
     BarrierPolicy barrierPolicy = BarrierPolicy::Conservative;
 };
 
-/// Validate, cull, sort, compute lifetimes, then run the F2.4 fusion, F2.2
-/// aliasing, F2.6 queue sync (and encoder split at sync points) and F2.3
-/// barrier plan stages.  Without a sizer transients are not placed: nothing
-/// can share memory and `aliasing` stays empty.
+/// Validate, cull, sort, compute lifetimes, then plan the render groups, the
+/// queue syncs (and the encoder split at sync points), the aliasing and the
+/// barriers.  Without a sizer transients are not placed: nothing can share
+/// memory and `aliasing` stays empty.
 CompiledGraph compile(const RenderGraph& graph, const CompileOptions& options = {},
                       const ResourceSizer* sizer = nullptr);
 
-/// Stage 1 only (F2.1): validation, culling, stable Kahn order, dependencies,
+/// Stage 1 only: validation, culling, stable Kahn order, dependencies,
 /// lifetimes.  Used by compile() and by the tests of the later stages.
 CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& forcedOrder = {});
 

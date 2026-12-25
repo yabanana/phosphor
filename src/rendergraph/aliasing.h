@@ -5,12 +5,11 @@
 namespace phosphor::rg {
 
 // ---------------------------------------------------------------------------
-// F2.2 -- placement of transient resources in the frame's transient heap.
+// Placement of transient resources in the frame's transient heap.
 //
 // Candidates: resources that are not imported, are used by a live pass and
 // are not memoryless.  Footprints come from the ResourceSizer (on Metal:
-// heap*SizeAndAlign, never constants).  Greedy (base for the MILP of
-// OPT-1.1): candidates sorted by size (descending, ties by resource index)
+// heap*SizeAndAlign, never constants).  Greedy: candidates sorted by size (descending, ties by resource index)
 // take the lowest aligned offset whose range does not intersect any already
 // placed resource with an overlapping lifetime.  A lifetime covers the whole
 // render groups that hold its first and last use: loads and stores act on the
@@ -23,7 +22,7 @@ namespace phosphor::rg {
 // With AliasPolicy::None every resource gets its own range (debug/comparison).
 // ---------------------------------------------------------------------------
 
-// OPT-1.3: Coloring packs by interval colouring (several deterministic
+// Coloring packs by interval colouring (several deterministic
 // orders, best/first fit, seeded local search; never larger than Greedy, ties
 // keep Greedy's layout); ColoringStageClass additionally lets only resources
 // with equal stage-class sets (raster / compute) share memory.  maxLiveSize

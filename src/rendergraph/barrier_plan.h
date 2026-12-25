@@ -7,7 +7,7 @@
 namespace phosphor::rg {
 
 // ---------------------------------------------------------------------------
-// F2.3 -- abstract barrier plan (Metal 4 tracks no hazards, S-MEM-5).
+// Abstract barrier plan (Metal 4 tracks no hazards, S-MEM-5).
 //
 // For every dependency between live passes on the same queue (RAW, WAR and
 // WAW alike: Metal 4 needs an execution dependency for all three):
@@ -32,9 +32,9 @@ namespace phosphor::rg {
 // (stages OR-ed, resources concatenated): one barrier per kind (S-SYNC-1).
 //
 // A planned barrier never names Tile, which Metal accepts but which
-// synchronises nothing (spike below).
+// synchronises nothing (table below).
 //
-// F2.3 spike (bench/barrier_spike, README has the full table):
+// Measured with bench/barrier_spike (its README has the full table):
 // Apple M5 Max (Apple10), macOS 27.2 (26B5091g), 2026-09-29, Debug build,
 // MTL_DEBUG_LAYER=1 + MTL_SHADER_VALIDATION=1 and without validation; 20
 // racing repetitions per variant, ~9 ms producers; "wrong" = repetitions
@@ -103,7 +103,7 @@ void buildEncoders(const RenderGraph& graph, CompiledGraph& compiled);
 void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, BarrierPolicy policy);
 
 /// True when `position` opens the first encoder of its queue in the frame.  The executor puts queue barriers with
-/// every stage on both sides there (the `frame_*` cases of the spike): the frame starts after all earlier work of that
+/// every stage on both sides there (the `frame_*` cases of bench/barrier_spike): the frame starts after all earlier work of that
 /// queue, whatever an earlier graph or frame left in the same memory.  They are constant and not part of
 /// compiled.barriers.
 /// That encoder must record work: the driver drops an empty one, and whether its barriers then still hold was not

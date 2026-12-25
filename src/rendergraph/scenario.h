@@ -10,10 +10,10 @@
 namespace phosphor::rg {
 
 // ---------------------------------------------------------------------------
-// OPT-1 graph scenarios -- realistic frame graphs made of synthetic passes
+// Graph scenarios -- realistic frame graphs made of synthetic passes
 // whose work and DRAM bytes are known, executed on the GPU by the real
 // executor (--graph-scenario N).  The engine's own frame graph has 1-2
-// passes; OPT-1 decisions (order, fusion, store/memoryless, aliasing,
+// passes; the decisions of a plan (order, fusion, store/memoryless, aliasing,
 // rematerialisation, queues) are measured on these graphs.
 //
 // Data model (shaders/scenario.metal, keep in sync): every texel a synthetic
@@ -46,7 +46,7 @@ struct SynthInput {
     /// Read only as the source of rematerialised inputs (not part of the
     /// value: the stored signal would not have carried it).
     bool rematSource = false;
-    /// OPT-1.2: the input is not read but recomputed from `rematDepth` (an
+    /// The input is not read but recomputed from `rematDepth` (an
     /// index into SynthPass::inputs, a depth input of the same size) with
     /// the producer's value function (`rematSeed`, `rematSlot`).
     bool remat      = false;
@@ -61,7 +61,7 @@ struct SynthInput {
 struct SynthColor {
     u32        slot = 0;
     TextureRef texture;      // version written
-    /// OPT-1.2 signal: the value depends only on the pixel and the depth at
+    /// Signal: the value depends only on the pixel and the depth at
     /// that pixel (the fragment's own depth in a Geometry pass, else input
     /// SynthPass::signalDepthInput), so consumers can rematerialise it.
     bool       depthOnly = false;
@@ -99,12 +99,12 @@ struct ScenarioParams {
     /// Passes (by name, without view suffix) that run on the async compute
     /// queue; nullopt = the scenario's default (every candidate of
     /// scenarioAsyncCandidates() on the async queue).  A build choice of the
-    /// OPT-1 plans (OPT-1.9).
+    /// graph plans.
     std::optional<std::vector<std::string>> async;
     /// Independent copies of the scenario (split screen, extra cameras)
     /// composited by the present pass: 1..6 (graphs of 20-80+ passes).
     u32   views = 1;
-    /// OPT-1.2: resources recomputed by their consumers instead of stored
+    /// Resources recomputed by their consumers instead of stored
     /// (names; see scenarioRematCandidates()).
     std::vector<std::string> remat;
     /// ALU steps a consumer spends recomputing one signal (break-even sweeps).
@@ -134,12 +134,12 @@ using SynthExecFactory = std::function<ExecuteFn(u32 pass)>;
 
 [[nodiscard]] u32 scenarioCount();
 [[nodiscard]] const char* scenarioName(u32 index);
-/// Resources of scenario `index` that can be rematerialised (OPT-1.2).
+/// Resources of scenario `index` that can be rematerialised.
 [[nodiscard]] std::vector<std::string> scenarioRematCandidates(u32 index);
-/// Compute passes of scenario `index` that may run on the async queue (OPT-1.9).
+/// Compute passes of scenario `index` that may run on the async queue.
 [[nodiscard]] std::vector<std::string> scenarioAsyncCandidates(u32 index);
 /// Identity of the scenario graph before its build choices (remat, async):
-/// the family of its OPT-1 plans, e.g. "scenario:deferred:2560x1440:s2048:w1:v1:hdr16".
+/// the family of its plans, e.g. "scenario:deferred:2560x1440:s2048:w1:v1:hdr16".
 [[nodiscard]] std::string scenarioFamily(u32 index, const ScenarioParams& params);
 
 /// Append scenario `index` to `graph` (normally empty, or holding only the
@@ -151,7 +151,7 @@ bool buildScenario(u32 index, const ScenarioParams& params, RenderGraph& graph, 
                    Scenario& out, const SynthExecFactory& factory, std::string* error = nullptr);
 
 /// Base cost of one synthetic invocation (hashing of inputs and outputs), in
-/// IMAD-equivalents: calibrated on the Present pass of OPT-1 spike 1
+/// IMAD-equivalents: calibrated on a Present pass
 /// (5.76 Mpx, no ALU steps, 0.147 ms).
 inline constexpr double kSynthBaseOps = 100.0;
 

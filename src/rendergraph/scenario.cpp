@@ -9,7 +9,7 @@ namespace phosphor::rg {
 namespace {
 
 // A signal that its consumers either sample (stored) or recompute from a
-// depth texture (OPT-1.2 rematerialisation).
+// depth texture (rematerialisation).
 struct Signal {
     TextureRef texture;      // valid when stored
     bool       remat = false;

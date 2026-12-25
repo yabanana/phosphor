@@ -8,7 +8,7 @@
 namespace phosphor::rg {
 
 // ---------------------------------------------------------------------------
-// F2.4 -- TBDR pass fusion and attachment actions (O2, S-TBDR-4).
+// TBDR pass fusion and attachment actions (O2, S-TBDR-4).
 //
 // Consecutive raster passes (in execution order) are fused into one render
 // group -- one render encoder, attachments kept in tile memory -- when `fuse`

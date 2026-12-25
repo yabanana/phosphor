@@ -9,7 +9,7 @@
 namespace phosphor::rg {
 
 // ---------------------------------------------------------------------------
-// OPT-1.1 -- offline graph plans.
+// Offline graph plans.
 //
 // A plan is chosen offline (tools/graph_opt, optimizer.h) for one graph
 // FAMILY -- the identity of a graph before it is built, e.g.
@@ -31,7 +31,7 @@ namespace phosphor::rg {
 inline constexpr u32 kGraphPlanSchema = 1;
 
 struct PlanMetrics {
-    double dramBytes = 0; // estimated DRAM bytes per frame (O1)
+    double dramBytes = 0; // estimated DRAM bytes per frame
     double heapBytes = 0; // transient heap
     double maxLive   = 0; // lower bound of the heap for this order
     double timeMs    = 0; // cost-model frame time
@@ -46,7 +46,7 @@ struct GraphPlan {
     AliasPolicy   aliasPolicy   = AliasPolicy::Greedy;
     BarrierPolicy barrierPolicy = BarrierPolicy::Conservative;
     PlanMetrics predicted;            // with this plan
-    PlanMetrics baseline;             // same family, compiler of end of F4 ("off")
+    PlanMetrics baseline;             // same family, "off": greedy order and policies
     std::string method;               // "dp", "anneal", "greedy" (informational)
 };
 

@@ -390,7 +390,7 @@ u32 RenderGraph::addWrite(u32 pass, u32 resource, u32 version, Usage usage, Stag
     return version + 1;
 }
 
-// --- Compilation: validation, culling, order, lifetimes (F2.1) ---------------
+// --- Compilation: validation, culling, order, lifetimes ----------------------
 
 namespace {
 

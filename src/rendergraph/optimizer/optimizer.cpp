@@ -344,7 +344,7 @@ std::vector<std::vector<std::string>> subsets(const std::vector<std::string>& it
 } // namespace
 
 SizeAlign EstimatedSizer::textureSize(u32, const TextureDesc& desc) const {
-    // OPT-1 spike 3: compressible private textures carry +1/128 of metadata
+    // Measured: compressible private textures carry +1/128 of metadata
     // and a 2048-byte alignment (heapTextureSizeAndAlign, M5 Max).
     const u64 bytes = desc.estimatedBytes();
     return {alignUp(bytes + bytes / 128, 2048), 2048};
@@ -429,7 +429,7 @@ OptimizeResult optimize(const std::string& family, const GraphBuilder& builder, 
         result.candidates.push_back({std::move(plan), e.cost});
     };
 
-    // Baseline: the end-of-F4 compiler on the scenario's default choices.
+    // Baseline: the default compiler on the scenario's default choices.
     {
         RenderGraph g;
         if (!builder(options.baselineChoices, g, &result.error)) return result;

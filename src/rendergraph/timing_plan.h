@@ -9,7 +9,7 @@
 namespace phosphor::rg {
 
 // ---------------------------------------------------------------------------
-// TimingPlan (F4.1) -- which GPU intervals of a compiled graph are timed.
+// TimingPlan -- which GPU intervals of a compiled graph are timed.
 //
 // Measured on M5 Max (docs/opt-log.md, "F4 — Spike di osservabilità"):
 //   * a timestamp written at the START of an encoder is written late when

@@ -8,13 +8,13 @@
 namespace phosphor::rg {
 
 // ---------------------------------------------------------------------------
-// OPT-1.5 / OPT-1.7 -- DRAM bytes, tier budget and SLC working set of a
+// DRAM bytes, tier budget and SLC working set of a
 // compiled graph (O1, S-MEM-1, S-MEM-2).
 //
 // IMPORTANT: every byte count here is an ESTIMATE OF THE GRAPH, derived from
 // the declared accesses and the load/store plan (estimateBandwidth): no
-// hardware counter reads it (none exists headless).  OPT-1 spike 1
-// checked the model against the GPU: measured pass time >= bytes / bandwidth
+// hardware counter reads it (none exists headless).  The
+// model was checked against the GPU (docs/opt-log.md): measured pass time >= bytes / bandwidth
 // for 69/69 timed units, i.e. the estimate does not under-count enough to
 // beat the DRAM bound.  It is not a measurement of the traffic.
 //
@@ -79,7 +79,7 @@ struct TierBudget {
 /// Producer -> consumer of the same resource version, adjacent in execution
 /// order on the same queue, in different encoders' DRAM domain (not fused in
 /// one render group), whose resource fits in the SLC: the consumer can hit
-/// the SLC instead of DRAM (OPT-1 spike 7 measured -7% on the consumer pass).
+/// the SLC instead of DRAM (measured: -7% on the consumer pass).
 struct ReuseCandidate {
     u32  producer = 0;       // pass indices
     u32  consumer = 0;

@@ -8,16 +8,14 @@
 namespace phosphor::rg {
 
 // ---------------------------------------------------------------------------
-// OPT-1.6 -- store / memoryless lint of a compiled graph (S-TBDR-4, O2).
-// (Implemented in graph_lint.cpp.)
+// Store / memoryless lint of a compiled graph (S-TBDR-4, O2).
 //   * every attachment Store must be justified by a later reader of the
 //     version it leaves or by an output import (error when not);
 //   * every transient texture used only as an attachment is memoryless, or
 //     the finding says why not (a load, a store, a second render group, a
 //     non-attachment access);
 //   * conservative stores (read-only attachments stored again) are noted.
-// Findings are text for logs and the dump; `error` findings fail
-// compilation with LintMode::Error.
+// Findings are text for logs and the dump: none stops the frame.
 // ---------------------------------------------------------------------------
 
 struct LintFinding {

@@ -196,7 +196,7 @@ std::string dumpGraphviz(const RenderGraph& graph, const CompiledGraph& compiled
         }
     }
 
-    // Cross-queue events (F2.6): the producer's queue signals after the
+    // Cross-queue events: the producer's queue signals after the
     // signalling pass, the consumer's queue waits before the waiting pass.
     for (const QueueSync& q : compiled.queueSyncs) {
         out += "  p" + std::to_string(compiled.order[q.signalAfterPosition]) + " -> p" +
