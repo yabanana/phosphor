@@ -130,12 +130,16 @@ bool canFuse(const RenderGraph& graph, const PassNode& earlier, const PassNode& 
 }
 
 // Does a pass after `position` read what is in `resource` there?  The first later pass that uses the resource decides: a
-// read of an older version would come before the write that replaced it.
+// read of an older version would come before the write that replaced it.  What that pass writes itself it may read back.
 bool readAfter(const RenderGraph& graph, const CompiledGraph& c, u32 position, u32 resource) {
     for (u32 pos = position + 1; pos < c.order.size(); ++pos) {
-        const PassNode& pass = graph.passes()[c.order[pos]];
-        if (std::ranges::find(pass.reads, resource, &Access::resource) != pass.reads.end()) return true;
-        if (std::ranges::find(pass.writes, resource, &Access::resource) != pass.writes.end()) return false;
+        const PassNode& pass  = graph.passes()[c.order[pos]];
+        const auto      write = std::ranges::find(pass.writes, resource, &Access::resource);
+        const bool      reads = std::ranges::any_of(pass.reads, [&](const Access& r) {
+            return r.resource == resource && (write == pass.writes.end() || r.version < write->version);
+        });
+        if (reads) return true;
+        if (write != pass.writes.end()) return false;
     }
     return false;
 }

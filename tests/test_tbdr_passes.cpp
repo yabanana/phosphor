@@ -1,8 +1,10 @@
+#include "rendergraph/graph_lint.h"
 #include "rendergraph/render_graph.h"
 #include "rendergraph/tbdr_passes.h"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <string>
 
@@ -511,6 +513,28 @@ TEST_CASE("tbdr: contents that a later pass replaces are not stored") {
     CHECK(c.renderGroups[0].attachments[0].store == StoreAction::DontCare);
     CHECK(c.renderGroups[1].attachments[0].store == StoreAction::Store);
     CHECK_FALSE(c.memoryless[t.resource]); // imported
+}
+
+TEST_CASE("tbdr: a later pass that reads back its own write needs the old contents only if it reads them too") {
+    for (const bool old : {false, true}) {
+        CAPTURE(old);
+        RenderGraph g;
+        TextureRef t;
+        g.addPass("Render", PassType::Raster, [&](PassBuilder& b) {
+            t = b.writeColor(b.createTexture("t", colorDesc()), 0, LoadIntent::Clear);
+            b.setSideEffect();
+        }, nullptr);
+        g.addPass("Rewrite", PassType::Compute, [&](PassBuilder& b) {
+            if (old) b.read(t, Usage::ShaderRead, StageDispatch);
+            t = b.write(t, Usage::ShaderWrite, StageDispatch);
+            b.read(t, Usage::ShaderRead, StageDispatch);
+            b.setSideEffect();
+        }, nullptr);
+        const CompiledGraph c = build(g);
+        REQUIRE(c.renderGroups.size() == 1);
+        CHECK(c.renderGroups[0].attachments[0].store == (old ? StoreAction::Store : StoreAction::DontCare));
+        CHECK(std::ranges::none_of(lintGraph(g, c), &LintFinding::error));
+    }
 }
 
 TEST_CASE("tbdr: a transient used as attachment in two groups is not memoryless") {
