@@ -29,7 +29,7 @@ inline MeshHandle addMesh(GpuScene& scene, const MeshData& mesh) {
     return scene.uploadMesh(mesh.positions, mesh.normals, mesh.tangents, mesh.uvs, mesh.indices);
 }
 
-// `material` sampling the 1x1 default textures: the scene must have called TextureManager::createDefaultTextures.
+// `material` sampling the 1x1 default textures.
 inline MaterialComponent withDefaultTextures(const TextureManager& textures, MaterialComponent material) {
     material.baseColorTexIndex         = textures.getDefaultWhite();
     material.normalTexIndex            = textures.getDefaultNormal();

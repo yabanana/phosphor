@@ -103,7 +103,6 @@ const GlassReceiverSpec& GlassReceiverValidation::spec(std::string_view scenario
 }
 
 void GlassReceiverValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    textures.createDefaultTextures(); // idempotent; materials reference none of them
     const auto& s = spec(scenario_);
     const MeshHandle plane = addMesh(scene, ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square facing +Y, scaled per instance
     for (const GlassReceiverPane& pane : s.panes) {

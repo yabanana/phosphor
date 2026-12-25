@@ -97,7 +97,6 @@ TEST_CASE("rf.78.paths_agree: glTF load, description edit and entity component g
     for (int i = 0; i < 64; ++i) materials.push_back(randomMaterial(gen));
     GpuScene loaded;
     NullTextureManager textures;
-    textures.createDefaultTextures();
     loadMaterials(materials, loaded, textures);
     REQUIRE(loaded.materials().size() == materials.size());
 

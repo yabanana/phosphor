@@ -333,7 +333,6 @@ const ShadowScenarioSpec& TransmissiveShadowValidation::spec(std::string_view sc
 }
 
 void TransmissiveShadowValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    textures.createDefaultTextures(); // idempotent; materials reference none of them
     const auto& s = spec(scenario_);
     const MeshHandle sphereMesh = addMesh(scene, ProceduralMeshes::generateSphere(TransmissionValidation::SphereRadius, TransmissionValidation::SphereSlices,
                                                                                   TransmissionValidation::SphereStacks));

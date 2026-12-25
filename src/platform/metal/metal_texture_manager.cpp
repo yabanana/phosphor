@@ -17,6 +17,7 @@ MetalTextureManager::MetalTextureManager(MetalContext& context, bool keepCpuText
                                          MTL::ResourceStorageModeShared | MTL::ResourceCPUCacheModeWriteCombined,
                                          MemoryCategory::Textures, "Texture table");
     std::memset(table_->contents(), 0, table_->length());
+    createDefaultTextures();
 }
 
 MetalTextureManager::~MetalTextureManager() {

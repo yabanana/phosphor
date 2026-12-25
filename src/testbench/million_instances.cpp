@@ -133,7 +133,6 @@ MillionInstances::Record MillionInstances::createLeafRoot(ECS& ecs, std::mt19937
 }
 
 void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
-    textures.createDefaultTextures();
     scene_    = &gpuScene;
     textures_ = &textures;
     LOG_INFO("MillionInstances: setting up %u instances, %u meshes, %.2f%% CPU-dynamic, churn %u...", instances_,

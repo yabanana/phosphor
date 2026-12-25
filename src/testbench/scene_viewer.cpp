@@ -15,8 +15,6 @@
 namespace phosphor {
 
 void SceneViewer::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
-    textures.createDefaultTextures();
-
     // Try to load known glTF assets in order of preference
     static const char* kAssetPaths[] = {
         "assets/Sponza.gltf",

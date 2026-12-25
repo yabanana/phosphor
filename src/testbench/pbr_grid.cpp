@@ -4,7 +4,6 @@
 namespace phosphor {
 
 void PBRGrid::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
-    textures.createDefaultTextures();
     const MeshHandle sphere = addMesh(gpuScene, ProceduralMeshes::generateSphere(0.4f, 32, 16));
 
     const glm::vec4 red(0.9f, 0.2f, 0.2f, 1.0f);

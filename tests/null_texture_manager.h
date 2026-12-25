@@ -14,6 +14,8 @@ public:
         std::vector<u8> rgba;
     };
 
+    NullTextureManager() { createDefaultTextures(); }
+
     [[nodiscard]] u32 textureCount() const override { return static_cast<u32>(uploads.size()); }
 
     std::vector<Upload> uploads;

@@ -633,7 +633,7 @@ TEST_CASE("F16 19 C6: cull-lit builds the floor, the wall, L1..L3, the sun and t
         }
         std::sort(names.begin(), names.end());
         CHECK(names == std::vector<std::string>{"cull-floor", "cull-wall"});
-        CHECK(r.world->textures.uploads.size() == 4u); // createDefaultTextures: white, normal, black, metal-roughness
+        CHECK(r.world->textures.uploads.size() == 4u); // the defaults: white, normal, black, metal-roughness
         std::vector<GPULight> lights;
         extractLights(r.world->ecs, lights);
         REQUIRE(lights.size() == 2);

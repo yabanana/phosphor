@@ -165,7 +165,6 @@ void LightingValidation::exterior(const Builder& objects) {
 }
 
 void LightingValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    textures.createDefaultTextures(); // idempotent; no extra texture assets
     const Builder objects{.ecs   = ecs,
                           .scene = scene,
                           .plane = addMesh(scene, ProceduralMeshes::generatePlane(1, 1, 1, 1)),

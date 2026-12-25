@@ -104,7 +104,6 @@ void load(Loaded& l, const std::string& json, const char* name) {
         std::ofstream out(path);
         out << json;
     }
-    l.textures.createDefaultTextures();
     loadGltf(path.string(), l.scene, l.textures, l.ecs);
     std::filesystem::remove(path);
 }
@@ -351,7 +350,6 @@ TEST_CASE("lights: importing can be switched off (declared rig) and a missing li
         }
         GpuScene scene;
         NullTextureManager textures;
-        textures.createDefaultTextures();
         ECS ecs;
         loadGltf(path.string(), scene, textures, ecs, PunctualLights::Ignore);
         std::filesystem::remove(path);

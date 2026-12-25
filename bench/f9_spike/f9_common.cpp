@@ -57,6 +57,8 @@ void expand(const std::filesystem::path& file, std::set<std::string>& seen, std:
 /// The loader needs texture indices (materials name them), never the pixels.
 class NullTextureManager final : public phosphor::TextureManager {
 public:
+    NullTextureManager() { createDefaultTextures(); }
+
     [[nodiscard]] u32 textureCount() const override { return count_; }
 
 protected:
@@ -152,7 +154,6 @@ bool loadSponza(SceneData& out, std::string& error) {
         return false;
     }
     NullTextureManager tex;
-    tex.createDefaultTextures();
     phosphor::ECS ecs;
     try {
         const QuietStderr quiet; // the loader logs every mesh upload

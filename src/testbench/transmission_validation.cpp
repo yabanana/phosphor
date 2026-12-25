@@ -378,7 +378,6 @@ float TransmissionValidation::environmentRadiance(std::string_view scenario) {
 }
 
 void TransmissionValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    textures.createDefaultTextures(); // idempotent; materials reference none of them
     const auto& s = spec(scenario_);
     const MeshHandle sphereMesh = addMesh(scene, ProceduralMeshes::generateSphere(SphereRadius, SphereSlices, SphereStacks));
     const MeshHandle cubeMesh = addMesh(scene, ProceduralMeshes::generateCube(CubeHalfExtent));

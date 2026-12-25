@@ -56,7 +56,6 @@ u32 TextureManager::loadTextureFromMemory(const u8* data, u32 width, u32 height,
 }
 
 void TextureManager::createDefaultTextures() {
-    if (defaultsCreated_) return;
     const u8 white[]  = {255, 255, 255, 255};
     const u8 normal[] = {128, 128, 255, 255};
     const u8 black[]  = {0, 0, 0, 255};
@@ -67,7 +66,6 @@ void TextureManager::createDefaultTextures() {
     defaultNormal_ = createTexture(normal, 1, 1, false);
     defaultBlack_  = createTexture(black, 1, 1, true);
     defaultMR_     = createTexture(mr, 1, 1, false);
-    defaultsCreated_ = true;
 }
 
 } // namespace phosphor

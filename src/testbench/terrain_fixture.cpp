@@ -412,7 +412,6 @@ TerrainFixture::TerrainFixture(std::string scenario, std::string texturesDir)
 CameraSetup TerrainFixture::getDefaultCamera() const { return camera(options_); }
 
 void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    textures.createDefaultTextures();
     const TerrainOptions& o = options_;
     const bool blockMode = o.block != TerrainOptions::Block::None;
     const bool flat = o.ramp != TerrainOptions::Ramp::None || o.furnace || blockMode || o.hit;

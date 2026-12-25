@@ -8,8 +8,6 @@
 namespace phosphor {
 
 void ManyLights::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
-    textures.createDefaultTextures();
-
     const MeshHandle cube  = addMesh(gpuScene, ProceduralMeshes::generateCube(1.0f));
     const MeshHandle plane = addMesh(gpuScene, ProceduralMeshes::generatePlane(ROOM_SIZE * 2.0f, ROOM_SIZE * 2.0f, 1, 1));
 

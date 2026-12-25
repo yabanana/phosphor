@@ -100,7 +100,6 @@ void load(Loaded& l, const std::string& json) {
         std::ofstream out(path);
         out << json;
     }
-    l.textures.createDefaultTextures();
     loadGltf(path.string(), l.scene, l.textures, l.ecs);
     std::filesystem::remove(path);
 }

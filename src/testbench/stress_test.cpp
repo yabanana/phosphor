@@ -7,7 +7,6 @@
 namespace phosphor {
 
 void StressTest::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
-    textures.createDefaultTextures();
     LOG_INFO("StressTest: setting up %u instances...", INSTANCE_COUNT);
 
     // Low-poly sphere (8 slices x 6 stacks = ~96 triangles)

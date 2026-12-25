@@ -516,7 +516,6 @@ ParticleValidation::ParticleValidation(std::string scenario)
 }
 
 void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    textures.createDefaultTextures(); // idempotent; the materials reference none of them
     const ParticleRigSpec& s = script_.spec();
     const MeshHandle quad = addMesh(scene, unitQuad());
     auto instance = [&](MeshHandle mesh, const Trs& pose, u32 material) {

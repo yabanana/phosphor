@@ -34,7 +34,6 @@ ReflectionValidation::ReflectionValidation(std::string scenario):scenario_(std::
 bool ReflectionValidation::validScenario(std::string_view name){return std::find(names.begin(),names.end(),name)!=names.end();}
 std::span<const std::string_view> ReflectionValidation::scenarios(){return names;}
 void ReflectionValidation::setup(ECS& ecs,GpuScene& scene,TextureManager& textures) {
-    textures.createDefaultTextures(); // Existing scene fallback material refers to these slots.
     const auto add=[&](MeshHandle mesh,const Trs& pose,MaterialComponent material,bool isStatic=true) {
         return spawn(ecs,scene,{.mesh=mesh,.local=pose.matrix(),.material=std::move(material),.isStatic=isStatic});
     };

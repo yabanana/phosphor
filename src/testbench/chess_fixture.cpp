@@ -172,7 +172,6 @@ CameraSetup ChessFixture::getDefaultCamera() const { return camera(options_); }
 void ChessFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
     if (scenePath_.empty() || scenePath_ == "procedural")
         throw std::runtime_error("the chess fixture needs --scene <ABeautifulGame.gltf> (the pinned Khronos asset)");
-    textures.createDefaultTextures();
     loadGltf(scenePath_, scene, textures, ecs);
     const std::filesystem::path assetDir = std::filesystem::path(scenePath_).parent_path();
 

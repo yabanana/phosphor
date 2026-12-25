@@ -18,6 +18,8 @@ namespace {
 // A TextureManager that keeps nothing: the export reads materials, never pixels.
 class DiscardTextureManager final : public TextureManager {
 public:
+    DiscardTextureManager() { createDefaultTextures(); }
+
     [[nodiscard]] u32 textureCount() const override { return count_; }
 
 protected:

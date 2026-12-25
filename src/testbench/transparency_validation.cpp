@@ -901,7 +901,6 @@ glm::vec3 TransparencyValidation::backdropColour(u32 column, u32 row) {
 
 void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
     scene_ = &scene;
-    textures.createDefaultTextures(); // idempotent; the materials reference none of them
     const TransparencyScenarioSpec& s = spec_;
     mesh_ = addMesh(scene, unitQuad());
 

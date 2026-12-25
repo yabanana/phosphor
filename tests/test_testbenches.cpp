@@ -173,7 +173,6 @@ bool sameBytes(const A& a, const B& b) {
 
 // The torus demo written component by component: the reference for the bench.
 EntityID explicitTorusScene(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    textures.createDefaultTextures();
     const auto mesh = [&](const MeshData& m) {
         return scene.uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices);
     };

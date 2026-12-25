@@ -95,7 +95,6 @@ TEST_CASE("glTF loader: missing normals and tangents are generated per the spec"
 
     GpuScene scene;
     NullTextureManager textures;
-    textures.createDefaultTextures();
     ECS ecs;
     loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
@@ -131,7 +130,6 @@ TEST_CASE("glTF loader: doubleSided materials carry the flag to the GPU material
 
         GpuScene scene;
         NullTextureManager textures;
-        textures.createDefaultTextures();
         ECS ecs;
         loadGltf(path.string(), scene, textures, ecs);
         std::filesystem::remove(path);
@@ -154,7 +152,6 @@ TEST_CASE("glTF loader preserves primitive materials and reuses geometry across 
     { std::ofstream out(path); out << model; }
     GpuScene scene;
     NullTextureManager textures;
-    textures.createDefaultTextures();
     ECS ecs;
     loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
@@ -183,7 +180,6 @@ TEST_CASE("glTF alpha cutoff applies only to MASK, never OPAQUE") {
             std::string(R"({"alphaMode":")") + mode + R"(","alphaCutoff":0.7})"); }
         GpuScene scene;
         NullTextureManager textures;
-        textures.createDefaultTextures();
         ECS ecs;
         loadGltf(path.string(), scene, textures, ecs);
         std::filesystem::remove(path);
@@ -200,7 +196,6 @@ TEST_CASE("glTF implicit default material does not reuse a preceding explicit ma
     { std::ofstream out(path); out << model; }
     GpuScene scene;
     NullTextureManager textures;
-    textures.createDefaultTextures();
     ECS ecs;
     loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
@@ -223,7 +218,6 @@ TEST_CASE("glTF texture reuse keeps sRGB and linear interpretations distinct") {
     { std::ofstream out(path); out << model; }
     GpuScene scene;
     NullTextureManager textures;
-    textures.createDefaultTextures();
     ECS ecs;
     loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
@@ -248,7 +242,6 @@ bool loadModelJson(const nlohmann::json& model, GpuScene& scene, const char* nam
     const auto path = std::filesystem::temp_directory_path() / name;
     { std::ofstream out(path); out << model; }
     NullTextureManager textures;
-    textures.createDefaultTextures();
     ECS ecs;
     const std::string refusal = refusalOf(path, scene, textures, ecs);
     std::filesystem::remove(path);
@@ -393,7 +386,6 @@ TEST_CASE("glTF loader: a required extension not understood by this loader (KHR_
         { std::ofstream out(path); out << model; }
         GpuScene scene;
         NullTextureManager textures;
-        textures.createDefaultTextures();
         ECS ecs;
         CHECK(refusalOf(path, scene, textures, ecs).find("KHR_texture_basisu (not understood by this loader)") != std::string::npos);
         std::filesystem::remove(path);
@@ -446,7 +438,6 @@ TEST_CASE("glTF loader: a texture index out of range is no texture, with a warni
     model["images"]   = nlohmann::json::array({nlohmann::json{{"uri", kTinyPng}}});
     GpuScene scene;
     NullTextureManager textures;
-    textures.createDefaultTextures();
     const auto path = std::filesystem::temp_directory_path() / "phosphor_f15_oob_texture.gltf";
     { std::ofstream out(path); out << model; }
     ECS ecs;
@@ -474,7 +465,6 @@ TEST_CASE("glTF loader: each material is parsed once, however many primitives us
     { std::ofstream out(path); out << model; }
     GpuScene scene;
     NullTextureManager textures;
-    textures.createDefaultTextures();
     ECS ecs;
     loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
@@ -541,7 +531,6 @@ TEST_CASE("rf.12.png16: a 16-bit image is rounded to 8 bits, an 8-bit one is pas
     { std::ofstream out(dir / "model.gltf"); out << model; }
     GpuScene scene;
     NullTextureManager textures;
-    textures.createDefaultTextures();
     ECS ecs;
     loadGltf((dir / "model.gltf").string(), scene, textures, ecs);
     std::filesystem::remove_all(dir);
@@ -567,7 +556,6 @@ TEST_CASE("rf.12.missing_texture_per_slot: a missing image leaves every slot on 
     { std::ofstream out(path); out << model; }
     GpuScene scene;
     NullTextureManager textures;
-    textures.createDefaultTextures();
     ECS ecs;
     loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
@@ -626,7 +614,6 @@ const std::string kLoaded = "loaded", kMissing = "missing";
 std::string uriOutcome(const fs::path& model, bool image) {
     GpuScene scene;
     NullTextureManager textures;
-    textures.createDefaultTextures();
     ECS ecs;
     const std::string refusal = refusalOf(model, scene, textures, ecs);
     if (refusal.find("File not found") != std::string::npos) return kMissing; // tinygltf's words for a buffer
@@ -705,7 +692,6 @@ TEST_CASE("rf.12.error_reason: a missing default scene is named and leaves the s
     { std::ofstream out(path); out << model; }
     GpuScene scene;
     NullTextureManager textures;
-    textures.createDefaultTextures();
     ECS ecs;
     CHECK(refusalOf(path, scene, textures, ecs).find(expected) != std::string::npos);
     std::filesystem::remove(path);
@@ -901,7 +887,6 @@ TEST_CASE("rf.19.gltf-refuses-file") {
     cook.maxTriangles = 1;
     scene.setMeshletOptions(cook, MESHLET_MAX_PER_MESH);
     NullTextureManager textures;
-    textures.createDefaultTextures();
     ECS ecs;
     const EntityID earlier = ecs.createEntity();
     const std::string refusal = refusalOf(path, scene, textures, ecs);
@@ -942,7 +927,6 @@ TEST_CASE("rf.sc08.entities: a load returns the entities of its file, in the ord
     { std::ofstream(path) << quad.model; }
     GpuScene scene;
     NullTextureManager textures;
-    textures.createDefaultTextures();
     ECS ecs;
     ecs.createEntity();
     const std::vector<EntityID> entities = loadGltf(path.string(), scene, textures, ecs);
@@ -1031,7 +1015,6 @@ TEST_CASE("rf.sc02.index_out_of_range: a mesh or a material that does not exist 
         { std::ofstream(path) << quad.model; }
         GpuScene scene;
         NullTextureManager textures;
-        textures.createDefaultTextures();
         ECS ecs;
         CHECK(refusalOf(path, scene, textures, ecs) == "");
         std::filesystem::remove(path);
@@ -1107,7 +1090,6 @@ TEST_CASE("rf.sc15.node_transform: translation * rotation * scale, an absent par
     { std::ofstream(path) << quad.model; }
     GpuScene scene;
     NullTextureManager textures;
-    textures.createDefaultTextures();
     ECS ecs;
     const std::vector<EntityID> entities = loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);
@@ -1126,7 +1108,6 @@ TEST_CASE("rf.11.node_cycle") {
     { std::ofstream out(path); out << quad.model; }
     GpuScene scene;
     NullTextureManager textures;
-    textures.createDefaultTextures();
     ECS ecs;
     loadGltf(path.string(), scene, textures, ecs);
     std::filesystem::remove(path);

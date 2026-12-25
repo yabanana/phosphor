@@ -23,10 +23,8 @@ private:
 };
 } // namespace
 
-TEST_CASE("default textures are created once") {
-    NullTextureManager tm;
-    tm.createDefaultTextures();
-    tm.createDefaultTextures();
+TEST_CASE("a new texture manager holds the default textures") {
+    const NullTextureManager tm;
     CHECK(tm.textureCount() == 4);
     CHECK(tm.getDefaultWhite() != tm.getDefaultNormal());
     CHECK(tm.uploads[tm.getDefaultNormal()].rgba == std::vector<u8>{128, 128, 255, 255});
@@ -56,7 +54,7 @@ TEST_CASE("invalid input is no texture") {
     NullTextureManager tm;
     CHECK(tm.loadTextureFromMemory(nullptr, 1, 1, 4) == INVALID_TEXTURE_INDEX);
     CHECK(tm.loadTexture("/nonexistent/texture.png") == INVALID_TEXTURE_INDEX);
-    CHECK(tm.textureCount() == 0);
+    CHECK(tm.textureCount() == 4); // the defaults
 }
 
 TEST_CASE("a texture the backend cannot create is not cached") {
@@ -79,7 +77,6 @@ TEST_CASE("rf.12.path_colour_space: one path loaded as colour and as data is two
     CHECK(tm.loadTexture(path.string(), true) == colour);
     CHECK(tm.loadTexture(path.string(), false) == data);
     std::filesystem::remove(path);
-    REQUIRE(tm.textureCount() == 2);
     CHECK(tm.uploads[colour].sRGB);
     CHECK_FALSE(tm.uploads[data].sRGB);
 }

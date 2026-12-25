@@ -12,7 +12,6 @@ Trs tallBoxPose(float angle) {
 } // namespace
 
 void CornellBox::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
-    textures.createDefaultTextures();
     const MeshHandle plane = addMesh(gpuScene, ProceduralMeshes::generatePlane(5.0f, 5.0f, 1, 1));
     const MeshHandle cube  = addMesh(gpuScene, ProceduralMeshes::generateCube(1.0f));
 

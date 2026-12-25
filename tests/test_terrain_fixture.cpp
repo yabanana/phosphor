@@ -20,6 +20,8 @@ using namespace phosphor;
 namespace {
 class DiscardTextures final : public TextureManager {
 public:
+    DiscardTextures() { createDefaultTextures(); }
+
     [[nodiscard]] u32 textureCount() const override { return count_; }
 
 protected:

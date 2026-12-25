@@ -626,7 +626,6 @@ void DecalValidation::createDecals(ECS& ecs) {
 
 void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
     scene_ = &scene;
-    textures.createDefaultTextures(); // idempotent; the materials reference none of them
     if (spec_.decalTextures == DecalTextureSet::Procedural) { // F16 ticket 39: T1 then T2 (consecutive bindless indices)
         const std::vector<u8> base = baseColourTexture();
         const std::vector<u8> orm = ormTexture();

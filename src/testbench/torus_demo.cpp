@@ -8,7 +8,6 @@ const glm::vec3 TorusPosition{0.0f, 1.5f, 0.0f};
 } // namespace
 
 void TorusDemo::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
-    textures.createDefaultTextures();
     const MeshHandle torus = addMesh(gpuScene, ProceduralMeshes::generateTorus(1.5f, 0.5f, 64, 32));
     const MaterialComponent gold = withDefaultTextures(
         textures, {.baseColorFactor = {1.0f, 0.766f, 0.336f, 1.0f}, .metallicFactor = 1.0f, .roughnessFactor = 0.3f});

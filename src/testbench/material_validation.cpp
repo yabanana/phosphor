@@ -861,7 +861,6 @@ glm::vec3 MaterialValidation::sphereCenter(const MaterialScenarioSpec& s, u32 co
 }
 
 void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    textures.createDefaultTextures(); // idempotent; materials reference none of them
     const auto& s = spec(scenario_);
     // The anisotropy grids use combed spheres (one mesh per tangent handedness: -1 the engine's UV sphere convention).
     auto carrier = [&](float handedness) {

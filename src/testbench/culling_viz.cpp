@@ -173,7 +173,6 @@ bool CullingViz::scriptedCamera(double t, glm::vec3& position, glm::vec3& target
 }
 
 void CullingViz::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
-    textures.createDefaultTextures();
     if (script_) setupScript(ecs, gpuScene);
     else         setupCity(ecs, gpuScene, textures);
     spawn(ecs, Trs{.position = glm::vec3(0.0f, 50.0f, 0.0f)}.matrix(),

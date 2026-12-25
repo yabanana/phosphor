@@ -71,7 +71,6 @@ struct Loaded {
 void load(Loaded& l, const std::string& json, const char* name) {
     const auto path = std::filesystem::temp_directory_path() / name;
     { std::ofstream(path) << json; }
-    l.textures.createDefaultTextures();
     loadGltf(path.string(), l.scene, l.textures, l.ecs);
     std::filesystem::remove(path);
 }

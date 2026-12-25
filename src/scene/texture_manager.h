@@ -11,8 +11,9 @@ namespace phosphor {
 // TextureManager -- API-agnostic front end for bindless textures.
 //
 // Decoding, RGBA expansion, path de-duplication and the default textures live
-// here; a graphics backend derives from it and implements createTexture(),
-// which uploads tightly packed RGBA8 pixels and returns the bindless index.
+// here; a graphics backend derives from it, implements createTexture(), which
+// uploads tightly packed RGBA8 pixels and returns the bindless index, and ends
+// its constructor with createDefaultTextures().
 // ---------------------------------------------------------------------------
 
 class TextureManager {
@@ -31,13 +32,8 @@ public:
     /// Returns INVALID_TEXTURE_INDEX on failure.
     u32 loadTextureFromMemory(const u8* data, u32 width, u32 height, u32 components, bool sRGB = true);
 
-    /// Create the four default 1x1 textures used as fallbacks (idempotent).
-    ///   - white:  (255, 255, 255, 255) for base color / occlusion
-    ///   - normal: (128, 128, 255, 255) for a flat tangent-space normal
-    ///   - black:  (0, 0, 0, 255) for emissive
-    ///   - MR:     (255, 255, 255, 255) so the metallic/roughness factors pass through
-    void createDefaultTextures();
-
+    // The default 1x1 textures: white, a flat tangent-space normal, black, and
+    // MR, white too, so the metallic/roughness factors pass through.
     u32 getDefaultWhite()  const { return defaultWhite_; }
     u32 getDefaultNormal() const { return defaultNormal_; }
     u32 getDefaultBlack()  const { return defaultBlack_; }
@@ -49,13 +45,15 @@ public:
 protected:
     TextureManager() = default;
 
+    /// Not in this constructor: createTexture() is the backend's.
+    void createDefaultTextures();
+
     /// Upload width * height RGBA8 pixels; return the bindless index, or
     /// INVALID_TEXTURE_INDEX on failure.
     virtual u32 createTexture(const u8* rgba, u32 width, u32 height, bool sRGB) = 0;
 
 private:
     std::unordered_map<std::string, u32> loadedPaths_[2]; // one per colour space: [sRGB]
-    bool defaultsCreated_ = false;
     u32 defaultWhite_  = 0;
     u32 defaultNormal_ = 0;
     u32 defaultBlack_  = 0;
