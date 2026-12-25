@@ -25,12 +25,12 @@ struct TransientAliasResult {
     bool passed        = false;
 };
 
-/// F1.1: place two buffers and two textures at the same offsets of a
+/// Place two buffers and two textures at the same offsets of a
 /// TransientHeap, write/read A, alias barrier, write/read B, and check both
 /// read-backs.  Must run between frames.
 TransientAliasResult runTransientAliasTest(MetalContext& context);
 
-/// F1.6: create and destroy `cycles` mixed GPU resources through GpuMemory
+/// Create and destroy `cycles` mixed GPU resources through GpuMemory
 /// (private buffers and textures in placement heaps, shared buffers
 /// standalone), at most 64 alive at once, deterministic sizes.  Passes when,
 /// after releasing everything and trimming every empty heap, device memory

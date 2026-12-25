@@ -15,7 +15,7 @@ struct TimingPlan;
 }
 
 // ---------------------------------------------------------------------------
-// PassTimings (F4.1) -- per-unit GPU times from resolved timestamps.
+// PassTimings -- per-unit GPU times from resolved timestamps.
 //
 // One "unit" is a timed interval of rg::TimingPlan (a render group, or one
 // compute pass).  The executor resolves the timestamps of a completed frame
@@ -80,7 +80,7 @@ public:
     /// Per-unit summaries of the measured frames (TimingSummary nearest rank,
     /// invalid samples skipped) plus the per-frame sum.
     void summarize(std::vector<PassReport>& out, TimingSummary& sum, TimingSummary& span) const;
-    /// F14.2: the measured frames as CSV, one row per frame in measurement
+    /// The measured frames as CSV, one row per frame in measurement
     /// order: "frame,span_ms,sum_ms" then one column per unit (header = unit
     /// names, quoted); an invalid sample is an empty field.
     [[nodiscard]] std::string framesCsv() const;

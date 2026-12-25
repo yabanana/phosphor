@@ -55,7 +55,7 @@ void GpuTimestamps::configure(const rg::TimingPlan& plan) {
                  stride_);
     }
     ticks_.resize(stride_);
-    startQuery_.resize(unitCount());
+    startQuery_.assign(unitCount(), unitCount()); // the first commit start: a frame that was never encoded has none, so no times
     startTicks_.resize(unitCount());
     ms_.resize(unitCount());
     valid_ = std::make_unique<bool[]>(unitCount());
