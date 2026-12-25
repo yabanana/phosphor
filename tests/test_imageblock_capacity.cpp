@@ -275,10 +275,7 @@ TEST_CASE("f16 07: an explicit imageblock group keeps its sample length with tra
         b.setSideEffect();
     }, nullptr);
     EstimatedSizer sizer;
-    CompileOptions options;
-    options.sizer = &sizer;
-    options.alias = true;
-    const CompiledGraph c = compile(g, options);
+    const CompiledGraph c = compile(g, {}, &sizer);
     REQUIRE(c.ok);
     REQUIRE(c.renderGroups.size() == 2);
     CHECK(c.renderGroups[0].imageblockBytes == 48);

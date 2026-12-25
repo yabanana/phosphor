@@ -59,6 +59,7 @@
 #include "renderer/material_class_export.h"
 #include "renderer/transform_math.h"
 #include "rendergraph/graph_dump.h"
+#include "rendergraph/graph_lint.h"
 #include "rendergraph/optimizer/plan.h"
 #include "rendergraph/pass_context.h"
 #include "scene/camera.h"
@@ -2288,32 +2289,29 @@ void Engine::buildFrameGraph(u32 width, u32 height) {
         }
     }
     declareFrameGraph(width, height);
-    std::vector<u32> plannedOrder;
+    CompileOptions compileOptions;
     if (plan) {
         std::string error;
-        plannedOrder = planOrder(frameGraph_, *plan, &error);
-        if (plannedOrder.empty()) {
+        if (std::optional<std::vector<u32>> order = planOrder(frameGraph_, *plan, &error)) {
+            compileOptions.order = std::move(*order);
+            graphReport_.plan    = "applied";
+        } else {
             // Rejected (key or names): rebuild with the default choices, greedy.
             LOG_WARN("Graph plan rejected: %s: greedy", error.c_str());
             graphReport_.plan = "rejected: " + error;
             plan = nullptr;
             scenario_->resetBuildChoices();
             declareFrameGraph(width, height);
-        } else {
-            graphReport_.plan = "applied";
         }
     }
 
     // F4.1 attribution mode: every raster pass in its own render pass.
-    CompileOptions compileOptions;
     compileOptions.fuseRasterPasses = !options_.gpuTimingUnfused;
-    compileOptions.alias            = !options_.graphNoAlias;
     if (options_.graphOpt != GraphOptMode::Off) {
         compileOptions.aliasPolicy   = plan ? plan->aliasPolicy : AliasPolicy::Coloring;
         compileOptions.barrierPolicy = plan ? plan->barrierPolicy : BarrierPolicy::Minimal;
-        compileOptions.lint          = LintMode::Warn;
     }
-    if (plan) compileOptions.order = plannedOrder;
+    if (options_.graphNoAlias) compileOptions.aliasPolicy = AliasPolicy::None;
     graphReport_.alias    = aliasPolicyName(compileOptions.aliasPolicy);
     graphReport_.barriers = barrierPolicyName(compileOptions.barrierPolicy);
     // OPT-1 spike / debugging: an execution order given by pass names
@@ -2324,17 +2322,6 @@ void Engine::buildFrameGraph(u32 width, u32 height) {
         const auto it = std::find_if(passes.begin(), passes.end(), [&](const PassNode& p) { return p.name == name; });
         if (it == passes.end()) throw std::runtime_error("--graph-order: no pass named '" + name + "'");
         compileOptions.order.push_back(static_cast<u32>(it - passes.begin()));
-    }
-    if (!compileOptions.order.empty()) {
-        // Passes the list does not name (the engine's UI and capture passes)
-        // follow in declaration order.
-        const CompiledGraph live = compileOrder(frameGraph_);
-        for (u32 p = 0; p < frameGraph_.passes().size(); ++p) {
-            if (!live.culled(p) &&
-                std::find(compileOptions.order.begin(), compileOptions.order.end(), p) == compileOptions.order.end()) {
-                compileOptions.order.push_back(p);
-            }
-        }
     }
     if (!graphExecutor_->compile(frameGraph_, compileOptions)) {
         throw std::runtime_error("Failed to compile the frame graph");
@@ -2358,7 +2345,9 @@ void Engine::buildFrameGraph(u32 width, u32 height) {
         graphReport_.heapBytes          = c.aliasing.heapSize;
         graphReport_.heapUnaliasedBytes = c.aliasing.unaliasedSize;
         graphReport_.maxLiveBytes       = c.aliasing.maxLiveSize;
-        for (const std::string& f : c.lint) LOG_INFO("Render graph lint: %s", f.c_str());
+        if (options_.graphOpt != GraphOptMode::Off) {
+            for (const LintFinding& f : lintGraph(frameGraph_, c)) LOG_INFO("Render graph lint: %s", f.message.c_str());
+        }
         LOG_INFO("Render graph mode %s (plan %s, alias %s, barriers %s): heap %.2f MiB, max live %.2f MiB, %u barriers",
                  graphReport_.mode.c_str(), graphReport_.plan.c_str(), graphReport_.alias.c_str(),
                  graphReport_.barriers.c_str(), static_cast<double>(graphReport_.heapBytes) / (1 << 20),

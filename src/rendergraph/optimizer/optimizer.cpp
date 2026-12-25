@@ -389,12 +389,11 @@ Evaluation evaluateOrder(const RenderGraph& graph, const std::vector<u32>& order
                          BarrierPolicy barriers, const GraphCostParams& params) {
     static const EstimatedSizer sizer;
     CompileOptions opt;
-    opt.sizer         = &sizer;
     opt.order         = order;
     opt.aliasPolicy   = alias;
     opt.barrierPolicy = barriers;
     Evaluation e;
-    e.compiled = compile(graph, opt);
+    e.compiled = compile(graph, opt, &sizer);
     e.ok       = e.compiled.ok;
     if (e.ok) e.cost = evaluateGraph(graph, e.compiled, params);
     return e;

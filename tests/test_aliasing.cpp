@@ -23,6 +23,12 @@ struct FakeSizer final : ResourceSizer {
     SizeAlign bufferSize(u32, const BufferDesc& d) const override { return {roundUp(d.size, bufAlign), bufAlign}; }
 };
 
+CompiledGraph placed(const RenderGraph& g, const ResourceSizer& sizer, AliasPolicy policy = AliasPolicy::Greedy) {
+    CompiledGraph c = compile(g, {.aliasPolicy = policy}, &sizer);
+    REQUIRE(c.ok);
+    return c;
+}
+
 const Placement* find(const AliasingPlan& plan, u32 resource) {
     for (const Placement& p : plan.placements)
         if (p.resource == resource) return &p;
@@ -52,12 +58,10 @@ TEST_CASE("aliasing: disjoint lifetimes share offset 0") {
     consume(g, "readA", a);
     BufferRef b = produce(g, "B", 8000);
     consume(g, "readB", b);
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
-    REQUIRE_FALSE(c.lifetimes[a.resource].overlaps(c.lifetimes[b.resource]));
-
     FakeSizer sizer;
-    AliasingPlan plan = planAliasing(g, c, sizer);
+    const CompiledGraph c = placed(g, sizer);
+    const AliasingPlan& plan = c.aliasing;
+    REQUIRE_FALSE(c.lifetimes[a.resource].overlaps(c.lifetimes[b.resource]));
     REQUIRE(plan.placements.size() == 2);
     const Placement* pa = find(plan, a.resource);
     const Placement* pb = find(plan, b.resource);
@@ -80,10 +84,9 @@ TEST_CASE("aliasing: overlapping lifetimes do not intersect") {
         p.read(b, Usage::ShaderRead, StageDispatch);
         p.setSideEffect();
     }, nullptr);
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
     FakeSizer sizer;
-    AliasingPlan plan = planAliasing(g, c, sizer);
+    const CompiledGraph c = placed(g, sizer);
+    const AliasingPlan& plan = c.aliasing;
     REQUIRE(plan.placements.size() == 2);
     CHECK_FALSE(rangesIntersect(plan.placements[0], plan.placements[1]));
     CHECK_FALSE(plan.placements[0].aliased);
@@ -95,21 +98,21 @@ TEST_CASE("aliasing: imported, memoryless and unused resources are not placed") 
     RenderGraph g;
     BufferRef imp = g.importBuffer("imp", {4096}, ImportContentsDefined | ImportOutput);
     BufferRef a = produce(g, "A", 4096);
-    BufferRef m = produce(g, "M", 4096);
+    TextureRef m;
+    g.addPass("M", PassType::Raster, [&](PassBuilder& p) {
+        m = p.writeColor(p.createTexture("M", {Format::RGBA8Unorm, 64, 64}), 0, LoadIntent::Clear);
+        p.setSideEffect();
+    }, nullptr);
     // Culled chain: nobody consumes it.
     BufferRef dead = produce(g, "dead", 4096);
     g.addPass("use", PassType::Compute, [&](PassBuilder& p) {
         p.read(a, Usage::ShaderRead, StageDispatch);
-        p.read(m, Usage::ShaderRead, StageDispatch);
         p.write(imp, Usage::ShaderWrite, StageDispatch);
     }, nullptr);
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
-    c.memoryless.assign(g.resources().size(), false);
-    c.memoryless[m.resource] = true;
-
     FakeSizer sizer;
-    AliasingPlan plan = planAliasing(g, c, sizer);
+    const CompiledGraph c = placed(g, sizer);
+    const AliasingPlan& plan = c.aliasing;
+    REQUIRE(c.memoryless[m.resource]);
     REQUIRE(plan.placements.size() == 1);
     CHECK(plan.placements[0].resource == a.resource);
     CHECK_FALSE(find(plan, imp.resource));
@@ -119,9 +122,9 @@ TEST_CASE("aliasing: imported, memoryless and unused resources are not placed") 
 
 TEST_CASE("aliasing: empty graph gives an empty plan") {
     RenderGraph g;
-    CompiledGraph c = compileOrder(g);
     FakeSizer sizer;
-    AliasingPlan plan = planAliasing(g, c, sizer);
+    const CompiledGraph c = placed(g, sizer);
+    const AliasingPlan& plan = c.aliasing;
     CHECK(plan.placements.empty());
     CHECK(plan.heapSize == 0);
     CHECK(plan.unaliasedSize == 0);
@@ -145,9 +148,8 @@ TEST_CASE("aliasing: mixed alignments are respected") {
         p.read(tail, Usage::ShaderRead, StageDispatch);
         p.setSideEffect();
     }, nullptr);
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
-    AliasingPlan plan = planAliasing(g, c, sizer);
+    const CompiledGraph c = placed(g, sizer);
+    const AliasingPlan& plan = c.aliasing;
     REQUIRE(plan.placements.size() == 3);
     CHECK(find(plan, tex.resource)->offset % 65536 == 0);
     CHECK(find(plan, small.resource)->offset % 4096 == 0);
@@ -158,16 +160,14 @@ TEST_CASE("aliasing: mixed alignments are respected") {
     CHECK(plan.heapSize <= plan.unaliasedSize);
 }
 
-TEST_CASE("aliasing: alias=false lays resources back to back without aliased flags") {
+TEST_CASE("aliasing: AliasPolicy::None lays resources back to back without aliased flags") {
     RenderGraph g;
     BufferRef a = produce(g, "A", 10000);
     consume(g, "readA", a);
     BufferRef b = produce(g, "B", 8000);
     consume(g, "readB", b);
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
     FakeSizer sizer;
-    AliasingPlan plan = planAliasing(g, c, sizer, false);
+    const AliasingPlan plan = placed(g, sizer, AliasPolicy::None).aliasing;
     REQUIRE(plan.placements.size() == 2);
     CHECK(plan.heapSize == plan.unaliasedSize);
     CHECK(plan.placements[0].offset == 0);
@@ -183,10 +183,9 @@ TEST_CASE("aliasing: async compute resources share memory with nothing") {
     consume(g, "readB", b);
     BufferRef d = produce(g, "D", 4096);
     consume(g, "readD", d);
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
     FakeSizer sizer;
-    AliasingPlan plan = planAliasing(g, c, sizer);
+    const CompiledGraph c = placed(g, sizer);
+    const AliasingPlan& plan = c.aliasing;
     REQUIRE(plan.placements.size() == 3);
     const Placement* pa = find(plan, a.resource);
     REQUIRE(pa);
@@ -204,11 +203,9 @@ TEST_CASE("aliasing: deterministic") {
         BufferRef r = produce(g, "R", 4096 * (1 + i % 3));
         consume(g, "C", r);
     }
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
     FakeSizer sizer;
-    AliasingPlan p1 = planAliasing(g, c, sizer);
-    AliasingPlan p2 = planAliasing(g, c, sizer);
+    const AliasingPlan p1 = placed(g, sizer).aliasing;
+    const AliasingPlan p2 = placed(g, sizer).aliasing;
     REQUIRE(p1.placements.size() == p2.placements.size());
     for (size_t i = 0; i < p1.placements.size(); ++i) {
         CHECK(p1.placements[i].resource == p2.placements[i].resource);
@@ -259,13 +256,11 @@ TEST_CASE("aliasing: randomized graphs keep the placement invariants") {
                           b.setSideEffect();
                       }, nullptr);
         }
-        CompiledGraph c = compileOrder(g);
-        REQUIRE(c.ok);
-
         FakeSizer sizer;
         sizer.bufAlign = aligns[rnd(0, 3)];
         sizer.texAlign = aligns[rnd(0, 3)];
-        AliasingPlan plan = planAliasing(g, c, sizer);
+        const CompiledGraph c = placed(g, sizer);
+        const AliasingPlan& plan = c.aliasing;
 
         // Lifetimes as widened by the async rule.
         std::vector<Lifetime> life = c.lifetimes;
@@ -404,10 +399,6 @@ bool neverMixesClasses(const RenderGraph& g, const CompiledGraph& c, const Alias
     return true;
 }
 
-AliasingPlan planWith(const RenderGraph& g, const CompiledGraph& c, const ResourceSizer& s, AliasPolicy p) {
-    return planAliasing(g, c, s, true, p);
-}
-
 } // namespace
 
 TEST_CASE("coloring: Greedy above the lower bound, Coloring reaches it") {
@@ -416,12 +407,12 @@ TEST_CASE("coloring: Greedy above the lower bound, Coloring reaches it") {
                                       {4, 4, 3 * 4096}, {5, 5, 4 * 4096}};
     RenderGraph g;
     const auto refs = buildIntervals(g, iv);
-    CompiledGraph c = compileOrder(g);
+    const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
     for (u32 i = 0; i < iv.size(); ++i) REQUIRE(c.lifetimes[refs[i].resource].first == iv[i].first);
     FakeSizer sizer;
-    const AliasingPlan greedy   = planWith(g, c, sizer, AliasPolicy::Greedy);
-    const AliasingPlan coloring = planWith(g, c, sizer, AliasPolicy::Coloring);
+    const AliasingPlan greedy   = placed(g, sizer, AliasPolicy::Greedy).aliasing;
+    const AliasingPlan coloring = placed(g, sizer, AliasPolicy::Coloring).aliasing;
     CHECK(greedy.maxLiveSize == 12 * 4096);
     CHECK(greedy.heapSize > greedy.maxLiveSize);
     CHECK(coloring.heapSize == coloring.maxLiveSize);
@@ -435,11 +426,11 @@ TEST_CASE("coloring: a tie keeps Greedy's layout") {
     consume(g, "readA", a);
     BufferRef b = produce(g, "B", 8000);
     consume(g, "readB", b);
-    CompiledGraph c = compileOrder(g);
+    const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
     FakeSizer sizer;
-    const AliasingPlan greedy   = planWith(g, c, sizer, AliasPolicy::Greedy);
-    const AliasingPlan coloring = planWith(g, c, sizer, AliasPolicy::Coloring);
+    const AliasingPlan greedy   = placed(g, sizer, AliasPolicy::Greedy).aliasing;
+    const AliasingPlan coloring = placed(g, sizer, AliasPolicy::Coloring).aliasing;
     REQUIRE(greedy.placements.size() == coloring.placements.size());
     for (size_t i = 0; i < greedy.placements.size(); ++i) {
         CHECK(greedy.placements[i].offset == coloring.placements[i].offset);
@@ -465,13 +456,13 @@ TEST_CASE("coloring: random interval sets never exceed Greedy, plans are valid")
         }
         RenderGraph g;
         buildIntervals(g, iv);
-        CompiledGraph c = compileOrder(g);
+        const CompiledGraph c = compile(g);
         REQUIRE(c.ok);
         FakeSizer sizer;
         sizer.bufAlign = aligns[rnd(0, 3)];
-        const AliasingPlan greedy   = planWith(g, c, sizer, AliasPolicy::Greedy);
-        const AliasingPlan coloring = planWith(g, c, sizer, AliasPolicy::Coloring);
-        const AliasingPlan staged   = planWith(g, c, sizer, AliasPolicy::ColoringStageClass);
+        const AliasingPlan greedy   = placed(g, sizer, AliasPolicy::Greedy).aliasing;
+        const AliasingPlan coloring = placed(g, sizer, AliasPolicy::Coloring).aliasing;
+        const AliasingPlan staged   = placed(g, sizer, AliasPolicy::ColoringStageClass).aliasing;
         CHECK(coloring.heapSize <= greedy.heapSize);
         CHECK(coloring.heapSize >= coloring.maxLiveSize);
         CHECK(staged.heapSize >= staged.maxLiveSize);
@@ -481,7 +472,12 @@ TEST_CASE("coloring: random interval sets never exceed Greedy, plans are valid")
         CHECK(planIsValid(g, c, coloring, sizer));
         CHECK(planIsValid(g, c, staged, sizer));
         CHECK(neverMixesClasses(g, c, staged));
-        const AliasingPlan again = planWith(g, c, sizer, AliasPolicy::Coloring);
+        const AliasingPlan none = placed(g, sizer, AliasPolicy::None).aliasing;
+        CHECK(none.heapSize == none.unaliasedSize);
+        CHECK(none.maxLiveSize == greedy.maxLiveSize);
+        CHECK(planIsValid(g, c, none, sizer));
+        CHECK(std::ranges::none_of(none.placements, &Placement::aliased));
+        const AliasingPlan again = placed(g, sizer, AliasPolicy::Coloring).aliasing;
         CHECK(again.heapSize == coloring.heapSize); // deterministic
         if (coloring.heapSize < greedy.heapSize) ++strictlySmaller;
         if (coloring.heapSize == coloring.maxLiveSize) ++reachedBound;
@@ -496,11 +492,11 @@ TEST_CASE("coloring: stage class policy never mixes classes") {
     const std::vector<Interval> iv = {{0, 1, 8192, true}, {2, 3, 8192, false}, {4, 5, 8192, true}};
     RenderGraph g;
     const auto refs = buildIntervals(g, iv);
-    CompiledGraph c = compileOrder(g);
+    const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
     FakeSizer sizer;
-    const AliasingPlan coloring = planWith(g, c, sizer, AliasPolicy::Coloring);
-    const AliasingPlan staged   = planWith(g, c, sizer, AliasPolicy::ColoringStageClass);
+    const AliasingPlan coloring = placed(g, sizer, AliasPolicy::Coloring).aliasing;
+    const AliasingPlan staged   = placed(g, sizer, AliasPolicy::ColoringStageClass).aliasing;
     CHECK(coloring.heapSize == 8192);
     CHECK(staged.heapSize == 16384);
     CHECK(staged.heapSize >= staged.maxLiveSize);
@@ -520,10 +516,10 @@ TEST_CASE("coloring: async resources stay alive all frame, alignment honoured") 
     consume(g, "readB", b);
     BufferRef d = produce(g, "D", 20000);
     consume(g, "readD", d);
-    CompiledGraph c = compileOrder(g);
+    const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
     for (const AliasPolicy p : {AliasPolicy::Coloring, AliasPolicy::ColoringStageClass}) {
-        const AliasingPlan plan = planWith(g, c, sizer, p);
+        const AliasingPlan plan = placed(g, sizer, p).aliasing;
         REQUIRE(plan.placements.size() == 3);
         CHECK(planIsValid(g, c, plan, sizer));
         const Placement* pa = find(plan, a.resource);
@@ -537,16 +533,16 @@ TEST_CASE("coloring: checker detects an overlapping placement (negative control)
     const std::vector<Interval> iv = {{0, 2, 4096}, {1, 3, 4096}, {3, 4, 4096}};
     RenderGraph g;
     buildIntervals(g, iv);
-    CompiledGraph c = compileOrder(g);
+    const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
     FakeSizer sizer;
-    AliasingPlan plan = planWith(g, c, sizer, AliasPolicy::Coloring);
+    AliasingPlan plan = placed(g, sizer, AliasPolicy::Coloring).aliasing;
     REQUIRE(planIsValid(g, c, plan, sizer));
     // Resources 0 and 1 are alive together: put 1 on top of 0.
     plan.placements[1].offset = plan.placements[0].offset;
     CHECK_FALSE(planIsValid(g, c, plan, sizer));
     // A misaligned offset is caught too.
-    plan = planWith(g, c, sizer, AliasPolicy::Coloring);
+    plan = placed(g, sizer, AliasPolicy::Coloring).aliasing;
     plan.placements[2].offset += 1;
     CHECK_FALSE(planIsValid(g, c, plan, sizer));
 }
@@ -567,11 +563,7 @@ TEST_CASE("coloring: scenario graphs, 1-3 views") {
             u64 heap[3] = {}, maxLive = 0;
             const AliasPolicy policies[3] = {AliasPolicy::Greedy, AliasPolicy::Coloring, AliasPolicy::ColoringStageClass};
             for (int k = 0; k < 3; ++k) {
-                CompileOptions options;
-                options.sizer       = &sizer;
-                options.aliasPolicy = policies[k];
-                CompiledGraph c = compile(g, options);
-                REQUIRE(c.ok);
+                const CompiledGraph c = placed(g, sizer, policies[k]);
                 CHECK(planIsValid(g, c, c.aliasing, sizer));
                 if (k == 2) CHECK(neverMixesClasses(g, c, c.aliasing));
                 heap[k] = c.aliasing.heapSize;

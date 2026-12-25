@@ -126,15 +126,12 @@ TEST_CASE("graph plan: order applies only to the graph it was made for") {
                           [](const std::string& n) { return n == "GI probe update" || n == "Particle simulation"; });
     plan.key = graphKey(g, plan.order);
     std::string error;
-    const std::vector<u32> order = planOrder(g, plan, &error);
-    REQUIRE_MESSAGE(!order.empty(), error);
-    CHECK(g.passes()[order.front()].name == "GI probe update");
-    CHECK(g.passes()[order.back()].name == "Present");
-
-    CompileOptions opt;
-    opt.order = order;
-    const CompiledGraph c = compile(g, opt);
+    const auto order = planOrder(g, plan, &error);
+    REQUIRE_MESSAGE(order, error);
+    const CompiledGraph c = compile(g, {.order = *order});
     REQUIRE(c.ok);
+    CHECK(g.passes()[c.order.front()].name == "GI probe update");
+    CHECK(g.passes()[c.order.back()].name == "Present");
     u32 memoryless = 0;
     for (const bool m : c.memoryless) memoryless += m ? 1 : 0;
     CHECK(memoryless == 3); // G-buffer + Lighting fused: albedo, normal, material
@@ -142,21 +139,20 @@ TEST_CASE("graph plan: order applies only to the graph it was made for") {
     // Negative controls: wrong key, unknown pass, duplicate pass.
     GraphPlan wrongKey = plan;
     wrongKey.key ^= 1;
-    CHECK(planOrder(g, wrongKey, &error).empty());
+    CHECK_FALSE(planOrder(g, wrongKey, &error));
     CHECK(error.find("key") != std::string::npos);
     GraphPlan unknown = plan;
     unknown.order.push_back("No such pass");
     unknown.key = 0;
-    CHECK(planOrder(g, unknown, &error).empty());
+    CHECK_FALSE(planOrder(g, unknown, &error));
     GraphPlan dup = plan;
     dup.order.push_back(dup.order.front());
-    CHECK(planOrder(g, dup, &error).empty());
+    CHECK_FALSE(planOrder(g, dup, &error));
 
     // An order that violates a dependency is rejected by the compiler.
-    std::vector<u32> bad = order;
+    std::vector<u32> bad = *order;
     std::reverse(bad.begin(), bad.end());
-    opt.order = bad;
-    CHECK_FALSE(compile(g, opt).ok);
+    CHECK_FALSE(compile(g, {.order = bad}).ok);
 }
 
 TEST_CASE("graph cost model: bytes, fixed costs and the frame") {
@@ -327,28 +323,27 @@ TEST_CASE("graph optimiser: matches exhaustive search on a small graph") {
     CHECK(planJ <= best + 1e-9);
 }
 
-TEST_CASE("graph plan: unplanned culled passes are left out of the order") {
-    // Post chain with the CoC rematerialised: "DoF CoC" has no output left
-    // and is culled; a plan that does not list it must still apply.
+TEST_CASE("graph plan: the live passes without a place in the order follow in declaration order") {
+    // Post chain with the CoC rematerialised: "DoF CoC" has no output left and is culled.
     RenderGraph g;
     ScenarioParams p;
     p.remat = {"CoC"};
     buildScenarioGraph(g, 2, p);
     const CompiledGraph c = compileOrder(g);
     REQUIRE(c.ok);
-    GraphPlan plan;
-    plan.family = "t";
-    plan.order  = names(g, c.order);
-    plan.key    = graphKey(g, plan.order);
-    std::string error;
-    const std::vector<u32> order = planOrder(g, plan, &error);
-    REQUIRE_MESSAGE(!order.empty(), error);
-    bool listsCulled = false;
-    for (const u32 q : order) listsCulled = listsCulled || c.culled(q);
-    CHECK_FALSE(listsCulled);
-    CompileOptions opt;
-    opt.order = order;
-    CHECK(compile(g, opt).ok);
+    REQUIRE(c.order.size() < g.passes().size());
+    for (size_t named = 1; named <= c.order.size(); ++named) {
+        const std::vector<u32> order(c.order.begin(), c.order.begin() + static_cast<std::ptrdiff_t>(named));
+        std::vector<u32> expected = order;
+        for (u32 q = 0; q < g.passes().size(); ++q) {
+            if (!c.culled(q) && std::ranges::find(order, q) == order.end()) expected.push_back(q);
+        }
+        const CompiledGraph planned = compile(g, {.order = order});
+        REQUIRE(planned.ok);
+        CHECK(planned.order == expected);
+    }
+    const auto culled = std::ranges::find_if(c.positionOfPass, [](u32 position) { return position == ~0u; });
+    CHECK_FALSE(compile(g, {.order = {static_cast<u32>(culled - c.positionOfPass.begin())}}).ok);
 }
 
 TEST_CASE("scenarios: a depth read only to rematerialise is not part of the value") {

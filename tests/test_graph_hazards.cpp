@@ -21,10 +21,9 @@ struct Sizer : ResourceSizer {
 
 constexpr TextureDesc kTexture{Format::RGBA8Unorm, 64, 64};
 
-CompiledGraph compileForOracle(const RenderGraph& g, CompileOptions options = {}) {
+CompiledGraph compileForOracle(const RenderGraph& g, const CompileOptions& options = {}) {
     static const Sizer sizer;
-    options.sizer = &sizer;
-    return compile(g, options);
+    return compile(g, options, &sizer);
 }
 
 std::array<FrameGraph, 3> threeFrames(const RenderGraph& g, const CompiledGraph& c) {

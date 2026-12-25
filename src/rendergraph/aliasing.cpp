@@ -29,7 +29,7 @@ struct Range {
 } // namespace
 
 AliasingPlan planAliasing(const RenderGraph& graph, const CompiledGraph& compiled, const ResourceSizer& sizer,
-                          bool alias, AliasPolicy policy) {
+                          AliasPolicy policy) {
     AliasingPlan plan;
     const auto& resources = graph.resources();
     const auto& passes    = graph.passes();
@@ -82,7 +82,7 @@ AliasingPlan planAliasing(const RenderGraph& graph, const CompiledGraph& compile
         candidates.push_back(c);
     }
 
-    // What alias=false produces: every resource back to back in index order.
+    // What AliasPolicy::None produces: every resource back to back in index order.
     u64 unaliased = 0;
     for (const Candidate& c : candidates) unaliased = alignUp(unaliased, c.align) + c.size;
     plan.unaliasedSize = unaliased;
@@ -149,7 +149,7 @@ AliasingPlan planAliasing(const RenderGraph& graph, const CompiledGraph& compile
     };
 
     Layout layout;
-    if (!alias) {
+    if (policy == AliasPolicy::None) {
         layout = backToBack();
     } else {
         // F2.2 Greedy: size descending (ties by resource index), first fit.
@@ -236,11 +236,9 @@ AliasingPlan planAliasing(const RenderGraph& graph, const CompiledGraph& compile
     std::vector<Placement>& placed = layout.placed;
     plan.heapSize = layout.heapEnd;
 
-    if (alias) {
-        for (size_t i = 0; i < placed.size(); ++i) {
-            for (size_t j = 0; j < placed.size(); ++j) {
-                if (i != j && rangesIntersect(placed[i], placed[j])) { placed[i].aliased = true; break; }
-            }
+    for (size_t i = 0; i < placed.size(); ++i) {
+        for (size_t j = 0; j < placed.size(); ++j) {
+            if (i != j && rangesIntersect(placed[i], placed[j])) { placed[i].aliased = true; break; }
         }
     }
 

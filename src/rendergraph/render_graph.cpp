@@ -1,7 +1,6 @@
 #include "rendergraph/render_graph.h"
 #include "rendergraph/aliasing.h"
 #include "rendergraph/barrier_plan.h"
-#include "rendergraph/graph_lint.h"
 #include "rendergraph/tbdr_passes.h"
 
 #include <algorithm>
@@ -518,9 +517,11 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
         ++liveCount;
         if (indegree[p] == 0) ready.push_back(p);
     }
+    const auto place = [&](u32 p) {
+        c.positionOfPass[p] = static_cast<u32>(c.order.size());
+        c.order.push_back(p);
+    };
     if (!forcedOrder.empty()) {
-        // OPT-1.1: an order chosen by a plan.  Accepted only if it is a
-        // topological order of exactly the live passes.
         for (const u32 p : forcedOrder) {
             if (p >= passCount || !live[p] || c.positionOfPass[p] != kNone) {
                 c.errors.push_back(p >= passCount ? "forced order: pass index out of range"
@@ -529,14 +530,10 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
                 c.order.clear();
                 return c;
             }
-            c.positionOfPass[p] = static_cast<u32>(c.order.size());
-            c.order.push_back(p);
+            place(p);
         }
-        if (c.order.size() != liveCount) {
-            c.errors.push_back("forced order: " + std::to_string(liveCount - c.order.size()) +
-                               " live pass(es) missing");
-            c.order.clear();
-            return c;
+        for (u32 p = 0; p < passCount; ++p) {
+            if (live[p] && c.positionOfPass[p] == kNone) place(p);
         }
         for (const Dependency& d : deps) {
             if (c.positionOfPass[d.from] > c.positionOfPass[d.to]) {
@@ -560,8 +557,7 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
         }
         const u32 p = *pick;
         ready.erase(pick);
-        c.positionOfPass[p] = static_cast<u32>(c.order.size());
-        c.order.push_back(p);
+        place(p);
         for (const u32 s : successors[p]) {
             if (--indegree[s] == 0) ready.push_back(s);
         }
@@ -594,7 +590,7 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
     return c;
 }
 
-CompiledGraph compile(const RenderGraph& graph, const CompileOptions& options) {
+CompiledGraph compile(const RenderGraph& graph, const CompileOptions& options, const ResourceSizer* sizer) {
     CompiledGraph c = compileOrder(graph, options.order);
     if (!c.ok) return c;
     buildRenderGroups(graph, c, options.fuseRasterPasses);
@@ -602,15 +598,8 @@ CompiledGraph compile(const RenderGraph& graph, const CompileOptions& options) {
     // which decide the scope of the barriers.
     buildQueueSyncs(graph, c);
     buildEncoders(graph, c);
-    if (options.sizer) c.aliasing = planAliasing(graph, c, *options.sizer, options.alias, options.aliasPolicy);
+    if (sizer) c.aliasing = planAliasing(graph, c, *sizer, options.aliasPolicy);
     buildBarrierPlan(graph, c, options.barrierPolicy);
-    if (options.lint != LintMode::Off) {
-        for (const LintFinding& f : lintGraph(graph, c)) {
-            c.lint.push_back(f.message);
-            if (options.lint == LintMode::Error && f.error) c.errors.push_back("lint: " + f.message);
-        }
-    }
-    c.ok = c.errors.empty();
     return c;
 }
 

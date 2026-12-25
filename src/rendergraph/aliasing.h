@@ -20,7 +20,7 @@ namespace phosphor::rg {
 //
 // `aliased` is set when the resource's memory range intersects the range of
 // another placed resource (whose lifetime therefore does not overlap).
-// With `alias` false every resource gets its own range (debug/comparison).
+// With AliasPolicy::None every resource gets its own range (debug/comparison).
 // ---------------------------------------------------------------------------
 
 // OPT-1.3: Coloring packs by interval colouring (several deterministic
@@ -29,8 +29,7 @@ namespace phosphor::rg {
 // with equal stage-class sets (raster / compute) share memory.  maxLiveSize
 // is filled by every policy.
 [[nodiscard]] AliasingPlan planAliasing(const RenderGraph& graph, const CompiledGraph& compiled,
-                                        const ResourceSizer& sizer, bool alias = true,
-                                        AliasPolicy policy = AliasPolicy::Greedy);
+                                        const ResourceSizer& sizer, AliasPolicy policy);
 
 /// True if two placements share at least one byte.
 [[nodiscard]] inline bool rangesIntersect(const Placement& a, const Placement& b) {

@@ -489,6 +489,7 @@ struct AliasingPlan {
 
 // OPT-1.3: how transients are packed into the transient heap.
 enum class AliasPolicy : u8 {
+    None,     // every resource has its own memory
     Greedy,   // F2.2: size-descending first fit (the end-of-F4 behaviour)
     Coloring, // OPT-1.3: interval colouring, never larger than Greedy
     // OPT-1.3: Coloring where resources share memory only if the sets of
@@ -503,9 +504,6 @@ enum class BarrierPolicy : u8 {
     Conservative, // all those of the frame
     Minimal,      // those that no other of them is ordered after by the plan's own barriers
 };
-
-// OPT-1.6: store/memoryless lint of the compiled graph.
-enum class LintMode : u8 { Off, Warn, Error };
 
 struct CompiledGraph {
     bool ok = false;
@@ -529,9 +527,6 @@ struct CompiledGraph {
     std::vector<PassBarriers> barriers;       // F2.3, sorted by position
     std::vector<QueueSync>    queueSyncs;     // F2.6
     AliasingPlan              aliasing;       // F2.2
-    /// OPT-1.6: lint findings (LintMode::Warn); with LintMode::Error they
-    /// are also in `errors` and compilation fails.
-    std::vector<std::string>  lint;
 
     [[nodiscard]] u32 position(u32 pass) const { return positionOfPass[pass]; }
     [[nodiscard]] bool culled(u32 pass) const { return position(pass) == ~0u; }
@@ -553,24 +548,21 @@ struct CompiledGraph {
 struct CompileOptions {
     /// Fuse compatible adjacent raster passes (F2.4).
     bool fuseRasterPasses = true;
-    /// Place transients so that non-overlapping lifetimes share memory
-    /// (F2.2); needs a sizer.  Without one, no aliasing plan is produced.
-    const ResourceSizer* sizer = nullptr;
-    bool alias = true;
-    /// OPT-1.1: execution order imposed by a plan (pass indices).  Must list
-    /// every live pass exactly once and respect every dependency; otherwise
-    /// compilation fails with an error naming the violation.  Empty: stable
-    /// Kahn order (declaration order with the S-TBDR-6 hint).
+    /// Execution order imposed by a plan (pass indices): the live passes that it
+    /// does not name follow in declaration order.  A culled pass, a pass named
+    /// twice or a dependency against the order is an error.  Empty: stable Kahn
+    /// order (declaration order with the S-TBDR-6 hint).
     std::vector<u32> order;
     AliasPolicy   aliasPolicy   = AliasPolicy::Greedy;
     BarrierPolicy barrierPolicy = BarrierPolicy::Conservative;
-    LintMode      lint          = LintMode::Off;
 };
 
 /// Validate, cull, sort, compute lifetimes, then run the F2.4 fusion, F2.2
 /// aliasing, F2.6 queue sync (and encoder split at sync points) and F2.3
-/// barrier plan stages.
-CompiledGraph compile(const RenderGraph& graph, const CompileOptions& options = {});
+/// barrier plan stages.  Without a sizer transients are not placed: nothing
+/// can share memory and `aliasing` stays empty.
+CompiledGraph compile(const RenderGraph& graph, const CompileOptions& options = {},
+                      const ResourceSizer* sizer = nullptr);
 
 /// Stage 1 only (F2.1): validation, culling, stable Kahn order, dependencies,
 /// lifetimes.  Used by compile() and by the tests of the later stages.

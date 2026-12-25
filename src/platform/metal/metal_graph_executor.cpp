@@ -247,10 +247,8 @@ bool MetalGraphExecutor::compile(const rg::RenderGraph& graph, const rg::Compile
         }
     }
 
-    Sizer sizer(heap_, usage_);
-    rg::CompileOptions opts = options;
-    opts.sizer = &sizer;
-    rg::CompiledGraph compiled = rg::compile(graph, opts);
+    const Sizer sizer(heap_, usage_);
+    rg::CompiledGraph compiled = rg::compile(graph, options, &sizer);
     if (!compiled.ok) {
         for (const std::string& e : compiled.errors) LOG_ERROR("Render graph: %s", e.c_str());
         return false;

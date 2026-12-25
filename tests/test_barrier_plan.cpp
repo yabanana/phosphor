@@ -25,8 +25,9 @@ struct EncSpec {
 };
 
 // Compiles `graph`, whose encoders the caller states: they decide the scope of the barriers.
-CompiledGraph plan(const RenderGraph& graph, const std::vector<EncSpec>& encoders, const CompileOptions& options = {}) {
-    CompiledGraph c = compile(graph, options);
+CompiledGraph plan(const RenderGraph& graph, const std::vector<EncSpec>& encoders, const ResourceSizer* sizer = nullptr,
+                   const CompileOptions& options = {}) {
+    CompiledGraph c = compile(graph, options, sizer);
     REQUIRE(c.ok);
     REQUIRE(c.encoders.size() == encoders.size());
     for (size_t i = 0; i < encoders.size(); ++i) {
@@ -280,7 +281,7 @@ TEST_CASE("barriers: aliased first use gets an aliasing barrier with the union o
     }, {});
     const EstimatedSizer sizer;
     const CompiledGraph  c = plan(g, {{PassType::Compute, 0, 1}, {PassType::Raster, 2, 2}, {PassType::Compute, 3, 3}},
-                                  {.sizer = &sizer});
+                                  &sizer);
     // resource ids: out = 0, t1 = 1, t2 = 2
     REQUIRE(c.aliasing.placements.size() == 2);
     REQUIRE(rangesIntersect(c.aliasing.placements[0], c.aliasing.placements[1]));
@@ -314,7 +315,7 @@ TEST_CASE("barriers: aliasing inside a compute encoder needs no queue barrier") 
         b.setSideEffect();
     }, {});
     const EstimatedSizer sizer;
-    const CompiledGraph  c = plan(g, {{PassType::Compute, 0, 2}}, {.sizer = &sizer});
+    const CompiledGraph  c = plan(g, {{PassType::Compute, 0, 2}}, &sizer);
     REQUIRE(c.aliasing.heapSize == 1024); // t3 reuses the bytes of t1
     REQUIRE(c.barriersAt(2).size() == 1); // a queue barrier does not wait for its own encoder
     const Barrier& b = c.barriersAt(2)[0];
@@ -614,8 +615,8 @@ TEST_CASE("barriers minimal: compute to raster alias waits only for the ordered-
     const std::vector<EncSpec> encoders = {
         {PassType::Compute, 0, 0}, {PassType::Raster, 1, 1}, {PassType::Raster, 2, 2}, {PassType::Compute, 3, 3}};
     const EstimatedSizer sizer;
-    const CompiledGraph  conservative = plan(g, encoders, {.sizer = &sizer});
-    const CompiledGraph  minimal      = plan(g, encoders, {.sizer = &sizer, .barrierPolicy = BarrierPolicy::Minimal});
+    const CompiledGraph  conservative = plan(g, encoders, &sizer);
+    const CompiledGraph  minimal      = plan(g, encoders, &sizer, {.barrierPolicy = BarrierPolicy::Minimal});
     const Barrier* c = findBarrier(conservative, 2, BarrierScope::Queue, true);
     const Barrier* m = findBarrier(minimal, 2, BarrierScope::Queue, true);
     REQUIRE(c);
@@ -637,7 +638,7 @@ TEST_CASE("barriers minimal: first uses are planned in the order of the frame, n
         }, {});
     }
     const EstimatedSizer sizer;
-    const CompiledGraph  c = compile(g, {.sizer = &sizer, .order = {0, 2, 1}, .barrierPolicy = BarrierPolicy::Minimal});
+    const CompiledGraph  c = compile(g, {.order = {0, 2, 1}, .barrierPolicy = BarrierPolicy::Minimal}, &sizer);
     REQUIRE(c.ok);
     // The copy already waits for the first dispatch: the last pass needs to wait for the copy alone.
     const Barrier* last = findBarrier(c, 2, BarrierScope::Encoder, true);
@@ -709,12 +710,8 @@ TEST_CASE("barriers minimal: random graphs, stages are a subset of conservative"
     for (u64 seed = 1; seed <= 300; ++seed) {
         RenderGraph g;
         buildRandomGraph(g, seed * 7919, 4 + static_cast<u32>(seed % 14));
-        CompileOptions a;
-        a.sizer = &sizer;
-        CompileOptions m = a;
-        m.barrierPolicy = BarrierPolicy::Minimal;
-        const CompiledGraph ca = compile(g, a);
-        const CompiledGraph cm = compile(g, m);
+        const CompiledGraph ca = compile(g, {}, &sizer);
+        const CompiledGraph cm = compile(g, {.barrierPolicy = BarrierPolicy::Minimal}, &sizer);
         if (!ca.ok) continue;
         REQUIRE(cm.ok);
         ++graphs;
@@ -737,12 +734,8 @@ TEST_CASE("barriers minimal: OPT-1 scenarios, 1 to 3 views") {
             params.views = views;
             std::string error;
             REQUIRE_MESSAGE(buildScenario(index, params, g, drawable, s, {}, &error), error);
-            CompileOptions a;
-            a.sizer = &sizer;
-            CompileOptions m = a;
-            m.barrierPolicy = BarrierPolicy::Minimal;
-            const CompiledGraph ca = compile(g, a);
-            const CompiledGraph cm = compile(g, m);
+            const CompiledGraph ca = compile(g, {}, &sizer);
+            const CompiledGraph cm = compile(g, {.barrierPolicy = BarrierPolicy::Minimal}, &sizer);
             REQUIRE(ca.ok);
             REQUIRE(cm.ok);
             std::vector<std::string> changes;

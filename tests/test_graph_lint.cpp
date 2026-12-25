@@ -170,10 +170,7 @@ TEST_CASE("lint: an unjustified Store is an error (hand-built wrong plan)") {
     const auto findings = lintGraph(d.graph, c);
     CHECK(anyFinding(findings, true, "stores 'albedo'"));
     CHECK(anyFinding(findings, true, "no later pass reads that version"));
-    // Real plans never trigger it: LintMode::Error compiles.
-    CompileOptions o;
-    o.lint = LintMode::Error;
-    CHECK(compile(d.graph, o).ok);
+    CHECK(errorCount(lintGraph(d.graph, compile(d.graph))) == 0); // the planned stores never trigger it
 }
 
 TEST_CASE("lint: a missing Store and a memoryless attachment that loads are errors") {
@@ -216,9 +213,6 @@ TEST_CASE("lint: the four scenarios have no error and every note names its reaso
                        contains(f.message, "spans") || contains(f.message, "also used")));
             }
         }
-        CompileOptions o;
-        o.lint = LintMode::Error;
-        CHECK(compile(g, o).ok);
     }
 }
 

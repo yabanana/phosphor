@@ -62,6 +62,7 @@ void hashResource(Fnv& f, const ResourceNode& r) {
 
 const char* aliasPolicyName(AliasPolicy p) {
     switch (p) {
+        case AliasPolicy::None: return "none";
         case AliasPolicy::Coloring: return "coloring";
         case AliasPolicy::ColoringStageClass: return "coloring-stage";
         default: return "greedy";
@@ -119,7 +120,7 @@ u64 graphKey(const RenderGraph& graph, const std::vector<std::string>& names) {
     return f.h;
 }
 
-std::vector<u32> planOrder(const RenderGraph& graph, const GraphPlan& plan, std::string* error) {
+std::optional<std::vector<u32>> planOrder(const RenderGraph& graph, const GraphPlan& plan, std::string* error) {
     const auto& passes = graph.passes();
     std::vector<u32> order;
     std::vector<bool> used(passes.size(), false);
@@ -129,17 +130,17 @@ std::vector<u32> planOrder(const RenderGraph& graph, const GraphPlan& plan, std:
             if (passes[p].name != n) continue;
             if (found != ~0u) {
                 if (error) *error = "plan '" + plan.family + "': pass name '" + n + "' is not unique in the graph";
-                return {};
+                return std::nullopt;
             }
             found = p;
         }
         if (found == ~0u) {
             if (error) *error = "plan '" + plan.family + "': no pass named '" + n + "'";
-            return {};
+            return std::nullopt;
         }
         if (used[found]) {
             if (error) *error = "plan '" + plan.family + "': '" + n + "' listed twice";
-            return {};
+            return std::nullopt;
         }
         used[found] = true;
         order.push_back(found);
@@ -152,13 +153,7 @@ std::vector<u32> planOrder(const RenderGraph& graph, const GraphPlan& plan, std:
                           static_cast<unsigned long long>(plan.key), static_cast<unsigned long long>(key));
             *error = "plan '" + plan.family + "': " + buf;
         }
-        return {};
-    }
-    // Unplanned passes follow in declaration order, except the ones the graph
-    // culls (a forced order may only list live passes).
-    const CompiledGraph live = compileOrder(graph);
-    for (u32 p = 0; p < passes.size(); ++p) {
-        if (!used[p] && !live.culled(p)) order.push_back(p);
+        return std::nullopt;
     }
     return order;
 }

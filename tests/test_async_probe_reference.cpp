@@ -67,9 +67,7 @@ TEST_CASE("async probe chain: two cross-queue syncs, no cull, whole-frame async 
     REQUIRE(p.graph.errors().empty());
 
     FakeSizer sizer;
-    CompileOptions options;
-    options.sizer = &sizer;
-    const CompiledGraph c = compile(p.graph, options);
+    const CompiledGraph c = compile(p.graph, {}, &sizer);
     for (const std::string& e : c.errors) MESSAGE(e);
     REQUIRE(c.ok);
     REQUIRE(c.order.size() == p.graph.passes().size());
