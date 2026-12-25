@@ -33,7 +33,7 @@ Contato su `main` a `635f0134`, tabelle generate escluse: `python3 -I proofs/slo
 Oggi per disegnare un oggetto `TorusDemo` crea l'entità, aggiunge tre componenti, richiama `updateMatrix`, accende la visibilità con `setVisible(true)` e passa cinque vettori della mesh. Se si dimentica un passo, l'oggetto non compare e nessuno lo segnala.
 
 ```cpp
-const MeshHandle torus = addMesh(scene, ProceduralMeshes::generateTorus(1.5f, 0.5f, 64, 32));
+const MeshHandle torus = scene.uploadMesh(ProceduralMeshes::generateTorus(1.5f, 0.5f, 64, 32));
 const EntityID gold = spawn(ecs, scene, {.mesh = torus, .local = pose, .material = goldMaterial});
 setLocal(ecs, gold, nextPose);
 ```

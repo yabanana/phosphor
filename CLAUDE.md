@@ -345,8 +345,8 @@ Only the coordinator may run device checks or record integration.
   `tests/test_procedural.cpp` enforces the meshes.
 - GPU scene (F5): instance, material, node and motion data reach the GPU
   only through `SceneStore` deltas (`renderer/scene_store.h`); benches change
-  components through mutable ECS access (`getComponent`/`modify` mark them
-  changed, `const` access never does) and the engine calls `ECS::endFrame()`
+  components through mutable ECS access (`getComponent` on a mutable ECS
+  marks them changed, `const` access never does) and the engine calls `ECS::endFrame()`
   after the sync; EntityIDs are recycled.  The vertex shaders read
   `instances[visible[instance_id]]`.  Scene passes (`Scene update`, `Scene
   transforms`, `Instance cull`, `Draw build`) chain their own dispatches with

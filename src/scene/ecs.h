@@ -38,10 +38,8 @@ struct ComponentChanges {
 // Removal uses swap-and-pop to keep the array dense (cache-friendly for GPU
 // upload).
 //
-// Change tracking costs O(1) per write.  READ one component through a const
-// reference (std::as_const, const ECS&): the non-const get() marks it
-// changed.  Do not write through a reference kept across clearChanges():
-// nothing lists that write.
+// Change tracking costs O(1) per write.  Do not write through a reference
+// kept across clearChanges(): nothing lists that write.
 // ---------------------------------------------------------------------------
 template <typename T>
 class ComponentArray {
@@ -60,7 +58,6 @@ public:
         enlist(added_, entity);
     }
 
-    /// Mutable access, the only one: marks the entity changed.
     [[nodiscard]] T& get(EntityID entity) {
         const u32 index = indexOf(entity);
         if (!listed(added_, entity) && !listed(changed_, entity)) enlist(changed_, entity);
@@ -88,15 +85,11 @@ public:
             removed_.push_back(entity);
         }
 
-        const u32 removedIndex = indexOf_[entity];
-        const u32 lastIndex    = size() - 1;
-        if (removedIndex != lastIndex) {
-            // Swap the last element into the removed slot
-            data_[removedIndex]     = std::move(data_[lastIndex]);
-            entities_[removedIndex] = entities_[lastIndex];
-            indexOf_[entities_[removedIndex]] = removedIndex;
-        }
-
+        // The last component takes the place of the removed one, which may be itself.
+        const u32 index            = indexOf_[entity];
+        data_[index]               = std::move(data_.back());
+        entities_[index]           = entities_.back();
+        indexOf_[entities_[index]] = index;
         data_.pop_back();
         entities_.pop_back();
         indexOf_[entity] = kAbsent;
@@ -159,9 +152,6 @@ private:
 
 // ---------------------------------------------------------------------------
 // ECS -- Manages entities and one array for each component type.
-//
-// The non-const getComponent() hands out mutable access and therefore marks
-// the component changed; read through const references.
 // ---------------------------------------------------------------------------
 class ECS {
 public:
@@ -189,7 +179,7 @@ public:
     template <typename T>
     void removeComponent(EntityID entity) { std::get<ComponentArray<T>>(arrays_).remove(entity); }
 
-    /// Mutable access: marks the entity's component changed.
+    /// Mutable access, the only one: marks the component changed.  Read through a const ECS.
     template <typename T>
     [[nodiscard]] T& getComponent(EntityID entity) { return std::get<ComponentArray<T>>(arrays_).get(entity); }
 

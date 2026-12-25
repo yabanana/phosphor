@@ -130,23 +130,23 @@ TEST_CASE("ecs changes: remove then add is reported in both lists") {
     CHECK(a.size() == 2);
 }
 
-TEST_CASE("ecs changes: the change flag moves with swap-and-pop") {
+TEST_CASE("ecs changes: a component that a removal moves keeps its place in the lists") {
     ComponentArray<Value> a = makeArray(5); // dense index == entity id
     (void)a.get(4);                            // last element, changed
     a.add(5, Value{5});                     // added (dense index 5)
-    a.remove(0);                            // 5 swaps into index 0 (pending add moves with it)
-    a.remove(1);                            // 4 swaps into index 1 (pending change moves with it)
+    a.remove(0);                            // 5 moves to index 0
+    a.remove(1);                            // 4 moves to index 1
     CHECK(sorted(a.changes().changed) == V{4});
     CHECK(sorted(a.changes().added) == V{5});
     CHECK(sorted(a.changes().removed) == V{0, 1});
 
-    // The moved entities are still deduplicated at their new index.
+    // Each is still listed once.
     (void)a.get(4);
     (void)a.get(5);
     CHECK(sorted(a.changes().changed) == V{4});
     CHECK(a.changes().added.size() == 1);
 
-    // Removing a moved, changed entity unlists it correctly (position fix-up).
+    // Removing a moved, changed entity unlists it correctly .
     a.remove(4);
     CHECK(a.changes().changed.empty());
     a.clearChanges();

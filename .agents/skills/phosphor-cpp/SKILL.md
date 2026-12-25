@@ -27,7 +27,7 @@ Costruisci i dati temporanei e validali prima di pubblicare stato coordinato. Se
 
 ## Percorso caldo
 
-- In `ECS` usa accesso const per leggere. L’accesso mutabile marca modifiche. Attraverso riferimenti conservati verifica la necessità di `markChanged` e la stabilità del riferimento. Prima di `endFrame` tutti i consumatori devono avere letto le modifiche.
+- In `ECS` usa accesso const per leggere. `getComponent` su un `ECS` mutabile è l’unico accesso che marca una modifica. Non conservare quel riferimento dopo `endFrame` né dopo un’aggiunta o una rimozione. Prima di `endFrame` tutti i consumatori devono avere letto le modifiche.
 - Per `SceneStore` segui aggiunta, rimozione, riuso dello stesso ID, spostamento dello slot e acquisizione fallita del drawable. Confronta la scena effettiva con lo stato desiderato anche dopo un frame saltato.
 - Scegli contenitori per ordine, identità, duplicati e invalidazione. Conta iterazioni sull’intera capacità, copie, riallocazioni, lock e cambi di thread per frame. Rileggi anche il costo nascosto nei getter. Per stato congelato considera un valore locale condiviso fra lettori della stessa fase.
 - Per una scelta strutturale annota al primo verde il [confronto mirato](../../../runbooks/misure.md). Per una nuova regola portabile usa doctest attraverso il chiamante, con dati attesi indipendenti e un caso che distingue una soluzione plausibile ma errata.
