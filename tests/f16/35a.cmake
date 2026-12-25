@@ -17,10 +17,9 @@ set_tests_properties(particle_resim_cli_lit_gi PROPERTIES
 # F16 closure attempt 7 (PAR-5 re-fixture): gate (b)'s region-of-interest precondition of both lit fixtures on the CPU (the CLI's pools under
 # the ticket's cameras, the device judge's bands; every judged PAR-5 variant must keep >= roi_min_fraction and the sun sheet must read both
 # visibilities).  The ticket's sheets were void by construction (kept 0.7229 / 0.8861 / 0.4699, found on the device in attempts 4-6).
-if(UV_EXECUTABLE AND F15_PYTHON_PROBE_RESULT EQUAL 0)
+if(F15_PYTHON_PROBE_RESULT EQUAL 0)
     add_test(NAME f16_par5_fixture_roi
-        COMMAND ${UV_EXECUTABLE} run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy
-                python -I ${CMAKE_SOURCE_DIR}/tools/f16_particles_reference.py fixture-roi --cli $<TARGET_FILE:particle_resim_cli>)
+        COMMAND ${REFERENCE_PYTHON} ${CMAKE_SOURCE_DIR}/tools/f16_particles_reference.py fixture-roi --cli $<TARGET_FILE:particle_resim_cli>)
     set_tests_properties(f16_par5_fixture_roi PROPERTIES LABELS "f16;35a;python" TIMEOUT 300)
 endif()
 

@@ -1,5 +1,4 @@
-# F16 ticket 38b1: constant decals in the base-module resolve and the guides kernel.  Portable doctests, two Metal syntax checks and the
-# decal-module text test, no GPU.  Included by the glob at the end of tests/CMakeLists.txt, after phosphor_tests exists.
+# Constant decals in the base-module resolve and the guides kernel: portable doctests, two Metal syntax checks and the decal-module text test.
 target_sources(phosphor_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../test_decal_apply.cpp ${CMAKE_CURRENT_LIST_DIR}/../test_decal_sites.cpp)
 
 # renderer/decal_apply.h as MSL (never part of the metallib), warnings are errors.
@@ -20,9 +19,9 @@ if(APPLE AND PHOSPHOR_XCRUN)
     set_tests_properties(f16_38b1_msl_decal_module PROPERTIES LABELS "f16;38b1" TIMEOUT 300)
 endif()
 
-# The decal-module text test: the hook exists only in the decal module (stdlib Python, preprocessing only, no GPU).
-if(APPLE AND PHOSPHOR_XCRUN AND PYTHON3_EXECUTABLE)
+# The decal-module text test: the hook exists only in the decal module (preprocessing only).
+if(APPLE AND PHOSPHOR_XCRUN)
     add_test(NAME f16_38b1_decal_module_python
-        COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_f16_decal_module.py ${CMAKE_BINARY_DIR}/generated)
+        COMMAND ${PLAIN_PYTHON} ${CMAKE_SOURCE_DIR}/tools/test_f16_decal_module.py ${CMAKE_BINARY_DIR}/generated)
     set_tests_properties(f16_38b1_decal_module_python PROPERTIES LABELS "f16;38b1;python" TIMEOUT 300)
 endif()
