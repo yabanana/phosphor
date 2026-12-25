@@ -60,11 +60,10 @@ TEST_CASE("F13 emissive step and camera cut are tracked and deterministic") {
     CHECK(std::as_const(ecs).getComponent<MaterialComponent>(moving.emissivePanel()).emissiveFactor==glm::vec3(0));
     CHECK(before!=glm::vec3(0));
     CHECK_FALSE(ecs.getArray<MaterialComponent>().changes().empty());
-    ReflectionValidation camera{"disocclusion"};glm::vec3 p,t;bool cut=false;
-    REQUIRE(camera.scriptedCamera(0,p,t,cut));CHECK_FALSE(cut);
-    REQUIRE(camera.scriptedCamera(3.99,p,t,cut));CHECK_FALSE(cut);
-    REQUIRE(camera.scriptedCamera(4.01,p,t,cut));CHECK(cut);
-    REQUIRE(camera.scriptedCamera(4.1,p,t,cut));CHECK_FALSE(cut);
+    const ReflectionValidation camera{"disocclusion"};
+    const auto shot=[&](double time){return camera.scriptedCamera(time,0)->index;};
+    CHECK(shot(3.99)==shot(0));CHECK(shot(4.01)!=shot(3.99));CHECK(shot(4.1)==shot(4.01));
+    CHECK(shot(8.01)!=shot(7.99));
 }
 
 TEST_CASE("F13.1 rough-emitter fixture: rough conductors facing a visible emitter, no sun") {

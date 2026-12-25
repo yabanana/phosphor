@@ -28,21 +28,16 @@ CameraSetup polarCamera(const glm::quat& turn) {
 constexpr CameraSetup RoomCamera{{0, 2, 7.5f}, {0, 2, 0}, 7.5f, false};
 constexpr CameraSetup MotionRestCamera{{0, 4, 8}, {0, 0.5f, 0}, 8.732125f, false};
 
-// What a scripted camera sees; a change of index is a cut.
-struct Shot {
-    u32       index;
-    glm::vec3 position, target;
-};
 // Teleports at t=2 and at each eight-second loop boundary.
-Shot disocclusionShot(double time) {
+CameraShot disocclusionShot(double time) {
     const double phase = std::fmod(time, 8.0);
-    if (phase >= 2) return {1, {1.4f, 2, 7.5f}, {0, 2, 0}};
-    return {0, {0.15f * std::sin(float(phase)), 2, 7.5f}, {0, 2, 0}};
+    if (phase >= 2) return {{1.4f, 2, 7.5f}, {0, 2, 0}, 1};
+    return {{0.15f * std::sin(float(phase)), 2, 7.5f}, {0, 2, 0}, 0};
 }
 // Jumps once, between the times of frames 127 and 128.
-Shot motionRestShot(double time) {
+CameraShot motionRestShot(double time) {
     const u32 index = time > 128.5 / 60 ? 1 : 0;
-    return {index, MotionRestCamera.position + glm::vec3(float(index), 0, 0), MotionRestCamera.target};
+    return {MotionRestCamera.position + glm::vec3(float(index), 0, 0), MotionRestCamera.target, index};
 }
 }
 
@@ -89,7 +84,7 @@ struct LightingValidation::Scene {
     void (LightingValidation::*build)(const Builder&);
     CameraSetup camera;
     void (LightingValidation::*animate)(ECS&) = nullptr; // null: a deterministic static reference
-    Shot (*path)(double time)                 = nullptr; // of a scripted camera
+    CameraShot (*path)(double time)           = nullptr; // of a scripted camera
 };
 
 std::span<const LightingValidation::Scene> LightingValidation::scenes() {
@@ -281,15 +276,8 @@ void LightingValidation::moveOccluder(ECS& ecs) {
 }
 
 CameraSetup LightingValidation::getDefaultCamera() const { return scene_.camera; }
-bool LightingValidation::scriptedCamera(double time, glm::vec3& position, glm::vec3& target, bool& cut) const {
-    cut = false;
-    if (!scene_.path || !std::isfinite(time) || time < 0) return false;
-    // Report exactly once per transition; the first sample is covered by the scene reset.
-    const Shot shot = scene_.path(time);
-    cut = cameraSegment_ != ~0u && cameraSegment_ != shot.index;
-    cameraSegment_ = shot.index;
-    position = shot.position;
-    target = shot.target;
-    return true;
+std::optional<CameraShot> LightingValidation::scriptedCamera(double time, u32) const {
+    if (!scene_.path) return std::nullopt;
+    return scene_.path(time);
 }
 } // namespace phosphor

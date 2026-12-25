@@ -456,14 +456,11 @@ void TransmissionValidation::update(float dt, ECS& ecs) {
     if (p == old) return; // an unwritten transform keeps the pixel history
     setLocal(ecs, movingPanel_, movingPanelPose(p).matrix());
 }
-bool TransmissionValidation::scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const {
-    cut = false; // a continuous orbit: never a camera cut
-    if (!motion_ || !std::isfinite(t) || t < 0.0) return false;
-    const auto& s = spec_;
-    const float yaw = orbitYawRadians(t);
-    target = s.cameraTarget;
-    position = target + s.cameraDistance * glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw));
-    return true;
+std::optional<CameraShot> TransmissionValidation::scriptedCamera(double time, u32) const {
+    if (!motion_) return std::nullopt;
+    const float yaw = orbitYawRadians(time);
+    const glm::vec3 offset = spec_.cameraDistance * glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw));
+    return CameraShot{spec_.cameraTarget + offset, spec_.cameraTarget};
 }
 
 CameraSetup TransmissionValidation::getDefaultCamera() const {

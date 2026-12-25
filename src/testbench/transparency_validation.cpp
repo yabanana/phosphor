@@ -748,11 +748,11 @@ std::vector<u8> TransparencyValidation::clipChecker() {
                       [](u32 x, u32 y) { return checkerLevel(x, y, ClipCheckerCell, ClipCheckerDark, ClipCheckerBright); });
 }
 
-void TransparencyValidation::clipOrbitCamera(double t, glm::vec3& position, glm::vec3& target) {
+CameraShot TransparencyValidation::clipOrbitCamera(double t) {
     const double phi = ClipOrbitAmplitudeDegrees * glm::pi<double>() / 180.0 * std::sin(2.0 * glm::pi<double>() * t / ClipOrbitPeriod);
-    position = {static_cast<float>(static_cast<double>(ClipOrbitRadius) * std::sin(phi)), ClipOrbitHeight,
-                static_cast<float>(static_cast<double>(ClipOrbitCentreZ) + static_cast<double>(ClipOrbitRadius) * std::cos(phi))};
-    target   = {0.0f, ClipOrbitCentreY, ClipOrbitCentreZ};
+    return {{static_cast<float>(static_cast<double>(ClipOrbitRadius) * std::sin(phi)), ClipOrbitHeight,
+             static_cast<float>(static_cast<double>(ClipOrbitCentreZ) + static_cast<double>(ClipOrbitRadius) * std::cos(phi))},
+            {0.0f, ClipOrbitCentreY, ClipOrbitCentreZ}};
 }
 
 TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario) {
@@ -1788,10 +1788,8 @@ CameraSetup TransparencyValidation::getDefaultCamera() const {
     return {{0.0f, CameraY, CameraZ}, {0.0f, CameraY, 0.0f}, CameraZ, false};
 }
 
-bool TransparencyValidation::scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const {
-    cut = false; // a continuous orbit: never a camera cut
-    if (!spec_.clipOrbit || !std::isfinite(t)) return false;
-    clipOrbitCamera(t, position, target);
-    return true;
+std::optional<CameraShot> TransparencyValidation::scriptedCamera(double time, u32) const {
+    if (!spec_.clipOrbit) return std::nullopt;
+    return clipOrbitCamera(time);
 }
 } // namespace phosphor

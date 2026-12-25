@@ -77,7 +77,7 @@ public:
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-transmission-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
-    bool scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const override;
+    [[nodiscard]] std::optional<CameraShot> scriptedCamera(double time, u32 update) const override;
     // The motion script, a pure function of the scene time (unit tested): camera yaw about the target and the panel centre.
     [[nodiscard]] static float orbitYawRadians(double t);
     [[nodiscard]] static glm::vec3 movingPanelCenter(double t);

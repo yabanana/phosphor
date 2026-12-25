@@ -213,17 +213,15 @@ TEST_CASE("lighting fixture: bias corpus freezes plate distances and nominal dis
           0.5 * std::tan(LightingValidation::NominalSunAngularRadius));
 }
 
-TEST_CASE("lighting fixture: disocclusion script reports each cut once") {
-    LightingValidation bench("disocclusion");
-    glm::vec3 p, target; bool cut = true;
-    REQUIRE(bench.scriptedCamera(0, p, target, cut)); CHECK_FALSE(cut);
-    REQUIRE(bench.scriptedCamera(1, p, target, cut)); CHECK_FALSE(cut);
-    REQUIRE(bench.scriptedCamera(2, p, target, cut)); CHECK(cut); CHECK(p.x == doctest::Approx(1.4));
-    REQUIRE(bench.scriptedCamera(2.1, p, target, cut)); CHECK_FALSE(cut);
-    REQUIRE(bench.scriptedCamera(8, p, target, cut)); CHECK(cut); CHECK(p.x == 0);
-    REQUIRE(bench.scriptedCamera(8.1, p, target, cut)); CHECK_FALSE(cut);
-    CHECK_FALSE(bench.scriptedCamera(-1, p, target, cut));
-    LightingValidation staticBench("cornell"); CHECK_FALSE(staticBench.scriptedCamera(0, p, target, cut));
+TEST_CASE("lighting fixture: the disocclusion script teleports at 2 s and at each loop") {
+    const LightingValidation bench("disocclusion");
+    const auto shot = [&](double time) { return bench.scriptedCamera(time, 0).value(); };
+    CHECK(shot(1).index == shot(0).index);
+    CHECK(shot(2).index != shot(1).index); CHECK(shot(2).position.x == doctest::Approx(1.4));
+    CHECK(shot(2.1).index == shot(2).index);
+    CHECK(shot(8).index != shot(7.9).index); CHECK(shot(8).position.x == 0);
+    CHECK(shot(8.1).index == shot(8).index);
+    CHECK_FALSE(LightingValidation("cornell").scriptedCamera(0, 0));
 }
 
 TEST_CASE("lighting fixture: a zero dt changes nothing and an invalid one is refused") {
@@ -347,15 +345,14 @@ TEST_CASE("rf.07a.rest_has_no_change: motion-rest writes a transform only when t
 
 TEST_CASE("lighting fixture: motion-rest cuts the camera once, at frame 128") {
     LightingValidation bench("motion-rest");
+    const CameraShot rest = bench.scriptedCamera(0, 0).value();
     double time = 0;
-    glm::vec3 position, target, rest;
-    bool cut = false;
     for (u32 frame = 0; frame < 160; ++frame) {
         CAPTURE(frame);
+        const u32 before = bench.scriptedCamera(time, frame)->index;
         time += 1.0f / 60.0f; // the engine asks for the time of the frame it is about to draw
-        REQUIRE(bench.scriptedCamera(time, position, target, cut));
-        if (frame == 0) rest = position;
-        CHECK(cut == (frame == 128));
-        CHECK((position == rest) == (frame < 128));
+        const CameraShot shot = bench.scriptedCamera(time, frame).value();
+        CHECK((shot.index != before) == (frame == 128));
+        CHECK((shot.position == rest.position) == (frame < 128));
     }
 }

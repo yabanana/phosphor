@@ -1077,6 +1077,7 @@ void Engine::switchTestBench(TestBenchType type) {
 
     currentBench_ = type;
     framesOnBench_ = 0;
+    benchUpdates_ = 0;
     TestBenchParams benchParams;
     benchParams.scenePath = options_.scenePath;
     benchParams.corpusRig = {options_.corpusRig, options_.corpusYaw, options_.corpusPitch,
@@ -1314,8 +1315,13 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             } else
                 pos.x += float(8 - time) * 0.8f;
             scripted = true;
-        } else
-            scripted = activeBench_->scriptedCamera(sceneTime_ + dt, pos, target, scriptedCut);
+        } else if (const auto shot = activeBench_->scriptedCamera(sceneTime_ + dt, benchUpdates_)) {
+            // The first update follows the reset of the scene.
+            scriptedCut = benchUpdates_ > 0 && activeBench_->scriptedCamera(sceneTime_, benchUpdates_ - 1)->index != shot->index;
+            pos = shot->position;
+            target = shot->target;
+            scripted = true;
+        }
         if (scriptedCut)
             cameraCut_.raise();
         if (scripted) {
@@ -1384,6 +1390,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         }
     }
     sceneTime_ += dt;
+    ++benchUpdates_;
     const Clock::time_point s1 = Clock::now();
     // F5.1: O(changed) sync of the persistent scene, then the ECS change
     // lists are cleared (every component change of this frame is consumed).

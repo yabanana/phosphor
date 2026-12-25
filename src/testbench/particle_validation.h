@@ -185,12 +185,12 @@ public:
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-particle-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
-    /// Ticket 32: the orbit camera of `/orbit=1` (frame-keyed: the time is unused); false on every other rig.
-    bool scriptedCamera(double, glm::vec3& position, glm::vec3& target, bool& cut) const override;
+    /// The orbit camera of `/orbit=1`, keyed on the update; none on every other rig.
+    [[nodiscard]] std::optional<CameraShot> scriptedCamera(double time, u32 update) const override;
     /// The frame whose camera is used: `frame` without pause; with pause the camera holds the frame of 400 on frames 400-430.
     [[nodiscard]] static u32 orbitFrame(u32 frame, bool pause);
     /// The orbit camera of `frame` (angle = 2 pi orbitFrame / OrbitFrames, computed in double).
-    static void orbitCamera(u32 frame, bool pause, glm::vec3& position, glm::vec3& target);
+    [[nodiscard]] static CameraShot orbitCamera(u32 frame, bool pause);
     /// One revolution of the orbit, in frames.
     static constexpr u32 OrbitFrames = 600;
     /// The orbit radius in metres.

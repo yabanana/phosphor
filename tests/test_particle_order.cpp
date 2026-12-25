@@ -65,10 +65,8 @@ std::array<float, 16> viewFrom(const glm::vec3& position, const glm::vec3& targe
 
 // The orbit of the ticket: radius 8 m at height 2 m around (0, 1, 0), one revolution in 600 frames, positions computed in double.
 std::array<float, 16> orbitView(u32 frame) {
-    glm::vec3 position(0.0f);
-    glm::vec3 target(0.0f);
-    ParticleValidation::orbitCamera(frame, false, position, target);
-    return viewFrom(position, target);
+    const CameraShot shot = ParticleValidation::orbitCamera(frame, false);
+    return viewFrom(shot.position, shot.target);
 }
 
 GPUParticleParams paramsOf(const std::array<float, 16>& view, u32 capacity) {
@@ -698,43 +696,27 @@ bool near(const glm::vec3& a, const glm::vec3& b) { return glm::length(a - b) < 
 } // namespace
 
 TEST_CASE("F16 32 j: the orbit camera") {
-    glm::vec3 position(0.0f);
-    glm::vec3 target(0.0f);
-    ParticleValidation::orbitCamera(0, false, position, target);
-    CHECK(near(position, glm::vec3(0.0f, 2.0f, 8.0f)));
-    CHECK(near(target, glm::vec3(0.0f, 1.0f, 0.0f)));
-    ParticleValidation::orbitCamera(150, false, position, target);
-    CHECK(near(position, glm::vec3(8.0f, 2.0f, 0.0f)));
-    ParticleValidation::orbitCamera(300, false, position, target);
-    CHECK(near(position, glm::vec3(0.0f, 2.0f, -8.0f)));
-    CHECK(near(target, glm::vec3(0.0f, 1.0f, 0.0f)));
+    const auto position = [](u32 frame, bool pause) { return ParticleValidation::orbitCamera(frame, pause).position; };
+    CHECK(near(position(0, false), glm::vec3(0.0f, 2.0f, 8.0f)));
+    CHECK(near(position(150, false), glm::vec3(8.0f, 2.0f, 0.0f)));
+    CHECK(near(position(300, false), glm::vec3(0.0f, 2.0f, -8.0f)));
+    for (const u32 frame : {0u, 300u}) CHECK(near(ParticleValidation::orbitCamera(frame, false).target, glm::vec3(0.0f, 1.0f, 0.0f)));
 
     // The pause window: frames 400-430 give frame 400's camera, 431 gives 401's.
-    glm::vec3 held(0.0f);
-    glm::vec3 unused(0.0f);
-    ParticleValidation::orbitCamera(400, true, held, unused);
-    for (u32 f = 400; f <= 430; ++f) {
-        ParticleValidation::orbitCamera(f, true, position, target);
-        CHECK(near(position, held));
-    }
-    ParticleValidation::orbitCamera(431, true, position, target);
-    ParticleValidation::orbitCamera(401, false, held, unused);
-    CHECK(near(position, held));
+    for (u32 f = 400; f <= 430; ++f) CHECK(near(position(f, true), position(400, true)));
+    CHECK(near(position(431, true), position(401, false)));
     CHECK(ParticleValidation::orbitFrame(399, true) == 399u);
     CHECK(ParticleValidation::orbitFrame(500, false) == 500u);
 
-    // The bench: a camera on the orbit rigs only (updates_ is the 0-based frame, 0 before the first update).
-    ParticleValidation orbit("particles-pool/orbit=1");
-    glm::vec3 p(0.0f);
-    glm::vec3 t(0.0f);
-    bool      cut = true;
-    CHECK(orbit.scriptedCamera(0.0, p, t, cut));
-    CHECK_FALSE(cut);
-    CHECK(near(p, glm::vec3(0.0f, 2.0f, 8.0f)));
-    ParticleValidation plain("particles-pool");
-    CHECK_FALSE(plain.scriptedCamera(0.0, p, t, cut));
-    ParticleValidation paused("particles-pool/pause=1");
-    CHECK_FALSE(paused.scriptedCamera(0.0, p, t, cut));
+    // The bench: a camera on the orbit rigs only, keyed on the update and never cut.
+    const ParticleValidation orbit("particles-pool/orbit=1");
+    for (const u32 update : {0u, 150u, 431u}) {
+        const CameraShot shot = orbit.scriptedCamera(0.0, update).value();
+        CHECK(shot.position == position(update, false));
+        CHECK(shot.index == 0u);
+    }
+    CHECK_FALSE(ParticleValidation("particles-pool").scriptedCamera(0.0, 0));
+    CHECK_FALSE(ParticleValidation("particles-pool/pause=1").scriptedCamera(0.0, 0));
 
     // The CPU run does not depend on the camera.
     const ParticleRigRun a = runParticleRig("particles-pool/orbit=1", 600);

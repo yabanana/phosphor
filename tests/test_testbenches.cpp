@@ -266,6 +266,18 @@ u32 hierarchyDepth(ECS& ecs, EntityID e) {
 
 } // namespace
 
+TEST_CASE("bench 7: the culling script teleports the camera four times per loop") {
+    TestBenchParams params;
+    params.cullingScript = true;
+    const auto bench = createTestBench(TestBenchType::CullingViz, params);
+    std::vector<u32> cuts;
+    const auto shot = [&](u32 frame) { return bench->scriptedCamera(frame / 60.0, frame)->index; };
+    for (u32 frame = 1; frame <= 1300; ++frame)
+        if (shot(frame) != shot(frame - 1)) cuts.push_back(frame);
+    CHECK(cuts == std::vector<u32>{360, 720, 960, 1200}); // 6, 12, 16 and 20 s
+    CHECK_FALSE(createTestBench(TestBenchType::CullingViz, {})->scriptedCamera(0.0, 0));
+}
+
 TEST_CASE("bench 8: factory and name table") {
     CHECK(testBenchCount() == 8);
     CHECK(static_cast<int>(TestBenchType::MillionInstances) == 7);

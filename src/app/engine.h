@@ -359,6 +359,7 @@ private:
     // Benchmark mode (--frames): presented frames so far and measured samples.
     u32                      presentedFrames_ = 0;
     u32                      framesOnBench_   = 0; // for --switch-every
+    u32                      benchUpdates_    = 0; // updates of the active bench, frames without a drawable included
     size_t                   switchSequenceIndex_ = 0; // for --switch-sequence (index of the current bench in the list)
     u32                      droppedBefore_   = ~0u; // --debug-drop-drawable: the produced frame whose drop iteration ran
     u64                      reacquireFulls_  = 0;   // whole-mirror uploads after an unacquired iteration (paced log, exit count)

@@ -6,6 +6,7 @@
 #include "testbench/million_instances_params.h"
 #include <glm/glm.hpp>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace phosphor {
@@ -46,6 +47,12 @@ struct CameraSetup {
     glm::vec3 target{0.0f, 0.0f, 0.0f};
     float     distance = 5.0f;
     bool      orbit    = false; // true = orbit camera, false = FPS camera
+};
+
+/// What a scripted camera sees.  A change of `index` from an update to the next is a teleport: the renderer resets its temporal history.
+struct CameraShot {
+    glm::vec3 position, target;
+    u32       index = 0;
 };
 
 // ---------------------------------------------------------------------------
@@ -110,16 +117,12 @@ public:
     /// takes the decal module's buffers at scene load instead of inside the measured frames of the update that creates the first row.
     [[nodiscard]] virtual bool createsDecalsLate() const { return false; }
 
-    /// F6: a scripted camera for the simulated time `t` (seconds since the
-    /// bench started).  Returns false when the bench has none (the user
-    /// camera is used).  `cut` is set on the frame the script teleports the
-    /// camera (the renderer resets its temporal history).
-    virtual bool scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const {
-        (void)t;
-        (void)position;
-        (void)target;
-        (void)cut;
-        return false;
+    /// Where a scripted camera stands on update `update` (0-based), `time` simulated seconds after the bench started; nothing when the
+    /// user's camera is used.  A function of the two alone: the engine compares two consecutive updates to find a cut.
+    [[nodiscard]] virtual std::optional<CameraShot> scriptedCamera(double time, u32 update) const {
+        (void)time;
+        (void)update;
+        return std::nullopt;
     }
 };
 

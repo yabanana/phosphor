@@ -331,10 +331,7 @@ TEST_CASE("F15.1 ticket 13: --transmission-motion is a deterministic camera orbi
         test::NullTextureManager textures;
         TransmissionValidation f{name};
         f.setup(ecs, scene, textures);
-        glm::vec3 p, t;
-        bool cut = true;
-        CHECK_FALSE(f.scriptedCamera(1.0, p, t, cut));
-        CHECK_FALSE(cut);
+        CHECK_FALSE(f.scriptedCamera(1.0, 0));
         CHECK(f.movingPanel() == INVALID_ENTITY);
         f.update(1.0f, ecs);
     }
@@ -357,18 +354,15 @@ TEST_CASE("F15.1 ticket 13: --transmission-motion is a deterministic camera orbi
         CHECK(std::abs(c.x) <= TransmissionValidation::PanelAmplitude + 1e-6f);
     }
     // The camera: a horizontal arc about the target at the default distance, never a cut, starting at the default pose.
-    glm::vec3 p, t;
-    bool cut = true;
-    REQUIRE(f.scriptedCamera(0.0, p, t, cut));
-    CHECK_FALSE(cut);
-    CHECK(t == s.cameraTarget);
-    CHECK(glm::length(p - f.getDefaultCamera().position) < 1e-5f);
+    const CameraShot start = f.scriptedCamera(0.0, 0).value();
+    CHECK(start.target == s.cameraTarget);
+    CHECK(glm::length(start.position - f.getDefaultCamera().position) < 1e-5f);
     float maxStep = 0.0f, maxYaw = 0.0f;
-    glm::vec3 previous = p;
+    glm::vec3 previous = start.position;
     for (int frame = 1; frame <= 160; ++frame) {
-        glm::vec3 q, tt;
-        REQUIRE(f.scriptedCamera(double(frame) / 60.0, q, tt, cut));
-        CHECK_FALSE(cut);
+        const CameraShot shot = f.scriptedCamera(double(frame) / 60.0, 0).value();
+        const glm::vec3 q = shot.position;
+        CHECK(shot.index == start.index);
         CHECK(glm::length(q - s.cameraTarget) == doctest::Approx(s.cameraDistance).epsilon(1e-5));
         CHECK(q.y == doctest::Approx(s.cameraTarget.y));
         maxStep = std::max(maxStep, std::acos(std::clamp(glm::dot(glm::normalize(previous - s.cameraTarget), glm::normalize(q - s.cameraTarget)), -1.0f, 1.0f)));

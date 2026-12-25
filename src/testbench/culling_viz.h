@@ -34,7 +34,7 @@ public:
 
     [[nodiscard]] const char* getName() const override { return "Culling Visualization"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
-    bool scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const override;
+    [[nodiscard]] std::optional<CameraShot> scriptedCamera(double time, u32 update) const override;
 
 private:
     static constexpr u32 GRID_DIM   = 100;  // 100x100 = 10,000 buildings
@@ -59,7 +59,6 @@ private:
     double   time_     = 0.0;
     double   nextChurn_ = 0.25;
     u64      churnRng_ = 0x9E3779B97F4A7C15ull;
-    mutable int lastSegment_ = -1;
 };
 
 } // namespace phosphor

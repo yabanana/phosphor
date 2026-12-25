@@ -277,7 +277,7 @@ public:
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-transparency-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
-    bool scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const override; // clip-blend-orbit's orbit
+    [[nodiscard]] std::optional<CameraShot> scriptedCamera(double time, u32 update) const override; // clip-blend-orbit's orbit
 
     [[nodiscard]] std::string_view scenario() const { return spec_.name; }
     /// Blended instances in creation order, and for each the index into the rig's listing (plane index, or quad index).
@@ -606,7 +606,7 @@ public:
     [[nodiscard]] static std::vector<u8> clipChecker();
     /// the orbit pose at scene time `t` seconds (double precision, stored as float); target (0, ClipOrbitCentreY,
     /// ClipOrbitCentreZ).
-    static void clipOrbitCamera(double t, glm::vec3& position, glm::vec3& target);
+    [[nodiscard]] static CameraShot clipOrbitCamera(double t);
     // clip-glass-orbit, the raster-glass native clip (not one of the ten names, in no rig
     // list): clip-blend-orbit's floor, lights and orbit camera (clipOrbitCamera) without panes A and B; the back wall cut into
     // ClipGlassWallColumns x ClipGlassWallRows checks of ClipGlassWallCell m (the floor's two materials; check (column, row) from

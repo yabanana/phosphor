@@ -28,19 +28,17 @@ void move(ECS& ecs,EntityID e,const Trs& pose) {
 const glm::vec3 black(0),towardSun(-0.35f,0.85f,0.4f);
 const glm::quat towardCamera=glm::angleAxis(pi*.5f,glm::vec3(1,0,0)); // a plane's +Y normal to +Z
 constexpr CameraSetup RoomCamera{{0,2.2f,7},{0,1.1f,0},7,false},WallCamera{{0,0,3},{0,0,0},3,false};
-// What a scripted camera sees; a change of index is a cut.
-struct Shot{u32 index;glm::vec3 position,target;};
 // Two shots in each period: the index counts them, so that the loop boundary is a cut too.
 u32 shotIndex(double t,double phase) {
     return u32(t/ReflectionValidation::ScriptPeriodSeconds)*2u+(phase>=ReflectionValidation::CameraCutSeconds?1u:0u);
 }
-Shot parallaxShot(double t) {
+CameraShot parallaxShot(double t) {
     const double phase=std::fmod(t,ReflectionValidation::ScriptPeriodSeconds);
-    return {shotIndex(t,phase),{float(1.4*std::sin(phase*0.5)),2.2f,7},{0,1.1f,0}};
+    return {{float(1.4*std::sin(phase*0.5)),2.2f,7},{0,1.1f,0},shotIndex(t,phase)};
 }
-Shot disocclusionShot(double t) {
+CameraShot disocclusionShot(double t) {
     const double phase=std::fmod(t,ReflectionValidation::ScriptPeriodSeconds);
-    return {shotIndex(t,phase),phase<4?glm::vec3(float(-0.8+0.45*phase),2.2f,7):glm::vec3(-1.8f,2.5f,6.5f),{0,1.1f,0}};
+    return {phase<4?glm::vec3(float(-0.8+0.45*phase),2.2f,7):glm::vec3(-1.8f,2.5f,6.5f),{0,1.1f,0},shotIndex(t,phase)};
 }
 }
 struct ReflectionValidation::Builder {
@@ -62,7 +60,7 @@ struct ReflectionValidation::Scene {
     void(ReflectionValidation::*build)(const Builder&);
     CameraSetup camera=RoomCamera;
     void(ReflectionValidation::*animate)(ECS&)=nullptr; // null: a static scene
-    Shot(*path)(double time)=nullptr; // of a scripted camera
+    CameraShot(*path)(double time)=nullptr; // of a scripted camera
     bool planesOnly=false; // no cube, no sphere and no fallback material
 };
 std::span<const ReflectionValidation::Scene> ReflectionValidation::scenes() {
@@ -254,11 +252,8 @@ void ReflectionValidation::moveOccluder(ECS& ecs) {
     move(ecs,occluder_,{.position={x,1.25f,2},.scale=OccluderSize});
 }
 CameraSetup ReflectionValidation::getDefaultCamera()const{return scene_.camera;}
-bool ReflectionValidation::scriptedCamera(double t,glm::vec3& p,glm::vec3& target,bool& cut)const {
-    cut=false;if(!scene_.path||!std::isfinite(t)||t<0)return false;
-    const Shot shot=scene_.path(t);
-    cut=cameraSegment_!=~0u&&cameraSegment_!=shot.index;cameraSegment_=shot.index;
-    p=shot.position;target=shot.target;
-    return true;
+std::optional<CameraShot> ReflectionValidation::scriptedCamera(double time,u32)const {
+    if(!scene_.path)return std::nullopt;
+    return scene_.path(time);
 }
 } // namespace phosphor

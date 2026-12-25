@@ -237,11 +237,6 @@ TEST_CASE("rf.75.factory_forwards_parameters") {
     const auto create = [](const TestBenchParams& params) {
         return createTestBench(TestBenchType::PBRGrid, params);
     };
-    const auto scripted = [](const TestBench& bench) {
-        glm::vec3 position, target;
-        bool cut = false;
-        return bench.scriptedCamera(0.0, position, target, cut);
-    };
     TestBenchParams params;
 
     params.materialScenario = "terrain";
@@ -254,11 +249,11 @@ TEST_CASE("rf.75.factory_forwards_parameters") {
 
     params.materialScenario = "transmission-attenuation";
     params.transmissionMotion = true;
-    CHECK(scripted(*create(params)));
+    CHECK(create(params)->scriptedCamera(0.0, 0));
 
     params.materialScenario = "specular-grid-sun";
     params.materialMotion = true;
-    CHECK(scripted(*create(params)));
+    CHECK(create(params)->scriptedCamera(0.0, 0));
 
     // The add, one held update, the apply and the un-routing update need toggleEvery + 3 updates.
     params.materialScenario = "route-toggle/late=1";

@@ -171,7 +171,7 @@ public:
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-material-validation-v2"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
-    bool scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const override;
+    [[nodiscard]] std::optional<CameraShot> scriptedCamera(double time, u32 update) const override;
     /// F16 ticket 04: the specular-grid toggle raises the engine's toggle event (activation script, hitch analysis).
     bool takeToggleEvent() override { return std::exchange(toggleEvent_, false); }
 

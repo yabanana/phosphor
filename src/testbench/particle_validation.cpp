@@ -577,18 +577,16 @@ u32 ParticleValidation::orbitFrame(u32 frame, bool pause) {
     return frame - PauseFrames;
 }
 
-void ParticleValidation::orbitCamera(u32 frame, bool pause, glm::vec3& position, glm::vec3& target) {
+CameraShot ParticleValidation::orbitCamera(u32 frame, bool pause) {
     const double angle = 2.0 * std::numbers::pi * static_cast<double>(orbitFrame(frame, pause)) / static_cast<double>(OrbitFrames);
-    position = glm::vec3(static_cast<float>(static_cast<double>(OrbitRadius) * std::sin(angle)), 2.0f,
-                         static_cast<float>(static_cast<double>(OrbitRadius) * std::cos(angle)));
-    target = glm::vec3(0.0f, 1.0f, 0.0f);
+    return {{static_cast<float>(static_cast<double>(OrbitRadius) * std::sin(angle)), 2.0f,
+             static_cast<float>(static_cast<double>(OrbitRadius) * std::cos(angle))},
+            {0.0f, 1.0f, 0.0f}};
 }
 
-bool ParticleValidation::scriptedCamera(double, glm::vec3& position, glm::vec3& target, bool& cut) const {
-    if (!script_.spec().orbit) return false;
-    orbitCamera(updates_, script_.spec().pause, position, target); // updates_ is the 0-based frame: the engine calls this before update
-    cut = false;
-    return true;
+std::optional<CameraShot> ParticleValidation::scriptedCamera(double, u32 update) const {
+    if (!script_.spec().orbit) return std::nullopt;
+    return orbitCamera(update, script_.spec().pause);
 }
 
 // ---- CPU run ---------------------------------------------------------------------------------------------------------

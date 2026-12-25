@@ -19,7 +19,7 @@ public:
     const char* getName()const override{return name_.c_str();}
     const char* assetSource()const override{return "procedural-reflection-validation-v1";}
     CameraSetup getDefaultCamera()const override;
-    bool scriptedCamera(double time,glm::vec3& position,glm::vec3& target,bool& cut)const override;
+    std::optional<CameraShot> scriptedCamera(double time,u32 update)const override;
     std::span<const EntityID> roughnessSurfaces()const{return roughness_;}
     EntityID mirror()const{return mirror_;}
     EntityID emissivePanel()const{return panel_;}
@@ -64,6 +64,5 @@ private:
     std::vector<EntityID> roughness_;
     EntityID mirror_=INVALID_ENTITY,panel_=INVALID_ENTITY,sun_=INVALID_ENTITY,occluder_=INVALID_ENTITY;
     double time_=0;u32 lightStep_=0;u64 positiveUpdates_=0;
-    mutable u32 cameraSegment_=~0u;
 };
 } // namespace phosphor

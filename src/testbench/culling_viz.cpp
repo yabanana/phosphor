@@ -137,39 +137,31 @@ void CullingViz::updateScript(float dt, ECS& ecs) {
     }
 }
 
-bool CullingViz::scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const {
-    if (!script_) return false;
-    const double phase = std::fmod(t, kLoop);
-    int segment = 0;
+std::optional<CameraShot> CullingViz::scriptedCamera(double time, u32) const {
+    if (!script_) return std::nullopt;
+    const double phase = std::fmod(time, kLoop);
     const float streetX = 6.5f, eye = 2.5f;
     if (phase < 6.0) {
         // Towards the wall, down the street x = 6.5 (z from 70 to -30).
         const float z = 70.0f - static_cast<float>(phase) * 16.0f;
-        position = glm::vec3(streetX, eye, z);
-        target   = position + glm::vec3(0.0f, -0.05f, -1.0f);
-        segment  = 0;
-    } else if (phase < 12.0) {
+        const glm::vec3 position(streetX, eye, z);
+        return CameraShot{position, position + glm::vec3(0.0f, -0.05f, -1.0f), 0};
+    }
+    if (phase < 12.0) {
         // Another district, along the street z = -193.5 towards -x.
         const float x = 300.0f - static_cast<float>(phase - 6.0) * 20.0f;
-        position = glm::vec3(x, eye, -193.5f);
-        target   = position + glm::vec3(-1.0f, 0.0f, 0.1f);
-        segment  = 1;
-    } else if (phase < 16.0) {
+        const glm::vec3 position(x, eye, -193.5f);
+        return CameraShot{position, position + glm::vec3(-1.0f, 0.0f, 0.1f), 1};
+    }
+    if (phase < 16.0) {
         // Rising wide view over the centre.
         const float k = static_cast<float>(phase - 12.0) / 4.0f;
-        position = glm::vec3(-120.0f, 5.0f + 75.0f * k, 150.0f);
-        target   = glm::vec3(0.0f, 0.0f, 0.0f);
-        segment  = 2;
-    } else {
-        // 360 degree pan at street level.
-        const float a = static_cast<float>(phase - 16.0) / 4.0f * 6.2831853f;
-        position = glm::vec3(-89.5f, eye, -89.5f);
-        target   = position + glm::vec3(std::cos(a), -0.02f, std::sin(a));
-        segment  = 3;
+        return CameraShot{glm::vec3(-120.0f, 5.0f + 75.0f * k, 150.0f), glm::vec3(0.0f), 2};
     }
-    cut = lastSegment_ >= 0 && segment != lastSegment_;
-    lastSegment_ = segment;
-    return true;
+    // 360 degree pan at street level.
+    const float a = static_cast<float>(phase - 16.0) / 4.0f * 6.2831853f;
+    const glm::vec3 position(-89.5f, eye, -89.5f);
+    return CameraShot{position, position + glm::vec3(std::cos(a), -0.02f, std::sin(a)), 3};
 }
 
 void CullingViz::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {

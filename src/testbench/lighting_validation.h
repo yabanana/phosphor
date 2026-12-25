@@ -23,7 +23,7 @@ public:
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-lighting-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
-    bool scriptedCamera(double time, glm::vec3& position, glm::vec3& target, bool& cut) const override;
+    [[nodiscard]] std::optional<CameraShot> scriptedCamera(double time, u32 update) const override;
 
     [[nodiscard]] double elapsedSeconds() const { return time_; }
     [[nodiscard]] EntityID emissivePanel() const { return panel_; }
@@ -77,7 +77,6 @@ private:
     EntityID alphaReceiver_ = INVALID_ENTITY;
     EntityID thinWall_ = INVALID_ENTITY, embeddedSolid_ = INVALID_ENTITY;
     double time_ = 0;
-    mutable u32 cameraSegment_ = ~0u;
     u64 positiveStepUpdates_ = 0;
 };
 
