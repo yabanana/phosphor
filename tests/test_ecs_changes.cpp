@@ -226,6 +226,20 @@ TEST_CASE("ecs: const access marks nothing, non-const getComponent marks") {
     CHECK(c.getArray<TransformComponent>().changes().empty());
 }
 
+TEST_CASE("ecs: an id beyond every added one has no component, and asking stores nothing") {
+    ComponentArray<Value> a = makeArray(3);
+    const ComponentArray<Value>& c = a;
+    for (const EntityID absent : {EntityID{3}, EntityID{1000000}, INVALID_ENTITY}) {
+        CHECK_FALSE(c.has(absent));
+        CHECK(c.tryGet(absent) == nullptr);
+        CHECK_THROWS_AS((void)c.get(absent), std::runtime_error);
+        CHECK_THROWS_AS((void)a.get(absent), std::runtime_error);
+        a.remove(absent);
+    }
+    CHECK(a.size() == 3);
+    CHECK(a.changes().empty());
+}
+
 TEST_CASE("ecs: a component type nobody used is an empty array") {
     ECS ecs;
     const ECS& c = ecs;

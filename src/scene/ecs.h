@@ -5,7 +5,6 @@
 #include <span>
 #include <stdexcept>
 #include <tuple>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -35,9 +34,9 @@ struct ComponentChanges {
 };
 
 // ---------------------------------------------------------------------------
-// ComponentArray<T> -- Dense storage with sparse-to-dense mapping.
-// Entity IDs map to packed indices via an unordered_map. Removal uses
-// swap-and-pop to keep the array dense (cache-friendly for GPU upload).
+// ComponentArray<T> -- Dense storage, indexed by a table over the entity ids.
+// Removal uses swap-and-pop to keep the array dense (cache-friendly for GPU
+// upload).
 //
 // Change tracking costs O(1) per write and O(changes) per frame: two
 // per-index positions (into the changed / added lists, ~0u = not listed)
@@ -49,14 +48,12 @@ struct ComponentChanges {
 template <typename T>
 class ComponentArray {
 public:
-    using Changes = ComponentChanges;
-
     T& add(EntityID entity, T&& component) {
         if (has(entity)) {
             throw std::runtime_error("ComponentArray::add -- entity already has this component");
         }
-        u32 index = static_cast<u32>(data_.size());
-        entityToIndex_[entity] = index;
+        if (entity >= indexOf_.size()) indexOf_.resize(size_t{entity} + 1, kAbsent);
+        indexOf_[entity] = size();
         entities_.push_back(entity);
         data_.push_back(std::move(component));
         changedPos_.push_back(kNotListed);
@@ -67,40 +64,29 @@ public:
 
     /// Mutable access, the only one: marks the entity changed.
     [[nodiscard]] T& get(EntityID entity) {
-        auto it = entityToIndex_.find(entity);
-        if (it == entityToIndex_.end()) {
-            throw std::runtime_error("ComponentArray::get -- entity does not have component");
-        }
-        markIndex(it->second);
-        return data_[it->second];
+        const u32 index = indexOf(entity);
+        markIndex(index);
+        return data_[index];
     }
 
-    [[nodiscard]] const T& get(EntityID entity) const {
-        auto it = entityToIndex_.find(entity);
-        if (it == entityToIndex_.end()) {
-            throw std::runtime_error("ComponentArray::get -- entity does not have component");
-        }
-        return data_[it->second];
-    }
+    [[nodiscard]] const T& get(EntityID entity) const { return data_[indexOf(entity)]; }
 
     /// Const lookup that does not throw (nullptr when absent); never marks.
     [[nodiscard]] const T* tryGet(EntityID entity) const {
-        auto it = entityToIndex_.find(entity);
-        return it == entityToIndex_.end() ? nullptr : &data_[it->second];
+        return has(entity) ? &data_[indexOf_[entity]] : nullptr;
     }
 
     [[nodiscard]] bool has(EntityID entity) const {
-        return entityToIndex_.contains(entity);
+        return entity < indexOf_.size() && indexOf_[entity] != kAbsent;
     }
 
     void remove(EntityID entity) {
-        auto it = entityToIndex_.find(entity);
-        if (it == entityToIndex_.end()) return;
+        if (!has(entity)) return;
 
-        u32 removedIndex = it->second;
-        u32 lastIndex    = static_cast<u32>(data_.size()) - 1;
+        const u32 removedIndex = indexOf_[entity];
+        const u32 lastIndex    = size() - 1;
 
-        // Change lists first, while the entity -> index map is intact.
+        // Change lists first, while the entity -> index table is intact.
         unlist(changed_, changedPos_, removedIndex);
         if (addedPos_[removedIndex] != kNotListed) {
             unlist(added_, addedPos_, removedIndex); // added and removed in one frame: cancels
@@ -114,16 +100,14 @@ public:
             entities_[removedIndex]   = entities_[lastIndex];
             changedPos_[removedIndex] = changedPos_[lastIndex];
             addedPos_[removedIndex]   = addedPos_[lastIndex];
-
-            // Update the swapped entity's index mapping
-            entityToIndex_[entities_[removedIndex]] = removedIndex;
+            indexOf_[entities_[removedIndex]] = removedIndex;
         }
 
         data_.pop_back();
         entities_.pop_back();
         changedPos_.pop_back();
         addedPos_.pop_back();
-        entityToIndex_.erase(it);
+        indexOf_[entity] = kAbsent;
     }
 
     [[nodiscard]] std::span<const T> data() const { return data_; }
@@ -133,21 +117,27 @@ public:
     [[nodiscard]] u32 size() const { return static_cast<u32>(data_.size()); }
 
     // --- Change tracking -------------------------------------------------------
-    [[nodiscard]] Changes changes() const {
-        return Changes{changed_, added_, removed_};
-    }
+    [[nodiscard]] ComponentChanges changes() const { return {changed_, added_, removed_}; }
 
     /// Forget this frame's changes (O(changes)).
     void clearChanges() {
-        for (EntityID e : changed_) changedPos_[entityToIndex_.at(e)] = kNotListed;
-        for (EntityID e : added_)   addedPos_[entityToIndex_.at(e)]   = kNotListed;
+        for (EntityID e : changed_) changedPos_[indexOf_[e]] = kNotListed;
+        for (EntityID e : added_)   addedPos_[indexOf_[e]]   = kNotListed;
         changed_.clear();
         added_.clear();
         removed_.clear();
     }
 
 private:
+    static constexpr u32 kAbsent    = ~0u;
     static constexpr u32 kNotListed = ~0u;
+
+    [[nodiscard]] u32 indexOf(EntityID entity) const {
+        if (!has(entity)) {
+            throw std::runtime_error("ComponentArray::get -- entity does not have component");
+        }
+        return indexOf_[entity];
+    }
 
     void markIndex(u32 index) {
         if (addedPos_[index] != kNotListed || changedPos_[index] != kNotListed) return;
@@ -163,14 +153,13 @@ private:
         const EntityID moved = list.back();
         list[p] = moved;
         list.pop_back();
-        if (moved != entities_[index]) pos[entityToIndex_.at(moved)] = p;
+        if (moved != entities_[index]) pos[indexOf_[moved]] = p;
         pos[index] = kNotListed;
     }
 
-    std::vector<T>                          data_;
-    std::vector<EntityID>                   entities_;
-    std::unordered_map<EntityID, u32>       entityToIndex_;
-
+    std::vector<u32>        indexOf_; // per entity id, up to the highest one added: index into data_
+    std::vector<T>          data_;
+    std::vector<EntityID>   entities_;
     std::vector<u32>        changedPos_; // per dense index: position in changed_
     std::vector<u32>        addedPos_;   // per dense index: position in added_
     std::vector<EntityID>   changed_, added_, removed_;
