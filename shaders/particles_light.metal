@@ -5,7 +5,7 @@
 //                      (giIrradiance, currentAtlas = true, as fogGi) with PARTICLE_PARAM_GI, else the declared environment; an
 //                      alive unlit particle gets the zero record; indices >= alive write nothing.
 //   particle_light_rt  the same with V = one lite any-hit shadow ray from the centre (unbiased: a volume point has no normal, as
-//                      fogRtVisibility) towards the sun, RT_MASK_SHADOW, RtPayloadLite (rt_alpha_lite linked); no ray when
+//                      FogRays::reach) towards the sun, RT_MASK_SHADOW, RtPayloadLite (rt_alpha_lite linked); no ray when
 //                      E_sun = 0 (V = 1).
 // No local-light DI (declared exclusion, decision 08).  The only loop is the six axes (giIrradiance's eight probes inside); no
 // barrier, no wait, no atomic.

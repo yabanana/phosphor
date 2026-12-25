@@ -23,11 +23,10 @@ class VolumeDiagnostics {
     void beginGraph(rg::RenderGraph&);
     void stamp(rg::RenderGraph&,rg::TextureRef actualProducerOutput,u32 kind);
     void homogeneous(rg::PassContext&,MTL::Buffer* cells,MTL::GPUAddress fogParams);
-    void foreignHistory(rg::RenderGraph&,rg::BufferRef& history,MTL::Buffer* physical,u32 cellCount,bool cloud);
+    void foreignHistory(rg::RenderGraph&,rg::BufferRef& history,u32 cellCount,bool cloud);
     void collect(rg::RenderGraph&,const Sources&);
     void bindFrame(MetalGraphExecutor&);
     bool consume(u32 completedSlot); // true also when no matching capture exists
-    [[nodiscard]] bool selected()const;
     [[nodiscard]] bool homogeneousFog()const;
     [[nodiscard]] u32 corruption()const;
   private:

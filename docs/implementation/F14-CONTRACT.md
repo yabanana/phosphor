@@ -10,8 +10,8 @@ world origin is local ground. LUT keys compare exact parameter tuples, not
 age or hash. Transmittance/multiscattering physics key excludes sun motion;
 sky-view key includes camera, sun/moon directions/irradiances and physics.
 
-ABI: GPUAtmosphereParams384, GPUFogParams448, GPUFogCell48,
-GPUFogIntegrated16, GPUCloudParams272, GPUCloudHistory48,
+ABI: GPUAtmosphereParams384, GPUFogParams464, GPUFogCell48,
+GPUFogIntegrated16, GPUCloudParams264, GPUCloudHistory36,
 GPUVolumeCounters32 bytes. Definitions are scalar-only in gpu_types.h.
 
 Atmosphere kernels: atmosphere_transmittance, atmosphere_multiscattering,
@@ -51,8 +51,7 @@ Full-rate reference sets cloud width/height equal output extent; low resolution
 changes only width/height. History and reconstruction use independent per-view
 state, scene-depth validity and neighborhood clamping; clock jumps reset.
 
-CloudParams.maxHistorySamples is u32 at the old final-pad location (ABI size
-remains272). Cloud raw radiance+T, composed HDR and sky/reference LUTs use
+Cloud raw radiance+T, composed HDR and sky/reference LUTs use
 RGBA32Float; raw guide is RG32Float, since cloud distances exceed half range.
 Full-rate reference uses equal cloud/output extent, midpoint marching, no
 history reuse and no light-step early termination. Low-rate ratios are1..4.

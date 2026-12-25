@@ -42,7 +42,6 @@ rg::TextureRef addToGraph(rg::RenderGraph&, rg::TextureRef linearHdr, rg::Textur
 void bindFrame(MetalGraphExecutor&);
 u64 version() const;
 const GiEnvironment& environment() const;
-u64 clockEpoch() const;
 bool clockReset() const;
 float exposureEv100() const;
 ReadResources readResources() const;
@@ -58,7 +57,7 @@ sky/froxel/low-cloud presets, not physical M3 emulation or certification.
 Root calls prepareLighting exactly once BEFORE changing scene lights,
 SceneRenderer/AS/DI/GI preparation. Replace/update the sun then moon returned
 by it; set GiPasses::setEnvironment(environment()) before GI preparation.
-clockEpoch/clockReset let root propagate deliberate jumps to F10/F11/F12/F13
+clockReset lets root propagate deliberate jumps to F10/F11/F12/F13
 history domains without XOR/cancelling revision arithmetic. ExposureEv100 is
 a hint from the same clock: actual exposure occurs once in root Post, never
 in physical shaders or capture.

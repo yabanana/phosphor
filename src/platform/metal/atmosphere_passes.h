@@ -12,7 +12,7 @@ class AtmospherePasses {
   public:
     struct ReadResources {
         rg::TextureRef cloudTransmittance{}; // valid only with capture signal 11 (cloud transmittance)
-        // F16 ticket 17: this frame's froxel fog for the Transparency pass (with --fog on; invalid / null / 0 otherwise): the integrated
+        // This frame's froxel fog for the Transparency pass (with --fog on; invalid / null / 0 otherwise): the integrated
         // prefix ("Integrated froxel volume", written by "Froxel exponential front-to-back integration") and the filtered injection
         // fog_apply reads ("Filtered froxel injection", written by "Froxel temporal source"), both ImportPerFrame, the frame slot's two
         // buffers bound to them and this frame's GPUFogParams upload.
@@ -27,8 +27,8 @@ class AtmospherePasses {
     AtmospherePasses(const AtmospherePasses&)=delete;
     AtmospherePasses& operator=(const AtmospherePasses&)=delete;
     // Exactly once BEFORE scene/light/RT/DI/GI preparation. Returns sun then
-    // moon at a fixed ground reference; camera does not alter environment epoch.
-    std::array<GPULight,2> prepareLighting(double clockSeconds,glm::dvec3 cameraPosition);
+    // moon at a fixed ground reference.
+    std::array<GPULight,2> prepareLighting(double clockSeconds);
     // AFTER all source producers prepared their current frame; epochs compare
     // full tuples (no XOR/hash cancellation), not buffer-ring slot identity.
     // A prepared frame must be encoded: the next one of its view reads what its passes write.

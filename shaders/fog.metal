@@ -1,7 +1,7 @@
 #include "atmosphere_common.h"
 #include "gi_common.h"
 #include "renderer/fog_gi.h"
-#include "fog_lookup.h" // F16 ticket 17: fogSlice, fogIndex, fogRay and fogPrefix (moved verbatim, shared with the Transparency pass)
+#include "fog_lookup.h" // fogSlice, fogIndex, fogRay and fogPrefix, shared with the Transparency pass
 
 static float3 fogPoint(uint3 cell,constant GPUFogParams& p,thread float3& ray) {
     ray=fogRay(cell.xy,p);
@@ -21,7 +21,7 @@ static float3 fogGi(float3 point,float3 ray,float anisotropy,constant GPUProbeGr
     if(p.countX<2||p.countY<2||p.countZ<2)return 0;
     float3 e[6];
     for(uint axis=0;axis<6;++axis){float3 normal=0;normal[axis/2]=(axis&1u)?-1.0f:1.0f;e[axis]=giIrradiance(point,normal,p,states,irradiance,moments,true);}
-    // F14.2: order-0 mean plus the Henyey-Greenstein order-1 term of the DDGI
+    // Order-0 mean plus the Henyey-Greenstein order-1 term of the DDGI
     // field (renderer/fog_gi.h, exact up to order 1). No surface cosine belongs to fog.
     float3 L;
     for(uint c=0;c<3;++c)L[c]=fogGiInScatter(e[0][c],e[1][c],e[2][c],e[3][c],e[4][c],e[5][c],ray.x,ray.y,ray.z,anisotropy);

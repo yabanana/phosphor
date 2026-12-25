@@ -40,7 +40,7 @@ F14 physical composed HDR must be RGBA32Float until the root applies exposure
 and any permitted scaler conversion. Raw cloud guide is RG32Float. Full-rate
 cloud reference disables history and uses native post for raw capture.
 
-AtmosphereVersions compares complete bit tuples. Physics changes rebuild
+The sky key compares complete values. Physics changes rebuild
 transmittance+multiple+sky; sun/moon/camera changes rebuild only sky. Clock
 jumps reset every lighting/volume history. The shader multiscattering closure
 uses an isotropic geometric-series approximation with denominator floor1e-3

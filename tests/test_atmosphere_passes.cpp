@@ -77,9 +77,9 @@ class Rig final : rg::PassContext {
         foreign_ = {};
         examined = false;
         frame.slot = u32(frame.index % METAL_FRAMES_IN_FLIGHT);
-        frame.constants.viewProjection[0] = float(frame.index + 1);
+        frame.constants.viewProjection[0] = frame.constants.view[0] = float(frame.index + 1);
         shadows_.resources.parameters.flags = cascades ? SHADOW_FLAG_CSM : 0;
-        (void)passes->prepareLighting(seconds, glm::dvec3(0));
+        (void)passes->prepareLighting(seconds);
         passes->prepareFrame(frame, 1, 1);
         const std::array<u64, 5> key{passes->version(), frame.width, frame.height, frame.backingWidth, frame.backingHeight};
         if (key != built_) build(key);
@@ -163,6 +163,7 @@ class Rig final : rg::PassContext {
         if (kernel == "fog_temporal") {
             const auto& p = *reinterpret_cast<const GPUFogParams*>(t.buffers[0]);
             fog        = turnHistory(p, t.buffers[16], t.buffers[1], size_t(p.gridX) * p.gridY * p.gridZ * sizeof(GPUFogCell));
+            if (fog->valid) CHECK(p.previousView[0] == p.previousViewProjection[0]); // both of the last frame of this view
             foreignFog = foreign_[0] == std::pair{t.buffers[16], p.gridX * p.gridY * p.gridZ};
         }
     }

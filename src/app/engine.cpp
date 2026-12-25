@@ -1420,7 +1420,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         syncF16Decals(); // F16 ticket 37: the decal table (a const read of the ECS)
         if(atmosphere_) {
             const double clock=atmosphereClockSeconds(sceneTime_,presentedFrames_,options_.atmoDayLength,options_.timeJumpEveryN,options_.atmoFreezeClock);
-            const auto physical=atmosphere_->prepareLighting(clock,glm::dvec3(camera_->getPosition()));
+            const auto physical=atmosphere_->prepareLighting(clock);
             std::erase_if(lights_,[](const auto& l){return l.type==LIGHT_DIRECTIONAL;});
             lights_.insert(lights_.begin(),physical.begin(),physical.end());
             if(gi_)gi_->setEnvironment(atmosphere_->environment());
