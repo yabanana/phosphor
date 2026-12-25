@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <string>
+#include <utility>
 
 using namespace phosphor;
 using namespace phosphor::rg;
@@ -174,18 +175,23 @@ TEST_CASE("tbdr: a write of something a group member samples breaks fusion") {
     CHECK(c.renderGroups.size() == 2);
 }
 
+// The two targets have their own slots: only the size or the sample count separates the passes.
 TEST_CASE("tbdr: mismatched sizes give two groups") {
-    RenderGraph g;
-    TextureRef a = g.importTexture("a", colorDesc(1280, 720), ImportOutput);
-    TextureRef b2 = g.importTexture("b", colorDesc(640, 360), ImportOutput);
-    g.addPass("Full", PassType::Raster, [&](PassBuilder& b) { a = b.writeColor(a, 0, LoadIntent::Clear); }, nullptr);
-    g.addPass("Half", PassType::Raster, [&](PassBuilder& b) { b2 = b.writeColor(b2, 0, LoadIntent::Clear); },
-              nullptr);
-    const CompiledGraph c = build(g);
-    REQUIRE(c.renderGroups.size() == 2);
-    CHECK(c.renderGroups[0].width == 1280);
-    CHECK(c.renderGroups[1].width == 640);
-    CHECK(c.renderGroups[1].height == 360);
+    for (const auto [width, height] : {std::pair{640u, 720u}, std::pair{1280u, 360u}}) {
+        CAPTURE(width);
+        RenderGraph g;
+        TextureRef a = g.importTexture("a", colorDesc(1280, 720), ImportOutput);
+        TextureRef b2 = g.importTexture("b", colorDesc(width, height), ImportOutput);
+        g.addPass("P1", PassType::Raster, [&](PassBuilder& b) { a = b.writeColor(a, 0, LoadIntent::Clear); }, nullptr);
+        g.addPass("P2", PassType::Raster, [&](PassBuilder& b) { b2 = b.writeColor(b2, 1, LoadIntent::Clear); },
+                  nullptr);
+        const CompiledGraph c = build(g);
+        REQUIRE(c.renderGroups.size() == 2);
+        CHECK(c.renderGroups[0].width == 1280);
+        CHECK(c.renderGroups[0].height == 720);
+        CHECK(c.renderGroups[1].width == width);
+        CHECK(c.renderGroups[1].height == height);
+    }
 }
 
 TEST_CASE("tbdr: sample count mismatch gives two groups") {
@@ -195,7 +201,7 @@ TEST_CASE("tbdr: sample count mismatch gives two groups") {
     TextureRef a = g.importTexture("a", colorDesc(), ImportOutput);
     TextureRef m = g.importTexture("m", msaa, ImportOutput);
     g.addPass("P1", PassType::Raster, [&](PassBuilder& b) { a = b.writeColor(a, 0, LoadIntent::Clear); }, nullptr);
-    g.addPass("P2", PassType::Raster, [&](PassBuilder& b) { m = b.writeColor(m, 0, LoadIntent::Clear); }, nullptr);
+    g.addPass("P2", PassType::Raster, [&](PassBuilder& b) { m = b.writeColor(m, 1, LoadIntent::Clear); }, nullptr);
     const CompiledGraph c = build(g);
     REQUIRE(c.renderGroups.size() == 2);
     CHECK(c.renderGroups[1].sampleCount == 4);
@@ -621,26 +627,22 @@ TEST_CASE("tbdr: tile shading keeps IDs in the raster imageblock and orders devi
     CHECK(compiled.memoryless[id.resource]);
     CHECK(compiled.renderGroups[0].attachments[0].store == StoreAction::DontCare);
 }
+
 TEST_CASE("tbdr: incompatible tile sizes split render groups") {
-    RenderGraph g;
-    auto target = g.importTexture("out", colorDesc(), ImportOutput);
-    g.addPass(
-        "16x16", PassType::Raster,
-        [&](PassBuilder &b) {
-            b.setTileSize(16, 16);
-            target = b.writeColor(target, 0, LoadIntent::Clear);
-        },
-        nullptr);
-    g.addPass(
-        "32x32", PassType::Raster,
-        [&](PassBuilder &b) {
-            b.setTileSize(32, 32);
-            target = b.writeColor(target, 0, LoadIntent::Preserve);
-        },
-        nullptr);
-    const auto compiled = build(g);
-    REQUIRE(compiled.ok);
-    CHECK(compiled.renderGroups.size() == 2);
+    const auto groups = [](std::pair<u32, u32> first, std::pair<u32, u32> second) {
+        RenderGraph g;
+        auto target = g.importTexture("out", colorDesc(), ImportOutput);
+        for (const auto [width, height] : {first, second}) {
+            g.addPass("tile", PassType::Raster, [&](PassBuilder& b) {
+                b.setTileSize(width, height);
+                target = b.writeColor(target, 0, target.version == 0 ? LoadIntent::Clear : LoadIntent::Preserve);
+            }, nullptr);
+        }
+        return build(g).renderGroups.size();
+    };
+    CHECK(groups({32, 16}, {32, 16}) == 1);
+    CHECK(groups({16, 16}, {32, 16}) == 2);
+    CHECK(groups({32, 16}, {32, 32}) == 2);
 }
 
 // --- F16 ticket 07: explicit imageblocks ---------------------------------------------------------------------------------------
