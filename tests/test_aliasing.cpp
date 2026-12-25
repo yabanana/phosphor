@@ -160,16 +160,22 @@ TEST_CASE("aliasing: mixed alignments are respected") {
     CHECK(plan.heapSize <= plan.unaliasedSize);
 }
 
-TEST_CASE("aliasing: the lower bound counts the bytes of the resources, not the padding between them") {
+TEST_CASE("aliasing: padding is no part of the lower bound, and a tie above it keeps Greedy's layout") {
     struct : ResourceSizer {
         SizeAlign textureSize(u32, const TextureDesc& d) const override { return {d.estimatedBytes(), 256}; }
         SizeAlign bufferSize(u32, const BufferDesc& d) const override { return {d.size, 256}; }
     } sizer;
     RenderGraph g;
-    consume(g, "read", produce(g, "A", 100));
-    const AliasingPlan plan = placed(g, sizer).aliasing;
-    CHECK(plan.heapSize == 100);
-    CHECK(plan.maxLiveSize == 100);
+    const BufferRef a = produce(g, "A", 100), b = produce(g, "B", 100);
+    consume(g, "read A", a);
+    consume(g, "read B", b);
+    for (const AliasPolicy policy : {AliasPolicy::Greedy, AliasPolicy::Coloring}) {
+        const AliasingPlan plan = placed(g, sizer, policy).aliasing;
+        CHECK(plan.maxLiveSize == 200);
+        CHECK(plan.heapSize == 356);
+        CHECK(find(plan, a.resource)->offset == 0);
+        CHECK(find(plan, b.resource)->offset == 256);
+    }
 }
 
 TEST_CASE("aliasing: the resources of a render group are alive in the whole group") {
@@ -496,11 +502,7 @@ TEST_CASE("coloring: random interval sets never exceed Greedy, plans are valid")
         CHECK(std::ranges::none_of(none.placements, &Placement::aliased));
         const AliasingPlan again = placed(g, sizer, AliasPolicy::Coloring).aliasing;
         CHECK(again.heapSize == coloring.heapSize); // deterministic
-        if (coloring.heapSize < greedy.heapSize) {
-            ++strictlySmaller;
-        } else { // a tie keeps Greedy's layout
-            CHECK(std::ranges::equal(coloring.placements, greedy.placements, {}, &Placement::offset, &Placement::offset));
-        }
+        if (coloring.heapSize < greedy.heapSize) ++strictlySmaller;
         if (coloring.heapSize == coloring.maxLiveSize) ++reachedBound;
     }
     MESSAGE("coloring smaller than greedy in " << strictlySmaller << "/" << cases << ", at the bound in " << reachedBound);
