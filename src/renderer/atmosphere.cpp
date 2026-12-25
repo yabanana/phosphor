@@ -204,7 +204,6 @@ std::array<GPULight,2> atmosphereDirectionalLights(const AtmosphereSettings& a,c
         const auto d=i?state.moonDirection:state.sunDirection,E=i?state.moonIrradiance:state.sunIrradiance;
         const auto value=E*atmosphereTransmittance(a,point,d,256);
         lights[i].type=LIGHT_DIRECTIONAL;copy3(lights[i].direction,-d);copy3(lights[i].color,value);lights[i].intensity=1;
-        lights[i].shadowMapIndex=i?~0u:0;
     }
     return lights;
 }

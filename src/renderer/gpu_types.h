@@ -487,8 +487,7 @@ struct GPULight {
     float range;
     float innerCone;
     float outerCone;
-    u32 shadowMapIndex;
-    u32 pad;
+    u32 pad[2];
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPULight) == 64, "GPULight layout");
 

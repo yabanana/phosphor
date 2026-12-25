@@ -121,8 +121,6 @@ TEST_CASE("the subsurface history follows what defines a light, not where the en
     CHECK(moved([](GPULight& l) { l.range = 1.0f; }) == Changes{true, true});
     CHECK(moved([](GPULight& l) { l.innerCone = 1.0f; }) == Changes{true, true});
     CHECK(moved([](GPULight& l) { l.outerCone = 1.0f; }) == Changes{true, true});
-    CHECK(moved([](GPULight& l) { l.shadowMapIndex = 1u; }) == Changes{false, false});
-    CHECK(moved([](GPULight& l) { l.pad = 1u; }) == Changes{false, false});
 }
 TEST_CASE("rf.18.a-frame-without-accumulation-drops-the-history") {
     SubsurfaceHistories histories;

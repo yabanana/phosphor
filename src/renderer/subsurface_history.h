@@ -19,13 +19,10 @@ inline bool sssHistoryAccepts(u32 storedMaterial, u32 material, float storedDept
 }
 
 #ifndef __METAL_VERSION__
-/// Every field of the lights that defines the light itself: not the shadow-map slot, and not the position of a directional light,
-/// which follows the camera.
+/// Every field of the lights, except the position of a directional light, which follows the camera.
 inline u64 subsurfaceLightsSignature(std::span<const GPULight> lights) {
     u64 signature = 1469598103934665603ull;
     for (GPULight key : lights) {
-        key.shadowMapIndex = 0;
-        key.pad = 0;
         if (key.type == LIGHT_DIRECTIONAL) std::memset(key.position, 0, sizeof key.position);
         unsigned char bytes[sizeof(GPULight)];
         std::memcpy(bytes, &key, sizeof(key));
