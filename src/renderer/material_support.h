@@ -66,8 +66,6 @@ struct MaterialSourceInfo {
     std::vector<std::string> extensions;        // every extension name on the material
     std::vector<std::string> unknownExtensions; // those the loader does not parse
     bool                     emissiveStrengthUsed = false;
-    TextureTransformStatus   transformStatus = TextureTransformStatus::None;
-    std::string              transformReason; // why the status is Unsupported
     std::vector<std::string> warnings;          // parse problems, validation messages
 };
 

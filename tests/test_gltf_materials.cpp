@@ -13,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <string>
 
 using namespace phosphor;
@@ -473,6 +474,24 @@ TEST_CASE("glTF materials: malformed extension values are skipped with a warning
     CHECK(anyWarning(p, "clearcoatTexture"));
 }
 
+TEST_CASE("material support: the report reads the texture transforms from the description") {
+    const auto levelOf = [](const MaterialDescription& d) -> std::optional<SupportLevel> {
+        const auto report = buildSupportReport(d, MaterialSourceInfo{.name = "described in code"});
+        for (const auto& f : report.encodings)
+            if (f.feature == "texture_transform") return f.level;
+        return std::nullopt;
+    };
+    MaterialDescription d;
+    d.base.baseColorTexture.index = 0;
+    CHECK_FALSE(levelOf(d));
+    d.base.baseColorTexture.transform = UvTransform{.scale = {2.0f, 2.0f}};
+    CHECK(levelOf(d) == SupportLevel::Implemented); // one transform for every texture
+    d.base.normalTexture.index = 1;
+    CHECK(levelOf(d) == SupportLevel::Implemented); // one per slot
+    d.base.normalTexture.texCoord = 1;
+    CHECK(levelOf(d) == SupportLevel::Unsupported); // two UV sets
+}
+
 TEST_CASE("glTF materials: KHR_texture_transform parsing and uniform analysis") {
     SUBCASE("a uniform transform on every texture is reported implemented (baked)") {
         const std::string xf = R"("extensions":{"KHR_texture_transform":{"offset":[0.5,0.25],"rotation":1.5707963,"scale":[2,3]}})";
@@ -498,7 +517,7 @@ TEST_CASE("glTF materials: KHR_texture_transform parsing and uniform analysis") 
     SUBCASE("a transform applied to only one texture is evaluated per slot") {
         const auto p = parseOne(R"({"pbrMetallicRoughness":{"baseColorTexture":{"index":0,
             "extensions":{"KHR_texture_transform":{"scale":[2,2]}}}},"normalTexture":{"index":1}})");
-        CHECK(p.info.transformStatus == TextureTransformStatus::PerSlot);
+        CHECK(analyzeTextureTransforms(p.description).status == TextureTransformStatus::PerSlot);
         const auto report = buildSupportReport(p.description, p.info);
         bool found = false;
         for (const auto& f : report.encodings)
@@ -513,20 +532,20 @@ TEST_CASE("glTF materials: KHR_texture_transform parsing and uniform analysis") 
             "extensions":{"KHR_texture_transform":{"scale":[2,2]}}}},
             "extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":1,"clearcoatTexture":{"index":1,
             "extensions":{"KHR_texture_transform":{"scale":[4,4]}}}}}})");
-        CHECK(p.info.transformStatus == TextureTransformStatus::PerSlot);
+        CHECK(analyzeTextureTransforms(p.description).status == TextureTransformStatus::PerSlot);
     }
     SUBCASE("a texCoord override to another UV set: the set is copied into UV0 (single set per material)") {
         const auto p = parseOne(R"({"pbrMetallicRoughness":{"baseColorTexture":{"index":0,
             "extensions":{"KHR_texture_transform":{"scale":[2,2],"texCoord":1}}}}})");
         CHECK(p.description.base.baseColorTexture.texCoord == 1u);
-        CHECK(p.info.transformStatus == TextureTransformStatus::Uniform);
+        CHECK(analyzeTextureTransforms(p.description).status == TextureTransformStatus::Uniform);
         CHECK(analyzeTextureTransforms(p.description).uvSet == 1u);
     }
     SUBCASE("two UV sets inside one material are unsupported and say why") {
         const auto p = parseOne(R"({"pbrMetallicRoughness":{"baseColorTexture":{"index":0,
             "extensions":{"KHR_texture_transform":{"scale":[2,2],"texCoord":1}}}},"normalTexture":{"index":1}})");
-        CHECK(p.info.transformStatus == TextureTransformStatus::Unsupported);
-        CHECK_FALSE(p.info.transformReason.empty());
+        CHECK(analyzeTextureTransforms(p.description).status == TextureTransformStatus::Unsupported);
+        CHECK_FALSE(analyzeTextureTransforms(p.description).reason.empty());
         const auto report = buildSupportReport(p.description, p.info);
         bool found = false;
         for (const auto& f : report.encodings)
@@ -539,7 +558,7 @@ TEST_CASE("glTF materials: KHR_texture_transform parsing and uniform analysis") 
     }
     SUBCASE("no transform: not reported") {
         const auto p = parseOne(R"({"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}})");
-        CHECK(p.info.transformStatus == TextureTransformStatus::None);
+        CHECK(analyzeTextureTransforms(p.description).status == TextureTransformStatus::None);
         const auto report = buildSupportReport(p.description, p.info);
         CHECK(report.features.empty());
         CHECK(report.encodings.empty());

@@ -358,7 +358,8 @@ MaterialSupportReport buildSupportReport(const MaterialDescription& desc, const 
         r.encodings.push_back(entry("dispersion", table.dispersion, gltf ? "KHR_materials_dispersion" : "material-description-file",
                                     gltf ? InputLabel::Ratified : InputLabel::Phosphor));
     }
-    switch (info.transformStatus) {
+    const TextureTransformAnalysis transforms = analyzeTextureTransforms(desc);
+    switch (transforms.status) {
         case TextureTransformStatus::None: break;
         case TextureTransformStatus::Uniform:
             r.encodings.push_back(entry("texture_transform", table.textureTransformUniform, "KHR_texture_transform",
@@ -371,7 +372,7 @@ MaterialSupportReport buildSupportReport(const MaterialDescription& desc, const 
         case TextureTransformStatus::Unsupported:
             r.encodings.push_back(entry("texture_transform", FeatureSupportEntry{}, "KHR_texture_transform",
                                         InputLabel::Ratified));
-            r.warnings.push_back("texture_transform: " + info.transformReason);
+            r.warnings.push_back("texture_transform: " + transforms.reason);
             break;
     }
     return r;

@@ -380,12 +380,6 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
         lowerUnlit(d);
     }
 
-    {
-        const auto analysis = analyzeTextureTransforms(d);
-        info.transformStatus = analysis.status;
-        info.transformReason = analysis.reason;
-    }
-
     for (const std::string& problem : validate(d)) info.warnings.push_back("invalid value: " + problem);
     for (const std::string& note : validationWarnings(d)) info.warnings.push_back(note);
     return out;
@@ -423,9 +417,10 @@ std::vector<RequiredExtensionProblem> unsupportedRequiredExtensions(const tinygl
             // Uniform transforms are baked into UV0, per-slot ones are evaluated on the GPU; a material mixing UV sets is not rendered.
             for (size_t i = 0; i < model.materials.size(); ++i) {
                 const auto parsed = parseGltfMaterial(model.materials[i], [](int index, bool) { return static_cast<u32>(index); });
-                if (parsed.info.transformStatus == TextureTransformStatus::Unsupported) {
+                const TextureTransformAnalysis transforms = analyzeTextureTransforms(parsed.description);
+                if (transforms.status == TextureTransformStatus::Unsupported) {
                     out.push_back({name, "material " + std::to_string(i) + " ('" + model.materials[i].name +
-                                             "') cannot be rendered: " + analyzeTextureTransforms(parsed.description).reason});
+                                             "') cannot be rendered: " + transforms.reason});
                     break;
                 }
             }
