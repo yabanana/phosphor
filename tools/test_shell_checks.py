@@ -95,6 +95,7 @@ class RtArchiveReloadTest(unittest.TestCase):
     """The whole check runs on a copy of itself, with programs in place of the renderer and of xcrun."""
 
     NORMAL, ALTERED = reload_run("PPP>PPP"), reload_run("PPP>FFF")
+    LATE = reload_run("PPP>P", "old")  # the library arrives while the captured last frame is prepared
 
     def test_the_check_of_the_tool_itself(self):
         rt_archive_reload_check.self_test()
@@ -124,7 +125,7 @@ class RtArchiveReloadTest(unittest.TestCase):
                                                                    "F16_GPU_LOCK_PS_FILE": "/dev/null"})
         self.started = (root / "build/started").read_text().splitlines()
         state = json.loads((root / "out/summary.json").read_text())["state"]
-        self.assertEqual(done.returncode, {"PASS": 0, "FAIL": 1}[state], done.stderr)
+        self.assertEqual(done.returncode, {"PASS": 0, "FAIL": 1, "INCOMPLETE": 3}[state], done.stderr)
         return state, done.stdout + done.stderr
 
     def refused(self, normal=NORMAL, altered=ALTERED):
@@ -133,6 +134,27 @@ class RtArchiveReloadTest(unittest.TestCase):
     def test_the_default_run_is_long_enough_for_an_uncached_library(self):
         self.check(self.NORMAL, self.ALTERED)
         self.assertEqual(self.started, ["normal 1500", "altered 1500"])
+
+    def incomplete(self, normal=NORMAL, altered=ALTERED):
+        state, text = self.check(normal, altered)
+        self.assertEqual(state, "INCOMPLETE")
+        return text
+
+    def test_a_library_that_arrives_in_the_last_frame_is_an_incomplete_check(self):
+        self.assertIn("INCOMPLETE: alpha-poison: frames after the new library: 1, needed: 3", self.incomplete(altered=self.LATE))
+
+    def test_one_frame_with_the_new_library_is_too_few(self):
+        self.incomplete(altered=reload_run("PPP>F"))
+        self.incomplete(normal=reload_run("PPP>P"))
+
+    def test_two_frames_with_the_new_library_are_too_few(self):
+        text = self.incomplete(altered=reload_run("PPP>FF"))
+        self.assertIn("INCOMPLETE: alpha-poison: frames after the new library: 2, needed: 3; repeat with more --frames\n", text)
+
+    def test_a_normal_run_that_is_too_short_ends_the_check(self):
+        for run in (self.LATE, reload_run("PPP>PP")):
+            self.assertIn("INCOMPLETE: positive: ", self.incomplete(normal=run))
+            self.assertEqual(self.started, ["normal 1500"])
 
     def test_three_frames_with_the_new_library_are_enough(self):
         self.assertEqual(self.check(self.NORMAL, self.ALTERED)[0], "PASS")
