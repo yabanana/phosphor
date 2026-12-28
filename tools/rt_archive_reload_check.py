@@ -184,6 +184,8 @@ def incomplete_reason(text: str, report: dict, negative: bool, errors: list[str]
             expected.add('report did not confirm the intentional alpha counter violation')
         else:
             expected |= {'process exit 1, expected 0', 'EXIT marker 1, expected 0', 'error/validation failure in log'}
+        reason += ('. The captured last frame shows the old raster library, probably because the new one was applied while that frame '
+                   'was prepared; a longer run tells this from a reload that never reaches the raster pipeline: ' + failed[0])
     elif negative and not len(altered) == len(after) == len(failed) - 1:
         return None  # only these frames and the summary of the ray checks may fail
     return reason if set(errors) == expected else None

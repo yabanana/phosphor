@@ -151,6 +151,11 @@ class RtArchiveReloadTest(unittest.TestCase):
         text = self.incomplete(altered=reload_run("PPP>FF"))
         self.assertIn("INCOMPLETE: alpha-poison: frames after the new library: 2, needed: 3; repeat with more --frames\n", text)
 
+    def test_the_message_names_the_old_raster_library_of_the_captured_frame(self):
+        text = self.incomplete(altered=self.LATE)
+        self.assertIn("repeat with more --frames. The captured last frame shows the old raster library, probably", text)
+        self.assertIn("a longer run tells this from a reload that never reaches the raster pipeline: HOT-RELOAD reloads 1 | probe pixels 0 |", text)
+
     def test_a_normal_run_that_is_too_short_ends_the_check(self):
         for run in (self.LATE, reload_run("PPP>PP")):
             self.assertIn("INCOMPLETE: positive: ", self.incomplete(normal=run))
