@@ -844,7 +844,7 @@ class Scripts(Env):
 
     def test_a_backend_exiting_1_makes_the_key_red_and_its_control_still_runs(self):
         self.assertEqual(self.run_key(1, 1), 1)
-        self.assertEqual(self.recorded[1][-2:], ["--control", "no-overflow"])
+        self.assertEqual([command[-2:] for command in self.recorded[1:]], [["--control", "no-overflow"]])
 
     def test_a_backend_exiting_3_is_an_invalid_run_for_the_gate_and_for_the_control(self):
         self.assertEqual([self.run_key(3, 1), self.run_key(0, 3)], [6, 6])
