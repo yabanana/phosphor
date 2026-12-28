@@ -3990,7 +3990,7 @@ def o7_recorded_backends(roots, registry, cwds=(), plan=None):
     <wrapper> <binary> <out> <rig> ...` (a gate's control run)).  Attempt 7b: also each such backend run that a line of `plan`
     (plan.txt) starts directly -- 18.46c.OIT5-f / -g (tools/f16_activation_gate.sh order-grow) and STEPS2-20a (tools/f16_reactive_check.sh
     on a patch-run tree) were O7-MISSING."""
-    # a step names the shell wrapper of a backend, which has the stem of the Python file the key names
+    # the wrappers that remain, f16_activation_gate.sh and f16_reactive_check.sh, have the stem of the Python file that the key names
     scripts = {str(pathlib.PurePosixPath(spec["script"]).with_suffix(".sh")): (name, spec["script"]) for name, spec in registry.keys.items()
                if spec.get("kind") == "script" and spec.get("script")}
     checks, backends = [], []
