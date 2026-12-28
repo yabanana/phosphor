@@ -32,8 +32,9 @@ A key's `omit` (list of `--option` names) removes those options and their values
 key runs without `--pipeline-sync`); the forced-overflow check compares `meshlets.overflow_frames` to the `--frames` value of the command.
 A key's `folder_extra` (option and value tokens like `extra`) takes its VALUE tokens as paths relative to the key's own capture folder
 (ticket 17: `--volume-oracle oracle --export-fog fog` give every capture its own directories); it is applied after `extra` and --extra.
-Key kinds with a built-in backend: support (a capture checked for validity only), script (`zsh <script> <binary> <key dir> <rig>
-[--control NAME]` inside the lock the runner holds: exit 0 = gate met, 1 = gate failed, any other = invalid run), ctest, self-check.
+Key kinds with a built-in backend: support (a capture checked for validity only), script (`uv run ... python -I <script> <binary>
+<key dir> <rig> [--control NAME]`, the interpreter of SCRIPT_PYTHON, inside the lock the runner holds: exit 0 = gate met, 1 = gate failed,
+any other = invalid run; when that interpreter does not start, the invocation ends with exit 5 before any key runs), ctest, self-check.
 A `ctest` key (ticket 30, brief 30b) names one ctest test in `ctest`: the gate run is `ctest --test-dir <binary's directory> -R ^<name>$
 --output-on-failure --output-junit <key dir>/ctest.xml` without PHOSPHOR_F16_CONTROL in the environment, then one run per control in
 `<key dir>/control-<control>` with PHOSPHOR_F16_CONTROL=<control> (the test reads it and must fail); a run counts only when its junit file
