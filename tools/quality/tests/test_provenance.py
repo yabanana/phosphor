@@ -92,6 +92,29 @@ class Provenance(unittest.TestCase):
 
 
 class Advisor(unittest.TestCase):
+    def test_only_one_literal_repl_consult_can_request_a_permit(self):
+        name = ".cache/quality/questions/recovery-plan.json"
+        command = f"{advisor.ROOT}/phosphor quality consult --request {name} --execute"
+        code = ('await tools.Bash({command: "' + command + '", timeout: 600000, '
+                'description: "Send the approved strategic consultation"})')
+        event = dict(tool_name="REPL", cwd=str(advisor.ROOT), session_id="a",
+                     tool_input=dict(code=code, description="Plan", timeout=600000))
+        with patch.object(advisor, "allow_once") as grant:
+            advisor.hook(event)
+            grant.assert_called_once_with(event, name)
+            grant.reset_mock()
+            for other in (code + "; " + code, "run(); " + code, code.replace("--execute", "--execute && true"),
+                          code.replace("600000", "compute()"), code.replace("tools.Bash", "tools.Agent"),
+                          code.replace("command:", "run_in_background: true, command:"),
+                          code.replace("command:", 'command: "ignored", command:'),
+                          code.replace('"', '`'), code.replace('"/', 'prefix + "/')):
+                with self.subTest(other=other), self.assertRaises(ValueError):
+                    advisor.hook(dict(event, tool_input={"code": other}))
+            for other in (dict(tool_name="Workflow"), dict(tool_input={"code": code, "script": code})):
+                with self.assertRaises(ValueError):
+                    advisor.hook(dict(event, **other))
+            grant.assert_not_called()
+
     def test_relay_denied_but_source_search_allowed(self):
         for tool, data in [
             ("Bash", {"command": '"/usr/local/bin/codex" exec x'}),
@@ -136,7 +159,15 @@ class Advisor(unittest.TestCase):
                               dict(tool_input={"command": call.replace(str(tools), ".")})):
                     with self.assertRaises((ValueError, subprocess.CalledProcessError)):
                         advisor.hook(dict(event, **wrong))
-                advisor.hook(event)
+                repl = dict(event, tool_name="REPL", tool_input={"code": f"await tools.Bash({{command: '{call}'}});"})
+                for extra in (dict(agent_id="writer"), dict(agent_type="reviewer"), dict(session_id="previous")):
+                    with self.assertRaises(ValueError):
+                        advisor.hook(dict(repl, **extra))
+                for role in ("writer", "reviewer", "advisor"):
+                    with patch.dict(os.environ, PHOSPHOR_ROLE=role), self.assertRaises(ValueError):
+                        advisor.hook(repl)
+                self.assertFalse(list(store.glob("*.grant")))
+                advisor.hook(repl)
                 with patch.dict(os.environ, CLAUDE_CODE_SESSION_ID="new-coordinator"):
                     with self.assertRaisesRegex(ValueError, "grant"):
                         advisor.run(args)

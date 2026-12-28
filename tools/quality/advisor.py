@@ -24,6 +24,16 @@ ROUTES = {
 }
 ROOT = Path(__file__).resolve().parents[2]
 REQUEST = re.compile(r"\.cache/quality/questions/[\w-]+\.json")
+# Accept the single call emitted by Claude's REPL, not a program containing it.
+# Literal strings only. Never evaluate JavaScript, decode escapes or interpolate values.
+LITERAL = r"""(?:"[^"\\\r\n]*"|'[^'\\\r\n]*')"""
+TIMEOUT = r',\s*(?:timeout|"timeout")\s*:\s*[1-9][0-9]*\s*'
+DESCRIPTION = rf',\s*(?:description|"description")\s*:\s*{LITERAL}\s*'
+REPL_BASH = re.compile(
+    rf'\s*await\s+tools\.Bash\(\s*\{{\s*(?:command|"command")\s*:\s*({LITERAL})\s*'
+    rf'(?:(?:{TIMEOUT})(?:{DESCRIPTION})?|(?:{DESCRIPTION})(?:{TIMEOUT})?)?'
+    r',?\s*\}\s*\)\s*;?\s*'
+)
 DIRECT = re.compile(r"(?<![\w.-])codex(?:@[\w.-]+)?(?=\s|$|[)`;'\"|&])|codex-companion\.mjs|"
                     r"codex:|mcp__codex|(?:run[_-])?advisor\.py\b", re.I)
 
@@ -106,15 +116,28 @@ def direct_call(command):
                 or re.search(r"\bquality\s+consult\b.*--execute", command, re.S))
 
 
+def consult_call(event, command):
+    match = re.fullmatch(r"(\./phosphor|" + re.escape(str(ROOT / "phosphor")) +
+                         r") quality consult --request (" + REQUEST.pattern + r") --execute", command)
+    if not match:
+        return False
+    if match[1] == "./phosphor" and Path(event["cwd"]).resolve() != ROOT:
+        raise ValueError("Use the absolute path to the coordinator's phosphor launcher")
+    allow_once(event, match[2])
+    return True
+
+
+def repl_consult(event, data):
+    if data.keys() - {"code", "description", "timeout"} or not isinstance(data.get("code"), str):
+        return False
+    call = REPL_BASH.fullmatch(data["code"])
+    return bool(call) and consult_call(event, call[1][1:-1])
+
+
 def shell_hook(event, tool, command):
     if (event.get("agent_id") or event.get("agent_type")) and re.search(r"\bPHOSPHOR_ROLE=.?coordinator\b", command):
         raise ValueError("A delegated agent cannot assume the coordinator role")
-    match = re.fullmatch(r"(\./phosphor|" + re.escape(str(ROOT / "phosphor")) +
-                         r") quality consult --request (" + REQUEST.pattern + r") --execute", command)
-    if match and tool == "Bash":
-        if match[1] == "./phosphor" and Path(event["cwd"]).resolve() != ROOT:
-            raise ValueError("Use the absolute path to the coordinator's phosphor launcher")
-        allow_once(event, match[2])
+    if tool == "Bash" and consult_call(event, command):
         return
     if direct_call(command):
         raise ValueError("Route Codex requests through the coordinator's quality consult command")
@@ -131,6 +154,8 @@ def hook(event):
     tool, data = event.get("tool_name", ""), event.get("tool_input", {})
     if tool in ("Bash", "PowerShell"):
         return shell_hook(event, tool, data.get("command", "").strip())
+    if tool == "REPL" and repl_consult(event, data):
+        return
     if tool in ("Agent", "Task", "Workflow", "REPL", "Python", "NotebookEdit"):
         for field in ("prompt", "script", "code", "command", "new_source", "input"):
             body = str(data.get(field, ""))

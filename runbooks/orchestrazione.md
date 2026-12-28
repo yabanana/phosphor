@@ -40,6 +40,12 @@ Scrivi nel worktree di coordinamento un file locale `.cache/quality/questions/ph
 
 La seconda riga va inviata come singolo comando Bash esatto senza concatenazioni o alias. Da un altro checkout di Phosphor sostituisci `./phosphor` con il percorso assoluto del launcher nel checkout degli strumenti. Lascia relativo il percorso del file della richiesta, che risiede lì. In una chat principale il ruolo è implicito per il solo consulto. Per eseguire prove GPU autorizzate rimane necessario `PHOSPHOR_ROLE=coordinator`. La CLI verifica il repository, il permesso monouso dell’hook, la sessione e il contenuto della richiesta. Il permesso scade dopo due minuti. Ogni sessione deve ottenere il proprio. Un solo consulto alla volta. Identici file, SHA, quesito e profilo possono riusare la risposta in una chat successiva. Codex opera in sola lettura senza subagenti, plugin, app, memorie o ricerca web. La risposta locale resta in `phosphor-quality/advice` nel Git comune. Il coordinatore riscontra il parere sul codice. Questo è un vincolo operativo fra agenti dello stesso utente, non un isolamento del sistema operativo.
 
+Se la chat principale usa REPL, invia come unico contenuto una chiamata letterale a `tools.Bash`. Inserisci il comando completo come primo campo. Sono ammessi solo `timeout` e `description` opzionali, senza variabili, interpolazioni, concatenazioni o altre istruzioni. Da un checkout diverso usa il percorso assoluto del launcher. Valgono gli stessi controlli di identità e il medesimo permesso monouso. I subagenti e i workflow delegati restano esclusi.
+
+```js
+await tools.Bash({command: "./phosphor quality consult --request .cache/quality/questions/phase-next.json --execute", timeout: 600000})
+```
+
 ## Avvicendamento
 
 1. Conferma la pausa della chat precedente, l’handoff più recente e l’assenza di nuovi proprietari sugli stessi file. Identifica separatamente integrazione, preparazione e revisioni dei writer. Riprendi da SHA e prove conservate. Non importare la conversazione precedente.
