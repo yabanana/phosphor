@@ -80,7 +80,7 @@ A è l'intervento minimo. B toglie l'ipotesi più costosa. In grassetto la scelt
 **Creare un oggetto** ([91](tickets/91-scene-construction-api.md)). Oggi il toro di esempio richiede 32 righe e quattro regole implicite.
 
 ```cpp
-const MeshHandle torus = scene.addMesh(ProceduralMeshes::generateTorus(1.5f, 0.5f, 64, 32));
+const MeshHandle torus = scene.uploadMesh(ProceduralMeshes::generateTorus(1.5f, 0.5f, 64, 32));
 const EntityID gold = scene.spawn({.mesh = torus, .local = pose, .material = goldMaterial});
 scene.setLocal(gold, nextPose);
 ```
