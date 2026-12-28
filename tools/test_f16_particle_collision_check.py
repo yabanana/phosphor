@@ -614,9 +614,9 @@ class CollisionCheck(unittest.TestCase):
                 self.assertEqual(summary["rig"], rig)
 
     def test_failure_to_write_the_summary_is_still_invalid(self):
-        self.stage_par3()
+        self.stage_offscreen()
         with mock.patch.object(capture_run, "write_summary", side_effect=OSError(28, "No space left on device")):
-            self.assertEqual(self.run_case("bounce"), 3)
+            self.assertEqual(self.run_case("offscreen"), 3)
         self.assertIn("cannot write summary.json", self.stderr)
         self.assertFalse((self.outdir / "summary.json").exists())
 
