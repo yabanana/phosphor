@@ -173,7 +173,9 @@ TEST_CASE("rf.23.every_cap_is_sampled") {
         }
         const double estimate=sum*4*glm::pi<double>()/(double(frames)*rays);
         const double exact=glm::pi<double>()*(1-cap*cap);
-        CAPTURE(degrees);CAPTURE(axis.x);CAPTURE(axis.z);
+        CAPTURE(degrees);
+        CAPTURE(axis.x);
+        CAPTURE(axis.z);
         CHECK(std::abs(estimate/exact-1)<0.02);
     }
 }
@@ -201,7 +203,8 @@ TEST_CASE("rf.23.narrow_gap_probe_becomes_active") {
         u32 inactive=0,lastInactive=0;
         for(u32 frame=0;frame<400;++frame)
             if(!grid.update(0,planeRays(c,grid.position(0).x+start,half,false,frame)).active) {++inactive;lastInactive=frame;}
-        CAPTURE(half);CAPTURE(start);
+        CAPTURE(half);
+        CAPTURE(start);
         CHECK(inactive<=10);
         CHECK(lastInactive<100);
     }

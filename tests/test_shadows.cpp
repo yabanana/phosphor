@@ -213,7 +213,8 @@ TEST_CASE("rf.21.parallel_surface_is_rejected") {
 TEST_CASE("rf.21.accumulated_edge_stays_in_place") {
     const u32 floorRow20=620; // the floor 1.7 m under the camera, 20 m away
     for(const bool jitter : {false,true}) for(const double pan : {0.0,0.45,0.6,1.3}) {
-        CAPTURE(jitter); CAPTURE(pan);
+        CAPTURE(jitter);
+        CAPTURE(pan);
         CHECK(std::abs(accumulatedEdgeDisplacement({0,1,0},1.7,floorRow20,pan,jitter))<0.5);
         CHECK(std::abs(accumulatedEdgeDisplacement({0,0,1},30.0,540,pan,jitter))<0.5);
     }

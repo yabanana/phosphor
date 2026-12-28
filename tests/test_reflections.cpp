@@ -178,7 +178,11 @@ TEST_CASE("F13.5 tabulated split-sum DFG matches the independent BRDF quadrature
         double sampled=0;constexpr u32 side=256;
         for(u32 i=0;i<side;++i)for(u32 j=0;j<side;++j){const auto d=sampleSpecular(s,{(i+.5)/side,(j+.5)/side});if(d.valid)sampled+=d.weight.x;}
         sampled/=double(side)*side;
-        CAPTURE(roughness);CAPTURE(nv);CAPTURE(f0);CAPTURE(lookup.x);CAPTURE(sampled);
+        CAPTURE(roughness);
+        CAPTURE(nv);
+        CAPTURE(f0);
+        CAPTURE(lookup.x);
+        CAPTURE(sampled);
         CHECK(std::abs(double(lookup.x)-sampled)<=6e-3);worst=std::max(worst,std::abs(double(lookup.x)-sampled));
         if(roughness>=.3f){const auto grid=reflectionReference(s,512,1024,white);CHECK(std::abs(double(lookup.x)-grid.x)<=6e-3);}
     }
