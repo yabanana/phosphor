@@ -53,8 +53,9 @@ import numpy as np
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from capture_run import (BUDGET_SECONDS, EXIT_FAILED, EXIT_MET, RUN_TIMEOUT_SECONDS, InvalidRun, bit_differs, exit_line_problem,  # noqa: E402
-                         read_pfm, read_report_file, run_tool, start_renderer, threshold, ulp_distance)
+                         read_pfm, run_tool, start_renderer, threshold, ulp_distance)
 import f16_check  # noqa: E402
+from f16_evaluation import read_report_file  # noqa: E402
 import f16_reference  # noqa: E402
 
 USAGE = "usage: decal_check.py BINARY OUTDIR CASE [--control NAME]"

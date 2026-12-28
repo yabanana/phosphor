@@ -23,7 +23,7 @@ Module level is stdlib only: a plan runs without numpy.
 import pathlib
 import re
 
-from f16_evaluation import case_report, failed_checks
+from f16_evaluation import failed_checks, read_report_file
 
 # f16-keys begin
 KEYS = {
@@ -62,7 +62,7 @@ def case_problems(case_dir, lit):
         draws = f16_clip_check.fallback_draws(text)
         if draws is None or draws > 0:
             problems.append(f"fallback draws {draws} (the capture must have none)")
-    report = case_report(case_dir)
+    report = read_report_file(case_dir / "report.json")
     if report is None:
         problems.append("no readable report.json")
         return problems
@@ -115,7 +115,7 @@ def _validity(group, group_dir, f16_clip_check):
         found = case_problems(group_dir / name, lit)
         problems.extend(f"{name}: {p}" for p in found)
         if not found and lit:
-            valid_reports[name] = case_report(group_dir / name)["gpu_allocations"]
+            valid_reports[name] = read_report_file(group_dir / name / "report.json")["gpu_allocations"]
 
     for name in names:
         check(name, True)
@@ -194,7 +194,7 @@ def _table(ctx):
         if not _captured(case_dir):
             rows[name] = {"captured": False}
             continue
-        report = case_report(case_dir)
+        report = read_report_file(case_dir / "report.json")
         row = {"captured": True, "gpu_allocations": report.get("gpu_allocations") if report else None}
         rows[name] = row
         if name == UNLIT_CASE:

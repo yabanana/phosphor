@@ -57,14 +57,6 @@ def exit_line_problem(returncode, text):
     return f"the last EXIT line ({found[-1] if found else 'missing'}) differs from the return code {returncode}"
 
 
-def read_report_file(path):
-    try:
-        document = json.loads(pathlib.Path(path).read_text())
-    except (OSError, ValueError):
-        return None
-    return document if isinstance(document, dict) else None
-
-
 def read_pfm(data, width, height):
     """float32 (H, W, 3), top row first; ValueError when the capture is malformed or of another extent."""
     found_width, found_height, values = pfm.parse(data, "capture")

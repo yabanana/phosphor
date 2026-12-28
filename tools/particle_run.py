@@ -13,7 +13,8 @@ import time
 import typing
 
 import f16_check
-from capture_run import InvalidRun, bit_differs, exit_line_problem, read_report_file, start_renderer
+from capture_run import InvalidRun, bit_differs, exit_line_problem, start_renderer
+from f16_evaluation import read_report_file
 
 CLI_TIMEOUT_SECONDS = 30
 

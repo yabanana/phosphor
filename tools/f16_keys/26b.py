@@ -23,7 +23,7 @@ Module level is stdlib only: a plan runs without numpy.  No number appears in KE
 import json
 import pathlib
 
-from f16_evaluation import case_report, clip_validity, failed_checks, finish, import_tools, sibling, snapshot_environment
+from f16_evaluation import clip_validity, failed_checks, finish, import_tools, read_report_file, sibling, snapshot_environment
 
 # f16-keys begin
 KEYS = {
@@ -58,7 +58,7 @@ def case_problems(case_dir, frames=None):
         draws = f16_clip_check.fallback_draws(log.read_text(errors="replace"))   # src/pipeline/pipeline_registry.cpp:24-30
         if draws is None or draws > 0:
             problems.append(f"fallback draws {draws} (the capture must have none)")
-    report = case_report(case_dir)
+    report = read_report_file(case_dir / "report.json")
     if report is None:
         problems.append("no readable report.json")
     else:

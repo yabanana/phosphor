@@ -83,13 +83,13 @@ def capture_inputs(ref, name, spec, folder, needs):
     return None, data
 
 
-def case_report(case_dir):
-    """The parsed report.json of a clip case folder, or None when missing or not a JSON object."""
+def read_report_file(path):
+    """The parsed report of a run, or None when it is missing or not a JSON object."""
     try:
-        data = json.loads((pathlib.Path(case_dir) / "report.json").read_text())
+        document = json.loads(pathlib.Path(path).read_text())
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) else None
+    return document if isinstance(document, dict) else None
 
 
 def failed_checks(result):

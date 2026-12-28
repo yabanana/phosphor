@@ -56,10 +56,11 @@ import numpy as np
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from capture_run import (BUDGET_SECONDS, EXIT_FAILED, EXIT_MET, RUN_TIMEOUT_SECONDS, InvalidRun, bit_differs, exit_line_problem,  # noqa: E402
-                         read_pfm, read_report_file, run_tool, start_renderer, threshold, ulp_distance)
+                         read_pfm, run_tool, start_renderer, threshold, ulp_distance)
 import f12_reference  # noqa: E402
 import f15_check  # noqa: E402
 import f16_check  # noqa: E402
+from f16_evaluation import read_report_file  # noqa: E402
 
 USAGE = "usage: f16_blend_ray.py BINARY OUTDIR RIG [--control NAME]"
 # The launcher forms tests/test_rt_blend.cpp:576-581 (coverageCommand) and :585-597 (ghostCommand and its three modes) accept.
