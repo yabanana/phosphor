@@ -231,8 +231,9 @@ class RtArchiveReloadTest(unittest.TestCase):
         self.refused(altered=reload_run("PPP>P", "old", failures=1))
 
     def test_a_short_run_with_another_exit_status_is_a_failed_check(self):
-        self.refused(normal=reload_run("PPP>P", "old", code=5))
-        self.refused(altered=reload_run("PPP>P", "old", code=5))
+        for code in (0, 5):
+            self.refused(normal=reload_run("PPP>P", "old", code=code))
+            self.refused(altered=reload_run("PPP>P", "old", code=code))
 
 
 class ShellToolsTest(unittest.TestCase):
