@@ -26,8 +26,8 @@ if(NOT SDL3_FOUND)
     set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
     set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
     if(NOT APPLE)
-        # Linux builds (CI, cloud sessions) only need SDL for timing and the
-        # input types; skip every subsystem that pulls in system packages.
+        # Linux builds (CI, cloud sessions) only need SDL for the input types;
+        # skip every subsystem that pulls in system packages.
         set(SDL_UNIX_CONSOLE_BUILD ON CACHE BOOL "" FORCE)
         foreach(sub VIDEO AUDIO RENDER GPU CAMERA JOYSTICK HAPTIC SENSOR HIDAPI DIALOG TRAY)
             set(SDL_${sub} OFF CACHE BOOL "" FORCE)
