@@ -14,7 +14,7 @@ class VolumeDiagnostics {
     struct Sources {
         rg::TextureRef transmittance{},multiple{},sky{};
         rg::BufferRef fogCells{},fogIntegrated{},counters{};
-        rg::TextureRef fogApplyInput{},fogApplyOutput{},depth{}; // F14.2 slicing probe (fixture only)
+        rg::TextureRef fogApplyInput{},fogApplyOutput{},depth{}; // of the fog composition probe, in the homogeneous fixture alone
     };
     VolumeDiagnostics(MetalContext&,PipelineCache&,Config);
     ~VolumeDiagnostics();

@@ -1349,7 +1349,7 @@ struct GPUDenoiseEndpointHistory {
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUDenoiseEndpointHistory) == 16, "GPUDenoiseEndpointHistory layout");
 
-// F14: ALL positions/radii/heights/distances are WORLD METRES; extinction and
+// ALL positions/radii/heights/distances are WORLD METRES; extinction and
 // scattering coefficients are m^-1. RGB radiance and irradiance remain linear
 // and pre-exposure. Atmosphere planet centre maps world origin to local ground.
 PHOSPHOR_GPU_CONSTANT u32 ATMOSPHERE_ENABLE_MOON = 1u;
@@ -1444,10 +1444,10 @@ struct GPUVolumeCounters {
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUVolumeCounters) == 32, "GPUVolumeCounters layout");
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_CORRUPT_OMIT_LUT = 4u;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_CORRUPT_MOON = 5u;
-// F14.2 negative: froxel history survives volume-epoch changes and resets
+// Negative control: froxel history survives volume-epoch changes and resets
 // (moving lights, clock jumps); only the geometric rejection remains.
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_CORRUPT_STALE_FOG = 6u;
-// F14.3 negative: cloud history reprojected outside the screen wraps to the
+// Negative control: cloud history reprojected outside the screen wraps to the
 // opposite edge and skips every rejection (bounds, position, opaque depth,
 // neighbourhood clamp).
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_CORRUPT_CLOUD_EDGE = 7u;
@@ -1464,7 +1464,7 @@ PHOSPHOR_GPU_CONSTANT u32 VOLUME_STAR_RAYS = VOLUME_STAR_GRID_SIDE*VOLUME_STAR_G
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_CELESTIAL_RAYS = 2u*VOLUME_DISK_RAYS+VOLUME_STAR_RAYS;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_LUT_SAMPLES = 5u;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_FOG_SAMPLES = 3u;
-// F14.2 slicing probe: a stratified grid of output pixels read around the fog
+// Fog composition probe: a stratified grid of output pixels read around the fog
 // composition (input radiance, depth, output radiance), offset every frame.
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_FOG_APPLY_X = 32u, VOLUME_FOG_APPLY_Y = 18u;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_FOG_APPLY_SAMPLES = VOLUME_FOG_APPLY_X*VOLUME_FOG_APPLY_Y;
