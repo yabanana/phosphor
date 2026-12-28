@@ -65,7 +65,7 @@ def remove_options(command, options):
 def parse_check(line):
     """A check line as {frame, step, fields, sort, skipped, verdict}, or None when malformed: every middle part is `<name> ok|FAIL`, the four
     required fields are present and a `sort` part has one of its forms (sort: state, identity, k, m)."""
-    parts = [part.strip() for part in line.split(" | ")]
+    parts = line.split(" | ")
     head = CHECK_HEAD.match(parts[0]) if len(parts) >= 3 else None
     if head is None or parts[-1] not in ("PASS", "FAIL"):
         return None

@@ -47,7 +47,8 @@ class CheckLines(unittest.TestCase):
         for line in ("PARTICLES garbage", f"PARTICLES frame x step 1 | {FIELDS} | PASS", f"PARTICLES frame 0 step 1 | {FIELDS} | DONE",
                      "PARTICLES frame 0 step 1 | count ok | order ok | drops ok | PASS", f"PARTICLES frame 0 step 1 | {FIELDS} | sort ok | PASS",
                      f"PARTICLES frame 0 step 1 | {FIELDS} | sort ok (identity) | sort ok (identity) | PASS",
-                     f"PARTICLES frame 0 step 1 | {FIELDS} | lit maybe | PASS"):
+                     f"PARTICLES frame 0 step 1 | {FIELDS} | lit maybe | PASS", f"PARTICLES frame 0 step 1 |  {FIELDS} | PASS",
+                     f"PARTICLES frame 0 step 1  | {FIELDS} | PASS"):
             with self.subTest(line=line):
                 self.assertEqual(particle_run.parse_particles(line + "\n"), ([], [], [line]))
 
