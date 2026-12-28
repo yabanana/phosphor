@@ -408,7 +408,7 @@ struct FogColumn {
         const FogSettings fog;
         std::copy_n(a.inverseViewProjection, 16, p.inverseViewProjection);
         std::copy_n(a.viewProjection, 16, p.previousViewProjection);
-        for (float* to : {p.view, p.previousView}) std::copy_n(glm::value_ptr(view), 16, to);
+        std::copy_n(glm::value_ptr(view), 16, p.view);
         std::copy_n(a.cameraPosition, 3, p.cameraPosition);
         std::copy_n(a.sunDirection, 3, p.sunDirection); std::copy_n(a.sunIrradiance, 3, p.sunIrradiance);
         std::copy_n(a.moonDirection, 3, p.moonDirection); std::copy_n(a.moonIrradiance, 3, p.moonIrradiance);

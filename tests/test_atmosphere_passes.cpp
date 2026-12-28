@@ -163,7 +163,6 @@ class Rig final : rg::PassContext {
         if (kernel == "fog_temporal") {
             const auto& p = *reinterpret_cast<const GPUFogParams*>(t.buffers[0]);
             fog        = turnHistory(p, t.buffers[16], t.buffers[1], size_t(p.gridX) * p.gridY * p.gridZ * sizeof(GPUFogCell));
-            if (fog->valid) CHECK(p.previousView[0] == p.previousViewProjection[0]); // both of the last frame of this view
             foreignFog = foreign_[0] == std::pair{t.buffers[16], p.gridX * p.gridY * p.gridZ};
         }
     }

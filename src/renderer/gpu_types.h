@@ -1384,7 +1384,7 @@ struct GPUAtmosphereParams {
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUAtmosphereParams) == 384, "GPUAtmosphereParams layout");
 
 struct GPUFogParams {
-    float inverseViewProjection[16], view[16], previousViewProjection[16], previousView[16];
+    float inverseViewProjection[16], view[16], previousViewProjection[16], reserved4[16];
     u32 gridX, gridY, gridZ, maxLocalLights;
     u32 outputWidth, outputHeight, frameIndex, reserved0;
     float nearDistance, farDistance, densityAtBase, heightFalloff;

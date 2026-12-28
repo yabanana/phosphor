@@ -73,7 +73,6 @@ struct AtmospherePasses::Impl {
         MTL::Texture* sky=nullptr;
         MTL::Buffer* fog=nullptr;
         SkyInputs skyInputs;u32 skyRevision=0,skyFilled=0;
-        std::array<float,16> fogPreviousView{};
         double cloudPreviousTime=0;
     };
     std::array<View,HistoryRegistry::MaxViews> views{};
@@ -302,7 +301,6 @@ struct AtmospherePasses::Impl {
                                                     staleFog?1:volumeEpoch,!staleFog&&(f.cut||f.reset));
             fogParams={};std::memcpy(fogParams.inverseViewProjection,glm::value_ptr(inverse),64);std::memcpy(fogParams.view,f.constants.view,64);
             std::memcpy(fogParams.previousViewProjection,fogHistory.get(f.view).previousViewProjection.data(),64);
-            std::memcpy(fogParams.previousView,view.fogPreviousView.data(),64);
             fogParams.materialExtensions=scene.materialExtensionsAddress();fogParams.vertexColors=scene.vertexColorsAddress();fogParams.gridX=fog.gridX;fogParams.gridY=fog.gridY;fogParams.gridZ=fog.gridZ;fogParams.maxLocalLights=fog.maxLocalLights;
             fogParams.outputWidth=f.width;fogParams.outputHeight=f.height;fogParams.frameIndex=u32(f.index);
             fogParams.nearDistance=fogNear;fogParams.farDistance=fogFar;
@@ -606,7 +604,7 @@ struct AtmospherePasses::Impl {
             diagnostics->foreignHistory(graph,fogHistoryRef,u32(fogCells),false);
         graph.addPass("Froxel temporal source",PassType::Compute,[&](PassBuilder& b){b.read(fogFreshRef,Usage::ShaderRead,StageDispatch);b.read(fogHistoryRef,Usage::ShaderRead,StageDispatch);counterAccess(b);fogFilteredRef=b.write(fogFilteredRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("fog_temporal");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[FogTemporal];t->setAddress(fogAddress,0);t->setAddress(slots[frame.slot].fogFiltered->gpuAddress(),1);t->setAddress(slots[frame.slot].fogFresh->gpuAddress(),2);t->setAddress(views[frame.view].fog->gpuAddress(),16);t->setAddress(slots[frame.slot].counter->gpuAddress(),15);dispatch3D(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[FogTemporal],t,fog.gridX,fog.gridY,fog.gridZ);});
         graph.addPass("Froxel exponential front-to-back integration",PassType::Compute,[&](PassBuilder& b){b.read(fogFilteredRef,Usage::ShaderRead,StageDispatch);fogIntegratedRef=b.write(fogIntegratedRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("fog_integrate");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[FogIntegrate];t->setAddress(fogAddress,0);t->setAddress(slots[frame.slot].fogIntegrated->gpuAddress(),1);t->setAddress(slots[frame.slot].fogFiltered->gpuAddress(),2);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[FogIntegrate],t,fog.gridX,fog.gridY);});
-        graph.addPass("Froxel history snapshot",PassType::Blit,[&](PassBuilder& b){b.read(fogFilteredRef,Usage::CopySrc,StageBlit);fogHistoryRef=b.write(fogHistoryRef,Usage::CopyDst,StageBlit);},[this](PassContext& ctx){auto* e=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());e->copyFromBuffer(slots[frame.slot].fogFiltered,0,views[frame.view].fog,0,fogCells*sizeof(GPUFogCell));fogHistory.write(frame.view,frame.constants.viewProjection);std::copy_n(frame.constants.view,16,views[frame.view].fogPreviousView.begin());});
+        graph.addPass("Froxel history snapshot",PassType::Blit,[&](PassBuilder& b){b.read(fogFilteredRef,Usage::CopySrc,StageBlit);fogHistoryRef=b.write(fogHistoryRef,Usage::CopyDst,StageBlit);},[this](PassContext& ctx){auto* e=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());e->copyFromBuffer(slots[frame.slot].fogFiltered,0,views[frame.view].fog,0,fogCells*sizeof(GPUFogCell));fogHistory.write(frame.view,frame.constants.viewProjection);});
         const TextureRef input=outputRef;fogInput=input;
         graph.addPass("Near-volume physical fog composition",PassType::Compute,[&,input](PassBuilder& b){b.read(fogFilteredRef,Usage::ShaderRead,StageDispatch);b.read(fogIntegratedRef,Usage::ShaderRead,StageDispatch);b.read(input,Usage::ShaderRead,StageDispatch);b.read(depthRef,Usage::ShaderRead,StageDispatch);fogOutput=b.createTexture("Fog physical RGBA32 HDR",{Format::RGBA32Float,frame.width,frame.height});fogOutput=b.write(fogOutput,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("fog_apply");},[this,input](PassContext& ctx){physicalSource(ctx,input);auto* t=slots[frame.slot].tables[FogApply];t->setAddress(fogAddress,0);t->setAddress(slots[frame.slot].fogIntegrated->gpuAddress(),1);t->setAddress(slots[frame.slot].fogFiltered->gpuAddress(),2);texture(t,ctx,input,2);texture(t,ctx,depthRef,3);texture(t,ctx,fogOutput,4);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[FogApply],t,frame.width,frame.height);});outputRef=fogOutput;
         if(fogExport)fogExport->addToGraph(graph,fogIntegratedRef,fogFilteredRef); // on the exported frame only

@@ -133,7 +133,7 @@ kernel void fog_temporal(constant GPUFogParams& p [[buffer(0)]],device GPUFogCel
     device atomic_uint* counters [[buffer(15)]],uint3 cell [[thread_position_in_grid]]) {
     if(any(cell>=uint3(p.gridX,p.gridY,p.gridZ)))return;const uint index=fogIndex(cell,p);GPUFogCell value=current[index];
     if((p.flags&VOLUME_HISTORY_VALID)&&value.valid){const float3 point(value.worldPosition[0],value.worldPosition[1],value.worldPosition[2]);
-        const float4 clip=atmoMatrix(p.previousViewProjection)*float4(point,1);const float oldDepth=-(atmoMatrix(p.previousView)*float4(point,1)).z;
+        const float4 clip=atmoMatrix(p.previousViewProjection)*float4(point,1);const float oldDepth=clip.w;
         const float2 uv=clip.xy/max(clip.w,1e-6f)*float2(0.5f,-0.5f)+0.5f;const float z=log(max(oldDepth,p.nearDistance)/p.nearDistance)/log(p.farDistance/p.nearDistance);
         if(clip.w>0&&all(uv>=0)&&all(uv<1)&&z>=0&&z<1){const uint3 oldCell(uint2(uv*float2(p.gridX,p.gridY)),uint(z*p.gridZ));const GPUFogCell h=previous[fogIndex(oldCell,p)];
             const float3 oldPoint(h.worldPosition[0],h.worldPosition[1],h.worldPosition[2]);
