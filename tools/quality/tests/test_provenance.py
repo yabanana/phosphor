@@ -40,6 +40,26 @@ class Provenance(unittest.TestCase):
             with self.assertRaises(ValueError):
                 observations.pfm_pixels(a, bad)
 
+    def test_ctest_success_summaries(self):
+        for tool, summary, count in (("asan", "100% tests passed out of 1", 1),
+                                     ("ctest", "100% tests passed, 0 tests failed out of 198", 198)):
+            with self.subTest(tool=tool):
+                log = self.file("ctest.log", f"Test project build\n\n{summary}\n\nTotal Test time (real) = 0.01 sec\n")
+                step = dict(command="ctest", exit=0, log_path=str(log))
+                args = argparse.Namespace(command="run", tool=tool, case=None)
+                receipt = policy.receipt(args, dict(steps=[step], status="pass"), "a" * 40, {})
+                self.assertEqual(receipt["tests"], count)
+
+    def test_ctest_rejects_empty_failed_or_skipped_runs(self):
+        for output in ("No tests were found!!!", "100% tests passed out of 0",
+                       "50% tests passed, 1 tests failed out of 2",
+                       "100% tests passed, 1 tests failed out of 1000",
+                       "100% tests passed out of 1 incomplete",
+                       "***Skipped\n100% tests passed out of 2",
+                       "***Not Run (Disabled)\n100% tests passed out of 1"):
+            with self.subTest(output=output), self.assertRaises(ValueError):
+                policy.test_count("asan", [dict(log=output)])
+
     def test_mutant_needs_normal_termination(self):
         rule = {"kind": "mutants", "assertions": {"x": "CHECK(false)"}}
         def outcome(note):

@@ -123,7 +123,8 @@ def test_count(tool, steps):
     elif tool == "self-test":
         pattern = r"Ran (\d+) tests? in"
     else:
-        pattern = r"100% tests passed, 0 tests failed out of (\d+)"
+        # CTest 4.5.1 omits the zero-failure clause on success.
+        pattern = r"(?m)^[ \t]*100% tests passed(?:, 0 tests failed)? out of (\d+)[ \t\r]*$"
     output = "\n".join(Path(step["log_path"]).read_text(errors="replace") if step.get("log_path")
                        else step["log"] for step in steps)
     counts = re.findall(pattern, output)
