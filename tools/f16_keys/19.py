@@ -35,7 +35,7 @@ No number appears in KEYS.
 import hashlib
 import pathlib
 
-from f16_evaluation import byte_compare, finish, import_tools, other_rows, sanitize, sibling
+from f16_evaluation import byte_compare, finish, import_tools, missing, other_rows, sanitize, sibling
 
 TOOLS = pathlib.Path(__file__).resolve().parents[1]
 ASSET_BASE = TOOLS.parent  # the repository root the asset paths are relative to (tests point it at a temporary folder)
@@ -127,20 +127,8 @@ for _name, _spec in KEYS.items():
         _spec["preset_dependent"] = False
 
 
-def _missing(path, key):
-    return {"pass": False, "reason": f"missing {path}: select {key}", "controls": {}}
-
-
 CULL_LIT_CENTRES = (-2.0, 0.0, 2.0)  # x of L1, L2, L3: 1.5 m squares centred (x, 1.2, 0) (engine: CullLitSide / CullQuadY, brief 19)
 CULL_LIT_HALF = 0.75                 # half of CullLitSide (src/testbench/transparency_validation.h)
-
-
-def _first_missing(folder, wanted):
-    """The failing result (written) for the first `(path, key)` of `wanted` that is not a file; None when every file is there."""
-    for path, key in wanted:
-        if not pathlib.Path(path).is_file():
-            return finish(folder, _missing(path, key))
-    return None
 
 
 def _need_ending(spec, suffix):
@@ -160,21 +148,19 @@ def cull_blend(context, name, spec, folder):
     np, ref = import_tools("numpy", "f16_reference")
     folder = pathlib.Path(folder)
     background_key = spec["needs"][0]
-    background = sibling(folder, name, background_key) / "engine.pfm"
     mirrored_key = _need_ending(spec, "cull-mirrored") if "cull-mirrored" in spec["controls"] else None
     unsorted_key = _need_ending(spec, "unsorted")
-    wanted = [(folder / "engine.pfm", name), (folder / "snapshot" / "scene.json", name), (background, background_key)]
-    wanted += [(sibling(folder, name, key) / "engine.pfm", key) for key in (mirrored_key, unsorted_key) if key]
-    missing = _first_missing(folder, wanted)
-    if missing is not None:
-        return missing
+    wants = [(name, "engine.pfm"), (name, "snapshot/scene.json"), (background_key, "engine.pfm")]
+    problem = missing(folder, name, wants + [(key, "engine.pfm") for key in (mirrored_key, unsorted_key) if key])
+    if problem:
+        return finish(folder, problem)
     if spec["gate"] not in ("OIT-1", "OIT-5"):
         raise ValueError(f"no evaluation for gate {spec['gate']!r} (key {name!r})")
     oit1 = spec["gate"] == "OIT-1"
     thresholds = ref.load_thresholds()
     gate, common = thresholds["gates"][spec["threshold"]], thresholds["common"]
     snapshot = ref.read_snapshot(folder / "snapshot")
-    result = ref.blend(snapshot, ref.read_pfm(background), rows=DEFAULT_ROWS,
+    result = ref.blend(snapshot, ref.read_pfm(sibling(folder, name, background_key) / "engine.pfm"), rows=DEFAULT_ROWS,
                        controls=[c for c in spec["controls"] if c in ref.IMAGE_CONTROLS], edge_guard=False)
     ref.write_blend(result, folder / "reference")
     band = ref.edge_band(snapshot)
@@ -257,9 +243,9 @@ def cull_lit_pair(context, name, spec, folder):
     folder = pathlib.Path(folder)
     needs = list(spec["needs"])
     paths = {need: sibling(folder, name, need) / "engine.pfm" for need in needs}
-    missing = _first_missing(folder, [(paths[need], need) for need in needs])
-    if missing is not None:
-        return missing
+    problem = missing(folder, name, [(need, "engine.pfm") for need in needs])
+    if problem:
+        return finish(folder, problem)
     if len(needs) - 2 != len(spec["controls"]):
         raise ValueError(f"{len(spec['controls'])} controls but {len(needs) - 2} control captures among the needs of {name!r}")
     images = {need: ref.read_pfm(paths[need]) for need in needs}
@@ -290,9 +276,9 @@ def cull_lit_stats(context, name, spec, folder):
     np, ref, compare = import_tools("numpy", "f16_reference", "f16_lit_compare")
     folder = pathlib.Path(folder)
     paths = {key: sibling(folder, name, key) / "engine.pfm" for key in STATS_CAPTURES}
-    missing = _first_missing(folder, [(paths[key], key) for key in STATS_CAPTURES])
-    if missing is not None:
-        return missing
+    problem = missing(folder, name, [(key, "engine.pfm") for key in STATS_CAPTURES])
+    if problem:
+        return finish(folder, problem)
     reference, candidate = (ref.read_pfm(paths[key]) for key in STATS_CAPTURES)
     if reference.shape != candidate.shape:
         raise ValueError("the captures differ in size")
@@ -316,16 +302,14 @@ def cull_lit_stats(context, name, spec, folder):
 
 
 # --- cull-toggle: the ticket's runtime activation acceptance ---------------------------------------------------------------------------
-
-
 def cull_toggle(context, name, spec, folder):
     """needs = [toggle at 127, cull-classes, toggle at 100, q5-single at 100]: Q5 double-sided at frame 127 and single-sided at frame 100."""
     folder = pathlib.Path(folder)
     toggle_127, plain, toggle_100, single_100 = spec["needs"]
     paths = {key: sibling(folder, name, key) / "engine.pfm" for key in spec["needs"]}
-    missing = _first_missing(folder, [(paths[key], key) for key in spec["needs"]])
-    if missing is not None:
-        return missing
+    problem = missing(folder, name, [(key, "engine.pfm") for key in spec["needs"]])
+    if problem:
+        return finish(folder, problem)
     at_127 = byte_compare(paths[toggle_127], paths[plain])
     at_100 = byte_compare(paths[toggle_100], paths[single_100])
     present = byte_compare(paths[toggle_100], paths[plain])

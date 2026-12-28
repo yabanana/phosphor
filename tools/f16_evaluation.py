@@ -56,10 +56,10 @@ def load_images(ref, folder, name, others):
     """({other: image}, None) or (None, the failing result) when a sibling capture is missing."""
     images = {}
     for other in others:
-        path = sibling(folder, name, other) / "engine.pfm"
-        if not path.is_file():
-            return None, {"pass": False, "reason": f"missing {path}: select {other}", "controls": {}}
-        images[other] = ref.read_pfm(path)
+        problem = missing(folder, name, [(other, "engine.pfm")])
+        if problem:
+            return None, problem
+        images[other] = ref.read_pfm(sibling(folder, name, other) / "engine.pfm")
     return images, None
 
 
@@ -67,18 +67,16 @@ def capture_inputs(ref, name, spec, folder, needs):
     """(problem, data): the own capture, snapshot and report of `folder`, the thresholds and the images of `needs` (in order); the rig is the
     scene's base (`ras-foreground` for `ras-foreground/emitter=1`)."""
     folder = pathlib.Path(folder)
-    for path in (folder / "engine.pfm", folder / "snapshot"):
-        if not path.exists():
-            return {"pass": False, "reason": f"missing {path}: select {name}", "controls": {}}, None
-    images, problem = load_images(ref, folder, name, needs)
+    problem = missing(folder, name, [(name, "engine.pfm"), (name, "snapshot")])
     if problem:
         return problem, None
-    report_path = folder / "report.json"
-    if not report_path.is_file():
-        return {"pass": False, "reason": f"missing {report_path}: select {name}", "controls": {}}, None
+    images, problem = load_images(ref, folder, name, needs)
+    problem = problem or missing(folder, name, [(name, "report.json")])
+    if problem:
+        return problem, None
     thresholds = ref.load_thresholds()
     data = {"candidate": ref.read_pfm(folder / "engine.pfm"), "snapshot": folder / "snapshot", "thresholds": thresholds,
-            "report": json.loads(report_path.read_text()), "images": [images[need] for need in needs],
+            "report": json.loads((folder / "report.json").read_text()), "images": [images[need] for need in needs],
             "paths": [sibling(folder, name, need) / "engine.pfm" for need in needs], "rig": spec["scene"].split("/")[0]}
     if spec["threshold"]:
         data["gate"] = thresholds["gates"][spec["threshold"]]
