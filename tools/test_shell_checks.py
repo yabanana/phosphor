@@ -61,6 +61,7 @@ RAY_CHECKS = {
     "P": "checked 512 | failures 0 opaque-alpha 0 invalid-mesh 0 | PASS",
     "F": "checked 512 | failures 0 opaque-alpha 21 invalid-mesh 0 | FAIL",  # the altered alpha function
     "X": "checked 512 | failures 5 opaque-alpha 21 invalid-mesh 2 | FAIL: ray 3: another mesh",  # a wrong hit beside it
+    "V": "checked 512 | failures 0 opaque-alpha 0 invalid-mesh 0 | FAIL",  # another comparison of the frame
     "M": "FAIL: missing same-frame readback",
 }
 CAPTURES = {
@@ -172,6 +173,7 @@ class RtArchiveReloadTest(unittest.TestCase):
 
     def test_a_short_run_with_a_failed_ray_check_is_a_failed_check(self):
         self.refused(altered=reload_run("PPP>FX"))
+        self.refused(altered=reload_run("PPP>FV"))
         self.refused(altered=reload_run("PPF>P", "old"))
         self.refused(normal=reload_run("PPP>PF"))
         self.refused(normal=reload_run("PPF>P", "old"))
