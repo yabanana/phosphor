@@ -4,11 +4,41 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 
 import run_lease
+
+
+# Doctest and clang can both print "file:line: error:". Only an actual
+# doctest assertion has this case-sensitive signature. Check every other
+# diagnostic even if the expected assertion appeared first.
+DOCTEST_ASSERTION = re.compile(
+    r"(?::\d+(?::\d+)?|\(\d+\)):\s*(?:FATAL )?ERROR:\s*(?:CHECK|REQUIRE|FAIL)(?:_[A-Z_]+)?\s*\(")
+ABNORMAL = re.compile(
+    r"(?im)^\s*(?:SIGNAL|SKIPPED)\b|\b(?:timeout|timed out|no end after|"
+    r"crash(?:ed)?|SIG(?:SEGV|ABRT|KILL|BUS|ILL|TERM|FPE)|segmentation (?:fault|violation)|"
+    r"fatal error|build failed|compilation failed|compilation terminated|"
+    r"addresssanitizer|undefinedbehaviorsanitizer)\b|:\d+(?::\d+)?: error:")
+
+
+def check_execution(output, code):
+    if code not in (0, 1) or ABNORMAL.search(DOCTEST_ASSERTION.sub("", output)):
+        raise ValueError("Crash, timeout, build error or unknown mutant result")
+
+
+def survivor(output, assertion):
+    """Return one surviving mutant or zero for a normal, expected assertion failure."""
+    exits = re.findall(r"^EXIT (\S+)$", output, re.M)
+    if exits not in (["0"], ["1"]) or not output.rstrip().endswith("EXIT " + exits[0]):
+        raise ValueError("Missing or ambiguous terminal EXIT marker")
+    code = int(exits[0])
+    check_execution(output, code)
+    if (assertion in output) != (code == 1):
+        raise ValueError("Only the expected assertion can kill a mutant")
+    return int(code == 0)
 
 
 def add_arguments(parser):
@@ -86,6 +116,7 @@ def _trial(files, test, args):
         if build.returncode:
             raise ValueError("C++ compilation failed: " + build.stdout[-500:])
         step = _process(["./probe"], folder, args.timeout)
+        check_execution(step.stdout, step.returncode)
         if step.returncode == 0 and args.expect not in step.stdout:
             return None
         if step.returncode == 1:

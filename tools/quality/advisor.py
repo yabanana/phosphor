@@ -36,6 +36,16 @@ REPL_BASH = re.compile(
 )
 DIRECT = re.compile(r"(?<![\w.-])codex(?:@[\w.-]+)?(?=\s|$|[)`;'\"|&])|codex-companion\.mjs|"
                     r"codex:|mcp__codex|(?:run[_-])?advisor\.py\b", re.I)
+# Ignore only literal reader arguments. A command substitution, pipe or next
+# command must still go through the normal relay checks, including in REPL.
+INSPECTION = re.compile(
+    r"""(?m)(?:^|(?<=[`;&|]))[ \t]*(?:rg|grep|cat|pgrep|git(?:[ \t]+-C[ \t]+(?:'[^'\n]*'|[\w./-]+))?[ \t]+(?:log|show|diff|grep))"""
+    r"""[ \t]+(?:'[^'\n]*'|"[^"$`\\\n]*"|[^"';&|$`\\()<>\n])+(?=[;&|`]|$)"""
+)
+
+
+def without_readers(body):
+    return INSPECTION.sub(lambda m: m[0] if "--pre" in m[0] or "--exec" in m[0] else "", body)
 
 
 def add_arguments(parser):
@@ -99,10 +109,7 @@ def allow_once(event, name):
 
 
 def direct_call(command):
-    # Ordinary source searches may contain the term "codex". Do not mistake them for an invocation.
-    simple = not re.search(r"[;|&$`\n<>]", command)
-    if simple and re.match(r"^(?:rg|grep|cat|git (?:log|show|diff|grep))\s", command):
-        return False
+    command = without_readers(command)
     try:
         words = shlex.split(command)
     except ValueError:
@@ -127,11 +134,14 @@ def consult_call(event, command):
     return True
 
 
-def repl_consult(event, data):
+def repl_call(event, data):
     if data.keys() - {"code", "description", "timeout"} or not isinstance(data.get("code"), str):
         return False
     call = REPL_BASH.fullmatch(data["code"])
-    return bool(call) and consult_call(event, call[1][1:-1])
+    if not call:
+        return False
+    shell_hook(event, "Bash", call[1][1:-1])
+    return True
 
 
 def shell_hook(event, tool, command):
@@ -154,11 +164,13 @@ def hook(event):
     tool, data = event.get("tool_name", ""), event.get("tool_input", {})
     if tool in ("Bash", "PowerShell"):
         return shell_hook(event, tool, data.get("command", "").strip())
-    if tool == "REPL" and repl_consult(event, data):
+    if tool == "REPL" and repl_call(event, data):
         return
     if tool in ("Agent", "Task", "Workflow", "REPL", "Python", "NotebookEdit"):
         for field in ("prompt", "script", "code", "command", "new_source", "input"):
             body = str(data.get(field, ""))
+            if field != "prompt":
+                body = without_readers(body)
             if (re.search(r"\bcodex\s+(?:exec|review|resume|app-server|mcp|e)\b|codex:|codex-companion\.mjs"
                           r"|quality\s+consult\b.*--execute|@openai/codex", body, re.I | re.S)
                     or field != "prompt" and direct_call(body)):

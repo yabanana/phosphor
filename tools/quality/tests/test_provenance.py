@@ -12,8 +12,11 @@ import unittest
 from unittest.mock import patch
 
 import advisor
+import mutation
 import observations
+import policy
 import run_lease
+import tickets
 
 
 class Provenance(unittest.TestCase):
@@ -76,6 +79,66 @@ class Provenance(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "digest"):
             bind(device=True)
 
+    def test_native_doctest_and_compiler_diagnostics_are_distinct(self):
+        rule = {"kind": "mutants", "assertions": {"x": "CHECK( n == 7 )"}}
+        for loc in ("case.cpp:18", "case.cpp:18:4", "case.cpp(18)"):
+            self.file("trial", f"{loc}: ERROR: CHECK( n == 7 ) is NOT correct!\nEXIT 1\n")
+            self.assertEqual(observations.sample("trial", self.root / "manifest", set(), rule, "x")[0], 0)
+        for error in ("case.cpp:18: error: CHECK( n == 7 )", "case.cpp:18:3: ERROR: missing type",
+                      "fatal error: aborted", "test case CRASHED: SIGSEGV", "timed out"):
+            self.file("trial", f"case.cpp:18: ERROR: CHECK( n == 7 ) is NOT correct!\n{error}\nEXIT 1\n")
+            with self.assertRaises(ValueError):
+                observations.sample("trial", self.root / "manifest", set(), rule, "x")
+
+    def test_mutant_runner_uses_the_same_crash_detection(self):
+        with self.assertRaises(ValueError):
+            mutation.check_execution("probe:1: ERROR: CHECK(false)\nno end after 180 s", 1)
+
+    def test_recover_infrastructure_failure_requires_new_matching_pass(self):
+        log = self.file("step-1.log", "self-test: PASS\nnegative control: PASS\n"
+                        "watcher: FAIL (exit 0, 0 unexpected lines, see watcher.log)\nhot reload check: 1 failure(s)\n")
+        watcher = self.root / "inputs/hot-reload-check/watcher.log"
+        watcher.parent.mkdir(parents=True)
+        watcher.write_text("build failed, pipelines unchanged\nCaptured frame\nShader hot reload: 67 shaders rebuilt in 48825 ms\nEXIT 0\n")
+        step = dict(command="reload", exit=1, log_path=str(log))
+        args = argparse.Namespace(command="run", tool="reload", case=None, check="reload", infrastructure=True,
+                                  head="a"*40, reason="Lock contention delayed the rebuild beyond capture")
+        fail = policy.receipt(args, dict(steps=[step], status="fail"), args.head, {"phosphor": "abc"})
+        fail.update(attempt="first", driver="tool", driver_digest="digest")
+        row = dict(runs=[fail], contract={}, integrated=args.head)
+        retry = self.root / "retry"
+        retry.mkdir()
+        text = "hot reload check: all pass\n"
+        successful_step = dict(step, exit=0, log=text, log_path=str(self.file("retry/step-2.log", text)))
+        success = policy.receipt(args, dict(steps=[successful_step], status="pass", artifacts=str(retry)),
+                                 args.head, {"phosphor": "abc"})
+        success.update(driver="tool", driver_digest="digest", attempt="unreviewed")
+        # A pass obtained before the diagnosis is insufficient.
+        row["runs"].append(success)
+        self.assertFalse(tickets.passed(row, args.head, args.check))
+        with patch("tickets.coordinator"):
+            tickets.recover(row, args)
+        self.assertEqual(fail["status"], "fail")
+        self.assertFalse(tickets.passed(row, args.head, args.check))
+        success = dict(success, attempt="new", binaries={"phosphor": "other"})
+        row["runs"].append(success)
+        self.assertFalse(tickets.passed(row, args.head, args.check))
+        success["binaries"] = fail["binaries"]
+        self.assertTrue(tickets.passed(row, args.head, args.check))
+        watcher.write_text("changed")
+        self.assertFalse(tickets.passed(row, args.head, args.check))
+
+    def test_functional_failure_cannot_be_reclassified(self):
+        log = self.file("error.log", "test.cpp:19: ERROR: CHECK(false)\n")
+        args = argparse.Namespace(command="run", tool="graph", case=None, check="graph", head="b"*40,
+                                  infrastructure=True, reason="flaky")
+        step = dict(command="graph", exit=1, log_path=str(log))
+        fail = policy.receipt(args, dict(steps=[step], status="fail"), args.head, {})
+        fail.update(attempt="first")
+        row = dict(runs=[fail], contract={}, integrated=args.head)
+        with patch("tickets.coordinator"), self.assertRaisesRegex(ValueError, "infrastructure"):
+            tickets.recover(row, args)
+
     def test_job_group_liveness_survives_loss_of_direct_child(self):
         path = self.root / "pending.running"
         sleeper = subprocess.Popen([sys.executable, "-IB", "-c", "import time;time.sleep(30)"], start_new_session=True)
@@ -92,6 +155,23 @@ class Provenance(unittest.TestCase):
 
 
 class Advisor(unittest.TestCase):
+    def test_inspection_is_not_a_consultation(self):
+        for command in ("git show HEAD:tools/quality/advisor.py | sed -n 40,115p",
+                        "pgrep -fl 'phosphor|codex|ninja|metal-tt' | head -20",
+                        "rg 'codex exec' runbooks; cat tools/quality/advisor.py"):
+            with self.subTest(command=command), patch.object(advisor, "allow_once") as grant:
+                advisor.hook(dict(tool_name="Bash", tool_input={"command": command}))
+                advisor.hook(dict(tool_name="REPL", tool_input={"code": f"await R(`{command}`)"}))
+                advisor.hook(dict(tool_name="REPL", tool_input={"code": f'await tools.Bash({{command: "{command}"}})'}))
+                grant.assert_not_called()
+        for command in ("git show HEAD:tools/quality/advisor.py; codex exec x",
+                        "pgrep -fl 'phosphor|codex|ninja' | codex exec x",
+                        "cat $(codex exec x)", "cat x && python3 tools/quality/advisor.py"):
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                advisor.hook(dict(tool_name="Bash", tool_input={"command": command}))
+        with self.assertRaises(ValueError):
+            advisor.hook(dict(tool_name="REPL", tool_input={"code": "await R(`git show HEAD:tools/quality/advisor.py; codex exec x`)"}))
+
     def test_only_one_literal_repl_consult_can_request_a_permit(self):
         name = ".cache/quality/questions/recovery-plan.json"
         command = f"{advisor.ROOT}/phosphor quality consult --request {name} --execute"

@@ -9,6 +9,7 @@ import shutil
 import struct
 import tempfile
 
+import mutation
 import policy
 import snapshot
 from policy import require, text
@@ -155,17 +156,7 @@ def sample(record, manifest, used, rule, case):
             value = value[field]
         require(number(value), f"Expected a finite sample for {case}")
         return value, {"sample": log}
-    output = log.read_text(errors="replace")
-    exits = re.findall(r"^EXIT (\S+)$", output, re.M)
-    require(exits in (["0"], ["1"]) and output.rstrip().endswith("EXIT " + exits[0])
-            and not re.search(r"(?im)^\s*(?:SIGNAL|SKIPPED)\b|\b(?:timeout|timed out|no end after|"
-                              r"crash(?:ed)?|SIG(?:SEGV|ABRT|KILL|BUS|ILL|TERM|FPE)|segmentation (?:fault|violation)|"
-                              r"fatal error|build failed|compilation failed|compilation terminated|"
-                              r"addresssanitizer|undefinedbehaviorsanitizer)\b|:\d+(?::\d+)?: error:", output),
-            "Crash, timeout, build error or unknown mutant result")
-    require((rule["assertions"][case] in output) == (exits[0] == "1"),
-            "Only the expected assertion can kill a mutant")
-    return int(exits[0] == "0"), {"trial": log}
+    return mutation.survivor(log.read_text(errors="replace"), rule["assertions"][case]), {"trial": log}
 
 
 def source_paths(rule, doc, manifest):

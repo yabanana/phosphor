@@ -22,7 +22,7 @@ from policy import require, text
 import snapshot
 
 COMMANDS = dict(start="freeze a change contract and baseline in the local Git store",
-                recover="retire an interrupted run without marking it passed",
+                recover="record an interruption or a documented infrastructure retry without granting a pass",
                 incident="preserve an adverse result and revoke clearance",
                 measure="derive a criterion and negative control from raw per-case observations",
                 upgrade="add frozen case inventories to an open legacy ticket without importing verdicts",
@@ -50,7 +50,10 @@ def add_arguments(command, review):
     for step in ("recover", "incident", "upgrade"):
         children[step].add_argument("--reason", required=True)
     children["recover"].add_argument("--check", required=True)
-    children["recover"].add_argument("--legacy-confirm-stopped", action="store_true")
+    recovery = children["recover"].add_mutually_exclusive_group()
+    recovery.add_argument("--legacy-confirm-stopped", action="store_true")
+    recovery.add_argument("--infrastructure", action="store_true",
+                          help="document an evidenced infrastructure failure and require a fresh run")
     children["upgrade"].add_argument("--contract", type=Path, required=True)
     children["incident"].add_argument("--artifact", type=Path, action="append", required=True)
     children["measure"].add_argument("--criterion", required=True)
@@ -252,11 +255,27 @@ def start(row, args, scan):
                baseline=report["metrics"], builds=writer_builds(), runs=[], reviews={})
 
 
+def retried(row, failure, latest):
+    """Never reclassify the failed receipt. Only a later, matching success can supersede it."""
+    if not failure.get("infrastructure") or not failure.get("attempt") or not policy.intact(failure):
+        return False
+    if not latest.get("steps") or any(s["exit"] != 0 for s in latest["steps"]):
+        return False
+    if any(key not in failure or failure[key] != latest.get(key) for key in ("driver", "driver_digest", "binaries")):
+        return False
+    return any(event["attempt"] == failure["attempt"] and latest in row["runs"][event["from_run"]:]
+               for event in row.get("infra_retries", []))
+
+
 def passed(row, sha, name):
     attempts = [r for r in row["runs"] if r["commit"] == sha and r["check"] == name]
-    return (attempts and all(r["status"] not in ("pending", "fail") for r in attempts)
-            and attempts[-1].get("tests", 0) >= row["contract"].get("min_cases", {}).get(name, 0)
-            and policy.valid(attempts[-1]))
+    if not attempts or not policy.valid(attempts[-1]):
+        return False
+    latest = attempts[-1]
+    if latest.get("tests", 0) < row["contract"].get("min_cases", {}).get(name, 0):
+        return False
+    return all(r["status"] != "pending" and (r["status"] != "fail" or retried(row, r, latest))
+               for r in attempts)
 
 
 def missing_runs(row, sha, names):
@@ -519,9 +538,25 @@ def coordinator():
             "Run from a separate PHOSPHOR_ROLE=coordinator checkout")
 
 
+def authorize_retry(row, args):
+    require(not any(r["status"] == "pending" for r in row["runs"]), "Another check is pending")
+    failures = [r for r in row["runs"] if r["commit"] == args.head and r["check"] == args.check and r["status"] == "fail"]
+    require(len(failures) == 1, "Expected a single failure. Repeated failures require investigation.")
+    failure = failures[0]
+    require(failure.get("infrastructure") and failure.get("attempt") and policy.intact(failure),
+            "Missing verified infrastructure evidence; functional failures remain blocking")
+    require((row.get("integrated") or origin(row)) == args.head, "Wrong recovery revision")
+    events = row.setdefault("infra_retries", [])
+    require(not any(e["attempt"] == failure["attempt"] for e in events), "Retry already recorded")
+    events.append(dict(attempt=failure["attempt"], commit=args.head, check=args.check, time=time.time(),
+                       cause=failure["infrastructure"], reason=args.reason, from_run=len(row["runs"])))
+
+
 def recover(row, args):
     coordinator()
     require(text(args.reason), "Explain the interruption")
+    if args.infrastructure:
+        return authorize_retry(row, args)
     pending = [r for r in row["runs"] if r["status"] == "pending" and r["commit"] == args.head
                and r["check"] == args.check]
     require(len(pending) == 1, "Expected exactly one matching pending check")

@@ -195,6 +195,40 @@ def device_evidence(args, row, result):
     row["outputs"] = {str(p): digest(p) for p in out.rglob("*") if not p.is_symlink() and p.is_file()}
 
 
+def late_rebuild(log, output):
+    """A frame captured before the rebuild ended cannot establish a reload failure."""
+    markers = ("self-test: PASS", "negative control: PASS", "watcher: FAIL (exit 0, 0 unexpected lines,",
+               "hot reload check: 1 failure(s)")
+    watcher = log.parent / "inputs/hot-reload-check/watcher.log"
+    if not all(m in output for m in markers) or not watcher.is_file() or watcher.is_symlink():
+        return None
+    details = watcher.read_text(errors="replace")
+    if (re.search(r"Captured [^\n]*\n.*Shader hot reload: \d+ shaders rebuilt in \d+ ms", details, re.S)
+            and "build failed, pipelines unchanged" in details and details.rstrip().endswith("EXIT 0")
+            and "Shaders reloaded: generation" not in details):
+        return watcher
+    return None
+
+
+def infrastructure(row):
+    """Only explicit runner resource errors or a missed reload window qualify for a new attempt."""
+    if len(row.get("steps", [])) != 1 or row["steps"][0]["exit"] != 1:
+        return None
+    log = Path(row["steps"][0]["log"])
+    output = log.read_text(errors="replace")
+    if row["check"] == "reload":
+        watcher = late_rebuild(log, output)
+        if watcher:
+            row["outputs"] = {str(watcher): digest(watcher)}
+            return "capture before reload completed"
+    if row["check"] in ("self-test", "ctest") and not re.search(
+            r"(?im)\b(?:FAIL|FAILED|CRASHED|assertionerror|timeout|sigsegv)\b", output):
+        match = re.search(r"(?m)^OSError: \[Errno (?:24|28)\] (Too many open files|No space left on device)\b", output)
+        if match:
+            return match[1]
+    return None
+
+
 def receipt(args, result, sha, artifacts):
     row = dict(commit=sha, check=key(args), status=result["status"], binaries=artifacts)
     if args.command == "mutation":
@@ -203,6 +237,10 @@ def receipt(args, result, sha, artifacts):
     steps = result["steps"]
     row["steps"] = [dict(command=s["command"], exit=s["exit"], log=s["log_path"],
                          sha256=sha256(Path(s["log_path"]).read_bytes()).hexdigest()) for s in steps]
+    if row["status"] == "fail":
+        cause = infrastructure(row)
+        if cause:
+            row["infrastructure"] = cause
     if row["status"] != "pass":
         return row
     if args.tool in CPU:
@@ -213,8 +251,10 @@ def receipt(args, result, sha, artifacts):
 
 
 def valid(row):
-    if row["status"] != "pass":
-        return False
+    return row["status"] == "pass" and intact(row)
+
+
+def intact(row):
     try:
         hashes = {s["log"]: s["sha256"] for s in row.get("steps", [])}
         hashes.update(row.get("outputs", {}))

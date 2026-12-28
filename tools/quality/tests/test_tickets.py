@@ -347,6 +347,29 @@ class Tickets(unittest.TestCase):
         self.assertEqual(self.q(*args, **kwargs)["runs"][-1]["status"], "incomplete")
         self.q("checkpoint", "--ack", self.ack, "--witness", "no evidence", status=2)
 
+    def test_infrastructure_retry_does_not_replace_a_failed_run(self):
+        self.spec["scope"] = ["tools/"]
+        self.start()
+        self.write("tools/quality/tests/test_probe.py",
+                   "import os, unittest\nfrom pathlib import Path\n"
+                   "if Path('.git/disk-full').exists():\n"
+                   "    print('OSError: [Errno 28] No space left on device', flush=True)\n"
+                   "    os._exit(1)\n"
+                   "class Probe(unittest.TestCase):\n    def test_ok(self): self.assertTrue(True)\n")
+        self.change()
+        self.coordinator()
+        self.write(".git/disk-full", "fixture")
+        self.q("run", "self-test", "--execute", status=1)
+        (self.slot / ".git/disk-full").unlink()
+        retry = ["recover", "--infrastructure", "--check", "self-test", "--head", self.head,
+                 "--reason", "Restored temporary storage"]
+        self.q(*retry, cwd=self.coord, status=2)
+        self.q(*retry, cwd=self.coord, env=dict(PHOSPHOR_ROLE="coordinator"))
+        self.q("checkpoint", "--ack", self.ack, "--witness", "premature", status=2)
+        report = self.checkpoint()
+        self.assertEqual([attempt["status"] for attempt in report["runs"]], ["fail", "pass"])
+        self.assertEqual(report["infra_retries"][0]["attempt"], report["runs"][0]["attempt"])
+
     def test_incident_follows_identical_tree_even_after_abandonment(self):
         self.ready()
         original = self.head
