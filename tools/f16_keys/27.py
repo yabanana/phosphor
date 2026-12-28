@@ -30,16 +30,17 @@ import pathlib
 import f16_check
 from f16_evaluation import capture_inputs, finish, import_tools, instance_flags, missing, sibling, snapshot_environment
 
-# Copied from tools/f16_keys/25b.py:35-42 (registry modules are loaded by path, never imported; the test compares them).
+# R11_EXTRA, VARIANT_EXTRA, FOG_EXTRA and MIRROR_FIELD of tools/f16_keys/25b.py, copied (registry modules are loaded by path, never
+# imported; the test compares them).
 R11_EXTRA = ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]
 VARIANT_EXTRA = {"@apple9": ["--force-family", "apple9"], "@async": ["--debug-async-compute"], "@transients": ["--debug-graph-transients"]}
 FOG_EXTRA = ["--atmosphere", "on", "--atmo-freeze-clock", "--start-hour", "12", "--fog", "on", "--clouds", "off", "--fog-homogeneous",
              "--debug-lighting", "1"]
 MIRROR_FIELD = "/mirror=1"
-# The ticket's `ras-volume-slab@rt` arguments (equal to tools/f16_keys/26.py:38; accepted: --lighting restir, --shadows rt and
-# --reflections rt need --rt on, src/core/launch_options.cpp:1379, :1386-1387).
+# The ticket's `ras-volume-slab@rt` arguments (equal to RT_EXTRA of tools/f16_keys/26.py; accepted: --lighting restir, --shadows rt
+# and --reflections rt need --rt on, src/core/launch_options.cpp:1379, :1386-1387).
 RT_EXTRA = ["--rt", "on", "--shadows", "rt", "--lighting", "restir", "--reflections", "rt"]
-INSTANCE_FLAG_MIRRORED = 8  # src/renderer/gpu_types.h:50 (1u << 3), as tools/f16_keys/26.py:46
+INSTANCE_FLAG_MIRRORED = 8  # src/renderer/gpu_types.h:50 (1u << 3), as in tools/f16_keys/26.py
 # Routed instances (`transparency.raster_transport_instances`, src/diagnostics/bench_report.cpp:236) of each volume rig: the two slabs, the six slabs.
 VOLUME_RIGS = {"ras-volume-slab": 2, "ras-absorption": 6}
 # ras-absorption (the ticket's Fixture, TransparencyValidation::AbsorptionX / AbsorptionY0 / AbsorptionY1 / AbsorptionSide / AbsorptionDepth):

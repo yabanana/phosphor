@@ -28,7 +28,7 @@ from f16_evaluation import capture_inputs, finish, import_tools
 # The common arguments R11 (the base command of tools/f16_check.py supplies the rest): the rigs declare an environment of 0.5, which the
 # launcher accepts only with --lighting-denoise custom (src/core/launch_options.cpp:1407); --transmission raster needs --transparency on.
 R11_EXTRA = ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]
-# The F15 RT transport convention (tools/f15_check.py:261-265); each key adds its own --lighting-seed (1 or 2).
+# The F15 RT transport convention (`ACCUMULATE` of tools/f15_check.py); each key adds its own --lighting-seed (1 or 2).
 F15_RT_EXTRA = ["--lighting-denoise", "off", "--specular-ms", "on", "--transmission", "rt", "--rt", "on", "--reflections", "rt",
                 "--reflection-samples", "8", "--frames", "128", "--capture-linear-frame", "127", "--capture-linear-accumulate", "112"]
 VARIANT_EXTRA = {"@apple9": ["--force-family", "apple9"], "@async": ["--debug-async-compute"], "@transients": ["--debug-graph-transients"]}

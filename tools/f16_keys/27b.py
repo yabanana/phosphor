@@ -26,12 +26,13 @@ import pathlib
 
 from f16_evaluation import capture_inputs, finish, import_tools, key_module, sibling
 
-# Copied from tools/f16_keys/25b.py:35-42 (registry modules are loaded by path, never imported; the test compares them).
+# R11_EXTRA, VARIANT_EXTRA and MIRROR_FIELD of tools/f16_keys/25b.py, copied (registry modules are loaded by path, never
+# imported; the test compares them).
 R11_EXTRA = ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]
 VARIANT_EXTRA = {"@apple9": ["--force-family", "apple9"], "@async": ["--debug-async-compute"], "@transients": ["--debug-graph-transients"]}
 MIRROR_FIELD = "/mirror=1"
-# The ticket's `ras-foreground@rt` arguments (equal to tools/f16_keys/26.py:38; accepted: --lighting restir, --shadows rt and --reflections rt
-# need --rt on, src/core/launch_options.cpp:1379, :1386-1387).
+# The ticket's `ras-foreground@rt` arguments (equal to RT_EXTRA of tools/f16_keys/26.py; accepted: --lighting restir, --shadows rt and
+# --reflections rt need --rt on, src/core/launch_options.cpp:1379, :1386-1387).
 RT_EXTRA = ["--rt", "on", "--shadows", "rt", "--lighting", "restir", "--reflections", "rt"]
 ATMOSPHERE_EXTRA = ["--atmosphere", "on"]
 # The ticket's pre-measurement numbers ("Fixture": not decision-12 thresholds): the reference's own counts must reach them, else the run is
@@ -44,7 +45,7 @@ FADE_MIN = 2000
 DEPTH_RELATIVE = 1e-5
 DEPTH_CONTROL_SCALE = 1.0001
 # (checker, routed instances: `transparency.raster_transport_instances`, src/diagnostics/bench_report.cpp:236) of each exit rig; the emitter
-# variant's rig is `ras-foreground` (`_inputs` takes `spec["scene"].split("/")[0]`, as tools/f16_keys/25b.py:138).
+# variant's rig is `ras-foreground` (`capture_inputs` of tools/f16_evaluation.py takes `spec["scene"].split("/")[0]`).
 EXIT_RIGS = {"ras-foreground": ("narrow", 1), "ras-offscreen": ("wide", 1)}
 EMITTER_FIELD = "emitter=1"
 EMITTER_SOFT_FIELD = "emitter=soft"  # F16 closure round (ticket 27c case iv, tools/f16_keys/27c.py): the same emitter with a soft-fade distance

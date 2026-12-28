@@ -29,12 +29,13 @@ import struct
 
 from f16_evaluation import finish, import_tools, instance_flags, key_module, missing, report_field, sibling
 
-# Copied from tools/f16_keys/27.py:29-37 (registry modules are loaded by path, never imported; the test compares them).
+# R11_EXTRA, VARIANT_EXTRA, MIRROR_FIELD, RT_EXTRA and INSTANCE_FLAG_MIRRORED of tools/f16_keys/27.py, copied (registry modules are loaded by
+# path, never imported; the test compares them).
 R11_EXTRA = ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]
 VARIANT_EXTRA = {"@apple9": ["--force-family", "apple9"], "@async": ["--debug-async-compute"], "@transients": ["--debug-graph-transients"]}
 MIRROR_FIELD = "/mirror=1"
 RT_EXTRA = ["--rt", "on", "--shadows", "rt", "--lighting", "restir", "--reflections", "rt"]
-INSTANCE_FLAG_MIRRORED = 8  # src/renderer/gpu_types.h:50 (1u << 3), as tools/f16_keys/26.py:46
+INSTANCE_FLAG_MIRRORED = 8  # src/renderer/gpu_types.h:50 (1u << 3)
 # Routed instances (`transparency.raster_transport_instances`, src/diagnostics/bench_report.cpp:236) of the rig: the two slabs.
 DISPERSION_RIG = {"ras-dispersion": 2}
 # The ticket's RT command (`--transmission rt --rt on --reflections rt --lighting-seed 1 --frames 128 --capture-linear-accumulate 112`): the
@@ -173,8 +174,8 @@ def ras6_dispersion(context, name, spec, folder):
     report = json.loads((own_folder / "report.json").read_text())
     evidence = None
     if variant == "apple9":
-        # hardware.effective_capabilities (src/diagnostics/bench_report.cpp:354; tools/f16_check.py:495 reads it as lower case), as
-        # tools/f16_keys/26.py:216-226.
+        # hardware.effective_capabilities (src/diagnostics/bench_report.cpp:354; `capture_problems` of tools/f16_check.py
+        # reads it as lower case), as `ras1_variant` of tools/f16_keys/26.py.
         field = ("hardware", "effective_capabilities")
         values = [report_field(report, *field), report_field(json.loads((opaque_folder / "report.json").read_text()), *field)]
         evidence = {"field": ".".join(field), "own": values[0], "need": values[1]}

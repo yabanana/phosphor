@@ -22,7 +22,8 @@ import pathlib
 
 from f16_evaluation import capture_inputs, finish, import_tools, instance_flags, key_module, missing, sibling
 
-# Copied from tools/f16_keys/25b.py:35-42 (registry modules are loaded by path, never imported; the test compares them).
+# R11_EXTRA, VARIANT_EXTRA, FOG_EXTRA and MIRROR_FIELD of tools/f16_keys/25b.py, copied (registry modules are loaded by path, never
+# imported; the test compares them).
 R11_EXTRA = ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]
 VARIANT_EXTRA = {"@apple9": ["--force-family", "apple9"], "@async": ["--debug-async-compute"], "@transients": ["--debug-graph-transients"]}
 FOG_EXTRA = ["--atmosphere", "on", "--atmo-freeze-clock", "--start-hour", "12", "--fog", "on", "--clouds", "off", "--fog-homogeneous",
@@ -35,7 +36,7 @@ R11_AUTO = ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-s
 RT_EXTRA = ["--rt", "on", "--shadows", "rt", "--lighting", "restir"]
 # Routed instances / materials of the rig (`transparency.raster_transport_instances` / `_materials`, src/diagnostics/bench_report.cpp:235-236): the water.
 LIQUID_ROUTED = 1
-INSTANCE_FLAG_MIRRORED = 8  # src/renderer/gpu_types.h:50 (1u << 3), as tools/f16_keys/26.py:46
+INSTANCE_FLAG_MIRRORED = 8  # src/renderer/gpu_types.h:50 (1u << 3), as in tools/f16_keys/26.py
 
 # f16-keys begin
 KEYS = {

@@ -20,7 +20,8 @@ import pathlib
 
 from f16_evaluation import finish, import_tools, instance_flags, key_module, missing, report_field, sibling
 
-# Copied from tools/f16_keys/25b.py:35-42 (registry modules are loaded by path, never imported; the test compares them).
+# R11_EXTRA, VARIANT_EXTRA and MIRROR_FIELD of tools/f16_keys/25b.py, copied (registry modules are loaded by path, never
+# imported; the test compares them).
 R11_EXTRA = ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]
 VARIANT_EXTRA = {"@apple9": ["--force-family", "apple9"], "@async": ["--debug-async-compute"], "@transients": ["--debug-graph-transients"]}
 MIRROR_FIELD = "/mirror=1"
@@ -28,7 +29,8 @@ MIRROR_FIELD = "/mirror=1"
 # src/core/launch_options.cpp:1379, :1386-1387).
 RT_EXTRA = ["--rt", "on", "--shadows", "rt", "--lighting", "restir", "--reflections", "rt"]
 OVERFLOW_MODEL = "pyramid"  # brief 26 review F4 (ii): "scalar" in the same commit that applies the indexed pyramidLevels = 0 fallback (brief 26a1 R8)
-# The image rows of 24b1's route-mixed comparison (tools/f16_route_check.py:67): a superset of the opaque-alpha glass objects, below the blended pane.
+# The image rows of 24b1's route-mixed comparison (`MIXED_COMPARED_ROWS` of tools/f16_route_check.py): a superset of the opaque-alpha glass
+# objects, below the blended pane.
 M1_ROWS = (240, 720)
 NOT_SERVED = "overflow skip not served"  # src/app/engine_f16_oit.cpp
 # ASYNC-COMPUTE frames=... PASS|FAIL (src/platform/metal/async_compute_probe.cpp:170), GRAPH-TRANSIENTS frames=... PASS|FAIL
@@ -130,8 +132,8 @@ def ras1_variant(context, name, spec, folder):
     need_report = json.loads((need_folder / "report.json").read_text())
     evidence = {}
     if variant in ("apple9", "rt"):
-        # hardware.effective_capabilities (src/diagnostics/bench_report.cpp:354; tools/f16_check.py:471 reads it as lower case),
-        # rt.enabled (bench_report.cpp:78).
+        # hardware.effective_capabilities (src/diagnostics/bench_report.cpp:354; `capture_problems` of tools/f16_check.py
+        # reads it as lower case), rt.enabled (bench_report.cpp:78).
         field = ("hardware", "effective_capabilities") if variant == "apple9" else ("rt", "enabled")
         values = [report_field(report, *field), report_field(need_report, *field)]
         took_effect = all("apple9" in str(v).lower() for v in values) if variant == "apple9" else all(v is True for v in values)
@@ -283,7 +285,7 @@ def ras_overlap(context, name, spec, folder):
 def m1_roi(context, name, spec, folder):
     """M1: the forced-overflow captures of `route-mixed` (need 0) and `route-glass` (need 1) agree over the image rows M1_ROWS, 0 ULP, else
     the OVF-1 lit rule over the transmissive-surface pixels of those rows (the geometry-only mask of the reference tool on the glass run's
-    snapshot, tools/f16_raster_reference.py:443-470)."""
+    snapshot, `analyse` of tools/f16_raster_reference.py)."""
     np, ref, compare, layers = import_tools("numpy", "f16_reference", "f16_raster_compare", "f16_raster_layers")
     folder = pathlib.Path(folder)
     if (context or {}).get("variant") != "overflow":

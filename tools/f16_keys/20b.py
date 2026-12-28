@@ -9,7 +9,7 @@ transparent composite, `--debug-transparency-corrupt lag`) must each exceed the 
 04's reserved row `clip-blend-orbit/lag=1` (kind `clip`) passes when the lag clip exceeds that bound, with `stale-clip` as its control; 04's
 reserved row `blend-fog` (kind `clip`) judges the fog group in `<out>/clip-blend-fog` the same way
 (20b1.json's steps 20b1.f1-f5 write the fog group).  This module registers the generic kind `clip` (a kind may
-be registered only once, tools/f16_check.py:187-189).
+be registered only once, `load_registry` of tools/f16_check.py).
 
 Module level is stdlib only: a plan runs without numpy.  No number appears in KEYS.
 """

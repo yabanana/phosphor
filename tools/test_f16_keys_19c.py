@@ -125,7 +125,8 @@ class Registry(Env):
         for name, (owner, scene) in OWNERS.items():
             spec = keys[name]
             self.assertEqual((spec["module"], spec["kind"], spec["scene"]), (owner, "support", scene), name)
-        # 19's evaluator serves the three keys (tools/f16_check.py:190 names a module f16_keys_<stem>); this module registers no kind.
+        # 19's evaluator serves the three keys (`load_registry` of tools/f16_check.py names a module f16_keys_<stem>);
+        # this module registers no kind.
         self.assertEqual(self.registry.kinds["ovf-lit"].__module__, "f16_keys_19")
         module = load_keys_module("19c")
         self.assertFalse(hasattr(module, "KINDS"))
@@ -198,7 +199,7 @@ class CaptureLines(Env):
                             ("--debug-transparency-corrupt", "overflow-opaque")):
             self.assertEqual(self.option(command, name), value, name)
         self.assertNotIn("--debug-lighting", command)
-        # The forced-overflow check compares meshlets.overflow_frames with the command's --frames (tools/f16_check.py:471-477, :480).
+        # The forced-overflow check compares meshlets.overflow_frames with the command's --frames (`capture_problems` of tools/f16_check.py).
         self.assertEqual(f16_check.command_frames(command), 256)
         self.assertEqual(command[-4:], OVERFLOW_ARGS)
 
