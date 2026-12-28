@@ -175,7 +175,7 @@ public:
         std::get<ComponentArray<T>>(arrays_).add(entity, std::move(component));
     }
 
-    /// Nothing happens without the component.
+    /// Removal from a living entity is a supported operation.  Nothing happens without the component.
     template <typename T>
     void removeComponent(EntityID entity) { std::get<ComponentArray<T>>(arrays_).remove(entity); }
 
