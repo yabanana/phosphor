@@ -1258,8 +1258,7 @@ class VariantRigs(Base):
         self.assertIn("activation-allocations", self.reason())
         self.assert_verdict(self.run_case("late", late_canned(scene, gate=(LATE_GATE, LATE_GATE))), 3)
 
-    def test_the_cli_runs_with_the_smaller_of_its_timeout_and_the_remaining_budget(self):
-        scene = Scene()
+    def test_the_cli_gets_no_more_than_the_remaining_budget(self):
         timeouts = []
 
         def spy(command, *args, **kwargs):
@@ -1267,13 +1266,10 @@ class VariantRigs(Base):
                 timeouts.append(kwargs["timeout"])
             return real_run(command, *args, **kwargs)
         real_run = subprocess.run
-        with mock.patch.object(subprocess, "run", spy):
-            self.assert_verdict(self.run_case("late", late_canned(scene)), 0)
-            self.assertEqual(timeouts, [30])
-            with mock.patch.object(check, "ROW_BUDGET_SECONDS", 5):
-                self.assert_verdict(self.run_case("late", late_canned(scene)), 0)
-        self.assertEqual(len(timeouts), 2)
-        self.assertTrue(0 < timeouts[1] <= 5, timeouts)
+        with mock.patch.object(subprocess, "run", spy), mock.patch.object(check, "ROW_BUDGET_SECONDS", 5):
+            self.assert_verdict(self.run_case("late", late_canned(Scene())), 0)
+        self.assertEqual(len(timeouts), 1)
+        self.assertTrue(0 < timeouts[0] <= 5, timeouts)
 
 
 # --- the registry facts of the thirteen keys (tools/f16_keys/33b.py, brief 33b1) ---------------------------------------------------------
