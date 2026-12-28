@@ -320,6 +320,16 @@ exit 0
 """
 
 
+def recording_run(started):
+    """subprocess.run that also adds (program, timeout) of every process to `started`."""
+    real = subprocess.run
+
+    def run(command, *arguments, **options):
+        started.append((pathlib.Path(command[0]).name, options.get("timeout")))
+        return real(command, *arguments, **options)
+    return run
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-particle-media-test-"))
@@ -519,8 +529,9 @@ def fog_commands(renderer, out):
 
 class FogRows(Base):
     def test_a_valid_fog_run_meets_the_gate(self):
-        scene = fog_scene()
-        self.assert_verdict(self.run_case("fog", image_canned(scene)), 0)
+        started = []
+        self.assert_verdict(self.run_case("fog", image_canned(fog_scene()), patched_run=recording_run(started)), 0)
+        self.assertEqual(started, [("fake-renderer", 120), ("fake-renderer", 120)])
         summary = self.summary()
         self.assertEqual((summary["rig"], summary["control"], summary["returncode"], summary["background_returncode"]), ("fog", None, 0, 0))
         self.assertEqual(summary["reason"], "")
@@ -1044,19 +1055,11 @@ class Crashes(Base):
         self.assertEqual(code, 3)
         self.assertIn("cannot write summary.json", self.stderr)
 
-    def test_the_timeouts_of_every_process(self):
-        recorded = []
-        real = subprocess.run
-
-        def spy(command, *arguments, **options):
-            recorded.append((pathlib.Path(command[0]).name, options.get("timeout")))
-            return real(command, *arguments, **options)
-        self.assert_verdict(self.run_case("fog", image_canned(fog_scene()), patched_run=spy), 0)
-        self.assertEqual(recorded, [("fake-renderer", 120), ("fake-renderer", 120)])
+    def test_the_timeouts_of_an_async_late_run(self):
+        started = []
         scene = mock.Mock(files=dump_files(soft_dump(frame=599), 599), image=soft_scene().image, snapshot=soft_scene().snapshot)
-        recorded.clear()
-        self.assert_verdict(self.run_case("soft-late-async", late_canned(scene, 599), patched_run=spy), 0)
-        self.assertEqual(recorded, [("fake-renderer", 200), ("particle_resim_cli", 30)])
+        self.assert_verdict(self.run_case("soft-late-async", late_canned(scene, 599), patched_run=recording_run(started)), 0)
+        self.assertEqual(started, [("fake-renderer", 200), ("particle_resim_cli", 30)])
 
     def test_a_renderer_that_hangs_is_an_invalid_run(self):
         def hang(command, *arguments, **options):
