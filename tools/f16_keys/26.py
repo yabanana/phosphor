@@ -1,5 +1,5 @@
 """F16 ticket 26 (brief 26a1): the runner side of raster transport of thin-walled glass -- the matrix variants of RAS-1, the identity
-proofs, `ras-thin-overlap`, `route-glass@model` and the M1 judge -- and the activation of 25b's keys 22-25.
+proofs, `ras-thin-overlap`, `route-glass@model` and the M1 judge.
 
 Kinds (evaluated over the captures of the key's folder and of its needs, which sit next to it):
   ras1-variant  RAS-1 on a matrix variant: the variant is the last `@` part of the key name (no registry field, R5).  `overflow` is evaluated

@@ -131,7 +131,7 @@ def ras1_model(context, name, spec, folder):
     return finish(folder, result)
 
 
-def _physics(compare, name, data, folder, m, e, n, roi, controls, extra_ok, extra_reasons, pair, misses, mask_note):
+def _physics(compare, data, m, e, n, roi, controls, extra_ok, extra_reasons, pair, misses):
     """The shared tail of the two RAS-2 kinds: verdict, reasons and the result dict."""
     g = data["gate"]
     routed, expected, routing_ok = _routing(compare, data)
@@ -177,8 +177,8 @@ def ras2_mitsuba(context, name, spec, folder):
         reasons.append("the Mitsuba pair is noisy (seeds 1 / 2 above a third of the gate): raise the Mitsuba sample count (x4)")
     if not agree["pass"]:
         reasons.append("the two physical references disagree: explain before judging")
-    result = _physics(compare, name, data, folder, m, e, n, roi, controls, agree["pass"], reasons,
-                      {"pair": "mitsuba seeds 1 / 2", "spp": compare.MITSUBA_SPP}, misses, "glass")
+    result = _physics(compare, data, m, e, n, roi, controls, agree["pass"], reasons,
+                      {"pair": "mitsuba seeds 1 / 2", "spp": compare.MITSUBA_SPP}, misses)
     result["references_agree"] = agree
     _line(name, m, "n/a", misses)
     return finish(folder, result)
@@ -204,8 +204,8 @@ def ras2_rt(context, name, spec, folder):
     reasons = []
     if n["noisy"]:
         reasons.append("the RT pair is noisy (seeds 1 / 2 above a third of the gate): raise --capture-linear-accumulate / --frames")
-    result = _physics(compare, name, data, folder, m, e, n, roi, controls, True, reasons,
-                      {"pair": "F15 RT transport, --lighting-seed 1 / 2"}, misses, "pane map")
+    result = _physics(compare, data, m, e, n, roi, controls, True, reasons,
+                      {"pair": "F15 RT transport, --lighting-seed 1 / 2"}, misses)
     _line(name, m, "n/a", misses)
     return finish(folder, result)
 

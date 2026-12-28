@@ -35,9 +35,9 @@ RIGS = ["ras-thin-smooth", "ras-thin-rough", "ras-blended-pane", "ras-budget-pan
 SUPPORT = ["ras-thin-smooth@opaque", "ras-thin-rough@opaque", "ras-blended-pane@opaque", "ras-thin-smooth@f15-rt-seed1",
            "ras-thin-smooth@f15-rt-seed2", "ras-thin-smooth/untinted=1@f15-rt-seed1", "ras-thin-smooth@declared-residual-fast",
            "ras-thin-rough@declared-residual-fast"] + [f"{rig}@load-{kind}" for rig in RIGS for kind in ("raster", "auto", "rt-transport")]
-ACTIVE = ["ras-thin-smooth@model", "ras-thin-smooth@declared-residual", "ras-thin-rough@declared-residual", "ras-budget-pane/bg=1@absence"]
-PENDING = ["ras-thin-rough@model", "ras-blended-pane@model", "ras-thin-smooth@physics-mitsuba", "ras-thin-smooth@physics-rt"]
-ALL28 = SUPPORT + ACTIVE[:1] + PENDING + ACTIVE[1:]
+JUDGED = ["ras-thin-smooth@model", "ras-thin-rough@model", "ras-blended-pane@model", "ras-thin-smooth@physics-mitsuba",
+          "ras-thin-smooth@physics-rt", "ras-thin-smooth@declared-residual", "ras-thin-rough@declared-residual", "ras-budget-pane/bg=1@absence"]
+ALL28 = SUPPORT + JUDGED
 THRESHOLDS = {"common": {"floor_fraction": 0.05, "roi_min_fraction": 0.9},
               "gates": {"ras1": {"mean": 0.005, "p99": 0.02}, "ras2": {"mean": 0.05, "p95": 0.15}}}
 R11 = ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]
