@@ -380,6 +380,11 @@ class ParticleOrderCheck(unittest.TestCase):
         self.assert_verdict(self.run_case("orbit", case), 1)
         self.assertEqual(self.summary()["failed_fields"], ["drops"])
 
+    def test_the_order_check_fails_a_pass_line_with_a_failed_field(self):
+        case = good("orbit")
+        case["lines"][1] = case["lines"][1].replace("drops ok", "drops FAIL")
+        self.assert_verdict(self.run_case("orbit", case), 1)
+
     # --- still -------------------------------------------------------------------------------------------------------------
 
     def test_still_with_identical_window_files_passes(self):

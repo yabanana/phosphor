@@ -108,6 +108,12 @@ class Evidence(unittest.TestCase):
                 with self.subTest(rule=problems.__name__, lines=lines):
                     self.assertEqual("summary lines" in "; ".join(problems(run_of(CHECK, *lines, report=report), 119)), found)
 
+    def test_a_failed_field_on_a_pass_line_is_a_problem(self):
+        line = CHECK.replace("count ok (alive 3)", "count FAIL (gpu 3 cpu 4)")
+        for problems in (particle_run.particles_problems, particle_run.late_particles_problems):
+            with self.subTest(rule=problems.__name__):
+                self.assertIn("the check at frame 119 reports FAIL", "; ".join(problems(run_of(line, SUMMARY), 119)))
+
 
 class Processes(unittest.TestCase):
     def setUp(self):

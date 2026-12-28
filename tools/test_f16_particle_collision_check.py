@@ -368,6 +368,22 @@ class CollisionCheck(unittest.TestCase):
         self.stage_par3(lines=lines, exit_code=1, failures=1)
         self.assert_verdict(self.run_case("bounce"), 1)
 
+    def test_the_collision_check_fails_a_pass_line_with_a_failed_field(self):
+        lines = standard_lines()
+        lines[3] = lines[3].replace("count ok", "count FAIL (gpu 3 cpu 4)")
+        for rig, control, expected in (("bounce", None, 1), ("bounce", "restitution-1", 3)):
+            with self.subTest(rig=rig, control=control):
+                shutil.rmtree(self.outdir, ignore_errors=True)
+                self.stage_par3(lines=lines, cli_e1=lambda s: pool(s, dx=1.0))
+                self.assert_verdict(self.run_case(rig, control), expected)
+        for control, collided, expected in ((None, 0, 1), ("onscreen", 3, 3)):
+            with self.subTest(rig="offscreen", control=control):
+                shutil.rmtree(self.outdir, ignore_errors=True)
+                self.stage_offscreen(collided=collided)
+                log = self.tmp / "run" / "log.txt"
+                log.write_text(log.read_text().replace("count ok", "count FAIL (gpu 3 cpu 4)", 1))
+                self.assert_verdict(self.run_case("offscreen", control), expected)
+
     def test_collided_total_zero_is_gate_failed(self):
         self.stage_par3(report=report_of(collided=0))
         self.assert_verdict(self.run_case("bounce"), 1)
