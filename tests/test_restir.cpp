@@ -184,6 +184,14 @@ TEST_CASE("F11 reservoir input rejects NaN overflow and invalid random without c
     diFinalize(r);
     CHECK_FALSE(chosen(r));
 
+    // A sum that overflows is an error and leaves the stream as it was: the state check reads the stored sum.
+    r = {};
+    diStream(r, c, 3e38f, 1, 0);
+    CHECK_FALSE(diStream(r, c, 3e38f, 1, 0));
+    CHECK(r.M == 1);
+    CHECK(r.weightSum == 3e38f);
+    CHECK(errors(r) == DI_ERROR_WEIGHT);
+
     // A lamp so near that its radiance overflows at the receiver.
     Image image(1, 1, {lamp(0, 1)});
     image.lights[0].position[2] = 1e-3f;
@@ -220,6 +228,10 @@ TEST_CASE("F11 history rejects deleted lights, other epochs and mismatched geome
     CHECK(merged([](Image& i) { i.surfaces[0].geometricNormal[2] = -1; }) == 4);
     CHECK(merged([](Image& i) { i.surfaces[0].position[2] = 0.2f; }) == 4);
     CHECK(merged([](Image& i) { i.surfaces[0].position[0] = kNaN; }) == 4);
+    // A black history is counted. One that also has an error is not black, and neither is one whose weight overflowed.
+    CHECK(merged([](Image& i) { i.history[0] = proposals(~0u, 0, 0, 16); }) == 20);
+    CHECK(merged([](Image& i) { i.history[0] = proposals(~0u, 0, 0, 16); i.history[0].pad[0] = DI_ERROR_ALIAS; }) == 4);
+    CHECK(merged([](Image& i) { i.history[0] = proposals(0, 1e-10f, 1e29f, 16); }) == 4);
 
     // A neighbour may be another instance.
     Image image(2, 1, {lamp(0, 1)});
@@ -261,6 +273,9 @@ TEST_CASE("the epoch of the direct-light history covers the scene, its light and
         "params.historyEpoch=history.get(f.view).generation;",
         "|(decision.reset?DI_RESET_HISTORY:0u);",
     }));
+    // The denoiser compares the surfaces of two frames, so both passes that write them carry the epoch.
+    CHECK(test::source::countOf(test::source::compactCode("shaders/visibility_resolve.metal"), "guide.materialRevision=di.historyEpoch;") == 1);
+    CHECK(test::source::countOf(test::source::compactCode("shaders/lighting_guides.metal"), "out.materialRevision=p.historyEpoch;") == 1);
 }
 
 TEST_CASE("F11 valid empty proposal histories preserve Bernoulli mean and detect drop-zero bias") {
@@ -287,6 +302,21 @@ TEST_CASE("F11 poisoned empty history is not a counted zero proposal") {
     image.history[0] = r;
     image.temporal();
     CHECK(image.output[0].M == 0);
+}
+
+TEST_CASE("a light whose weight overflowed stays unusable when more proposals make its quotient finite") {
+    Image image(1, 1, {lamp(0, 1)});
+    image.fresh[0] = proposals(0, 1e-10f, 1e29f, 1);
+    CHECK_FALSE(chosen(image.fresh[0]));
+    CHECK(errors(image.fresh[0]) == 0);
+    image.history[0] = proposals(~0u, 0, 0, 64);
+    image.temporal();
+    const auto& r = image.output[0];
+    CHECK(r.M == 65);
+    CHECK(r.weightSum == 1e29f);
+    CHECK(std::isfinite(r.weightSum / float(r.M) / 1e-10f));
+    CHECK_FALSE(chosen(r));
+    CHECK(r.normalization == 0);
 }
 
 TEST_CASE("a proposal on a black or degenerate light is counted, a corrupt light table is an error") {

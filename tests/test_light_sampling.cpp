@@ -282,6 +282,21 @@ TEST_CASE("the proposal table is built when an input of a light's weight changes
     }
 }
 
+TEST_CASE("a light of another generation makes another light list") {
+    // The revision of the list is what drops a history that was made with the other light.
+    GpuScene scene; const SceneStore store; LocalLightScene lights;
+    auto light = rectangle();
+    const auto revision = [&] {
+        scene.updateSampledLights({light});
+        lights.rebuild(scene, store, {});
+        return lights.revision;
+    };
+    const u32 first = revision();
+    CHECK(revision() == first);
+    ++light.generation;
+    CHECK(revision() == first + 1);
+}
+
 TEST_CASE("the triangles of a visible instance with an emissive material of its own are local lights") {
     GpuScene scene; ECS ecs; SceneStore store; LocalLightScene lights;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
