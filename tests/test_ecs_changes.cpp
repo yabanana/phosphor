@@ -146,7 +146,7 @@ TEST_CASE("ecs changes: a component that a removal moves keeps its place in the 
     CHECK(sorted(a.changes().changed) == V{4});
     CHECK(a.changes().added.size() == 1);
 
-    // Removing a moved, changed entity unlists it correctly .
+    // Removing a moved, changed entity unlists it.
     a.remove(4);
     CHECK(a.changes().changed.empty());
     a.clearChanges();
