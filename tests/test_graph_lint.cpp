@@ -302,6 +302,29 @@ TEST_CASE("slc: working sets above the estimate and adjacent reuse candidates") 
     CHECK(saw);
 }
 
+TEST_CASE("slc: a producer and a consumer on two queues are not a reuse candidate") {
+    for (const Queue consumer : {Queue::Graphics, Queue::AsyncCompute}) {
+        CAPTURE(int(consumer));
+        RenderGraph g;
+        BufferRef mid;
+        g.addPass("produce", PassType::Compute,
+                  [&](PassBuilder& b) {
+                      mid = b.createBuffer("mid", {1024});
+                      mid = b.write(mid, Usage::ShaderWrite, StageDispatch);
+                  },
+                  nullptr);
+        g.addPass("consume", PassType::Compute, consumer,
+                  [&](PassBuilder& b) {
+                      b.read(mid, Usage::ShaderRead, StageDispatch);
+                      b.setSideEffect();
+                  },
+                  nullptr);
+        const CompiledGraph c = compile(g);
+        REQUIRE(c.ok);
+        CHECK(analyzeBudget(g, c).reuse.size() == (consumer == Queue::Graphics ? 1u : 0u));
+    }
+}
+
 TEST_CASE("slc: render passes fused in one group are not reuse candidates") {
     Deferred d(true);
     const CompiledGraph c = compile(d.graph);
