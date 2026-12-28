@@ -202,6 +202,7 @@ class RtArchiveReloadTest(unittest.TestCase):
         line = "SCENE CHECK frame 7 | FAIL"
         self.refused(altered=reload_run("PPP>P", "old", line))
         self.refused(altered=reload_run("PPP>FF", extra=line))
+        self.refused(altered=reload_run("PPP>FP", extra=line))  # as many failed lines as two altered frames
         self.refused(normal=reload_run("PPP>P", "old", line))
 
     def test_a_short_run_with_a_stale_alpha_function_is_a_failed_check(self):
