@@ -38,7 +38,7 @@ TIMEOUT_SECONDS = 140  # per renderer process: two of them (rt, overflow) stay b
 USAGE = "usage: f16_particle_order_check.py BINARY OUTDIR RIG"
 
 # scene / frames / warmup / interval: the fixture of the rig; tokens: replaced in place or appended; remove: options deleted with their
-# values; graph: `--dump-graph OUTDIR/graph.dot` appended; mode: sorted | identity | none (the sort field of the check lines);
+# values; graph: `--dump-graph OUTDIR/graph.dot` appended; mode: sorted | identity (the sort field of the check lines);
 # expected: how the check frames are derived.
 def rig(scene="particles-pool/orbit=1", frames=600, warmup=0, interval=60, tokens=(), remove=(), graph=False, mode="sorted",
         expected="regular"):
@@ -175,16 +175,14 @@ def gate_reasons(rig, out, run, checks, summaries, base_out, compared):
     bad_sort = []
     for check in checks:
         sort = check["sort"]
-        if mode == "none":
-            ok = sort is None
-        elif mode == "identity":
+        if mode == "identity":
             ok = sort is not None and sort["identity"] and sort["state"] == "ok"
         else:
             ok = (sort is not None and not sort["identity"] and sort["state"] == "ok" and (sort["k"] <= 1 or sort["m"] > 0))
         if not ok:
             bad_sort.append(check["frame"])
     if bad_sort:
-        what = {"none": "has a sort field", "identity": "is not `sort ok (identity)`",
+        what = {"identity": "is not `sort ok (identity)`",
                 "sorted": "is not `sort ok (slices K, control M)` with M > 0 whenever K > 1"}[mode]
         reasons.append(f"the sort field {what} on the frames {brief(bad_sort)}")
     n = len(checks)
@@ -193,12 +191,7 @@ def gate_reasons(rig, out, run, checks, summaries, base_out, compared):
     if particles.get("checks") != n or particles.get("check_failures") != 0:
         reasons.append(f"report particles.checks {particles.get('checks')!r} / check_failures {particles.get('check_failures')!r}, "
                        f"expected {n} / 0")
-    if mode == "none":
-        stray = sorted(path.name for path in dump.glob("order-*.bin"))
-        if stray:
-            reasons.append(f"order dump files without ordering: {brief(stray)}")
-    else:
-        reasons += order_problems(rig, dump, frames)
+    reasons += order_problems(rig, dump, frames)
     sorted_rig = mode == "sorted"
     if particles.get("sorted") is not sorted_rig or particles.get("slices") != (SLICES if sorted_rig else 0):
         reasons.append(f"report particles.sorted {particles.get('sorted')!r} / slices {particles.get('slices')!r}, expected "

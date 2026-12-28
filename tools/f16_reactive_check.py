@@ -400,7 +400,7 @@ def run_rig(binary, outdir, rig, control, summary):
             judge = graph_judge(parsed, ("Visibility opaque A",), False)
         else:
             judge = graph_judge(parsed, ("Transparency", "Transparency composite"), True)
-    elif kind == "particles":
+    else:
         off = REACTIVE_OFF if control == "reactive-off" else ()
         background = out / "background"
         image = launch(particle_command(binary, out, extra=off), out, deadline, summary)
@@ -423,8 +423,6 @@ def run_rig(binary, outdir, rig, control, summary):
         if (int(camera["height"]), int(camera["width"])) != mask.shape:
             raise InvalidRun(f"the snapshot camera is {camera['width']} x {camera['height']}, the capture {mask.shape[1]} x {mask.shape[0]}")
         judge = particle_judge(mask, existing, *particle_coverage(dump, camera))
-    else:
-        raise InvalidRun(f"unknown rig kind {kind!r}")
     summary["judge"] = judge
     return verdict(judge, control)
 
