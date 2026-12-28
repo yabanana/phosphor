@@ -556,6 +556,26 @@ std::vector<float> timesOf(const GpuTimestamps::Resolved& r) { return {r.ms, r.m
 
 } // namespace
 
+TEST_CASE("GpuTimestamps: a unit that the frame does not close starts at its first commit start") {
+    TimingRig rig;
+    const std::vector<rg::TimedUnit> units{unitOn(GFX), unitOn(GFX, rg::TimestampKind::ComputeEnd), unitOn(GFX)};
+    rig.configure(units);
+    rig.record(0, {{-1, GFX, 1000}, {0, GFX, 2000}, {1, GFX, 3000}, {2, GFX, 4000}});
+    rig.configure(units); // nothing of the frame above is left
+    taken();
+    rig.record(1, {{-1, GFX, 5000}, {0, GFX, 6000}, {1, GFX, 7000}});
+    // Before resolve(): it follows the start queries, and a unit closed twice would be its own start.
+    const std::vector<std::string> commands = taken();
+    const bool secondUnitEnded = !commands.empty() && commands.back() == "compute timestamp 65 relaxed"; // slot 1 of 64 queries
+    CHECK(secondUnitEnded);
+    if (!secondUnitEnded) return; // not REQUIRE: a mutation log with a fatal assertion is not read as a proof
+    const auto r = rig.timestamps.resolve(1);
+    CHECK(r.valid);
+    if (!r.valid) return;
+    CHECK(r.startTicks[2] == 5000);
+    CHECK_FALSE(r.unitValid[2]);
+}
+
 TEST_CASE("GpuTimestamps: a unit lasts from the latest end on its queue, in every frame of the same graph") {
     TimingRig rig;
     rig.configure({unitOn(GFX), unitOn(ASYNC, rg::TimestampKind::ComputeEnd), unitOn(GFX), unitOn(GFX)});
