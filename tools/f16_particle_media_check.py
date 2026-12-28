@@ -45,7 +45,7 @@ from capture_run import EXIT_FAILED, EXIT_MET, InvalidRun, run_tool  # noqa: E40
 import f16_check  # noqa: E402
 import f16_particles_reference as ref  # noqa: E402
 import f16_reference  # noqa: E402
-from particle_run import (ACTIVATION_LINE, Deadline, background_process, check_rig, cli_pool_reasons, deferred_problems,  # noqa: E402
+from particle_run import (Deadline, activation_lines, background_process, check_rig, cli_pool_reasons, deferred_problems,  # noqa: E402
                           is_count, late_particles_problems, launch, missing_files, note_main_run, particles_problems,
                           pixels_8bit, process_problems, remove_options, require_apple9, scene_command)
 
@@ -335,15 +335,14 @@ def run_late_rig(binary, out, rig_name, summary, deadline):
     spec = RIGS[rig_name]
     frame = spec["frame"]
     run = rig_process(rig_command(binary, out, rig_name), out, spec, deadline, summary, dump_files(spec))
-    activations = [[int(v) for v in match.groups()] for match in (ACTIVATION_LINE.match(line.strip()) for line in run.text.splitlines()) if match]
     deferred_frames = run.particles("deferred_frames_total")
     if not is_count(deferred_frames):
         raise InvalidRun(f"particles.deferred_frames_total is {deferred_frames!r}: missing or not an integer")
     allocations = run.report.get("gpu_allocations")
     if not is_count(allocations):
         raise InvalidRun(f"gpu_allocations is {allocations!r}: missing or not an integer")
-    summary["facts"].update({"activation": activations, "graph_compiles": "not observable", "deferred_frames_total": deferred_frames,
-                             "gpu_allocations": allocations})
+    summary["facts"].update({"activation": activation_lines(run.text), "graph_compiles": "not observable",
+                             "deferred_frames_total": deferred_frames, "gpu_allocations": allocations})
     pool_reasons, summary["facts"]["step"] = cli_pool_reasons(binary, spec["scene"], out, frame, deadline)
     reasons = []
     if deferred_frames < 1:

@@ -14,6 +14,7 @@ import typing
 
 import f16_check
 from capture_run import InvalidRun, bit_differs, exit_line_problem, start_renderer
+from f16_activation_gate import ACTIVATION_LINE, parse_gate
 from f16_evaluation import read_report_file
 
 CLI_TIMEOUT_SECONDS = 30
@@ -26,9 +27,6 @@ SORT = re.compile(r"^sort (ok|FAIL) \((?:(\d+) of (\d+), first (\d+))?(?:; )?(?:
 SKIPPED = re.compile(r"^state ok \((\d+) skipped: depth collision\)")
 REQUIRED_FIELDS = ("count", "order", "drops", "state")
 TOTALS = re.compile(r"^TOTALS steps (\d+) capacity (\d+) alive (\d+) spawned (\d+) dropped (\d+) died (\d+)$", re.M)
-ACTIVATION_LINE = re.compile(r"^TRANSPARENCY-ACTIVATION frame (\d+) \| allocations (\d+) \| measured ([01])$")  # renderer/blend_gate.h
-GATE_LINE = re.compile(r"^TRANSPARENCY-GATE held-frames (\d+) \| applies (\d+) \| applied-absent-frames (\d+) \| uncovered-blend-frames (\d+) \| "
-                       r"activation-allocations (\d+)$")
 
 
 def check_rig(rigs, rig, control):
@@ -118,18 +116,16 @@ def is_count(value):
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def activation_lines(text):
+    """The TRANSPARENCY-ACTIVATION lines of a log as [frame, allocations, measured]."""
+    matches = (ACTIVATION_LINE.fullmatch(line.strip()) for line in text.splitlines())
+    return [[int(value) for value in match.groups()] for match in matches if match]
+
+
 def late_facts(text):
-    """(activation lines as [frame, allocations, measured], gate dict) of a late run's log; InvalidRun unless the emitters were activated."""
-    activations, gates = [], []
-    for line in text.splitlines():
-        line = line.strip()
-        match = ACTIVATION_LINE.match(line)
-        if match:
-            activations.append([int(value) for value in match.groups()])
-        match = GATE_LINE.match(line)
-        if match:
-            gates.append(dict(zip(("held_frames", "applies", "applied_absent_frames", "uncovered_blend_frames", "activation_allocations"),
-                                  (int(value) for value in match.groups()))))
+    """(activation lines, gate dict) of a late run's log; InvalidRun unless the emitters were activated."""
+    activations = activation_lines(text)
+    gates = [gate for line in text.splitlines() if (gate := parse_gate(line.strip()))]
     if not activations:
         raise InvalidRun("the late run printed no TRANSPARENCY-ACTIVATION line: the emitters were not activated at run time")
     if len(gates) != 1:
