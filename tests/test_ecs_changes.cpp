@@ -160,6 +160,21 @@ TEST_CASE("ecs changes: a component that a removal moves keeps its place in the 
     CHECK(sorted(a.changes().changed) == V{3});
 }
 
+TEST_CASE("ecs: after a removal every entity left still has its own component") {
+    ComponentArray<Value> a = makeArray(3);
+    a.remove(0);        // the last component moves to the front
+    a.add(3, Value{3}); // and its old place is taken again, so a stale index stays inside the array
+    const ComponentArray<Value>& c = a;
+    CHECK(c.size() == 3);
+    for (u32 i = 0; i < c.size(); ++i) CHECK(c.data()[i].v == static_cast<int>(c.entities()[i]));
+    for (const EntityID e : {EntityID{1}, EntityID{2}, EntityID{3}}) {
+        CAPTURE(e);
+        const Value* found = c.tryGet(e);
+        CHECK(found != nullptr);
+        if (found) CHECK(found->v == static_cast<int>(e));
+    }
+}
+
 TEST_CASE("ecs changes: randomised bookkeeping matches a reference model") {
     ComponentArray<Value> a;
     std::vector<int> present(64, 0), value(64, 0), changed(64, 0), added(64, 0), removed(64, 0);
