@@ -2029,7 +2029,7 @@ def entry_step(entry):
         args = dict(flags, type="f16-run", inv=inv, out=spec["out"], out_token=token, marker_expect=marker_expect, binary=binary)
         if inv.validate:
             return Step(id=eid, row=entry.row, name=name, kind="composite", args=dict(args, composite="f16-run"), timeout=timeout, cwd=cwd, **common)
-        return command_step(eid, name, _check_step(None, inv, entry.row, token, marker_expect, binary), timeout=timeout, cwd=cwd, args=args, **common)
+        return command_step(eid, name, _check_step(inv, token, marker_expect, binary), timeout=timeout, cwd=cwd, args=args, **common)
     if etype == "command":
         return command_step(eid, name, spec["argv"], env=dict(spec.get("env", {})), cwd=cwd, expect_exit=spec["expect_exit"], expect_regex=spec.get("expect_regex"),
                             reject_regex=spec.get("reject_regex"), timeout=spec.get("timeout", DEFAULT_TIMEOUT), disk_gib=spec.get("disk_gib"),
@@ -2220,7 +2220,7 @@ def f16_run_parts(step, registry):
             items.append(f"# {part.step_id} skipped: no selected keys")
             continue
         own = part.api_only or part.shader_rt
-        argv = _check_step(None, part, step.row, "{STEP}" if own else args["out_token"], args["marker_expect"], args["binary"])
+        argv = _check_step(part, "{STEP}" if own else args["out_token"], args["marker_expect"], args["binary"])
         post = []
         if part.api_only:
             argv = ["env", "MTL_DEBUG_LAYER=1", "MTL_DEBUG_LAYER_WARNING_MODE=nslog", *argv]
@@ -2273,7 +2273,7 @@ def patch_run_steps(step, ctx, commit):
     else:
         inv = Invocation(step_id=step.id, only=list(run["only"]), variant=run.get("variant"), family=run.get("family"), signal=run.get("signal"),
                          timeout=run.get("timeout"), extras=list(run.get("extra", [])))
-        item = command_step(step.id, step.name, _check_step(None, inv, step.row, "{STEP}"), cwd="{ROOT}", timeout=DEFAULT_TIMEOUT,
+        item = command_step(step.id, step.name, _check_step(inv, "{STEP}"), cwd="{ROOT}", timeout=DEFAULT_TIMEOUT,
                             args=dict(flags, inv=inv, out="own"), pre=ready, **common)
     return [build, item]
 
@@ -5111,7 +5111,7 @@ def row_1(battery):
     return plan
 
 
-def _check_step(battery, inv, row, out_token, marker_expect=None, binary="{BIN}"):
+def _check_step(inv, out_token, marker_expect=None, binary="{BIN}"):
     argv = ["{M}", "tools/f16_check.py", "--run", "--binary", binary, "--out", out_token]
     if marker_expect:  # only the runner of a marker tree has pending keys and this option
         argv += ["--expect", marker_expect]
@@ -5140,13 +5140,13 @@ def _partition_steps(battery, row):
             steps.append(f"# {inv.step_id} skipped: no selected keys")
             continue
         if inv.api_only:
-            argv = ["env", "MTL_DEBUG_LAYER=1", "MTL_DEBUG_LAYER_WARNING_MODE=nslog", *_check_step(battery, inv, row, "{STEP}")]
+            argv = ["env", "MTL_DEBUG_LAYER=1", "MTL_DEBUG_LAYER_WARNING_MODE=nslog", *_check_step(inv, "{STEP}")]
             post = [("api-validation", {"keys": list(inv.only)}, False)]
         elif inv.shader_rt:   # decision D1: the RT keys under API + shader validation, own folder
-            argv = _check_step(battery, inv, row, "{STEP}")
+            argv = _check_step(inv, "{STEP}")
             post = [("validation-count", {"keys": list(inv.only), "suffix": _validate_suffix(inv)}, True)]
         else:
-            argv = _check_step(battery, inv, row, "{CHECK}")
+            argv = _check_step(inv, "{CHECK}")
             post = [("copy-file", {"src": "{CHECK}/results.json", "dst": "{STEP}/results.json"}, True)]
         steps.append(command_step(inv.step_id, f"f16_check {inv.step_id}", argv, timeout=TIMEOUT_ROW18, post=post))
     return steps
