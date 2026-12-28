@@ -91,6 +91,14 @@ class Evidence(unittest.TestCase):
                 for found in self.problems(run_of(FALLBACKS, report=report)):
                     self.assertIn("fallback draws 8", found)
 
+    def test_a_particles_field_that_is_no_object_counts_as_absent(self):
+        for particles in (1, "x", [1], True):
+            with self.subTest(particles=particles):
+                report = {"particles": particles, "pipelines": {"fallbackDraws": 8, "lastFallbackFrame": 3}}
+                self.assertEqual(self.problems(run_of(CHECK, SUMMARY, PIPELINES, report=report)), ("", ""))
+                for found in self.problems(run_of(FALLBACKS, report=report)):  # the first step is unknown: every frame is judged
+                    self.assertIn("fallback draws 8", found)
+
     def test_a_failed_line_and_the_return_code_go_together(self):
         failed = CHECK.replace("PASS", "FAIL")
         reason = particle_run.invalid_reason

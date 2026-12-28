@@ -75,7 +75,7 @@ if __name__ == "__main__":
     sys.modules.setdefault("f16_check", sys.modules[__name__])  # f16-check-script-alias
 import gpu_lock  # noqa: E402
 from f15_common import sha256_file  # noqa: E402
-from f16_evaluation import sanitize  # noqa: E402
+from f16_evaluation import report_field, sanitize  # noqa: E402
 
 GpuBusy = gpu_lock.GpuBusy
 EXIT_OK, EXIT_UNEXPECTED, EXIT_USAGE, EXIT_NON_DISCRIMINATING, EXIT_GPU_BUSY, EXIT_INTERNAL, EXIT_CAPTURE_FAILED = range(7)
@@ -592,7 +592,7 @@ def first_judged_frame(command, report=None):
     if any(option in command for option in SEQUENCE_CAPTURE_OPTIONS):
         frames.append(0)
     if any(option in command for option in PARTICLE_CHECK_OPTIONS):
-        first = ((report or {}).get("particles") or {}).get("first_step_frame")
+        first = report_field(report, "particles", "first_step_frame")
         frames.append(first if type(first) is int and first >= 0 else 0)
     return min(frames) if frames else 0
 
