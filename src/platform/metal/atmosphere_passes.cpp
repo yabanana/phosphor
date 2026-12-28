@@ -94,13 +94,14 @@ struct AtmospherePasses::Impl {
         bool operator==(const GraphInputs&)const=default;
     } graphInputs;
     u64 fogCells=0,graphVersion=1;
+    // `environment` advances with the clock and with the pipelines too: a key without it must name both.
     struct VolumeSignal {
-        u64 scene=0,geometry=0,material=0,clock=0,environment=0;
-        u32 localLight=0,pipeline=0,nearBits=0,farBits=0;
+        u64 scene=0,geometry=0,material=0,environment=0;
+        u32 localLight=0,nearBits=0,farBits=0;
         bool rayVisibility=false;
         bool operator==(const VolumeSignal&)const=default;
     };
-    VolumeSignal previousSignal{~u64(0),0,0,0,0,0,0,0,0,false};u64 volumeEpoch=1;
+    VolumeSignal previousSignal{.scene=~u64(0)};u64 volumeEpoch=1;
     // Cloud history domain: discontinuities only. Continuous sun/moon motion,
     // wind time and scene instance motion are handled by the temporal pass
     // (wind advection, opaque-depth and position rejection, neighbourhood
@@ -116,7 +117,7 @@ struct AtmospherePasses::Impl {
         CelestialLight light;u32 pipeline=0;
         bool operator==(const EnvironmentInputs&)const=default;
     };
-    GiEnvironment environmentValue;std::optional<EnvironmentInputs> environmentInputs;u64 environmentEpoch=0;
+    GiEnvironment environmentValue;std::optional<EnvironmentInputs> environmentInputs;
     rg::TextureRef transRef{},multiRef{},skyRef{},depthRef{},atmosphereOutput{},fogOutput{},cloudRaw{},cloudGuide{},cloudFiltered{},cloudOutput{},outputRef{};
     rg::TextureRef fogInput{},cloudTransmittance{};
     rg::BufferRef counterRef{},fogFreshRef{},fogFilteredRef{},fogIntegratedRef{},fogHistoryRef{};
@@ -211,7 +212,7 @@ struct AtmospherePasses::Impl {
         // Camera and frame age are not part of the world radiance domain.
         const EnvironmentInputs inputs{celestialLight(celestial),pipelines.generation()};
         if(environmentInputs==inputs)return;
-        environmentInputs=inputs;++environmentEpoch;
+        environmentInputs=inputs;++environmentValue.externalRevision;
         // Fixed, bounded hemispherical quadrature at ground, independent of the
         // currently rendered camera. This is an explicit isotropic GI adapter.
         glm::dvec3 L(0);const glm::dvec3 point=groundReference();
@@ -220,7 +221,7 @@ struct AtmospherePasses::Impl {
             L+=atmosphereSingleScattering(atmosphere,point,ray,celestial.moonDirection,celestial.moonIrradiance,24).radiance;}
         L=L/5.0+glm::dvec3(clockSettings.starIntensity);
         for(u32 i=0;i<3;++i)environmentValue.skyRadiance[i]=float(L[i]);
-        environmentValue.sunAngularRadius=float(clockSettings.sunAngularRadius);environmentValue.externalRevision=environmentEpoch;
+        environmentValue.sunAngularRadius=float(clockSettings.sunAngularRadius);
     }
     std::array<GPULight,2> lighting(double seconds) {
         const bool jump=options.timeJumpEveryN&&lightingCalls&&lightingCalls%options.timeJumpEveryN==0;
@@ -288,8 +289,8 @@ struct AtmospherePasses::Impl {
                     throw std::logic_error("CSM fog requires a prepared positive shadow receiver extent");
                 fogFar=std::min(fogFar,std::min(coverage,120.0f));
             }
-            const VolumeSignal signal{f.scene,geometry,material,celestial.epoch,environmentEpoch,
-                                      direct->lightRevision(),pipelineGeneration,std::bit_cast<u32>(fogNear),std::bit_cast<u32>(fogFar),
+            const VolumeSignal signal{f.scene,geometry,material,environmentValue.externalRevision,
+                                      direct->lightRevision(),std::bit_cast<u32>(fogNear),std::bit_cast<u32>(fogFar),
                                       graphInputs.fogUsesRt};
             if(previousSignal!=signal){
                 previousSignal=signal;
