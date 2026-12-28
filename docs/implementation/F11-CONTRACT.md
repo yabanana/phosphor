@@ -8,7 +8,7 @@ and `git diff --check` are allowed for this package. ROADMAP stays unchanged.
 
 ## Delivery and integration ownership
 
-F11.1 supplies `reservoir.h`, candidate/temporal/spatial/shade kernels in
+F11.1 supplies `shaders/restir_common.h`, candidate/temporal/spatial/shade kernels in
 `restir_di.metal`, and a small-light independent CPU integration reference.
 F11.2 supplies point/spot, parallelogram, disk/ellipse, cylindrical tube side
 and emissive triangle sampling, including LOD0 emission and MASK textures.
