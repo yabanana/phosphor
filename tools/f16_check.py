@@ -75,7 +75,7 @@ if __name__ == "__main__":
     sys.modules.setdefault("f16_check", sys.modules[__name__])  # f16-check-script-alias
 import gpu_lock  # noqa: E402
 from f15_common import sha256_file  # noqa: E402
-from f16_evaluation import report_field, sanitize  # noqa: E402
+from f16_evaluation import SCRIPT_PYTHON, report_field, sanitize  # noqa: E402
 
 GpuBusy = gpu_lock.GpuBusy
 EXIT_OK, EXIT_UNEXPECTED, EXIT_USAGE, EXIT_NON_DISCRIMINATING, EXIT_GPU_BUSY, EXIT_INTERNAL, EXIT_CAPTURE_FAILED = range(7)
@@ -947,10 +947,6 @@ def metalfx_defect_filter(text):
         i += 1
     kept += [f"METALFX-ENCODE begin denoised thread {thread} without its end" for thread in sorted(open_threads)]
     return "\n".join(kept) + ("\n" if kept else ""), counts
-
-
-# The interpreter of every `script` backend: the image judges need numpy, the ray references mitsuba.
-SCRIPT_PYTHON = ("uv", "run", "--offline", "--no-project", "--python", "3.13", "--with", "mitsuba==3.9.1", "--with", "numpy", "python", "-I")
 
 
 def require_script_python(timeout):

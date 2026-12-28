@@ -9,8 +9,8 @@ import re
 
 import pfm
 
-UV_COMMAND = ("uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f16_check.py "
-              "--evaluate ...")
+# The interpreter of the evaluators and of every `script` backend: the image judges need numpy, the ray references mitsuba.
+SCRIPT_PYTHON = ("uv", "run", "--offline", "--no-project", "--python", "3.13", "--with", "mitsuba==3.9.1", "--with", "numpy", "python", "-I")
 
 
 def sanitize(name):
@@ -30,7 +30,7 @@ def import_tools(*names):
         return [importlib.import_module(name) for name in names]
     except ImportError as error:
         raise RuntimeError(f"this evaluation needs numpy and the modules of tools/ that import it ({error}); run the runner as: "
-                           f"{UV_COMMAND}") from error
+                           f"{' '.join(SCRIPT_PYTHON)} tools/f16_check.py --evaluate ...") from error
 
 
 def key_module(own_file, ticket):
