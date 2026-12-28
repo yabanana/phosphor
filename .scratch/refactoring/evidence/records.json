@@ -118,12 +118,12 @@
    {
     "planned": "rf.04.every_option",
     "actual": "no automated test: tool mode launch-options-state.cpp --check-options, started by launch-options-diff.sh TREE",
-    "where": ".scratch/refactoring/proofs/launch-options-state.cpp and launch-options-diff.sh"
+    "where": ".scratch/refactoring/proofs/launch-options-state.cpp and launch-options-diff.sh (removed since, 32c4a333 still holds them)"
    },
    {
     "planned": "rf.04.names_the_field",
     "actual": "no automated test: launch-options-diff.sh BASE CANDIDATE with a scratch mutant",
-    "where": ".scratch/refactoring/proofs/launch-options-diff.sh"
+    "where": ".scratch/refactoring/proofs/launch-options-diff.sh (removed since, 32c4a333 still holds it)"
    }
   ],
   "red": "Commit body of 0a0308ed: 'Red with an empty member list: 300 options change nothing; green: none.'",
