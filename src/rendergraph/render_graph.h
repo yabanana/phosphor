@@ -211,7 +211,6 @@ struct ResourceNode {
 /// Work of a pass for the graph cost model (optimizer/cost_model.h),
 /// whole-pass totals.  Integer multiply-adds count once (one IMAD).
 struct PassCost {
-    double flops       = 0; // FP32, FMA = 2
     double intOps      = 0; // integer ops (IMAD = 1)
     double triangles   = 0; // rasterised triangles
 };

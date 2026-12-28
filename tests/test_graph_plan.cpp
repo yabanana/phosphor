@@ -265,7 +265,7 @@ TEST_CASE("graph cost model: a frame never takes longer than its units one after
                 // Arithmetic, geometry or neither: the sharing penalty depends on whether the bounds differ.
                 const u32    bound = pick(3);
                 const double work  = 1e6 * (1 + pick(1000));
-                if (bound == 0) b.setCost({.flops = work * 1e3});
+                if (bound == 0) b.setCost({.intOps = work * 1e3});
                 if (bound == 1) b.setCost({.triangles = work});
             }, {});
         }

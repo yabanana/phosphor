@@ -15,9 +15,9 @@ namespace phosphor::rg {
 //
 // Per timed unit (TimingPlan: a render group or a compute pass):
 //   t = max(DRAM bytes / BW, ALU + geometry) + fixed
-// with ALU = PassCost::intOps / IMAD rate + flops / FMA rate, geometry =
-// triangles / raster rate, fixed = one render pass in a chain or one
-// dependent compute pass.  The frame is simulated on the two queues:
+// with ALU = PassCost::intOps / IMAD rate, geometry = triangles / raster
+// rate, fixed = one render pass in a chain or one dependent compute pass.
+// The frame is simulated on the two queues:
 //   * units are issued in order on their queue: a unit starts no earlier than
 //     the unit before it started and after the end of every earlier unit of
 //     its queue whose stages one of its barriers waits for (barriers are
@@ -45,7 +45,6 @@ struct GraphCostParams {
     // Measured on M5 Max (docs/soc-model.md, docs/opt-log.md).
     double dramGBs            = 569.0;  // B-08 read
     double imadTops           = 4.06;   // B-01 i32 mul (one IMAD per LCG step)
-    double fmaTflops          = 15.1;   // B-01 f32 fma
     double trianglesPerSecond = 8.0e9;  // B-16 raster 7.9-9.5 G/s
     double renderPassUs       = 11.3;   // B-14 empty pass in a chain
     double computePassUs      = 7.0;    // tiny dependent dispatch

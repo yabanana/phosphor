@@ -11,7 +11,6 @@ GraphCostParams GraphCostParams::fromSoc(const soc::SocCostModel& m) {
     GraphCostParams p;
     if (m.dramBw.has()) p.dramGBs = m.dramBw.value;
     if (m.i32Mul.has()) p.imadTops = m.i32Mul.value;
-    if (m.f32Fma.has()) p.fmaTflops = m.f32Fma.value;
     return p;
 }
 
@@ -26,10 +25,9 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
     for (size_t i = 0; i < n; ++i) {
         const TimedUnit& tu = plan.units[i];
         UnitCost& u = out.units[i];
-        double intOps = 0, flops = 0, tris = 0;
+        double intOps = 0, tris = 0;
         for (const u32 p : tu.passes) {
             intOps += passes[p].cost.intOps;
-            flops  += passes[p].cost.flops;
             tris   += passes[p].cost.triangles;
         }
         // Queue and encoder barriers alike make the pass wait for earlier work in their stages.
@@ -37,7 +35,7 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
             for (const Barrier& b : c.barriersAt(pos)) unitWait[i] |= b.afterStages;
         }
         const double bytes = static_cast<double>(tu.dramBytes);
-        const double aluMs = (intOps / (P.imadTops * 1e12) + flops / (P.fmaTflops * 1e12)) * 1e3;
+        const double aluMs = intOps / (P.imadTops * 1e12) * 1e3;
         const double geoMs = tris / P.trianglesPerSecond * 1e3;
         const double memMs = bytes / (P.dramGBs * 1e9) * 1e3;
         const double fixedMs = (tu.kind == TimestampKind::RenderEnd ? P.renderPassUs : P.computePassUs) * 1e-3;
