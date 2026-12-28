@@ -566,12 +566,10 @@ TEST_CASE("GpuTimestamps: a unit that the frame does not close starts at its fir
     rig.record(1, {{-1, GFX, 5000}, {0, GFX, 6000}, {1, GFX, 7000}});
     // Before resolve(): it follows the start queries, and a unit closed twice would be its own start.
     const std::vector<std::string> commands = taken();
-    const bool secondUnitEnded = !commands.empty() && commands.back() == "compute timestamp 65 relaxed"; // slot 1 of 64 queries
-    CHECK(secondUnitEnded);
-    if (!secondUnitEnded) return; // not REQUIRE: a mutation log with a fatal assertion is not read as a proof
+    REQUIRE(!commands.empty());
+    REQUIRE(commands.back() == "compute timestamp 65 relaxed"); // slot 1 of 64 queries
     const auto r = rig.timestamps.resolve(1);
-    CHECK(r.valid);
-    if (!r.valid) return;
+    REQUIRE(r.valid);
     CHECK(r.startTicks[2] == 5000);
     CHECK_FALSE(r.unitValid[2]);
 }

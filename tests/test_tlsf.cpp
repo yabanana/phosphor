@@ -157,14 +157,12 @@ TEST_CASE("tlsf: randomized allocate/free keeps every invariant") {
                 ++failures;
                 continue;
             }
-            // Aligned, inside the range and over no live allocation.
-            const auto next    = ranges.lower_bound(alloc.offset);
-            const bool placed  = alloc.offset % align == 0 && alloc.offset + size <= capacity &&
-                                 (next == ranges.end() || next->first >= alloc.offset + size) &&
-                                 (next == ranges.begin() || std::prev(next)->second <= alloc.offset);
-            INFO("offset " << alloc.offset << ", size " << size << ", alignment " << align);
-            CHECK(placed);
-            if (!placed) return; // not REQUIRE: a mutation log with a fatal assertion is not read as a proof
+            REQUIRE(alloc.offset % align == 0);
+            REQUIRE(alloc.offset + size <= capacity);
+            // No overlap with any live allocation.
+            auto next = ranges.lower_bound(alloc.offset);
+            if (next != ranges.end()) REQUIRE(next->first >= alloc.offset + size);
+            if (next != ranges.begin()) REQUIRE(std::prev(next)->second <= alloc.offset);
             ranges[alloc.offset] = alloc.offset + size;
             live.push_back(alloc);
         } else {
