@@ -130,6 +130,10 @@ class RtArchiveReloadTest(unittest.TestCase):
     def refused(self, normal=NORMAL, altered=ALTERED):
         self.assertEqual(self.check(normal, altered)[0], "FAIL")
 
+    def test_the_default_run_is_long_enough_for_an_uncached_library(self):
+        self.check(self.NORMAL, self.ALTERED)
+        self.assertEqual(self.started, ["normal 1500", "altered 1500"])
+
     def test_three_frames_with_the_new_library_are_enough(self):
         self.assertEqual(self.check(self.NORMAL, self.ALTERED)[0], "PASS")
 

@@ -253,7 +253,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--build', type=Path, default=Path('build/release'))
     parser.add_argument('--out', type=Path)
-    parser.add_argument('--frames', type=int, default=180)
+    # An uncached library compiles for about 1 s: 180 frames can end before three of them have drawn with it.
+    parser.add_argument('--frames', type=int, default=1500)
     parser.add_argument('--frame-delay-ms', type=int, default=1)
     parser.add_argument('--timeout', type=float, default=240)
     parser.add_argument('--self-test', action='store_true')
