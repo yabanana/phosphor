@@ -40,7 +40,6 @@ static GPUFogCell fogCell(uint3 cell,constant GPUFogParams& p,thread float3& ray
     GPUFogCell out{};const float3 point=fogPoint(cell,p,ray);
     out.worldPosition[0]=point.x;out.worldPosition[1]=point.y;out.worldPosition[2]=point.z;
     out.extinction=min(p.maxDensity,p.densityAtBase*exp(clamp(-(point.y-p.heightBase)*p.heightFalloff,-80.0f,80.0f)));
-    if(p.corruption==VOLUME_CORRUPT_UNITS)out.extinction*=1000;
     out.generation=p.generation;out.valid=all(isfinite(point))&&isfinite(out.extinction)&&out.extinction>=0;
     return out;
 }

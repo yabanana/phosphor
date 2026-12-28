@@ -65,9 +65,7 @@ kernel void clouds_march(constant GPUCloudParams& p [[buffer(0)]],constant GPUAt
         const float3 sun=atmoVec(a.sunDirection),moon=atmoVec(a.moonDirection);
         for(uint i=0;i<steps;++i){const float distance=cloudDistanceAt((float(i)+jitter)*ds,intervals);
             const float3 point=camera+ray*distance;
-            float density=cloudDensity(point,p,a);
-            if(p.corruption==VOLUME_CORRUPT_UNITS)density*=1000;
-            const float sigma=density*p.extinction;if(sigma<=0)continue;
+            const float sigma=cloudDensity(point,p,a)*p.extinction;if(sigma<=0)continue;
             const float segment=exp(-sigma*ds),factor=volumeIntegralFactor(sigma,ds);
             if(reference||T>p.terminationTransmittance){
                 float3 incident=atmoVec(a.sunIrradiance)*cloudLight(point,ray,sun,p,a,trans,multi);
