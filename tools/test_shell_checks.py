@@ -60,7 +60,7 @@ sys.exit(run["exit"])
 RAY_CHECKS = {
     "P": "checked 512 | failures 0 opaque-alpha 0 invalid-mesh 0 | PASS",
     "F": "checked 512 | failures 0 opaque-alpha 21 invalid-mesh 0 | FAIL",  # the altered alpha function
-    "X": "checked 512 | failures 5 opaque-alpha 21 invalid-mesh 2 | FAIL: ray 3: another mesh",  # a wrong hit beside it
+    "X": "checked 512 | failures 5 opaque-alpha 21 invalid-mesh 0 | FAIL: ray 3: another mesh",  # a wrong hit beside it
     "I": "checked 512 | failures 0 opaque-alpha 21 invalid-mesh 2 | FAIL",  # an instance without a valid mesh beside it
     "V": "checked 512 | failures 0 opaque-alpha 0 invalid-mesh 0 | FAIL",  # another comparison of the frame
     "M": "FAIL: missing same-frame readback",
