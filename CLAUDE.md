@@ -315,9 +315,9 @@ Only the coordinator may run device checks or record integration.
   frame n done. With `--debug-split-encoding` a render pass is suspended/
   resumed across several command buffers (one commit); with
   `--debug-async-compute` the frame is several submissions on two queues
-  synchronised by per-queue timeline events. `makeResident` allocations are
-  committed right before each commit, so they can be used by the frame
-  being recorded.
+  synchronised by per-queue timeline events. Residency changes are
+  committed right before each commit, so the frame being recorded can use
+  new allocations.
 - Debug self-checks (all must stay green in `tools/visual_check.sh` with
   `EXTRA_ARGS=...`): `--debug-graph-transients`, `--debug-split-encoding`,
   `--debug-async-compute`; `--resize-every N` exercises recompilation;
