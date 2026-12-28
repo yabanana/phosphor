@@ -85,7 +85,7 @@ ROW_OVER = (4194302, 1048577, 2)   # O = {2, 1048575 x 5, 2}: P_far (2) and burs
 ROW_NO_FAR = (4194302, 0, 0)       # F = {1048575 x 4, 2}
 ROW_N0 = (4, 0, 0)                 # /bursts=0: P_far and P_near, two triangles each
 # src/platform/metal/pipeline_cache.cpp:261 (admitImageblock, LOG_INFO) for the label of src/renderer/transparency_pass_rules.h:121
-# and OIT_SAMPLE_BYTES = 56 (src/renderer/oit_layout.h:26); brief 12's timebox D2 changes the mesh limits only, never this line.
+# and OIT_SAMPLE_BYTES = 56 (src/renderer/oit_layout.h); brief 12's timebox D2 changes the mesh limits only, never this line.
 BURST_ADMITTED = re.compile(r"Pipeline Transparency burst: imageblock sample length declared 56, reported 56$", re.M)
 # src/platform/metal/mesh_renderer_transparent.cpp:210 (LOG_WARN): the order kernels below 1024 threads keep the list off.
 ORDER_THREADS_WARNING = re.compile(r"Transparent order kernel \S+ runs at most \d+ threads per threadgroup")
