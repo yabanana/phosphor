@@ -1,0 +1,158 @@
+"""Regressions for interrupted runs, independent producers and a session-bound reviewer."""
+import argparse
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import advisor
+import observations
+import run_lease
+
+
+class Provenance(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root = Path(d.name).resolve()
+
+    def file(self, name, data):
+        path = self.root / name
+        path.write_bytes(data if isinstance(data, bytes) else data.encode())
+        return path
+
+    def test_linear_count_does_not_quantize_hdr_or_ignore_channels(self):
+        def pfm(name, words, scale="-1.0"):
+            return self.file(name, f"PF\n2 1\n{scale}\n".encode() + struct.pack("<6f", *words))
+        a = pfm("a.pfm", [2] * 6)
+        b = pfm("b.pfm", [2, 2, 2, 2, 2.000000238418579, 3])
+        self.assertEqual(observations.pfm_pixels(a, b), 1)
+        for bad in [pfm("zero", [2] * 6, "0"), pfm("nan", [float("nan")] * 6), self.file("short", b.read_bytes()[:-2])]:
+            with self.assertRaises(ValueError):
+                observations.pfm_pixels(a, bad)
+
+    def test_mutant_needs_normal_termination(self):
+        rule = {"kind": "mutants", "assertions": {"x": "CHECK(false)"}}
+        def outcome(note):
+            self.file("case.log", f"CHECK(false)\n{note}\nEXIT 1\n")
+            return observations.sample("case.log", self.root / "manifest", set(), rule, "x")[0]
+        self.assertEqual(outcome("1 failed"), 0)
+        for note in ("no end after 180 s", "test case CRASHED: SIGSEGV", "timed out", "test.cpp:4: error: typo"):
+            with self.assertRaises(ValueError):
+                outcome(note)
+
+    def test_raw_identity_and_mutation(self):
+        f = self.file("out.json", '{"errors":0}')
+        case = self.root / "manifest"
+        doc = {"commit": "a" * 40, "cases": {"x": f.name}}
+        def bind(earliest=0, seen=(), device=False):
+            rec = {"origins": [], "inputs": {}}
+            observations.bind_inputs(rec, seen, {"kind": "max"}, doc, case, earliest, device)
+            return rec
+        observed = bind()
+        self.assertTrue(observations.valid_inputs(observed))
+        with self.assertRaisesRegex(ValueError, "Stale"):
+            bind(f.stat().st_mtime_ns + 1)
+        with self.assertRaisesRegex(ValueError, "relabelled"):
+            bind(seen=observed["origins"])
+        with self.assertRaisesRegex(ValueError, "producer record"):
+            bind(device=True)
+        record = {"commit": "b" * 40}
+        self.file("out.json.status.json", json.dumps(record))
+        with self.assertRaisesRegex(ValueError, "revision"):
+            bind()
+        record.update(commit=doc["commit"], binary_sha256="b" * 64, artifacts={"app": "b" * 64},
+                      output_sha256=sha256(f.read_bytes()).hexdigest())
+        self.file("out.json.status.json", json.dumps(record))
+        self.assertTrue(observations.valid_inputs(bind(device=True)))
+        f.write_text('{"errors":1}')
+        self.assertFalse(observations.valid_inputs(observed))
+        with self.assertRaisesRegex(ValueError, "digest"):
+            bind(device=True)
+
+    def test_job_group_liveness_survives_loss_of_direct_child(self):
+        path = self.root / "pending.running"
+        sleeper = subprocess.Popen([sys.executable, "-IB", "-c", "import time;time.sleep(30)"], start_new_session=True)
+        try:
+            path.write_text(str(sleeper.pid))
+            with self.assertRaisesRegex(ValueError, "live subprocesses"), run_lease.hold(path):
+                self.fail("overlapping lease")
+        finally:
+            sleeper.terminate()
+            sleeper.wait()
+        with run_lease.hold(path):
+            result = run_lease.run([sys.executable, "-IB", "-c", "print(42)"], capture_output=True, text=True)
+            self.assertEqual(result.stdout.strip(), "42")
+
+
+class Advisor(unittest.TestCase):
+    def test_relay_denied_but_source_search_allowed(self):
+        for tool, data in [
+            ("Bash", {"command": '"/usr/local/bin/codex" exec x'}),
+            ("Bash", {"command": '"$(command -v codex)" exec x'}),
+            ("Bash", {"command": "npx @openai/codex@0.180 exec x"}),
+            ("Bash", {"command": "c=co; \u0024{c}dex exec x"}),
+            ("Agent", {"prompt": "run codex exec"}),
+            ("Workflow", {"script": "codex exec"}),
+            ("REPL", {"code": "codex exec"}),
+            ("Skill", {"skill": "codex:rescue"}),
+        ]:
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                advisor.hook({"tool_name": tool, "tool_input": data})
+        for command in ("rg codex runbooks", "git log --oneline codex/refactor-governance"):
+            advisor.hook({"tool_name": "Bash", "tool_input": {"command": command}})
+
+    def test_primary_sessions_share_project_but_not_grants(self):
+        with tempfile.TemporaryDirectory() as td:
+            store = Path(td).resolve()
+            project = store / "project"
+            tools = store / "tools"
+            project.mkdir()
+            name = ".cache/quality/questions/phase.json"
+            path = tools / name
+            path.parent.mkdir(parents=True)
+            sid = "test-session"
+            config = dict(mode="project", root=str(tools))
+            subprocess.run(["git", "init", "-q", str(project)], check=True)
+            path.write_text("{}")
+            call = f"{tools}/phosphor quality consult --request {name} --execute"
+            event = dict(tool_name="Bash", cwd=str(project), session_id=sid, tool_input={"command": call})
+            args = argparse.Namespace(request=name, execute=True)
+            request = {"task": "phase"}
+            store = project / ".git/phosphor-quality/advice"
+            store.mkdir(parents=True)
+            (store / "coordinator.json").write_text(json.dumps(config))
+            with patch.object(advisor, "ROOT", tools), patch.object(advisor, "repository", return_value=store), \
+                    patch.dict(os.environ, CLAUDE_CODE_SESSION_ID=sid, CLAUDE_CODE_AGENT_ID="", PHOSPHOR_ROLE=""), \
+                    patch("tickets.is_writer", return_value=False), patch.object(Path, "cwd", return_value=tools), \
+                    patch.object(advisor, "validate", return_value=(path, request)):
+                for wrong in (dict(agent_id="other"), dict(session_id="previous"), dict(cwd=str(tools.parent)),
+                              dict(tool_input={"command": call.replace(str(tools), ".")})):
+                    with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                        advisor.hook(dict(event, **wrong))
+                advisor.hook(event)
+                with patch.dict(os.environ, CLAUDE_CODE_SESSION_ID="new-coordinator"):
+                    with self.assertRaisesRegex(ValueError, "grant"):
+                        advisor.run(args)
+                path.write_text('{"task":"different"}')
+                with self.assertRaisesRegex(ValueError, "grant"):
+                    advisor.run(args)
+                path.write_text("{}")
+                def respond(req, model, effort, folder):
+                    self.assertEqual((model, effort), ("gpt-6.3-astra", "xhigh"))
+                    (folder / "answer.md").write_text("ok")
+                    return "ok"
+                with patch.object(advisor, "invoke", side_effect=respond) as invoke:
+                    self.assertEqual(advisor.run(args)["advice"], "ok")
+                    with self.assertRaisesRegex(ValueError, "grant"):
+                        advisor.run(args)
+                    with patch.dict(os.environ, CLAUDE_CODE_SESSION_ID="new-coordinator"):
+                        advisor.hook(dict(event, session_id="new-coordinator"))
+                        self.assertEqual(advisor.run(args)["advice"], "ok")
+                    invoke.assert_called_once()

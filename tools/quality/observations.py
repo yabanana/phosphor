@@ -1,13 +1,16 @@
 """Reduce raw, independently captured observations. No operator-supplied verdict or aggregate."""
 import json
+from hashlib import sha256
 import math
 import operator
 from pathlib import Path
 import re
 import shutil
+import struct
 import tempfile
 
 import policy
+import snapshot
 from policy import require, text
 
 OPS = {"==": operator.eq, "<=": operator.le, ">=": operator.ge}
@@ -86,6 +89,37 @@ def local_file(manifest, value):
     return regular(manifest.parent / value)
 
 
+def pfm_header(stream):
+    magic = stream.readline(32).strip()
+    dims = stream.readline(80).split()
+    scale = float(stream.readline(40))
+    require(magic in (b"PF", b"Pf") and len(dims) == 2 and math.isfinite(scale) and scale != 0, "Invalid PFM header")
+    width, height = map(int, dims)
+    require(min(width, height) > 0, "Invalid PFM size")
+    return width, height, 3 if magic == b"PF" else 1, scale
+
+
+def pfm_pixels(left, right):
+    """Compare every float32 channel directly; never quantize linear captures to 8 bits."""
+    with left.open("rb") as a, right.open("rb") as b:
+        width, height, channels, scale = header = pfm_header(a)
+        require(header == pfm_header(b), "Different PFM size, channels, scale or endianness")
+        pixel = struct.Struct(("<" if scale < 0 else ">") + "f" * channels)
+        size = pixel.size * width * height
+        require(left.stat().st_size - a.tell() == right.stat().st_size - b.tell() == size,
+                "Truncated PFM or trailing samples")
+        different = 0
+        while size:
+            length = min(size, pixel.size * 16384)
+            x, y = a.read(length), b.read(length)
+            require(len(x) == len(y) == length, "Short PFM read")
+            for u, v in zip(pixel.iter_unpack(x), pixel.iter_unpack(y), strict=True):
+                require(all(map(math.isfinite, u + v)), "Nonfinite PFM sample")
+                different += u != v
+            size -= length
+        return different
+
+
 def compare_files(kind, record, manifest, used):
     require(isinstance(record, dict) and record.keys() == {"expected", "observed"}, "Expected a pair of files")
     left, right = (local_file(manifest, record[k]) for k in ("expected", "observed"))
@@ -94,6 +128,8 @@ def compare_files(kind, record, manifest, used):
     used.add(ident)
     if kind == "files":
         value = int(policy.digest(left) != policy.digest(right))
+    elif ".pfm" in (left.suffix.lower(), right.suffix.lower()):
+        value = pfm_pixels(left, right)
     else:
         from PIL import Image, ImageChops
         with Image.open(left) as a, Image.open(right) as b:
@@ -122,11 +158,61 @@ def sample(record, manifest, used, rule, case):
     output = log.read_text(errors="replace")
     exits = re.findall(r"^EXIT (\S+)$", output, re.M)
     require(exits in (["0"], ["1"]) and output.rstrip().endswith("EXIT " + exits[0])
-            and not re.search(r"(?im)^(?:TIMEOUT|CRASH|SIGNAL|BUILD FAILED|SKIPPED)\b", output),
+            and not re.search(r"(?im)^\s*(?:SIGNAL|SKIPPED)\b|\b(?:timeout|timed out|no end after|"
+                              r"crash(?:ed)?|SIG(?:SEGV|ABRT|KILL|BUS|ILL|TERM|FPE)|segmentation (?:fault|violation)|"
+                              r"fatal error|build failed|compilation failed|compilation terminated|"
+                              r"addresssanitizer|undefinedbehaviorsanitizer)\b|:\d+(?::\d+)?: error:", output),
             "Crash, timeout, build error or unknown mutant result")
     require((rule["assertions"][case] in output) == (exits[0] == "1"),
             "Only the expected assertion can kill a mutant")
     return int(exits[0] == "0"), {"trial": log}
+
+
+def source_paths(rule, doc, manifest):
+    for entry in doc["cases"].values():
+        if rule["kind"] in ("files", "pixels"):
+            require(isinstance(entry, dict) and entry.keys() == {"expected", "observed"}, "Expected a file pair")
+            yield local_file(manifest, entry["expected"]), True
+            entry = entry["observed"]
+        yield local_file(manifest, entry), False
+
+
+def producer_files(path):
+    return (path.with_name(path.name + ".status.json"), path.parent / "record.json",
+            path.parent / "log.txt.status.json")
+
+
+def check_producer(meta, sha, path, digest, mandatory):
+    record = raw(meta)
+    require(isinstance(record, dict) and record.get("commit") == sha, f"Wrong producer revision for {path}")
+    require(record.get("tracked_patch_sha256", sha256(b"").hexdigest()) == sha256(b"").hexdigest()
+            and not record.get("timed_out") and not record.get("signal") and not record.get("untracked_sources")
+            and record.get("passed", True) is True, f"Dirty or unsuccessful producer for {path}")
+    if "output_sha256" in record:
+        require(record["output_sha256"] == digest, f"Raw output does not match producer digest: {path}")
+    if mandatory or "binary_sha256" in record:
+        binary = record.get("binary_sha256")
+        require(isinstance(binary, str) and re.fullmatch(r"[a-f0-9]{64}", binary), f"Missing binary digest for {path}")
+        artifacts = record.get("artifacts", {})
+        require(isinstance(artifacts, dict) and binary in artifacts.values(), f"Unbound binary digest for {path}")
+
+
+def bind_inputs(result, paths, rule, doc, path, earliest, strict):
+    """References may predate the change. Every measured output belongs to the evaluated revision."""
+    for file, reference in source_paths(rule, doc, path):
+        digest = policy.digest(file)
+        result["inputs"][str(file)] = digest
+        if reference:
+            continue
+        stat = file.stat()
+        token = f"{stat.st_dev}:{stat.st_ino}:{stat.st_mtime_ns}"
+        require(stat.st_mtime_ns >= earliest and token not in paths, f"Stale or relabelled observation: {file}")
+        result["origins"].append(token)
+        producers = [p for p in producer_files(file) if p != file and (p.exists() or p.is_symlink())]
+        require(producers or not strict, f"Missing producer record for device evidence: {file}")
+        for meta in producers:
+            result["inputs"][str(meta)] = policy.digest(regular(meta))
+            check_producer(meta, doc["commit"], file, digest, strict)
 
 
 def reduce_side(rule, data, path, used, witness):
@@ -149,10 +235,12 @@ def reduce_side(rule, data, path, used, witness):
     return dict(result=aggregate, cases=values, hashes=hashes, command=data["command"])
 
 
-def measure(folder, rule, sha, args):
+def measure(folder, rule, sha, args, previous=(), device=False):
     schema(args.criterion, rule)
     paths = {"actual": args.actual.absolute(), "control": args.control.absolute()}
-    result = dict(commit=sha, criterion=args.criterion, status="incomplete", sides={}, outputs={})
+    result = dict(commit=sha, criterion=args.criterion, status="incomplete", sides={}, outputs={}, inputs={}, origins=[])
+    earliest = int(snapshot.git("show", "-s", "--format=%ct", sha)) * 1_000_000_000
+    earlier = {t for r in previous if r["commit"] != sha for t in r.get("origins", [])}
     used = set()
     for role, path in paths.items():
         # Commit identifies the candidate under evaluation on both sides, even for an older reference.
@@ -160,19 +248,23 @@ def measure(folder, rule, sha, args):
         try:
             digest = policy.digest(regular(path))
             doc = inventory(path, sha, args.criterion, role, rule)
+            bind_inputs(result, earlier, rule, doc, path, earliest, device)
             side = reduce_side(rule, doc, path, used, witness)
             require(policy.digest(path) == digest, "Manifest changed during reduction")
             result["sides"][role] = side
             saved = bundle(folder, {role: path, **witness})
             result["outputs"].update(saved)
             require(next(iter(saved.values())) == digest, "Manifest changed during archival")
-        except (ValueError, OSError, ImportError) as error:
+        except (ValueError, OSError, ImportError, OverflowError, struct.error) as error:
             result["reason"] = str(error)
             if witness and not result["outputs"]:
                 result["outputs"].update(bundle(folder, witness))
             if "actual" in result["sides"] and not OPS[rule["op"]](result["sides"]["actual"]["result"], rule["threshold"]):
                 result["status"] = "fail"
             return result
+    if not valid_inputs(result):
+        result["reason"] = "Source artifacts changed during measurement"
+        return result
     actual, control = (result["sides"][role]["result"] for role in paths)
     meets = OPS[rule["op"]]
     result.update(actual=actual, control=control, unit=rule["unit"])
@@ -196,8 +288,13 @@ def missing(row, sha, stage):
     return missing_ids
 
 
+def valid_inputs(record):
+    originals = record.get("inputs", {})
+    return bool(originals) and policy.valid(dict(status="pass", outputs=originals))
+
+
 def valid(record, spec):
-    if not record.get("outputs") or not policy.valid(record):
+    if not record.get("outputs") or not policy.valid(record) or not valid_inputs(record):
         return False
     compare = OPS[spec["op"]]
     for role in ("actual", "control"):

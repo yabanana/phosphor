@@ -8,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 
+import run_lease
+
 
 def add_arguments(parser):
     parser.add_argument("--file", type=Path, required=True, help="worktree Python module or C++ header")
@@ -59,7 +61,7 @@ def _snapshot(root, paths):
 
 def _process(command, folder, timeout):
     try:
-        return subprocess.run(command, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        return run_lease.run(command, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired as error:
         raise ValueError(f"{command[0]} timed out after {timeout} seconds") from error

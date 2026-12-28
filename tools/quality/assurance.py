@@ -116,15 +116,33 @@ def holds(row, head, ancestor, registry=()):
             stale = observations.missing(prior, prior["candidate"]["commit"], "ready")
             inherited.update(name for sha, name, detail in issues if name in fixes and fixes[name] not in stale
                              and ancestor(sha, prior["integrated"]) and resolved(prior["contract"], fixes[name], detail))
-    return [f"{name}: {reason}" for sha, name, reason in issues
-            if name not in inherited and (sha == head or ancestor(sha, head) and (name not in remedies or remedies[name] in unmet
-                                                       or not resolved(row["contract"], remedies[name], reason)))]
+    if not issues:
+        return []
+    tree = snapshot.git("rev-parse", "--verify", head + "^{tree}")
+    missing = []
+    for sha, name, reason in issues:
+        same = snapshot.git("rev-parse", "--verify", sha + "^{tree}") == tree
+        if same:
+            missing.append(f"{name}: same tree as the incident on {sha}: {reason}")
+        elif name not in inherited and ancestor(sha, head):
+            if name not in remedies or remedies[name] in unmet or not resolved(row["contract"], remedies[name], reason):
+                missing.append(f"{name}: {reason}")
+    return missing
 
 
 def merge_inputs(base, head):
     """Direct side parents. Each child is checked recursively at its own exact revision."""
     lines = snapshot.git("rev-list", "--first-parent", "--merges", "--parents", f"{base}..{head}").decode().splitlines()
     return {parent for line in lines for parent in line.split()[2:]}
+
+
+def member_revisions(other):
+    """Unsubmitted work is still a dependency, even before its first CLI invocation."""
+    tips = {r["commit"] for r in other["runs"]}
+    tips.update(other[k]["commit"] for k in ("first", "candidate") if k in other)
+    if Path(other["writer"]).is_dir():
+        tips.add(snapshot.git("-C", other["writer"], "rev-parse", "--verify", "HEAD").decode().strip())
+    return tips - {other["base"]}
 
 
 def members(row, head, registry, ancestor, validate):
@@ -145,14 +163,9 @@ def members(row, head, registry, ancestor, validate):
         key = other["ticket"]
         if key == row["ticket"] or key in declared or "closed" in other:
             continue
-        sha = other.get("candidate", {}).get("commit")
-        tips = {r["commit"] for r in other["runs"] if r["commit"] != other["base"]}
-        if sha:
-            tips.add(sha)
         if row["ticket"] in other["contract"].get("members", {}):
             continue
-        if any(ancestor(s, head) and not ancestor(s, base)
-               for s in tips):
+        if any(ancestor(s, head) and not ancestor(s, base) for s in member_revisions(other)):
             issues.append(f"missing member {key}")
     for parent in merge_inputs(base, head):
         if not ancestor(parent, base) and parent not in declared.values():

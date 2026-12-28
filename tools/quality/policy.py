@@ -5,9 +5,9 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 
 import integrations
+import run_lease
 import snapshot
 
 CPU = ("self-test", "ctest", *integrations.DOCTEST, *integrations.PROFILES)
@@ -174,7 +174,7 @@ def binary(args):
 def refresh(args):
     command = build_command(args)
     if command:
-        step = subprocess.run(command, capture_output=True, text=True, errors="replace")
+        step = run_lease.run(command, capture_output=True, text=True, errors="replace")
         require(not step.returncode, "Build refresh failed: " + (step.stdout + step.stderr)[-1000:])
     return command
 

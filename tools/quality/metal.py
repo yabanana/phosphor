@@ -5,7 +5,6 @@ import math
 import posixpath
 import re
 from collections import Counter
-from fnmatch import fnmatchcase
 
 
 def _clean(text):

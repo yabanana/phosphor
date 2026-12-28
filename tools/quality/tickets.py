@@ -3,6 +3,7 @@ import argparse
 import assurance
 from contextlib import contextmanager
 import fcntl
+from hashlib import sha256
 import json
 import os
 import observations
@@ -16,6 +17,7 @@ import uuid
 import integrations
 import phase
 import policy
+import run_lease
 from policy import require, text
 import snapshot
 
@@ -114,16 +116,8 @@ def locked(name, create=False):
         os.replace(out.name, path)
 
 
-@contextmanager
 def lease(ticket):
-    """The OS releases this lock on process death. A clock timeout is never proof of death."""
-    path = file_for(ticket).with_suffix(".running")
-    with path.open("a") as out:
-        try:
-            fcntl.flock(out, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise ValueError("Check still running. Leave its reservation intact.") from exc
-        yield
+    return run_lease.hold(file_for(ticket).with_suffix(".running"))
 
 
 def writer_here(row):
@@ -135,6 +129,16 @@ def driver():
     return snapshot.git("-C", str(path), "rev-parse", "HEAD").decode().strip()
 
 
+def driver_digest():
+    folder = Path(__file__).resolve().parent
+    inputs = [*sorted(folder.glob("*.py")), folder / "requirements.txt", assurance.HOLDS]
+    return sha256("".join(p.name + policy.digest(p) for p in inputs if p.is_file()).encode()).hexdigest()
+
+
+def same_driver(item):
+    return item.get("driver") == driver() and item.get("driver_digest") == driver_digest()
+
+
 def is_writer():
     flag = os.getenv("PHOSPHOR_NO_GPU_RUN", "").strip().lower()
     return (flag not in ("", "off", "0", "false", "no") or os.getenv("PHOSPHOR_ROLE", "").lower() == "writer"
@@ -142,10 +146,13 @@ def is_writer():
 
 
 def guard(args):
-    if args.command != "run" or not is_writer():
+    if args.command != "run":
         return
-    require(args.tool not in integrations.GPU, "A CPU writer cannot launch GPU recipes")
-    if args.tool in ("ctest", *integrations.DOCTEST):
+    if args.tool in integrations.GPU:
+        require(os.getenv("PHOSPHOR_ROLE") == "coordinator" and not is_writer()
+                and not os.getenv("CLAUDE_CODE_AGENT_ID"),
+                "A writer, reviewer or unassigned session cannot launch GPU recipes; coordinator required")
+    elif args.tool in ("ctest", *integrations.DOCTEST) and is_writer():
         import writer_guard
         writer_guard.verify(args.build_dir or Path("build/release"))
 
@@ -186,6 +193,7 @@ def execute_reserved(args, runner):
         slot = len(row["runs"])
         require(not any(r["status"] == "pending" for r in row["runs"]), "Another check is pending")
         proof = dict(commit=sha, check=policy.key(args), status="pending", pid=os.getpid(), driver=driver(),
+                     driver_digest=driver_digest(),
                      started=time.time(), attempt=uuid.uuid4().hex)
         reservation = proof.copy()
         row["runs"].append(proof)
@@ -196,7 +204,8 @@ def execute_reserved(args, runner):
         guard(args)
         inputs = policy.binary(args)
         result = runner(args)
-        require(clean(".") == sha and policy.binary(args) == inputs, "Source or executable changed during check")
+        require(clean(".") == sha and policy.binary(args) == inputs and same_driver(reservation),
+                "Source, analyzer or executable changed during check")
         proof = dict(reservation, **policy.receipt(args, result, sha, inputs), refresh=command)
     except (OSError, ValueError, ImportError) as error:
         proof.update(status="incomplete", reason=str(error))
@@ -262,7 +271,7 @@ def measurements(scan, row, sha, final):
     formal = any(p.endswith(("/source_proofs.py", "/proofs.py", "/formal.py", "/unsigned_expr.py")) for p in paths)
     report = scan(argparse.Namespace(command=mode, base=row["base"], head=sha, min_tokens=100, limit=10, formal=formal))
     require(report["status"] == "pass", f"Static {mode} {report['status']}. Inspect quality {mode} with the same base and head.")
-    return dict(commit=sha, driver=driver(), paths=paths, report=report, builds=writer_builds())
+    return dict(commit=sha, driver=driver(), driver_digest=driver_digest(), paths=paths, report=report, builds=writer_builds())
 
 
 def writer_builds(folder="."):
@@ -289,7 +298,8 @@ def ready(row, args, sha, scan):
         require(args.ack == row["brief"]["sha256"], "Acknowledge the upgraded brief with --ack")
     require("first" in row and ancestor(row["first"]["commit"], sha), "Missing first green in candidate history")
     require(text(args.note), "Explain the final comparison")
-    require(row.get("candidate", {}).get("commit") != sha, "Candidate already submitted")
+    previous = row.get("candidate", {})
+    require(previous.get("commit") != sha or not same_driver(previous), "Candidate already submitted")
     missing = missing_runs(row, sha, policy.tasks(row["contract"]))
     missing += observations.missing(row, sha, "ready") + assurance.holds(row, sha, ancestor, all_records())
     require(not missing, f"Missing checks on candidate: {missing}")
@@ -331,6 +341,17 @@ def missing_evidence(row):
     return missing
 
 
+def initial_stage(row):
+    if row.get("incidents"):
+        try:
+            holds = assurance.holds(row, origin(row), ancestor)
+        except (OSError, ValueError) as error:
+            return "BLOCKED", [str(error)]
+        if holds:
+            return "BLOCKED", holds
+    return ("IMPLEMENTED", ["ready"]) if "first" in row else ("PLANNED", ["checkpoint"])
+
+
 def progress(row, trail=(), registry=None):
     """Recompute all outstanding checks. An integrated tree no longer depends on a live writer."""
     if "closed" in row:
@@ -344,20 +365,19 @@ def progress(row, trail=(), registry=None):
     if pending:
         return "PENDING", pending
     if "candidate" not in row:
-        if row.get("incidents"):
-            try:
-                holds = assurance.holds(row, origin(row), ancestor)
-            except (OSError, ValueError) as error:
-                return "BLOCKED", [str(error)]
-            if holds:
-                return "BLOCKED", holds
-        return ("IMPLEMENTED", ["ready"]) if "first" in row else ("PLANNED", ["checkpoint"])
-    sha = row["candidate"]["commit"]
+        return initial_stage(row)
     if registry is None:
         registry = {r["ticket"]: r for r in all_records()}
+    return candidate_stage(row, trail, registry)
+
+
+def candidate_stage(row, trail, registry):
+    sha = row["candidate"]["commit"]
     holds = assurance.holds(row, row.get("integrated", sha), ancestor, registry.values())
     if holds:
         return "BLOCKED", holds
+    if row.get("protocol") == 2 and not same_driver(row["candidate"]):
+        return "BLOCKED", ["Analyzer revision or content changed; repeat ready and both reviews"]
     missing = missing_evidence(row)
     if "integrated" in row:
         gpu = row["contract"].get("gpu", [])
@@ -570,7 +590,9 @@ def measure(row, args):
             row.setdefault("previous_reviews", []).extend(row["reviews"].values())
             row["reviews"] = {}
             row.pop("cleared", None)
-    record = observations.measure(archive(row), spec, args.head, args)
+    device = bool(row["contract"].get("gpu")) and (spec["stage"] == "close" or spec["kind"] in ("pixels", "files"))
+    record = observations.measure(archive(row), spec, args.head, args,
+                                  (m for r in all_records() for m in r.get("measurements", [])), device)
     record["driver"] = driver()
     row.setdefault("measurements", []).append(record)
     if record["status"] == "fail":

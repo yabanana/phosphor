@@ -1,6 +1,6 @@
 # Orchestrazione di Phosphor
 
-Una sola chat Claude coordina il lavoro. Alla sostituzione l’orchestratore precedente rimane fermo. Nessuna delega può estendere il mandato. Se la sessione è in pausa prepara soltanto la ripresa. Non lanciare controlli, build, renderer, wave, consulti o pubblicazioni senza il relativo mandato.
+La chat principale di Claude Code a cui il proprietario affida il lavoro coordina la fase corrente. Vale per refactoring e nuovi sviluppi. Nessun ID permanente da modificare cambiando chat. Lavora con un coordinatore alla volta. Un cambio di chat non estende le autorizzazioni e non riattiva un lavoro sospeso.
 
 ## Quando chiedere un secondo parere
 
@@ -38,12 +38,12 @@ Scrivi nel worktree di coordinamento un file locale `.cache/quality/questions/ph
 ./phosphor quality consult --request .cache/quality/questions/phase-next.json --execute
 ```
 
-La seconda riga va inviata come singolo comando Bash esatto senza concatenazioni o alias. Il piano non invia nulla. Il relativo hook `PreToolUse` verifica la sessione e l’assenza di identità da subagente, crea un permesso a consumo singolo valido due minuti e lascia invariati i controlli di Claude. La CLI richiede anche il ruolo `coordinator`, lo stesso worktree e la stessa richiesta. Le domande identiche nella sessione riusano la risposta. Il processo Codex è effimero, con sandbox di sola lettura, memoria e ricerca web disattivate. Il risultato locale è sotto `phosphor-quality/advice` nel Git comune. Il coordinatore confronta il parere col codice e registra nel ticket decisione, motivazione e lacune. Il meccanismo evita deleghe accidentali, non costituisce isolamento tra processi dello stesso utente.
+La seconda riga va inviata come singolo comando Bash esatto senza concatenazioni o alias. Da un altro checkout di Phosphor sostituisci `./phosphor` con il percorso assoluto del launcher nel checkout degli strumenti. Lascia relativo il percorso del file della richiesta, che risiede lì. In una chat principale il ruolo è implicito per il solo consulto. Per eseguire prove GPU autorizzate rimane necessario `PHOSPHOR_ROLE=coordinator`. La CLI verifica il repository, il permesso monouso dell’hook, la sessione e il contenuto della richiesta. Il permesso scade dopo due minuti. Ogni sessione deve ottenere il proprio. Un solo consulto alla volta. Identici file, SHA, quesito e profilo possono riusare la risposta in una chat successiva. Codex opera in sola lettura senza subagenti, plugin, app, memorie o ricerca web. La risposta locale resta in `phosphor-quality/advice` nel Git comune. Il coordinatore riscontra il parere sul codice. Questo è un vincolo operativo fra agenti dello stesso utente, non un isolamento del sistema operativo.
 
 ## Avvicendamento
 
 1. Conferma la pausa della chat precedente, l’handoff più recente e l’assenza di nuovi proprietari sugli stessi file. Identifica separatamente integrazione, preparazione e revisioni dei writer. Riprendi da SHA e prove conservate. Non importare la conversazione precedente.
-2. Usa la sessione di coordinamento designata. Il suo hook e il legame con la directory sono locali. In caso di nuova sostituzione serve una nuova designazione esplicita. Una sessione priva dell’hook non ha accesso al consulto. Non impostare variabili di sessione a mano per imitarlo.
+2. Apri o continua una chat principale del progetto. `SessionStart` comunica il percorso degli strumenti. `PreToolUse` abilita il consulto per questa richiesta. Se manca l’hook o è una sessione delegata, non aggirare il blocco e non simulare la sessione.
 3. Prima di ogni workflow complesso fai un consulto mirato se autorizzato. Dividi per percorsi osservabili e file disgiunti, prevedi al massimo tre corsie nel mandato attuale. Il coordinatore tiene il registro, gestisce le risorse e verifica il risultato composto. Includi nel brief di ogni agente `PHOSPHOR_ROLE=writer` oppure `reviewer`, regole GPU, divieto di invocare Codex e condizione di stop.
 4. Applica [il protocollo del ticket](controlli.md). Una segnalazione avversa successiva alla review prevale sul verde. Una deroga esplicita vale per il difetto indicato. Se il vecchio consenso presupponeva prove riuscite e ne fallisce una diversa, la condizione è venuta meno.
 5. Concludi una fase distinguendo cosa è implementato, revisionato, integrato e accettato. Conserva l’evidenza sufficiente a ripartire dopo la compattazione. Non rimuovere vecchi worktree, registri o catture durante un passaggio di consegne.

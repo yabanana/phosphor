@@ -144,28 +144,20 @@ def scan(args):
 
 
 def dispatch(args):
-    if args.command == "consult":
-        import advisor
-        return advisor.run(args)
+    import advisor
+    import identity
+    import writer_guard
+    import equivalence
     if args.command in tickets.COMMANDS or args.command == "review" and args.ticket:
         return tickets.run(args, scan)
     if args.command == "review" and any((args.reviewer, args.axis, args.verdict, args.note)):
         raise ValueError("A review verdict needs --ticket")
-    if args.command == "identity":
-        import identity
-        return identity.run(args)
-    if args.command == "writer":
-        import writer_guard
-        return writer_guard.run(args)
     if args.command in STATIC:
         return scan(args)
-    if args.command == "prove":
-        return formal.prove(args)
-    if args.command == "states":
-        return formal.states(args)
-    if args.command == "equivalence":
-        import equivalence
-        return equivalence.run(args)
+    handlers = {"consult": advisor.run, "identity": identity.run, "writer": writer_guard.run,
+                "prove": formal.prove, "states": formal.states, "equivalence": equivalence.run}
+    if args.command in handlers:
+        return handlers[args.command](args)
     if args.command == "mutation":
         import mutation
         return tickets.execute(args, mutation.run)

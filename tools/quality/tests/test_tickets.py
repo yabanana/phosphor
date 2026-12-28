@@ -347,6 +347,60 @@ class Tickets(unittest.TestCase):
         self.assertEqual(self.q(*args, **kwargs)["runs"][-1]["status"], "incomplete")
         self.q("checkpoint", "--ack", self.ack, "--witness", "no evidence", status=2)
 
+    def test_incident_follows_identical_tree_even_after_abandonment(self):
+        self.ready()
+        original = self.head
+        self.write(".git/mismatch", "bad frame")
+        self.q("incident", "--head", original, "--reason", "same code", "--artifact", ".git/mismatch", status=1)
+        self.q("close", "--abandon", "--handoff", "new ticket", "--residual", "bad frame")
+        self.git("checkout", "-qb", "replayed", self.base)
+        self.id = "t2"
+        self.start()
+        self.git("cherry-pick", "-n", original)
+        self.git("commit", "-qm", "identical under a new name")
+        self.head = self.git("rev-parse", "HEAD")
+        self.assertNotEqual(original, self.head)
+        self.assertEqual(self.git("diff", "--stat", original, self.head), "")
+        self.checkpoint()
+        self.assertIn("same tree", self.q("ready", "--note", "try again", status=2)["reason"])
+
+    def test_open_unmeasured_member_cannot_be_hidden_by_fast_forward(self):
+        self.start()
+        self.change()
+        self.coordinator()
+        self.id = "parent"
+        old = self.slot
+        self.slot = self.coord
+        try:
+            (old / ".git" / "contract-wave").write_text(json.dumps(self.spec))
+            rep = self.q("start", "--contract", str(old / ".git" / "contract-wave"))
+            self.ack = rep["brief"]["sha256"]
+            self.git("merge", "--ff-only", self.head)
+            self.change("((1))")
+            self.checkpoint()
+            self.q("ready", "--note", "unmeasured member")
+            self.approve()
+            self.assertIn("missing member t1", self.q("audit", status=2)["missing"])
+        finally:
+            self.slot = old
+
+    def test_driver_or_raw_input_changes_invalidate_preflight(self):
+        self.ready()
+        self.approve()
+        self.coordinator()
+        self.gate(cwd=self.coord)
+        ledger = self.slot / ".git/phosphor-quality/v1/t1.json"
+        row = json.loads(ledger.read_text())
+        row["candidate"]["driver"] = "0" * 40
+        ledger.write_text(json.dumps(row))
+        self.assertIn("Analyzer revision", self.gate(cwd=self.coord, status=2)["reason"])
+
+    def test_device_run_needs_explicit_coordinator(self):
+        for role in ("", "writer", "reviewer", "advisor"):
+            result = self.q("run", "visual", "--execute", env=dict(PHOSPHOR_ROLE=role), ticket=False, status=2)
+            self.assertIn("coordinator required", result["reason"])
+        self.assertFalse((self.slot / ".cache/quality").exists())
+
     def test_missing_merge_ticket_blocks_preflight(self):
         self.start()
         self.change()

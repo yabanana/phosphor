@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 import snapshot
+import run_lease
 import equivalence
 
 LLVM = ("clangd", "clang-tidy", "clang-query", "clang-include-cleaner", "clang-format",
@@ -351,7 +352,7 @@ def run(args):
             env.update(PYTHONPATH=str(HERE), PYTHONDONTWRITEBYTECODE="1",
                        HYPOTHESIS_STORAGE_DIRECTORY=str(out / "hypothesis"))
         with log.open("wb") as stream:
-            process = subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT, env=env)
+            process = run_lease.run(command, stdout=stream, stderr=subprocess.STDOUT, env=env)
         output = log.read_text(errors="replace")
         entry.update(exit=process.returncode, log_path=str(log), log=output[-4000:])
         try:

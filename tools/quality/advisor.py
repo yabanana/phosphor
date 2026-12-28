@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -22,8 +23,9 @@ ROUTES = {
     "independent-derivation": ("gpt-6.2-sol", "xhigh"),
 }
 ROOT = Path(__file__).resolve().parents[2]
-CALL = re.compile(r"\./phosphor quality consult --request (\.cache/quality/questions/[\w-]+\.json) --execute")
-DIRECT = re.compile(r"(?<![\w.-])codex(?:\s|$|[;'\"|&])|codex-companion\.mjs|codex:|mcp__codex", re.I)
+REQUEST = re.compile(r"\.cache/quality/questions/[\w-]+\.json")
+DIRECT = re.compile(r"(?<![\w.-])codex(?:@[\w.-]+)?(?=\s|$|[)`;'\"|&])|codex-companion\.mjs|"
+                    r"codex:|mcp__codex|(?:run[_-])?advisor\.py\b", re.I)
 
 
 def add_arguments(parser):
@@ -37,13 +39,26 @@ def repository():
     return Path(result.stdout.strip()) / "phosphor-quality" / "advice"
 
 
-def session():
-    session_id = os.getenv("CLAUDE_CODE_SESSION_ID", "")
-    config = json.loads((repository() / "coordinator.json").read_text())
-    if (not session_id or os.getenv("CLAUDE_CODE_AGENT_ID")
-            or config != {"session": session_id, "root": str(ROOT)}):
-        raise ValueError("This is not the active Phosphor coordinator session")
-    return session_id
+def session(cwd=None):
+    """Authority is project-local; the one-use permit is bound to the calling session."""
+    sid = os.getenv("CLAUDE_CODE_SESSION_ID", "")
+    if not sid or os.getenv("CLAUDE_CODE_AGENT_ID") or os.getenv("PHOSPHOR_ROLE", "").lower() not in ("", "coordinator"):
+        raise ValueError("A top-level Claude coordinator is required")
+    store = repository()
+    config = json.loads((store / "coordinator.json").read_text())
+    if config.get("mode") != "project" or config.get("root") != str(ROOT):
+        raise ValueError("Use the configured Phosphor tools checkout")
+    if cwd is not None and cwd != ROOT:
+        identity = subprocess.run(["git", "-C", str(cwd), "rev-parse", "--path-format=absolute",
+                                   "--git-common-dir", "--show-toplevel"], capture_output=True, text=True, check=True)
+        common, tree = identity.stdout.splitlines()
+        if Path(common) != store.parents[1]:
+            raise ValueError("The calling session belongs to another repository")
+        for path in (store.parent / "v1").glob("*.json"):
+            record = json.loads(path.read_text())
+            if "closed" not in record and record["writer"] == tree:
+                raise ValueError("A writer checkout cannot consult Codex")
+    return sid
 
 
 def key(session_id, path):
@@ -51,7 +66,7 @@ def key(session_id, path):
 
 
 def request_path(name):
-    if not CALL.fullmatch(f"./phosphor quality consult --request {name} --execute"):
+    if not REQUEST.fullmatch(str(name)):
         raise ValueError("Use a named JSON file in .cache/quality/questions/")
     path = ROOT / name
     if not path.is_file() or path.resolve() != path or path.stat().st_size > 16384:
@@ -61,26 +76,68 @@ def request_path(name):
 
 def allow_once(event, name):
     """A PreToolUse hook may grant exactly one use of this request for the top-level session."""
-    if event.get("agent_id") or event.get("agent_type") or Path(event["cwd"]).resolve() != ROOT:
+    if event.get("agent_id") or event.get("agent_type"):
         raise ValueError("Only the top-level coordinator in its own worktree may consult Codex")
-    sid = session()
+    sid = session(Path(event["cwd"]).resolve())
     if event.get("session_id") != sid:
         raise ValueError("Session changed")
     path = request_path(name)
     grant = repository() / (key(sid, path) + ".grant")
-    grant.write_text(str(time.time()), encoding="ascii")
+    with tempfile.NamedTemporaryFile(mode="w", dir=grant.parent, delete=False) as fresh:
+        fresh.write(str(time.time()))
+    os.replace(fresh.name, grant)
+
+
+def direct_call(command):
+    # Ordinary source searches may contain the term "codex". Do not mistake them for an invocation.
+    simple = not re.search(r"[;|&$`\n<>]", command)
+    if simple and re.match(r"^(?:rg|grep|cat|git (?:log|show|diff|grep))\s", command):
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        words = []
+    expanded = " ".join(words)
+    for word in words:
+        if re.fullmatch(r"[a-zA-Z_]\w*=\w+;?", word):
+            var, value = word.rstrip(";").split("=", 1)
+            expanded = expanded.replace("$" + "{" + var + "}", value)
+    return bool(DIRECT.search(command) or DIRECT.search(expanded)
+                or re.search(r"\bquality\s+consult\b.*--execute", command, re.S))
+
+
+def shell_hook(event, tool, command):
+    if (event.get("agent_id") or event.get("agent_type")) and re.search(r"\bPHOSPHOR_ROLE=.?coordinator\b", command):
+        raise ValueError("A delegated agent cannot assume the coordinator role")
+    match = re.fullmatch(r"(\./phosphor|" + re.escape(str(ROOT / "phosphor")) +
+                         r") quality consult --request (" + REQUEST.pattern + r") --execute", command)
+    if match and tool == "Bash":
+        if match[1] == "./phosphor" and Path(event["cwd"]).resolve() != ROOT:
+            raise ValueError("Use the absolute path to the coordinator's phosphor launcher")
+        allow_once(event, match[2])
+        return
+    if direct_call(command):
+        raise ValueError("Route Codex requests through the coordinator's quality consult command")
 
 
 def hook(event):
+    if event.get("hook_event_name") == "SessionStart":
+        if not event.get("agent_id") and not event.get("agent_type"):
+            message = (f"Phosphor: coordination rules are in {ROOT}/runbooks/orchestrazione.md. "
+                       f"Only the top-level coordinator may use {ROOT}/phosphor quality consult. "
+                       "No relay through workers. Follow the user's current scope and any pause.")
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": message}}))
+        return
     tool, data = event.get("tool_name", ""), event.get("tool_input", {})
     if tool in ("Bash", "PowerShell"):
-        command = data.get("command", "").strip()
-        match = CALL.fullmatch(command)
-        if match and tool == "Bash":
-            allow_once(event, match[1])
-            return
-        if DIRECT.search(command) or re.search(r"\bquality\s+consult\b.*--execute", command, re.S):
-            raise ValueError("Route Codex requests through the coordinator's quality consult command")
+        return shell_hook(event, tool, data.get("command", "").strip())
+    if tool in ("Agent", "Task", "Workflow", "REPL", "Python", "NotebookEdit"):
+        for field in ("prompt", "script", "code", "command", "new_source", "input"):
+            body = str(data.get(field, ""))
+            if (re.search(r"\bcodex\s+(?:exec|review|resume|app-server|mcp|e)\b|codex:|codex-companion\.mjs"
+                          r"|quality\s+consult\b.*--execute|@openai/codex", body, re.I | re.S)
+                    or field != "prompt" and direct_call(body)):
+                raise ValueError("Do not delegate Codex access or use a workflow as a relay")
     if tool.lower().startswith("mcp__codex") or any("codex" in str(data.get(field, "")).lower()
             for field in ("skill", "subagent_type", "agent_type")):
         raise ValueError("No direct plugin or agent relay to Codex in this session")
@@ -115,6 +172,7 @@ def invoke(req, model, effort, folder):
         "For planning include ownership, dependencies, parallelism and stop conditions. Maximum 600 words.\n"
         + json.dumps(req, ensure_ascii=False))
     command = ["codex", "exec", "--ephemeral", "--ignore-user-config", "--no-read-memories", "--no-subagents",
+               "--disable", "apps", "--disable", "plugins", "--disable", "multi_agent_v2",
                "--web-search", "disabled", "--sandbox", "read-only", "--model", model, "--effort", effort,
                "--output-last-message", str(folder / "answer.md"), "-"]
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE_", "PHOSPHOR_"))}
@@ -138,20 +196,24 @@ def run(args):
                   metrics=dict(task=req["task"], model=model, effort=effort))
     if not args.execute:
         return result
-    tickets.coordinator()
+    policy.require(not tickets.is_writer() and os.getenv("PHOSPHOR_ROLE", "").lower() in ("", "coordinator"),
+                   "No worker or reviewer access")
     policy.require(Path.cwd() == ROOT, "Wrong coordinator worktree")
     sid = session()
     digest = key(sid, path)
     root = repository()
     grant = root / (digest + ".grant")
     with (root / "lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError("Another Phosphor consultation is running. Wait for its result.") from exc
         policy.require(grant.is_file() and not grant.is_symlink(), "Missing top-level PreToolUse grant")
         issued = float(grant.read_text())
         grant.unlink()
         policy.require(0 <= time.time() - issued <= 120 and (path, req) == validate(args), "Grant expired or input changed")
-        canonical = json.dumps(req, sort_keys=True, ensure_ascii=False).encode()
-        folder = root / hashlib.sha256(sid.encode() + b"\0" + canonical).hexdigest()
+        canonical = json.dumps([model, effort, req], sort_keys=True, ensure_ascii=False).encode()
+        folder = root / hashlib.sha256(canonical).hexdigest()
         if not (folder / "complete").is_file():
             folder.mkdir(mode=0o700, exist_ok=True)
             attempt = Path(tempfile.mkdtemp(prefix="request-", dir=folder))

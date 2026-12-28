@@ -2,7 +2,8 @@
 
 @AGENTS.md
 
-Only the designated top-level Claude coordinator may [consult Codex](runbooks/orchestrazione.md).
+The user's current top-level Claude chat coordinates the active task, one at a time.
+Only that coordinator may [consult Codex](runbooks/orchestrazione.md).
 Writers, reviewers, workflow agents and Codex itself must never relay a request.
 Pass the question to the coordinator. A pause applies to all lanes until explicitly lifted.
 

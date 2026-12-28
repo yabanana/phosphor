@@ -73,6 +73,10 @@ Quando la base contiene una scheda `json plan-ticket` di `.scratch/refactoring/t
 
 ## Misure riproducibili
 
+I risultati grezzi della candidata e del controllo devono essere prodotti per lo SHA indicato. I riferimenti di confronto possono essere precedenti. Conserva gli originali dopo la misura. La CLI ne ricontrolla le impronte e rifiuta output anteriori al commit, riutilizzi dello stesso file per un altro SHA e metadati in conflitto. Per immagini, file e prove finali su dispositivo allega accanto all’output `record.json`, `log.txt.status.json` o `<nome>.status.json` del produttore con `commit`, `binary_sha256` e `artifacts`. Mantieni l’impronta dell’output in `output_sha256` quando disponibile. Le date del filesystem da sole non provano la provenienza.
+
+`pixels` confronta anche PFM lineari mono e RGB con dimensioni, scala e ordine dei byte uguali, direttamente sui campioni float32 finiti. Ogni pixel diverso conta una volta. Per le prove non confrontabili o incomplete non sostituire i canali lineari con una conversione a 8 bit.
+
 Nei nuovi ticket `measure` sostituisce le coppie numeriche inserite a mano. Definisci in `criteria` una regola per ogni test e gate, con la lista completa degli ID attesi. `stage` vale `ready` per una condizione della candidata, `close` per una prova sul commit integrato. Per le misure essenziali di una wave che devono precedere l’integrazione scegli `ready`. Esempio del contenuto di `criteria`.
 
 ```json
@@ -124,6 +128,8 @@ Le copie locali si trovano sotto `phosphor-quality/v1/artifacts` nella directory
 Il file `.scratch/refactoring/evidence/holds.json` conserva anche le smentite note alla pausa del 25 dicembre per `lighting-3` e `wave15`. La matrice dei materiali è fissata dai nomi della prima colonna del file `matrix-final/rt.tsv` indicato nell’handoff, ordinati e separati da LF senza terminatore. Un nuovo SHA da solo non sana un incidente.
 
 ## Recupero e migrazione
+
+Il lock passa al processo figlio e la CLI controlla il suo gruppo prima di consentire un recupero. Non viene inviato alcun segnale di arresto. Se cambia la revisione o il contenuto dell’analizzatore dopo `ready`, ripeti la candidatura e i due giudizi con lo stesso checkout degli strumenti. La segnalazione su un albero Git resta valida anche se il contenuto viene ricommittato sotto un altro SHA. Nel preflight della wave contano anche le corsie aperte con commit ma ancora senza prove registrate.
 
 Per un controllo fermo consulta `audit`, verifica processi, eventuali figli e log senza interrompere un’altra corsia. Dal checkout separato del coordinatore, con `PHOSPHOR_ROLE=coordinator`, usa `q recover --ticket "$id" --head "$sha" --check 'graph=*' --reason "$why"`. Il lock del processo blocca la procedura finché il titolare è vivo. Per le vecchie prenotazioni prive del lock serve anche `--legacy-confirm-stopped` dopo verifica esplicita. Il tentativo originale resta documentato. È necessario eseguire di nuovo il controllo.
 
