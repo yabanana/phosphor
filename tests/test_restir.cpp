@@ -53,6 +53,7 @@ GPUDISurface receiver() {
     return s;
 }
 constexpr float kFloor = 1e-6f;
+constexpr u32   kEpoch = 7; // not 0, so that a reservoir that does not get the epoch of its frame is not reused
 float targetOf(const GPUSampledLight& light) {
     return diTarget(receiver(), diSampleLight(light, float2(0.5f), float3(0)), kFloor, {});
 }
@@ -76,6 +77,7 @@ u32 errors(const GPUDIReservoir& r) { return r.pad[0]; }
 // One reservoir of `count` equal proposals of the lamp `id`, finalised.
 GPUDIReservoir proposals(u32 id, float target, float weight, u32 count) {
     GPUDIReservoir r{};
+    r.historyEpoch = kEpoch;
     diStream(r, proposal(id, target), weight * float(count), count, 0);
     diFinalize(r);
     return r;
@@ -93,7 +95,7 @@ struct Image {
 
     Image(uint width, uint height, std::vector<GPUSampledLight> set) : lights(std::move(set)) {
         const uint count = width * height;
-        p.width = width; p.height = height; p.lightCount = uint(lights.size());
+        p.width = width; p.height = height; p.lightCount = uint(lights.size()); p.historyEpoch = kEpoch;
         p.candidateCount = 4; p.spatialCount = 4; p.spatialRadius = 2; p.maxHistoryM = 64;
         p.flags = DI_ENABLE_TEMPORAL | DI_ENABLE_SPATIAL | DI_USE_STBN;
         p.stbnWidth = p.stbnHeight = p.stbnFrames = p.stbnDimensions = 1;
@@ -230,6 +232,7 @@ TEST_CASE("F11 history rejects deleted lights, other epochs and mismatched geome
     CHECK(merged([](Image& i) { i.surfaces[0].position[0] = kNaN; }) == 4);
     // A black history is counted. One that also has an error is not black, and neither is one whose weight overflowed.
     CHECK(merged([](Image& i) { i.history[0] = proposals(~0u, 0, 0, 16); }) == 20);
+    CHECK(merged([](Image& i) { i.history[0] = proposals(~0u, 0, 0, 16); --i.history[0].historyEpoch; }) == 4);
     CHECK(merged([](Image& i) { i.history[0] = proposals(~0u, 0, 0, 16); i.history[0].pad[0] = DI_ERROR_ALIAS; }) == 4);
     CHECK(merged([](Image& i) { i.history[0] = proposals(0, 1e-10f, 1e29f, 16); }) == 4);
 
@@ -294,6 +297,7 @@ TEST_CASE("F11 valid empty proposal histories preserve Bernoulli mean and detect
 
 TEST_CASE("F11 poisoned empty history is not a counted zero proposal") {
     GPUDIReservoir r{};
+    r.historyEpoch = kEpoch;
     diStream(r, {}, 0, 1, 0);
     r.target = kNaN;
     diFinalize(r);
@@ -405,6 +409,7 @@ TEST_CASE("rf.24.m_cap_bounds_old_mass") {
     double survival = 1;
     for (u32 frame = 0; frame < frames; ++frame) {
         GPUDIReservoir r{};
+        r.historyEpoch = kEpoch;
         diStream(r, proposal(0, target), target * fresh, fresh, 0);
         const double freshWeight = r.weightSum;
         diMerge(r, image.history[0], receiver(), image.lights[1], image.p, 0, nullptr, nullptr, nullptr, {});
