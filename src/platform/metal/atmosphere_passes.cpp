@@ -250,7 +250,7 @@ struct AtmospherePasses::Impl {
         atmosphereParams.parameterRevision=physicsRevision;
         atmosphereParams.skyRevision=view.skyRevision;
         GPUAtmosphereParams expected=atmosphereParams; // what the diagnostic computes its references from
-        graphInputs.diagnosticSelected=diagnostics&&(f.index+1)%options.debugLighting==0;
+        graphInputs.diagnosticSelected=diagnostics&&diagnostics->examines(f.index);
         bool diagnosticArmed=false;
         const u32 fault=graphInputs.diagnosticSelected?diagnostics->corruption():0u;
         if(fault==VOLUME_CORRUPT_UNITS){
@@ -373,9 +373,9 @@ struct AtmospherePasses::Impl {
             cloudAddress=lighting::upload(c,cloudParams);
         }
         if(diagnostics){
-            diagnostics->prepare(f.slot,f.index,f.view,expected,atmosphereParams,fogParams,diagnosticArmed);
-            diagnostics->temporalState(celestial,options.atmoFreezeClock,(fogParams.flags&VOLUME_HISTORY_VALID)!=0,
-                                       (cloudParams.flags&VOLUME_HISTORY_VALID)!=0);
+            diagnostics->prepare(f.slot,f.index,f.view,expected,atmosphereParams,fogParams,diagnosticArmed,
+                                 {celestial,options.atmoFreezeClock,(fogParams.flags&VOLUME_HISTORY_VALID)!=0,
+                                  (cloudParams.flags&VOLUME_HISTORY_VALID)!=0});
         }
         if(graphInputs!=lastInputs)++graphVersion;
         if(f.index==0)LOG_INFO("F14 SI: atmosphere=%u fog=%u range=%.1fm shadow=%s locals=%u GI=%u clouds=%u full-reference=%u physical-HDR=RGBA32Float",

@@ -18,8 +18,10 @@ class VolumeDiagnostics {
     };
     VolumeDiagnostics(MetalContext&,PipelineCache&,Config);
     ~VolumeDiagnostics();
-    bool prepare(u32 slot,u64 frame,u32 view,const GPUAtmosphereParams& expected,const GPUAtmosphereParams& submitted,const GPUFogParams& fog,bool armed);
-    void temporalState(const DayNightState&,bool clockFrozen,bool fogHistoryEligible,bool cloudHistoryEligible);
+    // What the record says of the time of its frame.
+    struct Temporal {DayNightState clock{};bool clockFrozen=false,fogHistoryEligible=false,cloudHistoryEligible=false;};
+    [[nodiscard]] bool examines(u64 frame)const;
+    void prepare(u32 slot,u64 frame,u32 view,const GPUAtmosphereParams& expected,const GPUAtmosphereParams& submitted,const GPUFogParams& fog,bool armed,const Temporal&);
     void beginGraph(rg::RenderGraph&);
     void stamp(rg::RenderGraph&,rg::TextureRef actualProducerOutput,u32 kind);
     void homogeneous(rg::PassContext&,MTL::Buffer* cells,MTL::GPUAddress fogParams);

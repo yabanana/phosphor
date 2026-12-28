@@ -406,6 +406,9 @@ TEST_CASE("a fault of the atmosphere is in what the examined frame is given, and
         nlohmann::json report;
         std::ifstream(directory / "frame-000003-view-0.json") >> report;
         CHECK(report["corruption_armed"] == true);
+        // The sun has moved, which the fog does not outlive and the clouds do.
+        CHECK((report["history_eligible"]["fog"] == false && report["history_eligible"]["clouds"] == true));
+        CHECK((report["clock"]["frozen_base"] == false && report["clock"]["seconds"] == 1));
         // The diagnostic expects the tables that the frame asks for, the stale ones included.
         CHECK(report["settings"]["expected_physics_revision"] == report["parameter_blocks"]["submitted_atmosphere"][86]);
         const auto words = [&](const char* block) { return report["parameter_blocks"][block].get<std::array<u32, sizeof(GPUAtmosphereParams) / 4>>(); };
