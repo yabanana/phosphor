@@ -113,6 +113,26 @@ TEST_CASE("render graph: diamond keeps declaration order and exact dependencies"
     CHECK(hasDep(c, 2, 3, z.resource, DepKind::RAW));
 }
 
+TEST_CASE("render graph: a dependency found twice is listed once") {
+    RenderGraph g;
+    BufferRef x, y;
+    addCompute(g, "P0", [&](PassBuilder& p) {
+        x = writeBuf(p, p.createBuffer("x", kBuf));
+        y = writeBuf(p, p.createBuffer("y", kBuf));
+    });
+    addCompute(g, "P1", [&](PassBuilder& p) {
+        readBuf(p, x);
+        readBuf(p, y);
+        p.read(x, Usage::IndirectArgs, StageDispatch); // x again, after y
+        p.setSideEffect();
+    });
+    const CompiledGraph c = compileOrder(g);
+    REQUIRE(c.ok);
+    CHECK(c.dependencies.size() == 2);
+    CHECK(hasDep(c, 0, 1, x.resource, DepKind::RAW));
+    CHECK(hasDep(c, 0, 1, y.resource, DepKind::RAW));
+}
+
 TEST_CASE("render graph: WAR orders the overwrite after earlier readers, not the reverse") {
     RenderGraph g;
     BufferRef a1, a2;
