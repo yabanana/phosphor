@@ -27,7 +27,6 @@ rg::TimingPlan twoUnitPlan() {
     b.dramBytes = 64;
     plan.units  = {a, b};
     plan.unitOfPosition = {0, 0, 1};
-    plan.commitStartQueries = 2;
     return plan;
 }
 

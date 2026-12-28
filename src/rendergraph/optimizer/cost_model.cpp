@@ -17,7 +17,7 @@ GraphCostParams GraphCostParams::fromSoc(const soc::SocCostModel& m) {
 GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const GraphCostParams& P) {
     GraphCost out;
     const auto& passes = graph.passes();
-    const TimingPlan plan = buildTimingPlan(graph, c, 1024);
+    const TimingPlan plan = buildTimingPlan(graph, c);
 
     const size_t n = plan.units.size();
     std::vector<Stages> unitWait(n, StageNone);

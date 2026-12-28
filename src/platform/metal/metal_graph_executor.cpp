@@ -317,7 +317,7 @@ bool MetalGraphExecutor::compile(const rg::RenderGraph& graph, const rg::Compile
         LOG_INFO("Render graph: segmented submissions, %zu cross-queue syncs", compiled_.queueSyncs.size());
     }
 
-    if (timestamps_) timestamps_->configure(rg::buildTimingPlan(graph, compiled_, MetalContext::MAX_FRAME_SUBMISSIONS));
+    if (timestamps_) timestamps_->configure(rg::buildTimingPlan(graph, compiled_));
 
     u32 memoryless = 0;
     for (const bool m : compiled_.memoryless) memoryless += m ? 1 : 0;

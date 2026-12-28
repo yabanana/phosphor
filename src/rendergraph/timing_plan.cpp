@@ -4,9 +4,8 @@
 
 namespace phosphor::rg {
 
-TimingPlan buildTimingPlan(const RenderGraph& graph, const CompiledGraph& compiled, u32 maxCommits) {
+TimingPlan buildTimingPlan(const RenderGraph& graph, const CompiledGraph& compiled) {
     TimingPlan plan;
-    plan.commitStartQueries = maxCommits;
     plan.unitOfPosition.resize(compiled.order.size());
     const auto& passes = graph.passes();
     const std::vector<Traffic> traffic = estimateBandwidth(graph, compiled).passes;

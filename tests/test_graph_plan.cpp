@@ -168,7 +168,7 @@ TEST_CASE("graph cost model: bytes, fixed costs and the frame") {
     CHECK(e.cost.heapBytes >= e.cost.maxLiveBytes);
     CHECK(e.cost.maxLiveBytes > 0);
     const GraphCostParams params;
-    const TimingPlan      plan = buildTimingPlan(g, e.compiled, 1);
+    const TimingPlan      plan = buildTimingPlan(g, e.compiled);
     REQUIRE(plan.units.size() == e.cost.units.size());
     double sum = 0;
     for (size_t i = 0; i < plan.units.size(); ++i) {

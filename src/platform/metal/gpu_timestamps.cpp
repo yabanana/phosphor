@@ -31,7 +31,7 @@ GpuTimestamps::~GpuTimestamps() {
 void GpuTimestamps::configure(const rg::TimingPlan& plan) {
     plan_ = plan;
     frames_ = {}; // those in flight used the previous plan
-    const u32 needed = plan.queriesPerFrame();
+    const u32 needed = unitCount() + MetalContext::MAX_FRAME_SUBMISSIONS;
     if (needed > stride_) {
         // Frames in flight may still write into the old heap: release it
         // after them.  Round the stride up so small graph changes reuse it.
@@ -114,7 +114,7 @@ GpuTimestamps::Resolved GpuTimestamps::beginFrame(u32 slot, u64 frameIndex) {
 
 void GpuTimestamps::commitStart(MTL4::CommandBuffer* cmd, rg::Queue queue) {
     if (!enabled()) return;
-    const u32 query = unitCount() + static_cast<u32>(commitQueue_.size()); // the graph's plan bounds the commits
+    const u32 query = unitCount() + static_cast<u32>(commitQueue_.size()); // at most MAX_FRAME_SUBMISSIONS a frame
     commitQueue_.push_back(queue);
     lastQuery_[static_cast<size_t>(queue)] = query;
     // Not cmd->writeTimestampIntoHeap: measured, every call appends to a

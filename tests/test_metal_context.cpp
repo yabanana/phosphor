@@ -536,7 +536,6 @@ struct TimingRig : Rig {
         plan.units = std::move(units);
         plan.unitOfPosition.resize(plan.units.size()); // one pass per unit
         std::iota(plan.unitOfPosition.begin(), plan.unitOfPosition.end(), 0u);
-        plan.commitStartQueries = MetalContext::MAX_FRAME_SUBMISSIONS;
         timestamps.configure(plan);
     }
     // Records a frame and returns the times of the one that was in its slot.
@@ -695,6 +694,15 @@ TEST_CASE("GpuTimestamps: the end of a unit without a time does not delay the ne
 TEST_CASE("GpuTimestamps: before the first graph no slot holds a frame") {
     TimingRig rig;
     for (u32 slot = 0; slot < METAL_FRAMES_IN_FLIGHT; ++slot) CHECK_FALSE(rig.timestamps.resolve(slot).valid);
+}
+
+TEST_CASE("GpuTimestamps: a frame slot has room for every commit start beside its units") {
+    TimingRig rig;
+    rig.configure(std::vector<rg::TimedUnit>(60, unitOn(GFX)));
+    taken();
+    rig.record(1, {{-1, GFX, 1}});
+    const std::vector<std::string> commands = taken();
+    CHECK(std::ranges::count(commands, "compute timestamp 188 relaxed") == 1); // slot 1 of 128 queries
 }
 
 TEST_CASE("GpuTimestamps: the commands of a commit start and of each kind of unit") {

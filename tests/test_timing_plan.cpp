@@ -57,11 +57,9 @@ TEST_CASE("timing plan: empty graph") {
     RenderGraph g;
     const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
-    const TimingPlan plan = buildTimingPlan(g, c, 4);
+    const TimingPlan plan = buildTimingPlan(g, c);
     CHECK(plan.units.empty());
     CHECK(plan.unitOfPosition.empty());
-    CHECK(plan.commitStartQueries == 4);
-    CHECK(plan.queriesPerFrame() == 4);
 }
 
 TEST_CASE("timing plan: fused engine frame is one render unit") {
@@ -69,7 +67,7 @@ TEST_CASE("timing plan: fused engine frame is one render unit") {
     const CompiledGraph c = compile(f.graph);
     REQUIRE(c.ok);
     REQUIRE(c.encoders.size() == 1);
-    const TimingPlan plan = buildTimingPlan(f.graph, c, 8);
+    const TimingPlan plan = buildTimingPlan(f.graph, c);
     REQUIRE(plan.units.size() == 1);
     const TimedUnit& u = plan.units[0];
     CHECK(u.name == "Forward + Overlay");
@@ -80,7 +78,6 @@ TEST_CASE("timing plan: fused engine frame is one render unit") {
     CHECK(u.lastPosition == 1);
     CHECK(u.passes == std::vector<u32>{f.forward, f.overlay});
     CHECK(plan.unitOfPosition == std::vector<u32>{0, 0});
-    CHECK(plan.queriesPerFrame() == 1 + 8);
     CHECK(u.dramBytes == estimateBandwidth(f.graph, c).total.total());
     CHECK(u.dramBytes > 0);
 }
@@ -91,7 +88,7 @@ TEST_CASE("timing plan: unfused engine frame has one unit per pass") {
     o.fuseRasterPasses = false;
     const CompiledGraph c = compile(f.graph, o);
     REQUIRE(c.ok);
-    const TimingPlan plan = buildTimingPlan(f.graph, c, 2);
+    const TimingPlan plan = buildTimingPlan(f.graph, c);
     REQUIRE(plan.units.size() == 2);
     CHECK(plan.units[0].name == "Forward");
     CHECK(plan.units[1].name == "Overlay");
@@ -109,7 +106,7 @@ TEST_CASE("timing plan: capture blit is a ComputeEnd unit after the render unit"
     const CompiledGraph c = compile(f.graph);
     REQUIRE(c.ok);
     REQUIRE(c.encoders.size() == 2);
-    const TimingPlan plan = buildTimingPlan(f.graph, c, 4);
+    const TimingPlan plan = buildTimingPlan(f.graph, c);
     REQUIRE(plan.units.size() == 2);
     CHECK(plan.units[0].kind == TimestampKind::RenderEnd);
     CHECK(plan.units[1].kind == TimestampKind::ComputeEnd);
@@ -143,7 +140,7 @@ TEST_CASE("timing plan: compute encoder with several passes has one unit per pas
     const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
     REQUIRE(c.encoders.size() == 1);
-    const TimingPlan plan = buildTimingPlan(g, c, 1);
+    const TimingPlan plan = buildTimingPlan(g, c);
     REQUIRE(plan.units.size() == 2);
     CHECK(plan.units[0].kind == TimestampKind::ComputePassEnd);
     CHECK(plan.units[1].kind == TimestampKind::ComputePassEnd);
@@ -172,7 +169,7 @@ TEST_CASE("timing plan: culled passes are not covered and cost nothing") {
     const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
     REQUIRE(c.culled(dead));
-    const TimingPlan plan = buildTimingPlan(g, c, 1);
+    const TimingPlan plan = buildTimingPlan(g, c);
     REQUIRE(plan.units.size() == 1);
     CHECK(plan.units[0].name == "Live");
     CHECK(plan.units[0].passes == std::vector<u32>{live});
@@ -195,7 +192,7 @@ TEST_CASE("timing plan: async probe graph alternates queues") {
               nullptr);
     const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
-    const TimingPlan plan = buildTimingPlan(g, c, 4);
+    const TimingPlan plan = buildTimingPlan(g, c);
     REQUIRE(plan.units.size() == c.order.size()); // every encoder holds one pass
     REQUIRE(plan.units.size() == c.encoders.size());
     bool sawAsync = false;
@@ -224,7 +221,7 @@ TEST_CASE("timing plan: split parallelChunks pass stays one unit") {
                                 nullptr);
     const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
-    const TimingPlan plan = buildTimingPlan(g, c, 1);
+    const TimingPlan plan = buildTimingPlan(g, c);
     REQUIRE(plan.units.size() == 1);
     CHECK(plan.units[0].passes == std::vector<u32>{split});
     CHECK(plan.units[0].kind == TimestampKind::RenderEnd);
@@ -253,7 +250,7 @@ TEST_CASE("timing stages preserve AS build and refit without reclassifying compu
     }, nullptr);
     const auto compiled = compile(graph);
     REQUIRE(compiled.ok);
-    const auto plan = buildTimingPlan(graph, compiled, 1);
+    const auto plan = buildTimingPlan(graph, compiled);
     REQUIRE(plan.units.size() == 3);
     CHECK(plan.units[0].passes == std::vector<u32>{build});
     CHECK(plan.units[0].stages == (StageDispatch | StageAccelerationStructure));
@@ -277,7 +274,7 @@ TEST_CASE("timing stages include reads of an imported AS in a single compute uni
     }, nullptr);
     const auto compiled = compile(graph);
     REQUIRE(compiled.ok);
-    const auto plan = buildTimingPlan(graph, compiled, 1);
+    const auto plan = buildTimingPlan(graph, compiled);
     REQUIRE(plan.units.size() == 1);
     CHECK(plan.units[0].kind == TimestampKind::ComputeEnd);
     CHECK(plan.units[0].stages == StageAccelerationStructure);
@@ -304,7 +301,7 @@ TEST_CASE("timing stages unite every fused raster member and exclude culled AS w
     const auto compiled = compile(graph);
     REQUIRE(compiled.ok);
     REQUIRE(compiled.culled(dead));
-    const auto plan = buildTimingPlan(graph, compiled, 1);
+    const auto plan = buildTimingPlan(graph, compiled);
     REQUIRE(plan.units.size() == 1);
     const auto& unit = plan.units[0];
     CHECK(unit.fused);
@@ -321,7 +318,7 @@ TEST_CASE("timing stages do not infer GPU work from an encoder kind or name") {
     graph.addPass("RT BLAS maintenance", PassType::Compute, [](PassBuilder& b) { b.setSideEffect(); }, nullptr);
     const auto compiled = compile(graph);
     REQUIRE(compiled.ok);
-    const auto plan = buildTimingPlan(graph, compiled, 1);
+    const auto plan = buildTimingPlan(graph, compiled);
     REQUIRE(plan.units.size() == 1);
     CHECK(plan.units[0].kind == TimestampKind::ComputeEnd);
     CHECK(plan.units[0].stages == StageNone);
@@ -339,7 +336,7 @@ TEST_CASE("timing stages exclude external framework work from compute AS anchors
     }, nullptr);
     const auto compiled = compile(graph);
     REQUIRE(compiled.ok);
-    const auto plan = buildTimingPlan(graph, compiled, 1);
+    const auto plan = buildTimingPlan(graph, compiled);
     REQUIRE(plan.units.size() == 1);
     CHECK(plan.units[0].kind == TimestampKind::ComputeEnd);
     CHECK(plan.units[0].stages == StageExternal);

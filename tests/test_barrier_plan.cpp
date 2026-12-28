@@ -718,7 +718,7 @@ void checkComplete(const RenderGraph& g, const CompiledGraph& c) {
     REQUIRE(c.memoryless.size() == g.resources().size());
     REQUIRE(c.groupOfPosition.size() == c.order.size());
     REQUIRE(c.encoderOfPosition.size() == c.order.size());
-    const TimingPlan timing = buildTimingPlan(g, c, 1);
+    const TimingPlan timing = buildTimingPlan(g, c);
     REQUIRE(timing.unitOfPosition.size() == c.order.size());
     for (u32 pos = 0; pos < c.order.size(); ++pos) {
         const PassNode& pass = passes[c.order[pos]];

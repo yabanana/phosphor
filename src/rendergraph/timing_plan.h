@@ -25,7 +25,7 @@ namespace phosphor::rg {
 //
 // Units are listed in encode order.  Query layout of one frame slot:
 // [0, units.size())                   end timestamp of unit i,
-// [units.size(), queriesPerFrame())   commit-start timestamps, in the order
+// from units.size()                   commit-start timestamps, in the order
 //                                     the executor writes them.
 // ---------------------------------------------------------------------------
 
@@ -57,15 +57,9 @@ struct TimingPlan {
     std::vector<TimedUnit> units;
     /// Per position: the unit that covers it.
     std::vector<u32> unitOfPosition;
-    /// Commit-start queries reserved per frame (after the unit queries).
-    u32 commitStartQueries = 0;
-
-    [[nodiscard]] u32 queriesPerFrame() const { return static_cast<u32>(units.size()) + commitStartQueries; }
 };
 
-/// Build the plan of a successfully compiled graph.  `maxCommits` bounds the
-/// commit-start queries (MetalContext::MAX_FRAME_SUBMISSIONS in the engine).
-/// Culled passes are not covered.
-[[nodiscard]] TimingPlan buildTimingPlan(const RenderGraph& graph, const CompiledGraph& compiled, u32 maxCommits);
+/// Build the plan of a successfully compiled graph.  Culled passes are not covered.
+[[nodiscard]] TimingPlan buildTimingPlan(const RenderGraph& graph, const CompiledGraph& compiled);
 
 } // namespace phosphor::rg
