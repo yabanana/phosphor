@@ -97,11 +97,12 @@ public:
     /// it chooses.  Made resident as one allocation and accounted as Transient
     /// with its full size.
     [[nodiscard]] MTL::Heap* newPlacementHeap(u64 size, const char* label);
-    /// A texture at `offset` of a placement heap of class `cls`, without a label
+    /// A texture at `offset` of a heap from newPlacementHeap(), without a label
     /// and not counted: retire it with MetalContext::deferRelease(), not
     /// release().  Null on failure.
-    [[nodiscard]] MTL::Texture* newPlacedTexture(MTL::Heap* heap, const MTL::TextureDescriptor* descriptor, u64 offset,
-                                                 ResidencyClass cls);
+    [[nodiscard]] MTL::Texture* newPlacedTexture(MTL::Heap* heap, const MTL::TextureDescriptor* descriptor, u64 offset) {
+        return placeTexture(heap, descriptor, offset, ResidencyClass::Static);
+    }
     /// Deferred release of a heap from newPlacementHeap().
     void releaseHeap(MTL::Heap* heap);
 
@@ -130,6 +131,7 @@ private:
         ResidencyClass cls = ResidencyClass::Static;
     };
 
+    MTL::Texture* placeTexture(MTL::Heap* heap, const MTL::TextureDescriptor* descriptor, u64 offset, ResidencyClass cls);
     /// A labelled, resident heap counted as an allocation but in no category.
     MTL::Heap* createHeap(u64 size, ResidencyClass cls, const char* label);
     /// A range for `footprint` in heap page `index`, created if needed.  Invalid:

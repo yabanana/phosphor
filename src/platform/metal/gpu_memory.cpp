@@ -119,8 +119,8 @@ auto GpuMemory::place(const MTL::SizeAndAlign& footprint, MemoryCategory categor
     return resource;
 }
 
-MTL::Texture* GpuMemory::newPlacedTexture(MTL::Heap* heap, const MTL::TextureDescriptor* descriptor, u64 offset,
-                                          ResidencyClass cls) {
+MTL::Texture* GpuMemory::placeTexture(MTL::Heap* heap, const MTL::TextureDescriptor* descriptor, u64 offset,
+                                      ResidencyClass cls) {
     MTL::Texture* texture = heap->newTexture(descriptor, offset);
     // The heap makes its textures resident, but the Metal 4 validation layer
     // rejects a heap-backed render target that is later bound through an
@@ -247,7 +247,7 @@ MTL::Texture* GpuMemory::newTexture(const MTL::TextureDescriptor* descriptor, Me
     MTL::Texture* texture = nullptr;
     if (descriptor->storageMode() == MTL::StorageModePrivate) {
         texture = place(context_.device()->heapTextureSizeAndAlign(descriptor), category,
-                        [&](MTL::Heap* heap, u64 offset) { return newPlacedTexture(heap, descriptor, offset, residencyClass(category)); });
+                        [&](MTL::Heap* heap, u64 offset) { return placeTexture(heap, descriptor, offset, residencyClass(category)); });
     }
     if (!texture) texture = context_.device()->newTexture(descriptor);
     if (!texture) {
