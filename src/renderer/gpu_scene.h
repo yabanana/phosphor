@@ -42,7 +42,8 @@ public:
     /// list for the classic indexed path.  Returns a handle usable as
     /// GPUInstance::meshIndex.
     /// Throws std::runtime_error, changing nothing, when the mesh cooks into more
-    /// meshlets than the limit of setMeshletOptions.
+    /// meshlets than the limit of setMeshletOptions, and std::invalid_argument when
+    /// an attribute is neither empty nor as long as the positions.
     MeshHandle uploadMesh(const MeshData& mesh);
 
     void sealGeometry() { geometrySealed_ = true; }
