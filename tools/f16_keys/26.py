@@ -64,7 +64,7 @@ KEYS = {
 # f16-keys end
 
 
-def _scalar_model(compare, layers, ref, mod25, name, spec, folder, opaque_path, opaque, candidate, thresholds, report):
+def _scalar_model(compare, layers, mod25, name, spec, folder, opaque_path, opaque, candidate, thresholds, report):
     """F4 (ii) (R8): RAS-1 of the forced-overflow capture against the scalar row `lum(X) H + a R` instead of the pyramid model; the control
     is the pyramid reference itself (the KEYS controls are not run in this mode)."""
     g = thresholds["gates"][spec["threshold"]]
@@ -147,7 +147,7 @@ def ras1_variant(context, name, spec, folder):
     height, width = candidate.shape[:2]
     mod25 = key_module(__file__, "25b")
     if variant == "overflow" and OVERFLOW_MODEL == "scalar":
-        result = _scalar_model(compare, layers, ref, mod25, name, spec, folder, opaque_path, opaque, candidate, thresholds, report)
+        result = _scalar_model(compare, layers, mod25, name, spec, folder, opaque_path, opaque, candidate, thresholds, report)
     else:
         result = mod25.ras1_model(context, name, spec, folder)
     rig = spec["scene"].split("/")[0]

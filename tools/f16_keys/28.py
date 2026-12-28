@@ -80,7 +80,7 @@ def _liquid_reference(raster, ref, snapshot, out, control=None):
             json.loads((out / "report.json").read_text()))
 
 
-def _judge_liquid(context, name, spec, folder, np, ref, compare):
+def _judge_liquid(context, name, spec, folder, ref, compare):
     """The judgement of `ras4-liquid` as a result dict (nothing written, nothing printed): RAS-4 of the own `hdr` capture against the closed
     form over the water ROI, the routing evidence and the controls of `spec`."""
     not_applicable = _not_applicable(context)
@@ -136,9 +136,9 @@ def ras4_liquid(context, name, spec, folder):
     """RAS-4: the engine's own `hdr` capture against the closed form of `tools/f16_raster_reference.py liquid` over the water ROI (the
     reference reads no opaque capture: the bed is unlit and the closed form is absolute), mean / p95 of `e` against `gates.ras4`; its
     control `thickness-from-hint` is the same tool with the world hint as the path and must exceed the gate."""
-    np, ref, compare = import_tools("numpy", "f16_reference", "f16_raster_compare")
+    ref, compare = import_tools("f16_reference", "f16_raster_compare")
     folder = pathlib.Path(folder)
-    result = _judge_liquid(context, name, spec, folder, np, ref, compare)
+    result = _judge_liquid(context, name, spec, folder, ref, compare)
     if "mean" in result:
         _line(name, result)
     return finish(folder, result)
@@ -148,7 +148,7 @@ def ras4_mirrored(context, name, spec, folder):
     """`@mirrored` (RB5): the mirrored run's capture is byte-identical to the rig's (need 0) -- the ticket's "0 px against the rig", on the
     linear capture -- else the pre-declared RAS-4 fallback: `ras4-liquid`'s judgement of the own capture (no control).  Evidence from the
     snapshots: exactly one instance carries INSTANCE_FLAG_MIRRORED in the own run and none in the rig's."""
-    np, ref, compare, layers = import_tools("numpy", "f16_reference", "f16_raster_compare", "f16_raster_layers")
+    ref, compare, layers = import_tools("f16_reference", "f16_raster_compare", "f16_raster_layers")
     folder = pathlib.Path(folder)
     needs = spec.get("needs", [])
     problem = missing(folder, name, [(name, "engine.pfm"), (name, "snapshot/scene.json"), (needs[0], "engine.pfm"),
@@ -168,7 +168,7 @@ def ras4_mirrored(context, name, spec, folder):
     result = {"pass": False, "rule": "0-byte", "equal": bool(equal), "differing_pixels": differing, "evidence": evidence, "controls": {}}
     passed = bool(equal and evidence["ok"])
     if not equal:
-        fallback = _judge_liquid(context, name, dict(spec, controls=[]), folder, np, ref, compare)
+        fallback = _judge_liquid(context, name, dict(spec, controls=[]), folder, ref, compare)
         result["rule"] = "ras4-fallback"
         result["fallback"] = {key: value for key, value in fallback.items() if key != "controls"}
         passed = bool(evidence["ok"] and fallback["pass"])
