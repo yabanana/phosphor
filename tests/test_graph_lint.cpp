@@ -325,6 +325,31 @@ TEST_CASE("slc: a producer and a consumer on two queues are not a reuse candidat
     }
 }
 
+TEST_CASE("slc: only the writer of the version that is read is a reuse candidate") {
+    RenderGraph g;
+    TextureRef target;
+    g.addPass("base", PassType::Raster,
+              [&](PassBuilder& b) {
+                  target = b.createTexture("target", {Format::RGBA8Unorm, kW, kH});
+                  target = b.writeColor(target, 0, LoadIntent::Clear);
+              },
+              nullptr);
+    g.addPass("over", PassType::Raster,
+              [&](PassBuilder& b) { target = b.writeColor(target, 0, LoadIntent::Preserve); }, nullptr);
+    g.addPass("sample", PassType::Compute,
+              [&](PassBuilder& b) {
+                  b.read(target, Usage::ShaderRead, StageDispatch);
+                  b.setSideEffect();
+              },
+              nullptr);
+    const CompiledGraph c = compile(g);
+    REQUIRE(c.ok);
+    REQUIRE(c.renderGroups.size() == 1); // both writers end at the same position
+    const GraphBudget b = analyzeBudget(g, c);
+    CHECK(b.reuse.size() == 1);
+    for (const ReuseCandidate& r : b.reuse) CHECK(g.passes()[r.producer].name == "over");
+}
+
 TEST_CASE("slc: render passes fused in one group are not reuse candidates") {
     Deferred d(true);
     const CompiledGraph c = compile(d.graph);
