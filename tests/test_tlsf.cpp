@@ -28,6 +28,7 @@ void requireValid(const TlsfAllocator& a) {
 
 TEST_CASE("tlsf: allocate, free and merge back to one block") {
     TlsfAllocator a(1 << 20);
+    CHECK(a.empty());
     const auto x = a.allocate(1000);
     const auto y = a.allocate(5000);
     const auto z = a.allocate(1);
@@ -45,7 +46,9 @@ TEST_CASE("tlsf: allocate, free and merge back to one block") {
     requireValid(a);
     CHECK(a.stats().fragmentation() > 0.0f);
     a.free(x.handle);
+    CHECK_FALSE(a.empty()); // the first block is free, the last is not
     a.free(z.handle);
+    CHECK(a.empty());
     requireValid(a);
     const auto s = a.stats();
     CHECK(s.allocationCount == 0);
@@ -94,10 +97,10 @@ TEST_CASE("tlsf: a handle freed twice is ignored, also when its block was merged
     const auto z = a.allocate(1024);
     a.free(y.handle);
     a.free(y.handle); // a free block
-    CHECK(a.allocationCount() == 2);
+    CHECK(a.stats().allocationCount == 2);
     a.free(x.handle);
     a.free(y.handle); // no block at all: x took its place
-    CHECK(a.allocationCount() == 1);
+    CHECK(a.stats().allocationCount == 1);
     CHECK(a.stats().usedBytes == 1024);
     requireValid(a);
     a.free(z.handle);
@@ -171,7 +174,8 @@ TEST_CASE("tlsf: randomized allocate/free keeps every invariant") {
             live[i] = live.back();
             live.pop_back();
         }
-        REQUIRE(a.allocationCount() == live.size());
+        REQUIRE(a.stats().allocationCount == live.size());
+        REQUIRE(a.empty() == live.empty());
         if (op % 1000 == 0) requireValid(a);
     }
     requireValid(a);

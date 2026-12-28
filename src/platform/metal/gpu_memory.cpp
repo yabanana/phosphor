@@ -77,7 +77,7 @@ TlsfAllocator::Allocation GpuMemory::reserve(const MTL::SizeAndAlign& footprint,
     for (index = 0; index < heaps_.size(); ++index) {
         Heap& h = heaps_[index];
         if (h.cls != cls) continue;
-        const bool wasEmpty = h.tlsf.allocationCount() == 0;
+        const bool wasEmpty = h.tlsf.empty();
         const TlsfAllocator::Allocation range = h.tlsf.allocate(footprint.size, footprint.align);
         if (!range.valid()) continue;
         // A spare heap may have been left volatile by trimEmptyHeaps():
@@ -317,7 +317,7 @@ u64 GpuMemory::trimEmptyHeaps(bool keepSpare) {
     for (Heap& h : heaps_) {
         if (!h.heap) continue;
         bool& spare = keptSpare[static_cast<size_t>(h.cls)];
-        if (h.tlsf.allocationCount() != 0) continue;
+        if (!h.tlsf.empty()) continue;
         if (keepSpare && !spare) { // keep one empty heap per class for the next level
             spare = true;
             // Empty and cheap to lose: let the OS reclaim it under memory

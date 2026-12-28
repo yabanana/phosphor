@@ -131,7 +131,6 @@ TlsfAllocator::Allocation TlsfAllocator::allocate(u64 size, u64 alignment) {
     if (tail != NONE) insertFree(tail); // next neighbour was used: no merge needed
 
     nodes_[node].used = true;
-    ++allocationCount_;
     return {nodes_[node].offset, node};
 }
 
@@ -140,7 +139,6 @@ void TlsfAllocator::free(Handle handle) {
 
     u32 node = handle;
     nodes_[node].used = false;
-    --allocationCount_;
 
     // Merge with the next physical block.
     const u32 next = nodes_[node].nextPhys;
@@ -166,12 +164,13 @@ void TlsfAllocator::free(Handle handle) {
 
 TlsfAllocator::Stats TlsfAllocator::stats() const {
     Stats s;
-    s.allocationCount = allocationCount_;
+    s.allocationCount = static_cast<u32>(nodes_.size() - freeNodes_.size()); // less the free blocks
     // O(free blocks): meant for the UI and tests, not the allocation path.
     for (u32 fl = FL_COUNT; fl-- > 0;) {
         if (!(flBitmap_ & (u64{1} << fl))) continue;
         for (u32 sl = 0; sl < SL_COUNT; ++sl) {
             for (u32 n = heads_[fl][sl]; n != NONE; n = nodes_[n].nextFree) {
+                --s.allocationCount;
                 s.freeBytes += nodes_[n].size;
                 s.largestFreeBlock = std::max(s.largestFreeBlock, nodes_[n].size);
             }
@@ -202,7 +201,6 @@ bool TlsfAllocator::validate(std::string* error) const {
     }
     if (offset != capacity_) return fail("blocks do not cover the range");
     if (used + freeBlocks + freeNodes_.size() != nodes_.size()) return fail("node neither in the physical chain nor recycled");
-    if (used != allocationCount_) return fail("allocation count out of sync");
 
     // Free lists: every entry free, in the list its size maps to, bitmaps exact.
     u32 listed = 0;

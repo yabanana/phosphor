@@ -65,7 +65,8 @@ public:
     void free(Handle handle);
 
     [[nodiscard]] u64   capacity() const { return capacity_; }
-    [[nodiscard]] u32   allocationCount() const { return allocationCount_; }
+    /// No allocation is live.
+    [[nodiscard]] bool  empty() const { return nodes_.empty() || (!nodes_[0].used && nodes_[0].size == capacity_); }
     [[nodiscard]] Stats stats() const;
 
     /// Check every structural invariant (tests and debug builds).  On failure
@@ -111,7 +112,6 @@ private:
     u64 flBitmap_ = 0;
     std::array<u32, FL_COUNT> slBitmaps_{};
     std::array<std::array<u32, SL_COUNT>, FL_COUNT> heads_{};
-    u32 allocationCount_ = 0;
 };
 
 } // namespace phosphor
