@@ -39,7 +39,6 @@ The owner decides once which unreached tool files leave the tree.
 - `f15_layers_archive`, one of the five that stay, writes harvests that `exact_module_archive.py` adds to the archive.
 - The two harvest scripts share 20 lines and differ in the mode table, the scene and the merge options. If both stay, one script with two tables saves about 20 lines.
 - The search is by name: it can miss a composed name and can count a comment as a use.
-- Counterexample to deleting by count: `tools/phase_plan.py` is reached by no build file, but 91 other files cite it.
 - Three tests pass when run directly but are not registered: `test_f15_encoding_check.py`, `test_f15_chess_subsurface_reference.py` and `test_f15_subsurface_reference.py` (27 s). The last two need numpy or Mitsuba. A fourth, `test_temporal_metric.py`, needs Pillow.
 
 ## Contracts
