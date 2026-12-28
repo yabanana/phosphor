@@ -291,7 +291,8 @@ TEST_CASE("slc: working sets above the estimate and adjacent reuse candidates") 
     CHECK(b.traffic.passes[3].total() == 128 * kMiB);
     CHECK(b.aboveSlc == std::vector<u32>{1, 2});
     // reduce -> shade through the 1 MiB buffer fits; shade -> sink through 80 MiB does not.
-    REQUIRE(b.reuse.size() == 1);
+    CHECK(b.reuse.size() == 1);
+    if (b.reuse.empty()) return;
     CHECK(g.passes()[b.reuse[0].producer].name == "reduce");
     CHECK(g.passes()[b.reuse[0].consumer].name == "shade");
     CHECK(g.resources()[b.reuse[0].resource].name == "mid");

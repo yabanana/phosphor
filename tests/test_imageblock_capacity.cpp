@@ -197,8 +197,8 @@ TEST_CASE("f16 07: the refusal message carries the four numbers") {
 
 TEST_CASE("f16 07: a size next to 2^32 is refused, not wrapped") {
     const CompiledGraph c = compileRow(16, 16, 0xFFFFFFF8u, {C16});
-    REQUIRE_FALSE(c.ok);
-    CHECK(c.errors[0].find("= 4294967296 B per sample") != std::string::npos);
+    CHECK_FALSE(c.ok);
+    CHECK((!c.errors.empty() && c.errors[0].find("= 4294967296 B per sample") != std::string::npos));
 }
 
 TEST_CASE("f16 07: control, the same graph with 56 B compiles and reports 64 B") {
