@@ -705,10 +705,6 @@ void buildRandomGraph(RenderGraph& g, u64 seed, u32 passCount) {
     }
 }
 
-} // namespace
-
-namespace {
-
 // What every reader of a compiled graph relies on without checking it.
 void checkComplete(const RenderGraph& g, const CompiledGraph& c) {
     const auto& passes = g.passes();
