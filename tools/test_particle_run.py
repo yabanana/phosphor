@@ -104,6 +104,12 @@ class Evidence(unittest.TestCase):
                 for found in self.problems(run_of(FALLBACKS, report=report)):  # the first step is unknown: every frame is judged
                     self.assertIn("fallback draws 8", found)
 
+    def test_a_signal_is_the_only_problem_of_the_process_it_ends(self):
+        for overflow_frames, expected in ((None, 0), (120, 1)):
+            with self.subTest(overflow_frames=overflow_frames):
+                self.assertEqual(particle_run.process_problems(run_of(PIPELINES, returncode=-11), overflow_frames),
+                                 [f"return code -11, expected {expected} (killed by signal 11)"])
+
     def test_a_failed_line_and_the_return_code_go_together(self):
         failed = CHECK.replace("PASS", "FAIL")
         reason = particle_run.invalid_reason
@@ -150,6 +156,13 @@ class Processes(unittest.TestCase):
         with mock.patch.object(gpu_lock, "running_gpu_processes", return_value=["phosphor"]), self.assertRaisesRegex(InvalidRun, "another GPU process"):
             particle_run.run_renderer([self.program("renderer", "exit 0\n")], self.folder / "out", 30)
         self.assertEqual(list((self.folder / "out").iterdir()), [])
+
+    def test_a_background_run_that_did_not_end_by_itself_gives_that_reason_alone(self):
+        for returncode, reason in ((None, "the renderer timed out"), (-11, "return code -11, expected 0 (killed by signal 11)")):
+            with self.subTest(returncode=returncode), mock.patch.object(particle_run, "run_renderer", return_value=run_of(CHECK, returncode=returncode)):
+                with self.assertRaises(InvalidRun) as stopped:
+                    particle_run.background_process([], self.folder, particle_run.Deadline(60), 30, {"commands": [], "facts": {"process_seconds": []}})
+                self.assertEqual(str(stopped.exception), f"background run: {reason}")
 
     def test_the_cli_gives_its_totals_or_no_evidence(self):
         cli = 'echo "TOTALS steps $4 capacity 9 alive 8 spawned 7 dropped 6 died 5"\n'
