@@ -160,7 +160,10 @@ def run_renderer(command, folder, timeout):
 
 
 def fallback_problem(run):
-    draws = f16_check.process_fallback_draws(run.text, run.report, run.command)
+    report, total = run.report or {}, f16_check.fallback_draws(run.text)
+    if total:  # the report excuses a draw of the log only with the same total and its last frame, never with its measured window
+        report = {**report, "pipelines": {**(report.get("pipelines") or {}), "measured": None}}
+    draws = None if total is None else f16_check.process_fallback_draws(run.text, report, run.command)
     if draws == 0:
         return None
     return f"fallback pipelines served (fallback draws {draws}): not the engine's own pipelines"

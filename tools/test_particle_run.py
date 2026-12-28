@@ -67,7 +67,9 @@ class Evidence(unittest.TestCase):
                           (run_of(PIPELINES, returncode=2, exit_line="EXIT 2"), "return code 2"),
                           (run_of(PIPELINES, exit_line=""), "the last EXIT line (missing) differs from the return code 0"),
                           (run_of(PIPELINES, exit_line="EXIT 1"), "the last EXIT line (1) differs from the return code 0"),
-                          (run_of(CHECK, SUMMARY), "fallback draws None"), (run_of(PIPELINES)._replace(report=None), "no readable report.json")):
+                          (run_of(CHECK, SUMMARY), "fallback draws None"),
+                          (run_of(CHECK, SUMMARY, report={"particles": {"first_step_frame": 70}, "pipelines": {"measured": {"fallbackDraws": 0}}}),
+                           "fallback draws None"), (run_of(PIPELINES)._replace(report=None), "no readable report.json")):
             with self.subTest(text=text):
                 for found in self.problems(run):
                     self.assertIn(text, found)
@@ -81,6 +83,13 @@ class Evidence(unittest.TestCase):
         for found in self.problems(run_of(FALLBACKS)):  # the report does not say when: every draw counts
             self.assertIn("fallback draws 8", found)
 
+    def test_a_report_with_another_total_or_without_a_last_frame_excuses_no_draw(self):
+        for pipelines in ({"fallbackDraws": 0, "lastFallbackFrame": None}, {"fallbackDraws": 7, "lastFallbackFrame": 3}, {"fallbackDraws": 8}):
+            with self.subTest(pipelines=pipelines):
+                report = {"particles": {"first_step_frame": 70}, "pipelines": {**pipelines, "measured": {"fallbackDraws": 0}}}
+                for found in self.problems(run_of(FALLBACKS, report=report)):
+                    self.assertIn("fallback draws 8", found)
+
     def test_a_failed_line_and_the_return_code_go_together(self):
         failed = CHECK.replace("PASS", "FAIL")
         reason = particle_run.invalid_reason
@@ -90,7 +99,6 @@ class Evidence(unittest.TestCase):
         self.assertIn("exit 1 without", reason(run_of(CHECK, PIPELINES, returncode=1, exit_line="EXIT 1"), 200))
         self.assertIn("malformed PARTICLES line: PARTICLES garbage", reason(run_of("PARTICLES garbage", PIPELINES), 200))
         self.assertIn("return code 1, expected 0", particle_run.process_problems(run_of(PIPELINES, returncode=1, exit_line="EXIT 1")))
-
 
     def test_one_summary_line_counts_the_checks(self):
         report = {"particles": {"checks": 1, "check_failures": 0, "sorted": True}}
