@@ -16,7 +16,6 @@ TimingPlan buildTimingPlan(const RenderGraph& graph, const CompiledGraph& compil
         unit.kind          = kind;
         unit.firstPosition = first;
         unit.lastPosition  = last;
-        unit.fused         = last > first;
         for (u32 pos = first; pos <= last; ++pos) {
             const u32 p = compiled.order[pos];
             unit.name += (unit.name.empty() ? "" : " + ") + passes[p].name;

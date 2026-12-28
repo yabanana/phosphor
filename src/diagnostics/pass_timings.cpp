@@ -36,7 +36,6 @@ void PassTimings::configure(const rg::TimingPlan& plan, std::span<const rg::Pass
         Unit& dst                = units_[i];
         dst.name      = src.name;
         dst.queue     = src.queue == rg::Queue::AsyncCompute ? "async" : "graphics";
-        dst.fused     = src.fused;
         dst.dramBytes = src.dramBytes;
         for (const u32 pass : src.passes) {
             dst.passes.push_back(passes[pass].name);
@@ -155,7 +154,6 @@ void PassTimings::summarize(std::vector<PassReport>& out, TimingSummary& sum, Ti
         PassReport report;
         report.name      = units_[u].name;
         report.queue     = units_[u].queue;
-        report.fused     = units_[u].fused;
         report.passes    = units_[u].passes;
         report.shaders   = units_[u].shaders;
         report.dramBytes = units_[u].dramBytes;

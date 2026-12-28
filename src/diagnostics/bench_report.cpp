@@ -69,7 +69,7 @@ std::string passToJson(const PassReport& p) {
         return out + "]";
     };
     return "    {\"name\": \"" + jsonEscape(p.name) + "\", \"queue\": \"" + jsonEscape(p.queue) +
-           "\", \"fused\": " + (p.fused ? "true" : "false") + ", \"passes\": " + list(p.passes) +
+           "\", \"fused\": " + (p.passes.size() > 1 ? "true" : "false") + ", \"passes\": " + list(p.passes) +
            ", \"shaders\": " + list(p.shaders) + ", \"dram_bytes\": " +
            std::to_string(static_cast<unsigned long long>(p.dramBytes)) +
            ", \"frames\": " + std::to_string(p.frames) + ", \"gpu_ms\": " +

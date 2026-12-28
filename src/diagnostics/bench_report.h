@@ -64,8 +64,7 @@ struct PassWork {
 struct PassReport {
     std::string              name;       // unit name ("A + B" for a fused group)
     std::string              queue;      // "graphics" / "async"
-    bool                     fused = false;
-    std::vector<std::string> passes;     // render graph passes covered
+    std::vector<std::string> passes;     // render graph passes covered; several are reported as "fused"
     std::vector<std::string> shaders;    // their profile shaders (PassBuilder::setProfileShaders)
     u64                      dramBytes = 0; // estimated DRAM bytes per frame
     u32                      frames    = 0; // measured frames with a valid time for this unit

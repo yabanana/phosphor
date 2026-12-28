@@ -16,7 +16,6 @@ rg::TimingPlan twoUnitPlan() {
     rg::TimingPlan plan;
     rg::TimedUnit a;
     a.name      = "Forward + Overlay";
-    a.fused     = true;
     a.passes    = {0, 1};
     a.dramBytes = 1000;
     rg::TimedUnit b;
@@ -114,13 +113,13 @@ TEST_CASE("PassTimings: configure copies unit metadata") {
     t.summarize(reports, sum, span);
     REQUIRE(reports.size() == 2);
     CHECK(reports[0].queue == "graphics");
-    CHECK(reports[0].fused);
+    CHECK(t.unitFused(0));
     CHECK(reports[0].dramBytes == 1000);
     CHECK(reports[0].passes == std::vector<std::string>{"Forward", "Overlay"});
     // union of the members' shader lists, in first-seen order
     CHECK(reports[0].shaders == std::vector<std::string>{"fwd_v", "fwd_f", "imgui_v"});
     CHECK(reports[1].queue == "async");
-    CHECK_FALSE(reports[1].fused);
+    CHECK_FALSE(t.unitFused(1));
     CHECK(reports[1].passes == std::vector<std::string>{"Async reduce"});
     CHECK(reports[1].shaders == std::vector<std::string>{"reduce"});
 }

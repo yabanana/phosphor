@@ -71,7 +71,6 @@ TEST_CASE("timing plan: fused engine frame is one render unit") {
     REQUIRE(plan.units.size() == 1);
     const TimedUnit& u = plan.units[0];
     CHECK(u.name == "Forward + Overlay");
-    CHECK(u.fused);
     CHECK(u.kind == TimestampKind::RenderEnd);
     CHECK(u.queue == Queue::Graphics);
     CHECK(u.firstPosition == 0);
@@ -92,8 +91,6 @@ TEST_CASE("timing plan: unfused engine frame has one unit per pass") {
     REQUIRE(plan.units.size() == 2);
     CHECK(plan.units[0].name == "Forward");
     CHECK(plan.units[1].name == "Overlay");
-    CHECK_FALSE(plan.units[0].fused);
-    CHECK_FALSE(plan.units[1].fused);
     CHECK(plan.units[0].kind == TimestampKind::RenderEnd);
     CHECK(plan.unitOfPosition == std::vector<u32>{0, 1});
     // Unfused, the drawable round-trips DRAM: more traffic than fused.
@@ -111,7 +108,6 @@ TEST_CASE("timing plan: capture blit is a ComputeEnd unit after the render unit"
     CHECK(plan.units[0].kind == TimestampKind::RenderEnd);
     CHECK(plan.units[1].kind == TimestampKind::ComputeEnd);
     CHECK(plan.units[1].name == "Capture");
-    CHECK_FALSE(plan.units[1].fused);
     CHECK(plan.units[1].dramBytes == u64(kW) * kH * 4 * 2); // read the drawable, write the readback
     CHECK(plan.unitOfPosition == std::vector<u32>{0, 0, 1});
     u64 total = 0;
@@ -148,7 +144,6 @@ TEST_CASE("timing plan: compute encoder with several passes has one unit per pas
     CHECK(plan.units[1].name == "K1");
     CHECK(plan.units[0].passes == std::vector<u32>{p0});
     CHECK(plan.units[1].passes == std::vector<u32>{p1});
-    CHECK_FALSE(plan.units[0].fused);
     CHECK(plan.unitOfPosition == std::vector<u32>{0, 1});
     CHECK(plan.units[0].dramBytes == 8192);
     CHECK(plan.units[1].dramBytes == 8192);
@@ -173,7 +168,6 @@ TEST_CASE("timing plan: culled passes are not covered and cost nothing") {
     REQUIRE(plan.units.size() == 1);
     CHECK(plan.units[0].name == "Live");
     CHECK(plan.units[0].passes == std::vector<u32>{live});
-    CHECK_FALSE(plan.units[0].fused); // a single live pass is not fused
     CHECK(plan.unitOfPosition == std::vector<u32>{0});
     CHECK(plan.units[0].dramBytes == u64(kW) * kH * 4);
 }
@@ -225,7 +219,6 @@ TEST_CASE("timing plan: split parallelChunks pass stays one unit") {
     REQUIRE(plan.units.size() == 1);
     CHECK(plan.units[0].passes == std::vector<u32>{split});
     CHECK(plan.units[0].kind == TimestampKind::RenderEnd);
-    CHECK_FALSE(plan.units[0].fused);
 }
 
 TEST_CASE("timing stages preserve AS build and refit without reclassifying compute units") {
@@ -304,7 +297,6 @@ TEST_CASE("timing stages unite every fused raster member and exclude culled AS w
     const auto plan = buildTimingPlan(graph, compiled);
     REQUIRE(plan.units.size() == 1);
     const auto& unit = plan.units[0];
-    CHECK(unit.fused);
     CHECK(unit.passes == std::vector<u32>{forward,overlay});
     CHECK(unit.dramBytes == 128 + 128 + u64(kW) * kH * 4); // the buffer of each member and the target
     CHECK(unit.kind == TimestampKind::RenderEnd);

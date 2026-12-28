@@ -41,8 +41,7 @@ struct TimedUnit {
     TimestampKind kind  = TimestampKind::RenderEnd;
     u32           firstPosition = 0; // positions (CompiledGraph::order) covered, inclusive
     u32           lastPosition  = 0;
-    bool          fused         = false; // more than one pass in one render group
-    std::vector<u32> passes;         // pass indices (RenderGraph::passes()) covered
+    std::vector<u32> passes;         // pass indices (RenderGraph::passes()) covered, several for a fused render group
     u64           dramBytes     = 0; // estimateBandwidth summed over `passes`
     // Union of explicitly declared read/write stages of the covered passes.
     // Resource kind and pass name do not imply a stage: tracing an AS at

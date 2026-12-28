@@ -466,7 +466,6 @@ BenchReport timedReport() {
     PassReport a;
     a.name      = "Forward + Overlay";
     a.queue     = "graphics";
-    a.fused     = true;
     a.passes    = {"Forward", "Overlay"};
     a.shaders   = {"fwd_v", "fwd_f"};
     a.dramBytes = 123456;
