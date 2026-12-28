@@ -61,6 +61,7 @@ RAY_CHECKS = {
     "P": "checked 512 | failures 0 opaque-alpha 0 invalid-mesh 0 | PASS",
     "F": "checked 512 | failures 0 opaque-alpha 21 invalid-mesh 0 | FAIL",  # the altered alpha function
     "X": "checked 512 | failures 5 opaque-alpha 21 invalid-mesh 2 | FAIL: ray 3: another mesh",  # a wrong hit beside it
+    "I": "checked 512 | failures 0 opaque-alpha 21 invalid-mesh 2 | FAIL",  # an instance without a valid mesh beside it
     "V": "checked 512 | failures 0 opaque-alpha 0 invalid-mesh 0 | FAIL",  # another comparison of the frame
     "M": "FAIL: missing same-frame readback",
 }
@@ -88,7 +89,7 @@ def reload_run(story, capture="new", extra="", code=None, **pipelines):
               "pipelines": {"archiveHits": 48, "archiveMisses": 2, "compilerCalls": 4, "reloads": reloads, "reloadFailures": 0, "failures": 0,
                             "renderThreadCompiles": 0, **pipelines},
               "rt": {"enabled": True, "checks": checks, "alpha_tests": 21, "check_failures": failures,
-                     "opaque_alpha_tests": 21 * (story.count("F") + story.count("X"))}}
+                     "opaque_alpha_tests": 21 * sum(map(story.count, "FXI"))}}
     return {"log": "\n".join(log), "exit": code, "report": report}
 
 
@@ -172,8 +173,8 @@ class RtArchiveReloadTest(unittest.TestCase):
             self.refused(normal=reload_run("PPP>P", "old", error))
 
     def test_a_short_run_with_a_failed_ray_check_is_a_failed_check(self):
-        self.refused(altered=reload_run("PPP>FX"))
-        self.refused(altered=reload_run("PPP>FV"))
+        for story in ("PPP>FX", "PPP>FI", "PPP>FV"):
+            self.refused(altered=reload_run(story))
         self.refused(altered=reload_run("PPF>P", "old"))
         self.refused(normal=reload_run("PPP>PF"))
         self.refused(normal=reload_run("PPF>P", "old"))
