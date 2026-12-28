@@ -155,7 +155,7 @@ TEST_CASE("runProcess: killed by signal") {
 }
 
 TEST_CASE("runProcess: large output does not deadlock") {
-    const ProcessResult r = runProcess({"/bin/sh", "-c", "yes 0123456789abcdef | head -n 200000"});
+    const ProcessResult r = runProcess({"/bin/sh", "-c", "yes 0123456789abcdef 2>/dev/null | head -n 200000"});
     CHECK(r.exitCode == 0);
     CHECK(r.output.size() == 200000u * 17u);
 }
