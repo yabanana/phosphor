@@ -193,6 +193,9 @@ class RtArchiveReloadTest(unittest.TestCase):
             run = reload_run("PPP>FF")
             run["report"]["rt"][field] += 1
             self.refused(altered=run)
+        late = reload_run("PPP>P", "old")
+        late["log"] = late["log"].replace("HOT-RELOAD reloads 1 ", "HOT-RELOAD reloads 2 ")  # the report says 1
+        self.refused(altered=late)
 
     def test_a_short_run_with_another_failed_line_is_a_failed_check(self):
         line = "SCENE CHECK frame 7 | FAIL"
