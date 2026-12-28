@@ -18,8 +18,8 @@ Registry module schema (one module per ticket, `tools/f16_keys/<ticket>.py`, loa
     preset_dependent (default True; False = no preset-dependent pass runs, so `--family apple9` must give the native capture's bytes),
     self_check ({"args": [...], "line": "<prefix of the PASS/FAIL line>", "control_args": {control: [...]}}: the engine run of a
     `self-check` key; gate met = exit 0 and a `| PASS` line, failed = exit 1 and its `| FAIL` line, anything else invalid).
-    A `script` key's backend (`zsh <script> <binary> <key dir> <rig> [--control NAME]`, the control in `<key dir>/control-<name>`)
-    writes `summary.json` in the directory it is given; exit 0 without a readable one is an invalid run.
+    A `script` key's backend, started as the docstring of tools/f16_check.py says, writes `summary.json` in the directory it is given;
+    exit 0 without a readable one is an invalid run.
     A key with "gated": False is report-only: captured, evaluated, published, never asserted.
   KINDS: dict[str, callable]  optional: evaluators of further key kinds, `evaluator(context, name, spec, folder) -> result dict`
                           (the result has "pass" and optionally "controls": {name: {"fails_gate": bool}}).
