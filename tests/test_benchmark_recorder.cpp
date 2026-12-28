@@ -37,13 +37,13 @@ std::array<std::vector<float>*, 27> sampleVectors(BenchmarkRecorder& r) {
 
 void begin(BenchmarkRecorder& r, u64 first, u32 frames) { r.begin(first, frames, 3, {}, fakeHeap); }
 
-/// A recorder whose graph has one timed pass.
-void configure(BenchmarkRecorder& r) {
+/// A recorder whose graph times one pass in each of its `units`.
+void configure(BenchmarkRecorder& r, u32 units = 1) {
     rg::TimingPlan plan;
     rg::TimedUnit  unit;
     unit.name   = "Forward";
     unit.passes = {0};
-    plan.units          = {unit};
+    plan.units.assign(units, unit);
     plan.unitOfPosition = {0};
     std::vector<rg::PassNode> passes(1);
     passes[0].name = "Forward";
@@ -51,9 +51,9 @@ void configure(BenchmarkRecorder& r) {
 }
 
 void passTimes(BenchmarkRecorder& r, u64 frame) {
-    const float ms    = 1.0f;
-    const bool  valid = true;
-    r.addPassTimes(frame, &ms, &valid, 2.0f);
+    const std::array<float, 3> ms{1.0f, 1.0f, 1.0f};
+    const std::array<bool, 3>  valid{true, true, true};
+    r.addPassTimes(frame, ms.data(), valid.data(), 2.0f);
 }
 
 } // namespace
@@ -123,6 +123,14 @@ TEST_CASE("RF 71: a restart of the per-pass statistics is returned as partial") 
         for (u64 frame = 7; frame < 16; ++frame) passTimes(r, frame);
         CHECK(r.close(report, {}) == PartialPasses{6, 10});
         CHECK(report.passes[0].frames == 6);
+    }
+    SUBCASE("a new graph with more units does not allocate in the frames that follow") {
+        configure(r, 3);
+        g_allocs.store(0);
+        g_countAllocs.store(true);
+        for (u64 frame = 3; frame < 13; ++frame) passTimes(r, frame);
+        g_countAllocs.store(false);
+        CHECK(g_allocs.load() == 0);
     }
     SUBCASE("no GPU timing: nothing to miss") {
         report.gpuTiming = false;
