@@ -91,6 +91,11 @@ class Evidence(unittest.TestCase):
                 for found in self.problems(run_of(FALLBACKS, report=report)):
                     self.assertIn("fallback draws 8", found)
 
+    def test_a_measured_draw_counts_although_the_log_counts_none(self):
+        report = {"particles": {"first_step_frame": 70}, "pipelines": {"measured": {"fallbackDraws": 3}}}
+        for found in self.problems(run_of(PIPELINES, report=report)):
+            self.assertIn("fallback draws 3", found)
+
     def test_a_particles_field_that_is_no_object_counts_as_absent(self):
         for particles in (1, "x", [1], True):
             with self.subTest(particles=particles):
