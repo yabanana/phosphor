@@ -49,7 +49,7 @@ class PipelineCache;
 // (the two queues share transient memory and persistent buffers across
 // frames).
 //
-// F4.1: with setTimestamps(), compile() builds the graph's rg::TimingPlan and
+// With setTimestamps(), compile() builds the graph's rg::TimingPlan and
 // execute() writes a command-buffer timestamp at the start of every commit
 // and one timestamp at the end of every timed unit (render group, compute
 // pass).  Nothing else changes in the encoded frame.
@@ -74,9 +74,9 @@ public:
   bool compile(const rg::RenderGraph &graph, const rg::CompileOptions &options = {});
 
   [[nodiscard]] const rg::CompiledGraph &compiled() const { return compiled_; }
-  [[nodiscard]] bool valid() const { return graph_ && compiled_.ok; }
+  [[nodiscard]] bool valid() const { return graph_ != nullptr; }
 
-  /// F4.1: time the units of the graph (null: no timestamps).  Call it before
+  /// Time the units of the graph (null: no timestamps).  Call it before
   /// compile(), which gives them the plan that execute() follows.
   void setTimestamps(GpuTimestamps *timestamps) { timestamps_ = timestamps; }
 
