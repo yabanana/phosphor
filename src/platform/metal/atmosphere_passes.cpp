@@ -308,7 +308,6 @@ struct AtmospherePasses::Impl {
             copy3(fogParams.albedo,fog.albedo);fogParams.anisotropy=float(fog.anisotropy);fogParams.historyWeight=float(fog.historyWeight);fogParams.positionThreshold=float(fog.positionThreshold);
             fogParams.depthRelativeThreshold=float(fog.depthRelativeThreshold);fogParams.maxTraceDistance=1e6f;
             copy3(fogParams.cameraPosition,camera);
-            fogParams.timeSeconds=float(celestial.seconds);
             copy3(fogParams.sunDirection,celestial.sunDirection);copy3(fogParams.sunIrradiance,celestial.sunIrradiance);
             copy3(fogParams.moonDirection,celestial.moonDirection);copy3(fogParams.moonIrradiance,celestial.moonIrradiance);
             fogParams.slotCount=scene.buffers().slotCapacity();

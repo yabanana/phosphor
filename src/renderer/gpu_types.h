@@ -1390,7 +1390,7 @@ struct GPUFogParams {
     float heightBase, maxDensity, historyWeight, positionThreshold;
     float sunDirection[3], maxTraceDistance;
     float sunIrradiance[3], depthRelativeThreshold;
-    float cameraPosition[3], timeSeconds;
+    float cameraPosition[3], reserved5;
     u32 lightCount, slotCount, flags, generation;
     u32 reserved1, reserved2, corruption, reserved3;
     float moonDirection[3], pad0;
