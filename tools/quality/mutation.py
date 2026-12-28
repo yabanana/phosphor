@@ -16,7 +16,8 @@ import run_lease
 # doctest assertion has this case-sensitive signature. Check every other
 # diagnostic even if the expected assertion appeared first.
 DOCTEST_ASSERTION = re.compile(
-    r"(?::\d+(?::\d+)?|\(\d+\)):\s*(?:FATAL )?ERROR:\s*(?:CHECK|REQUIRE|FAIL)(?:_[A-Z_]+)?\s*\(")
+    r"(?::\d+(?::\d+)?|\(\d+\)):\s*(?:FATAL )?ERROR:\s*(?:CHECK|REQUIRE|FAIL)(?:_[A-Z_]+)?\s*\("
+    r"([^\r\n]*\))?")
 ABNORMAL = re.compile(
     r"(?im)^\s*(?:SIGNAL|SKIPPED)\b|\b(?:timeout|timed out|no end after|"
     r"crash(?:ed)?|SIG(?:SEGV|ABRT|KILL|BUS|ILL|TERM|FPE)|segmentation (?:fault|violation)|"
@@ -25,7 +26,10 @@ ABNORMAL = re.compile(
 
 
 def check_execution(output, code):
-    if code not in (0, 1) or ABNORMAL.search(DOCTEST_ASSERTION.sub("", output)):
+    # Doctest prints the expression. Ignore only the C++ enumerator, even on a line with a real timeout.
+    diagnostics = DOCTEST_ASSERTION.sub(
+        lambda match: re.sub(r"\bstd::future_status::timeout\b", "", match[1] or ""), output)
+    if code not in (0, 1) or ABNORMAL.search(diagnostics):
         raise ValueError("Crash, timeout, build error or unknown mutant result")
 
 

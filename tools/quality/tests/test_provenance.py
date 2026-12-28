@@ -90,6 +90,16 @@ class Provenance(unittest.TestCase):
             with self.assertRaises(ValueError):
                 observations.sample("trial", self.root / "manifest", set(), rule, "x")
 
+    def test_future_status_is_not_a_process_timeout(self):
+        check = "CHECK( idle.wait_for(limit) == std::future_status::timeout )"
+        trial = f"queue.cpp:78: ERROR: {check} is NOT correct!"
+        self.assertEqual(mutation.survivor(f"{trial}\nEXIT 1\n", check), 0)
+        for error in (" TIMEOUT", "\nrunner: timeout after 30 s", "\ntimed out", "\nSIGTERM"):
+            with self.subTest(error=error), self.assertRaises(ValueError):
+                mutation.survivor(f"{trial}{error}\nEXIT 1\n", check)
+        with self.assertRaises(ValueError):
+            mutation.check_execution(trial, -15)
+
     def test_mutant_runner_uses_the_same_crash_detection(self):
         with self.assertRaises(ValueError):
             mutation.check_execution("probe:1: ERROR: CHECK(false)\nno end after 180 s", 1)
