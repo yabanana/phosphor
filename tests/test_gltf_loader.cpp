@@ -730,6 +730,14 @@ struct FullQuad {
         model["nodes"]      = {light, {{"mesh", 0}, {"children", {2}}}, light};
         model["nodes"][0]["children"] = {1};
     }
+    // Gives the quad a material that turns its UVs by a quarter.
+    void turnUvs() {
+        model["materials"] = json::parse(R"([{"pbrMetallicRoughness":{"baseColorTexture":{"index":0,"extensions":{
+            "KHR_texture_transform":{"rotation":1.57079632679}}}}}])");
+        model["textures"] = {{{"source", 0}}};
+        model["images"]   = {{{"uri", kTinyPng}}};
+        model["meshes"][0]["primitives"][0]["material"] = 0;
+    }
 };
 } // namespace
 
@@ -766,12 +774,8 @@ TEST_CASE("rf.11.uv_float_unchanged") {
 
 TEST_CASE("glTF loader: supplied tangents turn with the UVs that a shared transform is baked into") {
     FullQuad quad;
-    quad.model["materials"] = json::parse(R"([{"pbrMetallicRoughness":{"baseColorTexture":{"index":0,"extensions":{
-        "KHR_texture_transform":{"rotation":1.57079632679}}}}}])");
-    quad.model["textures"] = {{{"source", 0}}};
-    quad.model["images"]   = {{{"uri", kTinyPng}}};
+    quad.turnUvs();
     json& primitives = quad.model["meshes"][0]["primitives"];
-    primitives[0]["material"] = 0;
     primitives.push_back(primitives[0]);
     primitives[1]["attributes"].erase("TEXCOORD_0"); // no UVs to turn: the tangents stay
     GpuScene scene;
@@ -787,6 +791,20 @@ TEST_CASE("glTF loader: supplied tangents turn with the UVs that a shared transf
         } else {
             CHECK(tangent == glm::vec4(1, 0, 0, 1));
         }
+    }
+}
+
+TEST_CASE("glTF loader: without normals the supplied tangents stay as they are under a shared transform") {
+    FullQuad quad;
+    quad.turnUvs();
+    quad.attributes().erase("NORMAL");
+    GpuScene scene;
+    REQUIRE(loadModelJson(quad.model, scene, "phosphor_tangent_without_normal.gltf"));
+    REQUIRE(scene.vertices().size() == 4);
+    for (const GPUVertex& v : scene.vertices()) {
+        CHECK(v.u == doctest::Approx((v.py - 1) / 2)); // the UVs are turned
+        CHECK(glm::vec4(v.tx, v.ty, v.tz, v.tw) == glm::vec4(1, 0, 0, 1));
+        CHECK(glm::vec3(v.nx, v.ny, v.nz) == glm::vec3(0, 0, 1)); // generated
     }
 }
 
