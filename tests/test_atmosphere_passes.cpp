@@ -154,7 +154,7 @@ class Rig final : rg::PassContext {
             CHECK(kernel == (rt.ready ? "fog_inject_rt" : "fog_inject"));
             CHECK(pass_->name.ends_with(rt.ready ? "RT visibility" : "CSM visibility"));
             const u32 flags = reinterpret_cast<const GPUFogParams*>(t.buffers[0])->flags;
-            CHECK((flags & (VOLUME_SHADOW_RT | VOLUME_SHADOW_CSM)) == (rt.ready ? VOLUME_SHADOW_RT : cascades ? VOLUME_SHADOW_CSM : 0u));
+            CHECK((flags & VOLUME_SHADOW_CSM) == (cascades && !rt.ready ? VOLUME_SHADOW_CSM : 0u));
             if (!rt.ready) CHECK(std::all_of(t.textures.begin() + 8, t.textures.begin() + 12, [&](MTL::GPUAddress map) { return read(map); }));
             probes = (flags & VOLUME_ENABLE_GI) != 0;
             if (probes) CHECK((t.buffers[3] == gi_.resources.params && t.buffers[4] == input_.gpuAddress()));

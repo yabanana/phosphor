@@ -315,9 +315,8 @@ struct AtmospherePasses::Impl {
             fogParams.lightCount=direct->lightCount();
             fogParams.generation=u32(fogDecision.generation);
             fogParams.flags=(!fogDecision.reset?VOLUME_HISTORY_VALID:0u)|
-                            (graphInputs.fogUsesRt?VOLUME_SHADOW_RT:
-                             (shadows.readResources().parameters.flags&SHADOW_FLAG_CSM)?VOLUME_SHADOW_CSM:0u)|
-                            (gi?VOLUME_ENABLE_GI:0u)|(fogParams.lightCount?VOLUME_ENABLE_LOCAL_LIGHTS:0u);
+                            (!graphInputs.fogUsesRt&&(shadows.readResources().parameters.flags&SHADOW_FLAG_CSM)?VOLUME_SHADOW_CSM:0u)|
+                            (gi?VOLUME_ENABLE_GI:0u);
             if(!options.fogHistory)fogParams.flags&=~VOLUME_HISTORY_VALID; // full-rate control without froxel history
             if(diagnostics&&diagnostics->homogeneousFog()){fogParams.heightFalloff=options.fogFixtureFalloff>0?options.fogFixtureFalloff:0.0f;fogParams.heightBase=0;fogParams.densityAtBase=0.01f;fogParams.flags&=~VOLUME_HISTORY_VALID;}
             if(fault==VOLUME_CORRUPT_HISTORY&&(fogParams.flags&VOLUME_HISTORY_VALID)){

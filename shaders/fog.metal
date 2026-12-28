@@ -92,7 +92,7 @@ METAL_FUNC void fogInject(constant GPUFogParams& p,device GPUFogCell* cells,cons
         if(any(lunar>0))
             incident+=lunar*atmoHgPhase(dot(ray,moon),p.anisotropy)*visibility.reach(point,moon,p.maxTraceDistance,p);
         if(p.flags&VOLUME_ENABLE_GI)incident+=fogGi(point,ray,p.anisotropy,probes,states,irradiance,moments);
-        if((p.flags&VOLUME_ENABLE_LOCAL_LIGHTS)&&p.lightCount){
+        if(p.lightCount){
             uint seed=giHash(fogIndex(cell,p)^p.frameIndex*7919u);
             const uint samples=clamp(p.maxLocalLights,1u,16u);
             for(uint i=0;i<samples;++i){

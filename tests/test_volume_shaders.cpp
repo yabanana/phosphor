@@ -462,8 +462,10 @@ TEST_CASE("fog: the cascades shadow the sun alone, and a ray shadows any light")
     const auto lit = [](float2) { return 0.f; };
     constexpr float sun = 10, moon = 0.5f, lamp = FogColumn::lamp;
     FogColumn fog;
+    fog.p.lightCount = 0;
     CHECK(fog.inject(false, shadowed) == approx(sun + moon)); // without cascades to read
-    fog.p.flags = VOLUME_SHADOW_CSM | VOLUME_ENABLE_LOCAL_LIGHTS;
+    fog.p.lightCount = 2;
+    fog.p.flags = VOLUME_SHADOW_CSM;
     CHECK(fog.inject(false, lit) == approx(sun + moon + lamp));
     CHECK(fog.inject(false, shadowed) == approx(moon + lamp));
     CHECK(trace.rays.empty());
@@ -483,6 +485,7 @@ TEST_CASE("fog: the cascades shadow the sun alone, and a ray shadows any light")
     CHECK(fog.counters[0].value == 4 * FogColumn::cells);
 
     FogColumn night(-1); // no ray toward a light behind the planet
+    night.p.lightCount = 0;
     CHECK(night.inject(true) == approx(moon));
     CHECK(trace.rays.size() == FogColumn::cells);
     std::fill_n(night.p.moonIrradiance, 3, 0.f);
