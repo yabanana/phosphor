@@ -64,8 +64,7 @@ struct VolumeDiagnostics::Impl {
         s.provenance=nullptr;if(capture&&!config.path.empty()){std::ifstream manifest(std::filesystem::path(config.path)/"provenance.json");if(manifest)manifest>>s.provenance;}
         params={};params.transWidth=expected.transmittanceWidth;params.transHeight=expected.transmittanceHeight;params.multiWidth=expected.multiWidth;params.multiHeight=expected.multiHeight;
         params.skyWidth=expected.skyWidth;params.skyHeight=expected.skyHeight;params.fogX=fog.gridX;params.fogY=fog.gridY;params.fogZ=fog.gridZ;
-        params.frameLo=u32(frame);params.frameHi=u32(frame>>32);params.expectedPhysicsRevision=expected.parameterRevision;params.expectedSkyRevision=expected.skyRevision;
-        params.sampleCount=VOLUME_LUT_SAMPLES+VOLUME_CELESTIAL_RAYS+(constantFixture?VOLUME_FOG_SAMPLES:0u);params.corruption=config.corruption;params.homogeneous=config.homogeneousFog;
+        params.sampleCount=VOLUME_LUT_SAMPLES+VOLUME_CELESTIAL_RAYS+(constantFixture?VOLUME_FOG_SAMPLES:0u);params.corruption=config.corruption;
         params.fixtureHeightFalloff=config.homogeneousFog?config.fixtureFalloff:0.0f;params.applyWidth=fog.outputWidth;params.applyHeight=fog.outputHeight;params.applyOffset=u32(frame);
         params.fixtureExtinction=0.01f;params.fixtureSource[0]=0.01f;params.fixtureSource[1]=0.02f;params.fixtureSource[2]=0.03f;
         if(constantFixture){const u32 xy=(fog.gridY/2)*fog.gridX+fog.gridX/2;params.fogIndices[0]=xy+fog.gridX*fog.gridY;params.fogIndices[1]=xy+(fog.gridZ/2)*fog.gridX*fog.gridY;params.fogIndices[2]=xy+(fog.gridZ-1)*fog.gridX*fog.gridY;}

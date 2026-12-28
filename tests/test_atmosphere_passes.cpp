@@ -132,12 +132,7 @@ class Rig final : rg::PassContext {
         }
         if (kernel == "atmosphere_sky_view") filled_.at(frame.view) = t.textures[5];
         if (kernel == "atmosphere_apply") CHECK(t.textures[2] == filled_.at(frame.view)); // the sky of this view
-        if (kernel == "volume_numeric_collect") {
-            examined = true;
-            // The diagnostic expects the tables that the frame asks for, the stale ones included.
-            CHECK(reinterpret_cast<const GPUVolumeDiagnosticParams*>(t.buffers[17])->expectedPhysicsRevision ==
-                  reinterpret_cast<const GPUAtmosphereParams*>(t.buffers[0])->parameterRevision);
-        }
+        if (kernel == "volume_numeric_collect") examined = true;
         if (kernel.starts_with("volume_foreign_")) {
             const auto& d     = *reinterpret_cast<const GPUVolumeDiagnosticParams*>(t.buffers[17]);
             const bool  cloud = kernel.ends_with("cloud_history");
@@ -411,6 +406,8 @@ TEST_CASE("a fault of the atmosphere is in what the examined frame is given, and
         nlohmann::json report;
         std::ifstream(directory / "frame-000003-view-0.json") >> report;
         CHECK(report["corruption_armed"] == true);
+        // The diagnostic expects the tables that the frame asks for, the stale ones included.
+        CHECK(report["settings"]["expected_physics_revision"] == report["parameter_blocks"]["submitted_atmosphere"][86]);
         const auto words = [&](const char* block) { return report["parameter_blocks"][block].get<std::array<u32, sizeof(GPUAtmosphereParams) / 4>>(); };
         auto given = std::bit_cast<GPUAtmosphereParams>(words("expected_atmosphere"));
         CHECK((given.corruption == 0 && given.sunIrradiance[0] > 0 && given.moonPhase > 0));

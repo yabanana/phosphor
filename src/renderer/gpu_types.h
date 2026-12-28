@@ -1471,8 +1471,7 @@ PHOSPHOR_GPU_CONSTANT u32 VOLUME_FOG_APPLY_SAMPLES = VOLUME_FOG_APPLY_X*VOLUME_F
 struct GPUVolumeDiagnosticParams {
     u32 transWidth,transHeight,multiWidth,multiHeight;
     u32 skyWidth,skyHeight,fogX,fogY;
-    u32 fogZ,frameLo,frameHi,expectedPhysicsRevision;
-    u32 expectedSkyRevision,sampleCount,corruption,homogeneous;
+    u32 fogZ,sampleCount,corruption;
     float fixtureExtinction,fixtureSource[3];
     u32 fogIndices[3],stampKind;
     // Fixture extinction sigma(y) = fixtureExtinction * exp(-falloff * y),
@@ -1480,7 +1479,7 @@ struct GPUVolumeDiagnosticParams {
     float fixtureHeightFalloff;
     u32 applyWidth,applyHeight,applyOffset;
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUVolumeDiagnosticParams)==112,"GPUVolumeDiagnosticParams layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUVolumeDiagnosticParams)==92,"GPUVolumeDiagnosticParams layout");
 struct GPUFogApplySample {
     u32 x,y;float depth,pad;
     float before[4],after[4];
