@@ -658,7 +658,6 @@ class CollisionCheck(unittest.TestCase):
         with mock.patch.dict(backend.f16_check.THRESHOLDS["gates"], {"par3": {"max_fraction_of_fall_height": backend.f16_check.THRESHOLDS["gates"]["par3"]["max_fraction_of_fall_height"] * 2}}):
             self.assert_verdict(self.run_case("bounce"), 0)
 
-    # --- the wrapper (static) --------------------------------------------------------------------------------------------------
 
 class Registry(unittest.TestCase):
     """The real registry of tools/f16_check.py with the module tools/f16_keys/34.py."""
@@ -666,7 +665,7 @@ class Registry(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.registry = backend.f16_check.load_registry()
-        cls.keys = {name: spec for name, spec in cls.registry.keys.items() if spec["module"] == "34" and spec["module"] == "34"}
+        cls.keys = {name: spec for name, spec in cls.registry.keys.items() if spec["module"] == "34"}
 
     def test_the_fourteen_keys(self):
         self.assertEqual(len(self.keys), 14)
@@ -677,7 +676,6 @@ class Registry(unittest.TestCase):
             self.assertTrue(spec["gated"])
             self.assertIn(spec["rig"], backend.RIGS)
         self.assertEqual(sorted(spec["rig"] for spec in self.keys.values()), sorted(backend.RIGS))
-
 
     def test_par3_is_covered_with_the_restitution_control(self):
         par3 = {name: spec for name, spec in self.keys.items() if spec["gate"] == "PAR-3"}
