@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """F16 ticket 18a (brief 18a1): tests of the key module tools/f16_keys/18a.py (the SHD-1 / SHD-3 keys and the acceptance keys).
 
-K1 the module loads through the real registry and lists exactly the thirteen typed keys, each a `script` key of the wrapper whose rig and
-controls the backend's table (tools/f16_blend_ray.py) defines; K2 the gate keys name their controls; K4 the plan mode of
+K1 the module loads through the real registry and lists exactly the thirteen typed keys, each a `script` key of tools/f16_blend_ray.py with a rig
+and controls of its table; K2 the gate keys name their controls; K4 the plan mode of
 tools/f16_check.py names the keys.
 
 Run offline (also `ctest -R f16_keys_18a_python`):

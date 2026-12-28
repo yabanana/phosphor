@@ -2,8 +2,8 @@
 """F16 closure round (attempt 7), decision D12: tests of the key module tools/f16_keys/18c.py (`blend-ghost@csm-fog`, the CSM froxel source with a
 ghost pane).
 
-K1 the module loads through the real registry and lists exactly the one typed key, a `script` key of the wrapper whose rig and control the backend's
-table (tools/f16_blend_ray.py) defines; K2 the plan mode of tools/f16_check.py names the key and lists no capture line (a script key);
+K1 the module loads through the real registry and lists exactly the one typed key, a `script` key of tools/f16_blend_ray.py with a rig and a
+control of its table; K2 the plan mode of tools/f16_check.py names the key and lists no capture line (a script key);
 K3 the key is distinct from `blend-ghost@csm` (F14 off, the room rig): its rig, scenes and F14 flags differ.
 
 Run offline (also `ctest -R f16_keys_18c_python`):

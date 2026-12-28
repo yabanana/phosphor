@@ -2,8 +2,8 @@
 """F16 ticket 18b (brief 18b1): tests of the key module tools/f16_keys/18b.py (the SHD-2 keys and the acceptance keys of the CSM rules of
 blended casters).
 
-K1 the module loads through the real registry and lists exactly the six typed keys, each a `script` key of the wrapper whose rig and
-controls the backend's table (tools/f16_blend_ray.py) defines; K2 the gate key names its control; K4 the plan mode of
+K1 the module loads through the real registry and lists exactly the six typed keys, each a `script` key of tools/f16_blend_ray.py with a rig
+and controls of its table; K2 the gate key names its control; K4 the plan mode of
 tools/f16_check.py names the keys.
 
 Run offline (also `ctest -R f16_keys_18b_python`):
