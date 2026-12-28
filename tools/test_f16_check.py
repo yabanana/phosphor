@@ -168,6 +168,7 @@ class Env(unittest.TestCase):
         patches = [mock.patch.object(f16_check, "capture", capture or self.fake_capture())]
         if backend is not None:
             patches.append(mock.patch.object(f16_check, "run_backend", backend))
+            patches.append(mock.patch.object(f16_check, "require_script_python", lambda timeout: None))  # a fake backend needs no interpreter
         with contextlib.ExitStack() as stack:
             for p in patches:
                 stack.enter_context(p)
@@ -841,6 +842,20 @@ class Scripts(Env):
         for name, rest in (("", []), ("control-c", ["--control", "c"])):
             self.assertEqual(facts[name], {"argv": [str(self.binary.resolve()), str((out / "stub" / name).resolve()), "two words", *rest],
                                            "isolated": 1, "modules": ["numpy", "mitsuba"]})
+
+    def test_a_uv_that_cannot_start_python_is_an_invalid_run_that_names_the_cause_and_never_a_verdict(self):
+        starts = self.tmp / "starts"
+        uv = self.tmp / "bin" / "uv"  # what uv does when its cache lacks a package: exit 1, as a failed gate, before Python starts
+        uv.parent.mkdir()
+        uv.write_text(f"#!/bin/sh\necho start >> '{starts}'\necho 'mitsuba was not found in the cache' >&2\nexit 1\n")
+        uv.chmod(0o755)
+        out = self.out()
+        with mock.patch.dict(os.environ, {"PATH": f"{uv.parent}:{os.environ['PATH']}"}):
+            code = self.main("--run", "--out", str(out), "--only", "dec-overflow/rig=decal-attached")
+        self.assertEqual(code, 5, self.stdout + self.stderr)
+        self.assertIn("mitsuba was not found in the cache", self.stderr)
+        self.assertEqual(starts.read_text().count("start"), 1)  # no backend starts, neither for the gate nor for the control
+        self.assertFalse((out / "results.json").exists())
 
     def test_a_backend_exiting_1_makes_the_key_red_and_its_control_still_runs(self):
         self.assertEqual(self.run_key(1, 1), 1)

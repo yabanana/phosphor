@@ -781,6 +781,8 @@ def run_captures(registry, names, args, out, binary, suffix):
     # closure attempt 7 (WP EXCL): what the backend keys get of --family / --extra / --validate
     tokens = forwarded_tokens(family, args.extra, validate)
     scripts = any(registry.keys[n]["kind"] == "script" for n in jobs)
+    if scripts:
+        require_script_python(args.timeout)
     forward = ForwardedBinary(binary, tokens, validate) if tokens and scripts else None
     order_shortfall = binary_reports_order_shortfall(binary)
     try:
@@ -947,6 +949,15 @@ def metalfx_defect_filter(text):
 
 # The interpreter of every `script` backend: the image judges need numpy, the ray references mitsuba.
 SCRIPT_PYTHON = ("uv", "run", "--offline", "--no-project", "--python", "3.13", "--with", "mitsuba==3.9.1", "--with", "numpy", "python", "-I")
+
+
+def require_script_python(timeout):
+    """Starts SCRIPT_PYTHON once, before any key runs.  When a package is not in its cache, uv exits 1 before Python starts, and exit 1 of a
+    backend is a failed gate or a control that fails as it must.  An environment without the interpreter is an internal error (exit 5),
+    like a missing uv."""
+    done = subprocess.run([*SCRIPT_PYTHON, "-c", ""], capture_output=True, text=True, timeout=timeout)
+    if done.returncode != 0:
+        raise RuntimeError(f"the interpreter of the script keys does not start (exit {done.returncode}): {done.stderr.strip()}")
 
 
 def run_script(spec, name, folder, binary, timeout, forward=None, family=None, env=None, metalfx_defect=False):
