@@ -30,11 +30,11 @@ class CullingViz final : public TestBench {
 public:
     explicit CullingViz(bool script = false) : script_(script) {}
     void setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) override;
-    void update(float dt, ECS& ecs) override;
+    BenchEvents update(const BenchStep& step, ECS& ecs) override;
 
     [[nodiscard]] const char* getName() const override { return "Culling Visualization"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
-    bool scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const override;
+    [[nodiscard]] std::optional<CameraShot> scriptedCamera(double time, u32 update) const override;
 
 private:
     static constexpr u32 GRID_DIM   = 100;  // 100x100 = 10,000 buildings
@@ -43,7 +43,6 @@ private:
 
     void     setupCity(ECS& ecs, GpuScene& gpuScene, const TextureManager& textures);
     void     setupScript(ECS& ecs, GpuScene& gpuScene);
-    void     updateScript(float dt, ECS& ecs);
     EntityID addBuilding(ECS& ecs, glm::vec3 position, float height, float color, float roughness) const;
     EntityID addWall(ECS& ecs) const;
 
@@ -56,10 +55,7 @@ private:
     EntityID sphere_ = INVALID_ENTITY;
     u32      buildingMesh_ = 0;
     u32      cubeMesh_     = 0;
-    double   time_     = 0.0;
-    double   nextChurn_ = 0.25;
     u64      churnRng_ = 0x9E3779B97F4A7C15ull;
-    mutable int lastSegment_ = -1;
 };
 
 } // namespace phosphor

@@ -84,12 +84,11 @@ public:
     [[nodiscard]] static bool validScenario(std::string_view scenario);
     [[nodiscard]] static bool parse(std::string_view scenario, TerrainOptions& out, std::string& error);
     // The scenarios the class-manifest export covers (each a valid scenario string).
-    [[nodiscard]] static std::span<const std::string_view> scenarios();
+    [[nodiscard]] static std::vector<std::string_view> scenarios();
     // Radiance of the scenario's declared constant environment (0 for an unknown scenario).
     [[nodiscard]] static float environmentRadiance(std::string_view scenario);
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
-    void update(float, ECS&) override {}
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return texturesDir_.empty() ? "procedural" : texturesDir_.c_str(); }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;

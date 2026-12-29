@@ -41,10 +41,6 @@ void StressTest::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     LOG_INFO("StressTest: setup complete (%u entities)", ecs.entityCount());
 }
 
-void StressTest::update([[maybe_unused]] float dt, [[maybe_unused]] ECS& ecs) {
-    // Static scene -- no per-frame updates
-}
-
 CameraSetup StressTest::getDefaultCamera() const {
     CameraSetup cam{};
     cam.position = glm::vec3(0.0f, 30.0f, 80.0f);

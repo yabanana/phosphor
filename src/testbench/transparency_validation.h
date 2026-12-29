@@ -265,19 +265,12 @@ public:
     };
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
-    void update(float dt, ECS& ecs) override;
-    bool takeToggleEvent() override;
-    void observeBlendGate(u64 frame, u32 heldBlendMaterials) override; // route-toggle/late=1
-    void observeRoutedInstances(u32 routedInstances) override { observedRouted_ = routedInstances; } // /hold=K
-    void observePipelineUnion(u32 pipelineUnion) override { observedUnion_ = pipelineUnion; } // /hold=K
-    // activation-toggle's flips wait for a held BLEND edit (ActivationToggleSchedule over observeBlendGate's held
-    // count); the other toggle rigs (cull-classes/toggle=1, ras-volume-toggle, route-toggle) keep their fixed schedule.
-    u32 takeToggleTimeout() override { return paneSchedule_.takeTimeout(); }
-    bool pendingToggle(u32& waited) const override { return paneSchedule_.pending(waited); }
+    BenchEvents update(const BenchStep& step, ECS& ecs) override;
+    [[nodiscard]] std::optional<u32> pendingToggle() const override { return paneSchedule_.pending(); }
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-transparency-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
-    bool scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const override; // clip-blend-orbit's orbit
+    [[nodiscard]] std::optional<CameraShot> scriptedCamera(double time, u32 update) const override; // clip-blend-orbit's orbit
 
     [[nodiscard]] std::string_view scenario() const { return spec_.name; }
     /// Blended instances in creation order, and for each the index into the rig's listing (plane index, or quad index).
@@ -606,7 +599,7 @@ public:
     [[nodiscard]] static std::vector<u8> clipChecker();
     /// the orbit pose at scene time `t` seconds (double precision, stored as float); target (0, ClipOrbitCentreY,
     /// ClipOrbitCentreZ).
-    static void clipOrbitCamera(double t, glm::vec3& position, glm::vec3& target);
+    [[nodiscard]] static CameraShot clipOrbitCamera(double t);
     // clip-glass-orbit, the raster-glass native clip (not one of the ten names, in no rig
     // list): clip-blend-orbit's floor, lights and orbit camera (clipOrbitCamera) without panes A and B; the back wall cut into
     // ClipGlassWallColumns x ClipGlassWallRows checks of ClipGlassWallCell m (the floor's two materials; check (column, row) from
@@ -650,7 +643,7 @@ private:
     void setupCull(ECS& ecs, GpuScene& scene, TextureManager& textures);
     void setupPlanes(ECS& ecs, GpuScene& scene); // the plane, quad and partial-render scenes
     void spawnGrowSpheres(ECS& ecs, bool blend); // row by row, one entity material each
-    void applyRouteHoldEdit(ECS& ecs);
+    void applyRouteHoldEdit(u64 frame, ECS& ecs);
     void editHoldMaterial(u32 material, const MaterialDescription& description);
     void flipHoldVolumeSides();
 
@@ -665,13 +658,9 @@ private:
     std::vector<u32> listing_;
     u32 q5Double_ = ~0u, q5Single_ = ~0u; // Q5's two library materials (cull-classes)
 
-    u32 toggleEvery_ = 0, updates_ = 0;
-    bool toggleEvent_ = false;
-    ActivationToggleSchedule paneSchedule_; // activation-toggle's flips (toggleEvery_; inert for the other rigs)
+    u32 toggleEvery_ = 0;
+    ActivationToggleSchedule paneSchedule_; // activation-toggle's flips; the other rigs do not wait for a held edit
     MaterialDescriptionPtr routeStripped_;  // route-toggle/strip=1: the pane's extension while it is removed
-    // What the engine reported before this update: the frame, the held deltas, the routed instances and the pipeline feature union.
-    u64 observedFrame_ = 0;
-    u32 observedHeld_ = 0, observedRouted_ = 0, observedUnion_ = 0;
     // route-toggle/late=1 and /hold=K: the edit's frame, whether its apply is still awaited, the updates that observed it held and the
     // bound on them (LateApplyBound clamped to the run).
     u64 lateAddFrame_ = 0;

@@ -99,9 +99,9 @@ void Engine::noteF16ToggleTimeout(u32 waited) {
 
 bool Engine::finishF16ActivationToggle() {
     // F16.46: a flip still due when the run ends (it was waiting for a held BLEND edit, or fired late behind one): the schedule was cut.
-    u32 waited = 0;
-    if (!activeBench_->pendingToggle(waited)) return true;
-    std::printf("ACTIVATION RIG TIMEOUT key=%s held=%u frame=%llu (the run ended)\n", options_.materialScene.c_str(), waited,
+    const std::optional<u32> waited = activeBench_->pendingToggle();
+    if (!waited) return true;
+    std::printf("ACTIVATION RIG TIMEOUT key=%s held=%u frame=%llu (the run ended)\n", options_.materialScene.c_str(), *waited,
                 static_cast<unsigned long long>(context_->frameIndex()));
     std::fflush(stdout);
     return false;

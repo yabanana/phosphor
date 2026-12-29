@@ -28,7 +28,7 @@ namespace phosphor {
 //   particles-budget     one alpha emitter (BOX centre (0, 1.5, -4), half extent (4, 2, 2), rate 32768 /s, lifetime 2 s) in front of an
 //                        unlit backdrop 12 x 7 m at z = -3, camera (0, 1.5, 6) -> (0, 1.5, 0), capacity 65536; `/bg=1`: no emitter,
 //                        `/n=1048576`: rate 524288 /s and capacity 1048576 (each field at most once, not both).
-//   particles-pool/pause=1  (ticket 31b, particles-pool only, at most once) the same rig with TestBench::particlesPaused() true on frames
+//   particles-pool/pause=1  (ticket 31b, particles-pool only, at most once) the same rig with BenchEvents::particlesPaused set on frames
 //                        400-429: the engine passes dt = 0 to the emitter table and the step, the pool holds at step 400.  The CPU run
 //                        (runParticleRig, particle_resim_cli) is step-indexed and ignores the field.
 //   particles-pool/orbit=1  (ticket 32, particles-pool only, at most once, combinable with /pause=1) the same rig with the camera on a
@@ -175,22 +175,18 @@ public:
     [[nodiscard]] static ParticleRigSpec spec(std::string_view scenario);
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
-    void update(float dt, ECS& ecs) override;
-    /// Rule 6 of ticket 30: the number of steps executed so far, set by the engine before `update`.  The scripts key on it.
-    void setSimulationStep(u64 n) override { step_ = n; }
-    /// Ticket 31b (review M5): `/pause=1` holds the particle clock on frames 400-429 (update calls 401-430).
-    [[nodiscard]] bool particlesPaused() const override {
-        return script_.spec().pause && updates_ > PauseFirstFrame && updates_ <= PauseFirstFrame + PauseFrames;
-    }
+    /// The emitter scripts key on the particle step, not on the update: frames without a drawable shift the two.  `/pause=1` holds the
+    /// particle clock on updates 400-429.
+    BenchEvents update(const BenchStep& step, ECS& ecs) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-particle-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
-    /// Ticket 32: the orbit camera of `/orbit=1` (frame-keyed: the time is unused); false on every other rig.
-    bool scriptedCamera(double, glm::vec3& position, glm::vec3& target, bool& cut) const override;
+    /// The orbit camera of `/orbit=1`, keyed on the update; none on every other rig.
+    [[nodiscard]] std::optional<CameraShot> scriptedCamera(double time, u32 update) const override;
     /// The frame whose camera is used: `frame` without pause; with pause the camera holds the frame of 400 on frames 400-430.
     [[nodiscard]] static u32 orbitFrame(u32 frame, bool pause);
     /// The orbit camera of `frame` (angle = 2 pi orbitFrame / OrbitFrames, computed in double).
-    static void orbitCamera(u32 frame, bool pause, glm::vec3& position, glm::vec3& target);
+    [[nodiscard]] static CameraShot orbitCamera(u32 frame, bool pause);
     /// One revolution of the orbit, in frames.
     static constexpr u32 OrbitFrames = 600;
     /// The orbit radius in metres.
@@ -220,8 +216,6 @@ public:
 private:
     std::string       scenario_, name_;
     ParticleRigScript script_;
-    u64               step_ = 0;
-    u32               updates_ = 0;
     EntityID          clipSun_ = INVALID_ENTITY; // F16 ticket 35b: the moving sun of particles-lit-sun/clip=1
 };
 

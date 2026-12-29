@@ -147,11 +147,10 @@ public:
     [[nodiscard]] static std::string_view toggleTarget(std::string_view scenario);
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
-    bool takeToggleEvent() override;
     /// F16 closure (rule O7): decal-mask-appear, decal-appear and decal-clip create their decals by an update, decal-toggle by a toggle (only
     /// with a toggle period: without `--material-toggle-every` the rig never has a decal).
     [[nodiscard]] bool createsDecalsLate() const override { return spec_.appearAtUpdate >= 0 || (spec_.toggle && toggleEvery_ > 0u); }
-    void update(float dt, ECS& ecs) override;
+    BenchEvents update(const BenchStep& step, ECS& ecs) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-decal-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -175,7 +174,7 @@ public:
 
 private:
     void createDecals(ECS& ecs);
-    void clipStep(ECS& ecs); // F16 ticket 42
+    void clipStep(i32 update, ECS& ecs); // F16 ticket 42
     void toggleStep(ECS& ecs); // F16 ticket 38c
     void createOrderedDecals(ECS& ecs); // F16 ticket 41
 
@@ -183,9 +182,7 @@ private:
     DecalScenarioSpec     spec_;
     const GpuScene*       scene_ = nullptr;
     std::vector<EntityID> decals_;
-    i32                   updates_ = 0;
     u32                   toggleEvery_ = 0;       // F16 ticket 38c
-    bool                  toggleEvent_ = false;   // F16 ticket 38c
     u32                   baseTexture_ = INVALID_TEXTURE_INDEX; // F16 ticket 39
     u32                   ormTexture_ = INVALID_TEXTURE_INDEX;  // F16 ticket 39
     EntityID              post_ = INVALID_ENTITY, attachTarget_ = INVALID_ENTITY;

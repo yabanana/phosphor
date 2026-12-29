@@ -7,6 +7,7 @@
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "null_texture_manager.h"
+#include "support/bench_clock.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -55,16 +56,16 @@ TEST_CASE("F13 mirror fixture has offscreen emitter with independently predictab
 }
 TEST_CASE("F13 emissive step and camera cut are tracked and deterministic") {
     ECS ecs;GpuScene scene;test::NullTextureManager textures;ReflectionValidation moving{"moving-light"};moving.setup(ecs,scene,textures);
+    BenchClock clock;
     const auto before=std::as_const(ecs).getComponent<MaterialComponent>(moving.emissivePanel()).emissiveFactor;
-    moving.update(2.01f,ecs);
+    moving.update(clock.advance(2.01f), ecs);
     CHECK(std::as_const(ecs).getComponent<MaterialComponent>(moving.emissivePanel()).emissiveFactor==glm::vec3(0));
     CHECK(before!=glm::vec3(0));
     CHECK_FALSE(ecs.getArray<MaterialComponent>().changes().empty());
-    ReflectionValidation camera{"disocclusion"};glm::vec3 p,t;bool cut=false;
-    REQUIRE(camera.scriptedCamera(0,p,t,cut));CHECK_FALSE(cut);
-    REQUIRE(camera.scriptedCamera(3.99,p,t,cut));CHECK_FALSE(cut);
-    REQUIRE(camera.scriptedCamera(4.01,p,t,cut));CHECK(cut);
-    REQUIRE(camera.scriptedCamera(4.1,p,t,cut));CHECK_FALSE(cut);
+    const ReflectionValidation camera{"disocclusion"};
+    const auto shot=[&](double time){return camera.scriptedCamera(time,0)->index;};
+    CHECK(shot(3.99)==shot(0));CHECK(shot(4.01)!=shot(3.99));CHECK(shot(4.1)==shot(4.01));
+    CHECK(shot(8.01)!=shot(7.99));
 }
 
 TEST_CASE("F13.1 rough-emitter fixture: rough conductors facing a visible emitter, no sun") {
@@ -104,6 +105,7 @@ TEST_CASE("F13.5 probe-box fixture: a closed emissive room around the camera and
 }
 TEST_CASE("Opaque wide-emission fixture has an independent constant-radiance reference") {
     ECS ecs;GpuScene scene;test::NullTextureManager textures;ReflectionValidation f{"wide-emission"};f.setup(ecs,scene,textures);
+    BenchClock clock;
     const auto e=f.emissivePanel();REQUIRE(e!=INVALID_ENTITY);
     const auto& m=std::as_const(ecs).getComponent<MaterialComponent>(e);
     CHECK(m.emissiveFactor==glm::vec3(368640,128,64));CHECK(m.emissiveFactor.x>65504.f);
@@ -128,28 +130,30 @@ TEST_CASE("Opaque wide-emission fixture has an independent constant-radiance ref
     // perspective at z=4 and 16:9 has half-width <4.2, inside the 8m plane.
     CHECK(t.local==(Trs{.rotation=glm::angleAxis(glm::pi<float>()*.5f,glm::vec3(1,0,0)),.scale={16,1,16}}.matrix()));CHECK(camera.position==glm::vec3(0,0,4));
     CHECK(4*std::tan(3.14159265358979323846/6)*16/9<8);
-    const auto before=t.local;f.update(1,ecs);
+    const auto before=t.local;f.update(clock.advance(1), ecs);
     CHECK(std::as_const(ecs).getComponent<TransformComponent>(e).local==before);
     CHECK(std::as_const(ecs).getComponent<MaterialComponent>(e).emissiveFactor==glm::vec3(368640,128,64));
 }
 
 TEST_CASE("rf.90a.unchanged_pose_is_not_marked") {
     ECS ecs;GpuScene scene;test::NullTextureManager textures;ReflectionValidation f{"disocclusion"};f.setup(ecs,scene,textures);
+    BenchClock clock;
     ecs.endFrame();
-    f.update(1.f/60.f,ecs); // the wall holds its first pose for two seconds
+    f.update(clock.advance(1.f/60.f), ecs); // the wall holds its first pose for two seconds
     CHECK(std::as_const(ecs).getArray<TransformComponent>().changes().empty());
-    f.update(2.5f,ecs);
+    f.update(clock.advance(2.5f), ecs);
     CHECK(std::as_const(ecs).getArray<TransformComponent>().changes().changed.size()==1);
 }
 TEST_CASE("F13 physical AO temporal fixture preserves receiver and steps its only wall once") {
     ECS ecs;GpuScene scene;test::NullTextureManager textures;ReflectionValidation f{"ao-temporal-wall"};f.setup(ecs,scene,textures);
+    BenchClock clock;
     const auto receiver=std::as_const(ecs).getComponent<TransformComponent>(f.mirror());
     const auto initialWall=std::as_const(ecs).getComponent<TransformComponent>(f.occluder());
     CHECK(glm::vec3(receiver.local[3])==glm::vec3(0));CHECK(initialWall.local[3].x==doctest::Approx(.8));
     CHECK(std::as_const(ecs).getComponent<MaterialComponent>(f.occluder()).doubleSided);
     FrameScene frame;extractFrameScene(ecs,scene,frame);CHECK(frame.instances.size()==2);CHECK(frame.lights.empty());
     for(u32 ordinal=0;ordinal<64;++ordinal){
-        f.update(0,ecs);f.update(1.f/60.f,ecs);CHECK(f.aoTemporalOrdinal()==ordinal);
+        f.update(clock.advance(0), ecs);f.update(clock.advance(1.f/60.f), ecs);CHECK(f.aoTemporalOrdinal()==ordinal);
         const auto& wall=std::as_const(ecs).getComponent<TransformComponent>(f.occluder());
         CHECK(wall.local[3].x==doctest::Approx(ordinal<32?.8f:8.f));
         CHECK(std::as_const(ecs).getComponent<TransformComponent>(f.mirror()).local==receiver.local);

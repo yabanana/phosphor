@@ -49,6 +49,7 @@ struct GlassObject {
 struct TransmissionScenarioSpec {
     enum class Backdrop { None, Checker, Panels };
     std::string_view name;
+    bool hasReference = true;   // tools/f15_check.py SCENARIOS mirrors the name (tests/test_transmission_validation.cpp)
     std::vector<GlassObject> glass;
     Backdrop backdrop = Backdrop::Checker;
     float environment = 0.5f;   // constant isotropic radiance of the declared environment
@@ -63,27 +64,26 @@ class TransmissionValidation final : public TestBench {
 public:
     // `motion` (--transmission-motion, F15.1 ticket 13 temporal clip): a scripted camera orbit and an extra emissive panel that
     // slides behind the glass; the static fixture is unchanged without it (tools/f15_clip_check.py transmission clips).
-    explicit TransmissionValidation(std::string scenario, bool motion = false);
+    explicit TransmissionValidation(std::string_view scenario, bool motion = false);
     [[nodiscard]] static bool validScenario(std::string_view scenario);
-    [[nodiscard]] static std::span<const std::string_view> scenarios();
+    [[nodiscard]] static std::vector<std::string_view> scenarios(); // those with a reference image
     // Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static const TransmissionScenarioSpec& spec(std::string_view scenario);
     // Radiance of the scene's declared isotropic environment (0 for an unknown scenario).
     [[nodiscard]] static float environmentRadiance(std::string_view scenario);
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
-    void update(float dt, ECS& ecs) override;
+    BenchEvents update(const BenchStep& step, ECS& ecs) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-transmission-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
-    bool scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const override;
+    [[nodiscard]] std::optional<CameraShot> scriptedCamera(double time, u32 update) const override;
     // The motion script, a pure function of the scene time (unit tested): camera yaw about the target and the panel centre.
     [[nodiscard]] static float orbitYawRadians(double t);
     [[nodiscard]] static glm::vec3 movingPanelCenter(double t);
     [[nodiscard]] bool motion() const { return motion_; }
     [[nodiscard]] EntityID movingPanel() const { return movingPanel_; } // INVALID_ENTITY without motion
 
-    [[nodiscard]] std::string_view scenario() const { return scenario_; }
     [[nodiscard]] std::span<const EntityID> glass() const { return glass_; }       // spec order
     [[nodiscard]] std::span<const EntityID> emitters() const { return emitters_; } // backdrop cells / panels
 
@@ -103,11 +103,11 @@ public:
     static constexpr float PanelAmplitude = 1.8f, PanelRate = 1.3f, PanelY = 2.2f, PanelMotionZ = -1.2f, PanelSize = 1.0f, PanelEmissionScale = 1.5f;
 
 private:
-    std::string scenario_, name_;
+    const TransmissionScenarioSpec& spec_;
+    std::string name_;
     std::vector<EntityID> glass_, emitters_;
-    bool motion_ = false;
+    bool motion_;
     EntityID movingPanel_ = INVALID_ENTITY;
-    double time_ = 0.0;
 };
 
 } // namespace phosphor

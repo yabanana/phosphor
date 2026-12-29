@@ -4,12 +4,12 @@
 #include "scene/ecs.h"
 #include "scene/components.h"
 #include "null_texture_manager.h"
+#include "support/bench_clock.h"
 #include <doctest/doctest.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -20,6 +20,7 @@ struct Fixture {
     GpuScene scene;
     test::NullTextureManager textures;
     LightingValidation bench;
+    BenchClock clock;
     explicit Fixture(std::string scenario) : bench(std::move(scenario)) { bench.setup(ecs, scene, textures); }
     const ECS& read() const { return ecs; }
 };
@@ -30,7 +31,7 @@ TEST_CASE("lighting fixture: all named scenarios are explicit and invalid choice
     for (std::string_view name : LightingValidation::scenarios()) {
         CHECK(LightingValidation::validScenario(name));
         LightingValidation scene{std::string(name)};
-        CHECK(scene.scenario() == name);
+        CHECK(scene.getName() == "Lighting validation: " + std::string(name));
         CHECK(std::string(scene.getName()).find(name) != std::string::npos);
     }
     CHECK_FALSE(LightingValidation::validScenario(""));
@@ -84,7 +85,7 @@ TEST_CASE("lighting fixture: Cornell emits only its physical downward-facing pan
           doctest::Approx(0.8)); // panel area
     const auto normal = glm::mat3(transform.local) * glm::vec3(0, 1, 0);
     CHECK(normal.y < -0.99f);
-    f.ecs.endFrame(); f.bench.update(0.5f, f.ecs);
+    f.ecs.endFrame(); f.bench.update(f.clock.advance(0.5f), f.ecs);
     CHECK(f.read().getArray<TransformComponent>().changes().empty());
     CHECK(f.read().getArray<MaterialComponent>().changes().empty());
 }
@@ -152,7 +153,7 @@ TEST_CASE("lighting fixture: moving sources and disoccluder touch exact ECS stat
         const EntityID actor = name == "moving-sun" ? f.bench.sun() : name == "moving-emissive" ? f.bench.emissivePanel() : f.bench.movingCaster();
         const glm::mat4 before = f.read().getComponent<TransformComponent>(actor).local;
         f.ecs.endFrame();
-        f.bench.update(0.75f, f.ecs);
+        f.bench.update(f.clock.advance(0.75f), f.ecs);
         CHECK(f.read().getComponent<TransformComponent>(actor).local != before);
         const auto changes = f.read().getArray<TransformComponent>().changes();
         CHECK(changes.changed.size() == 1);
@@ -169,7 +170,7 @@ TEST_CASE("lighting fixture: sun rotation is visible to the shared light extract
     Fixture f("moving-sun");
     std::vector<GPULight> before, after;
     extractLights(f.read(), before);
-    f.bench.update(1, f.ecs);
+    f.bench.update(f.clock.advance(1), f.ecs);
     extractLights(f.read(), after);
     REQUIRE(before.size() == 1); REQUIRE(after.size() == 1);
     CHECK(after[0].type == LIGHT_DIRECTIONAL);
@@ -213,25 +214,21 @@ TEST_CASE("lighting fixture: bias corpus freezes plate distances and nominal dis
           0.5 * std::tan(LightingValidation::NominalSunAngularRadius));
 }
 
-TEST_CASE("lighting fixture: disocclusion script reports each cut once") {
-    LightingValidation bench("disocclusion");
-    glm::vec3 p, target; bool cut = true;
-    REQUIRE(bench.scriptedCamera(0, p, target, cut)); CHECK_FALSE(cut);
-    REQUIRE(bench.scriptedCamera(1, p, target, cut)); CHECK_FALSE(cut);
-    REQUIRE(bench.scriptedCamera(2, p, target, cut)); CHECK(cut); CHECK(p.x == doctest::Approx(1.4));
-    REQUIRE(bench.scriptedCamera(2.1, p, target, cut)); CHECK_FALSE(cut);
-    REQUIRE(bench.scriptedCamera(8, p, target, cut)); CHECK(cut); CHECK(p.x == 0);
-    REQUIRE(bench.scriptedCamera(8.1, p, target, cut)); CHECK_FALSE(cut);
-    CHECK_FALSE(bench.scriptedCamera(-1, p, target, cut));
-    LightingValidation staticBench("cornell"); CHECK_FALSE(staticBench.scriptedCamera(0, p, target, cut));
+TEST_CASE("lighting fixture: the disocclusion script teleports at 2 s and at each loop") {
+    const LightingValidation bench("disocclusion");
+    const auto shot = [&](double time) { return bench.scriptedCamera(time, 0).value(); };
+    CHECK(shot(1).index == shot(0).index);
+    CHECK(shot(2).index != shot(1).index); CHECK(shot(2).position.x == doctest::Approx(1.4));
+    CHECK(shot(2.1).index == shot(2).index);
+    CHECK(shot(8).index != shot(7.9).index); CHECK(shot(8).position.x == 0);
+    CHECK(shot(8.1).index == shot(8).index);
+    CHECK_FALSE(LightingValidation("cornell").scriptedCamera(0, 0));
 }
 
-TEST_CASE("lighting fixture: a zero dt changes nothing and an invalid one is refused") {
+TEST_CASE("lighting fixture: a zero dt changes nothing") {
     Fixture f("moving-emissive");
-    f.ecs.endFrame(); f.bench.update(0, f.ecs);
+    f.ecs.endFrame(); f.bench.update(f.clock.advance(0), f.ecs);
     CHECK(f.read().getArray<TransformComponent>().changes().empty());
-    CHECK_THROWS_AS(f.bench.update(-1, f.ecs), std::invalid_argument);
-    CHECK_THROWS_AS(f.bench.update(std::numeric_limits<float>::quiet_NaN(), f.ecs), std::invalid_argument);
 }
 
 TEST_CASE("F10 alpha mip fixture distinguishes mip0 from mip1 before GPU execution") {
@@ -293,9 +290,9 @@ TEST_CASE("F12 emissive step: only radiance changes before render frame256 and s
     for (u32 frame = 0; frame <= 384; ++frame) {
         CAPTURE(frame);
         // Zero-dt setup/pause calls must not advance the visible transition.
-        f.bench.update(0, f.ecs);
+        f.bench.update(f.clock.advance(0), f.ecs);
         // It is a deterministic frame fixture, not a floating elapsed-time test.
-        f.bench.update(frame % 17 == 0 ? 0.125f : 1.0f / 60.0f, f.ecs);
+        f.bench.update(f.clock.advance(frame % 17 == 0 ? 0.125f : 1.0f / 60.0f), f.ecs);
         const float expected = frame <= 255 ? 12.0f : 6.0f;
         CHECK(f.read().getComponent<MaterialComponent>(panel).emissiveFactor == glm::vec3(expected));
         CHECK(f.read().getComponent<TransformComponent>(panel).local == initialWorld);
@@ -331,8 +328,8 @@ TEST_CASE("rf.07a.rest_has_no_change: motion-rest writes a transform only when t
     f.ecs.endFrame();
     for (u32 frame = 0; frame < 160; ++frame) {
         CAPTURE(frame);
-        f.bench.update(1.0f / 60.0f, f.ecs);
-        f.bench.update(0, f.ecs); // a repeated instant of a settled reference
+        f.bench.update(f.clock.advance(1.0f / 60.0f), f.ecs);
+        f.bench.update(f.clock.advance(0), f.ecs); // a repeated instant of a settled reference
         const bool moving = frame >= 32 && frame < 64;
         const auto changes = f.read().getArray<TransformComponent>().changes();
         CHECK(changes.changed.size() == (moving || frame == 96 ? 1 : 0));
@@ -347,15 +344,14 @@ TEST_CASE("rf.07a.rest_has_no_change: motion-rest writes a transform only when t
 
 TEST_CASE("lighting fixture: motion-rest cuts the camera once, at frame 128") {
     LightingValidation bench("motion-rest");
+    const CameraShot rest = bench.scriptedCamera(0, 0).value();
     double time = 0;
-    glm::vec3 position, target, rest;
-    bool cut = false;
     for (u32 frame = 0; frame < 160; ++frame) {
         CAPTURE(frame);
+        const u32 before = bench.scriptedCamera(time, frame)->index;
         time += 1.0f / 60.0f; // the engine asks for the time of the frame it is about to draw
-        REQUIRE(bench.scriptedCamera(time, position, target, cut));
-        if (frame == 0) rest = position;
-        CHECK(cut == (frame == 128));
-        CHECK((position == rest) == (frame < 128));
+        const CameraShot shot = bench.scriptedCamera(time, frame).value();
+        CHECK((shot.index != before) == (frame == 128));
+        CHECK((shot.position == rest.position) == (frame < 128));
     }
 }

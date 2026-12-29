@@ -16,7 +16,6 @@ public:
   explicit SceneViewer(std::string scenePath = {}, std::string materialOverridesPath = {}, CorpusRigRequest rig = {})
       : scenePath_(std::move(scenePath)), materialOverridesPath_(std::move(materialOverridesPath)), rig_(rig) {}
   void setup(ECS &ecs, GpuScene &gpuScene, TextureManager &textures) override;
-  void update(float dt, ECS &ecs) override;
 
   [[nodiscard]] const char *assetSource() const override { return loadedPath_.empty() ? "procedural" : loadedPath_.c_str(); }
   [[nodiscard]] const char *getName() const override { return "Scene Viewer (glTF)"; }

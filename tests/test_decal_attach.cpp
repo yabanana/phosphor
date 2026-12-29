@@ -24,6 +24,7 @@
 #include "support/decal_constant_path.h"
 #include "support/decal_cases.h"
 #include "support/source_text.h"
+#include "support/bench_clock.h"
 
 #include <doctest/doctest.h>
 
@@ -152,6 +153,7 @@ struct Rig {
     SceneStore               store;
     test::NullTextureManager textures;
     DecalValidation          bench;
+    BenchClock               clock;
     DecalTable               table;
 
     explicit Rig(const std::string& name) : bench(name) {
@@ -164,7 +166,7 @@ struct Rig {
     }
     void update(u32 calls) {
         for (u32 i = 0; i < calls; ++i) {
-            bench.update(1.0f / 60.0f, ecs);
+            bench.update(clock.advance(1.0f / 60.0f), ecs);
             resync();
         }
     }

@@ -25,7 +25,10 @@ constexpr Words<OverlayMode, 5> kOverlays{{{"none", OverlayMode::None}, {"overdr
 constexpr Words<GraphOptMode, 3> kGraphOpt{{{"off", GraphOptMode::Off}, {"greedy", GraphOptMode::Greedy},
     {"plan", GraphOptMode::Plan}}};
 constexpr Words<GpuDrivenMode, 2> kGpuDriven{{{"off", GpuDrivenMode::Off}, {"on", GpuDrivenMode::On}}};
-constexpr Words<u32, 3> kBurstMaterials{{{"own", 1}, {"none", 2}, {"random", 0}}};
+constexpr Words<OwnMaterial, 3> kBurstMaterials{{{"own", OwnMaterial::Always}, {"none", OwnMaterial::Never}, {"random", OwnMaterial::Random}}};
+/// A member of the parameters of bench 8, as the readers want it.
+template <auto Member>
+constexpr auto bench8 = [](LaunchOptions& out) -> auto& { return out.million.*Member; };
 constexpr Words<SceneCorruption, 5> kSceneCorruptions{{{"delta", SceneCorruption::Delta}, {"plane", SceneCorruption::Plane},
     {"command", SceneCorruption::Command}, {"touch", SceneCorruption::Touch}, {"extension", SceneCorruption::Extension}}};
 constexpr Words<MaterialModule, 3> kMaterialModules{{{"exact", MaterialModule::Exact},
@@ -367,32 +370,32 @@ constexpr Option kOptions[] = {
     {"--gpu-driven", "off|on",
      "off: the CPU encodes one draw per cull class and mesh; on (default): GPU culling writes the indirect commands",
      listed<&LaunchOptions::gpuDriven, kGpuDriven>, "--gpu-driven: expected ", Reply::Quoted},
-    {"--instances", "N", "bench 8: number of instances (default 1000000)", count<&LaunchOptions::sceneInstances, 1, 16777216>,
+    {"--instances", "N", "bench 8: number of instances (default 1000000)", count<bench8<&MillionInstancesParams::instances>, 1, 16777216>,
      "--instances: expected 1..16777216"},
-    {"--scene-meshes", "N", "bench 8: number of distinct meshes (default 8)", count<&LaunchOptions::sceneMeshes, 1, 1024>,
+    {"--scene-meshes", "N", "bench 8: number of distinct meshes (default 8)", count<bench8<&MillionInstancesParams::meshes>, 1, 1024>,
      "--scene-meshes: expected 1..1024"},
     {"--dynamic-cpu", "PCT", "bench 8: percentage of instances whose transform the CPU changes every frame (default 1)",
-     real<&LaunchOptions::dynamicCpuPercent, [](float v) { return v >= 0 && v <= 100; }>,
+     real<bench8<&MillionInstancesParams::dynamicCpuPercent>, [](float v) { return v >= 0 && v <= 100; }>,
      "--dynamic-cpu: expected a percentage in 0..100"},
-    {"--churn", "N", "bench 8: leaf instances destroyed and created per frame", count<&LaunchOptions::churn>},
+    {"--churn", "N", "bench 8: leaf instances destroyed and created per frame", count<bench8<&MillionInstancesParams::churn>>},
     {"--scene-blend", "N", "bench 8: every N-th library material is BLEND (alpha 0.5; 0 = none)",
-     count<&LaunchOptions::sceneBlendEvery>},
-    {"--scene-burst", "N", "bench 8: N extra leaf instances created once and kept", count<&LaunchOptions::sceneBurst>},
+     count<bench8<&MillionInstancesParams::blendEvery>>},
+    {"--scene-burst", "N", "bench 8: N extra leaf instances created once and kept", count<bench8<&MillionInstancesParams::burst>>},
     {"--scene-burst-at", "N", "bench 8: the update on which the burst happens (0-based, default 0)",
-     count<&LaunchOptions::sceneBurstAt>},
-    {"--scene-burst-count", "N", "bench 8: number of bursts (default 1)", count<&LaunchOptions::sceneBurstCount, 1>,
+     count<bench8<&MillionInstancesParams::burstAt>>},
+    {"--scene-burst-count", "N", "bench 8: number of bursts (default 1)", count<bench8<&MillionInstancesParams::burstCount>, 1>,
      "--scene-burst-count: expected a count >= 1"},
     {"--scene-burst-every", "N", "bench 8: updates between bursts (needed with --scene-burst-count above 1)",
-     count<&LaunchOptions::sceneBurstEvery>},
+     count<bench8<&MillionInstancesParams::burstEvery>>},
     {"--scene-burst-mesh", "N", "bench 8: burst k uses mesh (N + k) modulo the mesh count (default random)",
-     count<&LaunchOptions::sceneBurstMesh>},
+     count<bench8<&MillionInstancesParams::burstMesh>>},
     {"--scene-burst-material", "own|none|random",
      "bench 8: burst roots with an own material always, never, or about 1 % of them (default)",
-     listed<&LaunchOptions::sceneBurstMaterial, kBurstMaterials>, "--scene-burst-material: expected "},
-    {"--scene-burst-motion", "", "bench 8: burst roots move", flag<&LaunchOptions::sceneBurstMotion>},
-    {"--scene-static-hierarchy", "", "bench 8: the satellites hang off static roots", flag<&LaunchOptions::sceneStaticHierarchy>},
+     listed<bench8<&MillionInstancesParams::burstMaterial>, kBurstMaterials>, "--scene-burst-material: expected "},
+    {"--scene-burst-motion", "", "bench 8: burst roots move", flag<bench8<&MillionInstancesParams::burstMotion>>},
+    {"--scene-static-hierarchy", "", "bench 8: the satellites hang off static roots", flag<bench8<&MillionInstancesParams::staticHierarchy>>},
     {"--scene-static-touch", "", "bench 8: with --scene-static-hierarchy, every static parent moves once, on update 0",
-     flag<&LaunchOptions::sceneStaticTouch>},
+     flag<bench8<&MillionInstancesParams::staticTouch>>},
     {"--cull-distance", "D", "cull instances farther than D from the camera (0 = off)",
      real<&LaunchOptions::cullDistance, [](float v) { return v >= 0; }>, "--cull-distance: expected a distance >= 0 (0 = off)"},
     {"--cull-min-pixels", "P", "cull instances whose projected size is below P pixels (0 = off)",
@@ -1146,15 +1149,15 @@ bool parseLaunchOptions(int argc, const char* const* argv, LaunchOptions& out, s
         error = "--rt-proxy-manifest requires --rt-proxy manifest";
         return false;
     }
-    if (out.sceneStaticTouch && !out.sceneStaticHierarchy) {
+    if (out.million.staticTouch && !out.million.staticHierarchy) {
         error = "--scene-static-touch needs --scene-static-hierarchy";
         return false;
     }
-    if (out.sceneBurstMotion && out.sceneBurst == 0) {
+    if (out.million.burstMotion && out.million.burst == 0) {
         error = "--scene-burst-motion needs --scene-burst N >= 1";
         return false;
     }
-    if (out.sceneBurstCount > 1 && out.sceneBurstEvery == 0) {
+    if (out.million.burstCount > 1 && out.million.burstEvery == 0) {
         error = "--scene-burst-count > 1 needs --scene-burst-every E >= 1";
         return false;
     }

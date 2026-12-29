@@ -373,7 +373,7 @@ bool TerrainFixture::validScenario(std::string_view scenario) {
     std::string error;
     return parse(scenario, options, error);
 }
-std::span<const std::string_view> TerrainFixture::scenarios() { return kScenarios; }
+std::vector<std::string_view> TerrainFixture::scenarios() { return {kScenarios.begin(), kScenarios.end()}; }
 
 float TerrainFixture::environmentRadiance(std::string_view scenario) {
     TerrainOptions options;

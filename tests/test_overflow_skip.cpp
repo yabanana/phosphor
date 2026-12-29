@@ -14,6 +14,7 @@
 
 #include "null_texture_manager.h"
 #include "support/source_text.h"
+#include "support/bench_clock.h"
 
 #include <algorithm>
 #include <array>
@@ -175,13 +176,14 @@ struct IdentityParts {
 
 IdentityParts identityParts(std::unique_ptr<TestBench> bench) {
     World w;
+    BenchClock clock;
     bench->setup(w.ecs, w.scene, w.textures);
     w.store.sync(w.ecs, w.scene);
     w.ecs.endFrame();
     IdentityParts parts;
     for (int f = 0; f < 4; ++f) {
         if (f > 0) {
-            bench->update(1.0f / 60.0f, w.ecs);
+            bench->update(clock.advance(1.0f / 60.0f), w.ecs);
             w.store.sync(w.ecs, w.scene);
         }
         const TransparentListFacts facts = transparentListFacts(true, true, w.store);
@@ -343,7 +345,7 @@ TEST_CASE("F16 13a S7: identity, no bench runs the list or loses a slot") {
         const auto type = static_cast<TestBenchType>(i);
         CAPTURE(testBenchName(type));
         TestBenchParams params;
-        params.instances = 1000;
+        params.million.instances = 1000;
         std::unique_ptr<TestBench> bench = createTestBench(type, params);
         REQUIRE(bench);
         const IdentityParts parts = identityParts(std::move(bench));

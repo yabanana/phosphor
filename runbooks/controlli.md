@@ -65,33 +65,83 @@ q review --base "$base" --head "$head" --formal
 
 `brief_sha256` è il valore `brief.sha256` del JSON iniziale. `checkpoint` conserva una sola volta `diff` e misure. Se la candidata cambia ripeti tutte le suite e le mutazioni dovute sullo SHA finale prima di `ready`. `ready` esegue la review statica inclusi i contratti sorgente pertinenti. Aggiungi `--replacement` per modifiche a prove, modelli, ABI e guardia. Descrivi garanzia ritirata, motivo, presidio sostitutivo e testimone. Controlla gli avvisi anche a totali invariati. [Limiti dell’analisi](qualita.md).
 
-Per le suite native su build esistente passa `--build-dir`. Il `run --ticket --execute` di CTest, doctest e dispositivo aggiorna prima i target con lock e rileva l’impronta dei binari prima e dopo l’esecuzione. Il piano mostra anche questa compilazione. Le altre ricette mantengono il proprio protocollo. Log mancanti, esecuzioni parziali e tentativi pendenti lasciano la prova aperta. Un fallimento seguito da un successo sullo stesso SHA resta bloccante. Isola la causa e verifica una nuova revisione. Conserva le prove fino all’accettazione.
+Per le suite native su build esistente passa `--build-dir`. Il `run --ticket --execute` di CTest, doctest e dispositivo aggiorna prima i target con lock e rileva l’impronta dei binari prima e dopo l’esecuzione. Il piano mostra anche questa compilazione. Le altre ricette mantengono il proprio protocollo. Log mancanti, esecuzioni parziali e tentativi pendenti lasciano la prova aperta. Un secondo verde da solo non cancella un fallimento. Per un guasto infrastrutturale documentato vedi [recupero](#recupero-e-migrazione). Per una regressione isola la causa e verifica la correzione su una nuova revisione. Conserva le prove fino all’accettazione.
 
 ## Piano e soglie
 
 Quando la base contiene una scheda `json plan-ticket` di `.scratch/refactoring/tickets/` con lo stesso ID, `start` ne importa il contratto. Per un nuovo tentativo usa un ID libero e indica l’ID originale in `plan_ticket`. In `depends_on` cita il tentativo accettato, ad esempio `07-b` per la scheda `07`. La CLI confronta test, gate e dipendenze congelati. Includi ogni ID di test o gate in `criteria`. Per schede in prosa chiarisci prima il brief con il coordinatore. Per requisiti senza scheda puoi usare direttamente `criteria`.
 
+## Misure riproducibili
+
+I risultati grezzi della candidata e del controllo devono essere prodotti per lo SHA indicato. I riferimenti di confronto possono essere precedenti. Conserva gli originali dopo la misura. La CLI ne ricontrolla le impronte e rifiuta output anteriori al commit, riutilizzi dello stesso file per un altro SHA e metadati in conflitto. Per immagini, file e prove finali su dispositivo allega accanto all’output `record.json`, `log.txt.status.json` o `<nome>.status.json` del produttore con `commit`, `binary_sha256` e `artifacts`. Mantieni l’impronta dell’output in `output_sha256` quando disponibile. Le date del filesystem da sole non provano la provenienza.
+
+`pixels` confronta anche PFM lineari mono e RGB con dimensioni, scala e ordine dei byte uguali, direttamente sui campioni float32 finiti. Ogni pixel diverso conta una volta. Per le prove non confrontabili o incomplete non sostituire i canali lineari con una conversione a 8 bit.
+
+Nei nuovi ticket `measure` sostituisce le coppie numeriche inserite a mano. Definisci in `criteria` una regola per ogni test e gate, con la lista completa degli ID attesi. `stage` vale `ready` per una condizione della candidata, `close` per una prova sul commit integrato. Per le misure essenziali di una wave che devono precedere l’integrazione scegli `ready`. Esempio del contenuto di `criteria`.
+
 ```json
 {
-  "rf.case": {"stage": "ready", "unit": "errors", "op": "==", "threshold": 0},
-  "RF-1": {"stage": "close", "unit": "pixels", "op": "==", "threshold": 0}
+  "geometry": {"stage": "ready", "unit": "pixels", "op": "==", "threshold": 0, "kind": "pixels", "cases": ["front", "rear"]},
+  "timing": {"stage": "close", "unit": "ms", "op": "<=", "threshold": 4, "kind": "max", "field": "gpu.p95", "cases": ["bench5"]}
 }
 ```
 
-Le chiavi qui sopra sono il contenuto di `criteria`. Usa `ready` per i test e `close` per i gate. Operatori ammessi `==`, `<=` e `>=`. Il coordinatore verifica la traduzione delle soglie in prosa, le unità, le condizioni, le coppie e il dominio. La CLI riconosce le soglie letterali a zero. Se occorrono più misure aggiungi una chiave per ciascuna e conserva quella della scheda.
-
-Passa `--evidence file.json` al comando della tappa. Fornisci esattamente le sue chiavi. Ogni misura riporta il commit della candidata a `ready` o quello integrato a `close`, l’unità, l’esito e il valore del controesempio che deve violare la soglia.
+Il produttore scrive due manifest distinti in directory nuove, uno per `actual` e uno per `control`. Niente campi aggregati, ID mancanti, extra, duplicati o file condivisi come risultato. Per il controllo conserva lo stesso SHA del confronto in esame e specifica comando e base effettiva usata per generare il controesempio. Esempio per la candidata.
 
 ```json
 {
-  "rf.case": {
-    "commit": "<full SHA>", "unit": "errors", "actual": 0, "control": 1,
-    "command": "<exact command and case>", "log": "/absolute/path/to/log", "sha256": "<log digest>"
+  "commit": "<full SHA>", "criterion": "geometry", "role": "actual",
+  "command": "<producer with exact arguments and reference>",
+  "cases": {
+    "front": {"expected": "base/front.png", "observed": "new/front.png"},
+    "rear": {"expected": "base/rear.png", "observed": "new/rear.png"}
   }
 }
 ```
 
-Valori e comando sono dichiarati. La CLI confronta numeri finiti, soglia e impronta del log. Il revisore riconcilia la dichiarazione con i dati grezzi. Una deroga sul residuo non sblocca un controllo mancante.
+```sh
+q measure --ticket "$id" --head "$head" --criterion geometry \
+  --actual "$run/actual.json" --control "$negative/control.json"
+```
+
+- `files` confronta byte per byte e conta i file diversi. `pixels` somma i pixel che cambiano in almeno un canale di immagini singole L, RGB o RGBA a 8 bit. Per formati diversi usa un adattatore adatto al formato e congela la sua metrica. Il totale dei grafi e il totale delle immagini sono misure diverse.
+- `min`, `max` e `sum` leggono da ciascun report JSON grezzo il campo numerico congelato in `field`, ad esempio `gpu.p95`. Nella mappa `cases` ogni valore è il percorso del report del caso, relativo al manifest. Stessa regola per `mutants` con i log di esecuzione. Il contratto dei mutanti include `"assertions":{"case-a":"expected assertion marker"}` con tutti gli ID. Il log deve avere un solo marcatore finale `EXIT 0` o `EXIT 1` del runner. L’asserzione attesa deve comparire solo in caso di fallimento. Doctest può mantenere il formato nativo. Il lettore condiviso `mutation.survivor(output, assertion)` restituisce 0 per il difetto rilevato, 1 per il superstite e solleva `ValueError` per una prova invalida. Evita filtri locali duplicati. Ogni no-op sopravvissuto conta nel controllo negativo. Se la compilazione fallisce o intervengono crash e timeout, registra il problema separatamente.
+- `min_cases` nel contratto fissa il numero minimo di casi per suite, ad esempio `{"graph=*":2200}` se previsto dal mandato. Controlla anche gli ID e le omissioni. Valori finiti, operatore e unità si congelano con la soglia prima dell’esecuzione. I produttori e i log restano fonti da revisionare. Il registro conserva le impronte e i risultati per caso. Le prove esterne non sono firmate.
+- Una modifica di una prova già sottoposta a giudizio revoca i verdetti sulla candidata. Un esito negativo sullo stesso SHA rimane bloccante. Riprova dopo la correzione, conservando il caso che l’ha resa necessaria. Una prova incompleta può essere ripetuta. Il registro controlla di nuovo le impronte alla lettura anche sui ticket già accettati.
+
+## Stato e chiamanti
+
+Se cambia `src/` o `shaders/`, passa a `ready` anche `--design file.json`. Indica `commit`, `observer`, `domain`, `invariant`, `alternative`, `cost`, `proof` e `callers`, una lista di percorsi Git reali. Confronta i costi per i clienti nelle tre versioni, comprese le copie fisiche richieste. Se non c’è stato nuovo o trasformato spiega il perché in `no_state`. Altrimenti fornisci `retained` con una voce per distinzione.
+
+```json
+{"name":"pending cut","left":"cut, drawable missing","right":"cut, delivered","suffix":"render same view","out_a":"reset","out_b":"reuse"}
+```
+
+La distinzione richiede un controesempio verificabile. Se il contratto fissa `state_model`, il file JSON deve esistere allo stesso percorso nelle due revisioni. `ready` controlla equivalenza osservabile e minimalità del modello finale. Una prova di raggiungibilità del prodotto rimane separata. Nomina in `--replacement` anche i test eliminati o rinominati, con la loro corrispondenza e il mutante che continua a essere scoperto.
+
+## Prima divergenza
+
+Usa `q equivalence --ticket "$id" --head "$head" --before "$before" --after "$after"` sulle coppie di cui è promessa la parità. Per un risultato inatteso esterno usa subito `q incident --ticket "$id" --head "$head" --reason "$why" --artifact "$log" --artifact "$before_frame" --artifact "$after_frame"`. Aggiungi i metadati con altri `--artifact`. Non usare la modalità incidente per i controlli negativi intenzionali. L’insuccesso del comando è intenzionale e il registro revoca il via libera.
+
+Le copie locali si trovano sotto `phosphor-quality/v1/artifacts` nella directory Git comune. La CLI conserva i manifest e la prima coppia discriminante di ciascun lato. Conserva gli altri originali nella directory della prova. Per singola copia cumulativa il limite prudenziale è 256 MiB. Se lo spazio manca, ferma il produttore e preserva la directory. Per problemi intermittenti congela subito prima di rilanciare. Per ogni incidente su un antenato dichiara `repairs` come mappa dall’ID al criterio `ready` dedicato sulla nuova revisione. L’esito avverso prevale sui giudizi precedenti.
+
+Il file `.scratch/refactoring/evidence/holds.json` conserva anche le smentite note alla pausa del 25 dicembre per `lighting-3` e `wave15`. La matrice dei materiali è fissata dai nomi della prima colonna del file `matrix-final/rt.tsv` indicato nell’handoff, ordinati e separati da LF senza terminatore. Un nuovo SHA da solo non sana un incidente.
+
+## Recupero e migrazione
+
+Il lock passa al processo figlio e la CLI controlla il suo gruppo prima di consentire un recupero. Non viene inviato alcun segnale di arresto. Se cambia la revisione o il contenuto dell’analizzatore dopo `ready`, ripeti la candidatura e i due giudizi con lo stesso checkout degli strumenti. La segnalazione su un albero Git resta valida anche se il contenuto viene ricommittato sotto un altro SHA. Nel preflight della wave contano anche le corsie aperte con commit ma ancora senza prove registrate.
+
+Per un controllo fermo consulta `audit`, verifica processi, eventuali figli e log senza interrompere un’altra corsia. Dal checkout separato del coordinatore, con `PHOSPHOR_ROLE=coordinator`, usa `q recover --ticket "$id" --head "$sha" --check 'graph=*' --reason "$why"`. Il lock del processo blocca la procedura finché il titolare è vivo. Per le vecchie prenotazioni prive del lock serve anche `--legacy-confirm-stopped` dopo verifica esplicita. Il tentativo originale resta documentato. È necessario eseguire di nuovo il controllo.
+
+Per un singolo `fail` con diagnosi `infrastructure` nella ricevuta, il coordinatore usa `q recover --infrastructure --ticket "$id" --head "$sha" --check "$check" --reason "$causa_e_rimedio"`. Sono riconosciuti l’esaurimento di spazio o descrittori segnalato dal runner e la ricompilazione terminata dopo la cattura del watcher. Dopo la registrazione serve un nuovo esito positivo sullo stesso SHA con lo stesso controllo, strumenti e binari. Conserva i log originali. Restano bloccanti i difetti funzionali, le recidive e le cause non dimostrate. I ticket archiviati rimangono invariati.
+
+Per un ticket precedente aperto conserva lo SHA corrente e le condizioni del contratto. Nel worktree del writer usa `q upgrade --ticket "$id" --head "$sha" --contract "$new_contract" --reason "$why"`. Aggiungi inventari, componenti e prove richieste senza alterare requisiti o soglie. Conserva la storia precedente. Il nuovo `ready` richiede `--ack` con il digest aggiornato e due nuovi giudizi. Le vecchie approvazioni non si importano. Un ticket abbandonato dopo il merge resta `INTEGRATED_UNACCEPTED`. Un controllo perso richiede nuova prova su un ticket distinto.
+
+## Wave
+
+Se `members` e `gpu` sono presenti serve una misura `ready` di tipo `pixels` o `files` prima del via libera, sullo SHA della candidata. Il coordinatore raccoglie i dati su una build separata consentita dal mandato. Per i materiali riproduci anche la matrice di scenari, oltre alla lista d’identità. Le prove sul dispositivo dopo l’integrazione restano dovute. Se la finestra è sospesa il ticket aspetta.
+
+Prima del lavoro congela in `members` la mappa dagli ID locali dei componenti ai rispettivi SHA completi da integrare. Per un componente usato e già accettato nella base usa `depends_on`. Dichiara ogni genitore laterale. Le dipendenze devono essere accettate e presenti nella base. I componenti devono essere revisionati sulla versione inclusa, disponibili nei propri worktree, senza incidenti o prove pendenti. Per una wave che esiste già congela un nuovo confronto verificabile, senza attribuirle un primo verde retroattivo. I controlli della wave devono coprire anche le interazioni e le modifiche apportate dopo i merge. Mantieni i componenti disponibili fino a `close` della wave.
 
 ## Giudizi e integrazione
 
@@ -120,6 +170,10 @@ q audit --ticket "$id" --output .cache/quality/accepted.json
 Per un residuo autorizzato indica il testo al posto di `none` e aggiungi `--exception file.json` con `commit`, `residual` identico, `by` diverso dall’autore, `reference` e `reason`. `close --abandon` con handoff e residuo archivia senza accettare. La CLI non autentica identità e autorizzazioni. Il coordinatore ne controlla la fonte.
 
 ## Ripresa e prove storiche
+
+Il riepilogo di `audit` distingue ticket attivi, accettati, archiviati senza integrazione, integrati senza accettazione e prove perdute. Il risultato globale resta prudente. Se la CLI differisce da quella usata per `ready`, controlla lo SHA indicato e l’impronta del contenuto. Usa la versione verificata prevista per quel ticket, oppure ripeti candidatura e review.
+
+Per ASan, TSan e coverage la ricevuta delle nuove esecuzioni riuscite conserva SHA-256 di eseguibile e cache CMake, verificati prima e dopo CTest. `tests` conta i test CTest. Quando è disponibile il riepilogo interno, `doctest` riporta i casi e i salti separatamente. Conserva anche `build/Testing/Temporary/LastTest.log`, la cui impronta fa parte della prova. Non attribuire a una prova storica impronte ricostruite dopo l’esecuzione.
 
 `audit` elenca i ticket locali. `audit --ticket ID --json` mostra i dati di un ticket. Gli stati derivano dalle prove fino alla chiusura. `PLANNED`, `IMPLEMENTED`, `CPU_VERIFIED`, `REVIEWED` e `INTEGRATED` precedono `GPU_VERIFIED` quando il dispositivo è richiesto. Solo `ACCEPTED` chiude positivamente. Il registro sotto `$(git rev-parse --git-common-dir)/phosphor-quality/v1` è condiviso fra worktree locali. Non è firmato né trasportato da Git. Conserva l’export e i riferimenti secondo il [mandato](memoria.md). Rimuovi percorsi privati prima di eventuali condivisioni autorizzate.
 

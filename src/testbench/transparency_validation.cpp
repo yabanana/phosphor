@@ -694,7 +694,6 @@ TransparencyValidation::ScopedTestEnvironment::~ScopedTestEnvironment() {
     g_testEnvironmentRadiance = 0.0f;
 }
 
-bool TransparencyValidation::takeToggleEvent() { return std::exchange(toggleEvent_, false); }
 
 TransparencyValidation::TransparencyValidation(std::string_view scenario, OitOrder order, u32 toggleEvery, u32 runUpdates)
     : spec_(spec(scenario)), order_(order), toggleEvery_(toggleEvery), paneSchedule_(toggleEvery) {
@@ -748,11 +747,11 @@ std::vector<u8> TransparencyValidation::clipChecker() {
                       [](u32 x, u32 y) { return checkerLevel(x, y, ClipCheckerCell, ClipCheckerDark, ClipCheckerBright); });
 }
 
-void TransparencyValidation::clipOrbitCamera(double t, glm::vec3& position, glm::vec3& target) {
+CameraShot TransparencyValidation::clipOrbitCamera(double t) {
     const double phi = ClipOrbitAmplitudeDegrees * glm::pi<double>() / 180.0 * std::sin(2.0 * glm::pi<double>() * t / ClipOrbitPeriod);
-    position = {static_cast<float>(static_cast<double>(ClipOrbitRadius) * std::sin(phi)), ClipOrbitHeight,
-                static_cast<float>(static_cast<double>(ClipOrbitCentreZ) + static_cast<double>(ClipOrbitRadius) * std::cos(phi))};
-    target   = {0.0f, ClipOrbitCentreY, ClipOrbitCentreZ};
+    return {{static_cast<float>(static_cast<double>(ClipOrbitRadius) * std::sin(phi)), ClipOrbitHeight,
+             static_cast<float>(static_cast<double>(ClipOrbitCentreZ) + static_cast<double>(ClipOrbitRadius) * std::cos(phi))},
+            {0.0f, ClipOrbitCentreY, ClipOrbitCentreZ}};
 }
 
 TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario) {
@@ -1531,144 +1530,141 @@ void TransparencyValidation::setupCull(ECS& ecs, GpuScene& scene, TextureManager
           LightComponent{.type = LightType::Point, .intensity = CullLitPointIntensity, .range = CullLitPointRange});
 }
 
-void TransparencyValidation::update(float, ECS& ecs) {
-    ++updates_;
+BenchEvents TransparencyValidation::update(const BenchStep& step, ECS& ecs) {
+    const u32 update = step.update + 1; // an edit every N updates falls on N, 2N, ...
     // cull-classes/toggle=1 swaps Q5's library material (double-sided <-> its single-sided twin) every CullToggleEvery updates, without
     // --material-toggle-every.
     if (spec_.cullToggle) {
-        if (updates_ % CullToggleEvery != 0) return;
+        if (update % CullToggleEvery != 0) return {};
         MeshInstanceComponent& mi = ecs.getComponent<MeshInstanceComponent>(cullPrimitives_.at(4)); // mutable access marks the change
         mi.materialIndex          = mi.materialIndex == q5Double_ ? q5Single_ : q5Double_;
-        toggleEvent_              = true;
-        return;
+        return {.toggled = true};
     }
-    if (toggleEvery_ == 0) return;
+    if (toggleEvery_ == 0) return {};
     // activation-toggle/grow=1: update N blends the pane, 2N destroys the small spheres, 2N + 1 spawns them blended (recycled ids, slots
     // and material records); nothing after.
     if (spec_.activationGrow) {
-        if (updates_ == toggleEvery_) {
+        if (update == toggleEvery_) {
             ecs.getComponent<MaterialComponent>(toggled_).blend = true; // mutable access marks the change
-        } else if (updates_ == 2u * toggleEvery_) {
+        } else if (update == 2u * toggleEvery_) {
             for (const EntityID e : grow_) ecs.destroyEntity(e);
             grow_.clear();
-        } else if (updates_ == 2u * toggleEvery_ + 1u) {
+        } else if (update == 2u * toggleEvery_ + 1u) {
             spawnGrowSpheres(ecs, true);
         } else {
-            return;
+            return {};
         }
-        toggleEvent_ = true;
-        return;
+        return {.toggled = true};
     }
     if (const std::string_view kind = spec_.routeHold; !kind.empty()) {
         // One routed delta at update N, then observed (the held count the engine reports after the previous frame's sync) until it is
         // applied; bounded like /late=1.
-        if (updates_ == toggleEvery_) {
-            holdRoutedAtEdit_ = observedRouted_; // the route and the union before the edit (the previous frame's sync)
-            holdUnionAtEdit_  = observedUnion_;
-            applyRouteHoldEdit(ecs);
-            toggleEvent_  = true;
-            lateAddFrame_ = observedFrame_;
+        if (update == toggleEvery_) {
+            holdRoutedAtEdit_ = step.routedInstances; // the route and the union before the edit (the previous frame's sync)
+            holdUnionAtEdit_  = step.featureUnion;
+            applyRouteHoldEdit(step.frame, ecs);
+            lateAddFrame_ = step.frame;
             lateAwaiting_ = true;
-            return;
+            return {.toggled = true};
         }
-        if (!lateAwaiting_) return;
-        if (observedHeld_ > 0u) {
+        if (!lateAwaiting_) return {};
+        if (step.heldEdits > 0u) {
+            bool rebuilt = false;
             ++lateHeldObserved_;
             // No part of a held delta moves the route (SceneStore::setMaterial's keepForm, the held placements).
-            if (observedRouted_ != holdRoutedAtEdit_ && !holdRouteMoved_) {
+            if (step.routedInstances != holdRoutedAtEdit_ && !holdRouteMoved_) {
                 std::printf("ROUTE-HOLD FAIL %.*s the route moved while held: routed instances %u at frame %llu (%u before the edit)\n",
-                            static_cast<int>(kind.size()), kind.data(), observedRouted_, static_cast<unsigned long long>(observedFrame_),
+                            static_cast<int>(kind.size()), kind.data(), step.routedInstances, static_cast<unsigned long long>(step.frame),
                             holdRoutedAtEdit_);
                 std::fflush(stdout);
                 holdRouteMoved_ = true;
             }
             // nb-liquid-rebuild: a run-time rebuild at the first update that observes the delta held; the route checks after it count.
-            if (holdRebuildFrame_ != 0u && observedFrame_ > holdRebuildFrame_) ++holdChecksAfterRebuild_;
+            if (holdRebuildFrame_ != 0u && step.frame > holdRebuildFrame_) ++holdChecksAfterRebuild_;
             if (kind == "nb-liquid-rebuild" && holdRebuildFrame_ == 0u) {
                 flipHoldVolumeSides();
-                holdRebuildFrame_ = observedFrame_;
-                toggleEvent_      = true;
+                holdRebuildFrame_ = step.frame;
+                rebuilt           = true;
                 std::printf("ROUTE-HOLD %.*s rebuild at frame %llu\n", static_cast<int>(kind.size()), kind.data(),
-                            static_cast<unsigned long long>(observedFrame_));
+                            static_cast<unsigned long long>(step.frame));
                 std::fflush(stdout);
             }
-            if (updates_ >= toggleEvery_ + lateBound_) {
+            if (update >= toggleEvery_ + lateBound_) {
                 std::printf("ROUTE-HOLD FAIL %.*s add-frame %llu still held at frame %llu (bound %u frames)\n", static_cast<int>(kind.size()),
-                            kind.data(), static_cast<unsigned long long>(lateAddFrame_), static_cast<unsigned long long>(observedFrame_), lateBound_);
+                            kind.data(), static_cast<unsigned long long>(lateAddFrame_), static_cast<unsigned long long>(step.frame), lateBound_);
                 std::fflush(stdout);
                 lateAwaiting_ = false;
             }
-            return;
+            return {.toggled = rebuilt};
         }
         lateAwaiting_ = false;
         std::printf("ROUTE-HOLD %.*s add-frame %llu applied-frame %llu held-observed %u\n", static_cast<int>(kind.size()), kind.data(),
-                    static_cast<unsigned long long>(lateAddFrame_), static_cast<unsigned long long>(observedFrame_ - 1u), lateHeldObserved_);
+                    static_cast<unsigned long long>(lateAddFrame_), static_cast<unsigned long long>(step.frame - 1u), lateHeldObserved_);
         // Every update that observed the delta held also checked the route.
         std::printf("ROUTE-HOLD %.*s routed-at-edit %u held-checks %u moved %u\n", static_cast<int>(kind.size()), kind.data(), holdRoutedAtEdit_,
                     lateHeldObserved_, holdRouteMoved_ ? 1u : 0u);
         // The union after the sync that applied the edit (--transparency off: the non-BLEND part applies on the edit frame).
         std::printf("ROUTE-HOLD %.*s union-at-edit 0x%08x union-at-apply 0x%08x\n", static_cast<int>(kind.size()), kind.data(), holdUnionAtEdit_,
-                    observedUnion_);
+                    step.featureUnion);
         if (kind == "nb-liquid-rebuild")
             std::printf("ROUTE-HOLD %.*s rebuild-frame %llu checks-after-rebuild %u\n", static_cast<int>(kind.size()), kind.data(),
                         static_cast<unsigned long long>(holdRebuildFrame_), holdChecksAfterRebuild_);
         std::fflush(stdout);
-        return;
+        return {};
     }
     if (spec_.routeLate) { // one BLEND add, one un-routing edit, nothing after
         const auto unroute = [&] {
             ecs.destroyEntity(route_[1]); // the slab and the sphere: removing the routed instances is never held
             ecs.destroyEntity(route_[2]);
             route_.resize(1);
-            toggleEvent_ = true;
         };
         if (spec_.routeLateDeclared) { // the reference: no add, the un-routing edit one update after the add's update
-            if (updates_ != toggleEvery_ + 1u) return;
+            if (update != toggleEvery_ + 1u) return {};
             unroute();
-            std::printf("ROUTE-LATE declared unroute-frame %llu\n", static_cast<unsigned long long>(observedFrame_));
+            std::printf("ROUTE-LATE declared unroute-frame %llu\n", static_cast<unsigned long long>(step.frame));
             std::fflush(stdout);
-            return;
+            return {.toggled = true};
         }
-        if (updates_ == toggleEvery_) {
+        if (update == toggleEvery_) {
             ecs.getComponent<MaterialComponent>(toggled_).blend = true; // the pane (mutable access marks the change)
-            toggleEvent_  = true;
-            lateAddFrame_ = observedFrame_;
+            lateAddFrame_ = step.frame;
             lateAwaiting_ = true;
-            return;
+            return {.toggled = true};
         }
         // The un-routing edit only once the add has been APPLIED (the held count the engine reports after the previous frame's sync is 0
         // again), so the run proves the gate's hold: the add's sync is the frame before this one.  Bounded: an add still held
         // LateApplyBound updates later is a failure (a non-allowlisted line), and nothing is un-routed.
-        if (!lateAwaiting_) return;
-        if (observedHeld_ > 0u) {
+        if (!lateAwaiting_) return {};
+        if (step.heldEdits > 0u) {
             ++lateHeldObserved_;
-            if (updates_ >= toggleEvery_ + lateBound_) {
+            if (update >= toggleEvery_ + lateBound_) {
                 std::printf("ROUTE-LATE FAIL add-frame %llu still held at frame %llu (bound %u frames)\n",
-                            static_cast<unsigned long long>(lateAddFrame_), static_cast<unsigned long long>(observedFrame_), lateBound_);
+                            static_cast<unsigned long long>(lateAddFrame_), static_cast<unsigned long long>(step.frame), lateBound_);
                 std::fflush(stdout);
                 lateAwaiting_ = false;
             }
-            return;
+            return {};
         }
         unroute();
         lateAwaiting_ = false;
         std::printf("ROUTE-LATE add-frame %llu applied-frame %llu unroute-frame %llu held-observed %u\n",
-                    static_cast<unsigned long long>(lateAddFrame_), static_cast<unsigned long long>(observedFrame_ - 1u),
-                    static_cast<unsigned long long>(observedFrame_), lateHeldObserved_);
+                    static_cast<unsigned long long>(lateAddFrame_), static_cast<unsigned long long>(step.frame - 1u),
+                    static_cast<unsigned long long>(step.frame), lateHeldObserved_);
         std::fflush(stdout);
-        return;
+        return {.toggled = true};
     }
-    // The other toggles edit one entity material at the updates N, 2N, ...  A flip of activation-toggle due while a gated BLEND edit is
-    // still held (observeBlendGate's count after the previous sync) waits for its apply (testbench/toggle_schedule.h).
-    const bool activation = !spec_.activation.empty();
-    if (activation ? !paneSchedule_.update(observedHeld_ > 0u) : updates_ % toggleEvery_ != 0) return;
+    // The other toggles edit one entity material at the updates N, 2N, ...  A flip of activation-toggle due while an edit is
+    // still held waits for its apply (testbench/toggle_schedule.h).
+    const BenchEvents flip = spec_.activation.empty() ? BenchEvents{.toggled = update % toggleEvery_ == 0}
+                                                      : paneSchedule_.update(step.update, step.heldEdits > 0u);
+    if (!flip.toggled) return {};
     MaterialComponent& m = ecs.getComponent<MaterialComponent>(toggled_); // mutable access marks the change
     if (spec_.routeStrip) std::swap(m.extension, routeStripped_); // the extension removed / restored
     else m.blend = !m.blend;
-    toggleEvent_ = true;
+    return flip;
 }
 
-void TransparencyValidation::applyRouteHoldEdit(ECS& ecs) {
+void TransparencyValidation::applyRouteHoldEdit(u64 frame, ECS& ecs) {
     const std::string_view kind = spec_.routeHold;
     // Library edits go through GpuScene::setMaterialDescription (SceneStore re-derives the library on the next sync); entity edits through
     // mutable ECS access.
@@ -1729,7 +1725,7 @@ void TransparencyValidation::applyRouteHoldEdit(ECS& ecs) {
     } else {
         throw std::logic_error("route-toggle/hold: unknown kind");
     }
-    std::printf("ROUTE-HOLD %.*s edit at frame %llu\n", static_cast<int>(kind.size()), kind.data(), static_cast<unsigned long long>(observedFrame_));
+    std::printf("ROUTE-HOLD %.*s edit at frame %llu\n", static_cast<int>(kind.size()), kind.data(), static_cast<unsigned long long>(frame));
     std::fflush(stdout);
 }
 
@@ -1759,11 +1755,6 @@ void TransparencyValidation::spawnGrowSpheres(ECS& ecs, bool blend) {
         }
 }
 
-void TransparencyValidation::observeBlendGate(u64 frame, u32 heldBlendMaterials) {
-    observedFrame_ = frame;
-    observedHeld_  = heldBlendMaterials;
-}
-
 CameraSetup TransparencyValidation::getDefaultCamera() const {
     if (const TransparencyScenarioSpec::Cull cull = spec_.cull; cull != TransparencyScenarioSpec::Cull::None) {
         if (cull == TransparencyScenarioSpec::Cull::Lit) return {{0.0f, CullLitCameraY, CullLitCameraZ}, {0.0f, CullLitCameraY, 0.0f}, CullLitCameraZ, false};
@@ -1788,10 +1779,8 @@ CameraSetup TransparencyValidation::getDefaultCamera() const {
     return {{0.0f, CameraY, CameraZ}, {0.0f, CameraY, 0.0f}, CameraZ, false};
 }
 
-bool TransparencyValidation::scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const {
-    cut = false; // a continuous orbit: never a camera cut
-    if (!spec_.clipOrbit || !std::isfinite(t)) return false;
-    clipOrbitCamera(t, position, target);
-    return true;
+std::optional<CameraShot> TransparencyValidation::scriptedCamera(double time, u32) const {
+    if (!spec_.clipOrbit) return std::nullopt;
+    return clipOrbitCamera(time);
 }
 } // namespace phosphor

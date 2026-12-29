@@ -4,6 +4,7 @@
 #include "core/types.h"
 #include "renderer/gpu_types.h"
 #include "renderer/render_modes.h"
+#include "testbench/million_instances_params.h"
 
 #include <optional>
 #include <string>
@@ -102,20 +103,7 @@ struct LaunchOptions {
     /// True when the app runs a fixed number of frames and then exits.
     // F5: GPU scene and GPU-driven submission.
     GpuDrivenMode gpuDriven      = GpuDrivenMode::On; // --gpu-driven off|on
-    u32         sceneInstances   = 0;     // --instances N (bench 8; 0 = bench default)
-    u32         sceneMeshes      = 0;     // --scene-meshes K (bench 8; 0 = bench default)
-    float       dynamicCpuPercent = -1.0f; // --dynamic-cpu PCT (bench 8; < 0 = bench default)
-    u32         churn            = 0;     // --churn N spawn + despawn per frame (bench 8)
-    u32         sceneBlendEvery  = 0;     // --scene-blend N: every N-th library material BLEND (bench 8; 0 = none)
-    u32         sceneBurst       = 0;     // --scene-burst N: extra leaf instances created once (bench 8; 0 = none)
-    u32         sceneBurstAt     = 0;     // --scene-burst-at F: the bench update of the burst (bench 8)
-    u32         sceneBurstCount  = 1;     // --scene-burst-count C (bench 8, OIT5 sixth review)
-    u32         sceneBurstEvery  = 0;     // --scene-burst-every E: updates between bursts
-    u32         sceneBurstMesh   = ~0u;   // --scene-burst-mesh K (~0u = random meshes)
-    u32         sceneBurstMaterial = 0;   // --scene-burst-material: 0 random, 1 own, 2 none
-    bool        sceneBurstMotion = false; // --scene-burst-motion (bench 8, OIT5 seventh review)
-    bool        sceneStaticHierarchy = false; // --scene-static-hierarchy
-    bool        sceneStaticTouch = false;     // --scene-static-touch
+    MillionInstancesParams million;       // bench 8
     float       cullDistance     = 0.0f;  // --cull-distance D (0 = off)
     float       cullMinPixels    = 0.0f;  // --cull-min-pixels P (0 = off)
     u32         debugGpuScene    = 0;     // --debug-gpu-scene N: exact readback check every N frames (0 = off)

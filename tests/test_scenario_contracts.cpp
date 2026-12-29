@@ -155,8 +155,8 @@ std::vector<Family> families() {
           "cost-decals/bg=1/tex=1"},
          ScenarioFamily::Decal, isA<DecalValidation>, DecalValidation::environmentRadiance},
         {"transmissive-shadow", material, TransmissiveShadowValidation::validScenario, 17,
-         names({TransmissiveShadowValidation::scenarios(), TransmissiveShadowValidation::indirectScenarios(),
-               TransmissiveShadowValidation::blendedScenarios(), TransmissiveShadowValidation::openGhostScenarios()}),
+         names({TransmissiveShadowValidation::scenarios(), TransmissiveShadowValidation::scenarios(ShadowSuite::Indirect),
+               TransmissiveShadowValidation::scenarios(ShadowSuite::Blended), TransmissiveShadowValidation::scenarios(ShadowSuite::OpenGhost)}),
          {"blend-ghost/bg=1"},
          ScenarioFamily::TransmissiveShadow, isA<TransmissiveShadowValidation>, noEnvironment},
         {"glass-receiver", material, GlassReceiverValidation::validScenario, 4,
@@ -237,11 +237,6 @@ TEST_CASE("rf.75.factory_forwards_parameters") {
     const auto create = [](const TestBenchParams& params) {
         return createTestBench(TestBenchType::PBRGrid, params);
     };
-    const auto scripted = [](const TestBench& bench) {
-        glm::vec3 position, target;
-        bool cut = false;
-        return bench.scriptedCamera(0.0, position, target, cut);
-    };
     TestBenchParams params;
 
     params.materialScenario = "terrain";
@@ -254,11 +249,11 @@ TEST_CASE("rf.75.factory_forwards_parameters") {
 
     params.materialScenario = "transmission-attenuation";
     params.transmissionMotion = true;
-    CHECK(scripted(*create(params)));
+    CHECK(create(params)->scriptedCamera(0.0, 0));
 
     params.materialScenario = "specular-grid-sun";
     params.materialMotion = true;
-    CHECK(scripted(*create(params)));
+    CHECK(create(params)->scriptedCamera(0.0, 0));
 
     // The add, one held update, the apply and the un-routing update need toggleEvery + 3 updates.
     params.materialScenario = "route-toggle/late=1";

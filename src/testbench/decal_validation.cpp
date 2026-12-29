@@ -590,12 +590,6 @@ std::string_view DecalValidation::toggleTarget(std::string_view scenario) {
     return validScenario(scenario) ? spec(scenario).toggleTarget : std::string_view{};
 }
 
-bool DecalValidation::takeToggleEvent() {
-    const bool event = toggleEvent_;
-    toggleEvent_ = false;
-    return event;
-}
-
 // F16 ticket 41: the entities first, in the order of `spec_.decals` (ids ascend A < B < C), then the components in the order of
 // `spec_.componentOrder` (the order rigs bind no texture).
 void DecalValidation::createOrderedDecals(ECS& ecs) {
@@ -715,21 +709,23 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
     if (spec_.appearAtUpdate < 0 && !spec_.toggle) createDecals(ecs);
 }
 
-void DecalValidation::update(float, ECS& ecs) {
-    if (updates_ == spec_.destroyPanelAtUpdate) ecs.destroyEntity(attachTarget_); // decal-attached-orphan*: attachTarget_ keeps the id
-    if (updates_ == spec_.reuseAtUpdate) { // decal-attached-orphan-reuse: a quad takes the panel's recycled EntityID
+BenchEvents DecalValidation::update(const BenchStep& step, ECS& ecs) {
+    const i32 update = static_cast<i32>(step.update);
+    if (update == spec_.destroyPanelAtUpdate) ecs.destroyEntity(attachTarget_); // decal-attached-orphan*: attachTarget_ keeps the id
+    if (update == spec_.reuseAtUpdate) { // decal-attached-orphan-reuse: a quad takes the panel's recycled EntityID
         const EntityID quad = addInstance(ecs, *scene_, reuseMesh_, {.position = {2.0f, 0.01f, 1.0f}}, stageMaterial_);
         if (quad != attachTarget_) throw std::logic_error("decal-attached-orphan-reuse: the quad did not reuse the panel's EntityID");
     }
     // decal-mask-appear / decal-appear / decal-clip: frame-keyed, the 61st call (index 60) creates the decals, once.
-    if (spec_.appearAtUpdate >= 0 && updates_ == spec_.appearAtUpdate && decals_.empty()) createDecals(ecs);
-    if (spec_.clipScript) clipStep(ecs); // F16 ticket 42
-    if (spec_.toggle && toggleEvery_ > 0u && (static_cast<u32>(updates_) + 1u) % toggleEvery_ == 0u)
-        toggleStep(ecs); // F16 ticket 38c: the Nth, 2Nth, ... call (MaterialValidation's schedule)
-    ++updates_;
+    if (update == spec_.appearAtUpdate) createDecals(ecs);
+    if (spec_.clipScript) clipStep(update, ecs); // F16 ticket 42
+    // decal-toggle: the Nth, 2Nth, ... call (MaterialValidation's schedule)
+    const bool toggled = toggleEvery_ > 0u && (step.update + 1u) % toggleEvery_ == 0u;
+    if (toggled) toggleStep(ecs);
+    return {.toggled = toggled};
 }
 
-// F16 ticket 38c: decal-toggle: the decals are created when none exist and destroyed otherwise; every toggle raises the event.
+// decal-toggle: the decals are created when none exist and destroyed otherwise.
 void DecalValidation::toggleStep(ECS& ecs) {
     if (decals_.empty()) {
         createDecals(ecs);
@@ -737,22 +733,21 @@ void DecalValidation::toggleStep(ECS& ecs) {
         for (const EntityID e : decals_) ecs.destroyEntity(e);
         decals_.clear();
     }
-    toggleEvent_ = true;
 }
 
 float DecalValidation::clipCentreX(i32 update) { return -1.0f + static_cast<float>(update - AppearUpdate) / 60.0f; }
 
 // F16 ticket 42: after its appearance decal-clip's centre moves +1/60 m along x per update (frame-keyed: about 3 pixels
 // per frame at 1280x720); the update ClipDestroyUpdate destroys the entity (frames 180-239 have no decal).
-void DecalValidation::clipStep(ECS& ecs) {
-    if (decals_.empty() || updates_ <= AppearUpdate) return;
-    if (updates_ >= ClipDestroyUpdate) {
+void DecalValidation::clipStep(i32 update, ECS& ecs) {
+    if (decals_.empty() || update <= AppearUpdate) return;
+    if (update >= ClipDestroyUpdate) {
         for (const EntityID e : decals_) ecs.destroyEntity(e);
         decals_.clear();
         return;
     }
     const DecalRigDecal& d = spec_.decals.front();
-    setLocal(ecs, decals_.front(), Trs{{clipCentreX(updates_), d.centre.y, d.centre.z}, d.rotation, d.size}.matrix());
+    setLocal(ecs, decals_.front(), Trs{{clipCentreX(update), d.centre.y, d.centre.z}, d.rotation, d.size}.matrix());
 }
 
 CameraSetup DecalValidation::getDefaultCamera() const {

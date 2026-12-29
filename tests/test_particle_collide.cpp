@@ -23,6 +23,7 @@
 
 #include "null_texture_manager.h"
 #include "support/source_text.h"
+#include "support/bench_clock.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -1021,13 +1022,14 @@ TEST_CASE("F16 34 k: the spec of the bounce rigs, field by field") {
 
 TEST_CASE("F16 34 k: the late bounce rig creates its emitter at its 61st update") {
     ParticleValidation bench("particles-bounce-late");
+    BenchClock clock;
     ECS ecs;
     GpuScene scene;
     test::NullTextureManager textures;
     bench.setup(ecs, scene, textures);
     CHECK_FALSE(bench.script().created());
     for (u32 i = 1; i <= 61; ++i) {
-        bench.update(kDt, ecs);
+        bench.update(clock.advance(kDt), ecs);
         CAPTURE(i);
         CHECK(bench.script().created() == (i >= 61));
     }

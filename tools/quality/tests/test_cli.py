@@ -1,10 +1,14 @@
 """Black-box checks with a real, tiny Git history. No engine build or GPU."""
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+
+import cli
 
 CLI = Path(__file__).resolve().parents[1] / "cli.py"
 
@@ -47,6 +51,39 @@ class QualityCLI(unittest.TestCase):
         self.assertEqual(report["changes"]["added"], ["src/core/new file.cpp"])
         self.assertEqual(self.git("status", "--porcelain"), current)
         self.assertFalse(self.cli("diff", "--head", "HEAD")["changes"]["added"])
+
+    def test_diff_keeps_unchanged_hotspots_in_touched_files(self):
+        hard = "int hard(int x) { if (x) { if (x > 1) return x; } return 0; }\n"
+        self.write("src/core/a.cpp", hard + "int easy(int x) { return x ? x : -1; }\n")
+        self.write("src/core/b.h", "int elsewhere(int x) { return x && x && x && x; }\n")
+        self.git("add", "src")
+        self.git("-c", "user.name=Test", "-c", "user.email=t@example.org", "commit", "-qm", "base")
+        self.write("src/core/a.cpp", hard + "int easy(int x) { return x; }\n")
+        report = self.cli("review")
+        self.assertLess(report["metrics"]["decisions"], 0)
+        self.assertNotIn("hard", str(report["functions"]))
+        for side in ("before", "after"):
+            peak = report["touched_peaks"][side]["cyclomatic"]
+            self.assertEqual((peak["name"], peak["cyclomatic"]), ("hard", 3))
+            self.assertEqual(report["touched_peaks"][side]["cognitive"]["name"], "hard")
+        self.assertEqual(self.cli("diff", "--head", "HEAD")["touched_peaks"], {"before": {}, "after": {}})
+
+    def test_audit_identifies_stored_peaks_and_missing_data(self):
+        (self.root / "src/core/a.cpp").unlink()
+        report = self.cli("diff")
+        ticket = dict(command="audit", ticket="t", base="a"*40, metrics={},
+                      first=dict(commit="b"*40, report=report))
+        with redirect_stdout(StringIO()) as out:
+            cli.show_measurements(ticket, 1)
+        self.assertIn("checkpoint " + "b"*40, out.getvalue())
+        self.assertIn(report["touched_peaks"]["before"]["cyclomatic"]["signature"], out.getvalue())
+        self.assertIn("(after) no measured definitions", out.getvalue())
+        ticket.update(candidate=dict(commit="c"*40, report={}))
+        with redirect_stdout(StringIO()) as out:
+            cli.show_measurements(ticket, 1)
+        self.assertIn("ready " + "c"*40, out.getvalue())
+        self.assertIn("not recorded", out.getvalue())
+        self.assertNotIn("checkpoint", out.getvalue())
 
     def test_block_new_portability_violation_and_preserve_known_debt(self):
         self.write("src/core/b.h", "#include <Metal/Metal.hpp>\n")

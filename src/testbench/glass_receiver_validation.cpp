@@ -3,7 +3,6 @@
 #include "scene/scene_builder.h"
 #include "testbench/sun.h"
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <memory>
 #include <stdexcept>
@@ -11,7 +10,6 @@
 
 namespace phosphor {
 namespace {
-constexpr std::array<std::string_view, 4> kAll{"glass-receiver-stack", "glass-receiver-single", "glass-btdf-sun", "glass-btdf-point"};
 constexpr float pi = 3.14159265358979323846f;
 constexpr glm::vec3 kTint{0.4f, 0.9f, 0.45f};
 
@@ -90,20 +88,24 @@ const std::vector<GlassReceiverSpec>& table() {
 }
 } // namespace
 
-GlassReceiverValidation::GlassReceiverValidation(std::string scenario) : scenario_(std::move(scenario)) {
-    if (!validScenario(scenario_)) throw std::invalid_argument("Unknown glass receiver validation scenario: " + scenario_);
-    name_ = "Glass receiver validation: " + scenario_;
+GlassReceiverValidation::GlassReceiverValidation(std::string_view scenario)
+    : spec_(spec(scenario)), name_("Glass receiver validation: " + std::string(scenario)) {}
+bool GlassReceiverValidation::validScenario(std::string_view scenario) {
+    return std::ranges::find(table(), scenario, &GlassReceiverSpec::name) != table().end();
 }
-bool GlassReceiverValidation::validScenario(std::string_view scenario) { return std::find(kAll.begin(), kAll.end(), scenario) != kAll.end(); }
-std::span<const std::string_view> GlassReceiverValidation::scenarios() { return kAll; }
+std::vector<std::string_view> GlassReceiverValidation::scenarios() {
+    std::vector<std::string_view> names;
+    for (const auto& s : table()) names.push_back(s.name);
+    return names;
+}
 const GlassReceiverSpec& GlassReceiverValidation::spec(std::string_view scenario) {
-    for (const auto& s : table())
-        if (s.name == scenario) return s;
-    throw std::invalid_argument("Unknown glass receiver validation scenario: " + std::string(scenario));
+    const auto s = std::ranges::find(table(), scenario, &GlassReceiverSpec::name);
+    if (s == table().end()) throw std::invalid_argument("Unknown glass receiver validation scenario: " + std::string(scenario));
+    return *s;
 }
 
 void GlassReceiverValidation::setup(ECS& ecs, GpuScene& scene, TextureManager&) {
-    const auto& s = spec(scenario_);
+    const auto& s = spec_;
     const MeshHandle plane = scene.uploadMesh(ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square facing +Y, scaled per instance
     for (const GlassReceiverPane& pane : s.panes) {
         auto description = std::make_shared<MaterialDescription>();
@@ -135,7 +137,7 @@ void GlassReceiverValidation::setup(ECS& ecs, GpuScene& scene, TextureManager&) 
 }
 
 CameraSetup GlassReceiverValidation::getDefaultCamera() const {
-    const auto& s = spec(scenario_);
+    const auto& s = spec_;
     const float elevation = glm::radians(s.cameraElevationDegrees);
     const glm::vec3 offset = s.cameraDistance * glm::vec3(0.0f, std::sin(elevation), std::cos(elevation));
     return {s.cameraTarget + offset, s.cameraTarget, s.cameraDistance, false};

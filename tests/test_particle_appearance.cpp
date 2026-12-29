@@ -512,11 +512,7 @@ TEST_CASE("F16 33a c: the image rigs") {
         const CameraSetup  camera = bench.getDefaultCamera();
         CHECK(camera.position == glm::vec3(0.0f, 1.5f, 6.0f));
         CHECK(camera.target == glm::vec3(0.0f, 1.5f, 0.0f));
-        glm::vec3 position(0.0f);
-        glm::vec3 target(0.0f);
-        bool      cut = false;
-        CHECK_FALSE(bench.scriptedCamera(0.0, position, target, cut));
-        CHECK_FALSE(bench.particlesPaused());
+        CHECK_FALSE(bench.scriptedCamera(0.0, 0));
     }
 }
 
@@ -782,10 +778,9 @@ TEST_CASE("F16 33a h: the export of engine-form dumps") {
         REQUIRE(cli.pool.size() == run.pool.size());
         if (!run.pool.empty()) CHECK(std::memcmp(cli.pool.data(), run.pool.data(), run.pool.size() * sizeof(GPUParticle)) == 0);
 
-        glm::vec3 position(0.0f, 1.5f, 6.0f);
-        glm::vec3 target(0.0f, 1.5f, 0.0f);
-        if (row.orbit) ParticleValidation::orbitCamera(static_cast<u32>(frame), false, position, target);
-        const Camera                camera = viewFrom(position, target, row.width, row.height);
+        const CameraShot shot = row.orbit ? ParticleValidation::orbitCamera(static_cast<u32>(frame), false)
+                                          : CameraShot{{0.0f, 1.5f, 6.0f}, {0.0f, 1.5f, 0.0f}};
+        const Camera                camera = viewFrom(shot.position, shot.target, row.width, row.height);
         const std::array<float, 16> view = viewArray(camera);
 
         GPUParticleParams params{};

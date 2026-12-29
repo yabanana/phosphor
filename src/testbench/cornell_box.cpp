@@ -51,9 +51,10 @@ void CornellBox::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
           LightComponent{.type = LightType::Point, .color = {1.0f, 0.93f, 0.78f}, .intensity = 30.0f, .range = 12.0f});
 }
 
-void CornellBox::update(float dt, ECS& ecs) {
-    rotationAngle_ += dt * 0.3f;
+BenchEvents CornellBox::update(const BenchStep& step, ECS& ecs) {
+    rotationAngle_ += step.dt * 0.3f;
     setLocal(ecs, tallBoxEntity_, tallBoxPose(18.0f * glm::radians(1.0f) + rotationAngle_).matrix());
+    return {};
 }
 
 CameraSetup CornellBox::getDefaultCamera() const {

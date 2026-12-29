@@ -23,6 +23,7 @@
 #include "testbench/particle_validation.h"
 
 #include "null_texture_manager.h"
+#include "support/bench_clock.h"
 
 #include <algorithm>
 #include <array>
@@ -814,18 +815,20 @@ TEST_CASE("F16 35b R4: the setup") {
     {
         World w;
         ParticleValidation bench("particles-soft/late=1");
+        BenchClock clock;
         bench.setup(w.ecs, w.scene, w.textures);
         const ECS& cecs = w.ecs;
         CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
-        for (u32 i = 1; i <= 60u; ++i) bench.update(ParticleValidation::Step, w.ecs);
+        for (u32 i = 1; i <= 60u; ++i) bench.update(clock.advance(ParticleValidation::Step), w.ecs);
         CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
-        bench.update(ParticleValidation::Step, w.ecs);
+        bench.update(clock.advance(ParticleValidation::Step), w.ecs);
         CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 3u);
     }
     {
         // The clip: two instances (floor, blocker), two emitters, one sun that follows clipLightDirection(step).
         World w;
         ParticleValidation bench("particles-lit-sun/clip=1");
+        BenchClock clock;
         bench.setup(w.ecs, w.scene, w.textures);
         const ECS& cecs = w.ecs;
         std::vector<GPULight> lights;
@@ -835,8 +838,8 @@ TEST_CASE("F16 35b R4: the setup") {
         CHECK(directionNear(lights[0], ParticleValidation::clipLightDirection(0), 1e-6));
         CHECK(cecs.getArray<MeshInstanceComponent>().size() == 2u);
         CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 2u);
-        bench.setSimulationStep(180);
-        bench.update(ParticleValidation::Step, w.ecs);
+        clock.step.particleStep = 180;
+        bench.update(clock.advance(ParticleValidation::Step), w.ecs);
         std::vector<GPULight> moved;
         extractLights(w.ecs, moved);
         REQUIRE(moved.size() == 1u);
@@ -847,9 +850,10 @@ TEST_CASE("F16 35b R4: the setup") {
         // 35a's sun does not move.
         World w;
         ParticleValidation bench("particles-lit-sun");
+        BenchClock clock;
         bench.setup(w.ecs, w.scene, w.textures);
-        bench.setSimulationStep(180);
-        bench.update(ParticleValidation::Step, w.ecs);
+        clock.step.particleStep = 180;
+        bench.update(clock.advance(ParticleValidation::Step), w.ecs);
         std::vector<GPULight> lights;
         extractLights(w.ecs, lights);
         REQUIRE(lights.size() == 1u);

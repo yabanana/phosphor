@@ -20,6 +20,8 @@ Segui il [percorso breve della CLI](../../../runbooks/qualita.md#percorso-breve)
 
 ## Una decisione alla volta
 
+Per una wave dichiara `members` con gli SHA completi di tutti i contributi e verifica di nuovo il risultato composto. Includi il costo dei chiamanti e conserva le prove delle alternative scartate. Anche i sottoagenti Claude possono chiedere un [consulto](../../../runbooks/orchestrazione.md) mirato. Solo il coordinatore assegna un ticket di scrittura a Sol.
+
 Scrivi la relazione tra stato iniziale e candidato. Per ogni comando dimostra che gli effetti coincidono e che i successori conservano la relazione. Per una macchina finita usa [`quality states`](../../../runbooks/dimostrazioni.md#macchine-a-stati) e confronta le classi distinguibili. Per algoritmi e dati condivisi controlla la [prova simbolica](../../../runbooks/dimostrazioni.md#contratti-z3) su entrambe le versioni e verifica che le ipotesi coincidano.
 
 - Per un metodo che coordina un frame, separa decisione portabile ed effetti solo se questo rende indipendente la verifica. Conserva ordine di caricamento, sincronizzazione, acquisizione, encoding, pubblicazione e recupero. Evita un nuovo contenitore che esponga tutto lo stato del motore.
@@ -29,6 +31,6 @@ Scrivi la relazione tra stato iniziale e candidato. Per ogni comando dimostra ch
 
 ## Decisione finale
 
-Al primo verde e sul diff finale riesamina tutti i chiamanti e ripeti il confronto. Conta separatamente decisioni rimosse e aggiunte. Un metodo più corto che lascia gli stessi obblighi a tre client ha spostato il problema. Conserva la versione più chiara a parità di garanzie. Per una tesi di velocità applica il criterio del piano su carichi equivalenti.
+Al primo verde e sul diff finale confronta i [picchi nei file toccati](../../../runbooks/misure.md) e i chiamanti. Segui anche funzioni spostate e responsabilità trasferite. Mostra una distinzione di stato o una decisione eliminata, l’effetto sul chiamante e un controesempio che il test rileva. Se il percorso bersaglio resta invariato, spiega il vincolo oppure mantienilo aperto nel piano. Per una tesi di velocità applica il criterio del piano su carichi equivalenti.
 
 Riporta cosa il chiamante può smettere di fare, quale costo rimane e la prova che esclude l’alternativa. Se emerge uno scarto inspiegato isola il passo, conserva l’evidenza e riparti dall’ultima versione verificata. Segui la [review indipendente](../../../runbooks/sviluppo.md#review-indipendente).

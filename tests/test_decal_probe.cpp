@@ -22,6 +22,7 @@
 #include "support/decal_constant_path.h"
 #include "support/decal_cases.h"
 #include "support/source_text.h"
+#include "support/bench_clock.h"
 
 #include <doctest/doctest.h>
 
@@ -190,6 +191,7 @@ struct Rig {
     SceneStore               store;
     test::NullTextureManager textures;
     DecalValidation          bench;
+    BenchClock               clock;
     DecalTable               table;
 
     explicit Rig(const std::string& name, u32 toggleEvery = 0) : bench(name, toggleEvery) {
@@ -203,7 +205,7 @@ struct Rig {
     }
     void update(int calls) {
         for (int i = 0; i < calls; ++i) {
-            bench.update(1.0f / 60.0f, ecs);
+            bench.update(clock.advance(1.0f / 60.0f), ecs);
             resync();
         }
     }
@@ -513,7 +515,7 @@ TEST_CASE("F16 42: the stale table of decal-clip lags the current one by one fra
     DecalStaleRows stale;
     std::vector<std::vector<GPUDecal>> table, uploaded;
     for (int frame = 0; frame <= 180; ++frame) {
-        rig.bench.update(1.0f / 60.0f, rig.ecs);
+        rig.bench.update(rig.clock.advance(1.0f / 60.0f), rig.ecs);
         stale.remember(rig.table.rows); // the table of the previous frame, before it is rebuilt (DecalPasses::sync)
         rig.resync();
         table.push_back(rig.table.rows);

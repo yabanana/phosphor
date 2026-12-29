@@ -28,6 +28,7 @@
 #include "testbench/scenario_catalogue.h"
 
 #include "null_texture_manager.h"
+#include "support/bench_clock.h"
 
 #include <algorithm>
 #include <array>
@@ -915,12 +916,13 @@ TEST_CASE("F16 35a R3: the setup") {
     }
     World w;
     ParticleValidation bench("particles-lit-sun/late=1");
+    BenchClock clock;
     bench.setup(w.ecs, w.scene, w.textures);
     const ECS& cecs = w.ecs;
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
-    for (u32 i = 1; i <= 60u; ++i) bench.update(ParticleValidation::Step, w.ecs);
+    for (u32 i = 1; i <= 60u; ++i) bench.update(clock.advance(ParticleValidation::Step), w.ecs);
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
-    bench.update(ParticleValidation::Step, w.ecs);
+    bench.update(clock.advance(ParticleValidation::Step), w.ecs);
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 1u);
 }
 

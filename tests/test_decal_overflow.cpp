@@ -19,6 +19,7 @@
 #include "support/decal_cases.h"
 #include "support/pipeline_controls.h"
 #include "support/source_text.h"
+#include "support/bench_clock.h"
 
 #include <doctest/doctest.h>
 
@@ -348,6 +349,7 @@ struct Rig {
     SceneStore               store;
     test::NullTextureManager textures;
     DecalValidation          bench;
+    BenchClock               clock;
     DecalTable               table;
 
     explicit Rig(const std::string& name, u32 toggleEvery = 0) : bench(name, toggleEvery) {
@@ -358,11 +360,14 @@ struct Rig {
         store.sync(ecs, scene);
         extractDecals(ecs, store, table);
     }
-    void update(u32 calls) {
+    /// The number of toggles that the calls reported.
+    u32 update(u32 calls) {
+        u32 toggles = 0;
         for (u32 i = 0; i < calls; ++i) {
-            bench.update(1.0f / 60.0f, ecs);
+            toggles += bench.update(clock.advance(1.0f / 60.0f), ecs).toggled;
             resync();
         }
+        return toggles;
     }
 };
 
@@ -449,23 +454,18 @@ TEST_CASE("F16 38c O5: decal-toggle creates its three decals at update N and des
     REQUIRE(plain.table.rows.size() == 3u);
     Rig rig("decal-toggle", 20);
     CHECK(rig.table.rows.empty());
-    rig.update(19);
+    CHECK(rig.update(19) == 0u);
     CHECK(rig.table.rows.empty());
-    CHECK_FALSE(rig.bench.takeToggleEvent());
-    rig.update(1);
+    CHECK(rig.update(1) == 1u);
     CHECK(sameRows(rig.table, plain.table));
-    CHECK(rig.bench.takeToggleEvent());
-    CHECK_FALSE(rig.bench.takeToggleEvent());
-    rig.update(20);
+    CHECK(rig.update(20) == 1u);
     CHECK(rig.table.rows.empty());
-    CHECK(rig.bench.takeToggleEvent());
     rig.update(20);
     CHECK(rig.table.rows.size() == 3u);
     // Without --material-toggle-every the rig never toggles.
     Rig still("decal-toggle");
-    still.update(100);
+    CHECK(still.update(100) == 0u);
     CHECK(still.table.rows.empty());
-    CHECK_FALSE(still.bench.takeToggleEvent());
     CHECK_THROWS_AS(DecalValidation("decal-footprint", 20), std::invalid_argument);
     CHECK_THROWS_AS(DecalValidation("decal-appear", 1), std::invalid_argument);
     CHECK_NOTHROW(DecalValidation("decal-toggle", 20));

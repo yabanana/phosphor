@@ -2,7 +2,6 @@
 #include "renderer/material_description.h"
 #include "scene/scene_builder.h"
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <memory>
 #include <stdexcept>
@@ -10,15 +9,6 @@
 
 namespace phosphor {
 namespace {
-// The names are mirrored by tools/f15_check.py SCENARIOS (tests/test_transmission_validation.cpp compares both).
-// transmission-rtoff (the last) is the declared --rt off model (see below).
-constexpr std::array<std::string_view, 11> kAll{
-    "transmission-roughness-ior", "transmission-attenuation", "transmission-factor-tint", "transmission-thin-volume",
-    "transmission-single-sided", "transmission-glass-behind-glass", "transmission-emissive-panel", "transmission-rtoff",
-    "transmission-rtoff-combinations", "transmission-tinted-bodies", "transmission-thin-rough"};
-// White furnace of the layers above the transmitted light.  No reference image: valid, but not in scenarios(), which the
-// keys of tools/f15_check.py mirror.
-constexpr std::string_view kLayeredFurnace = "transmission-rtoff-layered";
 constexpr float pi = 3.14159265358979323846f;
 
 using Glass = GlassObject;
@@ -322,7 +312,8 @@ std::vector<TransmissionScenarioSpec> specs() {
     // no pixel may exceed 1.  Rows thin-walled, closed volume; columns coat, sheen, both, thin subsurface with factor 0.5.
     {
         TransmissionScenarioSpec s;
-        s.name = kLayeredFurnace;
+        s.name = "transmission-rtoff-layered";
+        s.hasReference = false;
         s.backdrop = TransmissionScenarioSpec::Backdrop::None;
         s.environment = 1.0f;
         for (int r = 0; r < 2; ++r)
@@ -360,25 +351,28 @@ Trs movingPanelPose(glm::vec3 centre) {
 
 } // namespace
 
-TransmissionValidation::TransmissionValidation(std::string scenario, bool motion) : scenario_(std::move(scenario)), motion_(motion) {
-    if (!validScenario(scenario_)) throw std::invalid_argument("Unknown transmission validation scenario: " + scenario_);
-    name_ = "Transmission validation: " + scenario_;
-}
+TransmissionValidation::TransmissionValidation(std::string_view scenario, bool motion)
+    : spec_(spec(scenario)), name_("Transmission validation: " + std::string(scenario)), motion_(motion) {}
 bool TransmissionValidation::validScenario(std::string_view scenario) {
-    return scenario == kLayeredFurnace || std::find(kAll.begin(), kAll.end(), scenario) != kAll.end();
+    return std::ranges::find(table(), scenario, &TransmissionScenarioSpec::name) != table().end();
 }
-std::span<const std::string_view> TransmissionValidation::scenarios() { return kAll; }
-const TransmissionScenarioSpec& TransmissionValidation::spec(std::string_view scenario) {
+std::vector<std::string_view> TransmissionValidation::scenarios() {
+    std::vector<std::string_view> names;
     for (const auto& s : table())
-        if (s.name == scenario) return s;
-    throw std::invalid_argument("Unknown transmission validation scenario: " + std::string(scenario));
+        if (s.hasReference) names.push_back(s.name);
+    return names;
+}
+const TransmissionScenarioSpec& TransmissionValidation::spec(std::string_view scenario) {
+    const auto s = std::ranges::find(table(), scenario, &TransmissionScenarioSpec::name);
+    if (s == table().end()) throw std::invalid_argument("Unknown transmission validation scenario: " + std::string(scenario));
+    return *s;
 }
 float TransmissionValidation::environmentRadiance(std::string_view scenario) {
     return validScenario(scenario) ? spec(scenario).environment : 0.0f;
 }
 
 void TransmissionValidation::setup(ECS& ecs, GpuScene& scene, TextureManager&) {
-    const auto& s = spec(scenario_);
+    const auto& s = spec_;
     const MeshHandle sphereMesh = scene.uploadMesh(ProceduralMeshes::generateSphere(SphereRadius, SphereSlices, SphereStacks));
     const MeshHandle cubeMesh = scene.uploadMesh(ProceduralMeshes::generateCube(CubeHalfExtent));
     const MeshHandle planeMesh = scene.uploadMesh(ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square, scaled per instance
@@ -453,27 +447,21 @@ float TransmissionValidation::orbitYawRadians(double t) {
 glm::vec3 TransmissionValidation::movingPanelCenter(double t) {
     return {PanelAmplitude * float(std::sin(double(PanelRate) * t)), PanelY, PanelMotionZ};
 }
-void TransmissionValidation::update(float dt, ECS& ecs) {
-    if (!std::isfinite(dt) || dt < 0.0f) throw std::invalid_argument("Transmission fixture dt must be finite nonnegative");
-    if (!motion_ || dt == 0.0f) return;
-    const glm::vec3 old = movingPanelCenter(time_);
-    time_ += dt;
-    const glm::vec3 p = movingPanelCenter(time_);
-    if (p == old) return; // an unwritten transform keeps the pixel history
-    setLocal(ecs, movingPanel_, movingPanelPose(p).matrix());
+BenchEvents TransmissionValidation::update(const BenchStep& step, ECS& ecs) {
+    const glm::vec3 p = movingPanelCenter(step.now);
+    if (motion_ && p != movingPanelCenter(step.before)) // an unwritten transform keeps the pixel history
+        setLocal(ecs, movingPanel_, movingPanelPose(p).matrix());
+    return {};
 }
-bool TransmissionValidation::scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const {
-    cut = false; // a continuous orbit: never a camera cut
-    if (!motion_ || !std::isfinite(t) || t < 0.0) return false;
-    const auto& s = spec(scenario_);
-    const float yaw = orbitYawRadians(t);
-    target = s.cameraTarget;
-    position = target + s.cameraDistance * glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw));
-    return true;
+std::optional<CameraShot> TransmissionValidation::scriptedCamera(double time, u32) const {
+    if (!motion_) return std::nullopt;
+    const float yaw = orbitYawRadians(time);
+    const glm::vec3 offset = spec_.cameraDistance * glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw));
+    return CameraShot{spec_.cameraTarget + offset, spec_.cameraTarget};
 }
 
 CameraSetup TransmissionValidation::getDefaultCamera() const {
-    const auto& s = spec(scenario_);
+    const auto& s = spec_;
     return {{s.cameraTarget.x, s.cameraTarget.y, s.cameraTarget.z + s.cameraDistance}, s.cameraTarget, s.cameraDistance, false};
 }
 } // namespace phosphor

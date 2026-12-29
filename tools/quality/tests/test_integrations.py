@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import cli
 import integrations
+import policy
 
 
 class NativeTools(unittest.TestCase):
@@ -71,6 +72,50 @@ class NativeTools(unittest.TestCase):
             self.assertEqual("fsanitize=thread" in configure, profile == "tsan")
             self.assertEqual("fcoverage-mapping" in configure, profile == "coverage")
         self.assertFalse(Path(".cache").exists())
+
+    def test_profile_receipt_distinguishes_ctest_and_doctest(self):
+        Path("CMakeLists.txt").write_text("option(PHOSPHOR_SANITIZE OFF)\n")
+        args = self.args("asan", "--execute")
+
+        def fake_step(cmd, stdout, **kwargs):
+            build = Path(stdout.name).parent / "build"
+            exe = build / "tests/phosphor_tests"
+            if "--build" in cmd:
+                exe.parent.mkdir(parents=True)
+                exe.write_bytes(b"test binary")
+                (build / "CMakeCache.txt").write_text("PHOSPHOR_SANITIZE:BOOL=ON\n")
+            if "--test-dir" in cmd:
+                log = build / "Testing/Temporary/LastTest.log"
+                log.parent.mkdir(parents=True)
+                log.write_text("[doctest] test cases: 12 | 12 passed | 0 failed | 1 skipped\n")
+                stdout.write(b"100% tests passed out of 1\n")
+                if replace_binary:
+                    exe.write_bytes(b"different binary")
+            return subprocess.CompletedProcess(cmd, 0)
+
+        with patch("integrations.run_lease.run", side_effect=fake_step):
+            replace_binary = False
+            result = integrations.run(args)
+            row = policy.receipt(args, result, "a"*40, {})
+            build = Path(result["artifacts"]) / "build"
+            self.assertEqual(row["tests"], 1)
+            self.assertEqual(row["doctest"], dict(cases=12, passed=12, failed=0, skipped=1))
+            self.assertEqual(row["binaries"]["tests/phosphor_tests"], policy.digest(build / "tests/phosphor_tests"))
+            self.assertEqual(row["cmake_cache_sha256"], policy.digest(build / "CMakeCache.txt"))
+            self.assertTrue(policy.valid(row))
+            log = build / "Testing/Temporary/LastTest.log"
+            log.write_text("changed")
+            self.assertFalse(policy.valid(row))
+            replace_binary = True
+            self.assertEqual(integrations.run(args)["status"], "incomplete")
+
+    def test_ctest_success_cannot_mask_bad_inner_counts(self):
+        log = Path("build/Testing/Temporary/LastTest.log")
+        log.parent.mkdir(parents=True)
+        for cases, passed, failed in ((0, 0, 0), (12, 11, 1), (12, 11, 0)):
+            log.write_text(f"[doctest] test cases: {cases} | {passed} passed | {failed} failed | 1 skipped\n")
+            with patch("integrations.profile_inputs", return_value={}), self.assertRaises(ValueError):
+                integrations.profile_evidence(Path.cwd(), {})
 
     def test_missing_performance_comparison_is_incomplete(self):
         def empty_comparison(cmd, **kwargs):

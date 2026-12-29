@@ -47,9 +47,7 @@ std::unique_ptr<TestBench> createMaterialScenario(const TestBenchParams& params)
     case ScenarioFamily::Material:
     case ScenarioFamily::None: break; // MaterialValidation refuses an unknown name
     }
-    auto bench = std::make_unique<MaterialValidation>(name, params.materialToggleEvery);
-    bench->setMotion(params.materialMotion);
-    return bench;
+    return std::make_unique<MaterialValidation>(name, params.materialToggleEvery, params.materialMotion);
 }
 
 ScenarioFacts materialScenario(std::string_view name) {

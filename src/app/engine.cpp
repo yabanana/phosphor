@@ -1077,6 +1077,7 @@ void Engine::switchTestBench(TestBenchType type) {
 
     currentBench_ = type;
     framesOnBench_ = 0;
+    benchUpdates_ = 0;
     TestBenchParams benchParams;
     benchParams.scenePath = options_.scenePath;
     benchParams.corpusRig = {options_.corpusRig, options_.corpusYaw, options_.corpusPitch,
@@ -1085,22 +1086,9 @@ void Engine::switchTestBench(TestBenchType type) {
     benchParams.terrainTexturesPath = options_.terrainTexturesPath;
     benchParams.oitOrder = options_.debugOitOrder; // F16 ticket 03 (consumed by the transparency bench of 04)
     benchParams.materialToggleEvery=options_.materialToggleEvery;benchParams.runUpdates=options_.benchmark()?options_.warmup+options_.frames:0u;benchParams.transmissionMotion=options_.transmissionMotion;benchParams.materialMotion=options_.materialMotion;benchParams.materialScenario=options_.materialScene;benchParams.lightingScenario=options_.lightingScene;benchParams.reflectionScenario=options_.reflectionScene;
-    benchParams.instances         = options_.sceneInstances;
+    benchParams.million = options_.million;
     benchParams.localLightCount=options_.localLightCount;benchParams.areaLights=options_.areaLights;benchParams.stationaryLights=options_.stationaryLights;
-    benchParams.meshes            = options_.sceneMeshes;
-    benchParams.dynamicCpuPercent = options_.dynamicCpuPercent;
-    benchParams.churn             = options_.churn;
-    benchParams.blendEvery        = options_.sceneBlendEvery; // F16 closure (OIT5, third review item 1)
-    benchParams.burst             = options_.sceneBurst;      // F16 closure (OIT5, fifth review item 1)
-    benchParams.burstAt           = options_.sceneBurstAt;
-    benchParams.burstCount        = options_.sceneBurstCount;  // F16 closure (OIT5, sixth review): upload-path rigs
-    benchParams.burstEvery        = options_.sceneBurstEvery;
-    benchParams.burstMesh         = options_.sceneBurstMesh;
-    benchParams.burstMaterial     = options_.sceneBurstMaterial;
-    benchParams.burstMotion       = options_.sceneBurstMotion;  // seventh review: a moving spawn per burst
-    benchParams.staticHierarchy   = options_.sceneStaticHierarchy;
-    benchParams.staticTouch       = options_.sceneStaticTouch;
-    benchParams.cullingScript     = options_.cullingScript;
+    benchParams.cullingScript = options_.cullingScript;
     activeBench_ = createTestBench(type, benchParams);
     LOG_INFO("Switching to test bench: %s", activeBench_->getName());
     activeBench_->setup(*ecs_, *gpuScene_, *textures_);
@@ -1327,8 +1315,13 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             } else
                 pos.x += float(8 - time) * 0.8f;
             scripted = true;
-        } else
-            scripted = activeBench_->scriptedCamera(sceneTime_ + dt, pos, target, scriptedCut);
+        } else if (const auto shot = activeBench_->scriptedCamera(sceneTime_ + dt, benchUpdates_)) {
+            // The first update follows the reset of the scene.
+            scriptedCut = benchUpdates_ > 0 && activeBench_->scriptedCamera(sceneTime_, benchUpdates_ - 1)->index != shot->index;
+            pos = shot->position;
+            target = shot->target;
+            scripted = true;
+        }
         if (scriptedCut)
             cameraCut_.raise();
         if (scripted) {
@@ -1372,22 +1365,25 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     camera_->setAspect(static_cast<float>(context_->width()) / static_cast<float>(std::max(context_->height(), 1u)));
 
     const Clock::time_point s0 = Clock::now();
-    bool toggled = false;
+    BenchEvents events;
     {
         PH_ZONE("Simulation");
-        activeBench_->setSimulationStep(f16ParticleStep()); // F16 ticket 31a: the particle step index (ticket 30 rule 6)
-        activeBench_->observePipelineUnion(store_->pipelineFeatureUnion()); // the hold rigs' union line
-        // R7 residual review N1: the routed instances after the previous frame's sync (a held delta never moves the route).
-        activeBench_->observeRoutedInstances(store_->rasterTransportInstances());
-        activeBench_->observeBlendGate(presentedFrames_, store_->heldEditCount()); // every held delta
-        activeBench_->update(dt, *ecs_);
-        noteF16ToggleTimeout(activeBench_->takeToggleTimeout()); // F16.46: a flip the wait bound released fails the run
-        // F16 ticket 04: a toggle event of the bench is recorded like a switch with fromBench == toBench, so the hitch analysis
-        // applies unchanged (tools/f16_activation_check.sh).  The flag is always consumed; a bench switch of this frame wins.
-        toggled = activeBench_->takeToggleEvent();
-        if (toggled) // the first activation's window starts at the rig's first toggle frame
+        events = activeBench_->update({.update          = benchUpdates_,
+                                       .before          = sceneTime_,
+                                       .now             = sceneTime_ + dt,
+                                       .dt              = dt,
+                                       .particleStep    = f16ParticleStep(),
+                                       .frame           = presentedFrames_,
+                                       .heldEdits       = store_->heldEditCount(),
+                                       .routedInstances = store_->rasterTransportInstances(),
+                                       .featureUnion    = store_->pipelineFeatureUnion()},
+                                      *ecs_);
+        noteF16ToggleTimeout(events.timedOutAfter); // a flip the wait bound released fails the run
+        // A toggle is recorded like a switch with fromBench == toBench, so the hitch analysis applies unchanged
+        // (tools/f16_activation_check.sh); a bench switch of this frame wins.
+        if (events.toggled) // the first activation's window starts at the rig's first toggle frame
             LOG_INFO("Bench toggle (frame %llu)", static_cast<unsigned long long>(context_->frameIndex()));
-        if (toggled && recorder_.started() && !pendingSwitch_) {
+        if (events.toggled && recorder_.started() && !pendingSwitch_) {
             const u32 bench = static_cast<u32>(currentBench_);
             pendingSwitch_  = SwitchRecord{.fromBench = bench, .toBench = bench}; // the load times stay 0
         }
@@ -1397,6 +1393,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         }
     }
     sceneTime_ += dt;
+    ++benchUpdates_;
     const Clock::time_point s1 = Clock::now();
     // F5.1: O(changed) sync of the persistent scene, then the ECS change
     // lists are cleared (every component change of this frame is consumed).
@@ -1417,7 +1414,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             neverArrivesLogged_ = false;
         }
         extractLights(*ecs_, lights_);
-        syncF16Particles(dt); // F16 ticket 31a: before ecs_->endFrame (the emitter table reads the ECS change lists)
+        syncF16Particles(events.particlesPaused ? 0.0f : dt); // before ecs_->endFrame (the emitter table reads the ECS change lists)
         syncF16Decals(); // F16 ticket 37: the decal table (a const read of the ECS)
         if(atmosphere_) {
             const double clock=atmosphereClockSeconds(sceneTime_,presentedFrames_,options_.atmoDayLength,options_.timeJumpEveryN,options_.atmoFreezeClock);
@@ -1759,7 +1756,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         settings_.overlay = static_cast<int>(OverlayMode::None);
     }
     prepareF16Glass(renderWidth, renderHeight); // F16 tickets 23b / 23: the depth copy's consumers, presence and check frame, the pyramid's request and presence, before the key reads their versions
-    prepareF16Transparency(transparent, toggled, renderWidth, renderHeight, temporal.mipBias);
+    prepareF16Transparency(transparent, events.toggled, renderWidth, renderHeight, temporal.mipBias);
 #pragma clang diagnostic push
 #pragma clang diagnostic error "-Wmissing-designated-field-initializers"
     const GraphKey key{

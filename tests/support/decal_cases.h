@@ -17,6 +17,7 @@
 #include "scene/camera.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
+#include "bench_clock.h"
 #include "source_text.h"
 #include "testbench/decal_validation.h"
 
@@ -73,6 +74,7 @@ struct Rig {
     SceneStore               store;
     test::NullTextureManager textures;
     DecalValidation          bench;
+    BenchClock               clock;
     DecalTable               table;
 
     explicit Rig(const std::string& name) : bench(name) {
@@ -85,7 +87,7 @@ struct Rig {
     }
     void update(int calls) {
         for (int i = 0; i < calls; ++i) {
-            bench.update(1.0f / 60.0f, ecs);
+            bench.update(clock.advance(1.0f / 60.0f), ecs);
             resync();
         }
     }

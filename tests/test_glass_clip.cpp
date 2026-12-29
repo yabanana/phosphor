@@ -186,13 +186,10 @@ TEST_CASE("F16 26b G3: the orbit at frames 0, 30 and 60 and the default camera")
                                     Pose{61.0 / 60.0, {-0.08220748f, 1.6f, 4.4995494f}}};
     for (const Pose& pose : poses) {
         CAPTURE(pose.t);
-        bool      cut = true;
-        glm::vec3 position{0.0f, 0.0f, 0.0f};
-        glm::vec3 target{0.0f, 0.0f, 0.0f};
-        CHECK(bench.scriptedCamera(pose.t, position, target, cut));
-        CHECK_FALSE(cut);
-        CHECK(nearVec(position, pose.position, 1e-5f));
-        CHECK(sameVec(target, glm::vec3(0.0f, 1.2f, -3.0f)));
+        const CameraShot shot = bench.scriptedCamera(pose.t, 0).value();
+        CHECK(shot.index == 0u); // never a cut
+        CHECK(nearVec(shot.position, pose.position, 1e-5f));
+        CHECK(sameVec(shot.target, glm::vec3(0.0f, 1.2f, -3.0f)));
     }
     const CameraSetup camera = bench.getDefaultCamera();
     CHECK(sameVec(camera.position, glm::vec3(0.0f, 1.6f, 4.5f)));
@@ -200,10 +197,7 @@ TEST_CASE("F16 26b G3: the orbit at frames 0, 30 and 60 and the default camera")
     CHECK(camera.distance == 7.511f);
     CHECK_FALSE(camera.orbit);
     // Control: a raster rig scripts no camera.
-    bool      cut = true;
-    glm::vec3 position{0.0f, 0.0f, 0.0f};
-    glm::vec3 target{0.0f, 0.0f, 0.0f};
-    CHECK_FALSE(TransparencyValidation("ras-thin-smooth").scriptedCamera(0.5, position, target, cut));
+    CHECK_FALSE(TransparencyValidation("ras-thin-smooth").scriptedCamera(0.5, 0));
 }
 
 TEST_CASE("F16 26b G4: the glass clip's command lines parse") {

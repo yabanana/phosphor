@@ -303,13 +303,13 @@ void expectBox(const ShadowCaster& c, glm::vec3 centre, glm::vec3 size, glm::vec
 
 TEST_CASE("F16 18a: the four blended-instance rigs exist as valid scenarios outside scenarios()") {
     using Bench = TransmissiveShadowValidation;
-    REQUIRE(Bench::blendedScenarios().size() == 4u);
+    REQUIRE(Bench::scenarios(ShadowSuite::Blended).size() == 4u);
     const std::array<std::string_view, 4> names{"coverage-shadow-panes-sun", "coverage-shadow-opaque-twin", "blend-ghost", "blend-ghost-none"};
     for (size_t i = 0; i < names.size(); ++i) {
-        CHECK(Bench::blendedScenarios()[i] == names[i]);
+        CHECK(Bench::scenarios(ShadowSuite::Blended)[i] == names[i]);
         CHECK(Bench::validScenario(names[i]));
         for (const auto& listed : Bench::scenarios()) CHECK(listed != names[i]);
-        for (const auto& listed : Bench::indirectScenarios()) CHECK(listed != names[i]);
+        for (const auto& listed : Bench::scenarios(ShadowSuite::Indirect)) CHECK(listed != names[i]);
     }
     CHECK(Bench::scenarios().size() == 5u);
     for (const auto name : names) {

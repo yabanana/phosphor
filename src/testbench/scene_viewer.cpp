@@ -108,10 +108,6 @@ void SceneViewer::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) 
                          .intensity = rig_.enabled ? CorpusRig::sunIrradiance : 5.0f});
 }
 
-void SceneViewer::update([[maybe_unused]] float dt, [[maybe_unused]] ECS& ecs) {
-    // Static scene, no animations
-}
-
 CameraSetup SceneViewer::getDefaultCamera() const {
     CameraSetup cam{};
     if (loadedPath_.empty()) {

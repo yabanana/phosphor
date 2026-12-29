@@ -385,7 +385,7 @@ TEST_CASE("F16.43: Engine::frame hands the frame's temporal.mipBias to prepareF1
     const std::string body  = bodyAfter(codeOf("src/app/engine_f16_oit.cpp"),
                                         "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
     CHECK(countOf(frame, "prepareF16Decals(constants,frame.slot,renderWidth,renderHeight,temporal.mipBias);") == 1);
-    CHECK(countOf(frame, "prepareF16Transparency(transparent,toggled,renderWidth,renderHeight,temporal.mipBias);") == 1);
+    CHECK(countOf(frame, "prepareF16Transparency(transparent,events.toggled,renderWidth,renderHeight,temporal.mipBias);") == 1);
     CHECK_FALSE(body.empty());
     CHECK(countOf(body, "params.mipBias=mipBias;") == 1);
     CHECK(countOf(body, "mipBias()") == 0); // no read of PostProcessor::mipBias: no dependence on the call order

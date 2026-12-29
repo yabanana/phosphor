@@ -40,6 +40,8 @@ Nel nuovo slot segui la [procedura writer](controlli.md#writer-solo-cpu). Verifi
 
 ## Dispositivo e immagini
 
+Al primo scarto salva la coppia e i metadati con [`incident` o `equivalence --ticket`](controlli.md#prima-divergenza). Attendi la conservazione prima di riusare i percorsi. Una matrice include tutte le chiavi attese su entrambi i lati. File mancante, confronto non leggibile o dominio diverso bloccano il verdetto. Distingui parità di immagini, di grafi e di contatori. Tieni separati controlli negativi intenzionali ed esiti imprevisti.
+
 Solo per il coordinatore autorizzato. Per una prova isolata del percorso visibilità, con build Release pronta e wrapper disponibili, imposta `RUN_DIR` a una nuova directory di prova con padre esistente. Questo comando verifica l’avvio e il percorso scelto. I gate della funzione restano quelli del piano.
 
 ```sh

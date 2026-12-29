@@ -20,6 +20,7 @@
 #include "testbench/transparency_validation.h"
 
 #include "null_texture_manager.h"
+#include "support/bench_clock.h"
 
 #include <glm/glm.hpp>
 
@@ -170,6 +171,7 @@ struct World {
 struct Rig {
     std::unique_ptr<World> world;
     std::unique_ptr<TransparencyValidation> bench;
+    BenchClock clock;
 };
 
 Rig rig(const char* name) {
@@ -682,8 +684,7 @@ TEST_CASE("F16 19 C7: cull-classes/toggle=1 swaps Q5's material every 30 updates
     CHECK(q5Class() == CullClass::None);
     std::vector<u32> events;
     for (u32 update = 1; update <= 128; ++update) {
-        r.bench->update(0.0f, r.world->ecs);
-        if (r.bench->takeToggleEvent()) events.push_back(update);
+        if (r.bench->update(r.clock.advance(0.0f), r.world->ecs).toggled) events.push_back(update);
         r.world->store.sync(r.world->ecs, r.world->scene);
         r.world->ecs.endFrame();
         if (update == 30) {
@@ -707,8 +708,7 @@ TEST_CASE("F16 19 C7: cull-classes/toggle=1 swaps Q5's material every 30 updates
         CHECK(initial == still.bench->cullQ5Material(std::string(name) == "cull-classes"));
         bool anyEvent = false;
         for (u32 update = 1; update <= 60; ++update) {
-            still.bench->update(0.0f, still.world->ecs);
-            anyEvent = anyEvent || still.bench->takeToggleEvent();
+            anyEvent = still.bench->update(still.clock.advance(0.0f), still.world->ecs).toggled || anyEvent;
             still.world->store.sync(still.world->ecs, still.world->scene);
             still.world->ecs.endFrame();
         }

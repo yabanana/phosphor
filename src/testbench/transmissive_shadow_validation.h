@@ -21,9 +21,6 @@ namespace phosphor {
 // parallel slab is the straight-line transmittance up to a lateral shift).  Mirrored by tools/f15_check.py SCENARIOS
 // (tests/test_transmissive_shadow_validation.cpp compares the names) and by tools/f15_shadow_fixtures.py.
 //
-// F16 ticket 18a adds four rigs of the ray rules of blended instances (blendedScenarios(): the coverage panes under the sun, their opaque
-// twin, and the blend-ghost room with and without the invisible emissive pane); they are not part of scenarios().
-//
 // SOURCE ONLY / NOT VERIFIED on a device until tools/f15_check.py has captured the scenarios.
 struct ShadowCaster {
     GlassObject glass;      // geometry and material factors (Pane: horizontal quad facing +Y; Cube: a slab; Sphere)
@@ -44,8 +41,21 @@ struct ShadowPointLight {
     float range = 100.0f;
 };
 
+enum class ShadowSuite : u8 {
+    Planar,    // the shadows on the floor: tools/f15_check.py SCENARIOS mirrors the names (tests/test_transmissive_shadow_validation.cpp)
+    // The indirect light (tools/f15_gi_glass_shadow_check.py): a huge thin green pane 60 m above the scene (outside the probe grid,
+    // inside the 100 m ray range) shadows the sun for everything below it, so every radiance is the pane-free radiance times the pane's
+    // transmittance.  `-gi-*`: an opaque cube whose +Z face the sun never reaches (lit by GI only); `-refl-*`: a polished metal wall
+    // reflecting the sunlit floor (secondary lighting of a reflection hit); `-sss-*`: a subsurface sphere under the sun, sun from +Z.
+    // `-open` = the same scene without the pane (the reference of the ratio).
+    Indirect,
+    Blended,   // the ray rules of blended instances: coverage panes under the sun and their opaque twin, an invisible emissive pane in a room
+    OpenGhost, // that pane without the room, so the clock sun reaches the froxels the pane could shadow
+};
+
 struct ShadowScenarioSpec {
     std::string_view name;
+    ShadowSuite suite = ShadowSuite::Planar;
     std::vector<ShadowCaster> casters;           // spec order
     bool sun = false;                            // one directional light (disk of angular radius NominalSunAngularRadius)
     float sunIrradiance = 0.0f;                  // W/m^2 on a surface facing the sun
@@ -61,23 +71,9 @@ struct ShadowScenarioSpec {
 
 class TransmissiveShadowValidation final : public TestBench {
 public:
-    explicit TransmissiveShadowValidation(std::string scenario);
+    explicit TransmissiveShadowValidation(std::string_view scenario);
     [[nodiscard]] static bool validScenario(std::string_view scenario);
-    [[nodiscard]] static std::span<const std::string_view> scenarios();
-    // F15.1 (ticket 14, round 3): the INDIRECT-light fixtures (run by tools/f15_gi_glass_shadow_check.py, not by tools/f15_check.py):
-    // a huge thin green pane 60 m above the scene (outside the probe grid, inside the 100 m ray range) shadows the sun for everything
-    // below it, so every radiance of the scene is the pane-free radiance times the pane's transmittance.  `-gi-*`: an opaque cube whose
-    // +Z face the sun never reaches (lit by GI only); `-refl-*`: a polished metal wall reflecting the sunlit floor (secondary lighting of
-    // a reflection hit).  `-open` = the same scene without the pane (the reference of the ratio).  Not in scenarios(): the five
-    // planar-shadow keys keep their tests; validScenario() and spec() know both lists.
-    [[nodiscard]] static std::span<const std::string_view> indirectScenarios();  // + `-sss-*`: a subsurface sphere under the sun, sun from +Z
-    /// F16 ticket 18a: the rigs of the blended-instance ray rules (coverage-shadow-panes-sun, coverage-shadow-opaque-twin,
-    /// blend-ghost, blend-ghost-none): valid scenarios, NOT in scenarios() (the planar keys of tools/f15_check.py and the class export keep the
-    /// five names).
-    [[nodiscard]] static std::span<const std::string_view> blendedScenarios();
-    /// F16 closure round (decision D12): blend-ghost-open and blend-ghost-open-none, the ghost rig without a room (for the F14 clock sun and the CSM
-    /// froxel source): valid scenarios, in neither scenarios() nor blendedScenarios().
-    [[nodiscard]] static std::span<const std::string_view> openGhostScenarios();
+    [[nodiscard]] static std::vector<std::string_view> scenarios(ShadowSuite suite = ShadowSuite::Planar);
     /// F16 ticket 18a: the five opaque boxes of the room shared with ticket 16 (interior x in [-2, 2], y in [0, 3], z in [-2, 2], walls 0.1 m,
     /// front open): floor, ceiling, back, left, right.
     [[nodiscard]] static std::vector<ShadowCaster> roomCasters();
@@ -85,7 +81,6 @@ public:
     [[nodiscard]] static const ShadowScenarioSpec& spec(std::string_view scenario);
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
-    void update(float, ECS&) override {}
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-transmissive-shadow-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -103,7 +98,8 @@ public:
     static constexpr u8 CheckerAlphaLow = 51, CheckerAlphaHigh = 204; // 0.2 and 0.8 (x 255, exact)
 
 private:
-    std::string scenario_, name_;
+    const ShadowScenarioSpec& spec_;
+    std::string name_;
     std::vector<EntityID> casters_, pointLights_;
     EntityID floor_ = INVALID_ENTITY, sun_ = INVALID_ENTITY;
 };

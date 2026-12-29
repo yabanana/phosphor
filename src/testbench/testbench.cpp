@@ -66,7 +66,7 @@ std::unique_ptr<TestBench> createTestBench(TestBenchType type, const TestBenchPa
             if(!params.lightingScenario.empty())return std::make_unique<LightingValidation>(params.lightingScenario);
             return std::make_unique<CornellBox>();
         case TestBenchType::CullingViz:  return std::make_unique<CullingViz>(params.cullingScript);
-        case TestBenchType::MillionInstances: return std::make_unique<MillionInstances>(params);
+        case TestBenchType::MillionInstances: return std::make_unique<MillionInstances>(params.million);
         default:                         return std::make_unique<TorusDemo>();
     }
 }

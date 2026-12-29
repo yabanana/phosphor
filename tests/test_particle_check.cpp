@@ -21,6 +21,7 @@
 
 #include "null_texture_manager.h"
 #include "support/source_text.h"
+#include "support/bench_clock.h"
 
 #include <algorithm>
 #include <array>
@@ -180,6 +181,7 @@ EngineRun runEngine(const char* scenario, u32 frames, u32 finalFrame, u32 period
     GpuScene scene;
     test::NullTextureManager textures;
     std::unique_ptr<TestBench> bench = std::make_unique<ParticleValidation>(scenario);
+    BenchClock clock;
     bench->setup(ecs, scene, textures);
     ecs.endFrame();
     const u32 capacity = ParticleValidation::spec(scenario).capacity;
@@ -196,13 +198,13 @@ EngineRun runEngine(const char* scenario, u32 frames, u32 finalFrame, u32 period
     for (u32 f = 0; f < frames; ++f) {
         const u32 slot = f % 3;
         if (!control.consume(slot, words[slot])) ++out.consumeFalse;
-        bench->setSimulationStep(control.stepIndex());
-        bench->update(kStep, ecs);
+        clock.step.particleStep = control.stepIndex();
+        const BenchEvents events = bench->update(clock.advance(kStep), ecs);
         if (!active && ParticleStepControl::wantsActivation(ecs)) {
             active = true;
             control.noteActivated();
         }
-        const float dt = bench->particlesPaused() ? 0.0f : ParticleValidation::Step;
+        const float dt = events.particlesPaused ? 0.0f : ParticleValidation::Step;
         if (!control.sync(ecs, active, f >= finalFrame, dt, f)) FAIL("a lost step at frame " << f);
         ecs.endFrame();
         if (!control.present()) continue;
@@ -635,20 +637,13 @@ TEST_CASE("F16 31b: the pause rig passes on every frame and holds the pool at st
 
 namespace {
 
-struct DefaultBench final : TestBench {
-    void setup(ECS&, GpuScene&, TextureManager&) override {}
-    void update(float, ECS&) override {}
-    [[nodiscard]] const char* getName() const override { return "default"; }
-    [[nodiscard]] CameraSetup getDefaultCamera() const override { return {}; }
-};
-
 std::vector<u32> pausedFrames(const char* scenario) {
     ParticleValidation bench(scenario);
+    BenchClock clock;
     ECS ecs;
     std::vector<u32> frames;
     for (u32 f = 0; f < 630; ++f) {
-        bench.update(kStep, ecs);
-        if (bench.particlesPaused()) frames.push_back(f);
+        if (bench.update(clock.advance(kStep), ecs).particlesPaused) frames.push_back(f);
     }
     return frames;
 }
@@ -667,8 +662,6 @@ TEST_CASE("F16 31b: the /pause=1 field of particles-pool") {
     CHECK(pausedFrames("particles-pool/pause=1") == expected);
     CHECK(pausedFrames("particles-pool").empty());
     CHECK(pausedFrames("particles-pool-late").empty());
-    DefaultBench bench;
-    CHECK_FALSE(bench.particlesPaused());
     // The CPU run accepts the field and ignores it.
     const ParticleRigRun paused = runParticleRig("particles-pool/pause=1", 600);
     const ParticleRigRun plain = runParticleRig("particles-pool", 600);

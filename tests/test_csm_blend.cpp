@@ -170,7 +170,7 @@ TEST_CASE("F16 18b: the rigs through the real store give the typed activation co
     }
     // The F15 rigs: no map activation by this ticket.
     using Bench = TransmissiveShadowValidation;
-    for (const auto& list : {Bench::scenarios(), Bench::indirectScenarios()}) {
+    for (const auto& list : {Bench::scenarios(), Bench::scenarios(ShadowSuite::Indirect)}) {
         for (const std::string_view name : list) {
             const BenchRig rig{std::string(name)};
             CAPTURE(name);

@@ -5,10 +5,11 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 
 import integrations
+import run_lease
 import snapshot
+from snapshot import digest
 
 CPU = ("self-test", "ctest", *integrations.DOCTEST, *integrations.PROFILES)
 AXES = ("behavior", "design")
@@ -46,7 +47,8 @@ def valid_suite(name):
 def contract(path):
     spec = json.loads(path.read_text(), object_pairs_hook=object_fields)
     required = {"owner", "goal", "invariant", "scope", "cpu", "depends_on"}
-    allowed = required | {"gpu", "gpu_na", "controls", "controls_na", "max_delta", "plan_ticket", "criteria"}
+    allowed = required | {"gpu", "gpu_na", "controls", "controls_na", "max_delta", "plan_ticket", "criteria",
+                          "members", "repairs", "state_model", "min_cases"}
     require(isinstance(spec, dict) and required <= spec.keys() <= allowed, "Missing or unknown contract fields")
     for field in ("owner", "goal", "invariant"):
         require(text(spec[field]), f"Expected nonempty {field}")
@@ -58,6 +60,9 @@ def contract(path):
         else:
             require(text(spec.get(field + "_na")), f"Name required {field} or justify {field}_na")
     require(spec["cpu"] and all(map(valid_suite, spec["cpu"])), f"Expected CPU suites from {CPU}")
+    counts = spec.get("min_cases", {})
+    require(isinstance(counts, dict) and counts.keys() <= set(spec["cpu"])
+            and all(type(n) is int and n >= 1 for n in counts.values()), "Freeze positive CPU case minima")
     require(set(spec.get("gpu", [])) <= set(integrations.GPU), "Unknown device check")
     require(spec["scope"] and all(not p.startswith(("/", "-")) and ".." not in Path(p).parts
             and str(Path(p)) == p.removesuffix("/") and p != "." for p in spec["scope"]),
@@ -73,12 +78,22 @@ def brief(spec, base):
              *(str(p) for p in sorted(Path("runbooks").glob("*.md"))),
              *(f".agents/skills/{name}/SKILL.md" for name in SKILLS)]
     files = {path: sha256(Path(path).read_bytes()).hexdigest() for path in paths}
+    driver = Path(__file__).resolve().parents[2]
+    if driver != Path.cwd():
+        sources = ["AGENTS.md", "CLAUDE.md", "engineering-style.md",
+                   *(str(p.relative_to(driver)) for p in (driver / "runbooks").glob("*.md")),
+                   *(f".agents/skills/{name}/SKILL.md" for name in SKILLS)]
+        files.update({"driver/" + p: digest(driver / p) for p in sources})
     payload = json.dumps([spec, base, files], sort_keys=True).encode()
     return dict(sha256=sha256(payload).hexdigest(), files=files)
 
 
 def check_scope(spec, base, head):
     paths = snapshot.git("diff", "--no-renames", "--name-only", "-z", base, head).decode().split("\0")[:-1]
+    return check_paths(spec, paths)
+
+
+def check_paths(spec, paths):
     require(paths, "No changes from the agreed base")
     prefixes = tuple(p for p in spec["scope"] if p.endswith("/"))
     unexpected = [p for p in paths if p not in spec["scope"] and not p.startswith(prefixes)]
@@ -113,8 +128,10 @@ def test_count(tool, steps):
     elif tool == "self-test":
         pattern = r"Ran (\d+) tests? in"
     else:
-        pattern = r"100% tests passed, 0 tests failed out of (\d+)"
-    output = "\n".join(step["log"] for step in steps)
+        # CTest 4.5.1 omits the zero-failure clause on success.
+        pattern = r"(?m)^[ \t]*100% tests passed(?:, 0 tests failed)? out of (\d+)[ \t\r]*$"
+    output = "\n".join(Path(step["log_path"]).read_text(errors="replace") if step.get("log_path")
+                       else step["log"] for step in steps)
     counts = re.findall(pattern, output)
     require(counts and int(counts[-1]) > 0, "No positive test count")
     require(not re.search(r"(?i)\*{3}skipped|not run|OK \(skipped=|unexpected success", output),
@@ -130,14 +147,6 @@ def key(args):
 
 def tasks(spec):
     return [*spec["cpu"], *("mutation=" + name for name in spec.get("controls", []))]
-
-
-def digest(path):
-    with path.open("rb") as stream:
-        result = sha256()
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            result.update(chunk)
-    return result.hexdigest()
 
 
 def build_command(args):
@@ -163,7 +172,7 @@ def binary(args):
 def refresh(args):
     command = build_command(args)
     if command:
-        step = subprocess.run(command, capture_output=True, text=True, errors="replace")
+        step = run_lease.run(command, capture_output=True, text=True, errors="replace")
         require(not step.returncode, "Build refresh failed: " + (step.stdout + step.stderr)[-1000:])
     return command
 
@@ -184,6 +193,40 @@ def device_evidence(args, row, result):
     row["outputs"] = {str(p): digest(p) for p in out.rglob("*") if not p.is_symlink() and p.is_file()}
 
 
+def late_rebuild(log, output):
+    """A frame captured before the rebuild ended cannot establish a reload failure."""
+    markers = ("self-test: PASS", "negative control: PASS", "watcher: FAIL (exit 0, 0 unexpected lines,",
+               "hot reload check: 1 failure(s)")
+    watcher = log.parent / "inputs/hot-reload-check/watcher.log"
+    if not all(m in output for m in markers) or not watcher.is_file() or watcher.is_symlink():
+        return None
+    details = watcher.read_text(errors="replace")
+    if (re.search(r"Captured [^\n]*\n.*Shader hot reload: \d+ shaders rebuilt in \d+ ms", details, re.S)
+            and "build failed, pipelines unchanged" in details and details.rstrip().endswith("EXIT 0")
+            and "Shaders reloaded: generation" not in details):
+        return watcher
+    return None
+
+
+def infrastructure(row):
+    """Only explicit runner resource errors or a missed reload window qualify for a new attempt."""
+    if len(row.get("steps", [])) != 1 or row["steps"][0]["exit"] != 1:
+        return None
+    log = Path(row["steps"][0]["log"])
+    output = log.read_text(errors="replace")
+    if row["check"] == "reload":
+        watcher = late_rebuild(log, output)
+        if watcher:
+            row["outputs"] = {str(watcher): digest(watcher)}
+            return "capture before reload completed"
+    if row["check"] in ("self-test", "ctest") and not re.search(
+            r"(?im)\b(?:FAIL|FAILED|CRASHED|assertionerror|timeout|sigsegv)\b", output):
+        match = re.search(r"(?m)^OSError: \[Errno (?:24|28)\] (Too many open files|No space left on device)\b", output)
+        if match:
+            return match[1]
+    return None
+
+
 def receipt(args, result, sha, artifacts):
     row = dict(commit=sha, check=key(args), status=result["status"], binaries=artifacts)
     if args.command == "mutation":
@@ -192,18 +235,33 @@ def receipt(args, result, sha, artifacts):
     steps = result["steps"]
     row["steps"] = [dict(command=s["command"], exit=s["exit"], log=s["log_path"],
                          sha256=sha256(Path(s["log_path"]).read_bytes()).hexdigest()) for s in steps]
+    if row["status"] == "fail":
+        cause = infrastructure(row)
+        if cause:
+            row["infrastructure"] = cause
     if row["status"] != "pass":
         return row
     if args.tool in CPU:
         row["tests"] = test_count(args.tool, steps)
+    if args.tool in integrations.PROFILES:
+        profile = next((s["profile"] for s in steps if "profile" in s), None)
+        require(profile, "Missing CTest profile identity")
+        row["binaries"] = {"tests/phosphor_tests": profile["tests/phosphor_tests"]}
+        row["cmake_cache_sha256"] = profile["CMakeCache.txt"]
+        row["test_unit"] = "ctest"
+        if "doctest" in profile:
+            row["doctest"] = profile["doctest"]
+            row["outputs"] = profile["outputs"]
     if args.tool in integrations.GPU:
         device_evidence(args, row, result)
     return row
 
 
 def valid(row):
-    if row["status"] != "pass":
-        return False
+    return row["status"] == "pass" and intact(row)
+
+
+def intact(row):
     try:
         hashes = {s["log"]: s["sha256"] for s in row.get("steps", [])}
         hashes.update(row.get("outputs", {}))

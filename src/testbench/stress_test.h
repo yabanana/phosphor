@@ -13,7 +13,6 @@ namespace phosphor {
 class StressTest final : public TestBench {
 public:
     void setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) override;
-    void update(float dt, ECS& ecs) override;
 
     [[nodiscard]] const char* getName() const override { return "Stress Test (100K)"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;

@@ -45,13 +45,12 @@ struct GlassReceiverSpec {
 
 class GlassReceiverValidation final : public TestBench {
 public:
-    explicit GlassReceiverValidation(std::string scenario);
+    explicit GlassReceiverValidation(std::string_view scenario);
     [[nodiscard]] static bool validScenario(std::string_view scenario);
-    [[nodiscard]] static std::span<const std::string_view> scenarios();
+    [[nodiscard]] static std::vector<std::string_view> scenarios();
     [[nodiscard]] static const GlassReceiverSpec& spec(std::string_view scenario); // throws std::invalid_argument when unknown
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
-    void update(float, ECS&) override {}
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-glass-receiver-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -65,7 +64,8 @@ public:
     static constexpr float AnchorHalfExtent = 0.05f;
 
 private:
-    std::string scenario_, name_;
+    const GlassReceiverSpec& spec_;
+    std::string name_;
     std::vector<EntityID> panes_;
     EntityID light_ = INVALID_ENTITY, anchor_ = INVALID_ENTITY;
 };

@@ -3,8 +3,10 @@
 #include "core/oit_order.h"
 #include "core/types.h"
 #include "testbench/corpus_rig.h"
+#include "testbench/million_instances_params.h"
 #include <glm/glm.hpp>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace phosphor {
@@ -47,6 +49,32 @@ struct CameraSetup {
     bool      orbit    = false; // true = orbit camera, false = FPS camera
 };
 
+/// What the engine knows when it updates the active bench.
+struct BenchStep {
+    u32    update = 0;          // updates of this bench before this one, frames without a drawable included
+    double before = 0, now = 0; // simulated seconds since the bench started, at the end of the last update and of this one
+    float  dt     = 0;          // now - before
+    u64    particleStep = 0;    // particle steps executed so far
+    u64    frame        = 0;    // frames presented so far, warm-up included
+    // The scene after the last frame:
+    u32    heldEdits       = 0; // material edits and placements that wait for their pipelines
+    u32    routedInstances = 0; // instances drawn by the raster transport
+    u32    featureUnion    = 0; // features that the pipelines in use must have
+};
+
+/// What an update did beyond the scene itself.
+struct BenchEvents {
+    bool toggled = false;         // a scripted edit: the frame is recorded as a switch from the bench to itself
+    u32  timedOutAfter = 0;       // the updates a flip waited before the bound released it, which fails the run (0 = none)
+    bool particlesPaused = false; // the emitters and the particle step get dt = 0
+};
+
+/// What a scripted camera sees.  A change of `index` from an update to the next is a teleport: the renderer resets its temporal history.
+struct CameraShot {
+    glm::vec3 position, target;
+    u32       index = 0;
+};
+
 // ---------------------------------------------------------------------------
 // TestBench -- abstract base for demo scenes.
 // ---------------------------------------------------------------------------
@@ -60,16 +88,8 @@ public:
     /// GPU scene: a bench may treat every entity as its own.
     virtual void setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) = 0;
 
-    /// Per-frame update (animations, rotations, etc.).
-    virtual void update(float dt, ECS& ecs) = 0;
-
-    /// F16 ticket 31a (step contract rule 6 of ticket 30): the number of particle steps executed so far, set by the engine before
-    /// every `update`.  A bench that scripts its emitters keys the script on it (not on the frame, which held frames shift).
-    virtual void setSimulationStep(u64 step) { (void)step; }
-
-    /// F16 ticket 31b (review M5): true while the bench holds the particle clock; the engine then passes dt = 0 to the emitter table and
-    /// the particle step (ticket 30 rules 1, 5, 6). Read after every `update`. Only the pause variant of the particle bench overrides it.
-    [[nodiscard]] virtual bool particlesPaused() const { return false; }
+    /// Moves the scene on by one step and says what the engine must know of it.  The default is a static scene.
+    virtual BenchEvents update(const BenchStep& /*step*/, ECS& /*ecs*/) { return {}; }
 
     /// Display name shown in the UI.
     [[nodiscard]] virtual const char* getName() const = 0;
@@ -77,53 +97,24 @@ public:
     /// Suggested initial camera placement.
     [[nodiscard]] virtual CameraSetup getDefaultCamera() const = 0;
 
-    /// F16 ticket 04: true once after an `update` that toggled the scene (a material edit, a visibility flip), so the engine
-    /// records the frame as a switch event with `fromBench == toBench` and `analyzeHitches` applies unchanged
-    /// (tools/f16_activation_check.sh).  Reading clears it.
-    virtual bool takeToggleEvent() { return false; }
-
-    /// F16 R7 (third closing review, item 1): called right before every `update` with the index of the frame being produced (the
-    /// engine's presented frames, warm-up included) and the materials whose BLEND edit the gate holds after the previous frame's sync
-    /// (SceneStore::heldBlendMaterialCount): a bench can sequence an edit after an earlier held edit has been APPLIED.  F16.46 (WP EXCL
-    /// review): activation-toggle defers its next flip on it (testbench/toggle_schedule.h).
-    virtual void observeBlendGate(u64 frame, u32 heldBlendMaterials) {
-        (void)frame;
-        (void)heldBlendMaterials;
-    }
-    /// F16 R7 residual review N1: called right before observeBlendGate with the instances drawn routed after the previous frame's sync
-    /// (SceneStore::rasterTransportInstances): a bench can check that no part of a held delta moves the route.
-    virtual void observeRoutedInstances(u32 routedInstances) { (void)routedInstances; }
-    /// F16.46 (WP UNION) review round 3 (L1): called with observeRoutedInstances, the pipeline feature union after the previous frame's
-    /// sync (SceneStore::pipelineFeatureUnion): route-toggle/hold=K reports the union at its edit and at its apply.
-    virtual void observePipelineUnion(u32 pipelineUnion) { (void)pipelineUnion; }
-    /// F16.46: the updates a flip waited before ActivationToggleWaitBound released it, 0 when none did.  Read after every `update`;
-    /// reading clears it.
-    virtual u32 takeToggleTimeout() { return 0; }
-    /// F16.46: read when the run is over: true when a flip is due but never fired (the schedule was cut), `waited` its updates waited.
-    virtual bool pendingToggle(u32& waited) const {
-        waited = 0;
-        return false;
-    }
+    /// Asked when the run is over: the updates that a flip which is due has waited without firing, which means that the run cut the
+    /// schedule short; nothing when no flip is due.
+    [[nodiscard]] virtual std::optional<u32> pendingToggle() const { return std::nullopt; }
 
     /// F16 closure (rule O7): true when the bench creates decal entities after `setup` (an appearance or a toggle script), so the engine
     /// takes the decal module's buffers at scene load instead of inside the measured frames of the update that creates the first row.
     [[nodiscard]] virtual bool createsDecalsLate() const { return false; }
 
-    /// F6: a scripted camera for the simulated time `t` (seconds since the
-    /// bench started).  Returns false when the bench has none (the user
-    /// camera is used).  `cut` is set on the frame the script teleports the
-    /// camera (the renderer resets its temporal history).
-    virtual bool scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const {
-        (void)t;
-        (void)position;
-        (void)target;
-        (void)cut;
-        return false;
+    /// Where a scripted camera stands on update `update` (0-based), `time` simulated seconds after the bench started; nothing when the
+    /// user's camera is used.  A function of the two alone: the engine compares two consecutive updates to find a cut.
+    [[nodiscard]] virtual std::optional<CameraShot> scriptedCamera(double time, u32 update) const {
+        (void)time;
+        (void)update;
+        return std::nullopt;
     }
 };
 
-/// F5.6: parameters of the benches that take any (bench 8, "1M Instances");
-/// the other benches ignore them.  Zero / negative = the bench's default.
+/// What the command line can change in a bench; each bench reads its own fields.
 struct TestBenchParams {
     std::string scenePath;
     std::string terrainTexturesPath;   // F15.4 ticket 23: unpacked CC0 terrain sets (empty = the procedural stand-ins)
@@ -137,22 +128,8 @@ struct TestBenchParams {
     OitOrder oitOrder;           // F16 ticket 03: --debug-oit-order, the creation order of the transparency bench's blended instances (04)
     u32 localLightCount = 1024;
     bool areaLights = false, stationaryLights = false;
-    u32   instances         = 0;     // --instances
-    u32   meshes            = 0;     // --scene-meshes
-    float dynamicCpuPercent = -1.0f; // --dynamic-cpu (0..100)
-    u32   churn             = 0;     // --churn: instances destroyed + created per frame
-    u32   blendEvery        = 0;     // --scene-blend: every N-th library material BLEND (F16 closure, OIT5; 0 = none)
-    u32   burst             = 0;     // --scene-burst: extra leaf instances created once (F16 closure, OIT5 fifth review; 0 = none)
-    u32   burstAt           = 0;     // --scene-burst-at: the bench update (0-based, every iteration) that creates them
-    // F16 closure (OIT5, sixth review): rigs of the GPU scene upload paths (bench 8 only; defaults = the fifth-review burst).
-    u32   burstCount        = 1;     // --scene-burst-count: bursts, burstEvery updates apart
-    u32   burstEvery        = 0;     // --scene-burst-every: updates between bursts (>= 1 when burstCount > 1)
-    u32   burstMesh         = ~0u;   // --scene-burst-mesh K: burst k's roots all use mesh (K + k) % meshes (~0u = random)
-    u32   burstMaterial     = 0;     // --scene-burst-material: 0 random (~1 % own, the default), 1 own (every root), 2 none
-    bool  burstMotion       = false; // --scene-burst-motion: burst roots carry a MotionComponent (OIT5 seventh review)
-    bool  staticHierarchy   = false; // --scene-static-hierarchy: the satellites hang off static roots instead of moving ones
-    bool  staticTouch       = false; // --scene-static-touch: every static parent moves once, on update 0 (its children recomputed)
-    bool  cullingScript     = false; // --culling-script: bench 7's scripted F6 scenario
+    MillionInstancesParams million;
+    bool cullingScript = false; // --culling-script: bench 7's scripted F6 scenario
 };
 
 /// Factory: create a concrete TestBench by type enum.

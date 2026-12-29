@@ -35,13 +35,14 @@ void PBRGrid::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     light({6.0f, 8.0f, -6.0f}, {1.0f, 1.0f, 0.9f});
 }
 
-void PBRGrid::update(float dt, ECS& ecs) {
-    rotationAngle_ += dt * 0.15f;
+BenchEvents PBRGrid::update(const BenchStep& step, ECS& ecs) {
+    rotationAngle_ += step.dt * 0.15f;
 
     // Spin each sphere in place so the highlights sweep across it
     const glm::quat spin = glm::angleAxis(rotationAngle_, glm::vec3(0.0f, 1.0f, 0.0f));
     for (const Sphere& sphere : spheres_)
         setLocal(ecs, sphere.entity, Trs{sphere.position, spin}.matrix());
+    return {};
 }
 
 CameraSetup PBRGrid::getDefaultCamera() const {

@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -34,6 +35,7 @@ def positive(text):
 
 def parser():
     main = argparse.ArgumentParser(prog="./phosphor quality", description=__doc__, allow_abbrev=False)
+    main.add_argument("--at", type=Path, help="apply this CLI to another worktree of the same Git repository")
     commands = main.add_subparsers(dest="command", required=True)
 
     def command(name, help_text):
@@ -60,6 +62,9 @@ def parser():
     import mutation
     import identity
     import writer_guard
+    import advisor
+    advisor.add_arguments(command("consult", "plan or request a bounded read-only Codex consultation"))
+    advisor.add_arguments(command("worker", "assign an open CPU ticket to a Sol xhigh writer"))
     identity.add_arguments(command("identity", "audit a refactor manifest and archived captures offline"))
     writer_guard.add_arguments(command("writer", "plan a guarded writer build or inspect its cache and link graph"))
     command("doctor", "check tool discovery and available project drivers")
@@ -140,30 +145,37 @@ def scan(args):
 
 
 def dispatch(args):
+    import advisor
+    import identity
+    import writer_guard
+    import equivalence
     if args.command in tickets.COMMANDS or args.command == "review" and args.ticket:
         return tickets.run(args, scan)
     if args.command == "review" and any((args.reviewer, args.axis, args.verdict, args.note)):
         raise ValueError("A review verdict needs --ticket")
-    if args.command == "identity":
-        import identity
-        return identity.run(args)
-    if args.command == "writer":
-        import writer_guard
-        return writer_guard.run(args)
     if args.command in STATIC:
         return scan(args)
-    if args.command == "prove":
-        return formal.prove(args)
-    if args.command == "states":
-        return formal.states(args)
-    if args.command == "equivalence":
-        import equivalence
-        return equivalence.run(args)
+    handlers = {"consult": advisor.run, "worker": advisor.run, "identity": identity.run, "writer": writer_guard.run,
+                "prove": formal.prove, "states": formal.states, "equivalence": equivalence.run}
+    if args.command in handlers:
+        return handlers[args.command](args)
     if args.command == "mutation":
         import mutation
         return tickets.execute(args, mutation.run)
     import integrations
     return integrations.doctor() if args.command == "doctor" else tickets.execute(args, integrations.run)
+
+
+def show_peaks(report):
+    if "touched_peaks" not in report:
+        print("  Touched C++ file peaks not recorded")
+        return
+    for side, peaks in report["touched_peaks"].items():
+        if not peaks:
+            print(f"  Touched C++ files ({side}) no measured definitions")
+        for metric, row in peaks.items():
+            print(f"  Touched C++ files ({side}) {metric} peak {row[metric]} "
+                  f"{row['path']}:{row['line']} {row['signature']}" + (" (partial)" if row["partial"] else ""))
 
 
 def show_diff(result, limit):
@@ -174,6 +186,7 @@ def show_diff(result, limit):
     print("Files:", ", ".join(f"{len(v)} {k}" for k, v in result["changes"].items()))
     print("Baseline diagnostics:", result["baseline_findings"], "resolved:", len(result["resolved"]))
     print(f"Paired and unique decisions: +{result['added_decisions']} / -{result['removed_decisions']}")
+    show_peaks(result)
     if result.get("suggested_checks"):
         print("Suggested checks (not executed):", ", ".join(result["suggested_checks"]))
     for key, delta in result["metrics"].items():
@@ -221,6 +234,12 @@ def show_measurements(result, limit):
         print("Base:", result["base"], "candidate:", result.get("candidate", {}).get("commit", "pending"))
         for key, value in result["metrics"].items():
             print(f"  {key}: {value}")
+        if result["command"] in ("checkpoint", "ready", "audit"):
+            for key, phase in (("candidate", "ready"), ("first", "checkpoint")):
+                if key in result:
+                    print(f"  Recorded {phase} {result[key]['commit']}")
+                    show_peaks(result[key].get("report", {}))
+                    break
         return
     for side in ("base", "head"):
         if side in result:
@@ -236,6 +255,8 @@ def show_measurements(result, limit):
 
 def display(result, limit):
     print(f"{result['command']}  {result['status'].upper()}  {result.get('scope', '')}")
+    if result.get("summary") and result["command"] == "audit":
+        print("Tickets:", ", ".join(f"{key}={value}" for key, value in result["summary"].items()))
     if "reason" in result:
         print(result["reason"])
         if "metrics" not in result:
@@ -252,8 +273,27 @@ def display(result, limit):
         show_findings(result["findings"], limit)
     if result.get("artifacts"):
         print("Artifacts:", result["artifacts"])
+    if result.get("advice"):
+        print(result["advice"])
+    if result.get("report"):
+        print(result["report"])
     if result.get("scope") == "static":
         print("Static checks only. Warnings require review. No CPU, image or device acceptance.")
+
+
+def select_worktree(args):
+    if not args.at:
+        return
+    if args.command in ("consult", "worker") or tickets.is_writer():
+        raise ValueError("Use the configured launcher without --at for delegation or writer sessions")
+    root = args.at.resolve(strict=True)
+    trees = snapshot.git("worktree", "list", "--porcelain", "-z").split(b"\0")
+    if not args.at.is_absolute() or b"worktree " + os.fsencode(root) not in trees:
+        raise ValueError("Use the absolute root of a registered worktree from this repository")
+    common = tickets.directory()
+    os.chdir(root)
+    if common != tickets.directory():
+        raise ValueError("Worktree repository changed")
 
 
 def main():
@@ -263,6 +303,7 @@ def main():
         print(f"{e}. Install tools/quality/requirements.txt or use uv.", file=sys.stderr)
         return 2
     try:
+        select_worktree(args)
         if args.output and (args.output.exists() or args.output.is_symlink()):
             raise ValueError(f"Output already exists: {args.output}")
         result = dispatch(args)

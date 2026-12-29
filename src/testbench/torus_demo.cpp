@@ -26,10 +26,11 @@ void TorusDemo::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
           LightComponent{.color = {1.0f, 0.95f, 0.9f}, .intensity = 3.0f});
 }
 
-void TorusDemo::update(float dt, ECS& ecs) {
-    rotationAngle_ += dt * 0.5f; // radians per second
+BenchEvents TorusDemo::update(const BenchStep& step, ECS& ecs) {
+    rotationAngle_ += step.dt * 0.5f; // radians per second
     setLocal(ecs, torusEntity_,
              Trs{TorusPosition, glm::angleAxis(rotationAngle_, glm::vec3(0.0f, 1.0f, 0.0f))}.matrix());
+    return {};
 }
 
 CameraSetup TorusDemo::getDefaultCamera() const {

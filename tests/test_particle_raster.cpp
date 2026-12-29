@@ -26,6 +26,7 @@
 #include "testbench/transparency_validation.h"
 
 #include "null_texture_manager.h"
+#include "support/bench_clock.h"
 
 #include <algorithm>
 #include <array>
@@ -1020,12 +1021,13 @@ TEST_CASE("F16 33b R3: the late image rigs") {
     CHECK(std::memcmp(a.pool.data(), b.pool.data(), a.pool.size() * sizeof(GPUParticle)) == 0);
     World w;
     ParticleValidation bench("particles-image-sparse/late=1");
+    BenchClock clock;
     bench.setup(w.ecs, w.scene, w.textures);
     const ECS& cecs = w.ecs;
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
-    for (u32 i = 1; i <= 60u; ++i) bench.update(ParticleValidation::Step, w.ecs);
+    for (u32 i = 1; i <= 60u; ++i) bench.update(clock.advance(ParticleValidation::Step), w.ecs);
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
-    bench.update(ParticleValidation::Step, w.ecs);
+    bench.update(clock.advance(ParticleValidation::Step), w.ecs);
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 3u);
 }
 

@@ -363,32 +363,23 @@ TEST_CASE("F16 20b B2: the ClipChecker texture") {
 }
 
 TEST_CASE("F16 20b B3: the orbit camera and the bench's scripted camera") {
-    glm::vec3 p{1.0f, 1.0f, 1.0f};
-    glm::vec3 t{1.0f, 1.0f, 1.0f};
-    TransparencyValidation::clipOrbitCamera(0.0, p, t);
-    CHECK(sameVec(p, glm::vec3(0.0f, 1.6f, 4.5f)));
-    CHECK(sameVec(t, glm::vec3(0.0f, 1.2f, -3.0f)));
+    const CameraShot start = TransparencyValidation::clipOrbitCamera(0.0);
+    CHECK(sameVec(start.position, glm::vec3(0.0f, 1.6f, 4.5f)));
+    CHECK(sameVec(start.target, glm::vec3(0.0f, 1.2f, -3.0f)));
     const glm::vec3 plus(1.5593377f, 1.6f, 4.3361070f);
     const glm::vec3 minus(-1.5593377f, 1.6f, 4.3361070f);
-    TransparencyValidation::clipOrbitCamera(0.5, p, t);
-    CHECK(nearVec(p, plus, 1e-5f));
-    TransparencyValidation::clipOrbitCamera(1.5, p, t);
-    CHECK(nearVec(p, minus, 1e-5f));
-    TransparencyValidation::clipOrbitCamera(1.0, p, t);
-    CHECK(std::fabs(p.x) <= 1e-5f);
-    CHECK(std::fabs(p.z - 4.5f) <= 1e-5f);
+    CHECK(nearVec(TransparencyValidation::clipOrbitCamera(0.5).position, plus, 1e-5f));
+    CHECK(nearVec(TransparencyValidation::clipOrbitCamera(1.5).position, minus, 1e-5f));
+    const glm::vec3 half = TransparencyValidation::clipOrbitCamera(1.0).position;
+    CHECK(std::fabs(half.x) <= 1e-5f);
+    CHECK(std::fabs(half.z - 4.5f) <= 1e-5f);
 
     const TransparencyValidation bench("clip-blend-orbit");
-    bool cut = true;
-    glm::vec3 position{0.0f, 0.0f, 0.0f};
-    glm::vec3 target{0.0f, 0.0f, 0.0f};
-    CHECK(bench.scriptedCamera(0.5, position, target, cut));
-    CHECK_FALSE(cut);
-    CHECK(nearVec(position, plus, 1e-5f));
-    CHECK(sameVec(target, glm::vec3(0.0f, 1.2f, -3.0f)));
-    CHECK_FALSE(bench.scriptedCamera(std::numeric_limits<double>::quiet_NaN(), position, target, cut));
-    const TransparencyValidation room("pane-room");
-    CHECK_FALSE(room.scriptedCamera(0.5, position, target, cut));
+    const CameraShot shot = bench.scriptedCamera(0.5, 30).value();
+    CHECK(shot.index == 0u); // never a cut
+    CHECK(nearVec(shot.position, plus, 1e-5f));
+    CHECK(sameVec(shot.target, glm::vec3(0.0f, 1.2f, -3.0f)));
+    CHECK_FALSE(TransparencyValidation("pane-room").scriptedCamera(0.5, 30));
 
     const CameraSetup camera = bench.getDefaultCamera();
     CHECK(sameVec(camera.position, glm::vec3(0.0f, 1.6f, 4.5f)));
