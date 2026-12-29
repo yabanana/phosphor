@@ -896,6 +896,61 @@ const char* postUser(const LaunchOptions& o, const GivenOptions& given) {
     return firstNeeding(given, Needs::Post);
 }
 
+// Applies what an option implies for others.  The rules in between read the options as they are at that point, and the
+// return value is the message of the first one that the command line breaks, or an empty text.
+std::string applyImplications(LaunchOptions& o, const GivenOptions& given) {
+    if ((o.debugMotionCorrupt || o.debugExposureCorrupt || o.debugGuideCorrupt || o.debugHistoryCorrupt) &&
+        !o.debugVisibility)
+        return "Guide/motion/exposure corruption requires --debug-visibility";
+    if ((o.debugMetalFXWorkerCrash || o.debugMetalFXWorkerDelayMs) && !(o.temporalUpscale && o.isolatedMetalFX))
+        return "Worker crash control requires isolated temporal upscaling";
+    if (!o.captureSequence.empty() && !o.capturePath.empty()) return "Choose --capture or --capture-sequence, not both";
+    if (o.offscreen && !o.benchmark()) return "--offscreen requires --frames";
+    if (!(o.reportPath.empty() && o.reportFramesPath.empty() && o.frameTracePath.empty()) && !o.benchmark())
+        return "--report, --report-frames and --frame-trace require --frames";
+    if (o.debugPipelineDelay && o.pipelineSync)
+        return "--debug-pipeline-delay cannot be combined with --pipeline-sync (a synchronous request must be final "
+               "when it returns)";
+    if (o.debugPipelineDelayUnion && !o.debugPipelineDelay)
+        return "--debug-pipeline-delay-scope union needs --debug-pipeline-delay N";
+    const bool resolutionChanges = o.dynamicResolution || o.resolutionScript;
+    if (o.referenceScale > 1 && (o.temporalUpscale || resolutionChanges))
+        return "Supersampled reference requires fixed native reconstruction";
+    if (o.settledReference > 1 &&
+        !(o.fixedTimestep && o.warmup == 0 && !resolutionChanges && o.temporalViews == 1 && o.benchmark()))
+        return "Settled reference requires fixed timestep, one view, zero warmup and fixed resolution";
+
+    // Read before the implications: a path that was asked for is refused, never overridden.
+    const bool forwardRequested = isGiven(given, "--render-path") && !o.visibility;
+    const bool indexedRequested = isGiven(given, "--geometry-path") && o.geometryPath == GeometryPath::Indexed;
+    const char* const forPost = postUser(o, given);
+    o.post = forPost != nullptr;
+    o.noPipelineArchive |= o.debugShaderLog;
+    o.gpuCapture |= o.gpuCaptureFrame.has_value() || o.gpuCaptureOverMs > 0;
+    const char* const unbinned = o.tileResolve ? "--tile-resolve" : o.adaptiveShading ? "--adaptive-shading" : nullptr;
+    // The option that needs the visibility path, or nullptr.
+    const char* const user = unbinned ? unbinned : o.debugVisibility ? "--debug-visibility" : forPost;
+    if (user && forwardRequested)
+        return std::string("--render-path forward cannot be combined with ") + user + ": it needs the visibility path";
+    o.visibility |= user != nullptr;
+    if (o.visibility && indexedRequested)
+        return std::string("--geometry-path indexed cannot be combined with ") +
+               (user ? user : "--render-path visibility") + ": the visibility path needs --geometry-path mesh";
+    if (o.materialBinning && unbinned)
+        return std::string("--material-binning on cannot be combined with ") + unbinned +
+               ": it resolves without material bins";
+    if (o.debugPostCurvesCorrupt && !o.debugPostCurves)
+        return "--debug-post-curves-corrupt requires --debug-post-curves";
+    if (o.tileResolve && o.adaptiveShading) return "Tile and adaptive shading are separate experiments";
+    if (o.debugAdaptiveNoHistory && !o.adaptiveShading)
+        return "--debug-adaptive-no-history requires --adaptive-shading";
+    if (o.visibility) {
+        if (o.graphScenario) return "Visibility is unavailable in synthetic graph scenarios";
+        o.geometryPath = GeometryPath::Mesh;
+    }
+    return {};
+}
+
 // The message of the first broken rule of transparency, particles, decals and their captures, or an empty text.
 std::string brokenTransparencyRule(const LaunchOptions& o, const GivenOptions& given) {
     // Why the transparency module is absent, or nullptr.
@@ -1051,92 +1106,10 @@ bool parseLaunchOptions(int argc, const char* const* argv, LaunchOptions& out, s
         }
         given.push_back(option);
     }
-    if ((out.debugMotionCorrupt || out.debugExposureCorrupt || out.debugGuideCorrupt || out.debugHistoryCorrupt) &&
-        !out.debugVisibility) {
-        error = "Guide/motion/exposure corruption requires --debug-visibility";
+    std::string broken = applyImplications(out, given);
+    if (!broken.empty()) {
+        error = std::move(broken);
         return false;
-    }
-    if ((out.debugMetalFXWorkerCrash || out.debugMetalFXWorkerDelayMs) &&
-        (!out.temporalUpscale || !out.isolatedMetalFX)) {
-        error = "Worker crash control requires isolated temporal upscaling";
-        return false;
-    }
-    if (!out.captureSequence.empty() && !out.capturePath.empty()) {
-        error = "Choose --capture or --capture-sequence, not both";
-        return false;
-    }
-    if (out.offscreen && !out.benchmark()) {
-        error = "--offscreen requires --frames";
-        return false;
-    }
-    if (!out.benchmark() && !(out.reportPath.empty() && out.reportFramesPath.empty() && out.frameTracePath.empty())) {
-        error = "--report, --report-frames and --frame-trace require --frames";
-        return false;
-    }
-    if (out.debugPipelineDelay != 0 && out.pipelineSync) { // F16 R7 residual review (INFO): a synchronous request is final at its return
-        error = "--debug-pipeline-delay cannot be combined with --pipeline-sync (a synchronous request must be final when it returns)";
-        return false;
-    }
-    if (out.debugPipelineDelayUnion && out.debugPipelineDelay == 0) { // F16.46 (WP UNION): the scope alone delays nothing
-        error = "--debug-pipeline-delay-scope union needs --debug-pipeline-delay N";
-        return false;
-    }
-    if (out.referenceScale > 1 && (out.temporalUpscale || out.dynamicResolution || out.resolutionScript)) {
-        error = "Supersampled reference requires fixed native reconstruction";
-        return false;
-    }
-    if (out.settledReference > 1 &&
-        (!out.fixedTimestep || out.warmup != 0 || out.dynamicResolution || out.resolutionScript ||
-         out.temporalViews != 1 || !out.benchmark())) {
-        error = "Settled reference requires fixed timestep, one view, zero warmup and fixed resolution";
-        return false;
-    }
-    // Read before the implications: a path that was asked for is refused below, never overridden.
-    const bool forwardRequested = isGiven(given, "--render-path") && !out.visibility;
-    const bool indexedRequested = isGiven(given, "--geometry-path") && out.geometryPath == GeometryPath::Indexed;
-    // Applied after the loop, so that no earlier or later option can undo them.
-    const char* const forPost = postUser(out, given);
-    out.post = forPost != nullptr;
-    out.noPipelineArchive |= out.debugShaderLog;
-    out.gpuCapture |= out.gpuCaptureFrame.has_value() || out.gpuCaptureOverMs > 0;
-    const char* const unbinned = out.tileResolve       ? "--tile-resolve"
-                                 : out.adaptiveShading ? "--adaptive-shading"
-                                                       : nullptr;
-    // The option that needs the visibility path, or nullptr.
-    const char* const user = unbinned ? unbinned : out.debugVisibility ? "--debug-visibility" : forPost;
-    if (user && forwardRequested) {
-        error = std::string("--render-path forward cannot be combined with ") + user + ": it needs the visibility path";
-        return false;
-    }
-    if (user) out.visibility = true;
-    if (out.visibility && indexedRequested) {
-        error = std::string("--geometry-path indexed cannot be combined with ") +
-                (user ? user : "--render-path visibility") + ": the visibility path needs --geometry-path mesh";
-        return false;
-    }
-    if (out.materialBinning && unbinned) {
-        error = std::string("--material-binning on cannot be combined with ") + unbinned +
-                ": it resolves without material bins";
-        return false;
-    }
-    if (out.debugPostCurvesCorrupt && !out.debugPostCurves) {
-        error = "--debug-post-curves-corrupt requires --debug-post-curves";
-        return false;
-    }
-    if (out.tileResolve && out.adaptiveShading) {
-        error = "Tile and adaptive shading are separate experiments";
-        return false;
-    }
-    if (out.debugAdaptiveNoHistory && !out.adaptiveShading) {
-        error = "--debug-adaptive-no-history requires --adaptive-shading";
-        return false;
-    }
-    if (out.visibility) {
-        if (out.graphScenario) {
-            error = "Visibility is unavailable in synthetic graph scenarios";
-            return false;
-        }
-        out.geometryPath = GeometryPath::Mesh;
     }
     const bool lighting = opaqueLightingReceivers(out);
     if (lighting && (!out.visibility || out.tileResolve || out.adaptiveShading || out.graphScenario || out.memoryStress || out.transientTest)) {
@@ -1311,7 +1284,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, LaunchOptions& out, s
         error = "--debug-meshlets / --debug-meshlets-corrupt / --debug-view need --geometry-path mesh";
         return false;
     }
-    if (std::string broken = brokenTransparencyRule(out, given); !broken.empty()) {
+    broken = brokenTransparencyRule(out, given);
+    if (!broken.empty()) {
         error = std::move(broken);
         return false;
     }
