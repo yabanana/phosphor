@@ -95,9 +95,8 @@ jobs:
           version: "0.13.9"
 
       - name: Fetch the reference test packages
-        # The configure probe and the tests run uv offline.  pillow: tools/test_gpu_lock_runners.py
-        # starts run_controls.py, whose checks ask uv for it.
-        run: uv run --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I -c "import mitsuba, numpy, PIL"
+        # The configure probe and the tests run uv offline.
+        run: uv run --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I -c "import mitsuba, numpy"
 
       - name: Cache dependencies
         uses: actions/cache@v4
