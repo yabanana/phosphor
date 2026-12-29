@@ -6,7 +6,6 @@
 #include <doctest/doctest.h>
 
 #include "options/launch_options.h"
-#include "options/launch_options_f16.h"
 #include "pipeline/pipeline_desc.h"
 #include "renderer/f16_names.h"
 #include "renderer/gpu_scene.h"

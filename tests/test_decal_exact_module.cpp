@@ -3,7 +3,6 @@
 // four feature rigs and the source scans.  Every literal is typed from the ticket or the brief, never produced by the code under test.
 #include "null_texture_manager.h"
 #include "options/launch_options.h"
-#include "options/launch_options_f16.h"
 #include "pipeline/forward_variants.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"

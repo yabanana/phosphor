@@ -1,5 +1,5 @@
 #include "options/launch_options.h"
-#include "options/launch_options_f16.h"
+#include "core/capture_signals.h"
 #include "options/option_table.h"
 #include "renderer/gpu_types.h"
 #include "testbench/lighting_validation.h"
@@ -896,6 +896,116 @@ const char* postUser(const LaunchOptions& o, const GivenOptions& given) {
     return firstNeeding(given, Needs::Post);
 }
 
+// The message of the first broken rule of transparency, particles, decals and their captures, or an empty text.
+std::string brokenTransparencyRule(const LaunchOptions& o, const GivenOptions& given) {
+    // Why the transparency module is absent, or nullptr.
+    const char* const noModule = !o.transparency ? " is refused with --transparency off"
+                                 : !o.visibility ? " requires --render-path visibility"
+                                                 : nullptr;
+    if (o.transmission == TransmissionTransport::Rt && !o.rtEnabled) return "--transmission rt requires --rt on";
+    if (o.transmission == TransmissionTransport::Probes && o.rtEnabled)
+        return "--transmission probes is refused with --rt on (the RT transport serves: use rt or auto)";
+    const bool raster = o.transmission == TransmissionTransport::Raster;
+    if (raster && noModule) return std::string("--transmission raster") + noModule;
+    if (!o.debugTransmissionRoute && !raster) return "--debug-transmission-route off requires --transmission raster";
+    if (o.oitDebug != OitDebug::Off && noModule) return std::string("--oit-debug") + noModule;
+    if (o.debugOitOrder.kind != OitOrderKind::Forward &&
+        materialScenario(o.materialScene).family != ScenarioFamily::Transparency)
+        return "--debug-oit-order requires a --material-scenario of the transparency bench";
+    if (o.debugOitSkew && noModule) return std::string("--debug-oit-skew") + noModule;
+    if (o.debugOitBurst && noModule) return std::string("--debug-oit-burst") + noModule;
+    if (o.debugImageblock && !o.visibility) return "--debug-imageblock requires --render-path visibility";
+    if (o.debugImageblock && !o.benchmark()) return "--debug-imageblock requires --frames";
+    if (o.debugTransparencyIndexed && noModule) return std::string("--debug-transparency-indexed") + noModule;
+    if (o.debugTransparencyCorrupt && noModule) return std::string("--debug-transparency-corrupt") + noModule;
+    const char* need = nullptr; // what the negative control does nothing without, when it is missing
+    switch (o.debugTransparencyCorrupt) {
+    case TRANSPARENCY_CORRUPT_VISIBILITY:
+    case TRANSPARENCY_CORRUPT_CASTER_OPAQUE:
+        if (o.shadows == ShadowMode::Off) need = "--shadows rt|csm";
+        break;
+    case TRANSPARENCY_CORRUPT_GI_NORMAL:
+        if (o.gi == GiMode::Off) need = "--gi";
+        break;
+    case TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH:
+        if (!o.fog) need = "--fog on";
+        break;
+    case TRANSPARENCY_CORRUPT_TLAS_OPAQUE:
+        if (!o.rtEnabled) need = "--rt on";
+        break;
+    case TRANSPARENCY_CORRUPT_LAG:
+    case TRANSPARENCY_CORRUPT_LAG_NO_RESET: // the previous frame would belong to another view
+        if (o.temporalViews != 1) need = "--temporal-views 1 (one lag target serves one view)";
+        break;
+    case TRANSPARENCY_CORRUPT_REACTIVE_OFF:
+    case TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1:
+        if (!o.temporalUpscale) need = "--upscaler temporal";
+        break;
+    case TRANSPARENCY_CORRUPT_FOOTPRINT_LIT: // under lighting receivers the fragments already take the explicit form
+        if (opaqueLightingReceivers(o))
+            need = "legacy lighting (no shadows, GI, reflections, AO, lighting denoiser, atmosphere, fog or clouds; "
+                   "--lighting legacy)";
+        break;
+    case TRANSPARENCY_CORRUPT_STACK_RASTER: // under legacy lighting the lit fragments take the implicit coverage
+        if (!opaqueLightingReceivers(o))
+            need = "a lighting receiver (shadows, GI, reflections, AO, the lighting denoiser, atmosphere, fog, clouds "
+                   "or --lighting other than legacy)";
+        break;
+    default:
+        break;
+    }
+    if (need)
+        return std::string("--debug-transparency-corrupt ") +
+               nameOf(kTransparencyCorruptions, o.debugTransparencyCorrupt) + " requires " + need;
+    if (o.debugOpaquePyramid && noModule) return std::string("--debug-opaque-pyramid") + noModule;
+    if (o.debugOpaquePyramidCorrupt && !o.transparency)
+        return "--debug-opaque-pyramid-corrupt is refused with --transparency off";
+    if (o.debugOpaqueDepth && noModule) return std::string("--debug-opaque-depth") + noModule;
+    if (o.debugOpaqueDepthCorrupt && !o.debugOpaqueDepth)
+        return "--debug-opaque-depth-corrupt requires --debug-opaque-depth N";
+
+    if (isGiven(given, "--particle-capacity") && !o.particles)
+        return "--particle-capacity is refused with --particles off";
+    if (isGiven(given, "--particle-sort") && !o.particles) return "--particle-sort is refused with --particles off";
+    if (o.debugParticles) {
+        if (!o.particles) return "--debug-particles is refused with --particles off";
+        if (!o.transparency) return "--debug-particles is refused with --transparency off (no particles exist then)";
+        if (!o.benchmark() || !o.fixedTimestep) return "--debug-particles requires --frames and --fixed-timestep";
+    }
+    switch (o.debugParticlesCorrupt) {
+    case PARTICLE_CORRUPT_ORDER:
+    case PARTICLE_CORRUPT_SEED:
+    case PARTICLE_CORRUPT_DROP:
+        if (!o.debugParticles) return "--debug-particles-corrupt order|seed|drop requires --debug-particles N";
+        break;
+    case PARTICLE_CORRUPT_SKIP_GROUP:
+    case PARTICLE_CORRUPT_RESEED:
+        if (!o.particles) return "--debug-particles-corrupt skip-group|reseed is refused with --particles off";
+        if (!o.transparency) return "--debug-particles-corrupt skip-group|reseed is refused with --transparency off";
+        break;
+    default:
+        break;
+    }
+    if (!o.debugParticlesDump.empty() && !o.debugParticles)
+        return "--debug-particles-dump requires --debug-particles N";
+
+    // --decals on with --tile-resolve or --adaptive-shading is no error: the report says why the decals are inactive.
+    if (o.debugDecals && !o.decals) return "--debug-decals is refused with --decals off";
+    if (o.debugDecalsCorrupt && !o.decals) return "--debug-decals-corrupt is refused with --decals off";
+    if (o.debugDecalsCorrupt == DECAL_CORRUPT_MASK && !o.debugDecals)
+        return "--debug-decals-corrupt mask requires --debug-decals N";
+
+    const u32 signal = o.captureLinearSignal;
+    if (o.captureLinearLevel && signal != CAPTURE_SIGNAL_OPAQUE_PYRAMID)
+        return "--capture-linear-level requires --capture-linear-signal opaque-pyramid";
+    if (signal >= CAPTURE_SIGNAL_OPAQUE && signal <= CAPTURE_SIGNAL_OPAQUE_DEPTH) {
+        const std::string option = "--capture-linear-signal " + std::string(CAPTURE_SIGNALS[signal].name);
+        if (!o.visibility) return option + " requires --render-path visibility";
+        if (!o.transparency) return option + " is refused with --transparency off";
+    }
+    return {};
+}
+
 } // namespace
 
 std::span<const Option> launchOptionTable() { return kOptions; }
@@ -1201,8 +1311,24 @@ bool parseLaunchOptions(int argc, const char* const* argv, LaunchOptions& out, s
         error = "--debug-meshlets / --debug-meshlets-corrupt / --debug-view need --geometry-path mesh";
         return false;
     }
-    // F16 ticket 03: every "refused when" row of the F16 options and the capture-signal refusals (options/launch_options_f16.cpp).
-    if (!validateF16Options(out, given, error)) return false;
+    if (std::string broken = brokenTransparencyRule(out, given); !broken.empty()) {
+        error = std::move(broken);
+        return false;
+    }
+    if (out.captureLinearSignal >= CAPTURE_SIGNAL_GUIDE_ALBEDO && out.captureLinearSignal <= CAPTURE_SIGNAL_GUIDE_EMISSION &&
+        !needsDirectLightingPasses(out)) {
+        error = "Guide capture requires the direct-lighting module (--lighting clustered|brute|restir, --gi, --reflections, "
+                "--ao, --lighting-denoise or --fog)";
+        return false;
+    }
+    if (!out.exportFog.empty() && !out.fog) {
+        error = "--export-fog requires --fog on";
+        return false;
+    }
+    if (!out.exportFog.empty() && !out.benchmark()) {
+        error = "--export-fog requires --frames";
+        return false;
+    }
     // These corruptions act only in the frames of their check.
     if (out.debugGpuSceneCorrupt != SceneCorruption::None && out.debugGpuScene == 0) {
         error = "--debug-gpu-scene-corrupt requires --debug-gpu-scene N";

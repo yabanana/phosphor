@@ -9,7 +9,6 @@
 #include "diagnostics/bench_report.h"
 #include "diagnostics/frame_trace.h"
 #include "options/launch_options.h"
-#include "options/launch_options_f16.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
 #include "renderer/blend_gate.h"

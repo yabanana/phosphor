@@ -3,7 +3,6 @@
 // tools/test_f16_check.py against the same literal).  Portable doctests, no GPU.
 #include "core/oit_order.h"
 #include "options/launch_options.h"
-#include "options/launch_options_f16.h"
 
 #include <doctest/doctest.h>
 

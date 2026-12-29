@@ -4,7 +4,6 @@
 // from the ticket or from the struct, never produced by the code under test.  Portable doctests, no GPU.
 #include "core/capture_signals.h"
 #include "options/launch_options.h"
-#include "options/launch_options_f16.h"
 #include "renderer/emission_pack.h"
 #include "renderer/f16_names.h"
 #include "renderer/gpu_types.h"

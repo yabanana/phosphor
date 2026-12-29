@@ -4,7 +4,6 @@
 #include "core/oit_order.h"
 #include "diagnostics/bench_report.h"
 #include "options/launch_options.h"
-#include "options/launch_options_f16.h"
 #include "renderer/gpu_types.h"
 
 #include <doctest/doctest.h>

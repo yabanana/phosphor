@@ -2,7 +2,6 @@
 // `decal-clip` rig and source scans of the pass and the lane.
 #include "null_texture_manager.h"
 #include "options/launch_options.h"
-#include "options/launch_options_f16.h"
 #include "renderer/capture_slot_rules.h"
 #include "renderer/decal_apply.h"
 #include "renderer/decal_layout.h"
