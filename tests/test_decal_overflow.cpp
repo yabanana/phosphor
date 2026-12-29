@@ -518,8 +518,8 @@ TEST_CASE("F16 38c O6: the toggle option is refused on a decal rig without a tog
     std::string error;
     CHECK_FALSE(parseArgs(frozenCommand("decal-footprint", 'R', "hdr", {"--material-toggle-every", "150"}), o, error));
     CHECK(error.find("--material-toggle-every") != std::string::npos);
-    CHECK(transparencyToggleAccepted("decal-toggle", !DecalValidation::toggleTarget("decal-toggle").empty()));
-    CHECK_FALSE(transparencyToggleAccepted("decal-toggle", false));
+    CHECK(materialScenario("decal-toggle").toggles);
+    CHECK_FALSE(materialScenario("decal-footprint").toggles);
 }
 
 // ---- O7: source scans --------------------------------------------------------------------------------------------------------------

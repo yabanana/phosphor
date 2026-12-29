@@ -1076,7 +1076,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, LaunchOptions& out, s
     if(!out.materialOverridesPath.empty() && (!out.bench||(*out.bench!=3&&!(*out.bench==1&&scenario.family==ScenarioFamily::Chess))||out.scenePath.empty()||out.scenePath=="procedural")){error="--material-overrides requires --bench 4 (or --bench 2 with a chess --material-scenario) and a glTF --scene (the overrides name its materials)";return false;}
     if(out.transmissionMotion && scenario.family!=ScenarioFamily::Transmission){error="--transmission-motion requires a transmission --material-scenario";return false;}
     // F16 ticket 04: also accepted for the toggle rigs of the transparency bench (a scenario that declares a toggle target), and (ticket 38c) for the decal-toggle rig of the decal bench.
-    if(out.materialToggleEvery>0 && !transparencyToggleAccepted(out.materialScene,scenario.toggles) && !scenario.specularGrid){error="--material-toggle-every requires a specular grid --material-scenario";return false;}
+    if(out.materialToggleEvery>0 && !scenario.toggles && !scenario.specularGrid){error="--material-toggle-every requires a specular grid --material-scenario";return false;}
     if(!out.materialScene.empty() && (!out.bench||*out.bench!=1||!out.lightingScene.empty()||!out.reflectionScene.empty())){error="--material-scenario requires --bench 2 and exclusive scene fixture";return false;}
     // F15.3: the declared environment reaches the image through the reflection transport (--reflections ssr, rt or
     // probes: no captured probe, so the environment weight; F15.1 ticket 08) or, with reflections off, through the

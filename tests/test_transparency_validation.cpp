@@ -2992,8 +2992,8 @@ TEST_CASE("F16 27b R1: the exit rigs and the toggle rig are bench scenes outside
         CAPTURE(none);
         CHECK(TransparencyValidation::toggleTarget(none).empty());
     }
-    CHECK(transparencyToggleAccepted("ras-volume-toggle", !TransparencyValidation::toggleTarget("ras-volume-toggle").empty()));
-    CHECK_FALSE(transparencyToggleAccepted("ras-volume-toggle/state=blend", !TransparencyValidation::toggleTarget("ras-volume-toggle/state=blend").empty()));
+    CHECK(materialScenario("ras-volume-toggle").toggles);
+    CHECK_FALSE(materialScenario("ras-volume-toggle/state=blend").toggles);
     // The resolved fields.
     struct Field {
         const char* scenario;

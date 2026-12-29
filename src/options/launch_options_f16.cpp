@@ -110,20 +110,11 @@ static bool validateTransparencyLane(const LaunchOptions& o, std::string& error)
     if (o.debugOpaquePyramidCorrupt != OPAQUE_PYRAMID_CORRUPT_NONE && off)
         return refuse(error, "--debug-opaque-pyramid-corrupt is refused with --transparency off");
     if (!needsModule(o.debugOpaqueDepth != 0, "--debug-opaque-depth")) return false;
-    if (o.debugOpaqueDepthCorrupt != OPAQUE_DEPTH_CORRUPT_NONE && o.debugOpaqueDepth == 0)
+    if (o.debugOpaqueDepthCorrupt != 0 && o.debugOpaqueDepth == 0)
         return refuse(error, "--debug-opaque-depth-corrupt requires --debug-opaque-depth N");
     return true;
 }
 
-bool transparencyToggleAccepted(std::string_view scenario, bool hasToggleTarget) {
-    // The four toggle rigs of the F16 option table (ticket 03), compared by base name (ticket 22: activation-toggle/declared=1 toggles
-    // too); 22, 24, 27b and 38c add them to the bench with their targets, and the target decides (a static reference has none).
-    constexpr std::array<std::string_view, 4> kToggleRigs{"activation-toggle", "route-toggle", "ras-volume-toggle", "decal-toggle"};
-    const std::string_view base = scenario.substr(0, scenario.find('/'));
-    for (const std::string_view rig : kToggleRigs)
-        if (base == rig) return hasToggleTarget;
-    return false;
-}
 // ---- F16 section: transparency end -----------------------------------------------------------------------------------------
 
 // ---- F16 section: particles begin ------------------------------------------------------------------------------------------

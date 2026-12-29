@@ -714,11 +714,7 @@ TEST_CASE("F16 22 G6: held frames join the deferred draws, forcePresent makes th
 // G7: the launcher.
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-TEST_CASE("F16 22 G7: the toggle acceptance compares the base name and every frozen command line parses") {
-    CHECK(transparencyToggleAccepted("activation-toggle/declared=1", true));
-    CHECK_FALSE(transparencyToggleAccepted("activation-toggle/declared=1", false));
-    CHECK_FALSE(transparencyToggleAccepted("activation-toggle2", true));
-    CHECK_FALSE(transparencyToggleAccepted("tiny-quad", true));
+TEST_CASE("F16 22 G7: only a rig with a toggle target toggles and every frozen command line parses") {
     for (const char* scenario : {"activation-toggle", "activation-toggle/declared=1"}) {
         CAPTURE(scenario);
         std::string text = "--bench 2 --material-toggle-every 20 --material-scenario ";
