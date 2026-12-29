@@ -1143,6 +1143,8 @@ BASE_DIGESTS = {"scene_a": "7bcae65227bc48367f5bebaa619b52a77a45db91c59bbdf91f7a
                 "scene_b": "73b6077a54f47ce3ad7a79d34281fb9ef3f1c9f5461fe8cece94ed13913a0427",
                 "scene_b_pool_order": "c17d660a87df2dc5a6daf5e168c4ebd9fb6b24691c8908c2c1f137123411cd24",
                 "lit_sheet_excluded": "80416bf71b8b84e8a0bcfcc691f342783710c7feb44caa9dafcebe8311d8e8ba"}
+# The tangent of half the field of view in that render, from the libm of macOS.  glibc returns the next double, and all four digests change.
+BASE_TAN = {math.pi / 6.0: float.fromhex("0x1.279a74590331bp-1")}
 
 
 def media_dump(soft=0.0, depths=(5.0, 6.0, 7.0), size=0.7, frame=119, step=120):
@@ -1597,7 +1599,7 @@ class Identity(unittest.TestCase):
                    "lit_sheet_excluded": lambda: ref.render(two, camera(301, 101), np.full((101, 301, 3), 0.5), light=np.full((2, 3), 0.5),
                                                             exclude=np.array([False, True]))}
         for name, make in renders.items():
-            with self.subTest(name):
+            with self.subTest(name), mock.patch.object(math, "tan", BASE_TAN.__getitem__):
                 self.assertEqual(digest(make()), BASE_DIGESTS[name])
 
     def test_explicit_none_arguments_are_the_default(self):
