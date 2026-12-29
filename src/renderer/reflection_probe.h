@@ -12,10 +12,9 @@ namespace phosphor {
 // reason to exclude geometry. Output is ascending slot order and reuses capacity.
 void reflectionProbeStaticSlots(std::span<const GPUInstance>,std::span<const GPUTransformNode>,
                                 std::span<const u32> motionSlots,std::vector<u32>& output);
-struct ReflectionProbeDraw { u32 slot, mesh; CullClass cull; };
-// Takes valid instance slots in draw order and skips missing meshes or materials.
-[[nodiscard]] std::vector<ReflectionProbeDraw> reflectionProbeDraws(
-    std::span<const GPUInstance> instances, std::span<const GPUMaterial> materials, u32 meshCount, std::span<const u32> slots);
+// No value for a missing mesh or material; otherwise the class from candidateCullClass.
+[[nodiscard]] std::optional<CullClass> reflectionProbeCullClass(const GPUInstance& instance,
+    std::span<const GPUMaterial> materials, u32 meshCount);
 struct ReflectionProbeBounds {glm::vec3 minimum,maximum;};
 // Matrices MUST be resolved WORLD matrices for the same capture frame, never
 // SceneStore's identity placeholders. Empty selection means all valid visible

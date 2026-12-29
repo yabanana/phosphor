@@ -293,13 +293,8 @@ TEST_CASE("Reflection probe: each pair of side and mirror has its class") {
     }
     instances[4].meshIndex = 1;
     instances[5].materialIndex = 2;
-    const std::array<u32, 6> slots{0, 1, 2, 3, 4, 5};
-    const auto draws = reflectionProbeDraws(instances, materials, 1, slots);
-    REQUIRE(draws.size() == 4);
-    const std::array<CullClass, 4> expected{CullClass::Back, CullClass::BackMirrored, CullClass::None, CullClass::None};
-    for (u32 i = 0; i < 4; ++i) {
-        CHECK(draws[i].slot == i);
-        CHECK(draws[i].mesh == 0);
-        CHECK(draws[i].cull == expected[i]);
-    }
+    const std::array<std::optional<CullClass>, 6> expected{
+        CullClass::Back, CullClass::BackMirrored, CullClass::None, CullClass::None, std::nullopt, std::nullopt};
+    for (u32 i = 0; i < instances.size(); ++i)
+        CHECK(reflectionProbeCullClass(instances[i], materials, 1) == expected[i]);
 }
