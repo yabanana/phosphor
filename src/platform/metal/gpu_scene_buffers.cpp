@@ -139,6 +139,7 @@ bool GpuSceneBuffers::reserve(const SceneStore& store) {
         commandCap_ = commands;
         swap(commandBuckets_, privateBuffer(u64(commands) * sizeof(u32), "Scene command buckets"));
         MTL::IndirectCommandBufferDescriptor* d = MTL::IndirectCommandBufferDescriptor::alloc()->init();
+        const auto owner = NS::TransferPtr(d);
         d->setCommandTypes(MTL::IndirectCommandTypeDrawIndexed);
         // Everything comes from the render encoder (D2): pipeline, argument
         // table, depth state and the cull state of the class range.
@@ -166,13 +167,13 @@ bool GpuSceneBuffers::reserve(const SceneStore& store) {
             const MTL::ResourceID id = f.icb->gpuResourceID();
             std::memcpy(f.container->contents(), &id, sizeof(id));
         }
-        d->release();
     }
     // F16 ticket 13b (directive S7): the every-frame transparent ICB set, the Scene ICB's descriptor, only while selected;
     // it follows the command capacity (allocated at structure time, never in a measured frame: O7).
     if (transparentIcb_ && tIcbCap_ != commandCap_) {
         tIcbCap_ = commandCap_;
         MTL::IndirectCommandBufferDescriptor* d = MTL::IndirectCommandBufferDescriptor::alloc()->init();
+        const auto owner = NS::TransferPtr(d);
         d->setCommandTypes(MTL::IndirectCommandTypeDrawIndexed);
         d->setInheritPipelineState(true);
         d->setInheritBuffers(true);
@@ -198,7 +199,6 @@ bool GpuSceneBuffers::reserve(const SceneStore& store) {
             const MTL::ResourceID id = f.tIcb->gpuResourceID();
             std::memcpy(f.tContainer->contents(), &id, sizeof(id));
         }
-        d->release();
     }
     const u32 children = grow(childCap_, std::max<u32>(static_cast<u32>(store.childSlots().size()), 1u));
     if (children != childCap_) {

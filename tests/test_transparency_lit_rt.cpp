@@ -665,7 +665,7 @@ const char* const LANE_EARLY_RET = "if(options_.debugImageblock==0)return;";
 const char* const FIRST_BENCH    = "switchTestBench(options_.bench?static_cast<TestBenchType>(*options_.bench):TestBenchType::TorusDemo);";
 const char* const CAPTURE_WAIT   = "if(captures_->pngDue()&&!options_.debugFlexiblePipelines)pipelines_->waitAllFinal();";
 
-// The text of the `nth` (0-based) ICB descriptor block: from its allocation to the first `d->release();` after it.
+// The text of the `nth` (0-based) ICB descriptor block: from its allocation to the first `std::memcpy(` after it.
 std::string icbDescriptorBlock(const std::string& code, size_t nth) {
     size_t from = 0;
     size_t at   = std::string::npos;
@@ -674,7 +674,7 @@ std::string icbDescriptorBlock(const std::string& code, size_t nth) {
         if (at == std::string::npos) return {};
         from = at + std::strlen(ICB_DESC_ALLOC);
     }
-    const size_t end = code.find("d->release();", at);
+    const size_t end = code.find("std::memcpy(", at);
     if (end == std::string::npos) return {};
     return code.substr(at, end - at);
 }

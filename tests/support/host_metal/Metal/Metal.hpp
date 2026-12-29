@@ -63,6 +63,23 @@ inline void drainPool() {
     for (Object* o : std::exchange(pool, {})) o->release();
 }
 
+template <class T>
+class SharedPtr {
+  public:
+    explicit SharedPtr(T* object) : object_(object) {}
+    SharedPtr(const SharedPtr&) = delete;
+    SharedPtr& operator=(const SharedPtr&) = delete;
+    ~SharedPtr() { object_->release(); }
+
+  private:
+    T* object_;
+};
+
+template <class T>
+SharedPtr<T> TransferPtr(T* object) {
+    return SharedPtr<T>(object);
+}
+
 template <class T, class Base = Object>
 struct Class : Base {
     static T* alloc() { return new T; }
@@ -190,6 +207,10 @@ struct IndirectCommandBuffer : NS::Class<IndirectCommandBuffer, Resource> {
     [[nodiscard]] ResourceID gpuResourceID() const { return {}; }
 };
 struct IndirectCommandBufferDescriptor : NS::Class<IndirectCommandBufferDescriptor> {
+    static inline int alive = 0;
+    IndirectCommandBufferDescriptor() { ++alive; }
+    ~IndirectCommandBufferDescriptor() override { --alive; }
+
     void setCommandTypes(IndirectCommandType) {}
     void setInheritPipelineState(bool) {}
     void setInheritBuffers(bool) {}

@@ -766,6 +766,8 @@ TEST_CASE("Scene buffers: a missing buffer stops the run with its name") {
         } catch (const std::runtime_error& x) {
             what = x.what();
         }
+        CAPTURE(creations);
+        CHECK(MTL::IndirectCommandBufferDescriptor::alive == 0);
         const bool failed = host_metal::failAfter == -1;
         host_metal::failAfter = -1;
         host_metal::failHeaps = false;

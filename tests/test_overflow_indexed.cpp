@@ -393,7 +393,7 @@ bool laneListsOk(const std::string& code) {
 const char* const DESC_ALLOC = "MTL::IndirectCommandBufferDescriptor*d=MTL::IndirectCommandBufferDescriptor::alloc()->init();";
 const char* const TICB_IF    = "if(transparentIcb_&&tIcbCap_!=commandCap_){";
 
-// The text of the `nth` (0-based) descriptor block: from its allocation to the first `d->release();` after it.
+// The text of the `nth` (0-based) descriptor block: from its allocation to the first `std::memcpy(` after it.
 std::string descriptorBlock(const std::string& code, size_t nth) {
     size_t from = 0;
     size_t at   = std::string::npos;
@@ -402,7 +402,7 @@ std::string descriptorBlock(const std::string& code, size_t nth) {
         if (at == std::string::npos) return {};
         from = at + std::string(DESC_ALLOC).size();
     }
-    const size_t end = code.find("d->release();", at);
+    const size_t end = code.find("std::memcpy(", at);
     if (end == std::string::npos) return {};
     return code.substr(at, end - at);
 }
