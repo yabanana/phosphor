@@ -2,13 +2,11 @@
 import pathlib, re, sys
 src, dst = map(pathlib.Path, sys.argv[1:3])
 dst.mkdir(parents=True, exist_ok=True)
-decl = 'extern std::string g_hits;\n#define HIT(line, text) (g_hits += std::to_string(line) + ":" + (text) + "\\x1f")\n'
 cpp = (src / "launch_options.cpp").read_text()
 head, tail = cpp.split("given.push_back(option);", 1)
 # Line numbers must survive: replacements never add or remove a line.
 tail, n = re.subn(r"return false;", "HIT(__LINE__, error);", tail)
 cpp = head + "given.push_back(option);" + tail
-cpp = cpp.replace("namespace phosphor {", decl.replace("\n", " ", 1).rstrip("\n").replace("\n", " ") if False else "namespace phosphor {", 1)
 (dst / "launch_options.cpp").write_text(cpp)
 f16 = (src / "launch_options_f16.cpp").read_text()
 body, entry = f16.split("bool validateF16Options(", 1)

@@ -145,7 +145,6 @@ int main(int argc, char** argv) {
             else if (f[0] == "signal" || f[0] == "material" || f[0] == "reflection" || f[0] == "lighting") pool.push_back(f[1]);
         }
     }
-    pool = std::vector<std::string>(pool.begin(), pool.end());
     {
         const std::set<std::string> once(pool.begin(), pool.end());
         pool.assign(once.begin(), once.end());
@@ -200,6 +199,10 @@ int main(int argc, char** argv) {
     std::printf("lines where the oracle's first record is not the refusal of the base parser: %ld\n", unfaithful);
     std::printf("truth-table rows checked against the oracle: %ld\n", tableRows);
     std::printf("captures-offscreen orders where the candidate does not refuse the two captures first: %ld\n", counterexampleWrong);
+    if (!modelChecked || !tableRows || !g_counts["tests"].lines) {
+        std::fputs("no result: the cases or the command lines of the tests are missing\n", stderr);
+        return 2;
+    }
     std::printf("DIFFERENCES %ld\n", differences);
     return differences || modelWrong || parseStage || unfaithful || counterexampleWrong ? 1 : 0;
 }

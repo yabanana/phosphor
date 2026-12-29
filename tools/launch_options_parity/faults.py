@@ -1,7 +1,4 @@
-"""faults-chosen.py TREE OUT: eight faulted copies of the chosen form, each a fault that parity.cpp must report.
-
-f1-f7 are the faults of faults.py in the new text; f8 reaches the class parse-before-rule, which f1-f7 do not.
-"""
+"""faults.py TREE OUT: eight faulted copies of the parser of TREE, each a fault that parity.cpp must report."""
 import pathlib, shutil, sys
 tree, out = map(pathlib.Path, sys.argv[1:3])
 src = (tree / "src/options/launch_options.cpp").read_text()

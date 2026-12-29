@@ -25,19 +25,21 @@ compare with (`69486cc3`, the last one before the change).
 
 ## What it shows
 
-- **By enumeration:** for 147 rules the condition of the model equals the one of the parser on every combination of the classes of the
+- **By enumeration:** for 135 rules the condition of the model equals the one of the parser on every combination of the classes of the
   options that the rule reads, the other options not written.
 - **By runs:** each rule alone and as the first error, each branch, each pair and each triple of rules that can be broken together
   in two orders, each line one option away from a refusal, the bad words of each option.
-- **Not shown:** the other 23 rules have more than a million combinations each and are covered by the runs only. Words of one class
+- **Not shown:** 23 rules have more than a million combinations each and are covered by the runs only. So are the 12
+  rules on output files of a run that ends before the first frame: their condition is not compared with the parser. Words of one class
   are taken to behave alike: a parser that compares with a new constant needs that value in the table `D` of `model.py`. Repeated
   options and more than three broken rules are sampled. `obs.cpp` clears the error text before each call.
 - **Known gaps of the model:** it gives every text option the same word, few numbers to `--ao-radius`, `--camera-climb` and
   `--warmup`, and its lines for eight operands stop at an earlier rule. The class `tests` closes them: it runs the lines of the test
-  "launch options: each operand of a rule and each exchange of two rules changes an answer". Do not drop that class.
+  "launch options: a lost operand or two exchanged rules change an answer". Do not drop that class.
 
-That test and its neighbours were checked with one mutant for each rule (155), operand (436) and exchange of two neighbours (133).
-Only 25 exchanges survive, and no line can show them: the two conditions exclude each other, or the exchange has no effect.
+That test and its neighbours were checked with one mutant for each deleted rule (155), each operand written in the `if` of a rule (436)
+and each exchange of two neighbours in the same block of a function (133). Of these, 25 exchanges survive: the two conditions exclude
+each other, or the exchange has no effect. Operands in a named fact and rules inside a block were only sampled.
 
 The model is the one of `0e98d538`. A new rule or a new option needs its predicate in `model.py`, and its line in the test
 "launch options: each rule between options keeps its text and its place", which is the check that stays when this comparison is no

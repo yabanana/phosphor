@@ -2557,7 +2557,7 @@ TEST_CASE("launch options: each rule between options keeps its text and its plac
     }
 }
 
-TEST_CASE("launch options: each operand of a rule and each exchange of two rules changes an answer") {
+TEST_CASE("launch options: a lost operand or two exchanged rules change an answer") {
     // The answer of a line changes if one operand of a rule is lost or if a rule and the next one change places.  The
     // other tests do not show these cases.  The second text starts the refusal; it is empty where the line is accepted.
     const std::pair<const char*, const char*> lines[] = {
@@ -2704,6 +2704,14 @@ TEST_CASE("launch options: each operand of a rule and each exchange of two rules
         {"--bench 6 --rt on --ao rtao --ao-radius 3 --reflection-scene ao-temporal-wall --render-path visibility",
          "Physical AO control requires"},
         {"--frames 1 --clouds on --camera-climb -5", "--camera-climb requires"},
+        {"--reflection-probe f", "Probe controls require"},
+        {"--particles off --transparency off --debug-particles 2", "--debug-particles is refused with --particles"},
+        {"--render-path forward --tile-resolve --adaptive-shading",
+         "--render-path forward cannot be combined with --tile-resolve"},
+        {"--render-path forward --tile-resolve --debug-visibility",
+         "--render-path forward cannot be combined with --tile-resolve"},
+        {"--render-path forward --debug-visibility --post",
+         "--render-path forward cannot be combined with --debug-visibility"},
         {"--frames 1 --warmup 4294967295 --capture-linear f --render-path visibility", ""},
     };
     for (const auto& [line, refusal] : lines) {

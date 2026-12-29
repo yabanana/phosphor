@@ -60,7 +60,7 @@ a named follow-up even if its cause is understood.
 | Workflow efficiency | Record reusable results, repeated work, waits and coordination cost. |
 
 The `deep-options-rules` pilot is integrated. The 170 rules between launch options are in
-`applyImplications` (the only function that writes options), `brokenRule` and
+`applyImplications` (the only one of the three that writes options), `brokenRule` and
 `brokenTransparencyRule`; `launch_options_f16` is gone. The first error, its text and the
 final state are the ones of `69486cc3`, checked with
 [tools/launch_options_parity](../tools/launch_options_parity/README.md). The whole option
