@@ -2678,3 +2678,117 @@ TEST_CASE("Store: a held move that another move replaces is not an apply") {
     CHECK_FALSE(w.store.placementHeld(e));
     CHECK(w.store.heldAppliedCount() == 0u);
 }
+
+TEST_CASE("Store: an edit back to the drawn form ends its hold") {
+    World w;
+    const EntityID a = w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, true);
+    w.store.setBlendGate(false);
+    w.frame();
+    const u32 material = w.store.materialIndexOf(a);
+    w.ecs.getComponent<MaterialComponent>(a).blend = true;
+    w.frame();
+    REQUIRE(w.store.materialHeld(material));
+    REQUIRE(w.store.heldBlendMaterialCount() == 1u);
+
+    w.ecs.getComponent<MaterialComponent>(a).blend = false;
+    w.sync();
+    CHECK(w.store.stats().materialRecords == 0);
+    CHECK_FALSE(w.store.materialHeld(material));
+    CHECK(w.store.heldBlendMaterialCount() == 0u);
+    CHECK(w.verify() == "");
+}
+
+TEST_CASE("Store: a held edit applies whole when its gate opens") {
+    World w;
+    const EntityID bit = w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, true);
+    const EntityID whole = w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, true);
+    w.store.setBlendGate(false);
+    w.frame();
+    const auto record = [&](EntityID e) { return w.store.materials()[w.store.materialIndexOf(e)]; };
+    const float drawnRoughness = record(whole).roughness;
+    MaterialComponent plain = blendedMaterial(false), coat = blendedMaterial(true);
+    plain.roughnessFactor = 0.75f;
+    coat.roughnessFactor = 0.5f;
+    const MaterialDescription description = *coat.extension;
+    w.ecs.getComponent<MaterialComponent>(bit) = std::move(plain);
+    w.ecs.getComponent<MaterialComponent>(whole) = std::move(coat);
+    w.frame();
+    REQUIRE(w.store.heldBlendMaterialCount() == 2u);
+    CHECK((record(bit).flags & MATERIAL_FLAG_BLEND) == 0u);
+    CHECK(record(bit).roughness == 0.75f);
+    CHECK((record(whole).flags & (MATERIAL_FLAG_BLEND | (MATERIAL_FEATURE_CLEARCOAT << MATERIAL_FEATURE_SHIFT))) == 0u);
+    CHECK(record(whole).roughness == drawnRoughness);
+
+    w.store.setBlendGate(true);
+    w.sync();
+    CHECK(w.verify() == "");
+    CHECK(w.store.heldEditCount() == 0u);
+    CHECK((record(bit).flags & MATERIAL_FLAG_BLEND) != 0u);
+    CHECK(record(bit).roughness == 0.75f);
+    CHECK((record(whole).flags & MATERIAL_FLAG_BLEND) != 0u);
+    CHECK((record(whole).flags & (MATERIAL_FEATURE_CLEARCOAT << MATERIAL_FEATURE_SHIFT)) != 0u);
+    CHECK(record(whole).roughness == 0.5f);
+    const MaterialExtGroup expected = packMaterialExtensions(description);
+    REQUIRE(record(whole).extensionIndex < w.store.extensions().size());
+    CHECK(std::memcmp(&w.store.extensions()[record(whole).extensionIndex], expected.data(), sizeof(expected)) == 0);
+}
+
+TEST_CASE("Store: each held edit is counted by its kind") {
+    World w;
+    w.store.setTransmissionRouting(true, true);
+    w.add(0);
+    const EntityID own = w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, true);
+    w.store.setBlendGate(false);
+    w.store.setRoutedBlendGate(false);
+    w.frame();
+
+    w.ecs.getComponent<MaterialComponent>(own).blend = true;
+    MaterialDescription glass = w.scene.materialDescriptions()[0];
+    glass.transmission = TransmissionBlock{1.0f};
+    REQUIRE(w.scene.setMaterialDescription(0, glass));
+    w.frame();
+    CHECK(w.store.heldBlendMaterialCount() == 1u);
+    CHECK(w.store.heldRouteMaterialCount() == 1u);
+    CHECK(w.store.heldEditCount() == 2u);
+    CHECK(w.store.materialHeld(0));
+    CHECK(w.store.materialHeld(w.store.materialIndexOf(own)));
+}
+
+TEST_CASE("Store: four held edits apply in one sync") {
+    World w;
+    std::vector<EntityID> all;
+    for (u32 i = 0; i < 4; ++i) all.push_back(w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, true));
+    w.store.setBlendGate(false);
+    w.frame();
+    for (const EntityID e : all) w.ecs.getComponent<MaterialComponent>(e).blend = true;
+    w.frame();
+    REQUIRE(w.store.heldBlendMaterialCount() == 4u);
+
+    w.store.setBlendGate(true);
+    w.sync();
+    CHECK(w.store.heldEditCount() == 0u);
+    CHECK(w.store.heldAppliedCount() == 4u);
+    for (const EntityID e : all) CHECK((w.store.materials()[w.store.materialIndexOf(e)].flags & MATERIAL_FLAG_BLEND) != 0u);
+    CHECK(w.verify() == "");
+}
+
+TEST_CASE("Store: a held edit that flips the side sends its record") {
+    World w;
+    w.padMaterials(40);
+    const EntityID e = w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, true);
+    w.store.setBlendGate(false);
+    w.frame();
+    Sim gpu;
+    REQUIRE(gpu.step(w.store, w.ecs, w.all).bytesOk);
+
+    MaterialComponent coat = blendedMaterial(true);
+    coat.doubleSided = true;
+    w.ecs.getComponent<MaterialComponent>(e) = std::move(coat);
+    w.frame();
+    REQUIRE(w.store.materialHeld(w.store.materialIndexOf(e)));
+    REQUIRE_FALSE(w.store.stats().fullMaterials);
+    CHECK(w.store.stats().materialRecords == 1);
+    CHECK((w.store.materials()[w.store.materialIndexOf(e)].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u);
+    CHECK(bucketOf(w, e).cull == CullClass::None);
+    CHECK(gpu.step(w.store, w.ecs, w.all).bytesOk);
+}

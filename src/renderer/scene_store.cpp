@@ -17,6 +17,8 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <map>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 
@@ -198,13 +200,6 @@ struct SceneStore::Impl {
     std::vector<u32> materialUses_;
     // Settings (the gate, transmission routing, the debug controls): they survive clear() and rebuilds.
     hold::Gates gates_;
-    // heldEdit_ (parallel to materials_): an edit is held, with a new BLEND bit or for a routed form alone; heldBlendCount_
-    // and heldRouteCount_ count them.  routeHoldEdits_ / routeHoldPlacements_ count the holds started by the routed rule,
-    // for the report; never reset.
-    enum class HeldEdit : u8 { None, Blend, Route };
-    std::vector<HeldEdit> heldEdit_;
-    u32 heldBlendCount_ = 0, heldRouteCount_ = 0;
-    [[nodiscard]] bool holdsEdits() const { return heldBlendCount_ + heldRouteCount_ > 0u; }
     // setBlendNeverArrives: stripBlend_ (parallel to materials_) marks the records whose desired BLEND bit is stripped,
     // stripCount_ counts them.  Nothing waits for it, so they are not held.
     std::vector<u8> stripBlend_;
@@ -220,7 +215,18 @@ struct SceneStore::Impl {
     // The desired content of every edit held whole: the applied record, extension group and transform block keep theirs
     // (never the old flags with the new data).  A group or block the desired record needs is allocated at the edit (the
     // activation frame), referenced at the apply.
-    std::unordered_map<u32, MaterialContent> heldData_;
+    struct HeldEdit {
+        enum class Kind : u8 { Blend, Route };
+        Kind kind = Kind::Blend;
+        std::optional<MaterialContent> content;
+    };
+    // Re-decide edits in material index order, against the union left by earlier edits.
+    std::map<u32, HeldEdit> heldEdits_;
+    [[nodiscard]] u32 countHeldEdits(HeldEdit::Kind kind) const {
+        return static_cast<u32>(std::count_if(heldEdits_.begin(), heldEdits_.end(), [kind](const auto& entry) {
+            return entry.second.kind == kind;
+        }));
+    }
     // releasing_: the release of the whole held set is re-applying the held records (no hold decision).
     bool releasing_ = false;
     hold::Rebuild rebuild_; // active while build() places
@@ -243,6 +249,7 @@ struct SceneStore::Impl {
         u32 material = NONE, target = NONE, flags = 0;
     };
     std::vector<HeldPlacement> held_;
+    // Holds started by the routed rule, for the report; never reset.
     u64 routeHoldEdits_ = 0, routeHoldPlacements_ = 0;
     // R7 residual review 7: the held deltas a sync starts with (a material: index, own-slot owner and its incarnation, desired
     // ROUTE_FORM_BITS; a placement: entity, incarnation, held flags) and the count of those found applied at its end (never reset):
@@ -352,14 +359,12 @@ struct SceneStore::Impl {
         growVector(matGroup_, n);
         growVector(matTt_, n);
         growVector(materialUses_, n);
-        growVector(heldEdit_, n);
         growVector(stripBlend_, n);
         materials_.resize(n);
         matStamp_.resize(n, 0);
         matGroup_.resize(n, NONE);
         matTt_.resize(n, NONE);
         materialUses_.resize(n, 0u);
-        heldEdit_.resize(n, HeldEdit::None);
         stripBlend_.resize(n, u8{0});
         matCap_        = newCap;
         matCapChanged_ = true;
@@ -463,7 +468,7 @@ struct SceneStore::Impl {
     [[nodiscard]] hold::Drawn drawn() const { return {features_, rtInstances_, rvInstances_}; }
     // Material `m` once the whole held set applies.
     [[nodiscard]] GPUMaterial recordAfterRelease(u32 m) const {
-        return heldEdit_[m] != HeldEdit::None ? desiredContent(m).record : materials_[m];
+        return heldEdits_.contains(m) ? desiredContent(m).record : materials_[m];
     }
     // The record placement `h` was held for: its flags, which decide its route and its pipeline bits.
     [[nodiscard]] static GPUMaterial heldFor(const HeldPlacement& h) {
@@ -479,9 +484,8 @@ struct SceneStore::Impl {
     template <class Is>
     [[nodiscard]] u32 pendingInstances(Is is) const {
         u32 n = 0;
-        if (holdsEdits())
-            for (u32 i = 0; i < materials_.size(); ++i)
-                if (!is(materials_[i]) && is(recordAfterRelease(i))) n += materialUses_[i];
+        for (const auto& [i, edit] : heldEdits_)
+            if (!is(materials_[i]) && is(desiredContent(i).record)) n += materialUses_[i];
         for (const HeldPlacement& h : held_)
             if (is(heldFor(h)) && (h.material == NONE || !is(materials_[h.material]))) ++n;
         return n;
@@ -493,10 +497,8 @@ struct SceneStore::Impl {
     }
     [[nodiscard]] hold::HeldSet heldSet() const {
         hold::HeldSet set(drawn());
-        if (holdsEdits())
-            for (u32 i = 0; i < materials_.size(); ++i)
-                if (heldEdit_[i] != HeldEdit::None)
-                    set.addRecord(gates_, materials_[i], recordAfterRelease(i), materialUses_[i] > 0u);
+        for (const auto& [i, edit] : heldEdits_)
+            set.addRecord(gates_, materials_[i], desiredContent(i).record, materialUses_[i] > 0u);
         for (const HeldPlacement& h : held_) {
             const bool freesOwn = heldOnOwnSlot(ent_[h.entity]);
             const GPUMaterial record = heldFor(h), lands = landsOn(h);
@@ -543,13 +545,13 @@ struct SceneStore::Impl {
     }
     // What held material `idx` waits to be: the content held whole, or the applied one with the BLEND bit it lacks.
     [[nodiscard]] MaterialContent desiredContent(u32 idx) const {
-        if (const auto it = heldData_.find(idx); it != heldData_.end()) return it->second;
+        if (const auto& content = heldEdits_.at(idx).content) return *content;
         MaterialContent d = mirrorContent(idx);
         d.record.flags |= MATERIAL_FLAG_BLEND;
         return d;
     }
 
-    // Material `idx` to `desired`: written now, or kept in heldData_ while the edit is held whole.
+    // Material `idx` to `desired`: written now, or saved in its hold entry while held whole.
     void setMaterial(u32 idx, const MaterialContent& desired) {
         // BLEND never arrives: the record applies without the bit, which is remembered as stripped (not held: no gate
         // will open for it), so the rest of the edit applies now.
@@ -564,30 +566,30 @@ struct SceneStore::Impl {
         // extension data would draw the old lobes with the new parameters.  The held state is settled before the
         // no-change return, so an edit back to the applied form clears it.
         const hold::MaterialHold mh = materialHold(idx, in);
-        const HeldEdit kind = mh.blend ? HeldEdit::Blend : mh.route ? HeldEdit::Route : HeldEdit::None;
-        HeldEdit& held = heldEdit_[idx];
         const DrawnBefore* before = drawnBefore(idx);
-        const bool heldBefore = held != HeldEdit::None || (before != nullptr && before->held);
+        const bool heldBefore = heldEdits_.contains(idx) || (before != nullptr && before->held);
         if (mh.route && !heldBefore) ++routeHoldEdits_; // (a hold that a rebuild takes again counts once)
-        heldBlendCount_ += u32(kind == HeldEdit::Blend) - u32(held == HeldEdit::Blend);
-        heldRouteCount_ += u32(kind == HeldEdit::Route) - u32(held == HeldEdit::Route);
-        held = kind;
-        if (mh.whole) { // the applied record (and its extension content) stays as it is
-            MaterialContent& data = heldData_[idx];
-            data        = desired;
-            data.record = in;
-            // Except the cull class: a hold never holds DOUBLE_SIDED (no route form, no pipeline bit).  An instance's
-            // bucket takes its cull class from the applied record of the material it is drawn with (decide(); for a held
-            // placement its previous material), so the applied record always carries the desired flag: a library flip
-            // reaches here only inside the rebuild it forces (decide() runs after the library), an own slot's bucket
-            // follows its MaterialComponent.  The release then changes no cull class.
-            if ((cur.flags ^ in.flags) & MATERIAL_FLAG_DOUBLE_SIDED) {
-                cur.flags ^= MATERIAL_FLAG_DOUBLE_SIDED;
-                markMat(idx);
+        if (mh.blend || mh.route) {
+            HeldEdit& held = heldEdits_[idx];
+            held.kind = mh.blend ? HeldEdit::Kind::Blend : HeldEdit::Kind::Route;
+            if (mh.whole) { // the applied record (and its extension content) stays as it is
+                held.content = desired;
+                held.content->record = in;
+                // Except the cull class: a hold never holds DOUBLE_SIDED (no route form, no pipeline bit).  An instance's
+                // bucket takes its cull class from the applied record of the material it is drawn with (decide(); for a held
+                // placement its previous material), so the applied record always carries the desired flag: a library flip
+                // reaches here only inside the rebuild it forces (decide() runs after the library), an own slot's bucket
+                // follows its MaterialComponent.  The release then changes no cull class.
+                if ((cur.flags ^ in.flags) & MATERIAL_FLAG_DOUBLE_SIDED) {
+                    cur.flags ^= MATERIAL_FLAG_DOUBLE_SIDED;
+                    markMat(idx);
+                }
+                return;
             }
-            return;
+            held.content.reset();
+        } else {
+            heldEdits_.erase(idx);
         }
-        heldData_.erase(idx);
         if (matGroup_[idx] != NONE)
             for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) setExt(matGroup_[idx] + k, desired.ext[k]);
         if (matTt_[idx] != NONE)
@@ -1235,7 +1237,7 @@ struct SceneStore::Impl {
         lqInstances_ = 0; // F16 (ticket 28)
         materialUses_.clear();
         stripBlend_.clear(); stripCount_ = 0;
-        heldEdit_.clear(); heldData_.clear(); heldBlendCount_ = heldRouteCount_ = 0; held_.clear(); // the routeHold counters are kept
+        heldEdits_.clear(); held_.clear(); // the routeHold counters are kept
         std::memset(depthCount_, 0, sizeof(depthCount_));
         // F16 closure (OIT5, fifth review item 5): a pending whole-upload request belongs to the dropped mirror (a clear before a
         // bench switch, or a rebuild, which uploads everything anyway).
@@ -1249,7 +1251,7 @@ struct SceneStore::Impl {
             rebuild_ = {.active = true, .routed = rtInstances_ > 0u, .volume = rvInstances_ > 0u,
                         .unionBits = features_.unionBits()};
             const auto before = [&](u32 m) {
-                return DrawnBefore{.content = mirrorContent(m), .held = heldEdit_[m] != HeldEdit::None};
+                return DrawnBefore{.content = mirrorContent(m), .held = heldEdits_.contains(m)};
             };
             libBefore_.reserve(libRegion_);
             for (u32 i = 0; i < libRegion_; ++i) libBefore_.push_back(before(i));
@@ -1292,7 +1294,6 @@ struct SceneStore::Impl {
         matGroup_.assign(materials_.size(), NONE);
         matTt_.assign(materials_.size(), NONE);
         materialUses_.assign(materials_.size(), 0u);
-        heldEdit_.assign(materials_.size(), HeldEdit::None);
         stripBlend_.assign(materials_.size(), u8{0});
         if (extended > 0) growExt(extended + extended / 4 + 1);
         // The store owns the feature bits, the extension index and the APPLIED BLEND bit of the library records: applyLibraryMaterial ->
@@ -1379,11 +1380,12 @@ struct SceneStore::Impl {
     // The whole held set applies at once, or not at all.  sync() calls it last: after its own changes, and after it
     // re-decided every held delta alone.
     void releaseHeld() {
-        if (!holdsEdits() && held_.empty()) return;
+        if (heldEdits_.empty() && held_.empty()) return;
         if (!hold::releaseAllowed(gates_, heldSet())) return;
         releasing_ = true;
-        for (u32 i = 0; i < materials_.size(); ++i) {
-            if (heldEdit_[i] != HeldEdit::None) setMaterial(i, desiredContent(i));
+        for (auto it = heldEdits_.begin(); it != heldEdits_.end();) {
+            const u32 i = (it++)->first;
+            setMaterial(i, desiredContent(i));
         }
         releasing_ = false;
         for (const HeldPlacement& h : held_) {
@@ -1546,14 +1548,13 @@ struct SceneStore::Impl {
     // The held set at the start of a sync, before any of its changes.
     void snapshotHeld() {
         heldStart_.clear();
-        if (!holdsEdits() && held_.empty()) return;
+        if (heldEdits_.empty() && held_.empty()) return;
         std::vector<u32> slotOwner;
-        for (u32 i = 0; i < materials_.size(); ++i) {
-            if (heldEdit_[i] == HeldEdit::None) continue;
+        for (const auto& [i, edit] : heldEdits_) {
             HeldStart h;
             h.index = i;
             h.owner = NONE;
-            h.flags = recordAfterRelease(i).flags & ROUTE_FORM_BITS;
+            h.flags = desiredContent(i).record.flags & ROUTE_FORM_BITS;
             if (i >= libRegion_) {
                 if (slotOwner.empty()) slotOwners(slotOwner);
                 h.owner       = slotOwner[i];
@@ -1596,7 +1597,7 @@ struct SceneStore::Impl {
                     // size moves them), so the index the sync started with may name another slot.
                     i = libRegion_ + ent_[h.owner].matSlot;
                 }
-                if (i >= materials_.size() || heldEdit_[i] != HeldEdit::None) continue;
+                if (i >= materials_.size() || heldEdits_.contains(i)) continue;
                 if ((materials_[i].flags & ROUTE_FORM_BITS) != h.flags) continue;
             }
             ++heldApplied_;
@@ -1646,7 +1647,7 @@ struct SceneStore::Impl {
             // The owner of every held own record at the start of the sync: the re-apply below re-decides only a record whose
             // owner still holds that slot after this sync's own changes.
             std::vector<u32>& heldOwner = reapplyOwner_;
-            const bool heldAtStart = holdsEdits();
+            const bool heldAtStart = !heldEdits_.empty();
             if (heldAtStart) {
                 slotOwners(heldOwner);
                 editedNow.assign(materials_.size(), u8{0});
@@ -1683,8 +1684,9 @@ struct SceneStore::Impl {
             // reassigned) is not re-applied: the slot's delta, if any, was decided by this sync's reconcile.  The held placements are
             // reconciled after the re-apply (they land on the records it released).  Nothing runs while nothing is held.
             if (heldAtStart)
-                for (u32 i = 0; i < materials_.size() && i < editedNow.size(); ++i) {
-                    if (heldEdit_[i] == HeldEdit::None || editedNow[i] != 0) continue;
+                for (auto it = heldEdits_.begin(); it != heldEdits_.end() && it->first < editedNow.size();) {
+                    const u32 i = (it++)->first;
+                    if (editedNow[i] != 0) continue;
                     if (i >= libRegion_) {
                         const u32 e = heldOwner[i];
                         if (e == NONE || e >= ent_.size() || libRegion_ + ent_[e].matSlot != i || ent_[e].matSlot == NONE) continue;
@@ -1743,12 +1745,11 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         const u32 mask = materialFeatureBits(exp);
         // F15.1 (ticket 22): the transform block (allocation history again: validated, then taken from the mirror).
         const bool tt = desc && ttFlagBits(layerTarget, *desc) != 0u;
-        // R7 residual review 6: a record held whole keeps its previous record and content; its desired record and content are in heldData_
+        // R7 residual review 6: a record held whole keeps its previous record and content; its desired record and content are in the hold entry
         // (checked against the description here), the mirror only for its references (the group and block it may name are its own).
-        const HeldEdit held = heldEdit_[idx];
-        const auto heldWhole = heldData_.find(idx);
-        const MaterialContent* whole = heldWhole != heldData_.end() ? &heldWhole->second : nullptr;
-        if (whole && held == HeldEdit::None) return fmt("material %u: held data without a hold", idx);
+        const auto it = heldEdits_.find(idx);
+        const HeldEdit* held = it != heldEdits_.end() ? &it->second : nullptr;
+        const MaterialContent* whole = held && held->content ? &*held->content : nullptr;
         {
             const u32 blk = matTt_[idx];
             if (blk != NONE) {
@@ -1799,18 +1800,19 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         } else if (gates_.blendNever && (exp.flags & MATERIAL_FLAG_BLEND)) {
             return fmt("material %u: a blended record not stripped while BLEND never arrives", idx);
         }
-        // A held record is either kept whole as it was drawn, its desired content in heldData_, or applied without its
+        // A held record is either kept whole as it was drawn, its desired content in the hold entry, or applied without its
         // BLEND bit.
-        if (held != HeldEdit::None) {
-            if (held == HeldEdit::Blend && !(exp.flags & MATERIAL_FLAG_BLEND)) return fmt("material %u: held blend edit without a blend record", idx);
-            if (held == HeldEdit::Route && !gates_.routeFormAdded(materials_[idx], exp)) return fmt("material %u: route hold without a routed form added", idx);
+        if (held) {
+            const bool blend = held->kind == HeldEdit::Kind::Blend;
+            if (blend && !(exp.flags & MATERIAL_FLAG_BLEND)) return fmt("material %u: held blend edit without a blend record", idx);
+            if (!blend && !gates_.routeFormAdded(materials_[idx], exp)) return fmt("material %u: route hold without a routed form added", idx);
             // R7 residual review 6: a hold that adds a routed form (a route hold, or a BLEND add that adds one) is held whole; N1: so is a
             // BLEND hold whose drawn record is routed.
-            const bool keepsForm = gates_.routeFormAdded(materials_[idx], exp) || (held == HeldEdit::Blend && gates_.routed(materials_[idx]));
+            const bool keepsForm = gates_.routeFormAdded(materials_[idx], exp) || (blend && gates_.routed(materials_[idx]));
             // F16.46 (WP UNION): a BLEND hold whose desired pipeline bits differ from the applied ones may also be held whole (materialHold's
             // union rule, decided against the union of that moment: whole when the delta moved the union or removed a pipeline bit -- review
             // rounds 2 and 3 --, stripped otherwise).
-            const bool unionForm = held == HeldEdit::Blend && pipelineFeatures(exp) != pipelineFeatures(materials_[idx]);
+            const bool unionForm = blend && pipelineFeatures(exp) != pipelineFeatures(materials_[idx]);
             if (whole != nullptr ? !(keepsForm || unionForm) : keepsForm)
                 return fmt("material %u: held whole iff it adds a routed form, its drawn record is routed or it moves the union", idx);
             if (whole) {
@@ -2040,7 +2042,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
     if (emissive != emissiveCount_ || (emissive > 0) != (emissiveCount_ > 0)) return "emissive count differs";
     // F16 (ticket 06): the BLEND counts, by brute force over the materials and the valid slots.
     {
-        if (materialUses_.size() != materials_.size() || heldEdit_.size() != materials_.size()) return "blend tables sized wrong";
+        if (materialUses_.size() != materials_.size()) return "blend tables sized wrong";
         u32 blendMaterials = 0, blendedInstances = 0;
         std::vector<u32> uses(materials_.size(), 0u);
         for (const GPUMaterial& m : materials_) blendMaterials += (m.flags & MATERIAL_FLAG_BLEND) ? 1u : 0u;
@@ -2053,16 +2055,14 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         if (blendMaterials != features_.blended) return "blend count differs";
         if (blendedInstances != blendedInstances_) return "blended instance count differs";
         if (uses != materialUses_) return "material use count differs";
-        if (std::count(heldEdit_.begin(), heldEdit_.end(), HeldEdit::Blend) != heldBlendCount_) return "held blend count differs";
-        if (std::count(heldEdit_.begin(), heldEdit_.end(), HeldEdit::Route) != heldRouteCount_) return "held route count differs";
         // Review round 3 (L1): the stripped records, and nothing held while BLEND never arrives (no gate will open: a held delta would wait
         // for the whole run).  Routing is off without the Transparency module, so no routed rule holds either.
         if (stripBlend_.size() != materials_.size()) return "strip table sized wrong";
         u32 stripped = 0;
         for (u8 h : stripBlend_) stripped += h ? 1u : 0u;
         if (stripped != stripCount_) return "stripped blend count differs";
-        if (gates_.blendNever && heldBlendCount_ != 0u) return "BLEND never arrives, yet a BLEND add is held";
-        if (gates_.blendNever && !gates_.routing && (heldRouteCount_ != 0u || !held_.empty() || !heldData_.empty()))
+        if (gates_.blendNever && countHeldEdits(HeldEdit::Kind::Blend) != 0u) return "BLEND never arrives, yet a BLEND add is held";
+        if (gates_.blendNever && !gates_.routing && (!heldEdits_.empty() || !held_.empty()))
             return "BLEND never arrives and routing is off, yet a delta is held";
         // The held placements.
         for (u32 i = 0; i < held_.size(); ++i) {
@@ -2258,7 +2258,7 @@ bool SceneStore::transmissionRoutingEnabled() const { return impl_->gates_.routi
 void SceneStore::setTextureTransformDebug(u32 bits) { impl_->ttDebugBits_ = bits; }
 u32 SceneStore::blendMaterialCount() const { return impl_->features_.blended; }
 u32 SceneStore::blendedInstanceCount() const { return impl_->blendedInstances_; }
-u32 SceneStore::heldBlendMaterialCount() const { return impl_->heldBlendCount_; }
+u32 SceneStore::heldBlendMaterialCount() const { return impl_->countHeldEdits(Impl::HeldEdit::Kind::Blend); }
 void SceneStore::setBlendNeverArrives(bool never) { // F16.46 (WP UNION) review round 3 (L1)
     if (impl_->gates_.blendNever == never) return;
     impl_->gates_.blendNever = never;
@@ -2275,15 +2275,14 @@ u32 SceneStore::strippedBlendInstanceCount() const {
 }
 u32 SceneStore::heldBlendInstanceCount() const {
     u32 n = 0;
-    if (impl_->heldBlendCount_ > 0u)
-        for (size_t i = 0; i < impl_->heldEdit_.size(); ++i)
-            if (impl_->heldEdit_[i] == Impl::HeldEdit::Blend) n += impl_->materialUses_[i];
+    for (const auto& [i, edit] : impl_->heldEdits_)
+        if (edit.kind == Impl::HeldEdit::Kind::Blend) n += impl_->materialUses_[i];
     for (const Impl::HeldPlacement& h : impl_->held_) // F16 R7 residual: a held placement of a blended record
         if ((h.flags & MATERIAL_FLAG_BLEND) != 0u) ++n;
     return n;
 }
 // F16 R7 residual (generalised routed hold).
-u32 SceneStore::heldRouteMaterialCount() const { return impl_->heldRouteCount_; }
+u32 SceneStore::heldRouteMaterialCount() const { return impl_->countHeldEdits(Impl::HeldEdit::Kind::Route); }
 u32 SceneStore::heldPlacementCount() const { return static_cast<u32>(impl_->held_.size()); }
 u32 SceneStore::heldBlendPlacementCount() const { // R7 residual review 2
     u32 n = 0;
@@ -2291,9 +2290,9 @@ u32 SceneStore::heldBlendPlacementCount() const { // R7 residual review 2
         if (h.target == NONE && (h.flags & MATERIAL_FLAG_BLEND) != 0u) ++n;
     return n;
 }
-u32 SceneStore::heldEditCount() const { return impl_->heldBlendCount_ + impl_->heldRouteCount_ + static_cast<u32>(impl_->held_.size()); }
+u32 SceneStore::heldEditCount() const { return static_cast<u32>(impl_->heldEdits_.size() + impl_->held_.size()); }
 bool SceneStore::materialHeld(u32 index) const { // R7 final review 2 (TEST)
-    return index < impl_->heldEdit_.size() && impl_->heldEdit_[index] != Impl::HeldEdit::None;
+    return impl_->heldEdits_.contains(index);
 }
 bool SceneStore::placementHeld(EntityID entity) const { return entity < impl_->ent_.size() && impl_->ent_[entity].held != NONE; }
 std::string SceneStore::verifyPools() const { // R7 final review 2 (TEST): groups and transform blocks owned or free, exactly once
@@ -2330,18 +2329,15 @@ u64 SceneStore::routeHoldPlacements() const { return impl_->routeHoldPlacements_
 u32 SceneStore::heldFeatureUnion() const {
     const Impl& m = *impl_;
     u32 u = 0;
-    if (m.holdsEdits())
-        for (u32 i = 0; i < m.materials_.size(); ++i)
-            if (m.heldEdit_[i] != Impl::HeldEdit::None) u |= pipelineFeatures(m.recordAfterRelease(i));
+    for (const auto& [i, edit] : m.heldEdits_) u |= pipelineFeatures(m.desiredContent(i).record);
     for (const Impl::HeldPlacement& h : m.held_) u |= pipelineFeatures(Impl::heldFor(h));
     return u;
 }
 u32 SceneStore::heldRouteInstanceCount() const {
     const Impl& m = *impl_;
     u32 n = 0;
-    if (m.heldRouteCount_ > 0u)
-        for (size_t i = 0; i < m.heldEdit_.size(); ++i)
-            if (m.heldEdit_[i] == Impl::HeldEdit::Route && !m.transparentCandidate(m.materials_[i])) n += m.materialUses_[i];
+    for (const auto& [i, edit] : m.heldEdits_)
+        if (edit.kind == Impl::HeldEdit::Kind::Route && !m.transparentCandidate(m.materials_[i])) n += m.materialUses_[i];
     for (const Impl::HeldPlacement& h : m.held_) // blended ones: heldBlendInstanceCount
         if ((h.flags & MATERIAL_FLAG_BLEND) == 0u) ++n;
     return n;
