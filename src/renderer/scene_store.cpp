@@ -226,9 +226,10 @@ struct SceneStore::Impl {
         MaterialExtGroup      ext{};
         TextureTransformBlock tt{};
     };
-    // The desired content of every edit held whole: the applied record, extension group and transform block keep theirs
-    // (never the old flags with the new data).  A group or block the desired record needs is allocated at the edit (the
-    // activation frame), referenced at the apply.
+    // An edit that waits, by material index: for a new BLEND bit (Blend) or for a routed form alone (Route).  An edit held
+    // whole has its desired content here: the applied record, extension group and transform block keep theirs (never the
+    // old flags with the new data).  A group or block the desired record needs is allocated at the edit (the activation
+    // frame), referenced at the apply.
     struct HeldEdit {
         enum class Kind : u8 { Blend, Route };
         Kind kind = Kind::Blend;
@@ -1841,6 +1842,10 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
     u32 maxId = 0;
     for (EntityID e : mi.entities()) maxId = std::max(maxId, e);
     std::vector<Exp> ex(mi.size() ? size_t(maxId) + 1 : 0);
+    // Every held mark names the entry of its entity: the code below indexes held_ with it.
+    for (u32 e = 0; e < ent_.size(); ++e)
+        if (const u32 i = ent_[e].held; i != NONE && (i >= held_.size() || held_[i].entity != e))
+            return fmt("entity %u: marked as held without an entry", e);
     std::function<void(EntityID)> expOf = [&](EntityID e) {
         Exp& x = ex[e];
         if (x.st) return;

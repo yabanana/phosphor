@@ -13,7 +13,7 @@ namespace phosphor {
 class ECS;
 struct MaterialComponent;
 
-/// Culling class of a batch.
+/// Which faces of an instance the rasteriser culls.
 enum class CullClass : u8 {
     Back,         // cull back faces, front faces counter-clockwise
     BackMirrored, // mirrored instance: its winding is reversed on screen, so the
@@ -22,7 +22,7 @@ enum class CullClass : u8 {
 };
 
 /// OPT-0.4: work of the forward pass for one frame (CPU data only): draws =
-/// batches with indices, instances, indices and unique vertices x instances
+/// buckets drawn with indices, instances, indices and unique vertices x instances
 /// (a mesh's vertices are contiguous in GpuScene: its count is the next
 /// mesh's vertexOffset minus its own), render area and light count.
 struct ForwardWork {

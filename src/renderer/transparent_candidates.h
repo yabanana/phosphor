@@ -16,8 +16,8 @@
 //   overflow      candidateTransparentCapacity / candidateListsOverflow: the JOINT gate (either list over its capacity);
 //                 the `tcount` corruption (corruptId == MESHLET_CORRUPT_TCOUNT) makes the transparent capacity 0.
 //
-// The cull class rule serves SceneStore, the base and transparent kernels, the meshlet self-check and the reflection probe.
-// The transparent list rules also serve the CPU reference in renderer/transparent_list.cpp.
+// The rule of the cull class holds for every instance, opaque or transparent: everything that draws, lists or checks
+// instances asks it here.
 // ---------------------------------------------------------------------------
 
 #include "renderer/gpu_types.h"
