@@ -3,9 +3,10 @@
 @AGENTS.md
 
 The user's current top-level Claude chat coordinates the active task, one at a time.
-Only that coordinator may [consult Codex](runbooks/orchestrazione.md).
-Writers, reviewers, workflow agents and Codex itself must never relay a request.
-Pass the question to the coordinator. A pause applies to all lanes until explicitly lifted.
+Claude agents, including writers and reviewers, may [consult Codex](runbooks/orchestrazione.md)
+directly through `quality consult` for read-only advice. Only the top-level Claude
+coordinator may use `quality worker` to assign a CPU ticket to Sol xhigh.
+Codex cannot delegate further. A pause applies to all lanes until explicitly lifted.
 
 For a critical change, state the observable contract, justify the smallest
 sufficient state and check the invariant against a counterexample. Use

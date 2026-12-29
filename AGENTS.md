@@ -6,7 +6,7 @@ Rispondi in italiano. Codice, commenti e commit in inglese. Phosphor è un rende
 
 ## Prima di intervenire
 
-- Verifica [mandato e stato](runbooks/memoria.md) anche alla ripresa. Rispetta [ruolo e brief](CLAUDE.md). Solo l’[orchestratore](runbooks/orchestrazione.md) consulta Codex. In analisi proponi le prove.
+- Verifica [mandato e stato](runbooks/memoria.md) anche alla ripresa. Rispetta [ruolo e brief](CLAUDE.md) e i [permessi di delega](runbooks/orchestrazione.md). In analisi proponi le prove.
 - Per [analisi](runbooks/analisi.md), [bug](runbooks/bugfix.md) e [sviluppo](runbooks/sviluppo.md) parti dal chiamante. Leggi [stile](engineering-style.md) e, per decisioni critiche, [contratti e stato minimo](runbooks/dimostrazioni.md).
 - Apri le skill pertinenti anche se il client non le elenca. [C++20](.agents/skills/phosphor-cpp/SKILL.md) · [Metal](.agents/skills/phosphor-metal/SKILL.md) · [Refactoring](.agents/skills/refactor-phosphor/SKILL.md) · [Prove e parità](.agents/skills/phosphor-equivalence/SKILL.md).
 

@@ -20,7 +20,7 @@ Segui il [percorso breve della CLI](../../../runbooks/qualita.md#percorso-breve)
 
 ## Una decisione alla volta
 
-Per una wave dichiara `members` con gli SHA completi di tutti i contributi e verifica di nuovo il risultato composto. Includi il costo dei chiamanti e conserva le prove delle alternative scartate. Solo il coordinatore decide un [consulto](../../../runbooks/orchestrazione.md) prima di fissare un’architettura, un’idea creativa o un workflow complesso.
+Per una wave dichiara `members` con gli SHA completi di tutti i contributi e verifica di nuovo il risultato composto. Includi il costo dei chiamanti e conserva le prove delle alternative scartate. Anche i sottoagenti Claude possono chiedere un [consulto](../../../runbooks/orchestrazione.md) mirato. Solo il coordinatore assegna un ticket di scrittura a Sol.
 
 Scrivi la relazione tra stato iniziale e candidato. Per ogni comando dimostra che gli effetti coincidono e che i successori conservano la relazione. Per una macchina finita usa [`quality states`](../../../runbooks/dimostrazioni.md#macchine-a-stati) e confronta le classi distinguibili. Per algoritmi e dati condivisi controlla la [prova simbolica](../../../runbooks/dimostrazioni.md#contratti-z3) su entrambe le versioni e verifica che le ipotesi coincidano.
 

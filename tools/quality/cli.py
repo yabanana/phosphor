@@ -64,6 +64,7 @@ def parser():
     import writer_guard
     import advisor
     advisor.add_arguments(command("consult", "plan or request a bounded read-only Codex consultation"))
+    advisor.add_arguments(command("worker", "assign an open CPU ticket to a Sol xhigh writer"))
     identity.add_arguments(command("identity", "audit a refactor manifest and archived captures offline"))
     writer_guard.add_arguments(command("writer", "plan a guarded writer build or inspect its cache and link graph"))
     command("doctor", "check tool discovery and available project drivers")
@@ -154,7 +155,7 @@ def dispatch(args):
         raise ValueError("A review verdict needs --ticket")
     if args.command in STATIC:
         return scan(args)
-    handlers = {"consult": advisor.run, "identity": identity.run, "writer": writer_guard.run,
+    handlers = {"consult": advisor.run, "worker": advisor.run, "identity": identity.run, "writer": writer_guard.run,
                 "prove": formal.prove, "states": formal.states, "equivalence": equivalence.run}
     if args.command in handlers:
         return handlers[args.command](args)
@@ -253,6 +254,8 @@ def display(result, limit):
         print("Artifacts:", result["artifacts"])
     if result.get("advice"):
         print(result["advice"])
+    if result.get("report"):
+        print(result["report"])
     if result.get("scope") == "static":
         print("Static checks only. Warnings require review. No CPU, image or device acceptance.")
 
@@ -260,8 +263,8 @@ def display(result, limit):
 def select_worktree(args):
     if not args.at:
         return
-    if args.command == "consult" or tickets.is_writer():
-        raise ValueError("Consultations and writer sessions stay in their own checkout")
+    if args.command in ("consult", "worker") or tickets.is_writer():
+        raise ValueError("Use the configured launcher without --at for delegation or writer sessions")
     root = args.at.resolve(strict=True)
     trees = snapshot.git("worktree", "list", "--porcelain", "-z").split(b"\0")
     if not args.at.is_absolute() or b"worktree " + os.fsencode(root) not in trees:

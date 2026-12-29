@@ -89,6 +89,10 @@ def brief(spec, base):
 
 def check_scope(spec, base, head):
     paths = snapshot.git("diff", "--no-renames", "--name-only", "-z", base, head).decode().split("\0")[:-1]
+    return check_paths(spec, paths)
+
+
+def check_paths(spec, paths):
     require(paths, "No changes from the agreed base")
     prefixes = tuple(p for p in spec["scope"] if p.endswith("/"))
     unexpected = [p for p in paths if p not in spec["scope"] and not p.startswith(prefixes)]

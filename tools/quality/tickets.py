@@ -98,13 +98,19 @@ def all_records():
 
 
 @contextmanager
+def registry_lock():
+    with (directory() / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
 def locked(name, create=False):
     """Serialize updates and publish one complete JSON object, even across worktrees."""
     path = file_for(name)
     if create:
         path.parent.mkdir(parents=True, exist_ok=True)
-    with (path.parent / "lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with registry_lock():
         if create:
             require(not path.exists(), "Ticket already registered")
             record = {}

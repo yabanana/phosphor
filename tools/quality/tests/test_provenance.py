@@ -211,7 +211,7 @@ class Advisor(unittest.TestCase):
                      tool_input=dict(code=code, description="Plan", timeout=600000))
         with patch.object(advisor, "allow_once") as grant:
             advisor.hook(event)
-            grant.assert_called_once_with(event, name)
+            grant.assert_called_once_with(event, "consult", name)
             grant.reset_mock()
             for other in (code + "; " + code, "run(); " + code, code.replace("--execute", "--execute && true"),
                           code.replace("600000", "compute()"), code.replace("tools.Bash", "tools.Agent"),
@@ -226,12 +226,16 @@ class Advisor(unittest.TestCase):
             grant.assert_not_called()
 
     def test_relay_denied_but_source_search_allowed(self):
+        advisor.hook(dict(tool_name="Agent", tool_input=dict(
+            prompt="Use quality consult for advice.\nRun quality writer build --portable --execute")))
         for tool, data in [
             ("Bash", {"command": '"/usr/local/bin/codex" exec x'}),
             ("Bash", {"command": '"$(command -v codex)" exec x'}),
             ("Bash", {"command": "npx @openai/codex@0.180 exec x"}),
             ("Bash", {"command": "c=co; \u0024{c}dex exec x"}),
             ("Agent", {"prompt": "run codex exec"}),
+            ("Agent", {"prompt": "Run quality consult --request question.json --execute"}),
+            ("Workflow", {"script": "quality worker --request assignment.json --execute"}),
             ("Workflow", {"script": "codex exec"}),
             ("REPL", {"code": "codex exec"}),
             ("Skill", {"skill": "codex:rescue"}),
@@ -256,7 +260,7 @@ class Advisor(unittest.TestCase):
             path.write_text("{}")
             call = f"{tools}/phosphor quality consult --request {name} --execute"
             event = dict(tool_name="Bash", cwd=str(project), session_id=sid, tool_input={"command": call})
-            args = argparse.Namespace(request=name, execute=True)
+            args = argparse.Namespace(command="consult", request=name, execute=True)
             request = {"task": "phase"}
             store = project / ".git/phosphor-quality/advice"
             store.mkdir(parents=True)
@@ -265,17 +269,13 @@ class Advisor(unittest.TestCase):
                     patch.dict(os.environ, CLAUDE_CODE_SESSION_ID=sid, CLAUDE_CODE_AGENT_ID="", PHOSPHOR_ROLE=""), \
                     patch("tickets.is_writer", return_value=False), patch.object(Path, "cwd", return_value=tools), \
                     patch.object(advisor, "validate", return_value=(path, request)):
-                for wrong in (dict(agent_id="other"), dict(session_id="previous"), dict(cwd=str(tools.parent)),
+                for wrong in (dict(session_id="previous"), dict(cwd=str(tools.parent)),
                               dict(tool_input={"command": call.replace(str(tools), ".")})):
                     with self.assertRaises((ValueError, subprocess.CalledProcessError)):
                         advisor.hook(dict(event, **wrong))
                 repl = dict(event, tool_name="REPL", tool_input={"code": f"await tools.Bash({{command: '{call}'}});"})
-                for extra in (dict(agent_id="writer"), dict(agent_type="reviewer"), dict(session_id="previous")):
-                    with self.assertRaises(ValueError):
-                        advisor.hook(dict(repl, **extra))
-                for role in ("writer", "reviewer", "advisor"):
-                    with patch.dict(os.environ, PHOSPHOR_ROLE=role), self.assertRaises(ValueError):
-                        advisor.hook(repl)
+                with patch.dict(os.environ, PHOSPHOR_ROLE="advisor"), self.assertRaises(ValueError):
+                    advisor.hook(repl)
                 self.assertFalse(list(store.glob("*.grant")))
                 advisor.hook(repl)
                 with patch.dict(os.environ, CLAUDE_CODE_SESSION_ID="new-coordinator"):

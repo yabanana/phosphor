@@ -27,7 +27,7 @@ Prima di scrivere logica critica esplicita [contratto, stato sufficiente e prova
 
 ## Ruoli e delega
 
-Applica la [politica di orchestrazione](orchestrazione.md). Solo il coordinatore ha il canale verso Codex. Riporta nel brief il divieto di delega transitiva e la condizione di arresto. Prima di pianificare una wave assegna proprietari disgiunti, elenca tutti i componenti e fissa l’ordine delle verifiche. La preparazione di una wave non ne autorizza l’integrazione.
+Applica la [politica di orchestrazione](orchestrazione.md). Riporta nel brief i permessi di consulto, il responsabile della scrittura e la condizione di arresto. Prima di pianificare una wave assegna proprietari disgiunti, elenca tutti i componenti e fissa l’ordine delle verifiche. La preparazione di una wave non ne autorizza l’integrazione.
 
 Per un nuovo intervento sostanziale usa il [flusso del ticket](controlli.md). Passa allo slot il contratto congelato, le istruzioni e le skill con la loro impronta. Chiedi al writer di esplicitare la garanzia che potrebbe perdere. Un’impronta conferma la versione dichiarata dei documenti. La comprensione si verifica sul controesempio e sul diff.
 
