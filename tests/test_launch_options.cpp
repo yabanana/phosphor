@@ -27,6 +27,15 @@ bool parse(std::vector<const char*> args, LaunchOptions& out, std::string& error
     return parseLaunchOptions(static_cast<int>(args.size()), args.data(), out, error);
 }
 
+// The words of the line are separated by spaces.
+bool parseLine(const char* line, LaunchOptions& out, std::string& error) {
+    std::istringstream             stream(line);
+    const std::vector<std::string> words{std::istream_iterator<std::string>(stream), {}};
+    std::vector<const char*>       args;
+    for (const std::string& word : words) args.push_back(word.c_str());
+    return parse(args, out, error);
+}
+
 } // namespace
 
 TEST_CASE("rf.76.reader: a number is the whole text") {
@@ -2240,8 +2249,8 @@ TEST_CASE("launch options: a settled reference takes native reconstruction, one 
 }
 
 TEST_CASE("launch options: each rule between options keeps its text and its place") {
-    // One line per rule, in the order of the rules.  It breaks its rule and, where there is one, the next rule that can
-    // be broken with it: a lost rule, another text or two exchanged rules give another refusal.
+    // One line per rule, in the order of the rules: a lost rule or another text gives another refusal.  Most lines also
+    // break the next rule that can be broken with theirs; the next test has the pairs that are missing here.
     const std::pair<const char*, const char*> rules[] = {
         {"--debug-history-corrupt --debug-metalfx-worker-delay-ms 2",
          "Guide/motion/exposure corruption requires --debug-visibility"},
@@ -2541,14 +2550,168 @@ TEST_CASE("launch options: each rule between options keeps its text and its plac
     };
     for (const auto& [line, refusal] : rules) {
         CAPTURE(line);
-        std::istringstream             stream(line);
-        const std::vector<std::string> words{std::istream_iterator<std::string>(stream), {}};
-        std::vector<const char*>       args;
-        for (const std::string& word : words) args.push_back(word.c_str());
         LaunchOptions o;
         std::string   error;
-        CHECK_FALSE(parse(args, o, error));
+        CHECK_FALSE(parseLine(line, o, error));
         CHECK(error == refusal);
+    }
+}
+
+TEST_CASE("launch options: each operand of a rule and each exchange of two rules changes an answer") {
+    // The answer of a line changes if one operand of a rule is lost or if a rule and the next one change places.  The
+    // other tests do not show these cases.  The second text starts the refusal; it is empty where the line is accepted.
+    const std::pair<const char*, const char*> lines[] = {
+        {"--metalfx-mode isolated --debug-metalfx-worker-delay-ms 2", "Worker crash control requires"},
+        {"--frames 1 --warmup 0 --settled-reference 16", "Settled reference requires"},
+        {"--material-binning on", ""},
+        {"--debug-oit-burst --debug-imageblock 16", "--debug-oit-burst requires"},
+        {"--render-path visibility --transparency off --debug-imageblock 16 --debug-transparency-indexed",
+         "--debug-imageblock requires --frames"},
+        {"--transparency off --debug-opaque-pyramid --debug-opaque-pyramid-corrupt box", "--debug-opaque-pyramid is"},
+        {"--transparency off --debug-opaque-pyramid-corrupt box --debug-opaque-depth 2",
+         "--debug-opaque-pyramid-corrupt"},
+        {"--particles off --particle-sort on --debug-particles 2", "--particle-sort is refused"},
+        {"--particles off --debug-particles 2 --debug-particles-corrupt skip-group",
+         "--debug-particles is refused with --particles"},
+        {"--debug-decals 2 --debug-decals-corrupt mask", ""},
+        {"--clouds on --tile-resolve", "F10-F12 lighting requires"},
+        {"--volume-oracle f", "Volume oracle/corruption"},
+        {"--debug-volume-corrupt moon --debug-lighting 2", "Volume oracle/corruption"},
+        {"--fog-homogeneous --clouds on --cloud-full-rate --debug-volume-corrupt history --debug-lighting 2",
+         "Homogeneous fog requires"},
+        {"--clouds on --fog-homogeneous --volume-oracle f --debug-lighting 2", "Homogeneous fog requires"},
+        {"--fog on --fog-homogeneous --volume-oracle f --debug-volume-corrupt stale-fog --debug-lighting 2",
+         "Stale fog control requires"},
+        {"--fog on --fog-height-fixture 0.5 --debug-volume-corrupt stale-fog --debug-lighting 2",
+         "Stale fog control requires"},
+        {"--debug-volume-corrupt cloud-edge --debug-lighting 2 --fog on --fog-height-fixture 0.5",
+         "Cloud edge control requires"},
+        {"--clouds on --fog-height-fixture 0.5 --volume-oracle f --debug-lighting 2", "Height fog fixture requires"},
+        {"--fog-grid 8x8x8 --camera-climb 1", "Fog controls require --fog"},
+        {"--fog-height-falloff 0.5", "Fog controls require --fog"},
+        {"--fog-far 100", "Fog controls require --fog"},
+        {"--fog-history off", "Fog controls require --fog"},
+        {"--fog-local-samples 4", "Fog controls require --fog"},
+        {"--camera-yaw-rate 5", "Camera controls require"},
+        {"--frames 1 --camera-aim-sun 3", "Camera controls require"},
+        {"--frames 1 --camera-aim-sun 3 --clouds on --capture-linear-signal cloud-transmittance",
+         "--camera-aim-sun requires"},
+        {"--debug-reflection-corrupt history --capture-linear-signal cloud-transmittance",
+         "Cloud transmittance capture"},
+        {"--lighting-denoise custom --debug-reflection-corrupt history --temporal-views 1",
+         "Reflection control requires"},
+        {"--reflections ssr --debug-reflection-corrupt history --debug-lighting 2 --temporal-views 1",
+         "Reflection history control"},
+        {"--lighting-denoise custom --gi ddgi --debug-reflection-corrupt history --debug-lighting 2 --temporal-views 1",
+         "RT sun, local visibility"},
+        {"--debug-reflection-corrupt history --debug-lighting 2", "Reflection control requires"},
+        {"--ao gtao --debug-reflection-corrupt history --debug-lighting 2 --temporal-views 1 --debug-shader-log "
+         "--shader-dir f",
+         "Reflection history control"},
+        {"--ao gtao --lighting-denoise custom --debug-reflection-corrupt history --debug-lighting 2 --temporal-views 1",
+         ""},
+        {"--lighting-denoise custom --lighting brute --debug-reflection-corrupt history --debug-lighting 2 "
+         "--temporal-views 1",
+         "RT sun, local visibility"},
+        {"--atmo-mie-g 0.5 --ao rtao --temporal-views 1", "Atmosphere parameter controls"},
+        {"--ao rtao --temporal-views 1 --reflection-probe f", "RT reflections/AO/probe"},
+        {"--reflections ssr --material-scenario activation-toggle --legacy-environment --temporal-views 1",
+         "--legacy-environment requires"},
+        {"--lighting-denoise custom --material-scenario activation-toggle --legacy-environment --temporal-views 1",
+         "--legacy-environment requires"},
+        {"--ao gtao --material-scenario activation-toggle --legacy-environment --temporal-views 1",
+         "--legacy-environment requires"},
+        {"--debug-probe-no-parallax --shadows rt --render-path visibility", "--debug-probe-no-parallax"},
+        {"--gi ddgi --temporal-views 1 --reflection-scene ao-temporal-wall", "RT sun, local visibility"},
+        {"--bench 6 --reflection-scene ao-temporal-wall --lighting-scene cornell", "--reflection-scene requires"},
+        {"--bench 6 --reflection-scene ao-temporal-wall --capture-linear-signal specular-filtered",
+         "Filtered specular capture"},
+        {"--reflections ssr --capture-linear-signal specular-filtered --temporal-views 1", "Filtered specular capture"},
+        {"--bench 6 --reflection-scene ao-temporal-wall --capture-linear-signal indirect-diffuse-filtered",
+         "Physical AO control requires"},
+        {"--bench 6 --ao-radius 2 --reflection-scene ao-temporal-wall", "Physical AO control requires"},
+        {"--bench 6 --rt on --ao rtao --ao-radius 2 --gi ddgi --reflection-scene ao-temporal-wall --drs-budget 14",
+         "Physical AO control requires"},
+        {"--bench 6 --rt on --reflections rt --ao rtao --ao-radius 2 --reflection-scene ao-temporal-wall "
+         "--drs-budget 14",
+         "Physical AO control requires"},
+        {"--bench 6 --rt on --ao rtao --ao-radius 2 --reflection-scene ao-temporal-wall --render-scale 0.5",
+         "Physical AO control requires"},
+        {"--bench 6 --rt on --ao rtao --ao-radius 2 --reflection-scene ao-temporal-wall --dynamic-resolution",
+         "Physical AO control requires"},
+        {"--bench 6 --rt on --ao rtao --ao-radius 2 --reflection-scene ao-temporal-wall --resolution-script 4",
+         "Physical AO control requires"},
+        {"--bench 6 --rt on --ao rtao --ao-radius 2 --reflection-scene ao-temporal-wall --temporal-views 2",
+         "Physical AO control requires"},
+        {"--bench 6 --rt on --ao rtao --ao-radius 2 --reflection-scene ao-temporal-wall --reference-scale 2",
+         "Physical AO control requires"},
+        {"--lighting-denoise custom --capture-linear-signal indirect-diffuse-filtered --temporal-views 1",
+         "Filtered indirect capture"},
+        {"--corpus-rig 30,20 --scene f.gltf", "--corpus-rig requires --bench"},
+        {"--material-scenario chess-backlight --material-overrides f --scene f.gltf", "--material-overrides requires"},
+        {"--bench 2 --material-scenario chess-shadow --material-overrides f --scene f.gltf", ""},
+        {"--material-scenario chess-shadow --material-toggle-every 3", "--material-toggle-every"},
+        {"--bench 2 --material-scenario activation-toggle --lighting-scene cornell", "--material-scenario requires"},
+        {"--switch-sequence 1 --capture-linear f --capture-linear-sequence f", "--switch-sequence requires"},
+        {"--capture-linear f --capture-linear-sequence f --capture-linear-accumulate 8",
+         "Choose single linear capture"},
+        {"--capture-linear-sequence f --temporal-views 1", "Linear capture requires"},
+        {"--debug-lighting 2 --debug-gi-no-visibility", "--debug-gi-no-visibility"},
+        {"--rt on --gi ddgi --debug-gi-corrupt cache --temporal-views 1", "GI corruption requires"},
+        {"--debug-lighting 2 --debug-gi-corrupt cache", "GI corruption requires"},
+        {"--capture-linear-signal shadow-position --warmup 0 --export-reference f", "Receiver guide capture"},
+        {"--warmup 0 --export-reference f", "Capture/export frame is"},
+        {"--warmup 0 --rt on --rt-proxy manifest --debug-rt 2 --debug-rt-proxy-transition mask", ""},
+        {"--clouds on --export-reference f --debug-rt-deform", "Reference export requires"},
+        {"--clouds on --debug-lighting-corrupt overflow --debug-rt-deform", "F9 diagnostic deformation"},
+        {"--contact-shadows on --debug-lighting-corrupt pdf", "PDF/light negative controls"},
+        {"--debug-lighting-corrupt light", "PDF/light negative controls"},
+        {"--shadows csm --contact-shadows on --temporal-views 1", ""},
+        {"--gi-rays 7 --rt on --gi ddgi --temporal-views 1", "Lighting preset exceeds"},
+        {"--rt on --gi restir --force-family apple9 --render-path visibility", "GI requires --lighting"},
+        {"--force-family apple9 --rt on --lighting brute --gi restir --clouds on --debug-lighting-corrupt bias",
+         "ReSTIR GI requires the"},
+        {"--clouds on --debug-lighting-corrupt bias", "Lighting corruption requires"},
+        {"--bench 2 --reflections ssr --material-scenario transmission-attenuation --debug-lighting 2 "
+         "--debug-transmission-both-branches --temporal-views 1",
+         "--debug-transmission-both-branches"},
+        {"--scene-burst-count 2 --debug-rt-proxy-transition mask --rt on", "--scene-burst-count > 1"},
+        {"--rt on --rt-proxy manifest --debug-rt 2 --debug-rt-proxy-transition mask --debug-rt-deform",
+         "--debug-rt-proxy-transition requires"},
+        {"--debug-rt-deform --rt on --debug-rt-corrupt blas", "--debug-rt-deform requires"},
+        {"--capture-linear-signal guide-albedo --oit-debug rows", "--oit-debug requires --render-path"},
+        {"--debug-meshlets-corrupt id --post --capture f --transient-test", "--debug-meshlets-corrupt"},
+        {"--transient-test --frames 3 --report-frames b --no-gpu-timing",
+         "--memory-stress and --transient-test exit before the first frame and cannot write b"},
+        {"--debug-exposure-corrupt", "Guide/motion/exposure corruption"},
+        {"--debug-guide-corrupt", "Guide/motion/exposure corruption"},
+        {"--upscaler temporal --reference-scale 2", "Supersampled reference"},
+        {"--debug-post-curves --debug-post-curves-corrupt --adaptive-shading --debug-adaptive-no-history", ""},
+        {"--camera-climb 1 --frames 1 --clouds on --camera-aim-sun 3", "--camera-climb requires"},
+        {"--lighting-denoise custom --debug-reflection-corrupt history --debug-lighting 2 --temporal-views 1",
+         "Reflection history control"},
+        {"--atmo-ozone-scale 2", "Atmosphere parameter controls"},
+        {"--lighting-denoise-energy on --reflection-scene ao-temporal-wall", "--reflection-scene requires"},
+        {"--bench 6 --rt on --ao rtao --ao-radius 2 --lighting brute --reflection-scene ao-temporal-wall --drs-budget 14",
+         "Physical AO control requires"},
+        {"--gi-probe-anchor 1,2,3", "GI volume controls require"},
+        {"--gi-spacing 2", "GI volume controls require"},
+        {"--rt on --gi ddgi --debug-lighting 2 --debug-gi-corrupt cache --temporal-views 1", "GI requires --lighting"},
+        {"--rt on --rt-proxy-manifest f --scene-static-touch", "--rt-proxy-manifest requires"},
+        {"--capture-linear-signal guide-albedo --export-fog f", "Guide capture requires"},
+        {"--export-fog f --fog on --debug-gpu-scene-corrupt delta", "--export-fog requires --frames"},
+        {"--debug-gpu-scene-corrupt delta --debug-meshlets-corrupt id --post", "--debug-gpu-scene-corrupt"},
+        {"--bench 6 --rt on --ao rtao --ao-radius 3 --reflection-scene ao-temporal-wall --render-path visibility",
+         "Physical AO control requires"},
+        {"--frames 1 --clouds on --camera-climb -5", "--camera-climb requires"},
+        {"--frames 1 --warmup 4294967295 --capture-linear f --render-path visibility", ""},
+    };
+    for (const auto& [line, refusal] : lines) {
+        CAPTURE(line);
+        LaunchOptions options;
+        std::string   error;
+        CHECK(parseLine(line, options, error) == !*refusal);
+        CHECK(error.starts_with(refusal));
     }
 }
 
