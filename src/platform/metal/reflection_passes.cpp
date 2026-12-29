@@ -145,10 +145,8 @@ struct ReflectionPasses::Impl {
     void buildStatic(const SceneStore& store){
         std::vector<u32> eligible;reflectionProbeStaticSlots(store.instances(),store.nodes(),store.motionSlots(),eligible);
         std::vector<u32> nextIDs;std::vector<Draw> nextDraws;nextIDs.reserve(eligible.size());nextDraws.reserve(eligible.size());
-        const auto instances=store.instances();for(u32 slot:eligible){const auto& i=instances[slot];
-            if(i.meshIndex>=geometry.size()||i.materialIndex>=store.materials().size())continue;
-            const auto& m=store.materials()[i.materialIndex];const CullClass cull=(m.flags&MATERIAL_FLAG_DOUBLE_SIDED)?CullClass::None:(i.flags&INSTANCE_FLAG_MIRRORED)?CullClass::BackMirrored:CullClass::Back;
-            nextDraws.push_back({geometry[i.meshIndex],u32(nextIDs.size()),cull});nextIDs.push_back(slot);}
+        for(const auto& d:reflectionProbeDraws(store.instances(),store.materials(),u32(geometry.size()),eligible)){
+            nextDraws.push_back({geometry[d.mesh],u32(nextIDs.size()),d.cull});nextIDs.push_back(d.slot);}
         // Cull/mesh records are consumed while encoding. The GPU slot buffer and
         // per-slot tables only need replacement when membership actually changes.
         draws=std::move(nextDraws);

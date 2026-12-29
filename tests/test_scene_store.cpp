@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -2114,6 +2115,15 @@ MaterialDescriptionPtr specularExt(float ior, float factor, std::array<float, 3>
     return d;
 }
 
+const SceneBucket& bucketOf(const World& w, EntityID e) {
+    const u32 slot = w.store.slotOf(e);
+    for (const SceneBucket& b : w.store.buckets())
+        if (slot >= b.firstSlot && slot < b.firstSlot + b.used) return b;
+    static const SceneBucket none{};
+    FAIL("the entity is in no bucket");
+    return none;
+}
+
 MaterialComponent blendedMaterial(bool clearcoat) {
     MaterialComponent mc{};
     mc.blend = true;
@@ -2489,4 +2499,23 @@ TEST_CASE("Store: the hold of a dead entity is not an apply") {
             CHECK(w.store.slotOf(waits) != NONE);
             CHECK(w.store.heldAppliedCount() == (recycled ? 0u : 1u));
         }
+}
+
+TEST_CASE("Store: each pair of side and mirror has its class") {
+    struct Row { bool doubleSided, mirrored; CullClass cull; };
+    const Row rows[] = {{false, false, CullClass::Back}, {false, true, CullClass::BackMirrored},
+                        {true, false, CullClass::None}, {true, true, CullClass::None}};
+    World w;
+    std::vector<EntityID> library, own;
+    for (const Row& r : rows) {
+        const glm::vec3 scale(r.mirrored ? -1.0f : 1.0f, 1.0f, 1.0f);
+        library.push_back(w.add(0, glm::vec3(0.0f), scale, r.doubleSided ? 1 : 0));
+        own.push_back(w.add(0, glm::vec3(0.0f), scale, 0, true, r.doubleSided));
+    }
+    w.frame();
+    for (size_t i = 0; i < std::size(rows); ++i) {
+        CAPTURE(i);
+        CHECK(bucketOf(w, library[i]).cull == rows[i].cull);
+        CHECK(bucketOf(w, own[i]).cull == rows[i].cull);
+    }
 }

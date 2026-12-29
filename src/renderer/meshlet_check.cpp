@@ -22,12 +22,6 @@ struct Failures {
     }
 };
 
-u32 classOf(const MeshletCheckInput& in, u32 slot) {
-    const GPUInstance& gi = in.instances[slot];
-    if ((in.materials[gi.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u) return 2u;
-    return (gi.flags & INSTANCE_FLAG_MIRRORED) != 0u ? 1u : 0u;
-}
-
 /// Decisions under the nominal bounds and the two perturbed ones (loose:
 /// larger radius, higher cone threshold -> fewer rejections; tight: the
 /// opposite).  `phaseB` selects meshletDecisionPhaseB.
@@ -46,9 +40,10 @@ Band decide(const MeshletCheckInput& in, const GPUMeshletCandidate& c, bool phas
         loose.coneCutoff = std::min(b0.coneCutoff + kBand, 1.0f);
         tight.coneCutoff = b0.coneCutoff - kBand;
     }
-    const u32 cls = classOf(in, c.slot);
+    const GPUInstance& gi = in.instances[c.slot];
+    const u32 cls = candidateCullClass(gi.flags, in.materials[gi.materialIndex].flags);
     auto one = [&](const GPUMeshletBounds& b) {
-        const MeshletDecisionInput d{&in.instances[c.slot], &b, cls};
+        const MeshletDecisionInput d{&gi, &b, cls};
         return phaseB ? meshletDecisionPhaseB(in.params, d, *pyramid) : meshletDecisionPhaseA(in.params, d, pyramid);
     };
     return {one(b0), one(loose), one(tight)};

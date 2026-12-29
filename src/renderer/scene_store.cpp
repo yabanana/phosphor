@@ -31,6 +31,13 @@ constexpr u32 MIN_BUCKET   = 64;       // slots of the smallest bucket region
 // Every flag that changes the route of a record or the pipeline union.
 constexpr u32 ROUTE_FORM_BITS = MATERIAL_FLAG_BLEND | MATERIAL_FLAG_SCENE_THICKNESS | DESCRIPTION_FLAGS;
 
+[[nodiscard]] constexpr CullClass cullClass(u32 instanceFlags, u32 materialFlags) {
+    return static_cast<CullClass>(candidateCullClass(instanceFlags, materialFlags));
+}
+static_assert(cullClass(0u, 0u) == CullClass::Back &&
+              cullClass(INSTANCE_FLAG_MIRRORED, 0u) == CullClass::BackMirrored &&
+              cullClass(0u, MATERIAL_FLAG_DOUBLE_SIDED) == CullClass::None);
+
 [[nodiscard]] u64 makeKey(CullClass c, u32 mesh) { return (u64(static_cast<u32>(c)) << 32) | mesh; }
 [[nodiscard]] bool negDet(const glm::mat4& m) { return glm::determinant(glm::mat3(m)) < 0.0f; }
 [[nodiscard]] bool isEmissive(const GPUMaterial& m) {
@@ -855,7 +862,7 @@ struct SceneStore::Impl {
         d.neg    = neg;
         d.depth  = static_cast<u8>(depth);
         d.motion = !h && mot_->has(e);
-        const CullClass cls = doubleSided ? CullClass::None : (neg ? CullClass::BackMirrored : CullClass::Back);
+        const CullClass cls = cullClass(neg ? INSTANCE_FLAG_MIRRORED : 0u, doubleSided ? MATERIAL_FLAG_DOUBLE_SIDED : 0u);
         d.key = makeKey(cls, mi->meshHandle);
         return d;
     }
@@ -1137,8 +1144,8 @@ struct SceneStore::Impl {
         // material's double-sided flag): the old material never draws with the new material's culling.
         if (held && (prevMat != NONE || kept)) {
             const GPUMaterial& drawnWith = kept ? before->content.record : materials_[prevMat];
-            const bool ds = (drawnWith.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u;
-            nd.key = makeKey(ds ? CullClass::None : (nd.neg ? CullClass::BackMirrored : CullClass::Back), static_cast<u32>(nd.key & 0xFFFFFFFFu));
+            const CullClass cls = cullClass(nd.neg ? INSTANCE_FLAG_MIRRORED : 0u, drawnWith.flags);
+            nd.key = makeKey(cls, static_cast<u32>(nd.key & 0xFFFFFFFFu));
         }
         en.routeHeld  = held;
         en.heldMat    = held ? prevMat : NONE;

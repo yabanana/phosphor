@@ -1002,8 +1002,8 @@ TEST_CASE("F16 24 R11: no shader names the routing header and only the list, dra
         return names;
     };
     CHECK(includers("transmission_route.h", {}).empty());
-    const std::vector<std::string> expected{"forward.metal", "meshlet_transparent.metal", "meshlet_transparent_order.metal", "transparency_draw.metal",
-                                        "transparency_lit_vc.metal"}; // F16 ticket 14b: the _vc module copies transparency_vs (candidateTransparent)
+    const std::vector<std::string> expected{"forward.metal", "meshlet.metal", "meshlet_transparent.metal", "meshlet_transparent_order.metal",
+                                        "transparency_draw.metal", "transparency_lit_vc.metal"}; // F16 ticket 14b: the _vc module copies transparency_vs (candidateTransparent)
     CHECK(includers("transparent_candidates.h", {}) == expected);
     // Canary: an extra name in the list the predicate reads.
     CHECK(includers("transparent_candidates.h", {"sixth.metal"}) != expected);
