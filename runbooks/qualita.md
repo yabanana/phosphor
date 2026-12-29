@@ -6,6 +6,10 @@ Con `uv` le dipendenze fissate in [requirements.txt](../tools/quality/requiremen
 
 ## Percorso breve
 
+Per usare gli strumenti nuovi sui rami in pausa senza modificarne i sorgenti, parti dal checkout degli strumenti e usa `./phosphor quality --at /percorso/assoluto/del/worktree audit --ticket ID`. L’opzione precede il sottocomando. Vale soltanto entro lo stesso repository, dal coordinamento esterno agli slot writer. Le opzioni di percorso dopo il sottocomando si riferiscono al worktree scelto. L’analizzatore è quello del checkout degli strumenti, i sorgenti e i driver specifici del motore sono quelli della destinazione. Registra entrambi gli SHA. Il consulto resta nel worktree di coordinamento.
+
+`consult` permette agli agenti Claude un [parere mirato in sola lettura](orchestrazione.md). Con `worker` solo il coordinatore può assegnare un ticket CPU a Sol. Entrambi pianificano senza `--execute`. Per il [registro](controlli.md) usa `measure` sui dati grezzi, `incident` per congelare un controesempio, `recover` per un tentativo interrotto e `upgrade` per i contratti storici aperti. Questi ultimi quattro comandi scrivono. In sola lettura usa `audit`.
+
 Per una review in sola lettura bastano i comandi statici. Per un nuovo intervento sostanziale apri il [ticket e le prove](controlli.md) prima di scrivere. `start`, `checkpoint` e `ready` includono rispettivamente `inspect`, `diff` e `review`. `audit` legge lo stato e `gate` verifica l’integrazione. I comandi per registrare verdetti ed esiti scrivono nel registro locale.
 
 ```sh

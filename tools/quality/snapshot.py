@@ -10,6 +10,14 @@ EXTENSIONS = (".cpp", ".h", ".hpp", ".cc", ".cxx", ".m", ".mm", ".metal", ".inc"
 EXCLUDED = ("tools/testdata/", "tools/semgrep/tests/", "tools/apple-sdk-stubs/", "tools/patches/")
 
 
+def digest(path):
+    with path.open("rb") as stream:
+        result = sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            result.update(chunk)
+    return result.hexdigest()
+
+
 def git(*args, data=None):
     process = subprocess.run(["git", *args], input=data, capture_output=True)
     if process.returncode:

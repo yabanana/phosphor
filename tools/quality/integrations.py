@@ -1,5 +1,6 @@
 """Explicit native tool adapters. Planning never starts a build, shader compiler or GPU process."""
 import json
+from hashlib import sha256
 from importlib.metadata import PackageNotFoundError, version
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import sys
 import tempfile
 
 import snapshot
+import run_lease
 import equivalence
 
 LLVM = ("clangd", "clang-tidy", "clang-query", "clang-include-cleaner", "clang-format",
@@ -324,6 +326,32 @@ def verdict(name, entry, output, out):
     return "pass"
 
 
+def profile_inputs(out):
+    build = out / "build"
+    return {name: snapshot.digest(build / name) for name in ("tests/phosphor_tests", "CMakeCache.txt")}
+
+
+def profile_evidence(out, before):
+    if profile_inputs(out) != before:
+        raise ValueError("Profile executable or CMake configuration changed during CTest")
+    # CTest counts the executable once. Preserve the separate inner count when doctest prints it.
+    log = out / "build/Testing/Temporary/LastTest.log"
+    if log.is_file():
+        raw = log.read_bytes()
+        summaries = [line for line in raw.splitlines() if line.startswith(b"[doctest] test cases:")]
+        if summaries:
+            match = re.fullmatch(rb"\[doctest\] test cases:\s*(\d+)\s*\|\s*(\d+) passed\s*\|\s*(\d+) failed\s*\|\s*(\d+) skipped\s*",
+                                 summaries[0])
+            if len(summaries) != 1 or not match:
+                raise ValueError("Ambiguous doctest summary in CTest log")
+            cases, passed, failed, skipped = map(int, match.groups())
+            if not cases or failed or cases != passed:
+                raise ValueError("Empty, failed or inconsistent doctest count in CTest log")
+            return dict(before, doctest=dict(cases=cases, passed=passed, failed=failed, skipped=skipped),
+                        outputs={str(log): sha256(raw).hexdigest()})
+    return before
+
+
 def run(args):
     folder = Path(".cache/quality")
     if args.execute:
@@ -350,12 +378,17 @@ def run(args):
         if args.tool == "self-test":
             env.update(PYTHONPATH=str(HERE), PYTHONDONTWRITEBYTECODE="1",
                        HYPOTHESIS_STORAGE_DIRECTORY=str(out / "hypothesis"))
+        profile_run = args.tool in PROFILES and "--test-dir" in command
+        if profile_run:
+            inputs = profile_inputs(out)
         with log.open("wb") as stream:
-            process = subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT, env=env)
+            process = run_lease.run(command, stdout=stream, stderr=subprocess.STDOUT, env=env)
         output = log.read_text(errors="replace")
         entry.update(exit=process.returncode, log_path=str(log), log=output[-4000:])
         try:
             status = verdict(args.tool, entry, output, out)
+            if profile_run and status == "pass":
+                entry["profile"] = profile_evidence(out, inputs)
         except (equivalence.Failure, ValueError, OSError) as exc:
             status = "fail" if isinstance(exc, equivalence.Failure) else "incomplete"
             entry["log"] += "\n" + str(exc)

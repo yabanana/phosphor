@@ -262,7 +262,7 @@ class Tickets(unittest.TestCase):
         for status in ("pending", "fail"):
             extra = dict(row["runs"][0], status=status)
             ledger.write_text(json.dumps(dict(row, runs=[extra, *row["runs"]])))
-            self.assertIn("self-test", self.q("audit", status=2)["missing"])
+            self.assertIn("self-test", str(self.q("audit", status=2)["missing"]))
 
     def test_skipped_or_empty_runs_do_not_verify_a_commit(self):
         self.spec["scope"] = ["tools/"]
@@ -288,27 +288,173 @@ class Tickets(unittest.TestCase):
         self.assertEqual(report["metrics"]["reported_limits"], ["28a"])
         self.assertEqual(report["metrics"]["unstructured"], 1)
         self.start(status=2)
-        self.spec["criteria"] = {"rf.case": dict(stage="ready", unit="errors", op="==", threshold=0),
-                                 "RF-1": dict(stage="close", unit="pixels", op="==", threshold=1)}
+        self.spec["criteria"] = {"rf.case": dict(stage="ready", unit="errors", op="==", threshold=0,
+                                                kind="max", cases=["a"], field="errors"),
+                                 "RF-1": dict(stage="close", unit="pixels", op="==", threshold=1,
+                                              kind="pixels", cases=["a"])}
         self.start(status=2)
         self.spec["criteria"]["RF-1"]["threshold"] = 0
         self.start()
         self.change()
         self.checkpoint()
-        log = self.slot / ".git/facts"
-        log.write_text("RF case: 0 errors, 1 for the negative control")
-        facts = dict(commit=self.head, unit="errors", actual=0, control=1, command="check", log=str(log),
-                     sha256=sha256(log.read_bytes()).hexdigest())
-        args = ["ready", "--note", "controlled", "--evidence", ".git/evidence"]
-        for wrong in (dict(actual=1), dict(actual=True), dict(commit=self.base), dict(control=0), dict(unit="bytes")):
-            self.write(".git/evidence", json.dumps({"rf.case": dict(facts, **wrong)}))
+        args = ["measure", "--head", self.head, "--criterion", "rf.case",
+                "--actual", ".git/actual", "--control", ".git/control"]
+        record = dict(commit=self.head, criterion="rf.case", command="check", role="actual", cases={"a": "baseline.json"})
+        self.write(".git/baseline.json", '{"errors":0}')
+        self.write(".git/negative.json", '{"errors":1}')
+        self.write(".git/control", json.dumps(dict(record, role="control", cases={"a": "negative.json"})))
+        for wrong in (dict(actual=0), dict(cases={"a": 0}), dict(commit=self.base), dict(cases={}), dict(role="control")):
+            self.write(".git/actual", json.dumps(dict(record, **wrong)))
             self.q(*args, status=2)
-        self.write(".git/evidence", json.dumps({"rf.case": facts}))
-        self.q(*args)
+        self.write(".git/actual", json.dumps(record))
+        self.assertEqual(self.q(*args)["metrics"]["control"], 1)
+        self.q("ready", "--note", "controlled")
         self.approve()
         self.coordinator()
         self.integrate()
         self.q("close", "--handoff", "missing RF-1", "--residual", "none", cwd=self.coord, status=2)
+
+    def test_external_failure_blocks_previously_reviewed_head(self):
+        self.ready()
+        self.approve()
+        self.coordinator()
+        self.gate(cwd=self.coord)
+        self.write(".git/witness", "first mismatch")
+        args = ["incident", "--head", self.head, "--reason", "counterexample", "--artifact", ".git/witness"]
+        result = self.q(*args, status=1)
+        self.write(".git/witness", "rerun")
+        saved = next(iter(result["incident"]["outputs"]))
+        self.assertEqual(Path(saved).read_text(), "first mismatch")
+        self.gate(cwd=self.coord, status=2)
+        self.assertEqual(self.q("audit", status=2)["stage"], "BLOCKED")
+
+    def test_interruption_can_only_be_recovered_as_incomplete(self):
+        self.start()
+        self.change()
+        self.coordinator()
+        ledger = self.slot / ".git/phosphor-quality/v1/t1.json"
+        row = json.loads(ledger.read_text())
+        row["runs"].append(dict(status="pending", commit=self.head, check="self-test"))
+        ledger.write_text(json.dumps(row))
+        args = ["recover", "--head", self.head, "--reason", "job stopped", "--check", "self-test"]
+        kwargs = dict(cwd=self.coord, env=dict(PHOSPHOR_ROLE="coordinator"))
+        self.q(*args, status=2, **kwargs)
+        args.append("--legacy-confirm-stopped")
+        import fcntl
+        with ledger.with_suffix(".running").open("a") as live:
+            fcntl.flock(live, fcntl.LOCK_EX)
+            self.q(*args, status=2, **kwargs)
+        self.assertEqual(self.q(*args, **kwargs)["runs"][-1]["status"], "incomplete")
+        self.q("checkpoint", "--ack", self.ack, "--witness", "no evidence", status=2)
+
+    def test_infrastructure_retry_does_not_replace_a_failed_run(self):
+        self.spec["scope"] = ["tools/"]
+        self.start()
+        self.write("tools/quality/tests/test_probe.py",
+                   "import os, unittest\nfrom pathlib import Path\n"
+                   "if Path('.git/disk-full').exists():\n"
+                   "    print('OSError: [Errno 28] No space left on device', flush=True)\n"
+                   "    os._exit(1)\n"
+                   "class Probe(unittest.TestCase):\n    def test_ok(self): self.assertTrue(True)\n")
+        self.change()
+        self.coordinator()
+        self.write(".git/disk-full", "fixture")
+        self.q("run", "self-test", "--execute", status=1)
+        (self.slot / ".git/disk-full").unlink()
+        retry = ["recover", "--infrastructure", "--check", "self-test", "--head", self.head,
+                 "--reason", "Restored temporary storage"]
+        self.q(*retry, cwd=self.coord, status=2)
+        self.q(*retry, cwd=self.coord, env=dict(PHOSPHOR_ROLE="coordinator"))
+        self.q("checkpoint", "--ack", self.ack, "--witness", "premature", status=2)
+        report = self.checkpoint()
+        self.assertEqual([attempt["status"] for attempt in report["runs"]], ["fail", "pass"])
+        self.assertEqual(report["infra_retries"][0]["attempt"], report["runs"][0]["attempt"])
+
+    def test_incident_follows_identical_tree_even_after_abandonment(self):
+        self.ready()
+        original = self.head
+        self.write(".git/mismatch", "bad frame")
+        self.q("incident", "--head", original, "--reason", "same code", "--artifact", ".git/mismatch", status=1)
+        self.q("close", "--abandon", "--handoff", "new ticket", "--residual", "bad frame")
+        self.git("checkout", "-qb", "replayed", self.base)
+        self.id = "t2"
+        self.start()
+        self.git("cherry-pick", "-n", original)
+        self.git("commit", "-qm", "identical under a new name")
+        self.head = self.git("rev-parse", "HEAD")
+        self.assertNotEqual(original, self.head)
+        self.assertEqual(self.git("diff", "--stat", original, self.head), "")
+        self.checkpoint()
+        self.assertIn("same tree", self.q("ready", "--note", "try again", status=2)["reason"])
+
+    def test_open_unmeasured_member_cannot_be_hidden_by_fast_forward(self):
+        self.start()
+        self.change()
+        self.coordinator()
+        self.id = "parent"
+        old = self.slot
+        self.slot = self.coord
+        try:
+            (old / ".git" / "contract-wave").write_text(json.dumps(self.spec))
+            rep = self.q("start", "--contract", str(old / ".git" / "contract-wave"))
+            self.ack = rep["brief"]["sha256"]
+            self.git("merge", "--ff-only", self.head)
+            self.change("((1))")
+            self.checkpoint()
+            self.q("ready", "--note", "unmeasured member")
+            self.approve()
+            self.assertIn("missing member t1", self.q("audit", status=2)["missing"])
+        finally:
+            self.slot = old
+
+    def test_driver_or_raw_input_changes_invalidate_preflight(self):
+        self.ready()
+        self.approve()
+        self.coordinator()
+        self.gate(cwd=self.coord)
+        ledger = self.slot / ".git/phosphor-quality/v1/t1.json"
+        row = json.loads(ledger.read_text())
+        row["candidate"]["driver"] = "0" * 40
+        ledger.write_text(json.dumps(row))
+        self.assertIn("Analyzer revision", self.gate(cwd=self.coord, status=2)["reason"])
+        self.assertIn("0" * 40, str(self.q("audit", status=2)["missing"]))
+        row["integrated"] = row["candidate"]["commit"]
+        ledger.write_text(json.dumps(row))
+        missing = str(self.q("audit", status=2)["missing"])
+        self.assertIn(row["candidate"]["driver_digest"], missing)
+        self.assertNotIn("repeat ready", missing)
+
+    def test_inventory_separates_historical_exceptions_from_open_work(self):
+        self.start()
+        folder = self.slot / ".git/phosphor-quality/v1"
+        row = json.loads((folder / "t1.json").read_text())
+        for name, metadata in (("archived", {}), ("exception", {"integrated": self.base})):
+            (folder / (name + ".json")).write_text(json.dumps(dict(row, ticket=name, closed={"accepted": False}, **metadata)))
+        report = self.q("audit", status=2, ticket=False)
+        self.assertEqual(report["summary"], dict(active=1, accepted=0, abandoned=1, integrated_unaccepted=1,
+                                                  evidence_lost=0))
+        self.assertEqual(report["metrics"]["exception"][0], "INTEGRATED_UNACCEPTED")
+
+    def test_device_run_needs_explicit_coordinator(self):
+        for role in ("", "writer", "reviewer", "advisor"):
+            result = self.q("run", "visual", "--execute", env=dict(PHOSPHOR_ROLE=role), ticket=False, status=2)
+            self.assertIn("coordinator required", result["reason"])
+        self.assertFalse((self.slot / ".cache/quality").exists())
+
+    def test_missing_merge_ticket_blocks_preflight(self):
+        self.start()
+        self.change()
+        self.git("checkout", "-qb", "side")
+        self.change("((1))")
+        side = self.head
+        self.git("checkout", "-q", "-")
+        self.git("merge", "-q", "--no-ff", "-m", "unregistered", side)
+        self.head = self.git("rev-parse", "HEAD")
+        self.checkpoint()
+        self.q("ready", "--note", "unattributed side parent")
+        self.approve()
+        self.coordinator()
+        self.assertIn("unattributed merge parent", self.gate(cwd=self.coord, status=2)["reason"])
 
     def test_open_dependency_blocks_integration(self):
         self.start()

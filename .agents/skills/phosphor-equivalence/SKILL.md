@@ -23,6 +23,8 @@ Cerca due situazioni ammesse che la rappresentazione ridotta confonde. Quale inf
 
 ## Scegli la prova minima sufficiente
 
+Congela gli ID prima della prova. Registra separatamente i dati grezzi della candidata e del controllo con [`measure`](../../../runbooks/controlli.md#misure-riproducibili). Per un mutante esigi l’asserzione prevista. Un timeout, un crash o una build fallita rendono la prova incompleta. Alla prima contraddizione conserva l’originale e segnala `incident` anche se la review è già positiva.
+
 Segui [contratti e stato minimo](../../../runbooks/dimostrazioni.md). Per una proprietà universale scrivi la negazione e cerca un testimone con `./phosphor quality prove`. Verifica dominio non vuoto, esito di confutazione e sensibilità a un mutante plausibile. Rendi visibili le ipotesi che il chiamante deve garantire. Una divergenza in un modello va ricondotta al percorso reale.
 
 Per una macchina finita usa `./phosphor quality states --model <modello> --candidate <riduzione>`. Per trasferire la conclusione al prodotto verifica entrambi i versi. Ogni comportamento ammesso deve essere rappresentato e ogni prefisso e suffisso usato per il limite inferiore deve essere realizzabile dal chiamante. Per una proiezione specifica quali osservazioni hai escluso.

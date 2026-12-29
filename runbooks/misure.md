@@ -4,6 +4,8 @@ Scegli la misura che può decidere fra due soluzioni allo stesso problema. Conse
 
 ## Confronto mirato
 
+Conserva una serie per caso e separa riferimento, candidata e controllo negativo. Distingui righe rimosse per ritiro di funzionalità, trasformazioni tabellari e riduzioni a parità di comportamento. Prima di attribuire il guadagno al modulo, ricalcola il totale senza le due modifiche maggiori e includi i costi introdotti sui chiamanti.
+
 Nei [ticket](controlli.md) conserva il primo commit verde nella storia della candidata. Confronta `baseline`, `first.report` e `candidate.report`, inclusi `impacted` e gli aumenti locali. Fissa prima unità e soglia dei costi che contano. Un totale stabile può nascondere la crescita della funzione che il client deve capire.
 
 Per un intervento sostanziale fotografa la base, la prima versione che supera la prova pertinente e il diff finale dopo la review. Identifica ciascuna con SHA e modifiche locali, file nuovi inclusi. Se un punto manca, dichiaralo. Per nuova funzionalità confronta anche la soluzione minima funzionante con quella finale. Per una review di una sola versione riporta il perimetro assoluto.
@@ -19,6 +21,8 @@ Per un intervento sostanziale fotografa la base, la prima versione che supera la
 Usa lo stesso insieme di file sulle revisioni, includendo sorgente, destinazione e chiamanti. Se si allarga il campione ricalcola la base. Distingui codice host, MSL, test, strumenti, file prodotti dai generatori e dati. Confronta la superficie pubblica effettiva e il lavoro di chi usa l’API. Una soglia di uno strumento orienta la lettura. I limiti di accettazione vengono dal contratto della fase.
 
 ## Strumenti sul checkout
+
+In `diff` e `review`, `touched_peaks` mostra per ogni lato un massimo di complessità ciclomatica e uno di cognitiva sui file host aggiunti, modificati o rimossi. Include le funzioni rimaste uguali nei file modificati. Confronta le firme, perché i massimi possono appartenere a funzioni diverse. Dove mancano definizioni il lato è vuoto. `partial` segnala stime da verificare sul sorgente. Anche `checkpoint` e `ready` conservano questi dati nei rispettivi report. Il dato orienta la review senza introdurre soglie né sostituire il confronto dei chiamanti e degli shader.
 
 Usa la [CLI unica](qualita.md) nel worktree autorizzato. Parti da `./phosphor quality inspect --head HEAD`, poi confronta con `./phosphor quality diff --base <sha>` e sul risultato finale con `./phosphor quality review --base <sha>`. Il profilo sintattico riguarda tutte le funzioni del perimetro. I controlli nativi sugli header richiedono le unità che li includono.
 

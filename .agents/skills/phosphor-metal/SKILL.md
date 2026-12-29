@@ -21,6 +21,8 @@ Prima di ridurre uno stato separa l’informazione osservabile dalla replica fis
 
 ## Prova decisiva
 
+Alla prima differenza conserva frame di entrambe le versioni, vista, seme, log, comandi, shader e impronte del binario. Per regressioni di materiali confronta anche l’intera matrice pertinente. La sola lista di identità non esercita tutte le combinazioni. Se emerge un problema difficile formula una domanda circoscritta per il coordinatore. Nessun writer consulta Codex direttamente.
+
 Nel ruolo writer segui la [protezione CPU](../../../runbooks/controlli.md#writer-solo-cpu) e lascia le catture al coordinatore. Per il coordinatore verifica commit eseguito, binario e metallib. Traccia ogni scarto, anche di un pixel. Una ripetizione favorevole lascia da spiegare lo scarto precedente. Se cambia l’ABI porta in review il controllo sostitutivo e il suo caso negativo.
 
 Esegui [`./phosphor quality shaders`](../../../runbooks/qualita.md) se il ruolo lo consente. Verifica quali layout, binding, moduli, funzioni e varianti sono stati riconosciuti. Per un pass nuovo aggiungi una prova del contratto dal primo consumatore. Se cambia la grafia dello shader, ricontrolla la copertura con una mutazione nota. Il coordinatore sceglie fra `run graph`, `run validation`, `run variants` e `run capture` secondo il rischio.

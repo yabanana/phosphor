@@ -21,6 +21,8 @@ Controlla repository, ramo, diff e ID del task se applicabile. Segui [CONTRIBUTI
 
 ## Chiusura della fase
 
+Riconcilia i commit effettivamente inclusi, i ticket confluiti in altri e gli stati `INTEGRATED_UNACCEPTED`, `PENDING`, `BLOCKED` ed `EVIDENCE_LOST`. Conserva gli originali e collega l’eventuale rettifica senza riscrivere il verdetto precedente. Riporta separatamente le decisioni ancora necessarie al proprietario e i controlli inapplicabili con la motivazione.
+
 Rileggi ogni riga del task F o OPT nella [roadmap](../docs/ROADMAP.md), piano, decisioni, criteri di uscita, registro dei residui e rinvii in codice e documenti. Associa a ciascun punto prova, dispositivo, esito e limite. Tieni aperti i punti parziali e i fallimenti intermittenti senza spiegazione. Verifica i gate pertinenti nel risultato integrato, inclusi assenza, fallback e costi. Per una deroga già concordata riporta l’ambito preciso.
 
 Applica [HARDWARE_VALIDATION](../docs/plans/HARDWARE_VALIDATION.md). Per `DEVELOPMENT_ACCEPTED` dichiara il dispositivo realmente verificato. L’override Apple9 sul dispositivo disponibile documenta il percorso esercitato. La certificazione fisica mancante resta `EXTERNAL_VALIDATION_PENDING`. Un difetto sul dispositivo disponibile va risolto o segnalato aperto.

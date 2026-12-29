@@ -4,6 +4,8 @@ Dai al collega che leggerà il codice i dati per rispondere a due domande. Perch
 
 ## Dalla chiamata all’invariante
 
+Per `ready --design` descrivi l’osservatore, i chiamanti e il costo aggregato. Per ogni distinzione persistente mostra due storie raggiungibili, la stessa continuazione e due esiti diversi. Se il dominio è finito lega al contratto `state_model` e spiega la corrispondenza dei simboli con il prodotto. La CLI confronta i modelli delle due revisioni e richiede la minimalità della candidata. Il revisore verifica che il dominio non ometta errori, riuso, rollover o eventi in volo.
+
 Per una regola semplice basta una frase nel punto che la rende comprensibile. Per una scelta critica usa il ticket o l’handoff esistente. Mantieni insieme questi elementi.
 
 - **Contratto.** Chi osserva, quali ingressi ammette, chi garantisce le precondizioni, quali uscite ed effetti si distinguono. Includi rifiuti, errori, ordine, retry e limiti di costo se fanno parte della promessa.
