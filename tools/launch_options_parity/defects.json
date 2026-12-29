@@ -1,0 +1,158 @@
+{
+ "OR-01.1": {
+  "defect": "two rules of the clouds change places",
+  "test": "launch options: each rule between options keeps its text and its place",
+  "failed": 1,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1112,8 +1112,8 @@ std::string brokenRule(const LaunchOptions& o, const GivenOptions& given) {\n     if (o.debugShaderLog && (!o.debugHotReloadPath.empty() || !o.shaderDir.empty()))\n         return \"--debug-shader-log cannot be combined with shader hot reload (--debug-hot-reload, --shader-dir): the \"\n                \"reloader rebuilds the default library\";\n-    if (o.cloudFullRate && !o.clouds) return \"--cloud-full-rate requires --clouds on\";\n     if (o.cloudMarchSteps && !o.clouds) return \"--cloud-march-steps requires --clouds on\";\n+    if (o.cloudFullRate && !o.clouds) return \"--cloud-full-rate requires --clouds on\";\n     if (lighting && o.temporalUpscale)\n         return \"Physical Float32 lighting HDR requires native reconstruction; standard temporal ABI is RGBA16\";\n     if (o.planetCameraHeight && !volumes) return \"Planetary camera control requires F14\";\n"
+ },
+ "OR-01.2": {
+  "defect": "--offscreen is refused before the two captures",
+  "test": "launch options: two captures are refused before --offscreen in every order",
+  "failed": 2,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -901,8 +901,8 @@ std::string applyImplications(LaunchOptions& o, const GivenOptions& given) {\n         return \"Guide/motion/exposure corruption requires --debug-visibility\";\n     if ((o.debugMetalFXWorkerCrash || o.debugMetalFXWorkerDelayMs) && !(o.temporalUpscale && o.isolatedMetalFX))\n         return \"Worker crash control requires isolated temporal upscaling\";\n-    if (!o.captureSequence.empty() && !o.capturePath.empty()) return \"Choose --capture or --capture-sequence, not both\";\n     if (o.offscreen && !o.benchmark()) return \"--offscreen requires --frames\";\n+    if (!o.captureSequence.empty() && !o.capturePath.empty()) return \"Choose --capture or --capture-sequence, not both\";\n     if (!(o.reportPath.empty() && o.reportFramesPath.empty() && o.frameTracePath.empty()) && !o.benchmark())\n         return \"--report, --report-frames and --frame-trace require --frames\";\n     if (o.debugPipelineDelay && o.pipelineSync)\n"
+ },
+ "OR-01.3": {
+  "defect": "one text ends with a full stop",
+  "test": "launch options: each rule between options keeps its text and its place",
+  "failed": 3,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1144,7 +1144,7 @@ std::string brokenRule(const LaunchOptions& o, const GivenOptions& given) {\n     if (signal == CAPTURE_SIGNAL_INDIRECT_DIFFUSE_FILTERED && !(gi && denoised))\n         return \"Filtered indirect capture requires GI and --lighting-denoise custom\";\n     if (signal == CAPTURE_SIGNAL_SPECULAR && !reflections) return \"Specular capture requires --reflections\";\n-    if (signal == CAPTURE_SIGNAL_AO && !ao) return \"AO capture requires --ao\";\n+    if (signal == CAPTURE_SIGNAL_AO && !ao) return \"AO capture requires --ao.\";\n \n     const bool gltfScene = !o.scenePath.empty() && o.scenePath != \"procedural\";\n     const ScenarioFacts scenario = materialScenario(o.materialScene);\n"
+ },
+ "OR-01.4": {
+  "defect": "the rule of the finite overflow is lost",
+  "test": "launch options: each rule between options keeps its text and its place",
+  "failed": 1,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1197,7 +1197,6 @@ std::string brokenRule(const LaunchOptions& o, const GivenOptions& given) {\n     if (!o.exportReference.empty() && !o.benchmark()) return \"Reference export requires --frames\";\n \n     if (lighting && o.debugRtDeform) return \"F9 diagnostic deformation does not publish raster bounds for lighting\";\n-    if (o.debugLightingCorrupt == 7 && !localLights) return \"Finite-overflow control requires --lighting\";\n     if (o.debugLightingCorrupt == SHADOW_CORRUPT_CASTER && !csm)\n         return \"Caster negative control requires --shadows csm\";\n     if ((o.debugLightingCorrupt == 5 || o.debugLightingCorrupt == 6) && o.directLighting != DirectLightingMode::ReSTIR)\n"
+ },
+ "OR-02.1": {
+  "defect": "no rig may toggle",
+  "test": "F16 04: --material-toggle-every is refused for a rig without a toggle target and still accepted for the specular grids",
+  "failed": 4,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1155,7 +1155,7 @@ std::string brokenRule(const LaunchOptions& o, const GivenOptions& given) {\n                \"--scene (the overrides name its materials)\";\n     if (o.transmissionMotion && scenario.family != ScenarioFamily::Transmission)\n         return \"--transmission-motion requires a transmission --material-scenario\";\n-    if (o.materialToggleEvery > 0 && !scenario.toggles && !scenario.specularGrid)\n+    if (o.materialToggleEvery > 0 && !scenario.specularGrid)\n         return \"--material-toggle-every requires a specular grid --material-scenario\";\n     if (!o.materialScene.empty() && !(o.bench == 1 && o.lightingScene.empty()))\n         return \"--material-scenario requires --bench 2 and exclusive scene fixture\";\n"
+ },
+ "OR-02.2": {
+  "defect": "every rig of the transparency bench may toggle",
+  "test": "F16 04: --material-toggle-every is refused for a rig without a toggle target and still accepted for the specular grids",
+  "failed": 4,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1155,7 +1155,7 @@ std::string brokenRule(const LaunchOptions& o, const GivenOptions& given) {\n                \"--scene (the overrides name its materials)\";\n     if (o.transmissionMotion && scenario.family != ScenarioFamily::Transmission)\n         return \"--transmission-motion requires a transmission --material-scenario\";\n-    if (o.materialToggleEvery > 0 && !scenario.toggles && !scenario.specularGrid)\n+    if (o.materialToggleEvery > 0 && scenario.family != ScenarioFamily::Transparency && !scenario.toggles && !scenario.specularGrid)\n         return \"--material-toggle-every requires a specular grid --material-scenario\";\n     if (!o.materialScene.empty() && !(o.bench == 1 && o.lightingScene.empty()))\n         return \"--material-scenario requires --bench 2 and exclusive scene fixture\";\n"
+ },
+ "OR-03.1": {
+  "defect": "the render path is named before --transparency off",
+  "test": "launch options: each rule between options keeps its text and its place",
+  "failed": 2,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -951,8 +951,8 @@ std::string applyImplications(LaunchOptions& o, const GivenOptions& given) {\n // The message of the first broken rule of transparency, particles, decals and their captures, or an empty text.\n std::string brokenTransparencyRule(const LaunchOptions& o, const GivenOptions& given) {\n     // Why the transparency module is absent, or nullptr.\n-    const char* const noModule = !o.transparency ? \" is refused with --transparency off\"\n-                                 : !o.visibility ? \" requires --render-path visibility\"\n+    const char* const noModule = !o.visibility ? \" requires --render-path visibility\"\n+                                 : !o.transparency ? \" is refused with --transparency off\"\n                                                  : nullptr;\n     if (o.transmission == TransmissionTransport::Rt && !o.rtEnabled) return \"--transmission rt requires --rt on\";\n     if (o.transmission == TransmissionTransport::Probes && o.rtEnabled)\n"
+ },
+ "OR-03.2": {
+  "defect": "the lag control without a reset needs nothing",
+  "test": "launch options: each rule between options keeps its text and its place",
+  "failed": 1,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -986,7 +986,7 @@ std::string brokenTransparencyRule(const LaunchOptions& o, const GivenOptions& g\n         if (!o.rtEnabled) need = \"--rt on\";\n         break;\n     case TRANSPARENCY_CORRUPT_LAG:\n-    case TRANSPARENCY_CORRUPT_LAG_NO_RESET: // the previous frame would belong to another view\n+        // the previous frame would belong to another view\n         if (o.temporalViews != 1) need = \"--temporal-views 1 (one lag target serves one view)\";\n         break;\n     case TRANSPARENCY_CORRUPT_REACTIVE_OFF:\n"
+ },
+ "OR-03.3": {
+  "defect": "footprint-lit needs lighting receivers",
+  "test": "launch options: each rule between options keeps its text and its place",
+  "failed": 4,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -994,7 +994,7 @@ std::string brokenTransparencyRule(const LaunchOptions& o, const GivenOptions& g\n         if (!o.temporalUpscale) need = \"--upscaler temporal\";\n         break;\n     case TRANSPARENCY_CORRUPT_FOOTPRINT_LIT: // under lighting receivers the fragments already take the explicit form\n-        if (opaqueLightingReceivers(o))\n+        if (!opaqueLightingReceivers(o))\n             need = \"legacy lighting (no shadows, GI, reflections, AO, lighting denoiser, atmosphere, fog or clouds; \"\n                    \"--lighting legacy)\";\n         break;\n"
+ },
+ "OR-03.4": {
+  "defect": "the transparency rules run before the rules of the geometry path",
+  "test": "launch options: each rule between options keeps its text and its place",
+  "failed": 1,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1249,6 +1249,8 @@ std::string brokenRule(const LaunchOptions& o, const GivenOptions& given) {\n         return \"--debug-rt-corrupt requires --debug-rt N with N > 0\";\n     if (o.rtEnabled && (o.graphScenario || exitsEarly))\n         return \"--rt on is unavailable with --graph-scenario, --memory-stress or --transient-test\";\n+    if (std::string broken = brokenTransparencyRule(o, given); !broken.empty()) return broken;\n+\n     const bool mesh = o.geometryPath == GeometryPath::Mesh;\n     if (mesh && o.gpuDriven != GpuDrivenMode::On)\n         return \"--geometry-path mesh needs --gpu-driven on (meshlet candidates come from the GPU instance cull)\";\n@@ -1258,8 +1260,6 @@ std::string brokenRule(const LaunchOptions& o, const GivenOptions& given) {\n                   (o.debugView != MeshletDebugView::None && o.debugView != MeshletDebugView::RT)))\n         return \"--debug-meshlets / --debug-meshlets-corrupt / --debug-view need --geometry-path mesh\";\n \n-    if (std::string broken = brokenTransparencyRule(o, given); !broken.empty()) return broken;\n-\n     if (signal >= CAPTURE_SIGNAL_GUIDE_ALBEDO && signal <= CAPTURE_SIGNAL_GUIDE_EMISSION &&\n         !needsDirectLightingPasses(o))\n         return \"Guide capture requires the direct-lighting module (--lighting clustered|brute|restir, --gi, \"\n"
+ },
+ "OR-03.5": {
+  "defect": "the reseed control of the particles is accepted without particles",
+  "test": "F16 35b R6: the launcher",
+  "failed": 2,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1031,7 +1031,6 @@ std::string brokenTransparencyRule(const LaunchOptions& o, const GivenOptions& g\n         if (!o.debugParticles) return \"--debug-particles-corrupt order|seed|drop requires --debug-particles N\";\n         break;\n     case PARTICLE_CORRUPT_SKIP_GROUP:\n-    case PARTICLE_CORRUPT_RESEED:\n         if (!o.particles) return \"--debug-particles-corrupt skip-group|reseed is refused with --particles off\";\n         if (!o.transparency) return \"--debug-particles-corrupt skip-group|reseed is refused with --transparency off\";\n         break;\n"
+ },
+ "OR-04.1": {
+  "defect": "the archive is switched off only for an accepted line",
+  "test": "launch options: a refusal keeps the implications that come before its rule",
+  "failed": 1,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -922,7 +922,6 @@ std::string applyImplications(LaunchOptions& o, const GivenOptions& given) {\n     const bool indexedRequested = isGiven(given, \"--geometry-path\") && o.geometryPath == GeometryPath::Indexed;\n     const char* const forPost = postUser(o, given);\n     o.post = forPost != nullptr;\n-    o.noPipelineArchive |= o.debugShaderLog;\n     o.gpuCapture |= o.gpuCaptureFrame.has_value() || o.gpuCaptureOverMs > 0;\n     const char* const unbinned = o.tileResolve ? \"--tile-resolve\" : o.adaptiveShading ? \"--adaptive-shading\" : nullptr;\n     // The option that needs the visibility path, or nullptr.\n@@ -1330,7 +1329,10 @@ bool parseLaunchOptions(int argc, const char* const* argv, LaunchOptions& out, s\n     }\n     std::string broken = applyImplications(out, given);\n     if (broken.empty()) broken = brokenRule(out, given);\n-    if (broken.empty()) return true;\n+    if (broken.empty()) {\n+        out.noPipelineArchive |= out.debugShaderLog;\n+        return true;\n+    }\n     error = std::move(broken);\n     return false;\n }\n"
+ },
+ "OR-04.2": {
+  "defect": "the visibility path is on before --render-path forward is refused",
+  "test": "launch options: a refusal keeps the implications that come before its rule",
+  "failed": 1,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -927,9 +927,9 @@ std::string applyImplications(LaunchOptions& o, const GivenOptions& given) {\n     const char* const unbinned = o.tileResolve ? \"--tile-resolve\" : o.adaptiveShading ? \"--adaptive-shading\" : nullptr;\n     // The option that needs the visibility path, or nullptr.\n     const char* const user = unbinned ? unbinned : o.debugVisibility ? \"--debug-visibility\" : forPost;\n+    o.visibility |= user != nullptr;\n     if (user && forwardRequested)\n         return std::string(\"--render-path forward cannot be combined with \") + user + \": it needs the visibility path\";\n-    o.visibility |= user != nullptr;\n     if (o.visibility && indexedRequested)\n         return std::string(\"--geometry-path indexed cannot be combined with \") +\n                (user ? user : \"--render-path visibility\") + \": the visibility path needs --geometry-path mesh\";\n"
+ },
+ "OR-04.3": {
+  "defect": "--geometry-path indexed is overridden in silence",
+  "test": "launch options: each rule between options keeps its text and its place",
+  "failed": 2,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -919,7 +919,7 @@ std::string applyImplications(LaunchOptions& o, const GivenOptions& given) {\n \n     // Read before the implications: a path that was asked for is refused, never overridden.\n     const bool forwardRequested = isGiven(given, \"--render-path\") && !o.visibility;\n-    const bool indexedRequested = isGiven(given, \"--geometry-path\") && o.geometryPath == GeometryPath::Indexed;\n+    const bool indexedRequested = false;\n     const char* const forPost = postUser(o, given);\n     o.post = forPost != nullptr;\n     o.noPipelineArchive |= o.debugShaderLog;\n"
+ },
+ "OR-04.4": {
+  "defect": "--gpu-capture-over alone inserts no capture layer",
+  "test": "launch options: F4 observability switches",
+  "failed": 2,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -923,7 +923,7 @@ std::string applyImplications(LaunchOptions& o, const GivenOptions& given) {\n     const char* const forPost = postUser(o, given);\n     o.post = forPost != nullptr;\n     o.noPipelineArchive |= o.debugShaderLog;\n-    o.gpuCapture |= o.gpuCaptureFrame.has_value() || o.gpuCaptureOverMs > 0;\n+    o.gpuCapture |= o.gpuCaptureFrame.has_value();\n     const char* const unbinned = o.tileResolve ? \"--tile-resolve\" : o.adaptiveShading ? \"--adaptive-shading\" : nullptr;\n     // The option that needs the visibility path, or nullptr.\n     const char* const user = unbinned ? unbinned : o.debugVisibility ? \"--debug-visibility\" : forPost;\n"
+ },
+ "OR-05.1": {
+  "defect": "an accepted line clears the error text",
+  "test": "launch options: an accepted line leaves the error text alone",
+  "failed": 1,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1330,9 +1330,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, LaunchOptions& out, s\n     }\n     std::string broken = applyImplications(out, given);\n     if (broken.empty()) broken = brokenRule(out, given);\n-    if (broken.empty()) return true;\n     error = std::move(broken);\n-    return false;\n+    return error.empty();\n }\n \n } // namespace phosphor\n"
+ },
+ "OR-05.2": {
+  "defect": "the later rules run after a refusal of the first ones",
+  "test": "the first option written that needs the post chain is the one a refusal names",
+  "failed": 3,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1329,7 +1329,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, LaunchOptions& out, s\n         given.push_back(option);\n     }\n     std::string broken = applyImplications(out, given);\n-    if (broken.empty()) broken = brokenRule(out, given);\n+    if (std::string later = brokenRule(out, given); !later.empty()) broken = std::move(later);\n     if (broken.empty()) return true;\n     error = std::move(broken);\n     return false;\n"
+ },
+ "OR-06.1": {
+  "defect": "--transient-test does not count as a run that ends before the first frame",
+  "test": "launch options: each rule between options keeps its text and its place",
+  "failed": 3,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1061,7 +1061,7 @@ std::string brokenTransparencyRule(const LaunchOptions& o, const GivenOptions& g\n // The message of the first rule that the options break once the implications are applied, or an empty text.  The order\n // decides which of several broken rules is reported.\n std::string brokenRule(const LaunchOptions& o, const GivenOptions& given) {\n-    const bool exitsEarly = o.memoryStress > 0 || o.transientTest; // before the first frame\n+    const bool exitsEarly = o.memoryStress > 0; // before the first frame\n     const bool lighting = opaqueLightingReceivers(o);\n     if (lighting && (!o.visibility || o.tileResolve || o.adaptiveShading || exitsEarly))\n         return \"F10-F12 lighting requires --render-path visibility with generic/binned resolve and a scene\";\n"
+ },
+ "OR-06.2": {
+  "defect": "clouds are no volume",
+  "test": "F14.2/F14.3 validation controls keep product defaults",
+  "failed": 2,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1067,7 +1067,7 @@ std::string brokenRule(const LaunchOptions& o, const GivenOptions& given) {\n         return \"F10-F12 lighting requires --render-path visibility with generic/binned resolve and a scene\";\n \n     // Atmosphere, fog and clouds: what the messages call F14.\n-    const bool volumes = o.atmosphere || o.fog || o.clouds;\n+    const bool volumes = o.atmosphere || o.fog;\n     const bool volumeOracle = !o.volumeOracle.empty();\n     const bool reconstructedClouds = o.clouds && !o.cloudFullRate;\n     if ((volumeOracle || o.debugVolumeCorrupt) && !(volumes && o.debugLighting))\n"
+ },
+ "OR-06.3": {
+  "defect": "the run ends without its warm-up",
+  "test": "F9 proxy transitions require measured proxies checks and enough total frames",
+  "failed": 3,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1190,7 +1190,7 @@ std::string brokenRule(const LaunchOptions& o, const GivenOptions& given) {\n     if (signal == CAPTURE_SIGNAL_SHADOW && !shadows) return \"Shadow linear signal requires --shadows csm|rt\";\n     if ((signal == CAPTURE_SIGNAL_SHADOW_POSITION || signal == CAPTURE_SIGNAL_SHADOW_NORMAL) && !lighting)\n         return \"Receiver guide capture requires a lighting producer\";\n-    const u64 runFrames = u64(o.warmup) + o.frames;\n+    const u64 runFrames = o.frames;\n     if ((!o.exportReference.empty() && o.exportReferenceFrame >= runFrames) ||\n         (!o.captureLinear.empty() && o.captureLinearFrame >= runFrames))\n         return \"Capture/export frame is outside the requested run\";\n"
+ },
+ "OR-06.4": {
+  "defect": "512 rays of the GI are refused",
+  "test": "launch options: the limits of the lighting preset are accepted and the next values refused",
+  "failed": 1,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1205,7 +1205,7 @@ std::string brokenRule(const LaunchOptions& o, const GivenOptions& given) {\n     if (o.contactShadows && !shadows) return \"Contact shadows require an enabled shadow signal\";\n     const auto outside = [](u32 value, u32 min, u32 max) { return value < min || value > max; };\n     if (outside(o.shadowMapResolution, 128, 8192) || !std::has_single_bit(o.shadowMapResolution) ||\n-        outside(o.lightingCandidates, 1, 8) || o.lightingSpatialSamples > 4 || outside(o.giRays, 8, 512))\n+        outside(o.lightingCandidates, 1, 8) || o.lightingSpatialSamples > 4 || outside(o.giRays, 8, 511))\n         return \"Lighting preset exceeds bounded map/candidate/spatial/ray limits\";\n     if (gi && !localLights) return \"GI requires --lighting clustered, brute or restir for emissive direct transport\";\n     if (o.gi == GiMode::ReSTIR && (o.forceApple9 || o.reducedLighting))\n"
+ },
+ "OR-06.5": {
+  "defect": "a linear sequence is no linear capture",
+  "test": "F14.2/F14.3 validation controls keep product defaults",
+  "failed": 2,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1099,7 +1099,7 @@ std::string brokenRule(const LaunchOptions& o, const GivenOptions& given) {\n         return \"--camera-aim-sun requires --atmosphere on and excludes --camera-pitch\";\n \n     const u32 signal = o.captureLinearSignal;\n-    const bool linearCapture = !o.captureLinear.empty() || !o.captureLinearSequence.empty();\n+    const bool linearCapture = !o.captureLinear.empty();\n     const bool reflections = o.reflections != ReflectionMode::Off, ao = o.ao != AoMode::Off, gi = o.gi != GiMode::Off;\n     const bool denoised = o.lightingDenoise == LightingDenoiseMode::Custom;\n     const bool localLights = o.directLighting != DirectLightingMode::Legacy;\n"
+ },
+ "OR-06.6": {
+  "defect": "the procedural scene counts as a glTF scene",
+  "test": "F15 launch option --material-overrides needs the scene viewer and a glTF scene",
+  "failed": 2,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1146,7 +1146,7 @@ std::string brokenRule(const LaunchOptions& o, const GivenOptions& given) {\n     if (signal == CAPTURE_SIGNAL_SPECULAR && !reflections) return \"Specular capture requires --reflections\";\n     if (signal == CAPTURE_SIGNAL_AO && !ao) return \"AO capture requires --ao\";\n \n-    const bool gltfScene = !o.scenePath.empty() && o.scenePath != \"procedural\";\n+    const bool gltfScene = !o.scenePath.empty();\n     const ScenarioFacts scenario = materialScenario(o.materialScene);\n     if (o.corpusRig && !(o.bench == 3 && gltfScene)) return \"--corpus-rig requires --bench 4 and a glTF --scene\";\n     if (!o.materialOverridesPath.empty() &&\n"
+ },
+ "OR-06.7": {
+  "defect": "a proxy transition needs 25 frames",
+  "test": "F9 proxy transitions require measured proxies checks and enough total frames",
+  "failed": 1,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1240,7 +1240,7 @@ std::string brokenRule(const LaunchOptions& o, const GivenOptions& given) {\n             return \"--debug-rt-proxy-transition requires --rt-proxy manifest and --debug-rt N > 0, without \"\n                    \"switch/deform/corrupt\";\n         // It happens after eight rendered frames.  An interactive run is long enough.\n-        if (o.benchmark() && runFrames < 24)\n+        if (o.benchmark() && runFrames <= 24)\n             return \"--debug-rt-proxy-transition needs at least 24 total frames including warmup\";\n     }\n     if (o.debugRtDeform && !(o.debugRt && o.debugView == MeshletDebugView::RT && !o.rtProxyManifest))\n"
+ },
+ "OR-06.8": {
+  "defect": "a probe that is captured does not count as a probe",
+  "test": "F13.5 no-parallax negative needs an actual probe",
+  "failed": 2,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -1120,7 +1120,7 @@ std::string brokenRule(const LaunchOptions& o, const GivenOptions& given) {\n     if ((o.atmoScatteringScale != 1 || o.atmoOzoneScale != 1 || o.atmoMieG > -2 || o.atmoGroundAlbedo >= 0) &&\n         !o.atmosphere)\n         return \"Atmosphere parameter controls require --atmosphere on\";\n-    const bool probe = !o.reflectionProbePath.empty() || o.reflectionCaptureProbe;\n+    const bool probe = !o.reflectionProbePath.empty();\n     if ((o.reflections == ReflectionMode::RT || o.ao == AoMode::RTAO) && !o.rtEnabled)\n         return \"RT reflections/AO/probe capture require --rt on\";\n     if (probe && !reflections) return \"Probe controls require --reflections\";\n"
+ },
+ "OR-06.9": {
+  "defect": "a resolution script does not count as a changing resolution",
+  "test": "launch options: each rule between options keeps its text and its place",
+  "failed": 1,
+  "patch": "--- a/src/options/launch_options.cpp\n+++ b/src/options/launch_options.cpp\n@@ -910,7 +910,7 @@ std::string applyImplications(LaunchOptions& o, const GivenOptions& given) {\n                \"when it returns)\";\n     if (o.debugPipelineDelayUnion && !o.debugPipelineDelay)\n         return \"--debug-pipeline-delay-scope union needs --debug-pipeline-delay N\";\n-    const bool resolutionChanges = o.dynamicResolution || o.resolutionScript;\n+    const bool resolutionChanges = o.dynamicResolution;\n     if (o.referenceScale > 1 && (o.temporalUpscale || resolutionChanges))\n         return \"Supersampled reference requires fixed native reconstruction\";\n     if (o.settledReference > 1 &&\n"
+ }
+}
