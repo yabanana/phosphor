@@ -2370,3 +2370,55 @@ TEST_CASE("scene store: steady frames with extended materials make no extension 
     CHECK_FALSE(w.store.stats().fullExtensions);
     CHECK_FALSE(w.store.materialsChanged());
 }
+
+TEST_CASE("Store: the upload after a lost sync carries the extension records") {
+    World w;
+    std::vector<EntityID> extended;
+    for (u32 i = 0; i < 10; ++i) {
+        extended.push_back(w.add(0, glm::vec3(float(i), 0, 0), glm::vec3(1.0f), 0, true));
+        w.ecs.getComponent<MaterialComponent>(extended[i]).extension = specularExt(1.33f, 0.5f);
+    }
+    w.frame();
+    ExtSim gpu;
+    REQUIRE(gpu.apply(w.store));
+
+    w.ecs.getComponent<MaterialComponent>(extended[3]).extension = specularExt(1.33f, 0.9f);
+    w.frame();
+    CHECK(w.store.stats().extensionRecords == 1);
+    CHECK(w.store.stats().materialRecords == 0);
+    CHECK(w.store.stats().hasGpuWork());
+
+    w.store.requestFullUpload();
+    w.frame();
+    CHECK(w.store.stats().forcedFull);
+    CHECK(w.store.stats().fullExtensions);
+    CHECK(gpu.apply(w.store));
+
+    w.frame();
+    CHECK_FALSE(w.store.stats().forcedFull);
+    CHECK_FALSE(w.store.stats().fullExtensions);
+    CHECK_FALSE(w.store.stats().hasGpuWork());
+    CHECK(gpu.apply(w.store));
+}
+
+TEST_CASE("Store: the upload after a lost sync moves the children again") {
+    World w;
+    w.padMaterials(20);
+    const EntityID root = w.add(0, glm::vec3(1, 0, 0));
+    const EntityID child = w.child(root, 1, glm::vec3(0, 2, 0));
+    w.child(child, 2, glm::vec3(0, 0, 3));
+    w.frame();
+    Sim gpu;
+    REQUIRE(gpu.step(w.store, w.ecs, w.all).worldOk);
+
+    w.move(root, glm::vec3(5, 0, 0));
+    w.frame();
+
+    w.store.requestFullUpload();
+    w.frame();
+    REQUIRE(w.store.dirtyRoots().size() == 1);
+    CHECK(w.store.dirtyRoots()[0] == w.store.slotOf(root));
+    const Sim::Result r = gpu.step(w.store, w.ecs, w.all);
+    CHECK(r.bytesOk);
+    CHECK(r.worldOk);
+}
