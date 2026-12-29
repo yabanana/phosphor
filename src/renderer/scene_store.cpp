@@ -1557,14 +1557,14 @@ struct SceneStore::Impl {
             if (i >= libRegion_) {
                 if (slotOwner.empty()) slotOwners(slotOwner);
                 h.owner       = slotOwner[i];
-                h.incarnation = h.owner != NONE ? ecs_->incarnation(h.owner) : 0u;
+                h.incarnation = h.owner != NONE ? instances_[ent_[h.owner].slot].generation : 0u;
             }
             heldStart_.push_back(h);
         }
         for (const u32 e : heldEntities_) {
             HeldStart h;
             h.index       = e;
-            h.incarnation = ecs_->incarnation(e);
+            h.incarnation = ent_[e].heldIncarnation;
             h.flags       = ent_[e].heldFlags & ROUTE_FORM_BITS;
             h.target      = ent_[e].heldTarget;
             h.targetFlags = landsOn(ent_[e]).flags & ROUTE_FORM_BITS;
@@ -1578,7 +1578,7 @@ struct SceneStore::Impl {
         for (const HeldStart& h : heldStart_) {
             if (h.entity) {
                 const u32 e = h.index;
-                if (e >= ent_.size() || ecs_->incarnation(e) == 0u || ecs_->incarnation(e) != h.incarnation || !mi_->has(e)) continue;
+                if (e >= ent_.size() || ecs_->incarnation(e) != h.incarnation || !mi_->has(e)) continue;
                 const Ent& en = ent_[e];
                 if (en.routeHeld || en.slot == NONE || !(instances_[en.slot].flags & INSTANCE_FLAG_VALID)) continue;
                 const u32 m = instances_[en.slot].materialIndex;
@@ -1590,7 +1590,7 @@ struct SceneStore::Impl {
             } else {
                 u32 i = h.index;
                 if (h.owner != NONE || i >= libRegion_) {
-                    if (h.owner == NONE || h.owner >= ent_.size() || ecs_->incarnation(h.owner) != h.incarnation || h.incarnation == 0u) continue;
+                    if (h.owner == NONE || h.owner >= ent_.size() || ecs_->incarnation(h.owner) != h.incarnation) continue;
                     if (ent_[h.owner].matSlot == NONE) continue;
                     // Second re-review, INFO: the owner's slot NOW -- a run-time rebuild reassigns the own slots (and a library of another
                     // size moves them), so the index the sync started with may name another slot.

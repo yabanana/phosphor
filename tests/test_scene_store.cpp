@@ -2457,3 +2457,36 @@ TEST_CASE("Store: a recycled id does not wait for the hold of a dead entity") {
     CHECK(w.store.slotOf(e) != NONE);
     CHECK(w.store.heldPlacementCount() == 0u);
 }
+
+TEST_CASE("Store: the hold of a dead entity is not an apply") {
+    enum class Hold { NewPlacement, MovedPlacement, OwnEdit };
+    for (const Hold hold : {Hold::NewPlacement, Hold::MovedPlacement, Hold::OwnEdit})
+        for (const bool recycled : {false, true}) {
+            CAPTURE(int(hold));
+            CAPTURE(recycled);
+            World w;
+            w.add(0);
+            w.store.setBlendGate(false);
+
+            const EntityID waits = w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, hold == Hold::OwnEdit);
+            if (hold == Hold::NewPlacement) w.ecs.getComponent<MeshInstanceComponent>(waits).setVisible(false);
+            w.frame();
+
+            if (hold == Hold::OwnEdit) w.ecs.getComponent<MaterialComponent>(waits) = blendedMaterial(true);
+            else w.ecs.addComponent(waits, blendedMaterial(true));
+            w.ecs.getComponent<MeshInstanceComponent>(waits).setVisible(true);
+            w.frame();
+            REQUIRE(w.store.heldEditCount() == 1u);
+            REQUIRE(w.store.placementHeld(waits) == (hold != Hold::OwnEdit));
+
+            if (recycled) {
+                w.ecs.destroyEntity(waits);
+                REQUIRE(addOwnBlended(w, true) == waits);
+            }
+            w.store.setBlendGate(true);
+            w.frame();
+            CHECK(w.store.heldEditCount() == 0u);
+            CHECK(w.store.slotOf(waits) != NONE);
+            CHECK(w.store.heldAppliedCount() == (recycled ? 0u : 1u));
+        }
+}
