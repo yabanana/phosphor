@@ -53,14 +53,6 @@ u32 probeType(RtProbe p) {
     default: return RT_PROBE_PRIMARY;
     }
 }
-const char* probeName(u32 p) {
-    switch (p) {
-    case RT_PROBE_SHADOW: return "shadow";
-    case RT_PROBE_AO: return "ao";
-    case RT_PROBE_DIFFUSE: return "diffuse";
-    default: return "primary";
-    }
-}
 } // namespace
 
 struct AccelerationStructures::Impl {
@@ -72,7 +64,7 @@ struct AccelerationStructures::Impl {
         MTL::Buffer *primaryRays = nullptr, *primaryHits = nullptr, *rays = nullptr, *hits = nullptr;
         MTL::Buffer *instanceReadback = nullptr, *materialReadback = nullptr, *querySizes = nullptr;
         std::vector<std::pair<u32, u64>> queried;
-        RtTlasAction action = RtTlasAction::None;
+        RtTlasAction action = RtTlasAction::Build;
         MTL::AccelerationStructure* tlas = nullptr;
         MTL4::InstanceAccelerationStructureDescriptor* descriptor = nullptr;
         MTL::AccelerationStructureSizes sizes{};
@@ -80,9 +72,9 @@ struct AccelerationStructures::Impl {
         MTL::ComputePipelineState* iftPipeline = nullptr; // Borrowed from PipelineCache.
         std::array<MTL4::ArgumentTable*, TableCount> tables{};
         u32 capacity = 0, rayCapacity = 0, instanceReadbackCapacity = 0, materialReadbackCapacity = 0;
-        u32 raysUsed = 0, instancesUsed = 0, materialsUsed = 0, width = 0, height = 0, type = RT_PROBE_PRIMARY;
+        u32 raysUsed = 0, instancesUsed = 0, materialsUsed = 0;
         u64 frame = 0, geometryRevision = 0;
-        bool recorded = false, accounted = false, check = false, secondary = false, trace = false;
+        bool recorded = false, accounted = false;
         std::shared_ptr<const std::vector<GPUVertex>> geometrySnapshot;
     };
     struct Blas {
@@ -91,7 +83,8 @@ struct AccelerationStructures::Impl {
         u32 vertexCount = 0;
     };
     struct Maintenance {
-        RtWork work;
+        u32 mesh = 0;
+        RtWorkKind kind = RtWorkKind::None;
         MTL::AccelerationStructure *source = nullptr, *destination = nullptr;
         u64 scratchOffset = 0, scratchBytes = 0;
     };
@@ -100,7 +93,16 @@ struct AccelerationStructures::Impl {
     MetalContext& context;
     PipelineCache& pipelines;
     SceneRenderer& renderer;
-    LaunchOptions options;
+    const LaunchOptions options;
+    const bool debugView = options.debugView == MeshletDebugView::RT;
+    // The value is the cadence of the CPU check: the GPU snapshots are taken in every frame.
+    const bool diagnostic = options.debugRt > 0;
+    // A debug view, probe or check: the product only builds the structures.
+    const bool wantTrace = debugView || diagnostic || options.rtProbe != RtProbe::None;
+    const u32 selectedProbe = probeType(options.rtProbe);
+    const bool secondary = selectedProbe != RT_PROBE_PRIMARY;
+    // A check alone needs a sample of the image, not every pixel.
+    const bool sampled = diagnostic && !debugView && options.rtProbe == RtProbe::None && !options.visibility;
     MetalTextureManager* textures = nullptr;
     RtScene ledger{METAL_FRAMES_IN_FLIGHT};
     RtProxyGeometry proxy;
@@ -108,19 +110,15 @@ struct AccelerationStructures::Impl {
     std::vector<GPURtMesh> meshTable;
     std::vector<Blas> blases;
     std::unordered_map<u64, MTL::AccelerationStructure*> resources;
-    std::vector<RtWork> work;
-    std::vector<RtRetiredBlas> retired;
     std::vector<Maintenance> maintenance;
     std::vector<VertexUpdate> vertexUpdates, pendingVertexUpdates;
     std::array<FrameSet, METAL_FRAMES_IN_FLIGHT> frames{};
     MTL::Buffer *indexBuffer = nullptr, *maintenanceScratch = nullptr;
     UploadRing::Slice vertexUpload;
     u64 graphVersion = 1, geometryVersion = 1, compactEligibleFrame = 0;
-    u64 maintenanceScratchCapacity = 0, sourceBlasBytes = 0;
+    u64 maintenanceScratchCapacity = 0;
     FrameParams frame{};
-    u32 slots = 0, materialCount = 0, rayCount = 0, selectedProbe = RT_PROBE_PRIMARY;
-    bool enabled = false, trace = false, secondary = false, diagnostic = false;
-    bool debugView = false, sampled = false;
+    bool enabled = false;
     u64 lastGraphSignature = ~u64{0};
     RtReport stats{};
 
@@ -138,19 +136,20 @@ struct AccelerationStructures::Impl {
 
     Impl(MetalContext& c, PipelineCache& p, SceneRenderer& r, const LaunchOptions& o)
         : context(c), pipelines(p), renderer(r), options(o) {
-        debugView = o.debugView == MeshletDebugView::RT;
         stats.present = o.rtEnabled;
         stats.enabled = o.rtEnabled;
         if (!o.rtEnabled) return;
         clearPipeline = p.request(kernelDesc("rt_clear_counters"));
         instancePipeline = p.request(kernelDesc("rt_write_instances"));
-        generatePrimary = p.request(kernelDesc("rt_generate_primary"));
-        generateSecondary = p.request(kernelDesc("rt_generate_secondary"));
-        auto traceDesc = kernelDesc("rt_trace_rays");
-        traceDesc.linkedFunctions = {"rt_alpha_generic"};
-        tracePipeline = p.request(traceDesc);
-        debugPipeline = p.request(kernelDesc("rt_debug_view"));
-        for (auto format : {rg::Format::BGRA8Srgb, rg::Format::RGBA16Float}) requestPresent(format);
+        if (wantTrace) {
+            generatePrimary = p.request(kernelDesc("rt_generate_primary"));
+            generateSecondary = p.request(kernelDesc("rt_generate_secondary"));
+            auto traceDesc = kernelDesc("rt_trace_rays");
+            traceDesc.linkedFunctions = {"rt_alpha_generic"};
+            tracePipeline = p.request(traceDesc);
+            debugPipeline = p.request(kernelDesc("rt_debug_view"));
+            for (auto format : {rg::Format::BGRA8Srgb, rg::Format::RGBA16Float}) requestPresent(format);
+        }
         for (auto& f : frames) {
             for (auto*& table : f.tables) {
                 auto* d = MTL4::ArgumentTableDescriptor::alloc()->init();
@@ -201,15 +200,14 @@ struct AccelerationStructures::Impl {
         for (auto& [id, as] : resources) context.memory().release(as, kCategory);
         resources.clear();
         for (auto& b : blases) if (b.descriptor) b.descriptor->release();
-        blases.clear(); meshTable.clear(); work.clear(); retired.clear(); maintenance.clear(); vertexUpdates.clear(); pendingVertexUpdates.clear();
+        blases.clear(); meshTable.clear(); maintenance.clear(); vertexUpdates.clear(); pendingVertexUpdates.clear();
         release(indexBuffer);
         release(maintenanceScratch);
         maintenanceScratchCapacity = 0;
         ledger = RtScene{METAL_FRAMES_IN_FLIGHT};
         proxy = {};
         cpuVertices = std::make_shared<std::vector<GPUVertex>>();
-        enabled = trace = secondary = diagnostic = false;
-        sourceBlasBytes = 0;
+        enabled = false;
         textures = nullptr;
         ++graphVersion;
         ++geometryVersion;
@@ -307,17 +305,15 @@ struct AccelerationStructures::Impl {
             if (!as) throw std::runtime_error("RT BLAS allocation failed");
             const u64 id = resourceID(as);
             resources.emplace(id, as);
-            ledger.request(m, 1, 1);
-            ledger.markBuilt(m, id, b.sizes.accelerationStructureSize, context.frameIndex());
+            ledger.add(id, b.sizes.accelerationStructureSize);
             ++stats.blasBuilds;
             table.blasLo = static_cast<u32>(id);
             table.blasHi = static_cast<u32>(id >> 32);
             scratchOffsets[m] = alignUp(scratchBytes, 256);
             scratchBytes = scratchOffsets[m] + std::max<u64>(b.sizes.buildScratchBufferSize, 16);
-            sourceBlasBytes += b.sizes.accelerationStructureSize;
+            stats.uncompactedBytes += b.sizes.accelerationStructureSize;
             ++stats.blasCount;
         }
-        if (resources.empty()) return;
         auto* scratch = buffer(scratchBytes, false, "RT initial disjoint BLAS scratch");
         auto* compactSizes = buffer(blases.size() * sizeof(u64), true, "RT compacted sizes (64 bit)");
         std::memset(compactSizes->contents(), 0, compactSizes->length());
@@ -325,7 +321,6 @@ struct AccelerationStructures::Impl {
         context.submitAndWait([&](auto* e) {
             for (u32 m = 0; m < blases.size(); ++m) {
                 const auto& b = blases[m];
-                if (!b.descriptor) continue;
                 e->buildAccelerationStructure(resources.at(ledger.mesh(m).resourceID), b.descriptor,
                     range(scratch, scratchOffsets[m], std::max<u64>(b.sizes.buildScratchBufferSize, 16)));
             }
@@ -334,32 +329,24 @@ struct AccelerationStructures::Impl {
         // compact-size queries; no CPU wall time is labelled as GPU work.
         context.submitAndWait([&](auto* e) {
             for (u32 m = 0; m < blases.size(); ++m)
-                if (blases[m].descriptor)
-                    e->writeCompactedAccelerationStructureSize(resources.at(ledger.mesh(m).resourceID),
-                                                               range(compactSizes, u64(m) * sizeof(u64), sizeof(u64)));
+                e->writeCompactedAccelerationStructureSize(resources.at(ledger.mesh(m).resourceID),
+                                                           range(compactSizes, u64(m) * sizeof(u64), sizeof(u64)));
         });
         const double wallMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         LOG_INFO("RT BLAS load: %u structures, GPU build %.3f ms, CPU build+query wall %.3f ms", stats.blasCount,
                  static_cast<double>(stats.blasBuildMs), wallMs);
         const auto* sizes = static_cast<const u64*>(compactSizes->contents());
-        for (u32 m = 0; m < blases.size(); ++m) {
-            if (!blases[m].descriptor) continue;
-            const auto bytes = sizes[m];
-            if (!bytes || bytes > ledger.mesh(m).bytes)
-                throw std::runtime_error("Invalid 64-bit compacted BLAS size");
-            ledger.queueCompaction(m, bytes, ledger.mesh(m).version);
-        }
+        for (u32 m = 0; m < blases.size(); ++m)
+            ledger.queueCompaction(m, sizes[m], ledger.mesh(m).version);
         context.memory().release(scratch, kCategory);
         context.memory().release(compactSizes, kCategory);
         compactEligibleFrame = context.frameIndex() + 1;
-        enabled = true;
         stats.alphaStrategy = "generic-ift";
         stats.effectiveFamily = context.effectiveFamilyName();
         stats.proxyMode = proxy.manifestApplied ? "manifest" : "off";
-        stats.probe = rtProbeName(options.rtProbe);
+        stats.probe = rtProbeName(wantTrace && !secondary ? RtProbe::Primary : options.rtProbe);
         stats.fullTriangles = proxy.fullTriangles;
         stats.proxyTriangles = proxy.proxyTriangles;
-        stats.uncompactedBytes = sourceBlasBytes;
         stats.blasScratchBytes = scratchBytes;
         for (const auto& selection : proxy.selections)
             if (selection.level != RtProxyLevel::Full) ++stats.proxyMeshes;
@@ -370,24 +357,24 @@ struct AccelerationStructures::Impl {
             stats.proxyAcnePct = static_cast<float>(manifest.measured.acnePercent);
         }
         // Requesting/waiting for compilation is allowed only at scene loading.
-        for (auto h : {clearPipeline, instancePipeline, generatePrimary, generateSecondary, tracePipeline, debugPipeline})
-            pipelines.waitReady(h);
-        const bool wantTrace = debugView || options.rtProbe != RtProbe::None || options.debugRt != 0;
-        const bool wantFull = debugView || options.rtProbe != RtProbe::None || options.visibility;
+        for (auto h : {clearPipeline, instancePipeline}) pipelines.waitReady(h);
+        if (wantTrace)
+            for (auto h : {generatePrimary, generateSecondary, tracePipeline, debugPipeline}) pipelines.waitReady(h);
         const u64 fullPixels = u64(context.width()) * context.height();
         if (fullPixels > std::numeric_limits<u32>::max()) throw std::invalid_argument("RT ray capacity overflow");
-        const u32 initialRays = wantTrace ? static_cast<u32>(wantFull ? fullPixels : std::min<u64>(512, fullPixels)) : 0;
-        trace = wantTrace;
         for (auto& f : frames) {
-            reserveFrame(f, store.slotCapacity(), initialRays, initialRays, options.debugRt != 0,
-                         static_cast<u32>(store.materials().size()));
+            reserveFrame(f, store.slotCapacity(), raysFor(fullPixels), static_cast<u32>(store.materials().size()));
             updateIft(f);
         }
-        trace = false;
         ++graphVersion;
+        enabled = true;
     }
 
-    void reserveFrame(FrameSet& f, u32 capacity, u32 raysNeeded, u32 allocationRays, bool check, u32 materials) {
+    u32 raysFor(u64 pixels) const {
+        if (!wantTrace) return 0;
+        return static_cast<u32>(sampled ? std::min<u64>(512, pixels) : pixels);
+    }
+    void reserveFrame(FrameSet& f, u32 capacity, u32 rays, u32 materials) {
         if (!f.params) {
             f.params = buffer(sizeof(GPURtParams), true, "RT frame parameters");
             f.probe = buffer(sizeof(GPURtProbeParams), true, "RT probe parameters");
@@ -416,22 +403,22 @@ struct AccelerationStructures::Impl {
             f.capacity = capacity;
             ++graphVersion;
         }
-        if (raysNeeded && allocationRays > f.rayCapacity) {
+        if (rays > f.rayCapacity) {
             for (auto** b : {&f.primaryRays, &f.primaryHits, &f.rays, &f.hits}) release(*b);
-            f.primaryRays = buffer(u64(allocationRays) * sizeof(GPURtRay), true, "RT primary rays");
-            f.primaryHits = buffer(u64(allocationRays) * sizeof(GPURtHit), true, "RT primary hits");
-            f.rays = buffer(u64(allocationRays) * sizeof(GPURtRay), true, "RT secondary rays");
-            f.hits = buffer(u64(allocationRays) * sizeof(GPURtHit), true, "RT secondary hits");
-            f.rayCapacity = allocationRays;
+            f.primaryRays = buffer(u64(rays) * sizeof(GPURtRay), true, "RT primary rays");
+            f.primaryHits = buffer(u64(rays) * sizeof(GPURtHit), true, "RT primary hits");
+            f.rays = buffer(u64(rays) * sizeof(GPURtRay), true, "RT secondary rays");
+            f.hits = buffer(u64(rays) * sizeof(GPURtHit), true, "RT secondary hits");
+            f.rayCapacity = rays;
             ++graphVersion;
         }
-        if (check && capacity > f.instanceReadbackCapacity) {
+        if (diagnostic && capacity > f.instanceReadbackCapacity) {
             release(f.instanceReadback);
             f.instanceReadback = buffer(u64(capacity) * sizeof(GPUInstance), true, "RT same-frame instance readback");
             f.instanceReadbackCapacity = capacity;
             ++graphVersion;
         }
-        if (check && materials > f.materialReadbackCapacity) {
+        if (diagnostic && materials > f.materialReadbackCapacity) {
             release(f.materialReadback);
             f.materialReadback = buffer(u64(materials) * sizeof(GPUMaterial), true, "RT same-frame material readback");
             f.materialReadbackCapacity = materials;
@@ -443,53 +430,49 @@ struct AccelerationStructures::Impl {
         maintenance.clear();
         vertexUpdates.clear();
         vertexUpdates.swap(pendingVertexUpdates);
-        pendingVertexUpdates.clear();
         auto& f = frames[frame.slot];
         f.queried.clear();
-        RtWorkBudget budget;
-        // Initial compaction happens in a frame following the build/query.
-        budget.compactions = frame.index >= compactEligibleFrame ? ~0u : 0;
-        ledger.plan(budget, work);
         u64 scratchBytes = 0;
-        for (const auto& w : work) {
-            Maintenance job;
-            job.work = w;
-            const auto& old = ledger.mesh(w.mesh);
-            job.source = old.resourceID ? resources.at(old.resourceID) : nullptr;
-            if (w.kind == RtWorkKind::Compact) {
-                job.destination = context.memory().newAccelerationStructure(old.compactBytes, kCategory, "RT compacted BLAS");
-            } else if (w.kind == RtWorkKind::Build) {
-                job.destination = context.memory().newAccelerationStructure(blases[w.mesh].sizes.accelerationStructureSize,
-                                                                            kCategory, "RT rebuilt BLAS");
-            } else job.destination = job.source;
-            if (!job.destination) throw std::runtime_error("RT maintenance destination missing");
-            if (w.kind != RtWorkKind::Refit) resources.emplace(resourceID(job.destination), job.destination);
-            if (w.kind != RtWorkKind::Compact) {
-                const auto& sizes = blases[w.mesh].sizes;
-                job.scratchBytes = std::max<u64>(w.kind == RtWorkKind::Build ? sizes.buildScratchBufferSize
-                                                                                            : sizes.refitScratchBufferSize, 16);
+        for (u32 mesh = 0; mesh < blases.size(); ++mesh) {
+            const auto& record = ledger.mesh(mesh);
+            const auto kind = record.due;
+            // Initial compaction happens in a frame following the build/query.
+            const bool early = kind == RtWorkKind::Compact && frame.index < compactEligibleFrame;
+            if (kind == RtWorkKind::None || early) continue;
+            const auto& sizes = blases[mesh].sizes;
+            Maintenance job{.mesh = mesh, .kind = kind, .source = resources.at(record.resourceID)};
+            if (kind != RtWorkKind::Compact) {
+                job.scratchBytes = std::max<u64>(kind == RtWorkKind::Build ? sizes.buildScratchBufferSize
+                                                                          : sizes.refitScratchBufferSize, 16);
                 job.scratchOffset = alignUp(scratchBytes, 256);
                 scratchBytes = job.scratchOffset + job.scratchBytes;
             }
-            maintenance.push_back(job);
-            // Publish the destination before descriptor generation. The graph
-            // makes it ready before TLAS build; the old AS remains in resources
-            // until ALL snapshots abandon its resource ID and readers complete.
-            if (w.kind == RtWorkKind::Compact) {
-                if (!ledger.markCompacted(w.mesh, w.version, resourceID(job.destination), old.compactBytes, frame.index))
-                    throw std::logic_error("RT compaction publication became stale on render thread");
-                ++stats.compactions;
-            } else if (w.kind == RtWorkKind::Build) {
-                ledger.markBuilt(w.mesh, resourceID(job.destination), blases[w.mesh].sizes.accelerationStructureSize, frame.index);
-                ++stats.blasBuilds;
-                f.queried.emplace_back(w.mesh, ledger.mesh(w.mesh).version);
-            } else {
-                ledger.markRefitted(w.mesh, frame.index);
+            if (kind == RtWorkKind::Refit) {
+                job.destination = job.source;
+                ledger.markRefitted(mesh);
                 ++stats.blasRefits;
+            } else {
+                const bool compact = kind == RtWorkKind::Compact;
+                const u64 bytes = compact ? record.compactBytes : record.bytes;
+                job.destination = context.memory().newAccelerationStructure(bytes, kCategory,
+                                                                            compact ? "RT compacted BLAS" : "RT rebuilt BLAS");
+                if (!job.destination) throw std::runtime_error("RT maintenance destination missing");
+                const u64 id = resourceID(job.destination);
+                resources.emplace(id, job.destination);
+                // Publish the destination before descriptor generation. The graph
+                // makes it ready before TLAS build; the old AS remains in resources
+                // until this frame, its last reader, completes.
+                ledger.replace(mesh, id, frame.index);
+                meshTable[mesh].blasLo = static_cast<u32>(id);
+                meshTable[mesh].blasHi = static_cast<u32>(id >> 32);
+                if (compact) {
+                    ++stats.compactions;
+                } else {
+                    ++stats.blasBuilds;
+                    f.queried.emplace_back(mesh, record.version);
+                }
             }
-            const auto id = ledger.mesh(w.mesh).resourceID;
-            meshTable[w.mesh].blasLo = static_cast<u32>(id);
-            meshTable[w.mesh].blasHi = static_cast<u32>(id >> 32);
+            maintenance.push_back(job);
         }
         if (!f.queried.empty() && !f.querySizes) {
             f.querySizes = buffer(blases.size() * sizeof(u64), true, "RT maintenance compact size queries");
@@ -517,15 +500,15 @@ struct AccelerationStructures::Impl {
     GPURtCounters frameCounters(u32 slot) const {
         const auto& f = frames.at(slot);
         GPURtCounters out{};
-        if (!f.recorded || !f.counters || context.frameEvent()->signaledValue() <= f.frame) return out;
+        if (!f.recorded || context.frameEvent()->signaledValue() <= f.frame) return out;
         out = *static_cast<const GPURtCounters*>(f.counters->contents());
-        if (f.trace) {
+        if (wantTrace) {
             const auto& c = *static_cast<const GPURtCounters*>(f.probeCounters->contents());
             out.rays = c.rays;
             out.hits = c.hits;
             out.alphaTests = c.alphaTests;
             out.opaqueAlphaTests = c.opaqueAlphaTests;
-            if (f.secondary) {
+            if (secondary) {
                 const auto& primary = *static_cast<const GPURtCounters*>(f.primaryCounters->contents());
                 out.alphaTests += primary.alphaTests;
                 out.opaqueAlphaTests += primary.opaqueAlphaTests;
@@ -535,7 +518,6 @@ struct AccelerationStructures::Impl {
     }
     void collectCompleted() {
         const u64 value = context.frameEvent()->signaledValue();
-        if (value) ledger.completeFrame(value - 1); // Every RT pass is on graphics.
         for (u32 slot = 0; slot < frames.size(); ++slot) {
             auto& f = frames[slot];
             if (!f.recorded || f.accounted || value <= f.frame) continue;
@@ -543,29 +525,18 @@ struct AccelerationStructures::Impl {
             stats.probeRays += c.rays;
             stats.alphaTests += c.alphaTests;
             stats.opaqueAlphaTests += c.opaqueAlphaTests;
-            if (f.querySizes) {
-                const auto* sizes = static_cast<const u64*>(f.querySizes->contents());
-                for (auto [mesh, version] : f.queried) {
-                    if (ledger.mesh(mesh).version != version) continue;
-                    const auto bytes = sizes[mesh];
-                    if (!bytes || bytes > ledger.mesh(mesh).bytes)
-                        throw std::runtime_error("Invalid asynchronous RT compact size query");
-                    ledger.queueCompaction(mesh, bytes, version);
-                }
-            }
+            for (auto [mesh, version] : f.queried)
+                ledger.queueCompaction(mesh, static_cast<const u64*>(f.querySizes->contents())[mesh], version);
             f.accounted = true;
         }
-        ledger.collectRetired(retired);
-        for (const auto& old : retired) {
-            const auto it = resources.find(old.resourceID);
-            if (it == resources.end()) throw std::logic_error("RT retired resource not owned by backend");
-            context.memory().release(it->second, kCategory);
-            resources.erase(it);
+        for (const u64 id : ledger.collectRetired(value)) { // Every RT pass is on graphics.
+            context.memory().release(resources.at(id), kCategory);
+            resources.erase(id);
         }
     }
 
     void updateIft(FrameSet& f) {
-        if (!trace) return;
+        if (!wantTrace) return;
         auto* pipeline = pipelines.compute(tracePipeline);
         if (!pipeline) throw std::runtime_error("RT trace pipeline unavailable after load");
         if (f.iftPipeline != pipeline) {
@@ -624,30 +595,18 @@ struct AccelerationStructures::Impl {
             for (const auto& material : store.materials())
                 if (material.baseColorTex != INVALID_TEXTURE_INDEX && material.baseColorTex >= textures->textureCount())
                     throw std::invalid_argument("RT dynamic material texture index is outside bindless table");
-        slots = store.slotCapacity();
-        materialCount = static_cast<u32>(store.materials().size());
-        // Keep the diagnostic graph/resources stable. --debug-rt N controls
-        // CPU checking cadence; GPU snapshots are produced in every frame.
-        diagnostic = options.debugRt > 0;
-        trace = debugView || options.rtProbe != RtProbe::None || diagnostic;
-        selectedProbe = options.rtProbe != RtProbe::None ? probeType(options.rtProbe) : RT_PROBE_PRIMARY;
-        stats.probe = trace ? probeName(selectedProbe) : "none";
-        secondary = trace && selectedProbe != RT_PROBE_PRIMARY;
-        sampled = diagnostic && !debugView && options.rtProbe == RtProbe::None && !options.visibility;
-        const u64 pixels = u64(p.width) * p.height;
+        const u32 slots = store.slotCapacity(), materialCount = static_cast<u32>(store.materials().size());
         const u64 allocationPixels = u64(std::max(p.width, p.allocationWidth)) * std::max(p.height, p.allocationHeight);
         if (allocationPixels > std::numeric_limits<u32>::max()) throw std::invalid_argument("RT image exceeds ray index range");
-        rayCount = trace ? static_cast<u32>(sampled ? std::min<u64>(512, pixels) : pixels) : 0;
-        const u32 allocationRays = sampled ? std::min<u32>(512, static_cast<u32>(allocationPixels))
-                                           : static_cast<u32>(allocationPixels);
-        reserveFrame(f, slots, rayCount, allocationRays, diagnostic, materialCount);
+        const u32 rayCount = raysFor(u64(p.width) * p.height);
+        reserveFrame(f, slots, raysFor(allocationPixels), materialCount);
         prepareMaintenance();
         // The descriptor count follows logical slots (masked holes included),
         // while backing buffers/AS may retain a larger capacity after shrink.
         f.descriptor->setInstanceCount(slots);
         const GPURtParams params{slots, static_cast<u32>(meshTable.size()), materialCount,
-            rtCorruption(static_cast<u32>(options.debugRtCorrupt), diagnostic, options.debugTransparencyCorrupt), // F16 ticket 18a: + the SHD-3 control
-            rtTransmittanceFlags(options.debugTransmittanceDedup, options.debugTransmittanceInject, options.debugTransparencyCorrupt), // F16 ticket 18a: + the SHD-1 control
+            rtCorruption(static_cast<u32>(options.debugRtCorrupt), diagnostic, options.debugTransparencyCorrupt),
+            rtTransmittanceFlags(options.debugTransmittanceDedup, options.debugTransmittanceInject, options.debugTransparencyCorrupt),
             0u, renderer.vertexColorsAddress()};
         std::memcpy(f.params->contents(), &params, sizeof(params));
         std::memcpy(f.meshTable->contents(), meshTable.data(), meshTable.size() * sizeof(GPURtMesh));
@@ -675,18 +634,17 @@ struct AccelerationStructures::Impl {
         table->setAddress(f.params->gpuAddress(), 4);
         table->setAddress(f.counters->gpuAddress(), 5);
         updateIft(f);
-        if (trace) {
+        if (wantTrace) {
             bindRayTable(f, GeneratePrimary, f.primaryRays, f.primaryHits, f.primaryCounters);
             bindRayTable(f, TracePrimary, f.primaryRays, f.primaryHits, secondary ? f.primaryCounters : f.probeCounters);
             bindRayTable(f, GenerateSecondary, f.rays, f.hits, f.probeCounters);
             bindRayTable(f, TraceFinal, f.rays, f.hits, f.probeCounters);
             bindRayTable(f, Debug, secondary ? f.rays : f.primaryRays, secondary ? f.hits : f.primaryHits, f.probeCounters);
         }
-        f.action = ledger.tlasAction(p.slot, slots, p.index, options.rtTlasRebuildEvery);
-        f.frame = p.index; f.width = p.width; f.height = p.height;
+        f.action = ledger.updateTlas(p.slot, slots, p.index, options.rtTlasRebuildEvery);
+        f.frame = p.index;
         f.instancesUsed = slots; f.materialsUsed = materialCount; f.raysUsed = rayCount;
-        f.check = diagnostic; f.secondary = secondary; f.trace = trace;
-        f.type = selectedProbe; f.recorded = false; f.accounted = false;
+        f.recorded = false; f.accounted = false;
         f.geometrySnapshot = diagnostic ? cpuVertices : nullptr;
         f.geometryRevision = geometryVersion;
         stats.instances = store.instanceCount();
@@ -695,11 +653,10 @@ struct AccelerationStructures::Impl {
         // parameters and frame counters are runtime data in per-slot buffers.
         u64 signature = 1469598103934665603ull;
         auto hash = [&](u64 v) { signature ^= v; signature *= 1099511628211ull; };
-        hash(trace); hash(secondary); hash(selectedProbe); hash(diagnostic); hash(!maintenance.empty()); hash(!vertexUpdates.empty());
-        hash(slots); hash(meshTable.size()); hash(f.rayCapacity); hash(materialCount);
-        hash(maintenance.size()); hash(f.queried.size()); hash(vertexUpload ? vertexUpload.buffer->length() : 0);
+        hash(slots); hash(f.rayCapacity); hash(materialCount);
+        hash(vertexUpload ? vertexUpload.buffer->length() : 0);
         if (debugView) { hash(p.width); hash(p.height); }
-        for (const auto& job : maintenance) { hash(job.work.mesh); hash(static_cast<u32>(job.work.kind)); }
+        for (const auto& job : maintenance) { hash(job.mesh); hash(static_cast<u32>(job.kind)); }
         if (signature != lastGraphSignature) { ++graphVersion; lastGraphSignature = signature; }
     }
 
@@ -728,12 +685,9 @@ struct AccelerationStructures::Impl {
         tlas = graph.importAccelerationStructure("RT TLAS", f.sizes.accelerationStructureSize,
                                                 ImportPerFrame | ImportContentsDefined | ImportOutput);
         blasRefs.clear();
-        blasRefs.resize(blases.size());
-        for (u32 mesh = 0; mesh < blases.size(); ++mesh) {
-            if (!blases[mesh].descriptor) continue;
-            blasRefs[mesh] = graph.importAccelerationStructure("RT BLAS " + std::to_string(mesh),
-                                blases[mesh].sizes.accelerationStructureSize, ImportContentsDefined);
-        }
+        for (u32 mesh = 0; mesh < blases.size(); ++mesh)
+            blasRefs.push_back(graph.importAccelerationStructure("RT BLAS " + std::to_string(mesh),
+                                blases[mesh].sizes.accelerationStructureSize, ImportContentsDefined));
         if (!vertexUpdates.empty()) {
             uploadRef = graph.importBuffer("RT vertex upload", {vertexUpload.buffer->length()}, ImportPerFrame | ImportContentsDefined);
             graph.addPass("RT vertex update", PassType::Blit,
@@ -753,7 +707,7 @@ struct AccelerationStructures::Impl {
         sourceRefs.resize(maintenance.size());
         if (!maintenance.empty()) {
             const bool needsScratch = std::any_of(maintenance.begin(), maintenance.end(),
-                [](const auto& job) { return job.work.kind != RtWorkKind::Compact; });
+                [](const auto& job) { return job.kind != RtWorkKind::Compact; });
             if (needsScratch)
                 scratchRef = graph.importBuffer("RT BLAS maintenance scratch", {maintenanceScratchCapacity}, ImportContentsDefined);
             else scratchRef = {};
@@ -762,8 +716,8 @@ struct AccelerationStructures::Impl {
             else queryRef = {};
             for (u32 i = 0; i < maintenance.size(); ++i) {
                 const auto& job = maintenance[i];
-                if (job.source && job.work.kind != RtWorkKind::Build)
-                    sourceRefs[i] = graph.importAccelerationStructure("RT previous BLAS " + std::to_string(job.work.mesh),
+                if (job.kind != RtWorkKind::Build)
+                    sourceRefs[i] = graph.importAccelerationStructure("RT previous BLAS " + std::to_string(job.mesh),
                                             job.source->size(), ImportContentsDefined);
             }
             graph.addPass("RT BLAS maintenance", PassType::Compute,
@@ -775,21 +729,21 @@ struct AccelerationStructures::Impl {
                     for (u32 i = 0; i < maintenance.size(); ++i) {
                         const auto& job = maintenance[i];
                         if (sourceRefs[i].valid()) b.read(sourceRefs[i], Usage::ShaderRead, StageAccelerationStructure);
-                        auto& ref = blasRefs[job.work.mesh];
-                        if (job.work.kind == RtWorkKind::Refit) b.read(ref, Usage::ShaderRead, StageAccelerationStructure);
+                        auto& ref = blasRefs[job.mesh];
+                        if (job.kind == RtWorkKind::Refit) b.read(ref, Usage::ShaderRead, StageAccelerationStructure);
                         ref = b.write(ref, Usage::ShaderWrite, StageAccelerationStructure);
                     }
                 },
                 [this](PassContext& ctx) {
                     auto* e = static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());
                     for (const auto& job : maintenance) {
-                        if (job.work.kind == RtWorkKind::Compact) {
+                        if (job.kind == RtWorkKind::Compact) {
                             e->copyAndCompactAccelerationStructure(job.source, job.destination);
-                        } else if (job.work.kind == RtWorkKind::Build) {
-                            e->buildAccelerationStructure(job.destination, blases[job.work.mesh].descriptor,
+                        } else if (job.kind == RtWorkKind::Build) {
+                            e->buildAccelerationStructure(job.destination, blases[job.mesh].descriptor,
                                                           range(maintenanceScratch, job.scratchOffset, job.scratchBytes));
                         } else {
-                            e->refitAccelerationStructure(job.source, blases[job.work.mesh].descriptor, job.destination,
+                            e->refitAccelerationStructure(job.source, blases[job.mesh].descriptor, job.destination,
                                                           range(maintenanceScratch, job.scratchOffset, job.scratchBytes));
                         }
                     }
@@ -819,13 +773,13 @@ struct AccelerationStructures::Impl {
                 auto& current = frames[frame.slot];
                 dispatch(e, clearPipeline, current.tables[ClearInstances], sizeof(GPURtCounters) / sizeof(u32));
                 e->barrierAfterEncoderStages(MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionDevice);
-                dispatch(e, instancePipeline, current.tables[Instances], slots);
+                dispatch(e, instancePipeline, current.tables[Instances], current.instancesUsed);
             });
         graph.addPass("RT TLAS", PassType::Compute,
             [&](PassBuilder& b) {
                 b.read(descriptorRef, Usage::ShaderRead, StageAccelerationStructure);
                 tlasScratchRef = b.write(tlasScratchRef, Usage::ShaderWrite, StageAccelerationStructure);
-                for (auto ref : blasRefs) if (ref.valid()) b.read(ref, Usage::ShaderRead, StageAccelerationStructure);
+                for (auto ref : blasRefs) b.read(ref, Usage::ShaderRead, StageAccelerationStructure);
                 // Read-write permits both build and in-place refit with the
                 // same compiled graph; physical memory is unique per slot.
                 b.read(tlas, Usage::ShaderRead, StageAccelerationStructure);
@@ -837,17 +791,16 @@ struct AccelerationStructures::Impl {
                 if (current.action == RtTlasAction::Build) {
                     e->buildAccelerationStructure(current.tlas, current.descriptor, range(current.scratch));
                     ++stats.tlasBuilds;
-                } else if (current.action == RtTlasAction::Refit) {
+                } else {
                     e->refitAccelerationStructure(current.tlas, current.descriptor, current.tlas, range(current.scratch));
                     ++stats.tlasRefits;
-                } else throw std::logic_error("RT TLAS pass has no work");
-                ledger.commitSnapshot(frame.slot, slots, frame.index, current.action);
+                }
                 current.recorded = true;
             });
         if (diagnostic) {
             snapshotRef = graph.importBuffer("RT diagnostic instance snapshot", {f.instanceReadback->length()}, ImportPerFrame | ImportOutput);
-            materialSnapshotRef = materialCount ? graph.importBuffer("RT diagnostic material snapshot", {f.materialReadback->length()},
-                                                                    ImportPerFrame | ImportOutput) : BufferRef{};
+            materialSnapshotRef = f.materialsUsed ? graph.importBuffer("RT diagnostic material snapshot", {f.materialReadback->length()},
+                                                                      ImportPerFrame | ImportOutput) : BufferRef{};
             graph.addPass("RT diagnostic snapshots", PassType::Blit,
                 [&](PassBuilder& b) {
                     b.read(renderer.dataRef(), Usage::CopySrc, StageBlit);
@@ -866,7 +819,7 @@ struct AccelerationStructures::Impl {
         } else { snapshotRef = {}; materialSnapshotRef = {}; }
         primaryRaysRef = {}; primaryHitsRef = {}; raysRef = {}; hitsRef = {};
         primaryCounterRef = {}; probeCounterRef = {};
-        if (!trace) return;
+        if (!wantTrace) return;
         primaryRaysRef = graph.importBuffer("RT primary rays", {u64(f.rayCapacity) * sizeof(GPURtRay)}, ImportPerFrame | ImportOutput);
         primaryHitsRef = graph.importBuffer("RT primary hits", {u64(f.rayCapacity) * sizeof(GPURtHit)}, ImportPerFrame | ImportOutput);
         primaryCounterRef = graph.importBuffer("RT primary setup counters", {sizeof(GPURtCounters)}, ImportPerFrame | ImportOutput);
@@ -883,12 +836,12 @@ struct AccelerationStructures::Impl {
                 auto& current = frames[frame.slot];
                 dispatch(e, clearPipeline, current.tables[ClearPrimary], sizeof(GPURtCounters) / sizeof(u32));
                 dispatch(e, clearPipeline, current.tables[ClearProbe], sizeof(GPURtCounters) / sizeof(u32), false); // same pipeline
-                dispatch(e, generatePrimary, current.tables[GeneratePrimary], rayCount);
+                dispatch(e, generatePrimary, current.tables[GeneratePrimary], current.raysUsed);
             });
         graph.addPass(secondary ? "RT primary setup" : "RT probe primary", PassType::Compute,
             [&](PassBuilder& b) {
                 b.read(tlas, Usage::ShaderRead, StageDispatch);
-                for (auto ref : blasRefs) if (ref.valid()) b.read(ref, Usage::ShaderRead, StageDispatch);
+                for (auto ref : blasRefs) b.read(ref, Usage::ShaderRead, StageDispatch);
                 b.read(primaryRaysRef, Usage::ShaderRead, StageDispatch);
                 b.read(renderer.dataRef(), Usage::ShaderRead, StageDispatch);
                 b.read(meshTableRef, Usage::ShaderRead, StageDispatch);
@@ -901,8 +854,9 @@ struct AccelerationStructures::Impl {
                 b.setProfileShaders("rt_trace_rays");
             },
             [this](PassContext& ctx) {
-                dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), tracePipeline,
-                         frames[frame.slot].tables[TracePrimary], rayCount);
+                auto& current = frames[frame.slot];
+                dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), tracePipeline, current.tables[TracePrimary],
+                         current.raysUsed);
             });
         if (!secondary) {
             raysRef = primaryRaysRef;
@@ -923,13 +877,14 @@ struct AccelerationStructures::Impl {
                 b.setProfileShaders("rt_generate_secondary");
             },
             [this](PassContext& ctx) {
-                dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), generateSecondary,
-                         frames[frame.slot].tables[GenerateSecondary], rayCount);
+                auto& current = frames[frame.slot];
+                dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), generateSecondary, current.tables[GenerateSecondary],
+                         current.raysUsed);
             });
-        graph.addPass(std::string("RT probe ") + probeName(selectedProbe), PassType::Compute,
+        graph.addPass(std::string("RT probe ") + rtProbeName(options.rtProbe), PassType::Compute,
             [&](PassBuilder& b) {
                 b.read(tlas, Usage::ShaderRead, StageDispatch);
-                for (auto ref : blasRefs) if (ref.valid()) b.read(ref, Usage::ShaderRead, StageDispatch);
+                for (auto ref : blasRefs) b.read(ref, Usage::ShaderRead, StageDispatch);
                 b.read(raysRef, Usage::ShaderRead, StageDispatch);
                 b.read(renderer.dataRef(), Usage::ShaderRead, StageDispatch);
                 b.read(meshTableRef, Usage::ShaderRead, StageDispatch);
@@ -941,14 +896,15 @@ struct AccelerationStructures::Impl {
                 b.setProfileShaders("rt_trace_rays");
             },
             [this](PassContext& ctx) {
-                dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), tracePipeline,
-                         frames[frame.slot].tables[TraceFinal], rayCount);
+                auto& current = frames[frame.slot];
+                dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), tracePipeline, current.tables[TraceFinal],
+                         current.raysUsed);
             });
     }
 
     rg::TextureRef addPresent(rg::RenderGraph& graph, rg::TextureRef target, rg::Format format) {
         using namespace rg;
-        if (!enabled || !trace || !debugView) return target;
+        if (!enabled || !debugView) return target;
         presentPipeline = requestPresent(format);
         graph.addPass("RT debug image", PassType::Compute,
             [&](PassBuilder& b) {
@@ -963,9 +919,9 @@ struct AccelerationStructures::Impl {
             },
             [this](PassContext& ctx) {
                 auto* color = static_cast<MTL::Texture*>(ctx.texture(debugTexture));
-                auto* table = frames[frame.slot].tables[Debug];
-                table->setTexture(color->gpuResourceID(), 0);
-                dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), debugPipeline, table, rayCount);
+                auto& current = frames[frame.slot];
+                current.tables[Debug]->setTexture(color->gpuResourceID(), 0);
+                dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()), debugPipeline, current.tables[Debug], current.raysUsed);
             });
         graph.addPass("RT present", PassType::Raster,
             [&](PassBuilder& b) {
@@ -997,8 +953,7 @@ struct AccelerationStructures::Impl {
         executor.bindAccelerationStructure(tlas, f.tlas);
         executor.bindBuffer(tlasScratchRef, f.scratch);
         for (u32 mesh = 0; mesh < blasRefs.size(); ++mesh)
-            if (blasRefs[mesh].valid())
-                executor.bindAccelerationStructure(blasRefs[mesh], resources.at(ledger.mesh(mesh).resourceID));
+            executor.bindAccelerationStructure(blasRefs[mesh], resources.at(ledger.mesh(mesh).resourceID));
         for (u32 i = 0; i < sourceRefs.size(); ++i)
             if (sourceRefs[i].valid()) executor.bindAccelerationStructure(sourceRefs[i], maintenance[i].source);
         if (uploadRef.valid()) executor.bindBuffer(uploadRef, vertexUpload.buffer);
@@ -1006,7 +961,7 @@ struct AccelerationStructures::Impl {
         if (queryRef.valid()) executor.bindBuffer(queryRef, f.querySizes);
         if (snapshotRef.valid()) executor.bindBuffer(snapshotRef, f.instanceReadback);
         if (materialSnapshotRef.valid()) executor.bindBuffer(materialSnapshotRef, f.materialReadback);
-        if (!trace) return;
+        if (!wantTrace) return;
         executor.bindBuffer(primaryRaysRef, f.primaryRays);
         executor.bindBuffer(primaryHitsRef, f.primaryHits);
         executor.bindBuffer(primaryCounterRef, f.primaryCounters);
@@ -1033,14 +988,11 @@ rg::TextureRef AccelerationStructures::addDebugPresent(rg::RenderGraph& graph, r
 void AccelerationStructures::bindResources(MetalGraphExecutor& executor) { impl_->bind(executor); }
 u64 AccelerationStructures::version() const { return impl_->graphVersion; }
 bool AccelerationStructures::active() const { return impl_->enabled; }
-bool AccelerationStructures::hasTrace() const { return impl_->enabled && impl_->trace; }
-bool AccelerationStructures::maintenancePending() const { return !impl_->maintenance.empty() || impl_->ledger.hasWork(); }
-rg::AccelerationStructureRef AccelerationStructures::tlasRef() const { return impl_->tlas; }
 rg::BufferRef AccelerationStructures::geometryBufferRef() const { return impl_->vertexRef; }
 
 AccelerationStructures::TraceResources AccelerationStructures::traceResources(u32 slot) const {
     const auto& f = impl_->frames.at(slot);
-    if (!impl_->enabled || !f.tlas || !impl_->textures) return {};
+    if (!impl_->enabled) return {};
     auto* extensions = impl_->renderer.buffers().extensions();
     return {f.tlas, impl_->renderer.buffers().materials(), impl_->textures->tableBuffer(),
             impl_->renderer.vertexBuffer(), impl_->indexBuffer, impl_->renderer.buffers().instances(),
@@ -1050,7 +1002,7 @@ void AccelerationStructures::declareTraceReads(rg::PassBuilder& b, rg::Stages st
     using namespace rg;
     if (!impl_->enabled || !impl_->tlas.valid()) throw std::logic_error("RT consumer has no graph TLAS");
     b.read(impl_->tlas, Usage::ShaderRead, stages);
-    for (auto ref : impl_->blasRefs) if (ref.valid()) b.read(ref, Usage::ShaderRead, stages);
+    for (auto ref : impl_->blasRefs) b.read(ref, Usage::ShaderRead, stages);
     b.read(impl_->renderer.dataRef(), Usage::ShaderRead, stages);
     b.read(impl_->vertexRef, Usage::ShaderRead, stages);
     b.read(impl_->indexRef, Usage::ShaderRead, stages);
@@ -1059,18 +1011,17 @@ void AccelerationStructures::declareTraceReads(rg::PassBuilder& b, rg::Stages st
 
 AccelerationStructures::Readback AccelerationStructures::readback(u32 slot) const {
     const auto& f = impl_->frames.at(slot);
-    if (!f.recorded || !f.check || !f.trace || impl_->context.frameEvent()->signaledValue() <= f.frame) return {};
-    const auto* rays = static_cast<const GPURtRay*>((f.secondary ? f.rays : f.primaryRays)->contents());
-    const auto* hits = static_cast<const GPURtHit*>((f.secondary ? f.hits : f.primaryHits)->contents());
+    if (!f.recorded || !impl_->diagnostic || impl_->context.frameEvent()->signaledValue() <= f.frame) return {};
+    const auto* rays = static_cast<const GPURtRay*>((impl_->secondary ? f.rays : f.primaryRays)->contents());
+    const auto* hits = static_cast<const GPURtHit*>((impl_->secondary ? f.hits : f.primaryHits)->contents());
     Readback out;
     out.valid = true;
     out.frame = f.frame;
-    out.width = f.width; out.height = f.height; out.probeType = f.type;
     out.rays = {rays, f.raysUsed};
     out.hits = {hits, f.raysUsed};
     out.instances = {static_cast<const GPUInstance*>(f.instanceReadback->contents()), f.instancesUsed};
     if (f.materialsUsed) out.materials = {static_cast<const GPUMaterial*>(f.materialReadback->contents()), f.materialsUsed};
-    if (f.geometrySnapshot) out.vertices = *f.geometrySnapshot;
+    out.vertices = *f.geometrySnapshot;
     out.geometryRevision = f.geometryRevision;
     return out;
 }
@@ -1078,51 +1029,29 @@ GPURtCounters AccelerationStructures::counters(u32 slot) const { return impl_->f
 RtReport AccelerationStructures::report() const {
     impl_->collectCompleted();
     auto out = impl_->stats;
-    out.blasBytes = 0;
     for (const auto& [id, as] : impl_->resources) { (void)id; out.blasBytes += as->allocatedSize(); }
-    out.compactedCount = 0;
-    for (const auto& m : impl_->ledger.meshes()) if (m.state == RtBlasState::Compacted) ++out.compactedCount;
-    out.tlasBytes = out.tlasScratchBytes = 0;
+    for (const auto& m : impl_->ledger.meshes()) out.compactedCount += m.compacted;
     for (const auto& f : impl_->frames) {
         if (f.tlas) out.tlasBytes += f.tlas->allocatedSize();
         if (f.scratch) out.tlasScratchBytes += f.scratch->length();
     }
     return out;
 }
-MTL::Buffer* AccelerationStructures::rayBuffer(u32 slot) const {
-    const auto& f = impl_->frames.at(slot); return f.secondary ? f.rays : f.primaryRays;
-}
-MTL::Buffer* AccelerationStructures::hitBuffer(u32 slot) const {
-    const auto& f = impl_->frames.at(slot); return f.secondary ? f.hits : f.primaryHits;
-}
 MTL::Buffer* AccelerationStructures::primaryRayBuffer(u32 slot) const { return impl_->frames.at(slot).primaryRays; }
 MTL::Buffer* AccelerationStructures::primaryHitBuffer(u32 slot) const { return impl_->frames.at(slot).primaryHits; }
-u32 AccelerationStructures::rayCount(u32 slot) const { return impl_->frames.at(slot).raysUsed; }
-rg::BufferRef AccelerationStructures::rayRef() const { return impl_->raysRef; }
-rg::BufferRef AccelerationStructures::hitRef() const { return impl_->hitsRef; }
 rg::BufferRef AccelerationStructures::primaryRayRef() const { return impl_->primaryRaysRef; }
 rg::BufferRef AccelerationStructures::primaryHitRef() const { return impl_->primaryHitsRef; }
 std::span<const GPURtMesh> AccelerationStructures::meshes() const { return impl_->meshTable; }
 const RtProxyGeometry& AccelerationStructures::geometry() const { return impl_->proxy; }
-std::span<const GPUVertex> AccelerationStructures::vertices() const { return *impl_->cpuVertices; }
 u64 AccelerationStructures::geometryRevision() const { return impl_->geometryVersion; }
 
-void AccelerationStructures::requestRefit(u32 mesh, u64 revision) {
-    const auto& m = impl_->ledger.mesh(mesh);
-    if (!m.requested) throw std::invalid_argument("RT refit mesh is not built");
-    impl_->ledger.request(mesh, m.topologyRevision, revision);
-}
-void AccelerationStructures::requestRebuild(u32 mesh) { impl_->ledger.requestRebuild(mesh); }
-void AccelerationStructures::updateVertices(u32 mesh, std::span<const GPUVertex> vertices, u64 revision, bool forceRebuild) {
+void AccelerationStructures::updateVertices(u32 mesh, std::span<const GPUVertex> vertices, bool forceRebuild) {
     auto& state = *impl_;
     const auto& blas = state.blases.at(mesh);
-    if (!blas.descriptor || vertices.size() != blas.vertexCount)
+    if (vertices.size() != blas.vertexCount)
         throw std::invalid_argument("RT vertex update must preserve the mesh vertex range");
     if (state.proxy.selections[mesh].level != RtProxyLevel::Full)
         throw std::invalid_argument("RT proxy deformation has no validated error; reload full geometry before updating");
-    const auto& record = state.ledger.mesh(mesh);
-    if (revision == record.vertexRevision || revision == record.requestedVertices)
-        throw std::invalid_argument("RT vertex update needs a new content revision");
     for (const auto& v : vertices)
         if (!std::isfinite(v.px) || !std::isfinite(v.py) || !std::isfinite(v.pz))
             throw std::invalid_argument("RT vertex update contains nonfinite position");
@@ -1135,8 +1064,7 @@ void AccelerationStructures::updateVertices(u32 mesh, std::span<const GPUVertex>
                            [&](const auto& old) { return old.mesh == mesh; });
     if (it == state.pendingVertexUpdates.end()) state.pendingVertexUpdates.push_back(update);
     else *it = update;
-    state.ledger.request(mesh, record.topologyRevision, revision);
-    if (forceRebuild) state.ledger.requestRebuild(mesh);
+    state.ledger.request(mesh, forceRebuild);
     ++state.geometryVersion;
 }
 

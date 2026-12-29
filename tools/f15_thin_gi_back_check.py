@@ -37,12 +37,12 @@ import time
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
+import gpu_lock  # noqa: E402
 
 SCENARIO = "subsurface-thin-gi-back"
 WALL_ALBEDO = 0.8
 SUN_IRRADIANCE = 3.0
 TOWARD_SUN = (0.8, 0.3, 0.52)
-QUAD_HALF = 0.4
 WALL_DISTANCE = 0.6
 WALL_SIDE = 8.0
 QUAD_COLUMNS = (-1.0, 0.0, 1.0)  # x of the quads (spacing 1, three columns)
@@ -53,6 +53,7 @@ RESOLUTION = (1280, 720)
 FRAMES = 128
 GATE_NEW = 0.25      # |measured - L| / L, mean over the region, per quad
 GATE_CONTROL = GATE_NEW  # the control must fail the same bound
+CAPTURED = f"frame-{FRAMES - 1:06d}.pfm"
 
 
 def form_factor(x, distance=WALL_DISTANCE, side=WALL_SIDE, n=800):
@@ -91,13 +92,14 @@ def quad_region(index):
 def capture_command(binary, folder, mode, seed, gi_mode="ddgi", path="composite"):
     gi = "off" if mode == "nogi" else gi_mode
     back = "off" if mode == "off" else "on"
-    last = str(FRAMES - 1)
+    # Every frame is captured: a capture of one frame recompiles the render graph on that frame, and the frame to measure is
+    # one drawn with the cached graph.
     return [str(binary), "--scene", "procedural", "--bench", "2", "--material-scenario", SCENARIO, "--render-path", "visibility",
             "--geometry-path", "mesh", "--rt", "on", "--shadows", "off", "--lighting", "restir", "--gi", gi, "--reflections", "ssr" if path == "composite" else "off",
             "--ao", "off", "--lighting-denoise", "custom", "--reflection-samples", "8", "--lighting-seed", str(seed), "--thin-gi-back", back,
             "--post", "--upscaler", "native", "--resolution", f"{RESOLUTION[0]}x{RESOLUTION[1]}", "--frames", str(FRAMES), "--warmup", "0",
             "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--debug-lighting", "1", "--pipeline-sync",
-            "--capture-linear", str(folder / "engine.pfm"), "--capture-linear-frame", last, "--capture-linear-signal", "hdr",
+            "--capture-linear-sequence", str(folder / "frames"), "--capture-every", "1", "--capture-linear-signal", "hdr",
             "--report", str(folder / "report.json")]
 
 
@@ -105,7 +107,7 @@ def evaluate(out):
     import numpy as np
     from f12_reference import read_pfm
     result = {"gates": {"new": GATE_NEW, "control": GATE_CONTROL}, "quads": [], "passed": True}
-    images = {mode: read_pfm(out / mode / "engine.pfm") for mode in ("on", "off", "nogi")}
+    images = {mode: read_pfm(out / mode / "frames" / CAPTURED) for mode in ("on", "off", "nogi")}
     for i in range(3):
         rows, cols = quad_region(i)
         want = expected_radiance(i)
@@ -130,11 +132,10 @@ def run(args):
     import f15_check as fc
     out = args.out.resolve()
     binary = args.binary.resolve()
-    import contextlib
     import subprocess
     if args.harvest:  # targeted archive update: the `on` capture command of this GI mode and path, harvesting instead of capturing
         command = capture_command(binary, out / "on", "on", args.seed, gi_mode, path)
-        drop, kept, skip = {"--capture-linear", "--capture-linear-frame", "--capture-linear-signal", "--report"}, [], False
+        drop, kept, skip = {"--capture-linear-sequence", "--capture-every", "--capture-linear-signal", "--report"}, [], False
         for word in command:
             if skip:
                 skip = False
@@ -145,14 +146,12 @@ def run(args):
         kept[kept.index("--frames") + 1] = "12"
         args.harvest.mkdir(parents=True, exist_ok=True)
         raw = args.harvest / f"{gi_mode}-{path}.raw.json"
-        result = subprocess.run(kept + ["--harvest-pipelines", str(raw)], stdout=open(args.harvest / f"{gi_mode}-{path}.log", "w"), stderr=subprocess.STDOUT, timeout=args.timeout)
+        with gpu_lock.hold(blocking=False), (args.harvest / f"{gi_mode}-{path}.log").open("w") as log:
+            result = subprocess.run(kept + ["--harvest-pipelines", str(raw)], stdout=log, stderr=subprocess.STDOUT, timeout=args.timeout)
         print(f"harvest {gi_mode}-{path}: exit {result.returncode}")
         return result.returncode
-    with (contextlib.nullcontext() if args.no_lock else fc.gpu_lock(args.gpu_lock)):
+    with gpu_lock.hold(blocking=False):
         for mode in ("on", "off", "nogi"):
-            busy = fc.running_gpu_processes()
-            if busy:
-                raise fc.GpuBusy(f"other GPU jobs are running: {', '.join(busy)}")
             folder = out / mode
             folder.mkdir(parents=True, exist_ok=True)
             status = fc.capture(capture_command(binary, folder, mode, args.seed, gi_mode, path), folder / "engine.log", args.timeout)
@@ -163,6 +162,9 @@ def run(args):
             if draws is None or draws > 0:
                 print(f"capture {mode} served fallback pipelines ({draws})")
                 return 6
+            for other in (folder / "frames").iterdir():  # about 11 MB per frame
+                if other.name != CAPTURED:
+                    other.unlink()
             time.sleep(2)
     return evaluate(out)
 
@@ -171,10 +173,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", type=pathlib.Path, default=REPO / "build" / "release" / "phosphor")
     parser.add_argument("--out", type=pathlib.Path, required=True)
-    parser.add_argument("--gpu-lock", default="/tmp/phosphor-gpu-verification.lock")
     parser.add_argument("--timeout", type=float, default=900.0)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--no-lock", action="store_true", help="do not take the GPU lock (the caller holds it, gpulock.py)")
     parser.add_argument("--harvest", type=pathlib.Path, default=None, help="write the --harvest-pipelines output of the `on` command here instead of capturing")
     parser.add_argument("--gi", choices=("ddgi", "cache", "restir"), default="ddgi")
     parser.add_argument("--path", choices=("composite", "resolve"), default="composite")
@@ -186,9 +186,9 @@ def main(argv=None):
         return evaluate(args.out.resolve())
     try:
         return run(args)
-    except Exception as error:  # GpuBusy
+    except Exception as error:
         print(f"{type(error).__name__}: {error}")
-        return 4 if type(error).__name__ == "GpuBusy" else 5
+        return 4 if isinstance(error, gpu_lock.GpuBusy) else 5
 
 
 if __name__ == "__main__":

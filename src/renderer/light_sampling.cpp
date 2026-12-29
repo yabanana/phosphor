@@ -49,11 +49,10 @@ bool clusterIntersects(const GPULightClusterParams& p, u32 index, const GPUSampl
 }
 } // namespace
 
-void AliasTable::rebuild(std::span<const double> weights, u32 newRevision) {
+std::vector<GPUAliasEntry> aliasTable(std::span<const double> weights) {
     if (weights.size() > std::numeric_limits<u32>::max()) throw std::length_error("too many lights");
-    entries.assign(weights.size(), {});
-    revision = newRevision;
-    if (entries.empty()) return;
+    std::vector<GPUAliasEntry> entries(weights.size());
+    if (entries.empty()) return entries;
     const u32 n = u32(entries.size());
     double maximum = 0;
     for (double w : weights) if (std::isfinite(w) && w > 0) maximum = std::max(maximum, w);
@@ -86,19 +85,12 @@ void AliasTable::rebuild(std::span<const double> weights, u32 newRevision) {
         actual[entries[i].alias] += (1.0 - double(entries[i].probability)) / n;
     }
     for (u32 i = 0; i < n; ++i) entries[i].selectionPdf = float(actual[i]);
+    return entries;
 }
 
-u32 AliasTable::sample(double uniformColumn, double uniformThreshold) const {
-    if (entries.empty() || !std::isfinite(uniformColumn) || !std::isfinite(uniformThreshold) ||
-        uniformColumn < 0 || uniformColumn >= 1 || uniformThreshold < 0 || uniformThreshold >= 1) return ~0u;
-    const u32 column = std::min(u32(uniformColumn * entries.size()), u32(entries.size() - 1));
-    const u32 selected = uniformThreshold < entries[column].probability ? column : entries[column].alias;
-    return entries[selected].lightIndex;
-}
-
-GPUSampledLight fromPunctual(const GPULight& l, u32 id, u32 generation) {
+GPUSampledLight fromPunctual(const GPULight& l) {
     GPUSampledLight out{};
-    out.id = id; out.generation = generation; out.type = l.type;
+    out.generation = 1; out.type = l.type;
     out.range = l.range; out.innerCone = l.innerCone; out.outerCone = l.outerCone;
     for (u32 i = 0; i < 3; ++i) {
         out.position[i] = l.position[i]; out.axisU[i] = l.direction[i];

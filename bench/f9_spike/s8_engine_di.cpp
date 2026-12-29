@@ -1,16 +1,12 @@
 // F14-K2: the engine's brute-force DI shading kernel (light_cluster_shade_rt)
-// in isolation, run repeatedly on identical inputs.
+// run repeatedly on identical inputs, outside the frame.
 //
-// The F14.4 day/night pair diverges under MTL_SHADER_VALIDATION only through
-// this kernel's RT visibility trace (RESOURCE_USAGE instrumentation), losing
-// the low components of the result for whole SIMD groups with no validation
-// fault (docs/implementation/F14.4-VALIDATION-NONDETERMINISM-2026-11-12.md).
-// F14-K1 (a minimal accumulator across traces) does not reproduce it.  This
-// spike feeds the real kernel synthetic but engine-shaped inputs: receivers on
-// a floor, the twelve triangle lights of an emissive cube with the moving-light
-// colour, one occluding quad in the TLAS, the engine dispatch shape (1D, eight
-// threads per threadgroup).  Each frame index is dispatched kRepeats times and
-// compared bit for bit; without shader instrumentation every repeat must match.
+// Under MTL_SHADER_VALIDATION the RT visibility trace of this kernel lost the
+// result of whole SIMD groups with no validation fault: a defect of Metal's
+// instrumentation, not of the engine
+// (docs/implementation/F14.4-VALIDATION-NONDETERMINISM-2026-11-12.md).  Rerun
+// this probe after every OS or Xcode update.  Without shader validation every
+// repeat must match bit for bit.
 #include "f9_common.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -18,7 +14,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -29,21 +24,40 @@ namespace {
 using namespace phosphor;
 constexpr u32 kWidth = 640, kHeight = 360, kThreads = kWidth * kHeight, kFrames = 8, kRepeats = 12;
 
+/// The kernel with the engine's any-hit function linked in.
+MTL::ComputePipelineState* shadePipeline(::soc::Context& ctx, MTL::Library* lib, const char* kernel) {
+    NS::Object* linked[] = {ctx.function(lib, "rt_alpha_generic")};
+    auto* linking = MTL4::StaticLinkingDescriptor::alloc()->init();
+    ctx.keep(linking);
+    linking->setFunctionDescriptors(NS::Array::array(linked, 1));
+    auto* desc = MTL4::ComputePipelineDescriptor::alloc()->init();
+    ctx.keep(desc);
+    desc->setComputeFunctionDescriptor(ctx.function(lib, kernel));
+    desc->setStaticLinkingDescriptor(linking);
+    NS::Error* error = nullptr;
+    auto* pipeline = ctx.compiler()->newComputePipelineState(desc, nullptr, &error);
+    if (!pipeline)
+        throw ::soc::BenchError(std::string("F14-K2 pipeline ") + kernel + ": " + (error ? error->localizedDescription()->utf8String() : "unknown error"));
+    ctx.keep(pipeline);
+    return pipeline;
+}
+
 void put3(float* dst, glm::vec3 v) { dst[0] = v.x; dst[1] = v.y; dst[2] = v.z; }
 
-void engineDi(::soc::Context& ctx, ::soc::Report& rep) {
+/// Dispatches `kernel` kRepeats times per frame index on the same inputs and
+/// reports the repeats that differ from the first.
+void repeatShading(::soc::Context& ctx, ::soc::Report& rep, const char* kernel, bool writesTexture) {
+    NS::Error* error = nullptr;
+    MTL::Library* lib = ctx.device()->newLibrary(NS::String::string(F14_K2_METALLIB, NS::UTF8StringEncoding), &error);
+    if (!lib) throw ::soc::BenchError(std::string("cannot load ") + F14_K2_METALLIB);
+    ctx.keep(lib);
+
     SceneData scene;
-    {
-        QuietStderr quiet;
-        addMesh(scene, {{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}}, {0, 1, 2, 0, 2, 3},
-                {{0, 0}, {1, 0}, {1, 1}, {0, 1}});
-    }
+    addMesh(scene, {{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}}, {0, 1, 2, 0, 2, 3});
     GpuGeometry geometry = uploadGeometry(ctx, scene);
-    BlasOptions options;
-    options.opaque = true;
-    auto blases = allocateBlases(ctx, scene, geometry, options);
+    auto blases = allocateBlases(ctx, scene, geometry);
     buildBlases(ctx, blases, scratchFor(ctx, blases));
-    Tlas tlas = allocateTlas(ctx, 1, MTL::AccelerationStructureUsageNone, AsPlacement::Device);
+    Tlas tlas = allocateTlas(ctx, 1);
 
     // Occluder: the quad turned horizontal at y = 1, covering x in [-1.6, 0.4].
     GPUInstance instance{};
@@ -51,7 +65,7 @@ void engineDi(::soc::Context& ctx, ::soc::Report& rep) {
                       glm::rotate(glm::mat4(1), glm::radians(90.0f), glm::vec3(1, 0, 0)) * glm::scale(glm::mat4(1), glm::vec3(1.0f, 2.0f, 1.0f));
     std::memcpy(instance.modelMatrix, glm::value_ptr(model), sizeof instance.modelMatrix);
     instance.generation = 1;
-    instance.flags = INSTANCE_FLAG_VALID | 3u;
+    instance.flags = INSTANCE_FLAG_VALID | INSTANCE_FLAG_VISIBLE | INSTANCE_FLAG_CASTS_SHADOWS;
     GPUMaterial material{};
     material.baseColor[3] = 1;
     material.baseColorTex = INVALID_TEXTURE_INDEX;
@@ -135,23 +149,13 @@ void engineDi(::soc::Context& ctx, ::soc::Report& rep) {
     auto* ad = MTL4::ArgumentTableDescriptor::alloc()->init();
     ad->setMaxBufferBindCount(16);
     ad->setMaxTextureBindCount(1);
-    NS::Error* error = nullptr;
     auto* table = ctx.device()->newArgumentTable(ad, &error);
     ad->release();
     if (!table) throw ::soc::BenchError("F14-K2 argument table unavailable");
     ctx.keep(table);
-    auto* lib = f9Library(ctx, "s8_engine_di.metal", !std::getenv("F14_NO_FAST_MATH"));
     auto* clear = ctx.compute(lib, "rt_clear_counters");
     auto* descriptors = ctx.compute(lib, "rt_write_instances");
-    const std::string kernelName = std::getenv("F14_KERNEL") ? std::getenv("F14_KERNEL") : "light_cluster_shade_rt";
-    const u32 cfg = std::getenv("F14_CFG") ? u32(std::strtoul(std::getenv("F14_CFG"), nullptr, 0)) : 0u;
-    MTL::FunctionConstantValues* constants = nullptr;
-    if (kernelName == "k_cfg") {
-        constants = MTL::FunctionConstantValues::alloc()->init();
-        constants->setConstantValue(&cfg, MTL::DataTypeUInt, NS::UInteger(0));
-    }
-    auto* shade = linkedPipeline(ctx, lib, kernelName, {"rt_alpha_generic"}, constants);
-    if (constants) constants->release();
+    auto* shade = shadePipeline(ctx, lib, kernel);
     auto* outBuffer = ctx.buffer(kThreads * 16);
     auto* id = MTL::IntersectionFunctionTableDescriptor::alloc()->init();
     id->setFunctionCount(1);
@@ -191,11 +195,8 @@ void engineDi(::soc::Context& ctx, ::soc::Report& rep) {
         e->buildAccelerationStructure(tlas.as, tlas.desc, range(tlas.scratch));
     });
 
-    const u32 group = std::getenv("F14_GROUP") ? u32(std::atoi(std::getenv("F14_GROUP"))) : 8u; // engine: 8
-    const bool instrumented = std::getenv("MTL_SHADER_VALIDATION") && std::string(std::getenv("MTL_SHADER_VALIDATION")) != "0";
-    rep.note(instrumented ? "MTL_SHADER_VALIDATION on" : "no shader validation");
     std::vector<float> first(kThreads * 4), current(kThreads * 4);
-    u32 worstThreads = 0, divergentDispatches = 0, lowZero = 0, nonzero = 0;
+    u32 worstThreads = 0, divergentRepeats = 0, litThreads = 0;
     for (u32 frame = 0; frame < kFrames; ++frame) {
         GPUDIParams p{};
         p.width = kWidth; p.height = kHeight; p.lightCount = 12; p.frameIndex = frame;
@@ -220,38 +221,34 @@ void engineDi(::soc::Context& ctx, ::soc::Report& rep) {
                 table->setAddress(signalErrors->gpuAddress(), 15);
                 table->setAddress(outBuffer->gpuAddress(), 10);
                 table->setTexture(output->gpuResourceID(), 0);
-                dispatch1D(e, shade, kThreads, group);
+                dispatch1D(e, shade, kThreads, 8); // the engine's threadgroup width
             });
-            if (kernelName == "k_cfg" && !(cfg & 16u)) std::memcpy(current.data(), outBuffer->contents(), kThreads * 16);
-            else output->getBytes(current.data(), kWidth * 16, MTL::Region::Make2D(0, 0, kWidth, kHeight), 0);
+            if (writesTexture) output->getBytes(current.data(), kWidth * 16, MTL::Region::Make2D(0, 0, kWidth, kHeight), 0);
+            else std::memcpy(current.data(), outBuffer->contents(), kThreads * 16);
             if (r == 0) {
                 first = current;
                 if (frame == 0)
-                    for (u32 t = 0; t < kThreads; ++t) nonzero += current[t * 4] > 0;
+                    for (u32 t = 0; t < kThreads; ++t) litThreads += current[t * 4] > 0;
                 continue;
             }
-            u32 differing = 0, zeroed = 0;
-            for (u32 t = 0; t < kThreads; ++t) {
-                const float* a = &first[t * 4];
-                const float* b = &current[t * 4];
-                if (std::memcmp(a, b, 12) == 0) continue;
-                ++differing;
-                zeroed += (a[0] == 0.0f) != (b[0] == 0.0f) && a[2] == b[2];
-                if (std::getenv("F14_DUMP") && differing <= 3 && frame == 0)
-                    std::printf("  frame %u repeat %u thread %u (x %u y %u lane %u): first (%g %g %g) now (%g %g %g)\n", frame, r, t,
-                                t % kWidth, t / kWidth, t % 32u, a[0], a[1], a[2], b[0], b[1], b[2]);
-            }
+            u32 differing = 0;
+            for (u32 t = 0; t < kThreads; ++t) differing += std::memcmp(&first[t * 4], &current[t * 4], 12) != 0;
             worstThreads = std::max(worstThreads, differing);
-            divergentDispatches += differing > 0;
-            lowZero += zeroed;
+            divergentRepeats += differing > 0;
         }
     }
-    std::printf("F14-K2 group %u %s cfg %u: lit threads %u of %u; divergent repeats %u of %u, worst %u threads, low-component-zero threads %u\n",
-                group, kernelName.c_str(), cfg, nonzero, kThreads, divergentDispatches, kFrames * (kRepeats - 1), worstThreads, lowZero);
-    rep.value("lit_threads", "threads", nonzero, {}, true);
-    rep.value("divergent_repeats", "dispatches", divergentDispatches, {{"repeats", kFrames * (kRepeats - 1)}}, false);
-    rep.value("worst_divergent_threads", "threads", worstThreads, {}, false);
-    rep.value("low_component_zero_threads", "threads", lowZero, {}, false);
+    if (litThreads == 0) throw ::soc::BenchError(std::string("F14-K2 ") + kernel + ": no thread is lit, the comparison proves nothing");
+    const std::string name = kernel;
+    rep.value(name + ".lit_threads", "threads", litThreads, {}, true);
+    rep.value(name + ".divergent_repeats", "dispatches", divergentRepeats, {{"repeats", kFrames * (kRepeats - 1)}}, false);
+    rep.value(name + ".worst_divergent_threads", "threads", worstThreads, {}, false);
+}
+
+void engineDi(::soc::Context& ctx, ::soc::Report& rep) {
+    const char* validation = std::getenv("MTL_SHADER_VALIDATION");
+    rep.note(validation && std::string(validation) != "0" ? "MTL_SHADER_VALIDATION on" : "no shader validation");
+    repeatShading(ctx, rep, "light_cluster_shade_rt", true);
+    repeatShading(ctx, rep, "f14_k2_reduction", false);
 }
 
 } // namespace

@@ -53,7 +53,7 @@ Raw AO7, raw GI1 and filtered GI8 remain their existing separate signals.
 
 LinearCapture stores camera/geometry/ordinal/provenance at actual prepare and
 publishes sidecar `frame-%06llu.json` beside the PFM AFTER real GPU completion.
-ReflectionPasses::completedAOCheckpoint(slot) delegates the actual encoded
+ReflectionPasses::completedSignalCheckpoint(slot, signal) delegates the actual encoded
 DenoisePasses checker, with completion and GPU frame/view/pixel guards. Existing
 spare words4..7 are real reused count/max length/GPU view/frame. Epoch, revision,
 reset and iteration count are immutable tags of the actual encoded check. The

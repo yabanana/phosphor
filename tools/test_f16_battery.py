@@ -30,14 +30,16 @@ import f16_battery as fb  # noqa: E402
 import f16_check  # noqa: E402
 import f16_o7_shim  # noqa: E402
 import f16_user_presets  # noqa: E402
+import gpu_lock  # noqa: E402
 import gpu_process_watch  # noqa: E402
 
 SHA = "a" * 40
 GIB = 1 << 30
 UV_U = "uv run --offline --no-project --python 3.13 --with numpy --with pillow python -I".split()
 UV_M = "uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I".split()
+PY = f16_check.SCRIPT_PYTHON
 STEPS_LINE = re.compile(r"^\d\d:\d\d:\d\d row \d+ step \S+ r\d+ exit -?\d+ (PASS|FAIL|OPEN-OWNER|MANUAL|SKIPPED|BUSY) .+$")
-BUSY_TEXT = "GPU busy: the verification lock is held"
+BUSY_TEXT = "GPU busy: another cooperating Phosphor GPU verification owns the lock"
 
 
 # --- fakes -----------------------------------------------------------------------------------------------------------------------
@@ -306,7 +308,7 @@ class LockClasses(TmpCase):
         self.rejected(LOCKW + UV_M + ["tools/f16_check.py", "--run"], "self-locking tool f16_check.py")
         self.rejected(["build/release/phosphor", "--scene", "procedural"], "phosphor needs the gpu_lock wrapper")
         self.rejected(LOCKW + ["python3", "-I", "tools/f16_gates.py", "--ticket", "44c"], "f16_gates.py is never wrapped")
-        self.rejected(["python3", "-I", "tools/f16_gates.py", "--ticket", "43", "--only", "43-RUN"], "raw-flock tool f16_corpus.py",
+        self.rejected(["python3", "-I", "tools/f16_gates.py", "--ticket", "43", "--only", "43-RUM"], "unknown gate ids",
                       read_brief=self.fake_read(["python3", "-I", "tools/f16_corpus.py", "--run"], "43-RUN"))
         self.rejected(["python3", "-I", "tools/unknown_tool.py"], "no lock class for unknown_tool.py")
         self.rejected(["zsh", "-c", "python3 -I tools/f16_check.py --run"], "declared lock none", declared="none")
@@ -323,14 +325,9 @@ class LockClasses(TmpCase):
         self.rejected(["zsh", "-c", "mkdir -p x; build/release/phosphor --scene procedural"], "declared lock self but the string names gpu_lock", declared="self")
         self.rejected(["zsh", "-c", "env A=1 leaks --atExit -- x"], "declared lock none", declared="none")
 
-    def test_gates_without_a_raw_flock_tool_are_accepted(self):
+    def test_gates_are_accepted(self):
         s = fb.Step(id="9.9", row=9, name="gates", argv=["python3", "-I", "tools/f16_gates.py", "--ticket", "44c", "--only", "G"])
         self.assertEqual(fb.validate_step(s, read_brief=self.fake_read(["python3", "-I", "tools/f16_check.py", "--run"])), "self")
-
-    def test_raw_flock_constant_names_the_fourteen_tools(self):
-        self.assertEqual(len(fb.RAW_FLOCK_TOOLS), 14)
-        self.assertIn("tools/f15_transport_check.py", fb.RAW_FLOCK_TOOLS)
-        self.assertNotIn("tools/f16_check.py", fb.RAW_FLOCK_TOOLS)
 
 
 # --- T4 -----------------------------------------------------------------------------------------------------------------------------
@@ -372,6 +369,9 @@ class ExecutorTests(TmpCase):
         self.assertTrue(fb.is_busy(UV_U + ["tools/f16_check.py", "--run"], 4, BUSY_TEXT))
         self.assertFalse(fb.is_busy(UV_U + ["tools/f16_check.py", "--run"], 4, "no busy text"))
         self.assertEqual(fb.BUSY_RULES["f15_clip_check.py"], 3)
+        for tool in fb.GPU_LOCK_TOOLS:
+            if "overflow" in tool:
+                self.assertTrue(fb.is_busy(["zsh", tool, "build/release/phosphor", "out"], 3, BUSY_TEXT), tool)
 
     def test_expect_exit_list_and_regex(self):
         runner = FakeRunner({"r": (8, "ok line\n"), "q": (8, "other\n")})
@@ -464,8 +464,8 @@ SIX = ["combo-all-lobes-sun", "subsurface-volumetric-sun", "layers-patch", "tran
        "texture-coat-sun"]
 
 
-def f15_doc(rows, status="RED"):
-    return {"status": status, "scenarios": [{"scenario": n, "gates_pass": g, "expectation_met": m, "discriminating": d, "pending": p}
+def f15_doc(rows, status="RED", field="must_fail"):
+    return {"status": status, "scenarios": [{"scenario": n, "gates_pass": g, "expectation_met": m, "discriminating": d, field: p}
                                             for n, g, m, d, p in rows]}
 
 
@@ -540,16 +540,13 @@ class SelfTestTests(TmpCase):
     def test_apple9_that_sees_nothing(self):
         self.not_detected("apple9", swapped_same=True)
 
-    def test_green_on_red_runs_the_real_registry_file(self):
-        lines, ok = self.selftest(self.inputs())
-        self.assertIn("battery-self-test: green-on-red: detected", lines)
-        out, err = io.StringIO(), io.StringIO()
-        keys = self.dir / "keys04"
-        keys.mkdir()
-        (keys / "04.py").symlink_to(REPO / "tools/f16_keys/04.py")
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = f16_check.main(["--evaluate", "--expect", "green", "--keys-dir", str(keys), "--out", str(self.dir / "red"), "--only", "oit-planes-4"])
-        self.assertEqual(code, 1)
+    def test_green_on_red_needs_the_runner_to_refuse_a_recorded_failure(self):
+        inputs = self.inputs()
+        self.assertIn("battery-self-test: green-on-red: detected", self.selftest(inputs)[0])
+        with unittest.mock.patch.object(f16_check, "verdict", lambda entries: ("GREEN", 0)):
+            lines, ok = self.selftest(inputs)
+        self.assertFalse(ok)
+        self.assertIn("battery-self-test: comparator green-on-red did not detect a difference", lines)
 
     def test_apple9_names_exactly_the_swapped_scenario(self):
         inputs = self.inputs()
@@ -591,6 +588,12 @@ class F15StatesTests(TmpCase):
         doc = f15_doc(BASE_ROWS)
         self.assertEqual(fb.f15_states(doc, copy.deepcopy(doc)).names(), [])
 
+    def test_the_frozen_table_calls_the_must_fail_field_pending(self):
+        rows = BASE_ROWS + [("s-c", False, True, True, "negative control")]
+        frozen = f15_doc(rows, field="pending")
+        self.assertEqual(fb.f15_states(frozen, f15_doc(rows)).names(), [])
+        self.assertEqual(fb.f15_states(frozen, f15_doc(rows[:-1] + [("s-c", False, True, True, None)])).names(), ["s-c"])
+
     def test_flipped_gate_names_the_scenario(self):
         base = f15_doc(BASE_ROWS)
         cand = copy.deepcopy(base)
@@ -600,19 +603,19 @@ class F15StatesTests(TmpCase):
     def test_scenario_on_one_side_only(self):
         base = f15_doc(BASE_ROWS)
         cand = copy.deepcopy(base)
-        cand["scenarios"].append({"scenario": "extra", "gates_pass": True, "expectation_met": True, "discriminating": True, "pending": None})
+        cand["scenarios"].append({"scenario": "extra", "gates_pass": True, "expectation_met": True, "discriminating": True, "must_fail": None})
         self.assertEqual(fb.f15_states(base, cand).names(), ["extra"])
 
     def test_key_added_by_an_f16_ticket(self):
         # Battery triage 2026-12-02: a declared F16 key is accepted on the candidate side only when green and discriminating.
         base = f15_doc(BASE_ROWS)
         cand = copy.deepcopy(base)
-        cand["scenarios"].append({"scenario": "new-key", "gates_pass": True, "expectation_met": True, "discriminating": True, "pending": None})
+        cand["scenarios"].append({"scenario": "new-key", "gates_pass": True, "expectation_met": True, "discriminating": True, "must_fail": None})
         found = fb.f15_states(base, cand, added={"new-key": "18a1"})
         self.assertEqual(found.names(), [])
         self.assertTrue(any("new-key" in n for n in found.notes))
         # Controls: the same key not green; not discriminating; undeclared; present in the baseline only.
-        for field, value in (("gates_pass", False), ("discriminating", False), ("pending", "PAR-x")):
+        for field, value in (("gates_pass", False), ("discriminating", False), ("must_fail", "PAR-x")):
             bad = copy.deepcopy(cand)
             bad["scenarios"][-1][field] = value
             self.assertEqual(fb.f15_states(base, bad, added={"new-key": "18a1"}).names(), ["new-key"], field)
@@ -714,20 +717,18 @@ class RegistrationTests(TmpCase):
 
 
 # --- T10 ----------------------------------------------------------------------------------------------------------------------------
-def entry(key, gate_id, state="active", passed=True, controls=None, gated=True, met=True, owner="o"):
-    return {"key": key, "gate": gate_id, "kind": "k", "state": state, "owner": owner, "gated": gated, "result": {"pass": passed},
+def entry(key, gate_id, passed=True, controls=None, gated=True, met=True):
+    return {"key": key, "gate": gate_id, "kind": "k", "gated": gated, "result": {"pass": passed},
             "controls": {c: {"fails_gate": f} for c, f in (controls or {}).items()}, "expectation": {"met": met}}
 
 
 def spec(gate_id, controls=(), kind="oit-blend", gated=True, scene="s", **extra):
-    return dict({"gate": gate_id, "kind": kind, "owner": "o", "threshold": None, "controls": list(controls), "scene": scene, "gated": gated}, **extra)
+    return dict({"gate": gate_id, "kind": kind, "threshold": None, "controls": list(controls), "scene": scene, "gated": gated}, **extra)
 
 
-def synth_registry(keys, activated=None, retired=()):
+def synth_registry(keys):
     reg = f16_check.Registry()
     reg.keys = keys
-    reg.activated = set(keys if activated is None else activated)
-    reg.retired = set(retired)
     return reg
 
 
@@ -759,22 +760,6 @@ class CompletenessTests(TmpCase):
         reg = synth_registry({"k1": spec("G1", ["c1"]), "k1b": spec("G1", ["c1"]), "k8": spec("DEC-8", ["attach"]), "k3": spec("DEC-3", ["identity"])})
         partial = self.run_c(entries, reg=reg, exclusions={"k1": "judged elsewhere"})  # one live key of G1 is not excluded: named
         self.assertIn("G1", partial.names())
-
-    def test_gated_pending_key_names_key_and_owner(self):
-        entries = self.entries()
-        entries[0] = entry("k1", "G1", state="pending", passed=False, controls={"c1": True}, owner="30b", met=False)
-        found = self.run_c(entries)
-        self.assertIn("k1", found.names())
-        self.assertTrue(any("30b" in str(p) for p in found.problems))
-
-    def test_gated_false_pending_is_listed_only(self):
-        reg = self.registry()
-        reg.keys["kp"] = spec("G1", gated=False)
-        reg.activated.discard("kp")
-        entries = self.entries() + [entry("kp", "G1", state="pending", passed=False, gated=False, owner="19b")]
-        found = self.run_c(entries, reg)
-        self.assertEqual(found.names(), [])
-        self.assertIn("kp", " ".join(map(str, found.data["listed"])))
 
     def test_an_id_without_a_passing_gated_entry(self):
         entries = self.entries()
@@ -830,9 +815,9 @@ class CompletenessTests(TmpCase):
     def real_documents(self, reg, drop_gate=None):
         plain, variant = [], []
         for name, s in reg.keys.items():
-            if name in reg.retired or (drop_gate and s["gate"] == drop_gate):
+            if drop_gate and s["gate"] == drop_gate:
                 continue
-            e = {"key": name, "gate": s["gate"], "kind": s["kind"], "state": "active", "owner": s["owner"], "gated": s["gated"],
+            e = {"key": name, "gate": s["gate"], "kind": s["kind"], "gated": s["gated"],
                  "result": {"pass": True}, "controls": {c: {"fails_gate": True} for c in s["controls"]}, "expectation": {"met": True}}
             if fb.rigless_script(s, name):
                 continue
@@ -840,7 +825,7 @@ class CompletenessTests(TmpCase):
         for name in fb.DEFAULT_DERIVED_RIG_KEYS:
             base = reg.keys[name.split("/rig=")[0]]
             if not (drop_gate and base["gate"] == drop_gate):
-                plain.append({"key": name, "gate": base["gate"], "kind": "script", "state": "active", "owner": base["owner"], "gated": base["gated"],
+                plain.append({"key": name, "gate": base["gate"], "kind": "script", "gated": base["gated"],
                               "result": {"pass": True}, "controls": {c: {"fails_gate": True} for c in base["controls"]}, "expectation": {"met": True}})
         return [{"variant": None, "entries": plain}, {"variant": "overflow", "entries": variant}]
 
@@ -919,7 +904,7 @@ IDS = """0.1 0.2 0.4 0.6 0.7
 18.pre0 18.1 18.2 18.R 18.C 18.pause
 19.1 19.pause
 20.1 20.2 20.3 20.pause
-21.1 21.2 21.3 21.4
+21.1 21.2 21.4
 22.1 22.2 22.3
 23.2 23.1 23.3
 25.pre1 25.1 25.2 25.3
@@ -1008,8 +993,8 @@ class PlanPurityAndSteps(TmpCase):
 # --- T17 ----------------------------------------------------------------------------------------------------------------------------
 def selector_registry():
     keys = {
-        "rigless": spec(None, kind="script", scene=None, script="tools/a.sh"),
-        "withrig": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r"),
+        "rigless": spec(None, kind="script", scene=None, script="tools/a.py"),
+        "withrig": spec(None, kind="script", scene=None, script="tools/a.py", rig="r"),
         "ovf-pair-key": spec(None, kind="ovf-pair", scene="s-ovf"),
         "ovf-lit-key": spec(None, kind="ovf-lit", scene="s-lit", own_capture=False),
         "x@overflow": spec(None, kind="ras1-variant", scene="s-x"),
@@ -1034,17 +1019,15 @@ class SelectorsTests(TmpCase):
         (minus the keys that force the family, and under validate minus the strip-all rigs of VALIDATION_STRIPPED: every f16_absence rig,
         the activation-gate rigs but matrix-overflow, the raster-toggle activation rig); capture-rest is unchanged."""
         reg = selector_registry()
-        gate, toggle = "tools/f16_activation_gate.sh", "tools/f16_raster_toggle_check.sh"
-        reg.keys.update({"strip": spec(None, kind="script", scene=None, script="tools/f16_absence.sh", rig="r"),
+        gate, toggle = "tools/f16_activation_gate.py", "tools/f16_raster_toggle_check.py"
+        reg.keys.update({"strip": spec(None, kind="script", scene=None, script="tools/f16_absence.py", rig="r"),
                          "ag-seq": spec(None, kind="script", scene=None, script=gate, rig="sequence"),
                          "ag-hitch": spec(None, kind="script", scene=None, script=gate, rig="hitch"),
                          "ag-ovf": spec(None, kind="script", scene=None, script=gate, rig="matrix-overflow"),
                          "rt-act": spec(None, kind="script", scene=None, script=toggle, rig="activation"),
                          "rt-def": spec(None, kind="script", scene=None, script=toggle, rig="deferral"),
-                         "s@apple9": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r"),
-                         "sc": spec(None, kind="self-check", scene=None, self_check={"args": ["--x"], "line": "X"}),
-                         "dead": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r")})
-        reg.activated = set(reg.keys) - {"dead"}
+                         "s@apple9": spec(None, kind="script", scene=None, script="tools/a.py", rig="r"),
+                         "sc": spec(None, kind="self-check", scene=None, self_check={"args": ["--x"], "line": "X"})})
         backend = ["withrig", "strip", "ag-seq", "ag-hitch", "ag-ovf", "rt-act", "rt-def", "sc"]
         self.assertEqual(fb.backend_rest(reg), backend)
         self.assertEqual(fb.backend_rest(reg, validate=True), ["withrig", "ag-ovf", "rt-def", "sc"])
@@ -1060,27 +1043,27 @@ class SelectorsTests(TmpCase):
 
     def test_validation_stripped_rigs_match_the_backends(self):
         """WP EXCL (c) item 1: VALIDATION_STRIPPED is pinned to the backends.  f16_activation_gate keeps the API layer only in judge_overflow
-        (debug_layer=True), f16_raster_toggle_check only in judge_deferral; every other handler's rig is listed, and every active registry
+        (debug_layer=True), f16_raster_toggle_check only in judge_deferral; every other handler's rig is listed, and every registry
         key of the two scripts names a handled rig.  The environments strip both variables (absence: always; gate: API layer only)."""
         import f16_absence
         import f16_activation_gate as ag
         import f16_raster_toggle_check as rtc
         kept_gate = {rig for rig, handler in ag.HANDLERS.items() if handler == "judge_overflow"}
         self.assertEqual(kept_gate, {"matrix-overflow"})
-        self.assertEqual(set(fb.VALIDATION_STRIPPED["tools/f16_activation_gate.sh"]), set(ag.HANDLERS) - kept_gate)
+        self.assertEqual(set(fb.VALIDATION_STRIPPED["tools/f16_activation_gate.py"]), set(ag.HANDLERS) - kept_gate)
         kept_toggle = {rig for rig, handler in rtc.HANDLERS.items() if handler is rtc.judge_deferral}
         self.assertEqual(kept_toggle, {"deferral"})
-        self.assertEqual(set(fb.VALIDATION_STRIPPED["tools/f16_raster_toggle_check.sh"]), set(rtc.HANDLERS) - kept_toggle)
-        self.assertEqual(fb.VALIDATION_STRIPPED["tools/f16_absence.sh"], "*")
+        self.assertEqual(set(fb.VALIDATION_STRIPPED["tools/f16_raster_toggle_check.py"]), set(rtc.HANDLERS) - kept_toggle)
+        self.assertEqual(fb.VALIDATION_STRIPPED["tools/f16_absence.py"], "*")
         layers = {"MTL_DEBUG_LAYER": "1", "MTL_SHADER_VALIDATION": "1"}
         with unittest.mock.patch.dict(os.environ, layers):
             self.assertFalse(set(layers) & set(f16_absence.environment()))
             self.assertFalse(set(layers) & set(ag.environment()))
             self.assertEqual({k: v for k, v in ag.environment(debug_layer=True).items() if k in layers}, {"MTL_DEBUG_LAYER": "1"})
         reg = f16_check.load_registry()
-        handled = {"tools/f16_activation_gate.sh": set(ag.HANDLERS), "tools/f16_raster_toggle_check.sh": set(rtc.HANDLERS)}
+        handled = {"tools/f16_activation_gate.py": set(ag.HANDLERS), "tools/f16_raster_toggle_check.py": set(rtc.HANDLERS)}
         for name, s in reg.keys.items():
-            if s.get("script") in handled and name not in reg.retired and f16_check.key_state(reg, name) == "active":
+            if s.get("script") in handled:
                 self.assertIn(f16_check.script_rig(name, s), handled[s["script"]], name)
 
     def test_predicates(self):
@@ -1126,8 +1109,7 @@ class SelectorsTests(TmpCase):
             self.assertIn(derived, only)
         for base in ("dec-overflow", "dec-overflow-textured", "dec-overflow-normal", "oit-planes-1@ovf"):
             self.assertNotIn(base, only)
-        self.assertIn("--expect", argv)
-        self.assertEqual(argv[argv.index("--expect") + 1], "green")
+        self.assertNotIn("--expect", argv)
         self.assertEqual(argv[argv.index("--out") + 1], f"{self.out}/f16-check/a1")
         variant_argv = self.argv_of("18.2")
         self.assertIn("--variant", variant_argv)
@@ -1392,7 +1374,7 @@ class Rows6And23(TmpCase):
         """Attempt 6's 23.1 shapes: a script key with a control, a ras1-variant @overflow key under --variant overflow, an @apple9-named
         capture key (every one O7-MISSING in attempt 6), and a capture_rest key of zero allocations."""
         reg = synth_registry({"plain": spec(None, kind="oit-blend", scene="s1"),
-                              "scr": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r", controls=["c1"]),
+                              "scr": spec(None, kind="script", scene=None, script="tools/a.py", rig="r", controls=["c1"]),
                               "ras@apple9": spec(None, kind="ras1-variant", scene="s2", extra=["--force-family", "apple9"]),
                               "ras@overflow": spec(None, kind="ras1-variant", scene="s2")})
         check = self.dir / "check"
@@ -1408,8 +1390,9 @@ class Rows6And23(TmpCase):
         reg, check, keys18 = self.o7_fixture()
         jobs = fb.o7_jobs(reg, check, "/b/phosphor", self.dir / "step", keys18, shim="/s/phosphor")
         self.assertEqual([(j.key, j.kind, j.folder) for j in jobs], [("scr", "script", "scr"), ("scr", "script", "scr")])
-        self.assertEqual(jobs[0].argv, ["zsh", "tools/a.sh", "/s/phosphor", str(self.dir / "step" / "scr"), "r"])
-        self.assertEqual(jobs[1].argv, ["zsh", "tools/a.sh", "/s/phosphor", str(self.dir / "step" / "scr" / "control-c1"), "r", "--control", "c1"])
+        self.assertEqual(jobs[0].argv, [*PY, "tools/a.py", "/s/phosphor", str(self.dir / "step" / "scr"), "r"])
+        self.assertEqual(jobs[1].argv,
+                         [*PY, "tools/a.py", "/s/phosphor", str(self.dir / "step" / "scr" / "control-c1"), "r", "--control", "c1"])
         # WP EXCL: the ras1-variant folders take the twins of their recorded capture commands (their own variant and family)
         commands = self.record_captures(reg, check, {"ras@apple9": None, "ras@overflow": "overflow"})
         jobs = fb.o7_jobs(reg, check, "/b/phosphor", self.dir / "step", keys18, shim="/s/phosphor", reports=sorted(check.rglob("*.json")),
@@ -1733,7 +1716,7 @@ class Rows6And23(TmpCase):
             out.mkdir(parents=True)
             if twin:
                 self.write_twin(out / "report.o7.json", 2, [(0, "A"), (1, "B")])
-            job = fb.O7Job(key, "script", key, ["zsh", "tools/x.sh", "/s/phosphor", str(out), "fog", "--control", control])
+            job = fb.O7Job(key, "script", key, [*PY, "tools/x.py", "/s/phosphor", str(out), "fog", "--control", control])
             battery = types.SimpleNamespace(
                 check_for=lambda *a: Path("/c"), o7_scope=lambda check: ([], [], []), o7_keys=lambda: [], registry=None,
                 ctx=types.SimpleNamespace(bin="/b/phosphor", b="/b", root=self.dir, out=self.dir, phase=self.dir),
@@ -2033,12 +2016,12 @@ class Rows6And23(TmpCase):
         asked = []
         rerun = self.dir / "rerun"
         jobs = fb.o7_jobs(reg, check, "/b/phosphor", rerun, items, shim=lambda tokens: asked.append(tokens) or f"/s{len(tokens)}/phosphor")
-        script = [(j.folder, j.tokens, j.argv[2]) for j in jobs if j.kind == "script"]
+        script = [(j.folder, j.tokens, j.argv[len(PY) + 1]) for j in jobs if j.kind == "script"]
         self.assertEqual(script, [("scr", (), "/s0/phosphor"), ("scr", (), "/s0/phosphor"),
                                   ("family-apple9/scr@apple9", ("--no-pipeline-archive", "--force-family", "apple9"), "/s3/phosphor"),
                                   ("family-apple9/scr@apple9", ("--no-pipeline-archive", "--force-family", "apple9"), "/s3/phosphor"),
                                   ("scr@validate", ("--no-pipeline-archive",), "/s1/phosphor"), ("scr@validate", ("--no-pipeline-archive",), "/s1/phosphor")])
-        self.assertEqual([j for j in jobs if j.kind == "script"][2].argv[3], str(rerun / "family-apple9" / "scr@apple9"))
+        self.assertEqual([j for j in jobs if j.kind == "script"][2].argv[len(PY) + 2], str(rerun / "family-apple9" / "scr@apple9"))
         for rel in ("family-apple9/scr@apple9/report.o7.json", "family-apple9/scr@apple9/control-c1/report.o7.json", "scr@validate/report.o7.json"):
             self.write_twin(rerun / rel, 2, [(0, "A"), (1, "B")])
         _, paths = fb.o7_classes(jobs, check, rerun)
@@ -2263,7 +2246,7 @@ class Rows6And23(TmpCase):
         backend run of the HEAD binary is re-run through the shim, one of a binary rows.json o7_binaries names is listed."""
         out = self.dir / "out"
         phase = self.dir
-        reg = synth_registry({"scr": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r")})
+        reg = synth_registry({"scr": spec(None, kind="script", scene=None, script="tools/a.py", rig="r")})
         head, patched = str(out / "root/build/release/phosphor"), str(phase / "build/f16-patch-cache/x-y/root/build/release/phosphor")
 
         def report(rel, alloc):
@@ -2293,7 +2276,7 @@ class Rows6And23(TmpCase):
                                  ("listed", ("rows/18/18.46c.G-b/r1/g/report.json",)),
                                  ("script", ("rows/18/18.46c.G-a/r1/g",))])
         rec = next(j for j in jobs if j.kind == "script")
-        self.assertEqual(rec.argv[:3] + rec.argv[4:], ["zsh", "tools/a.sh", "/s/phosphor", "r", "--control", "c1"])
+        self.assertEqual(rec.argv[:-4] + rec.argv[-3:], [*PY, "tools/a.py", "/s/phosphor", "r", "--control", "c1"])
         self.assertEqual(next(j for j in jobs if j.kind == "listed").why, "a patch-run tree (test)")
         # without plan.txt the backend runs are unknown and the logged-argv report keeps its twin (the attempt 7b behaviour for G-a / G-b)
         jobs = fb.o7_jobs(reg, None, head, self.dir / "step", [], shim="/s/phosphor", roots=roots, reports=[logged, noise, a, b],
@@ -2372,7 +2355,7 @@ class Rows6And23(TmpCase):
 
     def test_o7_keys_adds_the_script_keys_of_rows_19_and_22(self):
         reg = synth_registry({"cap": spec(None, kind="oit-blend", scene="s1"),
-                              "scr": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r")})
+                              "scr": spec(None, kind="script", scene=None, script="tools/a.py", rig="r")})
         parts = {18: [fb.Invocation(step_id="18.1", only=["cap", "scr"], extras=["--no-pipeline-archive"])],
                  19: [fb.Invocation(step_id="19.1", only=["cap", "scr"], family="apple9", extras=["--no-pipeline-archive"])],
                  22: [fb.Invocation(step_id="22.1", only=["cap", "scr"], validate=True),
@@ -2566,10 +2549,10 @@ class O7Rules7c(TmpCase):
 
     def test_o7_only_links_the_other_jobs_to_the_previous_run(self):
         previous, folder = self.dir / "r1", self.dir / "r2"
-        jobs = [fb.O7Job("pyr", "script", "pyr", ["zsh", "x.sh", "/s", str(folder / "pyr"), "r"]),
-                fb.O7Job("pyr", "script", "pyr", ["zsh", "x.sh", "/s", str(folder / "pyr" / "control-c"), "r", "--control", "c"]),
-                fb.O7Job("pyr@apple9", "script", "family-apple9/pyr@apple9", ["zsh", "x.sh", "/s", str(folder / "family-apple9/pyr@apple9"), "r"]),
-                fb.O7Job("decal", "script", "decal", ["zsh", "x.sh", "/s", str(folder / "decal"), "r"]),
+        jobs = [fb.O7Job("pyr", "script", "pyr", [*PY, "x.py", "/s", str(folder / "pyr"), "r"]),
+                fb.O7Job("pyr", "script", "pyr", [*PY, "x.py", "/s", str(folder / "pyr" / "control-c"), "r", "--control", "c"]),
+                fb.O7Job("pyr@apple9", "script", "family-apple9/pyr@apple9", [*PY, "x.py", "/s", str(folder / "family-apple9/pyr@apple9"), "r"]),
+                fb.O7Job("decal", "script", "decal", [*PY, "x.py", "/s", str(folder / "decal"), "r"]),
                 fb.O7Job("c1", "command", "cmd/aaa", ["/b/phosphor"]), fb.O7Job("c2", "command", "cmd/bbb", ["/b/phosphor"]),
                 fb.O7Job("base", "listed", "", [], why="a base binary")]
         for sub in ("pyr", "family-apple9/pyr@apple9", "decal", "cmd/aaa", "cmd/bbb"):
@@ -2674,17 +2657,16 @@ class GpuHold(TmpCase):
 
     def setUp(self):
         super().setUp()
-        # Closure attempt 7 (WP D1, device run of 10.10): these cases test a process that holds no GPU lock yet; the battery runs
-        # f6_check's ctest inside its weight-2 GPU hold, whose F16_HEAVY_LOCK_WEIGHT=2 makes the tools (rightly) skip their own lock.
+        # A process below no holder: CTest itself can run inside a GPU hold (tools/f6_check.sh).
         env = unittest.mock.patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop("F16_HEAVY_LOCK_WEIGHT", None)
+        for name in gpu_lock.HELD:
+            os.environ.pop(name, None)
 
-    def heavy(self, holder, private=False):
-        words = ["python3", "-I", f"{REPO}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", f"battery:gpu:{holder}",
-                 "--timeout", str(fb.GPU_HOLD_WAIT_SECONDS)]   # review 2 of WP EXCL, finding 4: the wait for the hold is bounded
-        return words + (["--gpu-lock", str(self.out / fb.PRIVATE_GPU_LOCK)] if private else []) + ["--"]
+    def heavy(self, holder):
+        return ["python3", "-I", f"{REPO}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", f"battery:gpu:{holder}",
+                "--timeout", str(fb.GPU_HOLD_WAIT_SECONDS), "--"]   # review 2 of WP EXCL, finding 4: the wait for the hold is bounded
 
     def run_steps(self, steps, runner):
         battery = self.battery(runner=runner)
@@ -2697,28 +2679,23 @@ class GpuHold(TmpCase):
         steps = self.plan_steps()
         battery = self.battery()
         for s in steps:
-            if s.kind != "command":
-                continue
+            if s.kind != "command" or (s.lock == "self" and s.declared_lock):
+                continue   # a `zsh -c` string declared self: test_shell_strings
             tool = fb.tool_name_of(battery.expand(s))
-            expected = {"gpu_lock": "shared", "heavy2": None, "none": None}.get(s.lock)
-            if s.lock == "self":
-                expected = None if tool == "f16_gates.py" or s.declared_lock else ("private" if f"tools/{tool}" in fb.RAW_FLOCK_TOOLS else "shared")
-            if s.lock == "self" and s.declared_lock:
-                continue   # `zsh -c` strings: test_shell_strings
-            self.assertEqual(s.hold, expected, (s.id, s.lock, tool))
+            self.assertEqual(s.hold, s.lock == "gpu_lock" or (s.lock == "self" and tool != "f16_gates.py"), (s.id, s.lock, tool))
         by_id = {s.id: s for s in steps}
         for row in (18, 19, 22):
             checks = [s for s in steps if s.row == row and s.kind == "command" and fb.tool_name_of(battery.expand(s)) == "f16_check.py"]
             self.assertTrue(checks, row)
-            self.assertEqual({s.hold for s in checks}, {"shared"}, row)
-        self.assertEqual((by_id["23.2"].hold, by_id["23.3"].hold, by_id["8.1"].hold), ("shared", "shared", "private"))
-        self.assertTrue(any(line.startswith("# GPU hold (tools/heavy_lock.py run --weight 2 per job, F16.46): shared GPU lock ") and " 18.R " in line
+            self.assertEqual({s.hold for s in checks}, {True}, row)
+        self.assertEqual((by_id["23.2"].hold, by_id["23.3"].hold, by_id["8.1"].hold), (True, True, True))
+        self.assertTrue(any(line.startswith("# GPU hold (tools/heavy_lock.py run --weight 2 per job, F16.46): ") and " 18.R " in line
                             and " 23.2 " in line and " 8.1 " in line for line in self.plan_lines()))
         # row 24, the timing window, is never held (it runs alone after its quiet check)
         row24 = [s for s in fb.Battery(self.ctx(), runner=FakeRunner(), query=FakeQuery(), options=fb.Options(rows=(24,))).build_plan()
                  if isinstance(s, fb.Step) and s.row == 24]
         self.assertTrue(row24)
-        self.assertEqual({s.hold for s in row24}, {None})
+        self.assertEqual({s.hold for s in row24}, {False})
 
     def test_the_runner_gets_the_hold_and_the_judge_the_step(self):
         runner = FakeRunner({"vc": (0, "ok\n"), "busy": (4, BUSY_TEXT + "\n")})
@@ -2731,7 +2708,7 @@ class GpuHold(TmpCase):
         calls = {c["argv"][-1]: c["argv"] for c in runner.calls}
         self.assertEqual(len(runner.calls), 5)
         self.assertEqual(calls["vc"], self.heavy("4.1") + battery.expand(steps[0]))
-        self.assertEqual(calls["raw"], self.heavy("8.1", private=True) + battery.expand(steps[1]))
+        self.assertEqual(calls["raw"], self.heavy("8.1") + battery.expand(steps[1]))
         self.assertEqual(calls["build"], battery.expand(steps[2]))   # a build keeps its own weight-2 wrapper, never a second hold
         self.assertEqual(calls["timing"], battery.expand(steps[3]))   # row 24: no hold
         self.assertEqual(calls["timing"][:3], ["python3", "-I", f"{REPO}/tools/gpu_lock.py"])
@@ -2749,10 +2726,10 @@ class GpuHold(TmpCase):
         battery = fb.Battery(self.ctx(), runner=runner, query=FakeQuery(), read_brief=lambda ticket, branch=None: brief,
                              clock=lambda: datetime(2026, 12, 2, 10, 0, 0))
         battery.finalize(s)
-        self.assertEqual(s.hold, "private")
+        self.assertTrue(s.hold)
         battery.execute([s])
-        self.assertEqual([c["argv"] for c in runner.calls], [self.heavy("17.1", True) + brief["gates"][0]["cmd"],
-                                                             self.heavy("17.1.control", True) + brief["gates"][0]["control"]["cmd"]])
+        self.assertEqual([c["argv"] for c in runner.calls], [self.heavy("17.1") + brief["gates"][0]["cmd"],
+                                                             self.heavy("17.1.control") + brief["gates"][0]["control"]["cmd"]])
         self.assertIn(" PASS ", parse_steps(self.out)[0])
 
     def test_the_wait_for_the_hold_is_bounded_and_a_timed_out_hold_is_busy(self):
@@ -2781,13 +2758,13 @@ class GpuHold(TmpCase):
             self.run_steps([fb.Step(id="4.1", row=4, name=name, argv=argv, timeout=600)], runner)
             self.assertIn(" FAIL ", parse_steps(self.out)[0], name)
             self.assertEqual(runner.calls[0]["timeout"], 600 + (wait if hold else 0), name)
-        self.assertTrue(fb.hold_busy("shared", 4, busy))
-        self.assertFalse(fb.hold_busy("shared", 1, busy))
-        self.assertFalse(fb.hold_busy(None, 4, busy))
+        self.assertTrue(fb.hold_busy(True, 4, busy))
+        self.assertFalse(fb.hold_busy(True, 1, busy))
+        self.assertFalse(fb.hold_busy(False, 4, busy))
         with unittest.mock.patch.dict(os.environ, {"F16_HEAVY_LOCK_WEIGHT": "2"}):   # under an outer holder nothing waits: the step's budget
-            self.assertEqual(fb.Battery.held_wait("shared", 600), 600)
-        self.assertEqual(fb.Battery.held_wait(None, 600), 600)
-        self.assertIsNone(fb.Battery.held_wait("shared", None))
+            self.assertEqual(fb.Battery.held_wait(True, 600), 600)
+        self.assertEqual(fb.Battery.held_wait(False, 600), 600)
+        self.assertIsNone(fb.Battery.held_wait(True, None))
 
     def test_a_timed_out_hold_of_a_direct_gate_and_of_a_twin_is_busy(self):
         busy = "heavy_lock: busy (weight 2, holder battery:gpu:17.1)\n"
@@ -2817,13 +2794,13 @@ class GpuHold(TmpCase):
                                           held_wait=fb.Battery.held_wait, runner=run)
         with unittest.mock.patch.object(fb, "o7_jobs", return_value=[job]), unittest.mock.patch.object(fb, "_lock_words", return_value=[]):
             with self.assertRaises(fb.HoldBusy):
-                fb.b_o7(namespace, types.SimpleNamespace(hold="shared", id="23.2", timeout=60), 0, folder)
+                fb.b_o7(namespace, types.SimpleNamespace(hold=True, id="23.2", timeout=60), 0, folder)
             self.assertIn(" BUSY ", self.run_builtin_verdict(fb.b_o7, namespace, folder))
 
     def run_builtin_verdict(self, function, namespace, folder):
         """run_builtin's verdict line for a builtin that raises HoldBusy (a real Battery around the fake namespace's function)."""
         battery = self.battery()
-        step = fb.Step(id="23.2", row=23, name="o7", kind="builtin", builtin="o7", hold="shared")
+        step = fb.Step(id="23.2", row=23, name="o7", kind="builtin", builtin="o7", hold=True)
         with unittest.mock.patch.dict(fb.BUILTINS, {"o7": lambda b, st, k, fo: function(namespace, st, k, fo)}):
             battery.finalize(step)
             battery.execute([step])
@@ -2838,40 +2815,35 @@ class GpuHold(TmpCase):
 
     def test_shell_strings(self):
         def hold(text, declared="self"):
-            return fb.gpu_hold(["zsh", "-c", text], declared)
-        self.assertEqual(hold("python3 -I tools/f16_battery/patches/ctrl_step.py 09a.d3 --bin b"), "shared")
-        self.assertEqual(hold("python3 -I tools/f15_corpus.py --run --binary b"), "private")
-        self.assertIsNone(hold("bash tools/linux_container_check.sh --src r --heavy-lock battery:linux"))
-        self.assertIsNone(hold("python3 -I tools/f16_check.py --run", declared="none"))
-        for text in ("python3 -I tools/unknown_gpu_tool.py", "tools/f15_corpus.py; tools/f16_check.py", "tools/f16_gates.py; tools/f16_check.py"):
+            return fb.needs_gpu_hold(["zsh", "-c", text], declared)
+        self.assertTrue(hold("python3 -I tools/f16_battery/patches/ctrl_step.py 09a.d3 --bin b"))
+        self.assertTrue(hold("python3 -I tools/f15_corpus.py --run --binary b"))
+        self.assertTrue(hold("tools/f15_corpus.py; tools/f16_check.py"))
+        self.assertFalse(hold("bash tools/linux_container_check.sh --src r --heavy-lock battery:linux"))
+        self.assertFalse(hold("python3 -I tools/f16_check.py --run", declared="none"))
+        for text in ("python3 -I tools/unknown_gpu_tool.py", "tools/f16_gates.py; tools/f16_check.py"):
             with self.subTest(text=text), self.assertRaises(fb.PlanError):
                 hold(text)
-        self.assertEqual(fb.gpu_hold(["python3", "-I", "/p/tools/gpu_lock.py", "zsh", "-c", "x"], "gpu_lock"), "shared")
-        self.assertIsNone(fb.gpu_hold(["python3", "-I", "/r/tools/f16_gates.py", "--ticket", "01a"]))
-        self.assertIsNone(fb.gpu_hold(["python3", "-I", "/p/tools/heavy_lock.py", "run", "--weight", "2", "--holder", "b", "--", "cmake", "--build", "x"]))
+        self.assertTrue(fb.needs_gpu_hold(["python3", "-I", "/p/tools/gpu_lock.py", "zsh", "-c", "x"], "gpu_lock"))
+        self.assertFalse(fb.needs_gpu_hold(["python3", "-I", "/r/tools/f16_gates.py", "--ticket", "01a"]))
+        self.assertFalse(fb.needs_gpu_hold(["python3", "-I", "/p/tools/heavy_lock.py", "run", "--weight", "2", "--holder", "b", "--", "cmake", "--build", "x"]))
 
     def test_an_outer_holder(self):
         battery = self.battery()
         with unittest.mock.patch.dict(os.environ, {"F16_HEAVY_LOCK_WEIGHT": "2"}):
-            self.assertEqual(battery.held("shared", "4.1", ["a"]), ["a"])
-            self.assertEqual(battery.held(None, "0.1", ["a"]), ["a"])
-            # review 2 of WP EXCL, finding 5: a `private` step's raw-flock tool takes the shared GPU file the outer holder holds -- refused
-            # (it used to run unwrapped and report busy); negative control: the same step without an outer holder is wrapped
-            with self.assertRaises(fb.UsageError) as refused:
-                battery.held("private", "8.1", ["a"])
-            self.assertIn("holds the shared GPU lock file", str(refused.exception))
-            self.assertIn("8.1", str(refused.exception))
+            self.assertEqual(battery.held(True, "4.1", ["a"]), ["a"])
+            self.assertEqual(battery.held(False, "0.1", ["a"]), ["a"])
         with unittest.mock.patch.dict(os.environ, {"F16_HEAVY_LOCK_WEIGHT": "1"}), self.assertRaises(fb.UsageError):
-            battery.held("shared", "4.1", ["a"])
+            battery.held(True, "4.1", ["a"])
         with unittest.mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("F16_HEAVY_LOCK_WEIGHT", None)
-            self.assertEqual(battery.held("private", "8.1", ["a"]), self.heavy("8.1", True) + ["a"])
-            self.assertEqual(battery.held(None, "0.1", ["a"]), ["a"])
+            self.assertEqual(battery.held(True, "8.1", ["a"]), self.heavy("8.1") + ["a"])
+            self.assertEqual(battery.held(False, "0.1", ["a"]), ["a"])
 
-    def test_the_real_heavy_lock_keeps_builds_out_and_picks_the_gpu_file(self):
+    def test_the_real_heavy_lock_keeps_builds_out_and_holds_the_gpu_file(self):
         # The real tools/heavy_lock.py through the real runner, in private lock folders: inside a hold a weight-1 `--try` (a build) is busy
-        # (4); a shared hold holds the GPU lock file (a raw-flock tool would be busy), a private one leaves it free (the raw tool takes it).
-        # Negative control: without a hold the build starts (0).  tools/gpu_lock.py inside a shared hold finishes (no flock of its own).
+        # (4) and the GPU lock file is held.
+        # Negative control: without a hold the build starts (0).  tools/gpu_lock.py inside a hold finishes (no flock of its own).
         self.out.mkdir(parents=True)
         probe, ps = self.dir / "probe.py", self.dir / "ps.txt"
         probe.write_text(HOLD_PROBE)
@@ -2883,14 +2855,13 @@ class GpuHold(TmpCase):
         got = {}
         with unittest.mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("F16_HEAVY_LOCK_WEIGHT", None)
-            for name, mode, argv in (("shared", "shared", command), ("private", "private", command), ("none", None, command),
-                                     ("gpu_lock", "shared", ["python3", "-I", str(REPO / "tools" / "gpu_lock.py"), *command])):
+            for name, hold, argv in (("held", True, command), ("free", False, command),
+                                     ("gpu_lock", True, ["python3", "-I", str(REPO / "tools" / "gpu_lock.py"), *command])):
                 log = self.dir / f"{name}.log"
-                code = fb.default_runner(battery.held(mode, name, argv), env, str(self.dir), str(log), 60)
+                code = fb.default_runner(battery.held(hold, name, argv), env, str(self.dir), str(log), 60)
                 got[name] = (code, log.read_text().strip().splitlines()[-1] if log.read_text().strip() else "")
-        self.assertEqual(got["shared"], (0, "weight 2 build-try 4 raw-gpu-flock held"))
-        self.assertEqual(got["private"], (0, "weight 2 build-try 4 raw-gpu-flock free"))
-        self.assertEqual(got["none"], (0, "weight None build-try 0 raw-gpu-flock free"))
+        self.assertEqual(got["held"], (0, "weight 2 build-try 4 raw-gpu-flock held"))
+        self.assertEqual(got["free"], (0, "weight None build-try 0 raw-gpu-flock free"))
         self.assertEqual(got["gpu_lock"], (0, "weight 2 build-try 4 raw-gpu-flock held"))
 
 

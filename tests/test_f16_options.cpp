@@ -1,18 +1,14 @@
 // F16 ticket 03: the command-line surface of F16 (options, values, refusals).  The tables below are typed from the
 // ticket's option table (.scratch/f16/issues/03-options-report-support-table.md), never generated from the code under test.
 #include "core/capture_signals.h"
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "core/oit_order.h"
 #include "diagnostics/bench_report.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/gpu_types.h"
 
 #include <doctest/doctest.h>
 
-#include <charconv>
-#include <fstream>
-#include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,7 +19,7 @@ namespace {
 
 bool parseArgs(std::vector<const char*> args, LaunchOptions& out, std::string& error) {
     args.insert(args.begin(), "phosphor");
-    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), out, error);
 }
 
 struct AcceptCase {
@@ -68,7 +64,7 @@ const std::vector<AcceptCase>& acceptTable() {
         // F16.43 (G43b review item 1): stack-raster needs a lighting receiver (the explicit form it reverts)
         {"debug-transparency-corrupt stack-raster", {"--debug-transparency-corrupt", "stack-raster", "--render-path", "visibility", "--ao", "gtao"}},
         {"debug-transparency-indexed", {"--debug-transparency-indexed", "--render-path", "visibility"}},
-        {"debug-meshlets-corrupt tcount", {"--debug-meshlets-corrupt", "tcount", "--render-path", "visibility"}},
+        {"debug-meshlets-corrupt tcount", {"--debug-meshlets-corrupt", "tcount", "--debug-meshlets", "1", "--render-path", "visibility"}},
         {"debug-particles", {"--debug-particles", "8", "--frames", "8", "--fixed-timestep"}},
         {"debug-particles-corrupt skip-group", {"--debug-particles-corrupt", "skip-group"}},
         {"debug-particles-dump", {"--debug-particles-dump", "dumpdir", "--debug-particles", "8", "--frames", "8", "--fixed-timestep"}},
@@ -89,7 +85,6 @@ const std::vector<AcceptCase>& acceptTable() {
 const std::vector<RefuseCase>& refuseTable() {
     static const std::vector<RefuseCase> table = {
         {"raster-without-transparency", {"--transmission", "raster", "--transparency", "off"}, {"--transmission", "--transparency"}},
-        {"raster-with-metalfx", {"--transmission", "raster", "--lighting-denoise", "metalfx"}, {"--transmission", "--lighting-denoise"}},
         {"probes-with-rt", {"--transmission", "probes", "--rt", "on"}, {"--transmission", "--rt"}},
         {"particles-check-without-transparency",
          {"--debug-particles", "8", "--transparency", "off", "--frames", "8", "--fixed-timestep"},
@@ -136,33 +131,13 @@ TEST_CASE("F16 03: the four refusal controls refuse with both option names") {
 
 namespace {
 
-/// Runs one F16 option through the lane parser alone (no launcher implications, no validation) with the launcher's own error texts.
-F16ParseResult parseDirect(const std::string& option, std::vector<std::string> values, LaunchOptions& o, std::string& error) {
-    size_t pos = 0;
-    auto next = [&]() -> std::optional<std::string_view> {
-        if (pos >= values.size()) {
-            error = option + " requires a value";
-            return std::nullopt;
-        }
-        return std::string_view(values[pos++]);
-    };
-    F16ArgReader reader;
-    reader.value = next;
-    reader.count = [&](u32& target) {
-        const auto value = next();
-        if (!value) return false;
-        u32 parsed = 0;
-        const std::string copy(*value);
-        const char* end = copy.data() + copy.size();
-        const auto [ptr, ec] = std::from_chars(copy.data(), end, parsed);
-        if (ec != std::errc{} || ptr != end || copy.empty()) {
-            error = option + ": expected a non-negative integer, got '" + std::string(*value) + "'";
-            return false;
-        }
-        target = parsed;
-        return true;
-    };
-    return parseF16Option(option, reader, o, error);
+/// Reads one option without the rules between options: the unknown option after it stops the parser before them.
+bool readDirect(const std::string& option, const std::vector<std::string>& values, LaunchOptions& o, std::string& error) {
+    std::vector<const char*> args{option.c_str()};
+    for (const std::string& value : values) args.push_back(value.c_str());
+    args.push_back("--stop");
+    parseArgs(args, o, error);
+    return error == "unknown option --stop";
 }
 
 struct OptionRow {
@@ -216,11 +191,10 @@ const std::vector<CorruptName>& transparencyCorrupt() {
         {"tt-gradient", 15}, {"lag-no-reset", 16},
         {"footprint-lit", 17}, // F16.43 decision C: the legacy variant of gate 43's control
         {"stack-raster", 18},  // F16.43 (G43b review item 1): the lit stack column's control
-        {"no-full-twins", 19}, // F16 R7 closing review: the control of the visibility full-union overflow prewarm
-        {"drawn-held", 20},    // F16 R7 residual review 2: the control of "nothing drawn routed is re-held"
-        {"held-unroute", 21},  // F16 R7 residual review N1: the control of "a held BLEND add keeps a routed drawn record whole"
-        {"rebuild-unroute", 22}, // F16 R7 final review 2: the control of "a run-time rebuild keeps N1's whole hold"
-        {"union-unwaited", 23},  // F16.46 (WP UNION): the control of "a union-moving held delta waits for the union-keyed owners"
+        {"drawn-held", 19},    // F16 R7 residual review 2: the control of "nothing drawn routed is re-held"
+        {"held-unroute", 20},  // F16 R7 residual review N1: the control of "a held BLEND add keeps a routed drawn record whole"
+        {"rebuild-unroute", 21}, // F16 R7 final review 2: the control of "a run-time rebuild keeps N1's whole hold"
+        {"union-unwaited", 22},  // F16.46 (WP UNION): the control of "a union-moving held delta waits for the union-keyed owners"
     };
     return table;
 }
@@ -247,43 +221,24 @@ const std::vector<CaptureSignalRow>& captureSignals() {
     return table;
 }
 
-std::string readHelpBlock() {
-    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/src/core/launch_options.h");
-    std::stringstream buffer;
-    buffer << in.rdbuf();
-    const std::string text = buffer.str();
-    // The documentation comment runs from its title line to the last line before the first declaration (located by text, not by number).
-    const size_t first = text.find("// LaunchOptions -- command-line switches of the app.");
-    const size_t last = text.find("// (e.g. -NSDocumentRevisionsDebugMode when launched from Xcode).");
-    REQUIRE(first != std::string::npos);
-    REQUIRE(last != std::string::npos);
-    REQUIRE(first < last);
-    return text.substr(first, last - first);
-}
-
 const char* const kGuideText = "Guide capture requires the direct-lighting module (--lighting clustered|brute|restir, --gi, --reflections, --ao, "
                                "--lighting-denoise or --fog)";
 
 } // namespace
 
-TEST_CASE("F16 03: every option of the table is an F16 option of the lane parser and is in the --help block") {
-    const std::string help = readHelpBlock();
+TEST_CASE("F16 03: every option of the table is accepted by the parser and is in the --help block") {
+    const std::string help = launchOptionsHelp();
     for (const OptionRow& row : optionTable()) {
         CAPTURE(row.option);
         CHECK(help.find(row.option) != std::string::npos);
         LaunchOptions o;
         std::string error;
-        // A bogus value: the option is recognised (never NotMine) and its value is judged.
-        const F16ParseResult result = parseDirect(row.option, {"1"}, o, error);
-        CHECK(result != F16ParseResult::NotMine);
+        readDirect(row.option, {"1"}, o, error); // a bogus value for some: recognised, and the value is judged
+        CHECK(error != "unknown option " + std::string(row.option));
     }
     // The existing options of the table's neighbourhood and the F16 value of an existing one.
     CHECK(help.find("tcount") != std::string::npos);
     for (const CaptureSignalRow& s : captureSignals()) CHECK(help.find(s.name) != std::string::npos);
-    LaunchOptions o;
-    std::string error;
-    CHECK(parseDirect("--specular-ms", {"on"}, o, error) == F16ParseResult::NotMine); // negative control: not an F16 option
-    CHECK(parseDirect("--debug-meshlets-corrupt", {"tcount"}, o, error) == F16ParseResult::NotMine); // the launcher's own branch
 }
 
 TEST_CASE("F16 03: defaults are the owner's (batch 2026-11-19)") {
@@ -295,9 +250,7 @@ TEST_CASE("F16 03: defaults are the owner's (batch 2026-11-19)") {
     CHECK(o.particles);
     CHECK(o.particleCapacity == 65536);
     CHECK(o.particleCapacity == PARTICLE_CAPACITY_DEFAULT);
-    CHECK_FALSE(o.particleCapacityGiven);
     CHECK(o.particleSort);
-    CHECK_FALSE(o.particleSortGiven);
     CHECK(o.decals);
     CHECK(o.oitDebug == OitDebug::Off);
     CHECK(o.debugOitOrder.kind == OitOrderKind::Forward);
@@ -327,16 +280,15 @@ TEST_CASE("F16 03: every legal value parses and is stored") {
     std::string error;
     for (const char* v : {"on", "off"}) {
         o = LaunchOptions{};
-        REQUIRE(parseDirect("--transparency", {v}, o, error) == F16ParseResult::Parsed);
+        REQUIRE(readDirect("--transparency", {v}, o, error));
         CHECK(o.transparency == (std::string(v) == "on"));
-        REQUIRE(parseDirect("--particles", {v}, o, error) == F16ParseResult::Parsed);
+        REQUIRE(readDirect("--particles", {v}, o, error));
         CHECK(o.particles == (std::string(v) == "on"));
-        REQUIRE(parseDirect("--decals", {v}, o, error) == F16ParseResult::Parsed);
+        REQUIRE(readDirect("--decals", {v}, o, error));
         CHECK(o.decals == (std::string(v) == "on"));
-        REQUIRE(parseDirect("--particle-sort", {v}, o, error) == F16ParseResult::Parsed);
+        REQUIRE(readDirect("--particle-sort", {v}, o, error));
         CHECK(o.particleSort == (std::string(v) == "on"));
-        CHECK(o.particleSortGiven);
-        REQUIRE(parseDirect("--debug-transmission-route", {v}, o, error) == F16ParseResult::Parsed);
+        REQUIRE(readDirect("--debug-transmission-route", {v}, o, error));
         CHECK(o.debugTransmissionRoute == (std::string(v) == "on"));
     }
     const std::vector<std::pair<const char*, TransmissionTransport>> transports = {
@@ -344,53 +296,52 @@ TEST_CASE("F16 03: every legal value parses and is stored") {
         {"auto", TransmissionTransport::Auto}};
     for (const auto& [name, value] : transports) {
         o = LaunchOptions{};
-        REQUIRE(parseDirect("--transmission", {name}, o, error) == F16ParseResult::Parsed);
+        REQUIRE(readDirect("--transmission", {name}, o, error));
         CHECK(o.transmission == value);
     }
     o = LaunchOptions{};
-    REQUIRE(parseDirect("--oit-debug", {"rows"}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--oit-debug", {"rows"}, o, error));
     CHECK(o.oitDebug == OitDebug::Rows);
-    REQUIRE(parseDirect("--oit-debug", {"overflow"}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--oit-debug", {"overflow"}, o, error));
     CHECK(o.oitDebug == OitDebug::Overflow);
     for (const u32 n : {1u, 65536u, 1048576u}) {
         o = LaunchOptions{};
-        REQUIRE(parseDirect("--particle-capacity", {std::to_string(n)}, o, error) == F16ParseResult::Parsed);
+        REQUIRE(readDirect("--particle-capacity", {std::to_string(n)}, o, error));
         CHECK(o.particleCapacity == n);
-        CHECK(o.particleCapacityGiven);
     }
-    REQUIRE(parseDirect("--debug-oit-order", {"forward"}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--debug-oit-order", {"forward"}, o, error));
     CHECK(o.debugOitOrder == OitOrder{OitOrderKind::Forward, 0});
-    REQUIRE(parseDirect("--debug-oit-order", {"reversed"}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--debug-oit-order", {"reversed"}, o, error));
     CHECK(o.debugOitOrder == OitOrder{OitOrderKind::Reversed, 0});
-    REQUIRE(parseDirect("--debug-oit-order", {"shuffle:1"}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--debug-oit-order", {"shuffle:1"}, o, error));
     CHECK(o.debugOitOrder == OitOrder{OitOrderKind::Shuffle, 1});
-    REQUIRE(parseDirect("--debug-oit-order", {"shuffle:4294967295"}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--debug-oit-order", {"shuffle:4294967295"}, o, error));
     CHECK(o.debugOitOrder == OitOrder{OitOrderKind::Shuffle, 4294967295u});
     for (const u32 n : {1u, 100000u}) {
-        REQUIRE(parseDirect("--debug-oit-skew", {std::to_string(n)}, o, error) == F16ParseResult::Parsed);
+        REQUIRE(readDirect("--debug-oit-skew", {std::to_string(n)}, o, error));
         CHECK(o.debugOitSkew == n);
     }
     for (const u32 n : {4u, 8u, 64u, 128u}) {
-        REQUIRE(parseDirect("--debug-imageblock", {std::to_string(n)}, o, error) == F16ParseResult::Parsed);
+        REQUIRE(readDirect("--debug-imageblock", {std::to_string(n)}, o, error));
         CHECK(o.debugImageblock == n);
     }
-    REQUIRE(parseDirect("--debug-oit-burst", {}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--debug-oit-burst", {}, o, error));
     CHECK(o.debugOitBurst);
-    REQUIRE(parseDirect("--debug-transparency-indexed", {}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--debug-transparency-indexed", {}, o, error));
     CHECK(o.debugTransparencyIndexed);
-    REQUIRE(parseDirect("--debug-opaque-pyramid", {}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--debug-opaque-pyramid", {}, o, error));
     CHECK(o.debugOpaquePyramid);
-    REQUIRE(parseDirect("--export-fog", {"fogdir"}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--export-fog", {"fogdir"}, o, error));
     CHECK(o.exportFog == "fogdir");
-    REQUIRE(parseDirect("--debug-particles-dump", {"pdir"}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--debug-particles-dump", {"pdir"}, o, error));
     CHECK(o.debugParticlesDump == "pdir");
-    REQUIRE(parseDirect("--debug-particles", {"8"}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--debug-particles", {"8"}, o, error));
     CHECK(o.debugParticles == 8);
-    REQUIRE(parseDirect("--debug-decals", {"4"}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--debug-decals", {"4"}, o, error));
     CHECK(o.debugDecals == 4);
-    REQUIRE(parseDirect("--debug-opaque-depth", {"3"}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--debug-opaque-depth", {"3"}, o, error));
     CHECK(o.debugOpaqueDepth == 3);
-    REQUIRE(parseDirect("--capture-linear-level", {"5"}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--capture-linear-level", {"5"}, o, error));
     CHECK(o.captureLinearLevel == 5);
 }
 
@@ -417,6 +368,7 @@ TEST_CASE("F16 03: an illegal value returns the error text with the value (negat
         {"--debug-decals-corrupt", {"bogus"}, "bogus"},
         {"--debug-opaque-pyramid-corrupt", {"triangle"}, "triangle"},
         {"--debug-opaque-depth-corrupt", {"depth"}, "depth"},
+        {"--debug-transparency-corrupt", {""}, "union-unwaited"}, // a table longer than its words accepts ""
         {"--debug-transmission-route", {"never"}, "never"},
         {"--particle-capacity", {"0"}, "0"},
         {"--particle-capacity", {"1048577"}, "1048577"},
@@ -436,18 +388,17 @@ TEST_CASE("F16 03: an illegal value returns the error text with the value (negat
         CAPTURE(b.values.front());
         LaunchOptions o;
         std::string error;
-        CHECK(parseDirect(b.option, b.values, o, error) == F16ParseResult::Failed);
+        CHECK_FALSE(readDirect(b.option, b.values, o, error));
         CHECK(error.find(b.option) != std::string::npos);
         CHECK(error.find(b.mustContain) != std::string::npos);
     }
     LaunchOptions o;
     std::string error;
-    CHECK(parseDirect("--transparency", {}, o, error) == F16ParseResult::Failed); // a missing value
+    CHECK_FALSE(parseArgs({"--transparency"}, o, error)); // a missing value
     CHECK(error.find("requires a value") != std::string::npos);
     // Through the launcher: the same texts.
     CHECK_FALSE(parseArgs({"--transparency", "maybe"}, o, error));
     CHECK(error.find("--transparency") != std::string::npos);
-    CHECK_FALSE(parseArgs({"--transparency"}, o, error));
 }
 
 TEST_CASE("F16 03: each corruption value parses to the index constant (shared parser-index doctest with ticket 02)") {
@@ -459,7 +410,7 @@ TEST_CASE("F16 03: each corruption value parses to the index constant (shared pa
         TRANSPARENCY_CORRUPT_LAG,          TRANSPARENCY_CORRUPT_REACTIVE_OFF,    TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1,
         TRANSPARENCY_CORRUPT_ALWAYS_PRESENT, TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, TRANSPARENCY_CORRUPT_TT_GRADIENT,
         TRANSPARENCY_CORRUPT_LAG_NO_RESET, TRANSPARENCY_CORRUPT_FOOTPRINT_LIT, TRANSPARENCY_CORRUPT_STACK_RASTER,
-        TRANSPARENCY_CORRUPT_NO_FULL_TWINS, TRANSPARENCY_CORRUPT_DRAWN_HELD, TRANSPARENCY_CORRUPT_HELD_UNROUTE,
+        TRANSPARENCY_CORRUPT_DRAWN_HELD, TRANSPARENCY_CORRUPT_HELD_UNROUTE,
         TRANSPARENCY_CORRUPT_REBUILD_UNROUTE, TRANSPARENCY_CORRUPT_UNION_UNWAITED};
     REQUIRE(transparencyConstants.size() == transparencyCorrupt().size());
     for (size_t i = 0; i < transparencyCorrupt().size(); ++i) {
@@ -467,7 +418,7 @@ TEST_CASE("F16 03: each corruption value parses to the index constant (shared pa
         CAPTURE(c.name);
         LaunchOptions o;
         std::string error;
-        REQUIRE(parseDirect("--debug-transparency-corrupt", {c.name}, o, error) == F16ParseResult::Parsed);
+        REQUIRE(readDirect("--debug-transparency-corrupt", {c.name}, o, error));
         CHECK(o.debugTransparencyCorrupt == c.index);
         CHECK(c.index == transparencyConstants[i]);
     }
@@ -479,7 +430,7 @@ TEST_CASE("F16 03: each corruption value parses to the index constant (shared pa
         CAPTURE(c.name);
         LaunchOptions o;
         std::string error;
-        REQUIRE(parseDirect("--debug-particles-corrupt", {c.name}, o, error) == F16ParseResult::Parsed);
+        REQUIRE(readDirect("--debug-particles-corrupt", {c.name}, o, error));
         CHECK(o.debugParticlesCorrupt == c.index);
         CHECK(c.index == particleConstants[i]);
     }
@@ -493,27 +444,27 @@ TEST_CASE("F16 03: each corruption value parses to the index constant (shared pa
         CAPTURE(c.name);
         LaunchOptions o;
         std::string error;
-        REQUIRE(parseDirect("--debug-decals-corrupt", {c.name}, o, error) == F16ParseResult::Parsed);
+        REQUIRE(readDirect("--debug-decals-corrupt", {c.name}, o, error));
         CHECK(o.debugDecalsCorrupt == c.index);
         CHECK(c.index == decalConstants[i]);
     }
     LaunchOptions o;
     std::string error;
-    REQUIRE(parseDirect("--debug-opaque-pyramid-corrupt", {"box"}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--debug-opaque-pyramid-corrupt", {"box"}, o, error));
     CHECK(o.debugOpaquePyramidCorrupt == OPAQUE_PYRAMID_CORRUPT_BOX);
     CHECK(OPAQUE_PYRAMID_CORRUPT_BOX == 1);
-    REQUIRE(parseDirect("--debug-opaque-depth-corrupt", {"meshlet-depth"}, o, error) == F16ParseResult::Parsed);
+    REQUIRE(readDirect("--debug-opaque-depth-corrupt", {"meshlet-depth"}, o, error));
     CHECK(o.debugOpaqueDepthCorrupt == OPAQUE_DEPTH_CORRUPT_MESHLET_DEPTH);
     CHECK(OPAQUE_DEPTH_CORRUPT_MESHLET_DEPTH == 1);
     // tcount: the existing option's new value, stored in the enum appended at the end.
-    REQUIRE(parseArgs({"--debug-meshlets-corrupt", "tcount", "--render-path", "visibility"}, o, error));
+    REQUIRE(parseArgs({"--debug-meshlets-corrupt", "tcount", "--debug-meshlets", "1", "--render-path", "visibility"}, o, error));
     CHECK(o.debugMeshletsCorrupt == MeshletCorruption::TCount);
     CHECK(static_cast<u32>(MeshletCorruption::TCount) == 4);
     CHECK_FALSE(parseArgs({"--debug-meshlets-corrupt", "bogus"}, o, error)); // negative control
     CHECK(error.find("tcount") != std::string::npos);
     // ocount (F16 closure, OIT5 review R1): the order ICB guard's negative control, appended after tcount.
     CHECK(error.find("ocount") != std::string::npos);
-    REQUIRE(parseArgs({"--debug-meshlets-corrupt", "ocount", "--geometry-path", "mesh"}, o, error));
+    REQUIRE(parseArgs({"--debug-meshlets-corrupt", "ocount", "--debug-meshlets", "1", "--geometry-path", "mesh"}, o, error));
     CHECK(o.debugMeshletsCorrupt == MeshletCorruption::OCount);
     CHECK(static_cast<u32>(MeshletCorruption::OCount) == 5);
     CHECK_FALSE(parseArgs({"--debug-meshlets-corrupt", "ocount"}, o, error)); // needs the mesh path, as every value
@@ -522,17 +473,11 @@ TEST_CASE("F16 03: each corruption value parses to the index constant (shared pa
 TEST_CASE("F16 03: capture-signal ids 13-20 by name, scalar flag, error text") {
     for (const CaptureSignalRow& s : captureSignals()) {
         CAPTURE(s.name);
-        const auto id = f16CaptureSignalId(s.name);
+        const auto id = captureSignalId(s.name);
         REQUIRE(id.has_value());
         CHECK(id.value_or(0) == s.id);
-        REQUIRE(f16CaptureSignalName(s.id) != nullptr);
-        CHECK(std::string(f16CaptureSignalName(s.id)) == s.name);
-        CHECK(captureSignalIsScalarF16(s.id) == s.scalar);
+        CHECK(CAPTURE_SIGNALS[s.id].scalar == s.scalar);
     }
-    CHECK_FALSE(f16CaptureSignalId("hdr").has_value()); // ids 0-12 stay the launcher's
-    CHECK_FALSE(f16CaptureSignalId("bogus").has_value());
-    CHECK(f16CaptureSignalName(12) == nullptr);
-    CHECK(f16CaptureSignalName(21) == nullptr);
     CHECK(CAPTURE_SIGNAL_OPAQUE == 13);
     CHECK(CAPTURE_SIGNAL_RESOLVE_NORMAL == 20);
     LaunchOptions o;
@@ -574,9 +519,9 @@ const std::vector<RefuseRow>& refusals() {
         {"transmission raster with transparency off", {"--transmission", "raster", "--transparency", "off", "--render-path", "visibility"},
          {"--transmission", "--transparency"}},
         {"transmission raster without visibility", {"--transmission", "raster"}, {"--transmission", "--render-path"}},
-        {"transmission raster with metalfx denoise", {"--transmission", "raster", "--lighting-denoise", "metalfx", "--render-path", "visibility"},
-         {"--transmission", "--lighting-denoise"}},
         {"particle-capacity with particles off", {"--particles", "off", "--particle-capacity", "16"}, {"--particle-capacity", "--particles"}},
+        {"particle-capacity at its default with particles off", {"--particles", "off", "--particle-capacity", "65536"},
+         {"--particle-capacity", "--particles"}},
         {"particle-sort off with particles off", {"--particles", "off", "--particle-sort", "off"}, {"--particle-sort", "--particles"}},
         {"particle-sort on with particles off", {"--particles", "off", "--particle-sort", "on"}, {"--particle-sort", "--particles"}},
         {"oit-debug without visibility", {"--oit-debug", "rows"}, {"--oit-debug", "--render-path"}},
@@ -611,8 +556,8 @@ const std::vector<RefuseRow>& refusals() {
          {"--debug-transparency-corrupt", "--shadows"}},
         {"debug-transparency-corrupt tlas-opaque without rt", {"--debug-transparency-corrupt", "tlas-opaque", "--render-path", "visibility"},
          {"--debug-transparency-corrupt", "--rt"}},
-        {"debug-transparency-corrupt reactive-off without temporal or metalfx",
-         {"--debug-transparency-corrupt", "reactive-off", "--render-path", "visibility", "--lighting-denoise", "off"},
+        {"debug-transparency-corrupt reactive-off without temporal",
+         {"--debug-transparency-corrupt", "reactive-off", "--render-path", "visibility"},
          {"--debug-transparency-corrupt", "--upscaler"}},
         {"debug-transparency-corrupt reactive-limit-1 without temporal",
          {"--debug-transparency-corrupt", "reactive-limit-1", "--render-path", "visibility"}, {"--debug-transparency-corrupt", "--upscaler"}},
@@ -648,8 +593,6 @@ const std::vector<RefuseRow>& refusals() {
         {"debug-opaque-pyramid with transparency off", {"--debug-opaque-pyramid", "--render-path", "visibility", "--transparency", "off"},
          {"--debug-opaque-pyramid", "--transparency"}},
         {"debug-opaque-pyramid without visibility", {"--debug-opaque-pyramid"}, {"--debug-opaque-pyramid", "--render-path"}},
-        {"debug-opaque-pyramid with metalfx denoise", {"--debug-opaque-pyramid", "--lighting-denoise", "metalfx", "--render-path", "visibility"},
-         {"--debug-opaque-pyramid", "--lighting-denoise"}},
         {"debug-opaque-pyramid-corrupt with transparency off", {"--debug-opaque-pyramid-corrupt", "box", "--transparency", "off"},
          {"--debug-opaque-pyramid-corrupt", "--transparency"}},
         {"debug-opaque-depth without visibility", {"--debug-opaque-depth", "4"}, {"--debug-opaque-depth", "--render-path"}},
@@ -748,21 +691,13 @@ TEST_CASE("F16 03: id 20 (resolve-normal) is accepted on the unlit visibility pa
     CHECK_FALSE(parseArgs({"--capture-linear-signal", "resolve-normal", "--capture-linear", "c.pfm", "--frames", "4"}, o, error)); // no visibility
 }
 
-TEST_CASE("F16 03: reactive-off parses with a denoised gate (OIT review M2) and is refused otherwise") {
+TEST_CASE("F16 03: reactive-off parses with the temporal upscaler") {
     LaunchOptions o;
     std::string error;
-    const bool denoised = parseArgs({"--debug-transparency-corrupt", "reactive-off", "--upscaler", "native", "--lighting-denoise", "metalfx",
-                                     "--render-path", "visibility"}, o, error);
-    CAPTURE(error);
-    CHECK(denoised);
-    CHECK(o.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_REACTIVE_OFF);
     const bool temporal = parseArgs({"--debug-transparency-corrupt", "reactive-off", "--upscaler", "temporal", "--render-path", "visibility"}, o, error);
     CAPTURE(error);
     CHECK(temporal);
-    // The negative control: no temporal upscaler and no denoised reconstruction.
-    CHECK_FALSE(parseArgs({"--debug-transparency-corrupt", "reactive-off", "--upscaler", "native", "--lighting-denoise", "off", "--render-path", "visibility"}, o, error));
-    CHECK(error.find("--debug-transparency-corrupt") != std::string::npos);
-    CHECK(error.find("--upscaler") != std::string::npos);
+    CHECK(o.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_REACTIVE_OFF);
 }
 
 TEST_CASE("F16 03: --decals on parses with --tile-resolve and --adaptive-shading (directive N3)") {
@@ -812,9 +747,6 @@ TEST_CASE("F16 03: the values given are recorded (particle capacity and sort 'gi
         CHECK(apple9.debugTransmissionRoute == plain.debugTransmissionRoute);
         CHECK(apple9.captureLinearLevel == plain.captureLinearLevel);
     }
-    REQUIRE(parseArgs({"--particle-capacity", "65536", "--particle-sort", "on"}, plain, error));
-    CHECK(plain.particleCapacityGiven);
-    CHECK(plain.particleSortGiven);
 }
 
 TEST_CASE("F16 03: effectiveTransmission serves auto from the RT state and keeps an explicit request") {

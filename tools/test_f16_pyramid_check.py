@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F16 ticket 23: tests of tools/f16_pyramid_compare.py (the numpy evaluator of PYR-1), of tools/f16_pyramid_check.py (the backend of the
 keys of tools/f16_keys/23.py) and of the registry module.  Needs numpy (ctest runs it through uv, as the F15 list).  The backend's `main`
-runs in process against a `fake-renderer` script of a temporary folder (no GPU process, no lock, no wrapper through zsh); the numpy
+runs in process against a `fake-renderer` script of a temporary folder (no GPU process, no lock, no uv); the numpy
 evaluator is replaced by canned results except in the one end-to-end case, which runs the real `uv` command on CPU only."""
 import contextlib
 import io
@@ -237,33 +237,24 @@ class CompareEvaluator(TempCase):
 
 
 class RegistryModule(TempCase):
-    def load(self):
-        folder = self.tmp / "keys"
-        folder.mkdir()
-        for name in ("04.py", "23.py"):
-            shutil.copy(REPO / "tools" / "f16_keys" / name, folder / name)
-        return f16_check.load_registry(folder)
-
-    def test_pyr_1_is_active_with_the_eight_keys(self):
-        registry = self.load()
+    def test_pyr_1_has_the_eight_keys(self):
+        registry = f16_check.load_registry()
         table = f16_check.gate_table(registry)["PYR-1"]
-        self.assertTrue(table["active"])
         self.assertEqual(sorted(table["keys"]), sorted(f"pyr-checker@{rig}" for rig in
                                                       ("levels", "overflow", "apple9", "rt", "temporal", "f14", "async", "transients")))
-        self.assertIn("pending:PYR-1:23", registry.retired)
 
     def test_the_control_box_is_on_the_levels_key_only(self):
-        registry = self.load()
+        registry = f16_check.load_registry()
         for name, spec in registry.keys.items():
-            if spec["owner"] == "23" and not name.startswith("pending:"):
+            if spec["module"] == "23":
                 self.assertEqual(spec["controls"], ["box"] if name == "pyr-checker@levels" else [], name)
 
     def test_thresholds_and_rigs_match_the_backend(self):
-        registry = self.load()
-        mine = {name: spec for name, spec in registry.keys.items() if spec["owner"] == "23" and not name.startswith("pending:")}
+        registry = f16_check.load_registry()
+        mine = {name: spec for name, spec in registry.keys.items() if spec["module"] == "23"}
         for name, spec in mine.items():
             self.assertEqual(spec["threshold"], compare.THRESHOLD_KEY, name)
-            self.assertEqual(spec["script"], "tools/f16_pyramid_check.sh", name)
+            self.assertEqual(spec["script"], "tools/f16_pyramid_check.py", name)
             self.assertEqual(spec["kind"], "script", name)
         self.assertEqual({spec["rig"] for spec in mine.values()}, set(backend.RIGS))
 
@@ -333,11 +324,6 @@ class Commands(TempCase):
         rt = self.find("rt", "rt", "level0")
         base = FIXTURE.replace("--rt off --shadows off --lighting legacy", "--rt on --shadows rt --lighting restir").split()
         self.assertEqual(rt[1:1 + len(base)], base)
-
-    def test_wrapper_text(self):
-        text = (REPO / "tools" / "f16_pyramid_check.sh").read_text()
-        self.assertTrue(text.startswith("#!/bin/zsh"))
-        self.assertIn('exec python3 -I "${0:A:h}/f16_pyramid_check.py" "$@"', text)
 
 
 class BackendVerdicts(TempCase):

@@ -1,17 +1,12 @@
 #include "testbench/transmission_validation.h"
-#include "renderer/gpu_scene.h"
 #include "renderer/material_description.h"
-#include "scene/components.h"
-#include "scene/ecs.h"
-#include "scene/procedural.h"
-#include "scene/texture_manager.h"
+#include "scene/scene_builder.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <memory>
 #include <stdexcept>
 #include <utility>
-#include <glm/gtc/quaternion.hpp>
 
 namespace phosphor {
 namespace {
@@ -21,6 +16,9 @@ constexpr std::array<std::string_view, 11> kAll{
     "transmission-roughness-ior", "transmission-attenuation", "transmission-factor-tint", "transmission-thin-volume",
     "transmission-single-sided", "transmission-glass-behind-glass", "transmission-emissive-panel", "transmission-rtoff",
     "transmission-rtoff-combinations", "transmission-tinted-bodies", "transmission-thin-rough"};
+// White furnace of the layers above the transmitted light.  No reference image: valid, but not in scenarios(), which the
+// keys of tools/f15_check.py mirror.
+constexpr std::string_view kLayeredFurnace = "transmission-rtoff-layered";
 constexpr float pi = 3.14159265358979323846f;
 
 using Glass = GlassObject;
@@ -320,6 +318,27 @@ std::vector<TransmissionScenarioSpec> specs() {
         s.cameraDistance = 5.5f;
         all.push_back(std::move(s));
     }
+    // 12. The declared --rt off model under a coat and a sheen: a white furnace (environment 1, no backdrop, white base), so
+    // no pixel may exceed 1.  Rows thin-walled, closed volume; columns coat, sheen, both, thin subsurface with factor 0.5.
+    {
+        TransmissionScenarioSpec s;
+        s.name = kLayeredFurnace;
+        s.backdrop = TransmissionScenarioSpec::Backdrop::None;
+        s.environment = 1.0f;
+        for (int r = 0; r < 2; ++r)
+            for (int c = 0; c < 4; ++c) {
+                GlassObject g = sphere({(float(c) - 1.5f) * 1.1f, 0.4f + 1.1f * float(r), 0.0f}, 0.1f, 1.5f, r == 1 ? 0.8f : 0.0f);
+                if (c == 0 || c == 2) g.clearcoat = 1.0f;
+                if (c == 1 || c == 2) g.sheen = 1.0f;
+                if (c == 3) {
+                    g.transmission = 0.5f;
+                    g.diffuseTransmission = 1.0f;
+                }
+                s.glass.push_back(g);
+            }
+        s.cameraTarget = {0.0f, 0.95f, 0.0f};
+        all.push_back(std::move(s));
+    }
     return all;
 }
 const std::vector<TransmissionScenarioSpec>& table() {
@@ -333,6 +352,12 @@ glm::quat orientation(const GlassObject& g) {
     if (g.shape == GlassObject::Shape::Pane) q = q * glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)); // the plane faces +Y: turn it to +Z
     return q;
 }
+
+Trs movingPanelPose(glm::vec3 centre) {
+    constexpr float size = TransmissionValidation::PanelSize;
+    return {centre, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)), {size, 1.0f, size}};
+}
+
 } // namespace
 
 TransmissionValidation::TransmissionValidation(std::string scenario, bool motion) : scenario_(std::move(scenario)), motion_(motion) {
@@ -340,7 +365,7 @@ TransmissionValidation::TransmissionValidation(std::string scenario, bool motion
     name_ = "Transmission validation: " + scenario_;
 }
 bool TransmissionValidation::validScenario(std::string_view scenario) {
-    return std::find(kAll.begin(), kAll.end(), scenario) != kAll.end();
+    return scenario == kLayeredFurnace || std::find(kAll.begin(), kAll.end(), scenario) != kAll.end();
 }
 std::span<const std::string_view> TransmissionValidation::scenarios() { return kAll; }
 const TransmissionScenarioSpec& TransmissionValidation::spec(std::string_view scenario) {
@@ -352,32 +377,12 @@ float TransmissionValidation::environmentRadiance(std::string_view scenario) {
     return validScenario(scenario) ? spec(scenario).environment : 0.0f;
 }
 
-void TransmissionValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    if (!glass_.empty() || !emitters_.empty()) throw std::logic_error("Transmission fixture already set up");
-    textures.createDefaultTextures(); // idempotent; materials reference none of them
+void TransmissionValidation::setup(ECS& ecs, GpuScene& scene, TextureManager&) {
     const auto& s = spec(scenario_);
-    auto upload = [&](const MeshData& m) { return scene.uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices); };
-    const u32 sphereMesh = upload(ProceduralMeshes::generateSphere(SphereRadius, SphereSlices, SphereStacks));
-    const u32 cubeMesh = upload(ProceduralMeshes::generateCube(CubeHalfExtent));
-    const u32 planeMesh = upload(ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square, scaled per instance
-    u32 materialIndex = 0;
+    const MeshHandle sphereMesh = scene.uploadMesh(ProceduralMeshes::generateSphere(SphereRadius, SphereSlices, SphereStacks));
+    const MeshHandle cubeMesh = scene.uploadMesh(ProceduralMeshes::generateCube(CubeHalfExtent));
+    const MeshHandle planeMesh = scene.uploadMesh(ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1)); // unit square, scaled per instance
     for (const GlassObject& g : s.glass) {
-        const EntityID e = ecs.createEntity();
-        glass_.push_back(e);
-        TransformComponent transform;
-        transform.position = g.center;
-        transform.rotation = orientation(g);
-        transform.scale = g.scale;
-        transform.updateMatrix();
-        ecs.addComponent(e, std::move(transform));
-        MeshInstanceComponent instance;
-        instance.meshHandle = g.shape == GlassObject::Shape::Sphere ? sphereMesh : g.shape == GlassObject::Shape::Cube ? cubeMesh : planeMesh;
-        instance.materialIndex = materialIndex++;
-        instance.setVisible(true);
-        instance.setCastsShadows(true);
-        instance.setStatic(true);
-        ecs.addComponent(e, std::move(instance));
-        MaterialComponent material;
         auto description = std::make_shared<MaterialDescription>();
         description->specular.emplace();
         description->specular->ior = g.ior;
@@ -399,61 +404,38 @@ void TransmissionValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             description->subsurface->weight = g.diffuseTransmission;
             description->subsurface->color  = {g.diffuseTransmissionColor.x, g.diffuseTransmissionColor.y, g.diffuseTransmissionColor.z};
         }
-        material.extension = std::move(description);
-        material.baseColorFactor = glm::vec4(g.baseColor, 1.0f);
-        material.metallicFactor = 0.0f;
-        material.roughnessFactor = g.roughness;
-        material.doubleSided = g.doubleSided;
+        if (g.clearcoat > 0.0f) {
+            description->clearcoat.emplace();
+            description->clearcoat->factor = g.clearcoat;
+        }
+        if (g.sheen > 0.0f) {
+            description->sheen.emplace();
+            description->sheen->color     = {g.sheen, g.sheen, g.sheen};
+            description->sheen->roughness = 0.5f;
+        }
+        const MeshHandle mesh = g.shape == GlassObject::Shape::Sphere ? sphereMesh : g.shape == GlassObject::Shape::Cube ? cubeMesh : planeMesh;
         // INVALID texture indices intentionally use the exact shader fallbacks (factors stay untouched).
-        ecs.addComponent(e, std::move(material));
+        glass_.push_back(spawn(ecs, scene, {.mesh     = mesh,
+                                            .local    = Trs{g.center, orientation(g), g.scale}.matrix(),
+                                            .material = MaterialComponent{.baseColorFactor = glm::vec4(g.baseColor, 1.0f),
+                                                                          .roughnessFactor = g.roughness,
+                                                                          .doubleSided     = g.doubleSided,
+                                                                          .extension       = std::move(description)},
+                                            .isStatic = true}));
     }
-    auto emitter = [&](glm::vec3 centre, float width, float height) {
-        const EntityID e = ecs.createEntity();
-        emitters_.push_back(e);
-        TransformComponent transform;
-        transform.position = centre;
-        transform.rotation = glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)); // faces +Z, towards the camera
-        transform.scale = {width, 1.0f, height};
-        transform.updateMatrix();
-        ecs.addComponent(e, std::move(transform));
-        MeshInstanceComponent instance;
-        instance.meshHandle = planeMesh;
-        instance.materialIndex = materialIndex++;
-        instance.setVisible(true);
-        instance.setCastsShadows(true); // the snapshot reader requires visible AND shadow roles to be equal (equivalent in Mitsuba)
-        instance.setStatic(true);
-        ecs.addComponent(e, std::move(instance));
-        MaterialComponent material;
-        material.baseColorFactor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f); // purely emissive: no diffuse base to light through the glass
-        material.metallicFactor = 0.0f;
-        material.roughnessFactor = 1.0f;
-        material.emissiveFactor = glm::vec3(s.emission);
-        ecs.addComponent(e, std::move(material));
+    auto lightPanel = [&](const Trs& pose, float emission, bool isStatic) { // purely emissive: no diffuse base to light through the glass
+        return spawn(ecs, scene, {.mesh     = planeMesh,
+                                  .local    = pose.matrix(),
+                                  .material = MaterialComponent{.baseColorFactor = {0.0f, 0.0f, 0.0f, 1.0f},
+                                                                .roughnessFactor = 1.0f,
+                                                                .emissiveFactor  = glm::vec3(emission)},
+                                  .isStatic = isStatic});
     };
-    if (motion_) {
-        // The moving light: one extra purely emissive panel, dynamic, not part of emitters() (the static backdrop).
-        const EntityID e = ecs.createEntity();
-        movingPanel_ = e;
-        TransformComponent transform;
-        transform.position = movingPanelCenter(0.0);
-        transform.rotation = glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0));
-        transform.scale = {PanelSize, 1.0f, PanelSize};
-        transform.updateMatrix();
-        ecs.addComponent(e, std::move(transform));
-        MeshInstanceComponent instance;
-        instance.meshHandle = planeMesh;
-        instance.materialIndex = materialIndex++;
-        instance.setVisible(true);
-        instance.setCastsShadows(true);
-        instance.setStatic(false);
-        ecs.addComponent(e, std::move(instance));
-        MaterialComponent material;
-        material.baseColorFactor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-        material.metallicFactor = 0.0f;
-        material.roughnessFactor = 1.0f;
-        material.emissiveFactor = glm::vec3(s.emission * PanelEmissionScale);
-        ecs.addComponent(e, std::move(material));
-    }
+    auto emitter = [&](glm::vec3 centre, float width, float height) { // faces +Z, towards the camera
+        emitters_.push_back(lightPanel({centre, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)), {width, 1.0f, height}}, s.emission, true));
+    };
+    // The moving light: one extra panel, not part of emitters() (the static backdrop).
+    if (motion_) movingPanel_ = lightPanel(movingPanelPose(movingPanelCenter(0.0)), s.emission * PanelEmissionScale, false);
     if (s.backdrop == TransmissionScenarioSpec::Backdrop::Checker) {
         for (int row = 0; row < CheckerRows; ++row)
             for (int column = 0; column < CheckerColumns; ++column)
@@ -465,16 +447,6 @@ void TransmissionValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     }
 }
 
-void TransmissionValidation::teardown(ECS& ecs, GpuScene&) {
-    for (EntityID e : glass_) ecs.destroyEntity(e);
-    for (EntityID e : emitters_) ecs.destroyEntity(e);
-    if (movingPanel_ != INVALID_ENTITY) ecs.destroyEntity(movingPanel_);
-    glass_.clear();
-    emitters_.clear();
-    movingPanel_ = INVALID_ENTITY;
-    time_ = 0.0;
-}
-
 float TransmissionValidation::orbitYawRadians(double t) {
     return glm::radians(OrbitAmplitudeDegrees) * float(std::sin(double(OrbitRate) * t));
 }
@@ -483,13 +455,12 @@ glm::vec3 TransmissionValidation::movingPanelCenter(double t) {
 }
 void TransmissionValidation::update(float dt, ECS& ecs) {
     if (!std::isfinite(dt) || dt < 0.0f) throw std::invalid_argument("Transmission fixture dt must be finite nonnegative");
-    if (!motion_ || dt == 0.0f || movingPanel_ == INVALID_ENTITY) return;
+    if (!motion_ || dt == 0.0f) return;
+    const glm::vec3 old = movingPanelCenter(time_);
     time_ += dt;
     const glm::vec3 p = movingPanelCenter(time_);
-    if (std::as_const(ecs).getComponent<TransformComponent>(movingPanel_).position == p) return;
-    auto& t = ecs.getComponent<TransformComponent>(movingPanel_);
-    t.position = p;
-    t.updateMatrix();
+    if (p == old) return; // an unwritten transform keeps the pixel history
+    setLocal(ecs, movingPanel_, movingPanelPose(p).matrix());
 }
 bool TransmissionValidation::scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const {
     cut = false; // a continuous orbit: never a camera cut

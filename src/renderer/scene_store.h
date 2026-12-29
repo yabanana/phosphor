@@ -56,16 +56,16 @@ class GpuScene;
 // routed to the raster transport.
 //
 // Hierarchy (F5.2): an entity with a HierarchyComponent is a child: its
-// slot has a GPUTransformNode (local matrix = its TransformComponent's
-// worldMatrix field, parent slot, depth) and its world matrix is computed on
-// the GPU; the store keeps the CSR child lists in slot space and, per
-// frame, the dirty roots (queue 0): roots whose world matrix changed this
-// frame (CPU delta or procedural motion) and that have children.  The cull
-// class of a child comes from the product of the determinant signs along
-// its chain (the CPU decides the bucket, the GPU never reads back).
+// slot has a GPUTransformNode (TransformComponent::local, parent slot,
+// depth) and its world matrix is computed on the GPU; the store keeps the CSR
+// child lists in slot space and, per frame, the dirty roots (queue 0): roots
+// whose world matrix changed this frame (CPU delta or procedural motion) and
+// that have children.  The cull class of a child comes from the product of the
+// determinant signs along its chain (the CPU decides the bucket, the GPU never
+// reads back).
 //
 // Motion (F5.6): roots with a MotionComponent get a GPUMotion record (base =
-// TransformComponent::worldMatrix) and are listed in motionSlots(); the
+// TransformComponent::local) and are listed in motionSlots(); the
 // GPU writes their world matrix every frame (scene_motion).
 // ---------------------------------------------------------------------------
 
@@ -74,6 +74,8 @@ class GpuScene;
 // IDENTITY matrix; the GPU overwrites it (scene_hier_level / scene_motion).
 // Whenever such a slot's record is written or moved, its parent is listed in
 // dirtyRoots() (and a full instance copy lists every root with children).
+// A slot that becomes a plain root is written even when its record equals the
+// placeholder: the GPU still holds the matrix it computed.
 // Empty buckets are kept (their ICB command draws nothing) so a bucket
 // emptied and refilled does not change the command layout.
 
@@ -156,8 +158,8 @@ struct LobeGuideLatch {
 /// F16 R7 (second review, finding 1): what DirectLightingPasses::reserveGuide does with the guide's backing this frame, from the latch's
 /// union `mask`, LobeGuideLatch::keepsGuide(), the records the guide has (`capacity`, 0 = none) and the frame's backing `pixels`.
 /// A latched guide whose union became 0 (every material lost its features at run time) is kept AND still grows with the backing: it stays
-/// bound (DI_LOBE_GUIDE_BOUND, the forward receivers' slots 11/12 with the frame's width), so the receiver pack and a held full-union
-/// overflow-skip twin index it with the new size (lobeGuide[y * width + x]).  Allocate (no backing yet) is the only case that can be a
+/// bound (DI_LOBE_GUIDE_BOUND, the forward receivers' slots 11/12 with the frame's width), so the receiver pack indexes it with the
+/// new size (lobeGuide[y * width + x]).  Allocate (no backing yet) is the only case that can be a
 /// run-time activation (the latch's 0 -> non-zero); Grow is a resize reallocation.  Portable: tests/test_visibility_feature_union.cpp.
 enum class LobeGuideAction : u8 { Keep, Release, Allocate, Grow };
 [[nodiscard]] inline LobeGuideAction lobeGuideAction(u32 mask, bool keepsGuide, u64 capacity, u64 pixels) {
@@ -184,7 +186,10 @@ public:
     /// Apply this frame's ECS changes (then the caller clears the ECS change
     /// lists with ECS::endFrame()).  `scene` gives the mesh infos and the
     /// material library.
-    void sync(ECS& ecs, const GpuScene& scene);
+    void sync(const ECS& ecs, const GpuScene& scene);
+
+    /// Refused references since the last clear(); the first one is logged.
+    [[nodiscard]] u32 refusals() const;
 
     /// F16 closure (OIT5, third review item 1): the next sync() sends the whole mirror -- every full* flag, structure (bucket
     /// tables, CSR, motion list), the motion-parent queue and the dirty roots of every hierarchy -- as the first sync after a
@@ -208,11 +213,12 @@ public:
     /// R7 residual review 4: the exact pipeline feature union once every held delta applies (held records' desired records, held
     /// placements' own records, the own slots a held placement keeps until it applies): the union both halves are given as covered.
     /// pipelineFeatureUnion() while nothing is held.  A sync applies the held deltas all at once (when both halves cover this union, the
-    /// depth copy is final for a routed volume and the BLEND gate is open for a newly blended record) or none of them at its end; a
-    /// single held delta is also re-decided at the start of a sync, applied only when the exact union it leaves is covered.
+    /// depth copy is final for a routed volume and the BLEND gate is open for a newly blended record) or none of them at its end;
+    /// before that, and after the sync's own changes, every held delta is also re-decided alone, applied only when the exact union it
+    /// leaves is covered.
     [[nodiscard]] u32 releasedPipelineUnion() const;
     /// F16 R7 (third closing review, item 4; residual review: generalised): the routed half of the gate, open and covering everything by
-    /// default.  `open`: the routed gate value's forms (kernels, lit pair, skip twins, pyramid) and the TRANSPARENCY_BLEND ones are final
+    /// default.  `open`: the routed gate value's forms (kernels, lit pair, pyramid) and the TRANSPARENCY_BLEND ones are final
     /// for the pipeline feature union `coveredUnion`; `coveredDepthCopy`: the opaque depth copy's pipeline is final.  A routed record is
     /// covered when the half is open, the exact pipeline union its delta leaves is `coveredUnion` (R7 residual review 4; ~0u covers every
     /// union; a build compares the record's own bits, the union being partial) and, for a volume boundary, `coveredDepthCopy` holds.  Every sync delta that would add a routed form the half does not cover is held:
@@ -398,10 +404,9 @@ public:
     /// F15.1 (ticket 22): a live material carries per-slot KHR_texture_transform data (MATERIAL_FLAG_TEXTURE_TRANSFORM): the scene's
     /// shading pipelines compile the transform (reserved constant TEXTURE_TRANSFORM); false for Sponza and every featureless scene.
     [[nodiscard]] bool textureTransformInUse() const;
-    /// featureUnion() with FEATURE_UNION_TEXTURE_TRANSFORM or-ed in when textureTransformInUse(): what FeaturePipelines::serve takes.
-    [[nodiscard]] u32 pipelineFeatureUnion() const {
-        return featureUnion() | (textureTransformInUse() ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u) | (vertexColorInUse() ? FEATURE_UNION_VERTEX_COLOR : 0u);
-    }
+    /// featureUnion() with FEATURE_UNION_TEXTURE_TRANSFORM or-ed in when textureTransformInUse(), FEATURE_UNION_VERTEX_COLOR when
+    /// vertexColorInUse(): what FeaturePipelines::serve takes.
+    [[nodiscard]] u32 pipelineFeatureUnion() const;
     /// F15 closure (COLOR_0): the synced GpuScene has a per-vertex colour stream.
     [[nodiscard]] bool vertexColorInUse() const;
     /// F15.1 (ticket 17): a live material carries the subsurface feature in VOLUMETRIC mode (record 2 mode 1) with a weight above 0 (or a

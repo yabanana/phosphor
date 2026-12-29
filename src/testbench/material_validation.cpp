@@ -1,15 +1,6 @@
 #include "testbench/material_validation.h"
-#include "testbench/transmission_validation.h"
-#include "testbench/transparency_validation.h"
-#include "testbench/decal_validation.h"
-#include "testbench/particle_validation.h" // F16 ticket 35a
-#include "testbench/chess_fixture.h"
-#include "testbench/terrain_fixture.h"
-#include "renderer/gpu_scene.h"
-#include "scene/components.h"
-#include "scene/ecs.h"
-#include "scene/procedural.h"
-#include "scene/texture_manager.h"
+#include "scene/scene_builder.h"
+#include "testbench/sun.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -17,7 +8,6 @@
 #include <tuple>
 #include <stdexcept>
 #include <utility>
-#include <glm/gtc/quaternion.hpp>
 
 namespace phosphor {
 namespace {
@@ -56,16 +46,6 @@ constexpr std::array<std::string_view, 95> kScenarios{"base-grid-sun",  "base-gr
                                                       "texture-sheen-sun", "texture-sheen-env-resolve", "texture-thin-sun",
                                                       "texture-thin-env-resolve", "combo-aniso-panel-sun", "combo-aniso-panel-env", "aniso-narrow-sun", "sheen-probe-env", "combo-thin-lobes-sun", "combo-thin-lobes-env", "aniso-bent-env"};
 constexpr float pi = 3.14159265358979323846f;
-
-glm::quat orientLight(glm::vec3 towardLight) {
-    // Same convention as the lighting fixtures: local -Z through the entity
-    // matrix is the direction the light travels; the renderer negates it.
-    const glm::vec3 direction = -glm::normalize(towardLight), forward(0, 0, -1);
-    const float cosine = std::clamp(glm::dot(forward, direction), -1.0f, 1.0f);
-    if (cosine > 0.999999f) return glm::quat(1, 0, 0, 0);
-    if (cosine < -0.999999f) return glm::angleAxis(pi, glm::vec3(0, 1, 0));
-    return glm::angleAxis(std::acos(cosine), glm::normalize(glm::cross(forward, direction)));
-}
 
 // F15.3 (ticket 19): the critical lobe combinations (tools/f15_reference.py composes them from the layering text of
 // research/khr-materials.md section 12).  Every combination is a grid of texture-free spheres whose cells carry the lobes in play and
@@ -675,7 +655,7 @@ const std::vector<MaterialScenarioSpec>& specs() {
          coatFactor, coatRoughness, coatBaseIor},
         // F15 closure (ticket 09): clearcoat-grid-sun without the ior block of row 4: every sphere carries the clearcoat block only, so
         // the scene's feature union is the coat-only mask 2 (clearcoat-grid-sun is mask 3).  No reference, no gate: the pixels of the
-        // other rows must equal clearcoat-grid-sun's (tools/f15_coat_only_check.py).
+        // other rows must equal clearcoat-grid-sun's.
         {"clearcoat-grid-coat-only-sun", coatBaseRoughness, coatMetallic, copper, true, 3.0f, towardSun, 0.0f, {}, {}, {}, {},
          coatFactor, coatRoughness, {}},
         // F15 closure (ticket 06): ONE carrier mesh of 16 exactly coplanar, fully overlapping layers (same positions, one draw), the vertex
@@ -875,97 +855,61 @@ const MaterialScenarioSpec& MaterialValidation::spec(std::string_view scenario) 
         if (s.name == scenario) return s;
     throw std::invalid_argument("Unknown material validation scenario: " + std::string(scenario));
 }
-float MaterialValidation::environmentRadiance(std::string_view scenario) {
-    // F15.3 (ticket 13): the transmission scenarios share the --material-scenario option; their environment is declared there.
-    if (TransmissionValidation::validScenario(scenario)) return TransmissionValidation::environmentRadiance(scenario);
-    // F16 ticket 04 (R11): a transparency-bench rig that declares an environment reports it like the transmission rigs.
-    if (TransparencyValidation::validScenario(scenario)) return TransparencyValidation::environmentRadiance(scenario);
-    if (DecalValidation::validScenario(scenario)) return DecalValidation::environmentRadiance(scenario); // F16 ticket 37: cost-decals declares 0.5
-    if (ParticleValidation::validScenario(scenario)) return ParticleValidation::environmentRadiance(scenario); // F16 ticket 35a: particles-lit-gi declares 0.5
-    if (ChessFixture::validScenario(scenario)) return ChessFixture::environmentRadiance(scenario);
-    if (TerrainFixture::validScenario(scenario)) return TerrainFixture::environmentRadiance(scenario);
-    return validScenario(scenario) ? spec(scenario).environment : 0.0f;
-}
 glm::vec3 MaterialValidation::sphereCenter(const MaterialScenarioSpec& s, u32 column, u32 row) {
     const float x0 = -0.5f * Spacing * float(s.roughness.size() - 1);
     return {x0 + Spacing * float(column), Spacing * float(row), 0.0f};
 }
 
 void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    if (!spheres_.empty()) throw std::logic_error("Material fixture already set up");
-    textures.createDefaultTextures(); // idempotent; materials reference none of them
     const auto& s = spec(scenario_);
     // The anisotropy grids use combed spheres (one mesh per tangent handedness: -1 the engine's UV sphere convention).
-    auto upload = [&](float handedness) {
-        // F15.3 (ticket 16): the thin point-light fixture uses single-sided quads (generatePlane lies in XZ with normal +Y; the
+    auto carrier = [&](float handedness) {
+        // The thin point-light fixture uses single-sided quads (generatePlane lies in XZ with normal +Y; the
         // instance is rotated by +90 degrees about X so the normal faces the camera).
         if (!s.layerTiltDegrees.empty()) {
             // N coplanar layers in one mesh: quad corners in the z = 0 plane facing +Z, identical positions per layer, normals tilted about +X.
-            std::vector<glm::vec3> positions, normals;
-            std::vector<glm::vec4> tangents;
-            std::vector<glm::vec2> uvs;
-            std::vector<u32>       indices;
-            for (size_t layer = 0; layer < s.layerTiltDegrees.size(); ++layer) {
-                const float a = glm::radians(s.layerTiltDegrees[layer]);
-                const glm::vec3 normal(0.0f, -std::sin(a), std::cos(a));
-                const u32 base = static_cast<u32>(positions.size());
+            MeshData mesh;
+            const auto quad = [&](float z, glm::vec3 normal, std::array<u32, 6> winding) {
+                const u32 base = static_cast<u32>(mesh.positions.size());
                 const float r = SphereRadius;
                 for (const glm::vec2 corner : {glm::vec2(-r, -r), glm::vec2(r, -r), glm::vec2(r, r), glm::vec2(-r, r)}) {
-                    positions.emplace_back(corner.x, corner.y, 0.0f);
-                    normals.push_back(normal);
-                    tangents.emplace_back(1.0f, 0.0f, 0.0f, 1.0f);
-                    uvs.emplace_back(corner.x / (2.0f * r) + 0.5f, 0.5f - corner.y / (2.0f * r));
+                    mesh.positions.emplace_back(corner.x, corner.y, z);
+                    mesh.normals.push_back(normal);
+                    mesh.tangents.emplace_back(1.0f, 0.0f, 0.0f, 1.0f);
+                    mesh.uvs.emplace_back(corner.x / (2.0f * r) + 0.5f, 0.5f - corner.y / (2.0f * r));
                 }
-                for (const u32 i : {0u, 1u, 2u, 0u, 2u, 3u}) indices.push_back(base + i);
+                for (const u32 i : winding) mesh.indices.push_back(base + i);
+            };
+            for (const float degrees : s.layerTiltDegrees) {
+                const float a = glm::radians(degrees);
+                quad(0.0f, {0.0f, -std::sin(a), std::cos(a)}, {0, 1, 2, 0, 2, 3});
             }
             // The reflection probe is placed in the scene bounds, which need a positive extent on every axis (a flat stack has none:
             // "invalid probe capture"): one more quad 0.5 m behind, facing away (-Z, reversed winding: culled from the camera side).
-            {
-                const u32 base = static_cast<u32>(positions.size());
-                const float r = SphereRadius;
-                for (const glm::vec2 corner : {glm::vec2(-r, -r), glm::vec2(r, -r), glm::vec2(r, r), glm::vec2(-r, r)}) {
-                    positions.emplace_back(corner.x, corner.y, -0.5f);
-                    normals.emplace_back(0.0f, 0.0f, -1.0f);
-                    tangents.emplace_back(1.0f, 0.0f, 0.0f, 1.0f);
-                    uvs.emplace_back(corner.x / (2.0f * r) + 0.5f, 0.5f - corner.y / (2.0f * r));
-                }
-                for (const u32 i : {0u, 2u, 1u, 0u, 3u, 2u}) indices.push_back(base + i);
-            }
-            return scene.uploadMesh(positions, normals, tangents, uvs, indices);
+            quad(-0.5f, {0.0f, 0.0f, -1.0f}, {0, 2, 1, 0, 3, 2});
+            return mesh;
         }
-        const auto sphere = s.quadCarriers ? ProceduralMeshes::generatePlane(2.0f * SphereRadius, 2.0f * SphereRadius, 8, 8)
+        return s.quadCarriers ? ProceduralMeshes::generatePlane(2.0f * SphereRadius, 2.0f * SphereRadius, 8, 8)
             : (s.hasAnisotropyGrid() || s.combedCarriers)
             ? ProceduralMeshes::generateCombedSphere(SphereRadius, SphereSlices, SphereStacks, glm::vec3(1.0f, 0.0f, 0.0f), handedness)
             : ProceduralMeshes::generateSphere(SphereRadius, SphereSlices, SphereStacks);
-        return scene.uploadMesh(sphere.positions, sphere.normals, sphere.tangents, sphere.uvs, sphere.indices);
     };
-    const u32 handle = upload(-1.0f);
-    u32 handlePlus = handle;
-    if (std::find(s.tangentHandedness.begin(), s.tangentHandedness.end(), 1.0f) != s.tangentHandedness.end()) handlePlus = upload(1.0f);
+    const MeshHandle handle = scene.uploadMesh(carrier(-1.0f));
+    MeshHandle handlePlus = handle;
+    if (std::find(s.tangentHandedness.begin(), s.tangentHandedness.end(), 1.0f) != s.tangentHandedness.end()) handlePlus = scene.uploadMesh(carrier(1.0f));
     const FixtureTextures fixtureTextures = makeFixtureTextures(textures, s.textureFixture);
-    u32 materialIndex = 0;
     for (u32 row = 0; row < s.metallic.size(); ++row)
         for (u32 column = 0; column < s.roughness.size(); ++column) {
-            const EntityID e = ecs.createEntity();
-            spheres_.push_back(e);
-            TransformComponent transform;
-            transform.position = sphereCenter(s, column, row);
+            Trs pose{.position = sphereCenter(s, column, row)};
             if (s.quadCarriers) {
-                transform.rotation = glm::angleAxis(0.5f * pi, glm::vec3(1.0f, 0.0f, 0.0f));
+                pose.rotation = glm::angleAxis(0.5f * pi, glm::vec3(1.0f, 0.0f, 0.0f));
                 if (s.carrierRollDegrees != 0.0f || s.carrierYawDegrees != 0.0f) // roll about the mesh normal (+Y), then yaw about the vertical
-                    transform.rotation = glm::angleAxis(glm::radians(s.carrierYawDegrees), glm::vec3(0.0f, 1.0f, 0.0f)) * transform.rotation *
+                    pose.rotation = glm::angleAxis(glm::radians(s.carrierYawDegrees), glm::vec3(0.0f, 1.0f, 0.0f)) *
+                                    pose.rotation *
                                          glm::angleAxis(glm::radians(s.carrierRollDegrees), glm::vec3(0.0f, 1.0f, 0.0f));
             }
-            if (!s.mirroredColumn.empty() && s.mirroredColumn[column]) transform.scale = glm::vec3(-1.0f, 1.0f, 1.0f);
-            transform.updateMatrix();
-            ecs.addComponent(e, std::move(transform));
-            MeshInstanceComponent instance;
-            instance.meshHandle = (!s.tangentHandedness.empty() && s.tangentHandedness[column] > 0.0f) ? handlePlus : handle;
-            instance.materialIndex = materialIndex++;
-            instance.setVisible(true);
-            instance.setCastsShadows(true);
-            instance.setStatic(true);
-            ecs.addComponent(e, std::move(instance));
+            if (!s.mirroredColumn.empty() && s.mirroredColumn[column]) pose.scale = glm::vec3(-1.0f, 1.0f, 1.0f);
+            const bool plus = !s.tangentHandedness.empty() && s.tangentHandedness[column] > 0.0f;
             MaterialComponent material;
             if (s.hasSpecularGrid()) {
                 auto description = std::make_shared<MaterialDescription>();
@@ -1128,66 +1072,30 @@ void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
             material.roughnessFactor = s.roughness[column];
             // INVALID texture indices intentionally use the exact shader
             // fallbacks: the default normal/MR textures would perturb factors.
-            ecs.addComponent(e, std::move(material));
+            spheres_.push_back(spawn(ecs, scene, {.mesh     = plus ? handlePlus : handle,
+                                                  .local    = pose.matrix(),
+                                                  .material = std::move(material),
+                                                  .isStatic = true}));
         }
     if (s.giBackWall) {
         // The wall faces the camera (generatePlane normal +Y rotated +90 degrees about X); the anchor is an unlit-black speck out of view.
         auto addPlane = [&](float side, glm::vec3 position, glm::vec3 albedo) {
-            const auto plane = ProceduralMeshes::generatePlane(side, side, 8, 8);
-            const u32 mesh = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
-            const EntityID e = ecs.createEntity();
-            extras_.push_back(e);
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = glm::angleAxis(0.5f * pi, glm::vec3(1.0f, 0.0f, 0.0f));
-            transform.updateMatrix();
-            ecs.addComponent(e, std::move(transform));
-            MeshInstanceComponent instance;
-            instance.meshHandle = mesh;
-            instance.materialIndex = materialIndex++;
-            instance.setVisible(true);
-            instance.setCastsShadows(true);
-            instance.setStatic(true);
-            ecs.addComponent(e, std::move(instance));
-            MaterialComponent material;
-            material.baseColorFactor = glm::vec4(albedo, 1.0f);
-            material.metallicFactor  = 0.0f;
-            material.roughnessFactor = 1.0f;
-            ecs.addComponent(e, std::move(material));
+            spawn(ecs, scene, {.mesh     = scene.uploadMesh(ProceduralMeshes::generatePlane(side, side, 8, 8)),
+                               .local    = Trs{position, glm::angleAxis(0.5f * pi, glm::vec3(1.0f, 0.0f, 0.0f))}.matrix(),
+                               .material = MaterialComponent{.baseColorFactor = glm::vec4(albedo, 1.0f), .roughnessFactor = 1.0f},
+                               .isStatic = true});
         };
         addPlane(8.0f, glm::vec3(0.0f, 0.0f, -0.6f), glm::vec3(s.giWallAlbedo));
         addPlane(0.02f, glm::vec3(-6.5f, -4.0f, 1.2f), glm::vec3(0.0f));
     }
-    if (s.sun) {
-        sun_ = ecs.createEntity();
-        TransformComponent transform;
-        transform.rotation = orientLight(s.towardSun);
-        transform.updateMatrix();
-        ecs.addComponent(sun_, std::move(transform));
-        LightComponent light;
-        light.type = LightType::Directional;
-        light.color = glm::vec3(1.0f);
-        light.intensity = s.sunIrradiance;
-        ecs.addComponent(sun_, std::move(light));
-    }
-    for (const MaterialPointLight& point : s.pointLights) {
-        const EntityID e = ecs.createEntity();
-        pointLights_.push_back(e);
-        TransformComponent transform;
-        transform.position = point.position;
-        transform.updateMatrix();
-        ecs.addComponent(e, std::move(transform));
-        LightComponent light;
-        light.type = LightType::Point;
-        light.color = glm::vec3(1.0f);
-        light.intensity = point.intensity;
-        light.range = point.range;
-        ecs.addComponent(e, std::move(light));
-    }
+    if (s.sun) spawnSun(ecs, s.towardSun, s.sunIrradiance);
+    for (const MaterialPointLight& point : s.pointLights)
+        spawn(ecs, Trs{.position = point.position}.matrix(),
+              LightComponent{.type = LightType::Point, .intensity = point.intensity, .range = point.range});
 }
 
 void MaterialValidation::update(float, ECS& ecs) {
-    if (toggleEvery_ == 0 || spheres_.empty()) return;
+    if (toggleEvery_ == 0) return;
     if (++updates_ % toggleEvery_ != 0) return;
     toggleEvent_ = true; // the engine records this frame as a switch event (F16 ticket 04)
     const u32 event = updates_ / toggleEvery_; // 1, 2, 3 ...
@@ -1205,17 +1113,6 @@ void MaterialValidation::update(float, ECS& ecs) {
         if (strong) b.specularColor = odd ? std::array<float, 3>{25.0f, 25.0f, 25.0f} : std::array<float, 3>{1.0f, 1.0f, 1.0f};
         else b.specularFactor = odd ? 0.6f : 0.5f;
     });
-}
-
-void MaterialValidation::teardown(ECS& ecs, GpuScene&) {
-    for (EntityID e : spheres_) ecs.destroyEntity(e);
-    if (sun_ != INVALID_ENTITY) ecs.destroyEntity(sun_);
-    for (EntityID e : pointLights_) ecs.destroyEntity(e);
-    for (EntityID e : extras_) ecs.destroyEntity(e);
-    pointLights_.clear();
-    extras_.clear();
-    spheres_.clear();
-    sun_ = INVALID_ENTITY;
 }
 
 CameraSetup MaterialValidation::getDefaultCamera() const {

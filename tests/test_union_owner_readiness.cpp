@@ -10,6 +10,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -21,17 +22,18 @@ using namespace phosphor::union_owners;
 namespace {
 
 // The cache methods the bodies (and FeaturePipelines / TransmissionPipelines) use.  One pipeline may be "missing": requested, not final
-// (compiling), not failed, no flexible object usable.
+// (compiling), not failed, no flexible object usable.  Another may be "broken": its compile failed.
 struct FakeCache {
     std::vector<pipe::PipelineDesc> descs;
     pipe::PipelineHandle missing = pipe::INVALID_PIPELINE;
+    pipe::PipelineHandle broken  = pipe::INVALID_PIPELINE;
     pipe::PipelineHandle request(const pipe::PipelineDesc& d, bool /*loading*/ = false) {
         descs.push_back(d);
         return static_cast<pipe::PipelineHandle>(descs.size() - 1);
     }
-    [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const { return h < descs.size() && h != missing; }
-    [[nodiscard]] bool failed(pipe::PipelineHandle) const { return false; }
-    [[nodiscard]] bool fallbackOnlyUsable(pipe::PipelineHandle) const { return false; }
+    [[nodiscard]] virtual bool isFinal(pipe::PipelineHandle h) const { return h < descs.size() && h != missing && h != broken; }
+    [[nodiscard]] bool failed(pipe::PipelineHandle h) const { return h < descs.size() && h == broken; }
+    [[nodiscard]] bool gateReady(pipe::PipelineHandle h) const { return isFinal(h) || failed(h); }
     [[nodiscard]] bool available(pipe::PipelineHandle h) const { return isFinal(h); }
     [[nodiscard]] bool featureLastFinal() const { return true; }
     void noteFallbackUse(const char* = nullptr) {}
@@ -59,8 +61,8 @@ pipe::PipelineDesc rasterDesc(const char* vs, const char* fs) {
     return d;
 }
 
-// Runs `run(cache)` with every pipeline final (ready, n requests), then once per request with that one missing (not ready, the same
-// requests).  Returns n.
+// Runs `run(cache)` with every pipeline final (ready, n requests), then per request with that one missing (not ready, the same
+// requests) and with that one broken (ready: nothing better will come).  Returns n.
 template <typename Run>
 size_t everyRequestAwaited(Run&& run) {
     FakeCache all;
@@ -73,6 +75,9 @@ size_t everyRequestAwaited(Run&& run) {
         CAPTURE(all.descs[k].label);
         CHECK_FALSE(run(one));
         CHECK(one.descs.size() == n);
+        FakeCache other;
+        other.broken = one.missing;
+        CHECK(run(other));
     }
     return n;
 }
@@ -146,8 +151,7 @@ TEST_CASE("F16.46 (WP UNION) review 1 R5: requestServed makes serve()'s requests
     struct CountingCache : FakeCache {
         u32 uses = 0;
         std::vector<bool> finals;
-        [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const { return h < finals.size() && finals[h]; }
-        [[nodiscard]] bool available(pipe::PipelineHandle h) const { return isFinal(h); }
+        [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return h < finals.size() && finals[h]; }
         void noteFallbackUse(const char* = nullptr) { ++uses; }
         pipe::PipelineHandle request(const pipe::PipelineDesc& d, bool loading = false) {
             finals.push_back(finalNext);
@@ -177,6 +181,91 @@ TEST_CASE("F16.46 (WP UNION) review 1 R5: requestServed makes serve()'s requests
     CHECK(none.descs.empty());
 }
 
+TEST_CASE("rf.34.harvest_requests_what_serve_requests") {
+    const auto desc = [] { return pipe::forward::genericDesc(rg::Format::BGRA8Srgb); };
+    for (const u32 lobes : {SHEEN, COAT | TRANS, static_cast<u32>(MATERIAL_FEATURES_ALL)}) {
+        for (const u32 markers : {0u, TT, VC, TT | VC}) {
+            CAPTURE(lobes);
+            CAPTURE(markers);
+            FakeCache served, harvested;
+            served.missing = 0u; // the specialisation still compiles: serve() asks for the reference too
+            FeaturePipelines a, b;
+            (void)a.serve(served, 1000u, 7u, lobes | markers, desc);
+            b.requestBoth(harvested, 1000u, lobes | markers, desc);
+            REQUIRE(served.descs.size() == harvested.descs.size());
+            for (size_t k = 0; k < served.descs.size(); ++k) CHECK(pipe::pipelineKey(served.descs[k]) == pipe::pipelineKey(harvested.descs[k]));
+        }
+    }
+}
+
+TEST_CASE("rf.61.serve_and_readiness_agree") {
+    // The pipelines of one function are still compiling: its specialisation and its all-lobes reference.
+    struct CompilingCache : FakeCache {
+        std::string compiling;
+        [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return h < descs.size() && descs[h].functions[0] != compiling; }
+    };
+    constexpr pipe::PipelineHandle base = 1000000u;
+    constexpr u32 target = SHEEN;
+    const auto agree = [&](const UnionKernel& k, const auto& ready) {
+        CAPTURE(k.name);
+        for (const bool compiling : {false, true}) {
+            CompilingCache c;
+            if (compiling) c.compiling = k.name;
+            FeaturePipelines f;
+            const bool declared = ready(c, f);
+            const bool baseServed = f.serve(c, k.slot, base, target, [&] { return kernelDesc(k.name, k.rt); }) == base;
+            CHECK(declared == !compiling);
+            CHECK(baseServed == compiling);
+        }
+    };
+    const auto kernel = [](const char* n, bool rt) { return kernelDesc(n, rt); };
+    for (const UnionKernel& k : kDenoiseLobes)
+        agree(k, [](CompilingCache& c, FeaturePipelines& f) { return denoiseLobeReady(c, f, target, [](const char* n) { return kernelDesc(n); }); });
+    for (const bool probes : {false, true})
+        for (const bool rt : {false, true}) {
+            const ReflectionUnionInputs in{probes, true, rt, false};
+            const auto ready = [&](CompilingCache& c, FeaturePipelines& f) {
+                return reflectionReady(c, f, in, target, kernel, [](u32) { return true; });
+            };
+            agree(reflectionTransportLobe(probes, rt), ready);
+            agree(kReflectionCompositeLobe, ready);
+        }
+    for (const bool restir : {false, true})
+        for (const bool rt : {false, true}) {
+            DirectLightingUnionInputs in;
+            in.restir = restir;
+            in.rt = rt;
+            const auto ready = [&](CompilingCache& c, FeaturePipelines& f) {
+                return directLightingReady(
+                    c, f, in, target, kernel,
+                    [&](u32 mask) { return f.request(c, 201u, mask, [] { return rasterDesc("forward_surface_vs", "forward_di_receiver_guide_fs"); }); });
+            };
+            agree(kLightingGuides, ready);
+            if (restir) {
+                for (const UnionKernel& k : kRestirResamplingLobes) agree(k, ready);
+                agree(restirShadeLobe(rt), ready);
+            } else
+                agree(clusterShadeLobe(rt), ready);
+        }
+}
+
+TEST_CASE("rf.61.visibility_masks") {
+    const u32 markers = TT | VC;
+    // Forcing every lobe changes a union that has lobes, not one of markers alone.
+    CHECK(visibilityMasks({.forceAllLobes = true}, markers).lobes == 0u);
+    CHECK(visibilityMasks({.forceAllLobes = true}, SHEEN | TT).shade == (MATERIAL_FEATURES_ALL | TT));
+    const VisibilityMasks binned = visibilityMasks({.decalsApplied = true, .binning = true}, SHEEN | markers);
+    CHECK(binned.lobes == SHEEN);
+    CHECK(binned.shade == (SHEEN | markers));
+    CHECK(binned.decalShade == (binned.shade | FEATURE_UNION_DECALS));
+    CHECK(binned.classShade == binned.decalShade);
+    CHECK(binned.fallbackShade == binned.decalShade);
+    // The legacy classes take DECALS only when they resolve the frame; the two controls drop the marker from their site.
+    CHECK(visibilityMasks({.decalsApplied = true}, SHEEN).classShade == SHEEN);
+    CHECK(visibilityMasks({.decalsApplied = true, .binning = true, .decalClassNoMarker = true}, SHEEN).classShade == SHEEN);
+    CHECK(visibilityMasks({.decalsApplied = true, .decalOverflowNoMarker = true}, SHEEN).fallbackShade == SHEEN);
+}
+
 TEST_CASE("F16.46 (WP UNION) review 1 T3: MeshRenderer awaits the visibility alpha variant of the target's markers") {
     struct Case { u32 target; const char* fs; bool vc; };
     for (const Case k : {Case{TT, "visibility_alpha_tt_fs", false}, Case{VC, "visibility_alpha_fs", true}, Case{VC | TT | SHEEN, "visibility_alpha_tt_fs", true}}) {
@@ -190,7 +279,7 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: MeshRenderer awaits the visibility alp
                                   [&](bool, bool) { ++logged; });
         };
         CHECK(everyRequestAwaited(run) == 1u);
-        CHECK(logged == 2u); // one request per run (the all-final run and the one missing run)
+        CHECK(logged == 3u); // one request per run: the pipeline final, compiling, broken
         CHECK(everySelected(readyRun(run))); // review round 2 (D2)
         const pipe::PipelineDesc raster = rasterDesc("visibility_mesh", k.fs);
         CHECK(readyRun(run).requested(k.vc ? pipe::forward::withVertexColor(raster) : raster));
@@ -262,14 +351,11 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: DirectLightingPasses awaits the guides
     for (const Case& k : cases) {
         CAPTURE(k.requests);
         const u32 target = SHEEN | TT;
-        std::vector<pipe::PipelineHandle> laterBases;
         const auto run = [&](FakeCache& c) {
             FeaturePipelines f;
-            laterBases.clear();
             return directLightingReady(
                 c, f, k.in, target, [](const char* n, bool rt) { return kernelDesc(n, rt); },
-                [&](u32 mask) { return f.request(c, 201, mask, [] { return rasterDesc("forward_surface_vs", "forward_di_receiver_fs"); }); },
-                [&](pipe::PipelineHandle h) { laterBases.push_back(h); });
+                [&](u32 mask) { return f.request(c, 201, mask, [] { return rasterDesc("forward_surface_vs", "forward_di_receiver_fs"); }); });
         };
         CHECK(everyRequestAwaited(run) == k.requests);
         const FakeCache c = readyRun(run);
@@ -277,7 +363,6 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: DirectLightingPasses awaits the guides
         const u32 decals = k.in.decalsApplied ? FEATURE_UNION_DECALS : 0u;
         CHECK(c.requested(pipe::forward::servedDesc(kernelDesc("material_lighting_guides"), target | decals)));
         CHECK(c.requested(pipe::forward::servedDesc(rasterDesc("forward_surface_vs", "forward_di_receiver_fs"), target | decals)));
-        CHECK(laterBases.size() == (k.in.guideAbsent ? 2u : 1u)); // the receivers become the overflow skip twins' later bases
         if (k.in.guideAbsent) CHECK(c.requested(pipe::forward::servedDesc(kernelDesc("material_lighting_guides"), TT)));
         const char* shade = k.in.restir ? (k.in.rt ? "restir_di_shade_rt_lobe" : "restir_di_shade_lobe")
                                         : (k.in.rt ? "light_cluster_shade_rt_lobe" : "light_cluster_shade_lobe");
@@ -286,8 +371,26 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: DirectLightingPasses awaits the guides
     FakeCache c;
     FeaturePipelines f;
     CHECK(directLightingReady(c, f, DirectLightingUnionInputs{false, false, false, true, false}, 0u, [](const char* n, bool rt) { return kernelDesc(n, rt); },
-                              [&](u32) { return pipe::INVALID_PIPELINE; }, [](pipe::PipelineHandle) {}));
+                              [&](u32) { return pipe::INVALID_PIPELINE; }));
     CHECK(c.descs.empty());
+}
+
+TEST_CASE("rf.61.visibility_readiness_asks_the_decal_masks") {
+    VisibilityUnionInputs in;
+    in.binning = in.decalsApplied = true;
+    // Markers alone: no feature bin, so the legacy classes are served.
+    const FakeCache c = readyRun([&](FakeCache& cache) {
+        FeaturePipelines f;
+        pipe::PipelineHandle walkGlass = pipe::INVALID_PIPELINE;
+        return visibilityReady(cache, f, in, TT, walkGlass, [](const char* n) { return kernelDesc(n); },
+                               [](u32) { return rasterDesc("forward_surface_vs", "forward_surface_fs"); },
+                               [] { return kernelDesc("subsurface_walk_glass", true); });
+    });
+    CHECK(c.descs.size() == 6u); // 4 classes + generic dispatch + overflow fallback
+    for (const pipe::PipelineDesc& d : c.descs) {
+        CAPTURE(d.label);
+        CHECK(std::any_of(d.constants.begin(), d.constants.end(), [](const pipe::FunctionConstant& k) { return k.index == 29; }));
+    }
 }
 
 TEST_CASE("F16.46 (WP UNION) review 1 T3: VisibilityRenderer awaits every resolve form of the target union") {
@@ -316,19 +419,14 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: VisibilityRenderer awaits every resolv
         in.tile = k.tile;
         in.lighting = k.lighting;
         in.sssConstant = 23;
-        std::vector<pipe::PipelineHandle> laterBases;
         const auto run = [&](FakeCache& c) {
             FeaturePipelines f;
             pipe::PipelineHandle walkGlass = pipe::INVALID_PIPELINE;
-            laterBases.clear();
-            return visibilityReady(c, f, in, k.target, walkGlass, compute, fallback, [] { return kernelDesc("subsurface_walk_glass", true); },
-                                   [&](pipe::PipelineHandle h) { laterBases.push_back(h); });
+            return visibilityReady(c, f, in, k.target, walkGlass, compute, fallback, [] { return kernelDesc("subsurface_walk_glass", true); });
         };
         CHECK(everyRequestAwaited(run) == k.requests);
         const FakeCache c = readyRun(run);
         CHECK(everySelected(c)); // review round 2 (D2): the glass walk by its function
-        const u32 forms = k.walk ? 3u : (k.sss ? 2u : 1u);
-        CHECK(laterBases.size() == forms); // each form's overflow fallback becomes a later base of the skip twins
         CHECK(c.requested(pipe::forward::servedDesc(fallback(0u), k.target)));
         const char* kernel = k.lighting ? "visibility_lit_resolve" : "visibility_resolve";
         CHECK(c.requested(pipe::forward::servedDesc(kernelDesc(kernel), k.target)));
@@ -341,8 +439,7 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: VisibilityRenderer awaits every resolv
     FakeCache c;
     FeaturePipelines f;
     pipe::PipelineHandle walkGlass = pipe::INVALID_PIPELINE;
-    CHECK(visibilityReady(c, f, VisibilityUnionInputs{}, 0u, walkGlass, compute, fallback, [] { return kernelDesc("subsurface_walk_glass", true); },
-                          [](pipe::PipelineHandle) {}));
+    CHECK(visibilityReady(c, f, VisibilityUnionInputs{}, 0u, walkGlass, compute, fallback, [] { return kernelDesc("subsurface_walk_glass", true); }));
     CHECK(c.descs.empty());
 }
 
@@ -363,20 +460,16 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: ShadowPasses awaits the receiver varia
         in.sunConsumer = k.sun;
         in.effective = true;
         in.blendedInstances = k.blended;
-        std::vector<pipe::PipelineHandle> laterBases;
         const auto run = [&](FakeCache& c) {
             TransmissionPipelines t;
             std::array<pipe::PipelineHandle, 4> variants{pipe::INVALID_PIPELINE, pipe::INVALID_PIPELINE, pipe::INVALID_PIPELINE, pipe::INVALID_PIPELINE};
             pipe::PipelineHandle sun = pipe::INVALID_PIPELINE;
-            laterBases.clear();
-            return shadowReady(c, t, in, k.target, variants, sun, receiver, [](const char* n, bool rt) { return kernelDesc(n, rt); },
-                               [&](pipe::PipelineHandle h) { laterBases.push_back(h); });
+            return shadowReady(c, t, in, k.target, variants, sun, receiver, [](const char* n, bool rt) { return kernelDesc(n, rt); });
         };
         CHECK(everyRequestAwaited(run) == k.requests);
         const FakeCache c = readyRun(run);
         CHECK(everySelected(c)); // review round 2 (D2): the receiver variant and the transmission kernels by their functions
         const bool tt = (k.target & TT) != 0u, vc = (k.target & VC) != 0u;
-        CHECK(laterBases.size() == (tt || vc ? 1u : 0u));
         if (tt || vc) CHECK(c.requested(vc ? pipe::forward::withVertexColor(receiver(tt)) : receiver(tt)));
         CHECK(c.requested(kernelDesc("shadow_temporal")) == ((k.target & TRANS) != 0u));
         CHECK(c.requested(kernelDesc("shadow_sun_rt", true)) == (k.sun && ((k.target & TRANS) != 0u || k.blended != 0u)));
@@ -386,7 +479,7 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: ShadowPasses awaits the receiver varia
     std::array<pipe::PipelineHandle, 4> variants{pipe::INVALID_PIPELINE, pipe::INVALID_PIPELINE, pipe::INVALID_PIPELINE, pipe::INVALID_PIPELINE};
     pipe::PipelineHandle sun = pipe::INVALID_PIPELINE;
     CHECK(shadowReady(c, t, ShadowUnionInputs{true, true, 0u, 0u}, SHEEN | COAT, variants, sun, receiver,
-                      [](const char* n, bool rt) { return kernelDesc(n, rt); }, [](pipe::PipelineHandle) {}));
+                      [](const char* n, bool rt) { return kernelDesc(n, rt); }));
     CHECK(c.descs.empty());
 }
 
@@ -444,7 +537,7 @@ TEST_CASE("F16.46 (WP UNION) review 2 D2: the transmission-dependent kernels rep
         std::array<pipe::PipelineHandle, 4> v0{pipe::INVALID_PIPELINE, pipe::INVALID_PIPELINE, pipe::INVALID_PIPELINE, pipe::INVALID_PIPELINE};
         pipe::PipelineHandle sun0 = pipe::INVALID_PIPELINE;
         u32 none = 0;
-        CHECK(shadowReady(all, t0, in, target, v0, sun0, receiver, kernel, [](pipe::PipelineHandle) {}, &none));
+        CHECK(shadowReady(all, t0, in, target, v0, sun0, receiver, kernel, &none));
         CHECK(none == 0u);
         FakeCache one;
         for (size_t k = 0; k < all.descs.size(); ++k)
@@ -453,7 +546,7 @@ TEST_CASE("F16.46 (WP UNION) review 2 D2: the transmission-dependent kernels rep
         std::array<pipe::PipelineHandle, 4> v{pipe::INVALID_PIPELINE, pipe::INVALID_PIPELINE, pipe::INVALID_PIPELINE, pipe::INVALID_PIPELINE};
         pipe::PipelineHandle sun = pipe::INVALID_PIPELINE;
         u32 mask = 0;
-        const bool ready = shadowReady(one, t, in, target, v, sun, receiver, kernel, [](pipe::PipelineHandle) {}, &mask);
+        const bool ready = shadowReady(one, t, in, target, v, sun, receiver, kernel, &mask);
         CHECK(ready == (one.missing == pipe::INVALID_PIPELINE));
         return mask;
     };
@@ -480,8 +573,7 @@ TEST_CASE("F16.46 (WP UNION) review 2 D2: the transmission-dependent kernels rep
         FeaturePipelines f;
         pipe::PipelineHandle walkGlass = pipe::INVALID_PIPELINE;
         u32 mask = 0;
-        CHECK(visibilityReady(c, f, vin, SSS | TRANS, walkGlass, compute, fallback, [] { return kernelDesc("subsurface_walk_glass", true); },
-                              [](pipe::PipelineHandle) {}, &mask) == !walkMissing);
+        CHECK(visibilityReady(c, f, vin, SSS | TRANS, walkGlass, compute, fallback, [] { return kernelDesc("subsurface_walk_glass", true); }, &mask) == !walkMissing);
         REQUIRE(c.descs.size() == 19u);
         CHECK(c.descs[18].functions[0] == "subsurface_walk_glass");
         CHECK(mask == (walkMissing ? WAIT_WALK_GLASS : 0u));
@@ -519,5 +611,46 @@ TEST_CASE("F16.46 (WP UNION) review 2 D1: a caller's exact lobes guard the all-l
             CHECK(served == (allServes ? 1u : base));
             CHECK(c.uses == (allServes ? 0u : 1u));
         }
+    }
+}
+
+TEST_CASE("feature pipelines: while a specialisation compiles, the final reference serves before a flexible object, and the base serves last") {
+    // Bit h of a mask: handle h is final / has a flexible object.
+    struct PartialCache : FakeCache {
+        u32 finals = 0, flexibles = 0;
+        [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return h < descs.size() && (finals >> h & 1u) != 0; }
+        [[nodiscard]] bool available(pipe::PipelineHandle h) const { return isFinal(h) || (h < descs.size() && (flexibles >> h & 1u) != 0); }
+    };
+    const auto desc = [] { return kernelDesc("forward"); };
+    constexpr pipe::PipelineHandle spec = 0u, all = 1u, base = 77u;
+    struct Row {
+        u32 finals, flexibles;
+        pipe::PipelineHandle served;
+    };
+    for (const Row& r : {Row{0b00, 0b00, base}, Row{0b00, 0b10, all}, Row{0b00, 0b11, spec}, Row{0b10, 0b01, all}, Row{0b11, 0b00, spec}}) {
+        CAPTURE(r.finals);
+        CAPTURE(r.flexibles);
+        PartialCache c;
+        c.finals    = r.finals;
+        c.flexibles = r.flexibles;
+        FeaturePipelines f;
+        CHECK(f.serve(c, 0u, base, COAT, desc) == r.served);
+        // A caller that needs the exact transmission lobe never binds the reference.
+        PartialCache d;
+        d.finals    = r.finals;
+        d.flexibles = r.flexibles;
+        FeaturePipelines exact;
+        exact.setExactLobes(TRANS);
+        const pipe::PipelineHandle without = (r.flexibles & 1u) != 0 ? spec : base;
+        CHECK(exact.serve(d, 0u, base, COAT, desc) == (r.served == all ? without : r.served));
+    }
+    // The full kernel of a glass scene serves as soon as it has an object; the cheap one serves before that and without glass.
+    for (const bool compiled : {false, true}) {
+        CAPTURE(compiled);
+        PartialCache c;
+        c.finals = compiled ? 1u : 0u;
+        TransmissionPipelines t;
+        CHECK(t.serve(c, 0u, base, false, desc) == base);
+        CHECK(t.serve(c, 0u, base, true, desc) == (compiled ? 0u : base));
     }
 }

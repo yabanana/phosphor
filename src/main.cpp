@@ -3,6 +3,7 @@
 #include "platform/metal/temporal_worker.h"
 #include <cstring>
 #include "core/log.h"
+#include "options/launch_options.h"
 
 #include <Foundation/Foundation.hpp>
 
@@ -11,6 +12,10 @@
 #include <exception>
 
 int main(int argc, char* argv[]) {
+    if (argc == 2 && std::strcmp(argv[1], "--help") == 0) {
+        std::fputs(phosphor::launchOptionsHelp().c_str(), stdout);
+        return EXIT_SUCCESS;
+    }
 #if defined(PHOSPHOR_METAL_VALIDATION)
     // API validation must be requested before the Metal device is created.
     // Shader validation is much slower; opt in with MTL_SHADER_VALIDATION=1.

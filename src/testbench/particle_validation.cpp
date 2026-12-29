@@ -1,13 +1,10 @@
 #include "testbench/particle_validation.h"
 
 #include "renderer/emitter_table.h"
-#include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
-#include "scene/components.h"
-#include "scene/ecs.h"
-#include "scene/procedural.h"
-#include "scene/texture_manager.h"
+#include "scene/scene_builder.h"
+#include "testbench/sun.h"
 
 #include <algorithm>
 #include <array>
@@ -302,7 +299,7 @@ ParticleRigEmitter clipAdditiveEmitter() {
 }
 
 // One library material: unlit and opaque, lowered onto the emission path (lowerUnlit, as the glTF loader does for
-// KHR_materials_unlit); a local copy of the helper of transparency_validation.cpp.
+// KHR_materials_unlit).
 u32 addUnlitMaterial(GpuScene& scene, const std::string& name, float colour) {
     MaterialDescription d;
     d.base.baseColor = {colour, colour, colour, 1.0f};
@@ -359,6 +356,8 @@ u32 addLitMaterialColour(GpuScene& scene, const std::string& name, float colour)
     return index;
 }
 
+} // namespace
+
 MeshData unitQuad() {
     MeshData m;
     m.positions = {{-0.5f, -0.5f, 0.0f}, {0.5f, -0.5f, 0.0f}, {0.5f, 0.5f, 0.0f}, {-0.5f, 0.5f, 0.0f}};
@@ -369,18 +368,9 @@ MeshData unitQuad() {
     return m;
 }
 
-EntityID addEmitterEntity(ECS& ecs, const ParticleRigEmitter& r) {
-    const EntityID e = ecs.createEntity();
-    TransformComponent t;
-    t.position = r.position;
-    t.rotation = r.rotation;
-    t.updateMatrix();
-    ecs.addComponent(e, TransformComponent(t));
-    ecs.addComponent(e, ParticleEmitterComponent(r.component));
-    return e;
+EntityID spawnEmitter(ECS& ecs, const ParticleRigEmitter& r) {
+    return spawn(ecs, Trs{r.position, r.rotation}.matrix(), r.component);
 }
-
-} // namespace
 
 // ---- spec ------------------------------------------------------------------------------------------------------------
 
@@ -501,8 +491,7 @@ ParticleRigScript::ParticleRigScript(ParticleRigSpec spec, u32 seedOffset) : spe
 
 void ParticleRigScript::createEmitters(ECS& ecs) {
     if (created_) throw std::logic_error("Particle rig emitters already created");
-    entities_.clear();
-    for (const ParticleRigEmitter& r : spec_.emitters) entities_.push_back(addEmitterEntity(ecs, r));
+    for (const ParticleRigEmitter& r : spec_.emitters) entities_.push_back(spawnEmitter(ecs, r));
     created_ = true;
 }
 
@@ -514,20 +503,9 @@ void ParticleRigScript::beforeStep(ECS& ecs, u64 n) {
         destroyedE1_ = true;
     }
     if (n == 301 && destroyedE1_ && !recreatedE1_) {
-        entities_[1] = addEmitterEntity(ecs, spec_.emitters[1]);
+        entities_[1] = spawnEmitter(ecs, spec_.emitters[1]);
         recreatedE1_ = true;
     }
-}
-
-void ParticleRigScript::destroyEmitters(ECS& ecs) {
-    for (EntityID& e : entities_) {
-        if (e == INVALID_ENTITY) continue;
-        ecs.destroyEntity(e);
-        e = INVALID_ENTITY;
-    }
-    entities_.clear();
-    created_ = false;
-    destroyedE1_ = recreatedE1_ = false;
 }
 
 // ---- bench -----------------------------------------------------------------------------------------------------------
@@ -537,106 +515,41 @@ ParticleValidation::ParticleValidation(std::string scenario)
     name_ = "Particle validation: " + scenario_;
 }
 
-void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
-    if (!geometry_.empty() || script_.created()) throw std::logic_error("Particle fixture already set up");
-    textures.createDefaultTextures(); // idempotent; the materials reference none of them
+void ParticleValidation::setup(ECS& ecs, GpuScene& scene, TextureManager&) {
     const ParticleRigSpec& s = script_.spec();
-    const MeshData quad = unitQuad();
-    const u32 mesh = scene.uploadMesh(quad.positions, quad.normals, quad.tangents, quad.uvs, quad.indices);
-    auto instance = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
-        const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = position;
-        transform.rotation = rotation;
-        transform.scale = scale;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform));
-        MeshInstanceComponent mi;
-        mi.meshHandle = mesh;
-        mi.materialIndex = material;
-        mi.setVisible(true);
-        mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-        mi.setStatic(true);
-        ecs.addComponent(e, MeshInstanceComponent(mi));
-        return e;
+    const MeshHandle quad = scene.uploadMesh(unitQuad());
+    auto instance = [&](MeshHandle mesh, const Trs& pose, u32 material) {
+        // The snapshot reader requires the visible and shadow roles to be equal.
+        spawn(ecs, scene, {.mesh = mesh, .local = pose.matrix(), .material = LibraryMaterial{material}, .isStatic = true});
     };
-    if (s.floor)
-        geometry_.push_back(instance({0.0f, 0.0f, 0.0f}, minusNinetyAboutX(), {10.0f, 10.0f, 1.0f},
-                                     addUnlitMaterial(scene, "particles-floor", kSurfaceColour)));
+    // The lights come after every instance (a light entity takes no SceneStore slot).
+    if (s.floor) instance(quad, {{}, minusNinetyAboutX(), {10.0f, 10.0f, 1.0f}}, addUnlitMaterial(scene, "particles-floor", kSurfaceColour));
     if (s.backdrop)
-        geometry_.push_back(instance({0.0f, 1.5f, -3.0f}, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), {12.0f, 7.0f, 1.0f},
-                                     addUnlitMaterial(scene, "particles-backdrop", kSurfaceColour)));
-    if (s.fogBackdrop) // F16 ticket 35b: particles-fog's backdrop, 27 m behind 33a's, scaled to the same screen coverage
-        geometry_.push_back(instance({0.0f, 1.5f, -30.0f}, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), {48.0f, 28.0f, 1.0f},
-                                     addUnlitMaterial(scene, "particles-fog-backdrop", kSurfaceColour)));
-    if (s.softFloor) // F16 ticket 35b: particles-soft's floor
-        geometry_.push_back(instance({0.0f, 0.0f, 0.0f}, minusNinetyAboutX(), {30.0f, 30.0f, 1.0f},
-                                     addUnlitMaterial(scene, "particles-soft-floor", kSurfaceColour)));
-    if (s.bounceFloor > 0.0f) {
-        // Ticket 34: the bounce floor at the origin, mirrored (scale x = -side) on request; lit with one sun, or unlit.
+        instance(quad, {.position = {0.0f, 1.5f, -3.0f}, .scale = {12.0f, 7.0f, 1.0f}}, addUnlitMaterial(scene, "particles-backdrop", kSurfaceColour));
+    if (s.fogBackdrop) // particles-fog's backdrop, 27 m behind the backdrop above, scaled to the same screen coverage
+        instance(quad, {.position = {0.0f, 1.5f, -30.0f}, .scale = {48.0f, 28.0f, 1.0f}},
+                 addUnlitMaterial(scene, "particles-fog-backdrop", kSurfaceColour));
+    if (s.softFloor) instance(quad, {{}, minusNinetyAboutX(), {30.0f, 30.0f, 1.0f}}, addUnlitMaterial(scene, "particles-soft-floor", kSurfaceColour));
+    if (s.bounceFloor > 0.0f) { // mirrored (scale x = -side) on request; lit with one sun, or unlit
         const float side = s.bounceFloor;
-        const u32 material = s.bounceLit ? addLitMaterial(scene, "particles-bounce-floor", 1.0f, 0.0f)
-                                         : addUnlitMaterial(scene, "particles-bounce-floor", kSurfaceColour);
-        geometry_.push_back(instance({0.0f, 0.0f, 0.0f}, minusNinetyAboutX(), {s.bounceMirror ? -side : side, side, 1.0f}, material));
-        if (s.bounceLit) {
-            // The sun, created after every instance (a light entity takes no SceneStore slot); teardown destroys it with the geometry.
-            const EntityID sun = ecs.createEntity();
-            TransformComponent transform;
-            transform.rotation = glm::quatLookAt(glm::normalize(glm::vec3(0.3f, -1.0f, 0.2f)), glm::vec3(0.0f, 1.0f, 0.0f));
-            transform.updateMatrix();
-            ecs.addComponent(sun, TransformComponent(transform));
-            LightComponent light;
-            light.type = LightType::Directional;
-            light.color = glm::vec3(1.0f);
-            light.intensity = 3.0f;
-            ecs.addComponent(sun, LightComponent(light));
-            geometry_.push_back(sun);
-        }
+        instance(quad, {{}, minusNinetyAboutX(), {s.bounceMirror ? -side : side, side, 1.0f}},
+                 s.bounceLit ? addLitMaterial(scene, "particles-bounce-floor", 1.0f, 0.0f)
+                             : addUnlitMaterial(scene, "particles-bounce-floor", kSurfaceColour));
+        if (s.bounceLit) spawn(ecs, sunPose(glm::normalize(glm::vec3(0.3f, -1.0f, 0.2f))), LightComponent{.intensity = 3.0f});
     }
-    if (s.litSun || s.litGi) {
-        // F16 ticket 35a: the lit rigs: single-sided lit opaque materials and one cube mesh (half extent 0.5, scaled per box).
-        const MeshData cubeData = ProceduralMeshes::generateCube(0.5f);
-        const u32 cube = scene.uploadMesh(cubeData.positions, cubeData.normals, cubeData.tangents, cubeData.uvs, cubeData.indices);
-        auto placed = [&](u32 meshHandle, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
-            const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = rotation;
-            transform.scale = scale;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform));
-            MeshInstanceComponent mi;
-            mi.meshHandle = meshHandle;
-            mi.materialIndex = material;
-            mi.setVisible(true);
-            mi.setCastsShadows(true);
-            mi.setStatic(true);
-            ecs.addComponent(e, MeshInstanceComponent(mi));
-            return e;
-        };
-        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+    if (s.litSun || s.litGi) { // single-sided lit opaque materials and one cube mesh (half extent 0.5, scaled per box)
+        const MeshHandle cube = scene.uploadMesh(ProceduralMeshes::generateCube(0.5f));
         if (s.litSun) {
             const u32 dark = addLitMaterialColour(scene, "particles-lit-dark", 0.02f);
-            geometry_.push_back(placed(mesh, {0.0f, 0.0f, 0.0f}, minusNinetyAboutX(), {20.0f, 20.0f, 1.0f}, dark));
-            geometry_.push_back(placed(cube, {-1.0f, 2.5f, 0.0f}, identity, {1.5f, 0.2f, 3.0f}, dark));
-            // The sun after every instance (a light entity takes no SceneStore slot); teardown destroys it with the geometry.
-            const EntityID sun = ecs.createEntity();
-            TransformComponent transform;
-            transform.rotation = glm::quatLookAt(s.clipLight ? clipLightDirection(0) : glm::normalize(glm::vec3(0.2f, -1.0f, 0.1f)),
-                                                 glm::vec3(0.0f, 1.0f, 0.0f)); // F16 ticket 35b: the clip's sun at step 0
-            transform.updateMatrix();
-            ecs.addComponent(sun, TransformComponent(transform));
-            LightComponent light;
-            light.type = LightType::Directional;
-            light.color = glm::vec3(1.0f);
-            light.intensity = 10.0f;
-            ecs.addComponent(sun, LightComponent(light));
-            geometry_.push_back(sun);
-            if (s.clipLight) clipSun_ = sun; // F16 ticket 35b: update() moves it
+            instance(quad, {{}, minusNinetyAboutX(), {20.0f, 20.0f, 1.0f}}, dark);
+            instance(cube, {.position = {-1.0f, 2.5f, 0.0f}, .scale = {1.5f, 0.2f, 3.0f}}, dark);
+            const glm::vec3 direction = s.clipLight ? clipLightDirection(0) : glm::normalize(glm::vec3(0.2f, -1.0f, 0.1f));
+            const EntityID sun = spawn(ecs, sunPose(direction), LightComponent{.intensity = 10.0f});
+            if (s.clipLight) clipSun_ = sun; // update() moves it
         } else {
             const u32 wall = addLitMaterialColour(scene, "particles-lit-wall", 1.0f);
-            geometry_.push_back(placed(cube, {-1.8f, 1.8f, 0.0f}, identity, {0.1f, 1.2f, 2.4f}, wall));
-            geometry_.push_back(placed(cube, {1.8f, 1.8f, 0.0f}, identity, {0.1f, 1.2f, 2.4f}, wall));
+            instance(cube, {.position = {-1.8f, 1.8f, 0.0f}, .scale = {0.1f, 1.2f, 2.4f}}, wall);
+            instance(cube, {.position = {1.8f, 1.8f, 0.0f}, .scale = {0.1f, 1.2f, 2.4f}}, wall);
         }
     }
     if (!s.late && s.createFrame == 0) script_.createEmitters(ecs);
@@ -648,19 +561,9 @@ void ParticleValidation::update(float, ECS& ecs) {
     if (script_.spec().late && !script_.created() && updates_ == LateCreationFrame + 1) script_.createEmitters(ecs);
     if (script_.spec().createFrame != 0 && !script_.created() && updates_ == script_.spec().createFrame + 1)
         script_.createEmitters(ecs); // ticket 34
-    if (clipSun_ != INVALID_ENTITY) { // F16 ticket 35b: the clip's sun at this frame's step index (setSimulationStep ran before update)
-        TransformComponent& t = ecs.getComponent<TransformComponent>(clipSun_);
-        t.rotation = glm::quatLookAt(clipLightDirection(step_), glm::vec3(0.0f, 1.0f, 0.0f));
-        t.updateMatrix();
-    }
+    if (clipSun_ != INVALID_ENTITY) // the clip's sun at this frame's step index (setSimulationStep ran before update)
+        setLocal(ecs, clipSun_, sunPose(clipLightDirection(step_)));
     script_.beforeStep(ecs, step_);
-}
-
-void ParticleValidation::teardown(ECS& ecs, GpuScene&) {
-    for (EntityID e : geometry_) ecs.destroyEntity(e);
-    geometry_.clear();
-    clipSun_ = INVALID_ENTITY; // F16 ticket 35b: destroyed with the geometry
-    script_.destroyEmitters(ecs);
 }
 
 CameraSetup ParticleValidation::getDefaultCamera() const {

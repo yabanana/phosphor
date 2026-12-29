@@ -12,7 +12,7 @@ F14 belongs to another writer and no F15/OPT work is authorized here.
 
 F13.1: `reflection_settings.*`, `reflection_common.h`, `reflections.metal`:
 GGX solid-angle estimator, RT low-roughness selection, integer-pixel SSR,
-directional outgoing-radiance cache lookup at an actual secondary surface,
+reflected-radiance cache lookup at an actual secondary surface,
 explicit probe/environment fallback, hit/path/secondary incarnation metadata.
 F13.2: WORLD-radius cosine RTAO and numerical GTAO horizon baseline in `ao.metal`.
 F13.4: `denoise_settings.*`/`denoise.metal`: per-signal temporal accumulation,
@@ -91,10 +91,11 @@ normals/tangents retain mirrored handedness. A true miss uses probe/environment.
 SSR quadratically spaces bounded world-distance steps, brackets a positive
 view-distance crossing and refines it before thickness validation. Background,
 invalid/offscreen depth and failed brackets become explicit misses. A reached
-SSR pixel may use the F12 cache ONLY with its secondary world point, geometric
-normal and outgoing direction toward the receiver. Lookup checks full key,
-age/generation/revisions through gi_cache_common.h. Cache RGB is outgoing
-RADIANCE, never DDGI irradiance masquerading as it. A cache miss uses the
+SSR pixel may use the F12 cache ONLY with its secondary world point and
+geometric normal. Lookup checks full key, age, cache epoch and the number of
+samples through gi_cache_common.h. Cache RGB is the reflected RADIANCE of the surface, never
+DDGI irradiance: the reader adds its share of the emission of the surface it
+hit, or a lamp would reflect as black. A cache miss uses the
 pre-reflection screen image; missing geometry goes to probe/environment.
 
 RT/SSR sampled-ray fallback reads RAW probe mip0 along the GGX sample to avoid
@@ -163,7 +164,6 @@ NONE0,RT1,SSR2,CACHE3,PROBE4,ENVIRONMENT5.
 | denoise_atrous | params0,surfaces1,optionalSpecMetadata3 | previousFilter0,moments1,nextFilterOUT2 | width*height1D |
 | denoise_atrous_guide4 | same as denoise_atrous | same as denoise_atrous | 8×8 groups, stride4 |
 | denoise_atrous_diffuse4 | params0,surfaces1 | DI/GI/AO inputs0–2,moments3–5,outputs6–8 | 8×8 groups, stride4 |
-| denoise_corrupt_history_view | params0,historyRW1 | none | width*height1D |
 | denoise_check | params0,nextHistory1,atomicCounts2 | output0 | width*height1D |
 | reflection_probe_prefilter | filterParams0 | rawCubeArray0,destinationMip2DArrayViewOUT1 | side*side*6 |
 

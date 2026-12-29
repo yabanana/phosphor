@@ -17,6 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import f16_band  # noqa: E402,F401  (importable module is part of the contract)
+import gpu_lock  # noqa: E402
 
 TOOL = HERE / "f16_band.py"
 REPLICAS = 5
@@ -26,8 +27,7 @@ NO_REVERSE_LINE = "FAIL: schedule-replica-2-not-reversed"
 def child_env(lock_file, ps_file=None, quiet_ps_file=None, weight=None):
     """Explicit child environment: no heavy-lock variables of the caller, a temporary lock file, test process lists."""
     env = dict(os.environ)
-    for key in ("F16_HEAVY_LOCK_WEIGHT", "F16_HEAVY_LOCK_HOLDER", "F16_GPU_LOCK_FILE", "F16_GPU_LOCK_PS_FILE",
-                "F16_QUIET_GATE_PS_FILE"):
+    for key in (*gpu_lock.HELD, "F16_HEAVY_LOCK_HOLDER", "F16_GPU_LOCK_FILE", "F16_GPU_LOCK_PS_FILE", "F16_QUIET_GATE_PS_FILE"):
         env.pop(key, None)
     env["F16_GPU_LOCK_FILE"] = str(lock_file)
     if ps_file is not None:
@@ -605,6 +605,18 @@ class RunTest(BandBase):
         self.ps.write_text("4242 1 /elsewhere/phosphor\n")
         rc, _, _ = self.band(self.run_args(self.dir / "out4b", a, b))
         self.assertEqual(rc, 4)
+
+    def test_a_gpu_process_that_appears_between_two_runs_makes_run_exit_4(self):
+        a = self.fakes.make("fake_a", series([10.0] * 5))
+        b = self.fakes.make("fake_b", series([10.0] * 5))
+        with a.open("a") as script:
+            script.write(f"open({str(self.ps)!r}, 'w').write('4242 1 /elsewhere/phosphor\\n')\n")
+        out = self.dir / "out4c"
+        rc, _, err = self.band(self.run_args(out, a, b), env=child_env(self.lock, self.ps, self.empty))
+        self.assertEqual(rc, 4, err)
+        self.assertIn("other GPU jobs are running: 4242:phosphor", err)
+        self.assertEqual(json.loads((out / "quiet.json").read_text())["exit"], 4)
+        self.assertFalse((out / "r1-b.json").exists())
 
     def test_disturbed_window_is_void_exit_7(self):
         a = self.fakes.make("fake_a", series([10.0] * 5))

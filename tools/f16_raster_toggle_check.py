@@ -2,7 +2,7 @@
 """F16 ticket 27b (brief 27b1): the backend of the script keys `ras-volume-toggle@activation` and `ras-volume-toggle@deferral` of
 tools/f16_keys/27b.py.
 
-  python3 -I tools/f16_raster_toggle_check.py BINARY OUTDIR RIG [--control NAME]        (through tools/f16_raster_toggle_check.sh)
+  python3 -I tools/f16_raster_toggle_check.py BINARY OUTDIR RIG [--control NAME]
 
 The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock, so this file takes no lock.  Stdlib only; the renderer
 processes run one after the other, through tools/f16_activation_gate.py's helpers (`Context`, `run_engine`, `frame_path`, `digest`, ...), which
@@ -17,7 +17,7 @@ this file imports and reuses (no copy of their code).  Rigs (the app arguments a
               message, no fallback draw outside F15's load transients (decision D8: named by PHOSPHOR_TRACE_FALLBACK_USE, F15_TRANSIENT_SITES
               below; decision D18: a frame up to the report's pipelines.lastFallbackFrame, when that lies before the first flip, may
               equal none of the references: it drew with F15's material-union base, load_transient_frames); and the `declared` run (brief 27b R14: a declared routed volume never defers) with both counters 0.
-              F16 R7: the routed hold (SceneStore::routeCovered: a routed volume applies only once the copy's pipeline is final; a held one
+              The routed hold (a routed volume applies only once the copy's pipeline is final; a held one
               prewarms it) makes that deferral unreachable in the product, so the sequence `seq` runs with the TEST switch
               --debug-route-depth-unheld (only the hold's copy term and the held prewarm dropped: the order before R7), which reaches a
               deferred frame by construction.  The product sequence `held` (same command, no switch) proves the replacement: every frame

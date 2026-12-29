@@ -32,7 +32,7 @@ arrivano con F10–F13. Il default resta `--rt off`.
 aggiornare anche bounds/normali del raster quando necessario. Il diagnostico
 F9 usa la vista RT. Topologia diversa è supportata tramite `loadScene` e
 cambio scena; F9 non dichiara aggiornamenti incrementali di indici/topologia
-nel backend. Il registry CPU tiene già le revisioni di topologia.
+nel backend.
 
 ## Diagnostica
 

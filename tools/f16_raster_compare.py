@@ -55,6 +55,23 @@ def pane_map(rig, width, height):
     return out
 
 
+def halves_map(width, height):
+    """int32 (height, width): 0 in the columns left of the centre column, 1 from it on (slab 0 is left of the centre, slab 1 right of it:
+    centres at columns 523 and 757 at 1280 x 720)."""
+    out = np.zeros((height, width), dtype=np.int32)
+    out[:, width // 2:] = 1
+    return out
+
+
+def write_srgb8(path, image):
+    """A binary P6 PPM, rows top first: the 8-bit sRGB encoding of the linear image clamped to [0, 1] (non-finite values as 0)."""
+    x = np.clip(np.nan_to_num(np.asarray(image, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0), 0.0, 1.0)
+    s = np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(x, 1.0 / 2.4) - 0.055)
+    pixels = np.round(s * 255.0).astype(np.uint8)
+    height, width = pixels.shape[:2]
+    pathlib.Path(path).write_bytes(f"P6\n{width} {height}\n255\n".encode() + pixels.tobytes())
+
+
 def erode_same(instance_map, radius=EROSION):
     """bool (height, width): the pixels whose (2 radius + 1)^2 window is entirely inside the image and entirely one instance >= 0."""
     instance_map = np.asarray(instance_map)

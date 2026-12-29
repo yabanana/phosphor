@@ -184,7 +184,7 @@ class MirrorTests(unittest.TestCase):
         ramp = dict((m.group(1), float(m.group(2))) for m in re.finditer(r"(Ramp\w+) = ([0-9.]+)f", text))
         self.assertEqual((ramp["RampDark"], ramp["RampLight"], ramp["RampRoughness"]), (layers.RAMP_DARK, layers.RAMP_LIGHT, layers.RAMP_ROUGHNESS))
         self.assertIn(f"FlatMaskWidth = {layers.MASK_SIZE}", text)
-        textures = (REPO / "src/scene/terrain_textures.h").read_text()
+        textures = (REPO / "src/testbench/terrain_textures.h").read_text()
         self.assertIn(f"kPatchSize = {layers.PATCH_SIZE:.1f}f", textures)
 
 

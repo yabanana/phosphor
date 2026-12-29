@@ -86,7 +86,4 @@ private:
 /// Rebuilds `table` from the const ECS (marks nothing).  `store` gives the slot of an attached instance (ticket 41).
 void extractDecals(const ECS& ecs, const SceneStore& store, DecalTable& table);
 
-/// F16 ticket 41: attaches `decal` to the instance entity `instance`: attachedTo = instance, attachedIncarnation = ecs.incarnation(instance).
-void attachDecal(DecalComponent& decal, const ECS& ecs, EntityID instance);
-
 } // namespace phosphor

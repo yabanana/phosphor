@@ -17,6 +17,7 @@ MetalTextureManager::MetalTextureManager(MetalContext& context, bool keepCpuText
                                          MTL::ResourceStorageModeShared | MTL::ResourceCPUCacheModeWriteCombined,
                                          MemoryCategory::Textures, "Texture table");
     std::memset(table_->contents(), 0, table_->length());
+    createDefaultTextures();
 }
 
 MetalTextureManager::~MetalTextureManager() {
@@ -31,7 +32,7 @@ MetalTextureManager::~MetalTextureManager() {
 u32 MetalTextureManager::createTexture(const u8* rgba, u32 width, u32 height, bool sRGB) {
     if (textures_.size() >= MAX_TEXTURES) {
         LOG_ERROR("Bindless texture table full (%u)", MAX_TEXTURES);
-        return getDefaultWhite();
+        return INVALID_TEXTURE_INDEX;
     }
 
     const bool mipmapped = width > 1 || height > 1;
@@ -43,7 +44,7 @@ u32 MetalTextureManager::createTexture(const u8* rgba, u32 width, u32 height, bo
 
     MTL::Texture* texture = context_.memory().newTexture(desc, MemoryCategory::Textures, "Material texture");
     if (!texture) {
-        return getDefaultWhite();
+        return INVALID_TEXTURE_INDEX;
     }
 
     const size_t rowBytes = static_cast<size_t>(width) * 4;

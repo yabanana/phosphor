@@ -236,10 +236,6 @@ u32 transparentOrderFrameCommands(u32 frameBound, u32 slotCount, bool shortContr
     return shortControl ? std::min(commands, 1u) : commands;
 }
 
-std::array<u32, 2> transparentGateBitSets(bool routeAll) {
-    return {transparencyListBits(true, 0u, routeAll), transparencyListBits(true, 1u, routeAll)};
-}
-
 bool transparentBlendReachable(const TransparentListFacts& facts) {
     return transparentKernelsWanted(facts) && facts.blendMaterials > 0u;
 }
@@ -259,10 +255,6 @@ bool transparentBlendFrameReachable(const TransparentListFacts& facts) {
 bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap, bool listRuns) {
     const bool differs = setCapacity != baseCapacity || setSlotCap != baseSlotCap;
     return (allocated || listRuns) && differs;
-}
-
-bool overflowSkipRuns(bool listRan, u32 debugMeshlets) {
-    return listRan; // F16 ticket 13b: 13a's staging operand is deleted (the Transparency pass draws the blended instances of an overflow frame indexed; the second parameter no longer changes the result).
 }
 
 } // namespace phosphor

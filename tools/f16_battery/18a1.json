@@ -8,8 +8,8 @@
       "id": "18a1.a",
       "anchor": "Add the wrapper and the backend to the protected GPU process set",
       "class": "prep",
-      "why": "18a1.md:681-682: the wrapper zsh tools/f16_blend_ray_check.sh must be in tools/f16_gpu_process_set.json; covered at ec00db64, no owner",
-      "check": {"process_set": "zsh tools/f16_blend_ray_check.sh"}
+      "why": "18a1.md:681-682: the backend tools/f16_blend_ray.py must be in tools/f16_gpu_process_set.json; no owner",
+      "check": {"process_set": "python -I tools/f16_blend_ray.py"}
     },
     {
       "id": "18a1.b1",

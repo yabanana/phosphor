@@ -3,8 +3,7 @@
 // ---------------------------------------------------------------------------
 // F5.5 / F5.3 -- portable references of the GPU cull + compaction + draw
 // build kernels (shaders/gpu_scene.metal).  They define the expected output
-// exactly; the unit tests check them against hand-made cases, and
-// bench/f5_spike/k2_gpu_scene.cpp compares the real kernels with them.
+// exactly; the unit tests check them against hand-made cases.
 // ---------------------------------------------------------------------------
 
 #include "core/types.h"

@@ -43,8 +43,11 @@ struct GPUInstance {
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUInstance) == 80, "GPUInstance layout");
 
-// GPUInstance::flags: bits 0-2 mirror MeshInstanceComponent (visible, casts
-// shadows, static); the renderer adds the bits below.
+// GPUInstance::flags.  The scene sets the first three (MeshInstanceComponent),
+// the renderer the others.
+PHOSPHOR_GPU_CONSTANT u32 INSTANCE_FLAG_VISIBLE       = 1u << 0;
+PHOSPHOR_GPU_CONSTANT u32 INSTANCE_FLAG_CASTS_SHADOWS = 1u << 1;
+PHOSPHOR_GPU_CONSTANT u32 INSTANCE_FLAG_STATIC        = 1u << 2;
 // Mirrored: the model matrix has a negative determinant, which reverses the
 // triangle winding on screen, so front_facing must be inverted.
 PHOSPHOR_GPU_CONSTANT u32 INSTANCE_FLAG_MIRRORED = 1u << 3;
@@ -484,8 +487,7 @@ struct GPULight {
     float range;
     float innerCone;
     float outerCone;
-    u32 shadowMapIndex;
-    u32 pad;
+    u32 pad[2];
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPULight) == 64, "GPULight layout");
 
@@ -878,7 +880,6 @@ PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_NONE = 0u;
 PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_BIAS = 1u;
 PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_CASTER = 2u;
 PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_HISTORY = 3u;
-PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_CACHE = 4u;
 // F16 (ticket 02, for 18b): blended casters are left in the CSM depth maps (SHD-2 control).  18b first proposed 3, which is SHADOW_CORRUPT_HISTORY.
 PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_BLEND_DEPTH = 5u;
 
@@ -900,21 +901,17 @@ PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowSurface) == 48, "GPUShadowSurface layout"
 struct GPUShadowHistory {
     float position[3], visibility;        // visibility = the luminance of the RGB transmittance (the variance estimator's scalar)
     float geometricNormal[3], secondMoment;
-    u32 slot, generation, lightID, lightRevision;
-    u32 sceneRevision, viewID, samples, valid;
-    float transmittance[3], pad;          // F15.1 (ticket 14): the temporal mean of the RGB transmittance (= visibility on each channel without glass)
+    u32 slot, generation, samples, pad0;  // samples = 0: the pixel had no surface, and the record matches none
+    float transmittance[3], pad1;         // the temporal mean of the RGB transmittance (= visibility on each channel without glass)
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowHistory) == 80, "GPUShadowHistory layout");
-// F15 ticket 24: the history of a scene without transmissive materials: the 64-byte record of the pre-ticket-14 layout (the first 64 bytes of
-// GPUShadowHistory).  The 80-byte stride cost `shadow_temporal` 0.06 ms on Sponza D2 (docs/opt-log.md): `shadow_temporal_scalar` reads and
-// writes this layout in the same buffers (allocated for GPUShadowHistory), `shadow_temporal` keeps the RGB record of a scene with glass.
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowHistory) == 64, "GPUShadowHistory layout");
+// The history of a scene without transmissive materials: the first 48 bytes of GPUShadowHistory, in the same buffers.
 struct GPUShadowHistoryScalar {
     float position[3], visibility;
     float geometricNormal[3], secondMoment;
-    u32 slot, generation, lightID, lightRevision;
-    u32 sceneRevision, viewID, samples, valid;
+    u32 slot, generation, samples, pad;
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowHistoryScalar) == 64, "GPUShadowHistoryScalar layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowHistoryScalar) == 48, "GPUShadowHistoryScalar layout");
 
 struct GPUShadowParams {
     float inverseViewProjection[16], viewProjection[16];
@@ -924,7 +921,7 @@ struct GPUShadowParams {
     u32 width, height, slotCount, meshCount;
     u32 candidateCapacity, materialCount, frameIndex, flags;
     u32 mapResolution, pcssSearchSamples, pcssFilterSamples, historyMaxSamples;
-    u32 viewID, lightID, lightRevision, sceneRevision;
+    u32 viewID, lightID;
     float temporalNormalThreshold, temporalPositionThreshold, contactDistance, contactThickness;
     float depthBiasWorld, normalBiasWorld, contactStrength, maxTraceDistance;
     u32 contactSteps, cascadeIndex, casterSlot, meshletFirst;
@@ -932,30 +929,13 @@ struct GPUShadowParams {
     GPUShadowCascade cascades[4];
     GPUVertexColorPtr vertexColors; // F15 closure (COLOR_0): the colour stream of the caster alpha tests (the _vc twins read it); 0 without COLOR_0
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowParams) == 872, "GPUShadowParams layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowParams) == 864, "GPUShadowParams layout");
 
 struct GPUShadowCounters {
     u32 guides, rays, hits, historyReused;
     u32 historyRejected, casters, contactHits, errors;
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowCounters) == 32, "GPUShadowCounters layout");
-
-// F10.5 cache region controls. Masks are 64 bits split into scalar u32 words;
-// bit y*8+x identifies a tile in the 8x8 map. Revisions are FULL 64-bit values,
-// split into words; shaders compare the tuple, never an age or hash alone.
-struct GPUShadowCacheParams {
-    u32 resolution, cascade, casterClass, slotCount; // class 0 static, 1 dynamic, 2 all
-    u32 currentLo, currentHi, updateLo, updateHi;
-    u32 readyLo, readyHi, corruption, pad;
-};
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowCacheParams) == 48, "GPUShadowCacheParams layout");
-struct GPUShadowCacheTile {
-    u32 lightLo, lightHi, casterLo, casterHi;
-    u32 materialLo, materialHi, projectionLo, projectionHi;
-    u32 valid, pad[3];
-};
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowCacheTile) == 48, "GPUShadowCacheTile layout");
-
 
 // F13 residual surface base omits external DI/GI and hemisphere diffuse.
 // A positive raw assembly supplies full pre-reflection Lo for SSR separately.
@@ -1047,11 +1027,13 @@ struct GPUAliasEntry {
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUAliasEntry) == 16, "GPUAliasEntry layout");
 
 struct GPUDIReservoir {
-    u32 lightIndex, lightID, lightGeneration, lightRevision;
+    // historyEpoch is the one witness of the history a reservoir belongs to: each view has its own storage, and whatever changes the
+    // lights or the scene raises the epoch.
+    u32 lightIndex, lightID, lightGeneration, historyEpoch;
     float u, v, target, weightSum;
     float normalization; // W = sumWeight / (M * target(selected))
-    u32 M, age, valid;
-    u32 viewID, historyEpoch, pad[2]; // pad[0]=DI_ERROR_*; pad[1]=counted proposal-domain validity
+    u32 M, valid;
+    u32 pad[5]; // pad[0]=DI_ERROR_*; pad[1]=counted proposal-domain validity
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUDIReservoir) == 64, "GPUDIReservoir layout");
 
@@ -1072,10 +1054,9 @@ PHOSPHOR_STATIC_ASSERT(sizeof(GPUDISurface) == 96, "GPUDISurface layout");
 struct GPUDIParams {
     u32 width, height, lightCount, frameIndex;
     u32 candidateCount, spatialCount, spatialRadius, maxHistoryM;
-    u32 flags, viewID, historyEpoch, lightRevision;
-    u32 maxHistoryAge, stbnWidth, stbnHeight, stbnFrames;
-    float depthRelativeThreshold, normalThreshold, targetFloor, pad0;
-    u32 stbnDimensions, stbnSeed, slotCount, pad1; // pad1!=0 forces full-light brute iteration in cluster shade
+    u32 flags, historyEpoch, stbnWidth, stbnHeight;
+    u32 stbnFrames, stbnDimensions, stbnSeed, slotCount;
+    float depthRelativeThreshold, normalThreshold, targetFloor; u32 pad1; // pad1!=0 forces full-light brute iteration in cluster shade
     float emitterSpecularLow, emitterSpecularHigh; u32 pad2, pad3; // = ReflectionSettings rtRoughnessLow/High
     // F15.1 (ticket 22): GPU address of the material extension buffer: the per-slot texture transforms of the secondary-site texture lookups
     // (emitter / hit / capture surfaces); 0 when the scene has none.  Set by the host that owns the params.
@@ -1092,7 +1073,7 @@ struct GPUDIParams {
     u64 vertexColors;
 #endif
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUDIParams) == 128, "GPUDIParams layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUDIParams) == 112, "GPUDIParams layout");
 
 struct GPULightCluster {
     u32 count, overflow, pad[2]; // overflow selects full local-light iteration
@@ -1123,6 +1104,8 @@ PHOSPHOR_GPU_CONSTANT u32 GI_SAMPLE_VALID = 1u;
 // A receiver/proposal can be valid while every sampled contribution is zero.
 // Keep that proposal count/history distinct from a positive selected endpoint.
 PHOSPHOR_GPU_CONSTANT u32 GI_PROPOSAL_VALID = 2u;
+// Proposals one merge counts from its source. History has no age limit: this alone retires old samples.
+PHOSPHOR_GPU_CONSTANT u32 GI_HISTORY_M_CAP = 16u;
 
 // Physical ablation for independent leakage validation, never a product preset.
 PHOSPHOR_GPU_CONSTANT u32 GI_DEBUG_NO_VISIBILITY = 1u;
@@ -1155,15 +1138,21 @@ struct GPUProbeRay {
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUProbeRay) == 32, "GPUProbeRay layout");
 
-// Full key comparison after hashing; RADIANCE along directionBin, not irradiance.
+// Full key comparison after hashing; REFLECTED radiance of a Lambertian surface, the same in every direction.
+// Emission stays out: a cell can hold a lamp and the surface next to it, and their mean is wrong for both.
 // Single-writer resolve pass owns each table lane (no races/partially published RGB).
 struct GPURadianceCacheEntry {
     u32 cellX, cellY, cellZ, normalBin;
-    u32 directionBin, generation, lastFrame, samples;
-    float radiance[3]; u32 state;
-    u32 geometryRevision, lightRevision, materialRevision, pad;
+    u32 generation, lastFrame, samples; // generation 0: never written (cacheGeneration starts at 1)
+    float radiance[3];
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPURadianceCacheEntry) == 64, "GPURadianceCacheEntry layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPURadianceCacheEntry) == 40, "GPURadianceCacheEntry layout");
+
+// What a probe ray offers to the cache. A null normal offers nothing.
+struct GPURadianceCacheSample {
+    float position[3], normal[3], radiance[3];
+};
+PHOSPHOR_STATIC_ASSERT(sizeof(GPURadianceCacheSample) == 36, "GPURadianceCacheSample layout");
 
 // F12 diffuse reconnection reservoir uses SECONDARY AREA measure. Fresnel/specular
 // paths are excluded explicitly. sourceProposalArea records the selected path's
@@ -1174,11 +1163,10 @@ struct GPUGiReservoir {
     float radiance[3], target;
     float sourcePosition[3], sourceProposalArea;
     float sourceNormal[3], W;
-    float weightSum; u32 M, age, flags;
-    u32 slot, instanceGeneration, geometryRevision, lightRevision;
-    u32 materialRevision, viewRevision, pad[2];
+    float weightSum; u32 M, flags, slot;
+    u32 instanceGeneration, viewRevision;
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUGiReservoir) == 128, "GPUGiReservoir layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUGiReservoir) == 104, "GPUGiReservoir layout");
 
 struct GPUProbeTraceExtra {
     u32 sampledLightCount, cacheUpdateCount, cacheCandidateCount, frameSeed;
@@ -1223,11 +1211,13 @@ PHOSPHOR_GPU_CONSTANT u32 REFLECTION_BOUNCE_MASK = 3u;
 // F15 closure (ticket 13): the refraction walk tints only the camera-visible surface, as the engine did before the tint rule (every thin-walled
 // surface and the entering interface of every closed solid; negative control `--debug-glass-tint camera`).
 PHOSPHOR_GPU_CONSTANT u32 REFLECTION_DEBUG_TINT_CAMERA_ONLY = 1u << 14; // bit 14: bits 12-13 are REFLECTION_BOUNCE_*
+// --specular-ms under probe reflections: the lobe probe kernel lights the multiple-scattering term.
+PHOSPHOR_GPU_CONSTANT u32 REFLECTION_PROBE_SPECULAR_MS = 1u << 15;
 // F13.5 negative control: probe lookups ignore the box projection.
 PHOSPHOR_GPU_CONSTANT u32 REFLECTION_DEBUG_NO_PARALLAX = 256u;
 // F15 (ticket 24): the reflection flag bits were assigned by parallel branches (bounce bits 12-13 and the tint control collided); keep them disjoint.
-PHOSPHOR_STATIC_ASSERT((REFLECTION_ENABLE_RT | REFLECTION_ENABLE_SSR | REFLECTION_ENABLE_CACHE | REFLECTION_ENABLE_PROBES | REFLECTION_ENABLE_GI | REFLECTION_CAPTURE_HALF | REFLECTION_SINGLE_SAMPLE | REFLECTION_EXCLUDE_DI_EMISSION | REFLECTION_DEBUG_NO_PARALLAX | REFLECTION_DI_EMITTER_BAND | REFLECTION_LOBE_GUIDE_VALID | REFLECTION_DEBUG_BOTH_BRANCHES | (REFLECTION_BOUNCE_MASK << REFLECTION_BOUNCE_SHIFT) | REFLECTION_DEBUG_TINT_CAMERA_ONLY) ==
-                           (REFLECTION_ENABLE_RT + REFLECTION_ENABLE_SSR + REFLECTION_ENABLE_CACHE + REFLECTION_ENABLE_PROBES + REFLECTION_ENABLE_GI + REFLECTION_CAPTURE_HALF + REFLECTION_SINGLE_SAMPLE + REFLECTION_EXCLUDE_DI_EMISSION + REFLECTION_DEBUG_NO_PARALLAX + REFLECTION_DI_EMITTER_BAND + REFLECTION_LOBE_GUIDE_VALID + REFLECTION_DEBUG_BOTH_BRANCHES + (REFLECTION_BOUNCE_MASK << REFLECTION_BOUNCE_SHIFT) + REFLECTION_DEBUG_TINT_CAMERA_ONLY),
+PHOSPHOR_STATIC_ASSERT((REFLECTION_ENABLE_RT | REFLECTION_ENABLE_SSR | REFLECTION_ENABLE_CACHE | REFLECTION_ENABLE_PROBES | REFLECTION_ENABLE_GI | REFLECTION_CAPTURE_HALF | REFLECTION_SINGLE_SAMPLE | REFLECTION_EXCLUDE_DI_EMISSION | REFLECTION_DEBUG_NO_PARALLAX | REFLECTION_DI_EMITTER_BAND | REFLECTION_LOBE_GUIDE_VALID | REFLECTION_DEBUG_BOTH_BRANCHES | (REFLECTION_BOUNCE_MASK << REFLECTION_BOUNCE_SHIFT) | REFLECTION_DEBUG_TINT_CAMERA_ONLY | REFLECTION_PROBE_SPECULAR_MS) ==
+                           (REFLECTION_ENABLE_RT + REFLECTION_ENABLE_SSR + REFLECTION_ENABLE_CACHE + REFLECTION_ENABLE_PROBES + REFLECTION_ENABLE_GI + REFLECTION_CAPTURE_HALF + REFLECTION_SINGLE_SAMPLE + REFLECTION_EXCLUDE_DI_EMISSION + REFLECTION_DEBUG_NO_PARALLAX + REFLECTION_DI_EMITTER_BAND + REFLECTION_LOBE_GUIDE_VALID + REFLECTION_DEBUG_BOTH_BRANCHES + (REFLECTION_BOUNCE_MASK << REFLECTION_BOUNCE_SHIFT) + REFLECTION_DEBUG_TINT_CAMERA_ONLY + REFLECTION_PROBE_SPECULAR_MS),
                        "reflection flags overlap");
 PHOSPHOR_GPU_CONSTANT u32 REFLECTION_PATH_NONE = 0u;
 PHOSPHOR_GPU_CONSTANT u32 REFLECTION_PATH_RT = 1u;
@@ -1244,20 +1234,17 @@ PHOSPHOR_GPU_CONSTANT u32 DENOISE_SIGNAL_SPECULAR = 2u;
 PHOSPHOR_GPU_CONSTANT u32 DENOISE_SIGNAL_AO = 3u;
 PHOSPHOR_GPU_CONSTANT u32 DENOISE_RESET = 1u;
 PHOSPHOR_GPU_CONSTANT u32 DENOISE_CLAMP_HISTORY = 2u;
-PHOSPHOR_GPU_CONSTANT u32 DENOISE_CURRENT_VIEW_DEPTH = 8u;
 // F13.6: the scene changed continuously this frame (geometry or light motion)
 // while the signal's hard content key did not. History survives per pixel
 // unless it leaves the current neighbourhood (clampSigma * sigma, plus a 2%
 // relative margin); kept histories adapt with at least twice temporalAlpha.
 PHOSPHOR_GPU_CONSTANT u32 DENOISE_SOFT_CHANGE = 16u;
-// F13.6: neither the content nor this view's camera changed since the previous
-// frame. A soft signal's history then accumulates as a running mean (alpha =
+// F13.6: neither the content nor the camera changed since the frame that wrote
+// the history. A soft signal's history then accumulates as a running mean (alpha =
 // 1/length, up to maxHistory) instead of the temporalAlpha floor.
 PHOSPHOR_GPU_CONSTANT u32 DENOISE_STATIONARY = 32u;
 PHOSPHOR_GPU_CONSTANT u32 DENOISE_HISTORY_STOCHASTIC = 2u; // history flags: bit0 remains a numerical error
 PHOSPHOR_GPU_CONSTANT u32 DENOISE_DIAGNOSTIC_ENDPOINTS = 4u; // opt-in old endpoint rejection for the quality negative
-// F15.1 (ticket 08): the "_lobe" specular denoiser kernels run with a valid lobe guide (buffer 9 / 4).
-PHOSPHOR_GPU_CONSTANT u32 DENOISE_LOBE_GUIDE_VALID = 64u;
 // Diagnostics of the lobe contract (PHOSPHOR_DIAGNOSTIC_DENOISE_LOBE=stripes|flip, lobe kernels only): the sampled
 // lobe id the denoiser sees is forced to 1 on vertical stripes 16 px wide (static: neighbours across a stripe edge
 // are rejected), or on the stripes of alternating frames (the history key changes every frame: history rejected).
@@ -1322,29 +1309,27 @@ struct GPUProbeFilterParams {
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUProbeFilterParams) == 32, "GPUProbeFilterParams layout");
 struct GPUDenoiseParams {
     u32 width, height, frameIndex, signal;
-    u32 viewID, historyEpoch, signalRevision, flags;
+    u32 viewID, flags, maxHistory, atrousStep;
     float temporalAlpha, momentsAlpha, depthThreshold, normalThreshold;
     float roughnessThreshold, hitDistanceThreshold, luminancePhi, normalPhi;
-    u32 maxHistory, atrousStep, minHistoryForVariance, pad0;
-    float varianceFloor, clampSigma, planeThreshold, pad1;
+    u32 minHistoryForVariance; float varianceFloor, clampSigma, planeThreshold;
     float currentViewDepthRow[4]; // world point -> current positive view depth (negated dot)
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUDenoiseParams) == 112, "GPUDenoiseParams layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUDenoiseParams) == 96, "GPUDenoiseParams layout");
 // F13 denoise history, split by access (budget closure). Each view/signal
 // history buffer is [header][capacity records][capacity specular extensions,
 // specular signal only]; denoise_history_layout.h packs the record state word
-// and gives the offsets. The logical history (CPU DenoiseHistory, MSL
-// DenoiseHistory) keeps every field; nothing that a later frame reads is lost.
-// Header: the per-frame domain identity, identical for every pixel one temporal
-// dispatch writes (its thread 0 stores it).
+// and gives the offsets.
+// Header: the one witness of the history the records belong to, which thread 0
+// of the temporal pass stores. Each signal has its own buffers, and a frame
+// whose scene, lights or extent changed is a reset, which reads no history.
 struct GPUDenoiseHistoryHeader {
-    u32 signal, viewID, historyEpoch, signalRevision;
-    u32 pad[12]; // 64 bytes keep the records 64-byte aligned
+    u32 viewID;
+    u32 pad[15]; // 64 bytes keep the records 64-byte aligned
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUDenoiseHistoryHeader) == 64, "GPUDenoiseHistoryHeader layout");
 // Per-pixel state. The variance is not stored: the temporal pass writes it to
-// the moments texture, and a record it marks valid always had a finite
-// variance >= varianceFloor > 0 (the only property a later frame tested).
+// the moments texture, and no later frame reads it.
 struct GPUDenoiseHistoryRecord {
     float color[3], firstMoment;
     float secondMoment; u32 state, slot, instanceGeneration; // state: length | flags | path | valid
@@ -1364,18 +1349,13 @@ struct GPUDenoiseEndpointHistory {
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUDenoiseEndpointHistory) == 16, "GPUDenoiseEndpointHistory layout");
 
-// F14: ALL positions/radii/heights/distances are WORLD METRES; extinction and
+// ALL positions/radii/heights/distances are WORLD METRES; extinction and
 // scattering coefficients are m^-1. RGB radiance and irradiance remain linear
 // and pre-exposure. Atmosphere planet centre maps world origin to local ground.
-PHOSPHOR_GPU_CONSTANT u32 ATMOSPHERE_SCHEMA = 1u;
 PHOSPHOR_GPU_CONSTANT u32 ATMOSPHERE_ENABLE_MOON = 1u;
-PHOSPHOR_GPU_CONSTANT u32 ATMOSPHERE_ENABLE_STARS = 2u;
-PHOSPHOR_GPU_CONSTANT u32 ATMOSPHERE_REFERENCE_AERIAL = 4u;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_HISTORY_VALID = 1u;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_SHADOW_CSM = 2u;
-PHOSPHOR_GPU_CONSTANT u32 VOLUME_SHADOW_RT = 4u;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_ENABLE_GI = 8u;
-PHOSPHOR_GPU_CONSTANT u32 VOLUME_ENABLE_LOCAL_LIGHTS = 16u;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_CORRUPT_UNITS = 1u;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_CORRUPT_HISTORY = 2u;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_CORRUPT_LIGHT = 3u;
@@ -1402,17 +1382,17 @@ struct GPUAtmosphereParams {
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUAtmosphereParams) == 384, "GPUAtmosphereParams layout");
 
 struct GPUFogParams {
-    float inverseViewProjection[16], view[16], previousViewProjection[16], previousView[16];
+    float inverseViewProjection[16], view[16], previousViewProjection[16], reserved4[16];
     u32 gridX, gridY, gridZ, maxLocalLights;
-    u32 outputWidth, outputHeight, frameIndex, viewID;
+    u32 outputWidth, outputHeight, frameIndex, reserved0;
     float nearDistance, farDistance, densityAtBase, heightFalloff;
     float albedo[3], anisotropy;
     float heightBase, maxDensity, historyWeight, positionThreshold;
     float sunDirection[3], maxTraceDistance;
     float sunIrradiance[3], depthRelativeThreshold;
-    float cameraPosition[3], timeSeconds;
+    float cameraPosition[3], reserved5;
     u32 lightCount, slotCount, flags, generation;
-    u32 lightRevision, previousViewID, corruption, maxHistoryAge;
+    u32 reserved1, reserved2, corruption, reserved3;
     float moonDirection[3], pad0;
     float moonIrradiance[3], pad1;
     // F15.1 (ticket 22): GPU address of the material extension buffer (per-slot texture transforms of textured emitters); 0 without one.
@@ -1431,8 +1411,8 @@ struct GPUFogParams {
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUFogParams) == 464, "GPUFogParams layout");
 struct GPUFogCell {
     float source[3], extinction; // source radiance per metre; scalar extinction m^-1
-    float worldPosition[3], viewDepth;
-    u32 viewID, generation, age, valid;
+    float worldPosition[3];
+    u32 reserved0, reserved1, generation, reserved2, valid;
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUFogCell) == 48, "GPUFogCell layout");
 struct GPUFogIntegrated { float radiance[3], transmittance; };
@@ -1446,29 +1426,28 @@ struct GPUCloudParams {
     float noiseScale, erosionScale, extinction, albedo;
     float anisotropy, maxDistance, terminationTransmittance, historyWeight;
     float depthRelativeThreshold, positionThreshold, lightStepDistance;
-    u32 maxHistorySamples;
     u32 width, height, outputWidth, outputHeight;
     u32 marchSteps, lightSteps, seed, generation;
-    u32 frameIndex, viewID, flags, corruption;
+    u32 frameIndex, flags, corruption;
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUCloudParams) == 272, "GPUCloudParams layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUCloudParams) == 264, "GPUCloudParams layout");
 struct GPUCloudHistory {
     float worldPosition[3], opaqueDistance;
     float radiance[3], transmittance;
-    u32 viewID, generation, samples, valid;
+    u32 generation; // 0 where there is no cloud
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUCloudHistory) == 48, "GPUCloudHistory layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUCloudHistory) == 36, "GPUCloudHistory layout");
 struct GPUVolumeCounters {
-    u32 nonfinite, invalidUnits, invalidHistory, shadowRays;
-    u32 froxels, cloudSamples, historyReused, historyRejected;
+    u32 nonfinite, invalidUnits, invalidHistory, reserved0;
+    u32 reserved1, reserved2, historyReused, reserved3;
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUVolumeCounters) == 32, "GPUVolumeCounters layout");
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_CORRUPT_OMIT_LUT = 4u;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_CORRUPT_MOON = 5u;
-// F14.2 negative: froxel history survives volume-epoch changes and resets
+// Negative control: froxel history survives volume-epoch changes and resets
 // (moving lights, clock jumps); only the geometric rejection remains.
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_CORRUPT_STALE_FOG = 6u;
-// F14.3 negative: cloud history reprojected outside the screen wraps to the
+// Negative control: cloud history reprojected outside the screen wraps to the
 // opposite edge and skips every rejection (bounds, position, opaque depth,
 // neighbourhood clamp).
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_CORRUPT_CLOUD_EDGE = 7u;
@@ -1485,15 +1464,14 @@ PHOSPHOR_GPU_CONSTANT u32 VOLUME_STAR_RAYS = VOLUME_STAR_GRID_SIDE*VOLUME_STAR_G
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_CELESTIAL_RAYS = 2u*VOLUME_DISK_RAYS+VOLUME_STAR_RAYS;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_LUT_SAMPLES = 5u;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_FOG_SAMPLES = 3u;
-// F14.2 slicing probe: a stratified grid of output pixels read around the fog
+// Fog composition probe: a stratified grid of output pixels read around the fog
 // composition (input radiance, depth, output radiance), offset every frame.
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_FOG_APPLY_X = 32u, VOLUME_FOG_APPLY_Y = 18u;
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_FOG_APPLY_SAMPLES = VOLUME_FOG_APPLY_X*VOLUME_FOG_APPLY_Y;
 struct GPUVolumeDiagnosticParams {
     u32 transWidth,transHeight,multiWidth,multiHeight;
     u32 skyWidth,skyHeight,fogX,fogY;
-    u32 fogZ,frameLo,frameHi,expectedPhysicsRevision;
-    u32 expectedSkyRevision,sampleCount,corruption,homogeneous;
+    u32 fogZ,sampleCount,corruption;
     float fixtureExtinction,fixtureSource[3];
     u32 fogIndices[3],stampKind;
     // Fixture extinction sigma(y) = fixtureExtinction * exp(-falloff * y),
@@ -1501,7 +1479,7 @@ struct GPUVolumeDiagnosticParams {
     float fixtureHeightFalloff;
     u32 applyWidth,applyHeight,applyOffset;
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUVolumeDiagnosticParams)==112,"GPUVolumeDiagnosticParams layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUVolumeDiagnosticParams)==92,"GPUVolumeDiagnosticParams layout");
 struct GPUFogApplySample {
     u32 x,y;float depth,pad;
     float before[4],after[4];
@@ -1541,17 +1519,16 @@ PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_EXCLUDE_EMISSION = 32u;
 PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_LOBE_GUIDE_VALID = 64u;
 // F15.1 (ticket 19): texture 8 of the composite holds E(-N) for the thin subsurface pixels (every GI mode); without it the pixel's own GI stands for it.
 PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_GI_BACK = 128u;
-// F15.1 (ticket 10, decision 06): the probe kernel adds the sheen term S E L(N) with the PROBE radiance at N into the specular signal, so the composite
-// must not add its declared-environment sheen term (set with --reflections probes; the probe kernel skips the term itself when GI is on).
-PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_SHEEN_FROM_PROBE = 256u;
+// The specular signal comes from the probe kernel (--reflections probes).  It returns E also where N.V <= 0, and it holds the sheen and the
+// multiple-scattering terms with the PROBE radiance at N (without GI), so the composite does not add them with the declared environment.
+PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_PROBES = 256u;
 // F15.1 (ticket 17, RT tier): the composite's diffuse ambient / GI factor of a walk pixel comes from the walk's gain target (rgb = w (1 - metallic)
 // x the exiting radiance per unit uniform dome radiance, a = w): factor = base (1 - a) + rgb.  Lobe variant only.
-PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_SSS = 512u; // 512: 256 is REFLECT_COMPOSE_SHEEN_FROM_PROBE (integration)
+PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_SSS = 512u;
 // F15 closure (--specular-ms, ADR-0007): the composite adds the environment / GI form of the multiple-scattering lobe next to the diffuse ambient.
-PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_SPECULAR_MS = 1024u; // 256 is SHEEN_FROM_PROBE, 512 SSS
-// F15 (ticket 24): reflection-composite flags assigned by parallel branches (SHEEN_FROM_PROBE, SSS, and the coming SPECULAR_MS) must stay disjoint.
-PHOSPHOR_STATIC_ASSERT((REFLECT_COMPOSE_GI | REFLECT_COMPOSE_CUSTOM | REFLECT_COMPOSE_DI | REFLECT_COMPOSE_SPEC | REFLECT_COMPOSE_AO | REFLECT_COMPOSE_EXCLUDE_EMISSION | REFLECT_COMPOSE_LOBE_GUIDE_VALID | REFLECT_COMPOSE_GI_BACK | REFLECT_COMPOSE_SHEEN_FROM_PROBE | REFLECT_COMPOSE_SSS | REFLECT_COMPOSE_SPECULAR_MS) ==
-                           (REFLECT_COMPOSE_GI + REFLECT_COMPOSE_CUSTOM + REFLECT_COMPOSE_DI + REFLECT_COMPOSE_SPEC + REFLECT_COMPOSE_AO + REFLECT_COMPOSE_EXCLUDE_EMISSION + REFLECT_COMPOSE_LOBE_GUIDE_VALID + REFLECT_COMPOSE_GI_BACK + REFLECT_COMPOSE_SHEEN_FROM_PROBE + REFLECT_COMPOSE_SSS + REFLECT_COMPOSE_SPECULAR_MS),
+PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_SPECULAR_MS = 1024u;
+PHOSPHOR_STATIC_ASSERT((REFLECT_COMPOSE_GI | REFLECT_COMPOSE_CUSTOM | REFLECT_COMPOSE_DI | REFLECT_COMPOSE_SPEC | REFLECT_COMPOSE_AO | REFLECT_COMPOSE_EXCLUDE_EMISSION | REFLECT_COMPOSE_LOBE_GUIDE_VALID | REFLECT_COMPOSE_GI_BACK | REFLECT_COMPOSE_PROBES | REFLECT_COMPOSE_SSS | REFLECT_COMPOSE_SPECULAR_MS) ==
+                           (REFLECT_COMPOSE_GI + REFLECT_COMPOSE_CUSTOM + REFLECT_COMPOSE_DI + REFLECT_COMPOSE_SPEC + REFLECT_COMPOSE_AO + REFLECT_COMPOSE_EXCLUDE_EMISSION + REFLECT_COMPOSE_LOBE_GUIDE_VALID + REFLECT_COMPOSE_GI_BACK + REFLECT_COMPOSE_PROBES + REFLECT_COMPOSE_SSS + REFLECT_COMPOSE_SPECULAR_MS),
                        "reflection composite flags overlap");
 struct GPUReflectionReduceParams {u32 width,height,samples,stridePixels;};
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUReflectionReduceParams)==16,"GPUReflectionReduceParams layout");
@@ -1564,12 +1541,12 @@ PHOSPHOR_STATIC_ASSERT(sizeof(GPUReflectionComposeParams)==48,"GPUReflectionComp
 // ---------------------------------------------------------------------------
 
 // Bits of the reserved function constant TRANSPARENCY (28; undefined => 0 => code absent).
-PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_BLEND = 1;            // blended surfaces: candidate split, opaque overflow skip
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_BLEND = 1;            // blended surfaces: candidate split
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_RASTER_TRANSPORT = 2; // raster-transport surfaces
 /// Set with bit 1 when `--transmission raster` routes every transmissive material (ticket 24): bit 2 implies bit 1, bit 1 may be set alone.
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_ROUTE_TRANSMISSIVE = 4;
-/// Set ONLY on Transparency-pass pipelines (meshlet, indexed, particles); the opaque overflow pipelines and the candidate kernels carry
-/// bits 0-2 only.  shadeSurface's raster-transport edit is keyed on this bit, never on bit 1.
+/// Set ONLY on Transparency-pass pipelines (meshlet, indexed, particles); the candidate and order kernels carry bits 0-2 only.
+/// shadeSurface's raster-transport edit is keyed on this bit, never on bit 1.
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_FRAGMENT = 8;
 
 // Bits of the reserved function constant DECALS (29; undefined => 0 => no decal code).
@@ -1603,24 +1580,22 @@ PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_FOOTPRINT_LIT = 17;
 /// F16.43 (G43b review item 1): with lighting receivers the lit fragments blend and cut with the shaded alpha (shadeSurface's layer-stack
 /// policy) in place of the opaque alpha test's coverage: the state before the fix, the negative control of gate 43's lit stack column.
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_STACK_RASTER = 18;
-/// F16 R7 (closing review, item 2): host only, the control of the visibility full-union overflow-skip prewarm (no-full-twins).
-PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NO_FULL_TWINS = 19;
 /// F16 R7 residual review 2: host only, the control of "nothing drawn routed is re-held": SceneStore ignores what is drawn (no drawn
 /// cover, a rebuild re-holds every BLEND bit) and the routed half waits for the TRANSPARENCY_BLEND forms in every scene (drawn-held).
-PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_DRAWN_HELD = 20;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_DRAWN_HELD = 19;
 /// F16 R7 residual review N1: host only, the control of "a held BLEND add keeps a routed drawn record whole": SceneStore strips BLEND alone
 /// from such an edit that adds no routed form (the state before the fix: a liquid edited into blended glass is drawn unrouted while held).
-PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_HELD_UNROUTE = 21;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_HELD_UNROUTE = 20;
 /// F16 R7 final review 2: host only, the control of "a run-time rebuild keeps N1's whole hold": SceneStore's rebuild restores the drawn
 /// record only when the edit is held whole against the stripped base (the state before the fix: N1's routed term lost in a rebuild).
-PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_REBUILD_UNROUTE = 22;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_REBUILD_UNROUTE = 21;
 /// F16.46 (WP UNION): host only, the control of the engine half of "a held delta that moves the pipeline feature union applies once the
 /// union-keyed owners are ready for the union it leaves" and of "a union that shrinks keeps its last final pipelines".  It disables three
 /// things only: the owners' prewarm of the target union, the gate's wait for them (the owners' term covers) and FeaturePipelines' last
 /// final pipeline (featureLastFinal) -- the counted fallbacks of the new union come back.  SceneStore's half (44e091e4: a union-moving held
 /// delta applies only with the whole held set, under a half open for the union it leaves) stays active: the control is not the state
 /// before WP UNION; that half's evidence is the CPU hold fuzz (tests/test_scene_store_hold_fuzz.cpp, its owner-cover check).
-PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_UNION_UNWAITED = 23;
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_UNION_UNWAITED = 22;
 // GPUParticleParams::corrupt.
 PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_NONE = 0;
 PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_ORDER = 1;
@@ -1685,9 +1660,6 @@ PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_INDEXED = 32;
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_PARTICLE_SORT = 64;
 /// Copy of the resolve's bit 16: physical GI owns the diffuse ambient (14a, directive N25).
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_PHYSICAL_GI = 128;
-/// F16 ticket 20a: with TRANSPARENCY_PARAM_REACTIVE, the coverage rule of the MetalFX temporal denoised scaler (owner item B3): the
-/// composite raises the reactive mask to 1 wherever 1 - prod T > 0 instead of min(1 - prod T, reactiveLimit).
-PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_REACTIVE_COVERAGE = 256;
 /// F16 closure (ticket 20b, review of the lag reset): this frame's composite reads the identity composite (0, 0, 0, 1) instead of the lag target,
 /// because the target holds an accumulation that does not belong to this frame's history (a presence gap, a bench switch, a new scene epoch or a
 /// render region of another size).  Set only by the lag switch (--debug-transparency-corrupt lag); the frame's copy then overwrites the target.
@@ -1695,7 +1667,7 @@ PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_LAG_RESET = 512;
 /// F16.43 decision C (G43b): the opaque alpha test of this frame samples with the explicit footprint (lighting receivers: MeshRenderer's
 /// visibility_alpha_lit_*, gradient2d(dfdx(uv) * exp2(mipBias), ...)); clear = legacy lighting (visibility_alpha_*, the implicit LOD
 /// with bias(mipBias): the F7/F8 forward-reference contract).  The transparency surface fragments sample their coverage alpha the same
-/// way (shaders/transparency_footprint.h); set from opaqueLightingReceivers (core/launch_options.h) or the footprint-lit control.
+/// way (shaders/transparency_footprint.h); set from opaqueLightingReceivers (options/launch_options.h) or the footprint-lit control.
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT = 1024;
 
 /// One particle (ticket 30).  Dead when age >= lifetime.

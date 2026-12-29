@@ -152,7 +152,6 @@ public:
     /// with a toggle period: without `--material-toggle-every` the rig never has a decal).
     [[nodiscard]] bool createsDecalsLate() const override { return spec_.appearAtUpdate >= 0 || (spec_.toggle && toggleEvery_ > 0u); }
     void update(float dt, ECS& ecs) override;
-    void teardown(ECS&, GpuScene&) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-decal-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -182,12 +181,9 @@ private:
 
     std::string           scenario_, name_;
     DecalScenarioSpec     spec_;
-    std::vector<EntityID> geometry_;
+    const GpuScene*       scene_ = nullptr;
     std::vector<EntityID> decals_;
-    EntityID              sun_ = INVALID_ENTITY;
-    EntityID              light_ = INVALID_ENTITY; // F16 ticket 38b1: the point light of -ddgi / -rtrefl
     i32                   updates_ = 0;
-    bool                  setUp_ = false;
     u32                   toggleEvery_ = 0;       // F16 ticket 38c
     bool                  toggleEvent_ = false;   // F16 ticket 38c
     u32                   baseTexture_ = INVALID_TEXTURE_INDEX; // F16 ticket 39

@@ -1,5 +1,20 @@
 # Phosphor — notes for AI coding sessions
 
+@AGENTS.md
+
+For a critical change, state the observable contract, justify the smallest
+sufficient state and check the invariant against a counterexample. Use
+[proofs and state minimization](runbooks/dimostrazioni.md) for precise scope.
+
+Use [the quality CLI](runbooks/qualita.md) for baseline, change review and
+recorded comparisons. Native tool plans require an explicit execution step.
+
+Use the shared instructions above for the current task. The dated entries below
+record decisions at their respective revisions. Check the assigned branch,
+phase plan and current brief before acting on them. A past assignment or
+approval applies only to its original scope. Keep the hardware, architecture,
+verification and handoff requirements below when applying the shared workflow.
+
 Native **Metal 4** renderer for Apple silicon (C++20 + metal-cpp, MSL shaders).
 Design rationale: `reports/Engine AAA nativo per Apple Silicon.md`.
 Implementation plan (phases F0–F41, tasks, exit criteria, optimisation rules
@@ -73,8 +88,8 @@ research (`docs/RESEARCH_REFERENCES.md`, keys `[Rn]`) and by the SoC playbook
 (`docs/APPLE_SOC_PLAYBOOK.md`, item IDs like `S-TBDR-3`, benchmarks `B-xx`).
 Record every OPT spike, successful or not, in `docs/opt-log.md`. Never state
 an undocumented hardware number as fact: measure it with `bench/`.
-The Vulkan renderer in `legacy/vulkan/` is reference only — never build or
-extend it; port algorithms from it.
+The Vulkan renderer (`legacy/vulkan/` at revision `635f0134`) is reference
+only — never build or extend it; port algorithms from it.
 
 ## Available hardware and acceptance (owner decision, 2026-10-02)
 
@@ -115,6 +130,17 @@ measurements or introduce another routine owner-approval gate before coding.
    steps. Put it in the PR description and in the final chat message.
 
 ## Build / verify
+
+Check [role, locks and evidence](runbooks/collaudo.md) before using any command
+below. These are command examples for the appropriate role. Use the assigned
+phase wrapper when present. CPU-only writers follow their brief even when a
+generic example includes a renderer invocation. For historical measurements
+check the handoff and the binary revision before drawing conclusions.
+
+For new substantial changes follow the [ticket workflow](runbooks/controlli.md).
+Pass the frozen brief and required skills to each writer. Use a separate CPU
+worktree and check its actual cache and link graph with `./phosphor quality writer check`.
+Only the coordinator may run device checks or record integration.
 
 - macOS (real target): `cmake -S . -B build -G Ninja && cmake --build build && ./build/phosphor`
 - Linux / cloud sessions (no Mac, no GPU):
@@ -188,7 +214,6 @@ measurements or introduce another routine owner-approval gate before coding.
   `--debug-gpu-scene N` (exact readback self-check every N frames, exit 1 on
   FAIL) with `--debug-gpu-scene-corrupt delta|plane|command|touch` (each must
   FAIL); report schema 5 (`scene`, `cpu_phases`) and the `SCENE` line.
-  Kernel checks: `f5_spike --only F5-K2,F5-K3` (`bench/f5_spike`).
   `visual_check` covers bench 8 (`BENCH8_ARGS`); captures are only
   comparable in the same mode: Debug vs Release metallibs differ by 1 pixel
   (bench 1) and running with vs without the validation layers by 9 pixels
@@ -211,10 +236,13 @@ measurements or introduce another routine owner-approval gate before coding.
   (approximate) and `--meshlet-triangle-cull on`.  Battery:
   `tools/f6_check.sh build build/release [--quick] [--perf]` (references
   `build/reference-f6base` = indexed, `build/reference-f6mesh` = mesh off for
-  bench 8); spikes `f6_spike --only F6-S3|F6-S4` (`bench/f6_spike`), cook
-  `meshlet_cook`.  The app prints `EXIT <code>` last: a shell status that
-  differs means a signal.
-- F16 (macOS): `--transparency on|off` (on-tile OIT, 4-row imageblock), `--transmission auto|rt|probes|raster` (raster transport for BLEND glass and liquids; `raster` routes every transmissive material), `--particles on|off`, `--decals on|off`; all inert without the matching content.  Gates: `tools/f16_check.py` (registry keys with negative controls), clips `tools/f16_clip_check.py`, costs `tools/f16_costs.py` (decision 13, quiet gate, a schedule is never resumed: use a fresh folder), D2 band `tools/f16_band.py`, full battery `tools/f16_battery.py` (refuses when code paths changed since its head.txt; docs/.scratch never block).  Measured trap: `SceneStore::featureUnion()` counts raster-routed materials, so a routed glass keeps the F15.1 lobe guide (3 x 158 MiB at 1080p) and feature pipelines on for every opaque pixel (cost row 7).
+  bench 8); cook `meshlet_cook`.  The app prints `EXIT <code>` last: a shell
+  status that differs means a signal.
+- F16 (macOS): `--transparency on|off` (on-tile OIT, 4-row imageblock), `--transmission auto|rt|probes|raster` (raster transport for BLEND glass and liquids; `raster` routes every transmissive material), `--particles on|off`, `--decals on|off`; all inert without the matching content.  Gates: `tools/f16_check.py` (registry keys with negative controls), clips `tools/f16_clip_check.py`, costs `tools/f16_costs.py` (decision 13, quiet gate, a schedule is never resumed: use a fresh folder), D2 band `tools/f16_band.py`, full battery `tools/f16_battery.py` (refuses when code paths changed since its head.txt; docs/.scratch never block).
+  In attempt 6, routed glass kept the lobe guide and feature pipelines active
+  for opaque pixels. R7 changed selection for the visibility path. For cost
+  row 7 check the measured binary and timing window in
+  [the F16 handoff](docs/F16_HANDOFF.md#f162--glass-and-liquids).
 - Before calling a Metal API, check its exact signature in the fetched
   metal-cpp headers (`build/linux/_deps/metal_cpp-src/Metal/MTL4*.hpp`); Metal 4
   names differ from Metal 3 (e.g. no `setVertexBytes`, draws take GPU addresses,
@@ -222,7 +250,7 @@ measurements or introduce another routine owner-approval gate before coding.
 
 ## Architecture rules
 
-- `phosphor_core` (src/core, scene, renderer, testbench, diagnostics) must stay
+- `phosphor_core` (src/core, options, scene, renderer, testbench, diagnostics) must stay
   free of Metal/Apple headers so it builds and is unit-tested on Linux.
 - GPU struct layouts live once in `src/renderer/gpu_types.h`, shared with MSL:
   scalars only (MSL `float3` is 16-byte aligned), keep the `static_assert`s.
@@ -233,8 +261,8 @@ measurements or introduce another routine owner-approval gate before coding.
   `enqueueUpload` / `flushUploads`. Never call `device->newBuffer/newTexture`
   elsewhere. Frame-lifetime intermediates go in `TransientHeap` at offsets
   chosen by the render graph (aliasing: first use after another resource
-  needs a barrier with `VisibilityOptionResourceAlias`). Insert explicit
-  stage-to-stage barriers (no hazard tracking).
+  needs a Device barrier, then one with `VisibilityOptionResourceAlias`
+  alone). Insert explicit stage-to-stage barriers (no hazard tracking).
 - Benchmark mode (`--frames`) ignores keyboard/mouse input: the window takes
   focus at launch; `tools/visual_check.sh` injects input to prove it.
 - Benchmarks report `GPU allocations` during the measured frames: it must be
@@ -251,18 +279,20 @@ measurements or introduce another routine owner-approval gate before coding.
   capture, debug flags). Barrier rules come from the F2.3 spike
   (`barrier_plan.h`): Fragment is fine on the consumer side of a queue
   barrier, Tile synchronises nothing, no fragment/tile producer inside a
-  render encoder. Import resources that change every frame (drawable,
-  per-slot buffers) with `ImportPerFrame`; any other import written by the
-  graph is treated as persistent and its first access waits for the previous
-  frame. Passes fused in one render encoder share its state: leave
+  render encoder. The planner orders nothing between frames: the
+  first encoder of each queue carries one barrier behind all earlier work of
+  that queue (`rg::firstOnQueue`), and the two queues are ordered by events.
+  `ImportPerFrame` marks an import that is a different resource every frame
+  (drawable, per-slot buffers); it changes the plan key and the dump, not the
+  barriers. Passes fused in one render encoder share its state: leave
   Metal's defaults (cull none, clockwise winding) when you change them, the
   validation layer rejects redundant state.
 - Graph optimiser (OPT-1, `src/rendergraph/optimizer/`, portable): a plan is
   keyed by family + structural `graphKey` and applied only when the built
   graph matches (else logged fallback); plans name passes, so renaming a
   pass or changing its accesses invalidates them (regenerate with
-  `graph_opt` + `graph_select.py`).  `AliasPolicy`/`BarrierPolicy`/
-  `LintMode` in `CompileOptions`; `BarrierPolicy::Minimal` is proven by
+  `graph_opt` + `graph_select.py`).  `AliasPolicy` and `BarrierPolicy`
+  are in `CompileOptions`; `BarrierPolicy::Minimal` is proven by
   argument and tests, not by a GPU race (OPT-1.4), so the engine default
   stays Conservative.
 - Pipelines (F3): create every render/compute pipeline through
@@ -285,9 +315,9 @@ measurements or introduce another routine owner-approval gate before coding.
   frame n done. With `--debug-split-encoding` a render pass is suspended/
   resumed across several command buffers (one commit); with
   `--debug-async-compute` the frame is several submissions on two queues
-  synchronised by per-queue timeline events. `makeResident` allocations are
-  committed right before each commit, so they can be used by the frame
-  being recorded.
+  synchronised by per-queue timeline events. Residency changes are
+  committed right before each commit, so the frame being recorded can use
+  new allocations.
 - Debug self-checks (all must stay green in `tools/visual_check.sh` with
   `EXTRA_ARGS=...`): `--debug-graph-transients`, `--debug-split-encoding`,
   `--debug-async-compute`; `--resize-every N` exercises recompilation;
@@ -315,8 +345,8 @@ measurements or introduce another routine owner-approval gate before coding.
   `tests/test_procedural.cpp` enforces the meshes.
 - GPU scene (F5): instance, material, node and motion data reach the GPU
   only through `SceneStore` deltas (`renderer/scene_store.h`); benches change
-  components through mutable ECS access (`getComponent`/`modify` mark them
-  changed, `const` access never does) and the engine calls `ECS::endFrame()`
+  components through mutable ECS access (`getComponent` on a mutable ECS
+  marks them changed, `const` access never does) and the engine calls `ECS::endFrame()`
   after the sync; EntityIDs are recycled.  The vertex shaders read
   `instances[visible[instance_id]]`.  Scene passes (`Scene update`, `Scene
   transforms`, `Instance cull`, `Draw build`) chain their own dispatches with

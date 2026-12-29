@@ -9,7 +9,6 @@ Coverage cases (the stack quad has alphaMode MASK, cutoff 0.5; layer 0 alpha 1, 
   stack-rt-shadow    the sun shadow of the quad on the floor behind it (--shadows rt: the any-hit alpha test) blocked iff u >= 0.5
   stack-csm-shadow   the same with --shadows csm (shadow_depth_fragment)
   stack-reflection   the quad seen in a mirror floor (--reflections rt: the any-hit alpha test of the reflection ray)
-  stack-cache-shadow --shadows csm --shadow-cache on (shadow_cache_depth_fragment)
   Negative controls (each must FAIL): the stack's OWN record alpha (coverage 1 everywhere: visible / blocking everywhere) and the inverted ramp.
 
 Emitter case:
@@ -36,7 +35,7 @@ boundary u = 0.5 and 0.12 cell-widths of its borders are excluded); every contro
 >= 0.995 (the primary fixture's value); layer-mask / layer-height: the measured R - G difference must be >= 0.05 in magnitude with the sign of the
 reference model, and every control predicts the other sign or none (the self-test asserts it).
 
-Modes: --selftest (CPU), --run (GPU lock: wrap with gpulock.py), --evaluate.  Exit codes: 0 ok, 1 gate failed, 2 usage, 3 non-discriminating control, 6 capture failed.
+Modes: --selftest (CPU), --run (GPU), --evaluate.  Exit codes: 0 ok, 1 gate failed, 2 usage, 3 non-discriminating control, 6 capture failed.
 """
 from __future__ import annotations
 
@@ -53,6 +52,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import f15_texture_transform_check as base  # noqa: E402
 import f15_texture_transform_secondary as sec  # noqa: E402
+import gpu_lock  # noqa: E402
 
 RED, GREEN = (230, 40, 40), (40, 230, 40)
 SWAP = {"offset": [0.5, 0.0], "rotation": 0.0, "scale": [1.0, 1.0]}
@@ -67,7 +67,6 @@ CASES = {
     "stack-visibility": {"kind": "cover", "view": "visibility", "shadows": ["--shadows", "rt"], "pitch": 0.0},
     "stack-rt-shadow": {"kind": "cover", "view": "shadow", "shadows": ["--shadows", "rt"], "pitch": 0.0},
     "stack-csm-shadow": {"kind": "cover", "view": "shadow", "shadows": ["--shadows", "csm"], "pitch": 0.0},
-    "stack-cache-shadow": {"kind": "cover", "view": "shadow", "shadows": ["--shadows", "csm", "--shadow-cache", "on"], "pitch": 0.0},
     "stack-reflection": {"kind": "cover", "view": "reflection", "shadows": ["--shadows", "rt"], "pitch": 30.0},
     "stack-emitter": {"kind": "emitter", "shadows": ["--shadows", "rt"], "pitch": 40.0},
     "direct-and-layer": {"kind": "dual", "shadows": ["--shadows", "rt"], "pitch": 0.0},
@@ -540,7 +539,7 @@ def main(argv=None):
             if a.harvest:
                 pathlib.Path(a.harvest).mkdir(parents=True, exist_ok=True)
                 harvest = str(pathlib.Path(a.harvest) / f"{case}.raw.json")
-            with log.open("w") as stream:
+            with gpu_lock.hold(), log.open("w") as stream:
                 code = subprocess.run(capture_command(a.binary, out, case, a.no_archive, harvest), stdout=stream, stderr=subprocess.STDOUT).returncode
             text = log.read_text(errors="replace")
             if code != 0 or not (out / "engine.png").is_file() or not re.search(r"^EXIT 0$", text, re.M):

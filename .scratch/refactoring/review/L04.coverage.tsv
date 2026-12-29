@@ -1,0 +1,55 @@
+shaders/async_compute.metal	S	letto; MSL non compilato
+shaders/graph-plans.json	S	L04-06: quattro piani rifiutati
+shaders/graph_debug.metal	S	letto; MSL non compilato
+shaders/imageblock_probe.metal	S	letto; MSL non compilato
+shaders/known_cost.metal	S	letto; MSL non compilato
+shaders/scenario.metal	S	letto; MSL non compilato
+shaders/timestamp.metal	S	letto; MSL non compilato
+src/diagnostics/pass_timings.cpp	S	letto
+src/diagnostics/pass_timings.h	S	letto
+src/platform/metal/async_compute_probe.cpp	S	letto
+src/platform/metal/async_compute_probe.h	S	letto
+src/platform/metal/gpu_timestamps.cpp	S	letto
+src/platform/metal/gpu_timestamps.h	S	L04-10
+src/platform/metal/graph_debug_passes.cpp	S	letto
+src/platform/metal/graph_debug_passes.h	S	letto
+src/platform/metal/imageblock_probe_pass.cpp	S	letto
+src/platform/metal/imageblock_probe_pass.h	S	letto
+src/platform/metal/known_cost_pass.cpp	S	letto
+src/platform/metal/known_cost_pass.h	S	letto
+src/platform/metal/metal_graph_executor.cpp	S	L04-09
+src/platform/metal/metal_graph_executor.h	S	letto
+src/platform/metal/render_state_tracker.h	S	L04-10
+src/platform/metal/scenario_passes.cpp	S	letto
+src/platform/metal/scenario_passes.h	S	letto
+src/platform/metal/transient_heap.cpp	S	L04-01, 09
+src/platform/metal/transient_heap.h	S	letto
+src/rendergraph/aliasing.cpp	S	L04-02, 06
+src/rendergraph/aliasing.h	S	letto
+src/rendergraph/async_probe_reference.cpp	S	letto
+src/rendergraph/async_probe_reference.h	S	letto
+src/rendergraph/barrier_plan.cpp	S	L04-01, 03, 05
+src/rendergraph/barrier_plan.h	S	letto
+src/rendergraph/graph_budget.cpp	S	L04-10
+src/rendergraph/graph_budget.h	S	letto
+src/rendergraph/graph_debug_reference.cpp	S	letto
+src/rendergraph/graph_debug_reference.h	S	letto
+src/rendergraph/graph_dump.cpp	S	L04-10
+src/rendergraph/graph_dump.h	S	letto
+src/rendergraph/graph_lint.cpp	S	L04-10; ricalcolo indipendente da preservare
+src/rendergraph/graph_lint.h	S	letto
+src/rendergraph/optimizer/cost_model.cpp	S	letto
+src/rendergraph/optimizer/cost_model.h	S	letto
+src/rendergraph/optimizer/optimizer.cpp	S	letto
+src/rendergraph/optimizer/optimizer.h	S	letto
+src/rendergraph/optimizer/plan.cpp	S	L04-06
+src/rendergraph/optimizer/plan.h	S	letto
+src/rendergraph/pass_context.h	S	letto
+src/rendergraph/render_graph.cpp	S	L04-02, 04, 07
+src/rendergraph/render_graph.h	S	letto
+src/rendergraph/scenario.cpp	S	letto
+src/rendergraph/scenario.h	S	L04-10
+src/rendergraph/tbdr_passes.cpp	S	L04-02, 03
+src/rendergraph/tbdr_passes.h	S	letto
+src/rendergraph/timing_plan.cpp	S	L04-10
+src/rendergraph/timing_plan.h	S	letto

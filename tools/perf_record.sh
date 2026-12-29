@@ -90,6 +90,7 @@ for bench in 1 2 3 4 5 6 7 8; do
                 "$app" --bench "$bench" --frames "$frames" ${vs_args[@]+"${vs_args[@]}"} --no-ui --report "$report" >/dev/null 2>&1
             reports+=("$report")
         done
+        jq -f "$(dirname "$0")/null_metrics.jq" "${reports[@]}"
         jq -s -r --arg date "$date_iso" --arg commit "$commit" --argjson dirty "$dirty" \
             --arg machine "$machine" --arg chip "$chip" --arg macos "$macos" --arg power "$power" \
             --argjson bench "$bench" --argjson vs "$vs" --argjson runs "$runs" "$jq_defs"'

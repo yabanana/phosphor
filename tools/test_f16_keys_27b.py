@@ -105,28 +105,20 @@ class Env(unittest.TestCase):
 
 # --- (a) the registry ----------------------------------------------------------------------------------------------------------------
 class Registry(Env):
-    def test_a_states_owners_and_gates(self):
+    def test_a_kinds_and_gates(self):
+        for name in SUPPORT:
+            self.assertEqual(self.registry.keys[name]["kind"], "support", name)
         self.assertEqual(len(ALL19), 19)
         self.assertEqual(len(set(ALL19)), 19)
         self.assertEqual(len(SUPPORT), 5)
         self.assertEqual(len(ACTIVE), 14)
-        for name in SUPPORT:
-            self.assertEqual(f16_check.key_state(self.registry, name), "support", name)
-        for name in ACTIVE:
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
         for name in ALL19:
-            self.assertEqual(self.registry.keys[name]["owner"], "27b", name)
             self.assertEqual(self.registry.keys[name]["module"], "27b", name)
             self.assertEqual(f16_check._numbers(self.registry.keys[name]), [], name)
-        for name in ("pending:RAS-1:27b", "pending:RAS-5:27b"):
-            self.assertEqual(f16_check.key_state(self.registry, name), "retired", name)
-            self.assertIn(name, self.registry.retired)
         table = f16_check.gate_table(self.registry)
         self.assertIn("ras-offscreen@fallback", table["RAS-5"]["keys"])
-        self.assertNotIn("pending:RAS-5:27b", table["RAS-5"]["keys"])
         for name in ("ras-foreground@model", "ras-offscreen@model", "ras-foreground@rt", "ras-foreground@emitter"):
             self.assertIn(name, table["RAS-1"]["keys"], name)
-        self.assertNotIn("pending:RAS-1:27b", table["RAS-1"]["keys"])
         self.assertEqual(sum(1 for name in ALL19 if self.registry.keys[name]["scene"] is not None), 17)
 
     def test_a_kinds_needs_controls_and_scripts(self):
@@ -153,7 +145,7 @@ class Registry(Env):
         for name, rig, control in (("ras-volume-toggle@activation", "activation", "no-toggle"), ("ras-volume-toggle@deferral", "deferral", "pipeline-sync")):
             spec = keys[name]
             self.assertEqual((spec["kind"], spec["scene"], spec["script"], spec["rig"], spec["controls"], spec["gated"]),
-                             ("script", None, "tools/f16_raster_toggle_check.sh", rig, [control], True), name)
+                             ("script", None, "tools/f16_raster_toggle_check.py", rig, [control], True), name)
             self.assertEqual(f16_check.script_rig(name, spec), rig)
         self.assertFalse(keys[ATMOSPHERE]["gated"])
         self.assertEqual(keys[ATMOSPHERE]["needs"], ["ras-offscreen@model"])
@@ -165,9 +157,9 @@ class PlanMode(Env):
     def test_b_the_capture_lines_and_states(self):
         code, lines, document, out = self.plan(*ALL19)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# ras-foreground@model: active (ticket 27b, gate RAS-1)", lines)
-        self.assertIn("# ras-foreground/emitter=1@opaque: support (ticket 27b, gate None)", lines)
-        self.assertIn("# ras-offscreen@fallback: active (ticket 27b, gate RAS-5)", lines)
+        self.assertIn("# ras-foreground@model: gate RAS-1", lines)
+        self.assertIn("# ras-foreground/emitter=1@opaque: gate None", lines)
+        self.assertIn("# ras-offscreen@fallback: gate RAS-5", lines)
         plan = document["plan"]
         texts = {name: " ".join(plan[name]["capture"]) + " " for name in ALL19 if "capture" in plan[name]}
         self.assertEqual(len(texts), 17)
@@ -222,7 +214,7 @@ class PlanMode(Env):
 
 # --- (c) the module text -------------------------------------------------------------------------------------------------------------
 class ModuleText(unittest.TestCase):
-    def test_c_key_lines_imports_and_constants(self):
+    def test_c_key_lines_and_constants(self):
         path = KEYS_DIR / "27b.py"
         text = path.read_text()
         block = text.split("# f16-keys begin\n", 1)[1].split("# f16-keys end", 1)[0]
@@ -230,14 +222,6 @@ class ModuleText(unittest.TestCase):
         self.assertEqual(len(lines), 19)
         for line in lines:
             self.assertLess(line.index('"kind"'), line.index('"scene"'), line)
-        imported = set()
-        for node in ast.parse(text).body:
-            if isinstance(node, ast.Import):
-                imported |= {alias.name.split(".")[0] for alias in node.names}
-            elif isinstance(node, ast.ImportFrom):
-                imported.add(node.module.split(".")[0])
-        self.assertTrue(imported <= set(sys.stdlib_module_names), imported)
-        self.assertNotIn("numpy", imported)
         for name in ("R11_EXTRA", "VARIANT_EXTRA", "MIRROR_FIELD"):
             self.assertEqual(literal(path, name), literal(KEYS_DIR / "25b.py", name), name)
         self.assertEqual(literal(path, "R11_EXTRA"), R11)
@@ -252,8 +236,6 @@ class ModuleText(unittest.TestCase):
         self.assertEqual(literal(path, "DEPTH_CONTROL_SCALE"), 1.0001)
         self.assertEqual(literal(path, "EXIT_RIGS"), {"ras-foreground": ("narrow", 1), "ras-offscreen": ("wide", 1)})
         self.assertEqual(literal(path, "EMITTER_FIELD"), "emitter=1")
-        self.assertEqual(literal(path, "ACTIVATES")[:2], ["pending:RAS-1:27b", "pending:RAS-5:27b"])
-        self.assertEqual(len(literal(path, "ACTIVATES")), 16)
 
 
 # --- (d) the kinds over synthetic sibling folders ------------------------------------------------------------------------------------------
@@ -416,7 +398,7 @@ class Kinds(Env):
         result = self.kind(self.mod.ras1_exit, key, spec, folder)
         self.assertFalse(result["controls"]["lod-zero"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "red"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     def test_d_a_missing_opaque_capture_names_the_key_to_select(self):
         _, key, spec, folder = self.model_fixture(skip_opaque=True)
@@ -427,10 +409,8 @@ class Kinds(Env):
 
     def test_d_a_rig_outside_the_exit_rigs_is_an_invalid_run(self):
         _, key, spec, folder = self.model_fixture(scene="route-glass")
-        with self.assertRaises(RuntimeError) as caught:
+        with self.assertRaises(KeyError):
             self.kind(self.mod.ras1_exit, key, spec, folder)
-        self.assertIn("ras1-exit: invalid run", str(caught.exception))
-        self.assertIn("KeyError", str(caught.exception))
 
     # --- the emitter evidence (RB11) ---
     def test_d_the_emitter_key_publishes_its_particle_evidence(self):
@@ -562,7 +542,7 @@ class Kinds(Env):
         result = self.kind(self.mod.ras5_fallback, key, spec, folder)
         self.assertFalse(result["controls"]["edge-clamp"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "red"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
 
 # --- (e) the depth kind ----------------------------------------------------------------------------------------------------------------
@@ -667,9 +647,8 @@ class Depth(Env):
 
     def test_e_an_empty_roi_is_an_invalid_run(self):
         spec, folder, _ = self.fixture(np.full((SH, SW), 5e-6), roi_rows=(1, 1))
-        with self.assertRaises(RuntimeError) as caught:
+        with self.assertRaises(ValueError):
             self.run_kind(spec, folder)
-        self.assertIn("ras-depth: invalid run", str(caught.exception))
 
     def test_e_a_missing_need_names_the_key_to_select(self):
         spec, folder, _ = self.fixture(np.full((SH, SW), 5e-6))

@@ -29,11 +29,10 @@ inline bool reflectionMaterial(GPURtHit hit,float3 point,float3 geometric,float3
     LayerSurface layered;const bool stack=layerStackSurface<DITextureHandle,LayerLod0Samples>(materials[instance.materialIndex],p.materialExtensions,materials,textures,uv,float2(0.0f),float2(0.0f),layered);
     const float3 nShade=n;
     float3 t=tangent-n*dot(n,tangent);if(m.normalTex!=INVALID_TEXTURE_INDEX&&dot(t,t)>1e-8f){t=normalize(t);
-        // F15.1 (ticket 22): the normal slot's KHR_texture_transform (the texel axes follow the transformed uv); unchanged without one.
         float3 tn=float3(half3(textures[m.normalTex].tex.sample(kGiMaterialSampler,texXfSlotUv(p.materialExtensions,m.flags,m.textureTransformIndex,TT_SLOT_NORMAL,uv),level(0)).rgb))*2-1;tn.xy*=m.normalScale;
         float handed=(a.tw*bary.x+b.tw*bary.y+c.tw*bary.z)*((instance.flags&INSTANCE_FLAG_MIRRORED)?-1.0f:1.0f);
-        if((m.flags&MATERIAL_FLAG_TEXTURE_TRANSFORM)!=0u){float3 tt=t,bb=cross(n,t)*handed;texXfFrameOn(texXfForOn(p.materialExtensions,m.flags,m.textureTransformIndex),TT_SLOT_NORMAL,tt,bb);n=normalize(tt*tn.x+bb*tn.y+n*tn.z);}
-        else n=normalize(t*tn.x+cross(n,t)*handed*tn.y+n*tn.z);}
+        tn=texXfRotateOn(texXfForOn(p.materialExtensions,m.flags,m.textureTransformIndex),TT_SLOT_NORMAL,tn);
+        n=normalize(t*tn.x+cross(n,t)*handed*tn.y+n*tn.z);}
     if(stack){const float3 ts=tangent-nShade*dot(nShade,tangent);if(dot(ts,ts)>1e-8f){const float3 tu=normalize(ts);
         const float handedL=(a.tw*bary.x+b.tw*bary.y+c.tw*bary.z)*((instance.flags&INSTANCE_FLAG_MIRRORED)?-1.0f:1.0f);
         n=normalize(tu*layered.tn.x+cross(nShade,tu)*handedL*layered.tn.y+nShade*layered.tn.z);}else n=nShade;}
@@ -370,8 +369,9 @@ inline GPUSpecularSample reflectionRefractSample(GPUDISurface s,float2 u,Reflect
     if(thin){const float3 mirror=2.0f*vh*h-v;const float mN=dot(mirror,n);if(!(mN>0))return out;wk=phosphor::transmissionG1(mN,dot(mirror,h),alpha);direction=mirror-2.0f*mN*n;}
     else{const float ratio=1.0f/lobe.transIor;const TransmissionFresnel fr=phosphor::transmissionFresnel(vh,lobe.transIor);
         direction=-ratio*v+(ratio*vh-fr.cosT)*h;const float dN=dot(direction,n);if(fr.tir||!(dN<0))return out;wk=phosphor::transmissionG1(dN,dot(direction,h),alpha);}
-    // The Fresnel layer of the glTF composition keeps (1 - max F) of the base (diffuse mixed with the tinted BTDF) for the transmitted lobe.
-    const float layer=1.0f-bsdfMax3(bsdfSpecFresnel(lobe.spec,saturate(vh)));
+    // The Fresnel layer of the glTF composition keeps (1 - max F) of the base (diffuse mixed with the tinted BTDF) for the transmitted lobe,
+    // under what the coat and the sheen let through.
+    const float layer=(1.0f-bsdfMax3(bsdfSpecFresnel(lobe.spec,saturate(vh))))*bsdfAboveBase(lobe.coatFactor,lobe.coatNormal,v,lobe.sheenScale);
     float3 weight=(layer*lobe.transFactor*(1.0f-saturate(s.metallic))*wk/max(1.0f-lobe.pReflect,1e-4f))*max(diVec(s.albedo),0.0f);
     bool numericError=false;
     if(!all(isfinite(weight))||!all(isfinite(direction))||dot(direction,direction)<=0){out.flags|=SPECULAR_SAMPLE_ERROR;return out;}

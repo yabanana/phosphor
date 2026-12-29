@@ -7,49 +7,29 @@ halves A / B, self-test at a third of the gates).  Its controls `stale-clip` (04
 transparent composite, `--debug-transparency-corrupt lag`) must each exceed the error-change ghost bound (the lag on `pane-a`).
 
 04's reserved row `clip-blend-orbit/lag=1` (kind `clip`) passes when the lag clip exceeds that bound, with `stale-clip` as its control; 04's
-reserved row `blend-fog` (kind `clip`) judges the fog group in `<out>/clip-blend-fog` the same way; it stayed pending until ticket 17's merge
-and is activated by pending P2 (orchestrator, 2026-12-02; brief 20b1 R10: 20b1.json's steps 20b1.f1-f5 write the fog group).  This module registers the generic kind `clip` (a kind may
-be registered only once, tools/f16_check.py:187-189).
+reserved row `blend-fog` (kind `clip`) judges the fog group in `<out>/clip-blend-fog` the same way
+(20b1.json's steps 20b1.f1-f5 write the fog group).  This module registers the generic kind `clip` (a kind may
+be registered only once, `load_registry` of tools/f16_check.py).
 
-Module-level imports are json, pathlib and sys only: load_registry executes every module in every f16_check run (some under plain `python3 -I`
-without numpy) and registry tests copy the module into a temporary folder, so f16_clip_check and the metrics are imported inside functions.
-No number appears in KEYS.
+Module level is stdlib only: a plan runs without numpy.  No number appears in KEYS.
 """
 
-import json
 import pathlib
-import sys
+
+from f16_evaluation import clip_validity, failed_checks, read_report_file
 
 # f16-keys begin
 KEYS = {
-    "clip-blend-orbit": {"gate": "temporal", "kind": "blend-clip", "owner": "20b", "threshold": None, "controls": ["stale-clip", "lag"], "scene": None, "gated": True},
+    "clip-blend-orbit": {"gate": "temporal", "kind": "blend-clip", "threshold": None, "controls": ["stale-clip", "lag"], "scene": None, "gated": True},
 }
 # f16-keys end
 
-ACTIVATES = ["clip-blend-orbit", "pending:temporal:20b", "clip-blend-orbit/lag=1", "blend-fog"]
 CLIP_OUT = {"blend": "clip-blend-orbit", "blend-fog": "clip-blend-fog"}   # the clip tool's --out inside the f16_check out (R6)
-
-
-def _f16_clip_check():
-    tools = str(pathlib.Path(__file__).resolve().parents[1])
-    if tools not in sys.path:
-        sys.path.insert(0, tools)
-    import f16_clip_check
-    return f16_clip_check
-
-
-def _read_report(case_dir):
-    """The parsed report.json of a case folder, or None when missing or not JSON."""
-    try:
-        data = json.loads((pathlib.Path(case_dir) / "report.json").read_text())
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
 
 
 def case_problems(case_dir, frames=None):
     """Validity problems of one case folder (empty = valid): log, fallback draws, report, the Transparency pass, the frame count."""
-    f16_clip_check = _f16_clip_check()
+    import f16_clip_check
     case_dir = pathlib.Path(case_dir)
     problems = []
     log = case_dir / "log.txt"
@@ -59,7 +39,7 @@ def case_problems(case_dir, frames=None):
         draws = f16_clip_check.fallback_draws(log.read_text(errors="replace"))   # src/pipeline/pipeline_registry.cpp:24-30
         if draws is None or draws > 0:
             problems.append(f"fallback draws {draws} (the capture must have none)")
-    report = _read_report(case_dir)
+    report = read_report_file(case_dir / "report.json")
     if report is None:
         problems.append("no readable report.json")
     else:
@@ -74,40 +54,15 @@ def case_problems(case_dir, frames=None):
     return problems
 
 
-def _validity(group, group_dir, lag):
-    """Raise CaptureFailed naming every `case: problem`."""
-    f16_clip_check = _f16_clip_check()
-    problems = []
-    state = f16_clip_check.control_state(group_dir)
-    a, b, names = state.get("A"), state.get("B"), state.get("seeds")
-    expected = {f"{group.name}-control-{k}" for k in range(group.control_seeds)}
-    seeds_ok = (type(a) is int and type(b) is int and a == b == group.control_seeds // 2 and isinstance(names, list)
-                and len(set(map(str, names))) == len(names) and set(names) == expected)
-    if not seeds_ok:
-        problems.append(f"seeds: control-state is not the complete seed set (A {a!r}, B {b!r}, seeds {names!r}; "
-                        f"expected {group.control_seeds // 2} per half, names {group.name}-control-0 ... {group.control_seeds - 1})")
-        names = []
-    for name in names:
-        problems.extend(f"{name}: {p}" for p in case_problems(group_dir / name))
-    for name in (group.candidates[0], lag):
-        problems.extend(f"{name}: {p}" for p in case_problems(group_dir / name, frames=group.frames))
-    if problems:
-        raise f16_clip_check.CaptureFailed("; ".join(problems))
-
-
-def _failed_checks(result):
-    return sorted(f"{roi}.{check}" for roi, row in result["rois"].items() for check, ok in row["checks"].items() if not ok)
-
-
 def judge_blend(folder, group=None, fog=False):
     """The result dict for the clip runner's out `folder`; NEVER raises (an invalid run is `pass` false with `invalid` true)."""
     try:
-        f16_clip_check = _f16_clip_check()
+        import f16_clip_check
         folder = pathlib.Path(folder)
         group = group or f16_clip_check.CLIP_GROUPS["blend-fog" if fog else "blend"]
         lag = f16_clip_check.BLEND_FOG_LAG if fog else f16_clip_check.BLEND_LAG
         group_dir = folder / group.name
-        _validity(group, group_dir, lag)
+        clip_validity(group, group_dir, lag, case_problems)
         entry = f16_clip_check.evaluate_group(group, folder)
         self_test = entry["control_self_test"]
         if self_test["converged"] is False:
@@ -126,7 +81,7 @@ def judge_blend(folder, group=None, fog=False):
                                "lag": {"fails_gate": lag_fails, "pane-a": lag_result["rois"]["pane-a"]}},
                   "lag_pass": lag_fails}
         if not candidate["passed"]:
-            result["reason"] = f"candidate failed {_failed_checks(candidate)}"
+            result["reason"] = f"candidate failed {failed_checks(candidate)}"
         return result
     except Exception as error:  # noqa: BLE001 - validity failures and every other failure are an invalid run
         return {"pass": False, "invalid": True, "reason": f"invalid run: {type(error).__name__}: {error}", "lag_pass": False}

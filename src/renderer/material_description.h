@@ -37,9 +37,6 @@ enum class TextureColorSpace : u8 { Linear, SRGB };
 /// glTF alphaMode.  Blend is composited by the Transparency pass (F16); Opaque and Mask are drawn by the opaque passes.
 enum class MaterialAlphaMode : u8 { Opaque, Mask, Blend };
 
-/// Channels of a texture a parameter is read from.  Gb = glTF
-/// metallicRoughness (G roughness, B metallic); Rgb also covers
-/// anisotropyTexture (rg direction, b strength) and normal maps.
 enum class TextureChannel : u8 { R, G, B, A, Gb, Rgb, Rgba };
 
 /// KHR_texture_transform: uv' = T * R * S * uv (offset, rotation in radians
@@ -62,7 +59,6 @@ struct UvTransform {
 struct MaterialTextureRef {
     u32                          index      = INVALID_TEXTURE_INDEX;
     TextureColorSpace            colorSpace = TextureColorSpace::Linear;
-    TextureChannel               channel    = TextureChannel::Rgba;
     u32                          texCoord   = 0;
     std::optional<UvTransform>   transform;
     std::string                  path;
@@ -70,11 +66,10 @@ struct MaterialTextureRef {
     [[nodiscard]] bool present() const { return index != INVALID_TEXTURE_INDEX || !path.empty(); }
 };
 
-/// Slot with the channel and colour space the specification defines.
-[[nodiscard]] inline MaterialTextureRef textureSlot(TextureColorSpace cs, TextureChannel ch) {
+/// Slot with the colour space the specification defines.
+[[nodiscard]] inline MaterialTextureRef textureSlot(TextureColorSpace cs) {
     MaterialTextureRef ref;
     ref.colorSpace = cs;
-    ref.channel    = ch;
     return ref;
 }
 
@@ -98,11 +93,11 @@ struct BaseMaterial {
     /// emission path; `unlit` stays true on the lowered form.
     bool                 unlit = false;
 
-    MaterialTextureRef baseColorTexture         = textureSlot(TextureColorSpace::SRGB, TextureChannel::Rgba);
-    MaterialTextureRef metallicRoughnessTexture = textureSlot(TextureColorSpace::Linear, TextureChannel::Gb);
-    MaterialTextureRef normalTexture            = textureSlot(TextureColorSpace::Linear, TextureChannel::Rgb);
-    MaterialTextureRef occlusionTexture         = textureSlot(TextureColorSpace::Linear, TextureChannel::R);
-    MaterialTextureRef emissiveTexture          = textureSlot(TextureColorSpace::SRGB, TextureChannel::Rgb);
+    MaterialTextureRef baseColorTexture         = textureSlot(TextureColorSpace::SRGB);
+    MaterialTextureRef metallicRoughnessTexture = textureSlot(TextureColorSpace::Linear);
+    MaterialTextureRef normalTexture            = textureSlot(TextureColorSpace::Linear);
+    MaterialTextureRef occlusionTexture         = textureSlot(TextureColorSpace::Linear);
+    MaterialTextureRef emissiveTexture          = textureSlot(TextureColorSpace::SRGB);
 };
 
 /// KHR_materials_ior + KHR_materials_specular.  ior = 0 is the permanent
@@ -111,8 +106,8 @@ struct SpecularBlock {
     float                ior            = 1.5f;
     float                specularFactor = 1.0f;
     std::array<float, 3> specularColor{1.0f, 1.0f, 1.0f};
-    MaterialTextureRef   specularTexture      = textureSlot(TextureColorSpace::Linear, TextureChannel::A);
-    MaterialTextureRef   specularColorTexture = textureSlot(TextureColorSpace::SRGB, TextureChannel::Rgb);
+    MaterialTextureRef   specularTexture      = textureSlot(TextureColorSpace::Linear);
+    MaterialTextureRef   specularColorTexture = textureSlot(TextureColorSpace::SRGB);
 };
 
 /// KHR_materials_clearcoat (coat IOR fixed at 1.5 by the ratified text).
@@ -120,17 +115,17 @@ struct ClearcoatBlock {
     float              factor          = 0.0f;
     float              roughness       = 0.0f;
     float              normalScale     = 1.0f;
-    MaterialTextureRef factorTexture   = textureSlot(TextureColorSpace::Linear, TextureChannel::R);
-    MaterialTextureRef roughnessTexture = textureSlot(TextureColorSpace::Linear, TextureChannel::G);
-    MaterialTextureRef normalTexture   = textureSlot(TextureColorSpace::Linear, TextureChannel::Rgb);
+    MaterialTextureRef factorTexture   = textureSlot(TextureColorSpace::Linear);
+    MaterialTextureRef roughnessTexture = textureSlot(TextureColorSpace::Linear);
+    MaterialTextureRef normalTexture   = textureSlot(TextureColorSpace::Linear);
 };
 
 /// KHR_materials_sheen.
 struct SheenBlock {
     std::array<float, 3> color{0.0f, 0.0f, 0.0f};
     float                roughness = 0.0f;
-    MaterialTextureRef   colorTexture     = textureSlot(TextureColorSpace::SRGB, TextureChannel::Rgb);
-    MaterialTextureRef   roughnessTexture = textureSlot(TextureColorSpace::Linear, TextureChannel::A);
+    MaterialTextureRef   colorTexture     = textureSlot(TextureColorSpace::SRGB);
+    MaterialTextureRef   roughnessTexture = textureSlot(TextureColorSpace::Linear);
 };
 
 /// KHR_materials_anisotropy; rotation in radians counter-clockwise from the
@@ -138,7 +133,7 @@ struct SheenBlock {
 struct AnisotropyBlock {
     float              strength = 0.0f;
     float              rotation = 0.0f;
-    MaterialTextureRef texture  = textureSlot(TextureColorSpace::Linear, TextureChannel::Rgb);
+    MaterialTextureRef texture  = textureSlot(TextureColorSpace::Linear);
 };
 
 /// KHR_materials_iridescence; thickness in nanometres.  Minimum may exceed
@@ -148,14 +143,14 @@ struct IridescenceBlock {
     float              ior          = 1.3f;
     float              thicknessMin = 100.0f;
     float              thicknessMax = 400.0f;
-    MaterialTextureRef factorTexture    = textureSlot(TextureColorSpace::Linear, TextureChannel::R);
-    MaterialTextureRef thicknessTexture = textureSlot(TextureColorSpace::Linear, TextureChannel::G);
+    MaterialTextureRef factorTexture    = textureSlot(TextureColorSpace::Linear);
+    MaterialTextureRef thicknessTexture = textureSlot(TextureColorSpace::Linear);
 };
 
 /// KHR_materials_transmission.
 struct TransmissionBlock {
     float              factor  = 0.0f;
-    MaterialTextureRef texture = textureSlot(TextureColorSpace::Linear, TextureChannel::R);
+    MaterialTextureRef texture = textureSlot(TextureColorSpace::Linear);
 };
 
 /// F16 ticket 28 (decision 07 "Liquids"): where the path length of a transmissive volume comes from.  Hint: KHR_materials_volume's
@@ -170,7 +165,7 @@ struct VolumeBlock {
     float                thickness = 0.0f;
     std::array<float, 3> attenuationColor{1.0f, 1.0f, 1.0f};
     float                attenuationDistance = DESCRIPTION_INFINITY;
-    MaterialTextureRef   thicknessTexture    = textureSlot(TextureColorSpace::Linear, TextureChannel::G);
+    MaterialTextureRef   thicknessTexture    = textureSlot(TextureColorSpace::Linear);
     ThicknessSource      thicknessSource     = ThicknessSource::Hint; // F16 ticket 28: SceneDepth = a liquid
     float                dispersion          = 0.0f; // F16 ticket 29: KHR_materials_dispersion (20 / Abbe number; 0 = none)
 };
@@ -201,10 +196,10 @@ struct SubsurfaceBlock {
     float                radius = 1.0f;           // metres
     std::array<float, 3> radiusScale{1.0f, 0.5f, 0.25f};
     float                anisotropy = 0.0f;       // Henyey-Greenstein g
-    MaterialTextureRef   weightTexture = textureSlot(TextureColorSpace::Linear, TextureChannel::A);
-    MaterialTextureRef   colorTexture  = textureSlot(TextureColorSpace::SRGB, TextureChannel::Rgb);
+    MaterialTextureRef   weightTexture = textureSlot(TextureColorSpace::Linear);
+    MaterialTextureRef   colorTexture  = textureSlot(TextureColorSpace::SRGB);
     // OpenPBR subsurface_radius_scale as a colour3 texture (multiplies radiusScale).
-    MaterialTextureRef   radiusScaleTexture = textureSlot(TextureColorSpace::SRGB, TextureChannel::Rgb);
+    MaterialTextureRef   radiusScaleTexture = textureSlot(TextureColorSpace::SRGB);
     SubsurfaceSource     source        = SubsurfaceSource::DescriptionFile;
     std::optional<ScatterDraftParams> draft; // set when source is the draft extension
 };
@@ -232,11 +227,11 @@ struct MaterialLayer {
     TextureChannel       maskChannel   = TextureChannel::R; // R, G, B or A
     std::optional<float> heightContrast; // metres, >= 0
     float                uvScale       = 1.0f; // > 0
-    MaterialTextureRef   heightTexture = textureSlot(TextureColorSpace::Linear, TextureChannel::R);
+    MaterialTextureRef   heightTexture = textureSlot(TextureColorSpace::Linear);
 };
 
 struct LayerStack {
-    MaterialTextureRef      mask = textureSlot(TextureColorSpace::Linear, TextureChannel::Rgba);
+    MaterialTextureRef      mask = textureSlot(TextureColorSpace::Linear);
     std::vector<MaterialLayer> layers;
 };
 
@@ -317,10 +312,13 @@ static_assert(MATERIAL_FEATURE_SPECULAR_IOR == (1u << static_cast<u32>(MaterialF
 /// The union of layerBlendableMask over the layers of `stack`, looked up in `library` (index = MaterialLayer::materialIndex; an index outside
 /// the library or a layer that is itself a stack contributes nothing).
 [[nodiscard]] u32 layerFeatureUnion(const LayerStack& stack, const std::vector<MaterialDescription>& library);
+/// The feature bits a material record stores (nullptr = no description): featureMask plus layerFeatureUnion of a stack.  A stack with a
+/// layer index outside `library` gets neither the LAYERS bit nor the union.
+[[nodiscard]] u32 storedFeatureMask(const MaterialDescription* desc, const std::vector<MaterialDescription>& library);
 
 /// Shared, immutable reference to a description: the per-entity form of the
 /// extension data (MaterialComponent::extension).  An edit creates a new
-/// description and swaps the pointer through ECS modify access.
+/// description and swaps the pointer (ECS::getComponent).
 using MaterialDescriptionPtr = std::shared_ptr<const MaterialDescription>;
 
 /// Human-readable problems (empty = valid): ranges per specification and

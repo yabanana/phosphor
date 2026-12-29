@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 #include <glm/gtc/type_ptr.hpp>
+#include <utility>
 
 namespace phosphor {
 
@@ -44,7 +45,6 @@ void fill(GPUEmitter& g, const ParticleEmitterComponent& c, const glm::mat4* wor
     g.seed             = c.seed;
     g.generation       = generation;
     g.flags            = c.flags | EMITTER_FLAG_VALID;
-    g.reserved0        = 0;
     g.sinSpread        = std::sin(g.spreadAngle); // the only trigonometry of the particle system: on the CPU
 }
 
@@ -70,17 +70,13 @@ void EmitterTable::release(u32 slot) {
 }
 
 void EmitterTable::bind(u32 slot, EntityID entity, u32 incarnation) {
-    SlotState& s = slots_[slot];
-    s = SlotState{};
-    s.entity      = entity;
-    s.incarnation = incarnation;
-    s.used        = true;
+    slots_[slot] = SlotState{.entity = entity, .incarnation = incarnation};
     entityToSlot_[entity] = slot;
 }
 
 u32 EmitterTable::allocate() {
     for (u32 i = 0; i < slots_.size(); ++i)
-        if (!slots_[i].used) return i;
+        if (slots_[i].entity == INVALID_ENTITY) return i;
     if (slots_.size() >= PARTICLE_EMITTER_SLOTS) return ~0u;
     slots_.emplace_back();
     GPUEmitter g{};
@@ -106,15 +102,15 @@ std::span<const GPUEmitter> EmitterTable::sync(const ECS& ecs, float dt) {
     // A component removed and added again in this ECS frame is a new emitter even though entity and incarnation match.
     for (EntityID e : array.changes().removed) {
         const auto it = entityToSlot_.find(e);
-        if (it != entityToSlot_.end() && array.has(e)) slots_[it->second].rebind = true;
+        if (it != entityToSlot_.end()) slots_[it->second].incarnation = 0;
     }
     // Existing slots: release the lost ones, rebind the recycled ones.
     for (u32 slot = 0; slot < slots_.size(); ++slot) {
         SlotState& s = slots_[slot];
-        if (!s.used) continue;
+        if (s.entity == INVALID_ENTITY) continue;
         if (!array.has(s.entity) || rejects(s.entity)) {
             release(slot);
-        } else if (s.rebind || ecs.incarnation(s.entity) != s.incarnation) {
+        } else if (ecs.incarnation(s.entity) != s.incarnation) {
             const EntityID entity = s.entity;
             emitters_[slot].generation += 1u;
             bind(slot, entity, ecs.incarnation(entity));
@@ -141,21 +137,21 @@ std::span<const GPUEmitter> EmitterTable::sync(const ECS& ecs, float dt) {
     for (u32 slot = 0; slot < slots_.size(); ++slot) {
         SlotState&  s = slots_[slot];
         GPUEmitter& g = emitters_[slot];
-        if (!s.used) {
-            g.spawnCount = 0;
+        if (s.entity == INVALID_ENTITY) {
             g.spawnFirst = static_cast<u32>(std::min<u64>(total, ~0u));
             continue;
         }
-        s.emitTimeBefore = s.emitTime; // F16 closure (OIT5): what rewindStep restores
-        s.emittedBefore  = s.emitted;
+        s.phaseBefore = s.phase;
         const ParticleEmitterComponent& c = array.get(s.entity);
         const TransformComponent* t       = transforms.tryGet(s.entity);
-        fill(g, c, t ? &t->worldMatrix : nullptr);
+        fill(g, c, t ? &t->local : nullptr);
         u64 count = 0;
-        if (step) {
-            s.emitTime += static_cast<double>(dt);
-            const double target = std::floor(static_cast<double>(c.rate) * s.emitTime);
-            if (target > static_cast<double>(s.emitted)) count = std::min<u64>(static_cast<u64>(target) - s.emitted, ~0u);
+        const double births = static_cast<double>(c.rate) * static_cast<double>(dt);
+        if (step && births > 0.0) { // false for a zero, negative or NaN rate
+            s.phase = std::min(s.phase + births, 4294967295.0); // spawnCount is a u32; also bounds an infinite rate
+            const double whole = std::floor(s.phase);
+            s.phase -= whole;
+            count = static_cast<u64>(whole);
         }
         g.spawnCount      = static_cast<u32>(count);
         g.firstBirthIndex = static_cast<u32>(s.emitted);
@@ -170,11 +166,8 @@ std::span<const GPUEmitter> EmitterTable::sync(const ECS& ecs, float dt) {
 void EmitterTable::rewindStep() {
     for (u32 slot = 0; slot < slots_.size(); ++slot) {
         SlotState& s = slots_[slot];
-        if (s.used) {
-            s.emitTime = s.emitTimeBefore;
-            s.emitted  = s.emittedBefore;
-        }
-        emitters_[slot].spawnCount = 0;
+        s.phase = s.phaseBefore;
+        s.emitted -= std::exchange(emitters_[slot].spawnCount, 0u);
     }
     totalSpawn_ = 0;
 }

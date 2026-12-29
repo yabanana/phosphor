@@ -84,6 +84,7 @@ for bench in 1 2 3 4 5 6 7 8; do
             "$app" --bench "$bench" --frames "$frames" ${vsync_args[@]+"${vsync_args[@]}"} --no-ui ${EXTRA_ARGS:-} --report "$report" >/dev/null 2>&1
         reports+=("$report")
     done
+    jq -f "$(dirname "$0")/null_metrics.jq" "${reports[@]}"
     # Median run by mean frame time.
     median=$(for r in "${reports[@]}"; do echo "$(jq '.frame_ms.mean' "$r") $r"; done | sort -n | \
              awk -v n="$runs" 'NR == int((n + 1) / 2) { print $2 }')

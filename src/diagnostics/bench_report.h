@@ -2,6 +2,7 @@
 
 #include "core/memory/memory_budget.h"
 #include "core/types.h"
+#include "diagnostics/frame_trace.h"
 
 #include <array>
 #include <string>
@@ -35,13 +36,6 @@ namespace phosphor {
 // (PassWork); nothing else changes.
 // ---------------------------------------------------------------------------
 
-struct FrameSample {
-    float frameMs = 0.0f;
-    float cpuMs   = 0.0f;
-    float gpuMs   = 0.0f;
-    float waitMs  = 0.0f;
-};
-
 struct TimingSummary {
     float mean = 0.0f;
     float min  = 0.0f;
@@ -70,8 +64,7 @@ struct PassWork {
 struct PassReport {
     std::string              name;       // unit name ("A + B" for a fused group)
     std::string              queue;      // "graphics" / "async"
-    bool                     fused = false;
-    std::vector<std::string> passes;     // render graph passes covered
+    std::vector<std::string> passes;     // render graph passes covered; several are reported as "fused"
     std::vector<std::string> shaders;    // their profile shaders (PassBuilder::setProfileShaders)
     u64                      dramBytes = 0; // estimated DRAM bytes per frame
     u32                      frames    = 0; // measured frames with a valid time for this unit
@@ -223,14 +216,11 @@ struct RtReport {
 // F10-F12 opt-in path metadata. Acceptance remains unverified until a tester
 // records evidence; these fields identify executed requests, not phase status.
 struct LightingReport {
-    bool present=false, reduced=false, contact=false, cache=false, giVisibilityDisabled=false;
-    std::string shadows, direct, gi,reflections,ao,denoiseRequested,denoiseEffective,denoiseFallback,probeSource;
-    std::string denoiseRadiometricDomain="not-requested";
-    u64 denoiseNativeFactoryRequests=0,denoiseNativeEncodedFrames=0;
+    bool present=false, reduced=false, contact=false, giVisibilityDisabled=false;
+    std::string shadows, direct, gi,reflections,ao,denoise,probeSource;
     bool atmosphere=false,fog=false,clouds=false,cloudFullRate=false,fogHomogeneous=false;
     u32 reflectionCorrupt=0,volumeCorrupt=0;std::string volumeOracle;
     u32 seed=1, sunIndex=~0u, candidates=0, spatialSamples=0, giRays=0;
-    u64 historyResets=0;
     u32 checks=0, failures=0;
 };
 // F16 (schema 13, ticket 03): the `transparency`, `particles` and `decals` objects.  `present` is the JSON emission switch (set by
@@ -280,7 +270,7 @@ struct DecalsReport {
     u64         deferredFramesTotal = 0, unappliedOverflowFramesTotal = 0, checks = 0, checkFailures = 0;
 };
 // F16 (schema 13): GpuMemory per MemoryCategory at the last measured frame and the maximum over the measured frames.  Present in
-// every report (zeros when nothing was sampled); the JSON keys are f16MemoryCategoryKey() (diagnostics/f16_report_state.h).
+// every report (zeros when nothing was sampled); the JSON keys are memoryCategoryInfo().key.
 struct MemoryCategoryReport {
     u64 bytesLast = 0, bytesMax = 0;
     u32 countLast = 0;
@@ -288,6 +278,7 @@ struct MemoryCategoryReport {
 struct MemoryReport {
     std::array<MemoryCategoryReport, MEMORY_CATEGORY_COUNT> categories{};
 };
+// A float written as null was computed and is not finite.
 constexpr u32 BENCH_REPORT_SCHEMA_VERSION = 13; // 13: F16 `transparency`, `particles`, `decals` objects and `memory` (12: F15 `materials` support report v2: base / features / encodings; 11 had one mixed list)
 
 struct BenchReport {
@@ -327,17 +318,15 @@ struct BenchReport {
     ParticlesReport    particles;    // F16 (schema 13), emitted only when `present`
     DecalsReport       decals;       // F16 (schema 13), emitted only when `present`
     MemoryReport       memory;       // F16 (schema 13), emitted in every report (before `graph`: see reportToJson)
-    std::string denoisedFixtureJson; // actual native fixture evidence, never phase acceptance
     std::string materialsJson;       // F15 (schema 12): support report object (supportToJson), empty = omitted
     std::string subsurfaceJson;      // F15.1 (ticket 17/18): volumetric subsurface technique requested/effective, empty = omitted
-    std::string overflowSkipJson;    // F16 R7 (closing review): per-owner overflow-skip misses and holds (overflowSkipJson), empty = omitted
 };
 
 /// Nearest-rank statistics of `values` (empty input gives all zeros).
 TimingSummary summarize(std::vector<float> values);
 
-/// Fill the timing fields of `report` from the recorded samples.
-void summarizeSamples(const std::vector<FrameSample>& samples, BenchReport& report);
+/// Fill the timing fields of `report` from the recorded frames.
+void summarizeSamples(const std::vector<FrameRecord>& frames, BenchReport& report);
 
 /// One-line human-readable summary for the log.
 std::string formatReportLine(const BenchReport& report);

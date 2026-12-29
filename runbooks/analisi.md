@@ -1,0 +1,13 @@
+# Dal requisito alla prova
+
+Definisci prima l’osservatore. Quali risultati, errori, ordini o limiti può distinguere adesso o dopo altri comandi? Una rappresentazione candidata deve conservare esattamente queste differenze. Per uno stato o una proprietà critica segui [contratti e stato minimo](dimostrazioni.md).
+
+1. **Definisci il risultato.** Parti dalla scena, dal comando o dal consumatore. Quale capacità manca? Mostra l’uso attuale e il primo esempio che richiede una decisione nuova. In sola analisi consegna diagnosi, alternative, costo e prova proposta.
+2. **Verifica le fonti.** Usa la [mappa delle fonti](memoria.md). Controlla task padre, prerequisiti, dipendenze, decisioni successive e vincoli del ramo. Una richiesta esterna può fornire un caso d’uso. Per introdurre concetti condivisi verifica standard pubblici, glossario e ADR. Tieni privati fixture, percorsi e nomi dei consumatori.
+3. **Segui il percorso effettivo.** Dal valore di default o dalla CLI passa per configurazione, scena, decisione CPU, pipeline servita, binding e risultato. Distingui variante richiesta, disponibile ed eseguita. Verifica il punto in cui fallback, assenza di contenuto o famiglia effettiva cambiano la scelta.
+4. **Risolvi i dubbi.** Per due interpretazioni cerca l’ingresso che le separa. Verifica le firme negli header della revisione usata. Consulta fonti primarie per i dettagli esterni. Per un’incognita di dispositivo definisci esperimento limitato, controllo negativo, criterio di scelta e fallback. Un esperimento da eseguire resta aperto. Chiedi al proprietario soltanto decisioni sostanziali residue, con opzione consigliata e conseguenza.
+5. **Dividi il lavoro.** Per una fase associa ogni criterio di uscita a un ticket verificabile con ingresso, esito atteso, caso contrario, file, responsabilità, dipendenze e prova. Separa i passi che hanno rischi o verifiche autonome. Tieni il test con la modifica. Per una correzione locale basta il percorso di [bugfix](bugfix.md).
+
+Leggi [sequenza](../docs/plans/SEQUENCING.md) e [metodo](../docs/plans/METHOD.md) prima di promuovere un candidato OPT. Una capacità funzionale ha valore anche a parità di prestazioni. Per una nuova infrastruttura di ottimizzazione parti dal limite osservato e confronta il rimedio locale.
+
+Quando disponibili in `.claude/skills/`, usa `domain-modeling` per il linguaggio, `grill-me` o `grilling` per chiarire decisioni, `wayfinder` per le dipendenze, `research` per le fonti e `to-spec` o `to-tickets` per il piano richiesto. Rispetta il formato della fase e i limiti di accesso anche quando una skill suggerisce di pubblicare o prototipare.

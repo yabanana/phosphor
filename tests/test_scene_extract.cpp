@@ -14,9 +14,7 @@ namespace {
 
 EntityID addInstance(ECS& ecs, MeshHandle mesh, u32 materialIndex, bool withMaterial, bool visible = true) {
     const EntityID e = ecs.createEntity();
-    TransformComponent xf{};
-    xf.updateMatrix();
-    ecs.addComponent(e, std::move(xf));
+    ecs.addComponent(e, TransformComponent{});
     MeshInstanceComponent mi{};
     mi.meshHandle = mesh;
     mi.materialIndex = materialIndex;
@@ -35,7 +33,7 @@ EntityID addInstance(ECS& ecs, MeshHandle mesh, u32 materialIndex, bool withMate
 TEST_CASE("per-entity materials are appended after the library") {
     GpuScene scene;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-    const MeshHandle mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+    const MeshHandle mesh = scene.uploadMesh(cube);
     GPUMaterial lib{};
     lib.roughness = 0.9f;
     scene.addMaterial(lib); // library index 0
@@ -57,7 +55,7 @@ TEST_CASE("per-entity materials are appended after the library") {
 TEST_CASE("invisible instances, unknown meshes and bad material indices are handled") {
     GpuScene scene;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-    const MeshHandle mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+    const MeshHandle mesh = scene.uploadMesh(cube);
 
     ECS ecs;
     addInstance(ecs, mesh, 0, false, /*visible*/ false);
@@ -76,8 +74,8 @@ TEST_CASE("instances are sorted by mesh and grouped into batches") {
     GpuScene scene;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
     const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
-    const MeshHandle a = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
-    const MeshHandle b = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
+    const MeshHandle a = scene.uploadMesh(cube);
+    const MeshHandle b = scene.uploadMesh(plane);
 
     ECS ecs;
     addInstance(ecs, b, 0, true);
@@ -107,10 +105,7 @@ TEST_CASE("lights take position and forward direction from their transform") {
     GpuScene scene;
     ECS ecs;
     const EntityID e = ecs.createEntity();
-    TransformComponent xf{};
-    xf.position = glm::vec3(1.0f, 2.0f, 3.0f);
-    xf.updateMatrix();
-    ecs.addComponent(e, std::move(xf));
+    ecs.addComponent(e, TransformComponent{.local = Trs{.position = glm::vec3(1.0f, 2.0f, 3.0f)}.matrix()});
     LightComponent lc{};
     lc.type = LightType::Point;
     lc.intensity = 5.0f;
@@ -121,7 +116,7 @@ TEST_CASE("lights take position and forward direction from their transform") {
 
     REQUIRE(frame.lights.size() == 1);
     CHECK(frame.lights[0].type == LIGHT_POINT);
-    CHECK(frame.lights[0].position[1] == doctest::Approx(2.0f));
+    CHECK(glm::vec3(frame.lights[0].position[0], frame.lights[0].position[1], frame.lights[0].position[2]) == glm::vec3(1.0f, 2.0f, 3.0f));
     CHECK(frame.lights[0].direction[2] == doctest::Approx(-1.0f));
     CHECK(frame.lights[0].intensity == doctest::Approx(5.0f));
 }
@@ -129,14 +124,13 @@ TEST_CASE("lights take position and forward direction from their transform") {
 TEST_CASE("instances with a negative-determinant transform are flagged as mirrored") {
     GpuScene scene;
     const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
-    const MeshHandle mesh = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
+    const MeshHandle mesh = scene.uploadMesh(plane);
 
     ECS ecs;
     addInstance(ecs, mesh, 0, false);
     const EntityID mirrored = addInstance(ecs, mesh, 0, false);
     auto& xf = ecs.getComponent<TransformComponent>(mirrored);
-    xf.scale = glm::vec3(1.0f, -1.0f, 1.0f); // e.g. a ceiling made from a floor plane
-    xf.updateMatrix();
+    xf.local = Trs{.scale = {1.0f, -1.0f, 1.0f}}.matrix(); // e.g. a ceiling made from a floor plane
 
     FrameScene fs;
     extractFrameScene(ecs, scene, fs);
@@ -151,16 +145,14 @@ TEST_CASE("instances with a negative-determinant transform are flagged as mirror
 
 namespace {
 void mirror(ECS& ecs, EntityID e) {
-    auto& xf = ecs.getComponent<TransformComponent>(e);
-    xf.scale = glm::vec3(1.0f, -1.0f, 1.0f);
-    xf.updateMatrix();
+    ecs.getComponent<TransformComponent>(e).local = Trs{.scale = {1.0f, -1.0f, 1.0f}}.matrix();
 }
 } // namespace
 
 TEST_CASE("mirrored instances get their own BackMirrored batch") {
     GpuScene scene;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-    const MeshHandle mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+    const MeshHandle mesh = scene.uploadMesh(cube);
     ECS ecs;
     addInstance(ecs, mesh, 0, false);
     mirror(ecs, addInstance(ecs, mesh, 0, false));
@@ -178,7 +170,7 @@ TEST_CASE("mirrored instances get their own BackMirrored batch") {
 TEST_CASE("double-sided materials disable culling, even for mirrored instances") {
     GpuScene scene;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-    const MeshHandle mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+    const MeshHandle mesh = scene.uploadMesh(cube);
     GPUMaterial lib{};
     lib.flags = MATERIAL_FLAG_DOUBLE_SIDED;
     scene.addMaterial(lib);
@@ -208,8 +200,8 @@ TEST_CASE("mixed instances of several meshes produce contiguous, consistent batc
     GpuScene scene;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
     const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
-    const MeshHandle a = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
-    const MeshHandle b = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
+    const MeshHandle a = scene.uploadMesh(cube);
+    const MeshHandle b = scene.uploadMesh(plane);
     GPUMaterial single{};
     GPUMaterial dbl{};
     dbl.flags = MATERIAL_FLAG_DOUBLE_SIDED;
@@ -251,8 +243,8 @@ TEST_CASE("forward pass work counts draws, indices and unique vertices per insta
     GpuScene scene;
     const MeshData cube = ProceduralMeshes::generateCube(1.0f);
     const MeshData cube2 = ProceduralMeshes::generateSphere(1.0f, 12, 8); // different vertex count
-    const MeshHandle a = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
-    const MeshHandle b = scene.uploadMesh(cube2.positions, cube2.normals, cube2.tangents, cube2.uvs, cube2.indices);
+    const MeshHandle a = scene.uploadMesh(cube);
+    const MeshHandle b = scene.uploadMesh(cube2);
     GPUMaterial lib{};
     scene.addMaterial(lib);
     ECS ecs;
@@ -269,6 +261,60 @@ TEST_CASE("forward pass work counts draws, indices and unique vertices per insta
     CHECK(cube.positions.size() != cube2.positions.size());
     CHECK(w.pixels == 64000);
     CHECK(w.lights == 5);
+}
+
+TEST_CASE("rf.90.trs_matrix_matches_update") {
+    const Trs trs{{1.0f, -2.0f, 3.0f}, glm::angleAxis(0.7f, glm::normalize(glm::vec3(1.0f, 2.0f, 3.0f))), {2.0f, 3.0f, 0.5f}};
+    const glm::mat4 expected = glm::translate(glm::mat4{1.0f}, trs.position) * glm::mat4_cast(trs.rotation)
+                             * glm::scale(glm::mat4{1.0f}, trs.scale);
+    for (int column = 0; column < 4; ++column) {
+        for (int row = 0; row < 4; ++row) {
+            CAPTURE(column);
+            CAPTURE(row);
+            CHECK(trs.matrix()[column][row] == expected[column][row]);
+        }
+    }
+}
+
+TEST_CASE("rf.90.zero_scale_light_is_finite") {
+    ECS ecs;
+    const EntityID e = ecs.createEntity();
+    ecs.addComponent(e, TransformComponent{.local = Trs{.scale = glm::vec3(0.0f)}.matrix()});
+    ecs.addComponent(e, LightComponent{.type = LightType::Spot});
+
+    std::vector<GPULight> lights;
+    extractLights(ecs, lights);
+    REQUIRE(lights.size() == 1);
+    const glm::vec3 direction(lights[0].direction[0], lights[0].direction[1], lights[0].direction[2]);
+    CHECK(direction == glm::vec3(0.0f, -1.0f, 0.0f));
+}
+
+TEST_CASE("rf.90.unsupported_lights_are_counted") {
+    ECS ecs;
+    const auto addLight = [&](const glm::mat4& local) {
+        const EntityID e = ecs.createEntity();
+        ecs.addComponent(e, TransformComponent{.local = local});
+        ecs.addComponent(e, LightComponent{});
+        return e;
+    };
+    const EntityID valid = addLight(glm::mat4{1.0f});
+    ecs.addComponent(addLight(glm::mat4{1.0f}), HierarchyComponent{ecs.ref(valid)});
+    ecs.addComponent(addLight(glm::mat4{1.0f}), MotionComponent{});
+    addLight(Trs{.scale = glm::vec3(0.0f)}.matrix());
+
+    CHECK(unsupportedLights(ecs) == 3);
+}
+
+TEST_CASE("a point light needs no direction") {
+    ECS ecs;
+    const EntityID e = ecs.createEntity();
+    ecs.addComponent(e, TransformComponent{.local = Trs{.position = {4.0f, 5.0f, 6.0f}, .scale = {1.0f, 1.0f, 0.0f}}.matrix()});
+    ecs.addComponent(e, LightComponent{.type = LightType::Point});
+    std::vector<GPULight> lights;
+    extractLights(ecs, lights);
+    REQUIRE(lights.size() == 1);
+    CHECK(glm::vec3(lights[0].position[0], lights[0].position[1], lights[0].position[2]) == glm::vec3(4.0f, 5.0f, 6.0f));
+    CHECK(unsupportedLights(ecs) == 0);
 }
 
 TEST_CASE("procedural materials start opaque and opt into alpha test") {

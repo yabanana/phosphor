@@ -269,7 +269,7 @@ class PatchRunPlan(ClosureBattery):
         self.assertEqual(build, "4.01a.p.build builtin patch-tree")
         run = next(line for line in lines if line.startswith("4.01a.p "))
         self.assertIn(f"--binary {tree}/build/release/phosphor", run)
-        self.assertIn("--expect green", run)
+        self.assertNotIn("--expect", run)
         step = next(s for s in battery.planned if s.id == "4.01a.p")
         self.assertEqual((step.args["expect"], step.args["base_root"], battery.ctx_for(step).root), ("red", str(self.out / "root"), tree))
         self.assertEqual(step.pre[0][0], "patch-tree-ready")
@@ -385,7 +385,7 @@ class Prebuild(ClosureBattery):
         self.assertFalse(any(line.startswith("1.8.m1.") for line in plan))
 
     def test_a_marker_build_names_its_phosphor_target_and_the_phase_presets_tool_when_the_commit_lacks_one(self):
-        # closure attempt 7: ctl-27-f3 (an old engine with newer tests) cannot compile `all`; pre-f15-cache has no presets tool
+        # closure attempt 7: ctl-27-f3 (an old engine with newer tests) cannot compile `all`; an F15 commit has no presets tool
         markers = {"m1": {"commit": COMMIT_M1, "source": "branch f16-battery/m1", "why": "a marker"}}
         marker_step = entry("01a.m", "marker", row=4, marker="m1", required=True, cwd="marker", type="command", argv=["{LOCK}", "{MBIN}"], expect_exit=0)
 

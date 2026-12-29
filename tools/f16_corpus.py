@@ -49,6 +49,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f15_corpus as corpus  # noqa: E402
 import f15_corpus_page as page  # noqa: E402
+import gpu_lock  # noqa: E402
 
 BLEND_MODELS = ("ClearCoatTest", "DiffuseTransmissionTest", "IridescenceDielectricSpheres", "IridescenceMetallicSpheres")
 TRANSMISSION_MODELS = ("TransmissionTest", "TransmissionRoughnessTest", "TransmissionThinwallTestGrid", "AttenuationTest", "IORTestGrid",
@@ -78,7 +79,7 @@ BASE_METALLIBS = ("shaders/phosphor.metallib", "shaders/phosphor-archive.metalli
 FREEZE_LIST = "freeze-candidates.json"
 ALPHA_ZERO_MODELS = ("ClearCoatTest", "IridescenceDielectricSpheres", "IridescenceMetallicSpheres")
 # The smallest positive half: the opaque alpha test is `if (alpha < material.alphaCutoff) discard_fragment();`
-# (shaders/forward_surface.inc:88) and the transparent draw drops `a == 0.0f` (shaders/transparency_draw.metal:228).
+# (shaders/forward_surface.inc:88) and the transparent draw drops `a == 0.0f` (transparencyCutOut, shaders/transparency_shading.h).
 ALPHA_ZERO_CUTOFF = 2.0 ** -24
 # One 8-bit code (closure a7, WP G43): the bound of the `alpha-edge` cause on the opaque path's filtered alpha.
 ALPHA_EDGE_CUTOFF = 2.0 ** -8
@@ -174,7 +175,6 @@ STACK_LEGACY_FLAGS = LEGACY_FLAGS + (("--corpus-rig", STACK_RIG),)
 OVF_ARGS = ("--debug-meshlets", "1", "--debug-meshlets-corrupt", "count")
 STATUS_ORDER = ("INVALID", "FAIL", "ATTRIBUTED", "PASS")
 CAUSES = ("shadows", "reflections", "alpha-zero", "alpha-edge", "joint")
-ALPHA_CAUSES = ("alpha-zero", "alpha-edge")
 TOGGLE_CAUSES = {"shadows": (("--shadows", "off"),), "reflections": (("--reflections", "off"),),
                  "joint": (("--shadows", "off"), ("--reflections", "off"), ("--lighting-denoise", "off"))}
 # Decision D2 (closure plan, 2026-12-06; analysis D13 of 2026-12-05): C3-IDENTITY's TransmissionThinwallTestGrid differs from the frozen base
@@ -404,10 +404,6 @@ def folder_command(folder, model, out, binary, base_binary, corpus_dir):
 
 def twin_scene_path(out, kind):
     return pathlib.Path(out) / "twin-scenes" / f"{CC}-{kind}.gltf"
-
-
-def vc_scene_path(out):
-    return twin_scene_path(out, "vc")
 
 
 def vc_twin_files(corpus_dir):
@@ -2078,7 +2074,6 @@ def prepare(args):
     args.baseline, args.apple9_baseline, args.manifest = absolute(args.baseline), absolute(args.apple9_baseline), absolute(args.manifest)
     args.f16_baseline = absolute(args.f16_baseline) if args.f16_baseline else None
     args.c3_overrides = {model: absolute(path) for model, path in args.c3_override}
-    args.gpu_lock = pathlib.Path(args.gpu_lock)
 
 
 def check_targets(args, family, mode):
@@ -2233,13 +2228,10 @@ def capture_plan(args, plan, timeout):
         deadline = time.monotonic() + 60 * args.wait_busy_minutes
         while True:  # the guard of tools/f15_corpus.py run_models: other cooperating GPU jobs are waited for, never killed
             try:
-                with corpus.gpu_lock(args.gpu_lock):
-                    busy = corpus.running_gpu_processes()
-                    if busy:
-                        raise corpus.GpuBusy(f"refusing to start {folder}/{model}: other GPU jobs are running: {', '.join(busy)}")
+                with gpu_lock.hold(blocking=False):
                     record = run_capture(command, args.out / folder / model, timeout, env)
                 break
-            except corpus.GpuBusy:
+            except gpu_lock.GpuBusy:
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(15)
@@ -2539,7 +2531,6 @@ def build_parser():
     parser.add_argument("--only", action="append", default=[], choices=sorted(corpus.MODELS))
     parser.add_argument("--summary", type=pathlib.Path, default=None)
     parser.add_argument("--notes", type=pathlib.Path, default=REPO / "tools/f15_corpus_notes.json")
-    parser.add_argument("--gpu-lock", type=pathlib.Path, default=pathlib.Path("/tmp/phosphor-gpu-verification.lock"))
     parser.add_argument("--timeout", type=float, default=None)
     parser.add_argument("--wait-busy-minutes", type=float, default=0)
     return parser
@@ -2580,7 +2571,7 @@ def main(argv=None):
     except CorpusError as error:
         print(str(error), file=sys.stderr)
         return EXIT_USAGE
-    except corpus.GpuBusy as error:
+    except gpu_lock.GpuBusy as error:
         print(f"GPU busy: {error}", file=sys.stderr)
         return EXIT_BUSY
     except Exception:  # noqa: BLE001 - exit code 5 is the contract

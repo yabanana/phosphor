@@ -8,6 +8,9 @@
 // - half fields: IEEE binary16, round to nearest even; magnitudes below 2^-14
 //   (the binary16 normal range) and NaN pack to +0, values that round above
 //   65504 pack to infinity (attenuation distance +inf stays +inf).
+//   Volume thickness and attenuation distance mean "thin-walled" and "none" at
+//   0, so their positive values below 2^-14 pack to binary16 subnormals and
+//   never to 0.
 // - oct fields: octahedral unit vector, snorm16 per component (x in the low
 //   half).  The encode divides, so MSL fast math may differ from C++ by one
 //   step: compare oct fields by angle (decodeLobeOct), not by bits.
@@ -98,11 +101,18 @@ PHOSPHOR_LOBE_FN lobe_u32 lobeHalfBits(float value) {
     return sign | h;
 }
 
+// For a length where 0 has a meaning of its own.  The test is on the bits: a GPU float comparison may flush subnormals.
+// Below 2^-14 the next subnormal step up: never 0, and a flushed subnormal input still gives 1.
+PHOSPHOR_LOBE_FN lobe_u32 lobeHalfBitsPositive(float value) {
+    const lobe_u32 x = PHOSPHOR_LOBE_AS_UINT(value);
+    return x != 0u && x < 0x38800000u ? lobe_u32(value * 16777216.0f) + 1u : lobeHalfBits(value);
+}
+
 PHOSPHOR_LOBE_FN float lobeHalfValue(lobe_u32 bits) {
     const lobe_u32 sign = (bits & 0x8000u) << 16;
     const lobe_u32 e = (bits >> 10) & 31u, m = bits & 0x3FFu;
     if (e == 0u) {
-        const float magnitude = float(m) * (1.0f / 16777216.0f); // subnormal: m * 2^-24 (never produced)
+        const float magnitude = float(m) * (1.0f / 16777216.0f); // subnormal: m * 2^-24
         return sign != 0u ? -magnitude : magnitude;
     }
     if (e == 31u) return PHOSPHOR_LOBE_AS_FLOAT(sign | 0x7F800000u | (m << 13));
@@ -188,9 +198,11 @@ PHOSPHOR_LOBE_FN GPULobeGuide packLobeGuide(LobeParams p) {
         aniso ? encodeLobeOct(p.anisotropyDirection[0], p.anisotropyDirection[1], p.anisotropyDirection[2]) : 0u;
     g.anisotropyIridescence = packLobeHalf2(aniso ? p.anisotropyStrength : z, irid ? p.iridescenceFactor : z);
     g.iridescence = irid ? packLobeHalf2(p.iridescenceIor, p.iridescenceThickness) : 0u;
-    g.transmissionThickness = packLobeHalf2(trans ? p.transmissionFactor : z, volume ? p.volumeThickness : z);
+    g.transmissionThickness = lobeHalfBits(trans ? p.transmissionFactor : z) |
+                              (lobeHalfBitsPositive(volume ? p.volumeThickness : z) << 16);
     g.attenuationRG = volume ? packLobeHalf2(p.attenuationColor[0], p.attenuationColor[1]) : 0u;
-    g.attenuationBDistance = volume ? packLobeHalf2(p.attenuationColor[2], p.attenuationDistance) : 0u;
+    g.attenuationBDistance =
+        volume ? lobeHalfBits(p.attenuationColor[2]) | (lobeHalfBitsPositive(p.attenuationDistance) << 16) : 0u;
     g.subsurfaceWeightRadius = sss ? packLobeHalf2(p.subsurfaceWeight, p.subsurfaceRadius) : 0u;
     g.subsurfaceColorRG = sss ? packLobeHalf2(p.subsurfaceColor[0], p.subsurfaceColor[1]) : 0u;
     g.subsurfaceColorBAnisotropy = sss ? packLobeHalf2(p.subsurfaceColor[2], p.subsurfaceAnisotropy) : 0u;

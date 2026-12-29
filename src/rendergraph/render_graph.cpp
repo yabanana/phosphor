@@ -1,7 +1,6 @@
 #include "rendergraph/render_graph.h"
 #include "rendergraph/aliasing.h"
 #include "rendergraph/barrier_plan.h"
-#include "rendergraph/graph_lint.h"
 #include "rendergraph/tbdr_passes.h"
 
 #include <algorithm>
@@ -93,10 +92,40 @@ bool isWrite(Usage usage) {
 }
 
 bool isAttachment(Usage usage) {
-    return usage == Usage::ColorAttachment || usage == Usage::DepthAttachment || usage == Usage::DepthRead;
+    return usage == Usage::ColorAttachment || usage == Usage::ColorRead || usage == Usage::DepthAttachment ||
+           usage == Usage::DepthRead;
+}
+
+const char* usageName(Usage usage) {
+    switch (usage) {
+    case Usage::ColorAttachment: return "ColorAttachment";
+    case Usage::ColorRead:       return "ColorRead";
+    case Usage::DepthAttachment: return "DepthAttachment";
+    case Usage::DepthRead:       return "DepthRead";
+    case Usage::ShaderRead:      return "ShaderRead";
+    case Usage::ShaderWrite:     return "ShaderWrite";
+    case Usage::CopySrc:         return "CopySrc";
+    case Usage::CopyDst:         return "CopyDst";
+    case Usage::IndirectArgs:    return "IndirectArgs";
+    }
+    return "unknown";
 }
 
 // --- Setup ------------------------------------------------------------------
+
+namespace {
+
+Stages legalStages(PassType type) {
+    switch (type) {
+    case PassType::Raster:   return StageRaster;
+    case PassType::Compute:
+    case PassType::Blit:     return StageDispatch | StageBlit | StageAccelerationStructure;
+    case PassType::External: return StageExternal;
+    }
+    return StageNone;
+}
+
+} // namespace
 
 TextureRef PassBuilder::createTexture(const std::string& name, const TextureDesc& desc) {
     if (desc.format == Format::Unknown || desc.width == 0 || desc.height == 0) {
@@ -128,9 +157,15 @@ void PassBuilder::readDepth(TextureRef target) {
 
 void PassBuilder::setTileSize(u32 width, u32 height) {
     auto &p = graph_.passes_[pass_];
-    if (p.type != PassType::Raster ||
-        !((width == 16 && height == 16) || (width == 32 && (height == 16 || height == 32)))) {
-        graph_.error("Tile dispatch requires a raster pass and supported 16x16, 32x16 or 32x32 tile");
+    const bool supported = (width == 16 && height == 16) || (width == 32 && (height == 16 || height == 32));
+    if (p.type != PassType::Raster || !supported) {
+        graph_.error("pass '" + p.name + "': a tile size needs a raster pass, and is one of 16x16, 32x16 and 32x32");
+        return;
+    }
+    if (p.tileWidth != 0 && (p.tileWidth != width || p.tileHeight != height)) {
+        graph_.error("pass '" + p.name + "': tile size " + std::to_string(width) + "x" + std::to_string(height) +
+                     " after " + std::to_string(p.tileWidth) + "x" + std::to_string(p.tileHeight) +
+                     ", but a pass has one tile size");
         return;
     }
     p.tileWidth = width;
@@ -146,51 +181,17 @@ void PassBuilder::setStandalone() {
     p.standalone = true;
 }
 
-void PassBuilder::setExplicitImageblock(u32 bytes) {
-    auto &p = graph_.passes_[pass_];
-    if (p.type != PassType::Raster) {
-        graph_.error("pass '" + p.name + "': an explicit imageblock needs a raster pass");
-        return;
-    }
-    if (p.tileWidth == 0 || p.tileHeight == 0) {
-        graph_.error("pass '" + p.name + "': an explicit imageblock needs setTileSize first (a fixed tile size)");
-        return;
-    }
-    if (!p.standalone) {
-        graph_.error("pass '" + p.name + "': an explicit imageblock needs setStandalone first (its own render group)");
-        return;
-    }
-    if (bytes == 0) {
+void PassBuilder::setExplicitImageblock(u32 tileWidth, u32 tileHeight, u32 bytes) {
+    setTileSize(tileWidth, tileHeight);
+    setStandalone();
+    PassNode& p = graph_.passes_[pass_];
+    if (bytes == 0)
         graph_.error("pass '" + p.name + "': an explicit imageblock of 0 bytes (leave it undeclared instead)");
-        return;
-    }
     p.imageblockBytes = bytes;
 }
 
 void PassBuilder::readColor(TextureRef target, u32 slot, Stages stages) {
-    RenderGraph& g = graph_;
-    PassNode& p = g.passes_[pass_];
-    if (target.resource >= g.resources_.size()) {
-        g.error("pass '" + p.name + "': read of an invalid resource handle");
-        return;
-    }
-    const ResourceNode& r = g.resources_[target.resource];
-    if (p.type != PassType::Raster) {
-        g.error("pass '" + p.name + "': attachments need a raster pass");
-        return;
-    }
-    if (r.kind != ResourceKind::Texture || isDepthFormat(r.texture.format)) {
-        g.error("pass '" + p.name + "': '" + r.name + "' is not a color texture");
-        return;
-    }
-    // Recorded like the paired read of a Preserve write: added as a shader
-    // read (validation of the version), then given the attachment usage.
-    const size_t before = p.reads.size();
-    g.addRead(pass_, target.resource, target.version, Usage::ShaderRead, stages);
-    if (p.reads.size() > before) {
-        p.reads.back().usage = Usage::ColorAttachment;
-        p.reads.back().slot  = slot;
-    }
+    graph_.addRead(pass_, target.resource, target.version, Usage::ColorRead, stages, slot);
 }
 
 void PassBuilder::read(TextureRef texture, Usage usage, Stages stages) {
@@ -281,6 +282,16 @@ u32 RenderGraph::addPass(const std::string& name, PassType type, Queue queue, co
         error("external passes require the graphics queue");
     PassBuilder builder(*this, index);
     if (setup) setup(builder);
+    const Stages legal = legalStages(type);
+    for (const Access& a : node.accesses()) {
+        if (a.stages == StageNone || (a.stages & ~legal)) {
+            error("pass '" + name + "': '" + resources_[a.resource].name + "' declared at stages " +
+                  stagesName(a.stages) + "; this pass type needs " + stagesName(legal));
+        }
+    }
+    if (type == PassType::Raster) {
+        if (const std::string why = attachmentError(*this, index); !why.empty()) error("pass '" + name + "': " + why);
+    }
     return index;
 }
 
@@ -304,7 +315,19 @@ u32 RenderGraph::addResource(const std::string& name, ResourceKind kind, const T
 
 void RenderGraph::error(const std::string& message) { errors_.push_back(message); }
 
-void RenderGraph::addRead(u32 pass, u32 resource, u32 version, Usage usage, Stages stages) {
+bool RenderGraph::checkAttachment(const PassNode& pass, const ResourceNode& resource, bool depth) {
+    if (pass.type != PassType::Raster) {
+        error("pass '" + pass.name + "': attachments need a raster pass");
+        return false;
+    }
+    if (resource.kind != ResourceKind::Texture || isDepthFormat(resource.texture.format) != depth) {
+        error("pass '" + pass.name + "': '" + resource.name + "' is not a " + (depth ? "depth" : "color") + " texture");
+        return false;
+    }
+    return true;
+}
+
+void RenderGraph::addRead(u32 pass, u32 resource, u32 version, Usage usage, Stages stages, u32 slot) {
     PassNode& p = passes_[pass];
     if (resource >= resources_.size()) {
         error("pass '" + p.name + "': read of an invalid resource handle");
@@ -323,19 +346,13 @@ void RenderGraph::addRead(u32 pass, u32 resource, u32 version, Usage usage, Stag
         error("pass '" + p.name + "': '" + r.name + "' read before anything wrote it");
         return;
     }
-    if (usage == Usage::DepthRead && (r.kind != ResourceKind::Texture || !isDepthFormat(r.texture.format))) {
-        error("pass '" + p.name + "': '" + r.name + "' is not a depth texture");
-        return;
-    }
-    if (usage == Usage::DepthRead && p.type != PassType::Raster) {
-        error("pass '" + p.name + "': depth attachments need a raster pass");
-        return;
-    }
+    if (isAttachment(usage) && !checkAttachment(p, r, usage == Usage::DepthRead)) return;
     Access a;
     a.resource = resource;
     a.version  = version;
     a.usage    = usage;
     a.stages   = stages;
+    a.slot     = slot;
     p.reads.push_back(a);
 }
 
@@ -363,25 +380,10 @@ u32 RenderGraph::addWrite(u32 pass, u32 resource, u32 version, Usage usage, Stag
         }
     }
     if (isAttachment(usage)) {
-        if (p.type != PassType::Raster) {
-            error("pass '" + p.name + "': attachments need a raster pass");
-            return version;
-        }
         const bool depth = usage == Usage::DepthAttachment;
-        if (r.kind != ResourceKind::Texture || isDepthFormat(r.texture.format) != depth) {
-            error("pass '" + p.name + "': '" + r.name + (depth ? "' is not a depth texture" : "' is not a color texture"));
-            return version;
-        }
-        if (load == LoadIntent::Preserve) {
-            // Blending/loading reads the previous contents: recorded as a read
-            // with the attachment usage (an attachment load, see PassNode).
-            const size_t before = p.reads.size();
-            addRead(pass, resource, version, depth ? Usage::DepthRead : Usage::ShaderRead, stages);
-            if (p.reads.size() > before) {
-                p.reads.back().usage = depth ? Usage::DepthRead : Usage::ColorAttachment;
-                p.reads.back().slot  = slot;
-            }
-        }
+        if (!checkAttachment(p, r, depth)) return version;
+        if (load == LoadIntent::Preserve)
+            addRead(pass, resource, version, depth ? Usage::DepthRead : Usage::ColorRead, stages, slot);
     }
     Access a;
     a.resource = resource;
@@ -396,7 +398,7 @@ u32 RenderGraph::addWrite(u32 pass, u32 resource, u32 version, Usage usage, Stag
     return version + 1;
 }
 
-// --- Compilation: validation, culling, order, lifetimes (F2.1) ---------------
+// --- Compilation: validation, culling, order, lifetimes ----------------------
 
 namespace {
 
@@ -434,6 +436,7 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
     const auto& passes    = graph.passes();
     const auto& resources = graph.resources();
     const u32 passCount = static_cast<u32>(passes.size());
+    c.positionOfPass.assign(passCount, kNone);
 
     if (!graph.errors().empty()) {
         c.errors = graph.errors();
@@ -495,15 +498,8 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
             }
         }
     }
-    std::sort(deps.begin(), deps.end(), [](const Dependency& a, const Dependency& b) {
-        return std::tie(a.from, a.to, a.resource, a.kind) < std::tie(b.from, b.to, b.resource, b.kind);
-    });
-    deps.erase(std::unique(deps.begin(), deps.end(),
-                           [](const Dependency& a, const Dependency& b) {
-                               return a.from == b.from && a.to == b.to && a.resource == b.resource &&
-                                      a.kind == b.kind;
-                           }),
-               deps.end());
+    std::ranges::sort(deps);
+    deps.erase(std::unique(deps.begin(), deps.end()), deps.end());
 
     // --- Stable Kahn: among ready passes, declaration order wins, except that
     // a geometry-heavy pass is preferred right after a fragment-heavy one
@@ -522,10 +518,11 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
         ++liveCount;
         if (indegree[p] == 0) ready.push_back(p);
     }
-    c.positionOfPass.assign(passCount, kNone);
+    const auto place = [&](u32 p) {
+        c.positionOfPass[p] = static_cast<u32>(c.order.size());
+        c.order.push_back(p);
+    };
     if (!forcedOrder.empty()) {
-        // OPT-1.1: an order chosen by a plan.  Accepted only if it is a
-        // topological order of exactly the live passes.
         for (const u32 p : forcedOrder) {
             if (p >= passCount || !live[p] || c.positionOfPass[p] != kNone) {
                 c.errors.push_back(p >= passCount ? "forced order: pass index out of range"
@@ -534,14 +531,10 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
                 c.order.clear();
                 return c;
             }
-            c.positionOfPass[p] = static_cast<u32>(c.order.size());
-            c.order.push_back(p);
+            place(p);
         }
-        if (c.order.size() != liveCount) {
-            c.errors.push_back("forced order: " + std::to_string(liveCount - c.order.size()) +
-                               " live pass(es) missing");
-            c.order.clear();
-            return c;
+        for (u32 p = 0; p < passCount; ++p) {
+            if (live[p] && c.positionOfPass[p] == kNone) place(p);
         }
         for (const Dependency& d : deps) {
             if (c.positionOfPass[d.from] > c.positionOfPass[d.to]) {
@@ -551,9 +544,9 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
                 return c;
             }
         }
-        ready.clear();
+        ready.clear(); // the order is complete
     }
-    while (!ready.empty() && forcedOrder.empty()) {
+    while (!ready.empty()) {
         auto pick = std::min_element(ready.begin(), ready.end());
         if (!c.order.empty() && (passes[c.order.back()].hints & HintFragmentHeavy)) {
             for (auto it = ready.begin(); it != ready.end(); ++it) {
@@ -565,8 +558,7 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
         }
         const u32 p = *pick;
         ready.erase(pick);
-        c.positionOfPass[p] = static_cast<u32>(c.order.size());
-        c.order.push_back(p);
+        place(p);
         for (const u32 s : successors[p]) {
             if (--indegree[s] == 0) ready.push_back(s);
         }
@@ -581,8 +573,6 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
         return c;
     }
 
-    c.culled.resize(passCount);
-    for (u32 p = 0; p < passCount; ++p) c.culled[p] = !live[p];
     c.dependencies = std::move(deps);
 
     // --- Lifetimes over positions.
@@ -597,29 +587,20 @@ CompiledGraph compileOrder(const RenderGraph& graph, const std::vector<u32>& for
             }
         }
     }
-    c.memoryless.assign(resources.size(), false);
     c.ok = true;
     return c;
 }
 
-CompiledGraph compile(const RenderGraph& graph, const CompileOptions& options) {
+CompiledGraph compile(const RenderGraph& graph, const CompileOptions& options, const ResourceSizer* sizer) {
     CompiledGraph c = compileOrder(graph, options.order);
     if (!c.ok) return c;
     buildRenderGroups(graph, c, options.fuseRasterPasses);
-    if (!c.ok) return c;
-    if (options.sizer) c.aliasing = planAliasing(graph, c, *options.sizer, options.alias, options.aliasPolicy);
-    // Queue syncs first: their positions become encoder boundaries, which
-    // decide the scope of the barriers.
+    // Queue syncs before encoders: their positions are encoder boundaries,
+    // which decide the scope of the barriers.
     buildQueueSyncs(graph, c);
-    splitEncodersAtQueueSyncs(c);
-    buildBarrierPlan(graph, c, defaultBarrierRules(), options.barrierPolicy);
-    if (options.lint != LintMode::Off) {
-        for (const LintFinding& f : lintGraph(graph, c)) {
-            c.lint.push_back(f.message);
-            if (options.lint == LintMode::Error && f.error) c.errors.push_back("lint: " + f.message);
-        }
-    }
-    c.ok = c.errors.empty();
+    buildEncoders(graph, c);
+    if (sizer) c.aliasing = planAliasing(graph, c, *sizer, options.aliasPolicy);
+    buildBarrierPlan(graph, c, options.barrierPolicy);
     return c;
 }
 

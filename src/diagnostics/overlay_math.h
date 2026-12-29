@@ -27,7 +27,7 @@
 
 namespace phosphor::overlay {
 
-// Same numbering as OverlayMode (core/launch_options.h).
+// Same numbering as OverlayMode (renderer/render_modes.h).
 PHOSPHOR_GPU_CONSTANT u32 KIND_OVERDRAW  = 1;
 PHOSPHOR_GPU_CONSTANT u32 KIND_LIGHTS    = 2;
 PHOSPHOR_GPU_CONSTANT u32 KIND_TILE_COST = 3;

@@ -5,7 +5,7 @@
 // brief (.scratch/f16/briefs/09a.md), never produced by the code under test.  No GPU.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "pipeline/forward_variants.generated.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
@@ -509,7 +509,7 @@ TEST_CASE("F16 09a C: the three pipeline descriptors") {
     CHECK(clear.imageblockSampleLength == 56u);
     CHECK(clear.constantCount == 1u);
     CHECK(clear.constants[0] == constant28);
-    CHECK_FALSE(clear.allowsFlexibleFallback(true));
+    CHECK_FALSE(clear.allowsFlexibleFallback());
 
     const pipe::PipelineDesc resolve = transparencyResolveDesc();
     CHECK(resolve.kind == pipe::PipelineKind::Render);
@@ -522,7 +522,7 @@ TEST_CASE("F16 09a C: the three pipeline descriptors") {
     CHECK(resolve.imageblockSampleLength == 56u);
     CHECK(resolve.constantCount == 1u);
     CHECK(resolve.constants[0] == constant28);
-    CHECK_FALSE(resolve.allowsFlexibleFallback(true));
+    CHECK_FALSE(resolve.allowsFlexibleFallback());
 
     const pipe::PipelineDesc composite = transparencyCompositeDesc();
     CHECK(composite.kind == pipe::PipelineKind::Compute);
@@ -742,7 +742,6 @@ TEST_CASE("F16 09a F: the two passes, their accesses, the render group and the b
     CHECK(group.height == 720u);
     CHECK(group.tileWidth == 32u);
     CHECK(group.tileHeight == 16u);
-    CHECK(group.imageblockBytes == 48u);
     CHECK(group.sampleLength == 56u);
     CHECK(group.sampleLength == transparencyResolveDesc().imageblockSampleLength);
     CHECK(group.sampleLength == transparencyClearRowsDesc().imageblockSampleLength);
@@ -754,12 +753,12 @@ TEST_CASE("F16 09a F: the two passes, their accesses, the render group and the b
             sawDepth = true;
             CHECK(a.resource == s.depth.resource);
             CHECK(a.readOnly);
-            CHECK(a.load == rg::LoadAction::Load);
+            CHECK(a.load == rg::LoadIntent::Preserve);
             CHECK(a.store == rg::StoreAction::Store);
         } else {
             sawColour = true;
             CHECK(a.resource == s.refs.accumulation.resource);
-            CHECK(a.load == rg::LoadAction::Clear);
+            CHECK(a.load == rg::LoadIntent::Clear);
             CHECK(a.store == rg::StoreAction::Store);
         }
     }
@@ -872,7 +871,6 @@ TEST_CASE("F16 09a G: no procedural bench requests the kernels or wants the pass
             CHECK_FALSE(passWantedFor(store, true, 1));
             if (f > 0) ecs.endFrame();
         }
-        bench->teardown(ecs, scene);
     }
 }
 

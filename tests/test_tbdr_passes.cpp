@@ -1,9 +1,13 @@
+#include "rendergraph/graph_lint.h"
 #include "rendergraph/render_graph.h"
 #include "rendergraph/tbdr_passes.h"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <array>
 #include <string>
+#include <utility>
 
 using namespace phosphor;
 using namespace phosphor::rg;
@@ -27,9 +31,8 @@ ClearValue clearColor(float r) {
 }
 
 CompiledGraph build(const RenderGraph& graph, bool fuse = true) {
-    CompiledGraph c = compileOrder(graph);
+    CompiledGraph c = compile(graph, {.fuseRasterPasses = fuse});
     REQUIRE(c.ok);
-    buildRenderGroups(graph, c, fuse);
     return c;
 }
 
@@ -41,14 +44,6 @@ const AttachmentPlan* findAttachment(const RenderGroup& g, u32 resource) {
 }
 
 } // namespace
-
-TEST_CASE("tbdr: names of load and store actions") {
-    CHECK(std::string(loadActionName(LoadAction::DontCare)) == "DontCare");
-    CHECK(std::string(loadActionName(LoadAction::Load)) == "Load");
-    CHECK(std::string(loadActionName(LoadAction::Clear)) == "Clear");
-    CHECK(std::string(storeActionName(StoreAction::DontCare)) == "DontCare");
-    CHECK(std::string(storeActionName(StoreAction::Store)) == "Store");
-}
 
 // The real frame: Forward (drawable Clear + transient depth Clear) then ImGui
 // (drawable Preserve).
@@ -86,14 +81,14 @@ TEST_CASE("tbdr: engine frame fuses Forward and ImGui into one render pass") {
     REQUIRE(col);
     CHECK_FALSE(col->depth);
     CHECK(col->slot == 0);
-    CHECK(col->load == LoadAction::Clear);
+    CHECK(col->load == LoadIntent::Clear);
     CHECK(col->store == StoreAction::Store);
     CHECK(col->clear.color[0] == doctest::Approx(0.1f));
 
     const AttachmentPlan* dep = findAttachment(grp, depth.resource);
     REQUIRE(dep);
     CHECK(dep->depth);
-    CHECK(dep->load == LoadAction::Clear);
+    CHECK(dep->load == LoadIntent::Clear);
     CHECK(dep->store == StoreAction::DontCare);
     CHECK_FALSE(dep->readOnly);
 
@@ -103,7 +98,6 @@ TEST_CASE("tbdr: engine frame fuses Forward and ImGui into one render pass") {
     CHECK(c.groupOfPosition == std::vector<u32>{0, 0});
     REQUIRE(c.encoders.size() == 1);
     CHECK(c.encoders[0].type == PassType::Raster);
-    CHECK(c.encoders[0].renderGroup == 0);
     CHECK(c.encoders[0].firstPosition == 0);
     CHECK(c.encoders[0].lastPosition == 1);
     CHECK(c.encoderOfPosition == std::vector<u32>{0, 0});
@@ -117,11 +111,11 @@ TEST_CASE("tbdr: fuse=false keeps two groups, depth stays memoryless") {
     REQUIRE(c.renderGroups.size() == 2);
     const AttachmentPlan* fwd = findAttachment(c.renderGroups[0], drawable.resource);
     REQUIRE(fwd);
-    CHECK(fwd->load == LoadAction::Clear);
+    CHECK(fwd->load == LoadIntent::Clear);
     CHECK(fwd->store == StoreAction::Store); // read by the overlay's load
     const AttachmentPlan* ov = findAttachment(c.renderGroups[1], drawable.resource);
     REQUIRE(ov);
-    CHECK(ov->load == LoadAction::Load);
+    CHECK(ov->load == LoadIntent::Preserve);
     CHECK(ov->store == StoreAction::Store); // ImportOutput
     CHECK(c.renderGroups[1].attachments.size() == 1);
     const AttachmentPlan* dep = findAttachment(c.renderGroups[0], depth.resource);
@@ -149,11 +143,11 @@ TEST_CASE("tbdr: sampling an attachment of the previous pass breaks fusion") {
     const AttachmentPlan* a = findAttachment(c.renderGroups[0], mid.resource);
     REQUIRE(a);
     CHECK(a->store == StoreAction::Store);
-    CHECK(a->load == LoadAction::Clear);
+    CHECK(a->load == LoadIntent::Clear);
     CHECK_FALSE(c.memoryless[mid.resource]);
     const AttachmentPlan* o = findAttachment(c.renderGroups[1], out.resource);
     REQUIRE(o);
-    CHECK(o->load == LoadAction::DontCare); // Discard
+    CHECK(o->load == LoadIntent::Discard);
     CHECK(o->store == StoreAction::Store);
 }
 
@@ -173,18 +167,23 @@ TEST_CASE("tbdr: a write of something a group member samples breaks fusion") {
     CHECK(c.renderGroups.size() == 2);
 }
 
+// The two targets have their own slots: only the size or the sample count separates the passes.
 TEST_CASE("tbdr: mismatched sizes give two groups") {
-    RenderGraph g;
-    TextureRef a = g.importTexture("a", colorDesc(1280, 720), ImportOutput);
-    TextureRef b2 = g.importTexture("b", colorDesc(640, 360), ImportOutput);
-    g.addPass("Full", PassType::Raster, [&](PassBuilder& b) { a = b.writeColor(a, 0, LoadIntent::Clear); }, nullptr);
-    g.addPass("Half", PassType::Raster, [&](PassBuilder& b) { b2 = b.writeColor(b2, 0, LoadIntent::Clear); },
-              nullptr);
-    const CompiledGraph c = build(g);
-    REQUIRE(c.renderGroups.size() == 2);
-    CHECK(c.renderGroups[0].width == 1280);
-    CHECK(c.renderGroups[1].width == 640);
-    CHECK(c.renderGroups[1].height == 360);
+    for (const auto [width, height] : {std::pair{640u, 720u}, std::pair{1280u, 360u}}) {
+        CAPTURE(width);
+        RenderGraph g;
+        TextureRef a = g.importTexture("a", colorDesc(1280, 720), ImportOutput);
+        TextureRef b2 = g.importTexture("b", colorDesc(width, height), ImportOutput);
+        g.addPass("P1", PassType::Raster, [&](PassBuilder& b) { a = b.writeColor(a, 0, LoadIntent::Clear); }, nullptr);
+        g.addPass("P2", PassType::Raster, [&](PassBuilder& b) { b2 = b.writeColor(b2, 1, LoadIntent::Clear); },
+                  nullptr);
+        const CompiledGraph c = build(g);
+        REQUIRE(c.renderGroups.size() == 2);
+        CHECK(c.renderGroups[0].width == 1280);
+        CHECK(c.renderGroups[0].height == 720);
+        CHECK(c.renderGroups[1].width == width);
+        CHECK(c.renderGroups[1].height == height);
+    }
 }
 
 TEST_CASE("tbdr: sample count mismatch gives two groups") {
@@ -194,7 +193,7 @@ TEST_CASE("tbdr: sample count mismatch gives two groups") {
     TextureRef a = g.importTexture("a", colorDesc(), ImportOutput);
     TextureRef m = g.importTexture("m", msaa, ImportOutput);
     g.addPass("P1", PassType::Raster, [&](PassBuilder& b) { a = b.writeColor(a, 0, LoadIntent::Clear); }, nullptr);
-    g.addPass("P2", PassType::Raster, [&](PassBuilder& b) { m = b.writeColor(m, 0, LoadIntent::Clear); }, nullptr);
+    g.addPass("P2", PassType::Raster, [&](PassBuilder& b) { m = b.writeColor(m, 1, LoadIntent::Clear); }, nullptr);
     const CompiledGraph c = build(g);
     REQUIRE(c.renderGroups.size() == 2);
     CHECK(c.renderGroups[1].sampleCount == 4);
@@ -275,7 +274,6 @@ TEST_CASE("tbdr: a compute pass between raster passes separates the groups") {
     CHECK(c.encoders[0].type == PassType::Raster);
     CHECK(c.encoders[1].type == PassType::Compute);
     CHECK(c.encoders[2].type == PassType::Raster);
-    CHECK(c.encoders[2].renderGroup == 1);
     CHECK(c.encoderOfPosition == std::vector<u32>{0, 1, 2});
 }
 
@@ -329,8 +327,24 @@ TEST_CASE("tbdr: Discard loads as DontCare") {
     }, nullptr);
     const CompiledGraph c = build(g);
     REQUIRE(c.renderGroups.size() == 1);
-    CHECK(c.renderGroups[0].attachments[0].load == LoadAction::DontCare);
+    CHECK(c.renderGroups[0].attachments[0].load == LoadIntent::Discard);
     CHECK(c.renderGroups[0].attachments[0].store == StoreAction::Store);
+}
+
+TEST_CASE("tbdr: a pass that clears its attachments and reads them back loads nothing") {
+    RenderGraph g;
+    g.addPass("P", PassType::Raster, [&](PassBuilder& b) {
+        b.readColor(b.writeColor(b.createTexture("color", colorDesc()), 0, LoadIntent::Clear, clearColor(0.5f)), 0);
+        b.readDepth(b.writeDepth(b.createTexture("depth", depthDesc()), LoadIntent::Clear));
+        b.setSideEffect();
+    }, nullptr);
+    const CompiledGraph c = build(g);
+    REQUIRE(c.renderGroups.size() == 1);
+    REQUIRE(c.renderGroups[0].attachments.size() == 2);
+    for (const AttachmentPlan& a : c.renderGroups[0].attachments) {
+        CHECK(a.load == LoadIntent::Clear);
+        CHECK_FALSE(a.readOnly);
+    }
 }
 
 TEST_CASE("tbdr: a DepthRead-only group has a read-only depth loaded and stored when needed later") {
@@ -356,7 +370,7 @@ TEST_CASE("tbdr: a DepthRead-only group has a read-only depth loaded and stored 
     REQUIRE(d);
     CHECK(d->depth);
     CHECK(d->readOnly);
-    CHECK(d->load == LoadAction::Load);
+    CHECK(d->load == LoadIntent::Preserve);
     CHECK(d->store == StoreAction::DontCare); // nobody reads it after the group
     CHECK_FALSE(c.memoryless[depth.resource]);
     // The prepass stores it: the compute pass and the shading pass read it.
@@ -406,39 +420,76 @@ TEST_CASE("tbdr: a pure DepthRead group is readOnly") {
     REQUIRE(d);
     CHECK(d->readOnly);
     CHECK(d->depth);
-    CHECK(d->load == LoadAction::Load);
+    CHECK(d->load == LoadIntent::Preserve);
     CHECK(d->store == StoreAction::DontCare);
     CHECK_FALSE(c.memoryless[depth.resource]); // imported
 }
 
-TEST_CASE("tbdr: a raster pass without attachments is an error") {
-    RenderGraph g;
-    TextureRef src = g.importTexture("src", colorDesc(), ImportContentsDefined);
-    g.addPass("Bad", PassType::Raster, [&](PassBuilder& b) {
-        b.read(src, Usage::ShaderRead, StageFragment);
-        b.setSideEffect();
-    }, nullptr);
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
-    buildRenderGroups(g, c, true);
-    CHECK_FALSE(c.ok);
-    REQUIRE_FALSE(c.errors.empty());
-    CHECK(c.errors[0].find("Bad") != std::string::npos);
+// The errors of one raster pass "P" with the given setup.
+static std::string refusal(RenderGraph& g, const RenderGraph::SetupFn& setup) {
+    g.addPass("P", PassType::Raster, setup, nullptr);
+    std::string all;
+    for (const std::string& e : g.errors()) all += e;
+    CHECK(compile(g).ok == all.empty());
+    return all;
 }
 
-TEST_CASE("tbdr: attachments of different sizes in one pass are an error") {
+TEST_CASE("tbdr: a raster pass that can be no render pass is refused where it is declared") {
     RenderGraph g;
-    TextureRef a = g.importTexture("a", colorDesc(1280, 720), ImportOutput);
-    TextureRef b2 = g.importTexture("b", colorDesc(640, 360), ImportOutput);
-    g.addPass("Mixed", PassType::Raster, [&](PassBuilder& b) {
-        a = b.writeColor(a, 0, LoadIntent::Clear);
-        b2 = b.writeColor(b2, 1, LoadIntent::Clear);
-    }, nullptr);
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
-    buildRenderGroups(g, c, true);
-    CHECK_FALSE(c.ok);
-    CHECK_FALSE(c.errors.empty());
+    const TextureRef a = g.importTexture("a", colorDesc(1280, 720), ImportContentsDefined | ImportOutput);
+    const TextureRef b = g.importTexture("b", colorDesc(640, 360), ImportOutput);
+    const TextureRef c = g.importTexture("c", colorDesc(1280, 720), ImportOutput);
+    const TextureRef d = g.importTexture("d", depthDesc(), ImportContentsDefined | ImportOutput);
+    const TextureRef e = g.importTexture("e", depthDesc(), ImportOutput);
+    SUBCASE("no attachment") {
+        CHECK(refusal(g, [&](PassBuilder& p) { p.read(a, Usage::ShaderRead, StageFragment); }) ==
+              "pass 'P': raster pass without attachments");
+    }
+    SUBCASE("two sizes") {
+        CHECK(refusal(g, [&](PassBuilder& p) {
+                  p.writeColor(a, 0, LoadIntent::Clear);
+                  p.writeColor(b, 1, LoadIntent::Clear);
+              }) == "pass 'P': attachments differ in size or sample count ('a' vs 'b')");
+    }
+    SUBCASE("two resources in one slot") {
+        CHECK(refusal(g, [&](PassBuilder& p) {
+                  p.writeColor(c, 1, LoadIntent::Clear);
+                  p.readColor(a, 1);
+              }) == "pass 'P': color slot 1 bound to two resources");
+    }
+    SUBCASE("one resource in two slots") {
+        CHECK(refusal(g, [&](PassBuilder& p) {
+                  p.readColor(a, 0);
+                  p.writeColor(a, 1, LoadIntent::Discard);
+              }) == "pass 'P': 'a' bound to two color slots");
+    }
+    SUBCASE("two depth attachments") {
+        CHECK(refusal(g, [&](PassBuilder& p) {
+                  p.writeDepth(e, LoadIntent::Clear);
+                  p.readDepth(d);
+              }) == "pass 'P': more than one depth attachment");
+    }
+    SUBCASE("an attachment written by a shader") {
+        CHECK(refusal(g, [&](PassBuilder& p) {
+                  p.readColor(a, 0);
+                  p.write(a, Usage::ShaderWrite, StageFragment);
+              }) == "pass 'P': 'a' is written and also used outside the attachments");
+    }
+    SUBCASE("a written attachment sampled in the same pass") {
+        CHECK(refusal(g, [&](PassBuilder& p) {
+                  p.read(a, Usage::ShaderRead, StageFragment);
+                  p.writeColor(a, 0, LoadIntent::Preserve);
+              }) == "pass 'P': 'a' is written and also used outside the attachments");
+    }
+    SUBCASE("depth tested and sampled, a buffer read and written") {
+        BufferRef list = g.importBuffer("list", {256}, ImportContentsDefined);
+        CHECK(refusal(g, [&](PassBuilder& p) {
+                  p.readDepth(d);
+                  p.read(d, Usage::ShaderRead, StageFragment);
+                  p.read(list, Usage::ShaderRead, StageFragment);
+                  p.write(list, Usage::ShaderWrite, StageFragment);
+              }).empty());
+    }
 }
 
 TEST_CASE("tbdr: a texture written by a group and read by a later compute pass is stored, not memoryless") {
@@ -456,6 +507,48 @@ TEST_CASE("tbdr: a texture written by a group and read by a later compute pass i
     REQUIRE(c.renderGroups.size() == 1);
     CHECK(c.renderGroups[0].attachments[0].store == StoreAction::Store);
     CHECK_FALSE(c.memoryless[t.resource]);
+}
+
+TEST_CASE("tbdr: contents that a later pass replaces are not stored") {
+    RenderGraph g;
+    TextureRef t = g.importTexture("t", colorDesc(), ImportNone);
+    for (int i = 0; i < 2; ++i) {
+        g.addPass("Render", PassType::Raster, [&](PassBuilder& b) {
+            t = b.writeColor(t, 0, LoadIntent::Clear);
+            b.setSideEffect();
+        }, nullptr);
+    }
+    g.addPass("Use", PassType::Compute, [&](PassBuilder& b) {
+        b.read(t, Usage::ShaderRead, StageDispatch);
+        b.setSideEffect();
+    }, nullptr);
+    const CompiledGraph c = build(g);
+    REQUIRE(c.renderGroups.size() == 2);
+    CHECK(c.renderGroups[0].attachments[0].store == StoreAction::DontCare);
+    CHECK(c.renderGroups[1].attachments[0].store == StoreAction::Store);
+    CHECK_FALSE(c.memoryless[t.resource]); // imported
+}
+
+TEST_CASE("tbdr: a later pass that reads back its own write needs the old contents only if it reads them too") {
+    for (const bool old : {false, true}) {
+        CAPTURE(old);
+        RenderGraph g;
+        TextureRef t;
+        g.addPass("Render", PassType::Raster, [&](PassBuilder& b) {
+            t = b.writeColor(b.createTexture("t", colorDesc()), 0, LoadIntent::Clear);
+            b.setSideEffect();
+        }, nullptr);
+        g.addPass("Rewrite", PassType::Compute, [&](PassBuilder& b) {
+            if (old) b.read(t, Usage::ShaderRead, StageDispatch);
+            t = b.write(t, Usage::ShaderWrite, StageDispatch);
+            b.read(t, Usage::ShaderRead, StageDispatch);
+            b.setSideEffect();
+        }, nullptr);
+        const CompiledGraph c = build(g);
+        REQUIRE(c.renderGroups.size() == 1);
+        CHECK(c.renderGroups[0].attachments[0].store == (old ? StoreAction::Store : StoreAction::DontCare));
+        CHECK(std::ranges::none_of(lintGraph(g, c), [](const std::string& f) { return f.starts_with("error: "); }));
+    }
 }
 
 TEST_CASE("tbdr: a transient used as attachment in two groups is not memoryless") {
@@ -483,7 +576,7 @@ TEST_CASE("tbdr: a transient used as attachment in two groups is not memoryless"
     CHECK_FALSE(c.memoryless[t.resource]);
     REQUIRE(c.renderGroups.size() == 2);
     CHECK(c.renderGroups[0].attachments[0].store == StoreAction::Store);
-    CHECK(c.renderGroups[1].attachments[0].load == LoadAction::Load);
+    CHECK(c.renderGroups[1].attachments[0].load == LoadIntent::Preserve);
 }
 
 TEST_CASE("tbdr: culled passes are ignored") {
@@ -542,31 +635,27 @@ TEST_CASE("tbdr: tile shading keeps IDs in the raster imageblock and orders devi
     CHECK(compiled.memoryless[id.resource]);
     CHECK(compiled.renderGroups[0].attachments[0].store == StoreAction::DontCare);
 }
+
 TEST_CASE("tbdr: incompatible tile sizes split render groups") {
-    RenderGraph g;
-    auto target = g.importTexture("out", colorDesc(), ImportOutput);
-    g.addPass(
-        "16x16", PassType::Raster,
-        [&](PassBuilder &b) {
-            b.setTileSize(16, 16);
-            target = b.writeColor(target, 0, LoadIntent::Clear);
-        },
-        nullptr);
-    g.addPass(
-        "32x32", PassType::Raster,
-        [&](PassBuilder &b) {
-            b.setTileSize(32, 32);
-            target = b.writeColor(target, 0, LoadIntent::Preserve);
-        },
-        nullptr);
-    const auto compiled = build(g);
-    REQUIRE(compiled.ok);
-    CHECK(compiled.renderGroups.size() == 2);
+    const auto groups = [](std::pair<u32, u32> first, std::pair<u32, u32> second) {
+        RenderGraph g;
+        auto target = g.importTexture("out", colorDesc(), ImportOutput);
+        for (const auto [width, height] : {first, second}) {
+            g.addPass("tile", PassType::Raster, [&](PassBuilder& b) {
+                b.setTileSize(width, height);
+                target = b.writeColor(target, 0, target.version == 0 ? LoadIntent::Clear : LoadIntent::Preserve);
+            }, nullptr);
+        }
+        return build(g).renderGroups.size();
+    };
+    CHECK(groups({32, 16}, {32, 16}) == 1);
+    CHECK(groups({16, 16}, {32, 16}) == 2);
+    CHECK(groups({32, 16}, {32, 32}) == 2);
 }
 
 // --- F16 ticket 07: explicit imageblocks ---------------------------------------------------------------------------------------
 
-TEST_CASE("tbdr f16 07: groups of the existing graph shapes keep imageblockBytes and sampleLength at 0") {
+TEST_CASE("tbdr f16 07: groups of the existing graph shapes keep sampleLength at 0") {
     {
         RenderGraph g;
         TextureRef drawable, depthOut;
@@ -576,10 +665,7 @@ TEST_CASE("tbdr f16 07: groups of the existing graph shapes keep imageblockBytes
         for (const bool fuse : {true, false}) {
             const CompiledGraph c = build(g, fuse);
             REQUIRE_FALSE(c.renderGroups.empty());
-            for (const RenderGroup& group : c.renderGroups) {
-                CHECK(group.imageblockBytes == 0);
-                CHECK(group.sampleLength == 0);
-            }
+            for (const RenderGroup& group : c.renderGroups) CHECK(group.sampleLength == 0);
         }
     }
     {
@@ -598,7 +684,6 @@ TEST_CASE("tbdr f16 07: groups of the existing graph shapes keep imageblockBytes
         const CompiledGraph c = build(g);
         REQUIRE(c.renderGroups.size() == 1);
         CHECK(c.renderGroups[0].tileWidth == 16);
-        CHECK(c.renderGroups[0].imageblockBytes == 0);
         CHECK(c.renderGroups[0].sampleLength == 0);
     }
 }
@@ -612,9 +697,7 @@ TEST_CASE("tbdr f16 07: an explicit imageblock pass never fuses with a neighbour
         b.setSideEffect();
     }, nullptr);
     g.addPass("Imageblock", PassType::Raster, [&](PassBuilder &b) {
-        b.setTileSize(32, 16);
-        b.setStandalone();
-        b.setExplicitImageblock(48);
+        b.setExplicitImageblock(32, 16, 48);
         second = b.createTexture("ib", colorDesc(256, 128, Format::RGBA16Float));
         second = b.writeColor(second, 0, LoadIntent::Clear);
         b.setSideEffect();
@@ -627,28 +710,41 @@ TEST_CASE("tbdr f16 07: an explicit imageblock pass never fuses with a neighbour
     const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
     REQUIRE(c.renderGroups.size() == 3);
-    CHECK(c.renderGroups[0].imageblockBytes == 0);
-    CHECK(c.renderGroups[1].imageblockBytes == 48);
+    CHECK(c.renderGroups[0].sampleLength == 0);
     CHECK(c.renderGroups[1].sampleLength == 56);
     CHECK(c.renderGroups[1].tileWidth == 32);
-    CHECK(c.renderGroups[2].imageblockBytes == 0);
     CHECK(c.renderGroups[2].sampleLength == 0);
 }
 
-TEST_CASE("tbdr f16 07: buildRenderGroups refuses a group that does not fit and clears ok") {
+// The overflow receiver pass of the engine: the guides are loaded, the all-ones key is a clear value.
+static std::array<AttachmentPlan, 2> buildKeyClear() {
     RenderGraph g;
-    g.addPass("Imageblock", PassType::Raster, [&](PassBuilder &b) {
-        b.setTileSize(32, 16);
-        b.setStandalone();
-        b.setExplicitImageblock(60);
-        TextureRef t = b.createTexture("ib", colorDesc(256, 128, Format::RGBA16Float));
-        b.writeColor(t, 0, LoadIntent::Clear);
+    TextureRef guide = g.importTexture("guide", colorDesc(), ImportContentsDefined | ImportOutput);
+    TextureRef keys;
+    g.addPass("Receivers", PassType::Raster, [&](PassBuilder& b) {
+        keys = b.createTexture("keys", colorDesc(1280, 720, Format::RGBA32Uint));
+        ClearValue allOnes;
+        for (auto& channel : allOnes.color) channel = 4294967295.0;
+        keys  = b.writeColor(keys, 0, LoadIntent::Clear, allOnes);
+        guide = b.writeColor(guide, 1, LoadIntent::Preserve);
         b.setSideEffect();
     }, nullptr);
-    CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
-    buildRenderGroups(g, c, true);
-    CHECK_FALSE(c.ok);
-    REQUIRE(c.errors.size() == 1);
-    CHECK(c.errors[0].find("68 B per sample") != std::string::npos);
+    const CompiledGraph c = build(g);
+    REQUIRE(c.renderGroups.size() == 1);
+    const AttachmentPlan* k = findAttachment(c.renderGroups[0], keys.resource);
+    const AttachmentPlan* p = findAttachment(c.renderGroups[0], guide.resource);
+    REQUIRE(k);
+    REQUIRE(p);
+    return {*k, *p};
+}
+
+TEST_CASE("rf.60a.clear-value-exact") {
+    const auto [keys, guide] = buildKeyClear();
+    for (const double channel : keys.clear.color) CHECK(channel == 4294967295.0);
+}
+
+TEST_CASE("rf.60a.clear-beside-preserve") {
+    const auto [keys, guide] = buildKeyClear();
+    CHECK(keys.load == LoadIntent::Clear);
+    CHECK(guide.load == LoadIntent::Preserve);
 }

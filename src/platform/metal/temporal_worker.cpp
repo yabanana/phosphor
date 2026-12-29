@@ -122,7 +122,8 @@ struct TemporalWorker::Impl {
     u64 ticket = 0;
     std::atomic<u32> stage{0};
     std::atomic<bool> ready{false}, cancelled{false}, retiring{false}, finished{false}, failed{false};
-    std::atomic<u64> bytes{0}, footprint{0}, allocations{0};
+    std::atomic<u64> bytes{0}, footprint{0};
+    u64 allocations = 0; // in the child's last reply; start() has set it when `thread` begins
 
     void fail(const char *reason) {
         if (!failed.exchange(true)) {
@@ -208,7 +209,7 @@ struct TemporalWorker::Impl {
             }
             bytes = reply.deviceBytes;
             footprint = reply.physicalFootprint;
-            workerGpuAllocations.fetch_add(reply.gpuAllocations - allocations.load());
+            workerGpuAllocations.fetch_add(reply.gpuAllocations - allocations);
             allocations = reply.gpuAllocations;
             output->setSignaledValue(request.ticket);
             pool->release();
@@ -345,7 +346,7 @@ void TemporalWorker::start() {
         }
         s.bytes = reply.deviceBytes;
         s.footprint = reply.physicalFootprint;
-        workerGpuAllocations.fetch_add(reply.gpuAllocations - s.allocations.load());
+        workerGpuAllocations.fetch_add(reply.gpuAllocations);
         s.allocations = reply.gpuAllocations;
         if (s.cancelled || s.retiring) {
             s.cleanup();
@@ -436,9 +437,6 @@ u64 TemporalWorker::deviceBytes() const {
 }
 u64 TemporalWorker::physicalFootprint() const {
     return impl_->finished ? 0 : impl_->footprint.load();
-}
-u64 TemporalWorker::gpuAllocations() const {
-    return impl_->allocations.load();
 }
 u64 TemporalWorker::spawnedCount() {
     return spawned.load();
@@ -637,7 +635,6 @@ int runTemporalWorker() {
         for (auto *t : textures)
             context.memory().release(t, MemoryCategory::RenderTargets);
         context.memory().release(bridge, MemoryCategory::Other);
-        context.memory().releaseCompleted(~u64{0});
     } catch (const std::exception &e) {
         LOG_ERROR("MetalFX worker failed: %s", e.what());
         exitCode = 2;

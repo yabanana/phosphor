@@ -110,7 +110,7 @@
    "out": "own",
    "expect": "green"
   },
-  "why": "20a:80 gate 20A1-DENOISED for real: `f16_check --run --expect green --only reactive-pane-denoised` (the runner's own control reactive-off included) on the root built with PHOSPHOR_METALFX_DENOISED_FACTORY=ON",
+  "why": "20a:80 gate 20A1-DENOISED for real: `f16_check --run --only reactive-pane-denoised` (the runner's own control reactive-off included) on the root built with PHOSPHOR_METALFX_DENOISED_FACTORY=ON",
   "supersedes": [
    "gate:20a1:20A1-DENOISED",
    "20a1.a2",
@@ -203,8 +203,6 @@
    "{M}",
    "tools/f16_check.py",
    "--run",
-   "--expect",
-   "green",
    "--binary",
    "{MBIN}",
    "--out",
@@ -263,8 +261,6 @@
     "{M}",
     "{PHASE}/tools/f16_check.py",
     "--run",
-    "--expect",
-    "green",
     "--binary",
     "{BIN}",
     "--out",

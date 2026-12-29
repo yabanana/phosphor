@@ -10,13 +10,13 @@ class MetalContext;
 
 // ---------------------------------------------------------------------------
 // TransientHeap -- one MTLHeapTypePlacement heap for resources that live only
-// within a frame (render-graph intermediates, F1.1 / F2.2).
+// within a frame (render-graph intermediates).
 //
 // Resources are placed at offsets chosen by the caller and may overlap: two
 // intermediates whose lifetimes do not intersect share memory (aliasing).
-// Metal 4 does not track this, so the first pass that uses memory previously
-// used by another resource must be preceded by a barrier with
-// MTL4::VisibilityOptionResourceAlias, and must not read the new resource
+// Metal 4 does not track this: the first pass that uses memory previously used
+// by another resource needs an aliasing barrier before it (see
+// MetalGraphExecutor::encodeBarriers), and must not read the new resource
 // before writing it (its contents are undefined).
 //
 // Resources are created once (when the frame graph is built), not per frame
@@ -43,14 +43,11 @@ public:
     [[nodiscard]] MTL::SizeAndAlign sizeAndAlign(u64 length) const;
 
     /// Resources at `offset` (must satisfy sizeAndAlign and fit in the heap).
-    /// Returns null on invalid placement.
+    /// Returns null on invalid placement.  The caller retires them with
+    /// MetalContext::deferRelease().
     [[nodiscard]] MTL::Texture* createTexture(const MTL::TextureDescriptor* descriptor, u64 offset,
                                               const char* label);
     [[nodiscard]] MTL::Buffer* createBuffer(u64 length, u64 offset, const char* label);
-
-    /// Deferred release of a resource created here.
-    /// `evict`: the resource was made resident on its own (see the executor).
-    void release(MTL::Resource* resource, bool evict = false);
 
     [[nodiscard]] u64 size() const { return heap_ ? heap_->size() : 0; }
 

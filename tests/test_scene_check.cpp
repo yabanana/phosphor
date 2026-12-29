@@ -39,16 +39,15 @@ struct Fixture {
 
     explicit Fixture(bool extended = false) {
         const MeshData cube = ProceduralMeshes::generateCube(0.5f);
-        const MeshHandle mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+        const MeshHandle mesh = scene.uploadMesh(cube);
         scene.addMaterial(GPUMaterial{});
         EntityID parent = INVALID_ENTITY;
         for (u32 i = 0; i < 40; ++i) {
             const EntityID e = ecs.createEntity();
-            TransformComponent t;
+            Trs t;
             t.position = glm::vec3(float(i % 8) * 3.0f - 12.0f, 0.0f, -10.0f - float(i / 8) * 4.0f);
             if (i == 7) t.scale = glm::vec3(-1.0f, 1.0f, 1.0f); // mirrored
-            t.updateMatrix();
-            ecs.addComponent(e, std::move(t));
+            ecs.addComponent(e, TransformComponent{.local = t.matrix()});
             MeshInstanceComponent m;
             m.meshHandle    = mesh;
             m.materialIndex = 0;
@@ -61,7 +60,7 @@ struct Fixture {
                 ecs.addComponent(e, std::move(mo));
                 parent = e;
             }
-            if (i == 4) ecs.addComponent(e, HierarchyComponent{parent}); // child of the moving root
+            if (i == 4) ecs.addComponent(e, HierarchyComponent{ecs.ref(parent)}); // child of the moving root
             if (i == 9) {
                 MaterialComponent mc;
                 if (extended) {
@@ -176,7 +175,7 @@ TEST_CASE("scene check: negative controls, every corruption is reported") {
         Fixture f; // a change the ECS did not report (missed touch)
         const auto& transforms = std::as_const(f.ecs).getArray<TransformComponent>();
         auto& t = const_cast<TransformComponent&>(transforms.data()[0]);
-        t.worldMatrix[3][0] += 1.0f;
+        t.local[3][0] += 1.0f;
         const SceneCheckResult r = f.check();
         CHECK_FALSE(r.pass);
         CHECK_FALSE(r.ecs.empty());

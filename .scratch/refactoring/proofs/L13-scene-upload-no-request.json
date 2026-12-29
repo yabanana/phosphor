@@ -1,0 +1,29 @@
+{
+ "initial": "s",
+ "inputs": [
+  "change-acquired",
+  "change-lost",
+  "still-acquired",
+  "still-lost"
+ ],
+ "states": {
+  "s": {
+   "change-acquired": [
+    "s",
+    "records"
+   ],
+   "change-lost": [
+    "s",
+    "none"
+   ],
+   "still-acquired": [
+    "s",
+    "nothing"
+   ],
+   "still-lost": [
+    "s",
+    "none"
+   ]
+  }
+ }
+}

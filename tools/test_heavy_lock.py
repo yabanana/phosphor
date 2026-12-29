@@ -45,9 +45,8 @@ class HeavyLockTest(unittest.TestCase):
         return ["sh", "-c", 'while [ ! -e "%s" ] && kill -0 $PPID 2>/dev/null; do sleep 0.05; done' % flag]
 
     def start(self, weight, holder, cmd, extra=(), env=None):
-        args = [PY, "-I", TOOL, "run", "--weight", str(weight), "--holder", holder, "--dir", self.dir,
-                "--gpu-lock", self.gpu] + list(extra) + ["--"] + cmd
-        e = dict(os.environ, **(env or {}))
+        args = [PY, "-I", TOOL, "run", "--weight", str(weight), "--holder", holder, "--dir", self.dir] + list(extra) + ["--"] + cmd
+        e = dict(os.environ, F16_GPU_LOCK_FILE=self.gpu, **(env or {}))
         p = subprocess.Popen(args, env=e, stderr=subprocess.DEVNULL)
         self.procs.append(p)
         return p

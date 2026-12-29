@@ -448,16 +448,11 @@ kernel void material_lighting_guides(
     constant GPUDIParams& di [[buffer(18)]],
     device GPULobeGuide* lobeGuide [[buffer(19)]], // F15.1: bound and used only when kMaterialFeatures != 0
     texture2d<uint,access::read> visibility [[texture(0)]],
-    texture2d<float,access::write> motion [[texture(7)]],
-    texture2d<float,access::write> fallbackShading [[texture(8)]],
-    texture2d<float,access::write> fallbackAlbedo [[texture(9)]],
-    texture2d<float,access::write> fallbackOcclusion [[texture(10)]],
-    texture2d<uint,access::write> fallbackEmission [[texture(11)]],uint2 pixel [[thread_position_in_grid]]) {
+    texture2d<float,access::write> motion [[texture(7)]],uint2 pixel [[thread_position_in_grid]]) {
     if(any(pixel>=uint2(p.width,p.height)))return;
     const uint index=pixel.y*p.width+pixel.x;
     output[index]=GPUDISurface{};motion.write(float4(0),pixel);
     if(kMaterialFeatures!=0u)lobeGuide[index]=GPULobeGuide{};
-    fallbackShading.write(float4(0),pixel);fallbackAlbedo.write(float4(0),pixel);fallbackOcclusion.write(float4(1),pixel);fallbackEmission.write(uint4(0),pixel);
     const uint id=visibility.read(pixel).x;
     if(id==VISIBILITY_BACKGROUND || visibilityCluster(id)>=2u*p.candidateCapacity || !geometry[index].valid)return;
     const GPUMeshletCandidate candidate = candidateOf(id, p, a, b);
@@ -526,11 +521,7 @@ kernel void material_lighting_guides(
         guide.viewDirection[c]=normalize(eye-surface.worldPos)[c];
     }
     guide.depth=geometric.viewDepth;guide.roughness=value.roughness;guide.metallic=value.metallic;
-#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 42: the guide's material revision carries the decal key (decal module only)
-    guide.materialRevision=decalMaterialRevision(di.historyEpoch,value.decalKey);guide.instanceSlot=candidate.slot;guide.instanceGeneration=instance.generation;guide.valid=1;guide.pad[0]=as_type<uint>(value.occlusion);
-#else
     guide.materialRevision=di.historyEpoch;guide.instanceSlot=candidate.slot;guide.instanceGeneration=instance.generation;guide.valid=1;guide.pad[0]=as_type<uint>(value.occlusion);
-#endif
     guide.pad[1]=packEmission(value.emission.x,value.emission.y,value.emission.z);
     output[index]=guide;
 #ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 39: --debug-decals-corrupt quad-derivatives (DECALS bit 9, test only): 2x2-quad UV differences
@@ -547,7 +538,7 @@ kernel void material_lighting_guides(
         DecalTextureFetch qfetch;
         qfetch.table = textures;
         const DecalApplyResult qr = decalApply(qf.decals, qf.count, decalMaskAt(qf.tileMasks, qf.tilesX, qf.tilesY, pixel.x, pixel.y), qp,
-                                               decalFactorSurface(materials[instance.materialIndex]), false, qg, qf.mipScale, qfetch);
+                                               decalFactorSurface(materials[instance.materialIndex]), qg, qf.mipScale, qfetch);
         if (qr.applied != 0u) {
             guide.albedo[0] = qr.surface.r;
             guide.albedo[1] = qr.surface.g;

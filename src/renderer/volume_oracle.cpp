@@ -47,14 +47,13 @@ glm::dvec3 skyReference(const GPUAtmosphereParams& p,u32 x,u32 y){const auto a=p
     return L;
 }
 glm::dvec3 lunarReference(const GPUAtmosphereParams& p,u32 ray) {
-    if(ray!=0||!(p.flags&ATMOSPHERE_ENABLE_MOON)||p.moonPhase<=1e-6f)return glm::dvec3(0);
+    if(ray!=0||p.moonPhase<=1e-6f)return glm::dvec3(0);
     // At disk centre the visible normal points back along the lunar direction.
     const double lambert=std::max(0.0,-glm::dot(glm::normalize(vec(p.moonDirection)),vec(p.sunDirection)));
     const double diskIntegral=(2.0/3.0)*pi*std::pow(std::sin(double(p.moonAngularRadius)),2);
     return (vec(p.moonIrradiance)/double(p.moonPhase))*(lambert/diskIntegral);
 }
 double starReference(const GPUAtmosphereParams& p,u32 index) {
-    if(!(p.flags&ATMOSPHERE_ENABLE_STARS))return 0;
     const double y=0.2+0.1*(index/VOLUME_STAR_GRID_SIDE);
     const double azimuth=(2*pi/VOLUME_STAR_GRID_SIDE)*(index%VOLUME_STAR_GRID_SIDE+0.5);
     const double horizontal=std::sqrt(1-y*y);

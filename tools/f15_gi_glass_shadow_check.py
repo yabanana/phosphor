@@ -23,7 +23,7 @@ the two captures' pixels) <= 15 %.  Controls (all must FAIL the same gate): the 
 --debug-transmittance-dedup off` (every surface factor applied twice: the ratio is T^2), and two wrong expectations on the same data
 (transmittance ignored: T = 1; tint ignored: T = (1 - F) for every channel).
 
-  GPU captures (wrap in `python3 gpulock.py`):  uv run --offline --no-project --python 3.13 --with numpy python -I tools/f15_gi_glass_shadow_check.py \
+  GPU captures:  uv run --offline --no-project --python 3.13 --with numpy python -I tools/f15_gi_glass_shadow_check.py \
       --run --binary build/release/phosphor --out build/f15-gi-glass [--only gi-ddgi,refl] [--chunk]
   CPU only:                                      ... --evaluate --out build/f15-gi-glass
 Exit codes: 0 gates met and controls fail, 1 a gate failed or a control passed, 2 usage, 5 internal error, 6 capture failed.
@@ -39,6 +39,9 @@ import subprocess
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "tools"))
+import gpu_lock  # noqa: E402
+import pfm  # noqa: E402
 
 WIDTH, HEIGHT = 1280, 720
 FRAMES = 128
@@ -98,7 +101,7 @@ def capture_command(binary, key, pane, folder, control=False, harvest=None):
 
 def run_capture(command, folder, ignore_misses=False):
     folder.mkdir(parents=True, exist_ok=True)
-    with (folder / "engine.log").open("wb") as log:
+    with gpu_lock.hold(), (folder / "engine.log").open("wb") as log:
         code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=900).returncode
     # F16.46 23.1 (attempt 7b): the renderer command line beside its log (tools/f16_battery.py _o7_status_commands)
     (folder / "engine.log.status.json").write_text(json.dumps({"command": [str(w) for w in command], "returncode": code}) + "\n")
@@ -119,14 +122,9 @@ def run_capture(command, folder, ignore_misses=False):
     return problems
 
 
-def read_pfm(np, path):
-    data = pathlib.Path(path).read_bytes()
-    parts = data.split(b"\n", 3)
-    assert parts[0] == b"PF", "colour PFM expected"
-    width, height = map(int, parts[1].split())
-    scale = float(parts[2])
-    pixels = np.frombuffer(parts[3], dtype="<f4" if scale < 0 else ">f4", count=width * height * 3)
-    return pixels.reshape(height, width, 3)[::-1].astype(np.float64)  # PFM rows run bottom to top
+def read_image(np, path):
+    width, height, values = pfm.read(path)
+    return np.frombuffer(values, dtype=np.float32).reshape(height, width, 3).astype(np.float64)
 
 
 # --- geometry ---------------------------------------------------------------------------------------------------------------------------
@@ -219,8 +217,8 @@ def ratio_statistics(np, pane, open_, mask, expected):
 def evaluate_key(np, key, folder):
     family = KEYS[key][0]
     mask = region_mask(np, family)
-    open_ = read_pfm(np, folder / "open" / "engine.pfm")
-    pane = read_pfm(np, folder / "pane" / "engine.pfm")
+    open_ = read_image(np, folder / "open" / "engine.pfm")
+    pane = read_image(np, folder / "pane" / "engine.pfm")
     result = {"key": key, "region_pixels": int(mask.sum()), "transmittance": list(TRANSMITTANCE)}
     result["gate"] = ratio_statistics(np, pane, open_, mask, TRANSMITTANCE)
     controls = {}
@@ -228,7 +226,7 @@ def evaluate_key(np, key, folder):
         controls[name] = ratio_statistics(np, pane, open_, mask, expected)
     control_capture = folder / "control" / "engine.pfm"
     if control_capture.is_file():
-        controls["transmittance-doubled"] = ratio_statistics(np, read_pfm(np, control_capture), open_, mask, TRANSMITTANCE)
+        controls["transmittance-doubled"] = ratio_statistics(np, read_image(np, control_capture), open_, mask, TRANSMITTANCE)
     result["controls"] = controls
     result["controls_fail"] = all(not c["passes"] for c in controls.values())
     result["has_engine_control"] = control_capture.is_file()
@@ -268,7 +266,7 @@ def run(args, keys):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--run", action="store_true", help="capture (GPU; wrap in gpulock.py) then evaluate")
+    mode.add_argument("--run", action="store_true", help="capture (GPU) then evaluate")
     mode.add_argument("--evaluate", action="store_true", help="evaluate existing captures (CPU)")
     parser.add_argument("--binary", type=pathlib.Path, default=REPO / "build/release/phosphor")
     parser.add_argument("--out", type=pathlib.Path, default=REPO / "build/f15-gi-glass")

@@ -19,7 +19,8 @@ nel processo del renderer. Nessuna OPT o fase successiva è stata attivata.
 
 La [prima indagine](research/2026-10-03-metalfx-lifetime.md) confronta SDK 26.5/27.0,
 API Metal 3/4 e un'alternativa denoised. Anche un
-[programma Swift con ARC](../bench/f8_spike/metalfx_arc_lifetime.swift), senza
+programma Swift con ARC (`bench/f8_spike/metalfx_arc_lifetime.swift` alla
+revisione `635f0134`), senza
 wrapper Phosphor e con il main dispatch attivo, lascia vivi otto scaler su otto.
 Il denoised perde meno memoria ma non supera il controllo completo e cambia
 qualità/contratto della DRS. Non è stato adottato.

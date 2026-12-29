@@ -38,13 +38,8 @@ independent criterion BEFORE any comparison (decision 11: transmission bound, me
    CSM capture shifted by 5 pixels (about 27 mm on the vertical edges) must FAIL; the divisor 4 capture (`edge4@csm`, texel 61.3 mm) is
    reported against its own bound.
 
-4. Glass casters with `--shadow-cache on` (ticket 15): the same scene (the green pane's shadow, `cache@csm`) must transmit like the no-cache
-   capture: the ratio of the mean floor colour inside the shadow interior to a lit region, per channel, within 5 % of T = (1 - F_Schlick(cos 25
-   degrees)) tint = the thin pane's transmittance (closed form).  Negative controls (same data, wrong expectations: own surface counted twice,
-   opaque shadow T = 0) must FAIL; the pre-fix binary (`--before-binary`: transmissive casters stay opaque with the cache) must fail the gate.
-
   uv run --offline --no-project --python 3.13 --with numpy python -I tools/f15_glass_receiver_check.py --run --out build/f15-check/glass-receiver
-  ... --evaluate --out DIR      (existing captures, no GPU process)   [--only btdf|stack|edge|cache]
+  ... --evaluate --out DIR      (existing captures, no GPU process)   [--only btdf|stack|edge]
 Exit codes: 0 gates met and controls fail, 1 a gate failed or a control passed, 2 usage, 4 GPU busy, 5 internal error, 6 capture failed.
 """
 from __future__ import annotations
@@ -59,6 +54,7 @@ import time
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
+import gpu_lock  # noqa: E402
 
 RESOLUTION = (1280, 720)
 FRAMES = 64
@@ -71,7 +67,6 @@ SUN_ANGULAR_RADIUS = 0.00465
 SUN_SAMPLES = 64
 
 # ---- scene constants (mirrors src/testbench/glass_receiver_validation.cpp; tests/test_glass_receiver_validation.cpp pins the geometry) ----
-BTDF_ROUGHNESS = (0.1, 0.3, 0.6)
 BTDF_PANES = [  # (centre, roughness, tint, transmission) of the seven vertical panes facing +Z, unit squares
     ((-1.2, 0.6, 0.0), 0.1, (1.0, 1.0, 1.0), 1.0), ((0.0, 0.6, 0.0), 0.3, (1.0, 1.0, 1.0), 1.0), ((1.2, 0.6, 0.0), 0.6, (1.0, 1.0, 1.0), 1.0),
     ((-1.2, 1.8, 0.0), 0.1, TINT, 1.0), ((0.0, 1.8, 0.0), 0.3, TINT, 1.0), ((1.2, 1.8, 0.0), 0.6, TINT, 1.0),
@@ -417,48 +412,6 @@ def evaluate_edges(np, out):
     return result
 
 
-# ---------------------------------------------------------------------------- shadow cache + glass
-
-CACHE_REGION = {"shadow": ((-1.05, -0.35), (0.05, 0.70)), "lit": ((-1.05, -0.35), (-0.65, -0.20))}  # world (x range, z range) on the floor
-CACHE_MODES = {  # key: (shadows, rt, extra arguments, uses the pre-fix binary)
-    "cache@csm": ("csm", "off", ["--shadow-cache", "on"], False),
-    "cachebefore@csm": ("csm", "off", ["--shadow-cache", "on"], True),
-}
-
-
-def evaluate_cache(np, out):
-    """The transmittance of the green pane's shadow with `--shadow-cache on`: the ratio of the mean floor colour inside its shadow to the mean
-    in a lit region of the same floor, per channel, against T = (1 - F_Schlick(cos 25 degrees)) x tint (thin-walled, one surface); the no-cache
-    capture (`edge@csm`) must give the same; the pre-fix binary (transmissive casters opaque with the cache) must fail the gate (T = 0)."""
-    from f12_reference import read_pfm
-    position, directions = camera_rays(np, EDGE_CAMERA)
-    wx, wz = floor_points(np, position, directions)
-
-    def region(box):
-        (x0, x1), (z0, z1) = box
-        return np.isfinite(wx) & (wx > x0) & (wx < x1) & (wz > z0) & (wz < z1)
-
-    shadow, lit = region(CACHE_REGION["shadow"]), region(CACHE_REGION["lit"])
-    cos_sun = math.cos(math.radians(25.0))
-    expected = schlick_pass(cos_sun) * np.asarray(TINT)
-    result = {"expected_T": [round(float(v), 4) for v in expected], "shadow_pixels": int(shadow.sum()), "lit_pixels": int(lit.sum()), "runs": {}}
-    wrong = {"own-counted": expected * schlick_pass(cos_sun) * np.asarray(TINT), "opaque": np.zeros(3), "no-attenuation": np.ones(3)}
-    for key in ("edge@csm", "cache@csm", "cachebefore@csm"):
-        if not (out / key / "engine.pfm").exists():
-            continue
-        image = read_pfm(out / key / "engine.pfm")
-        ratio = image[shadow].mean(axis=0) / image[lit].mean(axis=0)
-        err = np.abs(ratio - expected) / expected
-        controls = {name: bool(np.any(np.abs(ratio - w) / np.maximum(w, 0.05 * expected) > MEAN_BOUND)) for name, w in wrong.items()}
-        gate = bool(np.all(err <= MEAN_BOUND))
-        # `cachebefore@csm` is evidence that the gate can fail on the old behaviour: it passes this check by FAILING the gate
-        passed = (not gate) if key == "cachebefore@csm" else (gate and all(controls[n] for n in ("own-counted", "opaque")))
-        result["runs"][key] = {"ratio": [round(float(v), 4) for v in ratio], "relative_error": [round(float(v), 4) for v in err],
-                               "gate_pass": gate, "controls_fail": controls, "passed": bool(passed)}
-    result["passed"] = bool(result["runs"] and all(r["passed"] for r in result["runs"].values()) and "cache@csm" in result["runs"])
-    return result
-
-
 # ---------------------------------------------------------------------------- runner
 
 def capture_command(binary, folder, scenario, lighting, rt, shadows, accumulate, reflections="off"):
@@ -486,14 +439,6 @@ def run(args, which):
             command = capture_command(binary, out / key, "transmissive-shadow-pane-sun", "legacy", rt, sh, 8)
             command += ["--shadow-transmittance-divisor", str(divisor)] if sh == "csm" else []
             jobs.append((key, command))
-    if which in ("all", "cache"):
-        for key, (sh, rt, extra, old) in CACHE_MODES.items():
-            if old and not args.before_binary:
-                continue
-            command = capture_command((args.before_binary if old else binary).resolve(), out / key, "transmissive-shadow-pane-sun", "legacy", rt, sh, 8) + extra
-            jobs.append((key, command))
-        if which == "cache" and (out / "edge@csm" / "engine.pfm").exists() is False:
-            jobs.append(("edge@csm", capture_command(binary, out / "edge@csm", "transmissive-shadow-pane-sun", "legacy", "off", "csm", 8) + ["--shadow-transmittance-divisor", "2"]))
     if args.harvest:  # targeted archive update: the same command lines, harvesting instead of capturing (no evaluation)
         harvested = []
         for key, command in jobs:
@@ -511,15 +456,12 @@ def run(args, which):
             (args.harvest / key).mkdir(parents=True, exist_ok=True)
             harvested.append((key, kept + ["--harvest-pipelines", str(args.harvest / key / "raw.json")]))
         jobs = harvested
-    import contextlib
-    with (contextlib.nullcontext() if args.no_lock else fc.gpu_lock(args.gpu_lock)):  # --no-lock: the caller holds the lock (gpulock.py)
+    with gpu_lock.hold(blocking=False):
         for key, command in jobs:
-            busy = fc.running_gpu_processes()
-            if busy:
-                raise fc.GpuBusy(f"other GPU jobs are running: {', '.join(busy)}")
             folder = out / key
             folder.mkdir(parents=True, exist_ok=True)
             if args.harvest:
+                gpu_lock.require_idle()
                 result = subprocess.run(command, stdout=open(args.harvest / key / "app.log", "w"), stderr=subprocess.STDOUT, timeout=args.timeout)
                 print(f"harvest {key}: exit {result.returncode}")
                 continue
@@ -550,9 +492,7 @@ def evaluate(out, which):
         result["stack"] = evaluate_stack(np, out, modes)
     if which in ("all", "edge") and (out / "edge@csm" / "engine.pfm").exists() and (out / "edge@rt" / "engine.pfm").exists():
         result["edge"] = {"pane-sun": evaluate_edges(np, out)}
-    if which in ("all", "cache") and (out / "cache@csm" / "engine.pfm").exists():
-        result["cache"] = {"pane-sun": evaluate_cache(np, out)}
-    passed = all(v["passed"] for part in ("btdf", "stack", "edge", "cache") for v in result.get(part, {}).values())
+    passed = all(v["passed"] for part in ("btdf", "stack", "edge") for v in result.get(part, {}).values())
     result["passed"] = bool(passed)
     (out / "result.json").write_text(json.dumps(result, indent=1))
     print(json.dumps(result))
@@ -563,12 +503,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", type=pathlib.Path, default=REPO / "build" / "release" / "phosphor")
     parser.add_argument("--out", type=pathlib.Path, required=True)
-    parser.add_argument("--gpu-lock", default="/tmp/phosphor-gpu-verification.lock")
     parser.add_argument("--timeout", type=float, default=900.0)
     parser.add_argument("--harvest", type=pathlib.Path, default=None, help="write pipeline harvests (--harvest-pipelines) of every capture command here instead of capturing")
-    parser.add_argument("--no-lock", action="store_true", help="do not take the GPU lock (run under tools of the caller that holds it)")
-    parser.add_argument("--only", choices=("all", "btdf", "stack", "edge", "cache"), default="all")
-    parser.add_argument("--before-binary", type=pathlib.Path, default=None, help="the pre-fix binary for the fail-before captures")
+    parser.add_argument("--only", choices=("all", "btdf", "stack", "edge"), default="all")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--run", action="store_true")
     mode.add_argument("--evaluate", action="store_true")
@@ -579,7 +516,7 @@ def main(argv=None):
         return run(args, args.only)
     except Exception as error:
         print(f"{type(error).__name__}: {error}")
-        return 4 if type(error).__name__ == "GpuBusy" else 5
+        return 4 if isinstance(error, gpu_lock.GpuBusy) else 5
 
 
 if __name__ == "__main__":

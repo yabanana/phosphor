@@ -48,8 +48,8 @@ fragment float4 reflection_probe_capture_fs(ProbeVertexOut in [[stage_in]],bool 
     LayerSurface layered;const bool stack=layerStackSurface<DITextureHandle,LayerGradSamples>(materials[in.material],p.materialExtensions,materials,textures,in.uv,dx,dy,layered);
     const float3 nShade=n;const float3 tShade=t;
     if(m.normalTex!=INVALID_TEXTURE_INDEX&&dot(t,t)>1e-8f){t=normalize(t);float3 tn=float3(probeSlotSample(textures,m.normalTex,p.materialExtensions,m,TT_SLOT_NORMAL,in.uv,dx,dy).rgb)*2-1;tn.xy*=m.normalScale;
-        if(m.flags&MATERIAL_FLAG_TEXTURE_TRANSFORM){float3 tt=t,bb=cross(n,t)*in.handed;texXfFrameOn(texXfForOn(p.materialExtensions,m.flags,m.textureTransformIndex),TT_SLOT_NORMAL,tt,bb);n=normalize(tt*tn.x+bb*tn.y+n*tn.z);}
-        else n=normalize(t*tn.x+cross(n,t)*in.handed*tn.y+n*tn.z);}
+        tn=texXfRotateOn(texXfForOn(p.materialExtensions,m.flags,m.textureTransformIndex),TT_SLOT_NORMAL,tn);
+        n=normalize(t*tn.x+cross(n,t)*in.handed*tn.y+n*tn.z);}
     if(stack){if(dot(tShade,tShade)>1e-8f){const float3 tu=normalize(tShade);n=normalize(tu*layered.tn.x+cross(nShade,tu)*in.handed*layered.tn.y+nShade*layered.tn.z);}else n=nShade;}
     const half4 mr=m.metallicRoughnessTex==INVALID_TEXTURE_INDEX?half4(1):probeSlotSample(textures,m.metallicRoughnessTex,p.materialExtensions,m,TT_SLOT_METAL_ROUGH,in.uv,dx,dy);
     GPUDISurface s{};float3 base=float3(m.baseColor[0],m.baseColor[1],m.baseColor[2])*float3(baseTex.rgb);if(stack)base=layered.baseColor;const float3 v=normalize(reflectionConstantVec(p.capturePosition)-in.world);
@@ -101,8 +101,8 @@ fragment float4 reflection_probe_capture_fs_vc(ProbeVertexOutVC in [[stage_in]],
     LayerSurface layered;const bool stack=layerStackSurface<DITextureHandle,LayerGradSamples>(materials[in.material],p.materialExtensions,materials,textures,in.uv,dx,dy,layered);
     const float3 nShade=n;const float3 tShade=t;
     if(m.normalTex!=INVALID_TEXTURE_INDEX&&dot(t,t)>1e-8f){t=normalize(t);float3 tn=float3(probeSlotSample(textures,m.normalTex,p.materialExtensions,m,TT_SLOT_NORMAL,in.uv,dx,dy).rgb)*2-1;tn.xy*=m.normalScale;
-        if(m.flags&MATERIAL_FLAG_TEXTURE_TRANSFORM){float3 tt=t,bb=cross(n,t)*in.handed;texXfFrameOn(texXfForOn(p.materialExtensions,m.flags,m.textureTransformIndex),TT_SLOT_NORMAL,tt,bb);n=normalize(tt*tn.x+bb*tn.y+n*tn.z);}
-        else n=normalize(t*tn.x+cross(n,t)*in.handed*tn.y+n*tn.z);}
+        tn=texXfRotateOn(texXfForOn(p.materialExtensions,m.flags,m.textureTransformIndex),TT_SLOT_NORMAL,tn);
+        n=normalize(t*tn.x+cross(n,t)*in.handed*tn.y+n*tn.z);}
     if(stack){if(dot(tShade,tShade)>1e-8f){const float3 tu=normalize(tShade);n=normalize(tu*layered.tn.x+cross(nShade,tu)*in.handed*layered.tn.y+nShade*layered.tn.z);}else n=nShade;}
     const half4 mr=m.metallicRoughnessTex==INVALID_TEXTURE_INDEX?half4(1):probeSlotSample(textures,m.metallicRoughnessTex,p.materialExtensions,m,TT_SLOT_METAL_ROUGH,in.uv,dx,dy);
     GPUDISurface s{};float3 base=float3(m.baseColor[0],m.baseColor[1],m.baseColor[2])*float3(baseTex.rgb)*in.color.rgb;if(stack)base=layered.baseColor;const float3 v=normalize(reflectionConstantVec(p.capturePosition)-in.world);
@@ -149,9 +149,6 @@ kernel void reflection_probe_prefilter(constant GPUProbeFilterParams& p [[buffer
     filtered.write(float4(valid?value:float3(0),valid?alpha:-1.0f),pixel.xy,6*p.cubeIndex+pixel.z);
 }
 #endif // !PHOSPHOR_REFL_LOBE && !PHOSPHOR_REFL_MS
-#ifdef PHOSPHOR_REFL_LOBE
-constant constexpr uint kProbeSpecularMs=1u<<15; // F15 closure round 4: --specular-ms under probe reflections (set by reflection_passes.cpp)
-#endif
 // Deterministic prefiltered-probe fallback uses split-sum receiver BRDF. It is
 // a separate mode, not a prefilter applied AGAIN to an already GGX sampled ray.
 kernel void REFL_KERNEL(reflection_probe_only)(constant GPUReflectionParams& p [[buffer(0)]],const device GPUDISurface* surfaces [[buffer(1)]],
@@ -191,7 +188,7 @@ kernel void REFL_KERNEL(reflection_probe_only)(constant GPUReflectionParams& p [
             if(lobe.coat){const float3 nc=lobe.coatNormal,rc=reflect(-v,nc);const float fc=bsdfCoatFresnel(abs(dot(nc,v)));
                 const float dac=lobe.coatRoughness*lobe.coatRoughness,dkc=(1-dac)*(sqrt(1-dac)+dac);uint coatPath;
                 const float3 Lc=reflectionProbeRadiance(diVec(s.position),normalize(mix(nc,rc,dkc)),lobe.coatRoughness,true,p,probes,atlas,coatPath);
-                fitWeight*=1.0f-lobe.coatFactor*fc;
+                fitWeight*=bsdfAboveBase(lobe.coatFactor,nc,v,1.0f);
                 coatResult=Lc*(lobe.coatFactor*fc*bsdfCoatEnvAlbedo(lobe.coatRoughness,max(dot(nc,v),1e-4f),phosphor::DfgTable));}}
 #else
         const float3 fitWeight=bsdfEnvSpecular(f0,s.roughness,nv,phosphor::DfgTable);
@@ -200,7 +197,7 @@ const bool finiteFit=all(isfinite(fitWeight));
         result=L*fitWeight;
 #ifdef PHOSPHOR_REFL_MS
         // F15 closure round 4b (ADR-0007, base scenes): the multiple-scattering term F_ms L lit by the PROBE radiance at N (roughest level), as the lobe kernel does;
-        // the "_ms" composite skips its environment-lit copy under REFLECT_COMPOSE_SHEEN_FROM_PROBE.  This variant exists only with --specular-ms on (the base
+        // the "_ms" composite skips its environment-lit copy under REFLECT_COMPOSE_PROBES.  This variant exists only with --specular-ms on (the base
         // kernel stays byte for byte), so the term is unconditional here.  GI on: the composite's GI irradiance stands for L(N) (REFLECTION_ENABLE_GI).
         if(!(p.flags&REFLECTION_ENABLE_GI)&&dot(n,v)>0.0f){
             const BsdfMs ms=bsdfMsPrepare(bsdfBaseF0(diVec(s.albedo),saturate(s.metallic)),1.0f,s.roughness,max(dot(n,v),1e-4f),phosphor::MsLogLossAvgTable,phosphor::MsLogLostTable);
@@ -213,17 +210,17 @@ const bool finiteFit=all(isfinite(fitWeight));
         // coat attenuation, where the composite does not own it (GI on: the GI irradiance / pi stands for L(N) there).
         if(!(p.flags&REFLECTION_ENABLE_GI)){const auto sheenLobe=REFL_LOBE(p.flags,REFLECTION_LOBE_GUIDE_VALID,tid,s);
             if(sheenLobe.sheen){uint sheenPath;float sheenCoatAtt=1.0f;
-                if(sheenLobe.coat)sheenCoatAtt=1.0f-sheenLobe.coatFactor*bsdfCoatFresnel(abs(dot(sheenLobe.coatNormal,v)));
+                if(sheenLobe.coat)sheenCoatAtt=bsdfAboveBase(sheenLobe.coatFactor,sheenLobe.coatNormal,v,1.0f);
                 result+=reflectionProbeRadiance(diVec(s.position),n,1.0f,true,p,probes,atlas,sheenPath)*sheenLobe.sheenColor*(sheenLobe.sheenAlbedo*sheenCoatAtt);}}
         // F15 closure round 4 (ADR-0007): the multiple-scattering term F_ms L, lit like the sheen by the PROBE radiance at N (roughest level); the composite skips
-        // its environment-lit copy under REFLECT_COMPOSE_SHEEN_FROM_PROBE.  The term is the composite's (same lobe, sheen scale, coat attenuation, coat lobe).
-        if((p.flags&kProbeSpecularMs)&&!(p.flags&REFLECTION_ENABLE_GI)&&dot(n,v)>0.0f){const auto msLobe=REFL_LOBE(p.flags,REFLECTION_LOBE_GUIDE_VALID,tid,s);
+        // its environment-lit copy under REFLECT_COMPOSE_PROBES.  The term is the composite's (same lobe, sheen scale, coat attenuation, coat lobe).
+        if((p.flags&REFLECTION_PROBE_SPECULAR_MS)&&!(p.flags&REFLECTION_ENABLE_GI)&&dot(n,v)>0.0f){const auto msLobe=REFL_LOBE(p.flags,REFLECTION_LOBE_GUIDE_VALID,tid,s);
             if(!msLobe.aniso){const float msNV=max(dot(n,v),1e-4f);const float3 msAlbedo=diVec(s.albedo);const float msMetal=saturate(s.metallic);
                 const BsdfMs ms=bsdfMsPrepare(msLobe.extended?mix(msLobe.spec.f0,msAlbedo,msMetal):bsdfBaseF0(msAlbedo,msMetal),msLobe.extended?mix(msLobe.spec.f90,1.0f,msMetal):1.0f,
                     msLobe.envRoughness,msNV,phosphor::MsLogLossAvgTable,phosphor::MsLogLostTable);
                 float3 w=bsdfMsEnv(ms);float msCoatAtt=1.0f;
                 if(msLobe.sheen)w*=msLobe.sheenScale;
-                if(msLobe.coat){msCoatAtt=1.0f-msLobe.coatFactor*bsdfCoatFresnel(abs(dot(msLobe.coatNormal,v)));
+                if(msLobe.coat){msCoatAtt=bsdfAboveBase(msLobe.coatFactor,msLobe.coatNormal,v,1.0f);
                     w=w*msCoatAtt+msLobe.coatFactor*bsdfMsEnv(bsdfMsPrepare(float3(0.04f),1.0f,msLobe.coatRoughness,max(dot(msLobe.coatNormal,v),1e-4f),phosphor::MsLogLossAvgTable,phosphor::MsLogLostTable));}
                 if(any(w>0)){uint msPath;result+=reflectionProbeRadiance(diVec(s.position),n,1.0f,true,p,probes,atlas,msPath)*w;}}}
         // F15.1 (ticket 13): the declared transmitted term of a transmissive pixel (probes/environment along the refracted direction).

@@ -12,9 +12,9 @@ namespace phosphor {
 // shared by `framesInFlight` frames.
 //
 // Each frame bump-allocates after the previous frame's data; nothing is freed
-// individually.  When frame n begins, the frame that used the same slot
-// (n - framesInFlight) has finished on the GPU -- the caller guarantees this,
-// as MetalContext::beginFrame() does -- so its bytes become reusable.
+// individually.  When a frame begins, the one `framesInFlight` frames before it
+// has finished on the GPU -- the caller guarantees this, as
+// MetalContext::beginFrame() does -- so its bytes become reusable.
 // Allocations never straddle the end of the ring.  Offsets only; the owner
 // maps them onto a buffer.
 // ---------------------------------------------------------------------------
@@ -29,17 +29,20 @@ public:
         u32 overflows      = 0; // allocations that did not fit
     };
 
+    /// `framesInFlight` is at least 1.
     LinearRing(u64 capacity, u32 framesInFlight);
 
-    /// Start frame `frameIndex` (consecutive, starting at 0): recycles the
-    /// bytes of frame `frameIndex - framesInFlight`.
-    void beginFrame(u64 frameIndex);
+    /// Start the next frame: recycles the bytes of the frame
+    /// `framesInFlight` frames before it.  Close it with endFrame() before
+    /// starting another one.
+    void beginFrame();
 
     /// Offset of `size` bytes aligned to `alignment` (a power of two), or
     /// nullopt if the ring cannot hold it without overwriting frames in flight.
     [[nodiscard]] std::optional<u64> allocate(u64 size, u64 alignment);
 
     /// Close the current frame; its bytes stay reserved until recycled.
+    /// Bytes allocated before the next beginFrame() belong to that next frame.
     void endFrame();
 
     /// Drop everything (only when no frame is in flight on the GPU).
@@ -53,14 +56,10 @@ public:
 
 private:
     u64 capacity_ = 0;
-    u32 framesInFlight_ = 0;
     // Monotonic byte positions: physical offset = position % capacity.
     u64 head_ = 0;
-    u64 tail_ = 0;
-    u64 frameStart_ = 0;
-    std::vector<u64> frameEnds_; // head at endFrame(), per slot
-    std::vector<bool> slotUsed_;
-    u64 currentFrame_ = 0;
+    // Head at endFrame(), newest first: [0] is the current frame, back() the last one known to be finished.
+    std::vector<u64> ends_;
     u64 peakFrameBytes_ = 0;
     u32 overflows_ = 0;
 };

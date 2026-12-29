@@ -42,6 +42,8 @@ struct GlassObject {
     float     iridescenceThickness = 400.0f;
     float     diffuseTransmission = 0.0f;
     glm::vec3 diffuseTransmissionColor{1.0f};
+    float     clearcoat = 0.0f; // KHR_materials_clearcoat factor, smooth coat (0 = no block)
+    float     sheen = 0.0f;     // KHR_materials_sheen grey colour, roughness 0.5 (0 = no block)
 };
 
 struct TransmissionScenarioSpec {
@@ -71,7 +73,6 @@ public:
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
     void update(float dt, ECS& ecs) override;
-    void teardown(ECS&, GpuScene&) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-transmission-validation-v1"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;

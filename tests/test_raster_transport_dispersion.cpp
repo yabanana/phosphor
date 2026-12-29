@@ -2,9 +2,9 @@
 // sampled with one pyramid tap per colour channel.
 // M1 the per-channel index of refraction (src/renderer/raster_transport_math.h), D1 the description field, validate() and the file key,
 // D2 the glTF loader (parsed into the volume block, accepted when required), D3 the record word (word 17 of GPUMaterialExt1, offset
-// 68), D4 the support report's encoding and its transport, P1-P4 the source scans of the per-channel index of refraction, of
-// shaders/raster_transport.h (the record read and the three-tap sample), of shaders/transparency_shading.h (the parameter, the helper,
-// the run-time test and the arm) and of the four lit Transparency modules (every body passes its material's dispersion).
+// 68), D4 the support report's encoding and its transport, P1-P3 the source scans of the per-channel index of refraction, of
+// shaders/raster_transport.h (the record read and the three-tap sample) and of shaders/transparency_shading.h (the parameter, the
+// helper, the run-time test and the arm).
 // Every expected value is typed from the ticket, KHR_materials_dispersion or brief 29 (.scratch/f16/briefs/29.md); none is produced by
 // the code under test.  No GPU.
 #include <doctest/doctest.h>
@@ -164,23 +164,6 @@ tinygltf::Model loadModel(const std::string& json) {
     return model;
 }
 
-// --- the includers of shaders/transparency_shading.h (27's text, tests/test_raster_transport_volume.cpp) ------------------------------
-using CodeList = std::vector<std::pair<std::string, std::string>>;
-
-// (file name, raw text) of every shaders/*.metal file that includes shaders/transparency_shading.h, sorted by name.
-CodeList litIncluders() {
-    CodeList files;
-    const std::filesystem::path root = std::filesystem::path(PHOSPHOR_SOURCE_DIR "/shaders");
-    for (const auto& entry : std::filesystem::directory_iterator(root)) {
-        if (!entry.is_regular_file() || entry.path().extension() != ".metal") continue;
-        std::string text = readFile(entry.path());
-        if (text.find("#include \"transparency_shading.h\"") == std::string::npos) continue;
-        files.emplace_back(entry.path().filename().string(), std::move(text));
-    }
-    std::sort(files.begin(), files.end());
-    return files;
-}
-
 // --- file-local helpers ---------------------------------------------------------------------------------------------------------------
 // One glTF material (JSON text) parsed with the identity texture resolver of tests/test_gltf_materials.cpp.
 GltfMaterialParse parseOne(const std::string& materialJson) {
@@ -253,7 +236,6 @@ const char* const DISPERSIVE =
     "constbooldispersive=(thick||liquid)&&dispersion>0.0f;constfloat3dispersiveThickness=dispersive&&liquid?float3(rasterTransportLiquidThickness(fragmentDepth,liquidDepth,worldPos,vertexNormal,value.normal,rasterTransportDispersionIor(value.lobes.ior,dispersion,0u),view),liquidPath,rasterTransportLiquidThickness(fragmentDepth,liquidDepth,worldPos,vertexNormal,value.normal,rasterTransportDispersionIor(value.lobes.ior,dispersion,2u),view)):float3(value.lobes.volumeThickness);";
 const char* const ARM =
     "constfloat3bgR=levels==0u?float3(0.0f):dispersive?transparencyDispersiveBackground(pyramid,opaqueDepth,worldPos,value.normal,value.lobes.ior,dispersion,dispersiveThickness,value.roughness,view,pixel,width,height,levels,fragmentDepth,fallback):";
-const char* const CALL_NEEDLE = ",fogOn,fogLT,rasterTransportDispersion(frame,materials[in.materialIndex]),";
 
 } // namespace
 
@@ -339,8 +321,6 @@ TEST_CASE("F16 29 D2: the glTF loader parses KHR_materials_dispersion into the v
     CHECK_FALSE(bare.description.volume.has_value());
     CHECK(anyWarning(bare, "KHR_materials_dispersion requires KHR_materials_volume"));
 
-    CHECK(isSupportedGltfExtension("KHR_materials_dispersion"));
-    CHECK(isExtensionRendered("KHR_materials_dispersion", currentSupportTable()));
     const tinygltf::Model required = loadModel(
         R"({"asset":{"version":"2.0"},"extensionsUsed":["KHR_materials_dispersion"],"extensionsRequired":["KHR_materials_dispersion"]})");
     CHECK(unsupportedRequiredExtensions(required).empty());
@@ -348,7 +328,6 @@ TEST_CASE("F16 29 D2: the glTF loader parses KHR_materials_dispersion into the v
     // Control (the answer comes from 03's entry): a table that does not render dispersion refuses the required asset.
     MaterialSupportTable table = currentSupportTable();
     table.dispersion.level     = SupportLevel::Unsupported;
-    CHECK_FALSE(isExtensionRendered("KHR_materials_dispersion", table));
     const std::vector<RequiredExtensionProblem> problems = unsupportedRequiredExtensions(required, table);
     REQUIRE(problems.size() == 1u);
     CHECK(problems[0].name == "KHR_materials_dispersion");
@@ -473,39 +452,6 @@ TEST_CASE("F16 29 P3: transparencyRowAt takes the dispersion and tests it at run
     // Canaries: dispersion 0 sent down the three-tap path (the identity lost); the fallback radiance of the green channel dropped.
     CHECK_FALSE(holds(damage(code, "&&dispersion>0.0f;", "&&dispersion>=0.0f;")));
     CHECK_FALSE(holds(damage(code, "transparencyFallbackRadiance(worldPos,normal,greenIor,view,fallback)", "fallback.environment")));
-}
-
-TEST_CASE("F16 29 P4: every lit body passes its material's dispersion right after the fog") {
-    const CodeList raw = litIncluders();
-    REQUIRE(raw.size() >= 4u);
-    CodeList files;
-    files.reserve(raw.size());
-    for (const std::pair<std::string, std::string>& file : raw) files.emplace_back(file.first, noWs(stripNonCode(file.second)));
-
-    // Per file the fragment entries and the row calls agree; at least six entries in all.
-    const auto holds = [](const CodeList& list) {
-        size_t entries = 0;
-        for (const std::pair<std::string, std::string>& file : list) {
-            const size_t heads = countOf(file.second, "fragmentOitOuttransparency_lit");
-            if (heads != countOf(file.second, CALL_NEEDLE)) return false;
-            entries += heads;
-        }
-        return entries >= 6u;
-    };
-    CHECK(holds(files));
-
-    // Canary: the CSM module holds the call twice; one argument removed breaks the equality.
-    const std::string argument = "rasterTransportDispersion(frame,materials[in.materialIndex]),";
-    CodeList          damaged  = files;
-    bool              found    = false;
-    for (std::pair<std::string, std::string>& file : damaged) {
-        if (file.first != "transparency_lit_csm.metal") continue;
-        REQUIRE(countOf(file.second, argument) >= 1u);
-        file.second = replaceOnce(file.second, argument, "");
-        found       = true;
-    }
-    REQUIRE(found);
-    CHECK_FALSE(holds(damaged));
 }
 
 // ===== F16 29b: one predicate for the packed record word and the support report (the 29 merge review's finding 2) ==================

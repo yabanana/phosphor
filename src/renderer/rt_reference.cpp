@@ -54,7 +54,7 @@ bool slab(const Bounds& b, const Ray& r, double limit) {
     return true;
 }
 
-// Woop/Benthin/Wald's sheared watertight test, as validated by F9-S0.
+// Woop/Benthin/Wald's sheared watertight test.
 // No direction normalization: inverse-transforming a ray preserves world t.
 double triangle(const Ray& r, V3 a, V3 b, V3 c, double& u, double& v) {
     int kz = 0;
@@ -79,7 +79,7 @@ double triangle(const Ray& r, V3 a, V3 b, V3 c, double& u, double& v) {
 }
 
 // A named edge triangle may be the alternate float-hardware tie winner.
-// Keep nearest distance strict, but allow its barycentrics the S0 tolerance.
+// Keep nearest distance strict, but let its barycentrics miss the triangle by eps.
 double looseTriangle(const Ray& r, V3 a, V3 b, V3 c, double eps, double& u, double& v) {
     const V3 e1 = b - a, e2 = c - a, p = glm::cross(r.d, e2);
     const double det = glm::dot(e1, p);
@@ -207,8 +207,8 @@ struct RtReference::Impl {
     // produce it: transformed vertices (affine terms, with cancellation), ray
     // origin and t*d. gamma(8) covers the affine transform (3 products, 3 sums)
     // and the edge function's product/difference; it is a test budget, not a
-    // published bound on Metal's traversal. Capped by the S0 distance
-    // tolerance in world units, like the reconstruction bound in check().
+    // published bound on Metal's traversal. Capped by tTolerance in world
+    // units, like the reconstruction bound in check().
     bool nearOwnEdge(const Ray& ray, const RtReferenceHit& hit, double tTolerance) const {
         const auto& i = instances[hit.slot];
         if (hit.mesh >= meshes.size() || hit.primitive >= meshes[hit.mesh].triangles.size()) return false;
@@ -273,8 +273,6 @@ GPURtHit RtReferenceHit::gpu() const {
 }
 RtReference::RtReference() : impl_(std::make_unique<Impl>()) {}
 RtReference::~RtReference() = default;
-RtReference::RtReference(RtReference&&) noexcept = default;
-RtReference& RtReference::operator=(RtReference&&) noexcept = default;
 
 void RtReference::setGeometry(std::span<const GPUVertex> vertices, std::span<const u32> indices,
                               std::span<const GPURtMesh> meshes) {
@@ -314,9 +312,7 @@ void RtReference::setMaterials(std::span<const GPUMaterial> materials) {
     impl_->materials.assign(materials.begin(), materials.end());
 }
 
-void RtReference::setInstances(std::span<const GPUInstance> instances, std::span<const u32> masks) {
-    if (!masks.empty() && masks.size() != instances.size())
-        throw std::invalid_argument("RT reference mask count differs from instance count");
+void RtReference::setInstances(std::span<const GPUInstance> instances) {
     impl_->instances.clear();
     impl_->instances.resize(instances.size());
     impl_->topSlots.clear();
@@ -329,8 +325,8 @@ void RtReference::setInstances(std::span<const GPUInstance> instances, std::span
             dst.gpu.materialIndex >= impl_->materials.size()) continue;
         const auto& mesh = impl_->meshes[dst.gpu.meshIndex];
         if (mesh.triangles.empty()) continue;
-        dst.mask = masks.empty() ? ((dst.gpu.flags & 1u ? RT_MASK_PRIMARY | RT_MASK_INDIRECT : 0u) |
-                                   (dst.gpu.flags & 2u ? RT_MASK_SHADOW : 0u)) : masks[slot];
+        dst.mask = (dst.gpu.flags & INSTANCE_FLAG_VISIBLE ? RT_MASK_PRIMARY | RT_MASK_INDIRECT : 0u) |
+                   (dst.gpu.flags & INSTANCE_FLAG_CASTS_SHADOWS ? RT_MASK_SHADOW : 0u);
         if (!dst.mask) continue;
         dst.world = glm::dmat4(glm::make_mat4(dst.gpu.modelMatrix));
         bool validMatrix = true;
@@ -414,8 +410,7 @@ RtHitCheck RtReference::checkWith(const GPURtRay& gpuRay, const GPURtHit& gpu, c
     if (!impl_->acceptFace(gpuRay, named) || (accept && !accept(gpuRay, named)))
         return fail("named triangle rejected by face/alpha rule");
     if (bool(gpu.frontFacing) != named.frontFacing) return fail("front-facing mismatch");
-    // Keep S0's nearest-distance and named-triangle tests above unchanged.
-    // baryTolerance remains a dimensionless CONTAINMENT epsilon, not a bound
+    // baryTolerance is a dimensionless CONTAINMENT epsilon, not a bound
     // on |CPU bary - GPU bary|: that difference is ill-conditioned for grazing
     // rays and small/skinny triangles. Validate the reported interpolation by
     // its geometric backward error in world units instead.
@@ -458,7 +453,7 @@ RtHitCheck RtReference::checkWith(const GPURtRay& gpuRay, const GPURtHit& gpu, c
                          glm::abs(ray.o) + glm::abs(double(gpu.t)*ray.d);
     const double fp32Bound = gamma16*glm::length(magnitude);
     // Large coordinates never grant an arbitrarily large geometric allowance:
-    // cap by the unchanged S0 distance tolerance, converted to WORLD units.
+    // cap by tTolerance, converted to WORLD units.
     const double worldCap = tTolerance*std::max(1.0, std::abs(t))*directionLength;
     const double spatialBound = std::min(fp32Bound, worldCap);
     if (!weightsInDomain || !std::isfinite(spatialResidual) || !(spatialResidual <= spatialBound)) {
@@ -497,6 +492,10 @@ RtHitCheck RtReference::checkWith(const GPURtRay& gpuRay, const GPURtHit& gpu, c
     return result;
 }
 
+std::array<const GPUVertex*, 3> RtReference::hitVertices(const RtReferenceHit& hit) const {
+    const auto& v = impl_->meshes.at(hit.mesh).triangles.at(hit.primitive).vertices;
+    return {&impl_->vertices[v[0]], &impl_->vertices[v[1]], &impl_->vertices[v[2]]};
+}
 size_t RtReference::meshCount() const { return impl_->meshes.size(); }
 size_t RtReference::instanceCount() const { return impl_->instances.size(); }
 size_t RtReference::triangleCount() const { return impl_->triangleCount; }

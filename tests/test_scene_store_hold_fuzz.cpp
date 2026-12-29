@@ -21,13 +21,13 @@
 // that changes the feature union", reports/R7.md), was reported and not failed; it is a failure now.  The line still prints how many
 // failing syncs were of that class (known-open-union-change, 0 when green).
 // F16.46 (WP UNION) review round 1: the owners' cover.  The union-keyed owners draw every frame (opaque materials too) and both halves
-// carry their term in the engine (Engine::f16UnionCover), so a sync whose union gains bits from held deltas alone -- every sync whose
+// carry their term in the engine (Engine::unionOwnersCover), so a sync whose union gains bits from held deltas alone -- every sync whose
 // operations cannot move the union by themselves (destroys, moves between library materials, mesh and mirror changes, visibility
 // changes and spawns without an own material, a rebuild by a mesh or a plain library material added or a double-sided flip; quiet syncs included)
 // -- does so only under a half that is open for the new union (or every union); a move that only removes bits is served by the owners'
 // last final superset (ownersCover).  The generator reaches the two review findings: the
 // last user of a held material destroyed or moved while held, and a rebuild while a held delta waits; a half may cover the current union
-// (the engine's routed half while the owners are not ready: litTarget false).
+// (the engine's routed half while the owners are not ready).
 // F16.46 (WP UNION) review round 2: both directions, attributed by operation class.  Every operation is classified from the record it
 // changes -- the gated store's applied record before the sync against the reference store's (desired) record after it: a HELD KIND
 // (a BLEND add, a routed form added, a new own or library record that is blended or routed, with pipeline bits) or UNHELD (R8: a
@@ -41,7 +41,7 @@
 // union-moving operation fails its sequence), with each failure's round 2 class (the HOLD-FUZZ-SPLIT line).
 // Negative control: the same invariants catch --debug-transparency-corrupt held-unroute (the state before review N1).
 // F16.46 (WP UNION) review round 3: the reviewer's attribution probes are permanent -- (KEPT) a move of an entity whose kept placement is
-// held is held-kind (applyRouteHold's heldFree), (MIXED) in an unheld sync the bits no unheld operation touched move only under a masked
+// held is held-kind (hold::placement), (MIXED) in an unheld sync the bits no unheld operation touched move only under a masked
 // cover (the HOLD-FUZZ mixed line) --, and a second test runs the engine without the Transparency module (routing off, both halves closed
 // for the whole run, setBlendNeverArrives): after every sync nothing is held and every record is the reference's without BLEND
 // (PHOSPHOR_HOLD_FUZZ_NEVER_SEQUENCES; its negative control is the store without the setting).
@@ -187,7 +187,7 @@ struct Fuzz {
     void addMesh(u32 kind) {
         const MeshData m = kind % 2 == 0 ? ProceduralMeshes::generateCube(0.5f + 0.1f * static_cast<float>(meshes.size()))
                                          : ProceduralMeshes::generateOctahedron(0.5f);
-        meshes.push_back(scene->uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices));
+        meshes.push_back(scene->uploadMesh(m));
     }
     void addLibrary(bool plain = false) { // plain: an opaque featureless material (its rebuild cannot move the union by itself)
         GPUMaterial placeholder{};
@@ -199,11 +199,10 @@ struct Fuzz {
 
     EntityID spawn() {
         const EntityID e = ecs.createEntity();
-        TransformComponent xf{};
-        xf.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f);
-        if (rng.coin(0.2)) xf.scale.x = -1.0f;
-        xf.updateMatrix();
-        ecs.addComponent(e, TransformComponent(xf));
+        Trs pose;
+        pose.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f);
+        if (rng.coin(0.2)) pose.scale.x = -1.0f;
+        ecs.addComponent(e, TransformComponent{.local = pose.matrix()});
         MeshInstanceComponent mi{};
         mi.meshHandle    = meshes[rng.below(static_cast<u32>(meshes.size()))];
         mi.materialIndex = rng.below(static_cast<u32>(scene->materials().size()));
@@ -276,7 +275,7 @@ struct Fuzz {
             if (live.empty()) return;
             const EntityID e = pick();
             if (ecs.hasComponent<MaterialComponent>(e)) {
-                ecs.getArray<MaterialComponent>().remove(e);
+                ecs.removeComponent<MaterialComponent>(e);
                 unionOp = true;
             }
             ecs.getComponent<MeshInstanceComponent>(e).materialIndex = rng.below(libSize);
@@ -301,8 +300,7 @@ struct Fuzz {
             if (live.empty()) return;
             const EntityID e = pick();
             TransformComponent& xf = ecs.getComponent<TransformComponent>(e);
-            xf.scale.x = -xf.scale.x;
-            xf.updateMatrix();
+            xf.local[0] = -xf.local[0]; // mirrors along the local x axis
             note("entity " + std::to_string(e) + " mirrored");
         } else if (w < 760) { // visibility
             if (live.empty()) return;
@@ -466,7 +464,7 @@ struct Fuzz {
                 }
                 const Rec in = desiredOwn(op.target);
                 // F16.46 (WP UNION) review round 3 (F, the reviewer's KEPT probe): the kept own slot of an already held placement, its
-                // entity alive, visible and without an own material: the store holds that free (applyRouteHold's heldFree) -- held-kind,
+                // entity alive, visible and without an own material: the store holds that free (hold::placement) -- held-kind,
                 // not unheld, so its union move must be covered.
                 bool keptFree = false;
                 if (cur.present && !in.present && inc == ecs.incarnation(op.target)) {
@@ -1035,8 +1033,8 @@ TEST_CASE("F16.46 (WP UNION) review 2: the first seed of each store class the bo
                          // The 100k soak on the first round-2 store (12 of 100000 sequences, all shrinks): a held placement drawn with its
                          // own slot whose target stopped being routed freed the slot when re-decided (35672: a library edit; 51420: at a
                          // rebuild, the kept path), its bits leaving the union under closed halves.
-                         Seed{35672u, "a held placement on its own slot, its target unrouted by a library edit (heldFree)"},
-                         Seed{3772u, "a held placement on its own slot, its target unrouted by a library edit (heldFree)"},
+                         Seed{35672u, "a held placement on its own slot, its target unrouted by a library edit"},
+                         Seed{3772u, "a held placement on its own slot, its target unrouted by a library edit"},
                          Seed{51420u, "a kept own slot through a rebuild whose target is no longer routed"},
                          // The 100k soak after those fixes: such a placement, its target's held BLEND add routing it again, landed
                          // routed with the release asking the BLEND half only (releaseHeld: the record it lands on decides).

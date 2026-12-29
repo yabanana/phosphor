@@ -2,59 +2,39 @@
 
 #include "core/types.h"
 
-#include <array>
 #include <string_view>
 
 namespace phosphor {
 
-// ---------------------------------------------------------------------------
-// GPU memory categories, tracked by the backend's single allocation point
-// (GpuMemory) and budgeted per hardware tier (F1.4).
-// ---------------------------------------------------------------------------
-
+/// What a GPU allocation is for. GpuMemory, the only place that allocates, counts the bytes of each category.
 enum class MemoryCategory : u8 {
     Geometry,      // vertex / index / meshlet data
     Textures,      // material textures and texture tables
     Upload,        // CPU-written rings (per-frame data, staging)
-    Transient,     // render-graph transient heap (F2.2)
+    Transient,     // render-graph transient heap
     RenderTargets, // persistent attachments (depth, history buffers)
-    Scene,         // F5 persistent GPU scene: instances, materials, nodes, lists, ICBs
-    RayTracing,    // F9 acceleration structures, scratch and RT scene tables
+    Scene,         // persistent GPU scene: instances, materials, nodes, lists, ICBs
+    RayTracing,    // acceleration structures, scratch and RT scene tables
     Other,         // diagnostics, capture readback, ...
     COUNT
 };
 
 constexpr u32 MEMORY_CATEGORY_COUNT = static_cast<u32>(MemoryCategory::COUNT);
 
-[[nodiscard]] const char* memoryCategoryName(MemoryCategory category);
-
-// Hardware tiers of docs/ROADMAP.md ("Tier hardware").
-enum class HardwareTier : u8 {
-    T0Base,   // M3/M4/M5 base, A18 Pro, iPad M3+
-    T1Pro,    // M3/M4/M5 Pro
-    T2Max,    // M3/M4/M5 Max (and Ultra)
+struct MemoryCategoryInfo {
+    const char* name;          // for people
+    const char* key;           // in the JSON report
+    const char* tracyPool;     // resources, in Tracy
+    float share;               // of the engine budget; the shares sum to 1
 };
+[[nodiscard]] MemoryCategoryInfo memoryCategoryInfo(MemoryCategory category);
 
-struct TierInfo {
-    HardwareTier tier   = HardwareTier::T0Base;
-    bool         neural = false; // T3: Apple10 (M5) Pro/Max/Ultra -- neural features, path tracing
-};
+/// Tier of docs/ROADMAP.md ("Tier hardware") for the Metal device name ("Apple M5 Max") and GPU family. An unknown name is T0, the floor
+/// that must always work. T3 (neural features, path tracing) needs Apple10 on a Pro, Max or Ultra.
+[[nodiscard]] const char* hardwareTierName(std::string_view gpuName, bool apple10);
 
-/// Tier from the Metal device name ("Apple M5 Max") and GPU family.  Unknown
-/// names fall back to T0: the floor must always work.
-[[nodiscard]] TierInfo detectTier(std::string_view gpuName, bool apple10);
-[[nodiscard]] const char* tierName(const TierInfo& tier);
-
-// ---------------------------------------------------------------------------
-// MemoryBudget -- per-category GPU memory limits.
-//
-// Limits are fractions of the device's recommended working set (queried at
-// run time, never assumed), so the same split scales from a 16 GB T0 to a
-// 128 GB M5 Max.  The fractions are project hypotheses (roadmap: budgets are
-// recalibrated with measurements), identical for every tier for now; the
-// tier only sets the default quality presets later (F28).
-// ---------------------------------------------------------------------------
-
+/// GPU memory limits, as fractions of the working set that the device recommends at run time: the same split serves a 16 GB T0 and a
+/// 128 GB M5 Max. The fractions are hypotheses to recalibrate with measurements.
 class MemoryBudget {
 public:
     enum class Level : u8 { Ok, Warning, Over };
@@ -64,18 +44,13 @@ public:
     /// Fraction of a category's limit that triggers a warning.
     static constexpr float WARNING_THRESHOLD = 0.85f;
 
-    MemoryBudget() = default;
-    MemoryBudget(u64 workingSetBytes, TierInfo tier);
+    explicit MemoryBudget(u64 workingSetBytes = 0) : workingSet_(workingSetBytes) {}
 
-    [[nodiscard]] u64 limit(MemoryCategory category) const { return limits_[static_cast<u32>(category)]; }
-    [[nodiscard]] u64 engineLimit() const { return engineLimit_; }
     [[nodiscard]] u64 workingSet() const { return workingSet_; }
-    [[nodiscard]] TierInfo tier() const { return tier_; }
-
+    [[nodiscard]] u64 engineLimit() const;
+    [[nodiscard]] u64 limit(MemoryCategory category) const;
     [[nodiscard]] Level level(MemoryCategory category, u64 bytes) const;
 
-    // Sizes of the backend's memory pools, derived from the budget (so a T0
-    // gets smaller pools than an M5 Max).  Hypotheses like the shares.
     /// Frame upload ring: a quarter of the Upload budget, 16-128 MiB.
     [[nodiscard]] u64 frameUploadRingSize() const;
     /// Staging ring for loading-time copies: a quarter of Upload, 16-256 MiB.
@@ -85,14 +60,8 @@ public:
     /// entries; smaller ones waste less on small machines.
     [[nodiscard]] u64 heapPageSize() const;
 
-    /// Share of the engine budget of each category (sums to 1).
-    [[nodiscard]] static float share(MemoryCategory category);
-
 private:
-    std::array<u64, MEMORY_CATEGORY_COUNT> limits_{};
-    u64      engineLimit_ = 0;
-    u64      workingSet_  = 0;
-    TierInfo tier_{};
+    u64 workingSet_;
 };
 
 } // namespace phosphor

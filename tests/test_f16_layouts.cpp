@@ -43,7 +43,6 @@ TEST_CASE("f16 02: the grown structs have their frozen sizes") {
 #include <fstream>
 #include <map>
 #include <regex>
-#include <span>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -235,8 +234,6 @@ TEST_CASE("f16 02: OitBlendingArray members") {
     CHECK(OIT_EXPLICIT_BYTES == sizeof(OitBlendingArray));
     CHECK(OIT_ACCUMULATION_BYTES == 8);
     CHECK(OIT_SAMPLE_BYTES == 56);
-    CHECK(IMAGEBLOCK_SAMPLE_LIMIT == 64);
-    CHECK(IMAGEBLOCK_TILE_MEMORY_LIMIT == 32768);
 }
 
 TEST_CASE("f16 02: grown structs keep every earlier offset") {
@@ -350,12 +347,12 @@ TEST_CASE("f16 02: corruption constants are distinct and equal ticket 03's table
     CHECK(*std::max_element(rt.begin(), rt.end()) == 4u);
 
     const std::vector<u32> shadow = {SHADOW_CORRUPT_NONE,   SHADOW_CORRUPT_BIAS,  SHADOW_CORRUPT_CASTER,
-                                     SHADOW_CORRUPT_HISTORY, SHADOW_CORRUPT_CACHE, SHADOW_CORRUPT_BLEND_DEPTH};
+                                     SHADOW_CORRUPT_HISTORY, SHADOW_CORRUPT_BLEND_DEPTH};
     CHECK(allDistinct(shadow));
     CHECK(SHADOW_CORRUPT_BLEND_DEPTH == 5u);
     // Negative control: 18b's original proposal (3) collides with SHADOW_CORRUPT_HISTORY.
     CHECK_FALSE(allDistinct({SHADOW_CORRUPT_NONE, SHADOW_CORRUPT_BIAS, SHADOW_CORRUPT_CASTER, SHADOW_CORRUPT_HISTORY,
-                             SHADOW_CORRUPT_CACHE, 3u}));
+                             3u}));
 
     const u32 trans[] = {RT_TRANSMITTANCE_NO_DEDUP, RT_TRANSMITTANCE_INJECT_DUPLICATE, RT_TRANSMITTANCE_BLEND_OPAQUE};
     CHECK(RT_TRANSMITTANCE_BLEND_OPAQUE == (1u << 2));
@@ -369,10 +366,9 @@ TEST_CASE("f16 02: corruption constants are distinct and equal ticket 03's table
                                  TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1, TRANSPARENCY_CORRUPT_ALWAYS_PRESENT, TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,
                                  TRANSPARENCY_CORRUPT_TT_GRADIENT,    TRANSPARENCY_CORRUPT_LAG_NO_RESET,
                                  TRANSPARENCY_CORRUPT_FOOTPRINT_LIT,  // F16.43 decision C
-                                 TRANSPARENCY_CORRUPT_STACK_RASTER,   // F16.43 (G43b review item 1)
-                                 TRANSPARENCY_CORRUPT_NO_FULL_TWINS}; // F16 R7 closing review (host only)
+                                 TRANSPARENCY_CORRUPT_STACK_RASTER};  // F16.43 (G43b review item 1)
     CHECK(allDistinct(tc));
-    for (u32 i = 0; i < tc.size(); ++i) CHECK(tc[i] == i); // 0..19 in the order of ticket 03's parser table
+    for (u32 i = 0; i < tc.size(); ++i) CHECK(tc[i] == i); // 0..18 in the order of ticket 03's parser table
 
     const std::vector<u32> pc = {PARTICLE_CORRUPT_NONE, PARTICLE_CORRUPT_ORDER, PARTICLE_CORRUPT_SEED,
                                  PARTICLE_CORRUPT_DROP, PARTICLE_CORRUPT_SKIP_GROUP, PARTICLE_CORRUPT_RESEED};
@@ -458,91 +454,6 @@ TEST_CASE("f16 02: candidate-kernel slots") {
     std::vector<u32> broken = trans;
     broken[0] = 13;
     CHECK_FALSE(valid(base, broken));
-}
-
-namespace {
-
-struct FitsRow {
-    u32 tileWidth, tileHeight, explicitBytes;
-    std::vector<u32> colours;
-    bool fits;
-};
-
-const std::vector<FitsRow>& fitsRows() {
-    static const std::vector<FitsRow> rows = {
-        {32, 32, 24, {4}, true},       {32, 32, 28, {4}, false},      {32, 16, 56, {4}, true},       {32, 16, 60, {4}, false},
-        {16, 16, 56, {4}, true},       {16, 16, 60, {4}, false},      {32, 16, 48, {8}, true},       {32, 16, 48, {16}, true},
-        {32, 32, 24, {8}, true},       {32, 32, 24, {16}, false},     {16, 16, 56, {8}, true},       {16, 16, 56, {16}, false},
-        {16, 16, 50, {8}, true},       {16, 16, 50, {16}, false},     {32, 32, 24, {1, 1}, true},    {32, 32, 28, {1, 1}, false},
-    };
-    return rows;
-}
-
-// Negative-control predicates (the three ways the predicate can be wrong).
-bool fitsNoRound(const FitsRow& r) {
-    u32 sum = 0;
-    for (const u32 c : r.colours) sum += c;
-    const u32 sample = r.explicitBytes + sum;
-    return sample <= 64u && r.tileWidth * r.tileHeight * sample <= 32768u;
-}
-bool fitsNoTileMemory(const FitsRow& r) {
-    u32 sum = 0;
-    for (const u32 c : r.colours) sum += c;
-    const u32 sample = r.explicitBytes + ((sum + 7u) & ~7u);
-    return sample <= 64u;
-}
-bool fitsAlways(const FitsRow&) { return true; }
-
-} // namespace
-
-TEST_CASE("f16 02: imageblockFits returns the 16 rows of the ticket") {
-    REQUIRE(fitsRows().size() == 16);
-    u32 no = 0;
-    for (const FitsRow& r : fitsRows()) {
-        const std::span<const u32> c(r.colours);
-        CAPTURE(r.tileWidth);
-        CAPTURE(r.tileHeight);
-        CAPTURE(r.explicitBytes);
-        CHECK(imageblockFits(r.tileWidth, r.tileHeight, r.explicitBytes, c) == r.fits);
-        if (!r.fits) ++no;
-    }
-    CHECK(no == 7);
-}
-
-TEST_CASE("f16 02: imageblockSampleBytes rounds the colour sum up to 8") {
-    const u32 r8r8[] = {1, 1};
-    const u32 rgba8[] = {4};
-    const u32 rgba32[] = {16};
-    const u32 none[] = {0};
-    CHECK(imageblockSampleBytes(24, std::span<const u32>(r8r8)) == 32);
-    CHECK(imageblockSampleBytes(56, std::span<const u32>(rgba8)) == 64);
-    CHECK(imageblockSampleBytes(48, std::span<const u32>(rgba32)) == 64);
-    CHECK(imageblockSampleBytes(OIT_EXPLICIT_BYTES, std::span<const u32>(none)) == OIT_EXPLICIT_BYTES);
-    CHECK(imageblockSampleBytes(OIT_EXPLICIT_BYTES, std::span<const u32>()) == OIT_EXPLICIT_BYTES);
-    const u32 accumulation[] = {OIT_ACCUMULATION_BYTES};
-    CHECK(imageblockSampleBytes(OIT_EXPLICIT_BYTES, std::span<const u32>(accumulation)) == OIT_SAMPLE_BYTES);
-    CHECK(imageblockFits(OIT_TILE_WIDTH, OIT_TILE_HEIGHT, OIT_EXPLICIT_BYTES, std::span<const u32>(accumulation)));
-}
-
-TEST_CASE("f16 02: imageblockFits accepts only the measured tiles") {
-    const u32 rgba8[] = {4};
-    CHECK_FALSE(imageblockFits(8, 8, 24, std::span<const u32>(rgba8)));
-    CHECK_FALSE(imageblockFits(16, 32, 24, std::span<const u32>(rgba8)));
-    CHECK_FALSE(imageblockFits(64, 16, 24, std::span<const u32>(rgba8)));
-    CHECK(imageblockFits(16, 16, 24, std::span<const u32>(rgba8)));
-}
-
-TEST_CASE("f16 02: imageblockFits negative controls disagree with the ticket's rows") {
-    const std::vector<FitsRow>& rows = fitsRows();
-    // Without roundUp8: (32x16, 60, [RGBA8]) and (32x32, 28, [R8, R8]) come out wrong.
-    CHECK(fitsNoRound(rows[3]) != rows[3].fits);
-    CHECK(fitsNoRound(rows[15]) != rows[15].fits);
-    // Ignoring the tile memory: (32x32, 24, [RGBA32F]) comes out wrong.
-    CHECK(fitsNoTileMemory(rows[9]) != rows[9].fits);
-    // Always true: every "no" row disagrees.
-    u32 disagree = 0;
-    for (const FitsRow& r : rows) disagree += fitsAlways(r) != r.fits ? 1u : 0u;
-    CHECK(disagree == 7);
 }
 
 namespace {
@@ -815,18 +726,17 @@ TEST_CASE("F16.43: every TRANSPARENCY_PARAM_* flag is a distinct single bit and 
     const std::vector<SourceConstant> flags   = sourceConstants(text, "TRANSPARENCY_PARAM_");
     const std::vector<SourceConstant> corrupt = sourceConstants(text, "TRANSPARENCY_CORRUPT_");
     // The scan reads the compiled definitions (a broken pattern must not pass on an empty list).
-    REQUIRE(flags.size() >= 11u);
+    REQUIRE(flags.size() >= 10u);
     REQUIRE(corrupt.size() >= 20u);
     CHECK(valueOf(flags, "TRANSPARENCY_PARAM_SUN_RT") == TRANSPARENCY_PARAM_SUN_RT);
     CHECK(valueOf(flags, "TRANSPARENCY_PARAM_LAG_RESET") == TRANSPARENCY_PARAM_LAG_RESET);
     CHECK(valueOf(flags, "TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT") == TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT);
     CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_TT_GRADIENT") == TRANSPARENCY_CORRUPT_TT_GRADIENT);
     CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_FOOTPRINT_LIT") == TRANSPARENCY_CORRUPT_FOOTPRINT_LIT);
-    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_NO_FULL_TWINS") == 19u); // F16 R7, after G43b's 17 and 18
-    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_DRAWN_HELD") == 20u);   // F16 R7 residual review 2
-    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_HELD_UNROUTE") == 21u); // F16 R7 residual review N1
-    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_REBUILD_UNROUTE") == 22u); // F16 R7 final review 2
-    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_UNION_UNWAITED") == 23u);  // F16.46 (WP UNION)
+    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_DRAWN_HELD") == 19u);   // F16 R7 residual review 2
+    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_HELD_UNROUTE") == 20u); // F16 R7 residual review N1
+    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_REBUILD_UNROUTE") == 21u); // F16 R7 final review 2
+    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_UNION_UNWAITED") == 22u);  // F16.46 (WP UNION)
     const std::vector<std::string> problems = transparencyConstantProblems(text);
     CHECK_MESSAGE(problems.empty(), joined(problems));
 }
@@ -843,21 +753,15 @@ TEST_CASE("F16.43: the flag and index scan fails on the collisions of the phase/
     CHECK(index[0] == "TRANSPARENCY_CORRUPT_NAIVE_MERGE repeats index 15 of TRANSPARENCY_CORRUPT_TT_GRADIENT");
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = 768;").size() == 1u);  // two bits
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = (1u << 11);").size() == 1u); // not a parsed form
-    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 25;").size() == 1u); // a gap at 24 (23: WP UNION)
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 24;").size() == 1u); // a gap at 23
     // The accepted forms: the next free bit (decimal or shift) and the next index.
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = 1u << 11;").empty());
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = 2048;").empty());
-    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 24;").empty());
-    // F16.46 (WP UNION) took 23 (union-unwaited): a branch that also adds 23 fails.
-    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 23;").size() == 1u);
-    // R7 final review 2 took 22 (rebuild-unroute): a branch that also adds 22 fails.
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 23;").empty());
+    // A branch that also adds a taken index fails: union-unwaited, rebuild-unroute, held-unroute, drawn-held, stack-raster.
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 22;").size() == 1u);
-    // R7 residual review N1 took 21 (held-unroute): a branch that also adds 21 fails.
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 21;").size() == 1u);
-    // R7 residual review 2 took 20 (drawn-held): a branch that also adds 20 fails.
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 20;").size() == 1u);
-    // G43b review item 1 took 18 (stack-raster): an R7-style branch that also adds 18 now fails.
-    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 18;").size() == 1u);
-    // R7 took 19 (no-full-twins) after the G43b merge: a third branch adding 19 fails too.
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 19;").size() == 1u);
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 18;").size() == 1u);
 }

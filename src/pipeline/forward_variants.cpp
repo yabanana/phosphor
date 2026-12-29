@@ -2,11 +2,10 @@
 
 #include "pipeline/forward_variants.generated.h"
 #include "renderer/gpu_types.h"
-#include "renderer/scene_extract.h"
+#include "renderer/render_modes.h"
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -62,33 +61,24 @@ Variant sceneVariant(std::span<const GPULight> lights, bool emissive, u32 debugM
     return v;
 }
 
-Variant sceneVariant(const FrameScene& scene, u32 debugMode) {
-    bool emissive = false;
-    for (const GPUMaterial& m : scene.materials) {
-        if (m.emissive[0] != 0.0f || m.emissive[1] != 0.0f || m.emissive[2] != 0.0f) {
-            emissive = true;
-            break;
-        }
-    }
-    return sceneVariant(scene.lights, emissive, debugMode);
-}
-
-u16 saltConstantIndex() { return gen::kSaltConstantIndex; }
-
-u16 materialFeaturesConstantIndex() { return gen::kMaterialFeaturesConstantIndex; }
-
 namespace {
-std::atomic<bool> g_exactMaterialModule{true};
-std::atomic<bool> g_exactModuleAllScenes{false};
-std::atomic<u32> g_decalDebugBits{0};
+MaterialModule g_materialModule = MaterialModule::Exact;
+u32 g_decalDebugBits = 0;
 }
 
-void setExactMaterialModule(bool exact) { g_exactMaterialModule.store(exact, std::memory_order_relaxed); }
+void setMaterialModule(MaterialModule module) { g_materialModule = module; }
 
-bool exactMaterialModule() { return g_exactMaterialModule.load(std::memory_order_relaxed); }
+void setDecalCorruption(u32 corrupt) {
+    switch (corrupt) {
+    case DECAL_CORRUPT_QUAD_DERIVATIVES: g_decalDebugBits = DECALS_DEBUG_QUAD_DERIVATIVES; break;
+    case DECAL_CORRUPT_NORMAL_LERP:      g_decalDebugBits = DECALS_DEBUG_NORMAL_LERP; break;
+    case DECAL_CORRUPT_EMISSION_GUIDE:   g_decalDebugBits = DECALS_DEBUG_EMISSION_GUIDE; break;
+    default:                             g_decalDebugBits = 0u; break;
+    }
+}
 
-std::string exactModuleKernel(const std::string& name) {
-    if (!exactMaterialModule()) return name;
+static std::string exactModuleKernel(const std::string& name) {
+    if (g_materialModule == MaterialModule::Fast) return name;
     return name == "visibility_resolve" || name == "visibility_lit_resolve" ? "phx_exact::" + name : name;
 }
 
@@ -98,99 +88,79 @@ PipelineDesc inExactModule(const PipelineDesc& desc) {
     return out;
 }
 
-void setExactModuleAllScenes(bool all) { g_exactModuleAllScenes.store(all, std::memory_order_relaxed); }
-
-bool exactModuleAllScenes() { return g_exactModuleAllScenes.load(std::memory_order_relaxed); }
-
-void setDecalDebugBits(u32 bits) { g_decalDebugBits.store(bits, std::memory_order_relaxed); }
-
-u32 decalDebugBits() { return g_decalDebugBits.load(std::memory_order_relaxed); }
-
-PipelineDesc inExactModuleIfAllScenes(const PipelineDesc& desc) { return exactModuleAllScenes() ? inExactModule(desc) : desc; }
+PipelineDesc inExactModuleIfAllScenes(const PipelineDesc& desc) { return g_materialModule == MaterialModule::ExactAll ? inExactModule(desc) : desc; }
 
 PipelineDesc withMaterialFeatures(const PipelineDesc& desc, u32 mask) {
     if (mask == 0) return desc;
     PipelineDesc out = inExactModule(desc);
-    for (u32 i = 0; i < out.constantCount; ++i) {
-        if (out.constants[i].index == gen::kMaterialFeaturesConstantIndex) {
-            out.constants[i].bits = mask;
-            return out;
-        }
-    }
     out.constant(gen::kMaterialFeaturesConstantIndex, ConstantType::UInt, mask);
     return out;
 }
 
-u16 textureTransformConstantIndex() { return gen::kTextureTransformConstantIndex; }
-
 PipelineDesc withTextureTransform(const PipelineDesc& desc) {
     PipelineDesc out = desc;
-    for (u32 i = 0; i < out.constantCount; ++i) {
-        if (out.constants[i].index == gen::kTextureTransformConstantIndex) {
-            out.constants[i].bits = 1u;
-            return out;
-        }
-    }
     out.constant(gen::kTextureTransformConstantIndex, ConstantType::UInt, 1u);
     return out;
 }
 
-u16 vertexColorConstantIndex() { return gen::kVertexColorConstantIndex; }
-
 namespace {
-// The entry points that have a vertex-colour twin (shaders/forward_plain.inc, forward_surface.inc, meshlet.metal): their stage interface carries the
-// colour only in the twin, so no function-constant interface member is needed (metal-tt cannot lower one in a constant-free descriptor).  A twin is only
-// used for a consistent pair: the indexed vertex stages with their fragments, the visibility mesh stage with the alpha tests, or the meshlet forward mesh stage with forward_fs.
+// The entry points that have a vertex-colour twin and the name of the twin (shaders/forward_plain.inc,
+// forward_surface.inc, meshlet.metal, shadows.metal, reflection_probes.metal, transparency_lit_vc.metal): their stage
+// interface carries the colour only in the twin, so no function-constant interface member is needed (metal-tt cannot
+// lower one in a constant-free descriptor).
+struct VertexColorTwin {
+    std::string_view name, twin;
+};
+constexpr VertexColorTwin kVertexColorTwins[] = {
+    {"forward_vs", "forward_vs_vc"},
+    {"forward_fs", "forward_fs_vc"},
+    {"forward_surface_vs", "forward_surface_vs_vc"},
+    {"forward_surface_fs", "forward_surface_fs_vc"},
+    {"forward_surface_lit_fs", "forward_surface_lit_fs_vc"},
+    {"forward_shadow_receiver_fs", "forward_shadow_receiver_fs_vc"},
+    {"forward_shadow_receiver_tt_fs", "forward_shadow_receiver_tt_fs_vc"},
+    {"forward_di_receiver_fs", "forward_di_receiver_fs_vc"},
+    {"forward_di_receiver_guide_fs", "forward_di_receiver_guide_fs_vc"},
+    {"forward_di_receiver_guide_norog_fs", "forward_di_receiver_guide_norog_fs_vc"},
+    {"reflection_probe_capture_vs", "reflection_probe_capture_vs_vc"},
+    {"reflection_probe_capture_fs", "reflection_probe_capture_fs_vc"},
+    {"shadow_depth_vertex", "shadow_depth_vertex_vc"},
+    {"shadow_depth_mesh", "shadow_depth_mesh_vc"},
+    {"shadow_depth_fragment", "shadow_depth_fragment_vc"},
+    {"meshlet_mesh", "meshlet_mesh_vc"},
+    {"meshlet_mesh_tricull", "meshlet_mesh_tricull_vc"},
+    {"meshlet_mesh_direct", "meshlet_mesh_direct_vc"},
+    {"visibility_mesh", "visibility_mesh_vc"},
+    {"visibility_alpha_fs", "visibility_alpha_vc_fs"},
+    {"visibility_alpha_lit_fs", "visibility_alpha_lit_vc_fs"},
+    {"visibility_alpha_tt_fs", "visibility_alpha_tt_vc_fs"},
+    {"visibility_alpha_lit_tt_fs", "visibility_alpha_lit_tt_vc_fs"},
+    {"transparency_vs", "transparency_vs_vc"},
+    {"transparency_mesh", "transparency_mesh_vc"},
+    {"transparency_lit_fs", "transparency_lit_fs_vc"},
+};
+
+// The stage that emits the vertices and the fragment stage share the interface, so they change together or not at all.
+// The object stage emits no vertex.
 void applyVertexColorTwins(PipelineDesc& out) {
-    const std::string vertexStage = out.functions[0];
-    const bool indexed = vertexStage == "forward_vs" || vertexStage == "forward_surface_vs" || vertexStage == "reflection_probe_capture_vs" ||
-                         vertexStage == "shadow_depth_vertex" || vertexStage == "shadow_cache_depth_vertex";
-    const bool visibility = out.functions[1] == "visibility_mesh";
-    const bool shadowMesh = out.functions[1] == "shadow_depth_mesh" || out.functions[1] == "shadow_cache_depth_mesh";
-    const bool meshForward = out.functions[2] == "forward_fs" && out.functions[1].rfind("meshlet_mesh", 0) == 0;
-    // F16 ticket 14b: the two lit pipelines of the Transparency pass (09b's mesh stage or 13b's indexed stage with 14a's fragment)
-    // rename both stages to their twins of shaders/transparency_lit_vc.metal; the object stage emits no vertex and keeps its name.
-    const bool transparentMesh    = out.functions[1] == "transparency_mesh" && out.functions[2] == "transparency_lit_fs";
-    const bool transparentIndexed = vertexStage == "transparency_vs" && out.functions[1] == "transparency_lit_fs";
-    static const char* const suffixed[] = {"forward_vs", "forward_fs", "forward_surface_vs", "forward_shadow_receiver_fs", "forward_shadow_receiver_tt_fs",
-                                           "forward_surface_fs", "forward_surface_lit_fs", "forward_di_receiver_fs", "forward_di_receiver_guide_fs",
-                                           "forward_di_receiver_guide_norog_fs", "reflection_probe_capture_vs", "reflection_probe_capture_fs", "shadow_depth_vertex", "shadow_depth_fragment",
-                                           "shadow_cache_depth_vertex", "shadow_cache_depth_fragment"};
-    static const char* const alpha[] = {"visibility_alpha_fs", "visibility_alpha_lit_fs", "visibility_alpha_tt_fs", "visibility_alpha_lit_tt_fs"};
-    for (auto& f : out.functions) {
-        if (indexed)
-            for (const char* name : suffixed)
-                if (f == name) f += "_vc";
-        if (shadowMesh && (f == out.functions[1] || f == "shadow_depth_fragment" || f == "shadow_cache_depth_fragment")) f += "_vc";
-        if (meshForward && (f == out.functions[1] || f == "forward_fs")) f += "_vc"; // the meshlet forward pipeline: mesh stage + forward_fs
-        if (transparentMesh && (f == "transparency_mesh" || f == "transparency_lit_fs")) f += "_vc";   // F16 ticket 14b
-        if (transparentIndexed && (f == "transparency_vs" || f == "transparency_lit_fs")) f += "_vc"; // F16 ticket 14b
-        if (visibility) {
-            if (f == "visibility_mesh") f = "visibility_mesh_vc";
-            for (const char* name : alpha)
-                if (f == name) f = f.substr(0, f.size() - 3) + "_vc_fs";
-        }
-    }
+    const size_t fragment = out.functions[2].empty() ? 1 : 2;
+    const auto   vertices = std::ranges::find(kVertexColorTwins, out.functions[fragment - 1], &VertexColorTwin::name);
+    const auto   shaded   = std::ranges::find(kVertexColorTwins, out.functions[fragment], &VertexColorTwin::name);
+    if (vertices == std::end(kVertexColorTwins) || shaded == std::end(kVertexColorTwins)) return;
+    out.functions[fragment - 1] = vertices->twin;
+    out.functions[fragment]     = shaded->twin;
 }
 } // namespace
 
 PipelineDesc withVertexColor(const PipelineDesc& desc) {
     PipelineDesc out = desc;
     applyVertexColorTwins(out);
-    for (u32 i = 0; i < out.constantCount; ++i) {
-        if (out.constants[i].index == gen::kVertexColorConstantIndex) {
-            out.constants[i].bits = 1u;
-            return out;
-        }
-    }
     out.constant(gen::kVertexColorConstantIndex, ConstantType::UInt, 1u);
     return out;
 }
 
-u16 decalsConstantIndex() { return gen::kDecalsConstantIndex; }
-
 namespace {
-// F16 ticket 38c: the indexed-overflow pairs of shaders/forward_surface.inc that the decal module compiles (forward.metal in
+// The indexed-overflow pairs of shaders/forward_surface.inc that the decal module compiles (forward.metal in
 // shaders/material_passes_decals.metal): forward_surface_vs with the two overflow colour fragments and the three receiver fragments,
 // or the same five with their _vc twins (applyVertexColorTwins renames both stages together).
 constexpr std::array<std::string_view, 5> kDecalRasterFragments{"forward_surface_fs", "forward_surface_lit_fs", "forward_di_receiver_fs",
@@ -209,7 +179,7 @@ bool decalRasterPair(const std::string& vertex, const std::string& fragment) {
 
 std::string decalModuleKernel(const std::string& name) {
     // The test-only exact-all mode maps the plain resolve names into the exact module first (as inExactModuleIfAllScenes does).
-    const std::string mapped = exactModuleAllScenes() ? exactModuleKernel(name) : name;
+    const std::string mapped = g_materialModule == MaterialModule::ExactAll ? exactModuleKernel(name) : name;
     // The exact-module names (feature scenes, every class bin) go to the exact-decal module.
     if (mapped == "phx_exact::visibility_resolve" || mapped == "phx_exact::visibility_lit_resolve")
         return std::string(kExactDecalModulePrefix) + mapped.substr(std::string_view("phx_exact::").size());
@@ -223,23 +193,17 @@ PipelineDesc withDecals(const PipelineDesc& desc) {
     PipelineDesc out = desc;
     if (desc.kind == PipelineKind::Render && desc.functions[2].empty() && desc.linkedFunctions.empty() &&
         decalRasterPair(desc.functions[0], desc.functions[1])) {
-        // F16 ticket 38c: an indexed-overflow pipeline takes its vertex AND fragment stage from the decal module.
+        // An indexed-overflow pipeline takes its vertex AND fragment stage from the decal module.
         out.functions[0] = std::string(kDecalModulePrefix) + desc.functions[0];
         out.functions[1] = std::string(kDecalModulePrefix) + desc.functions[1];
     } else {
-        // F7 / F8: metal-tt cannot relocate private metadata between material modules, so a pipeline takes all its functions from one module.
+        // metal-tt cannot relocate private metadata between material modules, so a pipeline takes all its functions from one module.
         if (!desc.functions[1].empty() || !desc.functions[2].empty() || !desc.linkedFunctions.empty())
             throw std::logic_error("withDecals: '" + desc.functions[0] + "' / '" + desc.functions[1] +
                                    "' is neither a single kernel nor an indexed-overflow pair of forward_surface.inc: a pipeline takes all its functions from one module");
         out.functions[0] = decalModuleKernel(desc.functions[0]);
     }
-    const u32 bits = out.functions[0] == "phx_decal::material_lighting_guides" ? (DECALS_APPLY | decalDebugBits()) : DECALS_APPLY; // F16 ticket 39: the test-only debug bits reach the guides-kernel twin only
-    for (u32 i = 0; i < out.constantCount; ++i) {
-        if (out.constants[i].index == gen::kDecalsConstantIndex) {
-            out.constants[i].bits = bits;
-            return out;
-        }
-    }
+    const u32 bits = out.functions[0] == "phx_decal::material_lighting_guides" ? (DECALS_APPLY | g_decalDebugBits) : DECALS_APPLY;
     out.constant(gen::kDecalsConstantIndex, ConstantType::UInt, bits);
     return out;
 }
@@ -252,8 +216,6 @@ PipelineDesc servedDesc(const PipelineDesc& desc, u32 mask) {
     return out;
 }
 
-PipelineDesc withAllLobes(const PipelineDesc& desc) { return withMaterialFeatures(desc, MATERIAL_FEATURES_ALL); }
-
 PipelineDesc genericDesc(rg::Format color) {
     PipelineDesc desc;
     desc.kind = PipelineKind::Render;
@@ -261,26 +223,17 @@ PipelineDesc genericDesc(rg::Format color) {
     desc.functions = {"forward_vs", "forward_fs"};
     desc.color[0] = ColorOutput{color, false, ColorOutput::Blend::Disabled, 0xF};
     desc.colorCount = 1;
-    // F5.3: the same pipeline draws the CPU path and the GPU-built ICB.
+    // The same pipeline draws the CPU path and the GPU-built ICB.
     desc.indirectCommandBuffers = true;
     return desc;
 }
 
-// F16 (ticket 02): pipelineDesc below fills the constant array directly (the axes and the salt).
-static_assert(gen::kAxisCount + 1 <= MAX_FUNCTION_CONSTANTS, "the forward axes and the salt must fit the descriptor's constant array");
-
 PipelineDesc pipelineDesc(const Variant& v, rg::Format color, u32 salt) {
     PipelineDesc desc = genericDesc(color);
     desc.label = "Forward v" + std::to_string(variantIndex(v));
-    // Filled directly (not through PipelineDesc::constant) to stay independent
-    // of the descriptor's helper methods.
     const gen::AxisValues values = toValues(v);
-    for (u32 i = 0; i < gen::kAxisCount; ++i) {
-        desc.constants[desc.constantCount++] = FunctionConstant{gen::kAxes[i].constantIndex, gen::kAxes[i].type, values[i]};
-    }
-    if (salt != 0) {
-        desc.constants[desc.constantCount++] = FunctionConstant{gen::kSaltConstantIndex, ConstantType::UInt, salt};
-    }
+    for (u32 i = 0; i < gen::kAxisCount; ++i) desc.constant(gen::kAxes[i].constantIndex, gen::kAxes[i].type, values[i]);
+    if (salt != 0) desc.constant(gen::kSaltConstantIndex, ConstantType::UInt, salt);
     return desc;
 }
 

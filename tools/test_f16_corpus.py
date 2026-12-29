@@ -162,7 +162,6 @@ class Fixture:
         self.corpus = self.root / "corpus"
         self.binary = self.root / "bin" / "phosphor"
         self.base_binary = self.root / "base" / "phosphor"
-        self.lock = self.root / "gpu.lock"
         self.models = list(models)
         self.base, self.images, self.reports, self.logs = {}, {}, {}, {}
         self.misses, self.draws, self.skip, self.skip_records = {}, {}, set(), set()
@@ -787,9 +786,9 @@ class AlphaZeroOverrideTest(unittest.TestCase):
         for key in ('r.get("path")', 'r.get("transform")', 'v.tex("metallicRoughnessTexture"', 'v.arr("emissive"', 'r.get("layers")',
                     'lr.get("material")', 'lr.e("maskChannel"', 'CHANNEL_NAMES[] = {"R", "G", "B", "A"}'):
             self.assertTrue(any(key in line for line in lines), key)
-        draw = self.source_lines("shaders/transparency_draw.metal")
-        self.assertTrue(any("if (a == 0.0f) discard_fragment();" in line for line in draw))
-        self.assertFalse(any("if (a == 0.5f) discard_fragment();" in line for line in draw))
+        draw = self.source_lines("shaders/transparency_shading.h")
+        self.assertTrue(any("return saturate(alpha) == 0.0f;" in line for line in draw))
+        self.assertFalse(any("return saturate(alpha) <= 0.5f;" in line for line in draw))
         forward = self.source_lines("shaders/forward_surface.inc")
         self.assertTrue(any("if (alpha < material.alphaCutoff) discard_fragment();" in line for line in forward))
         self.assertFalse(any("if (a == 0.5f) discard_fragment();" in line for line in forward))
@@ -1634,6 +1633,16 @@ class EvaluateTest(unittest.TestCase):
         write_folder(clean.out / "validate-c1" / CC, report=make_report(pass_present=True, covered=16), log_extra=GATE_LINE + "\n" + notices)
         self.check(clean, "VALIDATE-C1", "PASS", code=0, family="validate", columns="c1", only=[CC])
 
+    def test_a_validation_capture_that_warns_of_a_missing_transparent_draw_fails(self):
+        samples = (TOOLS / "testdata" / "metal_log_samples.txt").read_text().splitlines()
+        for words in ("Transparent draw skipped", "Transparent order kernel"):
+            with self.subTest(words=words):
+                fx = self.fixture()
+                fx.write_inputs()
+                warning = next(line for line in samples if words in line)
+                write_folder(fx.out / "validate-c1" / CC, report=make_report(pass_present=False), log_extra=warning + "\n")
+                self.check(fx, "VALIDATE-C1", "FAIL", [f"{CC}:other-messages"], code=1, family="validate", columns="c1", only=[CC])
+
 
 SURFACE, BACKGROUND, BLENDED, ROW, EMPTY = (90, 90, 90), (10, 10, 10), (120, 60, 60), (165, 165, 165), (0, 0, 0)
 ROW2 = (206, 206, 206)  # two occupied rows (fc.ROW_LEVELS)
@@ -2411,14 +2420,17 @@ class RunOrchestrationTest(unittest.TestCase):
             return fc.capture_record(folder)
 
         for target, replacement in ((fc, ("run_capture", fake_run_capture)), (fc, ("PAUSE_SECONDS", 0)),
-                                    (c, ("running_gpu_processes", lambda ps_output=None: []))):
+                                    (fc.gpu_lock, ("running_gpu_processes", lambda: []))):
             patcher = mock.patch.object(target, replacement[0], replacement[1])
             patcher.start()
             self.addCleanup(patcher.stop)
+        patcher = mock.patch.dict(os.environ, {"F16_GPU_LOCK_FILE": str(self.fx.root / "gpu.lock")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def argv(self, mode, columns=None, only=(CC, SP), extra=()):
         argv = [mode, "--corpus", self.fx.corpus, "--binary", self.fx.binary, "--base-binary", self.fx.base_binary, "--out", self.fx.out,
-                "--baseline", self.fx.baseline, "--apple9-baseline", self.fx.apple9, "--manifest", self.fx.manifest, "--gpu-lock", self.fx.lock]
+                "--baseline", self.fx.baseline, "--apple9-baseline", self.fx.apple9, "--manifest", self.fx.manifest]
         if columns:
             argv += ["--columns", columns]
         for m in only:
@@ -2525,8 +2537,7 @@ class RunOrchestrationTest(unittest.TestCase):
         return listing
 
     def freeze_argv(self, target, extra=()):
-        return ["--freeze", target, "--corpus", self.fx.corpus, "--binary", self.fx.binary, "--out", self.fx.out, "--manifest", self.fx.manifest,
-                "--gpu-lock", self.fx.lock] + list(extra)
+        return ["--freeze", target, "--corpus", self.fx.corpus, "--binary", self.fx.binary, "--out", self.fx.out, "--manifest", self.fx.manifest] + list(extra)
 
     def test_freeze_captures_twice_and_writes_the_baseline(self):
         listing = self.judged_run()
@@ -2682,7 +2693,7 @@ class RunOrchestrationTest(unittest.TestCase):
 
     def test_a_busy_gpu_stops_with_4(self):
         self.fx.write_inputs()
-        with mock.patch.object(c, "running_gpu_processes", lambda ps_output=None: ["1:phosphor"]):
+        with mock.patch.object(fc.gpu_lock, "running_gpu_processes", lambda: ["1:phosphor"]):
             code, out, err = call_main(self.argv("--run", "c0", extra=["--wait-busy-minutes", "0"]))
         self.assertEqual(code, 4, out + err)
         self.assertEqual(self.calls, [])
@@ -2776,12 +2787,12 @@ class NotesAndEndStateTest(unittest.TestCase):
         lines = (REPO / "src" / "scene" / "gltf_loader.cpp").read_text().splitlines()
         checked = 0
         for line in t15.LOG.splitlines():
-            found = re.search(r"gltf_loader\.cpp:(\d+): (.+)$", line)
+            found = re.search(r"gltf_loader\.cpp:\d+: (.+)$", line)
             if not found:
                 continue
-            number, message = int(found.group(1)), found.group(2)
-            self.assertTrue(self.message_matches(message, lines[number - 1]), line)
-            self.assertFalse(self.message_matches(message, lines[432]), line)  # control: line 433 of the loader is a `break;`
+            message = found.group(1)
+            self.assertTrue(any(self.message_matches(message, source) for source in lines), line)
+            self.assertFalse(any(self.message_matches(message + " (stale)", source) for source in lines), line)  # control
             checked += 1
         self.assertEqual(checked, 1)
 

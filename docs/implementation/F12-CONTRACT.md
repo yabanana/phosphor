@@ -17,11 +17,11 @@ analytic ambient/specular environment, primary visible emissive and total HDR
 are independent signals and are never scaled by GI.
 
 DDGI ray payload irradiance integrates secondary REFLECTED radiance: secondary
-Le is removed at the first segment because F11 already samples direct emissive.
+Le is left out at the first segment because F11 already samples direct emissive.
 Emissive energy reaches indirect transport via shadow-tested NEE at secondary
-surfaces and their diffuse bounce. Cache entries retain FULL outgoing radiance
-(Le + reflected) so a future reflection consumer can use their radiometric
-meaning. The GI candidate removes secondary Le before forming its target.
+surfaces and their diffuse bounce. Cache entries hold the same reflected
+radiance: a cell can contain a lamp and the surface next to it, and an entry
+with Le averages the two. Reflections add the emission of the surface they hit.
 Direct environment misses likewise contribute zero to the indirect signal;
 configured sky lights SECONDARY surfaces through a visibility-tested cosine ray.
 The engine's analytic hemisphere is not a physical exported sky; root must
@@ -29,8 +29,8 @@ explicitly choose/configure the same physical sky for a reference experiment.
 
 The secondary material reduction is deliberately diffuse:
 baseColorFactor * half(filtered base RGB) * (1 - clamp(metallicFactor *
-half(filtered MR.b))), Lambertian / pi; same emissive factor and half(filtered
-emissive texel), LOD0, MASK alpha via F9. Normal maps/specular/caustics are
+half(filtered MR.b))), Lambertian / pi, LOD0, MASK alpha via F9. The emission of
+the hit is left out: direct lighting samples it. Normal maps/specular/caustics are
 outside this diffuse GI estimator. The original full material is still exported.
 
 ## Resource and shader ABI
@@ -39,12 +39,13 @@ Shared layouts appended to gpu_types.h:
 
 | Type | Size | Meaning |
 |---|---:|---|
-| GPUProbeGridParams | 176 B | 11 scalar blocks, grid/preset/scene/view/cache epochs |
+| GPUProbeGridParams | 184 B | 11 scalar blocks, grid/preset/scene/view/cache epochs |
 | GPUProbeState | 32 B | bounded WORLD offset, state, generation, active age |
 | GPUProbeRay | 32 B | unit direction, signed distance, reflected linear radiance |
 | GPUProbeTraceExtra | 32 B | sampledLightCount, cacheUpdateCount, cacheCandidateCount, frameSeed, sunAngularRadius+pad |
-| GPURadianceCacheEntry | 64 B | full spatial/normal/direction key, RGB radiance, age/revisions |
-| GPUGiReservoir | 128 B | secondary area sample, source guides, sum/M/W, revisions |
+| GPURadianceCacheEntry | 40 B | full spatial/normal key, RGB radiance, age/cache epoch |
+| GPURadianceCacheSample | 36 B | point, normal and reflected radiance of a probe ray; a null normal is no sample |
+| GPUGiReservoir | 104 B | secondary area sample, source guides, sum/M/W, view epoch |
 
 All textures and buffers originate in GpuMemory. No shader allocates storage.
 Use original/full geometry for quality validation; F9 proxy manifests are
@@ -106,6 +107,13 @@ graph ordering trace -> classify -> blend -> resolve. Trace sees stable OLD
 offsets/states; classify may relocate; blend discards relocated/inactive probe
 history. Re-trace inactive probes in subsequent frames until they recover.
 
+Ray i of N lies in the equal-area layer z = 1 - 2*(i + xi)/N with golden-ratio
+azimuth. Each frame shifts all azimuths and draws one xi in [0,1) for the whole
+probe set, the two terms of a two-dimensional low-discrepancy sequence with a
+4096-frame period. A xi fixed at 0.5 never samples within 10.14 degrees of
++-Z with 64 rays; with the moving xi, 5..20 degree caps on +Z, -Z and +X are
+within 2% of the exact irradiance over the period.
+
 For uniform sphere quadrature:
 E(n)=4*pi/N * sum_i L_reflected(i)*max(dot(n,omega_i),0).
 Moments use weights max(dot(n,omega_i),0)^50 normalized by sum of weights.
@@ -120,22 +128,32 @@ or with no valid active probes returns zero.
 
 More than the backface threshold marks a probe inside geometry. It moves
 toward the closest backface exit; probes close to a frontface move away.
-Offset normalized by spacing is clamped to maxRelocation. A relocated probe
-is inactive/age0 for this update, not allowed to reuse rays from its old
-position. It must be traced again at the new location. Scene/light/material
-changes reset generation and atlases; root increments these revisions for
-texture edits, intensity toggles, transforms and structure changes.
+The frontface move happens only while relocationTravel is below
+maxRelocation * min(spacing), in metres (0.9m with the baseline). Only frontface
+moves spend it: each adds a whole relocationStep, however short, so at most
+ceil(budget/relocationStep) of them happen (9 with the baseline). Without this
+bound a probe between surfaces closer than 2*minFrontDistance would move on
+every frame and never be active; with it, the probe may stay closer to a surface
+than minFrontDistance. The move out of geometry is not bounded by travel. Offset
+normalized by spacing is clamped to maxRelocation. A relocated probe is
+inactive/age0 for this update, not allowed to reuse rays from its old position.
+It must be traced again at the new location. Scene/light/material changes reset
+generation and atlases; root increments these revisions for texture edits,
+intensity toggles, transforms and structure changes.
 
 ## Bounded radiance cache
 
-Key: floor(WORLD point / cellSize), oct16 normal bin, oct16 outgoing direction
-bin, plus exact geometry/light/material revisions and cache epoch. The shader
+Key: floor(WORLD point / cellSize) and oct16 normal bin (the value is
+Lambertian, the same in every outgoing direction), plus the cache epoch,
+which advances on every geometry/light/material change. The shader
 uses cellSize=min(spacing)/4 (0.5m in the baseline); CPU config exposes the same
 value. Compare full keys after hashing. Open addressing examines at most
 probeLimit entries and chooses stale/empty lanes first, otherwise oldest
 entry in that window. Epoch reset physically clears storage so wrap/reused
 generation cannot resurrect old values. Modular ages are valid only while
 maxAge <2^31. RGB is finite/nonnegative, sample count bounded (shader64).
+An entry answers from its eighth sample on. Before that the lookup is a miss,
+because all the pixels of the cell would share the noise of the first samples.
 
 Correctness-first GPU update dispatches ONE lane, at most256 rotating samples
 per frame, bounded probing. This intentionally serial baseline has no speed
@@ -143,10 +161,9 @@ claim and must be included in GI budgets. Graph writer/reader ordering gives
 complete values without RGB atomics, lock publication races or spin loops.
 Performance experiments can parallelize it later, after functional evidence.
 
-Cache values are outgoing radiance at the SECONDARY hit toward the primary
-receiver, never primary radiance added as GI. A miss computes secondary
-Le+shadowed direct Lambertian+DDGI indirect diffuse. A lookup hit subtracts
-current Le before GI shading. Quantized spatial/normal/direction filtering is
+Cache values are radiance reflected at the SECONDARY hit toward the primary
+receiver, never primary radiance added as GI. A miss computes shadowed direct
+Lambertian+DDGI indirect diffuse. Quantized spatial/normal filtering is
 an approximation: nearby materials/thin surfaces can share a key and require
 leak/error validation. DDGI remains selectable even if cache is rejected.
 
@@ -167,14 +184,14 @@ conditional positive-path estimator. A candidate with M>0 but no weight shades
 zero; it does not fall back to a nonzero DDGI result to hide the rejected path.
 
 Reconnection preserves a fixed WORLD-space secondary endpoint and AREA measure,
-so area->area Jacobian J=1. Dynamic geometry/light/material/global revisions
-and secondary instance generations invalidate reused paths; no unsupported
+so area->area Jacobian J=1. Dynamic geometry/light/material/global changes
+reset the history and secondary instance generations invalidate reused paths; no unsupported
 deformation Jacobian is invented. Each shift re-traces RT_MASK_INDIRECT with
 any-hit alphaLOD0 and WORLD W&B endpoint bias. Temporal reprojection uses the
 existing current->previous PIXEL motion; stored source WORLD point/normal
 reject disocclusion. Four adjacent spatial neighbors use distinct IO buffers.
-History age <32, history M contribution <=32, normal cosine0.95 and spacing-
-relative position tolerances are declared experimental. ViewRevision is the
+The history M cap (GI_HISTORY_M_CAP), normal cosine0.95 and spacing-relative
+position tolerances are declared experimental. ViewRevision is the
 per-view signal epoch; root must not share previous reservoirs across views.
 
 Basic reuse weight = target_receiver(y)*W_source*M_source;
@@ -272,13 +289,17 @@ Vulkan is reference only; no Vulkan backend or build is introduced.
 Parent integration amendment (NON VERIFIED): emissive records now include three live raster vertex indices and a geometryValid flag (96 B total); light_emissive_update additionally reads current GPUVertex buffer6, while updateParams.pad names its vertex count. Local positions/UV remain the portable oracle/export metadata. Geometry maintenance therefore changes world emitter sampling in the same frame. DI identity/domain revision is separate from full radiance content revision; GI invalidates on the latter.
 
 
-Integration correction: reservoir age describes the complete incorporated reuse
-chain. Every counted source advances it to max(destination.age, source.age+1),
-saturated at32, including zero/blocked histories and when a fresh endpoint wins.
-The previous selected-endpoint age caused selection-dependent expiry and biased
-even same-receiver IID reuse. Both32 limits stay unchanged. The corresponding
-finite-state CPU regression isolates this effect; correcting it does not remove
-the separately documented GI bias from differing visibility/support domains.
+History has no age limit. Each merge counts at most GI_HISTORY_M_CAP=16 of a
+source's proposals, zero and blocked ones included, so with one fresh path per
+frame the share of mass older than k frames is at most (16/17)^k. An age limit
+expires every pixel of a static image together, because a reset starts them
+together. The cap is half the former 32 because a reservoir never re-evaluates
+its secondary radiance, and samples taken before the probes converge must be
+forgotten: after 32 frames the older share is below 15%
+(rf.24a.reset_is_forgotten). No expiry may depend on which
+endpoint won, which biases even same-receiver IID reuse
+(rf.24a.iid_reuse_stays_unbiased). This does not remove the separately
+documented GI bias from differing visibility/support domains.
 
 Independent leakage negative: `--debug-gi-no-visibility` requires enabled GI and
 `--debug-lighting N>0`, and cannot combine with a GI state-corruption negative.
@@ -300,7 +321,7 @@ The current task-by-task ledger is
 F12.1–F12.5 table. **The phase remains open and ROADMAP is unchanged.**
 
 DDGI/cache/ReSTIR/emissive/export are connected. F13 rough-reflection fallback
-reads the same directional cache at its reconstructed secondary SSR hit; this
+reads the same cache at its reconstructed secondary SSR hit; this
 is a real consumer, while its independent physical qualification remains a
 separate open item. Geometry epochs preserve learned probe offsets across
 radiometric changes; the corresponding source correction is integrated even

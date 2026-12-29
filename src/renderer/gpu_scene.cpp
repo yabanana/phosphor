@@ -1,27 +1,29 @@
 #include "renderer/gpu_scene.h"
 #include "core/log.h"
+#include "scene/procedural.h"
 
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <stdexcept>
 
 namespace phosphor {
 
-MeshHandle GpuScene::uploadMesh(
-    const std::vector<glm::vec3>& positions,
-    const std::vector<glm::vec3>& normals,
-    const std::vector<glm::vec4>& tangents,
-    const std::vector<glm::vec2>& uvs,
-    const std::vector<u32>& indices,
-    const std::vector<glm::vec4>& colors) {
+MeshHandle GpuScene::uploadMesh(const MeshData& mesh) {
+    if (geometrySealed_)
+        throw std::logic_error("GpuScene::uploadMesh: geometry is immutable after the scene is loaded; upload every mesh in setup()");
 
+    const auto& [positions, normals, tangents, uvs, indices, colors] = mesh;
     assert(!positions.empty());
     assert(indices.size() % 3 == 0);
 
     const size_t vertexCount = positions.size();
-    const bool hasNormals  = normals.size() == vertexCount;
-    const bool hasTangents = tangents.size() == vertexCount;
-    const bool hasUVs      = uvs.size() == vertexCount;
+    const auto has = [&](const auto& attribute) {
+        if (!attribute.empty() && attribute.size() != vertexCount)
+            throw std::invalid_argument("GpuScene::uploadMesh: an attribute needs one entry per position, or none");
+        return !attribute.empty();
+    };
+    const bool hasNormals = has(normals), hasTangents = has(tangents), hasUVs = has(uvs), hasColors = has(colors);
 
     const u32 vertexOffset        = static_cast<u32>(vertices_.size());
     const u32 indexOffset         = static_cast<u32>(indices_.size());
@@ -29,12 +31,21 @@ MeshHandle GpuScene::uploadMesh(
     const u32 meshletVertexOffset = static_cast<u32>(meshletVertices_.size());
     const u32 meshletTriOffset    = static_cast<u32>(meshletTriangles_.size());
 
+    MeshletBuildResult meshletData = MeshletBuilder::build(
+        reinterpret_cast<const float*>(positions.data()),
+        vertexCount, sizeof(glm::vec3),
+        indices.data(), indices.size(), meshletOptions_);
+    if (meshletData.meshlets.size() > maxMeshletsPerMesh_) {
+        throw std::runtime_error("GpuScene::uploadMesh: the mesh cooks into " + std::to_string(meshletData.meshlets.size()) +
+                                 " meshlets and the draw path takes at most " + std::to_string(maxMeshletsPerMesh_) +
+                                 "; split it or cook larger meshlets");
+    }
+
     vertices_.reserve(vertices_.size() + vertexCount);
     // COLOR_0: the stream appears with the first coloured mesh (earlier vertices become white) and then stays parallel to vertices_.
-    const bool coloured = colors.size() == vertexCount && !colors.empty();
-    if (coloured || !vertexColors_.empty()) {
+    if (hasColors || !vertexColors_.empty()) {
         if (vertexColors_.empty()) vertexColors_.assign(vertices_.size(), glm::vec4(1.0f));
-        if (coloured) vertexColors_.insert(vertexColors_.end(), colors.begin(), colors.end());
+        if (hasColors) vertexColors_.insert(vertexColors_.end(), colors.begin(), colors.end());
         else vertexColors_.insert(vertexColors_.end(), vertexCount, glm::vec4(1.0f));
     }
     for (size_t i = 0; i < vertexCount; ++i) {
@@ -61,11 +72,6 @@ MeshHandle GpuScene::uploadMesh(
     }
 
     indices_.insert(indices_.end(), indices.begin(), indices.end());
-
-    MeshletBuildResult meshletData = MeshletBuilder::build(
-        reinterpret_cast<const float*>(positions.data()),
-        vertexCount, sizeof(glm::vec3),
-        indices.data(), indices.size(), meshletOptions_);
 
     // Bounding sphere around the vertex centroid.
     glm::vec3 center{0.0f};
@@ -117,23 +123,6 @@ MeshHandle GpuScene::uploadMesh(
     return handle;
 }
 
-void GpuScene::updateInstances(const std::vector<GPUInstance>& instances) {
-    instances_ = instances;
-}
-
-void GpuScene::updateLights(const std::vector<GPULight>& lights) {
-    lights_ = lights;
-}
-
-void GpuScene::updateMaterials(const std::vector<GPUMaterial>& materials) {
-    materials_ = materials;
-    // The library was replaced: descriptions of the old one no longer apply.
-    materialDescriptions_.assign(materials_.size(), MaterialDescription{});
-    materialNames_.assign(materials_.size(), std::string{});
-    materialSupport_.assign(materials_.size(), MaterialSupportReport{});
-    materialByName_.clear();
-}
-
 u32 GpuScene::addMaterial(const GPUMaterial& material) {
     materials_.push_back(material);
     materialDescriptions_.emplace_back();
@@ -165,39 +154,17 @@ void GpuScene::addAssetUnknownExtensions(const std::vector<std::string>& names) 
             assetUnknownExtensions_.push_back(n);
 }
 
-void GpuScene::setBaseTextureDefaults(u32 white, u32 metallicRoughness, u32 normal) {
-    baseTextureDefaults_ = {white, metallicRoughness, normal};
-}
-
 bool GpuScene::setMaterialDescription(u32 index, const MaterialDescription& authored) {
     if (index >= materials_.size()) return false;
     MaterialDescription d = authored;
     lowerUnlit(d);
     GPUMaterial& g = materials_[index];
-    const BaseMaterial& b = d.base;
-    for (size_t i = 0; i < 4; ++i) g.baseColor[i] = b.baseColor[i];
-    g.metallic          = b.metallic;
-    g.roughness         = b.roughness;
-    g.normalScale       = b.normalScale;
-    g.occlusionStrength = b.occlusionStrength;
-    // The description keeps an authored negative emission; the GPU never gets one.
-    for (size_t i = 0; i < 3; ++i) g.emissive[i] = std::max(0.0f, b.emissive[i]);
-    g.alphaCutoff = b.alphaCutoff;
-    g.flags = b.doubleSided ? (g.flags | MATERIAL_FLAG_DOUBLE_SIDED) : (g.flags & ~MATERIAL_FLAG_DOUBLE_SIDED);
-    g.flags = b.unlit ? (g.flags | MATERIAL_FLAG_UNLIT) : (g.flags & ~MATERIAL_FLAG_UNLIT);
-    g.flags = b.alphaMode == MaterialAlphaMode::Blend ? (g.flags | MATERIAL_FLAG_BLEND) : (g.flags & ~MATERIAL_FLAG_BLEND);
-    // A slot with a texture binds it; one without binds the documented default
-    // (an override that removes a texture must not leave the old one bound); a
-    // path that is not resolved yet keeps what is bound.
-    auto slot = [](const MaterialTextureRef& ref, u32 current, u32 fallback) {
-        if (!ref.present()) return fallback;
-        return ref.index != INVALID_TEXTURE_INDEX ? ref.index : current;
-    };
-    g.baseColorTex         = slot(b.baseColorTexture, g.baseColorTex, baseTextureDefaults_.white);
-    g.metallicRoughnessTex = slot(b.metallicRoughnessTexture, g.metallicRoughnessTex, baseTextureDefaults_.metallicRoughness);
-    g.normalTex            = slot(b.normalTexture, g.normalTex, baseTextureDefaults_.normal);
-    g.occlusionTex         = slot(b.occlusionTexture, g.occlusionTex, baseTextureDefaults_.white);
-    g.emissiveTex          = slot(b.emissiveTexture, g.emissiveTex, baseTextureDefaults_.white);
+    const BaseTextures bound{.baseColor         = g.baseColorTex,
+                             .metallicRoughness = g.metallicRoughnessTex,
+                             .normal            = g.normalTex,
+                             .occlusion         = g.occlusionTex,
+                             .emissive          = g.emissiveTex};
+    g = baseRecord(d.base, bindBaseTextures(d.base, bound, baseTextureDefaults_));
     materialDescriptions_[index] = d;
     ++materialEditVersion_;
 
@@ -207,12 +174,7 @@ bool GpuScene::setMaterialDescription(u32 index, const MaterialDescription& auth
     info.unknownExtensions = materialSupport_[index].unknownExtensions;
     for (const FeatureSupport& e : materialSupport_[index].encodings)
         if (e.feature == "emissive_strength") info.emissiveStrengthUsed = true;
-    {
-        const auto analysis = analyzeTextureTransforms(d);
-        info.transformStatus = analysis.status;
-        info.transformReason = analysis.reason;
-    }
-    info.warnings        = validationWarnings(d);
+    info.warnings = validationWarnings(d);
     materialSupport_[index] = buildSupportReport(d, info);
     return true;
 }
@@ -227,7 +189,6 @@ void GpuScene::clear() {
     meshletBounds_.clear();
     meshInfos_.clear();
     meshBounds_.clear();
-    instances_.clear();
     materials_.clear();
     materialDescriptions_.clear();
     materialNames_.clear();
@@ -235,10 +196,9 @@ void GpuScene::clear() {
     materialByName_.clear();
     assetUnknownExtensions_.clear();
     baseTextureDefaults_ = {};
-    materialLibrarySealed_ = false;
-    lights_.clear();
     sampledLights_.clear();
     ++geometryVersion_;
+    geometrySealed_ = false;
 }
 
 } // namespace phosphor

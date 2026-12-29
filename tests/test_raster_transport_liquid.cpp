@@ -2,8 +2,8 @@
 // M1-M3 the arithmetic of src/renderer/raster_transport_math.h (the path of a plane-parallel layer from synthetic depths, the
 // background, the cosine floor and the cap, the liquid predicate and the subset rule), D1-D3 the thickness source of the material
 // description (featureActive(Volume), validate(), the description file round trip), S1 the SceneStore flag and liquid count, S2 the
-// support report's `thickness_source` encoding, P1-P5 the source scans of shaders/raster_transport.h, shaders/transparency_shading.h,
-// shaders/material_shading.h, the four lit modules and the host code (store, glass lane).  Every expected value is typed from the
+// support report's `thickness_source` encoding, P1-P2 and P4-P5 the source scans of shaders/raster_transport.h,
+// shaders/transparency_shading.h, shaders/material_shading.h and the host code (store, glass lane).  Every expected value is typed from the
 // ticket / decision 07 / brief 28 (.scratch/f16/briefs/28.md); none is produced by the code under test.
 #include <doctest/doctest.h>
 
@@ -188,15 +188,13 @@ struct World {
 
     World() {
         const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-        mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+        mesh = scene.uploadMesh(cube);
     }
 
-    // A library material whose record and description agree.  `rawThick` sets MATERIAL_FLAG_SCENE_THICKNESS on the record given to
-    // addMaterial (setMaterialDescription keeps every bit it does not own); `volume` is the description's volume block.
-    u32 library(const std::string& name, bool blend, bool transmission, bool rawThick, const std::optional<VolumeBlock>& volume) {
+    // A library material whose record and description agree.
+    u32 library(const std::string& name, bool blend, bool transmission, const std::optional<VolumeBlock>& volume) {
         GPUMaterial g{};
         g.roughness = 0.5f;
-        if (rawThick) g.flags |= MATERIAL_FLAG_SCENE_THICKNESS;
         MaterialDescription d;
         d.base.alphaMode = blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
         if (transmission) d.transmission = TransmissionBlock{1.0f};
@@ -209,10 +207,8 @@ struct World {
     // An instance of the cube on library material `materialIndex`, or with its own MaterialComponent.
     EntityID instance(u32 materialIndex) {
         const EntityID e = ecs.createEntity();
-        TransformComponent xf{};
-        xf.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f);
-        xf.updateMatrix();
-        ecs.addComponent(e, TransformComponent(xf)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        ecs.addComponent(e, TransformComponent{
+            .local = Trs{.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f)}.matrix()});
         MeshInstanceComponent mi{};
         mi.meshHandle    = mesh;
         mi.materialIndex = materialIndex;
@@ -473,19 +469,21 @@ TEST_CASE("F16 28 S1: SceneStore sets the liquid flag from the description and c
     VolumeBlock water2        = water;
     water2.thickness          = 0.05f;
 
-    const u32 glass     = w.library("glass", false, true, false, std::nullopt);
-    const u32 waterMat  = w.library("water", false, true, false, water);
-    const u32 water2Mat = w.library("water2", true, true, false, water2);
-    const u32 hint      = w.library("hint", false, true, false, VolumeBlock{0.2f});
-    const u32 raw       = w.library("raw", false, true, true, std::nullopt); // the raw record carries the flag itself (24's fixture)
+    const u32 glass     = w.library("glass", false, true, std::nullopt);
+    const u32 waterMat  = w.library("water", false, true, water);
+    const u32 water2Mat = w.library("water2", true, true, water2);
+    const u32 hint      = w.library("hint", false, true, VolumeBlock{0.2f});
+    GPUMaterial flagged{};
+    flagged.flags       = MATERIAL_FLAG_SCENE_THICKNESS;
+    const u32 raw       = w.scene.addMaterial(flagged, transmissive(), "raw", MaterialSupportReport{}); // no volume in the description
     w.instance(glass);    // e0
     w.instance(waterMat); // e1
     const EntityID e2 = w.instance(water2Mat);
     const EntityID e3 = w.instance(hint);
-    w.instance(raw); // e4: the raw record's own flag, no volume feature
+    w.instance(raw); // e4
     w.ownLiquid();   // e5: a component material with a scene-depth description
 
-    step(w, "sync", 4u, 3u, 3u, 4u);
+    step(w, "sync", 3u, 3u, 3u, 3u);
 
     // The producer is the store: the library record never carries the flag, the applied one does (and the volume feature bit).
     const auto applied = w.store.materials();
@@ -494,17 +492,17 @@ TEST_CASE("F16 28 S1: SceneStore sets the liquid flag from the description and c
     CHECK((applied[waterMat].flags & (MATERIAL_FEATURE_VOLUME << MATERIAL_FEATURE_SHIFT)) != 0u);
     CHECK((w.scene.materials()[waterMat].flags & MATERIAL_FLAG_SCENE_THICKNESS) == 0u);
     CHECK((applied[hint].flags & MATERIAL_FLAG_SCENE_THICKNESS) == 0u);
-    CHECK((applied[raw].flags & MATERIAL_FLAG_SCENE_THICKNESS) != 0u); // kept (the OR rule)
+    CHECK((applied[raw].flags & MATERIAL_FLAG_SCENE_THICKNESS) == 0u);
 
     w.ecs.getComponent<MeshInstanceComponent>(e3).materialIndex = waterMat;
-    step(w, "e3 -> water", 5u, 4u, 4u, 4u);
+    step(w, "e3 -> water", 4u, 4u, 4u, 3u);
 
     // water re-described with source Hint: thickness 0, so no volume feature and no flag.
     REQUIRE(w.scene.setMaterialDescription(waterMat, withVolume(w.scene.materialDescriptions()[waterMat], ThicknessSource::Hint, 0.0f)));
-    step(w, "water re-described with Hint", 3u, 2u, 2u, 3u);
+    step(w, "water re-described with Hint", 2u, 2u, 2u, 2u);
 
     w.ecs.destroyEntity(e2);
-    step(w, "e2 destroyed", 2u, 1u, 1u, 3u);
+    step(w, "e2 destroyed", 1u, 1u, 1u, 2u);
 
     // The final state with routing disabled.
     SceneStore off;
@@ -560,42 +558,6 @@ TEST_CASE("F16 28 S2: the support report lists thickness_source labelled Phospho
 }
 
 // ===== P: the source scans ========================================================================================================
-
-namespace {
-
-using CodeList = std::vector<std::pair<std::string, std::string>>;
-
-// (file name, raw text) of every shaders/*.metal file that includes shaders/transparency_shading.h, sorted by name.
-CodeList litIncluders() {
-    CodeList files;
-    const std::filesystem::path root = std::filesystem::path(PHOSPHOR_SOURCE_DIR "/shaders");
-    for (const auto& entry : std::filesystem::directory_iterator(root)) {
-        if (!entry.is_regular_file() || entry.path().extension() != ".metal") continue;
-        std::string text = readFile(entry.path());
-        if (text.find("#include \"transparency_shading.h\"") == std::string::npos) continue;
-        files.emplace_back(entry.path().filename().string(), std::move(text));
-    }
-    std::sort(files.begin(), files.end());
-    return files;
-}
-
-constexpr const char* FRAGMENT_ENTRY = "fragmentOitOuttransparency_lit";
-// The row call from 28's argument on: it starts at in.normal, so an argument ticket 29 inserts between fogLT and in.normal leaves it intact.
-constexpr const char* CALL_SUFFIX_28 = ",in.normal,opaqueDepth,in.position.z,rasterTransportFallback(p),in.worldPos,rasterTransportView(frame));";
-
-// Each (name, code) pair: as many call suffixes as fragment entries; at least six fragment entries over the list.
-bool bodiesOk(const CodeList& codes) {
-    size_t entries = 0;
-    for (const auto& file : codes) {
-        const std::string& code = file.second;
-        const size_t fragments  = countOf(code, FRAGMENT_ENTRY);
-        entries += fragments;
-        if (countOf(code, CALL_SUFFIX_28) != fragments) return false;
-    }
-    return entries >= 6u;
-}
-
-} // namespace
 
 TEST_CASE("F16 28 P1: raster_transport.h holds the liquid path of one ior from the depth samples and the math header its two helpers") {
     const std::string code = codeOf("shaders/raster_transport.h");
@@ -662,28 +624,6 @@ TEST_CASE("F16 28 P2: transparencyRowAt takes the vertex normal and evaluates th
     CHECK_FALSE(rowOk(damage(code, "opaqueDepth.read(pixel,0u).x", "fragmentDepth")));
 }
 
-TEST_CASE("F16 28 P3: every lit body passes in.normal before 27b's arguments") {
-    const CodeList includers = litIncluders();
-    REQUIRE(includers.size() >= 4u);
-    for (const char* name : {"transparency_lit.metal", "transparency_lit_vc.metal", "transparency_lit_rt.metal", "transparency_lit_csm.metal"}) {
-        const bool found = std::any_of(includers.begin(), includers.end(), [name](const auto& file) { return file.first == name; });
-        CHECK(found);
-    }
-
-    CodeList codes;
-    codes.reserve(includers.size());
-    for (const auto& file : includers) codes.emplace_back(file.first, noWs(stripNonCode(file.second)));
-    CHECK(bodiesOk(codes));
-
-    // Canary (replaceOnce on a copy of the list: the CSM module holds the needle twice, damage would refuse): one CSM call without
-    // the plane argument.
-    CodeList csmDamaged = codes;
-    for (auto& file : csmDamaged) {
-        if (file.first == "transparency_lit_csm.metal") file.second = replaceOnce(file.second, ",in.normal,opaqueDepth,", ",in.worldPos,opaqueDepth,");
-    }
-    CHECK_FALSE(bodiesOk(csmDamaged));
-}
-
 TEST_CASE("F16 28 P4: material_shading.h's liquid block keys the absorption on both bits and the flag; its #else line is the base line") {
     const std::string raw = repoText("shaders/material_shading.h"); // stripNonCode would drop the # lines
 
@@ -714,35 +654,16 @@ TEST_CASE("F16 28 P4: material_shading.h's liquid block keys the absorption on b
     CHECK_FALSE(blockOk(damage(raw, "#else\n        const float3 absorption = volThickness > 0.0f ?", "#else\n        const float3 absorption = volThickness >= 0.0f ?")));
 }
 
-TEST_CASE("F16 28 P5: the store produces the flag and counts the liquid, the glass lane sets the Liquid bit") {
-    const std::string storeCpp = codeOf("src/renderer/scene_store.cpp");
-    const std::string storeH   = codeOf("src/renderer/scene_store.h");
+TEST_CASE("F16 28 P5: the glass lane sets the Liquid bit") {
     const std::string glass    = codeOf("src/app/engine_f16_glass.cpp");
 
-    const auto eachOnce = [](const std::string& hay, const std::vector<std::string>& needles) {
-        for (const std::string& n : needles) {
-            if (countOf(hay, n) != 1u) return false;
-        }
-        return true;
-    };
-    const auto storeOk = [&eachOnce](const std::string& cpp, const std::string& h) {
-        return eachOnce(cpp, {"gm.flags=(gm.flags&~(MATERIAL_FEATURES_ALL<<MATERIAL_FEATURE_SHIFT))|(mask<<MATERIAL_FEATURE_SHIFT);if(desc&&sceneDepthThickness(*desc))gm.flags|=MATERIAL_FLAG_SCENE_THICKNESS;",
-                              "exp.flags=(exp.flags&~(MATERIAL_FEATURES_ALL<<MATERIAL_FEATURE_SHIFT))|(mask<<MATERIAL_FEATURE_SHIFT);if(desc&&sceneDepthThickness(*desc))exp.flags|=MATERIAL_FLAG_SCENE_THICKNESS;",
-                              "[[nodiscard]]boolroutedLiquid(constGPUMaterial&m)const{returnrouted(m)&&rasterTransportLiquid(m.flags);}",
-                              "if(routedLiquid(materials_[m]))++lqInstances_;", "if(routedLiquid(materials_[m]))--lqInstances_;",
-                              "if(lqInstances!=lqInstances_)return;", "u32SceneStore::liquidInstances()const{returnimpl_->lqInstances_;}"}) &&
-               countOf(h, "u32liquidInstances()const;") == 1u;
-    };
     const auto glassOk = [](const std::string& c) {
         return inOrderOnce(bodyAfter(c, "voidEngine::prepareF16Glass(u32renderWidth,u32renderHeight){"),
-                           {"if(store_&&store_->rasterVolumeInstances()>0u)consumers|=OpaqueDepthCopy::RasterVolume;",
-                            "if(store_&&store_->liquidInstances()>0u)consumers|=OpaqueDepthCopy::Liquid;", "depthCopy_->setConsumers(consumers);"});
+                           {"if(store_->rasterVolumeInstances()>0u)consumers|=OpaqueDepthCopy::RasterVolume;",
+                            "if(store_->liquidInstances()>0u)consumers|=OpaqueDepthCopy::Liquid;", "depthCopy_->setConsumers(consumers);"});
     };
-    CHECK(storeOk(storeCpp, storeH));
     CHECK(glassOk(glass));
 
-    // Canaries: no producer; the wrong consumer bit; the count not maintained.
-    CHECK_FALSE(storeOk(damage(storeCpp, "if(desc&&sceneDepthThickness(*desc))gm.flags|=MATERIAL_FLAG_SCENE_THICKNESS;", ""), storeH));
+    // Canary: the wrong consumer bit.  (The flag itself is checked by rf.78.flag_table.)
     CHECK_FALSE(glassOk(damage(glass, "consumers|=OpaqueDepthCopy::Liquid;", "consumers|=OpaqueDepthCopy::RasterVolume;")));
-    CHECK_FALSE(storeOk(damage(storeCpp, "if(routedLiquid(materials_[m]))++lqInstances_;", ""), storeH));
 }

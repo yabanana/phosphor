@@ -44,7 +44,6 @@ Dag buildDag(const RenderGraph& g) {
     d.succs.resize(d.n);
     for (const Dependency& dep : c.dependencies) {
         const u32 a = d.index[dep.from], b = d.index[dep.to];
-        if (a == ~0u || b == ~0u) continue;
         if (std::find(d.preds[b].begin(), d.preds[b].end(), a) == d.preds[b].end()) {
             d.preds[b].push_back(a);
             d.succs[a].push_back(b);
@@ -70,50 +69,38 @@ struct Bits {
     bool operator==(const Bits&) const = default;
 };
 
-// Attachment load/store bytes of a render group (same rules as
-// tbdr_passes.cpp: load if the first access loads; store if the version the
-// group leaves is read outside it or the resource is an output) + the fixed
-// cost of a render pass, in ms; `memorylessBytes` of textures that never
-// leave the tile.
+// DRAM time of the loads and stores of a render group plus the fixed cost of a render pass, in ms.  The passes that
+// will follow the group have no order yet: a version decides the store, not the first later use as in
+// buildRenderGroups.
 struct GroupModel {
     const RenderGraph& graph;
     const GraphCostParams& params;
 
-    [[nodiscard]] double cost(const std::vector<u32>& members) const {
+    // Does a pass outside `members` read the version of `resource` that they leave?
+    [[nodiscard]] bool readOutside(const std::vector<u32>& members, u32 resource) const {
         const auto& passes = graph.passes();
-        const auto& res    = graph.resources();
-        struct A { u32 r; bool load; u32 finalVersion; };
-        std::vector<A> atts;
-        auto find = [&](u32 r) -> A* {
-            for (A& a : atts) if (a.r == r) return &a;
-            return nullptr;
-        };
+        u32 left = 0;
         for (const u32 m : members) {
-            const PassNode& p = passes[m];
-            for (const Access& w : p.writes) {
-                if (!isAttachment(w.usage)) continue;
-                if (A* a = find(w.resource)) a->finalVersion = std::max(a->finalVersion, w.version);
-                else atts.push_back({w.resource, w.load == LoadIntent::Preserve, w.version});
-            }
-            for (const Access& r : p.reads) {
-                if (r.usage != Usage::DepthRead && r.usage != Usage::ColorAttachment) continue;
-                if (A* a = find(r.resource)) a->finalVersion = std::max(a->finalVersion, r.version);
-                else atts.push_back({r.resource, true, r.version});
+            for (const Access& a : passes[m].accesses()) {
+                if (a.resource == resource) left = std::max(left, a.version);
             }
         }
-        double bytes = 0;
-        for (const A& a : atts) {
-            const ResourceNode& node = res[a.r];
-            const double size = static_cast<double>(node.texture.estimatedBytes());
-            bool store = node.imported && (node.importFlags & ImportOutput);
-            for (u32 q = 0; q < passes.size() && !store; ++q) {
-                if (std::find(members.begin(), members.end(), q) != members.end()) continue;
-                for (const Access& r : passes[q].reads) {
-                    if (r.resource == a.r && r.version == a.finalVersion) store = true;
-                }
+        for (u32 p = 0; p < passes.size(); ++p) {
+            if (std::ranges::find(members, p) != members.end()) continue;
+            for (const Access& r : passes[p].reads) {
+                if (r.resource == resource && r.version == left) return true;
             }
-            if (a.load) bytes += size;
-            if (store) bytes += size;
+        }
+        return false;
+    }
+
+    [[nodiscard]] double cost(const std::vector<u32>& members) const {
+        double bytes = 0;
+        for (const AttachmentPlan& a : attachmentsOf(graph, members)) {
+            const ResourceNode& node = graph.resources()[a.resource];
+            const double        size = static_cast<double>(node.estimatedBytes());
+            if (a.load == LoadIntent::Preserve) bytes += size;
+            if ((node.importFlags & ImportOutput) || readOutside(members, a.resource)) bytes += size;
         }
         return bytes / (params.dramGBs * 1e9) * 1e3 + params.renderPassUs * 1e-3;
     }
@@ -133,8 +120,7 @@ struct LiveModel {
         users.resize(res.size());
         for (u32 r = 0; r < res.size(); ++r) {
             if (!res[r].imported) {
-                size[r] = static_cast<double>(res[r].kind == ResourceKind::Texture ? res[r].texture.estimatedBytes()
-                                                                                   : res[r].buffer.size);
+                size[r] = static_cast<double>(res[r].estimatedBytes());
             }
         }
         for (u32 i = 0; i < d.n; ++i) {
@@ -162,8 +148,7 @@ struct LiveModel {
 
 struct DpOutcome {
     std::vector<u32> order; // live indices
-    bool   exact  = true;
-    size_t states = 0;
+    bool             exact = true;
 };
 
 // Layered DP: state = (done set, open render group); per state a Pareto front
@@ -254,7 +239,6 @@ DpOutcome dpSearch(const RenderGraph& g, const Dag& d, const GraphCostParams& P,
                 }
             }
         }
-        out.states += next.size();
         if (next.size() > cap) {
             out.exact = false;
             auto best = [&](const State& st) {
@@ -299,7 +283,7 @@ std::vector<u32> anneal(const RenderGraph& g, const Dag& d, std::vector<u32> ord
     auto reindex = [&] { for (u32 k = 0; k < d.n; ++k) pos[order[k]] = k; };
     reindex();
     const Evaluation first = evaluateOrder(g, toPasses(d, order), alias, barriers, P);
-    if (!first.ok) return order;
+    if (!first.compiled.ok) return order;
     double cur = first.cost.J, bestJ = cur;
     std::vector<u32> best = order;
     const double t0 = 0.02, t1 = 0.0002; // ms
@@ -316,7 +300,7 @@ std::vector<u32> anneal(const RenderGraph& g, const Dag& d, std::vector<u32> ord
         cand.erase(cand.begin() + pos[v]);
         cand.insert(cand.begin() + target, v);
         const Evaluation e = evaluateOrder(g, toPasses(d, cand), alias, barriers, P);
-        if (!e.ok) continue;
+        if (!e.compiled.ok) continue;
         const double delta = e.cost.J - cur;
         if (delta <= 0 || std::uniform_real_distribution<double>(0, 1)(rng) < std::exp(-delta / temp)) {
             order = std::move(cand);
@@ -348,7 +332,7 @@ std::vector<std::vector<std::string>> subsets(const std::vector<std::string>& it
 } // namespace
 
 SizeAlign EstimatedSizer::textureSize(u32, const TextureDesc& desc) const {
-    // OPT-1 spike 3: compressible private textures carry +1/128 of metadata
+    // Measured: compressible private textures carry +1/128 of metadata
     // and a 2048-byte alignment (heapTextureSizeAndAlign, M5 Max).
     const u64 bytes = desc.estimatedBytes();
     return {alignUp(bytes + bytes / 128, 2048), 2048};
@@ -368,8 +352,8 @@ std::vector<GraphPlan> topPlans(const OptimizeResult& result, size_t k) {
     std::vector<GraphPlan> out;
     const PlanCandidate* baseline = nullptr;
     for (const PlanCandidate* c : sorted) {
-        const bool isBaseline = c->method == "greedy" && c->aliasPolicy == AliasPolicy::Greedy &&
-                                c->barrierPolicy == BarrierPolicy::Conservative &&
+        const bool isBaseline = c->plan.method == "greedy" && c->plan.aliasPolicy == AliasPolicy::Greedy &&
+                                c->plan.barrierPolicy == BarrierPolicy::Conservative &&
                                 c->cost.J == result.baseline.J;
         if (isBaseline && !baseline) baseline = c;
         if (out.size() >= k) continue;
@@ -389,14 +373,12 @@ Evaluation evaluateOrder(const RenderGraph& graph, const std::vector<u32>& order
                          BarrierPolicy barriers, const GraphCostParams& params) {
     static const EstimatedSizer sizer;
     CompileOptions opt;
-    opt.sizer         = &sizer;
     opt.order         = order;
     opt.aliasPolicy   = alias;
     opt.barrierPolicy = barriers;
     Evaluation e;
-    e.compiled = compile(graph, opt);
-    e.ok       = e.compiled.ok;
-    if (e.ok) e.cost = evaluateGraph(graph, e.compiled, params);
+    e.compiled = compile(graph, opt, &sizer);
+    if (e.compiled.ok) e.cost = evaluateGraph(graph, e.compiled, params);
     return e;
 }
 
@@ -409,42 +391,39 @@ OptimizeResult optimize(const std::string& family, const GraphBuilder& builder, 
         policies.push_back({AliasPolicy::Coloring, BarrierPolicy::Minimal}); // annealing uses the last
     }
 
+    const auto metrics = [](const GraphCost& c) {
+        return PlanMetrics{c.dramBytes, c.heapBytes, c.maxLiveBytes, c.frameMs};
+    };
     double bestJ = 1e300;
     auto consider = [&](const RenderGraph& g, const BuildChoices& ch, const std::string& method,
                         const std::vector<u32>& order, const Policy& pol) {
         const Evaluation e = evaluateOrder(g, order, pol.alias, pol.barriers, options.cost);
-        if (!e.ok) return;
-        PlanCandidate cand;
-        cand.choices       = ch;
-        cand.method        = method;
-        cand.aliasPolicy   = pol.alias;
-        cand.barrierPolicy = pol.barriers;
-        cand.cost          = e.cost;
-        cand.order         = namesOf(g, e.compiled.order);
-        GraphPlan& plan    = cand.plan;
+        if (!e.compiled.ok) return;
+        GraphPlan plan;
         plan.family        = family;
-        plan.order         = cand.order;
+        plan.order         = namesOf(g, e.compiled.order);
         plan.remat         = ch.remat;
         plan.async         = ch.async;
         plan.aliasPolicy   = pol.alias;
         plan.barrierPolicy = pol.barriers;
         plan.method        = method;
         plan.key           = graphKey(g, plan.order);
-        plan.predicted     = {e.cost.dramBytes, e.cost.heapBytes, e.cost.maxLiveBytes, e.cost.frameMs};
+        plan.predicted     = metrics(e.cost);
+        plan.baseline      = metrics(result.baseline);
         if (e.cost.J < bestJ - 1e-12) {
             bestJ       = e.cost.J;
             result.plan = plan;
         }
-        result.candidates.push_back(std::move(cand));
+        result.candidates.push_back({std::move(plan), e.cost});
     };
 
-    // Baseline: the end-of-F4 compiler on the scenario's default choices.
+    // Baseline: the default compiler on the scenario's default choices.
     {
         RenderGraph g;
         if (!builder(options.baselineChoices, g, &result.error)) return result;
         const Evaluation base = evaluateOrder(g, {}, AliasPolicy::Greedy, BarrierPolicy::Conservative, options.cost);
-        if (!base.ok) {
-            result.error = base.compiled.errors.empty() ? "baseline does not compile" : base.compiled.errors.front();
+        if (!base.compiled.ok) {
+            result.error = base.compiled.errors.front();
             return result;
         }
         result.baseline = base.cost;
@@ -482,9 +461,6 @@ OptimizeResult optimize(const std::string& family, const GraphBuilder& builder, 
         result.error = "no candidate compiled";
         return result;
     }
-    result.plan.baseline = {result.baseline.dramBytes, result.baseline.heapBytes, result.baseline.maxLiveBytes,
-                            result.baseline.frameMs};
-    for (PlanCandidate& c : result.candidates) c.plan.baseline = result.plan.baseline;
     result.ok = true;
     return result;
 }

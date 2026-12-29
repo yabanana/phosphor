@@ -1,10 +1,10 @@
 // F16 ticket 06: blend mode end to end (description, file, glTF loader, GPU flag).  Expected values come from the glTF 2.0
 // alphaMode rules (cutoff only for MASK, BLEND has no cutoff), from the spec's version rule (version-1 files load unchanged)
 // and from the flag bit numbering of gpu_types.h, not from the code under test.
-#include "core/launch_options.h"
 #include "diagnostics/bench_report.h"
 #include "diagnostics/f16_report_state.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/material_description.h"
 #include "renderer/material_description_io.h"
@@ -89,7 +89,6 @@ struct Loaded {
     GpuScene scene;
     NullTextureManager textures;
     ECS ecs;
-    bool ok = false;
 };
 
 // One temp file per load (phosphor_f16_06_<n>.gltf), removed after the load.
@@ -101,9 +100,7 @@ void load(Loaded& l, const std::string& json) {
         std::ofstream out(path);
         out << json;
     }
-    l.textures.createDefaultTextures();
-    GltfLoader loader(l.scene, l.textures, l.ecs);
-    l.ok = loader.loadFromFile(path.string());
+    loadGltf(path.string(), l.scene, l.textures, l.ecs);
     std::filesystem::remove(path);
 }
 
@@ -139,7 +136,6 @@ TEST_CASE("F16 06: glTF alphaMode reaches the GPU flag byte and the cutoff") {
         q.extra        = c.extra;
         Loaded l;
         load(l, quadJson(q));
-        REQUIRE(l.ok);
         REQUIRE(l.scene.materials().size() == 1);
         const GPUMaterial& m = l.scene.materials()[0];
         CHECK((m.flags & kFlagByte) == c.flags);
@@ -155,7 +151,6 @@ TEST_CASE("F16 06: glTF alphaMode reaches the description and the support report
         q.extra        = c.extra;
         Loaded l;
         load(l, quadJson(q));
-        REQUIRE(l.ok);
         REQUIRE(l.scene.materialDescriptions().size() == 1);
         CHECK(l.scene.materialDescriptions()[0].base.alphaMode == c.mode);
         // The description of a loaded material always passes validate() (the cutoff rule included).
@@ -172,7 +167,6 @@ TEST_CASE("F16 06: a glTF MASK material with an explicit cutoff of 0 is reported
     q.materialJson = R"({"alphaMode":"MASK","alphaCutoff":0})";
     Loaded l;
     load(l, quadJson(q));
-    REQUIRE(l.ok);
     REQUIRE(l.scene.materialSupport().size() == 1);
     bool saw = false;
     for (const std::string& w : l.scene.materialSupport()[0].warnings) saw |= w.find("alphaMode mask requires base.alphaCutoff > 0") != std::string::npos;
@@ -203,21 +197,21 @@ TEST_CASE("F16 06: toGPUMaterial of a blended component sets bit 4 and drops the
     }
 }
 
-TEST_CASE("F16 06: setMaterialDescription sets and clears bit 4 and keeps the other flags") {
+TEST_CASE("F16 06: setMaterialDescription replaces the flags of the record") {
     GpuScene scene;
     GPUMaterial g{};
-    g.flags = MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_SCENE_THICKNESS; // flags the description does not own
+    g.flags = MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_SCENE_THICKNESS; // SceneStore derives them from the description
     const u32 index = scene.addMaterial(g, MaterialDescription{}, "m", MaterialSupportReport{});
 
     MaterialDescription d;
     d.base.alphaMode   = MaterialAlphaMode::Blend;
     d.base.doubleSided = true;
     REQUIRE(scene.setMaterialDescription(index, d));
-    CHECK(scene.materials()[index].flags == (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_SCENE_THICKNESS | MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_BLEND));
+    CHECK(scene.materials()[index].flags == (MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_BLEND));
 
     d.base.alphaMode = MaterialAlphaMode::Opaque;
     REQUIRE(scene.setMaterialDescription(index, d));
-    CHECK(scene.materials()[index].flags == (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_SCENE_THICKNESS | MATERIAL_FLAG_DOUBLE_SIDED));
+    CHECK(scene.materials()[index].flags == MATERIAL_FLAG_DOUBLE_SIDED);
 
     d.base.alphaMode   = MaterialAlphaMode::Mask; // mask is a cutoff, not a flag
     d.base.alphaCutoff = 0.5f;
@@ -230,7 +224,7 @@ TEST_CASE("F16 06: setMaterialDescription sets and clears bit 4 and keeps the ot
     d.base.unlit       = true;
     REQUIRE(scene.setMaterialDescription(index, d));
     CHECK((scene.materials()[index].flags & kFlagByte) ==
-          (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_SCENE_THICKNESS | MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_UNLIT | MATERIAL_FLAG_BLEND));
+          (MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_UNLIT | MATERIAL_FLAG_BLEND));
     CHECK(scene.materials()[index].alphaCutoff == 0.0f);
 }
 
@@ -533,7 +527,7 @@ TEST_CASE("F16 06: the committed version-1 overrides fixture gives equal results
 namespace {
 bool parseArgs(std::vector<const char*> args, LaunchOptions& out, std::string& error) {
     args.insert(args.begin(), "phosphor");
-    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), out, error);
 }
 } // namespace
 
@@ -541,20 +535,15 @@ TEST_CASE("F16 06: fillF16ReportState copies the presence facts into the transpa
     LaunchOptions o;
     std::string error;
     REQUIRE_MESSAGE(parseArgs({"--render-path", "visibility"}, o, error), error);
-    F16SceneFacts facts = f16FactsFromOptions(o);
-    CHECK(facts.blendedInstances == 0); // an options-only caller leaves the counters at zero
-    CHECK(facts.heldBlendMaterials == 0);
-    facts.blendedInstances   = 7;
-    facts.heldBlendMaterials = 2;
     BenchReport report;
-    fillF16ReportState(o, facts, report);
+    fillF16ReportState(o, {.blendedInstances = 7, .heldBlendMaterials = 2}, report);
     const nlohmann::json doc = nlohmann::json::parse(reportToJson(report));
     CHECK(doc.at("transparency").at("blended_instances_last") == 7);
     CHECK(doc.at("transparency").at("held_blend_materials_last") == 2);
 
     SUBCASE("negative control: zero facts report zero") {
         BenchReport zero;
-        fillF16ReportState(o, f16FactsFromOptions(o), zero);
+        fillF16ReportState(o, {}, zero);
         const nlohmann::json z = nlohmann::json::parse(reportToJson(zero));
         CHECK(z.at("transparency").at("blended_instances_last") == 0);
         CHECK(z.at("transparency").at("held_blend_materials_last") == 0);
@@ -568,24 +557,23 @@ TEST_CASE("F16 06: the opaque-blend warning: causes, precedence, silence and the
     REQUIRE_MESSAGE(parseArgs({"--render-path", "visibility", "--transparency", "off"}, off, error), error);
     REQUIRE(on.transparency);
     REQUIRE_FALSE(off.transparency);
+    LaunchOptions forward = on, forwardOff = off;
+    forward.visibility = forwardOff.visibility = false;
 
-    CHECK(f16OpaqueBlendWarning(off, true, 3) == "blended materials rendered opaque: 3 instance(s) (--transparency off)");
-    CHECK(f16OpaqueBlendWarning(on, false, 1) == "blended materials rendered opaque: 1 instance(s) (legacy forward path)");
-    CHECK(f16OpaqueBlendWarning(off, false, 5) == "blended materials rendered opaque: 5 instance(s) (--transparency off)"); // the option wins
-    CHECK(f16OpaqueBlendWarning(on, true, 9).empty());   // effective: the blended instances are composited, nothing to warn about
-    CHECK(f16OpaqueBlendWarning(off, true, 0).empty());  // no blended instance at all
-    CHECK(f16OpaqueBlendWarning(on, false, 0).empty());
+    CHECK(f16OpaqueBlendWarning(off, 3) == "blended materials rendered opaque: 3 instance(s) (--transparency off)");
+    CHECK(f16OpaqueBlendWarning(forward, 1) == "blended materials rendered opaque: 1 instance(s) (legacy forward path)");
+    CHECK(f16OpaqueBlendWarning(forwardOff, 5) == "blended materials rendered opaque: 5 instance(s) (--transparency off)"); // the option wins
+    CHECK(f16OpaqueBlendWarning(on, 9).empty());       // effective: the blended instances are composited, nothing to warn about
+    CHECK(f16OpaqueBlendWarning(off, 0).empty());      // no blended instance at all
+    CHECK(f16OpaqueBlendWarning(forward, 0).empty());
 
     SUBCASE("the cause follows the report's reason") {
         BenchReport r;
-        F16SceneFacts facts;
-        facts.visibilityPath = true;
-        fillF16ReportState(off, facts, r);
+        fillF16ReportState(off, {}, r);
         CHECK(r.transparency.reason == "off");
-        fillF16ReportState(on, facts, r);
+        fillF16ReportState(on, {}, r);
         CHECK(r.transparency.reason.empty());
-        facts.visibilityPath = false;
-        fillF16ReportState(on, facts, r);
+        fillF16ReportState(forward, {}, r);
         CHECK(r.transparency.reason == "forward path");
     }
 }

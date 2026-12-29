@@ -11,11 +11,11 @@
 namespace phosphor::rg {
 
 // ---------------------------------------------------------------------------
-// OPT-1.1 -- offline graph optimiser (decision from OPT-1 spike 2).
+// Offline graph optimiser.
 //
 // For every combination of build choices (rematerialised signals, passes on
 // the async queue) the graph is rebuilt and its order searched:
-//   1. greedy: the F2 compiler's order (always a candidate: a plan is never
+//   1. greedy: the compiler's own order (always a candidate: a plan is never
 //      worse than greedy by the model);
 //   2. exact dynamic programming over downsets (state = passes done + the
 //      open render group, fusion exactly as the compiler does it; Pareto
@@ -23,8 +23,8 @@ namespace phosphor::rg {
 //      of states stays under `dpStateCap`;
 //   3. simulated annealing over topological orders judged by the real
 //      compiler + evaluateGraph(), from the greedy and the DP orders.
-// Each order is compiled with the end-of-F4 policies and, when `tryPolicies`,
-// with the OPT-1 ones (Coloring or ColoringStageClass aliasing, Minimal
+// Each order is compiled with the default policies and, when `tryPolicies`,
+// with the others (Coloring or ColoringStageClass aliasing, Minimal
 // barriers); the lowest J wins.
 // ---------------------------------------------------------------------------
 
@@ -38,7 +38,7 @@ struct BuildChoices {
 using GraphBuilder = std::function<bool(const BuildChoices& choices, RenderGraph& graph, std::string* error)>;
 
 /// Heap footprints without a GPU: TextureDesc::estimatedBytes() plus the
-/// lossless-compression metadata measured in OPT-1 spike 3 (+1/128, 2 KiB
+/// lossless-compression metadata measured on M5 Max (+1/128, 2 KiB
 /// alignment), buffers 256-byte aligned.
 class EstimatedSizer final : public ResourceSizer {
 public:
@@ -49,30 +49,25 @@ public:
 struct OptimizeOptions {
     std::vector<std::string> rematCandidates;
     std::vector<std::string> asyncCandidates;
-    BuildChoices             baselineChoices;  // what "off" builds (end of F4)
+    BuildChoices             baselineChoices;  // what "off" builds
     GraphCostParams          cost;
     size_t dpStateCap       = 200000;  // states per DP layer before giving up exactness
     u32    annealIterations = 20000;
     u32    seed             = 1;
-    bool   tryPolicies      = true;    // also compile with the OPT-1 policies
+    bool   tryPolicies      = true;    // also compile with the other policies
 };
 
-/// One evaluated candidate (for reports).
+/// One evaluated candidate: a loadable plan and its whole cost (for reports).
 struct PlanCandidate {
-    BuildChoices choices;
-    std::string  method;   // "greedy", "dp", "dp-beam", "anneal"
-    AliasPolicy   aliasPolicy   = AliasPolicy::Greedy;
-    BarrierPolicy barrierPolicy = BarrierPolicy::Conservative;
-    GraphCost    cost;
-    std::vector<std::string> order;
-    GraphPlan    plan;     // this candidate as a loadable plan (key, metrics)
+    GraphPlan plan;
+    GraphCost cost;
 };
 
 struct OptimizeResult {
     bool        ok = false;
     std::string error;
     GraphPlan   plan;                      // best candidate
-    GraphCost   baseline;                  // "off": baselineChoices, greedy order, F4 policies
+    GraphCost   baseline;                  // "off": baselineChoices, greedy order, default policies
     std::vector<PlanCandidate> candidates; // best per (choices, method)
 };
 
@@ -81,16 +76,14 @@ struct OptimizeResult {
 
 /// The `k` best distinct candidates by J (distinct: order, build choices or
 /// policies differ), best first; the baseline candidate (baseline choices,
-/// greedy order, end-of-F4 policies) is always included, as the last entry
+/// greedy order, default policies) is always included, as the last entry
 /// if it is not among them.  Plans to measure on the device: the model ranks,
-/// the measurement adopts (OPT-1: the model under-predicts latency-bound
-/// passes).
+/// the measurement adopts (the model under-predicts latency-bound passes).
 [[nodiscard]] std::vector<GraphPlan> topPlans(const OptimizeResult& result, size_t k);
 
 /// Compile `graph` with `order` (empty: greedy) and the given policies using
-/// the estimated sizer, then evaluate it.  `ok` false if compilation fails.
+/// the estimated sizer, then evaluate it.  No cost if compilation fails.
 struct Evaluation {
-    bool ok = false;
     CompiledGraph compiled;
     GraphCost     cost;
 };

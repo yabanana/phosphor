@@ -484,7 +484,7 @@ class Context:
 
 
 def seed_agreement(np, first, second):
-    """Stricter of the two seed-relative errors, with the signal support (as bench/f13_budget/reference.py)."""
+    """Stricter of the two seed-relative errors, with the signal support."""
     support = min(float(np.sqrt(np.mean(image ** 2))) for image in (first, second))
     return support, float(np.sqrt(np.mean((first - second) ** 2))) / max(support, 1e-6)
 

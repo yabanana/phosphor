@@ -1,0 +1,13 @@
+#!/bin/sh
+# Repository-local developer commands. The renderer lives in the build directory.
+set -eu
+if [ "${1:-}" != quality ]; then
+    echo "Usage: ./phosphor quality --help" >&2
+    exit 2
+fi
+shift
+cd "$(dirname "$0")"
+if command -v uv >/dev/null 2>&1; then
+    exec uv run --no-project --python '>=3.10' --with-requirements tools/quality/requirements.txt python -B tools/quality/cli.py "$@"
+fi
+exec python3 -B tools/quality/cli.py "$@"

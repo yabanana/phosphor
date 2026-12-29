@@ -9,6 +9,7 @@ import re
 import signal
 import subprocess
 import time
+import gpu_lock
 from run_checked import run_checked
 
 
@@ -67,6 +68,11 @@ def main():
         env.pop(key, None)
     base = [app, '--offscreen', '--no-ui', '--no-vsync', '--fixed-timestep', '--warmup', '0', '--bench', '1',
             '--scene', 'procedural', '--resolution', '640x360', '--post', '--upscaler', 'temporal', '--render-scale', '.75']
+    with gpu_lock.hold():
+        check(a, base, env)
+
+
+def check(a, base, env):
     results = []
     for mode in ('direct',) if a.direct_only else ('direct', 'isolated'):
         command = [*base, '--metalfx-mode', mode, '--frames', str(a.frames), '--resize-every', '30', '--temporal-views', '2',

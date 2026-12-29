@@ -151,7 +151,7 @@ class Cameras(unittest.TestCase):
             self.assertGreater(float(centre @ toward), 0.9999)
 
 
-class EdgesAndCache(unittest.TestCase):
+class Edges(unittest.TestCase):
     def floor(self):
         position, directions = g.camera_rays(np, g.EDGE_CAMERA)
         return g.floor_points(np, position, directions)
@@ -192,30 +192,6 @@ class EdgesAndCache(unittest.TestCase):
             result = g.evaluate_edges(np, root)
         self.assertTrue(result["gate_pass"], result)
         self.assertTrue(result["control_fails"], result)
-
-    def test_the_cache_gate_follows_the_closed_form_and_the_opaque_engine_fails_it(self):
-        wx, wz = self.floor()
-        cos_sun = math.cos(math.radians(25.0))
-        t = g.schlick_pass(cos_sun) * np.asarray(g.TINT)
-        (sx0, sx1), (sz0, sz1) = g.CACHE_REGION["shadow"]
-        shadow = np.isfinite(wx) & (wx > sx0) & (wx < sx1) & (wz > sz0) & (wz < sz1)
-
-        def image(factor):
-            im = np.full(wx.shape + (3,), 0.5, dtype=np.float32)
-            im[shadow] = (0.5 * factor).astype(np.float32)
-            return im
-
-        with tempfile.TemporaryDirectory() as folder:
-            root = pathlib.Path(folder)
-            for key, factor in (("edge@csm", t), ("cache@csm", t), ("cachebefore@csm", np.zeros(3))):
-                (root / key).mkdir()
-                write_pfm(root / key / "engine.pfm", image(factor))
-            result = g.evaluate_cache(np, root)
-        self.assertTrue(result["runs"]["cache@csm"]["passed"], result)
-        self.assertTrue(result["runs"]["cachebefore@csm"]["passed"], result)  # passes by failing the gate
-        self.assertFalse(result["runs"]["cachebefore@csm"]["gate_pass"])
-        self.assertTrue(result["passed"], result)
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

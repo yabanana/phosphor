@@ -33,6 +33,12 @@ TEST_CASE("F13 reflection solid-angle reference agrees with independent rough me
     // Resampling rejected NDF proposals would double energy for this case.
     CHECK(estimate.x*2!=doctest::Approx(reference.x));
 }
+TEST_CASE("rf.56.reflection_flags_follow_the_cache_writer"){
+    CHECK(reflectionGiFlags(GiMode::Off)==0u);
+    CHECK(reflectionGiFlags(GiMode::DDGI)==REFLECTION_ENABLE_GI);
+    CHECK(reflectionGiFlags(GiMode::Cache)==(REFLECTION_ENABLE_GI|REFLECTION_ENABLE_CACHE));
+    CHECK(reflectionGiFlags(GiMode::ReSTIR)==(REFLECTION_ENABLE_GI|REFLECTION_ENABLE_CACHE));
+}
 TEST_CASE("F13 reflection roughness selection is continuous and misses remain explicit"){
     ReflectionSettings s;REQUIRE(validReflectionSettings(s));CHECK(reflectionRTWeight(s.rtRoughnessLow,s)==1);CHECK(reflectionRTWeight(s.rtRoughnessHigh,s)==0);
     CHECK(reflectionRTWeight((s.rtRoughnessLow+s.rtRoughnessHigh)*.5f,s)==doctest::Approx(.5));
@@ -136,6 +142,7 @@ TEST_CASE("F13 static probe hierarchy matches independently flattened world geom
     // Static flag / visibility membership changes need no slot or topology move.
     instances[0].flags&=~4u;reflectionProbeStaticSlots(instances,nodes,{},selected);CHECK(selected.empty());
     instances[0].flags|=4u;instances[1].flags&=~1u;reflectionProbeStaticSlots(instances,nodes,{},selected);CHECK(selected==std::vector<u32>{0});
+    const auto withoutChild=reflectionProbeWorldBounds(instances,meshes,worlds);REQUIRE(withoutChild);CHECK(withoutChild->maximum.x==doctest::Approx(101));
     instances[1].flags|=1u;nodes[1].parentSlot=1;reflectionProbeStaticSlots(instances,nodes,{},selected);CHECK(selected==std::vector<u32>{0});
 }
 
@@ -171,7 +178,11 @@ TEST_CASE("F13.5 tabulated split-sum DFG matches the independent BRDF quadrature
         double sampled=0;constexpr u32 side=256;
         for(u32 i=0;i<side;++i)for(u32 j=0;j<side;++j){const auto d=sampleSpecular(s,{(i+.5)/side,(j+.5)/side});if(d.valid)sampled+=d.weight.x;}
         sampled/=double(side)*side;
-        CAPTURE(roughness);CAPTURE(nv);CAPTURE(f0);CAPTURE(lookup.x);CAPTURE(sampled);
+        CAPTURE(roughness);
+        CAPTURE(nv);
+        CAPTURE(f0);
+        CAPTURE(lookup.x);
+        CAPTURE(sampled);
         CHECK(std::abs(double(lookup.x)-sampled)<=6e-3);worst=std::max(worst,std::abs(double(lookup.x)-sampled));
         if(roughness>=.3f){const auto grid=reflectionReference(s,512,1024,white);CHECK(std::abs(double(lookup.x)-grid.x)<=6e-3);}
     }
@@ -242,4 +253,27 @@ TEST_CASE("F16 probe placement widens only the flat axes of a scene box") {
     CHECK(stepped.minimum.x==std::nextafter(1e9f,-std::numeric_limits<float>::infinity()));
     // Every axis flat (a single point): all three widened, the probe is valid.
     const ReflectionProbeBounds point{glm::vec3(1.f,2.f,3.f),glm::vec3(1.f,2.f,3.f)};CHECK(validReflectionProbe(place(reflectionProbePlacementBox(point))));
+}
+
+TEST_CASE("rf.59.work-matches-readers") {
+    // For each mode and AO state: does a kernel of the mode read the probe (behind its flag), do its rays read the
+    // pre-composite (SSR and RT only), and is some output left without a kernel that writes it.
+    struct Row { ReflectionMode mode; bool ao, probeReader, preCompositeReader, unwrittenOutput; };
+    constexpr Row rows[] = {
+        {ReflectionMode::Off, false, false, false, true},   {ReflectionMode::Off, true, false, false, true},
+        {ReflectionMode::SSR, false, true, true, true},     {ReflectionMode::SSR, true, true, true, false},
+        {ReflectionMode::RT, false, true, true, true},      {ReflectionMode::RT, true, true, true, false},
+        {ReflectionMode::Probes, false, true, false, true}, {ReflectionMode::Probes, true, true, false, false},
+    };
+    for (const Row& row : rows)
+        for (const bool probeFlag : {false, true}) {
+            CAPTURE(u32(row.mode));
+            CAPTURE(row.ao);
+            CAPTURE(probeFlag);
+            const u32 flags = REFLECTION_ENABLE_SSR | (probeFlag ? REFLECTION_ENABLE_PROBES : 0u);
+            const auto work = reflectionWork(row.mode, row.ao, flags);
+            CHECK(work.probe == (row.probeReader && probeFlag));
+            CHECK(work.preComposite == row.preCompositeReader);
+            CHECK(work.clear == row.unwrittenOutput);
+        }
 }

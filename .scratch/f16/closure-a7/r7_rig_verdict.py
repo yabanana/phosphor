@@ -8,26 +8,23 @@ DELAYED 1 (the --debug-pipeline-delay rigs, pass and fail alike; R7 residual rev
 
 KIND solo: route-toggle/blend=1/solo=1 (first toggle measured).  TAG VN = no forced overflow, any other tag = forced overflow
            (--debug-meshlets-corrupt count, exit 1 from the MESHLETS control by design).
-  EXPECT pass: verdict PASS on the PIPELINES line and in report.overflow_skip (none without forced overflow); measured misses, drawn
-               holds and fallbacks 0 in all three owners; no OVERFLOW-SKIP FAIL line; measured fallbackDraws 0; GPU-SCENE PASS; no
-               validation / error line.
-  EXPECT fail: the control -- verdict FAIL with an OVERFLOW-SKIP FAIL line and a measured miss, hold or fallback.
+  EXPECT pass: the expected exit; measured fallbackDraws 0; GPU-SCENE PASS; no validation / error line.
 KIND blendonly: route-toggle/solo=1 (third closing review, item 4: a BLEND-only load -- slab and sphere blended, never routed -- whose
            toggles at updates 30, 90, 150 route the pane through a new BLEND edit; 60, 120, 180 un-route it), forced overflow.
   EXPECT pass: as solo's pass, plus TRANSPARENCY-GATE applies == 1 and held-frames >= MIN_HELD (default 1; the delay rig passes 3: the
                first routing edit is held by the routed half of the gate until the routed value's pipelines are final, the later ones
                find them final), no skipped transparent draw (transparency.deferred_draws - held-frames == 0) and no "transparent
                candidate list deferred" fallback use in the whole run.
-  EXPECT fail: the control -- a measured fallback draw, a measured miss, a skipped draw or a list-deferred fallback use.
+  EXPECT fail: the control -- a measured fallback draw, a skipped draw or a list-deferred fallback use.
 KIND late: route-toggle/late=1 (routed-only load, BLEND add at update N, the routed instances destroyed once the add is APPLIED:
            the bench's "ROUTE-LATE add-frame A applied-frame P unroute-frame U held-observed H" line, or "ROUTE-LATE FAIL" when the add
            is still held 400 updates later), forced overflow, --warmup 0.
-  EXPECT pass: no miss / hold / fallback in any owner, no "overflow skip not served", no skipped transparent draw
+  EXPECT pass: no skipped transparent draw
                (transparency.deferred_draws - TRANSPARENCY-GATE held-frames == 0, no "Transparent draw skipped", applied-absent and
                uncovered-blend frames 0), TRANSPARENCY-GATE applies == 1 (the add was held by at least one sync and applied once), one
                ROUTE-LATE line with U == P + 1 > A and H >= 1, no ROUTE-LATE FAIL, exit 1 with EXIT 1, no validation / error line.
   EXPECT ref:  the declared reference (/declared=1): as pass, with applies 0 and its "ROUTE-LATE declared unroute-frame U" line.
-  EXPECT fail: the control -- a miss, a not-served warning, a skipped draw, or an applied-absent / uncovered frame; and the schedule ran
+  EXPECT fail: the control -- a skipped draw, or an applied-absent / uncovered frame; and the schedule ran
                (a ROUTE-LATE line: R7 residual review -- a run without one, e.g. a bench re-entry that never re-ran the add, is never a
                pass and never a met control).
 KIND hold: route-toggle/hold=K (R7 residual review: one routed delta at update N on a BLEND-only load), forced overflow.
@@ -65,13 +62,8 @@ import json
 import re
 import sys
 
-OWNERS = ("visibility", "shadows", "direct")
 NOISE = re.compile(r"^BENCH |MESHLETS|blend state set to disabled|Validation Enabled|Descriptor.*Validation|Specialization Validation|"
                    r"^GPU-SCENE|^PIPELINES")
-
-
-def owner(skip, name, key):
-    return (skip.get(name) or {}).get(key) or 0
 
 
 def main(argv):
@@ -86,8 +78,6 @@ def main(argv):
     except Exception:  # a crash leaves no report
         report = {}
     exit_line = next((l for l in reversed(lines) if l.startswith("EXIT")), "no EXIT line")
-    skip = report.get("overflow_skip") or {}
-    fail_lines = [l for l in lines if l.startswith("OVERFLOW-SKIP FAIL")]
     fallback_draws = ((report.get("pipelines") or {}).get("measured") or {}).get("fallbackDraws")
     problems = [l for l in lines if not l.startswith("[INFO]") and re.search(r"error|fault|assert|abort|exception|validation", l, re.I)
                 and not NOISE.search(l)]
@@ -97,7 +87,7 @@ def main(argv):
         reasons[m.group(1).strip()] = reasons.get(m.group(1).strip(), 0) + 1
     print(f"{tag}: rc {rc} | {exit_line} | GPU-SCENE {gpu_scene[-1] if gpu_scene else None} | overflow frames "
           f"{(report.get('meshlets') or {}).get('overflow_frames')} | fallbackDraws {fallback_draws} | gpu_allocations {report.get('gpu_allocations')}")
-    print(f"  fallback reasons {reasons or 'none'} | OVERFLOW-SKIP FAIL lines {fail_lines or 'none'} | problems {len(problems)} {problems[:3]}")
+    print(f"  fallback reasons {reasons or 'none'} | problems {len(problems)} {problems[:3]}")
     red = []
     gate = re.search(r"^TRANSPARENCY-GATE held-frames (\d+) \| applies (\d+) \| applied-absent-frames (\d+) \| uncovered-blend-frames (\d+)",
                      text, re.M)
@@ -105,7 +95,7 @@ def main(argv):
     deferred = (report.get("transparency") or {}).get("deferred_draws")
     skipped = deferred - held if deferred is not None else None
     # R7 residual review: the delay's evidence on the delay rigs (pass and fail alike).
-    delay = re.search(r"^PIPELINE-DELAY frames (\d+) \| delayed (\d+) \| pending (\d+) \| abandoned-twins (\d+)$", text, re.M)
+    delay = re.search(r"^PIPELINE-DELAY frames (\d+) \| delayed (\d+) \| pending (\d+)$", text, re.M)
     if delayed_required:
         print(f"  PIPELINE-DELAY {delay.groups() if delay else 'missing'}")
         if not delay or int(delay.group(2)) == 0:
@@ -191,8 +181,7 @@ def main(argv):
         print(f"  gate held-frames {held} applies {applies} applied-absent {absent} uncovered {uncovered} | deferred_draws {deferred} -> "
               f"skipped {skipped} | list-deferred fallback uses {listed} (min held {min_held})")
         if expect == "fail":
-            measured = sum(owner(skip, o, "measured_misses") for o in OWNERS)
-            met = bool((fallback_draws or 0) > 0 or measured or (skipped or 0) > 0 or listed)
+            met = bool((fallback_draws or 0) > 0 or (skipped or 0) > 0 or listed)
             print(f"R7-RUN {tag} {'FAILS-AS-REQUIRED' if met else 'DID-NOT-FAIL'}")
             return 0 if met else 1
         if applies != 1 or held < min_held: red.append(f"applies {applies} held-frames {held} (expected 1 and >= {min_held})")
@@ -201,43 +190,22 @@ def main(argv):
         if listed: red.append(f"{listed} list-deferred fallback uses")
         kind = "solo"  # then every solo pass check
     if kind == "solo":
-        pipelines = next((l for l in reversed(lines) if l.startswith("PIPELINES")), "")
-        verdict = re.search(r"\| overflow-skip (PASS|FAIL)$", pipelines)
-        verdict = verdict.group(1) if verdict else None
-        measured = {o: (owner(skip, o, "measured_misses"), owner(skip, o, "measured_holds"), owner(skip, o, "measured_fallbacks")) for o in OWNERS}
-        neutral = {o: owner(skip, o, "measured_neutral_holds") for o in OWNERS}
-        print(f"  overflow-skip verdict {verdict} (json {skip.get('verdict')}) | measured (misses, holds, fallbacks) {measured} | neutral {neutral}")
-        clean = all(m == (0, 0, 0) for m in measured.values())
         forced = tag != "VN"
-        if expect == "fail":
-            met = verdict == "FAIL" and skip.get("verdict") == "FAIL" and not clean and bool(fail_lines)
-            print(f"R7-RUN {tag} {'FAILS-AS-REQUIRED' if met else 'DID-NOT-FAIL'}")
-            return 0 if met else 1
-        if verdict != ("PASS" if forced else None) or skip.get("verdict") != verdict: red.append(f"verdict {verdict} / json {skip.get('verdict')}")
         if (rc, exit_line) != ((1, "EXIT 1") if forced else (0, "EXIT 0")): red.append(f"exit {rc} / {exit_line}")
-        if not clean: red.append("measured misses, holds or fallbacks")
-        if fail_lines: red.append("OVERFLOW-SKIP FAIL lines")
         if fallback_draws != 0: red.append(f"measured fallbackDraws {fallback_draws}")
         if not gpu_scene or gpu_scene[-1][2] != "PASS": red.append("GPU-SCENE not PASS")
     elif kind == "late":
-        misses = sum(owner(skip, o, "misses") for o in OWNERS)
-        holds = sum(owner(skip, o, "holds") for o in OWNERS)
-        fallbacks = sum(owner(skip, o, "fallbacks") for o in OWNERS)
-        neutral = sum(owner(skip, o, "neutral_holds") for o in OWNERS)
         warned = len(re.findall(r"Transparent draw skipped", text))
-        not_served = len(re.findall(r"overflow skip not served \(skip pipeline not final\)", text))
-        print(f"  overflow-skip misses {misses} holds {holds} neutral {neutral} fallbacks {fallbacks} not-served {not_served} | gate held-frames "
-              f"{held} applies {applies} applied-absent {absent} uncovered {uncovered} | deferred_draws {deferred} -> skipped {skipped} "
+        print(f"  gate held-frames {held} applies {applies} applied-absent {absent} uncovered {uncovered} | deferred_draws {deferred} -> skipped {skipped} "
               f"(warnings {warned})")
         late_any = re.findall(r"^ROUTE-LATE (add-frame|FAIL|declared)", text, re.M)
         if expect == "fail":
             if not late_any:  # R7 residual review: the schedule never ran (e.g. a bench re-entry): not a met control
                 print(f"R7-RUN {tag} DID-NOT-FAIL: INVALID (no ROUTE-LATE line: the schedule never ran)")
                 return 1
-            met = bool(misses or not_served or (skipped or 0) > 0 or warned or absent or uncovered)
+            met = bool((skipped or 0) > 0 or warned or absent or uncovered)
             print(f"R7-RUN {tag} {'FAILS-AS-REQUIRED' if met else 'DID-NOT-FAIL'}")
             return 0 if met else 1
-        if misses or holds or fallbacks or not_served: red.append(f"misses {misses} holds {holds} fallbacks {fallbacks} not-served {not_served}")
         if skipped != 0 or warned: red.append(f"skipped draws {skipped} (warnings {warned})")
         if absent or uncovered: red.append(f"applied-absent {absent} uncovered {uncovered}")
         late = re.findall(r"^ROUTE-LATE add-frame (\d+) applied-frame (\d+) unroute-frame (\d+) held-observed (\d+)$", text, re.M)
@@ -254,8 +222,6 @@ def main(argv):
                 if not (u == p + 1 and p >= a and h >= 1): red.append(f"ROUTE-LATE add {a} applied {p} unroute {u} held-observed {h}")
         if expect == "ref" and (applies != 0 or len(declared) != 1): red.append(f"reference: applies {applies}, {len(declared)} declared lines")
         if (rc, exit_line) != (1, "EXIT 1"): red.append(f"forced-overflow exit {rc} / {exit_line}")
-        if fail_lines: red.append("OVERFLOW-SKIP FAIL lines")
-        if any(r.startswith("overflow skip") for r in reasons): red.append("overflow-skip fallback uses")
     else:
         print(f"R7-RUN {tag} RED: unknown kind {kind}")
         return 1

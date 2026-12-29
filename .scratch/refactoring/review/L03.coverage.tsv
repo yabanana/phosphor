@@ -1,0 +1,41 @@
+shaders/gpu_scene.metal	S	read in full; not compiled
+shaders/transforms.metal	S	read in full; not compiled; L03-I4
+src/platform/metal/gpu_scene_buffers.cpp	S	L03-12
+src/platform/metal/gpu_scene_buffers.h	S	no finding
+src/platform/metal/gpu_scene_check.cpp	S	no finding
+src/platform/metal/gpu_scene_check.h	S	no finding
+src/platform/metal/metal_texture_manager.cpp	S	L03-04
+src/platform/metal/metal_texture_manager.h	S	no finding
+src/renderer/gpu_queue.h	S	no finding
+src/renderer/gpu_scene.cpp	S	L03-05, 11
+src/renderer/gpu_scene.h	S	L03-11
+src/renderer/gpu_scene_layout.h	S	no finding
+src/renderer/gpu_types.h	S	read in full; layout semantics checked for scene/material types, other domains read without checking their users (L03-09)
+src/renderer/mesh_bounds.h	S	no finding
+src/renderer/scene_check.cpp	S	no finding
+src/renderer/scene_check.h	S	no finding
+src/renderer/scene_extract.cpp	S	L03-05, 10, 11
+src/renderer/scene_extract.h	S	no finding
+src/renderer/scene_store.cpp	S	L03-01, 05, 06, 08, 12; ranges re-opened before citing
+src/renderer/scene_store.h	S	L03-06, 09
+src/renderer/scene_upload_route.h	S	no finding
+src/renderer/transform_math.h	S	no finding
+src/renderer/transform_reference.cpp	S	no finding
+src/renderer/transform_reference.h	S	no finding
+src/scene/camera.cpp	S	no finding
+src/scene/camera.h	S	L03-11 (unused accessors)
+src/scene/components.h	S	L03-07, 11
+src/scene/ecs.cpp	S	L03-07
+src/scene/ecs.h	S	L03-07; CPU probe
+src/scene/gltf_contained_fs.cpp	S	no finding
+src/scene/gltf_contained_fs.h	S	no finding
+src/scene/gltf_lights.cpp	S	no finding
+src/scene/gltf_lights.h	S	no finding
+src/scene/gltf_loader.cpp	S	L03-02, 03, 04, 05; exercised by a CPU probe under ASan
+src/scene/gltf_loader.h	S	no finding
+src/scene/mesh_processing.cpp	S	no finding
+src/scene/mesh_processing.h	S	no finding
+src/scene/procedural.cpp	S	no finding
+src/scene/procedural.h	S	no finding
+src/scene/texture_manager.cpp	S	L03-04
+src/scene/texture_manager.h	S	L03-04

@@ -1,14 +1,32 @@
 #include <doctest/doctest.h>
 
 #include "renderer/gpu_scene.h"
+#include "renderer/meshlet_layout.h"
+#include "renderer/scene_store.h"
+#include "scene/ecs.h"
 #include "scene/procedural.h"
+
+#include <stdexcept>
 
 using namespace phosphor;
 
 namespace {
 
-MeshHandle upload(GpuScene& scene, const MeshData& m) {
-    return scene.uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices);
+// Separate triangles cooked one per meshlet: the triangle count is the meshlet count.
+MeshHandle uploadMeshlets(GpuScene& scene, u32 count) {
+    MeshData m;
+    for (u32 i = 0; i < count; ++i) {
+        const float x = static_cast<float>(i);
+        m.positions.insert(m.positions.end(), {{x, 0, 0}, {x + 0.5f, 0, 0}, {x, 1, 0}});
+        m.indices.insert(m.indices.end(), {3 * i, 3 * i + 1, 3 * i + 2});
+    }
+    return scene.uploadMesh(m);
+}
+
+MeshletBuildOptions oneTrianglePerMeshlet() {
+    MeshletBuildOptions cook;
+    cook.maxTriangles = 1;
+    return cook;
 }
 
 } // namespace
@@ -19,8 +37,8 @@ TEST_CASE("uploadMesh records per-mesh offsets into the global arrays") {
     const MeshData sphere = ProceduralMeshes::generateSphere(1.0f, 16, 8);
 
     const u64 v0 = scene.geometryVersion();
-    const MeshHandle a = upload(scene, cube);
-    const MeshHandle b = upload(scene, sphere);
+    const MeshHandle a = scene.uploadMesh(cube);
+    const MeshHandle b = scene.uploadMesh(sphere);
     CHECK(scene.geometryVersion() > v0);
 
     REQUIRE(a == 0);
@@ -40,10 +58,46 @@ TEST_CASE("uploadMesh records per-mesh offsets into the global arrays") {
     CHECK(scene.indices().size() == cube.indices.size() + sphere.indices.size());
 }
 
+TEST_CASE("uploadMesh stores the attributes a mesh has, fills in the others and refuses one of another length") {
+    const MeshData whole{.positions = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}},
+                         .normals   = {{0, 0, 1}, {0, 0, 1}, {1, 0, 0}},
+                         .tangents  = {{1, 0, 0, -1}, {1, 0, 0, -1}, {0, 1, 0, -1}},
+                         .uvs       = {{0, 1}, {1, 1}, {0, 0.5f}},
+                         .indices   = {0, 1, 2},
+                         .colors    = {{1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1}}};
+    GpuScene scene;
+    scene.uploadMesh(whole);
+    scene.uploadMesh({.positions = whole.positions, .indices = whole.indices});
+    REQUIRE(scene.vertices().size() == 6);
+    REQUIRE(scene.vertexColors().size() == 6);
+    for (size_t i = 0; i < 6; ++i) {
+        CAPTURE(i);
+        const bool given = i < 3;
+        const GPUVertex& v = scene.vertices()[i];
+        CHECK(glm::vec3(v.px, v.py, v.pz) == whole.positions[i % 3]);
+        CHECK(glm::vec3(v.nx, v.ny, v.nz) == (given ? whole.normals[i] : glm::vec3(0, 1, 0)));
+        CHECK(glm::vec4(v.tx, v.ty, v.tz, v.tw) == (given ? whole.tangents[i] : glm::vec4(1, 0, 0, 1)));
+        CHECK(glm::vec2(v.u, v.v) == (given ? whole.uvs[i] : glm::vec2(0)));
+        CHECK(scene.vertexColors()[i] == (given ? whole.colors[i] : glm::vec4(1)));
+    }
+
+    const auto refused = [&](auto attribute) {
+        MeshData shorter = whole;
+        (shorter.*attribute).pop_back();
+        CHECK_THROWS_AS(scene.uploadMesh(shorter), std::invalid_argument);
+    };
+    refused(&MeshData::normals);
+    refused(&MeshData::tangents);
+    refused(&MeshData::uvs);
+    refused(&MeshData::colors);
+    CHECK(scene.getMeshCount() == 2);
+    CHECK(scene.vertices().size() == 6);
+}
+
 TEST_CASE("meshlet data stays inside the global buffers") {
     GpuScene scene;
-    upload(scene, ProceduralMeshes::generateTorus(1.5f, 0.5f, 32, 16));
-    upload(scene, ProceduralMeshes::generatePlane(4.0f, 4.0f, 8, 8));
+    scene.uploadMesh(ProceduralMeshes::generateTorus(1.5f, 0.5f, 32, 16));
+    scene.uploadMesh(ProceduralMeshes::generatePlane(4.0f, 4.0f, 8, 8));
 
     const auto& meshlets = scene.meshlets();
     REQUIRE(!meshlets.empty());
@@ -74,7 +128,7 @@ TEST_CASE("addMaterial appends to the library and clear resets everything") {
     GPUMaterial m{};
     CHECK(scene.addMaterial(m) == 0);
     CHECK(scene.addMaterial(m) == 1);
-    upload(scene, ProceduralMeshes::generateCube(0.5f));
+    scene.uploadMesh(ProceduralMeshes::generateCube(0.5f));
 
     const u64 before = scene.geometryVersion();
     scene.clear();
@@ -82,6 +136,38 @@ TEST_CASE("addMaterial appends to the library and clear resets everything") {
     CHECK(scene.materials().empty());
     CHECK(scene.getMeshCount() == 0);
     CHECK(scene.vertices().empty());
+}
+
+TEST_CASE("rf.31.sealed_upload_throws") {
+    GpuScene scene;
+    scene.uploadMesh(ProceduralMeshes::generatePlane(2.0f, 2.0f, 1, 1));
+    scene.sealGeometry();
+
+    CHECK_THROWS_AS(scene.uploadMesh(ProceduralMeshes::generateCube(1.0f)), std::logic_error);
+    CHECK(scene.getMeshCount() == 1);
+}
+
+TEST_CASE("rf.31.refusal_changes_nothing") {
+    GpuScene scene;
+    scene.uploadMesh(ProceduralMeshes::generatePlane(2.0f, 2.0f, 1, 1));
+    scene.sealGeometry();
+    const u64    version  = scene.geometryVersion();
+    const u32    meshes   = scene.getMeshCount();
+    const size_t vertices = scene.vertices().size();
+
+    CHECK_THROWS(scene.uploadMesh(ProceduralMeshes::generateCube(1.0f)));
+    CHECK(scene.geometryVersion() == version);
+    CHECK(scene.getMeshCount() == meshes);
+    CHECK(scene.vertices().size() == vertices);
+}
+
+TEST_CASE("rf.31.clear_reopens") {
+    GpuScene scene;
+    scene.sealGeometry();
+    scene.clear();
+
+    scene.uploadMesh(ProceduralMeshes::generateCube(1.0f));
+    CHECK(scene.getMeshCount() == 1);
 }
 
 TEST_CASE("procedural meshes are well formed") {
@@ -104,6 +190,7 @@ TEST_CASE("procedural meshes are well formed") {
 // ---------------------------------------------------------------------------
 namespace {
 constexpr u32 kWhite = 90, kMr = 91, kNormal = 92;
+constexpr BaseTextures kDefaults{kWhite, kMr, kNormal, kWhite, kWhite};
 
 GPUMaterial texturedMaterial() {
     GPUMaterial g{};
@@ -128,12 +215,12 @@ MaterialDescription describedWithAllTextures() {
 
 TEST_CASE("GpuScene::setMaterialDescription: a removed texture binds the documented default, never the old one") {
     GpuScene scene;
-    scene.setBaseTextureDefaults(kWhite, kMr, kNormal);
+    scene.setBaseTextureDefaults(kDefaults);
     scene.addMaterial(texturedMaterial(), describedWithAllTextures(), "m", MaterialSupportReport{});
 
     MaterialDescription edited = describedWithAllTextures();
-    edited.base.normalTexture = textureSlot(TextureColorSpace::Linear, TextureChannel::Rgb); // removed
-    edited.base.emissiveTexture = textureSlot(TextureColorSpace::SRGB, TextureChannel::Rgb); // removed
+    edited.base.normalTexture = textureSlot(TextureColorSpace::Linear); // removed
+    edited.base.emissiveTexture = textureSlot(TextureColorSpace::SRGB); // removed
     REQUIRE(scene.setMaterialDescription(0, edited));
     const GPUMaterial& g = scene.materials()[0];
     CHECK(g.normalTex == kNormal);
@@ -162,7 +249,7 @@ TEST_CASE("GpuScene::setMaterialDescription: without registered defaults a remov
 
 TEST_CASE("GpuScene::setMaterialDescription: a path that is not resolved yet keeps the current binding") {
     GpuScene scene;
-    scene.setBaseTextureDefaults(kWhite, kMr, kNormal);
+    scene.setBaseTextureDefaults(kDefaults);
     scene.addMaterial(texturedMaterial(), describedWithAllTextures(), "m", MaterialSupportReport{});
     MaterialDescription d = describedWithAllTextures();
     d.base.baseColorTexture.index = INVALID_TEXTURE_INDEX;
@@ -204,12 +291,13 @@ TEST_CASE("GpuScene::setMaterialDescription: the GPU emissive is clamped to >= 0
     CHECK(scene.materialDescriptions()[0].base.emissive[0] == -2.0f);
 }
 
-TEST_CASE("GpuScene::setMaterialDescription after the store mirrored the library bumps the edit version") {
+TEST_CASE("rf.55.material_edit_after_sync") {
     GpuScene scene;
     GPUMaterial g{};
     g.roughness = 0.9f;
     scene.addMaterial(g, MaterialDescription{}, "m", MaterialSupportReport{});
-    CHECK_FALSE(scene.materialLibrarySealed());
+    ECS        ecs;
+    SceneStore store;
     CHECK(scene.materialEditVersion() == 0);
     MaterialDescription d;
     d.base.roughness = 0.1f;
@@ -217,14 +305,54 @@ TEST_CASE("GpuScene::setMaterialDescription after the store mirrored the library
     CHECK(scene.materials()[0].roughness == doctest::Approx(0.1f));
     CHECK(scene.materialEditVersion() == 1);
 
-    // F15.1 (ticket 05): edits stay valid once sealed; SceneStore re-derives the library.
-    scene.sealMaterialLibrary();
-    CHECK(scene.materialLibrarySealed());
+    // Edits stay valid once the store mirrors the library: its next sync picks them up.
+    store.sync(ecs, scene);
+    ecs.endFrame();
     d.base.roughness = 0.7f;
     CHECK(scene.setMaterialDescription(0, d));
     CHECK(scene.materials()[0].roughness == doctest::Approx(0.7f));
     CHECK(scene.materialEditVersion() == 2);
+    store.sync(ecs, scene);
+    CHECK(store.materials()[0].roughness == doctest::Approx(0.7f));
+}
 
-    scene.clear();
-    CHECK_FALSE(scene.materialLibrarySealed());
+TEST_CASE("rf.19.limit-accepted") {
+    GpuScene scene;
+    scene.setMeshletOptions(oneTrianglePerMeshlet(), MESHLET_MAX_PER_MESH);
+
+    REQUIRE(uploadMeshlets(scene, MESHLET_MAX_PER_MESH) == 0);
+    CHECK(scene.meshInfos()[0].meshletCount == MESHLET_MAX_PER_MESH);
+}
+
+TEST_CASE("rf.19.indexed-accepts") {
+    GpuScene scene;
+    scene.setMeshletOptions(oneTrianglePerMeshlet(), ~0u);
+
+    REQUIRE(uploadMeshlets(scene, MESHLET_MAX_PER_MESH + 1) == 0);
+    CHECK(scene.meshInfos()[0].meshletCount == MESHLET_MAX_PER_MESH + 1);
+}
+
+TEST_CASE("rf.19.limit-refused-unchanged") {
+    GpuScene scene;
+    scene.setMeshletOptions(oneTrianglePerMeshlet(), MESHLET_MAX_PER_MESH);
+    scene.uploadMesh(ProceduralMeshes::generateCube(1.0f));
+    const u64    version   = scene.geometryVersion();
+    const size_t vertices  = scene.vertices().size();
+    const size_t indices   = scene.indices().size();
+    const size_t meshlets  = scene.meshlets().size();
+    const size_t refs      = scene.meshletVertices().size();
+    const size_t triangles = scene.meshletTriangles().size();
+    const size_t bounds    = scene.meshletBounds().size();
+
+    CHECK_THROWS_AS(uploadMeshlets(scene, MESHLET_MAX_PER_MESH + 1), std::runtime_error);
+
+    CHECK(scene.geometryVersion() == version);
+    CHECK(scene.getMeshCount() == 1);
+    CHECK(scene.meshLocalBounds().size() == 1);
+    CHECK(scene.vertices().size() == vertices);
+    CHECK(scene.indices().size() == indices);
+    CHECK(scene.meshlets().size() == meshlets);
+    CHECK(scene.meshletVertices().size() == refs);
+    CHECK(scene.meshletTriangles().size() == triangles);
+    CHECK(scene.meshletBounds().size() == bounds);
 }

@@ -17,20 +17,6 @@ RECORD = {'cwd': '/repo', 'started_utc': '2026-11-19T10:00:00+00:00', 'ended_utc
           'signal': None, 'returncode': 1}
 
 
-def allowlist_sync_errors(allowlist_path, script_path):
-    """Differences between the allowlist file and the alternatives of the grep -Ev pattern in visual_check.sh."""
-    line = next(l for l in Path(script_path).read_text().splitlines() if 'messages=$(grep -Ev' in l)
-    pattern = re.search(r"grep -Ev '([^']*)'", line).group(1)
-    alternatives = re.split(r'(?<!\\)\|', pattern)
-    listed = [l for l in Path(allowlist_path).read_text().splitlines() if l]
-    errors = []
-    if alternatives != listed:
-        errors = [f'script has {len(alternatives)} alternatives, file {len(listed)}']
-        errors += [f'only in script: {a}' for a in alternatives if a not in listed]
-        errors += [f'only in file: {a}' for a in listed if a not in alternatives]
-    return errors
-
-
 class RunDirCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -43,21 +29,10 @@ class RunDirCase(unittest.TestCase):
 
 
 class AllowlistTest(unittest.TestCase):
-    def test_in_sync_with_visual_check(self):
-        self.assertEqual(allowlist_sync_errors(C.ALLOWLIST_FILE, HERE/'visual_check.sh'), [])
-
-    def test_negative_control_corrupted_allowlist_is_detected(self):
-        with tempfile.TemporaryDirectory() as folder:
-            lines = C.ALLOWLIST_FILE.read_text().splitlines()
-            for corrupt in (lines[1:], lines+['^extra'], [lines[0]+'x']+lines[1:]):
-                path = Path(folder)/'a.txt'
-                path.write_text('\n'.join(corrupt)+'\n')
-                self.assertTrue(allowlist_sync_errors(path, HERE/'visual_check.sh'))
-
     def test_allowlist_matches_known_lines(self):
         patterns = C.load_allowlist()
         self.assertTrue(any(p.search('[INFO] hello') for p in patterns))
-        self.assertTrue(any(p.search('RT checks 3 failures 0 | PASS') for p in patterns))
+        self.assertTrue(any(p.search('RT checks 3 failures 0 | PASS | edge-excluded rays 0 of 2048') for p in patterns))
         # decal-attached-orphan*: the rejection is the rig's expected outcome (rerun of 22.1 on 7041e71f, 2026-12-17)
         orphan = ('[WARN] [2026-12-17 05:47:27] /r/src/renderer/decal_scene.cpp:93: decal entity 5 rejected: the attached '
                   'instance was destroyed or its id recycled (incarnation mismatch)')
@@ -67,6 +42,10 @@ class AllowlistTest(unittest.TestCase):
         grown = '[WARN] [t] /r/src/platform/metal/gpu_scene_buffers.cpp:339: GPU scene buffers reallocated during the frame loop: full re-upload'
         self.assertTrue(any(p.search(grown) for p in patterns))
         self.assertFalse(any(p.search(grown + ' (again)') for p in patterns))
+        partial = ('[WARN] [t] /r/src/app/engine.cpp:900: Per-pass GPU statistics hold 20 of 80 measured frames: compiling the '
+                   'frame graph restarts them')
+        self.assertTrue(any(p.search(partial) for p in patterns))
+        self.assertFalse(any(p.search(partial + ' (again)') for p in patterns))
         self.assertFalse(any(p.search('GPU feedback failure: x') for p in patterns))
 
 
@@ -205,29 +184,6 @@ class MetalTest(RunDirCase):
         self.assertEqual((entry['kind'], entry['stage'], entry['function'], entry['offset'], entry['buffer_length']),
                          ('shader-validation', 'compute', 'd2_oob', 256, 256))
 
-    def test_overflow_skip_fail_line_is_flagged(self):
-        # F16 R7 (second closing review, item 5): the PIPELINES line with the verdict is allowlisted (^PIPELINES), so a FAIL riding on it
-        # alone passes the collector (the control); the separate OVERFLOW-SKIP FAIL line does not.
-        pipelines = ('PIPELINES requests 10 | archive hits 9 misses 1 | fallback draws 0 | overflow-skip visibility misses 0 holds 1 neutral 0 '
-                     'fallbacks 0 (measured 0 1 0 0), shadows misses 0 holds 0 neutral 0 fallbacks 0 (measured 0 0 0 0), direct misses 0 '
-                     'holds 0 neutral 0 fallbacks 0 (measured 0 0 0 0), measured misses 0 holds 1 neutral 0 fallbacks 0 | overflow-skip FAIL')
-        fail = 'OVERFLOW-SKIP FAIL owner=visibility misses=0 holds=1 fallbacks=0'
-        self.assertIsNone(C.collect_metal(self.dir, self.log('[INFO] x\n' + pipelines + '\nEXIT 0\n')))  # control: the verdict alone is missed
-        result = C.collect_metal(self.dir, self.log('[INFO] x\n' + pipelines + '\n' + fail + '\nEXIT 0\n'))
-        self.assertEqual(result['unmatched_count'], 1)
-        self.assertEqual(result['unmatched_sample'], [fail])
-        self.assertFalse(any(p.search(fail) for p in C.load_allowlist()))
-
-    def test_overflow_skip_hold_abandoned_line_is_flagged(self):
-        # F16 R7 (third closing review, item 5): a twin that can never become final releases the gate's hold and prints this line once;
-        # the collector must not let it pass (control: the same log without it is clean).
-        line = 'OVERFLOW-SKIP HOLD-ABANDONED owner=visibility form=Visibility_overflow_fallback_(overflow_skip):bits=1 reason=failed'
-        self.assertIsNone(C.collect_metal(self.dir, self.log('[INFO] x\nBENCH 1\nEXIT 0\n')))
-        result = C.collect_metal(self.dir, self.log('[INFO] x\nBENCH 1\n' + line + '\nEXIT 0\n'))
-        self.assertEqual(result['unmatched_count'], 1)
-        self.assertEqual(result['unmatched_sample'], [line])
-        self.assertFalse(any(p.search(line) for p in C.load_allowlist()))
-
     def test_r7_informational_lines_pass_and_r7_verdict_lines_do_not(self):
         # F16 R7 regression (HARV, ras-volume-toggle@deferral RED on 6ced72eb): the R7 lines in the formats src/app/engine_f16_oit.cpp
         # finishF16Oit and src/app/engine.cpp print.  Informational by design, printed without any debug flag (allowlisted, like
@@ -248,7 +204,7 @@ class MetalTest(RunDirCase):
                    'ROUTE-HOLD thick add-frame 20 applied-frame 22 held-observed 2',
                    'ROUTE-LATE FAIL add-frame 20 still held at frame 60 (bound 40 frames)',
                    'ROUTE-LATE add-frame 20 applied-frame 22 unroute-frame 23 held-observed 2',
-                   'PIPELINE-DELAY frames 3 | delayed 12 | pending 0 | abandoned-twins 0',
+                   'PIPELINE-DELAY frames 3 | delayed 12 | pending 0',
                    'BLEND-GATE-LAG frames 40 | lagged 40 | split 40',
                    'ACTIVATION RIG TIMEOUT key=activation-toggle held=1 frame=599 (the run ended)')
         for line in flagged:

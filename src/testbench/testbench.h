@@ -56,7 +56,8 @@ public:
     virtual ~TestBench() = default;
     [[nodiscard]] virtual const char *assetSource() const { return "procedural"; }
 
-    /// Populate the ECS and upload geometry/materials to the GPU scene.
+    /// Populate the ECS and upload geometry/materials to the GPU scene.  Called once per object, on an empty ECS and
+    /// GPU scene: a bench may treat every entity as its own.
     virtual void setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) = 0;
 
     /// Per-frame update (animations, rotations, etc.).
@@ -69,9 +70,6 @@ public:
     /// F16 ticket 31b (review M5): true while the bench holds the particle clock; the engine then passes dt = 0 to the emitter table and
     /// the particle step (ticket 30 rules 1, 5, 6). Read after every `update`. Only the pause variant of the particle bench overrides it.
     [[nodiscard]] virtual bool particlesPaused() const { return false; }
-
-    /// Remove all entities created by this bench and release GPU resources.
-    virtual void teardown(ECS& ecs, GpuScene& gpuScene) = 0;
 
     /// Display name shown in the UI.
     [[nodiscard]] virtual const char* getName() const = 0;

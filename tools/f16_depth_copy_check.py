@@ -3,7 +3,7 @@
 
   python3 -I tools/f16_depth_copy_check.py BINARY OUTDIR RIG [--control meshlet-depth]
 
-The runner (tools/f16_check.py, kind `script`) starts it through tools/f16_depth_copy_check.sh while it holds the GPU lock, so this
+The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock, so this
 file takes no lock.  It runs exactly ONE renderer process: the Sponza fixture of the ticket (1280x720, 8 frames, checks at the frames
 3 and 7 of `--debug-opaque-depth 4`) with the rig's tokens, and judges the `DEPTHCOPY` lines of its log and the two report fields of
 ticket 03.
@@ -47,7 +47,7 @@ RIGS = {
 CONTROLS = {"meshlet-depth": ["--debug-opaque-depth-corrupt", "meshlet-depth"]}
 
 FRAMES = 8
-EXPECTED_CHECK_FRAMES = [3, 7]  # (f + 1) % 4 == 0 for f < 8: opaqueDepthCheckFrame(f, 4)
+EXPECTED_CHECK_FRAMES = [3, 7]  # (f + 1) % 4 == 0 for f < 8: isCheckFrame(f, 4)
 EXPECTED_BYTES = 1280 * 720 * 4
 
 DEPTHCOPY_LINE = re.compile(r"^DEPTHCOPY frame (\d+) \| (?:absent|texels (\d+) x (\d+) \| mismatches (\d+) \| (PASS|FAIL))\s*$")

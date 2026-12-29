@@ -11,7 +11,7 @@ WindowServer watchdog (CLAUDE.md GPU safety: command buffers far below 1 s).  Th
 lookups under shader validation).  PASS: every capture exits 0 with no GPU timeout, no `Shader Validation` / `failed assertion` / `Validation Error`
 line and no `Redundant call to set...` notice of any kind.
 
-  python3 "$H/gpulock.py" python3 -I tools/f15_chess_validate.py run OUTDIR [BINARY] [--gltf FILE] [--rig bl-t100 --rig bl-t000 ...]
+  python3 -I tools/f15_chess_validate.py run OUTDIR [BINARY] [--gltf FILE] [--rig bl-t100 --rig bl-t000 ...]
 """
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f15_chess_check as cc  # noqa: E402
+import gpu_lock  # noqa: E402
 
 DEFAULT_GLTF = pathlib.Path("/Users/danielsan/Documents/phosphor/.claude/worktrees/f15-plan-c38b51/build/khronos-corpus/ABeautifulGame/glTF/ABeautifulGame.gltf")
 VALIDATION_ENV = {"MTL_DEBUG_LAYER": "1", "MTL_SHADER_VALIDATION": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"}
@@ -65,7 +66,7 @@ def main():
         folder.mkdir(parents=True, exist_ok=True)
         command = validation_command(args.binary, args.gltf, overrides, rig, folder)
         log = folder / "run.log"
-        with log.open("w") as f:
+        with gpu_lock.hold(), log.open("w") as f:
             code = subprocess.run(command, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=900).returncode
         # F16.46 23.1 (attempt 7b): the renderer command line beside its log (tools/f16_battery.py _o7_status_commands)
         log.with_suffix(log.suffix + ".status.json").write_text(json.dumps(

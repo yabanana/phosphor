@@ -1,0 +1,7 @@
+{
+  "name": "Binary32 half-scale, round to nearest ties to even",
+  "variables": {"x": "f32"},
+  "requires": "(and (not (fp.isInfinite x)) (not (fp.isNaN x)))",
+  "ensures": "(= (fp.mul RNE x ((_ to_fp 8 24) #x3f000000)) (fp.div RNE x ((_ to_fp 8 24) #x40000000)))",
+  "mutant": "(= x (fp.mul RNE (fp.mul RNE x ((_ to_fp 8 24) #x3f000000)) ((_ to_fp 8 24) #x40000000)))"
+}

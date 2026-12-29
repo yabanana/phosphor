@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""The shared Phosphor GPU verification lock (F16 01a; the F15 `gpulock.py` extended).
+"""The one lock of GPU verification: at most one process tree runs renderer work.
 
-Module:   `hold(blocking=True)` context manager, `busy()` query, `running_gpu_processes()`.
+Module:   `hold(blocking=True)` context manager, `require_idle()`, `running_gpu_processes()`.
 Command:  python3 -I tools/gpu_lock.py CMD ARGS...   runs CMD holding the lock (blocking wait), exit code of CMD
           (127 command not found, 126 not executable, 2 usage).
 
-`hold()` takes a `flock` on /tmp/phosphor-gpu-verification.lock (F16_GPU_LOCK_FILE overrides the path, the same variable
-tools/heavy_lock.py honours) and then waits while another GPU process runs (`GPU_PROCESS` of tools/f15_check.py: phosphor,
-soc_bench, f<N>_spike), excluding the caller's own process tree (ancestors and descendants).
+`hold()` takes a `flock` on /tmp/phosphor-gpu-verification.lock (F16_GPU_LOCK_FILE overrides the path), the file that a weight-2
+holder of tools/heavy_lock.py holds too, and then waits while another GPU process runs (`GPU_PROCESS`: phosphor, soc_bench, *_spike),
+excluding the caller's own process tree (ancestors and descendants).
   blocking=True   waits for the lock and for the processes.
   blocking=False  raises GpuBusy at once when the file is held or such a process runs.
-Exception: with F16_HEAVY_LOCK_WEIGHT=2 in the environment (exported by `tools/heavy_lock.py run --weight 2` to its child, which
-already holds that lock file) no flock is taken; the wait for other GPU processes still runs.
+A second flock below a holder would never succeed, so a nested hold takes none; the wait for other GPU processes still runs.
 
 Test-only variables: F16_GPU_LOCK_PS_FILE (a file whose text replaces the `ps -axo pid=,ppid=,comm=` output) and
 F16_GPU_LOCK_POLL (seconds between process checks, default 5).
@@ -19,25 +18,23 @@ F16_GPU_LOCK_POLL (seconds between process checks, default 5).
 import contextlib
 import fcntl
 import os
+import re
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import f15_check  # noqa: E402
+GPU_PROCESS = re.compile(r"^(phosphor|soc_bench|\w+_spike)$")
+# Either variable in the environment says that an ancestor holds the lock: hold() sets the first, `tools/heavy_lock.py run --weight 2` the other.
+HELD = {"PHOSPHOR_GPU_LOCK_HELD": "1", "F16_HEAVY_LOCK_WEIGHT": "2"}
 
-GpuBusy = f15_check.GpuBusy
-GPU_PROCESS = f15_check.GPU_PROCESS
-DEFAULT_LOCK = "/tmp/phosphor-gpu-verification.lock"
+
+class GpuBusy(RuntimeError):
+    """Another process tree holds the lock or runs a GPU job."""
 
 
 def lock_path():
-    return os.environ.get("F16_GPU_LOCK_FILE") or DEFAULT_LOCK
-
-
-def under_heavy_lock():
-    return os.environ.get("F16_HEAVY_LOCK_WEIGHT") == "2"
+    return os.environ.get("F16_GPU_LOCK_FILE") or "/tmp/phosphor-gpu-verification.lock"
 
 
 def _ps_text():
@@ -79,41 +76,34 @@ def running_gpu_processes(ps_output=None, own_pid=None):
     return [f"{pid}:{Path(comm).name}" for pid, _, comm in rows if pid not in tree and GPU_PROCESS.match(Path(comm).name)]
 
 
-def busy():
-    """Reasons the GPU is not free right now (empty list = free): the lock file is held and/or GPU processes run."""
-    reasons = []
-    if not under_heavy_lock():
-        with open(lock_path(), "a+") as handle:
-            try:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                fcntl.flock(handle, fcntl.LOCK_UN)
-            except BlockingIOError:
-                reasons.append("lock held")
-    reasons += running_gpu_processes()
-    return reasons
+def require_idle():
+    """Raise GpuBusy when another GPU process runs: before each job of a held lock, which binds only the tools that take it."""
+    others = running_gpu_processes()
+    if others:
+        raise GpuBusy(f"other GPU jobs are running: {', '.join(others)}")
 
 
 @contextlib.contextmanager
-def hold(blocking=True, poll=None):
-    poll = float(os.environ.get("F16_GPU_LOCK_POLL", "5")) if poll is None else poll
+def hold(blocking=True):
+    poll = float(os.environ.get("F16_GPU_LOCK_POLL", "5"))
     handle = None
     try:
-        if not under_heavy_lock():
+        if all(os.environ.get(name) != value for name, value in HELD.items()):
             handle = open(lock_path(), "a+")
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise GpuBusy("another cooperating Phosphor GPU verification owns the lock")
-        while True:
-            others = running_gpu_processes()
-            if not others:
-                break
-            if not blocking:
-                raise GpuBusy(f"GPU process running: {' '.join(others)}")
-            time.sleep(poll)
+            os.environ["PHOSPHOR_GPU_LOCK_HELD"] = "1"
+        if blocking:
+            while running_gpu_processes():
+                time.sleep(poll)
+        else:
+            require_idle()
         yield
     finally:
         if handle is not None:
+            os.environ.pop("PHOSPHOR_GPU_LOCK_HELD", None)
             fcntl.flock(handle, fcntl.LOCK_UN)
             handle.close()
 

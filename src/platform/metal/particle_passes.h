@@ -152,12 +152,6 @@ public:
     [[nodiscard]] u64 stepIndex() const;
     [[nodiscard]] ParticleStepControl::Totals totals() const;
 
-    /// For the consumers (31b, 32, 33b, 34): "Particle pool current" and "Particle state" of the graph under construction.
-    [[nodiscard]] rg::BufferRef poolRef() const;
-    [[nodiscard]] rg::BufferRef stateRef() const;
-    /// The order lists written in the graph under construction ("Particle order" with --particle-sort on, "Particle step" with off: ticket
-    /// 33b).  Never reset: valid only in a graph built while present(); every consumer gates on present() (ticket 33b, orchestrator note 2).
-    [[nodiscard]] rg::BufferRef orderRef() const;
     /// The last encoded step ran the order pass: report `particles.sorted`.
     [[nodiscard]] bool orderRan() const;
     [[nodiscard]] u32 capacity() const;

@@ -17,7 +17,7 @@ metal, RT reflections, the custom denoiser, 1 spp, static camera) and reads the 
 Criteria fixed before running: aniso-custom reused fraction >= 0.9 x the base grid's and >= 0.5 absolute at the last frame; longest history of
 aniso-custom >= FRAMES - 2; the flip control's reused fraction <= 0.1 x aniso-custom's and its longest history <= 2.
 
-Usage (the GPU lock is taken by the caller: python3 gpulock.py python tools/f15_aniso_lobe_check.py --run --out DIR):
+Usage:
   python -I tools/f15_aniso_lobe_check.py --run --out build/f15-aniso-lobe [--binary build/release/phosphor]
   python -I tools/f15_aniso_lobe_check.py --evaluate --out build/f15-aniso-lobe
 """
@@ -32,6 +32,9 @@ import subprocess
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "tools"))
+import gpu_lock  # noqa: E402
+
 FRAMES = 40
 RESOLUTION = "640x360"
 BASE_FRACTION = 0.9
@@ -63,7 +66,8 @@ def cases(binary, out):
 def run(plan):
     for case in plan:
         case["folder"].mkdir(parents=True, exist_ok=True)
-        result = subprocess.run(case["command"], env={**os.environ, **case["env"]}, capture_output=True, text=True, timeout=600, cwd=REPO)
+        with gpu_lock.hold():
+            result = subprocess.run(case["command"], env={**os.environ, **case["env"]}, capture_output=True, text=True, timeout=600, cwd=REPO)
         (case["folder"] / "stdout.txt").write_text(result.stdout)
         (case["folder"] / "stderr.txt").write_text(result.stderr)
         # F16.46 23.1 (attempt 7b): the renderer command line beside its log (tools/f16_battery.py _o7_status_commands); env: what the case adds (the denoise diagnostics change the run)

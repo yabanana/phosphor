@@ -4,7 +4,7 @@
   python3 -I union_rig_verdict.py TAG EXPECT MOVE RC LOG REPORT_JSON MIN_HELD DELAYED [OWNER_DELAY [TRANSMISSION]]
 
 First r7_rig_verdict.py's hold judge (kind hold: the delta made, held, applied once, no skipped draw, the solo checks -- measured
-fallbackDraws 0, no overflow-skip miss, hold or fallback in the three owners).  Then the union evidence:
+fallbackDraws 0).  Then the union evidence:
   MOVE grow   (sheen-new, tt-new): the held delta grows the pipeline union.
   MOVE shrink (shrink): an unheld edit shrinks the union (not logged: its frames are judged by the hold judge -- no skipped draw, measured
               fallbackDraws 0) while the pane edit is held, whose release grows it back.
@@ -16,7 +16,7 @@ fallbackDraws 0, no overflow-skip miss, hold or fallback in the three owners).  
                applied frame P of the ROUTE-HOLD line), each "waiting" or "ready" and each target gaining bits over its current union, the
                one at P "ready" (the apply after the owners were ready); and no fallback use at or after the edit frame (report
                pipelines.lastFallbackFrame < the "ROUTE-HOLD K edit at frame F" frame, or no fallback use at all).
-  EXPECT fail: the control (union-unwaited, control 1): the hold judge's control evidence (a measured fallback draw, miss, skipped draw or
+  EXPECT fail: the control (union-unwaited, control 1): the hold judge's control evidence (a measured fallback draw, skipped draw or
                list-deferred use) AND a fallback use at or after the edit frame; the delta made.
 OWNER_DELAY D > 0 (the owner-delay rigs: --debug-pipeline-delay D --debug-pipeline-delay-scope union, the union-keyed owners' pipelines
   published D frame drains late, the BLEND forms not delayed): the run must print "PIPELINE-DELAY-SCOPE union" (pass and fail alike).

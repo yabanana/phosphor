@@ -2,9 +2,8 @@
 
 Kinds: `oit-blend` (OIT-1, OIT-2, OIT-4, OIT-5, dispatched on the key's gate) and `oit-count` (OIT-3), each `evaluator(context, name, spec,
 folder) -> {"pass", "reason"?, metrics..., "controls": {name: {"fails_gate": bool}}, "declared"?}` with plain Python values only (the runner
-writes the result with json.dumps).  This module owns no key: the OIT keys of tools/f16_keys/04.py stay pending until 09b, 10 and 11
-activate them in their own modules.  Module level is stdlib only (plan mode runs without numpy); numpy and f16_reference are imported
-inside the evaluators, and an ImportError is a RuntimeError naming the command to use (the runner exits 5, never a quiet "red").
+writes the result with json.dumps).  The OIT keys are listed in tools/f16_keys/04.py.
+Module level is stdlib only: a plan runs without numpy.
 
 Background capture.  The model composites over the engine's capture of the `/bg=1` twin: `oit-occluded/bg=1` for the keys of the
 `oit-occluded` rig, `oit-backdrop` for every other.  Both are support captures of tools/f16_keys/04.py, so a run that evaluates an OIT-1,
@@ -13,58 +12,20 @@ failing result naming the key to select.  Sibling captures live in the same outp
 """
 import json
 import pathlib
-import re
-import sys
+
+from f16_evaluation import finish, import_tools, other_rows, refusal_fails, sibling
 
 DEFAULT_ROWS = 4  # K of decision 12 (the engine's four rows)
 ABSORBER_MAX_FRAGMENTS = 8  # decision 12 OIT-4: "1..8 fragments per pixel"
 IMAGE_CONTROLS = ("submission-order", "not-premultiplied", "alpha-one", "farthest-wins", "absorber-skipped")
-UV_COMMAND = ("uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f16_check.py --evaluate ...")
-
-
-def sanitize(name):
-    return re.sub(r"[/:=]", "_", name)
-
-
-def sibling(folder, own_name, other_name):
-    """The folder of another key's capture next to `folder` (same out directory, same variant / signal / family suffix as the key's own)."""
-    folder = pathlib.Path(folder)
-    return folder.parent / (sanitize(other_name) + folder.name[len(sanitize(own_name)):])
 
 
 def background_key(spec):
     return "oit-occluded/bg=1" if spec["scene"].split("/")[0] == "oit-occluded" else "oit-backdrop"
 
 
-def _tools():
-    try:
-        import numpy as np
-        tools = str(pathlib.Path(__file__).resolve().parents[1])
-        if tools not in sys.path:
-            sys.path.insert(0, tools)
-        import f16_reference as ref
-    except ImportError as error:
-        raise RuntimeError(f"the OIT evaluation kinds need numpy and tools/f16_reference.py ({error}); run the runner as: {UV_COMMAND}") from error
-    return np, ref
-
-
 def _missing(path, key):
     return {"pass": False, "reason": f"missing {path}: select {key}"}
-
-
-def _finish(folder, result):
-    folder = pathlib.Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "evaluation.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
-    return result
-
-
-def _report_rows_problem(folder):
-    path = pathlib.Path(folder) / "report.json"
-    if not path.is_file():
-        return None
-    rows = (json.loads(path.read_text()).get("transparency") or {}).get("rows")
-    return None if rows is None or rows == DEFAULT_ROWS else rows
 
 
 def _blend_inputs(name, spec, folder):
@@ -97,7 +58,7 @@ def _errors(np, ref, spec, result, engine, domain, controls):
 
 
 def _blend_case(name, spec, folder, domain_of, wanted_controls):
-    np, ref = _tools()
+    np, ref = import_tools("numpy", "f16_reference")
     inputs, problem = _blend_inputs(name, spec, folder)
     if problem:
         return None, problem
@@ -116,35 +77,35 @@ def oit_exact(context, name, spec, folder):
     """OIT-1: the engine against the exactly sorted composite on the pixels with 1..K fragments, tie band excluded."""
     case, problem = _blend_case(name, spec, folder, lambda count: (count >= 1) & (count <= DEFAULT_ROWS), IMAGE_CONTROLS)
     if problem:
-        return _finish(folder, problem)
+        return finish(folder, problem)
     out, gate = case[8], case[5]
     out["pass"] = (not out["void"]) and out["p99"] <= float(gate["p99"]) and out["max"] <= float(gate["max"])
     if out["void"]:
         out["reason"] = "void"
-    return _finish(folder, out)
+    return finish(folder, out)
 
 
 def oit_absorbers(context, name, spec, folder):
     """OIT-4: pure absorbers, 1..ABSORBER_MAX_FRAGMENTS fragments per pixel, maximum error against the exact composite."""
     case, problem = _blend_case(name, spec, folder, lambda count: (count >= 1) & (count <= ABSORBER_MAX_FRAGMENTS), IMAGE_CONTROLS)
     if problem:
-        return _finish(folder, problem)
+        return finish(folder, problem)
     out, gate, result = case[8], case[5], case[3]
     out["pixels_above_domain"] = int((result.analysis.count > ABSORBER_MAX_FRAGMENTS).sum())
     out["pass"] = (not out["void"]) and out["max"] <= float(gate["max"])
     if out["void"]:
         out["reason"] = "void"
-    return _finish(folder, out)
+    return finish(folder, out)
 
 
 def oit_overflow(context, name, spec, folder):
     """OIT-5: the overflow pixels (more than K fragments) of a coherent submission against the exact composite; `unsorted` is declared."""
     case, problem = _blend_case(name, spec, folder, lambda count: count > DEFAULT_ROWS, ())
     if problem:
-        return _finish(folder, problem)
+        return finish(folder, problem)
     np, ref, folder, result, engine, gate, roi, floor, out = case
     out["controls"] = {}
-    rows = _report_rows_problem(folder)
+    rows = other_rows(folder, DEFAULT_ROWS)
     out["pass"] = (not out["void"]) and out["p99"] <= float(gate["p99"])
     if rows is not None:
         out.update({"pass": False, "reason": "rows", "report_rows": int(rows)})
@@ -156,7 +117,7 @@ def oit_overflow(context, name, spec, folder):
             e, _ = ref.relative_error(ref.read_pfm(unsorted), result.image, roi, ref.load_thresholds()["common"]["floor_fraction"])
             out["declared"] = {"unsorted": {"p99": float(np.percentile(e, 99)) if e.size else 0.0, "max": float(e.max()) if e.size else 0.0,
                                             "roi_pixels": int(roi.sum())}}
-    return _finish(folder, out)
+    return finish(folder, out)
 
 
 def oit_orders(context, name, spec, folder):
@@ -166,22 +127,22 @@ def oit_orders(context, name, spec, folder):
     closer than tie_band_relative).  Inside it the GPU's float32 depths of two fragments can be equal, and equal depths resolve by
     submission order by design (decision 02, answer 1): oit-planes-4 differed between orders on exactly one pixel, inside the band
     (36 pixels), in 4 of 6 orders by the same value.  The band pixels that differ are reported (`differing_in_band`), not judged."""
-    np, ref = _tools()
+    np, ref = import_tools("numpy", "f16_reference")
     folder = pathlib.Path(folder)
     needs = list(spec["needs"])
     paths = {key: sibling(folder, name, key) for key in needs}
     for key in needs:
         if not (paths[key] / "engine.pfm").is_file():
-            return _finish(folder, _missing(paths[key] / "engine.pfm", key))
+            return finish(folder, _missing(paths[key] / "engine.pfm", key))
     orders = [k for k in needs if not k.endswith("/dup=1")]
     duplicates = [k for k in needs if k.endswith("/dup=1")]
     snapshot_dir = paths[orders[0]] / "snapshot"
     if not (snapshot_dir / "scene.json").is_file():
-        return _finish(folder, _missing(snapshot_dir, orders[0]))
+        return finish(folder, _missing(snapshot_dir, orders[0]))
     analysis = ref.analyse(snapshot_dir)
     exact = analysis.summary["exact_tie_pixels"]
     if exact != 0:
-        return _finish(folder, {"pass": False, "reason": "precondition", "exact_tie_pixels": int(exact), "controls": {}})
+        return finish(folder, {"pass": False, "reason": "precondition", "exact_tie_pixels": int(exact), "controls": {}})
     gate = ref.load_thresholds()["gates"][spec["threshold"]]
     band = np.asarray(analysis.tie, dtype=bool)
     first = ref.read_pfm(paths[orders[0]] / "engine.pfm")
@@ -200,12 +161,13 @@ def oit_orders(context, name, spec, folder):
     for key in duplicates:
         d = distance(key)[0]
         out["controls"]["dup"] = {"fails_gate": d > int(gate["ulp"]), "ulp": d}
-    return _finish(folder, out)
+    return finish(folder, out)
 
 
+@refusal_fails
 def oit_count(context, name, spec, folder):
     """OIT-3: the engine's overflow pixel count equals the reference's (K lowered by one must differ)."""
-    np, ref = _tools()
+    ref, = import_tools("f16_reference")
     folder = pathlib.Path(folder)
     if ref.load_thresholds()["gates"][spec["threshold"]] != {"count": "exact"}:
         raise ValueError(f"oit-count: threshold {spec['threshold']!r} is not {{'count': 'exact'}}")
@@ -213,20 +175,21 @@ def oit_count(context, name, spec, folder):
     capture = sibling(folder, name, key)
     for path in (capture / "snapshot" / "scene.json", capture / "report.json"):
         if not path.is_file():
-            return _finish(folder, _missing(path.parent if path.name == "scene.json" else path, key))
+            return finish(folder, _missing(path.parent if path.name == "scene.json" else path, key))
     transparency = json.loads((capture / "report.json").read_text()).get("transparency") or {}
     if transparency.get("rows", DEFAULT_ROWS) != DEFAULT_ROWS:
-        return _finish(folder, {"pass": False, "reason": "rows", "report_rows": transparency["rows"], "controls": {}})
+        return finish(folder, {"pass": False, "reason": "rows", "report_rows": transparency["rows"], "controls": {}})
     engine = transparency.get("overflow_pixels_last")
     if engine is None:
-        return _finish(folder, {"pass": False, "reason": f"{capture / 'report.json'} has no transparency.overflow_pixels_last", "controls": {}})
+        return finish(folder, {"pass": False, "reason": f"{capture / 'report.json'} has no transparency.overflow_pixels_last", "controls": {}})
     analysis = ref.analyse(capture / "snapshot", DEFAULT_ROWS)
     reference = int(analysis.summary["overflow_pixels"])
     lowered = int(((analysis.count > DEFAULT_ROWS - 1) & ~analysis.tie).sum())
-    return _finish(folder, {"pass": int(engine) == reference, "engine_count": int(engine), "reference_count": reference,
+    return finish(folder, {"pass": int(engine) == reference, "engine_count": int(engine), "reference_count": reference,
                             "controls": {"rows-minus-one": {"fails_gate": lowered != int(engine), "overflow_pixels": lowered}}})
 
 
+@refusal_fails
 def evaluate_oit_blend(context, name, spec, folder):
     handlers = {"OIT-1": oit_exact, "OIT-2": oit_orders, "OIT-4": oit_absorbers, "OIT-5": oit_overflow}
     if spec["gate"] not in handlers:
@@ -234,14 +197,9 @@ def evaluate_oit_blend(context, name, spec, folder):
     return handlers[spec["gate"]](context, name, spec, folder)
 
 
-def evaluate_oit_count(context, name, spec, folder):
-    return oit_count(context, name, spec, folder)
-
-
 # f16-keys begin
 KEYS = {}
 # f16-keys end
 
-ACTIVATES = []
 
-KINDS = {"oit-blend": evaluate_oit_blend, "oit-count": evaluate_oit_count}
+KINDS = {"oit-blend": evaluate_oit_blend, "oit-count": oit_count}

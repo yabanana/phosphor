@@ -1,4 +1,4 @@
-// class_manifest -- exports the feature-class manifests of the F15 fixtures (F15.2, ticket 21).
+// class_manifest -- exports the feature-class manifests of the fixture benches.
 //
 //   class_manifest export <output-dir>      writes <family>.json for every fixture family
 //                                           (only when the content changed)
@@ -6,7 +6,7 @@
 //   class_manifest validate <manifest.json> exits 0 when the manifest passes the schema, 1 otherwise
 //
 // Portable (no GPU): the benches are set up on an ECS and a SceneStore reads the materials.
-#include "renderer/material_class_export.h"
+#include "testbench/material_class_fixtures.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -53,7 +53,8 @@ int main(int argc, char** argv) {
         }
         if (mode == "list" && argc == 2) {
             for (const std::string& family : matclass::fixtureFamilies())
-                for (const std::string& s : matclass::fixtureScenarios(family)) std::printf("%s:%s\n", family.c_str(), s.c_str());
+                for (const std::string_view s : matclass::fixtureScenarios(family))
+                    std::printf("%s:%.*s\n", family.c_str(), static_cast<int>(s.size()), s.data());
             return 0;
         }
         if (mode == "validate" && argc == 3) {

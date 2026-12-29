@@ -63,7 +63,6 @@ void lowerUnlit(MaterialDescription& d) {
             b.baseColor[i] = 0.0f;
         }
         b.emissiveTexture = b.baseColorTexture;
-        b.emissiveTexture.channel = TextureChannel::Rgb;
         b.emissiveTexture.colorSpace = TextureColorSpace::SRGB;
     }
     b.metallic = 0.0f;
@@ -117,6 +116,16 @@ u32 layerFeatureUnion(const LayerStack& stack, const std::vector<MaterialDescrip
     return mask;
 }
 
+u32 storedFeatureMask(const MaterialDescription* desc, const std::vector<MaterialDescription>& library) {
+    if (!desc) return 0;
+    const u32 own = featureMask(*desc);
+    if (!desc->layers) return own;
+    // The shaders index the library with a packed layer index unchecked: LAYERS is stored only when every one of them is inside it.
+    for (size_t i = 0; i < desc->layers->layers.size() && i < MATERIAL_LAYER_MAX; ++i)
+        if (desc->layers->layers[i].materialIndex >= library.size()) return own & ~MATERIAL_FEATURE_LAYERS;
+    return own | layerFeatureUnion(*desc->layers, library);
+}
+
 // ---------------------------------------------------------------------------
 // Validation
 // ---------------------------------------------------------------------------
@@ -130,11 +139,12 @@ struct Checker {
         if (!(v >= lo && v <= hi)) out.push_back(std::string(name) + " " + std::to_string(v) + " outside [" +
                                                 std::to_string(lo) + ", " + std::to_string(hi) + "]");
     }
-    void atLeast(const char* name, float v, float lo) {
-        if (!(v >= lo)) out.push_back(std::string(name) + " " + std::to_string(v) + " below " + std::to_string(lo));
-    }
     void finite(const char* name, float v) {
         if (!std::isfinite(v)) out.push_back(std::string(name) + " is not finite");
+    }
+    void atLeast(const char* name, float v, float lo) {
+        finite(name, v);
+        if (v < lo) out.push_back(std::string(name) + " " + std::to_string(v) + " below " + std::to_string(lo));
     }
     template <size_t N>
     void eachInRange(const char* name, const std::array<float, N>& v, float lo, float hi) {
@@ -163,7 +173,6 @@ std::vector<std::string> validate(const MaterialDescription& d, u32 materialCoun
     c.finite("base.normalScale", b.normalScale);
     c.inRange("base.occlusionStrength", b.occlusionStrength, 0.0f, 1.0f);
     c.eachAtLeast("base.emissive", b.emissive, 0.0f);
-    for (float e : b.emissive) c.finite("base.emissive", e);
     c.atLeast("base.alphaCutoff", b.alphaCutoff, 0.0f);
     // F16 (ticket 06): glTF alphaMode: the cutoff exists for MASK only (Blend and Opaque carry none).
     if (b.alphaCutoff > 0.0f && b.alphaMode != MaterialAlphaMode::Mask)
@@ -204,11 +213,9 @@ std::vector<std::string> validate(const MaterialDescription& d, u32 materialCoun
     if (d.volume) {
         const VolumeBlock& v = *d.volume;
         c.atLeast("volume.thickness", v.thickness, 0.0f);
-        c.finite("volume.thickness", v.thickness);
         c.eachInRange("volume.attenuationColor", v.attenuationColor, 0.0f, 1.0f);
         if (!(v.attenuationDistance > 0.0f)) c.error("volume.attenuationDistance must be > 0 (or +inf)");
         c.atLeast("volume.dispersion", v.dispersion, 0.0f); // F16 ticket 29: KHR_materials_dispersion, [0, +inf)
-        c.finite("volume.dispersion", v.dispersion);
     }
     if (d.subsurface) {
         const SubsurfaceBlock& s = *d.subsurface;
@@ -217,7 +224,6 @@ std::vector<std::string> validate(const MaterialDescription& d, u32 materialCoun
         // colour above (validationWarnings reports values over 1); it cannot be negative.
         c.eachAtLeast("subsurface.color", s.color, 0.0f);
         c.atLeast("subsurface.radius", s.radius, 0.0f);
-        c.finite("subsurface.radius", s.radius);
         c.eachAtLeast("subsurface.radiusScale", s.radiusScale, 0.0f);
         if (!(s.anisotropy > -1.0f && s.anisotropy < 1.0f)) c.error("subsurface.anisotropy must be in (-1, 1)");
         if (s.draft) {

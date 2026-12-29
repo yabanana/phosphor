@@ -273,7 +273,7 @@
     "type": "patch-run",
     "base": "root",
     "patch": "tools/f16_battery/patches/OIT5.drop-drawable-nofull.patch",
-    "patch_sha256": "a5f4ee667d535f34021cfd516c13ca1267d56a874455008bd14c5f430d7fdbca",
+    "patch_sha256": "5cef959287ee8b439f7e69810d43f0701a2c8a4f803685aaaa8946cc954393ca",
     "run": {
       "type": "command",
       "argv": [

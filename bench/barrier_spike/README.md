@@ -5,8 +5,10 @@ real device, which Metal 4 barrier stage pairs are accepted, which ones are
 actually needed, and what the cost is.  It is not engine code: it creates
 resources directly with `MTL::Device` and compiles its MSL at run time.
 
-Measured on: 2026-09-29, Apple M5 Max (40 GPU cores, Metal 4), macOS 27.2
-(build 26B5091g), Debug build, one process per case/variant.
+Measured on an Apple M5 Max (40 GPU cores, Metal 4), one process per case/variant:
+2026-09-29, macOS 27.2 (26B5091g), Debug build; `frame_*` rows: 2026-12-22, macOS 27.3 (26C5047e),
+Debug build; `commits_*` cases, `split` rows and `intra_compute` `e_dispatch_dispatch_both`:
+2026-12-24, macOS 27.3 (26C5047e), Release build.
 
 ## Usage
 
@@ -25,19 +27,20 @@ verified on the CPU.  `run_all.sh` runs each pair twice, with
 `MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog`
 and without them, and prints the Markdown table below.
 
-Variant names: `none`, or `<kind>_<after>_<before>[_<alias|both|none>]` where
+Variant names: `none`, or `<kind>_<after>_<before>[_<alias|both|none|split>]` where
 kind is `q` = `barrierAfterQueueStages` at the start of the consumer encoder,
 `p` = `barrierAfterStages` at the end of the producer encoder, `e` =
 `barrierAfterEncoderStages` inside one encoder.  Stages are joined with `+`.
 The visibility option defaults to `VisibilityOptionDevice`; `alias` =
-`VisibilityOptionResourceAlias`, `both` = both, `none` = `VisibilityOptionNone`.
+`VisibilityOptionResourceAlias`, `both` = both, `none` = `VisibilityOptionNone`,
+`split` = two barriers, one with each option.
 
 ## Method
 
-Each case encodes 20 independent repetitions (own resources) in one command
-buffer.  The producer is slow on purpose (a 3000-iteration dependent ALU loop
-per element over 4M elements or a 2048x2048 target, about 9 ms per producer);
-its value is `val(i, salt)` (non-zero, exact in float32), unknowable to the
+Each case runs 20 independent repetitions (own resources), in one command
+buffer except for `frame_*` and `commits_*`.  The producer is slow on purpose (a
+3000-iteration dependent ALU loop per element over 4M elements or a
+2048x2048 target, about 9 ms per producer); its value is `val(i, salt)` (non-zero, exact in float32), unknowable to the
 compiler because the loop result is masked with a run-time zero.  Consumers
 copy what they read into a shared buffer that the CPU checks against the
 expected value; `wrong_reps` counts repetitions with any wrong element.  A
@@ -52,6 +55,21 @@ Cases: `compute_to_vertex`, `compute_to_fragment`, `render_to_compute`,
 `intra_render`, `intra_compute`, `alias` (two buffers at offset 0 of a
 placement heap), `legality` (API acceptance probes, no data flow),
 `cost_queue`, `cost_encoder`, `cost_render`.
+
+`frame_to_compute`, `frame_to_vertex`, `frame_to_fragment`, `frame_to_mesh`
+(object and mesh stages) put a barrier across a frame boundary.  Each repetition
+is its own group of commits with no CPU wait between them: commit 1 holds the
+compute producer; commit 2 opens with a carrier encoder (compute and render in
+turn) that holds the only barrier over unrelated work; the consumer, with no
+barrier of its own, is the next encoder of commit 2, or of commit 3 in the
+`_commit` variants.
+
+`commits[_<granularity>_<where>]_<first>_<order>[_<place>]` orders the work of two commits.  Commit 1 draws a slow
+fullscreen triangle and then does the first work, a dispatch or a copy; commit 2 does a dispatch.  The barrier opens the
+encoder of that dispatch; with `_middle` it follows unrelated work in that encoder; with `_carried` it opens an encoder
+of unrelated work before that one.  `<granularity>_<where>` writes a Relaxed or Precise timestamp at the end of the
+encoder of the first work (`first`) or after each work of the encoder that holds the barrier (`barrier`), as the GPU
+timing of the engine does.
 
 Caveats when reading the table:
 
@@ -69,7 +87,7 @@ Caveats when reading the table:
 Two full runs of `run_all.sh` were made; the wrong-repetition counts of the
 correct-barrier variants and all validation messages are identical between
 them.  Only the racy `none` counts differ (`blit_to_fragment none`,
-`cost_queue none`, `cost_render none`).  Run A:
+`cost_queue none`, `cost_render none`).  Each row of 2026-12-24 was measured once.  Run A:
 
 | case | variant | validation messages | wrong reps (validation) | wrong reps (no validation) | GPU ms |
 |---|---|---|---|---|---|
@@ -115,6 +133,8 @@ them.  Only the racy `none` counts differ (`blit_to_fragment none`,
 | intra_render | e_vertex_tile | none | 0/20 | 0/20 | 231.112 |
 | intra_compute | none | none | 20/20 | 20/20 | 179.752 |
 | intra_compute | e_dispatch_dispatch | none | 0/20 | 0/20 | 180.029 |
+| intra_compute | e_dispatch_dispatch_both | none | 0/20 | 0/20 | 176.496 |
+| intra_compute | e_dispatch_dispatch_split | none | 0/20 | 0/20 | 176.476 |
 | alias | none | none | 20/20 | 20/20 | 179.096 |
 | alias | q_dispatch_fragment | none | 0/20 | 0/20 | 180.198 |
 | alias | q_dispatch_fragment_alias | none | 0/20 | 0/20 | 177.471 |
@@ -176,6 +196,30 @@ them.  Only the racy `none` counts differ (`blit_to_fragment none`,
 | legality | compute_e_dispatch_fragment | crash (rc=134): `-[MTL4DebugCommandEncoder barrierAfterEncoderStages:beforeEncoderStages:visibilityOptions:]:213: failed assertion `Command Encoder Barrier Validation / beforeEncoderStages must be a valid combination of MTLStages for the current encoder type (MTLStageDispatch \| MTLStageBlit \| MTLStageAccelerationStructure).` | - | 0/1 | 0.015 |
 | legality | compute_e_fragment_dispatch | crash (rc=134): `-[MTL4DebugCommandEncoder barrierAfterEncoderStages:beforeEncoderStages:visibilityOptions:]:213: failed assertion `Command Encoder Barrier Validation / afterEncoderStages must be a valid combination of MTLStages for the current encoder type (MTLStageDispatch \| MTLStageBlit \| MTLStageAccelerationStructure).` | - | 0/1 | 0.012 |
 | legality | compute_e_dispatch_vertex | crash (rc=134): `-[MTL4DebugCommandEncoder barrierAfterEncoderStages:beforeEncoderStages:visibilityOptions:]:213: failed assertion `Command Encoder Barrier Validation / beforeEncoderStages must be a valid combination of MTLStages for the current encoder type (MTLStageDispatch \| MTLStageBlit \| MTLStageAccelerationStructure).` | - | 0/1 | 0.012 |
+| frame_to_compute | none | none | 17/20 | 20/20 | 184.598 |
+| frame_to_compute | q_all_all_both | none | 0/20 | 0/20 | 179.445 |
+| frame_to_compute | q_all_all_split | none | 0/20 | 0/20 | 168.161 |
+| frame_to_compute | none_commit | none | 18/20 | 19/20 | 177.455 |
+| frame_to_compute | q_all_all_both_commit | none | 0/20 | 0/20 | 183.842 |
+| frame_to_compute | q_all_all_split_commit | none | 0/20 | 0/20 | 176.564 |
+| frame_to_vertex | none | none | 20/20 | 20/20 | 184.496 |
+| frame_to_vertex | q_all_all_both | none | 0/20 | 0/20 | 184.814 |
+| frame_to_vertex | q_all_all_split | none | 0/20 | 0/20 | 181.685 |
+| frame_to_vertex | none_commit | none | 20/20 | 20/20 | 187.534 |
+| frame_to_vertex | q_all_all_both_commit | none | 0/20 | 0/20 | 184.015 |
+| frame_to_vertex | q_all_all_split_commit | none | 0/20 | 0/20 | 172.770 |
+| frame_to_fragment | none | none | 20/20 | 20/20 | 175.664 |
+| frame_to_fragment | q_all_all_both | none | 0/20 | 0/20 | 181.435 |
+| frame_to_fragment | q_all_all_split | none | 0/20 | 0/20 | 168.373 |
+| frame_to_fragment | none_commit | none | 20/20 | 20/20 | 183.215 |
+| frame_to_fragment | q_all_all_both_commit | none | 0/20 | 0/20 | 198.010 |
+| frame_to_fragment | q_all_all_split_commit | none | 0/20 | 0/20 | 178.097 |
+| frame_to_mesh | none | none | 13/20 | 17/20 | 193.191 |
+| frame_to_mesh | q_all_all_both | none | 0/20 | 0/20 | 184.707 |
+| frame_to_mesh | q_all_all_split | none | 0/20 | 0/20 | 171.181 |
+| frame_to_mesh | none_commit | none | 17/20 | 18/20 | 190.817 |
+| frame_to_mesh | q_all_all_both_commit | none | 0/20 | 0/20 | 188.284 |
+| frame_to_mesh | q_all_all_split_commit | none | 0/20 | 0/20 | 171.204 |
 | cost_queue | none | none | 7/7 | 6/7 | 7.920 |
 | cost_queue | q_dispatch_dispatch | none | 0/7 | 0/7 | 13.854 |
 | cost_encoder | none | none | 7/7 | 7/7 | 0.435 |
@@ -184,6 +228,23 @@ them.  Only the racy `none` counts differ (`blit_to_fragment none`,
 | cost_render | q_fragment_vertex | none | 0/1400 | 0/1400 | 11.678 |
 | cost_render | q_fragment_fragment | none | 0/1400 | 0/1400 | 10.112 |
 | cost_render | q_fragment_vertex+fragment | none | 0/1400 | 0/1400 | 13.349 |
+
+### Timestamps and ResourceAlias (`commits_*`)
+
+Wrong repetitions of 20, with validation and without; no case prints a validation message.  In the 36 cases without a
+Precise timestamp in the encoder of the barrier every barrier gives 0, and `none` is wrong at least once without
+validation.  Of the other 12, the four `_middle` cases prove nothing: there `none` is right too.  The other eight:
+
+| case | none | q_all_all | q_all_all_alias | q_all_all_both | q_all_all_split |
+|---|---|---|---|---|---|
+| commits_precise_barrier_dispatch_read_after_write | 15, 20 | 0, 0 | 12, 13 | 12, 14 | 0, 0 |
+| commits_precise_barrier_dispatch_read_after_write_carried | 0, 2 | 0, 0 | 20, 20 | 17, 20 | 0, 0 |
+| commits_precise_barrier_dispatch_write_after_read | 7, 18 | 0, 0 | 6, 2 | 4, 4 | 0, 0 |
+| commits_precise_barrier_dispatch_write_after_read_carried | 1, 3 | 0, 0 | 9, 17 | 12, 17 | 0, 0 |
+| commits_precise_barrier_copy_read_after_write | 3, 20 | 0, 0 | 0, 18 | 0, 20 | 0, 0 |
+| commits_precise_barrier_copy_read_after_write_carried | 0, 1 | 0, 0 | 3, 20 | 3, 20 | 0, 0 |
+| commits_precise_barrier_copy_write_after_read | 2, 6 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+| commits_precise_barrier_copy_write_after_read_carried | 1, 3 | 0, 0 | 2, 10 | 0, 11 | 0, 0 |
 
 ## Findings
 
@@ -230,6 +291,16 @@ Effect on hazards (no validation, the table's last-but-one column):
   even `VisibilityOptionNone` all gave 0/20 wrong here, so the option did not
   change the outcome on this device (keep ResourceAlias for correctness on
   other hardware; this run cannot show its effect).
+* **ResourceAlias undoes a queue barrier whose encoder writes a Precise timestamp** (`commits_precise_barrier_*`).
+  Such a barrier at the head of its encoder, with ResourceAlias alone or with Device, may not wait for the work before it;
+  Device alone waits, and so does Device followed by a barrier with ResourceAlias alone.  A timestamp in the encoder of
+  the earlier work changes nothing.  The SDK header describes the option as a cache flush and names no such limit.  Measured for All -> All in a
+  compute encoder; narrower stages are covered only by the image cases, and so are render encoders, whose timestamps are
+  Relaxed in the engine.  The executor never puts the two options in one barrier.
+  Not measured: a barrier at the head of an encoder, then unrelated work with its own timestamp, then the consumer.  A zero in the table is not a proof of
+  order: with the barrier at the head of the encoder of the dispatch, "dispatch after a copy that reads" never fails
+  here, yet in the engine the scene update of a frame overtook the copy that read the scene buffers in the frame before
+  (`decal-attached-orphan`, reference export of frame 59: 20 of 20 exports wrong, 0 of 20 with `split`).
 
 Cost (median of runs, GPU time; see caveats):
 

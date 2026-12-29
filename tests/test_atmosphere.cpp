@@ -4,12 +4,13 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 using namespace phosphor;
 namespace {
 AtmosphereSettings vacuum(){AtmosphereSettings a;a.rayleighScattering=a.mieScattering=a.ozoneAbsorption=glm::dvec3(0);a.mieAbsorption=0;a.groundAlbedo=glm::dvec3(0);return a;}
 }
 TEST_CASE("F14 atmosphere scalar ABI and SI Earth coefficients are explicit") {
-    CHECK(sizeof(GPUAtmosphereParams)==384);CHECK(sizeof(GPUFogParams)==464);CHECK(sizeof(GPUCloudParams)==272);
+    CHECK(sizeof(GPUAtmosphereParams)==384);CHECK(sizeof(GPUFogParams)==464);CHECK(sizeof(GPUCloudParams)==264);
     AtmosphereSettings a;CHECK_NOTHROW(validateAtmosphere(a));CHECK(a.bottomRadius==6360000);CHECK(a.rayleighScattering.z<1e-4);
     SUBCASE("negative scattering"){a.rayleighScattering.x=-1;}
     SUBCASE("nan scale"){a.mieScaleHeight=std::numeric_limits<double>::quiet_NaN();}
@@ -70,7 +71,7 @@ TEST_CASE("F14 transmittance LUT mapping roundtrips physical rays away from the 
         const auto uv=atmosphereTransmittanceUv(a,a.bottomRadius+h,mu),ray=atmosphereTransmittanceRay(a,uv);
         CHECK(ray.x==doctest::Approx(a.bottomRadius+h).epsilon(1e-10));CHECK(ray.y==doctest::Approx(mu).epsilon(1e-7));}
 }
-TEST_CASE("F14 sky azimuth lookup is periodic while physical LUT coordinates stay bounded") {
+TEST_CASE("F14 derivation of the periodic sky azimuth lookup; the sampler of shaders/atmosphere.metal is not covered") {
     constexpr int width=192;constexpr double pi=3.14159265358979323846;
     std::array<double,width> sky{};
     for(int i=0;i<width;++i)sky[i]=1+.5*std::sin(2*pi*(i+.5)/width);
@@ -98,14 +99,17 @@ TEST_CASE("F14 phase functions normalize and retain forward scattering sign") {
     CHECK(rayleigh==doctest::Approx(1).epsilon(1e-6));CHECK(hg==doctest::Approx(1).epsilon(1e-4));
     CHECK(atmosphereMiePhase(1,0.8)>atmosphereMiePhase(-1,0.8));
 }
-TEST_CASE("F14 exact LUT revisions isolate physical medium sky camera and light changes") {
-    AtmosphereVersions versions;AtmosphereSettings settings;DayNightClock clock;auto state=clock.sample(0);
-    const auto initial=versions.update(settings,state,{0,2,0});CHECK(initial.transmittance);CHECK(initial.multiscattering);CHECK(initial.skyView);
-    const auto unchanged=versions.update(settings,state,{0,2,0});CHECK_FALSE(unchanged.transmittance);CHECK_FALSE(unchanged.skyView);
-    state.sunDirection=glm::normalize(glm::dvec3(0.1,1,0));const auto light=versions.update(settings,state,{0,2,0});CHECK_FALSE(light.transmittance);CHECK(light.skyView);
-    const auto moved=versions.update(settings,state,{0,3,0});CHECK_FALSE(moved.transmittance);CHECK(moved.skyView);
-    settings.rayleighScattering.x=std::nextafter(settings.rayleighScattering.x,1.0);const auto exact=versions.update(settings,state,{0,3,0});
-    CHECK(exact.transmittance);CHECK(exact.multiscattering);CHECK(exact.skyView);CHECK(exact.parameterRevision>initial.parameterRevision);
+TEST_CASE("the light of the sky is the two lights and the epoch of the clock, and none of its other numbers") {
+    DayNightState state;
+    auto changes=[&,last=celestialLight(state)]()mutable{const auto before=std::exchange(last,celestialLight(state));return before!=last;};
+    CHECK_FALSE(changes());
+    state.sunDirection.x=0.5;CHECK(changes());
+    state.moonDirection.x=0.5;CHECK(changes());
+    state.sunIrradiance.x=1;CHECK(changes());
+    state.moonIrradiance.x=1;CHECK(changes());
+    ++state.epoch;CHECK(changes());
+    state.seconds=1;state.deltaSeconds=1;state.dayFraction=0.5;state.moonPhase=0.5;state.starRotation=1;state.exposureEv100=1;state.reset=true;
+    CHECK_FALSE(changes());
 }
 TEST_CASE("F14 one clock is deterministic for sun moon stars exposure and resets jumps") {
     DayNightSettings settings;settings.latitudeRadians=0;settings.solarDeclinationRadians=0;settings.dayLengthSeconds=1200;
@@ -120,10 +124,10 @@ TEST_CASE("F14 one clock is deterministic for sun moon stars exposure and resets
 }
 TEST_CASE("F14 controlled clock retains real jumps and permits naturally eligible static histories") {
     DayNightSettings settings;settings.dayLengthSeconds=16;
-    DayNightClock clock(settings);AtmosphereVersions versions;AtmosphereSettings atmosphere;
+    DayNightClock clock(settings);
     HistoryRegistry history;const HistoryRegistry::Extent extent{64,36,160,90};
     const float vp[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
-    u64 previousEpoch=0,previousSky=0;
+    CelestialLight previous;
     for(u64 frame=0;frame<7;++frame) {
         const double source=(double(frame)+1)/60;
         CHECK(atmosphereClockSeconds(source,frame,16,0,false)==source);
@@ -131,17 +135,15 @@ TEST_CASE("F14 controlled clock retains real jumps and permits naturally eligibl
         const double frozen=atmosphereClockSeconds(source,frame,16,3,true);
         CHECK(frozen==double(frame/3)*8);
         const bool jump=frame>0&&frame%3==0;const auto state=clock.sample(frozen,jump);
-        const auto revision=versions.update(atmosphere,state,{0,2,0});
-        const auto decision=history.begin(0,extent,revision.skyRevision,state.reset,state.reset);
+        const auto decision=history.begin(0,extent,state.epoch,state.reset,state.reset);
         CHECK(state.reset==(frame==0||jump));CHECK(decision.reset==state.reset);
-        if(frame>0){CHECK((state.epoch!=previousEpoch)==jump);CHECK((revision.skyRevision!=previousSky)==jump);}
+        if(frame>0){CHECK((state.epoch!=previous.epoch)==jump);CHECK((celestialLight(state)!=previous)==jump);}
         if(jump)CHECK(state.deltaSeconds==8);else if(frame>0)CHECK(state.deltaSeconds==0);
-        history.write(0,frame+1,vp);previousEpoch=state.epoch;previousSky=revision.skyRevision;
+        history.write(0,vp);previous=celestialLight(state);
     }
-    // The production exact-light tuple is intentionally conservative: a
-    // continuously changing sun changes the sky/environment revision each frame.
-    DayNightClock continuous(settings);AtmosphereVersions dynamic;
-    for(u64 frame=0;frame<3;++frame)CHECK(dynamic.update(atmosphere,continuous.sample((frame+1)/60.0),{0,2,0}).skyView);
+    // The comparison is exact: a continuously moving sun changes the light of every frame.
+    DayNightClock continuous(settings);
+    for(u64 frame=0;frame<3;++frame){const auto light=celestialLight(continuous.sample((frame+1)/60.0));CHECK(light!=previous);previous=light;}
 }
 TEST_CASE("F14 directional scene lights attenuate through the same atmosphere before exposure") {
     DayNightSettings c;c.latitudeRadians=0;c.startDayFraction=0.5;DayNightClock clock(c);const auto state=clock.sample(0);
@@ -149,6 +151,34 @@ TEST_CASE("F14 directional scene lights attenuate through the same atmosphere be
     const auto expected=state.sunIrradiance*atmosphereTransmittanceReference(a,{0,2,0},state.sunDirection);
     for(u32 i=0;i<3;++i)CHECK(double(lights[0].color[i])==doctest::Approx(expected[i]).epsilon(0.001));
     CHECK(lights[0].direction[1]<0);CHECK(lights[0].intensity==1);
+}
+namespace {
+// Straight up and ten degrees above the horizon.
+const glm::dvec3 upwardRays[]={{0,1,0},{std::cos(glm::radians(10.0)),std::sin(glm::radians(10.0)),0}};
+}
+TEST_CASE("rf.26.below_ground_transmittance") {
+    const AtmosphereSettings a;const auto ground=atmosphereMedium(a,{0,0,0}).extinction;
+    for(double y:{-2.0,-10.0})for(auto ray:upwardRays){
+        const auto level=atmosphereTransmittance(a,{0,0,0},ray),below=atmosphereTransmittance(a,{0,y,0},ray);
+        // The part of the path under the sphere has ground-level density. It also
+        // shifts the rest sideways on the curved planet, by less than 1e-4 in T.
+        const auto expected=level*glm::exp(ground*(y/ray.y));
+        for(u32 c=0;c<3;++c)CHECK(below[c]==doctest::Approx(expected[c]).epsilon(1e-4));
+    }
+}
+TEST_CASE("rf.26.below_ground_exit_is_not_ground") {
+    const AtmosphereSettings a;
+    for(double y:{-2.0,-10.0})for(auto ray:upwardRays){
+        const auto segment=atmosphereSegment(a,{0,y,0},ray);
+        CHECK(segment.valid);CHECK_FALSE(segment.ground);CHECK(segment.end>a.topRadius-a.bottomRadius);
+    }
+}
+TEST_CASE("rf.26.downward_ray_stays_blocked") {
+    const AtmosphereSettings a;
+    for(double y:{0.0,-2.0,-10.0})for(auto ray:upwardRays){
+        const auto segment=atmosphereSegment(a,{0,y,0},{ray.x,-ray.y,0});
+        CHECK(segment.valid);CHECK(segment.ground);
+    }
 }
 TEST_CASE("F14 procedural star field is finite deterministic and rotated by the shared clock") {
     const auto ray=glm::normalize(glm::dvec3(0.3,0.8,-0.2));const double a=proceduralStarRadiance(ray,0,0.001);

@@ -152,16 +152,14 @@ struct TtWorld {
 
     TtWorld() {
         const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
-        mesh = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
+        mesh = scene.uploadMesh(plane);
         GPUMaterial g{};
         scene.addMaterial(g);
     }
 
     EntityID add(std::shared_ptr<const MaterialDescription> desc) {
         const EntityID e = ecs.createEntity();
-        TransformComponent xf{};
-        xf.updateMatrix();
-        ecs.addComponent(e, std::move(xf));
+        ecs.addComponent(e, TransformComponent{});
         MeshInstanceComponent mi{};
         mi.meshHandle = mesh;
         mi.materialIndex = 0;
@@ -244,10 +242,10 @@ TEST_CASE("F15.1 ticket 22: the store allocates a transform block, flags the mat
 
 TEST_CASE("F15.1 ticket 22: withTextureTransform appends constant 26 once; a descriptor without it keeps its key") {
     using namespace pipe::forward;
-    CHECK(textureTransformConstantIndex() == 26);
     const pipe::PipelineDesc base = genericDesc(rg::Format::BGRA8Srgb);
     const pipe::PipelineDesc tt = withTextureTransform(base);
-    CHECK(tt.constantCount == base.constantCount + 1);
+    REQUIRE(tt.constantCount == base.constantCount + 1);
+    CHECK(tt.constants[base.constantCount] == pipe::FunctionConstant{26, pipe::ConstantType::UInt, 1});
     CHECK(pipe::canonicalString(tt) != pipe::canonicalString(base));
     const pipe::PipelineDesc again = withTextureTransform(tt);
     CHECK(again.constantCount == tt.constantCount);
@@ -285,7 +283,7 @@ TEST_CASE("F15.4 ticket 22: a material used directly AND as a layer is never tra
         ECS ecs;
         SceneStore store;
         const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
-        const MeshHandle mesh = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
+        const MeshHandle mesh = scene.uploadMesh(plane);
         MaterialDescription sub;
         sub.base.baseColorTexture.index = 4;
         sub.base.baseColorTexture.transform = makeTransform(0.1f, 0.0f, 0.0f, 2.0f, 2.0f);
@@ -302,9 +300,7 @@ TEST_CASE("F15.4 ticket 22: a material used directly AND as a layer is never tra
         const u32 stackIdx = scene.addMaterial(GPUMaterial{}, stack, "stack", MaterialSupportReport{});
         for (const u32 material : {subIdx, stackIdx}) {
             const EntityID e = ecs.createEntity();
-            TransformComponent xf{};
-            xf.updateMatrix();
-            ecs.addComponent(e, std::move(xf));
+            ecs.addComponent(e, TransformComponent{});
             MeshInstanceComponent mi{};
             mi.meshHandle = mesh;
             mi.materialIndex = material;

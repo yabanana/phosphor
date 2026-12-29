@@ -1,8 +1,8 @@
 // F16 ticket 15a: the RT pair of the lit Transparency fragment (one lite any-hit shadow ray towards the sun centre per transparent
 // fragment).  R1-R3 the portable pieces (the RT descriptors, the sun-ray bit of the parameter word, the trace reads of the
-// "Transparency" pass), P1-P8 the source scans of the shader module and the host code (shaders/transparency_lit_rt.metal,
-// pipeline_cache.cpp, rt_consumer, gpu_memory, transparency_passes{,_lit,_rt}.cpp, acceleration_structures, the lane).  Every
-// expected value is typed from the ticket, decision 06 / 12, 14b's report or the brief (.scratch/f16/briefs/15a.md); none is
+// "Transparency" pass), P4-P8 the source scans of the host code (pipeline_cache.cpp, rt_consumer,
+// transparency_passes{,_lit,_rt}.cpp, acceleration_structures, the lane); tests/test_transparency_lit.cpp pins the shader module.
+// Every expected value is typed from the ticket, decision 06 / 12, 14b's report or the brief (.scratch/f16/briefs/15a.md); none is
 // produced by the code under test.  No GPU.
 #include <doctest/doctest.h>
 
@@ -92,32 +92,10 @@ size_t matching(const std::string& s, size_t open) {
     return std::string::npos;
 }
 
-bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
-
-std::vector<std::string> identifiers(const std::string& code) {
-    std::vector<std::string> ids;
-    std::string current;
-    for (const char c : code) {
-        if (isIdentChar(c)) {
-            current += c;
-        } else if (!current.empty()) {
-            ids.push_back(current);
-            current.clear();
-        }
-    }
-    if (!current.empty()) ids.push_back(current);
-    return ids;
-}
-
 size_t countOf(const std::string& text, const std::string& needle) {
     size_t n = 0;
     for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
     return n;
-}
-
-size_t countIdent(const std::string& code, const std::string& name) {
-    const std::vector<std::string> ids = identifiers(code);
-    return static_cast<size_t>(std::count(ids.begin(), ids.end(), name));
 }
 
 std::string replaceOnce(const std::string& text, const std::string& from, const std::string& to) {
@@ -208,7 +186,7 @@ TEST_CASE("F16 15a R1: the RT pair's descriptors are the lit pair's with the RT 
     CHECK_FALSE(m.indirectCommandBuffers);
     REQUIRE(m.constantCount == 1u);
     CHECK(m.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
-    CHECK_FALSE(m.allowsFlexibleFallback(true));
+    CHECK_FALSE(m.allowsFlexibleFallback());
     const pipe::PipelineDesc x = transparencyLitRtIndexedDesc(0u);
     CHECK(x.kind == pipe::PipelineKind::Render);
     CHECK(x.label == "Transparency lit rt indexed");
@@ -220,7 +198,7 @@ TEST_CASE("F16 15a R1: the RT pair's descriptors are the lit pair's with the RT 
     CHECK(x.imageblockSampleLength == 56u);
     REQUIRE(x.constantCount == 1u);
     CHECK(x.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
-    CHECK_FALSE(x.allowsFlexibleFallback(true));
+    CHECK_FALSE(x.allowsFlexibleFallback());
     // A feature union and ticket 24's routed bits: constant 28 = 7 | 8 = 15, constant 22 = the lobe union (14a's L1 / L2 values).
     const pipe::PipelineDesc f = transparencyLitRtMeshDesc(MATERIAL_FEATURE_SPECULAR_IOR, 7u);
     REQUIRE(f.constantCount == 2u);
@@ -434,91 +412,7 @@ TEST_CASE("F16 15a R3: the trace reads of the RT pair are declared at the Fragme
 
 namespace {
 
-const char* const LIT_FS_HEAD    = "fragmentOitOuttransparency_lit_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut)){";
-const char* const LIT_FS_VC_HEAD = "fragmentOitOuttransparency_lit_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC)){";
-const char* const RT_FS_HEAD =
-    "fragmentOitOuttransparency_lit_rt_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut),"
-    "constdeviceGPUInstance*instances[[buffer(MR_INSTANCES)]],instance_acceleration_structuretlas[[buffer(TF_TLAS)]],"
-    "intersection_function_table<triangle_data,instancing>ift[[buffer(TF_IFT)]]){";
-const char* const RT_FS_VC_HEAD =
-    "fragmentOitOuttransparency_lit_rt_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC),"
-    "constdeviceGPUInstance*instances[[buffer(MR_INSTANCES)]],instance_acceleration_structuretlas[[buffer(TF_TLAS)]],"
-    "intersection_function_table<triangle_data,instancing>ift[[buffer(TF_IFT)]]){";
-const char* const VC_STAGE_IN = "structTransparencyVertexOutVC{";
-const char* const RAY_HEAD =
-    "staticfloattransparencySunVisibility(float3worldPos,float3dpdx,float3dpdy,float3shadingNormal,constantGPUShadowParams&shadow,"
-    "instance_acceleration_structuretlas,intersection_function_table<triangle_data,instancing>ift,constdeviceGPUInstance*instances){";
-// The ray (the brief's item S1): the opaque kernel's origin rule (shadow_sun_rt), the sun centre, the lite any-hit ray.
-const char* const RAY_BODY =
-    "if((shadow.flags&SHADOW_FLAG_LIGHT_VALID)==0u)return1.0f;"
-    "constfloat3towardSun=normalize(float3(shadow.lightDirection[0],shadow.lightDirection[1],shadow.lightDirection[2]));"
-    "float3normal=cross(dpdx,dpdy);if(dot(normal,normal)<1e-20f)normal=shadingNormal;normal=normalize(normal);"
-    "if(dot(normal,towardSun)<0.0f)normal=-normal;constfloat3origin=rtOffsetRay(worldPos,normal);GPURtRayray{};"
-    "ray.ox=origin.x;ray.oy=origin.y;ray.oz=origin.z;ray.tmin=0.0f;ray.dx=towardSun.x;ray.dy=towardSun.y;ray.dz=towardSun.z;"
-    "ray.tmax=shadow.maxTraceDistance;ray.mask=RT_MASK_SHADOW;ray.type=RT_PROBE_SHADOW;ray.coneWidth=0.0f;RtPayloadLitepayload{};"
-    "constGPURtHithit=rtTrace(ray,tlas,ift,instances,shadow.slotCount,payload);returnhit.hit!=0u?0.0f:1.0f;";
-// The three edits that turn transparency_lit_fs's body into transparency_lit_rt_fs's, and 14b's transparency_lit_fs_vc's into
-// transparency_lit_rt_fs_vc's (the brief's item S1): the visibility right after the facing discard.
-const char* const EDIT_DPDX_FROM = "constfloat2uvDy=footprint.uvDy;"; // F16.43 decision C: the helper's derivatives
-const char* const EDIT_DPDX_TO   =
-    "constfloat2uvDy=footprint.uvDy;constfloat3dpdx=dfdx(in.worldPos);constfloat3dpdy=dfdy(in.worldPos);";
-const char* const EDIT_VIS_FROM  = "&&!front)discard_fragment();";
-const char* const EDIT_VIS_TO =
-    "&&!front)discard_fragment();constfloatsunVisibility=(p.flags&TRANSPARENCY_PARAM_SUN_RT)!=0u?transparencySunVisibility(in.worldPos,"
-    "dpdx,dpdy,in.normal,shadow,tlas,ift,instances):1.0f;";
-const char* const EDIT_SHADE_FROM = "textures,false,float3(1.0f),p.sunIndex,";
-const char* const EDIT_SHADE_TO   = "textures,false,float3(sunVisibility),p.sunIndex,";
-
-// A base fragment's body with the three edits; empty when an edit's anchor is not there exactly once.
-std::string rtTwinBody(const std::string& baseModule, const char* baseHead) {
-    std::string body = bodyAfter(baseModule, baseHead);
-    if (body.empty() || countOf(body, EDIT_DPDX_FROM) != 1 || countOf(body, EDIT_VIS_FROM) != 1 || countOf(body, EDIT_SHADE_FROM) != 1)
-        return {};
-    body = replaceOnce(body, EDIT_DPDX_FROM, EDIT_DPDX_TO);
-    body = replaceOnce(body, EDIT_VIS_FROM, EDIT_VIS_TO);
-    return replaceOnce(body, EDIT_SHADE_FROM, EDIT_SHADE_TO);
-}
-
-// P1: each RT body is its base body with the three edits (14a's and 14b's modules are read live: a change of transparency_lit_fs or
-// transparency_lit_fs_vc breaks this pin until the RT twin follows); the _vc stage-in is 14b's struct member for member; the ray
-// function's body.
-bool rtModuleOk(const std::string& rtModule, const std::string& litModule, const std::string& vcModule) {
-    const std::string expected   = rtTwinBody(litModule, LIT_FS_HEAD);
-    const std::string expectedVc = rtTwinBody(vcModule, LIT_FS_VC_HEAD);
-    const std::string stageIn    = bodyAfter(vcModule, VC_STAGE_IN);
-    return !expected.empty() && !expectedVc.empty() && !stageIn.empty() && countOf(rtModule, RT_FS_HEAD) == 1 &&
-           bodyAfter(rtModule, RT_FS_HEAD) == expected && countOf(rtModule, RT_FS_VC_HEAD) == 1 &&
-           bodyAfter(rtModule, RT_FS_VC_HEAD) == expectedVc && countOf(rtModule, VC_STAGE_IN) == 1 &&
-           bodyAfter(rtModule, VC_STAGE_IN) == stageIn && countOf(rtModule, RAY_HEAD) == 1 && bodyAfter(rtModule, RAY_HEAD) == RAY_BODY;
-}
-
-// P2: each entry's parameters: 14a's frozen signature (on 14b's _vc stage-in for the twin), then the instances (rtTrace's argument),
-// the TLAS and the table at 02's slots.
-bool rtSignatureOk(const std::string& rtModule) {
-    return countOf(rtModule, RT_FS_HEAD) == 1 && countOf(rtModule, RT_FS_VC_HEAD) == 1 && countOf(rtModule, "[[buffer(TF_TLAS)]]") == 2 &&
-           countOf(rtModule, "[[buffer(TF_IFT)]]") == 2 && countOf(rtModule, "[[buffer(MR_INSTANCES)]]") == 2;
-}
-
-// P3: preprocessor lines and counted tokens of the module (raw text).
-bool rtModuleScanOk(const std::string& raw) {
-    const std::vector<std::string> expected = {"#define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1", // F16 ticket 26
-                                               "#pragma clang diagnostic push", "#pragma clang diagnostic ignored \"-Wunused-function\"",
-                                               "#include \"material_shading.h\"", "#include \"rt_common.h\"",
-                                               "#pragma clang diagnostic pop", "#include \"transparency_shading.h\""};
-    if (directiveLines(raw, false) != expected) return false;
-    const std::string s = stripNonCode(raw);
-    if (countIdent(s, "fragment") != 2 || countIdent(s, "vertex") != 0 || countIdent(s, "kernel") != 0) return false;
-    if (countIdent(s, "struct") != 1 || countOf(s, "[[mesh]]") != 0 || countOf(s, "[[object]]") != 0) return false;
-    if (countIdent(s, "for") != 2 || countIdent(s, "while") != 0 || countIdent(s, "do") != 0) return false;
-    if (countOf(s, "discard_fragment()") != 6 || countOf(s, "oitInsert(") != 2 || countIdent(s, "constant") != 2) return false;
-    if (countIdent(s, "RtPayloadLite") != 1 || countIdent(s, "RtPayload") != 0) return false;
-    for (const char* token : {"RT_PROBE_SHADOW_TRANSMITTED", "shadowSolarSample", "shadowUniform", "lightDirection[3]", "raster_order_group",
-                              "threadgroup_barrier", "PHOSPHOR_EXACT_MODULE", "PHOSPHOR_DECAL_MODULE", "PHOSPHOR_ANISO_TABLE_DATA"})
-        if (raw.find(token) != std::string::npos) return false;
-    return true;
-}
-
-const char* const LINK_HEAD = "MTL4::StaticLinkingDescriptor*fragmentLinking(constpipe::PipelineDesc&desc,MTL::Library*library){";
+const char* const LINK_HEAD = "MTL4::StaticLinkingDescriptor*staticLinking(constpipe::PipelineDesc&desc,MTL::Library*library){";
 const char* const LINK_BODY =
     "if(desc.linkedFunctions.empty())returnnullptr;std::vector<NS::Object*>functions;functions.reserve(desc.linkedFunctions.size());"
     "for(constauto&name:desc.linkedFunctions)functions.push_back(desc.constantCount?functionDescriptor(name,desc,library):"
@@ -526,7 +420,7 @@ const char* const LINK_BODY =
     "link->setFunctionDescriptors(NS::Array::array(functions.data(),functions.size()));"
     "for(auto*function:functions)function->release();returnlink;";
 const char* const LINK_USE =
-    "if(MTL4::StaticLinkingDescriptor*link=fragmentLinking(desc,library)){d->setFragmentStaticLinkingDescriptor(link);link->release();}";
+    "if(MTL4::StaticLinkingDescriptor*link=staticLinking(desc,library)){d->setFragmentStaticLinkingDescriptor(link);link->release();}";
 const char* const RESOLVE_HEAD =
     "voidPipelineCache::resolve(pipe::PipelineHandlehandle,constpipe::PipelineDesc&desc,u32generation,MTL::Library*library,"
     "boolallowFallback){";
@@ -545,9 +439,8 @@ bool cacheOk(const std::string& code, const std::string& raw) {
     if (!inOrderOnce(tail, {"d->setFragmentFunctionDescriptor(fs);", "fs->release();", LINK_USE, "setColorOutputs(d->colorAttachments(),desc);"}))
         return false;
     if (!inOrderOnce(bodyAfter(code, RESOLVE_HEAD),
-                     {"constboollinkedCompute=desc.kind==pipe::PipelineKind::Compute&&!desc.linkedFunctions.empty();",
-                      "constboollinked=!desc.linkedFunctions.empty();", "if(serializer_||linked)done.archive=pipe::ArchiveOutcome::NotTried;",
-                      "if(linkedCompute)LOG_INFO(", "if(linked&&!linkedCompute)LOG_INFO(", "if(archive_&&!options_.fallbackOnly&&!linked){"}))
+                     {"constboollinked=!desc.linkedFunctions.empty();", "if(serializer_||linked)done.archive=pipe::ArchiveOutcome::NotTried;",
+                      "if(linked)LOG_INFO(", "if(archive_&&!options_.fallbackOnly&&!linked){"}))
         return false;
     const std::string head = "static constexpr const char* names[] = {";
     const size_t at        = raw.find(head);
@@ -581,25 +474,13 @@ bool moduleOk(const std::string& code) {
            countOf(code, "shadowParams_=") == 1;
 }
 
-const char* const REQUEST_SELECT =
-    "if(sunRay()){pair.mesh=pipelines_.request(transparencyLitRtMeshDesc(litMask_,listBits_),loading);"
-    "pair.indexed=pipelines_.request(transparencyLitRtIndexedDesc(litMask_,listBits_),loading);}"
-    "else{pair.mesh=pipelines_.request(transparencyLitMeshDesc(litMask_,listBits_),loading);"
-    "pair.indexed=pipelines_.request(transparencyLitIndexedDesc(litMask_,listBits_),loading);}";
-const char* const PREWARM_SELECT =
-    "if(sunRay()){pair.mesh=pipelines_.request(transparencyLitRtMeshDesc(mask,listBits));"
-    "pair.indexed=pipelines_.request(transparencyLitRtIndexedDesc(mask,listBits));}"
-    "else{pair.mesh=pipelines_.request(transparencyLitMeshDesc(mask,listBits));"
-    "pair.indexed=pipelines_.request(transparencyLitIndexedDesc(mask,listBits));}";
-// F16.46 (WP UNION): the pair the frame draws (servedLitPipelines: a final superset while the exact pair compiles after a union shrink).
 const char* const CREATE_BODY =
-    "if(rt_==nullptr)return;constLitPipelines*pair=servedLitPipelines();"
-    "if(pair==nullptr||pipelines_.render(pair->mesh)==nullptr||pipelines_.render(pair->indexed)==nullptr)return;"
+    "if(rt_==nullptr||pair==nullptr||pipelines_.render(pair->mesh)==nullptr||pipelines_.render(pair->indexed)==nullptr)return;"
     "if(!rtMesh_)rtMesh_=std::make_unique<RtRenderConsumer>(context_,pipelines_,*rt_);"
     "if(!rtIndexed_)rtIndexed_=std::make_unique<RtRenderConsumer>(context_,pipelines_,*rt_);"
     "rtMesh_->createTables(pair->mesh);rtIndexed_->createTables(pair->indexed);";
 const char* const PREPARE_BODY =
-    "if(rt_==nullptr||!drawEncoded())return;createSunRayTables();constLitPipelines*pair=servedLitPipelines();"
+    "if(rt_==nullptr||!drawEncoded())return;constLitPipelines*pair=servedLitPipelines();createSunRayTables(pair);"
     "if(pair==nullptr||!rtMesh_||!rtIndexed_)throwstd::logic_error();rtMesh_->prepare(slot,pair->mesh);"
     "rtIndexed_->prepare(slot,pair->indexed);";
 const char* const BIND_BODY =
@@ -610,23 +491,22 @@ const char* const READS_BODY =
     "if(rt_==nullptr||!present()||!rt_->active())return;constAccelerationStructures*rt=rt_;"
     "reads.traceReads=[rt](rg::PassBuilder&b){rt->declareTraceReads(b,rg::StageFragment);};";
 
-// P6: requestLit and 22's prewarmLit select the RT pair while the sun ray is on, requestLit ends by creating its tables; the RT
-// translation unit; the header's switch and members.
+// P6: requestLit and 22's prewarmLit share the one request path, which selects the pair by the run's sun source
+// (rf.73a.pair_descriptors_by_sun_source), requestLit ends by creating the served pair's tables; the RT translation unit; the
+// header's switch and members.
 bool hostOk(const std::string& lit, const std::string& rt, const std::string& header) {
     const std::string request = bodyAfter(lit, "voidTransparencyPasses::requestLit(boolloading,u32featureUnion){");
-    if (!inOrderOnce(request, {"pair.bits=listBits_;", REQUEST_SELECT, "lit_.push_back(pair);",
-                               "if(burst_&&loading)pipelines_.waitReady(burstMesh_);createSunRayTables();"}))
+    if (!inOrderOnce(request, {"requestPair(litMask_,listBits_,loading);",
+                               "if(burst_&&loading)pipelines_.waitReady(burstMesh_);createSunRayTables(servedLitPipelines());"}))
         return false;
-    if (!inOrderOnce(bodyAfter(lit, "voidTransparencyPasses::prewarmLit(u32featureUnion,u32listBits){"),
-                     {"pair.bits=listBits;", PREWARM_SELECT, "lit_.push_back(pair);"}))
-        return false;
-    if (countOf(lit, "createSunRayTables();") != 1) return false;
-    if (bodyAfter(rt, "voidTransparencyPasses::createSunRayTables(){") != CREATE_BODY) return false;
+    if (countOf(lit, "requestPair(mask,listBits,false);") != 1 || countOf(lit, "transparencyLitDescs(sun(),mask,bits);") != 1) return false;
+    if (countOf(lit, "createSunRayTables(") != 1) return false;
+    if (bodyAfter(rt, "voidTransparencyPasses::createSunRayTables(constLitPipelines*pair){") != CREATE_BODY) return false;
     if (bodyAfter(rt, "voidTransparencyPasses::prepareSunRay(u32slot){") != PREPARE_BODY) return false;
     if (bodyAfter(rt, "voidTransparencyPasses::bindSunRaySlots(MTL4::ArgumentTable*table,boolindexed)const{") != BIND_BODY) return false;
     if (bodyAfter(rt, "voidTransparencyPasses::declareSunRayReads(TransparencyDrawRefs&reads)const{") != READS_BODY) return false;
     return eachOnce(header, {"voidsetSunRaySource(AccelerationStructures*rt){rt_=rt;}", "boolsunRay()const{returnrt_!=nullptr;}",
-                             "voidcreateSunRayTables();", "AccelerationStructures*rt_=nullptr;", "MTL::GPUAddressshadowParams_=0;",
+                             "voidcreateSunRayTables(constLitPipelines*pair);", "AccelerationStructures*rt_=nullptr;", "MTL::GPUAddressshadowParams_=0;",
                              "std::unique_ptr<RtRenderConsumer>rtMesh_;", "std::unique_ptr<RtRenderConsumer>rtIndexed_;"});
 }
 
@@ -651,32 +531,21 @@ const char* const RENDER_PREPARE_BODY =
 const char* const RENDER_BIND_BODY =
     "constautor=rt_.traceResources(slot_);if(!r.tlas||!current_[slot_])throwstd::logic_error();"
     "table->setResource(r.tlas->gpuResourceID(),asBinding);table->setResource(current_[slot_]->gpuResourceID(),iftBinding);";
-const char* const MEMORY_HEAD =
-    "MTL::IntersectionFunctionTable*GpuMemory::newIntersectionFunctionTable(MTL::RenderPipelineState*pipeline,MTL::RenderStagesstage,"
-    "u32count,MemoryCategorycategory,constchar*label){";
-const char* const MEMORY_BODY =
-    "auto*descriptor=MTL::IntersectionFunctionTableDescriptor::alloc()->init();descriptor->setFunctionCount(count);"
-    "auto*table=pipeline->newIntersectionFunctionTable(descriptor,stage);descriptor->release();if(!table)returnnullptr;"
-    "table->setLabel(str(label));context_.makeResident(table,residencyClass(category));account(table,category);returntable;";
 
-// P7: the render consumer (the F16-S5 sequence: every slot's table at createTables, the buffers at prepare) and the render overload of
-// GpuMemory's table.
-bool consumerOk(const std::string& consumer, const std::string& rawConsumer, const std::string& memory, const std::string& memoryHeader) {
+// P7: the render consumer (the F16-S5 sequence: every slot's table at createTables, the buffers at prepare).
+bool consumerOk(const std::string& consumer, const std::string& rawConsumer) {
     if (countOf(consumer, RENDER_TABLE_OF_HEAD) != 1 || bodyAfter(consumer, RENDER_TABLE_OF_HEAD) != RENDER_TABLE_OF_BODY) return false;
     if (bodyAfter(consumer, "voidRtRenderConsumer::createTables(pipe::PipelineHandlehandle){") != RENDER_CREATE_BODY) return false;
     if (bodyAfter(consumer, "voidRtRenderConsumer::prepare(u32slot,pipe::PipelineHandlehandle){") != RENDER_PREPARE_BODY) return false;
     if (bodyAfter(consumer, "voidRtRenderConsumer::bind(MTL4::ArgumentTable*table,u32asBinding,u32iftBinding)const{") != RENDER_BIND_BODY)
         return false;
-    if (countOf(rawConsumer, "NS::String::string(\"rt_alpha_lite\", NS::UTF8StringEncoding), MTL::RenderStageFragment)") != 1) return false;
-    if (countOf(memory, MEMORY_HEAD) != 1 || bodyAfter(memory, MEMORY_HEAD) != MEMORY_BODY) return false;
-    return countOf(memoryHeader, "MTL::IntersectionFunctionTable*newIntersectionFunctionTable(MTL::RenderPipelineState*pipeline,"
-                                 "MTL::RenderStagesstage,u32count,MemoryCategorycategory,constchar*label);") == 1;
+    return countOf(rawConsumer, "NS::String::string(\"rt_alpha_lite\", NS::UTF8StringEncoding), MTL::RenderStageFragment)") == 1;
 }
 
 const char* const TRACE_HEAD = "voidAccelerationStructures::declareTraceReads(rg::PassBuilder&b,rg::Stagesstages)const{";
 const char* const TRACE_BODY =
     "usingnamespacerg;if(!impl_->enabled||!impl_->tlas.valid())throwstd::logic_error();b.read(impl_->tlas,Usage::ShaderRead,stages);"
-    "for(autoref:impl_->blasRefs)if(ref.valid())b.read(ref,Usage::ShaderRead,stages);"
+    "for(autoref:impl_->blasRefs)b.read(ref,Usage::ShaderRead,stages);"
     "b.read(impl_->renderer.dataRef(),Usage::ShaderRead,stages);b.read(impl_->vertexRef,Usage::ShaderRead,stages);"
     "b.read(impl_->indexRef,Usage::ShaderRead,stages);b.read(impl_->meshTableRef,Usage::ShaderRead,stages);";
 
@@ -686,59 +555,15 @@ bool traceAndLaneOk(const std::string& rtCode, const std::string& rtHeader, cons
     if (countOf(rtCode, TRACE_HEAD) != 1 || bodyAfter(rtCode, TRACE_HEAD) != TRACE_BODY) return false;
     if (countOf(rtHeader, "voiddeclareTraceReads(rg::PassBuilder&,rg::Stagesstages=rg::StageDispatch)const;") != 1) return false;
     if (!inOrderOnce(bodyAfter(lane, "voidEngine::initF16Oit(){"),
-                     {"if(transparency_)transparency_->setIndexedSource(renderer_.get());",
-                      "if(transparency_&&options_.shadows!=ShadowMode::Off)transparency_->setSunRaySource(rt_.get());"}))
+                     {"transparency_->setIndexedSource(renderer_.get());",
+                      "if(options_.shadows!=ShadowMode::Off)transparency_->setSunRaySource(rt_.get());"}))
         return false;
-    return inOrderOnce(bodyAfter(lane, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){"),
-                       {"if(shadows_&&visibility_){", "params.shadowParamsAddress=shadows_->readResources().params;}",
+    return inOrderOnce(bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){"),
+                       {"if(shadows_){constGPUResolveLightingParams&", "params.shadowParamsAddress=shadows_->readResources().params;}",
                         "params.sunRay=transparency_->sunRay();", "transparency_->prepareFrame(facts,params);"});
 }
 
 } // namespace
-
-TEST_CASE("F16 15a P1: transparency_lit_rt_fs and its _vc twin are 14a's and 14b's lit fragments with one lite sun ray") {
-    const std::string rt  = codeOf("shaders/transparency_lit_rt.metal");
-    const std::string lit = codeOf("shaders/transparency_lit.metal");
-    const std::string vc  = codeOf("shaders/transparency_lit_vc.metal");
-    REQUIRE(rt.find("transparency_lit_rt_fs(") != std::string::npos);
-    CHECK(rtModuleOk(rt, lit, vc));
-    // Canaries: the visibility not applied (the first fragment, transparency_lit_rt_fs); the origin not turned towards the sun (acne);
-    // no offset; a primary ray (no any-hit).
-    REQUIRE(countOf(rt, "float3(sunVisibility)") == 2);
-    CHECK_FALSE(rtModuleOk(replaceOnce(rt, "float3(sunVisibility)", "float3(1.0f)"), lit, vc));
-    CHECK_FALSE(rtModuleOk(damage(rt, "if(dot(normal,towardSun)<0.0f)normal=-normal;", ""), lit, vc));
-    CHECK_FALSE(rtModuleOk(damage(rt, "rtOffsetRay(worldPos,normal)", "worldPos"), lit, vc));
-    CHECK_FALSE(rtModuleOk(damage(rt, "ray.type=RT_PROBE_SHADOW;", "ray.type=RT_PROBE_PRIMARY;"), lit, vc));
-    // Canaries of the _vc twin: the colour not handed over; its stage-in drifting from 14b's.
-    CHECK_FALSE(rtModuleOk(damage(rt, "surface.vertexColor=in.color;", ""), lit, vc));
-    CHECK_FALSE(rtModuleOk(damage(rt, "uintmirrored[[flat]];", "uintmirrored;"), lit, vc));
-    // Canaries: 14a's or 14b's fragment changed without its RT twin, 14b's stage-in changed without the copy (kept in step).
-    CHECK_FALSE(rtModuleOk(rt, damage(lit, "skew=skew*1.0001f+0.25f;", "skew=skew*1.0002f+0.25f;"), vc));
-    CHECK_FALSE(rtModuleOk(rt, lit, damage(vc, "surface.vertexColor=in.color;", "surface.vertexColor=in.color*2.0f;")));
-    CHECK_FALSE(rtModuleOk(rt, lit, damage(vc, "floatvolumeScale[[flat]];float4color;}", "floatvolumeScale[[flat]];float4color;uintpad;}")));
-}
-
-TEST_CASE("F16 15a P2: the RT entry takes 14a's signature, the instances, the TLAS and the table at 02's slots") {
-    const std::string rt = codeOf("shaders/transparency_lit_rt.metal");
-    REQUIRE(rt.find("transparency_lit_rt_fs(") != std::string::npos);
-    CHECK(rtSignatureOk(rt));
-    REQUIRE(countOf(rt, "ift[[buffer(TF_IFT)]]") == 2);
-    CHECK_FALSE(rtSignatureOk(replaceOnce(rt, "ift[[buffer(TF_IFT)]]", "ift[[buffer(TF_TLAS)]]")));
-    REQUIRE(countOf(rt, "instances[[buffer(MR_INSTANCES)]]") == 2);
-    CHECK_FALSE(rtSignatureOk(replaceOnce(rt, "instances[[buffer(MR_INSTANCES)]]", "instances[[buffer(MR_VERTICES)]]")));
-    CHECK_FALSE(rtSignatureOk(damage(rt, "TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC)", "TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut)")));
-}
-
-TEST_CASE("F16 15a P3: the RT module's preprocessor lines and counted tokens") {
-    const std::string raw = repoText("shaders/transparency_lit_rt.metal");
-    REQUIRE_FALSE(raw.empty());
-    CHECK(rtModuleScanOk(raw));
-    REQUIRE(countOf(raw, "    rows = oitInsert(rows, f);") == 2);
-    CHECK_FALSE(rtModuleScanOk(replaceOnce(raw, "    rows = oitInsert(rows, f);", "#ifdef RT_GUARD\n    rows = oitInsert(rows, f);\n#endif")));
-    REQUIRE(countOf(raw, "    RtPayloadLite payload{};") == 1);
-    CHECK_FALSE(rtModuleScanOk(replaceOnce(raw, "    RtPayloadLite payload{};", "    RtPayload payload{};")));
-    CHECK_FALSE(rtModuleScanOk(raw + "\nconstant float kRtTable[2] = {0.0f, 1.0f};\n"));
-}
 
 TEST_CASE("F16 15a P4: the cache links the fragment stage of mesh and render pipelines and never archives a linked pipeline") {
     const std::string raw  = repoText("src/platform/metal/pipeline_cache.cpp");
@@ -749,7 +574,7 @@ TEST_CASE("F16 15a P4: the cache links the fragment stage of mesh and render pip
                                "fs->release();d->setMaxTotalThreadsPerMeshThreadgroup("), raw));
     CHECK_FALSE(cacheOk(damage(code, std::string("fs->release();") + LINK_USE + "setColorOutputs(d->colorAttachments(),desc);if(desc.indirectCommandBuffers)",
                                "fs->release();setColorOutputs(d->colorAttachments(),desc);if(desc.indirectCommandBuffers)"), raw));
-    CHECK_FALSE(cacheOk(damage(code, "if(archive_&&!options_.fallbackOnly&&!linked){", "if(archive_&&!options_.fallbackOnly&&!linkedCompute){"), raw));
+    CHECK_FALSE(cacheOk(damage(code, "if(archive_&&!options_.fallbackOnly&&!linked){", "if(archive_&&!options_.fallbackOnly){"), raw));
     CHECK_FALSE(cacheOk(damage(code, std::string(LINK_HEAD) + "if(desc.linkedFunctions.empty())returnnullptr;",
                                std::string(LINK_HEAD) + "returnnullptr;"), raw));
     REQUIRE(countOf(raw, ", \"transparency_lit_rt_fs\"") == 1);
@@ -773,11 +598,10 @@ TEST_CASE("F16 15a P6: requestLit requests the RT pair while the sun ray is on; 
     const std::string header = codeOf("src/platform/metal/transparency_passes.h");
     REQUIRE(rt.find("voidTransparencyPasses::prepareSunRay(") != std::string::npos);
     CHECK(hostOk(lit, rt, header));
-    CHECK_FALSE(hostOk(damage(lit, "transparencyLitRtMeshDesc(litMask_,listBits_)", "transparencyLitMeshDesc(litMask_,listBits_)"), rt, header));
-    // Canaries: 22's prewarm requesting the lit pair under RT (the gate would open on a pair the frame does not draw); no tables at the
-    // load's wait (review F7); the tables of the burst pipeline.
-    CHECK_FALSE(hostOk(damage(lit, "transparencyLitRtMeshDesc(mask,listBits)", "transparencyLitMeshDesc(mask,listBits)"), rt, header));
-    CHECK_FALSE(hostOk(damage(lit, "createSunRayTables();", ""), rt, header));
+    // Canaries: the pair chosen without the run's sun source; no tables at the load's wait (review F7); the tables of the burst pipeline.
+    CHECK_FALSE(hostOk(damage(lit, "transparencyLitDescs(sun(),mask,bits)", "transparencyLitDescs(TransparencySun::Unshadowed,mask,bits)"),
+                       rt, header));
+    CHECK_FALSE(hostOk(damage(lit, "createSunRayTables(servedLitPipelines());", ""), rt, header));
     CHECK_FALSE(hostOk(lit, damage(rt, "rtMesh_->createTables(pair->mesh);", "rtMesh_->createTables(litMeshHandle());"), header));
     CHECK_FALSE(hostOk(lit, damage(rt, "rtMesh_->prepare(slot,pair->mesh);", "rtMesh_->prepare(slot,litMeshHandle());"), header));
     CHECK_FALSE(hostOk(lit, damage(rt, "table->setAddress(shadowParams_,TF_SHADOW);", ""), header));
@@ -786,34 +610,28 @@ TEST_CASE("F16 15a P6: requestLit requests the RT pair while the sun ray is on; 
     CHECK_FALSE(hostOk(lit, rt, damage(header, "boolsunRay()const{returnrt_!=nullptr;}", "boolsunRay()const{returnfalse;}")));
 }
 
-TEST_CASE("F16 15a P7: the render consumer and GpuMemory's render-pipeline table") {
-    const std::string consumer     = codeOf("src/platform/metal/rt_consumer.cpp");
-    const std::string rawConsumer  = repoText("src/platform/metal/rt_consumer.cpp");
-    const std::string memory       = codeOf("src/platform/metal/gpu_memory.cpp");
-    const std::string memoryHeader = codeOf("src/platform/metal/gpu_memory.h");
+TEST_CASE("F16 15a P7: the render consumer's tables") {
+    const std::string consumer    = codeOf("src/platform/metal/rt_consumer.cpp");
+    const std::string rawConsumer = repoText("src/platform/metal/rt_consumer.cpp");
     REQUIRE(consumer.find("voidRtRenderConsumer::prepare(") != std::string::npos);
-    CHECK(consumerOk(consumer, rawConsumer, memory, memoryHeader));
+    CHECK(consumerOk(consumer, rawConsumer));
     // Canaries: no table recreation after a shader reload (the generation); a prepare on stale tables; one table set per slot; the
     // table of the vertex stage.
     CHECK_FALSE(consumerOk(damage(consumer, "pipelines_.render(handle);if(!pipeline)throwstd::runtime_error();if(generation_!=pipelines_.generation()){",
                                   "pipelines_.render(handle);if(!pipeline)throwstd::runtime_error();if(false){"),
-                           rawConsumer, memory, memoryHeader));
+                           rawConsumer));
     CHECK_FALSE(consumerOk(damage(consumer, "auto*table=generation_==pipelines_.generation()?tableOf(slot,pipelines_.render(handle)):nullptr;",
                                   "auto*table=tableOf(slot,pipelines_.render(handle));"),
-                           rawConsumer, memory, memoryHeader));
+                           rawConsumer));
     // F16 R7 (third review): one table set per slot again (a pipeline change would allocate in the frame that alternates the pairs).
     CHECK_FALSE(consumerOk(damage(consumer, "if(tableOf(s,pipeline))continue;", "if(!tables_[s].empty())continue;"),
-                           rawConsumer, memory, memoryHeader));
+                           rawConsumer));
     CHECK_FALSE(consumerOk(damage(consumer, "for(constauto&t:tables_.at(slot))if(t.pipeline==pipeline)returnt.table;", "for(constauto&t:tables_.at(slot))returnt.table;"),
-                           rawConsumer, memory, memoryHeader));
+                           rawConsumer));
     CHECK_FALSE(consumerOk(damage(consumer, "MTL::RenderStageFragment,1,MemoryCategory::RayTracing,);",
-                                  "MTL::RenderStageVertex,1,MemoryCategory::RayTracing,);"), rawConsumer, memory, memoryHeader));
+                                  "MTL::RenderStageVertex,1,MemoryCategory::RayTracing,);"), rawConsumer));
     CHECK_FALSE(consumerOk(consumer, replaceOnce(rawConsumer, "NS::String::string(\"rt_alpha_lite\", NS::UTF8StringEncoding), MTL::RenderStageFragment)",
-                                                 "NS::String::string(\"rt_alpha_generic\", NS::UTF8StringEncoding), MTL::RenderStageFragment)"),
-                           memory, memoryHeader));
-    CHECK_FALSE(consumerOk(consumer, rawConsumer, damage(memory, "pipeline->newIntersectionFunctionTable(descriptor,stage);",
-                                                         "pipeline->newIntersectionFunctionTable(descriptor,MTL::RenderStageVertex);"),
-                           memoryHeader));
+                                                 "NS::String::string(\"rt_alpha_generic\", NS::UTF8StringEncoding), MTL::RenderStageFragment)")));
 }
 
 TEST_CASE("F16 15a P8: declareTraceReads takes the consumer's stages; the lane sets the source and the frame's switch") {
@@ -825,8 +643,8 @@ TEST_CASE("F16 15a P8: declareTraceReads takes the consumer's stages; the lane s
     CHECK_FALSE(traceAndLaneOk(damage(rtCode, "b.read(impl_->tlas,Usage::ShaderRead,stages);", "b.read(impl_->tlas,Usage::ShaderRead,StageDispatch);"),
                                rtHeader, lane));
     CHECK_FALSE(traceAndLaneOk(rtCode, damage(rtHeader, "rg::Stagesstages=rg::StageDispatch", "rg::Stagesstages=rg::StageFragment"), lane));
-    CHECK_FALSE(traceAndLaneOk(rtCode, rtHeader, damage(lane, "if(transparency_&&options_.shadows!=ShadowMode::Off)transparency_->setSunRaySource(rt_.get());",
-                                                        "if(transparency_)transparency_->setSunRaySource(rt_.get());")));
+    CHECK_FALSE(traceAndLaneOk(rtCode, rtHeader, damage(lane, "if(options_.shadows!=ShadowMode::Off)transparency_->setSunRaySource(rt_.get());",
+                                                        "transparency_->setSunRaySource(rt_.get());")));
     CHECK_FALSE(traceAndLaneOk(rtCode, rtHeader, damage(lane, "params.sunRay=transparency_->sunRay();", "")));
 }
 
@@ -841,11 +659,11 @@ namespace {
 const char* const ICB_DESC_ALLOC = "MTL::IndirectCommandBufferDescriptor*d=MTL::IndirectCommandBufferDescriptor::alloc()->init();";
 const char* const ICB_LAST_LIMIT = "d->setMaxFragmentBufferBindCount(0);";
 const char* const ICB_RT_LINE    = "if(icbRayTracing_)d->setSupportRayTracing(true);";
-const char* const LANE_SUN_RAY   = "if(transparency_&&options_.shadows!=ShadowMode::Off)transparency_->setSunRaySource(rt_.get());";
-const char* const LANE_ICB_RT    = "if(transparency_&&renderer_&&mesh_&&transparency_->sunRay())renderer_->setIcbRayTracing(true);";
+const char* const LANE_SUN_RAY   = "if(options_.shadows!=ShadowMode::Off)transparency_->setSunRaySource(rt_.get());";
+const char* const LANE_ICB_RT    = "if(transparency_->sunRay()){renderer_->setIcbRayTracing(true);";
 const char* const LANE_EARLY_RET = "if(options_.debugImageblock==0)return;";
 const char* const FIRST_BENCH    = "switchTestBench(options_.bench?static_cast<TestBenchType>(*options_.bench):TestBenchType::TorusDemo);";
-const char* const CAPTURE_WAIT   = "if(captureThisFrame_&&!options_.debugFlexiblePipelines)pipelines_->waitAllFinal();";
+const char* const CAPTURE_WAIT   = "if(captures_->pngDue()&&!options_.debugFlexiblePipelines)pipelines_->waitAllFinal();";
 
 // The text of the `nth` (0-based) ICB descriptor block: from its allocation to the first `d->release();` after it.
 std::string icbDescriptorBlock(const std::string& code, size_t nth) {
@@ -897,12 +715,13 @@ bool icbSwitchOk(const std::string& buffersHeader, const std::string& sceneHeade
 // waitAllFinal lies between the lane's prepare and its bind, and waitAllFinal drains the cache (a pending reload commits there).
 bool prepareRemakesOk(const std::string& rt, const std::string& engine, const std::string& cache) {
     const std::string body = bodyAfter(rt, "voidTransparencyPasses::prepareSunRay(u32slot){");
-    if (body.rfind("if(rt_==nullptr||!drawEncoded())return;createSunRayTables();", 0) != 0) return false;
-    if (!inOrderOnce(body, {"createSunRayTables();", "rtMesh_->prepare(slot,pair->mesh);", "rtIndexed_->prepare(slot,pair->indexed);"}))
+    if (body.rfind("if(rt_==nullptr||!drawEncoded())return;constLitPipelines*pair=servedLitPipelines();createSunRayTables(pair);", 0) != 0)
         return false;
-    if (!inOrderOnce(engine, {"prepareF16Transparency(renderWidth,renderHeight,temporal.mipBias);", CAPTURE_WAIT, "bindF16Transparency(frame.slot);"}))
+    if (!inOrderOnce(body, {"createSunRayTables(pair);", "rtMesh_->prepare(slot,pair->mesh);", "rtIndexed_->prepare(slot,pair->indexed);"}))
         return false;
-    return bodyAfter(cache, "voidPipelineCache::waitAllFinal(){").find("if(queue_)queue_->waitIdle();drain();") != std::string::npos;
+    if (!inOrderOnce(engine, {"prepareF16Transparency(transparent,toggled,renderWidth,renderHeight,temporal.mipBias);", CAPTURE_WAIT, "bindF16Transparency(frame.slot);"}))
+        return false;
+    return bodyAfter(cache, "voidPipelineCache::waitAllFinal(){").find("queue_->waitIdle();drain();") != std::string::npos;
 }
 
 // C3 (raw text): the code-form scans strip preprocessor lines only, so a needle under an inserted `#if 0` would still match them; the
@@ -937,16 +756,13 @@ TEST_CASE("F16 15a2 C2: the lane sets the ICB switch once, after the sun-ray sou
     REQUIRE(countOf(lane, LANE_SUN_RAY) == 1);
     CHECK(icbSwitchOk(buffersHeader, sceneHeader, lane, engine));
     // Canaries: the switch set before the source (sunRay() is still false there: never set); set in every run with the module (the
-    // descriptors of runs without the RT pair change); set without the mesh_ term (the draw's precondition dropped); set after the
+    // descriptors of runs without the RT pair change); set after the
     // imageblock early return (only imageblock runs would set it); the setter ignoring its argument; the module initialised after the
     // first scene build (the first ICBs would miss the flag).
     CHECK_FALSE(icbSwitchOk(buffersHeader, sceneHeader,
                             damage(damage(lane, LANE_ICB_RT, ""), LANE_SUN_RAY, std::string(LANE_ICB_RT) + LANE_SUN_RAY), engine));
     CHECK_FALSE(icbSwitchOk(buffersHeader, sceneHeader,
-                            damage(lane, LANE_ICB_RT, "if(transparency_&&renderer_)renderer_->setIcbRayTracing(true);"), engine));
-    CHECK_FALSE(icbSwitchOk(
-        buffersHeader, sceneHeader,
-        damage(lane, LANE_ICB_RT, "if(transparency_&&renderer_&&transparency_->sunRay())renderer_->setIcbRayTracing(true);"), engine));
+                            damage(lane, LANE_ICB_RT, "{renderer_->setIcbRayTracing(true);"), engine));
     CHECK_FALSE(icbSwitchOk(buffersHeader, sceneHeader,
                             damage(damage(lane, LANE_ICB_RT, ""), LANE_EARLY_RET, std::string(LANE_EARLY_RET) + LANE_ICB_RT), engine));
     CHECK_FALSE(icbSwitchOk(damage(buffersHeader, "{icbRayTracing_=on;}", "{icbRayTracing_=true;}"), sceneHeader, lane, engine));
@@ -962,17 +778,17 @@ TEST_CASE("F16 15a2 C3: prepareSunRay remakes the RT pair's tables before prepar
     CHECK(prepareRemakesOk(rt, engine, cache));
     // Canaries: 15a's body (the stale tables reach RtRenderConsumer::prepare, which throws); the remake after the prepares; the
     // capture wait moved before the lane's prepare (then requestLit would remake the tables and the pin's reason is gone).
-    CHECK_FALSE(prepareRemakesOk(damage(rt, "return;createSunRayTables();", "return;"), engine, cache));
-    CHECK_FALSE(prepareRemakesOk(damage(damage(rt, "return;createSunRayTables();", "return;"), "rtIndexed_->prepare(slot,pair->indexed);",
-                                        "rtIndexed_->prepare(slot,pair->indexed);createSunRayTables();"),
+    CHECK_FALSE(prepareRemakesOk(damage(rt, "createSunRayTables(pair);", ""), engine, cache));
+    CHECK_FALSE(prepareRemakesOk(damage(damage(rt, "createSunRayTables(pair);", ""), "rtIndexed_->prepare(slot,pair->indexed);",
+                                        "rtIndexed_->prepare(slot,pair->indexed);createSunRayTables(pair);"),
                                  engine, cache));
-    CHECK_FALSE(prepareRemakesOk(rt, damage(damage(engine, CAPTURE_WAIT, ""), "prepareF16Transparency(renderWidth,renderHeight,temporal.mipBias);",
-                                            std::string(CAPTURE_WAIT) + "prepareF16Transparency(renderWidth,renderHeight,temporal.mipBias);"),
+    CHECK_FALSE(prepareRemakesOk(rt, damage(damage(engine, CAPTURE_WAIT, ""), "prepareF16Transparency(transparent,toggled,renderWidth,renderHeight,temporal.mipBias);",
+                                            std::string(CAPTURE_WAIT) + "prepareF16Transparency(transparent,toggled,renderWidth,renderHeight,temporal.mipBias);"),
                                  cache));
     const std::vector<const char*> rawFiles = {"src/platform/metal/transparency_passes_rt.cpp", "src/platform/metal/gpu_scene_buffers.h",
                                                "src/platform/metal/scene_renderer.h"};
     for (const char* file : rawFiles) CHECK(includesOnly(repoText(file)));
     // Canary: the remake under `#if 0` (prepareRemakesOk still holds on that text: stripNonCode drops the directive line only).
-    CHECK_FALSE(includesOnly(damage(repoText("src/platform/metal/transparency_passes_rt.cpp"), "    createSunRayTables();",
-                                    "#if 0\n    createSunRayTables();")));
+    CHECK_FALSE(includesOnly(damage(repoText("src/platform/metal/transparency_passes_rt.cpp"), "    createSunRayTables(pair);",
+                                    "#if 0\n    createSunRayTables(pair);")));
 }

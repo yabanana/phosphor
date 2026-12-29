@@ -35,7 +35,7 @@ keys listed.
 The key's MetalFX denoised scaler exists only with `PHOSPHOR_METALFX_DENOISED_FACTORY` (`cmake/App.cmake:519`, OFF in the f16-reference
 preset), so 19.1 excludes it and 46c.STEPS2-20a-gate judges its native form on the variant binary.  `EXCL.denoised-a9` is the same
 patch-run (the root plus `tools/f16_battery/patches/20a-denoised-factory.patch`, the same patch tree) with the row-19 form:
-`f16_check --run --expect green --family apple9 --extra=--no-pipeline-archive --only reactive-pane-denoised`.  The runner forwards
+`f16_check --run --family apple9 --extra=--no-pipeline-archive --only reactive-pane-denoised`.  The runner forwards
 `--no-pipeline-archive --force-family apple9` to every renderer process of the backend (ForwardedBinary), refuses a report that is not
 effective apple9, and runs the key's control `reactive-off`, which must fail the gate.  A void run (scaler not Ready) is exit 6, never a
 pass.  It takes the key from row 19's selector (`supersedes`), so rows.json's row-19 exclusion names it.  WP EXCL device run (this tree built with `-DPHOSPHOR_METALFX_DENOISED_FACTORY=ON`, binary 52d275cc, 2026-12-07): GREEN.  The 4
@@ -44,7 +44,7 @@ renderer processes were forwarded with `--no-pipeline-archive --force-family app
 
 #### 22: `reactive-pane-denoised` under --validate on the denoised-factory variant binary
 
-`EXCL.denoised-validate` runs `f16_check --run --expect green --validate --metalfx-defect-allowlist --only reactive-pane-denoised` on the
+`EXCL.denoised-validate` runs `f16_check --run --validate --metalfx-defect-allowlist --only reactive-pane-denoised` on the
 same variant binary.  The backend gets VALIDATE_ENV and the decision-D1 wrapper: shader validation for every renderer process, RT
 included, plus `--no-pipeline-archive` and `--pipeline-sync` (the key is not `async`).  Each process's validation mode is recorded, and any
 validation message outside the shared allowlist fails the key.  It is a `command` patch-run because a patch-run's f16-run refuses

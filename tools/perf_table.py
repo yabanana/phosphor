@@ -42,29 +42,28 @@ def num(v):
 
 
 def fmt(v, digits=3):
-    v = num(v)
-    if v is None:
-        return "-"
-    return f"{round(v, digits):g}"
+    n = num(v)
+    if n is None:
+        return v or "-"
+    return f"{round(n, digits):g}"
 
 
 def fmt_count(v):
     """Counter mean as a plain integer (no exponent notation)."""
-    v = num(v)
-    return "-" if v is None else f"{round(v):d}"
+    return fmt(v) if num(v) is None else f"{round(num(v)):d}"
 
 
 def fmt_ms(mean, p99=None):
     """'mean (p99)' as in docs/perf-log.md."""
-    if num(mean) is None:
-        return "-"
-    return f"{fmt(mean)} ({fmt(p99)})" if num(p99) is not None else fmt(mean)
+    if num(mean) is None or fmt(p99) == "-":
+        return fmt(mean)
+    return f"{fmt(mean)} ({fmt(p99)})"
 
 
 def fmt_ms95(mean, p95, p99):
     """'mean (p95, p99)' (schema 6); a missing percentile shows '-'."""
     if num(mean) is None:
-        return "-"
+        return fmt(mean)
     return f"{fmt(mean)} ({fmt(p95)}, {fmt(p99)})"
 
 
@@ -210,7 +209,7 @@ def cmd_report(path):
     out = [f"{j.get('bench', '?')} · {j.get('width')}x{j.get('height')} · schema v{v}", "",
            table(["FPS", "Frame ms (p95, p99)", "CPU ms (p95, p99)", "GPU ms (p95, p99)", "Wait ms (p99)",
                   "GPU pass-sum ms"],
-                 [[fmt(j.get("fps"), 0),
+                 [[fmt(g("fps"), 0),
                    fmt_ms95(g("frame_ms", "mean"), g("frame_ms", "p95"), g("frame_ms", "p99")),
                    fmt_ms95(g("cpu_ms", "mean"), g("cpu_ms", "p95"), g("cpu_ms", "p99")),
                    fmt_ms95(g("gpu_ms", "mean"), g("gpu_ms", "p95"), g("gpu_ms", "p99")),
@@ -218,10 +217,9 @@ def cmd_report(path):
                    fmt_ms(g("gpu_pass_sum_ms", "mean"), g("gpu_pass_sum_ms", "p99"))]])]
     body = []
     for p in j.get("passes") or []:
-        gm = p.get("gpu_ms") or {}
         dram = num(p.get("dram_bytes"))
         body.append([p.get("name", "?"), p.get("queue", "-"), "yes" if p.get("fused") else "no",
-                     fmt(gm.get("mean")), fmt(gm.get("p99")), fmt(gm.get("max")),
+                     *(fmt(_dig(p, ("gpu_ms", k))) for k in ("mean", "p99", "max")),
                      fmt(dram / 1048576.0) if dram is not None else "-"])
     out += ["", table(["Unit", "Queue", "Fused", "GPU ms mean", "p99", "max", "DRAM MiB"], body)
             if body else "_no per-pass data_"]
@@ -271,11 +269,12 @@ def cmd_report(path):
 
 
 def _dig(d, keys):
+    """None for an absent key, "null" for a null value: the renderer writes it for a metric that was not measurable."""
     for k in keys:
         if not isinstance(d, dict) or k not in d:
             return None
         d = d[k]
-    return d
+    return "null" if d is None else d
 
 
 def self_test():

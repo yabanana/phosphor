@@ -15,16 +15,12 @@ not (the patched build must), exit 4 when a run did not complete.  The line name
   12.c2           the forced-overflow pair oit-partial-render/over=1@ovf must pass                               (slot 8 unbound)
   13b.d16         the switched oit-planes-4 capture (--debug-transparency-indexed) must equal the plain meshlet capture of --base-bin and differ from /bg=1
   13b.e3          13b.e1's --validate --variant overflow run and the validated overflow pair must be green       (slot 16 unbound)
-  13b.e4          the overflow-opaque control frame of oit-planes-4@ovf must cover 921600 pixels                 (guard term removed)
   09b1.d3         the capture at --debug-oit-skew N must equal the plain capture on the mesh route AND on the forced-overflow indexed vertex route (09b1.d2)
   29.g5           every non-dispersive ras-* capture must equal --base-bin's, byte for byte                       (identity run)
 
-Correctness only; takes the GPU verification lock of tools/gpu_lock.py itself (blocking), unless the caller already holds it
-(F16_HEAVY_LOCK_WEIGHT=2, the nested-hold exception of tools/gpu_lock.py).  Correctness only: no timing is read.
+Takes the GPU verification lock of tools/gpu_lock.py itself (blocking).  Correctness only: no timing is read.
 """
 import argparse
-import contextlib
-import os
 import pathlib
 import sys
 import types
@@ -132,14 +128,6 @@ def j_13b_e3(ctx, a):
     return code1 == 0 and ok is True and not msgs, f"13b.e1's validated overflow run exit {code1}, messages {msgs}; {key} pass {ok}"
 
 
-@judge("13b.e4")
-def j_13b_e4(ctx, a):
-    key = "oit-planes-4@ovf"
-    d = ctx.pair("13b.e4", "run", a.bin, ["oit-planes-4", "oit-planes-4/bg=1", "oit-backdrop"], [key], timeout=600)
-    cov = rc.dig(rc.read_json(rc.key_dir(d / "check", "oit-planes-4@overflow-opaque", "@overflow") / "report.json") or {}, "transparency.covered_pixels_last")
-    return cov == 921600, f"overflow-opaque control frame: transparency.covered_pixels_last {cov} (the criterion is 921600, the whole 1280x720 screen)"
-
-
 @judge("09b1.d3", "09b1.d3-fixture")
 def j_09b1_d3(ctx, a):
     """09b1.d2's criterion on BOTH transparent routes: the mesh path (the production draw) and the forced-overflow route (the indexed VERTEX draw: F16-S1
@@ -189,10 +177,8 @@ def main():
     ctx = rc.Context(ns)
     sys.path.insert(0, str(rc.ROOT / "tools"))
     import gpu_lock  # noqa: E402
-    hold = contextlib.nullcontext() if os.environ.get("F16_HEAVY_LOCK_WEIGHT") == "2" else gpu_lock.hold(blocking=True)
     try:
-        with hold:
-            ctx.holding = True
+        with gpu_lock.hold():
             met, text = JUDGES[a.id](ctx, a)
     except Exception as e:  # noqa: BLE001
         print(f"CTRL-STEP {a.id} ERROR: {type(e).__name__}: {e}", flush=True)

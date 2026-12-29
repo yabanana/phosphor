@@ -1,0 +1,60 @@
+shaders/layer_resolve.h	S	letto per intero
+shaders/material_classes.def	S	letto per intero
+shaders/material_classes/chess.json	P	inizio letto; contenuto conteggiato con script
+shaders/material_classes/khronos-corpus.json	P	inizio letto; contenuto conteggiato con script
+shaders/material_classes/material.json	P	inizio letto; contenuto conteggiato con script
+shaders/material_classes/shadow.json	P	inizio letto; contenuto conteggiato con script
+shaders/material_classes/terrain.json	P	inizio letto; contenuto conteggiato con script
+shaders/material_classes/transmission.json	P	inizio letto; contenuto conteggiato con script
+shaders/material_passes.metal	S	letto per intero
+shaders/material_passes_decals.metal	S	letto per intero
+shaders/material_passes_exact.metal	S	letto per intero
+shaders/material_passes_exact_decals.metal	S	letto per intero
+shaders/material_shading.h	S	letto per intero
+shaders/materials/bsdf.h	S	letto per intero
+shaders/materials/bsdf_energy.h	S	letto per intero
+shaders/materials/exact_math_begin.h	S	letto per intero
+shaders/materials/exact_math_end.h	S	letto per intero
+shaders/materials/exact_pragma_off.h	S	letto per intero
+shaders/materials/exact_pragma_on.h	S	letto per intero
+shaders/subsurface.metal	S	letto per intero
+shaders/subsurface_accumulate.metal	S	letto per intero
+shaders/subsurface_walk.metal	S	letto per intero
+shaders/subsurface_walk_glass.metal	S	letto per intero
+shaders/surface_geometry.h	S	letto per intero
+shaders/texture_transform.h	S	letto per intero
+shaders/texture_transform_core.h	S	letto per intero
+shaders/vertex_color.h	S	letto per intero
+src/renderer/aniso_table.h	P	testata e funzione di accesso lette; dati numerici no
+src/renderer/dfg_table.h	P	testata e funzione di accesso lette; dati numerici no
+src/renderer/emission_pack.h	S	letto per intero
+src/renderer/emissive_domain.cpp	S	letto per intero
+src/renderer/emissive_domain.h	S	letto per intero
+src/renderer/fp_strict.h	S	letto per intero
+src/renderer/layer_blend.h	S	letto per intero
+src/renderer/lobe_guide_pack.h	S	letto per intero
+src/renderer/lobe_guide_reference.cpp	S	letto per intero
+src/renderer/lobe_guide_reference.h	S	letto per intero
+src/renderer/lobe_select.h	S	letto per intero
+src/renderer/material_class_export.cpp	S	letto per intero
+src/renderer/material_class_export.h	S	letto per intero
+src/renderer/material_class_manifest.h	S	letto per intero
+src/renderer/material_class_table.h	S	letto per intero
+src/renderer/material_description.cpp	S	letto per intero
+src/renderer/material_description.h	S	letto per intero
+src/renderer/material_description_io.cpp	S	letto per intero
+src/renderer/material_description_io.h	S	letto per intero
+src/renderer/material_extension_pack.cpp	S	letto per intero
+src/renderer/material_extension_pack.h	S	letto per intero
+src/renderer/material_support.cpp	S	letto per intero
+src/renderer/material_support.h	S	letto per intero
+src/renderer/ms_table.h	P	testata letta; dati numerici no
+src/renderer/normal_transform.h	S	letto per intero
+src/renderer/sheen_table.h	P	testata e funzione di accesso lette; dati numerici no
+src/renderer/specular_ms.h	S	letto per intero
+src/renderer/subsurface_walk_math.h	S	letto per intero
+src/renderer/subsurface_walk_table.h	P	testata e inizio dei dati letti; resto no
+src/scene/gltf_material_extensions.cpp	S	letto per intero
+src/scene/gltf_material_extensions.h	S	letto per intero
+src/scene/terrain_textures.cpp	S	letto per intero
+src/scene/terrain_textures.h	S	letto per intero

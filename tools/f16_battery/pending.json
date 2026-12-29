@@ -8,8 +8,8 @@
     },
     {
       "id": "P2",
-      "trigger": {"file": "tools/f16_keys/20b.py", "regex": "^ACTIVATES = \\[.*\"blend-fog\""},
-      "what": "20b1's fog group: when tools/f16_keys/20b.py activates blend-fog, the brief file of 20b1 adds the group (20b1.f) and lists P2 in resolves"
+      "trigger": {"file": "tools/f16_keys/04.py", "regex": "^    \"blend-fog\": "},
+      "what": "20b1's fog group: when tools/f16_keys/04.py lists blend-fog, the brief file of 20b1 adds the group (20b1.f) and lists P2 in resolves"
     },
     {
       "id": "P3",

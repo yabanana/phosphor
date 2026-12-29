@@ -42,7 +42,6 @@ PHOSPHOR_GPU_CONSTANT u32 DECAL_COUNTER_WORDS = 4;
 
 // --- GPUDecalFrame::flags ----------------------------------------------------------------------------------------
 PHOSPHOR_GPU_CONSTANT u32 DECAL_FRAME_FLAG_CORRUPT_MASK = 1; // bit 0: --debug-decals-corrupt mask
-PHOSPHOR_GPU_CONSTANT u32 DECAL_FRAME_FLAG_HISTORY_KEY = 2;  // bit 1: PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1 (ticket 42)
 PHOSPHOR_GPU_CONSTANT u32 DECAL_FRAME_FLAG_SLOT_TEST = 4;    // bit 2: the frame has attached rows (ticket 41); clear under --debug-decals-corrupt attach
 
 // --- F16 ticket 41: the "Decal rows" pass (kernel decal_rows_resolve, one argument table per frame slot) ---------------------------

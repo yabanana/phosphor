@@ -1,10 +1,9 @@
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/render_state_tracker.h"
 #include "platform/metal/metal_graph_executor.h"
-#include <cstdlib>
-#include <cstring>
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/gpu_timestamps.h"
+#include "rendergraph/barrier_plan.h"
 #include "rendergraph/timing_plan.h"
 #include "rendergraph/pass_context.h"
 #include "core/log.h"
@@ -23,11 +22,11 @@ NS::String* retainedString(const std::string& s) {
 
 bool hasStencil(rg::Format format) { return format == rg::Format::Depth32FloatStencil8; }
 
-MTL::LoadAction toMetal(rg::LoadAction action) {
-    switch (action) {
-    case rg::LoadAction::DontCare: return MTL::LoadActionDontCare;
-    case rg::LoadAction::Load:     return MTL::LoadActionLoad;
-    case rg::LoadAction::Clear:    return MTL::LoadActionClear;
+MTL::LoadAction toMetal(rg::LoadIntent load) {
+    switch (load) {
+    case rg::LoadIntent::Clear:    return MTL::LoadActionClear;
+    case rg::LoadIntent::Preserve: return MTL::LoadActionLoad;
+    case rg::LoadIntent::Discard:  return MTL::LoadActionDontCare;
     }
     return MTL::LoadActionDontCare;
 }
@@ -52,6 +51,8 @@ MTL::TextureDescriptor* textureDescriptor(const rg::TextureDesc& desc, MTL::Text
     d->setSampleCount(std::max(desc.sampleCount, 1u));
     d->setUsage(usage);
     d->setStorageMode(storage);
+    // Part of the footprint: the aliasing plan must measure the descriptor the texture is created with.
+    if (storage == MTL::StorageModePrivate) d->setHazardTrackingMode(MTL::HazardTrackingModeUntracked);
     return d; // caller releases
 }
 
@@ -193,7 +194,7 @@ void MetalGraphExecutor::ensureParallelResources(u32 maxChunks) {
         for (u32 slot = 0; slot < METAL_FRAMES_IN_FLIGHT; ++slot) {
             e.allocators[slot] = context_.device()->newCommandAllocator();
             e.buffers[slot]    = context_.device()->newCommandBuffer();
-            e.residencyGenerations[slot] = context_.residencyGeneration();
+            e.residencyGenerations[slot] = context_.residency().generation();
         }
     }
     if (!workers_ || workers_->workerCount() < maxChunks - 1) {
@@ -204,14 +205,12 @@ void MetalGraphExecutor::ensureParallelResources(u32 maxChunks) {
 void MetalGraphExecutor::releaseResources() {
     for (size_t r = 0; r < owned_.size(); ++r) {
         if (!owned_[r]) continue;
-        if (textures_[r]) {
-            if (textures_[r]->storageMode() == MTL::StorageModeMemoryless) {
-                context_.memory().release(textures_[r], MemoryCategory::RenderTargets);
-            } else {
-                heap_.release(textures_[r], /*evict: no-op if it was never registered*/ true);
-            }
+        if (textures_[r] && textures_[r]->storageMode() == MTL::StorageModeMemoryless) {
+            context_.memory().release(textures_[r], MemoryCategory::RenderTargets);
+        } else {
+            context_.deferRelease(textures_[r]);
         }
-        if (buffers_[r]) heap_.release(buffers_[r]);
+        context_.deferRelease(buffers_[r]);
     }
     for (MTL4::RenderPassDescriptor* d : passDescriptors_) d->release();
     for (auto* labels : {&groupLabels_, &passLabels_, &encoderLabels_}) {
@@ -237,6 +236,7 @@ bool MetalGraphExecutor::compile(const rg::RenderGraph& graph, const rg::Compile
             for (const rg::Access& a : *list) {
                 switch (a.usage) {
                 case rg::Usage::ColorAttachment:
+                case rg::Usage::ColorRead:
                 case rg::Usage::DepthAttachment:
                 case rg::Usage::DepthRead:   usage_[a.resource] |= MTL::TextureUsageRenderTarget; break;
                 case rg::Usage::ShaderRead:  usage_[a.resource] |= MTL::TextureUsageShaderRead; break;
@@ -247,10 +247,8 @@ bool MetalGraphExecutor::compile(const rg::RenderGraph& graph, const rg::Compile
         }
     }
 
-    Sizer sizer(heap_, usage_);
-    rg::CompileOptions opts = options;
-    opts.sizer = &sizer;
-    rg::CompiledGraph compiled = rg::compile(graph, opts);
+    const Sizer sizer(heap_, usage_);
+    rg::CompiledGraph compiled = rg::compile(graph, options, &sizer);
     if (!compiled.ok) {
         for (const std::string& e : compiled.errors) LOG_ERROR("Render graph: %s", e.c_str());
         return false;
@@ -298,8 +296,6 @@ bool MetalGraphExecutor::compile(const rg::RenderGraph& graph, const rg::Compile
     ensureParallelResources(maxChunks);
     if (hasSplit_ && !splitFence_) splitFence_ = context_.device()->newSharedEvent();
 
-    barrierIndex_.assign(compiled_.order.size(), kNone);
-    for (u32 i = 0; i < compiled_.barriers.size(); ++i) barrierIndex_[compiled_.barriers[i].position] = i;
     // F2.6: submission boundaries at the queue sync points.
     waitBefore_.assign(compiled_.order.size(), 0);
     signalAfter_.assign(compiled_.order.size(), 0);
@@ -307,37 +303,29 @@ bool MetalGraphExecutor::compile(const rg::RenderGraph& graph, const rg::Compile
     for (const rg::EncoderPlan &e : compiled_.encoders)
         segmented_ |= e.queue == rg::Queue::AsyncCompute || e.type == rg::PassType::External;
     for (const rg::QueueSync& q : compiled_.queueSyncs) {
-        waitBefore_[q.waitBeforePosition]   = std::max(waitBefore_[q.waitBeforePosition], q.value);
-        signalAfter_[q.signalAfterPosition] = std::max(signalAfter_[q.signalAfterPosition], q.value);
+        waitBefore_[q.waitBeforePosition]   = q.value;
+        signalAfter_[q.signalAfterPosition] = q.value;
     }
-    if (compiled_.queueSyncs.size() + 1 >= MetalContext::TIMELINE_STRIDE ||
-        2 * compiled_.queueSyncs.size() + 2 > MetalContext::MAX_FRAME_SUBMISSIONS) {
+    static_assert(MetalContext::MAX_FRAME_SUBMISSIONS < MetalContext::TIMELINE_STRIDE); // a value per submission
+    if (2 * compiled_.queueSyncs.size() + 2 > MetalContext::MAX_FRAME_SUBMISSIONS) {
         LOG_ERROR("Render graph: too many queue syncs (%zu)", compiled_.queueSyncs.size());
         graph_ = nullptr;
         return false;
     }
-    if (segmented_) ensureParallelResources(2); // extra command buffers for the submissions
     if (segmented_) {
+        ensureParallelResources(2); // extra command buffers for the submissions
         LOG_INFO("Render graph: segmented submissions, %zu cross-queue syncs", compiled_.queueSyncs.size());
     }
 
-    // F4.1: timed units; a position maps to the unit that ENDS there.
-    unitOfPosition_.assign(compiled_.order.size(), kNone);
-    if (timestamps_) {
-        const rg::TimingPlan plan = rg::buildTimingPlan(graph, compiled_, MetalContext::MAX_FRAME_SUBMISSIONS);
-        for (u32 u = 0; u < plan.units.size(); ++u) unitOfPosition_[plan.units[u].lastPosition] = u;
-        timestamps_->configure(plan);
-    }
+    if (timestamps_) timestamps_->configure(rg::buildTimingPlan(graph, compiled_));
 
-    ++compileCount_;
-    u32 culled = 0;
-    for (const bool c : compiled_.culled) culled += c ? 1 : 0;
     u32 memoryless = 0;
     for (const bool m : compiled_.memoryless) memoryless += m ? 1 : 0;
-    LOG_INFO("Render graph compiled: %zu passes (%u culled), %zu encoders, %zu render passes, %zu barrier points, "
+    LOG_INFO("Render graph compiled: %zu passes (%zu culled), %zu encoders, %zu render passes, %zu barrier points, "
              "%u memoryless, transient heap %.2f MiB (%.2f MiB without aliasing)",
-             graph.passes().size(), culled, compiled_.encoders.size(), compiled_.renderGroups.size(),
-             compiled_.barriers.size(), memoryless, static_cast<double>(compiled_.aliasing.heapSize) / (1 << 20),
+             graph.passes().size(), graph.passes().size() - compiled_.order.size(), compiled_.encoders.size(),
+             compiled_.renderGroups.size(), compiled_.barriers.size(), memoryless,
+             static_cast<double>(compiled_.aliasing.heapSize) / (1 << 20),
              static_cast<double>(compiled_.aliasing.unaliasedSize) / (1 << 20));
     return true;
 }
@@ -358,24 +346,15 @@ bool MetalGraphExecutor::createResources() {
         const rg::ResourceNode& node = resources[p.resource];
         if (node.kind == rg::ResourceKind::Texture) {
             MTL::TextureDescriptor* d = textureDescriptor(node.texture, usage_[p.resource], MTL::StorageModePrivate);
-            d->setHazardTrackingMode(MTL::HazardTrackingModeUntracked);
-            if(const char* diagnostic=std::getenv("PHOSPHOR_DIAGNOSTIC_MOTION_READBACK");diagnostic&&std::strcmp(diagnostic,"1")==0){
-                const auto actual=heap_.sizeAndAlign(d); // Exact descriptor passed to newTexture below.
-                LOG_INFO("GRAPH_FOOTPRINT resource %u '%s' offset %llu planned %llu actual %llu align %llu usage %u hazard %u",
-                    p.resource,node.name.c_str(),static_cast<unsigned long long>(p.offset),static_cast<unsigned long long>(p.size),
-                    static_cast<unsigned long long>(actual.size),static_cast<unsigned long long>(actual.align),unsigned(d->usage()),unsigned(d->hazardTrackingMode()));
-                if(actual.size>p.size||!actual.align||p.offset%actual.align){LOG_ERROR("Final Untracked texture does not fit its planned placement");d->release();return false;}
+            // The heap checks only its own end: a texture larger than its placement would overlap its neighbour.
+            const MTL::SizeAndAlign actual = heap_.sizeAndAlign(d);
+            if (actual.size > p.size) {
+                LOG_ERROR("Render graph: '%s' needs %llu bytes, its placement has %llu", node.name.c_str(),
+                          static_cast<unsigned long long>(actual.size), static_cast<unsigned long long>(p.size));
+                d->release();
+                return false;
             }
             textures_[p.resource] = heap_.createTexture(d, p.offset, node.name.c_str());
-            // The heap makes its textures resident, but the Metal 4 validation
-            // layer rejects a heap-backed render target that is later bound
-            // through an argument table in a render pass ("attachment texture
-            // ... is not added to any residency set", F4.7 overlays: light
-            // count / overdraw sampled by the composite) unless the texture is
-            // in a residency set itself.  Evicted again in releaseResources().
-            if (textures_[p.resource] && (usage_[p.resource] & MTL::TextureUsageRenderTarget)) {
-                context_.makeResident(textures_[p.resource], ResidencyClass::Static);
-            }
             d->release();
         } else {
             buffers_[p.resource] = heap_.createBuffer(node.buffer.size, p.offset, node.name.c_str());
@@ -466,18 +445,25 @@ void MetalGraphExecutor::bindAccelerationStructure(rg::AccelerationStructureRef 
 }
 
 void MetalGraphExecutor::encodeBarriers(MTL4::CommandEncoder* encoder, u32 position) const {
-    const u32 index = barrierIndex_[position];
-    if (index == kNone) return;
-    for (const rg::Barrier& b : compiled_.barriers[index].barriers) {
-        const MTL4::VisibilityOptions visibility =
-            MTL4::VisibilityOptionDevice | (b.aliasing ? MTL4::VisibilityOptionResourceAlias : 0);
-        const MTL::Stages after  = toMetalStages(b.afterStages);
-        const MTL::Stages before = toMetalStages(b.beforeStages);
-        if (b.scope == rg::BarrierScope::Encoder) {
+    // ResourceAlias goes in a barrier of its own: a queue barrier that carries it may not wait when its encoder writes
+    // a Precise timestamp, as the GPU timing does in some compute encoders (barrier_spike, commits_*).
+    const auto order = [encoder](rg::BarrierScope scope, MTL::Stages after, MTL::Stages before,
+                                 MTL4::VisibilityOptions visibility) {
+        if (scope == rg::BarrierScope::Encoder) {
             encoder->barrierAfterEncoderStages(after, before, visibility);
         } else {
             encoder->barrierAfterQueueStages(after, before, visibility);
         }
+    };
+    if (rg::firstOnQueue(compiled_, position)) {
+        order(rg::BarrierScope::Queue, MTL::StageAll, MTL::StageAll, MTL4::VisibilityOptionDevice);
+        order(rg::BarrierScope::Queue, MTL::StageAll, MTL::StageAll, MTL4::VisibilityOptionResourceAlias);
+    }
+    for (const rg::Barrier& b : compiled_.barriersAt(position)) {
+        const MTL::Stages after  = toMetalStages(b.afterStages);
+        const MTL::Stages before = toMetalStages(b.beforeStages);
+        order(b.scope, after, before, MTL4::VisibilityOptionDevice);
+        if (b.aliasing) order(b.scope, after, before, MTL4::VisibilityOptionResourceAlias);
     }
 }
 
@@ -613,9 +599,7 @@ MTL4::CommandBuffer* MetalGraphExecutor::encodeSplitGroup(MetalContext::Frame& f
     for (u32 pos = splitPosition + 1; pos <= plan.lastPosition; ++pos) runPass(tail, pos, frame);
     // The whole render pass is one timed unit; its timestamp lands at the end
     // of the pass (measured), so it goes into the resuming tail encoder.
-    if (timestamps_ && unitOfPosition_[plan.lastPosition] != kNone) {
-        timestamps_->endUnit(tail, unitOfPosition_[plan.lastPosition]);
-    }
+    if (timestamps_) timestamps_->endUnit(tail, plan.lastPosition);
     tail->endEncoding();
     // Measured: another encoder after the resumed pass in the same command
     // buffer makes the whole commit fail (MTL4CommandQueueErrorDomain 1), so
@@ -679,7 +663,7 @@ void MetalGraphExecutor::execute(MetalContext::Frame& frame) {
         MTL4::CommandBuffer* target = async ? asyncCmd : cmd;
 
         if (plan.type == rg::PassType::Raster) {
-            const u32 groupIndex = plan.renderGroup;
+            const u32 groupIndex = compiled_.groupOfPosition[plan.firstPosition];
             if (splitPosition_[groupIndex] != kNone) {
                 cmd = encodeSplitGroup(frame, cmd, groupIndex, splitPosition_[groupIndex]);
             } else {
@@ -695,9 +679,7 @@ void MetalGraphExecutor::execute(MetalContext::Frame& frame) {
                 // Barriers of every member were hoisted to the group start.
                 encodeBarriers(enc, group.firstPosition);
                 for (u32 pos = plan.firstPosition; pos <= plan.lastPosition; ++pos) runPass(enc, pos, frame);
-                if (timestamps_ && unitOfPosition_[plan.lastPosition] != kNone) {
-                    timestamps_->endUnit(enc, unitOfPosition_[plan.lastPosition]);
-                }
+                if (timestamps_) timestamps_->endUnit(enc, plan.lastPosition);
                 metal_state::end(enc);
                 enc->endEncoding();
             }
@@ -746,8 +728,7 @@ void MetalGraphExecutor::execute(MetalContext::Frame& frame) {
             after->waitForFence(externalFence_, MTL::StageDispatch);
             after->setComputePipelineState(anchor);
             after->dispatchThreadgroups(MTL::Size::Make(1, 1, 1), MTL::Size::Make(1, 1, 1));
-            if (timestamps_ && unitOfPosition_[plan.lastPosition] != kNone)
-                timestamps_->endUnit(after, unitOfPosition_[plan.lastPosition]);
+            if (timestamps_) timestamps_->endUnit(after, plan.lastPosition);
             after->endEncoding();
         } else {
             MTL4::ComputeCommandEncoder* enc = target->computeCommandEncoder();
@@ -757,7 +738,7 @@ void MetalGraphExecutor::execute(MetalContext::Frame& frame) {
                 // Non-raster passes with chunks run them in sequence.
                 const u32 chunks = graph_->passes()[compiled_.order[pos]].parallelChunks;
                 for (u32 c = 0; c < chunks; ++c) runPass(enc, pos, frame, c, chunks);
-                if (timestamps_ && unitOfPosition_[pos] != kNone) timestamps_->endUnit(enc, unitOfPosition_[pos]);
+                if (timestamps_) timestamps_->endUnit(enc, pos);
             }
             enc->endEncoding();
         }

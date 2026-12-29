@@ -559,35 +559,40 @@ bool applyMaterialOverridesToScene(const std::string& json, GpuScene& scene, con
     }
     std::vector<size_t> changed;
     if (!applyMaterialOverrides(json, named, error, &changed)) return false;
-    // The loader baked a uniform transform (and the UV set) into the mesh UVs; an override that changes that state would be silently
-    // ignored (no rebake) or applied twice (a per-slot transform on baked UVs), so it is refused before any material changes.  Per-slot
-    // transforms on unbaked UVs stay editable: the GPU evaluates them from the material's transform block.
+    // Every refusal, texture loads included, comes before the first material changes.
     for (size_t c : changed) {
         const size_t i = sceneIndex[c];
-        if (!(bakedUvState(scene.materialDescriptions()[i]) == bakedUvState(named[c].description))) {
+        MaterialDescription& d = named[c].description;
+        // The loader baked a uniform transform (and the UV set) into the mesh UVs; an override that changes that state would be silently
+        // ignored (no rebake) or applied twice (a per-slot transform on baked UVs).  Per-slot transforms on unbaked UVs stay editable: the
+        // GPU evaluates them from the material's transform block.
+        if (!(bakedUvState(scene.materialDescriptions()[i]) == bakedUvState(d))) {
             error = "material '" + names[i] + "': the override changes a texture transform or UV set that the glTF loader baked into "
                     "the mesh UVs (a uniform KHR_texture_transform or texCoord); edit the glTF instead";
             return false;
         }
-    }
-    for (size_t c : changed) {
-        MaterialDescription d = named[c].description;
+        for (size_t n = 0; d.layers && n < d.layers->layers.size(); ++n) {
+            MaterialLayer& layer = d.layers->layers[n];
+            if (layer.materialName.empty()) continue;
+            const std::optional<u32> index = scene.findMaterial(layer.materialName);
+            if (!index) {
+                error = "material '" + names[i] + "': layer " + std::to_string(n) + " names unknown material '" +
+                        layer.materialName + "'";
+                return false;
+            }
+            layer.materialIndex = *index;
+        }
+        bool loaded = true;
         forEachTexture(d, [&](const char* slot, MaterialTextureRef& ref) {
-            if (ref.path.empty() || ref.index != INVALID_TEXTURE_INDEX) return;
+            if (!loaded || ref.path.empty() || ref.index != INVALID_TEXTURE_INDEX) return;
             ref.index = resolve(ref.path, ref.colorSpace == TextureColorSpace::SRGB);
-            (void)slot;
+            if (ref.index != INVALID_TEXTURE_INDEX) return;
+            error = "material '" + names[i] + "': cannot load " + slot + " '" + ref.path + "'";
+            loaded = false;
         });
-        // F15.4 (texxform): a layer names its material; the scene resolves the name to the library index (the first material of that name).
-        if (d.layers)
-            for (MaterialLayer& l : d.layers->layers)
-                if (!l.materialName.empty())
-                    for (size_t k = 0; k < names.size(); ++k)
-                        if (names[k] == l.materialName) {
-                            l.materialIndex = static_cast<u32>(k);
-                            break;
-                        }
-        scene.setMaterialDescription(static_cast<u32>(sceneIndex[c]), d);
+        if (!loaded) return false;
     }
+    for (size_t c : changed) scene.setMaterialDescription(static_cast<u32>(sceneIndex[c]), named[c].description);
     return true;
 }
 

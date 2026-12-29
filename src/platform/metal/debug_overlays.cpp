@@ -119,7 +119,7 @@ DebugOverlays::Legend DebugOverlays::legend(OverlayMode mode) {
     return {};
 }
 
-void DebugOverlays::prepareFrame(OverlayMode mode, u32, u32 width, u32 height) {
+void DebugOverlays::prepareFrame(OverlayMode mode, u32 width, u32 height) {
     if (mode == OverlayMode::None || mode == OverlayMode::Timings) return;
     OverlayConstants c{};
     c.kind   = static_cast<u32>(mode);

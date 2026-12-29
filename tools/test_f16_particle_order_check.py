@@ -3,7 +3,7 @@
 canned log of the case, copies the canned report after `--report`, the canned dump files into the folder after
 `--debug-particles-dump` and the canned graph to the path after `--dump-graph`, and exits with the case's code; the backend's `main`
 runs in process.  The rigs `rt` and `overflow` run the renderer twice (the plain `orbit` command first): the fake serves the canned
-`base/` set to that first run and the canned `main/` set to every other run.  No GPU process, no lock, no wrapper through zsh."""
+`base/` set to that first run and the canned `main/` set to every other run.  No GPU process, no lock, no uv."""
 import contextlib
 import io
 import json
@@ -19,8 +19,10 @@ from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+import capture_run  # noqa: E402
 import f16_check  # noqa: E402
 import f16_particle_order_check as backend  # noqa: E402
+import gpu_lock  # noqa: E402
 
 # The command of frozen (d) of brief 32b, before the rig tokens: SCENE, F (frames), W (warmup), N (check interval), DIR (the dump).
 HEAD = ("--scene procedural --bench 2 --material-scenario {SCENE} --render-path visibility --geometry-path mesh --rt off --shadows off "
@@ -241,11 +243,12 @@ class ParticleOrderCheck(unittest.TestCase):
             self.write_canned(self.tmp / "base", base)
         argv = [str(self.renderer), str(self.outdir), rig] if arguments is None else arguments
         out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch.object(gpu_lock, "running_gpu_processes", return_value=[]):
             if patched_run is None:
                 code = backend.main(argv)
             else:
-                with mock.patch.object(backend.subprocess, "run", patched_run):
+                with mock.patch.object(subprocess, "run", patched_run):
                     code = backend.main(argv)
         self.stdout, self.stderr = out.getvalue(), err.getvalue()
         return code
@@ -376,6 +379,11 @@ class ParticleOrderCheck(unittest.TestCase):
         case["summary"] = "PARTICLES checks 10 | failures 1 | FAIL\n"
         self.assert_verdict(self.run_case("orbit", case), 1)
         self.assertEqual(self.summary()["failed_fields"], ["drops"])
+
+    def test_the_order_check_fails_a_pass_line_with_a_failed_field(self):
+        case = good("orbit")
+        case["lines"][1] = case["lines"][1].replace("drops ok", "drops FAIL")
+        self.assert_verdict(self.run_case("orbit", case), 1)
 
     # --- still -------------------------------------------------------------------------------------------------------------
 
@@ -606,7 +614,7 @@ class ParticleOrderCheck(unittest.TestCase):
                 self.assertEqual(len(self.stderr.strip().splitlines()), 1)
 
     def test_unwritable_summary_is_invalid_with_one_stderr_line(self):
-        with mock.patch.object(backend, "write_summary", side_effect=OSError(28, "No space left on device")):
+        with mock.patch.object(capture_run, "write_summary", side_effect=OSError(28, "No space left on device")):
             code = self.run_case("orbit")
         self.assertEqual(code, 3)
         self.assertEqual(len(self.stderr.strip().splitlines()), 1)
@@ -615,7 +623,7 @@ class ParticleOrderCheck(unittest.TestCase):
     def test_unwritable_summary_and_a_crash_carry_both_reasons_on_one_line(self):
         def broken(*args, **kwargs):
             raise PermissionError(13, "Permission denied")
-        with mock.patch.object(backend, "write_summary", side_effect=OSError(28, "No space left on device")):
+        with mock.patch.object(capture_run, "write_summary", side_effect=OSError(28, "No space left on device")):
             code = self.run_case("orbit", patched_run=broken)
         self.assertEqual(code, 3)
         lines = self.stderr.strip().splitlines()
@@ -634,22 +642,15 @@ class ParticleOrderCheck(unittest.TestCase):
                 self.assertFalse((self.tmp / "argv-main.txt").exists())
                 self.assertFalse((self.outdir / "summary.json").exists())
 
-    # --- the wrapper and the registry --------------------------------------------------------------------------------------
-
-    def test_wrapper_text(self):
-        text = (REPO / "tools" / "f16_particle_order_check.sh").read_text()
-        self.assertTrue(text.startswith("#!/bin/zsh"))
-        self.assertIn('exec python3 -I "${0:A:h}/f16_particle_order_check.py" "$@"', text)
-        self.assertFalse(os.access(REPO / "tools" / "f16_particle_order_check.sh", os.X_OK))
+    # --- the registry --------------------------------------------------------------------------------------
 
     def test_registry_lists_the_twelve_keys(self):
         registry = f16_check.load_registry()
-        owned = {name for name, spec in registry.keys.items() if spec["owner"] == "32"}
+        owned = {name for name, spec in registry.keys.items() if spec["module"] == "32"}
         self.assertEqual(owned, set(KEYS))
         for name, rig in KEYS.items():
             with self.subTest(key=name):
                 spec = registry.keys[name]
-                self.assertIn(name, registry.activated)
                 self.assertEqual(spec["module"], "32")
                 self.assertEqual(spec["kind"], "script")
                 self.assertIsNone(spec["gate"])
@@ -657,26 +658,10 @@ class ParticleOrderCheck(unittest.TestCase):
                 self.assertIsNone(spec["scene"])
                 self.assertEqual(spec["controls"], [])
                 self.assertTrue(spec["gated"])
-                self.assertEqual(spec["script"], "tools/f16_particle_order_check.sh")
+                self.assertEqual(spec["script"], "tools/f16_particle_order_check.py")
                 self.assertEqual(spec["rig"], rig)
                 self.assertIn(rig, backend.RIGS)
         self.assertEqual(sorted(KEYS.values()), sorted(backend.RIGS))
-
-
-class JudgedFrameFallbacks(unittest.TestCase):
-    """Closure attempt 7 (WP EXCL, task 2): the late-async rig omits --pipeline-sync, so its first frame draws with the generic pipeline (F3);
-    the fallback draws are judged from the first checked step (report pipelines.lastFallbackFrame), not from start-up.  Failing first:
-    the start-up total condemned every such run; a fallback draw in the first checked step still fails."""
-
-    def reason(self, last):
-        command = backend.build_command("/bin/phosphor", "/tmp/x", "late-async")
-        report = {"particles": {"first_step_frame": 60}, "pipelines": {"fallbackDraws": 8, "lastFallbackFrame": last}}
-        return backend.invalid_reason("late-async", False, 0, "PIPELINES requests 120 | hits 118 | fallbacks 1 (draws 8) | compiled 2\nEXIT 0\n", report, ([], [], []), command) or ""
-
-    def test_the_first_frame_draws_pass_and_a_draw_in_a_checked_frame_fails(self):
-        self.assertNotIn("fallback", self.reason(0))
-        self.assertIn("fallback pipelines served", self.reason(60))
-        self.assertNotIn("--pipeline-sync", backend.build_command("/bin/phosphor", "/tmp/x", "late-async"))
 
 
 if __name__ == "__main__":

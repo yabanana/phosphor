@@ -31,7 +31,7 @@ Paths: `mesh` (visibility + meshlets, resolve kernels and the visibility alpha p
 --debug-meshlets 1 --debug-meshlets-corrupt count, exit 1 by design) and `forward` (--render-path forward: forward_vs / forward_fs, PNG capture compared
 in the display domain, UNLIT and CUTOUT only) and `meshforward` (--render-path forward --geometry-path mesh: the meshlet mesh stages and forward_fs).
 
-  python3 "$H/gpulock.py" python3 -I tools/f15_vertex_color_check.py run OUTDIR [BINARY]
+  python3 -I tools/f15_vertex_color_check.py run OUTDIR [BINARY]
   python3 -I tools/f15_vertex_color_check.py verify OUTDIR
 """
 from __future__ import annotations
@@ -52,7 +52,8 @@ import zlib
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
-import f15_unlit_lights_check as base  # noqa: E402
+import gpu_lock  # noqa: E402
+import pfm  # noqa: E402
 
 N = 4            # quads per side
 SIZE = 4.0       # metres
@@ -229,7 +230,7 @@ def capture(binary, folder, path, name, gltf, pitch=0, shadows="rt"):
                "--resolution", f"{RES[0]}x{RES[1]}", "--warmup", "16", "--frames", "2", "--fixed-timestep", "--offscreen", "--no-ui", "--no-vsync", "--no-gpu-timing",
                "--pipeline-sync", "--report", str(out) + ".json", "--capture", str(out) + ".png", *spec["extra"]]
     else:
-        cmd = [str(binary), "--bench", "4", "--scene", str(gltf), "--corpus-rig", f"0,{pitch}", "--rt", "on", *(["--shadows", "csm", "--shadow-cache", "on"] if shadows == "cache" else ["--shadows", shadows]), "--lighting", "restir", "--gi", "off",
+        cmd = [str(binary), "--bench", "4", "--scene", str(gltf), "--corpus-rig", f"0,{pitch}", "--rt", "on", "--shadows", shadows, "--lighting", "restir", "--gi", "off",
                "--reflections", "rt", "--ao", "off", "--lighting-denoise", "custom", "--tonemap", "aces", "--post", "--upscaler", "native",
                "--render-path", "visibility", "--geometry-path", "mesh", "--resolution", f"{RES[0]}x{RES[1]}", "--warmup", "48", "--frames", "1",
                "--fixed-timestep", "--offscreen", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--capture-linear", str(out) + ".pfm", *spec["extra"]]
@@ -238,7 +239,7 @@ def capture(binary, folder, path, name, gltf, pitch=0, shadows="rt"):
     env = {k: v for k, v in os.environ.items() if not k.startswith("MTL_")}
     env["MTL_DEBUG_LAYER"] = "1"
     env["MTL_DEBUG_LAYER_WARNING_MODE"] = "nslog"
-    with open(str(out) + ".log", "w") as f:
+    with gpu_lock.hold(), open(str(out) + ".log", "w") as f:
         code = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=300).returncode
     return code
 
@@ -284,8 +285,8 @@ def pixel_png(img, x, y):
 
 
 def pixel_pfm(img, x, y):
-    w, h, ch, v = img
-    o = ((h - 1 - y) * w + x) * ch
+    w, _, v = img
+    o = (y * w + x) * 3
     return tuple(v[o:o + 3])
 
 
@@ -340,8 +341,7 @@ def load(out, path, name):
     log = pathlib.Path(str(stem) + ".log").read_text(errors="replace")
     centre, dist = log_bounds(log)
     if PATHS[path]["linear"]:
-        w, h, ch, v = base.read_pfm(str(stem) + ".pfm")
-        return (w, h, ch, v), pixel_pfm, (dist, centre)
+        return pfm.read(str(stem) + ".pfm"), pixel_pfm, (dist, centre)
     img = read_png(str(stem) + ".png")
     return img, pixel_png, (dist, centre)
 
@@ -485,7 +485,7 @@ def verify(out):
         good = a >= 0.995 and ca < 0.9
         lines.append(f"{path} CUTOUT: mask agreement {a * 100:.2f} % of {n} pixels (>= 99.5), control {ca * 100:.2f} % (must be < 90) -> {'PASS' if good else 'FAIL'}")
         ok = ok and good
-    for mode in ("rt", "csm", "cache") if "mesh" in PATHS else ():
+    for mode in ("rt", "csm") if "mesh" in PATHS else ():
         if not (out / f"mesh-shadow-{mode}.pfm").exists():
             lines.append(f"mesh SHADOW {mode}: captures missing"); ok = False; continue
         cut, vis, lit, ccut = shadow_scores(out, mode)
@@ -589,7 +589,7 @@ def main():
                     continue
                 code = capture(args.binary, out, path, name, out / f"{name}.gltf", pitch=30 if name.startswith("mirror") else 0)
                 print(f"{path}-{name}: exit {code}", flush=True)
-        for mode in ("rt", "csm", "cache") if "mesh" in PATHS else ():
+        for mode in ("rt", "csm") if "mesh" in PATHS else ():
             for control in (False, True):
                 name = f"shadow-{mode}" + ("-control" if control else "")
                 (out / f"{name}.gltf").write_text(json.dumps(scene_shadow(not control)))

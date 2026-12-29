@@ -40,13 +40,13 @@ void UIPanels::drawPerformancePanel(const FrameStats& stats, const RendererInfo&
         ImGui::Text("%u x %u", info.width, info.height);
         ImGui::Separator();
 
-        ImGui::Text("FPS %.1f   Frame %.2f ms   GPU %.2f ms", stats.getFPS(), stats.getCpuMs(), info.gpuMs);
+        ImGui::Text("FPS %.1f   Frame %.2f ms   GPU %.2f ms", stats.meanFPS(), stats.lastFrameMs(), info.gpuMs);
 
-        const u32 count = std::min(stats.getSampleCount(), FrameStats::HISTORY_SIZE);
+        const u32 count = stats.getSampleCount();
         if (count > 0) {
             char overlay[32];
-            std::snprintf(overlay, sizeof(overlay), "Frame %.2f ms", stats.getCpuMs());
-            ImGui::PlotLines("##cpu", stats.getCpuHistory().data(), static_cast<int>(count),
+            std::snprintf(overlay, sizeof(overlay), "Frame %.2f ms", stats.lastFrameMs());
+            ImGui::PlotLines("##cpu", stats.frameHistory().data(), static_cast<int>(count),
                              0, overlay, 0.0f, 33.3f, ImVec2(0, 40));
             std::snprintf(overlay, sizeof(overlay), "GPU %.2f ms", info.gpuMs);
             ImGui::PlotLines("##gpu", stats.getGpuHistory().data(), static_cast<int>(count),
@@ -100,7 +100,7 @@ void UIPanels::drawMemoryPanel(const MemoryPanelInfo& info) {
                 const auto& cat = info.categories[c];
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                ImGui::TextUnformatted(memoryCategoryName(static_cast<MemoryCategory>(c)));
+                ImGui::TextUnformatted(memoryCategoryInfo(static_cast<MemoryCategory>(c)).name);
                 ImGui::TableNextColumn();
                 ImGui::TextColored(levelColor(cat.level), "%.2f", mib(cat.bytes));
                 ImGui::TableNextColumn();

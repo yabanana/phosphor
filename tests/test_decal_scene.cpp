@@ -42,12 +42,7 @@ std::mt19937 seededRng(u32 seed) { return std::mt19937(seed); }
 // A decal with an integer translation and unit scale: its inverse is exact in float, so expected rows can be built by hand.
 EntityID createTransformed(ECS& ecs, const glm::vec3& position, const glm::quat& rotation, const glm::vec3& scale) {
     const EntityID e = ecs.createEntity();
-    TransformComponent t;
-    t.position = position;
-    t.rotation = rotation;
-    t.scale = scale;
-    t.updateMatrix();
-    ecs.addComponent(e, TransformComponent(t));
+    ecs.addComponent(e, TransformComponent{.local = Trs{position, rotation, scale}.matrix()});
     return e;
 }
 
@@ -226,7 +221,7 @@ TEST_CASE("36 item 3: rejected decals are counted and never written") {
     // Hierarchy child.
     const EntityID parent = createTransformed(ecs, glm::vec3(0.0f), glm::quat(1, 0, 0, 0), glm::vec3(1.0f));
     const EntityID child = createTransformed(ecs, glm::vec3(1.0f), glm::quat(1, 0, 0, 0), glm::vec3(1.0f));
-    ecs.addComponent(child, HierarchyComponent{parent});
+    ecs.addComponent(child, HierarchyComponent{ecs.ref(parent)});
     ecs.addComponent(child, makeComponent(0, 1));
     // Motion root.
     const EntityID moving = createTransformed(ecs, glm::vec3(2.0f), glm::quat(1, 0, 0, 0), glm::vec3(1.0f));
@@ -238,7 +233,7 @@ TEST_CASE("36 item 3: rejected decals are counted and never written") {
     // attachedTo set.
     const EntityID attached = createTransformed(ecs, glm::vec3(4.0f), glm::quat(1, 0, 0, 0), glm::vec3(1.0f));
     DecalComponent att = makeComponent(0, 4);
-    att.attachedTo = parent;
+    att.attachedTo = ecs.ref(parent);
     ecs.addComponent(attached, DecalComponent(att));
 
     DecalTable table;
@@ -299,7 +294,7 @@ TEST_CASE("36: rows invert the entity matrix (rotation, scale, mirror) and keep 
     extractDecals(ecs, store, table);
     REQUIRE(table.rows.size() == 1);
     const GPUDecal& row = table.rows[0];
-    const glm::dmat4 world(ecs.getComponent<TransformComponent>(e).worldMatrix);
+    const glm::dmat4 world(ecs.getComponent<TransformComponent>(e).local);
     const glm::dmat4 inverse = glm::inverse(world);
     for (u32 r = 0; r < 3; ++r)
         for (u32 c = 0; c < 4; ++c) CHECK(std::abs(double(row.worldToDecal[r * 4 + c]) - inverse[c][r]) < 1e-5);

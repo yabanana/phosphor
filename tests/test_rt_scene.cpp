@@ -3,226 +3,147 @@
 
 using namespace phosphor;
 
-TEST_CASE("RT lifecycle selects build refit and compaction under independent budgets") {
-    RtScene scene;
-    scene.request(0, 1, 1);
-    scene.request(1, 1, 1);
-    CHECK(scene.mesh(0).state == RtBlasState::Pending);
-    auto work = scene.plan({1, 0, 0});
-    REQUIRE(work.size() == 1);
-    CHECK(work[0].kind == RtWorkKind::Build);
-    CHECK(work[0].mesh == 0);
-    scene.markBuilt(0, 100, 4096, 0);
-    scene.request(0, 1, 2);
-    work = scene.plan({0, 1, 0});
-    REQUIRE(work.size() == 1);
-    CHECK(work[0].kind == RtWorkKind::Refit);
-    const auto generation = scene.tableGeneration();
-    scene.markRefitted(0, 1);
-    CHECK(scene.tableGeneration() == generation);
-    scene.queueCompaction(0, 2048);
-    CHECK(scene.mesh(0).state == RtBlasState::CompactionQueued);
-    work = scene.plan({0, 0, 1});
-    REQUIRE(work.size() == 1);
-    CHECK(work[0].kind == RtWorkKind::Compact);
-    CHECK(scene.markCompacted(0, work[0].version, 101, 2048, 2));
-    CHECK(scene.mesh(0).state == RtBlasState::Compacted);
-    CHECK(scene.tableGeneration() == generation + 1);
-    scene.request(0, 2, 3);
-    work = scene.plan({1, 0, 0});
-    REQUIRE(work.size() == 1);
-    CHECK(work[0].kind == RtWorkKind::Build);
-    CHECK_THROWS(scene.markRefitted(0, 3));
-}
-
-TEST_CASE("RT compaction waits until every old TLAS snapshot is replaced") {
+TEST_CASE("RT lifecycle plans compaction, refit and rebuild in priority order") {
     RtScene scene(3);
-    scene.request(0, 1, 1);
-    scene.markBuilt(0, 100, 4096, 0);
-    scene.commitSnapshot(0, 10, 0);
-    scene.commitSnapshot(1, 10, 1);
-    // Slot 2 was never used and must not hold an artificial version/frame.
-    const auto oldVersion = scene.mesh(0).version;
-    scene.queueCompaction(0, 2048);
-    REQUIRE(scene.markCompacted(0, oldVersion, 101, 2048, 2));
-    scene.completeFrame(2);
-    CHECK(scene.collectRetired().empty());
-    scene.commitSnapshot(0, 10, 3);
-    CHECK(scene.collectRetired().empty()); // Slot 1 still names oldVersion.
-    scene.clearSnapshot(1);
-    auto retired = scene.collectRetired();
-    REQUIRE(retired.size() == 1);
-    CHECK(retired[0].resourceID == 100);
-    CHECK(retired[0].version == oldVersion);
-    CHECK(retired[0].lastReader == 2); // Copy frame, beyond last TLAS reader.
-    CHECK(scene.collectRetired().empty());
+    scene.add(100, 4096);
+    scene.add(200, 4096);
+    CHECK(scene.mesh(0).due == RtWorkKind::None);
+    scene.queueCompaction(0, 2048, scene.mesh(0).version);
+    CHECK(scene.mesh(0).due == RtWorkKind::Compact);
+    CHECK(scene.mesh(1).due == RtWorkKind::None);
+    scene.request(0, false);
+    CHECK(scene.mesh(0).due == RtWorkKind::Refit);
+    scene.request(0, true);
+    scene.request(0, false); // The rebuild is still due: its triangles are not in the AS yet.
+    CHECK(scene.mesh(0).due == RtWorkKind::Build);
+    CHECK_THROWS(scene.markRefitted(0));
+    scene.replace(0, 101, 1);
+    CHECK(scene.mesh(0).due == RtWorkKind::None);
+    CHECK_FALSE(scene.mesh(0).compacted);
 }
 
-TEST_CASE("RT retired snapshot can be cleared only after its last reader completes") {
-    RtScene scene(2);
-    scene.request(0, 1, 1);
-    scene.markBuilt(0, 101, 4096, 0);
-    scene.commitSnapshot(0, 10, 0);
-    CHECK_THROWS(scene.clearSnapshot(0)); // Frame zero is not implicitly done.
-    scene.completeFrame(0);
-    scene.commitSnapshot(0, 10, 5);
-    scene.remove(0, 2); // Saved lastReader, not removal frame, controls lifetime.
-    CHECK_THROWS(scene.clearSnapshot(0));
-    scene.completeFrame(4);
-    CHECK(scene.collectRetired().empty());
-    scene.completeFrame(5);
-    scene.clearSnapshot(0);
-    auto retired = scene.collectRetired();
-    REQUIRE(retired.size() == 1);
-    CHECK(retired[0].lastReader == 5);
-}
-
-TEST_CASE("RT unused snapshots never prevent retirement but copy completion still does") {
+TEST_CASE("RT compacted structures stay compacted across refits until a rebuild") {
     RtScene scene(3);
-    scene.request(0, 1, 1);
-    scene.markBuilt(0, 1, 4096, 0);
-    scene.queueCompaction(0, 1024);
-    CHECK(scene.markCompacted(0, scene.mesh(0).version, 2, 1024, 9));
-    scene.completeFrame(8);
-    CHECK(scene.collectRetired().empty());
-    scene.completeFrame(9);
-    REQUIRE(scene.collectRetired().size() == 1);
+    scene.add(100, 4096);
+    scene.queueCompaction(0, 2048, scene.mesh(0).version);
+    CHECK(scene.mesh(0).compactBytes == 2048);
+    scene.replace(0, 101, 0);
+    CHECK(scene.mesh(0).compacted);
+    CHECK(scene.mesh(0).due == RtWorkKind::None);
+    scene.request(0, false);
+    scene.markRefitted(0);
+    CHECK(scene.mesh(0).compacted);
+    scene.request(0, true);
+    CHECK(scene.mesh(0).bytes == 4096); // The rebuild needs the size before the compaction.
+    scene.replace(0, 102, 2);
+    CHECK_FALSE(scene.mesh(0).compacted);
 }
 
-TEST_CASE("RT stale compaction results cannot replace rebuilt resources") {
-    RtScene scene;
-    scene.request(0, 1, 1);
-    scene.markBuilt(0, 1, 4096, 0);
-    scene.queueCompaction(0, 1024);
-    const auto obsolete = scene.mesh(0).version;
-    scene.request(0, 2, 2);
-    scene.markBuilt(0, 2, 8192, 1);
-    scene.queueCompaction(0, 2048);
-    CHECK_FALSE(scene.markCompacted(0, obsolete, 3, 1024, 2));
-    CHECK(scene.mesh(0).resourceID == 2);
-    CHECK(scene.mesh(0).state == RtBlasState::CompactionQueued);
-    CHECK(scene.retiredCount() == 1);
+TEST_CASE("RT late size queries never compact newer content") {
+    RtScene scene(3);
+    scene.add(100, 4096);
+    const auto queried = scene.mesh(0).version;
+    SUBCASE("refitted since") {
+        scene.request(0, false);
+        scene.markRefitted(0);
+        scene.queueCompaction(0, 2048, queried);
+        CHECK(scene.mesh(0).due == RtWorkKind::None);
+        scene.queueCompaction(0, 2048, scene.mesh(0).version);
+        CHECK(scene.mesh(0).due == RtWorkKind::Compact);
+    }
+    SUBCASE("rebuilt since") {
+        scene.request(0, true);
+        scene.replace(0, 101, 1);
+        scene.queueCompaction(0, 2048, queried);
+        CHECK(scene.mesh(0).due == RtWorkKind::None);
+    }
+    SUBCASE("compacted since") {
+        scene.queueCompaction(0, 2048, queried);
+        scene.replace(0, 101, 1);
+        scene.queueCompaction(0, 1024, queried);
+        CHECK(scene.mesh(0).due == RtWorkKind::None);
+    }
+    SUBCASE("refit requested, not encoded") {
+        scene.request(0, false);
+        scene.queueCompaction(0, 2048, queried);
+        CHECK(scene.mesh(0).due == RtWorkKind::Refit);
+        scene.markRefitted(0);
+        CHECK(scene.mesh(0).due == RtWorkKind::None);
+    }
 }
 
-TEST_CASE("RT vertex revisions cancel stale compaction queries") {
-    RtScene scene;
-    scene.request(0, 1, 1);
-    scene.markBuilt(0, 1, 4096, 0);
-    scene.queueCompaction(0, 1024);
-    scene.request(0, 1, 2);
-    CHECK(scene.mesh(0).state == RtBlasState::Built);
-    CHECK_FALSE(scene.markCompacted(0, scene.mesh(0).version, 2, 1024, 1));
-    REQUIRE(scene.plan().size() == 1);
-    CHECK(scene.plan()[0].kind == RtWorkKind::Refit);
+TEST_CASE("rf.56a.forced_rebuild_covers_topology") {
+    RtScene scene(3);
+    scene.add(100, 4096);
+    scene.queueCompaction(0, 2048, scene.mesh(0).version);
+    scene.request(0, true); // The size describes the old triangles.
+    CHECK(scene.mesh(0).due == RtWorkKind::Build);
+    CHECK_THROWS(scene.markRefitted(0));
+    scene.replace(0, 101, 1);
+    CHECK(scene.mesh(0).due == RtWorkKind::None);
 }
 
-TEST_CASE("RT completed size query cannot overtake an unsubmitted geometry update") {
-    RtScene scene;
-    scene.request(0, 1, 1);
-    scene.markBuilt(0, 100, 4096, 16);
-    const auto queriedVersion = scene.mesh(0).version;
-    SUBCASE("vertex update") { scene.request(0, 1, 2); }
-    SUBCASE("topology update") { scene.request(0, 2, 1); }
-    SUBCASE("explicit rebuild") { scene.requestRebuild(0); }
-    CHECK(scene.mesh(0).version == queriedVersion);
-    CHECK_FALSE(scene.queueCompaction(0, 2048, queriedVersion));
-    CHECK(scene.mesh(0).compactBytes == 0);
-    REQUIRE(scene.plan().size() == 1);
-    CHECK(scene.plan()[0].kind != RtWorkKind::Compact);
-}
-
-TEST_CASE("RT TLAS rebuild policy tracks capacity table publication and explicit interval") {
-    RtScene scene;
-    scene.request(0, 1, 1);
-    scene.markBuilt(0, 100, 4096, 0);
-    CHECK(scene.tlasAction(0, 0, 0) == RtTlasAction::None);
-    CHECK(scene.tlasAction(0, 100, 0) == RtTlasAction::Build);
-    scene.commitSnapshot(0, 100, 0);
-    scene.completeFrame(0);
-    CHECK(scene.tlasAction(0, 100, 3) == RtTlasAction::Refit);
-    CHECK(scene.tlasAction(0, 101, 3) == RtTlasAction::Build);
-    CHECK(scene.tlasAction(0, 100, 1000, 0) == RtTlasAction::Refit);
-    CHECK(scene.tlasAction(0, 100, 12, 12) == RtTlasAction::Build);
-    scene.commitSnapshot(0, 100, 12, RtTlasAction::Build);
-    scene.completeFrame(12);
-    CHECK(scene.tlasAction(0, 100, 13, 12) == RtTlasAction::Refit);
-    scene.queueCompaction(0, 2048);
-    scene.markCompacted(0, scene.mesh(0).version, 101, 2048, 13);
-    CHECK(scene.tlasAction(0, 100, 14) == RtTlasAction::Build);
-    CHECK_THROWS(scene.commitSnapshot(0, 100, 14, RtTlasAction::Refit));
-}
-
-TEST_CASE("RT registry enforces ownership and safe ring replacement") {
+TEST_CASE("RT TLAS rebuild policy tracks capacity, table publication and explicit interval") {
     RtScene scene(1);
-    CHECK_THROWS(RtScene(0));
-    scene.request(0, 1, 1);
-    CHECK_THROWS(scene.markBuilt(0, 0, 4096, 0));
-    CHECK_THROWS(scene.markBuilt(0, 1, 0, 0));
-    scene.markBuilt(0, 1, 4096, 0);
-    CHECK_THROWS(scene.markBuilt(0, 1, 4096, 1));
-    CHECK_THROWS(scene.queueCompaction(0, 8192));
-    scene.commitSnapshot(0, 1, 0);
-    CHECK_THROWS(scene.commitSnapshot(0, 1, 1));
-    scene.completeFrame(0);
-    scene.commitSnapshot(0, 0, 1);
-    CHECK(scene.tlasAction(0, 1, 2) == RtTlasAction::Build);
-    scene.remove(0, 2);
-    scene.request(1, 1, 1);
-    CHECK_THROWS(scene.markBuilt(1, 1, 4096, 3)); // Retired ID still owned.
-    scene.completeFrame(2);
-    CHECK(scene.collectRetired().size() == 1);
-    CHECK_NOTHROW(scene.markBuilt(1, 1, 4096, 3));
-    CHECK_THROWS(scene.completeFrame(1));
+    scene.add(100, 4096);
+    CHECK(scene.updateTlas(0, 100, 0, 0) == RtTlasAction::Build);
+    CHECK(scene.updateTlas(0, 100, 3, 0) == RtTlasAction::Refit);
+    CHECK(scene.updateTlas(0, 100, 1000, 0) == RtTlasAction::Refit);
+    CHECK(scene.updateTlas(0, 100, 11, 12) == RtTlasAction::Refit);
+    CHECK(scene.updateTlas(0, 100, 12, 12) == RtTlasAction::Build);
+    CHECK(scene.updateTlas(0, 100, 13, 12) == RtTlasAction::Refit);
+    CHECK(scene.updateTlas(0, 101, 14, 0) == RtTlasAction::Build);
+    CHECK(scene.updateTlas(0, 100, 15, 0) == RtTlasAction::Build);
+    scene.request(0, false);
+    scene.markRefitted(0); // In place: the TLAS still names the same AS.
+    CHECK(scene.updateTlas(0, 100, 16, 0) == RtTlasAction::Refit);
+    scene.request(0, true);
+    scene.replace(0, 101, 17);
+    CHECK(scene.updateTlas(0, 100, 17, 0) == RtTlasAction::Build);
+    scene.add(200, 4096);
+    CHECK(scene.updateTlas(0, 100, 18, 0) == RtTlasAction::Build);
 }
 
-TEST_CASE("RT output work vectors reuse preallocated capacity") {
-    RtScene scene;
-    scene.request(0, 1, 1);
-    std::vector<RtWork> work;
-    work.reserve(8);
-    const auto* address = work.data();
-    scene.plan({}, work);
-    CHECK(work.data() == address);
-    scene.markBuilt(0, 10, 4096, 0);
-    scene.plan({}, work);
-    CHECK(work.empty());
-    CHECK_FALSE(scene.hasWork());
-    CHECK(work.data() == address);
+TEST_CASE("RT retired structure is released once its retirement frame is done") {
+    RtScene scene(3);
+    scene.add(100, 4096);
+    scene.add(200, 4096);
+    CHECK(scene.updateTlas(0, 10, 0, 0) == RtTlasAction::Build);
+    CHECK(scene.updateTlas(1, 10, 1, 0) == RtTlasAction::Build);
+    for (u32 mesh : {0u, 1u}) scene.queueCompaction(mesh, 2048, scene.mesh(mesh).version);
+    scene.replace(0, 101, 2); // The copies read the old structures in frame 2.
+    scene.replace(1, 201, 2);
+    CHECK(scene.updateTlas(2, 10, 2, 0) == RtTlasAction::Build);
+    CHECK(scene.collectRetired(2).empty()); // Frames 0 and 1 are done.
+    CHECK(scene.collectRetired(3) == std::vector<u64>{100, 200});
+    CHECK(scene.collectRetired(3).empty());
+    // Slots 0 and 1 still hold a TLAS over the old structures: no frame can trace one before rebuilding it.
+    CHECK(scene.updateTlas(0, 10, 3, 0) == RtTlasAction::Build);
+    CHECK(scene.updateTlas(1, 10, 4, 0) == RtTlasAction::Build);
+    CHECK(scene.updateTlas(2, 10, 5, 0) == RtTlasAction::Refit);
 }
 
-TEST_CASE("RT refit invalidates old compaction query and snapshots retain the same resource ID") {
-    RtScene scene(2);
-    scene.request(0, 1, 1);
-    scene.markBuilt(0, 100, 4096, 0);
-    scene.commitSnapshot(0, 10, 0);
-    const auto beforeRefit = scene.mesh(0).version;
-    scene.request(0, 1, 2);
-    scene.markRefitted(0, 1);
-    const auto afterRefit = scene.mesh(0).version;
-    CHECK(afterRefit != beforeRefit);
-    CHECK_FALSE(scene.queueCompaction(0, 2048, beforeRefit));
-    CHECK(scene.queueCompaction(0, 2048, afterRefit));
-    CHECK_FALSE(scene.markCompacted(0, beforeRefit, 101, 2048, 2));
-    CHECK(scene.markCompacted(0, afterRefit, 101, 2048, 2));
-    scene.completeFrame(2);
-    CHECK(scene.collectRetired().empty()); // Slot 0 carries the pre-refit version, SAME resource.
-    scene.clearSnapshot(0);
-    auto retired = scene.collectRetired();
-    REQUIRE(retired.size() == 1);
-    CHECK(retired[0].resourceID == 100);
+TEST_CASE("RT retirement in frame zero waits for its completion") {
+    RtScene scene(3);
+    scene.add(1, 4096);
+    scene.queueCompaction(0, 1024, scene.mesh(0).version);
+    scene.replace(0, 2, 0);
+    CHECK(scene.collectRetired(0).empty());
+    CHECK(scene.collectRetired(1) == std::vector<u64>{1});
 }
 
-TEST_CASE("RT explicit rebuild request does not falsify topology revision") {
-    RtScene scene;
-    scene.request(0, 9, 10);
-    scene.markBuilt(0, 100, 4096, 0);
-    scene.requestRebuild(0);
-    const auto work = scene.plan();
-    REQUIRE(work.size() == 1);
-    CHECK(work[0].kind == RtWorkKind::Build);
-    CHECK(work[0].topologyRevision == 9);
-    CHECK_THROWS(scene.markRefitted(0, 1));
-    scene.markBuilt(0, 101, 4096, 1);
-    CHECK_FALSE(scene.hasWork());
-    CHECK(scene.mesh(0).topologyRevision == 9);
+TEST_CASE("RT registry enforces ownership and valid sizes") {
+    RtScene scene(1);
+    CHECK_THROWS(scene.add(0, 4096));
+    CHECK_THROWS(scene.add(1, 0));
+    scene.add(1, 4096);
+    CHECK_THROWS(scene.add(1, 4096));
+    CHECK_THROWS(scene.replace(0, 1, 1)); // The current AS cannot retire itself.
+    CHECK_THROWS(scene.queueCompaction(0, 0, scene.mesh(0).version));
+    CHECK_THROWS(scene.queueCompaction(0, 8192, scene.mesh(0).version));
+    CHECK_THROWS((void)scene.updateTlas(1, 1, 0, 0));
+    scene.replace(0, 2, 1);
+    CHECK_THROWS(scene.add(1, 4096)); // A retired ID is still owned.
+    CHECK(scene.collectRetired(2) == std::vector<u64>{1});
+    CHECK_NOTHROW(scene.add(1, 4096));
 }

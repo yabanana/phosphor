@@ -1,18 +1,17 @@
 // F16 ticket 24 (engine side): transmission routing and the raster-transport draw path -- the routing table of decision 07 (R1), the
 // predicate and its GPU form (R2), the SceneStore routed counts (R3), the list facts and bits (R4), the descriptors (R5), the presence set
-// (R6), the skip twins per bits (R7), the support transport (R8), the rigs (R9), the launcher (R10) and source scans of the host hooks
+// (R6), the support transport (R8), the rigs (R9), the launcher (R10) and source scans of the host hooks
 // (R11).  Every expected value is typed from the ticket (.scratch/f16/issues/24-transmission-routing-raster-draw-path.md), decision 07 or
 // the brief (.scratch/f16/briefs/24.md); none is produced by the code under test.  No GPU.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
 #include "renderer/material_support.h"
-#include "renderer/overflow_skip.h"
 #include "renderer/scene_store.h"
 #include "renderer/transmission_route.h"
 #include "renderer/transparency_pass_rules.h"
@@ -182,7 +181,7 @@ std::string damage(const std::string& code, const std::string& from, const std::
 
 bool parseArgs(std::vector<const char*> args, LaunchOptions& out, std::string& error) {
     args.insert(args.begin(), "phosphor");
-    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), out, error);
 }
 
 constexpr u32 FEATURE = MATERIAL_FEATURE_TRANSMISSION << MATERIAL_FEATURE_SHIFT;
@@ -197,18 +196,17 @@ struct World {
 
     World() {
         const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-        mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+        mesh = scene.uploadMesh(cube);
     }
 
-    // A library material whose record and description agree.  `thick` sets MATERIAL_FLAG_SCENE_THICKNESS on the record given to
-    // addMaterial (setMaterialDescription keeps every bit it does not own).
+    // A library material whose record and description agree; `thick`: a volume whose thickness is the scene depth.
     u32 library(const std::string& name, bool blend, bool transmission, bool thick) {
         GPUMaterial g{};
         g.roughness = 0.5f;
-        if (thick) g.flags |= MATERIAL_FLAG_SCENE_THICKNESS;
         MaterialDescription d;
         d.base.alphaMode = blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
         if (transmission) d.transmission = TransmissionBlock{1.0f};
+        if (thick) d.volume = VolumeBlock{.thicknessSource = ThicknessSource::SceneDepth};
         const u32 index = scene.addMaterial(g, d, name, MaterialSupportReport{});
         REQUIRE(scene.setMaterialDescription(index, d));
         return index;
@@ -217,10 +215,8 @@ struct World {
     // An instance of the cube on library material `materialIndex`, or with its own MaterialComponent.
     EntityID instance(u32 materialIndex) {
         const EntityID e = ecs.createEntity();
-        TransformComponent xf{};
-        xf.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f);
-        xf.updateMatrix();
-        ecs.addComponent(e, TransformComponent(xf)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        ecs.addComponent(e, TransformComponent{
+            .local = Trs{.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f)}.matrix()});
         MeshInstanceComponent mi{};
         mi.meshHandle    = mesh;
         mi.materialIndex = materialIndex;
@@ -598,19 +594,6 @@ TEST_CASE("F16 24 R4: the list facts carry the routed counts and the bits follow
 
 namespace {
 
-pipe::PipelineDesc typedBase() {
-    pipe::PipelineDesc d;
-    d.kind                   = pipe::PipelineKind::Render;
-    d.label                  = "Visibility overflow fallback";
-    d.functions              = {"forward_surface_vs", "forward_surface_lit_fs", ""};
-    d.indirectCommandBuffers = true;
-    d.imageblockSampleLength = 16;
-    d.linkedFunctions        = {"linkedA", "linkedB"};
-    d.output(0, rg::Format::RGBA16Float).output(1, rg::Format::RGBA16Float);
-    d.constant(22, pipe::ConstantType::UInt, 5);
-    return d;
-}
-
 // The bits of the constant `index`, or ~0u when absent; `count` receives how many constants carry that index.
 u32 constantBits(const pipe::PipelineDesc& d, u32 index, u32& count) {
     u32 bits = 0xFFFFFFFFu;
@@ -656,32 +639,6 @@ TEST_CASE("F16 24 R5: the descriptors take the frame's list bits and keep the ba
             CHECK(pipe::canonicalString(d) != pipe::canonicalString(base));
         }
     }
-
-    // The skip twin.
-    const pipe::PipelineDesc base = typedBase();
-    const std::optional<pipe::PipelineDesc> twinDefault = overflowSkipDesc(base);
-    const std::optional<pipe::PipelineDesc> twinOne     = overflowSkipDesc(base, 1u);
-    const std::optional<pipe::PipelineDesc> twinSeven   = overflowSkipDesc(base, 7u);
-    REQUIRE(twinDefault.has_value());
-    REQUIRE(twinOne.has_value());
-    REQUIRE(twinSeven.has_value());
-    CHECK(pipe::canonicalString(*twinDefault) == pipe::canonicalString(*twinOne));
-    REQUIRE(twinSeven->constantCount == twinOne->constantCount);
-    CHECK(twinSeven->constantCount == 2u);
-    CHECK(twinSeven->constants[twinSeven->constantCount - 1u].index == 28u);
-    CHECK(twinSeven->constants[twinSeven->constantCount - 1u].type == pipe::ConstantType::UInt);
-    CHECK(twinSeven->constants[twinSeven->constantCount - 1u].bits == 7u);
-    CHECK(listBitsOf(*twinOne) == 1u);
-    for (u32 i = 0; i + 1u < twinSeven->constantCount; ++i) {
-        CHECK(twinSeven->constants[i].index == twinOne->constants[i].index);
-        CHECK(twinSeven->constants[i].bits == twinOne->constants[i].bits);
-    }
-    CHECK(twinSeven->label == twinOne->label);
-    CHECK(twinSeven->functions == twinOne->functions);
-    CHECK(twinSeven->linkedFunctions == twinOne->linkedFunctions);
-    CHECK(twinSeven->kind == twinOne->kind);
-    CHECK(twinSeven->indirectCommandBuffers == twinOne->indirectCommandBuffers);
-    CHECK(twinSeven->imageblockSampleLength == twinOne->imageblockSampleLength);
 
     // The Transparency draws: bit 3 is added to the frame's bits (F16 ticket 14a: the lit pair replaces the unlit and indexed draws).
     CHECK(pipe::canonicalString(transparencyLitMeshDesc(0u)) == pipe::canonicalString(transparencyLitMeshDesc(0u, 1u)));
@@ -743,98 +700,6 @@ TEST_CASE("F16 24 R6: a routed-only scene wants the Transparency pass") {
     CHECK_FALSE(state.present());
     CHECK(state.version() == 2u);
     CHECK(state.deferredFrames() == 1u);
-}
-
-// ---------------------------------------------------------------------------------------------------------------------------------
-// R7: the skip twins per bits.
-// ---------------------------------------------------------------------------------------------------------------------------------
-
-namespace {
-
-class FakeCache final : public OverflowSkipCache {
-public:
-    std::vector<pipe::PipelineDesc> descs;
-    std::set<pipe::PipelineHandle> finals;
-    std::unordered_map<pipe::PipelineKey, pipe::PipelineHandle> byKey;
-    std::vector<pipe::PipelineDesc> asked;
-    u32 requests = 0, waits = 0;
-    pipe::PipelineHandle lastRequested = pipe::INVALID_PIPELINE;
-
-    pipe::PipelineHandle addBase(const pipe::PipelineDesc& d) {
-        descs.push_back(d);
-        return static_cast<pipe::PipelineHandle>(descs.size() - 1);
-    }
-    [[nodiscard]] pipe::PipelineDesc descriptor(pipe::PipelineHandle h) const override { return descs.at(h); }
-    pipe::PipelineHandle request(const pipe::PipelineDesc& desc) override {
-        ++requests;
-        asked.push_back(desc);
-        const pipe::PipelineKey key = pipe::pipelineKey(desc);
-        const auto known            = byKey.find(key);
-        if (known != byKey.end()) {
-            lastRequested = known->second;
-            return known->second;
-        }
-        const pipe::PipelineHandle h = addBase(desc);
-        byKey.emplace(key, h);
-        lastRequested = h;
-        return h;
-    }
-    void waitReady(pipe::PipelineHandle h) override {
-        ++waits;
-        finals.insert(h);
-    }
-    [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return finals.count(h) != 0; }
-};
-
-} // namespace
-
-TEST_CASE("F16 24 R7: the skip twins are requested and served per list bits; 0 is ignored") {
-    FakeCache cache;
-    const pipe::PipelineHandle base = cache.addBase(typedBase());
-    OverflowSkipPipelines owner("test pass");
-    CHECK(owner.listBits() == 1u);
-
-    owner.setListBits(7u);
-    owner.request(cache, base, true);
-    // F16 R7 (third review, finding 1): a routed load also waits for the TRANSPARENCY_BLEND twin (un-routing the last routed instance is an
-    // edit the BLEND gate never holds).
-    REQUIRE(cache.requests == 2u);
-    CHECK(pipe::canonicalString(cache.asked[0]).find("c28:u=7") != std::string::npos);
-    CHECK(listBitsOf(cache.asked[0]) == 7u);
-    CHECK(listBitsOf(cache.asked[1]) == 1u);
-    const pipe::PipelineHandle twin7 = cache.byKey.at(pipe::pipelineKey(cache.asked[0]));
-    const pipe::PipelineHandle twin1 = cache.byKey.at(pipe::pipelineKey(cache.asked[1]));
-    CHECK(cache.isFinal(twin7));
-    CHECK(cache.isFinal(twin1));
-    CHECK(cache.waits == 2u);
-    CHECK(owner.lookups() == 2u);
-
-    owner.setListBits(1u);
-    owner.setFrame(true, false, true);
-    CHECK(owner.serve(cache, base) == twin1); // prewarmed at the load: served at once
-    CHECK(owner.misses() == 0u);
-
-    owner.setListBits(3u);
-    const pipe::PipelineHandle first = owner.serve(cache, base);
-    CHECK(cache.requests == 3u);
-    CHECK(listBitsOf(cache.asked[2]) == 3u);
-    CHECK(owner.lookups() == 3u);
-    CHECK(first == base); // the bits-3 twin is not final: a counted miss, the base is encoded
-    CHECK_FALSE(owner.served());
-    CHECK(owner.misses() == 1u);
-
-    owner.setListBits(7u);
-    const pipe::PipelineHandle second = owner.serve(cache, base);
-    CHECK(cache.requests == 3u);
-    CHECK(owner.served());
-    CHECK(second == twin7);
-    CHECK(owner.lookups() == 3u);
-
-    owner.setListBits(0u);
-    CHECK(owner.listBits() == 7u);
-    const pipe::PipelineHandle third = owner.serve(cache, base);
-    CHECK(cache.requests == 3u);
-    CHECK(third == twin7);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -1028,43 +893,28 @@ TEST_CASE("F16 24 R11: the lane statements of engine_f16_oit.cpp") {
 
     const std::string load = bodyAfter(code, "voidEngine::loadF16TransparentList(){");
     REQUIRE_FALSE(load.empty());
-    const std::vector<std::string> loadNeedles{"if(transparentKernelsWanted(facts))mesh_->requestTransparentKernels(true);",
-                                               "if(transparentKernelsWanted(facts))mesh_->retargetTransparentKernels(transparentListBits(facts),true);",
-                                               "if(transparency_)transparency_->setListBits(transparentListBits(facts));",
+    const std::vector<std::string> loadNeedles{"if(wanted){mesh_->requestTransparentKernels(true);",
+                                               "mesh_->retargetTransparentKernels(transparentListBits(facts),true);",
+                                               "transparency_->setListBits(transparentListBits(facts));",
                                                "transparency_->requestAll(true);"};
     CHECK(inOrderOnce(load, loadNeedles));
     CHECK_FALSE(inOrderOnce(damage(load, loadNeedles[1], ""), loadNeedles));
 
-    const std::string prepare = bodyAfter(code, "boolEngine::prepareF16TransparentList(){");
+    const std::string prepare = bodyAfter(code, "boolEngine::prepareF16TransparentList(constTransparentListFacts&facts){");
     REQUIRE_FALSE(prepare.empty());
     const std::vector<std::string> prepareNeedles{"mesh_->requestTransparentKernels(false);",
                                                   "mesh_->retargetTransparentKernels(transparentListBits(facts),false);"};
     CHECK(inOrderOnce(prepare, prepareNeedles));
     CHECK_FALSE(inOrderOnce(damage(prepare, prepareNeedles[1], ""), prepareNeedles));
 
-    const std::string pass = bodyAfter(code, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
+    const std::string pass = bodyAfter(code, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
     REQUIRE_FALSE(pass.empty());
     const std::vector<std::string> passNeedles{"transparency_->setListBits(transparentListBits(list));",
-                                               "if(transparentKernelsWanted(list))transparency_->requestAll(false);",
+                                               "if(transparentKernelsWanted(list)){transparency_->requestAll(false);",
                                                "facts.blendedInstances=store_->blendedInstanceCount();",
                                                "facts.rasterTransportInstances=list.rasterTransportInstances;"};
     CHECK(inOrderOnce(pass, passNeedles));
     CHECK_FALSE(inOrderOnce(damage(pass, passNeedles[3], ""), passNeedles));
-
-    const std::string loadSkip = bodyAfter(code, "voidEngine::loadF16OverflowSkip(){");
-    REQUIRE_FALSE(loadSkip.empty());
-    const std::string loadBits =
-        "constu32bits=transparentListBits(transparentListFacts(options_.visibility,options_.transparency,*store_));";
-    CHECK(countOf(loadSkip, loadBits) == 1);
-    CHECK(countOf(loadSkip, "requestTransparentOverflow(true,bits)") == 3);
-    CHECK(countOf(damage(loadSkip, loadBits, ""), loadBits) == 0);
-
-    const std::string prepareSkip = bodyAfter(code, "voidEngine::prepareF16OverflowSkip(){");
-    REQUIRE_FALSE(prepareSkip.empty());
-    CHECK(countOf(prepareSkip, "constu32bits=transparentListBits(facts);") == 1);
-    CHECK(countOf(prepareSkip, "requestTransparentOverflow(false,bits)") == 3);
-    CHECK(countOf(prepareSkip, "setTransparentOverflowSkip(skip,control,wanted,bits)") == 3);
-    CHECK(countOf(damage(prepareSkip, "constu32bits=transparentListBits(facts);", ""), "constu32bits=transparentListBits(facts);") == 0);
 }
 
 TEST_CASE("F16 24 R11: MeshRenderer retargets the six kernels and records the bits of the slot") {
@@ -1113,46 +963,10 @@ TEST_CASE("F16 24 R11: TransparencyPasses replaces the draw handles and requests
     CHECK(countOf(damage(all, "transparencyRequestList()", "transparencyRequestList(listBits_)"), "listBits_") == 1);
 }
 
-TEST_CASE("F16 24 R11: the three owners forward the bits before their unchanged call") {
-    struct Owner {
-        const char* file;
-        const char* requestHead;
-        const char* requestBody;
-        const char* skipHead;
-        const char* skipBody;
-    };
-    const std::array<Owner, 3> owners{{
-        {"src/platform/metal/visibility_renderer.cpp",
-         "voidVisibilityRenderer::requestTransparentOverflow(boolloading,u32listBits){",
-         "overflowSkip_.setListBits(listBits);requestOverflowSkip(overflowSkip_,pipelines_,fallback_,loading);",
-         "voidVisibilityRenderer::setTransparentOverflowSkip(boolskip,boolcontrol,boolwanted,u32listBits){",
-         "overflowSkip_.setListBits(listBits);overflowSkip_.setFrame(skip,control,wanted);"},
-        {"src/platform/metal/shadow_passes.cpp", "voidShadowPasses::requestTransparentOverflow(boolloading,u32listBits){",
-         "impl_->overflowSkip.setListBits(listBits);requestOverflowSkip(impl_->overflowSkip,impl_->pipelines,impl_->receiver,loading);",
-         "voidShadowPasses::setTransparentOverflowSkip(boolskip,boolcontrol,boolwanted,u32listBits){",
-         "impl_->overflowSkip.setListBits(listBits);impl_->overflowSkip.setFrame(skip,control,wanted);"},
-        {"src/platform/metal/direct_lighting_passes.cpp", "voidDirectLightingPasses::requestTransparentOverflow(boolloading,u32listBits){",
-         "impl_->overflowSkip.setListBits(listBits);requestOverflowSkip(impl_->overflowSkip,impl_->p,impl_->receiver,loading);",
-         "voidDirectLightingPasses::setTransparentOverflowSkip(boolskip,boolcontrol,boolwanted,u32listBits){",
-         "impl_->overflowSkip.setListBits(listBits);impl_->overflowSkip.setFrame(skip,control,wanted);"},
-    }};
-    for (const Owner& o : owners) {
-        const std::string file = o.file;
-        CAPTURE(file);
-        const std::string code = codeOf(o.file);
-        const std::string request = bodyAfter(code, o.requestHead);
-        const std::string skip = bodyAfter(code, o.skipHead);
-        CHECK(request == o.requestBody);
-        CHECK(skip == o.skipBody);
-        // Canary: a wrapper without the forwarding statement differs.
-        CHECK(damage(request, "setListBits(listBits);", "") != o.requestBody);
-    }
-}
-
 TEST_CASE("F16 24 R11: the glass lane, the engine hunk and the self-check carry the routed bits") {
     const std::string glass = codeOf("src/app/engine_f16_glass.cpp");
     const std::string pyramid =
-        "opaquePyramid_->setRequested(options_.debugOpaquePyramid||(store_&&store_->rasterTransportInstances()>0u));";
+        "opaquePyramid_->setRequested(options_.debugOpaquePyramid||store_->rasterTransportInstances()>0u);";
     CHECK(countOf(glass, pyramid) == 1);
     CHECK(countOf(damage(glass, pyramid, "opaquePyramid_->setRequested(options_.debugOpaquePyramid);"), pyramid) == 0);
 
@@ -1174,7 +988,7 @@ TEST_CASE("F16 24 R11: the glass lane, the engine hunk and the self-check carry 
     CHECK(countOf(damage(check, bits, ""), bits) == 0);
 }
 
-TEST_CASE("F16 24 R11: no shader names the routing header and the includers of the predicate are the five of gate 24-HEADER-SCOPE") {
+TEST_CASE("F16 24 R11: no shader names the routing header and only the list, draw and forward shaders include the predicate") {
     const auto includers = [](const std::string& needle, const std::vector<std::string>& extra) {
         std::vector<std::string> names = extra;
         const std::filesystem::path root = std::filesystem::path(PHOSPHOR_SOURCE_DIR) / "shaders";
@@ -1188,12 +1002,11 @@ TEST_CASE("F16 24 R11: no shader names the routing header and the includers of t
         return names;
     };
     CHECK(includers("transmission_route.h", {}).empty());
-    const std::vector<std::string> five{"forward_overflow_skip.metal", "material_passes_decals.metal", "meshlet_transparent.metal",
-                                        "meshlet_transparent_order.metal", "transparency_draw.metal",
+    const std::vector<std::string> expected{"forward.metal", "meshlet_transparent.metal", "meshlet_transparent_order.metal", "transparency_draw.metal",
                                         "transparency_lit_vc.metal"}; // F16 ticket 14b: the _vc module copies transparency_vs (candidateTransparent)
-    CHECK(includers("transparent_candidates.h", {}) == five);
-    // Canary: a sixth name in the list the predicate reads.
-    CHECK(includers("transparent_candidates.h", {"sixth.metal"}) != five);
+    CHECK(includers("transparent_candidates.h", {}) == expected);
+    // Canary: an extra name in the list the predicate reads.
+    CHECK(includers("transparent_candidates.h", {"sixth.metal"}) != expected);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------

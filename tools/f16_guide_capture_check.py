@@ -3,7 +3,7 @@
 
   python3 -I tools/f16_guide_capture_check.py BINARY OUTDIR RIG [--control pre-pack]
 
-The runner (tools/f16_check.py, kind `script`) starts it through tools/f16_guide_capture_check.sh while it holds the GPU lock, so this
+The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock, so this
 file takes no lock.  It runs the renderer once per (arm, signal) of the rig on the F15 lobe-guide fixture of the ticket (specular-grid-sun,
 640x360, 64 frames), each run with `--capture-linear-signal S` at frame 63 and `--debug-lobe-guide 64 --debug-lobe-guide-dump OUT/<run>.bin`
 (the single lobe-guide check falls on frame 63).  The dump now has a sibling `OUT/<run>.bin.surfaces`: the frame's DI surfaces (W*H records
@@ -46,13 +46,14 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import f16_check  # noqa: E402
 import gpu_lock  # noqa: E402
+import pfm  # noqa: E402
 
 EXIT_MET, EXIT_FAILED, EXIT_USAGE, EXIT_INVALID = 0, 1, 2, 3
 BUDGET_SECONDS = 270  # below the runner's 300 s: the runner's timeout kills only its direct child, never a renderer of ours
 RUN_TIMEOUT_SECONDS = 120
 USAGE = "usage: f16_guide_capture_check.py BINARY OUTDIR RIG [--control pre-pack]"
 
-# The fixture of ticket 38a (the command of tools/f15_lobe_guide_overflow_check.sh), without the binary; the arm tokens replace an
+# The fixture of ticket 38a (tools/overflow_check.py's lobe-guide command), without the binary; the arm tokens replace an
 # option in place or are appended.  The extent is parsed from its --resolution value.
 FIXTURE = ("--scene procedural --bench 2 --material-scenario specular-grid-sun --render-path visibility --geometry-path mesh --rt off "
            "--shadows off --lighting legacy --gi off --reflections ssr --ao off --lighting-denoise custom --lighting-seed 1 --post "
@@ -140,24 +141,12 @@ def words_of(data):
     return words
 
 
-def pfm_header(width, height):
-    return f"PF\n{width} {height}\n-1.0\n".encode()
-
-
-def read_pfm(data, width, height):
-    """u32 bit patterns of the RGB floats, top row first (the file stores the bottom row first); ValueError when malformed."""
-    header = pfm_header(width, height)
-    if not data.startswith(header):
-        raise ValueError(f"PFM header is not {header!r}")
-    body = data[len(header):]
-    if len(body) != width * height * 3 * 4:
-        raise ValueError(f"PFM body is {len(body)} bytes, expected {width * height * 3 * 4}")
-    bits = words_of(body)
-    row = width * 3
-    flipped = array("I")
-    for y in range(height - 1, -1, -1):
-        flipped.extend(bits[y * row:(y + 1) * row])
-    return flipped
+def capture_words(data, width, height):
+    """u32 bit patterns of a capture's RGB floats, top row first; ValueError when malformed or of another size."""
+    found_width, found_height, values = pfm.parse(data, "capture")
+    if (found_width, found_height) != (width, height):
+        raise ValueError(f"capture is {found_width} x {found_height}, expected {width} x {height}")
+    return array("I", values.tobytes())
 
 
 def read_surfaces(data, width, height):
@@ -319,7 +308,7 @@ def execute_run(binary, outdir, arm, signal, diagnostic, deadline):
     if not problems:
         try:
             pfm_bytes = (folder / f"{name}.pfm").read_bytes()
-            capture = read_pfm(pfm_bytes, width, height)
+            capture = capture_words(pfm_bytes, width, height)
             words = read_surfaces((folder / f"{name}.bin.surfaces").read_bytes(), width, height)
         except (OSError, ValueError) as error:
             problems.append(f"{type(error).__name__}: {error}")

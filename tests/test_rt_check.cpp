@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 using namespace phosphor;
 
@@ -34,7 +35,6 @@ struct Scene {
     std::array<GPUInstance, 2> instances{instance(0), instance(1, -1)};
     std::array<GPUMaterial, 2> materials{};
     std::vector<RtCpuTexture> textures;
-    RtChecker checker;
     RtReference reference;
     Scene() {
         vertices[0].px = -1; vertices[0].py = -1;
@@ -47,16 +47,15 @@ struct Scene {
         materials[0].baseColorTex = 0;
         textures.push_back(rtMakeCpuTexture(rgba({0,255,255,0}), 2, 2, true));
         textures[0].exactMips = true; // These are deliberately supplied fixture mip bytes.
-        checker.setGeometry(vertices, indices, meshes);
         reference.setGeometry(vertices, indices, meshes);
-        refresh();
     }
-    void refresh() { reference.setMaterials(materials); reference.setInstances(instances); }
     GPURtHit expected(GPURtRay r, bool frontAccepted) {
+        reference.setMaterials(materials);
+        reference.setInstances(instances);
         return reference.nearest(r, [=](const auto&, const auto& h) { return h.material == 1 || frontAccepted; }).gpu();
     }
     RtCheckResult check(const GPURtRay& r, const GPURtHit& h) {
-        return checker.check(std::span(&r,1), std::span(&h,1), instances, materials, textures);
+        return rtCheck(reference, std::span(&r,1), std::span(&h,1), instances, materials, textures);
     }
 };
 
@@ -139,7 +138,7 @@ TEST_CASE("RT checker ambiguity is explicit and never suppresses a corrupt named
     CHECK(bad.failures == 1);
     const std::array rays{r, ray(10,10)};
     const std::array hits{front, s.expected(rays[1],true)};
-    const auto mixed = s.checker.check(rays,hits,s.instances,s.materials,s.textures);
+    const auto mixed = rtCheck(s.reference, rays,hits,s.instances,s.materials,s.textures);
     CHECK(mixed.ok());
     CHECK(mixed.checked == 1);
     CHECK(mixed.ambiguous == 1);
@@ -163,7 +162,6 @@ TEST_CASE("RT primary cone uses real mip chain while shadow alpha always uses LO
     auto r = ray();
     r.coneWidth = 1; // distance2, world/texel1 => LOD1 (2x2 -> 1x1).
     s.materials[0].alphaCutoff = 0.4f;
-    s.refresh();
     auto h = s.expected(r,true); // averaged mip alpha128/255 passes, base texel0 would fail
     CHECK(s.check(r,h).ok());
     s.textures[0].exactMips = false;
@@ -176,6 +174,30 @@ TEST_CASE("RT primary cone uses real mip chain while shadow alpha always uses LO
     CHECK(s.check(r,h).ok());
     h = s.expected(r,true);
     CHECK_FALSE(s.check(r,h).ok());
+}
+
+TEST_CASE("RT primary cone measures the texture density of the hit instance") {
+    Scene s;
+    s.vertices.resize(8);
+    for (u32 k = 0; k < 4; ++k) {
+        s.vertices[4 + k] = s.vertices[k];
+        s.vertices[k].u *= 1e-3f; // Magnified in the first mesh: any cone stays at LOD0 there.
+        s.vertices[k].v *= 1e-3f;
+    }
+    const std::array<u32, 12> indices{0,1,2,0,2,3, 0,1,2,0,2,3};
+    std::array<GPURtMesh, 2> meshes{};
+    meshes[0].indexCount = meshes[1].indexCount = 6;
+    meshes[1].vertexOffset = 4;
+    meshes[1].indexOffset = 6;
+    s.reference.setGeometry(s.vertices, indices, meshes);
+    std::swap(s.instances[0], s.instances[1]);
+    s.instances[1].meshIndex = 1;
+    s.instances[0].modelMatrix[0] = s.instances[0].modelMatrix[5] = 1e3f; // Magnified in the first slot too.
+    s.materials[0].alphaCutoff = 0.4f; // Mip average 128/255 passes, texel zero of the base level fails.
+    auto r = ray();
+    r.coneWidth = 1;
+    CHECK(s.check(r, s.expected(r, true)).ok());
+    CHECK_FALSE(s.check(r, s.expected(r, false)).ok());
 }
 
 TEST_CASE("RT checker validates nonnearest shadow occluders and reports unsupported textures") {
@@ -196,25 +218,26 @@ TEST_CASE("RT checker rejects empty mismatched and structurally corrupt samples"
     Scene s;
     const auto r = ray(0.5f);
     const auto h = s.expected(r,true);
-    CHECK_FALSE(s.checker.check({}, {}, s.instances, s.materials, s.textures).ok());
-    CHECK_FALSE(s.checker.check(std::span(&r,1), {}, s.instances, s.materials, s.textures).ok());
+    CHECK_FALSE(rtCheck(s.reference, {}, {}, s.instances, s.materials, s.textures).ok());
+    CHECK_FALSE(rtCheck(s.reference, std::span(&r,1), {}, s.instances, s.materials, s.textures).ok());
     auto bad = h;
     bad.slot = 100;
     CHECK_FALSE(s.check(r,bad).ok());
     bad = h;
     bad.frontFacing ^= 1;
     CHECK_FALSE(s.check(r,bad).ok());
+    s.reference.setMaterials({}); // The check installs the materials it is given.
+    CHECK(s.check(r,h).ok());
     auto badRay = r;
     badRay.mask = 0;
     CHECK_FALSE(s.check(badRay,h).ok());
-    const std::array<u32,2> masks{0,0};
-    CHECK_FALSE(s.checker.check(std::span(&r,1), std::span(&h,1), s.instances, s.materials, s.textures, masks).ok());
+    for (auto& i : s.instances) i.flags = INSTANCE_FLAG_VALID; // Neither visible nor casting a shadow.
+    CHECK_FALSE(s.check(r,h).ok());
 }
 
 TEST_CASE("RT checker reports valid edge ties without accepting farther primary or AO hits") {
     Scene s;
     s.materials[0].alphaCutoff = 0;
-    s.refresh();
     auto r = ray();
     auto h = s.expected(r,true);
     h.primitive = 1;
@@ -231,10 +254,10 @@ TEST_CASE("RT checker reports valid edge ties without accepting farther primary 
 }
 
 TEST_CASE("RT checker without configured geometry cannot report a pass") {
-    RtChecker checker;
+    RtReference reference;
     const auto r = ray();
     const GPURtHit miss{-1,0,0,~0u,~0u,0,0,0};
-    const auto result = checker.check(std::span(&r,1),std::span(&miss,1),{},{},{});
+    const auto result = rtCheck(reference, std::span(&r,1),std::span(&miss,1),{},{},{});
     CHECK_FALSE(result.ok());
     CHECK(result.checked == 0);
     CHECK(result.failures == 1);
@@ -253,7 +276,7 @@ TEST_CASE("RT checker skips only the exact inactive secondary sentinel") {
     CHECK_FALSE(allSkipped.ok());
     const std::array rays{sentinel,ray(0.5f)};
     const std::array hits{skipped,s.expected(rays[1],true)};
-    const auto mixed = s.checker.check(rays,hits,s.instances,s.materials,s.textures);
+    const auto mixed = rtCheck(s.reference, rays,hits,s.instances,s.materials,s.textures);
     CHECK(mixed.ok());
     CHECK(mixed.checked == 1);
     CHECK(mixed.skipped == 1);

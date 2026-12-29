@@ -25,7 +25,7 @@ described in section 6 of Apache 2.0.
 ## Third-party material
 
 Fetched dependencies listed in [Dependencies.cmake](../cmake/Dependencies.cmake),
-third-party material in [legacy/vulkan/third_party](../legacy/vulkan/third_party),
-and optional [scene assets](../assets/README.md) retain their own terms and
+third-party material in earlier revisions (`legacy/vulkan/third_party` up to
+`635f0134`), and optional [scene assets](../assets/README.md) retain their own terms and
 notices. The Sponza fixture is fetched separately. The license grant covers
 only material the Phosphor licensor has the right to license.

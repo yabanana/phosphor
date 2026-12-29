@@ -20,14 +20,13 @@ constexpr u32 kH = 360;
 
 bool contains(const std::string& s, const std::string& what) { return s.find(what) != std::string::npos; }
 
-bool anyFinding(const std::vector<LintFinding>& f, bool error, const std::string& what) {
-    return std::any_of(f.begin(), f.end(),
-                       [&](const LintFinding& x) { return x.error == error && contains(x.message, what); });
+bool isError(const std::string& finding) { return finding.starts_with("error: "); }
+
+bool anyFinding(const std::vector<std::string>& f, bool error, const std::string& what) {
+    return std::ranges::any_of(f, [&](const std::string& x) { return isError(x) == error && contains(x, what); });
 }
 
-size_t errorCount(const std::vector<LintFinding>& f) {
-    return size_t(std::count_if(f.begin(), f.end(), [](const LintFinding& x) { return x.error; }));
-}
+size_t errorCount(const std::vector<std::string>& f) { return size_t(std::ranges::count_if(f, isError)); }
 
 // gbuffer (albedo + depth) -> light (drawable, reads albedo per pixel), one
 // render group: albedo and depth are memoryless.  With `sampleAlbedo` a
@@ -117,7 +116,7 @@ TEST_CASE("lint: a stored transient explains why it is not memoryless") {
     const auto findings = lintGraph(d.graph, c);
     CHECK(errorCount(findings) == 0);
     REQUIRE(anyFinding(findings, false, "transient 'albedo'"));
-    CHECK(anyFinding(findings, false, "read later as sampled/shader read by pass 'blur'"));
+    CHECK(anyFinding(findings, false, "read later as ShaderRead by pass 'blur'"));
     CHECK_FALSE(anyFinding(findings, false, "transient 'depth'"));
 }
 
@@ -131,7 +130,7 @@ TEST_CASE("lint: a compute pass between two raster passes splits the group and i
     REQUIRE(anyFinding(findings, false, "transient 'depth'"));
     CHECK(anyFinding(findings, false, "spans render groups 0/1 because pass 'hist' sits between them"));
     CHECK(anyFinding(findings, false, "loaded in group 1 (read-only attachment use)"));
-    CHECK(anyFinding(findings, false, "stored by group 0 because read later as sampled/shader read by pass 'hist'"));
+    CHECK(anyFinding(findings, false, "stored by group 0 because read later as ShaderRead by pass 'hist'"));
 }
 
 TEST_CASE("lint: a read-only attachment stored again is a conservative note, not an error") {
@@ -170,10 +169,7 @@ TEST_CASE("lint: an unjustified Store is an error (hand-built wrong plan)") {
     const auto findings = lintGraph(d.graph, c);
     CHECK(anyFinding(findings, true, "stores 'albedo'"));
     CHECK(anyFinding(findings, true, "no later pass reads that version"));
-    // Real plans never trigger it: LintMode::Error compiles.
-    CompileOptions o;
-    o.lint = LintMode::Error;
-    CHECK(compile(d.graph, o).ok);
+    CHECK(errorCount(lintGraph(d.graph, compile(d.graph))) == 0); // the planned stores never trigger it
 }
 
 TEST_CASE("lint: a missing Store and a memoryless attachment that loads are errors") {
@@ -189,7 +185,7 @@ TEST_CASE("lint: a missing Store and a memoryless attachment that loads are erro
     CompiledGraph c2 = compile(e.graph);
     REQUIRE(c2.ok);
     for (AttachmentPlan& a : c2.renderGroups[0].attachments) {
-        if (a.resource == e.depth.resource) a.load = LoadAction::Load;
+        if (a.resource == e.depth.resource) a.load = LoadIntent::Preserve;
     }
     CHECK(anyFinding(lintGraph(e.graph, c2), true, "'depth' is memoryless but"));
 }
@@ -207,18 +203,14 @@ TEST_CASE("lint: the four scenarios have no error and every note names its reaso
         REQUIRE(c.ok);
         const auto findings = lintGraph(g, c);
         CHECK(errorCount(findings) == 0);
-        for (const LintFinding& f : findings) {
-            CAPTURE(f.message);
-            CHECK_FALSE(f.message.empty());
-            CHECK(f.resource != ~0u);
-            if (contains(f.message, "is not memoryless")) {
-                CHECK((contains(f.message, "loaded") || contains(f.message, "stored") ||
-                       contains(f.message, "spans") || contains(f.message, "also used")));
+        for (const std::string& f : findings) {
+            CAPTURE(f);
+            CHECK_FALSE(f.empty());
+            if (contains(f, "is not memoryless")) {
+                CHECK((contains(f, "loaded") || contains(f, "stored") ||
+                       contains(f, "spans") || contains(f, "also used")));
             }
         }
-        CompileOptions o;
-        o.lint = LintMode::Error;
-        CHECK(compile(g, o).ok);
     }
 }
 
@@ -226,62 +218,36 @@ TEST_CASE("lint: the four scenarios have no error and every note names its reaso
 // OPT-1.5 budget
 // ---------------------------------------------------------------------------
 
-TEST_CASE("budget: tiers flag which bandwidth is measured") {
-    const auto& tiers = bandwidthTiers();
-    REQUIRE(tiers.size() == 4);
-    int measured = 0;
-    for (const BandwidthTier& t : tiers) {
-        if (t.measured) {
-            ++measured;
-            CHECK(t.name == "T2 M5 Max");
-            CHECK(t.gbPerSecond == doctest::Approx(569.0));
-        } else {
-            CHECK(contains(t.source, "external"));
-        }
-    }
-    CHECK(measured == 1);
+TEST_CASE("budget: a frame is set against what each memory moves at 60 fps, and only one memory was measured") {
+    GraphBudget frame;
+    // 120 GB/s: too much for the M3 base alone.
+    frame.traffic.total = {.readBytes = 1'500'000'000, .writeBytes = 500'000'000};
+    const std::vector<std::string> lines = budgetSummaryLines(RenderGraph{}, frame);
+    REQUIRE(lines.size() == 5);
+    CHECK(contains(lines[0], "1430.51 MiB read + 476.84 MiB write = 1907.35 MiB"));
+    const std::string external = " GB/s [NOT measured, external]: budget ";
+    const std::string rest     = " MiB/frame at 60 fps, frame 1907.35 MiB = ";
+    CHECK(lines[1] == "T0 M5 base 153.6" + external + "2441.41" + rest + "78.12%");
+    CHECK(lines[2] == "T1 M5 Pro 307.0" + external + "4879.63" + rest + "39.09%");
+    CHECK(lines[3] == "T2 M5 Max 569.0 GB/s [measured]: budget 9044.01" + rest + "21.09%");
+    CHECK(lines[4] == "M3 base 100.0" + external + "1589.46" + rest + "120.00% OVER BUDGET");
 }
 
-TEST_CASE("budget: arithmetic of budget per frame, fraction and share") {
-    const BandwidthTier t2{"T2 M5 Max", 569.0, true, "measured, B-08"};
-    const TierBudget b = makeTierBudget(t2, 100'000'000, 60.0, 1.0);
-    CHECK(b.budgetBytes == doctest::Approx(569e9 / 60.0));
-    CHECK(b.share == doctest::Approx(1e8 / (569e9 / 60.0)));
-    CHECK_FALSE(b.over);
-    CHECK(contains(b.line, "[measured]"));
-
-    const TierBudget half = makeTierBudget(t2, 100'000'000, 60.0, 0.5);
-    CHECK(half.budgetBytes == doctest::Approx(569e9 / 60.0 / 2));
-    CHECK(half.share == doctest::Approx(b.share * 2));
-
-    const BandwidthTier m3{"M3 base", 100.0, false, "external: Apple specifications"};
-    const TierBudget over = makeTierBudget(m3, 2'000'000'000, 60.0, 1.0); // 2 GB/frame at 60 fps = 120 GB/s
-    CHECK(over.over);
-    CHECK(over.share == doctest::Approx(1.2));
-    CHECK(contains(over.line, "NOT measured, external"));
-    CHECK(contains(over.line, "OVER BUDGET"));
-}
-
-TEST_CASE("budget: per-pass bytes add up to the graph estimate and to the tiers") {
+TEST_CASE("budget: per-pass and per-resource bytes add up to the graph estimate") {
     Deferred d(true);
     const CompiledGraph c = compile(d.graph);
     REQUIRE(c.ok);
     const GraphBudget b = analyzeBudget(d.graph, c);
-    const BandwidthReport r = estimateBandwidth(d.graph, c);
-    CHECK(b.totalBytes() == r.totalBytes());
-    u64 sum = 0;
-    for (const PassBytes& p : b.passes) sum += p.total();
-    CHECK(sum == b.totalBytes());
-    CHECK(b.passes.size() == c.order.size());
+    u64 passes = 0, resources = 0;
+    for (const Traffic& t : b.traffic.passes) passes += t.total();
+    for (const Traffic& t : b.traffic.resources) resources += t.total();
+    CHECK(passes == b.traffic.total.total());
+    CHECK(resources == b.traffic.total.total());
     // drawable written once; albedo stored by the group and read by blur.
     const u64 drawable = u64(kW) * kH * 4;
     const u64 albedo   = u64(kW) * kH * 4;
-    CHECK(b.totalWriteBytes == drawable + albedo);
-    CHECK(b.totalReadBytes == albedo);
-    REQUIRE(b.tiers.size() == 4);
-    for (const TierBudget& t : b.tiers) {
-        CHECK(t.share == doctest::Approx(double(b.totalBytes()) / (t.tier.gbPerSecond * 1e9 / 60.0)));
-    }
+    CHECK(b.traffic.total.writeBytes == drawable + albedo);
+    CHECK(b.traffic.total.readBytes == albedo);
 }
 
 // ---------------------------------------------------------------------------
@@ -313,35 +279,75 @@ TEST_CASE("slc: working sets above the estimate and adjacent reuse candidates") 
                   b.setSideEffect();
               },
               nullptr);
+    // A render pass works tile by tile: what it moves is not its working set.
+    const TextureRef target = g.importTexture("target", {Format::RGBA8Unorm, 8192, 4096}, ImportOutput);
+    g.addPass("draw", PassType::Raster, [&](PassBuilder& b) { b.writeColor(target, 0, LoadIntent::Clear); }, nullptr);
     const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
     const GraphBudget b = analyzeBudget(g, c);
-    REQUIRE(b.workingSets.size() == 3);
-    CHECK(b.workingSets[0].total() == 65 * kMiB);
-    CHECK_FALSE(b.workingSets[0].aboveSlc);
-    CHECK(b.workingSets[1].total() == 81 * kMiB);
-    CHECK(b.workingSets[1].aboveSlc);
-    CHECK(b.workingSets[2].total() == 80 * kMiB);
-    CHECK(b.workingSets[2].aboveSlc);
+    CHECK(b.traffic.passes[0].total() == 65 * kMiB);
+    CHECK(b.traffic.passes[1].total() == 81 * kMiB);
+    CHECK(b.traffic.passes[2].total() == 80 * kMiB);
+    CHECK(b.traffic.passes[3].total() == 128 * kMiB);
+    CHECK(b.aboveSlc == std::vector<u32>{1, 2});
     // reduce -> shade through the 1 MiB buffer fits; shade -> sink through 80 MiB does not.
     REQUIRE(b.reuse.size() == 1);
     CHECK(g.passes()[b.reuse[0].producer].name == "reduce");
     CHECK(g.passes()[b.reuse[0].consumer].name == "shade");
     CHECK(g.resources()[b.reuse[0].resource].name == "mid");
-    CHECK(b.reuse[0].consumerFits == false); // shade moves 81 MiB
-    // A smaller SLC drops the candidate; a bigger one flags nothing.
-    BudgetOptions tiny;
-    tiny.slcBytes = kMiB / 2;
-    CHECK(analyzeBudget(g, c, tiny).reuse.empty());
-    BudgetOptions huge;
-    huge.slcBytes = 1024 * kMiB;
-    const GraphBudget h = analyzeBudget(g, c, huge);
-    CHECK(h.reuse.size() == 2);
-    for (const WorkingSet& w : h.workingSets) CHECK_FALSE(w.aboveSlc);
+    CHECK(contains(budgetSummaryLines(g, b).back(), "consumer working set does NOT fit")); // shade moves 81 MiB
     // The printed lines say the SLC size is an estimate.
     bool saw = false;
     for (const std::string& l : budgetSummaryLines(g, b)) saw = saw || (contains(l, "SLC") && contains(l, "ESTIMATE"));
     CHECK(saw);
+}
+
+TEST_CASE("slc: a producer and a consumer on two queues are not a reuse candidate") {
+    for (const Queue consumer : {Queue::Graphics, Queue::AsyncCompute}) {
+        CAPTURE(int(consumer));
+        RenderGraph g;
+        BufferRef mid;
+        g.addPass("produce", PassType::Compute,
+                  [&](PassBuilder& b) {
+                      mid = b.createBuffer("mid", {1024});
+                      mid = b.write(mid, Usage::ShaderWrite, StageDispatch);
+                  },
+                  nullptr);
+        g.addPass("consume", PassType::Compute, consumer,
+                  [&](PassBuilder& b) {
+                      b.read(mid, Usage::ShaderRead, StageDispatch);
+                      b.setSideEffect();
+                  },
+                  nullptr);
+        const CompiledGraph c = compile(g);
+        REQUIRE(c.ok);
+        CHECK(analyzeBudget(g, c).reuse.size() == (consumer == Queue::Graphics ? 1u : 0u));
+    }
+}
+
+TEST_CASE("slc: only the writer of the version that is read is a reuse candidate") {
+    RenderGraph g;
+    TextureRef target;
+    g.addPass("base", PassType::Raster,
+              [&](PassBuilder& b) {
+                  target = b.createTexture("target", {Format::RGBA8Unorm, kW, kH});
+                  target = b.writeColor(target, 0, LoadIntent::Clear);
+              },
+              nullptr);
+    g.addPass("over", PassType::Raster,
+              [&](PassBuilder& b) { target = b.writeColor(target, 0, LoadIntent::Preserve); }, nullptr);
+    g.addPass("sample", PassType::Compute,
+              [&](PassBuilder& b) {
+                  b.read(target, Usage::ShaderRead, StageDispatch);
+                  b.setSideEffect();
+              },
+              nullptr);
+    const CompiledGraph c = compile(g);
+    REQUIRE(c.ok);
+    REQUIRE(c.renderGroups.size() == 1); // both writers end at the same position
+    const GraphBudget b = analyzeBudget(g, c);
+    CHECK(b.reuse.size() == 1);
+    for (const ReuseCandidate& r : b.reuse) CHECK(g.passes()[r.producer].name == "over");
 }
 
 TEST_CASE("slc: render passes fused in one group are not reuse candidates") {
@@ -355,7 +361,7 @@ TEST_CASE("slc: render passes fused in one group are not reuse candidates") {
     CHECK(d.graph.passes()[b.reuse[0].producer].name == "gbuffer");
     CHECK(d.graph.passes()[b.reuse[0].consumer].name == "blur");
     CHECK(d.graph.resources()[b.reuse[0].resource].name == "albedo");
-    CHECK(b.workingSets.size() == 1);
+    CHECK(contains(budgetSummaryLines(d.graph, b).back(), "consumer working set fits")); // blur moves the albedo alone
 }
 
 TEST_CASE("dump: lint findings, bytes per pass and budget lines reach the graph") {
@@ -368,9 +374,6 @@ TEST_CASE("dump: lint findings, bytes per pass and budget lines reach the graph"
     CHECK(contains(dot, "SLC reuse candidate: 'gbuffer' -> 'blur' via 'albedo'"));
     CHECK(contains(dot, "[NOT measured, external]"));
     CHECK(contains(dot, "DRAM R 0.000 / W 1.758 MiB")); // light: drawable + albedo stores (640x360x4 each)
-    BudgetOptions o;
-    o.fps = 120.0;
-    CHECK(contains(dumpGraphviz(d.graph, c, o), "at 120 fps"));
 }
 
 TEST_CASE("budget: the four scenarios at 1 view, 60 fps") {
@@ -385,8 +388,7 @@ TEST_CASE("budget: the four scenarios at 1 view, 60 fps") {
         const CompiledGraph c = compile(g);
         REQUIRE(c.ok);
         const GraphBudget b = analyzeBudget(g, c);
-        CHECK(b.totalBytes() > 0);
-        CHECK(b.totalBytes() == estimateBandwidth(g, c).totalBytes());
-        for (const TierBudget& t : b.tiers) CHECK_FALSE(t.over); // a 1-view scenario fits every tier
+        CHECK(b.traffic.total.total() > 0);
+        for (const std::string& line : budgetSummaryLines(g, b)) CHECK_FALSE(contains(line, "OVER BUDGET"));
     }
 }

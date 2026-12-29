@@ -31,21 +31,6 @@ inline HitOut missHit() {
 }
 
 template <typename R>
-inline HitOut toHitBlas(R r) {
-    if (r.type != intersection_type::triangle) return missHit();
-    HitOut h;
-    h.t = r.distance;
-    h.instance = 0u;
-    h.primitive = r.primitive_id;
-    h.geometry = r.geometry_id;
-    h.u = r.triangle_barycentric_coord.x;
-    h.v = r.triangle_barycentric_coord.y;
-    h.front = r.triangle_front_facing ? 1u : 0u;
-    h.extra = 0u;
-    return h;
-}
-
-template <typename R>
 inline HitOut toHit(R r) {
     if (r.type != intersection_type::triangle) return missHit();
     HitOut h;

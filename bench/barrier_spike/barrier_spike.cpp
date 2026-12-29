@@ -24,8 +24,11 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -137,6 +140,26 @@ fragment half4 f_read_tex_uint(float4 pos [[position]], texture2d<uint, access::
     out[pixelIndex(pos, p)] = t.read(uint2(pos.xy)).x;
     return half4(0.0h);
 }
+
+// ---- object + mesh: each object threadgroup copies 256 elements, its mesh threadgroup the next 256 ----
+struct Payload { uint first; };
+[[object]] void o_copy(device const uint* src [[buffer(0)]], device uint* out [[buffer(1)]],
+                       uint g [[threadgroup_position_in_grid]], uint t [[thread_position_in_threadgroup]],
+                       object_data Payload& payload [[payload]], mesh_grid_properties grid) {
+    const uint i = g * 512u + t;
+    out[i] = src[i];
+    if (t == 0u) {
+        payload.first = g * 512u + 256u;
+        grid.set_threadgroups_per_grid(uint3(1));
+    }
+}
+[[mesh]] void m_copy(device const uint* src [[buffer(0)]], device uint* out [[buffer(1)]],
+                     const object_data Payload& payload [[payload]], uint t [[thread_position_in_threadgroup]],
+                     mesh<VOut, void, 3, 1, topology::triangle> prim) {
+    const uint i = payload.first + t;
+    out[i] = src[i];
+    if (t == 0u) prim.set_primitive_count(0);
+}
 )MSL";
 
 struct Params { u32 n, salt, iters, zero, width, rev, pad0, pad1; };
@@ -145,7 +168,7 @@ constexpr size_t kParamStride = 256;
 u32 val(u32 i, u32 salt) { return 0x800000u | (((i * 2654435761u) ^ (salt * 40503u)) & 0x7FFFFFu); }
 
 // ---------------------------------------------------------------------------
-// Variant parsing: none | <q|p|e>_<after>_<before>[_<alias|both>]
+// Variant parsing: none | <q|p|e>_<after>_<before>[_<none|alias|both|split>]
 // q = barrierAfterQueueStages at the start of the consumer encoder
 // p = barrierAfterStages at the end of the producer encoder
 // e = barrierAfterEncoderStages inside one encoder
@@ -154,7 +177,7 @@ struct Barrier {
     char kind = 'n';
     MTL::Stages after  = 0;
     MTL::Stages before = 0;
-    MTL4::VisibilityOptions vis = MTL4::VisibilityOptionDevice;
+    std::vector<MTL4::VisibilityOptions> visibilities{MTL4::VisibilityOptionDevice};  // one barrier for each
 };
 
 std::vector<std::string> split(const std::string& s, char sep) {
@@ -194,9 +217,10 @@ Barrier parseBarrier(const std::string& variant) {
     b.after  = parseStages(t[1]);
     b.before = parseStages(t[2]);
     if (t.size() > 3) {
-        if (t[3] == "alias") b.vis = MTL4::VisibilityOptionResourceAlias;
-        else if (t[3] == "both") b.vis = MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias;
-        else if (t[3] == "none") b.vis = MTL4::VisibilityOptionNone;
+        if (t[3] == "alias") b.visibilities = {MTL4::VisibilityOptionResourceAlias};
+        else if (t[3] == "both") b.visibilities = {MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias};
+        else if (t[3] == "none") b.visibilities = {MTL4::VisibilityOptionNone};
+        else if (t[3] == "split") b.visibilities = {MTL4::VisibilityOptionDevice, MTL4::VisibilityOptionResourceAlias};
         else die("bad visibility '" + t[3] + "'");
     }
     return b;
@@ -204,19 +228,22 @@ Barrier parseBarrier(const std::string& variant) {
 
 // Consumer-side (start of the consumer encoder).
 void barrierBefore(MTL4::CommandEncoder* enc, const Barrier& b) {
-    if (b.kind == 'q') enc->barrierAfterQueueStages(b.after, b.before, b.vis);
+    if (b.kind != 'q') return;
+    for (const auto visibility : b.visibilities) enc->barrierAfterQueueStages(b.after, b.before, visibility);
 }
 // Producer-side (end of the producer encoder).
 void barrierAtEnd(MTL4::CommandEncoder* enc, const Barrier& b) {
-    if (b.kind == 'p') enc->barrierAfterStages(b.after, b.before, b.vis);
+    if (b.kind != 'p') return;
+    for (const auto visibility : b.visibilities) enc->barrierAfterStages(b.after, b.before, visibility);
 }
 // Inside one encoder, between two commands.
 void barrierBetween(MTL4::CommandEncoder* enc, const Barrier& b) {
-    if (b.kind == 'e') enc->barrierAfterEncoderStages(b.after, b.before, b.vis);
+    if (b.kind != 'e') return;
+    for (const auto visibility : b.visibilities) enc->barrierAfterEncoderStages(b.after, b.before, visibility);
 }
 
 // ---------------------------------------------------------------------------
-// Rig: device, queue, compiler, pipelines, one command buffer per run.
+// Rig: device, queue, compiler, pipelines, one command buffer (re-encoded after each commit).
 // ---------------------------------------------------------------------------
 struct Rig {
     MTL::Device* dev          = nullptr;
@@ -231,7 +258,11 @@ struct Rig {
     std::vector<NS::Object*> temps;                    // released after the run
     std::map<std::string, NS::Object*> pipelines;
     u64 eventValue = 0;
+    std::mutex feedbackMutex;                          // guards gpuError, gpuStart and gpuEnd
     std::string gpuError;
+    double gpuStart = 0.0, gpuEnd = 0.0;               // first start and last end since the last run
+    std::atomic<u32> feedbacks{0};
+    u32 commits = 0;
 
     Rig() {
         dev = MTL::CreateSystemDefaultDevice();
@@ -276,6 +307,16 @@ struct Rig {
         allocs.push_back(t);
         temps.push_back(t);
         return t;
+    }
+    MTL4::CounterHeap* timestamps(u32 count) {
+        MTL4::CounterHeapDescriptor* d = MTL4::CounterHeapDescriptor::alloc()->init();
+        d->setType(MTL4::CounterHeapTypeTimestamp);
+        d->setCount(count);
+        MTL4::CounterHeap* h = dev->newCounterHeap(d, nullptr);
+        d->release();
+        if (!h) die("newCounterHeap failed");
+        temps.push_back(h);
+        return h;
     }
     MTL::Heap* placementHeap(u64 size) {
         MTL::HeapDescriptor* d = MTL::HeapDescriptor::alloc()->init();
@@ -332,6 +373,32 @@ struct Rig {
         pipelines[key] = p;
         return p;
     }
+    // o_copy + m_copy: 256 threads each, one mesh threadgroup per object threadgroup.
+    MTL::RenderPipelineState* meshCopy() {
+        auto it = pipelines.find("mesh");
+        if (it != pipelines.end()) return static_cast<MTL::RenderPipelineState*>(it->second);
+        MTL4::LibraryFunctionDescriptor* o = fn("o_copy");
+        MTL4::LibraryFunctionDescriptor* m = fn("m_copy");
+        MTL4::LibraryFunctionDescriptor* f = fn("f_dummy");
+        MTL4::MeshRenderPipelineDescriptor* d = MTL4::MeshRenderPipelineDescriptor::alloc()->init();
+        d->setObjectFunctionDescriptor(o);
+        d->setMeshFunctionDescriptor(m);
+        d->setFragmentFunctionDescriptor(f);
+        d->setMaxTotalThreadsPerObjectThreadgroup(256);
+        d->setMaxTotalThreadsPerMeshThreadgroup(256);
+        d->setPayloadMemoryLength(sizeof(u32));
+        d->setMaxTotalThreadgroupsPerMeshGrid(1);
+        d->colorAttachments()->object(0)->setPixelFormat(MTL::PixelFormatR8Unorm);
+        NS::Error* err = nullptr;
+        MTL::RenderPipelineState* p = compiler->newRenderPipelineState(d, nullptr, &err);
+        d->release();
+        f->release();
+        m->release();
+        o->release();
+        if (!p) die(std::string("mesh pipeline: ") + (err ? err->localizedDescription()->utf8String() : "?"));
+        pipelines["mesh"] = p;
+        return p;
+    }
     MTL::DepthStencilState* depthAlways() {
         MTL::DepthStencilDescriptor* d = MTL::DepthStencilDescriptor::alloc()->init();
         d->setDepthCompareFunction(MTL::CompareFunctionAlways);
@@ -384,40 +451,56 @@ struct Rig {
         return enc;
     }
 
-    // Commits, waits, returns GPU milliseconds (0 when feedback is missing).
-    double run() {
+    // Commits the command buffer without waiting.  Every resource of the run must
+    // exist by the first commit, which builds the residency set.
+    void commit() {
         cb->endCommandBuffer();
-        MTL::ResidencySetDescriptor* rd = MTL::ResidencySetDescriptor::alloc()->init();
-        rd->setInitialCapacity(allocs.size() + 8);
-        NS::Error* err = nullptr;
-        rs = dev->newResidencySet(rd, &err);
-        rd->release();
-        if (!rs) die("newResidencySet failed");
-        for (const MTL::Allocation* a : allocs) rs->addAllocation(a);
-        rs->commit();
-        queue->addResidencySet(rs);
+        if (!rs) {
+            MTL::ResidencySetDescriptor* rd = MTL::ResidencySetDescriptor::alloc()->init();
+            rd->setInitialCapacity(allocs.size() + 8);
+            NS::Error* err = nullptr;
+            rs = dev->newResidencySet(rd, &err);
+            rd->release();
+            if (!rs) die("newResidencySet failed");
+            for (const MTL::Allocation* a : allocs) rs->addAllocation(a);
+            rs->commit();
+            queue->addResidencySet(rs);
+        }
 
-        std::atomic<bool> got{false};
-        std::atomic<double> gpuMs{0.0};
-        std::string error;
         MTL4::CommitOptions* opts = MTL4::CommitOptions::alloc()->init();   // fresh per commit (see MetalContext)
-        opts->addFeedbackHandler([&](MTL4::CommitFeedback* fb) {
-            if (fb->error()) error = fb->error()->localizedDescription()->utf8String();
-            gpuMs = (fb->GPUEndTime() - fb->GPUStartTime()) * 1000.0;
-            got = true;
+        opts->addFeedbackHandler([this](MTL4::CommitFeedback* fb) {
+            std::lock_guard lock(feedbackMutex);
+            if (fb->error()) gpuError = fb->error()->localizedDescription()->utf8String();
+            // Commits overlap on the GPU: adding their durations would count that time twice.
+            gpuStart = gpuEnd == 0.0 ? fb->GPUStartTime() : std::min(gpuStart, fb->GPUStartTime());
+            gpuEnd   = std::max(gpuEnd, fb->GPUEndTime());
+            ++feedbacks;
         });
         const MTL4::CommandBuffer* bufs[] = {cb};
         queue->commit(bufs, 1, opts);
         opts->release();
+        ++commits;
+    }
+    // commit(), then keeps encoding into the next command buffer.
+    void commitAndContinue() {
+        commit();
+        cb->beginCommandBuffer(allocator);
+    }
+
+    // Commits, waits, returns the GPU milliseconds spanned by the commits since
+    // the last run (0 when feedback is missing).
+    double run() {
+        commit();
         queue->signalEvent(event, ++eventValue);
         if (!event->waitUntilSignaledValue(eventValue, 60000)) die("GPU timeout");
-        for (int i = 0; i < 2000 && !got; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        gpuError = error;
+        for (int i = 0; i < 2000 && feedbacks < commits; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
         queue->removeResidencySet(rs);
         rs->release();
         rs = nullptr;
-        return gpuMs;
+        std::lock_guard lock(feedbackMutex);
+        return (std::exchange(gpuEnd, 0.0) - std::exchange(gpuStart, 0.0)) * 1000.0;
     }
 
     void endRun() {
@@ -479,8 +562,8 @@ const MTL::Size kGroup2D = MTL::Size::Make(16, 16, 1);
 constexpr MTL::RenderStages kVF = MTL::RenderStageVertex | MTL::RenderStageFragment;
 
 // ---------------------------------------------------------------------------
-// Cases.  Each encodes g_cfg.reps independent repetitions in one command
-// buffer, runs it and checks every repetition on the CPU.
+// Cases.  Each runs g_cfg.reps independent repetitions and checks every one on
+// the CPU.  All but frame_* encode them in one command buffer.
 // ---------------------------------------------------------------------------
 
 // 1 + 2: compute writes a buffer, a render pass reads it in vertex (1) or fragment (2).
@@ -810,6 +893,188 @@ Result caseAlias(Rig& r, const Barrier& b) {
     return res;
 }
 
+// 9: the frame boundary.  Commit 1 holds the slow compute producer.  Commit 2
+// opens with a carrier encoder (compute and render in turn) that holds the only
+// barrier over unrelated work.  The consumer has no barrier of its own: it is
+// the next encoder of commit 2 or, with consumerInNextCommit, of commit 3.
+enum class Consumer { Compute, Vertex, Fragment, Mesh };
+
+Result caseFrame(Rig& r, const Barrier& b, Consumer consumer, bool consumerInNextCommit) {
+    Result res;
+    const u32 reps = g_cfg.reps;
+    ParamBlock pb = makeParams(r, reps);
+    MTL::ComputePipelineState* fill = r.compute("k_fill");
+    MTL::ComputePipelineState* copy = r.compute("k_copy");
+    MTL::ComputePipelineState* inc = r.compute("k_inc");
+    MTL::RenderPipelineState* trivial = r.render("v_fullscreen", "f_dummy", MTL::PixelFormatR8Unorm);
+    MTL::RenderPipelineState* pso = nullptr;
+    if (consumer == Consumer::Vertex) pso = r.render("v_pts_read", "f_dummy", MTL::PixelFormatR8Unorm);
+    if (consumer == Consumer::Fragment) pso = r.render("v_fullscreen", "f_read", MTL::PixelFormatR8Unorm);
+    if (consumer == Consumer::Mesh) pso = r.meshCopy();
+    for (u32 k = 0; k < reps; ++k) {
+        MTL::Buffer* src = r.priv(kN * 4);
+        MTL::Buffer* out = r.shared(kN * 4);
+        MTL::Buffer* other = r.shared(1024 * 4);
+        MTL::Texture* dummy = r.texture(MTL::PixelFormatR8Unorm, kDim, MTL::TextureUsageRenderTarget);
+        const u64 prm = pb.add(k + 1, g_cfg.iters, kDim, 0);
+        r.begin();
+
+        MTL4::ArgumentTable* t1 = r.table(2, 0);
+        t1->setAddress(src->gpuAddress(), 0);
+        t1->setAddress(prm, 1);
+        MTL4::ComputeCommandEncoder* ce = r.computeEncoder();
+        ce->setComputePipelineState(fill);
+        ce->setArgumentTable(t1);
+        ce->dispatchThreads(MTL::Size::Make(kN, 1, 1), kGroup1D);
+        ce->endEncoding();
+        r.commitAndContinue();
+
+        if (k % 2 == 0) {
+            MTL4::ArgumentTable* t = r.table(1, 0);
+            t->setAddress(other->gpuAddress(), 0);
+            MTL4::ComputeCommandEncoder* carrier = r.computeEncoder();
+            barrierBefore(carrier, b);
+            carrier->setComputePipelineState(inc);
+            carrier->setArgumentTable(t);
+            carrier->dispatchThreads(MTL::Size::Make(1024, 1, 1), kGroup1D);
+            carrier->endEncoding();
+        } else {
+            MTL4::RenderCommandEncoder* carrier = r.renderEncoder(dummy, nullptr, false, false);
+            barrierBefore(carrier, b);
+            carrier->setRenderPipelineState(trivial);
+            carrier->drawPrimitives(MTL::PrimitiveTypeTriangle, 0, 3);
+            carrier->endEncoding();
+        }
+        if (consumerInNextCommit) r.commitAndContinue();
+
+        // k_copy, v_pts_read and f_read take (src, out, params); o_copy/m_copy take (src, out).
+        MTL4::ArgumentTable* t2 = r.table(3, 0);
+        t2->setAddress(src->gpuAddress(), 0);
+        t2->setAddress(out->gpuAddress(), 1);
+        t2->setAddress(prm, 2);
+        if (consumer == Consumer::Compute) {
+            MTL4::ComputeCommandEncoder* use = r.computeEncoder();
+            use->setComputePipelineState(copy);
+            use->setArgumentTable(t2);
+            use->dispatchThreads(MTL::Size::Make(kN, 1, 1), kGroup1D);
+            use->endEncoding();
+        } else {
+            MTL4::RenderCommandEncoder* use = r.renderEncoder(dummy, nullptr, false, false);
+            use->setRenderPipelineState(pso);
+            use->setArgumentTable(t2, kVF | MTL::RenderStageObject | MTL::RenderStageMesh);
+            if (consumer == Consumer::Vertex) use->drawPrimitives(MTL::PrimitiveTypePoint, 0, kN);
+            else if (consumer == Consumer::Fragment) use->drawPrimitives(MTL::PrimitiveTypeTriangle, 0, 3);
+            else use->drawMeshThreadgroups(MTL::Size::Make(kN / 512, 1, 1), kGroup1D, kGroup1D);
+            use->endEncoding();
+        }
+        res.gpuMs += r.run();
+        checkBuffer(res, out, k + 1);
+    }
+    return res;
+}
+
+// 10: two commits.  The first draws a slow triangle and then, in a compute encoder that waits for it, does a dispatch
+// or a copy; the second does a dispatch.
+//   read_after_write: the first work fills `buf`, the second reads it.
+//   write_after_read: the first work reads `buf`, the second overwrites it; the first must still see the old values.
+struct CommitCase {
+    enum class Place {
+        Opens,   // the barrier opens the encoder of the second work
+        Middle,  // it follows unrelated work (and its timestamp) in that encoder
+        Carried, // it opens an encoder of unrelated work before that one
+    };
+    using Stamp = std::optional<MTL4::TimestampGranularity>;
+    bool  firstCopies = false;
+    bool  writeAfterRead = false;
+    Place place = Place::Opens;
+    Stamp first;   // at the end of the encoder of the first work
+    Stamp barrier; // after each work of the encoder that holds the barrier
+
+    std::string name() const {
+        const auto stamp = [](const Stamp& s, const char* where) {
+            if (!s) return std::string();
+            return std::string(*s == MTL4::TimestampGranularityPrecise ? "_precise_" : "_relaxed_") + where;
+        };
+        return "commits" + stamp(first, "first") + stamp(barrier, "barrier") + (firstCopies ? "_copy" : "_dispatch") +
+               (writeAfterRead ? "_write_after_read" : "_read_after_write") +
+               (place == Place::Middle ? "_middle" : place == Place::Carried ? "_carried" : "");
+    }
+};
+
+Result caseCommits(Rig& r, const Barrier& b, const CommitCase& c) {
+    using Place = CommitCase::Place;
+    Result res;
+    const u32 reps = g_cfg.reps;
+    ParamBlock pb = makeParams(r, reps);
+    MTL4::CounterHeap* stamps = r.timestamps(reps * 3);
+    MTL::RenderPipelineState* slow = r.render("v_fullscreen", "f_write_color", MTL::PixelFormatR32Float);
+    MTL::ComputePipelineState* copy = r.compute("k_copy");
+    MTL::ComputePipelineState* inc = r.compute("k_inc");
+    const auto dispatchCopy = [&](MTL4::ComputeCommandEncoder* enc, MTL::Buffer* from, MTL::Buffer* to, u64 prm) {
+        MTL4::ArgumentTable* t = r.table(3, 0);
+        t->setAddress(from->gpuAddress(), 0);
+        t->setAddress(to->gpuAddress(), 1);
+        t->setAddress(prm, 2);
+        enc->setComputePipelineState(copy);
+        enc->setArgumentTable(t);
+        enc->dispatchThreads(MTL::Size::Make(kN, 1, 1), kGroup1D);
+    };
+    for (u32 k = 0; k < reps; ++k) {
+        const u32 oldSalt = k + 1, newSalt = k + 1001;
+        MTL::Buffer* buf = r.shared(kN * 4);
+        MTL::Buffer* newer = r.shared(kN * 4);
+        MTL::Buffer* out = r.shared(kN * 4);
+        MTL::Buffer* other = r.shared(1024 * 4);
+        for (u32 i = 0; i < kN; ++i) {
+            static_cast<u32*>(buf->contents())[i] = val(i, oldSalt);
+            static_cast<u32*>(newer->contents())[i] = val(i, newSalt);
+        }
+        MTL::Texture* target = r.texture(MTL::PixelFormatR32Float, kDim, MTL::TextureUsageRenderTarget);
+        const u64 prm = pb.add(oldSalt, g_cfg.iters, kDim, 0);
+
+        r.begin();
+        MTL4::ArgumentTable* t = r.table(1, 0);
+        t->setAddress(prm, 0);
+        MTL4::RenderCommandEncoder* re = r.renderEncoder(target, nullptr, true, false);
+        re->setRenderPipelineState(slow);
+        re->setArgumentTable(t, kVF);
+        re->drawPrimitives(MTL::PrimitiveTypeTriangle, 0, 3);
+        re->endEncoding();
+        MTL4::ComputeCommandEncoder* ce = r.computeEncoder();
+        ce->barrierAfterQueueStages(MTL::StageFragment, MTL::StageDispatch | MTL::StageBlit,
+                                    MTL4::VisibilityOptionDevice);
+        MTL::Buffer* from = c.writeAfterRead ? buf : newer;
+        MTL::Buffer* to = c.writeAfterRead ? out : buf;
+        if (c.firstCopies) ce->copyFromBuffer(from, 0, to, 0, kN * 4);
+        else dispatchCopy(ce, from, to, prm);
+        if (c.first) ce->writeTimestamp(*c.first, stamps, k * 3);
+        ce->endEncoding();
+        r.commitAndContinue();
+
+        ce = r.computeEncoder();
+        if (c.place != Place::Middle) barrierBefore(ce, b);
+        if (c.place != Place::Opens) {
+            t = r.table(1, 0);
+            t->setAddress(other->gpuAddress(), 0);
+            ce->setComputePipelineState(inc);
+            ce->setArgumentTable(t);
+            ce->dispatchThreads(MTL::Size::Make(1024, 1, 1), kGroup1D);
+            if (c.barrier) ce->writeTimestamp(*c.barrier, stamps, k * 3 + 1);
+        }
+        if (c.place == Place::Middle) barrierBefore(ce, b);
+        if (c.place == Place::Carried) {
+            ce->endEncoding();
+            ce = r.computeEncoder();
+        }
+        dispatchCopy(ce, c.writeAfterRead ? newer : buf, c.writeAfterRead ? buf : out, prm);
+        if (c.barrier && c.place != Place::Carried) ce->writeTimestamp(*c.barrier, stamps, k * 3 + 2);
+        ce->endEncoding();
+        res.gpuMs += r.run();
+        checkBuffer(res, out, c.writeAfterRead ? oldSalt : newSalt);
+    }
+    return res;
+}
+
 // cost_queue / cost_encoder: a chain of tiny dependent dispatches (buf[i] += 1).
 // Without the barrier, lost updates would show as a wrong count.
 Result caseCostChain(Rig& r, const Barrier& b, bool perEncoder) {
@@ -888,7 +1153,7 @@ Result caseLegality(Rig& r, const std::string& variant) {
 // Registry
 // ---------------------------------------------------------------------------
 struct CaseDef {
-    const char* name;
+    std::string name;
     std::vector<const char*> variants;
     std::function<Result(Rig&, const std::string&)> run;
     bool median;  // timing case: repeat g_cfg.runs times and take the median GPU time
@@ -921,13 +1186,38 @@ std::vector<CaseDef> makeCases() {
                   "e_fragment_tile", "e_vertex_vertex+fragment", "e_vertex_tile"},
                  [](Rig& r, const std::string& v) { return caseIntraRender(r, v); }, false});
     c.push_back({"intra_compute",
-                 {"none", "e_dispatch_dispatch"},
+                 {"none", "e_dispatch_dispatch", "e_dispatch_dispatch_both", "e_dispatch_dispatch_split"},
                  [](Rig& r, const std::string& v) { return caseIntraCompute(r, parseBarrier(v)); }, false});
     c.push_back({"alias",
                  {"none", "q_dispatch_fragment", "q_dispatch_fragment_alias", "q_dispatch_fragment_both",
                   "q_dispatch_vertex", "q_dispatch_vertex_alias", "q_dispatch_vertex_both", "q_dispatch_fragment_none",
                   "q_dispatch_vertex_none"},
                  [](Rig& r, const std::string& v) { return caseAlias(r, parseBarrier(v)); }, false});
+    for (const auto& [name, consumer] : {std::pair{"frame_to_compute", Consumer::Compute},
+                                         std::pair{"frame_to_vertex", Consumer::Vertex},
+                                         std::pair{"frame_to_fragment", Consumer::Fragment},
+                                         std::pair{"frame_to_mesh", Consumer::Mesh}})
+        c.push_back({name,
+                     {"none", "q_all_all_both", "q_all_all_split", "none_commit", "q_all_all_both_commit",
+                      "q_all_all_split_commit"},
+                     [consumer](Rig& r, const std::string& v) {
+                         // parseBarrier ignores the _commit suffix.
+                         return caseFrame(r, parseBarrier(v), consumer, v.ends_with("_commit"));
+                     }, false});
+    using Place = CommitCase::Place;
+    for (const CommitCase& proto : {CommitCase{}, CommitCase{.first = MTL4::TimestampGranularityPrecise},
+                             CommitCase{.barrier = MTL4::TimestampGranularityRelaxed},
+                             CommitCase{.barrier = MTL4::TimestampGranularityPrecise}})
+        for (const bool firstCopies : {false, true})
+            for (const bool writeAfterRead : {false, true})
+                for (const Place place : {Place::Opens, Place::Middle, Place::Carried}) {
+                    const CommitCase commit{firstCopies, writeAfterRead, place, proto.first, proto.barrier};
+                    c.push_back({commit.name(),
+                                 {"none", "q_all_all", "q_all_all_alias", "q_all_all_both", "q_all_all_split"},
+                                 [commit](Rig& r, const std::string& v) {
+                                     return caseCommits(r, parseBarrier(v), commit);
+                                 }, false});
+                }
     c.push_back({"legality",
                  {"render_q_dispatch_vertex", "render_q_dispatch_fragment", "render_q_dispatch_tile",
                   "render_q_dispatch_dispatch", "render_q_dispatch_blit", "render_q_dispatch_object",
@@ -977,7 +1267,7 @@ int main(int argc, char** argv) {
     const std::vector<CaseDef> cases = makeCases();
     if (!pos.empty() && pos[0] == "--list") {
         for (const CaseDef& c : cases)
-            for (const char* v : c.variants) std::printf("%s %s\n", c.name, v);
+            for (const char* v : c.variants) std::printf("%s %s\n", c.name.c_str(), v);
         return 0;
     }
     if (pos.size() != 2) {

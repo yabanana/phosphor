@@ -9,6 +9,7 @@ mode, and a run against a held lock file: subprocesses, no GPU).
 """
 import fcntl
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 import f16_battery as fb  # noqa: E402
+import gpu_lock  # noqa: E402
 
 SYNC = {"sites": 1, "why": "fixture: every launch carries both flags"}
 
@@ -216,7 +218,7 @@ class RealTree(unittest.TestCase):
         self.assertEqual(sorted(rel for rel, entry in fb.SV_SCRIPTS.items() if entry.get("async_when")),
                          ["tools/f16_lag_resets.py", "tools/hot_reload_check.sh"])
         self.assertIn(63, fb.scan_script(REPO, "tools/f16_lag_resets.py").sites)
-        self.assertIn(189, fb.scan_script(REPO, "tools/hot_reload_check.sh").sites)
+        self.assertIn(188, fb.scan_script(REPO, "tools/hot_reload_check.sh").sites)
 
 
 class F13Runner(unittest.TestCase):
@@ -232,9 +234,10 @@ class F13Runner(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def runner(self, *args):
+    def runner(self, *args, **environment):
         return subprocess.run([sys.executable, str(HERE / "f13_f14_check.py"), "--binary", str(self.binary), *args], capture_output=True, text=True,
-                              cwd=REPO, timeout=120)
+                              cwd=REPO, timeout=120,
+                              env={**{k: v for k, v in os.environ.items() if k not in gpu_lock.HELD}, **environment})
 
     def test_shader_validated_cases_carry_both_flags_and_the_api_pair_neither(self):
         result = self.runner("--out", str(self.dir / "freeze"), "--only", "fog-slicing", "--only", "daynight-r1")
@@ -248,7 +251,7 @@ class F13Runner(unittest.TestCase):
         lock = self.dir / "gpu.lock"
         with open(lock, "a+") as handle:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            result = self.runner("--out", str(self.dir / "busy"), "--only", "fog-slicing", "--run", "--gpu-lock", str(lock))
+            result = self.runner("--out", str(self.dir / "busy"), "--only", "fog-slicing", "--run", F16_GPU_LOCK_FILE=str(lock))
         argv = ["python3", "tools/f13_f14_check.py", "--run"]
         self.assertEqual(result.returncode, 1)
         self.assertIn("owns the lock", result.stderr)

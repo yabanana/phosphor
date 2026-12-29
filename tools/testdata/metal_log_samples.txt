@@ -1,0 +1,45 @@
+[INFO] [2026-12-20 15:43:12] /r/src/platform/metal/metal_context.cpp:46: Metal device: Apple M5 Max (Apple9+: yes, Apple10+: yes), tier T2 Max + T3 Neural, working set 107.5 GiB, engine budget 80.6 GiB
+BENCH Torus Demo | 3200x1800 vsync=on ui=off | 1 frames | 2372.5 fps | frame 0.421 ms (p95 0.421 p99 0.421)
+SCENE gpu-driven on | instances 2 slots 128 buckets 2 materials 3 commands 5 | upload 1.3 KiB/frame (p99 1.3) | records 1 | visible 2
+RT 2 BLAS (1616 bytes, 2 compacted) | 10 instances/192 slots | TLAS 4 builds 45 refits | update 0.0000 ms
+RT checks 4 failures 0 | PASS | edge-excluded rays 0 of 2048
+RT check frame 7 | checked 512 ambiguous 0 edge-excluded 0 skipped 0 unsupported 0 | failures 0 opaque-alpha 0 invalid-mesh 0 | PASS
+RT visibility frame 7 | 286918/518400 mismatches (hit/miss 286918 slot 0 depth 0) | max relative distance 0 tolerance 0.0002 | MEASURED
+EXIT 0
+MESHLET path mesh cull two-phase hiz compute cook standard-64v124t | meshlets 2 capacity 1024 | candidates 8
+MESHLETS frame 0 | history valid (generation 2, last reset: scene) | candidates 3205 | ambiguous A 0 B 0 | occluded B 0 | PASS
+GPU-SCENE frame 9 | slots 610 | instances ok (0) | matrices ok (0) | materials ok (0) | list ok | counters ok | ecs ok | PASS
+GRAPH-TRANSIENTS frames=90 checked=90 mismatches=0 heap=791552 unaliased=1058816 aliased=4 PASS
+ASYNC-COMPUTE frames=90 checked=90 mismatches=0 PASS
+PIPELINES requests 18 | archive hits 18, misses 0, unavailable 0 (miss rate 0.0%) | compiler calls 0 (0.0 ms, max 0.0 ms) | render-thread compiles 0 (0.0 ms) | fallbacks 0 (draws 0) | failures 0 | reloads 0 (failed 0) | compile retries 0
+STARTUP first frame submitted 692.8 ms after launch | startup pipelines 0.0 ms | PIPELINES requests 18 | archive hits 17, misses 0
+SWITCH n=2 hitches 0 | load ms mean/max: total 97.13/143.21, waitIdle 91.31/140.16 | render-thread compile 0.00 ms
+2026-12-20 15:43:32.832 phosphor[51658:82972832] Metal API Validation Enabled
+[WARN] [2026-12-20 15:43:12] /r/src/platform/metal/pipeline_cache.cpp:686: Pipeline Forward: compiler service interrupted, retry 1/3 (code 4)
+[WARN] [2026-12-20 15:43:12] /r/src/app/engine_f16_oit.cpp:149: blended materials rendered opaque: 3 instance(s) (--transparency off)
+[WARN] [2026-12-20 15:43:12] /r/src/app/engine_f16_oit.cpp:149: blended materials rendered opaque: 3 instance(s) (legacy forward path)
+[WARN] [2026-12-20 15:43:12] /r/src/platform/metal/transparency_passes.cpp:119: Transparent draw skipped: the Transparency pass or its draw is not ready; blended instances are not drawn
+TRANSPARENCY-GATE held-frames 1 | applies 1 | applied-absent-frames 0 | uncovered-blend-frames 0 | activation-allocations 36
+TRANSPARENCY-ACTIVATION frame 80 | allocations 3 | measured 0
+TRANSPARENCY-ROUTE-HOLD edits 1 | placements 0 | held-last 0
+[WARN] [2026-12-20 15:43:12] /r/src/platform/metal/mesh_renderer_transparent.cpp:299: Transparent order kernel sort runs at most 512 threads per threadgroup, needs 1024: the transparent list stays unordered
+PARTICLES checks 255 | failures 0 | PASS
+PARTICLES frame 1 step 1 | count ok | order ok | drops ok | state ok (1 skipped: depth collision) | sort ok (slices 1, control 0) | PASS
+PARTICLES frame 1 step 1 | count ok | order ok | drops ok | state ok | sort ok (identity) | PASS
+LIGHTING check frame 0 | PASS
+DECALS check frame 0 | PASS missing 0 outside-band 0 band 0 counter 64 nonzero 64
+DECALS check frame 3 | absent
+DECALS rows frame 0 | PASS attached 1 mismatched 0 rejected 0 counter 0
+DEPTHCOPY frame 7 | texels 960 x 540 | mismatches 0 | PASS
+METALFX-LIFETIME adopted 2 released 0 cycle-released 2 retained 0 unknown 0 wrapped 0 max-release-us 4196 framework 41.1 release on | PASS
+[WARN] [2026-12-23 23:20:45] /r/src/app/engine_f16_oit.cpp:38: Overflow passes: overflow skip not served (--debug-transparency-corrupt overflow-opaque); transparent instances are drawn opaque by this pass if the frame overflows
+LOBE-GUIDE check frame 3 | pixels 480 extended 12 base 468 unverified 0 | PASS
+LOBE-GUIDE check frame 3 | scene has no material features: guide not allocated | PASS
+LOBE-GUIDE-ALLOCATION frame 29 | cause activation | allocations 347-351 | bytes 221184000 | measured 1
+2026-12-23 23:25:25.584 phosphor[88181:107713598] Render Pipeline with Descriptor Validation
+2026-12-23 23:25:25.585 phosphor[88181:107713598] Render Pipeline Descriptor for Specialization Validation
+2026-12-23 23:25:25.585 phosphor[88181:107713598] Render Pipeline by Specialization with Descriptor Validation
+blend state set to disabled, but blending substate set to Unspecialized. Blending substate is ignored.
+[WARN] [2026-12-22 22:53:56] /r/src/renderer/decal_scene.cpp:94: decal entity 5 rejected: the attached instance was destroyed or its id recycled (incarnation mismatch)
+[WARN] [2026-12-23 23:28:42] /r/src/platform/metal/gpu_scene_buffers.cpp:339: GPU scene buffers reallocated during the frame loop: full re-upload
+[WARN] [2026-12-22 19:15:41] /r/src/app/engine.cpp:903: Per-pass GPU statistics hold 62 of 64 measured frames: compiling the frame graph restarts them

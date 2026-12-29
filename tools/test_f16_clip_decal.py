@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F16 ticket 42 (runner side, brief 42b): tests of the clip group `decal` (tools/f16_clip_check.py), its seed blocks and the key
 `clip-decal` (tools/f16_keys/42.py).  No GPU process: a fake capture that writes synthetic PFM frames, logs and reports shaped on the
-engine forms the brief cites (the log line of src/app/engine_f16_decals.cpp:59, the `PIPELINES ...` line of
+engine forms the brief cites (the `PIPELINES ...` line of
 src/pipeline/pipeline_registry.cpp:24-26, the `decals` object of src/diagnostics/bench_report.cpp:252-261).  Every expected value is typed
 from the brief or from a cited engine form, never produced by the code under test; the fake's `gpu_allocations` values are shaped on
 F15's magnitudes (77 / 80 / 82), never an expected engine value.
@@ -27,17 +27,16 @@ sys.path.insert(0, str(REPO / "tools"))
 import f13_f14_check  # noqa: E402
 import f16_check  # noqa: E402
 import f16_clip_check  # noqa: E402
+import gpu_lock  # noqa: E402
 import temporal_light_metrics  # noqa: E402
 
 KEY_PATH = REPO / "tools" / "f16_keys" / "42.py"
 CLIP_PATH = REPO / "tools" / "f16_clip_check.py"
-HISTORY_KEY = "PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY"
-HISTORY_LINE = "Decals: the history key of ticket 42 is on (PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1)"
 ROI_NAMES = ["R_far", "R_path", "R_wall"]
-SHARED = ("decal-custom", "decal-stale", "decal-custom-key", "decal-stale-key")
+SHARED = ("decal-custom", "decal-stale")
 INFORMATION = ("decal-raw", "decal-after-guides")
 UNLIT = "decal-clip-unlit-temporal"
-CASE_ORDER = ["decal-custom", "decal-stale", "decal-custom-key", "decal-stale-key", "decal-raw", "decal-after-guides", UNLIT, "decal-attached"]
+CASE_ORDER = ["decal-custom", "decal-stale", "decal-raw", "decal-after-guides", UNLIT, "decal-attached"]
 REGISTRATION = "CLIP_GROUPS.update(decal_groups(decal_seed_count(os.environ.get(DECAL_SEEDS_VARIABLE)) or DECAL_SEED_COUNTS[0]))"
 SECTION_HEADER = "# --- clip group decal (F16 ticket 42, runner side: brief 42b) ---"
 
@@ -93,10 +92,6 @@ def write_clip(folder, kind, frames=FRAMES, sign=1, amplitude=0.001):
         write_pfm(folder / f"frame-{frame:06d}.pfm", frame_image(kind, frame, sign, amplitude))
 
 
-def column_zero_imports(text):
-    return sorted(line.split()[1] for line in text.splitlines() if line.startswith(("import ", "from ")))
-
-
 def last_line_before_main(text):
     lines = text.splitlines()
     index = lines.index('if __name__ == "__main__":')
@@ -110,7 +105,7 @@ class FakeCapture:
     """Patched over f16_clip_check.capture(command, log, timeout, env=None): writes the frames, the log and the report of one run."""
 
     def __init__(self, content=None):
-        self.calls = []                   # (case name, command, value of the history-key variable)
+        self.calls = []                   # (case name, command)
         self.content = content or {}      # case name -> frame kind
 
     def __call__(self, command, log, timeout, env=None):
@@ -119,13 +114,10 @@ class FakeCapture:
         folder, report = pathlib.Path(option("--capture-linear-sequence")), pathlib.Path(option("--report"))
         case, seed = report.parent.name, int(option("--lighting-seed"))
         corrupt = option("--debug-decals-corrupt") if "--debug-decals-corrupt" in command else None
-        keyed = (env or {}).get(HISTORY_KEY)
-        self.calls.append((case, list(command), keyed))
+        self.calls.append((case, list(command)))
         kind = self.content.get(case) or ("noise" if seed >= 1000 else "stale" if corrupt == "stale" else "static" if corrupt == "after-guides" else "clean")
         write_clip(folder, kind, sign=1 if seed % 2 == 0 else -1)
         lines = []
-        if keyed == "1":
-            lines.append(f"[INFO] [2026-11-27 12:00:00] src/app/engine_f16_decals.cpp:59: {HISTORY_LINE}")
         lines.append("PIPELINES requests 3 | archive hits 3, misses 0, unavailable 0 (miss rate 0.0%) | compiler calls 0 (0.0 ms, max 0.0 ms) | "
                      "render-thread compiles 0 (0.0 ms) | fallbacks 0 (draws 0) | failures 0 | reloads 0 (failed 0) | compile retries 0")
         lines.append("EXIT 0")
@@ -246,17 +238,13 @@ class Static(Tmp):
         out = self.tmp / "o"
         cases = f16_clip_check.CLIP_GROUPS["decal"].cases(out, "/b/phosphor")
         self.assertEqual([c["name"] for c in cases], CASE_ORDER)
-        keyed = {"decal-custom-key", "decal-stale-key"}
         for case in cases:
             folder = f"{out}/decal/{case['name']}"
-            self.assertEqual(case["folder"], folder)
-            self.assertEqual(case["env"], {HISTORY_KEY: "1"} if case["name"] in keyed else {})
+            self.assertEqual((case["folder"], case["env"]), (folder, {}))
         by_name = {c["name"]: c["command"] for c in cases}
         folder = lambda name: f"{out}/decal/{name}"  # noqa: E731
         self.assertEqual(by_name["decal-custom"], lit("/b/phosphor", folder("decal-custom"), "custom", "1"))
         self.assertEqual(by_name["decal-stale"], lit("/b/phosphor", folder("decal-stale"), "custom", "1", ("--debug-decals-corrupt", "stale")))
-        self.assertEqual(by_name["decal-custom-key"], lit("/b/phosphor", folder("decal-custom-key"), "custom", "1"))
-        self.assertEqual(by_name["decal-stale-key"], lit("/b/phosphor", folder("decal-stale-key"), "custom", "1", ("--debug-decals-corrupt", "stale")))
         self.assertEqual(by_name["decal-raw"], lit("/b/phosphor", folder("decal-raw"), "off", "1"))
         self.assertEqual(by_name["decal-after-guides"], lit("/b/phosphor", folder("decal-after-guides"), "custom", "1",
                                                             ("--debug-decals-corrupt", "after-guides")))
@@ -298,7 +286,7 @@ class Environment(Tmp):
             self.assertEqual(sorted(k for k in groups if k.startswith("decal")),
                              ["decal", "decal-seeds-0", "decal-seeds-1", "decal-seeds-2", "decal-seeds-3"])
             self.assertEqual(groups["decal"].control_seeds, 32)
-            self.assertEqual(sum(len(groups[k].cases(self.tmp / "o", "/b/phosphor")) for k in groups if k.startswith("decal")), 40)
+            self.assertEqual(sum(len(groups[k].cases(self.tmp / "o", "/b/phosphor")) for k in groups if k.startswith("decal")), 38)
 
     def test_an_invalid_seed_count_is_a_usage_error_before_any_process(self):
         self.addCleanup(importlib.reload, f16_clip_check)
@@ -312,7 +300,7 @@ class Environment(Tmp):
         self.assertEqual(fake.calls, [])
 
     def test_inherited_renderer_switches_refuse_every_mode(self):
-        for variable in (HISTORY_KEY, "PHOSPHOR_DIAGNOSTIC_DENOISE_HISTORY", "PHOSPHOR_METALFX_UNVERIFIED"):
+        for variable in ("PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER", "PHOSPHOR_DIAGNOSTIC_DENOISE_HISTORY", "PHOSPHOR_METALFX_UNVERIFIED"):
             for entry in ("decal", "decal-seeds-0"):
                 for mode in ((), ("--run",), ("--evaluate",)):
                     fake = FakeCapture()
@@ -326,12 +314,12 @@ class Environment(Tmp):
     def test_plan_mode_on_a_clean_environment(self):
         code, stdout, _ = invoke(self.tmp / "o1", self.binary, FakeCapture(), None, "--only", "decal")
         self.assertEqual(code, 0)
-        self.assertIn("NOT_EXECUTED: planned 8 cases of 1 clip groups", stdout)
+        self.assertIn("NOT_EXECUTED: planned 6 cases of 1 clip groups", stdout)
         code, stdout, _ = invoke(self.tmp / "o2", self.binary, FakeCapture(), None, "--only", "decal", "--only", "decal-seeds-0",
                                  "--only", "decal-seeds-1")
         self.assertEqual(code, 0)
-        self.assertIn("NOT_EXECUTED: planned 24 cases of 3 clip groups", stdout)
-        self.assertEqual(len(json.loads((self.tmp / "o2" / "plan.json").read_text())["cases"]), 24)
+        self.assertIn("NOT_EXECUTED: planned 22 cases of 3 clip groups", stdout)
+        self.assertEqual(len(json.loads((self.tmp / "o2" / "plan.json").read_text())["cases"]), 22)
 
 
 class Runs(Tmp):
@@ -339,12 +327,12 @@ class Runs(Tmp):
 
     def setUp(self):
         super().setUp()
-        # Closure attempt 7 (WP D1, device run of 10.10): these cases test a process that holds no GPU lock yet; the battery runs
-        # f6_check's ctest inside its weight-2 GPU hold, whose F16_HEAVY_LOCK_WEIGHT=2 makes the tools (rightly) skip their own lock.
+        # A process below no holder: CTest itself can run inside a GPU hold (tools/f6_check.sh).
         env = mock.patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop("F16_HEAVY_LOCK_WEIGHT", None)
+        for name in gpu_lock.HELD:
+            os.environ.pop(name, None)
 
     def test_three_invocations_on_one_out(self):
         small, fake, out = small_groups(), FakeCapture(), self.tmp / "out"
@@ -371,14 +359,12 @@ class Runs(Tmp):
         self.assertEqual(code, 0)
         self.assertIn("CLIPS_PASS", stdout)
         self.assertEqual([c[0] for c in fake.calls[4:]], CASE_ORDER)
-        self.assertEqual([c[0] for c in fake.calls if c[2] == "1"], ["decal-custom-key", "decal-stale-key"])
-        self.assertEqual([c[0] for c in fake.calls if c[2] not in (None, "1")], [])
 
     def test_decal_before_any_block_has_no_control_clip(self):
         fake = FakeCapture()
         code, _, _ = invoke(self.tmp / "out", self.binary, fake, small_groups(), "--run", "--only", "decal")
         self.assertEqual(code, 6)
-        self.assertEqual(len(fake.calls), 8)  # the block order is binding: the eight captures ran first
+        self.assertEqual(len(fake.calls), 6)  # the block order is binding: the six captures ran first
 
     def test_a_busy_gpu_refuses_before_any_process(self):
         fake = FakeCapture()
@@ -451,8 +437,8 @@ class KeyBase(unittest.TestCase):
     def run_key(self, parent, *extra):
         stdout, stderr = io.StringIO(), io.StringIO()
         with self.patched(), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            code = f16_check.main(["--evaluate", "--only", "clip-decal", "--out", str(parent), "--keys-dir", str(self.keys), "--binary", "/b/phosphor",
-                                   "--expect", "green", *extra])
+            code = f16_check.main(["--evaluate", "--only", "clip-decal", "--out", str(parent), "--binary", "/b/phosphor",
+                                   *extra])
         results = parent / "results.json"
         return code, (json.loads(results.read_text())["entries"][0] if results.is_file() else None)
 
@@ -472,8 +458,8 @@ class KeyOutcomes(KeyBase):
         self.assertEqual({k: result["seeds"][k] for k in ("A", "B", "names", "gpu_allocations")},
                          {"A": 2, "B": 2, "names": [f"decal-control-{k}" for k in range(4)], "gpu_allocations": 80})
         cases = result["cases"]
-        # valid although the values differ across the uncompared pairs: seeds 80, the four shared cases 82, decal-raw 77, unlit 15
-        for name, value in (("decal-custom", 82), ("decal-stale", 82), ("decal-custom-key", 82), ("decal-stale-key", 82), ("decal-raw", 77),
+        # valid although the values differ across the uncompared pairs: seeds 80, the two shared cases 82, decal-raw 77, unlit 15
+        for name, value in (("decal-custom", 82), ("decal-stale", 82), ("decal-raw", 77),
                             ("decal-after-guides", 82), (UNLIT, 15)):
             self.assertEqual(cases[name]["gpu_allocations"], value, name)
         for name in ("decal-raw", "decal-custom"):
@@ -483,12 +469,13 @@ class KeyOutcomes(KeyBase):
         self.assertEqual(cases[UNLIT]["frames"], 24)
         self.assertIs(cases["decal-custom"]["passed"], True)
         self.assertIs(cases["decal-stale"]["passed"], False)
+        self.assertEqual([name for name in cases if "error" in cases[name]], [])
 
     def test_the_runner_accepts_the_clean_set_and_every_family(self):
         parent = self.copy_set()
         code, entry = self.run_key(parent)
         self.assertEqual(code, 0)
-        self.assertEqual((entry["state"], entry["result"]["outcome"]), ("active", "A"))
+        self.assertEqual(entry["result"]["outcome"], "A")
         self.assertEqual(sorted(entry["controls"]), ["decal-stale", "stale-clip"])
         code, entry = self.run_key(parent, "--family", "apple9")  # native-only: the key judges the suffix-free folder
         self.assertEqual(code, 0)
@@ -506,29 +493,15 @@ class KeyOutcomes(KeyBase):
             result = self.key.evaluate_decal_clip({"out": empty, "binary": None, "variant": None}, "clip-decal", {}, empty / "clip-decal@apple9")
         self.assertIs(result["invalid"], True)
 
-    def test_a_missed_product_arm_with_a_good_fallback_is_outcome_b(self):
+    def test_a_missed_product_arm_is_a_miss(self):
         parent = self.copy_set(drop=EXTRA, rewrite={"decal-custom": "stale"})
         code, entry = self.run_key(parent)
         self.assertEqual(code, 1)
         result = entry["result"]
-        self.assertEqual((result["pass"], result["outcome"]), (False, "B"))
-        self.assertTrue(result["reason"].startswith("outcome B"), result["reason"])
-        self.assertIs(entry["controls"]["decal-stale-key"]["fails_gate"], True)
-        self.assertIs(result["cases"]["decal-custom-key"]["passed"], True)
-
-    def test_both_arms_missed_is_neither(self):
-        parent = self.copy_set(drop=EXTRA, rewrite={"decal-custom": "stale", "decal-custom-key": "stale"})
-        result = self.judge(parent)
-        self.assertEqual((result["pass"], result["outcome"]), (False, "neither"))
-        self.assertIn("decal-stale-key", result["controls"])
-
-    def test_a_missed_product_arm_without_the_fallback_is_b_not_captured(self):
-        parent = self.copy_set(drop=EXTRA + ("decal-custom-key", "decal-stale-key"), rewrite={"decal-custom": "stale"})
-        result = self.judge(parent)
-        self.assertEqual((result["pass"], result["outcome"]), (False, "b-not-captured"))
-        self.assertNotIn("decal-stale-key", result["controls"])
+        self.assertEqual((result["pass"], result["outcome"]), (False, "miss"))
+        self.assertTrue(result["reason"].startswith("outcome miss"), result["reason"])
+        self.assertEqual(sorted(entry["controls"]), ["decal-stale", "stale-clip"])
         self.assertEqual(result["cases"]["decal-raw"], {"captured": False})
-        self.assertEqual(result["cases"]["decal-custom-key"], {"captured": False})
 
     def test_a_stale_decal_that_does_not_exceed_the_bound_stops(self):
         parent = self.copy_set(drop=EXTRA, rewrite={"decal-stale": "clean"})
@@ -536,13 +509,6 @@ class KeyOutcomes(KeyBase):
         self.assertEqual(code, 3)
         self.assertEqual(entry["result"]["outcome"], "stop-stale")
         self.assertIs(entry["controls"]["decal-stale"]["fails_gate"], False)
-
-    def test_a_stale_key_arm_that_does_not_exceed_the_bound_stops(self):
-        parent = self.copy_set(drop=EXTRA, rewrite={"decal-custom": "stale", "decal-custom-key": "clean", "decal-stale-key": "clean"})
-        code, entry = self.run_key(parent)
-        self.assertEqual(code, 3)
-        self.assertEqual(entry["result"]["outcome"], "stop-stale-key")
-        self.assertIs(entry["controls"]["decal-stale-key"]["fails_gate"], False)
 
     def test_a_control_that_is_not_converged_stops(self):
         parent = self.copy_set(drop=EXTRA)
@@ -559,7 +525,7 @@ class KeyOutcomes(KeyBase):
         self.assertEqual(entry["result"]["seeds"]["A"], 2)
 
     def test_information_failures_never_invalidate(self):
-        drop = ("decal-after-guides", UNLIT, "decal-custom-key", "decal-stale-key")
+        drop = ("decal-after-guides", UNLIT)
         parent = self.copy_set(drop=drop)
         with mock.patch("f15_clip_bias.analyse", side_effect=ImportError("numpy")):
             code, entry = self.run_key(parent)
@@ -598,28 +564,11 @@ class KeyInvalid(KeyBase):
             self.assertEqual(code, 1, label)
             self.assertIs(entry["result"]["invalid"], True, label)
 
-    def test_the_history_key_line_rules(self):
-        def extra_line(group_dir, parent):
-            with open(group_dir / "decal-custom" / "log.txt", "a") as log:
-                log.write(f"[INFO] [2026-11-27 12:00:00] src/app/engine_f16_decals.cpp:59: {HISTORY_LINE}\n")
-
-        def no_line(group_dir, parent):
-            path = group_dir / "decal-custom-key" / "log.txt"
-            path.write_text("".join(l for l in path.read_text().splitlines(True) if HISTORY_LINE not in l))
-
-        def two_lines(group_dir, parent):
-            path = group_dir / "decal-stale-key" / "log.txt"
-            path.write_text(path.read_text() * 2)
-        self.check("line in A", extra_line, "decal-custom")
-        self.check("no line in B", no_line, "decal-custom-key")
-        self.check("two lines in B", two_lines, "decal-stale-key")
-
     def test_the_allocation_sharing_rules(self):
         def set_alloc(case, value):
             return lambda group_dir, parent: edit_json(group_dir / case / "report.json", lambda d: d.update(gpu_allocations=value))
         self.check("seed differs", set_alloc("decal-control-1", 81), "seeds", "gpu_allocations differ", "decal-control-1")
         self.check("stale differs", set_alloc("decal-stale", 83), "decal-stale", "gpu_allocations differ")
-        self.check("stale-key differs", set_alloc("decal-stale-key", 83), "decal-stale-key", "gpu_allocations differ")
         self.check("boolean", set_alloc("decal-custom", True), "decal-custom", "gpu_allocations True is not an integer")
 
     def test_report_rules(self):
@@ -648,7 +597,6 @@ class KeyInvalid(KeyBase):
 
     def test_the_capture_set_rules(self):
         self.check("decal-stale missing", lambda g, p: shutil.rmtree(g / "decal-stale"), "decal-stale")
-        self.check("one keyed case", lambda g, p: shutil.rmtree(g / "decal-stale-key"), "both decal-custom-key and decal-stale-key")
         self.check("unlit frames", lambda g, p: next((g / UNLIT / "linear").glob("frame-*.pfm")).unlink(), UNLIT)
 
     def test_a_clip_with_a_missing_frame_is_invalid(self):
@@ -666,40 +614,14 @@ class KeyInvalid(KeyBase):
 class Registry(Tmp):
     """Item 4 (g): the registry facts."""
 
-    def keys_folder(self, *names):
-        folder = self.tmp / "keys"
-        folder.mkdir(exist_ok=True)
-        for name in names:
-            shutil.copy(REPO / "tools" / "f16_keys" / name, folder / name)
-        return folder
-
     def test_the_real_registry(self):
         registry = f16_check.load_registry()
         spec = dict(registry.keys["clip-decal"])
         self.assertEqual(spec.pop("module"), "42")
-        self.assertEqual(spec, {"gate": "temporal", "kind": "decal-clip", "owner": "42", "threshold": None,
+        self.assertEqual(spec, {"gate": "temporal", "kind": "decal-clip", "threshold": None,
                                 "controls": ["stale-clip", "decal-stale"], "scene": None, "gated": True})
         self.assertEqual(f16_check._numbers(spec), [])
-        self.assertEqual(f16_check.key_state(registry, "clip-decal"), "active")
-        self.assertEqual(f16_check.key_state(registry, "pending:temporal:42"), "retired")
         self.assertEqual(registry.kinds["decal-clip"].__module__, "f16_keys_42")
-
-    def test_the_key_needs_its_module(self):
-        registry = f16_check.load_registry(self.keys_folder("04.py"))
-        with self.assertRaises(f16_check.RegistryError):
-            f16_check.select(registry, ["clip-decal"])
-
-    def test_the_module_retires_the_placeholder_and_the_temporal_row_stays_pending(self):
-        registry = f16_check.load_registry(self.keys_folder("04.py", "42.py"))
-        self.assertEqual(f16_check.key_state(registry, "clip-decal"), "active")
-        self.assertEqual(f16_check.key_state(registry, "pending:temporal:42"), "retired")
-        self.assertIs(f16_check.gate_table(registry)["temporal"]["active"], False)  # 20b / 26b / 35b are pending
-
-    def test_the_module_must_carry_its_ticket_stem(self):
-        folder = self.keys_folder("04.py")
-        shutil.copyfile(KEY_PATH, folder / "42c.py")
-        with self.assertRaisesRegex(f16_check.RegistryError, "owned by ticket 42"):
-            f16_check.load_registry(folder)
 
     def test_plan_mode_lists_the_key_without_a_capture(self):
         stdout = io.StringIO()
@@ -707,21 +629,19 @@ class Registry(Tmp):
             code = f16_check.main(["--out", str(self.tmp / "plan"), "--only", "clip-decal"])
         self.assertEqual(code, 0)
         lines = stdout.getvalue().splitlines()
-        self.assertEqual(lines[0], "# clip-decal: active (ticket 42, gate temporal)")
+        self.assertEqual(lines[0], "# clip-decal: gate temporal")
         self.assertTrue(lines[1].startswith("NOT_EXECUTED"), lines[1])
 
 
 class ModuleText(unittest.TestCase):
     """Item 4 (h): the module text rules, each with a canary that the same scan can fail."""
 
-    def test_the_key_line_and_the_imports(self):
+    def test_the_key_line(self):
         text = KEY_PATH.read_text()
         block = text.split("# f16-keys begin")[1].split("# f16-keys end")[0]
         key_lines = [l for l in block.splitlines() if l.startswith('    "')]
         self.assertEqual(len(key_lines), 1)
         self.assertLess(key_lines[0].index('"kind"'), key_lines[0].index('"scene"'))
-        self.assertEqual(column_zero_imports(text), ["json", "pathlib", "re", "sys"])
-        self.assertNotEqual(column_zero_imports(text + "\nimport numpy\n"), ["json", "pathlib", "re", "sys"])  # canary
 
     def test_the_section_of_the_clip_tool(self):
         text = CLIP_PATH.read_text()

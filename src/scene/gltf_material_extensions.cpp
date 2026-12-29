@@ -3,9 +3,7 @@
 #include <tiny_gltf.h> // declarations only; the implementation lives in gltf_loader.cpp
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
-#include <filesystem>
 #include <limits>
 
 namespace phosphor {
@@ -27,14 +25,8 @@ constexpr const char* EXT_DIFFUSE_TRANSMISSION = "KHR_materials_diffuse_transmis
 constexpr const char* EXT_SCATTER      = "KHR_materials_scatter"; // draft, PR #2579 head a6cd5b4
 constexpr const char* EXT_TEXTURE_TRANSFORM = "KHR_texture_transform";
 constexpr const char* EXT_UNLIT        = "KHR_materials_unlit";
-constexpr const char* EXT_DISPERSION   = "KHR_materials_dispersion"; // F16 ticket 29 (depends on KHR_materials_volume)
+constexpr const char* EXT_DISPERSION   = "KHR_materials_dispersion"; // depends on KHR_materials_volume
 constexpr const char* EXT_LIGHTS_PUNCTUAL = "KHR_lights_punctual"; // asset level, handled by the loader's light import
-
-constexpr const char* kMaterialExtensions[] = {
-    EXT_CLEARCOAT, EXT_SHEEN, EXT_ANISOTROPY, EXT_TRANSMISSION, EXT_VOLUME, EXT_IOR,
-    EXT_SPECULAR, EXT_IRIDESCENCE, EXT_EMISSIVE, EXT_DIFFUSE_TRANSMISSION, EXT_SCATTER, EXT_UNLIT,
-    EXT_DISPERSION, // F16 ticket 29
-};
 
 // Radius reported for a medium that does not attenuate (attenuationDistance
 // infinite or attenuationColor 1): effectively infinite mean free path.
@@ -165,7 +157,7 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
     MaterialSourceInfo& info = out.info;
     info.name = material.name;
 
-    // --- core (the same slot order the loader always used) -----------------
+    // --- core ----------------------------------------------------------------
     const auto& pbr = material.pbrMetallicRoughness;
     BaseMaterial& b = d.base;
     for (size_t i = 0; i < 4 && i < pbr.baseColorFactor.size(); ++i)
@@ -184,7 +176,7 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
     for (size_t i = 0; i < 3 && i < material.emissiveFactor.size(); ++i)
         b.emissive[i] = static_cast<float>(material.emissiveFactor[i]);
     b.alphaCutoff = material.alphaMode == "MASK" ? static_cast<float>(material.alphaCutoff) : 0.0f;
-    // F16 (ticket 06): the glTF alpha mode itself (BLEND reaches the GPU as MATERIAL_FLAG_BLEND).
+    // BLEND reaches the GPU as MATERIAL_FLAG_BLEND.
     b.alphaMode = material.alphaMode == "MASK"    ? MaterialAlphaMode::Mask
                   : material.alphaMode == "BLEND" ? MaterialAlphaMode::Blend
                                                   : MaterialAlphaMode::Opaque;
@@ -193,9 +185,8 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
     // --- extensions ----------------------------------------------------------
     for (const auto& [name, value] : material.extensions) {
         info.extensions.push_back(name);
-        const bool known = std::find_if(std::begin(kMaterialExtensions), std::end(kMaterialExtensions),
-                                        [&](const char* k) { return name == k; }) != std::end(kMaterialExtensions);
-        if (!known) info.unknownExtensions.push_back(name);
+        // The asset-level extensions mean nothing on a material.
+        if (!name.starts_with("KHR_materials_") || !extensionSupport(name)) info.unknownExtensions.push_back(name);
     }
     auto find = [&](const char* name) -> const Value* {
         const auto it = material.extensions.find(name);
@@ -221,6 +212,14 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
         info.emissiveStrengthUsed = true;
     }
 
+    // An index of refraction outside its domain would shade as another material (a mirror, a Fresnel of 1), so it is not kept.
+    const auto requireIndexOfRefraction = [&](float& value, float fallback, const char* rule) {
+        if (value >= 1.0f && std::isfinite(value)) return;
+        info.warnings.push_back("invalid value: " + std::string(rule) + ", got " + std::to_string(value) + "; using " +
+                                std::to_string(fallback));
+        value = fallback;
+    };
+
     const Value* ior      = find(EXT_IOR);
     const Value* specular = find(EXT_SPECULAR);
     const bool hasIor = objectOrWarn(ior, EXT_IOR);
@@ -228,6 +227,8 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
     if (hasIor || hasSpecular) {
         SpecularBlock s;
         if (hasIor) reader(*ior, EXT_IOR).number("ior", s.ior);
+        if (s.ior != 0.0f)
+            requireIndexOfRefraction(s.ior, SpecularBlock{}.ior, "specular.ior must be 0 or >= 1");
         if (hasSpecular) {
             const Reader r = reader(*specular, EXT_SPECULAR);
             r.number("specularFactor", s.specularFactor);
@@ -273,6 +274,7 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
         const Reader r = reader(*v, EXT_IRIDESCENCE);
         r.number("iridescenceFactor", i.factor);
         r.number("iridescenceIor", i.ior);
+        requireIndexOfRefraction(i.ior, IridescenceBlock{}.ior, "iridescence.ior must be >= 1");
         r.number("iridescenceThicknessMinimum", i.thicknessMin);
         r.number("iridescenceThicknessMaximum", i.thicknessMax);
         r.texture("iridescenceTexture", i.factorTexture, false);
@@ -298,7 +300,7 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
         d.volume = vb;
     }
 
-    // F16 (ticket 29): KHR_materials_dispersion extends KHR_materials_volume (its dependency): the value joins the volume block; without
+    // KHR_materials_dispersion extends KHR_materials_volume (its dependency): the value joins the volume block; without
     // one it is dropped with a warning.
     if (const Value* v = find(EXT_DISPERSION); objectOrWarn(v, EXT_DISPERSION)) {
         float dispersion = 0.0f;
@@ -374,14 +376,8 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
     if (find(EXT_UNLIT) != nullptr) {
         b.unlit            = true;
         b.emissive         = {0.0f, 0.0f, 0.0f};
-        b.emissiveTexture  = textureSlot(TextureColorSpace::SRGB, TextureChannel::Rgb);
+        b.emissiveTexture  = textureSlot(TextureColorSpace::SRGB);
         lowerUnlit(d);
-    }
-
-    {
-        const auto analysis = analyzeTextureTransforms(d);
-        info.transformStatus = analysis.status;
-        info.transformReason = analysis.reason;
     }
 
     for (const std::string& problem : validate(d)) info.warnings.push_back("invalid value: " + problem);
@@ -389,15 +385,8 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
     return out;
 }
 
-bool isSupportedGltfExtension(const std::string& name) {
-    if (name == EXT_TEXTURE_TRANSFORM || name == EXT_LIGHTS_PUNCTUAL) return true;
-    return std::find_if(std::begin(kMaterialExtensions), std::end(kMaterialExtensions),
-                        [&](const char* k) { return name == k; }) != std::end(kMaterialExtensions);
-}
-
-bool isExtensionRendered(const std::string& name, const MaterialSupportTable& table) {
-    auto rendered = [](const FeatureSupportEntry& e) { return e.level != SupportLevel::Unsupported; };
-    auto feature = [&](MaterialFeature f) { return rendered(table.features[static_cast<size_t>(f)]); };
+std::optional<SupportLevel> extensionSupport(std::string_view name, const MaterialSupportTable& table) {
+    auto feature = [&](MaterialFeature f) { return table.features[static_cast<size_t>(f)].level; };
     if (name == EXT_CLEARCOAT) return feature(MaterialFeature::Clearcoat);
     if (name == EXT_SHEEN) return feature(MaterialFeature::Sheen);
     if (name == EXT_ANISOTROPY) return feature(MaterialFeature::Anisotropy);
@@ -405,30 +394,33 @@ bool isExtensionRendered(const std::string& name, const MaterialSupportTable& ta
     if (name == EXT_VOLUME) return feature(MaterialFeature::Volume);
     if (name == EXT_IOR || name == EXT_SPECULAR) return feature(MaterialFeature::SpecularIor);
     if (name == EXT_IRIDESCENCE) return feature(MaterialFeature::Iridescence);
-    if (name == EXT_DIFFUSE_TRANSMISSION || name == EXT_SCATTER) return feature(MaterialFeature::Subsurface);
-    if (name == EXT_DISPERSION) return rendered(table.dispersion); // F16 ticket 29: 03's dispersion entry
-    if (name == EXT_EMISSIVE) return rendered(table.emissiveStrength);
-    if (name == EXT_TEXTURE_TRANSFORM) return rendered(table.textureTransformUniform);
-    if (name == EXT_UNLIT) return rendered(table.unlit);
-    if (name == EXT_LIGHTS_PUNCTUAL) return rendered(table.punctualLights); // imported by GltfLoader as ECS LightComponents
-    return false;
+    if (name == EXT_DIFFUSE_TRANSMISSION) return feature(MaterialFeature::Subsurface);
+    if (name == EXT_SCATTER) return SupportLevel::Unsupported; // parsed, but not drawn
+    if (name == EXT_DISPERSION) return table.dispersion.level;
+    if (name == EXT_EMISSIVE) return table.emissiveStrength.level;
+    if (name == EXT_TEXTURE_TRANSFORM) return table.textureTransformUniform.level;
+    if (name == EXT_UNLIT) return table.unlit.level;
+    if (name == EXT_LIGHTS_PUNCTUAL) return table.punctualLights.level;
+    return std::nullopt;
 }
 
 std::vector<RequiredExtensionProblem> unsupportedRequiredExtensions(const tinygltf::Model& model,
                                                                     const MaterialSupportTable& table) {
     std::vector<RequiredExtensionProblem> out;
     for (const std::string& name : model.extensionsRequired) {
-        if (!isSupportedGltfExtension(name)) {
+        const std::optional<SupportLevel> support = extensionSupport(name, table);
+        if (!support) {
             out.push_back({name, "not understood by this loader"});
-        } else if (!isExtensionRendered(name, table)) {
+        } else if (*support == SupportLevel::Unsupported) {
             out.push_back({name, "parsed, but its feature is not rendered yet"});
         } else if (name == EXT_TEXTURE_TRANSFORM) {
             // Uniform transforms are baked into UV0, per-slot ones are evaluated on the GPU; a material mixing UV sets is not rendered.
             for (size_t i = 0; i < model.materials.size(); ++i) {
                 const auto parsed = parseGltfMaterial(model.materials[i], [](int index, bool) { return static_cast<u32>(index); });
-                if (parsed.info.transformStatus == TextureTransformStatus::Unsupported) {
+                const TextureTransformAnalysis transforms = analyzeTextureTransforms(parsed.description);
+                if (transforms.status == TextureTransformStatus::Unsupported) {
                     out.push_back({name, "material " + std::to_string(i) + " ('" + model.materials[i].name +
-                                             "') cannot be rendered: " + analyzeTextureTransforms(parsed.description).reason});
+                                             "') cannot be rendered: " + transforms.reason});
                     break;
                 }
             }
@@ -440,7 +432,7 @@ std::vector<RequiredExtensionProblem> unsupportedRequiredExtensions(const tinygl
 std::vector<std::string> unknownOptionalExtensions(const tinygltf::Model& model) {
     std::vector<std::string> out;
     for (const std::string& name : model.extensionsUsed) {
-        if (isSupportedGltfExtension(name)) continue;
+        if (extensionSupport(name)) continue;
         if (std::find(model.extensionsRequired.begin(), model.extensionsRequired.end(), name) !=
             model.extensionsRequired.end())
             continue;
@@ -482,78 +474,6 @@ void bakeTangentFrame(const UvTransform& transform, const std::vector<glm::vec3>
         const double     w2 = glm::dot(glm::cross(N, Tn), B2) < 0.0 ? -1.0 : 1.0;
         tangents[i] = glm::vec4(glm::vec3(Tn), float(w2));
     }
-}
-
-bool isContainedRelativePath(const std::string& baseDir, const std::string& path, std::string& error) {
-    namespace fs = std::filesystem;
-    if (path.empty()) {
-        error = "empty URI";
-        return false;
-    }
-    if (path.find('\0') != std::string::npos) {
-        error = "URI '" + path + "' contains a NUL byte";
-        return false;
-    }
-    if (path[0] == '/' || path[0] == '\\' || (path.size() >= 2 && path[1] == ':') ||
-        path.find("://") != std::string::npos || path.rfind("file:", 0) == 0) {
-        error = "URI '" + path + "' is absolute or has a scheme";
-        return false;
-    }
-    // ".." segments, on both separators.
-    size_t start = 0;
-    while (start <= path.size()) {
-        size_t end = path.find_first_of("/\\", start);
-        if (end == std::string::npos) end = path.size();
-        if (path.compare(start, end - start, "..") == 0) {
-            error = "URI '" + path + "' contains a '..' segment";
-            return false;
-        }
-        start = end + 1;
-    }
-
-    std::error_code ec;
-    const fs::path base = fs::weakly_canonical(baseDir.empty() ? fs::path(".") : fs::path(baseDir), ec);
-    if (ec) {
-        error = "cannot resolve asset directory '" + baseDir + "'";
-        return false;
-    }
-    const fs::path resolved = fs::weakly_canonical(base / path, ec);
-    if (ec) {
-        error = "cannot resolve URI '" + path + "'";
-        return false;
-    }
-    // Component-wise prefix comparison of the canonical (symlink-resolved) paths.
-    auto b = base.begin();
-    auto r = resolved.begin();
-    for (; b != base.end(); ++b, ++r) {
-        if (b->empty()) continue; // trailing separator
-        if (r == resolved.end() || *r != *b) {
-            error = "URI '" + path + "' resolves outside the asset directory";
-            return false;
-        }
-    }
-    return true;
-}
-
-bool isImageUriContained(const std::string& baseDir, const std::string& uri, std::string& error) {
-    if (uri.empty()) {
-        error = "empty image URI";
-        return false;
-    }
-    if (uri.rfind("data:", 0) == 0) return true;
-
-    // Percent-decode (glTF URIs are URI-encoded paths).
-    std::string path;
-    for (size_t i = 0; i < uri.size(); ++i) {
-        if (uri[i] == '%' && i + 2 < uri.size() && std::isxdigit(static_cast<unsigned char>(uri[i + 1])) &&
-            std::isxdigit(static_cast<unsigned char>(uri[i + 2]))) {
-            path += static_cast<char>(std::stoi(uri.substr(i + 1, 2), nullptr, 16));
-            i += 2;
-        } else {
-            path += uri[i];
-        }
-    }
-    return isContainedRelativePath(baseDir, path, error);
 }
 
 } // namespace phosphor

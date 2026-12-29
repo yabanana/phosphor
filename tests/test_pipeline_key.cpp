@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <cstring>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -59,15 +60,27 @@ TEST_CASE("pipeline key: golden hashes (changing them invalidates harvested data
     CHECK(hashBytes("", 0) == 0xf52a15e9a9b5e89bull);
     CHECK(hashBytes("phosphor", 8) == 0x8d18332298a53e4aull);
     CHECK(pipelineKey(baseDesc()) == 0xc7bd0d90cf603f89ull);
-    CHECK(pipelineKey(baseDesc(), 42) == 0xae20c6cf2faab8e2ull);
     CHECK(pipelineKey(baseDesc().generic()) == 0x47f7d53e3a35f0b9ull);
+}
+
+TEST_CASE("rf.34.format_names_are_distinct") {
+    std::set<std::string> seen;
+    for (auto f = static_cast<u32>(rg::Format::R8Unorm); f <= static_cast<u32>(rg::Format::Depth32FloatStencil8); ++f) {
+        PipelineDesc d = baseDesc();
+        d.output(0, static_cast<rg::Format>(f));
+        const std::string s = canonicalString(d);
+        CAPTURE(f);
+        CAPTURE(s);
+        CHECK(s.find("Invalid") == std::string::npos);
+        CHECK(s.find("unknown") == std::string::npos);
+        CHECK(seen.insert(s).second);
+    }
 }
 
 TEST_CASE("pipeline key: deterministic") {
     CHECK(pipelineKey(baseDesc()) == pipelineKey(baseDesc()));
     CHECK(hashBytes("abc", 3) == hashBytes("abc", 3));
     CHECK(hashBytes("abc", 3) != hashBytes("abd", 3));
-    CHECK(hashBytes("abc", 3, 1) != hashBytes("abc", 3, 0));
 }
 
 TEST_CASE("pipeline key: sensitivity") {
@@ -125,20 +138,26 @@ TEST_CASE("pipeline key: sensitivity") {
 
 TEST_CASE("pipeline desc: builders") {
     PipelineDesc d;
-    CHECK(d.isGeneric());
-    CHECK_FALSE(d.isFlexible());
+    CHECK(d.constantCount == 0);
     d.output(2, rg::Format::R8Unorm);
     CHECK(d.colorCount == 3);
+    CHECK_FALSE(d.color[0].used());
+    CHECK(d.color[2].used());
     d.constant(1, ConstantType::UInt, 4);
     CHECK(d.constantCount == 1);
-    CHECK_FALSE(d.isGeneric());
+}
+
+TEST_CASE("pipeline desc: a constant has one value and keeps its place") {
+    PipelineDesc d;
+    d.constant(5, ConstantType::UInt, 1).constant(6, ConstantType::Bool, 1).constant(5, ConstantType::UInt, 2);
+    REQUIRE(d.constantCount == 2);
+    CHECK(d.constants[0] == FunctionConstant{5, ConstantType::UInt, 2});
+    CHECK(d.constants[1] == FunctionConstant{6, ConstantType::Bool, 1});
 }
 
 TEST_CASE("pipeline desc: flexible") {
     const PipelineDesc a = baseDesc();
-    CHECK_FALSE(a.isFlexible());
     const PipelineDesc fa = a.flexible();
-    CHECK(fa.isFlexible());
     CHECK(fa.constantCount == a.constantCount);
     CHECK(canonicalString(fa) == "R|forward_vs|forward_fs|c0:u=7,c1:b=1|o0=unspecialized");
 
@@ -156,20 +175,13 @@ TEST_CASE("pipeline desc: flexible") {
     CHECK(fg.color[1].unspecialized == false);
 }
 
-TEST_CASE("pipeline desc: generic and salt") {
+TEST_CASE("pipeline desc: generic") {
     const PipelineDesc a = baseDesc();
     const PipelineDesc g = a.generic();
-    CHECK(g.isGeneric());
     CHECK(g.constantCount == 0);
     CHECK(g.functions == a.functions);
     CHECK(g.color[0] == a.color[0]);
     CHECK(canonicalString(g) == "R|forward_vs|forward_fs||o0=BGRA8Srgb/none/F");
-
-    // Salt only affects specialised variants.
-    CHECK(pipelineKey(g, 0) == pipelineKey(g, 1234));
-    CHECK(pipelineKey(a, 0) != pipelineKey(a, 1234));
-    CHECK(pipelineKey(a, 1) != pipelineKey(a, 2));
-    CHECK(pipelineKey(a, 0) == pipelineKey(a));
     CHECK(pipelineKey(g) != pipelineKey(a));
 }
 
@@ -249,10 +261,6 @@ TEST_CASE("pipeline key: mesh sensitivity") {
         d.output(0, rg::Format::RGBA16Float);
         CHECK(pipelineKey(d) != ref);
     }
-    SUBCASE("salt") {
-        CHECK(pipelineKey(meshDesc(), 5) != ref);
-        CHECK(pipelineKey(meshDesc().generic(), 5) == pipelineKey(meshDesc().generic(), 0));
-    }
 }
 
 TEST_CASE("pipeline key: mesh differs from render with the same first two functions") {
@@ -331,15 +339,16 @@ TEST_CASE("pipeline desc: the thirteenth constant throws and names function, ind
     d.label = "forward";
     for (u16 i = 2; i < 12; ++i) d.constant(static_cast<u16>(20 + i), ConstantType::UInt, i);
     REQUIRE(d.constantCount == 12);
-    CHECK_THROWS_AS(d.constant(30, ConstantType::UInt, 1), std::logic_error);
+    CHECK_THROWS_AS(d.constant(32, ConstantType::UInt, 1), std::logic_error);
     CHECK(d.constantCount == 12); // not appended
+    CHECK_NOTHROW(d.constant(30, ConstantType::UInt, 1)); // already there: the limit does not apply
     try {
-        d.constant(30, ConstantType::UInt, 1);
+        d.constant(32, ConstantType::UInt, 1);
         FAIL("the thirteenth constant must throw");
     } catch (const std::logic_error& e) {
         const std::string what = e.what();
         CHECK(what.find("PipelineDesc::constant") != std::string::npos);
-        CHECK(what.find("30") != std::string::npos);
+        CHECK(what.find("32") != std::string::npos);
         CHECK(what.find("12") != std::string::npos);
     }
 }
@@ -387,12 +396,14 @@ TEST_CASE("pipeline key f16 07: imageblockSampleLength is part of the key only w
     CHECK(ib.flexible().imageblockSampleLength == 56);
 }
 
-TEST_CASE("pipeline desc f16 07: a descriptor with an imageblock sample length never takes the flexible fallback") {
-    const PipelineDesc plain = baseDesc();
-    CHECK(plain.allowsFlexibleFallback(true));
-    CHECK_FALSE(plain.allowsFlexibleFallback(false));
+TEST_CASE("pipeline desc: only a render pipeline without an imageblock sample length takes the flexible fallback") {
+    CHECK(baseDesc().allowsFlexibleFallback());
     PipelineDesc ib = baseDesc();
     ib.imageblockSampleLength = 56;
-    CHECK_FALSE(ib.allowsFlexibleFallback(true));
-    CHECK_FALSE(ib.allowsFlexibleFallback(false));
+    CHECK_FALSE(ib.allowsFlexibleFallback());
+    for (const PipelineKind kind : {PipelineKind::Compute, PipelineKind::Mesh, PipelineKind::Tile}) {
+        PipelineDesc d = baseDesc();
+        d.kind = kind;
+        CHECK_FALSE(d.allowsFlexibleFallback());
+    }
 }

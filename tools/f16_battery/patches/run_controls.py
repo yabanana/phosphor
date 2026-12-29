@@ -15,9 +15,7 @@ verdict per control:
 Usage (ONE GPU session: the script takes the GPU verification lock of tools/gpu_lock.py itself, blocking, and keeps it until the last control ends; the
 heavy lock is not used, builds keep their weight-1 slots):
   python3 -I tools/f16_battery/patches/run_controls.py --bins build/ctrl-bins --out build/ctrl-runs [--only ID ...] [--evaluate]
-Every child (f16_check.py, the phosphor processes) runs inside that hold: f16_check would otherwise try to take the same flock from a descendant and report
-GPU busy, so children get F16_HEAVY_LOCK_WEIGHT=2, the nested-hold exception documented in tools/gpu_lock.py (no second flock; the wait for GPU processes
-outside the own tree still runs).  Do NOT wrap this script in `gpu_lock.py` or `heavy_lock.py`.
+Every child (f16_check.py, the phosphor processes) runs inside that hold.
 `--evaluate` re-reads the folders of an earlier run and rewrites verdicts.json / verdicts.md without any process (CPU only, no lock).
 Correctness only: no timing is read anywhere.
 """
@@ -143,7 +141,6 @@ class Context:
         self.out = pathlib.Path(args.out).resolve()
         self.out.mkdir(parents=True, exist_ok=True)
         self.evaluate_only = args.evaluate
-        self.holding = False  # set by main() inside the gpu_lock hold
 
     def binary(self, name):
         if name.startswith("/"):
@@ -157,7 +154,7 @@ class Context:
         return d
 
     def check(self, control_id, arm, binary, only, *, variant=None, family=None, validate=False, extra=(), timeout=900, tag="", wipe=True):
-        """tools/f16_check.py --run --expect green on `binary`; the folder keeps the captures, results.json and the log.
+        """tools/f16_check.py --run on `binary`; the folder keeps the captures, results.json and the log.
         `tag` names a second invocation into the same --out (the overflow pairs need a plain run and a --variant overflow run)."""
         d = self.arm_dir(control_id, arm)
         done = d / f"done{tag}.json"
@@ -165,7 +162,7 @@ class Context:
             return d
         if wipe:
             shutil.rmtree(d / "check", ignore_errors=True)
-        argv = UV_M + ["tools/f16_check.py", "--run", "--expect", "green", "--binary", str(binary), "--out", str(d / "check"),
+        argv = UV_M + ["tools/f16_check.py", "--run", "--binary", str(binary), "--out", str(d / "check"),
                        "--timeout", str(timeout)]
         if variant:
             argv += ["--variant", variant]
@@ -200,8 +197,6 @@ class Context:
     def run(self, argv, log, timeout, env=None):
         e = dict(os.environ)
         e.update(env or {})
-        if self.holding:
-            e["F16_HEAVY_LOCK_WEIGHT"] = "2"  # nested hold of tools/gpu_lock.py: the parent (this script) owns the flock
         t0 = time.time()
         try:
             with open(log, "w") as f:
@@ -359,40 +354,6 @@ def c_13b_e3(ctx):
     red = out["patched"][0] not in (0, None) or out["patched"][3] is False
     why = any(("index 16" in m or "never set" in m) for m in out["patched"][1])
     return verdict(base_ok, red, why, f"13b.e1 command (--validate --variant overflow): exit {out['base'][0]} -> {out['patched'][0]}, messages {out['patched'][1]}; {key}: exit {out['base'][2]} -> {out['patched'][2]}, pass {out['base'][3]} -> {out['patched'][3]}, reason {str(out['patched'][4].get('reason'))[:300]}")
-
-
-@control("13b.e4")
-def c_13b_e4(ctx):
-    """R16: transparencyIndexedOverflowAllowed without its `control ||` term: the overflow-opaque control capture equals the pre-13b one and differs from the
-    unpatched capture; OVF-1's control stops failing the gate."""
-    pre13b = MARKERS / "pre-13b/root/build/release/phosphor"
-    key = "oit-planes-4@ovf"
-    plain_keys = ["oit-planes-4", "oit-planes-4/bg=1", "oit-backdrop"]
-    cap, ent, cov = {}, {}, {}
-    for arm, b in (("base", ctx.binary("base")), ("patched", ctx.binary("13b.e4")), ("pre13b", pre13b)):
-        d = ctx.pair("13b.e4", arm, b, plain_keys, [key], timeout=600)
-        cap[arm] = key_dir(d / "check", "oit-planes-4@overflow-opaque", "@overflow") / "engine.pfm"
-        ent[arm] = entries_of(d).get(key, {})
-        cov[arm] = dig(read_json(key_dir(d / "check", "oit-planes-4@overflow-opaque", "@overflow") / "report.json") or {}, "transparency.covered_pixels_last")
-    if not all(p.exists() for p in cap.values()):
-        return "ERROR", f"a control capture is missing: {[a for a, p in cap.items() if not p.exists()]}"
-    p_vs_pre = pfm_diff(cap["patched"], cap["pre13b"])
-    p_vs_base = pfm_diff(cap["patched"], cap["base"])
-    fb = dig(ent["base"], "controls.overflow-opaque.fails_gate")
-    fp = dig(ent["patched"], "controls.overflow-opaque.fails_gate")
-    # The brief's image criterion (patched == pre-13b, patched != unpatched) is NOT observable: the three control captures are byte-identical
-    # (the blended draw on top of the opaque draw at the same depth leaves the image unchanged).  The control frame's covered pixel count is:
-    # the unpatched build draws the planes through the indexed overflow draw in the control frame, the patched one holds that draw.
-    # The marker step of the battery runs the pre-13b build on the variant key alone (no plain run in its --out): the control folder must still exist and read 0.
-    sd = ctx.arm_dir("13b.e4", "pre13b-solo")
-    solo = ctx.raw("13b.e4", "pre13b-solo", UV_M + ["tools/f16_check.py", "--run", "--expect", "red", "--binary", str(pre13b), "--out", str(sd / "check"), "--variant", "overflow",
-                                                    "--timeout", "600", NO_ARCHIVE, "--only", key], timeout=900)
-    solo_cov = dig(read_json(key_dir(solo / "check", "oit-planes-4@overflow-opaque", "@overflow") / "report.json") or {}, "transparency.covered_pixels_last")
-    red = isinstance(cov["base"], (int, float)) and cov["base"] > 0 and cov["patched"] == 0 and solo_cov == 0
-    return verdict(True, red, red, f"transparency.covered_pixels_last of the control frame: unpatched {cov['base']}, patched {cov['patched']}, pre-13b {cov['pre13b']} "
-                   f"(pre-13b on the variant key alone, expect red: exit {rc_of(solo)}, covered {solo_cov}); "
-                   f"control capture patched==pre-13b {p_vs_pre[0]} ({p_vs_pre[1]} px), patched vs unpatched identical {p_vs_base[0]} ({p_vs_base[1]} of {p_vs_base[2]} px, max {p_vs_base[3]:.4g}); "
-                   f"overflow-opaque fails_gate unpatched {fb} -> patched {fp}")
 
 
 def script_control(ctx, cid, binary, key, reason_rx, green="base"):
@@ -705,13 +666,12 @@ def main():
     import gpu_lock  # noqa: E402  (tools/gpu_lock.py)
     hold = contextlib.nullcontext() if args.evaluate else gpu_lock.hold(blocking=True)
     with hold:
-        ctx.holding = not args.evaluate
         verdicts = run_all(ctx, args)
     return finish(ctx, verdicts)
 
 
 # the patched binary of each control (build/ctrl-bins/<name>/phosphor); a control whose binary is missing is skipped as NOT_BUILT (run it in a later batch)
-NEEDS = {"09a.d3": "09a.d3", "09b1.f3": "09a.d3", "09b1.e2": "09b1.e2", "12.c2": "12.c2", "13b.d16": "13b.d16", "13b.e3": "13b.e3", "13b.e4": "13b.e4",
+NEEDS = {"09a.d3": "09a.d3", "09b1.f3": "09a.d3", "09b1.e2": "09b1.e2", "12.c2": "12.c2", "13b.d16": "13b.d16", "13b.e3": "13b.e3",
          "31c.e": "31c.e", "32.c": "32.c", "33b.c2": "33b.c2", "34.c": "34.c", "26.d2": "26.d2", "28.h": "28.h", "27.e1": "27.e1", "27b.f1": "27b.f1",
          "28.f1": "28.f1", "29.e1": "29.e1", "29.g5": "29.e1", "09b1.d3": "09b1.d3"}
 

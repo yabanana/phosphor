@@ -18,6 +18,7 @@
 #include "renderer/meshlet_cull_math.h"
 #include "renderer/scene_store.h"
 
+#include <algorithm>
 #include <span>
 #include <vector>
 
@@ -87,5 +88,14 @@ MeshletListRef buildBListReference(const MeshletListRef& candidates, std::span<c
 /// Upper bound of any frame's candidates: sum of capacity x meshlets of the
 /// bucket's mesh.
 u64 meshletCandidateCapacity(std::span<const SceneBucket> buckets, std::span<const GPUMeshInfo> meshes);
+
+/// Whether a frame can overflow lists of `capacity` candidates: only then can the overflow passes draw.
+/// `need` = meshletCandidateCapacity; `forced` = a control drives the overflow path on its own.
+inline bool meshletOverflowPossible(u64 need, u64 capacity, bool forced) { return forced || need > capacity; }
+
+/// Whether any material is a cut-out, the only surfaces the alpha passes draw (shaders/meshlet.metal).
+inline bool hasMaskedMaterial(std::span<const GPUMaterial> materials) {
+    return std::ranges::any_of(materials, [](const GPUMaterial& m) { return m.alphaCutoff > 0.0f; });
+}
 
 } // namespace phosphor

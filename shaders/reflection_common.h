@@ -1,4 +1,5 @@
 #pragma once
+#include "gi_common.h"
 #include "gi_cache_common.h"
 #include "materials/bsdf.h"
 #include "reflection_lobe.h"
@@ -86,8 +87,8 @@ inline float3 reflectionCoatWeight(GPUDISurface s, float3 wi, ReflectionLobe lob
         const float3 Fd = bsdfSpecFresnel(lobe.spec, vh);
         const float dv = lobe.aniso ? bsdfAnisoDV(reflectionAnisoFrame(s, n, lobe), v, wi, h, nl, nv, nh)
                                     : bsdfDGGX(nh, ab) * bsdfVSmithGGXCorrelated(nv, nl, ab);
-        base = (1.0f - lobe.coatFactor * fc) * lobe.sheenScale * (dv *
-                                                bsdfSpecColorIrid(lobe.spec, lobe.irid, Fd, diVec(s.albedo), saturate(s.metallic), vh)) * nl;
+        base = bsdfAboveBase(lobe.coatFactor, nc, v, lobe.sheenScale) *
+               (dv * bsdfSpecColorIrid(lobe.spec, lobe.irid, Fd, diVec(s.albedo), saturate(s.metallic), vh)) * nl;
     }
     const float ncl = dot(nc, wi), ncv = max(dot(nc, v), 1e-4f);
     if (ncl > 0 && dot(v + wi, v + wi) >= 1e-20f) {
@@ -238,7 +239,8 @@ inline float3 reflectionDeclaredTransmission(GPUDISurface s,ReflectionLobe lobe,
     const float3 absorption=volume?bsdfVolumeAbsorption(lobe.transAttenuationColor,lobe.transAttenuationDistance,lobe.transThickness):float3(1.0f);
     float3 direction=-v;if(volume){const float3 refracted=refract(-v,n,1.0f/lobe.transIor);if(dot(refracted,refracted)>0)direction=normalize(refracted);}
     const float3 L=reflectionProbeRadiance(diVec(s.position),direction,s.roughness,true,p,probes,atlas,path);
-    return bsdfTransmissionEnvWeight(lobe.transFactor,saturate(s.metallic),diffuseWeight,diVec(s.albedo),absorption)*L;
+    return bsdfTransmissionEnvWeight(lobe.transFactor,saturate(s.metallic),diffuseWeight,diVec(s.albedo),absorption,
+        bsdfAboveBase(lobe.coatFactor,lobe.coatNormal,v,lobe.sheenScale))*L;
 }
 #endif
 struct ReflectionSSRHit {uint pixel;float distance;float3 point;bool valid;};
@@ -285,12 +287,11 @@ inline GPUSpecularSample reflectionFallback(GPUDISurface surface,ReflectionDirec
     const auto hit=reflectionSSR(diVec(surface.position),direction.direction,p,depth,surface.roughness);
     if(hit.valid&&surfaces[hit.pixel].valid){const GPUDISurface secondary=surfaces[hit.pixel];out.path=REFLECTION_PATH_SSR;out.hitDistance=hit.distance;
         out.secondarySlot=secondary.instanceSlot;out.secondaryGeneration=secondary.instanceGeneration;
-        // The SSR source omits emission when DI integrates emitters (pre-
-        // compose) and the cached outgoing radiance includes it: both keep
-        // exactly the fallback's share of the hit receiver's emission.
+        // The cache holds reflected radiance, and the SSR source omits emission
+        // when DI integrates emitters: both add the fallback's share of the
+        // emission of the hit receiver.
         const float share=reflectionFallbackEmissionShare(p,surface.roughness);const float3 emission=unpackEmission3(secondary.pad[1]);
-        if((p.flags&REFLECTION_ENABLE_CACHE)&&giCacheLookup(hit.point,diVec(secondary.geometricNormal),-direction.direction,gi,cache,L)){out.path=REFLECTION_PATH_CACHE;
-            if(p.flags&REFLECTION_EXCLUDE_DI_EMISSION)L=max(L-(1.0f-share)*emission,0.0f);}
+        if((p.flags&REFLECTION_ENABLE_CACHE)&&giCacheLookup(hit.point,diVec(secondary.geometricNormal),gi,cache,L)){out.path=REFLECTION_PATH_CACHE;L+=share*emission;}
         else{L=baseRadiance.read(uint2(hit.pixel%p.width,hit.pixel/p.width)).rgb;if(p.flags&REFLECTION_EXCLUDE_DI_EMISSION)L+=share*emission;}
     }else L=reflectionProbeRadiance(diVec(surface.position),direction.direction,surface.roughness,false,p,probes,probeAtlas,out.path);
     float3 result=L*direction.weight;if(!all(isfinite(L))||any(L<0)||!all(isfinite(result))||any(result<0)){out.flags|=SPECULAR_SAMPLE_ERROR;result=0;}

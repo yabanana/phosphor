@@ -1,8 +1,7 @@
-diff --git a/shaders/particles.metal b/shaders/particles.metal
-index 9aabe4c4..f41d7d6d 100644
---- a/shaders/particles.metal
-+++ b/shaders/particles.metal
-@@ -59,3 +59,4 @@ kernel void particle_update(constant GPUParticleParams& p [[buffer(0)]], const d
+diff --git a/shaders/particle_step_body.h b/shaders/particle_step_body.h
+--- a/shaders/particle_step_body.h
++++ b/shaders/particle_step_body.h
+@@ -51,3 +51,4 @@
          } else {
 -            survive = true;
 +            const uint slot = particleEmitterSlot(source[tid].emitter);

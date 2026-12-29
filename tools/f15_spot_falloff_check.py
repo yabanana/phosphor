@@ -11,7 +11,7 @@ smoothstep ratio (relative), the outside panel below 0.002; NEGATIVE CONTROL: th
 at least one panel by more than 3 % (at these angles they differ from smoothstep by 13 / 34 / 45 % and more), otherwise the fixture cannot tell the
 falloffs apart.
 
-  python3 "$H/gpulock.py" python3 -I tools/f15_spot_falloff_check.py run OUTDIR [BINARY]
+  python3 -I tools/f15_spot_falloff_check.py run OUTDIR [BINARY]
   python3 -I tools/f15_spot_falloff_check.py verify OUTDIR
 
 F15 closure round 3: SECONDARY lighting arms (`arms-run` / `arms-verify` / `selftest`).  The sentence above ("covered by the two implementations measured
@@ -31,7 +31,7 @@ Thresholds fixed before any capture was compared: every in-cone tilt within `TOL
 tilt 0 delta, and BOTH controls (linear, t^2) must miss at least one tilt by more than `TOL_ARM` (`selftest` proves the controls discriminate on the model
 itself for every arm: the minimum over arms of the maximum miss is above twice the tolerance).
 
-  python3 "$H/gpulock.py" python3 -I tools/f15_spot_falloff_check.py arms-run OUTDIR [BINARY] [--arms rtrefl,probe,gi]
+  python3 -I tools/f15_spot_falloff_check.py arms-run OUTDIR [BINARY] [--arms rtrefl,probe,gi]
   python3 -I tools/f15_spot_falloff_check.py arms-verify OUTDIR [--arms ...]
   python3 -I tools/f15_spot_falloff_check.py selftest
 """
@@ -49,6 +49,8 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f15_unlit_lights_check as base  # noqa: E402
+import gpu_lock  # noqa: E402
+import pfm  # noqa: E402
 
 INNER, OUTER = 0.3, 0.6
 ANGLES = [0.0, 0.38, 0.5, 0.55]
@@ -97,7 +99,7 @@ def capture(binary, out, path, name, gltf):
            *PATHS[path], "--post", "--upscaler", "native", "--warmup", "48", "--frames", "1", "--fixed-timestep", "--offscreen", "--no-ui", "--no-vsync",
            "--no-gpu-timing", "--pipeline-sync", "--resolution", "1280x720", "--capture-linear", str(out / f"{name}.pfm")]
     env = {k: v for k, v in os.environ.items() if not k.startswith("MTL_")}
-    with (out / f"{name}.log").open("w") as f:
+    with gpu_lock.hold(), (out / f"{name}.log").open("w") as f:
         return subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=300).returncode
 
 
@@ -108,7 +110,7 @@ def verify(out):
         on, off = out / f"{path}-on.pfm", out / f"{path}-off.pfm"
         if not (on.exists() and off.exists()):
             lines.append(f"{path}: missing capture"); ok = False; continue
-        a, b = base.read_pfm(on), base.read_pfm(off)
+        a, b = pfm.read(on), pfm.read(off)
         deltas = []
         for x in panels():
             cx, cy = base.project_camera(x, 3.0, base.LIGHT_Z, (a[0], a[1]))
@@ -242,7 +244,7 @@ def arm_capture(binary, folder, arm, name, gltf):
     env = {k: v for k, v in os.environ.items() if not k.startswith("MTL_")}
     env["MTL_DEBUG_LAYER"] = "1"
     env["MTL_DEBUG_LAYER_WARNING_MODE"] = "nslog"
-    with (folder / f"{name}.log").open("w") as f:
+    with gpu_lock.hold(), (folder / f"{name}.log").open("w") as f:
         code = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=600).returncode
     text = (folder / f"{name}.log").read_text(errors="replace")
     return code, ("Failed with error:" in text and not os.environ.get("F15_VC_ALLOW_MISS")) or not re.search(r"^EXIT 0$", text, re.M)
@@ -307,7 +309,7 @@ def arms_verify(out, arms):
         files = {n: folder / f"{n}.pfm" for n in arm_names()}
         if not all(f.exists() for f in files.values()):
             lines.append(f"{arm}: missing capture"); ok = False; continue
-        img = {n: base.read_pfm(f) for n, f in files.items()}
+        img = {n: pfm.read(f) for n, f in files.items()}
         w, h = img["off"][0], img["off"][1]
         deltas = {}
         if ARMS[arm]["wall"] == "diffuse":
@@ -416,7 +418,7 @@ def giemit_verify(out, spot_out):
     spot = (out / spot_out).resolve()
 
     def img(path):
-        return base.read_pfm(path)
+        return pfm.read(path)
     off_a = img(spot / "gi" / "off.pfm")
     w, h = off_a[0], off_a[1]
     pixels = wall_pixels((w, h))

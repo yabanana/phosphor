@@ -120,7 +120,7 @@
       "class": "step",
       "row": 18,
       "type": "command",
-      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{BIN}", "--out", "{STEP}", "--extra=--upscaler", "--extra=temporal", "--extra=--no-pipeline-archive", "--only", "oit-planes-4", "--only", "oit-backdrop"],
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--binary", "{BIN}", "--out", "{STEP}", "--extra=--upscaler", "--extra=temporal", "--extra=--no-pipeline-archive", "--only", "oit-planes-4", "--only", "oit-backdrop"],
       "expect_exit": 1,
       "expect_regex": ["^RED \\(exit 1\\)$", "^refused oit-planes-4: reference refused: .*a jittered camera is refused$"],
       "why": ".scratch/f16/briefs/09b1.md:540 --upscaler temporal captured and reported (no equality asserted). Battery attempt 4 (2026-12-04): the CPU references refuse a jittered camera (tools/f16_reference.py read_snapshot), so under --upscaler temporal the OIT keys have no equality to assert; f16_check now reports a refused reference as the key's failure with its reason (it ended the run as an internal error, exit 5).  The step asserts the valid captures (exit 6 fails it), the RED verdict and the refusal line of every judged key."

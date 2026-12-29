@@ -2,7 +2,6 @@
 #include "core/profile.h"
 
 #include <cstdio>
-#include <exception>
 #include <utility>
 
 #if defined(__APPLE__) || defined(__linux__)
@@ -43,14 +42,11 @@ CompileQueue::CompileQueue(u32 workers, ThreadInit threadInit) : threadInit_(std
 }
 
 CompileQueue::~CompileQueue() {
-    std::vector<Item> dropped; // destroyed outside the lock
+    decltype(queue_) dropped; // queued jobs never run; destroyed outside the lock
     {
         std::lock_guard lock(mutex_);
         stop_ = true;
-        for (auto& q : queues_) {
-            for (auto& item : q) dropped.push_back(std::move(item));
-            q.clear(); // queued jobs never run
-        }
+        dropped.swap(queue_);
     }
     workCv_.notify_all();
     idleCv_.notify_all();
@@ -60,52 +56,24 @@ CompileQueue::~CompileQueue() {
     for (auto& t : threads_) t.join();
 }
 
-void CompileQueue::submit(CompilePriority priority, u32 generation, Job job) {
+void CompileQueue::submit(CompilePriority priority, Job job, Job onThrow) {
     if (!job) return;
     {
         std::lock_guard lock(mutex_);
         if (stop_) return; // destructor running: a running job submitting more work
-        queues_[static_cast<u32>(priority)].push_back(Item{generation, std::move(job)});
+        queue_.emplace(priority, Item{std::move(job), std::move(onThrow)});
     }
     workCv_.notify_one();
 }
 
-u32 CompileQueue::cancelBefore(u32 generation) {
-    std::vector<Item> dropped; // destroyed outside the lock
-    bool              idle = false;
-    {
-        std::lock_guard lock(mutex_);
-        for (auto& q : queues_) {
-            for (auto it = q.begin(); it != q.end();) {
-                if (it->generation < generation) {
-                    dropped.push_back(std::move(*it));
-                    it = q.erase(it);
-                } else {
-                    ++it;
-                }
-            }
-        }
-        idle = running_ == 0 && queues_[0].empty() && queues_[1].empty() && queues_[2].empty();
-    }
-    if (idle && !dropped.empty()) idleCv_.notify_all();
-    return static_cast<u32>(dropped.size());
-}
-
 void CompileQueue::waitIdle() {
     std::unique_lock lock(mutex_);
-    idleCv_.wait(lock, [this] {
-        return running_ == 0 && queues_[0].empty() && queues_[1].empty() && queues_[2].empty();
-    });
+    idleCv_.wait(lock, [this] { return running_ == 0 && queue_.empty(); });
 }
 
 size_t CompileQueue::outstanding() const {
     std::lock_guard lock(mutex_);
-    return queues_[0].size() + queues_[1].size() + queues_[2].size() + running_;
-}
-
-u64 CompileQueue::completed() const {
-    std::lock_guard lock(mutex_);
-    return completed_;
+    return queue_.size() + running_;
 }
 
 void CompileQueue::workerMain(u32 id) {
@@ -114,36 +82,26 @@ void CompileQueue::workerMain(u32 id) {
 
     std::unique_lock lock(mutex_);
     for (;;) {
-        workCv_.wait(lock, [this] {
-            return stop_ || !queues_[0].empty() || !queues_[1].empty() || !queues_[2].empty();
-        });
+        workCv_.wait(lock, [this] { return stop_ || !queue_.empty(); });
         if (stop_) return;
 
-        Job job;
-        for (auto& q : queues_) {
-            if (!q.empty()) {
-                job = std::move(q.front().job);
-                q.pop_front();
-                break;
-            }
-        }
+        Item item = std::move(queue_.begin()->second);
+        queue_.erase(queue_.begin());
         ++running_;
         lock.unlock();
 
         try {
             PH_ZONE("Compile job");
-            job();
+            item.job();
         } catch (...) {
             // A throwing job must never kill the worker; the exception is dropped.
+            if (item.onThrow) item.onThrow();
         }
-        job = nullptr; // destroy captures before the job counts as finished
+        item = {}; // destroy captures before the job counts as finished
 
         lock.lock();
         --running_;
-        ++completed_;
-        if (running_ == 0 && queues_[0].empty() && queues_[1].empty() && queues_[2].empty()) {
-            idleCv_.notify_all();
-        }
+        if (running_ == 0 && queue_.empty()) idleCv_.notify_all();
     }
 }
 

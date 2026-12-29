@@ -164,13 +164,9 @@ public:
     [[nodiscard]] static std::span<const std::string_view> scenarios();
     // Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static const MaterialScenarioSpec& spec(std::string_view scenario);
-    // Radiance of the scene's declared isotropic environment (0 for an unknown
-    // or empty scenario); the engine reads it for every light path.
-    [[nodiscard]] static float environmentRadiance(std::string_view scenario);
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
     void update(float, ECS&) override;
-    void teardown(ECS&, GpuScene&) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-material-validation-v2"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -182,8 +178,6 @@ public:
 
     [[nodiscard]] std::string_view scenario() const { return scenario_; }
     [[nodiscard]] std::span<const EntityID> spheres() const { return spheres_; } // row-major: row * columns + column
-    [[nodiscard]] EntityID sun() const { return sun_; }
-    [[nodiscard]] std::span<const EntityID> pointLights() const { return pointLights_; }
 
     // Probe spheres of the toggle test (row-major index): the neutral sphere whose feature bit flips
     // and the sphere whose specularFactor alternates.
@@ -203,9 +197,6 @@ private:
     u32 toggleEvery_ = 0, updates_ = 0;
     bool toggleEvent_ = false;
     std::vector<EntityID> spheres_;
-    EntityID sun_ = INVALID_ENTITY;
-    std::vector<EntityID> pointLights_;
-    std::vector<EntityID> extras_; // giBackWall: the wall and the anchor
 };
 
 } // namespace phosphor

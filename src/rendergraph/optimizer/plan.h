@@ -2,13 +2,14 @@
 
 #include "rendergraph/render_graph.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace phosphor::rg {
 
 // ---------------------------------------------------------------------------
-// OPT-1.1 -- offline graph plans.
+// Offline graph plans.
 //
 // A plan is chosen offline (tools/graph_opt, optimizer.h) for one graph
 // FAMILY -- the identity of a graph before it is built, e.g.
@@ -30,7 +31,7 @@ namespace phosphor::rg {
 inline constexpr u32 kGraphPlanSchema = 1;
 
 struct PlanMetrics {
-    double dramBytes = 0; // estimated DRAM bytes per frame (O1)
+    double dramBytes = 0; // estimated DRAM bytes per frame
     double heapBytes = 0; // transient heap
     double maxLive   = 0; // lower bound of the heap for this order
     double timeMs    = 0; // cost-model frame time
@@ -45,7 +46,7 @@ struct GraphPlan {
     AliasPolicy   aliasPolicy   = AliasPolicy::Greedy;
     BarrierPolicy barrierPolicy = BarrierPolicy::Conservative;
     PlanMetrics predicted;            // with this plan
-    PlanMetrics baseline;             // same family, compiler of end of F4 ("off")
+    PlanMetrics baseline;             // same family, "off": greedy order and policies
     std::string method;               // "dp", "anneal", "greedy" (informational)
 };
 
@@ -57,12 +58,11 @@ struct GraphPlan {
 /// across runs and platforms (no pointers, no indices of unnamed passes).
 [[nodiscard]] u64 graphKey(const RenderGraph& graph, const std::vector<std::string>& passes = {});
 
-/// Execution order (pass indices) for `graph` from `plan`: the planned passes
-/// in plan order, then the unplanned live ones in declaration order (culled
-/// passes are left out).  Empty and
-/// `*error` set if a planned name is missing or duplicated, or the key does
+/// CompileOptions::order (pass indices) for `graph` from `plan`.  Nothing, and
+/// `*error` set, if a planned name is missing or duplicated, or the key does
 /// not match.  Dependencies are checked by compile().
-[[nodiscard]] std::vector<u32> planOrder(const RenderGraph& graph, const GraphPlan& plan, std::string* error = nullptr);
+[[nodiscard]] std::optional<std::vector<u32>> planOrder(const RenderGraph& graph, const GraphPlan& plan,
+                                                        std::string* error = nullptr);
 
 [[nodiscard]] std::string toJson(const std::vector<GraphPlan>& plans);
 /// false (and *error) on malformed JSON, another schema or unknown policies.

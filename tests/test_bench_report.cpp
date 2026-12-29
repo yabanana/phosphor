@@ -31,6 +31,47 @@ TEST_CASE("bench report line: scene part is appended only when present") {
           " | scene on 1000000 inst 24 buckets visible 350000 upload 4096 B cpu-cmds 3");
 }
 
+TEST_CASE("bench report: finite values keep their text") {
+    BenchReport r;
+    r.fps = 59.94f;
+    r.frameMs = {16.684f, 0.1f, 16.5f, 33.0f, 40.0f, 20.25f};
+    r.rendering.present = true;
+    r.rendering.exposure = 0.1f;
+    r.rendering.headroom = 2.5f;
+    r.rendering.potentialHeadroom = 16.0f;
+    r.rendering.mipBias = -1.0f;
+    r.rt.present = true;
+    r.rt.blasBuildMs = 2.5f;
+    r.rt.proxyShadowErrorPct = 0.1f;
+    r.rt.proxyPrimaryErrorPct = 0.0625f;
+    r.rt.proxyDt95 = 1234.5f;
+    r.rt.proxyAcnePct = 1e-7f;
+    CHECK(reportToJson(r) == R"({
+  "schema_version": 13,
+  "bench": "",
+  "device": "",
+  "width": 0,
+  "height": 0,
+  "vsync": true,
+  "ui": true,
+  "frames": 0,
+  "fps": 59.94,
+  "gpu_allocations": 0,
+  "cpu_heap_blocks_delta": 0,
+  "cpu_heap_bytes_delta": 0,
+  "frame_ms": {"mean": 16.6840, "min": 0.1000, "p50": 16.5000, "p95": 20.2500, "p99": 33.0000, "max": 40.0000},
+  "cpu_ms": {"mean": 0.0000, "min": 0.0000, "p50": 0.0000, "p95": 0.0000, "p99": 0.0000, "max": 0.0000},
+  "gpu_ms": {"mean": 0.0000, "min": 0.0000, "p50": 0.0000, "p95": 0.0000, "p99": 0.0000, "max": 0.0000},
+  "wait_ms": {"mean": 0.0000, "min": 0.0000, "p50": 0.0000, "p95": 0.0000, "p99": 0.0000, "max": 0.0000},
+  "gpu_timing": false,
+  "gpu_timing_unfused": false,
+  "memory": {"categories": {"Geometry": {"bytes_last": 0, "count_last": 0, "bytes_max": 0}, "Textures": {"bytes_last": 0, "count_last": 0, "bytes_max": 0}, "Upload": {"bytes_last": 0, "count_last": 0, "bytes_max": 0}, "Transient": {"bytes_last": 0, "count_last": 0, "bytes_max": 0}, "RenderTargets": {"bytes_last": 0, "count_last": 0, "bytes_max": 0}, "Scene": {"bytes_last": 0, "count_last": 0, "bytes_max": 0}, "RayTracing": {"bytes_last": 0, "count_last": 0, "bytes_max": 0}, "Other": {"bytes_last": 0, "count_last": 0, "bytes_max": 0}}},
+  "rendering": {"offscreen": false, "path": "", "asset": "", "material_binning_requested": false, "post": false, "specular_ms": false, "upscaler_effective": "", "tonemap": "", "input_width_last": 0, "input_height_last": 0, "views": 1, "frames_in_flight": 3, "gpu_failures": 0, "auto_exposure": false, "exposure_last": 0.100000, "edr": false, "display_headroom_last": 2.500000, "display_potential_headroom": 16.000000, "temporal_frames_total": 0, "native_frames_total": 0, "history_resets_total": 0, "binned_frames_total": 0, "generic_frames_total": 0, "feature_binned_frames_total": 0, "class_bins": 0, "class_overflow": 0, "guide_checks": 0, "shaded_pixels_last": 0, "reused_pixels_last": 0, "device_allocated_bytes_last": 0, "engine_resource_bytes_last": 0, "worker_device_allocated_bytes_last": 0, "worker_physical_footprint_last": 0, "worker_shared_bridge_bytes_last": 0, "parent_physical_footprint_last": 0, "workers_spawned_total": 0, "workers_reaped_at_report": 0, "workers_peak_live": 0, "worker_failures": 0, "gpu_time_scope": "graphics_submission_span", "command_buffer_rebuilds_total": 0, "command_buffer_rebuilds_measured": 0, "mip_bias_last": -1.000000, "guide_failures": 0},
+  "rt": {"enabled": false, "proxy_mode": "", "probe": "", "alpha_strategy": "", "effective_family": "", "blas_count": 0, "compacted_count": 0, "instances": 0, "capacity": 0, "checks": 0, "check_failures": 0, "blas_bytes": 0, "uncompacted_bytes": 0, "blas_scratch_bytes": 0, "tlas_bytes": 0, "tlas_scratch_bytes": 0, "full_triangles": 0, "proxy_triangles": 0, "tlas_builds": 0, "tlas_refits": 0, "blas_builds": 0, "blas_refits": 0, "compactions": 0, "proxy_meshes": 0, "probe_rays": 0, "visibility_compared": 0, "visibility_mismatches": 0, "alpha_tests": 0, "opaque_alpha_tests": 0, "blas_build_ms": 2.500000, "proxy_shadow_error_pct": 0.100000, "proxy_primary_error_pct": 0.062500, "proxy_dt95_cm": 1234.500000, "proxy_acne_pct": 0.000000, "tlas_update_ms": {"mean": 0.0000, "min": 0.0000, "p50": 0.0000, "p95": 0.0000, "p99": 0.0000, "max": 0.0000}, "probe_ms": {"mean": 0.0000, "min": 0.0000, "p50": 0.0000, "p95": 0.0000, "p99": 0.0000, "max": 0.0000}, "probe_ns_per_ray": {"mean": 0.0000, "min": 0.0000, "p50": 0.0000, "p95": 0.0000, "p99": 0.0000, "max": 0.0000}}
+}
+)");
+}
+
 TEST_CASE("F9 bench report emits all typed RT evidence only when present") {
     BenchReport report;
     auto document = nlohmann::json::parse(reportToJson(report));
@@ -101,7 +142,7 @@ TEST_CASE("F9 bench report emits all typed RT evidence only when present") {
     CHECK_FALSE(nlohmann::json::parse(reportToJson(report)).contains("rt"));
 }
 
-TEST_CASE("F9 RT report keeps JSON valid for non-finite diagnostic samples") {
+TEST_CASE("F9 RT report writes null for a diagnostic sample that is not finite") {
     BenchReport report;
     auto& rt = report.rt;
     rt.present = true;
@@ -112,13 +153,30 @@ TEST_CASE("F9 RT report keeps JSON valid for non-finite diagnostic samples") {
     rt.proxyAcnePct = std::numeric_limits<float>::infinity();
     rt.tlasUpdateMs.mean = std::numeric_limits<float>::infinity();
     rt.probeMs.max = std::numeric_limits<float>::quiet_NaN();
-    rt.probeNsPerRay.p99 = std::numeric_limits<float>::infinity();
+    rt.probeNsPerRay.p99 = -std::numeric_limits<float>::infinity();
     const auto object = nlohmann::json::parse(reportToJson(report)).at("rt");
     for (const char* key : {"blas_build_ms", "proxy_shadow_error_pct", "proxy_primary_error_pct", "proxy_dt95_cm", "proxy_acne_pct"})
-        CHECK(object.at(key) == 0);
-    CHECK(object.at("tlas_update_ms").at("mean") == 0);
-    CHECK(object.at("probe_ms").at("max") == 0);
-    CHECK(object.at("probe_ns_per_ray").at("p99") == 0);
+        CHECK(object.at(key).is_null());
+    CHECK(object.at("tlas_update_ms").at("mean").is_null());
+    CHECK(object.at("probe_ms").at("max").is_null());
+    CHECK(object.at("probe_ns_per_ray").at("p99").is_null());
+}
+
+TEST_CASE("bench report: a rendering value or fps that is not finite is written as null") {
+    for (const float bad : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
+                            -std::numeric_limits<float>::infinity()}) {
+        BenchReport report;
+        report.fps = bad;
+        report.rendering.present = true;
+        report.rendering.exposure = bad;
+        report.rendering.headroom = bad;
+        report.rendering.potentialHeadroom = bad;
+        report.rendering.mipBias = bad;
+        const auto document = nlohmann::json::parse(reportToJson(report));
+        CHECK(document.at("fps").is_null());
+        for (const char* key : {"exposure_last", "display_headroom_last", "display_potential_headroom", "mip_bias_last"})
+            CHECK(document.at("rendering").at(key).is_null());
+    }
 }
 
 TEST_CASE("F10-F12 report labels opt-in lighting and the denoise boundary") {
@@ -141,19 +199,12 @@ TEST_CASE("F12 report identifies physical visibility ablation independently of c
     CHECK(json["lighting"]["checks"]==512);CHECK(json["lighting"]["failures"]==0);
 }
 
-TEST_CASE("Native denoise request reports custom execution and unqualified domain honestly") {
+TEST_CASE("the lighting report names the denoiser under both of its keys") {
     BenchReport report;report.lighting.present=true;
-    report.lighting.denoiseRequested="metalfx";report.lighting.denoiseEffective="custom";
-    report.lighting.denoiseFallback="UnqualifiedRadiometricDomain: custom Float32 selected before graph encoding";
-    report.lighting.denoiseRadiometricDomain="unqualified-scene-linear";
+    report.lighting.denoise="custom";
     const auto json=nlohmann::json::parse(reportToJson(report));
-    CHECK(json["lighting"]["denoise_requested"]=="metalfx");
+    CHECK(json["lighting"]["denoise_requested"]=="custom");
     CHECK(json["lighting"]["denoise_effective"]=="custom");
-    CHECK(json["lighting"]["denoise_radiometric_domain"]=="unqualified-scene-linear");
-    CHECK(json["lighting"]["denoise_native_production_qualified"]==false);
-    CHECK(json["lighting"]["denoise_native_factory_requests"]==0);
-    CHECK(json["lighting"]["denoise_native_encoded_frames"]==0);
-    CHECK(json["lighting"]["denoise_fallback"].get<std::string>().find("UnqualifiedRadiometricDomain")!=std::string::npos);
 }
 
 TEST_CASE("F15 bench report: schema 12 carries the materials support section only when present") {

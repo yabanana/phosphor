@@ -16,7 +16,7 @@ kernel void ddgi_trace(instance_acceleration_structure as [[buffer(0)]],
                        const device GPUMaterial* materials [[buffer(9)]],
                        const device DITextureHandle* textures [[buffer(10)]],
                        const device GPULight* lights [[buffer(11)]],
-                       device GPUGiReservoir* candidates [[buffer(12)]],
+                       device GPURadianceCacheSample* candidates [[buffer(12)]],
                        const device GPUSampledLight* sampled [[buffer(13)]],
                        constant GPUProbeTraceExtra& extra [[buffer(14)]],
                        const device GPUEmissiveSurface* emissive [[buffer(16)]],
@@ -34,7 +34,7 @@ kernel void ddgi_trace(instance_acceleration_structure as [[buffer(0)]],
     GPUProbeRay output{};output.direction[0]=direction.x;output.direction[1]=direction.y;output.direction[2]=direction.z;
     output.distance=p.maxDistance;
     float3 L=hit.hit?float3(0.0f):giEscapeRadiance(p); // an escaped ray returns the declared environment (ownership rule: gi_common.h)
-    GPUGiReservoir candidate{};
+    GPURadianceCacheSample candidate{};
     float3 point,normal;GiMaterial material;
     if(hit.hit && rtSurface(hit,instances,meshes,vertices,indices,p.slotCount,p.meshCount,point,normal) &&
         giMaterial(hit,p,instances,meshes,vertices,indices,materials,textures,material)) {
@@ -42,21 +42,13 @@ kernel void ddgi_trace(instance_acceleration_structure as [[buffer(0)]],
         output.backface=backface?1u:0u;output.distance=backface?-max(hit.t,1e-8f):hit.t;
         if(dot(normal,-direction)<0.0f) normal=-normal;
         uint seed=giHash(tid^giHash(p.frameIndex)^extra.frameSeed);
-        L=backface?float3(0.0f):giSecondaryRadiance(point,normal,material,as,ift,instances,p,lights,materials,textures,sampled,emissive,extra,seed,states,irradiance,moments);
+        L=backface?float3(0.0f):giSecondaryRadiance(point,normal,material.diffuse,as,ift,instances,p,lights,materials,textures,sampled,emissive,extra,seed,states,irradiance,moments);
         if(!backface) {
             for(uint i=0;i<3u;++i) {candidate.position[i]=point[i];candidate.normal[i]=normal[i];
-                candidate.radiance[i]=L[i];candidate.sourcePosition[i]=origin[i];candidate.sourceNormal[i]=direction[i];}
-            candidate.proposalSolidAngle=1.0f/(4.0f*M_PI_F);
-            candidate.proposalArea=candidate.proposalSolidAngle*max(0.0f,dot(normal,-direction))/max(hit.t*hit.t,1e-12f);
-            candidate.flags=GI_SAMPLE_VALID;candidate.slot=hit.slot;candidate.instanceGeneration=hit.generation;
-            candidate.geometryRevision=p.geometryRevision;candidate.lightRevision=p.lightRevision;
-            candidate.materialRevision=p.materialRevision;candidate.viewRevision=p.viewRevision;
+                candidate.radiance[i]=L[i];}
         }
     }
-    if(!all(isfinite(L))) {L=0.0f;candidate.flags=0u;}
-    // Cache candidate keeps full outgoing Le+reflected radiance. Atlas removes
-    // Le at this first segment because F11 samples direct emissive separately.
-    if(candidate.flags&GI_SAMPLE_VALID) L=max(L-material.emissive,0.0f);
+    if(!all(isfinite(L))) {L=0.0f;candidate={};}
     output.radiance[0]=L.x;output.radiance[1]=L.y;output.radiance[2]=L.z;
     rays[tid]=output;candidates[tid]=candidate;
 }
@@ -81,12 +73,19 @@ kernel void ddgi_classify(constant GPUProbeGridParams& p [[buffer(0)]],
     bool inside=float(backfaces)/float(p.raysPerProbe)>p.backfaceThreshold;
     float3 old(s.offset[0],s.offset[1],s.offset[2]),delta=0.0f;
     if(inside && backDistance<p.maxDistance) delta=escape*min(p.relocationStep,backDistance+p.minFrontDistance);
-    else if(frontDistance<p.minFrontDistance) delta=away*min(p.relocationStep,p.minFrontDistance-frontDistance);
+    // Between two surfaces closer than 2*minFrontDistance the probe would bounce forever and never become
+    // active, so front faces move it only within a travel budget. Leaving geometry is not limited.
+    else if(frontDistance<p.minFrontDistance &&
+            s.relocationTravel<p.maxRelocation*min(min(p.spacing[0],p.spacing[1]),p.spacing[2])) {
+        delta=away*min(p.relocationStep,p.minFrontDistance-frontDistance);
+        // A front-face move costs a whole step: just under 2*minFrontDistance the bounces are tiny.
+        s.relocationTravel+=p.relocationStep;
+    }
     float3 next=old+delta;
     float scaled=length(next/float3(p.spacing[0],p.spacing[1],p.spacing[2]));
     if(scaled>p.maxRelocation && scaled>0.0f) next*=p.maxRelocation/scaled;
     float moved=length(next-old);
-    s.relocationTravel+=moved;s.offset[0]=next.x;s.offset[1]=next.y;s.offset[2]=next.z;
+    s.offset[0]=next.x;s.offset[1]=next.y;s.offset[2]=next.z;
     s.state=(inside||moved>1e-6f)?GI_PROBE_INACTIVE:GI_PROBE_ACTIVE;
     s.age=s.state==GI_PROBE_ACTIVE?min(s.age,0xfffffffeu)+1u:0u;
     states[probe]=s;
@@ -145,6 +144,16 @@ kernel void ddgi_blend(constant GPUProbeGridParams& p [[buffer(0)]],
     }
 }
 
+// The probe-grid irradiance of the receiver at a pixel, for its normal or for the opposite one; 0 without a receiver.
+inline float3 ddgiReceiver(uint2 pixel,bool back,constant GPUProbeGridParams& p,const device GPUProbeState* states,
+                           texture2d<float,access::read> positions,texture2d<float,access::read> normals,
+                           texture2d<float> irradiance,texture2d<float> moments) {
+    const float4 point=positions.read(pixel),normal=normals.read(pixel);
+    if(!(point.w>0.0f && normal.w>0.0f)) return 0.0f;
+    return giIrradiance(point.xyz,back?-normal.xyz:normal.xyz,p,states,irradiance,moments,true);
+}
+inline half4 ddgiBackTexel(float3 E) { return half4(half3(min(E,float3(65000.0f))),1.0h); }
+
 kernel void ddgi_resolve(constant GPUProbeGridParams& p [[buffer(0)]],
                          const device GPUProbeState* states [[buffer(1)]],
                          texture2d<float,access::read> positions [[texture(0)]],
@@ -152,14 +161,13 @@ kernel void ddgi_resolve(constant GPUProbeGridParams& p [[buffer(0)]],
                          texture2d<float> irradiance [[texture(2)]],texture2d<float> moments [[texture(3)]],
                          texture2d<float,access::write> indirectIrradiance [[texture(4)]],uint2 pixel [[thread_position_in_grid]]) {
     if(pixel.x>=p.width || pixel.y>=p.height) return;
-    float4 point=positions.read(pixel),normal=normals.read(pixel);
-    float3 E=(point.w>0.0f && normal.w>0.0f)?giIrradiance(point.xyz,normal.xyz,p,states,irradiance,moments,true):float3(0.0f);
+    const float3 E=ddgiReceiver(pixel,false,p,states,positions,normals,irradiance,moments);
     indirectIrradiance.write(float4(E,1.0f),pixel);
 }
 
-// F15.1 (ticket 19): the second probe-grid irradiance of the thin-walled subsurface lobe, E(-N).  Same lookup as ddgi_resolve with the
-// geometric normal negated, written only for the pixels whose lobe guide carries a thin subsurface lobe (the volumetric mode does not
-// transmit); every other texel is 0 and never read.  Not a new signal: the probe atlas is the denoised quantity, the lookup is smooth.
+// The second probe-grid irradiance of the thin-walled subsurface lobe, E(-N), written only for the pixels whose lobe
+// guide carries a thin subsurface lobe (the volumetric mode does not transmit); every other texel is 0 and never read.
+// Not a new signal: the probe atlas is the denoised quantity, the lookup is smooth.
 kernel void ddgi_resolve_back(constant GPUProbeGridParams& p [[buffer(0)]],
                               const device GPUProbeState* states [[buffer(1)]],
                               const device GPULobeGuide* guides [[buffer(2)]],
@@ -169,12 +177,9 @@ kernel void ddgi_resolve_back(constant GPUProbeGridParams& p [[buffer(0)]],
                               texture2d<half,access::write> backIrradiance [[texture(4)]],uint2 pixel [[thread_position_in_grid]]) {
     if(pixel.x>=p.width || pixel.y>=p.height) return;
     const uint features=guides[pixel.y*p.width+pixel.x].features;
-    float3 E=0.0f;
-    if((features&MATERIAL_FEATURE_SUBSURFACE)!=0u && (features&LOBE_GUIDE_FLAG_SUBSURFACE_VOLUMETRIC)==0u) {
-        const float4 point=positions.read(pixel),normal=normals.read(pixel);
-        if(point.w>0.0f && normal.w>0.0f) E=giIrradiance(point.xyz,-normal.xyz,p,states,irradiance,moments,true);
-    }
-    backIrradiance.write(half4(half3(min(E,float3(65000.0f))),1.0h),pixel);
+    const bool thin=(features&MATERIAL_FEATURE_SUBSURFACE)!=0u && (features&LOBE_GUIDE_FLAG_SUBSURFACE_VOLUMETRIC)==0u;
+    const float3 E=thin?ddgiReceiver(pixel,true,p,states,positions,normals,irradiance,moments):float3(0.0f);
+    backIrradiance.write(ddgiBackTexel(E),pixel);
 }
 
 // F15 closure (ticket 19): the same lookup for EVERY valid receiver (no lobe guide): the legacy resolve shades thin-walled subsurface
@@ -187,8 +192,5 @@ kernel void ddgi_resolve_back_all(constant GPUProbeGridParams& p [[buffer(0)]],
                                   texture2d<float> irradiance [[texture(2)]],texture2d<float> moments [[texture(3)]],
                                   texture2d<half,access::write> backIrradiance [[texture(4)]],uint2 pixel [[thread_position_in_grid]]) {
     if(pixel.x>=p.width || pixel.y>=p.height) return;
-    float3 E=0.0f;
-    const float4 point=positions.read(pixel),normal=normals.read(pixel);
-    if(point.w>0.0f && normal.w>0.0f) E=giIrradiance(point.xyz,-normal.xyz,p,states,irradiance,moments,true);
-    backIrradiance.write(half4(half3(min(E,float3(65000.0f))),1.0h),pixel);
+    backIrradiance.write(ddgiBackTexel(ddgiReceiver(pixel,true,p,states,positions,normals,irradiance,moments)),pixel);
 }

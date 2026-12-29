@@ -496,12 +496,11 @@ bool sameEntries(const std::vector<GPUMeshletCandidate>& a, const std::vector<GP
 // The rig camera, aimed as Engine::aimCamera aims a non-orbit setup (the two lines below, as 32's viewFrom).
 GPUMeshletCullParams rigParams(const TransparencyValidation& bench) {
     const CameraSetup setup = bench.getDefaultCamera();
-    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f, 1000.0f);
+    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f);
     const glm::vec3 dir = glm::normalize(setup.target - setup.position);
     camera.setPosition(setup.position);
     camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));
-    camera.updateMatrices();
-    const glm::mat4 m = camera.getViewProjection();
+    const glm::mat4 m = camera.getProjection() * camera.getView();
     GPUMeshletCullParams p{};
     std::memcpy(p.viewProj, &m[0][0], sizeof(p.viewProj));
     return p;
@@ -1256,7 +1255,7 @@ TEST_CASE("F16 11 P4: the unsorted flag reaches the cull parameters only on a fr
     const std::string code = codeOf("src/platform/metal/mesh_renderer.cpp");
     const std::vector<std::string> needles = {"p.corruptId=MESHLET_CORRUPT_TCOUNT;",
                                               "if(frame_.transparentList&&params.transparentUnsorted)p.flags|=MESHLET_CULL_TRANSPARENT_UNSORTED;",
-                                              "corruptDepth_=params.corrupt==MeshletCorruption::Depth;"};
+                                              "corruptDepth_=corrupt==MeshletCorruption::Depth;"};
     CHECK(inOrderOnce(code, needles));
     CHECK(countOf(code, "MESHLET_CULL_TRANSPARENT_UNSORTED") == 1u);
     const std::string header = codeOf("src/platform/metal/mesh_renderer.h");
@@ -1269,8 +1268,8 @@ TEST_CASE("F16 11 P4: the unsorted flag reaches the cull parameters only on a fr
 
 TEST_CASE("F16 11 P5: the engine hooks") {
     const std::string code = codeOf("src/app/engine.cpp");
-    const std::string flagLine = "mp.transparentList=prepareF16TransparentList();mp.transparentUnsorted=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_UNSORTED;mesh_->requestCheckReadback(meshletCheckFrame);";
-    const std::string consumeLine = "lastMeshletCounters_=mesh_->counters(slot);mesh_->consumeTransparentOrder(slot);";
+    const std::string flagLine = "mp.transparentList=prepareF16TransparentList(transparent);mp.transparentUnsorted=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_UNSORTED;mp.selfCheck=meshletCheckFrame;";
+    const std::string consumeLine = "if(mesh_){mesh_->consumeTransparentOrder(slot);";
     const std::string reportLine = "fillF16OitReport(report);if(mesh_)report.transparency.unsortedFramesTotal=mesh_->transparentUnsortedFrames();fillF16ParticleReport(report.particles);";
     CHECK(countOf(code, flagLine) == 1u);
     CHECK(countOf(code, consumeLine) == 1u);

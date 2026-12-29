@@ -127,7 +127,7 @@ camera cuts, moving lights/emissive/casters, switch/hot reload, archive fallback
 leaks, zero steady-state GPU allocations, negative controls and F9/F7/F8 regressions.
 Per-phase raw files/commands are in the writer handoffs and runner manifest.
 
-Cornell/thin-wall/offscreen/bias/disocclusion/cache-stress fixtures are selected
+Cornell/thin-wall/offscreen/bias/disocclusion fixtures are selected
 with `--bench 6 --lighting-scene NAME`. To actually test an embedded DDGI probe,
 use `--gi-probe-anchor 0.9,1,-0.8 --gi-spacing 0.5`. A default auto grid does NOT
 prove a probe was embedded. Freeze snapshot/candidate at matching frame numbers.

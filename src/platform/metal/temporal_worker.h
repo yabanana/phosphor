@@ -28,7 +28,6 @@ class TemporalWorker {
     const temporal_worker::Layout &layout() const;
     u64 deviceBytes() const;
     u64 physicalFootprint() const;
-    u64 gpuAllocations() const;
     static u64 spawnedCount();
     static u64 reapedCount();
     static u64 peakLiveCount();

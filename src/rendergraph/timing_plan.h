@@ -9,7 +9,7 @@
 namespace phosphor::rg {
 
 // ---------------------------------------------------------------------------
-// TimingPlan (F4.1) -- which GPU intervals of a compiled graph are timed.
+// TimingPlan -- which GPU intervals of a compiled graph are timed.
 //
 // Measured on M5 Max (docs/opt-log.md, "F4 — Spike di osservabilità"):
 //   * a timestamp written at the START of an encoder is written late when
@@ -25,7 +25,7 @@ namespace phosphor::rg {
 //
 // Units are listed in encode order.  Query layout of one frame slot:
 // [0, units.size())                   end timestamp of unit i,
-// [units.size(), queriesPerFrame())   commit-start timestamps, in the order
+// from units.size()                   commit-start timestamps, in the order
 //                                     the executor writes them.
 // ---------------------------------------------------------------------------
 
@@ -39,12 +39,10 @@ struct TimedUnit {
     std::string   name;              // pass name, or "A + B" for a fused render group
     Queue         queue = Queue::Graphics;
     TimestampKind kind  = TimestampKind::RenderEnd;
-    u32           encoder       = 0; // index into CompiledGraph::encoders
     u32           firstPosition = 0; // positions (CompiledGraph::order) covered, inclusive
     u32           lastPosition  = 0;
-    bool          fused         = false; // more than one pass in one render group
-    std::vector<u32> passes;         // pass indices (RenderGraph::passes()) covered
-    u64           dramBytes     = 0; // estimatePassBandwidth summed over `passes`
+    std::vector<u32> passes;         // pass indices (RenderGraph::passes()) covered, several for a fused render group
+    u64           dramBytes     = 0; // estimateBandwidth summed over `passes`
     // Union of explicitly declared read/write stages of the covered passes.
     // Resource kind and pass name do not imply a stage: tracing an AS at
     // Dispatch stays Dispatch; an AS build/refit carries StageAccelerationStructure.
@@ -56,31 +54,11 @@ struct TimedUnit {
 
 struct TimingPlan {
     std::vector<TimedUnit> units;
-    /// Per position: the unit that covers it (~0u for none).
+    /// Per position: the unit that covers it.
     std::vector<u32> unitOfPosition;
-    /// Commit-start queries reserved per frame (after the unit queries).
-    u32 commitStartQueries = 0;
-
-    [[nodiscard]] u32 queriesPerFrame() const { return static_cast<u32>(units.size()) + commitStartQueries; }
 };
 
-/// Build the plan of a successfully compiled graph.  `maxCommits` bounds the
-/// commit-start queries (MetalContext::MAX_FRAME_SUBMISSIONS in the engine).
-/// Culled passes are not covered.
-[[nodiscard]] TimingPlan buildTimingPlan(const RenderGraph& graph, const CompiledGraph& compiled, u32 maxCommits);
-
-/// Estimated DRAM bytes per pass (index = RenderGraph pass index; culled
-/// passes 0).  Same model as estimateBandwidth() (graph_dump.h): attachment
-/// load/store traffic of a render group is charged to the pass that performs
-/// it (loads to the first member that touches the attachment, stores to the
-/// last), memoryless resources cost nothing; shader reads/writes and copies
-/// are charged to their pass.  The per-pass sum equals
-/// estimateBandwidth().totalBytes().
-struct PassTraffic {
-    u64 readBytes  = 0;
-    u64 writeBytes = 0;
-    [[nodiscard]] u64 total() const { return readBytes + writeBytes; }
-};
-[[nodiscard]] std::vector<PassTraffic> estimatePassBandwidth(const RenderGraph& graph, const CompiledGraph& compiled);
+/// Build the plan of a successfully compiled graph.  Culled passes are not covered.
+[[nodiscard]] TimingPlan buildTimingPlan(const RenderGraph& graph, const CompiledGraph& compiled);
 
 } // namespace phosphor::rg

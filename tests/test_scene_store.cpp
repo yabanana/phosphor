@@ -22,6 +22,9 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#if defined(__APPLE__)
+#include <malloc/malloc.h>
+#endif
 
 using namespace phosphor;
 
@@ -48,13 +51,13 @@ glm::mat4 motionWorld(glm::vec3 centre, float r, float cp, float sp, float h, co
 glm::mat4 expectedWorld(const ECS& ecs, EntityID e) {
     const TransformComponent& xf = ecs.getComponent<TransformComponent>(e);
     if (ecs.hasComponent<HierarchyComponent>(e)) {
-        return expectedWorld(ecs, ecs.getComponent<HierarchyComponent>(e).parent) * xf.worldMatrix;
+        return expectedWorld(ecs, ecs.getComponent<HierarchyComponent>(e).parent.id()) * xf.local;
     }
     if (ecs.hasComponent<MotionComponent>(e)) {
         const MotionComponent& m = ecs.getComponent<MotionComponent>(e);
-        return motionWorld(m.centre, m.radius, std::cos(m.phase), std::sin(m.phase), m.height, xf.worldMatrix);
+        return motionWorld(m.centre, m.radius, std::cos(m.phase), std::sin(m.phase), m.height, xf.local);
     }
-    return xf.worldMatrix;
+    return xf.local;
 }
 
 // ---------------------------------------------------------------------------
@@ -72,7 +75,7 @@ struct World {
         const MeshData plane = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
         const MeshData sphere = ProceduralMeshes::generateSphere(0.5f, 8, 6);
         for (const MeshData* m : {&cube, &plane, &sphere}) {
-            meshes.push_back(scene.uploadMesh(m->positions, m->normals, m->tangents, m->uvs, m->indices));
+            meshes.push_back(scene.uploadMesh(*m));
         }
         for (u32 i = 0; i < libMaterials; ++i) {
             GPUMaterial g{};
@@ -83,12 +86,7 @@ struct World {
     }
 
     static TransformComponent xform(glm::vec3 pos, glm::vec3 scale = glm::vec3(1.0f), float angle = 0.0f) {
-        TransformComponent xf{};
-        xf.position = pos;
-        xf.scale = scale;
-        xf.rotation = glm::angleAxis(angle, glm::vec3(0, 1, 0));
-        xf.updateMatrix();
-        return xf;
+        return {.local = Trs{pos, glm::angleAxis(angle, glm::vec3(0, 1, 0)), scale}.matrix()};
     }
 
     EntityID add(u32 meshIdx, glm::vec3 pos = glm::vec3(0.0f), glm::vec3 scale = glm::vec3(1.0f), u32 mat = 0,
@@ -113,7 +111,7 @@ struct World {
     EntityID child(EntityID parent, u32 meshIdx, glm::vec3 pos, glm::vec3 scale = glm::vec3(1.0f), u32 mat = 0,
                    bool ownMat = false) {
         const EntityID e = add(meshIdx, pos, scale, mat, ownMat);
-        ecs.addComponent(e, HierarchyComponent{parent});
+        ecs.addComponent(e, HierarchyComponent{ecs.ref(parent)});
         return e;
     }
 
@@ -143,9 +141,7 @@ struct World {
         ecs.endFrame();
     }
     void move(EntityID e, glm::vec3 pos) {
-        auto& xf = ecs.getComponent<TransformComponent>(e);
-        xf.position = pos;
-        xf.updateMatrix();
+        ecs.getComponent<TransformComponent>(e).local[3] = glm::vec4(pos, 1.0f);
     }
 };
 
@@ -282,6 +278,7 @@ struct Churn {
     float frnd() { return static_cast<float>(rnd(2001)) / 1000.0f - 1.0f; }
 
     TransformComponent randomXf() {
+        if (rnd(100) < 25) return World::xform(glm::vec3(0.0f)); // identity: equals the placeholder
         glm::vec3 scale(1.0f);
         if (rnd(100) < 15) scale[rnd(3)] = -1.0f - 0.2f * static_cast<float>(rnd(3)); // mirrored
         return World::xform(glm::vec3(frnd() * 20, frnd() * 20, frnd() * 20), scale, frnd());
@@ -304,7 +301,7 @@ struct Churn {
         if (rnd(100) < 35 && alive.size() > 1) {
             const EntityID p = alive[rnd(static_cast<u32>(alive.size() - 1))];
             if (gdepth[p] < 4) {
-                w.ecs.addComponent(e, HierarchyComponent{p});
+                w.ecs.addComponent(e, HierarchyComponent{w.ecs.ref(p)});
                 gdepth[e] = gdepth[p] + 1;
             }
         }
@@ -332,7 +329,10 @@ struct Churn {
 
     void destroy() {
         if (alive.empty()) return;
-        const u32 i = rnd(static_cast<u32>(alive.size()));
+        destroyAt(rnd(static_cast<u32>(alive.size())));
+    }
+
+    void destroyAt(size_t i) {
         w.ecs.destroyEntity(alive[i]);
         alive[i] = alive.back();
         alive.pop_back();
@@ -344,7 +344,7 @@ struct Churn {
         if (alive.empty()) return;
         const EntityID e = alive[rnd(static_cast<u32>(alive.size()))];
         ECS& ecs = w.ecs;
-        switch (rnd(12)) {
+        switch (rnd(13)) {
         case 0: destroy(); break;
         case 1: case 2: case 3: { // move
             auto& xf = ecs.getComponent<TransformComponent>(e);
@@ -356,29 +356,39 @@ struct Churn {
         case 6: ecs.getComponent<MeshInstanceComponent>(e).flags ^= 2u; break;
         case 7: // material component: add / remove / modify
             if (!ecs.hasComponent<MaterialComponent>(e)) ecs.addComponent(e, randomMaterial());
-            else if (rnd(2)) ecs.getArray<MaterialComponent>().remove(e);
+            else if (rnd(2)) ecs.removeComponent<MaterialComponent>(e);
             else ecs.getComponent<MaterialComponent>(e) = randomMaterial();
             break;
         case 8: // hierarchy: reparent under a root / detach
             if (ecs.hasComponent<HierarchyComponent>(e)) {
-                if (rnd(2)) { ecs.getArray<HierarchyComponent>().remove(e); gdepth[e] = 0; }
+                if (rnd(2)) { ecs.removeComponent<HierarchyComponent>(e); gdepth[e] = 0; }
                 else {
                     const EntityID p = alive[rnd(static_cast<u32>(alive.size()))];
-                    if (gdepth[p] == 0 && p != e) { ecs.getComponent<HierarchyComponent>(e).parent = p; gdepth[e] = 1; }
+                    if (gdepth[p] == 0 && p != e) { ecs.getComponent<HierarchyComponent>(e).parent = ecs.ref(p); gdepth[e] = 1; }
                 }
             }
             break;
         case 9: // motion on a root
             if (gdepth[e] == 0 && !ecs.hasComponent<HierarchyComponent>(e)) {
                 if (!ecs.hasComponent<MotionComponent>(e)) ecs.addComponent(e, randomMotion());
-                else if (rnd(2)) ecs.getArray<MotionComponent>().remove(e);
+                else if (rnd(2)) ecs.removeComponent<MotionComponent>(e);
                 else ecs.getComponent<MotionComponent>(e) = randomMotion();
             }
             break;
-        case 10: // bulk writer: the whole transform array is "changed"
+        case 10: // a writer that takes every transform and changes some
             if (rnd(40) == 0) {
-                for (TransformComponent& t : ecs.getArray<TransformComponent>().data()) {
-                    if (rnd(4) == 0) { t.position.x += 0.25f; t.updateMatrix(); }
+                for (const EntityID each : std::as_const(ecs).getArray<TransformComponent>().entities()) {
+                    TransformComponent& t = ecs.getComponent<TransformComponent>(each);
+                    if (rnd(4) == 0) t.local[3].x += 0.25f;
+                }
+            }
+            break;
+        case 11: // a parent destroyed and its id recycled in the same frame
+            if (ecs.hasComponent<HierarchyComponent>(e)) {
+                const EntityRef p = std::as_const(ecs).getComponent<HierarchyComponent>(e).parent;
+                if (ecs.alive(p)) {
+                    destroyAt(static_cast<size_t>(std::find(alive.begin(), alive.end(), p.id()) - alive.begin()));
+                    spawn();
                 }
             }
             break;
@@ -723,6 +733,59 @@ TEST_CASE("scene store: wholeUploadRoots() grows no heap on the first whole-uplo
     CHECK(whole.size() == 64u);
 }
 
+TEST_CASE("rf.48.invalid_references_are_counted") {
+    struct Row {
+        std::string name;
+        bool        refused;
+        void (*build)(World&);
+    };
+    const Row rows[] = {
+        {"mesh out of range", true,
+         [](World& w) { w.ecs.getComponent<MeshInstanceComponent>(w.add(0)).meshHandle = 999; }},
+        {"library material out of range", true, [](World& w) { w.add(0, glm::vec3(0), glm::vec3(1), 7); }},
+        {"MotionComponent on a child", true, [](World& w) { w.addMotion(w.child(w.add(0), 0, glm::vec3(1))); }},
+        {"dead parent", true,
+         [](World& w) {
+             const EntityID parent = w.add(0);
+             w.child(parent, 0, glm::vec3(1));
+             w.ecs.destroyEntity(parent);
+             std::erase(w.all, parent);
+         }},
+        {"parent is not an instance", true, [](World& w) { w.child(w.ecs.createEntity(), 0, glm::vec3(1)); }},
+        {"hierarchy too deep", true,
+         [](World& w) {
+             EntityID parent = w.add(0);
+             for (u32 i = 0; i < SCENE_MAX_LEVELS; ++i) parent = w.child(parent, 0, glm::vec3(1));
+         }},
+        {"invisible parent", false,
+         [](World& w) {
+             const EntityID parent = w.add(0);
+             w.child(parent, 0, glm::vec3(1));
+             w.ecs.getComponent<MeshInstanceComponent>(parent).setVisible(false);
+         }},
+        {"missing component", false, [](World& w) { w.ecs.addComponent(w.ecs.createEntity(), MeshInstanceComponent{}); }},
+        {"invisible instance", false,
+         [](World& w) { w.ecs.getComponent<MeshInstanceComponent>(w.add(0)).setVisible(false); }},
+        {"unset material", false, [](World& w) { w.add(0, glm::vec3(0), glm::vec3(1), ~0u); }},
+        {"own material wins over the index", false, [](World& w) { w.add(0, glm::vec3(0), glm::vec3(1), 7, true); }},
+    };
+    for (const Row& row : rows) {
+        CAPTURE(row.name);
+        World w;
+        row.build(w);
+        w.sync();
+        const u32 counted = w.store.refusals();
+        CHECK((counted > 0) == row.refused);
+        // A run-time rebuild keeps the count, clear() restarts it.
+        for (EntityID e : w.all) w.ecs.destroyEntity(e);
+        w.scene.addMaterial(GPUMaterial{});
+        w.sync();
+        CHECK(w.store.refusals() == counted);
+        w.store.clear();
+        CHECK(w.store.refusals() == 0);
+    }
+}
+
 TEST_CASE("scene store: random churn, deltas applied to a simulated GPU equal the mirror byte for byte") {
     for (u32 seed : {1u, 7u}) {
         const ChurnResult r = runChurn(450, seed, false, false);
@@ -1039,18 +1102,17 @@ TEST_CASE("scene store: negative control, verifyAgainstEcs reports a change the 
     const EntityID a = w.add(0, glm::vec3(1, 0, 0));
     const EntityID b = w.add(1, glm::vec3(2, 0, 0), glm::vec3(1.0f), 0, true);
     w.addMotion(a);
-    w.ecs.getArray<MotionComponent>().remove(a);
+    w.ecs.removeComponent<MotionComponent>(a);
     w.frame();
 
     // Unmarked write through a const_cast: the store does not see it.
     auto& xf = const_cast<TransformComponent&>(std::as_const(w.ecs).getComponent<TransformComponent>(a));
-    xf.position.x = 99.0f;
-    xf.updateMatrix();
+    xf.local[3].x = 99.0f;
     w.sync();
     CHECK(w.store.stats().instanceRecords == 0);
     CHECK_FALSE(w.verify().empty());
     w.ecs.endFrame();
-    w.ecs.markChanged<TransformComponent>(a); // marking it afterwards repairs the mirror
+    (void)w.ecs.getComponent<TransformComponent>(a); // marking it afterwards repairs the mirror
     w.sync();
     CHECK(w.verify().empty());
     w.ecs.endFrame();
@@ -1060,7 +1122,7 @@ TEST_CASE("scene store: negative control, verifyAgainstEcs reports a change the 
     w.sync();
     CHECK_FALSE(w.verify().empty());
     w.ecs.endFrame();
-    w.ecs.markChanged<MaterialComponent>(b);
+    (void)w.ecs.getComponent<MaterialComponent>(b);
     w.sync();
     CHECK(w.verify().empty());
     w.ecs.endFrame();
@@ -1131,9 +1193,7 @@ TEST_CASE("scene store: steady state does not allocate (static and animated)") {
 
     auto frame = [&](u32 i) {
         for (EntityID e : movers) {
-            auto& xf = w.ecs.getComponent<TransformComponent>(e);
-            xf.position.y = (i & 1) ? 1.0f : 2.0f;
-            xf.updateMatrix();
+            w.ecs.getComponent<TransformComponent>(e).local[3].y = (i & 1) ? 1.0f : 2.0f;
         }
         w.store.sync(w.ecs, w.scene);
         w.ecs.endFrame();
@@ -1179,14 +1239,12 @@ TEST_CASE("scene store: a change costs records for the changed entities only") {
     CHECK(w.verify().empty());
 }
 
-TEST_CASE("scene store: a bulk non-const data() write is treated as all changed") {
+TEST_CASE("scene store: of forty transforms handed out, only the written one is uploaded") {
     World w;
     for (u32 i = 0; i < 40; ++i) w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0));
     w.frame();
-    // Takes the mutable span but changes only entity-0's position: still correct.
-    auto xs = w.ecs.getArray<TransformComponent>().data();
-    xs[0].position.y = 3.0f;
-    xs[0].updateMatrix();
+    for (const EntityID e : w.all) (void)w.ecs.getComponent<TransformComponent>(e);
+    w.ecs.getComponent<TransformComponent>(w.all[0]).local[3].y = 3.0f;
     w.sync();
     CHECK(w.verify().empty());
     CHECK(w.store.stats().instanceRecords == 1);
@@ -1341,7 +1399,7 @@ TEST_CASE("scene store: a full bucket relocates at the end of the slot space, ke
     for (EntityID e : es) {
         const u32 s = w.store.slotOf(e);
         REQUIRE(s != NONE);
-        const glm::mat4 want = std::as_const(w.ecs).getComponent<TransformComponent>(e).worldMatrix;
+        const glm::mat4 want = std::as_const(w.ecs).getComponent<TransformComponent>(e).local;
         CHECK(std::memcmp(w.store.instances()[s].modelMatrix, &want[0][0], 64) == 0);
     }
     w.ecs.endFrame();
@@ -1421,7 +1479,7 @@ TEST_CASE("scene store: per-entity materials are persistent and re-sent only on 
     w.ecs.endFrame();
 
     // Removing the component frees the slot (zeroed) and falls back to the library index.
-    w.ecs.getArray<MaterialComponent>().remove(a);
+    w.ecs.removeComponent<MaterialComponent>(a);
     w.frame();
     CHECK(w.store.materialIndexOf(a) == 0);
     const GPUMaterial zero{};
@@ -1467,6 +1525,30 @@ TEST_CASE("scene store: a library or geometry change rebuilds the store; clear()
     CHECK(std::memcmp(before.data(), w.store.instances().data(), before.size() * sizeof(GPUInstance)) == 0);
 }
 
+#if defined(__APPLE__)                // the heap in use comes from the system allocator
+#if !__has_feature(address_sanitizer) // which this one replaces, keeping freed blocks
+TEST_CASE("scene store: a run-time rebuild frees the drawn records it compared with") {
+    World w;
+    constexpr size_t ENTITIES = 20000;
+    for (size_t i = 0; i < ENTITIES; ++i) w.add(0);
+    w.padMaterials(1); // one own record is enough: the rebuild then copies a record per entity id
+    w.frame();
+    const auto heapInUse = [] {
+        malloc_statistics_t s{};
+        malloc_zone_statistics(nullptr, &s);
+        return s.size_in_use;
+    };
+    const size_t before = heapInUse();
+    w.scene.addMaterial(GPUMaterial{});
+    w.frame();
+    const size_t after = heapInUse();
+    CAPTURE(before);
+    CAPTURE(after);
+    CHECK(after < before + ENTITIES * sizeof(GPUMaterial));
+}
+#endif
+#endif
+
 // ===========================================================================
 // (g) hierarchy
 // ===========================================================================
@@ -1488,7 +1570,7 @@ TEST_CASE("scene store: hierarchy CSR, depth, mirrored propagation") {
     CHECK(s.nodes()[sC1].parentSlot == sR);
     CHECK(s.nodes()[sG].parentSlot == sC1);
     CHECK(s.nodes()[sR].depth == 0);
-    const glm::mat4 local = w.ecs.getComponent<TransformComponent>(C1).worldMatrix;
+    const glm::mat4 local = w.ecs.getComponent<TransformComponent>(C1).local;
     CHECK(std::memcmp(s.nodes()[sC1].local, &local[0][0], 64) == 0);
 
     auto children = [&](u32 slot) {
@@ -1523,11 +1605,7 @@ TEST_CASE("scene store: hierarchy CSR, depth, mirrored propagation") {
     // Un-mirroring the root flips the whole subtree's classes (and moves buckets).
     w.ecs.endFrame();
     w.move(R, glm::vec3(0));
-    {
-        auto& xf = w.ecs.getComponent<TransformComponent>(R);
-        xf.scale = glm::vec3(1.0f);
-        xf.updateMatrix();
-    }
+    w.ecs.getComponent<TransformComponent>(R) = World::xform(glm::vec3(0), glm::vec3(1.0f), 0.1f * static_cast<float>(R));
     w.frame();
     CHECK((s.instances()[s.slotOf(C1)].flags & INSTANCE_FLAG_MIRRORED) == 0);
     CHECK((s.instances()[s.slotOf(G)].flags & INSTANCE_FLAG_MIRRORED) != 0);
@@ -1652,6 +1730,38 @@ TEST_CASE("scene store: a removal moves no child or parent (holes): no CSR rebui
     }
 }
 
+namespace {
+
+// A parent destroyed and its id taken by a new entity, seen by the store in one sync or in two: the child belongs to neither.
+void checkRecycledParent(bool syncBetween) {
+    World w;
+    const EntityID parent = w.add(0);
+    const EntityID child  = w.child(parent, 0, glm::vec3(1.0f, 0.0f, 0.0f));
+    w.frame();
+    const u32 parentSlot = w.store.slotOf(parent);
+    REQUIRE(w.store.slotOf(child) != NONE);
+
+    w.ecs.destroyEntity(parent);
+    if (syncBetween) w.frame();
+    REQUIRE(w.add(0) == parent);
+    w.frame();
+    REQUIRE(w.store.slotOf(parent) == parentSlot); // the newcomer looks like the old parent: same bucket and slot
+    CHECK(w.store.slotOf(child) == NONE);
+    w.store.clear();
+    w.frame();
+    CHECK(w.store.slotOf(child) == NONE);
+}
+
+} // namespace
+
+TEST_CASE("rf.30.recycled_parent: a child does not follow the entity that recycles its parent's id") {
+    checkRecycledParent(true);
+}
+
+TEST_CASE("rf.30.recycled_parent_same_sync: nor when the id is recycled between two syncs") {
+    checkRecycledParent(false);
+}
+
 TEST_CASE("scene store: hierarchy deeper than the GPU levels is an error and the entity is skipped") {
     World w;
     EntityID prev = w.add(0);
@@ -1667,6 +1777,19 @@ TEST_CASE("scene store: hierarchy deeper than the GPU levels is an error and the
     CHECK(w.store.slotOf(chain[SCENE_MAX_LEVELS + 1]) == NONE);
     CHECK(w.store.instanceCount() == SCENE_MAX_LEVELS);
 }
+
+namespace {
+
+void gpuFrame(World& w, Sim& sim) {
+    w.sync();
+    const Sim::Result r = sim.step(w.store, w.ecs, w.all);
+    CHECK(r.bytesOk);
+    CHECK(r.worldOk);
+    CHECK(w.verify().empty());
+    w.ecs.endFrame();
+}
+
+} // namespace
 
 TEST_CASE("scene store: simulated GPU world matrices follow the hierarchy through changes") {
     World w;
@@ -1684,13 +1807,74 @@ TEST_CASE("scene store: simulated GPU world matrices follow the hierarchy throug
         if (f == 3) w.move(G, glm::vec3(7, 7, 7));
         if (f == 4) w.ecs.getComponent<MotionComponent>(M).phase = 2.0f;
         if (f == 5) w.ecs.destroyEntity(P);
-        w.sync();
-        const Sim::Result r = sim.step(w.store, w.ecs, w.all);
-        CHECK(r.bytesOk);
-        CHECK(r.worldOk);
-        CHECK(w.verify().empty());
-        w.ecs.endFrame();
+        gpuFrame(w, sim);
     }
+}
+
+// No rotation or scale: at the origin the transform is the identity.
+static void placeAt(World& w, EntityID e, glm::vec3 pos) { w.ecs.getComponent<TransformComponent>(e) = World::xform(pos); }
+
+// The transitions below run at the origin (the identity) and, as a control, away from it.
+TEST_CASE("rf.13.motion_to_root") {
+    for (const glm::vec3 at : {glm::vec3(0), glm::vec3(2, 0, 0)}) {
+        CAPTURE(at.x);
+        World w;
+        Sim sim;
+        const EntityID m = w.add(0);
+        placeAt(w, m, at);
+        w.addMotion(m);
+        gpuFrame(w, sim);
+        w.ecs.removeComponent<MotionComponent>(m);
+        gpuFrame(w, sim);
+        CHECK(w.store.stats().instanceRecords == 1);
+    }
+}
+
+TEST_CASE("rf.13.child_to_root") {
+    for (const glm::vec3 at : {glm::vec3(0), glm::vec3(2, 0, 0)}) {
+        CAPTURE(at.x);
+        World w;
+        Sim sim;
+        const EntityID parent = w.add(0);
+        placeAt(w, parent, glm::vec3(3, 4, 5));
+        const EntityID child = w.child(parent, 0, glm::vec3(0));
+        placeAt(w, child, at);
+        gpuFrame(w, sim);
+        w.ecs.removeComponent<HierarchyComponent>(child);
+        gpuFrame(w, sim);
+        CHECK(w.store.stats().instanceRecords == 1);
+    }
+}
+
+TEST_CASE("rf.13.subtree") {
+    for (const glm::vec3 at : {glm::vec3(0), glm::vec3(2, 0, 0)}) {
+        CAPTURE(at.x);
+        World w;
+        Sim sim;
+        // The motion goes away from the top: the nodes below do not change, only the root's new matrix can reach them.
+        const EntityID top = w.add(0);
+        placeAt(w, top, at);
+        w.addMotion(top);
+        const EntityID child = w.child(top, 0, glm::vec3(0));
+        placeAt(w, child, glm::vec3(1, 0, 0));
+        const EntityID grandchild = w.child(child, 0, glm::vec3(0));
+        placeAt(w, grandchild, glm::vec3(0, 1, 0));
+        gpuFrame(w, sim);
+        w.ecs.removeComponent<MotionComponent>(top);
+        gpuFrame(w, sim);
+    }
+}
+
+TEST_CASE("rf.13.static_is_free") {
+    World w;
+    const EntityID atOrigin = w.add(0);
+    placeAt(w, atOrigin, glm::vec3(0));
+    const EntityID away = w.add(0, glm::vec3(2, 0, 0));
+    w.frame();
+    for (const EntityID e : {atOrigin, away}) (void)w.ecs.getComponent<TransformComponent>(e);
+    w.sync();
+    CHECK(w.store.stats().instanceRecords == 0);
+    CHECK_FALSE(w.store.stats().fullInstances);
 }
 
 TEST_CASE("scene store: a whole-mirror upload without a full instance copy recomputes the children of static roots (F16 closure "
@@ -1804,7 +1988,7 @@ TEST_CASE("scene store: motion records and slot list") {
     CHECK(m.sinPhase == std::sin(0.5f));
     CHECK(m.height == mc.height);
     CHECK(m.speedClass == 7u);
-    const glm::mat4 base = std::as_const(w.ecs).getComponent<TransformComponent>(a).worldMatrix;
+    const glm::mat4 base = std::as_const(w.ecs).getComponent<TransformComponent>(a).local;
     for (int c = 0; c < 4; ++c) {
         for (int r = 0; r < 3; ++r) CHECK(m.base[c * 3 + r] == base[c][r]);
     }
@@ -1839,7 +2023,7 @@ TEST_CASE("scene store: motion records and slot list") {
     w.frame();
     CHECK(s.motionSlots().size() == 2);
     CHECK(s.stats().structure);
-    w.ecs.getArray<MotionComponent>().remove(a);
+    w.ecs.removeComponent<MotionComponent>(a);
     w.sync();
     CHECK(s.motionSlots().size() == 1);
     CHECK(s.motionSlots()[0] == s.slotOf(b));
@@ -1891,14 +2075,12 @@ TEST_CASE("scene store: every bench syncs consistently and marks only what it mo
         for (int f = 0; f < 6; ++f) {
             bench->update(1.0f / 60.0f, ecs);
             maxChanged = std::max(maxChanged, static_cast<u32>(std::as_const(ecs).getArray<TransformComponent>().changes().changed.size()));
-            CHECK_FALSE(std::as_const(ecs).getArray<TransformComponent>().changes().all);
             store.sync(ecs, scene);
             CHECK(store.verifyAgainstEcs(ecs, scene).empty());
             ecs.endFrame();
         }
         // No bench rewrites every transform each frame (bench 8: ~1 % plus churn).
         if (type == TestBenchType::MillionInstances) CHECK(maxChanged < 4000 / 20);
-        bench->teardown(ecs, scene);
     }
 }
 
@@ -2097,7 +2279,7 @@ TEST_CASE("scene store: removing an extended material frees its group (zeroed) f
     ExtSim sim;
     CHECK(sim.apply(w.store));
 
-    w.ecs.getArray<MaterialComponent>().remove(a);
+    w.ecs.removeComponent<MaterialComponent>(a);
     w.frame();
     CHECK(w.store.featureUnion() == 0);
     for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) {
@@ -2137,6 +2319,29 @@ TEST_CASE("scene store: library material edits after the first sync reach the GP
     CHECK(w.store.materialsChanged());
     CHECK(sim.apply(w.store));
     CHECK(w.store.materials()[0].extensionIndex == MATERIAL_EXTENSION_INVALID);
+}
+
+TEST_CASE("rf.14.out-of-library-index") {
+    World w; // two library materials
+    const auto stack = [](u32 layerMaterial) {
+        auto d = std::make_shared<MaterialDescription>(*specularExt(1.33f, 1.0f));
+        d->layers.emplace();
+        d->layers->layers.push_back({"", layerMaterial, TextureChannel::R, std::nullopt});
+        return d;
+    };
+    const EntityID a = w.add(0, glm::vec3(0), glm::vec3(1.0f), 0, true);
+    const auto flags = [&](u32 layerMaterial) {
+        w.ecs.getComponent<MaterialComponent>(a).extension = stack(layerMaterial);
+        w.frame(); // also the store's self-check
+        return w.store.materials()[w.store.materialIndexOf(a)].flags >> MATERIAL_FEATURE_SHIFT;
+    };
+    CHECK(flags(1) == (MATERIAL_FEATURE_SPECULAR_IOR | MATERIAL_FEATURE_LAYERS));
+    CHECK(flags(2) == MATERIAL_FEATURE_SPECULAR_IOR);   // the library size
+    CHECK(flags(~0u) == MATERIAL_FEATURE_SPECULAR_IOR); // an unresolved name
+
+    REQUIRE(w.scene.setMaterialDescription(0, *stack(2))); // a library material takes the same rule
+    w.frame();
+    CHECK((w.store.materials()[0].flags >> MATERIAL_FEATURE_SHIFT) == MATERIAL_FEATURE_SPECULAR_IOR);
 }
 
 TEST_CASE("scene store: negative control, verifyAgainstEcs reports a missed extension change") {

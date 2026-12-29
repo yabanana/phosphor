@@ -26,6 +26,9 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
+sys.path.insert(0, str(HERE))
+import gpu_lock  # noqa: E402
+
 EXIT_MET, EXIT_FAILED, EXIT_USAGE, EXIT_INVALID = 0, 1, 2, 3
 PROCESS_SECONDS = 120
 ENV_VARIABLE = "PHOSPHOR_LOG_COMPUTE_LIMITS"
@@ -184,7 +187,8 @@ def commands(binary, control=None):
 def launch(argv, log_path, environment):
     """The text of one renderer run (stdout and stderr), written to log_path; InvalidRun on a non-zero exit or a timeout."""
     try:
-        done = subprocess.run(argv, capture_output=True, text=True, timeout=PROCESS_SECONDS, check=False, env=environment)
+        with gpu_lock.hold():
+            done = subprocess.run(argv, capture_output=True, text=True, timeout=PROCESS_SECONDS, check=False, env=environment)
     except subprocess.TimeoutExpired:
         raise InvalidRun(f"{pathlib.Path(argv[0]).name} timed out after {PROCESS_SECONDS} s") from None
     except OSError as error:

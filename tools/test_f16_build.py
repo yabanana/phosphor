@@ -23,7 +23,7 @@ class BuildScriptTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = os.path.join(self.tmp.name, "repo-x")
         os.makedirs(os.path.join(self.root, "tools"))
-        for name in ("f16_build.sh", "heavy_lock.py"):
+        for name in ("f16_build.sh", "gpu_lock.py", "heavy_lock.py"):
             shutil.copy(os.path.join(TOOLS, name), os.path.join(self.root, "tools", name))
         self.bin = os.path.join(self.tmp.name, "bin")
         os.makedirs(self.bin)
@@ -112,8 +112,7 @@ class BuildScriptTest(unittest.TestCase):
 
     def test_waits_while_gpu_run_holds_both_slots(self):
         hold = subprocess.Popen([sys.executable, "-I", os.path.join(TOOLS, "heavy_lock.py"), "run", "--weight", "2",
-                                 "--holder", "gpu", "--dir", self.lockdir, "--gpu-lock", self.env["F16_GPU_LOCK_FILE"],
-                                 "--", "sleep", "30"])
+                                 "--holder", "gpu", "--dir", self.lockdir, "--", "sleep", "30"], env=self.env)
         try:
             import time
             time.sleep(1.0)

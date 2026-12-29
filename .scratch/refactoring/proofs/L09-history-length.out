@@ -1,0 +1,7 @@
+temporalAlpha 0.080 maxHistory 128
+current stop: length after 200 moving frames 128 | noise variance (raw=1) at stop 0.0417 | +32 0.0268 +64 0.0178 +128 0.0090
+fix     stop: length after 200 moving frames 12 | noise variance (raw=1) at stop 0.0417 | +32 0.0196 +64 0.0121 +128 0.0068
+current step: length 128, stale share after the change frame 0.840, after 64 frames 0.508 | frames to 50% 67, 10% 272, 5% 360
+fix     step: length 6, stale share after the change frame 0.840, after 64 frames 0.072 | frames to 50% 5, 10% 45, 5% 95
+moving camera reference: frames to 10% 28
+control always-stationary identical: PASS

@@ -1,8 +1,11 @@
+#ifdef __METAL_VERSION__ // tests/test_restir.cpp compiles the reservoir rule of this file, which traces nothing
+#include "gi_common.h"
 #include "gi_cache_common.h"
+#endif
 
 // Diffuse-only area-measure reconnection. Initial q_A = q_omega*cos_y/r^2.
 // t(y) = luminance(L_y * cos_x*cos_y/(pi*r^2)); output irradiance=pi*f_A*W.
-// Moving/transformed secondary geometry is rejected by global revisions and
+// Moving/transformed secondary geometry is rejected by the history reset and
 // instance generations. Area->area reconnection J=1 for fixed world surfaces.
 // Basic reuse uses bounded M normalization and is EXPLICITLY BIASED when source
 // visibility supports differ. Fresh-only mode is independent cosine-path RIS.
@@ -27,15 +30,32 @@ inline void giReservoirFinalize(thread GPUGiReservoir& r) {
 inline bool giReusable(GPUGiReservoir r,constant GPUProbeGridParams& p,const device GPUInstance* instances) {
     bool proposal=!p.reset && isfinite(r.W)&&isfinite(r.weightSum)&&isfinite(r.target) &&
         r.W>=0.0f&&r.weightSum>=0.0f&&r.target>=0.0f &&
-        (r.flags&(GI_SAMPLE_VALID|GI_PROPOSAL_VALID)) && r.M && r.age<32u &&
-        r.geometryRevision==p.geometryRevision && r.lightRevision==p.lightRevision &&
-        r.materialRevision==p.materialRevision && r.viewRevision==p.viewRevision;
+        (r.flags&(GI_SAMPLE_VALID|GI_PROPOSAL_VALID)) && r.M &&
+        r.viewRevision==p.viewRevision;
     if(!proposal)return false;
     if(!(r.flags&GI_SAMPLE_VALID))return r.W==0.0f; // No selected secondary to validate/dereference.
     if(r.slot==GI_SLOT_ESCAPED)return true; // an escaped (environment) sample references no geometry; its endpoint stays a direction at maxDistance
     return r.slot<p.slotCount && instances[r.slot].generation==r.instanceGeneration &&
         (instances[r.slot].flags&INSTANCE_FLAG_VALID);
 }
+inline void giReservoirMerge(thread GPUGiReservoir& dst,GPUGiReservoir source,float target,bool visible,float random) {
+    if(!(source.flags&(GI_SAMPLE_VALID|GI_PROPOSAL_VALID)) || !source.M) return;
+    if(!isfinite(source.W)||!isfinite(source.weightSum)||!isfinite(source.target) ||
+        source.W<0.0f||source.weightSum<0.0f||source.target<0.0f)return;
+    uint m=min(source.M,GI_HISTORY_M_CAP),total=dst.M+m;
+    if(total<dst.M) return;
+    dst.M=total;
+    dst.flags|=GI_PROPOSAL_VALID;
+    if(!(source.flags&GI_SAMPLE_VALID) || source.W<=0.0f) {
+        return; // Count zero proposals without inventing a selected endpoint.
+    }
+    float weight=visible?target*source.W*float(m):0.0f,sum=dst.weightSum+weight;
+    if(!isfinite(weight) || !isfinite(sum) || weight<=0.0f) return;
+    if(random*sum<weight) {dst=source;dst.M=total;dst.target=target;}
+    dst.weightSum=sum;
+}
+
+#ifdef __METAL_VERSION__
 inline bool giReconnectVisible(float3 x,float3 n,GPUGiReservoir r,instance_acceleration_structure as,
                                 intersection_function_table<triangle_data,instancing> ift,
                                 const device GPUInstance* instances,constant GPUProbeGridParams& p) {
@@ -48,26 +68,6 @@ inline bool giReconnectVisible(float3 x,float3 n,GPUGiReservoir r,instance_accel
     ray.tmax=max(0.0f,distance-length(endpoint-giReservoirPoint(r))-1e-5f);
     ray.mask=RT_MASK_INDIRECT;ray.type=RT_PROBE_SHADOW;RtPayload payload{};
     return rtTrace(ray,as,ift,instances,p.slotCount,payload).hit==0u;
-}
-inline void giReservoirMerge(thread GPUGiReservoir& dst,GPUGiReservoir source,float target,bool visible,float random) {
-    if(!(source.flags&(GI_SAMPLE_VALID|GI_PROPOSAL_VALID)) || !source.M) return;
-    if(!isfinite(source.W)||!isfinite(source.weightSum)||!isfinite(source.target) ||
-        source.W<0.0f||source.weightSum<0.0f||source.target<0.0f)return;
-    uint m=min(source.M,32u),total=dst.M+m;
-    if(total<dst.M) return;
-    dst.M=total;
-    dst.flags|=GI_PROPOSAL_VALID;
-    // Age belongs to the incorporated history chain, not its selected endpoint.
-    // Every counted source advances it, including zero or blocked proposals.
-    const uint mergedAge=min(32u,max(dst.age,min(source.age,31u)+1u));
-    dst.age=mergedAge;
-    if(!(source.flags&GI_SAMPLE_VALID) || source.W<=0.0f) {
-        return; // Count zero proposals without inventing a selected endpoint.
-    }
-    float weight=visible?target*source.W*float(m):0.0f,sum=dst.weightSum+weight;
-    if(!isfinite(weight) || !isfinite(sum) || weight<=0.0f) return;
-    if(random*sum<weight) {dst=source;dst.M=total;dst.target=target;dst.age=mergedAge;}
-    dst.weightSum=sum;
 }
 
 // gi_candidates mirrors ddgi_trace bindings except states2, candidates3, cache15.
@@ -113,9 +113,7 @@ kernel void gi_candidates(instance_acceleration_structure as [[buffer(0)]],
             giMaterial(hit,p,instances,meshes,vertices,indices,materials,textures,material);
         if(valid && (rtMaterialFrontFacing(hit,instances,p.slotCount) || material.doubleSided)) {
             if(dot(ny,-wi)<0.0f) ny=-ny;
-            bool cached=(p.mode!=GI_MODE_DDGI) && giCacheLookup(y,ny,point.xyz-y,p,cache,L);
-            if(!cached) L=giSecondaryRadiance(y,ny,material,as,ift,instances,p,lights,materials,textures,sampled,emissive,extra,seed,states,irradiance,moments);
-            L=max(L-material.emissive,0.0f); // first-segment Le belongs to direct F11
+            if(!giCacheLookup(y,ny,p,cache,L)) L=giSecondaryRadiance(y,ny,material.diffuse,as,ift,instances,p,lights,materials,textures,sampled,emissive,extra,seed,states,irradiance,moments);
         } else L=0.0f;
     }
     r.M=1u; // even zero contribution/backface/miss counts as a sampled path
@@ -131,7 +129,7 @@ kernel void gi_candidates(instance_acceleration_structure as [[buffer(0)]],
     r.proposalArea=r.proposalSolidAngle*proposalCosY/max(proposalDistance*proposalDistance,1e-12f);r.sourceProposalArea=r.proposalArea;
     r.target=diLuminance(giAreaIntegrand(point.xyz,n,r));
     r.weightSum=r.proposalArea>0.0f?r.target/r.proposalArea:0.0f;
-    r.geometryRevision=p.geometryRevision;r.lightRevision=p.lightRevision;r.materialRevision=p.materialRevision;r.viewRevision=p.viewRevision;
+    r.viewRevision=p.viewRevision;
     giReservoirFinalize(r);candidates[index]=r;
 }
 
@@ -212,3 +210,4 @@ kernel void gi_shade(constant GPUProbeGridParams& p [[buffer(0)]],const device G
     if(!all(isfinite(E))) E=0.0f;
     indirectIrradiance.write(float4(E,1.0f),pixel);
 }
+#endif

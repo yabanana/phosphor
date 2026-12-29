@@ -1,465 +1,205 @@
 #include "rendergraph/tbdr_passes.h"
 
-#include "renderer/oit_layout.h"
-
 #include <algorithm>
-#include <array>
-#include <span>
+#include <iterator>
 #include <string>
 
 namespace phosphor::rg {
-
-const char* loadActionName(LoadAction action) {
-    switch (action) {
-    case LoadAction::DontCare: return "DontCare";
-    case LoadAction::Load:     return "Load";
-    case LoadAction::Clear:    return "Clear";
-    }
-    return "?";
-}
-
-const char* storeActionName(StoreAction action) {
-    switch (action) {
-    case StoreAction::DontCare: return "DontCare";
-    case StoreAction::Store:    return "Store";
-    }
-    return "?";
-}
 
 namespace {
 
 constexpr u32 kNone = ~0u;
 
-// F16 (ticket 07, decision 01 answer 3): the colour formats of an explicit-imageblock pass are the ones F16-S1 / B-15 / S3 measured.
-// The depth attachment costs nothing (S1 set D) and is not part of the table.
-constexpr std::array<Format, 4> kMeasuredImageblockColourFormats = {Format::RGBA8Unorm, Format::R8Unorm, Format::RGBA16Float,
-                                                                    Format::RGBA32Float};
-
-constexpr bool isMeasuredImageblockColourFormat(Format format) {
-    for (const Format f : kMeasuredImageblockColourFormats) {
-        if (f == format) return true;
+// Why one render pass cannot run both accesses; empty when it can.
+std::string conflict(const RenderGraph& graph, const Access& x, const Access& y) {
+    const ResourceNode& a = graph.resources()[x.resource];
+    const ResourceNode& b = graph.resources()[y.resource];
+    if (!isAttachment(x.usage) || !isAttachment(y.usage)) {
+        // Tile memory orders attachment accesses only.
+        const bool hazard = x.resource == y.resource && (isWrite(x.usage) || isWrite(y.usage));
+        return hazard ? "'" + a.name + "' is written and also used outside the attachments" : "";
     }
-    return false;
+    if (a.texture.width != b.texture.width || a.texture.height != b.texture.height ||
+        std::max(a.texture.sampleCount, 1u) != std::max(b.texture.sampleCount, 1u))
+        return "attachments differ in size or sample count ('" + a.name + "' vs '" + b.name + "')";
+    const bool depth     = isDepthFormat(a.texture.format);
+    const bool samePoint = depth == isDepthFormat(b.texture.format) && x.slot == y.slot;
+    if (samePoint == (x.resource == y.resource)) return "";
+    if (!samePoint) return "'" + a.name + "' bound to two color slots";
+    return depth ? "more than one depth attachment"
+                 : "color slot " + std::to_string(x.slot) + " bound to two resources";
 }
 
-// One attachment binding of a pass (deduplicated per resource).
-struct PassAttachment {
-    u32  resource = 0;
-    bool depth    = false;
-    u32  slot     = 0;
-};
+// The colour formats whose cost in an explicit imageblock was measured.  A
+// Depth32Float attachment costs nothing.
+constexpr Format kImageblockColours[] = {Format::RGBA8Unorm, Format::R8Unorm, Format::RGBA16Float, Format::RGBA32Float};
+constexpr u32    kImageblockSampleLimit = 64;
+constexpr u32    kImageblockTileLimit   = 32768;
 
-struct PassAttachments {
-    std::vector<PassAttachment> list;
-    u32  width = 0, height = 0, sampleCount = 1;
-    std::string error; // empty when consistent
-};
-
-bool contains(const std::vector<u32>& v, u32 value) { return std::find(v.begin(), v.end(), value) != v.end(); }
-
-void addUnique(std::vector<u32>& v, u32 value) {
-    if (!contains(v, value)) v.push_back(value);
+// Bytes per sample that the driver reserves: the explicit struct plus the colour attachments, these rounded up to 8.
+u64 imageblockSampleLength(const RenderGraph& graph, u32 explicitBytes,
+                           const std::vector<AttachmentPlan>& attachments) {
+    u32 colour = 0;
+    for (const AttachmentPlan& a : attachments) {
+        if (!a.depth) colour += bytesPerPixel(graph.resources()[a.resource].texture.format);
+    }
+    return u64{explicitBytes} + ((colour + 7u) & ~7u);
 }
 
-PassAttachments collectAttachments(const RenderGraph& graph, const PassNode& pass) {
-    PassAttachments out;
-    const auto& resources = graph.resources();
-    const auto add = [&](u32 resource, bool depth, u32 slot) {
-        for (const PassAttachment& a : out.list) {
-            if (a.resource == resource) return; // Preserve write + its paired read
-        }
-        out.list.push_back({resource, depth, slot});
-    };
-    for (const Access& w : pass.writes) {
-        if (isAttachment(w.usage)) add(w.resource, w.usage == Usage::DepthAttachment, w.slot);
+// A pass over the limits runs nothing, without an error of Metal.
+std::string imageblockError(const RenderGraph& graph, const PassNode& pass,
+                            const std::vector<AttachmentPlan>& attachments) {
+    if (pass.imageblockBytes == 0) return "";
+    for (const AttachmentPlan& a : attachments) {
+        const Format format   = graph.resources()[a.resource].texture.format;
+        const bool   measured = a.depth ? format == Format::Depth32Float
+                                        : std::ranges::find(kImageblockColours, format) != std::end(kImageblockColours);
+        if (!measured)
+            return std::string(a.depth ? "depth" : "colour") + " format " + formatName(format) +
+                   " not measured for explicit imageblocks";
     }
-    for (const Access& r : pass.reads) {
-        if (r.usage == Usage::DepthRead) add(r.resource, true, 0);
-        // Per-pixel read of a color attachment the pass does not write
-        // (PassBuilder::readColor; a Preserve write was added above).
-        if (r.usage == Usage::ColorAttachment) add(r.resource, false, r.slot);
-    }
-    if (out.list.empty()) {
-        out.error = "pass '" + pass.name + "': raster pass without attachments";
-        return out;
-    }
-    const TextureDesc& first = resources[out.list.front().resource].texture;
-    out.width       = first.width;
-    out.height      = first.height;
-    out.sampleCount = std::max(first.sampleCount, 1u);
-    u32 depthCount = 0;
-    for (size_t i = 0; i < out.list.size(); ++i) {
-        const PassAttachment& a = out.list[i];
-        const TextureDesc& t = resources[a.resource].texture;
-        if (t.width != out.width || t.height != out.height || std::max(t.sampleCount, 1u) != out.sampleCount) {
-            out.error = "pass '" + pass.name + "': attachments differ in size or sample count ('" +
-                        resources[out.list.front().resource].name + "' vs '" + resources[a.resource].name + "')";
-            return out;
-        }
-        if (a.depth) {
-            ++depthCount;
-        } else {
-            for (size_t j = 0; j < i; ++j) {
-                if (!out.list[j].depth && out.list[j].slot == a.slot) {
-                    out.error = "pass '" + pass.name + "': color slot " + std::to_string(a.slot) +
-                                " bound to two resources";
-                    return out;
-                }
-            }
-        }
-    }
-    if (depthCount > 1) out.error = "pass '" + pass.name + "': more than one depth attachment";
-    return out;
+    const u64 sample = imageblockSampleLength(graph, pass.imageblockBytes, attachments);
+    const u64 tile   = sample * pass.tileWidth * pass.tileHeight;
+    if (sample <= kImageblockSampleLimit && tile <= kImageblockTileLimit) return "";
+    return "explicit imageblock " + std::to_string(pass.imageblockBytes) + " B + colour " +
+           std::to_string(sample - pass.imageblockBytes) + " B (rounded) = " + std::to_string(sample) +
+           " B per sample at tile " + std::to_string(pass.tileWidth) + "x" + std::to_string(pass.tileHeight) + " (" +
+           std::to_string(tile) + " B) exceeds " + std::to_string(kImageblockSampleLimit) + " B per sample or " +
+           std::to_string(kImageblockTileLimit) + " B per tile";
 }
 
-// Incremental state of the group being built, used to decide whether the next
-// raster pass can join it.
-struct GroupState {
-    bool open = false;
-    u32  width = 0, height = 0, sampleCount = 1;
-    u32 tileWidth = 0, tileHeight = 0;
-    u32 imageblockBytes = 0;                  // F16 (ticket 07): explicit bytes declared by a member (never shared)
-    std::vector<PassAttachment> attachments;  // union over members
-    std::vector<u32> written;                 // resources written by any member (any usage)
-    std::vector<u32> writtenNonAttachment;    // ... via ShaderWrite/CopyDst
-    std::vector<u32> readNonAttachment;       // resources read outside an attachment
-    bool standalone = false;                  // a member is a standalone pass: the group is closed to others
-
-    void reset() { *this = GroupState{}; }
-};
-
-bool canJoin(const GroupState& g, const PassNode& pass, const PassAttachments& pa) {
-    if (g.standalone || pass.standalone) return false; // F15.1 (ticket 15): PassBuilder::setStandalone
-    // F16 (ticket 07): already implied by standalone; asserted again so a future non-standalone use cannot fuse two layouts.
-    if (g.imageblockBytes != 0 || pass.imageblockBytes != 0) return false;
-    if (g.tileWidth && pass.tileWidth && (g.tileWidth != pass.tileWidth || g.tileHeight != pass.tileHeight))
+// May one render encoder run the raster passes `earlier` and `later`, in this order?
+bool canFuse(const RenderGraph& graph, const PassNode& earlier, const PassNode& later) {
+    if (earlier.standalone || later.standalone) return false;
+    if (earlier.tileWidth && later.tileWidth &&
+        (earlier.tileWidth != later.tileWidth || earlier.tileHeight != later.tileHeight))
         return false;
-    if (pa.width != g.width || pa.height != g.height || pa.sampleCount != g.sampleCount) return false;
-    for (const PassAttachment& a : pa.list) {
-        for (const PassAttachment& b : g.attachments) {
-            if (a.resource == b.resource) {
-                // The same resource must keep its binding.
-                if (a.depth != b.depth || (!a.depth && a.slot != b.slot)) return false;
-            } else if (a.depth && b.depth) {
-                return false; // a render pass has one depth attachment
-            } else if (!a.depth && !b.depth && a.slot == b.slot) {
-                return false; // slot bound to a different resource
-            }
-        }
-    }
-    for (const Access& r : pass.reads) {
-        if (isAttachment(r.usage)) {
-            // Per-pixel load of something the group produced: fine, unless it
-            // was produced outside the tile (shader write).
-            if (contains(g.writtenNonAttachment, r.resource)) return false;
-        } else if (contains(g.written, r.resource)) {
-            return false; // sampling/copying/indirect use needs a fragment barrier
-        }
-    }
-    for (const Access& w : pass.writes) {
-        if (contains(g.readNonAttachment, w.resource)) return false;
-        // A Clear in the middle of a render pass cannot be honoured: clears
-        // are load actions of the whole group.
-        if (isAttachment(w.usage) && w.load == LoadIntent::Clear) {
-            for (const PassAttachment& b : g.attachments) {
-                if (b.resource == w.resource) return false;
-            }
+    for (const Access& x : earlier.accesses()) {
+        for (const Access& y : later.accesses()) {
+            // A clear is a load action of the whole group.
+            if (x.resource == y.resource && y.load == LoadIntent::Clear) return false;
+            if (!conflict(graph, x, y).empty()) return false;
         }
     }
     return true;
 }
 
-void absorb(GroupState& g, const PassNode& pass, const PassAttachments& pa) {
-    if (pass.standalone) g.standalone = true;
-    if (pass.imageblockBytes != 0) g.imageblockBytes = pass.imageblockBytes;
-    if (pass.tileWidth) {
-        g.tileWidth = pass.tileWidth;
-        g.tileHeight = pass.tileHeight;
+// Does a pass after `position` read what is in `resource` there?  The first later pass that uses the resource decides:
+// a read of an older version would come before the write that replaced it.  What that pass writes itself it may read
+// back.
+bool readAfter(const RenderGraph& graph, const CompiledGraph& c, u32 position, u32 resource) {
+    for (u32 pos = position + 1; pos < c.order.size(); ++pos) {
+        const PassNode& pass  = graph.passes()[c.order[pos]];
+        const auto      write = std::ranges::find(pass.writes, resource, &Access::resource);
+        const bool      reads = std::ranges::any_of(pass.reads, [&](const Access& r) {
+            return r.resource == resource && (write == pass.writes.end() || r.version < write->version);
+        });
+        if (reads) return true;
+        if (write != pass.writes.end()) return false;
     }
-    if (!g.open) {
-        g.open        = true;
-        g.width       = pa.width;
-        g.height      = pa.height;
-        g.sampleCount = pa.sampleCount;
-    }
-    for (const PassAttachment& a : pa.list) {
-        const bool known = std::any_of(g.attachments.begin(), g.attachments.end(),
-                                       [&](const PassAttachment& b) { return b.resource == a.resource; });
-        if (!known) g.attachments.push_back(a);
-    }
-    for (const Access& r : pass.reads) {
-        if (!isAttachment(r.usage)) addUnique(g.readNonAttachment, r.resource);
-    }
-    for (const Access& w : pass.writes) {
-        addUnique(g.written, w.resource);
-        if (!isAttachment(w.usage)) addUnique(g.writtenNonAttachment, w.resource);
-    }
+    return false;
 }
 
-// Load/store plan of a finished group covering positions [first, last].
-RenderGroup buildGroup(const RenderGraph& graph, const CompiledGraph& c, u32 first, u32 last, const GroupState& state,
-                       std::string& error) {
+RenderGroup buildGroup(const RenderGraph& graph, const CompiledGraph& c, u32 first, u32 last) {
     const auto& passes    = graph.passes();
     const auto& resources = graph.resources();
+    const auto  members   = std::span(c.order).subspan(first, last - first + 1);
     RenderGroup group;
     group.firstPosition = first;
     group.lastPosition  = last;
-    group.width         = state.width;
-    group.height        = state.height;
-    group.sampleCount   = state.sampleCount;
-    group.tileWidth = state.tileWidth;
-    group.tileHeight = state.tileHeight;
-
-    std::vector<u32>  finalVersion; // parallel to group.attachments
-    std::vector<bool> hasClear;
-    const auto find = [&](u32 resource) -> size_t {
-        for (size_t i = 0; i < group.attachments.size(); ++i) {
-            if (group.attachments[i].resource == resource) return i;
-        }
-        return group.attachments.size();
-    };
-
-    for (u32 pos = first; pos <= last; ++pos) {
-        const PassNode& pass = passes[c.order[pos]];
-        for (const Access& w : pass.writes) {
-            if (!isAttachment(w.usage)) continue;
-            const size_t i = find(w.resource);
-            if (i == group.attachments.size()) {
-                AttachmentPlan a;
-                a.resource = w.resource;
-                a.depth    = w.usage == Usage::DepthAttachment;
-                a.slot     = a.depth ? 0 : w.slot;
-                switch (w.load) {
-                case LoadIntent::Clear:    a.load = LoadAction::Clear; a.clear = w.clear; break;
-                case LoadIntent::Preserve: a.load = LoadAction::Load; break;
-                case LoadIntent::Discard:  a.load = LoadAction::DontCare; break;
-                }
-                group.attachments.push_back(a);
-                finalVersion.push_back(w.version);
-                hasClear.push_back(w.load == LoadIntent::Clear);
-            } else {
-                AttachmentPlan& a = group.attachments[i];
-                a.readOnly = false;
-                if (!hasClear[i] && w.load == LoadIntent::Clear) {
-                    a.clear = w.clear;
-                    hasClear[i] = true;
-                }
-                finalVersion[i] = std::max(finalVersion[i], w.version);
-            }
-        }
-        for (const Access& r : pass.reads) {
-            if (r.usage != Usage::DepthRead && r.usage != Usage::ColorAttachment) continue;
-            const size_t i = find(r.resource);
-            if (i == group.attachments.size()) {
-                // First use is a read-only depth test or a per-pixel color
-                // read: becomes a write only if a later member writes it.
-                AttachmentPlan a;
-                a.resource = r.resource;
-                a.depth    = r.usage == Usage::DepthRead;
-                a.slot     = a.depth ? 0 : r.slot;
-                a.load     = LoadAction::Load;
-                a.readOnly = true;
-                group.attachments.push_back(a);
-                finalVersion.push_back(r.version);
-                hasClear.push_back(false);
-            } else {
-                finalVersion[i] = std::max(finalVersion[i], r.version);
-            }
-        }
+    group.attachments   = attachmentsOf(graph, members);
+    const TextureDesc& target = resources[group.attachments.front().resource].texture;
+    group.width       = target.width;
+    group.height      = target.height;
+    group.sampleCount = std::max(target.sampleCount, 1u);
+    for (const u32 m : members) {
+        if (passes[m].tileWidth == 0) continue;
+        group.tileWidth  = passes[m].tileWidth;
+        group.tileHeight = passes[m].tileHeight;
     }
-
-    // A DepthRead entry whose first access was the paired read of a
-    // DepthAttachment write in the same pass is not read-only: the write loop
-    // above runs first for each pass, so it already cleared readOnly (the
-    // entry is created by the write with readOnly = false).
-
-    // Store: the version the group leaves is read by a later live pass (any
-    // usage, attachment loads included) or is the output of the graph.  A
-    // read-only depth whose contents are needed later is stored too: the
-    // contents are unchanged, but a load-only attachment cannot be assumed to
-    // still be in memory, so this is the conservative choice.
-    for (size_t i = 0; i < group.attachments.size(); ++i) {
-        AttachmentPlan& a = group.attachments[i];
-        const ResourceNode& node = resources[a.resource];
-        bool store = node.imported && (node.importFlags & ImportOutput);
-        for (u32 pos = last + 1; pos < c.order.size() && !store; ++pos) {
-            for (const Access& r : passes[c.order[pos]].reads) {
-                if (r.resource == a.resource && r.version == finalVersion[i]) {
-                    store = true;
-                    break;
-                }
-            }
-        }
-        a.store = store ? StoreAction::Store : StoreAction::DontCare;
+    // An attachment that the group only reads is stored too when it is read
+    // later: a loaded attachment is not known to stay in memory.
+    for (AttachmentPlan& a : group.attachments) {
+        const bool output = (resources[a.resource].importFlags & ImportOutput) != 0;
+        a.store = output || readAfter(graph, c, last, a.resource) ? StoreAction::Store : StoreAction::DontCare;
     }
-
-    // F16 (ticket 07): the explicit imageblock of the group (always a standalone group of one pass).  The depth attachment is not
-    // passed to the predicate (it costs nothing, F16-S1 set D); the colour formats must be among the measured ones.
-    group.imageblockBytes = state.imageblockBytes;
-    if (state.imageblockBytes != 0) {
-        const std::string& name = passes[c.order[first]].name;
-        std::vector<u32> colourBytes;
-        for (const AttachmentPlan& a : group.attachments) {
-            const Format format = resources[a.resource].texture.format;
-            if (a.depth) {
-                if (format != Format::Depth32Float) {
-                    error = "pass '" + name + "': depth format " + formatName(format) + " not measured for explicit imageblocks";
-                    return group;
-                }
-                continue;
-            }
-            if (!isMeasuredImageblockColourFormat(format)) {
-                error = "pass '" + name + "': colour format " + formatName(format) + " not measured for explicit imageblocks";
-                return group;
-            }
-            colourBytes.push_back(bytesPerPixel(format));
-        }
-        const std::span<const u32> colours(colourBytes);
-        const u32 sample = imageblockSampleBytes(state.imageblockBytes, colours);
-        if (!imageblockFits(group.tileWidth, group.tileHeight, state.imageblockBytes, colours)) {
-            error = "pass '" + name + "': explicit imageblock " + std::to_string(state.imageblockBytes) + " B + colour " +
-                    std::to_string(sample - state.imageblockBytes) + " B (rounded) = " + std::to_string(sample) +
-                    " B per sample at tile " + std::to_string(group.tileWidth) + "x" + std::to_string(group.tileHeight) + " (" +
-                    std::to_string(static_cast<u64>(sample) * group.tileWidth * group.tileHeight) +
-                    " B) exceeds 64 B per sample or 32768 B per tile";
-            return group;
-        }
-        group.sampleLength = sample;
-    }
+    if (const u32 bytes = passes[members.front()].imageblockBytes) // a standalone pass
+        group.sampleLength = static_cast<u32>(imageblockSampleLength(graph, bytes, group.attachments));
     return group;
 }
 
 } // namespace
 
-bool canJoinGroup(const RenderGraph& graph, const std::vector<u32>& members, u32 pass) {
-    const auto& passes = graph.passes();
-    if (members.empty() || pass >= passes.size()) return false;
-    const PassNode& node = passes[pass];
-    if (node.type != PassType::Raster || node.queue != Queue::Graphics) return false;
-    GroupState state;
+std::vector<AttachmentPlan> attachmentsOf(const RenderGraph& graph, std::span<const u32> members) {
+    std::vector<AttachmentPlan> out;
     for (const u32 m : members) {
-        if (m >= passes.size() || passes[m].type != PassType::Raster) return false;
-        const PassAttachments pa = collectAttachments(graph, passes[m]);
-        if (!pa.error.empty()) return false;
-        absorb(state, passes[m], pa);
+        for (const Access& a : graph.passes()[m].accesses()) {
+            if (!isAttachment(a.usage)) continue;
+            auto plan = std::ranges::find(out, a.resource, &AttachmentPlan::resource);
+            if (plan == out.end()) {
+                plan           = out.insert(plan, AttachmentPlan{});
+                plan->resource = a.resource;
+                plan->depth    = isDepthFormat(graph.resources()[a.resource].texture.format);
+                plan->slot     = a.slot;
+                plan->load     = a.load;
+                plan->clear    = a.clear;
+                plan->readOnly = true;
+            }
+            if (isWrite(a.usage)) plan->readOnly = false;
+        }
     }
-    const PassAttachments pa = collectAttachments(graph, node);
-    return pa.error.empty() && canJoin(state, node, pa);
+    return out;
+}
+
+std::string attachmentError(const RenderGraph& graph, u32 pass) {
+    const PassNode&                   node        = graph.passes()[pass];
+    const std::vector<AttachmentPlan> attachments = attachmentsOf(graph, {&pass, 1});
+    if (attachments.empty()) return "raster pass without attachments";
+    for (const Access& x : node.accesses()) {
+        if (!isAttachment(x.usage)) continue;
+        for (const Access& y : node.accesses()) {
+            if (std::string why = conflict(graph, x, y); !why.empty()) return why;
+        }
+    }
+    return imageblockError(graph, node, attachments);
+}
+
+bool canJoinGroup(const RenderGraph& graph, std::span<const u32> members, u32 pass) {
+    const auto& passes = graph.passes();
+    return std::ranges::all_of(members, [&](u32 m) { return canFuse(graph, passes[m], passes[pass]); });
 }
 
 void buildRenderGroups(const RenderGraph& graph, CompiledGraph& compiled, bool fuse) {
-    compiled.renderGroups.clear();
-    compiled.encoders.clear();
-    compiled.groupOfPosition.assign(compiled.order.size(), kNone);
-    compiled.encoderOfPosition.assign(compiled.order.size(), kNone);
+    const auto&                passes = graph.passes();
+    const std::span<const u32> order(compiled.order);
+    const u32                  count    = static_cast<u32>(order.size());
+    const auto                 isRaster = [&](u32 pos) { return passes[order[pos]].type == PassType::Raster; };
+    compiled.groupOfPosition.assign(count, kNone);
     compiled.memoryless.assign(graph.resources().size(), false);
-    if (!compiled.ok) return;
-
-    const auto& passes = graph.passes();
-    const u32 count = static_cast<u32>(compiled.order.size());
 
     // --- Render groups.
-    GroupState state;
-    u32 groupFirst = 0;
-    const auto closeGroup = [&](u32 lastPosition) {
-        if (!state.open) return;
-        std::string groupError; // F16 (ticket 07): an explicit imageblock that does not fit or uses an unmeasured colour format
-        compiled.renderGroups.push_back(buildGroup(graph, compiled, groupFirst, lastPosition, state, groupError));
-        if (!groupError.empty()) {
-            compiled.errors.push_back(groupError);
-            compiled.ok = false;
-        }
-        state.reset();
-    };
-    for (u32 pos = 0; pos < count; ++pos) {
-        const PassNode& pass = passes[compiled.order[pos]];
-        if (pass.type != PassType::Raster) {
-            closeGroup(pos - 1);
-            continue;
-        }
-        const PassAttachments pa = collectAttachments(graph, pass);
-        if (!pa.error.empty()) {
-            compiled.errors.push_back(pa.error);
-            compiled.ok = false;
-            closeGroup(pos - 1);
-            continue; // the graph is invalid anyway: no group for this pass
-        }
-        if (state.open && !(fuse && pass.queue == Queue::Graphics && canJoin(state, pass, pa))) {
-            closeGroup(pos - 1);
-        }
-        if (!state.open) groupFirst = pos;
-        absorb(state, pass, pa);
-        compiled.groupOfPosition[pos] = static_cast<u32>(compiled.renderGroups.size());
-    }
-    if (count > 0) closeGroup(count - 1);
-    if (!compiled.ok) return;
-
-    // --- Memoryless: transient textures only touched as attachments of one
-    // group that neither loads nor stores them.
-    const u32 resourceCount = static_cast<u32>(graph.resources().size());
-    std::vector<u32>  groupOf(resourceCount, kNone);
-    std::vector<bool> eligible(resourceCount, true);
-    for (u32 pos = 0; pos < count; ++pos) {
-        const PassNode& pass = passes[compiled.order[pos]];
-        for (const auto* list : {&pass.reads, &pass.writes}) {
-            for (const Access& a : *list) {
-                if (!isAttachment(a.usage)) {
-                    eligible[a.resource] = false;
-                } else if (groupOf[a.resource] == kNone) {
-                    groupOf[a.resource] = compiled.groupOfPosition[pos];
-                } else if (groupOf[a.resource] != compiled.groupOfPosition[pos]) {
-                    eligible[a.resource] = false;
-                }
-            }
-        }
-    }
-    for (const RenderGroup& group : compiled.renderGroups) {
-        for (const AttachmentPlan& a : group.attachments) {
-            const ResourceNode& node = graph.resources()[a.resource];
-            if (!eligible[a.resource] || node.imported || node.kind != ResourceKind::Texture) continue;
-            if (a.load != LoadAction::Load && a.store == StoreAction::DontCare) compiled.memoryless[a.resource] = true;
-        }
+    for (u32 first = 0, next = 0; first < count; first = next) {
+        next = first + 1;
+        if (!isRaster(first)) continue;
+        while (fuse && next < count && isRaster(next) &&
+               canJoinGroup(graph, order.subspan(first, next - first), order[next]))
+            ++next;
+        std::fill(compiled.groupOfPosition.begin() + first, compiled.groupOfPosition.begin() + next,
+                  static_cast<u32>(compiled.renderGroups.size()));
+        compiled.renderGroups.push_back(buildGroup(graph, compiled, first, next - 1));
     }
 
-    // --- Encoders: a render group is one Raster encoder; consecutive
-    // Compute/Blit positions on the same queue share a Compute encoder.
-    u32 groupsSeen = 0;
-    for (u32 pos = 0; pos < count; ++pos) {
-        const PassNode& pass = passes[compiled.order[pos]];
-        if (pass.type == PassType::Raster) {
-            const u32 g = compiled.groupOfPosition[pos];
-            if (g == groupsSeen) {
-                EncoderPlan e;
-                e.type          = PassType::Raster;
-                e.queue         = Queue::Graphics;
-                e.firstPosition = compiled.renderGroups[g].firstPosition;
-                e.lastPosition  = compiled.renderGroups[g].lastPosition;
-                e.renderGroup   = g;
-                compiled.encoders.push_back(e);
-                ++groupsSeen;
-            }
-        } else if (pass.type == PassType::External) {
-            EncoderPlan e;
-            e.type = PassType::External;
-            e.queue = pass.queue;
-            e.firstPosition = e.lastPosition = pos;
-            compiled.encoders.push_back(e);
-        } else {
-            const bool extend = !compiled.encoders.empty() && compiled.encoders.back().type == PassType::Compute &&
-                                compiled.encoders.back().queue == pass.queue &&
-                                compiled.encoders.back().lastPosition + 1 == pos;
-            if (extend) {
-                compiled.encoders.back().lastPosition = pos;
-            } else {
-                EncoderPlan e;
-                e.type          = PassType::Compute;
-                e.queue         = pass.queue;
-                e.firstPosition = pos;
-                e.lastPosition  = pos;
-                compiled.encoders.push_back(e);
-            }
+    // --- Memoryless: transients whose whole life is attachment accesses in one
+    // render group, which then neither loads nor stores them.
+    for (u32 r = 0; r < compiled.lifetimes.size(); ++r) {
+        const Lifetime& life   = compiled.lifetimes[r];
+        compiled.memoryless[r] = life.used() && !graph.resources()[r].imported &&
+                                 compiled.groupSpan(life.first).last >= life.last;
+    }
+    for (const u32 p : order) {
+        for (const Access& a : passes[p].accesses()) {
+            if (!isAttachment(a.usage)) compiled.memoryless[a.resource] = false;
         }
-        compiled.encoderOfPosition[pos] = static_cast<u32>(compiled.encoders.size() - 1);
     }
 }
 

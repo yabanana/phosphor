@@ -8,7 +8,7 @@
 // given to a new entity (new entities of one sync in ascending EntityID order).  A slot whose entity lost the
 // component or was destroyed becomes invalid (flags without EMITTER_FLAG_VALID, no spawns) and its generation is
 // bumped; a slot whose entity id was recycled (a new incarnation), or whose component was removed and added again
-// within one ECS frame (ComponentChanges::removed), is rebound in place: generation bumped, emit clock and birth
+// within one ECS frame (ComponentChanges::removed), is rebound in place: generation bumped, spawn phase and birth
 // counter restarted.  The table never shrinks: the span always covers every slot used so far, invalid ones included.
 // Call sync at most once per ECS frame (before ECS::endFrame): the `removed` list is consulted on every call.
 //
@@ -19,9 +19,9 @@
 // (its particles die as orphans at the next step with dt > 0), and rejected() counts such entities in the last sync (one
 // LOG_WARN when the count changes to a non-zero value).  An entity without a TransformComponent keeps the identity matrix.
 //
-// Spawn clock (step contract rule 5 and 6): emitTime += double(dt) on a step with dt > 0 only, spawnCount =
-// floor(rate * emitTime) - emitted.  A call with dt <= 0 (pause, or a frame in which no step runs) keeps every emit
-// clock and spawns nothing.
+// Spawn phase: a step with dt > 0 adds rate * dt to the slot's phase, spawns the whole part and keeps the fraction, so a
+// change of rate acts from that step on.  A call with dt <= 0 (pause, or a frame in which no step runs) keeps every
+// phase and spawns nothing.
 //
 // Allocation: the containers grow only when a slot is added (high-water mark of the slot count) or an entity is bound;
 // a sync that finds an unchanged ECS allocates nothing (O7).
@@ -50,9 +50,9 @@ public:
     /// Rebuilds the table from `ecs` (const access: registers and marks nothing).  `dt` in seconds, <= 0 = no step.
     /// Returns the table in slot order; valid until the next sync.
     std::span<const GPUEmitter> sync(const ECS& ecs, float dt);
-    /// F16 closure (OIT5, third review item 1): undo the step of the last sync (its frame never reached the GPU): every slot's emit
-    /// clock and consumed births return to their values before that sync, the spawn counts to 0.  Bindings and generations stay (they
-    /// follow the ECS; the next sync uploads them whole).
+    /// Undo the step of the last sync (its frame never reached the GPU): every slot's spawn phase and consumed births
+    /// return to their values before that sync, the spawn counts to 0.  Bindings and generations stay (they follow the
+    /// ECS; the next sync uploads them whole).
     void rewindStep();
 
     [[nodiscard]] std::span<const GPUEmitter> emitters() const { return emitters_; }
@@ -60,8 +60,9 @@ public:
     [[nodiscard]] u32 totalSpawn() const { return totalSpawn_; }
     /// Slot of an entity, ~0u when it has none.
     [[nodiscard]] u32 slotOf(EntityID entity) const;
-    /// Emit clock of a slot (s) and the number of births it has consumed (dropped ones included).
-    [[nodiscard]] double emitTime(u32 slot) const { return slots_.at(slot).emitTime; }
+    /// Fraction of a birth a slot carries to its next step, in [0, 1), and the number of births it has consumed (dropped
+    /// ones included).
+    [[nodiscard]] double emitPhase(u32 slot) const { return slots_.at(slot).phase; }
     [[nodiscard]] u64    emitted(u32 slot) const { return slots_.at(slot).emitted; }
     /// Emitters without a slot in the last sync (more than PARTICLE_EMITTER_SLOTS), skipped; reset at every sync.
     [[nodiscard]] u32 unslotted() const { return unslotted_; }
@@ -73,13 +74,10 @@ public:
 private:
     struct SlotState {
         EntityID entity = INVALID_ENTITY;
-        u32      incarnation = 0;
-        bool     used = false;
-        bool     rebind = false;
-        double   emitTime = 0.0;
-        u64      emitted = 0;
-        double   emitTimeBefore = 0.0; // F16 closure (OIT5): emitTime and emitted before the last sync (rewindStep)
-        u64      emittedBefore = 0;
+        u32      incarnation = 0; // 0: of no living entity
+        double   phase = 0.0;
+        u64      emitted = 0;       // the spawnCount of the last sync included
+        double   phaseBefore = 0.0; // phase before the last sync (rewindStep)
     };
 
     void   release(u32 slot);

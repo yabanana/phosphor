@@ -1,15 +1,19 @@
 #include <doctest/doctest.h>
 
+#include "core/input.h"
 #include "renderer/cull_math.h"
 #include "renderer/cull_reference.h"
+#include "renderer/meshlet_cull_math.h"
 #include "scene/camera.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 using namespace phosphor;
@@ -30,10 +34,9 @@ struct Rng {
 };
 
 Camera makeCamera(glm::vec3 pos, float yaw, float pitch) {
-    Camera cam(glm::radians(60.0f), 16.0f / 9.0f, kNear, 1000.0f);
+    Camera cam(glm::radians(60.0f), 16.0f / 9.0f, kNear);
     cam.setPosition(pos);
     cam.setYawPitch(yaw, pitch);
-    cam.updateMatrices();
     return cam;
 }
 
@@ -52,8 +55,12 @@ bool insidePlanes(const std::array<glm::vec4, 5>& planes, glm::vec3 p) {
     return true;
 }
 
+glm::mat4 viewProjectionOf(const Camera& cam) { return cam.getProjection() * cam.getView(); }
+
+std::array<glm::vec4, 5> planesOf(const Camera& cam) { return extractFrustumPlanesReverseZ(viewProjectionOf(cam)); }
+
 GPUCullParams paramsFor(const Camera& cam, u32 flags, float maxDistance = 100.0f, float minPixels = 2.0f, u32 slots = 1) {
-    return makeCullParams(cam.getViewProjection(), cam.getProjection()[1][1], 1080, cam.getPosition(), cam.getFront(), kNear, flags,
+    return makeCullParams(viewProjectionOf(cam), cam.getProjection()[1][1], 1080, cam.getPosition(), cam.getFront(), kNear, flags,
                           maxDistance, minPixels, slots);
 }
 
@@ -86,8 +93,8 @@ TEST_CASE("frustum planes of the reverse-Z infinite projection match clip-space 
     for (int pose = 0; pose < 6; ++pose) {
         const glm::vec3 pos(rng.range(-20, 20), rng.range(-5, 5), rng.range(-20, 20));
         const Camera cam = makeCamera(pos, rng.range(-180, 180), rng.range(-60, 60));
-        const auto planes = cam.getFrustumPlanes();
-        const glm::mat4& vp = cam.getViewProjection();
+        const auto planes = planesOf(cam);
+        const glm::mat4 vp = viewProjectionOf(cam);
         for (int i = 0; i < 5000; ++i) {
             glm::vec3 p = pos + glm::vec3(rng.range(-40, 40), rng.range(-40, 40), rng.range(-40, 40));
             if (i % 4 == 0) { // the slab between the camera and the near plane, where the OpenGL near plane is wrong
@@ -111,9 +118,56 @@ TEST_CASE("frustum planes of the reverse-Z infinite projection match clip-space 
     CHECK(behindRejected > 1000); // points behind the camera are classified outside
 }
 
+TEST_CASE("a camera setter shows in the next matrix read") {
+    Camera cam = makeCamera({0, 0, 0}, -90.0f, 0.0f);
+    cam.setPosition({1, 2, 3});
+    CHECK(glm::length(glm::vec3(cam.getView() * glm::vec4(1, 2, 3, 1))) < 1e-6f);
+    cam.setYawPitch(0.0f, 0.0f); // along +X
+    CHECK(glm::length(glm::vec3(cam.getView() * glm::vec4(2, 2, 3, 1)) - glm::vec3(0, 0, -1)) < 1e-6f);
+    const glm::mat4 wide = cam.getProjection();
+    cam.setAspect(8.0f / 9.0f); // half the width
+    CHECK(cam.getProjection()[0][0] == doctest::Approx(2.0f * wide[0][0]));
+    CHECK(cam.getProjection()[1][1] == wide[1][1]);
+}
+
+TEST_CASE("each key walks a camera its own way") {
+    const std::pair<SDL_Scancode, glm::vec3> keys[] = {{SDL_SCANCODE_W, {0, 0, -5}}, {SDL_SCANCODE_S, {0, 0, 5}}, {SDL_SCANCODE_A, {-5, 0, 0}},
+                                                       {SDL_SCANCODE_D, {5, 0, 0}},  {SDL_SCANCODE_E, {0, 5, 0}}, {SDL_SCANCODE_Q, {0, -5, 0}}};
+    for (const auto& [key, metres] : keys) {
+        CAPTURE(int(key));
+        SDL_Event event{};
+        event.type         = SDL_EVENT_KEY_DOWN;
+        event.key.scancode = key;
+        Input input;
+        input.processEvent(event, false);
+        Camera cam = makeCamera({0, 0, 0}, -90.0f, 0.0f); // along -Z
+        cam.updateFPS(input, 1.0f);
+        CHECK(glm::length(cam.getPosition() - metres) < 1e-5f);
+    }
+}
+
+TEST_CASE("a camera stops short of the vertical and orbits its target") {
+    Camera cam = makeCamera({0, 0, 0}, -90.0f, 120.0f);
+    CHECK(cam.getFront().y == doctest::Approx(std::sin(glm::radians(89.0f))));
+
+    const glm::vec3 target(1, 2, 3);
+    cam.setYawPitch(0.0f, 0.0f); // seen from +X
+    cam.setOrbit(target, 95.0f);
+    cam.updateOrbit(Input{});
+    CHECK(glm::length(cam.getPosition() - glm::vec3(96, 2, 3)) < 1e-4f);
+    CHECK(glm::length(cam.getFront() - glm::vec3(-1, 0, 0)) < 1e-6f);
+    SDL_Event event{};
+    event.type    = SDL_EVENT_MOUSE_WHEEL;
+    event.wheel.y = -1.0f; // away
+    Input wheel;
+    wheel.processEvent(event, false);
+    cam.updateOrbit(wheel); // 104.5 is too far
+    CHECK(glm::length(cam.getPosition() - target) == doctest::Approx(100.0f));
+}
+
 TEST_CASE("frustum planes: unit normals, near normal is the camera forward axis, 5 planes in order") {
     const Camera cam = makeCamera({1, 2, 3}, 30.0f, -20.0f);
-    const auto planes = cam.getFrustumPlanes();
+    const auto planes = planesOf(cam);
     static_assert(std::tuple_size_v<decltype(planes)> == 5);
     for (const glm::vec4& pl : planes) CHECK(glm::length(glm::vec3(pl)) == doctest::Approx(1.0f).epsilon(1e-5));
     CHECK(glm::length(glm::vec3(planes[4]) - cam.getFront()) < 1e-4f);
@@ -129,24 +183,24 @@ TEST_CASE("frustum planes: unit normals, near normal is the camera forward axis,
 
 TEST_CASE("negative control: the OpenGL near plane (row3 + row2) fails on a point behind the camera") {
     const Camera cam = makeCamera({0, 0, 0}, -90.0f, 0.0f); // looks along -Z
-    const glm::mat4& m = cam.getViewProjection();
+    const glm::mat4 m = viewProjectionOf(cam);
     const glm::vec4 glNear(m[0][3] + m[0][2], m[1][3] + m[1][2], m[2][3] + m[2][2], m[3][3] + m[3][2]);
     const glm::vec3 behind(0.0f, 0.0f, 0.04f); // behind the camera, z <= +near
     CHECK_FALSE(insideClip(m, behind));
     CHECK(planeDistance(glNear, behind) / glm::length(glm::vec3(glNear)) > 0.0f); // the old plane ACCEPTS it
-    CHECK_FALSE(insidePlanes(cam.getFrustumPlanes(), behind));                    // the fixed planes reject it
+    CHECK_FALSE(insidePlanes(planesOf(cam), behind));                             // the fixed planes reject it
     // The four side planes already reject the points behind the camera, so with the old near plane
     // the whole test is wrong only in the slab between the camera and the near plane (in front of
     // the camera, inside the pyramid): clip space rejects it, the old plane accepts it.
     Rng rng{42};
     u32 wrong = 0, wrongFixed = 0;
-    auto old = cam.getFrustumPlanes();
+    auto old = planesOf(cam);
     old[4]   = glNear / glm::length(glm::vec3(glNear));
     for (int i = 0; i < 2000; ++i) {
         const float depth = rng.range(0.002f, 0.9f * kNear);
         const glm::vec3 p(rng.range(-0.3f, 0.3f) * depth, rng.range(-0.3f, 0.3f) * depth, -depth);
         wrong += insidePlanes(old, p) != insideClip(m, p);
-        wrongFixed += insidePlanes(cam.getFrustumPlanes(), p) != insideClip(m, p);
+        wrongFixed += insidePlanes(planesOf(cam), p) != insideClip(m, p);
     }
     CHECK(wrong > 1900);
     CHECK(wrongFixed == 0);
@@ -222,6 +276,125 @@ TEST_CASE("world sphere: shear (F6 fix: the longest column is not a bound)") {
     shear[1][0] = 1.0f;
     const GPUWorldSphere s = cullWorldSphere(glm::value_ptr(shear), sph);
     CHECK(s.r >= 1.6180339f);
+}
+
+// ---- float32 rounding far from the origin -------------------------------------------------
+
+namespace {
+
+enum class Placement {
+    FarInstance, // the instance is translated far away
+    FarMesh,     // the geometry is authored far from its mesh origin, the matrix has no translation
+    Cancelling,  // authored far away and translated back near the origin
+    FarCamera,   // the camera is far from geometry near the origin, which lies next to a side plane
+};
+
+struct Adversarial {
+    u32 visibleRejected = 0; // spheres rejected although their vertex is inside the viewport (see inViewport)
+    u32 rejected        = 0;
+};
+
+// Inside a 1920x1080 viewport by more than `slack` pixels.
+bool inViewport(const glm::vec4& clip, float slack) {
+    return clip.w > kNear && (clip.w - std::fabs(clip.x)) * 960.0f > slack * clip.w &&
+           (clip.w - std::fabs(clip.y)) * 540.0f > slack * clip.w;
+}
+
+// Spheres lying just outside one side plane of a random camera.  The tested
+// vertex is the extreme point of the sphere towards the frustum, evaluated as
+// the raster path does, in float: VP * (M * v) and (VP * M) * v.  `jitter` is
+// the spread of the gap, relative to `distance`, on top of 1e-4 radii.
+Adversarial adversarial(Placement placement, double distance, double jitter) {
+    Rng rng{11};
+    const auto unit = [&] {
+        for (;;) {
+            const glm::dvec3 v(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1));
+            const double l = glm::length(v);
+            if (l > 0.05 && l <= 1.0) return v / l;
+        }
+    };
+    // The margin of the sphere does not cover the rounding of the camera translation, which stays below this.
+    const float slack = placement == Placement::FarCamera ? 1.0e-3f : 0.0f;
+    Adversarial out;
+    for (int t = 0; t < 20000; ++t) {
+        const double eyeDistance = placement == Placement::Cancelling ? 3.0 : distance;
+        glm::dvec3 eye           = glm::normalize(unit() * glm::dvec3(1.0, 0.1, 1.0)) * eyeDistance;
+        const glm::dvec3 look    = placement == Placement::FarCamera
+                                       ? glm::normalize(-glm::normalize(eye) + unit() * 0.1)
+                                       : glm::normalize(unit() * glm::dvec3(1.0, 0.3, 1.0));
+        const auto cameraAt = [&](const glm::dvec3& position) {
+            return makeCamera(glm::vec3(position), float(glm::degrees(std::atan2(look.z, look.x))),
+                              float(glm::degrees(std::asin(look.y))));
+        };
+        Camera cam              = cameraAt(eye);
+        const size_t side       = size_t(rng.next() * 4.0f);
+        const glm::dvec3 target = unit(); // within a metre of the origin
+        if (placement == Placement::FarCamera) {
+            // Slide the camera along the side plane's normal until the plane passes through the target.
+            const glm::dvec3 normal(planesOf(cam)[side]);
+            eye += normal * glm::dot(normal, target - eye);
+            cam = cameraAt(eye);
+        }
+        const GPUCullParams p = paramsFor(cam, CULL_FLAG_FRUSTUM);
+        const glm::mat4 vp   = viewProjectionOf(cam);
+        const glm::dvec4 plane(planesOf(cam)[side]);
+        const glm::dvec3 n(plane);
+
+        const glm::dvec3 a = unit(), b = glm::normalize(glm::cross(a, unit())), c = glm::cross(a, b);
+        const double scale  = rng.range(0.25f, 2.25f);
+        const double radius = rng.range(0.02f, 0.52f);
+        const glm::dmat3 linear(a * scale, b * scale, c * scale);
+
+        const double depth = 0.5 + 30.0 * rng.next() * rng.next();
+        glm::dvec3 centre  = placement == Placement::FarCamera ? target : eye + glm::dvec3(cam.getFront()) * depth;
+        const double gap   = radius * scale * (1.0 + 1e-4 * rng.range(-1, 1)) + jitter * distance * rng.range(-1, 1) * rng.next();
+        centre -= n * (glm::dot(n, centre) + plane.w + gap);
+
+        glm::vec3 meshCentre;
+        switch (placement) {
+        case Placement::FarInstance:
+        case Placement::FarCamera: meshCentre = glm::vec3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)); break;
+        case Placement::FarMesh: meshCentre = glm::vec3(glm::inverse(linear) * centre); break;
+        case Placement::Cancelling: meshCentre = glm::vec3(unit() * distance); break;
+        }
+        const glm::dvec3 translation =
+            placement == Placement::FarMesh ? glm::dvec3(0.0) : centre - linear * glm::dvec3(meshCentre);
+        glm::mat4 m{glm::mat3(linear)};
+        m[3] = glm::vec4(glm::vec3(translation), 1.0f);
+
+        const glm::vec3 vertex = glm::vec3(glm::dvec3(meshCentre) + glm::transpose(glm::dmat3(a, b, c)) * n * radius);
+        // The cooked radius covers the stored float vertex.
+        const float cooked = std::nextafter(float(glm::length(glm::dvec3(vertex) - glm::dvec3(meshCentre))), 1e9f);
+        const float sphere[4] = {meshCentre.x, meshCentre.y, meshCentre.z, cooked};
+        const GPUWorldSphere w = cullWorldSphere(glm::value_ptr(m), sphere);
+        GPUMeshletBounds bounds{};
+        std::memcpy(bounds.center, sphere, sizeof(bounds.center));
+        bounds.radius = cooked;
+        GPUMeshletCullParams meshletParams{};
+        std::memcpy(meshletParams.planes, p.planes, sizeof(meshletParams.planes));
+        if (cullSphere(p, w.x, w.y, w.z, w.r) == CULL_REASON_VISIBLE &&
+            !meshletFrustumCulled(meshletParams, meshletWorldSphere(glm::value_ptr(m), bounds)))
+            continue;
+        ++out.rejected;
+        const glm::vec4 v(vertex, 1.0f);
+        out.visibleRejected += inViewport(vp * (m * v), slack) || inViewport((vp * m) * v, slack);
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("rf.20.visible_vertex_kept: the sphere of a visible vertex stays, one well outside is still culled") {
+    for (Placement placement : {Placement::FarInstance, Placement::FarMesh, Placement::Cancelling, Placement::FarCamera})
+        for (double distance : {10.0, 100.0, 1000.0, 10000.0, 100000.0})
+            for (double jitter : {0.0, 1e-5}) {
+                CAPTURE(int(placement));
+                CAPTURE(distance);
+                CAPTURE(jitter);
+                const Adversarial result = adversarial(placement, distance, jitter);
+                CHECK(result.visibleRejected == 0);
+                if (jitter > 0.0) CHECK(result.rejected > 1000);
+            }
 }
 
 // ---- cullSphere / margins -----------------------------------------------------------------
@@ -304,7 +477,7 @@ TEST_CASE("cullSphereEval: reason equals cullSphere, margin sign and boundary be
     // Culled by distance while the frustum plane is borderline: the small frustum margin limits the margin.
     const Camera cam0 = makeCamera({0, 0, 0}, -90.0f, 0.0f);
     GPUCullParams two = paramsFor(cam0, CULL_FLAG_FRUSTUM | CULL_FLAG_DISTANCE, 100.0f, 0.0f);
-    const auto planes = cam0.getFrustumPlanes();
+    const auto planes = planesOf(cam0);
     // Centre on the left plane at depth 200 (distance fails clearly): frustum margin ~ r/(r+1) at best, make r tiny.
     glm::vec3 onLeft = glm::vec3(-200.0f * std::tan(glm::radians(30.0f)) * 16.0f / 9.0f, 0.0f, -200.0f);
     CHECK(std::fabs(planeDistance(planes[0], onLeft)) < 1e-3f);
@@ -318,7 +491,7 @@ TEST_CASE("cullSphere is conservative: a sphere that touches the frustum is visi
         const glm::vec3 pos(rng.range(-30, 30), rng.range(-10, 10), rng.range(-30, 30));
         const Camera cam = makeCamera(pos, rng.range(-180, 180), rng.range(-50, 50));
         const GPUCullParams p = paramsFor(cam, CULL_FLAG_FRUSTUM);
-        const auto planes     = cam.getFrustumPlanes();
+        const auto planes     = planesOf(cam);
         u32 tested = 0;
         for (int i = 0; i < 20000; ++i) {
             const glm::vec3 inside = pos + glm::vec3(rng.range(-30, 30), rng.range(-30, 30), rng.range(-30, 30));
@@ -348,9 +521,9 @@ TEST_CASE("cullSphere is conservative: a sphere that touches the frustum is visi
 
 TEST_CASE("makeCullParams fills the contract fields") {
     const Camera cam = makeCamera({1, 2, 3}, 10.0f, 5.0f);
-    const GPUCullParams p = makeCullParams(cam.getViewProjection(), cam.getProjection()[1][1], 1080, cam.getPosition(), cam.getFront(),
+    const GPUCullParams p = makeCullParams(viewProjectionOf(cam), cam.getProjection()[1][1], 1080, cam.getPosition(), cam.getFront(),
                                            kNear, CULL_FLAG_FRUSTUM | CULL_FLAG_SIZE, 250.0f, 2.5f, 2049);
-    const auto planes = cam.getFrustumPlanes();
+    const auto planes = planesOf(cam);
     for (int i = 0; i < 5; ++i)
         for (int k = 0; k < 4; ++k) CHECK(p.planes[i * 4 + k] == planes[i][k]);
     CHECK(p.cameraPosition[0] == 1.0f);

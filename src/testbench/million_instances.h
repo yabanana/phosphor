@@ -45,7 +45,6 @@ public:
 
     void setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) override;
     void update(float dt, ECS& ecs) override;
-    void teardown(ECS& ecs, GpuScene& gpuScene) override;
 
     [[nodiscard]] const char* getName() const override { return "1M Instances (dynamic)"; }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -84,13 +83,14 @@ public:
 private:
     struct Record {
         EntityID entity = INVALID_ENTITY;
+        Trs pose; // the local transform; update() derives the next matrix from it
     };
 
     // mesh / ownMaterial: overrides applied after the random draws (the draw sequence never changes; ~0u / -1 = keep the draw).
-    EntityID createInstance(ECS& ecs, std::mt19937& rng, TransformComponent xf, const MotionComponent* motion,
-                            EntityID parent, u32 mesh = ~0u, int ownMaterial = -1);
-    EntityID createLeafRoot(ECS& ecs, std::mt19937& rng, u32 mesh = ~0u, int ownMaterial = -1);
-    void     mirrorSome(std::mt19937& rng, TransformComponent& xf) const;
+    Record createInstance(ECS& ecs, std::mt19937& rng, const Trs& pose, const MotionComponent* motion,
+                          EntityID parent, u32 mesh = ~0u, int ownMaterial = -1);
+    Record createLeafRoot(ECS& ecs, std::mt19937& rng, u32 mesh = ~0u, int ownMaterial = -1);
+    void     mirrorSome(std::mt19937& rng, Trs& pose) const;
 
     u32   instances_       = DEFAULT_INSTANCES;
     u32   meshes_          = DEFAULT_MESHES;
@@ -109,14 +109,14 @@ private:
     bool  staticTouch_     = false;
     float extent_          = 300.0f;
 
+    const GpuScene*       scene_    = nullptr;
+    const TextureManager* textures_ = nullptr;
     u32 meshBase_ = 0;                // handle of the first mesh
-    u32 whiteTex_ = ~0u, normalTex_ = ~0u, mrTex_ = ~0u; // default textures for own materials
     u32 libraryBase_ = 0;             // materialIndex of library material 0
 
     std::vector<Record>   records_;   // every live instance (roots + satellites)
     std::vector<u32>      leaves_;    // indices into records_: churnable leaf roots
     std::vector<u32>      staticParents_; // --scene-static-hierarchy: indices into records_ of the static parents
-    std::vector<EntityID> lights_;
     u64  frame_ = 0;
 };
 

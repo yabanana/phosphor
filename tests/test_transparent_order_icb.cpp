@@ -345,16 +345,16 @@ TEST_CASE("F16 closure OIT5: MeshRenderer sizes, binds and executes the transpar
     // The frame's commands: the engine's bound through transparentOrderFrameCommands, written into the parameters (prepareFrame).
     const std::string prepare = codeOf("src/platform/metal/mesh_renderer.cpp");
     CHECK(inOrderOnce(prepare, {"tOrderCommands_=frame_.transparentList?transparentOrderFrameCommands(tOrderBound_.frame,slotCount_,"
-                                "params.corrupt==MeshletCorruption::OCount):0u;",
+                                "corrupt==MeshletCorruption::OCount):0u;",
                                 "if(tOrderCommands_>tOrderIcbCap_)throwstd::logic_error();",
                                 "p.transparentOrderCommands=tOrderCommands_;",
-                                "if(params.corrupt==MeshletCorruption::OCount)p.candidateCapacity=0;"}));
+                                "if(corrupt==MeshletCorruption::OCount)p.candidateCapacity=0;"}));
     CHECK(countOf(prepare, "ensureTransparentOrderIcbs") == 0u); // second review item 1(a): prepareFrame never allocates them
 }
 
 TEST_CASE("F16 closure OIT5 third review item 5: a run-time growth of the order ICB is a measured structure change, as F5's") {
     // The growth (ensureTransparentOrderIcbs true) bumps transparentAllocations_ inside requestTransparentKernels; the engine's only
-    // run-time request is bracketed by that counter and adds a measured structure change (sceneSamples_.structureChanges, the
+    // run-time request is bracketed by that counter and adds a measured structure change (recorder_.scene.structureChanges, the
     // report's scene.structure_changes) exactly when it moved -- also for spawns of an already active blended material, which reach
     // the same request every frame the lane wants its kernels.  The load's request is not a measured frame.
     const std::string mesh = codeOf("src/platform/metal/mesh_renderer_transparent.cpp");
@@ -364,9 +364,9 @@ TEST_CASE("F16 closure OIT5 third review item 5: a run-time growth of the order 
     CHECK(countOf(header, "[[nodiscard]]u64transparentAllocations()const{returntransparentAllocations_;}") == 1u);
 
     const std::string lane = codeOf("src/app/engine_f16_oit.cpp");
-    const std::string prepare = bodyAfter(lane, "boolEngine::prepareF16TransparentList(){");
+    const std::string prepare = bodyAfter(lane, "boolEngine::prepareF16TransparentList(constTransparentListFacts&facts){");
     REQUIRE_FALSE(prepare.empty());
-    const std::string counted = "if(mesh_->transparentAllocations()!=before&&measuring())++sceneSamples_.structureChanges;";
+    const std::string counted = "if(mesh_->transparentAllocations()!=before&&recorder_.started())++recorder_.scene.structureChanges;";
     const std::vector<std::string> needles = {"mesh_->setTransparentOrderBound(transparentOrderBound(*store_));",
                                               "if(transparentKernelsWanted(facts)){",
                                               "constu64before=mesh_->transparentAllocations();",
@@ -440,8 +440,7 @@ TEST_CASE("F16 closure OIT5: the Transparency pass executes the order ICB alone 
     REQUIRE_FALSE(draw.empty());
     const std::string branch = "if(indexedEveryFrame_)scene_->encodeIcb(enc,indexed,depthTest_,indexedTable_,region,true);"
                                "elsemesh_->encodeTransparentOrderIcb(enc,indexed,depthTest_,indexedTable_,region);";
-    const std::vector<std::string> needles = {"if(!indexedOverflowAllowed_&&!indexedEveryFrame_)return;",
-                                              "scene_->bindIcbInputs(indexedTable_);",
+    const std::vector<std::string> needles = {"scene_->bindIcbInputs(indexedTable_);",
                                               "mesh_->bindTransparentAdmission(indexedTable_);",
                                               "constMTL::Viewportregion{0.0,0.0,double(regionWidth_),double(regionHeight_),0.0,1.0};",
                                               branch,
@@ -465,10 +464,9 @@ TEST_CASE("F16 closure OIT5: the Transparency pass executes the order ICB alone 
 
     const std::string engine = codeOf("src/app/engine_f16_oit.cpp");
     const std::string init   = bodyAfter(engine, "voidEngine::initF16Oit(){");
-    CHECK(inOrderOnce(init, {"if(transparency_&&renderer_&&mesh_&&transparency_->sunRay())renderer_->setIcbRayTracing(true);",
-                             "if(transparency_&&mesh_&&transparency_->sunRay())mesh_->setTransparentOrderIcbRayTracing(true);"}));
+    CHECK(inOrderOnce(init, {"if(transparency_->sunRay()){renderer_->setIcbRayTracing(true);mesh_->setTransparentOrderIcbRayTracing(true);}"}));
     // The engine's bound reaches the renderer before the frame's requests (a growth stays in the activation accounting).
-    const std::string prepare = bodyAfter(engine, "boolEngine::prepareF16TransparentList(){");
+    const std::string prepare = bodyAfter(engine, "boolEngine::prepareF16TransparentList(constTransparentListFacts&facts){");
     CHECK(inOrderOnce(prepare, {"mesh_->setTransparentOrderBound(transparentOrderBound(*store_));", "mesh_->requestTransparentKernels(false);"}));
     const std::string load = bodyAfter(engine, "voidEngine::loadF16TransparentList(){");
     CHECK(inOrderOnce(load, {"mesh_->setTransparentOrderBound(transparentOrderBound(*store_));", "mesh_->requestTransparentKernels(true);"}));

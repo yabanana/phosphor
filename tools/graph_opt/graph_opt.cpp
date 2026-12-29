@@ -145,8 +145,8 @@ void appendFamily(std::string& md, const Family& f) {
     md += "| method | remat | async | alias | barriers | frame ms | DRAM MiB | heap MiB | J |\n"
           "|---|---|---|---|---|---|---|---|---|\n";
     for (const rg::PlanCandidate& c : r.candidates) {
-        md += "| " + c.method + " | " + join(c.choices.remat) + " | " + join(c.choices.async) + " | " +
-              rg::aliasPolicyName(c.aliasPolicy) + " | " + rg::barrierPolicyName(c.barrierPolicy) + " | " +
+        md += "| " + c.plan.method + " | " + join(c.plan.remat) + " | " + join(c.plan.async) + " | " +
+              rg::aliasPolicyName(c.plan.aliasPolicy) + " | " + rg::barrierPolicyName(c.plan.barrierPolicy) + " | " +
               fmt("%.4f", c.cost.frameMs) + " | " + fmt("%.2f", mib(c.cost.dramBytes)) + " | " +
               fmt("%.2f", mib(c.cost.heapBytes)) + " | " + fmt("%.4f", c.cost.J) + " |\n";
     }

@@ -20,10 +20,11 @@ class GpuMemory;
 //   staging        loading-time copies into private resources; the owner
 //                  calls reset() once the GPU has consumed them.
 //
-// allocate() never fails: if the ring is full it returns a one-off buffer
-// (released after the frame, counted by GpuMemory so the zero-allocation
-// check sees it) and grows the ring at the next beginFrame().
-// tryAllocate() fails instead, so the staging path can flush and retry.
+// allocate() never returns an empty slice: if the ring is full it returns a
+// one-off buffer (released after the frame, counted by GpuMemory so the
+// zero-allocation check sees it) and grows the ring at the next beginFrame().
+// tryAllocate() returns an empty slice instead, so the staging path can flush
+// and retry.  A buffer that cannot be allocated throws std::runtime_error.
 // ---------------------------------------------------------------------------
 
 class UploadRing {
@@ -43,7 +44,7 @@ public:
     UploadRing(const UploadRing&) = delete;
     UploadRing& operator=(const UploadRing&) = delete;
 
-    void beginFrame(u64 frameIndex);
+    void beginFrame();
     void endFrame();
 
     /// Slice of `size` bytes, or an empty slice if the ring is full.
@@ -58,6 +59,7 @@ public:
     [[nodiscard]] u32 oneOffBuffers() const { return oneOffBuffers_; }
 
 private:
+    MTL::Buffer* newBuffer(u64 size, const char* label) const;
     Slice sliceAt(MTL::Buffer* buffer, u64 offset) const;
 
     GpuMemory&   memory_;

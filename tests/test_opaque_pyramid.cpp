@@ -1,9 +1,9 @@
 // F16 ticket 23: the opaque colour pyramid.  Maths of the shared header (levels, sizes, weights, taps, level 0), the reduce filter against
 // an independent transcription of the ticket's formula, the parameter words, the capture extent, the R20 presence accounting, the graph
-// shape (raw graph and through the real declaration), the capture-signal producers, the pyr-checker fixture and the launcher's acceptance
+// shape (raw graph and through the real declaration), the pyr-checker fixture and the launcher's acceptance
 // of the command lines.  Every number is typed from the ticket or the brief, never produced by the code under test.  No GPU.
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/f16_names.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
@@ -15,6 +15,7 @@
 #include "scene/ecs.h"
 #include "testbench/material_validation.h"
 #include "testbench/transparency_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "null_texture_manager.h"
 
 #include <doctest/doctest.h>
@@ -195,7 +196,7 @@ bool pyrParseLine(const std::string& line, LaunchOptions& out, std::string& erro
     std::vector<const char*> argv;
     argv.reserve(args.size());
     for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), out, error);
 }
 
 std::string pyrReplace(std::string text, const std::string& from, const std::string& to) {
@@ -678,20 +679,7 @@ TEST_CASE("F16 23: graph, the lane: the depth copy of 23b and the pyramid are in
     }
 }
 
-// --- g. producers --------------------------------------------------------------------------------------------------------------
-
-TEST_CASE("F16 23: capture-signal producers of 13, 14 and 15") {
-    for (u32 id : {13u, 14u, 15u}) {
-        CAPTURE(id);
-        CHECK(f16CaptureSignalHasProducer(id));
-    }
-    for (u32 id : {0u, 12u, 21u}) {
-        CAPTURE(id);
-        CHECK_FALSE(f16CaptureSignalHasProducer(id));
-    }
-}
-
-// --- h. bench ------------------------------------------------------------------------------------------------------------------
+// --- g. bench ------------------------------------------------------------------------------------------------------------------
 
 TEST_CASE("F16 23: pyr-checker is accepted, its variants are refused, and it is not one of the ten names") {
     CHECK(TransparencyValidation::validScenario("pyr-checker"));
@@ -705,18 +693,17 @@ TEST_CASE("F16 23: pyr-checker is accepted, its variants are refused, and it is 
 
 TEST_CASE("F16 23: pyr-checker spec") {
     const TransparencyScenarioSpec s = TransparencyValidation::spec("pyr-checker");
-    CHECK(s.base == "pyr-checker");
     CHECK(s.pyramidChecker);
     CHECK(s.planes == 0);
     CHECK(s.quads == 0);
     CHECK(s.environment == 0.0f);
-    CHECK(s.pointLights.empty());
+    CHECK_FALSE(s.light);
     CHECK(s.toggleTarget.empty());
     for (std::string_view name : TransparencyValidation::scenarios()) {
         CAPTURE(name);
         CHECK_FALSE(TransparencyValidation::spec(name).pyramidChecker);
     }
-    CHECK(MaterialValidation::environmentRadiance("pyr-checker") == 0.0f);
+    CHECK(materialScenario("pyr-checker").environment == 0.0f);
     CHECK(TransparencyValidation::environmentRadiance("pyr-checker") == 0.0f);
 }
 
@@ -752,12 +739,10 @@ TEST_CASE("F16 23: pyr-checker setup, 24 x 16 unlit opaque cells whose colour fo
             const TransformComponent&    t  = w.ecs.getComponent<TransformComponent>(e);
             const MeshInstanceComponent& mi = w.ecs.getComponent<MeshInstanceComponent>(e);
             const double x = -4.8 + 0.4 * (column + 0.5), y = -1.2 + 0.4 * (row + 0.5);
-            CHECK(std::fabs(static_cast<double>(t.position.x) - x) < 1e-5);
-            CHECK(std::fabs(static_cast<double>(t.position.y) - y) < 1e-5);
-            CHECK(std::fabs(static_cast<double>(t.position.z) + 3.0) < 1e-5);
-            CHECK(t.scale.x == 0.4f);
-            CHECK(t.scale.y == 0.4f);
-            CHECK(t.scale.z == 1.0f);
+            CHECK(std::fabs(static_cast<double>(t.local[3].x) - x) < 1e-5);
+            CHECK(std::fabs(static_cast<double>(t.local[3].y) - y) < 1e-5);
+            CHECK(std::fabs(static_cast<double>(t.local[3].z) + 3.0) < 1e-5);
+            CHECK(glm::mat3(t.local) == glm::mat3(Trs{.scale = {0.4f, 0.4f, 1.0f}}.matrix()));
             const GPUMaterial& m = w.scene.materials()[mi.materialIndex];
             CHECK(static_cast<double>(m.emissive[0]) == ticketLuminance(x, y));
         }

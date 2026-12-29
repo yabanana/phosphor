@@ -1,5 +1,4 @@
-"""F16 ticket 35a (runner side, brief 35a1): activates the PAR-5 placeholder pending:PAR-5:35a of tools/f16_keys/04.py (owner 35a) and adds
-the keys of ticket 35a's gates, path matrix and acceptance, all on tools/f16_particle_light_check.sh (numpy, through uv):
+"""F16 ticket 35a (runner side, brief 35a1): the keys of ticket 35a's gates, path matrix and acceptance, all on tools/f16_particle_light_check.py:
   particles-lit-sun              PAR-5 on the sun fixture: (a) the lit records against the model, (b) the composite; control lit-forced-unlit
   particles-lit-gi               PAR-5 in the open DDGI furnace (a) and (b), the furnace pre-check reported; control lit-forced-unlit
   particles-lit-sun@overflow     the lit dump (and pool / order dumps) of the forced-overflow run byte-identical to the meshlet run's
@@ -22,19 +21,17 @@ No number here: the threshold is par5 of tools/f16_thresholds.json; frames, toke
 
 # f16-keys begin
 KEYS = {
-    "particles-lit-sun": {"gate": "PAR-5", "kind": "script", "owner": "35a", "threshold": "par5", "controls": ["lit-forced-unlit"], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun"},
-    "particles-lit-gi": {"gate": "PAR-5", "kind": "script", "owner": "35a", "threshold": "par5", "controls": ["lit-forced-unlit"], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "gi"},
-    "particles-lit-sun@overflow": {"gate": None, "kind": "script", "owner": "35a", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun-overflow"},
-    "particles-lit-sun@apple9": {"gate": "PAR-5", "kind": "script", "owner": "35a", "threshold": "par5", "controls": ["lit-forced-unlit"], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun-apple9"},
-    "particles-lit-gi@apple9": {"gate": "PAR-5", "kind": "script", "owner": "35a", "threshold": "par5", "controls": ["lit-forced-unlit"], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "gi-apple9"},
-    "particles-lit-sun@rt-off": {"gate": "PAR-5", "kind": "script", "owner": "35a", "threshold": "par5", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun-rt-off"},
-    "particles-lit-sun@atmosphere": {"gate": "PAR-5", "kind": "script", "owner": "35a", "threshold": "par5", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun-atmosphere"},
-    "particles-lit-sun@clouds": {"gate": None, "kind": "script", "owner": "35a", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun-clouds"},
-    "particles-lit-sun-late": {"gate": None, "kind": "script", "owner": "35a", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun-late"},
-    "particles-lit-sun-late@async-compile": {"gate": None, "kind": "script", "owner": "35a", "threshold": None, "controls": ["pipeline-sync"], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun-late-async", "async": True, "async_why": "rig sun-late-async omits --pipeline-sync: it asserts the held lit frame (deferred_frames_total >= 1) with the lit kernels compiled asynchronously"},
-    "particles-lit-sun@async": {"gate": None, "kind": "script", "owner": "35a", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun-async"},
-    "particles-lit-sun@transients": {"gate": None, "kind": "script", "owner": "35a", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun-transients"},
+    "particles-lit-sun": {"gate": "PAR-5", "kind": "script", "threshold": "par5", "controls": ["lit-forced-unlit"], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.py", "rig": "sun"},
+    "particles-lit-gi": {"gate": "PAR-5", "kind": "script", "threshold": "par5", "controls": ["lit-forced-unlit"], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.py", "rig": "gi"},
+    "particles-lit-sun@overflow": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.py", "rig": "sun-overflow"},
+    "particles-lit-sun@apple9": {"gate": "PAR-5", "kind": "script", "threshold": "par5", "controls": ["lit-forced-unlit"], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.py", "rig": "sun-apple9"},
+    "particles-lit-gi@apple9": {"gate": "PAR-5", "kind": "script", "threshold": "par5", "controls": ["lit-forced-unlit"], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.py", "rig": "gi-apple9"},
+    "particles-lit-sun@rt-off": {"gate": "PAR-5", "kind": "script", "threshold": "par5", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.py", "rig": "sun-rt-off"},
+    "particles-lit-sun@atmosphere": {"gate": "PAR-5", "kind": "script", "threshold": "par5", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.py", "rig": "sun-atmosphere"},
+    "particles-lit-sun@clouds": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.py", "rig": "sun-clouds"},
+    "particles-lit-sun-late": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.py", "rig": "sun-late"},
+    "particles-lit-sun-late@async-compile": {"gate": None, "kind": "script", "threshold": None, "controls": ["pipeline-sync"], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.py", "rig": "sun-late-async", "async": True, "async_why": "rig sun-late-async omits --pipeline-sync: it asserts the held lit frame (deferred_frames_total >= 1) with the lit kernels compiled asynchronously"},
+    "particles-lit-sun@async": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.py", "rig": "sun-async"},
+    "particles-lit-sun@transients": {"gate": None, "kind": "script", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.py", "rig": "sun-transients"},
 }
 # f16-keys end
-
-ACTIVATES = ["pending:PAR-5:35a", *KEYS]

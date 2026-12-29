@@ -27,7 +27,7 @@ Gates (linear HDR mean of the region / albedo L V, per mode):
 Negative control (`--control-binary`, the pre-fix build): must fail the OPEN gate in every GI mode (reads ~ 0 against 1).
 
 Exit codes: 0 gates hold (and every control fails as it must), 1 a gate failed, 2 usage / geometry check failed, 3 a control did not fail,
-4 GPU busy, 6 capture failed.
+6 capture failed.
 """
 from __future__ import annotations
 
@@ -273,9 +273,6 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         code, report = run(args)
-    except corpus.GpuBusy:
-        print("GPU busy")
-        return 4
     except corpus.CaptureFailed as error:
         print(error)
         return 6

@@ -5,8 +5,8 @@
 // 12 or the brief (.scratch/f16/briefs/35a.md); none is produced by the code under test.  No GPU, no shader compile.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "pipeline/pipeline_desc.h"
 #include "renderer/f16_names.h"
 #include "renderer/gpu_scene.h"
@@ -25,6 +25,7 @@
 #include "scene/ecs.h"
 #include "testbench/material_validation.h"
 #include "testbench/particle_validation.h"
+#include "testbench/scenario_catalogue.h"
 
 #include "null_texture_manager.h"
 
@@ -191,7 +192,7 @@ bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& e
     std::vector<const char*> argv;
     argv.reserve(args.size());
     for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), out, error);
 }
 
 // The fixtures name their seeds; a function parameter keeps the fixed sequence reproducible.
@@ -808,8 +809,8 @@ TEST_CASE("F16 35a R1: the names") {
         CAPTURE(bad);
         CHECK_FALSE(ParticleValidation::validScenario(bad));
     }
-    CHECK(isParticleBenchScenario("particles-lit-sun"));
-    CHECK(isParticleBenchScenario("particles-lit-gi"));
+    CHECK(materialScenario("particles-lit-sun").family == ScenarioFamily::Particle);
+    CHECK(materialScenario("particles-lit-gi").family == ScenarioFamily::Particle);
 }
 
 TEST_CASE("F16 35a R2: the specs") {
@@ -878,7 +879,7 @@ TEST_CASE("F16 35a R2: the specs") {
     CHECK(ParticleValidation::environmentRadiance("particles-lit-sun") == 0.0f);
     CHECK(ParticleValidation::environmentRadiance("particles-budget") == 0.0f);
     CHECK(ParticleValidation::environmentRadiance("oit-backdrop") == 0.0f);
-    CHECK(MaterialValidation::environmentRadiance("particles-lit-gi") == 0.5f);
+    CHECK(materialScenario("particles-lit-gi").environment == 0.5f);
 }
 
 TEST_CASE("F16 35a R3: the setup") {
@@ -900,12 +901,6 @@ TEST_CASE("F16 35a R3: the setup") {
         CHECK(lights[0].intensity == 10.0f);
         CHECK(cecs.getArray<MeshInstanceComponent>().size() == 2u);
         CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 1u);
-        bench.teardown(w.ecs, w.scene);
-        std::vector<GPULight> after;
-        extractLights(w.ecs, after);
-        CHECK(after.empty());
-        CHECK(cecs.getArray<MeshInstanceComponent>().size() == 0u);
-        CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
     }
     {
         World w;
@@ -917,9 +912,6 @@ TEST_CASE("F16 35a R3: the setup") {
         CHECK(lights.empty());
         CHECK(cecs.getArray<MeshInstanceComponent>().size() == 2u);
         CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 1u);
-        bench.teardown(w.ecs, w.scene);
-        CHECK(cecs.getArray<MeshInstanceComponent>().size() == 0u);
-        CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
     }
     World w;
     ParticleValidation bench("particles-lit-sun/late=1");
@@ -930,9 +922,6 @@ TEST_CASE("F16 35a R3: the setup") {
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
     bench.update(ParticleValidation::Step, w.ecs);
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 1u);
-    bench.teardown(w.ecs, w.scene);
-    CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
-    CHECK(cecs.getArray<MeshInstanceComponent>().size() == 0u);
 }
 
 TEST_CASE("F16 35a R4: the CPU runs") {
@@ -1159,7 +1148,7 @@ bool lanes35Ok(const std::string& oit, const std::string& particles, const std::
     const std::string init = bodyAfter(particles, "voidEngine::initF16Particles(){");
     if (!inOrderOnce(init, {"particles_=std::make_unique<ParticlePasses>(*context_,*pipelines_,options_);",
                             "particles_->setLightingSources(rt_.get(),gi_.get());",
-                            "if(transparency_)transparency_->setParticleSource(particles_.get());"}))
+                            "transparency_->setParticleSource(particles_.get());"}))
         return false;
     const std::string lighting = bodyAfter(particles, "voidEngine::prepareF16ParticleLighting(constGiEnvironment&environment){");
     if (lighting != "if(particles_)particles_->setLightingFrame(lights_,environment.skyRadiance,store_->slotCapacity());") return false;

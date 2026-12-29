@@ -3,6 +3,8 @@
 #include "core/log.h"
 
 #include <algorithm>
+#include <stdexcept>
+#include <string>
 
 namespace phosphor {
 
@@ -15,29 +17,37 @@ constexpr MTL::ResourceOptions kUploadOptions =
 
 UploadRing::UploadRing(GpuMemory& memory, u64 capacity, u32 framesInFlight, const char* label)
     : memory_(memory), label_(label), ring_(capacity, framesInFlight) {
-    buffer_ = memory_.newBuffer(capacity, kUploadOptions, MemoryCategory::Upload, label_);
+    buffer_ = newBuffer(capacity, label_);
 }
 
 UploadRing::~UploadRing() {
     memory_.release(buffer_, MemoryCategory::Upload);
 }
 
+MTL::Buffer* UploadRing::newBuffer(u64 size, const char* label) const {
+    MTL::Buffer* buffer = memory_.newBuffer(size, kUploadOptions, MemoryCategory::Upload, label);
+    if (!buffer)
+        throw std::runtime_error("UploadRing '" + std::string(label_) + "': cannot allocate " + std::to_string(size) + " bytes");
+    return buffer;
+}
+
 UploadRing::Slice UploadRing::sliceAt(MTL::Buffer* buffer, u64 offset) const {
     return {static_cast<u8*>(buffer->contents()) + offset, buffer->gpuAddress() + offset, buffer, offset};
 }
 
-void UploadRing::beginFrame(u64 frameIndex) {
+void UploadRing::beginFrame() {
     if (growTo_ > 0) {
         // Frames in flight may still read the old buffer: release it deferred
         // and start the new, larger ring empty.
         LOG_WARN("UploadRing '%s': growing %llu -> %llu bytes after an overflow", label_,
                  static_cast<unsigned long long>(ring_.capacity()), static_cast<unsigned long long>(growTo_));
+        MTL::Buffer* grown = newBuffer(growTo_, label_); // first: a throw leaves the ring on its old buffer
         memory_.release(buffer_, MemoryCategory::Upload);
-        buffer_ = memory_.newBuffer(growTo_, kUploadOptions, MemoryCategory::Upload, label_);
+        buffer_ = grown;
         ring_.resize(growTo_);
         growTo_ = 0;
     }
-    ring_.beginFrame(frameIndex);
+    ring_.beginFrame();
 }
 
 void UploadRing::endFrame() {
@@ -57,8 +67,7 @@ UploadRing::Slice UploadRing::allocate(u64 size, u64 alignment) {
     const LinearRing::Stats s = ring_.stats();
     growTo_ = std::max(growTo_, std::max(ring_.capacity() * 2, (s.frameBytes + size) * 4));
     ++oneOffBuffers_;
-    MTL::Buffer* oneOff = memory_.newBuffer(std::max<u64>(size, 1), kUploadOptions, MemoryCategory::Upload,
-                                            "Upload overflow");
+    MTL::Buffer* oneOff = newBuffer(std::max<u64>(size, 1), "Upload overflow");
     memory_.release(oneOff, MemoryCategory::Upload); // alive until the frame completes
     return sliceAt(oneOff, 0);
 }

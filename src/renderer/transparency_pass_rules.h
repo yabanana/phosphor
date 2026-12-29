@@ -128,8 +128,6 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     return lit;
 }
 
-/// F16 ticket 15a: the RT pair, requested by TransparencyPasses::requestLit / prewarmLit in place of the lit pair while the sun ray
-/// is on.
 [[nodiscard]] inline pipe::PipelineDesc transparencyLitRtMeshDesc(u32 featureUnion, u32 listBits = TRANSPARENCY_BLEND) {
     return transparencyLitRtDesc(transparencyLitMeshDesc(featureUnion, listBits), "Transparency lit rt");
 }
@@ -150,8 +148,6 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     return lit;
 }
 
-/// F16 ticket 15b: the CSM pair, requested by TransparencyPasses::requestLit / prewarmLit in place of the lit pair while the hard
-/// cascade lookup is on (TransparencyPasses::sunCsm(): --shadows csm without RT).
 [[nodiscard]] inline pipe::PipelineDesc transparencyLitCsmMeshDesc(u32 featureUnion, u32 listBits = TRANSPARENCY_BLEND) {
     return transparencyLitCsmDesc(transparencyLitMeshDesc(featureUnion, listBits), "Transparency lit csm");
 }
@@ -160,9 +156,34 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     return transparencyLitCsmDesc(transparencyLitIndexedDesc(featureUnion, listBits), "Transparency lit csm indexed");
 }
 
+/// The sun term of the lit fragment, constant for a run.
+enum class TransparencySun { Unshadowed, Csm, RayTraced };
+
+/// Ray tracing replaces the cascade lookup.
+[[nodiscard]] inline TransparencySun transparencySun(bool rayTraced, bool csm) {
+    if (rayTraced) return TransparencySun::RayTraced;
+    return csm ? TransparencySun::Csm : TransparencySun::Unshadowed;
+}
+
+struct TransparencyLitDescs {
+    pipe::PipelineDesc mesh;
+    pipe::PipelineDesc indexed;
+};
+
+[[nodiscard]] inline TransparencyLitDescs transparencyLitDescs(TransparencySun sun, u32 featureUnion, u32 listBits) {
+    switch (sun) {
+    case TransparencySun::Csm:
+        return {transparencyLitCsmMeshDesc(featureUnion, listBits), transparencyLitCsmIndexedDesc(featureUnion, listBits)};
+    case TransparencySun::RayTraced:
+        return {transparencyLitRtMeshDesc(featureUnion, listBits), transparencyLitRtIndexedDesc(featureUnion, listBits)};
+    case TransparencySun::Unshadowed: break;
+    }
+    return {transparencyLitMeshDesc(featureUnion, listBits), transparencyLitIndexedDesc(featureUnion, listBits)};
+}
+
 /// F16 ticket 12 (--debug-oit-burst; decision 03's 16-varying geometry): the transparent stream with the burst stages of
 /// shaders/transparency_burst.metal -- 09b's object stage, transparency_mesh_burst (transparency_mesh plus twelve float4 outputs)
-/// and transparency_burst_fs (09b's unlit row insertion that keeps them live) -- with 09b's meshlet limits, the accumulation output,
+/// and transparency_burst_fs (an emission row insertion that keeps them live) -- with 09b's meshlet limits, the accumulation output,
 /// the explicit imageblock (final-only, R20) and constant 28 = listBits | TRANSPARENCY_FRAGMENT.  Debug only: never archived.
 [[nodiscard]] inline pipe::PipelineDesc transparencyBurstMeshDesc(u32 listBits = TRANSPARENCY_BLEND) {
     pipe::PipelineDesc d;
@@ -174,15 +195,6 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     d.imageblockSampleLength = OIT_SAMPLE_BYTES;
     d.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, listBits | TRANSPARENCY_FRAGMENT);
     return d;
-}
-
-/// F16 ticket 13b (R16, no double draw): whether the indexed overflow draw may run this frame.  A frame whose overflow skip
-/// does not run has nothing for it to draw (true); under 13a's overflow-opaque control the opaque overflow passes serve their
-/// base pipelines by design (true: OVF-1's negative control); otherwise only when the visibility overflow fallback, the
-/// only overflow pass that writes colour, served its skip twin (false: the frame keeps 13a's staged behaviour, the blended
-/// instances drawn opaque once, as 13a's warning says).
-[[nodiscard]] inline bool transparencyIndexedOverflowAllowed(bool skip, bool control, bool fallbackServed) {
-    return !skip || control || fallbackServed;
 }
 
 /// F16 ticket 26: a pipeline whose list bits carry TRANSPARENCY_RASTER_TRANSPORT samples the opaque colour pyramid (the lit fragment's
@@ -229,19 +241,16 @@ struct TransparencyFrameFacts {
     return f.effective && (f.forcePresent || ((f.blendedInstances > 0 || f.rasterTransportInstances > 0) && f.listRuns));
 }
 
-/// F16 ticket 20a: what the Transparency composite writes for reconstruction (decision 04, owner items B2 / B3): nothing (Off), the
-/// reactive mask raised to min(1 - prod T, TRANSPARENCY_REACTIVE_LIMIT) for the MetalFX temporal scaler (Temporal), or to 1 under
-/// any coverage for the MetalFX temporal denoised scaler (Denoised, the excluded mode).  Never a depth or a motion write.
-enum class TransparencyReactive : u32 { Off = 0, Temporal = 1, Denoised = 2 };
+/// What the Transparency composite writes for reconstruction: nothing (Off), or the reactive mask raised to
+/// min(1 - prod T, TRANSPARENCY_REACTIVE_LIMIT) for the MetalFX temporal scaler (Temporal).  Never a depth or a motion write.
+enum class TransparencyReactive : u32 { Off = 0, Temporal = 1 };
 
-/// F16 ticket 20a: the frame's rule.  Temporal while the MetalFX temporal scaler is requested (--upscaler temporal, a launch
-/// constant: writing the mask while the scaler is not ready yet is harmless, the native fallback does not read it); Denoised while
-/// the MetalFX temporal denoised scaler is ready (MetalfxDenoise::ready(), whose changes recompile the graph through its version);
-/// Off otherwise and under --debug-transparency-corrupt reactive-off (ticket 03's control).  The launcher never gives both.
-[[nodiscard]] inline TransparencyReactive transparencyReactiveMode(bool temporalUpscale, bool denoisedReady, u32 corrupt) {
-    if (corrupt == TRANSPARENCY_CORRUPT_REACTIVE_OFF) return TransparencyReactive::Off;
-    if (temporalUpscale) return TransparencyReactive::Temporal;
-    return denoisedReady ? TransparencyReactive::Denoised : TransparencyReactive::Off;
+/// The frame's rule.  Temporal while the MetalFX temporal scaler is requested (--upscaler temporal, a launch constant: writing the
+/// mask while the scaler is not ready yet is harmless, the native fallback does not read it); Off otherwise and under
+/// --debug-transparency-corrupt reactive-off (the negative control).
+[[nodiscard]] inline TransparencyReactive transparencyReactiveMode(bool temporalUpscale, u32 corrupt) {
+    if (corrupt == TRANSPARENCY_CORRUPT_REACTIVE_OFF || !temporalUpscale) return TransparencyReactive::Off;
+    return TransparencyReactive::Temporal;
 }
 
 /// Sizes and switches of one frame's parameter word.
@@ -303,14 +312,12 @@ struct TransparencyFrameParams {
     p.rows         = OIT_ROWS;
     p.sunIndex     = 0xFFFFFFFFu;
     if (f.lagReset) p.flags |= TRANSPARENCY_PARAM_LAG_RESET; // F16 closure (20b)
-    // F16 ticket 20a: the composite's reactive rule (TransparencyReactive).  Off leaves flags and reactiveLimit at the value-initialised 0;
-    // ticket 03's reactive-limit-1 control raises the temporal limit to 1 (ticket 20b measures it).
-    const bool temporal = f.reactive == TransparencyReactive::Temporal;
-    const bool denoised = f.reactive == TransparencyReactive::Denoised;
-    if (temporal || denoised) p.flags |= TRANSPARENCY_PARAM_REACTIVE;
-    if (denoised) p.flags |= TRANSPARENCY_PARAM_REACTIVE_COVERAGE;
-    if (temporal) p.reactiveLimit = f.corrupt == TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1 ? 1.0f : TRANSPARENCY_REACTIVE_LIMIT;
-    if (denoised) p.reactiveLimit = 1.0f;
+    // The composite's reactive rule: Off leaves flags and reactiveLimit at the value-initialised 0; the reactive-limit-1 control raises
+    // the limit to 1.
+    if (f.reactive == TransparencyReactive::Temporal) {
+        p.flags |= TRANSPARENCY_PARAM_REACTIVE;
+        p.reactiveLimit = f.corrupt == TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1 ? 1.0f : TRANSPARENCY_REACTIVE_LIMIT;
+    }
     // F16.43 decision C: the coverage footprint of the opaque alpha test (TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT); footprint-lit, the
     // negative control of gate 43's legacy variant, forces the explicit form under legacy lighting.
     if (f.explicitFootprint || f.corrupt == TRANSPARENCY_CORRUPT_FOOTPRINT_LIT) p.flags |= TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT;
@@ -536,8 +543,7 @@ struct TransparencyDrawRefs {
     /// descriptor, both at StageDispatch.  Invalid declares nothing.
     rg::TextureRef reactive;
     /// F16 ticket 15b: the CSM pair's cascade depth maps (ShadowPasses::readResources().maps: written as depth attachments by the
-    /// "CSM cascade N" render passes, or by "Compose nearest shadow depth N" with the shadow cache), read by its fragment at
-    /// StageFragment in the "Transparency" pass; invalid refs declare nothing.
+    /// "CSM cascade N" render passes), read by its fragment at StageFragment in the "Transparency" pass; invalid refs declare nothing.
     std::array<rg::TextureRef, 4> cascadeMaps{};
     /// F16 ticket 20b: --debug-transparency-corrupt lag (decision 04's one-frame lag of the transparent composite): the persistent
     /// import "Transparency lag" (importTransparencyLag, the accumulation's size) and the encoder of "Transparency lag copy".  With
@@ -566,8 +572,7 @@ struct TransparencyDrawRefs {
                               rg::ImportPerFrame | rg::ImportOutput);
 }
 
-/// F16 ticket 20b: the lag target as a graph import -- the SAME texture every frame (no ImportPerFrame), so as a written import its
-/// first access in a frame waits for every access of the previous frame (barrier_plan.cpp), its version 0 is meaningful
+/// The lag target as a graph import -- the SAME texture every frame (no ImportPerFrame): its version 0 is meaningful
 /// (ImportContentsDefined: the previous frame's accumulation, or the identity it was cleared to) and its writer is never culled
 /// (ImportOutput: the next frame reads it).  TransparencyPasses binds its texture every frame (bindFrame).
 [[nodiscard]] inline rg::TextureRef importTransparencyLag(rg::RenderGraph& graph, u32 width, u32 height) {
@@ -627,9 +632,7 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
     graph.addPass(
         std::string(f16::pass::kTransparency), rg::PassType::Raster,
         [&](rg::PassBuilder& b) {
-            b.setTileSize(OIT_TILE_WIDTH, OIT_TILE_HEIGHT);
-            b.setStandalone();
-            b.setExplicitImageblock(OIT_EXPLICIT_BYTES);
+            b.setExplicitImageblock(OIT_TILE_WIDTH, OIT_TILE_HEIGHT, OIT_EXPLICIT_BYTES);
             const rg::TextureRef acc = b.createTexture("Transparent accumulation", {rg::Format::RGBA16Float, depthDesc.width, depthDesc.height});
             rg::ClearValue clear;
             clear.color[3]    = 1.0f;
@@ -740,8 +743,8 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             b.setProfileShaders("transparency_composite");
         },
         std::move(composite));
-    // F16 ticket 20b: the lag switch copies this frame's accumulation into the lag target, after the composite read the previous one
-    // (WAR inside the frame; the next frame's composite read is the import's first access, ordered after this copy).
+    // The lag switch copies this frame's accumulation into the lag target, after the composite read the previous one
+    // (WAR inside the frame; the frame barrier orders the next frame's composite read after this copy).
     if (draw.lag.valid()) {
         graph.addPass(
             std::string(f16::pass::kTransparencyLagCopy), rg::PassType::Blit,

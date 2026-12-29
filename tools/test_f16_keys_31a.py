@@ -122,23 +122,18 @@ CLI_EQUAL = ((4096, 4000, 20000, 100), (4096, 3999, 20001, 101))  # seed 0 equal
 
 
 class Registry(Env):
-    def test_the_real_registry_loads_and_the_six_count_keys_are_owned_and_activated_by_31a(self):
+    def test_the_six_count_keys_and_their_captures(self):
         for name in COUNT_KEYS:
-            self.assertEqual(self.registry.keys[name]["owner"], "31a", name)
             self.assertEqual(self.registry.keys[name]["module"], "31a", name)
-            self.assertIn(name, self.registry.activated)
-            self.assertEqual(f16_check.key_state(self.registry, name), "active")
             self.assertEqual(self.registry.keys[name]["controls"], ["seed-plus-one"])
             self.assertTrue(self.registry.keys[name]["gated"])
             self.assertIsNone(self.registry.keys[name]["gate"])
             self.assertIsNone(self.registry.keys[name]["threshold"])
         for name in SUPPORT_KEYS:
-            self.assertEqual(self.registry.keys[name]["owner"], "31a", name)
             self.assertEqual(self.registry.keys[name]["kind"], "support")
             self.assertEqual(self.registry.keys[name]["controls"], [])
             self.assertFalse(self.registry.keys[name]["gated"])
-            self.assertNotIn(name, self.registry.activated)
-        owned = sorted(n for n, s in self.registry.keys.items() if s["owner"] == "31a")
+        owned = sorted(n for n, s in self.registry.keys.items() if s["module"] == "31a")
         self.assertEqual(owned, sorted(COUNT_KEYS + SUPPORT_KEYS))
         kinds = {n: self.registry.keys[n]["kind"] for n in COUNT_KEYS}
         self.assertEqual(kinds["particles-pool-late@async-compile"], "particle-counts-held")
@@ -167,7 +162,7 @@ class Commands(Env):
         self.assertIn("--pipeline-sync", counts)
         # closure attempt 7 (WP EXCL): the held-frame key captures its last frame (599), in its measured window
         self.assertEqual(async_compile, [("599" if t == "7" else t) for t in counts if t != "--pipeline-sync"])
-        self.assertTrue(f16_check.capture_window_measured(async_compile))
+        self.assertGreaterEqual(f16_check.first_judged_frame(async_compile), int(async_compile[async_compile.index("--warmup") + 1]))
 
     def test_omit_also_applies_to_a_key_without_extras_and_removes_the_values_of_the_option(self):
         spec = dict(self.registry.keys["particles-pool@counts"], extra=[], omit=["--resolution", "--no-ui"])
@@ -207,8 +202,8 @@ class Frames(Env):
         (folder / "engine.log").write_text(OVERFLOW_LOG)
         (folder / "report.json").write_text(json.dumps(folder_report))
         spec = self.registry.keys["particles-pool@counts"]
-        return f16_check.capture_problems("particles-pool@counts", spec, folder, {"returncode": 1, "passed": False, "failures": []}, variant,
-                                          frames=frames)
+        return f16_check.capture_problems(spec, folder, {"returncode": 1, "passed": False, "failures": []}, ["phosphor", "--frames", str(frames)],
+                                          variant)
 
     def test_the_frames_of_a_command(self):
         self.assertEqual(f16_check.command_frames(LITERALS["particles-pool@counts"]), 600)

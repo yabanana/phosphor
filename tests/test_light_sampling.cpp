@@ -1,11 +1,18 @@
+#include "renderer/gpu_scene.h"
 #include "renderer/light_budget.h"
 #include "renderer/light_sampling.h"
-#include "renderer/reservoir.h"
+#include "renderer/local_light_scene.h"
+#include "renderer/scene_store.h"
 #include "renderer/stochastic_sampling.h"
+#include "scene/components.h"
+#include "scene/ecs.h"
+#include "scene/procedural.h"
+#include "support/source_text.h"
 #include <doctest/doctest.h>
 #include <array>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -29,12 +36,6 @@ GPUDISurface surface() {
     s.instanceSlot = 5; s.instanceGeneration = 8; s.materialRevision = 9; s.valid = 1;
     return s;
 }
-GPUDIReservoir candidate(u32 id, float target) {
-    GPUDIReservoir r{};
-    r.lightIndex = r.lightID = id; r.lightGeneration = 3; r.lightRevision = 6;
-    r.target = target; r.u = 0.2f; r.v = 0.7f; r.viewID = 11; r.historyEpoch = 4;
-    return r;
-}
 GPULightClusterParams grid(u32 capacity = 2) {
     GPULightClusterParams p{};
     p.view[0] = p.view[5] = p.view[10] = p.view[15] = 1;
@@ -49,48 +50,42 @@ glm::dvec4 emitterTexture(u32 index, glm::dvec2 uv, void*) {
 }
 
 TEST_CASE("F11 alias probabilities match quantized table and a deterministic histogram") {
-    di::AliasTable table;
     const std::array<double, 4> weights{1, 2, 4, 0};
-    table.rebuild(weights, 42);
-    CHECK(table.revision == 42);
-    REQUIRE(table.entries.size() == weights.size());
+    const auto table = di::aliasTable(weights);
+    REQUIRE(table.size() == weights.size());
     std::array<double, 4> reconstructed{};
-    for (u32 i = 0; i < table.entries.size(); ++i) {
-        const auto& e = table.entries[i];
+    for (u32 i = 0; i < table.size(); ++i) {
+        const auto& e = table[i];
         REQUIRE(e.probability >= 0);
         REQUIRE(e.probability <= 1);
-        REQUIRE(e.alias < table.entries.size());
+        REQUIRE(e.alias < table.size());
+        CHECK(e.lightIndex == i);
         reconstructed[i] += e.probability / 4.0;
         reconstructed[e.alias] += (1 - e.probability) / 4.0;
     }
     for (u32 i = 0; i < 4; ++i) {
-        CHECK(table.entries[i].selectionPdf == doctest::Approx(reconstructed[i]).epsilon(1e-6));
-        CHECK(table.entries[i].selectionPdf > 0); // full support, including zero weight
+        CHECK(table[i].selectionPdf == doctest::Approx(reconstructed[i]).epsilon(1e-6));
+        CHECK(table[i].selectionPdf > 0); // full support, including zero weight
     }
     std::array<u32, 4> histogram{};
     constexpr u32 bins = 8192;
     for (u32 x = 0; x < 4; ++x) for (u32 y = 0; y < bins; ++y)
-        ++histogram[table.sample((x + 0.5) / 4.0, (y + 0.5) / bins)];
+        ++histogram[(y + 0.5) / bins < table[x].probability ? x : table[x].alias];
     for (u32 i = 0; i < 4; ++i)
-        CHECK(std::abs(double(histogram[i]) / (4 * bins) - table.entries[i].selectionPdf) <= 1.0 / bins);
+        CHECK(std::abs(double(histogram[i]) / (4 * bins) - table[i].selectionPdf) <= 1.0 / bins);
     // Negative control: uniform sampling gives the wrong dominant-light PDF.
-    CHECK(std::abs(0.25 - table.entries[2].selectionPdf) > 0.25);
+    CHECK(std::abs(0.25 - table[2].selectionPdf) > 0.25);
 }
 
 TEST_CASE("F11 alias handles zero invalid dominant and overflowing input scales") {
-    di::AliasTable table;
     const std::array<double, 4> invalid{0, -1, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()};
-    table.rebuild(invalid, 1);
-    for (const auto& e : table.entries) CHECK(e.selectionPdf == doctest::Approx(0.25));
+    for (const auto& e : di::aliasTable(invalid)) CHECK(e.selectionPdf == doctest::Approx(0.25));
     const std::array<double, 3> dominant{std::numeric_limits<double>::max(), 1, 0};
-    table.rebuild(dominant, 2);
-    CHECK(table.entries[0].selectionPdf > 0.999);
-    CHECK(table.entries[1].selectionPdf > 0);
-    CHECK(table.entries[2].selectionPdf > 0);
-    CHECK(table.sample(-0.1, 0.4) == ~0u);
-    CHECK(table.sample(0.5, 1.0) == ~0u);
-    table.rebuild({}, 3);
-    CHECK(table.sample(0.4, 0.5) == ~0u);
+    const auto table = di::aliasTable(dominant);
+    CHECK(table[0].selectionPdf > 0.999);
+    CHECK(table[1].selectionPdf > 0);
+    CHECK(table[2].selectionPdf > 0);
+    CHECK(di::aliasTable({}).empty());
 }
 
 TEST_CASE("F11 rectangle area samples expose area and solid-angle Jacobians") {
@@ -239,95 +234,97 @@ TEST_CASE("F11 emissive update oracle preserves IDs world transforms and mirrore
     CHECK(di::area(swapped) == 0);
 }
 
-TEST_CASE("F11 RIS normalization counts zero contribution proposals and detects missing M") {
-    // Exhaustively average all two-proposal streams and reservoir-selection
-    // outcomes. Independent discrete integral is 0+10, including dark support.
-    const std::array<double, 2> f{0, 10}, pHat{0.1, 10}, q{0.5, 0.5};
-    double expectation = 0, wrongNormalization = 0;
-    for (u32 a = 0; a < 2; ++a) for (u32 b = 0; b < 2; ++b) {
-        const double wa = pHat[a] / q[a], wb = pHat[b] / q[b], total = wa + wb;
-        for (u32 selected = 0; selected < 2; ++selected) {
-            GPUDIReservoir r{};
-            REQUIRE(di::stream(r, candidate(a, float(pHat[a])), wa, 1, 0));
-            REQUIRE(di::stream(r, candidate(b, float(pHat[b])), wb, 1, selected == 1 ? 0 : 0.999999));
-            REQUIRE(di::finalize(r));
-            CHECK(r.M == 2);
-            const double probability = q[a] * q[b] * (selected == 0 ? wa : wb) / total;
-            const u32 chosen = selected == 0 ? a : b;
-            expectation += probability * f[chosen] * r.normalization;
-            wrongNormalization += probability * f[chosen] * r.normalization * r.M;
-        }
+TEST_CASE("losing the last local light and getting it back change both light revisions") {
+    // The histories have no other sign that the local signal was absent in between.
+    const GpuScene scene; const SceneStore store; LocalLightScene lights;
+    GPULight lamp{}; lamp.type = LIGHT_POINT; lamp.intensity = lamp.range = 1;
+    std::vector<std::pair<u32, u32>> seen;
+    for (const u32 count : {1u, 0u, 1u, 1u, 0u, 0u}) {
+        lights.rebuild(scene, store, {&lamp, count});
+        REQUIRE(lights.lights.size() == count);
+        seen.emplace_back(lights.revision, lights.radianceRevision);
     }
-    CHECK(expectation == doctest::Approx(10).epsilon(1e-5));
-    CHECK(wrongNormalization == doctest::Approx(20).epsilon(1e-5)); // negative control MUST disagree
+    const std::vector<std::pair<u32, u32>> edges{{2, 2}, {3, 3}, {4, 4}, {4, 4}, {5, 5}, {5, 5}};
+    CHECK(seen == edges);
 }
 
-TEST_CASE("F11 merging re-evaluates target at receiver and preserves W with capped multiplicity") {
-    GPUDIReservoir source{};
-    REQUIRE(di::stream(source, candidate(1, 4), 40, 10, 0));
-    REQUIRE(di::finalize(source));
-    CHECK(source.normalization == doctest::Approx(1));
-    GPUDIReservoir destination{};
-    REQUIRE(di::merge(destination, source, 8, 3, 0));
-    REQUIRE(di::finalize(destination));
-    CHECK(destination.M == 3);
-    CHECK(destination.target == 8);
-    CHECK(destination.weightSum == 24);
-    CHECK(destination.normalization == doctest::Approx(1));
-    CHECK(destination.age == 1);
-    // Wrong formula using the source target would yield 0.5 instead of 1.
-    CHECK((source.target * source.normalization * 3) / (3 * 8) != doctest::Approx(destination.normalization));
+TEST_CASE("the proposal table is built when an input of a light's weight changes and only then") {
+    GpuScene scene; const SceneStore store; LocalLightScene lights;
+    std::array<GPUSampledLight, 2> set{rectangle(), rectangle()};
+    set[1].type = LIGHT_SPOT; set[1].outerCone = 0.5f;
+    const auto rebuild = [&] {
+        scene.updateSampledLights({set.begin(), set.end()});
+        lights.rebuild(scene, store, {});
+    };
+    const auto current = [&] {
+        const std::array<double, 2> weights{di::powerWeight(lights.lights[0]), di::powerWeight(lights.lights[1])};
+        const auto fresh = di::aliasTable(weights);
+        return lights.alias.size() == 2 && std::memcmp(lights.alias.data(), fresh.data(), 2 * sizeof(GPUAliasEntry)) == 0;
+    };
+    rebuild();
+    CHECK(current());
+    const std::array<void (*)(decltype(set)&), 5> inputs{
+        [](auto& s) { s[0].emission[1] = 9; },   [](auto& s) { s[0].flags = DI_LIGHT_TWO_SIDED; },
+        [](auto& s) { s[0].axisU[0] = 3; },      [](auto& s) { s[0].type = DI_LIGHT_TRIANGLE; },
+        [](auto& s) { s[1].outerCone = 0.75f; },
+    };
+    for (u32 i = 0; i < inputs.size(); ++i) {
+        CAPTURE(i);
+        const u32 revision = lights.revision;
+        lights.alias[0].probability = -1; // a build would write it
+        rebuild();
+        CHECK(lights.revision == revision);
+        CHECK(lights.alias[0].probability == -1);
+        inputs[i](set);
+        rebuild();
+        CHECK(lights.revision == revision + 1);
+        CHECK(current());
+    }
 }
 
-TEST_CASE("F11 reservoir input rejects NaN overflow and invalid random without corrupting stream") {
-    GPUDIReservoir r{};
-    const auto c = candidate(0, 1);
-    CHECK_FALSE(di::stream(r, c, std::numeric_limits<double>::infinity(), 1, 0.5));
-    CHECK_FALSE(di::stream(r, c, -1, 1, 0.5));
-    CHECK_FALSE(di::stream(r, c, 1, 1, 1));
-    CHECK_FALSE(di::stream(r, c, 1, 0, 0.5));
-    CHECK(r.M == 0); CHECK(r.weightSum == 0);
-    CHECK(r.pad[0] == DI_ERROR_WEIGHT);
-    REQUIRE(di::stream(r, c, 1, 1, 0));
-    r.M = std::numeric_limits<u32>::max();
-    CHECK_FALSE(di::stream(r, c, 1, 1, 0));
-    CHECK(r.weightSum == 1);
-    CHECK_FALSE(di::merge(r, c, std::numeric_limits<float>::quiet_NaN(), 1, 0));
-}
-
-TEST_CASE("F11 history rejects deleted lights views epochs age and mismatched geometry") {
+TEST_CASE("a light of another generation makes another light list") {
+    // The revision of the list is what drops a history that was made with the other light.
+    GpuScene scene; const SceneStore store; LocalLightScene lights;
     auto light = rectangle();
-    GPUDIParams p{};
-    p.maxHistoryAge = 16; p.viewID = 11; p.historyEpoch = 4; p.lightRevision = 6;
-    auto r = candidate(light.id, 1); r.lightIndex = 0;
-    REQUIRE(di::stream(r, r, 4, 4, 0)); REQUIRE(di::finalize(r));
-    CHECK(di::reusable(r, p, light));
-    auto changed = light; ++changed.generation;
-    CHECK_FALSE(di::reusable(r, p, changed));
-    changed = light; ++changed.id;
-    CHECK_FALSE(di::reusable(r, p, changed));
-    auto bad = p; ++bad.viewID; CHECK_FALSE(di::reusable(r, bad, light));
-    bad = p; ++bad.historyEpoch; CHECK_FALSE(di::reusable(r, bad, light));
-    bad = p; ++bad.lightRevision; CHECK_FALSE(di::reusable(r, bad, light));
-    r.age = p.maxHistoryAge; CHECK_FALSE(di::reusable(r, p, light));
-    const auto a = surface(); auto b = a;
-    CHECK(di::compatible(a, b, 0.02f, 0.9f, true));
-    ++b.instanceGeneration; CHECK_FALSE(di::compatible(a, b, 0.02f, 0.9f, true));
-    CHECK(di::compatible(a, b, 0.02f, 0.9f, false)); // spatial may cross instances
-    b = a; ++b.materialRevision; CHECK_FALSE(di::compatible(a, b, 0.02f, 0.9f, true));
-    b = a; b.depth += 1; CHECK_FALSE(di::compatible(a, b, 0.02f, 0.9f, true));
-    b = a; b.geometricNormal[2] = -1; CHECK_FALSE(di::compatible(a, b, 0.02f, 0.9f, true));
-    b = a; b.position[2] = 0.2f; CHECK_FALSE(di::compatible(a, b, 0.02f, 0.9f, true));
-    b = a; b.position[0] = std::numeric_limits<float>::quiet_NaN(); CHECK_FALSE(di::compatible(a, b, 0.02f, 0.9f, true));
+    const auto revision = [&] {
+        scene.updateSampledLights({light});
+        lights.rebuild(scene, store, {});
+        return lights.revision;
+    };
+    const u32 first = revision();
+    CHECK(revision() == first);
+    ++light.generation;
+    CHECK(revision() == first + 1);
 }
 
-TEST_CASE("F11 motion history uses input pixels and rejects invalid reprojection") {
-    CHECK(di::historyPixel(3, 2, 1, -1, 8, 4) == 12);
-    CHECK(di::historyPixel(3, 2, -0.49f, 0, 8, 4) == 19);
-    CHECK(di::historyPixel(3, 2, -0.51f, 0, 8, 4) == 18);
-    CHECK(di::historyPixel(0, 0, -1, 0, 8, 4) == ~0u);
-    CHECK(di::historyPixel(7, 3, 1, 0, 8, 4) == ~0u);
-    CHECK(di::historyPixel(3, 2, std::numeric_limits<float>::quiet_NaN(), 0, 8, 4) == ~0u);
+TEST_CASE("the triangles of a visible instance with an emissive material of its own are local lights") {
+    GpuScene scene; ECS ecs; SceneStore store; LocalLightScene lights;
+    const MeshData cube = ProceduralMeshes::generateCube(1.0f);
+    MeshInstanceComponent instance{};
+    instance.meshHandle = scene.uploadMesh(cube);
+    instance.setVisible(true);
+    const EntityID entity = ecs.createEntity();
+    ecs.addComponent(entity, TransformComponent{});
+    ecs.addComponent(entity, std::move(instance));
+    ecs.addComponent(entity, MaterialComponent{});
+    const auto count = [&] {
+        store.sync(ecs, scene);
+        ecs.endFrame();
+        lights.rebuild(scene, store, {});
+        return lights.lights.size();
+    };
+    CHECK(count() == 0);
+    ecs.getComponent<MaterialComponent>(entity).emissiveFactor = glm::vec3(0, 1, 0);
+    CHECK(count() == cube.indices.size() / 3);
+    // The same triangles with other vertices are the same lights on other emitters.
+    const auto before = lights.lights;
+    const u32 revision = lights.revision;
+    ecs.getComponent<MeshInstanceComponent>(entity).meshHandle = scene.uploadMesh(cube);
+    CHECK(count() == before.size());
+    CHECK(std::memcmp(lights.lights.data(), before.data(), before.size() * sizeof(GPUSampledLight)) == 0);
+    CHECK(lights.revision == revision + 1);
+    ecs.getComponent<MeshInstanceComponent>(entity).setVisible(false);
+    CHECK(count() == 0);
 }
 
 TEST_CASE("F11 cluster overflow requires all lights rather than truncated energy") {
@@ -423,82 +420,6 @@ TEST_CASE("F11 STBN temporal blocks scramble without losing complete uniform ran
     }
     CHECK(std::abs(longMean-0.5)<=1.0/32.0);
     CHECK(longMean!=doctest::Approx(firstMean).epsilon(1e-8));
-}
-
-TEST_CASE("F11 valid empty proposal histories preserve Bernoulli mean and detect drop-zero bias") {
-    auto sample=[](bool positive){GPUDIReservoir r{},candidate{};candidate.target=positive?1.f:0.f;
-        candidate.lightIndex=positive?0u:~0u;di::stream(r,candidate,positive?1.0:0.0,1,0.0);di::finalize(r);return r;};
-    double correct=0,oldRule=0;
-    for(u32 a=0;a<2;++a)for(u32 b=0;b<2;++b) {
-        auto first=sample(a!=0),second=sample(b!=0),wrong=first;
-        di::merge(first,second,b?1.f:0.f,32,0.0);di::finalize(first);
-        if(second.valid)di::merge(wrong,second,1,32,0.0);di::finalize(wrong);
-        correct+=(first.valid?first.normalization:0)/4.0;oldRule+=(wrong.valid?wrong.normalization:0)/4.0;
-    }
-    CHECK(correct==doctest::Approx(0.5));CHECK(oldRule==doctest::Approx(0.625));
-    auto zero=sample(false);GPUDIParams p{};p.maxHistoryAge=16;GPUSampledLight ignored{};
-    CHECK(di::reusable(zero,p,ignored));++p.historyEpoch;CHECK_FALSE(di::reusable(zero,p,ignored));
-    zero.pad[1]=0;p.historyEpoch=0;CHECK_FALSE(di::reusable(zero,p,ignored));
-}
-
-TEST_CASE("F11 poisoned empty history is not a counted zero proposal") {
-    GPUDIReservoir r{},candidate{};di::stream(r,candidate,0,1,0);r.target=std::numeric_limits<float>::quiet_NaN();
-    CHECK_FALSE(di::finalize(r));CHECK((r.pad[1]&DI_PROPOSAL_VALID)==0);CHECK(r.pad[0]!=0);
-    GPUDIReservoir dst{};CHECK_FALSE(di::merge(dst,r,0,32,0));CHECK(dst.M==0);
-}
-
-
-TEST_CASE("F11 history-chain age advances when fresh or zero proposals win") {
-    GPUDIReservoir history{},fresh{};
-    REQUIRE(di::stream(history,candidate(1,1),1,1,0));REQUIRE(di::finalize(history));history.age=15;
-    REQUIRE(di::stream(fresh,candidate(2,1),1,1,0));REQUIRE(di::finalize(fresh));
-    auto merged=fresh;
-    REQUIRE(di::merge(merged,history,1,64,0.999999));
-    CHECK(merged.lightID==fresh.lightID);CHECK(merged.age==16);CHECK(merged.M==2);
-    GPUDIParams params{};params.maxHistoryAge=16;params.viewID=11;params.historyEpoch=4;params.lightRevision=6;
-    auto light=rectangle();light.id=merged.lightID;REQUIRE(di::finalize(merged));
-    CHECK_FALSE(di::reusable(merged,params,light));
-    GPUDIReservoir zero{};REQUIRE(di::stream(zero,candidate(0,0),0,1,0));di::finalize(zero);zero.age=15;
-    merged=fresh;REQUIRE(di::merge(merged,zero,0,64,0));
-    CHECK(merged.lightID==fresh.lightID);CHECK(merged.age==16);CHECK(merged.M==2);
-    merged=fresh;REQUIRE(di::merge(merged,history,1,64,0.999999,false));
-    CHECK(merged.age==15); // Spatial propagation does not invent a temporal step.
-}
-
-TEST_CASE("F11 exact IID history expiry does not condition the estimate on weighted selection") {
-    // Five frames, one fresh proposal/frame with weights1 or3, equal probability.
-    // Same receiver/support, capM2 and age1 isolate expiry. The scalar integral
-    // is exactly2. Enumerate ALL proposal and selection outcomes, no random seed.
-    // The old endpoint-age rule gives182666318/91265265 instead of2 at frame4.
-    auto expectation=[](bool oldEndpointAge) {
-        struct State { GPUDIReservoir r;double probability; };
-        std::vector<State> states{{{},1.0}};
-        for(u32 frame=0;frame<5;++frame) {
-            std::vector<State> next;
-            for(const auto& state:states)for(float weight:{1.f,3.f}) {
-                GPUDIReservoir fresh{};
-                di::stream(fresh,candidate(weight==1?0:1,weight*0.5f),weight,1,0);di::finalize(fresh);
-                if(!state.r.M || state.r.age>=1) {next.push_back({fresh,state.probability*0.5});continue;}
-                const u32 m=std::min(state.r.M,2u);
-                const double oldWeight=double(state.r.target)*state.r.normalization*m;
-                const double chooseOld=oldWeight/(oldWeight+weight);
-                for(bool selectedOld:{false,true}) {
-                    auto merged=fresh;
-                    di::merge(merged,state.r,state.r.target,2,selectedOld?0.0:0.999999);
-                    if(oldEndpointAge)merged.age=selectedOld?state.r.age+1:0;
-                    di::finalize(merged);
-                    next.push_back({merged,state.probability*0.5*(selectedOld?chooseOld:1-chooseOld)});
-                }
-            }
-            states=std::move(next);
-        }
-        double mean=0,probability=0;
-        for(const auto& state:states) {mean+=state.probability*state.r.target*state.r.normalization;probability+=state.probability;}
-        CHECK(probability==doctest::Approx(1));return mean;
-    };
-    CHECK(expectation(false)==doctest::Approx(2).epsilon(1e-6));
-    CHECK(expectation(true)==doctest::Approx(182666318.0/91265265.0).epsilon(1e-6));
-    CHECK(expectation(true)>2.001); // Negative old policy must lose the energy gate.
 }
 
 TEST_CASE("F15 light budget: exact up to the budget, hard-bounded and unbiased stratified sampling beyond it") {

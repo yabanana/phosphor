@@ -1,5 +1,5 @@
-"""F16 ticket 12 (runner side, brief 12b): lands PR-1 -- the row `oit-partial-render` of tools/f16_keys/04.py (owner 12, kind
-`pr-exact`) -- and adds the captures and the acceptance keys of the partial-render fixture at the 4 M-triangle cap (decision 03).
+"""F16 ticket 12 (runner side, brief 12b): PR-1 -- the row `oit-partial-render` of tools/f16_keys/04.py (kind
+`pr-exact`) -- and the captures and the acceptance keys of the partial-render fixture at the 4 M-triangle cap (decision 03).
 
 04's row has no scene ("listed, never captured"): its captures are keys of this module, read as SIBLING folders of the row's own
 folder (same out directory, same variant suffix: `sibling`); every kind FAILS CLOSED when a sibling file is missing (the reason
@@ -26,14 +26,14 @@ Kinds:
 Every capture a kind judges outside --variant overflow must report meshlets.overflow_frames 0 (it drew through the meshlet path).
 `oit-partial-render/over=1@meshlets` is a self-check key of ticket 11's kind `oit-order-self-check` (tools/f16_keys/11.py): the
 transparent list compared with the CPU reference (the admitted tail) on every frame; control `--debug-meshlets-corrupt id`.
-Module level is stdlib only (plan mode runs without numpy); numpy and tools/f16_reference.py are imported inside the two kinds that
-build the reference, and an ImportError is a RuntimeError naming the command to use.  No number appears in KEYS.  The module is
-named after the ticket, not the brief: the runner lets a module activate only keys whose owner is its file stem.
+Module level is stdlib only: a plan runs without numpy.  No number appears in KEYS.
 """
 import json
 import pathlib
 import re
-import sys
+
+import f16_check
+from f16_evaluation import finish, import_tools, sanitize, sibling
 
 CULL = ["--meshlet-cull", "frustum"]  # ticket 12 R19: no occlusion test removes a burst
 BURST = [*CULL, "--debug-oit-burst"]  # and the burst pipeline (brief 12); the forced-Apple9 counts capture keeps CULL only (R7)
@@ -48,17 +48,17 @@ CHECK_ARGS = ["--scene", "procedural", "--bench", "2", "--material-scenario", "o
 
 # f16-keys begin
 KEYS = {
-    "oit-partial-render@cap": {"gate": None, "kind": "support", "owner": "12", "threshold": None, "controls": [], "scene": "oit-partial-render", "gated": False, "extra": BURST, "omit": NO_SNAPSHOT},
-    "oit-partial-render/bursts=0": {"gate": None, "kind": "support", "owner": "12", "threshold": None, "controls": [], "scene": "oit-partial-render/bursts=0", "gated": False, "extra": BURST},
-    "oit-partial-render/bg=1": {"gate": None, "kind": "support", "owner": "12", "threshold": None, "controls": [], "scene": "oit-partial-render/bg=1", "gated": False, "extra": BURST},
-    "oit-partial-render/no-far=1": {"gate": None, "kind": "support", "owner": "12", "threshold": None, "controls": [], "scene": "oit-partial-render/no-far=1", "gated": False, "extra": BURST, "omit": NO_SNAPSHOT},
-    "oit-partial-render/over=1": {"gate": None, "kind": "support", "owner": "12", "threshold": None, "controls": [], "scene": "oit-partial-render/over=1", "gated": False, "extra": BURST, "omit": NO_SNAPSHOT},
-    "oit-partial-render/over=1@counts-apple9": {"gate": None, "kind": "pr-capped-apple9", "owner": "12", "threshold": None, "controls": [], "scene": "oit-partial-render/over=1", "gated": True, "extra": [*CULL, "--force-family", "apple9"], "omit": NO_SNAPSHOT, "needs": ["oit-partial-render/over=1"]},
-    "oit-partial-render@n0": {"gate": None, "kind": "pr-n0", "owner": "12", "threshold": None, "controls": ["no-far"], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-partial-render@cap", "oit-partial-render/bursts=0", "oit-partial-render/bg=1", "oit-partial-render/no-far=1"]},
-    "oit-partial-render/over=1@capped": {"gate": None, "kind": "pr-capped", "owner": "12", "threshold": None, "controls": ["at-cap"], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-partial-render/over=1", "oit-partial-render/no-far=1", "oit-partial-render@cap"]},
-    "oit-partial-render@ovf": {"gate": None, "kind": "pr-ovf-pair", "owner": "12", "threshold": None, "controls": [], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-partial-render@cap"]},
-    "oit-partial-render/over=1@ovf": {"gate": None, "kind": "pr-ovf-pair", "owner": "12", "threshold": None, "controls": [], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-partial-render/over=1"]},
-    "oit-partial-render/over=1@meshlets": {"gate": None, "kind": "oit-order-self-check", "owner": "12", "threshold": None, "controls": ["id"], "scene": None, "gated": True, "self_check": {"args": CHECK_ARGS, "line": "MESHLETS checks", "control_args": {"id": ["--debug-meshlets-corrupt", "id"]}}},
+    "oit-partial-render@cap": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-partial-render", "gated": False, "extra": BURST, "omit": NO_SNAPSHOT},
+    "oit-partial-render/bursts=0": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-partial-render/bursts=0", "gated": False, "extra": BURST},
+    "oit-partial-render/bg=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-partial-render/bg=1", "gated": False, "extra": BURST},
+    "oit-partial-render/no-far=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-partial-render/no-far=1", "gated": False, "extra": BURST, "omit": NO_SNAPSHOT},
+    "oit-partial-render/over=1": {"gate": None, "kind": "support", "threshold": None, "controls": [], "scene": "oit-partial-render/over=1", "gated": False, "extra": BURST, "omit": NO_SNAPSHOT},
+    "oit-partial-render/over=1@counts-apple9": {"gate": None, "kind": "pr-capped-apple9", "threshold": None, "controls": [], "scene": "oit-partial-render/over=1", "gated": True, "extra": [*CULL, "--force-family", "apple9"], "omit": NO_SNAPSHOT, "needs": ["oit-partial-render/over=1"]},
+    "oit-partial-render@n0": {"gate": None, "kind": "pr-n0", "threshold": None, "controls": ["no-far"], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-partial-render@cap", "oit-partial-render/bursts=0", "oit-partial-render/bg=1", "oit-partial-render/no-far=1"]},
+    "oit-partial-render/over=1@capped": {"gate": None, "kind": "pr-capped", "threshold": None, "controls": ["at-cap"], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-partial-render/over=1", "oit-partial-render/no-far=1", "oit-partial-render@cap"]},
+    "oit-partial-render@ovf": {"gate": None, "kind": "pr-ovf-pair", "threshold": None, "controls": [], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-partial-render@cap"]},
+    "oit-partial-render/over=1@ovf": {"gate": None, "kind": "pr-ovf-pair", "threshold": None, "controls": [], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-partial-render/over=1"]},
+    "oit-partial-render/over=1@meshlets": {"gate": None, "kind": "oit-order-self-check", "threshold": None, "controls": ["id"], "scene": None, "gated": True, "self_check": {"args": CHECK_ARGS, "line": "MESHLETS checks", "control_args": {"id": ["--debug-meshlets-corrupt", "id"]}}},
 }
 # f16-keys end
 
@@ -67,13 +67,9 @@ for _spec in KEYS.values():
     if _spec["scene"] is not None:
         _spec["preset_dependent"] = False
 
-ACTIVATES = ["oit-partial-render", "oit-partial-render/over=1@counts-apple9", "oit-partial-render@n0",
-             "oit-partial-render/over=1@capped", "oit-partial-render@ovf", "oit-partial-render/over=1@ovf",
-             "oit-partial-render/over=1@meshlets"]
 
 THRESHOLDS = pathlib.Path(__file__).resolve().parents[1] / "f16_thresholds.json"
 ROWS = 4  # K of decision 12 (the engine's four rows), tools/f16_keys/05.py DEFAULT_ROWS
-UV_COMMAND = ("uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f16_check.py --evaluate ...")
 CAPTURE_FILES = ("engine.pfm", "engine.log", "report.json")
 # Report fields of ticket 12 (src/diagnostics/bench_report.cpp:227-229, filled by Engine::fillF16OitReport); an entry counts its whole
 # mesh, indexCount / 3 (shaders/meshlet_transparent_order.metal:62, src/renderer/transparent_cap_math.h:38): no draw pipeline changes them.
@@ -85,53 +81,22 @@ ROW_OVER = (4194302, 1048577, 2)   # O = {2, 1048575 x 5, 2}: P_far (2) and burs
 ROW_NO_FAR = (4194302, 0, 0)       # F = {1048575 x 4, 2}
 ROW_N0 = (4, 0, 0)                 # /bursts=0: P_far and P_near, two triangles each
 # src/platform/metal/pipeline_cache.cpp:261 (admitImageblock, LOG_INFO) for the label of src/renderer/transparency_pass_rules.h:121
-# and OIT_SAMPLE_BYTES = 56 (src/renderer/oit_layout.h:26); brief 12's timebox D2 changes the mesh limits only, never this line.
+# and OIT_SAMPLE_BYTES = 56 (src/renderer/oit_layout.h); brief 12's timebox D2 changes the mesh limits only, never this line.
 BURST_ADMITTED = re.compile(r"Pipeline Transparency burst: imageblock sample length declared 56, reported 56$", re.M)
 # src/platform/metal/mesh_renderer_transparent.cpp:210 (LOG_WARN): the order kernels below 1024 threads keep the list off.
 ORDER_THREADS_WARNING = re.compile(r"Transparent order kernel \S+ runs at most \d+ threads per threadgroup")
-NOT_SERVED = "overflow skip not served"  # src/renderer/overflow_skip.cpp:46 (13a), as tools/f16_keys/13b.py
+NOT_SERVED = "overflow skip not served"  # src/app/engine_f16_oit.cpp, as tools/f16_keys/13b.py
 OVERFLOW = "@overflow"
 PFM_HEADER = re.compile(rb"PF\s+(\d+)\s+(\d+)\s+(\S+)\s")
 
 
-def sanitize(name):
-    return re.sub(r"[/:=]", "_", name)
-
-
-def sibling(folder, own_name, other_name):
-    """The folder of another key's capture next to `folder` (same out directory and suffix), as tools/f16_keys/11.py."""
-    folder = pathlib.Path(folder)
-    return folder.parent / (sanitize(other_name) + folder.name[len(sanitize(own_name)):])
-
-
-def _finish(folder, result):
-    folder = pathlib.Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "evaluation.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
-    return result
-
-
 def _fail(folder, reason):
     """A failing result whose controls are not judged (an unmeasured control never blocks the run)."""
-    return _finish(folder, {"pass": False, "reason": reason, "controls": {}})
-
-
-def _f16_check():
-    """The runner (tools/f16_check.py), for FRAMES; tools/f16_keys/11.py's import pattern."""
-    tools = str(pathlib.Path(__file__).resolve().parents[1])
-    if tools not in sys.path:
-        sys.path.insert(0, tools)
-    import f16_check
-    return f16_check
-
-
-def _report(folder):
-    path = pathlib.Path(folder) / "report.json"
-    return json.loads(path.read_text()) if path.is_file() else None
+    return finish(folder, {"pass": False, "reason": reason, "controls": {}})
 
 
 def _transparency(folder):
-    return ((_report(folder) or {}).get("transparency") or {})
+    return ((f16_check.read_report(folder) or {}).get("transparency") or {})
 
 
 def _is_int(value, expected):
@@ -191,7 +156,7 @@ def capture_problems(folder, row, capped_frames, forced=False, burst=True):
         problems.append(f"{folder.name}: no line `Pipeline Transparency burst: imageblock sample length declared 56, reported 56` "
                         "(the burst pipeline was not admitted: brief 12 timebox D2)")
     if not forced:
-        overflow = ((_report(folder) or {}).get("meshlets") or {}).get("overflow_frames")
+        overflow = ((f16_check.read_report(folder) or {}).get("meshlets") or {}).get("overflow_frames")
         if not _is_int(overflow, 0):
             problems.append(f"{folder.name}: meshlets.overflow_frames is {overflow!r}, expected 0 (not the meshlet path)")
     if ORDER_THREADS_WARNING.search(text):
@@ -207,24 +172,10 @@ def capture_problems(folder, row, capped_frames, forced=False, burst=True):
     return problems
 
 
-def _reference_tools():
-    """tools/f16_reference.py (numpy), imported in the call: plan mode stays stdlib."""
-    try:
-        import numpy  # noqa: F401
-        tools = str(pathlib.Path(__file__).resolve().parents[1])
-        if tools not in sys.path:
-            sys.path.insert(0, tools)
-        import f16_reference
-    except ImportError as error:
-        raise RuntimeError(f"the partial-render reference needs numpy and tools/f16_reference.py ({error}); run the runner as: "
-                           f"{UV_COMMAND}") from error
-    return f16_reference
-
-
 def build_reference(n0, background, out):
     """Ticket 12 "Reference": tools/f16_reference.py `blend` of the /bursts=0 snapshot over the /bg=1 capture (float64, written as
     float32 PFM) into `out`; returns (out/reference.pfm, None), or (None, reason) when the tool refuses the snapshot."""
-    ref = _reference_tools()
+    ref, = import_tools("f16_reference")
     try:
         result = ref.blend(pathlib.Path(n0) / "snapshot", ref.read_pfm(pathlib.Path(background) / "engine.pfm"), rows=ROWS, controls=())
     except ref.ReferenceRefused as error:
@@ -263,7 +214,7 @@ def evaluate_pr_exact(context, name, spec, folder):
            "controls": {"no-far": {"fails_gate": _every_pixel(control), "differing_pixels": control["differing_pixels"]}}}
     if not pair["equal"]:
         out["reason"] = f"the at-cap capture differs from the reference on {pair['differing_pixels']} pixels (PR-1, 0 ULP)"
-    return _finish(folder, out)
+    return finish(folder, out)
 
 
 def evaluate_pr_n0(context, name, spec, folder):
@@ -299,7 +250,7 @@ def evaluate_pr_n0(context, name, spec, folder):
     out["pass"] = not problems
     if problems:
         out["reason"] = "; ".join(problems)
-    return _finish(folder, out)
+    return finish(folder, out)
 
 
 def evaluate_pr_capped(context, name, spec, folder):
@@ -311,7 +262,7 @@ def evaluate_pr_capped(context, name, spec, folder):
     reason = _missing(over, over_key) or _missing(no_far, no_far_key) or _missing(cap, cap_key)
     if reason:
         return _fail(folder, reason)
-    frames = _f16_check().FRAMES
+    frames = f16_check.FRAMES
     problems = capture_problems(over, ROW_OVER, frames) + capture_problems(no_far, ROW_NO_FAR, 0) + capture_problems(cap, ROW_CAP, 0)
     if problems:
         return _fail(folder, "; ".join(problems))
@@ -324,7 +275,7 @@ def evaluate_pr_capped(context, name, spec, folder):
            "controls": {"at-cap": {"fails_gate": _every_pixel(control), "differing_pixels": control["differing_pixels"]}}}
     if not pair["files_identical"]:
         out["reason"] = f"the /over=1 capture differs from the /no-far=1 capture (cmp; {pair['differing_pixels']} pixels)"
-    return _finish(folder, out)
+    return finish(folder, out)
 
 
 def evaluate_pr_capped_apple9(context, name, spec, folder):
@@ -337,14 +288,14 @@ def evaluate_pr_capped_apple9(context, name, spec, folder):
     reason = _missing(folder, name) or _missing(native, native_key)
     if reason:
         return _fail(folder, reason)
-    frames = _f16_check().FRAMES
+    frames = f16_check.FRAMES
     problems = capture_problems(folder, ROW_OVER, frames, burst=False)
     fields = (*COUNTERS, FRAMES_TOTAL)
     own = {field: _transparency(folder).get(field) for field in fields}
     theirs = {field: _transparency(native).get(field) for field in fields}
     if own != theirs:
         problems.append(f"counters {own} differ from the native capture's {theirs}")
-    family = str(((_report(folder) or {}).get("hardware") or {}).get("effective_capabilities", ""))
+    family = str(((f16_check.read_report(folder) or {}).get("hardware") or {}).get("effective_capabilities", ""))
     if "apple9" not in family.lower():
         problems.append(f"hardware.effective_capabilities is {family!r}, not apple9")
     try:
@@ -355,7 +306,7 @@ def evaluate_pr_capped_apple9(context, name, spec, folder):
            "image_equals_native": image["files_identical"], "controls": {}, "pass": not problems}
     if problems:
         out["reason"] = "; ".join(problems)
-    return _finish(folder, out)
+    return finish(folder, out)
 
 
 def evaluate_pr_ovf_pair(context, name, spec, folder):
@@ -375,7 +326,7 @@ def evaluate_pr_ovf_pair(context, name, spec, folder):
     if reason:
         return _fail(folder, reason)
     over = rig == "oit-partial-render/over=1"
-    row, frames = (ROW_OVER, _f16_check().FRAMES) if over else (ROW_CAP, 0)
+    row, frames = (ROW_OVER, f16_check.FRAMES) if over else (ROW_CAP, 0)
     problems = capture_problems(forced, row, frames, forced=True) + capture_problems(meshlet, row, frames)
     if NOT_SERVED in (forced / "engine.log").read_text(errors="replace"):
         problems.append(f"{forced.name} logs {NOT_SERVED!r}: an opaque overflow pass served a base pipeline (not the indexed path)")
@@ -388,7 +339,7 @@ def evaluate_pr_ovf_pair(context, name, spec, folder):
     out = {"pair": pair, "controls": {}, "pass": not problems}
     if problems:
         out["reason"] = "; ".join(problems)
-    return _finish(folder, out)
+    return finish(folder, out)
 
 
 KINDS = {"pr-exact": evaluate_pr_exact, "pr-n0": evaluate_pr_n0, "pr-capped": evaluate_pr_capped,

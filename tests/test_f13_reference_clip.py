@@ -1,7 +1,9 @@
-"""Portable checks of the F13 reference-clip script reconstruction (no Mitsuba, no GPU)."""
+"""Portable checks of the F13 reference-clip script reconstruction (needs numpy; no Mitsuba, no GPU)."""
 import pathlib
 import sys
 import unittest
+
+import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
 import f13_reference as reference  # noqa: E402
@@ -101,17 +103,7 @@ class ResumeIdentity(unittest.TestCase):
 class DifferenceEstimator(unittest.TestCase):
     """The correction new = old + (render_new - render_old) with shared seed streams (synthetic renderer, no Mitsuba)."""
 
-    @classmethod
-    def setUpClass(cls):
-        try:
-            import numpy
-        except ImportError:
-            raise unittest.SkipTest("numpy not installed")
-        cls.np = numpy
-
     def fake(self, effect, noise=0.5):
-        np = self.np
-
         class Context:
             def __init__(inner, shift_effect):
                 inner.np, inner.width, inner.height, inner.effect = np, 6, 4, shift_effect
@@ -122,7 +114,6 @@ class DifferenceEstimator(unittest.TestCase):
         return Context(0.0), Context(effect)
 
     def test_exact_difference_with_shared_streams(self):
-        np = self.np
         off, on = self.fake(0.25)
         a = clip.accumulate(off, 64, 32)
         b = clip.accumulate(on, 64, 32)
@@ -138,7 +129,6 @@ class DifferenceEstimator(unittest.TestCase):
         self.assertLess(stats["difference_noise_rms"], 1e-12)
 
     def test_streams_match_converge_and_shift_decorrelates(self):
-        np = self.np
         self.assertEqual(clip.seed_stream(1234, 0), (1234 * 1000003) & 0x7FFFFFFF)
         self.assertEqual(clip.seed_stream(5678, 64), (5678 * 1000003 + 64) & 0x7FFFFFFF)
         self.assertNotEqual(clip.seed_stream(1234, 32, 7919), clip.seed_stream(1234, 32))
@@ -155,7 +145,6 @@ class DifferenceEstimator(unittest.TestCase):
         self.assertGreater(bad["noise_over_effect"], 10 * max(good["noise_over_effect"], 1e-3))
 
     def test_accumulator_continues_the_same_streams(self):
-        np = self.np
         _, on = self.fake(0.25)
         one = clip.accumulate(on, 96, 32)
         accumulator = clip.Accumulator(on, 32)
@@ -166,7 +155,6 @@ class DifferenceEstimator(unittest.TestCase):
 
     def test_adaptive_difference_stops_at_the_first_quiet_checkpoint(self):
         import argparse
-        np = self.np
         off, on = self.fake(0.25)
         slices = {"frame": (slice(0, 4), slice(0, 6))}
         args = argparse.Namespace(spp=[32, 64, 128], spp_per_pass=32, max_noise_ratio=0.15)
@@ -175,10 +163,8 @@ class DifferenceEstimator(unittest.TestCase):
         self.assertLess(noise["frame"], 1e-12)
         on.effect = 0.0
         # Decorrelate by hand: a context whose noise ignores the stream shift would never quiet down; the loop must run to the last checkpoint.
-        numpy = np
-
         class Loud:
-            np, width, height, calls = numpy, 6, 4, 0
+            np, width, height, calls = np, 6, 4, 0
             def render_pass(inner, seed, spp):
                 inner.calls += 1
                 return spp * np.random.default_rng(seed + 7 * inner.calls).standard_normal((4, 6, 3))
@@ -188,7 +174,6 @@ class DifferenceEstimator(unittest.TestCase):
 
     def test_pfm_round_trip_keeps_row_order(self):
         import tempfile
-        np = self.np
         image = np.arange(4 * 6 * 3, dtype=np.float64).reshape(4, 6, 3)
         with tempfile.TemporaryDirectory() as folder:
             path = pathlib.Path(folder) / "a.pfm"

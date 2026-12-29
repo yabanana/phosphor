@@ -33,14 +33,14 @@ import subprocess
 import sys
 import time
 import traceback
-from contextlib import contextmanager
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+import gpu_lock  # noqa: E402
+from f16_collect import load_allowlist  # noqa: E402
 
 RESOLUTION = "1024x768"
 WARMUP, FRAMES = 48, 48  # warmup frames let transient and cache allocations settle: O7 counts the allocations of the measured frames
-GPU_PROCESS = re.compile(r"^(phosphor|soc_bench|f\d+_spike)$")
 VALIDATION_ENV = {"MTL_DEBUG_LAYER": "1", "MTL_SHADER_VALIDATION": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"}
 
 # Declared camera per model: (yaw, pitch) in degrees around the bounds, yaw 0 = from +Z (the glTF front).  Test grids are authored as
@@ -75,40 +75,8 @@ MODELS = {
 }
 
 
-class GpuBusy(RuntimeError):
-    """Another GPU job runs or the verification lock is held."""
-
-
 class CaptureFailed(RuntimeError):
     """The renderer process itself failed in a way no model-level reason explains."""
-
-
-# --- guard --------------------------------------------------------------------
-
-@contextmanager
-def gpu_lock(path):
-    import fcntl
-    with pathlib.Path(path).open("a+") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise GpuBusy("another cooperating Phosphor GPU verification owns the lock")
-        try:
-            yield
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
-
-
-def running_gpu_processes(ps_output=None):
-    """`pid:name` of other GPU jobs (`phosphor`, `soc_bench`, `f<N>_spike`) from `ps -axo pid=,comm=`."""
-    if ps_output is None:
-        ps_output = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True).stdout
-    found = []
-    for line in ps_output.splitlines():
-        parts = line.strip().split(None, 1)
-        if len(parts) == 2 and parts[0] != str(os.getpid()) and GPU_PROCESS.match(pathlib.Path(parts[1]).name):
-            found.append(f"{parts[0]}:{pathlib.Path(parts[1]).name}")
-    return found
 
 
 # --- static audit -------------------------------------------------------------
@@ -174,7 +142,8 @@ PIPELINES_LINE = re.compile(r"PIPELINES requests (\d+) \| archive hits (\d+), mi
 RIG_LINE = re.compile(r"CORPUS_RIG: (\d+) instances, bounds min \(([-\d. e+]+)\) max \(([-\d. e+]+)\), camera distance ([\d.e+-]+)")
 MISS_LINE = re.compile(r"Pipeline archive miss: ([^\n(]+) \(")
 VALIDATION_FAILURE = re.compile(r"failed assertion|Shader Validation Error|Metal Validation Error|MTLDebug|validation (error|failure)|GPU timeout|command buffers failed", re.I)
-SAFE_LINES = re.compile(r"^\[INFO\]|^BENCH|^SCENE|^MESHLET|^PIPELINES|^RT |^LIGHTING|^EXIT \d+$|^STARTUP|^REFLECTION|^SHADOW|^GI |^DI |Validation Enabled|^$")
+# --debug-lighting prints the REFLECTION counters; a refused scene ends with EXIT 1.
+EXPECTED_LINES = load_allowlist() + [re.compile(r"^EXIT \d+$|^REFLECTION |^$")]
 
 
 KNOWN_NOTICE = re.compile(r"Render Command Encoder Set (Depth Stencil State|Viewport|Render Pipeline State) Validation|^Redundant call to set(DepthStencilState|Viewport|RenderPipelineState)")
@@ -189,7 +158,9 @@ def scan_log(text):
     known, loader, other = {}, [], []
     for line in lines:
         bare = NSLOG_PREFIX.sub("", line)
-        if SAFE_LINES.search(line) and not LOADER_LINE.search(line):
+        # A warning is a message even when the shared list has it: no gate looks at the pixels of a validation capture, so
+        # "Transparent draw skipped" is the only sign that it misses its blended surfaces.
+        if not line.startswith(("[WARN]", "[ERROR]")) and any(pattern.search(line) for pattern in EXPECTED_LINES):
             continue
         if KNOWN_NOTICE.search(bare):
             key = re.sub(r"\s+Validation\.?$", "", bare.strip())
@@ -198,6 +169,7 @@ def scan_log(text):
             loader.append(re.sub(r"^\[[A-Z]+\] \[[^\]]*\] [^ ]+:\d+: ", "", line))
         else:
             other.append(line)
+    other.sort(key=lambda line: not line.startswith("[ERROR]"))  # the cut must not hide an error
     return {"other_messages": other[:20], "known_notices": known, "loader_messages": loader[:20],
             "validation_failures": [line.strip() for line in lines if VALIDATION_FAILURE.search(line)][:10]}
 
@@ -208,17 +180,11 @@ def fallback_draws(text):
 
 
 def refusal_reason(text):
-    """The loader's stated reason when the scene did not load (None when it loaded): the `refusing to load` line, else the scene viewer's
-    `Required scene failed to load` line."""
-    for marker in ("refusing to load", "Required scene failed to load", "failed to load"):
-        for line in text.splitlines():
-            if marker in line and "[ERROR]" in line or marker in line and "[WARN" in line:
-                return re.sub(r"^\[[A-Z]+\] \[[^\]]*\] [^ ]+:\d+: ", "", line).strip()
+    """The loader's stated reason when the scene did not load (None when it loaded)."""
+    for line in text.splitlines():
+        if "refusing to load" in line and "[ERROR]" in line:
+            return re.sub(r"^\[[A-Z]+\] \[[^\]]*\] [^ ]+:\d+: ", "", line).strip()
     return None
-
-
-def loader_error_lines(text):
-    return [line.split("] ", 2)[-1].strip() for line in text.splitlines() if "[ERROR]" in line or "[WARN" in line][:12]
 
 
 def summarize_materials(materials):
@@ -317,13 +283,10 @@ def run_models(args, names, folder_name, validation=False, harvest=False):
         deadline = time.monotonic() + 60 * args.wait_busy_minutes
         while True:  # the guard runs before EVERY capture; other cooperating GPU jobs are waited for, never killed
             try:
-                with gpu_lock(args.gpu_lock):
-                    busy = running_gpu_processes()
-                    if busy:
-                        raise GpuBusy(f"refusing to start {name}: other GPU jobs are running: {', '.join(busy)}")
+                with gpu_lock.hold(blocking=False):
                     record = run_one(binary, corpus, name, base / name, args.timeout, validation, harvest_path, args.engine_arg)
                 break
-            except GpuBusy:
+            except gpu_lock.GpuBusy:
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(15)
@@ -408,7 +371,6 @@ def build_parser():
                         help="an extra launch argument of every capture, placed before --capture; repeatable, use the --engine-arg=--flag form "
                              "(e.g. --engine-arg=--transparency --engine-arg=off); recorded in the summary as engine_args")
     parser.add_argument("--constant", type=int, action="append", default=None)
-    parser.add_argument("--gpu-lock", type=pathlib.Path, default=pathlib.Path("/tmp/phosphor-gpu-verification.lock"))
     parser.add_argument("--timeout", type=float, default=600)
     parser.add_argument("--wait-busy-minutes", type=float, default=0, help="wait this long for other GPU jobs before each capture (default 0: exit 4 at once)")
     return parser
@@ -446,7 +408,7 @@ def main(argv=None):
         records = run_models(args, names, folder, validation=args.validate)
         write_summary(args.out.resolve() / summary_name, records, args)
         return 0 if all(r["status"] in ("rendered", "refused") for r in records) else 1
-    except GpuBusy as error:
+    except gpu_lock.GpuBusy as error:
         print(f"GPU busy: {error}", file=sys.stderr)
         return 4
     except SystemExit:

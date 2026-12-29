@@ -1,40 +1,44 @@
 #include "renderer/scene_extract.h"
 #include "core/profile.h"
 #include "renderer/gpu_scene.h"
-#include "renderer/material_extension_pack.h"
+#include "renderer/material_record.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 
 #include <algorithm>
 #include <cstring>
+#include <optional>
 
 namespace phosphor {
 
+namespace {
+
+// Where the local -Z of a light points; none when the matrix flattens it.
+std::optional<glm::vec3> lightDirection(const glm::mat4& matrix) {
+    const glm::vec3 forward = glm::mat3(matrix) * glm::vec3(0.0f, 0.0f, -1.0f);
+    if (glm::dot(forward, forward) == 0.0f) return std::nullopt;
+    return glm::normalize(forward);
+}
+
+} // namespace
+
 GPUMaterial toGPUMaterial(const MaterialComponent& mat) {
-    GPUMaterial gm{};
-    gm.baseColor[0]         = mat.baseColorFactor.r;
-    gm.baseColor[1]         = mat.baseColorFactor.g;
-    gm.baseColor[2]         = mat.baseColorFactor.b;
-    gm.baseColor[3]         = mat.baseColorFactor.a;
-    gm.metallic             = mat.metallicFactor;
-    gm.roughness            = mat.roughnessFactor;
-    gm.normalScale          = mat.normalScale;
-    gm.occlusionStrength    = mat.occlusionStrength;
-    gm.baseColorTex         = mat.baseColorTexIndex;
-    gm.normalTex            = mat.normalTexIndex;
-    gm.metallicRoughnessTex = mat.metallicRoughnessTexIndex;
-    gm.occlusionTex         = mat.occlusionTexIndex;
-    gm.emissiveTex          = mat.emissiveTexIndex;
-    gm.emissive[0]          = mat.emissiveFactor.x;
-    gm.emissive[1]          = mat.emissiveFactor.y;
-    gm.emissive[2]          = mat.emissiveFactor.z;
-    gm.alphaCutoff          = mat.blend ? 0.0f : mat.alphaCutoff; // blend wins: glTF (and validate()) give a cutoff to MASK only
-    gm.flags                = (mat.doubleSided ? MATERIAL_FLAG_DOUBLE_SIDED : 0u) | (mat.blend ? MATERIAL_FLAG_BLEND : 0u);
-    // F15.1: feature bits follow the extension; the extension group index is
-    // assigned by SceneStore (the legacy FrameScene path has no extension buffer).
-    if (mat.extension) gm.flags |= featureFlags(*mat.extension);
-    gm.extensionIndex       = MATERIAL_EXTENSION_INVALID;
-    return gm;
+    BaseMaterial base;
+    const glm::vec4& colour = mat.baseColorFactor;
+    base.baseColor         = {colour.r, colour.g, colour.b, colour.a};
+    base.metallic          = mat.metallicFactor;
+    base.roughness         = mat.roughnessFactor;
+    base.normalScale       = mat.normalScale;
+    base.occlusionStrength = mat.occlusionStrength;
+    base.emissive          = {mat.emissiveFactor.x, mat.emissiveFactor.y, mat.emissiveFactor.z};
+    base.alphaCutoff       = mat.alphaCutoff;
+    if (mat.blend) base.alphaMode = MaterialAlphaMode::Blend;
+    base.doubleSided = mat.doubleSided;
+    return baseRecord(base, {.baseColor         = mat.baseColorTexIndex,
+                             .metallicRoughness = mat.metallicRoughnessTexIndex,
+                             .normal            = mat.normalTexIndex,
+                             .occlusion         = mat.occlusionTexIndex,
+                             .emissive          = mat.emissiveTexIndex});
 }
 
 void extractLights(const ECS& ecs, std::vector<GPULight>& out) {
@@ -49,10 +53,9 @@ void extractLights(const ECS& ecs, std::vector<GPULight>& out) {
         glm::vec3 position{0.0f};
         glm::vec3 direction{0.0f, -1.0f, 0.0f};
         if (transforms.has(entity)) {
-            const auto& xform = transforms.get(entity);
-            position  = xform.position;
-            // Forward is -Z in local space.
-            direction = glm::normalize(glm::mat3(xform.worldMatrix) * glm::vec3(0.0f, 0.0f, -1.0f));
+            const glm::mat4& matrix = transforms.get(entity).local;
+            position  = glm::vec3(matrix[3]);
+            direction = lightDirection(matrix).value_or(direction);
         }
 
         GPULight gl{};
@@ -70,9 +73,22 @@ void extractLights(const ECS& ecs, std::vector<GPULight>& out) {
         gl.range          = lc.range;
         gl.innerCone      = lc.innerConeAngle;
         gl.outerCone      = lc.outerConeAngle;
-        gl.shadowMapIndex = lc.shadowMapIndex;
         out.push_back(gl);
     }
+}
+
+u32 unsupportedLights(const ECS& ecs) {
+    const auto& transforms  = ecs.getArray<TransformComponent>();
+    const auto& hierarchies = ecs.getArray<HierarchyComponent>();
+    const auto& motions     = ecs.getArray<MotionComponent>();
+    u32 count = 0;
+    const auto& lights = ecs.getArray<LightComponent>();
+    for (const EntityID entity : lights.entities()) {
+        const TransformComponent* xform = transforms.tryGet(entity);
+        const bool aimed = lights.get(entity).type != LightType::Point;
+        if (hierarchies.has(entity) || motions.has(entity) || (aimed && xform && !lightDirection(xform->local))) ++count;
+    }
+    return count;
 }
 
 bool selectTransparentLights(std::span<const GPULight> lights, glm::vec3 camera, u32 limit, u32 sunIn, bool dropSun,
@@ -122,19 +138,16 @@ bool selectTransparentLights(std::span<const GPULight> lights, glm::vec3 camera,
 }
 
 
-void extractFrameScene(ECS& ecs, const GpuScene& scene, FrameScene& out) {
+void extractFrameScene(const ECS& ecs, const GpuScene& scene, FrameScene& out) {
     PH_ZONE("Scene extract");
     out.instances.clear();
     out.materials.clear();
     out.lights.clear();
     out.batches.clear();
 
-    // Const access only: a read through a mutable reference would mark every
-    // entity changed every frame (scene/ecs.h).
-    const ECS& cecs = ecs;
-    const auto& transforms = cecs.getArray<TransformComponent>();
-    const auto& meshInsts  = cecs.getArray<MeshInstanceComponent>();
-    const auto& materials  = cecs.getArray<MaterialComponent>();
+    const auto& transforms = ecs.getArray<TransformComponent>();
+    const auto& meshInsts  = ecs.getArray<MeshInstanceComponent>();
+    const auto& materials  = ecs.getArray<MaterialComponent>();
 
     const auto& library = scene.materials();
     out.materials.assign(library.begin(), library.end());
@@ -150,7 +163,7 @@ void extractFrameScene(ECS& ecs, const GpuScene& scene, FrameScene& out) {
         if (!transforms.has(entity)) continue;
         if (inst.meshHandle >= meshCount) continue;
 
-        const glm::mat4& world = transforms.get(entity).worldMatrix;
+        const glm::mat4& world = transforms.get(entity).local;
         GPUInstance gi{};
         std::memcpy(gi.modelMatrix, &world[0][0], sizeof(gi.modelMatrix));
         gi.meshIndex = inst.meshHandle;
@@ -203,7 +216,7 @@ void extractFrameScene(ECS& ecs, const GpuScene& scene, FrameScene& out) {
         ++out.batches.back().instanceCount;
     }
 
-    extractLights(cecs, out.lights);
+    extractLights(ecs, out.lights);
 }
 
 ForwardWork forwardPassWork(const GpuScene& scene, const FrameScene& frame, u32 width, u32 height) {

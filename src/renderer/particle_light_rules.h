@@ -80,8 +80,8 @@ inline void fillParticleLightParams(GPUParticleParams& params, std::span<const G
     params.flags |= (sunRay ? PARTICLE_PARAM_SUN_RT : 0u) | (gi ? PARTICLE_PARAM_GI : 0u);
 }
 
-/// "Particle lit records" as a graph import: GPUParticleLit[capacity], persistent (written by the graph every lit frame: its first access
-/// waits for the previous frame's readers), never read before this frame's "Particle lighting" writes it.
+/// "Particle lit records" as a graph import: GPUParticleLit[capacity], the same buffer every frame, never read before this frame's
+/// "Particle lighting" writes it.
 [[nodiscard]] inline rg::BufferRef importParticleLitRecords(rg::RenderGraph& graph, u64 bytes) {
     return graph.importBuffer("Particle lit records", rg::BufferDesc{bytes}, rg::ImportOutput);
 }

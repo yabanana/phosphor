@@ -29,7 +29,7 @@ A fifth quad measures the ALPHA test (alphaMode MASK, cutoff 0.5) through the ba
 texture is 255 / 0 per cell, a cell is "visible" when the quad covers the pixel (differs from the background) and "cut out" otherwise; it
 runs through the alpha raster pipeline of the visibility path (visibility_alpha_lit_tt_fs).
 
-Modes: --selftest (CPU: reference maths), --generate DIR, --run (needs the GPU lock: wrap with gpulock.py), --evaluate (existing capture).
+Modes: --selftest (CPU: reference maths), --generate DIR, --run (GPU), --evaluate (existing capture).
 Exit codes: 0 ok, 1 gate failed, 2 usage, 3 non-discriminating control, 6 capture failed.
 """
 from __future__ import annotations
@@ -44,6 +44,9 @@ import struct
 import subprocess
 import sys
 import zlib
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import gpu_lock  # noqa: E402
 
 CELLS = 4
 TEXELS = 256
@@ -443,7 +446,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--selftest", action="store_true")
     p.add_argument("--generate", metavar="DIR")
-    p.add_argument("--run", action="store_true", help="capture with --binary (wrap with gpulock.py) and evaluate")
+    p.add_argument("--run", action="store_true", help="capture with --binary and evaluate")
     p.add_argument("--evaluate", action="store_true", help="evaluate OUT/engine.png")
     p.add_argument("--binary")
     p.add_argument("--out", default="build/f15-texxform")
@@ -471,7 +474,7 @@ def main(argv=None):
             cmd.append("--no-pipeline-archive")
         if a.harvest:
             cmd += ["--harvest-pipelines", a.harvest]
-        with log.open("w") as stream:
+        with gpu_lock.hold(), log.open("w") as stream:
             code = subprocess.run(cmd, stdout=stream, stderr=subprocess.STDOUT).returncode
         text = log.read_text(errors="replace")
         if code != 0 or not (out / "engine.png").is_file() or not re.search(r"^EXIT 0$", text, re.M):

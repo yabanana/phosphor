@@ -2,7 +2,7 @@
 """F16 ticket 35b (brief 35b1): tests of tools/f16_particle_media_check.py (the backend of the PAR-6 / PAR-7 keys and of the path matrix of
 ticket 35b) and of the key module tools/f16_keys/35b.py.
 
-A routed fake renderer (a temporary folder, no GPU, no lock, the wrapper is never run) records its argv, prints the canned log, copies the canned
+A routed fake renderer (a temporary folder, no GPU, no lock) records its argv, prints the canned log, copies the canned
 report, dump files, PFM, snapshot, fog export and oracle folders to the paths named by the options of its command line and exits with the canned
 code; it refuses an oracle directory that already exists, as the engine does (src/platform/metal/volume_diagnostics.cpp:142-143).  The backend's
 `main` runs in process.  The canned set is chosen by the folder of the `--report` path (`out` -> main, `out/background` -> background,
@@ -20,24 +20,25 @@ import functools
 import importlib.util
 import io
 import json
-import math
 import os
 import pathlib
-import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
-REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402
 import f16_check  # noqa: E402
 import f16_particles_reference as ref  # noqa: E402
+import capture_run  # noqa: E402
 import f16_particle_media_check as check  # noqa: E402
+import particle_run  # noqa: E402
+import gpu_lock  # noqa: E402
 from test_f16_particles_reference import (HEIGHT, SOFT_CAMERA, WIDTH, camera, media_dump, media_export, soft_dump,  # noqa: E402
                                           write_export_files)
 
@@ -319,6 +320,16 @@ exit 0
 """
 
 
+def recording_run(started):
+    """subprocess.run that also adds (program, timeout) of every process to `started`."""
+    real = subprocess.run
+
+    def run(command, *arguments, **options):
+        started.append((pathlib.Path(command[0]).name, options.get("timeout")))
+        return real(command, *arguments, **options)
+    return run
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-particle-media-test-"))
@@ -372,11 +383,11 @@ class Base(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             stack.enter_context(contextlib.redirect_stdout(out))
             stack.enter_context(contextlib.redirect_stderr(err))
-            stack.enter_context(mock.patch.object(check.gpu_lock, "running_gpu_processes", return_value=list(busy)))
+            stack.enter_context(mock.patch.object(gpu_lock, "running_gpu_processes", return_value=list(busy)))
             if patched_run is not None:
-                stack.enter_context(mock.patch.object(check.subprocess, "run", patched_run))
+                stack.enter_context(mock.patch.object(subprocess, "run", patched_run))
             if patched_write is not None:
-                stack.enter_context(mock.patch.object(check, "write_summary", patched_write))
+                stack.enter_context(mock.patch.object(capture_run, "write_summary", patched_write))
             code = check.main(argv)
         self.stdout, self.stderr = out.getvalue(), err.getvalue()
         return code
@@ -422,7 +433,7 @@ class Base(unittest.TestCase):
 class Commands(Base):
     def test_the_rig_table_names_every_key_row(self):
         self.assertEqual(sorted(check.RIGS), sorted(RIG_NAMES))
-        self.assertEqual((check.ROW_BUDGET_SECONDS, check.ROW_PROCESS_SECONDS, check.LATE_ASYNC_PROCESS_SECONDS, check.CLI_TIMEOUT_SECONDS),
+        self.assertEqual((check.ROW_BUDGET_SECONDS, check.ROW_PROCESS_SECONDS, check.LATE_ASYNC_PROCESS_SECONDS, particle_run.CLI_TIMEOUT_SECONDS),
                          (270, 120, 200, 30))
         self.assertEqual(check.FOG_FOLDER, ["--volume-oracle", "oracle", "--export-fog", "fog"])
 
@@ -518,8 +529,9 @@ def fog_commands(renderer, out):
 
 class FogRows(Base):
     def test_a_valid_fog_run_meets_the_gate(self):
-        scene = fog_scene()
-        self.assert_verdict(self.run_case("fog", image_canned(scene)), 0)
+        started = []
+        self.assert_verdict(self.run_case("fog", image_canned(fog_scene()), patched_run=recording_run(started)), 0)
+        self.assertEqual(started, [("fake-renderer", 120), ("fake-renderer", 120)])
         summary = self.summary()
         self.assertEqual((summary["rig"], summary["control"], summary["returncode"], summary["background_returncode"]), ("fog", None, 0, 0))
         self.assertEqual(summary["reason"], "")
@@ -1043,23 +1055,15 @@ class Crashes(Base):
         self.assertEqual(code, 3)
         self.assertIn("cannot write summary.json", self.stderr)
 
-    def test_the_timeouts_of_every_process(self):
-        recorded = []
-        real = check.subprocess.run
-
-        def spy(command, *arguments, **options):
-            recorded.append((pathlib.Path(command[0]).name, options.get("timeout")))
-            return real(command, *arguments, **options)
-        self.assert_verdict(self.run_case("fog", image_canned(fog_scene()), patched_run=spy), 0)
-        self.assertEqual(recorded, [("fake-renderer", 120), ("fake-renderer", 120)])
+    def test_the_timeouts_of_an_async_late_run(self):
+        started = []
         scene = mock.Mock(files=dump_files(soft_dump(frame=599), 599), image=soft_scene().image, snapshot=soft_scene().snapshot)
-        recorded.clear()
-        self.assert_verdict(self.run_case("soft-late-async", late_canned(scene, 599), patched_run=spy), 0)
-        self.assertEqual(recorded, [("fake-renderer", 200), ("particle_resim_cli", 30)])
+        self.assert_verdict(self.run_case("soft-late-async", late_canned(scene, 599), patched_run=recording_run(started)), 0)
+        self.assertEqual(started, [("fake-renderer", 200), ("particle_resim_cli", 30)])
 
     def test_a_renderer_that_hangs_is_an_invalid_run(self):
         def hang(command, *arguments, **options):
-            raise check.subprocess.TimeoutExpired(command, options.get("timeout"))
+            raise subprocess.TimeoutExpired(command, options.get("timeout"))
         self.assert_verdict(self.run_case("fog", image_canned(fog_scene()), patched_run=hang), 3)
         self.assertIn("timed out", self.reason())
 
@@ -1101,7 +1105,7 @@ KEY_LINES = [  # (name, gate, threshold, controls, rig)
 ]
 FOUR_ROWS = [("particles-fog", "PAR-6", "par6", ["fog-at-opaque-depth"], "fog", "04"),
              ("particles-soft", "PAR-7", "par7", ["soft-fade-off"], "soft", "04")]
-SCRIPT = "tools/f16_particle_media_check.sh"
+SCRIPT = "tools/f16_particle_media_check.py"
 
 
 def load_module(path, name):
@@ -1111,72 +1115,46 @@ def load_module(path, name):
     return module
 
 
-def keys_without(folder, skip):
-    """A key folder of symlinks to every module of tools/f16_keys except `skip` (a registry that lacks one module)."""
-    folder.mkdir(parents=True)
-    for path in sorted((REPO / "tools" / "f16_keys").glob("*.py")):
-        if path.name != skip:
-            os.symlink(path, folder / path.name)
-    return folder
-
-
 class Registry(unittest.TestCase):
     def test_the_module_keys_are_the_twelve_script_keys_and_the_clip_key(self):
         registry = f16_check.load_registry()
         for name, gate, threshold, controls, rig in KEY_LINES:
             with self.subTest(name):
                 spec = registry.keys[name]
-                self.assertEqual((spec["module"], spec["owner"], spec["kind"], spec["scene"], spec["gated"]), ("35b", "35b", "script", None, True))
+                self.assertEqual((spec["module"], spec["kind"], spec["scene"], spec["gated"]), ("35b", "script", None, True))
                 self.assertEqual((spec["gate"], spec["threshold"], spec["controls"]), (gate, threshold, controls))
                 self.assertEqual((spec["script"], spec["rig"]), (SCRIPT, rig))
                 self.assertIn(spec["rig"], check.RIGS)
-                self.assertEqual(f16_check.key_state(registry, name), "active")
                 self.assertEqual(f16_check._numbers(spec), [])
                 self.assertNotIn("folder_extra", spec)   # RB11: dead on a script key
         clip = registry.keys["clip-particles-light"]
-        self.assertEqual((clip["module"], clip["owner"], clip["kind"], clip["gate"], clip["gated"]), ("35b", "35b", "particles-clip", "temporal", True))
+        self.assertEqual((clip["module"], clip["kind"], clip["gate"], clip["gated"]), ("35b", "particles-clip", "temporal", True))
         self.assertEqual(clip["controls"], ["stale-clip", "reseed"])
-        self.assertEqual(f16_check.key_state(registry, "clip-particles-light"), "active")
 
     def test_04s_two_rows_became_script_keys(self):
         registry = f16_check.load_registry()
         for name, gate, threshold, controls, rig, module in FOUR_ROWS:
             with self.subTest(name):
                 spec = registry.keys[name]
-                self.assertEqual(spec, {"gate": gate, "kind": "script", "owner": "35b", "threshold": threshold, "controls": controls,
+                self.assertEqual(spec, {"gate": gate, "kind": "script", "threshold": threshold, "controls": controls,
                                         "scene": None, "gated": True, "script": SCRIPT, "rig": rig, "module": module})
-                self.assertEqual(f16_check.key_state(registry, name), "active")
                 self.assertEqual(list(check.RIGS[rig]["controls"]), controls)
-        self.assertEqual(f16_check.key_state(registry, "pending:temporal:35b"), "retired")
 
-    def test_the_gates_par6_and_par7_are_active(self):
+    def test_the_keys_of_par6_and_par7(self):
         table = f16_check.gate_table(f16_check.load_registry())
-        self.assertTrue(table["PAR-6"]["active"])
-        self.assertTrue(table["PAR-7"]["active"])
         self.assertEqual(sorted(table["PAR-6"]["keys"]), ["particles-fog", "particles-fog@apple9", "particles-fog@rt-off"])
         self.assertEqual(sorted(table["PAR-7"]["keys"]), ["particles-soft", "particles-soft@overflow", "particles-soft@temporal"])
 
-    def test_the_module_owns_exactly_fifteen_keys(self):
+    def test_the_module_lists_exactly_thirteen_keys(self):
         registry = f16_check.load_registry()
-        owned = sorted(name for name, spec in registry.keys.items() if spec["owner"] == "35b" and not name.startswith("pending:"))
-        expected = sorted([row[0] for row in KEY_LINES] + ["particles-fog", "particles-soft", "clip-particles-light"])
+        owned = sorted(name for name, spec in registry.keys.items() if spec["module"] == "35b")
+        expected = sorted([row[0] for row in KEY_LINES] + ["clip-particles-light"])
         self.assertEqual(owned, expected)
-        self.assertEqual(len(owned), 15)
-        self.assertTrue(all(name in registry.activated for name in owned))
+        self.assertEqual(len(owned), 13)
 
-    def test_the_module_activates_in_this_order(self):
+    def test_the_module_registers_the_clip_kind(self):
         module = load_module(KEY_PATH, "f16_keys_35b")
-        self.assertEqual(module.ACTIVATES[:3], ["particles-fog", "particles-soft", "pending:temporal:35b"])
-        self.assertEqual(module.ACTIVATES[3:], list(module.KEYS))
         self.assertEqual(sorted(module.KINDS), ["particles-clip"])
-
-    def test_without_the_module_the_two_rows_are_pending_again(self):
-        with tempfile.TemporaryDirectory(prefix="f16-35b-keys-") as folder:
-            registry = f16_check.load_registry(keys_without(pathlib.Path(folder) / "keys", "35b.py"))
-            self.assertEqual(f16_check.key_state(registry, "particles-fog"), "pending")
-            self.assertEqual(f16_check.key_state(registry, "pending:temporal:35b"), "pending")
-            with self.assertRaises(f16_check.RegistryError):
-                f16_check.select(registry, ["particles-soft@temporal"])
 
     def test_plan_mode_prints_the_state_line_only_for_a_script_key(self):
         with tempfile.TemporaryDirectory(prefix="f16-35b-plan-") as folder:
@@ -1185,8 +1163,8 @@ class Registry(unittest.TestCase):
                 code = f16_check.main(["--out", str(pathlib.Path(folder) / "plan"), "--only", "particles-fog", "--only", "particles-soft-late"])
             self.assertEqual(code, 0)
             lines = stdout.getvalue().splitlines()
-            self.assertEqual(lines[0], "# particles-fog: active (ticket 35b, gate PAR-6)")
-            self.assertEqual(lines[1], "# particles-soft-late: active (ticket 35b, gate None)")
+            self.assertEqual(lines[0], "# particles-fog: gate PAR-6")
+            self.assertEqual(lines[1], "# particles-soft-late: gate None")
             self.assertTrue(lines[2].startswith("NOT_EXECUTED"), lines[2])
 
 
@@ -1200,13 +1178,6 @@ class ModuleText(unittest.TestCase):
             self.assertLess(line.index('"kind"'), line.index('"scene"'))   # the runner doctest's regex (tests/test_transparency_validation.cpp:752)
         self.assertEqual(len(key_lines), 13)
 
-    def test_the_module_imports_json_pathlib_and_sys_only(self):
-        text = KEY_PATH.read_text()
-        imports = sorted(line.split()[1] for line in text.splitlines() if line.startswith(("import ", "from ")))
-        self.assertEqual(imports, ["json", "pathlib", "sys"])
-        extra = sorted(line.split()[1] for line in (text + "\nimport numpy\n").splitlines() if line.startswith(("import ", "from ")))
-        self.assertNotEqual(extra, ["json", "pathlib", "sys"])   # canary
-
     def test_no_number_in_the_module(self):
         def numbers(text):
             return [node.value for node in ast.walk(ast.parse(text)) if isinstance(node, ast.Constant)
@@ -1217,22 +1188,19 @@ class ModuleText(unittest.TestCase):
     def test_no_numeric_value_in_the_registry_specs(self):
         registry = f16_check.load_registry()
         for name, spec in registry.keys.items():
-            if spec["owner"] == "35b":
+            if spec["module"] == "35b":
                 self.assertEqual(f16_check._numbers(spec), [], name)
 
 
-class Wrapper(unittest.TestCase):
-    def test_the_wrapper_is_the_uv_line_of_the_light_wrapper_and_not_executable(self):
-        path = HERE / "f16_particle_media_check.sh"
-        lines = path.read_text().splitlines()
-        self.assertEqual(lines[0], "#!/bin/zsh")
-        self.assertIn('exec uv run --offline --no-project --python 3.13 --with numpy python -I "${0:A:h}/f16_particle_media_check.py" "$@"', lines)
-        self.assertFalse(os.access(path, os.X_OK))
-
-
 class Hygiene(unittest.TestCase):
+    """What the backend runs is in the three files."""
+
+    def tree(self):
+        return ast.parse("\n".join((HERE / name).read_text().replace("from __future__ import annotations", "")
+                                   for name in ("f16_particle_media_check.py", "particle_run.py", "capture_run.py")))
+
     def test_the_backend_never_runs_a_subprocess_without_a_timeout(self):
-        tree = ast.parse((HERE / "f16_particle_media_check.py").read_text())
+        tree = self.tree()
         calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                  and node.func.attr == "run" and isinstance(node.func.value, ast.Name) and node.func.value.id == "subprocess"]
         self.assertGreaterEqual(len(calls), 2)
@@ -1240,29 +1208,12 @@ class Hygiene(unittest.TestCase):
             self.assertIn("timeout", [keyword.arg for keyword in call.keywords])
 
     def test_the_backend_writes_one_summary_and_the_logs_and_deletes_nothing(self):
-        tree = ast.parse((HERE / "f16_particle_media_check.py").read_text())
+        tree = self.tree()
         attributes = [node.func.attr for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)]
         self.assertEqual(attributes.count("write_text"), 1)   # OUTDIR/summary.json
         self.assertEqual(attributes.count("write_bytes"), 0)
         for forbidden in ("unlink", "rmtree", "remove", "rename", "copy", "copyfile", "move", "chmod"):
             self.assertNotIn(forbidden, attributes)
-
-
-class JudgedFrameFallbacks(unittest.TestCase):
-    """Closure attempt 7 (WP EXCL, task 2): the late async-compile run omits --pipeline-sync, so its first frame draws with the generic
-    pipeline (F3); the fallback draws are judged from the first judged frame (report pipelines.lastFallbackFrame), not from start-up.
-    Failing first: the start-up total condemned every such run; a fallback draw in a judged frame still fails."""
-
-    def problems(self, last, command):
-        report = {"particles": {"first_step_frame": 60}, "pipelines": {"fallbackDraws": 8, "lastFallbackFrame": last}}
-        return [p for p in check.process_problems(check.Result(0, "PIPELINES requests 120 | hits 118 | fallbacks 1 (draws 8) | compiled 2\nEXIT 0\n", report, tuple(command))) if "fallback" in p]
-
-    def test_the_first_frame_draws_pass_and_a_draw_in_a_judged_frame_fails(self):
-        command = check.rig_command("/bin/phosphor", pathlib.Path("/tmp/x"), "soft-late-async")
-        self.assertNotIn("--pipeline-sync", command)
-        self.assertEqual(self.problems(0, command), [])
-        self.assertEqual(len(self.problems(60, command)), 1)
-        self.assertEqual(len(check.process_problems(check.Result(0, "PIPELINES requests 120 | hits 118 | fallbacks 1 (draws 8) | compiled 2\nEXIT 0\n", {"pipelines": {"fallbackDraws": 8}}, tuple(command)))), 1)
 
 
 if __name__ == "__main__":

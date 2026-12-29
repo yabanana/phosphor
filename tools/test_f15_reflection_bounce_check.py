@@ -142,7 +142,7 @@ class Writers(unittest.TestCase):
             path = pathlib.Path(folder) / "t.pfm"
             bottom, top = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)  # file order: bottom row first
             path.write_bytes(b"PF\n1 2\n-1.0\n" + struct.pack("<6f", *bottom, *top))
-            width, height, rows = check.read_pfm_luminance(path)
+            width, height, rows = check.read_luminance(path)
             self.assertEqual((width, height), (1, 2))
             self.assertAlmostEqual(rows[0][0], 0.7152, places=5)
             self.assertAlmostEqual(rows[1][0], 0.2126, places=5)

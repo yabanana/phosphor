@@ -1,0 +1,36 @@
+src/core/file_watcher.cpp	S	letto per intero
+src/core/file_watcher.h	S	letto per intero
+src/core/input.cpp	S	letto per intero
+src/core/input.h	S	letto per intero
+src/core/launch_options.cpp	S	letto per intero; parser eseguito in isolamento
+src/core/launch_options.h	S	letto per intero; parser eseguito in isolamento
+src/core/launch_options_f16.cpp	S	letto per intero; parser eseguito in isolamento
+src/core/launch_options_f16.h	S	letto per intero; parser eseguito in isolamento
+src/core/launch_options_f17.h	S	letto per intero; parser eseguito in isolamento
+src/core/log.h	S	letto per intero
+src/core/log_pacing.h	S	letto per intero
+src/core/oit_order.h	S	letto per intero
+src/core/process.cpp	S	letto per intero
+src/core/process.h	S	letto per intero
+src/core/profile.h	S	letto per intero
+src/core/timer.cpp	S	letto per intero
+src/core/timer.h	S	letto per intero
+src/core/tracy_memory.cpp	S	letto per intero
+src/core/types.h	S	letto per intero
+src/diagnostics/bench_report.cpp	S	letto per intero
+src/diagnostics/bench_report.h	S	letto per intero
+src/diagnostics/f16_report_state.cpp	S	letto per intero
+src/diagnostics/f16_report_state.h	S	letto per intero
+src/diagnostics/f17_report_state.h	S	letto per intero
+src/diagnostics/frame_stats.cpp	S	letto per intero
+src/diagnostics/frame_stats.h	S	letto per intero
+src/diagnostics/frame_trace.cpp	S	letto per intero
+src/diagnostics/frame_trace.h	S	letto per intero
+src/diagnostics/soc_model.cpp	S	letto per intero
+src/diagnostics/soc_model.h	S	letto per intero
+src/diagnostics/soc_results.cpp	S	letto per intero
+src/diagnostics/soc_results.h	S	letto per intero
+src/diagnostics/tracy_gpu.cpp	S	letto per intero
+src/diagnostics/tracy_gpu.h	S	letto per intero
+src/renderer/f16_names.h	S	letto per intero
+src/renderer/f17_names.h	S	letto per intero

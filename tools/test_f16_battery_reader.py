@@ -82,14 +82,12 @@ def run_main(argv, query=None):
 
 
 def spec(gate_id=None, kind="oit-blend", scene="s", **extra):
-    return dict({"gate": gate_id, "kind": kind, "owner": "o", "threshold": None, "controls": [], "scene": scene, "gated": True}, **extra)
+    return dict({"gate": gate_id, "kind": kind, "threshold": None, "controls": [], "scene": scene, "gated": True}, **extra)
 
 
-def synth_registry(keys, retired=()):
+def synth_registry(keys):
     reg = f16_check.Registry()
     reg.keys = keys
-    reg.activated = set(keys)
-    reg.retired = set(retired)
     return reg
 
 
@@ -401,12 +399,6 @@ class ManifestValidation(Base):
         unknown = entry("02.c", row=16, type="gate", ticket="02", gates=["02-NOPE"])
         self.assertProblem(self.mutate(add(unknown))[0], "02.c", "02-NOPE")
 
-        def raw_flock_brief(root):
-            text = brief_md("44c", "# Brief 44c\n", [dict(gate("44c-RAW"), cmd=["python3", "-I", "tools/f16_corpus.py", "--run"])])
-            (root / ".scratch/f16/briefs/44c.md").write_text(text)
-        raw = entry("02.c", row=16, type="gate", ticket="44c", gates=["44c-RAW"])
-        self.assertProblem(self.mutate(add(raw), setup=raw_flock_brief)[0], "02.c", "f16_corpus")
-
     # decision D1 refined (2026-12-06, orchestrator): a shader-validated run always needs --no-pipeline-archive, and --pipeline-sync
     # unless it declares `async: true` with `async_why`; an async step's images are never compared (they depend on compile timing)
     SV_PLAIN = command("02.c", ["{LOCK}", "{BIN}", "--no-pipeline-archive", "--report", "{STEP}/report.json"], env={"MTL_SHADER_VALIDATION": "1"})
@@ -534,7 +526,7 @@ class PerBriefMode(Base):
 
 # --- plan-level tests ---------------------------------------------------------------------------------------------------------------
 def fake_brief(ticket):
-    """read_brief of the planner (row 24's f16_gates steps read the gates of their ticket): gates that name no raw-flock tool."""
+    """read_brief of the planner (row 24's f16_gates steps read the gates of their ticket): synthetic gates."""
     return {"ticket": ticket, "gates": [gate_of(g) for g in ("01a-QUIET", "01A-RUN", "45-SMOKE-A", "45-SMOKE-B")]}
 
 
@@ -586,7 +578,7 @@ class Markers(PlanCase):
         self.assertIn(f"4.01a.m gpu_lock python3 -I {REPO}/tools/gpu_lock.py {mroot}/build/release/phosphor --scene procedural", lines)
 
     def test_a_marker_commit_without_the_presets_tool_uses_the_phase_tool(self):
-        # closure attempt 7 (pre-f15-cache: an F15 commit + the F16-B0 CMakePresets.json has no tools/f16_user_presets.py)
+        # closure attempt 7 (an F15 commit + the F16-B0 CMakePresets.json has no tools/f16_user_presets.py)
         class NoTool(Query):
             def __call__(self, argv, cwd, timeout):
                 if argv[3:5] == ["cat-file", "-e"]:
@@ -882,8 +874,8 @@ class ValidateSplit(PlanCase):
         run = entry("01a.v", row=4, type="f16-run", only=["A", "D"], out="own", expect="green", validate=True)
         battery, lines = self.plan({"01a.json": brief_file("01a", steps=[run])}, (4,))
         binary = f"{self.out}/root/build/release/phosphor"
-        plain = f"4.01a.v self {UV_M} tools/f16_check.py --run --expect green --binary {binary} --out {self.out}/rows/04/4.01a.v/r1 --validate --only A"
-        api = (f"4.01a.v.api self env MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog {UV_M} tools/f16_check.py --run --expect green --binary {binary} "
+        plain = f"4.01a.v self {UV_M} tools/f16_check.py --run --binary {binary} --out {self.out}/rows/04/4.01a.v/r1 --validate --only A"
+        api = (f"4.01a.v.api self env MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog {UV_M} tools/f16_check.py --run --binary {binary} "
                f"--out {self.out}/rows/04/4.01a.v.api/r1 --only D")
         self.assertEqual(lines.index(plain) + 1, lines.index(api))
         step = next(s for s in battery.planned if s.id == "4.01a.v.api")
@@ -894,11 +886,11 @@ class ValidateSplit(PlanCase):
         _, lines = self.plan({"01a.json": brief_file("01a", steps=[run])}, (4,))
         self.assertIn("# 4.01a.v.api skipped: no selected keys", lines)
 
-    def test_expect_red_timeout_and_out_row18(self):
-        run = entry("01a.v", row=18, phase="post", type="f16-run", only=["A"], out="row18", expect="red", timeout=120, extra=["--debug-x", "1"], signal="shadow")
+    def test_timeout_and_out_row18(self):
+        run = entry("01a.v", row=18, phase="post", type="f16-run", only=["A"], out="row18", expect="green", timeout=120, extra=["--debug-x", "1"], signal="shadow")
         battery, lines = self.plan({"01a.json": brief_file("01a", steps=[run])}, (18,))
         line = next(line for line in lines if line.startswith("18.01a.v "))
-        self.assertIn(f"--expect red --binary {self.out}/root/build/release/phosphor --out {self.out}/f16-check/a1 --signal shadow --timeout 120 "
+        self.assertIn(f"--binary {self.out}/root/build/release/phosphor --out {self.out}/f16-check/a1 --signal shadow --timeout 120 "
                       "--extra=--debug-x --extra=1 --only A", line)
         self.assertEqual(next(s for s in battery.planned if s.id == "18.01a.v").timeout, 28800)
         own = entry("01a.w", row=4, type="f16-run", only=["A"], out="own", expect="green")

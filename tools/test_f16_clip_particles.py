@@ -234,17 +234,15 @@ class Key(Tmp):
         registry = f16_check.load_registry()
         spec = dict(registry.keys[KEY_NAME])
         self.assertEqual(spec.pop("module"), "35b")
-        self.assertEqual(spec, {"gate": "temporal", "kind": "particles-clip", "owner": "35b", "threshold": None,
+        self.assertEqual(spec, {"gate": "temporal", "kind": "particles-clip", "threshold": None,
                                 "controls": ["stale-clip", "reseed"], "scene": None, "gated": True})
-        self.assertEqual(f16_check.key_state(registry, KEY_NAME), "active")
-        self.assertEqual(f16_check.key_state(registry, "pending:temporal:35b"), "retired")
         self.assertEqual(registry.kinds["particles-clip"].__module__, "f16_keys_35b")
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout):
             code = f16_check.main(["--out", str(self.tmp / "plan"), "--only", KEY_NAME])
         self.assertEqual(code, 0)
         lines = stdout.getvalue().splitlines()
-        self.assertEqual(lines[0], "# clip-particles-light: active (ticket 35b, gate temporal)")
+        self.assertEqual(lines[0], "# clip-particles-light: gate temporal")
         self.assertTrue(lines[1].startswith("NOT_EXECUTED"), lines[1])   # no bench scene: f16_check starts no process for it
 
     def test_the_kind_has_the_module_evaluator(self):

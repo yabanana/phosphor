@@ -15,7 +15,7 @@ class SceneStore;
 // ---------------------------------------------------------------------------
 // --debug-meshlets (F6.7): read a completed check frame back (the caller
 // waited for the GPU; the frame recorded its decisions and snapshotted the
-// pyramids, MeshRenderer::requestCheckReadback) and compare it with the CPU
+// pyramids, MeshRenderer::FrameParams::selfCheck) and compare it with the CPU
 // references (renderer/meshlet_check.h).  Private scene buffers are copied
 // into shared read-back buffers (MemoryCategory::Other, debug path: not an
 // O7 run).

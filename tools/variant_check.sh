@@ -37,6 +37,8 @@ diff_tool="$build_dir/image_diff"
 out_dir="$build_dir/variant-check"
 [[ -x "$app" && -x "$diff_tool" ]] || { echo "error: build $app and $diff_tool first" >&2; exit 2; }
 mkdir -p "$out_dir"
+variants=$(sed -nE 's/.*kVariantCount = ([0-9]+);.*/\1/p' "$build_dir/generated/pipeline/forward_variants.generated.h")
+[[ -n "$variants" ]] || { echo "error: no kVariantCount in the generated variant table of $build_dir" >&2; exit 2; }
 
 capture() { # png log args...
     local png=$1 log=$2
@@ -57,7 +59,7 @@ for bench in 1 2 3 4 5 6 7 8; do
             --bench "$bench" --debug-mode "$mode" --debug-pipeline-fallback
     done
     bench_fail=0
-    for v in $(seq 0 41); do
+    for ((v = 0; v < variants; ++v)); do
         png="$out_dir/v$v-b$bench.png" log="$out_dir/v$v-b$bench.log"
         # The debug mode of the frame matches the variant's (found in the log
         # of a first run, then captured again if it differs from mode 0).

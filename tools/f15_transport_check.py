@@ -18,7 +18,7 @@ Three checks, each with its negative control (a control must FAIL, otherwise the
             shadow of the right half the tint (T = tint: a texel above the cutoff accumulates transmittance, it does not block).  Arm O has
             the same pane OPAQUE (ordinary opaque material): the sun is fully blocked, so T_k = (M_k - O_k) / (lit - O_k) (ambient cancels).
             Controls: `opaque-model` (right half T = 0, what the masked-opaque rule gives) and `ignored-model` (T = 1 everywhere).
-            F16 ticket 44a (inherited defect D01): the same pair with CSM sun shadows (MASKED_ARMS: csm, csm-cache, csm-mirrored, csm-apple9,
+            F16 ticket 44a (inherited defect D01): the same pair with CSM sun shadows (MASKED_ARMS: csm, csm-mirrored, csm-apple9,
             csm-legacy, each with its O twin), every arm gated with the same bound and controls, CSM against RT (|T_csm - T_rt| / T_rt <= 5 %
             per channel and ROI), csm-async / csm-transients byte-identical to csm, no fallback draw, the effective Apple9 family of csm-apple9;
             with --control-binary only the csm pair is captured and its gate must fail.
@@ -29,7 +29,7 @@ Three checks, each with its negative control (a control must FAIL, otherwise the
 
 Usage: python3 -I tools/f15_transport_check.py {volume|masked|thin-backlit} --binary B [--control-binary B0] --out DIR [--evaluate]
 Exit codes: 0 gates hold (and every control fails as it must; a control binary, when given, fails the gate), 1 a gate failed, 3 a control did not
-fail, 4 GPU busy, 6 capture failed.
+fail, 6 capture failed.
 """
 from __future__ import annotations
 
@@ -41,12 +41,12 @@ import pathlib
 import struct
 import subprocess
 import sys
-import time
 import zlib
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
-import f15_corpus as corpus  # noqa: E402  (the runner's GPU guard and the declared capture command)
+import f15_corpus as corpus  # noqa: E402  (the declared capture command)
+import gpu_lock  # noqa: E402
 from temporal_light_metrics import read_pfm  # noqa: E402
 
 WIDTH, HEIGHT = 1024, 768
@@ -198,39 +198,12 @@ def pixel_box(rect, centre, distance, z=0.0):
 
 # --- capture ---------------------------------------------------------------------------------------------------------
 
-_HELD = False
-
-
-class held_lock:
-    """Hold the shared GPU verification lock across a whole check (all its captures and the control-binary captures): a BLOCKING flock (a
-    polling lock is starved by the blocking waiters of the other agents), then no other phosphor / soc_bench / f<N>_spike process (the
-    orchestrator's gpulock.py rule).  Captures of one check are short (about a minute each)."""
-
-    def __enter__(self):
-        import fcntl
-        global _HELD
-        self.file = open("/tmp/phosphor-gpu-verification.lock", "a+")
-        fcntl.flock(self.file, fcntl.LOCK_EX)
-        while corpus.running_gpu_processes():
-            time.sleep(3)
-        _HELD = True
-        return self
-
-    def __exit__(self, *exc):
-        global _HELD
-        _HELD = False
-        self.file.close()
-
-
 def run_locked(command, folder, env_extra=None):
     folder = pathlib.Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    if not _HELD:
-        with held_lock():
-            return run_locked(command, folder, env_extra)
     env = {k: v for k, v in os.environ.items() if k not in corpus.VALIDATION_ENV}
     env.update(env_extra or {})
-    with (folder / "engine.log").open("w") as log:
+    with gpu_lock.hold(), (folder / "engine.log").open("w") as log:
         return subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, env=env).returncode
 
 
@@ -498,7 +471,6 @@ MASK_CSM = ["--shadow-map-size", "8192"]   # the map size of the F15 CSM rigs (t
 MASKED_ARMS = {
     "rt": ({"--shadows": "rt", "--reflections": "off"}, []),
     "csm": ({"--shadows": "csm", "--reflections": "off"}, MASK_CSM),
-    "csm-cache": ({"--shadows": "csm", "--reflections": "off"}, MASK_CSM + ["--shadow-cache", "on"]),
     "csm-mirrored": ({"--shadows": "csm", "--reflections": "off"}, MASK_CSM),
     "csm-apple9": ({"--shadows": "csm", "--reflections": "off"}, MASK_CSM + ["--force-family", "apple9"]),
     "csm-legacy": ({"--rt": "off", "--lighting": "legacy", "--shadows": "csm", "--reflections": "off"}, MASK_CSM),
@@ -593,7 +565,6 @@ def run_masked(args):
 # --- ticket 16: the back-lit thin receiver --------------------------------------------------------------------------
 
 THIN_ROI = (-0.15, -0.1, 0.15, 0.1)  # on the receiver quad (plane z = 0)
-THIN_GATE = (0.95, 1.05)
 
 
 def thin_scene(emitter_on, occluder):
@@ -887,21 +858,17 @@ def main(argv=None):
     args.use_control = False
     run = {"volume": run_volume, "masked": run_masked, "thin-backlit": run_thin_backlit, "glass-weights": run_glass_weights, "csm-thin": run_csm_thin}[args.check]
     try:
-        if True:
-            result = run(args)
-            gates_pass, controls_fail = verdict(result, args.check)
-            status = 0 if gates_pass and controls_fail else 1 if not gates_pass else 3
-            if args.control_binary:
-                args.use_control = True
-                before = run(args)
-                result["control_binary"] = before
-                before_pass = all(g["pass"] for g in before["gates"].values())
-                result["control_binary_fails_gate"] = not before_pass
-                if before_pass:
-                    status = 3
-    except corpus.GpuBusy:
-        print("GPU busy")
-        return 4
+        result = run(args)
+        gates_pass, controls_fail = verdict(result, args.check)
+        status = 0 if gates_pass and controls_fail else 1 if not gates_pass else 3
+        if args.control_binary:
+            args.use_control = True
+            before = run(args)
+            result["control_binary"] = before
+            before_pass = all(g["pass"] for g in before["gates"].values())
+            result["control_binary_fails_gate"] = not before_pass
+            if before_pass:
+                status = 3
     except corpus.CaptureFailed as error:
         print(error)
         return 6

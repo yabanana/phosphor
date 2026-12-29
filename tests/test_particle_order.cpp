@@ -4,7 +4,7 @@
 
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "renderer/f16_names.h"
 #include "renderer/gpu_types.h"
 #include "renderer/particle_check.h"
@@ -47,18 +47,17 @@ bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& e
     std::vector<const char*> argv;
     argv.reserve(args.size());
     for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), out, error);
 }
 
 // ---- views, params and pools --------------------------------------------------------------------------------------------------------
 
 // The camera of the pool rig, aimed as Engine::aimCamera aims a non-orbit setup (the two lines below).
 std::array<float, 16> viewFrom(const glm::vec3& position, const glm::vec3& target) {
-    Camera          camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f, 1000.0f);
+    Camera          camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f);
     const glm::vec3 dir = glm::normalize(target - position);
     camera.setPosition(position);
     camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));
-    camera.updateMatrices();
     std::array<float, 16> view{};
     std::memcpy(view.data(), &camera.getView()[0][0], sizeof(float) * 16);
     return view;
@@ -433,7 +432,6 @@ TEST_CASE("F16 32 f: compare and format") {
     const std::vector<u32> good{1, 3, 2, 0, 4};
 
     const ParticleOrderCheck ok = compareParticleOrder(good, kKeyMin, kKeyMax, pool, params, ParticleOrderMode::Sorted);
-    CHECK(ok.checked);
     CHECK_FALSE(ok.identity);
     CHECK(ok.compared == 5u);
     CHECK(ok.mismatches == 0u);
@@ -473,7 +471,6 @@ TEST_CASE("F16 32 f: compare and format") {
     // Identity: against order[i] = i; no bounds, no control.
     const std::vector<u32> identity{0, 1, 2, 3, 4};
     const ParticleOrderCheck idOk = compareParticleOrder(identity, 0u, 0u, pool, params, ParticleOrderMode::Identity);
-    CHECK(idOk.checked);
     CHECK(idOk.identity);
     CHECK(idOk.pass());
     CHECK(formatParticleSortField(idOk) == "sort ok (identity)");
@@ -482,16 +479,9 @@ TEST_CASE("F16 32 f: compare and format") {
     CHECK_FALSE(idBad.pass());
     CHECK(formatParticleSortField(idBad) == "sort FAIL (2 of 5, first 0; identity)");
 
-    // None: not checked.
-    const ParticleOrderCheck none = compareParticleOrder(good, kKeyMin, kKeyMax, pool, params, ParticleOrderMode::None);
-    CHECK_FALSE(none.checked);
-    CHECK(none.pass());
-
     // The check line.
     const ParticleCheckResult base = passingBase();
     CHECK(formatParticleCheckLine(base, ok) == "PARTICLES frame 599 step 600 | count ok | order ok | drops ok | state ok | sort ok (slices 3, control 4) | PASS");
-    CHECK(formatParticleCheckLine(base, none) == "PARTICLES frame 599 step 600 | count ok | order ok | drops ok | state ok | PASS");
-    CHECK(formatParticleCheckLine(base, ParticleOrderCheck{}) == "PARTICLES frame 599 step 600 | count ok | order ok | drops ok | state ok | PASS");
     const std::string sortFail = formatParticleCheckLine(base, swap);
     CHECK(sortFail == "PARTICLES frame 599 step 600 | count ok | order ok | drops ok | state ok | sort FAIL (2 of 5, first 0; slices 3, control 4) | FAIL");
     ParticleCheckResult failing = base;
@@ -555,18 +545,18 @@ TEST_CASE("F16 32 g: particleOrderMode through the launcher") {
     LaunchOptions options;
     std::string   error;
     REQUIRE_MESSAGE(parseArgs(noSortRig(), options, error), error);
-    CHECK(particleOrderMode(options) == ParticleOrderMode::Sorted); // F16 ticket 33b: owner decision E3, the staging of ticket 32 R2 is gone
+    CHECK(particleOrderMode(options.particleSort) == ParticleOrderMode::Sorted); // F16 ticket 33b: owner decision E3, the staging of ticket 32 R2 is gone
 
     std::vector<std::string> on = rigBase("particles-pool", "600", "0", "600", true);
     LaunchOptions            sorted;
     REQUIRE_MESSAGE(parseArgs(finish(on, {}), sorted, error), error);
-    CHECK(particleOrderMode(sorted) == ParticleOrderMode::Sorted);
+    CHECK(particleOrderMode(sorted.particleSort) == ParticleOrderMode::Sorted);
 
     std::vector<std::string> off = finish(rigBase("particles-pool", "600", "0", "600", true), {});
     replaceValue(off, "--particle-sort", "off");
     LaunchOptions identity;
     REQUIRE_MESSAGE(parseArgs(off, identity, error), error);
-    CHECK(particleOrderMode(identity) == ParticleOrderMode::Identity);
+    CHECK(particleOrderMode(identity.particleSort) == ParticleOrderMode::Identity);
 }
 
 // ---- h: the graph pass ---------------------------------------------------------------------------------------------------------------------
@@ -806,7 +796,7 @@ TEST_CASE("F16 32 k: the launcher accepts the rig commands") {
         CHECK_MESSAGE(ok, error);
         if (ok) {
             CHECK(options.debugParticles != 0u);
-            CHECK(particleOrderMode(options) == rig.mode);
+            CHECK(particleOrderMode(options.particleSort) == rig.mode);
         }
     }
 }

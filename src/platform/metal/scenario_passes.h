@@ -16,7 +16,7 @@ class MetalGraphExecutor;
 class PipelineCache;
 
 // ---------------------------------------------------------------------------
-// ScenarioPasses -- --graph-scenario N (OPT-1): runs a portable graph scenario
+// ScenarioPasses -- --graph-scenario N: runs a portable graph scenario
 // (rendergraph/scenario.h) of synthetic passes (shaders/scenario.metal) as the
 // frame graph, through the real executor.  The scenario's image goes to the
 // drawable (its "Present" pass); the engine may add the ImGui overlay and the
@@ -46,14 +46,12 @@ public:
     /// Bind the persistent textures of frame `frameIndex`.
     void bind(MetalGraphExecutor& executor, u64 frameIndex);
 
-    [[nodiscard]] const rg::Scenario& scenario() const { return scenario_; }
     /// Plan family of the scenario (rg::scenarioFamily, without build choices).
     [[nodiscard]] std::string family() const { return rg::scenarioFamily(index_, defaults_); }
-    /// Build choices of an OPT-1 plan for the next build(); reset: the
+    /// Build choices of a plan for the next build(); reset: the
     /// launch parameters.
     void setBuildChoices(const std::vector<std::string>& remat, const std::vector<std::string>& async);
     void resetBuildChoices() { params_ = defaults_; }
-    [[nodiscard]] const rg::ScenarioParams& params() const { return params_; }
 
 private:
     struct PassState {
@@ -63,7 +61,7 @@ private:
     };
 
     void execute(u32 pass, rg::PassContext& ctx);
-    void createPersistent();
+    void createPersistent(const rg::RenderGraph& graph);
     void fill(MTL::Texture* texture, u32 seed);
     [[nodiscard]] MTL::Texture* newTexture(const rg::TextureDesc& desc, MemoryCategory category, const char* label);
 

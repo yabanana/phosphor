@@ -1,12 +1,12 @@
 // F16 ticket 33b: the particle raster of the Transparency pass (mesh shaders), on the CPU.
 // L1-L5 the portable contract (grid, region offset, pipeline descriptor, view words, constants and the drawn import), S1-S5 the
 // presence accounting with the particle term, G1-G4 the graph accesses of the particle draw, C1-C3 the CPU twin of the particle fragment's
-// composite, M1-M3 the CPU twin of the mesh stage's count, O1-O2 the unstaging of ticket 32's order, R1-R3 the two rigs, P1-P5 source
+// composite, M1-M3 the CPU twin of the mesh stage's count, O1-O2 the particle order, R1-R3 the two rigs, P1-P5 source
 // scans of the shader, the host code and the lanes.  Every expected value is typed from the ticket, decisions 02 / 12, ticket 33a's
 // contract or the brief (.scratch/f16/briefs/33b.md); none is produced by the code under test.  No GPU, no shader compile.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "pipeline/pipeline_desc.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
@@ -273,7 +273,7 @@ bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& e
     std::vector<const char*> argv;
     argv.reserve(args.size());
     for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), out, error);
 }
 
 std::vector<std::string> rigBase(const std::string& scene, const std::string& frames, const std::string& warmup, const std::string& n,
@@ -412,11 +412,8 @@ TEST_CASE("F16 33b L3: the particle draw pipeline descriptor") {
     REQUIRE(d.colorCount == 1u);
     CHECK(d.color[0].format == rg::Format::RGBA16Float);
     CHECK(d.imageblockSampleLength == OIT_SAMPLE_BYTES);
-    CHECK(d.isGeneric());
-    CHECK_FALSE(d.allowsFlexibleFallback(true));
-    pipe::PipelineDesc specialised = particleDrawMeshDesc();
-    specialised.constant(28, pipe::ConstantType::UInt, 9u);
-    CHECK_FALSE(specialised.isGeneric());
+    CHECK(d.constantCount == 0u);
+    CHECK_FALSE(d.allowsFlexibleFallback());
 }
 
 TEST_CASE("F16 33b L4: the view words of the near cull") {
@@ -936,27 +933,16 @@ TEST_CASE("F16 33b M3: nothing drawn counts nothing") {
     CHECK(twinDrawn(100u, particleGridArgs(100u), false, [](u32) { return false; }) == 0u);
 }
 
-// ===== O: the unstaging of ticket 32's order ============================================================================================
+// ===== O: the particle order ============================================================================================================
 
-namespace {
-bool orderModeBodyOk(const std::string& body) {
-    return body == "returno.particleSort?ParticleOrderMode::Sorted:ParticleOrderMode::Identity;";
-}
-} // namespace
-
-TEST_CASE("F16 33b O1: particleOrderMode has no staging line") {
-    const std::string code = codeOf("src/renderer/particle_order_reference.cpp");
-    const std::string body = bodyAfter(code, "ParticleOrderModeparticleOrderMode(constLaunchOptions&o){");
-    REQUIRE_FALSE(body.empty());
-    CHECK(orderModeBodyOk(body));
-    CHECK_FALSE(orderModeBodyOk("if(!o.particleSortGiven)returnParticleOrderMode::None;" + body));
+TEST_CASE("particles are sorted unless --particle-sort off") {
     LaunchOptions options;
     std::string   error;
     REQUIRE_MESSAGE(parseArgs(finish(rigBase("particles-pool", "600", "0", "600", false), {}), options, error), error);
-    CHECK(particleOrderMode(options) == ParticleOrderMode::Sorted);
+    CHECK(particleOrderMode(options.particleSort) == ParticleOrderMode::Sorted);
     LaunchOptions off;
     REQUIRE_MESSAGE(parseArgs(finish(rigBase("particles-pool", "600", "0", "600", false), {"--particle-sort", "off"}), off, error), error);
-    CHECK(particleOrderMode(off) == ParticleOrderMode::Identity);
+    CHECK(particleOrderMode(off.particleSort) == ParticleOrderMode::Identity);
 }
 
 TEST_CASE("F16 33b O2: the particle passes have no side effect") {
@@ -978,7 +964,6 @@ TEST_CASE("F16 33b R1: oit-partial-render/particles=1 parses") {
     CHECK(s.partialRender);
     CHECK(s.partialBursts == 4u);
     CHECK(s.partialFar);
-    CHECK(s.partialNear);
     CHECK_FALSE(TransparencyValidation::spec("oit-partial-render").partialParticles);
 }
 
@@ -1002,16 +987,13 @@ TEST_CASE("F16 33b R2: the particles-cap rig creates the budget emitter") {
         CHECK(c.colorStart == glm::vec4(1.0f, 1.0f, 1.0f, 0.3f));
         CHECK(c.seed == 61u);
         CHECK(c.flags == 0u);
-        CHECK(cecs.getComponent<TransformComponent>(emitters.entities()[0]).position == glm::vec3(0.0f, 1.5f, -4.0f));
-        bench.teardown(w.ecs, w.scene);
-        CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
+        CHECK(glm::vec3(cecs.getComponent<TransformComponent>(emitters.entities()[0]).local[3]) == glm::vec3(0.0f, 1.5f, -4.0f));
     }
     World control;
     TransparencyValidation plain("oit-partial-render/bursts=0");
     plain.setup(control.ecs, control.scene, control.textures);
     const ECS& cecs = control.ecs;
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
-    plain.teardown(control.ecs, control.scene);
 }
 
 TEST_CASE("F16 33b R3: the late image rigs") {
@@ -1045,7 +1027,6 @@ TEST_CASE("F16 33b R3: the late image rigs") {
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 0u);
     bench.update(ParticleValidation::Step, w.ecs);
     CHECK(cecs.getArray<ParticleEmitterComponent>().size() == 3u);
-    bench.teardown(w.ecs, w.scene);
 }
 
 // ===== P: source pins ===================================================================================================================
@@ -1133,7 +1114,7 @@ bool particlePassesOk(const std::string& code, const std::string& raw) {
     const std::string graph = bodyAfter(code, "voidaddToGraph(rg::RenderGraph&graph){");
     if (countOf(graph, "if(identityLists.valid())orderRef=b.write(identityLists,Usage::ShaderWrite,StageDispatch);") != 1) return false;
     const std::string bind = bodyAfter(code, "voidbindFrame(MetalGraphExecutor&executor){");
-    if (countOf(bind, "if(orderMode!=ParticleOrderMode::None)executor.bindBuffer(orderRef,orderLists);") != 1) return false;
+    if (countOf(bind, "executor.bindBuffer(orderRef,orderLists);") != 1) return false;
     const std::string encode = bodyAfter(code, "voidencode(rg::PassContext&ctx){");
     if (!endsWith(encode, "if(orderMode==ParticleOrderMode::Identity)encodeDrawArgs(encoder);")) return false;
     const std::string order = bodyAfter(code, "voidencodeOrder(rg::PassContext&ctx){");
@@ -1230,7 +1211,7 @@ TEST_CASE("F16 33b P4: the particle draw's encoding") {
 
 namespace {
 bool lanesOk(const std::string& oit, const std::string& particles) {
-    const std::string prepare = bodyAfter(oit, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
+    const std::string prepare = bodyAfter(oit, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
     if (!inOrderOnce(prepare, {"shadows_->prewarmCoverageMap(false);", "if(particles_&&particles_->capacity()!=0u)transparency_->requestParticles(false);",
                                "noteF16ActivationAllocations(allocationsBefore,true);", "facts.forcePresent=",
                                "facts.particleEmitters=particles_&&particles_->present();", "transparency_->prepareFrame(facts,params);"}))
@@ -1241,21 +1222,20 @@ bool lanesOk(const std::string& oit, const std::string& particles) {
                            "draw.particlePool=particle.pool;draw.particleLists=particle.lists;}",
                            "visibility_->replaceColor(transparency_->addToGraph(frameGraph_,visibility_->color(),visibility_->depth(),draw));"}))
         return false;
-    const std::string note = bodyAfter(oit, "voidEngine::noteF16TransparencyFrame(){");
-    if (!endsWith(note, "f16Gate_.frame(store_->blendedInstanceCount(),transparency_->present()&&transparency_->wanted(),!shadows_||shadows_->coverageSunReady());") ||
+    if (!endsWith(prepare, "f16Gate_.frame(store_->blendedInstanceCount(),transparency_->present()&&transparency_->wanted(),!shadows_||shadows_->coverageSunReady());") ||
         countOf(oit, "f16Gate_.frame(") != 1)
         return false;
     const std::string init = bodyAfter(particles, "voidEngine::initF16Particles(){");
-    if (!endsWith(init, "if(transparency_)transparency_->setParticleSource(particles_.get());")) return false;
+    if (!endsWith(init, "transparency_->setParticleSource(particles_.get());")) return false;
     const std::string load = bodyAfter(particles, "voidEngine::loadF16Particles(){");
-    if (!inOrderOnce(load, {"if(particles_)particles_->loadScene(*ecs_);",
-                            "if(particles_&&mesh_&&particles_->capacity()!=mesh_->particleCapacity())mesh_->setParticleCapacity(particles_->capacity());",
-                            "if(particles_&&transparency_&&particles_->capacity()!=0u)transparency_->requestParticles(true);"}))
+    if (!inOrderOnce(load, {"if(!particles_)return;particles_->loadScene(*ecs_);",
+                            "if(particles_->capacity()!=mesh_->particleCapacity())mesh_->setParticleCapacity(particles_->capacity());",
+                            "if(particles_->capacity()!=0u)transparency_->requestParticles(true);"}))
         return false;
     const std::string sync = bodyAfter(particles, "voidEngine::syncF16Particles(floatdt){");
-    if (!endsWith(sync, "if(mesh_&&particles_->capacity()!=mesh_->particleCapacity())mesh_->setParticleCapacity(particles_->capacity());")) return false;
+    if (!endsWith(sync, "if(particles_->capacity()!=mesh_->particleCapacity())mesh_->setParticleCapacity(particles_->capacity());")) return false;
     const std::string report = bodyAfter(particles, "voidEngine::fillF16ParticleReport(ParticlesReport&report)const{");
-    if (countOf(report, "if(transparency_)report.drawnLast=transparency_->particleDrawnLast();") != 1) return false;
+    if (countOf(report, "report.drawnLast=transparency_->particleDrawnLast();") != 1) return false;
     return countOf(particles, "setParticleCapacity(") == 2;
 }
 } // namespace
@@ -1265,7 +1245,7 @@ TEST_CASE("F16 33b P5: the lanes") {
     const std::string particles = codeOf("src/app/engine_f16_particles.cpp");
     CHECK(lanesOk(oit, particles));
     CHECK_FALSE(lanesOk(oit, damage(particles, "transparency_->requestParticles(true);", "transparency_->requestParticles(false);")));
-    CHECK_FALSE(lanesOk(oit, damage(particles, "if(mesh_&&particles_->capacity()!=mesh_->particleCapacity())mesh_->setParticleCapacity(particles_->capacity());", "")));
+    CHECK_FALSE(lanesOk(oit, damage(particles, "particles_->loadScene(*ecs_);if(particles_->capacity()!=mesh_->particleCapacity())mesh_->setParticleCapacity(particles_->capacity());", "particles_->loadScene(*ecs_);")));
     CHECK_FALSE(lanesOk(damage(damage(oit, "facts.particleEmitters=particles_&&particles_->present();", ""), "transparency_->prepareFrame(facts,params);",
                                 "transparency_->prepareFrame(facts,params);facts.particleEmitters=particles_&&particles_->present();"),
                         particles));

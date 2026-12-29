@@ -1,4 +1,6 @@
+#include "renderer/denoise_math.h"
 #include "renderer/denoise_settings.h"
+#include "support/source_text.h"
 #include <initializer_list>
 #include <doctest/doctest.h>
 #include <cmath>
@@ -7,22 +9,24 @@
 #include <vector>
 using namespace phosphor;
 namespace {
-GPUDISurface receiver(){GPUDISurface s{};s.valid=1;s.depth=3;s.geometricNormal[2]=s.shadingNormal[2]=1;s.instanceSlot=7;s.instanceGeneration=3;s.materialRevision=5;s.roughness=.2f;return s;}
+// Every receiver and every history is seen by a camera at the origin that looks down -Z: the view depth of a point is -z.
+GPUDenoiseParams parameters(const DenoiseSettings& settings,u32 width,u32 height,u32 signal,u32 view,bool reset){
+    auto p=denoiseParameters(settings,width,height,signal,view,reset);p.currentViewDepthRow[2]=1;return p;}
+GPUDISurface receiver(){GPUDISurface s{};s.valid=1;s.depth=3;s.position[2]=-3;s.geometricNormal[2]=s.shadingNormal[2]=1;s.instanceSlot=7;s.instanceGeneration=3;s.materialRevision=5;s.roughness=.2f;return s;}
 GPUSpecularSample spec(){GPUSpecularSample s{};s.flags=SPECULAR_SAMPLE_VALID;s.path=REFLECTION_PATH_RT;s.secondarySlot=9;s.secondaryGeneration=4;s.hitDistance=5;return s;}
 }
-TEST_CASE("F13 denoise independent signal view epoch and receiver rejection controls"){
-    DenoiseSettings settings;settings.clampHistory=false;const auto p=denoiseParameters(settings,4,4,DENOISE_SIGNAL_DI,1,2,3,false);const auto s=receiver();
+TEST_CASE("F13 denoise independent view and receiver rejection controls"){
+    DenoiseSettings settings;settings.clampHistory=false;const auto p=parameters(settings,4,4,DENOISE_SIGNAL_DI,1,false);const auto s=receiver();
     auto h=denoiseTemporal(s,glm::vec3(2),{},p,{},{});REQUIRE(h.valid);CHECK(h.length==1);CHECK(denoiseCompatible(s,h,p));
-    auto bad=p;++bad.viewID;CHECK_FALSE(denoiseCompatible(s,h,bad));bad=p;++bad.historyEpoch;CHECK_FALSE(denoiseCompatible(s,h,bad));
-    bad=p;++bad.signal;CHECK_FALSE(denoiseCompatible(s,h,bad));bad=p;++bad.signalRevision;CHECK_FALSE(denoiseCompatible(s,h,bad));bad=p;bad.flags|=DENOISE_RESET;CHECK_FALSE(denoiseCompatible(s,h,bad));
+    auto bad=p;++bad.viewID;CHECK_FALSE(denoiseCompatible(s,h,bad));bad=p;bad.flags|=DENOISE_RESET;CHECK_FALSE(denoiseCompatible(s,h,bad));
     auto moved=s;++moved.instanceGeneration;CHECK_FALSE(denoiseCompatible(moved,h,p));moved=s;++moved.materialRevision;CHECK_FALSE(denoiseCompatible(moved,h,p));
     moved=s;moved.depth+=1;CHECK_FALSE(denoiseCompatible(moved,h,p));moved=s;moved.geometricNormal[2]=-1;CHECK_FALSE(denoiseCompatible(moved,h,p));
-    moved=s;moved.position[2]=.5f;CHECK_FALSE(denoiseCompatible(moved,h,p));
+    moved=s;moved.position[2]=-3.5f;CHECK_FALSE(denoiseCompatible(moved,h,p));
     h.color[0]=std::numeric_limits<float>::quiet_NaN();CHECK_FALSE(denoiseCompatible(s,h,p));
 }
 TEST_CASE("F13 denoise moments raw signal remains unchanged and reset recovers immediately"){
     DenoiseSettings settings;settings.clampHistory=false;settings.temporalAlpha=.01f;settings.momentsAlpha=.01f;
-    const auto p=denoiseParameters(settings,4,4,DENOISE_SIGNAL_GI,0,1,1,false);const auto s=receiver();
+    const auto p=parameters(settings,4,4,DENOISE_SIGNAL_GI,0,false);const auto s=receiver();
     const glm::vec3 first(2),second(4);const auto a=denoiseTemporal(s,first,{},p,{},{}),b=denoiseTemporal(s,second,a,p,{},{});
     CHECK(b.length==2);CHECK(b.color[0]==doctest::Approx(3));CHECK(b.firstMoment==doctest::Approx(3));CHECK(b.secondMoment==doctest::Approx(10));CHECK(b.variance==doctest::Approx(1));
     CHECK(first==glm::vec3(2));CHECK(second==glm::vec3(4));auto cut=p;cut.flags|=DENOISE_RESET;
@@ -32,12 +36,12 @@ TEST_CASE("F13 denoise moments raw signal remains unchanged and reset recovers i
 }
 TEST_CASE("F13 camera motion compares historical world receivers in the current view") {
     auto before=receiver();before.position[2]=-4;before.depth=4;
-    auto p=denoiseParameters({},4,4,DENOISE_SIGNAL_GI,0,1,1,false);
+    auto p=parameters({},4,4,DENOISE_SIGNAL_GI,0,false);
     const auto history=denoiseTemporal(before,glm::vec3(2),{},p,{},{});
     REQUIRE(history.valid);
     auto now=before;now.depth=5; // Camera translated back one metre.
-    CHECK_FALSE(denoiseCompatible(now,history,p)); // Old comparison mixed cameras.
-    p.flags|=DENOISE_CURRENT_VIEW_DEPTH;p.currentViewDepthRow[2]=1;p.currentViewDepthRow[3]=-1;
+    CHECK_FALSE(denoiseCompatible(now,history,p)); // the row of the camera that drew the history
+    p.currentViewDepthRow[3]=-1;
     CHECK(denoiseCompatible(now,history,p));
     const auto accumulated=denoiseTemporal(now,glm::vec3(4),history,p,{},{});
     CHECK(accumulated.length==2);CHECK(accumulated.color[0]==doctest::Approx(3));
@@ -56,7 +60,7 @@ TEST_CASE("F13 camera motion compares historical world receivers in the current 
     }
 }
 TEST_CASE("F13 specular denoise rejects hit path distance and secondary reincarnation"){
-    const auto p=denoiseParameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);const auto s=receiver();const auto source=spec();
+    const auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);const auto s=receiver();const auto source=spec();
     const auto h=denoiseTemporal(s,glm::vec3(1),{},p,{}, {},source);REQUIRE(denoiseCompatible(s,h,p,source));
     auto changed=source;changed.path=REFLECTION_PATH_ENVIRONMENT;changed.hitDistance=0;changed.secondarySlot=~0u;CHECK_FALSE(denoiseCompatible(s,h,p,changed));
     changed=source;changed.hitDistance=20;CHECK_FALSE(denoiseCompatible(s,h,p,changed));changed=source;++changed.secondaryGeneration;CHECK_FALSE(denoiseCompatible(s,h,p,changed));
@@ -64,7 +68,7 @@ TEST_CASE("F13 specular denoise rejects hit path distance and secondary reincarn
     auto normal=s;normal.shadingNormal[2]=-1;CHECK_FALSE(denoiseCompatible(normal,h,p,source));
 }
 TEST_CASE("F13 denoise clamp touches only history and AO remains bounded"){
-    DenoiseSettings settings;settings.clampHistory=true;const auto p=denoiseParameters(settings,4,4,DENOISE_SIGNAL_AO,0,1,1,false);const auto s=receiver();
+    DenoiseSettings settings;settings.clampHistory=true;const auto p=parameters(settings,4,4,DENOISE_SIGNAL_AO,0,false);const auto s=receiver();
     auto old=denoiseTemporal(s,glm::vec3(1),{},p,{},{});const glm::vec3 raw(.1f);
     const auto clipped=denoiseTemporal(s,raw,old,p,glm::vec3(.08f),glm::vec3(.12f));CHECK(clipped.color[0]<=.12f);CHECK(raw==glm::vec3(.1f));
     CHECK(denoiseTemporal(s,glm::vec3(7),{},p,{},{}).color[0]==1);
@@ -75,7 +79,7 @@ TEST_CASE("F13 baseline temporal accumulation preserves independent Bernoulli en
     DenoiseSettings settings;REQUIRE_FALSE(settings.clampHistory);
     const auto s=receiver();const auto metadata=spec();
     for(u32 signal:{DENOISE_SIGNAL_DI,DENOISE_SIGNAL_GI,DENOISE_SIGNAL_SPECULAR,DENOISE_SIGNAL_AO}) {
-        const auto p=denoiseParameters(settings,4,4,signal,0,1,1,false);
+        const auto p=parameters(settings,4,4,signal,0,false);
         REQUIRE((p.flags&DENOISE_CLAMP_HISTORY)==0);
         for(const float visibility:{0.1f,0.5f,0.9f}) {
             auto history=denoiseTemporal(s,glm::vec3(visibility),{},p,{},{},metadata);
@@ -89,7 +93,7 @@ TEST_CASE("F13 baseline temporal accumulation preserves independent Bernoulli en
                 for(u32 k=0;k<9;++k)probability*=bits&(1u<<k)?visibility:1-visibility;
                 const glm::vec3 low(bits==511?1.0f:0.0f),high(bits==0?0.0f:1.0f),raw(float(bits&1u));
                 const auto next=denoiseTemporal(s,raw,history,p,low,high,metadata);
-                CHECK(next.valid);CHECK(next.length==settings.maxHistory);
+                CHECK(next.valid);CHECK(next.length==13); // accepted; ceil(1 / temporalAlpha)
                 mean+=probability*next.color[0];mass+=probability;
                 auto experimental=p;experimental.flags|=DENOISE_CLAMP_HISTORY;
                 biasedMean+=probability*denoiseTemporal(s,raw,history,experimental,low,high,metadata).color[0];
@@ -103,7 +107,7 @@ TEST_CASE("F13 baseline temporal accumulation preserves independent Bernoulli en
     }
 }
 TEST_CASE("F13 atrous edge weights preserve identity on constant signals and stop normal edges"){
-    const auto p=denoiseParameters({},4,4,DENOISE_SIGNAL_DI,0,1,1,false);auto a=receiver(),b=a;
+    const auto p=parameters({},4,4,DENOISE_SIGNAL_DI,0,false);auto a=receiver(),b=a;
     CHECK(denoiseSpatialWeight(a,b,2,2,1,p)==doctest::Approx(1));b.geometricNormal[2]=-1;CHECK(denoiseSpatialWeight(a,b,2,2,1,p)==0);
     b=a;b.depth=30;CHECK(denoiseSpatialWeight(a,b,2,2,1,p)<.001f);
     CHECK(denoiseSpatialWeight(a,a,2,200,1,p)<.001f);
@@ -122,7 +126,7 @@ double atrousEnergyRatio(double p,double k,double inputSigmaScale,float phi,bool
     const double hi=1+k,lo=(1-p*hi)/(1-p);double sum=0,sq=0;for(auto& v:img){v=float(uniform()<p?hi:lo);sum+=v;sq+=double(v)*v;}
     const double mean=sum/img.size(),variance=sq/img.size()-mean*mean;
     for(auto& v:img)v=float(mean+(v-mean)*inputSigmaScale); // temporal accumulation lowers the noise the spatial filter sees, not the variance estimate
-    DenoiseSettings settings;settings.luminancePhi=phi;auto params=denoiseParameters(settings,N,N,DENOISE_SIGNAL_DI,0,1,1,false);const auto s=receiver();
+    DenoiseSettings settings;settings.luminancePhi=phi;auto params=parameters(settings,N,N,DENOISE_SIGNAL_DI,0,false);const auto s=receiver();
     const double before=std::accumulate(img.begin(),img.end(),0.0);const float taps[5]={1,4,6,4,1};
     for(int iteration=0;iteration<3;++iteration){
         params.atrousStep=1u<<iteration;const int step=1<<iteration;std::vector<float> out(img.size());
@@ -153,7 +157,7 @@ TEST_CASE("F15 variance-guided atrous filter loses energy on heavy-tailed noise,
 }
 
 TEST_CASE("F13.6 specular atrous weight is bounded by the reflection lobe"){
-    const auto p=denoiseParameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);auto a=receiver();
+    const auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);auto a=receiver();
     a.shadingNormal[0]=0;a.shadingNormal[1]=0;a.shadingNormal[2]=1;a.viewDirection[0]=0;a.viewDirection[1]=0;a.viewDirection[2]=1;
     auto b=a;const float angle=.003f;b.viewDirection[0]=std::sin(angle);b.viewDirection[2]=std::cos(angle); // next pixel on a flat mirror
     CHECK(denoiseSpatialWeight(a,a,2,2,1,p)==doctest::Approx(1));
@@ -164,17 +168,37 @@ TEST_CASE("F13.6 specular atrous weight is bounded by the reflection lobe"){
     a.roughness=b.roughness=.8f;  // wide lobe: unchanged filtering
     CHECK(denoiseSpatialWeight(a,b,2,2,1,p)>.99f);
     // DI keeps the normal guide: the view direction does not matter there.
-    const auto d=denoiseParameters({},4,4,DENOISE_SIGNAL_DI,0,1,1,false);a.roughness=b.roughness=.04f;
+    const auto d=parameters({},4,4,DENOISE_SIGNAL_DI,0,false);a.roughness=b.roughness=.04f;
     CHECK(denoiseSpatialWeight(a,b,2,2,1,d)==doctest::Approx(denoiseSpatialWeight(a,a,2,2,1,d)));
 }
 
+TEST_CASE("rf.84.weights-match-the-frozen-formula"){
+    // The formula is typed here on purpose: it is the independent reference of the shared weight functions.
+    for(const u32 signal:{DENOISE_SIGNAL_DI,DENOISE_SIGNAL_SPECULAR})for(const u32 step:{1u,4u}){
+        auto p=parameters({},4,4,signal,0,false);p.atrousStep=step;
+        for(const float angle:{0.f,.003f,.05f,.15f})for(const float depthB:{3.f,3.03f,2.9f})for(const float luminanceB:{2.f,2.5f})
+        for(const float variance:{0.f,.5f})for(const float roughA:{.04f,.2f,.8f})for(const float roughB:{.04f,.25f,.8f}){
+            auto a=receiver();a.viewDirection[2]=1;a.roughness=roughA;auto b=a;b.roughness=roughB;b.depth=depthB;
+            b.geometricNormal[0]=b.viewDirection[0]=std::sin(angle);b.geometricNormal[2]=b.viewDirection[2]=std::cos(angle);
+            const float cosine=std::cos(angle);
+            const float normal=std::pow(cosine,p.normalPhi);
+            const float depth=std::exp(-std::abs(3.f-depthB)/std::max(1e-6f,p.depthThreshold*std::max(3.f,depthB)*float(step)));
+            const float luminance=std::exp(-std::abs(2.f-luminanceB)/(p.luminancePhi*std::sqrt(std::max(variance,p.varianceFloor))+1e-6f));
+            const float alpha=std::max(roughA*roughA,.002f);
+            const float roughness=signal!=DENOISE_SIGNAL_SPECULAR?1.f:
+                std::exp(-std::abs(roughA-roughB)/std::max(p.roughnessThreshold,1e-6f))*std::exp(-(1-cosine)/(alpha*alpha));
+            CHECK(denoiseSpatialWeight(a,b,2,luminanceB,variance,p)==doctest::Approx(normal*depth*luminance*roughness).epsilon(1e-4));
+        }
+    }
+}
+
 TEST_CASE("F13.6 soft change keeps history only inside the current neighbourhood"){
-    DenoiseSettings settings;auto p=denoiseParameters(settings,4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);const auto s=receiver();const auto sp=spec();
+    DenoiseSettings settings;auto p=parameters(settings,4,4,DENOISE_SIGNAL_SPECULAR,0,false);const auto s=receiver();const auto sp=spec();
     auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},sp);REQUIRE(h.valid);for(int i=0;i<8;++i)h=denoiseTemporal(s,glm::vec3(1),h,p,{},{},sp);
     const u32 length=h.length;REQUIRE(length>1);
     p.flags|=DENOISE_SOFT_CHANGE;
     auto kept=denoiseTemporal(s,glm::vec3(1.01f),h,p,{},{},sp,-1,glm::vec3(1.01f),glm::vec3(.05f));
-    CHECK(kept.length==length+1);CHECK(kept.color[0]==doctest::Approx(1+.01f*2*settings.temporalAlpha).epsilon(1e-4));
+    CHECK(kept.length==7);CHECK(kept.color[0]==doctest::Approx(1+.01f*2*settings.temporalAlpha).epsilon(1e-4));
     auto dropped=denoiseTemporal(s,glm::vec3(3),h,p,{},{},sp,-1,glm::vec3(3),glm::vec3(.05f));
     CHECK(dropped.length==1);CHECK(dropped.color[0]==doctest::Approx(3));
     p.flags&=~DENOISE_SOFT_CHANGE; // without the event a static history is never tested
@@ -183,7 +207,7 @@ TEST_CASE("F13.6 soft change keeps history only inside the current neighbourhood
 
 TEST_CASE("Stochastic reflection outcomes preserve the mean and reduce independent sample variance") {
     DenoiseSettings settings;settings.temporalAlpha=settings.momentsAlpha=.01f;
-    const auto p=denoiseParameters(settings,1,1,DENOISE_SIGNAL_SPECULAR,0,1,1,false);
+    const auto p=parameters(settings,1,1,DENOISE_SIGNAL_SPECULAR,0,false);
     const auto s=receiver();double mean=0,second=0;
     // Exact enumeration: four IID fair outcomes, radiance0 or4. The true
     // mean is2, raw variance4; the four-sample average has variance1.
@@ -200,8 +224,7 @@ TEST_CASE("Stochastic reflection outcomes preserve the mean and reduce independe
     const auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},m);
     auto changed=m;changed.flags=SPECULAR_SAMPLE_VALID;CHECK_FALSE(denoiseCompatible(s,h,p,changed));
     changed=m;changed.flags|=SPECULAR_SAMPLE_ERROR;CHECK_FALSE(denoiseCompatible(s,h,p,changed));
-    auto stale=p;++stale.signalRevision;CHECK_FALSE(denoiseCompatible(s,h,stale,m));
-    stale=p;stale.flags|=DENOISE_RESET;CHECK_FALSE(denoiseCompatible(s,h,stale,m));
+    auto stale=p;stale.flags|=DENOISE_RESET;CHECK_FALSE(denoiseCompatible(s,h,stale,m));
     auto wrong=h;wrong.flags|=1u;CHECK_FALSE(denoiseCompatible(s,wrong,p,m));
 }
 TEST_CASE("F13 compact denoise history round-trips every field a later frame reads"){
@@ -217,13 +240,13 @@ TEST_CASE("F13 compact denoise history round-trips every field a later frame rea
     CHECK(denoiseHistoryBytes(100,false)==64+100*64);CHECK(denoiseHistoryBytes(100,true)==64+100*80);CHECK(denoiseHistoryBytes(100,true,true)==64+100*96);CHECK(denoiseHistoryBytes(100,false,true)==64+100*64);CHECK(denoiseHistoryEndpointOffset(100)==64+100*80);CHECK(denoiseHistorySpecularOffset(100)==64+100*64);
     DenoiseSettings settings;const auto s=receiver();
     for(const u32 variant:{0u,1u,2u,3u,4u}){const u32 signal=variant==4?DENOISE_SIGNAL_SPECULAR:variant;
-        const auto p=denoiseParameters(settings,4,4,signal,2,7,9,false);auto m=spec();if(variant==4)m.flags|=SPECULAR_SAMPLE_STOCHASTIC;
+        const auto p=parameters(settings,4,4,signal,2,false);auto m=spec();if(variant==4)m.flags|=SPECULAR_SAMPLE_STOCHASTIC;
         DenoiseHistory h{};for(u32 i=0;i<5;++i)h=denoiseTemporal(s,glm::vec3(.25f*float(i+1)),h,p,{},{},m);REQUIRE(h.valid);REQUIRE(h.length==5);
         const bool specular=signal==DENOISE_SIGNAL_SPECULAR;
         const auto back=denoiseUnpack(denoisePackHeader(h),denoisePackRecord(h),specular?denoisePackSpecular(h):GPUDenoiseSpecularHistory{});
         for(u32 i=0;i<3;++i){CHECK(back.color[i]==h.color[i]);CHECK(back.normal[i]==h.normal[i]);CHECK(back.position[i]==h.position[i]);}
         CHECK(back.firstMoment==h.firstMoment);CHECK(back.secondMoment==h.secondMoment);CHECK(back.depth==h.depth);CHECK(back.length==h.length);
-        CHECK(back.signal==h.signal);CHECK(back.viewID==h.viewID);CHECK(back.historyEpoch==h.historyEpoch);CHECK(back.signalRevision==h.signalRevision);
+        CHECK(back.viewID==h.viewID);
         CHECK(back.slot==h.slot);CHECK(back.instanceGeneration==h.instanceGeneration);CHECK(back.materialRevision==h.materialRevision);
         CHECK(back.valid==h.valid);CHECK(back.flags==h.flags);CHECK(back.variance==0);CHECK(h.variance>=settings.varianceFloor);
         if(specular){CHECK(back.roughness==h.roughness);CHECK(back.hitDistance==h.hitDistance);CHECK(back.path==h.path);
@@ -241,7 +264,7 @@ TEST_CASE("F13.6 stationary specular history is a running mean up to its cap"){
     // DENOISE_STATIONARY (content and camera unchanged): alpha = 1/length, so a
     // static noisy signal converges like a plain average instead of an EMA
     // with the temporalAlpha floor; any other frame keeps the floor.
-    DenoiseSettings settings;auto p=denoiseParameters(settings,1,1,DENOISE_SIGNAL_SPECULAR,0,1,1,false);p.maxHistory=128;
+    DenoiseSettings settings;auto p=parameters(settings,1,1,DENOISE_SIGNAL_SPECULAR,0,false);p.maxHistory=128;
     auto still=p;still.flags|=DENOISE_STATIONARY;const auto s=receiver();auto m=spec();m.flags|=SPECULAR_SAMPLE_STOCHASTIC;
     DenoiseHistory a{},b{};double sum=0;
     for(u32 i=0;i<100;++i){const float value=float(i%7);sum+=value;a=denoiseTemporal(s,glm::vec3(value),a,still,{},{},m);b=denoiseTemporal(s,glm::vec3(value),b,p,{},{},m);}
@@ -255,7 +278,7 @@ TEST_CASE("F13.6 stationary specular history is a running mean up to its cap"){
 TEST_CASE("F13.6 stationary specular history weights frames by their sample count"){
     // A boosted record (SPECULAR_SAMPLE_COUNT) of four samples weighs four times
     // a single-sample frame, so the mean equals the per-sample mean.
-    DenoiseSettings settings;auto p=denoiseParameters(settings,1,1,DENOISE_SIGNAL_SPECULAR,0,1,1,false);p.maxHistory=128;p.flags|=DENOISE_STATIONARY;
+    DenoiseSettings settings;auto p=parameters(settings,1,1,DENOISE_SIGNAL_SPECULAR,0,false);p.maxHistory=128;p.flags|=DENOISE_STATIONARY;
     const auto s=receiver();auto one=spec();one.flags|=SPECULAR_SAMPLE_STOCHASTIC;auto four=one;four.flags|=4u<<SPECULAR_SAMPLE_COUNT_SHIFT;
     auto h=denoiseTemporal(s,glm::vec3(2),{},p,{},{},four);CHECK(h.length==4);
     h=denoiseTemporal(s,glm::vec3(7),h,p,{},{},one);CHECK(h.length==5);CHECK(h.color[0]==doctest::Approx((4*2+7)/5.0));
@@ -265,12 +288,40 @@ TEST_CASE("F13.6 stationary specular history weights frames by their sample coun
 TEST_CASE("F13.6 a specular history cap below the sample count keeps the weight a blend"){
     // --specular-max-history 2 with a four-sample boosted record: the length is
     // capped and the current frame replaces the history (alpha 1), never extrapolates.
-    DenoiseSettings settings;auto p=denoiseParameters(settings,1,1,DENOISE_SIGNAL_SPECULAR,0,1,1,false);p.maxHistory=2;p.flags|=DENOISE_STATIONARY;
+    DenoiseSettings settings;auto p=parameters(settings,1,1,DENOISE_SIGNAL_SPECULAR,0,false);p.maxHistory=2;p.flags|=DENOISE_STATIONARY;
     const auto s=receiver();auto one=spec();one.flags|=SPECULAR_SAMPLE_STOCHASTIC;auto four=one;four.flags|=4u<<SPECULAR_SAMPLE_COUNT_SHIFT;
     auto h=denoiseTemporal(s,glm::vec3(2),{},p,{},{},one);h=denoiseTemporal(s,glm::vec3(4),h,p,{},{},one);CHECK(h.length==2);CHECK(h.color[0]==doctest::Approx(3));
     h=denoiseTemporal(s,glm::vec3(7),h,p,{},{},four);REQUIRE(h.valid);CHECK(h.length==2);CHECK(h.color[0]==doctest::Approx(7));
     // A single-sample frame under the cap blends normally.
     h=denoiseTemporal(s,glm::vec3(1),h,p,{},{},one);CHECK(h.length==2);CHECK(h.color[0]==doctest::Approx(4));
+}
+
+namespace {
+// A one-pixel specular history with the engine's default cap (--specular-max-history).
+struct SpecularPixel {
+    GPUDenoiseParams moving=parameters({},1,1,DENOISE_SIGNAL_SPECULAR,0,false);
+    DenoiseHistory history{};
+    SpecularPixel(){moving.maxHistory=128;}
+    void frame(float radiance,u32 flags=0){
+        auto p=moving;p.flags|=flags;
+        // The neighbourhood is wide enough for every soft change to keep the history.
+        history=denoiseTemporal(receiver(),glm::vec3(radiance),history,p,{},{},spec(),-1,glm::vec3(radiance),glm::vec3(1));
+    }
+};
+}
+TEST_CASE("rf.25.stop-after-motion-restarts-the-mean"){
+    SpecularPixel pixel;for(u32 i=0;i<200;++i)pixel.frame(1);
+    CHECK(pixel.history.length==13); // ceil(1 / temporalAlpha)
+    pixel.frame(2,DENOISE_STATIONARY);
+    CHECK(pixel.history.length==14);CHECK(pixel.history.color[0]==doctest::Approx(1+1/14.0));
+}
+TEST_CASE("rf.25.radiance-step-is-forgotten"){
+    SpecularPixel pixel;for(u32 i=0;i<200;++i)pixel.frame(1,DENOISE_STATIONARY);
+    REQUIRE(pixel.history.length==128);
+    pixel.frame(2,DENOISE_SOFT_CHANGE);
+    CHECK(pixel.history.length==7); // ceil(1 / (2 temporalAlpha))
+    for(u32 i=0;i<64;++i)pixel.frame(2,DENOISE_STATIONARY);
+    CHECK(2-pixel.history.color[0]<.1f); // share of the old radiance left
 }
 
 // F15.1 (ticket 08): the lobe contract of the specular denoiser. The base rule (null lobe pointers) is untouched.
@@ -290,7 +341,7 @@ TEST_CASE("F15.1 specular lobe flags: key packing keeps the sample bits intact")
         CHECK(denoiseStatePath(state)==REFLECTION_PATH_ENVIRONMENT);CHECK(denoiseStateValid(state)==1);}
 }
 TEST_CASE("F15.1 history is rejected across sampled lobe ids and axes, accepted for the same key"){
-    const auto p=denoiseParameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);const auto s=receiver();DenoiseLobeGuide guide;guide.ior=1.5f;guide.clearcoatRoughness=.2f;
+    const auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);const auto s=receiver();DenoiseLobeGuide guide;guide.ior=1.5f;guide.clearcoatRoughness=.2f;
     const u32 keys[]={0u,kCoat,kRefract,specularSampleLobeFlags(SPECULAR_LOBE_BASE,true),specularSampleLobeFlags(SPECULAR_LOBE_CLEARCOAT,true)};
     for(const u32 flags:keys){
         const auto sample=lobeSpec(flags);const auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},sample,-1,glm::vec3(0),glm::vec3(-1),&guide);REQUIRE(h.valid);
@@ -309,13 +360,13 @@ TEST_CASE("F15.1 history is rejected across sampled lobe ids and axes, accepted 
     // the base rule (no lobe pointer) ignores the key: byte-identical behaviour for scenes without features
     const auto base=denoiseTemporal(s,glm::vec3(1),{},p,{},{},lobeSpec(kCoat));CHECK(base.lobe==0);CHECK(denoiseCompatible(s,base,p,lobeSpec(0)));CHECK(denoiseCompatible(s,base,p,lobeSpec(kRefract)));
     // other signals never carry a lobe
-    const auto di=denoiseParameters({},4,4,DENOISE_SIGNAL_DI,0,1,1,false);const auto hd=denoiseTemporal(s,glm::vec3(1),{},di,{},{},lobeSpec(kCoat),-1,glm::vec3(0),glm::vec3(-1),&guide);
+    const auto di=parameters({},4,4,DENOISE_SIGNAL_DI,0,false);const auto hd=denoiseTemporal(s,glm::vec3(1),{},di,{},{},lobeSpec(kCoat),-1,glm::vec3(0),glm::vec3(-1),&guide);
     CHECK(hd.lobe==0);CHECK(denoiseCompatible(s,hd,di,lobeSpec(kRefract),&guide));
 }
 TEST_CASE("F15.1 neighbours are rejected across sampled lobe ids and axes"){
-    const auto p=denoiseParameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);auto a=receiver();a.roughness=.8f;a.viewDirection[2]=1;auto b=a;
+    const auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);auto a=receiver();a.roughness=.8f;a.viewDirection[2]=1;auto b=a;
     DenoiseLobeGuide guide;guide.ior=1.5f;guide.clearcoatRoughness=.8f;
-    DenoiseLobePixel base,coat,refract,baseRefract;coat.sampleFlags=kCoat;refract.sampleFlags=kRefract;baseRefract.sampleFlags=specularSampleLobeFlags(SPECULAR_LOBE_BASE,true);
+    DenoiseLobePixel base,coat,refract,baseRefract;coat.sample.flags=kCoat;refract.sample.flags=kRefract;baseRefract.sample.flags=specularSampleLobeFlags(SPECULAR_LOBE_BASE,true);
     for(auto* l:{&base,&coat,&refract,&baseRefract})l->guide=guide;
     CHECK(denoiseSpatialWeight(a,b,2,2,1,p,&base,&base)>.99f);CHECK(denoiseSpatialWeight(a,b,2,2,1,p,&coat,&coat)>.99f);CHECK(denoiseSpatialWeight(a,b,2,2,1,p,&refract,&refract)>.99f);
     CHECK(denoiseSpatialWeight(a,b,2,2,1,p,&base,&coat)==0);CHECK(denoiseSpatialWeight(a,b,2,2,1,p,&coat,&base)==0);CHECK(denoiseSpatialWeight(a,b,2,2,1,p,&base,&refract)==0);
@@ -324,7 +375,34 @@ TEST_CASE("F15.1 neighbours are rejected across sampled lobe ids and axes"){
     // null lobe pointers: the base rule, identical numbers
     CHECK(denoiseSpatialWeight(a,b,2,2,1,p)==doctest::Approx(denoiseSpatialWeight(a,b,2,2,1,p,&base,&base)));
     // DI never uses lobes
-    const auto d=denoiseParameters({},4,4,DENOISE_SIGNAL_DI,0,1,1,false);CHECK(denoiseSpatialWeight(a,b,2,2,1,d,&base,&coat)>.99f);
+    const auto d=parameters({},4,4,DENOISE_SIGNAL_DI,0,false);CHECK(denoiseSpatialWeight(a,b,2,2,1,d,&base,&coat)>.99f);
+}
+TEST_CASE("specular samples mix only with the same kind of sample, lobe and endpoint"){
+    // The rule is typed here on purpose, bit by bit, over every kind of pair.
+    const u32 other=SPECULAR_SAMPLE_PREFILTERED|SPECULAR_SAMPLE_MIXED|SPECULAR_SAMPLE_ENDPOINT|(5u<<SPECULAR_SAMPLE_COUNT_SHIFT)|specularSampleLobeFlags(3,true); // never compared
+    for(const bool endpoints:{false,true})for(u32 kinds=0;kinds<16;++kinds)for(u32 keyA=0;keyA<8;++keyA)for(u32 keyB=0;keyB<8;++keyB)for(u32 difference=0;difference<4;++difference){
+        GPUDenoiseParams p{};p.flags=endpoints?DENOISE_DIAGNOSTIC_ENDPOINTS:0u;
+        const bool errorA=kinds&1,errorB=kinds&2,stochasticA=kinds&4,stochasticB=kinds&8;
+        auto a=spec(),b=spec();b.path+=difference==1;b.secondarySlot+=difference==2;b.secondaryGeneration+=difference==3;
+        a.flags=(errorA?SPECULAR_SAMPLE_ERROR:0u)|(stochasticA?SPECULAR_SAMPLE_STOCHASTIC:0u);
+        b.flags=(errorB?SPECULAR_SAMPLE_ERROR:0u)|(stochasticB?SPECULAR_SAMPLE_STOCHASTIC:0u)|other;
+        const bool expected=!errorA&&!errorB&&stochasticA==stochasticB&&keyA==keyB&&(difference==0||(stochasticA&&!endpoints));
+        const u32 flagsA=denoiseFilterFlags(a.flags,keyA),flagsB=denoiseFilterFlags(b.flags,keyB);
+        REQUIRE(denoisePairAccepted(p,flagsA,flagsB,a,b)==expected);REQUIRE(denoisePairAccepted(p,flagsB,flagsA,b,a)==expected);
+    }
+}
+TEST_CASE("every specular a-trous kernel takes the one pair rule and the centre's lobe bound"){
+    const auto shader=test::source::compactCode("shaders/denoise.metal");
+    CHECK(test::source::countOf(shader,"denoiseFilterFlags(flags,l.key)")==1);
+    CHECK(test::source::countOf(shader,"phosphor::denoisePairAccepted(p,a.lobe.y,b.lobe.y,specular[i],specular[j])")==1);
+    for(const char* stencil:{"DN_KERNEL(denoise_atrous)(","DN_FN(denoiseAtrousTile)(","denoise_atrous_norm(","denoise_atrous_energy("}){CAPTURE(std::string(stencil));
+        const size_t open=shader.find('{',shader.find(stencil));REQUIRE(open!=std::string::npos);
+        const auto body=shader.substr(open,test::source::matching(shader,open)-open);
+        CHECK(test::source::countOf(body,"if(!denoiseTapAccepted(p,specular,tid,uint(q.y)*p.width+uint(q.x),center,tap,color))continue;")==1);
+        const bool symmetric=std::string(stencil).find("DN_")!=0;
+        CHECK(test::source::countOf(body,"denoiseTapWeight(p,center,tap,as_type<float>(center.lobe.x),lum,diLuminance(color),variance)")==(symmetric?0:1));
+        CHECK(test::source::countOf(body,"denoiseWeightSym(p,center,tap,lum,diLuminance(color),variance,moments.read(uint2(q)).z)")==(symmetric?1:0));
+    }
 }
 TEST_CASE("F15.1 the edge-stopping roughness follows the sampled lobe"){
     DenoiseLobeGuide guide;guide.ior=1.5f;guide.clearcoatRoughness=.04f;
@@ -337,9 +415,9 @@ TEST_CASE("F15.1 the edge-stopping roughness follows the sampled lobe"){
     CHECK(denoiseLobeRoughness(.6f,3,guide)==doctest::Approx(.6f));
     // the weight bound of a pair of reflection axes uses the centre pixel's LOBE roughness: a smooth coat lobe on a rough base
     // keeps neighbours with a slightly different reflection axis apart, the rough base lobe lets them through.
-    const auto p=denoiseParameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);auto a=receiver();a.roughness=.8f;a.viewDirection[2]=1;auto b=a;
+    const auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);auto a=receiver();a.roughness=.8f;a.viewDirection[2]=1;auto b=a;
     const float angle=.003f;b.viewDirection[0]=std::sin(angle);b.viewDirection[2]=std::cos(angle);
-    DenoiseLobeGuide g;g.ior=1.5f;g.clearcoatRoughness=.04f;DenoiseLobePixel base,coat;coat.sampleFlags=kCoat;base.guide=coat.guide=g;
+    DenoiseLobeGuide g;g.ior=1.5f;g.clearcoatRoughness=.04f;DenoiseLobePixel base,coat;coat.sample.flags=kCoat;base.guide=coat.guide=g;
     CHECK(denoiseSpatialWeight(a,b,2,2,1,p,&base,&base)>.99f);
     CHECK(denoiseSpatialWeight(a,b,2,2,1,p,&coat,&coat)<.4f);
     // the history stores the lobe roughness and compares the current lobe roughness against it
@@ -358,7 +436,7 @@ TEST_CASE("F15.1 ticket 09: a significant coat takes the sharper of the coat and
 TEST_CASE("F15.1 ticket 09: the stable key keeps the history of a mixed-sample pixel"){
     // The transport picks the coat or the base lobe per sample, but the key it records is a pure function of the pixel: the
     // history of the pixel is accepted frame after frame (no reset), where a per-sample key would reject about half of the frames.
-    const auto p=denoiseParameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);auto s=receiver();s.roughness=.8f;
+    const auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);auto s=receiver();s.roughness=.8f;
     DenoiseLobeGuide g;g.ior=1.5f;g.clearcoatRoughness=.05f;
     DenoiseHistory h{};u32 length=0;
     for(int frame=0;frame<8;++frame){h=denoiseTemporal(s,glm::vec3(1),h,p,{},{},lobeSpec(kCoat),-1,glm::vec3(0),glm::vec3(-1),&g);length=h.length;}
@@ -394,7 +472,7 @@ TEST_CASE("F15.1 the refract axis follows the refracted direction, not the refle
     // The clip control "reflect axis used for a refract-axis lobe" is a filter with the wrong axis: for the same pair of pixels the two
     // axes give different weights, so the wrong axis changes the filter (ticket 13 runs the clip control once refraction exists).
     auto a=s;a.roughness=.04f;auto b=a;const float d=.003f;b.viewDirection[0]=std::sin(angle+d);b.viewDirection[2]=std::cos(angle+d);
-    const auto p=denoiseParameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);DenoiseLobePixel viaRefract,viaReflect;viaRefract.sampleFlags=specularSampleLobeFlags(SPECULAR_LOBE_BASE,true);viaRefract.guide=viaReflect.guide=g;
+    const auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);DenoiseLobePixel viaRefract,viaReflect;viaRefract.sample.flags=specularSampleLobeFlags(SPECULAR_LOBE_BASE,true);viaRefract.guide=viaReflect.guide=g;
     const float wRefract=denoiseSpatialWeight(a,b,2,2,1,p,&viaRefract,&viaRefract),wReflect=denoiseSpatialWeight(a,b,2,2,1,p,&viaReflect,&viaReflect);
     CHECK(wRefract>wReflect*1.3f); // the refracted image moves slower per pixel than the reflected one
     CHECK(denoiseLobeAxis(a,4,g).x!=denoiseLobeAxis(a,0,g).x);
@@ -412,7 +490,7 @@ TEST_CASE("F15.1 ticket 11: an anisotropic pixel is filtered at the roughness of
     const float r=.3f,k=1.f,ab=r*r,at=ab+(1-ab)*k*k,eff=std::sqrt(std::sqrt(.5f*(at*at+ab*ab)));
     CHECK(eff>denoiseAnisotropicRoughness(r,k)*1.5f);
     // With the rule the lobe bound of a pair of reflection axes is the one of the sharp axis (a stretched-axis bound would let them through).
-    const auto p=denoiseParameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);auto a=receiver();a.roughness=.3f;a.viewDirection[2]=1;auto b=a;
+    const auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);auto a=receiver();a.roughness=.3f;a.viewDirection[2]=1;auto b=a;
     const float angle=.12f;b.viewDirection[0]=std::sin(angle);b.viewDirection[2]=std::cos(angle);
     DenoiseLobePixel base;base.guide=g;
     const float sharp=denoiseSpatialWeight(a,b,2,2,1,p,&base,&base);
@@ -422,7 +500,7 @@ TEST_CASE("F15.1 ticket 11: an anisotropic pixel is filtered at the roughness of
 TEST_CASE("F15.1 ticket 11 (round 3): an anisotropic highlight keeps the base lobe id, so its history and neighbours survive"){
     // The transport gives an anisotropic pixel without a coat lobe id 0 (shaders/reflection_lobe.h sets the id only in the coat block; the
     // anisotropic lobe is the BASE lobe with a different D V), whichever strength or rotation: the key of every frame is 0 and the history accumulates.
-    const auto p=denoiseParameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);const auto s=receiver();DenoiseLobeGuide guide;guide.ior=1.5f;
+    const auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);const auto s=receiver();DenoiseLobeGuide guide;guide.ior=1.5f;
     const u32 anisoKey=specularSampleLobeFlags(SPECULAR_LOBE_BASE,false);
     CHECK(specularSampleLobeKey(anisoKey)==0u);CHECK(denoiseStableLobeKey(specularSampleLobeKey(anisoKey),guide)==0u);
     auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},lobeSpec(anisoKey),-1,glm::vec3(0),glm::vec3(-1),&guide);REQUIRE(h.valid);CHECK(h.lobe==0u);
@@ -434,17 +512,17 @@ TEST_CASE("F15.1 ticket 11 (round 3): an anisotropic highlight keeps the base lo
         const auto hk=denoiseTemporal(rs,glm::vec3(1),{},p,{},{},lobeSpec(anisoKey),-1,glm::vec3(0),glm::vec3(-1),&guide);
         CHECK(hk.roughness==doctest::Approx(denoiseAnisotropicRoughness(.3f,k)).epsilon(1e-5));}
     // neighbours of two anisotropic highlights filter together
-    DenoiseLobePixel a,b;a.guide=b.guide=guide;a.sampleFlags=b.sampleFlags=anisoKey|SPECULAR_SAMPLE_VALID;
+    DenoiseLobePixel a,b;a.guide=b.guide=guide;a.sample.flags=b.sample.flags=anisoKey|SPECULAR_SAMPLE_VALID;
     auto sv=s;sv.viewDirection[2]=1;CHECK(denoiseSpatialWeight(sv,sv,.5f,.5f,.1f,p,&a,&b)>.99f);
     // negative controls: a transport that flipped the lobe id of the highlight (here to the clear coat, frame by frame) would reject the history
     // and the neighbours; the stable key does not mask it for a pixel without a transmission factor.
     const auto flipped=denoiseTemporal(s,glm::vec3(1),h,p,{},{},lobeSpec(kCoat),-1,glm::vec3(0),glm::vec3(-1),&guide);
     CHECK(flipped.length==1u);CHECK(flipped.lobe==specularSampleLobeKey(kCoat));
     CHECK_FALSE(denoiseCompatible(s,h,p,lobeSpec(kCoat),&guide));
-    DenoiseLobePixel c=b;c.sampleFlags=kCoat|SPECULAR_SAMPLE_VALID;CHECK(denoiseSpatialWeight(sv,sv,.5f,.5f,.1f,p,&a,&c)==0.f);
+    DenoiseLobePixel c=b;c.sample.flags=kCoat|SPECULAR_SAMPLE_VALID;CHECK(denoiseSpatialWeight(sv,sv,.5f,.5f,.1f,p,&a,&c)==0.f);
 }
 TEST_CASE("F15.1 (ticket 13) a transmissive pixel has one key whichever branch of the reflect/refract estimator was drawn"){
-    const auto p=denoiseParameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);const auto s=receiver();
+    const auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);const auto s=receiver();
     DenoiseLobeGuide glass;glass.ior=1.5f;glass.transmissionFactor=1.0f;
     const u32 reflectBranch=0u,refractBranch=kRefract;
     CHECK(denoiseStableLobeKey(specularSampleLobeKey(reflectBranch),glass)==(SPECULAR_LOBE_TRANSMISSION|4u));
@@ -456,7 +534,7 @@ TEST_CASE("F15.1 (ticket 13) a transmissive pixel has one key whichever branch o
     CHECK(fromReflect.lobe==fromRefract.lobe);CHECK(denoiseCompatible(s,fromReflect,p,lobeSpec(refractBranch),&glass));
     auto h=denoiseTemporal(s,glm::vec3(1),fromRefract,p,{},{},lobeSpec(reflectBranch),-1,glm::vec3(0),glm::vec3(-1),&glass);CHECK(h.length==2);
     // neighbours of different branches filter together (same axis and roughness: the refracted image)
-    DenoiseLobePixel a,b;a.guide=b.guide=glass;a.sampleFlags=reflectBranch|SPECULAR_SAMPLE_VALID;b.sampleFlags=refractBranch|SPECULAR_SAMPLE_VALID;
+    DenoiseLobePixel a,b;a.guide=b.guide=glass;a.sample.flags=reflectBranch|SPECULAR_SAMPLE_VALID;b.sample.flags=refractBranch|SPECULAR_SAMPLE_VALID;
     auto sv=s;sv.viewDirection[2]=1;CHECK(denoiseSpatialWeight(sv,sv,.5f,.5f,.1f,p,&a,&b)>.99f);
     // a pixel below the factor threshold, or without a guide factor, keeps the sampled key (the clearcoat and base rules are untouched)
     DenoiseLobeGuide faint=glass;faint.transmissionFactor=.25f;
@@ -478,7 +556,7 @@ TEST_CASE("F15.1 (ticket 13) the endpoint key rides in a normal float and the sa
     CHECK(GPUDenoiseEndpointHistory{}.endpointKey==DENOISE_ENDPOINT_NONE);
 }
 TEST_CASE("F15.1 (ticket 13) the history carries the endpoint of the sample it was accumulated from"){
-    DenoiseLobeGuide glass;glass.ior=1.5f;glass.transmissionFactor=1.0f;const auto p=denoiseParameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);const auto s=receiver();
+    DenoiseLobeGuide glass;glass.ior=1.5f;glass.transmissionFactor=1.0f;const auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);const auto s=receiver();
     const auto m=endpointSample(41u,.25f,-.5f,.125f);const auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass);REQUIRE(h.valid);
     const auto packed=denoisePackEndpoint(h);
     CHECK(packed.endpointKey==denoiseEndpointHistoryKey(41u));CHECK(packed.endpoint[0]==.25f);CHECK(packed.endpoint[1]==-.5f);CHECK(packed.endpoint[2]==.125f);
@@ -487,7 +565,7 @@ TEST_CASE("F15.1 (ticket 13) the history carries the endpoint of the sample it w
     auto plain=m;plain.flags&=~SPECULAR_SAMPLE_ENDPOINT;CHECK(denoiseTemporal(s,glm::vec3(1),{},p,{},{},plain,-1,glm::vec3(0),glm::vec3(-1),&glass).endpointKey==DENOISE_ENDPOINT_NONE);
     auto bad=m;bad.flags|=SPECULAR_SAMPLE_ERROR;CHECK(denoiseTemporal(s,glm::vec3(1),{},p,{},{},bad,-1,glm::vec3(0),glm::vec3(-1),&glass).endpointKey==DENOISE_ENDPOINT_NONE);
     // other signals never store one
-    const auto di=denoiseParameters({},4,4,DENOISE_SIGNAL_DI,0,1,1,false);CHECK(denoiseTemporal(s,glm::vec3(1),{},di,{},{},m).endpointKey==DENOISE_ENDPOINT_NONE);
+    const auto di=parameters({},4,4,DENOISE_SIGNAL_DI,0,false);CHECK(denoiseTemporal(s,glm::vec3(1),{},di,{},{},m).endpointKey==DENOISE_ENDPOINT_NONE);
 }
 TEST_CASE("F15.1 (ticket 13) the endpoint window search picks the nearest same-key endpoint inside the footprint rule"){
     const auto center=endpointSample(5u,1.0f,0.0f,0.0f);
@@ -507,10 +585,10 @@ TEST_CASE("F15.1 (ticket 13) the endpoint window search picks the nearest same-k
     CHECK(denoiseEndpointSelect(sky,0.2f,skyWindow,2)==1);
 }
 TEST_CASE("F15.1 (ticket 13) an endpoint-matched candidate skips the receiver geometry tests only"){
-    DenoiseLobeGuide glass;glass.ior=1.5f;glass.transmissionFactor=1.0f;const auto p=denoiseParameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);const auto s=receiver();
+    DenoiseLobeGuide glass;glass.ior=1.5f;glass.transmissionFactor=1.0f;const auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);const auto s=receiver();
     const auto m=endpointSample(41u,.25f,-.5f,.125f);const auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass);REQUIRE(h.valid);
     auto tilted=s;tilted.shadingNormal[0]=.8f;tilted.shadingNormal[2]=.6f;tilted.geometricNormal[0]=.8f;tilted.geometricNormal[2]=.6f; // another point of the sphere
-    auto farther=s;farther.depth=3.4f;farther.position[2]=.4f;
+    auto farther=s;farther.depth=3.4f;farther.position[2]=-3.4f;
     CHECK_FALSE(denoiseCompatible(tilted,h,p,m,&glass));CHECK(denoiseCompatible(tilted,h,p,m,&glass,false));
     CHECK_FALSE(denoiseCompatible(farther,h,p,m,&glass));CHECK(denoiseCompatible(farther,h,p,m,&glass,false));
     // identity, revision, lobe key and roughness are still compared
@@ -520,12 +598,30 @@ TEST_CASE("F15.1 (ticket 13) an endpoint-matched candidate skips the receiver ge
     DenoiseLobeGuide coat=glass;coat.transmissionFactor=0.0f;auto reflectBranch=m;reflectBranch.flags&=~SPECULAR_SAMPLE_LOBE_KEY_MASK;CHECK_FALSE(denoiseCompatible(s,h,p,reflectBranch,&coat,false)); // another lobe key
     auto reset=p;reset.flags|=DENOISE_RESET;CHECK_FALSE(denoiseCompatible(s,h,reset,m,&glass,false));
 }
-TEST_CASE("F15.1 (ticket 13) an endpoint-matched history blends at 1 / maxHistory once its length reaches the cap"){
-    DenoiseLobeGuide glass;glass.ior=1.5f;glass.transmissionFactor=1.0f;DenoiseSettings settings;const auto p=denoiseParameters(settings,4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);
-    const auto s=receiver();const auto m=endpointSample(41u,.25f,-.5f,.125f);
+TEST_CASE("rf.84.endpoint-match-skips-surface-tests"){
+    const auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);
+    for(const float roughness:{0.f,.2f}){CAPTURE(roughness);auto s=receiver();s.roughness=roughness;
+        const auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},spec());
+        auto tilted=s;tilted.shadingNormal[0]=.8f;tilted.shadingNormal[2]=.6f;
+        const auto next=[&](bool matched){return denoiseTemporal(tilted,glm::vec3(1),h,p,{},{},spec(),-1,glm::vec3(0),glm::vec3(-1),nullptr,matched).length;};
+        CHECK(next(false)==1);CHECK(next(true)==2);}
+}
+TEST_CASE("rf.84.only-a-smooth-endpoint-skips-the-soft-test"){
+    // The interface is smooth when max(roughness^2, 0.002) is at the floor of the GGX alpha: up to roughness 0.0448.
+    for(const auto& [roughness,smooth]:{std::pair{0.f,true},{.04f,true},{.0448f,true},{.0449f,false},{.2f,false}}){CAPTURE(roughness);
+        CHECK(denoiseExactEndpoint(roughness)==smooth);
+        auto p=parameters({},4,4,DENOISE_SIGNAL_SPECULAR,0,false);auto s=receiver();s.roughness=roughness;
+        const auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},spec());
+        p.flags|=DENOISE_SOFT_CHANGE;
+        const auto next=[&](float radiance,bool matched){return denoiseTemporal(s,glm::vec3(radiance),h,p,{},{},spec(),-1,glm::vec3(radiance),glm::vec3(.05f),nullptr,matched).length;};
+        CHECK(next(1,true)==2);CHECK(next(3,true)==(smooth?2:1));CHECK(next(3,false)==1);}
+}
+TEST_CASE("F15.1 (ticket 13) a smooth endpoint-matched history blends at 1 / maxHistory once its length reaches the cap"){
+    DenoiseLobeGuide glass;glass.ior=1.5f;glass.transmissionFactor=1.0f;DenoiseSettings settings;const auto p=parameters(settings,4,4,DENOISE_SIGNAL_SPECULAR,0,false);
+    auto s=receiver();s.roughness=0;const auto m=endpointSample(41u,.25f,-.5f,.125f);
     DenoiseHistory h{};for(u32 i=0;i<settings.maxHistory+4;++i)h=denoiseTemporal(s,glm::vec3(0),h,p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,true);
     REQUIRE(h.length==settings.maxHistory);
-    const auto surface=denoiseTemporal(s,glm::vec3(1),h,p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,false);
+    const auto surface=denoiseTemporal(s,glm::vec3(1),h,p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass);
     const auto matched=denoiseTemporal(s,glm::vec3(1),h,p,{},{},m,-1,glm::vec3(0),glm::vec3(-1),&glass,true);
     CHECK(surface.color[0]==doctest::Approx(settings.temporalAlpha));
     CHECK(matched.color[0]==doctest::Approx(1.0f/float(settings.maxHistory)));

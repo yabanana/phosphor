@@ -14,6 +14,7 @@ import stat
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -182,6 +183,9 @@ class Runs(unittest.TestCase):
         self.renderer.write_text(FAKE_RENDERER)
         self.renderer.chmod(self.renderer.stat().st_mode | stat.S_IXUSR)
         self.out = self.tmp / "out"
+        lock = mock.patch.dict(os.environ, F16_GPU_LOCK_FILE=str(self.tmp / "gpu.lock"), F16_GPU_LOCK_PS_FILE=os.devnull)
+        lock.start()
+        self.addCleanup(lock.stop)
 
     def canned(self, **overrides):
         drop = overrides.pop("drop", ())

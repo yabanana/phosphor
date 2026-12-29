@@ -17,14 +17,14 @@ kernel void volume_homogeneous_fog(constant GPUFogParams& p [[buffer(0)]],consta
     float3 source=float3(d.fixtureSource[0],d.fixtureSource[1],d.fixtureSource[2])*height;
     if(d.corruption==VOLUME_CORRUPT_UNITS)source*=1000;if(d.corruption==VOLUME_CORRUPT_LIGHT)source*=8;
     value.source[0]=source.x;value.source[1]=source.y;value.source[2]=source.z;
-    value.worldPosition[0]=point.x;value.worldPosition[1]=point.y;value.worldPosition[2]=point.z;value.viewDepth=z;
-    value.viewID=p.viewID;value.generation=p.generation;value.age=1;value.valid=1;cells[(cell.z*p.gridY+cell.y)*p.gridX+cell.x]=value;
+    value.worldPosition[0]=point.x;value.worldPosition[1]=point.y;value.worldPosition[2]=point.z;
+    value.generation=p.generation;value.valid=1;cells[(cell.z*p.gridY+cell.y)*p.gridX+cell.x]=value;
 }
 kernel void volume_foreign_fog_history(constant GPUVolumeDiagnosticParams& p [[buffer(17)]],device GPUFogCell* cells [[buffer(18)]],uint i [[thread_position_in_grid]]) {
-    if(i<p.fogX*p.fogY*p.fogZ&&cells[i].valid)cells[i].viewID^=0x10000u;
+    if(i<p.fogX*p.fogY*p.fogZ&&cells[i].valid)cells[i].generation^=0x10000u;
 }
 kernel void volume_foreign_cloud_history(constant GPUVolumeDiagnosticParams& p [[buffer(17)]],device GPUCloudHistory* cells [[buffer(18)]],uint i [[thread_position_in_grid]]) {
-    if(i<p.fogIndices[0]&&cells[i].valid)cells[i].viewID^=0x10000u;
+    if(i<p.fogIndices[0]&&cells[i].generation)cells[i].generation^=0x10000u;
 }
 kernel void volume_numeric_collect(constant GPUAtmosphereParams& atmosphere [[buffer(0)]],constant GPUVolumeDiagnosticParams& p [[buffer(17)]],
     const device uint* globalProduced [[buffer(18)]],const device uint* skyProduced [[buffer(19)]],

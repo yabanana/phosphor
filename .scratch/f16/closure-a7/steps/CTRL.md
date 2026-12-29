@@ -8,8 +8,8 @@ contract `.scratch/f16/closure-a7/patch-run-schema.md` (ONE embedded run each; p
 #### How the steps are built
 
 - A control that is ONE `f16-run` on the patched binary (the RAS-1/4/6 restores, the particle rigs, route-mixed@m1-roi) is a patch-run with `expect: red`, `red_exit: [1]` and
-  `red_regex` = the key's row of the f16_check result table (`| key | GATE | active | False | False |`: the key failed, for its own gate).
-- A control that needs several captures, a validated run or an image comparison (09a.d3, 09b1.f3, 09b1.e2, 12.c2, 13b.d16, 13b.e3, 13b.e4, 09b1.d3, 29.g5; 09b1.d3 on both transparent routes) is a patch-run whose
+  `red_regex` = the key's row of the f16_check result table (`| key | GATE | False | False |`: the key failed, for its own gate).
+- A control that needs several captures, a validated run or an image comparison (09a.d3, 09b1.f3, 09b1.e2, 12.c2, 13b.d16, 13b.e3, 09b1.d3, 29.g5; 09b1.d3 on both transparent routes) is a patch-run whose
   run is a `command` calling `tools/f16_battery/patches/ctrl_step.py JUDGE --bin {BIN} --out {STEP} [--base-bin {BASE_BIN}] [--skew N]`: the driver executes the SAME criterion
   the unpatched brief step judges, against the one binary it is given, prints `CTRL-STEP <judge> MET: ...` (exit 0) or `CTRL-STEP <judge> RED: <failing metric>` (exit 1) and
   exit 4 when a run did not complete; `red_regex` pins the failing metric.  The step is declared `lock: self` (a `zsh -c` command: the driver takes the GPU verification lock of
@@ -27,7 +27,6 @@ contract `.scratch/f16/closure-a7/patch-run-schema.md` (ONE embedded run each; p
 - The OIT layout pin (`tests/test_oit_layout_pin.cpp`, registered in `tests/f16/09b1.cmake`): CTRL.09b1-d3-pin runs its 4 doctest cases from the row-1 build, CTRL.09b1-d3-pin-canary applies the real 09b1.d3.patch to a clone and requires the pin to turn red (CPU only; the pin guards the F16-S1 rule independently of OS behaviour).
 - The layout canaries are plain `command` steps of row 11 (no patch-run: a patch tree for them would need a full engine build, which the static_assert canary cannot even complete):
   `layout_canary.sh` applies the canary patch to an APFS clone of `src/` and compiles / runs the two row-11 test files, the worktree is untouched.
-- `class: marker` step CTRL.13b-e4-pre runs the same driver judge on the pre-13b marker build (`--bin {MBIN}`): the control frame covers 0 pixels there too (exit 1).
 - Cost A/B steps (row 24) are NOT timed by CTRL: they are commands for the orchestrator's quiet window.
 
 #### Steps
@@ -53,10 +52,6 @@ contract `.scratch/f16/closure-a7/patch-run-schema.md` (ONE embedded run each; p
 **CTRL.13b-d16** patch `tools/f16_battery/patches/13b.d16.patch`, row 18, expect red.  closes 13b.d16 (manual-26 class B): the second Draw build dispatch bound to drawGate_ (P4's canary): the switched oit-planes-4 capture (--debug-transparency-indexed) equals oit-planes-4/bg=1 and no longer differs from it, so 13b.d5's criterion fails (the reference is the plain meshlet capture of the final binary). Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: switched==meshlet: base True, patched False (921600 px differ); switched==bg=1: base False, patched True
 
 **CTRL.13b-e3** patch `tools/f16_battery/patches/13b.e3.patch`, row 22, expect red.  closes 13b.e3 (manual-26 class B): the rasterTable_ rebind removed (the resolve reads an unbound slot 16): 13b.e1's --validate --variant overflow run exits 6 with `Buffer binding at index 16 for counters was never set`. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: 13b.e1 command (--validate --variant overflow): exit 0 -> 6, messages ['engine.log: -[MTL4DebugRenderCommandEncoder drawPrimitives:vertexStart:vertexCount:]:942: failed assertion `Render Command Encoder Draw Primitives Validation', 'engine.log: Fragment Function((null)): Buffer binding at index 16 for counters was never set.', 'metal.json: "-[MTL4DebugRenderCommandEncoder drawPrimitives:vertexStart:vertexCount:]:942: failed assertion `Render Command Encoder Draw Primitives Validation",', 'metal.json: "Fragment Func
-
-**CTRL.13b-e4** patch `tools/f16_battery/patches/13b.e4.patch`, row 18, expect red.  closes 13b.e4 (manual-26 class B): R16: transparencyIndexedOverflowAllowed without its `control ||` term: the overflow-opaque control frame no longer draws the planes through the indexed overflow draw, so the control report's transparency.covered_pixels_last is 0 instead of 921600 (the whole 1280x720 screen). The brief's image criterion (the control capture differs from the unpatched one) is NOT observable: the control captures of the unpatched, patched and pre-13b builds are byte-identical and OVF-1's control keeps failing its gate in both; the discriminating observable is the covered pixel count. CTRL.13b-e4-pre and CTRL.13b-e4-pre-check show the same field is 0 on the pre-13b side. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: transparency.covered_pixels_last of the control frame: unpatched 921600, patched 0, pre-13b 0; control capture patched==pre-13b True (0 px), patched vs unpatched identical True (0 of 921600 px, max 0); overflow-opaque fails_gate unpatched True -> patched True; step judge: patched covered_pixels_last 0, final 921600; pre-13b marker on the variant key alone: control folder covered_pixels_last 0 (f16_check exit 1, red as staged)
-
-**CTRL.13b-e4-pre** row 18, expect -.  the pre-13b side of CTRL.13b-e4 (the discrimination of its observable): the same judge on the pre-13b marker build: the overflow-opaque control frame covers 0 pixels (the planes are drawn opaque once, the staged behaviour), exit 1 as the patched build; the final build covers 921600 and the patched build 0, so the field separates the guarded behaviour from its absence. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: transparency.covered_pixels_last of the control frame: unpatched 921600, patched 0, pre-13b 0; control capture patched==pre-13b True (0 px), patched vs unpatched identical True (0 of 921600 px, max 0); overflow-opaque fails_gate unpatched True -> patched True; step judge: patched covered_pixels_last 0, final 921600; pre-13b marker on the variant key alone: control folder covered_pixels_last 0 (f16_check exit 1, red as staged)
 
 **CTRL.31c-e** patch `tools/f16_battery/patches/31c.e.patch`, row 18, expect red.  closes 31c.e (manual-26 class B): E1 destroyed at frame 410 and a step that kills orphans at dt = 0: the pool dumps inside the pause differ from pool-399.bin (frame 410 count gpu 2000 vs cpu 4096). Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: particles-pool-pause exits 0 -> 1; reasons ["backend.log: particle-check rig pause: gate failed: frame 410: FAIL (fields ['count', 'order', 'state']); the summary lines [(630, 20, 'FAIL')], expected exactly one `checks 630 | failures 0 | PASS`; particles.check_failures is 20, expected 0", 'engine.log: PARTICLES frame 410 step 400 | count FAIL (gpu 2000 cpu 4096) | order FAIL (2000 of 2000, first 0) | drops ok | state FAIL (2000 of 2000, first 0) | sort ok (slices 401, control 2000) | FAIL', 'summary.json: "reason":
 
@@ -111,32 +106,31 @@ ran on 2026-12-05).  Orchestrator actions: 42.b2 (done 2026-12-06), 43.g3 (open,
 
 #### Patch files (sha256)
 
-- `09a.d3.patch` 5d44892a8a9c9e83ca8ba085486ae7a0883afea31329ce6d9501a7cb1cbb10e7
-- `09b1.d3-fixture.patch` 64f0d38d2f6fc9802ce1591a59aec8c5c4e264a46b77fc2483e32ba9983ae643
-- `09b1.d3.patch` 1aec7b18b1a8e81cd5bed3b9861993541f2ad3e178442b21663abfe542ac82a6
+- `09a.d3.patch` 0acf784027c17f3b7d6f29adc329928d8fb4764da86eb5f588c64fcdb80a8ecc
+- `09b1.d3-fixture.patch` c04b5632f570e50b71a1b10fb511e581fc9a89e322788979d1d10a5d810697b5
+- `09b1.d3.patch` 358c450f568f257291e79b21eda1f5cce98a0ddcd698204649103b5e056a2029
 - `09b1.e2-cull.patch` 9739f5ab58707cb978ad766193b8973cc8ef5541b2600da41f4add31667f6773
 - `09b1.e2.patch` 95f0e49a0000eec40ac564b8e1046f755e347efb690e453a680dc25ea37a816e
-- `09b1.f3.patch` 5d44892a8a9c9e83ca8ba085486ae7a0883afea31329ce6d9501a7cb1cbb10e7
+- `09b1.f3.patch` 0acf784027c17f3b7d6f29adc329928d8fb4764da86eb5f588c64fcdb80a8ecc
 - `12.c2.patch` f8432e1a69f3342b6651e6110db9c600d48611b7b5408faca65fb97558e5943b
 - `12b.c.patch` f8432e1a69f3342b6651e6110db9c600d48611b7b5408faca65fb97558e5943b
 - `13b.d16.patch` 6fa13b96c1f2e80c7eef159c8bce58f64374584fca57ca5a897671f404f4b79c
 - `13b.e3.patch` 581720f22c67bba48298ed97f2fba602bedc3f0bd96e28280ef232918345de45
-- `13b.e4.patch` 26c9b59e7cf797336c479f56bbfa292c803bb94eb7cbf5f4555c69719e355e59
 - `26.d2.patch` c7eca938ef95ee0111f2bc5c98cd2b1d10c16acf9909a8ea956310e4e5930c41
 - `26a1.d.patch` c7eca938ef95ee0111f2bc5c98cd2b1d10c16acf9909a8ea956310e4e5930c41
-- `27.e1.patch` 74051545439e4c880b39046cc38ed7877b5deacc7ef52df50cff2b2c5c5fa09c
-- `27a1.b.patch` 74051545439e4c880b39046cc38ed7877b5deacc7ef52df50cff2b2c5c5fa09c
-- `27b.f1.patch` e770a4f4678aea3cb6d1d0df5dd47da5de5e645f7dc60923e84bf842de27b2ad
-- `27b1.b.patch` e770a4f4678aea3cb6d1d0df5dd47da5de5e645f7dc60923e84bf842de27b2ad
+- `27.e1.patch` b7fdd91c12a21943d7349d87206ab797000a25767c4957ee5324cb5d418882bc
+- `27a1.b.patch` b7fdd91c12a21943d7349d87206ab797000a25767c4957ee5324cb5d418882bc
+- `27b.f1.patch` 7dc29401f8746fc5c1886ff2da94270baf5e2731b3fd9efd2c53ca8c49d60b18
+- `27b1.b.patch` 7dc29401f8746fc5c1886ff2da94270baf5e2731b3fd9efd2c53ca8c49d60b18
 - `28.f1.patch` 65418eefac24c395f57c712f8e76837533fe0c79d5491fec5dcb1b0554e10a58
 - `28.h.patch` f1c5666b02a419572e1aec56832745842528f61730aa7a5a1553c25a1475b509
 - `28a1.b.patch` 65418eefac24c395f57c712f8e76837533fe0c79d5491fec5dcb1b0554e10a58
-- `29.e1.patch` 44eb5b65f49551ed620b46ed8420074b05a00af7cc16b143c5beebfb3de04222
-- `29a1.b.patch` 44eb5b65f49551ed620b46ed8420074b05a00af7cc16b143c5beebfb3de04222
-- `31c.e.patch` b56a8405b4f2618367c8134517acaeae6f61453f48e321ab248c06a646f363c9
+- `29.e1.patch` 011471d167c47da95906f50f0ee3b5f64e77061586abaed2072efd2251c85a66
+- `29a1.b.patch` 011471d167c47da95906f50f0ee3b5f64e77061586abaed2072efd2251c85a66
+- `31c.e.patch` 70a844417ddd2e7422d0ca128aa83d6c2a4946b7da6452c1b02b945afa12a5ca
 - `32.c.patch` 07962c8012174c39c620b95ca970607c256e88007a360341e500f81423e1cc74
-- `33b.c2.patch` e89c4e20ae34f6499ff92c0460b61e0a28b08ddf7caec011c077ae70a6a1936f
-- `34.c-fixture.patch` 1f418c99fb1e332b3added7bfe93c6b97605b7bf2d714f1c2323c015267a9113
-- `34.c.patch` 67cd3fff4ac2fdf509b91e4207f3614ba74e8504b28ee01fbdc425499a031e7a
+- `33b.c2.patch` 9996d426a051deaf45d81f993564ef873c59be86acf4ba9b9b17323aef0cbe90
+- `34.c-fixture.patch` 581fc74460bd5956517c3ee5118d6b96305f33bbcf510e7a5f5c0c17d73704b8
+- `34.c.patch` f8e565e217e2ce728c0321dea40e0ed33a9681a9824956823ee4581149e3124a
 - `45.layout-canary-a.patch` cdccd59bde8a5bc3c15e3845d9efefc1efe1352502c379a0881beb1b4d7587df
 - `45.layout-canary-b.patch` 06f3820c4f546ea4cd9f8590b4ccdb9ddcf741ea9fde2f517c5e269681c47d78

@@ -10,9 +10,10 @@
 #include <tiny_gltf.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <filesystem>
-#include <fstream>
+#include <limits>
+#include <optional>
 #include <string>
 
 using namespace phosphor;
@@ -118,10 +119,8 @@ TEST_CASE("glTF materials: KHR_materials_clearcoat") {
         CHECK(c.normalScale == doctest::Approx(0.6f));
         // clearcoatTexture.r, clearcoatRoughnessTexture.g, normal map; all linear.
         CHECK(c.factorTexture.index == 101u);
-        CHECK(c.factorTexture.channel == TextureChannel::R);
         CHECK(c.factorTexture.colorSpace == TextureColorSpace::Linear);
         CHECK(c.roughnessTexture.index == 102u);
-        CHECK(c.roughnessTexture.channel == TextureChannel::G);
         CHECK(c.roughnessTexture.colorSpace == TextureColorSpace::Linear);
         CHECK(c.normalTexture.index == 103u);
         CHECK(c.normalTexture.colorSpace == TextureColorSpace::Linear);
@@ -144,9 +143,7 @@ TEST_CASE("glTF materials: KHR_materials_sheen") {
     CHECK(s.roughness == doctest::Approx(0.4f));
     // sheenColorTexture.rgb is sRGB-encoded, sheenRoughnessTexture.a is linear.
     CHECK(s.colorTexture.colorSpace == TextureColorSpace::SRGB);
-    CHECK(s.colorTexture.channel == TextureChannel::Rgb);
     CHECK(s.roughnessTexture.colorSpace == TextureColorSpace::Linear);
-    CHECK(s.roughnessTexture.channel == TextureChannel::A);
     CHECK(featureMask(d.description) == featureBit(MaterialFeature::Sheen));
 
     // Default sheen colour is zero: the layer is disabled.
@@ -159,7 +156,6 @@ TEST_CASE("glTF materials: KHR_materials_anisotropy") {
     const auto& a = *p.description.anisotropy;
     CHECK(a.strength == doctest::Approx(0.5f));
     CHECK(a.rotation == doctest::Approx(1.5f));
-    CHECK(a.texture.channel == TextureChannel::Rgb); // rg direction, b strength
     CHECK(a.texture.colorSpace == TextureColorSpace::Linear);
     CHECK(featureMask(p.description) == featureBit(MaterialFeature::Anisotropy));
 
@@ -172,7 +168,6 @@ TEST_CASE("glTF materials: KHR_materials_transmission and volume") {
     const auto t = parseOne(withExt("KHR_materials_transmission",
                                     R"({"transmissionFactor":0.9,"transmissionTexture":{"index":4}})"));
     CHECK(t.description.transmission->factor == doctest::Approx(0.9f));
-    CHECK(t.description.transmission->texture.channel == TextureChannel::R);
     CHECK(t.description.transmission->texture.colorSpace == TextureColorSpace::Linear);
 
     // volume defaults: thickness 0, attenuationColor [1,1,1], attenuationDistance +inf.
@@ -189,7 +184,6 @@ TEST_CASE("glTF materials: KHR_materials_transmission and volume") {
     CHECK(vol.thickness == doctest::Approx(0.5f));
     CHECK(vol.attenuationColor[1] == doctest::Approx(0.5f));
     CHECK(vol.attenuationDistance == doctest::Approx(0.25f));
-    CHECK(vol.thicknessTexture.channel == TextureChannel::G); // thicknessTexture.g, linear
     CHECK(vol.thicknessTexture.colorSpace == TextureColorSpace::Linear);
     CHECK(featureMask(v.description) ==
           (featureBit(MaterialFeature::Transmission) | featureBit(MaterialFeature::Volume)));
@@ -216,9 +210,7 @@ TEST_CASE("glTF materials: KHR_materials_ior and KHR_materials_specular") {
     CHECK(s.specularFactor == doctest::Approx(0.5f));
     CHECK(s.specularColor[0] == doctest::Approx(2.0f)); // may exceed 1
     // specularTexture.a linear; specularColorTexture.rgb sRGB.
-    CHECK(s.specularTexture.channel == TextureChannel::A);
     CHECK(s.specularTexture.colorSpace == TextureColorSpace::Linear);
-    CHECK(s.specularColorTexture.channel == TextureChannel::Rgb);
     CHECK(s.specularColorTexture.colorSpace == TextureColorSpace::SRGB);
     CHECK(featureMask(p.description) == featureBit(MaterialFeature::SpecularIor));
     CHECK(p.info.warnings.empty());
@@ -229,6 +221,48 @@ TEST_CASE("glTF materials: KHR_materials_ior and KHR_materials_specular") {
     CHECK(zero.info.warnings.empty());
     CHECK(featureMask(zero.description) == featureBit(MaterialFeature::SpecularIor));
     CHECK(anyWarning(parseOne(withExt("KHR_materials_ior", R"({"ior":0.5})")), "specular.ior"));
+}
+
+TEST_CASE("rf.14.invalid-ior") {
+    const auto ior = [](const char* value) {
+        return parseOne(withExt("KHR_materials_ior", (std::string(R"({"ior":)") + value + "}").c_str()));
+    };
+    for (const char* bad : {"-1", "0.5", "1e39"}) {
+        CAPTURE(bad);
+        const auto p = ior(bad);
+        CHECK(p.description.specular->ior == 1.5f);
+        CHECK(anyWarning(p, "specular.ior"));
+    }
+    CHECK(ior("0").description.specular->ior == 0.0f);
+    CHECK(ior("1").description.specular->ior == 1.0f);
+
+    for (const char* bad : {"0", "0.5", "1e39"}) {
+        CAPTURE(bad);
+        const auto p = parseOne(withExt("KHR_materials_iridescence",
+                                        (std::string(R"({"iridescenceIor":)") + bad + "}").c_str()));
+        CHECK(p.description.iridescence->ior == 1.3f);
+        CHECK(anyWarning(p, "iridescence.ior"));
+    }
+    CHECK(parseOne(withExt("KHR_materials_iridescence", R"({"iridescenceIor":1})")).description.iridescence->ior == 1.0f);
+}
+
+TEST_CASE("rf.14.infinite: a value with only a lower bound must still be finite") {
+    // 1e39 is infinite as a float.
+    for (const auto& [extension, key, name] : {std::array{"KHR_materials_iridescence", "iridescenceThicknessMinimum", "iridescence.thicknessMin"},
+                                               std::array{"KHR_materials_iridescence", "iridescenceThicknessMaximum", "iridescence.thicknessMax"},
+                                               std::array{"KHR_materials_volume", "thicknessFactor", "volume.thickness"}}) {
+        CAPTURE(key);
+        const auto p = parseOne(withExt(extension, std::string("{\"") + key + "\":1e39}"));
+        CHECK(anyWarning(p, std::string(name) + " is not finite"));
+    }
+    MaterialDescription d;
+    CHECK(validate(d).empty());
+    d.base.emissive[1] = std::numeric_limits<float>::infinity();
+    REQUIRE(validate(d).size() == 1);
+    CHECK(validate(d)[0] == "base.emissive is not finite");
+    d.base.emissive[1] = -1.0f;
+    REQUIRE(validate(d).size() == 1);
+    CHECK(validate(d)[0].find("base.emissive -1") == 0);
 }
 
 TEST_CASE("glTF materials: KHR_materials_iridescence") {
@@ -247,8 +281,6 @@ TEST_CASE("glTF materials: KHR_materials_iridescence") {
     CHECK(i.ior == doctest::Approx(1.8f));
     CHECK(i.thicknessMin == doctest::Approx(200.0f));
     CHECK(i.thicknessMax == doctest::Approx(800.0f));
-    CHECK(i.factorTexture.channel == TextureChannel::R);
-    CHECK(i.thicknessTexture.channel == TextureChannel::G);
     CHECK(i.factorTexture.colorSpace == TextureColorSpace::Linear);
     CHECK(i.thicknessTexture.colorSpace == TextureColorSpace::Linear);
     CHECK(featureMask(p.description) == featureBit(MaterialFeature::Iridescence));
@@ -291,9 +323,7 @@ TEST_CASE("glTF materials: KHR_materials_diffuse_transmission (release candidate
     CHECK(s.weight == doctest::Approx(0.6f));
     CHECK(s.color[1] == doctest::Approx(0.5f));
     // diffuseTransmissionTexture.a linear, diffuseTransmissionColorTexture.rgb sRGB.
-    CHECK(s.weightTexture.channel == TextureChannel::A);
     CHECK(s.weightTexture.colorSpace == TextureColorSpace::Linear);
-    CHECK(s.colorTexture.channel == TextureChannel::Rgb);
     CHECK(s.colorTexture.colorSpace == TextureColorSpace::SRGB);
     CHECK_FALSE(s.draft.has_value());
     CHECK(featureMask(p.description) == featureBit(MaterialFeature::Subsurface));
@@ -336,7 +366,6 @@ TEST_CASE("glTF materials: draft KHR_materials_scatter (PR 2579 at a6cd5b4)") {
         CHECK(s.color[1] == doctest::Approx(0.6f));
         CHECK(s.color[2] == doctest::Approx(0.3f));
         CHECK(s.anisotropy == doctest::Approx(0.25f));
-        CHECK(s.weightTexture.channel == TextureChannel::A);
         CHECK(s.colorTexture.colorSpace == TextureColorSpace::SRGB);
         CHECK(p.info.warnings.empty());
         CHECK((featureMask(p.description) & featureBit(MaterialFeature::Subsurface)) != 0u);
@@ -445,6 +474,24 @@ TEST_CASE("glTF materials: malformed extension values are skipped with a warning
     CHECK(anyWarning(p, "clearcoatTexture"));
 }
 
+TEST_CASE("material support: the report reads the texture transforms from the description") {
+    const auto levelOf = [](const MaterialDescription& d) -> std::optional<SupportLevel> {
+        const auto report = buildSupportReport(d, MaterialSourceInfo{.name = "described in code"});
+        for (const auto& f : report.encodings)
+            if (f.feature == "texture_transform") return f.level;
+        return std::nullopt;
+    };
+    MaterialDescription d;
+    d.base.baseColorTexture.index = 0;
+    CHECK_FALSE(levelOf(d));
+    d.base.baseColorTexture.transform = UvTransform{.scale = {2.0f, 2.0f}};
+    CHECK(levelOf(d) == SupportLevel::Implemented); // one transform for every texture
+    d.base.normalTexture.index = 1;
+    CHECK(levelOf(d) == SupportLevel::Implemented); // one per slot
+    d.base.normalTexture.texCoord = 1;
+    CHECK(levelOf(d) == SupportLevel::Unsupported); // two UV sets
+}
+
 TEST_CASE("glTF materials: KHR_texture_transform parsing and uniform analysis") {
     SUBCASE("a uniform transform on every texture is reported implemented (baked)") {
         const std::string xf = R"("extensions":{"KHR_texture_transform":{"offset":[0.5,0.25],"rotation":1.5707963,"scale":[2,3]}})";
@@ -470,7 +517,7 @@ TEST_CASE("glTF materials: KHR_texture_transform parsing and uniform analysis") 
     SUBCASE("a transform applied to only one texture is evaluated per slot") {
         const auto p = parseOne(R"({"pbrMetallicRoughness":{"baseColorTexture":{"index":0,
             "extensions":{"KHR_texture_transform":{"scale":[2,2]}}}},"normalTexture":{"index":1}})");
-        CHECK(p.info.transformStatus == TextureTransformStatus::PerSlot);
+        CHECK(analyzeTextureTransforms(p.description).status == TextureTransformStatus::PerSlot);
         const auto report = buildSupportReport(p.description, p.info);
         bool found = false;
         for (const auto& f : report.encodings)
@@ -485,20 +532,20 @@ TEST_CASE("glTF materials: KHR_texture_transform parsing and uniform analysis") 
             "extensions":{"KHR_texture_transform":{"scale":[2,2]}}}},
             "extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":1,"clearcoatTexture":{"index":1,
             "extensions":{"KHR_texture_transform":{"scale":[4,4]}}}}}})");
-        CHECK(p.info.transformStatus == TextureTransformStatus::PerSlot);
+        CHECK(analyzeTextureTransforms(p.description).status == TextureTransformStatus::PerSlot);
     }
     SUBCASE("a texCoord override to another UV set: the set is copied into UV0 (single set per material)") {
         const auto p = parseOne(R"({"pbrMetallicRoughness":{"baseColorTexture":{"index":0,
             "extensions":{"KHR_texture_transform":{"scale":[2,2],"texCoord":1}}}}})");
         CHECK(p.description.base.baseColorTexture.texCoord == 1u);
-        CHECK(p.info.transformStatus == TextureTransformStatus::Uniform);
+        CHECK(analyzeTextureTransforms(p.description).status == TextureTransformStatus::Uniform);
         CHECK(analyzeTextureTransforms(p.description).uvSet == 1u);
     }
     SUBCASE("two UV sets inside one material are unsupported and say why") {
         const auto p = parseOne(R"({"pbrMetallicRoughness":{"baseColorTexture":{"index":0,
             "extensions":{"KHR_texture_transform":{"scale":[2,2],"texCoord":1}}}},"normalTexture":{"index":1}})");
-        CHECK(p.info.transformStatus == TextureTransformStatus::Unsupported);
-        CHECK_FALSE(p.info.transformReason.empty());
+        CHECK(analyzeTextureTransforms(p.description).status == TextureTransformStatus::Unsupported);
+        CHECK_FALSE(analyzeTextureTransforms(p.description).reason.empty());
         const auto report = buildSupportReport(p.description, p.info);
         bool found = false;
         for (const auto& f : report.encodings)
@@ -511,7 +558,7 @@ TEST_CASE("glTF materials: KHR_texture_transform parsing and uniform analysis") 
     }
     SUBCASE("no transform: not reported") {
         const auto p = parseOne(R"({"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}})");
-        CHECK(p.info.transformStatus == TextureTransformStatus::None);
+        CHECK(analyzeTextureTransforms(p.description).status == TextureTransformStatus::None);
         const auto report = buildSupportReport(p.description, p.info);
         CHECK(report.features.empty());
         CHECK(report.encodings.empty());
@@ -576,6 +623,70 @@ TEST_CASE("glTF materials: a supplied tangent frame follows a baked uniform tran
     CHECK(same[0] == glm::vec4(X, -1.0f));
 }
 
+TEST_CASE("glTF materials: the scatter draft is reported unsupported and refused when required") {
+    const auto subsurfaceLevel = [](const GltfMaterialParse& p) {
+        for (const auto& f : buildSupportReport(p.description, p.info).features)
+            if (f.feature == "subsurface") return f.level;
+        FAIL("no subsurface entry");
+        return SupportLevel::Implemented;
+    };
+    const std::string thin = R"("KHR_materials_transmission":{"transmissionFactor":1},
+        "KHR_materials_scatter":{"scatterStrengthFactor":1})";
+    const std::string volumetric = thin + R"(,"KHR_materials_volume":{"thicknessFactor":1})";
+    for (const std::string& extensions : {thin, volumetric}) {
+        CAPTURE(extensions);
+        const std::string material = R"({"extensions":{)" + extensions + "}}";
+        CHECK(subsurfaceLevel(parseOne(material)) == SupportLevel::Unsupported);
+        CHECK(unsupportedRequiredExtensions(modelWithMaterial(material, R"("extensionsUsed":["KHR_materials_scatter"],)")).empty());
+        const auto bad = unsupportedRequiredExtensions(
+            modelWithMaterial(material, R"("extensionsRequired":["KHR_materials_scatter"],)"));
+        REQUIRE(bad.size() == 1);
+        CHECK(bad[0].name == "KHR_materials_scatter");
+        CHECK(bad[0].reason == "parsed, but its feature is not rendered yet");
+    }
+    // Diffuse transmission shares the subsurface feature and is drawn, in both modes.
+    auto drawn = parseOne(withExt("KHR_materials_diffuse_transmission", R"({"diffuseTransmissionFactor":1})"));
+    CHECK(subsurfaceLevel(drawn) == SupportLevel::Approximated);
+    drawn.description.subsurface->mode = SubsurfaceMode::Volumetric;
+    CHECK(subsurfaceLevel(drawn) == SupportLevel::Approximated);
+}
+
+TEST_CASE("rf.sc13.extension_domain: every extension has its own entry of the support table") {
+    MaterialSupportTable table; // nothing is rendered
+    const auto feature = [&](MaterialFeature f) { return &table.features[static_cast<size_t>(f)]; };
+    const std::pair<const char*, FeatureSupportEntry*> understood[] = {
+        {"KHR_materials_clearcoat", feature(MaterialFeature::Clearcoat)},
+        {"KHR_materials_sheen", feature(MaterialFeature::Sheen)},
+        {"KHR_materials_anisotropy", feature(MaterialFeature::Anisotropy)},
+        {"KHR_materials_transmission", feature(MaterialFeature::Transmission)},
+        {"KHR_materials_volume", feature(MaterialFeature::Volume)},
+        {"KHR_materials_ior", feature(MaterialFeature::SpecularIor)},
+        {"KHR_materials_specular", feature(MaterialFeature::SpecularIor)},
+        {"KHR_materials_iridescence", feature(MaterialFeature::Iridescence)},
+        {"KHR_materials_diffuse_transmission", feature(MaterialFeature::Subsurface)},
+        {"KHR_materials_dispersion", &table.dispersion},
+        {"KHR_materials_emissive_strength", &table.emissiveStrength},
+        {"KHR_materials_unlit", &table.unlit},
+        {"KHR_texture_transform", &table.textureTransformUniform},
+        {"KHR_lights_punctual", &table.punctualLights}};
+    for (const auto& [name, entry] : understood) {
+        CAPTURE(name);
+        CHECK(extensionSupport(name, table) == SupportLevel::Unsupported);
+        entry->level = SupportLevel::Approximated;
+        CHECK(extensionSupport(name, table) == SupportLevel::Approximated);
+        entry->level = SupportLevel::Unsupported;
+        // On a material the two extensions of the asset mean nothing.
+        const bool ofMaterials = std::string(name).starts_with("KHR_materials_");
+        CHECK(parseOne(withExt(name, "{}")).info.unknownExtensions.empty() == ofMaterials);
+    }
+    CHECK(extensionSupport("KHR_materials_scatter") == SupportLevel::Unsupported);
+    for (const char* name : {"KHR_materials_variants", "KHR_materials_", "VENDOR_unknown"}) {
+        CAPTURE(name);
+        CHECK_FALSE(extensionSupport(name).has_value());
+        CHECK(parseOne(withExt(name, "{}")).info.unknownExtensions == std::vector<std::string>{name});
+    }
+}
+
 TEST_CASE("glTF extensions: required extensions must be rendered, not merely parsed, or the asset is refused") {
     const std::string irid = R"({"asset":{"version":"2.0"},
         "extensionsUsed":["KHR_materials_transmission"],"extensionsRequired":["KHR_materials_transmission"]})";
@@ -597,25 +708,6 @@ TEST_CASE("glTF extensions: required extensions must be rendered, not merely par
         entry.level = SupportLevel::Approximated;
         entry.approximation = "test-approx";
         CHECK(unsupportedRequiredExtensions(loadModel(irid), table).empty());
-    }
-    SUBCASE("every material extension maps to its own feature") {
-        struct Case { const char* name; MaterialFeature feature; };
-        const Case cases[] = {
-            {"KHR_materials_clearcoat", MaterialFeature::Clearcoat}, {"KHR_materials_sheen", MaterialFeature::Sheen},
-            {"KHR_materials_anisotropy", MaterialFeature::Anisotropy},
-            {"KHR_materials_transmission", MaterialFeature::Transmission}, {"KHR_materials_volume", MaterialFeature::Volume},
-            {"KHR_materials_ior", MaterialFeature::SpecularIor}, {"KHR_materials_specular", MaterialFeature::SpecularIor},
-            {"KHR_materials_iridescence", MaterialFeature::Iridescence},
-            {"KHR_materials_diffuse_transmission", MaterialFeature::Subsurface},
-            {"KHR_materials_scatter", MaterialFeature::Subsurface}};
-        for (const Case& c : cases) {
-            MaterialSupportTable table = currentSupportTable();
-            // (ior/specular are approximated since F15.1 ticket 05: reset the entry under test)
-            table.features[static_cast<size_t>(c.feature)].level = SupportLevel::Unsupported;
-            CHECK_FALSE(isExtensionRendered(c.name, table));
-            table.features[static_cast<size_t>(c.feature)].level = SupportLevel::Implemented;
-            CHECK_MESSAGE(isExtensionRendered(c.name, table), c.name);
-        }
     }
     SUBCASE("emissive strength and a uniform texture transform are rendered today") {
         const auto m = loadModel(R"({"asset":{"version":"2.0"},
@@ -678,23 +770,22 @@ TEST_CASE("support report: summary line, detail and JSON") {
     const std::vector<std::string> assetUnknown = {"KHR_materials_variants"};
     const std::string line = formatSupportSummary(reports, assetUnknown);
     CHECK(line.rfind("MATERIALS count=2 base=[implemented(2)] ", 0) == 0);
-    CHECK(line.find("implemented=0 approximated=3 unsupported=0") != std::string::npos); // clearcoat (ticket 09), thin subsurface (ticket 16) and transmission (ticket 13) are approximated
+    CHECK(line.find("implemented=0 approximated=2 unsupported=1") != std::string::npos); // clearcoat and transmission; the scatter draft
     CHECK(line.find("encodings=[]") != std::string::npos);
     CHECK(line.find("clearcoat:approximated(1)") != std::string::npos);
-    CHECK(line.find("subsurface:approximated(1)") != std::string::npos);
+    CHECK(line.find("subsurface:unsupported(1)") != std::string::npos);
     CHECK(line.find("KHR_materials_variants") != std::string::npos);
     CHECK(line.find("EXT_vendor_thing") != std::string::npos); // F16 ticket 29: a material's unknown extension (dispersion is parsed)
 
     const std::string detail = formatSupportDetail(reports[0]);
     CHECK(detail.find("'paint'") != std::string::npos);
-    CHECK(detail.find("subsurface=approximated(thin_mode_only;") != std::string::npos);
-    CHECK(detail.find("[draft]") != std::string::npos);
+    CHECK(detail.find("subsurface=unsupported[draft]") != std::string::npos);
 
     const auto json = nlohmann::json::parse(supportToJson(reports, assetUnknown));
     CHECK(json.at("count") == 2);
     CHECK(json.at("schema") == "phosphor.materials.v3");
-    CHECK(json.at("features").at("unsupported") == 0);
-    CHECK(json.at("features").at("approximated") == 3);
+    CHECK(json.at("features").at("unsupported") == 1);
+    CHECK(json.at("features").at("approximated") == 2);
     CHECK(json.at("features").at("implemented") == 0);
     CHECK(json.at("base").at("implemented") == 2);
     CHECK(json.at("encodings").at("implemented") == 0);
@@ -705,7 +796,7 @@ TEST_CASE("support report: summary line, detail and JSON") {
     for (const auto& f : json.at("materials").at(0).at("features"))
         if (f.at("feature") == "subsurface") {
             CHECK(f.at("label") == "draft");
-            CHECK(f.at("support") == "approximated");
+            CHECK(f.at("support") == "unsupported");
             sawDraft = true;
         }
     CHECK(sawDraft);
@@ -741,46 +832,6 @@ TEST_CASE("support report: an approximated feature carries its named approximati
         }
     CHECK(found);
     CHECK(formatSupportDetail(report).find("clearcoat=approximated(test-approx)") != std::string::npos);
-}
-
-TEST_CASE("image URI containment") {
-    namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / "phosphor_uri_containment";
-    fs::remove_all(root);
-    fs::create_directories(root / "asset" / "textures");
-    fs::create_directories(root / "outside");
-    { std::ofstream(root / "outside" / "secret.png") << "x"; }
-    { std::ofstream(root / "asset" / "textures" / "ok.png") << "x"; }
-    std::error_code ec;
-    fs::create_directory_symlink(root / "outside", root / "asset" / "link", ec);
-    const std::string base = (root / "asset").string() + "/";
-    std::string error;
-
-    CHECK(isImageUriContained(base, "textures/ok.png", error));
-    CHECK(isImageUriContained(base, "textures/not_yet_there.png", error));
-    CHECK(isImageUriContained(base, "textures%2Fok.png", error));
-    CHECK(isImageUriContained(base, "data:image/png;base64,AAAA", error));
-    CHECK(isImageUriContained(base, "./textures/ok.png", error));
-
-    CHECK_FALSE(isImageUriContained(base, "", error));
-    CHECK_FALSE(isImageUriContained(base, "/etc/passwd", error));
-    CHECK(error.find("absolute") != std::string::npos);
-    CHECK_FALSE(isImageUriContained(base, "C:/Windows/x.png", error));
-    CHECK_FALSE(isImageUriContained(base, "\\\\server\\share\\x.png", error));
-    CHECK_FALSE(isImageUriContained(base, "file:///etc/passwd", error));
-    CHECK_FALSE(isImageUriContained(base, "http://example.com/x.png", error));
-    CHECK_FALSE(isImageUriContained(base, "../outside/secret.png", error));
-    CHECK(error.find("'..'") != std::string::npos);
-    CHECK_FALSE(isImageUriContained(base, "textures/../../outside/secret.png", error));
-    CHECK_FALSE(isImageUriContained(base, "textures\\..\\..\\outside\\secret.png", error));
-    CHECK_FALSE(isImageUriContained(base, "%2E%2E/outside/secret.png", error));
-    CHECK_FALSE(isImageUriContained(base, "textures/%2e%2e/%2e%2e/outside/secret.png", error));
-
-    if (!ec) { // symlink escape: the link resolves to the sibling directory
-        CHECK_FALSE(isImageUriContained(base, "link/secret.png", error));
-        CHECK(error.find("outside the asset directory") != std::string::npos);
-    }
-    fs::remove_all(root);
 }
 
 TEST_CASE("support report: base, features and glTF encodings are reported apart") {

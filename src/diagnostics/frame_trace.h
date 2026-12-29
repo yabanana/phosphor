@@ -22,8 +22,9 @@ namespace phosphor {
 //   * "steady" frames: not flagged and not within `window` frames after a
 //     switch, a resize or a whole-mirror scene upload (FrameFullUpload, F16
 //     closure OIT5: its waitIdle + blocking upload is excluded like a
-//     switch's load, with the same window after it; inside a switch's window
-//     it ends that window like the next switch, never a hitch of that switch);
+//     switch's load, with the same window after it);
+//   * the window of a switch ends early at the next frame flagged as a switch
+//     or a whole-mirror upload: its cost and window are its own;
 //   * threshold = max(p99Factor * steady CPU p99, steady CPU p99 + marginMs),
 //     computed per bench (FrameRecord::bench) since benches differ ~20x in CPU
 //     ms; a window frame is compared with the threshold of its own bench, and a
@@ -47,7 +48,6 @@ enum FrameFlags : u32 {
 };
 
 struct FrameRecord {
-    u32   index  = 0;  // presented-frame index (0-based, benchmark mode)
     u32   bench  = 0;  // 0-based TestBenchType
     u32   flags  = 0;  // FrameFlags
     float frameMs = 0.0f;
@@ -62,12 +62,12 @@ struct FrameRecord {
 };
 
 struct SwitchRecord {
-    u32   frame     = 0;  // index of the frame that performed the switch
+    u32   frame     = 0;  // position in frames() of the frame that shows the switch, flagged FrameBenchSwitch
     u32   fromBench = 0;
     u32   toBench   = 0;
     float totalMs            = 0.0f; // whole switchTestBench()
     float waitIdleMs         = 0.0f;
-    float setupMs            = 0.0f; // teardown + scene/bench setup (CPU)
+    float setupMs            = 0.0f; // scene clear + bench setup (CPU)
     float textureUploadMs    = 0.0f;
     float geometryUploadMs   = 0.0f;
     float gcMs               = 0.0f; // collectGarbage + trim + residency commit

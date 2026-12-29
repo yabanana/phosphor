@@ -1,3 +1,5 @@
+#include "rendergraph/barrier_plan.h"
+#include "rendergraph/graph_budget.h"
 #include "rendergraph/graph_dump.h"
 #include "rendergraph/render_graph.h"
 
@@ -43,95 +45,63 @@ struct EngineFrame {
     }
 };
 
-AttachmentPlan colorPlan(u32 resource, LoadAction load, StoreAction store) {
-    AttachmentPlan a;
-    a.resource = resource;
-    a.load     = load;
-    a.store    = store;
-    return a;
-}
-
-AttachmentPlan depthPlan(u32 resource) {
-    AttachmentPlan a;
-    a.resource = resource;
-    a.depth    = true;
-    a.load     = LoadAction::Clear;
-    a.store    = StoreAction::DontCare;
-    return a;
-}
-
-RenderGroup makeGroup(u32 first, u32 last, std::vector<AttachmentPlan> attachments) {
-    RenderGroup g;
-    g.firstPosition = first;
-    g.lastPosition  = last;
-    g.width         = kW;
-    g.height        = kH;
-    g.attachments   = std::move(attachments);
-    return g;
-}
-
-CompiledGraph fuseEngineFrame(const EngineFrame& f) {
-    CompiledGraph c = compileOrder(f.graph);
-    REQUIRE(c.ok);
-    REQUIRE(c.order.size() == 2);
-    c.renderGroups     = {makeGroup(0, 1,
-                                    {colorPlan(f.drawable.resource, LoadAction::Clear, StoreAction::Store),
-                                     depthPlan(f.depth.resource)})};
-    c.groupOfPosition  = {0, 0};
-    c.memoryless.assign(f.graph.resources().size(), false);
-    c.memoryless[f.depth.resource] = true;
-    return c;
-}
-
 size_t count(const std::string& s, char ch) { return size_t(std::count(s.begin(), s.end(), ch)); }
 
 bool contains(const std::string& s, const std::string& what) { return s.find(what) != std::string::npos; }
 
 } // namespace
 
-TEST_CASE("dump: engine frame bandwidth is one drawable write, memoryless depth is free") {
+TEST_CASE("bandwidth: a fused frame stores the drawable once, a memoryless depth is free") {
     EngineFrame f;
-    const CompiledGraph c = fuseEngineFrame(f);
-    const BandwidthReport r = estimateBandwidth(f.graph, c);
-    CHECK(r.totalReadBytes == 0);
-    CHECK(r.totalWriteBytes == kFrameBytes);
-    CHECK(r.totalBytes() == kFrameBytes);
-    REQUIRE(r.resources.size() == 2);
-    CHECK(r.resources[f.drawable.resource].writeBytes == kFrameBytes);
-    CHECK(r.resources[f.depth.resource].readBytes == 0);
-    CHECK(r.resources[f.depth.resource].writeBytes == 0);
+    const BandwidthEstimate b = estimateBandwidth(f.graph, compile(f.graph));
+    CHECK(b.total.readBytes == 0);
+    CHECK(b.total.writeBytes == kFrameBytes);
+    CHECK(b.resources[f.drawable.resource].writeBytes == kFrameBytes);
+    CHECK(b.resources[f.depth.resource].total() == 0);
+    // The last pass that uses the drawable pays for its store.
+    CHECK(b.passes[f.forward].total() == 0);
+    CHECK(b.passes[f.imgui].writeBytes == kFrameBytes);
 }
 
-TEST_CASE("dump: without fusion the drawable is written twice and read once") {
+TEST_CASE("bandwidth: without fusion the drawable is stored twice and loaded once") {
     EngineFrame f;
-    CompiledGraph c = compileOrder(f.graph);
-    REQUIRE(c.ok);
-    c.renderGroups = {makeGroup(0, 0,
-                                {colorPlan(f.drawable.resource, LoadAction::Clear, StoreAction::Store),
-                                 depthPlan(f.depth.resource)}),
-                      makeGroup(1, 1, {colorPlan(f.drawable.resource, LoadAction::Load, StoreAction::Store)})};
-    c.groupOfPosition = {0, 1};
-    c.memoryless.assign(f.graph.resources().size(), false);
-    c.memoryless[f.depth.resource] = true;
-    const BandwidthReport r = estimateBandwidth(f.graph, c);
-    CHECK(r.totalReadBytes == kFrameBytes);
-    CHECK(r.totalWriteBytes == 2 * kFrameBytes);
+    const BandwidthEstimate b = estimateBandwidth(f.graph, compile(f.graph, {.fuseRasterPasses = false}));
+    CHECK(b.passes[f.forward].writeBytes == kFrameBytes);
+    CHECK(b.passes[f.imgui].readBytes == kFrameBytes);
+    CHECK(b.passes[f.imgui].writeBytes == kFrameBytes);
+    CHECK(b.total.total() == 3 * kFrameBytes);
+    CHECK(b.resources[f.depth.resource].total() == 0);
 }
 
-TEST_CASE("dump: raster pass without group information falls back to per-pass counting") {
-    EngineFrame f;
-    CompiledGraph c = compileOrder(f.graph);
-    REQUIRE(c.ok);
-    c.memoryless.assign(f.graph.resources().size(), false);
-    c.memoryless[f.depth.resource] = true;
-    // forward: drawable write; imgui: Preserve read + write.  Depth is memoryless.
-    const BandwidthReport r = estimateBandwidth(f.graph, c);
-    CHECK(r.totalReadBytes == kFrameBytes);
-    CHECK(r.totalWriteBytes == 2 * kFrameBytes);
-    CHECK(r.resources[f.depth.resource].writeBytes == 0);
+TEST_CASE("bandwidth: a group loads for its first user, once, and every sample of an attachment moves") {
+    RenderGraph g;
+    TextureRef  colour =
+        g.importTexture("colour", {Format::RGBA16Float, 64, 32, 1, 1, 4}, ImportContentsDefined | ImportOutput);
+    TextureRef  other  = g.importTexture("other", {Format::R8Unorm, 64, 32, 1, 1, 4}, ImportOutput);
+    const auto  draw   = [&](const char* name, bool usesColour) {
+        g.addPass(name, PassType::Raster, [&](PassBuilder& b) {
+            if (usesColour) colour = b.writeColor(colour, 0, LoadIntent::Preserve);
+            other = b.writeColor(other, 1, other.version ? LoadIntent::Preserve : LoadIntent::Clear);
+        }, nullptr);
+    };
+    draw("other only", false);
+    draw("first", true);
+    draw("second", true);
+    draw("other again", false);
+    const CompiledGraph c = compile(g);
+    REQUIRE(c.renderGroups.size() == 1);
+    const BandwidthEstimate b      = estimateBandwidth(g, c);
+    constexpr u64           kColour = 64 * 32 * 8 * 4, kOther = 64 * 32 * 4;
+    CHECK(b.passes[0].total() == 0);
+    CHECK(b.passes[1].readBytes == kColour);
+    CHECK(b.passes[1].writeBytes == 0);
+    CHECK(b.passes[2].readBytes == 0);
+    CHECK(b.passes[2].writeBytes == kColour);
+    CHECK(b.passes[3].writeBytes == kOther);
+    CHECK(b.total.total() == 2 * kColour + kOther);
 }
 
-TEST_CASE("dump: ShaderRead of a 1 MiB buffer counts 1 MiB read, ShaderWrite counts a write") {
+TEST_CASE("bandwidth: a shader access moves the whole buffer, a culled pass nothing") {
     constexpr u64 kMiB = 1024 * 1024;
     RenderGraph g;
     BufferRef buf = g.importBuffer("data", {kMiB}, ImportContentsDefined);
@@ -139,44 +109,47 @@ TEST_CASE("dump: ShaderRead of a 1 MiB buffer counts 1 MiB read, ShaderWrite cou
     g.addPass("compute", PassType::Compute,
               [&](PassBuilder& b) {
                   b.read(buf, Usage::ShaderRead, StageDispatch);
-                  out = b.createBuffer("out", {kMiB});
-                  out = b.write(out, Usage::ShaderWrite, StageDispatch);
+                  out = b.write(b.createBuffer("out", {3 * kMiB}), Usage::ShaderWrite, StageDispatch);
                   b.setSideEffect();
               },
               nullptr);
-    const CompiledGraph c = compileOrder(g);
-    REQUIRE(c.ok);
-    const BandwidthReport r = estimateBandwidth(g, c);
-    CHECK(r.totalReadBytes == kMiB);
-    CHECK(r.totalWriteBytes == kMiB);
-    CHECK(r.resources[buf.resource].readBytes == kMiB);
-}
-
-TEST_CASE("dump: culled pass contributes nothing") {
-    constexpr u64 kMiB = 1024 * 1024;
-    RenderGraph g;
-    BufferRef in = g.importBuffer("in", {kMiB}, ImportContentsDefined);
     g.addPass("dead", PassType::Compute,
               [&](PassBuilder& b) {
-                  b.read(in, Usage::ShaderRead, StageDispatch);
-                  BufferRef t = b.createBuffer("unused", {kMiB});
-                  b.write(t, Usage::ShaderWrite, StageDispatch);
+                  b.read(buf, Usage::ShaderRead, StageDispatch);
+                  b.write(b.createBuffer("unused", {kMiB}), Usage::ShaderWrite, StageDispatch);
               },
               nullptr);
-    const CompiledGraph c = compileOrder(g);
+    const CompiledGraph c = compile(g);
+    REQUIRE(c.order == std::vector<u32>{0});
+    const BandwidthEstimate b = estimateBandwidth(g, c);
+    CHECK(b.passes[0].readBytes == kMiB);
+    CHECK(b.passes[0].writeBytes == 3 * kMiB);
+    CHECK(b.passes[1].total() == 0);
+    CHECK(b.total.readBytes == kMiB);
+    CHECK(b.resources[buf.resource].readBytes == kMiB);
+    CHECK(b.resources[out.resource].writeBytes == 3 * kMiB);
+}
+
+TEST_CASE("dump: a stage has the name of the error messages") {
+    RenderGraph g;
+    BufferRef weights;
+    g.addPass("write", PassType::Compute, [&](PassBuilder& b) {
+        weights = b.write(b.createBuffer("weights", {64}), Usage::ShaderWrite, StageDispatch);
+    }, nullptr);
+    g.addPass("network", PassType::External, [&](PassBuilder& b) {
+        b.read(weights, Usage::ShaderRead, StageExternal);
+        b.setSideEffect();
+    }, nullptr);
+    const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
-    REQUIRE(c.culled.size() == 1);
-    REQUIRE(c.culled[0]);
-    const BandwidthReport r = estimateBandwidth(g, c);
-    CHECK(r.totalBytes() == 0);
-    const std::string dot = dumpGraphviz(g, c);
-    CHECK(contains(dot, "culled"));
-    CHECK(contains(dot, "dead"));
+    const std::string waits = stagesName(StageDispatch) + "->" + stagesName(StageExternal);
+    CHECK(waits.find("ml") != std::string::npos);
+    CHECK(dumpGraphviz(g, c).find("barrier queue " + waits) != std::string::npos);
 }
 
 TEST_CASE("dump: graphviz of the engine frame has clusters, flags and totals") {
     EngineFrame f;
-    CompiledGraph c = fuseEngineFrame(f);
+    CompiledGraph c = compile(f.graph);
     Barrier barrier;
     barrier.scope        = BarrierScope::Queue;
     barrier.afterStages  = StageFragment;
@@ -233,7 +206,7 @@ TEST_CASE("dump: names are escaped and culled passes are dashed") {
                   b.write(t, Usage::ShaderWrite, StageDispatch);
               },
               nullptr);
-    const CompiledGraph c = compileOrder(g);
+    const CompiledGraph c = compile(g);
     REQUIRE(c.ok);
     const std::string dot = dumpGraphviz(g, c);
     CHECK(contains(dot, "say \\\"hi\\\" \\\\ there"));
@@ -242,6 +215,25 @@ TEST_CASE("dump: names are escaped and culled passes are dashed") {
     CHECK(contains(dot, "style=dashed"));
     CHECK(contains(dot, "culled"));
     CHECK(count(dot, '{') == count(dot, '}'));
+}
+
+TEST_CASE("dump: an attachment shows the load and store of its render pass, in a culled pass the load alone") {
+    RenderGraph      g;
+    const TextureDesc desc{Format::RGBA8Unorm, 8, 8};
+    const TextureRef out = g.importTexture("out", desc, ImportContentsDefined | ImportOutput);
+    g.addPass("live", PassType::Raster, [&](PassBuilder& b) {
+        b.writeColor(out, 0, LoadIntent::Preserve);
+        b.writeColor(b.createTexture("discarded", desc), 1, LoadIntent::Discard);
+        b.writeColor(b.createTexture("cleared", desc), 2, LoadIntent::Clear);
+    }, nullptr);
+    const TextureRef unused = g.importTexture("unused", desc, ImportContentsDefined);
+    g.addPass("culled", PassType::Raster,
+              [&](PassBuilder& b) { b.writeColor(unused, 0, LoadIntent::Preserve); }, nullptr);
+    const std::string dot = dumpGraphviz(g, compile(g));
+    CHECK(contains(dot, "p0 -> r0_v1 [label=\"ColorAttachment load=Load store=Store\"];"));
+    CHECK(contains(dot, "p0 -> r1_v1 [label=\"ColorAttachment load=DontCare store=DontCare\"];"));
+    CHECK(contains(dot, "p0 -> r2_v1 [label=\"ColorAttachment load=Clear store=DontCare\"];"));
+    CHECK(contains(dot, "p1 -> r3_v1 [label=\"ColorAttachment load=Load\", style=dashed"));
 }
 
 TEST_CASE("dump: cross-queue syncs are drawn as event edges") {

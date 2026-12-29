@@ -26,12 +26,6 @@ void FrameTrace::setGpuTimes(const std::vector<float>& gpuMs) {
 
 namespace {
 
-// Flags that make a frame non-steady on their own.  FramePipelineSwap and
-// FrameFallbackDraw are deliberately NOT here: a frame that swapped a
-// pipeline object or drew with a fallback did ordinary CPU work, and
-// excluding it would hide exactly the hitches we look for.
-constexpr u32 kNonSteadyFlags = FrameBenchSwitch | FrameResize | FrameGraphCompile;
-
 float engineCpu(const FrameRecord &f) {
     return std::max(0.0f, f.cpuMs - std::clamp(f.eventMs, 0.0f, f.cpuMs));
 }
@@ -74,8 +68,9 @@ HitchReport analyzeHitches(const FrameTrace& trace, const HitchConfig& config) {
     r.frames = static_cast<u32>(frames.size());
     r.switches = static_cast<u32>(switches.size());
 
-    // Steady set: no non-steady flag, and not among the `window` frames that
-    // follow a bench-switch or resize frame.
+    // Steady set: neither a load or resize frame, nor one of the `window` frames after it, nor a graph compile.  A frame
+    // that swapped a pipeline or drew with a fallback did ordinary CPU work and stays: excluding it would hide the
+    // hitches this looks for.
     std::vector<float> steady;
     std::map<u32, std::vector<float>> steadyByBench;
     steady.reserve(frames.size());
@@ -89,7 +84,7 @@ HitchReport analyzeHitches(const FrameTrace& trace, const HitchConfig& config) {
             --excludeLeft;
             continue;
         }
-        if (f.flags & kNonSteadyFlags) continue;
+        if (f.flags & FrameGraphCompile) continue;
         steady.push_back(engineCpu(f));
         steadyByBench[f.bench].push_back(engineCpu(f));
     }
@@ -121,26 +116,9 @@ HitchReport analyzeHitches(const FrameTrace& trace, const HitchConfig& config) {
         bool hitch = sw.renderThreadCompileMs > 0.0f;
 
         if (haveSteady) {
-            // Window: the `window` frames after the switch frame, ending early
-            // at the next switch (its frame belongs to that switch).
-            size_t pos = frames.size();
-            for (size_t i = 0; i < frames.size(); ++i) {
-                if (frames[i].index == sw.frame) { pos = i; break; }
-            }
-            u32 nextSwitch = 0;
-            bool hasNext = false;
-            for (const SwitchRecord& o : switches) {
-                if (o.frame > sw.frame && (!hasNext || o.frame < nextSwitch)) {
-                    nextSwitch = o.frame;
-                    hasNext = true;
-                }
-            }
-            for (size_t i = pos + 1, n = 0; i < frames.size() && n < config.window; ++i, ++n) {
+            for (size_t i = size_t{sw.frame} + 1, n = 0; i < frames.size() && n < config.window; ++i, ++n) {
                 const FrameRecord& f = frames[i];
-                // F16 closure (OIT5, sixth review item 5): a whole-mirror upload frame opens its own `window` (the steady set
-                // above), so it ends this switch's window like the next switch: neither it nor the frames after it are this
-                // switch's hitch (each later frame of this window lies inside the upload's window, the same length).
-                if ((hasNext && f.index >= nextSwitch) || (f.flags & (FrameBenchSwitch | FrameFullUpload))) break;
+                if (f.flags & (FrameBenchSwitch | FrameFullUpload)) break; // a load with a window of its own
                 const float cpu = windowCpu(f);
                 r.worstPostSwitchCpuMs = std::max(r.worstPostSwitchCpuMs, cpu);
                 r.worstWindowGraphCompileMs = std::max(r.worstWindowGraphCompileMs, f.graphCompileMs);
@@ -192,16 +170,17 @@ std::string formatHitchReport(const HitchReport& r) {
 //   kind,index,bench,flags,frameMs,cpuMs,waitMs,gpuMs,
 //   toBench,totalMs,waitIdleMs,setupMs,textureUploadMs,geometryUploadMs,gcMs,
 //   pipelineRequestMs,renderThreadCompileMs,pipelinesRequested,eventMs,graphCompileMs
-// Frame rows fill index..gpuMs; switch rows use index = switch frame,
+// Frame rows fill index..gpuMs, index = position; switch rows use index = switch frame,
 // bench = fromBench, then toBench and the phase columns.
 std::string traceToCsv(const FrameTrace& trace) {
     std::string out = "kind,index,bench,flags,frameMs,cpuMs,waitMs,gpuMs,toBench,totalMs,waitIdleMs,setupMs,"
                       "textureUploadMs,geometryUploadMs,gcMs,pipelineRequestMs,renderThreadCompileMs,"
                       "pipelinesRequested,eventMs,graphCompileMs\n";
     char buf[384];
-    for (const FrameRecord& f : trace.frames()) {
-        std::snprintf(buf, sizeof(buf), "frame,%u,%u,%u,%.4f,%.4f,%.4f,%.4f,,,,,,,,,,,%.4f,%.4f\n", f.index, f.bench,
-                      f.flags, f.frameMs, f.cpuMs, f.waitMs, f.gpuMs, f.eventMs, f.graphCompileMs);
+    for (size_t i = 0; i < trace.frames().size(); ++i) {
+        const FrameRecord& f = trace.frames()[i];
+        std::snprintf(buf, sizeof(buf), "frame,%zu,%u,%u,%.4f,%.4f,%.4f,%.4f,,,,,,,,,,,%.4f,%.4f\n", i, f.bench, f.flags,
+                      f.frameMs, f.cpuMs, f.waitMs, f.gpuMs, f.eventMs, f.graphCompileMs);
         out += buf;
     }
     for (const SwitchRecord& s : trace.switches()) {

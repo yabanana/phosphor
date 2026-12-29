@@ -1,7 +1,6 @@
 #pragma once
 #include "renderer/gpu_types.h"
 #include <array>
-#include <vector>
 #include <glm/glm.hpp>
 
 namespace phosphor {
@@ -61,6 +60,13 @@ struct DayNightState {
     double seconds=0,deltaSeconds=0,dayFraction=0,moonPhase=0,starRotation=0,exposureEv100=0;
     u64 epoch=1;bool reset=false;
 };
+// The part of a DayNightState that atmosphere radiance depends on.
+struct CelestialLight {
+    glm::dvec3 sunDirection{},moonDirection{},sunIrradiance{},moonIrradiance{};
+    u64 epoch=0;
+    bool operator==(const CelestialLight&)const=default;
+};
+inline CelestialLight celestialLight(const DayNightState& s){return {s.sunDirection,s.moonDirection,s.sunIrradiance,s.moonIrradiance,s.epoch};}
 // Test-time clock controls. With both controls off, return sceneSeconds
 // unchanged. A jump advances half a configured day at each frame multiple.
 // Freeze holds the base at zero (startDayFraction still selects the hour),
@@ -79,16 +85,8 @@ class DayNightClock {
 std::array<GPULight,2> atmosphereDirectionalLights(const AtmosphereSettings&,const DayNightState&,glm::dvec3 referencePoint);
 double proceduralStarRadiance(glm::dvec3 direction,double rotation,double angularFootprint,u32 seed=0x51a7u);
 
-struct AtmosphereUpdate { bool transmittance=false,multiscattering=false,skyView=false;u32 parameterRevision=1,skyRevision=1; };
-// Collision-free exact bit tuple equality; no parameter ages/hashes are hits.
-class AtmosphereVersions {
-  public:
-    AtmosphereUpdate update(const AtmosphereSettings&,const DayNightState&,glm::dvec3 cameraPosition,bool force=false);
-  private:
-    std::vector<u64> physics_,sky_;u32 parameterRevision_=0,skyRevision_=0;
-};
+// Of validated settings. The owner of the look-up tables sets the revisions.
 GPUAtmosphereParams makeAtmosphereParams(const AtmosphereSettings&,const DayNightSettings&,const DayNightState&,
-                                         const AtmosphereUpdate&,glm::dvec3 cameraPosition,
-                                         const float* inverseViewProjection,const float* viewProjection,
-                                         u32 width,u32 height,u32 frame,u32 view);
+                                         glm::dvec3 cameraPosition,const float* inverseViewProjection,
+                                         const float* viewProjection,u32 width,u32 height,u32 frame,u32 view);
 } // namespace phosphor

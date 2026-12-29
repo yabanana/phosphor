@@ -1,0 +1,45 @@
+{
+ "phase": {
+  "title": "Refactoring generale",
+  "summary": "Difetti confermati, contratti, rimozioni, struttura e interfacce di Phosphor",
+  "roadmap_tasks": []
+ },
+ "decisions_file": "decisions.md",
+ "epics": [
+  {
+   "id": "R0",
+   "title": "Prove di regressione",
+   "summary": "Rende visibile e riusabile la prova prima di toccare il codice"
+  },
+  {
+   "id": "R1",
+   "title": "Difetti confermati",
+   "summary": "Correzioni locali, ognuna con il proprio controesempio"
+  },
+  {
+   "id": "R2",
+   "title": "Contratti",
+   "summary": "Cambi intenzionali e dichiarati"
+  },
+  {
+   "id": "R3",
+   "title": "Rimozioni",
+   "summary": "Codice, stato e lavoro che nessun esito distingue"
+  },
+  {
+   "id": "R4",
+   "title": "Struttura",
+   "summary": "Una responsabilità per modulo, una regola in un solo posto"
+  },
+  {
+   "id": "R5",
+   "title": "Interfacce per lo sviluppatore",
+   "summary": "Scena, motore, estensione, diagnosi"
+  },
+  {
+   "id": "R6",
+   "title": "Esperimenti e ottimizzazioni",
+   "summary": "Adozione solo su misura"
+  }
+ ]
+}

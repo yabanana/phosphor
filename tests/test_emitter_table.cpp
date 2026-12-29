@@ -10,8 +10,10 @@
 
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 using namespace phosphor;
 
@@ -28,10 +30,7 @@ ParticleEmitterComponent spec(float rate, u32 seed = 1) {
 
 EntityID addEmitter(ECS& ecs, const ParticleEmitterComponent& c, glm::vec3 position = glm::vec3{0.0f}) {
     const EntityID e = ecs.createEntity();
-    TransformComponent t;
-    t.position = position;
-    t.updateMatrix();
-    ecs.addComponent(e, TransformComponent(t));
+    ecs.addComponent(e, TransformComponent{.local = Trs{.position = position}.matrix()});
     ecs.addComponent(e, ParticleEmitterComponent(c));
     return e;
 }
@@ -41,6 +40,14 @@ std::span<const GPUEmitter> frame(EmitterTable& table, ECS& ecs, float dt) {
     const auto emitters = table.sync(ecs, dt);
     ecs.endFrame();
     return emitters;
+}
+
+// Largest spawnCount of the first emitter over `steps` steps at `rate`.
+u32 largestSpawn(EmitterTable& table, ECS& ecs, EntityID e, float rate, int steps) {
+    ecs.getComponent<ParticleEmitterComponent>(e).rate = rate;
+    u32 largest = 0;
+    for (int i = 0; i < steps; ++i) largest = std::max(largest, frame(table, ecs, kDt)[0].spawnCount);
+    return largest;
 }
 
 } // namespace
@@ -128,7 +135,8 @@ TEST_CASE("F16.3 spawn counts, birth counters and prefix sums") {
     CHECK(emitters[2].firstBirthIndex == 20u);
     CHECK(emitters[2].spawnCount == 20u);
     CHECK(table.emitted(0) == 20u);
-    CHECK(table.emitTime(0) == static_cast<double>(kDt) + static_cast<double>(kDt));
+    CHECK(table.emitPhase(0) >= 0.0);
+    CHECK(table.emitPhase(0) < 1.0);
     // Over 60 steps the births equal rate * time, whatever the per-step rounding.
     for (int i = 0; i < 58; ++i) frame(table, ecs, kDt);
     CHECK(table.emitted(0) == 600u);
@@ -136,18 +144,90 @@ TEST_CASE("F16.3 spawn counts, birth counters and prefix sums") {
     CHECK(table.emitted(2) == 1200u);
 }
 
-TEST_CASE("F16.3 dt = 0 spawns nothing and keeps every emit clock") {
+TEST_CASE("rf.27.rate-change: a new rate applies from its step on, never to the elapsed time") {
+    SUBCASE("constant rate") {
+        ECS ecs;
+        const EntityID e = addEmitter(ecs, spec(100.0f));
+        EmitterTable table;
+        CHECK(largestSpawn(table, ecs, e, 100.0f, 600) <= 2u);
+        CHECK(table.emitted(0) == 1000u);
+    }
+    SUBCASE("resume after 10 s at rate 0") {
+        ECS ecs;
+        const EntityID e = addEmitter(ecs, spec(100.0f));
+        EmitterTable table;
+        largestSpawn(table, ecs, e, 100.0f, 600);
+        CHECK(largestSpawn(table, ecs, e, 0.0f, 600) == 0u);
+        CHECK(largestSpawn(table, ecs, e, 100.0f, 10) <= 2u);
+    }
+    SUBCASE("faster after 100 s") {
+        ECS ecs;
+        const EntityID e = addEmitter(ecs, spec(100.0f));
+        EmitterTable table;
+        largestSpawn(table, ecs, e, 100.0f, 6000);
+        CHECK(largestSpawn(table, ecs, e, 1000.0f, 10) <= 17u);
+    }
+    SUBCASE("slower after 100 s") {
+        ECS ecs;
+        const EntityID e = addEmitter(ecs, spec(1000.0f));
+        EmitterTable table;
+        largestSpawn(table, ecs, e, 1000.0f, 6000);
+        CHECK(largestSpawn(table, ecs, e, 100.0f, 2) >= 1u);
+    }
+}
+
+TEST_CASE("rf.27.rewind: a step repeated after rewindStep spawns what it spawned the first time") {
+    ECS ecs;
+    addEmitter(ecs, spec(90.0f)); // 1.5 births per step: 1, 2, 1, 2, ...
+    EmitterTable table, reference;
+    for (u32 i = 0; i < 20; ++i) {
+        const u32 expected = 1u + i % 2u;
+        CHECK(reference.sync(ecs, kDt)[0].spawnCount == expected);
+        table.sync(ecs, kDt);
+        for (int twice = 0; twice < 2; ++twice) { // the second call has nothing left to undo
+            table.rewindStep();
+            CHECK(table.emitters()[0].spawnCount == 0u);
+            CHECK(table.totalSpawn() == 0u);
+            CHECK(table.emitted(0) == reference.emitted(0) - expected);
+        }
+        CHECK(frame(table, ecs, kDt)[0].spawnCount == expected);
+        CHECK(table.emitted(0) == reference.emitted(0));
+    }
+}
+
+TEST_CASE("rf.27.extreme-rate: an infinite, NaN or negative rate does not disturb the following steps") {
+    ECS ecs;
+    // The largest phase an infinite rate can meet: one float below one birth per step.
+    const EntityID e = addEmitter(ecs, spec(std::nextafter(60.0f, 0.0f)));
+    EmitterTable table;
+    CHECK(frame(table, ecs, kDt)[0].spawnCount == 0u);
+    CHECK(largestSpawn(table, ecs, e, std::numeric_limits<float>::infinity(), 1) == 4294967295u);
+    CHECK(table.totalSpawn() == 4294967295u);
+    largestSpawn(table, ecs, e, 90.0f, 1);
+    const double phase = table.emitPhase(0);
+    REQUIRE(phase > 0.0);
+    for (const float rate : {0.0f, std::numeric_limits<float>::quiet_NaN(), -5.0f}) {
+        CHECK(largestSpawn(table, ecs, e, rate, 1) == 0u);
+        CHECK(table.emitPhase(0) == phase);
+    }
+    CHECK(largestSpawn(table, ecs, e, 100.0f, 2) >= 1u);
+    CHECK(largestSpawn(table, ecs, e, 100.0f, 10) <= 2u);
+    CHECK(table.emitPhase(0) >= 0.0);
+    CHECK(table.emitPhase(0) < 1.0);
+}
+
+TEST_CASE("F16.3 dt = 0 spawns nothing and keeps every phase") {
     ECS ecs;
     addEmitter(ecs, spec(600.0f));
     EmitterTable table;
     frame(table, ecs, kDt);
-    const double clock = table.emitTime(0);
+    const double phase = table.emitPhase(0);
     const u64 emitted  = table.emitted(0);
     for (int i = 0; i < 5; ++i) {
         const auto emitters = frame(table, ecs, 0.0f);
         CHECK(emitters[0].spawnCount == 0u);
         CHECK(table.totalSpawn() == 0u);
-        CHECK(table.emitTime(0) == clock);
+        CHECK(table.emitPhase(0) == phase);
         CHECK(table.emitted(0) == emitted);
     }
     CHECK(frame(table, ecs, kDt)[0].spawnCount == 10u);
@@ -222,8 +302,10 @@ TEST_CASE("F16.3 a component removed and added again in one ECS frame is a new e
     frame(table, ecs, kDt);
     frame(table, ecs, kDt);
     const u32 gen = table.emitters()[0].generation;
-    ecs.getArray<ParticleEmitterComponent>().remove(a);
-    ecs.addComponent(a, ParticleEmitterComponent(spec(60.0f, 5)));
+    for (const u32 seed : {4u, 5u}) { // twice in the frame: still one new emitter
+        ecs.removeComponent<ParticleEmitterComponent>(a);
+        ecs.addComponent(a, ParticleEmitterComponent(spec(60.0f, seed)));
+    }
     const auto emitters = frame(table, ecs, kDt);
     CHECK(emitters[0].generation == gen + 1u);
     CHECK(emitters[0].firstBirthIndex == 0u);
@@ -271,7 +353,7 @@ TEST_CASE("F31a a hierarchy emitter gets no slot") {
     ECS ecs;
     const EntityID plain = addEmitter(ecs, spec(60.0f, 1));
     const EntityID child = addEmitter(ecs, spec(60.0f, 2));
-    ecs.addComponent(child, HierarchyComponent{plain});
+    ecs.addComponent(child, HierarchyComponent{ecs.ref(plain)});
     EmitterTable table;
     frame(table, ecs, kDt);
     CHECK(table.slotOf(plain) == 0u); // in-test control: a plain emitter of the same sync gets a slot
@@ -282,7 +364,7 @@ TEST_CASE("F31a W4-R10: a hierarchy emitter and a motion emitter get no slot, ar
     ECS ecs;
     const EntityID parent = addEmitter(ecs, spec(60.0f, 1));
     const EntityID child  = addEmitter(ecs, spec(60.0f, 2));
-    ecs.addComponent(child, HierarchyComponent{parent});
+    ecs.addComponent(child, HierarchyComponent{ecs.ref(parent)});
     const EntityID mover = addEmitter(ecs, spec(60.0f, 3));
     ecs.addComponent(mover, MotionComponent{});
     EmitterTable table;
@@ -300,7 +382,7 @@ TEST_CASE("F31a W4-R10: a hierarchy emitter and a motion emitter get no slot, ar
     // A table with only rejected emitters is empty and a re-simulator step spawns nothing.
     ECS only;
     const EntityID a = addEmitter(only, spec(600.0f, 4));
-    only.addComponent(a, HierarchyComponent{INVALID_ENTITY});
+    only.addComponent(a, HierarchyComponent{});
     const EntityID b = addEmitter(only, spec(600.0f, 5));
     only.addComponent(b, MotionComponent{});
     EmitterTable rejectedOnly;
@@ -340,7 +422,7 @@ TEST_CASE("F31a W4-R10: an emitter that gains a hierarchy is released, its parti
     CHECK(ofE == 5u);
     CHECK(table.rejected() == 0u);
 
-    ecs.addComponent(e, HierarchyComponent{parent});
+    ecs.addComponent(e, HierarchyComponent{ecs.ref(parent)});
     table.sync(ecs, kDt);
     ecs.endFrame();
     CHECK(table.slotOf(e) == ~0u);
@@ -356,7 +438,7 @@ TEST_CASE("F31a W4-R10: an emitter that gains a hierarchy is released, its parti
     for (const GPUParticle& q : sim.pool()) ofParent += particleEmitterSlot(q.emitter) == 0u ? 1u : 0u;
     CHECK(ofParent > 0u);
 
-    ecs.getArray<HierarchyComponent>().remove(e);
+    ecs.removeComponent<HierarchyComponent>(e);
     table.sync(ecs, kDt);
     ecs.endFrame();
     CHECK(table.slotOf(e) != ~0u);

@@ -1,10 +1,11 @@
 #include <bit>
 #include <doctest/doctest.h>
 #include "renderer/probe_grid.h"
-#include "renderer/radiance_cache.h"
-#include "renderer/gi_reservoir.h"
 #include "renderer/offline_reference.h"
 #include "renderer/rt_geometry.h"
+#include <glm/gtc/constants.hpp>
+#include <glm/trigonometric.hpp>
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -57,12 +58,20 @@ ProbeGridConfig smallGrid() {
     ProbeGridConfig c;c.origin={0,0,0};c.counts={2,2,2};c.spacing={2,2,2};c.raysPerProbe=1024;c.hysteresis=0;
     return c;
 }
-GPUGiReservoir secondary(glm::vec3 L={1,1,1}) {
-    GPUGiReservoir y{};
-    y.position[1]=2;y.normal[1]=-1;y.sourceNormal[1]=1;
-    y.flags=GI_SAMPLE_VALID;y.slot=0;y.instanceGeneration=4;
-    for(int k=0;k<3;++k) y.radiance[k]=L[k];
-    return y;
+// Planes at x=+-half seen from a probe at x. solid: the space between them is inside geometry.
+std::vector<GPUProbeRay> planeRays(const ProbeGridConfig& c,float x,float half,bool solid,u32 frame) {
+    auto rays=skyRays(c.raysPerProbe,{0,0,0},c.maxDistance);
+    const bool between=std::abs(x)<half;
+    for(u32 k=0;k<c.raysPerProbe;++k) {
+        const auto d=probeRayDirection(k,c.raysPerProbe,frame);
+        for(int axis=0;axis<3;++axis) rays[k].direction[axis]=d[axis];
+        if(std::abs(d.x)<1e-6f || (!between && (d.x>0)==(x>0))) continue;
+        const float plane=(d.x>0)==between?half:-half;
+        const float t=std::min((plane-x)/d.x,c.maxDistance);
+        rays[k].backface=solid&&between;
+        rays[k].distance=rays[k].backface?-t:t;
+    }
+    return rays;
 }
 std::string contents(const std::filesystem::path& p) {
     std::ifstream in(p,std::ios::binary);
@@ -154,92 +163,90 @@ TEST_CASE("F12 radiance invalidation preserves multi-step probe escape geometry"
     fixed.reset(9);CHECK(glm::length(fixed.position(0)-cfg.origin)==0);
     CHECK(fixed.states()[0].generation==9);CHECK(fixed.states()[0].relocationTravel==0);
 }
-TEST_CASE("F12 bounded hash compares full key, evicts, ages and resets generation") {
-    RadianceCacheConfig c;c.capacity=2;c.probeLimit=2;c.maxAge=2;
-    RadianceCache cache(c);cache.reset(7,{1,2,3});
-    RadianceCacheKey a{},b{1,0,0,0,0},other{2,0,0,0,0};
-    // Capacity2 guarantees deliberate collisions after enough distinct keys.
-    while(radianceCacheHash(b)%2!=radianceCacheHash(a)%2) ++b.x;
-    REQUIRE(cache.insert(a,{1,2,3},1));REQUIRE(cache.insert(b,{4,5,6},2));
-    REQUIRE(cache.lookup(a,2));CHECK(cache.lookup(a,2)->x==1);
-    CHECK_FALSE(cache.lookup({a.x,a.y,a.z,a.normal,a.direction+1},2)); // directional key is not optional
-    CHECK(cache.size()==2);cache.insert(other,{7,8,9},3);CHECK(cache.size()==2);CHECK(cache.evictions()==1);
-    CHECK_FALSE(cache.lookup(a,3));REQUIRE(cache.lookup(other,3));CHECK_FALSE(cache.lookup(other,6));
-    cache.reset(8,{1,20,3});CHECK(cache.size()==0);CHECK_FALSE(cache.lookup(other,3));
-    cache.insert(other,{2,2,2},0xfffffffeu);REQUIRE(cache.lookup(other,0));
-    CHECK_FALSE(cache.lookup(other,1)); // modular age3 >2
-    cache.reset(8,{1,20,3});CHECK_FALSE(cache.lookup(other,0)); // repeated/wrapped epoch clears
-    CHECK_FALSE(cache.insert(a,{-1,0,0},1));CHECK_FALSE(radianceCacheKey({INFINITY,0,0},{0,1,0},{1,0,0},0.5f));
-}
-TEST_CASE("F12 radiance cache averaging remains bounded and distinct from irradiance") {
-    RadianceCache cache({.capacity=4,.probeLimit=4,.maxAge=10,.maxSamples=2});
-    const auto key=radianceCacheKey({0.2f,1,0.4f},{0,1,0},{1,0,0},0.5f);
-    REQUIRE(key);cache.insert(*key,{1,1,1},1);cache.insert(*key,{3,3,3},2);
-    REQUIRE(cache.lookup(*key,2));CHECK(cache.lookup(*key,2)->x==2);
-    cache.insert(*key,{4,4,4},3);CHECK(cache.lookup(*key,3)->x==3);
-    CHECK_FALSE(cache.lookup(*radianceCacheKey({0.2f,1,0.4f},{0,-1,0},{1,0,0},0.5f),3));
-    cache.reset(2,{1,2,3});CHECK_FALSE(cache.lookup(*key,3)); // material/emissive reset
-}
-TEST_CASE("F12 fresh cosine path oracle transforms PDF from solid angle to area once") {
-    GiReceiver x;auto sample=secondary({2,2,2});
-    const auto c=giConnection(x,sample,true);
-    REQUIRE(c.valid);CHECK(c.proposalArea==doctest::Approx(1.0/(4*3.141592653589793)));
-    GPUGiReservoir r{};
-    giAddCandidate(r,sample,c.target,c.proposalArea,0);giFinalize(r);
-    const auto L=giShade(r,c);CHECK(L.x==doctest::Approx(2));
-    GPUGiReservoir wrong{};
-    giAddCandidate(wrong,sample,c.target,1.f/3.14159265359f,0);giFinalize(wrong);
-    CHECK(std::abs(giShade(wrong,c).x-L.x)>1); // negative omitted area Jacobian
-    CHECK_FALSE(giConnection(x,sample,false).valid);
-}
-TEST_CASE("F12 zero-proposal history preserves the IID two-sample Bernoulli mean") {
-    // Independent exact expectation: four equally probable outcomes of two
-    // Bernoulli(0.5) samples. The empirical two-sample estimator is (a+b)/2.
-    // This test enumerates outcomes rather than reproducing a shader RNG.
-    double correctedMean=0,oldMean=0;
-    for(int a=0;a<2;++a)for(int b=0;b<2;++b) {
-        auto candidate=secondary();candidate.proposalSolidAngle=1;candidate.flags|=GI_PROPOSAL_VALID;
-        GPUGiReservoir receiver{},source{};
-        giAddCandidate(receiver,candidate,float(a),1,0);giFinalize(receiver);
-        giAddCandidate(source,candidate,float(b),1,0);giFinalize(source);
-        REQUIRE(receiver.M==1);REQUIRE(source.M==1);
-        const bool sourceHadPositive=bool(source.flags&GI_SAMPLE_VALID);
-        auto old=receiver;
-        if(sourceHadPositive)giMerge(old,source,float(b),true,0,32);giFinalize(old);
-        giMerge(receiver,source,float(b),true,0,32);giFinalize(receiver);
-        REQUIRE(receiver.M==2);
-        const double expected=double(a+b)/2;
-        const double value=(receiver.flags&GI_SAMPLE_VALID)?receiver.target*receiver.W:0;
-        CHECK(value==doctest::Approx(expected));
-        correctedMean+=value/4;
-        oldMean+=((old.flags&GI_SAMPLE_VALID)?old.target*old.W:0)/4;
+TEST_CASE("rf.23.every_cap_is_sampled") {
+    constexpr u32 rays=64,frames=4096;
+    for(const float degrees:{5.f,9.f,12.f,20.f}) for(const glm::vec3 axis:{glm::vec3(0,0,1),glm::vec3(0,0,-1),glm::vec3(1,0,0)}) {
+        const double cap=std::cos(glm::radians(double(degrees)));
+        double sum=0;
+        for(u32 frame=0;frame<frames;++frame) for(u32 k=0;k<rays;++k) {
+            const double cosine=glm::dot(probeRayDirection(k,rays,frame),axis);
+            if(cosine>cap) sum+=cosine;
+        }
+        const double estimate=sum*4*glm::pi<double>()/(double(frames)*rays);
+        const double exact=glm::pi<double>()*(1-cap*cap);
+        CAPTURE(degrees);
+        CAPTURE(axis.x);
+        CAPTURE(axis.z);
+        CHECK(std::abs(estimate/exact-1)<0.02);
     }
-    CHECK(correctedMean==doctest::Approx(0.5));
-    CHECK(oldMean==doctest::Approx(0.625)); // negative old discard-zero-source rule
-    GPUGiReservoir zero{};auto candidate=secondary();candidate.flags|=GI_PROPOSAL_VALID;
-    giAddCandidate(zero,candidate,0,1,0);giFinalize(zero);
-    CHECK((zero.flags&GI_SAMPLE_VALID)==0);CHECK((zero.flags&GI_PROPOSAL_VALID)!=0);CHECK(zero.W==0);
-    GPUProbeGridParams p{};GiReceiver x;
-    CHECK(giHistoryCompatible(zero,p,x,0.1f));
-    ++p.viewRevision;CHECK_FALSE(giHistoryCompatible(zero,p,x,0.1f));
-    auto corrupt=zero;corrupt.weightSum=std::numeric_limits<float>::infinity();giFinalize(corrupt);
-    CHECK(corrupt.flags==0); // Do not reinterpret numeric poison as valid zero.
-    GPUGiReservoir destination{};
-    CHECK_FALSE(giMerge(destination,corrupt,0,false,0));CHECK(destination.M==0);
 }
-TEST_CASE("F12 reservoir zero-contribution paths count and bounded history rejects revisions") {
-    GiReceiver x;auto sample=secondary();auto c=giConnection(x,sample,true);
-    GPUGiReservoir r{};giAddCandidate(r,sample,c.target,c.proposalArea,0);
-    giAddCandidate(r,sample,0,c.proposalArea,0);giFinalize(r);
-    CHECK(r.M==2);CHECK(giShade(r,c).x==doctest::Approx(0.5));
-    GPUGiReservoir merged{};giMerge(merged,r,0,false,0,2);CHECK(merged.M==2);CHECK(merged.weightSum==0);
-    giMerge(merged,r,c.target,true,0,1);giFinalize(merged);CHECK(merged.M==3);
-    GPUProbeGridParams p{};r.geometryRevision=1;p.geometryRevision=1;
-    REQUIRE(giHistoryCompatible(r,p,x,0.1f));
-    ++p.geometryRevision;CHECK_FALSE(giHistoryCompatible(r,p,x,0.1f));
-    --p.geometryRevision;++p.materialRevision;CHECK_FALSE(giHistoryCompatible(r,p,x,0.1f));
-    --p.materialRevision;++p.lightRevision;CHECK_FALSE(giHistoryCompatible(r,p,x,0.1f));
-    --p.lightRevision;++p.viewRevision;CHECK_FALSE(giHistoryCompatible(r,p,x,0.1f));
+TEST_CASE("rf.23.layers_stay_equal_area") {
+    constexpr u32 rays=64;
+    float outside=0,spread=0;
+    for(u32 frame=0;frame<4096;++frame) {
+        float first=0;
+        for(u32 k=0;k<rays;++k) {
+            // Position of the ray inside its own layer of height 2/rays.
+            const float offset=(1-probeRayDirection(k,rays,frame).z)*rays/2-float(k);
+            if(!k) first=offset;
+            outside=std::max({outside,-offset,offset-1});
+            spread=std::max(spread,std::abs(offset-first));
+        }
+    }
+    CHECK(outside<1e-4f);
+    CHECK(spread<1e-4f);
+}
+TEST_CASE("rf.23.narrow_gap_probe_becomes_active") {
+    ProbeGridConfig c;c.origin={0,0,0};
+    // 0.097 and 0.099: just under 2*minFrontDistance, where each bounce is only a few millimetres.
+    for(const float half:{0.055f,0.06f,0.09f,0.097f,0.099f,0.3f}) for(const float start:{0.f,0.02f}) {
+        ProbeGrid grid(c);
+        u32 inactive=0,lastInactive=0;
+        for(u32 frame=0;frame<400;++frame)
+            if(!grid.update(0,planeRays(c,grid.position(0).x+start,half,false,frame)).active) {++inactive;lastInactive=frame;}
+        CAPTURE(half);
+        CAPTURE(start);
+        CHECK(inactive<=10);
+        CHECK(lastInactive<100);
+    }
+}
+TEST_CASE("rf.23.fine_grid_probe_still_leaves_a_wall") {
+    // The whole budget, maxRelocation times the 0.2m spacing, is smaller than one relocationStep.
+    ProbeGridConfig c;c.origin={0,0,0};c.spacing={0.2f,2,2};
+    ProbeGrid grid(c);
+    constexpr float half=1,start=0.98f; // 0.02m from the wall at +x, far from the other
+    ProbeUpdate last;
+    for(u32 frame=0;frame<20;++frame) last=grid.update(0,planeRays(c,grid.position(0).x+start,half,false,frame));
+    CHECK(half-(grid.position(0).x+start)>0.09f);
+    CHECK(last.active);
+}
+TEST_CASE("rf.23.budget_follows_the_smallest_spacing") {
+    ProbeGridConfig c;c.origin={0,0,0};c.spacing={2,2,0.2f};
+    ProbeGrid grid(c);
+    u32 inactive=0;
+    for(u32 frame=0;frame<400;++frame)
+        if(!grid.update(0,planeRays(c,grid.position(0).x,0.06f,false,frame)).active) ++inactive;
+    CHECK(inactive==1);
+}
+TEST_CASE("rf.23.escape_from_a_wall_ignores_the_budget") {
+    ProbeGridConfig c;c.origin={0,0,0};
+    ProbeGrid grid(c);
+    for(u32 frame=0;frame<200;++frame) grid.update(0,planeRays(c,grid.position(0).x,0.06f,false,frame));
+    const float budget=c.maxRelocation*c.spacing.x;
+    REQUIRE(grid.states()[0].relocationTravel>=budget);
+    constexpr float half=0.45f;
+    for(u32 frame=0;frame<20;++frame) grid.update(0,planeRays(c,grid.position(0).x,half,true,frame));
+    CHECK(std::abs(grid.position(0).x)>half);
+    CHECK(grid.states()[0].state==GI_PROBE_ACTIVE);
+}
+TEST_CASE("rf.23.escape_leaves_the_budget_to_the_front_move") {
+    // The budget follows spacing.y, the escape runs along x: the way out is as long as the whole budget.
+    ProbeGridConfig c;c.origin={0,0,0};c.spacing={2,1,1};
+    ProbeGrid grid(c);
+    constexpr float half=0.45f,start=0.02f;
+    for(u32 frame=0;frame<20;++frame) grid.update(0,planeRays(c,grid.position(0).x+start,half,true,frame));
+    CHECK(grid.position(0).x+start-half>0.09f);
+    CHECK(grid.states()[0].state==GI_PROBE_ACTIVE);
 }
 TEST_CASE("F12 exact reference validation rejects missing texture or local singular world") {
     const std::array<GPUVertex,3> vertices{};
@@ -341,56 +348,6 @@ TEST_CASE("F12 reference permits explicit infinite far and refuses inverted fini
     CHECK(validateReferenceScene(s).ok);
     s.camera.farPlane=s.camera.nearPlane*0.5f;
     CHECK_FALSE(validateReferenceScene(s).ok);
-}
-
-
-TEST_CASE("F12 history-chain age includes unselected zero and blocked source mass") {
-    auto sample=secondary();sample.flags|=GI_PROPOSAL_VALID;
-    GPUGiReservoir history{},fresh{};
-    giAddCandidate(history,sample,1,1,0);giFinalize(history);history.age=31;
-    giAddCandidate(fresh,sample,1,1,0);giFinalize(fresh);
-    auto merged=fresh;CHECK_FALSE(giMerge(merged,history,1,true,0.999999f,32));
-    CHECK(merged.age==32);CHECK(merged.M==2);
-    giFinalize(merged);GPUProbeGridParams params{};GiReceiver receiver;
-    CHECK_FALSE(giHistoryCompatible(merged,params,receiver,0.1f));
-    GPUGiReservoir zero{};giAddCandidate(zero,sample,0,1,0);giFinalize(zero);zero.age=31;
-    merged=fresh;CHECK_FALSE(giMerge(merged,zero,0,false,0,32));CHECK(merged.age==32);CHECK(merged.M==2);
-    merged=fresh;CHECK_FALSE(giMerge(merged,history,0,false,0,32));CHECK(merged.age==32);CHECK(merged.M==2);
-}
-
-TEST_CASE("F12 exact same-support IID expiry is independent of endpoint selection") {
-    // Shrink the caller's age threshold to1 and capM to2 for exhaustive five-frame
-    // enumeration; production bounds remain32. True integral2, proposal weights
-    // 1/3 with equal probability. No shift or visibility mismatch is involved.
-    auto expectation=[](bool oldEndpointAge) {
-        struct State { GPUGiReservoir r;double probability; };
-        std::vector<State> states{{{},1.0}};
-        for(u32 frame=0;frame<5;++frame) {
-            std::vector<State> next;
-            for(const auto& state:states)for(float weight:{1.f,3.f}) {
-                GPUGiReservoir fresh{};auto sample=secondary();sample.flags|=GI_PROPOSAL_VALID;
-                giAddCandidate(fresh,sample,weight*0.5f,0.5f,0);giFinalize(fresh);
-                if(!state.r.M || state.r.age>=1) {next.push_back({fresh,state.probability*0.5});continue;}
-                const u32 m=std::min(state.r.M,2u);
-                const double oldWeight=double(state.r.target)*state.r.W*m;
-                const double chooseOld=oldWeight/(oldWeight+weight);
-                for(bool selectedOld:{false,true}) {
-                    auto merged=fresh;
-                    giMerge(merged,state.r,state.r.target,true,selectedOld?0.f:0.999999f,2);
-                    if(oldEndpointAge)merged.age=selectedOld?state.r.age+1:0;
-                    giFinalize(merged);
-                    next.push_back({merged,state.probability*0.5*(selectedOld?chooseOld:1-chooseOld)});
-                }
-            }
-            states=std::move(next);
-        }
-        double mean=0,probability=0;
-        for(const auto& state:states) {mean+=state.probability*state.r.target*state.r.W;probability+=state.probability;}
-        CHECK(probability==doctest::Approx(1));return mean;
-    };
-    CHECK(expectation(false)==doctest::Approx(2).epsilon(1e-6));
-    CHECK(expectation(true)==doctest::Approx(182666318.0/91265265.0).epsilon(1e-6));
-    CHECK(expectation(true)>2.001);
 }
 
 

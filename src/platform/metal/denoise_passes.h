@@ -5,37 +5,38 @@
 #include <array>
 #include <string>
 namespace phosphor {
-// SOURCE ONLY / NON VERIFIED. Separate physical history pairs per active
-// view/signal; reusable by reflection composition or another lighting consumer.
+// Every active signal has its own pair of history buffers in each view that draws it.
 class DenoisePasses {
 public:
     DenoisePasses(MetalContext&,PipelineCache&,const LaunchOptions&);
     ~DenoisePasses();
-    void prepareFrame(const ShadowPasses::Frame&,u64 signalEpoch,const std::array<u64,4>& currentRevisions,
-                      bool useDirectLighting,
-                      u32 softSignals=0,bool softChange=false,bool stationary=false);
-    void invalidateAll(const char* reason);
+    struct FrameInputs {
+        std::array<u64,4> revisions; // by DENOISE_SIGNAL_*: changes with all that makes the signal's history worthless, the scene included
+        bool localLights;            // the direct signal holds something
+        u32 lobeFeatures;            // the material features the specular lobe kernels are requested for, 0 = none
+        bool lobeGuide;              // the transport serves its lobe variants, so the lobe kernels may serve too
+        u64 signalEpoch;             // changes with all that a signal depends on, also where its history does not restart for it
+    };
+    /// Decides the frame's active signals and starts their histories.
+    void prepareFrame(const ShadowPasses::Frame&,const FrameInputs&);
     /// Frames the signal's history of the current view holds, counting this one (1 = reset now).
     [[nodiscard]] u32 historyFrames(u32 signal)const;
-    rg::TextureRef addSignal(rg::RenderGraph&,u32 signal,rg::TextureRef raw,rg::TextureRef motion,
-                            rg::BufferRef surfaces,rg::BufferRef specularMetadata={},rg::BufferRef lobeGuide={});
-    /// F15.1 (ticket 08): the scene's material feature union for the specular lobe kernels (0 = base kernels); the kernels are requested whenever it is nonzero and used when `enable` (the transport serves its lobe variants). Call before prepareFrame.
-    void configureLobe(u32 featureMask,bool enable);
-    /// F16 R7 (third review): requests and waits for the five specular lobe kernels of `featureMask` (0: nothing), the kernels configureLobe
+    /// Declares the filters of the prepared frame's active signals.  `signals` is indexed by DENOISE_SIGNAL_*; an inactive one is returned
+    /// as it came.
+    std::array<rg::TextureRef,4> addSignals(rg::RenderGraph&,const std::array<rg::TextureRef,4>& signals,rg::TextureRef motion,
+                                            rg::BufferRef surfaces,rg::BufferRef specularMetadata,rg::BufferRef lobeGuide);
+    /// Requests and waits for the five specular lobe kernels of `featureMask` (0: nothing), the kernels prepareFrame
     /// selects once the lobe guide of a scene whose featured materials are all routed at the load appears (a run-time activation).
     void prewarmLobe(u32 featureMask);
-    /// F16.46 (WP UNION): requests (never waits for) the five specular lobe kernels of `featureMask` (0: nothing) and answers whether each
-    /// is ready (renderer/feature_serve.h unionPipelineReady): the target union of a held delta (Engine::f16UnionOwnersReady).
+    /// Requests (never waits for) the five specular lobe kernels of `featureMask` (0: nothing) and answers whether each
+    /// is ready (PipelineCache::gateReady): the target union of a held delta (Engine::f16UnionOwnersReady).
     bool lobeReady(u32 featureMask);
-    /// True when this frame's specular denoiser runs the lobe-contract kernels.
-    [[nodiscard]] bool lobeKernelsActive() const;
-    std::array<rg::TextureRef,3> addDiffuseSignals(rg::RenderGraph&,std::array<rg::TextureRef,3> raw,
-                                                rg::TextureRef motion,rg::BufferRef surfaces,bool useDirectLighting);
     void bindFrame(MetalGraphExecutor&);
     [[nodiscard]] u64 version() const;
     [[nodiscard]] bool check(u32 slot) const;
     // Immutable actual checker-encoding tag and GPU counters; requires the
     // tagged frame's real completion before reading a slot that is not reused.
+    // Empty when the slot's frame did not denoise the signal.
     [[nodiscard]] std::string completedCheckpoint(u32 slot,u32 signal) const;
     [[nodiscard]] bool ready() const;
 private:

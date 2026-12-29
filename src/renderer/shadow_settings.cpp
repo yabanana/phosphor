@@ -22,7 +22,7 @@ void validateShadowSettings(const ShadowSettings& s) {
     if (s.mapResolution < 16 || s.mapResolution > 8192 || (s.transmittanceDivisor != 1 && s.transmittanceDivisor != 2 && s.transmittanceDivisor != 4) ||
         s.mapResolution / s.transmittanceDivisor < 16 || s.blockerSamples < 1 || s.blockerSamples > 64 ||
         s.filterSamples < 1 || s.filterSamples > 64 || s.historySamples < 1 || s.historySamples > 64 ||
-        s.contactSteps < 1 || s.contactSteps > 64 || s.cacheCapacity < 1 || s.cacheCapacity > 4096 ||
+        s.contactSteps < 1 || s.contactSteps > 64 ||
         !(s.distance > 0 && std::isfinite(s.distance)) || !(s.casterReach >= 0 && std::isfinite(s.casterReach)) ||
         !(s.splitLambda >= 0 && s.splitLambda <= 1) || !(s.sunAngularRadius >= 0 && s.sunAngularRadius < 0.25f) ||
         !(s.depthBiasWorld >= 0 && std::isfinite(s.depthBiasWorld)) ||
@@ -123,79 +123,5 @@ std::array<float,3> shadowSolarDirection(glm::vec3 towardLight,float radius,floa
     const float phi=6.283185307179586f*v;
     const glm::vec3 d=light*cosTheta+(right*std::cos(phi)+up*std::sin(phi))*sinTheta;
     return {d.x,d.y,d.z};
-}
-u64 shadowDirtyTiles(const GPUShadowCascade& c,const ShadowBounds& b) {
-    if(!finite(b.minimum)||!finite(b.maximum)||glm::any(glm::greaterThan(b.minimum,b.maximum))) return ~u64(0);
-    glm::vec2 lo(std::numeric_limits<float>::max()),hi(-std::numeric_limits<float>::max());
-    const glm::mat4 m=glm::make_mat4(c.viewProjection);
-    for(u32 i=0;i<8;++i) {
-        const glm::vec3 p(i&1u?b.maximum.x:b.minimum.x,i&2u?b.maximum.y:b.minimum.y,i&4u?b.maximum.z:b.minimum.z);
-        const glm::vec4 clip=m*glm::vec4(p,1);
-        if(!std::isfinite(clip.x)||!std::isfinite(clip.y)) return ~u64(0);
-        const glm::vec2 uv=glm::vec2(clip.x,-clip.y)*0.5f+0.5f;
-        lo=glm::min(lo,uv); hi=glm::max(hi,uv);
-    }
-    if(hi.x<0 || hi.y<0 || lo.x>1 || lo.y>1) return 0;
-    const float guard=c.texelWorld/std::max(2*c.radius,1e-6f);
-    lo-=glm::vec2(guard); hi+=glm::vec2(guard);
-    // One texel guard accounts for PCSS blockers across a tile boundary. The
-    // consumer must additionally expand bounds by its maximum filter radius.
-    const int x0=std::clamp(int(std::floor(lo.x*8)),0,7),x1=std::clamp(int(std::floor(hi.x*8)),0,7);
-    const int y0=std::clamp(int(std::floor(lo.y*8)),0,7),y1=std::clamp(int(std::floor(hi.y*8)),0,7);
-    u64 mask=0;
-    for(int y=y0;y<=y1;++y) for(int x=x0;x<=x1;++x) mask|=u64(1)<<(y*8+x);
-    return mask;
-}
-
-ShadowStaticCache::ShadowStaticCache(u32 capacity):entries_(capacity) {
-    if(capacity==0 || capacity>4096) throw std::invalid_argument("invalid shadow cache capacity");
-}
-void ShadowStaticCache::beginFrame(u64 frame,u64 completed,u32 budget) {
-    if(frame<frame_ || completed<completed_) throw std::invalid_argument("shadow cache timeline regressed");
-    frame_=frame; completed_=completed; budget_=budget; updates_=0;
-    for(auto& e:entries_) e.reserved=false;
-}
-ShadowCacheDecision ShadowStaticCache::request(ShadowCacheKey key,ShadowCacheRevision revision) {
-    if(key.cascade>=4 || key.tile>=64) throw std::out_of_range("shadow cache key");
-    u32 found=~0u;
-    for(u32 i=0;i<entries_.size();++i) if(entries_[i].occupied && entries_[i].key==key) { found=i; break; }
-    if(found!=~0u) {
-        auto& e=entries_[found]; e.touched=frame_;
-        if(e.valid && e.stored==revision) return {ShadowCacheAction::Cached,found,e.writer};
-        if(e.reserved) return {ShadowCacheAction::DynamicFallback,found,0};
-    }
-    if(updates_>=budget_) return {};
-    if(found==~0u) {
-        u64 oldest=std::numeric_limits<u64>::max();
-        for(u32 i=0;i<entries_.size();++i) {
-            const auto& e=entries_[i];
-            if(e.reserved || (e.occupied && std::max(e.reader,e.writer)>completed_)) continue;
-            if(!e.occupied) { found=i; break; }
-            if(e.touched<oldest) { found=i; oldest=e.touched; }
-        }
-        if(found==~0u) return {};
-    }
-    auto& e=entries_[found];
-    const u64 wait=std::max(e.writer,e.reader);
-    e.key=key; e.occupied=true; e.valid=false; e.reserved=true; e.requested=revision; e.touched=frame_;
-    ++updates_;
-    return {ShadowCacheAction::Update,found,wait};
-}
-void ShadowStaticCache::publish(u32 index,ShadowCacheRevision revision,u64 submission) {
-    auto& e=entries_.at(index);
-    if(!e.reserved || e.requested!=revision || submission<std::max(e.writer,e.reader))
-        throw std::logic_error("obsolete or unordered shadow cache publication");
-    e.stored=revision; e.writer=submission; e.valid=true; e.reserved=false;
-}
-void ShadowStaticCache::read(u32 index,u64 submission) {
-    auto& e=entries_.at(index);
-    if(!e.valid || submission<e.writer || submission<e.reader) throw std::logic_error("unordered shadow cache read");
-    e.reader=submission;
-}
-void ShadowStaticCache::invalidate(ShadowCacheKey key) { for(auto& e:entries_) if(e.occupied && e.key==key) { e.valid=false; e.reserved=false; } }
-void ShadowStaticCache::invalidateLight(u32 light) { for(auto& e:entries_) if(e.occupied && e.key.light==light) { e.valid=false; e.reserved=false; } }
-void ShadowStaticCache::clear() {
-    for(const auto& e:entries_) if(std::max(e.reader,e.writer)>completed_) throw std::logic_error("shadow cache still in flight");
-    std::fill(entries_.begin(),entries_.end(),Entry{});
 }
 } // namespace phosphor

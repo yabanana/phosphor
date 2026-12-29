@@ -12,7 +12,7 @@ namespace phosphor {
 // Which residency set an allocation belongs to.
 enum class ResidencyClass : u8 {
     Static,    // engine lifetime: upload rings, tables, render targets
-    Streaming, // level content: geometry and material textures (F22 streams these)
+    Streaming, // level content: geometry and material textures
     COUNT
 };
 
@@ -21,7 +21,7 @@ enum class ResidencyClass : u8 {
 // not make resources resident on their own).
 //
 // One set per ResidencyClass, all attached to the MTL4 queue (well below the
-// limit of 32 sets per queue, S-MEM-5).  add()/remove() only record changes;
+// limit of 32 sets per queue, S-MEM-5).  add()/release() only record changes;
 // commit() -- called by MetalContext right before each command-buffer commit
 // -- commits the sets that changed, so a frame costs at most one commit per
 // set and none when nothing changed.  Heaps count as one allocation each.
@@ -35,20 +35,22 @@ public:
         u32 commits     = 0;
     };
 
-    /// The sets are attached to `queue` and, if given, to `asyncQueue` (F2.6).
-    ResidencyManager(MTL::Device* device, MTL4::CommandQueue* queue, MTL4::CommandQueue* asyncQueue = nullptr);
+    /// The sets are attached to both queues.
+    ResidencyManager(MTL::Device* device, MTL4::CommandQueue* queue, MTL4::CommandQueue* asyncQueue);
     ~ResidencyManager();
 
     ResidencyManager(const ResidencyManager&) = delete;
     ResidencyManager& operator=(const ResidencyManager&) = delete;
 
     void add(const MTL::Allocation* allocation, ResidencyClass cls);
-    /// Remove from whichever set holds it (no-op if it is not resident).
-    bool remove(const MTL::Allocation *allocation);
+    /// Release an object that no frame uses any more, after it leaves the set that holds it, if any does.
+    void release(NS::Object* object);
     /// Commit the sets with pending changes.
     void commit();
 
     [[nodiscard]] Stats stats(ResidencyClass cls) const;
+    /// Changes whenever an allocation leaves its set.
+    [[nodiscard]] u64 generation() const { return generation_; }
 
 private:
     static constexpr u32 COUNT = static_cast<u32>(ResidencyClass::COUNT);
@@ -58,7 +60,8 @@ private:
     std::array<MTL::ResidencySet*, COUNT> sets_{};
     std::array<bool, COUNT> dirty_{};
     std::array<u32, COUNT> commits_{};
-    std::unordered_map<const MTL::Allocation*, ResidencyClass> owner_;
+    std::unordered_map<const NS::Object*, ResidencyClass> owner_; // of the allocations add() was given
+    u64 generation_ = 0;
 };
 
 } // namespace phosphor

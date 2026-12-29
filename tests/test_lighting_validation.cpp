@@ -6,6 +6,7 @@
 #include "null_texture_manager.h"
 #include <doctest/doctest.h>
 #include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -25,7 +26,7 @@ struct Fixture {
 }
 
 TEST_CASE("lighting fixture: all named scenarios are explicit and invalid choices fail") {
-    CHECK(LightingValidation::scenarios().size() == 11);
+    CHECK(LightingValidation::scenarios().size() == 13);
     for (std::string_view name : LightingValidation::scenarios()) {
         CHECK(LightingValidation::validScenario(name));
         LightingValidation scene{std::string(name)};
@@ -78,13 +79,52 @@ TEST_CASE("lighting fixture: Cornell emits only its physical downward-facing pan
     CHECK(panel.emissiveFactor == glm::vec3(12));
     CHECK_FALSE(panel.doubleSided);
     const auto& transform = f.read().getComponent<TransformComponent>(f.bench.emissivePanel());
-    CHECK(transform.position.y == doctest::Approx(3.98));
-    CHECK(transform.scale.x * transform.scale.z == doctest::Approx(0.8));
-    const auto normal = glm::mat3(transform.worldMatrix) * glm::vec3(0, 1, 0);
+    CHECK(transform.local[3].y == doctest::Approx(3.98));
+    CHECK(glm::length(glm::cross(glm::vec3(transform.local[0]), glm::vec3(transform.local[2]))) ==
+          doctest::Approx(0.8)); // panel area
+    const auto normal = glm::mat3(transform.local) * glm::vec3(0, 1, 0);
     CHECK(normal.y < -0.99f);
     f.ecs.endFrame(); f.bench.update(0.5f, f.ecs);
     CHECK(f.read().getArray<TransformComponent>().changes().empty());
     CHECK(f.read().getArray<MaterialComponent>().changes().empty());
+}
+
+TEST_CASE("lighting fixture: the polar panel is lit by a spot and 9 degrees wide from the room centre") {
+    const std::array<std::pair<const char*, glm::vec3>, 2> axes{{{"polar-panel", {0, 0, 1}}, {"polar-panel-x", {1, 0, 0}}}};
+    for (const auto& [name, axis] : axes) {
+        CAPTURE(name);
+        Fixture f(name);
+        const glm::vec3 centre(0, 2, 0);
+        std::vector<GPULight> lights; extractLights(f.ecs, lights);
+        REQUIRE(lights.size() == 1);
+        CHECK(lights[0].type == LIGHT_SPOT);
+        const glm::vec3 spot(lights[0].position[0], lights[0].position[1], lights[0].position[2]);
+        const glm::vec3 aim(lights[0].direction[0], lights[0].direction[1], lights[0].direction[2]);
+        CHECK(glm::length(spot - (centre + axis)) < 1e-5f);
+        CHECK(glm::length(aim - axis) < 1e-5f);
+        u32 panels = 0;
+        for (const auto& transform : f.read().getArray<TransformComponent>().data()) {
+            if (glm::length(glm::vec3(transform.local[3]) - (centre + 2.0f * axis)) > 1e-5f) continue;
+            ++panels;
+            CHECK(std::atan(glm::length(glm::vec3(transform.local[0])) / 2 / 2) == doctest::Approx(glm::radians(9.0f)));
+            CHECK(glm::length(glm::normalize(glm::vec3(transform.local[1])) + axis) < 1e-5f);
+        }
+        CHECK(panels == 1);
+        // Only the panel and the wall facing it reflect: the capture multiplies irradiance by albedo.
+        const auto& materials = f.read().getArray<MaterialComponent>();
+        std::vector<float> reflecting; // position along the axis, from the room centre
+        for (size_t i = 0; i < materials.data().size(); ++i) {
+            CHECK(materials.data()[i].emissiveFactor == glm::vec3(0));
+            if (materials.data()[i].baseColorFactor == glm::vec4(0, 0, 0, 1)) continue;
+            const auto position = glm::vec3(f.read().getComponent<TransformComponent>(materials.entities()[i]).local[3]) - centre;
+            CHECK(glm::length(glm::cross(position, axis)) < 1e-5f);
+            reflecting.push_back(glm::dot(position, axis));
+        }
+        std::sort(reflecting.begin(), reflecting.end());
+        REQUIRE(reflecting.size() == 2);
+        CHECK(reflecting[0] == doctest::Approx(-2));
+        CHECK(reflecting[1] == doctest::Approx(2));
+    }
 }
 
 TEST_CASE("lighting fixture: thin wall is closed and documented embedded probe is inside solid") {
@@ -92,34 +132,32 @@ TEST_CASE("lighting fixture: thin wall is closed and documented embedded probe i
     REQUIRE(f.bench.thinWall() != INVALID_ENTITY);
     REQUIRE(f.bench.embeddedSolid() != INVALID_ENTITY);
     const auto& wall = f.read().getComponent<TransformComponent>(f.bench.thinWall());
-    CHECK(wall.scale.x == doctest::Approx(0.01));
+    CHECK(glm::length(glm::vec3(wall.local[0])) == doctest::Approx(0.01));
     const auto& wallMesh = f.read().getComponent<MeshInstanceComponent>(f.bench.thinWall());
     CHECK(wallMesh.castsShadows());
     CHECK(f.scene.meshInfos()[wallMesh.meshHandle].indexCount == 36); // six actual faces
     const auto& solid = f.read().getComponent<TransformComponent>(f.bench.embeddedSolid());
-    const glm::vec4 local = glm::inverse(solid.worldMatrix) * glm::vec4(f.bench.embeddedProbeAnchor(), 1);
+    const glm::vec4 local = glm::inverse(solid.local) * glm::vec4(f.bench.embeddedProbeAnchor(), 1);
     for (u32 c = 0; c < 3; ++c) CHECK(std::abs(local[c]) < 0.5f);
     const auto& panel = f.read().getComponent<TransformComponent>(f.bench.emissivePanel());
-    CHECK(panel.position.x < -0.5f); // explicit dark compartment behind wall
+    CHECK(panel.local[3].x < -0.5f); // explicit dark compartment behind wall
     // This verifies an anchor/solid geometry relation. It does not assert that
     // the runtime's automatically fitted probe grid includes this point.
 }
 
 TEST_CASE("lighting fixture: moving sources and disoccluder touch exact ECS state") {
-    for (const std::string name : {"moving-sun", "moving-emissive", "disocclusion", "cache-stress"}) {
+    for (const std::string name : {"moving-sun", "moving-emissive", "disocclusion"}) {
         CAPTURE(name);
         Fixture f(name);
         const EntityID actor = name == "moving-sun" ? f.bench.sun() : name == "moving-emissive" ? f.bench.emissivePanel() : f.bench.movingCaster();
-        const glm::mat4 before = f.read().getComponent<TransformComponent>(actor).worldMatrix;
+        const glm::mat4 before = f.read().getComponent<TransformComponent>(actor).local;
         f.ecs.endFrame();
         f.bench.update(0.75f, f.ecs);
-        CHECK(f.read().getComponent<TransformComponent>(actor).worldMatrix != before);
+        CHECK(f.read().getComponent<TransformComponent>(actor).local != before);
         const auto changes = f.read().getArray<TransformComponent>().changes();
-        CHECK_FALSE(changes.all);
-        CHECK(changes.changed.size() == (name == "cache-stress" ? 37 : 1));
+        CHECK(changes.changed.size() == 1);
         CHECK(f.read().getArray<MaterialComponent>().changes().changed.size() ==
-              (name == "moving-emissive" || name == "cache-stress" ? 1 : 0));
-        if (name == "cache-stress") CHECK(f.read().getComponent<MeshInstanceComponent>(actor).isStatic());
+              (name == "moving-emissive" ? 1 : 0));
         if (name == "moving-emissive") {
             CHECK(f.read().getComponent<MaterialComponent>(actor).emissiveFactor.x > 12);
             CHECK_FALSE(f.read().getComponent<MeshInstanceComponent>(actor).isStatic());
@@ -148,14 +186,15 @@ TEST_CASE("lighting fixture: offscreen caster has a visible geometric shadow tar
                     glm::lookAt(camera.position, camera.target, glm::vec3(0, 1, 0));
     const auto& caster = f.read().getComponent<TransformComponent>(f.bench.movingCaster());
     for (float x : {-0.5f, 0.5f}) for (float y : {-0.5f, 0.5f}) for (float z : {-0.5f, 0.5f}) {
-        const glm::vec4 clip = vp * caster.worldMatrix * glm::vec4(x, y, z, 1);
+        const glm::vec4 clip = vp * caster.local * glm::vec4(x, y, z, 1);
         REQUIRE(clip.w > 0);
         CHECK(clip.x / clip.w < -1); // whole caster beyond left camera plane
     }
     std::vector<GPULight> lights; extractLights(f.read(), lights);
     REQUIRE(lights.size() == 1);
     const glm::vec3 toward(-lights[0].direction[0], -lights[0].direction[1], -lights[0].direction[2]);
-    const glm::vec3 projected = caster.position - toward * (caster.position.y / toward.y);
+    const glm::vec3 position(caster.local[3]);
+    const glm::vec3 projected = position - toward * (position.y / toward.y);
     CHECK(std::abs(projected.x) < 1e-4f); CHECK(std::abs(projected.z) < 1e-4f); CHECK(std::abs(projected.y) < 1e-4f);
     CHECK(f.read().getComponent<MeshInstanceComponent>(f.bench.movingCaster()).castsShadows());
 }
@@ -165,8 +204,8 @@ TEST_CASE("lighting fixture: bias corpus freezes plate distances and nominal dis
     std::array<bool, 3> found{};
     const float heights[] = {0.02f, 0.5f, 2.0f};
     for (const auto& transform : f.read().getArray<TransformComponent>().data()) {
-        if (std::abs(transform.scale.y - 0.005f) > 1e-6f) continue;
-        for (u32 i = 0; i < 3; ++i) found[i] |= std::abs(transform.position.y - heights[i]) < 1e-6f;
+        if (std::abs(glm::length(glm::vec3(transform.local[1])) - 0.005f) > 1e-6f) continue;
+        for (u32 i = 0; i < 3; ++i) found[i] |= std::abs(transform.local[3].y - heights[i]) < 1e-6f;
     }
     for (bool plate : found) CHECK(plate);
     CHECK(LightingValidation::NominalSunAngularRadius == doctest::Approx(0.00465));
@@ -187,23 +226,12 @@ TEST_CASE("lighting fixture: disocclusion script reports each cut once") {
     LightingValidation staticBench("cornell"); CHECK_FALSE(staticBench.scriptedCamera(0, p, target, cut));
 }
 
-TEST_CASE("lighting fixture: update guards dt and teardown only removes owned entities") {
+TEST_CASE("lighting fixture: a zero dt changes nothing and an invalid one is refused") {
     Fixture f("moving-emissive");
-    const EntityID unrelated = f.ecs.createEntity();
-    TransformComponent extra; f.ecs.addComponent(unrelated, std::move(extra));
-    CHECK_THROWS_AS(f.bench.setup(f.ecs, f.scene, f.textures), std::logic_error);
     f.ecs.endFrame(); f.bench.update(0, f.ecs);
     CHECK(f.read().getArray<TransformComponent>().changes().empty());
     CHECK_THROWS_AS(f.bench.update(-1, f.ecs), std::invalid_argument);
     CHECK_THROWS_AS(f.bench.update(std::numeric_limits<float>::quiet_NaN(), f.ecs), std::invalid_argument);
-    f.bench.teardown(f.ecs, f.scene);
-    CHECK(f.ecs.entityCount() == 1);
-    CHECK(f.ecs.hasComponent<TransformComponent>(unrelated));
-    CHECK(f.read().getArray<MeshInstanceComponent>().size() == 0);
-    CHECK(f.read().getArray<MaterialComponent>().size() == 0);
-    CHECK(f.bench.entities().empty());
-    f.bench.teardown(f.ecs, f.scene); // idempotent
-    f.ecs.destroyEntity(unrelated);
 }
 
 TEST_CASE("F10 alpha mip fixture distinguishes mip0 from mip1 before GPU execution") {
@@ -241,8 +269,8 @@ TEST_CASE("F10 penumbra fixture has exact elevated plates and a vertical physica
     u32 eight = 0, thirtyTwo = 0;
     const auto& transforms = f.read().getArray<TransformComponent>();
     for (const auto& transform : transforms.data()) {
-        eight += transform.position.y == 8;
-        thirtyTwo += transform.position.y == 32;
+        eight += transform.local[3].y == 8;
+        thirtyTwo += transform.local[3].y == 32;
     }
     CHECK(eight == 1);
     CHECK(thirtyTwo == 1);
@@ -256,7 +284,7 @@ TEST_CASE("F12 emissive step: only radiance changes before render frame256 and s
     const EntityID panel = f.bench.emissivePanel();
     REQUIRE(panel != INVALID_ENTITY);
     REQUIRE(LightingValidation::EmissiveStepFrame == 256);
-    const glm::mat4 initialWorld = f.read().getComponent<TransformComponent>(panel).worldMatrix;
+    const glm::mat4 initialWorld = f.read().getComponent<TransformComponent>(panel).local;
     const auto initialCamera = f.bench.getDefaultCamera();
     REQUIRE(f.read().getArray<LightComponent>().size() == 0);
     FrameScene before, after;
@@ -270,10 +298,9 @@ TEST_CASE("F12 emissive step: only radiance changes before render frame256 and s
         f.bench.update(frame % 17 == 0 ? 0.125f : 1.0f / 60.0f, f.ecs);
         const float expected = frame <= 255 ? 12.0f : 6.0f;
         CHECK(f.read().getComponent<MaterialComponent>(panel).emissiveFactor == glm::vec3(expected));
-        CHECK(f.read().getComponent<TransformComponent>(panel).worldMatrix == initialWorld);
+        CHECK(f.read().getComponent<TransformComponent>(panel).local == initialWorld);
         CHECK(f.read().getArray<TransformComponent>().changes().empty());
         const auto changes = f.read().getArray<MaterialComponent>().changes();
-        CHECK_FALSE(changes.all);
         CHECK(changes.changed.size() == (frame == 256 ? 1 : 0));
         totalMaterialChanges += static_cast<u32>(changes.changed.size());
         if (frame == 255 || frame == 256) {
@@ -295,9 +322,40 @@ TEST_CASE("F12 emissive step: only radiance changes before render frame256 and s
     CHECK(before.materials.size() == after.materials.size());
     CHECK(f.bench.getDefaultCamera().position == initialCamera.position);
     CHECK(f.bench.getDefaultCamera().target == initialCamera.target);
-    // Reusing the fixture must re-arm the one-shot without retaining old state.
-    f.bench.teardown(f.ecs, f.scene);
-    f.bench.setup(f.ecs, f.scene, f.textures);
-    f.bench.update(0, f.ecs); f.bench.update(1.0f / 60.0f, f.ecs);
-    CHECK(f.read().getComponent<MaterialComponent>(f.bench.emissivePanel()).emissiveFactor == glm::vec3(12));
+}
+
+TEST_CASE("rf.07a.rest_has_no_change: motion-rest writes a transform only when the pose changes") {
+    Fixture f("motion-rest");
+    const glm::vec3 start(f.read().getComponent<TransformComponent>(f.bench.movingCaster()).local[3]);
+    glm::vec3 previous = start;
+    f.ecs.endFrame();
+    for (u32 frame = 0; frame < 160; ++frame) {
+        CAPTURE(frame);
+        f.bench.update(1.0f / 60.0f, f.ecs);
+        f.bench.update(0, f.ecs); // a repeated instant of a settled reference
+        const bool moving = frame >= 32 && frame < 64;
+        const auto changes = f.read().getArray<TransformComponent>().changes();
+        CHECK(changes.changed.size() == (moving || frame == 96 ? 1 : 0));
+        CHECK(f.read().getArray<MaterialComponent>().changes().empty());
+        const glm::vec3 position(f.read().getComponent<TransformComponent>(f.bench.movingCaster()).local[3]);
+        if (moving) CHECK(position.x - previous.x == doctest::Approx(0.075));
+        previous = position;
+        f.ecs.endFrame();
+    }
+    CHECK(previous.x == doctest::Approx(start.x + 0.8f));
+}
+
+TEST_CASE("lighting fixture: motion-rest cuts the camera once, at frame 128") {
+    LightingValidation bench("motion-rest");
+    double time = 0;
+    glm::vec3 position, target, rest;
+    bool cut = false;
+    for (u32 frame = 0; frame < 160; ++frame) {
+        CAPTURE(frame);
+        time += 1.0f / 60.0f; // the engine asks for the time of the frame it is about to draw
+        REQUIRE(bench.scriptedCamera(time, position, target, cut));
+        if (frame == 0) rest = position;
+        CHECK(cut == (frame == 128));
+        CHECK((position == rest) == (frame < 128));
+    }
 }

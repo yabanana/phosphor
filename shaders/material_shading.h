@@ -77,9 +77,6 @@ struct ShadingResult {
     // zero for base materials and whenever kMaterialFeatures has no resolved feature.  One source for the
     // visibility resolve, the guide kernel and the indexed receivers.
     LobeParams lobes;
-#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 42: the decal history key of the pixel (decal module only; 0 without a keyed row)
-    uint decalKey = 0u;
-#endif
 #ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE // F16 ticket 26: the transmitted environment weight of a Transparency-pass fragment (lit modules only)
     float3 transmittedWeight = float3(0.0f);
 #endif
@@ -131,318 +128,7 @@ static half4 sampleSlot(const device TextureHandle *table, uint index, uint slot
     return half4(table[index].tex.sample(kMaterialSampler, uv, gradient2d(dx, dy)));
 }
 
-static float3 evaluateLight(float3 N, float3 V, float3 L, float3 radiance, float3 albedo, float metallic,
-                            float roughness) {
-    const float3 H = normalize(V + L);
-    const float NdotL = saturate(dot(N, L));
-    const float NdotV = max(dot(N, V), 1e-4);
-    const float NdotH = saturate(dot(N, H));
-    const float VdotH = saturate(dot(V, H));
-    if (NdotL <= 0.0) {
-        return float3(0.0);
-    }
-
-    const BsdfBaseLobes lobes =
-        bsdfBaseEval(NdotL, NdotV, NdotH, VdotH, albedo, metallic, bsdfAlpha(roughness), 1.0f);
-    return (lobes.diffuse + lobes.specular) * radiance * NdotL;
-}
-
-// F13: the sun is a disk of uniform radiance and angular radius r (the same
-// disk shadows, reflections and the reference use). Returns the irradiance-
-// normalised specular term, (1/Omega) * integral over the disk of f_s cos.
-// Where the GGX lobe is wide or far from the reflected disk, the point
-// evaluation already equals the integral; elsewhere a deterministic uniform
-// solid-angle quadrature (golden-angle spiral) is used at the pixel centre.
-static float3 sunDiskSpecular(float3 N, float3 V, float3 L, float3 albedo, float metallic, float roughness,
-                              float angularRadius) {
-    const float a = bsdfAlpha(roughness);
-    const float NdotV = max(dot(N, V), 1e-4);
-    const float3 f0 = bsdfBaseF0(albedo, metallic);
-    const float3 R = reflect(-V, N);
-    const float separation = acos(clamp(dot(R, L), -1.0f, 1.0f));
-    const bool narrow = a < 0.05f && separation < 4.0f * angularRadius + 16.0f * a;
-    const uint count = !narrow ? 1u : (a < 2.0f * angularRadius ? 128u : 32u);
-    const float3 t = normalize(cross(abs(L.z) < 0.999f ? float3(0, 0, 1) : float3(0, 1, 0), L)), b = cross(L, t);
-    const float oneMinusCos = 1.0f - cos(angularRadius);
-    float3 sum = float3(0.0);
-    for (uint k = 0; k < count; ++k) {
-        float3 Lk = L;
-        if (count > 1u) {
-            const float z = 1.0f - (float(k) + 0.5f) / float(count) * oneMinusCos, s = sqrt(max(0.0f, 1.0f - z * z));
-            const float phi = 2.39996323f * float(k);
-            Lk = t * (s * cos(phi)) + b * (s * sin(phi)) + L * z;
-        }
-        const float NdotL = saturate(dot(N, Lk));
-        if (NdotL <= 0.0f) continue;
-        const float3 H = normalize(V + Lk);
-        sum += bsdfBaseSpecular(NdotL, NdotV, saturate(dot(N, H)), saturate(dot(V, H)), f0, a) * NdotL;
-    }
-    return sum / float(count);
-}
-
-// F15.1: the same two functions for a material with KHR_materials_ior/specular (bsdf.h, section
-// "KHR_materials_ior + KHR_materials_specular"); the base versions above stay untouched.
-static float3 evaluateLightSpec(float3 N, float3 V, float3 L, float3 radiance, float3 albedo, float metallic,
-                                float roughness, BsdfDielectricSpec spec, BsdfIrid irid = bsdfIridNone(), float diffuseScale = 1.0f) {
-    const float3 H = normalize(V + L);
-    const float NdotL = saturate(dot(N, L));
-    const float NdotV = max(dot(N, V), 1e-4);
-    const float NdotH = saturate(dot(N, H));
-    const float VdotH = saturate(dot(V, H));
-    if (NdotL <= 0.0) {
-        return float3(0.0);
-    }
-    // F15.1 (ticket 12): with a film the Fresnel is evaluated at this sample's V.H (bsdfSpecEvalIrid; no film = bsdfSpecEval's expression).
-    const float a = bsdfAlpha(roughness);
-    const BsdfBaseLobes lobes = bsdfSpecEvalIrid(spec, irid, bsdfDGGX(NdotH, a) * bsdfVSmithGGXCorrelated(NdotV, NdotL, a), VdotH, albedo, metallic);
-    return (lobes.diffuse * diffuseScale + lobes.specular) * radiance * NdotL; // ticket 13: the diffuse base of a transmissive material is mixed by 1 - t
-}
-
-static float3 sunDiskSpecularSpec(float3 N, float3 V, float3 L, float3 albedo, float metallic, float roughness,
-                                  float angularRadius, BsdfDielectricSpec spec, BsdfIrid irid = bsdfIridNone()) {
-    const float a = bsdfAlpha(roughness);
-    const float NdotV = max(dot(N, V), 1e-4);
-    const float3 R = reflect(-V, N);
-    const float separation = acos(clamp(dot(R, L), -1.0f, 1.0f));
-    const bool narrow = a < 0.05f && separation < 4.0f * angularRadius + 16.0f * a;
-    const uint count = !narrow ? 1u : (a < 2.0f * angularRadius ? 128u : 32u);
-    const float3 t = normalize(cross(abs(L.z) < 0.999f ? float3(0, 0, 1) : float3(0, 1, 0), L)), b = cross(L, t);
-    const float oneMinusCos = 1.0f - cos(angularRadius);
-    float3 sum = float3(0.0);
-    for (uint k = 0; k < count; ++k) {
-        float3 Lk = L;
-        if (count > 1u) {
-            const float z = 1.0f - (float(k) + 0.5f) / float(count) * oneMinusCos, s = sqrt(max(0.0f, 1.0f - z * z));
-            const float phi = 2.39996323f * float(k);
-            Lk = t * (s * cos(phi)) + b * (s * sin(phi)) + L * z;
-        }
-        const float NdotL = saturate(dot(N, Lk));
-        if (NdotL <= 0.0f) continue;
-        const float3 H = normalize(V + Lk);
-        const float NdotH = saturate(dot(N, H)), VdotH = saturate(dot(V, H));
-        sum += bsdfDGGX(NdotH, a) * bsdfVSmithGGXCorrelated(NdotV, NdotL, a) *
-               bsdfSpecColorIrid(spec, irid, bsdfSpecFresnel(spec, VdotH), albedo, metallic, VdotH) * NdotL;
-    }
-    return sum / float(count);
-}
-
-// F15.1 (ticket 16): subsurface thin mode (bsdf.h).  A light on the FRONT hemisphere sees the reflected lobes with the diffuse scaled
-// by 1 - w; a light on the BACK hemisphere lights the visible face through the transmitted lobe w (1 - F(V.H)) color / pi |N.L|.
-// `spec` is the dielectric of the extended path (the default f0 0.04, f90 1 for a thin-only material).
-static float3 evaluateLightThin(float3 N, float3 V, float3 L, float3 radiance, float3 albedo, float metallic, float roughness,
-                                BsdfDielectricSpec spec, BsdfThin thin) {
-    const float3 H = normalize(V + L);
-    const float NdotLs = dot(N, L);
-    const float NdotV = max(dot(N, V), 1e-4);
-    if (NdotLs > 0.0f) {
-        const float NdotL = saturate(NdotLs);
-        const float NdotH = saturate(dot(N, H));
-        const float VdotH = saturate(dot(V, H));
-        const float a = bsdfAlpha(roughness);
-        const BsdfBaseLobes lobes = bsdfSpecEval(spec, NdotL, NdotV, NdotH, VdotH, albedo, metallic, a);
-        return (lobes.diffuse * bsdfThinReflectScale(thin) + lobes.specular) * radiance * NdotL;
-    }
-    if (NdotLs < 0.0f && dot(V + L, V + L) > 1e-20f)
-        return bsdfThinTransmitted(thin, saturate(dot(V, H)), metallic) * radiance * (-NdotLs);
-    return float3(0.0);
-}
-// The sun of a thin material: reflected and transmitted terms at the disk centre (the diffuse rule), the specular lobe over the disk.
-static float3 sunThinDiffuse(float3 N, float3 V, float3 L, float3 albedo, float metallic, BsdfDielectricSpec spec, BsdfThin thin) {
-    const float NdotLs = dot(N, L);
-    if (!(dot(V + L, V + L) > 1e-20f)) return float3(0.0);
-    const float VdotH = saturate(dot(V, normalize(V + L)));
-    if (NdotLs > 0.0f) return bsdfSpecDiffuse(bsdfSpecFresnel(spec, VdotH), metallic, albedo) * bsdfThinReflectScale(thin) * NdotLs;
-    if (NdotLs < 0.0f) return bsdfThinTransmitted(thin, VdotH, metallic) * (-NdotLs);
-    return float3(0.0);
-}
-
-// F15.1 (ticket 11): KHR_materials_anisotropy.  The ior/specular dielectric (or the metal) with the anisotropic D V of bsdf.h in place
-// of the isotropic GGX; the same two functions as evaluateLightSpec / sunDiskSpecularSpec otherwise.
-static float3 evaluateLightAniso(float3 N, float3 V, float3 L, float3 radiance, float3 albedo, float metallic,
-                                 BsdfDielectricSpec spec, BsdfAniso an, BsdfIrid irid = bsdfIridNone(), float diffuseScale = 1.0f) {
-    const float3 H = normalize(V + L);
-    const float NdotL = saturate(dot(N, L));
-    const float NdotV = max(dot(N, V), 1e-4);
-    const float NdotH = saturate(dot(N, H));
-    const float VdotH = saturate(dot(V, H));
-    if (NdotL <= 0.0) {
-        return float3(0.0);
-    }
-    const BsdfBaseLobes lobes = bsdfSpecEvalIrid(spec, irid, bsdfAnisoDV(an, V, L, H, NdotL, NdotV, NdotH), VdotH, albedo, metallic);
-    return (lobes.diffuse * diffuseScale + lobes.specular) * radiance * NdotL;
-}
-// Sun disk of an anisotropic lobe: the disk rule keys on the NARROWEST axis alpha_b = alpha and on the reflection axis of the
-// isotropic lobe about N (the anisotropic lobe is only wider along T'): alpha >= 0.05 evaluates the lobe at the disk centre (the
-// reference's rule); a narrower lobe near the reflection axis uses the same golden-angle quadrature as the isotropic function.
-static float3 sunDiskSpecularAniso(float3 N, float3 V, float3 L, float3 albedo, float metallic, float angularRadius,
-                                   BsdfDielectricSpec spec, BsdfAniso an, BsdfIrid irid = bsdfIridNone()) {
-    const float a = an.ab;
-    const float NdotV = max(dot(N, V), 1e-4);
-    const float3 R = reflect(-V, N);
-    const float separation = acos(clamp(dot(R, L), -1.0f, 1.0f));
-    const bool narrow = a < 0.05f && separation < 4.0f * angularRadius + 16.0f * a;
-    const uint count = !narrow ? 1u : (a < 2.0f * angularRadius ? 128u : 32u);
-    const float3 t = normalize(cross(abs(L.z) < 0.999f ? float3(0, 0, 1) : float3(0, 1, 0), L)), b = cross(L, t);
-    const float oneMinusCos = 1.0f - cos(angularRadius);
-    float3 sum = float3(0.0);
-    for (uint k = 0; k < count; ++k) {
-        float3 Lk = L;
-        if (count > 1u) {
-            const float z = 1.0f - (float(k) + 0.5f) / float(count) * oneMinusCos, s = sqrt(max(0.0f, 1.0f - z * z));
-            const float phi = 2.39996323f * float(k);
-            Lk = t * (s * cos(phi)) + b * (s * sin(phi)) + L * z;
-        }
-        const float NdotL = saturate(dot(N, Lk));
-        if (NdotL <= 0.0f) continue;
-        const float3 H = normalize(V + Lk);
-        const float NdotH = saturate(dot(N, H)), VdotH = saturate(dot(V, H));
-        sum += bsdfAnisoDV(an, V, Lk, H, NdotL, NdotV, NdotH) *
-               bsdfSpecColorIrid(spec, irid, bsdfSpecFresnel(spec, VdotH), albedo, metallic, VdotH) * NdotL;
-    }
-    return sum / float(count);
-}
-
-// F15.1 (ticket 09): KHR_materials_clearcoat.  The coat lobe c F_c D Vis (bsdf.h) over the layered material: the
-// material terms carry the pixel-wide attenuation 1 - c F_c(|V.Nc|), the coat term its own cosine max(Nc.L, 0).
-struct CoatParams {
-    float factor;    // c
-    float roughness; // clamped [0.04, 1]
-    float3 normal;   // Nc
-};
-inline float coatAttenuation(CoatParams coat, float3 V) {
-    return 1.0f - coat.factor * bsdfCoatFresnel(abs(dot(coat.normal, V)));
-}
-static float3 evaluateLightCoat(float3 N, float3 V, float3 L, float3 radiance, float3 albedo, float metallic, float roughness,
-                                BsdfDielectricSpec spec, CoatParams coat, BsdfIrid irid = bsdfIridNone(), float diffuseScale = 1.0f) {
-    float3 result = evaluateLightSpec(N, V, L, radiance, albedo, metallic, roughness, spec, irid, diffuseScale) * coatAttenuation(coat, V);
-    const float ncl = saturate(dot(coat.normal, L));
-    if (ncl > 0.0f) {
-        const float3 H = normalize(V + L);
-        const float ncv = max(dot(coat.normal, V), 1e-4f);
-        const float fc = bsdfCoatFresnel(abs(dot(coat.normal, V)));
-        result += (coat.factor * fc * bsdfCoatSpecular(ncl, ncv, saturate(dot(coat.normal, H)), bsdfAlpha(coat.roughness)) * ncl) * radiance;
-    }
-    return result;
-}
-// Irradiance-normalised coat term of the sun disk: the declared disk rule of sunDiskSpecular with the coat's own alpha
-// and reflection axis (about Nc), (1/Omega) * integral of c F_c D Vis max(Nc.L, 0).
-static float sunDiskCoat(float3 V, float3 L, float angularRadius, CoatParams coat) {
-    const float a = bsdfAlpha(coat.roughness);
-    const float3 Nc = coat.normal;
-    const float ncv = max(dot(Nc, V), 1e-4f);
-    const float3 R = reflect(-V, Nc);
-    const float separation = acos(clamp(dot(R, L), -1.0f, 1.0f));
-    const bool narrow = a < 0.05f && separation < 4.0f * angularRadius + 16.0f * a;
-    const uint count = !narrow ? 1u : (a < 2.0f * angularRadius ? 128u : 32u);
-    const float3 t = normalize(cross(abs(L.z) < 0.999f ? float3(0, 0, 1) : float3(0, 1, 0), L)), b = cross(L, t);
-    const float oneMinusCos = 1.0f - cos(angularRadius);
-    const float weight = coat.factor * bsdfCoatFresnel(abs(dot(Nc, V)));
-    float sum = 0.0f;
-    for (uint k = 0; k < count; ++k) {
-        float3 Lk = L;
-        if (count > 1u) {
-            const float z = 1.0f - (float(k) + 0.5f) / float(count) * oneMinusCos, s = sqrt(max(0.0f, 1.0f - z * z));
-            const float phi = 2.39996323f * float(k);
-            Lk = t * (s * cos(phi)) + b * (s * sin(phi)) + L * z;
-        }
-        const float ncl = saturate(dot(Nc, Lk));
-        if (ncl <= 0.0f) continue;
-        const float3 H = normalize(V + Lk);
-        sum += weight * bsdfCoatSpecular(ncl, ncv, saturate(dot(Nc, H)), a) * ncl;
-    }
-    return sum / float(count);
-}
-
-// F15.1 (ticket 13): the thin-walled transmitted term of the sun disk (a light behind a transmissive surface), irradiance-normalised:
-// (1 / Omega) * integral over the disk of f_t |N.L| (bsdfThinGlassTransmitted without the radiance).  The lobe peaks at L = -V (straight
-// through): the disk rule of sunDiskSpecular with that axis.
-static float3 sunDiskThinGlass(float3 N, float3 V, float3 L, float3 tint, float metallic, float t, float roughness, float angularRadius,
-                               BsdfDielectricSpec spec) {
-    const float a = bsdfAlpha(roughness);
-    const float separation = acos(clamp(dot(-V, L), -1.0f, 1.0f));
-    const bool narrow = a < 0.05f && separation < 4.0f * angularRadius + 16.0f * a;
-    const uint count = !narrow ? 1u : (a < 2.0f * angularRadius ? 128u : 32u);
-    const float3 tt = normalize(cross(abs(L.z) < 0.999f ? float3(0, 0, 1) : float3(0, 1, 0), L)), b = cross(L, tt);
-    const float oneMinusCos = 1.0f - cos(angularRadius);
-    float3 sum = float3(0.0);
-    for (uint k = 0; k < count; ++k) {
-        float3 Lk = L;
-        if (count > 1u) {
-            const float z = 1.0f - (float(k) + 0.5f) / float(count) * oneMinusCos, s = sqrt(max(0.0f, 1.0f - z * z));
-            const float phi = 2.39996323f * float(k);
-            Lk = tt * (s * cos(phi)) + b * (s * sin(phi)) + L * z;
-        }
-        sum += bsdfThinGlassTransmitted(spec, t, metallic, tint, N, V, Lk, a);
-    }
-    return sum / float(count);
-}
-
-// F15.1 (ticket 10): KHR_materials_sheen.  The sheen layer sits between the material and the coat: f = S D V + f_material scaling
-// (bsdf.h).  `value` is the material term for one light, irradiance-normalised (f cos, without the radiance): the analytic lights
-// and the sun disk centre use the min form of the albedo scaling, the sheen lobe is point-evaluated (the lobe is wide against the sun).
-struct SheenParams {
-    float3 color;    // S
-    float roughness; // clamped [0.07, 1]
-};
-static float3 sheenLayerLight(float3 value, float3 N, float3 V, float3 L, SheenParams sheen, const constant float* table) {
-    const float NdotL = saturate(dot(N, L));
-    if (NdotL <= 0.0f) return float3(0.0);
-    const float3 H = normalize(V + L);
-    const float NdotV = max(dot(N, V), 1e-4f), NdotH = saturate(dot(N, H));
-    const float scale = bsdfSheenScaleLight(sheen.color, sheen.roughness, NdotV, NdotL, table);
-    return value * scale + bsdfSheenLobe(sheen.color, sheen.roughness, NdotL, NdotV, NdotH) * NdotL;
-}
-// F15.3 (ticket 16 closure): a thin material that also carries ior/specular, iridescence, anisotropy or sheen.  The layered value of those
-// lobes with the diffuse base scaled by 1 - w (the diffuseScale of evaluateLightSpec / evaluateLightAniso), the transmitted lobe under the same
-// dielectric Fresnel layer (bsdfThinTransmittedSpec) and the sheen layer above both: the glTF Sample Renderer scales the whole base
-// (diffuse reflection and transmission) by albedoSheenScaling = min(1 - m E(N.V), 1 - m E(N.L)) with N.L = clampedDot(n, l) = 0 for a light
-// behind the surface and adds the sheen lobe only for N.L > 0.  N.L = 0 itself is not resolved by the table (the exact albedo falls to 0 below
-// N.L 1e-3 while the engine table stays flat), so the back-light albedo is read at N.L = 1e-3, the same constant as tools/f15_reference.py
-// THIN_BACK_NDOTL (E 0.7698 in the table against 0.7689 exact at sheen roughness 0.4).
-static float3 thinSheenBackScale(float3 value, float3 N, float3 V, SheenParams sheen, const constant float* table) {
-    const float NdotV = max(dot(N, V), 1e-4f);
-    return value * bsdfSheenScaleLight(sheen.color, sheen.roughness, NdotV, 1e-3f, table);
-}
-static float3 thinLayerLight(float3 N, float3 V, float3 L, float3 albedo, float metallic, float roughness, BsdfDielectricSpec spec, BsdfThin thin,
-                             bool anisoActive, BsdfAniso an, BsdfIrid irid, bool sheenOn, SheenParams sheen, const constant float* sheenTable) {
-    const float NdotLs = dot(N, L);
-    if (NdotLs > 0.0f) {
-        const float3 front = anisoActive ? evaluateLightAniso(N, V, L, float3(1.0f), albedo, metallic, spec, an, irid, bsdfThinReflectScale(thin))
-                                         : evaluateLightSpec(N, V, L, float3(1.0f), albedo, metallic, roughness, spec, irid, bsdfThinReflectScale(thin));
-        return sheenOn ? sheenLayerLight(front, N, V, L, sheen, sheenTable) : front;
-    }
-    if (NdotLs < 0.0f && dot(V + L, V + L) > 1e-20f) {
-        const float3 back = bsdfThinTransmittedSpec(spec, irid, thin, saturate(dot(V, normalize(V + L))), metallic) * (-NdotLs);
-        return sheenOn ? thinSheenBackScale(back, N, V, sheen, sheenTable) : back;
-    }
-    return float3(0.0);
-}
-// The sun of a thin layered material: diffuse reflection and transmission at the disk centre, the specular lobe (anisotropic or not) over the disk.
-static float3 sunThinLayer(float3 N, float3 V, float3 L, float3 albedo, float metallic, float roughness, float angularRadius, BsdfDielectricSpec spec,
-                           BsdfThin thin, bool anisoActive, BsdfAniso an, BsdfIrid irid, bool sheenOn, SheenParams sheen, const constant float* sheenTable) {
-    const float NdotLs = dot(N, L);
-    float3 sum = float3(0.0);
-    if (dot(V + L, V + L) > 1e-20f) {
-        const float VdotH = saturate(dot(V, normalize(V + L)));
-        if (NdotLs > 0.0f) sum = bsdfSpecDiffuseIrid(spec, irid, bsdfSpecFresnel(spec, VdotH), metallic, albedo, VdotH) * bsdfThinReflectScale(thin) * NdotLs;
-        else if (NdotLs < 0.0f) sum = bsdfThinTransmittedSpec(spec, irid, thin, VdotH, metallic) * (-NdotLs);
-    }
-    if (NdotLs > 0.0f) {
-        sum += anisoActive ? sunDiskSpecularAniso(N, V, L, albedo, metallic, angularRadius, spec, an, irid)
-                           : sunDiskSpecularSpec(N, V, L, albedo, metallic, roughness, angularRadius, spec, irid);
-        return sheenOn ? sheenLayerLight(sum, N, V, L, sheen, sheenTable) : sum;
-    }
-    return (NdotLs < 0.0f && sheenOn) ? thinSheenBackScale(sum, N, V, sheen, sheenTable) : sum;
-}
-// The coat lobe alone for one light, irradiance-normalised: c F_c D Vis max(Nc.L, 0) (the same expression as evaluateLightCoat).
-static float coatLobeLight(float3 V, float3 L, CoatParams coat) {
-    const float ncl = saturate(dot(coat.normal, L));
-    if (!(ncl > 0.0f)) return 0.0f;
-    const float3 H = normalize(V + L);
-    const float ncv = max(dot(coat.normal, V), 1e-4f);
-    const float fc = bsdfCoatFresnel(abs(dot(coat.normal, V)));
-    return coat.factor * fc * bsdfCoatSpecular(ncl, ncv, saturate(dot(coat.normal, H)), bsdfAlpha(coat.roughness)) * ncl;
-}
+#include "materials/light_lobes.h"
 
 static float distanceAttenuation(float dist, float range) {
     // Inverse square with a smooth window to zero at `range`.
@@ -494,9 +180,79 @@ struct LayerRasterOnSamples {
 };
 #include "layer_resolve.h"
 
-// One block owner's blendable feature values: a layer's material at uv * uvScale or the stack's own record at uv.  The expressions are
-// those of the single-material path of shadeSurface, so a weight vector e_j reproduces layer j bit for bit.  `present` says which blocks the
-// owner really carries (the thin subsurface only in its thin mode).
+// The texture decode of each lobe block, for a single material and for every owner of a block of a stack.
+struct SpecularInputs {
+    float weight;
+    float3 color;
+};
+static SpecularInputs specularOf(GPUMaterialExt0 e0, const device TextureHandle *textures, float2 uv, float2 dx, float2 dy, TexXf xf) {
+    const float weight = e0.specularFactor * float(sampleSlot(textures, e0.specularTex, TT_SLOT_SPECULAR, xf, uv, half4(1.0h), dx, dy).a);
+    const float3 color = float3(e0.specularColor[0], e0.specularColor[1], e0.specularColor[2]) *
+                         float3(sampleSlot(textures, e0.specularColorTex, TT_SLOT_SPECULAR_COLOR, xf, uv, half4(1.0h), dx, dy).rgb);
+    return {weight, color};
+}
+// Factor and roughness; the normal needs the caller's tangent frame (coatNormalTexel).
+static CoatParams coatOf(GPUMaterialExt0 e0, const device TextureHandle *textures, float2 uv, float2 dx, float2 dy, TexXf xf) {
+    const float factor =
+        saturate(e0.clearcoatFactor * float(sampleSlot(textures, e0.clearcoatFactorTex, TT_SLOT_COAT, xf, uv, half4(1.0h), dx, dy).r));
+    const float roughness =
+        clamp(e0.clearcoatRoughness *
+                  float(sampleSlot(textures, e0.clearcoatRoughnessTex, TT_SLOT_COAT_ROUGHNESS, xf, uv, half4(1.0h), dx, dy).g),
+              0.04f, 1.0f);
+    return {factor, roughness, float3(0.0f)};
+}
+// The tangent-space coat normal, before the slot's transform.
+static float3 coatNormalTexel(GPUMaterialExt0 e0, const device TextureHandle *textures, float2 uv, float2 dx, float2 dy, TexXf xf) {
+    const half4 texel =
+        sampleSlot(textures, e0.clearcoatNormalTex, TT_SLOT_COAT_NORMAL, xf, uv, half4(0.5h, 0.5h, 1.0h, 1.0h), dx, dy);
+    float3 cn = float3(texel.xyz) * 2.0 - 1.0;
+    cn.xy *= e0.clearcoatNormalScale;
+    return cn;
+}
+static SheenParams sheenOf(GPUMaterialExt0 e0, const device TextureHandle *textures, float2 uv, float2 dx, float2 dy, TexXf xf) {
+    const float3 color = float3(e0.sheenColor[0], e0.sheenColor[1], e0.sheenColor[2]) *
+                         float3(sampleSlot(textures, e0.sheenColorTex, TT_SLOT_SHEEN_COLOR, xf, uv, half4(1.0h), dx, dy).rgb);
+    const float roughness = bsdfSheenRoughness(
+        e0.sheenRoughness * float(sampleSlot(textures, e0.sheenRoughnessTex, TT_SLOT_SHEEN_ROUGHNESS, xf, uv, half4(1.0h), dx, dy).a));
+    return {color, roughness};
+}
+// xy: the unit lobe direction in the tangent frame (texture direction rotated by anisotropyRotation), before the slot's transform; z: strength.
+static float3 anisotropyOf(GPUMaterialExt1 e1, const device TextureHandle *textures, float2 uv, float2 dx, float2 dy, TexXf xf) {
+    const float4 at = float4(sampleSlot(textures, e1.anisotropyTex, TT_SLOT_ANISOTROPY, xf, uv, half4(1.0h, 0.5h, 1.0h, 1.0h), dx, dy));
+    float2 d = at.xy * 2.0f - 1.0f;
+    const float dl = length(d);
+    d = dl > 1e-6f ? d / dl : float2(1.0f, 0.0f);
+    const float cs = cos(e1.anisotropyRotation), sn = sin(e1.anisotropyRotation);
+    return float3(cs * d.x - sn * d.y, sn * d.x + cs * d.y, saturate(e1.anisotropyStrength * at.z));
+}
+// Thickness = mix(min, max, texture.g) (the maximum without a texture: min (1 - t) + max t is exact at t = 1); thickness 0, which
+// the specification leaves open, disables the film (strength 0 = the base model).
+static BsdfIrid iridescenceOf(GPUMaterialExt1 e1, const device TextureHandle *textures, float2 uv, float2 dx, float2 dy, TexXf xf) {
+    BsdfIrid irid = bsdfIridNone();
+    const float t = float(
+        sampleSlot(textures, e1.iridescenceThicknessTex, TT_SLOT_IRIDESCENCE_THICKNESS, xf, uv, half4(1.0h), dx, dy).g);
+    irid.thickness = e1.iridescenceThicknessMin * (1.0f - t) + e1.iridescenceThicknessMax * t;
+    irid.ior = e1.iridescenceIor;
+    irid.strength =
+        irid.thickness > 0.0f
+            ? saturate(e1.iridescenceFactor *
+                       float(sampleSlot(textures, e1.iridescenceFactorTex, TT_SLOT_IRIDESCENCE, xf, uv, half4(1.0h), dx, dy).r))
+            : 0.0f;
+    return irid;
+}
+// weight = saturate(w x texture.a), colour = color x texture.rgb (both modes).
+static BsdfThin subsurfaceOf(GPUMaterialExt2 e2, const device TextureHandle *textures, float2 uv, float2 dx, float2 dy, TexXf xf) {
+    BsdfThin thin = bsdfThinNone();
+    thin.weight =
+        saturate(e2.weight * float(sampleSlot(textures, e2.weightTex, TT_SLOT_SUBSURFACE_WEIGHT, xf, uv, half4(1.0h), dx, dy).a));
+    thin.color = float3(e2.color[0], e2.color[1], e2.color[2]) *
+                 float3(sampleSlot(textures, e2.colorTex, TT_SLOT_SUBSURFACE_COLOR, xf, uv, half4(1.0h), dx, dy).rgb);
+    return thin;
+}
+
+// One block owner's blendable feature values: a layer's material at uv * uvScale or the stack's own record at uv, decoded like the
+// single material's, so a weight vector e_j reproduces layer j bit for bit.  `present` says which blocks the owner really carries (the
+// thin subsurface only in its thin mode).
 constant uint kLayerBlendable = MATERIAL_FEATURE_SPECULAR_IOR | MATERIAL_FEATURE_CLEARCOAT | MATERIAL_FEATURE_SHEEN | MATERIAL_FEATURE_ANISOTROPY |
                                 MATERIAL_FEATURE_IRIDESCENCE | MATERIAL_FEATURE_SUBSURFACE;
 struct LayerFeatureSet {
@@ -545,56 +301,51 @@ static LayerFeatureSet layerFeaturesOf(uint bits, const device GPUMaterialExtRec
     if ((bits & (MATERIAL_FEATURE_SPECULAR_IOR | MATERIAL_FEATURE_CLEARCOAT | MATERIAL_FEATURE_SHEEN)) != 0u) {
         const GPUMaterialExt0 e0 = *reinterpret_cast<const device GPUMaterialExt0 *>(ext);
         if ((bits & MATERIAL_FEATURE_SPECULAR_IOR) != 0u) {
-            o.specWeight = e0.specularFactor * float(sampleSlot(textures, e0.specularTex, TT_SLOT_SPECULAR, xf, uv, half4(1.0h), dx, dy).a);
-            o.specColor = float3(e0.specularColor[0], e0.specularColor[1], e0.specularColor[2]) *
-                          float3(sampleSlot(textures, e0.specularColorTex, TT_SLOT_SPECULAR_COLOR, xf, uv, half4(1.0h), dx, dy).rgb);
+            const SpecularInputs s = specularOf(e0, textures, uv, dx, dy, xf);
+            o.specWeight = s.weight;
+            o.specColor = s.color;
             o.ior = e0.ior;
             o.present |= MATERIAL_FEATURE_SPECULAR_IOR;
         }
         if ((bits & MATERIAL_FEATURE_CLEARCOAT) != 0u) {
-            o.coat = saturate(e0.clearcoatFactor * float(sampleSlot(textures, e0.clearcoatFactorTex, TT_SLOT_COAT, xf, uv, half4(1.0h), dx, dy).r));
-            o.coatRoughness = clamp(e0.clearcoatRoughness * float(sampleSlot(textures, e0.clearcoatRoughnessTex, TT_SLOT_COAT_ROUGHNESS, xf, uv, half4(1.0h), dx, dy).g), 0.04f, 1.0f);
+            const CoatParams coat = coatOf(e0, textures, uv, dx, dy, xf);
+            o.coat = coat.factor;
+            o.coatRoughness = coat.roughness;
             if (e0.clearcoatNormalTex != INVALID_TEXTURE_INDEX) {
-                float3 cn = float3(sampleSlot(textures, e0.clearcoatNormalTex, TT_SLOT_COAT_NORMAL, xf, uv, half4(0.5h, 0.5h, 1.0h, 1.0h), dx, dy).xyz) * 2.0 - 1.0;
-                cn.xy *= e0.clearcoatNormalScale;
-                o.coatTn = cn;
+                o.coatTn = texXfRotate(xf, TT_SLOT_COAT_NORMAL, coatNormalTexel(e0, textures, uv, dx, dy, xf));
                 o.coatHasNormal = true;
             }
             o.present |= MATERIAL_FEATURE_CLEARCOAT;
         }
         if ((bits & MATERIAL_FEATURE_SHEEN) != 0u) {
-            o.sheenColor = float3(e0.sheenColor[0], e0.sheenColor[1], e0.sheenColor[2]) * float3(sampleSlot(textures, e0.sheenColorTex, TT_SLOT_SHEEN_COLOR, xf, uv, half4(1.0h), dx, dy).rgb);
-            o.sheenRoughness = bsdfSheenRoughness(e0.sheenRoughness * float(sampleSlot(textures, e0.sheenRoughnessTex, TT_SLOT_SHEEN_ROUGHNESS, xf, uv, half4(1.0h), dx, dy).a));
+            const SheenParams sheen = sheenOf(e0, textures, uv, dx, dy, xf);
+            o.sheenColor = sheen.color;
+            o.sheenRoughness = sheen.roughness;
             o.present |= MATERIAL_FEATURE_SHEEN;
         }
     }
     if ((bits & (MATERIAL_FEATURE_ANISOTROPY | MATERIAL_FEATURE_IRIDESCENCE)) != 0u) {
         const GPUMaterialExt1 e1 = *reinterpret_cast<const device GPUMaterialExt1 *>(ext + 1u);
         if ((bits & MATERIAL_FEATURE_ANISOTROPY) != 0u) {
-            const float4 at = float4(sampleSlot(textures, e1.anisotropyTex, TT_SLOT_ANISOTROPY, xf, uv, half4(1.0h, 0.5h, 1.0h, 1.0h), dx, dy));
-            float2 d = at.xy * 2.0f - 1.0f;
-            const float dl = length(d);
-            d = dl > 1e-6f ? d / dl : float2(1.0f, 0.0f);
-            const float cs = cos(e1.anisotropyRotation), sn = sin(e1.anisotropyRotation);
-            o.anisoDir = float2(cs * d.x - sn * d.y, sn * d.x + cs * d.y);
-            o.anisoStrength = saturate(e1.anisotropyStrength * at.z);
+            const float3 an = anisotropyOf(e1, textures, uv, dx, dy, xf);
+            o.anisoDir = texXfRotate(xf, TT_SLOT_ANISOTROPY, an).xy;
+            o.anisoStrength = an.z;
             o.present |= MATERIAL_FEATURE_ANISOTROPY;
         }
         if ((bits & MATERIAL_FEATURE_IRIDESCENCE) != 0u) {
-            const float t = float(sampleSlot(textures, e1.iridescenceThicknessTex, TT_SLOT_IRIDESCENCE_THICKNESS, xf, uv, half4(1.0h), dx, dy).g);
-            o.iridThickness = e1.iridescenceThicknessMin * (1.0f - t) + e1.iridescenceThicknessMax * t;
-            o.iridIor = e1.iridescenceIor;
-            o.iridStrength = o.iridThickness > 0.0f
-                                 ? saturate(e1.iridescenceFactor * float(sampleSlot(textures, e1.iridescenceFactorTex, TT_SLOT_IRIDESCENCE, xf, uv, half4(1.0h), dx, dy).r))
-                                 : 0.0f;
+            const BsdfIrid irid = iridescenceOf(e1, textures, uv, dx, dy, xf);
+            o.iridThickness = irid.thickness;
+            o.iridIor = irid.ior;
+            o.iridStrength = irid.strength;
             o.present |= MATERIAL_FEATURE_IRIDESCENCE;
         }
     }
     if ((bits & MATERIAL_FEATURE_SUBSURFACE) != 0u) {
         const GPUMaterialExt2 e2 = *reinterpret_cast<const device GPUMaterialExt2 *>(ext + 2u);
         if (e2.mode == 0u) { // the volumetric mode is a screen-space diffusion pass: not blendable
-            o.thinWeight = saturate(e2.weight * float(sampleSlot(textures, e2.weightTex, TT_SLOT_SUBSURFACE_WEIGHT, xf, uv, half4(1.0h), dx, dy).a));
-            o.thinColor = float3(e2.color[0], e2.color[1], e2.color[2]) * float3(sampleSlot(textures, e2.colorTex, TT_SLOT_SUBSURFACE_COLOR, xf, uv, half4(1.0h), dx, dy).rgb);
+            const BsdfThin thin = subsurfaceOf(e2, textures, uv, dx, dy, xf);
+            o.thinWeight = thin.weight;
+            o.thinColor = thin.color;
             o.present |= MATERIAL_FEATURE_SUBSURFACE;
         }
     }
@@ -733,6 +484,10 @@ static LayerFeatureResult resolveLayerFeatures(GPUMaterialExt3 e3, const device 
 #ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the parameter hook of shadeSurface (decal module only)
 #include "decal_hook.h"
 #endif
+static float3 tangentToWorld(float3 T, float3 B, float3 N, float3 v) {
+    return normalize(T * v.x + B * v.y + N * v.z);
+}
+
 static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &frame, const device GPUMaterial *materials,
                                   const device GPULight *lights, const device TextureHandle *textures,
                                   bool alphaTest = true, float3 sunVisibility = float3(1.0f), uint shadowLight = ~0u,
@@ -822,13 +577,13 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         // The stack's own coat finish (no layer carries a coat): a coat factor of 0 at this pixel switches the coat off, exactly.
         if ((activeBits & MATERIAL_FEATURE_CLEARCOAT) != 0u && (lfr.decided & MATERIAL_FEATURE_CLEARCOAT) == 0u) {
             const GPUMaterialExt0 own0 = *reinterpret_cast<const device GPUMaterialExt0*>(frame.materialExtensions + m.extensionIndex);
-            if (!(saturate(own0.clearcoatFactor * float(sampleOr(textures, own0.clearcoatFactorTex, in.uv, half4(1.0h), in.uvDx, in.uvDy).r)) > 0.0f))
+            if (!(coatOf(own0, textures, in.uv, in.uvDx, in.uvDy, xf).factor > 0.0f))
                 activeBits &= ~MATERIAL_FEATURE_CLEARCOAT;
         }
     }
 #ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: constant decals change the base parameters (decal module only)
     DecalShade decalShade = decalNoShade(); // F16 ticket 40: the decals' normal gradient and emission sums (zero without such a row)
-    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion, decalShade);
+    if (kDecals != 0u && in.instanceSlot != ~0u) applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion, decalShade);
 #endif
 
     // F15.1: KHR_materials_ior + KHR_materials_specular.  Compiled only when the scene's feature
@@ -879,21 +634,12 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         }
     }
     const float diffuseT = 1.0f - transFactor; // the diffuse base weight of the transmissive mix
-    // Thickness = mix(min, max, texture.g) (the maximum without a texture: min (1 - t) + max t is exact at t = 1); thickness 0 disables the
-    // film (strength 0 = the base model, the orchestrator's interpretation of the unspecified d = 0).
     BsdfIrid irid = bsdfIridNone();
-    if (iridOn) {
-        const float t = float(sampleSlot(textures, e1.iridescenceThicknessTex, TT_SLOT_IRIDESCENCE_THICKNESS, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).g);
-        irid.thickness = e1.iridescenceThicknessMin * (1.0f - t) + e1.iridescenceThicknessMax * t;
-        irid.ior = e1.iridescenceIor;
-        irid.strength = irid.thickness > 0.0f
-                            ? saturate(e1.iridescenceFactor * float(sampleSlot(textures, e1.iridescenceFactorTex, TT_SLOT_IRIDESCENCE, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).r))
-                            : 0.0f;
-    }
+    if (iridOn) irid = iridescenceOf(e1, textures, in.uv, in.uvDx, in.uvDy, xf);
     // F15.1 (ticket 16/17): subsurface (record 2), same gating.  Mode 0 = thin; mode 1 = volumetric: its weight, colour and profile
     // parameters reach the lobe guide (the thin consumers ignore the volumetric flag) and, when the resolve writes the diffuse-irradiance
     // target (kSssWrite, resolve lighting only), the diffuse term of the pixel is replaced by its screen-space diffusion
-    // (subsurface.metal).  weight = saturate(w x texture.a), colour = color x texture.rgb.
+    // (subsurface.metal).
     BsdfThin thin = bsdfThinNone();
     const bool thinOn = (kMaterialFeatures & MATERIAL_FEATURE_SUBSURFACE) != 0u &&
                         (activeBits & MATERIAL_FEATURE_SUBSURFACE) != 0u;
@@ -902,33 +648,21 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
     if (thinOn) {
         e2 = *reinterpret_cast<const device GPUMaterialExt2*>(frame.materialExtensions + m.extensionIndex + 2u);
         if (e2.mode == 0u || e2.mode == 1u) {
-            thin.weight = saturate(e2.weight * float(sampleSlot(textures, e2.weightTex, TT_SLOT_SUBSURFACE_WEIGHT, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).a));
-            thin.color = float3(e2.color[0], e2.color[1], e2.color[2]) *
-                         float3(sampleSlot(textures, e2.colorTex, TT_SLOT_SUBSURFACE_COLOR, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).rgb);
+            thin = subsurfaceOf(e2, textures, in.uv, in.uvDx, in.uvDy, xf);
             thinResolved = e2.mode == 0u;
             volResolved = e2.mode == 1u;
         }
     }
     CoatParams coat{0.0f, 0.04f, float3(0.0f)};
-    if (coatOn) {
-        coat.factor = saturate(e0.clearcoatFactor * float(sampleSlot(textures, e0.clearcoatFactorTex, TT_SLOT_COAT, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).r));
-        coat.roughness = clamp(e0.clearcoatRoughness * float(sampleSlot(textures, e0.clearcoatRoughnessTex, TT_SLOT_COAT_ROUGHNESS, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).g), 0.04f, 1.0f);
-    }
+    if (coatOn) coat = coatOf(e0, textures, in.uv, in.uvDx, in.uvDy, xf);
     SheenParams sheen{float3(0.0f), 0.07f};
-    if (sheenOn) {
-        sheen.color = float3(e0.sheenColor[0], e0.sheenColor[1], e0.sheenColor[2]) *
-                      float3(sampleSlot(textures, e0.sheenColorTex, TT_SLOT_SHEEN_COLOR, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).rgb);
-        sheen.roughness = bsdfSheenRoughness(e0.sheenRoughness * float(sampleSlot(textures, e0.sheenRoughnessTex, TT_SLOT_SHEEN_ROUGHNESS, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).a));
-    }
+    if (sheenOn) sheen = sheenOf(e0, textures, in.uv, in.uvDx, in.uvDy, xf);
     if (specExt) {
-        const float specularWeight =
-            e0.specularFactor * float(sampleSlot(textures, e0.specularTex, TT_SLOT_SPECULAR, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).a);
-        const float3 specularColor = float3(e0.specularColor[0], e0.specularColor[1], e0.specularColor[2]) *
-                                     float3(sampleSlot(textures, e0.specularColorTex, TT_SLOT_SPECULAR_COLOR, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).rgb);
-        spec = bsdfSpecularParams(e0.ior, specularWeight, specularColor);
+        const SpecularInputs s = specularOf(e0, textures, in.uv, in.uvDx, in.uvDy, xf);
+        spec = bsdfSpecularParams(e0.ior, s.weight, s.color);
         lobeIor = e0.ior;
-        lobeSpecularWeight = specularWeight;
-        lobeSpecularColor = specularColor;
+        lobeSpecularWeight = s.weight;
+        lobeSpecularColor = s.color;
     }
     // F15.4: the blended feature parameters of a stack replace the record's for the features some layer carries (the stack's own block is
     // the finish the layers without it inherit, resolveLayerFeatures).
@@ -974,48 +708,22 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
     if (dot(T, T) > 1e-8) {
         const float3 Tn = normalize(T);
         const float3 B = cross(N, Tn) * in.tangent.w;
-        if (anisoOn && layersOn && (lfr.decided & MATERIAL_FEATURE_ANISOTROPY) != 0u) {
-            anisoDir = Tn * lfr.f.anisoDir.x + B * lfr.f.anisoDir.y;
-            anisoStrength = lfr.f.anisoStrength;
-        } else if (anisoOn) {
-            const float4 at = float4(sampleSlot(textures, e1.anisotropyTex, TT_SLOT_ANISOTROPY, xf, in.uv, half4(1.0h, 0.5h, 1.0h, 1.0h), in.uvDx, in.uvDy));
-            float2 d = at.xy * 2.0f - 1.0f;
-            const float dl = length(d);
-            d = dl > 1e-6f ? d / dl : float2(1.0f, 0.0f);
-            const float cs = cos(e1.anisotropyRotation), sn = sin(e1.anisotropyRotation);
-            if (texXfHas(xf, TT_SLOT_ANISOTROPY)) { // the frame of the anisotropy slot follows its KHR_texture_transform
-                float3 Ta = Tn, Ba = B;
-                texXfFrame(xf, TT_SLOT_ANISOTROPY, Ta, Ba);
-                anisoDir = Ta * (cs * d.x - sn * d.y) + Ba * (sn * d.x + cs * d.y);
-            } else {
-                anisoDir = Tn * (cs * d.x - sn * d.y) + B * (sn * d.x + cs * d.y);
-            }
-            anisoStrength = saturate(e1.anisotropyStrength * at.z);
+        if (anisoOn) {
+            const bool blended = layersOn && (lfr.decided & MATERIAL_FEATURE_ANISOTROPY) != 0u;
+            const float3 an = blended ? float3(lfr.f.anisoDir, lfr.f.anisoStrength) : texXfRotate(xf, TT_SLOT_ANISOTROPY, anisotropyOf(e1, textures, in.uv, in.uvDx, in.uvDy, xf));
+            anisoDir = Tn * an.x + B * an.y;
+            anisoStrength = an.z;
         }
         float3 tn = float3(nTex.xyz) * 2.0 - 1.0;
         tn.xy *= m.normalScale;
-        if (layersOn) tn = layerTn;
-        if (texXfHas(xf, TT_SLOT_NORMAL)) { // the frame of the normal slot follows its KHR_texture_transform
-            float3 Tm = Tn, Bm = B;
-            texXfFrame(xf, TT_SLOT_NORMAL, Tm, Bm);
-            N = normalize(Tm * tn.x + Bm * tn.y + N * tn.z);
-        } else {
-            N = normalize(Tn * tn.x + B * tn.y + N * tn.z);
-        }
+        if (layersOn) tn = layerTn; // already rotated per layer
+        // Two calls: choosing the vector first changes the rounding of materials without a rotated slot.
+        N = !layersOn && texXfHas(xf, TT_SLOT_NORMAL) ? tangentToWorld(Tn, B, N, texXfRotateOn(xf, TT_SLOT_NORMAL, tn)) : tangentToWorld(Tn, B, N, tn);
         const bool coatBlended = layersOn && (lfr.decided & MATERIAL_FEATURE_CLEARCOAT) != 0u;
         if (coatOn && (coatBlended ? lfr.f.coatHasNormal : e0.clearcoatNormalTex != INVALID_TEXTURE_INDEX)) {
             float3 cn = lfr.f.coatTn;
-            if (!coatBlended) {
-                cn = float3(sampleSlot(textures, e0.clearcoatNormalTex, TT_SLOT_COAT_NORMAL, xf, in.uv, half4(0.5h, 0.5h, 1.0h, 1.0h), in.uvDx, in.uvDy).xyz) * 2.0 - 1.0;
-                cn.xy *= e0.clearcoatNormalScale;
-            }
-            if (!coatBlended && texXfHas(xf, TT_SLOT_COAT_NORMAL)) {
-                float3 Tc = Tn, Bc = B;
-                texXfFrame(xf, TT_SLOT_COAT_NORMAL, Tc, Bc);
-                coat.normal = normalize(Tc * cn.x + Bc * cn.y + N0 * cn.z);
-            } else {
-                coat.normal = normalize(Tn * cn.x + B * cn.y + N0 * cn.z);
-            }
+            if (!coatBlended) cn = texXfRotate(xf, TT_SLOT_COAT_NORMAL, coatNormalTexel(e0, textures, in.uv, in.uvDx, in.uvDy, xf));
+            coat.normal = tangentToWorld(Tn, B, N0, cn);
         } else coat.normal = N0;
     } else coat.normal = N0;
 #ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 40: the decals' volume gradient bends the shading normal after the material's (decal module only)
@@ -1048,6 +756,21 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         if (coatOn)
             msCoat = bsdfMsPrepare(float3(0.04f), 1.0f, coat.roughness, max(dot(coat.normal, V), 1e-4f), BSDF_MS_LOSS_AVG(frame.dfgTable), BSDF_MS_LOST(frame.dfgTable));
     }
+    const LayerParams layers{sheenOn, sheen, coatOn, coat};
+    ThinSurface thinSurface;
+    thinSurface.albedo = baseColor.rgb;
+    thinSurface.metallic = metallic;
+    thinSurface.roughness = roughness;
+    thinSurface.spec = spec;
+    thinSurface.specExt = specExt;
+    thinSurface.thinOn = thinResolved;
+    thinSurface.thin = thin;
+    thinSurface.thinWalledGlass = transThin;
+    thinSurface.transmission = transFactor;
+    thinSurface.anisoOn = anisoActive;
+    thinSurface.aniso = aniso;
+    thinSurface.irid = irid;
+    thinSurface.layers = layers;
     for (uint i = 0; i < frame.lightCount; ++i) {
         const device GPULight &light = lights[i];
         const float3 lightColor = float3(light.color[0], light.color[1], light.color[2]) * light.intensity;
@@ -1101,68 +824,33 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
             }
             color += msValue * lightColor * attenuation * visibility;
         }
-        // F15.1 (ticket 13): a light BEHIND a thin-walled transmissive surface lights it through the transmitted lobe (delta lights only: the area
-        // emitters a refracted or straight ray hits belong to the transport, decision 09).  The visible face keeps the front-hemisphere terms below.
-        if (transThin && dot(N, L) < 0.0f) {
-            if (physicalGI && isDirectional && i == shadowLight && sunAngularRadius > 0.0f)
-                color += sunDiskThinGlass(N, V, L, baseColor.rgb, metallic, transFactor, roughness, sunAngularRadius, spec) * lightColor * attenuation * visibility;
-            else
-                color += bsdfThinGlassTransmitted(spec, transFactor, metallic, baseColor.rgb, N, V, L, bsdfAlpha(roughness)) * lightColor * attenuation * visibility;
-            continue;
-        }
-        if (thinResolved) {
-            // F15.1 (ticket 16): lights on the back hemisphere light the visible face through the transmitted lobe (no N.L clamp to the front).
-            // F15.1 (ticket 19): a coat above the thin material attenuates the reflected lobes and the transmitted lobe alike by
-            // 1 - c F_c(|V.Nc|) and adds its own lobe (research/khr-materials.md section 12; the base sits under the coat).
-            float3 thinSum;
-            // F15.3 (ticket 16 closure): thin + ior/specular, iridescence, anisotropy or sheen takes the layered functions; a thin-only material keeps the
-            // statements below unchanged.
-            const bool thinLayered = specExt || sheenOn || anisoActive || bsdfIridActive(irid);
-            if (physicalGI && isDirectional && i == shadowLight && sunAngularRadius > 0.0f) {
-                thinSum = thinLayered ? sunThinLayer(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius, spec, thin, anisoActive, aniso, irid, sheenOn, sheen, frame.sheenTable)
-                                      : sunThinDiffuse(N, V, L, baseColor.rgb, metallic, spec, thin) +
-                          sunDiskSpecularSpec(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius, spec);
-                if (coatOn) thinSum = thinSum * coatAttenuation(coat, V) + sunDiskCoat(V, L, sunAngularRadius, coat);
-                color += thinSum * lightColor * attenuation * visibility;
-            } else {
-                thinSum = thinLayered ? thinLayerLight(N, V, L, baseColor.rgb, metallic, roughness, spec, thin, anisoActive, aniso, irid, sheenOn, sheen, frame.sheenTable)
-                                      : evaluateLightThin(N, V, L, float3(1.0f), baseColor.rgb, metallic, roughness, spec, thin);
-                if (coatOn) thinSum = thinSum * coatAttenuation(coat, V) + coatLobeLight(V, L, coat);
-                color += thinSum * lightColor * attenuation * visibility;
-            }
+        if (thinResolved || (transThin && dot(N, L) < 0.0f)) {
+            const bool sunDisk = physicalGI && isDirectional && i == shadowLight;
+            color += thinSurfaceLight(thinSurface, N, V, L, sunDisk ? sunAngularRadius : 0.0f, frame.sheenTable) * lightColor * attenuation * visibility;
             continue;
         }
         if (physicalGI && isDirectional && i == shadowLight && sunAngularRadius > 0.0f) {
             // Diffuse at the disk centre (exact to O(r^2)), specular over the disk.
             const float NdotL = saturate(dot(N, L));
+            float3 sunSum;
             if (useSpec) {
                 const float sunVH = saturate(dot(V, normalize(V + L)));
                 const float3 Fd = bsdfSpecFresnel(spec, sunVH);
                 const float3 diffuse = NdotL > 0.0f ? bsdfSpecDiffuseIrid(spec, irid, Fd, metallic, baseColor.rgb, sunVH) * NdotL * diffuseT : float3(0.0);
-                float3 sunSum = diffuse + (anisoActive ? sunDiskSpecularAniso(N, V, L, baseColor.rgb, metallic, sunAngularRadius, spec, aniso, irid)
-                                                       : sunDiskSpecularSpec(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius, spec, irid));
-                if (sheenOn) sunSum = sheenLayerLight(sunSum, N, V, L, sheen, frame.sheenTable);
-                if (coatOn) sunSum = sunSum * coatAttenuation(coat, V) + sunDiskCoat(V, L, sunAngularRadius, coat);
-                color += sunSum * lightColor * attenuation * visibility;
+                sunSum = diffuse + (anisoActive ? sunDiskSpecularAniso(N, V, L, baseColor.rgb, metallic, sunAngularRadius, spec, aniso, irid)
+                                                : sunDiskSpecularSpec(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius, spec, irid));
             } else {
                 const float3 Fd = bsdfDielectricFresnel(saturate(dot(V, normalize(V + L))));
                 const float3 diffuse = NdotL > 0.0f ? bsdfBaseDiffuse(Fd, metallic, baseColor.rgb) * NdotL : float3(0.0);
-                float3 sunSum = diffuse + sunDiskSpecular(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius);
-                if (sheenOn) sunSum = sheenLayerLight(sunSum, N, V, L, sheen, frame.sheenTable);
-                color += sunSum * lightColor * attenuation * visibility;
+                sunSum = diffuse + sunDiskSpecular(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius);
             }
-        } else if (sheenOn) {
-            // The material under the sheen (ior/specular when present), the sheen layer, then the coat above (decision 06).
-            float3 value = anisoActive ? evaluateLightAniso(N, V, L, float3(1.0f), baseColor.rgb, metallic, spec, aniso, irid, diffuseT)
-                         : useSpec ? evaluateLightSpec(N, V, L, float3(1.0f), baseColor.rgb, metallic, roughness, spec, irid, diffuseT)
-                                   : evaluateLight(N, V, L, float3(1.0f), baseColor.rgb, metallic, roughness);
-            value = sheenLayerLight(value, N, V, L, sheen, frame.sheenTable);
-            if (coatOn) value = value * coatAttenuation(coat, V) + coatLobeLight(V, L, coat);
-            color += value * lightColor * attenuation * visibility;
-        } else if (anisoActive && coatOn) {
-            const float3 value = evaluateLightAniso(N, V, L, float3(1.0f), baseColor.rgb, metallic, spec, aniso, irid, diffuseT) * coatAttenuation(coat, V) +
-                                 coatLobeLight(V, L, coat);
-            color += value * lightColor * attenuation * visibility;
+            color += layerLight(sunSum, N, V, L, layers, sunAngularRadius, frame.sheenTable) * lightColor * attenuation * visibility;
+        } else if (sheenOn || (anisoActive && coatOn)) {
+            // The material under the layers (ior/specular when present), irradiance-normalised.
+            const float3 value = anisoActive ? evaluateLightAniso(N, V, L, float3(1.0f), baseColor.rgb, metallic, spec, aniso, irid, diffuseT)
+                                 : useSpec ? evaluateLightSpec(N, V, L, float3(1.0f), baseColor.rgb, metallic, roughness, spec, irid, diffuseT)
+                                           : evaluateLight(N, V, L, float3(1.0f), baseColor.rgb, metallic, roughness);
+            color += layerLight(value, N, V, L, layers, 0.0f, frame.sheenTable) * lightColor * attenuation * visibility;
         } else if (anisoActive)
             color += evaluateLightAniso(N, V, L, lightColor * attenuation, baseColor.rgb, metallic, spec, aniso, irid, diffuseT) * visibility;
         else if (coatOn)
@@ -1189,7 +877,7 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
     float3 envSpecularWeight = bsdfEnvSpecular(f0, roughness, NdotV, frame.dfgTable);
     if (useSpec) { // F15.1: f0 * A + f90 * B per lobe, diffuse weight 1 - max(E_dielectric)
         // F15.1 (ticket 11): the split sum (diffuse weight included) at the effective isotropic roughness of an anisotropic lobe.
-        // F15.1 (ticket 12): the film at N.V (bsdfSpecEnvIrid; no film = bsdfSpecEnv).
+        // F15.1 (ticket 12): the film at N.V (bsdfSpecEnvIrid; no film = bsdfSpecEnvAB).
         // F15.1 (ticket 11, round 3): an anisotropic lobe reads its own directional albedo (A, B) (tools/aniso_table.py) instead of the DFG table at an
         // effective roughness (rms fit 6.5 % against the exact albedo at strength 1; the table reproduces it to < 0.1 % on the ticket grid).
         BsdfSpecEnv env;
@@ -1210,6 +898,32 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         envDiffuse = max(1.0f - bsdfMax3(envDielectric + bsdfMsEnv(bsdfMsPrepare(useSpec ? spec.f0 : float3(0.04f), useSpec ? spec.f90 : 1.0f, msBase.roughness, NdotV,
                                                                                  BSDF_MS_LOSS_AVG(frame.dfgTable), BSDF_MS_LOST(frame.dfgTable)))), 0.0f);
     const float envDiffuseBase = envDiffuse; // F15.3 closure (ticket 16): the diffuse weight before the coat / sheen / transmission scalings (thin env albedo)
+    // F15.1 (ticket 09): the coat term of the environment, (1 - c F_c) material + c F_c clamp(A_c + B_c, 0, 1) at the coat roughness.
+    float coatAtt = 1.0f;
+    float3 coatEnvironment = float3(0.0);
+    if (coatOn) {
+        const float coatNV = max(dot(coat.normal, V), 1e-4);
+        const float fc = bsdfCoatFresnel(abs(dot(coat.normal, V)));
+        coatAtt = coatAttenuation(coat, V);
+        envDiffuse *= coatAtt;
+        envSpecularWeight *= coatAtt;
+        const float3 coatDir = normalize(mix(reflect(-V, coat.normal), coat.normal, coat.roughness * coat.roughness));
+        coatEnvironment = (physicalGI ? environment : hemisphere(coatDir)) *
+                          (coat.factor * fc * bsdfCoatEnvAlbedo(coat.roughness, coatNV, frame.dfgTable));
+    }
+    // F15.1 (ticket 10): the sheen layer scales every indirect material term by 1 - max3(S) E(N.V, r) and adds its own environment
+    // term S E L(N): L(N) is the GI irradiance / pi (useGI), the declared environment (physicalGI) or the legacy hemisphere at N.
+    // The term travels with the diffuse ambient (the composite adds it when the resolve strips the external diffuse); the coat
+    // attenuates it like the material.
+    float sheenScale = 1.0f;
+    float3 sheenEnvironment = float3(0.0);
+    if (sheenOn) {
+        const float E = bsdfSheenE(sheen.roughness, NdotV, frame.sheenTable);
+        sheenScale = 1.0f - bsdfMax3(sheen.color) * E;
+        envDiffuse *= sheenScale;
+        envSpecularWeight *= sheenScale;
+        sheenEnvironment = (useGI ? indirectIrradiance / M_PI_F : (physicalGI ? environment : hemisphere(N))) * sheen.color * E;
+    }
     // F15.1 (ticket 13): the diffuse base of a transmissive material is mixed by 1 - t; the transmitted lobe takes (1 - E) t (1 - metallic) tint T
     // of the radiance along the refracted direction (declared: the environment, or the legacy hemisphere along the refraction of V through N,
     // with the volume absorption over the thickness hint, decision 09).  Added below where the resolve owns the ambient specular, i.e. where
@@ -1225,35 +939,10 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
 #else
         const float3 absorption = volThickness > 0.0f ? bsdfVolumeAbsorption(volAttenuationColor, volAttenuationDistance, volThickness) : float3(1.0f);
 #endif
-        transWeight = bsdfTransmissionEnvWeight(transFactor, metallic, envDiffuse, baseColor.rgb, absorption);
+        transWeight = bsdfTransmissionEnvWeight(transFactor, metallic, envDiffuseBase, baseColor.rgb, absorption, coatAtt * sheenScale);
         const float3 refracted = refract(-V, N, 1.0f / max(lobeIor, 1.0f));
         if (lobeIor >= 1.0f && volThickness > 0.0f && dot(refracted, refracted) > 0.0f) transDirection = normalize(refracted);
         envDiffuse *= diffuseT;
-    }
-    // F15.1 (ticket 09): the coat term of the environment, (1 - c F_c) material + c F_c clamp(A_c + B_c, 0, 1) at the coat roughness.
-    float coatAtt = 1.0f;
-    float3 coatEnvironment = float3(0.0);
-    if (coatOn) {
-        const float coatNV = max(dot(coat.normal, V), 1e-4);
-        const float fc = bsdfCoatFresnel(abs(dot(coat.normal, V)));
-        coatAtt = 1.0f - coat.factor * fc;
-        envDiffuse *= coatAtt;
-        envSpecularWeight *= coatAtt;
-        const float3 coatDir = normalize(mix(reflect(-V, coat.normal), coat.normal, coat.roughness * coat.roughness));
-        coatEnvironment = (physicalGI ? environment : hemisphere(coatDir)) *
-                          (coat.factor * fc * bsdfCoatEnvAlbedo(coat.roughness, coatNV, frame.dfgTable));
-    }
-    // F15.1 (ticket 10): the sheen layer scales every indirect material term by 1 - max3(S) E(N.V, r) and adds its own environment
-    // term S E L(N): L(N) is the GI irradiance / pi (useGI), the declared environment (physicalGI) or the legacy hemisphere at N.
-    // The term travels with the diffuse ambient (the composite adds it when the resolve strips the external diffuse); the coat
-    // attenuates it like the material.
-    float3 sheenEnvironment = float3(0.0);
-    if (sheenOn) {
-        const float E = bsdfSheenE(sheen.roughness, NdotV, frame.sheenTable);
-        const float scale = 1.0f - bsdfMax3(sheen.color) * E;
-        envDiffuse *= scale;
-        envSpecularWeight *= scale;
-        sheenEnvironment = (useGI ? indirectIrradiance / M_PI_F : (physicalGI ? environment : hemisphere(N))) * sheen.color * E;
     }
     // F15 closure (--specular-ms): the environment form of the multiple-scattering lobe, F_ms (1 - E(N.V)) times the radiance L(N) (GI
     // irradiance / pi, the declared environment or the legacy hemisphere), under the sheen and the coat like the material; the coat adds its

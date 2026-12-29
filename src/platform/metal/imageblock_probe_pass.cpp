@@ -80,9 +80,7 @@ rg::TextureRef ImageblockProbePass::declare(rg::RenderGraph& graph, u32 explicit
     graph.addPass(
         std::string(f16::pass::kImageblockProbe), rg::PassType::Raster,
         [&, explicitBytes, width, height](rg::PassBuilder& b) {
-            b.setTileSize(OIT_TILE_WIDTH, OIT_TILE_HEIGHT);
-            b.setStandalone();
-            b.setExplicitImageblock(explicitBytes);
+            b.setExplicitImageblock(OIT_TILE_WIDTH, OIT_TILE_HEIGHT, explicitBytes);
             colour = b.createTexture("Imageblock probe colour", {rg::Format::RGBA16Float, width, height});
             rg::ClearValue clear;
             clear.color[0] = clear.color[1] = clear.color[2] = clear.color[3] = -1.0f; // an unwritten pixel is never the pattern

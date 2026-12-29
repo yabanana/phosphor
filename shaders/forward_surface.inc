@@ -20,10 +20,13 @@ struct SFV_OUT {
 #endif
 };
 
+// Only the three indexed overflow pipelines may use this stage: its last statement drops the instances of the transparent
+// list, also in frames that do not overflow.
 vertex SFV_OUT SFV_NAME(forward_surface_vs)(uint vertexId [[vertex_id]], uint instanceId [[instance_id]],
                                            constant FrameConstants &frame [[buffer(0)]],
                                            const device GPUVertex *vertices [[buffer(1)]],
                                            const device GPUInstance *instances [[buffer(2)]],
+                                           const device GPUMaterial *materials [[buffer(3)]],
                                            const device uint *visible [[buffer(6)]],
                                            const device GPUInstance *previous [[buffer(7)]],
                                            constant GPUTemporalParams &temporal [[buffer(8)]]) {
@@ -62,6 +65,9 @@ vertex SFV_OUT SFV_NAME(forward_surface_vs)(uint vertexId [[vertex_id]], uint in
             out.previousClip = temporalMatrix(temporal.previousViewProjection) * loadMatrix(old.modelMatrix) *
                                float4(v.px, v.py, v.pz, 1);
     }
+    // All vertices on one point outside the clip volume (x > w): no colour, receiver record or depth.
+    if (candidateTransparent(materials[gi.materialIndex].flags, temporal.overflowSkipBits))
+        out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);
     return out;
 }
 

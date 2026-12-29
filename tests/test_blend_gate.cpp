@@ -1,23 +1,21 @@
-// F16 ticket 22 (engine side): the BLEND gate of the run-time activation -- the readiness over eight members (G1), the counters and the two
-// log lines (G2), the pending routed count (G3), the gate bits (G4), the skip twins of the gate bits (G5), the held frames and the
+// F16 ticket 22 (engine side): the BLEND gate of the run-time activation -- the readiness over its five members (G1), the counters and the two
+// log lines (G2), the pending routed count (G3), the gate bits (G4), the held frames and the
 // always-present rule of the pass state (G6), the launcher (G7), the activation rigs (G8), the gate on the rig through a real store (G9) and
 // source scans of the host hooks (G10).  Every expected value is typed from the ticket (.scratch/f16/issues/22-runtime-activation-and-absence.md)
 // or the brief (.scratch/f16/briefs/22.md); none is produced by the code under test.  No GPU.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "core/oit_order.h"
 #include "diagnostics/bench_report.h"
 #include "diagnostics/frame_trace.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
 #include "renderer/blend_gate.h"
-#include "renderer/feature_serve.h" // F16.46 (WP UNION) review round 3 (LIT): unionPipelineReady
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
-#include "renderer/overflow_skip.h"
 #include "renderer/scene_extract.h"
 #include "renderer/scene_store.h"
 #include "renderer/transmission_route.h"
@@ -245,7 +243,7 @@ bool parseArgs(const Args& args, LaunchOptions& out, std::string& error) {
     argv.reserve(args.size() + 1);
     argv.push_back("phosphor");
     for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), out, error);
 }
 
 // --- the store fixtures (copies of tests/test_transmission_route.cpp's World and RigWorld) -----------------------------------------
@@ -258,7 +256,7 @@ struct World {
 
     World() {
         const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-        mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+        mesh = scene.uploadMesh(cube);
     }
 
     // A library material whose record and description agree.
@@ -275,10 +273,8 @@ struct World {
 
     EntityID instance(u32 materialIndex) {
         const EntityID e = ecs.createEntity();
-        TransformComponent xf{};
-        xf.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f);
-        xf.updateMatrix();
-        ecs.addComponent(e, TransformComponent(xf)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        ecs.addComponent(e, TransformComponent{
+            .local = Trs{.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f)}.matrix()});
         MeshInstanceComponent mi{};
         mi.meshHandle    = mesh;
         mi.materialIndex = materialIndex;
@@ -328,84 +324,27 @@ bool sameMaterials(const SceneStore& a, const SceneStore& b) {
     return ma.size() == mb.size() && !ma.empty() && std::memcmp(ma.data(), mb.data(), ma.size_bytes()) == 0;
 }
 
-// The eight members of the readiness, by bit: pass 0, lit 1, kernels 2, overflowFallback 3, overflowReceivers 4, overflowMaterials 5,
-// coverageSun 6, coverageMap 7.
-TransparencyReadiness readinessOf(u32 combination) {
-    TransparencyReadiness r;
-    r.pass              = (combination & 1u) != 0u;
-    r.lit               = (combination & 2u) != 0u;
-    r.kernels           = (combination & 4u) != 0u;
-    r.overflowFallback  = (combination & 8u) != 0u;
-    r.overflowReceivers = (combination & 16u) != 0u;
-    r.overflowMaterials = (combination & 32u) != 0u;
-    r.coverageSun       = (combination & 64u) != 0u;
-    r.coverageMap       = (combination & 128u) != 0u;
-    return r;
-}
-
-bool readyWithoutCoverage(const TransparencyReadiness& r) {
-    return r.pass && r.lit && r.kernels && r.overflowFallback && r.overflowReceivers && r.overflowMaterials && r.coverageMap;
-}
-
-bool readyWithoutMap(const TransparencyReadiness& r) {
-    return r.pass && r.lit && r.kernels && r.overflowFallback && r.overflowReceivers && r.overflowMaterials && r.coverageSun;
-}
-
-// --- G5: the fake cache of tests/test_overflow_skip.cpp -----------------------------------------------------------------------------
-pipe::PipelineDesc typedBase() {
-    pipe::PipelineDesc d;
-    d.kind                   = pipe::PipelineKind::Render;
-    d.label                  = "Visibility overflow fallback";
-    d.functions              = {"forward_surface_vs", "forward_surface_lit_fs", ""};
-    d.indirectCommandBuffers = true;
-    d.imageblockSampleLength = 16;
-    d.linkedFunctions        = {"linkedA", "linkedB"};
-    d.output(0, rg::Format::RGBA16Float).output(1, rg::Format::RGBA16Float);
-    d.constant(22, pipe::ConstantType::UInt, 5);
-    return d;
-}
-
-class FakeCache final : public OverflowSkipCache {
+// --- 22c: a fake pipeline cache ------------------------------------------------------------------------------------------------------
+class FakeCache {
 public:
     std::vector<pipe::PipelineDesc> descs;
     std::set<pipe::PipelineHandle> finals;
     std::unordered_map<pipe::PipelineKey, pipe::PipelineHandle> byKey;
-    std::vector<pipe::PipelineDesc> asked;
-    u32 requests = 0, waits = 0;
-    pipe::PipelineHandle lastRequested = pipe::INVALID_PIPELINE;
+    u32 requests = 0;
 
-    pipe::PipelineHandle addBase(const pipe::PipelineDesc& d) {
-        descs.push_back(d);
-        return static_cast<pipe::PipelineHandle>(descs.size() - 1);
-    }
-    [[nodiscard]] pipe::PipelineDesc descriptor(pipe::PipelineHandle h) const override { return descs.at(h); }
-    pipe::PipelineHandle request(const pipe::PipelineDesc& desc) override {
+    pipe::PipelineHandle request(const pipe::PipelineDesc& desc) {
         ++requests;
-        asked.push_back(desc);
         const pipe::PipelineKey key = pipe::pipelineKey(desc);
         const auto known            = byKey.find(key);
-        if (known != byKey.end()) {
-            lastRequested = known->second;
-            return known->second;
-        }
-        const pipe::PipelineHandle h = addBase(desc);
+        if (known != byKey.end()) return known->second;
+        const auto h = static_cast<pipe::PipelineHandle>(descs.size());
+        descs.push_back(desc);
         byKey.emplace(key, h);
-        lastRequested = h;
         return h;
     }
-    void waitReady(pipe::PipelineHandle h) override {
-        ++waits;
-        finals.insert(h);
-    }
-    [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return finals.count(h) != 0; }
+    void waitReady(pipe::PipelineHandle h) { finals.insert(h); }
+    [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const { return finals.count(h) != 0; }
 };
-
-// The bits of the function constant 28 of the LAST constant of a requested descriptor, or ~0u when it is not constant 28 of type UInt.
-u32 lastConstantBits(const pipe::PipelineDesc& d) {
-    if (d.constantCount == 0u) return ~0u;
-    const pipe::FunctionConstant& c = d.constants[d.constantCount - 1u];
-    return c.index == 28 && c.type == pipe::ConstantType::UInt ? c.bits : ~0u;
-}
 
 // --- G7: the frozen command lines of brief 22b ----------------------------------------------------------------------------------------
 struct Line {
@@ -500,35 +439,49 @@ std::vector<Line> frozenLines() {
 } // namespace
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-// G1: the readiness and the gate.
+// G1: the two halves of a sync's gate.
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-TEST_CASE("F16 22 G1: the readiness is the conjunction of eight members and the gate follows it") {
-    bool readyMatches = true, closedWithoutModule = true, openUnderControl = true, gateFollows = true;
-    u32 readyCount = 0;
-    for (u32 combination = 0; combination < 256u; ++combination) {
-        const TransparencyReadiness r = readinessOf(combination);
-        const bool all                = combination == 255u; // the index of the one combination with all eight members true
-        readyMatches                  = readyMatches && transparencyReady(r) == all;
-        if (transparencyReady(r)) ++readyCount;
-        closedWithoutModule = closedWithoutModule && !blendGateOpen(false, false, r) && !blendGateOpen(false, true, r);
-        openUnderControl    = openUnderControl && blendGateOpen(true, true, r);
-        gateFollows         = gateFollows && blendGateOpen(true, false, r) == all;
+TEST_CASE("a sync's gate opens a half exactly when every form its first frame binds is ready, on every combination of the answers") {
+    constexpr u32 blendBits = 7u, routedBits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT; // any two values but TRANSPARENCY_BLEND
+    constexpr u32 current = 1u, target = 3u;
+    u32 differences = 0, blendOpen = 0, routedOnTarget = 0, routedOnCurrent = 0;
+    for (u32 answers = 0; answers < (1u << 13); ++answers) {
+        const auto bit = [answers](u32 i) { return ((answers >> i) & 1u) != 0u; };
+        // The answer for one key: bits 0-2 the target's lit pairs, 3-5 the current union's, 6-8 the kernels.
+        const auto keyOf   = [](u32 listBits) { return listBits == blendBits ? 0u : listBits == routedBits ? 1u : 2u; };
+        const auto lit     = [&](u32 featureUnion, u32 listBits) { return bit((featureUnion == target ? 0u : 3u) + keyOf(listBits)); };
+        const auto kernels = [&](u32 listBits) { return bit(6u + keyOf(listBits)); };
+        SyncGateInputs in;
+        in.currentUnion = current;
+        in.targetUnion  = target;
+        in.unionReady   = bit(9);
+        in.formsReady   = bit(10);
+        in.blend        = {blendBits, bit(11)};
+        in.routed       = {routedBits, bit(12)};
+        const SyncGates gates = composeSyncGates(in, lit, kernels);
+
+        // The rule per key: not one of the forms a half binds is missing.
+        const auto missing = [&](u32 featureUnion, const GateForms& f) {
+            u32 n = in.formsReady ? 0u : 1u;
+            for (u32 listBits : {f.listBits, u32{TRANSPARENCY_BLEND}})
+                if (listBits == f.listBits || f.blend) n += (lit(featureUnion, listBits) ? 0u : 1u) + (kernels(listBits) ? 0u : 1u);
+            return n;
+        };
+        const bool blend         = in.unionReady && missing(target, in.blend) == 0u;
+        const bool routedTarget  = in.unionReady && missing(target, in.routed) == 0u;
+        const bool routedCurrent = missing(current, in.routed) == 0u;
+        bool same = gates.blendOpen == blend && gates.blendUnion == target && gates.routedOpen == (routedTarget || routedCurrent);
+        if (gates.routedOpen) same = same && gates.routedUnion == (routedTarget ? target : current);
+        if (!same) ++differences;
+        blendOpen += blend ? 1u : 0u;
+        routedOnTarget += routedTarget ? 1u : 0u;
+        routedOnCurrent += routedCurrent && !routedTarget ? 1u : 0u;
     }
-    CHECK(readyMatches);
-    CHECK(readyCount == 1u);
-    CHECK(closedWithoutModule);
-    CHECK(openUnderControl);
-    CHECK(gateFollows);
-    // Controls: the conjunctions without one member disagree with transparencyReady on the combination where only that member is false.
-    const TransparencyReadiness onlySunFalse = readinessOf(255u & ~64u);
-    const TransparencyReadiness onlyMapFalse = readinessOf(255u & ~128u);
-    CHECK(readyWithoutCoverage(onlySunFalse));
-    CHECK_FALSE(transparencyReady(onlySunFalse));
-    CHECK(readyWithoutMap(onlyMapFalse));
-    CHECK_FALSE(transparencyReady(onlyMapFalse));
-    CHECK_FALSE(blendGateOpen(true, false, onlySunFalse));
-    CHECK_FALSE(blendGateOpen(true, false, onlyMapFalse));
+    CHECK(differences == 0u);
+    CHECK(blendOpen > 0u);
+    CHECK(routedOnTarget > 0u);
+    CHECK(routedOnCurrent > 0u);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -685,63 +638,6 @@ TEST_CASE("F16 22 G4: transparentGateBits of hand-built facts") {
             const TransparentListFacts f = facts(rt, 0, routeAll);
             CHECK(transparentGateBits(f) == transparentListBits(f));
         }
-}
-
-// ---------------------------------------------------------------------------------------------------------------------------------
-// G5: the skip twins of the gate bits.
-// ---------------------------------------------------------------------------------------------------------------------------------
-
-TEST_CASE("F16 22 G5: prewarm and readyFor of the twin of the last served base") {
-    SUBCASE("a: armed owner, the twin of bits 1 is served, the twin of bits 3 is prewarmed") {
-        FakeCache cache;
-        const pipe::PipelineHandle base = cache.addBase(typedBase());
-        OverflowSkipPipelines o("Visibility overflow fallback");
-        CHECK_FALSE(o.readyFor(cache, 1));
-        o.prewarm(cache, 3);
-        CHECK(cache.requests == 0u); // before any serve
-        o.request(cache, base, false);
-        o.setFrame(false, false, true);
-        CHECK(o.serve(cache, base) == base);
-        REQUIRE(cache.requests == 1u);
-        CHECK(lastConstantBits(cache.asked[0]) == 1u);
-        CHECK_FALSE(o.readyFor(cache, 1));
-        cache.waitReady(cache.lastRequested);
-        CHECK(o.readyFor(cache, 1));
-        CHECK_FALSE(o.readyFor(cache, 3));
-        o.prewarm(cache, 3);
-        REQUIRE(cache.requests == 2u);
-        CHECK(lastConstantBits(cache.asked[1]) == 3u);
-        CHECK(o.listBits() == 1u);
-        CHECK(o.lookups() == 2u);
-        o.prewarm(cache, 3);
-        CHECK(cache.requests == 2u);
-        CHECK_FALSE(o.readyFor(cache, 3));
-        cache.waitReady(cache.lastRequested);
-        CHECK(o.readyFor(cache, 3));
-        CHECK(o.serve(cache, base) == base); // the skip is off: the base, and no request
-        CHECK(cache.requests == 2u);
-        // Disarmed: the cached twins stay ready, nothing is requested.
-        o.setFrame(false, false, false);
-        CHECK(o.serve(cache, base) == base);
-        CHECK(o.readyFor(cache, 3));
-        o.prewarm(cache, 7);
-        CHECK(cache.requests == 2u);
-        // Contrast: ready() needs the armed state, readyFor() does not.
-        CHECK_FALSE(o.ready(cache));
-        CHECK(o.readyFor(cache, 1));
-    }
-    SUBCASE("b: the overflow-opaque control is ready and requests nothing") {
-        FakeCache cache;
-        const pipe::PipelineHandle base = cache.addBase(typedBase());
-        OverflowSkipPipelines o("Visibility overflow fallback");
-        o.request(cache, base, false);
-        o.setFrame(false, true, false);
-        CHECK(o.serve(cache, base) == base);
-        CHECK(o.readyFor(cache, 7));
-        const u32 before = cache.requests;
-        o.prewarm(cache, 7);
-        CHECK(cache.requests == before);
-    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -909,7 +805,7 @@ TEST_CASE("F16 22 G8: the activation rigs, their names, their data and their sto
         CHECK(rig.w.store.instanceCount() == instances[k]);
         CHECK(rig.w.store.blendMaterialCount() == blendMaterials[k]);
         CHECK(rig.w.store.blendedInstanceCount() == blendedCounts[k]);
-        // The brief typed 0 for every rig; the unlit tiny quad (04's addLibraryMaterial, lowerUnlit adds a specular block of factor 0:
+        // The brief typed 0 for every rig; the unlit tiny quad (lowerUnlit adds a specular block of factor 0:
         // src/renderer/material_description.cpp:66-70) carries MATERIAL_FEATURE_SPECULAR_IOR (1), the other six rigs 0 (report, deviation D1).
         CHECK(rig.w.store.featureUnion() == (rigName == "tiny-quad" ? MATERIAL_FEATURE_SPECULAR_IOR : 0u));
     }
@@ -919,16 +815,15 @@ TEST_CASE("F16 22 G8: the activation rigs, their names, their data and their sto
         const ECS& ecs = rig.w.ecs;
         const std::span<const EntityID> spheres = rig.bench.activationSpheres();
         REQUIRE(spheres.size() == 20u);
-        const glm::vec3 first = ecs.getComponent<TransformComponent>(spheres[0]).position;
-        const glm::vec3 fifth = ecs.getComponent<TransformComponent>(spheres[4]).position;
-        const glm::vec3 last  = ecs.getComponent<TransformComponent>(spheres[19]).position;
+        const glm::vec3 first = ecs.getComponent<TransformComponent>(spheres[0]).local[3];
+        const glm::vec3 fifth = ecs.getComponent<TransformComponent>(spheres[4]).local[3];
+        const glm::vec3 last  = ecs.getComponent<TransformComponent>(spheres[19]).local[3];
         CHECK(first == glm::vec3(-2.0f, 0.0f, -2.0f));
         CHECK(fifth == glm::vec3(2.0f, 0.0f, -2.0f));
         CHECK(last == glm::vec3(2.0f, 3.0f, -2.0f));
         REQUIRE(rig.bench.activationPane() != INVALID_ENTITY);
         const TransformComponent& pane = ecs.getComponent<TransformComponent>(rig.bench.activationPane());
-        CHECK(pane.position == glm::vec3(0.0f, 1.5f, 0.0f));
-        CHECK(pane.scale == glm::vec3(2.0f, 1.5f, 1.0f));
+        CHECK(pane.local == Trs{.position = {0.0f, 1.5f, 0.0f}, .scale = {2.0f, 1.5f, 1.0f}}.matrix());
         CHECK(rig.bench.tinyQuad() == INVALID_ENTITY);
         std::vector<GPULight> lights;
         extractLights(ecs, lights);
@@ -946,7 +841,7 @@ TEST_CASE("F16 22 G8: the activation rigs, their names, their data and their sto
         REQUIRE(rig.bench.tinyQuad() != INVALID_ENTITY);
         const ECS& ecs = rig.w.ecs;
         const TransformComponent& quad = ecs.getComponent<TransformComponent>(rig.bench.tinyQuad());
-        CHECK(quad.scale == glm::vec3(0.342f, 0.342f, 1.0f));
+        CHECK(glm::mat3(quad.local) == glm::mat3(Trs{.scale = {0.342f, 0.342f, 1.0f}}.matrix()));
         CHECK(rig.bench.activationPane() == INVALID_ENTITY);
     }
 }
@@ -1092,7 +987,6 @@ TEST_CASE("F16.46 activation-toggle bench: the OPAQUE flip waits for the held BL
     struct Plain final : TestBench {
         void setup(ECS&, GpuScene&, TextureManager&) override {}
         void update(float, ECS&) override {}
-        void teardown(ECS&, GpuScene&) override {}
         [[nodiscard]] const char* getName() const override { return "plain"; }
         [[nodiscard]] CameraSetup getDefaultCamera() const override { return {}; }
     } plain;
@@ -1106,13 +1000,13 @@ TEST_CASE("F16.46 activation-toggle host: the hold before the update, the timeou
     const std::string lane   = codeOf("src/app/engine_f16_oit.cpp");
     // Merge of R7 residual into phase/f16: the observed count is every held delta (SceneStore::heldEditCount: BLEND edits, routed edits,
     // placements), the engine's one held count.
-    const std::vector<std::string> update = {"activeBench_->observeBlendGate(presentedFrames_,store_?store_->heldEditCount():0u);"
+    const std::vector<std::string> update = {"activeBench_->observeBlendGate(presentedFrames_,store_->heldEditCount());"
                                              "activeBench_->update(dt,*ecs_);"
                                              "noteF16ToggleTimeout(activeBench_->takeToggleTimeout());"};
     const std::vector<std::string> finish = {"if(!finishF16ActivationToggle())exitCode_=1;if(!finishF16Oit())exitCode_=1;"};
     CHECK(inOrderOnce(engine, update));
     CHECK(inOrderOnce(engine, finish));
-    CHECK_FALSE(inOrderOnce(damage(engine, "activeBench_->observeBlendGate(presentedFrames_,store_?store_->heldEditCount():0u);", ""),
+    CHECK_FALSE(inOrderOnce(damage(engine, "activeBench_->observeBlendGate(presentedFrames_,store_->heldEditCount());", ""),
                             update));
     CHECK_FALSE(inOrderOnce(damage(engine, "noteF16ToggleTimeout(activeBench_->takeToggleTimeout());", ""), update));
     CHECK_FALSE(inOrderOnce(damage(engine, "if(!finishF16ActivationToggle())exitCode_=1;", ""), finish));
@@ -1120,9 +1014,9 @@ TEST_CASE("F16.46 activation-toggle host: the hold before the update, the timeou
     CHECK(inOrderOnce(timeout, {"if(waited==0u)return;", "std::printf(", "exitCode_=1;"}));
     CHECK_FALSE(inOrderOnce(damage(timeout, "exitCode_=1;", ""), {"if(waited==0u)return;", "std::printf(", "exitCode_=1;"}));
     const std::string end = bodyAfter(lane, "boolEngine::finishF16ActivationToggle(){");
-    CHECK(inOrderOnce(end, {"if(!activeBench_||!activeBench_->pendingToggle(waited))returntrue;", "std::printf(", "returnfalse;"}));
+    CHECK(inOrderOnce(end, {"if(!activeBench_->pendingToggle(waited))returntrue;", "std::printf(", "returnfalse;"}));
     CHECK_FALSE(inOrderOnce(damage(end, "returnfalse;", "returntrue;"),
-                            {"if(!activeBench_||!activeBench_->pendingToggle(waited))returntrue;", "std::printf(", "returnfalse;"}));
+                            {"if(!activeBench_->pendingToggle(waited))returntrue;", "std::printf(", "returnfalse;"}));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -1132,43 +1026,44 @@ TEST_CASE("F16.46 activation-toggle host: the hold before the update, the timeou
 namespace {
 
 bool engineHolds(const std::string& code) {
-    return countOf(code, "beginF16BlendSync();store_->sync(*ecs_,*gpuScene_);") == 1 &&
+    return countOf(code, "syncScene();") == 1 && countOf(code, "store_->sync(*ecs_,*gpuScene_);") == 1 && // the scene load's own
            countOf(code, "store_->setBlendGate(options_.visibility&&options_.transparency);") == 1;
 }
 
-const std::vector<std::string>& readinessAssignments() {
-    static const std::vector<std::string> assignments = {
-        "r.pass=transparency_->passGateReady();", // F16.46 (WP UNION) review round 3 (LIT): final, failed or usable (the frame: passReady)
-        "r.lit=transparency_->litReadyFor(featureUnion,bits);",
-        "r.kernels=mesh_->transparentKernelsReadyFor(bits);",
-        "r.overflowFallback=overflowControl||!visibility_||visibility_->transparentOverflowReadyFor(bits);",
-        "r.overflowReceivers=overflowControl||!shadows_||shadows_->transparentOverflowReadyFor(bits);",
-        "r.overflowMaterials=overflowControl||!directLighting_||directLighting_->transparentOverflowReadyFor(bits);",
-        "r.coverageSun=!shadows_||shadows_->coverageSunPrewarmed();",
-        "r.coverageMap=!shadows_||(shadows_->coverageMapReady()&&shadows_->coverageMapPrewarmed());"};
-    return assignments;
+// The gate is set from this frame's readiness right before the sync it is for, and the sync is counted whether a frame follows or not.
+const std::vector<std::string>& syncOrder() {
+    static const std::vector<std::string> order = {
+        "flushF16ActivationFrame();", "heldBefore=store_->heldEditCount();", "appliedBefore=store_->heldAppliedCount();", "gates=syncGates();",
+        "store_->setBlendGate(gates.blendOpen,gates.blendUnion);", "store_->setRoutedBlendGate(gates.routedOpen,gates.routedUnion,gates.depthCopy);",
+        "store_->sync(*ecs_,*gpuScene_);", "f16Gate_.sync(heldBefore,store_->heldEditCount(),appliedBefore,store_->heldAppliedCount());"};
+    return order;
 }
 
-bool gateOpenHolds(const std::string& body) {
-    return eachOnce(body, readinessAssignments()) &&
-           // F16.46 (WP UNION): and the union-keyed owners' term of the union it covers (f16UnionCover_).
-           endsWith(body, "returnblendGateOpenForUnion(transparency_!=nullptr,options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,r,"
-                          "f16UnionCover_);");
+// The owners behind each answer of the gate.
+const std::vector<std::string>& ownerAnswers() {
+    static const std::vector<std::string> needles = {
+        "in.unionReady=unionOwnersCover(in.currentUnion,in.targetUnion);", "in.formsReady=transparency_->passGateReady()&&",
+        "shadows_->coverageSunPrewarmed()", "shadows_->coverageMapReady()&&shadows_->coverageMapPrewarmed()",
+        "in.blend={transparentGateBits(facts),transparentGateNeedsBlendForms(facts)};",
+        "[&](u32featureUnion,u32listBits){returntransparency_->litReadyFor(featureUnion,listBits);}",
+        "[&](u32listBits){returnmesh_->transparentKernelsReadyFor(listBits);}"};
+    return needles;
 }
 
 const std::vector<std::string>& frameOrder() {
     static const std::vector<std::string> order = {
-        "noteF16BlendSync();",
+        "transparency_->noteHeldFrame(held);if(held){recorder_.frameFlags|=FrameHeldBlend;f16Activated_=true;f16ActivationPending_=true;}",
         "constu64allocationsBefore=context_->memory().allocationCount();",
         "transparency_->setListBits(transparentListBits(list));",
-        "transparency_->requestAll(false);if(transparentKernelsWanted(list))transparency_->requestLit(false,store_->pipelineFeatureUnion());",
-        "if(transparentHeldEdits(list)>0u)transparency_->prewarmLit(targetUnion,transparentGateBits(list));", // F16 R7 residual: any held delta, the target union
-        "if(shadows_&&transparentKernelsWanted(list))shadows_->prewarmCoverageSun(false);",
-        "if(shadows_&&transparentKernelsWanted(list))shadows_->prewarmCoverageMap(false);",
+        "if(transparentKernelsWanted(list)){transparency_->requestAll(false);transparency_->requestLit(false,store_->pipelineFeatureUnion());",
+        "if(transparentHeldEdits(list)>0u)transparency_->prewarmLit(targetUnion,transparentGateBits(list));",
+        "if(shadows_){shadows_->prewarmCoverageSun(false);shadows_->prewarmCoverageMap(false);}}",
         "noteF16ActivationAllocations(allocationsBefore,true);",
         "facts.forcePresent=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT;",
-        "transparency_->prepareFrame(facts,params);",
-        "noteF16TransparencyFrame();"};
+        "constu64version=transparency_->version();transparency_->prepareFrame(facts,params);if(transparency_->version()!=version){",
+        "if(f16Activated_&&recorder_.started()&&!pendingSwitch_){",
+        "if(f16Activated_||toggled)f16ActivationPending_=true;}",
+        "f16Gate_.frame(store_->blendedInstanceCount(),transparency_->present()&&transparency_->wanted(),!shadows_||shadows_->coverageSunReady());"};
     return order;
 }
 
@@ -1178,34 +1073,13 @@ const std::vector<std::string>& kernelPrewarmOrder() {
     return order;
 }
 
-const std::vector<std::string>& overflowOrder() {
-    static const std::vector<std::string> order = {"if(wanted){",
-                                                   "visibility_->requestTransparentOverflow(false,bits);",
-                                                   "if(shadows_)shadows_->requestTransparentOverflow(false,bits);",
-                                                   "if(directLighting_)directLighting_->requestTransparentOverflow(false,bits);",
-                                                   "visibility_->prewarmTransparentOverflow(gate);",
-                                                   "if(shadows_)shadows_->prewarmTransparentOverflow(gate);",
-                                                   "if(directLighting_)directLighting_->prewarmTransparentOverflow(gate);"};
-    return order;
-}
-
 const std::vector<std::string>& loadOrder() {
     static const std::vector<std::string> order = {
-        "if(transparency_&&(transparentKernelsWanted(facts)||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT))transparency_->requestAll(true);",
-        "if(transparency_&&transparentKernelsWanted(facts))transparency_->requestLit(true,store_->pipelineFeatureUnion());",
-        "if(shadows_&&transparentKernelsWanted(facts))shadows_->prewarmCoverageSun(true);",
-        "if(shadows_&&transparentKernelsWanted(facts))shadows_->prewarmCoverageMap(true);"};
+        "constboolwanted=transparentKernelsWanted(facts);",
+        "if(wanted||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT)transparency_->requestAll(true);if(!wanted)return;",
+        "transparency_->requestLit(true,store_->pipelineFeatureUnion());",
+        "if(shadows_){shadows_->prewarmCoverageSun(true);shadows_->prewarmCoverageMap(true);}"};
     return order;
-}
-
-constexpr const char* kOverflowBlock =
-    "if(transparentHeldEdits(facts)>0u){constu32gate=transparentGateBits(facts);visibility_->prewarmTransparentOverflow(gate);" // F16 R7 residual
-    "if(shadows_)shadows_->prewarmTransparentOverflow(gate);if(directLighting_)directLighting_->prewarmTransparentOverflow(gate);}";
-
-const std::vector<std::string>& transparencyFrameNeedles() {
-    static const std::vector<std::string> needles = {"if(version!=f16TransparencyVersion_&&measuring()&&!pendingSwitch_&&f16Activated_){frameFlags_|=FrameBenchSwitch;",
-                                                     "if(version!=f16TransparencyVersion_&&f16Activated_)markF16ActivationFrame();"};
-    return needles;
 }
 
 bool finishHolds(const std::string& body) {
@@ -1214,12 +1088,12 @@ bool finishHolds(const std::string& body) {
 
 bool flushHolds(const std::string& body) {
     return inOrderOnce(body, {"constu64now=context_->memory().allocationCount()+TemporalWorker::totalGpuAllocations();",
-                              "activationLine(f16ActivationFrame_,now-f16FrameAllocations_,f16ActivationMeasured_).c_str());", "f16FrameAllocations_=now;"});
+                              "activationLine(presentedFrames_-1u,now-f16FrameAllocations_,recorder_.frameCount()!=0u).c_str());", "f16FrameAllocations_=now;"});
 }
 
 // Whitespace-free code with the string literals removed (codeOf): the descriptor literal of the sun kernel is gone from these texts.
 constexpr const char* kSunPrewarm =
-    "if(!impl_->sunConsumer)return;if(impl_->sunGlass==pipe::INVALID_PIPELINE)impl_->sunGlass=impl_->pipelines.request(lighting::kernel(,true),loading);"
+    "if(!impl_->sunConsumer)return;if(impl_->sunGlass==pipe::INVALID_PIPELINE)impl_->sunGlass=impl_->pipelines.request(lighting::kernel(union_owners::kShadowSunGlass,true),loading);"
     "if(loading)impl_->pipelines.waitReady(impl_->sunGlass);";
 constexpr const char* kSunPrewarmed =
     "return!impl_->sunConsumer||impl_->pipelines.gateReady(impl_->sunGlass);"; // review round 3 (LIT): final, failed or usable
@@ -1235,7 +1109,7 @@ bool shadowSunHolds(const std::string& code, const std::string& raw) {
            bodyAfter(code, "boolShadowPasses::coverageSunPrewarmed()const{") == kSunPrewarmed &&
            countOf(code, "pipe::PipelineHandlesunGlass=pipe::INVALID_PIPELINE;") == 1 &&
            countOf(code, "coverageSun=!blendedCastersRequested(effective,blended,held)||sunServed!=kernels[Sun];") == 1 &&
-           countOf(raw, "lighting::kernel(\"shadow_sun_rt\",true)") == 2;
+           countOf(raw, "lighting::kernel(union_owners::kShadowSunGlass,true)") == 2;
 }
 
 bool shadowMapHolds(const std::string& code) {
@@ -1251,8 +1125,8 @@ bool litHolds(const std::string& code) {
     const std::string ready   = bodyAfter(code, "boolTransparencyPasses::litReadyFor(u32featureUnion,u32listBits)const{");
     const std::string prewarm = bodyAfter(code, "voidTransparencyPasses::prewarmLit(u32featureUnion,u32listBits){");
     // F16.46 (WP UNION) review round 3 (LIT): the burst and the pair read PipelineCache::gateReady (final, failed or usable under fallbackOnly).
-    return inOrderOnce(ready, {"if(burst_){", "if(!pipelines_.gateReady(burst))returnfalse;", "for(constLitPipelines&known:lit_)",
-                               "returnpipelines_.gateReady(known.mesh)&&pipelines_.gateReady(known.indexed);"}) &&
+    return inOrderOnce(ready, {"if(burst_){", "if(!pipelines_.gateReady(burst))returnfalse;", "constLitPipelines*known=findPair(mask,listBits);",
+                               "pipelines_.gateReady(known->mesh)&&pipelines_.gateReady(known->indexed);"}) &&
            countOf(ready, "isFinal") == 0 &&
            countOf(prewarm, "burstPrewarm_=pipelines_.request(transparencyBurstMeshDesc(listBits));") == 1;
 }
@@ -1282,82 +1156,47 @@ bool meshHolds(const std::string& code) {
 TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the frame flag are in place") {
     const std::string engine = codeOf("src/app/engine.cpp");
     const std::string lane   = codeOf("src/app/engine_f16_oit.cpp");
-    // (a) the engine: the call before the sync, the load line.
+    // (a) the engine: one per-frame sync, the load line.
     CHECK(engineHolds(engine));
-    CHECK_FALSE(engineHolds(damage(engine, "beginF16BlendSync();store_->sync(*ecs_,*gpuScene_);", "store_->sync(*ecs_,*gpuScene_);beginF16BlendSync();")));
-    // (b) the readiness composition.
-    const std::string gateBody = bodyAfter(lane, "boolEngine::f16BlendGateOpen()const{");
-    CHECK(gateOpenHolds(gateBody));
-    CHECK_FALSE(gateOpenHolds(damage(gateBody, "r.coverageSun=!shadows_||shadows_->coverageSunPrewarmed();", "")));
-    CHECK_FALSE(gateOpenHolds(damage(gateBody, "coverageSunPrewarmed()", "coverageSunReady()")));
-    CHECK_FALSE(gateOpenHolds(damage(gateBody, "&&shadows_->coverageMapPrewarmed()", "")));
+    // (b) the gate of that sync and the owners it asks.
+    const std::string sceneSync = bodyAfter(lane, "voidEngine::syncScene(){");
+    CHECK(inOrderOnce(sceneSync, syncOrder()));
+    CHECK_FALSE(inOrderOnce(damage(damage(sceneSync, "store_->sync(*ecs_,*gpuScene_);", ""), "store_->setBlendGate(", "store_->sync(*ecs_,*gpuScene_);store_->setBlendGate("),
+                            syncOrder()));
+    const std::string answers = bodyAfter(lane, "SyncGatesEngine::syncGates(){");
+    CHECK(startsWith(answers, "if(!transparency_)return{};"));
+    CHECK(eachOnce(answers, ownerAnswers()));
+    CHECK_FALSE(eachOnce(damage(answers, "coverageSunPrewarmed()", "coverageSunReady()"), ownerAnswers()));
+    CHECK_FALSE(eachOnce(damage(answers, "&&shadows_->coverageMapPrewarmed()", ""), ownerAnswers()));
+    CHECK_FALSE(eachOnce(damage(answers, "u32featureUnion,u32listBits", "u32listBits,u32featureUnion"), ownerAnswers()));
     // (c) prepareF16Transparency.
-    const std::string frameBody = bodyAfter(lane, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
+    const std::string frameBody = bodyAfter(lane, "voidEngine::prepareF16Transparency(constTransparentListFacts&list,booltoggled,u32renderWidth,u32renderHeight,floatmipBias){");
     CHECK(inOrderOnce(frameBody, frameOrder()));
-    const std::string movedFrame = damage(damage(frameBody, "noteF16TransparencyFrame();", ""), "transparency_->prepareFrame(facts,params);",
-                                          "noteF16TransparencyFrame();transparency_->prepareFrame(facts,params);");
-    CHECK_FALSE(inOrderOnce(movedFrame, frameOrder()));
+    // The apply frame's switch never replaces one the frame already carries and needs a run-time activation; the toggle alone lists.
+    CHECK_FALSE(inOrderOnce(damage(frameBody, "&&recorder_.started()&&!pendingSwitch_){", "&&recorder_.started()){"), frameOrder()));
+    CHECK_FALSE(inOrderOnce(damage(frameBody, "if(f16Activated_&&recorder_.started()", "if(recorder_.started()"), frameOrder()));
+    CHECK_FALSE(inOrderOnce(damage(frameBody, "if(f16Activated_||toggled)", "if(f16Activated_)"), frameOrder()));
     // (d) prepareF16TransparentList.
-    const std::string listBody = bodyAfter(lane, "boolEngine::prepareF16TransparentList(){");
+    const std::string listBody = bodyAfter(lane, "boolEngine::prepareF16TransparentList(constTransparentListFacts&facts){");
     CHECK(inOrderOnce(listBody, kernelPrewarmOrder()));
     CHECK_FALSE(inOrderOnce(damage(listBody, kernelPrewarmOrder()[1], ""), kernelPrewarmOrder()));
-    // (e) prepareF16OverflowSkip.
-    const std::string overflowBody = bodyAfter(lane, "voidEngine::prepareF16OverflowSkip(){");
-    CHECK(inOrderOnce(overflowBody, overflowOrder()));
-    std::string movedHead = kOverflowBlock;
-    movedHead += "if(wanted){";
-    const std::string movedOverflow = damage(damage(overflowBody, kOverflowBlock, ""), "if(wanted){", movedHead);
-    CHECK_FALSE(inOrderOnce(movedOverflow, overflowOrder()));
     // (f) loadF16TransparentList.
     const std::string loadBody = bodyAfter(lane, "voidEngine::loadF16TransparentList(){");
     CHECK(inOrderOnce(loadBody, loadOrder()));
-    CHECK_FALSE(inOrderOnce(damage(loadBody, loadOrder()[1],
-                                   "if(transparency_&&(transparentKernelsWanted(facts)||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_ALWAYS_PRESENT))transparency_->requestLit(true,store_->pipelineFeatureUnion());"),
-                            loadOrder()));
+    CHECK_FALSE(inOrderOnce(damage(loadBody, "if(!wanted)return;", ""), loadOrder())); // the always-present control requests no lit pair
     CHECK_FALSE(inOrderOnce(damage(loadBody, "prewarmCoverageSun(true)", "prewarmCoverageSun(false)"), loadOrder()));
     CHECK_FALSE(inOrderOnce(damage(loadBody, "prewarmCoverageMap(true)", "prewarmCoverageMap(false)"), loadOrder()));
-    // (g) noteF16TransparencyFrame.
-    const std::string transparencyFrame = bodyAfter(lane, "voidEngine::noteF16TransparencyFrame(){");
-    CHECK(inOrderOnce(transparencyFrame, transparencyFrameNeedles()));
-    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "&&!pendingSwitch_&&f16Activated_", "&&f16Activated_"), transparencyFrameNeedles()));
-    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "&&!pendingSwitch_&&f16Activated_", "&&!pendingSwitch_"), transparencyFrameNeedles())); // A2
-    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "if(version!=f16TransparencyVersion_&&f16Activated_)markF16ActivationFrame();",
-                                   "if(version!=f16TransparencyVersion_)markF16ActivationFrame();"),
-                            transparencyFrameNeedles()));
-    // Rule O7 (WP EXCL decision 5): a presence change on a bench toggle frame of a run not yet activated is listed (pending mark, the
-    // frame, measured) without marking the run activated; canaries: the toggle condition dropped, the run marked activated.
-    const std::vector<std::string> toggleNeedles = {
-        "if(version!=f16TransparencyVersion_&&f16Activated_)markF16ActivationFrame();elseif(version!=f16TransparencyVersion_&&"
-        "f16ToggleThisFrame_&&!f16ActivationPending_){f16ActivationPending_=true;f16ActivationFrame_=presentedFrames_;"
-        "f16ActivationMeasured_=measuring();}"};
-    CHECK(inOrderOnce(transparencyFrame, toggleNeedles));
-    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "&&f16ToggleThisFrame_&&", "&&"), toggleNeedles));
-    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "{f16ActivationPending_=true;", "{f16Activated_=true;f16ActivationPending_=true;"),
-                            toggleNeedles));
-    // (h) noteF16BlendSync.
-    const std::string syncBody = bodyAfter(lane, "voidEngine::noteF16BlendSync(){");
-    const std::vector<std::string> syncNeedles = {"transparency_->noteHeldFrame(held>0u);", "if(held>0u){frameFlags_|=FrameHeldBlend;markF16ActivationFrame();}"};
-    CHECK(inOrderOnce(syncBody, syncNeedles));
-    CHECK_FALSE(inOrderOnce(damage(syncBody, "FrameHeldBlend;markF16ActivationFrame();", "FrameHeldBlend;"), syncNeedles));
     // (i) finishF16Oit: the flush, then the line, both before the probe's early return.
     const std::string finishBody = bodyAfter(lane, "boolEngine::finishF16Oit(){");
     CHECK(finishHolds(finishBody));
     CHECK_FALSE(finishHolds(damage(damage(finishBody, "flushF16ActivationFrame();", ""), "if(!imageblockProbe_)returntrue;",
                                    "flushF16ActivationFrame();if(!imageblockProbe_)returntrue;")));
     // (o) the allocation lines.
-    const std::string beginBody = bodyAfter(lane, "voidEngine::beginF16BlendSync(){");
-    // F16.46 (WP UNION): the owners' term first (both halves read it).
-    CHECK(startsWith(beginBody, "flushF16ActivationFrame();f16UnionCover_=f16UnionCover();f16GateOpen_=f16BlendGateOpen();"));
-    CHECK_FALSE(startsWith(damage(damage(beginBody, "flushF16ActivationFrame();", ""), "store_->setBlendGate(f16GateOpen_,f16BlendGateUnion());",
-                                  "store_->setBlendGate(f16GateOpen_,f16BlendGateUnion());flushF16ActivationFrame();"),
-                           "flushF16ActivationFrame();f16UnionCover_=f16UnionCover();f16GateOpen_=f16BlendGateOpen();"));
-    CHECK_FALSE(startsWith(damage(beginBody, "f16UnionCover_=f16UnionCover();", ""),
-                           "flushF16ActivationFrame();f16UnionCover_=f16UnionCover();f16GateOpen_=f16BlendGateOpen();"));
     const std::string flushBody = bodyAfter(lane, "voidEngine::flushF16ActivationFrame(){");
     CHECK(flushHolds(flushBody));
     CHECK_FALSE(flushHolds(damage(flushBody, "+TemporalWorker::totalGpuAllocations()", "")));
     const std::string allocationsBody = bodyAfter(lane, "voidEngine::noteF16ActivationAllocations(u64before,boolstructureChange){");
-    CHECK(countOf(allocationsBody, "markF16ActivationFrame();") == 1);
+    CHECK(countOf(allocationsBody, "f16Activated_=true;f16ActivationPending_=true;") == 1);
     CHECK(countOf(allocationsBody, "activationLine(") == 0);
     CHECK(countOf(lane, "activationLine(") == 1);
     // (p) the full-payload sun kernel and (p') the coverage map.
@@ -1378,26 +1217,8 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     const std::string meshCode = codeOf("src/platform/metal/mesh_renderer_transparent.cpp");
     CHECK(meshHolds(meshCode));
     CHECK_FALSE(meshHolds(damage(meshCode, "tPrewarmBits_=listBits;", "kTCandCount_=tPrewarm_[0];tPrewarmBits_=listBits;")));
-    // (l) the six owner wrappers.
-    const std::string visibility = codeOf("src/platform/metal/visibility_renderer.cpp");
-    const std::string lighting   = codeOf("src/platform/metal/direct_lighting_passes.cpp");
-    const std::string visibilityPrewarm = "OverflowSkipCacheAdapteradapter(pipelines_);overflowSkip_.prewarm(adapter,listBits);";
-    const std::string visibilityReady   = "constOverflowSkipCacheAdapteradapter(pipelines_);returnoverflowSkip_.readyFor(adapter,listBits);";
-    const std::string shadowsPrewarm    = "OverflowSkipCacheAdapteradapter(impl_->pipelines);impl_->overflowSkip.prewarm(adapter,listBits);";
-    const std::string shadowsReady      = "constOverflowSkipCacheAdapteradapter(impl_->pipelines);returnimpl_->overflowSkip.readyFor(adapter,listBits);";
-    const std::string lightingPrewarm   = "OverflowSkipCacheAdapteradapter(impl_->p);impl_->overflowSkip.prewarm(adapter,listBits);";
-    const std::string lightingReady     = "constOverflowSkipCacheAdapteradapter(impl_->p);returnimpl_->overflowSkip.readyFor(adapter,listBits);";
-    CHECK(bodyAfter(visibility, "voidVisibilityRenderer::prewarmTransparentOverflow(u32listBits){") == visibilityPrewarm);
-    CHECK(bodyAfter(visibility, "boolVisibilityRenderer::transparentOverflowReadyFor(u32listBits)const{") == visibilityReady);
-    CHECK(bodyAfter(shadowCode, "voidShadowPasses::prewarmTransparentOverflow(u32listBits){") == shadowsPrewarm);
-    CHECK(bodyAfter(shadowCode, "boolShadowPasses::transparentOverflowReadyFor(u32listBits)const{") == shadowsReady);
-    CHECK(bodyAfter(lighting, "voidDirectLightingPasses::prewarmTransparentOverflow(u32listBits){") == lightingPrewarm);
-    CHECK(bodyAfter(lighting, "boolDirectLightingPasses::transparentOverflowReadyFor(u32listBits)const{") == lightingReady);
-    CHECK_FALSE(bodyAfter(damage(visibility, ".prewarm(adapter,listBits);", ".request(adapter,listBits);"),
-                          "voidVisibilityRenderer::prewarmTransparentOverflow(u32listBits){") == visibilityPrewarm);
     // (m) the frame flag.
     CHECK(countOf(codeOf("src/diagnostics/frame_trace.h"), "FrameHeldBlend=1u<<5,") == 1);
-    CHECK(countOf(codeOf("src/diagnostics/frame_trace.cpp"), "constexpru32kNonSteadyFlags=FrameBenchSwitch|FrameResize|FrameGraphCompile;") == 1);
     CHECK(FrameHeldBlend == 32u);
     // (n) no shader includes the new header (the canary names a header five shaders include).
     CHECK(shaderIncluders({"blend_gate.h"}).empty());
@@ -1477,14 +1298,17 @@ struct KernelBook {
 
 enum class Flip22c { None, Blend, Opaque };
 
-// One engine frame: Engine::beginF16BlendSync (the gate from the kernel readiness of the gate bits; the seven other members true: the
-// lit pairs and the skip twins keep every pair and twin they requested), the bench edit, SceneStore::sync, the kernel calls of
+// One engine frame: Engine::syncScene's gate (from the kernel readiness of the gate bits; the other members true: the
+// lit pairs keep every pair they requested), the bench edit, SceneStore::sync, the kernel calls of
 // prepareF16TransparentList, the compiles finished at the end.  `opened` receives the frame's gate; returns the held count after the sync.
 u32 replayFrame22c(World& w, u32 material, KernelBook& book, bool fixedRule, Flip22c flip, bool& opened) {
     const u32 gateBits = transparentGateBits(transparentListFacts(true, true, w.store));
-    TransparencyReadiness r = readinessOf(255u);
-    r.kernels               = fixedRule ? book.readyFor(gateBits) : book.baseReadyFor(gateBits);
-    opened                  = blendGateOpen(true, false, r);
+    SyncGateInputs in;
+    in.unionReady = in.formsReady = true;
+    in.blend.listBits             = gateBits;
+    opened = composeSyncGates(in, [](u32, u32) { return true; },
+                              [&](u32 listBits) { return fixedRule ? book.readyFor(listBits) : book.baseReadyFor(listBits); })
+                 .blendOpen;
     w.store.setBlendGate(opened);
     if (flip == Flip22c::Blend) w.edit(material, MaterialAlphaMode::Blend);
     if (flip == Flip22c::Opaque) w.edit(material, MaterialAlphaMode::Opaque);
@@ -1575,28 +1399,15 @@ bool portableHeader22c(const std::string& text) {
     return includeTargets(text) == want;
 }
 
-bool loadBaseHolds(const std::string& code) {
-    const std::string request = bodyAfter(code, "voidOverflowSkipPipelines::request(OverflowSkipCache&cache,pipe::PipelineHandlebase,boolloading){");
-    return inOrderOnce(request, {"armed_=true;", "if(!loading||base==pipe::INVALID_PIPELINE)return;", "lastBase_=base;", "lastTwin_=twinOf(cache,base);"}) &&
-           countOf(code, "lastBase_=base;") == 2;
-}
-
-const char* const kUnacquiredBody22c =
-    "if(transparency_)f16Gate_.sync(f16HeldBefore_,store_->heldEditCount(),f16AppliedBefore_,store_->heldAppliedCount());"; // R7 residual review 7
-// F16 closure (OIT5, third review item 1): the unacquired iteration's particle step is undone after 22c's count.
-const char* const kUnacquiredParticles = "if(particles_)particles_->dropUnsubmittedSync();";
-
-bool unacquiredHolds(const std::string& engine, const std::string& lane, const std::string& header) {
+bool unacquiredHolds(const std::string& engine) {
     // F16 closure (OIT5, third review item 1): the block first requests the next sync's whole scene upload.
     // Fourth review item 2: only when the lost sync produced GPU work.  Fifth review item 3: the lost sync's own structure change is
     // counted here (measured).
     return bodyAfter(engine, "if(!acquired){") ==
-               "if(store_->stats().hasGpuWork())store_->requestFullUpload();if(measuring()){++sceneSamples_.unacquiredFrames;"
-               "if(store_->stats().ownStructure)++sceneSamples_.structureChanges;}"
+               "if(store_->stats().hasGpuWork())store_->requestFullUpload();if(recorder_.started()){++recorder_.scene.unacquiredFrames;"
+               "if(store_->stats().ownStructure)++recorder_.scene.structureChanges;}"
                "if(rtProxyTransition_)rtProxyTransition_->noteUnacquired();"
-               "noteF16UnacquiredSync();pool->release();returnfalse;" &&
-           countOf(engine, "noteF16UnacquiredSync();") == 1 && countOf(header, "voidnoteF16UnacquiredSync();") == 1 &&
-           bodyAfter(lane, "voidEngine::noteF16UnacquiredSync(){") == std::string(kUnacquiredBody22c) + kUnacquiredParticles;
+               "if(particles_)particles_->dropUnsubmittedSync();pool->release();returnstd::nullopt;";
 }
 
 } // namespace
@@ -1669,88 +1480,25 @@ TEST_CASE("F16 22c C1: route-toggle replay -- a later BLEND flip of a routed mat
     CHECK(plainBase.entries == 0u);
 }
 
-TEST_CASE("F16 22c C2: before the first serve the gate reads the twin of the load prewarm") {
-    SUBCASE("a: the load prewarm names the base: readyFor and prewarm work before the first serve") {
-        FakeCache                  cache;
-        const pipe::PipelineHandle base = cache.addBase(typedBase());
-        OverflowSkipPipelines      o("Visibility overflow fallback");
-        o.setListBits(1u);         // requestTransparentOverflow sets the bits before the request
-        o.request(cache, base, true); // the load prewarm: the twin of (1, base), waited for
-        REQUIRE(cache.requests == 1u);
-        CHECK(lastConstantBits(cache.asked[0]) == 1u);
-        CHECK(o.readyFor(cache, 1u));
-        CHECK_FALSE(o.readyFor(cache, 3u));
-        o.prewarm(cache, 3u);
-        REQUIRE(cache.requests == 2u);
-        CHECK(lastConstantBits(cache.asked[1]) == 3u);
-        // The first serve of the same base finds the twin readyFor checked: served, no request.
-        o.setFrame(true, false, true);
-        CHECK(o.serve(cache, base) == 1u); // the fake hands out handles in order: base 0, the bits-1 twin 1, the bits-3 twin 2
-        CHECK(o.served());
-        CHECK(cache.requests == 2u);
-        CHECK(o.readyFor(cache, 1u));
-    }
-    SUBCASE("b: a run-time request names no base (ticket 22's contract)") {
-        FakeCache                  cache;
-        const pipe::PipelineHandle base = cache.addBase(typedBase());
-        OverflowSkipPipelines      o("Visibility overflow fallback");
-        o.request(cache, base, false);
-        CHECK_FALSE(o.readyFor(cache, 1u));
-        o.prewarm(cache, 3u);
-        CHECK(cache.requests == 0u);
-    }
-    SUBCASE("c: the first serve of another base: the gate waits for that base's twin (an apply would miss)") {
-        FakeCache                  cache;
-        const pipe::PipelineHandle base = cache.addBase(typedBase());
-        pipe::PipelineDesc         featuredDesc = typedBase();
-        featuredDesc.constant(23, pipe::ConstantType::UInt, 9);
-        const pipe::PipelineHandle featured = cache.addBase(featuredDesc);
-        OverflowSkipPipelines      o("Visibility overflow fallback");
-        o.setListBits(1u);
-        o.request(cache, base, true);
-        CHECK(o.readyFor(cache, 1u));
-        o.setFrame(false, false, true);
-        CHECK(o.serve(cache, featured) == featured);
-        REQUIRE(cache.requests == 2u);
-        CHECK_FALSE(o.readyFor(cache, 1u));
-        cache.waitReady(cache.lastRequested);
-        CHECK(o.readyFor(cache, 1u));
-    }
-    SUBCASE("d: the source") {
-        const std::string code = codeOf("src/renderer/overflow_skip.cpp");
-        CHECK(loadBaseHolds(code));
-        CHECK_FALSE(loadBaseHolds(damage(code, "armed_=true;if(!loading||base==pipe::INVALID_PIPELINE)return;lastBase_=base;",
-                                         "armed_=true;lastBase_=base;if(!loading||base==pipe::INVALID_PIPELINE)return;")));
-    }
-}
-
 TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is counted; that iteration is not a held frame") {
     const std::string engine = codeOf("src/app/engine.cpp");
-    const std::string lane   = codeOf("src/app/engine_f16_oit.cpp");
-    const std::string header = codeOf("src/app/engine.h");
-    CHECK(unacquiredHolds(engine, lane, header));
-    // Canaries: ticket 22's block (no call); the function also counting a held frame.
-    CHECK_FALSE(unacquiredHolds(damage(engine, "noteF16UnacquiredSync();pool->release();", "pool->release();"), lane, header));
-    std::string heldToo = "transparency_->noteHeldFrame(true);";
-    heldToo += kUnacquiredBody22c;
-    CHECK_FALSE(unacquiredHolds(engine, damage(lane, kUnacquiredBody22c, heldToo), header));
+    CHECK(unacquiredHolds(engine));
     // F16 closure (OIT5, third review item 1) canaries: no whole upload requested; the particle step not undone.
-    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", ""), lane, header));
-    CHECK_FALSE(unacquiredHolds(damage(engine, "++sceneSamples_.unacquiredFrames;if", "if"), lane, header)); // fourth review item 3
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", "")));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "++recorder_.scene.unacquiredFrames;if", "if"))); // fourth review item 3
     // Fifth review item 3 canaries: the lost sync's own structure change not counted; counted from stats().structure.
-    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++sceneSamples_.structureChanges;", ""), lane, header));
-    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++sceneSamples_.structureChanges;",
-                                       "if(store_->stats().structure)++sceneSamples_.structureChanges;"), lane, header));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++recorder_.scene.structureChanges;", "")));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++recorder_.scene.structureChanges;",
+                                       "if(store_->stats().structure)++recorder_.scene.structureChanges;")));
     // Fifth review item 4 canary: the RT proxy transition check not told (a promotion whose deltas were lost would pass).
-    CHECK_FALSE(unacquiredHolds(damage(engine, "if(rtProxyTransition_)rtProxyTransition_->noteUnacquired();", ""), lane, header));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(rtProxyTransition_)rtProxyTransition_->noteUnacquired();", "")));
     // ... and the store reaches its beforeSync (the edit waits while a forced full is pending).
     CHECK(countOf(engine, "rtProxyTransition_->beforeSync(framesOnBench_,*ecs_,*gpuScene_,*store_)") == 1u);
     // The measured block counts the sync's own structure change (a forced full's override is none).
     CHECK(countOf(engine, "if(st.ownStructure)++ss.structureChanges;") == 1u);
     CHECK(countOf(engine, "if(st.structure)++ss.structureChanges;") == 0u);
     // Fourth review item 2 canaries: the unconditional request (a static hidden scene would force a full and reset histories).
-    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", "store_->requestFullUpload();"),
-                                lane, header));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", "store_->requestFullUpload();")));
     // The RT proxy rescan reads the sync's own instance/material changes (a forced full alone does not rescan); canary: the old
     // trigger, which a forced full always meets.
     const std::string rescan = "if(rt_&&rt_->geometry().manifestApplied&&store_->stats().instancesOrMaterialsChanged){";
@@ -1758,7 +1506,7 @@ TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is cou
     CHECK(countOf(engine, "store_->stats().fullMaterials||store_->stats().fullInstances") == 0u);
     CHECK(countOf(damage(engine, "store_->stats().instancesOrMaterialsChanged){", "store_->stats().fullMaterials||store_->stats().fullInstances){"),
                   rescan) == 0u);
-    CHECK_FALSE(unacquiredHolds(engine, damage(lane, kUnacquiredParticles, ""), header));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(particles_)particles_->dropUnsubmittedSync();", "")));
 
     // Documentation of the counting rule (not a control): the real store and BlendGateCounters over frame A (held), frame B (not
     // acquired, its sync applies), frame C.
@@ -1820,31 +1568,24 @@ TEST_CASE("F16 closure OIT5 sixth review item 5: the whole-upload frame is flagg
     const std::string engine = codeOf("src/app/engine.cpp");
     const std::string log    = "if(store_->stats().forcedFull){if(logOccurrence(++reacquireFulls_,kReacquireFullLogs))LOG_INFO(,presentedFrames_,"
                                "static_cast<unsignedlonglong>(store_->stats().uploadBytes));}"; // paced since the eighth review
-    const std::string flag   = "constu32wholeUpload=renderer_->buffers().lastWholeUpload();if(wholeUpload!=WholeUploadNone)frameFlags_|=FrameFullUpload;";
+    const std::string flag   = "constu32wholeUpload=renderer_->buffers().lastWholeUpload();if(wholeUpload!=WholeUploadNone)recorder_.frameFlags|=FrameFullUpload;";
     const std::string record = "if(st.forcedFull)++ss.forcedFullUploads;if(wholeUpload!=WholeUploadNone&&ss.fullUploadFrames.size()<"
-                               "ss.fullUploadFrames.capacity())ss.fullUploadFrames.push_back({static_cast<u32>(samples_.size()),wholeUpload});";
-    const std::string reserve = "fullUploadFrames.clear();fullUploadFrames.reserve(frames);";
-    // The flag is set from this frame's stageFrame (inside prepareFrame), the index taken in the measured block (samples_.size() =
+                               "ss.fullUploadFrames.capacity())ss.fullUploadFrames.push_back({recorder_.frameCount(),wholeUpload});";
+    // The flag is set from this frame's stageFrame (inside prepareFrame), the index taken in the measured block (frameCount() =
     // this frame's FrameRecord::index, recorded after the frame).
     CHECK(inOrderOnce(engine, {"constboolacquired=!debugDropDrawable()&&context_->beginFrame(frame);", log,
-                               "constu64sceneBytes=renderer_->prepareFrame(", flag, record, "voidEngine::SceneSamples::reserve(u32frames){",
-                               reserve}));
-    CHECK(countOf(engine, "sr.fullUploadFrames=ss.fullUploadFrames;") == 1u);
+                               "constu64sceneBytes=renderer_->prepareFrame(", flag, record}));
     CHECK(countOf(engine, "FrameFullUpload") == 1u);
     CHECK(countOf(engine, "FrameForcedFull") == 0u);
     const std::string buffers = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
     CHECK(inOrderOnce(buffers, {"u64GpuSceneBuffers::stageFrame(constSceneStore&store){", "lastWholeUpload_=WholeUploadNone;",
                                 "constboolreallocated=reserve(store);",
                                 "lastWholeUpload_=route;", "context_.waitIdle();constu64whole=loadAll(store);"}));
-    const std::string trace = codeOf("src/diagnostics/frame_trace.cpp");
-    CHECK(countOf(trace, "if(f.flags&(FrameBenchSwitch|FrameResize|FrameFullUpload)){excludeLeft=config.window;continue;}") == 1u);
-    CHECK(countOf(trace, "if((hasNext&&f.index>=nextSwitch)||(f.flags&(FrameBenchSwitch|FrameFullUpload)))break;") == 1u);
-    CHECK(countOf(trace, "FrameForcedFull") == 0u);
     CHECK(countOf(codeOf("src/diagnostics/frame_trace.h"), "FrameFullUpload=1u<<6,") == 1u);
     CHECK(countOf(repoText("src/diagnostics/bench_report.cpp"), "\\\"full_upload_frames\\\": \" + fullFrames") == 1u);
     CHECK(countOf(repoText("src/diagnostics/bench_report.cpp"), "forced_full_frames") == 0u);
     // Canaries: the flag not set; the push without the capacity guard (could allocate inside the measured frames).
-    CHECK_FALSE(inOrderOnce(damage(engine, "frameFlags_|=FrameFullUpload;", ""), {flag}));
+    CHECK_FALSE(inOrderOnce(damage(engine, "recorder_.frameFlags|=FrameFullUpload;", ""), {flag}));
     CHECK_FALSE(inOrderOnce(damage(engine, "&&ss.fullUploadFrames.size()<ss.fullUploadFrames.capacity()", ""), {record}));
 }
 
@@ -1920,7 +1661,7 @@ TEST_CASE("F16 closure OIT5 eighth review: paced per-frame logs, counts reset on
                                 "boolGpuSceneBuffers::reserve("}));
     CHECK(inOrderOnce(engine, {"if(store_->stats().forcedFull){", "if(logOccurrence(++reacquireFulls_,kReacquireFullLogs))LOG_INFO("}));
     CHECK(inOrderOnce(engine, {"Engine::~Engine(){", "if(reacquireFulls_>0)LOG_INFO(",
-                               "if(context_&&context_->missingDrawables()>0)LOG_INFO(", "if(context_)context_->waitIdle();"}));
+                               "if(context_->missingDrawables()>0)LOG_INFO(", "MetalContext::kMissingDrawableLogs));context_->waitIdle();"}));
     CHECK(inOrderOnce(context, {"if(!offscreen_&&!drawable){", "if(logOccurrence(++missingDrawables_,kMissingDrawableLogs))LOG_WARN(",
                                 "returnfalse;}"}));
     // Canary: the reset dropped.
@@ -1967,15 +1708,9 @@ bool frameTermHolds(const std::string& body) { return !body.empty() && countOf(b
 } // namespace
 
 TEST_CASE("F16.46 (WP UNION) review round 3 (LIT): every BLEND-gate pipeline term is final, failed or usable; the frame stays final-only") {
-    // The cache's rule is the owners' (renderer/feature_serve.h unionPipelineReady), its truth table driven here.
+    // The rule itself is PipelineRegistry::settled, tested in test_pipeline_registry.cpp.
     const std::string cache = codeOf("src/platform/metal/pipeline_cache.h");
-    CHECK(countOf(cache, "[[nodiscard]]boolgateReady(pipe::PipelineHandleh)const{returnh!=pipe::INVALID_PIPELINE&&"
-                         "unionPipelineReady(true,isFinal(h),failed(h),fallbackOnlyUsable(h));}") == 1u);
-    CHECK(unionPipelineReady(true, true, false, false));
-    CHECK(unionPipelineReady(true, false, true, false));
-    CHECK(unionPipelineReady(true, false, false, true));
-    CHECK_FALSE(unionPipelineReady(true, false, false, false)); // compiling: the gate waits
-    CHECK_FALSE(unionPipelineReady(false, true, true, true));   // not requested
+    CHECK(countOf(cache, "[[nodiscard]]boolgateReady(pipe::PipelineHandleh)const{returnregistry_.settled(h,options_.fallbackOnly);}") == 1u);
     for (const GateTerm& t : gateTerms()) {
         CAPTURE(t.head);
         const std::string code = codeOf(t.file);
@@ -1983,20 +1718,19 @@ TEST_CASE("F16.46 (WP UNION) review round 3 (LIT): every BLEND-gate pipeline ter
     }
     // Canary: the lit pair back to final only (0a92459c's rule) fails.
     const std::string lit = codeOf("src/platform/metal/transparency_passes_lit.cpp");
-    CHECK_FALSE(gateTermHolds(bodyAfter(damage(lit, "returnpipelines_.gateReady(known.mesh)&&pipelines_.gateReady(known.indexed);",
-                                               "returnpipelines_.isFinal(known.mesh)&&pipelines_.isFinal(known.indexed);"),
+    CHECK_FALSE(gateTermHolds(bodyAfter(damage(lit, "pipelines_.gateReady(known->mesh)&&pipelines_.gateReady(known->indexed);",
+                                               "pipelines_.isFinal(known->mesh)&&pipelines_.isFinal(known->indexed);"),
                                         "boolTransparencyPasses::litReadyFor(u32featureUnion,u32listBits)const{")));
     const std::string shadow = codeOf("src/platform/metal/shadow_passes.cpp");
     CHECK_FALSE(gateTermHolds(bodyAfter(damage(shadow, "impl_->pipelines.gateReady(impl_->transmitMesh)", "impl_->pipelines.isFinal(impl_->transmitMesh)"),
                                         "boolShadowPasses::coverageMapPrewarmed()const{")));
     // The cascaded map's per-frame state (coverageMapReady, read only by the gate) reads the same rule.
     CHECK(countOf(shadow, "coverageMap=!coverageRequested||(pipelines.gateReady(transmitIndexed)&&pipelines.gateReady(transmitMesh));") == 1u);
-    CHECK(countOf(shadow, "coverageMapReady()") == 1u); // its definition; the engine's two gate terms are its only readers
+    CHECK(countOf(shadow, "coverageMapReady()") == 1u); // its definition; the engine's gate term is its only reader
     const std::string lane = codeOf("src/app/engine_f16_oit.cpp");
-    CHECK(countOf(lane, "shadows_->coverageMapReady()") == 2u);
-    // Both halves' pass term and the routed half's depth-copy term.
-    CHECK(countOf(lane, "r.pass=transparency_->passGateReady();") == 1u);
-    CHECK(countOf(lane, "in.pass=transparency_->passGateReady();") == 1u);
+    CHECK(countOf(lane, "shadows_->coverageMapReady()") == 1u);
+    // The pass term of both halves and the routed half's depth-copy term.
+    CHECK(countOf(lane, "in.formsReady=transparency_->passGateReady()&&") == 1u);
     CHECK(countOf(lane, "passReady()") == 0u);
     CHECK(countOf(lane, "depthCopy_->pipelinesGateReady()") == 1u);
     CHECK(countOf(lane, "pipelinesFinal()") == 0u);

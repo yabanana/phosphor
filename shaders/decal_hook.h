@@ -5,22 +5,17 @@
 // of a DecalSurface: every arithmetic operation is in renderer/decal_apply.h, which the doctests of tests/test_decal_apply.cpp run on the
 // CPU.  The frame block is FrameConstants::decalFrame (ticket 37): the rows, the tile masks and the tile grid of the render area.  A pixel
 // no row covers returns before it writes anything, so it keeps the parameters of a frame without decals.
-// F16 ticket 42: the hook returns the pixel's history key - 0 unless the frame block sets DECAL_FRAME_FLAG_HISTORY_KEY - which shadeSurface
-// stores in ShadingResult::decalKey and the guides kernel folds into the material revision.
 // F16 ticket 39: the hook calls the textured row loop decalApply with the analytic gradients (the frame block's ray basis and the plane of
 // SurfaceInput::geometricNormal; no raster derivative) and the bindless texture table (decal_texture.h); it only copies the eye, the normal
 // and the table.
-// F16 ticket 41: the tile mask is first filtered by decalSlotMask (renderer/decal_apply.h): an attached decal decorates only the pixels of its
-// instance, behind a frame flag that only a frame with an attached row sets.
 // F16 ticket 40: the hook hands the normal and emission sums of the row loop to shadeSurface through `shade`; applyDecalNormal and
 // applyDecalEmission (below the hook) copy values around the bend and the emission add of renderer/decal_apply.h.
-static uint applyDecalParameters(thread const SurfaceInput& in, constant FrameConstants& frame, DecalTextureTable textures, thread float4& baseColor,
+static void applyDecalParameters(thread const SurfaceInput& in, constant FrameConstants& frame, DecalTextureTable textures, thread float4& baseColor,
                                  thread float& roughness, thread float& metallic, thread float& occlusion, thread DecalShade& shade) {
-    if (frame.decalFrame == nullptr) return 0u;
+    if (frame.decalFrame == nullptr) return;
     const device GPUDecalFrame& f = frame.decalFrame[0];
-    const DecalMaskPair mask = decalSlotMask(f.decals, f.count, decalMaskAt(f.tileMasks, f.tilesX, f.tilesY, in.pixel.x, in.pixel.y), in.instanceSlot,
-                                             (f.flags & DECAL_FRAME_FLAG_SLOT_TEST) != 0u); // F16 ticket 41: an attached decal decorates its instance only
-    if (mask.lo == 0u && mask.hi == 0u) return 0u;
+    const DecalMaskPair mask = decalMaskAt(f.tileMasks, f.tilesX, f.tilesY, in.pixel.x, in.pixel.y);
+    if (mask.lo == 0u && mask.hi == 0u) return;
     DecalSurface s;
     s.r = baseColor.r;
     s.g = baseColor.g;
@@ -43,17 +38,16 @@ static uint applyDecalParameters(thread const SurfaceInput& in, constant FrameCo
     const DecalPositionGradients g = decalFrameGradients(f, p, n, eye, in.pixel.x, in.pixel.y);
     DecalTextureFetch fetch;
     fetch.table = textures;
-    const bool keyed = (f.flags & DECAL_FRAME_FLAG_HISTORY_KEY) != 0u;
-    const DecalApplyResult r = decalApply(f.decals, f.count, mask, p, s, keyed, g, f.mipScale, fetch);
+    const bool slotTest = (f.flags & DECAL_FRAME_FLAG_SLOT_TEST) != 0u;
+    const DecalApplyResult r = decalApply(f.decals, f.count, mask, p, s, g, f.mipScale, fetch, in.instanceSlot, slotTest);
     shade = r.shade; // F16 ticket 40: before the applied test (a normal / emission-only row does not count as applied)
-    if (r.applied == 0u) return 0u;
+    if (r.applied == 0u) return;
     baseColor.r = r.surface.r;
     baseColor.g = r.surface.g;
     baseColor.b = r.surface.b;
     roughness = r.surface.roughness;
     metallic = r.surface.metallic;
     occlusion = r.surface.occlusion;
-    return r.key;
 }
 // F16 ticket 40: the copies around the bend of the shading normal (decalBendNormal; decalLerpNormal under the control) and the emission
 // (decalAddEmission) of renderer/decal_apply.h, called by the two ticket-40 blocks of shadeSurface.

@@ -15,12 +15,12 @@ The direction, and the research behind it, is in
   tables, `MTL4Compiler`.
 - **Designed for TBDR** and unified memory: memoryless attachments, a thin
   visibility buffer and explicit accounting of graph traffic per pixel.
-- **Full feature target: Apple9 (M3) or newer** for hardware ray tracing, mesh-shader ICBs,
-  64-bit atomics and the MetalFX denoiser are always available.  The app can start on M1/M2 (Apple7+) with a warning.
+- **Full feature target: Apple9 (M3) or newer**, where hardware ray tracing, mesh-shader ICBs and
+  64-bit atomics are always available.  The app can start on M1/M2 (Apple7+) with a warning.
 - **Ray tracing in compute**, planned radiance caching for GI, MetalFX for
   reconstruction.
 
-The [showcase](SHOWCASE.md) uses a procedural scene. The original Vulkan renderer is archived in [`legacy/vulkan/`](../legacy/vulkan/README.md).
+The [showcase](SHOWCASE.md) uses a procedural scene. The original Vulkan renderer is in the history: `legacy/vulkan/` at revision `635f0134`.
 
 ---
 
@@ -154,7 +154,7 @@ MSL shaders can only be compiled on macOS; CI does that on a hosted Mac.
 | Direct lighting and shadows | `--lighting clustered\|brute\|restir`, `--shadows csm\|rt` | [Shadows](implementation/F10-CONTRACT.md), [ReSTIR DI](implementation/F11-CONTRACT.md) |
 | Global illumination | `--gi ddgi\|cache\|restir` | [GI status](implementation/F12-STATUS-2026-10-07.md) |
 | Reflections and ambient occlusion | `--reflections rt\|ssr\|probes`, `--ao rtao\|gtao` | [Reflections and denoising](implementation/F13-CONTRACT.md) |
-| Lighting reconstruction | `--lighting-denoise custom\|metalfx` | [Native admission and HDR](implementation/F13-RADIOMETRY-POLICY.md) |
+| Lighting reconstruction | `--lighting-denoise custom` | [Reflections and denoising](implementation/F13-CONTRACT.md) |
 | Atmosphere | `--atmosphere on`, `--fog on`, `--clouds on`, `--start-hour H`, `--day-length S` | [Atmosphere and clouds](implementation/F14-CONTRACT.md) |
 
 These paths use the visibility renderer. Use `--rt on` for hardware ray tracing.
@@ -208,7 +208,6 @@ src/
 shaders/       MSL (compiled to build/shaders/phosphor.metallib)
 tests/         doctest unit tests for the portable core
 tools/         apple-sdk-stubs for Linux syntax checks, bench_all.sh
-legacy/vulkan/ archived Vulkan renderer (reference only)
 reports/, research_notes/   design research (Italian / English)
 ```
 

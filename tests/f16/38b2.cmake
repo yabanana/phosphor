@@ -4,9 +4,9 @@ target_sources(phosphor_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../test_decal_ex
 
 # The exact-decal module as one translation unit, warnings are errors.  -Wno-unused-function only (the three unused texXf* helpers of the
 # existing texture_transform*.h).  The flag comes from the App.cmake variable on purpose: a table without it fails here at the module's
-# #error.  That variable exists only when App.cmake is included (the f16-writer-asan preset builds without the app).
+# #error.
 find_program(PHOSPHOR_XCRUN xcrun)
-if(APPLE AND PHOSPHOR_XCRUN AND PHOSPHOR_BUILD_APP)
+if(APPLE AND PHOSPHOR_XCRUN)
     add_test(NAME f16_38b2_msl_exact_decal_module
         COMMAND ${PHOSPHOR_XCRUN} metal -std=metal4.0 -fsyntax-only -Wall -Werror -Wno-unused-function
                 ${PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact_decals}

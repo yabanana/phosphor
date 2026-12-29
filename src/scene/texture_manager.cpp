@@ -10,8 +10,9 @@
 namespace phosphor {
 
 u32 TextureManager::loadTexture(const std::string& path, bool sRGB) {
-    auto it = loadedPaths_.find(path);
-    if (it != loadedPaths_.end()) {
+    auto& loaded = loadedPaths_[sRGB];
+    auto it = loaded.find(path);
+    if (it != loaded.end()) {
         return it->second;
     }
 
@@ -19,13 +20,14 @@ u32 TextureManager::loadTexture(const std::string& path, bool sRGB) {
     stbi_uc* pixels = stbi_load(path.c_str(), &w, &h, &channels, 4);
     if (!pixels) {
         LOG_ERROR("Failed to load texture: %s (%s)", path.c_str(), stbi_failure_reason());
-        return defaultWhite_;
+        return INVALID_TEXTURE_INDEX;
     }
 
     const u32 index = createTexture(pixels, static_cast<u32>(w), static_cast<u32>(h), sRGB);
     stbi_image_free(pixels);
+    if (index == INVALID_TEXTURE_INDEX) return index;
 
-    loadedPaths_[path] = index;
+    loaded[path] = index;
     LOG_INFO("Loaded texture: %s (%dx%d, %d ch) -> bindless %u", path.c_str(), w, h, channels, index);
     return index;
 }
@@ -34,7 +36,7 @@ u32 TextureManager::loadTextureFromMemory(const u8* data, u32 width, u32 height,
                                           u32 components, bool sRGB) {
     if (!data || width == 0 || height == 0 || components == 0 || components > 4) {
         LOG_WARN("loadTextureFromMemory: invalid parameters");
-        return defaultWhite_;
+        return INVALID_TEXTURE_INDEX;
     }
     if (components == 4) {
         return createTexture(data, width, height, sRGB);
@@ -54,7 +56,6 @@ u32 TextureManager::loadTextureFromMemory(const u8* data, u32 width, u32 height,
 }
 
 void TextureManager::createDefaultTextures() {
-    if (defaultsCreated_) return;
     const u8 white[]  = {255, 255, 255, 255};
     const u8 normal[] = {128, 128, 255, 255};
     const u8 black[]  = {0, 0, 0, 255};
@@ -65,7 +66,6 @@ void TextureManager::createDefaultTextures() {
     defaultNormal_ = createTexture(normal, 1, 1, false);
     defaultBlack_  = createTexture(black, 1, 1, true);
     defaultMR_     = createTexture(mr, 1, 1, false);
-    defaultsCreated_ = true;
 }
 
 } // namespace phosphor

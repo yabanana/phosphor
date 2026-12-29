@@ -2,15 +2,17 @@
 #include "platform/metal/feature_pipelines.h"
 #include "platform/metal/metal_context.h"
 #include "pipeline/pipeline_registry.h"
+#include "renderer/union_owner_readiness.h"
 #include "renderer/visibility_layout.h"
 #include "renderer/material_class_table.h"
+#include "renderer/subsurface_history.h"
 #include "renderer/temporal_layout.h"
-#include "renderer/overflow_skip.h"
 #include "renderer/exposure.h"
 #include "rendergraph/render_graph.h"
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <span>
 #include <unordered_map>
 
 namespace phosphor {
@@ -34,8 +36,8 @@ class VisibilityRenderer {
                        bool binning, bool checks = false, bool tileResolve = false, bool adaptive = false, bool lighting = false);
     ~VisibilityRenderer();
     void prepareFrame(u32 slot, u32 width, u32 height, u32 outputWidth, u32 outputHeight, const SceneStore &store,
-                      std::array<u32, 3> defaultTextures, float exposure, u32 debugMode,
-                      const GPUTemporalParams &temporal, const FrameConstants &constants);
+                      std::array<u32, 3> defaultTextures, const GPUTemporalParams &temporal,
+                      const FrameConstants &constants, std::span<const GPULight> lights);
     rg::TextureRef addResolve(rg::RenderGraph &graph, rg::TextureRef visibility, rg::TextureRef depth);
     // exposureInput names the SAME graph version used by Post histogram.
     // Raw resolve/guide checks keep their independent original attachments.
@@ -70,11 +72,11 @@ class VisibilityRenderer {
     /// transparent fragments copy (bit 16, the environment, the sun's angular radius).
     [[nodiscard]] const GPUResolveLightingParams& lightingParams() const { return lightingRecord_; }
     void setBackground(std::array<float, 3> radiance) { background_ = radiance; }
-    /// F15.1 (ticket 17): called before prepareFrame.  allowed = the resolve owns the diffuse term (no external diffuse composite); the camera
-    /// is the unjittered reverse-Z infinite projection (tan of the half field of view per axis).  The screen-space diffusion of volumetric
-    /// subsurface is active when allowed, the scene has a volumetric material and the compute resolve runs (not the on-tile experiment).
-    void setSubsurface(bool allowed, float nearPlane, float tanHalfFovX, float tanHalfFovY) {
-        subsurfaceAllowed_ = allowed; sssNear_ = nearPlane; sssTanX_ = tanHalfFovX; sssTanY_ = tanHalfFovY;
+    /// Before every prepareFrame: the unjittered reverse-Z infinite projection of the camera (tan of the half field of view per axis).
+    /// The screen-space diffusion of volumetric subsurface is active when the scene has a volumetric material and the compute resolve
+    /// runs (not the on-tile experiment).
+    void setSubsurface(float nearPlane, float tanHalfFovX, float tanHalfFovY) {
+        subsurfaceAllowed_ = true; sssNear_ = nearPlane; sssTanX_ = tanHalfFovX; sssTanY_ = tanHalfFovY;
     }
     [[nodiscard]] bool subsurfaceActive() const { return subsurface_; }
     /// F15.1 (ticket 17/18): the OPTIONAL RT tier of the volumetric subsurface (--subsurface-mode rt-walk).  `rt` = the acceleration structures
@@ -89,10 +91,7 @@ class VisibilityRenderer {
     [[nodiscard]] bool subsurfaceWalkActive() const { return walk_; }
     /// Temporal accumulation + spatial prefilter of the walk signal (default on): `window` = prefilter radius, `maxCount` = history length bound (<= 255).
     void setSubsurfaceAccumulation(bool enabled, u32 window, u32 maxCount, bool noReject = false, u32 seed = 0) { accumulate_ = enabled; accumWindow_ = window; accumMaxCount_ = std::min(maxCount, 255u); accumNoReject_ = noReject; walkSeed_ = seed; }
-    /// A signature of everything the accumulated walk depends on besides the camera (the lights): a change starts a new history.
-    void setSubsurfaceLightsSignature(u64 signature) { if (signature != lightsSignature_) { lightsSignature_ = signature; histResetRequested_ = true; ++lightsResets_; } }
-    [[nodiscard]] u32 subsurfaceHistoryResets() const { return lightsResets_; }
-    /// Binds the ping-pong history textures of the accumulation (after the graph is built).
+    /// Binds the current view's history textures of the accumulation (after the graph is built).
     void bindFrame(MetalGraphExecutor &executor);
     /// The walk's gain target (rgb = weight x exiting radiance per unit uniform dome radiance, a = weight): the reflection composite multiplies its
     /// ambient / GI diffuse term by it for walk pixels.  Valid after addResolve in a graph with the walk pass.
@@ -133,41 +132,15 @@ class VisibilityRenderer {
     [[nodiscard]] rg::TextureRef reactiveMask() const { return composedReactive_.valid() ? composedReactive_ : outputs_[5]; } // F16 ticket 20a
     [[nodiscard]] rg::TextureRef depth() const { return depth_; }
     [[nodiscard]] rg::TextureRef motion() const { return outputs_[4]; }
-    // F16 ticket 13a: the skip twin of the "Visibility overflow fallback" pipeline (transparent instances are not rasterised by this pass).
-    /// Arms the twin request of whatever this pass serves; `loading` also requests and waits for the twin of the base fallback pipeline (scene load).
-    /// `listBits`: the frame's transparentListBits (ticket 24).
-    void requestTransparentOverflow(bool loading, u32 listBits);
-    /// False until the twin of the last served pipeline is final (true under the overflow-opaque control).
-    [[nodiscard]] bool transparentOverflowReady() const;
-    /// Before prepareFrame: the skip runs this frame, the control is active, the scene still declares or holds a blended material (false disarms).
-    /// `listBits`: the frame's transparentListBits (ticket 24).
-    void setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits);
-    /// The last prepareFrame chose the twin.
-    [[nodiscard]] bool transparentOverflowServed() const;
-    /// F16 ticket 22: requests (never serves) the skip twin of the last served pipeline with `listBits` (the gate bits of a held edit).
-    void prewarmTransparentOverflow(u32 listBits);
-    /// F16 ticket 22: the skip twin of the last served pipeline with `listBits` is final (true under the overflow-opaque control).
-    [[nodiscard]] bool transparentOverflowReadyFor(u32 listBits) const;
-    /// F16 R7 (closing review, item 3; second closing review, item 1): a scene load, before its prewarm: whether TRANSPARENCY_BLEND is
-    /// reachable without a held edit, and no later base yet (OverflowSkipPipelines::beginLoad).
-    void beginTransparentOverflowLoad(bool blendReachable) { overflowSkip_.beginLoad(blendReachable); }
-    /// F16 R7 (closing review, item 1): after requestTransparentOverflow(true, ...): every frame of a featured scene serves the
-    /// full-union fallback (slot 112 + SSS offset, the R7 full union), not the union-0 base the load prewarm used.  Requests and waits
-    /// for that base (each SSS offset the frames can take) and for its skip twins with every reachable gate value, so neither the first
-    /// frames nor an un-routing edit serve a hold (a union-0 twin, no extension lobes).  Nothing for union 0 (the load's base serves).
-    void prewarmTransparentOverflowFull(const SceneStore &store);
     /// F16.46 (WP UNION): requests (never serves) the union-keyed pipelines prepareFrame serves for the pipeline union `target` (a held
-    /// delta's, Engine::f16UnionOwnersReady) and answers whether each is ready (renderer/feature_serve.h unionPipelineReady).  The overflow
-    /// fallback's target bases join the skip owner's later bases (their twins: the gate's overflow terms).
+    /// delta's, Engine::f16UnionOwnersReady) and answers whether each is ready (PipelineCache::gateReady).
     bool unionPipelinesReady(const SceneStore &store, u32 target, u32 *transmissionWaiting = nullptr); // review round 2 (D2): the mask
-    /// F16 R7 (closing review, item 1): the owner's misses and holds (OVERFLOW-SKIP line).
-    [[nodiscard]] OverflowSkipCounters transparentOverflowCounters() const {
-        return {overflowSkip_.misses(), overflowSkip_.holds(), overflowSkip_.fallbacks(), 0u, overflowSkip_.abandoned()};
-    }
-    /// F16 R7 (second closing review, item 4): whether this frame's serve held (OverflowSkipPipelines::takeHeld).
-    bool takeTransparentOverflowHeld() { return overflowSkip_.takeHeld(); }
+    /// At a scene load: waits for the overflow fallback of the scene's feature union in every SSS_OUTPUT form its first frames can serve.
+    /// Every frame serves one, also when it cannot overflow, and counts a fallback use until that pipeline is final.
+    void prewarmOverflowFallback(const SceneStore &store);
 
   private:
+    [[nodiscard]] union_owners::VisibilityMaskRules maskRules() const;
     void bind(rg::PassContext &ctx, MTL4::ArgumentTable *table, bool withSss = false);
     [[nodiscard]] pipe::PipelineDesc fallbackDesc(u32 sss = 0) const;
     MetalContext &context_;
@@ -181,7 +154,6 @@ class VisibilityRenderer {
     std::array<pipe::PipelineHandle, VISIBILITY_CLASSES> servedResolve_{};
     pipe::PipelineHandle servedGeneric_ = pipe::INVALID_PIPELINE, servedTile_ = pipe::INVALID_PIPELINE,
                          servedFallback_ = pipe::INVALID_PIPELINE;
-    OverflowSkipPipelines overflowSkip_{OVERFLOW_PASS_FALLBACK}; // F16 ticket 13a
     bool binning_;
     // F15.2: per-class feature bins of a scene with material features (binning == 2 in the params).
     pipe::PipelineHandle binPipeline(u32 mask, bool overflow, bool decals = false);
@@ -240,7 +212,8 @@ class VisibilityRenderer {
     // Separate tables: mutation after encoding must not change earlier work.
     std::array<MTL4::ArgumentTable *, 8> tables_{}; // 7: the walk accumulation pass
     // F15.1 (ticket 17): diffuse-irradiance target, clear and diffusion passes (tables_ 5 and 6).
-    bool subsurfaceAllowed_ = false, subsurface_ = false;
+    bool subsurfaceAllowed_ = false; // set by the first frame: a load before it also requests the pipelines without subsurface
+    bool subsurface_ = false;
     float sssNear_ = 0.1f, sssTanX_ = 1.0f, sssTanY_ = 1.0f;
     pipe::PipelineHandle sssClear_, sssDiffuse_, fallbackSss_;
     rg::TextureRef sss_, sssResult_, sssGain_;
@@ -250,11 +223,9 @@ class VisibilityRenderer {
     bool accumulate_ = true, accumNoReject_ = false;
     u32 walkSeed_ = 0;
     u32 accumWindow_ = 4, accumMaxCount_ = 64;
-    std::array<MTL::Texture *, 2> histTerm_{}, histGain_{};
-    u32 histWidth_ = 0, histHeight_ = 0, histCur_ = 0;
-    bool histFresh_ = true, histResetRequested_ = false;
-    u64 lightsSignature_ = 0;
-    u32 lightsResets_ = 0;
+    SubsurfaceHistories histories_;
+    SubsurfaceHistories::Frame history_{}; // of the frame being prepared
+    std::array<MTL::Texture *, SubsurfaceHistories::Slots> histTerm_{}, histGain_{};
     MTL::GPUAddress accumParamsAddress_ = 0;
     // Ticket 17/18: the RT walk tier (SSS_OUTPUT == 2): the kernel replaces the diffusion pass.
     AccelerationStructures* walkRt_ = nullptr;

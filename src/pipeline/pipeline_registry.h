@@ -12,7 +12,7 @@
 namespace phosphor::pipe {
 
 // ---------------------------------------------------------------------------
-// PipelineRegistry -- portable bookkeeping of the pipeline cache (F3.2, F3.5).
+// PipelineRegistry -- portable bookkeeping of the pipeline cache.
 //
 // Threading model (the backend relies on it):
 //   * add / find / get / drain / beginGeneration run on the RENDER thread only.
@@ -27,15 +27,15 @@ namespace phosphor::pipe {
 //
 // Per entry: an optional FALLBACK object (the flexible pipeline specialised
 // to the entry's output state, usable at once) and a FINAL object (archive hit
-// or full compile).  get() returns final if present, else fallback, else null.
+// or full compile), which replaces it.  get() returns the one held, or null.
 //
-// Generations (hot reload, F3.6): beginGeneration() starts generation g+1.
+// Generations (hot reload): beginGeneration() starts generation g+1.
 // Every entry keeps serving its current objects; completions tagged g+1 are
 // STAGED.  When every entry has a staged final object, drain() swaps all of
-// them at once and releases the old ones.  If any g+1 completion failed, the
-// whole generation is abandoned (staged objects released, old ones kept,
-// reloadFailures++).  Completions tagged with an older generation than the
-// current one are released and ignored.  An entry added while a reload is
+// them at once and releases the old ones.  The first g+1 completion that
+// failed abandons the whole generation (staged objects released, old ones
+// kept, reloadFailures++).  Completions of a generation neither served nor
+// pending are released and ignored.  An entry added while a reload is
 // pending belongs to the pending generation: its completion is applied at
 // once (it has nothing older to serve) and counts as staged.
 // ---------------------------------------------------------------------------
@@ -43,16 +43,9 @@ namespace phosphor::pipe {
 using PipelineHandle = u32;
 constexpr PipelineHandle INVALID_PIPELINE = ~0u;
 
-enum class PipelineState : u8 {
-    Pending,   // requested, nothing usable yet
-    Fallback,  // serving the fallback object, final still compiling
-    Ready,     // final object available
-    Failed,    // final compile failed (fallback, if any, keeps serving)
-};
-
-/// How a FINAL object was obtained with respect to the archive (F3.5).
+/// How a FINAL object was obtained with respect to the archive.
 enum class ArchiveOutcome : u8 {
-    NotTried,     // fallback results, or lookups skipped (--pipeline-sync, reload)
+    NotTried,     // no direct lookup: a fallback, a harvest, a pipeline with linked functions, a job that threw
     Hit,          // served by the MTL4Archive: no compilation
     Miss,         // archive open, descriptor not found (or incompatible entry)
     Unavailable,  // no usable archive (absent, --no-pipeline-archive, rejected at open)
@@ -97,7 +90,7 @@ struct PipelineStats {
 ///  fallbacks F (draws D) | failures E | reloads L (failed K) | compile retries N"
 [[nodiscard]] std::string formatPipelineStats(const PipelineStats& stats);
 /// JSON object with every field (embedded in the benchmark report).
-/// `atStart` (F15.2): the counters when the measured frames started; the JSON then also carries "measured" (the deltas since:
+/// `atStart`: the counters when the measured frames started; the JSON then also carries "measured" (the deltas since:
 /// requests, archiveMisses, compilerCalls, fallbackDraws, renderThreadCompiles), the budget numbers of warm runs.
 [[nodiscard]] std::string pipelineStatsJson(const PipelineStats& stats, const PipelineStats* atStart = nullptr);
 
@@ -116,17 +109,20 @@ public:
 
     // --- render thread -------------------------------------------------------
     [[nodiscard]] PipelineHandle find(PipelineKey key) const;
-    /// New Pending entry (key must not exist); counts one request.  It belongs
+    /// New entry without an object (key must not exist); counts one request.  It belongs
     /// to the current generation, or to the pending one during a reload.
     PipelineHandle add(PipelineKey key, const PipelineDesc& desc);
     [[nodiscard]] u32                 size() const { return static_cast<u32>(entries_.size()); }
     [[nodiscard]] const PipelineDesc& desc(PipelineHandle h) const;
-    [[nodiscard]] PipelineKey         key(PipelineHandle h) const;
-    [[nodiscard]] PipelineState       state(PipelineHandle h) const;
-    /// Final object, else fallback, else nullptr.  Safe from encoding threads
+    /// The object the entry serves, or nullptr.  Safe from encoding threads
     /// between two drain() calls.
     [[nodiscard]] void*               get(PipelineHandle h) const;
     [[nodiscard]] bool                isFinal(PipelineHandle h) const;
+    /// The final compile failed and no final object is held; a fallback, if any, keeps serving.
+    [[nodiscard]] bool                failed(PipelineHandle h) const;
+    /// No later completion serves the frame better: the entry is final or failed, or holds a fallback that `fallbackOnly`
+    /// (--debug-flexible-pipelines) never replaces.  An unknown handle is not settled.
+    [[nodiscard]] bool                settled(PipelineHandle h, bool fallbackOnly) const;
 
     /// Apply the queued completions (see the class comment).  Returns how many
     /// entries changed the object they serve.
@@ -139,12 +135,11 @@ public:
     [[nodiscard]] u32  pendingGeneration() const { return pendingGeneration_; }
 
     /// Count an encode that used a fallback object (stats only).  `site` names the serving code for the opt-in trace
-    /// (PHOSPHOR_TRACE_FALLBACK_USE=1 logs every use with its site: battery attempt 4 diagnosis, like PHOSPHOR_TRACE_GPU_ALLOCATIONS).
+    /// (PHOSPHOR_TRACE_FALLBACK_USE=1 logs every use with its site, like PHOSPHOR_TRACE_GPU_ALLOCATIONS).
     void noteFallbackUse(const char* site = nullptr);
     /// The index of the frame being encoded (MetalContext::Frame::index, the index of --capture-linear-frame and of the particle
     /// steps): noteFallbackUse records it as PipelineStats::lastFallbackFrame, so a tool judges the fallback draws of the frames
-    /// it captures, not of the whole run (closure attempt 7, WP EXCL: a key without --pipeline-sync draws its first frames with the
-    /// generic pipeline by design, F3).
+    /// it captures, not of the whole run: without --pipeline-sync the first frames draw with the generic pipeline by design.
     void setFrame(u64 frame) { encodeFrame_ = frame; }
     void recordRenderThreadCompile(float ms);
 
@@ -156,15 +151,11 @@ public:
         return stats_;
     }
 
-    /// F16 R7 (third closing review, item 2; --debug-pipeline-delay N): the completions of the entries `chosen` selects are published
+    /// TEST ONLY (--debug-pipeline-delay N, rejected with --pipeline-sync): the completions of the entries `chosen` selects are published
     /// `frames` frame drains late.  A frame drain is a drain() after advanceFrame() (PipelineCache::beginFrame); a completion drained
-    /// at frame f is published by the drain of frame f + frames, in arrival order, before that drain's own completions.  A wait publishes
-    /// at once: expedite(h) (PipelineCache::waitReady / waitFinal) and expediteAll() (waitAllReady / waitAllFinal) exempt the entries
-    /// from the delay from then on, so a scene load never waits on it.  The exemption is per entry and never inherited: expediteAll()
-    /// marks the entries that exist at the call (the ones the waiting load requested or found), an entry added later starts with
-    /// `expedited` false and is delayed like any other run-time request (R7 residual review; doctest "expediteAll exempts only the
-    /// entries that exist").  Rejected with --pipeline-sync (launch options).  Host-only and deterministic (no timing involved): a test hook
-    /// that makes a run-time compile visible no earlier than `frames` frames after the frame its result arrived.  0 (default): off.
+    /// at frame f is published by the drain of frame f + frames, in arrival order, before that drain's own completions.  A wait must not
+    /// wait on the delay: expedite(h) and expediteAll() exempt the entries that exist at the call from then on, an entry added later is
+    /// delayed like any other run-time request.  0 (default): off.
     using DelayChosenFn = bool (*)(const PipelineDesc&);
     void setPublishDelay(u32 frames, DelayChosenFn chosen) {
         delayFrames_ = frames;
@@ -186,37 +177,34 @@ public:
 
 private:
     struct Entry {
-        PipelineKey  key = 0;
         PipelineDesc desc;
-        PipelineState state = PipelineState::Pending;
-        u32   generation = 0;       // generation of `final`/`fallback`
-        void* fallback   = nullptr;
-        void* final      = nullptr;
+        u32   generation = 0;       // generation of `object`
+        void* object     = nullptr; // served: the fallback, then the final one
         void* staged     = nullptr; // pending-generation final object
-        bool  stagedDone = false;
-        bool  servedFallback = false;
-        bool  bornPending    = false; // added while a reload was pending
-        bool  expedited      = false; // F16 R7: a wait asked for it, the publish delay no longer applies
+        bool  final      = false;   // `object` is the final one
+        bool  failed     = false;   // a final compile of this generation failed
+        bool  expedited  = false;   // a wait asked for it, the publish delay no longer applies
     };
     struct Delayed {
         Completion completion;
         u64 due = 0; // the frame drain that publishes it
     };
 
+    [[nodiscard]] bool addedDuringReload(const Entry& e) const {
+        return reloadPending() && e.generation == pendingGeneration_;
+    }
     void release(void* object) const;
-    void publish(const Completion& c, u32& changed); // the statistics and the object of one completion (drain)
-    void applyCurrent(Entry& e, const Completion& c, u32& changed);
+    void publish(const Completion& c); // the statistics and the object of one completion (drain)
     void abandonReload();
-    void commitOrAbandonReload(u32& changed);
+    void commitReloadIfComplete();
 
     std::vector<Entry> entries_;
     std::unordered_map<PipelineKey, PipelineHandle> byKey_;
     u32 generation_        = 0;
     u32 pendingGeneration_ = 0;
     u32 lastIssued_        = 0;      // highest generation number handed out
-    bool reloadFailed_     = false;
     mutable PipelineStats stats_; // stats() folds in compileRetries_
-    u64 encodeFrame_ = 0;         // setFrame (the encoded frame index; frame_ below counts R7's frame drains)
+    u64 encodeFrame_ = 0;         // setFrame (the encoded frame index; frame_ below counts the frame drains)
     std::atomic<u32> compileRetries_{0};
 
     ReleaseFn releaseFn_  = nullptr;
@@ -226,7 +214,7 @@ private:
     std::vector<Completion> queue_;   // reserved; swapped with drained_ in drain()
     std::vector<Completion> drained_;
 
-    // F16 R7 (third closing review, item 2): setPublishDelay
+    // setPublishDelay
     u32 delayFrames_ = 0;
     DelayChosenFn delayChosen_ = nullptr;
     u64 frame_ = 0, delayedTotal_ = 0;

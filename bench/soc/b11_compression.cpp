@@ -302,8 +302,8 @@ void benchCompression(Context& ctx, Report& rep) {
     };
 
     // Path::Alias: write the bigger RGBA16Float texture at the same heap offset with random
-    // content, then an aliasing barrier (as MetalGraphExecutor::encodeBarriers emits:
-    // Device | ResourceAlias), then the first write (pass 0) of the measured RGBA8 texture.
+    // content, then a Device barrier and a ResourceAlias one, each alone as in the renderer's graph, then
+    // the first write (pass 0) of the measured RGBA8 texture.
     auto aliasPrime = [&](Mode& m, u32 kind) {
         setParams(12, 99, 2, 0);
         setParams(13, 0, kind, 0);
@@ -315,7 +315,8 @@ void benchCompression(Context& ctx, Report& rep) {
         ctx.table()->setTexture(m.alias->gpuResourceID(), 0);
         e->setArgumentTable(ctx.table());
         e->dispatchThreads(MTL::Size::Make(kSize, kSize, 1), MTL::Size::Make(16, 16, 1));
-        e->barrierAfterEncoderStages(MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias);
+        e->barrierAfterEncoderStages(MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionDevice);
+        e->barrierAfterEncoderStages(MTL::StageDispatch, MTL::StageDispatch, MTL4::VisibilityOptionResourceAlias);
         e->setComputePipelineState(csWrite);
         ctx.table()->setAddress(params->gpuAddress() + 13 * kSlot, 0);
         ctx.table()->setTexture(m.tex->gpuResourceID(), 0);

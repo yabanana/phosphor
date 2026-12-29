@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'claude/**']
+    branches: [main, 'claude/**', 'phase/**']
   pull_request:
   workflow_dispatch:
 
@@ -18,7 +18,17 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build clang
+        # The tests of tools/f16_check.py start its validate wrapper, a zsh script.
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang zsh
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.9"
+
+      - name: Fetch the reference test packages
+        # The configure probe and the tests run uv offline.
+        run: uv run --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I -c "import mitsuba, numpy"
 
       - name: Cache dependencies
         uses: actions/cache@v4
@@ -27,7 +37,7 @@ jobs:
           key: deps-linux-${{ hashFiles('cmake/Dependencies.cmake', 'tests/CMakeLists.txt') }}
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DPHOSPHOR_REQUIRE_REFERENCE_TESTS=ON
 
       - name: Build core and tests
         run: cmake --build build
@@ -37,6 +47,25 @@ jobs:
 
       - name: Metal host code syntax check (metal-cpp + SDK stubs)
         run: cmake --build build --target metal_syntax_check
+
+  core-linux-sanitizers:
+    name: Unit tests with ASan + UBSan (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DPHOSPHOR_BUILD_APP=OFF -DPHOSPHOR_SANITIZE=ON
+
+      - name: Build unit tests
+        run: cmake --build build --target phosphor_tests
+
+      - name: Unit tests
+        # The instrumented run is several times slower than CTest's 1500 s default allows for.
+        run: ctest --test-dir build -R '^phosphor_tests$' --output-on-failure --no-tests=error --timeout 3600
 
   app-macos:
     name: Metal 4 app (macOS, compile only)
@@ -48,7 +77,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install tools
-        run: brew install ninja
+        # Mitsuba's llvm_ad_rgb variant, which the reference tests use, loads libLLVM.
+        run: |
+          brew install ninja llvm
+          echo "DRJIT_LIBLLVM_PATH=$(brew --prefix llvm)/lib/libLLVM.dylib" >> "$GITHUB_ENV"
 
       - name: Metal toolchain
         # Since Xcode 26 the Metal compiler is a separate component.
@@ -57,6 +89,15 @@ jobs:
           xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
           xcrun -sdk macosx metal --version
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.9"
+
+      - name: Fetch the reference test packages
+        # The configure probe and the tests run uv offline.
+        run: uv run --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I -c "import mitsuba, numpy"
+
       - name: Cache dependencies
         uses: actions/cache@v4
         with:
@@ -64,7 +105,7 @@ jobs:
           key: deps-macos-${{ hashFiles('cmake/Dependencies.cmake', 'tests/CMakeLists.txt') }}
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPHOSPHOR_REQUIRE_REFERENCE_TESTS=ON
 
       - name: Build app, shaders and tests
         run: cmake --build build

@@ -453,12 +453,11 @@ void writeTransparent(Frame& f, const std::vector<GPUMeshletCandidate>& list) {
 // The rig camera, aimed as Engine::aimCamera aims a non-orbit setup.
 GPUMeshletCullParams rigParams(const TransparencyValidation& bench) {
     const CameraSetup setup = bench.getDefaultCamera();
-    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f, 1000.0f);
+    Camera camera(glm::radians(60.0f), 1280.0f / 720.0f, 0.05f);
     const glm::vec3 dir = glm::normalize(setup.target - setup.position);
     camera.setPosition(setup.position);
     camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));
-    camera.updateMatrices();
-    const glm::mat4 m = camera.getViewProjection();
+    const glm::mat4 m = camera.getProjection() * camera.getView();
     GPUMeshletCullParams p{};
     std::memcpy(p.viewProj, &m[0][0], sizeof(p.viewProj));
     return p;
@@ -740,16 +739,15 @@ bool transparentSourceOk(const std::string& code) {
 bool meshRendererSourceOk(const std::string& code) {
     return inOrderOnce(code, {"if(frame_.transparentList&&params.transparentUnsorted)p.flags|=MESHLET_CULL_TRANSPARENT_UNSORTED;",
                               "if(frame_.transparentList)p.transparentTriangleBudget=transparentTriangleBudget(particleCapacity_);",
-                              "corruptDepth_=params.corrupt==MeshletCorruption::Depth;"});
+                              "corruptDepth_=corrupt==MeshletCorruption::Depth;"});
 }
 
 // P3: the engine hook and the lane.
 const char* const kFillReportBody =
     "if(transparency_)transparency_->fillReport(report.transparency);if(mesh_){constMeshRenderer::TransparentCapcap=mesh_->transparentCapLast();"
     "report.transparency.trianglesLast=cap.trianglesDrawn;report.transparency.cappedTriangles=cap.trianglesCapped;"
-    "report.transparency.cappedInstances=cap.instancesCapped;report.transparency.cappedFramesTotal=mesh_->transparentCappedFrames();}"
-    // F16 closure (OIT5, second review: guard = detection): the order ICB's short frames after ticket 12's block.
-    "if(mesh_){report.transparency.orderShortfallFrames=mesh_->transparentOrderShortFrames();"
+    "report.transparency.cappedInstances=cap.instancesCapped;report.transparency.cappedFramesTotal=mesh_->transparentCappedFrames();"
+    "report.transparency.orderShortfallFrames=mesh_->transparentOrderShortFrames();"
     "report.transparency.orderShortfallFirstFrame=mesh_->transparentOrderShortFirstFrame();}";
 
 bool engineHookOk(const std::string& code) {
@@ -760,7 +758,7 @@ bool laneOk(const std::string& code) {
     if (bodyAfter(code, "voidEngine::fillF16OitReport(BenchReport&report)const{") != kFillReportBody) return false;
     const std::string initBody = bodyAfter(code, "voidEngine::initF16Oit(){");
     return inOrderOnce(initBody, {"transparency_->setIndexedEveryFrame(true);}",
-                                  "if(transparency_&&options_.debugOitBurst)transparency_->setBurst(true);"});
+                                  "if(options_.debugOitBurst)transparency_->setBurst(true);"});
 }
 
 // P4: the module.
@@ -778,7 +776,7 @@ bool moduleHostOk(const std::string& passes, const std::string& lit, const std::
                              "returnpipelines_.isFinal(pair->mesh)"}))
         return false;
     const std::string request = bodyAfter(lit, "voidTransparencyPasses::requestLit(boolloading,u32featureUnion){");
-    if (!inOrderOnce(request, {"pipelines_.waitReady(pair->indexed);}",
+    if (!inOrderOnce(request, {"requestPair(litMask_,listBits_,loading);",
                                "if(burst_&&(burstMesh_==pipe::INVALID_PIPELINE||burstBits_!=listBits_)){"
                                "burstMesh_=pipelines_.request(transparencyBurstMeshDesc(listBits_),loading);burstBits_=listBits_;}"
                                "if(burst_&&loading)pipelines_.waitReady(burstMesh_);"}))
@@ -810,6 +808,33 @@ std::string extraMembers() {
     return out;
 }
 
+// The slots are the ones the host binds by name.
+const char* const EXPECTED_BURST_PARAMS =
+    "TransparencyBurstVertexOutin[[stage_in]],boolfrontFacing[[front_facing]],OitBlendingArrayib[[imageblock_data]],"
+    "constdeviceGPUMaterial*materials[[buffer(MR_MATERIALS)]],"
+    "constdeviceTransparencyTextureHandle*textures[[buffer(MR_TEXTURES)]],"
+    "constantGPUTransparencyParams&p[[buffer(TF_PARAMS)]]";
+
+const char* const EXPECTED_BURST_FRAGMENT =
+    "constfloatscale=exp2(p.mipBias);constfloat2uvDx=dfdx(in.uv)*scale;constfloat2uvDy=dfdy(in.uv)*scale;"
+    "constdeviceGPUMaterial&m=materials[in.materialIndex];floatalpha=m.baseColor[3];"
+    "if(m.baseColorTex!=INVALID_TEXTURE_INDEX)alpha*=float(half(((p.flags&TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT)==0u"
+    "?textures[m.baseColorTex].tex.sample(kTransparencySampler,in.uv,bias(p.mipBias))"
+    ":textures[m.baseColorTex].tex.sample(kTransparencySampler,in.uv,gradient2d(uvDx,uvDy))).a));"
+    "constboolfront=frontFacing!=(in.mirrored!=0u&&p.corrupt!=TRANSPARENCY_CORRUPT_CULL_MIRRORED);"
+    "if((m.flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u&&!front)discard_fragment();"
+    "constfloata=saturate(alpha);"
+    "if(a==0.0f)discard_fragment();"
+    "consthalf4emTex=m.emissiveTex==INVALID_TEXTURE_INDEX?half4(1.0h)"
+    ":half4(textures[m.emissiveTex].tex.sample(kTransparencySampler,in.uv,gradient2d(uvDx,uvDy)));"
+    "float3colour=float3(m.emissive[0],m.emissive[1],m.emissive[2])*float3(emTex.rgb);"
+    "if(p.corrupt==OIT_BURST_NEVER)colour+=(in.extra0+in.extra1+in.extra2+in.extra3+in.extra4+in.extra5+in.extra6+in.extra7+"
+    "in.extra8+in.extra9+in.extra10+in.extra11).xyz;"
+    "oitSkewDelay(in.position.x,in.materialIndex,p.skewIterations);"
+    "constfloat3premul=a*colour;constOitRowf=OitRow{float(half(oitHalfRange(premul.r))),float(half(oitHalfRange(premul.g))),"
+    "float(half(oitHalfRange(premul.b))),float(half(1.0f-a)),in.position.z};"
+    "returnoitStoreRows(oitInsert(oitLoadRows(ib),f));";
+
 bool burstModuleOk(const std::string& burst, const std::string& draw) {
     const std::string bs = stripNonCode(burst);
     const std::string ds = stripNonCode(draw);
@@ -829,33 +854,25 @@ bool burstModuleOk(const std::string& burst, const std::string& draw) {
     baseMesh.body   = replaceExactlyOnce(baseMesh.body, "TransparencyVertexOut o;", "TransparencyBurstVertexOut o;");
     baseMesh.body   = replaceExactlyOnce(baseMesh.body, "out.set_vertex(tid, o);", extraStatements() + "out.set_vertex(tid, o);");
     if (baseMesh.params.empty() || baseMesh.body.empty() || burstMesh.params != baseMesh.params || burstMesh.body != baseMesh.body) return false;
-    // The fragment: two replacements.
+    // The fragment: its emission row, plus the twelve extras only for a parameter value the engine never writes.  A varying that
+    // is not read is one the compiler may drop, which would weaken the fixture.
     const FnParts burstFs = functionParts(bs, "fragment OitOut transparency_burst_fs(");
-    FnParts baseFs        = functionParts(ds, "fragment OitOut transparency_unlit_fs(");
-    if (burstFs.params.empty() || burstFs.body.empty() || baseFs.params.empty() || baseFs.body.empty()) return false;
-    baseFs.params = replaceExactlyOnce(baseFs.params, "TransparencyVertexOut in [[stage_in]]", "TransparencyBurstVertexOut in [[stage_in]]");
-    baseFs.body   = replaceExactlyOnce(
-        baseFs.body, "const float3 colour = float3(m.emissive[0], m.emissive[1], m.emissive[2]) * float3(emTex.rgb);",
-        "float3 colour = float3(m.emissive[0], m.emissive[1], m.emissive[2]) * float3(emTex.rgb); "
-        "if (p.corrupt == OIT_BURST_NEVER) colour += (in.extra0 + in.extra1 + in.extra2 + in.extra3 + in.extra4 + in.extra5 + in.extra6 + "
-        "in.extra7 + in.extra8 + in.extra9 + in.extra10 + in.extra11).xyz;");
-    if (baseFs.params.empty() || baseFs.body.empty() || burstFs.params != baseFs.params || burstFs.body != baseFs.body) return false;
+    if (noWs(burstFs.params) != EXPECTED_BURST_PARAMS || noWs(burstFs.body) != EXPECTED_BURST_FRAGMENT) return false;
     // The module's directives, counted tokens and forbidden words.
     const std::vector<std::string> directives = {
         "#include <metal_stdlib>",
         "#include \"renderer/gpu_types.h\"",
         "#include \"renderer/meshlet_layout.h\"",
-        "#include \"renderer/oit_layout.h\"",
-        "#include \"renderer/oit_rows.h\"",
-        "#include \"pipeline/forward_variants.generated.metal.h\" // the function constants (the burst pipeline sets constant 28, as 09b's)",
+        "#include \"renderer/transparency_bindings.h\"",
+        "#include \"pipeline/forward_variants.generated.metal.h\" // the function constants (the burst pipeline sets constant 28)",
         "using namespace metal;",
         "using namespace phosphor;",
-        "#include \"surface_geometry.h\"",
-        "#include \"transparency_footprint.h\" // F16.43 decision C: the footprint and coverage of the opaque alpha test"};
+        "#include \"oit_imageblock.h\"",
+        "#include \"surface_geometry.h\""};
     if (directiveLines(burst, true) != directives) return false;
     if (countOf(bs, "[[mesh]]") != 1u || countOf(bs, "[[object]]") != 0u) return false;
     if (countIdent(bs, "fragment") != 1u || countIdent(bs, "vertex") != 0u || countIdent(bs, "kernel") != 0u) return false;
-    if (countOf(bs, "for (") != 1u) return false;
+    if (countOf(bs, "for (") != 0u) return false;
     if (bs.find("threadgroup_barrier") != std::string::npos || bs.find("raster_order_group") != std::string::npos) return false;
     return burst.find("transparent_candidates.h") == std::string::npos && burst.find("MATERIAL_FLAG_BLEND") == std::string::npos &&
            burst.find("TRANSPARENCY_BLEND") == std::string::npos;
@@ -1098,26 +1115,20 @@ TEST_CASE("F16 12 R1: the oit-partial-render names, fields, specs and listings")
     CHECK(plain.partialRender);
     CHECK(plain.partialBursts == 4u);
     CHECK(plain.partialFar);
-    CHECK(plain.partialNear);
-    CHECK(plain.base == "oit-partial-render");
     const TransparencyScenarioSpec over = TransparencyValidation::spec("oit-partial-render/over=1");
     CHECK(over.partialRender);
     CHECK(over.partialBursts == 5u);
     CHECK(over.partialFar);
-    CHECK(over.partialNear);
     const TransparencyScenarioSpec none = TransparencyValidation::spec("oit-partial-render/bursts=0");
     CHECK(none.partialBursts == 0u);
     CHECK(none.partialFar);
-    CHECK(none.partialNear);
     const TransparencyScenarioSpec noFar = TransparencyValidation::spec("oit-partial-render/no-far=1");
     CHECK(noFar.partialBursts == 4u);
     CHECK_FALSE(noFar.partialFar);
-    CHECK(noFar.partialNear);
     const TransparencyScenarioSpec bg = TransparencyValidation::spec("oit-partial-render/bg=1");
     CHECK(bg.partialRender);
     CHECK(bg.partialBursts == 0u);
     CHECK_FALSE(bg.partialFar);
-    CHECK_FALSE(bg.partialNear);
 
     CHECK(TransparencyValidation::listing(plain) == std::vector<u32>{0u, 1u, 2u, 3u, 4u, 5u});
     CHECK(TransparencyValidation::listing(noFar) == std::vector<u32>{1u, 2u, 3u, 4u, 5u});
@@ -1275,12 +1286,12 @@ TEST_CASE("F16 12 R4: the rig's meshes, materials and transforms") {
     for (size_t k = 0; k < want.size(); ++k) {
         CAPTURE(k);
         const TransformComponent& t = ecs.getComponent<TransformComponent>(blended[k]);
-        CHECK(nearly(t.position.x, 0.0));
-        CHECK(nearly(t.position.y, 1.0));
-        CHECK(nearly(t.position.z, want[k].z));
-        CHECK(nearly(t.scale.x, want[k].sx));
-        CHECK(nearly(t.scale.y, want[k].sy));
-        CHECK(nearly(t.scale.z, 1.0));
+        CHECK(nearly(t.local[3].x, 0.0));
+        CHECK(nearly(t.local[3].y, 1.0));
+        CHECK(nearly(t.local[3].z, want[k].z));
+        CHECK(nearly(t.local[0].x, want[k].sx));
+        CHECK(nearly(t.local[1].y, want[k].sy));
+        CHECK(nearly(t.local[2].z, 1.0));
     }
 }
 
@@ -1299,7 +1310,7 @@ TEST_CASE("F16 12 B1: the burst pipeline descriptor") {
     CHECK(d.imageblockSampleLength == 56u);
     CHECK(d.constantCount == 1u);
     CHECK(d.constants[0] == pipe::FunctionConstant{28, pipe::ConstantType::UInt, 9});
-    CHECK_FALSE(d.allowsFlexibleFallback(true));
+    CHECK_FALSE(d.allowsFlexibleFallback());
     CHECK(transparencyBurstMeshDesc(3u).constants[0].bits == 11u);
     // Control (code under test): the burst pipeline is not the lit mesh pipeline.
     CHECK(pipe::pipelineKey(d) != pipe::pipelineKey(transparencyLitMeshDesc(0u)));
@@ -1382,7 +1393,7 @@ TEST_CASE("F16 12 P3: the engine hook and the lane") {
     CHECK_FALSE(engineHookOk(damage(engine, "mesh_->consumeTransparentOrder(slot);mesh_->consumeTransparentCap(slot);",
                                     "mesh_->consumeTransparentCap(slot);mesh_->consumeTransparentOrder(slot);")));
     CHECK_FALSE(laneOk(damage(lane, "cappedTriangles=cap.trianglesCapped", "cappedTriangles=cap.trianglesDrawn")));
-    CHECK_FALSE(laneOk(damage(lane, "if(transparency_&&options_.debugOitBurst)", "if(transparency_)")));
+    CHECK_FALSE(laneOk(damage(lane, "if(options_.debugOitBurst)", "if(transparency_)")));
 }
 
 TEST_CASE("F16 12 P4: the module binds the admission words and switches to the burst pipeline") {

@@ -18,7 +18,7 @@ The warmed twin is row 23.2's form: the rig's own command with `--warmup 8 --fra
 and without the one-shot outputs (`--capture-linear*`, `--export-reference*`).  A guide-signal or reference-snapshot capture adds passes to its
 capture frame's graph and the transient heap regrows there by one 'Transient heap' allocation (52 of the 85 rigs: the capture frame 127 in 49, 59 in
 decal-appear, 70 in the two decal-attached-orphan rigs; identical on the phase binary): those rigs are evidenced by the twin (`.o7a`) and are
-not part of `.o7c`.  `rig.attach.orphan-reuse` also relocates the SceneStore buffers at frames 61-63 and is the negative control `41.o7c-neg`.
+not part of `.o7c`.  `rig.dc.attached-orphan-reuse` also relocates the SceneStore buffers at frames 61-63 and is the negative control `41.o7c-neg`.
 The clips' `.o7a` keeps the sequence capture (their readbacks exist from scene load).
 
 38b1: GPU allocations 0 in the measured frames of every 38b1 capture rig (warmed twin of its runner keys).

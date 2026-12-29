@@ -2,12 +2,11 @@
 """F15.3 serial material-validation runner (decision 11 thresholds, fixed before any comparison).
 
 Plan mode (default) prints the exact capture and reference commands and writes
-`plan.json`.  `--run` captures every scenario SERIALLY (lock file plus a check
-that no other `phosphor`, `soc_bench` or `f*_spike` process runs), then
-evaluates.  `--evaluate` evaluates existing captures without launching a GPU
-process.  The reference is `tools/f15_reference.py` (glTF Appendix B, written
-from the specification; Mitsuba only casts rays), so evaluating needs
-Mitsuba and numpy:
+`plan.json`.  `--run` captures every scenario SERIALLY under the lock of
+tools/gpu_lock.py, then evaluates.  `--evaluate` evaluates existing captures
+without launching a GPU process.  The reference is `tools/f15_reference.py`
+(glTF Appendix B, written from the specification; Mitsuba only casts rays), so
+evaluating needs Mitsuba and numpy:
 
   uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f15_check.py ...
 
@@ -25,64 +24,49 @@ reference ray casting):
   reported.
 - furnace (furnace-base): no engine pixel above 1.0 + 0.5 %; energy loss per
   sphere is recorded, not gated.
-- KHR_materials_ior/specular (F15.1, ticket 05; always asserted green, no red state): specular-grid-sun uses
+- KHR_materials_ior/specular (F15.1, ticket 05): specular-grid-sun uses
   the direct gate per (metallic, specular weight, colour) group, specular-grid-env-resolve the declared-model
   gate (split-sum f0 * A + f90 * B per lobe), both with the bounds above unchanged.  Negative controls on the
   reference side that must fail: specular extension ignored, f90 forced to 1, specular weight not applied to f0.
 - Point light (F15.1, ticket 07): specular-grid-point is the ior x specular grid lit by one white point light,
   gated like a direct grid.  Lighting variants share the bench scene ("<bench>@<lighting>" keys): legacy
   (resolve local lights, reference without visibility), @restir and @clustered (DI with RT visibility,
-  reference shadow rays); DI reads the lobe guide (ticket 07), so all three gate like a direct grid.  A scenario
-  with a "pending" key would be asserted to FAIL until its ticket lands (`--expect green` then requires that
-  failure); none is pending now.
+  reference shadow rays); DI reads the lobe guide (ticket 07), so all three gate like a direct grid.
 - Clearcoat (F15.3, ticket 09): clearcoat-grid-sun / -env-resolve / -env / -point (legacy, @restir, @clustered) and
   furnace-clearcoat (+ @resolve) against the independent KHR_materials_clearcoat model of tools/f15_reference.py.
-  The engine side landed with F15.1 ticket 09 (they were "pending" with the coat-ignored control as the matching
-  image until then): every gate passes.  The furnace bound is an upper bound that a coat redistributes energy under,
-  so the furnace gates are asserted green in every mode.  Negative controls (each must fail its gate): coat ignored, coat F0
+  The furnace bound is an upper bound that a coat redistributes energy under.  Negative controls (each must fail its gate): coat ignored, coat F0
   from the material ior (the Sample Renderer deviation), coat Fresnel at V.H, base not scaled by 1 - c F_c.
 - Sheen (F15.3, ticket 10): sheen-grid-sun / -env-resolve / -env (+ @probes) / -point (legacy, @restir, @clustered)
   and furnace-sheen (+ @resolve) against the independent KHR_materials_sheen model of tools/f15_reference.py (Charlie D
   and V, base scaled by the albedo scaling, E from the reference's own quadrature; the declared environment model reads
-  the engine table src/renderer/sheen_table.h generated and checked by tools/sheen_table.py).  The engine side landed
-  with F15.1 ticket 10 (the keys were "pending" with the sheen-ignored control as the matching image until then): every
-  gate passes; the furnace gates are asserted green in every mode.  Negative controls (each must fail its gate): sheen ignored, base not scaled by the albedo scaling,
+  the engine table src/renderer/sheen_table.h generated and checked by tools/sheen_table.py).  Negative controls (each must fail its gate): sheen ignored, base not scaled by the albedo scaling,
   Ashikhmin visibility, alpha = roughness, view-only scaling for direct light (direct keys only).
 - Anisotropy (F15.3, ticket 11): aniso-grid-sun / -env-resolve / -env / -point (legacy, @restir, @clustered), furnace-aniso
   (+ @resolve) and aniso-mirrored-sun against the independent KHR_materials_anisotropy model of tools/f15_reference.py
   (Burley D with alpha_t = mix(alpha, 1, strength^2), the README's height-correlated V, the lobe frame from the mesh tangent
   attribute of the snapshot and the world matrix; exact environment by quadrature of the anisotropic lobe; declared
-  environment = split sum at an effective roughness).  The engine side landed with F15.1 ticket 11 (the keys were "pending" with
-  the anisotropy-ignored control as the matching image until then): every gate passes; the furnace gates are asserted green in
-  every mode.
+  environment = split sum at an effective roughness).
   Negative controls (each must fail its gate): anisotropy ignored, rotation flipped, handedness ignored, alpha_t/alpha_b
   swapped, D normalised by alpha_b^2 (energy), world-matrix determinant ignored (mirrored fixture only).
 - Iridescence (F15.3, ticket 12): iridescence-grid-sun / -env-resolve / -env / -point (legacy, @restir, @clustered),
   furnace-iridescence (+ @resolve) against the independent KHR_materials_iridescence model of tools/f15_reference.py (the
   specification's thin-film Fresnel transcribed from its text; V.H per light sample; the exact environment integrates the film
-  at each V.H, the declared environment holds it at N.V in the split sum).  The engine side landed with F15.1 ticket 12 (the
-  keys were "pending" with the iridescence-ignored control as the matching image until then): every gate passes; the furnace
-  gates are asserted green in every mode.  Negative controls (each must fail its
+  at each V.H, the declared environment holds it at N.V in the split sum).  Negative controls (each must fail its
   gate): film ignored, film ior = 1.0, film ior = the default 1.3, N.V instead of V.H, minimum thickness, diffuse not scaled
   by 1 - max F_irid (energy).
 - Thin subsurface / diffuse transmission (F15.3, ticket 16): subsurface-thin-sun / -env-resolve / -env / -point (legacy,
   @restir, @clustered), furnace-thin-subsurface (+ @resolve) against the independent KHR_materials_diffuse_transmission model of
   tools/f15_reference.py (reflected (1 - w) and transmitted w * colour Lambert lobes under the literal fresnel_mix, sun at the disk
   centre, exact environment T <= Cd, declared environment (1 - E_d)(1 - 0.16 N.V); shadow rays start on the side of the light).
-  The engine side landed with F15.1 ticket 16 (the keys were "pending" with transmission-ignored or its declared twin as the
-  matching image until then): every gate passes; the furnace transport bound and the declared furnace gate are asserted green
-  (the double-counted control gains energy and must fail them).
   Negative controls (each must fail its gate): transmission ignored, colour ignored, lobe on the front hemisphere
-  (back lights ignored), diffuse not reduced by w (energy), no Fresnel weight on the transmitted part (not in the declared keys).
+  (back lights ignored), diffuse not reduced by w (gains energy: the furnace gates), no Fresnel weight on the transmitted part (not in the declared keys).
 - Transmission + volume (F15.3, ticket 13): the `transmission-*` keys (bench class TransmissionValidation: glass spheres, slabs and
   panes in front of an emissive checkerboard or emissive panels under a constant environment) against the Mitsuba 3.9.1
   path-traced ground truth of tools/f15_transmission_reference.py (pixel-centre rays, roughdielectric / dielectric + a homogeneous
   absorbing medium, the glTF thin-walled interface; every model decision is in that module's docstring).  The engine image is
   the LINEAR HDR signal averaged over the last 32 frames (`--capture-linear-accumulate 112`, `--lighting-denoise off`: the gate measures the unfiltered
   stochastic estimator, as the DI keys do; the custom denoiser trades noise for edge blur, measured 5-6 % on rough refractions).  Gate "transmission" (decision 11): per glass object on the glass mask (silhouette band of 2 px excluded), mean
-  relative luminance error <= 5 % and p95 <= 15 %, with the absolute floor 0.05 * mean_ROI(reference).  The engine side landed with
-  F15.1 ticket 13 (the keys were "pending", asserted to FAIL with the `transmission-ignored` opaque dielectric as the matching image, until
-  then): every gate must pass.  Negative controls (each must fail the gate): transmission
+  relative luminance error <= 5 % and p95 <= 15 %, with the absolute floor 0.05 * mean_ROI(reference).  Negative controls (each must fail the gate): transmission
   ignored, base colour tint ignored, volume attenuation ignored, ior ignored (no refraction bend), thin-walled treated as a
   volume, back faces of the closed glass mesh rejected (today's `reflections.metal` rule), emitter radiance counted twice, the
   glass behind the front glass black.  `transmission-rtoff` is the declared `--rt off` model (probes / environment along the
@@ -94,17 +78,13 @@ reference ray casting):
   transmittance up to a lateral shift of millimetres).  The engine image is the linear HDR signal of the last 8 frames.  Gate
   "transmissive-shadow" (decision 11 transmission bound): per caster SHADOW REGION on the floor (the receiver pixels whose shadow ray,
   and the 8 ring neighbours at the declared world envelope, first hit that caster; the camera never sees the floor through a caster):
-  mean relative error <= 5 %, p95 <= 15 %, absolute floor 0.05 * mean over the whole mask of the GROUND TRUTH (also for the controls and
-  for the pending twin).  The envelope is declared BEFORE any measurement (SHADOW_ENVELOPE): `rt` 0.06 m = sun penumbra at the caster
+  mean relative error <= 5 %, p95 <= 15 %, absolute floor 0.05 * mean over the whole mask of the GROUND TRUTH (also for the controls).  The envelope is declared BEFORE any measurement (SHADOW_ENVELOPE): `rt` 0.06 m = sun penumbra at the caster
   height (3.7 mm) + the shadow-mask bilateral filter (about 1.5 cm at this view) + the horizontal run of the straight ray through the
   thickest slab (0.1 m * tan 20 degrees = 3.6 cm: the straight ray may leave through a side wall where the refracted one leaves
   through the top); `csm` 0.08 m = 2 texels of the cascade covering the receiver (cascade radius <= 9 m, 1024 texels: <= 17.6 mm per
   texel; PCSS disk radius max(penumbra, 0.5 texel), nearest-texel quantisation, depth/normal bias slop) + the same 3.6 cm + the penumbra.
   The sun keys run with `--shadows rt` (`@rt`, ticket 14) and `--shadows csm` (`@csm`, ticket 15); `transmissive-shadow-point@restir`
-  is the DI visibility through glass (ReSTIR DI, RT visibility rays).  The RT and DI keys (ticket 14) are gated since
-  F15.1 ticket 14 (RGB transmittance of straight shadow rays); the CSM keys are gated since
-  F15.1 ticket 15 (the single-layer transmittance map of the cascades); before it they were "pending" (asserted to FAIL: the CSM casters
-  shadowed opaquely) and their image passed the gate against the `transmittance-ignored` control (red for the right reason).  Negative controls (the declared straight-line model with one ingredient
+  is the DI visibility through glass (ReSTIR DI, RT visibility rays).  Negative controls (the declared straight-line model with one ingredient
   removed; each must fail the gate): transmittance ignored (opaque casters), tint ignored, Fresnel ignored, Beer-Lambert ignored,
   transmittance applied twice.  A control equal to the reference within the bound on a fixture is not listed there (water has
   Fresnel 2 % per surface: Fresnel-ignored is 4.6 %).  ORCHESTRATOR DECISIONS (2026-11-14): the CSM keys (`@csm`, kind
@@ -128,10 +108,8 @@ reference ray casting):
   medium carries across the terminator) must increase at every step of the radius sweep (no reversal beyond 0.01, and an increase of at
   least 0.01 wherever the ground truth increases by that much), `equal` = the engine capture equals the engine capture of the pair scene
   without any block (sub-pixel radius = subsurface off), `subsurface-report` = measured and reported, never gated (back-lit thick pieces:
-  declared limit of screen-space diffusion).  The engine side landed with F15.1 ticket 17 (the keys were "pending": "ticket 17" with
-  `pending_matches` = subsurface-off, the base-model image, until then): the sweep, sub-pixel and back-lit keys pass; the side-lit bound
-  key misses the bound on the gated pieces and is asserted red as "pending": "ticket 18" (hybrid RT single scattering, the decision rule
-  of ticket 10).  Negative controls: subsurface-off,
+  declared limit of screen-space diffusion).  The screen-space diffusion misses the side-lit bound and the sweep: both keys carry
+  `must_fail` (the --subsurface-mode rt-walk keys gate the same bound green).  Negative controls: subsurface-off,
   diffusion-off (the colour replaces the diffuse albedo, no diffusion), radius-ignored (the median radius everywhere), subsurface-leak
   (a sub-pixel radius that is not skipped).
 - declared (base-grid-env-resolve; also furnace-resolve next to its furnace
@@ -162,10 +140,8 @@ the engine's, and an engine that implements the literal environment quadrature
 would fail the furnace gate, which is evaluated on the engine pixels only.
 Negative controls are rendered on the reference side with deliberately wrong
 models; a control that does not exceed the gate marks its fixture
-non-discriminating, which blocks (exit 3).  Expected red state (`--expect red`,
-default, before ticket 03): the direct grid passes at metallic 0 and 1 and
-fails at intermediate metallic, the furnace fails; the environment grids are
-measured, not predicted.  `--expect green` requires every gate to pass.
+non-discriminating, which blocks (exit 3).  Every gate must pass, except those of a
+`must_fail` key (an engine-side negative control or a declared gap): one of them must fail.
 """
 from __future__ import annotations
 
@@ -179,16 +155,16 @@ import subprocess
 import sys
 import time
 import traceback
-from contextlib import contextmanager
 from datetime import datetime, timezone
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+import gpu_lock  # noqa: E402
 from f15_common import sha256_file  # noqa: E402
 
 EXIT_OK, EXIT_UNEXPECTED, EXIT_USAGE, EXIT_NON_DISCRIMINATING, EXIT_GPU_BUSY, EXIT_INTERNAL, EXIT_CAPTURE_FAILED = range(7)
 EXIT_CODES_HELP = """exit codes:
-  0  expected state confirmed (red: the documented red state; green: every gate passes)
+  0  every gate passes and every must_fail key fails
   1  unexpected gate result
   2  usage error (also argparse errors, a missing renderer, a non-empty output folder)
   3  a negative control does not fail its gate (non-discriminating fixture)
@@ -196,10 +172,6 @@ EXIT_CODES_HELP = """exit codes:
   5  internal error (any exception inside this tool)
   6  scenario capture failed
 """
-
-
-class GpuBusy(RuntimeError):
-    """Another cooperating GPU verification owns the lock, or another GPU job is running."""
 
 
 class CaptureFailed(RuntimeError):
@@ -229,7 +201,7 @@ THRESHOLDS = {
                      "mask": "primary hit on a glass instance, silhouette band of 2 px excluded"},
     # F15.3 tickets 14/15 (decision 11): transmissive shadows vs Mitsuba on the receiver's shadow regions, per caster.
     "transmissive_shadow": {"mean_per_object": 0.05, "p95_per_object": 0.15,
-                            "floor": "0.05 * mean over the whole shadow mask of the GROUND TRUTH (controls and twin included)",
+                            "floor": "0.05 * mean over the whole shadow mask of the GROUND TRUTH (controls included)",
                             "mask": "floor pixels whose shadow ray and 8 ring neighbours at the world envelope first hit the same caster",
                             "envelope_m": {"rt": 0.06, "csm": 0.08},
                             "ratio_gate": "CSM keys (orchestrator): T = mean luminance of the caster's shadow region / mean luminance of the declared lit "
@@ -365,11 +337,11 @@ SCENARIOS = {
                                "terms": "sun disk only (environment 0, no shadows, no GI) on the roughness extremes 0 and 1"},
     "roughness-extremes": {"kind": "environment", "controls": ["alpha-roughness"],
                            "terms": "sun disk plus constant environment 0.3; only the environment criterion gates"},
-    # F15.1 (ticket 05): KHR_materials_ior x KHR_materials_specular; asserted green in every mode.
-    "specular-grid-sun": {"kind": "direct", "always_green": True,
+    # F15.1 (ticket 05): KHR_materials_ior x KHR_materials_specular.
+    "specular-grid-sun": {"kind": "direct",
                           "controls": ["specular-ignored", "f90-one", "specular-weight-not-on-f0"],
                           "terms": "sun disk only (environment 0, no shadows, no GI) on the ior x specular grid"},
-    "specular-grid-env-resolve": {"kind": "declared", "always_green": True, "reflections": "off",
+    "specular-grid-env-resolve": {"kind": "declared", "reflections": "off",
                                   "controls": ["declared-specular-ignored", "declared-f90-one",
                                                "declared-specular-weight-not-on-f0", "declared-extension-diffuse-base"],
                                   "terms": "constant environment only (radiance 0.5, no sun) on the ior x specular grid, "
@@ -379,10 +351,8 @@ SCENARIOS = {
     # lights, unshadowed (reference without visibility).  restir / clustered: DI lights with RT visibility
     # (reference shadow rays), captured unfiltered (--lighting-denoise off: the gate measures the DI estimator;
     # the custom denoiser blurs the sharp highlights by up to 18 % per pixel, measured 2026-11-13, and is
-    # ticket 08's), terminator band 2 px (RT shadow-ray offsets on the tessellated facets).  Before ticket 07
-    # these two variants carried "pending" / "pending_matches" (DI evaluated the base BRDF, so the gate failed and
-    # the image matched the specular-ignored control); DI now reads the lobe guide and they must pass.
-    "specular-grid-point": {"kind": "direct", "always_green": True, "lighting": "legacy", "visibility": "none",
+    # ticket 08's), terminator band 2 px (RT shadow-ray offsets on the tessellated facets).
+    "specular-grid-point": {"kind": "direct", "lighting": "legacy", "visibility": "none",
                             "controls": ["specular-ignored", "f90-one", "specular-weight-not-on-f0"],
                             "terms": "one point light only (no sun, environment 0, no GI), resolve local lights "
                                      "(--lighting legacy), on the ior x specular grid"},
@@ -397,31 +367,29 @@ SCENARIOS = {
     # weight of the extended lobe, so it gates against the declared model (kind "declared"), captured unfiltered
     # (--lighting-denoise off: the custom denoiser lowers the near-unit specular signal of the ior 0 spheres by
     # 0.74 % at the sphere centre, measured 2026-11-13, ticket 08b's; the gate measures the transport weight).
-    "specular-grid-env": {"kind": "environment", "always_green": True, "controls": ['specular-ignored', 'f90-one', 'specular-weight-not-on-f0'],
+    "specular-grid-env": {"kind": "environment", "controls": ['specular-ignored', 'f90-one', 'specular-weight-not-on-f0'],
                           "terms": "constant environment only (radiance 0.5, no sun), SSR specular transport, on the "
                                    "ior x specular grid"},
-    "specular-grid-env@rt": {"kind": "environment", "always_green": True, "rt": True, "reflections": "rt",
+    "specular-grid-env@rt": {"kind": "environment", "rt": True, "reflections": "rt",
                              "controls": ['specular-ignored', 'f90-one', 'specular-weight-not-on-f0'],
                              "terms": "constant environment only (radiance 0.5, no sun), RT reflections (--rt on "
                                       "--reflections rt), on the ior x specular grid"},
-    "specular-grid-env@probes": {"kind": "declared", "always_green": True, "reflections": "probes", "denoise": "off",
+    "specular-grid-env@probes": {"kind": "declared", "reflections": "probes", "denoise": "off",
                                  "controls": ['declared-specular-ignored', 'declared-f90-one', 'declared-specular-weight-not-on-f0', 'declared-extension-diffuse-base'],
                                  "terms": "constant environment only (radiance 0.5, no sun), probe path "
                                           "(--reflections probes, no captured probe: environment split-sum weight), "
                                           "on the ior x specular grid"},
     # Extended furnace (albedo 1, environment 1): the transport gates the per-sphere mean (energy in expectation),
     # @resolve the deterministic resolve terms per pixel plus the declared model.
-    "furnace-specular": {"kind": "furnace-transport", "always_green": True, "controls": ["diffuse-unweighted"],
+    "furnace-specular": {"kind": "furnace-transport", "controls": ["diffuse-unweighted"],
                          "terms": "constant environment radiance 1, albedo 1, no sun, stochastic specular transport "
                                   "on the ior x specular grid"},
-    "furnace-specular@resolve": {"kind": "furnace", "always_green": True, "reflections": "off",
+    "furnace-specular@resolve": {"kind": "furnace", "reflections": "off",
                                  "controls": ["diffuse-unweighted"],
                                  "declared": ["declared-karis-fit", "declared-extension-diffuse-base"],
                                  "terms": "constant environment radiance 1, albedo 1, no sun, deterministic resolve "
                                           "terms on the ior x specular grid"},
-    # F15.3 (ticket 09): KHR_materials_clearcoat.  Written test-first (every gate the coat-blind engine could fail was
-    # "pending" and asserted red with the coat-ignored control as the matching image); the engine side landed with
-    # F15.1 ticket 09, the pending markers are gone and every gate must pass.  The coat grid
+    # F15.3 (ticket 09): KHR_materials_clearcoat.  The coat grid
     # rows are coat factor {0, 0.25, 0.5, 1}, coat 1 over a base of ior 2.4 (the only row where "coat F0 from the
     # material ior" differs) and a metal under a full coat; the columns are coat roughness {0, 0.05, 0.15, 0.4, 1}
     # over a rough dielectric base (roughness 0.6).  Direct grids group their rows by (metallic, ior, coat factor).
@@ -454,22 +422,21 @@ SCENARIOS = {
                                                     "coat-base-unattenuated"],
                                        "terms": "one point light only, clustered DI with RT visibility (--lighting clustered "
                                                 "--rt on), unfiltered (--lighting-denoise off), on the coat grid"},
-    # Furnace over coated materials (albedo 1, environment 1).  The furnace bound is an UPPER bound that today's engine
-    # (no coat) satisfies trivially, so the engine-pixel gates are asserted green in every mode: they guard the
-    # implementation against energy gain (the unattenuated-base control must fail them).  The declared-model gate of
-    # the deterministic resolve is the one that is red today ("pending_gate": "declared"): a coat redistributes
-    # energy, the declared coat model differs from the uncoated pixels by more than the 0.5 % mean bound.
-    "furnace-clearcoat": {"kind": "furnace-transport", "always_green": True, "controls": ["coat-base-unattenuated"],
+    # Furnace over coated materials (albedo 1, environment 1).  The furnace bound is an UPPER bound that an engine
+    # without a coat satisfies trivially: it guards against energy gain (the unattenuated-base control must fail it).
+    # The declared-model gate of the deterministic resolve sees the redistribution: the declared coat model differs from
+    # the uncoated pixels by more than the 0.5 % mean bound.
+    "furnace-clearcoat": {"kind": "furnace-transport", "controls": ["coat-base-unattenuated"],
                           "terms": "constant environment radiance 1, albedo 1, no sun, stochastic specular transport on the "
                                    "coat grid"},
-    "furnace-clearcoat@resolve": {"kind": "furnace", "always_green": True, "reflections": "off",
+    "furnace-clearcoat@resolve": {"kind": "furnace", "reflections": "off",
                                   "controls": ["coat-base-unattenuated"],
                                   "declared": ["declared-coat-ignored", "declared-coat-base-unattenuated"],
                                   "terms": "constant environment radiance 1, albedo 1, no sun, deterministic resolve terms "
                                            "on the coat grid"},
     # F15.3 (ticket 10): KHR_materials_sheen.  Rows are the sheen colour {0, white, orange, blue}, columns the sheen
     # roughness {0.1, 0.3, 0.5, 0.75, 1} over a dark rough dielectric (grey 0.1, roughness 0.7).  Direct grids group their
-    # rows by (metallic, sheen colour).  The engine side landed with ticket 10 (the keys were pending until then).  The sun and
+    # rows by (metallic, sheen colour).  The sun and
     # point controls include the view-only scaling (`sheen-cheap-scaling`): for direct light the reference uses the
     # notes' min(E(N.V), E(N.L)) form, which differs from the cheap form near the terminator; the environment forms use the
     # cheap form for both, so that control has no environment key.  Sun: the Charlie lobe and the scaling are
@@ -519,13 +486,13 @@ SCENARIOS = {
                                                 "sheen-roughness-linear", "sheen-cheap-scaling"],
                                    "terms": "one point light only, clustered DI with RT visibility (--lighting clustered "
                                             "--rt on), unfiltered (--lighting-denoise off), on the sheen grid"},
-    # Furnace over sheen materials (base albedo 1, environment 1): an upper bound asserted green in every mode (the
+    # Furnace over sheen materials (base albedo 1, environment 1): an upper bound (the
     # unscaled-base control must fail it); the declared gate of the deterministic resolve checks the redistribution
     # S E + base (1 - max3(S) E) against the declared model.
-    "furnace-sheen": {"kind": "furnace-transport", "always_green": True, "controls": ["sheen-unscaled-base"],
+    "furnace-sheen": {"kind": "furnace-transport", "controls": ["sheen-unscaled-base"],
                       "terms": "constant environment radiance 1, base albedo 1, no sun, stochastic specular transport on the "
                                "sheen grid"},
-    "furnace-sheen@resolve": {"kind": "furnace", "always_green": True, "reflections": "off",
+    "furnace-sheen@resolve": {"kind": "furnace", "reflections": "off",
                               "controls": ["sheen-unscaled-base"],
                               "declared": ["declared-sheen-ignored", "declared-sheen-unscaled-base"],
                               "terms": "constant environment radiance 1, base albedo 1, no sun, deterministic resolve terms "
@@ -533,7 +500,7 @@ SCENARIOS = {
     # F15.3 (ticket 11): KHR_materials_anisotropy.  Rows are the strength {0, 0.5, 1} over a copper dielectric and then a
     # copper metal, columns the rotation {0, pi/4, pi/2, -pi/4}, base roughness 0.3, on COMBED spheres (uniform tangent field
     # facing the camera, handedness -1, tangents from the mesh attribute of the snapshot).  Direct grids group their rows by
-    # (metallic, strength).  The engine side landed with ticket 11 (the keys were pending until then).  Direct controls: ignored, rotation
+    # (metallic, strength).  Direct controls: ignored, rotation
     # flipped, handedness ignored (the same lobe as the rotation flip on a mesh of handedness -1: the mirrored fixture
     # separates them), alpha_t / alpha_b swapped, D normalised by alpha_b^2 (gains energy).  The exact environment key uses
     # the same five controls (the per-sphere mean over a combed sphere sees the lobe orientation: measured); the declared
@@ -574,12 +541,12 @@ SCENARIOS = {
                                    "controls": ANISO_DIRECT_CONTROLS,
                                    "terms": "one point light only, clustered DI with RT visibility (--lighting clustered "
                                             "--rt on), unfiltered (--lighting-denoise off), on the anisotropy grid"},
-    # Furnace over anisotropic materials (base albedo 1, environment 1): an upper bound, asserted green in every mode (the
+    # Furnace over anisotropic materials (base albedo 1, environment 1): an upper bound (the
     # energy-gaining control must fail it).
-    "furnace-aniso": {"kind": "furnace-transport", "always_green": True, "controls": ["aniso-d-normalised-by-ab"],
+    "furnace-aniso": {"kind": "furnace-transport", "controls": ["aniso-d-normalised-by-ab"],
                       "terms": "constant environment radiance 1, base albedo 1, no sun, stochastic specular transport on the "
                                "anisotropy grid"},
-    "furnace-aniso@resolve": {"kind": "furnace", "always_green": True, "reflections": "off",
+    "furnace-aniso@resolve": {"kind": "furnace", "reflections": "off",
                               "controls": ["aniso-d-normalised-by-ab"],
                               "declared": ["declared-aniso-ignored", "declared-aniso-alpha-t", "declared-aniso-rms-fit"],
                               "terms": "constant environment radiance 1, base albedo 1, no sun, deterministic resolve terms "
@@ -593,8 +560,7 @@ SCENARIOS = {
                            "terms": "sun disk only on plain and mirrored combed spheres of both tangent handedness values"},
     # F15.3 (ticket 12): KHR_materials_iridescence.  Rows are (factor, film ior) {(0.5, 1.3), (1, 1.3), (1, 1.8)} over a copper
     # dielectric and then a copper metal, columns the thickness {0, 200, 400, 600, 800, 1200} nm, base roughness 0.3.  Direct
-    # grids group their rows by (metallic, factor, ior).  The engine side landed with ticket 12 (the keys were "pending" with the iridescence-ignored
-    # reference as the matching image until then).  Controls:
+    # grids group their rows by (metallic, factor, ior).  Controls:
     # ignored, film ior = 1.0 (outside ior), film ior = the default 1.3 (differs on the 1.8 rows only), N.V instead of V.H (the
     # Sample Renderer deviation), the minimum instead of the maximum thickness, diffuse not scaled by 1 - max F_irid (gains
     # energy).  `iridescence-thickness-max` of the ticket text cannot differ on texture-free data (open for ticket 22).  The
@@ -624,22 +590,21 @@ SCENARIOS = {
                                          "terms": "one point light only, clustered DI with RT visibility (--lighting clustered "
                                                   "--rt on), unfiltered (--lighting-denoise off), on the iridescence grid"},
     # Furnace over iridescent materials (base albedo 1, environment 1): an upper bound (the engine-side gates 1.005, orchestrator
-    # decision: the literal Appendix B dielectric gains energy at grazing angles by itself), asserted green in every mode (the
+    # decision: the literal Appendix B dielectric gains energy at grazing angles by itself; the
     # diffuse-unscaled control gains energy and must fail it).
-    "furnace-iridescence": {"kind": "furnace-transport", "always_green": True, "controls": ["iridescence-diffuse-unweighted"],
+    "furnace-iridescence": {"kind": "furnace-transport", "controls": ["iridescence-diffuse-unweighted"],
                             "terms": "constant environment radiance 1, base albedo 1, no sun, stochastic specular transport on "
                                      "the iridescence grid"},
-    "furnace-iridescence@resolve": {"kind": "furnace", "always_green": True, "reflections": "off",
+    "furnace-iridescence@resolve": {"kind": "furnace", "reflections": "off",
                                     "controls": ["iridescence-diffuse-unweighted"],
                                     "declared": IRID_DECLARED_CONTROLS,
                                     "terms": "constant environment radiance 1, base albedo 1, no sun, deterministic resolve "
                                              "terms on the iridescence grid"},
     # F15.3 (ticket 16): thin subsurface (diffuse transmission).  Rows are the weight {0, 0.25, 0.5, 1} (no weight-0 row on the
     # point-light quads: nothing reaches them), columns the transmission colour {white, warm, teal}, over a blue-grey base.  Direct
-    # grids group their rows by (metallic, weight).  The engine side landed with ticket 16 (the keys were "pending" with the
-    # transmission-ignored reference as the matching image until then): every gate must pass.  The reference's shadow rays start on
+    # grids group their rows by (metallic, weight).  The reference's shadow rays start on
     # the side of the light (a thin carrier does not occlude its own transmitted light), as the engine's DI visibility rays do.  The
-    # declared environment keys have no fresnel-ignored control (the declared model has no V.H).  The furnace gates are asserted green.
+    # declared environment keys have no fresnel-ignored control (the declared model has no V.H).
     "subsurface-thin-sun": {"kind": "direct",
                             "controls": THIN_SUN_CONTROLS,
                             "terms": "sun disk only BEHIND the spheres (environment 0, no shadows, no GI) on the weight x colour grid"},
@@ -666,12 +631,12 @@ SCENARIOS = {
                                         "terms": "one point light behind the quads only, clustered DI with RT visibility "
                                                  "(--lighting clustered --rt on), unfiltered (--lighting-denoise off)"},
     # Furnace over thin materials (white base, white transmission colour, environment 1): an upper bound that the blind engine
-    # satisfies, asserted green in every mode (the double-counted control gains energy and must fail it); only the declared gate
-    # (the declared model moves energy from the diffuse to the transmitted lobe).
-    "furnace-thin-subsurface": {"kind": "furnace-transport", "always_green": True, "controls": ["transmission-double-counted"],
+    # satisfies (the double-counted control gains energy and must fail it); the declared gate sees the energy that moves from the
+    # diffuse to the transmitted lobe.
+    "furnace-thin-subsurface": {"kind": "furnace-transport", "controls": ["transmission-double-counted"],
                                 "terms": "constant environment radiance 1, white base and transmission colour, no sun, stochastic "
                                          "specular transport on the thin subsurface grid"},
-    "furnace-thin-subsurface@resolve": {"kind": "furnace", "always_green": True, "reflections": "off",
+    "furnace-thin-subsurface@resolve": {"kind": "furnace", "reflections": "off",
                                         "controls": ["transmission-double-counted"], "declared": THIN_FURNACE_DECLARED_CONTROLS,
                                         "terms": "constant environment radiance 1, white base and transmission colour, no sun, "
                                                  "deterministic resolve terms on the thin subsurface grid"},
@@ -749,15 +714,13 @@ SCENARIOS = {
                                     "terms": "constant environment only (radiance 0.5, no sun), SSR specular transport, on the ior/specular + clearcoat + sheen + anisotropy grid"},
     "combo-all-lobes-env@resolve": {"kind": "declared", "reflections": "off", "controls": COMBO_ALL_LOBES_DECLARED,
                                             "terms": "constant environment only (radiance 0.5, no sun) on the ior/specular + clearcoat + sheen + anisotropy grid, deterministic resolve terms (--reflections off --lighting-denoise custom)"},
-    "furnace-combinations": {"kind": "furnace-transport", "always_green": True, "controls": ["additive-layering"],
+    "furnace-combinations": {"kind": "furnace-transport", "controls": ["additive-layering"],
                 "terms": "constant environment radiance 1, white base, no sun, stochastic specular transport on every implemented lobe combination"},
-    "furnace-combinations@resolve": {"kind": "furnace", "always_green": True, "reflections": "off",
+    "furnace-combinations@resolve": {"kind": "furnace", "reflections": "off",
                 "controls": ["additive-layering"], "declared": ["declared-additive-layering"],
                 "terms": "constant environment radiance 1, white base, no sun, deterministic resolve terms on every implemented lobe combination"},
     # --- end of the ticket 19 combination keys ---
-    # F15.3 (ticket 13): KHR_materials_transmission + KHR_materials_volume, ray-traced (decision 09, ADR-0004).  Written
-    # test-first (the keys were "pending" with the `transmission-ignored` opaque dielectric as the matching image until the engine side
-    # landed with F15.1 ticket 13): every gate must pass.  All RT keys
+    # F15.3 (ticket 13): KHR_materials_transmission + KHR_materials_volume, ray-traced (decision 09, ADR-0004).  All RT keys
     # trace the glass with RT whatever the reflection band (--rt on --reflections rt); the engine image is the mean of
     # frames 96..127 (--capture-linear-accumulate).  Only the controls that change the fixture are listed (a control
     # identical to the reference would be non-discriminating: e.g. `transmission-not-tinted` needs a tinted base).
@@ -822,8 +785,7 @@ SCENARIOS = {
     # F15.3 (ticket 19): the critical transmission combinations of the declared --rt off model: iridescence + transmission + volume and
     # the transmission OVER the diffuse transmission (thin subsurface), rows = transmission factor {1, 0.5}.  The ray-traced Mitsuba
     # ground truth of a thin-film dielectric is NOT built (no thin-film BSDF plugin for the two interface sides): the closed form of
-    # tools/f15_transmission_reference.py declared_pixel gates the --rt off path only.  Pending ("ticket 19": today's engine ignores
-    # the transmission and keeps the film and the thin subsurface, the image of `declared-transmission-ignored`).
+    # tools/f15_transmission_reference.py declared_pixel gates the --rt off path only.
     "transmission-rtoff-combinations": {"kind": "transmission-declared", "reflections": "probes", "denoise": "off",
                                         "controls": ["declared-transmission-ignored", "declared-iridescence-ignored",
                                                      "declared-diffuse-transmission-ignored",
@@ -832,9 +794,7 @@ SCENARIOS = {
                                                  "film (iridescence + transmission + volume) and the transmission replacing the diffuse "
                                                  "transmission, tools/f15_transmission_reference.py declared_pixel"},
     # F15.3 (tickets 14/15): attenuated coloured shadows through transmissive casters (decision 06 shadow casters, ADR-0004 amendment).
-    # Written test-first: the engine shadowed opaquely, so every gated key was "pending" (asserted to FAIL, its image equal to
-    # `transmittance-ignored`).  The RT and DI keys (ticket 14) landed with F15.1 ticket 14 and the CSM keys (ticket 15) with F15.1 ticket 15:
-    # every key is gated now.  --reflections off: the floor is lit by the light only (no SSR of the lit floor into
+    # --reflections off: the floor is lit by the light only (no SSR of the lit floor into
     # the shadow).  The sun keys exist as @rt (ticket 14) and @csm (ticket 15); the CSM keys share the bench scene and the RT reference.
     "transmissive-shadow-pane-sun@rt": {"kind": "transmissive-shadow",
                                         "rt": True, "shadows": "rt", "reflections": "off", "accumulate": SHADOW_ACCUMULATE,
@@ -900,20 +860,18 @@ SCENARIOS = {
                                                "on the ior x specular grid"},
     # F15.3 (ticket 17): the volumetric subsurface mode.  The reference is the Mitsuba random walk (tools/f15_subsurface_reference.py), not
     # the Appendix B model: "reference": "subsurface".  Captures run with --reflections off (deterministic resolve terms: the neighbours'
-    # glow must not appear in SSR reflections).  The engine side (screen-space Burley diffusion) landed with F15.1 ticket 17: the sweep,
-    # sub-pixel and back-lit keys pass.  The side-lit bound key MISSES the decision-11 bound on the gated pieces (see the ticket 17
-    # comment: the diffusion is energy-normalised to the colour, the Mitsuba rough boundary is not, and the best-case shape error is
-    # above the bound too): the decision rule of ticket 10 (hybrid RT single scattering, ticket 18) applies, so the key stays asserted
-    # red ("pending": "ticket 18") with the bound unchanged; ticket 18 (or the orchestrator's decision) removes the marker.
+    # glow must not appear in SSR reflections).  The screen-space Burley diffusion
+    # MISSES the decision-11 bound of the side-lit key on the gated pieces (the diffusion is energy-normalised to the colour, the Mitsuba
+    # rough boundary is not, and the best-case shape error is above the bound too): the key keeps the bound and must fail it.
     "subsurface-volumetric-sun": {"kind": "subsurface", "reference": "subsurface", "reflections": "off",
-                                  "pending": "ticket 18",
+                                  "must_fail": "ticket 18",
                                   "controls": VOLUMETRIC_BOUND_CONTROLS,
                                   "terms": "sun only from the side (environment 0, no shadows, no GI) on skin and jade spheres, weight {0, 0.5, 1} at the "
                                            "nominal radius 0.08 m and radius x0.5 / x1 / x2 at weight 1"},
     # Re-measured on the valid ground truth (roughness 0.35, boundary-aware albedo; ticket 17 record): the engine's terminator bleed
-    # saturates at large radii (skin 0.137 -> 0.147 where the truth rises 0.30 -> 0.43), so the sweep key is asserted red like the
-    # side-lit key until ticket 18 (profile shape).
-    "subsurface-volumetric-radius": {"kind": "radius-monotonic", "reference": "subsurface", "reflections": "off", "pending": "ticket 18",
+    # saturates at large radii (skin 0.137 -> 0.147 where the truth rises 0.30 -> 0.43), so the sweep key must fail like the
+    # side-lit key (profile shape).
+    "subsurface-volumetric-radius": {"kind": "radius-monotonic", "reference": "subsurface", "reflections": "off", "must_fail": "ticket 18",
                                      "controls": VOLUMETRIC_SWEEP_CONTROLS,
                                      "terms": "sun only from the side on skin and jade spheres of weight 1, radius x0.25 / x0.5 / x1 / x2 / x3 of 0.08 m"},
     "subsurface-volumetric-subpixel": {"kind": "equal", "reference": "subsurface", "reflections": "off",
@@ -927,7 +885,7 @@ SCENARIOS = {
     # ground truth and the SAME side-lit bound on the same gated pieces (the diffusion regime pieces; the others are reported); the back-lit
     # fixture is GATED at 2x the side-lit bound (ticket 18).  The engine capture accumulates WALK_FRAMES frames (the estimator is unbiased, the
     # noise falls with the accumulation).  Negative controls: the reference-side controls of the side-lit key plus the engine capture whose walk
-    # lights nothing (`@rt-walk-lights-off`, asserted to FAIL).
+    # lights nothing (`@rt-walk-lights-off`, `must_fail`).
     "subsurface-volumetric-sun@rt-walk": {"kind": "subsurface", "reference": "subsurface", "reflections": "off", "rt": True,
                                           "engine_args": WALK_ARGS, "accumulate": WALK_FRAMES,
                                           "noise_twin": "subsurface-volumetric-sun@rt-walk-lights-off",
@@ -935,11 +893,11 @@ SCENARIOS = {
                                           "terms": "the side-lit skin and jade spheres of subsurface-volumetric-sun with --subsurface-mode rt-walk"},
     "subsurface-volumetric-sun@rt-walk-lights-off": {"kind": "subsurface", "reference": "subsurface", "reflections": "off", "rt": True,
                                                      "engine_args": WALK_ARGS + ["--debug-subsurface-walk-lights", "off"], "accumulate": 8,
-                                                     "pending": "negative control", "controls": [],
+                                                     "must_fail": "negative control", "controls": [],
                                                      "terms": "negative control of the rt-walk side-lit key: the walk lights nothing (must FAIL the bound)"},
     "subsurface-volumetric-backlit@rt-walk-lights-off": {"kind": "subsurface-backlit", "reference": "subsurface", "reflections": "off", "rt": True,
                                                          "engine_args": WALK_ARGS + ["--debug-subsurface-walk-lights", "off"], "accumulate": 8,
-                                                         "pending": "negative control", "controls": [],
+                                                         "must_fail": "negative control", "controls": [],
                                                          "terms": "negative control of the rt-walk back-lit key: the walk lights nothing (must FAIL the bound; also the noise twin)"},
     # ticket 18: the rt-walk albedo table over the boundary roughness.  Gated: the pieces of roughness <= 0.5 (declared before the measurement: at
     # 0.7 the plateau of the boundary is 0.503 and the fixture colours saturate; those pieces are reported).
@@ -951,7 +909,7 @@ SCENARIOS = {
                                                      "--subsurface-mode rt-walk; gated: roughness <= 0.5"},
     "subsurface-volumetric-rough@rt-walk-lights-off": {"kind": "subsurface", "reference": "subsurface", "reflections": "off", "rt": True,
                                                        "engine_args": WALK_ARGS + ["--debug-subsurface-walk-lights", "off"], "accumulate": 8,
-                                                       "gate_max_roughness": 0.5, "reference_args": ["--spp", "8192"], "pending": "negative control", "controls": [],
+                                                       "gate_max_roughness": 0.5, "reference_args": ["--spp", "8192"], "must_fail": "negative control", "controls": [],
                                                        "terms": "negative control of the roughness key: the walk lights nothing (must FAIL; also the noise twin)"},
     # The fallback and Apple9 keys.  --rt off: the walk is requested but cannot run; the engine must say so (effective = diffusion, reason names --rt)
     # and render exactly the screen-space tier (equal to the capture of subsurface-volumetric-sun).  Apple9 (--force-family apple9, effective
@@ -977,7 +935,7 @@ SCENARIOS = {
     "subsurface-volumetric-hemi@rt-walk-lights-off": {"kind": "subsurface-ambient", "reference": "subsurface", "reflections": "off", "rt": True, "denoise": "off",
                                                       "lighting_checks": False, "engine_args": WALK_ARGS + ["--debug-subsurface-walk-lights", "off"], "accumulate": 8,
                                                       "reference_args": ["--no-ground-truth"], "pair": "subsurface-volumetric-hemi-off", "controls": [],
-                                                      "pending": "negative control", "terms": "the walk adds nothing (the stripped ambient is missing): must FAIL"},
+                                                      "must_fail": "negative control", "terms": "the walk adds nothing (the stripped ambient is missing): must FAIL"},
     "subsurface-volumetric-hemi-off": {"kind": "equal", "capture_only": True, "reflections": "off", "denoise": "off", "lighting_checks": False, "controls": [],
                                        "terms": "the hemisphere scene of base colour C without any subsurface block (the pair of the key above; capture only)"},
     # the same scene through the reflection composite (--lighting-denoise custom: RESOLVE_EXTERNAL_DIFFUSE, the product presets' path): the composite multiplies
@@ -990,7 +948,7 @@ SCENARIOS = {
                                                                "reflections": "off", "rt": True,
                                                                "engine_args": WALK_ARGS + ["--debug-subsurface-walk-lights", "off"], "accumulate": 8,
                                                                "reference_args": ["--no-ground-truth"], "pair": "subsurface-volumetric-env-off@composite", "controls": [],
-                                                               "pending": "negative control", "terms": "the walk's gain is zero: the composite keeps the Lambert base colour: must FAIL"},
+                                                               "must_fail": "negative control", "terms": "the walk's gain is zero: the composite keeps the Lambert base colour: must FAIL"},
     "subsurface-volumetric-env-off@composite": {"kind": "equal", "capture_only": True, "reflections": "off", "controls": [],
                                                 "terms": "the pair of the composite key (base colour C, no block, composite path; capture only)"},
     # ticket 17 (b): the analytic LOCAL light through the three lighting paths with the walk: the resolve's local lights (legacy), ReSTIR DI and clustered DI
@@ -1001,18 +959,18 @@ SCENARIOS = {
                                             "controls": ["subsurface-off", "diffusion-off"],
                                             "terms": "one point light from the side (resolve local light, --lighting legacy), --subsurface-mode rt-walk vs the Mitsuba point-emitter random walk"},
     "subsurface-volumetric-point@rt-walk-lights-off": {"kind": "subsurface-point", "reference": "subsurface", "reflections": "off", "rt": True, "lighting": "legacy",
-                                                       "engine_args": WALK_ARGS + ["--debug-subsurface-walk-lights", "off"], "accumulate": 8, "pending": "negative control",
+                                                       "engine_args": WALK_ARGS + ["--debug-subsurface-walk-lights", "off"], "accumulate": 8, "must_fail": "negative control",
                                                        "controls": [], "terms": "negative control and noise twin: the walk adds nothing"},
     "subsurface-volumetric-point@rt-walk-restir": {"kind": "subsurface-point", "reference": "subsurface", "reflections": "off", "rt": True, "lighting": "restir",
                                                    "visibility": "rays", "denoise": "off", "engine_args": WALK_ARGS, "accumulate": WALK_FRAMES,
                                                    "noise_twin": "subsurface-volumetric-point@rt-walk-restir-lights-off", "controls": ["subsurface-off"],
                                                    "terms": "the same point light through ReSTIR DI (--lighting restir --rt on, unfiltered): DI leaves the diffuse of the weight share to the walk"},
     "subsurface-volumetric-point@rt-walk-restir-lights-off": {"kind": "subsurface-point", "reference": "subsurface", "reflections": "off", "rt": True, "lighting": "restir",
-                                                              "visibility": "rays", "denoise": "off", "pending": "negative control", "controls": [],
+                                                              "visibility": "rays", "denoise": "off", "must_fail": "negative control", "controls": [],
                                                               "engine_args": WALK_ARGS + ["--debug-subsurface-walk-lights", "off"], "accumulate": 8,
                                                               "terms": "negative control and noise twin (ReSTIR): the walk adds nothing"},
     "subsurface-volumetric-point@rt-walk-restir-double": {"kind": "subsurface-point", "reference": "subsurface", "reflections": "off", "rt": True, "lighting": "restir",
-                                                          "visibility": "rays", "denoise": "off", "pending": "negative control", "controls": [],
+                                                          "visibility": "rays", "denoise": "off", "must_fail": "negative control", "controls": [],
                                                           "noise_twin": "subsurface-volumetric-point@rt-walk-restir-lights-off",
                                                           "engine_args": WALK_ARGS + ["--debug-subsurface-di-diffuse", "keep"], "accumulate": WALK_FRAMES,
                                                           "terms": "negative control: DI keeps its full diffuse ON TOP of the walk (double counted): must FAIL"},
@@ -1021,11 +979,11 @@ SCENARIOS = {
                                                       "noise_twin": "subsurface-volumetric-point@rt-walk-clustered-lights-off", "controls": ["subsurface-off"],
                                                       "terms": "the same point light through clustered DI (--lighting clustered --rt on, unfiltered)"},
     "subsurface-volumetric-point@rt-walk-clustered-lights-off": {"kind": "subsurface-point", "reference": "subsurface", "reflections": "off", "rt": True,
-                                                                 "lighting": "clustered", "visibility": "rays", "denoise": "off", "pending": "negative control",
+                                                                 "lighting": "clustered", "visibility": "rays", "denoise": "off", "must_fail": "negative control",
                                                                  "controls": [], "engine_args": WALK_ARGS + ["--debug-subsurface-walk-lights", "off"], "accumulate": 8,
                                                                  "terms": "negative control and noise twin (clustered): the walk adds nothing"},
     "subsurface-volumetric-point@rt-walk-clustered-double": {"kind": "subsurface-point", "reference": "subsurface", "reflections": "off", "rt": True,
-                                                             "lighting": "clustered", "visibility": "rays", "denoise": "off", "pending": "negative control", "controls": [],
+                                                             "lighting": "clustered", "visibility": "rays", "denoise": "off", "must_fail": "negative control", "controls": [],
                                                              "noise_twin": "subsurface-volumetric-point@rt-walk-clustered-lights-off",
                                                              "engine_args": WALK_ARGS + ["--debug-subsurface-di-diffuse", "keep"], "accumulate": WALK_FRAMES,
                                                              "terms": "negative control: clustered DI keeps its diffuse on top of the walk (double counted): must FAIL"},
@@ -1065,10 +1023,10 @@ def _texture_keys():
     keys = {}
     for name, (controls, what) in lobes.items():
         keys[f"texture-{name}-sun"] = {
-            "kind": "direct", "always_green": True, "controls": controls, "reference_args": ["--textures"],
+            "kind": "direct", "controls": controls, "reference_args": ["--textures"],
             "terms": f"sun disk only (environment 0, no shadows, no GI) on 2 x 3 spheres with {what}"}
         keys[f"texture-{name}-env-resolve"] = {
-            "kind": "declared", "always_green": True, "reflections": "off",
+            "kind": "declared", "reflections": "off",
             # a constant environment has no angular signature of the anisotropy direction: the direction controls live on the sun key
             "controls": ["declared-" + c for c in controls if not (name == "aniso" and "direction" in c)],
             "reference_args": ["--textures", "--no-exact-environment"],
@@ -1099,7 +1057,6 @@ TERRAIN_MATERIALS_ENV = "TERRAIN_MATERIALS_DIR"
 
 def terrain_materials_dir():
     """The unpacked CC0 terrain sets (tools/fetch_terrain_materials.py) or None: the `cc0` keys are skipped without them."""
-    import os
     candidate = os.environ.get(TERRAIN_MATERIALS_ENV)
     path = pathlib.Path(candidate) if candidate else REPO / "build" / "terrain-materials"
     return path if (path / "Grass004").is_dir() else None
@@ -1117,14 +1074,14 @@ def _layer_keys():
         for j in range(4):
             other = (j + 1) % 4
             keys[f"layers-endpoint-{j}{suffix}"] = {
-                "kind": "layer-equal", "always_green": True, "snapshot": False, **extra, "scene": f"terrain/weights={weights[j]}/coat=off",
+                "kind": "layer-equal", "snapshot": False, **extra, "scene": f"terrain/weights={weights[j]}/coat=off",
                 "pair": f"layers-single-{j}{suffix}", "controls": [f"layers-single-{other}{suffix}"], "needs": [f"layers-single-{other}{suffix}"],
                 "terms": f"the terrain stack with the constant mask e_{j} (weight 1 on layer {j}, 0 on the others, height contrast on) must equal the single "
                          f"material of layer {j} bit for bit; the control compares it with the single material of layer {other}"}
     keys["layers-two-layers"] = {"kind": "layer-equal", "capture_only": True, "controls": [], "snapshot": False, "scene": "terrain/weights=1,1,0,0/layers=2/coat=off",
                                  "terms": "the terrain stack of only two layers, constant mask (1, 1)"}
     keys["layers-weight-zero"] = {
-        "kind": "layer-equal", "always_green": True, "snapshot": False, "scene": "terrain/weights=1,1,0,0/coat=off", "pair": "layers-two-layers",
+        "kind": "layer-equal", "snapshot": False, "scene": "terrain/weights=1,1,0,0/coat=off", "pair": "layers-two-layers",
         "controls": ["layers-endpoint-0"], "needs": ["layers-endpoint-0"],
         "terms": "four layers with weight 0 on layers 2 and 3 must equal the stack without them (weight 0 leaves the others unchanged); the control "
                  "is the weight vector (1, 0, 0, 0), which differs"}
@@ -1140,7 +1097,7 @@ def _layer_keys():
                                  "terms": "the full terrain patch with NO coat on the stack in a scene whose feature union has the clearcoat bit (an unused library material "
                                           "carries a coat): the exact twin of coat weight 0 (the same pipeline, the same code path of a pixel without a coat)"}
     keys["layers-coat-zero"] = {
-        "kind": "layer-equal", "always_green": True, "snapshot": False, "scene": "terrain/coat=zero", "pair": "layers-coat-union",
+        "kind": "layer-equal", "snapshot": False, "scene": "terrain/coat=zero", "pair": "layers-coat-union",
         "info_pair": "layers-coat-spec", "controls": ["layers-patch", "layers-coat-wrong-f0"], "needs": ["layers-patch", "layers-coat-spec", "layers-coat-wrong-f0"],
         "terms": "the clearcoat finish present with coat weight 0 everywhere must leave the layered base untouched (a feature layer changes the coat "
                  "weight only): EXACTLY (0 pixels) equal to the same stack without a coat in a scene of the same feature union (a coat that resolves to weight 0 "
@@ -1153,13 +1110,13 @@ def _layer_keys():
     keys["layers-ramp-reverse"] = {"kind": "layer-ramp", "capture_only": True, "controls": [], "snapshot": False, "scene": "terrain/ramp=reverse", "reflections": "off",
                                    "terms": "the reversed ramp (the negative control of the monotonic gate)"}
     keys["layers-ramp"] = {
-        "kind": "layer-ramp", "always_green": True, "snapshot": True, "scene": "terrain/ramp=on", "endpoints": ["layers-ramp-single-0", "layers-ramp-single-1"],
+        "kind": "layer-ramp", "snapshot": True, "scene": "terrain/ramp=on", "endpoints": ["layers-ramp-single-0", "layers-ramp-single-1"],
         "controls": ["layers-ramp-reverse"], "needs": ["layers-ramp-single-0", "layers-ramp-single-1", "layers-ramp-reverse"],
         "reflections": "off",
         "terms": "a flat quad, two plain layers (albedo 0.05 and 0.9), the weight of the second rising linearly with u under one sun: the blend factor "
                  "against the two single-material twins must rise monotonically along u and follow the mask; the reversed ramp must fail"}
     keys["layers-furnace"] = {
-        "kind": "layer-furnace", "always_green": True, "snapshot": True, "scene": "terrain/furnace=on", "reflections": "off",
+        "kind": "layer-furnace", "snapshot": True, "scene": "terrain/furnace=on", "reflections": "off",
         "controls": ["additive-blend"],
         "terms": "a flat quad at a grazing view under a constant environment of radiance 1, four albedo-1 layers (metallic 0/1/0/1, roughness .1/.4/.7/1) "
                  "blended by a bilinear mask: the blended single BSDF must not exceed 1 + 0.5 %; the additive sum of the layers' BSDFs is the control"}
@@ -1190,13 +1147,12 @@ def _layer_block_keys():
         keys[f"layers-blk-{b}-s1x"] = {"kind": "layer-equal", "capture_only": True, "controls": [], **base, "scene": f"terrain/block={b}/single=1/blockless=on",
                                        "terms": f"layer 1 alone WITHOUT the {b} block (the old behaviour: the block ignored)"}
         keys[f"layers-blk-{b}-e1"] = {
-            "kind": "layer-equal", "always_green": True, **base, "scene": f"terrain/block={b}/weights=0,1,0,0", "pair": f"layers-blk-{b}-s1",
-            # ticket 23: `all` was "pending" (2 ULP, 39,045 px) until the exact resolve module; both arms now resolve exactly: asserted to pass (final battery 2026-11-16).
+            "kind": "layer-equal", **base, "scene": f"terrain/block={b}/weights=0,1,0,0", "pair": f"layers-blk-{b}-s1",
             "controls": [f"layers-blk-{b}-s1x", f"layers-blk-{b}-s0"], "needs": [f"layers-blk-{b}-s1x", f"layers-blk-{b}-s0"],
             "terms": f"the stack with the constant mask (0, 1) must render layer 1 with its {b} block exactly like the single material (0 pixels); the "
                      f"controls are the same layer without the block (blocks ignored) and the plain layer 0"}
         keys[f"layers-blk-{b}-e0"] = {
-            "kind": "layer-equal", "always_green": True, **base, "scene": f"terrain/block={b}/weights=1,0,0,0", "pair": f"layers-blk-{b}-s0",
+            "kind": "layer-equal", **base, "scene": f"terrain/block={b}/weights=1,0,0,0", "pair": f"layers-blk-{b}-s0",
             "controls": [f"layers-blk-{b}-s1"], "needs": [f"layers-blk-{b}-s1"],
             "terms": f"the stack with the constant mask (1, 0), the {b} layer at weight 0, must equal the plain single layer 0 (weight 0 has no effect); the "
                      f"control is the layer carrying the block"}
@@ -1207,7 +1163,7 @@ def _layer_block_keys():
         keys[f"layers-blk-{b}-ramp-rev"] = {"kind": "layer-ramp", "capture_only": True, "controls": [], **base, "scene": f"terrain/block={b}/ramp=reverse",
                                             "terms": f"the reversed {b} ramp (negative control of the monotonic gate)"}
         keys[f"layers-blk-{b}-ramp"] = {
-            "kind": "layer-ramp", "always_green": True, "snapshot": True, "reflections": "off", "scene": f"terrain/block={b}/ramp=on",
+            "kind": "layer-ramp", "snapshot": True, "reflections": "off", "scene": f"terrain/block={b}/ramp=on",
             "endpoints": [f"layers-blk-{b}-ramp-s0", f"layers-blk-{b}-ramp-s1"], "controls": [f"layers-blk-{b}-ramp-rev"],
             "needs": [f"layers-blk-{b}-ramp-s0", f"layers-blk-{b}-ramp-s1", f"layers-blk-{b}-ramp-rev"], "affine": b in LAYER_BLOCKS_AFFINE, "pooled": True,
             "terms": f"two layers of one dielectric, the {b} block on layer 1, its weight rising linearly with u: the blend factor against the two single "
@@ -1238,12 +1194,12 @@ def _layer_hit_keys():
         keys[f"layers-hit-{mode}-own"] = {"kind": "layer-equal", "capture_only": True, "controls": [], **base, "scene": "terrain/hit=on/owner=on",
                                           "terms": f"the stack's own record alone (the pre-blend secondary-hit appearance), {mode} hits"}
         keys[f"layers-hit-{mode}-e1"] = {
-            "kind": "layer-equal", "always_green": True, **base, "scene": "terrain/hit=on/weights=0,1,0,0", "pair": f"layers-hit-{mode}-s1",
+            "kind": "layer-equal", **base, "scene": "terrain/hit=on/weights=0,1,0,0", "pair": f"layers-hit-{mode}-s1",
             "controls": [f"layers-hit-{mode}-own", f"layers-hit-{mode}-s0"], "needs": [f"layers-hit-{mode}-own", f"layers-hit-{mode}-s0"],
             "terms": f"the stack with the constant mask (0, 1) seen at secondary hits ({mode}) must equal the single material of layer 1 exactly (0 pixels); "
                      f"the controls are the stack's own record alone (the old behaviour) and layer 0"}
         keys[f"layers-hit-{mode}-e0"] = {
-            "kind": "layer-equal", "always_green": True, **base, "scene": "terrain/hit=on/weights=1,0,0,0", "pair": f"layers-hit-{mode}-s0",
+            "kind": "layer-equal", **base, "scene": "terrain/hit=on/weights=1,0,0,0", "pair": f"layers-hit-{mode}-s0",
             "controls": [f"layers-hit-{mode}-s1"], "needs": [f"layers-hit-{mode}-s1"],
             "terms": f"the stack with the constant mask (1, 0) seen at secondary hits ({mode}) must equal the single material of layer 0; the control is layer 1"}
     return keys
@@ -1291,7 +1247,7 @@ def _product_keys():
                  "subsurface-volumetric-point@rt-walk-restir", "subsurface-volumetric-point@rt-walk-clustered",
                  "subsurface-volumetric-env@rt-walk-composite", "subsurface-volumetric-hemi@rt-walk"):
         spec = dict(SCENARIOS[name])
-        for key in ("accumulate", "noise_twin", "pending", "reference_args_walk"):
+        for key in ("accumulate", "noise_twin", "must_fail", "reference_args_walk"):
             spec.pop(key, None)
         spec["engine_args"] = ["--subsurface-mode", "rt-walk"]
         spec["terms"] = "PRODUCT output (defaults: 16 walks, accumulation on, one capture at the last frame, no pooling) of: " + spec["terms"]
@@ -1302,8 +1258,6 @@ def _product_keys():
 
 
 SCENARIOS.update(_product_keys())
-# Red-state expectations (before ticket 03): direct metallic rows 0 and 1 pass, intermediate rows fail.
-GPU_PROCESS = re.compile(r"^(phosphor|soc_bench|f\d+_spike)$")
 
 # F15 closure (--specular-ms): runner keys on the scenes of the base families (`scene`), merged here like the layer keys: they are not bench
 # scenarios of their own (tests/test_material_validation.cpp lists the literal block above against the bench).
@@ -1311,10 +1265,10 @@ MS_SCENARIOS = {
     # --specular-ms on (default off = the base model of the keys above): the Kulla-Conty multiple-scattering lobe of the GGX
     # specular lobes.  The scenes are the base ones (roughness 0.1..1 x metallic 0..1, albedo 1 furnace); the reference models the lobe
     # twice (tools/f15_ms.py: literal = own quadrature, declared = engine tables); controls: ms-ignored (today's base model) and ms-double.
-    "ms-grid-sun": {"kind": "direct", "always_green": True, "scene": "base-grid-sun", "specular_ms": True,
+    "ms-grid-sun": {"kind": "direct", "scene": "base-grid-sun", "specular_ms": True,
                     "controls": ["ms-ignored", "ms-double"],
                     "terms": "sun disk only (environment 0, no shadows, no GI), --specular-ms on, roughness x metallic grid"},
-    "ms-grid-env-resolve": {"kind": "declared", "always_green": True, "scene": "base-grid-env-resolve", "specular_ms": True,
+    "ms-grid-env-resolve": {"kind": "declared", "scene": "base-grid-env-resolve", "specular_ms": True,
                             "reflections": "off",
                             "controls": ["declared-ms-ignored", "declared-ms-double"],
                             "terms": "constant environment only (radiance 0.5, no sun), deterministic resolve terms, --specular-ms on"},
@@ -1322,26 +1276,26 @@ MS_SCENARIOS = {
     # constant radiance 0.2 with the declared environment 0.5: the multiple-scattering term must carry the probe radiance like the specular term.  The probe
     # reference (--sky-override) keeps the declared environment for the diffuse term only on a black base, so the gate takes the metal spheres (metallic 1:
     # no diffuse) of the base grid (`min_metallic`).  Without the fix the MS term is lit by 0.5: 2.7 % (roughness 0.35) to 44 % (roughness 1) mean error.
-    "ms-probe-env": {"kind": "declared", "always_green": True, "scene": "base-grid-env-resolve", "specular_ms": True, "reflections": "probes",
+    "ms-probe-env": {"kind": "declared", "scene": "base-grid-env-resolve", "specular_ms": True, "reflections": "probes",
                      "lighting": "clustered", "denoise": "off", "probe_constant": 0.2, "reference_args": ["--sky-override", "0.2"], "min_metallic": 1.0,
                      "controls": ["declared-ms-ignored", "declared-ms-double"],
                      "terms": "cooked constant probe (radiance 0.2) with the declared environment 0.5, metal spheres of the base grid (no diffuse), probe path "
                               "(--reflections probes), --specular-ms on, featureless scene (non-lobe kernels)"},
-    "ms-grid-env": {"kind": "environment", "always_green": True, "scene": "base-grid-env", "specular_ms": True,
+    "ms-grid-env": {"kind": "environment", "scene": "base-grid-env", "specular_ms": True,
                     "controls": ["ms-ignored", "ms-double"],
                     "terms": "constant environment only (radiance 0.5, no sun), SSR specular transport (composite), --specular-ms on"},
-    "ms-furnace@resolve": {"kind": "furnace-ms", "always_green": True, "scene": "furnace-resolve", "specular_ms": True,
+    "ms-furnace@resolve": {"kind": "furnace-ms", "scene": "furnace-resolve", "specular_ms": True,
                            "reflections": "off", "controls": ["ms-ignored"],
                            "terms": "constant environment radiance 1, albedo 1, no sun, deterministic resolve terms, --specular-ms on: "
                                     "pure-metal spheres return 1.0, nothing above 1.005"},
-    "ms-specular-point": {"kind": "direct", "always_green": True, "scene": "specular-grid-point", "specular_ms": True,
+    "ms-specular-point": {"kind": "direct", "scene": "specular-grid-point", "specular_ms": True,
                           "lighting": "legacy", "visibility": "none", "controls": ["ms-ignored", "ms-double"],
                           "terms": "one point light only (no sun, environment 0, no GI), resolve local lights (--lighting legacy), --specular-ms on"},
-    "ms-specular-point@restir": {"kind": "direct", "always_green": True, "scene": "specular-grid-point", "specular_ms": True,
+    "ms-specular-point@restir": {"kind": "direct", "scene": "specular-grid-point", "specular_ms": True,
                                  "lighting": "restir", "visibility": "rays", "denoise": "off",
                                  "terminator_band": 2, "controls": ["ms-ignored", "ms-double"],
                                  "terms": "one point light only, ReSTIR DI with RT visibility, unfiltered, --specular-ms on"},
-    "ms-specular-point@clustered": {"kind": "direct", "always_green": True, "scene": "specular-grid-point", "specular_ms": True,
+    "ms-specular-point@clustered": {"kind": "direct", "scene": "specular-grid-point", "specular_ms": True,
                                     "lighting": "clustered", "visibility": "rays", "denoise": "off",
                                     "terminator_band": 2, "controls": ["ms-ignored", "ms-double"],
                                     "terms": "one point light only, clustered DI with RT visibility, unfiltered, --specular-ms on"},
@@ -1349,33 +1303,7 @@ MS_SCENARIOS = {
 SCENARIOS.update(MS_SCENARIOS)
 
 
-# --- guard and manifest -------------------------------------------------------
-
-@contextmanager
-def gpu_lock(path):
-    import fcntl
-    with pathlib.Path(path).open("a+") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise GpuBusy("another cooperating Phosphor GPU verification owns the lock")
-        try:
-            yield
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
-
-
-def running_gpu_processes(ps_output=None):
-    """Names of other GPU jobs (`phosphor`, `soc_bench`, `f<N>_spike`) from `ps -axo pid=,comm=`."""
-    if ps_output is None:
-        ps_output = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True).stdout
-    found = []
-    for line in ps_output.splitlines():
-        parts = line.strip().split(None, 1)
-        if len(parts) == 2 and parts[0] != str(os.getpid()) and GPU_PROCESS.match(pathlib.Path(parts[1]).name):
-            found.append(f"{parts[0]}:{pathlib.Path(parts[1]).name}")
-    return found
-
+# --- manifest -----------------------------------------------------------------
 
 def command_text(command):
     try:
@@ -1409,7 +1337,7 @@ def build_manifest(binary, metallib, scenarios, seed, engine_args=()):
     tools = {name: sha256_file(REPO / "tools" / name) for name in
              ("f15_check.py", "f15_reference.py", "f15_transmission_reference.py", "f15_shadow_reference.py", "f15_subsurface_reference.py",
               "f15_common.py", "f15_layers.py",
-              "f12_reference.py",
+              "f12_reference.py", "pfm.py",
               "run_checked.py")}
     manifest = {"schema": 1, "created_utc": datetime.now(timezone.utc).isoformat(),
             "commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain")),
@@ -1525,10 +1453,9 @@ def reference_command(name, folder):
 
 # --- statistics (pure numpy) --------------------------------------------------
 
-def relative_error(np, candidate, reference, roi, floor_reference=None):
-    """Per-pixel relative error over the ROI (max over RGB), with the absolute floor of decision 11 (taken from `floor_reference`
-    when given: the shadow keys derive it from the ground truth for every candidate and control)."""
-    floor = THRESHOLDS["floor_fraction"] * float((reference if floor_reference is None else floor_reference)[roi].mean())
+def relative_error(np, candidate, reference, roi):
+    """Per-pixel relative error over the ROI (max over RGB), with the absolute floor of decision 11."""
+    floor = THRESHOLDS["floor_fraction"] * float(reference[roi].mean())
     # A reference that is exactly 0 over the whole ROI (a control image of a surface nothing reaches, e.g. a back-lit carrier
     # without transmission) has floor 0: 0 / 0 is the error 0 of two equal black pixels, a non-zero candidate is infinitely wrong.
     denominator = np.maximum(np.maximum(reference[roi], floor), np.finfo(reference.dtype).tiny)
@@ -1674,15 +1601,14 @@ def evaluate_furnace_transport(np, candidate, reference, masks, spheres):
     return result
 
 
-def evaluate_transmission(np, candidate, reference, masks, objects, gate_name="transmission", kind="transmission", floor_reference=None,
-                          gated=True):
+def evaluate_transmission(np, candidate, reference, masks, objects, gate_name="transmission", kind="transmission", gated=True):
     """Decision 11 transmission bound, per glass object on the glass mask: mean and p95 of the relative luminance error
     (absolute floor 0.05 * mean over the whole ROI of the reference).  `objects` are the reference report's glass objects.
-    The transmissive-shadow keys (tickets 14/15) use the same bound per caster shadow region (`gate_name`, `floor_reference` =
-    the ground truth); `gated` False measures and passes (the curved-glass report)."""
+    The transmissive-shadow keys (tickets 14/15) use the same bound per caster shadow region (`gate_name`);
+    `gated` False measures and passes (the curved-glass report)."""
     gate = THRESHOLDS[gate_name]
     roi = masks["roi"]
-    error, floor = relative_error(np, candidate, reference, roi, floor_reference)
+    error, floor = relative_error(np, candidate, reference, roi)
     instance = masks["sphere"][roi]
     table = []
     for o in objects:
@@ -1700,21 +1626,20 @@ def evaluate_transmission(np, candidate, reference, masks, objects, gate_name="t
     return {"kind": kind, "floor": floor, "pooled_not_gated": pooled, "objects": table,
             "pass": all(t["pass"] for t in table) if gated else True, "gated": gated,
             "worst_mean": max(t.get("mean", 0.0) for t in table), "worst_p95": max(t.get("p95", 0.0) for t in table)}
-def ratio_statistics(np, candidate, reference, masks, objects, floor_from=None):
+def ratio_statistics(np, candidate, reference, masks, objects):
     """Orchestrator decision (ticket 15): per caster region the TRANSMITTANCE RATIO T = mean luminance in the region / mean luminance of the
-    declared lit reference region of the same image, compared with the reference's: relative error of T (floor 0.05 * mean T of `floor_from`,
-    the ground truth, by default the reference) and the p95 of the per-pixel error of luminance / lit mean (same floor rule).  Also the lit-floor
+    declared lit reference region of the same image, compared with the reference's: relative error of T (floor 0.05 * mean T of
+    the reference) and the p95 of the per-pixel error of luminance / lit mean (same floor rule).  Also the lit-floor
     level of the candidate against the reference (diagnostic, never gated)."""
     gate = THRESHOLDS["transmissive_shadow"]
     lit, roi = masks["lit"], masks["roi"]
-    truth = reference if floor_from is None else floor_from
-    ya, yb, yt = luminance(np, candidate), luminance(np, reference), luminance(np, truth)
-    lit_a, lit_b, lit_t = float(ya[lit].mean()), float(yb[lit].mean()), float(yt[lit].mean())
+    ya, yb = luminance(np, candidate), luminance(np, reference)
+    lit_a, lit_b = float(ya[lit].mean()), float(yb[lit].mean())
     tiny = np.finfo(float).tiny
     regions = {o["instance"]: roi & (masks["sphere"] == o["instance"]) for o in objects}
-    present = [float(yt[r].mean()) / lit_t for r in regions.values() if r.any()]
+    present = [float(yb[r].mean()) / lit_b for r in regions.values() if r.any()]
     floor_t = THRESHOLDS["floor_fraction"] * (sum(present) / len(present) if present else 0.0)
-    floor_pixel = THRESHOLDS["floor_fraction"] * float((yt[roi] / lit_t).mean())
+    floor_pixel = THRESHOLDS["floor_fraction"] * float((yb[roi] / lit_b).mean())
     table = []
     for o in objects:
         pick = regions[o["instance"]]
@@ -1735,8 +1660,8 @@ def ratio_statistics(np, candidate, reference, masks, objects, floor_from=None):
     return table, diagnostic
 
 
-def evaluate_shadow_ratio(np, candidate, reference, masks, objects, floor_from=None):
-    table, diagnostic = ratio_statistics(np, candidate, reference, masks, objects, floor_from)
+def evaluate_shadow_ratio(np, candidate, reference, masks, objects):
+    table, diagnostic = ratio_statistics(np, candidate, reference, masks, objects)
     return {"kind": "transmissive-shadow-ratio", "floor": 0.0, "pooled_not_gated": {}, "objects": table, "pass": all(t["pass"] for t in table),
             "gated": True, "worst_mean": max(t.get("mean", 0.0) for t in table), "worst_p95": max(t.get("p95", 0.0) for t in table),
             "lit_floor_diagnostic": diagnostic}
@@ -1751,7 +1676,7 @@ def evaluate_shadow_curved(np, candidate, reference, masks, objects):
     lit = masks["lit"]
     ya = luminance(np, candidate)
     lit_a = float(ya[lit].mean())
-    numbers = evaluate_transmission(np, candidate, reference, masks, objects, "transmissive_shadow", "transmissive-shadow-curved", reference, gated=False)
+    numbers = evaluate_transmission(np, candidate, reference, masks, objects, "transmissive_shadow", "transmissive-shadow-curved", gated=False)
     table = []
     for o, n in zip(objects, numbers["objects"]):
         pick = masks["roi"] & (masks["sphere"] == o["instance"])
@@ -1865,21 +1790,6 @@ def evaluate_radius_monotonic(np, candidate, reference, masks, spheres):
             "reference_monotonic": reference_monotonic, "statistic": THRESHOLDS["radius_sweep"]["statistic"]}
 
 
-def evaluate_radius_statistic_match(np, candidate, reference, masks, spheres):
-    """The twin of the sweep gate (`pending_matches`): the candidate's terminator bleed equals the control's within the tolerance on every
-    piece, i.e. the engine image is the image of the model the control describes (subsurface off: no light across the terminator)."""
-    tolerance = THRESHOLDS["radius_sweep"]["tolerance"]
-    pieces = []
-    for s in spheres:
-        if s.get("series") is None:
-            continue
-        c, r = terminator_bleed(np, candidate, masks, s["instance"]), terminator_bleed(np, reference, masks, s["instance"])
-        pieces.append({"instance": s["instance"], "candidate": c, "reference": r,
-                       "pass": c is not None and r is not None and abs(c - r) <= tolerance})
-    return {"kind": "radius-statistic-match", "tolerance": tolerance, "pieces": pieces,
-            "pass": bool(pieces) and all(piece["pass"] for piece in pieces)}
-
-
 def evaluate_equal(np, candidate, reference, masks, spheres):
     """Ticket 17 sub-pixel: per piece the maximum relative luminance error of the candidate against the engine capture of the pair scene
     (no block) over the ROI stays at floating-point noise, and the candidate is not an empty image."""
@@ -1908,7 +1818,7 @@ def evaluate(np, kind, candidate, reference, masks, spheres, band=1, gate_max_ro
     if kind == "transmissive-shadow-curved":
         return evaluate_shadow_curved(np, candidate, reference, masks, spheres)
     if kind in SHADOW_KINDS:
-        return evaluate_transmission(np, candidate, reference, masks, spheres, "transmissive_shadow", kind, reference)
+        return evaluate_transmission(np, candidate, reference, masks, spheres, "transmissive_shadow", kind)
     if kind == "subsurface":
         return evaluate_subsurface(np, candidate, reference, masks, spheres, max_roughness=gate_max_roughness)
     if kind == "subsurface-report":
@@ -1921,8 +1831,6 @@ def evaluate(np, kind, candidate, reference, masks, spheres, band=1, gate_max_ro
         return evaluate_subsurface(np, candidate, reference, masks, spheres, gate_key="subsurface_backlit", every_piece=True)
     if kind == "radius-monotonic":
         return evaluate_radius_monotonic(np, candidate, reference, masks, spheres)
-    if kind == "radius-statistic-match":
-        return evaluate_radius_statistic_match(np, candidate, reference, masks, spheres)
     if kind == "equal":
         return evaluate_equal(np, candidate, reference, masks, spheres)
     if kind == "direct":
@@ -1938,25 +1846,11 @@ def evaluate(np, kind, candidate, reference, masks, spheres, band=1, gate_max_ro
     return evaluate_environment(np, candidate, reference, masks, spheres)
 
 
-def expectation(kind, mode, result, always_green=False, pending=None):
-    """Red-state assertions of ticket 02; None when a fixture is measured but not predicted.  A `pending`
-    scenario (its engine side lands with that ticket) is asserted to FAIL in every mode."""
-    if pending:
-        return {"asserted": True, "expected_pass": False, "met": not result["pass"], "pending": pending}
-    if mode == "green" or always_green:
-        return {"asserted": True, "expected_pass": True, "met": result["pass"]}
-    if kind == "declared":
-        return {"asserted": False, "met": True, "note": "declared-model gate: measured, asserted in green mode only"}
-    if kind in ("furnace", "furnace-ms", "furnace-transport"):
-        return {"asserted": True, "expected_pass": False, "met": not result["pass"]}
-    if kind == "direct":
-        rows = {}
-        for key, row in result["rows"].items():
-            value = float(key)
-            want = value in (0.0, 1.0)
-            rows[key] = {"expected_pass": want, "observed_pass": row["pass"], "met": row["pass"] == want}
-        return {"asserted": True, "rows": rows, "met": all(r["met"] for r in rows.values())}
-    return {"asserted": False, "met": True, "note": "measured, not predicted before ticket 03"}
+def judged(entry, spec, gates_pass, discriminating):
+    """`entry` with its verdict: every gate passes, or for a `must_fail` key at least one fails."""
+    must_fail = spec.get("must_fail")
+    return {**entry, "gates_pass": gates_pass, "must_fail": must_fail, "discriminating": discriminating,
+            "expectation_met": gates_pass != bool(must_fail)}
 
 
 def control_verdicts(np, kind, reference, controls, masks, spheres, required, band=1, gate_max_roughness=None):
@@ -2014,13 +1908,6 @@ def cached_reference_usable(reference_dir, snapshot_dir, literal_controls, decla
         return False
 
 
-def judge(np, kind, candidate, reference, masks, spheres, controls, mode):
-    """One gate with its negative controls: result, verdicts, expectation."""
-    result = evaluate(np, kind, candidate, reference, masks, spheres)
-    verdicts = control_verdicts(np, kind, reference, controls, masks, spheres, list(controls))
-    return result, verdicts, expectation(kind, mode, result)
-
-
 def cached_transmission_reference_usable(reference_dir, snapshot_dir, controls, spp, tool="f15_transmission_reference.py",
                                          sample_key="spp", margin=None, base_tool=None):
     """A cached transmission (or transmissive-shadow) reference is reused only when it was rendered from THIS snapshot by THIS tool
@@ -2052,9 +1939,9 @@ def cached_transmission_reference_usable(reference_dir, snapshot_dir, controls, 
         return False
 
 
-def evaluate_transmission_scenario(np, name, folder, mode):
-    """One `transmission-*` key: the engine image against the Mitsuba (or declared) reference on the glass mask, the
-    pending_matches twin and every negative control (all rendered by tools/f15_transmission_reference.py)."""
+def evaluate_transmission_scenario(np, name, folder):
+    """One `transmission-*` key: the engine image and every negative control against the Mitsuba (or declared) reference on the
+    glass mask (all rendered by tools/f15_transmission_reference.py)."""
     from f12_reference import read_pfm
     import f15_transmission_reference as tref
 
@@ -2082,30 +1969,19 @@ def evaluate_transmission_scenario(np, name, folder, mode):
     images = {c: read_pfm(reference_dir / report["controls"][c]["file"]) for c in controls}
     result = evaluate_transmission(np, candidate, reference, masks, objects)
     verdicts = control_verdicts(np, spec["kind"], reference, images, masks, objects, controls)
-    expected = expectation(spec["kind"], mode, result, spec.get("always_green", False), spec.get("pending"))
-    twins = []
-    if spec.get("pending_matches") in images:
-        twin = evaluate_transmission(np, candidate, images[spec["pending_matches"]], masks, objects)
-        expected = {**expected, "matches_control": spec["pending_matches"], "control_gate": summarize(twin),
-                    "met": expected["met"] and twin["pass"]}
-        twins.append(twin["pass"])
     entry = {"scenario": name, "kind": spec["kind"], "terms": spec["terms"], "reference_terms": report["terms"],
              "reference_maximum_radiance": report["maximum_radiance"], "quadrature_mask_pixels": 0,
              "roi_pixels": report["roi_pixels"], "snapshot_sha256": report["snapshot_sha256"], "result": result,
-             "expectation": expected, "controls": verdicts, "pending": spec.get("pending"),
+             "controls": verdicts,
              "reference_settings": {k: report.get(k) for k in ("spp", "max_depth", "erosion_pixels", "engine_crossings", "kind")},
              "reference_noise": None if declared else report["reference"].get("noise"),
              "control_noise": {} if declared else {c: report["controls"][c].get("noise") for c in controls}}
-    entry["discriminating"] = all(v["fails_gate"] for v in verdicts.values())
-    entry["gates_pass"] = result["pass"]
-    entry["pending_matches_met"] = all(twins)
-    entry["expectation_met"] = expected["met"]
-    return entry
+    return judged(entry, spec, result["pass"], all(v["fails_gate"] for v in verdicts.values()))
 
 
-def evaluate_shadow_scenario(np, name, folder, mode):
-    """One `transmissive-shadow-*` key: the engine image against the Mitsuba ground truth on the caster shadow regions, the
-    pending_matches twin, every negative control, and the declared straight-line model (which must pass the gate: feasibility)."""
+def evaluate_shadow_scenario(np, name, folder):
+    """One `transmissive-shadow-*` key: the engine image against the Mitsuba ground truth on the caster shadow regions, every
+    negative control, and the declared straight-line model (which must pass the gate: feasibility)."""
     from f12_reference import read_pfm
     import f15_shadow_reference as sref
 
@@ -2130,40 +2006,23 @@ def evaluate_shadow_scenario(np, name, folder, mode):
     masks = dict(np.load(reference_dir / "masks.npz"))
     objects = report["objects"]
     kind = spec["kind"]
-    gated = True
     images = {c: read_pfm(reference_dir / report["controls"][c]["file"]) for c in controls}
     result = evaluate(np, kind, candidate, reference, masks, objects)
     verdicts = control_verdicts(np, kind, reference, images, masks, objects, controls)
     model = evaluate(np, kind, read_pfm(reference_dir / report["model"]["file"]), reference, masks, objects)
-    expected = expectation(kind, mode, result, spec.get("always_green", False), spec.get("pending"))
-    twins = []
-    if spec.get("pending_matches") in images:
-        # the twin's absolute floor is the ground truth's, not the control image's (an all-black control has floor 0)
-        if kind == "transmissive-shadow-ratio":  # the floors are the truth's (an all-black twin has T = 0 and no floor of its own)
-            twin = evaluate_shadow_ratio(np, candidate, images[spec["pending_matches"]], masks, objects, floor_from=reference)
-        else:
-            twin = evaluate_transmission(np, candidate, images[spec["pending_matches"]], masks, objects, "transmissive_shadow", kind, reference,
-                                         gated=True)
-        expected = {**expected, "matches_control": spec["pending_matches"], "control_gate": summarize(twin),
-                    "met": expected["met"] and twin["pass"]}
-        twins.append(twin["pass"])
     entry = {"scenario": name, "kind": kind, "terms": spec["terms"], "reference_terms": report["terms"],
              "reference_maximum_radiance": report["maximum_radiance"], "quadrature_mask_pixels": 0,
              "roi_pixels": report["roi_pixels"], "snapshot_sha256": report["snapshot_sha256"], "result": result,
-             "expectation": expected, "controls": verdicts, "pending": spec.get("pending"), "gated": gated,
+             "controls": verdicts,
              "model_gate": summarize(model), "model_feasible": bool(model["pass"]), "envelope_m": margin,
              "reference_settings": {k: report.get(k) for k in ("samples", "max_bounces", "margin_m", "cone_factor", "point_light_radius",
                                                                "kind", "light")},
              "reference_noise": report["reference"].get("noise"), "model_vs_truth": report["model"].get("vs_truth"),
              "lit_floor_diagnostic": result.get("lit_floor_diagnostic")}
-    entry["discriminating"] = all(v["fails_gate"] for v in verdicts.values()) and bool(model["pass"])
-    entry["gates_pass"] = result["pass"]
-    entry["pending_matches_met"] = all(twins)
-    entry["expectation_met"] = expected["met"]
-    return entry
+    return judged(entry, spec, result["pass"], all(v["fails_gate"] for v in verdicts.values()) and bool(model["pass"]))
 
 
-def evaluate_layer_scenario(np, name, folder, mode):
+def evaluate_layer_scenario(np, name, folder):
     """One `layers-*` key (F15.4, ticket 23): exact equality of two engine captures (the stack at a weight vector against the single material),
     the transition ramp, or the furnace of the blended BSDF; every negative control must fail its gate."""
     from f12_reference import read_pfm
@@ -2213,13 +2072,8 @@ def evaluate_layer_scenario(np, name, folder, mode):
         verdicts = {c: {"fails_gate": v_["fails_gate"], "gate_result": v_} for c, v_ in result.pop("controls").items()}
         entry["roi_pixels"] = int(inside.sum())
         entry["reference_maximum_radiance"] = result["reference_max"]
-    expected = expectation(kind, mode, result, spec.get("always_green", True), spec.get("pending"))
-    entry.update(result=result, expectation=expected, controls=verdicts, pending=spec.get("pending"))
-    entry["discriminating"] = all(v["fails_gate"] for v in verdicts.values())
-    entry["gates_pass"] = result["pass"]
-    entry["pending_matches_met"] = True
-    entry["expectation_met"] = expected["met"]
-    return entry
+    entry.update(result=result, controls=verdicts)
+    return judged(entry, spec, result["pass"], all(v["fails_gate"] for v in verdicts.values()))
 
 
 def expected_subsurface_mode(name):
@@ -2271,16 +2125,16 @@ def pool_noisy_term(np, candidate, twin, masks, window):
     return out
 
 
-def evaluate_scenario(np, name, folder, mode):
+def evaluate_scenario(np, name, folder):
     from f12_reference import read_pfm
     import f15_reference
 
     if SCENARIOS[name]["kind"] in SHADOW_KINDS:
-        return evaluate_shadow_scenario(np, name, folder, mode)
+        return evaluate_shadow_scenario(np, name, folder)
     if SCENARIOS[name]["kind"] in TRANSMISSION_KINDS:
-        return evaluate_transmission_scenario(np, name, folder, mode)
+        return evaluate_transmission_scenario(np, name, folder)
     if SCENARIOS[name]["kind"] in LAYER_KINDS:
-        return evaluate_layer_scenario(np, name, folder, mode)
+        return evaluate_layer_scenario(np, name, folder)
 
     spec = SCENARIOS[name]
     literal_controls, declared_controls = scenario_controls(name)
@@ -2325,7 +2179,6 @@ def evaluate_scenario(np, name, folder, mode):
              "quadrature_mask_pixels": report["quadrature_mask_pixels"], "roi_pixels": report["roi_pixels"],
              "snapshot_sha256": report["snapshot_sha256"]}
     checks = []  # (discriminating, gate result)
-    twins = []  # pass/fail of the engine image against the pending_matches control, per gate that has one
 
     if spec["kind"] != "declared":
         band = spec.get("terminator_band", 1)
@@ -2339,19 +2192,7 @@ def evaluate_scenario(np, name, folder, mode):
             direct = evaluate_direct(np, candidate, reference, masks, spheres)
             result = evaluate_environment(np, candidate, reference, masks, spheres, summarize(direct))
         verdicts = control_verdicts(np, spec["kind"], reference, controls, masks, spheres, literal_controls, band, gate_roughness)
-        # "pending_gate": "declared" keeps the literal gate asserted green (only the declared-model gate is pending).
-        declared_only = spec.get("pending_gate") == "declared"
-        expected = expectation(spec["kind"], mode, result, spec.get("always_green", False),
-                               None if declared_only else spec.get("pending"))
-        if spec.get("pending_matches") in controls and not declared_only:
-            # Red for the right reason: before its ticket the engine must pass the gate against the
-            # control that models the missing piece (e.g. DI evaluating the base BRDF).
-            twin = evaluate(np, spec.get("twin_kind", spec["kind"]), candidate, controls[spec["pending_matches"]], masks, spheres,
-                            band)
-            expected = {**expected, "matches_control": spec["pending_matches"], "control_gate": summarize(twin),
-                        "met": expected["met"] and twin["pass"]}
-            twins.append(twin["pass"])
-        entry.update(result=result, expectation=expected, controls=verdicts)
+        entry.update(result=result, controls=verdicts)
         checks.append((all(v["fails_gate"] for v in verdicts.values()), result["pass"]))
 
     if declared_controls:
@@ -2360,42 +2201,23 @@ def evaluate_scenario(np, name, folder, mode):
         controls = {c: read_pfm(reference_dir / declared_report["controls"][c]["file"]) for c in declared_controls}
         result = evaluate_declared(np, candidate, declared_reference, masks, spheres)
         verdicts = control_verdicts(np, "declared", declared_reference, controls, masks, spheres, declared_controls)
-        expected = expectation("declared", mode, result, spec.get("always_green", False), spec.get("pending"))
-        if spec.get("pending_matches") in controls:
-            twin = evaluate_declared(np, candidate, controls[spec["pending_matches"]], masks, spheres)
-            expected = {**expected, "matches_control": spec["pending_matches"], "control_gate": summarize(twin),
-                        "met": expected["met"] and twin["pass"]}
-            twins.append(twin["pass"])
         if spec["kind"] == "declared":
-            entry.update(result=result, expectation=expected, controls=verdicts)
+            entry.update(result=result, controls=verdicts)
         else:
-            entry["declared"] = {"result": result, "expectation": expected, "controls": verdicts,
+            entry["declared"] = {"result": result, "controls": verdicts,
                                  "dfg_table_sha256": declared_report.get("dfg_table_sha256")}
         checks.append((all(v["fails_gate"] for v in verdicts.values()), result["pass"]))
 
     # A radius sweep whose ground truth does not rise at every step cannot tell a sweep-blind engine apart: the fixture is redesigned.
     reference_ok = entry.get("result", {}).get("reference_monotonic", True)
-    entry["discriminating"] = all(d for d, _ in checks) and reference_ok
-    entry["gates_pass"] = all(p for _, p in checks)
-    entry["pending"] = spec.get("pending")
-    entry["pending_matches_met"] = all(twins)  # the engine image passes the gate against its pending_matches control
-    entry["expectation_met"] = entry["expectation"]["met"] and entry.get("declared", {}).get("expectation", {"met": True})["met"]
-    return entry
+    return judged(entry, spec, all(p for _, p in checks), all(d for d, _ in checks) and reference_ok)
 
 
-def verdict(entries, mode):
+def verdict(entries):
     """(status, exit code): blocking non-discrimination first, then the expectation."""
     if any(not e["discriminating"] for e in entries):
         return "BLOCKED_NON_DISCRIMINATING_FIXTURE", EXIT_NON_DISCRIMINATING
-    if mode == "green":
-        # A pending scenario must FAIL (its engine side has not landed); every other one must pass.
-        # ... and, with a pending_matches control, must pass the gate against it (red for the right reason).
-        passes = all(e.get("gates_pass", e["result"]["pass"]) != bool(e.get("pending")) and
-                     e.get("pending_matches_met", True) for e in entries)
-        return ("GREEN", EXIT_OK) if passes else ("RED", EXIT_UNEXPECTED)
-    if all(e.get("expectation_met", e["expectation"]["met"]) for e in entries):
-        return "EXPECTED_RED_CONFIRMED", EXIT_OK
-    return "UNEXPECTED_RESULT", EXIT_UNEXPECTED
+    return ("GREEN", EXIT_OK) if all(e["expectation_met"] for e in entries) else ("RED", EXIT_UNEXPECTED)
 
 
 def result_lines(r):
@@ -2493,15 +2315,13 @@ def markdown(manifest, entries, status):
              f"commit `{manifest.get('commit')}`, binary `{manifest.get('binary_sha256')}`, {os_text}", "",
              "| scenario | gate | declared-model gate | expectation | negative controls |", "|---|---|---|---|---|"]
     for e in entries:
-        ex = e["expectation"]
         declared = e.get("declared")
         declared_cell = "-" if not declared else ("pass" if declared["result"]["pass"] else "FAIL")
         controls = control_text(e["controls"])
         if declared:
             controls += "; declared: " + control_text(declared["controls"])
         lines.append(f"| {e['scenario']} | {'pass' if e['result']['pass'] else 'FAIL'} | {declared_cell} | "
-                     f"{'met' if e.get('expectation_met', ex['met']) else 'NOT met'}"
-                     f"{'' if ex.get('asserted') else ' (not asserted)'} | {controls} |")
+                     f"{'met' if e['expectation_met'] else 'NOT met'} | {controls} |")
     for e in entries:
         lines += ["", f"## {e['scenario']} ({e['kind']})", f"Image contains: {e['terms']}.",
                   f"Reference terms: {', '.join(e['reference_terms'])}; ROI pixels {e.get('roi_pixels', 0)}; "
@@ -2553,8 +2373,9 @@ def seed_reference_from_cache(cache_folder, folder):
 
 
 def capture(command, log, timeout):
-    """One renderer process through run_checked (tests replace this)."""
+    """One renderer process through run_checked; GpuBusy when another GPU process runs."""
     from run_checked import run_checked
+    gpu_lock.require_idle()
     return run_checked(command, log, timeout=timeout)
 
 
@@ -2567,8 +2388,7 @@ def build_parser():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--run", action="store_true", help="capture every scenario serially, then evaluate")
     mode.add_argument("--evaluate", action="store_true", help="evaluate existing captures (no GPU process)")
-    parser.add_argument("--expect", choices=["red", "green"], default="red")
-    parser.add_argument("--gpu-lock", type=pathlib.Path, default=pathlib.Path("/tmp/phosphor-gpu-verification.lock"))
+    parser.add_argument("--expect", choices=["green"], help="the only mode; the recorded F16 closure commands name it")
     parser.add_argument("--timeout", type=float, default=300)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--reference-cache", type=pathlib.Path, default=None,
@@ -2579,18 +2399,15 @@ def build_parser():
 
 
 def run_captures(parser, args, names, out, binary):
-    """Serial captures under the lock; the GPU guard runs before EVERY capture."""
+    """Serial captures under one hold of the GPU lock."""
     if not binary.is_file():
         parser.error("--run requires an existing compiled renderer; this runner never builds")
     folders = {n: out / n for n in names}
     for n, folder in folders.items():  # before anything starts: a stale folder is a usage error
         if folder.exists() and any(folder.iterdir()):
             parser.error(f"{folder} is not empty: choose a new --out")
-    with gpu_lock(args.gpu_lock):
+    with gpu_lock.hold(blocking=False):
         for position, n in enumerate(names):
-            busy = running_gpu_processes()
-            if busy:
-                raise GpuBusy(f"refusing to start {n}: other GPU jobs are running: {', '.join(busy)}")
             folders[n].mkdir(parents=True, exist_ok=True)
             status = capture(capture_command(binary, n, folders[n], args.seed, args.engine_arg), folders[n] / "engine.log", args.timeout)
             if not status["passed"]:
@@ -2645,10 +2462,10 @@ def run(argv=None):
     import numpy as np
     for n in names:
         require_subsurface_mode(n, out / n)
-    entries = [evaluate_scenario(np, n, out / n, args.expect) for n in names if not SCENARIOS[n].get("capture_only")]
-    status, code = verdict(entries, args.expect)
+    entries = [evaluate_scenario(np, n, out / n) for n in names if not SCENARIOS[n].get("capture_only")]
+    status, code = verdict(entries)
     manifest["state"] = status
-    document = {**manifest, "mode": args.expect, "status": status, "scenarios": entries}
+    document = {**manifest, "status": status, "scenarios": entries}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     (out / "results.json").write_text(json.dumps(document, indent=2) + "\n")
     (out / "summary.md").write_text(markdown(manifest, entries, status))
@@ -2663,7 +2480,7 @@ def main(argv=None):
         return run(argv)
     except SystemExit:
         raise  # argparse: usage error (2) or --help (0)
-    except GpuBusy as error:
+    except gpu_lock.GpuBusy as error:
         print(f"GPU busy: {error}", file=sys.stderr)
         return EXIT_GPU_BUSY
     except CaptureFailed as error:

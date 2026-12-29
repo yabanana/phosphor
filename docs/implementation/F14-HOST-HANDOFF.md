@@ -35,14 +35,13 @@ the host commits in sequence; do not reapply copied root source.
 ```cpp
 AtmospherePasses(MetalContext&, PipelineCache&, SceneRenderer&,
                 DirectLightingPasses*, AccelerationStructures*, GiPasses*,
-                ShadowPasses*, const LaunchOptions&);
-std::array<GPULight,2> prepareLighting(double clockSeconds, glm::dvec3 camera);
+                ShadowPasses&, const LaunchOptions&);
+std::array<GPULight,2> prepareLighting(double clockSeconds);
 void prepareFrame(const ShadowPasses::Frame&, u64 geometryEpoch, u64 materialEpoch);
 rg::TextureRef addToGraph(rg::RenderGraph&, rg::TextureRef linearHdr, rg::TextureRef depth);
 void bindFrame(MetalGraphExecutor&);
 u64 version() const;
 const GiEnvironment& environment() const;
-u64 clockEpoch() const;
 bool clockReset() const;
 float exposureEv100() const;
 ReadResources readResources() const;
@@ -58,7 +57,7 @@ sky/froxel/low-cloud presets, not physical M3 emulation or certification.
 Root calls prepareLighting exactly once BEFORE changing scene lights,
 SceneRenderer/AS/DI/GI preparation. Replace/update the sun then moon returned
 by it; set GiPasses::setEnvironment(environment()) before GI preparation.
-clockEpoch/clockReset let root propagate deliberate jumps to F10/F11/F12/F13
+clockReset lets root propagate deliberate jumps to F10/F11/F12/F13
 history domains without XOR/cancelling revision arithmetic. ExposureEv100 is
 a hint from the same clock: actual exposure occurs once in root Post, never
 in physical shaders or capture.
@@ -67,10 +66,11 @@ Root then calls prepareFrame AFTER every current-frame producer has prepared,
 adds the producer graphs (Shadow/Direct/GI/F13), and calls addToGraph after F13
 physical scene/reflection color but BEFORE exposure/upscale/UI. Pass the LAST
 current receiver-depth version, not a stale prepass handle. Bind after graph
-compile. Include version() in the graph key: dimensions/view, LUT-needed mask,
-resource growth and RT-vs-CSM graph shape change it. Unchanged physical LUTs
-have no update dispatch; camera/sun changes affect sky only. Hot reload forces
-physical LUT rebuild and invalidates all per-view sky readiness.
+compile. Include version() in the graph key: the LUT-needed mask, the RT-vs-CSM
+graph shape and the passes of the diagnostic and of the fog export change it.
+The extent is a field of its own, and every view has the same graph. Unchanged
+physical LUTs have no update dispatch; camera/sun changes affect sky only. Hot
+reload forces physical LUT rebuild and invalidates all per-view sky readiness.
 
 F14 input must be active logical extent in a matching linear RGBA16Float or
 RGBA32Float source; display/tone-mapped formats are rejected. Outputs and
@@ -90,23 +90,28 @@ per pass/frame slot and never repurposed after another draw/dispatch encoded.
 Physical transmittance/multiple LUTs are persistent; sky LUT is per view.
 Readiness marks recorded writes, not GPU completion; persistent graph imports
 order actual writes before consumers and subsequent-frame reuse. Check/readback
-must wait for frameEvent>=recordedIndex+1. ReadResources provides borrowed
-LUT pointers/refs and exact CPU params for tester graph readbacks only.
+must wait for frameEvent>=recordedIndex+1. ReadResources lends the fog buffers
+of this frame to the Transparency pass and the cloud transmittance to its
+capture signal.
 
-Each fog/cloud history is ONE persistent buffer per view and signal. Current,
-filtered and integration buffers are per frame slot. A graph snapshot copies
-the filtered state into history AFTER its readers; the same persistent virtual
-resource receives a write, so previous-frame first-access ordering follows
-the actual physical buffer. There is no double-buffer binding swap that hides
-cross-resource hazards. Allocation replacement invalidates ALL views, including
-dormant views. Frame-slot reuse while its old GPU frame is pending is rejected.
+The fog history is ONE persistent buffer per view; its current, filtered and
+integration buffers are per frame slot. A graph snapshot copies the filtered
+state into history AFTER its readers; the same persistent virtual resource
+receives a write, so previous-frame first-access ordering follows the actual
+physical buffer. The clouds have a previous and a next buffer per view, which
+change places every frame of the view, without a snapshot. The first barrier
+of each queue orders a frame after the one before it. Allocation replacement
+invalidates ALL views, including dormant views. Frame-slot reuse while its old
+GPU frame is pending is rejected.
 
-Volume semantic tuple is exact: scene, geometry, material, clock, environment,
-local-light/pipeline generations, near/far bits and RT method. No XOR/hash/age
-is used as equality. Strict lighting changes reset history; this baseline can
-reject temporal reuse continuously under moving sun. Its cost/quality is not
-accepted or measured. Static/frozen lighting and wind-advection paths still
-use the written history/reconstruction implementation.
+The key of the fog history is exact: scene, geometry, material, environment,
+local-light revision, near/far bits and RT method. The environment revision
+also advances with the clock epoch and with the pipeline generation. No
+XOR/hash/age is used as equality. Strict lighting changes reset history; this
+baseline can reject temporal reuse continuously under moving sun. Its
+cost/quality is not accepted or measured. Static/frozen lighting and
+wind-advection paths still use the written history/reconstruction
+implementation.
 
 ## Lighting and finite coverage
 
@@ -121,14 +126,13 @@ readonly Gi resources. Without GI, the flag is disabled and safe bound resources
 prevent invalid argument tables. Local emission uses the COMPLETE F11 world
 light/emitter list, with an owned uniform PMF1/count proposal table; it never
 truncates the light list. Root must instantiate the DirectLightingPasses light
-producer for fog even when visible shading stays Legacy. If it is missing while
-the scene has local lights, preparation fails explicitly rather than dropping
-illumination. Producers must declare their graph refs before F14.
+producer for fog even when visible shading stays Legacy: the constructor
+refuses fog without it. Producers must declare their graph refs before F14.
 
 With active AS, fog performs actual froxel-point sun/moon/local RT visibility.
-Without AS and with Shadow, it uses world CSM queries with declared far120m
-(or smaller actual CSM coverage). No screen sun-mask sampling is permitted.
-Without both, shadow flags are disabled and the runtime reports unshadowed.
+Without active AS, it uses world CSM queries with declared far120m (or smaller
+actual CSM coverage). No screen sun-mask sampling is permitted. Without both,
+the fog is unshadowed.
 All local/GI parameters remain world metres/m^-1, linear RGB before exposure.
 
 ## Cloud/air composition

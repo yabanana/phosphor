@@ -30,7 +30,7 @@ struct World {
 
     World() {
         const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-        mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+        mesh = scene.uploadMesh(cube);
     }
 
     // A library material whose record and description agree (a double-sided difference would rebuild the store).
@@ -49,10 +49,8 @@ struct World {
     // An instance of the cube on library material `materialIndex`, or with its own MaterialComponent (`own`).
     EntityID instance(u32 materialIndex, bool own = false, bool blend = false) {
         const EntityID e = ecs.createEntity();
-        TransformComponent xf{};
-        xf.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f);
-        xf.updateMatrix();
-        ecs.addComponent(e, TransformComponent(xf)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        ecs.addComponent(e, TransformComponent{
+            .local = Trs{.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f)}.matrix()});
         MeshInstanceComponent mi{};
         mi.meshHandle    = mesh;
         mi.materialIndex = materialIndex;
@@ -195,7 +193,7 @@ TEST_CASE("F16 06: scene store counts blended materials and referenced blended i
     CHECK_FALSE(hasBit(w, w.store.materialIndexOf(f.E3)));
 
     // An entity that drops its MaterialComponent leaves the blended count.
-    w.ecs.getArray<MaterialComponent>().remove(f.E4);
+    w.ecs.removeComponent<MaterialComponent>(f.E4);
     step(w, "E4 loses its material component");
     CHECK(w.store.blendedInstanceCount() == 0);
 
@@ -319,7 +317,7 @@ TEST_CASE("F16 06: a held entity material follows the component until the gate o
     step(w, "E0 removed");
     CHECK(w.store.heldBlendInstanceCount() == 2); // E1, E4 (L1 and E4's material)
     // An entity whose held material is freed leaves the held count.
-    w.ecs.getArray<MaterialComponent>().remove(f.E4);
+    w.ecs.removeComponent<MaterialComponent>(f.E4);
     step(w, "E4 loses its component");
     CHECK(w.store.heldBlendMaterialCount() == 2); // L1, L2
     w.store.setBlendGate(true);
@@ -411,6 +409,5 @@ TEST_CASE("F16 06: every procedural bench has no blended material, no blended in
             CHECK(store.blendedInstanceCount() == 0);
             ecs.endFrame();
         }
-        bench->teardown(ecs, scene);
     }
 }

@@ -51,17 +51,17 @@ set(PHOSPHOR_WARNINGS -Wall -Wextra -Wpedantic -Werror=format -Wno-unused-parame
 add_library(phosphor_core STATIC
     src/core/file_watcher.cpp
     src/core/input.cpp
-    src/core/launch_options.cpp
-    src/core/launch_options_f16.cpp
+    src/options/launch_options.cpp
+    src/options/launch_options_f16.cpp
     src/core/memory/linear_ring.cpp
     src/core/memory/memory_budget.cpp
     src/core/memory/tlsf_allocator.cpp
     src/core/process.cpp
-    src/core/timer.cpp
     src/core/worker_pool.cpp
+    src/core/write_file.cpp
     src/diagnostics/bench_report.cpp
+    src/diagnostics/benchmark_recorder.cpp
     src/diagnostics/f16_report_state.cpp
-    src/diagnostics/frame_stats.cpp
     src/diagnostics/frame_trace.cpp
     src/diagnostics/overlay_math.cpp
     src/diagnostics/pass_timings.cpp
@@ -100,7 +100,6 @@ add_library(phosphor_core STATIC
     src/renderer/local_light_scene.cpp
     src/renderer/emissive_domain.cpp
     src/renderer/probe_grid.cpp
-    src/renderer/radiance_cache.cpp
     src/renderer/gi_lighting_epoch.cpp
     src/renderer/offline_reference.cpp
     src/renderer/reflection_settings.cpp
@@ -113,7 +112,6 @@ add_library(phosphor_core STATIC
     src/renderer/meshlet_cull_reference.cpp
     src/renderer/meshlet_check.cpp
     src/renderer/transparent_list.cpp
-    src/renderer/overflow_skip.cpp
     src/renderer/scene_check.cpp
     src/renderer/material_class_export.cpp
     src/renderer/scene_extract.cpp
@@ -145,11 +143,11 @@ add_library(phosphor_core STATIC
     src/scene/gltf_lights.cpp
     src/scene/mesh_processing.cpp
     src/scene/procedural.cpp
-    src/scene/terrain_textures.cpp
     src/scene/texture_manager.cpp
     src/testbench/cornell_box.cpp
     src/testbench/corpus_rig.cpp
     src/testbench/lighting_validation.cpp
+    src/testbench/material_class_fixtures.cpp
     src/testbench/material_validation.cpp
     src/testbench/transmission_validation.cpp
     src/testbench/transparency_validation.cpp
@@ -159,11 +157,13 @@ add_library(phosphor_core STATIC
     src/testbench/glass_receiver_validation.cpp
     src/testbench/chess_fixture.cpp
     src/testbench/terrain_fixture.cpp
+    src/testbench/terrain_textures.cpp
     src/testbench/reflection_validation.cpp
     src/testbench/culling_viz.cpp
     src/testbench/many_lights.cpp
     src/testbench/million_instances.cpp
     src/testbench/pbr_grid.cpp
+    src/testbench/scenario_catalogue.cpp
     src/testbench/scene_viewer.cpp
     src/testbench/stress_test.cpp
     src/testbench/testbench.cpp
@@ -217,11 +217,10 @@ target_compile_definitions(meshlet_cook PRIVATE PHOSPHOR_BUILD_TYPE="$<CONFIG>")
 target_compile_options(meshlet_cook PRIVATE ${PHOSPHOR_WARNINGS})
 
 # --- macOS app ---------------------------------------------------------------
-if(PHOSPHOR_BUILD_APP)
-    if(NOT APPLE)
-        message(FATAL_ERROR "PHOSPHOR_BUILD_APP requires macOS (Metal 4).")
-    endif()
+if(APPLE)
     include(cmake/App.cmake)
+elseif(PHOSPHOR_BUILD_APP)
+    message(FATAL_ERROR "PHOSPHOR_BUILD_APP requires macOS (Metal 4).")
 endif()
 
 # --- Metal syntax check (Linux) ---------------------------------------------
@@ -241,8 +240,7 @@ endif()
 # --- F16-B0 build guards (.scratch/f16/b0-spec.md §3.3, §4.1) ---------------
 # Applied after every target exists.  Project targets are the compiled targets created by this
 # directory and tests/; imgui, metal_cpp, tinygltf and mikktspace are third-party code built here and stay untouched.
-set(PHOSPHOR_GPU_EXECUTABLES phosphor barrier_spike timestamp_spike agx_link_stress soc_bench
-    f5_spike f6_spike f9_spike f16_spike)
+set(PHOSPHOR_GPU_EXECUTABLES phosphor barrier_spike soc_bench f9_spike)
 if(PHOSPHOR_NO_GPU_RUN)
     foreach(gpu_target IN LISTS PHOSPHOR_GPU_EXECUTABLES)
         if(TARGET ${gpu_target})

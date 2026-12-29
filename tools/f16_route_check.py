@@ -3,7 +3,7 @@
 
   python3 -I tools/f16_route_check.py BINARY OUTDIR RIG [--control route-off]
 
-The runner (tools/f16_check.py, kind `script`) starts it through tools/f16_route_check.sh while it holds the GPU lock, so this file takes
+The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock, so this file takes
 no lock.  Every call runs at most TWO renderer processes on the route fixtures of brief 24 (`route-glass`, `route-twin-blend`,
 `route-mixed`, 1280x720, 4 frames, capture of frame 3) and judges byte-identical image pairs (0 ULP), the report counts, the `LIGHTING`
 lines, the probe lines and the materials JSON of the report.
@@ -31,7 +31,7 @@ import f16_check  # noqa: E402
 
 EXIT_MET, EXIT_FAILED, EXIT_USAGE, EXIT_INVALID = 0, 1, 2, 3
 TIMEOUT_SECONDS = 120  # per renderer process; at most two processes per call: 2 x 120 = 240 s
-BUDGET_SECONDS = 270  # the budget per backend call of the lane (tools/f16_decal_check.py:58, reused by tools/f16_blend_ray.py:58)
+BUDGET_SECONDS = 270  # the budget per backend call of the lane (tools/capture_run.py)
 USAGE = "usage: f16_route_check.py BINARY OUTDIR RIG [--control route-off]"
 
 FRAMES = 4

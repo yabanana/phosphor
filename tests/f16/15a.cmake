@@ -3,8 +3,8 @@
 # Included by the glob at the end of tests/CMakeLists.txt, after phosphor_tests exists.
 target_sources(phosphor_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../test_transparency_lit_rt.cpp)
 
-# The RT module as one translation unit, warnings are errors (its own pragma silences only the unused static helpers of the headers
-# it includes); both builds generate the variants header (add_dependencies(phosphor_core phosphor_variants), CMakeLists.txt).
+# The RT module as one translation unit, warnings are errors (transparency_shading.h silences only material_shading.h's unused
+# static helpers); both builds generate the variants header (add_dependencies(phosphor_core phosphor_variants), CMakeLists.txt).
 find_program(PHOSPHOR_XCRUN xcrun)
 if(APPLE AND PHOSPHOR_XCRUN)
     add_test(NAME f16_15a_msl_transparency_lit_rt

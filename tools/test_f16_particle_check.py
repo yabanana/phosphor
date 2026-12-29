@@ -3,7 +3,7 @@
 argv, prints the canned log of the case, copies the canned report to the path after `--report` and the canned `dump/` folder into the
 folder after `--debug-particles-dump`, and exits with the case's code; a `particle_resim_cli` beside it records its argv, prints the
 canned totals and copies the canned pool files into the folder after `--dump`.  The backend's `main` runs in process.  No GPU process, no
-lock, no wrapper through zsh."""
+lock, no uv."""
 import contextlib
 import io
 import json
@@ -20,14 +20,15 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f16_check  # noqa: E402
 import f16_particle_check as backend  # noqa: E402
+import gpu_lock  # noqa: E402
 
 # The command typed from the ticket (frozen outputs of brief 31b, item d): the fixture, then the rig tokens, the control, the report.
 BASE = ("--scene procedural --bench 2 --material-scenario {scene} --render-path visibility --geometry-path mesh --rt off --shadows off "
         "--lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --resolution 1280x720 "
         "--frames {frames} --warmup {warmup} --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --transparency on "
-        "--particle-capacity 4096 --debug-particles {interval} --debug-particles-dump {dump}")
+        "--particle-capacity 4096")
 POOL_ROW = ("particles-pool", 600, 0, 600)
-RIG_LITERALS = {  # rig: (scene, frames, warmup, interval, tokens appended after the dump option)
+RIG_LITERALS = {  # rig: (scene, frames, warmup, interval, tokens appended after the check options)
     "pool": (*POOL_ROW, ""),
     "late": ("particles-pool-late", 472, 128, 600, ""),
     "pause": ("particles-pool/pause=1", 630, 0, 1, ""),
@@ -36,7 +37,7 @@ RIG_LITERALS = {  # rig: (scene, frames, warmup, interval, tokens appended after
     "rt": (*POOL_ROW, ""),  # `--rt on` replaces the fixture's value in place
     "async": (*POOL_ROW, " --debug-async-compute"),
     "transients": (*POOL_ROW, " --debug-graph-transients"),
-    "no-emitter": ("particles-budget/bg=1", 8, 0, 4, ""),
+    "no-emitter": ("particles-budget/bg=1", 8, 0, None, ""),
 }
 CLI_SCENES = {"pool": "particles-pool", "late": "particles-pool-late", "pause": "particles-pool", "overflow": "particles-pool",
               "apple9": "particles-pool", "rt": "particles-pool", "async": "particles-pool", "transients": "particles-pool"}
@@ -190,11 +191,12 @@ class ParticleCheck(unittest.TestCase):
             (self.dir / "cli-exit.txt").write_text(str(scenario.cli_exit))
         argv = [str(self.renderer), str(self.outdir), rig or scenario.rig] + (["--control", control] if control else [])
         out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch.object(gpu_lock, "running_gpu_processes", return_value=[]):
             if patched_run is None:
                 code = backend.main(argv)
             else:
-                with mock.patch.object(backend.subprocess, "run", patched_run):
+                with mock.patch.object(subprocess, "run", patched_run):
                     code = backend.main(argv)
         self.stdout = out.getvalue() + err.getvalue()
         return code
@@ -215,7 +217,9 @@ class ParticleCheck(unittest.TestCase):
 
     def expected_command(self, rig, control=None):
         scene, frames, warmup, interval, tail = RIG_LITERALS[rig]
-        line = BASE.format(scene=scene, frames=frames, warmup=warmup, interval=interval, dump=self.outdir / "dump")
+        line = BASE.format(scene=scene, frames=frames, warmup=warmup)
+        if interval:
+            line += f" --debug-particles {interval} --debug-particles-dump {self.outdir / 'dump'}"
         if rig == "rt":
             line = line.replace("--rt off", "--rt on")
         line += tail
@@ -273,7 +277,7 @@ class ParticleCheck(unittest.TestCase):
 
     def test_extra_named_field_is_accepted(self):
         scenario = Scenario("pool")
-        scenario.log_lines = [check_line(599, 600, PASS_FIELDS + " | sort ok")]
+        scenario.log_lines = [check_line(599, 600, PASS_FIELDS + " | sort ok (slices 1024, control 3) | extra ok")]
         self.assert_verdict(self.run_case(scenario), 0)
 
     def test_apple9_needs_the_effective_capability(self):
@@ -343,11 +347,6 @@ class ParticleCheck(unittest.TestCase):
         scenario.log_lines = [check_line(3, 4)]
         scenario.summary_line = "PARTICLES checks 1 | failures 0 | PASS\n"
         scenario.report["particles"].update({"checks": 1, "steps_total": 4})
-        self.assert_verdict(self.run_case(scenario, cli=False), 1)
-
-    def test_no_emitter_with_a_dump_fails(self):
-        scenario = Scenario("no-emitter")
-        scenario.dump = {"pool-3.bin": b""}
         self.assert_verdict(self.run_case(scenario, cli=False), 1)
 
     # --- verdicts: gate failed ---------------------------------------------------------------------------------------------
@@ -524,7 +523,7 @@ class ParticleCheck(unittest.TestCase):
         self.assertIn("OSError", self.summary()["reason"])
 
     def test_exception_after_the_run_is_invalid(self):
-        with mock.patch.object(backend, "judge", side_effect=RuntimeError("boom")):
+        with mock.patch.object(backend, "gate_reasons", side_effect=RuntimeError("boom")):
             self.assert_verdict(self.run_pool(), 3)
         self.assertIn("RuntimeError: boom", self.summary()["reason"])
 
@@ -557,35 +556,28 @@ class ParticleCheck(unittest.TestCase):
             self.assertEqual(self.run_case(Scenario("pool")), 2)
         self.assertFalse((self.dir / "argv.txt").exists())
 
-    # --- the wrapper and the registry --------------------------------------------------------------------------------------
-
-    def test_wrapper_text(self):
-        text = (REPO / "tools" / "f16_particle_check.sh").read_text()
-        self.assertTrue(text.startswith("#!/bin/zsh"))
-        self.assertIn('exec python3 -I "${0:A:h}/f16_particle_check.py" "$@"', text)
+    # --- the registry --------------------------------------------------------------------------------------
 
     def test_registry_lists_the_nine_keys(self):
         registry = f16_check.load_registry()
         expected = {"particles-pool": "pool", "particles-pool@overflow": "overflow", "particles-pool@apple9": "apple9",
                     "particles-pool@rt": "rt", "particles-pool@async": "async", "particles-pool@transients": "transients",
                     "particles-pool-late": "late", "particles-pool-pause": "pause", "particles-check@no-emitter": "no-emitter"}
-        owned = {name for name, spec in registry.keys.items() if spec["owner"] == "31b" and spec["kind"] == "script"}
+        owned = {name for name, spec in registry.keys.items() if spec["module"] == "31b" and spec["kind"] == "script"}
         self.assertEqual(owned, set(expected))
         for name, rig in expected.items():
             spec = registry.keys[name]
             with self.subTest(key=name):
                 self.assertEqual(spec["module"], "31b")
-                self.assertIn(name, registry.activated)
                 self.assertEqual(spec["rig"], rig)
                 self.assertIn(rig, backend.RIGS)
-                self.assertEqual(spec["script"], "tools/f16_particle_check.sh")
+                self.assertEqual(spec["script"], "tools/f16_particle_check.py")
                 self.assertIsNone(spec["scene"])
                 self.assertEqual(f16_check._numbers(spec), [])
-        self.assertIn("pending:PAR-1:31b", registry.retired)
 
     def test_registry_gates_and_controls(self):
         registry = f16_check.load_registry()
-        par1 = {name for name, spec in registry.keys.items() if spec["gate"] == "PAR-1" and name not in registry.retired}
+        par1 = {name for name, spec in registry.keys.items() if spec["gate"] == "PAR-1"}
         self.assertEqual(par1, {"particles-pool", "particles-pool@overflow", "particles-pool@apple9", "particles-pool@rt",
                                 "particles-pool@async", "particles-pool@transients"})
         for name in par1:

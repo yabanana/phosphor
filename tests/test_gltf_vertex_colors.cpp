@@ -66,15 +66,12 @@ struct Loaded {
     GpuScene scene;
     NullTextureManager textures;
     ECS ecs;
-    bool ok = false;
 };
 
 void load(Loaded& l, const std::string& json, const char* name) {
     const auto path = std::filesystem::temp_directory_path() / name;
     { std::ofstream(path) << json; }
-    l.textures.createDefaultTextures();
-    GltfLoader loader(l.scene, l.textures, l.ecs);
-    l.ok = loader.loadFromFile(path.string());
+    loadGltf(path.string(), l.scene, l.textures, l.ecs);
     std::filesystem::remove(path);
 }
 
@@ -85,7 +82,6 @@ TEST_CASE("COLOR_0: float VEC4 is imported as is, the second (uncoloured) mesh i
     put(raw, std::vector<float>{1, 0, 0, 1, 0, 1, 0, 0.5f, 0, 0, 1, 0.25f, 0.2f, 0.4f, 0.6f, 0.8f});
     Loaded l;
     load(l, twoQuads("VEC4", 5126, false, raw), "phosphor_color0_float4.gltf");
-    REQUIRE(l.ok);
     REQUIRE(l.scene.hasVertexColors());
     REQUIRE(l.scene.vertexColors().size() == l.scene.vertices().size());
     CHECK(l.scene.vertices().size() == 8);
@@ -103,14 +99,12 @@ TEST_CASE("COLOR_0: VEC3 gets alpha 1, normalised unsigned byte and short are di
         put(raw, std::vector<float>{0.1f, 0.2f, 0.3f, 1, 1, 1, 0, 0, 0, 0.5f, 0.5f, 0.5f});
         Loaded l;
         load(l, twoQuads("VEC3", 5126, false, raw), "phosphor_color0_float3.gltf");
-        REQUIRE(l.ok);
         CHECK(l.scene.vertexColors()[0] == glm::vec4(0.1f, 0.2f, 0.3f, 1.0f));
     }
     SUBCASE("unsigned byte VEC4 normalised") {
         std::vector<unsigned char> raw = {255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 0, 51, 102, 153, 204};
         Loaded l;
         load(l, twoQuads("VEC4", 5121, true, raw), "phosphor_color0_ubyte.gltf");
-        REQUIRE(l.ok);
         const auto& c = l.scene.vertexColors();
         CHECK(c[1].g == doctest::Approx(1.0f));
         CHECK(c[1].a == doctest::Approx(128.0f / 255.0f));
@@ -122,7 +116,6 @@ TEST_CASE("COLOR_0: VEC3 gets alpha 1, normalised unsigned byte and short are di
         put(raw, std::vector<unsigned short>{65535, 0, 0, 0, 65535, 0, 0, 0, 65535, 32768, 32768, 32768});
         Loaded l;
         load(l, twoQuads("VEC3", 5123, true, raw), "phosphor_color0_ushort.gltf");
-        REQUIRE(l.ok);
         const auto& c = l.scene.vertexColors();
         CHECK(c[0] == glm::vec4(1, 0, 0, 1));
         CHECK(c[3].r == doctest::Approx(32768.0f / 65535.0f));
@@ -134,7 +127,6 @@ TEST_CASE("COLOR_0: a scene without vertex colours has no stream (zero cost), an
     {
         Loaded l;
         load(l, twoQuads("VEC4", 5126, false, {}, false), "phosphor_color0_none.gltf");
-        REQUIRE(l.ok);
         CHECK_FALSE(l.scene.hasVertexColors());
         CHECK(l.scene.vertexColors().empty());
     }
@@ -143,7 +135,6 @@ TEST_CASE("COLOR_0: a scene without vertex colours has no stream (zero cost), an
         put(raw, std::vector<float>{1, 2, 3, 4});
         Loaded l;
         load(l, twoQuads("SCALAR", 5126, false, raw), "phosphor_color0_scalar.gltf");
-        REQUIRE(l.ok);
         CHECK_FALSE(l.scene.hasVertexColors());
     }
 }
@@ -167,7 +158,6 @@ TEST_CASE("COLOR_0: the scene store marks the pipeline union only for a coloured
         put(raw, std::vector<float>{1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1});
         Loaded l;
         load(l, twoQuads("VEC4", 5126, false, raw), "phosphor_color0_store.gltf");
-        REQUIRE(l.ok);
         SceneStore store;
         store.sync(l.ecs, l.scene);
         CHECK(store.vertexColorInUse());
@@ -177,36 +167,44 @@ TEST_CASE("COLOR_0: the scene store marks the pipeline union only for a coloured
     {   // negative control: no COLOR_0, no marker, the union is what it was before this feature
         Loaded l;
         load(l, twoQuads("VEC4", 5126, false, {}, false), "phosphor_color0_store_none.gltf");
-        REQUIRE(l.ok);
         SceneStore store;
         store.sync(l.ecs, l.scene);
         CHECK_FALSE(store.vertexColorInUse());
         CHECK(store.pipelineFeatureUnion() == store.featureUnion());
     }
-    pipe::PipelineDesc indexed;
-    indexed.kind = pipe::PipelineKind::Render;
-    indexed.functions = {"forward_surface_vs", "forward_di_receiver_guide_fs", ""};
-    const auto twin = pipe::forward::withVertexColor(indexed);
-    CHECK(twin.functions[0] == "forward_surface_vs_vc");
-    CHECK(twin.functions[1] == "forward_di_receiver_guide_fs_vc");
-    CHECK(twin.constantCount == indexed.constantCount + 1);
-    pipe::PipelineDesc meshForward;
-    meshForward.kind = pipe::PipelineKind::Render;
-    meshForward.functions = {"meshlet_object", "meshlet_mesh", "forward_fs"};
-    CHECK(pipe::forward::withVertexColor(meshForward).functions[1] == "meshlet_mesh_vc");
-    CHECK(pipe::forward::withVertexColor(meshForward).functions[2] == "forward_fs_vc");
-    pipe::PipelineDesc debugMesh;
-    debugMesh.kind = pipe::PipelineKind::Mesh;
-    debugMesh.functions = {"meshlet_object", "meshlet_mesh_debug", "meshlet_debug_fs"}; // a pair without twins is left alone
-    CHECK(pipe::forward::withVertexColor(debugMesh).functions[1] == "meshlet_mesh_debug");
-    pipe::PipelineDesc alpha;
-    alpha.kind = pipe::PipelineKind::Render;
-    alpha.functions = {"visibility_object_alpha", "visibility_mesh", "visibility_alpha_lit_tt_fs"};
-    const auto alphaTwin = pipe::forward::withVertexColor(alpha);
-    CHECK(alphaTwin.functions[1] == "visibility_mesh_vc");
-    CHECK(alphaTwin.functions[2] == "visibility_alpha_lit_tt_vc_fs");
-    pipe::PipelineDesc kernel;
-    kernel.kind = pipe::PipelineKind::Compute;
-    kernel.functions = {"visibility_lit_resolve", "", ""};
-    CHECK(pipe::forward::withVertexColor(kernel).functions[0] == "visibility_lit_resolve"); // compute kernels only get the constant
+    // Every pair of stages that the engine asks for with the vertex colour: the stage that emits the vertices and the
+    // fragment stage change together.
+    using Stages = std::array<std::string, 3>;
+    const auto check = [](const Stages& plain, const Stages& expected) {
+        CAPTURE(plain[0]);
+        CAPTURE(plain[1]);
+        CAPTURE(plain[2]);
+        pipe::PipelineDesc desc;
+        desc.functions = plain;
+        const pipe::PipelineDesc twin = pipe::forward::withVertexColor(desc);
+        CHECK(twin.functions == expected);
+        CHECK(twin.constantCount == desc.constantCount + 1);
+        CHECK(pipe::forward::withVertexColor(twin).functions == expected);
+    };
+    check({"forward_vs", "forward_fs", ""}, {"forward_vs_vc", "forward_fs_vc", ""});
+    for (const std::string fragment :
+         {"forward_surface_fs", "forward_surface_lit_fs", "forward_shadow_receiver_fs", "forward_shadow_receiver_tt_fs",
+          "forward_di_receiver_fs", "forward_di_receiver_guide_fs", "forward_di_receiver_guide_norog_fs"})
+        check({"forward_surface_vs", fragment, ""}, {"forward_surface_vs_vc", fragment + "_vc", ""});
+    check({"reflection_probe_capture_vs", "reflection_probe_capture_fs", ""},
+          {"reflection_probe_capture_vs_vc", "reflection_probe_capture_fs_vc", ""});
+    check({"shadow_depth_vertex", "shadow_depth_fragment", ""},
+          {"shadow_depth_vertex_vc", "shadow_depth_fragment_vc", ""});
+    check({"", "shadow_depth_mesh", "shadow_depth_fragment"}, {"", "shadow_depth_mesh_vc", "shadow_depth_fragment_vc"});
+    check({"meshlet_object", "meshlet_mesh", "forward_fs"}, {"meshlet_object", "meshlet_mesh_vc", "forward_fs_vc"});
+    check({"meshlet_object", "meshlet_mesh_tricull", "forward_fs"},
+          {"meshlet_object", "meshlet_mesh_tricull_vc", "forward_fs_vc"});
+    check({"", "meshlet_mesh_direct", "forward_fs"}, {"", "meshlet_mesh_direct_vc", "forward_fs_vc"});
+    for (const std::string kind : {"", "_lit", "_tt", "_lit_tt"})
+        check({"visibility_object_alpha", "visibility_mesh", "visibility_alpha" + kind + "_fs"},
+              {"visibility_object_alpha", "visibility_mesh_vc", "visibility_alpha" + kind + "_vc_fs"});
+    // Stages without twins and kernels only get the constant.
+    check({"meshlet_object", "meshlet_mesh_debug", "meshlet_debug_fs"},
+          {"meshlet_object", "meshlet_mesh_debug", "meshlet_debug_fs"});
+    check({"visibility_lit_resolve", "", ""}, {"visibility_lit_resolve", "", ""});
 }

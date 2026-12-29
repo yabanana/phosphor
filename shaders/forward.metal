@@ -1,6 +1,7 @@
 // Indexed forward reference. The visibility resolve shares material semantics.
 #include "material_shading.h"
 #include "renderer/emission_pack.h"
+#include "renderer/transparent_candidates.h"
 #include "temporal_motion.h"
 
 static float4x4 loadMatrix(const device float* m) {

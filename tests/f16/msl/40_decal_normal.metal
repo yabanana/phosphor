@@ -89,7 +89,7 @@ kernel void decal_normal_syntax(const device GPUDecal* rows [[buffer(0)]], const
     ProbeFetch fetch;
     fetch.table = table;
     const DecalMaskPair mask = decalMaskAt(masks, 4u, 4u, gid.x, gid.y);
-    const DecalApplyResult textured = decalApply(rows, 8u, mask, p, s, true, decalNoGradients(), 1.0f, fetch);
+    const DecalApplyResult textured = decalApply(rows, 8u, mask, p, s, decalNoGradients(), 1.0f, fetch);
     out[33] = float(textured.applied);
     out[34] = textured.shade.gradient.x;
     out[35] = textured.shade.emission.x;

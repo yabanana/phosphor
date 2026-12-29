@@ -24,19 +24,17 @@ shasum, image_diff, the briefs of the direct gates) goes through the injectable 
 GPU hold (F16.46, WP EXCL review, coordinator decision of 2026-12-07; defence in depth beside the activation rigs' deferred flips): every GPU job of a
 correctness row -- a command step, a direct gate and its control, each 23.2 twin -- runs inside `tools/heavy_lock.py run --weight 2 --holder
 battery:gpu:<step>`, so no build (weight 1) overlaps it: a build that loads the CPU stretches a cold pipeline compile past the frames an activation
-window allows (attempt 7's O7-LATE of activation-matrix@csm, reproduced with 24 busy loops).  `gpu_hold` picks the GPU lock file of the hold:
-`shared` (heavy_lock's default) for the `{LOCK}` steps and the heavy-aware tools (tools/gpu_lock.py sees F16_HEAVY_LOCK_WEIGHT=2 and takes no
-flock, it still waits for other GPU processes); `private` (a file in OUT) for the raw-flock tools, which take the shared lock themselves; none for
-CPU steps, the weight-2 wrappers already there, tools/f16_gates.py (it holds the heavy lock per gate; a holder never acquires again) and row 24
+window allows (attempt 7's O7-LATE of activation-matrix@csm, reproduced with 24 busy loops).  `needs_gpu_hold`: yes for the
+`{LOCK}` steps and the self-locking tools (tools/gpu_lock.py sees F16_HEAVY_LOCK_WEIGHT=2 and takes no flock, it still waits for other GPU
+processes); no for CPU steps, the weight-2 wrappers already there, tools/f16_gates.py (it holds the heavy lock per gate; a holder never acquires again) and row 24
 (the timing window runs alone after its quiet check).  The plan lists the held steps in one `# GPU hold` line; the judged argv stays the step's.
 The wait for the hold is bounded (review 2 of WP EXCL, finding 4): heavy_lock polls the GPU file without blocking while it holds both slots,
 so a blocking tools/gpu_lock.py waiter can win every release and the hold would block every build until the step's timeout.  Every hold
 passes `--timeout GPU_HOLD_WAIT_SECONDS` (the runner's budget grows by the same bound: the wait is never charged to the command), and
 heavy_lock's busy exit (4, `heavy_lock: busy (weight 2, holder battery:gpu:...)`) ends the step BUSY (hold_busy), never FAIL.  A blocking
 flock after the slots was not taken: it has no timeout and a tools/gpu_lock.py holder whose command asks for a heavy slot would deadlock it.
-Under an outer weight-2 holder (the battery itself wrapped by heavy_lock) both slots and the shared GPU file are already held: `shared` and
-unheld steps run as they are, a `private` step is REFUSED (UsageError) -- its raw-flock tool takes the shared file itself and would find it
-held by the outer holder.
+Under an outer weight-2 holder (the battery itself wrapped by heavy_lock) both slots and the shared GPU file are already held: every step runs
+as it is.
 
 Row 24 (the D2 band and costs) is a separate invocation: `--row 24` never combines with another row or `--from`.
 Exit codes of `plan` / `run`: 0 every executed step met its expectation (PASS, OPEN-OWNER, MANUAL, SKIPPED), 1 a step failed or the invocation was
@@ -126,17 +124,17 @@ REQUIRED_CONTROLS = {  # ticket 46 row 18 (binding)
     "DEC-7": {"controls": ("emission-guide",)}, "DEC-8": {"controls": ("attach",)}, "DEC-9": {"controls": ("order",)},
     "RAS-1": {"controls": ("no-offset", "no-foreground-test", "edge-clamp")}}
 EXPECTED_RED_F15 = ("aniso-narrow-sun", "combo-all-lobes-env")  # docs/F15_HANDOFF.md:302 (RED only by these two)
-F15_TUPLE = ("gates_pass", "expectation_met", "discriminating", "pending")
+F15_TUPLE = ("gates_pass", "expectation_met", "discriminating", "must_fail")
 # Battery triage 2026-12-02 (attempt 2, 8.2): f15_check keys that F16 tickets ADDED after the 01b baseline (absent from its table by
 # construction).  Row 8.2 accepts one only when the candidate runs it green with a discriminating control (gates pass, expectation met,
-# discriminating, nothing pending); anything else present on one side only stays a finding.
+# discriminating, not must_fail); anything else present on one side only stays a finding.
 F16_ADDED_F15_KEYS = {"coverage-shadow-panes-sun@rt": "18a1 (1dfcc2f3)", "coverage-shadow-panes-sun@csm": "18b1 (a79f7bbf)"}
 F13_FIELDS = ("state", "gating_passed", "functional_passed", "independent_reference_pending")
 REGISTRATION_EXCLUDED = {"tools/test_f16_build.py": "the B0 harness's own test, registered by no ticket (review F17, R23)",
                          "tools/test_f16_writer_audit.py": "the B0 harness's own test, registered by no ticket (review F17, R23)"}
 REGISTRATION_NAMED = ("test_f16_band", "test_f16_archive_metrics", "test_f16_check", "test_f16_clip_check", "test_f16_activation_check",
                       "test_f16_reference", "test_f16_raster_reference", "test_f16_particles_reference", "test_f16_reference_decal",
-                      "test_f16_decal_overflow", "test_f16_corpus", "test_f16_costs")  # ticket 46 row 2
+                      "test_f16_corpus", "test_f16_costs")  # ticket 46 row 2
 REGISTRATION_CPP = ("tests/test_f16_layouts.cpp", "tests/test_decal_scene.cpp", "tests/test_decal_math.cpp")
 BASE_ALLOCATION_RANGES = {"f15-check report.json": (16, 123), "f13-f14 renderer.json": (61, 426), "apple9-f15 <s>-<fam>.json": (85, 97),
                           "clips (brief 42b)": (77, 82)}  # brief 46a "Code at the base" (review F9)
@@ -160,8 +158,8 @@ UV_U = "uv run --offline --no-project --python 3.13 --with numpy --with pillow p
 UV_M = "uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I".split()
 
 # --- lock classes (A4; the membership is the evidence of brief 46a "Code at the base") -------------------------------------------------
-HEAVY_AWARE_TOOLS = ("tools/f16_check.py", "tools/f16_clip_check.py", "tools/f16_band.py", "tools/f16_costs.py", "tools/f16_apple9.sh")
-RAW_FLOCK_TOOLS = ("tools/f15_check.py", "tools/f15_clip_check.py", "tools/f16_corpus.py", "tools/f16_corpus_freeze.sh", "tools/f13_f14_check.py",
+HEAVY_AWARE_TOOLS = ("tools/f16_check.py", "tools/f16_clip_check.py", "tools/f16_band.py", "tools/f16_costs.py", "tools/f16_apple9.sh",
+                   "tools/f15_check.py", "tools/f15_clip_check.py", "tools/f16_corpus.py", "tools/f16_corpus_freeze.sh", "tools/f13_f14_check.py",
                    "tools/f15_permutations.py", "tools/f15_reactive_check.py", "tools/f15_transport_check.py", "tools/f15_glass_receiver_check.py",
                    "tools/f15_walk_clip_check.py", "tools/f15_chess_check.py", "tools/f15_shadowed_hit_check.py", "tools/f15_residue_check.py",
                    "tools/f15_gi_environment_check.py")
@@ -187,10 +185,11 @@ CLOSURE_BRIEFS = ("46c",)   # closure round (attempt 7): the one ticket-46 brief
 TIMING_TOOLS = ("tools/f16_costs.py", "tools/f16_band.py")   # closure round: timing tools run only in row 24 (the quiet, last invocation)
 # BUSY_RULES: the busy exit code of each tool (module docstrings / lines of brief 46a "Code at the base"; NOT all 4).
 BUSY_RULES = {"f16_check.py": 4, "f16_clip_check.py": 4, "f16_costs.py": 4, "f16_band.py": 4, "f16_corpus.py": 4, "f15_check.py": 4,
-              "f15_chess_check.py": 4, "f15_transport_check.py": 4, "f15_glass_receiver_check.py": 4, "f15_shadowed_hit_check.py": 4,
-              "f15_walk_clip_check.py": 4, "f15_residue_check.py": 4, "f15_gi_environment_check.py": 4,
-              "f15_permutations.py": 3, "f15_reactive_check.py": 3, "f15_clip_check.py": 3, "f13_f14_check.py": 1}
-BUSY_REGEX = re.compile(r"GPU busy|another cooperating Phosphor GPU verification owns the lock")
+              "f15_chess_check.py": 4, "f15_glass_receiver_check.py": 4, "f15_walk_clip_check.py": 4,
+              "f15_permutations.py": 3, "f15_reactive_check.py": 3, "f15_clip_check.py": 3, "f13_f14_check.py": 1, "f7_f8_check.py": 1,
+              "f13_overflow_emission_check.sh": 3, "f15_lobe_guide_overflow_check.sh": 3, "f15_subsurface_overflow_check.sh": 3,
+              "f15_transport_overflow_check.sh": 3, "f16_overflow_environment_check.sh": 3}
+BUSY_REGEX = re.compile(r"another cooperating Phosphor GPU verification owns the lock|other GPU jobs are running")
 
 # --- the manifest layer (brief 46a2 B1-B4): every name and number with its source ---------------------------------------------------------
 SCHEMA_BRIEF = "phos.f16-battery-brief.v1"          # B2: the schema ids of the five file kinds
@@ -258,7 +257,7 @@ def _base(path):
 
 def _tables():
     table = {}
-    for names, cls in ((HEAVY_AWARE_TOOLS, "self"), (RAW_FLOCK_TOOLS, "self"), ((GATES_TOOL,), "self"), (GPU_LOCK_TOOLS, "gpu_lock"),
+    for names, cls in ((HEAVY_AWARE_TOOLS, "self"), ((GATES_TOOL,), "self"), (GPU_LOCK_TOOLS, "gpu_lock"),
                        (GPU_LOCK_COMMANDS, "gpu_lock"), (HEAVY2_TOOLS, "heavy2"), (NONE_TOOLS, "none"), (NONE_COMMANDS, "none")):
         for name in names:
             table[_base(name)] = cls
@@ -368,7 +367,7 @@ class Step:
     plan_text: str = None
     declared_lock: str = None
     min_free_gib: float = None
-    hold: str = None                   # F16.46: the GPU hold of the step's jobs (gpu_hold: shared | private | None), set at plan time
+    hold: bool = False                 # F16.46: the step's jobs run inside a weight-2 GPU hold (needs_gpu_hold), set at plan time
 
 
 @dataclass
@@ -647,59 +646,48 @@ GPU_HOLD_EXEMPT_ROWS = (24,)   # the timing window: alone after 24.pre0's quiet 
 GPU_HOLD_WAIT_SECONDS = 1800   # review 2 of WP EXCL, finding 4: the longest a hold waits for the slots and the GPU file (heavy_lock --timeout)
 HEAVY_BUSY_EXIT = 4            # tools/heavy_lock.py EXIT_BUSY
 HEAVY_BUSY = re.compile(r"^heavy_lock: busy \(weight 2, holder battery:gpu:", re.M)
-PRIVATE_GPU_LOCK = "gpu-hold-private.lock"   # the GPU lock file of a `private` hold (OUT/<this>): never the shared one
 # The tools a `zsh -c` string declared `self` may name, by hold (beside the A4 tables, which stay brief 46a's evidence):
 OWN_HEAVY_TOOLS = (GATES_TOOL, "tools/linux_container_check.sh")   # they take tools/heavy_lock.py themselves (its --heavy-lock: weight 1)
-HOLD_RAW_TOOLS = (*RAW_FLOCK_TOOLS, "tools/f15_corpus.py")          # tools/f15_corpus.py:89-99: a non-blocking flock of the shared file
-HOLD_AWARE_TOOLS = (*HEAVY_AWARE_TOOLS, "tools/f16_battery/patches/ctrl_step.py")   # ctrl_step.py:191-192 skips gpu_lock.hold at weight 2
+HOLD_AWARE_TOOLS = (*HEAVY_AWARE_TOOLS, "tools/f15_corpus.py", "tools/f16_battery/patches/ctrl_step.py")
 
 
-def gpu_hold(argv, declared=None):
-    """The GPU lock file of the weight-2 hold an expanded command needs: "shared", "private" or None (no hold).  A `zsh -c` string declared
-    `self` must name a tool of OWN_HEAVY_TOOLS, HOLD_RAW_TOOLS or HOLD_AWARE_TOOLS (PlanError otherwise: no GPU job runs unheld by omission)."""
+def needs_gpu_hold(argv, declared=None):
+    """Whether an expanded command runs inside a weight-2 GPU hold.  A `zsh -c` string declared `self` must name a tool of
+    OWN_HEAVY_TOOLS or HOLD_AWARE_TOOLS (PlanError otherwise: no GPU job runs unheld by omission)."""
     wrapper, inner = strip_wrapper(argv)
     if wrapper == "heavy2":
-        return None   # a build or archive_build_time.py: already weight 2
+        return False   # a build or archive_build_time.py: already weight 2
     if wrapper == "gpu_lock":
-        return "shared"   # tools/gpu_lock.py under F16_HEAVY_LOCK_WEIGHT=2 takes no flock (a flock of its own would wait for the hold)
+        return True   # tools/gpu_lock.py under F16_HEAVY_LOCK_WEIGHT=2 takes no flock (a flock of its own would wait for the hold)
     name, extra = command_tool(inner)
     if name == "shell-c":
         if declared != "self":
-            return None   # declared none: CPU only (a declared gpu_lock string has the wrapper, above)
+            return False   # declared none: CPU only (a declared gpu_lock string has the wrapper, above)
         text = extra or ""
-        own, raw, aware = ([_base(t) for t in table if _base(t) in text] for table in (OWN_HEAVY_TOOLS, HOLD_RAW_TOOLS, HOLD_AWARE_TOOLS))
+        own, aware = ([_base(t) for t in table if _base(t) in text] for table in (OWN_HEAVY_TOOLS, HOLD_AWARE_TOOLS))
         if own:
-            if raw or aware:
-                raise PlanError(f"GPU hold: a `zsh -c` string names {own}, which take the heavy lock themselves, beside GPU tools {raw + aware}")
-            return None
-        if raw and aware:
-            raise PlanError(f"GPU hold: a `zsh -c` string names raw-flock tools {raw} and heavy-aware tools {aware}: split the step")
-        if not raw and not aware:
+            if aware:
+                raise PlanError(f"GPU hold: a `zsh -c` string names {own}, which take the heavy lock themselves, beside GPU tools {aware}")
+            return False
+        if not aware:
             raise PlanError("GPU hold: a `zsh -c` string declared self names no tool of a known GPU hold: " + text[:200])
-        return "private" if raw else "shared"
-    if name in {_base(t) for t in RAW_FLOCK_TOOLS}:
-        return "private"   # it takes the shared lock itself, non-blocking: a hold of that file would make it busy
-    if name in {_base(t) for t in HEAVY_AWARE_TOOLS}:
-        return "shared"
-    return None   # CPU-only tools and tools/f16_gates.py (it takes the heavy lock per gate)
+        return True
+    return name in {_base(t) for t in HEAVY_AWARE_TOOLS}   # not the CPU-only tools, nor tools/f16_gates.py (it takes the heavy lock per gate)
 
 
-def hold_busy(mode, code, text):
+def hold_busy(hold, code, text):
     """Review 2 of WP EXCL, finding 4: the hold itself timed out (heavy_lock's busy exit and its line in the log): the GPU is busy, the
     command never started.  False for an unheld step and for any other exit 4 (a tool's own busy rule is is_busy's)."""
-    return mode is not None and code == HEAVY_BUSY_EXIT and HEAVY_BUSY.search(text or "") is not None
+    return hold and code == HEAVY_BUSY_EXIT and HEAVY_BUSY.search(text or "") is not None
 
 
 class HoldBusy(Exception):
     """A builtin's GPU job could not get its hold within GPU_HOLD_WAIT_SECONDS: the step is BUSY (run_builtin)."""
 
 
-def gpu_hold_words(ctx, holder, mode):
-    words = ["python3", "-I", f"{ctx.phase}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", f"battery:gpu:{holder}",
-             "--timeout", str(GPU_HOLD_WAIT_SECONDS)]
-    if mode == "private":
-        words += ["--gpu-lock", str(pathlib.Path(ctx.out) / PRIVATE_GPU_LOCK)]
-    return [*words, "--"]
+def gpu_hold_words(ctx, holder):
+    return ["python3", "-I", f"{ctx.phase}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", f"battery:gpu:{holder}",
+            "--timeout", str(GPU_HOLD_WAIT_SECONDS), "--"]
 
 
 def expand_text(text, ctx, step_id=None, k=None, strict=False, check=None):
@@ -843,7 +831,7 @@ def lock_class(argv, declared=None):
 
 
 def _scan_shell_string(text, declared):
-    self_names = [_base(t) for t in (*HEAVY_AWARE_TOOLS, *RAW_FLOCK_TOOLS, GATES_TOOL)]
+    self_names = [_base(t) for t in (*HEAVY_AWARE_TOOLS, GATES_TOOL)]
     gpu_names = [_base(t) for t in GPU_LOCK_TOOLS]
     self_hits = [t for t in self_names if t in text]
     # `phosphor` / `leaks` count as a hit only in COMMAND position (start, after ; & | ( { do then exec, past NAME=value words): a path argument such
@@ -856,7 +844,7 @@ def _scan_shell_string(text, declared):
         raise PlanError(f"zsh -c step declared lock self but the string names gpu_lock tools {gpu_hits}")
 
 
-def _gate_selection(inner, read_brief):
+def _check_gate_ids(inner, read_brief):
     ticket, only = None, []
     for i, word in enumerate(inner):
         if word == "--ticket" and i + 1 < len(inner):
@@ -866,11 +854,9 @@ def _gate_selection(inner, read_brief):
     if ticket is None:
         raise PlanError("tools/f16_gates.py step without --ticket")
     brief = read_brief(ticket)
-    gates = [g for g in brief["gates"] if not only or g["id"] in only]
-    missing = sorted(set(only) - {g["id"] for g in gates})
+    missing = sorted(set(only) - {g["id"] for g in brief["gates"]})
     if missing:
         raise PlanError(f"ticket {ticket}: unknown gate ids {missing}")
-    return gates
 
 
 def validate_step(step, read_brief=None):
@@ -885,13 +871,7 @@ def validate_step(step, read_brief=None):
         if wrapper:
             raise PlanError(f"{name} is never wrapped in a lock (it takes the heavy lock per gate)")
         reader = read_brief or (lambda ticket: f16_brief.read_from_phase(ticket))
-        raw = [_base(t) for t in RAW_FLOCK_TOOLS]
-        for gate in _gate_selection(inner, reader):
-            for command in (gate["cmd"], gate["control"]["cmd"]):
-                text = " ".join(command)
-                for tool in raw:
-                    if tool in text:
-                        raise PlanError(f"gate {gate['id']} names raw-flock tool {tool}: run it as a gate-direct step, never through f16_gates.py")
+        _check_gate_ids(inner, reader)
         return cls
     expected = {"self": None, "none": None, "gpu_lock": "gpu_lock", "heavy2": "heavy2"}[cls]
     if cls == "self" and wrapper:
@@ -953,7 +933,7 @@ def rigless_script(spec, name):
 
 
 def rest(registry):
-    return [n for n, s in registry.keys.items() if n not in registry.retired and not variant_only(s, n) and not rigless_script(s, n)]
+    return [n for n, s in registry.keys.items() if not variant_only(s, n) and not rigless_script(s, n)]
 
 
 def capture_rest(registry):
@@ -969,20 +949,20 @@ def capture_rest(registry):
 # A rig whose every renderer process runs without the validation layers on purpose cannot be a --validate run (f16_check
 # backend_validation_problems refuses it as invalid: device sample 2026-12-06, activation-sequence and activation-hitch exit 6 with
 # modes {'none': N}).  VALIDATION_STRIPPED maps a backend script to its strip-all rigs ("*": every rig):
-#   f16_absence.sh            environment() strips MTL_DEBUG_LAYER / MTL_SHADER_VALIDATION from every run (tools/f16_absence.py:167-168).
-#   f16_activation_gate.sh    environment() strips both unless debug_layer (tools/f16_activation_gate.py:125-131); only judge_overflow
+#   f16_absence.py            environment() strips MTL_DEBUG_LAYER / MTL_SHADER_VALIDATION from every run (tools/f16_absence.py:167-168).
+#   f16_activation_gate.py    environment() strips both unless debug_layer (tools/f16_activation_gate.py:125-131); only judge_overflow
 #                             passes debug_layer=True (:606), so every other handler's rig strips all (judge_acceptance :573, the rest
 #                             through run_engine).  activation-matrix@overflow keeps the API layer and stays.
-#   f16_raster_toggle_check.sh  judge_activation runs tools/f16_activation_check.sh with ag.environment() (:96, the script unsets both
+#   f16_raster_toggle_check.py  judge_activation runs tools/f16_activation_check.sh with ag.environment() (:96, the script unsets both
 #                             itself, tools/f16_activation_check.sh:34); judge_deferral keeps the API layer (debug_layer=True, :149/:168/:200).
 # A rig missing here fails loudly (exit 6) instead of dropping out silently; tools/test_f16_battery.py pins the lists to the handlers.
 VALIDATION_STRIPPED = {
-    "tools/f16_absence.sh": "*",
-    "tools/f16_activation_gate.sh": ("sequence", "sequence-cold", "sequence-declared", "hitch", "hitch-declared", "toggle-acceptance",
+    "tools/f16_absence.py": "*",
+    "tools/f16_activation_gate.py": ("sequence", "sequence-cold", "sequence-declared", "hitch", "hitch-declared", "toggle-acceptance",
                                      "matrix-apple9", "matrix-rt", "matrix-csm", "matrix-temporal", "matrix-atmosphere", "matrix-async",
                                      "matrix-transients",
                                      "order-grow"),   # OIT5's rig (judge_order_grow: warm_row + run_engine, no debug_layer): rebase onto b5b1e31b
-    "tools/f16_raster_toggle_check.sh": ("activation",),
+    "tools/f16_raster_toggle_check.py": ("activation",),
 }
 
 
@@ -993,14 +973,14 @@ def validation_stripped(name, spec):
 
 
 def backend_rest(registry, validate=False):
-    """The active script and self-check keys of the rest selector whose shape applies to row 19 (--family apple9) or, with `validate`,
+    """The script and self-check keys of the rest selector whose shape applies to row 19 (--family apple9) or, with `validate`,
     row 22: not a key that forces the family itself (`apple9` in its name), and under `validate` not a strip-all rig
     (validation_stripped)."""
     out = []
     for name in rest(registry):
         spec = registry.keys[name]
         backend = spec["kind"] == "script" or bool(spec.get("self_check"))
-        if not backend or f16_check.key_state(registry, name) != "active" or "apple9" in name:
+        if not backend or "apple9" in name:
             continue
         if validate and validation_stripped(name, spec):
             continue
@@ -1017,7 +997,7 @@ def rt_capture(spec):
 
 def default_partition(registry, derived=DEFAULT_DERIVED_RIG_KEYS):
     capture = capture_rest(registry)
-    variants = [n for n, s in registry.keys.items() if n not in registry.retired and variant_only(s, n)]
+    variants = [n for n, s in registry.keys.items() if variant_only(s, n)]
     plain, api, shader = split_validate(registry, Invocation(step_id="22.1", only=capture, validate=True))
     return {"18": [Invocation(step_id="18.1", only=[*rest(registry), *derived]), Invocation(step_id="18.2", only=variants, variant="overflow")],
             "19": [Invocation(step_id="19.1", only=capture, family="apple9")],
@@ -2045,10 +2025,11 @@ def entry_step(entry):
         token = "{CHECK}" if spec["out"] == "row18" else "{STEP}"
         binary = "{MBIN}" if entry.marker else "{BIN}"
         timeout = TIMEOUT_ROW18 if spec["out"] == "row18" else DEFAULT_TIMEOUT
-        args = dict(flags, type="f16-run", inv=inv, out=spec["out"], out_token=token, expect=spec["expect"], binary=binary)
+        marker_expect = spec["expect"] if entry.cwd == "marker" else None
+        args = dict(flags, type="f16-run", inv=inv, out=spec["out"], out_token=token, marker_expect=marker_expect, binary=binary)
         if inv.validate:
             return Step(id=eid, row=entry.row, name=name, kind="composite", args=dict(args, composite="f16-run"), timeout=timeout, cwd=cwd, **common)
-        return command_step(eid, name, _check_step(None, inv, entry.row, token, spec["expect"], binary), timeout=timeout, cwd=cwd, args=args, **common)
+        return command_step(eid, name, _check_step(inv, token, marker_expect, binary), timeout=timeout, cwd=cwd, args=args, **common)
     if etype == "command":
         return command_step(eid, name, spec["argv"], env=dict(spec.get("env", {})), cwd=cwd, expect_exit=spec["expect_exit"], expect_regex=spec.get("expect_regex"),
                             reject_regex=spec.get("reject_regex"), timeout=spec.get("timeout", DEFAULT_TIMEOUT), disk_gib=spec.get("disk_gib"),
@@ -2133,9 +2114,8 @@ def _capture_eligible(spec, name):
 
 def automatic_keys(registry):
     """B2 `automatic`: per row exactly the keys 46a's selectors drop by rule that the row would otherwise select."""
-    live = [name for name in registry.keys if name not in registry.retired]
-    row18 = [n for n in live if rigless_script(registry.keys[n], n) or variant_only(registry.keys[n], n)]
-    capture = [n for n in live if variant_only(registry.keys[n], n) and _capture_eligible(registry.keys[n], n)]
+    row18 = [n for n in registry.keys if rigless_script(registry.keys[n], n) or variant_only(registry.keys[n], n)]
+    capture = [n for n in registry.keys if variant_only(registry.keys[n], n) and _capture_eligible(registry.keys[n], n)]
     return {"18": row18, "19": capture, "22": capture}
 
 
@@ -2240,7 +2220,7 @@ def f16_run_parts(step, registry):
             items.append(f"# {part.step_id} skipped: no selected keys")
             continue
         own = part.api_only or part.shader_rt
-        argv = _check_step(None, part, step.row, "{STEP}" if own else args["out_token"], args["expect"], args["binary"])
+        argv = _check_step(part, "{STEP}" if own else args["out_token"], args["marker_expect"], args["binary"])
         post = []
         if part.api_only:
             argv = ["env", "MTL_DEBUG_LAYER=1", "MTL_DEBUG_LAYER_WARNING_MODE=nslog", *argv]
@@ -2293,7 +2273,7 @@ def patch_run_steps(step, ctx, commit):
     else:
         inv = Invocation(step_id=step.id, only=list(run["only"]), variant=run.get("variant"), family=run.get("family"), signal=run.get("signal"),
                          timeout=run.get("timeout"), extras=list(run.get("extra", [])))
-        item = command_step(step.id, step.name, _check_step(None, inv, step.row, "{STEP}", run["expect"]), cwd="{ROOT}", timeout=DEFAULT_TIMEOUT,
+        item = command_step(step.id, step.name, _check_step(inv, "{STEP}"), cwd="{ROOT}", timeout=DEFAULT_TIMEOUT,
                             args=dict(flags, inv=inv, out="own"), pre=ready, **common)
     return [build, item]
 
@@ -2996,17 +2976,21 @@ def f15_states(baseline, candidate, baseline_dir=None, candidate_dir=None, accep
     added = F16_ADDED_F15_KEYS if added is None else added
     base = {s["scenario"]: s for s in baseline.get("scenarios", [])}
     cand = {s["scenario"]: s for s in candidate.get("scenarios", [])}
+
+    def state_of(scenario):  # the frozen 01b table calls the last field "pending"
+        return tuple({"must_fail": scenario.get("pending"), **scenario}.get(k) for k in F15_TUPLE)
+
     for name in sorted(set(base) | set(cand)):
         if name in cand and name not in base and name in added:
-            state = tuple(cand[name].get(k) for k in F15_TUPLE)
+            state = state_of(cand[name])
             if state == (True, True, True, None):
                 found.notes.append(f"added by F16 ticket {added[name]}: {name} green with a discriminating control")
             else:
                 found.add(name, f"added by F16 ticket {added[name]} but not green in the candidate: {list(state)} {F15_TUPLE}")
         elif name not in base or name not in cand:
             found.add(name, f"present in the {'baseline' if name in base else 'candidate'} only")
-        elif tuple(base[name].get(k) for k in F15_TUPLE) != tuple(cand[name].get(k) for k in F15_TUPLE):
-            found.add(name, f"state differs: {[base[name].get(k) for k in F15_TUPLE]} -> {[cand[name].get(k) for k in F15_TUPLE]} {F15_TUPLE}")
+        elif state_of(base[name]) != state_of(cand[name]):
+            found.add(name, f"state differs: {list(state_of(base[name]))} -> {list(state_of(cand[name]))} {F15_TUPLE}")
     if baseline_dir is not None and candidate_dir is not None:
         for name in sorted(set(base) & set(cand)):
             a, b = pathlib.Path(baseline_dir) / name, pathlib.Path(candidate_dir) / name
@@ -3105,8 +3089,8 @@ def completeness(registry, documents, exclusions=None, required_controls=None, g
     by_key = {}
     for variant, e in entries:
         by_key.setdefault(e["key"], []).append((variant, e))
-    found.data.update(pending=[], listed=[], excluded=[])
-    for name in [*(n for n in registry.keys if n not in registry.retired), *derived]:  # (1) an entry per key, with the credit rules
+    found.data.update(excluded=[])
+    for name in [*registry.keys, *derived]:  # (1) an entry per key, with the credit rules
         if name in exclusions:
             found.notes.append(f"excluded for row 18: {name} ({exclusions[name]})")
             found.data["excluded"].append(name)
@@ -3120,28 +3104,21 @@ def completeness(registry, documents, exclusions=None, required_controls=None, g
             covered = name in by_key
         if not covered:
             found.add(name, "no row-18 entry" + (" in a --variant overflow document" if spec is not None and variant_only(spec, name) else ""))
-    for variant, e in entries:  # (2) pending keys and (3) expectations
-        if e.get("state") == "pending":
-            label = f"{e['key']} (owner {e.get('owner')})"
-            if e.get("gated"):
-                found.add(e["key"], f"gated key is pending (owner {e.get('owner')})")
-                found.data["pending"].append(label)
-            else:
-                found.data["listed"].append(label)
+    for _, e in entries:  # (2) expectations
         if not (e.get("expectation") or {}).get("met", False):
             found.add(e["key"], "expectation not met")
-    for gate_id in gate_ids:  # (4) a passing gated entry with failing controls per id
+    for gate_id in gate_ids:  # (3) a passing gated entry with failing controls per id
         gated = [e for _, e in entries if e.get("gate") == gate_id and e.get("gated")]
-        passing = [e for e in gated if e.get("state") == "active" and (e.get("result") or {}).get("pass")]
+        passing = [e for e in gated if (e.get("result") or {}).get("pass")]
         if not passing:
             # An id whose every live gated key is excluded for row 18 ("one judging entry per key": its own step judges it, e.g.
             # PAR-5 -> 46c.PAR5-35a-p5k1) has no row-18 entry by construction; that step's own verdict counts in its row (attempt 7b
             # 18.C named PAR-5 although 18.46c.PAR5-35a-p5k1 passed).
-            own = sorted(n for n, s in registry.keys.items() if n not in registry.retired and s.get("gate") == gate_id and s.get("gated"))
+            own = sorted(n for n, s in registry.keys.items() if s.get("gate") == gate_id and s.get("gated"))
             if not gated and own and all(n in exclusions for n in own):
                 found.notes.append(f"{gate_id}: every gated key is excluded for row 18 and judged by its own step ({' '.join(own)})")
                 continue
-            found.add(gate_id, "no passing gated active entry")
+            found.add(gate_id, "no passing gated entry")
             continue
         for e in gated:
             for control, result in (e.get("controls") or {}).items():
@@ -3149,8 +3126,8 @@ def completeness(registry, documents, exclusions=None, required_controls=None, g
                     found.add(gate_id, f"key {e['key']}: control {control} does not fail the gate")
         if not any(e.get("controls") for e in passing):
             found.add(gate_id, "no passing gated entry carries a control")
-    for gate_id, config in required.items():  # (5) the ticket's required controls
-        passing = [e for _, e in entries if e.get("gate") == gate_id and e.get("gated") and e.get("state") == "active" and (e.get("result") or {}).get("pass")]
+    for gate_id, config in required.items():  # (4) the ticket's required controls
+        passing = [e for _, e in entries if e.get("gate") == gate_id and e.get("gated") and (e.get("result") or {}).get("pass")]
         for control in config["controls"]:
             for key in (config.get("keys") or (None,)):
                 scope = [e for e in passing if key is None or _base_key(e["key"]) == key]
@@ -3991,7 +3968,7 @@ def _option_values(words, option):
 
 
 def _o7_backend_run(argv, scripts, status, cwds):
-    """(name, script, out folder, rig, rest, program) of the first `zsh|bash <registry script> <.../phosphor> <out> <rig> ...` in `argv`
+    """(name, script, out folder, rig, rest, program) of the first `zsh|bash <wrapper of a registry script> <.../phosphor> <out> <rig> ...` in `argv`
     (rest up to a shell operator), None without one or when its out folder does not exist."""
     for i in range(len(argv) - 4):
         script = argv[i + 1]
@@ -4003,17 +3980,19 @@ def _o7_backend_run(argv, scripts, status, cwds):
                 if SHELL_OPERATOR.match(word):
                     break
                 rest.append(word)
-            return (scripts[known], known, out, argv[i + 4], rest, argv[i + 2]) if out is not None and out.is_dir() else None
+            return (*scripts[known], out, argv[i + 4], rest, argv[i + 2]) if out is not None and out.is_dir() else None
     return None
 
 
 def o7_recorded_backends(roots, registry, cwds=(), plan=None):
     """The backend runs a status file records outside the f16_check outputs (WP EXCL): ([(folder, results-like doc)] of each `f16_check.py
     --run ... --out O` whose O holds no results.json (an aborted run), [(name, script, out folder, rig, rest, program)] of each `zsh
-    <registry script> <binary> <out> <rig> ...` (a gate's control run)).  Attempt 7b: also each such backend run that a line of `plan`
+    <wrapper> <binary> <out> <rig> ...` (a gate's control run)).  Attempt 7b: also each such backend run that a line of `plan`
     (plan.txt) starts directly -- 18.46c.OIT5-f / -g (tools/f16_activation_gate.sh order-grow) and STEPS2-20a (tools/f16_reactive_check.sh
     on a patch-run tree) were O7-MISSING."""
-    scripts = {spec["script"]: name for name, spec in registry.keys.items() if spec.get("kind") == "script" and spec.get("script")}
+    # the wrappers that remain, f16_activation_gate.sh and f16_reactive_check.sh, have the stem of the Python file that the key names
+    scripts = {str(pathlib.PurePosixPath(spec["script"]).with_suffix(".sh")): (name, spec["script"]) for name, spec in registry.keys.items()
+               if spec.get("kind") == "script" and spec.get("script")}
     checks, backends = [], []
     if plan is not None and pathlib.Path(plan).is_file():
         for line in pathlib.Path(plan).read_text(errors="replace").splitlines():
@@ -4156,7 +4135,7 @@ def o7_jobs(registry, check, binary, step_dir, keys18, shim="{SHIM}", roots=(), 
             continue
         label = "rec/" + hashlib.sha256("\0".join(identity[:2] + identity[2]).encode()).hexdigest()[:12]
         given = str(shim(()) if callable(shim) else shim)
-        recorded[identity] = O7Job(name, "script", label, ["zsh", script, given, str(pathlib.Path(step_dir) / label), rig, *rest], covers=[str(out)])
+        recorded[identity] = O7Job(name, "script", label, [*f16_check.SCRIPT_PYTHON, script, given, str(pathlib.Path(step_dir) / label), rig, *rest], covers=[str(out)])
         jobs.append(recorded[identity])
     for (program_name, why), covered_reports in sorted(other.items()):
         jobs.append(O7Job(program_name, "listed", "", [], covers=sorted(set(covered_reports)), why=why))
@@ -4173,11 +4152,11 @@ def _o7_script_job(jobs, scripts, name, spec, rig, folder, suffix, tokens, shim,
     given = str(shim(tokens) if callable(shim) else shim)
     out = pathlib.Path(step_dir) / folder
     script = spec["script"]   # relative: 23.2 runs in {ROOT}
-    job = O7Job(name, "script", folder, ["zsh", script, given, str(out), rig], covers=[cover], suffix=suffix, tokens=tokens)
+    job = O7Job(name, "script", folder, [*f16_check.SCRIPT_PYTHON, script, given, str(out), rig], covers=[cover], suffix=suffix, tokens=tokens)
     scripts[identity] = job
     jobs.append(job)
     for control in spec.get("controls", []):
-        jobs.append(O7Job(name, "script", folder, ["zsh", script, given, str(out / f"control-{control}"), rig, "--control", control],
+        jobs.append(O7Job(name, "script", folder, [*f16_check.SCRIPT_PYTHON, script, given, str(out / f"control-{control}"), rig, "--control", control],
                           suffix=suffix, tokens=tokens))
 
 
@@ -4293,14 +4272,9 @@ def write_outputs(ctx, manifest=EMPTY_MANIFEST):
                 owners.setdefault(item["owner"], set()).add(item["row"])
     owner_open = {k: sorted(v) for k, v in sorted(owners.items())}
     manual = [{"id": r.id, "name": r.name} for r in newest.values() if r.verdict == "MANUAL"]
-    pending = []
-    completeness_runs = [r for r in newest.values() if r.id == "18.C"]
-    if completeness_runs:
-        detail = _json(step_folder(out, "18.C", completeness_runs[-1].k) / "completeness.json")
-        pending = (detail or {}).get("pending", [])
     steps = [{"id": r.id, "row": r.row, "run": r.k, "exit": r.exit, "verdict": r.verdict, "name": r.name} for r in newest.values()]
     out.mkdir(parents=True, exist_ok=True)
-    (out / "summary.json").write_text(json.dumps({"rows": rows, "steps": steps, "owner_open": owner_open, "manual": manual, "pending_keys": pending,
+    (out / "summary.json").write_text(json.dumps({"rows": rows, "steps": steps, "owner_open": owner_open, "manual": manual,
                                                   "markers": list(manifest.markers), "binary": binary}, indent=2) + "\n")
     head = (f"phosphor {binary['phosphor']['sha256'][:16]}..., metallib {binary['metallib']['sha256'][:16]}..., archive {binary['archive']['sha256'][:16]}..."
             if len(binary) >= 3 else "binary.sha256: not recorded yet")
@@ -4309,7 +4283,6 @@ def write_outputs(ctx, manifest=EMPTY_MANIFEST):
         lines.append(f"| {r['row']} {r['title']} | {r['origin']} | {' '.join(r['steps']) or '-'} | {' '.join(map(str, r['exits'])) or '-'} | {r['verdict']} | {r['folder']} |")
     lines += ["", "## Open owner items"] + ([f"- {k}: rows {v}" for k, v in owner_open.items()] or ["- none"])
     lines += ["", "## Manual steps"] + ([f"- {m['id']}: {m['name']}" for m in manual] or ["- none"])
-    lines += ["", "## Pending keys"] + ([f"- {p}" for p in pending] or ["- none"])
     lines += ["", "## Manifest coverage"] + ([f"- {brief} {sid} {cls}: {why}" for brief, sid, cls, why in manifest.coverage] or ["- none"])
     markers = []
     for name in manifest.markers:
@@ -4623,7 +4596,7 @@ class Battery:
         return commit
 
     def marker_presets_tool(self, commit, placeholder=True):
-        """The user-presets tool of a marker build: the marker tree's own, or the phase's when the commit predates it (pre-f15-cache: an F15
+        """The user-presets tool of a marker build: the marker tree's own, or the phase's when the commit predates it (an older
         commit plus the F16-B0 CMakePresets.json, whose hidden base presets the phase tool's presets inherit)."""
         code, _ = self.git("cat-file", "-e", f"{commit}:{MARKER_PRESETS_TOOL}")
         if placeholder:
@@ -4841,7 +4814,7 @@ class Battery:
                 raise PlanError(f"{step.id}: " + "; ".join(problems))
             argv = self.expand(step)
             step.lock = validate_step(dataclasses.replace(step, argv=argv), read_brief=lambda ticket: self.read_brief(ticket))
-            step.hold = None if step.row in GPU_HOLD_EXEMPT_ROWS else gpu_hold(argv, step.declared_lock)
+            step.hold = step.row not in GPU_HOLD_EXEMPT_ROWS and needs_gpu_hold(argv, step.declared_lock)
         elif step.kind == "gate-direct":
             head = self.head_sha()
             brief = self.read_brief(step.args["ticket"], branch=head)
@@ -4852,10 +4825,8 @@ class Battery:
             if validate_step(probe) != "self":
                 raise PlanError(f"{step.id}: direct gate {gate['id']} is not a self-locking command")
             step.lock = "self"
-            holds = {gpu_hold(list(command), "self") for command in (gate["cmd"], gate["control"]["cmd"])} - {None}
-            if len(holds) > 1:
-                raise PlanError(f"{step.id}: direct gate {gate['id']} and its control need different GPU holds {sorted(holds)}")
-            step.hold = None if step.row in GPU_HOLD_EXEMPT_ROWS or not holds else holds.pop()
+            holds = [needs_gpu_hold(list(command), "self") for command in (gate["cmd"], gate["control"]["cmd"])]
+            step.hold = step.row not in GPU_HOLD_EXEMPT_ROWS and any(holds)
 
     def plan_line(self, step):
         if step.plan_text is not None:
@@ -4879,10 +4850,9 @@ class Battery:
             if index + 1 == len(rows) or rows[index + 1] != row + 1:
                 spans.append(str(start) if start == row else f"{start}-{row}")
                 start = None
-        held = {mode: [s.id for s in steps if s.hold == mode] for mode in ("shared", "private")}
-        if held["shared"] or held["private"]:
-            lines.append(f"# GPU hold (tools/heavy_lock.py run --weight 2 per job, F16.46): shared GPU lock {len(held['shared'])} step(s) "
-                         f"{' '.join(held['shared']) or '-'}; private GPU lock file {len(held['private'])} step(s) {' '.join(held['private']) or '-'}")
+        held = [s.id for s in steps if s.hold]
+        if held:
+            lines.append(f"# GPU hold (tools/heavy_lock.py run --weight 2 per job, F16.46): {len(held)} step(s) {' '.join(held)}")
         owners = {s.owner for s in steps if s.owner and self.manifest.owner_answers.get(s.owner) is None}
         manual = sum(1 for s in steps if s.kind == "manual")
         markers = list(self.manifest.markers)
@@ -4896,25 +4866,22 @@ class Battery:
         with open(self.ctx.out / "steps.txt", "a") as handle:
             handle.write(line + "\n")
 
-    def held(self, mode, holder, argv):
-        """argv inside the weight-2 GPU hold `mode` (gpu_hold), or argv itself for None (module docstring "GPU hold")."""
-        if mode is None:
+    def held(self, hold, holder, argv):
+        """argv, inside the weight-2 GPU hold when `hold` (module docstring "GPU hold")."""
+        if not hold:
             return list(argv)
         outer = os.environ.get("F16_HEAVY_LOCK_WEIGHT")
         if outer == "2":
-            if mode == "private":   # review 2 of WP EXCL, finding 5: a raw-flock tool takes the shared file itself; the outer holder holds it
-                raise UsageError(f"the battery runs under a weight-2 heavy_lock holder, which holds the shared GPU lock file: the raw-flock tool of "
-                                 f"{holder} (a `private` hold) would find it held and report busy; run this step without an outer holder")
             return list(argv)   # the battery itself runs under a weight-2 holder: both slots and the shared GPU file are already held
         if outer:
             raise UsageError(f"the battery runs under a weight-{outer} heavy_lock holder: the weight-2 GPU hold of {holder} would wait for its "
                              "own slot")
-        return [*gpu_hold_words(self.ctx, holder, mode), *argv]
+        return [*gpu_hold_words(self.ctx, holder), *argv]
 
     @staticmethod
-    def held_wait(mode, seconds):
+    def held_wait(hold, seconds):
         """The runner's budget of a held command: its own timeout plus the hold's bounded wait (finding 4: the wait is not the command's)."""
-        if mode is None or seconds is None or os.environ.get("F16_HEAVY_LOCK_WEIGHT") == "2":
+        if not hold or seconds is None or os.environ.get("F16_HEAVY_LOCK_WEIGHT") == "2":
             return seconds
         return seconds + GPU_HOLD_WAIT_SECONDS
 
@@ -5144,8 +5111,10 @@ def row_1(battery):
     return plan
 
 
-def _check_step(battery, inv, row, out_token, expect="green", binary="{BIN}"):
-    argv = ["{M}", "tools/f16_check.py", "--run", "--expect", expect, "--binary", binary, "--out", out_token]
+def _check_step(inv, out_token, marker_expect=None, binary="{BIN}"):
+    argv = ["{M}", "tools/f16_check.py", "--run", "--binary", binary, "--out", out_token]
+    if marker_expect:  # only the runner of a marker tree has pending keys and this option
+        argv += ["--expect", marker_expect]
     if inv.family:
         argv += ["--family", inv.family]
     if inv.variant:
@@ -5171,13 +5140,13 @@ def _partition_steps(battery, row):
             steps.append(f"# {inv.step_id} skipped: no selected keys")
             continue
         if inv.api_only:
-            argv = ["env", "MTL_DEBUG_LAYER=1", "MTL_DEBUG_LAYER_WARNING_MODE=nslog", *_check_step(battery, inv, row, "{STEP}")]
+            argv = ["env", "MTL_DEBUG_LAYER=1", "MTL_DEBUG_LAYER_WARNING_MODE=nslog", *_check_step(inv, "{STEP}")]
             post = [("api-validation", {"keys": list(inv.only)}, False)]
         elif inv.shader_rt:   # decision D1: the RT keys under API + shader validation, own folder
-            argv = _check_step(battery, inv, row, "{STEP}")
+            argv = _check_step(inv, "{STEP}")
             post = [("validation-count", {"keys": list(inv.only), "suffix": _validate_suffix(inv)}, True)]
         else:
-            argv = _check_step(battery, inv, row, "{CHECK}")
+            argv = _check_step(inv, "{CHECK}")
             post = [("copy-file", {"src": "{CHECK}/results.json", "dst": "{STEP}/results.json"}, True)]
         steps.append(command_step(inv.step_id, f"f16_check {inv.step_id}", argv, timeout=TIMEOUT_ROW18, post=post))
     return steps
@@ -5188,7 +5157,7 @@ def row_18(battery):
     plan = [builtin_step("18.pre0", "attempt folder", "attempt", fatal=True)]
     plan += battery.hook(18, "pre")
     plan += _partition_steps(battery, 18)
-    determinism = ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{BIN}", "--out", "{STEP}"]
+    determinism = ["{M}", "tools/f16_check.py", "--run", "--binary", "{BIN}", "--out", "{STEP}"]
     keys = ("oit-planes-4", "oit-backdrop", "particles-image-sparse", "dec-equal-unlit")
     for key in keys:
         determinism += ["--only", key]
@@ -5640,7 +5609,7 @@ def row_7(battery):
 def row_8(battery):
     return [command_step("8.1", "f15_check", ["env", f"TERRAIN_MATERIALS_DIR={TERRAIN_MATERIALS_DIR}", "{M}", "tools/f15_check.py", "--run", "--expect", "green",
                                               "--binary", "{BIN}", "--out", "{STEP}/f15-check", "--reference-cache", "build/f16-baseline/f15-check"],
-                         expect_exit=(1,), expect_regex=r"^RED \(exit 1\)$", timeout=TIMEOUT_8_1, disk_gib=DISK_F15_CHECK_GIB),  # tools/f15_check.py:2656
+                         expect_exit=(1,), expect_regex=r"^RED \(exit 1\)$", timeout=TIMEOUT_8_1, disk_gib=DISK_F15_CHECK_GIB),
             builtin_step("8.2", "f15 states vs 01b", "f15-states")]
 
 
@@ -5789,10 +5758,8 @@ def row_17(battery):
 
 @row_builder(20)
 def row_20(battery):
-    # Battery attempt 4 (2026-12-04): the control group ran first and, after its seeds, stopped in write_control, which takes the PFM
-    # header of the clips from transmission-rt8 (tools/f15_clip_check.py:293), a transmission capture.  F15's order (ticket 13): the
-    # transmission captures (judged "no converged control", exit 5), the control seeds into the same out, then the transmission
-    # evaluation against the converged control (no GPU process).
+    # The transmission captures and the control seeds share one out folder: the captures are first judged "no converged control"
+    # (exit 5), then 20.3 judges them against the converged control (no GPU process).
     clip = ["{U}", "tools/f15_clip_check.py"]
     return [command_step("20.1", "f15 clip transmission captures", [*clip, "--run", "--group", "transmission", "--binary", "{BIN}", "--out", "{STEP}"],
                          expect_exit=(5,), expect_regex=r"^CONTROL NOT CONVERGED: NOT JUDGED \(exit 5\)$"),  # tools/f15_clip_check.py:641-646, :802-819
@@ -5806,7 +5773,6 @@ def row_20(battery):
 def row_21(battery):
     return [builtin_step("21.1", "no 124-byte in shaders and src", "no-124"),
             Step(id="21.2", row=21, name="gate 44A-FIXTURE", kind="gate-direct", args={"ticket": "44a", "gate": "44A-FIXTURE"}),
-            command_step("21.3", "f15_glass_receiver_check cache", ["{U}", "tools/f15_glass_receiver_check.py", "--run", "--only", "cache", "--binary", "{BIN}", "--out", "{STEP}"]),
             builtin_step("21.4", "row-21 coverage by row-18 keys", "covered",
                          args={"patterns": [r"^particles-pool", r"^decal-mask-64", r"^dec-(attach|order)", r"depth-copy|opaque-depth", r"^oit-partial-render", r"^guide-"]})]
 
@@ -5816,7 +5782,7 @@ def row_23(battery):
     o7 = builtin_step("23.2", "O7 first-use window twins", "o7", args={"uses_check": True},
                       plan_text="o7: a first-use window twin (--warmup 0, allocation trace) per distinct recorded renderer command and per script key and forward (every f16_check output), for every non-zero report, chosen after row 18")
     o7.lock = "gpu_lock"
-    o7.hold = "shared"   # F16.46: each twin (`{LOCK}`-wrapped) inside its own weight-2 GPU hold
+    o7.hold = True   # F16.46: each twin (`{LOCK}`-wrapped) inside its own weight-2 GPU hold
     leaks = [*_LOCKED, "leaks", "--atExit", "--", *f16_check.capture_command("{BIN}", battery.registry.keys["oit-planes-4"], pathlib.PurePosixPath("{STEP}"))]
     # Battery attempt 4 (2026-12-04): 23.1 classes each non-zero report by 23.2's twins (o7_rerun(out) in b_allocations), so 23.2 runs
     # first; in id order 23.1 found no re-run and classed 571 reports O7-MISSING.
@@ -5927,26 +5893,25 @@ def b_f13_states(battery, step, k, folder):
 @builtin("covered")
 def b_covered(battery, step, k, folder):
     registry = battery.registry
-    live = [n for n in registry.keys if n not in registry.retired]
     lines = []
     for gate_id in step.args.get("gates", []):
-        lines.append(f"{gate_id}: " + (" ".join(n for n in live if registry.keys[n]["gate"] == gate_id) or "no key"))
+        lines.append(f"{gate_id}: " + (" ".join(n for n in registry.keys if registry.keys[n]["gate"] == gate_id) or "no key"))
     for pattern in step.args.get("patterns", []):
-        lines.append(f"/{pattern}/: " + (" ".join(n for n in live if re.search(pattern, n)) or "no key"))
+        lines.append(f"/{pattern}/: " + (" ".join(n for n in registry.keys if re.search(pattern, n)) or "no key"))
     for name in step.args.get("keys", []):
         lines.append(f"{name}: {'in the registry' if name in registry.keys or '/rig=' in name else 'absent from the registry'}")
     return True, "\n".join([*lines, "reported only: judged in 18.C"])
 
 
 def synthetic_documents(registry, drop_gate=None):
-    """The synthetic all-green row-18 documents of a registry (self-test control 5): every non-retired key active and passing, every control failing."""
+    """The synthetic all-green row-18 documents of a registry (self-test control 5): every key passing, every control failing."""
     plain, variant = [], []
 
     def make(name, spec):
-        return {"key": name, "gate": spec["gate"], "kind": spec["kind"], "state": "active", "owner": spec["owner"], "gated": spec["gated"],
+        return {"key": name, "gate": spec["gate"], "kind": spec["kind"], "gated": spec["gated"],
                 "result": {"pass": True}, "controls": {c: {"fails_gate": True} for c in spec["controls"]}, "expectation": {"met": True}}
     for name, spec in registry.keys.items():
-        if name in registry.retired or (drop_gate and spec["gate"] == drop_gate) or rigless_script(spec, name):
+        if (drop_gate and spec["gate"] == drop_gate) or rigless_script(spec, name):
             continue
         (variant if variant_only(spec, name) else plain).append(make(name, spec))
     for name in DEFAULT_DERIVED_RIG_KEYS:
@@ -5974,10 +5939,9 @@ def b_completeness(battery, step, k, folder):
         problems.append(f"no row-18 results copies for {attempt.name}")
     exclusions = battery.manifest.exclusions.get(18) or battery.manifest.exclusions.get("18") or {}
     found = completeness(battery.registry, documents, exclusions)
-    (folder / "completeness.json").write_text(json.dumps({"attempt": attempt.name, "problems": [str(p) for p in found.problems], "pending": found.data["pending"],
-                                                          "listed": found.data["listed"], "excluded": found.data["excluded"]}, indent=2) + "\n")
-    lines = [f"completeness of {attempt.name} over {len(documents)} document(s)", *problems, *[f"  {p}" for p in found.problems], *[f"  note: {n}" for n in found.notes],
-             *[f"  gated pending: {p}" for p in found.data["pending"]], *[f"  listed (not gated): {p}" for p in found.data["listed"]]]
+    (folder / "completeness.json").write_text(json.dumps({"attempt": attempt.name, "problems": [str(p) for p in found.problems],
+                                                          "excluded": found.data["excluded"]}, indent=2) + "\n")
+    lines = [f"completeness of {attempt.name} over {len(documents)} document(s)", *problems, *[f"  {p}" for p in found.problems], *[f"  note: {n}" for n in found.notes]]
     return not problems and found.ok, "\n".join(lines)
 
 
@@ -6057,7 +6021,7 @@ def b_o7(battery, step, k, folder):
             lines.append(f"{job.folder} (command, covers {len(job.covers)} report(s)): exit {code}, {verdict[0]}: {'met' if met else 'not met'}"
                          + (f"\n  {verdict[1]}" if verdict[1] else ""))
             continue
-        sub = pathlib.Path(job.argv[3])   # a script job: the backend's own verdict is not 23.2's, each twin report is classed by 23.1
+        sub = pathlib.Path(job.argv[len(f16_check.SCRIPT_PYTHON) + 2])   # a script job: the backend's own verdict is not 23.2's, each twin report is classed by 23.1
         if index in seeded:
             code = "seeded"
         else:
@@ -6328,22 +6292,19 @@ def battery_self_test(out, inputs, image_diff, repo=None, query=None):
         target["gates_pass"] = not target["gates_pass"]
         return f15_states(base, candidate, expected_red=None).names() == ["base-grid-sun"]
 
-    def control_green_on_red():  # R8: the ticket's "red folder of ticket 04" does not exist; the CPU fact is shown in process on the real 04.py
-        keys = out / "green-on-red" / "keys"
-        keys.mkdir(parents=True, exist_ok=True)
-        link = keys / "04.py"
-        if not link.is_symlink() and not link.exists():
-            link.symlink_to(repo / "tools" / "f16_keys" / "04.py")
+    def control_green_on_red():  # the recorded failure of a gated key must turn the run red
+        folder = out / "green-on-red" / "absence"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "script-result.json").write_text(json.dumps({"exit": 1, "controls": {"always-present": 1}}) + "\n")
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            code = f16_check.main(["--evaluate", "--expect", "green", "--keys-dir", str(keys), "--out", str(out / "green-on-red" / "red"), "--only", "oit-planes-4"])
+            code = f16_check.main(["--evaluate", "--out", str(folder.parent), "--only", "absence"])
         return code == 1
 
     def control_completeness():
         gate_ids = ("ST-1", "ST-2", "ST-3")
         registry = f16_check.Registry()
-        registry.keys = {f"st-{n}": {"gate": gid, "kind": "support", "owner": "st", "threshold": None, "controls": ["c"], "scene": "s", "gated": True}
+        registry.keys = {f"st-{n}": {"gate": gid, "kind": "capture", "threshold": None, "controls": ["c"], "scene": "s", "gated": True}
                          for n, gid in enumerate(gate_ids, start=1)}
-        registry.activated = set(registry.keys)
         positive = completeness(registry, synthetic_documents_of(registry), {}, {}, gate_ids=gate_ids, derived=())
         real = f16_check.load_registry(repo / "tools" / "f16_keys")
         kept = completeness(real, synthetic_documents(real), {}, None)
@@ -6377,7 +6338,7 @@ def battery_self_test(out, inputs, image_diff, repo=None, query=None):
 
 def synthetic_documents_of(registry):
     """One all-green plain document of a small typed registry (self-test control 5, positive half)."""
-    entries = [{"key": n, "gate": s["gate"], "kind": s["kind"], "state": "active", "owner": s["owner"], "gated": s["gated"], "result": {"pass": True},
+    entries = [{"key": n, "gate": s["gate"], "kind": s["kind"], "gated": s["gated"], "result": {"pass": True},
                 "controls": {c: {"fails_gate": True} for c in s["controls"]}, "expectation": {"met": True}} for n, s in registry.keys.items()]
     return [{"variant": None, "entries": entries}]
 

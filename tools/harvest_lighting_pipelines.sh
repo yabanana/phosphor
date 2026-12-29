@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# WRITTEN ONLY. Run by the tester after F9 alignment and a successful MSL/app
-# build. Serial harvest covers both cache raster and solar RT consumer PSOs.
-# Does not overwrite the baseline script until both captures succeed.
+# Adds the pipelines of ReSTIR lighting under CSM and ray-traced shadows to the
+# committed pipeline script, which changes only when both captures succeed.
 set -euo pipefail
 build_dir=${1:-build/lighting}
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -16,8 +15,8 @@ else
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
 fi
-for mode in cache rt; do
-    if [[ "$mode" == cache ]]; then shadow=(--shadows csm --shadow-cache on); else shadow=(--shadows rt); fi
+for mode in csm rt; do
+    shadow=(--shadows "$mode")
     "$app" --harvest-pipelines "$work/$mode.json" --bench 6 --lighting-scene cornell --frames 1 --warmup 0 \
         --no-ui --offscreen --render-path visibility --rt on --lighting restir --gi restir \
         --debug-lighting 1 --capture-linear-signal indirect-diffuse --capture-linear "$work/$mode.pfm" \
@@ -27,7 +26,7 @@ done
 # Function records have labels, but pipeline descriptors do not. Deduplicate
 # complete records or all unlabeled pipelines collapse into a single entry.
 # Preserve baseline variants and actual compiler-recorded linkage metadata.
-python3 "$repo_dir/tools/merge_pipeline_harvests.py" --output "$work/merged.json" "$destination" "$work/cache.json" "$work/rt.json"
+python3 "$repo_dir/tools/merge_pipeline_harvests.py" --output "$work/merged.json" "$destination" "$work/csm.json" "$work/rt.json"
 [[ -s "$work/merged.json" ]] || exit 1
 jq -S . "$work/merged.json" >"$work/final.json"
 mv "$work/final.json" "$destination"

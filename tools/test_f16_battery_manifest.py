@@ -7,10 +7,13 @@ works on a temporary copy.  The test asserts nothing about the files of other ra
 "equals the rule computed from the real registry", so a later merge may extend the files.  Every expected value is typed from brief 46a3,
 ticket 46 or the decisions file of 2026-12-02, never produced by the code under test (the procedure hash rule is typed from brief 46a2 B2).
 """
+import contextlib
 import copy
 import hashlib
+import io
 import json
 import re
+import shlex
 import shutil
 import sys
 import tempfile
@@ -91,7 +94,7 @@ CLIP_KEYS = ("clip-decal", "clip-blend-orbit", "clip-glass-orbit", "clip-blend-o
 # C6: the pending items and their triggers
 PENDING = {
     "P1": {"file": "tools/f16_keys/26b.py", "regex": "^\\s*\"ras-thin-smooth@fog\"\\s*:"},
-    "P2": {"file": "tools/f16_keys/20b.py", "regex": "^ACTIVATES = \\[.*\"blend-fog\""},
+    "P2": {"file": "tools/f16_keys/04.py", "regex": "^    \"blend-fog\": "},
     "P3": {"file": "tools/f16_costs.py", "regex": "^PENDING_ROWS = \\{\\}"},
     "P4a": {"file": "src/renderer/material_support.cpp",
             "regex": "indexed_transparent_draws_without_csm_sun_visibility|indexed_transparent_draws_without_fog|"
@@ -335,8 +338,7 @@ class Rows(unittest.TestCase):
             self.assertIn(key, run3["only"])
 
     def test_m6_automatic_lists_follow_the_selector_rules_of_the_real_registry(self):
-        live = [name for name in self.registry.keys if name not in self.registry.retired]
-        row18 = {n for n in live if fb.rigless_script(self.registry.keys[n], n) or fb.variant_only(self.registry.keys[n], n)}
+        row18 = {n for n in self.registry.keys if fb.rigless_script(self.registry.keys[n], n) or fb.variant_only(self.registry.keys[n], n)}
         self.assertEqual(set(self.rows["automatic"]["18"]), row18)
         for key in AUTOMATIC_18:
             self.assertIn(key, self.rows["automatic"]["18"])
@@ -399,23 +401,50 @@ class Owner(unittest.TestCase):
                     self.assertIn(needle, item["answer"])
 
 
-# --- M9: 13b and 04 ----------------------------------------------------------------------------------------------------------------------
+# --- M9: 04 ----------------------------------------------------------------------------------------------------------------------
 class Spot(unittest.TestCase):
-    def test_m9_13b_holds_the_allowlist_prep_and_the_forbid_log_check(self):
-        entries = entries_of("13b")
-        line = "^\\[WARN\\].*overflow skip not served \\(skip pipeline not final\\)"
-        self.assertTrue([e for e in entries if e["class"] == "prep" and e["check"] == {"allowlist": line}])
-        rigs = ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded", "oit-quads/order=sorted"]
-        forbid = "overflow skip not served \\(skip pipeline not final\\)"
-        found = [e for e in entries if e.get("type") == "log-check" and e["out"] == "row18" and e["suffix"] == "@overflow"
-                 and e["keys"] == rigs and forbid in e["forbid"]]
-        self.assertTrue(found, "no 13b log-check on the six forced-overflow rigs")
-
     def test_m9_04_a2_is_the_row_6_toggle_event_of_46a_6_6(self):
         found = [e for e in entries_of("04") if e["id"] == "04.a2"]
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0]["row"], 6)
         self.assertIn("6.6", found[0]["why"])
+
+
+# --- the runner's command lines ----------------------------------------------------------------------------------------------------------
+def runner_commands(steps):
+    """[(entry id, runs in a marker tree, argument list)] of every command of the entries that starts tools/f16_check.py."""
+    found = []
+    for step in steps:
+        run = step.get("run", step)
+        for token in run.get("argv", []):
+            if " tools/f16_check.py " in token:  # a shell line: the runner's arguments end at the first operator
+                for line in token.split(" tools/f16_check.py ")[1:]:
+                    found.append((step["id"], step.get("cwd") == "marker", shlex.split(re.split(r"[;|&>]", line)[0])))
+            elif token.endswith("tools/f16_check.py"):
+                found.append((step["id"], step.get("cwd") == "marker", run["argv"][run["argv"].index(token) + 1:]))
+    return found
+
+
+class RunnerCommands(unittest.TestCase):
+    def test_this_trees_runner_accepts_every_command_and_a_marker_tree_is_told_its_mode(self):
+        commands = [c for path in MANIFEST.glob("*.json") for c in runner_commands(json.loads(path.read_text(encoding="utf-8")).get("steps", []))]
+        self.assertGreater(len([c for c in commands if c[1]]), 0)
+        for ident, marker, args in commands:
+            with self.subTest(step=ident), contextlib.redirect_stderr(io.StringIO()) as error:
+                if marker:  # the runner of an older tree: without the option it takes a pending key that fails for a success
+                    self.assertIn("--expect", args)
+                else:
+                    try:
+                        f16_check.build_parser().parse_args(args)
+                    except SystemExit:
+                        self.fail(error.getvalue())
+
+    def test_an_f16_run_names_its_mode_only_in_a_marker_tree(self):
+        for cwd, marker, expected in (("root", None, []), ("marker", "pre-33b", ["--expect", "green"])):
+            spec = {"only": ["oit-planes-4"], "out": "own", "expect": "green"}
+            step = fb.entry_step(fb.Entry(stem="b", id="x", cls="step", row=18, type="f16-run", spec=spec, cwd=cwd, marker=marker))
+            at = step.argv.index("--expect") if "--expect" in step.argv else len(step.argv)
+            self.assertEqual(step.argv[at:at + 2], expected)
 
 
 # --- M10: the capture argvs of C3a -----------------------------------------------------------------------------------------------------

@@ -2,48 +2,45 @@
 
 #include "rendergraph/render_graph.h"
 
+#include <span>
+#include <string>
+#include <vector>
+
 namespace phosphor::rg {
 
 // ---------------------------------------------------------------------------
-// F2.4 -- TBDR pass fusion and attachment actions (O2, S-TBDR-4).
+// TBDR pass fusion and attachment actions (O2, S-TBDR-4).
 //
 // Consecutive raster passes (in execution order) are fused into one render
-// group -- one render encoder, attachments kept in tile memory -- when:
-//   * both are Raster on the Graphics queue and `fuse` is set;
-//   * all their attachments have the same width, height and sample count;
-//   * no slot is bound to two different resources (and no resource to two
-//     slots) across the group;
-//   * the later pass depends on the group only through attachments
-//     (per-pixel): a ShaderRead/CopySrc/IndirectArgs of anything written in
-//     the group, or any write that a group member reads outside an
-//     attachment, breaks the group (it would need a fragment barrier,
-//     S-TBDR-5).
+// group -- one render encoder, attachments kept in tile memory -- when `fuse`
+// is set, none is standalone, those with a tile size agree on it, no later one
+// clears an attachment of the group, and for every two accesses of two members:
+//   * two attachments have the same size and sample count, and share an
+//     attachment point exactly when they are the same resource;
+//   * a resource written by either is an attachment in both (anything else
+//     would need a barrier inside the encoder, S-TBDR-5).
+// The accesses of one pass obey the last two points as well (attachmentError).
 //
 // Per attachment of a group (in the group's first-use order):
-//   load  = Clear if the first access clears, Load if it preserves (or is
-//           DepthRead), DontCare if it discards;
-//   store = Store if the version left by the group is read by a live pass
-//           after the group or the resource is ImportOutput, else DontCare.
-// A transient texture whose every access is an attachment access inside a
-// single group, with no Load and no Store, is memoryless.
-//
-// Also builds the encoder plan: every render group is one Raster encoder;
-// runs of consecutive Compute/Blit passes on the same queue share one
-// Compute encoder.
+//   load  = what the first access asks for (a read preserves);
+//   store = Store if a live pass after the group reads what the group left or
+//           the resource is ImportOutput, else DontCare.
+// A transient whose every access is an attachment access inside a single
+// group is memoryless.
 // ---------------------------------------------------------------------------
 
-/// Fills renderGroups, groupOfPosition, memoryless, encoders and
-/// encoderOfPosition of `compiled` (output of compileOrder()).  Raster
-/// passes without attachments or with mismatched sizes add errors and clear
-/// `compiled.ok`.
+/// The attachments of a render pass that runs the raster passes `members` in this order, in the order of their first
+/// access, which decides the load action.  The store actions depend on the passes that follow and are not set.
+[[nodiscard]] std::vector<AttachmentPlan> attachmentsOf(const RenderGraph& graph, std::span<const u32> members);
+
+/// Fills renderGroups, groupOfPosition and memoryless of `compiled` (output of compileOrder()).
 void buildRenderGroups(const RenderGraph& graph, CompiledGraph& compiled, bool fuse);
 
-/// OPT-1.1: would raster pass `pass` join the render group made of `members`
-/// (pass indices, in execution order) under the rules above?  False for an
-/// empty group, a non-raster or non-graphics pass, or an invalid pass.
-[[nodiscard]] bool canJoinGroup(const RenderGraph& graph, const std::vector<u32>& members, u32 pass);
+/// May raster pass `pass` run after the raster passes `members` in their render group?
+[[nodiscard]] bool canJoinGroup(const RenderGraph& graph, std::span<const u32> members, u32 pass);
 
-[[nodiscard]] const char* loadActionName(LoadAction action);
-[[nodiscard]] const char* storeActionName(StoreAction action);
+/// Why raster pass `pass` can be no render pass: its attachments, a resource that is attached and written elsewhere
+/// in the pass, or an explicit imageblock that does not fit.  Empty when it can.
+[[nodiscard]] std::string attachmentError(const RenderGraph& graph, u32 pass);
 
 } // namespace phosphor::rg

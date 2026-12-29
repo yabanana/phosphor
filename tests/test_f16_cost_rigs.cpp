@@ -1,7 +1,7 @@
 // F16 ticket 45: the cost rigs of decision 13 in the transparency bench (names, forms, room, CPU pixel coverage at 1920 x 1080, the glass
 // pane, the particle rig, launcher acceptance).  Every expected value is typed from the ticket / the brief, never produced by the bench.
 #include <doctest/doctest.h>
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
@@ -12,6 +12,7 @@
 #include "testbench/material_validation.h"
 #include "testbench/particle_validation.h"
 #include "testbench/transparency_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "null_texture_manager.h"
 #include <algorithm>
 #include <array>
@@ -38,7 +39,7 @@ bool parseCostArgs(std::vector<std::string> args, LaunchOptions& out, std::strin
     std::vector<const char*> argv;
     argv.reserve(args.size());
     for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), out, error);
 }
 
 constexpr double kPi = 3.14159265358979323846;
@@ -62,7 +63,7 @@ PixelRect pixelRect(const CostWorld& w, EntityID entity) {
     PixelRect r{1.0e30, 1.0e30, -1.0e30, -1.0e30};
     for (const float cx : {b.minimum.x, b.maximum.x})
         for (const float cy : {b.minimum.y, b.maximum.y}) {
-            const glm::vec4 world = t.worldMatrix * glm::vec4(cx, cy, 0.0f, 1.0f);
+            const glm::vec4 world = t.local * glm::vec4(cx, cy, 0.0f, 1.0f);
             const glm::dvec2 p    = project(glm::vec3(world));
             r.x0 = std::min(r.x0, p.x);
             r.y0 = std::min(r.y0, p.y);
@@ -144,13 +145,12 @@ TEST_CASE("F16 45 C1: the cost rigs are bench scenes outside every other list") 
         CAPTURE(form.scenario);
         REQUIRE(TransparencyValidation::validScenario(form.scenario));
         const TransparencyScenarioSpec s = TransparencyValidation::spec(form.scenario);
-        CHECK(s.base == form.base);
         CHECK(s.cost == form.base);
         CHECK(s.bg == form.bg);
         CHECK(s.costVolume == form.volume);
         CHECK(s.costBigPool == form.bigPool);
         CHECK(TransparencyValidation::environmentRadiance(form.scenario) == form.environment);
-        CHECK(MaterialValidation::environmentRadiance(form.scenario) == form.environment);
+        CHECK(materialScenario(form.scenario).environment == form.environment);
         CHECK_FALSE(DecalValidation::validScenario(form.scenario));
         CHECK_FALSE(ParticleValidation::validScenario(form.scenario));
     }
@@ -207,14 +207,9 @@ TEST_CASE("F16 45 C2: the room, the sun and the /bg=1 twins") {
     for (size_t k = 0; k < 4; ++k) {
         CAPTURE(k);
         const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[k]);
-        for (int c = 0; c < 3; ++c) {
-            CHECK(within(t.position[c], room[k].position[c], 1e-6f));
-            CHECK(within(t.scale[c], room[k].scale[c], 1e-6f));
-        }
-        CHECK(within(t.rotation.w, room[k].rotation.w, 1e-6f));
-        CHECK(within(t.rotation.x, room[k].rotation.x, 1e-6f));
-        CHECK(within(t.rotation.y, room[k].rotation.y, 1e-6f));
-        CHECK(within(t.rotation.z, room[k].rotation.z, 1e-6f));
+        const glm::mat4 expected = Trs{room[k].position, room[k].rotation, room[k].scale}.matrix();
+        for (int c = 0; c < 4; ++c)
+            for (int r = 0; r < 4; ++r) CHECK(within(t.local[c][r], expected[c][r], 1e-6f));
         CHECK(materialOf(w, bench.backdrop()[k]) == roomMaterial);
     }
     const MaterialDescription& d = w.scene.materialDescriptions()[roomMaterial];
@@ -230,11 +225,11 @@ TEST_CASE("F16 45 C2: the room, the sun and the /bg=1 twins") {
     CHECK(sun.type == LightType::Directional);
     CHECK(sun.color == glm::vec3(1.0f, 1.0f, 1.0f));
     CHECK(sun.intensity == 3.0f);
-    const glm::vec3 travel   = std::as_const(w.ecs).getComponent<TransformComponent>(bench.sun()).rotation * glm::vec3(0.0f, 0.0f, -1.0f);
+    const glm::vec3 travel   = -glm::vec3(std::as_const(w.ecs).getComponent<TransformComponent>(bench.sun()).local[2]);
     const glm::vec3 expected = -glm::normalize(glm::vec3(-0.45f, 0.55f, 0.70f));
     for (int c = 0; c < 3; ++c) CHECK(within(travel[c], expected[c], 1e-5f));
     const TransformComponent& floor = std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[0]);
-    CHECK(within(floor.position.z + 0.5f * floor.scale.y, 1.0f, 1e-6f));
+    CHECK(within((floor.local * glm::vec4(0.0f, -0.5f, 0.0f, 1.0f)).z, 1.0f, 1e-6f)); // the near edge
 }
 
 TEST_CASE("F16 45 C3: CPU pixel coverage of the pane rigs at 1920 x 1080") {
@@ -267,7 +262,7 @@ TEST_CASE("F16 45 C3: CPU pixel coverage of the pane rigs at 1920 x 1080") {
             CHECK(std::abs(r.y0 - rig.rects[k].y0) < 1e-3);
             CHECK(std::abs(r.x1 - rig.rects[k].x1) < 1e-3);
             CHECK(std::abs(r.y1 - rig.rects[k].y1) < 1e-3);
-            const float z = std::as_const(w.ecs).getComponent<TransformComponent>(e).position.z;
+            const float z = std::as_const(w.ecs).getComponent<TransformComponent>(e).local[3].z;
             CHECK(within(z, rig.z[k], 1e-6f));
             smallestZ = std::min(smallestZ, z);
             measured.push_back(r);
@@ -283,7 +278,7 @@ TEST_CASE("F16 45 C3: CPU pixel coverage of the pane rigs at 1920 x 1080") {
         CHECK((w.scene.materials()[paneMaterial].flags & MATERIAL_FLAG_BLEND) != 0);
         REQUIRE(bench.backdrop().size() == 4);
         const TransformComponent& floor = std::as_const(w.ecs).getComponent<TransformComponent>(bench.backdrop()[0]);
-        CHECK(floor.position.z + 0.5f * floor.scale.y < smallestZ);
+        CHECK((floor.local * glm::vec4(0.0f, -0.5f, 0.0f, 1.0f)).z < smallestZ);
         const std::vector<u8> count = coverageOf(measured);
         const std::string_view name = rig.scenario;
         if (name == "cost-quad64") {
@@ -324,11 +319,10 @@ TEST_CASE("F16 45 C4: the glass pane and its volume variant") {
         }
         REQUIRE(outside == 1);
         const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(glass);
-        CHECK(within(t.position.x, -1.539601f, 1e-5f));
-        CHECK(within(t.position.y, 1.0f, 1e-5f));
-        CHECK(within(t.position.z, 2.0f, 1e-5f));
-        CHECK(t.scale == glm::vec3(1.0f, 1.0f, 1.0f));
-        CHECK(t.rotation == glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+        CHECK(within(t.local[3].x, -1.539601f, 1e-5f));
+        CHECK(within(t.local[3].y, 1.0f, 1e-5f));
+        CHECK(within(t.local[3].z, 2.0f, 1e-5f));
+        CHECK(glm::mat3(t.local) == glm::mat3(1.0f));
         const MeshLocalBounds& b = w.scene.meshLocalBounds()[static_cast<size_t>(std::as_const(w.ecs).getComponent<MeshInstanceComponent>(glass).meshHandle)];
         CHECK(within(b.minimum.x, -1.539601f, 1e-5f));
         CHECK(within(b.minimum.y, -1.732051f, 1e-5f));
@@ -342,7 +336,7 @@ TEST_CASE("F16 45 C4: the glass pane and its volume variant") {
         CHECK(std::abs(r.x1 - 960.0) < 1e-3);
         CHECK(std::abs(r.y1 - 1080.0) < 1e-3);
         float smallestColumn = 1.0e30f;
-        for (int c = 0; c < 3; ++c) smallestColumn = std::min(smallestColumn, glm::length(glm::vec3(t.worldMatrix[c])));
+        for (int c = 0; c < 3; ++c) smallestColumn = std::min(smallestColumn, glm::length(glm::vec3(t.local[c])));
         CHECK(within(smallestColumn, 1.0f, 1e-6f));
         const u32 index = materialOf(w, glass);
         CHECK(index == libraryIndexOf(w.scene, "cost-glass"));
@@ -455,9 +449,9 @@ TEST_CASE("F16 45 C5: the particle rig") {
         for (size_t k = 0; k < rig.emitters; ++k) {
             const EntityID e            = array.entities()[k];
             const TransformComponent& t = std::as_const(w.ecs).getComponent<TransformComponent>(e);
-            CHECK(within(t.position.x, -3.0f + 2.0f * static_cast<float>(k % 4), 1e-6f));
-            CHECK(within(t.position.y, 0.6f + 0.8f * std::floor(static_cast<float>(k) / 4.0f), 1e-6f));
-            CHECK(within(t.position.z, 0.0f, 1e-6f));
+            CHECK(within(t.local[3].x, -3.0f + 2.0f * static_cast<float>(k % 4), 1e-6f));
+            CHECK(within(t.local[3].y, 0.6f + 0.8f * std::floor(static_cast<float>(k) / 4.0f), 1e-6f));
+            CHECK(within(t.local[3].z, 0.0f, 1e-6f));
             CHECK(array.data()[k].rate == rig.rate);
         }
     }

@@ -1,10 +1,10 @@
 // F16 ticket 38c (engine side): decals in the indexed overflow fallback and the DI receivers.  Portable doctests (no GPU): the descriptor
-// mapping of the raster pairs, the served fallback, the receiver fragment rule, the skip twin of a decorated pipeline, the two new rigs
-// and the toggle, the launcher, and the source scans of the sites and the host wiring.  Every literal is typed from the ticket or the
+// mapping of the raster pairs, the served fallback, the receiver fragment rule, the two new rigs and
+// the toggle, the launcher, and the source scans of the sites and the host wiring.  Every literal is typed from the ticket or the
 // brief (.scratch/f16/briefs/38c.md), never produced by the code under test.
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "pipeline/forward_variants.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
@@ -12,11 +12,13 @@
 #include "renderer/decal_sites.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
-#include "renderer/overflow_skip.h"
 #include "renderer/scene_store.h"
-#include "renderer/transparent_candidates.h"
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
+#include "testbench/scenario_catalogue.h"
+#include "support/decal_cases.h"
+#include "support/pipeline_controls.h"
+#include "support/source_text.h"
 
 #include <doctest/doctest.h>
 
@@ -35,24 +37,22 @@
 #include <vector>
 
 using namespace phosphor;
+using phosphor::test::decal::parseArgs;
+using phosphor::test::decal::validInstanceCount;
+using phosphor::test::decal::frozenBase;
+using phosphor::test::decal::modeArgs;
+using phosphor::test::decal::frozenCommand;
+using phosphor::test::decal::expectAccepted;
+using phosphor::test::decal::computeDesc;
+using phosphor::test::ModuleGuard;
+using phosphor::test::decal::sameDesc;
+using phosphor::test::source::countOf;
 
 namespace {
 
 constexpr u32 kTT = FEATURE_UNION_TEXTURE_TRANSFORM;
 constexpr u32 kVC = FEATURE_UNION_VERTEX_COLOR;
 constexpr u32 kDecals = FEATURE_UNION_DECALS;
-
-pipe::PipelineDesc computeDesc(const std::string& name) {
-    pipe::PipelineDesc d;
-    d.kind = pipe::PipelineKind::Compute;
-    d.label = name;
-    d.functions = {name, "", ""};
-    return d;
-}
-
-bool sameDesc(const pipe::PipelineDesc& a, const pipe::PipelineDesc& b) {
-    return pipe::canonicalString(a) == pipe::canonicalString(b) && a.label == b.label;
-}
 
 std::vector<pipe::FunctionConstant> constantsOf(const pipe::PipelineDesc& d) {
     return std::vector<pipe::FunctionConstant>(d.constants.begin(), d.constants.begin() + static_cast<std::ptrdiff_t>(d.constantCount));
@@ -176,7 +176,6 @@ TEST_CASE("F16 38c O1: withDecals still throws for everything that is not an ind
     linked.linkedFunctions = {"rt_alpha_generic"};
     CHECK_THROWS_AS((void)pipe::forward::withDecals(linked), std::logic_error);
     CHECK_THROWS_AS((void)pipe::forward::withDecals(pairDesc("phx_decal::forward_surface_vs", "phx_decal::forward_surface_fs")), std::logic_error);
-    CHECK_THROWS_AS((void)pipe::forward::withDecals(pairDesc("forward_surface_tskip_vs", "forward_surface_fs")), std::logic_error);
     pipe::PipelineDesc mesh = pairDesc("forward_surface_vs", "forward_surface_fs");
     mesh.kind = pipe::PipelineKind::Mesh;
     CHECK_THROWS_AS((void)pipe::forward::withDecals(mesh), std::logic_error);
@@ -191,20 +190,6 @@ TEST_CASE("F16 38c O1: withDecals still throws for everything that is not an ind
 // ---- O2: the served fallback -------------------------------------------------------------------------------------------------------
 
 namespace {
-
-// The module globals are process-wide: set in the constructor, the defaults (false / true) back in the destructor.
-struct ModuleGuard {
-    ModuleGuard(bool exactAll, bool exactModule) {
-        pipe::forward::setExactModuleAllScenes(exactAll);
-        pipe::forward::setExactMaterialModule(exactModule);
-    }
-    ModuleGuard(const ModuleGuard&) = delete;
-    ModuleGuard& operator=(const ModuleGuard&) = delete;
-    ~ModuleGuard() {
-        pipe::forward::setExactModuleAllScenes(false);
-        pipe::forward::setExactMaterialModule(true);
-    }
-};
 
 // The expected constants of a served fallback, typed from the ticket: 23 = sss, 22 = lobes, 26, 27, 29 in that order.
 std::vector<pipe::FunctionConstant> expectedFallbackConstants(u32 sss, u32 mask) {
@@ -228,20 +213,12 @@ void checkServedFallback(bool lighting, u32 sss, u32 mask) {
     CHECK(d.label == shape.label);
     CHECK(d.color == shape.color);
     CHECK(d.colorCount == shape.colorCount);
-    const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(d);
-    if (!twin.has_value()) {
-        FAIL("no skip twin for a served decorated fallback");
-        return;
-    }
-    CHECK(twin->constantCount <= pipe::MAX_FUNCTION_CONSTANTS);
-    CHECK(twin->constants[twin->constantCount - 1u] == uintConstant(28, TRANSPARENT_LIST_BITS));
-    CHECK(twin->functions[0] == suffixed("phx_decal::forward_surface_tskip_vs", vc));
 }
 
 } // namespace
 
 TEST_CASE("F16 38c O2: the served overflow fallback is the F15 composition plus DECALS, both stages in the decal module") {
-    const ModuleGuard guard(false, true);
+    const ModuleGuard guard(MaterialModule::Exact);
     const std::array<u32, 8> masks = {0u, 2u, MATERIAL_FEATURES_ALL, kTT, kVC, kTT | kVC, 2u | kVC, MATERIAL_FEATURES_ALL | kTT | kVC};
     for (const bool lighting : {false, true}) {
         for (const u32 sss : {0u, 1u, 2u}) {
@@ -261,11 +238,10 @@ TEST_CASE("F16 38c O2: the served overflow fallback is the F15 composition plus 
     CHECK(sameDesc(pipe::forward::servedDesc(fallbackShape(true, 0), kVC | kDecals), litVc));
 }
 
-TEST_CASE("F16 38c O2: the fallback stages are the same under the exact-all guard and under the fast guard") {
-    const std::array<bool, 2> exactAll = {true, false};
-    for (const bool all : exactAll) {
-        const ModuleGuard guard(all, !all);
-        CAPTURE(all);
+TEST_CASE("F16 38c O2: the fallback stages are the same under every material module") {
+    for (const MaterialModule module : {MaterialModule::Fast, MaterialModule::Exact, MaterialModule::ExactAll}) {
+        const ModuleGuard guard(module);
+        CAPTURE(static_cast<u32>(module));
         const pipe::PipelineDesc d = pipe::forward::servedDesc(fallbackShape(true, 0), MATERIAL_FEATURES_ALL | kDecals);
         CHECK(d.functions[0] == "phx_decal::forward_surface_vs");
         CHECK(d.functions[1] == "phx_decal::forward_surface_lit_fs");
@@ -273,7 +249,7 @@ TEST_CASE("F16 38c O2: the fallback stages are the same under the exact-all guar
 }
 
 TEST_CASE("F16 38c O2: the ticket's table of the overflow fallbacks") {
-    const ModuleGuard guard(false, true);
+    const ModuleGuard guard(MaterialModule::Exact);
     struct Row {
         const char* rig;
         bool lighting;
@@ -346,55 +322,6 @@ TEST_CASE("F16 38c O3: receiverFragment picks forward_di_receiver_fs for the dec
     }
 }
 
-// ---- O4: the skip twin of a decorated pipeline -------------------------------------------------------------------------------------
-
-namespace {
-
-void expectSkipTwin(const pipe::PipelineDesc& decorated, const char* twinVertex) {
-    const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(decorated);
-    if (!twin.has_value()) {
-        FAIL("overflowSkipDesc returned nullopt for " << decorated.functions[0]);
-        return;
-    }
-    CHECK(twin->functions[0] == twinVertex);
-    CHECK(twin->functions[1] == decorated.functions[1]);
-    CHECK(twin->functions[2].empty());
-    CHECK(twin->label == decorated.label + " (overflow skip)");
-    CHECK(twin->kind == decorated.kind);
-    CHECK(twin->colorCount == decorated.colorCount);
-    CHECK(twin->color == decorated.color);
-    CHECK(twin->indirectCommandBuffers == decorated.indirectCommandBuffers);
-    std::vector<pipe::FunctionConstant> expected = constantsOf(decorated);
-    expected.push_back(uintConstant(28, TRANSPARENT_LIST_BITS));
-    CHECK(constantsOf(*twin) == expected);
-}
-
-} // namespace
-
-TEST_CASE("F16 38c O4: a decorated overflow pipeline has a skip twin whose both stages come from the decal module") {
-    const pipe::PipelineDesc lit = typedDecorated(fallbackShape(true, 0), "phx_decal::forward_surface_vs", "phx_decal::forward_surface_lit_fs", {uintConstant(29, 1u)});
-    expectSkipTwin(lit, "phx_decal::forward_surface_tskip_vs");
-    const pipe::PipelineDesc litVc = typedDecorated(fallbackShape(true, 0), "phx_decal::forward_surface_vs_vc", "phx_decal::forward_surface_lit_fs_vc",
-                                                    {uintConstant(27, 1u), uintConstant(29, 1u)});
-    expectSkipTwin(litVc, "phx_decal::forward_surface_tskip_vs_vc");
-    const pipe::PipelineDesc receiver = typedDecorated(receiverShape("forward_di_receiver_fs"), "phx_decal::forward_surface_vs", "phx_decal::forward_di_receiver_fs",
-                                                       {uintConstant(29, 1u)});
-    expectSkipTwin(receiver, "phx_decal::forward_surface_tskip_vs");
-}
-
-TEST_CASE("F16 38c O4: no skip twin for the exact-decal stages, the unused forward copies or an already skipped pipeline") {
-    CHECK_FALSE(overflowSkipDesc(typedDecorated(fallbackShape(true, 0), "phx_exact_decal::forward_surface_vs", "phx_exact_decal::forward_surface_lit_fs", {})).has_value());
-    CHECK_FALSE(overflowSkipDesc(typedDecorated(fallbackShape(true, 0), "phx_decal::forward_vs", "phx_decal::forward_fs", {})).has_value());
-    CHECK_FALSE(overflowSkipDesc(typedDecorated(fallbackShape(true, 0), "phx_decal::forward_surface_tskip_vs", "phx_decal::forward_surface_lit_fs", {})).has_value());
-    // Control: the plain fallback still maps to 13a's skip stage.
-    const std::optional<pipe::PipelineDesc> plain = overflowSkipDesc(fallbackShape(true, 0));
-    if (!plain.has_value()) {
-        FAIL("the plain fallback lost its skip twin");
-        return;
-    }
-    CHECK(plain->functions[0] == "forward_surface_tskip_vs");
-}
-
 // ---- O5 (red part): the rig names --------------------------------------------------------------------------------------------------
 
 TEST_CASE("F16 38c O5: the decal bench lists decal-footprint-vc and decal-toggle after decal-clip") {
@@ -406,7 +333,7 @@ TEST_CASE("F16 38c O5: the decal bench lists decal-footprint-vc and decal-toggle
         const std::string text(name);
         CAPTURE(text);
         CHECK(DecalValidation::validScenario(text));
-        CHECK(isDecalBenchScenario(text));
+        CHECK(materialScenario(text).family == ScenarioFamily::Decal);
     }
 }
 
@@ -438,12 +365,6 @@ struct Rig {
         }
     }
 };
-
-u32 validInstances(const SceneStore& store) {
-    u32 n = 0;
-    for (const GPUInstance& i : store.instances()) n += (i.flags & INSTANCE_FLAG_VALID) != 0u ? 1u : 0u;
-    return n;
-}
 
 bool sameRows(const DecalTable& a, const DecalTable& b) {
     if (a.rows.size() != b.rows.size()) return false;
@@ -509,7 +430,7 @@ TEST_CASE("F16 38c O5: the specs of decal-footprint-vc and decal-toggle") {
 TEST_CASE("F16 38c O5: decal-footprint-vc carries a white COLOR_0 stream parallel to the vertices, its plain twin none, through the real store") {
     const Rig vc("decal-footprint-vc");
     const Rig plain("decal-footprint");
-    CHECK(validInstances(vc.store) == 2u);
+    CHECK(validInstanceCount(vc.store) == 2u);
     CHECK(vc.store.vertexColorInUse());
     CHECK(vc.store.pipelineFeatureUnion() == FEATURE_UNION_VERTEX_COLOR);
     REQUIRE(vc.scene.vertexColors().size() == 1650u); // 33 x 33 floor + 33 x 17 wall
@@ -553,56 +474,6 @@ TEST_CASE("F16 38c O5: decal-toggle creates its three decals at update N and des
 // ---- O6: the launcher --------------------------------------------------------------------------------------------------------------
 
 namespace {
-
-bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
-    args.insert(args.begin(), "phosphor");
-    std::vector<const char*> argv;
-    argv.reserve(args.size());
-    for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
-}
-
-std::vector<std::string> frozenBase(const std::string& scenario) {
-    return {"--scene", "procedural", "--bench", "2", "--material-scenario", scenario, "--render-path", "visibility", "--geometry-path", "mesh",
-            "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--lighting-seed", "1", "--no-ui", "--no-vsync",
-            "--no-gpu-timing", "--pipeline-sync", "--offscreen"};
-}
-
-std::vector<std::string> modeArgs(char mode) {
-    if (mode == 'U')
-        return {"--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
-    return {"--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
-}
-
-// The frozen command of brief 38c1: the base, the mode, the extras (appended; an option already present has its value replaced) and the capture tail.
-std::vector<std::string> frozenCommand(const std::string& scenario, char mode, const std::string& signal, const std::vector<std::string>& extra) {
-    std::vector<std::string> a = frozenBase(scenario);
-    const std::vector<std::string> m = modeArgs(mode);
-    a.insert(a.end(), m.begin(), m.end());
-    for (size_t i = 0; i < extra.size();) {
-        const bool hasValue = i + 1 < extra.size() && extra[i + 1].rfind("--", 0) != 0;
-        const auto at = std::find(a.begin(), a.end(), extra[i]);
-        if (at == a.end()) {
-            a.push_back(extra[i]);
-            if (hasValue) a.push_back(extra[i + 1]);
-        } else if (hasValue) {
-            *(at + 1) = extra[i + 1];
-        }
-        i += hasValue ? 2 : 1;
-    }
-    const std::vector<std::string> tail = {"--capture-linear", "out/capture.pfm", "--capture-linear-frame", "127", "--capture-linear-signal", signal, "--report", "out/report.json"};
-    a.insert(a.end(), tail.begin(), tail.end());
-    return a;
-}
-
-void expectAccepted(const std::vector<std::string>& command, const std::string& label) {
-    LaunchOptions o;
-    std::string error;
-    const bool ok = parseArgs(command, o, error);
-    CAPTURE(label);
-    CAPTURE(error);
-    CHECK(ok);
-}
 
 // The activation command of brief 38c1 (the script adds the frame counts and the trace).
 std::vector<std::string> activationCommand(const std::vector<std::string>& extra) {
@@ -675,12 +546,6 @@ std::vector<std::string> trimmedLines(const std::string& text) {
     std::string line;
     while (std::getline(in, line)) lines.push_back(trimmedLine(line));
     return lines;
-}
-
-size_t countOf(const std::string& text, const std::string& needle) {
-    size_t n = 0;
-    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
-    return n;
 }
 
 // The line without its `//` comment (no string literal of the scanned lines holds two slashes).
@@ -781,7 +646,7 @@ std::string between(const std::string& text, const std::string& from, const std:
 // (b): the body of requestDecalResolve requests the overflow fallback twin once, at slot + 2.
 bool resolveRequestsFallback(const std::string& source) {
     const std::string body = codeOf(between(source, "bool VisibilityRenderer::requestDecalResolve(", "VisibilityRenderer::fallbackDesc("));
-    return !body.empty() && countOf(body, "fallbackDesc(r.sss)") == 1u && countOf(body, "r.slot + 2u") == 1u;
+    return !body.empty() && countOf(body, "fallbackDesc(r.sss)") == 1u && countOf(body, "union_owners::kVisibilityFallbackSlot + union_owners::visibilitySssOffset(r.sss)") == 1u;
 }
 
 // (c): the mask read sits in the "Visibility overflow fallback" builder: once, after the pass name and before the next addPass.
@@ -804,13 +669,15 @@ bool overflowPassReadsMasks(const std::vector<std::string>& lines) {
     return hits == 1u && inside;
 }
 
-// (e): requestDecalSites requests the receivers once, before asking isFinal on them, and never inlines the handle.
+// (e): requestDecalSites requests the receivers once, before asking isFinal on them, never inlines the handle, and is ready only when
+// the resolve and both guide handles are final.
 bool laneRequestsReceivers(const std::string& source) {
     const std::string body = codeOf(between(source, "bool requestDecalSites(", "} // namespace"));
     const size_t request = body.find("requestDecalReceiver(store)");
     const size_t final = body.find("pipelines.isFinal(receivers)");
     return !body.empty() && countOf(body, "requestDecalReceiver(store)") == 1u && request != std::string::npos && final != std::string::npos && request < final &&
-           countOf(body, "isFinal(direct->") == 0u;
+           countOf(body, "isFinal(direct->") == 0u && countOf(body, "bool ready = visibility.requestDecalResolve(store);") == 1u &&
+           countOf(body, "ready = ready && pipelines.isFinal(guides) && pipelines.isFinal(receivers);") == 1u;
 }
 
 } // namespace
@@ -820,7 +687,8 @@ TEST_CASE("F16 38c O7 (b)-(e): the host wiring of the fallback, the receivers an
     REQUIRE_FALSE(visibility.empty());
     // (b)
     CHECK(resolveRequestsFallback(visibility));
-    CHECK_FALSE(resolveRequestsFallback(replaceOnce(replaceOnce(visibility, "fallbackDesc(r.sss)", "fallbackDesc(0u)"), "r.slot + 2u", "r.slot")));
+    CHECK_FALSE(resolveRequestsFallback(replaceOnce(replaceOnce(visibility, "fallbackDesc(r.sss)", "fallbackDesc(0u)"),
+                                                     "union_owners::kVisibilityFallbackSlot + union_owners::visibilitySssOffset(r.sss)", "r.slot")));
     // (c)
     const std::vector<std::string> lines = trimmedLines(visibility);
     CHECK(overflowPassReadsMasks(lines));

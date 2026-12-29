@@ -1,25 +1,72 @@
 #pragma once
-// F16 ticket 03: ids of the linear-capture signals added by F16 (`--capture-linear-signal`, `LaunchOptions::captureLinearSignal`).
-// Ids 0-12 predate F16 and stay literals in the launcher; 13-20 are named here once.  Portable (phosphor_core): no Metal or
-// Apple headers.  The names re-exported through renderer/f16_names.h.
+// The signals of --capture-linear-signal (LaunchOptions::captureLinearSignal): one id, one name and what reading it back needs.
 
 #include "core/types.h"
 
+#include <array>
+#include <optional>
+#include <string_view>
+
 namespace phosphor {
 
-inline constexpr u32 CAPTURE_SIGNAL_OPAQUE         = 13; // the opaque colour pyramid's source HDR (first user: ticket 23)
-inline constexpr u32 CAPTURE_SIGNAL_OPAQUE_PYRAMID = 14; // one pyramid level, `--capture-linear-level` (23)
-inline constexpr u32 CAPTURE_SIGNAL_OPAQUE_DEPTH   = 15; // the opaque depth copy, R32F raw reverse-Z, scalar (23b)
-inline constexpr u32 CAPTURE_SIGNAL_GUIDE_ALBEDO   = 16; // GPUDISurface albedo after decals (38a)
-inline constexpr u32 CAPTURE_SIGNAL_GUIDE_NORMAL   = 17; // guide shading normal (38a)
-inline constexpr u32 CAPTURE_SIGNAL_GUIDE_MATERIAL = 18; // roughness, metallic, occlusion (38a)
-inline constexpr u32 CAPTURE_SIGNAL_GUIDE_EMISSION = 19; // the guide's packed emission (38a)
-inline constexpr u32 CAPTURE_SIGNAL_RESOLVE_NORMAL = 20; // the resolve's shading normal (38a)
+inline constexpr u32 CAPTURE_SIGNAL_HDR                       =  0;
+inline constexpr u32 CAPTURE_SIGNAL_INDIRECT_DIFFUSE          =  1;
+inline constexpr u32 CAPTURE_SIGNAL_DIRECT                    =  2;
+inline constexpr u32 CAPTURE_SIGNAL_SHADOW                    =  3;
+inline constexpr u32 CAPTURE_SIGNAL_SHADOW_POSITION           =  4;
+inline constexpr u32 CAPTURE_SIGNAL_SHADOW_NORMAL             =  5;
+inline constexpr u32 CAPTURE_SIGNAL_SPECULAR                  =  6;
+inline constexpr u32 CAPTURE_SIGNAL_AO                        =  7;
+inline constexpr u32 CAPTURE_SIGNAL_INDIRECT_DIFFUSE_FILTERED =  8;
+inline constexpr u32 CAPTURE_SIGNAL_AO_FILTERED               =  9;
+inline constexpr u32 CAPTURE_SIGNAL_SPECULAR_FILTERED         = 10;
+inline constexpr u32 CAPTURE_SIGNAL_CLOUD_TRANSMITTANCE       = 11;
+inline constexpr u32 CAPTURE_SIGNAL_REACTIVE                  = 12;
+inline constexpr u32 CAPTURE_SIGNAL_OPAQUE                    = 13;
+inline constexpr u32 CAPTURE_SIGNAL_OPAQUE_PYRAMID            = 14; // one mip of the pyramid, --capture-linear-level
+inline constexpr u32 CAPTURE_SIGNAL_OPAQUE_DEPTH              = 15; // raw reverse-Z
+inline constexpr u32 CAPTURE_SIGNAL_GUIDE_ALBEDO              = 16;
+inline constexpr u32 CAPTURE_SIGNAL_GUIDE_NORMAL              = 17;
+inline constexpr u32 CAPTURE_SIGNAL_GUIDE_MATERIAL            = 18;
+inline constexpr u32 CAPTURE_SIGNAL_GUIDE_EMISSION            = 19;
+inline constexpr u32 CAPTURE_SIGNAL_RESOLVE_NORMAL            = 20;
 
-inline constexpr u32 CAPTURE_SIGNAL_F16_FIRST = CAPTURE_SIGNAL_OPAQUE;
-inline constexpr u32 CAPTURE_SIGNAL_F16_LAST  = CAPTURE_SIGNAL_RESOLVE_NORMAL;
+struct CaptureSignal {
+    std::string_view name; // a string literal, so data() is NUL terminated
+    bool             scalar         = false; // one channel: the capture writes a scalar plane
+    bool             pyramidLevel   = false; // the source is a mip chain read at one level
+    bool             finalPipelines = false; // no fallback pipeline may draw what is read back
+};
 
-/// Signals stored as one channel (the linear capture writes them as a scalar plane).  Of ids 13-20 only the opaque depth copy.
-[[nodiscard]] constexpr bool captureSignalIsScalarF16(u32 id) { return id == CAPTURE_SIGNAL_OPAQUE_DEPTH; }
+/// Indexed by id.
+inline constexpr std::array<CaptureSignal, CAPTURE_SIGNAL_RESOLVE_NORMAL + 1> CAPTURE_SIGNALS{{
+    {.name = "hdr"},
+    {.name = "indirect-diffuse"},
+    {.name = "direct"},
+    {.name = "shadow", .scalar = true},
+    {.name = "shadow-position"},
+    {.name = "shadow-normal"},
+    {.name = "specular", .finalPipelines = true},
+    {.name = "ao", .scalar = true, .finalPipelines = true},
+    {.name = "indirect-diffuse-filtered", .finalPipelines = true},
+    {.name = "ao-filtered", .scalar = true, .finalPipelines = true},
+    {.name = "specular-filtered", .finalPipelines = true},
+    {.name = "cloud-transmittance", .finalPipelines = true},
+    {.name = "reactive", .scalar = true, .finalPipelines = true},
+    {.name = "opaque", .finalPipelines = true},
+    {.name = "opaque-pyramid", .pyramidLevel = true, .finalPipelines = true},
+    {.name = "opaque-depth", .scalar = true, .finalPipelines = true},
+    {.name = "guide-albedo", .finalPipelines = true},
+    {.name = "guide-normal", .finalPipelines = true},
+    {.name = "guide-material", .finalPipelines = true},
+    {.name = "guide-emission", .finalPipelines = true},
+    {.name = "resolve-normal", .finalPipelines = true},
+}};
+
+[[nodiscard]] constexpr std::optional<u32> captureSignalId(std::string_view name) {
+    for (u32 id = 0; id < CAPTURE_SIGNALS.size(); ++id)
+        if (CAPTURE_SIGNALS[id].name == name) return id;
+    return std::nullopt;
+}
 
 } // namespace phosphor

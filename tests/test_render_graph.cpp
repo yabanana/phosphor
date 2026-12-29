@@ -113,6 +113,26 @@ TEST_CASE("render graph: diamond keeps declaration order and exact dependencies"
     CHECK(hasDep(c, 2, 3, z.resource, DepKind::RAW));
 }
 
+TEST_CASE("render graph: a dependency found twice is listed once") {
+    RenderGraph g;
+    BufferRef x, y;
+    addCompute(g, "P0", [&](PassBuilder& p) {
+        x = writeBuf(p, p.createBuffer("x", kBuf));
+        y = writeBuf(p, p.createBuffer("y", kBuf));
+    });
+    addCompute(g, "P1", [&](PassBuilder& p) {
+        readBuf(p, x);
+        readBuf(p, y);
+        p.read(x, Usage::IndirectArgs, StageDispatch); // x again, after y
+        p.setSideEffect();
+    });
+    const CompiledGraph c = compileOrder(g);
+    REQUIRE(c.ok);
+    CHECK(c.dependencies.size() == 2);
+    CHECK(hasDep(c, 0, 1, x.resource, DepKind::RAW));
+    CHECK(hasDep(c, 0, 1, y.resource, DepKind::RAW));
+}
+
 TEST_CASE("render graph: WAR orders the overwrite after earlier readers, not the reverse") {
     RenderGraph g;
     BufferRef a1, a2;
@@ -185,7 +205,7 @@ TEST_CASE("render graph: WAW orders two writers of the same resource") {
     });
     const CompiledGraph d = compileOrder(h);
     REQUIRE(d.ok);
-    CHECK(d.culled[0]);
+    CHECK(d.culled(0));
     CHECK(d.order == std::vector<u32>{1});
 }
 
@@ -223,11 +243,11 @@ TEST_CASE("render graph: culling keeps side effects and needed writers, drops de
         addCompute(g, "lonely", [&](PassBuilder& p) { p.setSideEffect(); });
         const CompiledGraph c = compileOrder(g);
         REQUIRE(c.ok);
-        CHECK(c.culled[0]);
+        CHECK(c.culled(0));
         CHECK(c.position(0) == kCulled);
-        CHECK_FALSE(c.culled[1]);
-        CHECK_FALSE(c.culled[2]);
-        CHECK_FALSE(c.culled[3]);
+        CHECK_FALSE(c.culled(1));
+        CHECK_FALSE(c.culled(2));
+        CHECK_FALSE(c.culled(3));
         CHECK(c.order == std::vector<u32>{1, 2, 3});
         CHECK_FALSE(c.lifetimes[dead.resource].used());
     }
@@ -243,9 +263,9 @@ TEST_CASE("render graph: culling keeps side effects and needed writers, drops de
         REQUIRE(g.errors().empty());
         const CompiledGraph c = compileOrder(g);
         REQUIRE(c.ok);
-        CHECK(c.culled[0]);
-        CHECK(c.culled[1]);
-        CHECK_FALSE(c.culled[2]);
+        CHECK(c.culled(0));
+        CHECK(c.culled(1));
+        CHECK_FALSE(c.culled(2));
         CHECK(c.order == std::vector<u32>{2});
     }
     SUBCASE("writers needed transitively by a live reader are kept") {
@@ -266,7 +286,6 @@ TEST_CASE("render graph: culling keeps side effects and needed writers, drops de
         const CompiledGraph c = compileOrder(g);
         REQUIRE(c.ok);
         CHECK(c.order == std::vector<u32>{0, 1, 2});
-        CHECK(c.culled == std::vector<bool>{false, false, false});
     }
 }
 
@@ -284,10 +303,10 @@ TEST_CASE("render graph: WAR is kept through a culled intermediate writer") {
     REQUIRE(g.errors().empty());
     const CompiledGraph c = compileOrder(g);
     REQUIRE(c.ok);
-    CHECK(c.culled[2]);
-    CHECK_FALSE(c.culled[0]);
-    CHECK_FALSE(c.culled[1]);
-    CHECK_FALSE(c.culled[3]);
+    CHECK(c.culled(2));
+    CHECK_FALSE(c.culled(0));
+    CHECK_FALSE(c.culled(1));
+    CHECK_FALSE(c.culled(3));
     CHECK(hasDep(c, 1, 3, a0.resource, DepKind::WAR));
     CHECK(hasDep(c, 0, 3, a0.resource, DepKind::WAW));
     CHECK(c.position(1) < c.position(3));
@@ -415,6 +434,20 @@ TEST_CASE("render graph: setup error, color/depth attachment format mismatch") {
                   nullptr);
         expectSetupError(g, "not a depth texture");
     }
+    SUBCASE("a pass reads the attachment back as the other kind") {
+        RenderGraph g;
+        const TextureRef color = g.importTexture("c", colorDesc(), ImportContentsDefined);
+        const TextureRef depth = g.importTexture("d", depthDesc(), ImportContentsDefined);
+        const auto read = [&](auto setup) { g.addPass("P", PassType::Raster, [&](PassBuilder& p) { setup(p); p.setSideEffect(); }, nullptr); };
+        SUBCASE("colour as depth") {
+            read([&](PassBuilder& p) { p.readDepth(color); });
+            expectSetupError(g, "not a depth texture");
+        }
+        SUBCASE("depth as colour") {
+            read([&](PassBuilder& p) { p.readColor(depth, 0); });
+            expectSetupError(g, "not a color texture");
+        }
+    }
 }
 
 TEST_CASE("render graph: setup error, attachment in a compute pass") {
@@ -454,7 +487,7 @@ TEST_CASE("render graph: Preserve attachment write reads the previous version, C
         REQUIRE(g.errors().empty());
         REQUIRE(g.passes()[0].reads.empty());
         REQUIRE(g.passes()[1].reads.size() == 1);
-        CHECK(g.passes()[1].reads[0].usage == Usage::ColorAttachment);
+        CHECK(g.passes()[1].reads[0].usage == Usage::ColorRead);
         CHECK(g.passes()[1].reads[0].version == 1);
         CHECK(g.passes()[1].reads[0].resource == t1.resource);
         CHECK(g.passes()[2].reads.empty());
@@ -615,25 +648,23 @@ TEST_CASE("render graph: full compile of the engine frame (forward + overlay + c
     CHECK(c.encoders[1].type == PassType::Compute);
     for (const AttachmentPlan& a : c.renderGroups[0].attachments) {
         if (a.depth) {
-            CHECK(a.load == LoadAction::Clear);
+            CHECK(a.load == LoadIntent::Clear);
             CHECK(a.store == StoreAction::DontCare);
             CHECK(c.memoryless[a.resource]);
         } else {
-            CHECK(a.load == LoadAction::Clear);
+            CHECK(a.load == LoadIntent::Clear);
             CHECK(a.store == StoreAction::Store);
         }
     }
-    // One barrier: the copy waits for the fragment work on the drawable and,
-    // since the readback buffer is the same every frame, for the previous
-    // frame's copy into it.
+    // One barrier: the copy waits for the fragment work on the drawable.
     REQUIRE(c.barriers.size() == 1);
     CHECK(c.barriers[0].position == 2);
     REQUIRE(c.barriers[0].barriers.size() == 1);
     const Barrier& b = c.barriers[0].barriers[0];
     CHECK(b.scope == BarrierScope::Queue);
-    CHECK(b.afterStages == (StageFragment | StageBlit));
+    CHECK(b.afterStages == StageFragment);
     CHECK(b.beforeStages == StageBlit);
-    CHECK(b.resources == std::vector<u32>{0, 1});
+    CHECK(b.resources == std::vector<u32>{0});
     CHECK_FALSE(b.aliasing);
     CHECK(c.queueSyncs.empty());
     CHECK(c.aliasing.placements.empty()); // no sizer: no heap plan
@@ -703,4 +734,40 @@ TEST_CASE("external framework passes reject async or chunked execution") {
         },
         nullptr);
     CHECK_FALSE(compile(b).ok);
+}
+
+TEST_CASE("rf.41.stage_refused: a pass declares stages its encoder runs") {
+    const auto read = [](PassType type, Stages stages) {
+        RenderGraph g;
+        const BufferRef data = g.importBuffer("data", kBuf, ImportContentsDefined);
+        g.addPass("kernel", type, [&](PassBuilder& p) {
+            p.read(data, Usage::ShaderRead, stages);
+            if (type == PassType::Raster) p.writeColor(p.createTexture("color", colorDesc()), 0, LoadIntent::Clear);
+        }, nullptr);
+        return g.errors();
+    };
+    for (const Stages stages : {Stages(StageNone), Stages(StageFragment), StageDispatch | StageVertex}) {
+        for (const PassType type : {PassType::Compute, PassType::Blit}) {
+            CHECK(errorMentions(read(type, stages), "pass 'kernel': 'data'"));
+        }
+    }
+    CHECK(read(PassType::Compute, StageDispatch | StageBlit | StageAccelerationStructure).empty());
+    CHECK(errorMentions(read(PassType::Raster, StageDispatch), "pass 'kernel': 'data'"));
+    CHECK(read(PassType::Raster, StageRaster).empty());
+    CHECK(errorMentions(read(PassType::External, StageTile), "pass 'kernel': 'data'"));
+    CHECK(read(PassType::External, StageExternal).empty());
+
+    RenderGraph writes;
+    addCompute(writes, "kernel", [&](PassBuilder& p) {
+        p.write(p.createBuffer("data", kBuf), Usage::ShaderWrite, StageNone);
+    });
+    CHECK(errorMentions(writes.errors(), "pass 'kernel': 'data'"));
+
+    // Attachments are no exception.
+    RenderGraph attachments;
+    attachments.addPass("draw", PassType::Raster, [&](PassBuilder& p) {
+        const TextureRef color = p.write(p.createTexture("color", colorDesc()), Usage::ColorAttachment, StageNone);
+        p.readColor(color, 0, StageNone);
+    }, nullptr);
+    CHECK(errorMentions(attachments.errors(), "pass 'draw': 'color'"));
 }

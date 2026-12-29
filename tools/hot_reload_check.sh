@@ -43,9 +43,8 @@ out_dir="$build_dir/hot-reload-check"
 mkdir -p "$out_dir"
 failures=0
 
-unexpected() { # log -> count of lines that are not ours / not expected
-    grep -Ev '^\[INFO\]|^BENCH|^SCENE|^EXIT 0$|^MESHLET |^PIPELINES|^STARTUP|^HOT-RELOAD|^GRAPH-TRANSIENTS|^ASYNC-COMPUTE|Validation Enabled' "$1" |
-        grep -Ev "${2:-^$}" | grep -c . || true
+unexpected() { # log, pattern of further expected lines -> count of the other lines
+    grep -Evc -f "$repo_dir/tools/testdata/metal_log_allowlist.txt" -e '^HOT-RELOAD' -e "${2:-^$}" "$1" || true
 }
 
 # --- F9: targeted RT/IFT reload -------------------------------------------------
@@ -76,7 +75,7 @@ if [[ $rt_only -eq 1 ]]; then
     positive_log="$rt_out/positive.log"
     positive_report="$rt_out/positive.json"
     "${python_cmd[@]}" "$repo_dir/tools/run_checked.py" --log "$positive_log" --timeout 180 \
-        --require '^HOT-RELOAD .*PASS$' --require '^RT checks [1-9][0-9]* failures 0 \| PASS$' \
+        --require '^HOT-RELOAD .*PASS$' --require '^RT checks [1-9][0-9]* failures 0 \| PASS \|' \
         --require '^PIPELINES .*reloads 1 \(failed 0\)' -- env MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 \
         MTL_DEBUG_LAYER_WARNING_MODE=nslog "$app" --bench 4 --scene "$scene" --rt on --debug-rt 1 \
         --rt-probe primary --frames-in-flight 3 --frames 120 --warmup 0 --no-ui --offscreen --resolution 640x360 \
@@ -191,7 +190,7 @@ MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog \
     --debug-hot-reload "$probe" --debug-split-encoding --debug-async-compute --debug-graph-transients \
     >"$log" 2>&1 || status=$?
 n=$(unexpected "$log")
-if [[ $status -eq 0 && $n -eq 0 ]] && grep -q '^HOT-RELOAD .*PASS' "$log" && grep -q '^GRAPH-TRANSIENTS .*PASS' "$log" &&
+if [[ $status -eq 0 && $n == 0 ]] && grep -q '^HOT-RELOAD .*PASS' "$log" && grep -q '^GRAPH-TRANSIENTS .*PASS' "$log" &&
    grep -q '^ASYNC-COMPUTE .*PASS' "$log"; then
     echo "self-test: PASS ($(grep '^HOT-RELOAD' "$log"))"
 else
@@ -211,29 +210,39 @@ fi
 
 # --- 3. real watcher --------------------------------------------------------------
 dir=$(mktemp -d)
-trap 'rm -rf "$dir"' EXIT
+pid=
+# The app has no frame limit of its own, and the next GPU step must not start beside it.
+trap 'kill "$pid" 2>/dev/null && wait "$pid" || true; rm -rf "$dir"' EXIT
 # The whole shader tree: material_shading.h includes materials/*.h (F15.2) and the forward modules include *.inc.
 cp -R "$repo_dir/shaders/." "$dir/"
 log="$out_dir/watcher.log"
-# 4800 frames with vsync: >= 40 s even on a 120 Hz display.  The valid edit lands at ~6 s and the reloader
-# rebuilds every source App.cmake compiles, one `metal` process each (70 sources: 17.6 s measured on M5 Max,
-# F16 battery attempt 3, 2026-12-03); the former 1500 frames (12.5 s) ended the run before the swap.
-MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog \
-    "$app" --bench 1 --frames 4800 --warmup 0 --no-ui --shader-dir "$dir" --capture "$out_dir/watcher.png" \
-    >"$log" 2>&1 &
+# Each step waits for its line in the log, so the length of a rebuild (18 s on a quiet M5 Max, 49 s on a busy one) decides nothing.
+await_line() { # pattern, seconds
+    for ((i = 0; i < $2 * 10; ++i)); do
+        if grep -q "$1" "$log"; then return; fi
+        if ! kill -0 "$pid" 2>/dev/null; then echo "watcher: the app ended before '$1'"; return; fi
+        sleep 0.1
+    done
+    echo "watcher: no '$1' within $2 s"
+}
+MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog "$app" --bench 1 --no-ui --shader-dir "$dir" >"$log" 2>&1 &
 pid=$!
-sleep 3
+await_line 'Entering main loop' 60
 printf '\nthis is not metal;\n' >>"$dir/forward.metal"          # broken edit
-sleep 3
+await_line 'build failed, pipelines unchanged' 120
 # Valid edit (magenta), written in one rename: two separate writes let the
 # 250 ms watcher poll fall in between and reload twice (measured, F4).
 { printf '#define PHOSPHOR_HOT_RELOAD_PROBE 1\n'; cat "$repo_dir/shaders/forward.metal"; } > "$dir/forward.metal.tmp"
 mv "$dir/forward.metal.tmp" "$dir/forward.metal"
+await_line 'Shaders reloaded: generation' 300
+sleep 1                                                          # frames with the new pipelines
+kill "$pid" 2>/dev/null || true                                  # SDL turns SIGTERM into a normal quit
 status=0
 wait "$pid" || status=$?
+pid=
 # The failed build prints the compiler's diagnostics (expected here).
 n=$(unexpected "$log" '^\[ERROR\].*build failed|In file included from|forward\.metal:[0-9]+:[0-9]+: error|^this is not metal|^[[:space:]]*\^|errors? generated|^[[:space:]]*$')
-if [[ $status -eq 0 && $n -eq 0 ]] && grep -q 'build failed, pipelines unchanged' "$log" &&
+if [[ $status -eq 0 && $n == 0 ]] && grep -q 'build failed, pipelines unchanged' "$log" &&
    grep -q 'Shaders reloaded: generation' "$log" && grep -q '^PIPELINES .*reloads 1 (failed 0)' "$log"; then
     echo "watcher: PASS (broken edit rejected, valid edit reloaded once)"
 else

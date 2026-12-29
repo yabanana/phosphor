@@ -3,17 +3,16 @@
 #include "core/types.h"
 
 #include <condition_variable>
-#include <deque>
 #include <functional>
+#include <map>
 #include <mutex>
-#include <string>
 #include <thread>
 #include <vector>
 
 namespace phosphor::pipe {
 
 // ---------------------------------------------------------------------------
-// CompileQueue -- dedicated pipeline-compilation threads (F3.1).
+// CompileQueue -- dedicated pipeline-compilation threads.
 //
 // Apple's guidance for MTL4Compiler: use maximumConcurrentCompilationTaskCount
 // threads whose QoS is LOWER than the render thread's (the compiler inherits
@@ -22,18 +21,16 @@ namespace phosphor::pipe {
 // thread and set QOS_CLASS_UTILITY or, as a negative control,
 // USER_INTERACTIVE).
 //
-// Jobs run in priority order (Urgent < Specialize < Prewarm), FIFO within a
-// priority.  Each job carries a generation: cancelBefore(g) drops every
-// queued job of an older generation (a hot reload supersedes them); a job
-// already running finishes normally (its result is discarded by the
-// registry).  Submission allocates (std::function, deque node): it happens
+// Jobs run in priority order (Urgent < Specialize < Release), FIFO within a
+// priority.  Every submitted job runs, except those not started when the queue
+// is destroyed.  Submission allocates (std::function, map node): it happens
 // on pipeline requests, never in the steady-state frame loop.
 // ---------------------------------------------------------------------------
 
 enum class CompilePriority : u8 {
     Urgent     = 0, // something is waiting for it (fallback for a new request)
     Specialize = 1, // final object replacing a fallback
-    Prewarm    = 2, // speculative (whole variant table, harvest)
+    Release    = 2, // nothing waits for it (a retired MetalFX scaler)
 };
 
 class CompileQueue {
@@ -49,28 +46,23 @@ public:
     CompileQueue(const CompileQueue&) = delete;
     CompileQueue& operator=(const CompileQueue&) = delete;
 
-    void submit(CompilePriority priority, u32 generation, Job job);
-    /// Drop queued jobs whose generation is < `generation`; returns how many.
-    u32 cancelBefore(u32 generation);
+    /// A job may throw: the exception is dropped and `onThrow`, which must not throw, runs on the same worker.
+    void submit(CompilePriority priority, Job job, Job onThrow = {});
     /// Block until an instant with no job queued and none running is observed
     /// (jobs submitted concurrently by other threads afterwards are not
     /// waited for; a job submitting a job keeps the queue busy, so it is).
-    /// A job must NOT call waitIdle (it would wait for itself).  Jobs may
-    /// throw: the exception is swallowed and the worker keeps running.
+    /// A job must NOT call waitIdle (it would wait for itself).
     void waitIdle();
 
     [[nodiscard]] u32    workerCount() const { return static_cast<u32>(threads_.size()); }
     /// Jobs queued (not started) + running.
     [[nodiscard]] size_t outstanding() const;
-    /// Jobs completed since construction.
-    [[nodiscard]] u64    completed() const;
 
 private:
     struct Item {
-        u32 generation = 0;
         Job job;
+        Job onThrow;
     };
-    static constexpr u32 PRIORITY_COUNT = 3;
 
     void workerMain(u32 id);
 
@@ -80,10 +72,9 @@ private:
     mutable std::mutex      mutex_;
     std::condition_variable workCv_;
     std::condition_variable idleCv_;
-    std::deque<Item>        queues_[PRIORITY_COUNT];
-    u32                     running_   = 0;
-    u64                     completed_ = 0;
-    bool                    stop_      = false;
+    std::multimap<CompilePriority, Item> queue_; // jobs of one priority stay in submission order
+    u32                     running_ = 0;
+    bool                    stop_    = false;
 };
 
 } // namespace phosphor::pipe

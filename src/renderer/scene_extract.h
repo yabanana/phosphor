@@ -60,6 +60,10 @@ GPUMaterial toGPUMaterial(const MaterialComponent& material);
 /// (cleared first); same output as the light loop of extractFrameScene.
 void extractLights(const ECS& ecs, std::vector<GPULight>& out);
 
+/// Lights that extractLights cannot place as authored: under a parent or a motion, which only instances follow, or
+/// a directional or spot light with a matrix that leaves no forward direction.
+u32 unsupportedLights(const ECS& ecs);
+
 /// F16 ticket 14a: the light list of the lit transparent fragments (at most `limit` local lights, unshadowed).  Returns false when
 /// the engine's list is bound unchanged -- at most `limit` local lights and no sun dropped: `out` is cleared, `sunOut` = `sunIn`.
 /// Otherwise returns true and fills `out` (cleared first): every directional light in list order (not counted), then the `limit`
@@ -69,12 +73,14 @@ void extractLights(const ECS& ecs, std::vector<GPULight>& out);
 bool selectTransparentLights(std::span<const GPULight> lights, glm::vec3 camera, u32 limit, u32 sunIn, bool dropSun,
                              std::vector<GPULight>& out, u32& sunOut);
 
-/// Gather visible instances, materials and lights from the ECS.
+/// Gather visible instances, materials and lights from the ECS.  A child or
+/// a moving root is placed by its local matrix: only the GPU has its world
+/// matrix.
 ///
 /// Material resolution: an entity with a MaterialComponent gets its own GPU
 /// material appended after the scene's material library; otherwise
 /// MeshInstanceComponent::materialIndex indexes the library directly.
 /// Instances referencing unknown meshes are skipped.
-void extractFrameScene(ECS& ecs, const GpuScene& scene, FrameScene& out);
+void extractFrameScene(const ECS& ecs, const GpuScene& scene, FrameScene& out);
 
 } // namespace phosphor

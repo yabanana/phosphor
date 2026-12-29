@@ -4,7 +4,7 @@ tools/f16_keys/18a.py.
 
 B1 the plans (every rig's and control's arms and commands against literals typed below from tests/test_rt_blend.cpp:576-597 and the brief);
 B2 the per-arm rule through `main` against a fake renderer (a script in a temporary folder that prints exactly the forms the engine prints,
-Engine forms of the brief: no GPU, no lock, the wrapper is never run); B3-B7 the judges and `main`.
+Engine forms of the brief: no GPU, no lock); B3-B7 the judges and `main`.
 
 Run offline (also `ctest -R f16_blend_ray_python`):
   uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/test_f16_blend_ray.py [Class ...]
@@ -27,6 +27,7 @@ REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402
+import capture_run  # noqa: E402
 import f15_check  # noqa: E402
 import f16_blend_ray as blend  # noqa: E402
 
@@ -99,13 +100,10 @@ RIG_TABLE["ghost-lights"] = (
                           A("none", GHOST_NONE, "ghost-A", capture=False, snap=True)]})
 RIG_TABLE["ghost-checks"] = ("checks", [A("pane-debug-rt", GHOST_PANE, "ghost-A", ("--debug-rt", "1"), capture=False, contract="debug-rt")], {})
 # brief 18b1 (item 3): the CSM rigs
-CACHE = ("--shadow-cache", "on")
 # D12 (battery attempt 4): F14 off, so the scene sun reaches the room (the clock sun of F14 lies behind its back wall).
 GHOST_CSM = ("--rt off --shadows csm --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --atmosphere off "
              "--fog off --clouds off")
 RIG_TABLE["coverage-csm"] = ("shd2", [A("coverage", PANES, "f15csm")], {"caster-opaque": [A("coverage", PANES, "f15csm", CASTER_OPAQUE)]})
-RIG_TABLE["coverage-csm-cache"] = ("shd2", [A("coverage", PANES, "f15csm", CACHE)],
-                                   {"caster-opaque": [A("coverage", PANES, "f15csm", CACHE + CASTER_OPAQUE)]})
 RIG_TABLE["coverage-csm-apple9"] = ("shd2", [A("coverage", PANES, "f15csm", APPLE9)],
                                     {"caster-opaque": [A("coverage", PANES, "f15csm", CASTER_OPAQUE + APPLE9)]})
 RIG_TABLE["coverage-csm-async"] = ("ulp", [A("coverage-async", PANES, "f15csm", ASYNC), A("coverage", PANES, "f15csm")],
@@ -124,7 +122,7 @@ GHOST_CSM_FOG = ("--rt off --shadows csm --lighting legacy --gi off --reflection
                  "--atmo-freeze-clock --fog on --clouds off")
 RIG_TABLE["ghost-csm-fog"] = ("ulp", [A("pane", OPEN_PANE, "ghost-csm-fog"), A("none", OPEN_NONE, "ghost-csm-fog")],
                               {"caster-opaque": [A("pane-opaque", OPEN_PANE, "ghost-csm-fog", CASTER_OPAQUE), A("none", OPEN_NONE, "ghost-csm-fog")]})
-CSM_RIGS = ("coverage-csm", "coverage-csm-cache", "coverage-csm-apple9", "coverage-csm-async", "coverage-csm-transients", "ghost-csm",
+CSM_RIGS = ("coverage-csm", "coverage-csm-apple9", "coverage-csm-async", "coverage-csm-transients", "ghost-csm",
             "ghost-csm-fog")
 
 
@@ -514,7 +512,7 @@ class ArmRule(Harness):
 
     def test_b2_a_foreign_gpu_process_an_exhausted_budget_and_an_existing_output_are_invalid(self):
         self.prepare("ghost-A")
-        with mock.patch.object(blend.gpu_lock, "running_gpu_processes", return_value=["99:phosphor"]):
+        with mock.patch("gpu_lock.running_gpu_processes", return_value=["99:phosphor"]):
             self.invalid("99:phosphor")
         self.assertEqual(self.calls(), [])
         self.prepare("ghost-A")
@@ -792,7 +790,7 @@ class MainCases(Harness):
 
     def test_b7_an_unwritable_summary_is_an_invalid_run(self):
         self.prepare("ghost-A")
-        with mock.patch.object(blend.dc, "write_summary", side_effect=OSError("disk full")):
+        with mock.patch.object(capture_run, "write_summary", side_effect=OSError("disk full")):
             code = self.run_main()
         self.assertEqual(code, 3)
         self.assertIn("cannot write summary.json", self.stderr)
@@ -865,12 +863,6 @@ class CsmCases(Harness):
         joined = " ".join(expected)
         for needle in ("--rt off", "--shadows csm", "--lighting-denoise off", "--capture-linear-accumulate 8", "--capture-linear-signal hdr"):
             self.assertIn(needle, joined)
-        for control in (None, "caster-opaque"):  # --shadow-cache on: src/core/launch_options.cpp:599-602
-            command = command_of("coverage-csm-cache", control, "coverage")
-            self.assertEqual(command.count("--shadow-cache"), 1)
-            self.assertEqual(command[command.index("--shadow-cache") + 1], "on")
-            self.assertLess(command.index("--shadow-cache"), command.index("--capture-linear"))
-            self.assertEqual(command.count("--pipeline-sync"), 1)
         for rig in CSM_RIGS:
             for arm in blend.plan(rig, "caster-opaque")["arms"]:
                 command = blend.build_command(BINARY, OUT, arm)

@@ -1,5 +1,5 @@
 # F16 test registrations
 
-One `<ticket-or-component>.cmake` file per F16 ticket or B0 component, included in name order by `tests/CMakeLists.txt`
-(layout rule of `.scratch/f16/b0-spec.md` §6.2). Python tests use `${PYTHON3_EXECUTABLE}` (found in `tests/CMakeLists.txt`)
-and guard on it; nothing here may start a GPU process.
+`python.cmake` lists the Python tests of the F16 tools, one list per interpreter: `PLAIN_PYTHON` for the standard library,
+`REFERENCE_PYTHON` for numpy and Mitsuba. The other files add the doctest sources and the Metal syntax checks of one feature each.
+`tests/CMakeLists.txt` includes them all; nothing here may start a GPU process.

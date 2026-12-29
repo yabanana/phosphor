@@ -12,9 +12,9 @@ namespace phosphor {
 
 // F15.4 (ticket 23) terrain patch fixture: the layered-material consumer (decision 12).  Bench 2 with
 // `--material-scenario terrain[/key=value...]` (optionally `--terrain-textures DIR`, the unpacked CC0 sets of
-// tools/fetch_terrain_materials.py; without it the deterministic procedural stand-ins of scene/terrain_textures.h).
+// tools/fetch_terrain_materials.py; without it the deterministic procedural stand-ins of testbench/terrain_textures.h).
 //
-// `terrain` is an 8 m heightfield patch (scene/terrain_textures.h: heightAt, 128 x 128 quads) whose one material carries a layer
+// `terrain` is an 8 m heightfield patch (testbench/terrain_textures.h: heightAt, 128 x 128 quads) whose one material carries a layer
 // stack: four layers (grass, rock, ground, snow: ordinary materials of the library with their own textures, tiled by a power-of-two
 // uvScale), the generated RGBA weight mask (slope / height / noise rules, seed declared in terrain_textures.h), the height
 // contrast of each layer (metres) and, on the stack's own description, a clearcoat "cavity coat" finish (R of the cavity map =
@@ -32,6 +32,8 @@ namespace phosphor {
 //                     union is that of zero, so both run the same pipeline, and a coat that resolves to weight 0 must be this pixel exactly
 //   coat=on|off|zero|spec  cavity coat finish (default on; zero = the clearcoat block present with a black cavity map: coat weight 0; spec = NO
 //                     coat, a specular block at ior 1.5 and factor 1 - 2^-24 instead: the extended-path twin of zero, F0 0.04 to 6e-8)
+//   coat=moved|full   the stack's coat factor map read through a KHR_texture_transform: full = a constant 1; moved = 1 at the transformed uv
+//                     and 0 on half of the patch at the plain uv (the two must be the same image)
 //   ramp=on|reverse   FLAT 8 m quad, two plain layers (albedo 0.05 and 0.9, roughness 0.8, dielectric), mask R = 1 - u, G = u (reverse
 //                     swaps them); sun only.  With single=0|1 the plain layer alone (the endpoints of the transition)
 //   furnace=on        FLAT quad seen at a grazing view, four albedo-1 layers (metallic 0/1/0/1, roughness 0.1/0.4/0.7/1) blended by
@@ -40,9 +42,11 @@ namespace phosphor {
 //                     layer 0 tiling 1, layer 1 tiling 4) where layer 1 carries one feature block with textures (a checker factor):
 //                     the layers' features blend with the weights.  With ramp=on|reverse the ramp mask, with weights=a,b a constant mask
 //                     (weights=0,1: endpoint 1), with single=0|1 the layer alone as an ordinary material (the twin); blockless=on removes
-//                     the block from layer 1 (control).  Environment 0.5 and the sun; `all` = every block on layer 1
+//                     the block from layer 1 (control); rotate=on (block=coat|aniso|all) gives the coat and anisotropy blocks a direction map
+//                     with a 90 degree KHR_texture_transform, layer 1 an untransformed tilted normal map and the stack an unused transformed
+//                     one.  Environment 0.5 and the sun; `all` = every block on layer 1
 //   layerblocks=on    (F15.4, patch only) the four layers of the textured patch carry feature blocks: 0 clearcoat, 1 sheen, 2 anisotropy + specular/ior,
-//                     3 iridescence + thin subsurface: the resolve cost of the blended features at 1..4 active layers (tools/f15_layers_timing.py)
+//                     3 iridescence + thin subsurface: the resolve cost of the blended features at 1..4 active layers
 //   hit=on            (F15.4, secondary hits) FLAT quad with two COLOURED layers (green 0.1/0.7/0.15, red 0.85/0.12/0.08, dielectric), a mirror
 //                     sphere above it and a white wall behind it: the reflection of the quad in the sphere (RT hits, probe capture) and the bounce on
 //                     the wall (GI hits) show the quad's secondary-hit material.  weights=a,b (constant mask), single=0|1 (the layer alone) or owner=on
@@ -52,7 +56,7 @@ namespace phosphor {
 //
 // SOURCE ONLY / NOT VERIFIED on a device until tools/f15_check.py has captured the keys.
 struct TerrainOptions {
-    enum class Coat { Off, On, Zero, Spec, Union };
+    enum class Coat { Off, On, Zero, Spec, Union, Moved, Full };
     // F15.4 feature blocks of layer 1 (flat quad): the layers are ordinary material descriptions, so the block blends with the layer.
     enum class Block { None, Coat, Sheen, Aniso, Irid, Spec, Emissive, Thin, All };
     enum class Ramp { None, Forward, Reverse };
@@ -70,6 +74,7 @@ struct TerrainOptions {
     bool ownerOnly = false; // hit=on with owner=on: NO stack, the entity is the stack's own record alone (what secondary hits saw before the blend)
     Block block = Block::None;
     bool blockless = false; // block=... with blockless=on: layer 1 WITHOUT the block (the negative control of the equality gates)
+    bool rotate = false;    // block=coat|aniso|all with rotate=on: the direction maps, read through a 90 degree transform
 };
 
 class TerrainFixture final : public TestBench {
@@ -85,7 +90,6 @@ public:
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
     void update(float, ECS&) override {}
-    void teardown(ECS&, GpuScene&) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return texturesDir_.empty() ? "procedural" : texturesDir_.c_str(); }
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
@@ -107,7 +111,6 @@ public:
 private:
     std::string scenario_, name_, texturesDir_;
     TerrainOptions options_;
-    std::vector<EntityID> entities_;
 };
 
 } // namespace phosphor

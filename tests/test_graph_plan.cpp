@@ -2,11 +2,14 @@
 #include "rendergraph/optimizer/optimizer.h"
 #include "rendergraph/optimizer/plan.h"
 #include "rendergraph/scenario.h"
+#include "rendergraph/timing_plan.h"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <functional>
+#include <random>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -46,6 +49,30 @@ TEST_CASE("graph plan: key is stable and follows the structure") {
     remat.remat = {"Velocity"};
     buildScenarioGraph(d, 0, remat);
     CHECK(graphKey(a) != graphKey(d)); // build choices change the key
+}
+
+TEST_CASE("graph plan: a key depends on names and values, not on the order of an enum") {
+    const auto build = [](RenderGraph& g, Format format) {
+        const BufferRef in = g.importBuffer("in", {64}, ImportContentsDefined);
+        g.addPass("P", PassType::Raster, [&](PassBuilder& b) {
+            b.read(in, Usage::ShaderRead, StageVertex);
+            b.writeColor(b.createTexture("T", {format, 8, 4}), 0, LoadIntent::Clear);
+        }, {});
+    };
+    RenderGraph rgba, bgra;
+    build(rgba, Format::RGBA8Unorm);
+    build(bgra, Format::BGRA8Unorm);
+    // FNV-1a 64 of the bytes that hashAccess and hashResource describe, computed outside the engine.
+    CHECK(graphKey(rgba) == 0x81974e6d6bc37ba0ull);
+    CHECK(graphKey(bgra) == 0xfa44ce8da0010220ull); // same bytes per pixel
+
+    std::set<std::string> formats, usages;
+    constexpr u32 formatCount = static_cast<u32>(Format::Depth32FloatStencil8) + 1;
+    constexpr u32 usageCount  = static_cast<u32>(Usage::IndirectArgs) + 1;
+    for (u32 i = 0; i < formatCount; ++i) formats.insert(formatName(static_cast<Format>(i)));
+    for (u32 i = 0; i < usageCount; ++i) usages.insert(usageName(static_cast<Usage>(i)));
+    CHECK(formats.size() == formatCount);
+    CHECK(usages.size() == usageCount);
 }
 
 TEST_CASE("graph plan: JSON round trip") {
@@ -100,15 +127,12 @@ TEST_CASE("graph plan: order applies only to the graph it was made for") {
                           [](const std::string& n) { return n == "GI probe update" || n == "Particle simulation"; });
     plan.key = graphKey(g, plan.order);
     std::string error;
-    const std::vector<u32> order = planOrder(g, plan, &error);
-    REQUIRE_MESSAGE(!order.empty(), error);
-    CHECK(g.passes()[order.front()].name == "GI probe update");
-    CHECK(g.passes()[order.back()].name == "Present");
-
-    CompileOptions opt;
-    opt.order = order;
-    const CompiledGraph c = compile(g, opt);
+    const auto order = planOrder(g, plan, &error);
+    REQUIRE_MESSAGE(order, error);
+    const CompiledGraph c = compile(g, {.order = *order});
     REQUIRE(c.ok);
+    CHECK(g.passes()[c.order.front()].name == "GI probe update");
+    CHECK(g.passes()[c.order.back()].name == "Present");
     u32 memoryless = 0;
     for (const bool m : c.memoryless) memoryless += m ? 1 : 0;
     CHECK(memoryless == 3); // G-buffer + Lighting fused: albedo, normal, material
@@ -116,47 +140,149 @@ TEST_CASE("graph plan: order applies only to the graph it was made for") {
     // Negative controls: wrong key, unknown pass, duplicate pass.
     GraphPlan wrongKey = plan;
     wrongKey.key ^= 1;
-    CHECK(planOrder(g, wrongKey, &error).empty());
+    CHECK_FALSE(planOrder(g, wrongKey, &error));
     CHECK(error.find("key") != std::string::npos);
     GraphPlan unknown = plan;
     unknown.order.push_back("No such pass");
     unknown.key = 0;
-    CHECK(planOrder(g, unknown, &error).empty());
+    CHECK_FALSE(planOrder(g, unknown, &error));
     GraphPlan dup = plan;
     dup.order.push_back(dup.order.front());
-    CHECK(planOrder(g, dup, &error).empty());
+    dup.key = graphKey(g, dup.order); // the pass alone is wrong
+    CHECK_FALSE(planOrder(g, dup, &error));
+    CHECK(error.find("listed twice") != std::string::npos);
 
     // An order that violates a dependency is rejected by the compiler.
-    std::vector<u32> bad = order;
+    std::vector<u32> bad = *order;
     std::reverse(bad.begin(), bad.end());
-    opt.order = bad;
-    CHECK_FALSE(compile(g, opt).ok);
+    CHECK_FALSE(compile(g, {.order = bad}).ok);
 }
 
 TEST_CASE("graph cost model: bytes, fixed costs and the frame") {
     RenderGraph g;
     buildScenarioGraph(g, 0);
     const Evaluation e = evaluateOrder(g, {}, AliasPolicy::Greedy, BarrierPolicy::Conservative, {});
-    REQUIRE(e.ok);
+    REQUIRE(e.compiled.ok);
     CHECK(e.cost.units.size() > 10);
     CHECK(e.cost.dramBytes > 0);
     CHECK(e.cost.heapBytes >= e.cost.maxLiveBytes);
     CHECK(e.cost.maxLiveBytes > 0);
+    const GraphCostParams params;
+    const TimingPlan      plan = buildTimingPlan(g, e.compiled);
+    REQUIRE(plan.units.size() == e.cost.units.size());
     double sum = 0;
-    for (const UnitCost& u : e.cost.units) {
-        CHECK(u.ms >= u.memMs);                 // never below the bandwidth bound
-        CHECK(u.ms >= u.fixedMs);
-        CHECK(u.overlapMs <= u.ms);
-        sum += u.ms;
+    for (size_t i = 0; i < plan.units.size(); ++i) {
+        const TimedUnit& u       = plan.units[i];
+        const double     memMs   = static_cast<double>(u.dramBytes) / (params.dramGBs * 1e6);
+        const double     fixedUs = u.kind == TimestampKind::RenderEnd ? params.renderPassUs : params.computePassUs;
+        CHECK(e.cost.units[i].ms >= memMs + fixedUs * 1e-3 - 1e-9); // never below the bandwidth bound
+        sum += e.cost.units[i].ms;
     }
-    CHECK(e.cost.sumMs == doctest::Approx(sum));
-    CHECK(e.cost.frameMs <= e.cost.sumMs + 1e-9); // one queue: overlap only removes time
+    CHECK(e.cost.frameMs <= sum + 1e-9); // one queue: overlap only removes time
 
     // Twice the bandwidth: the memory part halves, the frame cannot grow.
     GraphCostParams fast;
     fast.dramGBs *= 2;
     const Evaluation f = evaluateOrder(g, {}, AliasPolicy::Greedy, BarrierPolicy::Conservative, fast);
     CHECK(f.cost.frameMs <= e.cost.frameMs);
+}
+
+TEST_CASE("graph cost model: ranks the async scenario as the device did") {
+    // The frame with its compute passes on the async or the graphics queue and the passes of `first` moved to the front.
+    const auto frameMs = [](bool async, const std::vector<std::string>& first) {
+        ScenarioParams params;
+        params.async = async ? scenarioAsyncCandidates(3) : std::vector<std::string>{};
+        RenderGraph g;
+        buildScenarioGraph(g, 3, params);
+        std::vector<u32> order = compileOrder(g).order;
+        std::ranges::stable_partition(
+            order, [&](u32 p) { return std::ranges::find(first, g.passes()[p].name) != first.end(); });
+        const Evaluation e = evaluateOrder(g, order, AliasPolicy::Greedy, BarrierPolicy::Conservative, {});
+        REQUIRE(e.compiled.ok);
+        return e.cost.frameMs;
+    };
+    const std::vector<std::string> compute = {"GI probe update", "Particle simulation"};
+    const std::vector<std::string> shadowsAndCompute = {"Shadow cascade 0", "Shadow cascade 1", "Shadow cascade 2",
+                                                        "Shadow cascade 3", "GI probe update",  "Particle simulation"};
+    // docs/opt-log.md, spike 5, fastest first: 3.428, 3.431, 3.659, 3.660, 3.860 and 3.927 ms.
+    const double ranked[] = {frameMs(false, compute), frameMs(true, {}),
+                             frameMs(true, shadowsAndCompute), frameMs(true, compute),
+                             frameMs(false, shadowsAndCompute), frameMs(false, {})};
+    for (size_t i = 1; i < std::size(ranked); ++i) {
+        CAPTURE(i);
+        CHECK(ranked[i - 1] <= ranked[i] + 1e-9);
+    }
+}
+
+TEST_CASE("graph cost model: a barrier waits for the stages that it names, on its own queue") {
+    // "long" and "last" compute for 10 ms each; "last" reads what "short" wrote at `stage`.
+    const auto frameMs = [](Queue longQueue, Stages stage) {
+        const PassCost work{.intOps = 10e-3 * GraphCostParams{}.imadTops * 1e12};
+        RenderGraph g;
+        BufferRef   out;
+        g.addPass("long", PassType::Compute, longQueue, [&](PassBuilder& b) {
+            b.setSideEffect();
+            b.setCost(work);
+            b.write(b.createBuffer("other", {16}), Usage::ShaderWrite, StageDispatch);
+        }, {});
+        g.addPass("short", PassType::Compute, [&](PassBuilder& b) {
+            out = b.write(b.createBuffer("out", {16}), stage == StageBlit ? Usage::CopyDst : Usage::ShaderWrite, stage);
+        }, {});
+        g.addPass("last", PassType::Compute, [&](PassBuilder& b) {
+            b.setSideEffect();
+            b.setCost(work);
+            b.read(out, Usage::ShaderRead, StageDispatch);
+        }, {});
+        const CompiledGraph c = compile(g);
+        REQUIRE(c.ok);
+        return evaluateGraph(g, c).frameMs;
+    };
+    // "last" waits for all the dispatches of its queue, so for "long" too: 10 + 10.  Beside "long", work of the same
+    // bound costs 1 - overlapSame of the time that they share: 10 + 8.4.
+    CHECK(frameMs(Queue::Graphics, StageDispatch) == doctest::Approx(20.0).epsilon(0.005));
+    CHECK(frameMs(Queue::Graphics, StageBlit) == doctest::Approx(18.4).epsilon(0.005));
+    CHECK(frameMs(Queue::AsyncCompute, StageDispatch) == doctest::Approx(18.4).epsilon(0.005));
+}
+
+// Only the latency of the cross-queue events comes on top of the units.
+TEST_CASE("graph cost model: a frame never takes longer than its units one after another") {
+    std::mt19937 rng(1);
+    const auto   pick = [&](u32 n) { return static_cast<u32>(rng() % n); };
+    for (u32 graph = 0; graph < 2000; ++graph) {
+        RenderGraph g;
+        const u32   passCount = 2 + pick(8);
+        const u32   queues    = 1 + pick(2);
+        std::vector<BufferRef> written;
+        for (u32 p = 0; p < passCount; ++p) {
+            const bool     blit = pick(2) != 0;
+            const BufferRef out = g.importBuffer("out" + std::to_string(p), {256}, ImportOutput | ImportPerFrame);
+            const Queue queue = pick(queues) != 0 ? Queue::AsyncCompute : Queue::Graphics;
+            g.addPass("pass" + std::to_string(p), blit ? PassType::Blit : PassType::Compute, queue, [&](PassBuilder& b) {
+                for (const BufferRef earlier : written) {
+                    if (pick(4) == 0) b.read(earlier, blit ? Usage::CopySrc : Usage::ShaderRead, blit ? StageBlit : StageDispatch);
+                }
+                written.push_back(b.write(out, blit ? Usage::CopyDst : Usage::ShaderWrite, blit ? StageBlit : StageDispatch));
+                // Arithmetic, geometry or neither: the sharing penalty depends on whether the bounds differ.
+                const u32    bound = pick(3);
+                const double work  = 1e6 * (1 + pick(1000));
+                if (bound == 0) b.setCost({.intOps = work * 1e3});
+                if (bound == 1) b.setCost({.triangles = work});
+            }, {});
+        }
+        CompiledGraph c = compile(g);
+        REQUIRE(c.ok);
+        // Any waits: the model must hold for every barrier plan.
+        c.barriers.clear();
+        for (u32 pos = 1; pos < passCount; ++pos) {
+            const Stages after = pick(2) != 0 ? StageDispatch : StageBlit;
+            if (pick(3) == 0) c.barriers.push_back({pos, {Barrier{.afterStages = after}}});
+        }
+        const GraphCost cost = evaluateGraph(g, c);
+        INFO("graph " << graph);
+        double inTurn = GraphCostParams{}.eventLatencyMs * static_cast<double>(c.queueSyncs.size());
+        for (const UnitCost& u : cost.units) inTurn += u.ms;
+        CHECK(cost.frameMs <= inTurn + 1e-9);
+    }
 }
 
 TEST_CASE("graph optimiser: result is never worse than the baseline") {
@@ -208,7 +334,7 @@ TEST_CASE("graph optimiser: matches exhaustive search on a small graph") {
         if (order.size() == n) {
             ++orders;
             const Evaluation e = evaluateOrder(g, order, AliasPolicy::Greedy, BarrierPolicy::Conservative, {});
-            if (e.ok) best = std::min(best, e.cost.J);
+            if (e.compiled.ok) best = std::min(best, e.cost.J);
             return;
         }
         for (const u32 p : c.order) {
@@ -235,28 +361,96 @@ TEST_CASE("graph optimiser: matches exhaustive search on a small graph") {
     CHECK(planJ <= best + 1e-9);
 }
 
-TEST_CASE("graph plan: unplanned culled passes are left out of the order") {
-    // Post chain with the CoC rematerialised: "DoF CoC" has no output left
-    // and is culled; a plan that does not list it must still apply.
+TEST_CASE("graph optimiser: the search weighs the bytes of a render group against the fixed cost of a render pass") {
+    // The two passes on the big target can be neighbours, or the passes of both small pairs can: the second pass of
+    // either side needs a flag from the first one of the other.  The small pairs save one render pass more, 11.3 us.
+    const auto bigTogether = [](u32 height, bool contentsKept) {
+        const auto build = [&](const BuildChoices&, RenderGraph& g, std::string*) {
+            TextureRef             big;
+            BufferRef              bigFlag;
+            std::vector<BufferRef> smallFlags;
+            const auto pass = [&](const std::string& name, const RenderGraph::SetupFn& setup) {
+                g.addPass(name, PassType::Raster, [&](PassBuilder& b) {
+                    b.setSideEffect();
+                    setup(b);
+                }, {});
+            };
+            const auto flag = [](PassBuilder& b) {
+                return b.write(b.createBuffer("flag", {16}), Usage::ShaderWrite, StageFragment);
+            };
+            pass("big 1", [&](PassBuilder& b) {
+                big = b.writeColor(b.createTexture("big", {Format::RGBA8Unorm, 1024, height}), 0, LoadIntent::Clear);
+                if (!contentsKept) b.readColor(big, 0);
+                bigFlag = flag(b);
+            });
+            const auto small = [](PassBuilder& b, u32 size, u32 slot) {
+                b.writeColor(b.createTexture("small", {Format::RGBA8Unorm, size, size}), slot, LoadIntent::Clear);
+            };
+            for (const u32 size : {32u, 64u}) {
+                pass("small 1 " + std::to_string(size), [&](PassBuilder& b) {
+                    small(b, size, 0);
+                    smallFlags.push_back(flag(b));
+                });
+            }
+            for (const u32 size : {32u, 64u}) {
+                pass("small 2 " + std::to_string(size), [&](PassBuilder& b) {
+                    small(b, size, 1);
+                    b.read(bigFlag, Usage::ShaderRead, StageVertex);
+                });
+            }
+            pass("big 2", [&](PassBuilder& b) {
+                if (contentsKept) b.readColor(big, 0);
+                else b.writeColor(big, 0, LoadIntent::Discard);
+                for (const BufferRef f : smallFlags) b.read(f, Usage::ShaderRead, StageVertex);
+            });
+            return true;
+        };
+        OptimizeOptions o;
+        o.tryPolicies      = false;
+        o.annealIterations = 0; // the exact search alone
+        RenderGraph declared;
+        build({}, declared, nullptr);
+        CHECK(compile(declared).renderGroups.size() == 6); // neither side: the answer comes from the search
+        const OptimizeResult r = optimize("t", build, o);
+        REQUIRE_MESSAGE(r.ok, r.error);
+        REQUIRE(r.plan.order.size() == 6);
+        const auto first = std::ranges::find(r.plan.order, "big 1");
+        REQUIRE(first < r.plan.order.end() - 1);
+        return *(first + 1) == "big 2";
+    };
+    // A store and a load of 4 MiB, 7.4 us each: neither decides alone.
+    CHECK(bigTogether(1024, true));
+    // 14.8 us each, but the second pass replaces the contents and only the first one reads them: nothing to save.
+    CHECK_FALSE(bigTogether(2048, false));
+}
+
+TEST_CASE("graph plan: the live passes without a place in the order follow in declaration order") {
+    // Post chain with the CoC rematerialised: "DoF CoC" has no output left and is culled.
     RenderGraph g;
     ScenarioParams p;
     p.remat = {"CoC"};
     buildScenarioGraph(g, 2, p);
     const CompiledGraph c = compileOrder(g);
     REQUIRE(c.ok);
-    GraphPlan plan;
-    plan.family = "t";
-    plan.order  = names(g, c.order);
-    plan.key    = graphKey(g, plan.order);
-    std::string error;
-    const std::vector<u32> order = planOrder(g, plan, &error);
-    REQUIRE_MESSAGE(!order.empty(), error);
-    bool listsCulled = false;
-    for (const u32 q : order) listsCulled = listsCulled || c.culled[q];
-    CHECK_FALSE(listsCulled);
-    CompileOptions opt;
-    opt.order = order;
-    CHECK(compile(g, opt).ok);
+    REQUIRE(c.order.size() < g.passes().size());
+    for (size_t named = 1; named <= c.order.size(); ++named) {
+        const std::vector<u32> order(c.order.begin(), c.order.begin() + static_cast<std::ptrdiff_t>(named));
+        std::vector<u32> expected = order;
+        for (u32 q = 0; q < g.passes().size(); ++q) {
+            if (!c.culled(q) && std::ranges::find(order, q) == order.end()) expected.push_back(q);
+        }
+        const CompiledGraph planned = compile(g, {.order = order});
+        REQUIRE(planned.ok);
+        CHECK(planned.order == expected);
+    }
+    const u32  passes  = static_cast<u32>(g.passes().size());
+    const u32  live    = c.order.front();
+    const u32  culled  = static_cast<u32>(std::ranges::find(c.positionOfPass, ~0u) - c.positionOfPass.begin());
+    const auto refusal = [&](std::vector<u32> order) { return compile(g, {.order = std::move(order)}).errors; };
+    using Errors       = std::vector<std::string>;
+    CHECK(refusal({culled}) == Errors{"forced order: '" + g.passes()[culled].name + "' is culled"});
+    CHECK(refusal({live, live}) == Errors{"forced order: '" + g.passes()[live].name + "' listed twice"});
+    CHECK(refusal({passes}) == Errors{"forced order: pass index out of range"});
 }
 
 TEST_CASE("scenarios: a depth read only to rematerialise is not part of the value") {

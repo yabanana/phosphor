@@ -1,0 +1,48 @@
+{
+ "initial": "synced",
+ "inputs": [
+  "change-acquired",
+  "change-lost",
+  "still-acquired",
+  "still-lost"
+ ],
+ "require_minimal": true,
+ "states": {
+  "synced": {
+   "change-acquired": [
+    "synced",
+    "records"
+   ],
+   "change-lost": [
+    "owed",
+    "none"
+   ],
+   "still-acquired": [
+    "synced",
+    "nothing"
+   ],
+   "still-lost": [
+    "synced",
+    "none"
+   ]
+  },
+  "owed": {
+   "change-acquired": [
+    "synced",
+    "whole"
+   ],
+   "change-lost": [
+    "owed",
+    "none"
+   ],
+   "still-acquired": [
+    "synced",
+    "whole"
+   ],
+   "still-lost": [
+    "owed",
+    "none"
+   ]
+  }
+ }
+}

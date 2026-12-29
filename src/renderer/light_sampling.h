@@ -7,14 +7,9 @@
 
 namespace phosphor::di {
 
-struct AliasTable {
-    std::vector<GPUAliasEntry> entries;
-    u32 revision = 0;
-    // Invalid/negative/nonfinite weights are zero. All zero -> uniform.
-    // Zero entries receive a tiny full-support mixture when others are lit.
-    void rebuild(std::span<const double> weights, u32 newRevision);
-    [[nodiscard]] u32 sample(double uniformColumn, double uniformThreshold) const;
-};
+// Invalid/negative/nonfinite weights are zero. All zero -> uniform.
+// Zero entries receive a tiny full-support mixture when others are lit.
+[[nodiscard]] std::vector<GPUAliasEntry> aliasTable(std::span<const double> weights);
 
 struct LightSample {
     glm::dvec3 position{}, normal{}, wi{}, radiance{};
@@ -24,7 +19,7 @@ struct LightSample {
 
 [[nodiscard]] double area(const GPUSampledLight& light);
 [[nodiscard]] double powerWeight(const GPUSampledLight& light);
-[[nodiscard]] GPUSampledLight fromPunctual(const GPULight& light, u32 id, u32 generation);
+[[nodiscard]] GPUSampledLight fromPunctual(const GPULight& light);
 [[nodiscard]] LightSample sampleLight(const GPUSampledLight& light, glm::dvec2 uv, glm::dvec3 receiver);
 using TextureSample = glm::dvec4 (*)(u32 textureIndex, glm::dvec2 uv, void* user); // LINEAR, LOD0
 /// F15.4 (ticket 23): the coverage factor of a layer stack that is an emitter (blended layer alpha at the emitter uv, LOD0); null = 1.
@@ -61,11 +56,11 @@ struct ClusterGrid {
 };
 
 struct Preset {
-    u32 candidates, neighbors, radius, maxHistoryM, maxHistoryAge;
+    u32 candidates, neighbors, radius, maxHistoryM;
     u32 clusterX, clusterY, clusterZ, clusterCapacity;
 };
 // Experimental, unmeasured presets. Both require effective Apple9 only.
-inline constexpr Preset fullPreset{8, 4, 16, 64, 16, 16, 9, 24, 128};
-inline constexpr Preset reducedPreset{2, 1, 8, 16, 8, 16, 9, 16, 32};
+inline constexpr Preset fullPreset{8, 4, 16, 64, 16, 9, 24, 128};
+inline constexpr Preset reducedPreset{2, 1, 8, 16, 16, 9, 16, 32};
 
 } // namespace phosphor::di

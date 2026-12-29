@@ -100,19 +100,16 @@ bool skippedSecondary(const GPURtRay& ray, const GPURtHit& hit) {
 enum class AlphaDecision { Reject, Accept, Ambiguous };
 
 AlphaDecision alphaTest(const GPURtRay& ray, const RtReferenceHit& hit,
-                        std::span<const GPUVertex> vertices, std::span<const u32> indices,
-                        std::span<const GPURtMesh> meshes, std::span<const GPUInstance> instances,
+                        const RtReference& reference, std::span<const GPUInstance> instances,
                         std::span<const GPUMaterial> materials, std::span<const RtCpuTexture> textures) {
-    if (hit.slot >= instances.size() || hit.material >= materials.size() || hit.mesh >= meshes.size())
-        throw std::invalid_argument("RT alpha reference hit has invalid scene indices");
     const auto& material = materials[hit.material];
     if (!std::isfinite(material.alphaCutoff) || !std::isfinite(material.baseColor[3]))
         throw std::invalid_argument("RT alpha material is nonfinite");
-    // F16 ticket 18a (decision 10): a blended material is invisible to every ray type the readback check traces (--rt-probe primary,
+    // A blended material is invisible to every ray type the readback check traces (--rt-probe primary,
     // shadow, ao, diffuse); only a transmitted shadow ray, which no probe traces, accumulates its coverage.
     if ((material.flags & MATERIAL_FLAG_BLEND) != 0u) return AlphaDecision::Reject;
     if (material.alphaCutoff <= 0) return AlphaDecision::Accept;
-    // F15.4 (ticket 23): a layer stack's coverage is the blended layer alpha (the extension records the GPU reads are not part of this CPU
+    // A layer stack's coverage is the blended layer alpha (the extension records the GPU reads are not part of this CPU
     // reference): the decision is not mirrored, never decided from the stack's own record.
     if ((material.flags & (MATERIAL_FEATURE_LAYERS << MATERIAL_FEATURE_SHIFT)) != 0u) return AlphaDecision::Ambiguous;
     if (material.baseColorTex == INVALID_TEXTURE_INDEX)
@@ -120,19 +117,9 @@ AlphaDecision alphaTest(const GPURtRay& ray, const RtReferenceHit& hit,
     if (material.baseColorTex >= textures.size()) throw std::invalid_argument("RT CPU alpha texture is unavailable");
     const auto& texture = textures[material.baseColorTex];
     const auto& base = mip(texture, 0);
-    const auto& mesh = meshes[hit.mesh];
-    if (hit.primitive >= mesh.indexCount / 3) throw std::invalid_argument("RT alpha primitive is invalid");
-    const u64 start = u64(mesh.indexOffset) + u64(hit.primitive) * 3;
-    if (start + 3 > indices.size()) throw std::invalid_argument("RT alpha index range is invalid");
-    std::array<const GPUVertex*, 3> tri;
-    for (u32 k = 0; k < 3; ++k) {
-        const u64 index = u64(mesh.vertexOffset) + indices[size_t(start + k)];
-        if (index >= vertices.size()) throw std::invalid_argument("RT alpha vertex range is invalid");
-        tri[k] = &vertices[size_t(index)];
-    }
     if (!std::isfinite(ray.coneWidth) || ray.coneWidth < 0)
         throw std::invalid_argument("RT alpha cone width is invalid");
-    const auto lod = coneLod(ray, hit, instances[hit.slot], tri, base);
+    const auto lod = coneLod(ray, hit, instances[hit.slot], reference.hitVertices(hit), base);
     if (lod > 0 && (base.width > 1 || base.height > 1) && !texture.exactMips)
         throw std::invalid_argument("RT cone alpha requires GPU mip readback; CPU box mips are approximate");
     const float alpha = material.baseColor[3] * halfAlpha(rtSampleAlpha(texture, hit.texU, hit.texV, lod));
@@ -180,23 +167,15 @@ double rtSampleAlpha(const RtCpuTexture& texture, double u, double v, double lod
     return std::lerp(bilinear(mip(texture, lo), u, v), bilinear(mip(texture, hi), u, v), clamped - lo);
 }
 
-void RtChecker::setGeometry(std::span<const GPUVertex> vertices, std::span<const u32> indices,
-                            std::span<const GPURtMesh> meshes) {
-    reference_.setGeometry(vertices, indices, meshes);
-    vertices_.assign(vertices.begin(), vertices.end());
-    indices_.assign(indices.begin(), indices.end());
-    meshes_.assign(meshes.begin(), meshes.end());
-}
-
-RtCheckResult RtChecker::check(std::span<const GPURtRay> rays, std::span<const GPURtHit> hits,
-                              std::span<const GPUInstance> instances, std::span<const GPUMaterial> materials,
-                              std::span<const RtCpuTexture> textures, std::span<const u32> masks) {
+RtCheckResult rtCheck(RtReference& reference, std::span<const GPURtRay> rays, std::span<const GPURtHit> hits,
+                      std::span<const GPUInstance> instances, std::span<const GPUMaterial> materials,
+                      std::span<const RtCpuTexture> textures) {
     RtCheckResult result;
     auto fail = [&](std::string error) {
         ++result.failures;
         if (result.firstError.empty()) result.firstError = std::move(error);
     };
-    if (meshes_.empty()) {
+    if (!reference.meshCount()) {
         fail("RT check requires configured geometry");
         return result;
     }
@@ -205,22 +184,22 @@ RtCheckResult RtChecker::check(std::span<const GPURtRay> rays, std::span<const G
         return result;
     }
     try {
-        reference_.setMaterials(materials);
-        reference_.setInstances(instances, masks);
+        reference.setMaterials(materials);
+        reference.setInstances(instances);
     } catch (const std::exception& e) { fail(e.what()); return result; }
     for (size_t i = 0; i < rays.size(); ++i) {
         if (skippedSecondary(rays[i], hits[i])) { ++result.skipped; continue; }
         bool uncertain = false;
         const auto filter = [&](bool acceptAmbiguous) -> RtReference::Filter {
             return [&, acceptAmbiguous](const GPURtRay& ray, const RtReferenceHit& hit) {
-                const auto decision = alphaTest(ray, hit, vertices_, indices_, meshes_, instances, materials, textures);
+                const auto decision = alphaTest(ray, hit, reference, instances, materials, textures);
                 if (decision == AlphaDecision::Ambiguous) uncertain = true;
                 return decision == AlphaDecision::Accept || (acceptAmbiguous && decision == AlphaDecision::Ambiguous);
             };
         };
         try {
-            const auto strict = reference_.check(rays[i], hits[i], filter(false));
-            const auto loose = uncertain ? reference_.check(rays[i], hits[i], filter(true)) : strict;
+            const auto strict = reference.check(rays[i], hits[i], filter(false));
+            const auto loose = uncertain ? reference.check(rays[i], hits[i], filter(true)) : strict;
             if (strict.ok && loose.ok) {
                 ++result.checked;
                 result.edgeTies += strict.edgeTie || loose.edgeTie;

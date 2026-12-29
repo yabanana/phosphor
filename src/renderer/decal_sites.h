@@ -1,10 +1,7 @@
 #pragma once
 
-// F16 ticket 38b1: the site rules of constant decals, portable (phosphor_core).  Which frames the engine can decorate with the
-// base-module resolve and the guides kernel, which DECALS handles it requests, and when a frame is ready (directive R20: all or
-// nothing).  The engine lane (src/app/engine_f16_decals.cpp) feeds these functions with the frame's facts; the doctests run the same
-// code.  Ticket 38b2 lifted the exact-module, material-feature and binning rules (every resolve site is decorated), ticket 38c adds the
-// raster sites.
+// The site rules of decals, portable (phosphor_core): which DECALS handles a frame requests and when it is ready (all or nothing), and the
+// DECALS twins of the resolve.  The engine (src/app/engine_f16_decals.cpp) feeds these functions with the frame's facts.
 
 #include "core/types.h"
 #include "pipeline/pipeline_desc.h"
@@ -13,39 +10,8 @@
 
 namespace phosphor {
 
-struct LaunchOptions;
-class SceneStore;
-
-/// What the site rules depend on.
-struct DecalSiteFacts {
-    bool rows = false;            // the frame's decal table has a row (DecalPasses::hasRows)
-    u32  featureUnion = 0;        // SceneStore::featureUnion(): material features resolve in the exact module (decorated since ticket 38b2)
-    bool materialBinning = false; // --material-binning on: class pipelines (decorated since ticket 38b2)
-    bool exactModuleAll = false;  // --debug-material-module exact-all: the exact module for every scene (decorated since ticket 38b2)
-    bool guides = false;          // the guides kernel runs (DirectLightingPasses exists)
-    bool afterGuides = false;     // --debug-decals-corrupt after-guides: the guides kernel is served without DECALS
-};
-
-/// What the engine does about the facts.
-struct DecalSitePlan {
-    bool supported = false;       // ticket 38b1 decorates the frame once the requested handles are final
-    bool requestResolve = false;  // the generic resolve with DECALS (VisibilityRenderer::requestDecalResolve)
-    bool requestGuides = false;   // the guides kernel with DECALS (DirectLightingPasses::requestDecalGuides)
-};
-
-/// The facts of a frame: `rows` and `guides` come from the engine, the rest from the store and the options
-/// (`debugDecalsCorrupt == DECAL_CORRUPT_AFTER_GUIDES` gives `afterGuides`).
-[[nodiscard]] DecalSiteFacts decalSiteFacts(bool rows, const SceneStore& store, const LaunchOptions& options, bool guides);
-
-/// supported = rows (since ticket 38b2); the resolve is requested when supported; the guides kernel when supported, present and not the
-/// after-guides negative control.
-[[nodiscard]] DecalSitePlan decalSitePlan(const DecalSiteFacts& facts);
-
-/// supported, and every requested handle is final (a handle that is not requested does not count).
-[[nodiscard]] bool decalSitesReady(const DecalSitePlan& plan, bool resolveFinal, bool guidesFinal);
-
-/// nullptr for every input since ticket 38b2 (no rule remains); kept for the reasons a later ticket may add.
-[[nodiscard]] const char* decalSiteUnsupportedReason(const DecalSiteFacts& facts);
+/// Whether the frame requests the guides kernel with DECALS: there is one and `--debug-decals-corrupt after-guides` is off.
+[[nodiscard]] bool decalGuidesRequested(bool guidesKernel, u32 debugDecalsCorrupt);
 
 // ---- F16 ticket 38b2: the DECALS twins of the resolve ------------------------------------------------------------------------------
 
@@ -57,7 +23,7 @@ struct DecalResolveFacts {
     bool binning = false;              // VisibilityRenderer's binning_ (never with tile / adaptive)
     bool forceAllLobes = false;        // --resolve-features all
     bool volumetricSubsurface = false; // SceneStore::volumetricSubsurface()
-    bool subsurfaceAllowed = false;    // the last setSubsurface `allowed` (false before the first call)
+    bool subsurfaceAllowed = false;    // false until the first frame (VisibilityRenderer::setSubsurface)
     bool walkPossible = false;         // setSubsurfaceWalk received acceleration structures
 };
 
@@ -90,7 +56,7 @@ inline constexpr char kDecalClassNoMarkerDiagnostic[] = "PHOSPHOR_DIAGNOSTIC_DEC
 
 /// `value` is the environment variable (nullptr or empty = unset): unset -> false, "1" -> true, any other value or "1" where it cannot act
 /// throws std::invalid_argument (as the 38a guide-capture control).
-[[nodiscard]] bool decalClassNoMarker(const char* value, const LaunchOptions& options);
+[[nodiscard]] bool decalClassNoMarker(const char* value, bool decalsAvailable, bool materialBinning);
 
 /// F16 ticket 38c (directive R27): the fragment of the DI receiver pipeline (DirectLightingPasses slot 201) for a served mask:
 /// forward_di_receiver_fs for the decal-only mask FEATURE_UNION_DECALS (a scene without features reserves no lobe guide buffer 11), else

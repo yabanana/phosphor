@@ -1,11 +1,20 @@
-#include "core/launch_options.h"
+#include "core/capture_signals.h"
 #include "diagnostics/bench_report.h"
+#include "options/launch_options.h"
+#include "options/option_table.h"
+#include "renderer/gpu_types.h"
+#include "renderer/rt_proxy_transition.h"
 
 #include <doctest/doctest.h>
 
 #include <cctype>
 #include <cmath>
+#include <initializer_list>
+#include <iterator>
+#include <set>
+#include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace phosphor;
@@ -14,10 +23,70 @@ namespace {
 
 bool parse(std::vector<const char*> args, LaunchOptions& out, std::string& error) {
     args.insert(args.begin(), "phosphor");
-    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), out, error);
 }
 
 } // namespace
+
+TEST_CASE("rf.76.reader: a number is the whole text") {
+    CHECK(readU32("0") == 0u);
+    CHECK(readU32("4294967295") == 4294967295u);
+    for (const char* bad : {"", "-1", "+1", " 1", "1 ", "1x", "4294967296", "nan", "inf"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(readU32(bad).has_value());
+    }
+    CHECK(readFloat("-2.5") == -2.5f);
+    CHECK(readFloat(" +1e1") == 10.0f); // std::strtof skips leading blanks and takes a sign
+    for (const char* bad : {"", "1 ", "1x", "nan", "inf", "-inf", "1e99"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(readFloat(bad).has_value());
+    }
+    LaunchOptions o;
+    std::string err;
+    CHECK_FALSE(parse({"--gpu-capture-over", "inf"}, o, err));
+    CHECK(err == "--gpu-capture-over: expected a positive number of ms, got 'inf'");
+}
+
+TEST_CASE("rf.76.help: every option is described and listed") {
+    const std::string help = launchOptionsHelp();
+    for (const Option& option : launchOptionTable()) {
+        CAPTURE(option.name);
+        CHECK_FALSE(option.help.empty());
+        CHECK(help.find("  " + std::string(option.name)) != std::string::npos);
+    }
+}
+
+// The words of "a|b|c", "a, b or c" or "a|b"; shuffle:N stands for any seed.
+static std::set<std::string> wordsOf(std::string text) {
+    for (const std::string_view separator : {", ", " or ", "|"})
+        for (size_t at; (at = text.find(separator)) != std::string::npos;) text.replace(at, separator.size(), " ");
+    std::istringstream stream(text);
+    return {std::istream_iterator<std::string>(stream), {}};
+}
+
+TEST_CASE("rf.76.help: the placeholder, the refusal and the reader of a choice name the same words") {
+    for (const Option& option : launchOptionTable()) {
+        if (option.value.find('|') == std::string_view::npos) continue;
+        CAPTURE(option.name);
+        LaunchOptions out;
+        std::string   refusal(option.refusal);
+        REQUIRE(option.store(out, "?", refusal) == Read::Rejected);
+        const std::string_view lead = refusal.find("expected ") != std::string::npos ? "expected " : "must be ";
+        REQUIRE(refusal.find(lead) != std::string::npos);
+        CHECK(wordsOf(refusal.substr(refusal.find(lead) + lead.size())) == wordsOf(std::string(option.value)));
+        for (std::string word : wordsOf(std::string(option.value))) {
+            if (word == "shuffle:N") word = "shuffle:1";
+            CHECK(option.store(out, word, refusal) == Read::Ok);
+        }
+    }
+}
+
+TEST_CASE("rf.53.denoiser-values-are-off-and-custom") {
+    LaunchOptions o;
+    std::string err;
+    CHECK_FALSE(parse({"--lighting-denoise", "metalfx"}, o, err));
+    CHECK(err == "--lighting-denoise: expected off or custom");
+}
 
 TEST_CASE("launch options: --switch-sequence") {
     LaunchOptions o;
@@ -98,7 +167,7 @@ TEST_CASE("launch options: F3 pipeline switches") {
     CHECK_FALSE(o.compileQosInteractive);
     CHECK(o.pipelineSalt == 0);
     REQUIRE(parse({"--pipeline-archive", "a.metallib", "--no-pipeline-archive", "--harvest-pipelines", "p.mtl4-json",
-                   "--pipeline-sync", "--debug-compile-storm", "--debug-pipeline-fallback", "--debug-pipeline-xpc-fail", "2", "--debug-flexible-pipelines", "--debug-mode", "2", "--force-variant", "41", "--compile-qos", "interactive", "--pipeline-salt", "42", "--frame-trace", "t.csv",
+                   "--pipeline-sync", "--debug-compile-storm", "--debug-pipeline-fallback", "--debug-pipeline-xpc-fail", "2", "--debug-flexible-pipelines", "--debug-mode", "2", "--force-variant", "41", "--compile-qos", "interactive", "--pipeline-salt", "42", "--frame-trace", "t.csv", "--frames", "10",
                    "--shader-dir", "shaders", "--debug-hot-reload", "probe.metallib"},
                   o, err));
     CHECK(o.pipelineArchivePath == "a.metallib");
@@ -124,6 +193,68 @@ TEST_CASE("launch options: F3 pipeline switches") {
     CHECK_FALSE(parse({"--debug-mode", "3"}, o, err));
     REQUIRE(parse({}, o, err));
     CHECK_FALSE(o.forceVariant.has_value());
+}
+
+TEST_CASE("RF 33: a measured-run output is refused without --frames") {
+    LaunchOptions o;
+    std::string err;
+    for (const char* option : {"--report", "--report-frames", "--frame-trace"}) {
+        CAPTURE(option);
+        CHECK_FALSE(parse({option, "out"}, o, err));
+        CHECK(err.find("require --frames") != std::string::npos);
+        CHECK(parse({option, "out", "--frames", "1"}, o, err));
+    }
+}
+
+TEST_CASE("a per-frame GPU report without GPU timing is refused before the run") {
+    LaunchOptions o;
+    std::string err;
+    CHECK_FALSE(parse({"--report-frames", "f.csv", "--frames", "1", "--no-gpu-timing"}, o, err));
+    CHECK(err.find("--report-frames") != std::string::npos);
+    CHECK(err.find("--no-gpu-timing") != std::string::npos);
+    CHECK(parse({"--report", "r.json", "--frames", "1", "--no-gpu-timing"}, o, err));
+}
+
+TEST_CASE("a corruption whose check never runs is refused") {
+    LaunchOptions o;
+    std::string err;
+    CHECK_FALSE(parse({"--debug-gpu-scene-corrupt", "delta"}, o, err));
+    CHECK(err.find("requires --debug-gpu-scene N") != std::string::npos);
+    CHECK(parse({"--debug-gpu-scene-corrupt", "delta", "--debug-gpu-scene", "1"}, o, err));
+    CHECK_FALSE(parse({"--geometry-path", "mesh", "--debug-meshlets-corrupt", "id"}, o, err));
+    CHECK(err.find("requires --debug-meshlets N") != std::string::npos);
+    CHECK(parse({"--geometry-path", "mesh", "--debug-meshlets-corrupt", "id", "--debug-meshlets", "1"}, o, err));
+}
+
+TEST_CASE("an output that a memory self-test would never write is refused") {
+    LaunchOptions o;
+    std::string err;
+    const std::vector<std::vector<const char*>> tests = {{"--transient-test"}, {"--memory-stress", "10"}};
+    const std::vector<std::vector<const char*>> outputs = {
+        {"--frames", "1", "--report", "out"},
+        {"--frames", "1", "--report-frames", "out"},
+        {"--frames", "1", "--frame-trace", "out"},
+        {"--frames", "1", "--capture", "out"},
+        {"--frames", "1", "--capture-sequence", "out"},
+        {"--frames", "1", "--render-path", "visibility", "--capture-linear", "out"},
+        {"--frames", "1", "--render-path", "visibility", "--capture-linear-sequence", "out"},
+        {"--frames", "1", "--render-path", "visibility", "--export-reference", "out"},
+        {"--frames", "8", "--fixed-timestep", "--debug-particles", "8", "--debug-particles-dump", "out"},
+        {"--dump-graph", "out"},
+        {"--export-class-manifest", "out"},
+        {"--harvest-pipelines", "out"}};
+    for (const auto& test : tests) {
+        CAPTURE(test[0]);
+        CHECK(parse(test, o, err));
+        for (const auto& output : outputs) {
+            CAPTURE(output[output.size() - 2]);
+            CHECK(parse(output, o, err));
+            std::vector<const char*> both = test;
+            both.insert(both.end(), output.begin(), output.end());
+            CHECK_FALSE(parse(both, o, err));
+            CHECK(err.find("--memory-stress and --transient-test") != std::string::npos);
+        }
+    }
 }
 
 TEST_CASE("launch options: F4 observability switches") {
@@ -163,11 +294,6 @@ TEST_CASE("launch options: F4 observability switches") {
     CHECK_FALSE(parse({"--gpu-capture-over", "fast"}, o, err));
     CHECK_FALSE(parse({"--gpu-capture-over", "3ms"}, o, err));
 
-    for (const OverlayMode m : {OverlayMode::None, OverlayMode::Overdraw, OverlayMode::LightCount,
-                                OverlayMode::TileCost, OverlayMode::Timings}) {
-        REQUIRE(parse({"--overlay", overlayName(m)}, o, err));
-        CHECK(o.overlay == m);
-    }
     CHECK_FALSE(parse({"--overlay", "heat"}, o, err));
     CHECK(err.find("--overlay") != std::string::npos);
 }
@@ -211,7 +337,7 @@ TEST_CASE("bench report: nearest-rank statistics") {
 }
 
 TEST_CASE("bench report: samples, fps and JSON") {
-    std::vector<FrameSample> samples(4, FrameSample{8.0f, 2.0f, 5.0f, 1.0f});
+    std::vector<FrameRecord> samples(4, FrameRecord{.frameMs = 8.0f, .cpuMs = 2.0f, .waitMs = 1.0f, .gpuMs = 5.0f});
     BenchReport r;
     r.bench  = "Torus \"Demo\"";
     r.device = "Test GPU";
@@ -340,7 +466,6 @@ BenchReport timedReport() {
     PassReport a;
     a.name      = "Forward + Overlay";
     a.queue     = "graphics";
-    a.fused     = true;
     a.passes    = {"Forward", "Overlay"};
     a.shaders   = {"fwd_v", "fwd_f"};
     a.dramBytes = 123456;
@@ -464,7 +589,7 @@ TEST_CASE("launch options: F5 scene switches") {
                                      {"command", SceneCorruption::Command},
                                      {"touch", SceneCorruption::Touch},
                                      {"extension", SceneCorruption::Extension}}) {
-        REQUIRE(parse({"--debug-gpu-scene-corrupt", text}, o, err));
+        REQUIRE(parse({"--debug-gpu-scene", "1", "--debug-gpu-scene-corrupt", text}, o, err));
         CHECK(o.debugGpuSceneCorrupt == kind);
     }
 }
@@ -662,7 +787,7 @@ TEST_CASE("launch options: F6 accepted values") {
     for (const auto& [text, kind] : {std::pair<const char*, MeshletCorruption>{"id", MeshletCorruption::Id},
                                      {"depth", MeshletCorruption::Depth},
                                      {"count", MeshletCorruption::Count}}) {
-        REQUIRE(parse({"--geometry-path", "mesh", "--debug-meshlets-corrupt", text}, o, err));
+        REQUIRE(parse({"--geometry-path", "mesh", "--debug-meshlets", "1", "--debug-meshlets-corrupt", text}, o, err));
         CHECK(o.debugMeshletsCorrupt == kind);
     }
     for (const auto& [text, view] : {std::pair<const char*, MeshletDebugView>{"none", MeshletDebugView::None},
@@ -741,6 +866,79 @@ TEST_CASE("launch options: F6 --resolution parsing and bounds") {
         err.clear();
         CHECK_FALSE_MESSAGE(parse({"--resolution", bad}, o, err), bad);
         CHECK_MESSAGE(err.find("--resolution") != std::string::npos, err);
+    }
+}
+
+TEST_CASE("a list of numbers is read whole, with one separator between two of them") {
+    LaunchOptions o;
+    std::string err;
+    const auto accepts = [&](const char* option, const char* value, std::vector<const char*> needs = {}) {
+        needs.insert(needs.end(), {option, value});
+        return parse(needs, o, err);
+    };
+    const std::vector<const char*> gi{"--render-path", "visibility", "--rt", "on", "--lighting", "brute", "--gi", "ddgi"};
+    CHECK(accepts("--graph-scenario-size", "64x16384"));
+    CHECK(o.scenarioWidth == 64);
+    CHECK(o.scenarioHeight == 16384);
+    CHECK(accepts("--gi-grid", "2x3x32", gi));
+    CHECK(o.giGrid[0] == 2);
+    CHECK(o.giGrid[1] == 3);
+    CHECK(o.giGrid[2] == 32);
+    CHECK(accepts("--gi-probe-anchor", "1, -2.5,0x1p3", gi)); // std::strtof skips leading blanks
+    CHECK(o.giProbeAnchor);
+    CHECK(o.giAnchor[0] == 1.0f);
+    CHECK(o.giAnchor[1] == -2.5f);
+    CHECK(o.giAnchor[2] == 8.0f);
+    for (const char* bad : {"64x63", "16385x64", "64", "64x", "x64", "64x64x", "64x64x64", "64X64", "+64x64", " 64x64", ""}) {
+        CAPTURE(bad);
+        CHECK_FALSE(accepts("--graph-scenario-size", bad));
+        CHECK(err == "--graph-scenario-size: expected WxH (64..16384), got '" + std::string(bad) + "'");
+    }
+    for (const char* bad : {"1x2x2", "2x2x33", "2x2", "2x2x2x2", "2x2x2x", "x2x2", "+2x2x2", "2,2,2", ""}) {
+        CAPTURE(bad);
+        CHECK_FALSE(accepts("--gi-grid", bad, gi));
+        CHECK(err == "--gi-grid: expected 2..32 x 2..32 x 2..32");
+    }
+    for (const char* bad : {"1,2", "1,2,3,4", "1,2,3,", ",1,2", "1,,2", "1 ,2,3", "nan,1,2", "1,2,1e99", "x,1,2", ""}) {
+        CAPTURE(bad);
+        CHECK_FALSE(accepts("--gi-probe-anchor", bad, gi));
+        CHECK(err == "--gi-probe-anchor: expected finite X,Y,Z");
+    }
+    for (const char* bad : {"", ",", "2,", ",2", "2,,4", "0", "2,9", "2, 4", "2x4"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(accepts("--switch-sequence", bad, {"--bench", "2", "--switch-every", "20"}));
+        CHECK(err == "--switch-sequence: expected a comma list of benches 1..8, got '" + std::string(bad) + "'");
+    }
+}
+
+TEST_CASE("a list of names has no empty name") {
+    LaunchOptions o;
+    std::string err;
+    REQUIRE(parse({"--graph-order", "a,,b,", "--graph-remat", "c d"}, o, err));
+    CHECK(o.graphOrder == std::vector<std::string>{"a", "b"});
+    CHECK(o.graphRemat == std::vector<std::string>{"c d"});
+    REQUIRE(parse({"--graph-order", "a", "--graph-order", ","}, o, err));
+    CHECK(o.graphOrder.empty());
+}
+
+TEST_CASE("a scale is a power of two or a positive number, up to its limit") {
+    LaunchOptions o;
+    std::string err;
+    for (const char* scale : {"1", "2", "4", "8"}) CHECK(parse({"--reference-scale", scale}, o, err));
+    CHECK(o.referenceScale == 8);
+    for (const char* bad : {"0", "3", "6", "16"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(parse({"--reference-scale", bad}, o, err));
+        CHECK(err == "--reference-scale: expected 1, 2, 4 or 8");
+    }
+    CHECK_FALSE(parse({"--shadow-transmittance-divisor", "8"}, o, err));
+    CHECK(err == "--shadow-transmittance-divisor: expected 1, 2 or 4");
+    CHECK(parse({"--graph-scenario-work", "64"}, o, err));
+    CHECK(o.scenarioWork == 64.0f);
+    for (const char* bad : {"0", "-1", "64.5", "x", ""}) {
+        CAPTURE(bad);
+        CHECK_FALSE(parse({"--graph-scenario-work", bad}, o, err));
+        CHECK(err == "--graph-scenario-work: expected a factor in (0, 64], got '" + std::string(bad) + "'");
     }
 }
 
@@ -855,10 +1053,10 @@ TEST_CASE("bench report: positional TimingSummary initialisers keep their meanin
 }
 
 TEST_CASE("bench report: schema 6 JSON has p95 between p50 and p99 in every summary") {
-    std::vector<FrameSample> samples;
+    std::vector<FrameRecord> samples;
     for (int i = 1; i <= 20; ++i) {
         const float f = static_cast<float>(i);
-        samples.push_back(FrameSample{f, f / 2.0f, f / 4.0f, 0.1f});
+        samples.push_back(FrameRecord{.frameMs = f, .cpuMs = f / 2.0f, .waitMs = 0.1f, .gpuMs = f / 4.0f});
     }
     BenchReport r = timedReport();
     r.bench  = "Torus";
@@ -986,6 +1184,252 @@ TEST_CASE("F7 F8 options select explicit rendering contracts and bounded quality
     CHECK_FALSE(parse({"--render-path", "visibility", "--gpu-driven", "off"}, o, error));
 }
 
+TEST_CASE("rf.43.path: an explicit forward, indexed or binned choice is refused when another option overrides it") {
+    LaunchOptions o;
+    std::string error;
+    struct Case {
+        std::vector<const char*> choice, other;
+        const char*              named;
+    };
+    const Case cases[] = {
+        {{"--render-path", "forward"}, {"--post"}, "--post"},
+        {{"--render-path", "forward"}, {"--tonemap", "agx"}, "--tonemap"},
+        {{"--render-path", "forward"}, {"--tile-resolve"}, "--tile-resolve"},
+        {{"--render-path", "forward"}, {"--adaptive-shading"}, "--adaptive-shading"},
+        {{"--render-path", "forward"}, {"--debug-visibility"}, "--debug-visibility"},
+        {{"--render-path", "forward"}, {"--atmosphere", "on"}, "--atmosphere"},
+        {{"--render-path", "forward"}, {"--fog", "on"}, "--fog"},
+        {{"--render-path", "forward"}, {"--clouds", "on"}, "--clouds"},
+        {{"--geometry-path", "indexed"}, {"--render-path", "visibility"}, "--render-path visibility"},
+        {{"--geometry-path", "indexed"}, {"--post"}, "--post"},
+        {{"--geometry-path", "indexed"}, {"--tile-resolve"}, "--tile-resolve"},
+        {{"--material-binning", "on"}, {"--tile-resolve"}, "--tile-resolve"},
+        {{"--material-binning", "on"}, {"--adaptive-shading"}, "--adaptive-shading"},
+    };
+    for (const Case& c : cases) {
+        for (const bool choiceFirst : {true, false}) {
+            std::vector<const char*> args = choiceFirst ? c.choice : c.other;
+            const auto&              rest = choiceFirst ? c.other : c.choice;
+            args.insert(args.end(), rest.begin(), rest.end());
+            CAPTURE(c.choice[0]);
+            CAPTURE(c.other[0]);
+            CAPTURE(choiceFirst);
+            CHECK_FALSE(parse(args, o, error));
+            CHECK(error.find(std::string(c.choice[0]) + " " + c.choice[1] + " cannot be combined with ") == 0);
+            CHECK(error.find(std::string("cannot be combined with ") + c.named + ":") != std::string::npos);
+            if (std::string_view(c.choice[0]) == "--geometry-path")
+                CHECK(error.find("the visibility path needs --geometry-path mesh") != std::string::npos);
+        }
+    }
+}
+
+TEST_CASE("rf.43.not_explicit: implications still apply to choices that were not made or were replaced") {
+    LaunchOptions o;
+    std::string error;
+    REQUIRE(parse({"--post"}, o, error));
+    CHECK(o.visibility);
+    CHECK(o.geometryPath == GeometryPath::Mesh);
+    REQUIRE(parse({"--render-path", "forward", "--render-path", "visibility", "--post"}, o, error));
+    REQUIRE(parse({"--geometry-path", "indexed", "--geometry-path", "mesh", "--post"}, o, error));
+    REQUIRE(parse({"--material-binning", "on", "--material-binning", "off", "--tile-resolve"}, o, error));
+    CHECK_FALSE(o.materialBinning);
+    REQUIRE(parse({"--render-path", "forward", "--geometry-path", "mesh"}, o, error));
+    CHECK_FALSE(o.visibility);
+    CHECK(o.geometryPath == GeometryPath::Mesh);
+    REQUIRE(parse({"--render-path", "forward", "--geometry-path", "indexed"}, o, error));
+}
+
+TEST_CASE("the first option written that needs the post chain is the one a refusal names") {
+    LaunchOptions o;
+    std::string error;
+    struct Case {
+        std::vector<const char*> args;
+        const char*              named;
+    };
+    for (Case c : {Case{{"--sharpen", "0.5", "--auto-exposure"}, "--sharpen"},
+                   Case{{"--auto-exposure", "--sharpen", "0.5"}, "--auto-exposure"},
+                   Case{{"--render-scale", "1", "--post"}, "--render-scale"},
+                   Case{{"--post", "--render-scale", "1"}, "--post"},
+                   Case{{"--auto-exposure", "--clouds", "on", "--fog", "on"}, "--fog"}, // a volume is named before them, in this order
+                   Case{{"--clouds", "on", "--fog", "on", "--atmosphere", "on"}, "--atmosphere"}}) {
+        CAPTURE(c.named);
+        c.args.insert(c.args.end(), {"--render-path", "forward"});
+        CHECK_FALSE(parse(c.args, o, error));
+        CHECK(error == std::string("--render-path forward cannot be combined with ") + c.named + ": it needs the visibility path");
+    }
+}
+
+TEST_CASE("an option of the post chain turns it on, whatever its value") {
+    LaunchOptions o;
+    std::string error;
+    for (const std::vector<const char*>& args : std::vector<std::vector<const char*>>{
+             {"--output", "sdr"}, {"--debug-upscaler-reset"}, {"--debug-exposure-corrupt", "--debug-visibility"}, {"--debug-post-curves"},
+             {"--debug-neutral-mip-bias"}, {"--post"}, {"--upscaler", "native"}, {"--auto-exposure"}, {"--tonemap", "aces"},
+             {"--reference-scale", "1"}, {"--render-scale", "1"}, {"--sharpen", "0"}, {"--tone-white", "4"}, {"--dynamic-resolution"},
+             {"--drs-budget", "14"}, {"--resolution-script", "0"}, {"--temporal-views", "1"}, {"--atmosphere", "on"}, {"--fog", "on"},
+             {"--clouds", "on"}}) {
+        CAPTURE(args[0]);
+        CHECK(parse(args, o, error));
+        CHECK(o.post);
+        CHECK(o.visibility);
+    }
+    for (const std::vector<const char*>& args : std::vector<std::vector<const char*>>{
+             {"--debug-visibility"}, {"--exposure-script"}, {"--fog", "off"}, {"--scene", "--post"}}) { // a value is not an option
+        CAPTURE(args[0]);
+        CHECK(parse(args, o, error));
+        CHECK_FALSE(o.post);
+    }
+}
+
+TEST_CASE("an option of the ray tracing needs --rt on, whatever its value") {
+    LaunchOptions o;
+    std::string error;
+    for (const std::vector<const char*>& args : std::vector<std::vector<const char*>>{
+             {"--rt-tlas-rebuild-every", "0"}, {"--rt-proxy-manifest", "p"}, {"--debug-rt", "0"}, {"--debug-rt-proxy-transition", "mask"},
+             {"--debug-rt-deform"}, {"--debug-rt-corrupt", "mask"}, {"--rt-probe", "ao"}}) {
+        CAPTURE(args[0]);
+        CHECK_FALSE(parse(args, o, error));
+        CHECK(error == "RT settings / --debug-view rt require --rt on");
+    }
+    CHECK(parse({"--rt-proxy", "off"}, o, error));
+    CHECK(parse({"--scene", "--debug-rt"}, o, error)); // a value is not an option
+}
+
+TEST_CASE("every signal of the linear capture is refused without its producer") {
+    struct Row {
+        const char*              signal;
+        std::vector<const char*> with, without;
+        const char*              refusal; // nullptr: the visibility path is enough
+    };
+    const char* const guides = "Guide capture requires the direct-lighting module (--lighting clustered|brute|restir, --gi, --reflections, --ao, "
+                               "--lighting-denoise or --fog)";
+    const Row rows[] = {
+        {"hdr", {}, {}, nullptr},
+        {"indirect-diffuse", {"--rt", "on", "--lighting", "brute", "--gi", "ddgi"}, {"--rt", "on", "--lighting", "brute"},
+         "Indirect linear signal requires --gi"},
+        {"direct", {"--rt", "on", "--lighting", "brute"}, {"--shadows", "csm"}, "Direct linear signal requires --lighting"},
+        {"shadow", {"--shadows", "csm"}, {"--ao", "gtao"}, "Shadow linear signal requires --shadows csm|rt"},
+        {"shadow-position", {"--ao", "gtao"}, {}, "Receiver guide capture requires a lighting producer"},
+        {"shadow-normal", {"--ao", "gtao"}, {}, "Receiver guide capture requires a lighting producer"},
+        {"specular", {"--reflections", "ssr"}, {"--ao", "gtao"}, "Specular capture requires --reflections"},
+        {"ao", {"--ao", "gtao"}, {"--reflections", "ssr"}, "AO capture requires --ao"},
+        {"indirect-diffuse-filtered", {"--rt", "on", "--lighting", "brute", "--gi", "ddgi", "--lighting-denoise", "custom"},
+         {"--rt", "on", "--lighting", "brute", "--gi", "ddgi"}, "Filtered indirect capture requires GI and --lighting-denoise custom"},
+        {"ao-filtered", {"--ao", "gtao", "--lighting-denoise", "custom"}, {"--reflections", "ssr", "--lighting-denoise", "custom"},
+         "Filtered AO capture requires AO and --lighting-denoise custom"},
+        {"specular-filtered", {"--reflections", "ssr", "--lighting-denoise", "custom"}, {"--ao", "gtao", "--lighting-denoise", "custom"},
+         "Filtered specular capture requires reflections and --lighting-denoise custom"},
+        {"cloud-transmittance", {"--clouds", "on"}, {"--fog", "on"}, "Cloud transmittance capture requires --clouds on and a linear capture"},
+        {"reactive", {}, {}, nullptr},
+        {"opaque", {}, {"--transparency", "off"}, "--capture-linear-signal opaque is refused with --transparency off"},
+        {"opaque-pyramid", {}, {"--transparency", "off"}, "--capture-linear-signal opaque-pyramid is refused with --transparency off"},
+        {"opaque-depth", {}, {"--transparency", "off"}, "--capture-linear-signal opaque-depth is refused with --transparency off"},
+        {"guide-albedo", {"--ao", "gtao"}, {"--shadows", "csm"}, guides},
+        {"guide-normal", {"--ao", "gtao"}, {"--shadows", "csm"}, guides},
+        {"guide-material", {"--ao", "gtao"}, {"--shadows", "csm"}, guides},
+        {"guide-emission", {"--ao", "gtao"}, {"--shadows", "csm"}, guides},
+        {"resolve-normal", {}, {}, nullptr},
+    };
+    CHECK(std::size(rows) == CAPTURE_SIGNALS.size());
+    LaunchOptions o;
+    std::string error;
+    for (const Row& row : rows) {
+        CAPTURE(row.signal);
+        const auto capture = [&](const std::vector<const char*>& extra) {
+            std::vector<const char*> args{"--render-path", "visibility", "--frames", "4", "--capture-linear", "c.pfm", "--capture-linear-signal", row.signal};
+            args.insert(args.end(), extra.begin(), extra.end());
+            return parse(args, o, error);
+        };
+        CHECK_MESSAGE(capture(row.with), error);
+        if (row.refusal == nullptr) continue;
+        CHECK_FALSE(capture(row.without));
+        CHECK(error == row.refusal);
+    }
+    CHECK_FALSE(parse({"--clouds", "on", "--frames", "4", "--capture-linear-signal", "cloud-transmittance"}, o, error)); // no capture
+}
+
+TEST_CASE("of two broken rules the refusal names the one that is checked first") {
+    LaunchOptions o;
+    std::string error;
+    const auto refusal = [&](std::vector<const char*> args) {
+        args.insert(args.end(), {"--render-path", "visibility", "--frames", "4", "--capture-linear", "c.pfm"});
+        CHECK_FALSE(parse(args, o, error));
+        return error;
+    };
+    // The rules of the capture signals are not one block: these three stand between them.
+    CHECK(refusal({"--capture-linear-signal", "ao-filtered", "--ao", "gtao", "--lighting-denoise-energy", "on"}) ==
+          "--lighting-denoise-energy on requires --lighting-denoise custom");
+    CHECK(refusal({"--capture-linear-signal", "ao-filtered", "--ao", "gtao", "--cloud-full-rate"}) == "--cloud-full-rate requires --clouds on");
+    CHECK(refusal({"--capture-linear-signal", "ao", "--corpus-rig", "0,0"}) == "AO capture requires --ao");
+    CHECK(refusal({"--capture-linear-signal", "shadow", "--corpus-rig", "0,0"}) == "--corpus-rig requires --bench 4 and a glTF --scene");
+}
+
+TEST_CASE("the name of a mode is the word that selects it") {
+    LaunchOptions o;
+    std::string error;
+    const auto check = [&]<class Mode>(const char* option, Mode LaunchOptions::* member, const char* (*name)(Mode),
+                                       std::initializer_list<std::pair<const char*, Mode>> words, std::vector<const char*> args = {}) {
+        args.push_back(option);
+        for (const auto& [word, mode] : words) {
+            CAPTURE(option);
+            CAPTURE(word);
+            args.push_back(word);
+            REQUIRE_MESSAGE(parse(args, o, error), error);
+            args.pop_back();
+            CHECK(o.*member == mode);
+            CHECK(std::string_view(name(mode)) == word);
+        }
+    };
+    const std::vector<const char*> rt{"--render-path", "visibility", "--rt", "on"};
+    check("--shadows", &LaunchOptions::shadows, shadowModeName, {{"off", ShadowMode::Off}, {"csm", ShadowMode::CSM}, {"rt", ShadowMode::RT}}, rt);
+    check("--lighting", &LaunchOptions::directLighting, directLightingModeName,
+          {{"legacy", DirectLightingMode::Legacy}, {"brute", DirectLightingMode::BruteForce}, {"clustered", DirectLightingMode::Clustered},
+           {"restir", DirectLightingMode::ReSTIR}}, rt);
+    check("--gi", &LaunchOptions::gi, giModeName,
+          {{"off", GiMode::Off}, {"ddgi", GiMode::DDGI}, {"cache", GiMode::Cache}, {"restir", GiMode::ReSTIR}},
+          {"--render-path", "visibility", "--rt", "on", "--lighting", "brute"});
+    check("--reflections", &LaunchOptions::reflections, reflectionModeName,
+          {{"off", ReflectionMode::Off}, {"ssr", ReflectionMode::SSR}, {"rt", ReflectionMode::RT}, {"probes", ReflectionMode::Probes}}, rt);
+    check("--ao", &LaunchOptions::ao, aoModeName, {{"off", AoMode::Off}, {"gtao", AoMode::GTAO}, {"rtao", AoMode::RTAO}}, rt);
+    check("--lighting-denoise", &LaunchOptions::lightingDenoise, lightingDenoiseName,
+          {{"off", LightingDenoiseMode::Off}, {"custom", LightingDenoiseMode::Custom}}, rt);
+    check("--graph-opt", &LaunchOptions::graphOpt, graphOptModeName,
+          {{"off", GraphOptMode::Off}, {"greedy", GraphOptMode::Greedy}, {"plan", GraphOptMode::Plan}});
+    check("--overlay", &LaunchOptions::overlay, overlayName,
+          {{"none", OverlayMode::None}, {"overdraw", OverlayMode::Overdraw}, {"lights", OverlayMode::LightCount}, {"tilecost", OverlayMode::TileCost},
+           {"timings", OverlayMode::Timings}});
+    check("--transmission", &LaunchOptions::transmission, transmissionTransportName,
+          {{"auto", TransmissionTransport::Auto}, {"rt", TransmissionTransport::Rt}, {"raster", TransmissionTransport::Raster}}, rt);
+    check("--transmission", &LaunchOptions::transmission, transmissionTransportName, {{"probes", TransmissionTransport::Probes}});
+}
+
+TEST_CASE("the word of a corruption selects the id that the check reads") {
+    LaunchOptions o;
+    std::string error;
+    const std::vector<const char*> lit{"--render-path", "visibility", "--rt", "on", "--lighting", "restir", "--gi", "cache", "--shadows", "csm",
+                                       "--fog", "on", "--clouds", "on", "--atmosphere", "on", "--atmo-freeze-clock", "--debug-lighting", "1"};
+    const auto check = [&](const char* option, u32 LaunchOptions::* member, std::initializer_list<std::pair<const char*, u32>> words) {
+        for (const auto& [word, id] : words) {
+            CAPTURE(option);
+            CAPTURE(word);
+            std::vector<const char*> args = lit;
+            args.insert(args.end(), {option, word});
+            REQUIRE_MESSAGE(parse(args, o, error), error);
+            CHECK(o.*member == id);
+        }
+    };
+    check("--debug-gi-corrupt", &LaunchOptions::debugGiCorrupt, {{"cache", GI_CORRUPT_CACHE}, {"probe", GI_CORRUPT_PROBE}, {"pdf", GI_CORRUPT_PDF}});
+    check("--debug-lighting-corrupt", &LaunchOptions::debugLightingCorrupt,
+          {{"bias", SHADOW_CORRUPT_BIAS}, {"caster", SHADOW_CORRUPT_CASTER}, {"history", SHADOW_CORRUPT_HISTORY}, {"pdf", 5}, {"light", 6}, {"overflow", 7}});
+    check("--debug-volume-corrupt", &LaunchOptions::debugVolumeCorrupt,
+          {{"units", VOLUME_CORRUPT_UNITS}, {"history", VOLUME_CORRUPT_HISTORY}, {"light", VOLUME_CORRUPT_LIGHT}, {"lut", VOLUME_CORRUPT_OMIT_LUT},
+           {"moon", VOLUME_CORRUPT_MOON}, {"stale-fog", VOLUME_CORRUPT_STALE_FOG}, {"cloud-edge", VOLUME_CORRUPT_CLOUD_EDGE}});
+    CHECK_FALSE(parse({"--render-path", "visibility", "--rt", "on", "--lighting", "restir", "--gi", "ddgi", "--debug-lighting", "1", "--debug-gi-corrupt", "pdf"}, o, error));
+    CHECK(error == "GI corruption requires --debug-lighting and an applicable GI mode");
+    CHECK_FALSE(parse({"--atmosphere", "on", "--debug-lighting", "1", "--debug-volume-corrupt", "light"}, o, error));
+    CHECK(error == "Volume light control requires --fog on");
+}
+
 TEST_CASE("MetalFX runs in process by default; isolated workers stay opt-in") {
     LaunchOptions o;
     std::string error;
@@ -1048,7 +1492,6 @@ TEST_CASE("F9 launch options keep RT off by default and accept indexed diagnosti
     CHECK(o.debugView == MeshletDebugView::RT);
     CHECK(o.geometryPath == GeometryPath::Indexed);
     CHECK(std::string(meshletDebugViewName(o.debugView)) == "rt");
-    CHECK(std::string(rtCorruptionName(o.debugRtCorrupt)) == "mask");
     CHECK(std::string(rtProbeName(o.rtProbe)) == "shadow");
     REQUIRE(parse({"--rt", "on", "--debug-view", "rt", "--geometry-path", "mesh"}, o, error));
     CHECK(o.geometryPath == GeometryPath::Mesh);
@@ -1069,10 +1512,8 @@ TEST_CASE("F9 launch options validate enum alternatives and complete u32 counts"
         {"transform", RtCorruption::Transform}, {"mask", RtCorruption::Mask}, {"blas", RtCorruption::Blas}}) {
         REQUIRE(parse({"--rt", "on", "--debug-rt", "1", "--debug-rt-corrupt", name}, o, error));
         CHECK(o.debugRtCorrupt == expected);
-        CHECK(std::string(rtCorruptionName(o.debugRtCorrupt)) == name);
     }
     CHECK(std::string(rtProbeName(RtProbe::None)) == "none");
-    CHECK(std::string(rtCorruptionName(RtCorruption::None)) == "none");
     for (const char* option : {"--rt-tlas-rebuild-every", "--debug-rt"}) {
         REQUIRE(parse({"--rt", "on", option, "0"}, o, error));
         REQUIRE(parse({"--rt", "on", option, "4294967295"}, o, error));
@@ -1178,6 +1619,18 @@ TEST_CASE("F10-F12 launch contract refuses unavailable receiver paths and tiers"
     CHECK_FALSE(parse({"--debug-lighting-corrupt","caster"},o,e));
     REQUIRE(parse({"--render-path","visibility","--shadows","csm","--debug-lighting","1","--debug-lighting-corrupt","caster"},o,e));
     CHECK(o.debugLightingCorrupt==2);
+    CHECK_FALSE(parse({"--render-path","visibility","--rt","on","--shadows","rt","--debug-lighting","1","--debug-lighting-corrupt","caster"},o,e));
+    CHECK(e=="Caster negative control requires --shadows csm");
+    CHECK_FALSE(parse({"--render-path","visibility","--rt","on","--lighting","restir","--shadows","off","--debug-lighting","1","--debug-lighting-corrupt","caster"},o,e));
+    CHECK(e=="Caster negative control requires --shadows csm");
+}
+
+TEST_CASE("the cascades have no cache to select or corrupt") {
+    LaunchOptions o;std::string e;
+    CHECK_FALSE(parse({"--render-path","visibility","--shadows","csm","--shadow-cache","on"},o,e));
+    CHECK(e=="unknown option --shadow-cache");
+    CHECK_FALSE(parse({"--render-path","visibility","--shadows","csm","--debug-lighting","1","--debug-lighting-corrupt","cache"},o,e));
+    CHECK(e.find("--debug-lighting-corrupt")!=std::string::npos);
 }
 
 TEST_CASE("F15.3 --capture-linear-accumulate averages the frames ending at the capture frame") {
@@ -1249,15 +1702,6 @@ TEST_CASE("F13/F14 diagnostic hooks require actual active consumers and checks")
     CHECK_FALSE(parse({"--fog","on","--volume-oracle","oracle","--fog-homogeneous","--atmo-freeze-clock","--debug-volume-corrupt","history","--debug-lighting","1"},o,error));
 }
 
-TEST_CASE("F13 SDK fixture is an explicit source experiment with isolated inputs") {
-    LaunchOptions o;std::string error;
-    REQUIRE(parse({"--frames","64","--denoised-fixture","wide-hdr","--denoised-fixture-output","sdk","--denoised-fixture-pre-exposed"},o,error));
-    CHECK(o.denoisedFixture=="wide-hdr");CHECK(o.denoisedFixturePreExposed);CHECK(o.post);CHECK(o.visibility);
-    CHECK_FALSE(parse({"--denoised-fixture","constant","--denoised-fixture-output","sdk"},o,error));
-    CHECK_FALSE(parse({"--frames","64","--denoised-fixture","constant","--denoised-fixture-output","sdk","--atmosphere","on"},o,error));
-    CHECK_FALSE(parse({"--frames","64","--denoised-fixture-pre-exposed"},o,error));
-}
-
 TEST_CASE("F13 filtered indirect capture exports selected irradiance as diffuse radiance once") {
     LaunchOptions o;std::string error;
     REQUIRE(parse({"--render-path","visibility","--rt","on","--gi","cache","--lighting","restir","--lighting-denoise","custom","--capture-linear-signal","indirect-diffuse-filtered"},o,error));
@@ -1267,16 +1711,6 @@ TEST_CASE("F13 filtered indirect capture exports selected irradiance as diffuse 
     CHECK(o.captureLinearSignal==1);
 }
 
-TEST_CASE("F13 fixture prewarm is bounded explicit and isolated from production") {
-    LaunchOptions o;std::string error;
-    REQUIRE(parse({"--frames","96","--denoised-fixture","constant","--denoised-fixture-output","sdk","--denoised-fixture-prewarm-ms","60000"},o,error));
-    CHECK(o.denoisedFixturePrewarmMs==60000);
-    CHECK_FALSE(parse({"--frames","96","--denoised-fixture","constant","--denoised-fixture-output","sdk","--denoised-fixture-prewarm-ms","0"},o,error));
-    CHECK_FALSE(parse({"--frames","96","--denoised-fixture","constant","--denoised-fixture-output","sdk","--denoised-fixture-prewarm-ms","120001"},o,error));
-    CHECK_FALSE(parse({"--frames","96","--denoised-fixture-prewarm-ms","120000"},o,error));
-}
-
-
 TEST_CASE("F12 physical visibility ablation is explicit and cannot masquerade as an invariant negative") {
     LaunchOptions options; std::string error;
     CHECK_FALSE(options.debugGiNoVisibility);
@@ -1285,29 +1719,6 @@ TEST_CASE("F12 physical visibility ablation is explicit and cannot masquerade as
     CHECK_FALSE(parse({"--debug-gi-no-visibility"},options,error));
     CHECK_FALSE(parse({"--render-path","visibility","--rt","on","--lighting","restir","--gi","ddgi","--debug-gi-no-visibility"},options,error));
     CHECK_FALSE(parse({"--render-path","visibility","--rt","on","--lighting","restir","--gi","ddgi","--debug-lighting","1","--debug-gi-corrupt","probe","--debug-gi-no-visibility"},options,error));
-}
-
-TEST_CASE("F13 SDK automatic exposure stays inside the explicit wide-HDR fixture") {
-    LaunchOptions o;std::string error;
-    REQUIRE(parse({"--frames","96","--denoised-fixture","wide-hdr","--denoised-fixture-output","sdk","--denoised-fixture-pre-exposed"},o,error));
-    CHECK_FALSE(o.denoisedFixtureAutoExposure);
-    REQUIRE(parse({"--frames","96","--denoised-fixture","wide-hdr","--denoised-fixture-output","sdk","--denoised-fixture-pre-exposed","--denoised-fixture-auto-exposure"},o,error));
-    CHECK(o.denoisedFixtureAutoExposure);CHECK(o.denoisedFixturePreExposed);
-    CHECK(o.lightingDenoise==LightingDenoiseMode::Off);
-    CHECK_FALSE(parse({"--frames","96","--denoised-fixture-auto-exposure"},o,error));
-    CHECK_FALSE(parse({"--frames","96","--denoised-fixture","wide-hdr","--denoised-fixture-output","sdk","--denoised-fixture-auto-exposure"},o,error));
-    CHECK_FALSE(parse({"--frames","96","--denoised-fixture","constant","--denoised-fixture-output","sdk","--denoised-fixture-pre-exposed","--denoised-fixture-auto-exposure"},o,error));
-}
-
-TEST_CASE("F13 SDK analytic manual exposure is a fixture-only control") {
-    LaunchOptions o;std::string error;
-    REQUIRE(parse({"--frames","96","--denoised-fixture","wide-hdr","--denoised-fixture-output","sdk","--denoised-fixture-pre-exposed"},o,error));
-    CHECK_FALSE(o.denoisedFixtureManualExposureControl);
-    REQUIRE(parse({"--frames","96","--denoised-fixture","wide-hdr","--denoised-fixture-output","sdk","--denoised-fixture-pre-exposed","--denoised-fixture-manual-exposure-control"},o,error));
-    CHECK(o.denoisedFixtureManualExposureControl);CHECK_FALSE(o.denoisedFixtureAutoExposure);CHECK(o.lightingDenoise==LightingDenoiseMode::Off);
-    CHECK_FALSE(parse({"--frames","96","--denoised-fixture-manual-exposure-control"},o,error));
-    CHECK_FALSE(parse({"--frames","96","--denoised-fixture","wide-hdr","--denoised-fixture-output","sdk","--denoised-fixture-manual-exposure-control"},o,error));
-    CHECK_FALSE(parse({"--frames","96","--denoised-fixture","wide-hdr","--denoised-fixture-output","sdk","--denoised-fixture-pre-exposed","--denoised-fixture-auto-exposure","--denoised-fixture-manual-exposure-control"},o,error));
 }
 
 TEST_CASE("Physical lighting HDR cannot enter the HALF-only standard temporal adapter") {
@@ -1386,10 +1797,34 @@ TEST_CASE("F13/F14 budget defaults are the measured ones") {
     CHECK_FALSE(parse({"--ddgi-denoise","maybe"},bad,error));
 }
 
+TEST_CASE("an explicit zero, off or default is not the same as an option left out") {
+    LaunchOptions o;
+    std::string error;
+    REQUIRE(parse({}, o, error));
+    CHECK_FALSE(o.subsurfaceWalkShadows);
+    CHECK_FALSE(o.planetCameraHeight);
+    REQUIRE(parse({"--subsurface-walk-shadows", "off"}, o, error));
+    CHECK(o.subsurfaceWalkShadows == false);
+    REQUIRE(parse({"--subsurface-walk-shadows", "on"}, o, error));
+    CHECK(o.subsurfaceWalkShadows == true);
+    REQUIRE(parse({"--frames", "10", "--fog", "on", "--planet-camera-height", "0", "--camera-climb", "1"}, o, error));
+    CHECK(o.planetCameraHeight == 0.0f);
+    CHECK_FALSE(parse({"--planet-camera-height", "0"}, o, error));
+    CHECK(error == "Planetary camera control requires F14");
+    CHECK_FALSE(parse({"--camera-pitch", "0"}, o, error));
+    CHECK(error == "Camera controls require --frames and F14");
+    CHECK_FALSE(parse({"--camera-aim-sun", "0"}, o, error));
+    CHECK(error == "Camera controls require --frames and F14");
+    CHECK_FALSE(parse({"--frames", "10", "--atmosphere", "on", "--camera-aim-sun", "0", "--camera-pitch", "0"}, o, error));
+    CHECK(error == "--camera-aim-sun requires --atmosphere on and excludes --camera-pitch");
+    CHECK_FALSE(parse({"--particles", "off", "--particle-sort", "on"}, o, error)); // on is the default
+    CHECK(error == "--particle-sort is refused with --particles off");
+}
+
 TEST_CASE("F14.2/F14.3 validation controls keep product defaults") {
     LaunchOptions d;std::string error;REQUIRE(parse({"--fog","on","--clouds","on"},d,error));
     CHECK(d.fogDensity<0);CHECK(d.fogHeightFalloff<0);CHECK(d.fogFar<0);CHECK(d.fogHistory);CHECK(d.fogLocalSamples==0);CHECK(d.fogGrid[0]==0);
-    CHECK(d.fogFixtureFalloff<0);CHECK(d.cameraClimb==0);CHECK(d.cameraPitch<-999);CHECK(d.cameraYawRate==0);CHECK(d.cameraAimSun<-999);
+    CHECK(d.fogFixtureFalloff<0);CHECK(d.cameraClimb==0);CHECK_FALSE(d.cameraPitch);CHECK(d.cameraYawRate==0);CHECK_FALSE(d.cameraAimSun);CHECK_FALSE(d.planetCameraHeight);
     CHECK(d.cloudMarchSteps==0);
     LaunchOptions s;REQUIRE(parse({"--clouds","on","--cloud-full-rate","--cloud-march-steps","512"},s,error));CHECK(s.cloudMarchSteps==512);
     LaunchOptions sb;CHECK_FALSE(parse({"--clouds","on","--cloud-march-steps","513"},sb,error));CHECK_FALSE(parse({"--cloud-march-steps","64"},sb,error));
@@ -1424,15 +1859,6 @@ TEST_CASE("F14.2/F14.3 validation controls keep product defaults") {
     LaunchOptions t;REQUIRE(parse({"--frames","10","--clouds","on","--capture-linear-sequence","seq","--capture-linear-signal","cloud-transmittance"},t,error));
     CHECK(t.captureLinearSignal==11);
     CHECK_FALSE(parse({"--frames","10","--fog","on","--capture-linear-sequence","seq","--capture-linear-signal","cloud-transmittance"},bad,error));
-}
-
-TEST_CASE("F13.3 native diagnostic flag needs the native denoiser in a benchmark") {
-    LaunchOptions o;std::string error;
-    auto with=[](std::initializer_list<const char*> extra){std::vector<const char*> a{"--bench","6","--reflection-scene","roughness","--render-path","visibility","--frames","4"};
-        a.insert(a.end(),extra);return a;};
-    REQUIRE(parse(with({"--lighting-denoise","metalfx","--metalfx-native-diagnostic"}),o,error));CHECK(o.metalfxNativeDiagnostic);
-    o={};CHECK_FALSE(parse(with({"--lighting-denoise","custom","--metalfx-native-diagnostic"}),o,error));
-    o={};REQUIRE(parse(with({"--lighting-denoise","metalfx"}),o,error));CHECK_FALSE(o.metalfxNativeDiagnostic);
 }
 
 TEST_CASE("F13.5 no-parallax negative needs an actual probe") {
@@ -1742,26 +2168,25 @@ TEST_CASE("F15 closure launch option --specular-ms defaults on (ADR-0007) and pa
     CHECK_FALSE(parse({"--specular-ms"}, bad, error));
 }
 
-TEST_CASE("launch options: --debug-material-module (F15.4 attribution)") {
+TEST_CASE("launch options: --debug-material-module") {
     LaunchOptions o;
     std::string err;
     REQUIRE(parse({}, o, err));
-    CHECK_FALSE(o.debugMaterialModuleFast);
+    CHECK(o.debugMaterialModule == MaterialModule::Exact);
     REQUIRE(parse({"--debug-material-module", "fast"}, o, err));
-    CHECK(o.debugMaterialModuleFast);
-    REQUIRE(parse({"--debug-material-module", "exact"}, o, err));
-    CHECK_FALSE(o.debugMaterialModuleFast);
-    CHECK_FALSE(parse({"--debug-material-module", "other"}, o, err));
-    // F15 closure round 4 (owner decision 2026-11-17): exact-all forces the exact module on featureless scenes too; the default stays off.
-    CHECK_FALSE(o.debugMaterialModuleAll);
+    CHECK(o.debugMaterialModule == MaterialModule::Fast);
     REQUIRE(parse({"--debug-material-module", "exact-all"}, o, err));
-    CHECK(o.debugMaterialModuleAll);
-    CHECK_FALSE(o.debugMaterialModuleFast);
-    REQUIRE(parse({"--debug-material-module", "fast"}, o, err));
-    CHECK_FALSE(o.debugMaterialModuleAll);
-    CHECK(o.debugMaterialModuleFast);
+    CHECK(o.debugMaterialModule == MaterialModule::ExactAll);
     REQUIRE(parse({"--debug-material-module", "exact"}, o, err));
-    CHECK_FALSE(o.debugMaterialModuleAll);
+    CHECK(o.debugMaterialModule == MaterialModule::Exact);
+}
+
+TEST_CASE("rf.15.text: a wrong --debug-material-module value is refused by name") {
+    LaunchOptions o;
+    std::string err;
+    CHECK_FALSE(parse({"--debug-material-module", "other"}, o, err));
+    CHECK(err.find("--debug-material-module: expected exact, fast or exact-all") != std::string::npos);
+    CHECK(err.find("'other'") != std::string::npos);
 }
 
 TEST_CASE("F16-B0 --debug-shader-log parses and implies --no-pipeline-archive") {
@@ -1780,13 +2205,35 @@ TEST_CASE("F16-B0 --debug-shader-log refuses shader hot reload") {
     std::string err;
     LaunchOptions o;
     const char* withReload[] = {"phosphor", "--debug-shader-log", "--debug-hot-reload", "/tmp/x"};
-    CHECK_FALSE(parseLaunchOptions(4, withReload, 8, o, err));
+    CHECK_FALSE(parseLaunchOptions(4, withReload, o, err));
     CHECK(err.find("--debug-shader-log") != std::string::npos);
     LaunchOptions o2;
     const char* withDir[] = {"phosphor", "--debug-shader-log", "--shader-dir", "/tmp/x"};
-    CHECK_FALSE(parseLaunchOptions(4, withDir, 8, o2, err));
+    CHECK_FALSE(parseLaunchOptions(4, withDir, o2, err));
     LaunchOptions o3;
     const char* alone[] = {"phosphor", "--debug-shader-log"};
-    CHECK(parseLaunchOptions(2, alone, 8, o3, err));
+    CHECK(parseLaunchOptions(2, alone, o3, err));
 }
 
+
+TEST_CASE("launch options: a settled reference takes native reconstruction, one view, no warm-up") {
+    const std::vector<const char*> base{"--lighting", "restir", "--rt", "on", "--upscaler", "native",
+                                        "--settled-reference", "64", "--fixed-timestep", "--warmup", "0",
+                                        "--frames", "128"};
+    LaunchOptions o;
+    std::string   error;
+    CHECK(parse(base, o, error));
+    CHECK_MESSAGE(o.settledReference == 64, error);
+    for (const std::vector<const char*>& extra : {std::vector<const char*>{"--temporal-views", "2"},
+                                                  {"--warmup", "1"},
+                                                  {"--dynamic-resolution"}}) {
+        auto args = base;
+        args.insert(args.end(), extra.begin(), extra.end());
+        CAPTURE(extra.front());
+        CHECK_FALSE(parse(args, o, error));
+        CHECK(error.starts_with("Settled reference requires"));
+    }
+    const std::vector<const char*> endless(base.begin(), base.end() - 2);
+    CHECK_FALSE(parse(endless, o, error));
+    CHECK(error.starts_with("Settled reference requires"));
+}

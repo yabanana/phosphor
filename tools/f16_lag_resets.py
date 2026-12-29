@@ -18,7 +18,7 @@ list with the frames the rig's schedule predicts, and of the count with their nu
           120, ... (TransparencyValidation::update: `++updates_ % toggleEvery_`; update u runs in frame u - 1), the pane starts opaque, so the odd
           flips bring the pane back to the transparent list and the even ones take it away: the transparency pass has a presence gap every other 40
           frames at an unchanged size.  The returns are the frames u - 1 = 119, 199, 279, 359, 439 and the FIRST activation, which lists the pane at
-          frame 40, not 39: SceneStore holds a BLEND edit until Engine::f16BlendGateOpen says every pipeline of the new gate bits is final (ticket 22),
+          frame 40, not 39: SceneStore holds a BLEND edit until Engine::syncGates finds every pipeline of the new gate bits final (ticket 22),
           the first activation of this run requests them, so exactly one frame is held (the report's `deferred_draws` counts held frames: HELD_FRAMES = 1)
           and the pane is applied one frame later; the later returns find every pipeline final and are not held.  Hence the first interval is 79 frames
           (119 - 40) and the others 80: [40, 119, 199, 279, 359, 439].  Nothing is allocated by a reset: the report's `gpu_allocations` over the measured
@@ -32,7 +32,7 @@ list with the frames the rig's schedule predicts, and of the count with their nu
           `sceneEpoch_` (a shader generation) at a frame the rig does not choose.  No bench switch, no presence gap (the pass is present from frame 0
           and never deferred: `deferred_frames_total` 0), no change of the render region, so the epoch term of the rule is the ONLY cause: the resets
           must be exactly two, the first allocation at frame 0 and one after the reload request (the log shows exactly one reload, committed).  The
-          option has a self-test of its own (Engine::checkHotReloadCapture): with `--capture` it reads the last frame, which must hold only the probe's
+          option has a self-test of its own (CaptureSet::checkHotReload): with `--capture` it reads the last frame, which must hold only the probe's
           magenta (the probe `post_fs` writes it over the whole frame), and prints `HOT-RELOAD reloads 1 | probe pixels N | ... | PASS`.  The rig passes
           `--capture`, so the clean run EXITS 0 and the judge requires that exit and that one PASS line: an app failure never hides behind the
           expected status.  A control that fails does so on the lag list alone (the app still exits 0 with its PASS).  The hot reload is refused under
@@ -74,7 +74,7 @@ EPOCH_FRAME_DELAY_MS = 20  # --debug-frame-delay-ms: ~25 ms per frame, so the ru
 EPOCH_REQUEST_FRAME = 5  # Engine::pollShaderReload: --debug-hot-reload swaps the probe in once presentedFrames_ >= 5
 PROBE_NAME = "hot-reload-probe.metallib"  # built beside the binary (cmake/App.cmake: shaders/hot-reload-probe.metallib)
 RELOAD_LINES = ("Shader reload: recompiling", "Shaders reloaded: generation")  # PipelineCache::reload / drain: one each, in this order
-HOT_RELOAD_PREFIX = "HOT-RELOAD "  # Engine::checkHotReloadCapture prints exactly one line with it: "HOT-RELOAD reloads 1 | probe pixels N | ... | PASS" or FAIL
+HOT_RELOAD_PREFIX = "HOT-RELOAD "  # CaptureSet::checkHotReload prints exactly one line with it: "HOT-RELOAD reloads 1 | probe pixels N | ... | PASS" or FAIL
 HOT_RELOAD_PASS = r"^HOT-RELOAD reloads 1 \| probe pixels [1-9][0-9]* \| other pixels [0-9]+ in [01] colours \| PASS$"
 RETURN_LINE = "Switching to test bench: Transparency validation"
 RIGS = ("switch", "toggle", "region", "epoch", "cap")

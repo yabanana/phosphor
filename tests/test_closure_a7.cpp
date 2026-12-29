@@ -3,9 +3,9 @@
 //       says "forward path" -- the argv is typed here from the ticket text, not read from the tool.
 //   OG: the open ghost rig of decision D12 (blend-ghost-open, blend-ghost-open-none): the scenes and the F14-on CSM command of the key
 //       `blend-ghost@csm-fog` (tools/f16_keys/18c.py) -- typed here from the decision text.
-#include "core/launch_options.h"
 #include "diagnostics/bench_report.h"
 #include "diagnostics/f16_report_state.h"
+#include "options/launch_options.h"
 #include "testbench/transmissive_shadow_validation.h"
 
 #include <doctest/doctest.h>
@@ -25,7 +25,7 @@ bool parseCommand(std::vector<std::string> args, LaunchOptions& out, std::string
     std::vector<const char*> argv;
     argv.reserve(args.size());
     for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), out, error);
 }
 
 // tools/f16_forward_path_check.py command(): the scenario on the given render path, API + shader validation friendly flags; --legacy-environment
@@ -43,7 +43,7 @@ std::vector<std::string> forwardCommand(const std::vector<std::string>& path, co
 
 nlohmann::json reportOf(const LaunchOptions& o) {
     BenchReport report;
-    fillF16ReportState(o, f16FactsFromOptions(o), report);
+    fillF16ReportState(o, {}, report); // --rt off, nothing blended
     return nlohmann::json::parse(reportToJson(report)).at("transparency");
 }
 

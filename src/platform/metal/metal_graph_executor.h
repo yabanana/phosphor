@@ -28,8 +28,9 @@ class PipelineCache;
 // placed in the TransientHeap at the offsets of the aliasing plan) and one
 // persistent MTL4::RenderPassDescriptor per render group with the deduced
 // load/store actions.  execute() is the per-frame path and allocates
-// nothing (O7): it opens one encoder per EncoderPlan, encodes the planned
-// barriers and calls every pass's execute callback.
+// nothing (O7): it opens one encoder per EncoderPlan, encodes the frame
+// barrier (rg::firstOnQueue) and the planned barriers, and calls every pass's
+// execute callback.
 //
 // F2.5: a raster pass with parallelChunks > 1 is encoded by several threads
 // (WorkerPool).  Its render group becomes one render pass split across
@@ -48,7 +49,7 @@ class PipelineCache;
 // (the two queues share transient memory and persistent buffers across
 // frames).
 //
-// F4.1: with setTimestamps(), compile() builds the graph's rg::TimingPlan and
+// With setTimestamps(), compile() builds the graph's rg::TimingPlan and
 // execute() writes a command-buffer timestamp at the start of every commit
 // and one timestamp at the end of every timed unit (render group, compute
 // pass).  Nothing else changes in the encoded frame.
@@ -73,12 +74,10 @@ public:
   bool compile(const rg::RenderGraph &graph, const rg::CompileOptions &options = {});
 
   [[nodiscard]] const rg::CompiledGraph &compiled() const { return compiled_; }
-  [[nodiscard]] bool valid() const { return graph_ && compiled_.ok; }
-  /// Number of successful compile() calls (graph cache diagnostics).
-  [[nodiscard]] u32 compileCount() const { return compileCount_; }
+  [[nodiscard]] bool valid() const { return graph_ != nullptr; }
 
-  /// F4.1: time the units of the graph (null: no timestamps).  Takes effect
-  /// at the next compile().
+  /// Time the units of the graph (null: no timestamps).  Call it before
+  /// compile(), which gives them the plan that execute() follows.
   void setTimestamps(GpuTimestamps *timestamps) { timestamps_ = timestamps; }
 
   void bindTexture(rg::TextureRef texture, MTL::Texture *physical);
@@ -89,7 +88,6 @@ public:
   void execute(MetalContext::Frame &frame);
 
   [[nodiscard]] MTL::Texture *texture(u32 resource) const { return textures_[resource]; }
-  [[nodiscard]] MTL::Buffer *buffer(u32 resource) const { return buffers_[resource]; }
 
 private:
     class Sizer;
@@ -123,10 +121,8 @@ private:
     MetalContext&            context_;
     TransientHeap            heap_;
     GpuTimestamps*           timestamps_ = nullptr;
-    std::vector<u32>         unitOfPosition_;   // F4.1: timed unit ending at a position, or ~0u
     const rg::RenderGraph*   graph_ = nullptr;
     rg::CompiledGraph        compiled_;
-    u32                      compileCount_ = 0;
 
     std::vector<MTL::TextureUsage> usage_;     // per resource, from the accesses
     std::vector<MTL::Texture*> textures_;      // per resource (imported: bound per frame)
@@ -137,7 +133,6 @@ private:
     std::vector<NS::String*>   groupLabels_;   // per render group
     std::vector<NS::String*>   passLabels_;    // per pass
     std::vector<NS::String*>   encoderLabels_; // per compute encoder (null for raster)
-    std::vector<u32>           barrierIndex_;  // per position: index into compiled_.barriers or ~0u
     std::vector<u32>           splitPosition_; // per render group: position of its split pass or ~0u
     // F2.6: timeline offsets (QueueSync::value) per position, 0 = none.
     std::vector<u32>           waitBefore_;

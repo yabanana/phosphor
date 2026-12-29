@@ -1,7 +1,6 @@
 #include "renderer/atmosphere.h"
 #include "renderer/volume_noise.h"
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -33,8 +32,6 @@ glm::dvec3 integrateSimpson(const std::function<glm::dvec3(double)>& fn,double a
     };
     return split(a,b,fa,fm,fb,whole,tolerance,depth);
 }
-void bits(std::vector<u64>& key,double d){key.push_back(std::bit_cast<u64>(d));}
-void bits(std::vector<u64>& key,glm::dvec3 d){bits(key,d.x);bits(key,d.y);bits(key,d.z);}
 glm::dvec3 celestial(double latitude,double declination,double hour){return direction({-std::cos(declination)*std::sin(hour),
     std::sin(latitude)*std::sin(declination)+std::cos(latitude)*std::cos(declination)*std::cos(hour),
     std::cos(latitude)*std::sin(declination)-std::sin(latitude)*std::cos(declination)*std::cos(hour)});}
@@ -67,13 +64,11 @@ AtmosphereMedium atmosphereMedium(const AtmosphereSettings& s,glm::dvec3 world) 
 AtmosphereSegment atmosphereSegment(const AtmosphereSettings& s,glm::dvec3 world,glm::dvec3 ray,double limit) {
     if(!finite(world)||!(limit>=0&&std::isfinite(limit)))throw std::invalid_argument("invalid atmosphere ray");
     const auto d=direction(ray);const auto p=world-s.planetCenter;const double radius=glm::length(p);
-    if(radius<s.bottomRadius-1e-3)return {0,0,true,false};
     if(radius<=s.bottomRadius+1e-3&&glm::dot(p,d)<0)return {0,0,true,true};
     const auto top=sphere(p,d,s.topRadius);if(top[1]<=0)return {};
     AtmosphereSegment out;out.begin=std::max(0.0,top[0]);out.end=std::min(limit,top[1]);
     const auto bottom=sphere(p,d,s.bottomRadius);
-    const double ground=bottom[0]>1e-3?bottom[0]:bottom[1]>1e-3&&radius<s.bottomRadius?bottom[1]:-1;
-    if(ground>=out.begin&&ground<=out.end){out.end=ground;out.ground=true;}
+    if(bottom[0]>1e-3&&bottom[0]>=out.begin&&bottom[0]<=out.end){out.end=bottom[0];out.ground=true;}
     out.valid=out.end>=out.begin;return out;
 }
 glm::dvec3 atmosphereTransmittance(const AtmosphereSettings& s,glm::dvec3 p,glm::dvec3 ray,u32 steps) {
@@ -209,7 +204,6 @@ std::array<GPULight,2> atmosphereDirectionalLights(const AtmosphereSettings& a,c
         const auto d=i?state.moonDirection:state.sunDirection,E=i?state.moonIrradiance:state.sunIrradiance;
         const auto value=E*atmosphereTransmittance(a,point,d,256);
         lights[i].type=LIGHT_DIRECTIONAL;copy3(lights[i].direction,-d);copy3(lights[i].color,value);lights[i].intensity=1;
-        lights[i].shadowMapIndex=i?~0u:0;
     }
     return lights;
 }
@@ -226,21 +220,10 @@ double proceduralStarRadiance(glm::dvec3 ray,double rotation,double footprint,u3
     }
     return result;
 }
-AtmosphereUpdate AtmosphereVersions::update(const AtmosphereSettings& a,const DayNightState& state,glm::dvec3 camera,bool force) {
-    validateAtmosphere(a);if(!finite(camera))throw std::invalid_argument("invalid sky-view camera");
-    std::vector<u64> physics;physics.reserve(48);bits(physics,a.planetCenter);bits(physics,a.bottomRadius);bits(physics,a.topRadius);
-    bits(physics,a.rayleighScaleHeight);bits(physics,a.mieScaleHeight);bits(physics,a.mieG);bits(physics,a.rayleighScattering);bits(physics,a.mieScattering);
-    bits(physics,a.mieAbsorption);bits(physics,a.ozoneAbsorption);bits(physics,a.ozoneCenterHeight);bits(physics,a.ozoneHalfWidth);bits(physics,a.groundAlbedo);
-    for(u32 x:{a.transmittanceWidth,a.transmittanceHeight,a.multiWidth,a.multiHeight,a.skyWidth,a.skyHeight,a.marchSteps,a.multiDirections})physics.push_back(x);
-    std::vector<u64> sky=physics;bits(sky,camera);bits(sky,state.sunDirection);bits(sky,state.sunIrradiance);bits(sky,state.moonDirection);bits(sky,state.moonIrradiance);
-    sky.push_back(state.epoch);AtmosphereUpdate out;out.transmittance=force||physics_!=physics;out.multiscattering=out.transmittance;
-    out.skyView=force||out.transmittance||sky_!=sky;
-    if(out.transmittance)++parameterRevision_;if(out.skyView)++skyRevision_;physics_=std::move(physics);sky_=std::move(sky);
-    out.parameterRevision=parameterRevision_;out.skyRevision=skyRevision_;return out;
-}
 GPUAtmosphereParams makeAtmosphereParams(const AtmosphereSettings& a,const DayNightSettings& settings,const DayNightState& state,
-                                         const AtmosphereUpdate& revision,glm::dvec3 camera,const float* inverse,const float* vp,u32 w,u32 h,u32 frame,u32 view) {
-    validateAtmosphere(a);if(!inverse||!vp||!w||!h||!finite(camera))throw std::invalid_argument("invalid atmosphere frame");
+                                         glm::dvec3 camera,const float* inverse,const float* vp,u32 w,u32 h,
+                                         u32 frame,u32 view) {
+    if(!inverse||!vp||!w||!h||!finite(camera))throw std::invalid_argument("invalid atmosphere frame");
     GPUAtmosphereParams p{};copy3(p.planetCenter,a.planetCenter);p.bottomRadius=float(a.bottomRadius);p.topRadius=float(a.topRadius);
     p.rayleighScaleHeight=float(a.rayleighScaleHeight);p.mieScaleHeight=float(a.mieScaleHeight);p.mieG=float(a.mieG);
     copy3(p.rayleighScattering,a.rayleighScattering);copy3(p.mieScattering,a.mieScattering);p.mieAbsorption=float(a.mieAbsorption);
@@ -251,8 +234,11 @@ GPUAtmosphereParams makeAtmosphereParams(const AtmosphereSettings& a,const DayNi
     std::memcpy(p.inverseViewProjection,inverse,64);std::memcpy(p.viewProjection,vp,64);
     p.transmittanceWidth=a.transmittanceWidth;p.transmittanceHeight=a.transmittanceHeight;p.multiWidth=a.multiWidth;p.multiHeight=a.multiHeight;
     p.skyWidth=a.skyWidth;p.skyHeight=a.skyHeight;p.marchSteps=a.marchSteps;p.multiDirections=a.multiDirections;p.outputWidth=w;p.outputHeight=h;
-    p.parameterRevision=revision.parameterRevision;p.skyRevision=revision.skyRevision;p.frameIndex=frame;p.viewID=view;
-    p.flags=ATMOSPHERE_ENABLE_MOON|ATMOSPHERE_ENABLE_STARS;p.starIntensity=float(settings.starIntensity);p.starRotation=float(state.starRotation);p.exposureEv100=float(state.exposureEv100);
+    p.frameIndex=frame;p.viewID=view;
+    p.flags=ATMOSPHERE_ENABLE_MOON; // read by tools/volume_snapshot_check.py alone: the kernels always draw the moon
+    p.starIntensity=float(settings.starIntensity);
+    p.starRotation=float(state.starRotation);
+    p.exposureEv100=float(state.exposureEv100);
     return p;
 }
 } // namespace phosphor

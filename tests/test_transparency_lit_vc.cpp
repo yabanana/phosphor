@@ -1,7 +1,7 @@
 // F16 ticket 14b: the COLOR_0 and texture-transform variants of the lit Transparency pipelines.  V1-V4 the portable pieces (the
 // pipeline union of the lit pair, the descriptors per marker, the identity of unions without a marker, the vertex-colour twins of the
-// two transparent pairs), P1-P6 the source scans of the _vc module (shaders/transparency_lit_vc.metal) against the stages and the
-// fragment it copies, and of the host lines.  Every expected value is typed from the ticket or the brief (.scratch/f16/briefs/14b.md);
+// two transparent pairs), P1-P3 and P5-P6 the source scans of the _vc module (shaders/transparency_lit_vc.metal) against the
+// stages it copies, and of the host lines.  Every expected value is typed from the ticket or the brief (.scratch/f16/briefs/14b.md);
 // none is produced by the code under test.  No GPU.
 #include <doctest/doctest.h>
 
@@ -219,22 +219,13 @@ Edits vertexEdits() {
              "out.volumeScale=min(length(model[0].xyz),min(length(model[1].xyz),length(model[2].xyz)));out.color=frame.vertexColors[vertexId];"}};
 }
 
-Edits fragmentEdits() {
-    return {{"fragmentOitOuttransparency_lit_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut)){",
-             "fragmentOitOuttransparency_lit_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC)){"},
-            {"constSurfaceInputsurface{", "SurfaceInputsurface{"},
-            {"ShadingResultvalue=", "surface.vertexColor=in.color;ShadingResultvalue="},
-            // F16.43 decision C: the legacy coverage takes the vertex colour's alpha, as visibility_alpha_vc_fs tests it.
-            {"value.alpha=transparencyCoverage(footprint,value.alpha);", "value.alpha=transparencyCoverage(footprint,value.alpha,in.color.a);"}};
-}
-
 // P1: the _vc stage interface is 14a's stage-in plus the colour (last); the payload and the two matrix loaders are 09b's.
 bool interfaceOk(const std::string& vc, const std::string& shading, const std::string& draw) {
     const std::string stageIn = bodyAfter(shading, "structTransparencyVertexOut{");
     const std::string payload = bodyAfter(draw, "structMeshletPayload{");
     const std::string loaders = functionText(draw, "staticfloat4x4loadMatrix(constdevicefloat*m)") +
                                 functionText(draw, "staticfloat4x4loadMatrix(constantfloat*m)");
-    return !stageIn.empty() && bodyAfter(vc, "structTransparencyVertexOutVC{") == stageIn + "float4color;" && !payload.empty() &&
+    return !stageIn.empty() && bodyAfter(shading, "structTransparencyVertexOutVC{") == stageIn + "float4color;" && !payload.empty() &&
            bodyAfter(vc, "structMeshletPayload{") == payload &&
            countOf(vc, "usingTransparencyMeshVC=metal::mesh<TransparencyVertexOutVC,void,MESHLET_MESH_GROUP,MESHLET_MESH_GROUP,"
                        "topology::triangle>;") == 1 &&
@@ -245,17 +236,15 @@ bool interfaceOk(const std::string& vc, const std::string& shading, const std::s
 
 // P5: preprocessor lines and counted tokens of the module.
 bool moduleScanOk(const std::string& rawModule) {
-    const std::vector<std::string> expected = {"#define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1", // F16 ticket 26
-                                               "#pragma clang diagnostic push", "#pragma clang diagnostic ignored \"-Wunused-function\"",
-                                               "#include \"material_shading.h\"", "#pragma clang diagnostic pop",
-                                               "#include \"transparency_shading.h\"", "#include \"renderer/transparent_candidates.h\""};
+    const std::vector<std::string> expected = {"#include \"transparency_shading.h\"", "#include \"renderer/transparent_candidates.h\"",
+                                               "#define TL_VERTEX_COLOR", "#define TL_ENTRY transparency_lit_fs_vc",
+                                               "#include \"transparency_lit_body.inc\""};
     if (directiveLines(rawModule, false) != expected) return false;
     const std::string stripped = stripNonCode(rawModule);
-    if (countIdent(stripped, "fragment") != 1 || countIdent(stripped, "vertex") != 1 || countIdent(stripped, "kernel") != 0) return false;
+    if (countIdent(stripped, "fragment") != 0 || countIdent(stripped, "vertex") != 1 || countIdent(stripped, "kernel") != 0) return false;
     if (countOf(stripped, "[[object]]") != 0 || countOf(stripped, "[[mesh]]") != 1) return false;
-    if (countIdent(stripped, "for") != 1 || countIdent(stripped, "while") != 0 || countIdent(stripped, "do") != 0) return false;
-    if (countOf(stripped, "discard_fragment()") != 3 || countOf(stripped, "oitInsert(") != 1) return false;
-    if (countIdent(stripped, "constant") != 4 || countOf(noWs(stripped), "constantuintOIT_SKEW_MAX=100000u;") != 1) return false;
+    if (countIdent(stripped, "for") != 0 || countIdent(stripped, "while") != 0 || countIdent(stripped, "do") != 0) return false;
+    if (countOf(stripped, "discard_fragment()") != 0 || countIdent(stripped, "constant") != 3) return false;
     const std::vector<const char*> banned{"MATERIAL_FLAG_BLEND", "TRANSPARENCY_BLEND", "PHOSPHOR_ANISO_TABLE_DATA", "PHOSPHOR_EXACT_MODULE",
                                           "PHOSPHOR_DECAL_MODULE", "raster_order_group", "threadgroup_barrier"};
     for (const char* token : banned)
@@ -278,9 +267,9 @@ bool hostOk(const std::string& litCode, const std::string& lane, const std::stri
         countOf(lane, "transparency_->requestLit(false,store_->pipelineFeatureUnion());") != 1 ||
         countOf(lane, "transparency_->prewarmLit(targetUnion,transparentGateBits(list));") != 1 || // F16 R7 residual: the target union (held deltas)
         countOf(lane, "constu32targetUnion=transparentTargetUnion(list,store_->pipelineFeatureUnion());") != 1 || // R7 residual review 1
-        // F16.46 (WP UNION) review round 3 (LIT): the pass term reads passGateReady (final, failed or usable; the frame keeps passReady).
-        countOf(lane, "constu32featureUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());r.pass=transparency_->passGateReady();"
-                      "r.lit=transparency_->litReadyFor(featureUnion,bits);") != 1)
+        // The gate's lit term is keyed with the target union too.
+        countOf(lane, "in.currentUnion=store_->pipelineFeatureUnion();in.targetUnion=transparentTargetUnion(facts,in.currentUnion);") != 1 ||
+        countOf(lane, "[&](u32featureUnion,u32listBits){returntransparency_->litReadyFor(featureUnion,listBits);}") != 1)
         return false;
     return countOf(rawCache, "if (f.size() > 3 && f.compare(f.size() - 3, 3, \"_vc\") == 0) f.resize(f.size() - 3);") == 1 &&
            countOf(rawCache, "\"transparency_lit_fs\"") == 1;
@@ -358,7 +347,7 @@ TEST_CASE("F16 14b V2: the lit descriptors take TEXTURE_TRANSFORM (26) and VERTE
     CHECK(vc.functions[2] == "transparency_lit_fs_vc");
     CHECK(vc.mesh == pipe::MeshPipelineLimits{32, 128, 384, 32});
     CHECK(vc.imageblockSampleLength == 56u);
-    CHECK_FALSE(vc.allowsFlexibleFallback(true));
+    CHECK_FALSE(vc.allowsFlexibleFallback());
     REQUIRE(vc.constantCount == 2u);
     CHECK(vc.constants[0] == uintConstant(28, 9));
     CHECK(vc.constants[1] == uintConstant(27, 1));
@@ -434,12 +423,12 @@ TEST_CASE("F16 14b V4: withVertexColor renames both stages of the two transparen
     const pipe::PipelineDesc twice = pipe::forward::withVertexColor(mesh);
     CHECK(twice.functions[1] == "transparency_mesh_vc");
     CHECK(twice.functions[2] == "transparency_lit_fs_vc");
-    // Pairs without a twin keep their names (09b's unlit fragment, 12's burst stages, 09a's kernels), the constant is still set.
-    const pipe::PipelineDesc unlit = pipe::forward::withVertexColor(renderDesc("transparency_object", "transparency_mesh", "transparency_unlit_fs"));
-    CHECK(unlit.functions[1] == "transparency_mesh");
-    CHECK(unlit.functions[2] == "transparency_unlit_fs");
-    REQUIRE(unlit.constantCount == 1u);
-    CHECK(pipe::forward::withVertexColor(renderDesc("transparency_vs", "transparency_unlit_fs", "")).functions[0] == "transparency_vs");
+    // Pairs without a twin keep their names (12's burst stages, 09a's kernels), the constant is still set.
+    const pipe::PipelineDesc burst = pipe::forward::withVertexColor(renderDesc("transparency_object", "transparency_mesh", "transparency_burst_fs"));
+    CHECK(burst.functions[1] == "transparency_mesh");
+    CHECK(burst.functions[2] == "transparency_burst_fs");
+    REQUIRE(burst.constantCount == 1u);
+    CHECK(pipe::forward::withVertexColor(renderDesc("transparency_vs", "transparency_burst_fs", "")).functions[0] == "transparency_vs");
     CHECK(pipe::forward::withVertexColor(renderDesc("transparency_object", "transparency_mesh_burst", "transparency_burst_fs")).functions[1] ==
           "transparency_mesh_burst");
     CHECK(pipe::forward::withVertexColor(renderDesc("transparency_composite", "", "")).functions[0] == "transparency_composite");
@@ -460,9 +449,9 @@ TEST_CASE("F16 14b P1: the _vc stage interface, the payload and the matrix loade
     const std::string draw    = codeOf("shaders/transparency_draw.metal");
     REQUIRE_FALSE(vc.empty());
     CHECK(interfaceOk(vc, shading, draw));
-    CHECK_FALSE(interfaceOk(damage(vc, "floatvolumeScale[[flat]];float4color;}", "float4color;floatvolumeScale[[flat]];}"), shading, draw));
+    CHECK_FALSE(interfaceOk(vc, damage(shading, "floatvolumeScale[[flat]];float4color;}", "float4color;floatvolumeScale[[flat]];}"), draw));
     CHECK_FALSE(interfaceOk(damage(vc, "uintdecision[MESHLET_OBJECT_GROUP];", ""), shading, draw));
-    CHECK_FALSE(interfaceOk(vc, damage(shading, "uintmirrored[[flat]];", "uintmirrored;"), draw));
+    CHECK_FALSE(interfaceOk(vc, damage(shading, "floatvolumeScale[[flat]];}", "}"), draw));
 }
 
 TEST_CASE("F16 14b P2: transparency_mesh_vc is transparency_mesh plus the vertex colour") {
@@ -489,24 +478,14 @@ TEST_CASE("F16 14b P3: transparency_vs_vc is transparency_vs plus the vertex col
                        "vertexTransparencyVertexOutVCtransparency_vs_vc(", draw, "vertexTransparencyVertexOuttransparency_vs(", vertexEdits()));
 }
 
-TEST_CASE("F16 14b P4: transparency_lit_fs_vc is transparency_lit_fs on the _vc stage-in, the colour handed to shadeSurface") {
-    const std::string vc  = codeOf("shaders/transparency_lit_vc.metal");
-    const std::string lit = codeOf("shaders/transparency_lit.metal");
-    REQUIRE_FALSE(vc.empty());
-    const char* const twinHead = "fragmentOitOuttransparency_lit_fs_vc(";
-    const char* const baseHead = "fragmentOitOuttransparency_lit_fs(";
-    CHECK(twinOk(vc, twinHead, lit, baseHead, fragmentEdits()));
-    CHECK_FALSE(twinOk(damage(vc, ",p.sunAngularRadius);", ",0.0f);"), twinHead, lit, baseHead, fragmentEdits()));
-    CHECK_FALSE(twinOk(vc, twinHead, damage(lit, "skew=skew*1.0001f+0.25f;", "skew=skew*1.0002f+0.25f;"), baseHead, fragmentEdits()));
-}
-
 TEST_CASE("F16 14b P5: the _vc module's preprocessor lines and counted tokens") {
     const std::string module = repoText("shaders/transparency_lit_vc.metal");
     REQUIRE_FALSE(module.empty());
     CHECK(moduleScanOk(module));
-    REQUIRE(countOf(module, "    rows = oitInsert(rows, f);") == 1);
-    CHECK_FALSE(moduleScanOk(replaceOnce(module, "    rows = oitInsert(rows, f);", "#ifdef VC_GUARD\n    rows = oitInsert(rows, f);\n#endif")));
-    CHECK_FALSE(moduleScanOk(replaceOnce(module, "    rows = oitInsert(rows, f);", "    for (uint j = 0u; j < 2u; ++j) {}\n    rows = oitInsert(rows, f);")));
+    // Canaries: the fragment entry built without the colour; a loop beside it.
+    REQUIRE(countOf(module, "#define TL_VERTEX_COLOR\n") == 1);
+    CHECK_FALSE(moduleScanOk(replaceOnce(module, "#define TL_VERTEX_COLOR\n", "")));
+    CHECK_FALSE(moduleScanOk(module + "\nstatic void vcLoop() { for (uint j = 0u; j < 2u; ++j) {} }\n"));
     CHECK_FALSE(moduleScanOk(module + "\nconstant float kVcTable[2] = {0.0f, 1.0f};\n"));
 }
 
@@ -526,8 +505,7 @@ TEST_CASE("F16 14b P6: the host hands the pipeline union to the lit pair and to 
     CHECK_FALSE(hostOk(lit, damage(lane, "transparency_->requestLit(false,store_->pipelineFeatureUnion());",
                                    "transparency_->requestLit(false,store_->featureUnion());"),
                        cache));
-    CHECK_FALSE(hostOk(lit, damage(lane, "constu32featureUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());",
-                                   "constu32featureUnion=transparentTargetUnion(facts,store_->featureUnion());"),
+    CHECK_FALSE(hostOk(lit, damage(lane, "in.currentUnion=store_->pipelineFeatureUnion();", "in.currentUnion=store_->featureUnion();"),
                        cache));
     CHECK_FALSE(hostOk(lit, lane, damage(cache, "f.compare(f.size() - 3, 3, \"_vc\") == 0", "f.compare(f.size() - 3, 3, \"_xx\") == 0")));
 }

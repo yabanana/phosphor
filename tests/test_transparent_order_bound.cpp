@@ -57,16 +57,16 @@ struct World {
 
     World() {
         const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-        mesh = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
+        mesh = scene.uploadMesh(cube);
     }
 
     u32 library(const std::string& name, bool blend, bool transmission, bool thick) {
         GPUMaterial g{};
         g.roughness = 0.5f;
-        if (thick) g.flags |= MATERIAL_FLAG_SCENE_THICKNESS;
         MaterialDescription d;
         d.base.alphaMode = blend ? MaterialAlphaMode::Blend : MaterialAlphaMode::Opaque;
         if (transmission) d.transmission = TransmissionBlock{1.0f};
+        if (thick) d.volume = VolumeBlock{.thicknessSource = ThicknessSource::SceneDepth};
         const u32 index = scene.addMaterial(g, d, name, MaterialSupportReport{});
         REQUIRE(scene.setMaterialDescription(index, d));
         return index;
@@ -74,10 +74,8 @@ struct World {
 
     EntityID instance(u32 materialIndex) {
         const EntityID e = ecs.createEntity();
-        TransformComponent xf{};
-        xf.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f);
-        xf.updateMatrix();
-        ecs.addComponent(e, TransformComponent(xf));
+        ecs.addComponent(e, TransformComponent{
+            .local = Trs{.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f)}.matrix()});
         MeshInstanceComponent mi{};
         mi.meshHandle    = mesh;
         mi.materialIndex = materialIndex;
@@ -530,6 +528,7 @@ TEST_CASE("F16 closure OIT5 second review 1(e): activation-toggle/grow=1 -- a ru
         CHECK(icb > TRANSPARENT_ORDER_MIN_COMMANDS);
         // The spawned spheres took the destroyed ones' slots (the same bucket, its holes) and ids.
         const std::vector<EntityID> spawned(r.bench.activationGrowSpheres().begin(), r.bench.activationGrowSpheres().end());
+        CHECK(spawned.size() == small);
         CHECK(slotsOf(r.store, spawned) == firstSlots);
         CHECK(std::set<EntityID>(spawned.begin(), spawned.end()) == std::set<EntityID>(firstIds.begin(), firstIds.end()));
         if (!gateOpen) { // held: the bound's capacity covered them; opening the gate applies every held edit within the commands

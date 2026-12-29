@@ -65,6 +65,41 @@ TEST_CASE("RT reference uses mesh-local indices and global stream offsets") {
     CHECK(ref.triangleCount() == 2);
 }
 
+TEST_CASE("RT reference names the vertices of a hit in barycentric order") {
+    RtReference ref;
+    auto vertices = square();
+    for (auto v : square()) { // The second mesh reuses the local indices over its own range and texture coordinates.
+        v.u = 8 + 4 * v.u;
+        v.v = 8 + 2 * v.v;
+        vertices.push_back(v);
+    }
+    const std::array<u32, 12> indices{0,1,2,0,2,3, 1,2,0,3,0,2};
+    std::array<GPURtMesh, 2> meshes{};
+    meshes[0].indexCount = meshes[1].indexCount = 6;
+    meshes[1].vertexOffset = 4;
+    meshes[1].indexOffset = 6;
+    ref.setGeometry(vertices, indices, meshes);
+    const GPUMaterial material{};
+    ref.setMaterials(std::span(&material, 1));
+    std::array<GPUInstance, 2> instances{instance(), instance(5)};
+    instances[1].meshIndex = 1;
+    ref.setInstances(instances);
+    for (u32 mesh : {0u, 1u}) for (float side : {-1.0f, 1.0f}) {
+        CAPTURE(mesh);
+        CAPTURE(side);
+        const float x = -0.25f * side, y = 0.5f * side;
+        const auto h = ref.nearest(ray(x + 5.0f * float(mesh), y));
+        REQUIRE(h.hit());
+        REQUIRE(h.mesh == mesh);
+        const auto [a, b, c] = ref.hitVertices(h);
+        const double w = 1 - h.u - h.v;
+        CHECK(w * a->px + h.u * b->px + h.v * c->px == doctest::Approx(x));
+        CHECK(w * a->py + h.u * b->py + h.v * c->py == doctest::Approx(y));
+        CHECK(w * a->u + h.u * b->u + h.v * c->u == doctest::Approx(h.texU));
+        CHECK(w * a->v + h.u * b->v + h.v * c->v == doctest::Approx(h.texV));
+    }
+}
+
 TEST_CASE("RT watertight shared edge and vertices always hit") {
     RtReference ref;
     geometry(ref);
@@ -149,10 +184,10 @@ TEST_CASE("RT visibility flags and masks exclude dead instances and preserve sha
     ref.setInstances(std::span(&i, 1));
     CHECK(ref.any(ray()));
     CHECK_FALSE(ref.any(shadow));
-    i.flags = 3; // Dead slot, even when override requests all masks.
-    const u32 mask = RT_MASK_ALL;
-    ref.setInstances(std::span(&i, 1), std::span(&mask, 1));
+    i.flags = 3; // Dead slot.
+    ref.setInstances(std::span(&i, 1));
     CHECK_FALSE(ref.any(ray()));
+    CHECK_FALSE(ref.any(shadow));
 }
 
 TEST_CASE("RT delete reuse checks incarnation and owns same-frame instance snapshot") {
@@ -268,8 +303,6 @@ TEST_CASE("RT reference rejects malformed geometry and clears stale snapshots on
     ref.setGeometry(vertices, indices, std::span(&mesh,1));
     CHECK(ref.instanceCount() == 0);
     CHECK_FALSE(ref.any(ray()));
-    const std::array<u32,2> invalidMasks{1,1};
-    CHECK_THROWS(ref.setInstances(std::span(&i,1), invalidMasks));
 }
 
 TEST_CASE("RT shadow validation accepts a farther any-hit but closest rays reject it") {
@@ -377,12 +410,12 @@ TEST_CASE("RT grazing barycentric discrepancy is judged by spatial backward erro
     CHECK_FALSE(ref.check(r, bad).ok);
     bad = rounded; bad.v += 0.01f; // Lateral displacement cannot hide behind grazing incidence.
     CHECK_FALSE(ref.check(r, bad).ok);
-    bad = rounded; bad.t += 4e-5f; // Still inside S0 t tolerance, but no matching bary change.
+    bad = rounded; bad.t += 4e-5f; // Still inside tTolerance, but no matching bary change.
     const auto inconsistent = ref.check(r, bad);
     CHECK_FALSE(inconsistent.ok);
     CHECK(inconsistent.error.find("reason=spatial-residual") != std::string::npos);
     bad = rounded; bad.t += 0.02f;
-    CHECK_FALSE(ref.check(r, bad).ok); // S0 distance tolerance is unchanged.
+    CHECK_FALSE(ref.check(r, bad).ok); // Beyond tTolerance.
 }
 
 TEST_CASE("RT spatial criterion scales with actual triangle geometry rather than parameter units") {
@@ -401,7 +434,7 @@ TEST_CASE("RT spatial criterion scales with actual triangle geometry rather than
     CHECK_FALSE(ref.check(r, gpu).ok);
 }
 
-TEST_CASE("RT large-coordinate reconstruction budget is capped by the S0 world tolerance") {
+TEST_CASE("RT large-coordinate reconstruction budget is capped by the distance tolerance") {
     RtReference ref;
     geometry(ref);
     auto i = instance(1e7f, 0, 0);
@@ -410,7 +443,7 @@ TEST_CASE("RT large-coordinate reconstruction budget is capped by the S0 world t
     auto gpu = ref.nearest(r).gpu();
     REQUIRE(gpu.hit);
     CHECK(ref.check(r, gpu).ok);
-    gpu.u += 0.001f; // 0.002 world units: below gamma16*large coordinates, above S0's 0.0004 cap.
+    gpu.u += 0.001f; // 0.002 world units: below gamma16*large coordinates, above the 0.0004 cap of tTolerance.
     auto check = ref.check(r, gpu);
     CHECK_FALSE(check.ok);
     CHECK(check.error.find("reason=spatial-residual") != std::string::npos);
@@ -549,28 +582,19 @@ TEST_CASE("D3 edge rule compares strictly with the result without that one trian
 }
 
 TEST_CASE("D3 edge rule is counted and capped per frame by the checker") {
-    std::vector<GPUVertex> v(3);
-    for (int k = 0; k < 3; ++k) { v[k].px = witnessVertices[3*k]; v[k].py = witnessVertices[3*k+1]; v[k].pz = witnessVertices[3*k+2]; }
-    const std::array<u32, 3> indices{0, 1, 2};
-    GPURtMesh mesh{};
-    mesh.indexCount = 3;
-    RtChecker checker;
-    checker.setGeometry(v, indices, std::span(&mesh, 1));
+    Witness w;
     GPUMaterial material{};
     material.flags = MATERIAL_FLAG_DOUBLE_SIDED;
     material.baseColorTex = INVALID_TEXTURE_INDEX;
-    const std::vector<GPUInstance> instances{Witness::place(0)};
-    const std::vector<RtCpuTexture> textures;
     const std::array<GPURtRay, 2> rays{Witness::ray(), Witness::ray(0.005f)};
-    Witness w;
     const std::array<GPURtHit, 2> oneEdge{Witness::miss(), w.ref.nearest(rays[1]).gpu()};
-    const auto ok = checker.check(rays, oneEdge, instances, std::span(&material, 1), textures);
+    const auto ok = rtCheck(w.ref, rays, oneEdge, w.instances, std::span(&material, 1), {});
     CHECK(ok.ok());
     CHECK(ok.edgeExclusions == 1);
     CHECK(ok.checked == 2);
     const std::array<GPURtRay, 2> twoEdge{Witness::ray(), Witness::ray()};
     const std::array<GPURtHit, 2> twoMiss{Witness::miss(), Witness::miss()};
-    const auto capped = checker.check(twoEdge, twoMiss, instances, std::span(&material, 1), textures);
+    const auto capped = rtCheck(w.ref, twoEdge, twoMiss, w.instances, std::span(&material, 1), {});
     CHECK_FALSE(capped.ok());
     CHECK(capped.edgeExclusions == 2);
     CHECK(capped.firstError.find("edge-excluded") != std::string::npos);

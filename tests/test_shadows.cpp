@@ -1,9 +1,12 @@
 #include <doctest/doctest.h>
+#include "renderer/history_registry.h"
+#include "renderer/lighting_buffers.h"
 #include "renderer/shadow_settings.h"
 #include "renderer/shadow_math.h"
 #include "renderer/cull_math.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/visibility_math.h"
+#include "scene/procedural.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -30,7 +33,6 @@ ShadowCamera cameraAt(glm::vec3 position={0,0,0}) {
 GPUShadowParams historyParams() {
     GPUShadowParams p{};
     p.flags=SHADOW_FLAG_HISTORY_VALID|SHADOW_FLAG_LIGHT_VALID;
-    p.viewID=2; p.lightID=8; p.lightRevision=3; p.sceneRevision=4;
     p.temporalPositionThreshold=0.02f; p.temporalNormalThreshold=0.95f;
     return p;
 }
@@ -39,24 +41,269 @@ GPUShadowSurface historySurface() {
     s.slot=4; s.generation=11; s.valid=1; s.position[0]=3; s.geometricNormal[1]=1;
     return s;
 }
-GPUShadowHistory historyOf(const GPUShadowParams& p,const GPUShadowSurface& s) {
-    GPUShadowHistory h{}; h.slot=s.slot; h.generation=s.generation; h.valid=1;
-    h.viewID=p.viewID; h.lightID=p.lightID; h.lightRevision=p.lightRevision; h.sceneRevision=p.sceneRevision;
+GPUShadowHistory historyOf(const GPUShadowSurface& s) {
+    GPUShadowHistory h{}; h.slot=s.slot; h.generation=s.generation; h.samples=1;
     for(u32 i=0;i<3;++i) { h.position[i]=s.position[i]; h.geometricNormal[i]=s.geometricNormal[i]; }
     return h;
 }
+// The revisions a history record could carry, as the per-view histories of one signal would store them.
+struct HistoryModel {
+    using Tags=std::array<u64,3>;
+    HistoryRegistry history;
+    ViewHistories<u32> views;
+    std::array<Tags,16> buffers{};
+    u32 made=0;
+    u64 reads=0, mismatches=0;
+    void frame(u32 view,u64 key,bool cut,bool layoutChange,const Tags& tags) {
+        views.prepare(history,view,[this]{return made++;});
+        if(layoutChange) for(u32 v=0;v<HistoryRegistry::MaxViews;++v) history.invalidate(v,"history layout");
+        if(!history.begin(view,{8,8,8,8},key,cut).reset) {
+            ++reads;
+            mismatches+=buffers.at(views.at(view).previous)!=tags;
+        }
+        buffers.at(views.at(view).next)=tags;
+        const float matrix[16]{};
+        history.write(view,matrix);
+    }
+};
+struct HistoryTally { u64 sunReads=0, sun=0, reservoirReads=0, reservoirs=0; };
+// Every sequence of five frames over two views and the events that reach a history.  The sun epoch advances on what
+// its visibility depends on; the GI radiance generation also on the sun's colour.  `withheld` is the negative control:
+// neither key reaches its history.
+HistoryTally walkHistories(bool withheld) {
+    enum Event : u32 { Quiet, Casters, Materials, SunTurned, SunRecoloured, CameraCut, LayoutChange, Growth, Events };
+    constexpr u32 frames=5, choices=2*Events;
+    u32 sequences=1;
+    for(u32 i=0;i<frames;++i) sequences*=choices;
+    HistoryTally tally;
+    for(u32 code=0;code<sequences;++code) {
+        HistoryModel sun, reservoirs;
+        u64 casters=1, materials=1, direction=1, colour=1, epoch=1, generation=1;
+        u32 rest=code;
+        for(u32 f=0;f<frames;++f,rest/=choices) {
+            const u32 view=rest%2, event=rest%choices/2;
+            casters+=event==Casters; materials+=event==Materials;
+            direction+=event==SunTurned; colour+=event==SunRecoloured;
+            const bool visibilityChanged=event==Casters||event==Materials||event==SunTurned;
+            epoch+=visibilityChanged; generation+=visibilityChanged||event==SunRecoloured;
+            if(event==Growth) { sun.views.release([](u32){}); reservoirs.views.release([](u32){}); }
+            const u64 sunKey=withheld?1:epoch, giKey=withheld?1:generation;
+            const HistoryModel::Tags radiance{casters,materials,direction+colour};
+            sun.frame(view,sunKey,event==CameraCut,event==LayoutChange,{view,direction,epoch});
+            reservoirs.frame(view,giKey,event==CameraCut,false,radiance);
+        }
+        tally.sunReads+=sun.reads; tally.sun+=sun.mismatches;
+        tally.reservoirReads+=reservoirs.reads; tally.reservoirs+=reservoirs.mismatches;
+    }
+    return tally;
 }
-TEST_CASE("F15 ticket 24: the scalar shadow history is the 64-byte prefix of the RGB record and matches like it") {
-    static_assert(sizeof(GPUShadowHistoryScalar) == 64 && sizeof(GPUShadowHistory) == 80);
+// The mean of `samples` observations: `previous` over all but the last one.
+float temporalMean(float previous,float observation,u32 samples) {
+    GPUShadowHistoryScalar mean{}, old{};
+    mean.visibility=observation; old.visibility=previous; old.samples=samples-1;
+    shadowHistoryAccumulate(mean,old,samples);
+    return mean.visibility;
+}
+// A still camera at a 1920x1080, 60 degree view under the real temporal jitter.
+constexpr u32 kViewWidth=1920, kViewRows=1080;
+glm::mat4 stillProjection() {
+    const float t=std::tan(glm::radians(30.0f));
+    glm::mat4 projection(0);
+    projection[0][0]=kViewRows/(t*kViewWidth); projection[1][1]=1/t; projection[2][3]=-1; projection[3][2]=0.1f;
+    return projection;
+}
+// The raster matrix displaced by `offset` pixels: the temporal jitter, plus any image-space pan of the camera.
+glm::dmat4 rasterProjection(glm::dvec2 offset) {
+    const glm::mat4 projection=stillProjection();
+    glm::mat4 raster=projection;
+    applyRasterJitter(&raster[0][0],&projection[0][0],float(offset.x),float(offset.y),kViewWidth,kViewRows);
+    return glm::dmat4(raster);
+}
+glm::dvec2 jitterOffset(u32 sample) {
+    const auto offset=temporalJitter(sample);
+    return {offset[0],offset[1]};
+}
+// The point of the plane n.x = -height seen at pixel coordinates (x, y).
+glm::dvec3 planeHit(const glm::dmat4& viewProjection,double x,double y,glm::dvec3 n,double height) {
+    const glm::dvec4 q=glm::inverse(viewProjection)*glm::dvec4(2*x/kViewWidth-1,1-2*y/kViewRows,1,1);
+    const glm::dvec3 ray=glm::dvec3(q)/q.w;
+    return ray*(-height/glm::dot(n,ray));
+}
+// The pixel coordinates of a world point under a matrix, as shadow_temporal forms them.
+glm::dvec2 pixelOf(const glm::dmat4& viewProjection,glm::dvec3 point) {
+    const glm::dvec4 clip=viewProjection*glm::dvec4(point,1);
+    return {(clip.x/clip.w*0.5+0.5)*kViewWidth, (0.5-clip.y/clip.w*0.5)*kViewRows};
+}
+// The share of pixels of a still plane dot(n, x) = -height that accept the history their own pixel stored one frame
+// earlier, under the previous jitter, whose point lies anywhere inside that pixel. `behind` moves the stored surface
+// that many metres further from the camera side of the normal.
+double staticPlaneAcceptance(glm::dvec3 n,double height,double row,double behind) {
+    const auto p=historyParams();
+    u32 accepted=0, total=0;
+    for(u32 sample=1;sample<=16;++sample) {
+        const glm::dmat4 now=rasterProjection(jitterOffset(sample)), before=rasterProjection(jitterOffset(sample-1));
+        for(u32 column=0;column<40;++column) {
+            const double x=700.5+13*column, y=std::floor(row)+column%5+0.5;
+            const glm::dvec3 current=planeHit(now,x,y,n,height), stored=planeHit(before,x,y,n,height+behind);
+            auto s=historySurface();
+            for(int k=0;k<3;++k) { s.position[k]=float(current[k]); s.geometricNormal[k]=float(n[k]); }
+            auto h=historyOf(s);
+            for(int k=0;k<3;++k) h.position[k]=float(stored[k]);
+            accepted+=shadowHistoryMatches(p,s,h); ++total;
+        }
+    }
+    return double(accepted)/total;
+}
+// The 16-sample mean over a horizontal shadow edge (dark above it) on a plane dot(n, x) = -height, read back frame
+// after frame through shadowHistoryRead while the camera pans `pan` rows per frame: how many rows the accumulated
+// edge sits from the true one.
+double accumulatedEdgeDisplacement(glm::dvec3 n,double height,u32 edgeRow,double pan,bool jitter) {
+    constexpr u32 rows=128, frames=64, measured=16; // the edge starts at row 20 and pans up to 82 rows
+    const u32 first=edgeRow-20;
+    auto p=historyParams();
+    p.historyMaxSamples=16; p.width=1; p.height=rows;
+    std::array<GPUShadowHistory,rows> previous{}, next{};
+    double error=0;
+    for(u32 frame=0;frame<frames;++frame) {
+        const glm::dvec2 offset=jitter?jitterOffset(frame):glm::dvec2(0);
+        const glm::dmat4 now=rasterProjection(offset+glm::dvec2(0,pan*frame));
+        // The host: previous pan, current jitter.
+        const glm::dmat4 before=rasterProjection(offset+glm::dvec2(0,pan*frame-pan));
+        double dark=0;
+        for(u32 row=0;row<rows;++row) {
+            const glm::dvec3 current=planeHit(now,960.5,first+row+0.5,n,height);
+            auto s=historySurface();
+            for(int k=0;k<3;++k) { s.position[k]=float(current[k]); s.geometricNormal[k]=float(n[k]); }
+            auto h=historyOf(s);
+            const float lit=pixelOf(rasterProjection({}),current).y>edgeRow;
+            h.visibility=lit;
+            const double y=pixelOf(before,current).y-first;
+            GPUShadowHistory old{};
+            if(frame && shadowHistoryRead(p,s,previous.data(),0.5f,float(y),old)) shadowHistoryAccumulate(h,old,p.historyMaxSamples);
+            next[row]=h;
+            dark+=1-h.visibility;
+        }
+        previous=next;
+        if(frame>=frames-measured) error+=dark-(edgeRow+pan*frame-first);
+    }
+    return error/measured;
+}
+// A floor 1.7 m under the camera and a wall facing it, both seen at `distance` metres.
+std::array<double,2> floorAndWallAcceptance(double distance,double behind) {
+    const double floorRow=540+1.7/distance/std::tan(glm::radians(30.0))*540;
+    return {staticPlaneAcceptance({0,1,0},1.7,floorRow,behind), staticPlaneAcceptance({0,0,1},distance,540,behind)};
+}
+}
+TEST_CASE("rf.21.static_plane_accepts_at_any_distance") {
+    for(const double distance : {6.0,9.0,12.0,20.0,30.0,45.0,60.0}) {
+        CAPTURE(distance);
+        const auto [floor,wall]=floorAndWallAcceptance(distance,0);
+        CHECK(floor==1.0);
+        CHECK(wall==1.0);
+    }
+}
+TEST_CASE("rf.21.parallel_surface_is_rejected") {
+    for(const double distance : {6.0,9.0,12.0,20.0,30.0,45.0,60.0}) {
+        CAPTURE(distance);
+        const auto [floor,wall]=floorAndWallAcceptance(distance,0.03);
+        CHECK(floor==0.0);
+        CHECK(wall==0.0);
+    }
+}
+TEST_CASE("rf.21.accumulated_edge_stays_in_place") {
+    const u32 floorRow20=620; // the floor 1.7 m under the camera, 20 m away
+    for(const bool jitter : {false,true}) for(const double pan : {0.0,0.45,0.6,1.3}) {
+        CAPTURE(jitter);
+        CAPTURE(pan);
+        CHECK(std::abs(accumulatedEdgeDisplacement({0,1,0},1.7,floorRow20,pan,jitter))<0.5);
+        CHECK(std::abs(accumulatedEdgeDisplacement({0,0,1},30.0,540,pan,jitter))<0.5);
+    }
+}
+TEST_CASE("rf.21.history_read_blends_the_matching_taps") {
+    auto p=historyParams();
+    p.width=2; p.height=1;
+    const auto s=historySurface();
+    std::array<GPUShadowHistory,2> previous{historyOf(s),historyOf(s)};
+    previous[0].visibility=0.25f; previous[0].transmittance[1]=0.5f; previous[0].samples=4;
+    previous[1].visibility=0.75f; previous[1].transmittance[1]=1.0f; previous[1].samples=8;
+    GPUShadowHistory mean{};
+    REQUIRE(shadowHistoryRead(p,s,previous.data(),1.0f,0.5f,mean));
+    CHECK(mean.visibility==0.5f);
+    CHECK(mean.transmittance[1]==0.75f);
+    CHECK(mean.samples==6);
+    ++previous[1].generation;
+    REQUIRE(shadowHistoryRead(p,s,previous.data(),1.0f,0.5f,mean));
+    CHECK(mean.visibility==0.25f);
+    CHECK(mean.samples==2); // the rejected half of the bilinear weight lowers the count
+    ++previous[0].generation;
+    CHECK_FALSE(shadowHistoryRead(p,s,previous.data(),1.0f,0.5f,mean));
+}
+TEST_CASE("sun history: the mean of its observations up to the limit, exponential from then on") {
+    GPUShadowHistory h{};
+    h.visibility=h.secondMoment=h.transmittance[2]=1; h.samples=1;
+    // One lit observation, then only dark ones.
+    for(const auto& [samples,mean] : {std::pair{2u,1/2.0f},{3u,1/3.0f},{4u,1/4.0f},{4u,3/16.0f},{4u,9/64.0f}}) {
+        const auto previous=h;
+        h={};
+        shadowHistoryAccumulate(h,previous,4);
+        CHECK(h.samples==samples);
+        for(const float value : {h.visibility,h.secondMoment,h.transmittance[2]}) CHECK(value==doctest::Approx(mean));
+    }
+}
+// A still foreground covers the first 60 pixels of a line whose background, a shadow pattern of 40 px stripes, moves
+// away from it at half a pixel per frame: the background next to the silhouette was hidden one frame earlier and must
+// not inherit its few neighbours as converged.
+TEST_CASE("rf.21.newly_revealed_pixels_restart_the_history") {
+    constexpr u32 width=400, edge=60, band=24, frames=300, settled=120;
+    constexpr float motion=0.5f;
+    auto p=historyParams();
+    p.width=width; p.height=1; p.historyMaxSamples=16;
+    std::array<GPUShadowHistory,width> previous{}, next{};
+    double error=0;
+    for(u32 frame=0;frame<frames;++frame) {
+        for(u32 x=0;x<width;++x) {
+            const bool foreground=x<edge;
+            const float u=x+0.5f-motion*float(frame);
+            auto s=historySurface();
+            s.slot=foreground?1:2; s.position[0]=u*0.01f;
+            const float lit=foreground || (int(std::floor(u/40))&1);
+            auto h=historyOf(s);
+            h.visibility=lit;
+            GPUShadowHistory old{};
+            if(frame && shadowHistoryRead(p,s,previous.data(),x+0.5f-(foreground?0:motion),0.5f,old))
+                shadowHistoryAccumulate(h,old,p.historyMaxSamples);
+            next[x]=h;
+            if(frame>=settled && x>=edge && x<edge+band) error+=std::abs(h.visibility-lit);
+        }
+        previous=next;
+    }
+    // A pattern that only moves leaves about 0.034 per pixel; the neighbours of the silhouette at full confidence,
+    // 0.08.
+    CHECK(error/(band*(frames-settled))<0.05);
+}
+TEST_CASE("rf.21.filter_weight_ignores_lateral_distance") {
+    const auto p=historyParams();
+    const auto s=historySurface();
+    auto q=s; q.position[0]+=1.0f;
+    // On the plane only the variance of the centre sets the weight, from 1/8 to 1/2.
+    CHECK(shadowFilterWeight(p,s,q,0.0f)==0.125f);
+    CHECK(shadowFilterWeight(p,s,q,1.0f/32)==0.3125f);
+    CHECK(shadowFilterWeight(p,s,q,1.0f)==0.5f);
+    q.position[1]+=0.1f;
+    CHECK(shadowFilterWeight(p,s,q,1.0f)==doctest::Approx(0.5*std::exp(-1.25)));
+}
+TEST_CASE("rf.63.scalar_is_prefix_of_rgb") {
+    CHECK(sizeof(GPUShadowHistoryScalar) == 48); CHECK(sizeof(GPUShadowHistory) == 64);
     CHECK(offsetof(GPUShadowHistoryScalar, position) == offsetof(GPUShadowHistory, position));
     CHECK(offsetof(GPUShadowHistoryScalar, visibility) == offsetof(GPUShadowHistory, visibility));
     CHECK(offsetof(GPUShadowHistoryScalar, geometricNormal) == offsetof(GPUShadowHistory, geometricNormal));
     CHECK(offsetof(GPUShadowHistoryScalar, secondMoment) == offsetof(GPUShadowHistory, secondMoment));
     CHECK(offsetof(GPUShadowHistoryScalar, slot) == offsetof(GPUShadowHistory, slot));
-    CHECK(offsetof(GPUShadowHistoryScalar, valid) == offsetof(GPUShadowHistory, valid));
+    CHECK(offsetof(GPUShadowHistoryScalar, generation) == offsetof(GPUShadowHistory, generation));
+    CHECK(offsetof(GPUShadowHistoryScalar, samples) == offsetof(GPUShadowHistory, samples));
     const GPUShadowParams p = historyParams();
     const GPUShadowSurface s = historySurface();
-    GPUShadowHistory rgb = historyOf(p, s);
+    GPUShadowHistory rgb = historyOf(s);
     GPUShadowHistoryScalar scalar{};
     std::memcpy(&scalar, &rgb, sizeof(scalar));
     CHECK(shadowHistoryMatches(p, s, rgb));
@@ -67,7 +314,7 @@ TEST_CASE("F15 ticket 24: the scalar shadow history is the 64-byte prefix of the
 
 TEST_CASE("F10 shadow settings are opt-in and reject nonfinite or unbounded work") {
     ShadowSettings s;
-    CHECK(s.mode==ShadowTechnique::Off); CHECK_FALSE(s.contact); CHECK_FALSE(s.staticCache);
+    CHECK(s.mode==ShadowTechnique::Off); CHECK_FALSE(s.contact);
     CHECK_NOTHROW(validateShadowSettings(s));
     SUBCASE("bad bias") { s.depthBiasWorld=-1; }
     SUBCASE("infinite bias") { s.normalBiasWorld=std::numeric_limits<float>::infinity(); }
@@ -189,19 +436,38 @@ TEST_CASE("F10 solar disk samples have unit length and uniform solid-angle distr
     CHECK(std::abs(x/4096)<1e-4); CHECK(std::abs(y/4096)<1e-4);
     CHECK_THROWS(shadowSolarDirection({0,0,0},radius,0.5f,0.5f));
 }
-TEST_CASE("F10 shadow history is isolated by view light incarnation revision and geometry") {
-    auto p=historyParams(); auto s=historySurface(); auto h=historyOf(p,s);
+TEST_CASE("rf.45.sun_key_ignores_radiance") {
+    GPULight sun{}; sun.type=LIGHT_DIRECTIONAL; sun.direction[1]=-1; sun.intensity=3;
+    const auto key=shadowSunKey(std::array{sun});
+    GPULight other=sun; other.color[0]=0.5f; other.intensity=7; other.position[0]=4;
+    CHECK(shadowSunKey(std::array{other})==key);
+    GPULight lamp{}; lamp.type=LIGHT_POINT;
+    CHECK(shadowSunKey(std::array{lamp,sun})==key);
+}
+TEST_CASE("rf.45.sun_key_sees_direction") {
+    GPULight sun{}; sun.type=LIGHT_DIRECTIONAL; sun.direction[1]=-1;
+    const auto key=shadowSunKey(std::array{sun});
+    GPULight rotated=sun; rotated.direction[0]=0.1f;
+    CHECK(shadowSunKey(std::array{rotated})!=key);
+    GPULight lamp{}; lamp.type=LIGHT_POINT;
+    CHECK(shadowSunKey(std::array{lamp})!=key);
+}
+TEST_CASE("F10 shadow history is isolated by incarnation and geometry") {
+    auto p=historyParams(); auto s=historySurface(); auto h=historyOf(s);
     REQUIRE(shadowHistoryMatches(p,s,h));
-    SUBCASE("other view") { ++h.viewID; }
-    SUBCASE("other light") { ++h.lightID; }
-    SUBCASE("light update") { ++h.lightRevision; }
-    SUBCASE("caster or alpha-material update") { ++h.sceneRevision; }
     SUBCASE("slot reused") { ++h.generation; }
-    SUBCASE("moved receiver without prior pose") { h.position[0]+=0.03f; }
+    SUBCASE("moved receiver without prior pose") { h.position[1]+=0.03f; }
     SUBCASE("normal discontinuity") { h.geometricNormal[1]=-1; }
     SUBCASE("camera cut reset") { p.flags&=~SHADOW_FLAG_HISTORY_VALID; }
     SUBCASE("invalid sky") { s.valid=0; }
+    SUBCASE("record of a pixel without a surface") { h.samples=0; }
     CHECK_FALSE(shadowHistoryMatches(p,s,h));
+}
+TEST_CASE("rf.63.epoch_implies_tags") {
+    const HistoryTally keyed=walkHistories(false), withheld=walkHistories(true);
+    REQUIRE(keyed.sunReads>0); REQUIRE(keyed.reservoirReads>0);
+    CHECK(keyed.sun==0); CHECK(keyed.reservoirs==0);
+    CHECK(withheld.sun>0); CHECK(withheld.reservoirs>0);
 }
 TEST_CASE("F10 Bernoulli temporal mean preserves penumbra expectation at the history cap") {
     // Enumerate every 3x3 raw outcome exactly, without RNG or a rendered
@@ -214,69 +480,23 @@ TEST_CASE("F10 Bernoulli temporal mean preserves penumbra expectation at the his
             for (u32 k=0; k<9; ++k)
                 probability *= bits&(1u<<k) ? visibility : 1-visibility;
             const float observation=float(bits&1u);
-            mean += probability*shadowTemporalMean(visibility,observation,16);
+            mean += probability*temporalMean(visibility,observation,16);
             const float old=bits==0 ? 0.0f : bits==511 ? 1.0f : visibility;
-            clipped += probability*shadowTemporalMean(old,observation,16);
+            clipped += probability*temporalMean(old,observation,16);
             mass += probability;
         }
         CHECK(mass==doctest::Approx(1).epsilon(1e-6));
         CHECK(mean==doctest::Approx(visibility).epsilon(1e-6));
         if (visibility!=0.5f) CHECK(std::abs(clipped-visibility)>0.03);
     }
-    CHECK(shadowTemporalMean(0.3f,1.0f,1)==doctest::Approx(1));
-    CHECK(shadowTemporalMean(0.1f,0.0f,16)==doctest::Approx(0.09375f));
-}
-TEST_CASE("F10 cache never reuses stale light caster material or projection revision") {
-    ShadowStaticCache cache(1); const ShadowCacheKey key{0,1,0,0};
-    ShadowCacheRevision revision{1,2,3,4};
-    cache.beginFrame(1,0,1);
-    auto decision=cache.request(key,revision); REQUIRE(decision.action==ShadowCacheAction::Update);
-    cache.publish(decision.entry,revision,1); cache.read(decision.entry,1);
-    cache.beginFrame(2,1,0);
-    CHECK(cache.request(key,revision).action==ShadowCacheAction::Cached);
-    SUBCASE("light") { ++revision.light; }
-    SUBCASE("caster") { ++revision.caster; }
-    SUBCASE("material alpha") { ++revision.material; }
-    SUBCASE("projection moved") { ++revision.projection; }
-    CHECK(cache.request(key,revision).action==ShadowCacheAction::DynamicFallback);
-}
-TEST_CASE("F10 cache update budget and in-flight ownership are bounded") {
-    ShadowStaticCache cache(1); ShadowCacheRevision r{1,1,1,1};
-    cache.beginFrame(1,0,1);
-    const auto a=cache.request({0,1,0,0},r);
-    REQUIRE(a.action==ShadowCacheAction::Update);
-    CHECK(cache.request({0,1,0,1},r).action==ShadowCacheAction::DynamicFallback);
-    cache.publish(a.entry,r,3); cache.read(a.entry,5);
-    cache.beginFrame(2,4,1);
-    CHECK(cache.request({0,1,0,1},r).action==ShadowCacheAction::DynamicFallback);
-    auto changed=r; ++changed.caster;
-    const auto update=cache.request({0,1,0,0},changed);
-    REQUIRE(update.action==ShadowCacheAction::Update);
-    CHECK(update.requiredCompletion==5);
-    CHECK_THROWS(cache.publish(update.entry,r,6)); // stale publication
-    CHECK_THROWS(cache.publish(update.entry,changed,4)); // overwrites an active reader
-    cache.publish(update.entry,changed,6);
-    CHECK_THROWS(cache.clear());
-    cache.beginFrame(3,6,1);
-    CHECK_NOTHROW(cache.clear());
-    const auto fresh=cache.request({0,1,0,1},r);
-    CHECK(fresh.action==ShadowCacheAction::Update);
-}
-TEST_CASE("F10 tile dirty mask preserves unchanged regions and unions moved-caster regions") {
-    GPUShadowCascade c{}; c.radius=1; c.texelWorld=0.01f;
-    c.viewProjection[0]=1; c.viewProjection[5]=1; c.viewProjection[10]=1; c.viewProjection[15]=1;
-    const auto old=shadowDirtyTiles(c,{{-0.8f,0.4f,0},{-0.7f,0.5f,1}});
-    const auto moved=shadowDirtyTiles(c,{{0.7f,-0.5f,0},{0.8f,-0.4f,1}});
-    CHECK(old!=0); CHECK(moved!=0); CHECK((old&moved)==0);
-    CHECK((old|moved)!=~u64(0));
-    CHECK(shadowDirtyTiles(c,{{10,10,0},{11,11,1}})==0);
-    CHECK(shadowDirtyTiles(c,{{1,1,1},{0,0,0}})==~u64(0));
+    CHECK(temporalMean(0.3f,1.0f,1)==doctest::Approx(1));
+    CHECK(temporalMean(0.1f,0.0f,16)==doctest::Approx(0.09375f));
 }
 TEST_CASE("F10 indexed and meshlet receivers decode the same world triangle and analytic pixel") {
     GpuScene scene;
-    scene.uploadMesh({{-1,-1,-2},{1,-1,-2},{0,1,-2}},{},{},{},{0,1,2});
-    const auto handle=scene.uploadMesh({{-2,-1,-3},{2,-1,-4},{2,1,-4},{-2,1,-3}},
-                                        {},{},{},{0,1,2,0,2,3});
+    scene.uploadMesh({.positions={{-1,-1,-2},{1,-1,-2},{0,1,-2}},.indices={0,1,2}});
+    const auto handle=scene.uploadMesh({.positions={{-2,-1,-3},{2,-1,-4},{2,1,-4},{-2,1,-3}},
+                                        .indices={0,1,2,0,2,3}});
     const auto& mesh=scene.meshInfos()[handle];
     REQUIRE(mesh.indexOffset>0);REQUIRE(mesh.vertexOffset>0);
     const glm::mat4 vp=glm::inverse(cameraAt().inverseViewProjection);
@@ -680,11 +900,6 @@ TEST_CASE("F16.46 CSM tap rule: the scene-level rule flags select the carry, key
         CHECK(shadowTapRuleKey(base) != shadowTapRuleKey(base | flag));
     for (const u32 flag : {SHADOW_FLAG_HISTORY_VALID, SHADOW_FLAG_CONTACT, SHADOW_FLAG_TRANSMITTANCE_IGNORED, SHADOW_FLAG_RECEIVER_OWN_IGNORED})
         CHECK(shadowTapRuleKey(base) == shadowTapRuleKey(base | flag));
-    // The history that a key change feeds: a different scene revision is rejected by the matcher (the host bumps it with the key).
-    auto p = historyParams(); const auto s = historySurface(); auto h = historyOf(p, s);
-    REQUIRE(shadowHistoryMatches(p, s, h));
-    ++p.sceneRevision;
-    CHECK_FALSE(shadowHistoryMatches(p, s, h));
     // The wiring, pinned in the sources: the kernel takes the carry from the shared rule; the host keys its signal on the rule and forms the signal after
     // the caster scan that sets hasFeatureCasters / hasTransmissive for the frame and before the history is asked (a key formed before the scan sees the
     // previous frame's rule, and the flip frame blends the two).
@@ -698,6 +913,12 @@ TEST_CASE("F16.46 CSM tap rule: the scene-level rule flags select the carry, key
     CHECK(kernel.find("const bool planar=shadowPlaneCarryActive(p.flags);") != std::string::npos);
     CHECK(host.find("struct Signal {u64 scene,casters,materials,light,geometry;u32 tapRule;") != std::string::npos);
     CHECK(host.find("shadowTapRuleKey(tapRuleFlags)") != std::string::npos);
+    // A turned sun or any other change of the signal advances the epoch, the epoch keys the history, and a reset history is not read.
+    CHECK(host.find("sunKey!=previousSunKey){++lightRevision;previousSunKey=sunKey;}") != std::string::npos);
+    CHECK(host.find("const Signal signal{f.scene,casterRevision,materialRevision,lightRevision,") != std::string::npos);
+    CHECK(host.find("if(!(signal==lastSignal)){++signalEpoch;lastSignal=signal;}const u64 signalRevision=signalEpoch;") != std::string::npos);
+    CHECK(host.find("f.backingHeight},signalRevision,f.cut,f.reset);") != std::string::npos);
+    CHECK(host.find("(!decision.reset?SHADOW_FLAG_HISTORY_VALID:0u)") != std::string::npos);
     const std::string scanCall = "        fullCasterBounds(store,f);\n";
     const auto ordered = [&](const std::string& source) {
         const size_t scan = source.find(scanCall), key = source.find("const Signal signal{"), begin = source.find("history.begin(f.view");
@@ -708,4 +929,16 @@ TEST_CASE("F16.46 CSM tap rule: the scene-level rule flags select the carry, key
     late.erase(late.find(scanCall), scanCall.size());
     late.insert(late.find("history.begin(f.view"), scanCall);
     CHECK_FALSE(ordered(late));
+}
+
+TEST_CASE("rf.95a.pass_plan_per_mode") {
+    const SolarPassPlan off = solarPassPlan(ShadowTechnique::Off);
+    CHECK_FALSE(off.cascades);
+    CHECK_FALSE(off.visibility);
+    const SolarPassPlan cascaded = solarPassPlan(ShadowTechnique::Cascaded);
+    CHECK(cascaded.cascades);
+    CHECK(cascaded.visibility);
+    const SolarPassPlan rayTraced = solarPassPlan(ShadowTechnique::RayTraced);
+    CHECK_FALSE(rayTraced.cascades);
+    CHECK(rayTraced.visibility);
 }

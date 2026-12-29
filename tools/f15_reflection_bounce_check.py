@@ -16,7 +16,7 @@ Gates (fixed here BEFORE any engine comparison, decision 11; never loosened):
   background  mean of the class-0 pixels within BACKGROUND_TOLERANCE of the declared environment 0.5
 Negative control `--reflection-bounces 0` (the F13 single bounce): classes >= 2 must EXCEED the gate (they are dark), class 1 still passes.
 
-Run under the GPU lock (this script does not take it): python3 gpulock.py python3 tools/f15_reflection_bounce_check.py --binary build/release/phosphor
+Run: python3 tools/f15_reflection_bounce_check.py --binary build/release/phosphor
 Exit codes: 0 gates hold (and the control fails as it must), 1 a gate failed, 3 the control did not fail, 5 fixture/model problem, 6 capture failed.
 """
 from __future__ import annotations
@@ -33,6 +33,8 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+import gpu_lock  # noqa: E402
+import pfm  # noqa: E402
 import f15_corpus as corpus  # noqa: E402  (the declared capture command)
 import f15_reflection_bounce_model as model  # noqa: E402
 
@@ -112,7 +114,7 @@ class CaptureFailed(Exception):
 
 
 def capture(binary, scene, folder, bounces):
-    """One capture (the caller holds the GPU lock); returns (pfm path, log text)."""
+    """One capture; returns (pfm path, log text)."""
     folder.mkdir(parents=True, exist_ok=True)
     corpus.MODELS["fixture"] = {"tier": "A", "view": (0, 0), "shows": "reflection bounce fixture", "resolution": f"{WIDTH}x{HEIGHT}"}
     corpus.gltf_path = lambda corpus_dir, name: scene
@@ -122,31 +124,18 @@ def capture(binary, scene, folder, bounces):
     command += ["--capture-linear", str(folder / "engine.pfm"), "--capture-linear-frame", str(WARMUP + FRAMES - 1), "--capture-linear-signal", "hdr",
                 "--reflection-bounces", str(bounces), "--debug-lighting", "1"]
     env = {k: v for k, v in os.environ.items() if k not in corpus.VALIDATION_ENV}
-    with (folder / "engine.log").open("w") as log:
+    with gpu_lock.hold(), (folder / "engine.log").open("w") as log:
         code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, env=env).returncode
     if code != 0 or not (folder / "engine.pfm").is_file():
         raise CaptureFailed(f"capture failed with exit {code}: {folder / 'engine.log'}")
     return folder / "engine.pfm", (folder / "engine.log").read_text()
 
 
-def read_pfm_luminance(path):
-    """(width, height, rows of linear luminance, top row first) of an RGB float32 PFM."""
-    data = pathlib.Path(path).read_bytes()
-    position, fields = 0, []
-    while len(fields) < 3:
-        end = data.index(b"\n", position)
-        fields.append(data[position:end].decode())
-        position = end + 1
-    if fields[0] != "PF":
-        raise ValueError(f"{path}: expected an RGB PFM")
-    width, height = map(int, fields[1].split())
-    little = float(fields[2]) < 0
-    values = struct.unpack(("<" if little else ">") + f"{3 * width * height}f", data[position:position + 12 * width * height])
-    rows = []
-    for y in range(height):
-        base = 3 * width * y
-        rows.append([LUMA[0] * values[base + 3 * x] + LUMA[1] * values[base + 3 * x + 1] + LUMA[2] * values[base + 3 * x + 2] for x in range(width)])
-    rows.reverse()  # PFM stores the bottom row first
+def read_luminance(path):
+    """(width, height, rows of linear luminance, top row first) of a capture."""
+    width, height, values = pfm.read(path)
+    rows = [[LUMA[0] * values[i] + LUMA[1] * values[i + 1] + LUMA[2] * values[i + 2] for i in range(3 * width * y, 3 * width * (y + 1), 3)]
+            for y in range(height)]
     return width, height, rows
 
 
@@ -211,13 +200,13 @@ def run_scene(name, args):
     if args.floor_binary and name in model.SCENE_F0:
         runs["floor_control"] = (args.floor_binary, args.bounces)  # a build that still has the F0 >= 0.5 floor: the dielectric scene must FAIL there
     for label, (binary, bounces) in runs.items():
-        pfm, log = capture(binary.resolve(), scene, folder / label, bounces)
+        image, log = capture(binary.resolve(), scene, folder / label, bounces)
         rig = corpus.RIG_LINE.search(log)
         if not rig:
             raise CaptureFailed(f"no CORPUS_RIG line in {folder / label / 'engine.log'}")
         if abs(float(rig.group(4)) - distance) > 1e-3 * distance:
             raise ValueError(f"engine camera distance {rig.group(4)} differs from the model's {distance:.5f}")
-        width, height, rows = read_pfm_luminance(pfm)
+        width, height, rows = read_luminance(image)
         if (width, height) != (WIDTH, HEIGHT):
             raise ValueError(f"capture is {width}x{height}")
         result = evaluate(rad, cls, stable, rows, expected)

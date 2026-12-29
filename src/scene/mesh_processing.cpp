@@ -53,12 +53,11 @@ void setTSpaceBasic(const SMikkTSpaceContext* ctx, const float tangent[], const 
 
 } // namespace
 
-void completeGeometry(GeometryStreams& g, bool hasNormals, bool hasTangents, bool hasUVs) {
+void completeGeometry(MeshData& g) {
+    const bool hasNormals = !g.normals.empty(), hasTangents = !g.tangents.empty(), hasUVs = !g.uvs.empty(), hasColors = !g.colors.empty();
     if (hasNormals && hasTangents) return;
-    const size_t corners = g.indices.size() - g.indices.size() % 3;
-    if (corners == 0) return;
+    const size_t corners = g.indices.size();
 
-    const bool hasColors = g.colors.size() == g.positions.size() && !g.colors.empty();
     // Expand per triangle corner.
     std::vector<Vertex> expanded(corners);
     for (size_t c = 0; c < corners; ++c) {
@@ -139,8 +138,7 @@ bool tangentFrameUsable(const glm::vec3& n, const glm::vec4& t) {
     return glm::dot(projected, projected) > 1e-8f;
 }
 
-u32 repairTangentFrames(GeometryStreams& g) {
-    if (g.tangents.size() != g.normals.size()) return 0;
+u32 repairTangentFrames(MeshData& g) {
     u32 repaired = 0;
     for (size_t i = 0; i < g.tangents.size(); ++i) {
         if (tangentFrameUsable(g.normals[i], g.tangents[i])) continue;

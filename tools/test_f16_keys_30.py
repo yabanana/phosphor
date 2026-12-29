@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""F16 ticket 30, runner side (brief 30b): tests of tools/f16_keys/30.py, the module that lands decision 12's PAR-2 key `par2-ballistic`
-(ticket 30's ballistic doctest through the ctest f16_par2_ballistic of tests/f16/30b.cmake) and retires 04's placeholder
-`pending:PAR-2:30`, and of the `ctest` backend of tools/f16_check.py (`run_ctest`, `ctest_outcome`, the ctest-name rule of
+"""F16 ticket 30, runner side (brief 30b): tests of tools/f16_keys/30.py, the module of decision 12's PAR-2 key `par2-ballistic`
+(ticket 30's ballistic doctest through the ctest f16_par2_ballistic of tests/f16/30b.cmake), and of the `ctest` backend of tools/f16_check.py (`run_ctest`, `ctest_outcome`, the ctest-name rule of
 `validate_key`).  No GPU process: the registry, fake backends that write CTest junit files, and real `ctest` runs on a temporary CMake
 project without a compiler (`project(... NONE)`).
 
@@ -31,11 +30,10 @@ import f16_check  # noqa: E402
 
 KEYS_DIR = REPO / "tools" / "f16_keys"
 KEY = "par2-ballistic"
-PLACEHOLDER = "pending:PAR-2:30"
 CTEST = "f16_par2_ballistic"
 CONTROL = "gravity-flipped"
 CONTROL_ENV = "PHOSPHOR_F16_CONTROL"
-SPEC = {"gate": "PAR-2", "kind": "ctest", "owner": "30", "threshold": "par2", "controls": ["gravity-flipped"], "scene": None,
+SPEC = {"gate": "PAR-2", "kind": "ctest", "threshold": "par2", "controls": ["gravity-flipped"], "scene": None,
         "gated": True, "ctest": "f16_par2_ballistic"}
 # The key-line pattern of 04's runner doctest (tests/test_transparency_validation.cpp:752), which skips kind "ctest" (:789).
 DOCTEST_LINE = re.compile(r'^\s*"([^"]+)": \{.*"kind": "([a-z0-9-]+)".*"scene": (None|"([^"]*)")')
@@ -63,10 +61,6 @@ def junit_text(cases):
                    for name, status, child in cases)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="(empty)"\n\ttests="' + str(len(cases)) + '"\n\tfailures="0"\n'
             '\tdisabled="0"\n\tskipped="0"\n\thostname=""\n\ttime="0"\n\ttimestamp="2026-12-02T00:00:00"\n\t>\n' + body + "</testsuite>\n")
-
-
-def active_gates(registry):
-    return {gate for gate, row in f16_check.gate_table(registry).items() if row["active"]}
 
 
 def registered(text):
@@ -121,37 +115,11 @@ class Registry(Env):
         super().setUp()
         self.registry = f16_check.load_registry()
 
-    def test_a_the_key_is_landed_by_30_and_retires_04s_placeholder(self):
+    def test_a_the_key_of_par_2(self):
         spec = self.registry.keys[KEY]
         self.assertEqual(spec, dict(SPEC, module="30"))
-        self.assertEqual(f16_check.key_state(self.registry, KEY), "active")
-        self.assertEqual(f16_check.key_state(self.registry, PLACEHOLDER), "retired")
-        self.assertEqual(f16_check.gate_table(self.registry)["PAR-2"], {"keys": [KEY], "active": True})
+        self.assertEqual(f16_check.gate_table(self.registry)["PAR-2"], {"keys": [KEY]})
         self.assertEqual(f16_check._numbers(spec), [])
-
-    def test_a_the_control_and_the_threshold_are_04s(self):
-        placeholder = self.registry.keys[PLACEHOLDER]
-        self.assertEqual((placeholder["owner"], placeholder["threshold"], placeholder["controls"]), ("30", "par2", ["gravity-flipped"]))
-        self.assertEqual(self.registry.keys[KEY]["controls"], placeholder["controls"])
-        self.assertEqual(f16_check.THRESHOLDS["gates"]["par2"], {"bound": "analytic O(dt) bound of ticket 30 (asserted by its doctest)"})
-
-    def test_b_without_the_module_par2_stays_pending_and_with_it_only_par2_turns_active(self):
-        without = f16_check.load_registry(self.keys_folder(include_30=False))
-        self.assertEqual(f16_check.gate_table(without)["PAR-2"], {"keys": [PLACEHOLDER], "active": False})
-        with self.assertRaises(f16_check.RegistryError):
-            f16_check.select(without, [KEY])
-        with_module = f16_check.load_registry(self.keys_folder(include_30=True))
-        self.assertEqual(active_gates(with_module) - active_gates(without), {"PAR-2"})
-        self.assertEqual(active_gates(without) - active_gates(with_module), set())
-
-    def test_c_a_module_of_another_name_may_not_activate_the_key(self):
-        folder = self.fresh("keys-owner")
-        folder.mkdir()
-        shutil.copy(KEYS_DIR / "04.py", folder / "04.py")
-        (folder / "30b.py").write_text((KEYS_DIR / "30.py").read_text())
-        with self.assertRaises(f16_check.RegistryError) as caught:
-            f16_check.load_registry(folder)
-        self.assertIn("owned by ticket 30", str(caught.exception))
 
     def test_d_one_registry_line_that_the_bench_doctest_skips(self):
         text = (KEYS_DIR / "30.py").read_text()
@@ -170,16 +138,15 @@ class Registry(Env):
         with self.assertRaises(f16_check.RegistryError):
             f16_check.validate_key(KEY, without, "30", thresholds)
         # control: the rule applies to ctest keys only
-        f16_check.validate_key("other", dict(without, kind="script", script="tools/f16_absence.sh", rig="structural"), "30", thresholds)
+        f16_check.validate_key("other", dict(without, kind="script", script="tools/f16_absence.py", rig="structural"), "30", thresholds)
 
-    def test_f_plan_mode_lists_the_key_active_without_a_capture(self):
+    def test_f_plan_mode_lists_the_key_without_a_capture(self):
         out = self.fresh()
         self.assertEqual(self.main("--out", str(out), "--binary", "/b/phosphor", "--only", KEY), 0, self.stderr)
-        self.assertIn("# par2-ballistic: active (ticket 30, gate PAR-2)", self.stdout.splitlines())
+        self.assertIn("# par2-ballistic: gate PAR-2", self.stdout.splitlines())
         plan = json.loads((out / "plan.json").read_text())
-        self.assertEqual(plan["plan"][KEY]["state"], "active")
         self.assertNotIn("capture", plan["plan"][KEY])
-        self.assertEqual(plan["gates"]["PAR-2"], {"keys": [KEY], "active": True})
+        self.assertEqual(plan["gates"]["PAR-2"], {"keys": [KEY]})
 
 
 class Registration(unittest.TestCase):
@@ -232,7 +199,7 @@ class Backend(Env):
         self.commands = []
 
     def fake(self, gate, control):
-        def backend(command, log, timeout):
+        def backend(command, log, timeout, env=None):
             self.commands.append(list(command))
             cases, code = gate if command[1] == "-u" else control
             if cases is not None:
@@ -243,7 +210,7 @@ class Backend(Env):
 
     def run_key(self, gate, control):
         self.out = self.fresh()
-        return self.main("--binary", str(self.binary), "--run", "--expect", "green", "--only", KEY, "--out", str(self.out),
+        return self.main("--binary", str(self.binary), "--run", "--only", KEY, "--out", str(self.out),
                          backend=self.fake(gate, control))
 
     def test_a_gate_met_and_control_failed_make_the_key_green_with_its_control_recorded(self):
@@ -255,7 +222,7 @@ class Backend(Env):
                                           str(folder / "control-gravity-flipped" / "ctest.xml")]])
         self.assertEqual(json.loads((folder / "script-result.json").read_text()), {"exit": 0, "controls": {"gravity-flipped": 1}})
         entry = next(e for e in json.loads((self.out / "results.json").read_text())["entries"] if e["key"] == KEY)
-        self.assertEqual((entry["gate"], entry["state"], entry["result"]["pass"]), ("PAR-2", "active", True))
+        self.assertEqual((entry["gate"], entry["result"]["pass"]), ("PAR-2", True))
         self.assertEqual(entry["controls"], {"gravity-flipped": {"fails_gate": True, "exit": 1}})
 
     def test_b_a_control_that_passes_exits_3(self):
@@ -303,7 +270,7 @@ class RealCtest(Env):
         self.probe.write_text(probe)
         self.out = self.fresh()
         with mock.patch.dict(os.environ, {CONTROL_ENV: CONTROL}):  # the parent holds the control: the gate run must remove it
-            return self.main("--binary", str(self.binary), "--keys-dir", str(keys), "--run", "--expect", "green", "--only", KEY,
+            return self.main("--binary", str(self.binary), "--keys-dir", str(keys), "--run", "--only", KEY,
                              "--out", str(self.out))
 
     def test_a_the_gate_passes_and_the_control_fails_on_the_real_ctest(self):

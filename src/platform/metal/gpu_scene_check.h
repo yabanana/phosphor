@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/launch_options.h"
+#include "renderer/render_modes.h"
 #include "renderer/scene_check.h"
 
 #include <Metal/Metal.hpp>

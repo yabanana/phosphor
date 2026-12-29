@@ -252,6 +252,29 @@ TEST_CASE("material overrides apply to a loaded scene's GPU records") {
     CHECK_FALSE(applyMaterialOverridesToScene(std::string(OVERRIDES_HEAD) + R"({"name":"ghost"}]})", scene, resolve, error));
 }
 
+TEST_CASE("rf.14.unknown-layer-name") {
+    GpuScene scene;
+    const GPUMaterial g{};
+    scene.addMaterial(g, MaterialDescription{}, "base", MaterialSupportReport{});
+    scene.addMaterial(g, MaterialDescription{}, "rock", MaterialSupportReport{});
+    scene.addMaterial(g, MaterialDescription{}, "rock", MaterialSupportReport{});
+    const auto resolve = [](const std::string&, bool) { return 7u; };
+    std::string error;
+    const auto apply = [&](const char* layer) {
+        const std::string body = std::string(R"({"name":"base","base":{"roughness":0.25},"layers":{"mask":{"path":"m.png"},"layers":[{"material":")") +
+                                 layer + R"("}]}}]})";
+        return applyMaterialOverridesToScene(OVERRIDES_HEAD + body, scene, resolve, error);
+    };
+
+    CHECK_FALSE(apply("rokc"));
+    CHECK(error == "material 'base': layer 0 names unknown material 'rokc'");
+    CHECK_FALSE(scene.materialDescriptions()[0].layers.has_value());
+    CHECK(scene.materialDescriptions()[0].base.roughness == 1.0f);
+
+    REQUIRE_MESSAGE(apply("rock"), error);
+    CHECK(scene.materialDescriptions()[0].layers->layers[0].materialIndex == 1u); // the first "rock"
+}
+
 TEST_CASE("material overrides cannot change the uv state the glTF loader baked") {
     // "plain": one untransformed texture (nothing baked).  "baked": one texture with a transform, i.e. a uniform transform that the
     // loader baked into the mesh uvs.  "slots": two slots with different transforms (per-slot, evaluated on the GPU, uvs untouched).

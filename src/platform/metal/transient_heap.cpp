@@ -19,13 +19,13 @@ NS::String* str(const char* s) {
 TransientHeap::TransientHeap(MetalContext& context) : context_(context) {}
 
 TransientHeap::~TransientHeap() {
-    context_.memory().releaseHeap(heap_, MemoryCategory::Transient);
+    context_.memory().releaseHeap(heap_);
 }
 
 bool TransientHeap::reserve(u64 bytes) {
     if (heap_ && heap_->size() >= bytes) return true;
-    context_.memory().releaseHeap(heap_, MemoryCategory::Transient);
-    heap_ = context_.memory().newPlacementHeap(bytes, MemoryCategory::Transient, "Transient heap");
+    context_.memory().releaseHeap(heap_);
+    heap_ = context_.memory().newPlacementHeap(bytes, "Transient heap");
     return heap_ != nullptr;
 }
 
@@ -54,7 +54,7 @@ MTL::Texture* TransientHeap::createTexture(const MTL::TextureDescriptor* descrip
         return nullptr;
     }
     if (!fits(offset, sizeAndAlign(descriptor), label)) return nullptr;
-    MTL::Texture* texture = heap_->newTexture(descriptor, offset);
+    MTL::Texture* texture = context_.memory().newPlacedTexture(heap_, descriptor, offset);
     if (texture) texture->setLabel(str(label));
     return texture;
 }
@@ -64,12 +64,6 @@ MTL::Buffer* TransientHeap::createBuffer(u64 length, u64 offset, const char* lab
     MTL::Buffer* buffer = heap_->newBuffer(length, kTransientOptions, offset);
     if (buffer) buffer->setLabel(str(label));
     return buffer;
-}
-
-void TransientHeap::release(MTL::Resource* resource, bool evict) {
-    // Resident through the heap: nothing to evict individually, unless the
-    // caller registered the resource itself.
-    context_.deferRelease(resource, evict);
 }
 
 } // namespace phosphor

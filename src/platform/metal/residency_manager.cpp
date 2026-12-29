@@ -26,35 +26,33 @@ ResidencyManager::ResidencyManager(MTL::Device* device, MTL4::CommandQueue* queu
             throw std::runtime_error("Failed to create residency set");
         }
         queue_->addResidencySet(sets_[c]);
-        if (asyncQueue_) asyncQueue_->addResidencySet(sets_[c]);
+        asyncQueue_->addResidencySet(sets_[c]);
     }
 }
 
 ResidencyManager::~ResidencyManager() {
     for (MTL::ResidencySet* set : sets_) {
         queue_->removeResidencySet(set);
-        if (asyncQueue_) asyncQueue_->removeResidencySet(set);
+        asyncQueue_->removeResidencySet(set);
         set->release();
     }
 }
 
 void ResidencyManager::add(const MTL::Allocation* allocation, ResidencyClass cls) {
-    if (!allocation) return;
     const u32 c = static_cast<u32>(cls);
     sets_[c]->addAllocation(allocation);
     owner_[allocation] = cls;
     dirty_[c] = true;
 }
 
-bool ResidencyManager::remove(const MTL::Allocation *allocation) {
-    const auto it = owner_.find(allocation);
-    if (it == owner_.end())
-        return false;
-    const u32 c = static_cast<u32>(it->second);
-    sets_[c]->removeAllocation(allocation);
-    owner_.erase(it);
-    dirty_[c] = true;
-    return true;
+void ResidencyManager::release(NS::Object* object) {
+    if (const auto held = owner_.extract(object)) {
+        const u32 c = static_cast<u32>(held.mapped());
+        sets_[c]->removeAllocation(static_cast<const MTL::Allocation*>(object));
+        dirty_[c] = true;
+        ++generation_;
+    }
+    object->release();
 }
 
 void ResidencyManager::commit() {

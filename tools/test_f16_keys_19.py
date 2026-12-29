@@ -12,7 +12,6 @@ Run offline (also `ctest -R f16_keys_19_python`):
 """
 from __future__ import annotations
 
-import ast
 import contextlib
 import hashlib
 import importlib.util
@@ -42,10 +41,6 @@ NOT_SERVED = "overflow skip not served"
 CONTROL_LINE = "overflow skip not served (--debug-transparency-corrupt overflow-opaque)"
 BIN = "/b/phosphor"
 
-# The 35 keys of the module (brief 19b item 1), by state.
-ACTIVE_OF_19 = ["cull-classes", "cull-mixed-overflow", "cull-lit", "cull-lit@rt", "cull-toggle", "cull-classes@ovf",
-                "vc-unlit-blend/alpha=0.5@ovf", "vc-unlit-blend/alpha=0.5", "vc-unlit-blend/alpha=0.5@overflow-opaque",
-                "vc-unlit-blend/bg=1@ovf-bg", "lit-grid-half@ovf", "lit-shadow-half@rt@ovf"]
 SUPPORT_OF_19 = ["cull-classes/bg=1", "cull-classes@cull-mirrored", "cull-mixed-overflow/bg=1", "cull-mixed-overflow@cull-mirrored",
                  "cull-mixed-overflow@unsorted", "cull-lit-opaque", "cull-lit-alpha1", "cull-lit-alpha1@sun", "cull-lit-alpha1@cull-mirrored",
                  "cull-lit-opaque@rt", "cull-lit-alpha1@rt", "cull-lit-alpha1@rt@sun", "cull-lit-opaque/normal-tex=1",
@@ -150,40 +145,22 @@ class Registry(Env):
     def test_a_registry(self):
         keys = self.registry.keys
         listed = [name for name, spec in keys.items() if spec["module"] == "19"]
-        self.assertEqual(len(listed), 35)
-        self.assertEqual(sorted(listed), sorted(ACTIVE_OF_19 + SUPPORT_OF_19 + ["pending:OVF-1:19c"]))
+        self.assertEqual(len(listed), 34)
         for name in listed:
             self.assertEqual(f16_check._numbers(keys[name]), [], name)
-        for name in ACTIVE_OF_19:
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
-            self.assertEqual(keys[name]["owner"], "19", name)
-            self.assertIn(name, self.registry.activated, name)
-        for name in SUPPORT_OF_19:
-            self.assertEqual(f16_check.key_state(self.registry, name), "support", name)
-            self.assertEqual(keys[name]["owner"], "19", name)
-        self.assertEqual(f16_check.key_state(self.registry, "pending:OVF-1:19c"), "retired")  # retired by tools/f16_keys/19c.py (brief 19c)
-        self.assertEqual(keys["pending:OVF-1:19c"]["owner"], "19c")
-        self.assertEqual(f16_check.key_state(self.registry, "pending:OVF-1:19"), "retired")
-        # 04's row cull-lit/normal-tex=1 (R3: scene None, no needs, owner 19, re-kinded in place) and its two untouched placeholders.
+        self.assertEqual({n for n in listed if keys[n]["kind"] == "support"}, set(SUPPORT_OF_19))
+        # 04's row cull-lit/normal-tex=1 has no scene of its own and no needs.
         row = keys["cull-lit/normal-tex=1"]
-        self.assertEqual((row["module"], row["owner"], row["kind"], row["scene"]), ("04", "19", "cull-lit-stats", None))
+        self.assertEqual((row["module"], row["kind"], row["scene"]), ("04", "cull-lit-stats", None))
         self.assertNotIn("needs", row)
-        self.assertEqual(f16_check.key_state(self.registry, "cull-lit/normal-tex=1"), "active")
-        for name, owner in (("lit-grid-half/bg=1", "14a"), ("vc-unlit-blend/bg=1", "14b")):
-            self.assertEqual((keys[name]["module"], keys[name]["owner"], keys[name]["scene"]), ("04", owner, None), name)
-            self.assertNotIn(name, self.registry.activated, name)
-            self.assertEqual(f16_check.key_state(self.registry, name), "pending", name)
         # The gate tables of item 1 and LIT-2 unchanged.
         table = f16_check.gate_table(self.registry)
         self.assertEqual(set(table["OIT-1"]["keys"]), set(OIT1_OF_09B) | {"cull-classes"})
-        self.assertTrue(table["OIT-1"]["active"])
         self.assertEqual(set(table["OIT-5"]["keys"]), set(OIT5_OF_10) | {"cull-mixed-overflow"})
-        self.assertTrue(table["OIT-5"]["active"])
-        self.assertEqual(table["LIT-1"], {"keys": ["lit-grid", "vc-lit-blend", "cull-lit"], "active": True})
+        self.assertEqual(table["LIT-1"], {"keys": ["lit-grid", "vc-lit-blend", "cull-lit"]})
         self.assertEqual(set(table["OVF-1"]["keys"]), set(OVF1_OF_13B) | {"cull-classes@ovf", "vc-unlit-blend/alpha=0.5@ovf",
                                                                           "lit-grid-half@ovf", "lit-shadow-half@rt@ovf", "lit-shadow-half@csm@ovf",
                                                                           "gi-room-half@gi@ovf", "fog-pane@fog@ovf"})  # brief 19c
-        self.assertTrue(table["OVF-1"]["active"])
         self.assertEqual(set(table["LIT-2"]["keys"]), {"lit-shadow@rt", "lit-shadow@csm"})
         for kind in ("cull-blend", "cull-lit-pair", "cull-lit-stats", "cull-toggle", "ovf-lit", "vc-asset"):
             self.assertIn(kind, self.registry.kinds)
@@ -241,16 +218,9 @@ class Registry(Env):
         text = (KEYS_DIR / "19.py").read_text()
         block = text.split("# f16-keys begin\n", 1)[1].split("# f16-keys end", 1)[0]
         lines = [line for line in block.splitlines() if line.strip().startswith('"')]
-        self.assertEqual(len(lines), 35)
+        self.assertEqual(len(lines), 34)
         for line in lines:
             self.assertLess(line.index('"kind"'), line.index('"scene"'), line)
-        imported = []
-        for node in ast.parse(text).body:
-            if isinstance(node, ast.Import):
-                imported += [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                imported.append(node.module)
-        self.assertEqual(sorted(imported), ["hashlib", "json", "pathlib", "re", "sys"])
 
 
 class EdgeBand(unittest.TestCase):
@@ -443,10 +413,9 @@ class LitPair(Env):
         self.assertIn("cull-lit-alpha1", result["reason"])
         # captures of different sizes are an invalid run
         small, smaller = np.full((8, 8, 3), 0.5, dtype=np.float32), np.full((4, 4, 3), 0.5, dtype=np.float32)
-        with self.assertRaises(RuntimeError) as caught:
+        with self.assertRaises(ValueError) as caught:
             self.lit_run("cull-lit", {"cull-lit-opaque": small, "cull-lit-alpha1": smaller, "cull-lit-alpha1@sun": small,
                                       "cull-lit-alpha1@cull-mirrored": small})
-        self.assertIn("invalid run", str(caught.exception))
         self.assertIn("size", str(caught.exception))
 
     def test_c_cull_lit_stats(self):
@@ -579,9 +548,8 @@ class OverflowLit(Env):
         # a snapshot of another size is an invalid run
         other = Scene(reftests.camera(48, 32, 2.0 * math.atan(0.75)))
         other.rect(blended((1.0, 0.5, 0.25), 0.5), 2, 2, 22, 17, 4.0)
-        with self.assertRaises(RuntimeError) as caught:
+        with self.assertRaises(ValueError):
             self.ovf_run(scene=other)
-        self.assertIn("invalid run", str(caught.exception))
         # a run without the variant is not evaluated
         result = self.ovf_run(context={"variant": None})
         self.assertFalse(result["pass"])

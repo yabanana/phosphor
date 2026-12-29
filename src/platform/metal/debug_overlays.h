@@ -1,9 +1,9 @@
 #pragma once
 
-#include "core/launch_options.h"
 #include "core/types.h"
 #include "pipeline/pipeline_registry.h"
 #include "platform/metal/metal_context.h"
+#include "renderer/render_modes.h"
 #include "rendergraph/render_graph.h"
 
 namespace phosphor {
@@ -59,10 +59,9 @@ public:
     rg::TextureRef addToGraph(rg::RenderGraph& graph, rg::TextureRef color, u32 width, u32 height, OverlayMode mode,
                               const SceneRenderer& scene);
 
-    /// Per frame, before the graph executes: overlay constants (scale, light
-    /// count) into the frame upload ring.
-    /// (`lightCount` is unused: the light loop reads it from FrameConstants.)
-    void prepareFrame(OverlayMode mode, u32 lightCount, u32 width, u32 height);
+    /// Per frame, before the graph executes: the overlay constants into the
+    /// frame upload ring.
+    void prepareFrame(OverlayMode mode, u32 width, u32 height);
 
     struct Legend {
         const char* quantity = "";  // e.g. "fragments per pixel"

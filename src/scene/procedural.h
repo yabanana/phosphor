@@ -6,12 +6,14 @@
 
 namespace phosphor {
 
+// A triangle list.  An attribute has one entry per position, or none when the mesh lacks it.
 struct MeshData {
     std::vector<glm::vec3> positions;
     std::vector<glm::vec3> normals;
     std::vector<glm::vec4> tangents; // xyz = tangent direction, w = handedness (+1 or -1)
     std::vector<glm::vec2> uvs;
     std::vector<u32>       indices;
+    std::vector<glm::vec4> colors;   // linear RGBA, multiplies the base colour
 };
 
 // Every generator follows the glTF conventions the whole engine uses:
@@ -27,7 +29,7 @@ namespace ProceduralMeshes {
     // UV sphere centered at origin.
     MeshData generateSphere(float radius, u32 slices, u32 stacks);
 
-    // F15.3 (ticket 11): the UV sphere of generateSphere with a "combed" tangent field instead of the longitude
+    // The UV sphere of generateSphere with a "combed" tangent field instead of the longitude
     // one: the tangent of every vertex is the world direction `comb` projected onto its tangent plane (unit length,
     // exactly perpendicular to the normal), `handedness` is stored in w (the engine's UV sphere uses -1: B = cross(N, T) * w).
     // The field has its poles where the normal is +-comb; there (no projection left) the tangent is any unit

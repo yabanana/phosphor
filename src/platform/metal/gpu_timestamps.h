@@ -7,12 +7,13 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace phosphor {
 
 // ---------------------------------------------------------------------------
-// GpuTimestamps (F4.1) -- MTL4 counter-heap timestamps of the render graph's
+// GpuTimestamps -- MTL4 counter-heap timestamps of the render graph's
 // timed units (rg::TimingPlan).
 //
 // Measured rules (docs/opt-log.md, "F4 — Spike di osservabilità"): only END
@@ -25,9 +26,9 @@ namespace phosphor {
 // writeTimestampIntoHeap, whose driver bookkeeping grows forever on reused
 // command buffers; an encoder without a dispatch is dropped: both measured).  A unit lasts from the latest end
 // on its queue chain (previous units back to the commit start; computeUnitTimes) to its own end: the GPU
-// overlaps independent passes, so the previous unit alone can end too early (F8 post chain: the histogram
+// overlaps independent passes, so the previous unit alone can end too early (post chain: the histogram
 // clear ran beside the material resolve and the histogram re-counted the resolve).
-// F9 AS units join AccelerationStructure -> Dispatch and run the same one-thread
+// Acceleration-structure units join AccelerationStructure -> Dispatch and run the same one-thread
 // anchor before a Precise end timestamp. Bare timestamps on M5/27.2 reported
 // 100K-instance refits as 0.3 us; the explicit join attributes their completion
 // to the AS unit. External framework passes already have their own fence/anchor.
@@ -66,7 +67,7 @@ public:
     /// were recorded with the previous plan and are discarded.
     void configure(const rg::TimingPlan& plan);
 
-    /// Times of one completed frame, valid until the next beginFrame/drain.
+    /// Times of one completed frame, valid until the next beginFrame/resolve.
     struct Resolved {
         bool        valid = false;
         u64         frame = 0;
@@ -81,38 +82,30 @@ public:
 
     /// Before encoding frame `frameIndex` into `slot` (the slot's previous
     /// frame has completed): returns that previous frame's times, then
-    /// prepares the slot's range for the new frame.
+    /// prepares the slot's range for the new frame, which must be encoded
+    /// whole before the next call.
     Resolved beginFrame(u32 slot, u64 frameIndex);
-    /// After MetalContext::waitIdle(): the times of the frame recorded in
-    /// `slot` that nobody resolved yet (call for the slots in frame order).
-    Resolved drain(u32 slot);
-    /// Frame index recorded in `slot` and not resolved yet (~0 if none).
-    [[nodiscard]] u64 pendingFrame(u32 slot) const { return slots_[slot].frame; }
+    /// The times of the frame recorded in `slot`, which has completed, if
+    /// nobody resolved it yet.  Call for the slots in frame order.
+    Resolved resolve(u32 slot);
 
     // --- Encoding (MetalGraphExecutor, render thread) -------------------------
     /// First command in `cmd`, which starts a commit on `queue`.
     void commitStart(MTL4::CommandBuffer* cmd, rg::Queue queue);
-    /// End of timed unit `unit` (last command of a render encoder).
-    void endUnit(MTL4::RenderCommandEncoder* encoder, u32 unit);
-    /// End of timed unit `unit` in a compute encoder.
-    void endUnit(MTL4::ComputeCommandEncoder* encoder, u32 unit);
+    /// End of the timed unit whose last pass is at `position` in the graph's order: the last command of the render encoder,
+    /// or the last command of the unit in the compute encoder.
+    void endUnit(MTL4::RenderCommandEncoder* encoder, u32 position);
+    void endUnit(MTL4::ComputeCommandEncoder* encoder, u32 position);
 
-    [[nodiscard]] bool   enabled() const { return heap_ != nullptr && unitCount_ > 0; }
+    [[nodiscard]] bool   enabled() const { return heap_ != nullptr && !plan_.units.empty(); }
     [[nodiscard]] double tickNs()  const { return tickNs_; }
     [[nodiscard]] const rg::TimingPlan& plan() const { return plan_; }
 
 private:
-    struct Slot {
-        u64              frame = ~0ull;     // frame recorded in the slot (~0: none / stale)
-        std::vector<u32> startQuery;        // per unit, relative to the slot base (~0u: none)
-        u32              commitStarts = 0;
-        u32              firstGraphicsStart = ~0u;
-        std::array<u8, MetalContext::MAX_FRAME_SUBMISSIONS> commitQueue{}; // queue of each commit start
-    };
-
-    Resolved resolve(u32 slot);
-    [[nodiscard]] u32 base(u32 slot) const { return slot * stride_; }
-    [[nodiscard]] u32 queueIndex(rg::Queue queue) const { return queue == rg::Queue::AsyncCompute ? 1u : 0u; }
+    [[nodiscard]] u32 unitCount() const { return static_cast<u32>(plan_.units.size()); }
+    /// The heap entry of `unit`'s end.  The unit starts at the latest query on
+    /// its queue, and the next one on the queue at this one.
+    u32 closeUnit(u32 unit);
 
     MetalContext&        context_;
     PipelineCache&       pipelines_;
@@ -121,15 +114,18 @@ private:
     NS::String*          commitLabel_ = nullptr; // label of the commit-start encoder
     u32                  stride_ = 0;       // queries per slot range
     double               tickNs_ = 41.666666;
-    rg::TimingPlan       plan_;
-    u32                  unitCount_ = 0;
-    std::vector<rg::TimestampKind> kinds_;  // per unit
-    std::vector<u8>      unitQueue_;        // per unit (queueIndex)
-    std::array<Slot, METAL_FRAMES_IN_FLIGHT> slots_{};
+    std::array<std::optional<u64>, METAL_FRAMES_IN_FLIGHT> frames_; // recorded in each slot and not resolved
+
+    // The queries of a frame, relative to its slot.  Every frame of a plan
+    // records the same units and commits in the same order, hence the same
+    // values: one copy serves the slots in flight.
+    rg::TimingPlan         plan_;           // unit u ends at query u
+    std::vector<u32>       startQuery_;     // per unit
+    std::vector<rg::Queue> commitQueue_;    // per commit; commit c starts at query unitCount() + c
 
     // Recording state of the frame being encoded.
-    u32 recording_ = ~0u;                   // slot
-    std::array<u32, 2> lastQuery_{};        // per queue, relative query of the latest end/commit start
+    u32 base_ = 0;                          // first query of its slot
+    std::array<u32, 2> lastQuery_{};        // per queue, the latest end or commit start
     // Latest unit end per queue of the last resolved frame: a commit may
     // start while the previous frame still runs on the GPU (frames overlap
     // without vsync), so a commit start is clamped to it (no double count).
@@ -137,11 +133,8 @@ private:
 
     // Resolution scratch (sized at configure).
     std::vector<u64>   ticks_;
-    std::vector<u32>   endQuery_;
     std::vector<u64>   startTicks_;
-    std::vector<u64>   endTicks_;
     std::vector<float> ms_;
-    std::vector<u8>    validBytes_;
     std::unique_ptr<bool[]> valid_;
 };
 

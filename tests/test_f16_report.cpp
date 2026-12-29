@@ -1,11 +1,10 @@
 // F16 ticket 03: report schema 13 (the `transparency`, `particles`, `decals` and `memory` objects) and their requested / effective
 // state.  The key lists are typed from the ticket's report table, never read from the code under test.
-#include "core/launch_options.h"
 #include "diagnostics/bench_report.h"
+#include "options/launch_options.h"
 #include "renderer/scene_upload_route.h"
 #include "diagnostics/f16_report_state.h"
 #include "renderer/material_support.h"
-#include "renderer/overflow_skip.h"
 
 #include <doctest/doctest.h>
 #include <json.hpp>
@@ -22,20 +21,18 @@ namespace {
 
 bool parseArgs(std::vector<const char*> args, LaunchOptions& out, std::string& error) {
     args.insert(args.begin(), "phosphor");
-    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), 8, out, error);
+    return parseLaunchOptions(static_cast<int>(args.size()), args.data(), out, error);
 }
 
-/// The report the engine builds for `args`: state from the options, facts derived the way an options-only caller can.
-BenchReport reportFor(std::vector<const char*> args, F16SceneFacts* factsOut = nullptr) {
+/// The report the engine builds for `args`, with the acceleration structures serving the frame under --rt on unless `rtActive` is false.
+BenchReport reportFor(std::vector<const char*> args, bool rtActive = true) {
     LaunchOptions o;
     std::string error;
     const bool ok = parseArgs(std::move(args), o, error);
     CAPTURE(error);
     REQUIRE(ok);
-    F16SceneFacts facts = f16FactsFromOptions(o);
-    if (factsOut) facts = *factsOut;
     BenchReport report;
-    fillF16ReportState(o, facts, report);
+    fillF16ReportState(o, {.rtActive = o.rtEnabled && rtActive}, report);
     return report;
 }
 
@@ -183,31 +180,13 @@ TEST_CASE("F16 03 report: every key of schema 12 is still there") {
     report.scene.present = true;
     report.materialsJson = R"({"schema":"phosphor.materials.v3","count":0})";
     report.subsurfaceJson = R"({"requested":"diffusion"})";
-    // F16 R7 (closing reviews): the visibility path's overflow_skip object (Engine::finishBenchmark), with a forced-overflow verdict.
-    std::array<OverflowSkipCounters, 3> start{}, now{};
-    now[1].neutralHolds = 2u;
-    report.overflowSkipJson = overflowSkipJson(overflowSkipReport(now, start, true, false));
     const Json doc = Json::parse(reportToJson(report));
     for (const char* key : {"schema_version", "bench", "device", "width", "height", "vsync", "ui", "frames", "fps", "gpu_allocations",
                             "cpu_heap_blocks_delta", "cpu_heap_bytes_delta", "frame_ms", "cpu_ms", "gpu_ms", "wait_ms", "gpu_timing",
-                            "gpu_timing_unfused", "scene", "rt", "lighting", "materials", "subsurface", "overflow_skip"}) {
+                            "gpu_timing_unfused", "scene", "rt", "lighting", "materials", "subsurface"}) {
         CAPTURE(key);
         CHECK(doc.contains(key));
     }
-    const Json& skip = doc.at("overflow_skip");
-    CHECK(keysOf(skip) == std::set<std::string>{"visibility", "shadows", "direct", "misses", "holds", "neutral_holds", "fallbacks", "verdict"});
-    for (const char* owner : {"visibility", "shadows", "direct"}) {
-        CAPTURE(owner);
-        CHECK(keysOf(skip.at(owner)) == std::set<std::string>{"misses", "holds", "neutral_holds", "fallbacks", "measured_misses", "measured_holds",
-                                                              "measured_neutral_holds", "measured_fallbacks"});
-    }
-    CHECK(skip.at("shadows").at("neutral_holds") == 2);
-    CHECK(skip.at("neutral_holds") == 2);
-    CHECK(skip.at("holds") == 0);
-    CHECK(skip.at("verdict") == "PASS");
-    // Control: without the object (forward path, no visibility renderer) the key is omitted.
-    report.overflowSkipJson.clear();
-    CHECK_FALSE(Json::parse(reportToJson(report)).contains("overflow_skip"));
 }
 
 TEST_CASE("F16 03 report: the forward path reports effective false with reason 'forward path' on all three objects") {
@@ -256,14 +235,11 @@ TEST_CASE("F16 03 report: options off are reported as such") {
 }
 
 TEST_CASE("F16 03 report: --transparency off silences particles (glass review m10), the control without the rule reports effective") {
-    F16SceneFacts emitters;
-    emitters.visibilityPath = true;
-    emitters.emittersPresent = true; // an emitter scene state
-    const BenchReport off = reportFor({"--render-path", "visibility", "--transparency", "off"}, &emitters);
+    const BenchReport off = reportFor({"--render-path", "visibility", "--transparency", "off"});
     CHECK(off.particles.effective == false);
     CHECK(off.particles.reason == "transparency off");
     CHECK(off.particles.requested == true); // --particles itself is on
-    const BenchReport on = reportFor({"--render-path", "visibility"}, &emitters);
+    const BenchReport on = reportFor({"--render-path", "visibility"});
     CHECK(on.particles.effective == true);
     CHECK(on.particles.reason.empty());
 
@@ -272,13 +248,13 @@ TEST_CASE("F16 03 report: --transparency off silences particles (glass review m1
     LaunchOptions o;
     std::string error;
     REQUIRE(parseArgs({"--render-path", "visibility", "--transparency", "off"}, o, error));
-    const auto particleRuleWithoutM10 = [](const LaunchOptions& options, const F16SceneFacts& facts) {
+    const auto particleRuleWithoutM10 = [](const LaunchOptions& options) {
         ParticlesReport p;
-        p.reason = !options.particles ? "off" : !facts.visibilityPath ? "forward path" : ""; // the m10 branch is gone
+        p.reason = !options.particles ? "off" : !options.visibility ? "forward path" : ""; // the m10 branch is gone
         p.effective = p.reason.empty();
         return p;
     };
-    const ParticlesReport control = particleRuleWithoutM10(o, emitters);
+    const ParticlesReport control = particleRuleWithoutM10(o);
     CHECK(control.effective == true);
     CHECK(control.reason.empty());
     CHECK(control.effective != off.particles.effective);
@@ -310,10 +286,7 @@ TEST_CASE("F16 03 report: transmission requested and effective") {
     CHECK(raster.transparency.transmissionRequested == "raster");
     CHECK(raster.transparency.transmissionEffective == "raster");
     // RT requested but not serving the frame: auto falls back to the probes (the engine passes the real state).
-    F16SceneFacts noRt;
-    noRt.visibilityPath = true;
-    noRt.rtActive = false;
-    CHECK(reportFor({"--rt", "on", "--render-path", "visibility"}, &noRt).transparency.transmissionEffective == "probes");
+    CHECK(reportFor({"--rt", "on", "--render-path", "visibility"}, false).transparency.transmissionEffective == "probes");
 }
 
 TEST_CASE("F16 03 report: the particles and decals objects repeat the support-table entries") {
@@ -354,11 +327,10 @@ TEST_CASE("F16 03 report: memory keys follow MemoryCategory order and the accumu
     REQUIRE(memoryCategoryKeys().size() == MEMORY_CATEGORY_COUNT);
     for (u32 i = 0; i < MEMORY_CATEGORY_COUNT; ++i) {
         CAPTURE(i);
-        CHECK(memoryCategoryKeys()[i] == f16MemoryCategoryKey(static_cast<MemoryCategory>(i)));
+        CHECK(memoryCategoryKeys()[i] == memoryCategoryInfo(static_cast<MemoryCategory>(i)).key);
     }
-    // The display names of memoryCategoryName have spaces and are NOT the JSON keys.
-    CHECK(std::string(memoryCategoryName(MemoryCategory::RenderTargets)) != f16MemoryCategoryKey(MemoryCategory::RenderTargets));
-    CHECK(std::string(f16MemoryCategoryKey(MemoryCategory::COUNT)) == "?");
+    // The names for people have spaces and are NOT the JSON keys.
+    CHECK(std::string(memoryCategoryInfo(MemoryCategory::RenderTargets).name) == "Render targets");
 
     F16MemorySamples samples;
     samples.sample(MemoryCategory::Geometry, 100, 2);

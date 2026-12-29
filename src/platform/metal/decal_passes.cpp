@@ -140,13 +140,7 @@ bool DecalPasses::ready() const {
     return true;
 }
 
-void DecalPasses::setSitesReady(bool ready, const char* unsupported) {
-    sitesReady_ = ready;
-    if (unsupported && !unsupportedWarned_) {
-        unsupportedWarned_ = true;
-        LOG_WARN("Decals not applied: %s (ticket 38b2); the frames count in decals.deferred_frames_total", unsupported);
-    }
-}
+void DecalPasses::setSitesReady(bool ready) { sitesReady_ = ready; }
 
 void DecalPasses::loadScene(const ECS& ecs, const SceneStore& store, u32 allocationWidth, u32 allocationHeight) {
     stale_.reset();
@@ -154,6 +148,7 @@ void DecalPasses::loadScene(const ECS& ecs, const SceneStore& store, u32 allocat
     records_ = {};
     tilesTouchedLast_ = 0;
     frameAddress_ = 0;
+    table_.dropped = 0; // the excess warning is per scene
     extractDecals(ecs, store, table_);
     if (!table_.rows.empty()) activate(allocationWidth, allocationHeight);
     if (table_.attached > 0) activateRows(); // F16 ticket 41
@@ -208,13 +203,11 @@ void DecalPasses::prepareFrame(u32 slot, const FrameConstants& constants, float 
     in.height       = renderHeight;
     in.mipBias      = mipBias;
     in.corruptMask  = config_.corruptMask;
-    in.historyKey   = config_.historyKey; // F16 ticket 42
     in.slotTest     = state_.rowsPresent() && !config_.noSlotTest; // F16 ticket 41: the uploaded rows have an attached row
     std::copy(std::begin(constants.viewProjection), std::end(constants.viewProjection), in.viewProjection.begin());
     frameAddress_ = lighting::upload(context_, decalFrameBlock(in));
 
     SlotRecord& rec = records_[slot];
-    rec.prepared      = true;
     rec.width         = renderWidth;
     rec.height        = renderHeight;
     rec.viewProjection = in.viewProjection;

@@ -2,7 +2,7 @@
 """F16 ticket 18a (brief 18a1): the backend of the `script` keys of tools/f16_keys/18a.py (SHD-1 coverage shadow, SHD-3 ghost identity and the
 acceptance keys of the ray and light-list rules of blended instances).
 
-  uv run ... python -I tools/f16_blend_ray.py BINARY OUTDIR RIG [--control NAME]     (through tools/f16_blend_ray_check.sh)
+  uv run ... python -I tools/f16_blend_ray.py BINARY OUTDIR RIG [--control NAME]
 
 Rigs (gate arms; judge) and controls (the arms the control runs; the same judge):
   coverage-rt          coverage (panes-sun, the f15 capture command of coverage-shadow-panes-sun@rt)      shd1
@@ -21,7 +21,6 @@ Rigs (gate arms; judge) and controls (the arms the control runs; the same judge)
   ghost-checks         pane-debug-rt (--debug-rt 1, mode A, no capture)                                   checks
   coverage-csm         coverage (the f15 capture command of coverage-shadow-panes-sun@csm, brief 18b1)    shd2
                          caster-opaque: coverage + --debug-transparency-corrupt caster-opaque
-  coverage-csm-cache   as coverage-csm with --shadow-cache on (control: + caster-opaque)                  shd2
   coverage-csm-apple9  as coverage-csm with --force-family apple9                                         shd2
   coverage-csm-async / -transients    coverage-async | -transients and coverage (f15 CSM form)           ulp
                          caster-opaque: the extra arm + caster-opaque, and coverage
@@ -48,7 +47,6 @@ import fractions
 import json
 import pathlib
 import re
-import subprocess
 import sys
 import time
 import typing
@@ -57,17 +55,14 @@ import numpy as np
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from capture_run import (BUDGET_SECONDS, EXIT_FAILED, EXIT_MET, RUN_TIMEOUT_SECONDS, InvalidRun, bit_differs, exit_line_problem,  # noqa: E402
+                         read_pfm, run_tool, start_renderer, threshold, ulp_distance)
 import f12_reference  # noqa: E402
 import f15_check  # noqa: E402
 import f16_check  # noqa: E402
-import f16_decal_check as dc  # noqa: E402
-import gpu_lock  # noqa: E402
+from f16_evaluation import read_report_file  # noqa: E402
 
-EXIT_MET, EXIT_FAILED, EXIT_USAGE, EXIT_INVALID = dc.EXIT_MET, dc.EXIT_FAILED, dc.EXIT_USAGE, dc.EXIT_INVALID
-InvalidRun = dc.InvalidRun
 USAGE = "usage: f16_blend_ray.py BINARY OUTDIR RIG [--control NAME]"
-BUDGET_SECONDS = dc.BUDGET_SECONDS  # 270 s (tools/f16_decal_check.py:58), below the runner's default --timeout 300 (tools/f16_check.py:747)
-RUN_TIMEOUT_SECONDS = dc.RUN_TIMEOUT_SECONDS  # tools/f16_decal_check.py:59
 # The launcher forms tests/test_rt_blend.cpp:576-581 (coverageCommand) and :585-597 (ghostCommand and its three modes) accept.
 COVERAGE = ("--scene procedural --bench 2 --material-scenario {scene} --render-path visibility --geometry-path mesh --rt on --shadows rt "
             "--lighting legacy --gi off --reflections off --ao off --lighting-denoise off --resolution 1280x720 --frames 128 --warmup 0 "
@@ -95,7 +90,6 @@ CORRUPTIONS = ("transform", "mask", "blas")  # --debug-rt-corrupt launch_options
 SHD1_KEY = "coverage-shadow-panes-sun@rt"
 SHD2_KEY = "coverage-shadow-panes-sun@csm"
 F15_KEYS = {"f15": SHD1_KEY, "f15csm": SHD2_KEY}  # the Arm forms whose command is the capture of an f15 key
-CACHE = ("--shadow-cache", "on")  # src/core/launch_options.cpp:599-602, refused without --shadows csm :1431
 # The blend-ghost CSM set (ticket 18b Fixtures, brief 18b "Frozen for brief 18b1") with F14 off: battery attempt 4 decision D12.  With
 # --atmosphere / --fog / --clouds on the engine replaces the scene's directional lights by the clock sun (src/app/engine.cpp:1606-1610),
 # which at the frozen noon (latitude 45, declination 0) lies towards -Z, behind the room's back wall: no sunlight reached the room, the
@@ -178,8 +172,6 @@ def _build_rigs():
     rigs["ghost-checks"] = ("checks", [_arm("pane-debug-rt", GHOST_PANE, a, ("--debug-rt", "1"), capture=False, contract="debug-rt")], {})
     # brief 18b1: the CSM rigs (the f15 CSM form of coverage-shadow-panes-sun@csm; the ticket's blend-ghost CSM acceptance)
     rigs["coverage-csm"] = ("shd2", [_arm("coverage", PANES, "f15csm")], {"caster-opaque": [_arm("coverage", PANES, "f15csm", CASTER_OPAQUE)]})
-    rigs["coverage-csm-cache"] = ("shd2", [_arm("coverage", PANES, "f15csm", CACHE)],
-                                  {"caster-opaque": [_arm("coverage", PANES, "f15csm", CACHE + CASTER_OPAQUE)]})
     rigs["coverage-csm-apple9"] = ("shd2", [_arm("coverage", PANES, "f15csm", APPLE9)],
                                    {"caster-opaque": [_arm("coverage", PANES, "f15csm", CASTER_OPAQUE + APPLE9)]})
     rigs["coverage-csm-async"] = ("ulp", [_arm("coverage-async", PANES, "f15csm", ASYNC), _arm("coverage", PANES, "f15csm")],
@@ -270,9 +262,9 @@ def arm_problems(arm, returncode, text, report, pfm_error, frames=None):
     if returncode < 0:
         return [f"killed by signal {-returncode}"]
     problems = []
-    exit_lines = [m.group(1) for m in (dc.EXIT_LINE.match(line) for line in text.splitlines()) if m]
-    if not exit_lines or int(exit_lines[-1]) != returncode:
-        problems.append(f"the last EXIT line ({exit_lines[-1] if exit_lines else 'missing'}) differs from the return code {returncode}")
+    exit_problem = exit_line_problem(returncode, text)
+    if exit_problem:
+        problems.append(exit_problem)
     if arm.contract == "overflow":
         problems += f16_check.overflow_problems(returncode, text, report, f16_check.FRAMES if frames is None else frames)
     elif arm.contract == "debug-rt":
@@ -305,9 +297,6 @@ def execute_arm(binary, outdir, arm, deadline):
     command = build_command(binary, outdir, arm)
     paths = arm_paths(outdir, arm)
     record = {"name": arm.name, "command": command, "returncode": None, "problems": [], "report": str(paths["report"])}
-    busy = gpu_lock.running_gpu_processes()
-    if busy:
-        raise InvalidRun(f"{arm.name}: another GPU process is running ({', '.join(busy)})")
     remaining = deadline - now()
     if remaining <= 0:
         raise InvalidRun(f"{arm.name}: the {BUDGET_SECONDS} s budget of the invocation is exhausted")
@@ -317,19 +306,14 @@ def execute_arm(binary, outdir, arm, deadline):
             raise InvalidRun(f"{arm.name}: {path} already exists (nothing is deleted: the runner hands every invocation a fresh folder)")
     if paths["folder"] is not None:
         paths["folder"].mkdir(parents=True)
-    with paths["log"].open("wb") as output:
-        try:
-            record["returncode"] = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, timeout=min(RUN_TIMEOUT_SECONDS, remaining),
-                                                  check=False, env=dc.child_environment(arm)).returncode
-        except subprocess.TimeoutExpired:
-            record["returncode"] = None
+    record["returncode"] = start_renderer(arm.name, command, paths["log"], min(RUN_TIMEOUT_SECONDS, remaining), arm.env)
     text = paths["log"].read_text(errors="replace")
-    report = dc.read_report_file(paths["report"])
+    report = read_report_file(paths["report"])
     image = pfm_error = None
     finished = record["returncode"] is not None and record["returncode"] >= 0
     if finished and arm.capture:
         try:
-            image = f12_reference.read_pfm(paths["pfm"]) if arm.form in F15_KEYS else dc.read_pfm(paths["pfm"].read_bytes(), *extent(command))
+            image = f12_reference.read_pfm(paths["pfm"]) if arm.form in F15_KEYS else read_pfm(paths["pfm"].read_bytes(), *extent(command))
         except (OSError, ValueError) as error:
             pfm_error = f"capture PFM unreadable: {type(error).__name__}: {error}"
     problems = arm_problems(arm, record["returncode"], text, report, pfm_error, f16_check.command_frames(command))
@@ -345,18 +329,18 @@ def execute_arm(binary, outdir, arm, deadline):
 
 # --- the judges --------------------------------------------------------------------------------------------------------------------------
 
-def _judge_coverage_shadow(key, threshold, gate_name, ring, control, data, summary):
+def _judge_coverage_shadow(key, gate_id, gate_name, ring, control, data, summary):
     outdir = data["outdir"]
     folder = outdir / "coverage"
     gate = f15_check.THRESHOLDS["transmissive_shadow"]
     for field, bound in (("mean", "mean_per_object"), ("p95", "p95_per_object")):
-        if dc.threshold(threshold, field) != gate[bound]:
-            raise InvalidRun(f"the {threshold} {field} bound of tools/f16_thresholds.json differs from f15's transmissive_shadow {bound}: "
+        if threshold(gate_id, field) != gate[bound]:
+            raise InvalidRun(f"the {gate_id} {field} bound of tools/f16_thresholds.json differs from f15's transmissive_shadow {bound}: "
                              "the gate id and the evaluator must say the same")
     seeded = None
     if control is not None and outdir.name == f"control-{control}":  # the gate's reference is reused when f15's cache check accepts it
         seeded = f15_check.seed_reference_from_cache(outdir.parent / "coverage", folder)
-    entry = f15_check.evaluate_shadow_scenario(np, key, folder, "green")
+    entry = f15_check.evaluate_shadow_scenario(np, key, folder)
     if ring is not None:  # brief 18b1 R4: f15's cache check ignores the coverage ring, so the reference's own report is checked
         reported = json.loads((folder / "reference" / "reference.json").read_text()).get("coverage_ring_m")
         if reported != ring:
@@ -401,8 +385,8 @@ def judge_ulp(arms, control, data, summary):
     first, second = (data["arms"][arm.name]["pfm"] for arm in arms[:2])
     if first.shape != second.shape:
         raise InvalidRun(f"the two captures differ in size ({first.shape} and {second.shape})")
-    maximum = int(dc.ulp_distance(first, second).max())
-    differing = int(dc.bit_differs(first, second).sum())
+    maximum = int(ulp_distance(first, second).max())
+    differing = int(bit_differs(first, second).sum())
     total = int(first.shape[0] * first.shape[1])
     summary["judge"] = {"compared": [arms[0].name, arms[1].name], "max_ulp": maximum, "differing_pixels": differing, "pixels": total,
                         "fraction": differing / total}
@@ -410,7 +394,7 @@ def judge_ulp(arms, control, data, summary):
         if differing > fractions.Fraction(str(CONTROL_MIN_FRACTION)) * total:
             return EXIT_FAILED, [f"{differing} of {total} pixels differ bit for bit under the control (more than {CONTROL_MIN_FRACTION:.0%})"]
         return EXIT_MET, []
-    bound = dc.threshold("shd3", "ulp")
+    bound = threshold("shd3", "ulp")
     if maximum > bound:
         return EXIT_FAILED, [f"max ULP {maximum} between {arms[0].name} and {arms[1].name} (at most {bound}); {differing} pixels differ"]
     return EXIT_MET, []
@@ -478,7 +462,7 @@ def judge_twin(arms, control, data, summary):
     region = masks["roi"] & (masks["sphere"] == k)
     if not region.any():
         raise InvalidRun(f"the shadow region of instance {k} (the twin pane) is empty")
-    distance = dc.ulp_distance(first, second)[region]
+    distance = ulp_distance(first, second)[region]
     maximum = int(distance.max())
     pane_two = instance_at(scene, *PANE_TWO)
     sanity = None
@@ -488,7 +472,7 @@ def judge_twin(arms, control, data, summary):
                   "pane3_mean": float(second[region].mean())}
         sanity["pane2_differs"] = sanity["pane2_mean"] is not None and sanity["pane2_mean"] != sanity["pane3_mean"]
     summary["judge"] = {"instance": k, "region_pixels": int(region.sum()), "max_ulp": maximum,
-                        "differing_pixels": int(dc.bit_differs(first, second)[region].sum()),
+                        "differing_pixels": int(bit_differs(first, second)[region].sum()),
                         "region_max": {arms[0].name: float(first[region].max()), arms[1].name: float(second[region].max())},
                         "sanity": sanity}
     if maximum > TWIN_ULP:
@@ -508,6 +492,7 @@ def judge(rig, control, data, summary):
 # --- running and the command line -----------------------------------------------------------------------------------------------------------
 
 def run_rig(binary, outdir, rig, control, summary):
+    summary["judge"] = {}
     the_plan = plan(rig, control)
     deadline = now() + BUDGET_SECONDS
     data = {"outdir": pathlib.Path(outdir), "arms": {}}
@@ -521,54 +506,8 @@ def run_rig(binary, outdir, rig, control, summary):
     return exit_code, "; ".join(reasons)
 
 
-def parse_arguments(argv):
-    """(binary, outdir, rig, control) or an error text."""
-    arguments, control = list(argv), None
-    if "--control" in arguments:
-        at = arguments.index("--control")
-        if at + 1 >= len(arguments):
-            return "--control needs a value"
-        control = arguments[at + 1]
-        del arguments[at:at + 2]
-    if len(arguments) != 3:
-        return "expected BINARY OUTDIR RIG"
-    binary, outdir, rig = arguments
-    try:
-        plan(rig, control)
-    except ValueError as error:
-        return str(error)
-    if not pathlib.Path(binary).is_file():
-        return f"BINARY {binary!r} is not a file"
-    return binary, outdir, rig, control
-
-
 def main(argv=None):
-    parsed = parse_arguments(sys.argv[1:] if argv is None else argv)
-    if isinstance(parsed, str):
-        print(f"{USAGE}\nerror: {parsed}", file=sys.stderr)
-        return EXIT_USAGE
-    binary, outdir, rig, control = parsed
-    summary = {"rig": rig, "control": control, "exit": EXIT_INVALID, "reason": "", "runs": [], "judge": {}}
-    run_error = write_error = None
-    try:
-        pathlib.Path(outdir).mkdir(parents=True, exist_ok=True)
-        verdict, reason = run_rig(binary, outdir, rig, control, summary)
-    except Exception as error:  # noqa: BLE001 - ANY failure of this script is an invalid run, never a failed gate (exit 1)
-        verdict = EXIT_INVALID
-        reason = run_error = str(error) if isinstance(error, InvalidRun) else f"{type(error).__name__}: {error}"
-    reason = dc.one_line(reason)
-    summary["exit"], summary["reason"] = verdict, reason
-    try:
-        dc.write_summary(outdir, summary)
-    except Exception as error:  # noqa: BLE001 - a failed write is an invalid run too
-        write_error = f"cannot write summary.json: {type(error).__name__}: {error}"
-        verdict = EXIT_INVALID
-    problems = ([f"invalid run: {dc.one_line(run_error)}"] if run_error else []) + ([dc.one_line(write_error)] if write_error else [])
-    if problems:
-        print(f"blend ray rig {rig}: " + "; ".join(problems), file=sys.stderr)
-    name = {EXIT_MET: "gate met", EXIT_FAILED: "gate failed", EXIT_INVALID: "invalid run"}[verdict]
-    print(f"blend ray rig {rig}{' control ' + control if control else ''}: {name}" + (f": {reason}" if reason else ""))
-    return verdict
+    return run_tool(argv, usage=USAGE, label="blend ray rig", check=lambda binary, rig, control: plan(rig, control), run=run_rig)
 
 
 if __name__ == "__main__":

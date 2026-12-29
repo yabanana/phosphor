@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """F16 closure (rule O7): tests of tools/f16_o7_sweep.py.  No GPU process: the trace parser reads logs shaped on the engine form of
 src/platform/metal/gpu_memory.cpp (`GPU allocation N (frame F): ...`), the command adaptation is checked on the frozen commands of
-tools/f16_decal_check.py and tools/f16_clip_check.py, and the sweep enumerates the same rig tables the runner keys name."""
+tools/decal_check.py and tools/f16_clip_check.py, and the sweep enumerates the same rig tables the runner keys name."""
 import json
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -149,15 +150,20 @@ class Enumeration(unittest.TestCase):
         configs = sweep.rig_configs(binary, "/out") + sweep.clip_configs(binary, "/out")
         names = [c["name"] for c in configs]
         self.assertEqual(len(names), len(set(names)))
-        for ticket, family in sweep.TICKETS.items():
-            rigs = sweep.ticket_rigs(ticket)
-            chosen = [c for c in configs if c["family"] == family and (rigs is None or c["rig"] in rigs)]
-            self.assertTrue(chosen, ticket)
+        for ticket in sweep.TICKETS:
+            self.assertTrue(sweep.ticket_configs(ticket, configs), ticket)
 
-    def test_the_decal_clip_cases_are_the_six_of_the_clip_group_plus_unlit_temporal_and_attached(self):
+    def test_every_configuration_a_battery_step_selects_by_name_exists(self):
+        binary = pathlib.Path("/bin/phosphor")
+        names = {c["name"] for c in sweep.rig_configs(binary, "/out") + sweep.clip_configs(binary, "/out")}
+        for manifest in (REPO / "tools" / "f16_battery").glob("*.json"):
+            for name in re.findall(r"--only @([\w.-]+)", manifest.read_text()):
+                self.assertIn(name, names, manifest.name)
+
+    def test_the_decal_clip_cases_are_the_four_of_the_clip_group_plus_unlit_temporal_and_attached(self):
         binary = pathlib.Path("/bin/phosphor")
         names = {c["name"] for c in sweep.clip_configs(binary, "/out")}
-        self.assertEqual(names, {"clip.decal-custom", "clip.decal-stale", "clip.decal-custom-key", "clip.decal-stale-key", "clip.decal-raw",
+        self.assertEqual(names, {"clip.decal-custom", "clip.decal-stale", "clip.decal-raw",
                                  "clip.decal-after-guides", "clip.decal-clip-unlit-temporal", "clip.decal-attached"})
 
 

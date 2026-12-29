@@ -31,19 +31,10 @@ HistoryRegistry::Decision HistoryRegistry::begin(u32 view, Extent extent, u64 sc
         invalidate(view, reason);
     v.extent = extent;
     v.scene = scene;
-    return {!v.valid, std::max(v.lastReader, v.lastWriter), v.generation, v.resetReason};
+    return {!v.valid, v.generation};
 }
-void HistoryRegistry::read(u32 view, u64 submission) {
+void HistoryRegistry::write(u32 view, const float *matrix) {
     auto &v = views_.at(view);
-    if (submission < v.lastWriter || submission < v.lastReader)
-        throw std::logic_error("History read timeline moved backwards");
-    v.lastReader = submission;
-}
-void HistoryRegistry::write(u32 view, u64 submission, const float *matrix) {
-    auto &v = views_.at(view);
-    if (submission < v.lastWriter || submission < v.lastReader)
-        throw std::logic_error("History overwritten before its last reader");
-    v.lastWriter = submission;
     v.valid = true;
     ++v.sample;
     std::copy_n(matrix, 16, v.previousViewProjection.begin());

@@ -4,9 +4,7 @@
 
 namespace phosphor {
 
-// F8 baseline: one ordered graphics timeline, independent temporal state per
-// view. Buffer slots are not views. The backend orders GPU reuse at or after
-// requiredCompletion; the CPU never treats submission as GPU completion.
+// One temporal state per view. The render graph orders the GPU accesses.
 class HistoryRegistry {
   public:
     static constexpr u32 MaxViews = 4;
@@ -16,7 +14,7 @@ class HistoryRegistry {
     };
     struct View {
         Extent extent{};
-        u64 scene = 0, generation = 0, lastReader = 0, lastWriter = 0;
+        u64 scene = 0, generation = 0;
         u32 sample = 0;
         bool valid = false;
         const char *resetReason = "initial";
@@ -24,15 +22,12 @@ class HistoryRegistry {
     };
     struct Decision {
         bool reset;
-        u64 requiredCompletion;
         u64 generation;
-        const char *reason;
     };
     Decision begin(u32 view, Extent extent, u64 scene, bool cameraCut = false, bool explicitReset = false);
-    void read(u32 view, u64 submission);
     // Each registry owns one signal across views: Hi-Z stores a jittered
     // projection, while motion/reconstruction stores an unjittered one.
-    void write(u32 view, u64 submission, const float *viewProjection);
+    void write(u32 view, const float *viewProjection);
     void invalidate(u32 view, const char *reason);
     [[nodiscard]] const View &get(u32 view) const;
 
