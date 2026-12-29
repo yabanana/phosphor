@@ -171,6 +171,10 @@ Per un residuo autorizzato indica il testo al posto di `none` e aggiungi `--exce
 
 ## Ripresa e prove storiche
 
+Il riepilogo di `audit` distingue ticket attivi, accettati, archiviati senza integrazione, integrati senza accettazione e prove perdute. Il risultato globale resta prudente. Se la CLI differisce da quella usata per `ready`, controlla lo SHA indicato e l’impronta del contenuto. Usa la versione verificata prevista per quel ticket, oppure ripeti candidatura e review.
+
+Per ASan, TSan e coverage la ricevuta delle nuove esecuzioni riuscite conserva SHA-256 di eseguibile e cache CMake, verificati prima e dopo CTest. `tests` conta i test CTest. Quando è disponibile il riepilogo interno, `doctest` riporta i casi e i salti separatamente. Conserva anche `build/Testing/Temporary/LastTest.log`, la cui impronta fa parte della prova. Non attribuire a una prova storica impronte ricostruite dopo l’esecuzione.
+
 `audit` elenca i ticket locali. `audit --ticket ID --json` mostra i dati di un ticket. Gli stati derivano dalle prove fino alla chiusura. `PLANNED`, `IMPLEMENTED`, `CPU_VERIFIED`, `REVIEWED` e `INTEGRATED` precedono `GPU_VERIFIED` quando il dispositivo è richiesto. Solo `ACCEPTED` chiude positivamente. Il registro sotto `$(git rev-parse --git-common-dir)/phosphor-quality/v1` è condiviso fra worktree locali. Non è firmato né trasportato da Git. Conserva l’export e i riferimenti secondo il [mandato](memoria.md). Rimuovi percorsi privati prima di eventuali condivisioni autorizzate.
 
 ```sh

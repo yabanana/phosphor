@@ -9,6 +9,7 @@ import re
 import integrations
 import run_lease
 import snapshot
+from snapshot import digest
 
 CPU = ("self-test", "ctest", *integrations.DOCTEST, *integrations.PROFILES)
 AXES = ("behavior", "design")
@@ -148,14 +149,6 @@ def tasks(spec):
     return [*spec["cpu"], *("mutation=" + name for name in spec.get("controls", []))]
 
 
-def digest(path):
-    with path.open("rb") as stream:
-        result = sha256()
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            result.update(chunk)
-    return result.hexdigest()
-
-
 def build_command(args):
     """A ticketed native execution refreshes the exact targets under the build lock."""
     if args.command != "run" or args.tool not in (*integrations.DOCTEST, "ctest", *integrations.GPU):
@@ -250,6 +243,15 @@ def receipt(args, result, sha, artifacts):
         return row
     if args.tool in CPU:
         row["tests"] = test_count(args.tool, steps)
+    if args.tool in integrations.PROFILES:
+        profile = next((s["profile"] for s in steps if "profile" in s), None)
+        require(profile, "Missing CTest profile identity")
+        row["binaries"] = {"tests/phosphor_tests": profile["tests/phosphor_tests"]}
+        row["cmake_cache_sha256"] = profile["CMakeCache.txt"]
+        row["test_unit"] = "ctest"
+        if "doctest" in profile:
+            row["doctest"] = profile["doctest"]
+            row["outputs"] = profile["outputs"]
     if args.tool in integrations.GPU:
         device_evidence(args, row, result)
     return row

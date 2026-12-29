@@ -41,14 +41,17 @@ class Provenance(unittest.TestCase):
                 observations.pfm_pixels(a, bad)
 
     def test_ctest_success_summaries(self):
-        for tool, summary, count in (("asan", "100% tests passed out of 1", 1),
-                                     ("ctest", "100% tests passed, 0 tests failed out of 198", 198)):
-            with self.subTest(tool=tool):
+        for summary, count in (("100% tests passed out of 1", 1),
+                               ("100% tests passed, 0 tests failed out of 198", 198)):
+            with self.subTest(summary=summary):
                 log = self.file("ctest.log", f"Test project build\n\n{summary}\n\nTotal Test time (real) = 0.01 sec\n")
                 step = dict(command="ctest", exit=0, log_path=str(log))
-                args = argparse.Namespace(command="run", tool=tool, case=None)
+                args = argparse.Namespace(command="run", tool="ctest", case=None)
                 receipt = policy.receipt(args, dict(steps=[step], status="pass"), "a" * 40, {})
                 self.assertEqual(receipt["tests"], count)
+                args.tool = "asan"
+                with self.assertRaisesRegex(ValueError, "profile identity"):
+                    policy.receipt(args, dict(steps=[step], status="pass"), "a" * 40, {})
 
     def test_ctest_rejects_empty_failed_or_skipped_runs(self):
         for output in ("No tests were found!!!", "100% tests passed out of 0",

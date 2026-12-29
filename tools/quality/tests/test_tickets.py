@@ -417,6 +417,23 @@ class Tickets(unittest.TestCase):
         row["candidate"]["driver"] = "0" * 40
         ledger.write_text(json.dumps(row))
         self.assertIn("Analyzer revision", self.gate(cwd=self.coord, status=2)["reason"])
+        self.assertIn("0" * 40, str(self.q("audit", status=2)["missing"]))
+        row["integrated"] = row["candidate"]["commit"]
+        ledger.write_text(json.dumps(row))
+        missing = str(self.q("audit", status=2)["missing"])
+        self.assertIn(row["candidate"]["driver_digest"], missing)
+        self.assertNotIn("repeat ready", missing)
+
+    def test_inventory_separates_historical_exceptions_from_open_work(self):
+        self.start()
+        folder = self.slot / ".git/phosphor-quality/v1"
+        row = json.loads((folder / "t1.json").read_text())
+        for name, metadata in (("archived", {}), ("exception", {"integrated": self.base})):
+            (folder / (name + ".json")).write_text(json.dumps(dict(row, ticket=name, closed={"accepted": False}, **metadata)))
+        report = self.q("audit", status=2, ticket=False)
+        self.assertEqual(report["summary"], dict(active=1, accepted=0, abandoned=1, integrated_unaccepted=1,
+                                                  evidence_lost=0))
+        self.assertEqual(report["metrics"]["exception"][0], "INTEGRATED_UNACCEPTED")
 
     def test_device_run_needs_explicit_coordinator(self):
         for role in ("", "writer", "reviewer", "advisor"):

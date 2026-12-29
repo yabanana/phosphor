@@ -255,6 +255,8 @@ def show_measurements(result, limit):
 
 def display(result, limit):
     print(f"{result['command']}  {result['status'].upper()}  {result.get('scope', '')}")
+    if result.get("summary") and result["command"] == "audit":
+        print("Tickets:", ", ".join(f"{key}={value}" for key, value in result["summary"].items()))
     if "reason" in result:
         print(result["reason"])
         if "metrics" not in result:

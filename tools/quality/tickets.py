@@ -402,7 +402,11 @@ def candidate_stage(row, trail, registry):
     if holds:
         return "BLOCKED", holds
     if row.get("protocol") == 2 and not same_driver(row["candidate"]):
-        return "BLOCKED", ["Analyzer revision or content changed; repeat ready and both reviews"]
+        recorded = row["candidate"].get("driver", "unknown")
+        digest = row["candidate"].get("driver_digest", "unknown")
+        retry = "" if "integrated" in row else " or repeat ready and both reviews"
+        return "BLOCKED", [f"Analyzer revision or content changed. Recorded driver: {recorded}, digest: {digest}. "
+                           f"Use the identical verified checkout{retry}."]
     missing = missing_evidence(row)
     if "integrated" in row:
         gpu = row["contract"].get("gpu", [])
@@ -678,7 +682,10 @@ def run(args, scan):
         registry = {r["ticket"]: r for r in all_records()}
         rows = [report(row, True, registry) for row in registry.values()]
         ok = rows and all(r["status"] == "pass" for r in rows)
-        return dict(status="pass" if ok else "incomplete", scope="local ticket inventory",
+        archived = ("ACCEPTED", "ABANDONED", "INTEGRATED_UNACCEPTED", "EVIDENCE_LOST")
+        summary = {s.lower(): sum(r["stage"] == s for r in rows) for s in archived}
+        summary["active"] = len(rows) - sum(summary.values())
+        return dict(status="pass" if ok else "incomplete", scope="local ticket inventory", summary=summary,
                     metrics={r["ticket"]: [r["stage"], *r["missing"],
                              *(["legacy evidence"] if r.get("protocol") != 2 and r["stage"] == "ACCEPTED" else [])]
                              for r in rows})
