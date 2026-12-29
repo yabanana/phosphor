@@ -72,7 +72,9 @@ def run(args):
             "Do not stage, commit, push, change Git metadata, access the ticket registry or other worktrees, "
             "use the network, call other agents or Codex, run the renderer, GPU tools or device tests. "
             "Keep PHOSPHOR_ROLE=writer and PHOSPHOR_NO_GPU_RUN=1. Use only explicitly authorized portable CPU "
-            "checks. Leave edits unstaged. Report changes, evidence, limits and remaining checks in Italian.\n"
+            "checks. Leave edits unstaged. For refactors identify the caller, the redundant state or decision "
+            "removed, what the hardest function still does, and a counterexample that distinguishes a wrong edit. "
+            "Report changes, evidence, limits and remaining checks in Italian.\n"
             + json.dumps(brief, ensure_ascii=False))
         folder = Path(tempfile.mkdtemp(prefix="worker-" + req["ticket"] + "-", dir=advisor.repository()))
         (folder / "request.json").write_text(json.dumps(brief, indent=2))

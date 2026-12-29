@@ -22,6 +22,8 @@ Usa lo stesso insieme di file sulle revisioni, includendo sorgente, destinazione
 
 ## Strumenti sul checkout
 
+In `diff` e `review`, `touched_peaks` mostra per ogni lato un massimo di complessità ciclomatica e uno di cognitiva sui file host aggiunti, modificati o rimossi. Include le funzioni rimaste uguali nei file modificati. Confronta le firme, perché i massimi possono appartenere a funzioni diverse. Dove mancano definizioni il lato è vuoto. `partial` segnala stime da verificare sul sorgente. Anche `checkpoint` e `ready` conservano questi dati nei rispettivi report. Il dato orienta la review senza introdurre soglie né sostituire il confronto dei chiamanti e degli shader.
+
 Usa la [CLI unica](qualita.md) nel worktree autorizzato. Parti da `./phosphor quality inspect --head HEAD`, poi confronta con `./phosphor quality diff --base <sha>` e sul risultato finale con `./phosphor quality review --base <sha>`. Il profilo sintattico riguarda tutte le funzioni del perimetro. I controlli nativi sugli header richiedono le unità che li includono.
 
 Registra profilo, versioni, opzioni e perimetro. Verifica che il parser raggiunga anche la fine dei file, ad esempio `SceneStore::Impl::sync` e `verify`. Un recupero sintattico richiede un controllo locale sul simbolo decisivo. Per le misure native confronta lo stesso compilatore e le stesse opzioni su entrambe le versioni. Non scambiare le stime della CLI con i valori di Clang, Lizard o NCSS. Per NPath riporta solo una misura con semantica dichiarata. In alternativa descrivi le combinazioni effettivamente raggiungibili.

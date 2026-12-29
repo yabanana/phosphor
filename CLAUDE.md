@@ -5,7 +5,9 @@
 The user's current top-level Claude chat coordinates the active task, one at a time.
 Claude agents, including writers and reviewers, may [consult Codex](runbooks/orchestrazione.md)
 directly through `quality consult` for read-only advice. Only the top-level Claude
-coordinator may use `quality worker` to assign a CPU ticket to Sol xhigh.
+coordinator may use `quality worker`. Before dispatching a workflow, reserve the next
+eligible unassigned CPU change for Sol xhigh. Reuse valid work and verify the diff.
+At each refactor checkpoint compare the hardest function and its callers with the base.
 Codex cannot delegate further. A pause applies to all lanes until explicitly lifted.
 
 For a critical change, state the observable contract, justify the smallest

@@ -47,6 +47,18 @@ def difference(rows, previous):
             yield f
 
 
+def touched_peaks(rows, changed):
+    """Include unchanged functions in edited files, even when total complexity fell."""
+    local = [row for row in rows if row["path"] in changed]
+    if not local:
+        return {}
+    peaks = {}
+    for metric in ("cyclomatic", "cognitive"):
+        row = max(local, key=lambda f: f[metric])
+        peaks[metric] = {k: row[k] for k in ("path", "line", "name", "signature", metric, "partial")}
+    return peaks
+
+
 def compare(before, after, old_files, new_files):
     added = sorted(new_files.keys() - old_files.keys())
     deleted = sorted(old_files.keys() - new_files.keys())
@@ -59,6 +71,8 @@ def compare(before, after, old_files, new_files):
     decisions = [row["after"].get("cyclomatic", 1) - row["before"].get("cyclomatic", 1)
                  for row in functions if row["change"] != "ambiguous"]
     return dict(metrics=delta, before_metrics=a, after_metrics=b, findings=findings,
+                touched_peaks=dict(before=touched_peaks(before["functions"], changed),
+                                   after=touched_peaks(after["functions"], changed)),
                 resolved=list(difference(before["findings"], after["findings"])),
                 baseline_findings=len(before["findings"]),
                 changes=dict(added=added, deleted=deleted, modified=edited),

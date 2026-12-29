@@ -166,6 +166,18 @@ def dispatch(args):
     return integrations.doctor() if args.command == "doctor" else tickets.execute(args, integrations.run)
 
 
+def show_peaks(report):
+    if "touched_peaks" not in report:
+        print("  Touched C++ file peaks not recorded")
+        return
+    for side, peaks in report["touched_peaks"].items():
+        if not peaks:
+            print(f"  Touched C++ files ({side}) no measured definitions")
+        for metric, row in peaks.items():
+            print(f"  Touched C++ files ({side}) {metric} peak {row[metric]} "
+                  f"{row['path']}:{row['line']} {row['signature']}" + (" (partial)" if row["partial"] else ""))
+
+
 def show_diff(result, limit):
     if "proof_cases" in result:
         print("Declared proof case changes:", result["proof_cases"])
@@ -174,6 +186,7 @@ def show_diff(result, limit):
     print("Files:", ", ".join(f"{len(v)} {k}" for k, v in result["changes"].items()))
     print("Baseline diagnostics:", result["baseline_findings"], "resolved:", len(result["resolved"]))
     print(f"Paired and unique decisions: +{result['added_decisions']} / -{result['removed_decisions']}")
+    show_peaks(result)
     if result.get("suggested_checks"):
         print("Suggested checks (not executed):", ", ".join(result["suggested_checks"]))
     for key, delta in result["metrics"].items():
@@ -221,6 +234,12 @@ def show_measurements(result, limit):
         print("Base:", result["base"], "candidate:", result.get("candidate", {}).get("commit", "pending"))
         for key, value in result["metrics"].items():
             print(f"  {key}: {value}")
+        if result["command"] in ("checkpoint", "ready", "audit"):
+            for key, phase in (("candidate", "ready"), ("first", "checkpoint")):
+                if key in result:
+                    print(f"  Recorded {phase} {result[key]['commit']}")
+                    show_peaks(result[key].get("report", {}))
+                    break
         return
     for side in ("base", "head"):
         if side in result:

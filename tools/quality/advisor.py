@@ -60,14 +60,19 @@ def repository():
     return Path(result.stdout.strip()) / "phosphor-quality" / "advice"
 
 
+def coordinator_context():
+    return (not os.getenv("CLAUDE_CODE_AGENT_ID") and not os.getenv("CLAUDE_CODE_AGENT_TYPE")
+            and os.getenv("PHOSPHOR_ROLE", "").lower() in ("", "coordinator")
+            and os.getenv("PHOSPHOR_NO_GPU_RUN", "").strip().lower() in ("", "off", "0", "false", "no"))
+
+
 def session(action, cwd=None):
     """Authority is project-local; the one-use permit is bound to the calling session."""
     sid = os.getenv("CLAUDE_CODE_SESSION_ID", "")
     role = os.getenv("PHOSPHOR_ROLE", "").lower()
     if not sid or role not in ("", "coordinator", "writer", "reviewer"):
         raise ValueError("A Claude project session is required")
-    if action == "worker" and (os.getenv("CLAUDE_CODE_AGENT_ID") or os.getenv("CLAUDE_CODE_AGENT_TYPE")
-                               or role not in ("", "coordinator") or os.getenv("PHOSPHOR_NO_GPU_RUN") == "1"):
+    if action == "worker" and not coordinator_context():
         raise ValueError("A top-level Claude coordinator is required")
     store = repository()
     config = json.loads((store / "coordinator.json").read_text())
@@ -159,14 +164,23 @@ def shell_hook(event, tool, command):
         raise ValueError("Use one literal quality consult or coordinator-only quality worker command")
 
 
+def guidance(event):
+    message = (f"Phosphor: follow {ROOT}/runbooks/orchestrazione.md and the current mandate, including pauses. "
+               f"Claude agents may use {ROOT}/phosphor quality consult for read-only advice. ")
+    if not event.get("agent_id") and not event.get("agent_type") and coordinator_context():
+        message += ("Coordinator: resume existing work first. Before dispatching lanes, reserve the next unassigned "
+                    "independent CPU change for Sol xhigh via quality worker or name the blocker. "
+                    "Give each lane one outcome and disjoint files. At checkpoints compare the hotspot, state and caller cost. "
+                    "Protect evidence and budget disk space before concurrent jobs.")
+    elif event["hook_event_name"] != "SessionStart":
+        return
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": event["hook_event_name"],
+                                             "additionalContext": message}}))
+
+
 def hook(event):
     if event.get("hook_event_name") == "SessionStart":
-        message = (f"Phosphor: read {ROOT}/runbooks/orchestrazione.md. "
-                   f"Claude agents may use {ROOT}/phosphor quality consult for read-only advice. "
-                   "Only the top-level coordinator may use quality worker for a CPU-only Sol writer. "
-                   "Follow the user's current scope and any pause.")
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": message}}))
-        return
+        return guidance(event)
     tool, data = event.get("tool_name", ""), event.get("tool_input", {})
     if tool in ("Bash", "PowerShell"):
         return shell_hook(event, tool, data.get("command", "").strip())
@@ -184,6 +198,8 @@ def hook(event):
     if tool.lower().startswith("mcp__codex") or any("codex" in str(data.get(field, "")).lower()
             for field in ("skill", "subagent_type", "agent_type")):
         raise ValueError("No direct plugin or agent relay to Codex in this session")
+    if event.get("hook_event_name") == "PreToolUse" and tool in ("Agent", "Task", "Workflow"):
+        guidance(event)
 
 
 def load_request(args):

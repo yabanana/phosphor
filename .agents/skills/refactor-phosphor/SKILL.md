@@ -31,6 +31,6 @@ Scrivi la relazione tra stato iniziale e candidato. Per ogni comando dimostra ch
 
 ## Decisione finale
 
-Al primo verde e sul diff finale riesamina tutti i chiamanti e ripeti il confronto. Conta separatamente decisioni rimosse e aggiunte. Un metodo più corto che lascia gli stessi obblighi a tre client ha spostato il problema. Conserva la versione più chiara a parità di garanzie. Per una tesi di velocità applica il criterio del piano su carichi equivalenti.
+Al primo verde e sul diff finale confronta i [picchi nei file toccati](../../../runbooks/misure.md) e i chiamanti. Segui anche funzioni spostate e responsabilità trasferite. Mostra una distinzione di stato o una decisione eliminata, l’effetto sul chiamante e un controesempio che il test rileva. Se il percorso bersaglio resta invariato, spiega il vincolo oppure mantienilo aperto nel piano. Per una tesi di velocità applica il criterio del piano su carichi equivalenti.
 
 Riporta cosa il chiamante può smettere di fare, quale costo rimane e la prova che esclude l’alternativa. Se emerge uno scarto inspiegato isola il passo, conserva l’evidenza e riparti dall’ultima versione verificata. Segui la [review indipendente](../../../runbooks/sviluppo.md#review-indipendente).

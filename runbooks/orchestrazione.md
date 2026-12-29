@@ -2,6 +2,16 @@
 
 La chat principale di Claude Code a cui il proprietario affida il lavoro coordina la fase corrente. Vale per refactoring e nuovi sviluppi. Nessun ID permanente da modificare cambiando chat. Lavora con un coordinatore alla volta. Un cambio di chat non estende le autorizzazioni e non riattiva un lavoro sospeso.
 
+## A ogni avvio, ripresa e workflow
+
+1. Leggi il registro e l’ultimo handoff. Per ogni incarico riprendi da SHA, risultato già verificato e prima prova mancante. Se il contratto è pronto passa alla scrittura. Riapri l’analisi solo per una nuova evidenza, una dipendenza cambiata o una decisione ancora aperta.
+2. Prima di distribuire i nuovi incarichi, riserva a Sol il prossimo intervento di scrittura CPU indipendente, autorizzato, senza autore e con criterio verificabile. Il coordinatore lo avvia in parallelo alle corsie disgiunte. Se manca una condizione, indica quale nel normale handoff e rivalutala al prossimo incarico utile. Lascia proseguire i writer già attivi.
+3. Dividi il lavoro restante per esito controllabile, con un solo autore per file, una controprova e una condizione di arresto. Mantieni indipendenti i revisori. Riutilizza i risultati compatibili con la revisione e le regole del ticket. Una nuova revisione richiede prove proprie.
+4. Prima di sovrapporre campagne stima spazio di picco, copie e risorse occupate. Procedi con lavoro indipendente durante le attese. Se manca spazio sospendi il solo carico a rischio. Pulisci esclusivamente temporanei tuoi, inutilizzati e rigenerabili. Conserva gli originali delle prove, inclusi quelli duplicati, senza riclonarli o sostituirli. Verifica le impronte e ripeti i casi danneggiati in percorsi nuovi.
+5. Al checkpoint confronta il punto più complesso e i suoi chiamanti con la base. Nel resoconto esistente indica cosa è stato eliminato, cosa resta necessario e quale prova smentirebbe la soluzione. Prima di dichiarare completa un’integrazione confronta le teste previste col destinatario, verifica i cambi riscritti sul contenuto e cita esclusioni e recuperi.
+
+Per correggere un collo di bottiglia usa lavoro accettato, tempo di attesa, ripetizioni e costo del coordinamento quando disponibili. Cambia una cosa alla volta e verifica l’effetto al giro successivo. Il solo numero di agenti o token non basta.
+
 ## Quando chiedere un secondo parere
 
 Il coordinatore e i sottoagenti Claude, inclusi writer, revisori e agenti dei workflow, possono consultare direttamente Codex in sola lettura. Formula una domanda che possa cambiare una decisione nel tuo incarico. Riporta al coordinatore il risultato e il riscontro sul codice. Ripeti un consulto se una nuova osservazione smentisce la spiegazione precedente.
@@ -57,9 +67,9 @@ Solo la chat principale Claude può usare `quality worker`. Assegna a `gpt-6.2-s
 ./phosphor quality worker --request .cache/quality/questions/scene-write.json --execute
 ```
 
-Il primo comando mostra il piano. Il secondo riserva il ticket e avvia Sol in una copia temporanea pulita con `workspace-write`, ruolo writer e `PHOSPHOR_NO_GPU_RUN=1`. Autorizza solo prove CPU portabili. Verifiche GPU e integrazione restano al coordinatore. Ticket distinti con file disgiunti possono procedere in parallelo.
+Il primo comando mostra il piano. Il secondo riserva il ticket e avvia Sol in una copia temporanea pulita con `workspace-write`, ruolo writer e `PHOSPHOR_NO_GPU_RUN=1`. Autorizza solo prove CPU portabili. Verifiche GPU e integrazione restano al coordinatore. Ticket distinti con file disgiunti possono procedere in parallelo. Mantieni il checkout reale pulito fino alla consegna. Per un vincolo specifico passa nella richiesta il comportamento da preservare e il caso che lo rende osservabile.
 
-La CLI verifica i percorsi sul contratto e ricontrolla ticket, SHA e pulizia dello slot prima di applicare la patch senza commit. Il report e la patch restano nel Git comune. Controlla il diff e segui le normali prove e review indipendenti. Il successo del comando indica solo che la patch è stata applicata.
+La CLI verifica i percorsi sul contratto e ricontrolla ticket, SHA e pulizia dello slot prima di applicare la patch senza commit. Nell’handoff distingui consulto, piano, avvio e patch applicata. Cita ticket, SHA, `result.patch` in `phosphor-quality/advice/worker-*` e riscontro nel diff dello slot. Se il comando fallisce conserva il motivo. Anche una patch presente su disco può essere rimasta fuori dallo slot. Segui le normali prove e review indipendenti.
 
 ## Esecuzione dei due comandi
 

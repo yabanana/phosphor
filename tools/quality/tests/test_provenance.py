@@ -185,6 +185,29 @@ class Provenance(unittest.TestCase):
 
 
 class Advisor(unittest.TestCase):
+    def test_coordinator_gets_guidance_on_resume_and_dispatch_without_a_grant(self):
+        for event in (dict(hook_event_name="SessionStart", source="compact"),
+                      dict(hook_event_name="PreToolUse", tool_name="Workflow", tool_input={}),
+                      dict(hook_event_name="PreToolUse", tool_name="Agent", tool_input={})):
+            with self.subTest(event=event), patch("builtins.print") as output, patch.object(advisor, "allow_once") as grant:
+                advisor.hook(event)
+                response = json.loads(output.call_args.args[0])["hookSpecificOutput"]
+                self.assertEqual(set(response), {"hookEventName", "additionalContext"})
+                self.assertEqual(response["hookEventName"], event["hook_event_name"])
+                self.assertIn("quality worker", response["additionalContext"])
+                self.assertIn("Sol", response["additionalContext"])
+                grant.assert_not_called()
+        with patch("builtins.print") as output:
+            advisor.hook(dict(event, agent_id="child"))
+            advisor.hook(dict(event, tool_name="Bash", tool_input={"command": "git status"}))
+            output.assert_not_called()
+        for env in ({"PHOSPHOR_ROLE": "writer"}, {"CLAUDE_CODE_AGENT_ID": "child"}, {"PHOSPHOR_NO_GPU_RUN": "1"}):
+            with self.subTest(env=env), patch.dict(os.environ, env), patch("builtins.print") as output:
+                advisor.hook(dict(hook_event_name="SessionStart", source="compact"))
+                self.assertNotIn("quality worker", output.call_args.args[0])
+                advisor.hook(event)
+                output.assert_called_once()
+
     def test_inspection_is_not_a_consultation(self):
         for command in ("git show HEAD:tools/quality/advisor.py | sed -n 40,115p",
                         "pgrep -fl 'phosphor|codex|ninja|metal-tt' | head -20",
