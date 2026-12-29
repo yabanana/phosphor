@@ -19,7 +19,7 @@ namespace phosphor {
 //   overflow    the overflow word and gate are 0 (a capacity that is an
 //               upper bound can never overflow)
 //   candidates  the candidate list, class ranges and phase-A indirect
-//               arguments equal buildCandidatesReference exactly
+//               arguments equal buildSplitCandidatesReference(...).opaque exactly
 //   decisionsA  every candidate's recorded phase-A decision equals
 //               meshletDecisionPhaseA against the history snapshot, except
 //               where the decision flips inside the rounding band (bounds
@@ -60,7 +60,6 @@ struct MeshletCheckInput {
     std::span<const u32>              sceneFlags;  // F5 cull flags (GPU readback)
     std::span<const GPUMeshInfo>      meshes;      // CPU (GpuScene)
     std::span<const GPUMeshletBounds> bounds;      // CPU (GpuScene)
-    std::span<const GPUMeshlet>       meshlets;    // CPU (GpuScene)
     std::span<const GPUMeshletCandidate> candidates; // capacity
     std::span<const GPUMeshletCandidate> bList;      // capacity
     std::span<const u32> bFlags;                     // capacity
@@ -76,9 +75,6 @@ struct MeshletCheckInput {
     const GPUMeshletDrawRange* transparentRange = nullptr;
     const u32* transparentArgs = nullptr; // TRANSPARENT_ARGS_WORDS
     GPUTransparentCounters transparentCounters{};
-    // F16 ticket 12: the frame's GPUMeshletCullParams::transparentTriangleBudget (the platform readback copies it from `params` on a
-    // frame that ran the list); the default keeps a synthetic input at the whole cap.
-    u32 transparentTriangleBudget = TRANSPARENT_TRIANGLE_CAP;
     // Pyramids read back level after level (tight rows) and the final depth.
     std::span<const float> history;  // phase A's
     std::span<const float> current;  // phase B's (two-phase)

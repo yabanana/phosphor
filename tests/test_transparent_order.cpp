@@ -19,6 +19,7 @@
 #include "scene/camera.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
+#include "support/unsplit_candidates.h"
 #include "testbench/testbench.h"
 #include "testbench/transparency_validation.h"
 
@@ -234,7 +235,6 @@ struct Frame {
     std::array<GPUInstance, 6> instances{};
     std::array<u32, 6> sceneFlags{};
     std::array<GPUMeshletBounds, 6> bounds{};
-    std::array<GPUMeshlet, 6> meshlets{};
     std::vector<GPUMeshletCandidate> candidates = std::vector<GPUMeshletCandidate>(kCapacity);
     std::vector<GPUMeshletCandidate> tCandidates = std::vector<GPUMeshletCandidate>(kCapacity);
     std::vector<u32> decisions = std::vector<u32>(kDecisionWords, 0u);
@@ -313,7 +313,6 @@ struct Frame {
         in.sceneFlags = sceneFlags;
         in.meshes = meshes;
         in.bounds = bounds;
-        in.meshlets = meshlets;
         in.candidates = candidates;
         in.bList = candidates;
         in.bFlags = bFlags;

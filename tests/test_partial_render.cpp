@@ -25,6 +25,7 @@
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "scene/procedural.h"
+#include "support/unsplit_candidates.h"
 #include "testbench/testbench.h"
 #include "testbench/transparency_validation.h"
 
@@ -333,7 +334,6 @@ struct Frame {
     std::array<GPUInstance, 6> instances{};
     std::array<u32, 6> sceneFlags{};
     std::array<GPUMeshletBounds, 6> bounds{};
-    std::array<GPUMeshlet, 6> meshlets{};
     std::vector<GPUMeshletCandidate> candidates = std::vector<GPUMeshletCandidate>(kCapacity);
     std::vector<GPUMeshletCandidate> tCandidates = std::vector<GPUMeshletCandidate>(kCapacity);
     std::vector<u32> decisions = std::vector<u32>(kDecisionWords, 0u);
@@ -416,7 +416,6 @@ struct Frame {
         in.sceneFlags = sceneFlags;
         in.meshes = meshes;
         in.bounds = bounds;
-        in.meshlets = meshlets;
         in.candidates = candidates;
         in.bList = candidates;
         in.bFlags = bFlags;
@@ -430,7 +429,7 @@ struct Frame {
         in.transparentRange = &tRange;
         in.transparentArgs = tArgs.data();
         in.transparentCounters = tCounters;
-        in.transparentTriangleBudget = budget;
+        in.params.transparentTriangleBudget = budget;
         return in;
     }
 };
@@ -880,12 +879,12 @@ bool burstModuleOk(const std::string& burst, const std::string& draw) {
 
 // P6: the self-check wiring.
 bool checkWiringOk(const std::string& checker, const std::string& platform) {
-    if (!eachOnce(checker, {"transparentAdmission(transparentOrderTriangles(order,in.instances,in.meshes),in.transparentTriangleBudget)",
+    if (!eachOnce(checker, {"transparentAdmission(transparentOrderTriangles(order,in.instances,in.meshes),"
+                            "in.params.transparentTriangleBudget)",
                             "orderTransparentList(admittedTransparentOrder(order,admission.first),in.instances,in.meshes)"}))
         return false;
     if (countOf(checker, "orderTransparentList(order,") != 0u) return false;
-    return inOrderOnce(platform, {"in.transparentCounters=mesh.transparentCounters(slot);",
-                                  "in.transparentTriangleBudget=in.params.transparentTriangleBudget;"});
+    return inOrderOnce(platform, {"in.transparentCounters=mesh.transparentCounters(slot);"});
 }
 
 bool nearly(float a, double b) { return std::abs(static_cast<double>(a) - b) <= 1e-6 * std::max(1.0, std::abs(b)); }
@@ -1431,5 +1430,5 @@ TEST_CASE("F16 12 P6: the self-check reads the admitted tail with the frame's bu
     const std::string checker  = codeOf("src/renderer/meshlet_check.cpp");
     const std::string platform = codeOf("src/platform/metal/meshlet_check.cpp");
     CHECK(checkWiringOk(checker, platform));
-    CHECK_FALSE(checkWiringOk(damage(checker, "in.transparentTriangleBudget)", "TRANSPARENT_TRIANGLE_CAP)"), platform));
+    CHECK_FALSE(checkWiringOk(damage(checker, "in.params.transparentTriangleBudget)", "TRANSPARENT_TRIANGLE_CAP)"), platform));
 }

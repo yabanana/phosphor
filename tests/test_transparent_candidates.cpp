@@ -14,6 +14,7 @@
 #include "renderer/transparent_list.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
+#include "support/unsplit_candidates.h"
 #include "testbench/testbench.h"
 #include "testbench/transparency_validation.h"
 

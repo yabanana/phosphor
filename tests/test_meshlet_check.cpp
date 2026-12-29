@@ -5,6 +5,9 @@
 #include "renderer/meshlet_cull_math.h"
 #include "renderer/meshlet_cull_reference.h"
 #include "renderer/meshlet_layout.h"
+#include "renderer/transparent_candidates.h"
+#include "renderer/transparent_list.h"
+#include "support/unsplit_candidates.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -53,7 +56,6 @@ struct Frame {
     std::vector<u32> sceneFlags;
     std::vector<GPUMeshInfo> meshes;
     std::vector<GPUMeshletBounds> bounds;
-    std::vector<GPUMeshlet> meshlets;
     std::vector<GPUMeshletCandidate> candidates, bList;
     std::vector<u32> bFlags, decisions;
     GPUMeshletDrawRange ranges[MESHLET_DRAWS] = {};
@@ -75,7 +77,6 @@ struct Frame {
         in.sceneFlags = sceneFlags;
         in.meshes = meshes;
         in.bounds = bounds;
-        in.meshlets = meshlets;
         in.candidates = candidates;
         in.bList = bList;
         in.bFlags = bFlags;
@@ -164,7 +165,6 @@ Frame buildFrame() {
             b.coneCutoff  = 1.0f;
         }
         f.bounds.push_back(b);
-        f.meshlets.push_back({i * 8, 8, i * 36, 12});
     }
 
     // Camera at (0, 0, 10) looking down -z: half-extents at z = 0 are 7.7 x 5.8
@@ -497,4 +497,60 @@ TEST_CASE("meshlet check: a truncated current pyramid fails without reading out 
     const MeshletCheckResult r = checkMeshletFrame(in);
     CHECK_FALSE(r.pass);
     CHECK(r.failures.find("pyramids") != std::string::npos);
+}
+
+TEST_CASE("Meshlet check: a frame without the list has one failure for a blended meshlet") {
+    Frame f = buildFrame();
+    REQUIRE(checkMeshletFrame(f.input()).pass);
+    f.materials[1].flags |= MATERIAL_FLAG_BLEND;
+    const MeshletCheckResult r = checkMeshletFrame(f.input());
+    CHECK_FALSE(r.pass);
+    CHECK(r.candidates == f.cand.total);
+    CHECK(r.failures == "transparent: 8 blended meshlets in the opaque list (the transparent list did not run); ");
+}
+
+TEST_CASE("Meshlet check: the triangle budget is the one of the parameters") {
+    std::array<GPUMaterial, 1> materials{};
+    materials[0].flags = MATERIAL_FLAG_BLEND;
+    std::array<GPUMeshInfo, 1> meshes{};
+    meshes[0].meshletCount = 1;
+    meshes[0].indexCount = 12;
+    std::array<GPUInstance, 2> instances{};
+    for (GPUInstance& i : instances) {
+        i.flags = INSTANCE_FLAG_VALID;
+        i.modelMatrix[0] = i.modelMatrix[5] = i.modelMatrix[10] = i.modelMatrix[15] = 1.0f;
+    }
+    const std::array<u32, 2> visible{1, 1};
+    std::array<GPUMeshletDrawRange, 3> none{};
+    for (u32 c = 0; c < 3; ++c) none[c] = {0, 0, c, MESHLET_PHASE_A};
+    const std::array<u32, 9> noGroups{0, 1, 1, 0, 1, 1, 0, 1, 1};
+    const auto pass = [&](u32 budget, const std::vector<GPUMeshletCandidate>& drawn) {
+        const u32 n = static_cast<u32>(drawn.size());
+        const GPUMeshletDrawRange range{0, n, TRANSPARENT_RANGE_CLASS, MESHLET_PHASE_A};
+        const std::array<u32, TRANSPARENT_ARGS_WORDS> args{candidateObjectGroups(n), 1, 1, candidateDirectGridX(n),
+                                                         candidateDirectGridY(n), 1};
+        MeshletCheckInput in;
+        in.capacity = 2;
+        in.slotCount = 2;
+        in.instances = instances;
+        in.materials = materials;
+        in.sceneFlags = visible;
+        in.meshes = meshes;
+        in.ranges = none.data();
+        in.args = noGroups.data();
+        in.transparentList = true;
+        in.transparentCandidates = drawn;
+        in.transparentRange = &range;
+        in.transparentArgs = args.data();
+        in.transparentCounters.candidates = n;
+        in.params.transparentOrderCommands = 2;
+        in.params.transparentTriangleBudget = budget;
+        const MeshletCheckResult r = checkMeshletFrame(in);
+        INFO(r.failures);
+        return r.pass;
+    };
+    CHECK(pass(4, {{1, 0}}));
+    CHECK_FALSE(pass(4, {{0, 0}, {1, 0}}));
+    CHECK(pass(8, {{0, 0}, {1, 0}}));
+    CHECK_FALSE(pass(8, {{1, 0}}));
 }

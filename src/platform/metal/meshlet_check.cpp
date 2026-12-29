@@ -58,7 +58,6 @@ MeshletCheckResult MeshletChecker::check(const MeshRenderer& mesh, const SceneRe
     in.sceneFlags = {static_cast<const u32*>(flags->contents()), static_cast<size_t>(slots)};
     in.meshes    = gpuScene.meshInfos();
     in.bounds    = gpuScene.meshletBounds();
-    in.meshlets  = gpuScene.meshlets();
     const size_t cap = static_cast<size_t>(mesh.capacity());
     in.candidates = {static_cast<const GPUMeshletCandidate*>(f.candidates->contents()), cap};
     in.bList      = {static_cast<const GPUMeshletCandidate*>(f.bList->contents()), cap};
@@ -78,7 +77,6 @@ MeshletCheckResult MeshletChecker::check(const MeshRenderer& mesh, const SceneRe
         in.transparentRange      = static_cast<const GPUMeshletDrawRange*>(tf.range->contents());
         in.transparentArgs       = static_cast<const u32*>(tf.args->contents());
         in.transparentCounters   = mesh.transparentCounters(slot);
-        in.transparentTriangleBudget = in.params.transparentTriangleBudget; // F16 ticket 12: the frame's budget
     }
     auto floats = [](const MTL::Buffer* buf) {
         return std::span<const float>(static_cast<const float*>(const_cast<MTL::Buffer*>(buf)->contents()), buf->length() / 4);
