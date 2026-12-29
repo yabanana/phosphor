@@ -6,6 +6,7 @@ FetchContent_Declare(doctest
 FetchContent_MakeAvailable(doctest)
 
 add_executable(phosphor_tests
+    support/frame_scene.cpp
     test_main.cpp
     test_aliasing.cpp
     test_barrier_plan.cpp

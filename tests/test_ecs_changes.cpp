@@ -1,7 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "renderer/gpu_scene.h"
-#include "renderer/scene_extract.h"
+#include "support/frame_scene.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "scene/procedural.h"

@@ -390,6 +390,7 @@ add_custom_command(
     VERBATIM
 )
 add_executable(f9_spike ${CMAKE_SOURCE_DIR}/bench/soc/harness.cpp ${CMAKE_SOURCE_DIR}/bench/soc/soc_bench.cpp
+    ${CMAKE_SOURCE_DIR}/tests/support/frame_scene.cpp
     ${F9_SPIKE_SOURCES} ${F14_K2_METALLIB})
 target_include_directories(f9_spike PRIVATE ${CMAKE_SOURCE_DIR}/bench/soc)
 target_link_libraries(f9_spike PRIVATE phosphor_core metal_cpp IOReport meshoptimizer

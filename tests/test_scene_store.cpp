@@ -2,7 +2,7 @@
 
 #include "renderer/gpu_scene.h"
 #include "renderer/material_extension_pack.h"
-#include "renderer/scene_extract.h"
+#include "support/frame_scene.h"
 #include "renderer/gpu_queue.h"
 #include "renderer/scene_store.h"
 #include "renderer/scene_upload_route.h"
