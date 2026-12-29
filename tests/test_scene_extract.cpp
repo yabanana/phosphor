@@ -1,7 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "renderer/gpu_scene.h"
-#include "renderer/scene_extract.h"
+#include "support/frame_scene.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "scene/procedural.h"
@@ -237,30 +237,6 @@ TEST_CASE("mixed instances of several meshes produce contiguous, consistent batc
         if (k > 0) CHECK((fs.batches[k - 1].meshIndex != batch.meshIndex || fs.batches[k - 1].cull != batch.cull));
     }
     CHECK(covered == fs.instances.size());
-}
-
-TEST_CASE("forward pass work counts draws, indices and unique vertices per instance (OPT-0.4)") {
-    GpuScene scene;
-    const MeshData cube = ProceduralMeshes::generateCube(1.0f);
-    const MeshData cube2 = ProceduralMeshes::generateSphere(1.0f, 12, 8); // different vertex count
-    const MeshHandle a = scene.uploadMesh(cube);
-    const MeshHandle b = scene.uploadMesh(cube2);
-    GPUMaterial lib{};
-    scene.addMaterial(lib);
-    ECS ecs;
-    for (int i = 0; i < 3; ++i) addInstance(ecs, a, 0, false);
-    addInstance(ecs, b, 0, false);
-    FrameScene frame;
-    extractFrameScene(ecs, scene, frame);
-    frame.lights.resize(5);
-    const ForwardWork w = forwardPassWork(scene, frame, 320, 200);
-    CHECK(w.draws == frame.batches.size());
-    CHECK(w.instances == 4);
-    CHECK(w.indices == 3 * cube.indices.size() + cube2.indices.size());
-    CHECK(w.vertices == 3 * cube.positions.size() + cube2.positions.size());
-    CHECK(cube.positions.size() != cube2.positions.size());
-    CHECK(w.pixels == 64000);
-    CHECK(w.lights == 5);
 }
 
 TEST_CASE("rf.90.trs_matrix_matches_update") {

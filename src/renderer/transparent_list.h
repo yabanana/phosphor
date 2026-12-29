@@ -62,7 +62,7 @@ struct MeshletSplitRef {
 /// {s, meshletOffset + j} (no cap, as the base reference), ranges[c] = {first, count, c, MESHLET_PHASE_A}.
 /// `transparent`: the kept transparent slots in increasing slot order, same entries; ranges[0] = {0, total,
 /// TRANSPARENT_RANGE_CLASS, MESHLET_PHASE_A}, ranges[1] and ranges[2] value-initialised.  With transparencyBits == 0 the
-/// `opaque` result equals buildCandidatesReference and `transparent` is empty.
+/// `opaque` result includes every kept slot and `transparent` is empty.
 [[nodiscard]] MeshletSplitRef buildSplitCandidatesReference(std::span<const GPUInstance> instances,
                                                             std::span<const GPUMeshInfo> meshes,
                                                             std::span<const GPUMaterial> materials,

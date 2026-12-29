@@ -1,6 +1,7 @@
 #pragma once
 #include "renderer/gpu_types.h"
 #include "renderer/mesh_bounds.h"
+#include "renderer/scene_extract.h"
 #include <glm/glm.hpp>
 #include <optional>
 #include <span>
@@ -11,6 +12,9 @@ namespace phosphor {
 // reason to exclude geometry. Output is ascending slot order and reuses capacity.
 void reflectionProbeStaticSlots(std::span<const GPUInstance>,std::span<const GPUTransformNode>,
                                 std::span<const u32> motionSlots,std::vector<u32>& output);
+// No value for a missing mesh or material; otherwise the class from candidateCullClass.
+[[nodiscard]] std::optional<CullClass> reflectionProbeCullClass(const GPUInstance& instance,
+    std::span<const GPUMaterial> materials, u32 meshCount);
 struct ReflectionProbeBounds {glm::vec3 minimum,maximum;};
 // Matrices MUST be resolved WORLD matrices for the same capture frame, never
 // SceneStore's identity placeholders. Empty selection means all valid visible

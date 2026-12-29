@@ -236,7 +236,6 @@ struct LayerStack {
 };
 
 struct MaterialDescription {
-    u32          version = MATERIAL_DESCRIPTION_VERSION;
     BaseMaterial base;
 
     std::optional<SpecularBlock>     specular;

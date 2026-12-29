@@ -28,13 +28,10 @@ inline constexpr u8 CULL_RESULT_INVALID = 255;
 /// is no far plane.  Inside: dot(n, p) + w >= 0.
 std::array<glm::vec4, 5> extractFrustumPlanesReverseZ(const glm::mat4& viewProj);
 
-/// Fills GPUCullParams.  `proj11` = projection[1][1].  `cameraForward` is
-/// documentation only: the size test uses the near plane's normal, which
-/// equals it (checked by the unit tests), so no separate axis is stored.
+/// Fills GPUCullParams.  `proj11` = projection[1][1].
 /// groupCount = ceil(slotCount / SCENE_CULL_GROUP).
 GPUCullParams makeCullParams(const glm::mat4& viewProj, float proj11, u32 viewportHeight, glm::vec3 cameraPos,
-                             glm::vec3 cameraForward, float nearPlane, u32 flags, float maxDistance, float minPixels,
-                             u32 slotCount);
+                             float nearPlane, u32 flags, float maxDistance, float minPixels, u32 slotCount);
 
 /// Per slot: CULL_RESULT_INVALID, or cullSphere() of the instance's world
 /// sphere (0 visible, 1 frustum, 2 distance, 3 size).  `instances` must have

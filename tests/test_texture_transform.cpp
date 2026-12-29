@@ -4,6 +4,7 @@
 #include "pipeline/pipeline_key.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/material_extension_pack.h"
+#include "renderer/material_record.h"
 #include "renderer/scene_store.h"
 #include "renderer/temporal_layout.h"
 #include "scene/components.h"
@@ -84,7 +85,7 @@ TEST_CASE("F15.1 ticket 22: the transform block packs one transform per slot at 
     uniform.base.baseColorTexture.index = 1;
     uniform.base.baseColorTexture.transform = makeTransform(0.1f, 0.2f, 0.0f, 2.0f, 2.0f);
     CHECK(analyzeTextureTransforms(uniform).status == TextureTransformStatus::Uniform);
-    CHECK_FALSE(needsTextureTransformBlock(uniform));
+    CHECK(ttFlagBits(false, uniform) == 0u);
     const TextureTransformBlock empty = packTextureTransforms(uniform);
     for (const auto& r : empty)
         for (u32 w : r.w) CHECK(w == 0u);
@@ -268,8 +269,8 @@ TEST_CASE("F15.4 ticket 22: a layer stack with a transform is PerSlot (never bak
     sub.base.baseColorTexture.index = 4;
     sub.base.baseColorTexture.transform = makeTransform(0.1f, 0.0f, 0.0f, 2.0f, 2.0f);
     CHECK(analyzeTextureTransforms(sub).status == TextureTransformStatus::Uniform);
-    CHECK_FALSE(needsTextureTransformBlock(sub, false));
-    CHECK(needsTextureTransformBlock(sub, true)); // a layer target: no primitive bakes it
+    CHECK(ttFlagBits(false, sub) == 0u);
+    CHECK(ttFlagBits(true, sub) != 0u); // a layer target: no primitive bakes it
     const TextureTransformBlock forced = packTextureTransforms(sub, true);
     CHECK(record(forced, 0).slotMask == (1u << TT_SLOT_BASE_COLOR));
     // the temporal parameters carry the extension buffer pointer at an 8-aligned offset, size unchanged
@@ -320,4 +321,72 @@ TEST_CASE("F15.4 ticket 22: a material used directly AND as a layer is never tra
         const GPUMaterial& s = store.materials()[stackIdx];
         CHECK((s.flags & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) == 0u);
     }
+}
+
+TEST_CASE("Texture transform: the block follows the flags of the record") {
+    MaterialDescription plain, uniform, uvSets;
+    uniform.base.baseColorTexture.index = 1;
+    uniform.base.baseColorTexture.transform = makeTransform(0.1f, 0.2f, 0.0f, 2.0f, 2.0f);
+    uvSets = perSlotDescription();
+    uvSets.base.emissiveTexture.texCoord = 1;
+    struct Row { const char* name; MaterialDescription d; u32 direct, layer; };
+    const Row rows[] = {
+        {"no transform", plain, 0u, 0u},
+        {"uniform", uniform, 0u, MATERIAL_FLAG_LAYER_TRANSFORM},
+        {"per slot", perSlotDescription(), MATERIAL_FLAG_TEXTURE_TRANSFORM, MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM},
+        {"two UV sets", uvSets, 0u, 0u}};
+    for (const Row& r : rows)
+        for (const bool layerTarget : {false, true}) {
+            CAPTURE(r.name);
+            CAPTURE(layerTarget);
+            const u32 flags = ttFlagBits(layerTarget, r.d);
+            CHECK(flags == (layerTarget ? r.layer : r.direct));
+            CHECK((record(packTextureTransforms(r.d, layerTarget), 0).slotMask != 0u) == (flags != 0u));
+        }
+}
+
+TEST_CASE("Texture transform: two textures on the second UV set agree") {
+    MaterialDescription d;
+    d.base.baseColorTexture.index = 1;
+    d.base.baseColorTexture.texCoord = 1;
+    d.base.emissiveTexture.index = 2;
+    d.base.emissiveTexture.texCoord = 1;
+    CHECK(analyzeTextureTransforms(d).status == TextureTransformStatus::None);
+    CHECK(analyzeTextureTransforms(d).uvSet == 1u);
+    d.base.baseColorTexture.transform = d.base.emissiveTexture.transform = makeTransform(0.1f, 0.2f, 0.0f, 2.0f, 2.0f);
+    CHECK(analyzeTextureTransforms(d).status == TextureTransformStatus::Uniform);
+    CHECK(analyzeTextureTransforms(d).uvSet == 1u);
+    CHECK(analyzeTextureTransforms(d).reason.empty());
+}
+
+TEST_CASE("Store: an own uniform transform reserves no extension group") {
+    GpuScene scene;
+    ECS ecs;
+    SceneStore store;
+    const MeshHandle mesh = scene.uploadMesh(ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1));
+    const auto add = [&](const MaterialDescription& d) {
+        const EntityID e = ecs.createEntity();
+        ecs.addComponent(e, TransformComponent{});
+        MeshInstanceComponent mi{};
+        mi.meshHandle = mesh;
+        mi.setVisible(true);
+        ecs.addComponent(e, std::move(mi));
+        MaterialComponent mc{};
+        mc.extension = std::make_shared<MaterialDescription>(d);
+        ecs.addComponent(e, std::move(mc));
+    };
+    MaterialDescription uniform;
+    uniform.base.baseColorTexture.index = 1;
+    uniform.base.baseColorTexture.transform = makeTransform(0.1f, 0.2f, 0.0f, 2.0f, 2.0f);
+    REQUIRE(analyzeTextureTransforms(uniform).status == TextureTransformStatus::Uniform);
+    add(uniform);
+    store.sync(ecs, scene);
+    CHECK(store.verifyAgainstEcs(ecs, scene) == "");
+    CHECK(store.extensionGroupCapacity() == 0u);
+    CHECK(store.extensions().empty());
+    add(perSlotDescription());
+    store.clear();
+    store.sync(ecs, scene);
+    CHECK(store.verifyAgainstEcs(ecs, scene) == "");
+    CHECK(store.extensionGroupCapacity() >= MATERIAL_TT_GROUPS);
 }

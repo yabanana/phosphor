@@ -1,7 +1,7 @@
 #include "renderer/reflection_probe.h"
 #include "renderer/dfg_table.h"
 #include <glm/gtc/type_ptr.hpp>
-#include "renderer/cull_math.h"
+#include "renderer/transparent_candidates.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
@@ -29,6 +29,11 @@ void reflectionProbeStaticSlots(std::span<const GPUInstance> instances,std::span
         }
         if(eligible)output.push_back(slot);
     }
+}
+std::optional<CullClass> reflectionProbeCullClass(const GPUInstance& instance,
+    std::span<const GPUMaterial> materials, u32 meshCount) {
+    if (instance.meshIndex >= meshCount || instance.materialIndex >= materials.size()) return std::nullopt;
+    return static_cast<CullClass>(candidateCullClass(instance.flags, materials[instance.materialIndex].flags));
 }
 std::optional<ReflectionProbeBounds> reflectionProbeWorldBounds(std::span<const GPUInstance> instances,
     std::span<const MeshLocalBounds> meshes,std::span<const float> worlds,std::span<const u32> selection) {

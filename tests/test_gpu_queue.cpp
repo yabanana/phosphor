@@ -5,6 +5,7 @@
 #include "renderer/gpu_queue.h"
 #include "renderer/gpu_scene_layout.h"
 
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <vector>
@@ -79,12 +80,14 @@ TEST_CASE("gpuQueueWrite: CPU-filled queue 0") {
     }
 }
 
-TEST_CASE("gpuQueueEmptyHeader") {
-    const GPUQueueHeader h = gpuQueueEmptyHeader(77);
-    CHECK(h.count == 0);
-    CHECK(h.capacity == 77);
-    CHECK(h.overflow == 0);
-    CHECK(h.groups[0] == 0);
-    CHECK(h.groups[1] == 0);
-    CHECK(h.groups[2] == 0);
+TEST_CASE("GPU queue: each word index names its field") {
+    const u32 entries[7] = {11, 12, 13, 14, 15, 16, 17};
+    std::array<u32, 8 + 4> words{};
+    gpuQueueWrite(words.data(), entries, 7, 4, 2);
+    CHECK(words[GPU_QUEUE_WORD_COUNT] == 7u);
+    CHECK(words[GPU_QUEUE_WORD_CAPACITY] == 4u);
+    CHECK(words[GPU_QUEUE_WORD_OVERFLOW] == 3u);
+    CHECK(words[GPU_QUEUE_WORD_GROUPS] == 2u);
+    CHECK(words[GPU_QUEUE_ARGS_OFFSET / sizeof(u32)] == 2u);
+    CHECK(words[GPU_QUEUE_WORD_ENTRIES] == 11u);
 }

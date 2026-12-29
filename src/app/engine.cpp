@@ -1579,8 +1579,8 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     if (options_.cullDistance > 0.0f) cullFlags |= CULL_FLAG_DISTANCE;
     if (options_.cullMinPixels > 0.0f) cullFlags |= CULL_FLAG_SIZE;
     const GPUCullParams cullParams = makeCullParams(projected, camera_->getProjection()[1][1], renderHeight, camPos,
-                                                    camera_->getFront(), camera_->getNear(), cullFlags, options_.cullDistance,
-                                                    options_.cullMinPixels, store_->slotCapacity());
+                                                    camera_->getNear(), cullFlags, options_.cullDistance, options_.cullMinPixels,
+                                                    store_->slotCapacity());
     SceneRenderer::FrameParams sceneParams;
     sceneParams.slot         = frame.slot;
     sceneParams.width = renderWidth;

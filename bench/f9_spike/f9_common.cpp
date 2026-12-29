@@ -1,6 +1,6 @@
 #include "f9_common.h"
 
-#include "renderer/scene_extract.h"
+#include "../../tests/support/frame_scene.h"
 #include "scene/ecs.h"
 #include "scene/gltf_loader.h"
 #include "scene/procedural.h"

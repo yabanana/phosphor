@@ -1,4 +1,5 @@
 #include "renderer/material_extension_pack.h"
+#include "renderer/material_record.h"
 
 #include <algorithm>
 #include <cmath>
@@ -136,10 +137,6 @@ MaterialExtGroup packMaterialExtensions(const MaterialDescription& d, u32 layerF
     return out;
 }
 
-bool needsTextureTransformBlock(const MaterialDescription& desc) {
-    return analyzeTextureTransforms(desc).status == TextureTransformStatus::PerSlot;
-}
-
 GPUTextureTransform makeGpuTextureTransform(const UvTransform& t) {
     const double c = std::cos(double(t.rotation)), s = std::sin(double(t.rotation));
     const double sx = t.scale[0], sy = t.scale[1];
@@ -153,14 +150,9 @@ GPUTextureTransform makeGpuTextureTransform(const UvTransform& t) {
     return g;
 }
 
-bool needsTextureTransformBlock(const MaterialDescription& desc, bool layerTarget) {
-    const TextureTransformStatus st = analyzeTextureTransforms(desc).status;
-    return st == TextureTransformStatus::PerSlot || (layerTarget && st == TextureTransformStatus::Uniform);
-}
-
 TextureTransformBlock packTextureTransforms(const MaterialDescription& desc, bool force, u32 debugBits) {
     TextureTransformBlock block{};
-    if (!needsTextureTransformBlock(desc, force)) return block;
+    if (ttFlagBits(force, desc) == 0u) return block;
     std::array<GPUTextureTransformRecord, MATERIAL_TT_RECORDS> recs{};
     u32 mask = 0;
     forEachTexture(desc, [&](const char* slot, const MaterialTextureRef& ref) {

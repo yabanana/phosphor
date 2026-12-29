@@ -34,7 +34,7 @@ import sys
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-UV_M = "uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I".split()
+UV_M = "uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I".split()
 NO_ARCHIVE = "--extra=--no-pipeline-archive"
 PHASE = pathlib.Path("/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16")
 MARKERS = PHASE / "build/f16-final-a6/markers"

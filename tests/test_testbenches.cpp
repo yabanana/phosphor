@@ -2,7 +2,7 @@
 
 #include "null_texture_manager.h"
 #include "renderer/gpu_scene.h"
-#include "renderer/scene_extract.h"
+#include "support/frame_scene.h"
 #include "renderer/scene_store.h"
 #include "scene/ecs.h"
 #include "scene/scene_builder.h"

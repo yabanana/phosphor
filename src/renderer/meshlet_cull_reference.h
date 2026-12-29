@@ -37,6 +37,9 @@ struct HiZPyramid {
     }
 };
 
+/// Minimum of the 2x2 source texels covered by (x, y), with 1.0 outside the source.
+float hizReduceTexel(const float* source, u32 width, u32 height, u32 x, u32 y);
+
 /// Exact reference of the reduction (min is exact in float).  `depth` is
 /// row-major width x height.
 HiZPyramid buildHiZReference(const float* depth, u32 width, u32 height);
@@ -72,14 +75,6 @@ struct MeshletListRef {
     GPUMeshletDrawRange              ranges[3] = {};
     u32                              total     = 0;
 };
-
-/// Every meshlet of every visible, valid slot < slotCount.  Class: double
-/// sided material -> 2, else mirrored -> 1, else 0.  Regions in class order,
-/// slots in increasing order inside a region, meshlets in order.
-/// `sceneFlags` = F5 cull flags per slot (bit 0 = visible).
-MeshletListRef buildCandidatesReference(std::span<const GPUInstance> instances, std::span<const GPUMeshInfo> meshes,
-                                        std::span<const GPUMaterial> materials, std::span<const u32> sceneFlags,
-                                        u32 slotCount);
 
 /// Phase-B list: stable compaction of the candidates with bFlags[i] != 0,
 /// class regions kept.

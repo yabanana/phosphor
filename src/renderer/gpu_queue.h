@@ -23,11 +23,13 @@
 #ifdef __METAL_VERSION__
 #include <metal_stdlib>
 #define PHOSPHOR_QUEUE_STATIC_ASSERT(cond, msg)
+#define PHOSPHOR_QUEUE_CONSTANT constant
 #else
 #include "core/types.h"
 
 #include <cstring>
 #define PHOSPHOR_QUEUE_STATIC_ASSERT(cond, msg) static_assert(cond, msg)
+#define PHOSPHOR_QUEUE_CONSTANT inline constexpr
 #endif
 
 namespace phosphor {
@@ -46,16 +48,16 @@ struct GPUQueueHeader {
 };
 PHOSPHOR_QUEUE_STATIC_ASSERT(sizeof(GPUQueueHeader) == 32, "GPUQueueHeader layout");
 
-#ifdef __METAL_VERSION__
-constant u32 GPU_QUEUE_ARGS_OFFSET = 16;  // offset of `groups` in the header
+PHOSPHOR_QUEUE_CONSTANT u32 GPU_QUEUE_ARGS_OFFSET = 16;  // offset of `groups` in the header
 // Word indices of the header fields and of the first entry (kernels see a
 // queue as a u32 / atomic_uint array: count and overflow are atomics).
-constant u32 GPU_QUEUE_WORD_COUNT    = 0;
-constant u32 GPU_QUEUE_WORD_CAPACITY = 1;
-constant u32 GPU_QUEUE_WORD_OVERFLOW = 2;
-constant u32 GPU_QUEUE_WORD_GROUPS   = 4;
-constant u32 GPU_QUEUE_WORD_ENTRIES  = 8;
+PHOSPHOR_QUEUE_CONSTANT u32 GPU_QUEUE_WORD_COUNT    = 0;
+PHOSPHOR_QUEUE_CONSTANT u32 GPU_QUEUE_WORD_CAPACITY = 1;
+PHOSPHOR_QUEUE_CONSTANT u32 GPU_QUEUE_WORD_OVERFLOW = 2;
+PHOSPHOR_QUEUE_CONSTANT u32 GPU_QUEUE_WORD_GROUPS   = 4;
+PHOSPHOR_QUEUE_CONSTANT u32 GPU_QUEUE_WORD_ENTRIES  = 8;
 
+#ifdef __METAL_VERSION__
 /// Where the calling lane may store its entries: [lo, lo + stored) of the
 /// queue (stored < n when the queue is full: the rest is dropped).
 struct GPUQueueSlice {
@@ -98,12 +100,6 @@ inline u32 gpuQueueFinish(device metal::atomic_uint* q, GPUQueueSlice s, u32 n, 
     return dropped;
 }
 #else
-inline constexpr u32 GPU_QUEUE_ARGS_OFFSET = 16;
-inline constexpr u32 GPU_QUEUE_WORD_COUNT    = 0;
-inline constexpr u32 GPU_QUEUE_WORD_CAPACITY = 1;
-inline constexpr u32 GPU_QUEUE_WORD_OVERFLOW = 2;
-inline constexpr u32 GPU_QUEUE_WORD_GROUPS   = 4;
-inline constexpr u32 GPU_QUEUE_WORD_ENTRIES  = 8;
 static_assert(GPU_QUEUE_WORD_ENTRIES * sizeof(u32) == sizeof(GPUQueueHeader), "entries follow the header");
 static_assert(GPU_QUEUE_WORD_GROUPS * sizeof(u32) == GPU_QUEUE_ARGS_OFFSET, "groups offset");
 /// Bytes of a queue buffer with room for `capacity` entries.
@@ -136,14 +132,6 @@ inline u64 gpuQueueWrite(void* dst, const u32* entries, u32 count, u32 capacity,
     std::memcpy(words, &h, sizeof(h));
     for (u32 i = 0; i < stored; ++i) words[GPU_QUEUE_WORD_ENTRIES + i] = entries[i];
     return gpuQueueBytes(0) + u64(stored) * sizeof(u32);
-}
-
-/// Header of an empty queue (what scene_queue_clear leaves: capacity kept,
-/// everything else 0, groups included).
-inline GPUQueueHeader gpuQueueEmptyHeader(u32 capacity) {
-    GPUQueueHeader h{};
-    h.capacity = capacity;
-    return h;
 }
 #endif
 

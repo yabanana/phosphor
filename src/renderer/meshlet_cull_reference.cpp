@@ -4,6 +4,17 @@
 
 namespace phosphor {
 
+float hizReduceTexel(const float* source, u32 width, u32 height, u32 x, u32 y) {
+    float m = 1.0f;
+    for (u32 dy = 0; dy < 2; ++dy) {
+        for (u32 dx = 0; dx < 2; ++dx) {
+            const u32 sx = 2 * x + dx, sy = 2 * y + dy;
+            if (sx < width && sy < height) m = std::min(m, source[static_cast<size_t>(sy) * width + sx]);
+        }
+    }
+    return m;
+}
+
 HiZPyramid buildHiZReference(const float* depth, u32 width, u32 height) {
     HiZPyramid p;
     p.width0  = hizLevel0Size(width);
@@ -12,34 +23,16 @@ HiZPyramid buildHiZReference(const float* depth, u32 width, u32 height) {
     p.level.resize(p.levels);
 
     p.level[0].assign(static_cast<size_t>(p.width0) * p.height0, 1.0f);
-    for (u32 y = 0; y < p.height0; ++y) {
-        for (u32 x = 0; x < p.width0; ++x) {
-            float m = 1.0f;
-            for (u32 dy = 0; dy < 2; ++dy) {
-                for (u32 dx = 0; dx < 2; ++dx) {
-                    const u32 px = 2 * x + dx, py = 2 * y + dy;
-                    if (px < width && py < height) m = std::min(m, depth[static_cast<size_t>(py) * width + px]);
-                }
-            }
-            p.level[0][static_cast<size_t>(y) * p.width0 + x] = m;
-        }
-    }
+    for (u32 y = 0; y < p.height0; ++y)
+        for (u32 x = 0; x < p.width0; ++x)
+            p.level[0][static_cast<size_t>(y) * p.width0 + x] = hizReduceTexel(depth, width, height, x, y);
     for (u32 l = 1; l < p.levels; ++l) {
         const u32 w = hizLevelSize(p.width0, l), h = hizLevelSize(p.height0, l);
         const u32 pw = hizLevelSize(p.width0, l - 1), ph = hizLevelSize(p.height0, l - 1);
         p.level[l].assign(static_cast<size_t>(w) * h, 1.0f);
-        for (u32 y = 0; y < h; ++y) {
-            for (u32 x = 0; x < w; ++x) {
-                float m = 1.0f;
-                for (u32 dy = 0; dy < 2; ++dy) {
-                    for (u32 dx = 0; dx < 2; ++dx) {
-                        const u32 sx = 2 * x + dx, sy = 2 * y + dy;
-                        if (sx < pw && sy < ph) m = std::min(m, p.level[l - 1][static_cast<size_t>(sy) * pw + sx]);
-                    }
-                }
-                p.level[l][static_cast<size_t>(y) * w + x] = m;
-            }
-        }
+        for (u32 y = 0; y < h; ++y)
+            for (u32 x = 0; x < w; ++x)
+                p.level[l][static_cast<size_t>(y) * w + x] = hizReduceTexel(p.level[l - 1].data(), pw, ph, x, y);
     }
     return p;
 }
@@ -77,26 +70,6 @@ u32 meshletDecisionPhaseB(const GPUMeshletCullParams& p, const MeshletDecisionIn
     const HiZFootprint f   = hizFootprint(p.viewProj, w, p);
     if (f.usable != 0u && hizOccluded(f.nearestDepth, hizMinOverFootprint(current, f))) return MESHLET_DECISION_OCCLUDED;
     return MESHLET_DECISION_DRAWN_B;
-}
-
-MeshletListRef buildCandidatesReference(std::span<const GPUInstance> instances, std::span<const GPUMeshInfo> meshes,
-                                        std::span<const GPUMaterial> materials, std::span<const u32> sceneFlags,
-                                        u32 slotCount) {
-    MeshletListRef r;
-    for (u32 c = 0; c < 3; ++c) {
-        const u32 first = static_cast<u32>(r.list.size());
-        for (u32 s = 0; s < slotCount; ++s) {
-            if ((sceneFlags[s] & 1u) == 0u || (instances[s].flags & INSTANCE_FLAG_VALID) == 0u) continue;
-            const bool doubleSided = (materials[instances[s].materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u;
-            const u32 cls = doubleSided ? 2u : ((instances[s].flags & INSTANCE_FLAG_MIRRORED) != 0u ? 1u : 0u);
-            if (cls != c) continue;
-            const GPUMeshInfo& mesh = meshes[instances[s].meshIndex];
-            for (u32 j = 0; j < mesh.meshletCount; ++j) r.list.push_back({s, mesh.meshletOffset + j});
-        }
-        r.ranges[c] = {first, static_cast<u32>(r.list.size()) - first, c, MESHLET_PHASE_A};
-    }
-    r.total = static_cast<u32>(r.list.size());
-    return r;
 }
 
 MeshletListRef buildBListReference(const MeshletListRef& candidates, std::span<const u32> bFlags) {

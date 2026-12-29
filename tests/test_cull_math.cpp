@@ -60,7 +60,7 @@ glm::mat4 viewProjectionOf(const Camera& cam) { return cam.getProjection() * cam
 std::array<glm::vec4, 5> planesOf(const Camera& cam) { return extractFrustumPlanesReverseZ(viewProjectionOf(cam)); }
 
 GPUCullParams paramsFor(const Camera& cam, u32 flags, float maxDistance = 100.0f, float minPixels = 2.0f, u32 slots = 1) {
-    return makeCullParams(viewProjectionOf(cam), cam.getProjection()[1][1], 1080, cam.getPosition(), cam.getFront(), kNear, flags,
+    return makeCullParams(viewProjectionOf(cam), cam.getProjection()[1][1], 1080, cam.getPosition(), kNear, flags,
                           maxDistance, minPixels, slots);
 }
 
@@ -521,8 +521,8 @@ TEST_CASE("cullSphere is conservative: a sphere that touches the frustum is visi
 
 TEST_CASE("makeCullParams fills the contract fields") {
     const Camera cam = makeCamera({1, 2, 3}, 10.0f, 5.0f);
-    const GPUCullParams p = makeCullParams(viewProjectionOf(cam), cam.getProjection()[1][1], 1080, cam.getPosition(), cam.getFront(),
-                                           kNear, CULL_FLAG_FRUSTUM | CULL_FLAG_SIZE, 250.0f, 2.5f, 2049);
+    const GPUCullParams p = makeCullParams(viewProjectionOf(cam), cam.getProjection()[1][1], 1080, cam.getPosition(), kNear,
+                                           CULL_FLAG_FRUSTUM | CULL_FLAG_SIZE, 250.0f, 2.5f, 2049);
     const auto planes = planesOf(cam);
     for (int i = 0; i < 5; ++i)
         for (int k = 0; k < 4; ++k) CHECK(p.planes[i * 4 + k] == planes[i][k]);

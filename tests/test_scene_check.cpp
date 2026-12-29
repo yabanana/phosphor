@@ -80,8 +80,8 @@ struct Fixture {
         glm::mat4 rz = proj; // reverse-Z infinite like the engine's camera
         rz[2][2] = 0.0f;
         rz[3][2] = 0.05f;
-        cull = makeCullParams(rz, rz[1][1], 1800, glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f), 0.05f,
-                              CULL_FLAG_FRUSTUM, 0.0f, 0.0f, store.slotCapacity());
+        cull = makeCullParams(rz, rz[1][1], 1800, glm::vec3(0.0f), 0.05f, CULL_FLAG_FRUSTUM, 0.0f, 0.0f,
+                              store.slotCapacity());
 
         // What the GPU must hold: the mirror with the GPU-computed matrices.
         instances.assign(store.instances().begin(), store.instances().end());

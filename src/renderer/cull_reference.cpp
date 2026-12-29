@@ -26,8 +26,7 @@ std::array<glm::vec4, 5> extractFrustumPlanesReverseZ(const glm::mat4& viewProj)
 }
 
 GPUCullParams makeCullParams(const glm::mat4& viewProj, float proj11, u32 viewportHeight, glm::vec3 cameraPos,
-                             glm::vec3 /*cameraForward*/, float nearPlane, u32 flags, float maxDistance, float minPixels,
-                             u32 slotCount) {
+                             float nearPlane, u32 flags, float maxDistance, float minPixels, u32 slotCount) {
     GPUCullParams p{};
     const auto planes = extractFrustumPlanesReverseZ(viewProj);
     for (u32 i = 0; i < 5; ++i)
