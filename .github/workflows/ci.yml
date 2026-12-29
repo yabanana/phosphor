@@ -77,7 +77,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install tools
-        run: brew install ninja
+        # Mitsuba's llvm_ad_rgb variant, which the reference tests use, loads libLLVM.
+        run: |
+          brew install ninja llvm
+          echo "DRJIT_LIBLLVM_PATH=$(brew --prefix llvm)/lib/libLLVM.dylib" >> "$GITHUB_ENV"
 
       - name: Metal toolchain
         # Since Xcode 26 the Metal compiler is a separate component.
