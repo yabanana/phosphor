@@ -124,7 +124,7 @@ struct SceneStore::Impl {
         u32  motionPos = NONE; // index in motionSlots_
         u32  motionParentPos = NONE; // index in motionParents_
         u32  dpStamp = 0;      // dirty-parent dedupe (frame)
-        u32  decStamp = 0;     // full-build decision memo
+        bool decided = false;  // the running build has decided it
         bool queued = false;
         // A held placement (hold::placement): not inserted (heldMat NONE: a new or newly visible instance), or kept on
         // the material it is drawn with (heldMat).  heldTarget: the library material it waits to draw (NONE: its own
@@ -152,7 +152,6 @@ struct SceneStore::Impl {
     u32  meshCount_ = 0;
     u32  refusals_ = 0; // not in resetState(): a run-time rebuild keeps the count
     u32  frame_ = 0;
-    u32  buildStamp_ = 0;
 
     std::vector<Ent> ent_;
 
@@ -868,8 +867,8 @@ struct SceneStore::Impl {
     }
 
     void decideRec(u32 e) {
-        if (ent_[e].decStamp == buildStamp_) return;
-        ent_[e].decStamp = buildStamp_;
+        if (ent_[e].decided) return;
+        ent_[e].decided = true;
         const u32 p = ent_[e].parent;
         if (p != NONE && mi_->has(p)) decideRec(p);
         Decision d = decide(e);
@@ -1325,7 +1324,6 @@ struct SceneStore::Impl {
         for (EntityID e : hier_->entities()) syncLink(e);
 
         // Phase A: decisions, parents first.
-        ++buildStamp_;
         for (EntityID e : mi_->entities()) decideRec(e);
 
         // Phase B: buckets (sorted by (class, mesh)), then slots in dense MeshInstance order.

@@ -2519,3 +2519,12 @@ TEST_CASE("Store: each pair of side and mirror has its class") {
         CHECK(bucketOf(w, own[i]).cull == rows[i].cull);
     }
 }
+
+TEST_CASE("Store: a build decides each entity once") {
+    World w;
+    const EntityID parent = w.add(99);
+    for (u32 i = 0; i < 3; ++i) w.child(parent, 0, glm::vec3(float(i), 0, 0));
+    w.sync();
+    CHECK(w.store.refusals() == 1u);
+    CHECK(w.store.instanceCount() == 0u);
+}
