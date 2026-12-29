@@ -24,6 +24,7 @@ inline unsigned allocations = 0;                                  // ever create
 inline int objects = 0;                                           // alive
 inline std::unordered_map<const void*, unsigned> resident;        // ordinals of the allocations in a residency set
 inline bool failHeaps = false, failPlaced = false, failStandalone = false;
+inline int failAfter = -1; // creations outside a heap before one that fails; -1: none fails
 inline std::function<void(unsigned)> beforeFree = [](unsigned) {}; // the ordinal of an allocation about to disappear
 inline std::function<std::uint64_t()> clock = [] { return std::uint64_t{0}; }; // of each timestamp; 0: the GPU drops it
 
@@ -120,6 +121,8 @@ enum LogLevel { LogLevelDebug };
 struct SizeAndAlign {
     NS::UInteger size, align;
 };
+struct ResourceID { std::uint64_t value; };
+enum IndirectCommandType { IndirectCommandTypeDrawIndexed };
 struct Size {
     NS::UInteger width, height, depth;
     static Size Make(NS::UInteger w, NS::UInteger h, NS::UInteger d) { return {w, h, d}; }
@@ -183,8 +186,23 @@ struct Texture : NS::Class<Texture, Resource> {
     }
 };
 struct AccelerationStructure : NS::Class<AccelerationStructure, Resource> {};
-struct IndirectCommandBuffer : NS::Class<IndirectCommandBuffer, Resource> {};
-struct IndirectCommandBufferDescriptor : NS::Class<IndirectCommandBufferDescriptor> {};
+struct IndirectCommandBuffer : NS::Class<IndirectCommandBuffer, Resource> {
+    [[nodiscard]] ResourceID gpuResourceID() const { return {}; }
+};
+struct IndirectCommandBufferDescriptor : NS::Class<IndirectCommandBufferDescriptor> {
+    void setCommandTypes(IndirectCommandType) {}
+    void setInheritPipelineState(bool) {}
+    void setInheritBuffers(bool) {}
+    void setInheritDepthStencilState(bool) {}
+    void setInheritCullMode(bool) {}
+    void setInheritFrontFacingWinding(bool) {}
+    void setInheritDepthBias(bool) {}
+    void setInheritDepthClipMode(bool) {}
+    void setInheritTriangleFillMode(bool) {}
+    void setSupportRayTracing(bool) {}
+    void setMaxVertexBufferBindCount(NS::UInteger) {}
+    void setMaxFragmentBufferBindCount(NS::UInteger) {}
+};
 struct IntersectionFunctionTable : NS::Class<IntersectionFunctionTable, Resource> {};
 struct IntersectionFunctionTableDescriptor : NS::Class<IntersectionFunctionTableDescriptor> {
     NS::UInteger count = 0;
@@ -213,6 +231,7 @@ inline SizeAndAlign footprint(NS::UInteger bytes, NS::UInteger align) { return {
 template <class T>
 T* created(const char* kind, SizeAndAlign sa, StorageMode mode, const Allocation* heap = nullptr, NS::UInteger offset = 0) {
     if (heap ? host_metal::failPlaced : host_metal::failStandalone) return nullptr;
+    if (!heap && host_metal::failAfter >= 0 && host_metal::failAfter-- == 0) return nullptr;
     T* t = new T;
     t->bytes = sa.size;
     t->mode = mode;
@@ -337,6 +356,7 @@ struct RenderCommandEncoder : NS::Class<RenderCommandEncoder> {
 struct ComputeCommandEncoder : NS::Class<ComputeCommandEncoder> {
     void setLabel(const NS::String*) {}
     void setComputePipelineState(const MTL::ComputePipelineState*) {}
+    void copyFromBuffer(const MTL::Buffer*, NS::UInteger, const MTL::Buffer*, NS::UInteger, NS::UInteger) {}
     void dispatchThreads(MTL::Size, MTL::Size) { host_metal::record("dispatch"); }
     void writeTimestamp(TimestampGranularity g, CounterHeap* heap, NS::UInteger index) { heap->write("compute", g, index); }
     void barrierAfterStages(MTL::Stages after, MTL::Stages before, VisibilityOptions) { host_metal::record("barrier %lu %lu", after, before); }

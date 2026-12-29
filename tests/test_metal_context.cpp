@@ -21,11 +21,17 @@
 #define str heapStr
 #include "../src/platform/metal/transient_heap.cpp"
 #undef str
+#include "../src/platform/metal/gpu_scene_buffers.cpp"
+#include "renderer/gpu_scene.h"
+#include "scene/components.h"
+#include "scene/ecs.h"
+#include "scene/procedural.h"
 
 #include <doctest/doctest.h>
 
 #include <numeric>
 #include <random>
+#include <stdexcept>
 
 using namespace phosphor;
 
@@ -719,4 +725,63 @@ TEST_CASE("GpuTimestamps: the commands of a commit start and of each kind of uni
                          "compute timestamp 66 precise",
                          "encoder barrier " + std::to_string(MTL::StageAccelerationStructure) + " " + std::to_string(MTL::StageDispatch),
                          "dispatch", "compute timestamp 67 precise"});
+}
+
+TEST_CASE("Scene buffers: a missing buffer stops the run with its name") {
+    ECS ecs;
+    GpuScene scene;
+    SceneStore store;
+    const u32 mesh = scene.uploadMesh(ProceduralMeshes::generateCube(1.0f));
+    MaterialDescription coat;
+    coat.clearcoat = ClearcoatBlock{1.0f};
+    GPUMaterial base{};
+    base.extensionIndex = MATERIAL_EXTENSION_INVALID;
+    scene.addMaterial(base, coat, "coat", MaterialSupportReport{});
+    const EntityID e = ecs.createEntity();
+    ecs.addComponent(e, TransformComponent{});
+    MeshInstanceComponent mi{};
+    mi.meshHandle = mesh;
+    mi.setVisible(true);
+    ecs.addComponent(e, MeshInstanceComponent(mi));
+    store.sync(ecs, scene);
+
+    u32 creations = 0;
+    for (;; ++creations) {
+        CA::MetalLayer layer;
+        MetalContext context{&layer, "library"};
+        context.setOffscreen(true);
+        context.resize(64, 64);
+        MetalContext::Frame f;
+        REQUIRE(context.beginFrame(f));
+        context.submitFrame(f);
+        GpuSceneBuffers buffers(context);
+        buffers.setTransparentIcb(true);
+        host_metal::failHeaps = true;
+        host_metal::trace.clear();
+        host_metal::failAfter = int(creations);
+        std::string what = "no exception";
+
+        try {
+            buffers.loadAll(store);
+        } catch (const std::runtime_error& x) {
+            what = x.what();
+        }
+        const bool failed = host_metal::failAfter == -1;
+        host_metal::failAfter = -1;
+        host_metal::failHeaps = false;
+
+        std::string logged;
+        for (const auto& l : host_metal::trace)
+            if (logged.empty() && l.find("error GpuMemory: failed") == 0 && l.find("placement heap") == std::string::npos) logged = l;
+        if (!failed) {
+            REQUIRE(what == "no exception");
+            break;
+        }
+        const auto quote = logged.find('\'');
+        REQUIRE(quote != std::string::npos);
+        const std::string label = logged.substr(quote + 1, logged.rfind('\'') - quote - 1);
+        CAPTURE(label);
+        REQUIRE(what.find(label) != std::string::npos);
+    }
+    CHECK(creations == 49u);
 }

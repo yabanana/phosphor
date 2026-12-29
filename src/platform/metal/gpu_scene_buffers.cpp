@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <stdexcept>
+#include <string>
 
 namespace phosphor {
 
@@ -26,6 +28,12 @@ u64 bytesOf(std::span<const T> s) {
     return static_cast<u64>(s.size()) * sizeof(T);
 }
 
+template <typename T>
+T* required(T* resource, const char* label) {
+    if (!resource) throw std::runtime_error(std::string("Allocation failed: ") + label);
+    return resource;
+}
+
 } // namespace
 
 GpuSceneBuffers::GpuSceneBuffers(MetalContext& context) : context_(context) {}
@@ -33,13 +41,15 @@ GpuSceneBuffers::GpuSceneBuffers(MetalContext& context) : context_(context) {}
 GpuSceneBuffers::~GpuSceneBuffers() { releaseAll(); }
 
 MTL::Buffer* GpuSceneBuffers::privateBuffer(u64 size, const char* label) {
-    return context_.memory().newBuffer(std::max<u64>(size, 16), MTL::ResourceStorageModePrivate, MemoryCategory::Scene,
-                                       label);
+    return required(context_.memory().newBuffer(std::max<u64>(size, 16), MTL::ResourceStorageModePrivate,
+                                                MemoryCategory::Scene, label),
+                    label);
 }
 
 MTL::Buffer* GpuSceneBuffers::sharedBuffer(u64 size, const char* label) {
-    return context_.memory().newBuffer(std::max<u64>(size, 16), MTL::ResourceStorageModeShared, MemoryCategory::Scene,
-                                       label);
+    return required(context_.memory().newBuffer(std::max<u64>(size, 16), MTL::ResourceStorageModeShared,
+                                                MemoryCategory::Scene, label),
+                    label);
 }
 
 void GpuSceneBuffers::releaseAll() {
@@ -151,6 +161,7 @@ bool GpuSceneBuffers::reserve(const SceneStore& store) {
             m.release(f.icb, MemoryCategory::Scene);
             f.icb = m.newIndirectCommandBuffer(d, commands, MTL::ResourceStorageModePrivate, MemoryCategory::Scene,
                                                "Scene ICB");
+            required(f.icb, "Scene ICB");
             if (!f.container) f.container = sharedBuffer(sizeof(MTL::ResourceID), "Scene ICB container");
             const MTL::ResourceID id = f.icb->gpuResourceID();
             std::memcpy(f.container->contents(), &id, sizeof(id));
@@ -182,6 +193,7 @@ bool GpuSceneBuffers::reserve(const SceneStore& store) {
             m.release(f.tIcb, MemoryCategory::Scene);
             f.tIcb = m.newIndirectCommandBuffer(d, commandCap_, MTL::ResourceStorageModePrivate, MemoryCategory::Scene,
                                                 "Transparent ICB");
+            required(f.tIcb, "Transparent ICB");
             if (!f.tContainer) f.tContainer = sharedBuffer(sizeof(MTL::ResourceID), "Transparent ICB container");
             const MTL::ResourceID id = f.tIcb->gpuResourceID();
             std::memcpy(f.tContainer->contents(), &id, sizeof(id));
