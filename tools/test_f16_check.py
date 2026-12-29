@@ -1047,6 +1047,18 @@ class ValidateForwarding(Env):
         # the copy does not take the stream from the backend
         self.assertTrue(any("Metal Validation Error" in text for text in self.stderr_lines.values()), self.stderr_lines)
 
+    def test_a_message_is_not_lost_when_its_copy_starts_after_the_renderer_ended(self):
+        slow = self.tmp / "slow-tee"
+        slow.mkdir()
+        (slow / "tee").write_text(f'#!/bin/sh\nsleep 0.5\nexec {shutil.which("tee")} "$@"\n')
+        (slow / "tee").chmod(0o755)
+        forward = f16_check.ForwardedBinary(self.binary, [], validate=True)
+        self.addCleanup(forward.close)
+        subprocess.run([forward.path], stderr=subprocess.DEVNULL, check=True,
+                       env=dict(os.environ, PATH=f"{slow}:{os.environ['PATH']}", F16_FORWARD_ARGS=str(self.tmp / "args.txt"),
+                                F16_FAKE_STDERR="Metal Validation Error: x"))
+        self.assertEqual(forward.take_stderr(), ("Metal Validation Error: x\n", 0))
+
     def test_a_backend_that_strips_the_layers_is_not_a_validated_run(self):
         code, folder = self.run_key("--validate", strip=True)
         self.assertEqual(code, 6)

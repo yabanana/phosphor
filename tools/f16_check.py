@@ -440,10 +440,13 @@ if [[ ${{MTL_DEBUG_LAYER:-0}} != 0 ]]; then
   fi
 fi
 print -r -- "$$ $mode" >> {log}
+: >> {logs}/$$.log
 exec {binary} "${{args[@]}}" 2> >(tee -a {logs}/$$.log >&2; : > {logs}/$$.done)
 """
 VALIDATE_MODES = ("shader", "api", "none")
-STDERR_COPY_WAIT_S = 30  # the tee of a finished renderer writes its last bytes after the backend saw the exit
+# The tee of a finished renderer writes its last bytes after the backend saw the exit, and can even start after it.  take_stderr waits for
+# the copies whose file exists, so the wrapper creates that file before the renderer starts.
+STDERR_COPY_WAIT_S = 30
 
 
 class ForwardedBinary:
