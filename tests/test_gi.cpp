@@ -5,6 +5,7 @@
 #include "renderer/rt_geometry.h"
 #include <glm/gtc/constants.hpp>
 #include <glm/trigonometric.hpp>
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
