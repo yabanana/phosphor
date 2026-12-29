@@ -2792,3 +2792,77 @@ TEST_CASE("Store: a held edit that flips the side sends its record") {
     CHECK(bucketOf(w, e).cull == CullClass::None);
     CHECK(gpu.step(w.store, w.ecs, w.all).bytesOk);
 }
+
+TEST_CASE("Store: a sync after an edit without a new change sends no record") {
+    World w;
+    std::vector<EntityID> all;
+    for (u32 i = 0; i < 40; ++i) all.push_back(w.add(0, glm::vec3(float(i), 0, 0)));
+    w.frame();
+    w.move(all[7], glm::vec3(0, 1, 0));
+    w.frame();
+    REQUIRE_FALSE(w.store.stats().fullInstances);
+    CHECK(w.store.stats().instanceRecords == 1);
+    w.frame();
+    CHECK(w.store.stats().instanceRecords == 0);
+    CHECK(w.store.instanceDeltas().empty());
+    CHECK_FALSE(w.store.stats().hasGpuWork());
+}
+
+TEST_CASE("Store: a slot emptied and filled in one sync has one record") {
+    World w;
+    std::vector<EntityID> all;
+    for (u32 i = 0; i < 40; ++i) all.push_back(w.add(0, glm::vec3(float(i), 0, 0)));
+    w.frame();
+    const u32 slot = w.store.slotOf(all[7]);
+    w.ecs.destroyEntity(all[7]);
+    const EntityID e = w.add(0, glm::vec3(0, 9, 0));
+    REQUIRE(e == all[7]);
+    w.frame();
+    REQUIRE_FALSE(w.store.stats().fullInstances);
+    REQUIRE(w.store.slotOf(e) == slot);
+    REQUIRE(w.store.instanceDeltas().size() == 1);
+    CHECK(w.store.instanceDeltas()[0].slot == slot);
+}
+
+TEST_CASE("Store: a grown extension buffer is sent whole") {
+    World w;
+    const auto addExtended = [&] {
+        const EntityID e = w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, true);
+        w.ecs.getComponent<MaterialComponent>(e).extension = specularExt(1.33f, 0.5f);
+    };
+    for (u32 i = 0; i < 24; ++i) addExtended();
+    w.frame();
+    ExtSim gpu;
+    REQUIRE(gpu.apply(w.store));
+    const u32 capacity = w.store.extensionGroupCapacity();
+    while (w.store.extensionGroups() < capacity) {
+        addExtended();
+        w.frame();
+        REQUIRE(gpu.apply(w.store));
+    }
+    addExtended();
+    w.frame();
+    CHECK(w.store.extensionGroupCapacity() > capacity);
+    CHECK(w.store.stats().fullExtensions);
+    CHECK(gpu.apply(w.store));
+}
+
+TEST_CASE("Store: the extension groups reserved at the load are all used") {
+    World w;
+    const auto addExtended = [&] {
+        const EntityID e = w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, true);
+        w.ecs.getComponent<MaterialComponent>(e).extension = specularExt(1.33f, 0.5f);
+    };
+    for (u32 i = 0; i < 8; ++i) addExtended();
+    w.frame();
+    const u32 capacity = w.store.extensionGroupCapacity(), reserved = capacity - w.store.extensionGroups();
+    REQUIRE(reserved > 0u);
+    CHECK(size_t(capacity) * MATERIAL_EXT_RECORDS == w.store.extensions().size());
+    for (u32 i = 0; i < reserved; ++i) addExtended();
+    w.frame();
+    CHECK(w.store.extensionGroupCapacity() == capacity);
+    CHECK(w.store.extensionGroups() == capacity);
+    addExtended();
+    w.frame();
+    CHECK(w.store.extensionGroupCapacity() > capacity);
+}

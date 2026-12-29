@@ -131,6 +131,23 @@ struct SceneStore::Impl {
         bool release = false; // the release of the whole held set places it
     };
 
+    struct BufferChanges {
+        std::vector<u32> stamps, dirty;
+        std::vector<GPUDeltaRecord> records;
+
+        void begin() { dirty.clear(); records.clear(); }
+        void reset() { stamps.clear(); begin(); }
+        void grow(size_t n) {
+            growVector(stamps, n);
+            stamps.resize(n, 0);
+        }
+        void mark(u32 i, u32 frame) {
+            if (stamps[i] == frame) return;
+            stamps[i] = frame;
+            dirty.push_back(i);
+        }
+    };
+
     // --- Inputs of the current sync ---------------------------------------------
     const ComponentArray<TransformComponent>*    xf_  = nullptr;
     const ComponentArray<MeshInstanceComponent>* mi_  = nullptr;
@@ -158,20 +175,18 @@ struct SceneStore::Impl {
     // F15.1 extension buffer: groups of MATERIAL_EXT_RECORDS records; matGroup_[i] =
     // first record of material i's group (NONE: not extended).
     std::vector<GPUMaterialExtRecord> ext_;
-    std::vector<u32>              extStamp_, matGroup_, extFree_; // extFree_: free group ids
+    std::vector<u32>              matGroup_, extFree_; // extFree_: free group ids
     // F15.1 (ticket 22): per-slot texture-transform blocks (MATERIAL_TT_RECORDS = two adjacent groups): matTt_[i] = first record of material
     // i's block (NONE: none), ttFree_ = first group id of each free block.
     std::vector<u32>              matTt_, ttFree_;
     std::vector<u8>               layerTarget_; // library material i is a layer of some stack (its transform is evaluated on the GPU even when uniform)
-    std::vector<GPUDeltaRecord>   extRecs_;
-    std::vector<u32>              extDirty_;
-    u32 extHigh_ = 0, extCap_ = 0;            // groups handed out / capacity (groups)
+    u32 extHigh_ = 0; // groups handed out
     hold::FeatureCounts features_; // live materials per pipeline-union bit
     hold::FeatureCounts visible_;  // the same without the routed records (visibilityFeatureUnion)
     u64 editVersion_ = 0;                     // GpuScene::materialEditVersion mirrored
     bool extCapChanged_ = false;
     std::vector<u32>              slotEntity_;
-    std::vector<u32>              instStamp_, nodeStamp_, motStamp_, rootStamp_, matStamp_;
+    std::vector<u32>              rootStamp_;
 
     std::vector<SceneBucket>      buckets_;     // sorted by key
     std::vector<GPUDrawBucket>    gpuBuckets_;
@@ -187,12 +202,11 @@ struct SceneStore::Impl {
     std::vector<u32> motionParentSlots_, motionParentScratch_;
     bool motionParentsDirty_ = true; // the set changed or one of its slots moved
 
-    std::vector<GPUDeltaRecord> instRecs_, matRecs_, nodeRecs_, motRecs_;
-    std::vector<u32> instDirty_, nodeDirty_, motDirty_, matDirty_;
+    BufferChanges instChanges_, nodeChanges_, motChanges_, matChanges_, extChanges_;
     std::vector<u32> work_, dirtyParents_;
 
     std::vector<u32> matFree_;
-    u32 matHigh_ = 0, matCap_ = 0;
+    u32 matHigh_ = 0;
     u32 liveCount_ = 0, emissiveCount_ = 0;
     // blendedInstances_: valid slots whose applied record is blended (a held edit counts nothing).  materialUses_ (valid
     // slots per material) is parallel to materials_.
@@ -310,11 +324,6 @@ struct SceneStore::Impl {
         for (u32 c = ent_[e].firstChild; c != NONE; c = ent_[c].nextSib) enqueue(c);
     }
 
-    void markInst(u32 s) { if (instStamp_[s] != frame_) { instStamp_[s] = frame_; instDirty_.push_back(s); } }
-    void markNode(u32 s) { if (nodeStamp_[s] != frame_) { nodeStamp_[s] = frame_; nodeDirty_.push_back(s); } }
-    void markMot(u32 s)  { if (motStamp_[s]  != frame_) { motStamp_[s]  = frame_; motDirty_.push_back(s); } }
-    void markMat(u32 i)  { if (matStamp_[i]  != frame_) { matStamp_[i]  = frame_; matDirty_.push_back(i); } }
-
     void markDirtyParent(u32 p) {
         if (p == NONE) return;
         if (ent_[p].dpStamp != frame_) {
@@ -331,17 +340,14 @@ struct SceneStore::Impl {
         growVector(nodes_, newEnd);
         growVector(motions_, newEnd);
         growVector(slotEntity_, newEnd);
-        growVector(instStamp_, newEnd);
-        growVector(nodeStamp_, newEnd);
-        growVector(motStamp_, newEnd);
         growVector(rootStamp_, newEnd);
+        instChanges_.grow(newEnd);
+        nodeChanges_.grow(newEnd);
+        motChanges_.grow(newEnd);
         instances_.resize(newEnd);
         nodes_.resize(newEnd);
         motions_.resize(newEnd);
         slotEntity_.resize(newEnd, NONE);
-        instStamp_.resize(newEnd, 0);
-        nodeStamp_.resize(newEnd, 0);
-        motStamp_.resize(newEnd, 0);
         rootStamp_.resize(newEnd, 0);
         capacityChanged_ = true;
         csrDirty_        = true;
@@ -349,38 +355,34 @@ struct SceneStore::Impl {
     }
 
     [[nodiscard]] u32 slotEnd() const { return static_cast<u32>(instances_.size()); }
+    [[nodiscard]] u32 materialCapacity() const { return static_cast<u32>(materials_.size() - libRegion_); }
+    [[nodiscard]] u32 extensionCapacity() const { return static_cast<u32>(ext_.size() / MATERIAL_EXT_RECORDS); }
 
     // --- materials ------------------------------------------------------------------
     void growMaterials(u32 newCap) {
-        if (newCap <= matCap_) return;
+        if (newCap <= materialCapacity()) return;
         const size_t n = size_t(libRegion_) + newCap;
         growVector(materials_, n);
-        growVector(matStamp_, n);
         growVector(matGroup_, n);
         growVector(matTt_, n);
         growVector(materialUses_, n);
         growVector(stripBlend_, n);
+        matChanges_.grow(n);
         materials_.resize(n);
-        matStamp_.resize(n, 0);
         matGroup_.resize(n, NONE);
         matTt_.resize(n, NONE);
         materialUses_.resize(n, 0u);
         stripBlend_.resize(n, u8{0});
-        matCap_        = newCap;
         matCapChanged_ = true;
         structure_     = true; // buffer re-sized: the host re-sends it (and rebinds)
     }
 
-    void markExt(u32 r) { if (extStamp_[r] != frame_) { extStamp_[r] = frame_; extDirty_.push_back(r); } }
-
     void growExt(u32 newCapGroups) {
-        if (newCapGroups <= extCap_) return;
+        if (newCapGroups <= extensionCapacity()) return;
         const size_t n = size_t(newCapGroups) * MATERIAL_EXT_RECORDS;
         growVector(ext_, n);
-        growVector(extStamp_, n);
+        extChanges_.grow(n);
         ext_.resize(n);
-        extStamp_.resize(n, 0);
-        extCap_        = newCapGroups;
         extCapChanged_ = true;
         structure_     = true; // buffer re-sized: the host re-sends it
     }
@@ -388,7 +390,7 @@ struct SceneStore::Impl {
     void setExt(u32 r, const GPUMaterialExtRecord& rec) {
         if (sameBytes(ext_[r], rec)) return;
         ext_[r] = rec;
-        markExt(r);
+        extChanges_.mark(r, frame_);
     }
 
     u32 allocGroup() {
@@ -397,7 +399,7 @@ struct SceneStore::Impl {
             extFree_.pop_back();
             return g * MATERIAL_EXT_RECORDS;
         }
-        if (extHigh_ == extCap_) growExt(std::max<u32>(4u, extCap_ + extCap_ / 2)); // a counted structure change
+        if (const u32 cap = extensionCapacity(); extHigh_ == cap) growExt(std::max<u32>(4u, cap + cap / 2)); // a counted structure change
         return (extHigh_++) * MATERIAL_EXT_RECORDS;
     }
 
@@ -421,7 +423,8 @@ struct SceneStore::Impl {
             ttFree_.pop_back();
             return g * MATERIAL_EXT_RECORDS;
         }
-        if (extHigh_ + MATERIAL_TT_GROUPS > extCap_) growExt(std::max<u32>(extHigh_ + MATERIAL_TT_GROUPS, std::max<u32>(4u, extCap_ + extCap_ / 2)));
+        const u32 cap = extensionCapacity();
+        if (extHigh_ + MATERIAL_TT_GROUPS > cap) growExt(std::max<u32>(extHigh_ + MATERIAL_TT_GROUPS, std::max<u32>(4u, cap + cap / 2)));
         const u32 g = extHigh_;
         extHigh_ += MATERIAL_TT_GROUPS;
         return g * MATERIAL_EXT_RECORDS;
@@ -582,7 +585,7 @@ struct SceneStore::Impl {
                 // follows its MaterialComponent.  The release then changes no cull class.
                 if ((cur.flags ^ in.flags) & MATERIAL_FLAG_DOUBLE_SIDED) {
                     cur.flags ^= MATERIAL_FLAG_DOUBLE_SIDED;
-                    markMat(idx);
+                    matChanges_.mark(idx, frame_);
                 }
                 return;
             }
@@ -603,7 +606,7 @@ struct SceneStore::Impl {
         countFeatures(cur, -1);
         countFeatures(in, +1);
         cur = in;
-        markMat(idx);
+        matChanges_.mark(idx, frame_);
     }
 
     /// Install material `idx` from its base record and optional extension data:
@@ -683,7 +686,7 @@ struct SceneStore::Impl {
             matFree_.pop_back();
             return m;
         }
-        if (matHigh_ == matCap_) growMaterials(std::max<u32>(64u, matCap_ + matCap_ / 2));
+        if (const u32 cap = materialCapacity(); matHigh_ == cap) growMaterials(std::max<u32>(64u, cap + cap / 2));
         return matHigh_++;
     }
 
@@ -995,9 +998,9 @@ struct SceneStore::Impl {
         nodes_[hole]      = GPUTransformNode{};
         motions_[hole]    = GPUMotion{};
         slotEntity_[hole] = NONE;
-        markInst(hole);
-        markNode(hole);
-        markMot(hole);
+        instChanges_.mark(hole, frame_);
+        nodeChanges_.mark(hole, frame_);
+        motChanges_.mark(hole, frame_);
         if (hole + 1 == b.firstSlot + b.used) {
             --b.used; // the last used slot: no hole to remember
         } else {
@@ -1016,7 +1019,7 @@ struct SceneStore::Impl {
         if (cur.flags & INSTANCE_FLAG_VALID) removeUse(cur.materialIndex); // F16 (ticket 06): the slot's use of its material moves
         if (gi.flags & INSTANCE_FLAG_VALID) addUse(gi.materialIndex);
         cur = gi;
-        markInst(en.slot);
+        instChanges_.mark(en.slot, frame_);
         if (en.d.depth > 0) markDirtyParent(en.parent);      // placeholder overwrote the GPU world matrix
         else if (matrixChanged && en.liveChildren > 0) markDirtyParent(e); // root world changed
     }
@@ -1065,7 +1068,7 @@ struct SceneStore::Impl {
                 // A new parent or a root <-> child change alters the CSR (a local-only edit does not).
                 if (cur.parentSlot != nn.parentSlot || (cur.depth == 0) != (nn.depth == 0)) csrDirty_ = true;
                 cur = nn;
-                markNode(en.slot);
+                nodeChanges_.mark(en.slot, frame_);
                 if (en.d.depth > 0) markDirtyParent(en.parent);
             }
         }
@@ -1076,7 +1079,7 @@ struct SceneStore::Impl {
             GPUMotion& cur = motions_[en.slot];
             if (!sameBytes(cur, mm)) {
                 cur = mm;
-                markMot(en.slot);
+                motChanges_.mark(en.slot, frame_);
             }
         }
     }
@@ -1200,7 +1203,7 @@ struct SceneStore::Impl {
         if (en.slot != NONE) {
             writeRecords(e);
             if (od.matrixOnGpu() && !en.d.matrixOnGpu()) {
-                markInst(en.slot);
+                instChanges_.mark(en.slot, frame_);
                 if (en.liveChildren > 0) markDirtyParent(e);
             }
         }
@@ -1213,22 +1216,21 @@ struct SceneStore::Impl {
     void resetState() {
         ent_.clear();
         instances_.clear(); nodes_.clear(); motions_.clear(); materials_.clear(); slotEntity_.clear();
-        instStamp_.clear(); nodeStamp_.clear(); motStamp_.clear(); rootStamp_.clear(); matStamp_.clear();
         buckets_.clear(); holes_.clear();
         gpuBuckets_.clear(); commandBuckets_.clear(); classRanges_ = {};
         motionSlots_.clear(); motionParents_.clear(); motionParentSlots_.clear();
         motionParentsDirty_ = true;
         csrOffsets_.clear(); csrSlots_.clear();
-        dirtyRoots_.clear();
-        instRecs_.clear(); matRecs_.clear(); nodeRecs_.clear(); motRecs_.clear();
-        instDirty_.clear(); nodeDirty_.clear(); motDirty_.clear(); matDirty_.clear();
-        ext_.clear(); extStamp_.clear(); matGroup_.clear(); extFree_.clear(); matTt_.clear(); ttFree_.clear(); extRecs_.clear(); extDirty_.clear();
-        extHigh_ = extCap_ = 0;
+        dirtyRoots_.clear(); rootStamp_.clear();
+        instChanges_.reset(); nodeChanges_.reset(); motChanges_.reset();
+        matChanges_.reset(); extChanges_.reset();
+        ext_.clear(); matGroup_.clear(); extFree_.clear(); matTt_.clear(); ttFree_.clear();
+        extHigh_ = 0;
         features_ = {.vertexColors = features_.vertexColors};
         visible_ = {};
         work_.clear(); dirtyParents_.clear();
         matFree_.clear();
-        matHigh_ = matCap_ = 0;
+        matHigh_ = 0;
         liveCount_ = emissiveCount_ = 0;
         blendedInstances_ = 0; // gates_ is a setting: kept
         rtInstances_ = rtMaterials_ = 0; // F16 (ticket 24): the routing settings are kept
@@ -1290,7 +1292,7 @@ struct SceneStore::Impl {
         }
         materials_.assign(lib.begin(), lib.end());
         if (materials_.empty()) materials_.push_back(toGPUMaterial(MaterialComponent{}));
-        matStamp_.assign(materials_.size(), 0);
+        matChanges_.grow(materials_.size());
         matGroup_.assign(materials_.size(), NONE);
         matTt_.assign(materials_.size(), NONE);
         materialUses_.assign(materials_.size(), 0u);
@@ -1449,19 +1451,17 @@ struct SceneStore::Impl {
     }
 
     template <typename Buf>
-    void deltas(bool capChanged, const std::vector<u32>& dirty, const Buf& buf, std::vector<GPUDeltaRecord>& recs,
-                bool& full, u32& count) {
-        recs.clear();
-        full = fullAll_ || capChanged || u64(dirty.size()) * 8 > buf.size();
+    void deltas(bool capChanged, BufferChanges& changes, const Buf& buf, bool& full, u32& count) {
+        full = fullAll_ || capChanged || u64(changes.dirty.size()) * 8 > buf.size();
         if (full) return;
-        for (u32 s : dirty) {
+        for (u32 s : changes.dirty) {
             GPUDeltaRecord r{};
             r.slot = s;
             static_assert(sizeof(typename Buf::value_type) == sizeof(r.payload), "record payload size");
             std::memcpy(r.payload, &buf[s], sizeof(r.payload));
-            recs.push_back(r);
+            changes.records.push_back(r);
         }
-        count = static_cast<u32>(recs.size());
+        count = static_cast<u32>(changes.records.size());
     }
 
     void finish(bool ownFull) {
@@ -1470,15 +1470,15 @@ struct SceneStore::Impl {
         // F16 closure (OIT5, fourth review item 2): before the forced full flags are derived (ownFull = fullAll_ of this sync's own
         // build, before requestFullUpload's override).
         stats_.instancesOrMaterialsChanged =
-            ownFull || capacityChanged_ || matCapChanged_ || !instDirty_.empty() || !matDirty_.empty();
+            ownFull || capacityChanged_ || matCapChanged_ || !instChanges_.dirty.empty() || !matChanges_.dirty.empty();
         stats_.ownStructure = structure_ || ownFull; // fifth review item 3: what the engine counts as a structure change
 
         stats_.structure = structure_ || fullAll_;
-        deltas(capacityChanged_, instDirty_, instances_, instRecs_, stats_.fullInstances, stats_.instanceRecords);
-        deltas(capacityChanged_, nodeDirty_, nodes_, nodeRecs_, stats_.fullNodes, stats_.nodeRecords);
-        deltas(capacityChanged_, motDirty_, motions_, motRecs_, stats_.fullMotions, stats_.motionRecords);
-        deltas(matCapChanged_, matDirty_, materials_, matRecs_, stats_.fullMaterials, stats_.materialRecords);
-        deltas(extCapChanged_, extDirty_, ext_, extRecs_, stats_.fullExtensions, stats_.extensionRecords);
+        deltas(capacityChanged_, instChanges_, instances_, stats_.fullInstances, stats_.instanceRecords);
+        deltas(capacityChanged_, nodeChanges_, nodes_, stats_.fullNodes, stats_.nodeRecords);
+        deltas(capacityChanged_, motChanges_, motions_, stats_.fullMotions, stats_.motionRecords);
+        deltas(matCapChanged_, matChanges_, materials_, stats_.fullMaterials, stats_.materialRecords);
+        deltas(extCapChanged_, extChanges_, ext_, stats_.fullExtensions, stats_.extensionRecords);
 
         // Dirty roots (GPU queue 0): parents whose descendants must be recomputed.
         dirtyRoots_.clear();
@@ -1617,9 +1617,8 @@ struct SceneStore::Impl {
         scene_ = &scene;
 
         ++frame_;
-        instRecs_.clear(); matRecs_.clear(); nodeRecs_.clear(); motRecs_.clear();
-        instDirty_.clear(); nodeDirty_.clear(); motDirty_.clear(); matDirty_.clear();
-        extRecs_.clear(); extDirty_.clear();
+        instChanges_.begin(); nodeChanges_.begin(); motChanges_.begin();
+        matChanges_.begin(); extChanges_.begin();
         dirtyParents_.clear();
         stats_ = SceneSyncStats{};
         structure_ = capacityChanged_ = matCapChanged_ = extCapChanged_ = csrDirty_ = bucketsDirty_ = fullAll_ = false;
@@ -1946,7 +1945,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
     // Entities.
     std::vector<std::vector<u32>> expChildren(slotEnd());
     std::vector<u32> expMotion;
-    std::vector<u8> matUsed(matCap_, 0);
+    std::vector<u8> matUsed(materialCapacity(), 0);
     u32 expMaxDepth = 0;
     for (EntityID e : mi.entities()) {
         const Exp& x = ex[e];
@@ -1971,7 +1970,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         if (const u32 heldMat = en.held != NONE ? held_[en.held].material : NONE; heldMat != NONE) {
             if (heldMat >= materials_.size()) return fmt("entity %u: held material %u beyond the mirror", e, heldMat);
             if (en.matSlot != NONE) {
-                if (en.matSlot >= matCap_ || matUsed[en.matSlot]) return fmt("entity %u: held material slot invalid or shared", e);
+                if (en.matSlot >= matUsed.size() || matUsed[en.matSlot]) return fmt("entity %u: held material slot invalid or shared", e);
                 if (heldMat != libRegion + en.matSlot) return fmt("entity %u: kept material slot %u is not the held material", e, en.matSlot);
                 matUsed[en.matSlot] = 1;
                 // The kept slot (its MaterialComponent removed while held) keeps its extension group and transform block until the
@@ -1996,7 +1995,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
             }
             matIdx = heldMat;
         } else if (const MaterialComponent* mc = mat.tryGet(e)) {
-            if (en.matSlot == NONE || en.matSlot >= matCap_) return fmt("entity %u: no persistent material", e);
+            if (en.matSlot == NONE || en.matSlot >= matUsed.size()) return fmt("entity %u: no persistent material", e);
             if (matUsed[en.matSlot]) return fmt("entity %u: material slot shared", e);
             matUsed[en.matSlot] = 1;
             matIdx = libRegion + en.matSlot;
@@ -2145,7 +2144,6 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
                 for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k)
                     if (!isZero(ext_[g * MATERIAL_EXT_RECORDS + k])) return fmt("free extension group %u not zero", g);
         }
-        if (ext_.size() != size_t(extCap_) * MATERIAL_EXT_RECORDS) return "extension buffer size";
         u32 counts[MATERIAL_FEATURE_COUNT] = {};
         for (const GPUMaterial& m : materials_) {
             const u32 bits = materialFeatureBits(m);
@@ -2388,7 +2386,7 @@ bool SceneStore::volumetricSubsurface() const {
     return false;
 }
 u32 SceneStore::extensionGroups() const { return impl_->extHigh_; }
-u32 SceneStore::extensionGroupCapacity() const { return impl_->extCap_; }
+u32 SceneStore::extensionGroupCapacity() const { return impl_->extensionCapacity(); }
 std::span<const GPUMaterialExtRecord> SceneStore::extensions() const { return impl_->ext_; }
 
 u32 SceneStore::slotOf(EntityID entity) const {
@@ -2400,15 +2398,15 @@ u32 SceneStore::materialIndexOf(EntityID entity) const {
 }
 u64 SceneStore::csrRebuildCount() const { return impl_->csrRebuilds_; }
 
-std::span<const GPUDeltaRecord> SceneStore::instanceDeltas() const { return impl_->instRecs_; }
-std::span<const GPUDeltaRecord> SceneStore::materialDeltas() const { return impl_->matRecs_; }
-std::span<const GPUDeltaRecord> SceneStore::extensionDeltas() const { return impl_->extRecs_; }
+std::span<const GPUDeltaRecord> SceneStore::instanceDeltas() const { return impl_->instChanges_.records; }
+std::span<const GPUDeltaRecord> SceneStore::materialDeltas() const { return impl_->matChanges_.records; }
+std::span<const GPUDeltaRecord> SceneStore::extensionDeltas() const { return impl_->extChanges_.records; }
 bool SceneStore::materialsChanged() const {
     const SceneSyncStats& st = impl_->stats_;
-    return st.fullMaterials || st.fullExtensions || !impl_->matRecs_.empty() || !impl_->extRecs_.empty();
+    return st.fullMaterials || st.fullExtensions || !impl_->matChanges_.records.empty() || !impl_->extChanges_.records.empty();
 }
-std::span<const GPUDeltaRecord> SceneStore::nodeDeltas() const { return impl_->nodeRecs_; }
-std::span<const GPUDeltaRecord> SceneStore::motionDeltas() const { return impl_->motRecs_; }
+std::span<const GPUDeltaRecord> SceneStore::nodeDeltas() const { return impl_->nodeChanges_.records; }
+std::span<const GPUDeltaRecord> SceneStore::motionDeltas() const { return impl_->motChanges_.records; }
 const SceneSyncStats& SceneStore::stats() const { return impl_->stats_; }
 u64 SceneStore::structureVersion() const { return impl_->structureVersion_; }
 
