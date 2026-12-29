@@ -7,6 +7,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <initializer_list>
@@ -2236,4 +2237,369 @@ TEST_CASE("launch options: a settled reference takes native reconstruction, one 
     const std::vector<const char*> endless(base.begin(), base.end() - 2);
     CHECK_FALSE(parse(endless, o, error));
     CHECK(error.starts_with("Settled reference requires"));
+}
+
+TEST_CASE("launch options: each rule between options keeps its text and its place") {
+    // One line per rule, in the order of the rules.  It breaks its rule and, where there is one, the next rule that can
+    // be broken with it: a lost rule, another text or two exchanged rules give another refusal.
+    const std::pair<const char*, const char*> rules[] = {
+        {"--debug-history-corrupt --debug-metalfx-worker-delay-ms 2",
+         "Guide/motion/exposure corruption requires --debug-visibility"},
+        {"--capture f --capture-sequence f --debug-metalfx-worker-delay-ms 2",
+         "Worker crash control requires isolated temporal upscaling"},
+        {"--capture f --capture-sequence f --offscreen", "Choose --capture or --capture-sequence, not both"},
+        {"--frame-trace f --offscreen", "--offscreen requires --frames"},
+        {"--pipeline-sync --debug-pipeline-delay 2 --frame-trace f",
+         "--report, --report-frames and --frame-trace require --frames"},
+        {"--pipeline-sync --debug-pipeline-delay 2 --reference-scale 2 --resolution-script 4",
+         "--debug-pipeline-delay cannot be combined with --pipeline-sync (a synchronous request must be final when "
+         "it returns)"},
+        {"--debug-pipeline-delay-scope union --reference-scale 2 --resolution-script 4",
+         "--debug-pipeline-delay-scope union needs --debug-pipeline-delay N"},
+        {"--reference-scale 2 --settled-reference 16 --resolution-script 4",
+         "Supersampled reference requires fixed native reconstruction"},
+        {"--settled-reference 16 --temporal-views 1 --render-path forward",
+         "Settled reference requires fixed timestep, one view, zero warmup and fixed resolution"},
+        {"--geometry-path indexed --temporal-views 1 --render-path forward",
+         "--render-path forward cannot be combined with --temporal-views: it needs the visibility path"},
+        {"--geometry-path indexed --adaptive-shading --material-binning on",
+         "--geometry-path indexed cannot be combined with --adaptive-shading: the visibility path needs "
+         "--geometry-path mesh"},
+        {"--adaptive-shading --debug-post-curves-corrupt --material-binning on",
+         "--material-binning on cannot be combined with --adaptive-shading: it resolves without material bins"},
+        {"--tile-resolve --adaptive-shading --debug-post-curves-corrupt",
+         "--debug-post-curves-corrupt requires --debug-post-curves"},
+        {"--graph-scenario 0 --tile-resolve --adaptive-shading", "Tile and adaptive shading are separate experiments"},
+        {"--graph-scenario 0 --debug-adaptive-no-history --temporal-views 1",
+         "--debug-adaptive-no-history requires --adaptive-shading"},
+        {"--graph-scenario 0 --shadows csm --temporal-views 1",
+         "Visibility is unavailable in synthetic graph scenarios"},
+        {"--transient-test --clouds on --debug-volume-corrupt units",
+         "F10-F12 lighting requires --render-path visibility with generic/binned resolve and a scene"},
+        {"--fog-homogeneous --debug-volume-corrupt units",
+         "Volume oracle/corruption requires F14 and --debug-lighting N"},
+        {"--atmo-freeze-clock --fog-homogeneous", "Homogeneous fog requires --fog on and --volume-oracle"},
+        {"--atmosphere on --atmo-freeze-clock --debug-volume-corrupt history --debug-lighting 2",
+         "Volume history control requires fog or reconstructed clouds"},
+        {"--atmo-freeze-clock --fog-height-fixture 0.5", "--atmo-freeze-clock requires F14"},
+        {"--clouds on --debug-volume-corrupt history --debug-lighting 2",
+         "Volume history control requires --atmo-freeze-clock and a non-homogeneous-fixture history path"},
+        {"--clouds on --debug-volume-corrupt light --debug-lighting 2", "Volume light control requires --fog on"},
+        {"--clouds on --debug-volume-corrupt moon --debug-lighting 2", "Volume moon control requires --atmosphere on"},
+        {"--clouds on --debug-volume-corrupt stale-fog --debug-lighting 2",
+         "Stale fog control requires --fog on with its history and no analytic fixture"},
+        {"--fog on --debug-volume-corrupt cloud-edge --debug-lighting 2",
+         "Cloud edge control requires reconstructed clouds"},
+        {"--fog-height-fixture 0.5 --fog-grid 8x8x8",
+         "Height fog fixture requires --fog on and --volume-oracle, without --fog-homogeneous"},
+        {"--fog-grid 8x8x8 --capture-linear-signal cloud-transmittance", "Fog controls require --fog on"},
+        {"--camera-climb 1", "Camera controls require --frames and F14"},
+        {"--frames 1 --clouds on --camera-climb 1", "--camera-climb requires --planet-camera-height"},
+        {"--frames 1 --clouds on --camera-aim-sun 3",
+         "--camera-aim-sun requires --atmosphere on and excludes --camera-pitch"},
+        {"--debug-shader-log --shader-dir f --capture-linear-signal cloud-transmittance",
+         "Cloud transmittance capture requires --clouds on and a linear capture"},
+        {"--debug-reflection-corrupt history", "Reflection control requires F13 and --debug-lighting N"},
+        {"--ao gtao --debug-reflection-corrupt history --debug-lighting 2 --temporal-views 1",
+         "Reflection history control requires custom denoise and an active signal"},
+        {"--debug-shader-log --shader-dir f --cloud-full-rate",
+         "--debug-shader-log cannot be combined with shader hot reload (--debug-hot-reload, --shader-dir): the "
+         "reloader rebuilds the default library"},
+        {"--cloud-full-rate --cloud-march-steps 8", "--cloud-full-rate requires --clouds on"},
+        {"--atmosphere on --cloud-march-steps 8 --upscaler temporal", "--cloud-march-steps requires --clouds on"},
+        {"--planet-camera-height 100 --shadows csm --upscaler temporal",
+         "Physical Float32 lighting HDR requires native reconstruction; standard temporal ABI is RGBA16"},
+        {"--atmo-ground-albedo 0.5 --planet-camera-height 100", "Planetary camera control requires F14"},
+        {"--atmo-ground-albedo 0.5 --reflection-capture-probe",
+         "Atmosphere parameter controls require --atmosphere on"},
+        {"--gpu-driven off --ao rtao --temporal-views 1", "RT reflections/AO/probe capture require --rt on"},
+        {"--reflection-capture-probe --legacy-environment", "Probe controls require --reflections"},
+        {"--legacy-environment --debug-probe-no-parallax",
+         "--legacy-environment requires --material-scenario, --reflections off, --ao off and --lighting-denoise off "
+         "(a reflection composite would own the declared environment)"},
+        {"--lighting-denoise-energy on --debug-probe-no-parallax",
+         "--debug-probe-no-parallax requires a captured or cooked probe"},
+        {"--lighting brute --temporal-views 1", "RT sun, local visibility and GI require --rt on"},
+        {"--reflection-scene ao-temporal-wall", "--reflection-scene requires --bench 6 and exclusive scene fixture"},
+        {"--lighting-denoise-energy on --capture-linear-signal ao-filtered",
+         "--lighting-denoise-energy on requires --lighting-denoise custom"},
+        {"--capture-linear-signal ao-filtered --corpus-rig 30,20",
+         "Filtered AO capture requires AO and --lighting-denoise custom"},
+        {"--capture-linear-signal specular-filtered --corpus-rig 30,20",
+         "Filtered specular capture requires reflections and --lighting-denoise custom"},
+        {"--bench 6 --reflection-scene ao-temporal-wall",
+         "Physical AO control requires RTAO radius2, fixed native geometry, one view and exclusive AO"},
+        {"--capture-linear-signal indirect-diffuse-filtered --corpus-rig 30,20",
+         "Filtered indirect capture requires GI and --lighting-denoise custom"},
+        {"--capture-linear-signal specular --corpus-rig 30,20", "Specular capture requires --reflections"},
+        {"--capture-linear-signal ao --corpus-rig 30,20", "AO capture requires --ao"},
+        {"--material-overrides f --corpus-rig 30,20", "--corpus-rig requires --bench 4 and a glTF --scene"},
+        {"--transmission-motion --material-overrides f",
+         "--material-overrides requires --bench 4 (or --bench 2 with a chess --material-scenario) and a glTF --scene "
+         "(the overrides name its materials)"},
+        {"--transmission-motion --material-toggle-every 3",
+         "--transmission-motion requires a transmission --material-scenario"},
+        {"--material-toggle-every 3 --lighting-scene cornell",
+         "--material-toggle-every requires a specular grid --material-scenario"},
+        {"--material-scenario aniso-bent-env", "--material-scenario requires --bench 2 and exclusive scene fixture"},
+        {"--bench 2 --material-scenario aniso-bent-env",
+         "--material-scenario with --reflections off requires --lighting-denoise custom (lit resolve)"},
+        {"--switch-sequence 1 --lighting-scene cornell", "--lighting-scene requires --bench 6"},
+        {"--switch-sequence 1 --capture-linear-accumulate 1",
+         "--switch-sequence requires --switch-every and its first bench equal to --bench"},
+        {"--capture-linear f --capture-linear-sequence f", "Choose single linear capture or linear sequence"},
+        {"--capture-linear-sequence f --capture-linear-accumulate 1",
+         "--capture-linear-accumulate requires --capture-linear and N <= --capture-linear-frame + 1 (the averaged "
+         "frames end at the capture frame)"},
+        {"--gi-grid 4x4x4 --capture-linear-sequence f",
+         "Linear capture requires --render-path visibility and --frames"},
+        {"--gi-grid 4x4x4 --debug-transmittance-map off", "GI volume controls require --gi"},
+        {"--debug-transmittance-map off --debug-receiver-own off",
+         "--debug-transmittance-map off requires --shadows csm"},
+        {"--debug-receiver-own off --debug-csm-plane off", "--debug-receiver-own off requires --shadows csm"},
+        {"--debug-transmittance-inject --debug-csm-plane off", "--debug-csm-plane off requires --shadows csm"},
+        {"--debug-gi-no-visibility --debug-transmittance-inject",
+         "--debug-transmittance-dedup off / --debug-transmittance-inject require --rt on"},
+        {"--debug-gi-no-visibility --debug-gi-corrupt cache",
+         "--debug-gi-no-visibility requires GI, --debug-lighting N>0 and no GI state corruption"},
+        {"--capture-linear-signal indirect-diffuse --debug-gi-corrupt cache",
+         "GI corruption requires --debug-lighting and an applicable GI mode"},
+        {"--capture-linear-signal indirect-diffuse --export-reference f", "Indirect linear signal requires --gi"},
+        {"--capture-linear-signal direct --export-reference f", "Direct linear signal requires --lighting"},
+        {"--capture-linear-signal shadow --export-reference f", "Shadow linear signal requires --shadows csm|rt"},
+        {"--capture-linear-signal shadow-position --export-reference f",
+         "Receiver guide capture requires a lighting producer"},
+        {"--frames 1 --warmup 0 --capture-linear f --capture-linear-frame 7 --temporal-views 1",
+         "Capture/export frame is outside the requested run"},
+        {"--contact-shadows on --export-reference f", "Reference export requires --frames"},
+        {"--rt on --clouds on --debug-rt 2 --debug-rt-deform --debug-view rt",
+         "F9 diagnostic deformation does not publish raster bounds for lighting"},
+        {"--debug-lighting-corrupt overflow", "Finite-overflow control requires --lighting"},
+        {"--debug-lighting-corrupt caster", "Caster negative control requires --shadows csm"},
+        {"--debug-lighting-corrupt pdf", "PDF/light negative controls require --lighting restir"},
+        {"--contact-shadows on --gi-rays 7", "Contact shadows require an enabled shadow signal"},
+        {"--gi-rays 7 --debug-lighting-corrupt bias",
+         "Lighting preset exceeds bounded map/candidate/spatial/ray limits"},
+        {"--rt on --gi ddgi --temporal-views 1",
+         "GI requires --lighting clustered, brute or restir for emissive direct transport"},
+        {"--rt on --lighting brute --gi restir --lighting-preset reduced --temporal-views 1",
+         "ReSTIR GI requires the full T2 preset; select DDGI on the reduced path"},
+        {"--debug-lighting 2 --debug-lighting-corrupt bias",
+         "Lighting corruption requires an enabled lighting path and --debug-lighting N"},
+        {"--debug-lighting 2 --debug-transmission-both-branches", "--debug-lighting requires F10-F12 lighting"},
+        {"--debug-transmission-both-branches --debug-lobe-guide-dump f",
+         "--debug-transmission-both-branches requires --debug-lighting, --reflections rt and a transmission "
+         "--material-scenario"},
+        {"--debug-lobe-guide-dump f --debug-view rt",
+         "--debug-lobe-guide-corrupt / --debug-lobe-guide-no-rog / --debug-lobe-guide-delay / "
+         "--debug-lobe-guide-dump require --debug-lobe-guide N"},
+        {"--debug-lobe-guide 2 --debug-view rt",
+         "--debug-lobe-guide requires --render-path visibility, --geometry-path mesh and a lighting path with "
+         "direct-lighting passes (--lighting not legacy, or GI, reflections, AO, denoise or fog)"},
+        {"--rt-proxy-manifest f", "RT settings / --debug-view rt require --rt on"},
+        {"--transient-test --rt on --rt-proxy-manifest f", "--rt-proxy-manifest requires --rt-proxy manifest"},
+        {"--scene-burst-motion --scene-static-touch", "--scene-static-touch needs --scene-static-hierarchy"},
+        {"--scene-burst-count 2 --scene-burst-motion", "--scene-burst-motion needs --scene-burst N >= 1"},
+        {"--transient-test --scene-burst-count 2 --rt on", "--scene-burst-count > 1 needs --scene-burst-every E >= 1"},
+        {"--transient-test --rt on --debug-rt-proxy-transition mask",
+         "--debug-rt-proxy-transition requires --rt-proxy manifest and --debug-rt N > 0, without "
+         "switch/deform/corrupt"},
+        {"--frames 1 --warmup 0 --rt on --rt-proxy manifest --debug-rt 2 --debug-rt-proxy-transition mask",
+         "--debug-rt-proxy-transition needs at least 24 total frames including warmup"},
+        {"--transient-test --rt on --debug-rt-deform",
+         "--debug-rt-deform requires --debug-rt N with N > 0, --debug-view rt and --rt-proxy off"},
+        {"--transient-test --rt on --debug-rt-corrupt transform",
+         "--debug-rt-corrupt requires --debug-rt N with N > 0"},
+        {"--transient-test --gpu-driven off --rt on --temporal-views 1",
+         "--rt on is unavailable with --graph-scenario, --memory-stress or --transient-test"},
+        {"--gpu-driven off --hiz-path sampler --force-family apple9 --temporal-views 1",
+         "--geometry-path mesh needs --gpu-driven on (meshlet candidates come from the GPU instance cull)"},
+        {"--hiz-path sampler --force-family apple9 --debug-view meshlets",
+         "--hiz-path sampler needs Apple10 sampler min reduction: refused with --force-family apple9"},
+        {"--debug-view meshlets --transmission rt",
+         "--debug-meshlets / --debug-meshlets-corrupt / --debug-view need --geometry-path mesh"},
+        {"--transmission rt --debug-transmission-route off", "--transmission rt requires --rt on"},
+        {"--rt on --transmission probes --debug-transmission-route off",
+         "--transmission probes is refused with --rt on (the RT transport serves: use rt or auto)"},
+        {"--transparency off --transmission raster", "--transmission raster is refused with --transparency off"},
+        {"--transmission raster --oit-debug rows", "--transmission raster requires --render-path visibility"},
+        {"--oit-debug rows --debug-transmission-route off",
+         "--debug-transmission-route off requires --transmission raster"},
+        {"--transparency off --oit-debug rows", "--oit-debug is refused with --transparency off"},
+        {"--oit-debug rows --debug-oit-order reversed", "--oit-debug requires --render-path visibility"},
+        {"--debug-oit-order reversed --debug-oit-skew 1",
+         "--debug-oit-order requires a --material-scenario of the transparency bench"},
+        {"--transparency off --debug-oit-skew 1", "--debug-oit-skew is refused with --transparency off"},
+        {"--debug-oit-skew 1 --debug-oit-burst", "--debug-oit-skew requires --render-path visibility"},
+        {"--transparency off --debug-oit-burst", "--debug-oit-burst is refused with --transparency off"},
+        {"--debug-oit-burst --debug-transparency-indexed", "--debug-oit-burst requires --render-path visibility"},
+        {"--debug-imageblock 16", "--debug-imageblock requires --render-path visibility"},
+        {"--temporal-views 2 --debug-imageblock 16 --debug-transparency-corrupt lag",
+         "--debug-imageblock requires --frames"},
+        {"--transparency off --debug-transparency-indexed",
+         "--debug-transparency-indexed is refused with --transparency off"},
+        {"--debug-transparency-corrupt unsorted --debug-transparency-indexed",
+         "--debug-transparency-indexed requires --render-path visibility"},
+        {"--transparency off --debug-transparency-corrupt unsorted",
+         "--debug-transparency-corrupt is refused with --transparency off"},
+        {"--debug-transparency-corrupt visibility", "--debug-transparency-corrupt requires --render-path visibility"},
+        {"--temporal-views 1 --debug-transparency-corrupt visibility",
+         "--debug-transparency-corrupt visibility requires --shadows rt|csm"},
+        {"--temporal-views 1 --debug-transparency-corrupt gi-normal",
+         "--debug-transparency-corrupt gi-normal requires --gi"},
+        {"--temporal-views 1 --debug-transparency-corrupt fog-opaque-depth",
+         "--debug-transparency-corrupt fog-opaque-depth requires --fog on"},
+        {"--temporal-views 1 --debug-transparency-corrupt caster-opaque",
+         "--debug-transparency-corrupt caster-opaque requires --shadows rt|csm"},
+        {"--temporal-views 1 --debug-transparency-corrupt tlas-opaque",
+         "--debug-transparency-corrupt tlas-opaque requires --rt on"},
+        {"--temporal-views 2 --debug-transparency-corrupt lag --debug-opaque-depth-corrupt meshlet-depth",
+         "--debug-transparency-corrupt lag requires --temporal-views 1 (one lag target serves one view)"},
+        {"--debug-transparency-corrupt lag-no-reset --temporal-views 2",
+         "--debug-transparency-corrupt lag-no-reset requires --temporal-views 1 (one lag target serves one view)"},
+        {"--temporal-views 1 --debug-transparency-corrupt reactive-off",
+         "--debug-transparency-corrupt reactive-off requires --upscaler temporal"},
+        {"--temporal-views 1 --debug-transparency-corrupt reactive-limit-1",
+         "--debug-transparency-corrupt reactive-limit-1 requires --upscaler temporal"},
+        {"--clouds on --debug-transparency-corrupt footprint-lit --debug-opaque-depth-corrupt meshlet-depth",
+         "--debug-transparency-corrupt footprint-lit requires legacy lighting (no shadows, GI, reflections, AO, "
+         "lighting denoiser, atmosphere, fog or clouds; --lighting legacy)"},
+        {"--temporal-views 1 --debug-transparency-corrupt stack-raster",
+         "--debug-transparency-corrupt stack-raster requires a lighting receiver (shadows, GI, reflections, AO, the "
+         "lighting denoiser, atmosphere, fog, clouds or --lighting other than legacy)"},
+        {"--transparency off --debug-opaque-pyramid", "--debug-opaque-pyramid is refused with --transparency off"},
+        {"--debug-opaque-pyramid --debug-opaque-depth 2", "--debug-opaque-pyramid requires --render-path visibility"},
+        {"--transparency off --debug-opaque-pyramid-corrupt box --debug-opaque-depth-corrupt meshlet-depth",
+         "--debug-opaque-pyramid-corrupt is refused with --transparency off"},
+        {"--transparency off --debug-opaque-depth 2", "--debug-opaque-depth is refused with --transparency off"},
+        {"--debug-opaque-depth 2 --particles off --particle-capacity 64",
+         "--debug-opaque-depth requires --render-path visibility"},
+        {"--debug-opaque-depth-corrupt meshlet-depth --particles off --particle-capacity 64",
+         "--debug-opaque-depth-corrupt requires --debug-opaque-depth N"},
+        {"--particles off --particle-capacity 64 --particle-sort on",
+         "--particle-capacity is refused with --particles off"},
+        {"--particles off --particle-sort on --debug-particles-corrupt order",
+         "--particle-sort is refused with --particles off"},
+        {"--particles off --debug-particles 2", "--debug-particles is refused with --particles off"},
+        {"--transparency off --debug-particles 2",
+         "--debug-particles is refused with --transparency off (no particles exist then)"},
+        {"--debug-particles 2 --decals off --debug-decals 2",
+         "--debug-particles requires --frames and --fixed-timestep"},
+        {"--debug-particles-corrupt order --debug-particles-dump f",
+         "--debug-particles-corrupt order|seed|drop requires --debug-particles N"},
+        {"--transparency off --particles off --debug-particles-corrupt skip-group",
+         "--debug-particles-corrupt skip-group|reseed is refused with --particles off"},
+        {"--transparency off --debug-particles-corrupt skip-group --debug-particles-dump f",
+         "--debug-particles-corrupt skip-group|reseed is refused with --transparency off"},
+        {"--debug-particles-dump f --decals off --debug-decals 2",
+         "--debug-particles-dump requires --debug-particles N"},
+        {"--decals off --debug-decals 2 --debug-decals-corrupt mask", "--debug-decals is refused with --decals off"},
+        {"--decals off --debug-decals-corrupt mask", "--debug-decals-corrupt is refused with --decals off"},
+        {"--debug-decals-corrupt mask --capture-linear-level 2",
+         "--debug-decals-corrupt mask requires --debug-decals N"},
+        {"--capture-linear-signal opaque --capture-linear-level 2",
+         "--capture-linear-level requires --capture-linear-signal opaque-pyramid"},
+        {"--capture-linear-signal opaque --transparency off",
+         "--capture-linear-signal opaque requires --render-path visibility"},
+        {"--capture-linear-signal opaque --temporal-views 1 --transparency off",
+         "--capture-linear-signal opaque is refused with --transparency off"},
+        {"--debug-gpu-scene-corrupt delta --capture-linear-signal guide-albedo",
+         "Guide capture requires the direct-lighting module (--lighting clustered|brute|restir, --gi, --reflections, "
+         "--ao, --lighting-denoise or --fog)"},
+        {"--export-fog f", "--export-fog requires --fog on"},
+        {"--fog on --export-fog f", "--export-fog requires --frames"},
+        {"--memory-stress 2 --capture f --debug-gpu-scene-corrupt delta",
+         "--debug-gpu-scene-corrupt requires --debug-gpu-scene N"},
+        {"--debug-meshlets-corrupt id --temporal-views 1", "--debug-meshlets-corrupt requires --debug-meshlets N"},
+        {"--transient-test --report a --report-frames b --frames 30",
+         "--memory-stress and --transient-test exit before the first frame and cannot write a"},
+        {"--transient-test --report-frames b --frame-trace c --frames 30",
+         "--memory-stress and --transient-test exit before the first frame and cannot write b"},
+        {"--transient-test --frame-trace c --capture d --frames 30",
+         "--memory-stress and --transient-test exit before the first frame and cannot write c"},
+        {"--transient-test --capture d --capture-linear f --render-path visibility --frames 30",
+         "--memory-stress and --transient-test exit before the first frame and cannot write d"},
+        {"--transient-test --capture-sequence e --capture-linear f --render-path visibility --frames 30",
+         "--memory-stress and --transient-test exit before the first frame and cannot write e"},
+        {"--transient-test --capture-linear f --export-reference h --render-path visibility --frames 30",
+         "--memory-stress and --transient-test exit before the first frame and cannot write f"},
+        {"--transient-test --capture-linear-sequence g --export-reference h --render-path visibility --frames 30",
+         "--memory-stress and --transient-test exit before the first frame and cannot write g"},
+        {"--memory-stress 2 --export-reference h --dump-graph i --frames 200",
+         "--memory-stress and --transient-test exit before the first frame and cannot write h"},
+        {"--memory-stress 2 --dump-graph i --export-class-manifest j",
+         "--memory-stress and --transient-test exit before the first frame and cannot write i"},
+        {"--memory-stress 2 --export-class-manifest j --harvest-pipelines k",
+         "--memory-stress and --transient-test exit before the first frame and cannot write j"},
+        {"--memory-stress 2 --harvest-pipelines k --debug-particles-dump l --debug-particles 2 --frames 30 "
+         "--fixed-timestep",
+         "--memory-stress and --transient-test exit before the first frame and cannot write k"},
+        {"--memory-stress 2 --debug-particles-dump l --debug-particles 2 --frames 30 --fixed-timestep",
+         "--memory-stress and --transient-test exit before the first frame and cannot write l"},
+        {"--frames 1 --report-frames f --no-gpu-timing",
+         "--report-frames cannot be combined with --no-gpu-timing: it is the GPU time of every pass"},
+    };
+    for (const auto& [line, refusal] : rules) {
+        CAPTURE(line);
+        std::istringstream             stream(line);
+        const std::vector<std::string> words{std::istream_iterator<std::string>(stream), {}};
+        std::vector<const char*>       args;
+        for (const std::string& word : words) args.push_back(word.c_str());
+        LaunchOptions o;
+        std::string   error;
+        CHECK_FALSE(parse(args, o, error));
+        CHECK(error == refusal);
+    }
+}
+
+TEST_CASE("launch options: two captures are refused before --offscreen in every order") {
+    const std::vector<const char*> options[]{{"--capture", "a.png"}, {"--capture-sequence", "out"}, {"--offscreen"}};
+    int order[]{0, 1, 2};
+    int orders = 0;
+    do {
+        std::vector<const char*> args;
+        for (const int i : order) args.insert(args.end(), options[i].begin(), options[i].end());
+        LaunchOptions o;
+        std::string   error;
+        CHECK_FALSE(parse(args, o, error));
+        CHECK(error == "Choose --capture or --capture-sequence, not both");
+        ++orders;
+    } while (std::next_permutation(std::begin(order), std::end(order)));
+    CHECK(orders == 6);
+}
+
+TEST_CASE("launch options: the limits of the lighting preset are accepted and the next values refused") {
+    const char* const limits[][3] = {{"--shadow-map-size", "128", "64"},       {"--shadow-map-size", "8192", "16384"},
+                                     {"--shadow-map-size", "1024", "1000"},    {"--lighting-candidates", "1", "0"},
+                                     {"--lighting-candidates", "8", "9"},      {"--lighting-spatial-samples", "4", "5"},
+                                     {"--gi-rays", "8", "7"},                  {"--gi-rays", "512", "513"}};
+    for (const auto& [option, limit, beyond] : limits) {
+        CAPTURE(option);
+        CAPTURE(limit);
+        LaunchOptions o;
+        std::string   error;
+        CHECK(parse({option, limit}, o, error));
+        CHECK_FALSE(parse({option, beyond}, o, error));
+        CHECK(error == "Lighting preset exceeds bounded map/candidate/spatial/ray limits");
+    }
+}
+
+TEST_CASE("launch options: a refusal keeps the implications that come before its rule") {
+    LaunchOptions o;
+    std::string   error;
+    CHECK_FALSE(parse(
+        {"--debug-shader-log", "--gpu-capture-over", "5", "--debug-visibility", "--render-path", "forward"}, o, error));
+    CHECK(o.noPipelineArchive);
+    CHECK(o.gpuCapture);
+    CHECK_FALSE(o.visibility);
+    CHECK_FALSE(parse({"--tile-resolve", "--adaptive-shading"}, o, error));
+    CHECK(o.visibility);
+    CHECK(o.geometryPath == GeometryPath::Indexed);
+}
+
+TEST_CASE("launch options: an accepted line leaves the error text alone") {
+    LaunchOptions o;
+    std::string   error = "kept";
+    CHECK(parse({"--fog", "on"}, o, error));
+    CHECK(error == "kept");
 }
