@@ -3,7 +3,6 @@
 // from the ticket, never produced by the code under test.  Portable doctests, no GPU.
 #include "diagnostics/self_check.h"
 #include "options/launch_options.h"
-#include "options/launch_options_f16.h"
 #include "renderer/f16_names.h"
 #include "renderer/opaque_depth_copy_rules.h"
 #include "rendergraph/render_graph.h"

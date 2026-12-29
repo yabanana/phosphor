@@ -320,7 +320,7 @@ struct LaunchOptions {
     bool                  debugOpaquePyramid = false;                   // --debug-opaque-pyramid
     u32                   debugOpaquePyramidCorrupt = OPAQUE_PYRAMID_CORRUPT_NONE; // --debug-opaque-pyramid-corrupt box (02)
     u32                   debugOpaqueDepth = 0;                         // --debug-opaque-depth N frames
-    u32                   debugOpaqueDepthCorrupt = 0;                  // --debug-opaque-depth-corrupt (OPAQUE_DEPTH_CORRUPT_*, launch_options_f16.h)
+    u32                   debugOpaqueDepthCorrupt = 0;                  // --debug-opaque-depth-corrupt (OPAQUE_DEPTH_CORRUPT_*)
     u32                   captureLinearLevel = 0;                       // --capture-linear-level N (with --capture-linear-signal opaque-pyramid)
     bool                  debugTransmissionRoute = true;                // --debug-transmission-route on|off
     // F16 options (ticket 03) end

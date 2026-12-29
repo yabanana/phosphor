@@ -4,7 +4,6 @@
 #include "core/log.h"
 #include "diagnostics/bench_report.h"
 #include "diagnostics/self_check.h"
-#include "options/launch_options_f16.h"
 #include "platform/metal/acceleration_structures.h"
 #include "platform/metal/opaque_depth_copy.h"
 #include "platform/metal/opaque_pyramid.h"

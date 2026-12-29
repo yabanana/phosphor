@@ -4,7 +4,6 @@
 // brief (.scratch/f16/briefs/38c.md), never produced by the code under test.
 #include "null_texture_manager.h"
 #include "options/launch_options.h"
-#include "options/launch_options_f16.h"
 #include "pipeline/forward_variants.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
@@ -518,8 +517,8 @@ TEST_CASE("F16 38c O6: the toggle option is refused on a decal rig without a tog
     std::string error;
     CHECK_FALSE(parseArgs(frozenCommand("decal-footprint", 'R', "hdr", {"--material-toggle-every", "150"}), o, error));
     CHECK(error.find("--material-toggle-every") != std::string::npos);
-    CHECK(transparencyToggleAccepted("decal-toggle", !DecalValidation::toggleTarget("decal-toggle").empty()));
-    CHECK_FALSE(transparencyToggleAccepted("decal-toggle", false));
+    CHECK(materialScenario("decal-toggle").toggles);
+    CHECK_FALSE(materialScenario("decal-footprint").toggles);
 }
 
 // ---- O7: source scans --------------------------------------------------------------------------------------------------------------

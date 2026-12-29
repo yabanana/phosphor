@@ -52,7 +52,6 @@ add_library(phosphor_core STATIC
     src/core/file_watcher.cpp
     src/core/input.cpp
     src/options/launch_options.cpp
-    src/options/launch_options_f16.cpp
     src/core/memory/linear_ring.cpp
     src/core/memory/memory_budget.cpp
     src/core/memory/tlsf_allocator.cpp

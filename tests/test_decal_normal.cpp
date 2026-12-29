@@ -4,7 +4,6 @@
 // produced by the code under test.
 #include "null_texture_manager.h"
 #include "options/launch_options.h"
-#include "options/launch_options_f16.h"
 #include "pipeline/forward_variants.h"
 #include "pipeline/pipeline_desc.h"
 #include "renderer/decal_apply.h"
@@ -862,7 +861,7 @@ TEST_CASE("F16 40 T7: the launcher accepts every command of the runner side and 
     // W9-W11 residue (review of ticket 40, T7): the unlit mode was exercised with hdr only.  Its other capture signals follow the
     // launcher's capture rules: resolve-normal exists in the unlit visibility mode too, the opaque copies belong to the transparency
     // module of the visibility path, and the four guide signals need the direct-lighting module that legacy lighting does not create
-    // (src/options/launch_options_f16.cpp validateCaptureLane): refused, with the guide-capture message.
+    // (src/options/launch_options.cpp brokenRule): refused, with the guide-capture message.
     for (const char* signal : {"resolve-normal", "opaque", "opaque-depth"})
         expectAccepted(frozenCommand("decal-emission-unlit", 'U', signal, {}), std::string("U ") + signal);
     for (const char* signal : {"guide-albedo", "guide-normal", "guide-material", "guide-emission"}) {

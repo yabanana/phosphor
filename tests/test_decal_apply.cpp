@@ -3,7 +3,6 @@
 // produced by the code under test.
 #include "null_texture_manager.h"
 #include "options/launch_options.h"
-#include "options/launch_options_f16.h"
 #include "renderer/decal_apply.h"
 #include "renderer/decal_mask.h"
 #include "renderer/decal_math.h"

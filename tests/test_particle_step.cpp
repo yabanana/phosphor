@@ -3,7 +3,6 @@
 #include <doctest/doctest.h>
 
 #include "options/launch_options.h"
-#include "options/launch_options_f16.h"
 #include "renderer/emitter_table.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/particle_layout.h"

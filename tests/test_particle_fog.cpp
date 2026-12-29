@@ -6,7 +6,6 @@
 #include <doctest/doctest.h>
 
 #include "options/launch_options.h"
-#include "options/launch_options_f16.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/opaque_depth_copy_rules.h"

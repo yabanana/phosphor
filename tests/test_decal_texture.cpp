@@ -4,7 +4,6 @@
 // (.scratch/f16/briefs/39.md), never produced by the code under test.
 #include "null_texture_manager.h"
 #include "options/launch_options.h"
-#include "options/launch_options_f16.h"
 #include "pipeline/forward_variants.h"
 #include "pipeline/pipeline_desc.h"
 #include "renderer/decal_apply.h"

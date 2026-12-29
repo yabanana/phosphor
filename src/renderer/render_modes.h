@@ -65,4 +65,7 @@ inline constexpr u32 DECAL_CORRUPT_ORDER            = 7; // 41
 inline constexpr u32 DECAL_CORRUPT_ATTACH           = 8; // 41
 inline constexpr u32 DECAL_CORRUPT_STALE            = 9; // 42
 
+// --debug-opaque-depth-corrupt; 0 is none.
+inline constexpr u32 OPAQUE_DEPTH_CORRUPT_MESHLET_DEPTH = 1;
+
 } // namespace phosphor

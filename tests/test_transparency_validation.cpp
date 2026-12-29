@@ -2180,7 +2180,7 @@ TEST_CASE("F16 16b R4: the launcher accepts the frozen capture options and refus
         for (size_t i = 0; i + 1 < args.size(); ++i)
             if (args[i] == "--gi") args[i + 1] = "off";
         // With --gi off, "--gi-grid" is refused first ("GI volume controls require --gi", launch_options.cpp:1413): drop it so the
-        // corrupt option's own refusal (launch_options_f16.cpp:234) is the one under test.
+        // corrupt option's own refusal (launch_options.cpp brokenTransparencyRule) is the one under test.
         error.clear();
         CHECK_FALSE(parse(args, error));
         CHECK(error.find("GI volume controls require --gi") != std::string::npos);
@@ -2921,7 +2921,6 @@ TEST_CASE("F16 17b R3: the launcher accepts the frozen capture options and refus
 }
 
 // --- F16 27b: the exit rigs, the toggle rig and the emitter variant of ticket 27b (numbers typed from the brief and the ticket) ---------------
-#include "options/launch_options_f16.h"
 
 namespace {
 // B4's `APP` (tools/f16_raster_toggle_check.py), token for token: the ticket's activation command without its frame and report options.
@@ -2992,8 +2991,8 @@ TEST_CASE("F16 27b R1: the exit rigs and the toggle rig are bench scenes outside
         CAPTURE(none);
         CHECK(TransparencyValidation::toggleTarget(none).empty());
     }
-    CHECK(transparencyToggleAccepted("ras-volume-toggle", !TransparencyValidation::toggleTarget("ras-volume-toggle").empty()));
-    CHECK_FALSE(transparencyToggleAccepted("ras-volume-toggle/state=blend", !TransparencyValidation::toggleTarget("ras-volume-toggle/state=blend").empty()));
+    CHECK(materialScenario("ras-volume-toggle").toggles);
+    CHECK_FALSE(materialScenario("ras-volume-toggle/state=blend").toggles);
     // The resolved fields.
     struct Field {
         const char* scenario;

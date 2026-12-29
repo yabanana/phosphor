@@ -59,11 +59,14 @@ a named follow-up even if its cause is understood.
 | Evidence | Show failing counterexamples, detected mutations, parity and coverage limits. Separate proofs from sampled tests. |
 | Workflow efficiency | Record reusable results, repeated work, waits and coordination cost. |
 
-Keep the `deep-options-rules` pilot isolated. Recheck `parseLaunchOptions` on
-the new bench 8 interface, including final state and first error precedence.
-For example, both capture modes together with `--offscreen` and no frame count
-must report the capture conflict first. Compare the whole options module and
-the effort to add one rule. Review the pilot before choosing a design.
+The `deep-options-rules` pilot is integrated. The 170 rules between launch options are in
+`applyImplications` (the only one of the three that writes options), `brokenRule` and
+`brokenTransparencyRule`; `launch_options_f16` is gone. The first error, its text and the
+final state are the ones of `69486cc3`, checked with
+[tools/launch_options_parity](../tools/launch_options_parity/README.md). The whole option
+module has about 5% fewer decisions. Most of the lower peak comes from the split, and
+`brokenRule` is still a long list of rules, so its grades stay open. A new rule needs one
+line in the test "launch options: each rule between options keeps its text and its place".
 
 Other review targets include `SceneStore::Impl::verify`, the transparency and
 terrain parsers, `Engine::frame` with both renderers' `prepareFrame`, offline
