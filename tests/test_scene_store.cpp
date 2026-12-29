@@ -2,6 +2,7 @@
 
 #include "renderer/gpu_scene.h"
 #include "renderer/material_extension_pack.h"
+#include "renderer/material_support.h"
 #include "support/frame_scene.h"
 #include "renderer/gpu_queue.h"
 #include "renderer/scene_store.h"
@@ -2603,4 +2604,77 @@ TEST_CASE("Store: a class change leaves its hole in the old bucket") {
     CHECK(w.verify() == "");
     CHECK(w.store.slotOf(b) == hole);
     CHECK(bucketOf(w, b).count == 2u);
+}
+
+TEST_CASE("Store: a held placement ends without touching the others") {
+    World w;
+    w.add(0);
+    w.store.setBlendGate(false);
+    w.frame();
+    const auto show = [&](EntityID e, bool visible) { w.ecs.getComponent<MeshInstanceComponent>(e).setVisible(visible); };
+    std::vector<EntityID> held;
+    for (u32 i = 0; i < 4; ++i) held.push_back(addOwnBlended(w, true));
+    const EntityID fifth = addOwnBlended(w, true), sixth = addOwnBlended(w, true);
+    show(fifth, false);
+    show(sixth, false);
+    w.frame();
+    REQUIRE(w.store.heldPlacementCount() == 4u);
+
+    w.ecs.destroyEntity(held[0]);
+    show(fifth, true);
+    w.sync();
+    CHECK(w.verify() == "");
+    w.ecs.endFrame();
+
+    w.ecs.destroyEntity(held[3]);
+    show(sixth, true);
+    w.sync();
+    CHECK(w.verify() == "");
+    CHECK(w.store.heldPlacementCount() == 4u);
+    for (const EntityID e : {held[1], held[2], fifth, sixth}) CHECK(w.store.placementHeld(e));
+}
+
+TEST_CASE("Store: a recycled id starts its own hold when the dead entity was drawn") {
+    World w;
+    w.add(0);
+    w.store.setBlendGate(false);
+    const EntityID dead = w.add(0);
+    w.frame();
+    w.ecs.addComponent(dead, blendedMaterial(true));
+    w.frame();
+    REQUIRE(w.store.placementHeld(dead));
+    REQUIRE(w.store.slotOf(dead) != NONE);
+
+    w.ecs.destroyEntity(dead);
+    const EntityID e = addOwnBlended(w, true);
+    REQUIRE(e == dead);
+    w.frame();
+    CHECK(w.store.slotOf(e) == NONE);
+    CHECK(w.store.routeHoldPlacements() == 2u);
+}
+
+TEST_CASE("Store: a held move that another move replaces is not an apply") {
+    World w;
+    MaterialDescription glass;
+    glass.transmission = TransmissionBlock{1.0f};
+    std::vector<u32> lib;
+    for (u32 i = 0; i < 2; ++i) {
+        GPUMaterial g{};
+        g.extensionIndex = MATERIAL_EXTENSION_INVALID;
+        lib.push_back(w.scene.addMaterial(g, MaterialDescription{}, "glass", MaterialSupportReport{}));
+        REQUIRE(w.scene.setMaterialDescription(lib.back(), glass));
+    }
+    w.store.setTransmissionRouting(true, true);
+    const EntityID e = w.add(0);
+    w.store.setRoutedBlendGate(false);
+    w.frame();
+    w.ecs.getComponent<MeshInstanceComponent>(e).materialIndex = lib[0];
+    w.frame();
+    REQUIRE(w.store.placementHeld(e));
+
+    w.ecs.getComponent<MeshInstanceComponent>(e).materialIndex = lib[1];
+    w.store.setRoutedBlendGate(true);
+    w.frame();
+    CHECK_FALSE(w.store.placementHeld(e));
+    CHECK(w.store.heldAppliedCount() == 0u);
 }
