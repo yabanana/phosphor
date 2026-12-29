@@ -83,7 +83,21 @@ In REPL invia come unico contenuto una chiamata letterale a `tools.Bash`. Inseri
 await tools.Bash({command: "./phosphor quality consult --request .cache/quality/questions/phase-next.json --execute", timeout: 600000})
 ```
 
+## Configurazione locale del collegamento
+
+Se il collegamento è già attivo, conserva la configurazione e i registri esistenti.
+Per una nuova copia usa un checkout degli strumenti dello stesso repository Git.
+In `$(git rev-parse --path-format=absolute --git-common-dir)/phosphor-quality/advice/coordinator.json`
+il formato è `{"mode":"project","root":"<percorso assoluto del checkout degli strumenti>"}`.
+Nelle impostazioni locali di Claude Code del progetto aggiungi agli hook esistenti
+il comando `python3 -I -B "<checkout degli strumenti>/tools/quality/advisor.py"`
+con timeout di 8 secondi per `SessionStart` e per `PreToolUse` con il filtro
+`^(Bash|PowerShell|Task|Agent|Skill|Workflow|REPL|Python|NotebookEdit|mcp__codex.*)$`.
+Mantieni locali percorsi, autorizzazioni e dati delle sessioni.
+
 ## Avvicendamento
+
+Per riprendere il refactor di dicembre consulta il [passaggio di consegne](../docs/REFACTOR_HANDOFF.md).
 
 1. Conferma la pausa della chat precedente, l’handoff più recente e l’assenza di nuovi proprietari sugli stessi file. Identifica separatamente integrazione, preparazione e revisioni dei writer. Riprendi da SHA e prove conservate. Non importare la conversazione precedente.
 2. Apri o continua una chat principale del progetto. `SessionStart` comunica il percorso degli strumenti. `PreToolUse` abilita una singola richiesta nel ruolo chiamante. Se manca l’hook, non simulare la sessione.
