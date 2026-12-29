@@ -69,6 +69,8 @@ Solo la chat principale Claude può usare `quality worker`. Assegna a `gpt-6.2-s
 
 Il primo comando mostra il piano. Il secondo riserva il ticket e avvia Sol in una copia temporanea pulita con `workspace-write`, ruolo writer e `PHOSPHOR_NO_GPU_RUN=1`. Autorizza solo prove CPU portabili. Verifiche GPU e integrazione restano al coordinatore. Ticket distinti con file disgiunti possono procedere in parallelo. Mantieni il checkout reale pulito fino alla consegna. Per un vincolo specifico passa nella richiesta il comportamento da preservare e il caso che lo rende osservabile.
 
+Il worker usa il launcher `./phosphor` della sua copia. La cache di uv è privata e temporanea in `.cache/uv`. Le dipendenze Python già installate restano in sola lettura e uv controlla le versioni richieste offline. Se manca una dipendenza, riporta il limite e verifica nello slot CPU. Mantieni il lock di build condiviso e i permessi del sandbox.
+
 La CLI verifica i percorsi sul contratto e ricontrolla ticket, SHA e pulizia dello slot prima di applicare la patch senza commit. Nell’handoff distingui consulto, piano, avvio e patch applicata. Cita ticket, SHA, `result.patch` in `phosphor-quality/advice/worker-*` e riscontro nel diff dello slot. Se il comando fallisce conserva il motivo. Anche una patch presente su disco può essere rimasta fuori dallo slot. Segui le normali prove e review indipendenti.
 
 ## Esecuzione dei due comandi

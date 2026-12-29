@@ -1,5 +1,6 @@
 """Use the real hook, CLI and Git worktrees with an offline stand-in for Codex."""
 import fcntl
+from importlib.metadata import PackageNotFoundError
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import advisor
 
 
 class Delegation(unittest.TestCase):
@@ -94,6 +98,7 @@ Path(args[args.index("--output-last-message")+1]).write_text("local report")
             self.assertEqual((cwd, role, guard, sid), (str(self.tools), "advisor", "1", None))
             self.assertIn("read-only", args)
             self.assertIn("--no-subagents", args)
+            self.assertFalse(any("UV_CACHE_DIR" in arg for arg in args))
 
     def test_only_the_coordinator_can_commission_a_writer(self):
         for repl in (True, False):
@@ -108,7 +113,32 @@ Path(args[args.index("--output-last-message")+1]).write_text("local report")
         self.run_cli(denied=True)
         self.assertFalse(self.calls.exists())
 
+    def test_worker_reuses_the_package_venv_but_not_its_cache(self):
+        packages = self.tools / "environment with spaces"
+        (packages / "bin").mkdir(parents=True)
+        (packages / "bin/python").touch()
+        (packages / "pyvenv.cfg").touch()
+        with patch("importlib.metadata.distribution") as dist:
+            dist.return_value.locate_file.return_value = packages / "lib/python3.12/site-packages"
+            settings = advisor.writer_environment(self.slot)
+            self.assertEqual(settings["VIRTUAL_ENV"], str(packages))
+            self.assertEqual(settings["UV_CACHE_DIR"], str(self.slot / ".cache/uv"))
+            (self.slot / ".cache").symlink_to(packages)
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                advisor.writer_environment(self.slot)
+
+    def test_worker_does_not_inherit_an_unrelated_venv(self):
+        (self.tools / "answer.md").write_text("ok")
+        with patch.dict(os.environ, VIRTUAL_ENV="/unrelated"), \
+                patch("importlib.metadata.distribution", side_effect=PackageNotFoundError), \
+                patch("run_lease.run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            advisor.launch("test", "gpt-6.2-sol", "xhigh", self.tools, self.slot, "workspace-write")
+        env = run.call_args.kwargs["env"]
+        self.assertNotIn("VIRTUAL_ENV", env.keys())
+        self.assertEqual(env["UV_OFFLINE"], "1")
+
     def test_sol_writes_only_an_uncommitted_patch_in_its_slot(self):
+        self.env.update(UV_CACHE_DIR=str(self.tools / "shared"), UV_OFFLINE="0", UV_PYTHON_DOWNLOADS="auto")
         before = self.ticket.read_bytes()
         self.assertEqual(self.run_cli(plan=True)["status"], "planned")
         self.assertFalse(self.calls.exists())
@@ -121,6 +151,19 @@ Path(args[args.index("--output-last-message")+1]).write_text("local report")
                             ("--effort", "xhigh"), ("--web-search", "disabled")):
             self.assertEqual(args[args.index(flag) + 1], value)
         self.assertIn("--no-subagents", args)
+        self.assertNotIn("--add-dir", args)
+        prefix = "shell_environment_policy.set."
+        overrides = [arg.removeprefix(prefix).split("=", 1) for arg in args if arg.startswith(prefix)]
+        settings = {k: json.loads(v) for k, v in overrides}
+        self.assertEqual(args[-1], "-")
+        self.assertEqual(settings["UV_CACHE_DIR"], str(Path(cwd) / ".cache/uv"))
+        self.assertEqual(settings["UV_OFFLINE"], "1")
+        self.assertEqual(settings["UV_PYTHON_DOWNLOADS"], "never")
+        self.assertEqual(settings["PHOSPHOR_ROLE"], "writer")
+        self.assertEqual(settings["PHOSPHOR_NO_GPU_RUN"], "1")
+        self.assertNotIn("F16_HEAVY_LOCK_DIR", settings)
+        self.assertFalse(Path(cwd).exists())
+        self.assertFalse((self.slot / ".cache/uv").exists())
         self.assertEqual(result["paths"], ["value.cpp"])
         self.assertEqual((self.slot / "value.cpp").read_text(), "after\n")
         self.assertEqual((self.tools / "value.cpp").read_text(), "before\n")

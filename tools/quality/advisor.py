@@ -239,15 +239,43 @@ def invoke(req, model, effort, folder):
     return launch(prompt, model, effort, folder, ROOT, "read-only")
 
 
+def writer_environment(cwd):
+    """Keep uv locks in this disposable clone and reuse installed packages offline."""
+    from importlib.metadata import PackageNotFoundError, distribution
+    cache = cwd / ".cache/uv"
+    if cache.resolve() != cache:
+        raise ValueError("Expected a worker-local uv cache without symlinks")
+    settings = dict(PHOSPHOR_ROLE="writer", PHOSPHOR_NO_GPU_RUN="1", UV_CACHE_DIR=str(cache),
+                    UV_OFFLINE="1", UV_PYTHON_DOWNLOADS="never")
+    # uv run --with-requirements can put the packages in a different venv from sys.prefix.
+    # The worker's own launcher still checks all its pins before using this environment.
+    try:
+        site = Path(distribution("tree-sitter").locate_file(""))
+    except PackageNotFoundError:
+        return settings
+    for root in site.parents:
+        if (root / "pyvenv.cfg").is_file() and (root / "bin/python").is_file():
+            settings["VIRTUAL_ENV"] = str(root)
+            break
+    return settings
+
+
 def launch(prompt, model, effort, folder, cwd, sandbox):
     import run_lease
     command = ["codex", "exec", "--ephemeral", "--ignore-user-config", "--no-read-memories", "--no-subagents",
                "--disable", "apps", "--disable", "plugins", "--disable", "multi_agent_v2",
                "--web-search", "disabled", "--sandbox", sandbox, "--model", model, "--effort", effort,
-               "--output-last-message", str(folder / "answer.md"), "-"]
+               "--output-last-message", str(folder / "answer.md")]
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE_", "PHOSPHOR_", "GIT_"))}
-    env.update(PHOSPHOR_ROLE="writer" if sandbox == "workspace-write" else "advisor",
-               PHOSPHOR_NO_GPU_RUN="1", GIT_OPTIONAL_LOCKS="0")
+    env.update(PHOSPHOR_ROLE="advisor", PHOSPHOR_NO_GPU_RUN="1", GIT_OPTIONAL_LOCKS="0")
+    if sandbox == "workspace-write":
+        settings = writer_environment(cwd)
+        env.pop("VIRTUAL_ENV", None)
+        env.update(settings)
+        # Codex filters inherited variables before launching tools. Forward only these settings.
+        for key, value in settings.items():
+            command.extend(["-c", f"shell_environment_policy.set.{key}={json.dumps(value, ensure_ascii=False)}"])
+    command.append("-")
     try:
         job = run_lease.run(command, cwd=cwd, input=prompt, text=True, stdout=subprocess.DEVNULL,
                             stderr=subprocess.PIPE, timeout=1200, env=env)
