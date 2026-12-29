@@ -747,14 +747,8 @@ TEST_CASE("Scene buffers: a missing buffer stops the run with its name") {
 
     u32 creations = 0;
     for (;; ++creations) {
-        CA::MetalLayer layer;
-        MetalContext context{&layer, "library"};
-        context.setOffscreen(true);
-        context.resize(64, 64);
-        MetalContext::Frame f;
-        REQUIRE(context.beginFrame(f));
-        context.submitFrame(f);
-        GpuSceneBuffers buffers(context);
+        Rig rig;
+        GpuSceneBuffers buffers(rig.context);
         buffers.setTransparentIcb(true);
         host_metal::failHeaps = true;
         host_metal::trace.clear();
