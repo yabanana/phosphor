@@ -22,12 +22,6 @@ struct Failures {
     }
 };
 
-u32 classOf(const MeshletCheckInput& in, u32 slot) {
-    const GPUInstance& gi = in.instances[slot];
-    if ((in.materials[gi.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u) return 2u;
-    return (gi.flags & INSTANCE_FLAG_MIRRORED) != 0u ? 1u : 0u;
-}
-
 /// Decisions under the nominal bounds and the two perturbed ones (loose:
 /// larger radius, higher cone threshold -> fewer rejections; tight: the
 /// opposite).  `phaseB` selects meshletDecisionPhaseB.
@@ -46,9 +40,10 @@ Band decide(const MeshletCheckInput& in, const GPUMeshletCandidate& c, bool phas
         loose.coneCutoff = std::min(b0.coneCutoff + kBand, 1.0f);
         tight.coneCutoff = b0.coneCutoff - kBand;
     }
-    const u32 cls = classOf(in, c.slot);
+    const GPUInstance& gi = in.instances[c.slot];
+    const u32 cls = candidateCullClass(gi.flags, in.materials[gi.materialIndex].flags);
     auto one = [&](const GPUMeshletBounds& b) {
-        const MeshletDecisionInput d{&in.instances[c.slot], &b, cls};
+        const MeshletDecisionInput d{&gi, &b, cls};
         return phaseB ? meshletDecisionPhaseB(in.params, d, *pyramid) : meshletDecisionPhaseA(in.params, d, pyramid);
     };
     return {one(b0), one(loose), one(tight)};
@@ -61,10 +56,7 @@ bool pyramidConsistent(const HiZPyramid& p, std::string& where) {
         const u32 pw = hizLevelSize(p.width0, l - 1), ph = hizLevelSize(p.height0, l - 1);
         for (u32 y = 0; y < h; ++y)
             for (u32 x = 0; x < w; ++x) {
-                float m = 1.0f;
-                for (u32 dy = 0; dy < 2; ++dy)
-                    for (u32 dx = 0; dx < 2; ++dx)
-                        if (2 * x + dx < pw && 2 * y + dy < ph) m = std::min(m, p.at(l - 1, 2 * x + dx, 2 * y + dy));
+                const float m = hizReduceTexel(p.level[l - 1].data(), pw, ph, x, y);
                 if (std::memcmp(&m, &p.level[l][size_t(y) * w + x], 4) != 0) {
                     where = "level " + std::to_string(l) + " texel (" + std::to_string(x) + "," + std::to_string(y) + ")";
                     return false;
@@ -213,16 +205,17 @@ MeshletCheckResult checkMeshletFrame(const MeshletCheckInput& in) {
     }
 
     // ---- candidates ---------------------------------------------------------------------
-    const MeshletListRef cand = in.transparentList ? split.opaque
-                                                   : buildCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags,
-                                                                              in.slotCount);
+    const MeshletListRef cand =
+        in.transparentList ? split.opaque
+                           : buildSplitCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags, in.slotCount, 0u).opaque;
     // F16 ticket 11: the transparent list in the order the kernels write it -- back to front, ties by slot, or slot order
     // above TRANSPARENT_SORT_MAX slots and with MESHLET_CULL_TRANSPARENT_UNSORTED (renderer/transparent_order_math.h).
     const TransparentOrderRef order =
         in.transparentList ? transparentOrderReference(split.transparent, in.instances, in.meshes, p) : TransparentOrderRef{};
     // F16 ticket 12: the counted cap draws only the admitted tail of that order (decision 03, renderer/transparent_cap_math.h).
     const TransparentAdmission admission =
-        in.transparentList ? transparentAdmission(transparentOrderTriangles(order, in.instances, in.meshes), in.transparentTriangleBudget)
+        in.transparentList ? transparentAdmission(transparentOrderTriangles(order, in.instances, in.meshes),
+                                                  in.params.transparentTriangleBudget)
                            : TransparentAdmission{};
     const MeshletListRef ordered =
         in.transparentList ? orderTransparentList(admittedTransparentOrder(order, admission.first), in.instances, in.meshes) : MeshletListRef{};

@@ -2,7 +2,8 @@
 
 #include "renderer/gpu_scene.h"
 #include "renderer/material_extension_pack.h"
-#include "renderer/scene_extract.h"
+#include "renderer/material_support.h"
+#include "support/frame_scene.h"
 #include "renderer/gpu_queue.h"
 #include "renderer/scene_store.h"
 #include "renderer/scene_upload_route.h"
@@ -18,6 +19,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -2114,6 +2116,33 @@ MaterialDescriptionPtr specularExt(float ior, float factor, std::array<float, 3>
     return d;
 }
 
+const SceneBucket& bucketOf(const World& w, EntityID e) {
+    const u32 slot = w.store.slotOf(e);
+    for (const SceneBucket& b : w.store.buckets())
+        if (slot >= b.firstSlot && slot < b.firstSlot + b.used) return b;
+    static const SceneBucket none{};
+    FAIL("the entity is in no bucket");
+    return none;
+}
+
+MaterialComponent blendedMaterial(bool clearcoat) {
+    MaterialComponent mc{};
+    mc.blend = true;
+    if (clearcoat) {
+        MaterialDescription d;
+        d.base.alphaMode = MaterialAlphaMode::Blend;
+        d.clearcoat = ClearcoatBlock{0.5f};
+        mc.extension = std::make_shared<MaterialDescription>(d);
+    }
+    return mc;
+}
+
+EntityID addOwnBlended(World& w, bool clearcoat) {
+    const EntityID e = w.add(0);
+    w.ecs.addComponent(e, blendedMaterial(clearcoat));
+    return e;
+}
+
 // Replays extension deltas / full copies like the GPU scatter does.
 struct ExtSim {
     std::vector<GPUMaterialExtRecord> ext;
@@ -2369,4 +2398,471 @@ TEST_CASE("scene store: steady frames with extended materials make no extension 
     CHECK(w.store.stats().extensionRecords == 0);
     CHECK_FALSE(w.store.stats().fullExtensions);
     CHECK_FALSE(w.store.materialsChanged());
+}
+
+TEST_CASE("Store: the upload after a lost sync carries the extension records") {
+    World w;
+    std::vector<EntityID> extended;
+    for (u32 i = 0; i < 10; ++i) {
+        extended.push_back(w.add(0, glm::vec3(float(i), 0, 0), glm::vec3(1.0f), 0, true));
+        w.ecs.getComponent<MaterialComponent>(extended[i]).extension = specularExt(1.33f, 0.5f);
+    }
+    w.frame();
+    ExtSim gpu;
+    REQUIRE(gpu.apply(w.store));
+
+    w.ecs.getComponent<MaterialComponent>(extended[3]).extension = specularExt(1.33f, 0.9f);
+    w.frame();
+    CHECK(w.store.stats().extensionRecords == 1);
+    CHECK(w.store.stats().materialRecords == 0);
+    CHECK(w.store.stats().hasGpuWork());
+
+    w.store.requestFullUpload();
+    w.frame();
+    CHECK(w.store.stats().forcedFull);
+    CHECK(w.store.stats().fullExtensions);
+    CHECK(gpu.apply(w.store));
+
+    w.frame();
+    CHECK_FALSE(w.store.stats().forcedFull);
+    CHECK_FALSE(w.store.stats().fullExtensions);
+    CHECK_FALSE(w.store.stats().hasGpuWork());
+    CHECK(gpu.apply(w.store));
+}
+
+TEST_CASE("Store: the upload after a lost sync moves the children again") {
+    World w;
+    w.padMaterials(20);
+    const EntityID root = w.add(0, glm::vec3(1, 0, 0));
+    const EntityID child = w.child(root, 1, glm::vec3(0, 2, 0));
+    w.child(child, 2, glm::vec3(0, 0, 3));
+    w.frame();
+    Sim gpu;
+    REQUIRE(gpu.step(w.store, w.ecs, w.all).worldOk);
+
+    w.move(root, glm::vec3(5, 0, 0));
+    w.frame();
+
+    w.store.requestFullUpload();
+    w.frame();
+    REQUIRE(w.store.dirtyRoots().size() == 1);
+    CHECK(w.store.dirtyRoots()[0] == w.store.slotOf(root));
+    const Sim::Result r = gpu.step(w.store, w.ecs, w.all);
+    CHECK(r.bytesOk);
+    CHECK(r.worldOk);
+}
+
+TEST_CASE("Store: a recycled id does not wait for the hold of a dead entity") {
+    World w;
+    w.add(0);
+    w.store.setBlendGate(false);
+    w.frame();
+    const EntityID dead = addOwnBlended(w, true);
+    w.frame();
+    REQUIRE(w.store.placementHeld(dead));
+    REQUIRE(w.store.slotOf(dead) == NONE);
+    w.ecs.destroyEntity(dead);
+    const EntityID e = addOwnBlended(w, false);
+    REQUIRE(e == dead);
+    w.frame();
+    CHECK(w.store.slotOf(e) != NONE);
+    CHECK(w.store.heldPlacementCount() == 0u);
+}
+
+TEST_CASE("Store: the hold of a dead entity is not an apply") {
+    enum class Hold { NewPlacement, MovedPlacement, OwnEdit };
+    for (const Hold hold : {Hold::NewPlacement, Hold::MovedPlacement, Hold::OwnEdit})
+        for (const bool recycled : {false, true}) {
+            CAPTURE(int(hold));
+            CAPTURE(recycled);
+            World w;
+            w.add(0);
+            w.store.setBlendGate(false);
+
+            const EntityID waits = w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, hold == Hold::OwnEdit);
+            if (hold == Hold::NewPlacement) w.ecs.getComponent<MeshInstanceComponent>(waits).setVisible(false);
+            w.frame();
+
+            if (hold == Hold::OwnEdit) w.ecs.getComponent<MaterialComponent>(waits) = blendedMaterial(true);
+            else w.ecs.addComponent(waits, blendedMaterial(true));
+            w.ecs.getComponent<MeshInstanceComponent>(waits).setVisible(true);
+            w.frame();
+            REQUIRE(w.store.heldEditCount() == 1u);
+            REQUIRE(w.store.placementHeld(waits) == (hold != Hold::OwnEdit));
+
+            if (recycled) {
+                w.ecs.destroyEntity(waits);
+                REQUIRE(addOwnBlended(w, true) == waits);
+            }
+            w.store.setBlendGate(true);
+            w.frame();
+            CHECK(w.store.heldEditCount() == 0u);
+            CHECK(w.store.slotOf(waits) != NONE);
+            CHECK(w.store.heldAppliedCount() == (recycled ? 0u : 1u));
+        }
+}
+
+TEST_CASE("Store: each pair of side and mirror has its class") {
+    struct Row { bool doubleSided, mirrored; CullClass cull; };
+    const Row rows[] = {{false, false, CullClass::Back}, {false, true, CullClass::BackMirrored},
+                        {true, false, CullClass::None}, {true, true, CullClass::None}};
+    World w;
+    std::vector<EntityID> library, own;
+    for (const Row& r : rows) {
+        const glm::vec3 scale(r.mirrored ? -1.0f : 1.0f, 1.0f, 1.0f);
+        library.push_back(w.add(0, glm::vec3(0.0f), scale, r.doubleSided ? 1 : 0));
+        own.push_back(w.add(0, glm::vec3(0.0f), scale, 0, true, r.doubleSided));
+    }
+    w.frame();
+    for (size_t i = 0; i < std::size(rows); ++i) {
+        CAPTURE(i);
+        CHECK(bucketOf(w, library[i]).cull == rows[i].cull);
+        CHECK(bucketOf(w, own[i]).cull == rows[i].cull);
+    }
+}
+
+TEST_CASE("Store: a build decides each entity once") {
+    World w;
+    const EntityID parent = w.add(99);
+    for (u32 i = 0; i < 3; ++i) w.child(parent, 0, glm::vec3(float(i), 0, 0));
+    w.sync();
+    CHECK(w.store.refusals() == 1u);
+    CHECK(w.store.instanceCount() == 0u);
+}
+
+TEST_CASE("Store: a bucket created before another keeps the holes of both") {
+    World w;
+    const EntityID first = w.add(1);
+    w.add(1);
+    w.frame();
+    const u32 hole = w.store.slotOf(first);
+    w.ecs.destroyEntity(first);
+    w.frame();
+
+    REQUIRE(w.store.buckets().size() == 1);
+    const EntityID a = w.add(0);
+    const EntityID b = w.add(0);
+    w.sync();
+    REQUIRE(w.store.buckets().size() == 2);
+    CHECK(w.verify() == "");
+    CHECK(w.store.slotOf(a) != hole);
+    CHECK(w.store.slotOf(b) != hole);
+    w.ecs.endFrame();
+
+    const EntityID later = w.add(1);
+    w.sync();
+    CHECK(w.verify() == "");
+    CHECK(w.store.slotOf(later) == hole);
+    w.ecs.endFrame();
+
+    const u32 second = w.store.slotOf(a);
+    w.ecs.destroyEntity(a);
+    w.sync();
+    w.ecs.endFrame();
+    const EntityID again = w.add(0);
+    w.sync();
+    CHECK(w.verify() == "");
+    CHECK(w.store.slotOf(again) == second);
+}
+
+TEST_CASE("Store: one bucket for each class and mesh") {
+    World w;
+    const auto addSix = [&] {
+        for (u32 mesh = 0; mesh < 3; ++mesh)
+            for (const float side : {1.0f, -1.0f})
+                w.add(mesh, glm::vec3(0.0f), glm::vec3(side, 1.0f, 1.0f));
+    };
+    addSix();
+    w.frame();
+    REQUIRE(w.store.buckets().size() == 6);
+    for (u32 n = 0; n < 3; ++n) {
+        addSix();
+        w.sync();
+        CHECK(w.store.buckets().size() == 6);
+        CHECK(w.verify() == "");
+        w.ecs.endFrame();
+    }
+    for (const SceneBucket& b : w.store.buckets()) CHECK(b.count == 4u);
+}
+
+TEST_CASE("Store: a class change leaves its hole in the old bucket") {
+    World w;
+    const EntityID a = w.add(0);
+    w.add(0);
+    w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 1);
+    w.frame();
+    const u32 hole = w.store.slotOf(a);
+
+    w.ecs.getComponent<MeshInstanceComponent>(a).materialIndex = 1;
+    w.sync();
+    CHECK(w.verify() == "");
+    CHECK(bucketOf(w, a).cull == CullClass::None);
+    w.ecs.endFrame();
+
+    const EntityID b = w.add(0);
+    w.sync();
+    CHECK(w.verify() == "");
+    CHECK(w.store.slotOf(b) == hole);
+    CHECK(bucketOf(w, b).count == 2u);
+}
+
+TEST_CASE("Store: a held placement ends without touching the others") {
+    World w;
+    w.add(0);
+    w.store.setBlendGate(false);
+    w.frame();
+    const auto show = [&](EntityID e, bool visible) { w.ecs.getComponent<MeshInstanceComponent>(e).setVisible(visible); };
+    std::vector<EntityID> held;
+    for (u32 i = 0; i < 4; ++i) held.push_back(addOwnBlended(w, true));
+    const EntityID fifth = addOwnBlended(w, true), sixth = addOwnBlended(w, true);
+    show(fifth, false);
+    show(sixth, false);
+    w.frame();
+    REQUIRE(w.store.heldPlacementCount() == 4u);
+
+    w.ecs.destroyEntity(held[0]);
+    show(fifth, true);
+    w.sync();
+    CHECK(w.verify() == "");
+    w.ecs.endFrame();
+
+    w.ecs.destroyEntity(held[3]);
+    show(sixth, true);
+    w.sync();
+    CHECK(w.verify() == "");
+    CHECK(w.store.heldPlacementCount() == 4u);
+    for (const EntityID e : {held[1], held[2], fifth, sixth}) CHECK(w.store.placementHeld(e));
+}
+
+TEST_CASE("Store: a recycled id starts its own hold when the dead entity was drawn") {
+    World w;
+    w.add(0);
+    w.store.setBlendGate(false);
+    const EntityID dead = w.add(0);
+    w.frame();
+    w.ecs.addComponent(dead, blendedMaterial(true));
+    w.frame();
+    REQUIRE(w.store.placementHeld(dead));
+    REQUIRE(w.store.slotOf(dead) != NONE);
+
+    w.ecs.destroyEntity(dead);
+    const EntityID e = addOwnBlended(w, true);
+    REQUIRE(e == dead);
+    w.frame();
+    CHECK(w.store.slotOf(e) == NONE);
+    CHECK(w.store.routeHoldPlacements() == 2u);
+}
+
+TEST_CASE("Store: a held move that another move replaces is not an apply") {
+    World w;
+    MaterialDescription glass;
+    glass.transmission = TransmissionBlock{1.0f};
+    std::vector<u32> lib;
+    for (u32 i = 0; i < 2; ++i) {
+        GPUMaterial g{};
+        g.extensionIndex = MATERIAL_EXTENSION_INVALID;
+        lib.push_back(w.scene.addMaterial(g, MaterialDescription{}, "glass", MaterialSupportReport{}));
+        REQUIRE(w.scene.setMaterialDescription(lib.back(), glass));
+    }
+    w.store.setTransmissionRouting(true, true);
+    const EntityID e = w.add(0);
+    w.store.setRoutedBlendGate(false);
+    w.frame();
+    w.ecs.getComponent<MeshInstanceComponent>(e).materialIndex = lib[0];
+    w.frame();
+    REQUIRE(w.store.placementHeld(e));
+
+    w.ecs.getComponent<MeshInstanceComponent>(e).materialIndex = lib[1];
+    w.store.setRoutedBlendGate(true);
+    w.frame();
+    CHECK_FALSE(w.store.placementHeld(e));
+    CHECK(w.store.heldAppliedCount() == 0u);
+}
+
+TEST_CASE("Store: an edit back to the drawn form ends its hold") {
+    World w;
+    const EntityID a = w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, true);
+    w.store.setBlendGate(false);
+    w.frame();
+    const u32 material = w.store.materialIndexOf(a);
+    w.ecs.getComponent<MaterialComponent>(a).blend = true;
+    w.frame();
+    REQUIRE(w.store.materialHeld(material));
+    REQUIRE(w.store.heldBlendMaterialCount() == 1u);
+
+    w.ecs.getComponent<MaterialComponent>(a).blend = false;
+    w.sync();
+    CHECK(w.store.stats().materialRecords == 0);
+    CHECK_FALSE(w.store.materialHeld(material));
+    CHECK(w.store.heldBlendMaterialCount() == 0u);
+    CHECK(w.verify() == "");
+}
+
+TEST_CASE("Store: a held edit applies whole when its gate opens") {
+    World w;
+    const EntityID bit = w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, true);
+    const EntityID whole = w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, true);
+    w.store.setBlendGate(false);
+    w.frame();
+    const auto record = [&](EntityID e) { return w.store.materials()[w.store.materialIndexOf(e)]; };
+    const float drawnRoughness = record(whole).roughness;
+    MaterialComponent plain = blendedMaterial(false), coat = blendedMaterial(true);
+    plain.roughnessFactor = 0.75f;
+    coat.roughnessFactor = 0.5f;
+    const MaterialDescription description = *coat.extension;
+    w.ecs.getComponent<MaterialComponent>(bit) = std::move(plain);
+    w.ecs.getComponent<MaterialComponent>(whole) = std::move(coat);
+    w.frame();
+    REQUIRE(w.store.heldBlendMaterialCount() == 2u);
+    CHECK((record(bit).flags & MATERIAL_FLAG_BLEND) == 0u);
+    CHECK(record(bit).roughness == 0.75f);
+    CHECK((record(whole).flags & (MATERIAL_FLAG_BLEND | (MATERIAL_FEATURE_CLEARCOAT << MATERIAL_FEATURE_SHIFT))) == 0u);
+    CHECK(record(whole).roughness == drawnRoughness);
+
+    w.store.setBlendGate(true);
+    w.sync();
+    CHECK(w.verify() == "");
+    CHECK(w.store.heldEditCount() == 0u);
+    CHECK((record(bit).flags & MATERIAL_FLAG_BLEND) != 0u);
+    CHECK(record(bit).roughness == 0.75f);
+    CHECK((record(whole).flags & MATERIAL_FLAG_BLEND) != 0u);
+    CHECK((record(whole).flags & (MATERIAL_FEATURE_CLEARCOAT << MATERIAL_FEATURE_SHIFT)) != 0u);
+    CHECK(record(whole).roughness == 0.5f);
+    const MaterialExtGroup expected = packMaterialExtensions(description);
+    REQUIRE(record(whole).extensionIndex < w.store.extensions().size());
+    CHECK(std::memcmp(&w.store.extensions()[record(whole).extensionIndex], expected.data(), sizeof(expected)) == 0);
+}
+
+TEST_CASE("Store: each held edit is counted by its kind") {
+    World w;
+    w.store.setTransmissionRouting(true, true);
+    w.add(0);
+    const EntityID own = w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, true);
+    w.store.setBlendGate(false);
+    w.store.setRoutedBlendGate(false);
+    w.frame();
+
+    w.ecs.getComponent<MaterialComponent>(own).blend = true;
+    MaterialDescription glass = w.scene.materialDescriptions()[0];
+    glass.transmission = TransmissionBlock{1.0f};
+    REQUIRE(w.scene.setMaterialDescription(0, glass));
+    w.frame();
+    CHECK(w.store.heldBlendMaterialCount() == 1u);
+    CHECK(w.store.heldRouteMaterialCount() == 1u);
+    CHECK(w.store.heldEditCount() == 2u);
+    CHECK(w.store.materialHeld(0));
+    CHECK(w.store.materialHeld(w.store.materialIndexOf(own)));
+}
+
+TEST_CASE("Store: four held edits apply in one sync") {
+    World w;
+    std::vector<EntityID> all;
+    for (u32 i = 0; i < 4; ++i) all.push_back(w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, true));
+    w.store.setBlendGate(false);
+    w.frame();
+    for (const EntityID e : all) w.ecs.getComponent<MaterialComponent>(e).blend = true;
+    w.frame();
+    REQUIRE(w.store.heldBlendMaterialCount() == 4u);
+
+    w.store.setBlendGate(true);
+    w.sync();
+    CHECK(w.store.heldEditCount() == 0u);
+    CHECK(w.store.heldAppliedCount() == 4u);
+    for (const EntityID e : all) CHECK((w.store.materials()[w.store.materialIndexOf(e)].flags & MATERIAL_FLAG_BLEND) != 0u);
+    CHECK(w.verify() == "");
+}
+
+TEST_CASE("Store: a held edit that flips the side sends its record") {
+    World w;
+    w.padMaterials(40);
+    const EntityID e = w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, true);
+    w.store.setBlendGate(false);
+    w.frame();
+    Sim gpu;
+    REQUIRE(gpu.step(w.store, w.ecs, w.all).bytesOk);
+
+    MaterialComponent coat = blendedMaterial(true);
+    coat.doubleSided = true;
+    w.ecs.getComponent<MaterialComponent>(e) = std::move(coat);
+    w.frame();
+    REQUIRE(w.store.materialHeld(w.store.materialIndexOf(e)));
+    REQUIRE_FALSE(w.store.stats().fullMaterials);
+    CHECK(w.store.stats().materialRecords == 1);
+    CHECK((w.store.materials()[w.store.materialIndexOf(e)].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u);
+    CHECK(bucketOf(w, e).cull == CullClass::None);
+    CHECK(gpu.step(w.store, w.ecs, w.all).bytesOk);
+}
+
+TEST_CASE("Store: a sync after an edit without a new change sends no record") {
+    World w;
+    std::vector<EntityID> all;
+    for (u32 i = 0; i < 40; ++i) all.push_back(w.add(0, glm::vec3(float(i), 0, 0)));
+    w.frame();
+    w.move(all[7], glm::vec3(0, 1, 0));
+    w.frame();
+    REQUIRE_FALSE(w.store.stats().fullInstances);
+    CHECK(w.store.stats().instanceRecords == 1);
+    w.frame();
+    CHECK(w.store.stats().instanceRecords == 0);
+    CHECK(w.store.instanceDeltas().empty());
+    CHECK_FALSE(w.store.stats().hasGpuWork());
+}
+
+TEST_CASE("Store: a slot emptied and filled in one sync has one record") {
+    World w;
+    std::vector<EntityID> all;
+    for (u32 i = 0; i < 40; ++i) all.push_back(w.add(0, glm::vec3(float(i), 0, 0)));
+    w.frame();
+    const u32 slot = w.store.slotOf(all[7]);
+    w.ecs.destroyEntity(all[7]);
+    const EntityID e = w.add(0, glm::vec3(0, 9, 0));
+    REQUIRE(e == all[7]);
+    w.frame();
+    REQUIRE_FALSE(w.store.stats().fullInstances);
+    REQUIRE(w.store.slotOf(e) == slot);
+    REQUIRE(w.store.instanceDeltas().size() == 1);
+    CHECK(w.store.instanceDeltas()[0].slot == slot);
+}
+
+TEST_CASE("Store: a grown extension buffer is sent whole") {
+    World w;
+    const auto addExtended = [&] {
+        const EntityID e = w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, true);
+        w.ecs.getComponent<MaterialComponent>(e).extension = specularExt(1.33f, 0.5f);
+    };
+    for (u32 i = 0; i < 24; ++i) addExtended();
+    w.frame();
+    ExtSim gpu;
+    REQUIRE(gpu.apply(w.store));
+    const u32 capacity = w.store.extensionGroupCapacity();
+    while (w.store.extensionGroups() < capacity) {
+        addExtended();
+        w.frame();
+        REQUIRE(gpu.apply(w.store));
+    }
+    addExtended();
+    w.frame();
+    CHECK(w.store.extensionGroupCapacity() > capacity);
+    CHECK(w.store.stats().fullExtensions);
+    CHECK(gpu.apply(w.store));
+}
+
+TEST_CASE("Store: the extension groups reserved at the load are all used") {
+    World w;
+    const auto addExtended = [&] {
+        const EntityID e = w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 0, true);
+        w.ecs.getComponent<MaterialComponent>(e).extension = specularExt(1.33f, 0.5f);
+    };
+    for (u32 i = 0; i < 8; ++i) addExtended();
+    w.frame();
+    const u32 capacity = w.store.extensionGroupCapacity(), reserved = capacity - w.store.extensionGroups();
+    REQUIRE(reserved > 0u);
+    CHECK(size_t(capacity) * MATERIAL_EXT_RECORDS == w.store.extensions().size());
+    for (u32 i = 0; i < reserved; ++i) addExtended();
+    w.frame();
+    CHECK(w.store.extensionGroupCapacity() == capacity);
+    CHECK(w.store.extensionGroups() == capacity);
+    addExtended();
+    w.frame();
+    CHECK(w.store.extensionGroupCapacity() > capacity);
 }

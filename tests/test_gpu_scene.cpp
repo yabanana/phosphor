@@ -356,3 +356,21 @@ TEST_CASE("rf.19.limit-refused-unchanged") {
     CHECK(scene.meshletTriangles().size() == triangles);
     CHECK(scene.meshletBounds().size() == bounds);
 }
+
+TEST_CASE("Scene materials: a name finds its first material and no empty name") {
+    GpuScene scene;
+    const auto add = [&](const char* name) {
+        return scene.addMaterial(GPUMaterial{}, MaterialDescription{}, name, MaterialSupportReport{});
+    };
+    scene.addMaterial(GPUMaterial{});
+    const u32 paint = add("paint");
+    add("");
+    const u32 glass = add("glass");
+    add("paint");
+    CHECK(scene.findMaterial("paint") == paint);
+    CHECK(scene.findMaterial("glass") == glass);
+    CHECK_FALSE(scene.findMaterial("").has_value());
+    CHECK_FALSE(scene.findMaterial("wood").has_value());
+    scene.clear();
+    CHECK_FALSE(scene.findMaterial("paint").has_value());
+}

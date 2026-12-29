@@ -3,6 +3,7 @@
 
 #include "pipeline/material_classes.generated.h"
 #include "renderer/material_class_manifest.h"
+#include "renderer/material_description.h"
 #include "testbench/material_class_fixtures.h"
 
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 
 #include <json.hpp>
 
@@ -390,4 +392,10 @@ TEST_CASE("F15.2 class table: beyond the budget the most used classes keep a bin
     CHECK(buildMaterialClassTable(materialsWithMasks(masks), 3).count == 3);
     // The empty scene has no class.
     CHECK(buildMaterialClassTable({}).count == 0);
+}
+
+TEST_CASE("Material classes: the lobe names are the feature names") {
+    REQUIRE(matclass::kLobeNames.size() == MATERIAL_FEATURE_COUNT);
+    for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
+        CHECK(std::string_view(matclass::kLobeNames[f]) == featureName(static_cast<MaterialFeature>(f)));
 }

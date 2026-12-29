@@ -277,3 +277,24 @@ TEST_CASE("rf.59.work-matches-readers") {
             CHECK(work.clear == row.unwrittenOutput);
         }
 }
+
+TEST_CASE("Reflection probe: each pair of side and mirror has its class") {
+    const std::array<GPUMaterial, 2> materials = [] {
+        std::array<GPUMaterial, 2> m{};
+        m[1].flags = MATERIAL_FLAG_DOUBLE_SIDED;
+        return m;
+    }();
+    std::array<GPUInstance, 6> instances{};
+    for (u32 i = 0; i < instances.size(); ++i) {
+        instances[i].flags = INSTANCE_FLAG_VALID | INSTANCE_FLAG_VISIBLE | INSTANCE_FLAG_STATIC |
+                             (i & 1u ? INSTANCE_FLAG_MIRRORED : 0u);
+        instances[i].meshIndex = 0;
+        instances[i].materialIndex = (i >> 1) & 1u;
+    }
+    instances[4].meshIndex = 1;
+    instances[5].materialIndex = 2;
+    const std::array<std::optional<CullClass>, 6> expected{
+        CullClass::Back, CullClass::BackMirrored, CullClass::None, CullClass::None, std::nullopt, std::nullopt};
+    for (u32 i = 0; i < instances.size(); ++i)
+        CHECK(reflectionProbeCullClass(instances[i], materials, 1) == expected[i]);
+}

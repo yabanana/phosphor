@@ -11,7 +11,6 @@
 #include <glm/glm.hpp>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace phosphor {
@@ -149,7 +148,6 @@ private:
     std::vector<MaterialDescription>   materialDescriptions_; // parallel to materials_
     std::vector<std::string>           materialNames_;        // parallel to materials_
     std::vector<MaterialSupportReport> materialSupport_;      // parallel to materials_
-    std::unordered_map<std::string, u32> materialByName_;     // first material of each name
     std::vector<std::string>           assetUnknownExtensions_;
     BaseTextures                       baseTextureDefaults_;
     std::vector<GPUSampledLight> sampledLights_;

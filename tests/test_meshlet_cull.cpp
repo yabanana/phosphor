@@ -5,6 +5,7 @@
 #include "renderer/meshlet_cull_math.h"
 #include "renderer/meshlet_cull_reference.h"
 #include "renderer/scene_extract.h"
+#include "support/unsplit_candidates.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -707,4 +708,20 @@ TEST_CASE("meshlet cull: phase A / B decision order and flag gating") {
         const MeshletDecisionInput db{&behind, &bounds, 0};
         CHECK(meshletDecisionPhaseB(p, db, history) == MESHLET_DECISION_DRAWN_B);
     }
+}
+
+TEST_CASE("Hi-Z reference: an odd edge keeps its last texel") {
+    constexpr u32 w = 5, h = 3;
+    std::vector<float> depth(w * h, 1.0f);
+    depth[0 * w + 4] = 0.5f;
+    depth[2 * w + 0] = 0.25f;
+    const HiZPyramid p = buildHiZReference(depth.data(), w, h);
+    REQUIRE(p.width0 == 4u);
+    REQUIRE(p.height0 == 2u);
+    REQUIRE(p.levels == 3u);
+    CHECK(p.at(0, 2, 0) == 0.5f);
+    CHECK(p.at(0, 0, 1) == 0.25f);
+    CHECK(p.at(0, 0, 0) == 1.0f);
+    CHECK(p.at(1, 1, 0) == 0.5f);
+    CHECK(p.at(2, 0, 0) == 0.25f);
 }

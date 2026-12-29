@@ -1,6 +1,6 @@
 #include "testbench/lighting_validation.h"
 #include "renderer/gpu_scene.h"
-#include "renderer/scene_extract.h"
+#include "support/frame_scene.h"
 #include "scene/ecs.h"
 #include "scene/components.h"
 #include "null_texture_manager.h"

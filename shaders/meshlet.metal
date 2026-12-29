@@ -17,6 +17,7 @@
 #include "renderer/temporal_layout.h"
 #include "renderer/meshlet_cull_math.h"
 #include "renderer/meshlet_layout.h"
+#include "renderer/transparent_candidates.h"
 #include "renderer/layer_blend.h" // F15.4 (ticket 23): the stack coverage of the alpha tests
 // The fragment stage is forward_fs: the variant constants are declared here
 // too so a specialised function descriptor applies to every stage alike.
@@ -45,13 +46,6 @@ static_assert(MESHLET_SCAN_GROUP == 1024 && MESHLET_OBJECT_GROUP == 32 && MESHLE
 
 // ---- candidate list -------------------------------------------------------------------
 
-// Cull class of a slot, as SceneStore decides its bucket (double-sided
-// material -> None, mirrored -> BackMirrored, else Back).
-static uint slotClass(const device GPUInstance& in, const device GPUMaterial* materials) {
-    if ((materials[in.materialIndex].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u) return 2u;
-    return (in.flags & INSTANCE_FLAG_MIRRORED) != 0u ? 1u : 0u;
-}
-
 // Meshlets of a slot the instance cull kept (0 otherwise) and its class.
 static uint slotWeight(constant GPUMeshletCullParams& p, uint slot, const device GPUInstance* instances,
                        const device GPUMeshInfo* meshes, const device GPUMaterial* materials,
@@ -60,7 +54,7 @@ static uint slotWeight(constant GPUMeshletCullParams& p, uint slot, const device
     if (slot >= p.slotCount || (sceneFlags[slot] & 1u) == 0u) return 0u;
     const device GPUInstance& in = instances[slot];
     if ((in.flags & INSTANCE_FLAG_VALID) == 0u) return 0u;
-    cls = slotClass(in, materials);
+    cls = candidateCullClass(in.flags, materials[in.materialIndex].flags);
     return min(meshes[in.meshIndex].meshletCount, MESHLET_MAX_PER_MESH);
 }
 

@@ -1,10 +1,9 @@
 #pragma once
 
 // ---------------------------------------------------------------------------
-// F16 ticket 08 -- rules shared by shaders/meshlet_transparent.metal and the CPU side (C++ and MSL, integer only).
+// F16 ticket 08 -- candidate rules shared by shaders and the CPU side (C++ and MSL, integer only).
 //
-//   cull class    candidateCullClass: double-sided material -> 2, else mirrored instance -> 1, else 0.  The same rule
-//                 as shaders/meshlet.metal (slotClass) and renderer/meshlet_cull_reference.cpp; doctest T2 pins it.
+//   cull class    candidateCullClass: double-sided material -> 2, else mirrored instance -> 1, else 0. Doctest T2 pins it.
 //   transparent   candidateTransparent: the slot's material is blended (MATERIAL_FLAG_BLEND) and the constant 28 of the
 //                 kernel (TRANSPARENT_LIST_BITS) carries TRANSPARENCY_BLEND, or (ticket 24) the material is a raster-transport
 //                 candidate for the constant (renderer/transmission_route.h rasterTransportCandidate).
@@ -17,8 +16,8 @@
 //   overflow      candidateTransparentCapacity / candidateListsOverflow: the JOINT gate (either list over its capacity);
 //                 the `tcount` corruption (corruptId == MESHLET_CORRUPT_TCOUNT) makes the transparent capacity 0.
 //
-// The base kernels of shaders/meshlet.metal are unchanged; these rules serve only shaders/meshlet_transparent.metal and
-// the CPU side (renderer/transparent_list.cpp, renderer/meshlet_check.cpp).
+// The cull class rule serves SceneStore, the base and transparent kernels, the meshlet self-check and the reflection probe.
+// The transparent list rules also serve the CPU reference in renderer/transparent_list.cpp.
 // ---------------------------------------------------------------------------
 
 #include "renderer/gpu_types.h"
