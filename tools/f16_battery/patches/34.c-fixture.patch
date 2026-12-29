@@ -1,15 +1,19 @@
 diff --git a/src/testbench/particle_validation.cpp b/src/testbench/particle_validation.cpp
 --- a/src/testbench/particle_validation.cpp
 +++ b/src/testbench/particle_validation.cpp
-@@ -630,6 +630,11 @@
+@@ -557,6 +557,15 @@
  
- void ParticleValidation::update(float, ECS& ecs) {
-     ++updates_;
+ BenchEvents ParticleValidation::update(const BenchStep& step, ECS& ecs) {
+     const ParticleRigSpec& s = script_.spec();
 +    // F16 closure fixture (34.c): the bounce floor alternates between y = 0 and y = -4e-4 m at every step (R15's resting-contact case on the device:
 +    // a particle resting on the lower plane is 4e-4 m below the plane when it rises, inside PARTICLE_REST_TOLERANCE).
-+    if (script_.spec().bounceFloor > 0.0f && !geometry_.empty()) {
-+        ecs.getComponent<TransformComponent>(geometry_.front()).local[3].y = (step_ & 1u) != 0u ? -4.0e-4f : 0.0f;
++    if (s.bounceFloor > 0.0f) {
++        const auto meshes = std::as_const(ecs).getArray<MeshInstanceComponent>().entities();
++        if (meshes.size() != 1) throw std::logic_error("Expected one bounce floor");
++        glm::mat4 pose = std::as_const(ecs).getComponent<TransformComponent>(meshes.front()).local;
++        pose[3].y = (step.particleStep & 1u) != 0u ? -4.0e-4f : 0.0f;
++        setLocal(ecs, meshes.front(), pose);
 +    }
-     // The late rig creates its emitters at its 121st call (frame 120, frame-keyed: no step precedes it).
-     if (script_.spec().late && !script_.created() && updates_ == LateCreationFrame + 1) script_.createEmitters(ecs);
-     if (script_.spec().createFrame != 0 && !script_.created() && updates_ == script_.spec().createFrame + 1)
+     // Keyed on the update: no particle step precedes the creation.
+     if (s.late && !script_.created() && step.update == LateCreationFrame) script_.createEmitters(ecs);
+     if (s.createFrame != 0 && !script_.created() && step.update == s.createFrame) script_.createEmitters(ecs);

@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "57daefb738f4b7efa5d8c1601f3013db902743c927e8b71ed68cdd93903b8822",
+  "procedure_sha256": "6e2edce889f848188a41ee8474023ba4cb27cc29b6676179f2536bb78ef87704",
   "gates": {},
   "steps": [
     {
@@ -1400,7 +1400,7 @@
       "row": 18,
       "type": "patch-run",
       "patch": "tools/f16_battery/patches/34.c-fixture.patch",
-      "patch_sha256": "581fc74460bd5956517c3ee5118d6b96305f33bbcf510e7a5f5c0c17d73704b8",
+      "patch_sha256": "49c6fd7e5a298c617df4c5b4b677a3f96fa0633f39fe1934661cd9fb09b0df61",
       "base": "root",
       "run": {
         "type": "f16-run",
@@ -1423,7 +1423,7 @@
       "row": 18,
       "type": "patch-run",
       "patch": "tools/f16_battery/patches/34.c.patch",
-      "patch_sha256": "f8e565e217e2ce728c0321dea40e0ed33a9681a9824956823ee4581149e3124a",
+      "patch_sha256": "64fb377d19bd7f663fa9e447b33b2063d6d3e0b84fcb33992be328eb695776a9",
       "base": "root",
       "run": {
         "type": "f16-run",
