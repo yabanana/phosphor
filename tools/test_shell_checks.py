@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The shell tools that start the renderer, with a script that prints a log in its place (no GPU), and the list of the log lines that a
 correct run may print (testdata/metal_log_allowlist.txt)."""
+import itertools
 import json
 import pathlib
 import subprocess
@@ -42,9 +43,197 @@ class AllowlistTest(unittest.TestCase):
         self.assertEqual(kept.splitlines(), [line for line in text.splitlines() if not any(p.search(line) for p in load_allowlist())])
 
 
+# Prints the prepared log of a run in place of the renderer and writes its report.
+RENDERER = f"""#!{sys.executable}
+import json, pathlib, sys
+build = pathlib.Path(__file__).resolve().parent
+argument = lambda name: sys.argv[sys.argv.index(name) + 1]
+name = "altered" if argument("--debug-hot-reload").endswith("poison.metallib") else "normal"
+with (build / "started").open("a") as started:
+    print(name, argument("--frames"), file=started)
+run = json.loads((build / name).read_text())
+pathlib.Path(argument("--report")).write_text(json.dumps(run["report"]))
+print(run["log"])
+sys.exit(run["exit"])
+"""
+
+RAY_CHECKS = {
+    "P": "checked 512 | failures 0 opaque-alpha 0 invalid-mesh 0 | PASS",
+    "F": "checked 512 | failures 0 opaque-alpha 21 invalid-mesh 0 | FAIL",  # the altered alpha function
+    "X": "checked 512 | failures 5 opaque-alpha 21 invalid-mesh 0 | FAIL: ray 3: another mesh",  # a wrong hit beside it
+    "I": "checked 512 | failures 0 opaque-alpha 21 invalid-mesh 2 | FAIL",  # an instance without a valid mesh beside it
+    "V": "checked 512 | failures 0 opaque-alpha 0 invalid-mesh 0 | FAIL",  # another comparison of the frame
+    "M": "FAIL: missing same-frame readback",
+}
+CAPTURES = {
+    "new": "probe pixels 230400 | other pixels 0 in 0 colours | PASS",
+    "old": "probe pixels 0 | other pixels 230400 in 4+ colours | FAIL",
+    "mixed": "probe pixels 100000 | other pixels 130400 in 4+ colours | FAIL",
+    "empty": "probe pixels 0 | other pixels 230400 in 1 colours | FAIL",
+}
+
+
+def reload_run(story, capture="new", extra="", code=None, **pipelines):
+    """What the renderer leaves.  `story` has one letter of RAY_CHECKS per frame and > where the new shader library arrives."""
+    frame = itertools.count()
+    log = ["[INFO] Shaders reloaded: generation 1, 26 pipelines swapped" if letter == ">" else f"RT check frame {next(frame)} | {RAY_CHECKS[letter]}"
+           for letter in story]
+    reloads = story.count(">")
+    checks = len(story) - reloads
+    failures = checks - story.count("P")
+    if code is None:
+        code = int(failures > 0 or capture != "new")
+    log += [extra, f"RT checks {checks} failures {failures} | {'FAIL' if failures else 'PASS'} | edge-excluded rays 0 of 1",
+            f"HOT-RELOAD reloads {reloads} | {CAPTURES[capture]}", f"EXIT {code}"]
+    report = {"frames": checks,
+              "pipelines": {"archiveHits": 48, "archiveMisses": 2, "compilerCalls": 4, "reloads": reloads, "reloadFailures": 0, "failures": 0,
+                            "renderThreadCompiles": 0, **pipelines},
+              "rt": {"enabled": True, "checks": checks, "alpha_tests": 21, "check_failures": failures,
+                     "opaque_alpha_tests": 21 * sum(map(story.count, "FXI"))}}
+    return {"log": "\n".join(log), "exit": code, "report": report}
+
+
 class RtArchiveReloadTest(unittest.TestCase):
+    """The whole check runs on a copy of itself, with programs in place of the renderer and of xcrun."""
+
+    NORMAL, ALTERED = reload_run("PPP>PPP"), reload_run("PPP>FFF")
+    LATE = reload_run("PPP>P", "old")  # the library arrives while the captured last frame is prepared
+
     def test_the_check_of_the_tool_itself(self):
         rt_archive_reload_check.self_test()
+
+    def check(self, normal, altered):
+        """The state and the printed text of the check when its two runs leave this."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = pathlib.Path(folder.name).resolve()
+        copied = ("tools/rt_archive_reload_check.py", "tools/run_checked.py", "tools/gpu_lock.py", "shaders/rt_intersections.metal",
+                  "shaders/rt_common.h")
+        only_hashed = ("src/renderer/gpu_types.h", "assets/sponza/Sponza.gltf", "build/shaders/phosphor.metallib",
+                       "build/shaders/phosphor-archive.metallib", "build/shaders/hot-reload-probe.metallib",
+                       "build/shaders/probe/rt_intersections.air")
+        files = {name: (TOOLS.parent / name).read_text() for name in copied} | dict.fromkeys(only_hashed, "") | {
+            "build/CMakeCache.txt": f"CMAKE_BUILD_TYPE:STRING=Release\nCMAKE_HOME_DIRECTORY:INTERNAL={root}\n",
+            "build/generated/shader_modules.inc": '{"rt_intersections", {"-std=metal4.0", }},\n',
+            "build/normal": json.dumps(normal), "build/altered": json.dumps(altered),
+            "build/phosphor": RENDERER, "bin/xcrun": '#!/bin/bash\necho built > "${@: -1}"\n'}
+        for name, text in files.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text)
+        for name in ("build/phosphor", "bin/xcrun"):
+            (root / name).chmod(0o755)
+        done = subprocess.run([sys.executable, str(root / copied[0]), "--build", str(root / "build"), "--out", str(root / "out")],
+                              capture_output=True, text=True, env={"PATH": f"{root}/bin:/usr/bin:/bin", "F16_GPU_LOCK_FILE": f"{root}/lock",
+                                                                   "F16_GPU_LOCK_PS_FILE": "/dev/null"})
+        self.started = (root / "build/started").read_text().splitlines()
+        state = json.loads((root / "out/summary.json").read_text())["state"]
+        self.assertEqual(done.returncode, {"PASS": 0, "FAIL": 1, "INCOMPLETE": 3}[state], done.stderr)
+        return state, done.stdout + done.stderr
+
+    def refused(self, normal=NORMAL, altered=ALTERED):
+        self.assertEqual(self.check(normal, altered)[0], "FAIL")
+
+    def test_the_default_run_is_long_enough_for_an_uncached_library(self):
+        self.check(self.NORMAL, self.ALTERED)
+        self.assertEqual(self.started, ["normal 1500", "altered 1500"])
+
+    def incomplete(self, normal=NORMAL, altered=ALTERED):
+        state, text = self.check(normal, altered)
+        self.assertEqual(state, "INCOMPLETE")
+        return text
+
+    def test_a_library_that_arrives_in_the_last_frame_is_an_incomplete_check(self):
+        self.assertIn("INCOMPLETE: alpha-poison: frames after the new library: 1, needed: 3", self.incomplete(altered=self.LATE))
+
+    def test_one_frame_with_the_new_library_is_too_few(self):
+        self.incomplete(altered=reload_run("PPP>F"))
+        self.incomplete(normal=reload_run("PPP>P"))
+
+    def test_two_frames_with_the_new_library_are_too_few(self):
+        text = self.incomplete(altered=reload_run("PPP>FF"))
+        self.assertIn("INCOMPLETE: alpha-poison: frames after the new library: 2, needed: 3; repeat with more --frames\n", text)
+
+    def test_the_message_names_the_old_raster_library_of_the_captured_frame(self):
+        text = self.incomplete(altered=self.LATE)
+        self.assertIn("repeat with more --frames. The captured last frame shows the old raster library, probably", text)
+        self.assertIn("a longer run tells this from a reload that never reaches the raster pipeline: HOT-RELOAD reloads 1 | probe pixels 0 |", text)
+
+    def test_a_normal_run_that_is_too_short_ends_the_check(self):
+        for run in (self.LATE, reload_run("PPP>PP")):
+            self.assertIn("INCOMPLETE: positive: ", self.incomplete(normal=run))
+            self.assertEqual(self.started, ["normal 1500"])
+
+    def test_three_frames_with_the_new_library_are_enough(self):
+        self.assertEqual(self.check(self.NORMAL, self.ALTERED)[0], "PASS")
+
+    def test_a_short_run_with_a_validation_error_is_a_failed_check(self):
+        for error in ("Shader Validation Error", "[ERROR] a pipeline"):
+            self.refused(altered=reload_run("PPP>P", "old", error))
+            self.refused(altered=reload_run("PPP>FF", extra=error))
+            self.refused(normal=reload_run("PPP>P", "old", error))
+
+    def test_a_short_run_with_a_failed_ray_check_is_a_failed_check(self):
+        for story in ("PPP>FX", "PPP>FI", "PPP>FV"):
+            self.refused(altered=reload_run(story))
+        self.refused(altered=reload_run("PPF>P", "old"))
+        self.refused(normal=reload_run("PPP>PF"))
+        self.refused(normal=reload_run("PPF>P", "old"))
+
+    def test_a_ray_check_without_a_readback_is_a_failed_check(self):
+        for story in ("PPP>FF" + "M" * 9, "PPP>FM", "PPM>FF"):
+            self.refused(altered=reload_run(story))
+
+    def test_a_frame_without_a_ray_check_is_a_failed_check(self):
+        for name, story in (("altered", "PPP>FF"), ("normal", "PPP>PP")):
+            run = reload_run(story)
+            run["report"]["frames"] += 1
+            self.refused(**{name: run})
+
+    def test_a_report_that_contradicts_the_log_is_a_failed_check(self):
+        for field in ("check_failures", "opaque_alpha_tests"):
+            run = reload_run("PPP>FF")
+            run["report"]["rt"][field] += 1
+            self.refused(altered=run)
+        late = reload_run("PPP>P", "old")
+        late["log"] = late["log"].replace("HOT-RELOAD reloads 1 ", "HOT-RELOAD reloads 2 ")  # the report says 1
+        self.refused(altered=late)
+
+    def test_a_short_run_with_another_failed_line_is_a_failed_check(self):
+        line = "SCENE CHECK frame 7 | FAIL"
+        self.refused(altered=reload_run("PPP>P", "old", line))
+        self.refused(altered=reload_run("PPP>FF", extra=line))
+        self.refused(altered=reload_run("PPP>FP", extra=line))  # as many failed lines as two altered frames
+        self.refused(normal=reload_run("PPP>P", "old", line))
+
+    def test_a_short_run_with_a_stale_alpha_function_is_a_failed_check(self):
+        for story in ("PPP>P", "PPP>PP", "PPP>FP"):
+            self.refused(altered=reload_run(story, code=1))
+
+    def test_an_old_raster_library_in_a_later_frame_is_a_failed_check(self):
+        for story in ("PPP>F", "PPP>FF"):  # the ray check shows that the captured frame began with the new library
+            self.refused(altered=reload_run(story, "old"))
+        self.refused(normal=reload_run("PPP>PP", "old"))
+
+    def test_an_image_that_is_not_the_old_scene_is_a_failed_check(self):
+        for capture in ("mixed", "empty"):
+            self.refused(altered=reload_run("PPP>P", capture))
+            self.refused(normal=reload_run("PPP>P", capture))
+
+    def test_a_library_without_a_ray_check_after_it_is_a_failed_check(self):
+        for capture in ("old", "new"):
+            self.refused(altered=reload_run("PPP>", capture, code=1))
+            self.refused(normal=reload_run("PPP>", capture))
+
+    def test_an_abandoned_reload_is_a_failed_check(self):
+        self.refused(altered=reload_run("PPP", "old", reloadFailures=1))
+
+    def test_a_short_run_with_a_failed_pipeline_is_a_failed_check(self):
+        self.refused(altered=reload_run("PPP>P", "old", failures=1))
+
+    def test_a_short_run_with_another_exit_status_is_a_failed_check(self):
+        for code in (0, 5):
+            self.refused(normal=reload_run("PPP>P", "old", code=code))
+            self.refused(altered=reload_run("PPP>P", "old", code=code))
 
 
 class ShellToolsTest(unittest.TestCase):

@@ -14,6 +14,9 @@ No --pipeline-sync: that diagnostic disables PipelineCache::reload itself.
 
 Archive hit counts are direct Archive API results. compilerCalls counts public
 Compiler API calls; lookupArchives does not expose whether its hint hit.
+
+Exit status: 0 PASS, 1 FAIL, 2 wrong arguments or missing inputs, 3 INCOMPLETE: a run
+ended before three frames had the new library, and nothing else is wrong with it.
 """
 from __future__ import annotations
 
@@ -41,6 +44,10 @@ VALIDATION_ERROR = re.compile(
 CHECK = re.compile(r'^RT check frame (\d+).*?opaque-alpha (\d+).*?\| (PASS|FAIL)(?:$|:)', re.M)
 SUMMARY = r'^RT checks [1-9][0-9]* failures \d+ \| (PASS|FAIL) \|'
 RELOAD = re.compile(r'Shaders reloaded: generation')
+ACTIVE = r'^HOT-RELOAD .*\| PASS$'
+OLD_SCENE = re.compile(r'HOT-RELOAD reloads 1 \| probe pixels 0 \| other pixels \d+ in 4\+ colours \| FAIL')
+# A ray check that fails only because of the altered alpha function.
+ALTERED_ALPHA = re.compile(r'^RT check frame .* failures 0 opaque-alpha ([1-9]\d*) invalid-mesh 0 \| FAIL$', re.M)
 
 
 def forward_probe_archive_miss(repo: Path) -> str:
@@ -133,7 +140,7 @@ def assess(text: str, report: dict, negative: bool, allowed_error_lines=ALLOWED_
             slots = {int(check[1]) % 3 for check in after if check[3] == 'PASS'}
             if slots != {0, 1, 2} or any(check[3] != 'PASS' for check in checks):
                 errors.append('RT checks did not remain correct on all slots after reload')
-    if re.search(r'^HOT-RELOAD .*\| PASS$', text, re.M) is None:
+    if re.search(ACTIVE, text, re.M) is None:
         errors.append('probe capture does not prove the new raster library became active')
     pipelines = report.get('pipelines', {})
     for field in ('archiveHits', 'archiveMisses', 'compilerCalls'):
@@ -154,6 +161,34 @@ def assess(text: str, report: dict, negative: bool, allowed_error_lines=ALLOWED_
     elif rt.get('check_failures') != 0 or rt.get('opaque_alpha_tests') != 0:
         errors.append('normal probe produced RT checker failures')
     return errors
+
+
+def incomplete_reason(text: str, report: dict, negative: bool, errors: list[str]) -> str | None:
+    """Why a run answers nothing, if its only problem is that one or two frames followed the new library: each IFT slot needs one."""
+    after = re.findall(r'^RT check frame .*', text.partition(RELOAD.pattern)[2], re.M)
+    if not 0 < len(after) < 3:
+        return None
+    checks = len(re.findall(r'^RT check frame ', text, re.M))
+    altered = [int(tests) for tests in ALTERED_ALPHA.findall(text)]
+    rt = report.get('rt', {})
+    if (report.get('frames'), rt.get('check_failures'), rt.get('opaque_alpha_tests')) != (checks, len(altered), sum(altered)):
+        return None  # a frame without a check, or a failed check that the altered function does not explain
+    failed = re.findall(r'^.*\| FAIL\b.*', text, re.M)
+    reason = f'frames after the new library: {len(after)}, needed: 3; repeat with more --frames'
+    expected = {'changed alpha function was not observed on every IFT slot' if negative else
+                'RT checks did not remain correct on all slots after reload'}
+    if len(after) == 1 and len(failed) == 1 and OLD_SCENE.fullmatch(failed[0]):
+        # Engine::frame waits for a library that is still pending in the captured last frame, but after it chose the raster pipeline.
+        expected |= {'missing required output: ' + ACTIVE, 'probe capture does not prove the new raster library became active'}
+        if negative:
+            expected.add('report did not confirm the intentional alpha counter violation')
+        else:
+            expected |= {'process exit 1, expected 0', 'EXIT marker 1, expected 0', 'error/validation failure in log'}
+        reason += ('. The captured last frame shows the old raster library, probably because the new one was applied while that frame '
+                   'was prepared; a longer run tells this from a reload that never reaches the raster pipeline: ' + failed[0])
+    elif negative and not len(altered) == len(after) == len(failed) - 1:
+        return None  # only these frames and the summary of the ray checks may fail
+    return reason if set(errors) == expected else None
 
 
 def assert_unchanged(files: dict[str, str]) -> None:
@@ -188,15 +223,20 @@ def run_case(name: str, command: list[str], out: Path, env: dict[str, str], immu
     command = [*command, '--report', str(report_path), '--capture', str(out / f'{name}.png')]
     with gpu_lock.hold():
         status = run_checked(command, log, expected=int(negative), timeout=timeout, env=env,
-                             required=(r'^HOT-RELOAD .*\| PASS$', SUMMARY),
+                             required=(ACTIVE, SUMMARY),
                              allowed_error_lines=ALLOWED_ERROR_LINES)
     report = json.loads(report_path.read_text()) if report_path.is_file() else {}
-    errors = list(status['failures']) + assess(log.read_text(errors='replace'), report, negative)
+    text = log.read_text(errors='replace')
+    errors = list(status['failures']) + assess(text, report, negative)
     assert_unchanged(immutable)
     result = {'name': name, 'passed': not errors, 'failures': errors,
               'expected_exit': int(negative), 'status': str(log)+'.status.json',
               'report': str(report_path), 'pipelines': report.get('pipelines'), 'rt': report.get('rt')}
-    print(('PASS' if result['passed'] else 'FAIL') + ': ' + name, flush=True)
+    if reason := incomplete_reason(text, report, negative, errors):
+        result['incomplete'] = reason
+        print(f'INCOMPLETE: {name}: {reason}', flush=True)
+    else:
+        print(('PASS' if result['passed'] else 'FAIL') + ': ' + name, flush=True)
     return result
 
 
@@ -253,7 +293,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--build', type=Path, default=Path('build/release'))
     parser.add_argument('--out', type=Path)
-    parser.add_argument('--frames', type=int, default=180)
+    # An uncached library compiles for about 1 s: 180 frames can end before three of them have drawn with it.
+    parser.add_argument('--frames', type=int, default=1500)
     parser.add_argument('--frame-delay-ms', type=int, default=1)
     parser.add_argument('--timeout', type=float, default=240)
     parser.add_argument('--self-test', action='store_true')
@@ -318,12 +359,18 @@ def main() -> int:
     manifest_path = out/'summary.json'
     def save():
         manifest_path.write_text(json.dumps(manifest, indent=2)+'\n')
+    def finish(state: str) -> int:
+        manifest['state'] = state
+        save()
+        return {'PASS': 0, 'FAIL': 1, 'INCOMPLETE': 3}[state]
     save()
     try:
         positive = run_case('positive', [*common, '--debug-hot-reload', str(normal_probe)], out, environment,
                             immutable, args.timeout, False)
         manifest['results'].append(positive)
         save()
+        if 'incomplete' in positive:
+            return finish('INCOMPLETE')
         if not positive['passed']:
             raise RuntimeError('normal archive-active reload failed; poison run not started')
         with tempfile.TemporaryDirectory(prefix='poison-source-', dir=out) as temporary:
@@ -347,15 +394,13 @@ def main() -> int:
         negative = run_case('alpha-poison', [*common, '--debug-hot-reload', str(poison_library)], out, environment,
                             {**immutable, **generated_hashes}, args.timeout, True)
         manifest['results'].append(negative)
-        manifest['state'] = 'PASS' if negative['passed'] else 'FAIL'
-        save()
-        return 0 if negative['passed'] else 1
+        if 'incomplete' in negative:
+            return finish('INCOMPLETE')
+        return finish('PASS' if negative['passed'] else 'FAIL')
     except Exception as error:
-        manifest['state'] = 'FAIL'
         manifest['error'] = str(error)
-        save()
         print('FAIL: '+str(error), file=sys.stderr)
-        return 1
+        return finish('FAIL')
 
 
 if __name__ == '__main__':
