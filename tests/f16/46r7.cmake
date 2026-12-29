@@ -5,9 +5,3 @@
 target_sources(phosphor_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../test_visibility_feature_union.cpp
                                       ${CMAKE_CURRENT_LIST_DIR}/../test_scene_store_hold_fuzz.cpp
                                       ${CMAKE_CURRENT_LIST_DIR}/../test_union_owner_readiness.cpp)
-# Review finding 2: the listing of the run-time lobe guide allocations (tools/f16_guide_allocations.py; stdlib Python, no GPU).
-if(PYTHON3_EXECUTABLE)
-    add_test(NAME f16_guide_allocations_python
-        COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_f16_guide_allocations.py)
-    set_tests_properties(f16_guide_allocations_python PROPERTIES LABELS "f16;46r7;python" TIMEOUT 60)
-endif()

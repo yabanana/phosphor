@@ -12,7 +12,7 @@
  "owns": ["tests/CMakeLists.txt"],
  "shares": ["tests/CMakeLists.txt"],
  "anchors": [
-  {"file":"tests/CMakeLists.txt","find":"add_test(NAME fetch_khronos_corpus_python","why":"block of standard-library Python tests where a kept test is registered"}
+  {"file":"tests/CMakeLists.txt","find":"foreach(name f15_corpus","why":"list of the standard-library Python tests; one that needs numpy goes to reference_tests"}
  ],
  "tests": [
   {"id":"rf.98.kept_test_runs","level":"L1","mutant":"count differing channels instead of pixels in f15_encoding_check.differing_pixels: the newly registered test fails"}
@@ -29,44 +29,41 @@
 | L12-10 | S3 | P3, not part of the core | deletion after an owner decision | static count; whether a person still uses a script is a hypothesis |
 
 ## Objective
-The owner decides once which unreached phase scripts leave the tree.
+The owner decides once which unreached tool files leave the tree.
 
 ## Evidence
-- Files with the f15 and f16 prefixes are 306 of 430 scripts and 132,431 of 158,931 lines in `tools/`, tests and subdirectories included.
-- 181 non-test scripts named `f<phase>_*` sit directly in `tools/` (70,150 lines). Following names from the CMake files, tests, CI, `CLAUDE.md` and `tools/visual_check.sh` reaches all but 26 (3,947 lines):
-  - f7, f10, f11: `f7_f8_bench`, `f10_f12_check`, `f10_quality`, `f11_energy_check`;
-  - f12: `fixture_regions`, `gi_cost`, `grid_compare`, `oracle_compare`, `oracle_render`, `oracle_texture_check`, `oracle_validate`, `receiver_probe`, `recovery_compare`, `step_snapshot_check`, `thin_compare`, `thin_reference`;
-  - f13: `ao_reference`, `sdk_channels_quality`;
-  - f15: `coat_emitter_check`, `coat_only_check`, `encoding_check`, `layers_archive`, `layers_timing`, `lobe_guide_coplanar_check`, `module_ab`, `subsurface_emulation`.
+- The phase scripts are decided. Of the 26 that L12-10 found, D24 kept five and `9aa24cf1` deleted 21; [prep/pulizia.md](../prep/pulizia.md) names both groups and `635f0134` holds them all.
+- Eight more files (508 lines) fall outside the name pattern `f<phase>_*` of that search, so the answer does not cover them. No build file, test, other tool or runbook names them:
+  - named nowhere: `restir_expiry_oracle.py`, `patches/f12-grid-counts-before-fit.patch`;
+  - named only in documents: `exact_module_archive.py` (F15 and F16 briefs), `harvest_lighting_pipelines.sh` (`docs/implementation/F10-F12-DELIVERY.md`), `harvest_f13_f14_pipelines.sh` (`HANDOFF.md`), `stbn_consumer_check.py`, `patches/f12-exact-primitive-receiver.patch` and `patches/f12-reference-mitsuba391.patch` (one note each in `docs/research/`).
+- `f15_layers_archive`, one of the five that stay, writes harvests that `exact_module_archive.py` adds to the archive.
+- The two harvest scripts share 20 lines and differ in the mode table, the scene and the merge options. If both stay, one script with two tables saves about 20 lines.
 - The search is by name: it can miss a composed name and can count a comment as a use.
-- Counterexample to deleting by count: `tools/phase_plan.py` is reached by no build file, but 91 other files cite it.
-- `test_f15_encoding_check.py` and `test_f15_chess_subsurface_reference.py` pass when run directly but are not registered.
+- Three tests pass when run directly but are not registered: `test_f15_encoding_check.py`, `test_f15_chess_subsurface_reference.py` and `test_f15_subsurface_reference.py` (27 s). The last two need numpy or Mitsuba. A fourth, `test_temporal_metric.py`, needs Pillow.
 
 ## Contracts
 - D24: without a decision everything stays.
 - A deleted script remains recoverable: the document that cites it gets the last revision that contains it.
 
 ## Solution
-One list, one decision, one commit. The coordinator recounts the list at the working revision, adds the documents that cite each script, and asks the owner which to retire. Retired scripts are deleted with their tests. The tests of kept scripts are registered.
+One list, one decision, one commit. The coordinator asks the owner which of the eight files to retire. They are deleted with their tests. The tests of kept scripts are registered.
 
 Rejected: a register file with a checker and three tests (the first version of this ticket). It adds a program and a table to maintain and changes no outcome while everything stays. Finding unreached scripts takes one search, which 99 can repeat.
 
 ## Removable
-At most 26 scripts and 3,947 lines. The real number depends on the owner.
+At most eight files and 508 lines. The real number depends on the owner.
 
 ## Callers, dependencies, risks
-- 53b waits for "the register" of this ticket. It needs only the answer for the runner it names, and can carry it itself.
-- 02a leaves three readers to this decision: `f10_quality`, `f11_energy_check`, `f15_coat_only_check`.
 - Risk: a script is run by hand by a person. Only the owner can say.
 
 ## Metrics
-- Initial: 26 unreached scripts, 2 unregistered tests that pass. Target: the number the owner decides; 0 unregistered tests of kept scripts that can run in the test environment.
+- Initial: eight unreached files, three unregistered tests that pass. Target: the number the owner decides; 0 unregistered tests of kept scripts that can run in the test environment.
 
 ## Steps
 ### Step 1 — Register the tests of kept scripts
-- **Do:** add the two passing tests to CTest.
-- **Red:** `ctest -N` lists neither; with the mutant of `rf.98.kept_test_runs` in a scratch copy the suite stays green.
-- **Green:** both are listed and pass, and the mutant fails.
+- **Do:** add the three passing tests to CTest.
+- **Red:** `ctest -N` lists none; with the mutant of `rf.98.kept_test_runs` in a scratch copy the suite stays green.
+- **Green:** all are listed and pass, and the mutant fails.
 - **Stop if:** a test needs a package that the test environment lacks (`test_temporal_metric.py` needs Pillow).
 
 ### Step 2 — Delete what the owner retires
@@ -80,7 +77,7 @@ At most 26 scripts and 3,947 lines. The real number depends on the owner.
 
 ## Done when
 - `ctest --test-dir build --output-on-failure` exits 0.
-- The owner's answer is recorded in D24; without it step 2 stays undone and is reported as such.
+- The owner's answer about the eight files is recorded in D24; without it step 2 stays undone and is reported as such.
 
 ## Rollback
 Revert the deletion commit.

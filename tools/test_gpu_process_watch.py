@@ -11,6 +11,9 @@ import unittest
 import importlib.util
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, TOOLS)
+import f16_check  # noqa: E402
+
 PY = sys.executable
 WATCH = os.path.join(TOOLS, "gpu_process_watch.py")
 LOCK = os.path.join(TOOLS, "heavy_lock.py")
@@ -49,6 +52,16 @@ class MatchTest(unittest.TestCase):
                      "python3 tools/f16_clip_check.py --run", "python3 tools/f16_costs.py run --x",
                      "python3 tools/f15_stuff_check.py --run", "python3 tools/stbn_spectral_check.py"):
             self.assertTrue(self.m("/usr/bin/" + line.split()[0].split("/")[-1], line), line)
+
+    def test_every_backend_of_a_script_key_matches(self):
+        scripts = {spec["script"] for spec in f16_check.load_registry().keys.values() if spec["kind"] == "script" and spec.get("script")}
+        self.assertGreater(len(scripts), 10)
+        for script in sorted(scripts):
+            line = f"/usr/bin/python -I /repo/{script} /w/build/release/phosphor /tmp/o rig"
+            self.assertTrue(self.m("/usr/bin/python", line), line)
+            self.assertIsNone(self.m("/usr/bin/python", line.replace("tools/", "tools/test_")), line)
+        for wrapper in ("f16_activation_gate.sh", "f16_reactive_check.sh"):  # started by the recorded battery steps
+            self.assertTrue(self.m("zsh", f"/bin/zsh /repo/tools/{wrapper} /w/build/release/phosphor /tmp/o rig"), wrapper)
 
     def test_cpu_things_do_not_match(self):
         self.assertIsNone(self.m("/usr/bin/python3", "python3 -I tools/test_f15_check.py"))
@@ -208,18 +221,6 @@ class WatchProcessTest(unittest.TestCase):
         far = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
         self.assertIsNotNone(gpw.coverage_failure(self.out, t0, far))        # watch ended long before
         self.assertIsNotNone(gpw.coverage_failure(self.out + ".missing", t0, far))
-
-
-class F16BackendEntryTest(unittest.TestCase):
-    """Brief 22b: the activation / absence backends (wrapper and the Python process it execs) are GPU processes; their unit tests are not."""
-
-    def test_backends_match_tests_do_not(self):
-        gset = gpw.load_set(os.path.join(os.path.dirname(os.path.abspath(__file__)), "f16_gpu_process_set.json"))
-        for stem in ("f16_activation_gate", "f16_absence"):
-            self.assertIsNotNone(gpw.match_process("zsh", f"zsh tools/{stem}.sh", gset))   # the battery's 0.3 prep form
-            self.assertIsNotNone(gpw.match_process("zsh", f"/bin/zsh /repo/tools/{stem}.sh /w/build/phosphor /tmp/o rig", gset))
-            self.assertIsNotNone(gpw.match_process("python3", f"/usr/bin/python3 -I /repo/tools/{stem}.py /w/build/phosphor /tmp/o rig", gset))
-            self.assertIsNone(gpw.match_process("python3", f"/usr/bin/python3 -I /repo/tools/test_{stem}.py", gset))   # control
 
 
 class F16BandEntryTest(unittest.TestCase):

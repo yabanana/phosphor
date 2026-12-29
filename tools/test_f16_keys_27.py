@@ -105,26 +105,18 @@ class Env(unittest.TestCase):
 
 # --- (a) the registry ----------------------------------------------------------------------------------------------------------------
 class Registry(Env):
-    def test_a_states_owners_and_gates(self):
+    def test_a_kinds_and_gates(self):
+        for name in SUPPORT:
+            self.assertEqual(self.registry.keys[name]["kind"], "support", name)
         self.assertEqual(len(ALL13), 13)
         self.assertEqual(len(set(ALL13)), 13)
-        for name in SUPPORT:
-            self.assertEqual(f16_check.key_state(self.registry, name), "support", name)
-        for name in ACTIVE:
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
         for name in ALL13:
-            self.assertEqual(self.registry.keys[name]["owner"], "27", name)
             self.assertEqual(self.registry.keys[name]["module"], "27", name)
             self.assertEqual(f16_check._numbers(self.registry.keys[name]), [], name)
-        for name in ("pending:RAS-1:27", "pending:RAS-3:27"):
-            self.assertEqual(f16_check.key_state(self.registry, name), "retired", name)
-            self.assertIn(name, self.registry.retired)
         table = f16_check.gate_table(self.registry)
         self.assertIn("ras-absorption", table["RAS-3"]["keys"])
-        self.assertNotIn("pending:RAS-3:27", table["RAS-3"]["keys"])
         for name in ("ras-volume-slab@model", "ras-volume-slab@rt"):
             self.assertIn(name, table["RAS-1"]["keys"], name)
-        self.assertNotIn("pending:RAS-1:27", table["RAS-1"]["keys"])
         self.assertEqual(self.registry.keys["ras-volume-slab@model"]["controls"], ["lod-zero", "no-offset"])
         self.assertEqual(self.registry.keys["ras-absorption"]["controls"], ["attenuation-distance-doubled"])
 
@@ -158,7 +150,7 @@ class PlanMode(Env):
     def test_b_the_capture_lines_and_states(self):
         code, lines, document, out = self.plan(*ALL13)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# ras-volume-slab@model: active (ticket 27, gate RAS-1)", lines)
+        self.assertIn("# ras-volume-slab@model: gate RAS-1", lines)
         plan = document["plan"]
         texts = {name: " ".join(plan[name]["capture"]) + " " for name in ALL13}
         model = texts["ras-volume-slab@model"]
@@ -214,7 +206,7 @@ class PlanMode(Env):
 
 # --- (c) the module text -------------------------------------------------------------------------------------------------------------
 class ModuleText(unittest.TestCase):
-    def test_c_key_lines_imports_and_constants(self):
+    def test_c_key_lines_and_constants(self):
         path = KEYS_DIR / "27.py"
         text = path.read_text()
         block = text.split("# f16-keys begin\n", 1)[1].split("# f16-keys end", 1)[0]
@@ -222,14 +214,6 @@ class ModuleText(unittest.TestCase):
         self.assertEqual(len(lines), 15)  # the thirteen keys of the brief's B2 and the two keys of the grazing-angle glass case (`ras-thin-smooth/grazing=1`)
         for line in lines:
             self.assertLess(line.index('"kind"'), line.index('"scene"'), line)
-        imported = set()
-        for node in ast.parse(text).body:
-            if isinstance(node, ast.Import):
-                imported |= {alias.name.split(".")[0] for alias in node.names}
-            elif isinstance(node, ast.ImportFrom):
-                imported.add(node.module.split(".")[0])
-        self.assertTrue(imported <= set(sys.stdlib_module_names), imported)
-        self.assertNotIn("numpy", imported)
         for name in ("R11_EXTRA", "VARIANT_EXTRA", "FOG_EXTRA", "MIRROR_FIELD"):
             self.assertEqual(literal(path, name), literal(KEYS_DIR / "25b.py", name), name)
         self.assertEqual(literal(path, "R11_EXTRA"), R11)
@@ -271,7 +255,7 @@ class Geometry(unittest.TestCase):
         self.assertEqual(compare.backdrop_misses(roi), 0)  # the emissive quad covers every ROI ray (10 x 8 m, ticket 27 RB10)
 
     def test_d_the_halves_split_at_the_centre_column(self):
-        halves = self.mod.halves_map(np, W, H)
+        halves = compare.halves_map(W, H)
         self.assertEqual(halves.shape, (H, W))
         self.assertEqual(int(halves[0, 639]), 0)
         self.assertEqual(int(halves[0, 640]), 1)
@@ -401,7 +385,7 @@ class Kinds(Env):
         result = self.kind(self.mod.ras1_volume, key, spec, folder)
         self.assertFalse(result["controls"]["lod-zero"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "red"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     def test_e_a_missing_opaque_capture_names_the_key_to_select(self):
         _, key, spec, folder = self.model_fixture(skip_opaque=True)
@@ -411,10 +395,8 @@ class Kinds(Env):
 
     def test_e_a_rig_outside_the_volume_rigs_is_an_invalid_run(self):
         _, key, spec, folder = self.model_fixture(scene="route-glass")
-        with self.assertRaises(RuntimeError) as caught:
+        with self.assertRaises(KeyError):
             self.kind(self.mod.ras1_volume, key, spec, folder)
-        self.assertIn("invalid run", str(caught.exception))
-        self.assertIn("KeyError", str(caught.exception))
 
     # --- ras1-volume: @mirrored ----------------------------------------------------------------------------------------------------
     def mirrored(self, own_flags=(MIRRORED | 3, 3), model_flags=(3, 3), own_pixel=0.9, reference_scale=1.002):
@@ -537,9 +519,8 @@ class Kinds(Env):
         self.assertIn("select ras-volume-slab@model", result["reason"])
 
     def test_e_double_sided_a_shape_mismatch_is_an_invalid_run(self):
-        with self.assertRaises(RuntimeError) as caught:
+        with self.assertRaises(ValueError):
             self.double_sided(need_shape=(H, W - 1, 3))
-        self.assertIn("invalid run", str(caught.exception))
 
     # --- ras3-absorption -----------------------------------------------------------------------------------------------------------
     def absorption(self, pane5=1.0, routed=6, control_gate=None):
@@ -693,13 +674,11 @@ GOOD_REPORT = {"transparency": {"pass_present": True, "raster_transport_instance
 
 
 class GrazingRegistry(Env):
-    def test_f_states_owners_kind_and_fields(self):
+    def test_f_kind_and_fields(self):
         support, report = self.registry.keys[GRAZING_SUPPORT], self.registry.keys[GRAZING_REPORT]
-        self.assertEqual(f16_check.key_state(self.registry, GRAZING_SUPPORT), "support")
-        self.assertEqual(f16_check.key_state(self.registry, GRAZING_REPORT), "active")
         for spec in (support, report):
-            self.assertEqual((spec["owner"], spec["module"], spec["gate"], spec["threshold"], spec["controls"], spec["gated"]),
-                             ("27", "27", None, None, [], False))
+            self.assertEqual((spec["module"], spec["gate"], spec["threshold"], spec["controls"], spec["gated"]),
+                             ("27", None, None, [], False))
             self.assertEqual(spec["scene"], "ras-thin-smooth/grazing=1")
             self.assertEqual(f16_check._numbers(spec), [])
             self.assertNotIn("folder_extra", spec)
@@ -714,7 +693,7 @@ class GrazingRegistry(Env):
     def test_f_the_capture_lines(self):
         code, lines, document, out = self.plan(GRAZING_REPORT)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn(f"# {GRAZING_REPORT}: active (ticket 27, gate None)", lines)
+        self.assertIn(f"# {GRAZING_REPORT}: gate None", lines)
         plan = document["plan"]
         self.assertEqual(list(plan), [GRAZING_REPORT, GRAZING_SUPPORT])  # the need is selected with the key
         texts = {name: " ".join(plan[name]["capture"]) + " " for name in plan}
@@ -732,9 +711,7 @@ class GrazingRegistry(Env):
         names = f16_check.select(self.registry, report_only=True)
         self.assertIn(GRAZING_REPORT, names)
         self.assertIn("ras-volume-slab@fog", names)  # control: the other report-only key of this module is selected the same way
-        self.assertEqual(f16_check.expectation("active", "green", {"pass": False}, gated=False), {"asserted": False, "met": True})
-        entry = {"gated": False, "controls": {}, "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "red")[1], 0)
+        self.assertIs(self.registry.keys[GRAZING_REPORT]["gated"], False)
 
     def test_f_no_threshold_was_added_and_the_constants_match_the_bench(self):
         self.assertNotIn("grazing", (REPO / "tools" / "f16_thresholds.json").read_text().lower())
@@ -1025,8 +1002,6 @@ class GrazingKind(Env):
             result = f16_check.evaluate_key(self.registry, {"out": str(folder.parent)}, GRAZING_REPORT, folder)
         self.assertTrue(result["pass"], result)
         self.assertEqual(self.registry.kinds["ras-grazing-report"].__name__, "ras_grazing_report")
-        self.assertEqual(f16_check.expectation("active", "green", result, gated=False), {"asserted": False, "met": True})
-        self.assertEqual(f16_check.expectation("active", "green", {"pass": False}, gated=False), {"asserted": False, "met": True})
 
 
 if __name__ == "__main__":

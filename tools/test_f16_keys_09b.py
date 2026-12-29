@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""F16 ticket 09b (runner side, brief 09c): tests of tools/f16_keys/09b.py, the module that activates the six OIT-1 / OIT-2 keys of
-tools/f16_keys/04.py (no GPU process: the registry and the plan mode only, temporary folders).
+"""F16 ticket 09b (runner side, brief 09c): tests of the six OIT-1 / OIT-2 keys of tools/f16_keys/04.py (no GPU process: the registry and the plan mode only, temporary folders).
 
 Every expected value below is typed from the ticket, from the lines of tools/f16_keys/04.py or from the brief, never produced by the
 code under test.
@@ -54,17 +53,6 @@ class Env(unittest.TestCase):
         self.registry = f16_check.load_registry()
         self.counter = 0
 
-    def keys_folder(self, include_09b, extra=()):
-        self.counter += 1
-        folder = self.tmp / f"keys{self.counter}"
-        folder.mkdir()
-        for path in sorted(KEYS_DIR.glob("*.py")):
-            if path.name != "09b.py" or include_09b:
-                shutil.copy(path, folder / path.name)
-        for source, name in extra:
-            shutil.copy(source, folder / name)
-        return folder
-
     def plan(self, *keys):
         """Plan mode of the runner on the real registry; returns (exit code, stdout lines, plan.json)."""
         self.counter += 1
@@ -83,25 +71,13 @@ class Env(unittest.TestCase):
         return code, stdout.getvalue().splitlines(), document, out.resolve()
 
 
-def active_gates(registry):
-    return {gate for gate, row in f16_check.gate_table(registry).items() if row["active"]}
-
-
 class Registry(Env):
-    def test_a_the_six_keys_are_activated_by_module_09b(self):
+    def test_a_the_six_keys_are_rows_of_module_04(self):
         for name in SIX:
-            self.assertIn(name, self.registry.activated, name)
             self.assertEqual(self.registry.keys[name]["module"], "04", name)
-            self.assertEqual(self.registry.keys[name]["owner"], "09b", name)
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
-        self.assertIn("09b", self.registry.modules)
-        owned = {n for n, s in self.registry.keys.items() if s["owner"] == "09b"}
-        self.assertEqual(owned, set(SIX))
 
-    def test_b_the_gate_table_shows_oit_1_and_oit_2_active_with_the_typed_keys_and_controls(self):
+    def test_b_the_gate_table_shows_oit_1_and_oit_2_with_the_typed_keys_and_controls(self):
         table = f16_check.gate_table(self.registry)
-        self.assertTrue(table["OIT-1"]["active"])
-        self.assertTrue(table["OIT-2"]["active"])
         self.assertEqual(set(table["OIT-1"]["keys"]), set(OIT1_KEYS) | {"cull-classes"})  # F16 ticket 19 (brief 19b)
         self.assertEqual(set(table["OIT-2"]["keys"]), {ORDERS_KEY})
         for name in OIT1_KEYS:
@@ -113,42 +89,19 @@ class Registry(Env):
             self.assertEqual(self.registry.keys[name]["controls"], CONTROLS[name], name)
             self.assertEqual(f16_check._numbers(self.registry.keys[name]), [], name)
 
-    def test_c_the_activation_comes_from_this_module_and_from_nothing_else(self):
-        without = f16_check.load_registry(self.keys_folder(include_09b=False))
-        gates_without = active_gates(without)
-        self.assertNotIn("OIT-1", gates_without)
-        self.assertNotIn("OIT-2", gates_without)
-        real = active_gates(self.registry)
-        self.assertEqual(gates_without | {"OIT-1", "OIT-2"}, real)
-        self.assertFalse(without.activated & set(SIX))
-        with_module = f16_check.load_registry(self.keys_folder(include_09b=True))
-        self.assertEqual(active_gates(with_module), real)
-
-    def test_d_a_module_named_09c_may_not_activate_keys_owned_by_09b(self):
-        folder = self.tmp / "keys-owner"
-        folder.mkdir()
-        for name in ("04.py", "05.py"):
-            shutil.copy(KEYS_DIR / name, folder / name)
-        shutil.copy(KEYS_DIR / "09b.py", folder / "09c.py")
-        with self.assertRaises(f16_check.RegistryError) as caught:
-            f16_check.load_registry(folder)
-        self.assertIn("owned by ticket 09b", str(caught.exception))
-
-
 class PlanMode(Env):
-    def test_e_each_oit_1_key_is_planned_active_with_its_typed_capture_command(self):
+    def test_e_each_oit_1_key_is_planned_with_its_typed_capture_command(self):
         for name in OIT1_KEYS:
             code, lines, document, out = self.plan(name)
             self.assertEqual(code, 0, self.stderr)
-            self.assertIn(f"# {name}: active (ticket 09b, gate OIT-1)", lines)
+            self.assertIn(f"# {name}: gate OIT-1", lines)
             folder = out / sanitize(name)
             self.assertEqual(document["plan"][name]["capture"], literal(name, folder), name)
-            self.assertEqual(document["plan"][name]["state"], "active", name)
 
     def test_e_the_orders_key_has_no_capture_of_its_own_and_plans_its_eight_needs(self):
         code, lines, document, out = self.plan(ORDERS_KEY)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# oit-planes-4@orders: active (ticket 09b, gate OIT-2)", lines)
+        self.assertIn("# oit-planes-4@orders: gate OIT-2", lines)
         plan = document["plan"]
         self.assertNotIn("capture", plan[ORDERS_KEY])
         self.assertEqual(plan[ORDERS_KEY]["needs"], ORDERS_NEEDS)
@@ -163,8 +116,8 @@ class PlanMode(Env):
     def test_f_the_two_background_captures_are_support_keys_that_must_be_selected_with_only(self):
         code, lines, document, out = self.plan("oit-backdrop", "oit-occluded/bg=1")
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# oit-backdrop: support (ticket 04, gate None)", lines)
-        self.assertIn("# oit-occluded/bg=1: support (ticket 04, gate None)", lines)
+        self.assertIn("# oit-backdrop: gate None", lines)
+        self.assertIn("# oit-occluded/bg=1: gate None", lines)
         self.assertEqual(document["plan"]["oit-backdrop"]["capture"], literal("oit-backdrop", out / "oit-backdrop"))
         self.assertEqual(document["plan"]["oit-occluded/bg=1"]["capture"], literal("oit-occluded/bg=1", out / "oit-occluded_bg_1"))
 

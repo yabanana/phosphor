@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""F16 ticket 20a (brief 20a1): the backend of the reactive-mask keys of tools/f16_keys/20a.py (and ticket 33b's `@temporal` item).
+"""The backend of the reactive-mask keys of tools/f16_keys/20a.py.
 
-  uv run ... python -I tools/f16_reactive_check.py BINARY OUTDIR RIG [--control NAME]     (through tools/f16_reactive_check.sh)
+  uv run ... python -I tools/f16_reactive_check.py BINARY OUTDIR RIG [--control NAME]
 
 The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock, so this file takes none.  RIG:
   pane              MetalFX temporal: the pane-room mask against max(existing, min(1 - prod T, 0.9)) outside the 2-pixel band; `existing` is the
@@ -13,7 +13,7 @@ The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU 
   pane-apple9       pane under --force-family apple9 against its own forced /bg=1 twin.  Control reactive-off.
   pane-async        the mask with --debug-async-compute equals the plain run's.  Control reactive-off.
   pane-transients   the mask with --debug-graph-transients equals the plain run's.  Control reactive-off.
-  particles-sparse  ticket 33b: alpha-particle pixels within 1/255 of max(existing, min(1 - prod T, 0.9)), additive-only pixels keep the mask.
+  particles-sparse  alpha-particle pixels within 1/255 of max(existing, min(1 - prod T, 0.9)), additive-only pixels keep the mask.
                     Control reactive-off.
 
 Exit status: 0 gate met, 1 gate failed, 2 usage, 3 invalid run (ANY exception after the argument checks included, a failed write of summary.json
@@ -22,42 +22,38 @@ for 0, 1 and 3.  The backend never creates OUTDIR/snapshot: the engine refuses a
 """
 from __future__ import annotations
 
-import json
 import math
 import pathlib
 import re
-import subprocess
 import sys
-import time
-import typing
 
 import numpy as np
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from capture_run import EXIT_FAILED, EXIT_MET, InvalidRun, run_tool  # noqa: E402
 import f16_check  # noqa: E402
 import f16_particles_reference as ref  # noqa: E402
-import gpu_lock  # noqa: E402
+from particle_run import (Deadline, check_rig, deferred_problems, fallback_problem, is_count, missing_files, process_problems,  # noqa: E402
+                          run_renderer)
 
-EXIT_MET, EXIT_FAILED, EXIT_USAGE, EXIT_INVALID = 0, 1, 2, 3
 BUDGET_SECONDS = 270  # below the runner's 300 s backend timeout (tools/f16_check.py --timeout)
 RUN_TIMEOUT_SECONDS = 120  # one renderer process
-WIDTH, HEIGHT = 1280, 720  # ticket 20a "Fixtures"; the capture is the render extent (render scale 1)
-FRAMES, CAPTURE_FRAME = 16, 15  # ticket 20a "Fixtures"
-PARTICLE_FRAMES, PARTICLE_FRAME = 120, 119  # tools/f16_particle_image_check.py:63 IMAGE_FRAMES / IMAGE_CHECK_FRAME (brief 33a1)
-STEP = 1.0 / 255.0  # one R8Unorm step: ticket 20a's bound, and ticket 33b's for the particle item
-TEMPORAL_LIMIT = 0.9  # TRANSPARENCY_REACTIVE_LIMIT (src/renderer/gpu_types.h, ticket 02)
-COVERAGE_FLOOR = 2.0 ** -11  # ticket 33b round 1 (M9 / N10): the particle check is limited to 1 - prod T >= 2^-11
-BAND = 2  # ticket 20a: the band around the pane edges, pixels
-RESOURCE = "Reactive mask with transparents"  # brief 20a item 2 (d)
+WIDTH, HEIGHT = 1280, 720  # the capture is the render extent (render scale 1)
+FRAMES, CAPTURE_FRAME = 16, 15
+PARTICLE_FRAMES, PARTICLE_FRAME = 120, 119  # the frames of tools/f16_particle_image_check.py
+STEP = 1.0 / 255.0  # one R8Unorm step
+TEMPORAL_LIMIT = 0.9  # TRANSPARENCY_REACTIVE_LIMIT (src/renderer/gpu_types.h)
+COVERAGE_FLOOR = 2.0 ** -11  # the particle check is limited to 1 - prod T >= 2^-11
+BAND = 2  # the band around the pane edges, pixels
+RESOURCE = "Reactive mask with transparents"
 PANE_SCENE, PANE_BACKGROUND = "pane-room", "pane-room/bg=1"
 PARTICLE_SCENE = "particles-image-sparse"
-CAMERA_POSITION, CAMERA_TARGET, FOV_Y_DEGREES = (0.0, 1.6, 4.5), (0.0, 1.2, 0.0), 60.0  # brief 20a item 5: pane-room's camera
+CAMERA_POSITION, CAMERA_TARGET, FOV_Y_DEGREES = (0.0, 1.6, 4.5), (0.0, 1.2, 0.0), 60.0  # pane-room's camera
 PANE_A = ((0.0, 1.2, 0.0), 0.0, 1.0, 0.75)  # (centre, yaw in degrees about +y, half width, half height)
 PANE_B = ((1.2, 1.2, -1.0), -30.0, 0.75, 0.75)
 ONE_MINUS_T = (0.0, 0.5, 0.8, 0.9)  # by label: 0 none, 1 A only (1 - 0.5), 2 B only (1 - 0.2), 3 A over B (1 - 0.5 x 0.2)
-REACTIVE_OFF = ("--debug-transparency-corrupt", "reactive-off")  # ticket 03's control
-EXIT_LINE = re.compile(r"^EXIT (-?\d+)$")  # src/main.cpp:67: the process prints `EXIT <code>` last
+REACTIVE_OFF = ("--debug-transparency-corrupt", "reactive-off")
 USAGE = "usage: f16_reactive_check.py BINARY OUTDIR RIG [--control NAME]"
 MODE_TOKENS = {
     "temporal": ("--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off",
@@ -81,17 +77,7 @@ RIGS = {
 }
 
 
-class InvalidRun(Exception):
-    """A run (or the whole invocation) that is not evidence: exit 3."""
-
-
-class Result(typing.NamedTuple):
-    returncode: typing.Optional[int]
-    text: str
-    report: typing.Optional[dict]
-
-
-# --- the commands (brief 20a1 item 1) ----------------------------------------------------------------------------------------------------
+# --- the commands ------------------------------------------------------------------------------------------------------------------------
 
 def head(binary, scene, mode, frames=FRAMES):
     return [str(binary), "--scene", "procedural", "--bench", "2", "--material-scenario", scene, "--render-path", "visibility",
@@ -123,7 +109,7 @@ def particle_background_command(binary, outdir):
         "--capture-linear-signal", "reactive", "--report", str(out / "report.json")]
 
 
-# --- the analytic pane reference (item 2) ------------------------------------------------------------------------------------------------
+# --- the analytic pane reference ---------------------------------------------------------------------------------------------------------
 
 def camera_basis():
     """(position, forward, right, up, scale) of pane-room's camera: right = normalise(cross(forward, +y)), up = cross(right, forward),
@@ -314,101 +300,20 @@ def particle_judge(mask, existing, alpha, covered, rim, transmittance):
             "additive_pixels": int(additive_roi.sum()), "additive_changed": changed}
 
 
-# --- one renderer process (copies of tools/f16_particle_image_check.py) ----------------------------------------------------------------------
-
-def is_count(value):
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
-def read_report_file(folder):
-    try:
-        document = f16_check.read_report(folder)
-    except (OSError, ValueError):
-        return None
-    return document if isinstance(document, dict) else None
-
-
-def run_renderer(command, folder, deadline, timeout):
-    """One renderer process into `folder`: refused when another GPU process runs or the budget is spent."""
-    folder = pathlib.Path(folder)
-    busy = gpu_lock.running_gpu_processes()
-    if busy:
-        raise InvalidRun(f"another GPU process is running ({', '.join(busy)})")
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise InvalidRun(f"the {BUDGET_SECONDS} s budget of the invocation is exhausted")
-    folder.mkdir(parents=True, exist_ok=True)
-    log = folder / "engine.log"
-    returncode = None
-    with log.open("wb") as output:
-        try:
-            returncode = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, timeout=min(timeout, remaining),
-                                        check=False).returncode
-        except subprocess.TimeoutExpired:
-            returncode = None
-    return Result(returncode, log.read_text(errors="replace"), read_report_file(folder))
-
-
-def process_problems(result):
-    """Why a renderer process is not valid evidence, whatever its rig (empty list = valid)."""
-    if result.returncode is None:
-        return [f"the renderer timed out"]
-    if result.returncode < 0:
-        return [f"return code {result.returncode}, expected 0 (killed by signal {-result.returncode})"]
-    problems = []
-    exit_lines = [m.group(1) for m in (EXIT_LINE.match(line) for line in result.text.splitlines()) if m]
-    if not exit_lines or int(exit_lines[-1]) != result.returncode:
-        problems.append(f"the last EXIT line ({exit_lines[-1] if exit_lines else 'missing'}) differs from the return code {result.returncode}")
-    if result.returncode != 0:
-        problems.append(f"return code {result.returncode}, expected 0")
-    draws = f16_check.fallback_draws(result.text)
-    if draws is None or draws > 0:
-        problems.append(f"fallback pipelines served (fallback draws {draws}): not the engine's own pipelines")
-    if result.report is None:
-        problems.append("no readable report.json")
-    return problems
-
-
-def deferred_draws(report):
-    return ((report or {}).get("transparency") or {}).get("deferred_draws")
-
-
-def deferred_problems(report):
-    value = deferred_draws(report)
-    if value is None:
-        return []
-    if not is_count(value) or value > 0:
-        return [f"transparency.deferred_draws is {value!r}: a skipped particle draw is not the engine's image"]
-    return []
-
-
-def missing_files(base, names):
-    missing = [name for name in names if not (pathlib.Path(base) / name).is_file()]
-    return [f"missing: {', '.join(missing)}"] if missing else []
-
-
-# --- the rigs (item 5) -------------------------------------------------------------------------------------------------------------------
-
-def new_summary(rig, control):
-    return {"rig": rig, "control": control, "exit": EXIT_INVALID, "reason": "", "commands": [], "returncodes": [], "judge": None}
-
+# --- the rigs ----------------------------------------------------------------------------------------------------------------------------
 
 def launch(command, folder, deadline, summary):
-    result = run_renderer(command, folder, deadline, RUN_TIMEOUT_SECONDS)
-    summary["commands"].append([str(token) for token in command])
-    summary["returncodes"].append(result.returncode)
-    return result
+    run = run_renderer(command, folder, deadline.remaining(RUN_TIMEOUT_SECONDS))
+    summary["commands"].append(command)
+    summary["returncodes"].append(run.returncode)
+    return run
 
 
 def run_problems(result, folder, present=None, forced_overflow=False, files=("engine.pfm",)):
     """Process validity of one run; `present` = the expected transparency.pass_present (None: not checked)."""
-    if forced_overflow:  # the forced-overflow candidate exits 1 by design (tools/f16_check.py overflow_problems)
-        problems = list(f16_check.overflow_problems(result.returncode, result.text, result.report, frames=FRAMES))
-        draws = f16_check.fallback_draws(result.text)
-        if draws is None or draws > 0:
-            problems.append(f"fallback pipelines served (fallback draws {draws}): not the engine's own pipelines")
-        if result.report is None:
-            problems.append("no readable report.json")
+    if forced_overflow:  # the forced-overflow candidate exits 1 by design
+        problems = f16_check.overflow_problems(result.returncode, result.text, result.report, frames=FRAMES) + [
+            problem for problem in (fallback_problem(result), None if result.report is not None else "no readable report.json") if problem]
     else:
         problems = process_problems(result)
     if present is not None and result.report is not None:
@@ -439,7 +344,6 @@ def capture_pair(binary, out, rig, control, summary, deadline, background):
     off = REACTIVE_OFF if control == "reactive-off" else ()
     if kind == "native" and control == "temporal":
         mode = "temporal"
-    out = pathlib.Path(out)
     other_folder = out / ("background" if background else "plain")
     graph = kind == "native"
     candidate = launch(pane_command(binary, out, mode, extra=extra + tuple(off), graph=graph), out, deadline, summary)
@@ -470,8 +374,8 @@ def verdict(judge, control):
 
 def run_rig(binary, outdir, rig, control, summary):
     out = pathlib.Path(outdir)
-    out.mkdir(parents=True, exist_ok=True)
-    deadline = time.monotonic() + BUDGET_SECONDS
+    summary.update({"commands": [], "returncodes": [], "judge": None})
+    deadline = Deadline(BUDGET_SECONDS)
     spec = RIGS[rig]
     kind = spec["kind"]
     if kind in ("pane", "denoised", "native", "equal"):
@@ -492,21 +396,21 @@ def run_rig(binary, outdir, rig, control, summary):
         if problems:
             raise InvalidRun("; ".join(problems))
         parsed = parse_graph((out / "graph.dot").read_text())
-        if control == "opaque-pass":  # ticket 20a's control: the opaque raster pass writes Depth (brief 20a1 R6)
+        if control == "opaque-pass":  # the opaque raster pass writes Depth
             judge = graph_judge(parsed, ("Visibility opaque A",), False)
         else:
             judge = graph_judge(parsed, ("Transparency", "Transparency composite"), True)
-    elif kind == "particles":
+    else:
         off = REACTIVE_OFF if control == "reactive-off" else ()
         background = out / "background"
         image = launch(particle_command(binary, out, extra=off), out, deadline, summary)
         other = launch(particle_background_command(binary, background), background, deadline, summary)
         frame = PARTICLE_FRAME
-        problems = [f"image: {p}" for p in process_problems(image) + deferred_problems(image.report)]
+        problems = [f"image: {p}" for p in process_problems(image) + deferred_problems(image)]
         problems += [f"image: {p}" for p in missing_files(out, [f"dump/pool-{frame}.bin", f"dump/pool-{frame}.json", f"dump/order-{frame}.bin",
                                                                 "snapshot/scene.json", "engine.pfm"])]
         problems += [f"background: {p}" for p in process_problems(other) + missing_files(background, ["engine.pfm"])]
-        if other.report is not None and ((other.report.get("particles") or {}).get("effective")) is True:
+        if other.particles("effective") is True:
             problems.append("background: report.particles.effective is true under --particles off")
         if problems:
             raise InvalidRun("; ".join(problems))
@@ -519,82 +423,12 @@ def run_rig(binary, outdir, rig, control, summary):
         if (int(camera["height"]), int(camera["width"])) != mask.shape:
             raise InvalidRun(f"the snapshot camera is {camera['width']} x {camera['height']}, the capture {mask.shape[1]} x {mask.shape[0]}")
         judge = particle_judge(mask, existing, *particle_coverage(dump, camera))
-    else:
-        raise InvalidRun(f"unknown rig kind {kind!r}")
     summary["judge"] = judge
     return verdict(judge, control)
 
 
-# --- the command line (copies of the model's) --------------------------------------------------------------------------------------------
-
-def plain(value):
-    if isinstance(value, np.integer):
-        return int(value)
-    if isinstance(value, np.floating):
-        return float(value)
-    if isinstance(value, np.bool_):
-        return bool(value)
-    if isinstance(value, np.ndarray):
-        return value.tolist()
-    raise TypeError(f"{type(value).__name__} is not JSON serialisable")
-
-
-def write_summary(outdir, summary):
-    (pathlib.Path(outdir) / "summary.json").write_text(json.dumps(summary, indent=2, default=plain) + "\n")
-
-
-def parse_arguments(argv):
-    """(binary, outdir, rig, control) or an error text."""
-    arguments = list(argv)
-    control = None
-    if "--control" in arguments:
-        at = arguments.index("--control")
-        if at + 1 >= len(arguments):
-            return "--control needs a value"
-        control = arguments[at + 1]
-        del arguments[at:at + 2]
-    if len(arguments) != 3:
-        return "expected BINARY OUTDIR RIG"
-    binary, outdir, rig = arguments
-    if rig not in RIGS:
-        return f"unknown rig {rig!r} (one of {', '.join(RIGS)})"
-    if control is not None and control not in RIGS[rig]["controls"]:
-        return f"the control {control!r} is not defined for the rig {rig} (its controls: {', '.join(RIGS[rig]['controls'])})"
-    if not pathlib.Path(binary).is_file():
-        return f"BINARY {binary!r} is not a file"
-    return binary, outdir, rig, control
-
-
-def one_line(text):
-    return " ".join(str(text).split())
-
-
 def main(argv=None):
-    parsed = parse_arguments(sys.argv[1:] if argv is None else argv)
-    if isinstance(parsed, str):
-        print(f"{USAGE}\nerror: {parsed}", file=sys.stderr)
-        return EXIT_USAGE
-    binary, outdir, rig, control = parsed
-    summary = new_summary(rig, control)
-    run_error = write_error = None
-    try:
-        verdict_code, reason = run_rig(binary, outdir, rig, control, summary)
-    except Exception as error:  # noqa: BLE001 - ANY failure of this script is an invalid run, never a failed gate (exit 1)
-        verdict_code = EXIT_INVALID
-        reason = run_error = str(error) if isinstance(error, InvalidRun) else f"{type(error).__name__}: {error}"
-    reason = one_line(reason)
-    summary["exit"], summary["reason"] = verdict_code, reason
-    try:
-        write_summary(outdir, summary)
-    except Exception as error:  # noqa: BLE001 - a failed write is an invalid run too
-        write_error = f"cannot write summary.json: {type(error).__name__}: {error}"
-        verdict_code = EXIT_INVALID
-    problems = ([f"invalid run: {one_line(run_error)}"] if run_error else []) + ([one_line(write_error)] if write_error else [])
-    if problems:
-        print(f"reactive rig {rig}: " + "; ".join(problems), file=sys.stderr)
-    name = {EXIT_MET: "gate met", EXIT_FAILED: "gate failed", EXIT_INVALID: "invalid run"}[verdict_code]
-    print(f"reactive rig {rig}{' control ' + control if control else ''}: {name}" + (f": {reason}" if reason else ""))
-    return verdict_code
+    return run_tool(argv, usage=USAGE, label="reactive rig", check=lambda binary, rig, control: check_rig(RIGS, rig, control), run=run_rig)
 
 
 if __name__ == "__main__":

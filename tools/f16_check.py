@@ -5,11 +5,11 @@ This file holds the MECHANICS only: no threshold and no key of its own.
   thresholds  tools/f16_thresholds.json (the 39 ids and their frozen values of decision 12; a value changes only by an owner
               decision, only downwards); the temporal row is the f13_f14_check.THRESHOLDS object of tools/f16_clip_check.py
   keys        tools/f16_keys/<ticket>.py, one module per ticket (schema in the docstring of tools/f16_keys/04.py): its keys, the
-              keys it lands (ACTIVATES) and the evaluation kinds it adds (KINDS).  A key is `pending` until its owner activates it;
-              a gate id is active when all its keys are; the temporal row is gate "temporal".
+              evaluation kinds it adds (KINDS).  A gated key must pass; a key with "gated": false is published, never asserted; the
+              temporal row is gate "temporal".
 
 Modes (one `phosphor` process at a time, under the shared GPU lock of tools/gpu_lock.py, never wrapped in gpu_lock.py):
-  (default)      plan: writes <out>/plan.json (every key, its state, its commands) and prints the commands; no process runs
+  (default)      plan: writes <out>/plan.json (every key, its commands) and prints the commands; no process runs
   --run          capture every selected key that has a bench scene (and the captures its `needs` consume), serially, then evaluate
   --evaluate     evaluate existing captures (no GPU process)
 Selection: --only KEY (repeatable), --report-only (the keys with "gated": false).
@@ -32,20 +32,20 @@ A key's `omit` (list of `--option` names) removes those options and their values
 key runs without `--pipeline-sync`); the forced-overflow check compares `meshlets.overflow_frames` to the `--frames` value of the command.
 A key's `folder_extra` (option and value tokens like `extra`) takes its VALUE tokens as paths relative to the key's own capture folder
 (ticket 17: `--volume-oracle oracle --export-fog fog` give every capture its own directories); it is applied after `extra` and --extra.
-Key kinds with a built-in backend: support (a capture checked for validity only), script (`zsh <script> <binary> <key dir> <rig>
-[--control NAME]` inside the lock the runner holds: exit 0 = gate met, 1 = gate failed, any other = invalid run), ctest, self-check.
+Key kinds with a built-in backend: support (a capture checked for validity only), script (`uv run ... python -I <script> <binary>
+<key dir> <rig> [--control NAME]`, a control with `<key dir>/control-NAME` as its folder, the interpreter of SCRIPT_PYTHON, inside the lock the
+runner holds: exit 0 = gate met, 1 = gate failed, any other = invalid run; when that interpreter does not start, the invocation ends with
+exit 5 before any key runs), ctest, self-check.
 A `ctest` key (ticket 30, brief 30b) names one ctest test in `ctest`: the gate run is `ctest --test-dir <binary's directory> -R ^<name>$
 --output-on-failure --output-junit <key dir>/ctest.xml` without PHOSPHOR_F16_CONTROL in the environment, then one run per control in
 `<key dir>/control-<control>` with PHOSPHOR_F16_CONTROL=<control> (the test reads it and must fail); a run counts only when its junit file
 holds exactly that one test, passed, or failed with CTest's message "Failed" (never a timeout, a crash, a skip or a start failure), in
 agreement with ctest's exit status; anything else is an invalid run (exit 6).
 Every other kind is evaluated by the KINDS of the module that adds it; a key without an evaluator fails (no evaluator for its kind).
-Expectation: a `pending` key is asserted to FAIL in --expect red (a pending key that passes is an unexpected green) and can never be
-green; an active key must pass.  `--expect green` additionally requires every key active.
 
 exit codes:
-  0  expected state confirmed (red: pending keys fail and active keys pass; green: every key active and passing)
-  1  unexpected result
+  0  every gated key of the selection passes
+  1  a gated key fails
   2  usage error (also a registry error, a missing renderer, a non-empty key folder)
   3  a negative control does not fail its gate (non-discriminating fixture)
   4  GPU busy: the lock is held or another GPU job runs (with --wait-lock only when a GPU job starts between two keys)
@@ -75,6 +75,7 @@ if __name__ == "__main__":
     sys.modules.setdefault("f16_check", sys.modules[__name__])  # f16-check-script-alias
 import gpu_lock  # noqa: E402
 from f15_common import sha256_file  # noqa: E402
+from f16_evaluation import SCRIPT_PYTHON, report_field, sanitize  # noqa: E402
 
 GpuBusy = gpu_lock.GpuBusy
 EXIT_OK, EXIT_UNEXPECTED, EXIT_USAGE, EXIT_NON_DISCRIMINATING, EXIT_GPU_BUSY, EXIT_INTERNAL, EXIT_CAPTURE_FAILED = range(7)
@@ -87,7 +88,7 @@ OVERFLOW_ARGS = ["--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"]
 SIGNALS = ("hdr", "indirect-diffuse", "indirect-diffuse-filtered", "direct", "shadow", "shadow-position", "shadow-normal", "specular",
            "specular-filtered", "ao", "ao-filtered", "reactive", "cloud-transmittance", "opaque", "opaque-pyramid", "opaque-depth",
            "guide-albedo", "guide-normal", "guide-material", "guide-emission", "resolve-normal")
-REQUIRED_FIELDS = ("gate", "kind", "owner", "threshold", "controls", "scene", "gated")
+REQUIRED_FIELDS = ("gate", "kind", "threshold", "controls", "scene", "gated")
 OPTIONAL_FIELDS = ("needs", "own_capture", "order", "extra", "rig", "script", "ctest", "self_check", "preset_dependent", "omit", "folder_extra",
                    "async", "async_why")  # ticket 17 (brief 17b): folder_extra; closure attempt 7 (WP EXCL, decision D1): async / async_why
 
@@ -132,8 +133,6 @@ def temporal_thresholds():
 class Registry:
     def __init__(self):
         self.keys = {}          # name -> spec (a copy, with "module" = the ticket whose file lists it)
-        self.activated = set()  # keys landed by some module
-        self.retired = set()    # placeholders retired by their owner's activation
         self.kinds = {}         # kind -> evaluator, from the KINDS of the modules
         self.modules = []       # ticket ids in load order
 
@@ -171,8 +170,6 @@ def validate_key(name, spec, ticket, thresholds):
         raise RegistryError(f"{where}: unknown gate {spec['gate']!r}")
     if not isinstance(spec["kind"], str) or not spec["kind"]:
         raise RegistryError(f"{where}: kind must be a non-empty string")
-    if not isinstance(spec["owner"], str) or not spec["owner"] or " " in spec["owner"] or "," in spec["owner"]:
-        raise RegistryError(f"{where}: owner must be ONE ticket id")
     if spec["threshold"] is not None and spec["threshold"] not in thresholds["gates"]:
         raise RegistryError(f"{where}: threshold {spec['threshold']!r} is not a key of the threshold file")
     if not isinstance(spec["controls"], list) or not all(isinstance(c, str) for c in spec["controls"]):
@@ -181,6 +178,8 @@ def validate_key(name, spec, ticket, thresholds):
         raise RegistryError(f"{where}: scene must be a string or None")
     if not isinstance(spec["gated"], bool):
         raise RegistryError(f"{where}: gated must be a bool")
+    if spec["kind"] == "support" and (spec["gated"] or spec["gate"] is not None):
+        raise RegistryError(f"{where}: a support capture has no gate and is not gated")
     if "omit" in spec:
         omit = spec["omit"]
         if not isinstance(omit, list) or not all(isinstance(o, str) and o.startswith("--") for o in omit):
@@ -212,10 +211,9 @@ def validate_key(name, spec, ticket, thresholds):
 
 
 def load_registry(directory=KEYS_DIR, thresholds=None):
-    """Load every `<ticket>.py` of `directory` in name order; validate keys, activations and the 39-id coverage."""
+    """Load every `<ticket>.py` of `directory` in name order; validate keys and the 39-id coverage."""
     thresholds = THRESHOLDS if thresholds is None else thresholds
     registry = Registry()
-    activations = []
     for path in sorted(pathlib.Path(directory).glob("*.py"), key=lambda p: p.stem):
         ticket = path.stem
         spec = importlib.util.spec_from_file_location(f"f16_keys_{re.sub(r'[^0-9A-Za-z_]', '_', ticket)}", path)
@@ -232,21 +230,11 @@ def load_registry(directory=KEYS_DIR, thresholds=None):
             if name in registry.keys:
                 raise RegistryError(f"key {name!r} is listed by both {registry.keys[name]['module']} and {ticket}")
             registry.keys[name] = dict(entry, module=ticket)
-        for name in getattr(module, "ACTIVATES", []):
-            activations.append((ticket, name))
         for kind, evaluator in getattr(module, "KINDS", {}).items():
             if kind in registry.kinds:
                 raise RegistryError(f"evaluation kind {kind!r} is registered twice")
             registry.kinds[kind] = evaluator
         registry.modules.append(ticket)
-    for ticket, name in activations:
-        if name not in registry.keys:
-            raise RegistryError(f"{ticket} activates {name!r}, which no module lists")
-        if registry.keys[name]["owner"] != ticket:
-            raise RegistryError(f"{ticket} activates {name!r}, which is owned by ticket {registry.keys[name]['owner']}")
-        registry.activated.add(name)
-        if name.startswith("pending:"):
-            registry.retired.add(name)
     check_gate_coverage(registry, thresholds)
     return registry
 
@@ -254,29 +242,17 @@ def load_registry(directory=KEYS_DIR, thresholds=None):
 def check_gate_coverage(registry, thresholds):
     """Every one of the 39 ids and the temporal row has at least one key; every id has at least one negative control."""
     for gate_id in [*thresholds["ids"], TEMPORAL]:
-        keys = [n for n, s in registry.keys.items() if s["gate"] == gate_id and n not in registry.retired]
+        keys = [n for n, s in registry.keys.items() if s["gate"] == gate_id]
         if not keys:
             raise RegistryError(f"gate {gate_id} has no key")
         if not any(registry.keys[n]["controls"] for n in keys):
             raise RegistryError(f"gate {gate_id} has no negative control")
 
 
-def key_state(registry, name):
-    """support | retired | active | pending."""
-    if registry.keys[name]["kind"] == "support":
-        return "support"
-    if name in registry.retired:
-        return "retired"
-    return "active" if name in registry.activated else "pending"
-
-
 def gate_table(registry):
-    """{gate id: {"active": bool, "keys": [names]}} for the 39 ids and the temporal row."""
-    table = {}
-    for gate_id in [*GATE_IDS, TEMPORAL]:
-        keys = [n for n, s in registry.keys.items() if s["gate"] == gate_id and key_state(registry, n) in ("active", "pending")]
-        table[gate_id] = {"keys": keys, "active": bool(keys) and all(key_state(registry, n) == "active" for n in keys)}
-    return table
+    """{gate id: {"keys": [names]}} for the 39 ids and the temporal row."""
+    return {gate_id: {"keys": [n for n, s in registry.keys.items() if s["gate"] == gate_id]}
+            for gate_id in [*GATE_IDS, TEMPORAL]}
 
 
 # --- selection and commands ---------------------------------------------------------------------------------------------------
@@ -299,14 +275,12 @@ def expand(registry, names):
 
 
 def derive_rig_key(registry, name):
-    """`<script key>/rig=NAME` is the script key run on another rig (DEC-6: 41 runs `dec-overflow/rig=decal-attached`); it shares the
-    state of its base key.  Returns True when `name` was such a derived key (and registers it)."""
+    """`<script key>/rig=NAME` is the script key run on another rig (DEC-6: 41 runs `dec-overflow/rig=decal-attached`).
+    Returns True when `name` was such a derived key (and registers it)."""
     base, separator, rig = name.partition("/rig=")
     if not separator or not rig or "/" in rig or base not in registry.keys or registry.keys[base]["kind"] != "script":
         return False
     registry.keys[name] = dict(registry.keys[base], rig=rig)
-    if base in registry.activated:
-        registry.activated.add(name)
     return True
 
 
@@ -314,9 +288,9 @@ def select(registry, only=(), report_only=False):
     for name in only:
         if name not in registry.keys and derive_rig_key(registry, name):
             continue
-        if name not in registry.keys or name in registry.retired:
+        if name not in registry.keys:
             raise RegistryError(f"unknown key {name!r}")
-    names = list(only) if only else [n for n in registry.keys if n not in registry.retired]
+    names = list(only or registry.keys)
     if report_only:
         names = [n for n in names if not registry.keys[n]["gated"] and registry.keys[n]["kind"] != "support"]
     return expand(registry, names)
@@ -338,7 +312,7 @@ def key_dir(out, name, suffix=""):
     base = pathlib.Path(out)
     if "apple9" in suffix.split("@")[1:]:
         base = base / FAMILY_FOLDER
-    return base / (re.sub(r"[/:=]", "_", name) + suffix)
+    return base / (sanitize(name) + suffix)
 
 
 def option_groups(tokens):
@@ -354,19 +328,24 @@ def option_groups(tokens):
     return groups
 
 
+def option_span(command, option):
+    """(start, end) of `option` and its values in a command that has it."""
+    start = command.index(option)
+    end = start + 1
+    while end < len(command) and not command[end].startswith("--"):
+        end += 1
+    return start, end
+
+
 def replace_options(command, tokens):
     """An option of `tokens` already in `command` has its values replaced (no duplicate); a new one goes before --capture-linear."""
     command = list(command)
     for option, values in option_groups(tokens):
         if option in command:
-            start = command.index(option)
-            end = start + 1
-            while end < len(command) and not command[end].startswith("--"):
-                end += 1
-            command[start + 1:end] = values
+            start, end = option_span(command, option)
         else:
-            at = command.index("--capture-linear") if "--capture-linear" in command else len(command)
-            command[at:at] = [option, *values]
+            start = end = command.index("--capture-linear") if "--capture-linear" in command else len(command)
+        command[start:end] = [option, *values]
     return command
 
 
@@ -396,10 +375,7 @@ def capture_command(binary, spec, folder, variant=None, signal=None, family=None
         command = replace_options(command, tokens)
     for option in spec.get("omit", []):  # the omitted options go with their values, whether or not the key has extras
         if option in command:
-            start = command.index(option)
-            end = start + 1
-            while end < len(command) and not command[end].startswith("--"):
-                end += 1
+            start, end = option_span(command, option)
             del command[start:end]
     if family == "apple9":
         command += ["--force-family", "apple9"]
@@ -464,10 +440,13 @@ if [[ ${{MTL_DEBUG_LAYER:-0}} != 0 ]]; then
   fi
 fi
 print -r -- "$$ $mode" >> {log}
+: >> {logs}/$$.log
 exec {binary} "${{args[@]}}" 2> >(tee -a {logs}/$$.log >&2; : > {logs}/$$.done)
 """
 VALIDATE_MODES = ("shader", "api", "none")
-STDERR_COPY_WAIT_S = 30  # the tee of a finished renderer writes its last bytes after the backend saw the exit
+# The tee of a finished renderer writes its last bytes after the backend saw the exit, and can even start after it.  take_stderr waits for
+# the copies whose file exists, so the wrapper creates that file before the renderer starts.
+STDERR_COPY_WAIT_S = 30
 
 
 class ForwardedBinary:
@@ -548,11 +527,11 @@ def family_problems(folder, family, processes):
 
 def run_backend(command, log, timeout, env=None):
     """One backend process (a `script` or `ctest` key); returns its exit status (tests replace this).  `env` is added to the inherited
-    environment (VALIDATE_ENV under --validate; the runner passes it only then).
+    environment.
 
     The backend leads its own process group and a timeout kills the whole group before the GPU lock is released: a
-    script key is `zsh` exec'ing `uv`, whose python child starts the renderer processes, so killing only the direct
-    child left an orphan starting GPU processes after the lock was gone (review of brief 38c1, 2026-11-27)."""
+    script key is `uv`, whose python child starts the renderer processes, so killing only the direct child would leave
+    an orphan starting GPU processes after the lock is gone."""
     import os
     import signal
     with pathlib.Path(log).open("wb") as output:
@@ -587,11 +566,10 @@ def _command_count(command, option):
     return None
 
 
-def capture_frame_measured(command):
-    """True when the capture frame (--capture-linear-frame) is not before the warm-up (--warmup, default 0): the report's
-    `pipelines.measured` counters, which start after the warm-up, then cover the captured frame."""
-    capture = _command_count(command, "--capture-linear-frame")
-    return capture is not None and capture >= (_command_count(command, "--warmup") or 0)
+def command_frames(command):
+    """The `--frames` value of a capture command (FRAMES when it has none)."""
+    frames = _command_count(command, "--frames")
+    return FRAMES if frames is None else frames
 
 
 CAPTURE_FRAME_OPTIONS = (("--capture-linear", "--capture-linear-frame"), ("--export-reference", "--export-reference-frame"))
@@ -617,55 +595,29 @@ def first_judged_frame(command, report=None):
     if any(option in command for option in SEQUENCE_CAPTURE_OPTIONS):
         frames.append(0)
     if any(option in command for option in PARTICLE_CHECK_OPTIONS):
-        first = ((report or {}).get("particles") or {}).get("first_step_frame")
+        first = report_field(report, "particles", "first_step_frame")
         frames.append(first if type(first) is int and first >= 0 else 0)
     return min(frames) if frames else 0
 
 
-def capture_window_measured(command, report=None):
-    """True when the report's measured window (the frames from --warmup on, `pipelines.measured`) holds every judged frame
-    (first_judged_frame).  Closure attempt 7 (WP EXCL, task 2) replaces the WP STEPS branch (a capture inside the warm-up of a command
-    without --pipeline-sync judged on the measured window): that branch left the captured frame itself unjudged, and the engine waits
-    for the final pipelines only before a --capture frame and a linear capture of signal >= 6 (src/app/engine.cpp, waitAllFinal), not
-    before an hdr linear capture, so a fallback draw in a captured frame inside the warm-up passed it."""
-    return first_judged_frame(command, report) >= (_command_count(command, "--warmup") or 0)
-
-
-def process_fallback_draws(log_text, report, command=()):
-    """The fallback draws that can reach the evidence of one renderer process (closure attempt 7, WP EXCL, task 2): with the report's
-    `pipelines.lastFallbackFrame` (the frame of the last fallback draw, src/pipeline/pipeline_registry.h) none when it lies before the
-    judged start, else the measured window when it holds every judged frame, else the start-up total (captured_fallback_draws).  The
-    judged start is the first judged frame (first_judged_frame) or the warm-up, whichever comes first: a frame before a captured one can
-    reach it through history, and no command is judged on fewer frames than by the measured window it was judged on before.  Without a
-    command (a canned result) the start-up total, as before."""
-    if not command:
-        return fallback_draws(log_text)
+def process_fallback_draws(log_text, report, command):
+    """The fallback draws that can reach the evidence of one renderer process.  The PIPELINES summary line counts from start-up: a run
+    without --pipeline-sync draws its first frames with the generic pipelines, image-identical by design, while the specialised ones are
+    published.  The frames that count start at the first judged frame (first_judged_frame) or at the warm-up, whichever comes first: a
+    frame before a captured one can reach it through history.  The report's `pipelines.lastFallbackFrame` decides when its total agrees
+    with the log's: no draw counts when the last one lies before that start, else all of them do.  Without it the report's measured
+    window (the frames from --warmup on) decides when it holds every judged frame, else the start-up total."""
+    total = fallback_draws(log_text)
+    pipelines = (report or {}).get("pipelines") or {}
     warmup = _command_count(command, "--warmup") or 0
     first = first_judged_frame(command, report)
-    return captured_fallback_draws(log_text, report, first >= warmup, first_frame=min(first, warmup))
-
-
-def captured_fallback_draws(log_text, report, measured_capture, first_frame=None):
-    """Fallback draws that can reach the captured image (battery attempt 4, 2026-12-04).  The PIPELINES summary line counts from
-    start-up: a key that omits --pipeline-sync draws its first frame with the generic forward pipeline while the specialised variants
-    are published (F3, image-identical by design), so that total condemned every late / async-compile capture although the frames
-    it judges drew none.  `first_frame` (closure attempt 7, WP EXCL): the first judged frame; when the report carries
-    `pipelines.lastFallbackFrame` and its `fallbackDraws` equals the log total, the count is 0 when no draw used a fallback or the last
-    one lies before `first_frame`, else that total (a fallback draw in a judged frame).  Otherwise, when the judged frames lie in the
-    measured window (`measured_capture`), the report's `pipelines.measured.fallbackDraws`; otherwise, or when the report lacks it, the
-    start-up total as before."""
-    pipelines = (report or {}).get("pipelines") or {}
-    if first_frame is not None and "lastFallbackFrame" in pipelines:
-        total, last = pipelines.get("fallbackDraws"), pipelines.get("lastFallbackFrame")
-        if type(total) is int and total >= 0 and total == fallback_draws(log_text):
-            if total == 0 or (type(last) is int and 0 <= last < first_frame):
-                return 0
-            return total
-    if measured_capture:
-        measured = (pipelines.get("measured") or {}).get("fallbackDraws")
-        if type(measured) is int and measured >= 0:
-            return measured
-    return fallback_draws(log_text)
+    if "lastFallbackFrame" in pipelines and type(pipelines.get("fallbackDraws")) is int and pipelines["fallbackDraws"] == total:
+        last = pipelines["lastFallbackFrame"]
+        return 0 if type(last) is int and 0 <= last < min(first, warmup) else total
+    measured = (pipelines.get("measured") or {}).get("fallbackDraws")
+    if first >= warmup and type(measured) is int and measured >= 0:
+        return measured
+    return total
 
 
 def read_report(folder):
@@ -769,21 +721,8 @@ def validation_problems(folder, variant, text=None):
     return [f"{found['unmatched_count']} Metal validation or unexpected log message(s), first: {found['unmatched_sample'][0][:120]}"]
 
 
-def command_frames(command):
-    """The `--frames` value of a capture command (FRAMES when it has none)."""
-    if "--frames" in command:
-        at = command.index("--frames") + 1
-        if at < len(command) and command[at].isdigit():
-            return int(command[at])
-    return FRAMES
-
-
-def capture_problems(name, spec, folder, status, variant=None, family=None, validate=False, frames=FRAMES, measured_capture=False,
-                     command=(), order_shortfall=True):
+def capture_problems(spec, folder, status, command, variant=None, family=None, validate=False, order_shortfall=True):
     """Process-level evidence of one capture: exit, fallback draws, forced overflow, bench-scene presence, effective family.
-    `frames`: the `--frames` of the command (the forced-overflow check compares `meshlets.overflow_frames` to it);
-    `command` (closure attempt 7, WP EXCL): the capture command, whose judged frames decide the fallback draws (process_fallback_draws);
-    without it `measured_capture` (the capture frame is not before the warm-up), see captured_fallback_draws.
     `order_shortfall` False (binary_reports_order_shortfall: a binary built before the key existed): the key is not required; a value
     the report does carry is still judged."""
     folder = pathlib.Path(folder)
@@ -795,13 +734,13 @@ def capture_problems(name, spec, folder, status, variant=None, family=None, vali
     # (the order ICB ran), not only in --variant overflow.
     required = order_shortfall and (variant == "overflow" or reported_overflow_frames(report) > 0)
     if variant == "overflow":
-        problems += overflow_problems(status.get("returncode"), text, report, frames=frames)
+        problems += overflow_problems(status.get("returncode"), text, report, frames=command_frames(command))
         problems += [p for p in order_shortfall_problems(report, required=required) if p not in problems]
     else:
         problems += order_shortfall_problems(report, required=required)
         if not status.get("passed"):
             problems.append(f"capture failed: {status.get('failures')}")
-    draws = process_fallback_draws(text, report, command) if command else captured_fallback_draws(text, report, measured_capture)
+    draws = process_fallback_draws(text, report, command)
     if draws is None or draws > 0:
         problems.append(f"capture served fallback pipelines (fallback draws {draws}); its image is not the engine's")
     if family == "apple9" and "apple9" not in str(((report or {}).get("hardware") or {}).get("effective_capabilities", "")).lower():
@@ -836,7 +775,7 @@ def run_captures(registry, names, args, out, binary, suffix):
 
     def backend_job(n):
         spec = registry.keys[n]
-        return key_state(registry, n) == "active" and (spec["kind"] in ("script", "ctest") or bool(spec.get("self_check")))
+        return spec["kind"] in ("script", "ctest") or bool(spec.get("self_check"))
 
     jobs = [n for n in names if has_capture(registry.keys[n]) or backend_job(n)]
     for n in jobs:  # before anything starts: a stale folder is a usage error
@@ -847,6 +786,8 @@ def run_captures(registry, names, args, out, binary, suffix):
     # closure attempt 7 (WP EXCL): what the backend keys get of --family / --extra / --validate
     tokens = forwarded_tokens(family, args.extra, validate)
     scripts = any(registry.keys[n]["kind"] == "script" for n in jobs)
+    if scripts:
+        require_script_python(args.timeout)
     forward = ForwardedBinary(binary, tokens, validate) if tokens and scripts else None
     order_shortfall = binary_reports_order_shortfall(binary)
     try:
@@ -855,25 +796,36 @@ def run_captures(registry, names, args, out, binary, suffix):
                 gpu_lock.require_idle()
                 spec, folder = registry.keys[n], key_dir(out, n, suffix)
                 folder.mkdir(parents=True, exist_ok=True)
+                result = None
                 if spec["kind"] == "script":
-                    run_script(spec, n, folder, binary, args.timeout, forward, family, env,
-                               metalfx_defect=bool(getattr(args, "metalfx_defect_allowlist", False)))
-                    continue
-                if spec["kind"] == "ctest":
-                    run_ctest(spec, n, folder, binary, args.timeout)
-                    continue
-                if spec.get("self_check"):
-                    run_self_check(spec, n, folder, binary, args.timeout, env, tokens, family, validate)
-                    continue
-                command = capture_command(binary, spec, folder, variant, args.signal, family, extras)
-                status = capture(command, folder / "engine.log", args.timeout, 1 if variant == "overflow" else 0, env)
-                problems = capture_problems(n, spec, folder, status, variant, family, validate, frames=command_frames(command),
-                                            command=command, order_shortfall=order_shortfall)
+                    result, problems = run_script(spec, n, folder, binary, args.timeout, forward, family, env,
+                                                  metalfx_defect=bool(getattr(args, "metalfx_defect_allowlist", False)))
+                elif spec["kind"] == "ctest":
+                    result, problems = run_ctest(spec, n, folder, binary, args.timeout), []
+                elif spec.get("self_check"):
+                    result, problems = run_self_check(spec, n, folder, binary, args.timeout, env, tokens, family)
+                else:
+                    command = capture_command(binary, spec, folder, variant, args.signal, family, extras)
+                    status = capture(command, folder / "engine.log", args.timeout, 1 if variant == "overflow" else 0, env)
+                    problems = capture_problems(spec, folder, status, command, variant, family, validate, order_shortfall)
+                if result is not None:
+                    (folder / "script-result.json").write_text(json.dumps(result, indent=2) + "\n")
                 if problems:
                     raise CaptureFailed(f"{n}: {'; '.join(problems)}")
     finally:
         if forward is not None:
             forward.close()
+
+
+def run_gate_and_controls(spec, folder, outcome):
+    """The exits of a backend key: `outcome(control, directory)` of the gate run (control None) in the key folder, then of every control in
+    its `control-<name>` directory.  0 = gate met, 1 = gate failed; an invalid run raises, and then nothing is recorded for the key."""
+    result = {"exit": outcome(None, folder), "controls": {}}
+    for control in spec["controls"]:
+        directory = folder / f"control-{control}"
+        directory.mkdir(parents=True, exist_ok=True)
+        result["controls"][control] = outcome(control, directory)
+    return result
 
 
 def script_rig(name, spec):
@@ -1000,67 +952,74 @@ def metalfx_defect_filter(text):
     return "\n".join(kept) + ("\n" if kept else ""), counts
 
 
+def require_script_python(timeout):
+    """Starts SCRIPT_PYTHON once, before any key runs.  When a package is not in its cache, uv exits 1 before Python starts, and exit 1 of a
+    backend is a failed gate or a control that fails as it must.  An environment without the interpreter is an internal error (exit 5),
+    like a missing uv."""
+    done = subprocess.run([*SCRIPT_PYTHON, "-c", ""], capture_output=True, text=True, timeout=timeout)
+    if done.returncode != 0:
+        raise RuntimeError(f"the interpreter of the script keys does not start (exit {done.returncode}): {done.stderr.strip()}")
+
+
 def run_script(spec, name, folder, binary, timeout, forward=None, family=None, env=None, metalfx_defect=False):
-    """`zsh <script> <binary> <folder> <rig> [--control NAME]`: the gate run, then one run per control (which must fail).  With
-    --family / --extra / --validate the backend is given the ForwardedBinary's wrapper instead of the binary (closure attempt 7,
-    WP EXCL); the renderer processes it started and the forwarded tokens are recorded in script-result.json, and under --family
-    apple9 a run in which no renderer process went through the wrapper, or a report that is not effective apple9, is invalid
-    (family_problems).  Under --validate (`env` = VALIDATE_ENV, decision 2) every backend run gets `env`, the validation modes of
-    the renderer processes are recorded, and the gate run must be a clean validated run (backend_validation_problems); a control
-    run's messages are counted in script-result.json (a control is meant to fail its gate, not to be judged)."""
+    """(script-result.json, problems) of `<script> <binary> <folder> <rig> [--control NAME]`, the gate run and one run per control.
+    With --family / --extra / --validate the backend is given the ForwardedBinary's wrapper instead of the binary; the renderer processes
+    it started and the forwarded tokens are recorded, and under --family apple9 a run in which no renderer process went through the
+    wrapper, or a report that is not effective apple9, is invalid (family_problems).  Under --validate (`env` = VALIDATE_ENV) every
+    backend run gets `env`, the validation modes of the renderer processes are recorded, and the gate run must be a clean validated run
+    (backend_validation_problems); a control run's messages are only counted (a control is meant to fail its gate, not to be judged)."""
     rig = script_rig(name, spec)
     if not spec.get("script") or not rig:
         raise RegistryError(f"script key {name!r} has no script or no rig (set `rig` or name it `{name}/rig=NAME`)")
-    script = str(REPO / spec["script"])
-    given = str(forward.path) if forward is not None else str(binary)
+    given = str(forward.path if forward is not None else binary)
     before = forward.processes() if forward is not None else 0
-    validating = forward is not None and forward.validate
-    asynchronous = validating and spec.get("async") is True   # decision D1: an async-readiness rig, judged on validation only
-    backend_env = {"env": {**env, FORWARD_SYNC_ENV: "0" if asynchronous else "1", **(METALFX_MARKERS_ENV if metalfx_defect else {})}} \
-        if validating and env else {}
-    if validating:
+    asynchronous = env is not None and spec.get("async") is True   # an async-readiness rig: under --validate only the validation is judged
+    validation = {}
+    if env is not None:
+        env = {**env, FORWARD_SYNC_ENV: "0" if asynchronous else "1", **(METALFX_MARKERS_ENV if metalfx_defect else {})}
         forward.take_stderr(wait_s=0)  # nothing left from an earlier key
-    result = {"exit": run_backend(["zsh", script, given, str(folder), rig], folder / "backend.log", timeout, **backend_env), "controls": {}}
-    validation = []
-    if validating:
-        modes = forward.modes(before)
+
+    def validate_run(control, directory, start):
+        modes = forward.modes(start)
         text, unfinished = forward.take_stderr()
-        defect = {} if metalfx_defect else None
-        validation = backend_validation_problems(folder, modes, text, unfinished, defect)
-        result["validation"] = {"modes": modes, "problems": validation, "controls": {}, **({"metalfx_defect": defect} if metalfx_defect else {})}
-    if result["exit"] not in (0, 1):
-        raise CaptureFailed(f"{name}: backend exit {result['exit']} is an invalid run")
-    if result["exit"] == 0:  # `summary.json` is the summary the script writes in the directory it is given
-        try:
-            json.loads((folder / "summary.json").read_text())
-        except (OSError, ValueError) as error:
-            raise CaptureFailed(f"{name}: backend exit 0 without a readable summary.json ({error}): an invalid run") from error
-    for control in spec["controls"]:
-        control_dir = folder / f"control-{control}"
-        control_dir.mkdir(parents=True, exist_ok=True)
-        start = forward.processes() if validating else 0
-        code = run_backend(["zsh", script, given, str(control_dir), rig, "--control", control], control_dir / "backend.log", timeout,
-                           **backend_env)
-        if validating:
-            text, _ = forward.take_stderr()
-            defect = {}
+        defect = {}
+        if control is None:
+            validation.update(modes=modes, problems=backend_validation_problems(directory, modes, text, unfinished,
+                                                                                defect if metalfx_defect else None), controls={})
+            record = validation
+        else:
             if metalfx_defect:
-                text, counts = metalfx_defect_filter(text)
-                defect = {"metalfx_defect": {"counts": counts}}
-            result["validation"]["controls"][control] = {"modes": forward.modes(start), "messages": len(validation_problems(control_dir, None, text)),
-                                                         **defect}
+                text, defect["counts"] = metalfx_defect_filter(text)
+            record = validation["controls"][control] = {"modes": modes, "messages": len(validation_problems(directory, None, text))}
+        if metalfx_defect:
+            record["metalfx_defect"] = defect
+
+    def outcome(control, directory):
+        start = forward.processes() if env is not None else 0
+        code = run_backend([*SCRIPT_PYTHON, str(REPO / spec["script"]), given, str(directory), rig, *(["--control", control] if control else [])],
+                           directory / "backend.log", timeout, env)
+        if env is not None:
+            validate_run(control, directory, start)
         if code not in (0, 1):
-            raise CaptureFailed(f"{name}: backend control {control} exit {code} is an invalid run")
-        result["controls"][control] = code
+            raise CaptureFailed(f"{name}: backend {f'control {control} ' if control else ''}exit {code} is an invalid run")
+        if code == 0 and control is None:  # `summary.json` is the summary the script writes in the directory it is given
+            try:
+                json.loads((directory / "summary.json").read_text())
+            except (OSError, ValueError) as error:
+                raise CaptureFailed(f"{name}: backend exit 0 without a readable summary.json ({error}): an invalid run") from error
+        return code
+
+    result = run_gate_and_controls(spec, folder, outcome)
+    if validation:
+        result["validation"] = validation
+    problems = []
     if forward is not None:
-        result["forward"] = {"tokens": forward.tokens, "renderer_processes": forward.processes() - before}
+        processes = forward.processes() - before
+        result["forward"] = {"tokens": forward.tokens, "renderer_processes": processes}
+        problems = family_problems(folder, family, processes)
     if asynchronous:
         result["judged"] = "validation-only"   # eval_backend: the backend's own verdict and the controls' are recorded, not judged
-    (folder / "script-result.json").write_text(json.dumps(result, indent=2) + "\n")
-    problems = family_problems(folder, family, result["forward"]["renderer_processes"]) if forward is not None else []
-    problems += validation
-    if problems:
-        raise CaptureFailed(f"{name}: {'; '.join(problems)}")
+    return result, problems + validation.get("problems", [])
 
 
 def self_check_outcome(code, text, line):
@@ -1073,51 +1032,38 @@ def self_check_outcome(code, text, line):
     return None
 
 
-def validation_env(command):
-    """The --validate environment of one renderer command: API + shader validation, RT kernels included (decision D1, 2026-12-06: the
-    earlier API-layer-only rule for a command that runs an RT kernel is lifted)."""
-    return VALIDATE_ENV
-
-
 def validation_command(command):
     """Decision D1: a shader-validated renderer command carries --pipeline-sync (and VALIDATE_ARGS, which the tokens already add)."""
     return command if "--pipeline-sync" in command else [*command, "--pipeline-sync"]
 
 
-def run_self_check(spec, name, folder, binary, timeout, env=None, tokens=(), family=None, validate=False):
-    """The engine run named by the key (no linear capture): the gate run, then one run per control with its extra arguments (it must
-    FAIL).  `self_check` = {"args": [...], "line": "<prefix of the PASS/FAIL line>", "control_args": {control: [...]}}.  The
-    --family / --extra / --validate tokens (forwarded_tokens) end every command line (closure attempt 7, WP EXCL).  Under --validate
-    (decision 2, refined by D1) every command runs under API + shader validation with --pipeline-sync (validation_env,
-    validation_command), and the gate run's log must hold no message outside the shared allowlist (validation_problems)."""
+def run_self_check(spec, name, folder, binary, timeout, env=None, tokens=(), family=None):
+    """(script-result.json, problems) of the engine run named by the key (no linear capture) and of one run per control with its extra
+    arguments (it must FAIL).  `self_check` = {"args": [...], "line": "<prefix of the PASS/FAIL line>", "control_args": {control: [...]}}.
+    The --family / --extra / --validate tokens (forwarded_tokens) end every command line.  Under --validate (`env` = VALIDATE_ENV) every
+    command carries --pipeline-sync (validation_command), and the gate run's log must hold no message outside the shared allowlist
+    (validation_problems)."""
     check = spec["self_check"]
     if not check.get("args") or not check.get("line"):
         raise RegistryError(f"self-check key {name!r} needs self_check args and line")
-    result = {"exit": None, "controls": {}}
-    runs = [(None, folder, [])] + [(c, folder / f"control-{c}", check.get("control_args", {}).get(c)) for c in spec["controls"]]
     validation = []
-    for control, directory, extra in runs:
+
+    def outcome(control, directory):
+        extra = check.get("control_args", {}).get(control) if control else []
         if extra is None:
             raise RegistryError(f"self-check key {name!r} has no control_args for control {control!r}")
-        directory.mkdir(parents=True, exist_ok=True)
         command = [str(binary), *check["args"], *extra, *tokens]
-        command = validation_command(command) if validate else command
-        status = capture(command, directory / "engine.log", timeout, 0, validation_env(command) if validate else env)
-        text = (directory / "engine.log").read_text(errors="replace")
-        if validate and control is None:
-            validation = validation_problems(directory, None)
-        outcome = self_check_outcome(status.get("returncode"), text, check["line"])
-        if outcome is None:
+        status = capture(validation_command(command) if env else command, directory / "engine.log", timeout, 0, env)
+        if env and control is None:
+            validation.extend(validation_problems(directory, None))
+        code = self_check_outcome(status.get("returncode"), (directory / "engine.log").read_text(errors="replace"), check["line"])
+        if code is None:
             raise CaptureFailed(f"{name}: {'control ' + control if control else 'gate'} run is invalid (exit {status.get('returncode')}, "
                                 f"no `{check['line']} ... | PASS|FAIL` line to match)")
-        if control is None:
-            result["exit"] = outcome
-        else:
-            result["controls"][control] = outcome
-    (folder / "script-result.json").write_text(json.dumps(result, indent=2) + "\n")
-    problems = family_problems(folder, family, len(runs)) + validation
-    if problems:
-        raise CaptureFailed(f"{name}: {'; '.join(problems)}")
+        return code
+
+    result = run_gate_and_controls(spec, folder, outcome)
+    return result, family_problems(folder, family, 1 + len(result["controls"])) + validation
 
 
 # ticket 30 (brief 30b): the control runs of a ctest key and the validity of every ctest run
@@ -1153,31 +1099,24 @@ def ctest_outcome(junit, test, code):
 
 
 def run_ctest(spec, name, folder, binary, timeout):
-    """The gate run of a ctest key without CTEST_CONTROL_ENV, then one run per control with CTEST_CONTROL_ENV=<control> in
-    `<folder>/control-<control>` (the test reads the variable and must FAIL): `ctest --test-dir <binary's directory> -R ^<ctest>$
-    --output-on-failure --output-junit <dir>/ctest.xml` through `env`, so run_backend keeps its signature.  Records the outcome of each
-    run (0 met / 1 failed, `ctest_outcome`) in script-result.json, as run_script does; an invalid run raises CaptureFailed."""
+    """script-result.json of a ctest key: the gate run without CTEST_CONTROL_ENV, then one run per control with CTEST_CONTROL_ENV=<control>
+    (the test reads the variable and must FAIL), each `ctest --test-dir <binary's directory> -R ^<ctest>$ --output-on-failure
+    --output-junit <dir>/ctest.xml` judged by ctest_outcome."""
     if not spec.get("ctest"):
         raise RegistryError(f"ctest key {name!r} has no `ctest` test name")
-    folder = pathlib.Path(folder)
-    result = {"exit": None, "controls": {}}
-    for control in [None, *spec["controls"]]:
-        directory = folder if control is None else folder / f"control-{control}"
-        directory.mkdir(parents=True, exist_ok=True)
-        environment = ["env", "-u", CTEST_CONTROL_ENV] if control is None else ["env", f"{CTEST_CONTROL_ENV}={control}"]
+
+    def outcome(control, directory):
+        environment = ["env", f"{CTEST_CONTROL_ENV}={control}"] if control else ["env", "-u", CTEST_CONTROL_ENV]
         junit = directory / "ctest.xml"
         code = run_backend([*environment, "ctest", "--test-dir", str(pathlib.Path(binary).parent), "-R", f"^{spec['ctest']}$",
                             "--output-on-failure", "--output-junit", str(junit)], directory / "ctest.log", timeout)
-        outcome = ctest_outcome(junit, spec["ctest"], code)
-        if outcome is None:
-            which = "gate" if control is None else f"control {control}"
-            raise CaptureFailed(f"{name}: {which} ctest run is invalid (ctest exit {code}; {junit} must hold exactly one run of "
-                                f"{spec['ctest']})")
-        if control is None:
-            result["exit"] = outcome
-        else:
-            result["controls"][control] = outcome
-    (folder / "script-result.json").write_text(json.dumps(result, indent=2) + "\n")
+        met = ctest_outcome(junit, spec["ctest"], code)
+        if met is None:
+            raise CaptureFailed(f"{name}: {f'control {control}' if control else 'gate'} ctest run is invalid (ctest exit {code}; {junit} "
+                                f"must hold exactly one run of {spec['ctest']})")
+        return met
+
+    return run_gate_and_controls(spec, folder, outcome)
 
 
 # --- evaluation ---------------------------------------------------------------------------------------------------------------
@@ -1207,31 +1146,11 @@ def evaluate_key(registry, context, name, folder):
         return {"pass": False, "reason": f"no evaluator for kind {spec['kind']}"}
     try:
         return evaluator(context, name, spec, folder)
-    except ValueError as error:
-        # battery attempt 4 (2026-12-04): a reference that refuses its input by contract (f16_reference / f16_particles_reference
-        # ReferenceRefused, e.g. a jittered camera under --upscaler temporal) gives no result for the key: it fails, with the refusal
-        # as its reason, instead of ending the whole invocation as an internal error.  Any other ValueError stays internal.
-        if type(error).__name__ != "ReferenceRefused":
-            raise
-        return {"pass": False, "refused": True, "reason": f"reference refused: {error}"}
     except (RegistryError, CaptureFailed, GpuBusy):
         raise  # `main()` maps these to exit 2 / 6 / 4; the module alias at the top makes them the classes a key module raises when run as a script too
-    except RuntimeError as error:
-        # closure a7 (WP CSM): an evaluator's "invalid run" (a void precondition, a missing input) is raised as a RuntimeError.  It used to leave
-        # this function and end the whole invocation before the later keys were evaluated and before results.json was written (the run of
-        # `lit-shadow@csm` listed before `particles-soft` hid the latter's verdict).  It is now the key's own entry; `run` still maps any
-        # invalid entry to EXIT_INTERNAL (an invalid run is never a gate result), after every selected key has had its verdict.
-        return {"pass": False, "evaluator_error": True, "reason": f"invalid run: {error}"}
-
-
-def expectation(state, mode, result, gated=True):
-    """A pending key is asserted to fail in red mode and is never green; an active key must pass.  A report-only key (`gated` false) and
-    a support capture are published, never asserted: they can turn the run neither red nor green."""
-    if state == "support" or not gated:
-        return {"asserted": False, "met": True}
-    if state == "pending":
-        return {"asserted": True, "expected_pass": False, "met": (not result["pass"]) and mode == "red"}
-    return {"asserted": True, "expected_pass": True, "met": bool(result["pass"])}
+    except Exception as error:  # noqa: BLE001 - never a gate result: the entry is invalid, the later keys still get their verdict and `run` exits 5
+        return {"pass": False, "evaluator_error": True,
+                "reason": f"invalid run: {spec['kind']}: invalid run: {type(error).__name__}: {error}"}
 
 
 def non_discriminating_controls(entries):
@@ -1242,28 +1161,18 @@ def non_discriminating_controls(entries):
                   if not c.get("fails_gate", False))
 
 
-def verdict(entries, mode, gates=None, complete=True):
-    """(status, exit code): non-discriminating controls of gated keys first, then the expectations; an unfiltered (`complete`) green
-    run additionally needs every gate id and the temporal row of `gates` active."""
+def verdict(entries):
+    """(status, exit code): an invalid run first, then the non-discriminating controls of gated keys, then the gated keys."""
     if any(e.get("result", {}).get("evaluator_error") for e in entries):
         return "INVALID_RUN", EXIT_INTERNAL
     if non_discriminating_controls(entries):
         return "BLOCKED_NON_DISCRIMINATING_FIXTURE", EXIT_NON_DISCRIMINATING
-    if all(e["expectation"]["met"] for e in entries):
-        if mode == "green" and complete and gates is not None and not all(row["active"] for row in gates.values()):
-            return "RED", EXIT_UNEXPECTED
-        return ("GREEN" if mode == "green" else "EXPECTED_RED_CONFIRMED"), EXIT_OK
-    return ("RED" if mode == "green" else "UNEXPECTED_RESULT"), EXIT_UNEXPECTED
+    return ("GREEN", EXIT_OK) if all(e["expectation"]["met"] for e in entries) else ("RED", EXIT_UNEXPECTED)
 
 
 def judged_gate_ids(entries):
     """The decision-12 ids that at least one selected gated key stands for."""
-    return {e["gate"] for e in entries if e["gate"] in GATE_IDS and e["gated"] and e["state"] != "support"}
-
-
-def has_result(folder):
-    folder = pathlib.Path(folder)
-    return (folder / "engine.log").is_file() or (folder / "script-result.json").is_file()
+    return {e["gate"] for e in entries if e["gate"] in GATE_IDS and e["gated"]}
 
 
 def apple9_comparison(spec, out, name, folder, native_suffix):
@@ -1277,27 +1186,21 @@ def apple9_comparison(spec, out, name, folder, native_suffix):
     return {"equal": equal, "native": str(native)}
 
 
-def evaluate(registry, names, out, mode, binary, suffix="", variant=None, family=None, native_suffix=""):
+def evaluate(registry, names, out, binary, suffix="", variant=None, family=None, native_suffix=""):
     context = {"out": pathlib.Path(out), "binary": binary, "variant": variant}
     entries = []
     for name in names:
-        spec, state = registry.keys[name], key_state(registry, name)
-        folder = key_dir(out, name, suffix)
-        if state == "pending" and not has_result(folder):  # a pending key is never evaluated without its captures
-            result = {"pass": False, "reason": f"pending: ticket {spec['owner']}"}
-        else:
-            result = evaluate_key(registry, context, name, folder)
-        if state == "pending" and result["pass"] is False and "reason" not in result:
-            result["reason"] = f"pending: ticket {spec['owner']}"
+        spec, folder = registry.keys[name], key_dir(out, name, suffix)
+        result = evaluate_key(registry, context, name, folder)
         if family == "apple9" and has_capture(spec):
             result["apple9"] = apple9_comparison(spec, out, name, folder, native_suffix)
             if result["apple9"].get("equal") is False:
                 result["pass"] = False
                 result.setdefault("reason", "the apple9 capture differs from the native capture")
         controls = result.pop("controls", {})
-        met = {"asserted": True, "met": False} if result.get("evaluator_error") else expectation(state, mode, result, spec["gated"])  # an invalid run meets nothing
-        entries.append({"key": name, "gate": spec["gate"], "kind": spec["kind"], "state": state, "owner": spec["owner"],
-                        "gated": spec["gated"], "result": result, "controls": controls, "expectation": met})
+        met = not result.get("evaluator_error") and (not spec["gated"] or bool(result["pass"]))  # an invalid run meets nothing
+        entries.append({"key": name, "gate": spec["gate"], "kind": spec["kind"], "gated": spec["gated"], "result": result,
+                        "controls": controls, "expectation": {"met": met}})
     return entries
 
 
@@ -1326,8 +1229,8 @@ def plan_entries(registry, names, out, binary, args, suffix):
     plan = {}
     for name in names:
         spec = registry.keys[name]
-        entry = {"state": key_state(registry, name), "owner": spec["owner"], "gate": spec["gate"], "kind": spec["kind"], "scene": spec["scene"],
-                 "controls": spec["controls"], "gated": spec["gated"], "needs": spec.get("needs", [])}
+        entry = {"gate": spec["gate"], "kind": spec["kind"], "scene": spec["scene"], "controls": spec["controls"], "gated": spec["gated"],
+                 "needs": spec.get("needs", [])}
         if has_capture(spec):
             entry["capture"] = capture_command(binary, spec, key_dir(out, name, suffix), args.variant, args.signal, args.family, args.extra)
         plan[name] = entry
@@ -1336,15 +1239,14 @@ def plan_entries(registry, names, out, binary, args, suffix):
 
 def markdown(manifest, entries, status, gates):
     lines = [f"# F16 gates: {status}", "", f"commit {manifest['commit']} (dirty {manifest['dirty']}); variant {manifest['variant']}", "",
-             "| key | gate | state | pass | expectation met |", "|---|---|---|---|---|"]
+             "| key | gate | pass | expectation met |", "|---|---|---|---|"]
     for e in entries:
-        lines.append(f"| {e['key']} | {e['gate']} | {e['state']} | {e['result']['pass']} | {e['expectation']['met']} |")
+        lines.append(f"| {e['key']} | {e['gate']} | {e['result']['pass']} | {e['expectation']['met']} |")
     blind = non_discriminating_controls(entries)
     if blind:  # closure attempt 7b: the exact list a patched-build step (46c CTRL-*) can pin, see verdict()
         lines += ["", f"non-discriminating controls: {', '.join(blind)}"]
-    lines += ["", "| gate | active | keys |", "|---|---|---|"]
-    for gate_id, row in gates.items():
-        lines.append(f"| {gate_id} | {row['active']} | {len(row['keys'])} |")
+    lines += ["", "| gate | keys |", "|---|---|"]
+    lines += [f"| {gate_id} | {len(row['keys'])} |" for gate_id, row in gates.items()]
     return "\n".join(lines) + "\n"
 
 
@@ -1359,7 +1261,6 @@ def build_parser():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--run", action="store_true", help="capture every selected key serially, then evaluate")
     mode.add_argument("--evaluate", action="store_true", help="evaluate existing captures (no GPU process)")
-    parser.add_argument("--expect", choices=["red", "green"], default="red")
     parser.add_argument("--variant", choices=["overflow"], default=None)
     parser.add_argument("--family", choices=["apple9"], default=None)
     parser.add_argument("--signal", choices=SIGNALS, default=None)
@@ -1398,11 +1299,10 @@ def run(argv=None):
         plan = {"state": "NOT_EXECUTED", **manifest, "gates": gates, "plan": plan_entries(registry, names, out, binary, args, suffix)}
         (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
         for name, entry in plan["plan"].items():
-            print(f"# {name}: {entry['state']} (ticket {entry['owner']}, gate {entry['gate']})")
+            print(f"# {name}: gate {entry['gate']}")
             if "capture" in entry:
                 print(" ".join(entry["capture"]))
-        pending = sorted(g for g, row in gates.items() if not row["active"])
-        print(f"NOT_EXECUTED: planned {len(names)} keys, {len(pending)} of {len(gates)} gates pending, plan at {out / 'plan.json'}")
+        print(f"NOT_EXECUTED: planned {len(names)} keys, plan at {out / 'plan.json'}")
         return EXIT_OK
     if args.run:
         if not binary.is_file():
@@ -1414,14 +1314,14 @@ def run(argv=None):
     for name in names:  # a capture that was not valid is never evaluated
         spec = registry.keys[name]
         folder = key_dir(out, name, suffix)
-        if args.evaluate and has_capture(spec) and not (folder / "engine.log").is_file() and key_state(registry, name) != "pending":
+        if args.evaluate and has_capture(spec) and not (folder / "engine.log").is_file():
             raise CaptureFailed(f"{name}: no capture in {folder}")
-    entries = evaluate(registry, names, out, args.expect, binary, suffix, args.variant, args.family, native_suffix)
+    entries = evaluate(registry, names, out, binary, suffix, args.variant, args.family, native_suffix)
     complete = not (args.only or args.report_only)
-    status, code = verdict(entries, args.expect, gates, complete)
+    status, code = verdict(entries)
     not_judged = len(GATE_IDS) - len(judged_gate_ids(entries))
     manifest["state"] = status
-    document = {**manifest, "mode": args.expect, "status": status, "complete": complete, "gate_ids_not_judged": not_judged,
+    document = {**manifest, "status": status, "complete": complete, "gate_ids_not_judged": not_judged,
                 "gates": gates, "entries": entries}
     out.mkdir(parents=True, exist_ok=True)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")

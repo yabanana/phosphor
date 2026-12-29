@@ -182,6 +182,15 @@ class WriterGuard(unittest.TestCase):
         self.call.assert_not_called()
         self.assertFalse(Path("build").exists())
 
+    def test_tests_get_an_interpreter_that_outlives_the_environment_of_the_tool(self):
+        lasting, temporary = Path("lasting").resolve(), Path("environment/python3").absolute()
+        lasting.touch()
+        temporary.parent.mkdir()
+        temporary.symlink_to(lasting)
+        with patch("writer_guard.sys.executable", str(temporary)):
+            configure = shlex.split(self.invoke("configure")["steps"][0]["command"])
+        self.assertIn(f"-DPYTHON3_EXECUTABLE={lasting}", configure)
+
     def test_offline_preset_cannot_override_the_guard_or_output_directory(self):
         variables = {"FETCHCONTENT_SOURCE_DIR_GLM": "/offline/glm", "PHOSPHOR_NO_GPU_RUN": "OFF",
                      "PHOSPHOR_METAL_TOOLCHAIN_DIR": "/offline/Metal SDK.xctoolchain",

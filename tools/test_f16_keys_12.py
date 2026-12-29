@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""F16 ticket 12 (runner side, brief 12b): tests of tools/f16_keys/12.py, the module that activates PR-1 (`oit-partial-render`,
-tools/f16_keys/04.py) and adds the captures and the acceptance keys of the partial-render fixture at the 4 M-triangle cap (no GPU
+"""F16 ticket 12 (runner side, brief 12b): tests of PR-1 (`oit-partial-render`, tools/f16_keys/04.py) and of
+tools/f16_keys/12.py, which adds the captures and the acceptance keys of the partial-render fixture at the 4 M-triangle cap (no GPU
 process: the registry, the plan mode and synthetic captures in temporary folders).
 
 Every expected value below is typed from the ticket, from brief 12's report ("Frozen for brief 12b"), from the geometry of the synthetic
@@ -11,8 +11,6 @@ Run offline (also `ctest -R f16_keys_12_python`):
 """
 from __future__ import annotations
 
-import ast
-import builtins
 import contextlib
 import importlib.util
 import io
@@ -34,15 +32,12 @@ import test_f16_reference as reftests  # noqa: E402
 
 KEYS_DIR = REPO / "tools" / "f16_keys"
 BIN = "/b/phosphor"
-UV = "uv run --offline"
 BURST_T = ("--meshlet-cull", "frustum", "--debug-oit-burst")
 
 OWN = ["oit-partial-render@cap", "oit-partial-render/bursts=0", "oit-partial-render/bg=1", "oit-partial-render/no-far=1",
        "oit-partial-render/over=1", "oit-partial-render/over=1@counts-apple9", "oit-partial-render@n0",
        "oit-partial-render/over=1@capped", "oit-partial-render@ovf", "oit-partial-render/over=1@ovf",
        "oit-partial-render/over=1@meshlets"]
-ACTIVE = ["oit-partial-render", "oit-partial-render/over=1@counts-apple9", "oit-partial-render@n0", "oit-partial-render/over=1@capped",
-          "oit-partial-render@ovf", "oit-partial-render/over=1@ovf", "oit-partial-render/over=1@meshlets"]
 SUPPORT = ["oit-partial-render@cap", "oit-partial-render/bursts=0", "oit-partial-render/bg=1", "oit-partial-render/no-far=1",
            "oit-partial-render/over=1"]
 
@@ -100,10 +95,6 @@ def load_module_12(path=None):
     return module
 
 
-def active_gates(registry):
-    return {gate for gate, row in f16_check.gate_table(registry).items() if row["active"]}
-
-
 class Env(unittest.TestCase):
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-keys-12-")).resolve()
@@ -114,15 +105,6 @@ class Env(unittest.TestCase):
     def fresh(self):
         self.counter += 1
         return self.tmp / f"out{self.counter}"
-
-    def keys_folder(self, include_12):
-        self.counter += 1
-        folder = self.tmp / f"keys{self.counter}"
-        folder.mkdir()
-        for path in sorted(KEYS_DIR.glob("*.py")):
-            if path.name != "12.py" or include_12:
-                shutil.copy(path, folder / path.name)
-        return folder
 
     def plan(self, *keys):
         """Plan mode of the runner on the real registry; returns (exit code, stdout lines, plan.json, resolved out folder)."""
@@ -142,18 +124,13 @@ class Env(unittest.TestCase):
 
 
 class Registry(Env):
-    def test_a_the_keys_are_activated_by_module_12(self):
-        for name in ACTIVE:
-            self.assertIn(name, self.registry.activated, name)
-            self.assertEqual(self.registry.keys[name]["owner"], "12", name)
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
+    def test_a_the_keys_and_their_modules(self):
         for name in OWN:
             self.assertEqual(self.registry.keys[name]["module"], "12", name)
-            self.assertEqual(self.registry.keys[name]["owner"], "12", name)
             self.assertEqual(f16_check._numbers(self.registry.keys[name]), [], name)
         self.assertEqual(self.registry.keys["oit-partial-render"]["module"], "04")
         for name in SUPPORT:
-            self.assertEqual(f16_check.key_state(self.registry, name), "support", name)
+            self.assertEqual(self.registry.keys[name]["kind"], "support", name)
         for kind in ("pr-exact", "pr-n0", "pr-capped", "pr-capped-apple9", "pr-ovf-pair", "oit-order-self-check"):
             self.assertIn(kind, self.registry.kinds)
         self.assertEqual(self.registry.keys[SELF_CHECK]["kind"], "oit-order-self-check")
@@ -162,37 +139,16 @@ class Registry(Env):
         for name in ("oit-partial-render@n0", "oit-partial-render/over=1@capped", "oit-partial-render@ovf",
                      "oit-partial-render/over=1@ovf", SELF_CHECK):
             self.assertNotIn("preset_dependent", self.registry.keys[name], name)
-        owned = {n for n, s in self.registry.keys.items() if s["owner"] == "12"}
-        self.assertEqual(owned, set(OWN) | {"oit-partial-render"})
+        self.assertEqual({n for n, s in self.registry.keys.items() if s["module"] == "12"}, set(OWN))
 
-    def test_a_the_gate_table_shows_pr_1_active_with_its_one_key(self):
-        self.assertEqual(f16_check.gate_table(self.registry)["PR-1"], {"keys": ["oit-partial-render"], "active": True})
-
-    def test_b_the_activation_comes_from_this_module(self):
-        without = f16_check.load_registry(self.keys_folder(include_12=False))
-        self.assertNotIn("PR-1", active_gates(without))
-        self.assertEqual(f16_check.key_state(without, "oit-partial-render"), "pending")
-        with self.assertRaises(f16_check.RegistryError):
-            f16_check.select(without, ["oit-partial-render@n0"])
-        with_module = f16_check.load_registry(self.keys_folder(include_12=True))
-        self.assertEqual(active_gates(with_module), active_gates(self.registry))
-
-    def test_c_a_module_named_12b_may_not_activate_keys_owned_by_twelve(self):
-        folder = self.tmp / "keys-owner"
-        folder.mkdir()
-        for name in ("04.py", "05.py", "11.py"):
-            shutil.copy(KEYS_DIR / name, folder / name)
-        (folder / "12b.py").write_text((KEYS_DIR / "12.py").read_text())
-        with self.assertRaises(f16_check.RegistryError) as caught:
-            f16_check.load_registry(folder)
-        self.assertIn("owned by ticket 12", str(caught.exception))
-
+    def test_a_the_gate_table_shows_pr_1_with_its_one_key(self):
+        self.assertEqual(f16_check.gate_table(self.registry)["PR-1"], {"keys": ["oit-partial-render"]})
 
 class PlanMode(Env):
-    def test_d_pr_1_is_active_and_has_no_capture_of_its_own(self):
-        code, lines, document, out = self.plan("oit-partial-render")
+    def test_d_pr_1_has_no_capture_of_its_own(self):
+        code, lines, document, _ = self.plan("oit-partial-render")
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# oit-partial-render: active (ticket 12, gate PR-1)", lines)
+        self.assertIn("# oit-partial-render: gate PR-1", lines)
         self.assertNotIn("capture", document["plan"]["oit-partial-render"])
 
     def test_d_the_support_captures_are_planned_as_typed(self):
@@ -202,14 +158,14 @@ class PlanMode(Env):
         for key, (scene, before, export) in expected.items():
             code, lines, document, out = self.plan(key)
             self.assertEqual(code, 0, self.stderr)
-            self.assertIn(f"# {key}: support (ticket 12, gate None)", lines)
+            self.assertIn(f"# {key}: gate None", lines)
             folder = out / sanitize(key)
             self.assertEqual(document["plan"][key]["capture"], literal(scene, folder, before_capture=before, export=export), key)
 
     def test_d_the_forced_apple9_counts_run_without_the_burst_pipeline(self):
         code, lines, document, out = self.plan(APPLE9)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn(f"# {APPLE9}: active (ticket 12, gate None)", lines)
+        self.assertIn(f"# {APPLE9}: gate None", lines)
         folder = out / sanitize(APPLE9)
         expected = literal("oit-partial-render/over=1", folder, before_capture=("--meshlet-cull", "frustum", "--force-family", "apple9"),
                            export=False)
@@ -220,7 +176,7 @@ class PlanMode(Env):
     def test_d_n0_plans_its_four_needs(self):
         code, lines, document, out = self.plan("oit-partial-render@n0")
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# oit-partial-render@n0: active (ticket 12, gate None)", lines)
+        self.assertIn("# oit-partial-render@n0: gate None", lines)
         self.assertNotIn("capture", document["plan"]["oit-partial-render@n0"])
         for key in (CAP, N0, BG_KEY, NOFAR_KEY):
             self.assertIn("capture", document["plan"][key], key)
@@ -229,12 +185,12 @@ class PlanMode(Env):
         for key in ("oit-partial-render/over=1@capped", "oit-partial-render@ovf", "oit-partial-render/over=1@ovf", SELF_CHECK):
             code, lines, document, out = self.plan(key)
             self.assertEqual(code, 0, self.stderr)
-            self.assertIn(f"# {key}: active (ticket 12, gate None)", lines)
+            self.assertIn(f"# {key}: gate None", lines)
             self.assertNotIn("capture", document["plan"][key], key)
 
 
 class ModuleText(unittest.TestCase):
-    def test_e_eleven_key_lines_and_stdlib_imports(self):
+    def test_e_eleven_key_lines(self):
         text = (KEYS_DIR / "12.py").read_text()
         block = text.split("# f16-keys begin\n", 1)[1].split("# f16-keys end", 1)[0]
         lines = [line for line in block.splitlines() if line.strip().startswith('"')]
@@ -246,13 +202,6 @@ class ModuleText(unittest.TestCase):
         matches = pattern.findall(block)
         self.assertEqual(len(matches), 11)
         self.assertEqual(sum(1 for m in matches if m[3]), 6)
-        imported = set()
-        for node in ast.parse(text).body:
-            if isinstance(node, ast.Import):
-                imported |= {alias.name for alias in node.names}
-            elif isinstance(node, ast.ImportFrom):
-                imported.add(node.module)
-        self.assertEqual(imported, {"json", "pathlib", "re", "sys"})
 
     def test_e_the_self_check_spec(self):
         spec = f16_check.load_registry().keys[SELF_CHECK]["self_check"]
@@ -366,7 +315,7 @@ class Evaluators(Env):
     @staticmethod
     def blocked(result, control):
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        return f16_check.verdict([entry], "green") == ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3) and not result["controls"][control]["fails_gate"]
+        return f16_check.verdict([entry]) == ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3) and not result["controls"][control]["fails_gate"]
 
     # --- (f) pr-exact ---------------------------------------------------------------------------------------------------------------
     def exact(self, out):
@@ -657,20 +606,6 @@ class Evaluators(Env):
         self.edit_report(out, CAP, lambda r: r["meshlets"].update(overflow_frames=8), suffix="@overflow")
         result = self.pair(out, "oit-partial-render@ovf")
         self.assertTrue(result["pass"], result)
-
-    # --- (k) numpy refusal ----------------------------------------------------------------------------------------------------------
-    def test_k_the_reference_names_the_uv_command_without_numpy(self):
-        out = self.fixture()
-        real_import = builtins.__import__
-
-        def refuse(name, *args, **kwargs):
-            if name == "numpy" or name.startswith("numpy."):
-                raise ImportError("no numpy")
-            return real_import(name, *args, **kwargs)
-
-        with mock.patch("builtins.__import__", side_effect=refuse):
-            with self.assertRaisesRegex(RuntimeError, UV):
-                self.mod.build_reference(f16_check.key_dir(out, N0), f16_check.key_dir(out, BG_KEY), self.tmp / "ref")
 
 
 def NOFAR_ULP():

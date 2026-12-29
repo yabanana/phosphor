@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """F16 ticket 19 (runner side, brief 19c): tests of the keys module tools/f16_keys/19c.py, the lit OVF-1 reruns of ticket 19 (R5) on the
-rigs of 15b, 16 and 17 with 19's `ovf-lit` kind: the registry and the retirement of `pending:OVF-1:19c`, the flag sets against their
+rigs of 15b, 16 and 17 with 19's `ovf-lit` kind: the registry, the flag sets against their
 source modules, the capture lines (computed in process with f16_check.capture_command: no runner process, decision D1), the battery's
 row-18 selectors (tools/f16_battery.py) and the kind on synthetic captures written under the three keys' folder names.
 
@@ -99,17 +99,6 @@ class Env(unittest.TestCase):
             (folder / "engine.log").write_text(log)
         return folder
 
-    def keys_folder(self, with_19c):
-        """A copy of tools/f16_keys with or without 19c.py (the activation control)."""
-        self.counter += 1
-        folder = self.tmp / f"keys{self.counter}"
-        folder.mkdir()
-        for path in sorted(KEYS_DIR.glob("*.py")):
-            if path.name != "19c.py" or with_19c:
-                shutil.copy(path, folder / path.name)
-        return folder
-
-
 class Registry(Env):
     def test_a_registry(self):
         keys = self.registry.keys
@@ -118,7 +107,6 @@ class Registry(Env):
         for name in listed:
             spec = keys[name]
             self.assertEqual(f16_check._numbers(spec), [], name)
-            self.assertEqual(spec["owner"], "19c", name)
             self.assertEqual(spec["scene"], SCENES[name], name)
             self.assertNotIn("preset_dependent", spec, name)  # lit captures keep the default (as 19b's lit keys)
         for name in OVF_KEYS:
@@ -127,26 +115,21 @@ class Registry(Env):
                              ("OVF-1", "ovf-lit", "ovf1", ["overflow-opaque"], True, False), name)
             self.assertEqual(spec["needs"], NEEDS[name], name)
             self.assertNotIn("extra", spec, name)
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
         for name in SUPPORT:
             spec = keys[name]
             self.assertEqual((spec["gate"], spec["kind"], spec["threshold"], spec["controls"], spec["gated"]),
                              (None, "support", None, [], False), name)
             self.assertNotIn("needs", spec, name)
-            self.assertEqual(f16_check.key_state(self.registry, name), "support", name)
-        self.assertEqual(keys["pending:OVF-1:19c"]["module"], "19")
-        self.assertEqual(f16_check.key_state(self.registry, "pending:OVF-1:19c"), "retired")
         table = f16_check.gate_table(self.registry)["OVF-1"]
         self.assertEqual(sorted(table["keys"]), sorted(OVF1_KEYS))
-        self.assertTrue(table["active"])
         for name, (owner, scene) in OWNERS.items():
             spec = keys[name]
-            self.assertEqual((spec["module"], spec["owner"], spec["kind"], spec["scene"]), (owner, owner, "support", scene), name)
-        # 19's evaluator serves the three keys (tools/f16_check.py:190 names a module f16_keys_<stem>); this module registers no kind.
+            self.assertEqual((spec["module"], spec["kind"], spec["scene"]), (owner, "support", scene), name)
+        # 19's evaluator serves the three keys (`load_registry` of tools/f16_check.py names a module f16_keys_<stem>);
+        # this module registers no kind.
         self.assertEqual(self.registry.kinds["ovf-lit"].__module__, "f16_keys_19")
         module = load_keys_module("19c")
         self.assertFalse(hasattr(module, "KINDS"))
-        self.assertEqual(module.ACTIVATES, ["pending:OVF-1:19c", *OVF_KEYS])
 
     def test_a_flag_sets_follow_the_rigs(self):
         keys = self.registry.keys
@@ -186,17 +169,6 @@ class Registry(Env):
         imports = [node for node in ast.parse(text).body if isinstance(node, (ast.Import, ast.ImportFrom))]
         self.assertEqual(imports, [])  # the module imports nothing
 
-    def test_a_without_the_module_the_placeholder_stays_pending(self):
-        without = f16_check.load_registry(self.keys_folder(with_19c=False))
-        self.assertEqual(f16_check.key_state(without, "pending:OVF-1:19c"), "pending")
-        self.assertFalse(f16_check.gate_table(without)["OVF-1"]["active"])
-        for name in KEYS_OF_19C:
-            self.assertNotIn(name, without.keys)
-        with_module = f16_check.load_registry(self.keys_folder(with_19c=True))
-        self.assertEqual(f16_check.key_state(with_module, "pending:OVF-1:19c"), "retired")
-        self.assertTrue(f16_check.gate_table(with_module)["OVF-1"]["active"])
-
-
 class CaptureLines(Env):
     def command(self, name, variant=None):
         return f16_check.capture_command(BIN, self.registry.keys[name], "/o/k", variant)
@@ -227,7 +199,7 @@ class CaptureLines(Env):
                             ("--debug-transparency-corrupt", "overflow-opaque")):
             self.assertEqual(self.option(command, name), value, name)
         self.assertNotIn("--debug-lighting", command)
-        # The forced-overflow check compares meshlets.overflow_frames with the command's --frames (tools/f16_check.py:471-477, :480).
+        # The forced-overflow check compares meshlets.overflow_frames with the command's --frames (`capture_problems` of tools/f16_check.py).
         self.assertEqual(f16_check.command_frames(command), 256)
         self.assertEqual(command[-4:], OVERFLOW_ARGS)
 

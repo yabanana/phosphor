@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""F16 ticket 11 (runner side, brief 11b): tests of tools/f16_keys/11.py, the module that activates OIT-5's generated-order key
-(`oit-quads`, tools/f16_keys/04.py) and adds the control and the acceptance keys of the back-to-front order of the transparent list
+"""F16 ticket 11 (runner side, brief 11b): tests of OIT-5's generated-order key (`oit-quads`, tools/f16_keys/04.py) and of
+tools/f16_keys/11.py, which adds the control and the acceptance keys of the back-to-front order of the transparent list
 (no GPU process: the registry, the plan mode and synthetic captures / logs in temporary folders).
 
 Every expected value below is typed from the ticket, from the lines of tools/f16_keys/04.py, from the geometry of the synthetic scenes
@@ -11,7 +11,6 @@ Run offline (also `ctest -R f16_keys_11_python`):
 """
 from __future__ import annotations
 
-import ast
 import contextlib
 import importlib.util
 import io
@@ -22,7 +21,6 @@ import shutil
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
@@ -33,7 +31,6 @@ import test_f16_reference as reftests  # noqa: E402
 
 KEYS_DIR = REPO / "tools" / "f16_keys"
 BIN = "/b/phosphor"
-UV = "uv run --offline"
 
 EIGHT = ["oit-quads@unsorted", "oit-quads@same-sequence", "oit-quads/n=2048@limit", "oit-quads/n=3000@limit", "oit-quads@meshlets",
          "oit-planes-4@meshlets", "oit-quads@meshlets-apple9", "oit-quads@meshlets-temporal"]
@@ -83,10 +80,6 @@ def load_module_11(path=None):
     return module
 
 
-def active_gates(registry):
-    return {gate for gate, row in f16_check.gate_table(registry).items() if row["active"]}
-
-
 class Env(unittest.TestCase):
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-keys-11-")).resolve()
@@ -97,15 +90,6 @@ class Env(unittest.TestCase):
     def fresh(self):
         self.counter += 1
         return self.tmp / f"out{self.counter}"
-
-    def keys_folder(self, include_11):
-        self.counter += 1
-        folder = self.tmp / f"keys{self.counter}"
-        folder.mkdir()
-        for path in sorted(KEYS_DIR.glob("*.py")):
-            if path.name != "11.py" or include_11:
-                shutil.copy(path, folder / path.name)
-        return folder
 
     def plan(self, *keys):
         """Plan mode of the runner on the real registry; returns (exit code, stdout lines, plan.json, resolved out folder)."""
@@ -125,12 +109,9 @@ class Env(unittest.TestCase):
 
 
 class Registry(Env):
-    def test_a_the_nine_keys_are_activated_by_module_11(self):
+    def test_a_the_nine_keys_and_their_modules(self):
         for name in NINE:
-            self.assertIn(name, self.registry.activated, name)
-            self.assertEqual(self.registry.keys[name]["owner"], "11", name)
             self.assertEqual(self.registry.keys[name]["module"], "04" if name == "oit-quads" else "11", name)
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
         self.assertIn("11", self.registry.modules)
         for kind in ("oit-unsorted-arm", "oit-same-sequence", "oit-sort-limit", "oit-order-self-check"):
             self.assertIn(kind, self.registry.kinds)
@@ -142,8 +123,8 @@ class Registry(Env):
             self.assertNotIn("preset_dependent", self.registry.keys[name], name)
         for name in MESHLET_KEYS:
             self.assertEqual(self.registry.keys[name]["kind"], "oit-order-self-check", name)
-        owned = {n for n, s in self.registry.keys.items() if s["owner"] == "11"}
-        self.assertEqual(owned, set(NINE) | {LISTS_KEY, *LIST_KEYS, *LIST_CONTROL_KEYS})
+        owned = {n for n, s in self.registry.keys.items() if s["module"] == "11"}
+        self.assertEqual(owned, set(EIGHT) | {LISTS_KEY, *LIST_KEYS, *LIST_CONTROL_KEYS})
 
     def test_a_the_lists_key_and_its_support_captures(self):
         spec = self.registry.keys[LISTS_KEY]
@@ -151,70 +132,45 @@ class Registry(Env):
                          (None, "oit-lists-differ", ["sorted-keys"], None, True, False))
         self.assertEqual(spec["needs"], LIST_KEYS + LIST_CONTROL_KEYS)
         self.assertIn("oit-lists-differ", self.registry.kinds)
-        self.assertEqual(f16_check.key_state(self.registry, LISTS_KEY), "active")
         orders = dict(LIST_ORDERS)
         for key in LIST_KEYS + LIST_CONTROL_KEYS:
             entry = self.registry.keys[key]
-            self.assertEqual((entry["kind"], entry["owner"], entry["gated"], entry["controls"]), ("support", "11", False, []), key)
+            self.assertEqual((entry["kind"], entry["gated"], entry["controls"]), ("support", False, []), key)
             self.assertEqual(entry["scene"], "oit-planes-4" if key.startswith("oit-planes-4") else "oit-quads", key)
             self.assertEqual(entry.get("order"), orders[key.split("@list-", 1)[1]], key)
             self.assertEqual(entry["extra"], ["--debug-meshlets", "1"], key)
             self.assertEqual(entry["omit"], ["--export-reference", "--export-reference-frame"], key)
             self.assertEqual(f16_check._numbers(entry), [], key)
-            self.assertEqual(f16_check.key_state(self.registry, key), "support", key)
         # The seven orders are those of OIT-2's key (tools/f16_keys/04.py:45 and its seven order captures).
         orders_04 = [self.registry.keys[n].get("order") for n in self.registry.keys["oit-planes-4@orders"]["needs"][:7]]
         self.assertEqual(orders_04, [order for _, order in LIST_ORDERS])
 
-    def test_b_the_gate_table_shows_oit_5_active_with_three_keys(self):
+    def test_b_the_gate_table_shows_the_keys_of_oit_5(self):
         table = f16_check.gate_table(self.registry)
-        self.assertTrue(table["OIT-5"]["active"])
         self.assertEqual(set(table["OIT-5"]["keys"]), {"oit-quads/order=sorted", "oit-quads", "oit-quads@unsorted", "cull-mixed-overflow"})  # F16 ticket 19 (brief 19b)
 
-    def test_c_the_activation_comes_from_this_module(self):
-        without = f16_check.load_registry(self.keys_folder(include_11=False))
-        self.assertNotIn("OIT-5", active_gates(without))
-        self.assertEqual(f16_check.key_state(without, "oit-quads"), "pending")
-        self.assertFalse(without.activated & set(NINE))
-        with self.assertRaises(f16_check.RegistryError):
-            f16_check.select(without, ["oit-quads@unsorted"])
-        with_module = f16_check.load_registry(self.keys_folder(include_11=True))
-        self.assertEqual(active_gates(with_module), active_gates(self.registry))
-
-    def test_d_a_module_named_11b_may_not_activate_keys_owned_by_eleven(self):
-        folder = self.tmp / "keys-owner"
-        folder.mkdir()
-        for name in ("04.py", "05.py", "10.py"):
-            shutil.copy(KEYS_DIR / name, folder / name)
-        (folder / "11b.py").write_text((KEYS_DIR / "11.py").read_text())
-        with self.assertRaises(f16_check.RegistryError) as caught:
-            f16_check.load_registry(folder)
-        self.assertIn("owned by ticket 11", str(caught.exception))
-
-
 class PlanMode(Env):
-    def test_e_oit_quads_is_active_and_planned_as_typed(self):
+    def test_e_oit_quads_is_planned_as_typed(self):
         code, lines, document, out = self.plan("oit-quads")
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# oit-quads: active (ticket 11, gate OIT-5)", lines)
+        self.assertIn("# oit-quads: gate OIT-5", lines)
         self.assertEqual(document["plan"]["oit-quads"]["capture"], literal("oit-quads", out / "oit-quads"))
 
     def test_e_the_unsorted_arm_adds_the_switch_and_plans_its_needs(self):
         code, lines, document, out = self.plan("oit-quads@unsorted")
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# oit-quads@unsorted: active (ticket 11, gate OIT-5)", lines)
+        self.assertIn("# oit-quads@unsorted: gate OIT-5", lines)
         folder = out / "oit-quads@unsorted"
         self.assertEqual(document["plan"]["oit-quads@unsorted"]["capture"],
                          literal("oit-quads", folder, before_capture=("--debug-transparency-corrupt", "unsorted")))
         plan = document["plan"]
         self.assertEqual(plan["oit-quads"]["capture"], literal("oit-quads", out / "oit-quads"))
-        self.assertEqual(plan["oit-backdrop"]["state"], "support")
         self.assertIn("capture", plan["oit-backdrop"])
 
     def test_e_the_limit_keys_run_the_meshlet_check_without_the_snapshot(self):
         code, lines, document, out = self.plan("oit-quads/n=3000@limit")
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# oit-quads/n=3000@limit: active (ticket 11, gate None)", lines)
+        self.assertIn("# oit-quads/n=3000@limit: gate None", lines)
         plan = document["plan"]
         for key, scene in (("oit-quads/n=3000@limit", "oit-quads/n=3000"), ("oit-quads/n=2048@limit", "oit-quads/n=2048")):
             folder = out / sanitize(key)
@@ -226,7 +182,7 @@ class PlanMode(Env):
     def test_e_the_list_captures_run_the_meshlet_check_with_their_order_without_the_snapshot(self):
         code, lines, document, out = self.plan(LISTS_KEY)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn(f"# {LISTS_KEY}: active (ticket 11, gate None)", lines)
+        self.assertIn(f"# {LISTS_KEY}: gate None", lines)
         plan = document["plan"]
         self.assertNotIn("capture", plan[LISTS_KEY])
         orders = dict(LIST_ORDERS)
@@ -240,25 +196,18 @@ class PlanMode(Env):
         for key in ["oit-quads@same-sequence", *MESHLET_KEYS]:
             code, lines, document, out = self.plan(key)
             self.assertEqual(code, 0, self.stderr)
-            self.assertIn(f"# {key}: active (ticket 11, gate None)", lines)
+            self.assertIn(f"# {key}: gate None", lines)
             self.assertNotIn("capture", document["plan"][key], key)
 
 
 class ModuleText(unittest.TestCase):
-    def test_f_eight_key_lines_and_stdlib_imports(self):
+    def test_f_eight_key_lines(self):
         text = (KEYS_DIR / "11.py").read_text()
         block = text.split("# f16-keys begin\n", 1)[1].split("# f16-keys end", 1)[0]
         lines = [line for line in block.splitlines() if line.strip().startswith('"')]
         self.assertEqual(len(lines), 8 + 1 + len(LIST_KEYS) + len(LIST_CONTROL_KEYS))  # F16 closure: the lists key and its captures
         for line in lines:
             self.assertLess(line.index('"kind"'), line.index('"scene"'), line)
-        imported = set()
-        for node in ast.parse(text).body:
-            if isinstance(node, ast.Import):
-                imported |= {alias.name for alias in node.names}
-            elif isinstance(node, ast.ImportFrom):
-                imported.add(node.module)
-        self.assertEqual(imported, {"importlib.util", "json", "pathlib", "re", "sys"})
 
 
 class SelfCheck(Env):
@@ -338,7 +287,7 @@ class SelfCheck(Env):
         self.assertFalse(result["controls"]["id"]["fails_gate"])
         self.assertFalse(result["controls"]["id"]["transparent_mismatch"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "green"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     def test_f_the_recorded_exits_are_honoured(self):
         failed = self.evaluate(self.folder(self.gate_log(), self.CONTROL_BAD, {"exit": 1, "controls": {"id": 1}}))
@@ -414,7 +363,7 @@ class Evaluators(Env):
         self.assertTrue(result["pass"], result)
         self.assertFalse(result["controls"]["unsorted"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "green"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     # --- (h) the same sequence ----------------------------------------------------------------------------------------------------
     def sequence(self, sorted_edit=None, unsorted_scale=np.float32(2.0), front=True):
@@ -538,20 +487,6 @@ class Evaluators(Env):
         folder.mkdir(parents=True)
         (folder / "engine.log").write_text(self.dump((0, 1), truncated=True) + "\nMESHLETS checks 8 | failures 0 | PASS\n")
         self.assertEqual(mod._list_of(folder, "k"), (("hash", "0000abcd"), None))
-
-    # --- (j) numpy ----------------------------------------------------------------------------------------------------------------
-    def test_j_the_arm_names_the_uv_command_without_numpy(self):
-        real_import = __import__
-
-        def refuse(name, *args, **kwargs):
-            if name == "numpy" or name.startswith("numpy."):
-                raise ImportError("no numpy")
-            return real_import(name, *args, **kwargs)
-
-        spec = self.registry.keys["oit-quads@unsorted"]
-        with mock.patch("builtins.__import__", side_effect=refuse):
-            with self.assertRaisesRegex(RuntimeError, UV):
-                self.mod.evaluate_unsorted_arm(None, "oit-quads@unsorted", spec, self.tmp / "none")
 
 
 if __name__ == "__main__":

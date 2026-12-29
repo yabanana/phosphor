@@ -12,7 +12,6 @@ Run offline (also `ctest -R f16_keys_14b_python`):
 """
 from __future__ import annotations
 
-import ast
 import contextlib
 import hashlib
 import importlib.util
@@ -190,17 +189,10 @@ class Assets(unittest.TestCase):
 
 
 class Registry(Env):
-    def test_c_the_keys_are_active_and_the_placeholder_stays(self):
+    def test_c_the_keys_and_their_kinds(self):
+        self.assertEqual(self.registry.keys["lit-features-opaque"]["kind"], "support")
         for name in ELEVEN:
-            self.assertIn(name, self.registry.activated, name)
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
-            self.assertEqual(self.registry.keys[name]["owner"], "14b", name)
             self.assertEqual(self.registry.keys[name]["module"], "14b", name)
-        self.assertEqual(f16_check.key_state(self.registry, "lit-features-opaque"), "support")
-        placeholder = self.registry.keys["vc-unlit-blend/bg=1"]
-        self.assertEqual(placeholder["module"], "04")
-        self.assertEqual(placeholder["owner"], "14b")
-        self.assertNotIn("vc-unlit-blend/bg=1", self.registry.activated)
         for kind in ("gltf-scene", "vc-lit-pair", "vc-unlit", "tt-twin", "tt-xf", "lit-stats"):
             self.assertIn(kind, self.registry.kinds)
         for name, spec in self.registry.keys.items():
@@ -209,7 +201,7 @@ class Registry(Env):
 
     def test_c_lit_1_lists_the_blended_plane_beside_the_grid(self):
         table = f16_check.gate_table(self.registry)
-        self.assertEqual(table["LIT-1"], {"keys": ["lit-grid", "vc-lit-blend", "cull-lit"], "active": True})
+        self.assertEqual(table["LIT-1"], {"keys": ["lit-grid", "vc-lit-blend", "cull-lit"]})
 
     def test_c_the_capture_line_is_the_runner_output_with_the_asset_and_the_rig(self):
         command = f16_check.capture_command("/b/phosphor", self.registry.keys["vc-lit-blend-alpha1@sun"], "/o/k")
@@ -226,27 +218,20 @@ class Registry(Env):
     def test_c_plan_mode_names_the_gate(self):
         code, lines, document, _ = self.plan("vc-lit-blend")
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# vc-lit-blend: active (ticket 14b, gate LIT-1)", lines)
+        self.assertIn("# vc-lit-blend: gate LIT-1", lines)
         for name in ("vc-lit-blend-opaque", "vc-lit-blend-alpha1", "vc-lit-blend-alpha1@sun", "vc-lit-blend-nocolor"):
             self.assertIn(name, document["plan"])
         self.assertNotIn("capture", document["plan"]["vc-lit-blend"])
 
 
 class ModuleText(unittest.TestCase):
-    def test_d_twenty_one_key_lines_and_stdlib_imports(self):
+    def test_d_twenty_one_key_lines(self):
         text = (KEYS_DIR / "14b.py").read_text()
         block = text.split("# f16-keys begin\n", 1)[1].split("# f16-keys end", 1)[0]
         lines = [line for line in block.splitlines() if line.strip().startswith('"')]
         self.assertEqual(len(lines), 21)
         for line in lines:
             self.assertLess(line.index('"kind"'), line.index('"scene"'), line)
-        imported = []
-        for node in ast.parse(text).body:
-            if isinstance(node, ast.Import):
-                imported += [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                imported.append(node.module)
-        self.assertEqual(sorted(imported), ["hashlib", "json", "pathlib", "re", "sys"])
 
 
 class Masks(unittest.TestCase):
@@ -337,7 +322,7 @@ class Evaluators(Env):
         self.assertTrue(result["pass"])
         self.assertFalse(result["controls"]["nocolor"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "green"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     def test_f_a_candidate_over_the_gate_fails_and_a_missing_capture_names_the_key(self):
         result, _ = self.pair(candidate_scale=1.05)
@@ -349,7 +334,7 @@ class Evaluators(Env):
     def test_f_a_stale_asset_is_an_invalid_run(self):
         stale = self.base / "build" / "f16-assets" / "14b" / "vc-lit-blend-opaque" / "plane.gltf"
         stale.write_text("{}")
-        with self.assertRaises(RuntimeError) as caught:
+        with self.assertRaises(ValueError) as caught:
             self.pair()
         self.assertIn("stale asset", str(caught.exception))
 
@@ -419,7 +404,7 @@ class Evaluators(Env):
         self.assertTrue(result["pass"])
         self.assertFalse(result["controls"]["plain"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "green"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     def test_f_a_twin_off_by_more_than_the_bound_fails(self):
         result, _ = self.twin(twin_delta=0.01)
@@ -466,7 +451,7 @@ class Evaluators(Env):
         self.assertTrue(result["pass"])
         self.assertFalse(result["controls"]["tt-gradient"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "green"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     def test_f_xf_a_control_that_differs_on_a_few_pixels_only_does_not_discriminate(self):
         result, _ = self.xf(broken_cells=0.05)

@@ -3,7 +3,7 @@
 
   python3 -I tools/f16_guide_capture_check.py BINARY OUTDIR RIG [--control pre-pack]
 
-The runner (tools/f16_check.py, kind `script`) starts it through tools/f16_guide_capture_check.sh while it holds the GPU lock, so this
+The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock, so this
 file takes no lock.  It runs the renderer once per (arm, signal) of the rig on the F15 lobe-guide fixture of the ticket (specular-grid-sun,
 640x360, 64 frames), each run with `--capture-linear-signal S` at frame 63 and `--debug-lobe-guide 64 --debug-lobe-guide-dump OUT/<run>.bin`
 (the single lobe-guide check falls on frame 63).  The dump now has a sibling `OUT/<run>.bin.surfaces`: the frame's DI surfaces (W*H records

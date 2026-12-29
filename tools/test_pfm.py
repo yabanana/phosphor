@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import array
-import importlib.util
 import pathlib
 import sys
 import tempfile
@@ -9,6 +8,7 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import f15_costs  # noqa: E402
 import f15_unlit_lights_check  # noqa: E402
+import f16_evaluation  # noqa: E402
 import pfm  # noqa: E402
 import temporal_light_metrics  # noqa: E402
 
@@ -48,22 +48,17 @@ class Tools(unittest.TestCase):
             with self.assertRaises(ValueError):
                 temporal_light_metrics.read_pfm(path)
 
-    def test_the_byte_comparisons_and_the_pixel_count_refuse_what_the_reader_refuses(self):
-        compares = []
-        for name, function in (("13b", "compare"), ("19", "byte_compare")):
-            spec = importlib.util.spec_from_file_location("keys_" + name, pathlib.Path(__file__).with_name("f16_keys") / (name + ".py"))
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            compares.append(getattr(module, function))
+    def test_the_byte_comparison_and_the_pixel_count_refuse_what_the_reader_refuses(self):
         with tempfile.TemporaryDirectory() as folder:
             good, bad = pathlib.Path(folder) / "good.pfm", pathlib.Path(folder) / "bad.pfm"
             good.write_bytes(CANONICAL)
             for data in (CANONICAL.replace(b"-1.0", b"-2.0"), CANONICAL[:-4]):
                 bad.write_bytes(data)
-                for call in [lambda: compare(bad, bad) for compare in compares] + [lambda: f15_costs.pfm_luminance_count(bad)]:
-                    with self.assertRaisesRegex(ValueError, "bad.pfm"):
-                        call()
-            self.assertEqual([compare(good, good)["differing_pixels"] for compare in compares], [0, 0])
+                with self.assertRaisesRegex(ValueError, "bad.pfm"):
+                    f16_evaluation.byte_compare(bad, bad)
+                with self.assertRaisesRegex(ValueError, "bad.pfm"):
+                    f15_costs.pfm_luminance_count(bad)
+            self.assertEqual(f16_evaluation.byte_compare(good, good)["differing_pixels"], 0)
 
     def test_the_unlit_lights_patch_reads_the_top_row_first(self):
         with tempfile.TemporaryDirectory() as folder:

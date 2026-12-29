@@ -17,23 +17,21 @@ map of tools/f16_raster_compare.py, the per-pane Rec. 709 luminance mean and p99
 counts of the fogged one, its routing count, the report's lighting flags, the snapshots' environment and lights, and two 8-bit sRGB
 images.
 
-Module-level imports are json, pathlib and sys only (load_registry executes every module in every f16_check run, some under plain
-`python3 -I` without numpy, and registry tests copy the module into a temporary folder): f16_clip_check, numpy, tools/f16_reference.py and
-tools/f16_raster_compare.py are imported inside functions.  No number appears in KEYS.
+Module level is stdlib only: a plan runs without numpy.  No number appears in KEYS.
 """
 
 import json
 import pathlib
-import sys
+
+from f16_evaluation import clip_validity, failed_checks, finish, import_tools, read_report_file, sibling, snapshot_environment
 
 # f16-keys begin
 KEYS = {
-    "clip-glass-orbit": {"gate": "temporal", "kind": "glass-clip", "owner": "26b", "threshold": None, "controls": ["stale-clip", "lag"], "scene": None, "gated": True},
-    "ras-thin-smooth@fog": {"gate": None, "kind": "ras-thin-fog-report", "owner": "26b", "threshold": None, "controls": [], "scene": "ras-thin-smooth", "gated": False, "needs": ["ras-thin-smooth@model"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster", "--atmosphere", "on", "--atmo-freeze-clock", "--start-hour", "12", "--fog", "on", "--clouds", "off", "--fog-homogeneous", "--debug-lighting", "1"], "folder_extra": ["--volume-oracle", "oracle"]},
+    "clip-glass-orbit": {"gate": "temporal", "kind": "glass-clip", "threshold": None, "controls": ["stale-clip", "lag"], "scene": None, "gated": True},
+    "ras-thin-smooth@fog": {"gate": None, "kind": "ras-thin-fog-report", "threshold": None, "controls": [], "scene": "ras-thin-smooth", "gated": False, "needs": ["ras-thin-smooth@model"], "extra": ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster", "--atmosphere", "on", "--atmo-freeze-clock", "--start-hour", "12", "--fog", "on", "--clouds", "off", "--fog-homogeneous", "--debug-lighting", "1"], "folder_extra": ["--volume-oracle", "oracle"]},
 }
 # f16-keys end
 
-ACTIVATES = ["clip-glass-orbit", "pending:temporal:26b", "ras-thin-smooth@fog"]
 CLIP_OUT = {"glass": "clip-glass-orbit", "glass-fog": "clip-glass-fog"}   # the clip tool's --out inside the f16_check out
 # Copied from tools/f16_keys/25b.py (registry modules are loaded by path, never imported): the R11 arguments and the @fog suffix (the
 # fogged key's `extra`; its volume-oracle directory is a per-capture `folder_extra`, never a token here).
@@ -47,27 +45,10 @@ FOG_ROUTED = 4     # the four panes of ras-thin-smooth (tools/f16_raster_compare
 FOG_LIGHTING_FIELDS = ("atmosphere", "fog", "clouds", "fog_homogeneous", "sun_index", "volume_oracle")
 
 
-def _f16_clip_check():
-    tools = str(pathlib.Path(__file__).resolve().parents[1])
-    if tools not in sys.path:
-        sys.path.insert(0, tools)
-    import f16_clip_check
-    return f16_clip_check
-
-
-def _read_report(case_dir):
-    """The parsed report.json of a case folder, or None when missing or not JSON."""
-    try:
-        data = json.loads((pathlib.Path(case_dir) / "report.json").read_text())
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
-
-
 def case_problems(case_dir, frames=None):
     """Validity problems of one case folder (empty = valid): log, fallback draws, report, the Transparency pass, the raster glass, the
     frame count."""
-    f16_clip_check = _f16_clip_check()
+    import f16_clip_check
     case_dir = pathlib.Path(case_dir)
     problems = []
     log = case_dir / "log.txt"
@@ -77,7 +58,7 @@ def case_problems(case_dir, frames=None):
         draws = f16_clip_check.fallback_draws(log.read_text(errors="replace"))   # src/pipeline/pipeline_registry.cpp:24-30
         if draws is None or draws > 0:
             problems.append(f"fallback draws {draws} (the capture must have none)")
-    report = _read_report(case_dir)
+    report = read_report_file(case_dir / "report.json")
     if report is None:
         problems.append("no readable report.json")
     else:
@@ -100,40 +81,15 @@ def case_problems(case_dir, frames=None):
     return problems
 
 
-def _validity(group, group_dir, lag):
-    """Raise CaptureFailed naming every `case: problem`."""
-    f16_clip_check = _f16_clip_check()
-    problems = []
-    state = f16_clip_check.control_state(group_dir)
-    a, b, names = state.get("A"), state.get("B"), state.get("seeds")
-    expected = {f"{group.name}-control-{k}" for k in range(group.control_seeds)}
-    seeds_ok = (type(a) is int and type(b) is int and a == b == group.control_seeds // 2 and isinstance(names, list)
-                and len(set(map(str, names))) == len(names) and set(names) == expected)
-    if not seeds_ok:
-        problems.append(f"seeds: control-state is not the complete seed set (A {a!r}, B {b!r}, seeds {names!r}; "
-                        f"expected {group.control_seeds // 2} per half, names {group.name}-control-0 ... {group.control_seeds - 1})")
-        names = []
-    for name in names:
-        problems.extend(f"{name}: {p}" for p in case_problems(group_dir / name))
-    for name in (group.candidates[0], lag):
-        problems.extend(f"{name}: {p}" for p in case_problems(group_dir / name, frames=group.frames))
-    if problems:
-        raise f16_clip_check.CaptureFailed("; ".join(problems))
-
-
-def _failed_checks(result):
-    return sorted(f"{roi}.{check}" for roi, row in result["rois"].items() for check, ok in row["checks"].items() if not ok)
-
-
 def judge_glass(folder, group=None):
     """The result dict for the clip runner's out `folder`; NEVER raises (an invalid run is `pass` false with `invalid` true)."""
     try:
-        f16_clip_check = _f16_clip_check()
+        import f16_clip_check
         folder = pathlib.Path(folder)
         group = group or f16_clip_check.CLIP_GROUPS[f16_clip_check.GLASS_GROUP]
         roi = f16_clip_check.GLASS_ROI
         group_dir = folder / group.name
-        _validity(group, group_dir, f16_clip_check.GLASS_LAG)
+        clip_validity(group, group_dir, f16_clip_check.GLASS_LAG, case_problems)
         entry = f16_clip_check.evaluate_group(group, folder)
         self_test = entry["control_self_test"]
         if self_test["converged"] is False:
@@ -150,7 +106,7 @@ def judge_glass(folder, group=None):
                   "controls": {"stale-clip": {"fails_gate": entry["negative"]["fails_gate"], "rois": entry["negative"]["rois"]},
                                "lag": {"fails_gate": lag_fails, roi: lag_result["rois"][roi]}}}
         if not candidate["passed"]:
-            result["reason"] = f"candidate failed {_failed_checks(candidate)}"
+            result["reason"] = f"candidate failed {failed_checks(candidate)}"
         return result
     except Exception as error:  # noqa: BLE001 - validity failures and every other failure are an invalid run
         return {"pass": False, "invalid": True, "reason": f"invalid run: {type(error).__name__}: {error}"}
@@ -163,65 +119,15 @@ def evaluate_glass_clip(context, name, spec, folder):
     return result
 
 
-def sanitize(name):
-    import re
-    return re.sub(r"[/:=]", "_", name)
-
-
-def sibling(folder, own_name, other_name):
-    """The folder of another key's capture next to `folder` (same out directory and suffix), as tools/f16_keys/25b.py."""
-    folder = pathlib.Path(folder)
-    return folder.parent / (sanitize(other_name) + folder.name[len(sanitize(own_name)):])
-
-
-def _fog_tools():
-    import numpy as np
-    tools = str(pathlib.Path(__file__).resolve().parents[1])
-    if tools not in sys.path:
-        sys.path.insert(0, tools)
-    import f16_raster_compare as compare
-    import f16_reference as ref
-    return np, ref, compare
-
-
-def srgb8(np, image):
-    """(H, W, 3) uint8: the sRGB encoding of the linear image clamped to [0, 1] (non-finite values as 0)."""
-    x = np.clip(np.nan_to_num(np.asarray(image, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0), 0.0, 1.0)
-    s = np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(x, 1.0 / 2.4) - 0.055)
-    return np.round(s * 255.0).astype(np.uint8)
-
-
-def write_ppm(path, pixels):
-    """A binary P6 PPM of (H, W, 3) uint8 pixels, rows top first."""
-    height, width = pixels.shape[:2]
-    pathlib.Path(path).write_bytes(f"P6\n{width} {height}\n255\n".encode() + pixels.tobytes())
-
-
-def _environment(folder):
-    """The exported snapshot's declared environment (`sky`) and lights, or "not available"."""
-    try:
-        data = json.loads((pathlib.Path(folder) / "snapshot" / "scene.json").read_text())
-        return {"sky": data["sky"], "lights": [{k: light.get(k) for k in ("type", "direction", "color", "intensity")} for light in data["lights"]]}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return "not available"
-
-
-def _finish(folder, result):
-    folder = pathlib.Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "evaluation.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
-    return result
-
-
 def ras_thin_fog_report(context, name, spec, folder):
     """Report-only: the fogged raster glass beside the unfogged capture of need 0; NEVER raises."""
     folder = pathlib.Path(folder)
     try:
-        np, ref, compare = _fog_tools()
+        np, ref, compare = import_tools("numpy", "f16_reference", "f16_raster_compare")
         model = sibling(folder, name, spec["needs"][0])
         for path in (folder / "engine.pfm", folder / "report.json", model / "engine.pfm"):
             if not path.is_file():
-                return _finish(folder, {"pass": False, "reason": f"missing {path}: select {name}", "controls": {}})
+                return finish(folder, {"pass": False, "reason": f"missing {path}: select {name}", "controls": {}})
         fog, unfogged = ref.read_pfm(folder / "engine.pfm"), ref.read_pfm(model / "engine.pfm")
         if fog.shape != unfogged.shape:
             raise ValueError(f"the fogged capture is {fog.shape}, the unfogged one {unfogged.shape}")
@@ -241,8 +147,8 @@ def ras_thin_fog_report(context, name, spec, folder):
         transparency = report.get("transparency") if isinstance(report.get("transparency"), dict) else {}
         lighting = report.get("lighting") if isinstance(report.get("lighting"), dict) else {}
         routed = transparency.get("raster_transport_instances")
-        write_ppm(folder / "fog-8bit.ppm", srgb8(np, fog))
-        write_ppm(folder / "unfogged-8bit.ppm", srgb8(np, unfogged))
+        compare.write_srgb8(folder / "fog-8bit.ppm", fog)
+        compare.write_srgb8(folder / "unfogged-8bit.ppm", unfogged)
         reasons = []
         if nonfinite:
             reasons.append(f"{nonfinite} non-finite pixels")
@@ -255,7 +161,7 @@ def ras_thin_fog_report(context, name, spec, folder):
         result = {"pass": not reasons, "report_only": True, "per_pane": per_pane, "roi_pixels": int(roi.sum()), "nonfinite_pixels": nonfinite,
                   "negative_pixels": negative, "raster_transport_instances": routed,
                   "lighting": {k: lighting.get(k) for k in FOG_LIGHTING_FIELDS},
-                  "environment": {"fog": _environment(folder), "unfogged": _environment(model)},
+                  "environment": {"fog": snapshot_environment(folder), "unfogged": snapshot_environment(model)},
                   "images": {"hdr": str(folder / "engine.pfm"), "unfogged_hdr": str(model / "engine.pfm"),
                              "srgb8": str(folder / "fog-8bit.ppm"), "unfogged_srgb8": str(folder / "unfogged-8bit.ppm")},
                   "controls": {}}
@@ -263,7 +169,7 @@ def ras_thin_fog_report(context, name, spec, folder):
             result["reason"] = "; ".join(reasons)
         means = " ".join(f"{p['fog']['mean']:.6f}/{p['unfogged']['mean']:.6f}" for p in per_pane)
         print(f"{name}: roi {int(roi.sum())} nonfinite {nonfinite} negative {negative} routed {routed} mean fog/unfogged {means}")
-        return _finish(folder, result)
+        return finish(folder, result)
     except Exception as error:  # noqa: BLE001 - every failure after the inputs exist is an invalid run, never an exception
         return {"pass": False, "invalid": True, "reason": f"invalid run: {type(error).__name__}: {error}", "controls": {}}
 

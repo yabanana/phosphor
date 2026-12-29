@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import sys
 
 import integrations
 
@@ -191,7 +192,9 @@ def commands(args, build):
         check_guard_source()
     configure = ["cmake", "-S", ".", "-B", str(build), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
                  "-DFETCHCONTENT_FULLY_DISCONNECTED=ON", *offline_paths(), "-DPHOSPHOR_BUILD_PIPELINE_ARCHIVE=OFF",
-                 "-DPHOSPHOR_BUILD_APP=" + ("OFF" if args.portable else "ON"), "-DPHOSPHOR_NO_GPU_RUN=ON"]
+                 "-DPHOSPHOR_BUILD_APP=" + ("OFF" if args.portable else "ON"), "-DPHOSPHOR_NO_GPU_RUN=ON",
+                 # uv removes the environment it runs this tool in. The tests in the build tree need the interpreter behind it.
+                 "-DPYTHON3_EXECUTABLE=" + os.path.realpath(sys.executable)]
     steps = [configure]
     if args.action == "build":
         steps.append(["cmake", "--build", str(build), "--parallel", "4"])

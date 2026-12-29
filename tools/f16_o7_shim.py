@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """F16 battery row 23.2 (closure round, attempt 7): the O7 twin of every renderer process of a script key, in the first-use window form.
 
-A script key's backend (tools/f16_*_check.sh, started as `zsh <script> <binary> <outdir> <rig>`) builds its renderer commands itself, so
-23.2 cannot rebuild them.  23.2 instead gives the backend a shim folder (write_shim): `<folder>/phosphor` is this module's entry point and
+A script key's backend, started as the docstring of tools/f16_check.py says, builds its renderer commands itself, so 23.2 cannot rebuild
+them.  23.2 instead gives the backend a shim folder (write_shim): `<folder>/phosphor` is this module's entry point and
 every other entry of the real build folder is linked beside it (the backends find `particle_resim_cli` and the ctest folder next to the
 binary).  For each renderer process the shim first runs the O7 TWIN -- the same arguments with `--warmup 0` (TWIN_WARMUP; a command
 that warms up for W frames runs W more frames, so its timeline is unchanged), the one-shot

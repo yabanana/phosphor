@@ -60,8 +60,6 @@
     "{M}",
     "{PHASE}/tools/f16_check.py",
     "--run",
-    "--expect",
-    "green",
     "--binary",
     "{BIN}",
     "--out",

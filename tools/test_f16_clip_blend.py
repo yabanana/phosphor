@@ -98,10 +98,6 @@ def write_clip(folder, frame_of, frames=FRAMES):
         write_pfm(folder / f"frame-{n:06d}.pfm", frame_of(n))
 
 
-def column_zero_imports(text):
-    return sorted(line.split()[1] for line in text.splitlines() if line.startswith(("import ", "from ")))
-
-
 def last_line_before_main(text):
     lines = text.splitlines()
     index = lines.index('if __name__ == "__main__":')
@@ -298,19 +294,15 @@ class Key(Tmp):
         registry = f16_check.load_registry()
         spec = dict(registry.keys["clip-blend-orbit"])
         self.assertEqual(spec.pop("module"), "20b")
-        self.assertEqual(spec, {"gate": "temporal", "kind": "blend-clip", "owner": "20b", "threshold": None,
+        self.assertEqual(spec, {"gate": "temporal", "kind": "blend-clip", "threshold": None,
                                 "controls": ["stale-clip", "lag"], "scene": None, "gated": True})
-        self.assertEqual(f16_check.key_state(registry, "clip-blend-orbit"), "active")
-        self.assertEqual(f16_check.key_state(registry, "clip-blend-orbit/lag=1"), "active")
-        self.assertEqual(f16_check.key_state(registry, "blend-fog"), "active")  # pending P2 fired after 17's merge
-        self.assertEqual(f16_check.key_state(registry, "pending:temporal:20b"), "retired")
         self.assertIn("blend-clip", registry.kinds)
         self.assertIn("clip", registry.kinds)
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout):
             code = f16_check.main(["--out", str(self.tmp / "plan"), "--only", "clip-blend-orbit"])
         self.assertEqual(code, 0)
-        self.assertEqual(stdout.getvalue().splitlines()[0], "# clip-blend-orbit: active (ticket 20b, gate temporal)")
+        self.assertEqual(stdout.getvalue().splitlines()[0], "# clip-blend-orbit: gate temporal")
 
     def test_the_module_text(self):
         text = KEY_PATH.read_text()
@@ -318,8 +310,6 @@ class Key(Tmp):
         key_lines = [line for line in block.splitlines() if line.startswith('    "')]
         self.assertEqual(len(key_lines), 1)
         self.assertLess(key_lines[0].index('"kind"'), key_lines[0].index('"scene"'))
-        self.assertEqual(column_zero_imports(text), ["json", "pathlib", "sys"])
-        self.assertNotEqual(column_zero_imports(text + "\nimport numpy\n"), ["json", "pathlib", "sys"])  # canary
 
 
 class Judge(Tmp):

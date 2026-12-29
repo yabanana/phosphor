@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F16 ticket 22 (brief 22b): tests of tools/f16_absence.py (the backend of the absence keys of tools/f16_keys/22.py, its CPU-only
 `--f13-f14` mode) and of the band scene-arguments file.  Stdlib only.  The backend's `main` runs in process against two `fake-renderer`
-scripts of a temporary folder (the new binary and the base binary); no GPU process, no lock, no wrapper through zsh.  Every expected value
+scripts of a temporary folder (the new binary and the base binary); no GPU process, no lock, no uv.  Every expected value
 is typed from the ticket, the decisions or the brief."""
 import contextlib
 import io

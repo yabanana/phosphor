@@ -8,7 +8,7 @@ contract `.scratch/f16/closure-a7/patch-run-schema.md` (ONE embedded run each; p
 #### How the steps are built
 
 - A control that is ONE `f16-run` on the patched binary (the RAS-1/4/6 restores, the particle rigs, route-mixed@m1-roi) is a patch-run with `expect: red`, `red_exit: [1]` and
-  `red_regex` = the key's row of the f16_check result table (`| key | GATE | active | False | False |`: the key failed, for its own gate).
+  `red_regex` = the key's row of the f16_check result table (`| key | GATE | False | False |`: the key failed, for its own gate).
 - A control that needs several captures, a validated run or an image comparison (09a.d3, 09b1.f3, 09b1.e2, 12.c2, 13b.d16, 13b.e3, 09b1.d3, 29.g5; 09b1.d3 on both transparent routes) is a patch-run whose
   run is a `command` calling `tools/f16_battery/patches/ctrl_step.py JUDGE --bin {BIN} --out {STEP} [--base-bin {BASE_BIN}] [--skew N]`: the driver executes the SAME criterion
   the unpatched brief step judges, against the one binary it is given, prints `CTRL-STEP <judge> MET: ...` (exit 0) or `CTRL-STEP <judge> RED: <failing metric>` (exit 1) and

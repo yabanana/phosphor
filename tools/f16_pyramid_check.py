@@ -3,7 +3,7 @@
 
   python3 -I tools/f16_pyramid_check.py BINARY OUTDIR RIG [--control box]
 
-The runner (tools/f16_check.py, kind `script`) starts it through tools/f16_pyramid_check.sh while it holds the GPU lock, so this file
+The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock, so this file
 takes no lock.  It is stdlib only and runs the renderer processes one after the other: per arm the eleven (levels) `opaque-pyramid`
 captures of the pyr-checker fixture and `opaque` captures of the same frame 3 (`--capture-linear-level k`, the level capture path of
 src/platform/metal/linear_capture.cpp).  A judged arm captures `opaque` as its first and again (`opaque-repeat`) as its last process: a

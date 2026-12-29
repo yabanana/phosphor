@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# WRITTEN ONLY. Run by the tester after F9 alignment and a successful MSL/app
-# build. Serial harvest covers both CSM raster and solar RT consumer PSOs.
-# Does not overwrite the baseline script until both captures succeed.
+# Adds the pipelines of ReSTIR lighting under CSM and ray-traced shadows to the
+# committed pipeline script, which changes only when both captures succeed.
 set -euo pipefail
 build_dir=${1:-build/lighting}
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

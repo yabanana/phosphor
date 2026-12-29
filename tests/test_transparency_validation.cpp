@@ -796,7 +796,7 @@ std::vector<RunnerKey> runnerKeys() {
 
 TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list the same OIT scenes") {
     const std::vector<RunnerKey> keys = runnerKeys();
-    REQUIRE(keys.size() > 60); // every key of the 39 ids and the pending rows is one line of the registry
+    REQUIRE(keys.size() > 60); // every key is one line of the registry
     std::set<std::string> runnerBases, benchBases;
     for (const std::string_view name : TransparencyValidation::scenarios()) benchBases.insert(std::string(name));
     for (const std::string_view name : ParticleValidation::scenarios()) benchBases.insert(std::string(name));
@@ -817,9 +817,9 @@ TEST_CASE("F16 04: the bench and the runner registry (tools/f16_keys/*.py) list 
     for (const std::string_view name : TransparencyValidation::rasterDispersionScenarios()) benchBases.insert(std::string(name)); // F16 ticket 29
     size_t withScene = 0;
     for (const RunnerKey& key : keys) {
-        // Kinds without a bench scene, placeholders and the cost rigs of ticket 45 do not name one.
+        // Kinds without a bench scene and the cost rigs do not name one.
         if (key.kind == "ctest" || key.kind == "script" || key.kind == "absence" || key.kind == "gltf-scene" || key.kind == "clip" ||
-            key.kind == "vc-asset" || key.kind == "pending" || key.name.rfind("pending:", 0) == 0 || key.name.rfind("cost-", 0) == 0)
+            key.kind == "vc-asset" || key.name.rfind("cost-", 0) == 0)
             continue;
         if (key.scene.empty()) continue; // no bench scene yet ("scene": None): listed, never captured
         CAPTURE(key.name);

@@ -2,7 +2,7 @@
 """F16 ticket 34 (brief 34b): tests of tools/f16_particle_collision_check.py (stdlib only).  A `fake-renderer` shell script records its
 argv, prints the canned log of the case, copies the canned report, dump folder and graph to the paths of its argv and exits with the
 case's code; a `particle_resim_cli` beside it records its argv, prints a canned TOTALS line and copies canned `pool-s<n>.bin` files into
-the folder after `--dump`.  The backend's `main` runs in process.  No GPU process, no lock, no wrapper through zsh."""
+the folder after `--dump`.  The backend's `main` runs in process.  No GPU process, no lock, no uv."""
 import contextlib
 import io
 import json
@@ -18,7 +18,9 @@ from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+import capture_run  # noqa: E402
 import f16_particle_collision_check as backend  # noqa: E402
+import gpu_lock  # noqa: E402
 
 # --- the commands, typed from the frozen rig list of brief 34b (e) ----------------------------------------------------------------
 BASE_LINE = ("--scene procedural --bench 2 --material-scenario {scene} --render-path visibility --geometry-path mesh --rt off --shadows off "
@@ -263,11 +265,12 @@ class CollisionCheck(unittest.TestCase):
     def run_case(self, rig, control=None, patched_run=None, binary=None):
         argv = [str(binary or self.renderer), str(self.outdir), rig] + (["--control", control] if control else [])
         out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch.object(gpu_lock, "running_gpu_processes", return_value=[]):
             if patched_run is None:
                 code = backend.main(argv)
             else:
-                with mock.patch.object(backend.subprocess, "run", patched_run):
+                with mock.patch.object(subprocess, "run", patched_run):
                     code = backend.main(argv)
         self.stdout, self.stderr = out.getvalue(), err.getvalue()
         return code
@@ -308,8 +311,8 @@ class CollisionCheck(unittest.TestCase):
         self.stage_par3()
         self.assert_verdict(self.run_case("bounce"), 0)
         self.assertEqual(self.calls(), [expected_line("bounce", self.outdir).split() + ["--report", str(self.outdir / "report.json")]])
-        self.assertEqual(self.cli_calls(), [["--scenario", "particles-bounce", "--steps", str(STEPS[-1]), "--plane-collider", "0", "--dump",
-                                             str(self.outdir / "cli"), "--dump-steps"]])
+        self.assertEqual(self.cli_calls(), [["--scenario", "particles-bounce", "--steps", str(STEPS[-1]), "--dump", str(self.outdir / "cli"),
+                                             "--plane-collider", "0", "--dump-steps"]])
         summary = self.summary()
         self.assertEqual(summary["steps"], {"first": 1, "last": 14, "count": 14})
         self.assertAlmostEqual(summary["fall_height_m"], 3.975, places=5)
@@ -365,6 +368,22 @@ class CollisionCheck(unittest.TestCase):
         self.stage_par3(lines=lines, exit_code=1, failures=1)
         self.assert_verdict(self.run_case("bounce"), 1)
 
+    def test_the_collision_check_fails_a_pass_line_with_a_failed_field(self):
+        lines = standard_lines()
+        lines[3] = lines[3].replace("count ok", "count FAIL (gpu 3 cpu 4)")
+        for rig, control, expected in (("bounce", None, 1), ("bounce", "restitution-1", 3)):
+            with self.subTest(rig=rig, control=control):
+                shutil.rmtree(self.outdir, ignore_errors=True)
+                self.stage_par3(lines=lines, cli_e1=lambda s: pool(s, dx=1.0))
+                self.assert_verdict(self.run_case(rig, control), expected)
+        for control, collided, expected in ((None, 0, 1), ("onscreen", 3, 3)):
+            with self.subTest(rig="offscreen", control=control):
+                shutil.rmtree(self.outdir, ignore_errors=True)
+                self.stage_offscreen(collided=collided)
+                log = self.tmp / "run" / "log.txt"
+                log.write_text(log.read_text().replace("count ok", "count FAIL (gpu 3 cpu 4)", 1))
+                self.assert_verdict(self.run_case("offscreen", control), expected)
+
     def test_collided_total_zero_is_gate_failed(self):
         self.stage_par3(report=report_of(collided=0))
         self.assert_verdict(self.run_case("bounce"), 1)
@@ -375,6 +394,11 @@ class CollisionCheck(unittest.TestCase):
         lines[2] = check_line(3, len(pool(3)), state="state ok")
         self.stage_par3(lines=lines)
         self.assert_verdict(self.run_case("bounce"), 1)
+
+    def test_a_second_summary_line_is_gate_failed(self):
+        self.stage_par3(extra=f"PARTICLES checks {len(STEPS)} | failures 0 | PASS\n")
+        self.assert_verdict(self.run_case("bounce"), 1)
+        self.assertIn("summary lines", self.summary()["reason"])
 
     def test_report_check_counts_must_match(self):
         self.stage_par3(report=report_of(checks=3))
@@ -590,9 +614,9 @@ class CollisionCheck(unittest.TestCase):
                 self.assertEqual(summary["rig"], rig)
 
     def test_failure_to_write_the_summary_is_still_invalid(self):
-        self.stage_par3()
-        with mock.patch.object(backend, "write_summary", side_effect=OSError(28, "No space left on device")):
-            self.assertEqual(self.run_case("bounce"), 3)
+        self.stage_offscreen()
+        with mock.patch.object(capture_run, "write_summary", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(self.run_case("offscreen"), 3)
         self.assertIn("cannot write summary.json", self.stderr)
         self.assertFalse((self.outdir / "summary.json").exists())
 
@@ -634,13 +658,6 @@ class CollisionCheck(unittest.TestCase):
         with mock.patch.dict(backend.f16_check.THRESHOLDS["gates"], {"par3": {"max_fraction_of_fall_height": backend.f16_check.THRESHOLDS["gates"]["par3"]["max_fraction_of_fall_height"] * 2}}):
             self.assert_verdict(self.run_case("bounce"), 0)
 
-    # --- the wrapper (static) --------------------------------------------------------------------------------------------------
-    def test_wrapper_text(self):
-        text = (REPO / "tools" / "f16_particle_collision_check.sh").read_text()
-        self.assertTrue(text.startswith("#!/bin/zsh"))
-        self.assertIn('exec python3 -I "${0:A:h}/f16_particle_collision_check.py" "$@"', text)
-        self.assertFalse(os.access(REPO / "tools" / "f16_particle_collision_check.sh", os.X_OK))
-
 
 class Registry(unittest.TestCase):
     """The real registry of tools/f16_check.py with the module tools/f16_keys/34.py."""
@@ -648,22 +665,17 @@ class Registry(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.registry = backend.f16_check.load_registry()
-        cls.keys = {name: spec for name, spec in cls.registry.keys.items() if spec["owner"] == "34" and spec["module"] == "34"}
+        cls.keys = {name: spec for name, spec in cls.registry.keys.items() if spec["module"] == "34"}
 
-    def test_fourteen_keys_owned_and_activated(self):
+    def test_the_fourteen_keys(self):
         self.assertEqual(len(self.keys), 14)
-        for name, spec in self.keys.items():
-            self.assertIn(name, self.registry.activated)
+        for spec in self.keys.values():
             self.assertEqual(spec["kind"], "script")
-            self.assertEqual(spec["script"], "tools/f16_particle_collision_check.sh")
+            self.assertEqual(spec["script"], "tools/f16_particle_collision_check.py")
             self.assertIsNone(spec["scene"])
             self.assertTrue(spec["gated"])
             self.assertIn(spec["rig"], backend.RIGS)
         self.assertEqual(sorted(spec["rig"] for spec in self.keys.values()), sorted(backend.RIGS))
-
-    def test_the_placeholder_is_retired(self):
-        self.assertIn("pending:PAR-3:34", self.registry.retired)
-        self.assertIn("pending:PAR-3:34", self.registry.activated)
 
     def test_par3_is_covered_with_the_restitution_control(self):
         par3 = {name: spec for name, spec in self.keys.items() if spec["gate"] == "PAR-3"}
@@ -679,7 +691,7 @@ class Registry(unittest.TestCase):
     def test_every_control_is_defined_by_the_backend(self):
         for name, spec in self.keys.items():
             for control in spec["controls"]:
-                self.assertIn(spec["rig"], backend.CONTROLS[control], name)
+                self.assertIn(control, backend.RIGS[spec["rig"]]["controls"], name)
 
     def test_the_module_has_no_number_and_one_line_per_key(self):
         text = (REPO / "tools" / "f16_keys" / "34.py").read_text()
@@ -689,22 +701,6 @@ class Registry(unittest.TestCase):
         for line in lines:
             self.assertLess(line.index('"kind"'), line.index('"scene"'))
         self.assertEqual(backend.f16_check._numbers(backend.f16_check.load_registry().keys["particles-bounce"]), [])
-
-
-class JudgedFrameFallbacks(unittest.TestCase):
-    """Closure attempt 7 (WP EXCL, task 2): the late-async rig omits --pipeline-sync, so its first frame draws with the generic pipeline (F3);
-    the fallback draws are judged from the first checked step (report pipelines.lastFallbackFrame), not from start-up.  Failing first:
-    the start-up total condemned every such run; a fallback draw in the first checked step still fails."""
-
-    def reason(self, last):
-        command = backend.build_command("/bin/phosphor", "/tmp/x", "late-async")
-        report = {"particles": {"first_step_frame": 60}, "pipelines": {"fallbackDraws": 8, "lastFallbackFrame": last}}
-        return backend.invalid_reason("late-async", 200, 0, "PIPELINES requests 120 | hits 118 | fallbacks 1 (draws 8) | compiled 2\nEXIT 0\n", report, ([], [], []), command) or ""
-
-    def test_the_first_frame_draws_pass_and_a_draw_in_a_checked_frame_fails(self):
-        self.assertNotIn("fallback", self.reason(0))
-        self.assertIn("fallback pipelines served", self.reason(60))
-        self.assertNotIn("--pipeline-sync", backend.build_command("/bin/phosphor", "/tmp/x", "late-async"))
 
 
 if __name__ == "__main__":

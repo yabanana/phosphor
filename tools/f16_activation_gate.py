@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F16 ticket 22 (brief 22b): the backend of the activation keys of tools/f16_keys/22.py.
 
-  python3 -I tools/f16_activation_gate.py BINARY OUTDIR RIG [--control NAME]        (through tools/f16_activation_gate.sh)
+  python3 -I tools/f16_activation_gate.py BINARY OUTDIR RIG [--control NAME]
 
 The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock, so this file takes no lock.  Stdlib only; the renderer
 processes run one after the other.  Rigs (the command lines are, token for token, the 33 lines of `frozenLines()`,

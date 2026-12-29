@@ -17,6 +17,7 @@ import numpy as np
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f16_reference  # noqa: E402
+from f16_evaluation import sanitize  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("f16_keys_05", REPO / "tools" / "f16_keys" / "05.py")
 K05 = importlib.util.module_from_spec(spec)
@@ -48,14 +49,14 @@ class Orders(unittest.TestCase):
         self.base = np.full((H, W, 3), 0.25, dtype=np.float32)
 
     def capture(self, key, image):
-        folder = self.out / K05.sanitize(key)
+        folder = self.out / sanitize(key)
         write_pfm(folder / "engine.pfm", image)
         (folder / "snapshot").mkdir(exist_ok=True)
         (folder / "snapshot" / "scene.json").write_text("{}")
 
     def evaluate(self):
         spec_ = {"needs": [*ORDERS, DUP], "threshold": "oit2"}
-        return K05.oit_orders(None, NAME, spec_, self.out / K05.sanitize(NAME))
+        return K05.oit_orders(None, NAME, spec_, self.out / sanitize(NAME))
 
     def test_a_difference_inside_the_band_is_reported_not_judged(self):
         flipped = self.base.copy()

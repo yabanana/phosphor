@@ -1,7 +1,8 @@
 """The command line, the renderer processes and the verdict of a capture tool: `BINARY OUTDIR RIG [--control NAME]`.
 
 Exit status: 0 gate met, 1 gate failed, 2 usage, 3 invalid run.  Any exception after the argument checks is an invalid run, a failed write of
-summary.json included; OUTDIR/summary.json is written for 0, 1 and 3.
+summary.json included; OUTDIR/summary.json is written for 0, 1 and 3.  numpy is imported by the functions that compare images: the tools
+that only read logs run on the plain interpreter.
 """
 from __future__ import annotations
 
@@ -11,8 +12,6 @@ import pathlib
 import re
 import subprocess
 import sys
-
-import numpy as np
 
 import f16_check
 import gpu_lock
@@ -58,34 +57,29 @@ def exit_line_problem(returncode, text):
     return f"the last EXIT line ({found[-1] if found else 'missing'}) differs from the return code {returncode}"
 
 
-def read_report_file(path):
-    try:
-        document = json.loads(pathlib.Path(path).read_text())
-    except (OSError, ValueError):
-        return None
-    return document if isinstance(document, dict) else None
-
-
 def read_pfm(data, width, height):
     """float32 (H, W, 3), top row first; ValueError when the capture is malformed or of another extent."""
     found_width, found_height, values = pfm.parse(data, "capture")
     if (found_width, found_height) != (width, height):
         raise ValueError(f"capture is {found_width} x {found_height}, expected {width} x {height}")
+    import numpy as np
     return np.frombuffer(values, dtype=np.float32).reshape(height, width, 3)
 
 
 def ordered_ints(image):
+    import numpy as np
     bits = np.ascontiguousarray(image, dtype=np.float32).view(np.int32).astype(np.int64)
     return np.where(bits < 0, -(bits & 0x7FFFFFFF), bits)
 
 
 def ulp_distance(a, b):
     """Distance in representable floats, per channel (+0 and -0 are the same value)."""
-    return np.abs(ordered_ints(a) - ordered_ints(b))
+    return abs(ordered_ints(a) - ordered_ints(b))
 
 
 def bit_differs(a, b):
     """Boolean (H, W): some channel differs bit for bit."""
+    import numpy as np
     return (np.ascontiguousarray(a, dtype=np.float32).view(np.uint32) != np.ascontiguousarray(b, dtype=np.float32).view(np.uint32)).any(axis=2)
 
 
@@ -102,7 +96,7 @@ def parse_arguments(argv, check):
         return "expected BINARY OUTDIR RIG"
     binary, outdir, rig = arguments
     try:
-        check(rig, control)
+        check(binary, rig, control)
     except ValueError as error:
         return str(error)
     if not pathlib.Path(binary).is_file():
@@ -126,7 +120,7 @@ def write_summary(outdir, summary):
 
 def run_tool(argv, *, usage, label, check, run):
     """Parses `argv` (None = the process's), runs `run(binary, outdir, rig, control, summary) -> (verdict, reason)` and returns the exit
-    status.  `check(rig, control)` raises ValueError for a rig or a control the tool does not have."""
+    status.  `check(binary, rig, control)` raises ValueError for a rig or a control the tool does not have."""
     parsed = parse_arguments(sys.argv[1:] if argv is None else argv, check)
     if isinstance(parsed, str):
         print(f"{usage}\nerror: {parsed}", file=sys.stderr)

@@ -11,7 +11,6 @@ Run offline (also `ctest -R f16_keys_25b_python`):
 """
 from __future__ import annotations
 
-import ast
 import contextlib
 import importlib.util
 import io
@@ -36,9 +35,9 @@ RIGS = ["ras-thin-smooth", "ras-thin-rough", "ras-blended-pane", "ras-budget-pan
 SUPPORT = ["ras-thin-smooth@opaque", "ras-thin-rough@opaque", "ras-blended-pane@opaque", "ras-thin-smooth@f15-rt-seed1",
            "ras-thin-smooth@f15-rt-seed2", "ras-thin-smooth/untinted=1@f15-rt-seed1", "ras-thin-smooth@declared-residual-fast",
            "ras-thin-rough@declared-residual-fast"] + [f"{rig}@load-{kind}" for rig in RIGS for kind in ("raster", "auto", "rt-transport")]
-ACTIVE = ["ras-thin-smooth@model", "ras-thin-smooth@declared-residual", "ras-thin-rough@declared-residual", "ras-budget-pane/bg=1@absence"]
-PENDING = ["ras-thin-rough@model", "ras-blended-pane@model", "ras-thin-smooth@physics-mitsuba", "ras-thin-smooth@physics-rt"]
-ALL28 = SUPPORT + ACTIVE[:1] + PENDING + ACTIVE[1:]
+JUDGED = ["ras-thin-smooth@model", "ras-thin-rough@model", "ras-blended-pane@model", "ras-thin-smooth@physics-mitsuba",
+          "ras-thin-smooth@physics-rt", "ras-thin-smooth@declared-residual", "ras-thin-rough@declared-residual", "ras-budget-pane/bg=1@absence"]
+ALL28 = SUPPORT + JUDGED
 THRESHOLDS = {"common": {"floor_fraction": 0.05, "roi_min_fraction": 0.9},
               "gates": {"ras1": {"mean": 0.005, "p99": 0.02}, "ras2": {"mean": 0.05, "p95": 0.15}}}
 R11 = ["--lighting-denoise", "custom", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster"]
@@ -81,24 +80,10 @@ class Env(unittest.TestCase):
 
 
 class Registry(Env):
-    def test_a_states_owners_and_gates(self):
-        for name in SUPPORT:
-            self.assertEqual(f16_check.key_state(self.registry, name), "support", name)
-            self.assertEqual(self.registry.keys[name]["owner"], "25b", name)
-        for name in ACTIVE:
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
-            self.assertEqual(self.registry.keys[name]["owner"], "25b", name)
-        for name in PENDING:
-            self.assertEqual(f16_check.key_state(self.registry, name), "active", name)
-            self.assertEqual(self.registry.keys[name]["owner"], "26", name)
-        self.assertEqual(f16_check.key_state(self.registry, "pending:RAS-1:25b"), "retired")
-        self.assertIn("pending:RAS-1:25b", self.registry.retired)
-        self.assertEqual(f16_check.key_state(self.registry, "pending:RAS-1:26"), "retired")
-        self.assertEqual(f16_check.key_state(self.registry, "pending:RAS-2:26"), "retired")
+    def test_a_kinds_and_gates(self):
         table = f16_check.gate_table(self.registry)
         for name in ("ras-thin-smooth@model", "ras-thin-rough@model", "ras-blended-pane@model"):
             self.assertIn(name, table["RAS-1"]["keys"], name)
-        self.assertNotIn("pending:RAS-1:25b", table["RAS-1"]["keys"])
         self.assertEqual(set(table["RAS-2"]["keys"]), {"ras-thin-smooth@physics-mitsuba", "ras-thin-smooth@physics-rt"})
         for kind in ("ras1-model", "ras2-mitsuba", "ras2-rt", "ras-residual", "ras-bg-absence"):
             self.assertIn(kind, self.registry.kinds)
@@ -113,8 +98,8 @@ class PlanMode(Env):
     def test_b_the_capture_lines_and_states(self):
         code, lines, document, out = self.plan(*ALL28)
         self.assertEqual(code, 0, self.stderr)
-        self.assertIn("# ras-thin-rough@model: active (ticket 26, gate RAS-1)", lines)
-        self.assertIn("# ras-thin-smooth@model: active (ticket 25b, gate RAS-1)", lines)
+        self.assertIn("# ras-thin-rough@model: gate RAS-1", lines)
+        self.assertIn("# ras-thin-smooth@model: gate RAS-1", lines)
         plan = document["plan"]
         texts = {name: " ".join(plan[name]["capture"]) + " " for name in ALL28}
         rough = texts["ras-thin-rough@model"]
@@ -147,21 +132,13 @@ class PlanMode(Env):
 
 
 class ModuleText(unittest.TestCase):
-    def test_c_key_lines_imports_and_constants(self):
+    def test_c_key_lines_and_constants(self):
         text = (KEYS_DIR / "25b.py").read_text()
         block = text.split("# f16-keys begin\n", 1)[1].split("# f16-keys end", 1)[0]
         lines = [line for line in block.splitlines() if line.strip().startswith('"')]
         self.assertEqual(len(lines), 28)
         for line in lines:
             self.assertLess(line.index('"kind"'), line.index('"scene"'), line)
-        imported = set()
-        for node in ast.parse(text).body:
-            if isinstance(node, ast.Import):
-                imported |= {alias.name for alias in node.names}
-            elif isinstance(node, ast.ImportFrom):
-                imported.add(node.module)
-        self.assertTrue(imported <= set(sys.stdlib_module_names), imported)
-        self.assertNotIn("numpy", imported)
         module = load_module_25b()
         self.assertEqual(module.R11_EXTRA, R11)
         self.assertEqual(module.F15_RT_EXTRA, F15_RT)
@@ -348,7 +325,7 @@ class Kinds(Env):
         result, _ = self.model(control_scale=1.0)
         self.assertFalse(result["controls"]["lod-zero"]["fails_gate"])
         entry = {"gated": True, "controls": result["controls"], "expectation": {"met": True}}
-        self.assertEqual(f16_check.verdict([entry], "red"), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        self.assertEqual(f16_check.verdict([entry]), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
 
     def test_f_a_rig_without_geometry_is_not_checked(self):
         result, _ = self.model(routed=3, scene="route-glass")

@@ -30,7 +30,7 @@ import f16_raster_compare as compare  # noqa: E402
 import f16_raster_reference  # noqa: E402
 import temporal_light_metrics as tlm  # noqa: E402
 from test_f16_clip_blend import (DECAL_HEADER, FRAMES, H, LOG_LINES, REGISTRATION, SECTION_HEADER as BLEND_HEADER, Tmp, W,  # noqa: E402
-                                 FakeCapture, checker_frame, column_zero_imports, last_line_before_main, pattern, write_clip)
+                                 FakeCapture, checker_frame, last_line_before_main, pattern, write_clip)
 
 HEADER = REPO / "src/testbench/transparency_validation.h"
 KEY_PATH = REPO / "tools/f16_keys/26b.py"
@@ -51,7 +51,7 @@ PPM_PREFIX = b"P6\n160 90\n255\n"
 
 def fog_spec(key):
     """The registry entry of ras-thin-smooth@fog as the activation commit adds it (brief 26b, Interface), from the module's own lists."""
-    return {"gate": None, "kind": "ras-thin-fog-report", "owner": "26b", "threshold": None, "controls": [], "scene": "ras-thin-smooth",
+    return {"gate": None, "kind": "ras-thin-fog-report", "threshold": None, "controls": [], "scene": "ras-thin-smooth",
             "gated": False, "needs": ["ras-thin-smooth@model"], "extra": [*key.R11_EXTRA, *key.FOG_EXTRA],
             "folder_extra": ["--volume-oracle", "oracle"]}
 
@@ -286,35 +286,23 @@ class SyntheticLag(unittest.TestCase):
         self.assertIs(flat_lagged["checks"]["dynamic_sensitivity"], False)
 
 
-def keys_without(folder, skip):
-    """A key folder of symlinks to every module of tools/f16_keys except `skip` (a registry that lacks one module)."""
-    folder.mkdir(parents=True)
-    for path in sorted((REPO / "tools" / "f16_keys").glob("*.py")):
-        if path.name != skip:
-            os.symlink(path, folder / path.name)
-    return folder
-
-
 class Key(Tmp):
     def test_the_registry(self):
         registry = f16_check.load_registry()
         spec = dict(registry.keys["clip-glass-orbit"])
         self.assertEqual(spec.pop("module"), "26b")
-        self.assertEqual(spec, {"gate": "temporal", "kind": "glass-clip", "owner": "26b", "threshold": None,
+        self.assertEqual(spec, {"gate": "temporal", "kind": "glass-clip", "threshold": None,
                                 "controls": ["stale-clip", "lag"], "scene": None, "gated": True})
-        self.assertEqual(f16_check.key_state(registry, "clip-glass-orbit"), "active")
-        self.assertEqual(f16_check.key_state(registry, "pending:temporal:26b"), "retired")
         fog = dict(registry.keys[FOG_KEY])  # added by the activation commit after tickets 17 and 17b (brief 26b, Interface)
         self.assertEqual(fog.pop("module"), "26b")
         self.assertEqual(fog, fog_spec(load_module(KEY_PATH, "f16_keys_26b")))
-        self.assertEqual(f16_check.key_state(registry, FOG_KEY), "active")
         fog_out = (self.tmp / "plan-fog").resolve()  # the runner resolves --out (/var -> /private/var on macOS)
         fog_stdout = io.StringIO()
         with contextlib.redirect_stdout(fog_stdout):
             fog_code = f16_check.main(["--out", str(fog_out), "--only", FOG_KEY])
         self.assertEqual(fog_code, 0)
         fog_lines = fog_stdout.getvalue().splitlines()
-        self.assertEqual(fog_lines[0], "# ras-thin-smooth@fog: active (ticket 26b, gate None)")
+        self.assertEqual(fog_lines[0], "# ras-thin-smooth@fog: gate None")
         self.assertIn(f" --debug-lighting 1 --volume-oracle {fog_out}/ras-thin-smooth@fog/oracle --capture-linear ", fog_lines[1])
         self.assertEqual(registry.kinds["glass-clip"].__module__, "f16_keys_26b")
         self.assertEqual(registry.kinds["ras-thin-fog-report"].__module__, "f16_keys_26b")
@@ -322,18 +310,13 @@ class Key(Tmp):
         with contextlib.redirect_stdout(stdout):
             code = f16_check.main(["--out", str(self.tmp / "plan"), "--only", "clip-glass-orbit"])
         self.assertEqual(code, 0)
-        self.assertEqual(stdout.getvalue().splitlines()[0], "# clip-glass-orbit: active (ticket 26b, gate temporal)")
+        self.assertEqual(stdout.getvalue().splitlines()[0], "# clip-glass-orbit: gate temporal")
 
     def test_the_arguments_are_25bs_and_carry_no_oracle_directory(self):
         key, key25 = load_module(KEY_PATH, "f16_keys_26b"), load_module(KEY_25B_PATH, "f16_keys_25b")
         self.assertEqual(key.R11_EXTRA, key25.R11_EXTRA)
         self.assertEqual(key.FOG_EXTRA, key25.FOG_EXTRA)
         self.assertNotIn("--volume-oracle", fog_spec(key)["extra"])   # the directory is the folder_extra's
-
-    def test_a_registry_without_the_module_does_not_know_the_key(self):
-        registry = f16_check.load_registry(keys_without(self.tmp / "keys", "26b.py"))
-        with self.assertRaises(f16_check.RegistryError):
-            f16_check.select(registry, ["clip-glass-orbit"])
 
     def test_the_module_text(self):
         text = KEY_PATH.read_text()
@@ -342,8 +325,6 @@ class Key(Tmp):
         self.assertEqual([line.split('"')[1] for line in key_lines], KEY_NAMES)
         for line in key_lines:
             self.assertLess(line.index('"kind"'), line.index('"scene"'))
-        self.assertEqual(column_zero_imports(text), ["json", "pathlib", "sys"])
-        self.assertNotEqual(column_zero_imports(text + "\nimport os\n"), ["json", "pathlib", "sys"])  # canary
 
 
 class Judge(Tmp):
@@ -552,10 +533,10 @@ class FogReport(Tmp):
         registry = f16_check.load_registry()
         registry.keys[FOG_KEY] = dict(fog_spec(self.key), module="26b")  # the test's own entry (brief 26b R13)
         with contextlib.redirect_stdout(io.StringIO()):
-            entries = f16_check.evaluate(registry, [FOG_KEY], root, "green", pathlib.Path("/b/phosphor"))
+            entries = f16_check.evaluate(registry, [FOG_KEY], root, pathlib.Path("/b/phosphor"))
         self.assertIs(entries[0]["result"]["pass"], True)
-        self.assertEqual(entries[0]["expectation"], {"asserted": False, "met": True})
-        self.assertEqual(f16_check.verdict(entries, "green", None, False), ("GREEN", 0))
+        self.assertEqual(entries[0]["expectation"], {"met": True})
+        self.assertEqual(f16_check.verdict(entries), ("GREEN", 0))
 
 
 class Section(unittest.TestCase):

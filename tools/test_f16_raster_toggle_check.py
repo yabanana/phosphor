@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F16 ticket 27b (brief 27b1): tests of tools/f16_raster_toggle_check.py (the backend of the script keys ras-volume-toggle@activation and
 @deferral of tools/f16_keys/27b.py).  Stdlib only.  The backend's `main` runs in process against a `fake-renderer` script of a temporary
-folder (no GPU process, no lock, no wrapper through zsh); the activation script of the `activation` rig is replaced by a fake through the
+folder (no GPU process, no lock, no uv); the activation script of the `activation` rig is replaced by a fake through the
 backend's own test seam F16_ACTIVATION_SCRIPT.  Every expected value is typed from the brief or the ticket (the command lines, the three
 reference states, the compile rule `switches <= compiles <= switches + 1`).
 

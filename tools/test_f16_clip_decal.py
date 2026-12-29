@@ -92,10 +92,6 @@ def write_clip(folder, kind, frames=FRAMES, sign=1, amplitude=0.001):
         write_pfm(folder / f"frame-{frame:06d}.pfm", frame_image(kind, frame, sign, amplitude))
 
 
-def column_zero_imports(text):
-    return sorted(line.split()[1] for line in text.splitlines() if line.startswith(("import ", "from ")))
-
-
 def last_line_before_main(text):
     lines = text.splitlines()
     index = lines.index('if __name__ == "__main__":')
@@ -441,8 +437,8 @@ class KeyBase(unittest.TestCase):
     def run_key(self, parent, *extra):
         stdout, stderr = io.StringIO(), io.StringIO()
         with self.patched(), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            code = f16_check.main(["--evaluate", "--only", "clip-decal", "--out", str(parent), "--keys-dir", str(self.keys), "--binary", "/b/phosphor",
-                                   "--expect", "green", *extra])
+            code = f16_check.main(["--evaluate", "--only", "clip-decal", "--out", str(parent), "--binary", "/b/phosphor",
+                                   *extra])
         results = parent / "results.json"
         return code, (json.loads(results.read_text())["entries"][0] if results.is_file() else None)
 
@@ -473,12 +469,13 @@ class KeyOutcomes(KeyBase):
         self.assertEqual(cases[UNLIT]["frames"], 24)
         self.assertIs(cases["decal-custom"]["passed"], True)
         self.assertIs(cases["decal-stale"]["passed"], False)
+        self.assertEqual([name for name in cases if "error" in cases[name]], [])
 
     def test_the_runner_accepts_the_clean_set_and_every_family(self):
         parent = self.copy_set()
         code, entry = self.run_key(parent)
         self.assertEqual(code, 0)
-        self.assertEqual((entry["state"], entry["result"]["outcome"]), ("active", "A"))
+        self.assertEqual(entry["result"]["outcome"], "A")
         self.assertEqual(sorted(entry["controls"]), ["decal-stale", "stale-clip"])
         code, entry = self.run_key(parent, "--family", "apple9")  # native-only: the key judges the suffix-free folder
         self.assertEqual(code, 0)
@@ -617,40 +614,14 @@ class KeyInvalid(KeyBase):
 class Registry(Tmp):
     """Item 4 (g): the registry facts."""
 
-    def keys_folder(self, *names):
-        folder = self.tmp / "keys"
-        folder.mkdir(exist_ok=True)
-        for name in names:
-            shutil.copy(REPO / "tools" / "f16_keys" / name, folder / name)
-        return folder
-
     def test_the_real_registry(self):
         registry = f16_check.load_registry()
         spec = dict(registry.keys["clip-decal"])
         self.assertEqual(spec.pop("module"), "42")
-        self.assertEqual(spec, {"gate": "temporal", "kind": "decal-clip", "owner": "42", "threshold": None,
+        self.assertEqual(spec, {"gate": "temporal", "kind": "decal-clip", "threshold": None,
                                 "controls": ["stale-clip", "decal-stale"], "scene": None, "gated": True})
         self.assertEqual(f16_check._numbers(spec), [])
-        self.assertEqual(f16_check.key_state(registry, "clip-decal"), "active")
-        self.assertEqual(f16_check.key_state(registry, "pending:temporal:42"), "retired")
         self.assertEqual(registry.kinds["decal-clip"].__module__, "f16_keys_42")
-
-    def test_the_key_needs_its_module(self):
-        registry = f16_check.load_registry(self.keys_folder("04.py"))
-        with self.assertRaises(f16_check.RegistryError):
-            f16_check.select(registry, ["clip-decal"])
-
-    def test_the_module_retires_the_placeholder_and_the_temporal_row_stays_pending(self):
-        registry = f16_check.load_registry(self.keys_folder("04.py", "42.py"))
-        self.assertEqual(f16_check.key_state(registry, "clip-decal"), "active")
-        self.assertEqual(f16_check.key_state(registry, "pending:temporal:42"), "retired")
-        self.assertIs(f16_check.gate_table(registry)["temporal"]["active"], False)  # 20b / 26b / 35b are pending
-
-    def test_the_module_must_carry_its_ticket_stem(self):
-        folder = self.keys_folder("04.py")
-        shutil.copyfile(KEY_PATH, folder / "42c.py")
-        with self.assertRaisesRegex(f16_check.RegistryError, "owned by ticket 42"):
-            f16_check.load_registry(folder)
 
     def test_plan_mode_lists_the_key_without_a_capture(self):
         stdout = io.StringIO()
@@ -658,21 +629,19 @@ class Registry(Tmp):
             code = f16_check.main(["--out", str(self.tmp / "plan"), "--only", "clip-decal"])
         self.assertEqual(code, 0)
         lines = stdout.getvalue().splitlines()
-        self.assertEqual(lines[0], "# clip-decal: active (ticket 42, gate temporal)")
+        self.assertEqual(lines[0], "# clip-decal: gate temporal")
         self.assertTrue(lines[1].startswith("NOT_EXECUTED"), lines[1])
 
 
 class ModuleText(unittest.TestCase):
     """Item 4 (h): the module text rules, each with a canary that the same scan can fail."""
 
-    def test_the_key_line_and_the_imports(self):
+    def test_the_key_line(self):
         text = KEY_PATH.read_text()
         block = text.split("# f16-keys begin")[1].split("# f16-keys end")[0]
         key_lines = [l for l in block.splitlines() if l.startswith('    "')]
         self.assertEqual(len(key_lines), 1)
         self.assertLess(key_lines[0].index('"kind"'), key_lines[0].index('"scene"'))
-        self.assertEqual(column_zero_imports(text), ["json", "pathlib", "re", "sys"])
-        self.assertNotEqual(column_zero_imports(text + "\nimport numpy\n"), ["json", "pathlib", "re", "sys"])  # canary
 
     def test_the_section_of_the_clip_tool(self):
         text = CLIP_PATH.read_text()

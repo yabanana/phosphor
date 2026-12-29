@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F16 ticket 23b: tests of tools/f16_depth_copy_check.py (stdlib only).  A `fake-renderer` shell script records its argv, prints the
 canned log of the case, copies the canned report to the path after `--report` and exits with the case's code; the backend's `main` runs
-in process.  No GPU process, no lock, no wrapper through zsh."""
+in process.  No GPU process, no lock, no uv."""
 import contextlib
 import io
 import json
@@ -283,12 +283,7 @@ class DepthCopyCheck(unittest.TestCase):
             self.assertEqual(self.run_case("meshlet", log_of(PASS_LINES, 0), 0, report_of()), 2)
         self.assertFalse((self.tmp / "argv.txt").exists())
 
-    # --- the wrapper and the registry (static) -----------------------------------------------------------------------------
-
-    def test_wrapper_text(self):
-        text = (REPO / "tools" / "f16_depth_copy_check.sh").read_text()
-        self.assertTrue(text.startswith("#!/bin/zsh"))
-        self.assertIn('exec python3 -I "${0:A:h}/f16_depth_copy_check.py" "$@"', text)
+    # --- the registry (static) -----------------------------------------------------------------------------
 
     def test_registry_names_the_eight_rigs(self):
         text = (REPO / "tools" / "f16_keys" / "23b.py").read_text()
@@ -297,7 +292,7 @@ class DepthCopyCheck(unittest.TestCase):
                          ("depth-copy@transients", "transients"), ("depth-copy@apple9", "apple9")):
             line = next(l for l in text.splitlines() if l.strip().startswith(f'"{key}":'))
             self.assertIn(f'"rig": "{rig}"', line)
-            self.assertIn('"script": "tools/f16_depth_copy_check.sh"', line)
+            self.assertIn('"script": "tools/f16_depth_copy_check.py"', line)
             self.assertEqual(('"controls": ["meshlet-depth"]' in line), key == "depth-copy@overflow")
 
 

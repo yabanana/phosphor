@@ -56,7 +56,7 @@ Exit codes (tools/f15_check.py:189-198 plus one): 0 band (or budget) met, 1 exce
 Lock: `run` holds tools/gpu_lock.py `hold(blocking=False)`: standalone it takes the flock on /tmp/phosphor-gpu-verification.lock
 (F16_GPU_LOCK_FILE overrides), under `tools/heavy_lock.py run --weight 2` (F16_HEAVY_LOCK_WEIGHT=2) it takes none.
 Test-only variable F16_BAND_TEST_NO_REVERSE=1: `plan` keeps every replica in the arm order (the negative control of the schedule test,
-tests/f16/01a.cmake); never set it for a measurement.
+tools/test_f16_band.py); never set it for a measurement.
 """
 import argparse
 import contextlib

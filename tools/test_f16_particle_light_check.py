@@ -2,7 +2,7 @@
 """F16 ticket 35a (brief 35a1): tests of tools/f16_particle_light_check.py (the backend of the PAR-5 keys) and of the key module
 tools/f16_keys/35a.py.
 
-A routed fake renderer (a temporary folder, no GPU, no lock, the wrapper is never run) records its argv, prints the canned log, copies the canned
+A routed fake renderer (a temporary folder, no GPU, no lock) records its argv, prints the canned log, copies the canned
 report, dump files, PFM and snapshot folder to the paths named by the options of its command line and exits with the canned code; the backend's
 `main` runs in process.  The canned set is chosen by the folder of the `--report` path (`out` -> main, `out/background` -> background,
 `out/run-2` -> run-2, `out/plain` -> plain).  The canned scene is the sun fixture's camera at 1280 x 720 with three lit particles on the sheet
@@ -21,6 +21,7 @@ import math
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -33,7 +34,10 @@ sys.path.insert(0, str(HERE))
 import numpy as np  # noqa: E402
 import f16_check  # noqa: E402
 import f16_particles_reference as ref  # noqa: E402
+import capture_run  # noqa: E402
 import f16_particle_light_check as check  # noqa: E402
+import particle_run  # noqa: E402
+import gpu_lock  # noqa: E402
 
 # --- the commands of the brief (item 3), typed -------------------------------------------------------------------------------------------
 BASE = ("--scene procedural --bench 2 --material-scenario {scene} --render-path visibility --geometry-path mesh {lighting} --post --upscaler "
@@ -302,11 +306,11 @@ class Base(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             stack.enter_context(contextlib.redirect_stdout(out))
             stack.enter_context(contextlib.redirect_stderr(err))
-            stack.enter_context(mock.patch.object(check.gpu_lock, "running_gpu_processes", return_value=list(busy)))
+            stack.enter_context(mock.patch.object(gpu_lock, "running_gpu_processes", return_value=list(busy)))
             if patched_run is not None:
-                stack.enter_context(mock.patch.object(check.subprocess, "run", patched_run))
+                stack.enter_context(mock.patch.object(subprocess, "run", patched_run))
             if patched_write is not None:
-                stack.enter_context(mock.patch.object(check, "write_summary", patched_write))
+                stack.enter_context(mock.patch.object(capture_run, "write_summary", patched_write))
             code = check.main(argv)
         self.stdout, self.stderr = out.getvalue(), err.getvalue()
         return code
@@ -333,8 +337,8 @@ class Commands(Base):
     def test_the_rig_table_names_every_key_row(self):
         self.assertEqual(sorted(check.RIGS), sorted(["sun", "gi", "sun-apple9", "gi-apple9", "sun-rt-off", "sun-atmosphere", "sun-clouds",
                                                      "sun-overflow", "sun-async", "sun-transients", "sun-late", "sun-late-async"]))
-        self.assertEqual((check.ROW_BUDGET_SECONDS, check.ROW_PROCESS_SECONDS, check.CLI_TIMEOUT_SECONDS), (270, 120, 30))
-        self.assertEqual((check.SUN_FRAMES, check.GI_FRAMES, check.LATE_FRAMES, check.LATE_WARMUP, check.LATE_CHECK_FRAME), (120, 256, 56, 64, 119))
+        self.assertEqual((check.ROW_BUDGET_SECONDS, check.ROW_PROCESS_SECONDS, particle_run.CLI_TIMEOUT_SECONDS), (270, 120, 30))
+        self.assertEqual((check.SUN_FRAMES, check.GI_FRAMES, check.LATE_FRAMES, check.LATE_WARMUP, check.late_check_frame("sun-late")), (120, 256, 56, 64, 119))
         self.assertEqual((check.LATE_ASYNC_FRAMES, check.LATE_ASYNC_WARMUP, check.late_check_frame("sun-late-async")), (472, 128, 599))
         self.assertEqual(check.OVERFLOW_TOKENS, ("--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"))
 
@@ -740,6 +744,17 @@ class LateAsyncRow(Base):
         self.assert_verdict(self.run_case("sun-late-async", late_canned(scene, files=files)), 1)
         self.assertIn("frame 62", self.reason())
 
+    def test_fallback_draws_count_from_the_first_step_or_the_warm_up(self):
+        self.shrink()
+        scene = LitScene()
+        for last, expected in ((59, 0), (60, 3)):  # the pool first steps at frame 60, the warm-up ends at frame 64
+            with self.subTest(last=last):
+                report = lit_report(particles={"checks": 3, "deferred_frames_total": 2, "first_step_frame": 60},
+                                    pipelines={"fallbackDraws": 8, "lastFallbackFrame": last})
+                canned = late_canned(scene, report=report)
+                canned["main"]["log"] = canned["main"]["log"].replace("fallbacks 0 (draws 0)", "fallbacks 1 (draws 8)")
+                self.assert_verdict(self.run_case("sun-late-async", canned), expected)
+
     def test_the_synchronous_rig_still_publishes_without_gating(self):
         scene = LitScene()
         report = lit_report(particles={"checks": 3, "deferred_frames_total": 0})
@@ -814,32 +829,17 @@ class Registry(unittest.TestCase):
         for name in NAMES:
             with self.subTest(key=name):
                 spec = registry.keys[name]
-                self.assertEqual((spec["module"], spec["owner"], spec["kind"], spec["scene"], spec["gated"]), ("35a", "35a", "script", None, True))
-                self.assertEqual((spec["script"], spec["rig"]), ("tools/f16_particle_light_check.sh", RIG_OF[name]))
+                self.assertEqual((spec["module"], spec["kind"], spec["scene"], spec["gated"]), ("35a", "script", None, True))
+                self.assertEqual((spec["script"], spec["rig"]), ("tools/f16_particle_light_check.py", RIG_OF[name]))
                 self.assertIn(spec["rig"], check.RIGS)
                 self.assertEqual(list(check.RIGS[spec["rig"]]["controls"]), spec["controls"])
-                self.assertEqual(f16_check.key_state(registry, name), "active")
                 self.assertEqual(f16_check._numbers(spec), [])
                 self.assertEqual(spec["gate"] == "PAR-5", spec["threshold"] == "par5")
 
-    def test_the_par5_placeholder_is_retired_and_the_gate_is_active(self):
-        registry = f16_check.load_registry()
-        self.assertEqual(f16_check.key_state(registry, "pending:PAR-5:35a"), "retired")
-        self.assertTrue(f16_check.gate_table(registry)["PAR-5"]["active"])
-
     def test_the_module_owns_exactly_the_twelve_keys(self):
         registry = f16_check.load_registry()
-        owned = sorted(name for name, spec in registry.keys.items() if spec["owner"] == "35a" and not name.startswith("pending:"))
+        owned = sorted(name for name, spec in registry.keys.items() if spec["module"] == "35a")
         self.assertEqual(owned, sorted(NAMES))
-
-
-class Wrapper(unittest.TestCase):
-    def test_the_wrapper_is_the_uv_line_of_the_image_wrapper_and_not_executable(self):
-        path = HERE / "f16_particle_light_check.sh"
-        lines = path.read_text().splitlines()
-        self.assertEqual(lines[0], "#!/bin/zsh")
-        self.assertIn('exec uv run --offline --no-project --python 3.13 --with numpy python -I "${0:A:h}/f16_particle_light_check.py" "$@"', lines)
-        self.assertFalse(os.access(path, os.X_OK))
 
 
 if __name__ == "__main__":

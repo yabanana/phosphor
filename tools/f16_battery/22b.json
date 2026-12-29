@@ -15,8 +15,8 @@
       "id": "22b.a2",
       "anchor": "Before the device runs: add `tools/f16_activation_gate.{sh,py}`",
       "class": "prep",
-      "why": "22b.md:607-608: the wrapper zsh tools/f16_absence.sh must be in tools/f16_gpu_process_set.json; still open at ec00db64 (gpu_process_watch.match_process returns None), no owner: the orchestrator adds the entry before the battery (46a2's procedure)",
-      "check": {"process_set": "zsh tools/f16_absence.sh"}
+      "why": "22b.md:607-608: the backend tools/f16_absence.py must be in tools/f16_gpu_process_set.json; still open at ec00db64 (gpu_process_watch.match_process returns None), no owner: the orchestrator adds the entry before the battery (46a2's procedure)",
+      "check": {"process_set": "python -I tools/f16_absence.py"}
     },
     {
       "id": "22b.b",

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Device checks of the decals: `BINARY OUTDIR CASE [--control NAME]` (through tools/decal_check.sh), started by tools/f16_check.py
-(kind `script`) while it holds the GPU lock.  Exit status and summary.json: tools/capture_run.py.
+"""Device checks of the decals: `BINARY OUTDIR CASE [--control NAME]`, started by tools/f16_check.py (kind `script`)
+while it holds the GPU lock.  Exit status and summary.json: tools/capture_run.py.
 
 Capture cases (RIGS) run the renderer once per run of the case, each capturing a linear PFM and a report, and judge by kind:
   pair-px    A / B scenes: the 8-bit images of each signal differ on at most dec1.px pixels (`publish`: the numbers only)
@@ -53,8 +53,9 @@ import numpy as np
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from capture_run import (BUDGET_SECONDS, EXIT_FAILED, EXIT_MET, RUN_TIMEOUT_SECONDS, InvalidRun, bit_differs, exit_line_problem,  # noqa: E402
-                         read_pfm, read_report_file, run_tool, start_renderer, threshold, ulp_distance)
+                         read_pfm, run_tool, start_renderer, threshold, ulp_distance)
 import f16_check  # noqa: E402
+from f16_evaluation import read_report_file  # noqa: E402
 import f16_reference  # noqa: E402
 
 USAGE = "usage: decal_check.py BINARY OUTDIR CASE [--control NAME]"
@@ -1647,7 +1648,7 @@ def run_case(binary, outdir, name, control, summary):
 
 
 def main(argv=None):
-    return run_tool(argv, usage=USAGE, label="decal case", check=check_case, run=run_case)
+    return run_tool(argv, usage=USAGE, label="decal case", check=lambda binary, name, control: check_case(name, control), run=run_case)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# SOURCE ONLY / NOT EXECUTED. Tester runs after owned F9 integration and build.
-# Serial compiler-recorded descriptors; never fabricate an offline archive.
+# Adds the pipelines of the surface and volume modes below to the committed
+# pipeline script and replaces those of the denoise_* kernels named at the merge.
+# The script changes only when every capture succeeds.
 set -euo pipefail
 build_dir=${1:-build/lighting}
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

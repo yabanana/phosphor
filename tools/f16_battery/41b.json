@@ -5,7 +5,7 @@
   "gates": {},
   "steps": [
     {"id": "41b.a", "anchor": "Fill `0859e8a662`", "class": "none", "why": "launch substitution of the sentinels, no battery step (.scratch/f16/briefs/41b.md:503-505)"},
-    {"id": "41b.b", "anchor": "add the wrapper and the backend to the protected GPU", "class": "prep", "check": {"process_set": "zsh tools/decal_check.sh"}, "why": "the wrapper, now tools/decal_check.sh, is a GPU process of the protected set tools/f16_gpu_process_set.json (.scratch/f16/briefs/41b.md:505-506)"},
+    {"id": "41b.b", "anchor": "add the wrapper and the backend to the protected GPU", "class": "prep", "check": {"process_set": "python -I tools/decal_check.py"}, "why": "the backend, now tools/decal_check.py, is a GPU process of the protected set tools/f16_gpu_process_set.json (.scratch/f16/briefs/41b.md:505-506)"},
     {"id": "41b.c", "anchor": "Update 42b's procedure text", "class": "none", "why": "an edit of 42b's procedure text by the orchestrator, no battery step (.scratch/f16/briefs/41b.md:506-507)"},
     {"id": "41b.d", "anchor": "Record R3's `DEC8_MIN_MASK_PIXELS = 500`", "class": "none", "why": "records of constants into the residues, no battery step (.scratch/f16/briefs/41b.md:507-509)"},
     {"id": "41b.e", "anchor": "per key of `tools/f16_keys/41.py`, then `--only dec-overflow/rig=decal-attached", "class": "row", "row": 18, "why": "every key of tools/f16_keys/41.py and the dec-overflow rigs decal-attached and decal-order run in 18.1 after 41's archive update (.scratch/f16/briefs/41b.md:509-511)"},

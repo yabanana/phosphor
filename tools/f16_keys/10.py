@@ -1,7 +1,6 @@
-"""F16 ticket 10 (runner side, brief 10b): lands the OIT-3, OIT-4 and OIT-5 keys of tools/f16_keys/04.py whose owner is
-10 and adds the `--oit-debug overflow` captures and the counter checks of the ticket.
+"""F16 ticket 10 (runner side, brief 10b): the `--oit-debug overflow` captures and the counter checks of the ticket.
 
-Activated keys of 04, evaluated by ticket 05's kinds (tools/f16_keys/05.py): `oit-quads@count` (OIT-3: the report counter
+Keys of 04, evaluated by ticket 05's kinds (tools/f16_keys/05.py): `oit-quads@count` (OIT-3: the report counter
 `transparency.overflow_pixels_last` against the reference count), `oit-absorbers` and its `/order=sorted`, `/order=front`
 twins (OIT-4), `oit-quads/order=sorted` (OIT-5; the declared unsorted arm reads the `oit-quads` capture, a key of ticket 11).
 Keys of this module:
@@ -13,26 +12,22 @@ Keys of this module:
   oit-planes-8@overflow-view  reference's `pixels_above_rows` (a tie changes the order of two rows, never the count).
   oit-planes@counters         ticket acceptance (review m1): on the captures of oit-planes-1..4, `overflow_pixels_last` == 0
                               and `covered_pixels_last` == the reference's covered count.
-Kinds: `oit-overflow-view`, `oit-counters`.  Module level is stdlib only (plan mode runs without numpy); numpy and
-tools/f16_reference.py are imported inside the evaluators, and an ImportError is a RuntimeError naming the command to use.
-No number appears in KEYS (OIT-3's threshold object in tools/f16_thresholds.json is {"count": "exact"}).  The module is
-named after the ticket, not the brief: the runner lets a module activate only keys whose owner is its file stem.
+Kinds: `oit-overflow-view`, `oit-counters`.  Module level is stdlib only: a plan runs without numpy.
+No number appears in KEYS (OIT-3's threshold object in tools/f16_thresholds.json is {"count": "exact"}).
 """
 import json
 import pathlib
-import re
-import sys
+
+from f16_evaluation import finish, import_tools, refusal_fails, sibling
 
 ROWS = 4  # K of decision 12 (the engine's four rows), as tools/f16_keys/05.py
-UV_COMMAND = ("uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f16_check.py "
-              "--evaluate ...")
 
 # f16-keys begin
 KEYS = {
-    "oit-quads@overflow-view": {"gate": "OIT-3", "kind": "oit-overflow-view", "owner": "10", "threshold": "oit3", "controls": ["rows-minus-one"], "scene": "oit-quads", "gated": True, "extra": ["--oit-debug", "overflow"]},
-    "oit-planes-6@overflow-view": {"gate": None, "kind": "oit-overflow-view", "owner": "10", "threshold": None, "controls": [], "scene": "oit-planes-6", "gated": True, "extra": ["--oit-debug", "overflow"]},
-    "oit-planes-8@overflow-view": {"gate": None, "kind": "oit-overflow-view", "owner": "10", "threshold": None, "controls": [], "scene": "oit-planes-8", "gated": True, "extra": ["--oit-debug", "overflow"]},
-    "oit-planes@counters": {"gate": None, "kind": "oit-counters", "owner": "10", "threshold": None, "controls": [], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4"]},
+    "oit-quads@overflow-view": {"gate": "OIT-3", "kind": "oit-overflow-view", "threshold": "oit3", "controls": ["rows-minus-one"], "scene": "oit-quads", "gated": True, "extra": ["--oit-debug", "overflow"]},
+    "oit-planes-6@overflow-view": {"gate": None, "kind": "oit-overflow-view", "threshold": None, "controls": [], "scene": "oit-planes-6", "gated": True, "extra": ["--oit-debug", "overflow"]},
+    "oit-planes-8@overflow-view": {"gate": None, "kind": "oit-overflow-view", "threshold": None, "controls": [], "scene": "oit-planes-8", "gated": True, "extra": ["--oit-debug", "overflow"]},
+    "oit-planes@counters": {"gate": None, "kind": "oit-counters", "threshold": None, "controls": [], "scene": None, "gated": True, "own_capture": False, "needs": ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4"]},
 }
 # f16-keys end
 
@@ -40,39 +35,6 @@ KEYS = {
 for _spec in KEYS.values():
     if _spec["scene"] is not None:
         _spec["preset_dependent"] = False
-
-ACTIVATES = ["oit-quads@count", "oit-absorbers", "oit-absorbers/order=sorted", "oit-absorbers/order=front",
-             "oit-quads/order=sorted", *KEYS]
-
-
-def sanitize(name):
-    return re.sub(r"[/:=]", "_", name)
-
-
-def sibling(folder, own_name, other_name):
-    """The folder of another key's capture next to `folder` (same out directory and suffix), as tools/f16_keys/05.py."""
-    folder = pathlib.Path(folder)
-    return folder.parent / (sanitize(other_name) + folder.name[len(sanitize(own_name)):])
-
-
-def _tools():
-    try:
-        import numpy as np
-        tools = str(pathlib.Path(__file__).resolve().parents[1])
-        if tools not in sys.path:
-            sys.path.insert(0, tools)
-        import f16_reference as ref
-    except ImportError as error:
-        raise RuntimeError(f"the OIT counter kinds need numpy and tools/f16_reference.py ({error}); "
-                           f"run the runner as: {UV_COMMAND}") from error
-    return np, ref
-
-
-def _finish(folder, result):
-    folder = pathlib.Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "evaluation.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
-    return result
 
 
 def _counters(capture, key):
@@ -92,15 +54,16 @@ def _counters(capture, key):
     return transparency, None
 
 
+@refusal_fails
 def evaluate_overflow_view(context, name, spec, folder):
     """The `--oit-debug overflow` capture: magenta (1, 0, 1) count == report overflow == reference; every other pixel black."""
-    np, ref = _tools()
+    ref, = import_tools("f16_reference")
     folder = pathlib.Path(folder)
     if not (folder / "engine.pfm").is_file():
-        return _finish(folder, {"pass": False, "reason": f"missing {folder / 'engine.pfm'}: select {name}", "controls": {}})
+        return finish(folder, {"pass": False, "reason": f"missing {folder / 'engine.pfm'}: select {name}", "controls": {}})
     transparency, problem = _counters(folder, name)
     if problem:
-        return _finish(folder, problem)
+        return finish(folder, problem)
     image = ref.read_pfm(folder / "engine.pfm")
     pixels = int(image.shape[0] * image.shape[1])
     magenta = int(((image[..., 0] == 1.0) & (image[..., 1] == 0.0) & (image[..., 2] == 1.0)).sum())
@@ -125,7 +88,7 @@ def evaluate_overflow_view(context, name, spec, folder):
         if out["reference_above_rows"] != pixels:
             out["pass"] = False
             out["reason"] = f"the reference does not overflow every pixel ({out['reference_above_rows']} of {pixels})"
-            return _finish(folder, out)
+            return finish(folder, out)
     problems = []
     if out["other_pixels"] != 0:
         problems.append(f"{out['other_pixels']} pixels are neither magenta nor black")
@@ -136,13 +99,14 @@ def evaluate_overflow_view(context, name, spec, folder):
     out["pass"] = not problems
     if problems:
         out["reason"] = "; ".join(problems)
-    return _finish(folder, out)
+    return finish(folder, out)
 
 
+@refusal_fails
 def evaluate_counters(context, name, spec, folder):
     """The plain captures of the key's needs: overflow_pixels_last == 0 == the reference's pixels above K, covered ==
     the reference's covered count."""
-    np, ref = _tools()
+    ref, = import_tools("f16_reference")
     folder = pathlib.Path(folder)
     out = {"captures": {}, "controls": {}}
     problems = []
@@ -150,7 +114,7 @@ def evaluate_counters(context, name, spec, folder):
         capture = sibling(folder, name, key)
         transparency, problem = _counters(capture, key)
         if problem:
-            return _finish(folder, problem)
+            return finish(folder, problem)
         summary = ref.analyse(capture / "snapshot", ROWS).summary
         entry = {"report_covered": int(transparency["covered_pixels_last"]),
                  "report_overflow": int(transparency["overflow_pixels_last"]),
@@ -166,7 +130,7 @@ def evaluate_counters(context, name, spec, folder):
     out["pass"] = not problems
     if problems:
         out["reason"] = "; ".join(problems)
-    return _finish(folder, out)
+    return finish(folder, out)
 
 
 KINDS = {"oit-overflow-view": evaluate_overflow_view, "oit-counters": evaluate_counters}

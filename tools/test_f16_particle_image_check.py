@@ -2,7 +2,7 @@
 """F16 ticket 33a (brief 33a1): tests of tools/f16_particle_image_check.py (the backend of the PAR-4 / PAR-4b keys) and of the key module
 tools/f16_keys/33a.py.
 
-A `fake-renderer` shell script (a temporary folder, no GPU, no lock, the wrapper is never run) records its argv, prints the canned log, copies the
+A `fake-renderer` shell script (a temporary folder, no GPU, no lock) records its argv, prints the canned log, copies the
 canned report, dump files, PFM and snapshot folder to the paths named by the options of its command line and exits with the canned code; the
 backend's `main` runs in process.  The canned set is chosen by the argv: `--particles off` serves the background set, `--debug-particles-corrupt`
 the control set, everything else the main set.  The canned scene is a 256 x 160 camera at the origin looking along -z with three overlapping alpha
@@ -31,9 +31,12 @@ REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402
+import capture_run  # noqa: E402
 import f16_check  # noqa: E402
 import f16_particles_reference as ref  # noqa: E402
 import f16_particle_image_check as check  # noqa: E402
+import gpu_lock  # noqa: E402
+import particle_run  # noqa: E402
 
 # --- the commands of the brief (frozen b), typed ----------------------------------------------------------------------------------------
 HEAD = ("--scene procedural --bench 2 --material-scenario {scene} --render-path visibility --geometry-path mesh --rt off --shadows off "
@@ -251,11 +254,11 @@ class Base(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             stack.enter_context(contextlib.redirect_stdout(out))
             stack.enter_context(contextlib.redirect_stderr(err))
-            stack.enter_context(mock.patch.object(check.gpu_lock, "running_gpu_processes", return_value=list(busy)))
+            stack.enter_context(mock.patch.object(gpu_lock, "running_gpu_processes", return_value=list(busy)))
             if patched_run is not None:
-                stack.enter_context(mock.patch.object(check.subprocess, "run", patched_run))
+                stack.enter_context(mock.patch.object(subprocess, "run", patched_run))
             if patched_write is not None:
-                stack.enter_context(mock.patch.object(check, "write_summary", patched_write))
+                stack.enter_context(mock.patch.object(capture_run, "write_summary", patched_write))
             code = check.main(argv)
         self.stdout, self.stderr = out.getvalue(), err.getvalue()
         return code
@@ -649,7 +652,7 @@ class Crashes(Base):
         (self.outdir / "summary.json").mkdir(parents=True)
         err = io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err), \
-                mock.patch.object(check.gpu_lock, "running_gpu_processes", return_value=[]):
+                mock.patch.object(gpu_lock, "running_gpu_processes", return_value=[]):
             code = check.main([str(self.renderer), str(self.outdir), "budget-count"])
         self.assertEqual(code, 3)
         self.assertEqual(len([line for line in err.getvalue().splitlines() if line.strip()]), 1, err.getvalue())
@@ -698,81 +701,39 @@ class Usage(Base):
 KEY_NAMES = {"particles-image-sparse": ("PAR-4", "par4", "pool-order", "sparse"),
              "particles-image-dense": ("PAR-4", "par4", "pool-order", "dense"),
              "particles-budget@count": ("PAR-4b", "par4b", "skip-group", "budget-count")}
-ACTIVATION = ("ACTIVATES = [" + ", ".join(repr(name) for name in (*KEY_NAMES, "pending:PAR-4:33b", "pending:PAR-4b:33b")) + "]\nKEYS = {}\n")
 
 
 class Registry(unittest.TestCase):
-    """The registry facts of the three keys (never the real state: pending today, active once ticket 33b's module exists)."""
+    """The registry facts of the three keys."""
 
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-particle-image-keys-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        self.folder = self.tmp / "keys"
-        self.folder.mkdir()
-        for path in sorted(f16_check.KEYS_DIR.glob("*.py")):
-            if path.stem != "33b":
-                shutil.copy(path, self.folder / path.name)
 
     def test_the_real_registry_lists_the_three_keys(self):
         registry = f16_check.load_registry()
         for name, (gate, threshold, control, rig) in KEY_NAMES.items():
             with self.subTest(key=name):
                 spec = registry.keys[name]
-                self.assertEqual((spec["module"], spec["owner"], spec["gate"], spec["threshold"]), ("33a", "33b", gate, threshold))
+                self.assertEqual((spec["module"], spec["gate"], spec["threshold"]), ("33a", gate, threshold))
                 self.assertEqual((spec["kind"], spec["controls"], spec["scene"], spec["gated"]), ("script", [control], None, True))
-                self.assertEqual((spec["script"], spec["rig"]), ("tools/f16_particle_image_check.sh", rig))
+                self.assertEqual((spec["script"], spec["rig"]), ("tools/f16_particle_image_check.py", rig))
                 self.assertIn(rig, check.RIGS)
                 self.assertIn(control, check.RIGS[rig]["controls"])
                 self.assertEqual(f16_check._numbers(spec), [])
 
-    def test_without_ticket_33b_the_keys_are_pending(self):
-        registry = f16_check.load_registry(self.folder)
-        for name in KEY_NAMES:
-            self.assertEqual(f16_check.key_state(registry, name), "pending")
-        table = f16_check.gate_table(registry)
-        self.assertFalse(table["PAR-4"]["active"])
-        self.assertFalse(table["PAR-4b"]["active"])
-        self.assertNotIn("pending:PAR-4:33b", registry.retired)
-
-    def test_a_module_of_ticket_33b_activates_the_keys_and_retires_the_placeholders(self):
-        (self.folder / "33b.py").write_text(ACTIVATION)
-        registry = f16_check.load_registry(self.folder)
-        for name in KEY_NAMES:
-            self.assertEqual(f16_check.key_state(registry, name), "active")
-        self.assertEqual(f16_check.key_state(registry, "pending:PAR-4:33b"), "retired")
-        self.assertEqual(f16_check.key_state(registry, "pending:PAR-4b:33b"), "retired")
-        table = f16_check.gate_table(registry)
-        self.assertTrue(table["PAR-4"]["active"])
-        self.assertTrue(table["PAR-4b"]["active"])
-
-    def test_the_same_activation_from_another_module_is_refused(self):
-        (self.folder / "33c.py").write_text(ACTIVATION)
-        with self.assertRaises(f16_check.RegistryError) as raised:
-            f16_check.load_registry(self.folder)
-        self.assertIn("owned by ticket 33b", str(raised.exception))
-
-    def test_plan_mode_prints_the_pending_state_and_no_capture_line(self):
+    def test_plan_mode_prints_no_capture_line(self):
         for name, (gate, _, _, _) in KEY_NAMES.items():
             with self.subTest(key=name):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
                     try:
-                        code = f16_check.main(["--out", str(self.tmp / "plan"), "--binary", "/b/phosphor", "--only", name, "--keys-dir",
-                                               str(self.folder)])
+                        code = f16_check.main(["--out", str(self.tmp / "plan"), "--binary", "/b/phosphor", "--only", name])
                     except SystemExit as exit_:
                         code = exit_.code
                 self.assertEqual(code, 0, out.getvalue())
                 lines = [line for line in out.getvalue().splitlines() if line.startswith("#") or "particle_image_check" in line]
-                self.assertEqual(lines, [f"# {name}: pending (ticket 33b, gate {gate})"])
-
-
-class Wrapper(unittest.TestCase):
-    def test_the_wrapper_is_the_uv_line_of_the_decal_wrapper_and_not_executable(self):
-        path = HERE / "f16_particle_image_check.sh"
-        lines = path.read_text().splitlines()
-        self.assertEqual(lines[0], "#!/bin/zsh")
-        self.assertIn('exec uv run --offline --no-project --python 3.13 --with numpy python -I "${0:A:h}/f16_particle_image_check.py" "$@"', lines)
-        self.assertFalse(os.access(path, os.X_OK))
+                self.assertEqual(lines, [f"# {name}: gate {gate}"])
 
 
 # --- VariantRigs (ticket 33b, brief 33b1): the thirteen rows of tools/f16_keys/33b.py ----------------------------------------------------
@@ -966,7 +927,7 @@ class VariantRigs(Base):
         self.assertEqual(len(NEW_ROWS), 13)
         self.assertEqual({name: check.RIGS[name] for name in NEW_ROWS}, NEW_ROWS)
         self.assertEqual(set(check.RIGS), set(NEW_ROWS) | {"sparse", "dense", "budget-count"})
-        self.assertEqual((check.ROW_BUDGET_SECONDS, check.ROW_PROCESS_SECONDS, check.CLI_TIMEOUT_SECONDS), (260, 120, 30))
+        self.assertEqual((check.ROW_BUDGET_SECONDS, check.ROW_PROCESS_SECONDS, particle_run.CLI_TIMEOUT_SECONDS), (260, 120, 30))
         self.assertEqual((check.CAP_TRIANGLES_LAST, check.CAP_TRIANGLES_CAPPED, check.CAP_INSTANCES_CAPPED), (3145727, 1048577, 2))
         self.assertEqual((check.LATE_FRAMES, check.LATE_WARMUP), (56, 64))
 
@@ -976,9 +937,9 @@ class VariantRigs(Base):
                  ("sparse", image_canned(scene), None, [130, 130]), ("sparse-rt", variant_canned(scene), None, [120, 120]))
         for rig, canned, control, expected in cases:
             with self.subTest(rig=rig):
-                with mock.patch.object(check, "run_renderer", wraps=check.run_renderer) as spy:
+                with mock.patch.object(particle_run, "run_renderer", wraps=particle_run.run_renderer) as spy:
                     self.assert_verdict(self.run_case(rig, canned, control=control), 0)
-                self.assertEqual([call.args[3] for call in spy.call_args_list], expected)
+                self.assertEqual([call.args[2] for call in spy.call_args_list], expected)
 
     def test_an_exhausted_row_budget_is_invalid_and_starts_nothing(self):
         with mock.patch.object(check, "ROW_BUDGET_SECONDS", 0):
@@ -1297,8 +1258,7 @@ class VariantRigs(Base):
         self.assertIn("activation-allocations", self.reason())
         self.assert_verdict(self.run_case("late", late_canned(scene, gate=(LATE_GATE, LATE_GATE))), 3)
 
-    def test_the_cli_runs_with_the_smaller_of_its_timeout_and_the_remaining_budget(self):
-        scene = Scene()
+    def test_the_cli_gets_no_more_than_the_remaining_budget(self):
         timeouts = []
 
         def spy(command, *args, **kwargs):
@@ -1306,13 +1266,10 @@ class VariantRigs(Base):
                 timeouts.append(kwargs["timeout"])
             return real_run(command, *args, **kwargs)
         real_run = subprocess.run
-        with mock.patch.object(check.subprocess, "run", spy):
-            self.assert_verdict(self.run_case("late", late_canned(scene)), 0)
-            self.assertEqual(timeouts, [30])
-            with mock.patch.object(check, "ROW_BUDGET_SECONDS", 5):
-                self.assert_verdict(self.run_case("late", late_canned(scene)), 0)
-        self.assertEqual(len(timeouts), 2)
-        self.assertTrue(0 < timeouts[1] <= 5, timeouts)
+        with mock.patch.object(subprocess, "run", spy), mock.patch.object(check, "ROW_BUDGET_SECONDS", 5):
+            self.assert_verdict(self.run_case("late", late_canned(Scene())), 0)
+        self.assertEqual(len(timeouts), 1)
+        self.assertTrue(0 < timeouts[0] <= 5, timeouts)
 
 
 # --- the registry facts of the thirteen keys (tools/f16_keys/33b.py, brief 33b1) ---------------------------------------------------------
@@ -1340,53 +1297,12 @@ class VariantRegistry(unittest.TestCase):
         for name, (gate, threshold, controls, gated, rig) in NEW_KEYS.items():
             with self.subTest(key=name):
                 spec = registry.keys[name]
-                self.assertEqual((spec["module"], spec["owner"], spec["gate"], spec["threshold"]), ("33b", "33b", gate, threshold))
+                self.assertEqual((spec["module"], spec["gate"], spec["threshold"]), ("33b", gate, threshold))
                 self.assertEqual((spec["kind"], spec["controls"], spec["scene"], spec["gated"]), ("script", controls, None, gated))
-                self.assertEqual((spec["script"], spec["rig"]), ("tools/f16_particle_image_check.sh", rig))
+                self.assertEqual((spec["script"], spec["rig"]), ("tools/f16_particle_image_check.py", rig))
                 self.assertIn(rig, check.RIGS)
                 self.assertEqual(list(check.RIGS[rig]["controls"]), controls)
-                self.assertEqual(f16_check.key_state(registry, name), "active")
                 self.assertEqual(f16_check._numbers(spec), [])
-
-    def test_the_keys_of_33a_are_active_and_the_placeholders_retired(self):
-        registry = f16_check.load_registry()
-        for name in ("particles-image-sparse", "particles-image-dense", "particles-budget@count"):
-            self.assertEqual(f16_check.key_state(registry, name), "active")
-        self.assertEqual(f16_check.key_state(registry, "pending:PAR-4:33b"), "retired")
-        self.assertEqual(f16_check.key_state(registry, "pending:PAR-4b:33b"), "retired")
-        table = f16_check.gate_table(registry)
-        self.assertTrue(table["PAR-4"]["active"])
-        self.assertTrue(table["PAR-4b"]["active"])
-
-    def test_plan_mode_prints_the_active_state(self):
-        tmp = pathlib.Path(tempfile.mkdtemp(prefix="f16-particle-image-plan-"))
-        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            try:
-                code = f16_check.main(["--out", str(tmp / "plan"), "--binary", "/b/phosphor", "--only", "particles-image-sparse"])
-            except SystemExit as exit_:
-                code = exit_.code
-        self.assertEqual(code, 0, out.getvalue())
-        lines = [line for line in out.getvalue().splitlines() if line.startswith("# particles-image-sparse:")]
-        self.assertEqual(lines, ["# particles-image-sparse: active (ticket 33b, gate PAR-4)"])
-
-
-class JudgedFrameFallbacks(unittest.TestCase):
-    """Closure attempt 7 (WP EXCL, task 2): the late async-compile run omits --pipeline-sync, so its first frame draws with the generic
-    pipeline (F3); the fallback draws are judged from the first judged frame (report pipelines.lastFallbackFrame), not from start-up.
-    Failing first: the start-up total condemned every such run; a fallback draw in a judged frame still fails."""
-
-    def problems(self, last, command):
-        report = {"particles": {"first_step_frame": 60}, "pipelines": {"fallbackDraws": 8, "lastFallbackFrame": last}}
-        return [p for p in check.process_problems(check.Result(0, "PIPELINES requests 120 | hits 118 | fallbacks 1 (draws 8) | compiled 2\nEXIT 0\n", report, tuple(command))) if "fallback" in p]
-
-    def test_the_first_frame_draws_pass_and_a_draw_in_a_judged_frame_fails(self):
-        command = check.late_command("/bin/phosphor", pathlib.Path("/tmp/x"), "late")
-        self.assertNotIn("--pipeline-sync", command)
-        self.assertEqual(self.problems(0, command), [])
-        self.assertEqual(len(self.problems(119, command)), 1)
-        self.assertEqual(len(check.process_problems(check.Result(0, "PIPELINES requests 120 | hits 118 | fallbacks 1 (draws 8) | compiled 2\nEXIT 0\n", {"pipelines": {"fallbackDraws": 8}}, tuple(command)))), 1)
 
 
 if __name__ == "__main__":

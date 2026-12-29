@@ -15,7 +15,7 @@
   {"file":"README.md","find":"| Area | Current state |","why":"status table that stops at F14"},
   {"file":"docs/RENDERER.md","find":"tools/         apple-sdk-stubs for Linux syntax checks, bench_all.sh","why":"layout map: tools described by 2 of 405 entries"},
   {"file":"docs/RENDERER.md","find":"The owner direction of 2026-11-10 continues with F15 and then F16.","why":"presents integrated phases as future work"},
-  {"file":"tests/CMakeLists.txt","find":"    add_test(NAME f15_corpus_python","why":"pattern for a standard-library Python test"},
+  {"file":"tests/CMakeLists.txt","find":"foreach(name f15_corpus","why":"pattern for a standard-library Python test"},
   {"file":"tests/test_material_extension_pack.cpp","find":"TEST_CASE(\"extension records: feature flags are the feature mask shifted by 8\") {","why":"the feature completeness test goes next to it"},
   {"file":"src/renderer/material_class_manifest.h","find":"inline constexpr u32 kFeatureCount = 9; // MaterialFeature values 0..8 (renderer/material_description.h)","why":"a second feature count and name table, compared by the test; not edited"}],
  "tests": [

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F16 ticket 22 (brief 22b): the backend of the absence keys of tools/f16_keys/22.py.
 
-  python3 -I tools/f16_absence.py BINARY OUTDIR RIG [--control NAME]        (through tools/f16_absence.sh)
+  python3 -I tools/f16_absence.py BINARY OUTDIR RIG [--control NAME]
   python3 -I tools/f16_absence.py --f13-f14 NEW_DIR BASE_DIR OUTDIR         (CPU only)
 
 Absence = a scene without blended draws neither lists the transparency passes nor costs anything: the new binary against the base binary

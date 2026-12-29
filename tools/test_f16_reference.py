@@ -1122,11 +1122,7 @@ class Evaluators(EvaluatorEnv):
         with self.assertRaises(ValueError):
             self.module.evaluate_oit_blend(self.context, "oit-planes-2", spec, self.folder("oit-planes-2"))
 
-    def test_end_to_end_through_the_runner_a_perfect_engine_is_an_unexpected_green_and_an_opaque_one_is_red(self):
-        keys = self.tmp / "keys"
-        keys.mkdir()
-        for ticket in ("04", "05"):
-            shutil.copy(REPO / "tools/f16_keys" / (ticket + ".py"), keys / (ticket + ".py"))
+    def test_end_to_end_through_the_runner_a_perfect_engine_is_green_and_an_opaque_one_is_red(self):
         scene = Scene(ODD)
         scene.add(blended((1.0, 0.5, 0.0), 0.5), _plane(0.1, -1.0))
         scene.add(blended((0.0, 0.5, 1.0), 0.5), _plane(0.1, +1.0))
@@ -1145,12 +1141,11 @@ class Evaluators(EvaluatorEnv):
                     scene.write(folder / "snapshot")
             stdout = io.StringIO()
             with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
-                codes[label] = f16_check.main(["--evaluate", "--expect", "red", "--keys-dir", str(keys), "--out", str(out), "--only", "oit-planes-2",
+                codes[label] = f16_check.main(["--evaluate", "--out", str(out), "--only", "oit-planes-2",
                                                "--only", "oit-backdrop"])
             results = json.loads((out / "results.json").read_text())
             self.assertEqual(sorted(e["key"] for e in results["entries"]), ["oit-backdrop", "oit-planes-2"])
-        self.assertEqual(codes["perfect"], 1)  # a pending key that passes
-        self.assertEqual(codes["opaque"], 0)  # a pending key that fails, as expected in red mode
+        self.assertEqual(codes, {"perfect": 0, "opaque": 1})
 
 
 # --- Registry -------------------------------------------------------------------------------------------------------------------
@@ -1162,7 +1157,6 @@ class Registry(EvaluatorEnv):
         self.assertIn("05", self.registry.modules)
         self.assertEqual([n for n, s in self.registry.keys.items() if s["module"] == "05"], [])
         self.assertEqual(self.module.KEYS, {})
-        self.assertEqual(self.module.ACTIVATES, [])
         self.assertEqual(self.module.ABSORBER_MAX_FRAGMENTS, ABSORBER_MAX)
 
     def test_the_background_rule_maps_every_oit_1_4_5_blend_key_to_a_support_key(self):

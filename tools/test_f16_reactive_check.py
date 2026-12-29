@@ -2,7 +2,7 @@
 """F16 ticket 20a (brief 20a1): tests of tools/f16_reactive_check.py (the backend of the reactive-mask keys) and of the key module
 tools/f16_keys/20a.py.
 
-A `fake-renderer` shell script (a temporary folder, no GPU, no lock, the wrapper is never run) records its argv, prints the canned log, copies the
+A `fake-renderer` shell script (a temporary folder, no GPU, no lock) records its argv, prints the canned log, copies the
 canned report, dump files, PFM, graph dump and snapshot folder to the paths named by the options of its command line and exits with the canned
 code; the backend's `main` runs in process.  The canned set is chosen by the argv, first match wins: `--material-scenario pane-room/bg=1` or
 `--particles off` serves the background set, `--debug-meshlets` the overflow set, `--debug-transparency-corrupt` the control set, everything
@@ -33,6 +33,7 @@ import numpy as np  # noqa: E402
 import f16_check  # noqa: E402
 import f16_particles_reference as ref  # noqa: E402
 import f16_reactive_check as check  # noqa: E402
+import gpu_lock  # noqa: E402
 
 # --- the commands of the brief (item 1), typed ------------------------------------------------------------------------------------------
 TEMPORAL = ("--rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler temporal")
@@ -232,7 +233,7 @@ class Base(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             stack.enter_context(contextlib.redirect_stdout(out))
             stack.enter_context(contextlib.redirect_stderr(err))
-            stack.enter_context(mock.patch.object(check.gpu_lock, "running_gpu_processes", return_value=list(busy)))
+            stack.enter_context(mock.patch.object(gpu_lock, "running_gpu_processes", return_value=list(busy)))
             if small:
                 stack.enter_context(mock.patch.object(check, "WIDTH", width))
                 stack.enter_context(mock.patch.object(check, "HEIGHT", height))
@@ -549,13 +550,10 @@ class Registry(unittest.TestCase):
         for name in self.NAMES:
             with self.subTest(key=name):
                 spec = registry.keys[name]
-                self.assertEqual(spec["owner"], "20a")
                 self.assertEqual(spec["kind"], "script")
-                self.assertIn(name, registry.activated)
-                self.assertEqual(f16_check.key_state(registry, name), "active")
                 self.assertIn(spec["rig"], check.RIGS)
                 self.assertEqual(tuple(spec["controls"]), check.RIGS[spec["rig"]]["controls"])
-        self.assertEqual(sorted(name for name, spec in registry.keys.items() if spec["owner"] == "20a"), sorted(self.NAMES))
+        self.assertEqual(sorted(name for name, spec in registry.keys.items() if spec["module"] == "20a"), sorted(self.NAMES))
 
     def test_the_plan_of_the_first_key(self):
         out = tempfile.mkdtemp(prefix="f16-reactive-plan-")
@@ -564,7 +562,7 @@ class Registry(unittest.TestCase):
         with contextlib.redirect_stdout(stdout):
             code = f16_check.main(["--out", out, "--only", "reactive-pane"])
         self.assertEqual(code, 0)
-        self.assertIn("# reactive-pane: active (ticket 20a, gate None)", stdout.getvalue().splitlines())
+        self.assertIn("# reactive-pane: gate None", stdout.getvalue().splitlines())
 
 
 if __name__ == "__main__":
