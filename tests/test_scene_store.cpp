@@ -2469,6 +2469,50 @@ TEST_CASE("Store: a recycled id does not wait for the hold of a dead entity") {
     CHECK(w.store.heldPlacementCount() == 0u);
 }
 
+TEST_CASE("Store: what a release applies reaches the GPU") {
+    enum class Hold { LibraryEdit, OwnEdit, NewPlacement, MovedPlacement };
+    for (const Hold hold : {Hold::LibraryEdit, Hold::OwnEdit, Hold::NewPlacement, Hold::MovedPlacement}) {
+        CAPTURE(int(hold));
+        World w(6);
+        w.padMaterials(64); // enough of them that the changed ones go out as deltas
+        w.add(0, glm::vec3(3.0f), glm::vec3(1.0f), 5);
+        w.store.setBlendGate(false);
+        const EntityID waits = w.add(1, glm::vec3(2.0f), glm::vec3(1.0f), 3, hold == Hold::OwnEdit);
+        if (hold == Hold::NewPlacement) w.ecs.getComponent<MeshInstanceComponent>(waits).setVisible(false);
+        Sim gpu;
+        ExtSim gpuExt;
+        const auto step = [&] {
+            w.sync();
+            REQUIRE(w.verify() == "");
+            const Sim::Result r = gpu.step(w.store, w.ecs, w.all);
+            CHECK(r.bytesOk);
+            CHECK(r.worldOk);
+            CHECK(gpuExt.apply(w.store));
+            w.ecs.endFrame();
+        };
+        step();
+
+        const MaterialComponent blended = blendedMaterial(true);
+        if (hold == Hold::LibraryEdit) REQUIRE(w.scene.setMaterialDescription(3, *blended.extension));
+        else if (hold == Hold::OwnEdit) w.ecs.getComponent<MaterialComponent>(waits) = blended;
+        else w.ecs.addComponent(waits, MaterialComponent(blended));
+        w.ecs.getComponent<MeshInstanceComponent>(waits).setVisible(true);
+        // A second edit with a feature of its own: neither of the two alone leaves the union that the gate covers.
+        MaterialDescription other;
+        other.base.alphaMode = MaterialAlphaMode::Blend;
+        other.iridescence.emplace();
+        REQUIRE(w.scene.setMaterialDescription(5, other));
+        step();
+        REQUIRE(w.store.heldEditCount() == 2u);
+        REQUIRE(w.store.placementHeld(waits) == (hold == Hold::NewPlacement || hold == Hold::MovedPlacement));
+
+        w.store.setBlendGate(true, w.store.releasedPipelineUnion());
+        step();
+        CHECK(w.store.heldEditCount() == 0u);
+        CHECK_FALSE(w.store.stats().fullMaterials);
+    }
+}
+
 TEST_CASE("Store: the hold of a dead entity is not an apply") {
     enum class Hold { NewPlacement, MovedPlacement, OwnEdit };
     for (const Hold hold : {Hold::NewPlacement, Hold::MovedPlacement, Hold::OwnEdit})
