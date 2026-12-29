@@ -2528,3 +2528,79 @@ TEST_CASE("Store: a build decides each entity once") {
     CHECK(w.store.refusals() == 1u);
     CHECK(w.store.instanceCount() == 0u);
 }
+
+TEST_CASE("Store: a bucket created before another keeps the holes of both") {
+    World w;
+    const EntityID first = w.add(1);
+    w.add(1);
+    w.frame();
+    const u32 hole = w.store.slotOf(first);
+    w.ecs.destroyEntity(first);
+    w.frame();
+
+    REQUIRE(w.store.buckets().size() == 1);
+    const EntityID a = w.add(0);
+    const EntityID b = w.add(0);
+    w.sync();
+    REQUIRE(w.store.buckets().size() == 2);
+    CHECK(w.verify() == "");
+    CHECK(w.store.slotOf(a) != hole);
+    CHECK(w.store.slotOf(b) != hole);
+    w.ecs.endFrame();
+
+    const EntityID later = w.add(1);
+    w.sync();
+    CHECK(w.verify() == "");
+    CHECK(w.store.slotOf(later) == hole);
+    w.ecs.endFrame();
+
+    const u32 second = w.store.slotOf(a);
+    w.ecs.destroyEntity(a);
+    w.sync();
+    w.ecs.endFrame();
+    const EntityID again = w.add(0);
+    w.sync();
+    CHECK(w.verify() == "");
+    CHECK(w.store.slotOf(again) == second);
+}
+
+TEST_CASE("Store: one bucket for each class and mesh") {
+    World w;
+    const auto addSix = [&] {
+        for (u32 mesh = 0; mesh < 3; ++mesh)
+            for (const float side : {1.0f, -1.0f})
+                w.add(mesh, glm::vec3(0.0f), glm::vec3(side, 1.0f, 1.0f));
+    };
+    addSix();
+    w.frame();
+    REQUIRE(w.store.buckets().size() == 6);
+    for (u32 n = 0; n < 3; ++n) {
+        addSix();
+        w.sync();
+        CHECK(w.store.buckets().size() == 6);
+        CHECK(w.verify() == "");
+        w.ecs.endFrame();
+    }
+    for (const SceneBucket& b : w.store.buckets()) CHECK(b.count == 4u);
+}
+
+TEST_CASE("Store: a class change leaves its hole in the old bucket") {
+    World w;
+    const EntityID a = w.add(0);
+    w.add(0);
+    w.add(0, glm::vec3(0.0f), glm::vec3(1.0f), 1);
+    w.frame();
+    const u32 hole = w.store.slotOf(a);
+
+    w.ecs.getComponent<MeshInstanceComponent>(a).materialIndex = 1;
+    w.sync();
+    CHECK(w.verify() == "");
+    CHECK(bucketOf(w, a).cull == CullClass::None);
+    w.ecs.endFrame();
+
+    const EntityID b = w.add(0);
+    w.sync();
+    CHECK(w.verify() == "");
+    CHECK(w.store.slotOf(b) == hole);
+    CHECK(bucketOf(w, b).count == 2u);
+}

@@ -116,7 +116,6 @@ struct SceneStore::Impl {
     struct Ent {
         Decision d;
         u32  slot = NONE;      // placed slot
-        u32  bucket = NONE;    // bucket id (stable) of the placed slot
         u32  matSlot = NONE;   // persistent per-entity material (relative to the library)
         u32  parent = NONE;    // linked hierarchy parent (HierarchyComponent), placed or not
         u32  firstChild = NONE, nextSib = NONE, prevSib = NONE;
@@ -178,9 +177,6 @@ struct SceneStore::Impl {
     std::vector<u32>              instStamp_, nodeStamp_, motStamp_, rootStamp_, matStamp_;
 
     std::vector<SceneBucket>      buckets_;     // sorted by key
-    std::vector<u32>              posIds_;      // position -> bucket id
-    std::vector<u32>              idPos_;       // bucket id -> position
-    std::unordered_map<u64, u32>  keyToId_;
     std::vector<GPUDrawBucket>    gpuBuckets_;
     std::vector<u32>              commandBuckets_;
     std::array<ClassRange, SCENE_CULL_CLASSES> classRanges_{};
@@ -190,7 +186,7 @@ struct SceneStore::Impl {
     std::vector<u32> csrOffsets_, csrSlots_, csrScratch_, csrSlotsNew_, csrCursor_;
     std::vector<u32> dirtyRoots_;
     std::vector<u32> wholeRoots_; // wholeUploadRoots() scratch (sixth review item 2)
-    std::vector<std::vector<u32>> holes_; // per bucket id: free slots inside [firstSlot, firstSlot + used)
+    std::vector<std::vector<u32>> holes_; // in bucket order: free slots inside [firstSlot, firstSlot + used)
     std::vector<u32> motionParentSlots_, motionParentScratch_;
     bool motionParentsDirty_ = true; // the set changed or one of its slots moved
 
@@ -879,6 +875,12 @@ struct SceneStore::Impl {
     // --- buckets ------------------------------------------------------------------------
     [[nodiscard]] static u64 keyOf(const SceneBucket& b) { return makeKey(b.cull, b.mesh); }
 
+    [[nodiscard]] u32 bucketPos(u64 key) const {
+        const auto it = std::lower_bound(buckets_.begin(), buckets_.end(), key,
+                                         [](const SceneBucket& x, u64 k) { return keyOf(x) < k; });
+        return static_cast<u32>(it - buckets_.begin());
+    }
+
     u32 createBucket(u64 key, u32 capacity) {
         SceneBucket b;
         b.mesh      = static_cast<u32>(key & 0xFFFFFFFFu);
@@ -886,19 +888,12 @@ struct SceneStore::Impl {
         b.capacity  = capacity;
         b.firstSlot = slotEnd();
         growSlots(b.firstSlot + capacity);
-        const auto it = std::lower_bound(buckets_.begin(), buckets_.end(), key,
-                                         [](const SceneBucket& x, u64 k) { return keyOf(x) < k; });
-        const u32 pos = static_cast<u32>(it - buckets_.begin());
-        const u32 id  = static_cast<u32>(idPos_.size());
-        buckets_.insert(it, b);
-        posIds_.insert(posIds_.begin() + pos, id);
-        idPos_.push_back(pos);
-        holes_.emplace_back();
-        for (u32 p = pos; p < posIds_.size(); ++p) idPos_[posIds_[p]] = p;
-        keyToId_[key] = id;
+        const u32 pos = bucketPos(key);
+        buckets_.insert(buckets_.begin() + pos, b);
+        holes_.emplace(holes_.begin() + pos);
         bucketsDirty_ = true;
         structure_    = true;
-        return id;
+        return pos;
     }
 
     // An entity was relocated to another slot; the mirror content is already in
@@ -945,28 +940,23 @@ struct SceneStore::Impl {
 
     void addToBucket(u32 e) {
         const u64 key = ent_[e].d.key;
-        auto it = keyToId_.find(key);
-        const u32 id = it != keyToId_.end() ? it->second : createBucket(key, MIN_BUCKET);
-        u32 pos = idPos_[id];
-        std::vector<u32>& holes = holes_[id];
+        u32 pos = bucketPos(key);
+        if (pos == buckets_.size() || keyOf(buckets_[pos]) != key) pos = createBucket(key, MIN_BUCKET);
+        std::vector<u32>& holes = holes_[pos];
         u32 slot;
         if (!holes.empty()) {
             slot = holes.back();
             holes.pop_back();
             ++buckets_[pos].count;
         } else {
-            if (buckets_[pos].used == buckets_[pos].capacity) {
-                relocate(pos);
-                pos = idPos_[id];
-            }
+            if (buckets_[pos].used == buckets_[pos].capacity) relocate(pos);
             SceneBucket& b = buckets_[pos];
             slot = b.firstSlot + b.used++;
             ++b.count;
         }
         slotEntity_[slot] = e;
         Ent& en = ent_[e];
-        en.slot   = slot;
-        en.bucket = id;
+        en.slot = slot;
         if (en.d.depth > 0 || en.liveChildren > 0) csrDirty_ = true;
     }
 
@@ -996,7 +986,8 @@ struct SceneStore::Impl {
 
         // No other instance moves: the slot becomes a hole of its bucket
         // (zeroed: never valid, never culled in, degenerate if drawn).
-        SceneBucket& b = buckets_[idPos_[en.bucket]];
+        const u32 pos = bucketPos(en.d.key);
+        SceneBucket& b = buckets_[pos];
         const u32 hole = en.slot;
         if (instances_[hole].flags & INSTANCE_FLAG_VALID) removeUse(instances_[hole].materialIndex); // F16 (ticket 06)
         instances_[hole]  = GPUInstance{};
@@ -1009,11 +1000,10 @@ struct SceneStore::Impl {
         if (hole + 1 == b.firstSlot + b.used) {
             --b.used; // the last used slot: no hole to remember
         } else {
-            holes_[en.bucket].push_back(hole);
+            holes_[pos].push_back(hole);
         }
         --b.count;
-        en.slot   = NONE;
-        en.bucket = NONE;
+        en.slot = NONE;
     }
 
     // --- records ------------------------------------------------------------------------
@@ -1218,7 +1208,7 @@ struct SceneStore::Impl {
         ent_.clear();
         instances_.clear(); nodes_.clear(); motions_.clear(); materials_.clear(); slotEntity_.clear();
         instStamp_.clear(); nodeStamp_.clear(); motStamp_.clear(); rootStamp_.clear(); matStamp_.clear();
-        buckets_.clear(); posIds_.clear(); idPos_.clear(); keyToId_.clear(); holes_.clear();
+        buckets_.clear(); holes_.clear();
         gpuBuckets_.clear(); commandBuckets_.clear(); classRanges_ = {};
         motionSlots_.clear(); motionParents_.clear(); motionParentSlots_.clear();
         motionParentsDirty_ = true;
@@ -1887,12 +1877,11 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
     for (EntityID e : mi.entities()) expOf(e);
 
     // Buckets: order, regions, ownership.
-    if (buckets_.size() != posIds_.size() || buckets_.size() != idPos_.size()) return "bucket id tables inconsistent";
+    if (buckets_.size() != holes_.size()) return "hole lists differ from the buckets";
     std::vector<u32> owner(slotEnd(), NONE);
     for (u32 p = 0; p < buckets_.size(); ++p) {
         const SceneBucket& b = buckets_[p];
         if (p > 0 && !(keyOf(buckets_[p - 1]) < keyOf(b))) return fmt("buckets not sorted at %u", p);
-        if (idPos_[posIds_[p]] != p) return fmt("bucket id table wrong at %u", p);
         if (b.count > b.used || b.used > b.capacity) return fmt("bucket %u count > used > capacity", p);
         if (uint64_t(b.firstSlot) + b.capacity > slotEnd()) return fmt("bucket %u region beyond slot space", p);
         for (u32 s = b.firstSlot; s < b.firstSlot + b.capacity; ++s) {
@@ -1961,9 +1950,10 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         if (e >= ent_.size() || ent_[e].slot == NONE) return fmt("entity %u missing from the store", e);
         const Ent& en = ent_[e];
         const u32 s = en.slot;
-        const auto it = keyToId_.find(makeKey(static_cast<CullClass>(x.cls), x.mesh));
-        if (it == keyToId_.end()) return fmt("entity %u: no bucket for its (class, mesh)", e);
-        const SceneBucket& b = buckets_[idPos_[it->second]];
+        const u64 key = makeKey(static_cast<CullClass>(x.cls), x.mesh);
+        const u32 pos = bucketPos(key);
+        if (pos == buckets_.size() || keyOf(buckets_[pos]) != key) return fmt("entity %u: no bucket for its (class, mesh)", e);
+        const SceneBucket& b = buckets_[pos];
         if (s < b.firstSlot || s >= b.firstSlot + b.used) return fmt("entity %u: slot %u outside its bucket", e, s);
         if (slotEntity_[s] != e) return fmt("entity %u: slotEntity mismatch", e);
 
