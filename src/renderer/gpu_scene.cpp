@@ -134,18 +134,17 @@ u32 GpuScene::addMaterial(const GPUMaterial& material) {
 u32 GpuScene::addMaterial(const GPUMaterial& material, MaterialDescription description, std::string name,
                           MaterialSupportReport support) {
     materials_.push_back(material);
-    const u32 index = static_cast<u32>(materials_.size() - 1);
-    if (!name.empty()) materialByName_.emplace(name, index); // first one wins
     materialDescriptions_.push_back(std::move(description));
     materialNames_.push_back(std::move(name));
     materialSupport_.push_back(std::move(support));
-    return index;
+    return static_cast<u32>(materials_.size() - 1);
 }
 
 std::optional<u32> GpuScene::findMaterial(const std::string& name) const {
-    const auto it = materialByName_.find(name);
-    if (it == materialByName_.end()) return std::nullopt;
-    return it->second;
+    if (name.empty()) return std::nullopt;
+    const auto it = std::find(materialNames_.begin(), materialNames_.end(), name);
+    if (it == materialNames_.end()) return std::nullopt;
+    return static_cast<u32>(it - materialNames_.begin());
 }
 
 void GpuScene::addAssetUnknownExtensions(const std::vector<std::string>& names) {
@@ -193,7 +192,6 @@ void GpuScene::clear() {
     materialDescriptions_.clear();
     materialNames_.clear();
     materialSupport_.clear();
-    materialByName_.clear();
     assetUnknownExtensions_.clear();
     baseTextureDefaults_ = {};
     sampledLights_.clear();

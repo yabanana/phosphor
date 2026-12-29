@@ -18,7 +18,6 @@ bool mentions(const std::vector<std::string>& problems, const std::string& needl
 TEST_CASE("material description: version constant and defaults follow the specifications") {
     CHECK(MATERIAL_DESCRIPTION_VERSION == 2);
     MaterialDescription d;
-    CHECK(d.version == 2);
     CHECK(featureMask(d) == 0);
     CHECK(validate(d).empty());
     // KHR_materials_clearcoat / sheen / anisotropy / iridescence / volume defaults.

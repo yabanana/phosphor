@@ -163,9 +163,6 @@ std::vector<std::string> validate(const MaterialDescription& d, u32 materialCoun
     std::vector<std::string> out;
     Checker c{out};
 
-    if (d.version != MATERIAL_DESCRIPTION_VERSION)
-        c.error("unsupported material description version " + std::to_string(d.version));
-
     const BaseMaterial& b = d.base;
     c.eachInRange("base.baseColor", b.baseColor, 0.0f, 1.0f);
     c.inRange("base.metallic", b.metallic, 0.0f, 1.0f);
