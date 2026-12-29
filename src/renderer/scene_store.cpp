@@ -124,6 +124,7 @@ struct SceneStore::Impl {
         // record).  heldFlags: of the record it was held for.
         bool routeHeld = false;
         u32  heldMat = NONE, heldTarget = NONE, heldFlags = 0;
+        u32  heldIncarnation = 0; // the entity that waits: a recycled id does not inherit its hold
         bool release = false; // the release of the whole held set places it
     };
 
@@ -1129,6 +1130,7 @@ struct SceneStore::Impl {
         if (!held && en.routeHeld) endPlacementHold(e);
         if (held && !en.routeHeld) {
             heldEntities_.push_back(e);
+            en.heldIncarnation = ecs_->incarnation(e);
             ++routeHoldPlacements_;
         }
         // A placement kept on the material it is drawn with takes that material's cull class (decide() took the desired
@@ -1161,11 +1163,11 @@ struct SceneStore::Impl {
         // the slot it finds is the previous incarnation's: removed whatever the key, its own material slot freed (with its held state),
         // and nothing is drawn for it yet (applyRouteHold's prevMat).  Only the same incarnation keeps what it draws.
         const bool fresh = drawn && instances_[oldSlot].generation != ecs_->incarnation(e);
+        if (ent_[e].routeHeld && ent_[e].heldIncarnation != ecs_->incarnation(e)) endPlacementHold(e);
         if (fresh) {
             // The previous incarnation leaves first, so the decisions below see the store without it (randomized invariants: deciding
             // the new placement while the dead one's own record still counted in the union, then freeing it, held the fresh slot's first
-            // record whole on its zeroed placeholder -- a record naming group 0).  Its held placement state goes with it.
-            if (ent_[e].routeHeld) endPlacementHold(e);
+            // record whole on its zeroed placeholder -- a record naming group 0).
             unplace(e); // its own material slot freed, with the slot's held state (freeMaterial)
         }
         const u32 prevMat = drawn && !fresh ? instances_[oldSlot].materialIndex : NONE;

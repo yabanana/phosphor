@@ -2114,6 +2114,24 @@ MaterialDescriptionPtr specularExt(float ior, float factor, std::array<float, 3>
     return d;
 }
 
+MaterialComponent blendedMaterial(bool clearcoat) {
+    MaterialComponent mc{};
+    mc.blend = true;
+    if (clearcoat) {
+        MaterialDescription d;
+        d.base.alphaMode = MaterialAlphaMode::Blend;
+        d.clearcoat = ClearcoatBlock{0.5f};
+        mc.extension = std::make_shared<MaterialDescription>(d);
+    }
+    return mc;
+}
+
+EntityID addOwnBlended(World& w, bool clearcoat) {
+    const EntityID e = w.add(0);
+    w.ecs.addComponent(e, blendedMaterial(clearcoat));
+    return e;
+}
+
 // Replays extension deltas / full copies like the GPU scatter does.
 struct ExtSim {
     std::vector<GPUMaterialExtRecord> ext;
@@ -2421,4 +2439,21 @@ TEST_CASE("Store: the upload after a lost sync moves the children again") {
     const Sim::Result r = gpu.step(w.store, w.ecs, w.all);
     CHECK(r.bytesOk);
     CHECK(r.worldOk);
+}
+
+TEST_CASE("Store: a recycled id does not wait for the hold of a dead entity") {
+    World w;
+    w.add(0);
+    w.store.setBlendGate(false);
+    w.frame();
+    const EntityID dead = addOwnBlended(w, true);
+    w.frame();
+    REQUIRE(w.store.placementHeld(dead));
+    REQUIRE(w.store.slotOf(dead) == NONE);
+    w.ecs.destroyEntity(dead);
+    const EntityID e = addOwnBlended(w, false);
+    REQUIRE(e == dead);
+    w.frame();
+    CHECK(w.store.slotOf(e) != NONE);
+    CHECK(w.store.heldPlacementCount() == 0u);
 }
