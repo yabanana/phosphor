@@ -1061,6 +1061,252 @@ std::string brokenTransparencyRule(const LaunchOptions& o, const GivenOptions& g
     return {};
 }
 
+// The message of the first rule that the options break once the implications are applied, or an empty text.  The order
+// decides which of several broken rules is reported.
+std::string brokenRule(const LaunchOptions& o, const GivenOptions& given) {
+    const bool lighting = opaqueLightingReceivers(o);
+    if (lighting &&
+        (!o.visibility || o.tileResolve || o.adaptiveShading || o.graphScenario || o.memoryStress || o.transientTest))
+        return "F10-F12 lighting requires --render-path visibility with generic/binned resolve and a scene";
+    if ((!o.volumeOracle.empty() || o.debugVolumeCorrupt) && (!(o.atmosphere || o.fog || o.clouds) || !o.debugLighting))
+        return "Volume oracle/corruption requires F14 and --debug-lighting N";
+    if (o.fogHomogeneous && (!o.fog || o.volumeOracle.empty()))
+        return "Homogeneous fog requires --fog on and --volume-oracle";
+    if (o.debugVolumeCorrupt == VOLUME_CORRUPT_HISTORY && (!o.fog && (!o.clouds || o.cloudFullRate)))
+        return "Volume history control requires fog or reconstructed clouds";
+    if (o.atmoFreezeClock && !(o.atmosphere || o.fog || o.clouds)) return "--atmo-freeze-clock requires F14";
+    if (o.debugVolumeCorrupt == VOLUME_CORRUPT_HISTORY && (!o.atmoFreezeClock || o.fogHomogeneous))
+        return "Volume history control requires --atmo-freeze-clock and a non-homogeneous-fixture history path";
+    if (o.debugVolumeCorrupt == VOLUME_CORRUPT_LIGHT && !o.fog) return "Volume light control requires --fog on";
+    if (o.debugVolumeCorrupt == VOLUME_CORRUPT_MOON && !o.atmosphere)
+        return "Volume moon control requires --atmosphere on";
+    if (o.debugVolumeCorrupt == VOLUME_CORRUPT_STALE_FOG &&
+        (!o.fog || !o.fogHistory || o.fogHomogeneous || o.fogFixtureFalloff >= 0))
+        return "Stale fog control requires --fog on with its history and no analytic fixture";
+    if (o.debugVolumeCorrupt == VOLUME_CORRUPT_CLOUD_EDGE && (!o.clouds || o.cloudFullRate))
+        return "Cloud edge control requires reconstructed clouds";
+    if (o.fogFixtureFalloff >= 0 && (o.fogHomogeneous || !o.fog || o.volumeOracle.empty()))
+        return "Height fog fixture requires --fog on and --volume-oracle, without --fog-homogeneous";
+    if ((o.fogDensity >= 0 || o.fogHeightFalloff >= 0 || o.fogFar >= 0 || !o.fogHistory || o.fogLocalSamples ||
+         o.fogGrid[0]) &&
+        !o.fog)
+        return "Fog controls require --fog on";
+    if ((o.cameraClimb != 0 || o.cameraPitch || o.cameraYawRate != 0 || o.cameraAimSun) &&
+        (!o.benchmark() || !(o.atmosphere || o.fog || o.clouds)))
+        return "Camera controls require --frames and F14";
+    if (o.cameraClimb != 0 && !o.planetCameraHeight) return "--camera-climb requires --planet-camera-height";
+    if (o.cameraAimSun && (o.cameraPitch || !o.atmosphere))
+        return "--camera-aim-sun requires --atmosphere on and excludes --camera-pitch";
+    if (o.captureLinearSignal == CAPTURE_SIGNAL_CLOUD_TRANSMITTANCE &&
+        (!o.clouds || (o.captureLinearSequence.empty() && o.captureLinear.empty())))
+        return "Cloud transmittance capture requires --clouds on and a linear capture";
+    if (o.debugReflectionCorrupt &&
+        (!o.debugLighting || !(o.reflections != ReflectionMode::Off || o.ao != AoMode::Off ||
+                               o.lightingDenoise != LightingDenoiseMode::Off)))
+        return "Reflection control requires F13 and --debug-lighting N";
+    if (o.debugReflectionCorrupt == 1 && (o.lightingDenoise != LightingDenoiseMode::Custom ||
+                                          !(o.reflections != ReflectionMode::Off || o.ao != AoMode::Off ||
+                                            o.directLighting != DirectLightingMode::Legacy || o.gi != GiMode::Off)))
+        return "Reflection history control requires custom denoise and an active signal";
+    if (o.debugShaderLog && (!o.debugHotReloadPath.empty() || !o.shaderDir.empty()))
+        return "--debug-shader-log cannot be combined with shader hot reload (--debug-hot-reload, --shader-dir): the "
+               "reloader rebuilds the default library";
+    if (o.cloudFullRate && !o.clouds) return "--cloud-full-rate requires --clouds on";
+    if (o.cloudMarchSteps && !o.clouds) return "--cloud-march-steps requires --clouds on";
+    if (lighting && o.temporalUpscale)
+        return "Physical Float32 lighting HDR requires native reconstruction; standard temporal ABI is RGBA16";
+    if (o.planetCameraHeight && !o.atmosphere && !o.fog && !o.clouds) return "Planetary camera control requires F14";
+    if ((o.atmoScatteringScale != 1 || o.atmoOzoneScale != 1 || o.atmoMieG > -2 || o.atmoGroundAlbedo >= 0) &&
+        !o.atmosphere)
+        return "Atmosphere parameter controls require --atmosphere on";
+    if ((o.reflections == ReflectionMode::RT || o.ao == AoMode::RTAO) && !o.rtEnabled)
+        return "RT reflections/AO/probe capture require --rt on";
+    if ((!o.reflectionProbePath.empty() || o.reflectionCaptureProbe) && o.reflections == ReflectionMode::Off)
+        return "Probe controls require --reflections";
+    if (o.legacyEnvironment && (o.materialScene.empty() || o.reflections != ReflectionMode::Off ||
+                                o.lightingDenoise != LightingDenoiseMode::Off || o.ao != AoMode::Off))
+        return "--legacy-environment requires --material-scenario, --reflections off, --ao off and --lighting-denoise "
+               "off (a reflection composite would own the declared environment)";
+    if (o.debugProbeNoParallax && (o.reflectionProbePath.empty() && !o.reflectionCaptureProbe))
+        return "--debug-probe-no-parallax requires a captured or cooked probe";
+    if ((o.shadows == ShadowMode::RT || o.directLighting != DirectLightingMode::Legacy || o.gi != GiMode::Off) &&
+        !o.rtEnabled)
+        return "RT sun, local visibility and GI require --rt on";
+    if (!o.reflectionScene.empty() && (!o.bench || *o.bench != 5 || !o.lightingScene.empty()))
+        return "--reflection-scene requires --bench 6 and exclusive scene fixture";
+    if (o.lightingDenoiseEnergy && o.lightingDenoise != LightingDenoiseMode::Custom)
+        return "--lighting-denoise-energy on requires --lighting-denoise custom";
+    if (o.captureLinearSignal == CAPTURE_SIGNAL_AO_FILTERED &&
+        (o.ao == AoMode::Off || o.lightingDenoise != LightingDenoiseMode::Custom))
+        return "Filtered AO capture requires AO and --lighting-denoise custom";
+    if (o.captureLinearSignal == CAPTURE_SIGNAL_SPECULAR_FILTERED &&
+        (o.reflections == ReflectionMode::Off || o.lightingDenoise != LightingDenoiseMode::Custom))
+        return "Filtered specular capture requires reflections and --lighting-denoise custom";
+    if (o.reflectionScene == "ao-temporal-wall" &&
+        (o.ao != AoMode::RTAO || o.aoRadius != 2 || o.gi != GiMode::Off || o.reflections != ReflectionMode::Off ||
+         o.directLighting != DirectLightingMode::Legacy || o.temporalUpscale || o.renderScale != 1 ||
+         o.dynamicResolution || o.temporalViews != 1 || o.resolutionScript || o.referenceScale != 1))
+        return "Physical AO control requires RTAO radius2, fixed native geometry, one view and exclusive AO";
+    if (o.captureLinearSignal == CAPTURE_SIGNAL_INDIRECT_DIFFUSE_FILTERED &&
+        (o.gi == GiMode::Off || o.lightingDenoise != LightingDenoiseMode::Custom))
+        return "Filtered indirect capture requires GI and --lighting-denoise custom";
+    if (o.captureLinearSignal == CAPTURE_SIGNAL_SPECULAR && o.reflections == ReflectionMode::Off)
+        return "Specular capture requires --reflections";
+    if (o.captureLinearSignal == CAPTURE_SIGNAL_AO && o.ao == AoMode::Off) return "AO capture requires --ao";
+    if (o.corpusRig && (!o.bench || *o.bench != 3 || o.scenePath.empty() || o.scenePath == "procedural"))
+        return "--corpus-rig requires --bench 4 and a glTF --scene";
+    const ScenarioFacts scenario = materialScenario(o.materialScene);
+    if (!o.materialOverridesPath.empty() &&
+        (!o.bench || (*o.bench != 3 && !(*o.bench == 1 && scenario.family == ScenarioFamily::Chess)) ||
+         o.scenePath.empty() || o.scenePath == "procedural"))
+        return "--material-overrides requires --bench 4 (or --bench 2 with a chess --material-scenario) and a glTF "
+               "--scene (the overrides name its materials)";
+    if (o.transmissionMotion && scenario.family != ScenarioFamily::Transmission)
+        return "--transmission-motion requires a transmission --material-scenario";
+    // F16 ticket 04: also accepted for the toggle rigs of the transparency bench (a scenario that declares a toggle target), and (ticket 38c) for the decal-toggle rig of the decal bench.
+    if (o.materialToggleEvery > 0 && !scenario.toggles && !scenario.specularGrid)
+        return "--material-toggle-every requires a specular grid --material-scenario";
+    if (!o.materialScene.empty() &&
+        (!o.bench || *o.bench != 1 || !o.lightingScene.empty() || !o.reflectionScene.empty()))
+        return "--material-scenario requires --bench 2 and exclusive scene fixture";
+    // F15.3: the declared environment reaches the image through the reflection transport (--reflections ssr, rt or
+    // probes: no captured probe, so the environment weight; F15.1 ticket 08) or, with reflections off, through the
+    // resolve's own deterministic environment terms.  A scenario without environment (sun/point lights only) has nothing the plain resolve would miss: it runs with
+    // --reflections off --lighting-denoise off (F15.1 ticket 08: --adaptive-shading compares two plain-resolve renders).
+    if (!o.legacyEnvironment && !o.materialScene.empty() && o.reflections == ReflectionMode::Off &&
+        o.lightingDenoise == LightingDenoiseMode::Off && scenario.environment > 0.0f)
+        return "--material-scenario with --reflections off requires --lighting-denoise custom (lit resolve)";
+    if (!o.lightingScene.empty() && (!o.bench || *o.bench != 5)) return "--lighting-scene requires --bench 6";
+    if (!o.switchSequence.empty() &&
+        (o.switchEvery == 0 || !o.bench || o.switchSequence.front() != static_cast<u32>(*o.bench)))
+        return "--switch-sequence requires --switch-every and its first bench equal to --bench";
+    if (!o.captureLinear.empty() && !o.captureLinearSequence.empty())
+        return "Choose single linear capture or linear sequence";
+    if (o.captureLinearAccumulate > 0 &&
+        (o.captureLinear.empty() || o.captureLinearFrame + 1 < o.captureLinearAccumulate))
+        return "--capture-linear-accumulate requires --capture-linear and N <= --capture-linear-frame + 1 (the "
+               "averaged frames end at the capture frame)";
+    if ((!o.captureLinear.empty() || !o.captureLinearSequence.empty()) && (!o.visibility || !o.benchmark()))
+        return "Linear capture requires --render-path visibility and --frames";
+    if ((o.giProbeAnchor || o.giSpacing || o.giGrid[0]) && o.gi == GiMode::Off)
+        return "GI volume controls require --gi";
+    if (!o.debugTransmittanceMap && o.shadows != ShadowMode::CSM)
+        return "--debug-transmittance-map off requires --shadows csm";
+    if (!o.debugReceiverOwn && o.shadows != ShadowMode::CSM) return "--debug-receiver-own off requires --shadows csm";
+    if (!o.debugCsmPlane && o.shadows != ShadowMode::CSM) return "--debug-csm-plane off requires --shadows csm";
+    if ((!o.debugTransmittanceDedup || o.debugTransmittanceInject) && !o.rtEnabled)
+        return "--debug-transmittance-dedup off / --debug-transmittance-inject require --rt on";
+    if (o.debugGiNoVisibility && (!o.debugLighting || o.gi == GiMode::Off || o.debugGiCorrupt))
+        return "--debug-gi-no-visibility requires GI, --debug-lighting N>0 and no GI state corruption";
+    if (o.debugGiCorrupt &&
+        (!o.debugLighting || o.gi == GiMode::Off || (o.debugGiCorrupt == GI_CORRUPT_PDF && o.gi == GiMode::DDGI)))
+        return "GI corruption requires --debug-lighting and an applicable GI mode";
+    if (o.captureLinearSignal == CAPTURE_SIGNAL_INDIRECT_DIFFUSE && o.gi == GiMode::Off)
+        return "Indirect linear signal requires --gi";
+    if (o.captureLinearSignal == CAPTURE_SIGNAL_DIRECT && o.directLighting == DirectLightingMode::Legacy)
+        return "Direct linear signal requires --lighting";
+    if (o.captureLinearSignal == CAPTURE_SIGNAL_SHADOW && o.shadows == ShadowMode::Off)
+        return "Shadow linear signal requires --shadows csm|rt";
+    if ((o.captureLinearSignal == CAPTURE_SIGNAL_SHADOW_POSITION ||
+         o.captureLinearSignal == CAPTURE_SIGNAL_SHADOW_NORMAL) &&
+        !lighting)
+        return "Receiver guide capture requires a lighting producer";
+    if ((!o.exportReference.empty() && o.exportReferenceFrame >= u64(o.warmup) + o.frames) ||
+        (!o.captureLinear.empty() && o.captureLinearFrame >= u64(o.warmup) + o.frames))
+        return "Capture/export frame is outside the requested run";
+    if (!o.exportReference.empty() && !o.benchmark()) return "Reference export requires --frames";
+    if (lighting && o.debugRtDeform) return "F9 diagnostic deformation does not publish raster bounds for lighting";
+    if (o.debugLightingCorrupt == 7 && o.directLighting == DirectLightingMode::Legacy)
+        return "Finite-overflow control requires --lighting";
+    if (o.debugLightingCorrupt == SHADOW_CORRUPT_CASTER && o.shadows != ShadowMode::CSM)
+        return "Caster negative control requires --shadows csm";
+    if ((o.debugLightingCorrupt == 5 || o.debugLightingCorrupt == 6) && o.directLighting != DirectLightingMode::ReSTIR)
+        return "PDF/light negative controls require --lighting restir";
+    if (o.contactShadows && o.shadows == ShadowMode::Off) return "Contact shadows require an enabled shadow signal";
+    if (o.shadowMapResolution < 128 || o.shadowMapResolution > 8192 ||
+        (o.shadowMapResolution & (o.shadowMapResolution - 1)) || o.lightingCandidates < 1 || o.lightingCandidates > 8 ||
+        o.lightingSpatialSamples > 4 || o.giRays < 8 || o.giRays > 512)
+        return "Lighting preset exceeds bounded map/candidate/spatial/ray limits";
+    if (o.gi != GiMode::Off && o.directLighting == DirectLightingMode::Legacy)
+        return "GI requires --lighting clustered, brute or restir for emissive direct transport";
+    if (o.gi == GiMode::ReSTIR && (o.forceApple9 || o.reducedLighting))
+        return "ReSTIR GI requires the full T2 preset; select DDGI on the reduced path";
+    if (o.debugLightingCorrupt && (!lighting || !o.debugLighting))
+        return "Lighting corruption requires an enabled lighting path and --debug-lighting N";
+    if (o.debugLighting && !lighting) return "--debug-lighting requires F10-F12 lighting";
+    // F15.1: the lobe guide is produced by the direct-lighting passes (visibility + mesh path).
+    if (o.debugTransmissionBothBranches &&
+        (!o.debugLighting || o.reflections != ReflectionMode::RT || scenario.family != ScenarioFamily::Transmission))
+        return "--debug-transmission-both-branches requires --debug-lighting, --reflections rt and a transmission "
+               "--material-scenario";
+    if ((o.debugLobeGuideCorrupt || o.debugLobeGuideNoRog || o.debugLobeGuideDelay || !o.debugLobeGuideDump.empty()) &&
+        !o.debugLobeGuide)
+        return "--debug-lobe-guide-corrupt / --debug-lobe-guide-no-rog / --debug-lobe-guide-delay / "
+               "--debug-lobe-guide-dump require --debug-lobe-guide N";
+    if (o.debugLobeGuide && (!o.visibility || o.geometryPath != GeometryPath::Mesh || !needsDirectLightingPasses(o)))
+        return "--debug-lobe-guide requires --render-path visibility, --geometry-path mesh and a lighting path with "
+               "direct-lighting passes (--lighting not legacy, or GI, reflections, AO, denoise or fog)";
+    // F9: diagnostics must never appear accepted when their graph is absent.
+    if (!o.rtEnabled &&
+        (firstNeeding(given, Needs::RayTracing) || o.rtProxyManifest || o.debugView == MeshletDebugView::RT))
+        return "RT settings / --debug-view rt require --rt on";
+    if (!o.rtProxyManifestPath.empty() && !o.rtProxyManifest) return "--rt-proxy-manifest requires --rt-proxy manifest";
+    if (o.million.staticTouch && !o.million.staticHierarchy) return "--scene-static-touch needs --scene-static-hierarchy";
+    if (o.million.burstMotion && o.million.burst == 0) return "--scene-burst-motion needs --scene-burst N >= 1";
+    if (o.million.burstCount > 1 && o.million.burstEvery == 0)
+        return "--scene-burst-count > 1 needs --scene-burst-every E >= 1";
+    if (o.debugRtProxyTransition != RtProxyTransition::None) {
+        if (!o.rtProxyManifest || o.debugRt == 0 || o.switchEvery || o.debugRtDeform ||
+            o.debugRtCorrupt != RtCorruption::None)
+            return "--debug-rt-proxy-transition requires --rt-proxy manifest and --debug-rt N > 0, without "
+                   "switch/deform/corrupt";
+        // The transition happens after eight rendered frames. Preserve an
+        // interactive mode, but reject short benchmark runs including warmup.
+        if (o.benchmark() && u64(o.frames) + o.warmup < 24)
+            return "--debug-rt-proxy-transition needs at least 24 total frames including warmup";
+    }
+    if (o.debugRtDeform && (o.debugRt == 0 || o.debugView != MeshletDebugView::RT || o.rtProxyManifest))
+        return "--debug-rt-deform requires --debug-rt N with N > 0, --debug-view rt and --rt-proxy off";
+    if (o.debugRtCorrupt != RtCorruption::None && o.debugRt == 0)
+        return "--debug-rt-corrupt requires --debug-rt N with N > 0";
+    if (o.rtEnabled && (o.graphScenario || o.memoryStress > 0 || o.transientTest))
+        return "--rt on is unavailable with --graph-scenario, --memory-stress or --transient-test";
+    // F6: combinations the engine cannot honour are refused, never ignored.
+    if (o.geometryPath == GeometryPath::Mesh && o.gpuDriven != GpuDrivenMode::On)
+        return "--geometry-path mesh needs --gpu-driven on (meshlet candidates come from the GPU instance cull)";
+    if (o.forceApple9 && o.hizPath == HiZPath::Sampler)
+        return "--hiz-path sampler needs Apple10 sampler min reduction: refused with --force-family apple9";
+    if (o.geometryPath != GeometryPath::Mesh &&
+        (o.debugMeshlets > 0 || o.debugMeshletsCorrupt != MeshletCorruption::None ||
+         (o.debugView != MeshletDebugView::None && o.debugView != MeshletDebugView::RT)))
+        return "--debug-meshlets / --debug-meshlets-corrupt / --debug-view need --geometry-path mesh";
+    if (std::string broken = brokenTransparencyRule(o, given); !broken.empty()) return broken;
+    if (o.captureLinearSignal >= CAPTURE_SIGNAL_GUIDE_ALBEDO &&
+        o.captureLinearSignal <= CAPTURE_SIGNAL_GUIDE_EMISSION && !needsDirectLightingPasses(o))
+        return "Guide capture requires the direct-lighting module (--lighting clustered|brute|restir, --gi, "
+               "--reflections, "
+               "--ao, --lighting-denoise or --fog)";
+    if (!o.exportFog.empty() && !o.fog) return "--export-fog requires --fog on";
+    if (!o.exportFog.empty() && !o.benchmark()) return "--export-fog requires --frames";
+    // These corruptions act only in the frames of their check.
+    if (o.debugGpuSceneCorrupt != SceneCorruption::None && o.debugGpuScene == 0)
+        return "--debug-gpu-scene-corrupt requires --debug-gpu-scene N";
+    if (o.debugMeshletsCorrupt != MeshletCorruption::None && o.debugMeshlets == 0)
+        return "--debug-meshlets-corrupt requires --debug-meshlets N";
+    if (o.transientTest || o.memoryStress > 0) {
+        for (const std::string* const output :
+             {&o.reportPath, &o.reportFramesPath, &o.frameTracePath, &o.capturePath, &o.captureSequence,
+              &o.captureLinear, &o.captureLinearSequence, &o.exportReference, &o.dumpGraphPath, &o.exportClassManifest,
+              &o.harvestPipelinesPath, &o.debugParticlesDump}) {
+            if (output->empty()) continue;
+            return "--memory-stress and --transient-test exit before the first frame and cannot write " + *output;
+        }
+    }
+    if (!o.reportFramesPath.empty() && !o.gpuTiming)
+        return "--report-frames cannot be combined with --no-gpu-timing: it is the GPU time of every pass";
+    return {};
+}
+
 } // namespace
 
 std::span<const Option> launchOptionTable() { return kOptions; }
@@ -1107,226 +1353,10 @@ bool parseLaunchOptions(int argc, const char* const* argv, LaunchOptions& out, s
         given.push_back(option);
     }
     std::string broken = applyImplications(out, given);
-    if (!broken.empty()) {
-        error = std::move(broken);
-        return false;
-    }
-    const bool lighting = opaqueLightingReceivers(out);
-    if (lighting && (!out.visibility || out.tileResolve || out.adaptiveShading || out.graphScenario || out.memoryStress || out.transientTest)) {
-        error = "F10-F12 lighting requires --render-path visibility with generic/binned resolve and a scene"; return false;
-    }
-    if((!out.volumeOracle.empty()||out.debugVolumeCorrupt) && (!(out.atmosphere||out.fog||out.clouds)||!out.debugLighting)){error="Volume oracle/corruption requires F14 and --debug-lighting N";return false;}
-    if(out.fogHomogeneous&&(!out.fog||out.volumeOracle.empty())){error="Homogeneous fog requires --fog on and --volume-oracle";return false;}
-    if(out.debugVolumeCorrupt==VOLUME_CORRUPT_HISTORY&&(!out.fog&&(!out.clouds||out.cloudFullRate))){error="Volume history control requires fog or reconstructed clouds";return false;}
-    if(out.atmoFreezeClock&&!(out.atmosphere||out.fog||out.clouds)){error="--atmo-freeze-clock requires F14";return false;}
-    if(out.debugVolumeCorrupt==VOLUME_CORRUPT_HISTORY&&(!out.atmoFreezeClock||out.fogHomogeneous)){error="Volume history control requires --atmo-freeze-clock and a non-homogeneous-fixture history path";return false;}
-    if(out.debugVolumeCorrupt==VOLUME_CORRUPT_LIGHT&&!out.fog){error="Volume light control requires --fog on";return false;}
-    if(out.debugVolumeCorrupt==VOLUME_CORRUPT_MOON&&!out.atmosphere){error="Volume moon control requires --atmosphere on";return false;}
-    if(out.debugVolumeCorrupt==VOLUME_CORRUPT_STALE_FOG&&(!out.fog||!out.fogHistory||out.fogHomogeneous||out.fogFixtureFalloff>=0)){error="Stale fog control requires --fog on with its history and no analytic fixture";return false;}
-    if(out.debugVolumeCorrupt==VOLUME_CORRUPT_CLOUD_EDGE&&(!out.clouds||out.cloudFullRate)){error="Cloud edge control requires reconstructed clouds";return false;}
-    if(out.fogFixtureFalloff>=0&&(out.fogHomogeneous||!out.fog||out.volumeOracle.empty())){error="Height fog fixture requires --fog on and --volume-oracle, without --fog-homogeneous";return false;}
-    if((out.fogDensity>=0||out.fogHeightFalloff>=0||out.fogFar>=0||!out.fogHistory||out.fogLocalSamples||out.fogGrid[0])&&!out.fog){error="Fog controls require --fog on";return false;}
-    if((out.cameraClimb!=0||out.cameraPitch||out.cameraYawRate!=0||out.cameraAimSun)&&(!out.benchmark()||!(out.atmosphere||out.fog||out.clouds))){error="Camera controls require --frames and F14";return false;}
-    if(out.cameraClimb!=0&&!out.planetCameraHeight){error="--camera-climb requires --planet-camera-height";return false;}
-    if(out.cameraAimSun&&(out.cameraPitch||!out.atmosphere)){error="--camera-aim-sun requires --atmosphere on and excludes --camera-pitch";return false;}
-    if(out.captureLinearSignal==CAPTURE_SIGNAL_CLOUD_TRANSMITTANCE&&(!out.clouds||(out.captureLinearSequence.empty()&&out.captureLinear.empty()))){error="Cloud transmittance capture requires --clouds on and a linear capture";return false;}
-    if(out.debugReflectionCorrupt&&(!out.debugLighting||!(out.reflections!=ReflectionMode::Off||out.ao!=AoMode::Off||out.lightingDenoise!=LightingDenoiseMode::Off))){error="Reflection control requires F13 and --debug-lighting N";return false;}
-    if(out.debugReflectionCorrupt==1&&(out.lightingDenoise!=LightingDenoiseMode::Custom||!(out.reflections!=ReflectionMode::Off||out.ao!=AoMode::Off||out.directLighting!=DirectLightingMode::Legacy||out.gi!=GiMode::Off))){error="Reflection history control requires custom denoise and an active signal";return false;}
-    if(out.debugShaderLog&&(!out.debugHotReloadPath.empty()||!out.shaderDir.empty())){error="--debug-shader-log cannot be combined with shader hot reload (--debug-hot-reload, --shader-dir): the reloader rebuilds the default library";return false;}
-    if(out.cloudFullRate&&!out.clouds){error="--cloud-full-rate requires --clouds on";return false;}
-    if(out.cloudMarchSteps&&!out.clouds){error="--cloud-march-steps requires --clouds on";return false;}
-    if(lighting && out.temporalUpscale){error="Physical Float32 lighting HDR requires native reconstruction; standard temporal ABI is RGBA16";return false;}
-    if(out.planetCameraHeight&&!out.atmosphere&&!out.fog&&!out.clouds){error="Planetary camera control requires F14";return false;}
-    if((out.atmoScatteringScale!=1||out.atmoOzoneScale!=1||out.atmoMieG>-2||out.atmoGroundAlbedo>=0)&&!out.atmosphere){
-        error="Atmosphere parameter controls require --atmosphere on";return false;}
-    if((out.reflections==ReflectionMode::RT || out.ao==AoMode::RTAO) && !out.rtEnabled){error="RT reflections/AO/probe capture require --rt on";return false;}
-    if((!out.reflectionProbePath.empty() || out.reflectionCaptureProbe) && out.reflections==ReflectionMode::Off){error="Probe controls require --reflections";return false;}
-    if(out.legacyEnvironment&&(out.materialScene.empty()||out.reflections!=ReflectionMode::Off||out.lightingDenoise!=LightingDenoiseMode::Off||out.ao!=AoMode::Off)){error="--legacy-environment requires --material-scenario, --reflections off, --ao off and --lighting-denoise off (a reflection composite would own the declared environment)";return false;}
-    if(out.debugProbeNoParallax&&(out.reflectionProbePath.empty()&&!out.reflectionCaptureProbe)){error="--debug-probe-no-parallax requires a captured or cooked probe";return false;}
-    if ((out.shadows == ShadowMode::RT || out.directLighting != DirectLightingMode::Legacy || out.gi != GiMode::Off) && !out.rtEnabled) {
-        error = "RT sun, local visibility and GI require --rt on"; return false;
-    }
-    if(!out.reflectionScene.empty() && (!out.bench||*out.bench!=5||!out.lightingScene.empty())){error="--reflection-scene requires --bench 6 and exclusive scene fixture";return false;}
-    if(out.lightingDenoiseEnergy&&out.lightingDenoise!=LightingDenoiseMode::Custom){error="--lighting-denoise-energy on requires --lighting-denoise custom";return false;}
-    if(out.captureLinearSignal==CAPTURE_SIGNAL_AO_FILTERED&&(out.ao==AoMode::Off||out.lightingDenoise!=LightingDenoiseMode::Custom)){error="Filtered AO capture requires AO and --lighting-denoise custom";return false;}
-    if(out.captureLinearSignal==CAPTURE_SIGNAL_SPECULAR_FILTERED&&(out.reflections==ReflectionMode::Off||out.lightingDenoise!=LightingDenoiseMode::Custom)){error="Filtered specular capture requires reflections and --lighting-denoise custom";return false;}
-    if(out.reflectionScene=="ao-temporal-wall"&&(out.ao!=AoMode::RTAO||out.aoRadius!=2||out.gi!=GiMode::Off||out.reflections!=ReflectionMode::Off||out.directLighting!=DirectLightingMode::Legacy||out.temporalUpscale||out.renderScale!=1||out.dynamicResolution||out.temporalViews!=1||out.resolutionScript||out.referenceScale!=1)){error="Physical AO control requires RTAO radius2, fixed native geometry, one view and exclusive AO";return false;}
-    if(out.captureLinearSignal==CAPTURE_SIGNAL_INDIRECT_DIFFUSE_FILTERED&&(out.gi==GiMode::Off||out.lightingDenoise!=LightingDenoiseMode::Custom)){error="Filtered indirect capture requires GI and --lighting-denoise custom";return false;}
-    if(out.captureLinearSignal==CAPTURE_SIGNAL_SPECULAR && out.reflections==ReflectionMode::Off){error="Specular capture requires --reflections";return false;}
-    if(out.captureLinearSignal==CAPTURE_SIGNAL_AO && out.ao==AoMode::Off){error="AO capture requires --ao";return false;}
-    if(out.corpusRig && (!out.bench||*out.bench!=3||out.scenePath.empty()||out.scenePath=="procedural")){error="--corpus-rig requires --bench 4 and a glTF --scene";return false;}
-    const ScenarioFacts scenario=materialScenario(out.materialScene);
-    if(!out.materialOverridesPath.empty() && (!out.bench||(*out.bench!=3&&!(*out.bench==1&&scenario.family==ScenarioFamily::Chess))||out.scenePath.empty()||out.scenePath=="procedural")){error="--material-overrides requires --bench 4 (or --bench 2 with a chess --material-scenario) and a glTF --scene (the overrides name its materials)";return false;}
-    if(out.transmissionMotion && scenario.family!=ScenarioFamily::Transmission){error="--transmission-motion requires a transmission --material-scenario";return false;}
-    // F16 ticket 04: also accepted for the toggle rigs of the transparency bench (a scenario that declares a toggle target), and (ticket 38c) for the decal-toggle rig of the decal bench.
-    if(out.materialToggleEvery>0 && !scenario.toggles && !scenario.specularGrid){error="--material-toggle-every requires a specular grid --material-scenario";return false;}
-    if(!out.materialScene.empty() && (!out.bench||*out.bench!=1||!out.lightingScene.empty()||!out.reflectionScene.empty())){error="--material-scenario requires --bench 2 and exclusive scene fixture";return false;}
-    // F15.3: the declared environment reaches the image through the reflection transport (--reflections ssr, rt or
-    // probes: no captured probe, so the environment weight; F15.1 ticket 08) or, with reflections off, through the
-    // resolve's own deterministic environment terms.  A scenario without environment (sun/point lights only) has nothing the plain resolve would miss: it runs with
-    // --reflections off --lighting-denoise off (F15.1 ticket 08: --adaptive-shading compares two plain-resolve renders).
-    if(!out.legacyEnvironment && !out.materialScene.empty() && out.reflections==ReflectionMode::Off && out.lightingDenoise==LightingDenoiseMode::Off && scenario.environment>0.0f){error="--material-scenario with --reflections off requires --lighting-denoise custom (lit resolve)";return false;}
-    if(!out.lightingScene.empty() && (!out.bench || *out.bench!=5)){error="--lighting-scene requires --bench 6";return false;}
-    if(!out.switchSequence.empty() && (out.switchEvery==0 || !out.bench || out.switchSequence.front()!=static_cast<u32>(*out.bench))){error="--switch-sequence requires --switch-every and its first bench equal to --bench";return false;}
-    if(!out.captureLinear.empty() && !out.captureLinearSequence.empty()){error="Choose single linear capture or linear sequence";return false;}
-    if(out.captureLinearAccumulate>0 && (out.captureLinear.empty() || out.captureLinearFrame+1<out.captureLinearAccumulate)){
-        error="--capture-linear-accumulate requires --capture-linear and N <= --capture-linear-frame + 1 (the averaged frames end at the capture frame)";return false;}
-    if((!out.captureLinear.empty() || !out.captureLinearSequence.empty()) && (!out.visibility || !out.benchmark())){error="Linear capture requires --render-path visibility and --frames";return false;}
-    if((out.giProbeAnchor||out.giSpacing||out.giGrid[0])&&out.gi==GiMode::Off){error="GI volume controls require --gi";return false;}
-    if(!out.debugTransmittanceMap && out.shadows!=ShadowMode::CSM){error="--debug-transmittance-map off requires --shadows csm";return false;}
-    if(!out.debugReceiverOwn && out.shadows!=ShadowMode::CSM){error="--debug-receiver-own off requires --shadows csm";return false;}
-    if(!out.debugCsmPlane && out.shadows!=ShadowMode::CSM){error="--debug-csm-plane off requires --shadows csm";return false;}
-    if((!out.debugTransmittanceDedup || out.debugTransmittanceInject) && !out.rtEnabled){error="--debug-transmittance-dedup off / --debug-transmittance-inject require --rt on";return false;}
-    if(out.debugGiNoVisibility && (!out.debugLighting || out.gi==GiMode::Off || out.debugGiCorrupt)) {
-        error="--debug-gi-no-visibility requires GI, --debug-lighting N>0 and no GI state corruption";return false;
-    }
-    if(out.debugGiCorrupt && (!out.debugLighting || out.gi==GiMode::Off || (out.debugGiCorrupt==GI_CORRUPT_PDF && out.gi==GiMode::DDGI))){error="GI corruption requires --debug-lighting and an applicable GI mode";return false;}
-    if(out.captureLinearSignal==CAPTURE_SIGNAL_INDIRECT_DIFFUSE && out.gi==GiMode::Off){error="Indirect linear signal requires --gi";return false;}
-    if(out.captureLinearSignal==CAPTURE_SIGNAL_DIRECT && out.directLighting==DirectLightingMode::Legacy){error="Direct linear signal requires --lighting";return false;}
-    if(out.captureLinearSignal==CAPTURE_SIGNAL_SHADOW && out.shadows==ShadowMode::Off){error="Shadow linear signal requires --shadows csm|rt";return false;}
-    if((out.captureLinearSignal==CAPTURE_SIGNAL_SHADOW_POSITION||out.captureLinearSignal==CAPTURE_SIGNAL_SHADOW_NORMAL) && !lighting){error="Receiver guide capture requires a lighting producer";return false;}
-    if((!out.exportReference.empty() && out.exportReferenceFrame>=u64(out.warmup)+out.frames) ||
-       (!out.captureLinear.empty() && out.captureLinearFrame>=u64(out.warmup)+out.frames)){error="Capture/export frame is outside the requested run";return false;}
-    if(!out.exportReference.empty() && !out.benchmark()){error="Reference export requires --frames";return false;}
-    if(lighting && out.debugRtDeform){error="F9 diagnostic deformation does not publish raster bounds for lighting";return false;}
-    if(out.debugLightingCorrupt==7 && out.directLighting==DirectLightingMode::Legacy){error="Finite-overflow control requires --lighting";return false;}
-    if(out.debugLightingCorrupt==SHADOW_CORRUPT_CASTER && out.shadows!=ShadowMode::CSM){error="Caster negative control requires --shadows csm";return false;}
-    if((out.debugLightingCorrupt==5 || out.debugLightingCorrupt==6) && out.directLighting!=DirectLightingMode::ReSTIR){error="PDF/light negative controls require --lighting restir";return false;}
-    if (out.contactShadows && out.shadows == ShadowMode::Off) {
-        error = "Contact shadows require an enabled shadow signal"; return false;
-    }
-    if (out.shadowMapResolution < 128 || out.shadowMapResolution > 8192 ||
-        (out.shadowMapResolution & (out.shadowMapResolution - 1)) || out.lightingCandidates < 1 ||
-        out.lightingCandidates > 8 || out.lightingSpatialSamples > 4 || out.giRays < 8 || out.giRays > 512) {
-        error = "Lighting preset exceeds bounded map/candidate/spatial/ray limits"; return false;
-    }
-    if (out.gi != GiMode::Off && out.directLighting == DirectLightingMode::Legacy) {
-        error = "GI requires --lighting clustered, brute or restir for emissive direct transport"; return false;
-    }
-    if (out.gi == GiMode::ReSTIR && (out.forceApple9 || out.reducedLighting)) {
-        error = "ReSTIR GI requires the full T2 preset; select DDGI on the reduced path"; return false;
-    }
-    if (out.debugLightingCorrupt && (!lighting || !out.debugLighting)) {
-        error = "Lighting corruption requires an enabled lighting path and --debug-lighting N"; return false;
-    }
-    if (out.debugLighting && !lighting) { error = "--debug-lighting requires F10-F12 lighting"; return false; }
-    // F15.1: the lobe guide is produced by the direct-lighting passes (visibility + mesh path).
-    if (out.debugTransmissionBothBranches && (!out.debugLighting || out.reflections != ReflectionMode::RT || scenario.family != ScenarioFamily::Transmission)) {
-        error = "--debug-transmission-both-branches requires --debug-lighting, --reflections rt and a transmission --material-scenario"; return false;
-    }
-    if ((out.debugLobeGuideCorrupt || out.debugLobeGuideNoRog || out.debugLobeGuideDelay || !out.debugLobeGuideDump.empty()) && !out.debugLobeGuide) {
-        error = "--debug-lobe-guide-corrupt / --debug-lobe-guide-no-rog / --debug-lobe-guide-delay / --debug-lobe-guide-dump require --debug-lobe-guide N"; return false;
-    }
-    if (out.debugLobeGuide &&
-        (!out.visibility || out.geometryPath != GeometryPath::Mesh || !needsDirectLightingPasses(out))) {
-        error = "--debug-lobe-guide requires --render-path visibility, --geometry-path mesh and a lighting path with "
-                "direct-lighting passes (--lighting not legacy, or GI, reflections, AO, denoise or fog)";
-        return false;
-    }
-    // F9: diagnostics must never appear accepted when their graph is absent.
-    if (!out.rtEnabled && (firstNeeding(given, Needs::RayTracing) || out.rtProxyManifest || out.debugView == MeshletDebugView::RT)) {
-        error = "RT settings / --debug-view rt require --rt on";
-        return false;
-    }
-    if (!out.rtProxyManifestPath.empty() && !out.rtProxyManifest) {
-        error = "--rt-proxy-manifest requires --rt-proxy manifest";
-        return false;
-    }
-    if (out.million.staticTouch && !out.million.staticHierarchy) {
-        error = "--scene-static-touch needs --scene-static-hierarchy";
-        return false;
-    }
-    if (out.million.burstMotion && out.million.burst == 0) {
-        error = "--scene-burst-motion needs --scene-burst N >= 1";
-        return false;
-    }
-    if (out.million.burstCount > 1 && out.million.burstEvery == 0) {
-        error = "--scene-burst-count > 1 needs --scene-burst-every E >= 1";
-        return false;
-    }
-    if (out.debugRtProxyTransition != RtProxyTransition::None) {
-        if (!out.rtProxyManifest || out.debugRt == 0 || out.switchEvery || out.debugRtDeform ||
-            out.debugRtCorrupt != RtCorruption::None) {
-            error = "--debug-rt-proxy-transition requires --rt-proxy manifest and --debug-rt N > 0, without switch/deform/corrupt";
-            return false;
-        }
-        // The transition happens after eight rendered frames. Preserve an
-        // interactive mode, but reject short benchmark runs including warmup.
-        if (out.benchmark() && u64(out.frames) + out.warmup < 24) {
-            error = "--debug-rt-proxy-transition needs at least 24 total frames including warmup";
-            return false;
-        }
-    }
-    if (out.debugRtDeform && (out.debugRt == 0 || out.debugView != MeshletDebugView::RT || out.rtProxyManifest)) {
-        error = "--debug-rt-deform requires --debug-rt N with N > 0, --debug-view rt and --rt-proxy off";
-        return false;
-    }
-    if (out.debugRtCorrupt != RtCorruption::None && out.debugRt == 0) {
-        error = "--debug-rt-corrupt requires --debug-rt N with N > 0";
-        return false;
-    }
-    if (out.rtEnabled && (out.graphScenario || out.memoryStress > 0 || out.transientTest)) {
-        error = "--rt on is unavailable with --graph-scenario, --memory-stress or --transient-test";
-        return false;
-    }
-    // F6: combinations the engine cannot honour are refused, never ignored.
-    if (out.geometryPath == GeometryPath::Mesh && out.gpuDriven != GpuDrivenMode::On) {
-        error = "--geometry-path mesh needs --gpu-driven on (meshlet candidates come from the GPU instance cull)";
-        return false;
-    }
-    if (out.forceApple9 && out.hizPath == HiZPath::Sampler) {
-        error = "--hiz-path sampler needs Apple10 sampler min reduction: refused with --force-family apple9";
-        return false;
-    }
-    if (out.geometryPath != GeometryPath::Mesh &&
-        (out.debugMeshlets > 0 || out.debugMeshletsCorrupt != MeshletCorruption::None ||
-         (out.debugView != MeshletDebugView::None && out.debugView != MeshletDebugView::RT))) {
-        error = "--debug-meshlets / --debug-meshlets-corrupt / --debug-view need --geometry-path mesh";
-        return false;
-    }
-    broken = brokenTransparencyRule(out, given);
-    if (!broken.empty()) {
-        error = std::move(broken);
-        return false;
-    }
-    if (out.captureLinearSignal >= CAPTURE_SIGNAL_GUIDE_ALBEDO && out.captureLinearSignal <= CAPTURE_SIGNAL_GUIDE_EMISSION &&
-        !needsDirectLightingPasses(out)) {
-        error = "Guide capture requires the direct-lighting module (--lighting clustered|brute|restir, --gi, --reflections, "
-                "--ao, --lighting-denoise or --fog)";
-        return false;
-    }
-    if (!out.exportFog.empty() && !out.fog) {
-        error = "--export-fog requires --fog on";
-        return false;
-    }
-    if (!out.exportFog.empty() && !out.benchmark()) {
-        error = "--export-fog requires --frames";
-        return false;
-    }
-    // These corruptions act only in the frames of their check.
-    if (out.debugGpuSceneCorrupt != SceneCorruption::None && out.debugGpuScene == 0) {
-        error = "--debug-gpu-scene-corrupt requires --debug-gpu-scene N";
-        return false;
-    }
-    if (out.debugMeshletsCorrupt != MeshletCorruption::None && out.debugMeshlets == 0) {
-        error = "--debug-meshlets-corrupt requires --debug-meshlets N";
-        return false;
-    }
-    if (out.transientTest || out.memoryStress > 0) {
-        for (const std::string* const output :
-             {&out.reportPath, &out.reportFramesPath, &out.frameTracePath, &out.capturePath, &out.captureSequence, &out.captureLinear,
-              &out.captureLinearSequence, &out.exportReference, &out.dumpGraphPath, &out.exportClassManifest, &out.harvestPipelinesPath,
-              &out.debugParticlesDump}) {
-            if (output->empty()) continue;
-            error = "--memory-stress and --transient-test exit before the first frame and cannot write " + *output;
-            return false;
-        }
-    }
-    if (!out.reportFramesPath.empty() && !out.gpuTiming) {
-        error = "--report-frames cannot be combined with --no-gpu-timing: it is the GPU time of every pass";
-        return false;
-    }
-    return true;
+    if (broken.empty()) broken = brokenRule(out, given);
+    if (broken.empty()) return true;
+    error = std::move(broken);
+    return false;
 }
 
 } // namespace phosphor
