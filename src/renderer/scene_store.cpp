@@ -1282,7 +1282,8 @@ struct SceneStore::Impl {
                     ++extended;
             for (u32 i = 0; i < lib.size() && i < desc.size(); ++i) extended += ttNeeded(i, desc[i]) ? MATERIAL_TT_GROUPS : 0u;
             for (EntityID e : mat_->entities())
-                if (const MaterialComponent* mc = mat_->tryGet(e); mc && mc->extension && needsTextureTransformBlock(*mc->extension))
+                if (const MaterialComponent* mc = mat_->tryGet(e);
+                    mc && mc->extension && ttFlagBits(false, *mc->extension) != 0u)
                     extended += MATERIAL_TT_GROUPS;
         }
         materials_.assign(lib.begin(), lib.end());
@@ -1742,7 +1743,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         setDescriptionFlags(exp, desc, scene.materialDescriptions(), layerTarget);
         const u32 mask = materialFeatureBits(exp);
         // F15.1 (ticket 22): the transform block (allocation history again: validated, then taken from the mirror).
-        const bool tt = desc && needsTextureTransformBlock(*desc, layerTarget);
+        const bool tt = desc && ttFlagBits(layerTarget, *desc) != 0u;
         // R7 residual review 6: a record held whole keeps its previous record and content; its desired record and content are in heldData_
         // (checked against the description here), the mirror only for its references (the group and block it may name are its own).
         const HeldEdit held = heldEdit_[idx];

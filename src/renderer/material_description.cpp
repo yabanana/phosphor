@@ -380,25 +380,23 @@ u32 textureTransformSlot(const char* slotName) {
 
 TextureTransformAnalysis analyzeTextureTransforms(const MaterialDescription& desc) {
     TextureTransformAnalysis result;
-    bool anyTransform = false, uniform = true, haveFirst = false, haveSet = false;
+    bool anyTransform = false, uniform = true, haveFirst = false;
     UvTransform first;
     forEachTexture(desc, [&](const char* slot, const MaterialTextureRef& ref) {
         if (!ref.present()) return;
         const UvTransform t = ref.transform.value_or(UvTransform{});
         if (!t.isIdentity()) anyTransform = true;
-        if (!haveSet) {
+        if (!haveFirst) {
             result.uvSet = ref.texCoord;
-            haveSet      = true;
-        } else if (ref.texCoord != result.uvSet) {
+            first        = t;
+            haveFirst    = true;
+            return;
+        }
+        if (ref.texCoord != result.uvSet) {
             result.status = TextureTransformStatus::Unsupported;
             result.reason = "the textures of this material use different UV sets (the engine has one UV stream per mesh)";
         }
-        if (!haveFirst) {
-            first     = t;
-            haveFirst = true;
-        } else if (!(t == first)) {
-            uniform = false;
-        }
+        if (!(t == first)) uniform = false;
     });
     if (result.status == TextureTransformStatus::Unsupported) return result;
     if (!anyTransform) return result;
