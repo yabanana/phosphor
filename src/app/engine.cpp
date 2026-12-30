@@ -1514,11 +1514,12 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     renderBackingWidth_ = std::max(width, renderWidth);
     renderBackingHeight_ = std::max(height, renderHeight);
     const ViewHistory::Camera eye{camPos, camera_->getFront(), sceneTime_};
-    const auto history = viewHistory_.begin(viewIndex, eye, {.extent = {renderWidth, renderHeight, width, height},
-                                                            .scene = sceneEpoch_,
-                                                            .dt = dt,
-                                                            .reset = scriptedReset,
-                                                            .mesh = mesh_ != nullptr});
+    const auto history = viewHistory_.begin(viewIndex, eye,
+                                            {.extent = {renderWidth, renderHeight, width, height},
+                                             .scene = sceneEpoch_,
+                                             .dt = dt,
+                                             .reset = scriptedReset,
+                                             .trackHiZ = mesh_ != nullptr});
     if (history.reset && recorder_.started()) ++recorder_.meshlets.historyResets;
     const bool viewCameraCut = history.cut != ViewHistory::Cut::None;
     const bool poseReset = visibility_ && visibility_->needsPoseReset(viewIndex, store_->instances().size_bytes());
@@ -1533,12 +1534,13 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             viewHistory_.invalidate(viewIndex, post_->histories().get(viewIndex).resetReason);
     } else {
         std::memcpy(temporal.currentViewProjection, &unjittered[0][0], 64);
-        std::memcpy(temporal.previousViewProjection, viewHistory_.get(viewIndex).previousViewProjection.data(), 64);
+        const auto& hiz = viewHistory_.get(viewIndex);
+        std::memcpy(temporal.previousViewProjection, hiz.previousViewProjection.data(), sizeof(temporal.previousViewProjection));
         temporal.renderSize[0] = float(renderWidth);
         temporal.renderSize[1] = float(renderHeight);
         temporal.deltaTime = dt;
         temporal.manualExposure = effectiveExposure;
-        temporal.historyValid = viewHistory_.get(viewIndex).valid && !poseReset;
+        temporal.historyValid = hiz.valid && !poseReset;
         temporal.viewIndex = viewIndex;
     }
     temporal.debugFlags = (options_.debugMotionCorrupt ? 1u : 0u) | (options_.debugGuideCorrupt ? 2u : 0u) |
@@ -1610,8 +1612,9 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         mp.cull.cameraPosition[1] = camPos.y;
         mp.cull.cameraPosition[2] = camPos.z;
         mp.cull.nearPlane         = camera_->getNear();
-        std::memcpy(mp.prevViewProj, viewHistory_.get(viewIndex).previousViewProjection.data(), sizeof(mp.prevViewProj));
-        mp.historyValid = viewHistory_.get(viewIndex).valid;
+        const auto& hiz = viewHistory_.get(viewIndex);
+        std::memcpy(mp.prevViewProj, hiz.previousViewProjection.data(), sizeof(mp.prevViewProj));
+        mp.historyValid = hiz.valid;
         mp.transparentList = prepareF16TransparentList(transparent);
         mp.transparentUnsorted = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNSORTED; // F16 ticket 11: OIT-5's control
         mp.selfCheck = meshletCheckFrame;
@@ -1681,35 +1684,45 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         sf.index = frame.index;
         sf.view = viewIndex;
         sf.scene = sceneEpoch_;
-        sf.width=renderWidth;sf.height=renderHeight;sf.backingWidth=renderBackingWidth_;sf.backingHeight=renderBackingHeight_;
+        sf.width = renderWidth;
+        sf.height = renderHeight;
+        sf.backingWidth = renderBackingWidth_;
+        sf.backingHeight = renderBackingHeight_;
         sf.cut = viewCameraCut;
         sf.explicitCut = history.cut == ViewHistory::Cut::Explicit;
         sf.reset = scriptedReset || (atmosphere_ && atmosphere_->clockReset());
-        sf.motionSinCos=motionSinCos;sf.motionSinCosValid=true;
-        sf.constants=constants;sf.nearPlane=camera_->getNear();std::memcpy(sf.unjitteredVP,&unjittered[0][0],64);
-        sf.jitterPixels={temporal.jitter[0],temporal.jitter[1]};
-        shadows_->prepareFrame(*store_,lights_,sf);
-        if(directLighting_){directLighting_->setSubsurfaceWalk(visibility_->subsurfaceWalkActive()&&!options_.debugSubsurfaceDiDiffuse);
-            const u64 guideActivations=directLighting_->guideActivations(),allocationsBefore=context_->memory().allocationCount();
-            directLighting_->prepareFrame(*gpuScene_,*store_,lights_,sf);
-            // F16 R7 (review finding 2): a lobe guide that appears after the load's first frame (the latch's union going 0 -> non-zero at
-            // run time) is listed with its allocation range (tools/f16_guide_allocations.py), marked as an activation frame and counted
-            // as a structure change when measured.  The DI's graphVersion bump recompiles the graph.  Second review, finding 3: a growth of
-            // an existing guide (a resize) is a resize reallocation, never listed or counted here.
-            if(directLighting_->guideActivations()!=guideActivations){
-                const u64 allocationsAfter=context_->memory().allocationCount();
-                std::printf("LOBE-GUIDE-ALLOCATION frame %llu | cause activation | allocations %llu-%llu | bytes %llu | measured %u\n",static_cast<unsigned long long>(presentedFrames_),
-                            static_cast<unsigned long long>(allocationsBefore+1),
-                            static_cast<unsigned long long>(allocationsAfter),static_cast<unsigned long long>(directLighting_->lastGuideActivationBytes()),recorder_.started()?1u:0u);
+        sf.motionSinCos = motionSinCos;
+        sf.motionSinCosValid = true;
+        sf.constants = constants;
+        sf.nearPlane = camera_->getNear();
+        std::memcpy(sf.unjitteredVP, &unjittered[0][0], sizeof(sf.unjitteredVP));
+        sf.jitterPixels = {temporal.jitter[0], temporal.jitter[1]};
+        shadows_->prepareFrame(*store_, lights_, sf);
+        if (directLighting_) {
+            directLighting_->setSubsurfaceWalk(visibility_->subsurfaceWalkActive() && !options_.debugSubsurfaceDiDiffuse);
+            const u64 guideActivations = directLighting_->guideActivations();
+            const u64 allocationsBefore = context_->memory().allocationCount();
+            directLighting_->prepareFrame(*gpuScene_, *store_, lights_, sf);
+            // Count first use of the lobe guide as a structure change. Growing an existing guide is a resize.
+            if (directLighting_->guideActivations() != guideActivations) {
+                const u64 allocationsAfter = context_->memory().allocationCount();
+                std::printf("LOBE-GUIDE-ALLOCATION frame %llu | cause activation | allocations %llu-%llu | bytes %llu | measured %u\n",
+                            static_cast<unsigned long long>(presentedFrames_),
+                            static_cast<unsigned long long>(allocationsBefore + 1),
+                            static_cast<unsigned long long>(allocationsAfter),
+                            static_cast<unsigned long long>(directLighting_->lastGuideActivationBytes()),
+                            recorder_.started() ? 1u : 0u);
                 std::fflush(stdout);
-                noteF16ActivationAllocations(allocationsBefore,true);
-            }}
-        // F15 (F13.1 residue found in F15): the GI passes receive the declared environment in EVERY scene (the atmosphere's is set in the scene sync
-        // above; a corpus rig, material scenario or specular-environment fixture declares its own constant one).  Escaped probe / candidate rays
-        // return it (ownership rule: shaders/gi_common.h giEscapeRadiance); before, GI saw black outside the geometry unless an atmosphere ran.
-        if(gi_&&!atmosphere_)gi_->setEnvironment(declaredEnvironment(nullptr,options_));
-        if(gi_)gi_->prepareFrame(*gpuScene_,*store_,lights_,sf);
+                noteF16ActivationAllocations(allocationsBefore, true);
+            }
+        }
+
+        // Atmospheric lighting is already installed during scene sync.
         const GiEnvironment environment = declaredEnvironment(atmosphere_.get(), options_);
+        if (gi_) {
+            if (!atmosphere_) gi_->setEnvironment(environment);
+            gi_->prepareFrame(*gpuScene_, *store_, lights_, sf);
+        }
         surfaceEpochs_.update(*store_,
                               {.scene = sceneEpoch_,
                                .rtGeometry = rt_ ? rt_->geometryRevision() : 0,
@@ -1721,12 +1734,20 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             reflections_->prepareFrame(*store_, sf, surfaceEpochs_.signal());
         }
         if (atmosphere_) atmosphere_->prepareFrame(sf, surfaceEpochs_.geometry(), surfaceEpochs_.material());
-        const u32 flags=(options_.shadows!=ShadowMode::Off?1u:0u) | (options_.directLighting!=DirectLightingMode::Legacy?2u:0u) | (options_.gi!=GiMode::Off?4u:0u) | (gi_&&gi_->backAvailable()?RESOLVE_GI_BACK:0u) |
-                        (options_.reflections!=ReflectionMode::Off && reflections_&&reflections_->ready()?8u:0u) | (reflections_&&reflections_->ready()?16u|RESOLVE_EXTERNAL_DIFFUSE:0u) |
-                        // F15.3: a material scenario without the reflection composite has the
-                        // resolve evaluate its declared environment (deterministic furnace).
-                        ((!options_.materialScene.empty()||options_.corpusRig) && !(reflections_&&reflections_->ready()) && !options_.legacyEnvironment?16u:0u); // F15.3: --legacy-environment keeps the resolve on the hemisphere
-        visibility_->prepareLighting(flags,shadows_->sunIndex(),environment.skyRadiance,environment.sunAngularRadius);
+
+        u32 flags = 0;
+        if (options_.shadows != ShadowMode::Off) flags |= 1u;
+        if (options_.directLighting != DirectLightingMode::Legacy) flags |= 2u;
+        if (options_.gi != GiMode::Off) flags |= 4u;
+        if (gi_ && gi_->backAvailable()) flags |= RESOLVE_GI_BACK;
+        if (reflections_ && reflections_->ready()) {
+            if (options_.reflections != ReflectionMode::Off) flags |= 8u;
+            flags |= 16u | RESOLVE_EXTERNAL_DIFFUSE;
+        } else if ((!options_.materialScene.empty() || options_.corpusRig) && !options_.legacyEnvironment) {
+            // Without the external composite the resolve evaluates the fixture's environment.
+            flags |= 16u;
+        }
+        visibility_->prepareLighting(flags, shadows_->sunIndex(), environment.skyRadiance, environment.sunAngularRadius);
     }
     const FrameObservation observation{.slot = frame.slot,
                                        .index = frame.index,

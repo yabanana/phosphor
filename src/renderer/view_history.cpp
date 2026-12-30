@@ -22,7 +22,7 @@ ViewHistory::Decision ViewHistory::begin(u32 view, const Camera& camera, const F
     }
 
     // Classify motion against the submitted view before begin can reset it on resize.
-    const bool reset = frame.mesh && hiz_.begin(view, frame.extent, frame.scene, cut != Cut::None, frame.reset).reset;
+    const bool reset = frame.trackHiZ && hiz_.begin(view, frame.extent, frame.scene, cut != Cut::None, frame.reset).reset;
     const float dt = previous.time > 0 ? static_cast<float>(camera.time - previous.time) : frame.dt;
     return {cut, reset, dt};
 }

@@ -5,6 +5,8 @@
 
 #include <glm/vec3.hpp>
 
+#include <array>
+
 namespace phosphor {
 
 // A view's camera and jittered Hi-Z projection belong to the same submission.
@@ -21,7 +23,7 @@ public:
         u64 scene;
         float dt;
         bool reset;
-        bool mesh;
+        bool trackHiZ;
     };
     enum class Cut { None, Motion, Explicit };
     struct Decision {

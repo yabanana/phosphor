@@ -96,11 +96,28 @@ TEST_CASE("view history: invalidation, zero time and scene changes") {
 TEST_CASE("view history: the forward path reports a cut without starting Hi-Z") {
     ViewHistory views;
     auto forward = frame;
-    forward.mesh = false;
+    forward.trackHiZ = false;
     views.requestCut();
     const auto result = views.begin(0, {}, forward);
     CHECK(result.cut == Cut::Explicit);
     CHECK_FALSE(result.reset);
     CHECK(views.get(0).generation == 0);
     CHECK(views.begin(0, {}, forward).cut == Cut::None);
+}
+
+TEST_CASE("view history: an explicit reset preserves the camera interval and leaves other views alone") {
+    ViewHistory views;
+    for (u32 view : {0u, 1u}) {
+        const ViewHistory::Camera camera{.time = 1.0 + view};
+        CHECK(views.begin(view, camera, frame).reset);
+        views.publish(view, camera, projection);
+    }
+    auto reset = frame;
+    reset.reset = true;
+    const auto decision = views.begin(0, {.time = 4}, reset);
+    CHECK(decision.cut == Cut::None);
+    CHECK(decision.reset);
+    CHECK(decision.dt == 3.0f);
+    CHECK(std::string_view(views.get(0).resetReason) == "explicit reset");
+    CHECK_FALSE(views.begin(1, {.time = 5}, frame).reset);
 }

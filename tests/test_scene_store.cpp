@@ -437,6 +437,9 @@ ChurnResult runChurn(u32 frames, u32 seed, bool dropRecord, bool skipDirty, u32 
 
         w.sync();
         const SceneSyncStats& st = w.store.stats();
+        CHECK(st.instanceRecords == w.store.instanceDeltas().size());
+        CHECK(st.nodeRecords == w.store.nodeDeltas().size());
+        CHECK(st.dirtyRoots == w.store.dirtyRoots().size());
         if (f > 0 && w.store.structureVersion() != lastVersion) ++res.relocations;
         lastVersion = w.store.structureVersion();
         if (st.fullInstances) ++res.fullFrames; else if (st.instanceRecords) ++res.deltaFrames;
