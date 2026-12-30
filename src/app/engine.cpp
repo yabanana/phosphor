@@ -1110,7 +1110,7 @@ void Engine::switchTestBench(TestBenchType type) {
         // main loop, instead of one slot at a time at frames 0-2 (a sequence) or at the frames before the capture window (a single capture).
         // The extent is the one frame() computes for it; one over the Hi-Z limit is left to frame()'s error, and any other
         // extent still grows when the frame is prepared.
-        const auto size = resolution_.extent(context_->width(), context_->height(), presentedFrames_, options_);
+        const auto size = resolution_.extent({context_->width(), context_->height()}, presentedFrames_, options_);
         if (size.fitsHiZ()) captures_->reserveLinear(size.width, size.height);
     }
     sceneTime_ = 0.0;
@@ -1497,10 +1497,9 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     const glm::mat4 view = camera_->getView() * glm::translate(glm::mat4(1), -offset);
     const glm::mat4 unjittered = camera_->getProjection() * view;
     const glm::vec3 camPos = camera_->getPosition() + offset;
-    resolution_.adapt(presentedFrames_, options_, [this] { return context_->lastGpuMs(); });
-    const auto size = resolution_.extent(width, height, presentedFrames_, options_);
-    const auto [renderWidth, renderHeight] = size;
-    if (!size.fitsHiZ())
+    const auto size = resolution_.acquire({width, height}, presentedFrames_, options_, [this] { return context_->lastGpuMs(); });
+    const auto [renderWidth, renderHeight] = size.render;
+    if (!size.render.fitsHiZ())
         throw std::runtime_error("Internal render dimensions exceed the 8192-pixel Hi-Z limit");
     float effectiveExposure = settings_.exposure;
     // Approximate clock metering is a display-only multiplier. Histogram auto
@@ -1510,8 +1509,9 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         constexpr float factors[] = {0.25f, 1.0f, 4.0f, 1.0f};
         effectiveExposure *= factors[static_cast<u32>(sceneTime_ * 2) % 4];
     }
-    renderBackingWidth_ = std::max(width, renderWidth);
-    renderBackingHeight_ = std::max(height, renderHeight);
+    const auto backing = size.backing();
+    renderBackingWidth_ = backing.width;
+    renderBackingHeight_ = backing.height;
     const ViewHistory::Camera eye{camPos, camera_->getFront(), sceneTime_};
     const auto history = viewHistory_.begin(viewIndex, eye,
                                             {.extent = {renderWidth, renderHeight, width, height},
@@ -1728,56 +1728,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     }
     prepareF16Glass(renderWidth, renderHeight); // F16 tickets 23b / 23: the depth copy's consumers, presence and check frame, the pyramid's request and presence, before the key reads their versions
     prepareF16Transparency(transparent, events.toggled, renderWidth, renderHeight, temporal.mipBias);
-#pragma clang diagnostic push
-#pragma clang diagnostic error "-Wmissing-designated-field-initializers"
-    const GraphKey key{
-        .width                 = width,
-        .height                = height,
-        .overlay               = overlay(),
-        .sceneBuffers          = renderer_->buffers().version(),
-        .meshletBuffers        = mesh_ ? mesh_->version() : 0,
-        .outputFormat          = target->pixelFormat() == MTL::PixelFormatRGBA16Float ? rg::Format::RGBA16Float
-                                                                                      : rg::Format::BGRA8Srgb,
-        .backingWidth          = renderBackingWidth_,
-        .backingHeight         = renderBackingHeight_,
-        .rtResources           = rt_ ? rt_->version() : 0,
-        .rtVisibilityReady     = rtVisibility_ && rtVisibility_->ready(),
-        .shadowResources       = shadows_ ? shadows_->version() : 0,
-        .directResources       = directLighting_ ? directLighting_->version() : 0,
-        .giResources           = gi_ ? gi_->version() : 0,
-        .referenceResources    = captures_->referenceVersion(),
-        .linearResources       = captures_->linearVersion(),
-        .logicalWidth          = renderWidth,
-        .logicalHeight         = renderHeight,
-        .reflectionResources   = reflections_ ? reflections_->version() : 0,
-        .atmosphereResources   = atmosphere_ ? atmosphere_->version() : 0,
-        .reflectionReady       = reflections_ && reflections_->ready(),
-        .subsurface            = visibility_ ? visibility_->subsurfaceKey() : 0u,
-        .imageblockProbe       = imageblockProbe_ && imageblockProbe_->ready(),
-        .depthCopyResources    = depthCopy_ ? depthCopy_->version() : 0,
-        .particleResources     = particles_ ? particles_->version() : 0,
-        .decalResources        = decals_ ? decals_->version() : 0,
-        .pyramidResources      = opaquePyramid_ ? opaquePyramid_->version() : 0,
-        .transparentList       = mesh_ ? mesh_->transparentListVersion() : 0,
-        .transparencyResources = transparency_ ? transparency_->version() : 0,
-    };
-#pragma clang diagnostic pop
-    float graphCompileMs = 0.0f;
-    if (!(key == graphKey_) || !graphExecutor_->valid()) {
-        recorder_.frameFlags |= FrameGraphCompile;
-        if (key.width != graphKey_.width || key.height != graphKey_.height) recorder_.frameFlags |= FrameResize;
-        // Rule O7, decision O7-RESIZE (closure attempt 7, WP EXCL): the frame index of a drawable or render-backing size change after the
-        // first graph, the frames whose allocations a resize owns (tools/f16_battery.py o7_twin_verdict reads this line).
-        if (graphKey_.width != 0u && (key.width != graphKey_.width || key.height != graphKey_.height ||
-                                      key.backingWidth != graphKey_.backingWidth || key.backingHeight != graphKey_.backingHeight))
-            LOG_INFO("Render graph resize (frame %llu): drawable %ux%u -> %ux%u, backing %ux%u -> %ux%u",
-                     static_cast<unsigned long long>(context_->frameIndex()), graphKey_.width, graphKey_.height, key.width, key.height,
-                     graphKey_.backingWidth, graphKey_.backingHeight, key.backingWidth, key.backingHeight);
-        graphKey_ = key;
-        const Clock::time_point compileStart = Clock::now();
-        buildFrameGraph(width, height);
-        graphCompileMs = toMs(Clock::now() - compileStart);
-    }
+    const float graphCompileMs = prepareGraph(size, target->pixelFormat());
 
     // Captures are deterministic: the captured frame draws with the final
     // pipelines (fallbacks: --debug-pipeline-fallback, --debug-flexible-pipelines).
@@ -2065,7 +2016,61 @@ ForwardWork Engine::sceneForwardWork(u32 width, u32 height) const {
     return w;
 }
 
-void Engine::declareFrameGraph(u32 width, u32 height) {
+float Engine::prepareGraph(RenderResolution::Size size, MTL::PixelFormat format) {
+    // Module presence is fixed at startup. An absent producer has no version changes.
+    const auto version = [](const auto& module) -> u64 { return module ? module->version() : 0; };
+#pragma clang diagnostic push
+#pragma clang diagnostic error "-Wmissing-designated-field-initializers"
+    const GraphKey key{
+        .size                  = size,
+        .overlay               = overlay(),
+        .sceneBuffers          = renderer_->buffers().version(),
+        .meshletBuffers        = version(mesh_),
+        .outputFormat          = format == MTL::PixelFormatRGBA16Float ? rg::Format::RGBA16Float : rg::Format::BGRA8Srgb,
+        .rtResources           = version(rt_),
+        .rtVisibilityReady     = rtVisibility_ && rtVisibility_->ready(),
+        .shadowResources       = version(shadows_),
+        .directResources       = version(directLighting_),
+        .giResources           = version(gi_),
+        .referenceResources    = captures_->referenceVersion(),
+        .linearResources       = captures_->linearVersion(),
+        .reflectionResources   = version(reflections_),
+        .atmosphereResources   = version(atmosphere_),
+        .reflectionReady       = reflections_ && reflections_->ready(),
+        .subsurface            = visibility_ ? visibility_->subsurfaceKey() : 0u,
+        .imageblockProbe       = imageblockProbe_ && imageblockProbe_->ready(),
+        .depthCopyResources    = version(depthCopy_),
+        .particleResources     = version(particles_),
+        .decalResources        = version(decals_),
+        .pyramidResources      = version(opaquePyramid_),
+        .transparentList       = mesh_ ? mesh_->transparentListVersion() : 0,
+        .transparencyResources = version(transparency_),
+    };
+#pragma clang diagnostic pop
+    if (key == graphKey_ && graphExecutor_->valid()) return 0.0f;
+
+    recorder_.frameFlags |= FrameGraphCompile;
+    const auto& previous = graphKey_.size;
+    const bool resized = size.drawable != previous.drawable;
+    if (resized) recorder_.frameFlags |= FrameResize;
+
+    // The allocation log also reports backing-only changes. Its first entry must follow the first graph.
+    const auto oldBacking = previous.backing();
+    const auto backing = size.backing();
+    if (previous.drawable.width && (resized || oldBacking != backing)) {
+        LOG_INFO("Render graph resize (frame %llu): drawable %ux%u -> %ux%u, backing %ux%u -> %ux%u",
+                 static_cast<unsigned long long>(context_->frameIndex()),
+                 previous.drawable.width, previous.drawable.height, size.drawable.width, size.drawable.height,
+                 oldBacking.width, oldBacking.height, backing.width, backing.height);
+    }
+    graphKey_ = key;
+    const auto start = Clock::now();
+    buildFrameGraph();
+    return toMs(Clock::now() - start);
+}
+
+void Engine::declareFrameGraph() {
+    const auto [width, height] = graphKey_.size.drawable;
     using namespace rg;
     frameGraph_.reset();
     if (visibility_) visibility_->resetGraphRefs();
@@ -2087,7 +2092,7 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
     // the async pass can overlap it.
     if (asyncProbe_) asyncProbe_->addProducers(frameGraph_);
     if (knownCost_) knownCost_->addToGraph(frameGraph_);
-    addF16OitPasses(width, height); // F16 ticket 07: the imageblock probe (R20: only when both pipelines are final)
+    if (graphKey_.imageblockProbe) imageblockProbe_->addToGraph(frameGraph_, width, height);
 
     // F5: the scene's passes (update, transforms, and with gpu-driven on the
     // instance cull and the ICB build) run before the forward pass.
@@ -2106,7 +2111,8 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
 
     // F6: phase A ("Forward"), Hi-Z, phase B: object + mesh shaders.
     if (!scenario_ && mesh_) {
-        const auto depth = mesh_->addRasterPasses(frameGraph_, color, renderBackingWidth_, renderBackingHeight_);
+        const auto backing = graphKey_.size.backing();
+        const auto depth = mesh_->addRasterPasses(frameGraph_, color, backing.width, backing.height);
         if (visibility_) {
             if (shadows_) {
                 shadows_->addToGraph(frameGraph_,color,depth);
@@ -2126,7 +2132,7 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
                           : visibility_->addPresent(frameGraph_, drawableRef_);
             visibility_->addChecks(frameGraph_,post_?post_->exposureInput():visibility_->color());
             visibility_->addPoseSnapshot(frameGraph_);
-            if (rtVisibility_ && rtVisibility_->ready() && rt_->active())
+            if (graphKey_.rtVisibilityReady && rt_->active())
                 rtVisibility_->addToGraph(frameGraph_, visibility_->visibility(), visibility_->depth());
         }
     }
@@ -2164,7 +2170,7 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
 
     captures_->addReferenceToGraph(frameGraph_);
 
-    if (!scenario_ && !mesh_) color = overlays_->addToGraph(frameGraph_, color, width, height, overlay(), *renderer_);
+    if (!scenario_ && !mesh_) color = overlays_->addToGraph(frameGraph_, color, width, height, graphKey_.overlay, *renderer_);
 
     if (rt_ && rt_->active() && options_.debugView == MeshletDebugView::RT)
         color = rt_->addDebugPresent(frameGraph_, color, graphKey_.outputFormat);
@@ -2229,7 +2235,8 @@ rg::TextureRef Engine::captureSource(rg::TextureRef opaque) const {
     }
 }
 
-void Engine::buildFrameGraph(u32 width, u32 height) {
+void Engine::buildFrameGraph() {
+    const auto [width, height] = graphKey_.size.drawable;
     PH_ZONE("Render graph build");
     using namespace rg;
 
@@ -2252,7 +2259,7 @@ void Engine::buildFrameGraph(u32 width, u32 height) {
             }
         }
     }
-    declareFrameGraph(width, height);
+    declareFrameGraph();
     CompileOptions compileOptions;
     if (plan) {
         std::string error;
@@ -2265,7 +2272,7 @@ void Engine::buildFrameGraph(u32 width, u32 height) {
             graphReport_.plan = "rejected: " + error;
             plan = nullptr;
             scenario_->resetBuildChoices();
-            declareFrameGraph(width, height);
+            declareFrameGraph();
         }
     }
 

@@ -107,8 +107,6 @@ private:
     /// F16 ticket 07: --debug-imageblock N. After the start-up pipeline wait: the CPU compile of the probe declaration, then the probe's
     /// pipeline requests.
     void initF16Oit();
-    /// Adds the probe passes to the frame graph when both pipelines are final (R20); called from declareFrameGraph.
-    void addF16OitPasses(u32 width, u32 height);
     /// After waitIdle(): prints `IMAGEBLOCK probe | PASS|FAIL`; false = FAIL (exit 1).
     [[nodiscard]] bool finishF16Oit();
     /// F16.46 (WP EXCL review): after the bench's update: a flip that ActivationToggleWaitBound released (`waited` > 0) prints
@@ -221,14 +219,14 @@ private:
     void prepareLighting(const ShadowPasses::Frame& frame, const GiEnvironment& environment);
     /// One iteration of the main loop; false when the run is over.
     bool step();
-    /// Describe the frame as a render graph and compile it; only when the
-    /// graph key changes (resize, UI or capture toggled).
-    void buildFrameGraph(u32 width, u32 height);
+    /// Read the prepared modules' versions. Return zero on reuse, or the compilation time in ms.
+    [[nodiscard]] float prepareGraph(RenderResolution::Size size, MTL::PixelFormat format);
+    void buildFrameGraph();
     /// The texture --capture-linear-signal reads; throws on a capture frame whose producer is absent.  `opaque`: the colour before the
     /// transparent work, which the visibility renderer no longer names.
     [[nodiscard]] rg::TextureRef captureSource(rg::TextureRef opaque) const;
     /// Declare every pass of the frame graph (reset first); no compilation.
-    void declareFrameGraph(u32 width, u32 height);
+    void declareFrameGraph();
     void drawUi();
     void recordBenchmarkFrame(const FrameRecord& record);
     /// Hand a hot-reloaded shader library to the pipeline cache (frame start).
@@ -382,17 +380,14 @@ private:
     // Render graph of the frame (F2), rebuilt only when its key changes.  The key holds every condition a declaration reads that
     // can change during a run; its fields have no defaults, so that one left out of the initialiser is a compile error.
     struct GraphKey {
-        u32  width;
-        u32  height;
+        RenderResolution::Size size;
         OverlayMode overlay;
         u64  sceneBuffers;
         u64  meshletBuffers;
         rg::Format outputFormat;
-        u32 backingWidth, backingHeight;
         u64 rtResources;
         bool rtVisibilityReady;
         u64 shadowResources, directResources, giResources, referenceResources, linearResources;
-        u32 logicalWidth, logicalHeight;
         u64 reflectionResources, atmosphereResources;
         bool reflectionReady;
         u32 subsurface;       // 0 none, 1 diffuse-irradiance target and diffusion pass, 2 target and RT walk pass

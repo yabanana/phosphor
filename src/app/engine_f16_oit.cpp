@@ -82,11 +82,6 @@ void Engine::initF16Oit() {
     imageblockProbe_ = std::make_unique<ImageblockProbePass>(*context_, *pipelines_, options_.debugImageblock);
 }
 
-void Engine::addF16OitPasses(u32 width, u32 height) {
-    // R20: only when both pipelines are final; GraphKey::imageblockProbe rebuilds the graph when that flips.
-    if (imageblockProbe_ && imageblockProbe_->ready()) imageblockProbe_->addToGraph(frameGraph_, width, height);
-}
-
 void Engine::noteF16ToggleTimeout(u32 waited) {
     // F16.46 (WP EXCL review, coordinator decision of 2026-12-07): activation-toggle's flip waited ActivationToggleWaitBound updates for
     // a held BLEND edit and fired anyway; the rig's schedule no longer holds, so the run fails with a line no allowlist removes.

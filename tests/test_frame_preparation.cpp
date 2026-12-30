@@ -80,14 +80,14 @@ TEST_CASE("frame preparation: material sky is resolved once, including a black f
 TEST_CASE("frame preparation: odd extents, smallest target and Hi-Z boundary") {
     LaunchOptions options;
     RenderResolution scale(0.5f);
-    const auto size = scale.extent(1281, 721, 0, options);
+    const auto size = scale.extent({1281, 721}, 0, options);
     CHECK(size.width == 641);
     CHECK(size.height == 361);
-    CHECK(scale.extent(1, 3, 0, options).height == 32);
+    CHECK(scale.extent({1, 3}, 0, options).height == 32);
     options.referenceScale = 4;
-    CHECK(scale.extent(2048, 2048, 0, options).fitsHiZ());
-    CHECK_FALSE(scale.extent(2049, 2048, 0, options).fitsHiZ());
-    CHECK_FALSE(scale.extent(2048, 2049, 0, options).fitsHiZ());
+    CHECK(scale.extent({2048, 2048}, 0, options).fitsHiZ());
+    CHECK_FALSE(scale.extent({2049, 2048}, 0, options).fitsHiZ());
+    CHECK_FALSE(scale.extent({2048, 2049}, 0, options).fitsHiZ());
 }
 
 TEST_CASE("frame preparation: only an acquired dynamic frame samples the GPU") {
@@ -96,8 +96,7 @@ TEST_CASE("frame preparation: only an acquired dynamic frame samples the GPU") {
     RenderResolution scale(0.75f);
     int reads = 0;
     const auto update = [&](u32 frame, float ms) {
-        scale.adapt(frame, options, [&] { ++reads; return ms; });
-        return scale.extent(1024, 512, frame, options).width;
+        return scale.acquire({1024, 512}, frame, options, [&] { ++reads; return ms; }).render.width;
     };
     CHECK(update(30, 50) == 768);
     options.dynamicResolution = true;
@@ -124,10 +123,40 @@ TEST_CASE("frame preparation: the resolution script also determines the capture 
     constexpr u32 widths[] = {1024, 768, 512, 896, 1024};
     int reads = 0;
     for (u32 frame = 0; frame <= 120; ++frame) {
-        const auto reserved = scale.extent(1024, 512, frame, options);
-        scale.adapt(frame, options, [&] { ++reads; return 100.0f; });
+        const auto reserved = scale.extent({1024, 512}, frame, options);
+        const auto size = scale.acquire({1024, 512}, frame, options, [&] { ++reads; return 100.0f; });
         CHECK(reserved.width == widths[frame / 30]);
-        CHECK(scale.extent(1024, 512, frame, options).width == reserved.width);
+        CHECK(size.render == reserved);
     }
     CHECK(reads == 0);
+}
+
+TEST_CASE("frame preparation: graph identity distinguishes render and drawable even with equal backing") {
+    using Size = RenderResolution::Size;
+    const Size native{{1280, 720}, {1280, 720}};
+    const Size reduced{{1280, 720}, {640, 360}};
+    const Size reference{{640, 360}, {1280, 720}};
+    CHECK(native != reduced);
+    CHECK(native != reference);
+    CHECK(native.backing() == reduced.backing());
+    CHECK(native.backing() == reference.backing());
+    const Size narrow{{16, 720}, {32, 360}};
+    CHECK(narrow.backing().width == 32);
+    CHECK(narrow.backing().height == 720);
+}
+
+TEST_CASE("frame preparation: parsed resolution controls activate post and agree at first use") {
+    const char* argv[] = {"phosphor", "--render-scale", "0.625", "--dynamic-resolution", "--drs-budget", "12"};
+    LaunchOptions options;
+    std::string error;
+    REQUIRE_MESSAGE(parseLaunchOptions(6, argv, options, error), error);
+    REQUIRE(options.post);
+    RenderResolution scale(options.renderScale);
+    const auto reserved = scale.extent({1920, 1080}, 0, options);
+    const auto first = scale.acquire({1920, 1080}, 0, options, [] { return 100.0f; });
+    CHECK(first.render == reserved);
+    CHECK(first.render.width == 1200);
+    CHECK(first.render.height == 675);
+    CHECK(first.drawable.width == 1920);
+    CHECK(first.backing() == first.drawable);
 }

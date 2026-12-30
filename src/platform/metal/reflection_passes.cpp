@@ -212,7 +212,8 @@ struct ReflectionPasses::Impl {
         ++graphVersion;
     }
     void prepare(const SceneStore& store, const ShadowPasses::Frame& f, const Inputs& inputs) {
-        const auto& [signalEpoch, environment, sssWalk] = inputs;
+        const u64 signalEpoch = inputs.signalEpoch;
+        const auto& environment = inputs.sky;
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=4||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 frame extent or view");
         // F16 R7 (cost row 7): two masks.  The lobe variants of the transport and of the composite keep the specialisation they had before R7,
@@ -245,7 +246,8 @@ struct ReflectionPasses::Impl {
             const bool placementChanged=(probePlacementDirty||(capturingRT()&&!store.motionSlots().empty()))?updateProbePlacement(store):false;
             if(placementChanged||(options.reflectionCaptureProbe&&(lastSignalEpoch!=signalEpoch||recordsChanged))||lastPipelineGeneration!=p.generation()){
                 if(!probeDirty)++graphVersion;probeDirty=true;probe.generation=++probeGeneration;}
-            lastSignalEpoch=signalEpoch;lastPipelineGeneration=p.generation();
+            lastSignalEpoch = signalEpoch;
+            lastPipelineGeneration = p.generation();
         }
         params={};std::memcpy(params.viewProjection,f.constants.viewProjection,64);const auto inverse=glm::inverse(glm::make_mat4(f.constants.viewProjection));std::memcpy(params.inverseViewProjection,glm::value_ptr(inverse),64);
         std::memcpy(params.view,f.constants.view,64);std::memcpy(params.cameraPosition,f.constants.cameraPosition,16);
@@ -287,7 +289,9 @@ struct ReflectionPasses::Impl {
         composeParams={f.width,f.height,f.backingWidth,f.backingHeight,0,{0,options.debugReflectionCorrupt,0},{environment[0],environment[1],environment[2]},0};
         if(gi&&options.gi!=GiMode::Off)composeParams.flags|=REFLECT_COMPOSE_GI;if(custom)composeParams.flags|=REFLECT_COMPOSE_CUSTOM;
         if(options.directLighting!=DirectLightingMode::Legacy)composeParams.flags|=REFLECT_COMPOSE_DI;
-        if(lobeGuide)composeParams.flags|=REFLECT_COMPOSE_LOBE_GUIDE_VALID;if(sssWalk&&lobeKernels)composeParams.flags|=REFLECT_COMPOSE_SSS;if(options.reflections!=ReflectionMode::Off)composeParams.flags|=REFLECT_COMPOSE_SPEC;if(options.reflections==ReflectionMode::Probes)composeParams.flags|=REFLECT_COMPOSE_PROBES;if(options.ao!=AoMode::Off)composeParams.flags|=REFLECT_COMPOSE_AO;if(options.specularMs)composeParams.flags|=REFLECT_COMPOSE_SPECULAR_MS;
+        if(lobeGuide)composeParams.flags|=REFLECT_COMPOSE_LOBE_GUIDE_VALID;
+        if (inputs.subsurfaceWalk && lobeKernels) composeParams.flags |= REFLECT_COMPOSE_SSS;
+        if(options.reflections!=ReflectionMode::Off)composeParams.flags|=REFLECT_COMPOSE_SPEC;if(options.reflections==ReflectionMode::Probes)composeParams.flags|=REFLECT_COMPOSE_PROBES;if(options.ao!=AoMode::Off)composeParams.flags|=REFLECT_COMPOSE_AO;if(options.specularMs)composeParams.flags|=REFLECT_COMPOSE_SPECULAR_MS;
         if(gi&&gi->backAvailable())composeParams.flags|=REFLECT_COMPOSE_GI_BACK;
         composeAddress=lighting::upload(c,composeParams);
         if(work.preComposite){
