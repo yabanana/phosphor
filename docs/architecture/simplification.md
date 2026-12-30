@@ -1,5 +1,7 @@
 # Engine dopo quattro refactoring
 
+> Per la conclusione della serie vedi [Engine e costo complessivo del frame](engine-frame.md).
+
 **Giudizio.** Terrei le decisioni che hanno un solo proprietario e i controlli che distinguono casi reali. Ho ritirato diverse API di configurazione, le copie dei dati necessari solo durante la preparazione e le funzioni di Engine che ripetevano un controllo del modulo. Il risultato riduce il lavoro distribuito fra i chiamanti. L'accoppiamento resta il punto debole. Il solo `Engine::frame` ha ancora 105 di complessità ciclomatica e 54 collaboratori.
 
 Questa è la lettura corrente del codice di `9a8f1e1d`. Le quattro note precedenti documentano le versioni intermedie. La candidata è locale. Sono aperti il collaudo Metal e i due giudizi indipendenti.
