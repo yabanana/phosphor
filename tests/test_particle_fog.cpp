@@ -1269,7 +1269,7 @@ bool lanes35bOk(const std::string& glass, const std::string& oit, const std::str
                            "draw.particlePool=particle.pool;draw.particleLists=particle.lists;}"}))
         return false;
     if (bodyAfter(particles, "boolEngine::f16ParticleLightingWanted()const{") != "returnparticles_&&particles_->litScene();") return false;
-    return countOf(engine, "if(f16ParticleLightingWanted())prepareF16ParticleLighting(declaredEnvironment(atmosphere_.get(),options_));prepareF16Particles(frame.slot,frame.index);") == 1u;
+    return countOf(engine, "if(f16ParticleLightingWanted())prepareF16ParticleLighting(sky.lighting);prepareF16Particles(frame.slot,frame.index);") == 1u;
 }
 } // namespace
 

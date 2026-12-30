@@ -2998,3 +2998,35 @@ TEST_CASE("rf.74a.epochs") {
         expect(2, 2, 8);
     }
 }
+
+TEST_CASE("frame preparation: GI receives the lighting epoch, independent of geometry and scene reloads") {
+    World world;
+    const auto root = world.add(0);
+    SurfaceEpochs surface;
+    SurfaceEpochs::Sources sources{.scene = 1};
+    GiEnvironment sky;
+    GPULight sun{};
+    u32 sampled = 0;
+    const auto next = [&] {
+        world.frame();
+        return surface.update(world.store, sources, std::span(&sun, 1), sky, sampled);
+    };
+    CHECK(next() == 1);
+    world.move(root, {2, 0, 0});
+    CHECK(next() == 1);
+    CHECK(surface.signal() == 3);
+    ++sources.scene;
+    ++sources.pipeline;
+    world.store.clear();
+    CHECK(next() == 1);
+    CHECK(surface.signal() == 4);
+    ++sampled;
+    CHECK(next() == 2);
+    ++sky.externalRevision;
+    sun.intensity = 1;
+    CHECK(next() == 3);
+    sky.continuousCelestialUpdate = true;
+    CHECK(next() == 3);
+    sun.intensity = 0;
+    CHECK(next() == 4);
+}

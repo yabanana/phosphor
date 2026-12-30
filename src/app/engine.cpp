@@ -3,7 +3,6 @@
 #include "app/engine.h"
 #include "app/capture_set.h"
 #include "app/self_checks.h"
-#include "testbench/scenario_catalogue.h"
 #include <glm/gtc/type_ptr.hpp>
 #include "platform/metal/temporal_worker.h"
 
@@ -44,7 +43,6 @@
 #include "platform/metal/display_output.h"
 #include "platform/metal/acceleration_structures.h"
 #include "platform/metal/rt_visibility_check.h"
-#include "platform/metal/shadow_passes.h"
 #include "platform/metal/direct_lighting_passes.h"
 #include "platform/metal/gi_passes.h"
 #include "platform/metal/reflection_passes.h"
@@ -96,21 +94,6 @@
 
 namespace phosphor {
 namespace {
-// F13: the scene's single declared isotropic environment. The atmosphere owns
-// it when present; the specular-environment fixture declares its constant
-// infinite environment; every other scene is black outside its geometry.
-GiEnvironment declaredEnvironment(const AtmospherePasses* atmosphere,const LaunchOptions& options){
-    if(atmosphere)return atmosphere->environment();
-    GiEnvironment e{};if(options.reflectionScene=="specular-environment")e.skyRadiance={.03f,.035f,.045f};
-    // F15.3: material-validation scenarios declare one constant isotropic environment.
-    if(!options.materialScene.empty()){const float L=materialScenario(options.materialScene).environment;e.skyRadiance={L,L,L};}
-    // F15.3 (ticket 22): the Khronos corpus rig declares one constant isotropic environment (testbench/corpus_rig.h).
-    if(options.corpusRig){const float L=CorpusRig::environmentRadiance;e.skyRadiance={L,L,L};}
-    return e;
-}
-}
-
-namespace {
 
 std::string shaderPath(const char* file) {
     const char* base = SDL_GetBasePath();
@@ -149,29 +132,14 @@ void corruptUntrackedTransform(const ECS& ecs) {
     }
 }
 
-// The Hi-Z limit of the internal render extent, and the extent of a render scale: rounded up so odd output dimensions never exceed the declared
-// 2x reconstruction limit at a 0.5 render scale (frame() and the capture reservation at scene load share both).
-constexpr u32 MAX_RENDER_DIMENSION = 8192;
-u32 scaledRenderExtent(u32 base, float scale) { return std::max(32u, static_cast<u32>(std::ceil(float(base) * scale))); }
-
 } // namespace
-
-float Engine::renderScale() const {
-    float scale = post_ ? options_.renderScale : 1.0f;
-    if (post_ && options_.dynamicResolution) scale = dynamicScale_;
-    if (post_ && options_.resolutionScript) {
-        constexpr float scales[] = {1.0f, 0.75f, 0.5f, 0.875f};
-        scale = scales[(presentedFrames_ / options_.resolutionScript) % 4];
-    }
-    if (options_.referenceScale > 1) scale = float(options_.referenceScale);
-    return scale;
-}
 
 Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     std::string error;
     if (!parseLaunchOptions(argc, argv, options_, error)) {
         throw std::runtime_error("Invalid arguments: " + error);
     }
+    sceneLighting_ = SceneLighting::from(options_);
     settings_.vsync = options_.vsync;
     settings_.debugMode = static_cast<int>(options_.debugMode);
     settings_.overlay = static_cast<int>(options_.overlay);
@@ -315,7 +283,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
         po.views = options_.temporalViews;
         post_ = std::make_unique<PostProcessor>(*context_, *pipelines_, po);
         post_->prewarm(context_->width(), context_->height());
-        dynamicScale_ = options_.renderScale;
+        resolution_ = RenderResolution(options_.renderScale);
     }
     context_->setOffscreen(options_.offscreen);
     context_->setFramesInFlight(options_.framesInFlight);
@@ -1142,9 +1110,8 @@ void Engine::switchTestBench(TestBenchType type) {
         // main loop, instead of one slot at a time at frames 0-2 (a sequence) or at the frames before the capture window (a single capture).
         // The extent is the one frame() computes for it; one over the Hi-Z limit is left to frame()'s error, and any other
         // extent still grows when the frame is prepared.
-        const float scale = renderScale();
-        const u32 reserveWidth = scaledRenderExtent(context_->width(), scale), reserveHeight = scaledRenderExtent(context_->height(), scale);
-        if (reserveWidth <= MAX_RENDER_DIMENSION && reserveHeight <= MAX_RENDER_DIMENSION) captures_->reserveLinear(reserveWidth, reserveHeight);
+        const auto size = resolution_.extent(context_->width(), context_->height(), presentedFrames_, options_);
+        if (size.fitsHiZ()) captures_->reserveLinear(size.width, size.height);
     }
     sceneTime_ = 0.0;
     const Clock::time_point t4 = Clock::now();
@@ -1261,6 +1228,45 @@ void Engine::aimCamera(const CameraSetup& setup) {
         camera_->setPosition(setup.position);
         camera_->setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));
     }
+}
+
+void Engine::prepareLighting(const ShadowPasses::Frame& frame, const GiEnvironment& environment) {
+    shadows_->prepareFrame(*store_, lights_, frame);
+    if (directLighting_) {
+        const u64 guideActivations = directLighting_->guideActivations();
+        const u64 allocationsBefore = context_->memory().allocationCount();
+        directLighting_->prepareFrame(*gpuScene_, *store_, lights_, frame);
+        // Count first use of the lobe guide as a structure change. Growing an existing guide is a resize.
+        if (directLighting_->guideActivations() != guideActivations) {
+            const u64 allocationsAfter = context_->memory().allocationCount();
+            std::printf("LOBE-GUIDE-ALLOCATION frame %llu | cause activation | allocations %llu-%llu | bytes %llu | measured %u\n",
+                        static_cast<unsigned long long>(presentedFrames_),
+                        static_cast<unsigned long long>(allocationsBefore + 1),
+                        static_cast<unsigned long long>(allocationsAfter),
+                        static_cast<unsigned long long>(directLighting_->lastGuideActivationBytes()),
+                        recorder_.started() ? 1u : 0u);
+            std::fflush(stdout);
+            noteF16ActivationAllocations(allocationsBefore, true);
+        }
+    }
+
+    // GI and surface histories observe the same lights after direct lighting has published its revision.
+    const u64 lightEpoch = surfaceEpochs_.update(
+        *store_, {.scene = frame.scene, .rtGeometry = rt_ ? rt_->geometryRevision() : 0, .pipeline = pipelines_->generation()},
+        lights_, environment, directLighting_ ? directLighting_->lightRevision() : 0);
+    if (gi_) gi_->prepareFrame(*gpuScene_, *store_, frame, environment, lightEpoch);
+
+    // A linear capture can wait for pipelines after the background was selected.
+    const bool composite = reflections_ && reflections_->ready();
+    if (composite) {
+        reflections_->prepareFrame(*store_, frame, {.signalEpoch = surfaceEpochs_.signal(),
+                                                    .sky = environment.skyRadiance,
+                                                    .subsurfaceWalk = visibility_->subsurfaceWalkActive()});
+    }
+    if (atmosphere_) atmosphere_->prepareFrame(frame, surfaceEpochs_.geometry(), surfaceEpochs_.material());
+
+    const u32 flags = sceneLighting_.resolveFlags({.compositeReady = composite, .backIrradiance = gi_ && gi_->backAvailable()});
+    visibility_->prepareLighting(flags, shadows_->sunIndex(), environment.skyRadiance, environment.sunAngularRadius);
 }
 
 std::optional<Engine::FrameCost> Engine::frame(float dt) {
@@ -1419,7 +1425,6 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             const auto physical=atmosphere_->prepareLighting(clock);
             std::erase_if(lights_,[](const auto& l){return l.type==LIGHT_DIRECTIONAL;});
             lights_.insert(lights_.begin(),physical.begin(),physical.end());
-            if(gi_)gi_->setEnvironment(atmosphere_->environment());
         }
         ecs_->endFrame();
     }
@@ -1492,17 +1497,10 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     const glm::mat4 view = camera_->getView() * glm::translate(glm::mat4(1), -offset);
     const glm::mat4 unjittered = camera_->getProjection() * view;
     const glm::vec3 camPos = camera_->getPosition() + offset;
-    if (post_ && options_.dynamicResolution && presentedFrames_ > 0 && presentedFrames_ % 30 == 0) {
-        const float gpu = context_->lastGpuMs();
-        if (gpu > options_.drsBudget * 1.1f)
-            dynamicScale_ = std::max(0.5f, dynamicScale_ - 0.0625f);
-        else if (gpu > 0 && gpu < options_.drsBudget * 0.8f)
-            dynamicScale_ = std::min(1.0f, dynamicScale_ + 0.0625f);
-    }
-    const float scale = renderScale();
-    const u32 renderWidth = scaledRenderExtent(width, scale);
-    const u32 renderHeight = scaledRenderExtent(height, scale);
-    if (renderWidth > MAX_RENDER_DIMENSION || renderHeight > MAX_RENDER_DIMENSION)
+    resolution_.adapt(presentedFrames_, options_, [this] { return context_->lastGpuMs(); });
+    const auto size = resolution_.extent(width, height, presentedFrames_, options_);
+    const auto [renderWidth, renderHeight] = size;
+    if (!size.fitsHiZ())
         throw std::runtime_error("Internal render dimensions exceed the 8192-pixel Hi-Z limit");
     float effectiveExposure = settings_.exposure;
     // Approximate clock metering is a display-only multiplier. Histogram auto
@@ -1622,6 +1620,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE ? 0u : mesh_->transparentFrameBits();
         if (mesh_->usingFallbackPipeline()) recorder_.frameFlags |= FrameFallbackDraw;
     }
+    const auto sky = sceneLighting_.environment(atmosphere_ ? &atmosphere_->environment() : nullptr);
     // Probe readiness can report a compilation failure before the manifest is written.
     const bool useSkyBackground = reflections_ && reflections_->ready();
     if (!options_.exportClassManifest.empty() && !classManifestExported_ && store_->instanceCount() > 0) {
@@ -1643,7 +1642,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
             .backingHeight = renderBackingHeight_,
             .nearPlane = camera_->getNear(),
             .defaultTextures = {textures_->getDefaultWhite(), textures_->getDefaultNormal(), textures_->getDefaultMR()}};
-        if (useSkyBackground) resolve.background = declaredEnvironment(atmosphere_.get(), options_).skyRadiance;
+        if (useSkyBackground) resolve.background = sky.lighting.skyRadiance;
         visibility_->prepareFrame(resolve, *store_, temporal, constants, lights_);
     }
     const bool rtCheckFrame = rt_ && isCheckFrame(presentedFrames_, options_.debugRt);
@@ -1672,9 +1671,9 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
     }
     prepareF16ParticleCollision(constants, renderWidth, renderHeight); // F16 ticket 34: the jittered view-projection and the active region of the depth collision
     overlays_->prepareFrame(overlay(), width, height);
-    if (f16ParticleLightingWanted()) prepareF16ParticleLighting(declaredEnvironment(atmosphere_.get(), options_)); // F16 ticket 35a: the step constants' lighting words; 35b: evaluated only with a lit emitter
-    prepareF16Particles(frame.slot, frame.index); // F16 ticket 31a
-    if(captures_->linearNeedsFinalPipelines())pipelines_->waitAllFinal();
+    if (f16ParticleLightingWanted()) prepareF16ParticleLighting(sky.lighting);
+    prepareF16Particles(frame.slot, frame.index);
+    if (captures_->linearNeedsFinalPipelines()) pipelines_->waitAllFinal();
     if (shadows_) {
         ShadowPasses::Frame sf;
         sf.slot = frame.slot;
@@ -1694,57 +1693,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
         sf.nearPlane = camera_->getNear();
         std::memcpy(sf.unjitteredVP, &unjittered[0][0], sizeof(sf.unjitteredVP));
         sf.jitterPixels = {temporal.jitter[0], temporal.jitter[1]};
-        shadows_->prepareFrame(*store_, lights_, sf);
-        if (directLighting_) {
-            directLighting_->setSubsurfaceWalk(visibility_->subsurfaceWalkActive() && !options_.debugSubsurfaceDiDiffuse);
-            const u64 guideActivations = directLighting_->guideActivations();
-            const u64 allocationsBefore = context_->memory().allocationCount();
-            directLighting_->prepareFrame(*gpuScene_, *store_, lights_, sf);
-            // Count first use of the lobe guide as a structure change. Growing an existing guide is a resize.
-            if (directLighting_->guideActivations() != guideActivations) {
-                const u64 allocationsAfter = context_->memory().allocationCount();
-                std::printf("LOBE-GUIDE-ALLOCATION frame %llu | cause activation | allocations %llu-%llu | bytes %llu | measured %u\n",
-                            static_cast<unsigned long long>(presentedFrames_),
-                            static_cast<unsigned long long>(allocationsBefore + 1),
-                            static_cast<unsigned long long>(allocationsAfter),
-                            static_cast<unsigned long long>(directLighting_->lastGuideActivationBytes()),
-                            recorder_.started() ? 1u : 0u);
-                std::fflush(stdout);
-                noteF16ActivationAllocations(allocationsBefore, true);
-            }
-        }
-
-        // Atmospheric lighting is already installed during scene sync.
-        const GiEnvironment environment = declaredEnvironment(atmosphere_.get(), options_);
-        if (gi_) {
-            if (!atmosphere_) gi_->setEnvironment(environment);
-            gi_->prepareFrame(*gpuScene_, *store_, lights_, sf);
-        }
-        surfaceEpochs_.update(*store_,
-                              {.scene = sceneEpoch_,
-                               .rtGeometry = rt_ ? rt_->geometryRevision() : 0,
-                               .pipeline = pipelines_->generation()},
-                              lights_, environment, directLighting_ ? directLighting_->lightRevision() : 0);
-        if (reflections_ && reflections_->ready()) {
-            reflections_->setEnvironment(environment.skyRadiance);
-            reflections_->setSubsurfaceWalk(visibility_->subsurfaceWalkActive());
-            reflections_->prepareFrame(*store_, sf, surfaceEpochs_.signal());
-        }
-        if (atmosphere_) atmosphere_->prepareFrame(sf, surfaceEpochs_.geometry(), surfaceEpochs_.material());
-
-        u32 flags = 0;
-        if (options_.shadows != ShadowMode::Off) flags |= 1u;
-        if (options_.directLighting != DirectLightingMode::Legacy) flags |= 2u;
-        if (options_.gi != GiMode::Off) flags |= 4u;
-        if (gi_ && gi_->backAvailable()) flags |= RESOLVE_GI_BACK;
-        if (reflections_ && reflections_->ready()) {
-            if (options_.reflections != ReflectionMode::Off) flags |= 8u;
-            flags |= 16u | RESOLVE_EXTERNAL_DIFFUSE;
-        } else if ((!options_.materialScene.empty() || options_.corpusRig) && !options_.legacyEnvironment) {
-            // Without the external composite the resolve evaluates the fixture's environment.
-            flags |= 16u;
-        }
-        visibility_->prepareLighting(flags, shadows_->sunIndex(), environment.skyRadiance, environment.sunAngularRadius);
+        prepareLighting(sf, sky.lighting);
     }
     ForwardFrameInputs::bind(*renderer_, mesh_.get(), visibility_.get(), directLighting_.get());
     const FrameObservation observation{.slot = frame.slot,
@@ -1756,8 +1705,6 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
                                        .jitter = {temporal.jitter[0], temporal.jitter[1]},
                                        .width = renderWidth,
                                        .height = renderHeight};
-    // The exported reference declares an environment only for the scenes that have one of their own.
-    const bool declaresEnvironment = atmosphere_ || !options_.materialScene.empty() || options_.corpusRig;
     captures_->prepareFrame(observation,
                             {.constants = constants,
                              .camera = *camera_,
@@ -1769,7 +1716,7 @@ std::optional<Engine::FrameCost> Engine::frame(float dt) {
                              .bench = *activeBench_,
                              .store = *store_,
                              .lights = lights_,
-                             .environment = declaresEnvironment ? declaredEnvironment(atmosphere_.get(), options_) : GiEnvironment{}});
+                             .environment = sky.reference()});
     if (!visibility_ && renderer_->usingFallback())
         recorder_.frameFlags |= FrameFallbackDraw;
     const Clock::time_point s4 = Clock::now();

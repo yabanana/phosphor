@@ -65,7 +65,7 @@ struct ReflectionPasses::Impl {
     bool probeDirty=true,rtReflection=false,rtAO=false,probePlacementDirty=true,probePlaced=false;u64 staticStructure=0,lastSignalEpoch=~u64{0};
     u64 geometryRevision=0,materialRevision=0; // the changes that the scene store reported
     std::pair<u64,u64> publishedComponents{};u64 publishedVersion=1;
-    std::array<float,3> environment{};ReflectionSettings settings;AOSettings aoSettings;GPUReflectionProbe probe{};GPUReflectionParams params{};GPUAOParams aoParams{};
+    ReflectionSettings settings;AOSettings aoSettings;GPUReflectionProbe probe{};GPUReflectionParams params{};GPUAOParams aoParams{};
     GPUReflectionReduceParams reduceParams{};GPUReflectionComposeParams composeParams{},preComposeParams{};
     MTL::GPUAddress aoAddress=0,reduceAddress=0,composeAddress=0,preComposeAddress=0,probeAddress=0,giDummyAddress=0,extraDummyAddress=0;
     std::array<MTL::GPUAddress,6> captureAddress{},rasterCaptureAddress{};std::array<MTL::GPUAddress,ProbeMips> filterAddress{};MTL::GPUAddress rawValidateAddress=0;
@@ -98,7 +98,6 @@ struct ReflectionPasses::Impl {
     rg::BufferRef receivers{};rg::TextureRef motion{};
     rg::TextureRef residual{},base{},depth{},specular{},ao{},distance{},filteredIndirect{},output{},rawRef{},filteredRef{},dummyTexRef{},sssGain{};
     std::array<rg::TextureRef,4> selected{}; // indexed by DENOISE_SIGNAL_*: what the composite reads, filtered or raw
-    bool sssWalk=false; // F15.1 (ticket 17, RT tier): the walk's gain target feeds the composite's diffuse factor
     std::array<rg::TextureRef,6> faceRef{};std::array<rg::TextureRef,ProbeMips> mipRef{};
     Impl(MetalContext& context,PipelineCache& pipelines,SceneRenderer& s,DirectLightingPasses& d,AccelerationStructures* a,GiPasses* g,const LaunchOptions& o)
         :c(context),p(pipelines),scene(s),direct(d),rt(a),gi(g),options(o),sourceFlags(reflectionSourceFlags(o)),work(reflectionWork(o.reflections,o.ao!=AoMode::Off,sourceFlags)),denoise(c,p,o){
@@ -212,7 +211,8 @@ struct ReflectionPasses::Impl {
         if(options.debugReflectionCorrupt==3)for(auto& f:slots){c.memory().release(f.testSurfaces,MemoryCategory::RayTracing);f.testSurfaces=lighting::buffer(c,pixels*sizeof(GPUDISurface),"F13 independent negative normal guides");}
         ++graphVersion;
     }
-    void prepare(const SceneStore& store,const ShadowPasses::Frame& f,u64 signalEpoch){
+    void prepare(const SceneStore& store, const ShadowPasses::Frame& f, const Inputs& inputs) {
+        const auto& [signalEpoch, environment, sssWalk] = inputs;
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=4||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 frame extent or view");
         // F16 R7 (cost row 7): two masks.  The lobe variants of the transport and of the composite keep the specialisation they had before R7,
@@ -496,9 +496,9 @@ struct ReflectionPasses::Impl {
 ReflectionPasses::ReflectionPasses(MetalContext& c,PipelineCache& p,SceneRenderer& s,DirectLightingPasses& d,AccelerationStructures* a,GiPasses* g,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,s,d,a,g,o)){}
 ReflectionPasses::~ReflectionPasses()=default;
 void ReflectionPasses::loadScene(const GpuScene& g,const SceneStore& s){impl_->load(g,s);}
-void ReflectionPasses::prepareFrame(const SceneStore& s,const ShadowPasses::Frame& f,u64 epoch){impl_->prepare(s,f,epoch);}
-void ReflectionPasses::setEnvironment(std::array<float,3> sky){impl_->environment=sky;}
-void ReflectionPasses::setSubsurfaceWalk(bool active){impl_->sssWalk=active;}
+void ReflectionPasses::prepareFrame(const SceneStore& store, const ShadowPasses::Frame& frame, const Inputs& inputs) {
+    impl_->prepare(store, frame, inputs);
+}
 void ReflectionPasses::setSubsurfaceGain(rg::TextureRef gain){impl_->sssGain=gain;}
 rg::TextureRef ReflectionPasses::addToGraph(rg::RenderGraph& g,rg::TextureRef base,rg::TextureRef depth){return impl_->add(g,base,depth);}
 void ReflectionPasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}

@@ -165,6 +165,7 @@ add_library(phosphor_core STATIC
     src/testbench/million_instances.cpp
     src/testbench/pbr_grid.cpp
     src/testbench/scenario_catalogue.cpp
+    src/testbench/scene_lighting.cpp
     src/testbench/scene_viewer.cpp
     src/testbench/stress_test.cpp
     src/testbench/testbench.cpp

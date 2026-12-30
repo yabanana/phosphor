@@ -50,9 +50,6 @@ public:
     /// change.  A growth of an existing guide (a resize) is not an activation.
     [[nodiscard]] u64 guideActivations() const;
     [[nodiscard]] u64 lastGuideActivationBytes() const;
-    /// F15.1 (ticket 17, RT tier): before prepareFrame, whether the volumetric-subsurface walk is effective (DI then leaves the diffuse of the weight share of
-    /// volumetric pixels, for the delta lights, to the walk: GPUDIParams::flags DI_SSS_WALK).
-    void setSubsurfaceWalk(bool active);
     /// F16.46 (WP UNION): requests (never serves, never waits for) the union-keyed pipelines prepare serves for the pipeline union `target`
     /// (a held delta's, Engine::f16UnionOwnersReady): the guide producers (both guide forms the target may take), the ReSTIR or cluster lobe
     /// kernels and the target receiver.  Whether each is ready (PipelineCache::gateReady).

@@ -97,7 +97,7 @@ struct DirectLightingPasses::Impl {
     // the producers (slots 202..206); the base
     // kernel serves while neither the specialised nor the all-lobes pipeline is available (base BRDF, as before).
     std::array<pipe::PipelineHandle,Count> diServed{};pipe::PipelineHandle clusterServed{};
-    u32 featureUnion=0;bool guideValid=false;u64 guideCapacity=0;bool sssWalk=false;
+    u32 featureUnion=0;bool guideValid=false;u64 guideCapacity=0;
     rg::BufferRef lobeGuideRef{},lobeReadbackRef{};
     std::unique_ptr<RtConsumer> restirConsumer,clusterConsumer;
     // F16 ticket 38a (--capture-linear-signal guide-*): none of these is used unless guideOrder != None.  The tables are not a `Pass`
@@ -294,8 +294,10 @@ struct DirectLightingPasses::Impl {
         params.spatialRadius=preset.radius;params.maxHistoryM=preset.maxHistoryM;
         params.flags=DI_ENABLE_TEMPORAL|DI_ENABLE_SPATIAL|(rt?DI_ENABLE_VISIBILITY:0u)|DI_USE_STBN|(decision.reset?DI_RESET_HISTORY:0u);
         if(slot.lobeGuide)params.flags|=DI_LOBE_GUIDE_BOUND;
-        if(guideValid)params.flags|=DI_LOBE_GUIDE_VALID;
-        if(sssWalk&&guideValid)params.flags|=DI_SSS_WALK;
+        if (guideValid) {
+            params.flags |= DI_LOBE_GUIDE_VALID;
+            if (vis.subsurfaceWalkActive() && !options.debugSubsurfaceDiDiffuse) params.flags |= DI_SSS_WALK;
+        }
         if(options.debugLobeGuideCorrupt)params.flags|=DI_LOBE_GUIDE_CORRUPT;
         if(options.debugLobeGuideDelay)params.flags|=DI_LOBE_GUIDE_DELAY;
         if(options.specularMs)params.flags|=DI_SPECULAR_MS;
@@ -469,7 +471,6 @@ bool DirectLightingPasses::unionPipelinesReady(const SceneStore& s, u32 target) 
         [&](u32 receiverMask) { return i.requestReceiver(receiverMask); });
 }
 rg::TextureRef DirectLightingPasses::guideCapture() const { return impl_->guideCaptureRef; }
-void DirectLightingPasses::setSubsurfaceWalk(bool active) { impl_->sssWalk = active; }
 pipe::PipelineHandle DirectLightingPasses::requestDecalGuides(const SceneStore& store) { return impl_->requestDecalGuides(store); }
 pipe::PipelineHandle DirectLightingPasses::requestDecalReceiver(const SceneStore& store) { return impl_->requestDecalReceiver(store); }
 void DirectLightingPasses::prewarmDecalActivation(const SceneStore& store) { impl_->prewarmDecalActivation(store); }

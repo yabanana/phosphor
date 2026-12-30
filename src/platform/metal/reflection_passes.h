@@ -14,17 +14,17 @@ public:
                      AccelerationStructures*,GiPasses*,const LaunchOptions&);
     ~ReflectionPasses();
     void loadScene(const GpuScene&,const SceneStore&);
-    void prepareFrame(const SceneStore&,const ShadowPasses::Frame&,u64 signalEpoch);
+    struct Inputs {
+        u64 signalEpoch;
+        std::array<float, 3> sky;
+        bool subsurfaceWalk;
+    };
+    void prepareFrame(const SceneStore&, const ShadowPasses::Frame&, const Inputs&);
     /// F16.46 (WP UNION): requests (never serves, never waits for) the lobe transport and composite kernels prepareFrame serves for the
     /// pipeline union `target` (a held delta's, Engine::f16UnionOwnersReady) and, on the custom denoiser path, the specular denoiser's lobe
     /// kernels; whether each is ready (PipelineCache::gateReady).
     bool unionPipelinesReady(u32 target);
-    // The scene's single declared isotropic environment (GiEnvironment sky):
-    // reflection misses, probe-capture misses and the GI-off ambient use it.
-    void setEnvironment(std::array<float,3> skyRadiance);
-    // F15.1 (ticket 17, RT tier): before prepareFrame, whether the subsurface walk is effective (the composite reads its gain target); after the
-    // walk pass is in the graph, the gain target (addToGraph reads it).
-    void setSubsurfaceWalk(bool active);
+    // The gain target exists only when the graph declares the walk pass.
     void setSubsurfaceGain(rg::TextureRef gain);
     rg::TextureRef addToGraph(rg::RenderGraph&,rg::TextureRef baseHDR,rg::TextureRef depth);
     void bindFrame(MetalGraphExecutor&);

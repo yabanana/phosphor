@@ -22,6 +22,7 @@ add_executable(phosphor_tests
     test_file_watcher.cpp
     test_input.cpp
     test_forward_frame_inputs.cpp
+    test_frame_preparation.cpp
     test_forward_variants.cpp
     test_frame_stats.cpp
     test_frame_trace.cpp

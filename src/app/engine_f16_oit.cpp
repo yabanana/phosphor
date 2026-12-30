@@ -244,7 +244,7 @@ void Engine::prepareF16Transparency(const TransparentListFacts& list, bool toggl
     if (shadows_) {
         const GPUResolveLightingParams& resolve = visibility_->lightingParams();
         params.sunIndex         = shadows_->sunIndex();
-        params.physicalGI       = (resolve.flags & 16u) != 0u; // the resolve's bit 16 (engine.cpp composes it; visibility_resolve.metal reads it)
+        params.physicalGI       = (resolve.flags & 16u) != 0u; // SceneLighting selects bit 16 for the opaque resolve and the transparent receivers
         params.environment      = {resolve.environment[0], resolve.environment[1], resolve.environment[2]};
         params.sunAngularRadius = resolve.sunAngularRadius;
         params.shadowParamsAddress = shadows_->readResources().params; // F16 ticket 15a: TF_SHADOW of the RT pair

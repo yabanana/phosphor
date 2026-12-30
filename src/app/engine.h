@@ -8,13 +8,16 @@
 #include "platform/metal/display_output.h"
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/gpu_timestamps.h"
+#include "platform/metal/shadow_passes.h"
 #include "imgui/ui_panels.h"
 #include "rendergraph/optimizer/plan.h"
 #include "rendergraph/render_graph.h"
 #include "renderer/gpu_types.h"
+#include "renderer/render_resolution.h"
 #include "renderer/surface_epochs.h"
 #include "renderer/view_history.h"
 #include "renderer/scene_extract.h"
+#include "testbench/scene_lighting.h"
 #include "testbench/testbench.h"
 
 #include <SDL3/SDL_scancode.h>
@@ -64,7 +67,6 @@ struct TransparentListFacts;
 class AccelerationStructures;
 class RtProxyTransitionCheck;
 class RtVisibilityChecker;
-class ShadowPasses;
 class DirectLightingPasses;
 class GiPasses;
 class ReflectionPasses;
@@ -97,10 +99,6 @@ private:
     void injectSyntheticInput();
     void handleShortcut(SDL_Scancode key);
     void switchTestBench(TestBenchType type);
-    /// The render scale of the next presented frame: the post path's render scale, the dynamic scale or an entry of the resolution
-    /// script; the reference scale overrides them all and a path without post renders at 1.0.  The one rule behind frame()'s internal extent
-    /// and the capture reservation at scene load.  The dynamic scale starts at the render scale (dynamicScale_, set with the post path).
-    [[nodiscard]] float renderScale() const;
     void aimCamera(const CameraSetup& setup);
     void logMemory() const;
     void fillMemoryInfo();
@@ -220,6 +218,7 @@ private:
     };
     /// Simulate and render one frame; nothing if none was presented.
     [[nodiscard]] std::optional<FrameCost> frame(float dt);
+    void prepareLighting(const ShadowPasses::Frame& frame, const GiEnvironment& environment);
     /// One iteration of the main loop; false when the run is over.
     bool step();
     /// Describe the frame as a render graph and compile it; only when the
@@ -299,7 +298,8 @@ private:
     SurfaceEpochs surfaceEpochs_;
     std::unique_ptr<PostProcessor> post_;
     u64 sceneEpoch_ = 0;
-    float dynamicScale_ = 1.0f;
+    SceneLighting sceneLighting_;
+    RenderResolution resolution_;
     u32 renderBackingWidth_ = 0, renderBackingHeight_ = 0;
     DisplayOutputInfo display_;
     std::unique_ptr<MetalTextureManager> textures_;

@@ -17,8 +17,9 @@ public:
         bool operator==(const Sources&) const = default;
     };
 
-    void update(const SceneStore& store, Sources sources, std::span<const GPULight> lights,
-                const GiEnvironment& environment, u32 sampledLightRevision);
+    // GI consumes the same revision of lights and sky, independently of surface changes.
+    u64 update(const SceneStore& store, Sources sources, std::span<const GPULight> lights,
+               const GiEnvironment& environment, u32 sampledLightRevision);
     [[nodiscard]] u64 geometry() const { return geometry_; }
     [[nodiscard]] u64 material() const { return material_; }
     [[nodiscard]] u64 signal() const { return signal_; }

@@ -1153,7 +1153,7 @@ bool lanes35Ok(const std::string& oit, const std::string& particles, const std::
         return false;
     const std::string lighting = bodyAfter(particles, "voidEngine::prepareF16ParticleLighting(constGiEnvironment&environment){");
     if (lighting != "if(particles_)particles_->setLightingFrame(lights_,environment.skyRadiance,store_->slotCapacity());") return false;
-    if (countOf(engine, "prepareF16ParticleLighting(declaredEnvironment(atmosphere_.get(),options_));prepareF16Particles(frame.slot,frame.index);") != 1u)
+    if (countOf(engine, "prepareF16ParticleLighting(sky.lighting);prepareF16Particles(frame.slot,frame.index);") != 1u)
         return false;
     const std::string add = bodyAfter(oit, "voidEngine::addF16TransparencyPasses(){");
     return inOrderOnce(add, {"constParticlePasses::DrawRefsparticle=particles_->drawRefs();", "draw.particleLit=particle.lit;",
@@ -1166,7 +1166,7 @@ TEST_CASE("F16 35a P5: the lanes") {
     const std::string particles = codeOf("src/app/engine_f16_particles.cpp");
     const std::string engine    = codeOf("src/app/engine.cpp");
     CHECK(lanes35Ok(oit, particles, engine));
-    const std::string first  = "prepareF16ParticleLighting(declaredEnvironment(atmosphere_.get(),options_));";
+    const std::string first  = "prepareF16ParticleLighting(sky.lighting);";
     const std::string second = "prepareF16Particles(frame.slot,frame.index);";
     CHECK_FALSE(lanes35Ok(oit, particles, damage(engine, first + second, second + first)));
     CHECK_FALSE(lanes35Ok(damage(oit, "draw.particleLit=particle.lit;", ""), particles, engine));

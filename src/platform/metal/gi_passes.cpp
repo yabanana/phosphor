@@ -18,7 +18,6 @@ namespace phosphor {
 struct GiPasses::Impl {
     enum Pass { Trace,Classify,Blend,Resolve,Cache,Candidates,Temporal,Spatial,Shade,CheckClear,CheckNegative,Check,ResolveBack,ResolveBackAll,Count };
     MetalContext& c;PipelineCache& p;SceneRenderer& scene;AccelerationStructures& rt;ShadowPasses& shadow;DirectLightingPasses& direct;LaunchOptions options;const LightingBufferPlan plan=lightingBufferPlan(options.directLighting,options.gi);
-    GiLightingEpoch lightingEpoch;GiEnvironment environment;
     ProbeGridConfig config;std::unique_ptr<ProbeGrid> oracle;
     ShadowPasses::Frame frame;GPUProbeGridParams params{};GPUProbeTraceExtra extra{};
     MTL::GPUAddress paramsAddress=0,extraAddress=0,checkAddress=0;
@@ -93,12 +92,12 @@ struct GiPasses::Impl {
     void reserve(u64 capacity){if(capacity<=pixels)return;pixels=capacity;
         for(auto& f:slots){for(auto* b:{f.fresh,f.spatial})c.memory().release(b,MemoryCategory::RayTracing);f.fresh=lighting::buffer(c,(plan.slot.giReservoirs>0?pixels:1)*sizeof(GPUGiReservoir),"GI candidate reservoirs");f.spatial=lighting::buffer(c,(plan.slot.giReservoirs>1?pixels:1)*sizeof(GPUGiReservoir),"GI spatial reservoirs");}
         releaseViews();++graphVersion;}
-    void prepare(const GpuScene& g,const SceneStore& s,std::span<const GPULight> lights,const ShadowPasses::Frame& f){
+    void prepare(const GpuScene& g, const SceneStore& s, const ShadowPasses::Frame& f,
+                 const GiEnvironment& environment, u64 allLightEpoch) {
         frame=f;reserve(u64(f.backingWidth)*f.backingHeight);
         if(atlasValid){std::swap(previousIrr,nextIrr);std::swap(previousDist,nextDist);}
         if(s.stats().structure||s.stats().fullInstances||!s.instanceDeltas().empty()||!s.motionSlots().empty()||!s.dirtyRoots().empty())++sceneRevision;
         if(s.materialsChanged())++materialRevision;
-        const u64 allLightEpoch=lightingEpoch.update(lights,environment,direct.lightRevision());
         const GeometrySignal geometry{f.scene,sceneRevision,rt.geometryRevision()};
         if(!(geometry==lastGeometry)){++geometryGeneration;lastGeometry=geometry;}
         const Signal signal{f.scene,sceneRevision,materialRevision,rt.geometryRevision(),allLightEpoch,direct.lightRevision()};
@@ -170,8 +169,12 @@ struct GiPasses::Impl {
 };
 GiPasses::GiPasses(MetalContext& c,PipelineCache& p,SceneRenderer& s,AccelerationStructures& a,ShadowPasses& sh,DirectLightingPasses& d,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,s,a,sh,d,o)){}
 GiPasses::~GiPasses()=default;
-void GiPasses::loadScene(const GpuScene& g,const SceneStore& s){impl_->load(g,s);}void GiPasses::prepareFrame(const GpuScene& g,const SceneStore& s,std::span<const GPULight> lights,const ShadowPasses::Frame& f){impl_->prepare(g,s,lights,f);}
-void GiPasses::setEnvironment(const GiEnvironment& value){impl_->environment=value;}void GiPasses::addToGraph(rg::RenderGraph& g){impl_->add(g);}void GiPasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}
+void GiPasses::loadScene(const GpuScene& g,const SceneStore& s){impl_->load(g,s);}
+void GiPasses::prepareFrame(const GpuScene& scene, const SceneStore& store, const ShadowPasses::Frame& frame,
+                            const GiEnvironment& environment, u64 lightEpoch) {
+    impl_->prepare(scene, store, frame, environment, lightEpoch);
+}
+void GiPasses::addToGraph(rg::RenderGraph& g){impl_->add(g);}void GiPasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}
 rg::TextureRef GiPasses::irradiance()const{return impl_->output;}rg::TextureRef GiPasses::irradianceBack()const{return impl_->backRef;}bool GiPasses::backAvailable()const{return impl_->options.gi!=GiMode::Off&&impl_->thinScene&&impl_->options.thinGiBack;}u64 GiPasses::version()const{return impl_->graphVersion;}
 } // namespace phosphor
 
