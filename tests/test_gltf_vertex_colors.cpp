@@ -150,6 +150,7 @@ TEST_CASE("COLOR_0: GpuScene::clear drops the stream") {
 }
 
 #include "pipeline/forward_variants.h"
+#include "renderer/probe_capture.h"
 #include "renderer/scene_store.h"
 
 TEST_CASE("COLOR_0: the scene store marks the pipeline union only for a coloured scene; withVertexColor swaps the twin entry points of consistent pairs") {
@@ -207,4 +208,58 @@ TEST_CASE("COLOR_0: the scene store marks the pipeline union only for a coloured
     check({"meshlet_object", "meshlet_mesh_debug", "meshlet_debug_fs"},
           {"meshlet_object", "meshlet_mesh_debug", "meshlet_debug_fs"});
     check({"visibility_lit_resolve", "", ""}, {"visibility_lit_resolve", "", ""});
+}
+
+TEST_CASE("COLOR_0: probe capture waits for its own raster variant and keeps RT independent") {
+    int plainObject = 0, rayObject = 0, colorObject = 0;
+    struct Cache {
+        pipe::PipelineRegistry registry{3};
+        pipe::PipelineHandle request(const pipe::PipelineDesc& desc, bool) {
+            return registry.add(pipe::pipelineKey(desc), desc);
+        }
+        bool failed(pipe::PipelineHandle h) const { return registry.failed(h); }
+        bool gateReady(pipe::PipelineHandle h) const { return registry.settled(h, false); }
+    } cache;
+
+    ProbeCapturePipelines capture;
+    constexpr auto format = rg::Format::RGBA16Float;
+    const auto plain = capture.request(cache, format, false, false);
+    REQUIRE(plain == 0u); // A valid but wrong program for a coloured scene.
+    pipe::PipelineDesc ray;
+    ray.kind = pipe::PipelineKind::Compute;
+    ray.functions[0] = "reflection_capture_rt";
+    capture.ray = cache.request(ray, false);
+    cache.registry.post({.handle = plain, .object = &plainObject});
+    cache.registry.post({.handle = capture.ray, .object = &rayObject});
+    cache.registry.drain();
+    CHECK(capture.request(cache, format, true, true) == capture.ray);
+    CHECK(cache.registry.size() == 2u);
+
+    const auto colored = capture.request(cache, format, false, true);
+    REQUIRE(colored != plain);
+    REQUIRE(colored < cache.registry.size());
+    CHECK(cache.registry.desc(colored).functions[0] == "reflection_probe_capture_vs_vc");
+    CHECK(cache.registry.desc(colored).functions[1] == "reflection_probe_capture_fs_vc");
+    CHECK(cache.registry.desc(colored).color[0].format == format);
+    CHECK_FALSE(capture.ready(cache, colored));
+    CHECK(capture.ready(cache, capture.request(cache, format, false, false)));
+    CHECK(capture.ready(cache, capture.request(cache, format, true, true)));
+    CHECK(capture.request(cache, format, false, true) == colored);
+    CHECK(cache.registry.size() == 3u);
+
+    SUBCASE("completion becomes visible at the next drain") {
+        cache.registry.post({.handle = colored, .object = &colorObject});
+        CHECK_FALSE(capture.ready(cache, colored));
+        cache.registry.drain();
+        CHECK(capture.ready(cache, colored));
+        CHECK(cache.registry.get(colored) == &colorObject);
+        CHECK(capture.request(cache, format, false, false) == plain);
+    }
+    SUBCASE("a settled failure cannot publish a plain face instead") {
+        cache.registry.post({.handle = colored});
+        cache.registry.drain();
+        REQUIRE(cache.gateReady(colored));
+        CHECK_THROWS_AS(capture.ready(cache, colored), std::runtime_error);
+        CHECK(capture.ready(cache, plain));
+    }
 }

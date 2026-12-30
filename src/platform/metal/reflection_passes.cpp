@@ -8,11 +8,11 @@
 #include "platform/metal/metal_graph_executor.h"
 #include "renderer/reflection_settings.h"
 #include "renderer/reflection_probe.h"
+#include "renderer/probe_capture.h"
 #include "core/capture_signals.h"
 #include "core/log.h"
 #include "renderer/scene_store.h"
 #include "renderer/gpu_scene.h"
-#include "pipeline/forward_variants.h"
 #include "renderer/cull_math.h"
 #include "renderer/transform_reference.h"
 #include "rendergraph/pass_context.h"
@@ -62,15 +62,16 @@ struct ReflectionPasses::Impl {
     MetalContext& c;PipelineCache& p;SceneRenderer& scene;DirectLightingPasses& direct;AccelerationStructures* rt;GiPasses* gi;
     LaunchOptions options;const u32 sourceFlags;const ReflectionWork work;DenoisePasses denoise;ShadowPasses::Frame frame{};u64 graphVersion=1,pixels=0;u32 probeGeneration=1,lastPipelineGeneration=~0u;
     const bool custom=options.lightingDenoise==LightingDenoiseMode::Custom;
-    bool probeDirty=true,rtReflection=false,rtAO=false,rtCapture=false,probePlacementDirty=true,probePlaced=false;u64 staticStructure=0,lastSignalEpoch=~u64{0};
+    bool probeDirty=true,rtReflection=false,rtAO=false,probePlacementDirty=true,probePlaced=false;u64 staticStructure=0,lastSignalEpoch=~u64{0};
     u64 geometryRevision=0,materialRevision=0; // the changes that the scene store reported
     std::pair<u64,u64> publishedComponents{};u64 publishedVersion=1;
     std::array<float,3> environment{};ReflectionSettings settings;AOSettings aoSettings;GPUReflectionProbe probe{};GPUReflectionParams params{};GPUAOParams aoParams{};
     GPUReflectionReduceParams reduceParams{};GPUReflectionComposeParams composeParams{},preComposeParams{};
     MTL::GPUAddress aoAddress=0,reduceAddress=0,composeAddress=0,preComposeAddress=0,probeAddress=0,giDummyAddress=0,extraDummyAddress=0;
     std::array<MTL::GPUAddress,6> captureAddress{},rasterCaptureAddress{};std::array<MTL::GPUAddress,ProbeMips> filterAddress{};MTL::GPUAddress rawValidateAddress=0;
-    pipe::PipelineHandle reflectionSSR{},reflectionRT{},probeOnly{},captureRT{},captureRaster{},captureRasterVC{},prefilter{},validateProbe{},publishProbe{};
-    pipe::PipelineDesc rasterDesc;bool useCaptureVC=false; // F15 closure (COLOR_0): the static probe capture descriptor and whether the scene has a colour stream
+    pipe::PipelineHandle reflectionSSR{},reflectionRT{},probeOnly{},prefilter{},validateProbe{},publishProbe{};
+    ProbeCapturePipelines capturePipelines;
+    pipe::PipelineHandle capturePipeline = pipe::INVALID_PIPELINE; // latched for the graph and its six faces
     pipe::PipelineHandle rtao{},gtao{},reduce{},compose{},zero{},clear{},checker{};
     pipe::PipelineHandle inputPoison{},inputCheck{},filteredIndirectExport{};
     // F15.1 (ticket 08): lobe-guide variants of the transport kernel in use and of the composite ("<name>_lobe",
@@ -103,9 +104,8 @@ struct ReflectionPasses::Impl {
         :c(context),p(pipelines),scene(s),direct(d),rt(a),gi(g),options(o),sourceFlags(reflectionSourceFlags(o)),work(reflectionWork(o.reflections,o.ao!=AoMode::Off,sourceFlags)),denoise(c,p,o){
         if(o.reflectionSamples<1||o.reflectionSamples>8||!std::isfinite(o.aoRadius)||o.aoRadius<=0)throw std::invalid_argument("Invalid F13 source sampling preset");
         reflectionSSR=p.request(lighting::kernel("reflection_ssr"));probeOnly=p.request(lighting::kernel(o.specularMs?"reflection_probe_only_ms":"reflection_probe_only"));gtao=p.request(lighting::kernel("ao_gtao"));
-        if(rt){reflectionRT=p.request(lighting::kernel("reflection_rt",true,true));rtao=p.request(lighting::kernel("ao_rtao",true,true));captureRT=p.request(lighting::kernel("reflection_capture_rt",true));
+        if(rt){reflectionRT=p.request(lighting::kernel("reflection_rt",true,true));rtao=p.request(lighting::kernel("ao_rtao",true,true));capturePipelines.ray=p.request(lighting::kernel("reflection_capture_rt",true));
             reflectionConsumer=std::make_unique<RtConsumer>(c,p,*rt);aoConsumer=std::make_unique<RtConsumer>(c,p,*rt);captureConsumer=std::make_unique<RtConsumer>(c,p,*rt);}
-        pipe::PipelineDesc raster;raster.kind=pipe::PipelineKind::Render;raster.label="Static reflection probe scene capture";raster.functions={"reflection_probe_capture_vs","reflection_probe_capture_fs",""};
         // Apple9 already supports RGBA32Float filtering (Metal feature tables).
         // Query the actual device; reduced/forcedApple9 changes sampling budgets,
         // never silently narrows physical radiance when Float32 is supported.
@@ -113,7 +113,7 @@ struct ReflectionPasses::Impl {
         if(float32Filtering){probeFormat=MTL::PixelFormatRGBA32Float;graphProbeFormat=rg::Format::RGBA32Float;}
         LOG_INFO("Reflection probe storage %s | Float32 filtering %u | forced Apple9 %u | reduced %u",
             float32Filtering?"RGBA32Float":"RGBA16Float-bounded",u32(float32Filtering),u32(o.forceApple9),u32(o.reducedLighting));
-        raster.output(0,graphProbeFormat);captureRaster=p.request(raster);rasterDesc=raster;
+        capturePipelines.request(p, graphProbeFormat, false, false);
         prefilter=p.request(lighting::kernel("reflection_probe_prefilter"));validateProbe=p.request(lighting::kernel("reflection_probe_validate"));publishProbe=p.request(lighting::kernel("reflection_probe_ready"));
         reduce=p.request(lighting::kernel("reflection_reduce"));compose=p.request(lighting::kernel(o.specularMs?"reflection_composite_ms":"reflection_composite"));zero=p.request(lighting::kernel("reflection_signal_zero"));clear=p.request(lighting::kernel("reflection_counter_clear"));checker=p.request(lighting::kernel("reflection_check"));
         inputCheck=p.request(lighting::kernel("reflection_input_check"));if(o.debugReflectionCorrupt>=2)inputPoison=p.request(lighting::kernel("reflection_input_poison"));
@@ -159,11 +159,18 @@ struct ReflectionPasses::Impl {
         }
         staticStructure=store.structureVersion();
     }
+    bool capturingRT() const { return capturePipeline != pipe::INVALID_PIPELINE && capturePipeline == capturePipelines.ray; }
+
+    pipe::PipelineHandle requiredCapture(bool vertexColors, bool loading = false) {
+        if (!work.probe || !options.reflectionCaptureProbe) return pipe::INVALID_PIPELINE;
+        return capturePipelines.request(p, graphProbeFormat, rt && rt->active(), vertexColors, loading);
+    }
+
     bool updateProbePlacement(const SceneStore& store){
         if(!store.motionSlots().empty()&&!frame.motionSinCosValid)throw std::logic_error("Probe bounds require the capture frame motion phases");
         referenceWorlds(store,frame.motionSinCos.data(),probeWorlds);
         std::optional<ReflectionProbeBounds> bounds;
-        if(options.reflectionCaptureProbe&&!rtCapture){
+        if(options.reflectionCaptureProbe&&!capturingRT()){
             if(!staticIDs.empty())bounds=reflectionProbeWorldBounds(store.instances(),geometryBounds,probeWorlds,staticIDs);
         }else bounds=reflectionProbeWorldBounds(store.instances(),geometryBounds,probeWorlds);
         // F16 battery: a flat scene has no extent on its normal axis; only such an axis is widened (a valid box is kept bit for bit).
@@ -177,6 +184,9 @@ struct ReflectionPasses::Impl {
         probePlaced=true;probePlacementDirty=false;return changed;
     }
     void load(const GpuScene& geometrySource,const SceneStore& store){c.waitIdle();releaseProbe();
+        // The renderer latches its new union in prepareFrame. At load the store already has it.
+        const auto required = requiredCapture(store.vertexColorInUse(), true);
+        if (required != pipe::INVALID_PIPELINE && required == capturePipelines.colored) p.waitFinal(required);
         // F16 R7 (third review): the custom denoiser selects its specular lobe kernels from the guide's union (prepareFrame below); a scene
         // whose guide appears at run time (featured materials all routed at the load) waits for them here, so that frame never falls back.
         if(options.lightingDenoise==LightingDenoiseMode::Custom){const u32 activation=direct.activationFeatureUnion(store);
@@ -222,9 +232,15 @@ struct ReflectionPasses::Impl {
         frame=f;if(!rawCube)throw std::logic_error("F13 loadScene must precede prepareFrame");
         reserve();
         const bool nextRT=rt&&rt->active();const bool nextReflection=options.reflections==ReflectionMode::RT&&nextRT;
-        const bool nextAO=options.ao==AoMode::RTAO&&nextRT,nextCapture=options.reflectionCaptureProbe&&nextRT;
-        const bool captureChanged=nextCapture!=rtCapture;
-        if(nextReflection!=rtReflection||nextAO!=rtAO||captureChanged){rtReflection=nextReflection;rtAO=nextAO;rtCapture=nextCapture;++graphVersion;}
+        const bool nextAO=options.ao==AoMode::RTAO&&nextRT;
+        const auto nextCapture = requiredCapture(scene.vertexColorInUse());
+        const bool captureChanged = nextCapture != capturePipeline;
+        if (nextReflection != rtReflection || nextAO != rtAO || captureChanged) {
+            rtReflection = nextReflection;
+            rtAO = nextAO;
+            capturePipeline = nextCapture;
+            ++graphVersion;
+        }
         const bool placed=store.stats().fullInstances||store.stats().fullNodes||!store.instanceDeltas().empty()||!store.nodeDeltas().empty();
         if(work.probe){
             const bool recordsChanged=staticStructure!=store.structureVersion()||placed||store.materialsChanged();
@@ -232,7 +248,7 @@ struct ReflectionPasses::Impl {
             if(recordsChanged||captureChanged)probePlacementDirty=true;
             // RT captures live geometry. A moving root moves every descendant even
             // when the child's CPU instance remains an unchanged identity record.
-            const bool placementChanged=(probePlacementDirty||(rtCapture&&!store.motionSlots().empty()))?updateProbePlacement(store):false;
+            const bool placementChanged=(probePlacementDirty||(capturingRT()&&!store.motionSlots().empty()))?updateProbePlacement(store):false;
             if(placementChanged||(options.reflectionCaptureProbe&&(lastSignalEpoch!=signalEpoch||recordsChanged||captureChanged))||lastPipelineGeneration!=p.generation()){
                 if(!probeDirty)++graphVersion;probeDirty=true;probe.generation=++probeGeneration;}
             lastSignalEpoch=signalEpoch;lastPipelineGeneration=p.generation();
@@ -287,7 +303,6 @@ struct ReflectionPasses::Impl {
         GPUProbeGridParams dummy{};dummy.reset=1;giDummyAddress=lighting::upload(c,dummy);GPUProbeTraceExtra extra{};extra.sampledLightCount=direct.lightCount();extra.frameSeed=options.lightingSeed;extra.sunAngularRadius=.00465f;extraDummyAddress=lighting::upload(c,extra);
         if(work.probe){
             probeAddress=lighting::upload(c,probe);
-            useCaptureVC=scene.vertexColorInUse();if(useCaptureVC&&captureRasterVC==pipe::INVALID_PIPELINE)captureRasterVC=p.request(pipe::forward::withVertexColor(rasterDesc));
             for(u32 face=0;face<6;++face){const auto vp=reflectionProbeViewProjection(probe,face,.05f,settings.maxDistance),inv=glm::inverse(vp);auto capture=params;
                 std::memcpy(capture.viewProjection,glm::value_ptr(vp),64);std::memcpy(capture.inverseViewProjection,glm::value_ptr(inv),64);for(u32 k=0;k<3;++k)capture.cameraPosition[k]=probe.capturePosition[k];capture.width=capture.height=ProbeSide;
                 if(probeFormat==MTL::PixelFormatRGBA16Float)capture.flags|=REFLECTION_CAPTURE_HALF;
@@ -297,7 +312,7 @@ struct ReflectionPasses::Impl {
             for(u32 mip=0;mip<ProbeMips;++mip){GPUProbeFilterParams filter{std::max(1u,ProbeSide>>mip),mip,128,0,float(mip)/float(ProbeMips-1),float(ProbeSide),probeFormat==MTL::PixelFormatRGBA16Float?REFLECTION_CAPTURE_HALF:0u,0};
                 filterAddress[mip]=lighting::upload(c,filter);}GPUProbeFilterParams rawCheck{ProbeSide,~0u,0,0,0,float(ProbeSide),probeFormat==MTL::PixelFormatRGBA16Float?REFLECTION_CAPTURE_HALF:0u,u32(options.debugLighting!=0)};rawValidateAddress=lighting::upload(c,rawCheck);
         }
-        if(rtReflection)reflectionConsumer->prepare(frame.slot,transportServed);if(rtAO)aoConsumer->prepare(frame.slot,rtao);if(rtCapture&&probeDirty)captureConsumer->prepare(frame.slot,captureRT);
+        if(rtReflection)reflectionConsumer->prepare(frame.slot,transportServed);if(rtAO)aoConsumer->prepare(frame.slot,rtao);if(capturingRT()&&probeDirty)captureConsumer->prepare(frame.slot,capturePipeline);
         auto& slot=slots[frame.slot];slot.customUsed=custom;slot.expected=frame.width*frame.height;
         if(store.materialsChanged())++materialRevision;
         if(placed||!store.motionSlots().empty()||!store.dirtyRoots().empty())++geometryRevision;
@@ -351,11 +366,13 @@ struct ReflectionPasses::Impl {
         for(u32 mip=0;mip<ProbeMips;++mip)mipRef[mip]=graph.importTexture("F13 filtered probe mip "+std::to_string(mip),{graphProbeFormat,std::max(1u,ProbeSide>>mip),std::max(1u,ProbeSide>>mip),6},ImportContentsDefined);
         if(probeDirty){
             if(options.reflectionCaptureProbe)for(u32 face=0;face<6;++face){
-                if(rtCapture)graph.addPass("F13 actual RT probe face "+std::to_string(face),PassType::Compute,[this,face](PassBuilder& b){commonReads(b);rt->declareTraceReads(b);faceRef[face]=b.write(faceRef[face],Usage::ShaderWrite,StageDispatch);b.setProfileShaders("reflection_capture_rt");},[this,face](PassContext& ctx){auto* table=slots[frame.slot].captureTables[face];commonTable(table,ctx,captureAddress[face]);captureConsumer->bind(table,2,3);texture(table,ctx,faceRef[face],5);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,captureRT,table,ProbeSide*ProbeSide);});
+                if(capturingRT())graph.addPass("F13 actual RT probe face "+std::to_string(face),PassType::Compute,[this,face](PassBuilder& b){commonReads(b);rt->declareTraceReads(b);faceRef[face]=b.write(faceRef[face],Usage::ShaderWrite,StageDispatch);b.setProfileShaders("reflection_capture_rt");},[this,face](PassContext& ctx){auto* table=slots[frame.slot].captureTables[face];commonTable(table,ctx,captureAddress[face]);captureConsumer->bind(table,2,3);texture(table,ctx,faceRef[face],5);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,capturePipeline,table,ProbeSide*ProbeSide);});
                 else graph.addPass("F13 actual static raster probe face "+std::to_string(face),PassType::Raster,[this,face](PassBuilder& b){commonReads(b,StageVertex|StageFragment);b.read(staticRef,Usage::ShaderRead,StageVertex);
                     ClearValue clear;clear.color[0]=params.environment[0];clear.color[1]=params.environment[1];clear.color[2]=params.environment[2];clear.color[3]=1;faceRef[face]=b.writeColor(faceRef[face],0,LoadIntent::Clear,clear);
-                    auto depth=b.createTexture("F13 probe depth face "+std::to_string(face),{Format::Depth32Float,ProbeSide,ProbeSide});b.writeDepth(depth,LoadIntent::Clear);b.setProfileShaders("reflection_probe_capture_vs,reflection_probe_capture_fs");
-                },[this,face](PassContext& ctx){auto* encoder=static_cast<MTL4::RenderCommandEncoder*>(ctx.encoder());auto* state=(useCaptureVC&&p.render(captureRasterVC))?p.render(captureRasterVC):p.render(captureRaster);if(!state)throw std::runtime_error("Probe raster PSO is not ready");
+                    auto depth=b.createTexture("F13 probe depth face "+std::to_string(face),{Format::Depth32Float,ProbeSide,ProbeSide});b.writeDepth(depth,LoadIntent::Clear);b.setProfileShaders(
+                        capturePipeline == capturePipelines.colored ? "reflection_probe_capture_vs_vc,reflection_probe_capture_fs_vc"
+                                                           : "reflection_probe_capture_vs,reflection_probe_capture_fs");
+                },[this,face](PassContext& ctx){auto* encoder=static_cast<MTL4::RenderCommandEncoder*>(ctx.encoder());auto* state=p.render(capturePipeline);if(!state)throw std::runtime_error("Probe raster PSO is not ready");
                     encoder->setRenderPipelineState(state);encoder->setDepthStencilState(captureDepthState);encoder->setViewport(MTL::Viewport{0,0,ProbeSide,ProbeSide,0,1});
                     // Capture VP flips Y to cube convention: ordinary object
                     // fronts are clockwise; mirrored fronts reverse cull mode.
@@ -513,14 +530,18 @@ bool ReflectionPasses::check(u32 slot)const{const auto& f=impl_->slots.at(slot);
     if(badRecords)return false;
     bool okay=!impl_->options.debugLighting||errors[0]==f.expected;for(u32 i=1;i<8;++i)okay=okay&&!errors[i];if(!okay){std::fprintf(stderr,"REFLECTION check slot %u expected %u counts %u %u %u %u %u %u %u %u\n",slot,f.expected,errors[0],errors[1],errors[2],errors[3],errors[4],errors[5],errors[6],errors[7]);
     if(errors[8])std::fprintf(stderr,"REFLECTION motion raw slot %u count %u first_tid %u bits %08x %08x\n",slot,errors[8],errors[9],errors[10],errors[11]);return false;}return !f.customUsed||impl_->denoise.check(slot);}
-bool ReflectionPasses::ready()const{const auto& i=*impl_;const auto& o=i.options;
+bool ReflectionPasses::ready() const {
+    auto& i = *impl_;
+    const auto& o = i.options;
+    // A runtime COLOR_0 change must request its pipeline before this gate can defer prepareFrame.
+    const auto required = i.requiredCapture(i.scene.vertexColorInUse());
+    if (required != pipe::INVALID_PIPELINE && !ProbeCapturePipelines::ready(i.p, required)) return false;
     if(!i.p.compute(i.compose)||!i.p.compute(i.zero)||!i.p.compute(i.clear)||!i.p.compute(i.prefilter)||!i.p.compute(i.validateProbe)||!i.p.compute(i.publishProbe))return false;
     if(!i.p.compute(i.inputCheck)||(o.debugReflectionCorrupt>=2&&!i.p.compute(i.inputPoison)))return false;
     if(o.captureLinearSignal==CAPTURE_SIGNAL_INDIRECT_DIFFUSE_FILTERED&&!i.p.compute(i.filteredIndirectExport))return false;
     if(o.reflections!=ReflectionMode::Off&&(!i.p.compute(i.reduce)||!i.p.compute(o.reflections==ReflectionMode::Probes?i.probeOnly:i.reflectionSSR)))return false;
     if(o.reflections==ReflectionMode::RT&&i.rt&&!i.p.compute(i.reflectionRT))return false;
     if(o.ao!=AoMode::Off&&!i.p.compute(i.gtao))return false;if(o.ao==AoMode::RTAO&&i.rt&&!i.p.compute(i.rtao))return false;
-    if(o.reflectionCaptureProbe&&!(i.rt?bool(i.p.compute(i.captureRT)):bool(i.p.render(i.captureRaster))))return false;
     if(o.debugLighting&&!i.p.compute(i.checker))return false;return o.lightingDenoise==LightingDenoiseMode::Off||i.denoise.ready();}
 rg::TextureRef ReflectionPasses::hitDistance()const{return impl_->distance;}rg::TextureRef ReflectionPasses::rawSpecular()const{return impl_->specular;}rg::TextureRef ReflectionPasses::rawAO()const{return impl_->ao;}
 rg::TextureRef ReflectionPasses::filteredSpecular()const{return impl_->selected[DENOISE_SIGNAL_SPECULAR];}rg::TextureRef ReflectionPasses::filteredAO()const{return impl_->selected[DENOISE_SIGNAL_AO];}rg::BufferRef ReflectionPasses::metadataRef()const{return impl_->metadata;}
@@ -528,7 +549,7 @@ rg::TextureRef ReflectionPasses::filteredIndirectDiffuse()const{return impl_->fi
 std::string ReflectionPasses::completedSignalCheckpoint(u32 slot,u32 signal)const{return impl_->denoise.completedCheckpoint(slot,signal);}
 const char* ReflectionPasses::probeSource()const{
     const auto& i=*impl_;const auto& o=i.options;
-    if(i.work.probe&&o.reflectionCaptureProbe)return i.rtCapture?"actual-scene-rt":"actual-static-raster-unshadowed";
+    if(i.work.probe&&o.reflectionCaptureProbe)return i.capturingRT()?"actual-scene-rt":"actual-static-raster-unshadowed";
     if(i.work.probe&&!o.reflectionProbePath.empty())return "cooked-linear-pfm";
     return "analytic-environment"; // also when the run asks for a probe that no kernel reads
 }
